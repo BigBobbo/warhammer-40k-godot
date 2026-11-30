@@ -4709,6 +4709,13 @@ Aggressor Squad (95 points)
         check('a row per player turn still to play (1.149.0): whose turn, the score after it, how often I am ahead, units left; scores only grow and the last row is the final score',
           rws.length >= pl.rounds.length && rws.length <= 2 * pl.rounds.length && rws.at(-1).r === 5 && rws.at(-1).h === 1 && rws.every((x, i) => ['A', 'B'].includes(x.mover) && (i === 0 || ((x.r > rws[i - 1].r || x.h > rws[i - 1].h) && x.mover !== rws[i - 1].mover && x.me >= rws[i - 1].me - 0.06 && x.opp >= rws[i - 1].opp - 0.06)) && x.ahead >= 0 && x.ahead <= 1)
           && Math.abs(rws.at(-1).me - pl.vp.me) < 0.06 && Math.abs(rws.at(-1).opp - pl.vp.opp) < 0.06 && /Units left/.test(await lp.textContent('#board-playout-rounds')), JSON.stringify(rws));
+        // (1.155.0) VP this turn: each row's score less the row before (the first row: less the score the forecast started
+        // from), never negative, and the gains add up to the final score
+        const gains = await lp.evaluate(() => { const m = window.__calc.board().next.play; return { rows: [...document.querySelectorAll('#board-playout-rounds tbody tr')].map((e, i) => ({ gm: Number(e.dataset.gainMe), go: Number(e.dataset.gainOpp), me: m.rounds[i]?.me, opp: m.rounds[i]?.opp, cell: e.querySelector('.pl-gain')?.textContent ?? '' })), head: document.querySelector('#board-playout-rounds thead')?.textContent ?? '', vp: m.vp, start: m.rounds.length ? { me: m.rounds[0].me - m.rounds[0].gain.me, opp: m.rounds[0].opp - m.rounds[0].gain.opp } : null }; });
+        check('play-out: a VP this turn column, one gain per player turn for each side, that adds up to the final score (1.155.0)',
+          /VP this turn/.test(gains.head) && gains.rows.length === rws.length && gains.rows.every((x, i) => Number.isFinite(x.gm) && Number.isFinite(x.go) && x.gm >= -0.06 && x.go >= -0.06 && /^\+\d+\.\d – \+\d+\.\d$/.test(x.cell.trim())
+            && (i === 0 || (Math.abs(x.gm - (x.me - gains.rows[i - 1].me)) < 0.02 && Math.abs(x.go - (x.opp - gains.rows[i - 1].opp)) < 0.02)))
+          && gains.start && gains.start.me >= 10 - 1e-6 && Math.abs(gains.start.me + gains.rows.reduce((a, x) => a + x.gm, 0) - gains.vp.me) < 0.1 && Math.abs(gains.start.opp + gains.rows.reduce((a, x) => a + x.go, 0) - gains.vp.opp) < 0.1, JSON.stringify(gains).slice(0, 700));
         check('the usual forecast line is still there, unchanged', (await lp.textContent('#board-my-moves')) === usual && (await lp.getAttribute('#board-my-moves', 'data-state')) === 'done');
         check('it says plainly how simple the rule is', /nobody plans ahead/.test(await lp.textContent('#board-playout-how')) && /go round dense terrain/.test(await lp.textContent('#board-playout-how')));
         // (1.148.0) the walk itself: nobody on anybody else, reserves come on, likely casualties take no further part
@@ -4728,8 +4735,20 @@ Aggressor Squad (95 points)
         await lp.tap('#board-playout-log-btn');
         const logText = await lp.textContent('#board-playout-log');
         check('Show who did what: a block per player turn with each unit\'s action', /Round \d · /.test(logText) && /(takes|holds|walks towards|charges|shoots) /.test(logText) && (await lp.locator('#board-playout-log > div').count()) === pl.turns.length, logText.slice(0, 200));
+        // (1.155.0) who attacked what: a line per target with each attacker and how it attacked, this turn's chance and
+        // the chance by now, as the play-out counted them; and the units that attacked nothing
+        const atk = await lp.evaluate(() => { const m = window.__calc.board().next.play;
+          return { memo: m.log.flatMap(l => (l.attacks ?? []).map(a => ({ t: `${l.round}${l.side}`, unit: a.unit, p: a.p, now: a.now, by: a.by.map(b => `${b.key}:${b.how}`).join(',') }))),
+            dom: [...document.querySelectorAll('#board-playout-log [data-attack]')].map(e => ({ t: e.closest('[data-turn]')?.dataset.turn, unit: e.dataset.attack, p: Number(e.dataset.p), now: Number(e.dataset.now), by: e.dataset.by, text: e.textContent })),
+            idle: document.querySelectorAll('#board-playout-log [data-idle]').length, heads: [...document.querySelectorAll('#board-playout-log i')].map(e => e.textContent) }; });
+        check('Show who did what: an Attacks part per turn, each target with who attacked it and how, its chance this turn and by now (1.155.0)',
+          atk.memo.length >= 1 && atk.dom.length === atk.memo.length && atk.dom.every((d, i) => d.t === atk.memo[i].t && d.unit === atk.memo[i].unit && d.by === atk.memo[i].by && Math.abs(d.p - atk.memo[i].p) < 0.001
+            && /⚔ .+ (shoots|fights|charges).* → .+: (\d+%|under 1%) destroyed this turn/.test(d.text) && d.now >= d.p - 1e-9 && (d.now - d.p > 0.005 ? / · \d+% by now/.test(d.text) : !/by now/.test(d.text)))
+          && atk.heads.includes('Attacks') && atk.heads.includes('Moves'), JSON.stringify(atk).slice(0, 900));
         await lp.locator('#board-playout').scrollIntoViewIfNeeded();
         await lp.screenshot({ path: join(SHOTS, 'calc_145_play_out.png') });
+        await lp.locator('#board-playout-log').scrollIntoViewIfNeeded();
+        await lp.screenshot({ path: join(SHOTS, 'calc_155_play_out_attacks.png') });
         await lp.tap('#board-playout-log-btn');
         const liveTokens = await lp.evaluate(() => JSON.stringify(window.__calc.board().stepTokens));
         await lp.tap('#board-playout-plan');

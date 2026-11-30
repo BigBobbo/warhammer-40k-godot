@@ -686,6 +686,8 @@ function runPlayOut() {
   const turns = po.log.filter(l => !l.done).length;
   const nOf = (kind) => po.log.reduce((a, l) => a + l.moves.filter(m => m.kind === kind).length, 0);
   console.log(`[board] play-out: battle rounds ${last}-${last + po.steps.length - 1}, ${turns} player turns, ${po.log.reduce((a, l) => a + l.moves.filter(m => m.dist > 0).length, 0)} moves (${po.log.reduce((a, l) => a + l.moves.filter(m => m.adv).length, 0)} Advances), ${nOf('arrive')} from reserves, ${nOf('disembark')} out of transports, ${Object.keys(po.gone).length} units likely destroyed on the way; worked out in ${((performance.now?.() ?? 0) - t0).toFixed(0)} ms`);
+  const atk = po.log.flatMap(l => (l.attacks ?? []).map(a => `r${l.round}${l.side} ${a.by.map(b => `${b.name}(${b.how})`).join('+')}>${a.name} ${Math.round(a.p * 100)}%/${Math.round(a.now * 100)}%`));
+  console.log(`[board] play-out attacks: ${atk.length} (${atk.slice(0, 12).join('; ')}${atk.length > 12 ? '; ...' : ''})`);
   playMemo = { key, state: 'pending', log: po.log, steps: po.steps, gone: po.gone, from: last, me, first: g.first ?? g.turn ?? 'A' };
   const redraw = () => { const host = document.getElementById('board-next-host'); if (host && nextMemo.key === key) host.innerHTML = nextTurnHtml(); };
   redraw();
@@ -695,9 +697,20 @@ function runPlayOut() {
     if (!out) { playMemo = { key, state: 'failed' }; console.log('[board] play-out: no forecast came back (another one was started, or the mission is not set up)'); redraw(); return; }
     // the score after each player turn still to play (forecast.mjs turns: 2 per battle round)
     const F1 = playMemo.first, lc = (X) => (X === 'A' ? 'A' : 'B');
-    const perRound = (res) => (res.turns ?? []).filter(Boolean).map(t => ({ round: t.round, half: t.half, mover: t.half === 0 ? F1 : otherSide(F1), me: t[lc(me)], opp: t[lc(opp)], ahead: t[`lead${me}`], behind: t[`lead${opp}`],
-      left: { me: t[`units${me}`], opp: t[`units${opp}`] } }));
+    const perRound = (res) => {
+      // (1.155.0) the VP gained in each player turn: the score after it less the score after the turn before (the
+      // first turn still to play: less the score the forecast started from); the last row adds the end-of-battle VP
+      let pMe = res.startVp?.[me] ?? null, pOpp = res.startVp?.[opp] ?? null;
+      return (res.turns ?? []).filter(Boolean).map(t => {
+        const x = { round: t.round, half: t.half, mover: t.half === 0 ? F1 : otherSide(F1), me: t[lc(me)], opp: t[lc(opp)], ahead: t[`lead${me}`], behind: t[`lead${opp}`],
+          left: { me: t[`units${me}`], opp: t[`units${opp}`] } };
+        x.gain = { me: pMe == null ? null : x.me - pMe, opp: pOpp == null ? null : x.opp - pOpp };
+        pMe = x.me; pOpp = x.opp;
+        return x;
+      });
+    };
     playMemo = { ...playMemo, rounds: perRound(out), baseRounds: perRound(r.base) };
+    console.log(`[board] play-out VP per player turn (${me} - ${opp}, from ${(out.startVp?.[me] ?? 0).toFixed(0)} - ${(out.startVp?.[opp] ?? 0).toFixed(0)}): ${playMemo.rounds.map(x => `r${x.round}${x.mover} +${(x.gain.me ?? 0).toFixed(1)}/+${(x.gain.opp ?? 0).toFixed(1)}`).join(' ')}`);
     playMemo = { ...playMemo, state: 'done', base: worthOf(r.base, me), out: worthOf(out, me), vp: { me: out[me]?.mean ?? 0, opp: out[opp]?.mean ?? 0 }, baseVp: { me: r.base[me]?.mean ?? 0, opp: r.base[opp]?.mean ?? 0 } };
     console.log(`[board] play-out scored by the forecast: ${me} wins ${Math.round(playMemo.out.win * 100)}% (${playMemo.vp.me.toFixed(1)} - ${playMemo.vp.opp.toFixed(1)} VP); the usual forecast of the table as it stands: ${Math.round(playMemo.base.win * 100)}% (${playMemo.baseVp.me.toFixed(1)} - ${playMemo.baseVp.opp.toFixed(1)} VP)`);
     redraw();
@@ -740,19 +753,32 @@ function playOutHtml(d) {
   }
   const b = boardState(), open = !!b.playLog;
   const VERB = { take: 'takes', hold: 'holds', charge: 'charges', shoot: 'shoots', fight: 'fights', advance: 'walks towards', wait: 'holds back from', arrive: 'comes on from reserves near', disembark: 'gets out of' };
-  const logHtml = !open ? '' : `<div id="board-playout-log" class="tiny" style="margin-top:6px">${pm.log.map(l => `<div style="margin-top:4px"><b>Round ${l.round} · <span style="color:var(--side-${l.side.toLowerCase()}-ink)">${esc(ctx.state.armies[l.side].faction)}</span></b>${l.done ? ' <span class="muted">has moved already</span>' : !l.moves.length ? ' <span class="muted">nothing to do</span>' : ''}
-      ${l.moves.map(m => `<div class="muted" data-kind="${m.kind}"${m.adv ? ' data-adv="1"' : ''}>${esc(shortName(m.name))} ${m.adv ? 'Advances towards' : VERB[m.kind] ?? m.kind} ${esc(shortName(m.label))}${m.dist > 0 && m.kind !== 'advance' && m.kind !== 'take' && m.kind !== 'charge' ? ` after ${fmtIn(m.dist)}` : m.dist > 0 ? ` (${fmtIn(m.dist)})` : ''}</div>`).join('')}
-      ${(l.lost ?? []).map(x => `<div data-lost="${esc(x.unit)}" style="color:var(--warn-ink)">☠ ${esc(shortName(x.name))} is likely destroyed by now (${Math.round(x.p * 100)}%): it takes no further part</div>`).join('')}</div>`).join('')}</div>`;
+  const HOW = { shoot: 'shoots', fight: 'fights', charge: 'charges' };
+  // (1.155.0) a turn in two parts: Moves (where each unit goes), then Attacks - each target with the units that attack
+  // it and how, the chance it is destroyed this turn and by now - and the units that attack nothing. A unit that
+  // shoots or fights where it stands is only in Attacks; one that steps up first is in both.
+  const moveLine = (m) => {
+    if ((m.kind === 'shoot' || m.kind === 'fight') && !(m.dist > 0)) return '';
+    const verb = m.kind === 'shoot' || m.kind === 'fight' ? `moves ${fmtIn(m.dist)} towards` : m.adv ? 'Advances towards' : VERB[m.kind] ?? m.kind;
+    const dist = m.kind === 'shoot' || m.kind === 'fight' ? '' : m.dist > 0 && m.kind !== 'advance' && m.kind !== 'take' && m.kind !== 'charge' ? ` after ${fmtIn(m.dist)}` : m.dist > 0 ? ` (${fmtIn(m.dist)})` : '';
+    return `<div class="muted" data-kind="${m.kind}"${m.adv ? ' data-adv="1"' : ''}>${esc(shortName(m.name))} ${verb} ${esc(shortName(m.label))}${dist}</div>`;
+  };
+  const attackLine = (a) => `<div data-attack="${esc(a.unit)}" data-p="${a.p.toFixed(3)}" data-now="${a.now.toFixed(3)}" data-by="${esc(a.by.map(b => `${b.key}:${b.how}`).join(','))}">⚔ ${a.by.map(b => `${esc(shortName(b.name))} <span class="muted">${HOW[b.how] ?? b.how}</span>`).join(' + ')} → <b>${esc(shortName(a.name))}</b>: ${a.p < 0.005 ? 'under 1%' : `${Math.round(a.p * 100)}%`} destroyed this turn${a.wounds > 0 ? ` <span class="muted">(about ${Math.round(a.mu)} of ${Math.round(a.wounds)} wounds)</span>` : ''}${a.now - a.p > 0.005 ? ` · ${Math.round(a.now * 100)}% by now` : ''}</div>`;
+  const logHtml = !open ? '' : `<div id="board-playout-log" class="tiny" style="margin-top:6px">${pm.log.map(l => { const mv = l.moves.map(moveLine).join(''); return `<div style="margin-top:6px" data-turn="${l.round}${l.side}"><b>Round ${l.round} · <span style="color:var(--side-${l.side.toLowerCase()}-ink)">${esc(ctx.state.armies[l.side].faction)}</span></b>${l.done ? ' <span class="muted">has moved already</span>' : !l.moves.length && !(l.attacks ?? []).length ? ' <span class="muted">nothing to do</span>' : ''}
+      ${mv ? `<div class="muted" style="margin-top:2px"><i>Moves</i></div>${mv}` : ''}
+      ${(l.attacks ?? []).length ? `<div class="muted" style="margin-top:2px"><i>Attacks</i></div>${l.attacks.map(attackLine).join('')}` : ''}
+      ${(l.idle ?? []).length && !l.done ? `<div class="muted" data-idle="${l.idle.length}">No attack: ${l.idle.map(x => esc(shortName(x.name))).join(', ')} <span class="tiny">(nothing in range and sight, nor in engagement range)</span></div>` : ''}
+      ${(l.lost ?? []).map(x => `<div data-lost="${esc(x.unit)}" style="color:var(--warn-ink)">☠ ${esc(shortName(x.name))} is likely destroyed by now (${Math.round(x.p * 100)}%): it takes no further part</div>`).join('')}</div>`; }).join('')}</div>`;
   const dv = pm.out.win - pm.base.win;
   return `<div class="small" id="board-playout" data-state="done" data-win="${pm.out.win.toFixed(3)}" data-base="${pm.base.win.toFixed(3)}" data-rounds="${pm.steps.length}" style="margin-top:6px">▶ Played out to the end of the game: you win <b>${pct(pm.out.win)}</b> of games, <b>${pm.vp.me.toFixed(0)} – ${pm.vp.opp.toFixed(0)} VP</b> on average.
     <span class="muted">The forecast of the table as it stands says ${pct(pm.base.win)} (${pm.baseVp.me.toFixed(0)} – ${pm.baseVp.opp.toFixed(0)} VP)${Math.abs(dv) >= 0.1 ? `: the two disagree by ${Math.round(Math.abs(dv) * 100)} points, so treat both as rough` : ''}.</span>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="chip" data-action="board-playout-plan" id="board-playout-plan">🗺 See it on the board, turn by turn</button>
       <button class="chip" data-action="board-playout-log" id="board-playout-log-btn" aria-expanded="${open}">${open ? 'Hide' : 'Show'} who did what</button>
       <button class="chip" data-action="board-playout" id="board-playout-again">↻ Again</button></div>
-    <table class="tiny" id="board-playout-rounds" style="margin-top:8px;border-collapse:collapse;width:100%"><thead><tr class="muted" style="text-align:left"><th style="font-weight:400;padding:2px 8px 2px 0">After the turn of</th><th style="font-weight:400;padding:2px 8px">Score, you – them</th><th style="font-weight:400;padding:2px 8px">You are ahead</th><th style="font-weight:400;padding:2px 8px">Units left</th><th style="font-weight:400;padding:2px 0 2px 8px">Usual forecast</th></tr></thead><tbody>
-      ${pm.rounds.map((x) => { const bs = pm.baseRounds.find(y => y.round === x.round && y.half === x.half); return `<tr data-round="${x.round}" data-half="${x.half}" data-mover="${x.mover}" data-me="${x.me.toFixed(1)}" data-opp="${x.opp.toFixed(1)}" data-ahead="${(x.ahead ?? 0).toFixed(3)}" style="border-top:1px solid var(--line, #ddd)${x.half === 0 ? '' : ';border-top-style:dotted'}"><td style="padding:3px 8px 3px 0"><b>${x.half === 0 ? `Round ${x.round}` : '<span style="visibility:hidden">Round 0</span>'}</b> · <b style="color:var(--side-${x.mover.toLowerCase()}-ink)">${x.mover}</b></td><td style="padding:3px 8px"><b>${x.me.toFixed(0)} – ${x.opp.toFixed(0)}</b></td><td style="padding:3px 8px">${x.ahead == null ? '' : `${pct(x.ahead)} of games`}</td><td style="padding:3px 8px">${x.left.me == null ? '' : `${x.left.me.toFixed(1)} – ${x.left.opp.toFixed(1)}`}</td><td class="muted" style="padding:3px 0 3px 8px">${bs ? `${bs.me.toFixed(0)} – ${bs.opp.toFixed(0)}${bs.ahead == null ? '' : ` · ${pct(bs.ahead)}`}` : ''}</td></tr>`; }).join('')}
+    <table class="tiny" id="board-playout-rounds" style="margin-top:8px;border-collapse:collapse;width:100%"><thead><tr class="muted" style="text-align:left"><th style="font-weight:400;padding:2px 8px 2px 0">After the turn of</th><th style="font-weight:400;padding:2px 8px">Score, you – them</th><th style="font-weight:400;padding:2px 8px;white-space:nowrap">VP this turn</th><th style="font-weight:400;padding:2px 8px">You are ahead</th><th style="font-weight:400;padding:2px 8px">Units left</th><th style="font-weight:400;padding:2px 0 2px 8px">Usual forecast</th></tr></thead><tbody>
+      ${pm.rounds.map((x) => { const bs = pm.baseRounds.find(y => y.round === x.round && y.half === x.half); return `<tr data-round="${x.round}" data-half="${x.half}" data-mover="${x.mover}" data-me="${x.me.toFixed(1)}" data-opp="${x.opp.toFixed(1)}" data-ahead="${(x.ahead ?? 0).toFixed(3)}"${x.gain?.me == null ? '' : ` data-gain-me="${x.gain.me.toFixed(2)}" data-gain-opp="${x.gain.opp.toFixed(2)}"`} style="border-top:1px solid var(--line, #ddd)${x.half === 0 ? '' : ';border-top-style:dotted'}"><td style="padding:3px 8px 3px 0"><b>${x.half === 0 ? `Round ${x.round}` : '<span style="visibility:hidden">Round 0</span>'}</b> · <b style="color:var(--side-${x.mover.toLowerCase()}-ink)">${x.mover}</b></td><td style="padding:3px 8px"><b>${x.me.toFixed(0)} – ${x.opp.toFixed(0)}</b></td><td class="pl-gain" style="padding:3px 8px;white-space:nowrap">${x.gain?.me == null ? '' : `+${Math.max(0, x.gain.me).toFixed(1)} – +${Math.max(0, x.gain.opp).toFixed(1)}`}</td><td style="padding:3px 8px">${x.ahead == null ? '' : `${pct(x.ahead)} of games`}</td><td style="padding:3px 8px">${x.left.me == null ? '' : `${x.left.me.toFixed(1)} – ${x.left.opp.toFixed(1)}`}</td><td class="muted" style="padding:3px 0 3px 8px">${bs ? `${bs.me.toFixed(0)} – ${bs.opp.toFixed(0)}${bs.ahead == null ? '' : ` · ${pct(bs.ahead)}`}` : ''}</td></tr>`; }).join('')}
     </tbody></table>
-    <div class="tiny muted" style="margin-top:4px">Averages over the 1,500 games after each player turn (A and B as on the army lists). The last row is the end of the battle and includes the end-of-battle points.</div>${logHtml}
+    <div class="tiny muted" style="margin-top:4px">Averages over the 1,500 games after each player turn (A and B as on the army lists). VP this turn: what each player scores in that player turn (you – them), from the score before it. The last row is the end of the battle and includes the end-of-battle points.</div>${logHtml}
     <div class="tiny muted" style="margin-top:6px" id="board-playout-how">Here ${what}; the mission forecast then scores that game 1,500 times (dice, cards, units destroyed). The moves follow one simple rule: nobody plans ahead. Vehicles and monsters go round dense terrain; a unit with nothing to shoot or charge Advances, but does not walk into a place where it is likely destroyed; reserves come on from round 2 and units get out of their transports; a unit that is more likely destroyed than not takes no further part; nobody stands on anybody else. Cards count for this round only.</div></div>`;
 }
 // ---- stratagems in the odds (1.149.0): for the targets of "Your turn", what each attacker's stratagems add to
