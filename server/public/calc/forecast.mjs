@@ -910,6 +910,9 @@ export function forecast(P) {
     // how often A is the player who moved in that turn
     turns: turns.map((T, k) => (T.n ? { round: Math.floor(k / 2) + 1, half: k % 2, A: T.A / T.n, B: T.B / T.n, unitsA: T.uA / T.n, unitsB: T.uB / T.n, leadA: T.leadA / T.n, leadB: T.leadB / T.n,
       moverA: (k % 2 === 0 ? T.firstA : T.n - T.firstA) / T.n } : null)),
+    // the score the turns above start from (the tracker's VP so far, plus Battle Ready): the VP gained in the first
+    // turn still to play is turns[k].A - startVp.A (1.155.0)
+    startVp: Object.fromEntries(['A', 'B'].map(X => { const pl = P.players[X] ?? {}; return [X, (pl.start?.primary ?? 0) + (pl.start?.secondary ?? 0) + (pl.battleReady === false ? 0 : RULES.battleReady)]; })),
   };
 }
 

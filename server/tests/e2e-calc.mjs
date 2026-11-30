@@ -4709,6 +4709,13 @@ Aggressor Squad (95 points)
         check('a row per player turn still to play (1.149.0): whose turn, the score after it, how often I am ahead, units left; scores only grow and the last row is the final score',
           rws.length >= pl.rounds.length && rws.length <= 2 * pl.rounds.length && rws.at(-1).r === 5 && rws.at(-1).h === 1 && rws.every((x, i) => ['A', 'B'].includes(x.mover) && (i === 0 || ((x.r > rws[i - 1].r || x.h > rws[i - 1].h) && x.mover !== rws[i - 1].mover && x.me >= rws[i - 1].me - 0.06 && x.opp >= rws[i - 1].opp - 0.06)) && x.ahead >= 0 && x.ahead <= 1)
           && Math.abs(rws.at(-1).me - pl.vp.me) < 0.06 && Math.abs(rws.at(-1).opp - pl.vp.opp) < 0.06 && /Units left/.test(await lp.textContent('#board-playout-rounds')), JSON.stringify(rws));
+        // (1.155.0) VP this turn: each row's score less the row before (the first row: less the score the forecast started
+        // from), never negative, and the gains add up to the final score
+        const gains = await lp.evaluate(() => { const m = window.__calc.board().next.play; return { rows: [...document.querySelectorAll('#board-playout-rounds tbody tr')].map((e, i) => ({ gm: Number(e.dataset.gainMe), go: Number(e.dataset.gainOpp), me: m.rounds[i]?.me, opp: m.rounds[i]?.opp, cell: e.querySelector('.pl-gain')?.textContent ?? '' })), head: document.querySelector('#board-playout-rounds thead')?.textContent ?? '', vp: m.vp, start: m.rounds.length ? { me: m.rounds[0].me - m.rounds[0].gain.me, opp: m.rounds[0].opp - m.rounds[0].gain.opp } : null }; });
+        check('play-out: a VP this turn column, one gain per player turn for each side, that adds up to the final score (1.155.0)',
+          /VP this turn/.test(gains.head) && gains.rows.length === rws.length && gains.rows.every((x, i) => Number.isFinite(x.gm) && Number.isFinite(x.go) && x.gm >= -0.06 && x.go >= -0.06 && /^\+\d+\.\d – \+\d+\.\d$/.test(x.cell.trim())
+            && (i === 0 || (Math.abs(x.gm - (x.me - gains.rows[i - 1].me)) < 0.02 && Math.abs(x.go - (x.opp - gains.rows[i - 1].opp)) < 0.02)))
+          && gains.start && gains.start.me >= 10 - 1e-6 && Math.abs(gains.start.me + gains.rows.reduce((a, x) => a + x.gm, 0) - gains.vp.me) < 0.1 && Math.abs(gains.start.opp + gains.rows.reduce((a, x) => a + x.go, 0) - gains.vp.opp) < 0.1, JSON.stringify(gains).slice(0, 700));
         check('the usual forecast line is still there, unchanged', (await lp.textContent('#board-my-moves')) === usual && (await lp.getAttribute('#board-my-moves', 'data-state')) === 'done');
         check('it says plainly how simple the rule is', /nobody plans ahead/.test(await lp.textContent('#board-playout-how')) && /go round dense terrain/.test(await lp.textContent('#board-playout-how')));
         // (1.148.0) the walk itself: nobody on anybody else, reserves come on, likely casualties take no further part
@@ -4728,8 +4735,20 @@ Aggressor Squad (95 points)
         await lp.tap('#board-playout-log-btn');
         const logText = await lp.textContent('#board-playout-log');
         check('Show who did what: a block per player turn with each unit\'s action', /Round \d · /.test(logText) && /(takes|holds|walks towards|charges|shoots) /.test(logText) && (await lp.locator('#board-playout-log > div').count()) === pl.turns.length, logText.slice(0, 200));
+        // (1.155.0) who attacked what: a line per target with each attacker and how it attacked, this turn's chance and
+        // the chance by now, as the play-out counted them; and the units that attacked nothing
+        const atk = await lp.evaluate(() => { const m = window.__calc.board().next.play;
+          return { memo: m.log.flatMap(l => (l.attacks ?? []).map(a => ({ t: `${l.round}${l.side}`, unit: a.unit, p: a.p, now: a.now, by: a.by.map(b => `${b.key}:${b.how}`).join(',') }))),
+            dom: [...document.querySelectorAll('#board-playout-log [data-attack]')].map(e => ({ t: e.closest('[data-turn]')?.dataset.turn, unit: e.dataset.attack, p: Number(e.dataset.p), now: Number(e.dataset.now), by: e.dataset.by, text: e.textContent })),
+            idle: document.querySelectorAll('#board-playout-log [data-idle]').length, heads: [...document.querySelectorAll('#board-playout-log i')].map(e => e.textContent) }; });
+        check('Show who did what: an Attacks part per turn, each target with who attacked it and how, its chance this turn and by now (1.155.0)',
+          atk.memo.length >= 1 && atk.dom.length === atk.memo.length && atk.dom.every((d, i) => d.t === atk.memo[i].t && d.unit === atk.memo[i].unit && d.by === atk.memo[i].by && Math.abs(d.p - atk.memo[i].p) < 0.001
+            && /⚔ .+ (shoots|fights|charges).* → .+: (\d+%|under 1%) destroyed this turn/.test(d.text) && d.now >= d.p - 1e-9 && (d.now - d.p > 0.005 ? / · \d+% by now/.test(d.text) : !/by now/.test(d.text)))
+          && atk.heads.includes('Attacks') && atk.heads.includes('Moves'), JSON.stringify(atk).slice(0, 900));
         await lp.locator('#board-playout').scrollIntoViewIfNeeded();
         await lp.screenshot({ path: join(SHOTS, 'calc_145_play_out.png') });
+        await lp.locator('#board-playout-log').scrollIntoViewIfNeeded();
+        await lp.screenshot({ path: join(SHOTS, 'calc_155_play_out_attacks.png') });
         await lp.tap('#board-playout-log-btn');
         const liveTokens = await lp.evaluate(() => JSON.stringify(window.__calc.board().stepTokens));
         await lp.tap('#board-playout-plan');
@@ -4739,6 +4758,64 @@ Aggressor Squad (95 points)
         await lp.evaluate(() => window.scrollTo(0, 0));
         await lp.tap('.pt-pair[data-round="5"] [data-h="0"]');
         await lp.screenshot({ path: join(SHOTS, 'calc_145_played_out_turn5.png') });
+        // (1.156.0) what happened, on the map: for the player turn on screen, a move arrow per unit that moved, an
+        // attack arrow per attacker, a result per target, ✕ on what is likely destroyed, a charge with its chance;
+        // the same in words above the map; grey ☠ in the turns after
+        {
+          const kept = await lp.evaluate(() => { const p = window.__calc.board().plan; return { log: p.log ?? null, first: p.first }; });
+          check('the plan "Played out" keeps what happened in each player turn (moves with where they started, attacks, losses)', Array.isArray(kept.log) && kept.log.length === pl.turns.length && kept.log.some(l => l.moves.some(m => m.fx != null && m.dist > 0)), JSON.stringify(kept).slice(0, 300));
+          const busy = kept.log.filter(l => !l.done && l.attacks.length).sort((a, b) => b.attacks.length + b.moves.length - a.attacks.length - a.moves.length)[0];
+          const goTo = async (l) => { await lp.evaluate(() => window.scrollTo(0, 0)); await lp.tap(`.pt-pair[data-round="${l.round}"] [data-h="${l.side === kept.first ? 1 : 0}"]`); };
+          check('play-out map: a player turn with attacks to look at', !!busy, JSON.stringify(kept.log.map(l => [l.round, l.side, l.attacks.length])));
+          if (busy) {
+            await goTo(busy);
+            const drawn = await lp.evaluate(() => { const g = document.querySelector('#playout-layer'); const q = (s) => [...(g?.querySelectorAll(s) ?? [])];
+              return { turns: g?.dataset.turns ?? null, moves: q('[data-po="move"]').map(e => e.dataset.tk), charges: q('[data-po="charge"]').map(e => ({ tk: e.dataset.tk, cp: Number(e.dataset.cp), text: e.textContent })), attacks: q('[data-po="attack"]').map(e => `${e.dataset.tk}>${e.dataset.target}:${e.dataset.how}`),
+                results: q('[data-po="result"]').map(e => ({ t: e.dataset.target, dead: e.dataset.dead, text: e.textContent })), arrive: q('[data-po="arrive"]').length,
+                lines: [...document.querySelectorAll('#board-po-turn [data-po-line]')].map(e => ({ t: e.dataset.poLine, text: e.textContent })), head: document.querySelector('#board-po-turn')?.dataset.turns ?? null,
+                placed: window.__calc.board().tokens.map(t => t.tk) }; });
+            const on = new Set(drawn.placed);
+            const wantAtk = busy.attacks.flatMap(a => a.by.filter(b => on.has(b.key) && on.has(a.unit)).map(b => `${b.key}>${a.unit}:${b.how}`)).sort();
+            const wantMoves = busy.moves.filter(m => m.kind !== 'charge' && m.kind !== 'arrive' && m.fx != null && on.has(m.unit) && m.dist > 0.3).map(m => m.unit);
+            check('play-out map: the turn on screen is the one picked, on the map and in the words above it', drawn.turns === `${busy.round}${busy.side}` && drawn.head === drawn.turns, JSON.stringify(drawn).slice(0, 400));
+            check('play-out map: an arrow from each attacker to its target, coloured by how it attacked (shoot, fight, charge), as the play-out counted them', JSON.stringify([...drawn.attacks].sort()) === JSON.stringify(wantAtk), JSON.stringify({ drawn: drawn.attacks, wantAtk }));
+            check('play-out map: on each target the chance it is destroyed this turn, about how many models it loses, ✕ ☠ when it is likely destroyed',
+              drawn.results.length === busy.attacks.filter(a => on.has(a.unit)).length && drawn.results.every(r => /(\d+%|<1%) destroyed/.test(r.text) && (r.dead === '1') === busy.lost.some(x => x.unit === r.t) && (r.dead !== '1' || /☠/.test(r.text))), JSON.stringify(drawn.results));
+            check('play-out map: a move arrow from where each unit stood (moves of 0.3" and more)', wantMoves.every(u => drawn.moves.includes(u)), JSON.stringify({ drawn: drawn.moves, wantMoves }));
+            check('play-out map: the words above the map give each target with who attacked it, how, and the result', drawn.lines.length === busy.attacks.length && drawn.lines.every(x => /→ .+: (\d+%|under 1%) destroyed this turn/.test(x.text) && /(shoots|fights|charges)/.test(x.text)), JSON.stringify(drawn.lines).slice(0, 500));
+            await lp.locator('#board-po-turn').scrollIntoViewIfNeeded();
+            await lp.screenshot({ path: join(SHOTS, 'calc_156_played_out_on_map.png') });
+            await lp.locator('#board-svg').scrollIntoViewIfNeeded();
+            await lp.locator('#board-svg').screenshot({ path: join(SHOTS, 'calc_156_played_out_map.png') });
+            // a charge, where the play-out made one: orange, with the chance the roll comes off
+            const ch = kept.log.find(l => !l.done && l.moves.some(m => m.kind === 'charge' && on.has(m.unit)));
+            if (ch) {
+              await goTo(ch);
+              const cd = await lp.evaluate(() => ({ map: [...document.querySelectorAll('#playout-layer [data-po="charge"]')].map(e => ({ tk: e.dataset.tk, cp: Number(e.dataset.cp), text: e.textContent })), words: [...document.querySelectorAll('#board-po-turn [data-po-charge]')].map(e => e.textContent) }));
+              const want = ch.moves.filter(m => m.kind === 'charge');
+              check('play-out map: each charge drawn in orange with the chance its roll comes off, and said in words', cd.words.length === want.length && cd.words.every(w => /charges .+: (the charge roll comes off \d+%|in reach without a roll)/.test(w)) && cd.map.every(x => /charge (\d+% to make it|\(in reach\))/.test(x.text)), JSON.stringify(cd));
+              await lp.locator('#board-po-turn').scrollIntoViewIfNeeded();
+              await lp.screenshot({ path: join(SHOTS, 'calc_156_played_out_charge.png') });
+              await lp.locator('#board-svg').scrollIntoViewIfNeeded();
+              await lp.locator('#board-svg').screenshot({ path: join(SHOTS, 'calc_156_played_out_charge_map.png') });
+            } else console.log('  (note) the play-out made no charge in this test game: the charge drawing is covered by the unit tests only');
+            // grey ☠ in a later turn on a unit likely destroyed before
+            const lostAt = kept.log.find(l => (l.lost ?? []).some(x => on.has(x.unit)));
+            const later = lostAt ? kept.log.find(l => 2 * l.round + (l.side === kept.first ? 0 : 1) > 2 * lostAt.round + (lostAt.side === kept.first ? 0 : 1)) : null;
+            if (later) {
+              await goTo(later);
+              const gone = await lp.evaluate(() => [...document.querySelectorAll('#playout-layer [data-po="gone"]')].map(e => ({ tk: e.dataset.tk, text: e.textContent })));
+              const want = lostAt.lost.filter(x => on.has(x.unit)).map(x => x.unit);
+              check('play-out map: a unit likely destroyed stays marked ☠ (grey, with the round) in the turns after', want.every(u => gone.some(g => g.tk === u && /☠ round \d/.test(g.text))), JSON.stringify({ gone, want }));
+            } else console.log('  (note) no unit was likely destroyed before the last player turn in this test game');
+            // 🗺 On the map takes the drawing off and puts it back
+            await lp.tap('#board-po-map');
+            const offN = await lp.locator('#playout-layer').count();
+            await lp.tap('#board-po-map');
+            check('play-out map: 🗺 On the map takes the drawing off and puts it back', offN === 0 && (await lp.locator('#playout-layer').count()) === 1);
+            await lp.tap('.pt-pair[data-round="5"] [data-h="0"]');
+          }
+        }
         // (1.146.0) a battle round by player turn: after the first player's turn the other player's units still stand
         // where the round before left them; ◀ ▶ step a player turn at a time; a unit moved there is moved in its own step
         {

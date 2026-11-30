@@ -2,6 +2,30 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.156.0",
+      "date": "2026-11-30",
+      "summary": "Combat Calc: see on the map what happened in each turn of the played-out game",
+      "changes": [
+        "Board, Played out: step through the player turns and the map shows what happened in each one",
+        "Moves: a blue dashed arrow from a ring where the unit stood to where it ended, with the distance",
+        "Shots and fights: a red arrow (dark red for a fight) from each attacker to its target. The target shows the chance it is destroyed this turn and about how many models it loses",
+        "Charges: an orange arrow with the chance the charge roll comes off; the fight that follows counts only that often",
+        "A unit likely destroyed gets a red ✕ and ☠, and stays marked in grey in the turns after",
+        "The same in words above the map, with 🗺 On the map to show or hide the drawing. The play-out rolls no dice: every figure is a chance or an average"
+      ]
+    },
+    {
+      "version": "1.155.0",
+      "date": "2026-11-30",
+      "summary": "Combat Calc: the play-out shows the VP each player scores in each turn, and who attacked what",
+      "changes": [
+        "Board, Play the game out: a new VP this turn column shows what each player scores in that player turn (you – them), next to the running score",
+        "Show who did what: each turn now has Moves (where each unit goes) and Attacks. Each attack line names the target, every unit that attacked it and how (shoots, fights or charges), the chance it is destroyed this turn, about how many wounds it loses, and the chance it is destroyed by now",
+        "Show who did what: a No attack line lists the units with nothing in range and sight, nor in engagement range",
+        "The attack lines are the attacks the play-out really counts, from where each unit ended its move; before, the log named the target a unit set out for, which could differ"
+      ]
+    },
+    {
       "version": "1.154.0",
       "date": "2026-11-28",
       "summary": "Combat Calc: wounds on damaged models, units not in the game, and where a shot is made from",

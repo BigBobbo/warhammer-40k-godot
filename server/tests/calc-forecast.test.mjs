@@ -100,6 +100,12 @@ test('deck: next-draw odds and a known hand / used pile carried into the forecas
   assert.equal(r.A.cards['assassination'], undefined, 'used cards are out of the deck');
   assert.ok(r.A.mean >= 10 + 8 + 10, 'the current score carries over');
   assert.deepEqual(r.A.prim.slice(0, 2), [0, 0], 'rounds already played are not re-simulated');
+  // (1.155.0) the score the turns start from: the tracker's VP plus Battle Ready; a turn's VP = its score less the one before
+  assert.deepEqual(r.startVp, { A: 10 + 8 + 10, B: 10 });
+  const t = r.turns.filter(Boolean);
+  assert.equal(t[0].round, 3);
+  for (const [i, x] of t.entries()) for (const X of ['A', 'B']) assert.ok(x[X] - (i ? t[i - 1][X] : r.startVp[X]) >= -1e-9, `${X} loses VP in turn ${i}`);
+  assert.ok(Math.abs(t.at(-1).A - r.A.mean) < 1e-9, 'the last turn ends on the final score');
 });
 
 test('plan uncertainty: planned objectives are sometimes lost, so one extra objective helps but does not decide everything', () => {
