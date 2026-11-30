@@ -732,13 +732,21 @@ function playOutToPlan() {
     steps[R + i] = { name: `Turn ${R + i}`, tokens };
   }
   const old = root.variants.findIndex(x => x.playout);
-  const vv = { name: 'Played out', playout: true, first: playMemo.first, steps, cur: R };
+  // (1.156.0) what happened in each player turn, kept with the plan so the map can show it (moves, attacks, charges, losses)
+  const r2 = (v) => (v == null ? v : Math.round(v * 1000) / 1000);
+  const log = playMemo.log.map(l => ({ round: l.round, side: l.side, ...(l.done ? { done: true } : {}),
+    moves: l.moves.map(m => ({ unit: m.unit, name: m.name, kind: m.kind, label: m.label ?? '', x: r2(m.x), y: r2(m.y), fx: r2(m.fx), fy: r2(m.fy), dist: r2(m.dist ?? 0),
+      ...(m.adv ? { adv: true } : {}), ...(m.target ? { target: m.target } : {}), ...(m.chargeP != null ? { chargeP: r2(m.chargeP) } : {}) })),
+    attacks: (l.attacks ?? []).map(a => ({ unit: a.unit, name: a.name, p: r2(a.p), now: r2(a.now), mu: r2(a.mu), wounds: r2(a.wounds), left: a.left ?? null,
+      by: a.by.map(b => ({ key: b.key, name: b.name, how: b.how, ...(b.cp != null ? { cp: r2(b.cp) } : {}) })) })),
+    lost: (l.lost ?? []).map(x => ({ unit: x.unit, name: x.name, p: r2(x.p) })) }));
+  const vv = { name: 'Played out', playout: true, first: playMemo.first, steps, cur: R, log };
   boardState().half = false; boardState().byTurn = true;
   if (old >= 0) root.variants[old] = { ...vv, id: root.variants[old].id }; else root.variants.push(vv);
   ensureIds(root.variants);
   root.v = old >= 0 ? old : root.variants.length - 1;
   persistBoard();
-  console.log(`[board] play-out put on the board as the plan "Played out": turns ${R}-${steps.length - 1}`);
+  console.log(`[board] play-out put on the board as the plan "Played out": turns ${R}-${steps.length - 1}; kept for the map: ${log.length} player turns, ${log.reduce((a, l) => a + l.moves.filter(m => m.fx != null && m.dist > 0).length, 0)} moves, ${log.reduce((a, l) => a + l.moves.filter(m => m.kind === 'charge').length, 0)} charges, ${log.reduce((a, l) => a + l.attacks.length, 0)} targets attacked, ${log.reduce((a, l) => a + l.lost.length, 0)} units likely destroyed`);
   return true;
 }
 function playOutHtml(d) {
@@ -1237,6 +1245,91 @@ function planSvg() {
     }
   }
   return `<g id="plan-layer" data-actions="${pd.actions.filter(x => x.ok).length}" pointer-events="none">${out.join('')}</g>`;
+}
+// ---- the played-out game on the map (1.156.0): on the plan "Played out", the player turn on screen is drawn over the
+// units - where each unit moved from (blue dashed arrow, from a ring where it stood), whom it shot (red) or fought
+// (dark red), its charges (orange, with the chance the charge roll comes off), what that did to each target (the
+// chance it is destroyed this turn and about how many models it loses), the units that came on or got out of a
+// transport, and ☠ on a unit more likely destroyed than not (grey in the turns after). The play-out rolls no dice:
+// every figure is a chance or an average, never one roll's result.
+const PO = { move: '#1d6fd1', shoot: '#c0392b', fight: '#8b1a1a', charge: '#e67e22', arrive: '#2e9e5b', dead: '#c0392b', gone: '#7f8c8d' };
+/** The player turns of the played-out plan on screen: [{ l (its log entry), X }], the one being looked at last; null when none. */
+function playoutTurns() {
+  const p = plan();
+  if (!p?.playout || !Array.isArray(p.log)) return null;
+  const i = curIndex(), F = firstOf() ?? p.first ?? 'A', S = otherSide(F), b = boardState();
+  if (i < 1) return null;
+  const sides = halfOn() ? [F] : b.byTurn ? [S] : [F, S];
+  const turns = sides.map(X => ({ X, l: p.log.find(l => l.round === i && l.side === X) })).filter(x => x.l);
+  if (!turns.length) return null;
+  // the units destroyed in an EARLIER player turn (grey ☠ from then on)
+  const ord = (r, X) => 2 * r + (X === F ? 0 : 1), now = ord(i, sides[0]);
+  const gone = new Map();
+  for (const l of p.log) if (ord(l.round, l.side) < now) for (const x of l.lost ?? []) gone.set(x.unit, { ...x, round: l.round });
+  return { turns, gone, F, i };
+}
+/** Est. models lost: the average wounds over a model's wounds (the target's wounds spread over its models left). */
+function modelsLost(a) { return a.left > 0 && a.wounds > 0 ? Math.min(a.left, Math.round(a.mu / (a.wounds / a.left))) : null; }
+function playoutSvg() {
+  const pt = playoutTurns(), b = boardState();
+  if (!pt || b.playMap === false) return '';
+  const toks = new Map(placed().map(t => [t.tk, t]));
+  const reach = (t) => Math.max(...t.models.map(m => Math.hypot(m.dx, m.dy) + Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0)));
+  const esc = ctx.esc, pct = (p) => (p < 0.005 ? '<1%' : `${Math.round(p * 100)}%`);
+  const text = (x, y, s, col, size = 1.15, extra = '') => `<text x="${f2(x)}" y="${f2(y)}" font-size="${size}" font-weight="700" text-anchor="middle" fill="${col}" paint-order="stroke" stroke="${C.mat}" stroke-width="0.4" font-family="system-ui,sans-serif"${extra}>${esc(s)}</text>`;
+  const cross = (t, col, op = 1) => { const r = Math.max(1.2, reach(t) * 0.75); return `<g opacity="${op}"><line x1="${f2(t.x - r)}" y1="${f2(t.y - r)}" x2="${f2(t.x + r)}" y2="${f2(t.y + r)}" stroke="${col}" stroke-width="0.5" stroke-linecap="round"/><line x1="${f2(t.x - r)}" y1="${f2(t.y + r)}" x2="${f2(t.x + r)}" y2="${f2(t.y - r)}" stroke="${col}" stroke-width="0.5" stroke-linecap="round"/></g>`; };
+  const out = [];
+  for (const [tk, g] of pt.gone) { const t = toks.get(tk); if (t) out.push(`<g data-po="gone" data-tk="${esc(tk)}">${cross(t, PO.gone, 0.8)}${text(t.x, t.y + reach(t) + 1.3, `☠ round ${g.round}`, PO.gone, 1)}</g>`); }
+  for (const { l } of pt.turns) {
+    // moves: from where the unit stood (a ring) to where it is now
+    for (const m of l.moves) {
+      const t = toks.get(m.unit);
+      if (!t) continue;
+      if (m.kind === 'arrive') { out.push(`<g data-po="arrive" data-tk="${esc(m.unit)}"><circle cx="${f2(t.x)}" cy="${f2(t.y)}" r="${f2(reach(t) + 0.7)}" fill="none" stroke="${PO.arrive}" stroke-width="0.4" stroke-dasharray="0.8 0.5"/>${text(t.x, t.y - reach(t) - 1.4, '⤓ arrives', PO.arrive, 1)}</g>`); continue; }
+      if (m.fx == null || Math.hypot(t.x - m.fx, t.y - m.fy) < 0.3) continue;
+      const col = m.kind === 'charge' ? PO.charge : PO.move;
+      const lab = m.kind === 'charge' ? `charge ${m.chargeP != null && m.chargeP < 0.995 ? `${pct(m.chargeP)} to make it` : '(in reach)'}` : m.kind === 'disembark' ? 'gets out' : `${m.adv ? 'Advance ' : ''}${fmtIn(m.dist)}`;
+      out.push(`<g data-po="${m.kind === 'charge' ? 'charge' : 'move'}" data-tk="${esc(m.unit)}"${m.chargeP != null ? ` data-cp="${m.chargeP}"` : ''}><circle cx="${f2(m.fx)}" cy="${f2(m.fy)}" r="0.7" fill="none" stroke="${col}" stroke-width="0.25" stroke-dasharray="0.4 0.3"/>${arrowSvg(m.fx, m.fy, t.x, t.y, col, m.kind !== 'charge', lab)}</g>`);
+    }
+    // attacks: an arrow from each attacker to its target; on the target, what it did
+    for (const a of l.attacks ?? []) {
+      const z = toks.get(a.unit);
+      if (!z) continue;
+      for (const by of a.by) {
+        const t = toks.get(by.key);
+        if (!t) continue;
+        const len = Math.hypot(z.x - t.x, z.y - t.y) || 1, back = Math.min(len * 0.4, reach(z) * 0.6);
+        const col = PO[by.how] ?? PO.shoot;
+        out.push(`<g data-po="attack" data-how="${by.how}" data-tk="${esc(by.key)}" data-target="${esc(a.unit)}">${arrowSvg(t.x, t.y, z.x - (z.x - t.x) / len * back, z.y - (z.y - t.y) / len * back, col, false, by.how === 'shoot' ? '' : by.how === 'charge' ? 'fights' : 'fights')}</g>`);
+      }
+      const ml = modelsLost(a), dead = (l.lost ?? []).find(x => x.unit === a.unit);
+      out.push(`<g data-po="result" data-target="${esc(a.unit)}" data-p="${a.p}" data-dead="${dead ? 1 : 0}">${dead ? cross(z, PO.dead) : ''}${text(z.x, z.y + reach(z) + 1.4, `${dead ? '☠ ' : ''}${pct(a.p)} destroyed${ml != null && !dead ? ` · ≈${ml} of ${a.left} model${a.left === 1 ? '' : 's'}` : ''}`, dead ? PO.dead : PO.shoot, 1.1)}</g>`);
+    }
+  }
+  return `<g id="playout-layer" data-turns="${pt.turns.map(x => `${x.l.round}${x.X}`).join(',')}" pointer-events="none">${out.join('')}</g>`;
+}
+/** Above the map on the plan "Played out": what happened in the player turn on screen, in words, with the key to the map. */
+function playoutTurnHtml() {
+  const pt = playoutTurns();
+  const p = plan();
+  if (!p?.playout) return '';
+  const esc = ctx.esc, b = boardState(), on = b.playMap !== false, pct = (v) => (v < 0.005 ? 'under 1%' : `${Math.round(v * 100)}%`);
+  const nm = (X) => `<b style="color:var(--side-${X.toLowerCase()}-ink)">${esc(ctx.state.armies[X]?.faction ?? X)}</b>`;
+  const HOW = { shoot: 'shoots', fight: 'fights', charge: 'charges' };
+  if (!pt) return `<div class="card tiny muted" id="board-po-turn" data-turns="" style="margin-top:6px">Played out: pick a player turn from round ${p.log?.[0]?.round ?? ''} on to see on the map what happened in it.</div>`;
+  const body = pt.turns.map(({ l, X }) => {
+    if (l.done) return `<div><b>Round ${l.round}</b> · ${nm(X)} had moved already when the play-out started.</div>`;
+    const moves = l.moves.filter(m => m.kind !== 'charge' && (m.kind === 'arrive' || (m.fx != null && m.dist > 0)));
+    const charges = l.moves.filter(m => m.kind === 'charge');
+    const line = (a) => { const ml = modelsLost(a), dead = (l.lost ?? []).find(x => x.unit === a.unit);
+      return `<div data-po-line="${esc(a.unit)}">${a.by.map(by => `${esc(shortName(by.name))} <span class="muted">${HOW[by.how] ?? by.how}${by.how === 'charge' && by.cp != null && by.cp < 0.995 ? ` (if the charge comes off: ${pct(by.cp)})` : ''}</span>`).join(' + ')} → <b>${esc(shortName(a.name))}</b>: ${pct(a.p)} destroyed this turn${ml != null ? `, about ${ml} of ${a.left} model${a.left === 1 ? '' : 's'} lost` : ''}${dead ? ` <b style="color:var(--warn-ink)">· ☠ likely destroyed by now (${pct(dead.p)})</b>` : a.now - a.p > 0.005 ? ` · ${pct(a.now)} by now` : ''}</div>`; };
+    return `<div data-po-turn="${l.round}${X}" style="margin-top:4px"><b>Round ${l.round}</b> · ${nm(X)}'s turn: ${moves.length} move${moves.length === 1 ? '' : 's'}, ${charges.length} charge${charges.length === 1 ? '' : 's'}, ${(l.attacks ?? []).length} unit${(l.attacks ?? []).length === 1 ? '' : 's'} attacked, ${(l.lost ?? []).length} destroyed
+      ${charges.map(m => `<div data-po-charge="${esc(m.unit)}"><span style="color:${PO.charge}">⚡</span> ${esc(shortName(m.name))} charges ${esc(shortName(m.label))}: ${m.chargeP != null && m.chargeP < 0.995 ? `the charge roll comes off ${pct(m.chargeP)} of the time` : 'in reach without a roll'}${(l.attacks ?? []).some(a => a.by.some(by => by.key === m.unit)) ? '' : ' · it ends in reach of nothing it can fight'}</div>`).join('')}
+      ${(l.attacks ?? []).map(line).join('') || '<div class="muted">No attacks: nothing in range and sight, nor in engagement range.</div>'}</div>`;
+  }).join('');
+  return `<div class="card tiny" id="board-po-turn" data-turns="${pt.turns.map(x => `${x.l.round}${x.X}`).join(',')}" style="margin-top:6px">
+    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">${ctx.chip('board-playout-map', on, '🗺 On the map', 'id="board-po-map"')}<span class="muted">Blue dashed: a move, from the ring where it stood. Orange: a charge. Red: a shot; dark red: a fight. ✕ ☠: likely destroyed (grey: in an earlier turn). Chances and averages, not one roll of the dice.</span></div>
+    ${body}</div>`;
 }
 /** Under the plan text: what is drawn on the map, in the plan's own order, and what could not be placed. */
 function planActionsHtml(pd) {
@@ -2232,6 +2325,7 @@ export function boardSvg({ forExport = false } = {}) {
       + `<text x="0" y="${f2(Math.min(...t.models.map(m => m.dy - (m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0)))) - 0.35 * fontK)}" font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
   if (!forExport) parts.push(planSvg());
+  if (!forExport) parts.push(playoutSvg());
   if (!forExport) parts.push(hintSvg());
   // who controls each objective in this step: OC of each army's units in range
   // (on the hosting terrain area, or within 3" + the marker); the Mission tab's
@@ -2528,7 +2622,7 @@ function stepsRowHtml() {
         <span class="grow"></span>
         <span class="row board-tools"><span class="row undo-host" id="board-undo-host">${undoButtons()}</span>${ctx.seg('board-mode', b.mode, [['move', '✋ Move'], ['ruler', '📏 Ruler'], ['meas', '📐 Bases']], 'compact')}</span>
         <span class="undo-note-row" id="board-undo-note-host">${undoNote()}</span>
-      </div>${halfRowHtml()}`;
+      </div>${halfRowHtml()}${playoutTurnHtml()}`;
 }
 
 /** The later unit-vs-unit odds (cover, standing still, half range) are in: only the turn cards are drawn again, if they are on screen. */
@@ -3617,6 +3711,7 @@ export function boardAction(action, el) {
     case 'board-zoom':
       zoomBoard(Number(el.dataset.z));
       return null;
+    case 'board-playout-map': b.playMap = b.playMap === false; console.log(`[board] played out: what happened ${b.playMap ? 'shown on' : 'taken off'} the map`); return 'render';
     case 'board-by-turn': b.byTurn = !b.byTurn; if (!b.byTurn) b.half = false; b.sel = b.sel2 = null; return 'render';
     case 'board-half-pick': { const p = plan(); if (!p) return null; p.cur = Number(el.dataset.i); b.half = el.dataset.h === '1'; b.sel = b.sel2 = null; persistBoard(); return 'render'; }
     case 'board-half-first': { const p = plan(); if (p) { p.first = el.dataset.value === 'B' ? 'B' : 'A'; b.half = true; persistBoard(); } return 'render'; }

@@ -233,6 +233,24 @@ test('casualties count only what can attack from where it stands: in range and i
   assert.deepEqual(open[0].att, [{ key: 'A:gun', name: gun.name, how: 'shoot' }]);
   assert.deepEqual(melee[0].att.map(a => a.how), ['fight']); assert.deepEqual(half[0].att.map(a => a.how), ['charge']);
   assert.ok(open[0].wounds > 0 && open[0].mu > 0 && open[0].mu <= open[0].wounds, JSON.stringify(open[0]));
+  // (1.156.0) a charge carries the chance its roll came off; a shot or a fight does not
+  assert.ok(Math.abs(half[0].att[0].cp - 21 / 36) < 1e-9 && !('cp' in open[0].att[0]) && !('cp' in melee[0].att[0]));
+});
+
+test('play-out log (1.156.0): each move says where it started; each attack names the target\'s models', () => {
+  const A = [unit('A:gun', 22, 14, 5, { oc: 0 })], Bs = [unit('B:prey', 22, 34), unit('B:far', 22, 57)];
+  const pair = pairOf(A, Bs, {}); pair['A:gun']['B:prey'] = cell({ shoot: 0.4, sMu: 8, sSd: 2 });
+  const objs = [{ id: 'c', cls: 'central', side: null, label: 'Centre', x: 22, y: 30, host: [] }];
+  const res = P.playOut({ A, B: Bs, objs, geo: { ...GEO, objectives: objs }, pair, round: 1, turn: 'A', first: 'A', hand: {}, rounds: 2 });
+  const start = new Map([...A, ...Bs].map(u => [u.key, u]));
+  // the first turn of each unit starts where the unit stood
+  const firstMove = (k) => res.log.flatMap(l => l.moves).find(m => m.unit === k);
+  for (const k of ['A:gun', 'B:prey', 'B:far']) { const m = firstMove(k); if (m) assert.deepEqual([m.fx, m.fy], [start.get(k).x, start.get(k).y], k); }
+  // and a later move starts where the one before ended
+  const gun = res.log.flatMap(l => l.moves).filter(m => m.unit === 'A:gun');
+  for (let i = 1; i < gun.length; i++) assert.deepEqual([gun[i].fx, gun[i].fy], [gun[i - 1].x, gun[i - 1].y]);
+  const a = res.log.flatMap(l => l.attacks).find(x => x.unit === 'B:prey');
+  assert.ok(a && a.left === 5, JSON.stringify(a));
 });
 
 test('play-out log (1.155.0): each turn says who attacked what and how, the chance this turn and by now, and who attacked nothing', () => {

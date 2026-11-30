@@ -182,7 +182,7 @@ export function turnMoves(c) {
  * in range and in sight from where it stands, fights if it is in engagement range, and attacks one target - the
  * one it is worth most against. A unit that charged this turn fights with the chance its charge roll came off.
  * -> [{ key, name, p (destroyed this turn), by: [attacker keys], att: [{ key, name, how: 'shoot' | 'fight' | 'charge' }]
- *      (who attacked it and how, 1.155.0), mu (wounds it loses on average this turn), wounds (the wounds it has) }],
+ *      (who attacked it and how, 1.155.0; cp: the chance a charge came off, 1.156.0), mu (wounds it loses on average this turn), wounds (the wounds it has) }],
  *    p > 0 only
  */
 export function turnCasualties(targets, attackers, pair, pieces, charged = null) {
@@ -198,13 +198,13 @@ export function turnCasualties(targets, attackers, pair, pieces, charged = null)
       if (cp < 1) part = { mu: part.mu * cp, v: part.v * cp + cp * (1 - cp) * part.mu ** 2, p: part.p == null ? undefined : part.p * cp };
       const alone = killChance([part], row.wounds), value = alone * Math.max(1, pts.get(row.key) ?? 1) + 1e-6 * part.mu;
       const how = b.engaged ? (charged?.has(b.key) ? 'charge' : 'fight') : 'shoot';
-      if (value > (best.get(b.key)?.value ?? 0)) best.set(b.key, { row, part, value, name: b.name, how });
+      if (value > (best.get(b.key)?.value ?? 0)) best.set(b.key, { row, part, value, name: b.name, how, cp });
     }
   }
   const on = new Map();
   for (const [ak, x] of best) {
     if (!on.has(x.row)) on.set(x.row, { parts: [], by: [], att: [] });
-    const o = on.get(x.row); o.parts.push(x.part); o.by.push(ak); o.att.push({ key: ak, name: x.name, how: x.how });
+    const o = on.get(x.row); o.parts.push(x.part); o.by.push(ak); o.att.push({ key: ak, name: x.name, how: x.how, ...(x.how === 'charge' ? { cp: x.cp } : {}) });
   }
   return [...on].map(([row, x]) => ({ key: row.key, name: row.name, p: killChance(x.parts, row.wounds), by: x.by, att: x.att,
     mu: Math.min(row.wounds ?? 0, x.parts.reduce((a, q) => a + (q.mu ?? 0), 0)), wounds: row.wounds ?? 0 })).filter(r => r.p > 0);
@@ -258,7 +258,7 @@ export function arrival(u, X, s, pos, round, others) {
  *      log: [{ round, side, moves (turnMoves, without the units that do nothing; plus kind 'arrive' / 'disembark'),
  *              done (the turn was over already), lost: [{ unit, name, p }] (units of the OTHER player more likely
  *              destroyed than not from this turn on), attacks: [{ unit, name, p (destroyed this turn), now (destroyed
- *              by the end of this turn), by: [{ key, name, how }], mu, wounds }] (what this turn's attacks did, 1.155.0),
+ *              by the end of this turn), by: [{ key, name, how, cp }], mu, wounds, left (its models) }] (what this turn's attacks did, 1.155.0),
  *              idle: [{ unit, name }] (this player's units that attack nothing) }],
  *      gone: { [unitKey]: round } }
  */
@@ -290,6 +290,7 @@ export function playOut(s) {
       const where = new Map(pos[X].map(u => [u.key, u]));
       for (const m of order) {
         const u = where.get(m.unit);
+        m.fx = u.x; m.fy = u.y;                                                // (1.156.0) where the move starts, for the map
         if (m.x === u.x && m.y === u.y) continue;
         const o = m.obj ? (s.objs ?? []).find(q => q.id === m.obj) : null;
         const sp = freeSpot(u, m.x, m.y, bases(X, u.key), { engage: m.kind === 'charge', ok: o && m.kind === 'take' ? (x, y) => objectiveGap({ ...u, x, y }, o, pieces) <= 0 : null });
@@ -317,7 +318,7 @@ export function playOut(s) {
         if (!sp) continue;
         const { in: _in, ...nu } = { ...p, x: sp.x, y: sp.y };
         pos[X].push(nu); inside[X] = inside[X].filter(q => q !== p);
-        extra.push({ unit: p.key, name: p.name, kind: 'disembark', label: t.name, x: sp.x, y: sp.y, dist: 0 });
+        extra.push({ unit: p.key, name: p.name, kind: 'disembark', label: t.name, x: sp.x, y: sp.y, dist: 0, fx: t.x, fy: t.y });
       }
       // reserves: from battle round 2; a unit waits for round 3 only if it cannot come on in range of an objective now
       if (r >= 2) {
@@ -337,7 +338,8 @@ export function playOut(s) {
         for (const t of turnCasualties(live(Y), mine, s.pair, pieces, charged)) {
           alive[t.key] = (alive[t.key] ?? 1) * (1 - t.p);
           // (1.155.0) who attacked what this turn, and how likely the target is destroyed by now
-          attacks.push({ unit: t.key, name: t.name, p: t.p, now: 1 - alive[t.key], by: t.att, mu: t.mu, wounds: t.wounds });
+          const tu = live(Y).find(q => q.key === t.key);
+          attacks.push({ unit: t.key, name: t.name, p: t.p, now: 1 - alive[t.key], by: t.att, mu: t.mu, wounds: t.wounds, left: tu?.left ?? null });
           if (alive[t.key] < 0.5) { gone[t.key] = r; lost.push({ unit: t.key, name: t.name, p: 1 - alive[t.key] }); }
         }
         // the units of this player that attack nothing this turn (nothing in range and sight, nor in engagement range)
