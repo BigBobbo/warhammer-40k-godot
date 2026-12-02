@@ -1,0 +1,176 @@
+// End-to-end: the Board's 3D view (🧊 3D, view3d.mjs) through real taps.
+// Space Wolves (A) vs Orks: every unit placed on the Board, a second plan step; 🧊 3D opens full screen with
+// WebGL (from the button on the map's corner), the layout's ruins / areas / objectives and every placed unit drawn; ‹ › walk the plan's steps, Names
+// hides the labels, ⬇ Top looks straight down, dragging turns the camera, ✕ Close (or Esc) gives the Board back.
+// On a phone it opens and closes too. No console errors.
+//
+// Run: cd server && npm run test:e2e:calc:3d   (screenshots to $CALC_SHOTS, default tests/screenshots/)
+import { spawn } from 'child_process';
+import { mkdtempSync, existsSync, readFileSync, mkdirSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+let pw;
+try { pw = await import('playwright'); } catch { pw = require('playwright'); }
+const { chromium, devices } = pw;
+
+const here = dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.E2E_PORT) || 19990 + Math.floor(Math.random() * 9);
+const BASE = `http://localhost:${PORT}`;
+const dbDir = mkdtempSync(join(tmpdir(), 'w40k-calc-3d-'));
+const SHOTS = process.env.CALC_SHOTS ?? join(here, 'screenshots');
+mkdirSync(SHOTS, { recursive: true });
+const SW = readFileSync(join(here, 'fixtures', 'gw-space-wolves-2000.txt'), 'utf8');
+const ORKS = readFileSync(join(here, 'fixtures', 'gw-orks-1000.txt'), 'utf8');
+const PREINSTALLED = '/opt/pw-browsers/chromium';
+
+let failures = 0;
+function check(label, cond, detail = '') {
+  if (cond) console.log(`  ok   ${label}`);
+  else { failures++; console.error(`  FAIL ${label}${detail ? ' — ' + detail : ''}`); }
+}
+
+const server = spawn(process.execPath, [join(here, '..', 'relay-server.js')], {
+  env: { ...process.env, PORT: String(PORT), DB_PATH: join(dbDir, 'e2e.db') }, stdio: ['ignore', 'pipe', 'pipe'],
+});
+let serverLog = '';
+server.stdout.on('data', (d) => { serverLog += d; });
+server.stderr.on('data', (d) => { serverLog += d; });
+async function waitForServer() {
+  for (let i = 0; i < 50; i++) {
+    try { if ((await fetch(`${BASE}/api/health`)).ok) return; } catch { /* not up */ }
+    await new Promise(r => setTimeout(r, 200));
+  }
+  throw new Error('relay server did not come up:\n' + serverLog);
+}
+
+async function loadBoard(page) {
+  await page.goto(`${BASE}/calc/`);
+  await page.waitForSelector('textarea[data-side="A"]', { timeout: 30000 });
+  await page.fill('textarea[data-side="A"]', SW); await page.click('button[data-action="parse"][data-side="A"]');
+  await page.fill('textarea[data-side="B"]', ORKS); await page.click('button[data-action="parse"][data-side="B"]');
+  await page.click('button[data-action="view"][data-value="board"]');
+  await page.waitForSelector('#board-svg');
+}
+const frames = (p) => p.evaluate(() => window.__v3d?.state.frames ?? -1);
+async function waitFrames(p, n = 3) {
+  const f0 = await frames(p);
+  await p.waitForFunction((f) => (window.__v3d?.state.frames ?? -1) >= f, f0 + n, { timeout: 30000 });
+}
+
+try {
+  await waitForServer();
+  console.log(`server up on :${PORT}`);
+  const browser = await chromium.launch(existsSync(PREINSTALLED) ? { executablePath: PREINSTALLED } : {});
+  const errors = [];
+
+  // --- tablet, landscape
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', e => errors.push(String(e)));
+  const logs = [];
+  page.on('console', m => { if (/^\[3d\]|\[board\] 3D/.test(m.text())) logs.push(m.text()); });
+  await loadBoard(page);
+  // every unit of both armies on the board (each lands on the first free spot in its deployment zone)
+  for (const side of ['A', 'B']) {
+    const n = await page.locator(`button[data-action="board-place"][data-side="${side}"]`).count();
+    for (let i = 0; i < n; i++) await page.locator(`button[data-action="board-place"][data-side="${side}"]`).first().click();
+  }
+  await page.click('button[data-action="board-step-add"]');
+  await page.waitForSelector('#board-3d');
+  const onMap = await page.evaluate(() => { const b = document.getElementById('board-3d').getBoundingClientRect(), m = document.getElementById('board-host').getBoundingClientRect(); return b.top >= m.top && b.right <= m.right && b.top - m.top < 20 && m.right - b.right < 20; });
+  check('Board: a 🧊 3D button sits on the map\'s top-right corner', (await page.textContent('#board-3d')).includes('3D') && onMap);
+  await page.screenshot({ path: join(SHOTS, 'calc_3d_00_board_2d.png') });
+
+  await page.click('#board-3d');
+  await page.waitForSelector('#v3d canvas');
+  await waitFrames(page, 5);
+  const st = await page.evaluate(() => window.__v3d.state);
+  console.log(`  3D state: ${JSON.stringify({ ...st, units: st.units.length })}`);
+  const gl = await page.evaluate(() => { const c = document.getElementById('v3d-canvas'); return { w: c.width, h: c.height, gl: !!(c.getContext('webgl2') || c.getContext('webgl')) }; });
+  check('🧊 3D opens full screen with a WebGL canvas that is drawing', gl.w >= 1280 && gl.h >= 800 && st.frames >= 5, JSON.stringify(gl));
+  check('the layout is drawn: ruin walls, area plates, objectives', st.walls > 5 && st.plates > 5 && st.objectives >= 4, JSON.stringify(st));
+  check('the step on screen is the plan\'s (Turn 1 after ＋ Next turn), ‹ › can go back', st.steps.length === 2 && st.step === 1 && /Turn 1/.test(await page.textContent('#v3d-step')));
+  const sides = { A: st.units.filter(u => u.side === 'A').length, B: st.units.filter(u => u.side === 'B').length };
+  check('every placed unit of both armies is drawn', sides.A >= 8 && sides.B >= 5 && st.models >= 40, JSON.stringify(sides) + ` models ${st.models}`);
+  const kinds = new Set(st.units.flatMap(u => u.kinds));
+  check('stand-in shapes from keywords and bases: troopers, riders (bikes, Thunderwolves) and a vehicle hull (Battlewagon)', kinds.has('trooper') && kinds.has('rider') && kinds.has('hull'), [...kinds].join(','));
+  const bw = st.units.find(u => /Battlewagon/.test(u.name));
+  check('the Battlewagon is a vehicle hull', bw?.kinds.includes('hull'), JSON.stringify(bw));
+  await page.screenshot({ path: join(SHOTS, 'calc_3d_01_oblique.png') });
+
+  // close-up: turn and zoom on the Orks with the camera controls (a mouse drag turns the view)
+  const cam0 = await page.evaluate(() => window.__v3d.camera.position.toArray());
+  await page.mouse.move(640, 450); await page.mouse.down(); await page.mouse.move(820, 420, { steps: 8 }); await page.mouse.up();
+  await waitFrames(page, 4);
+  const cam1 = await page.evaluate(() => window.__v3d.camera.position.toArray());
+  check('dragging turns the camera', Math.hypot(cam1[0] - cam0[0], cam1[2] - cam0[2]) > 2, JSON.stringify({ cam0, cam1 }));
+  await page.evaluate(() => {
+    const st = window.__v3d.state, v = window.__v3d;
+    // look at Ork deployment from close by (as a player zooming in)
+    v.controls.target.set(22, 0, 52); v.camera.position.set(4, 16, 36); v.controls.update();
+  });
+  await waitFrames(page, 4);
+  await page.screenshot({ path: join(SHOTS, 'calc_3d_02_closeup.png') });
+
+  await page.click('#v3d-top');
+  await waitFrames(page, 4);
+  const top = await page.evaluate(() => window.__v3d.camera.position.toArray());
+  check('⬇ Top looks straight down on the board', top[1] > 60 && Math.abs(top[0] - 22) < 0.5, JSON.stringify(top));
+  await page.screenshot({ path: join(SHOTS, 'calc_3d_03_top.png') });
+
+  await page.click('#v3d-labels');
+  await waitFrames(page, 2);
+  const noLab = await page.evaluate(() => window.__v3d.state);
+  check('Names off: the labels go, the units stay', !noLab.labels && noLab.meshes === st.meshes && (await page.getAttribute('#v3d-labels', 'aria-pressed')) === 'false');
+  await page.click('#v3d-reset');
+  await page.click('#v3d-prev');
+  await waitFrames(page, 2);
+  check('‹ goes to the Deploy step', (await page.evaluate(() => window.__v3d.state.step)) === 0 && /Deploy/.test(await page.textContent('#v3d-step')) && await page.isDisabled('#v3d-prev'));
+  await page.screenshot({ path: join(SHOTS, 'calc_3d_04_deploy_nolabels.png') });
+
+  await page.click('#v3d-close');
+  await page.waitForFunction(() => !document.getElementById('v3d') && !document.body.classList.contains('v3d-on'));
+  check('✕ Close gives the Board back', (await page.locator('#board-svg').count()) === 1 && (await page.evaluate(() => window.__v3d)) === null);
+  // again, closed with Esc
+  await page.click('#board-3d');
+  await page.waitForSelector('#v3d canvas'); await waitFrames(page, 2);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('v3d'));
+  check('Esc closes the 3D view too', true);
+  check('the debug log says what was drawn', logs.some(l => /\[3d\] open: layout .*walls.*units/.test(l)) && logs.some(l => /\[3d\] ready in \d+ ms/.test(l)), logs.join(' | '));
+  await ctx.close();
+
+  // --- phone
+  const pctx = await browser.newContext({ ...devices['Pixel 7'] });
+  const pp = await pctx.newPage();
+  pp.on('console', m => { if (m.type() === 'error') errors.push(`phone: ${m.text()}`); });
+  pp.on('pageerror', e => errors.push(`phone: ${e}`));
+  await loadBoard(pp);
+  for (const n of ['Grey Hunters', 'Thunderwolf Cavalry']) await pp.locator('button[data-action="board-place"][data-side="A"]', { hasText: n }).first().tap();
+  await pp.locator('button[data-action="board-place"][data-side="B"]', { hasText: 'Battlewagon' }).first().tap();
+  await pp.tap('#board-3d');
+  await pp.waitForSelector('#v3d canvas'); await waitFrames(pp, 4);
+  const ps = await pp.evaluate(() => window.__v3d.state);
+  const bar = await pp.evaluate(() => { const r = document.querySelector('.v3d-bar').getBoundingClientRect(); return { w: r.width, right: r.right, vw: innerWidth }; });
+  check('phone: 🧊 3D opens with the 3 placed units, the bar fits the screen', ps.units.length === 3 && bar.right <= bar.vw + 1, JSON.stringify({ units: ps.units.length, bar }));
+  await pp.screenshot({ path: join(SHOTS, 'calc_3d_05_phone.png') });
+  await pp.tap('#v3d-close');
+  await pp.waitForFunction(() => !document.getElementById('v3d'));
+  check('phone: ✕ Close', true);
+  await pctx.close();
+
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  await browser.close();
+} catch (e) {
+  failures++;
+  console.error('E2E error', e);
+} finally {
+  server.kill();
+  console.log(failures ? `\n${failures} check(s) FAILED` : '\nall checks passed');
+  process.exit(failures ? 1 : 0);
+}

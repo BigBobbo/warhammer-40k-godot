@@ -709,3 +709,19 @@ ol.plan-actions li.tap.on { background: var(--surface-2); box-shadow: inset 3px 
 .plan-bar { border-left-color: var(--accent); }
 .plan-bar .btn { min-height: 36px; padding: 0 12px; }
 .plan-bar, #board-advise-here { scroll-margin-top: 84px; }
+
+/* 3D Board (view3d.mjs): full screen over the app */
+body.v3d-on { overflow: hidden; }
+.v3d { position: fixed; inset: 0; z-index: 9000; background: #1d2126; touch-action: none; }
+.v3d > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.v3d-bar { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; padding-top: max(8px, env(safe-area-inset-top)); background: linear-gradient(rgba(20,22,26,0.85), rgba(20,22,26,0)); }
+.v3d-bar .grow { flex: 1; }
+.v3d-bar .chip { background: rgba(30,33,38,0.9); color: #f2f2f2; border-color: #555; }
+.v3d-bar .chip.on { background: #3d4a2c; }
+.v3d-bar .chip:disabled { opacity: .4; }
+.v3d-steps { display: inline-flex; align-items: center; gap: 6px; color: #fff; }
+.v3d-steps b { min-width: 5em; text-align: center; }
+.v3d-note { position: absolute; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); color: #cfd3d8; font-size: 12px; text-shadow: 0 1px 2px #000; pointer-events: none; }
+/* the 🧊 3D button on the map's corner */
+#board-host { position: relative; }
+.board-3d-btn { position: absolute; top: 8px; right: 8px; z-index: 2; min-height: 32px; padding: 4px 10px; background: rgba(255,255,255,0.92); box-shadow: 0 1px 3px rgba(0,0,0,0.25); }

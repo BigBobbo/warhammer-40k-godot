@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.159.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: a first 3D view of the Board (preview)",
+      "changes": [
+        "Board: new 🧊 3D button next to 🥽 AR opens the layout and your plan in 3D, full screen",
+        "Ruins stand at their real heights with window openings and broken tops; area terrain, deployment zones and objectives with their control range are shown",
+        "Units stand on their real bases with simple stand-in shapes (troopers, riders, monsters, walkers, vehicles) sized from the base; characters have a gold head; names float above each unit",
+        "Drag to turn, pinch or scroll to zoom, two fingers to pan; ‹ › steps through the plan's turns; ⬇ Top looks straight down; Names hides the labels",
+        "A preview: measuring and line of sight stay on the 2D board"
+      ]
+    },
+    {
       "version": "1.158.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: fold away the sections of a selected unit on the Board",
