@@ -2936,6 +2936,8 @@ app.addEventListener('toggle', (ev) => {
   if (el.dataset?.details === 'event' && state.event) state.event.open = el.open;
   if (el.dataset?.details?.startsWith('brief-')) (state.briefOpen ??= {})[el.dataset.details.slice(6)] = el.open;
   if (el.dataset?.details === 'board-tray' && state.board) state.board.trayClosed = !el.open;
+  // the selected unit's panel on the Board: each section stays open / shut through re-draws
+  if (el.dataset?.details === 'board-fold' && state.board) (state.board.folds ??= {})[el.dataset.key] = el.open;
   // Mission tab panels stay open while their buttons re-draw the page
   if (el.dataset?.details === 'games') state.openGames = el.open;
   if (el.dataset?.details === 'games-play') state.openGamesPlay = el.open;

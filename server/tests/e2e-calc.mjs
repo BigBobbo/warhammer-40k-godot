@@ -780,9 +780,23 @@ try {
   check('shooting danger: squares the Orks can see and reach, on the board only (terrain leaves gaps)', dz.clip === 'url(#dz-board)' && dz.inside && dz.n > 0 && dz.n < dz.total && dz.rects > 0, JSON.stringify(dz));
   check('…and the note says it follows line of sight', /can see from where it stands/.test(await page.textContent('#board-danger-note')));
   check('Grey Hunters list the Ork units that threaten them next turn', /charge \d+%|🎯/.test(await page.textContent('#board-threats')), await page.textContent('#board-threats'));
+  // 1.157.0: the selected unit's sections fold away; "Threatened next turn by" starts folded and remembers
+  const fold = () => page.evaluate(() => ({ thr: document.getElementById('board-threats-fold')?.open, rings: document.getElementById('board-rings-fold')?.open,
+    sum: document.querySelector('#board-threats-fold > summary')?.textContent ?? '', vis: !!document.getElementById('board-threats')?.offsetParent }));
+  const f0 = await fold();
+  check('"Threatened next turn by" is folded at first (with how many can reach it); "Show around" is open', f0.thr === false && !f0.vis && f0.rings === true && /Threatened next turn by · \d+ units?/.test(f0.sum), JSON.stringify(f0));
+  await page.tap('#board-threats-fold > summary');
+  for (let i = 0; i < 2; i++) await page.tap('button[data-action="board-ring"][data-k="engage"]');   // each tap re-draws the panel
+  await page.tap('#board-rings-fold > summary');
+  const f1 = await fold();
+  check('…▾ shows the threats and they stay shown through a re-draw; ▴ hides "Show around"', f1.thr === true && f1.vis && f1.rings === false, JSON.stringify(f1));
+  await page.locator('#board-threats-fold').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_24b_board_folds.png') });
   await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: join(SHOTS, 'calc_25_board_danger.png') });
   await page.tap('button[data-action="board-danger"][data-value="off"]');
+  check('…a folded section stays folded through a re-draw', (await fold()).rings === false);
+  await page.tap('#board-rings-fold > summary');
   // board -> turn chain (shoot, charge, fight) with this gap; cover + models seeing passed to the calculator
   await pairUp();
   const chainGap = parseFloat((await page.textContent('#board-gap')).match(/([\d.]+)"/)[1]);
@@ -1690,7 +1704,7 @@ try {
     const far = { x: Math.max(4, Math.min(40, hide.x)), y: hide.y > 30 ? hide.y - 30 : hide.y + 30 };
     await bPlace(gitz.tk, far.x, far.y);
     await bSelect(sc1.tk);
-    await bp.waitForSelector('#board-threats');
+    await bp.waitForSelector('#board-threats', { state: 'attached' });
     const thr = await bp.evaluate(() => { const el = document.getElementById('board-threats'); return { hide: el.dataset.hide, text: el.textContent.replace(/\s+/g, ' ').trim() }; });
     check(`Hidden${hide.light ? ' in LIGHT terrain' : ''}: the board says the unit can be Hidden here and that the Flash Gitz cannot shoot it while it is`, thr.hide === '1' && /Can be Hidden here/.test(thr.text) && /only models within 15" can see it \(13\.09\)/.test(thr.text) && (/not while Hidden/.test(thr.text) || !/Flash Gitz/.test(thr.text)), JSON.stringify(thr));
     await bp.locator('#board-panel').scrollIntoViewIfNeeded();

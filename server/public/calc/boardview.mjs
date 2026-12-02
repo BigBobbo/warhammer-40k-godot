@@ -82,6 +82,14 @@ function boardState() {
   return s.board;
 }
 
+/** A section of the selected unit's panel that folds away (▾ / ▴), like "Models left". Open or shut is
+ *  remembered per section (b.folds) through re-draws; app.js keeps it in step on the native toggle. */
+function foldHtml(key, label, body, { open = true, id = '' } = {}) {
+  const shut = boardState().folds?.[key];
+  const isOpen = shut == null ? open : shut;
+  return `<details class="more board-fold" data-details="board-fold" data-key="${key}"${id ? ` id="${id}"` : ''} ${isOpen ? 'open' : ''}><summary>${label}</summary>${body}</details>`;
+}
+
 function persistBoard() {
   const b = boardState();
   recordHistory();
@@ -2838,8 +2846,7 @@ function armyColInner(X) {
 function triUnitPanel(s1, toks) {
   const b = boardState();
   return `<div class="tiny muted">${statsLine(s1)}</div>
-    <div class="lab tiny muted" style="margin-top:6px">Show around it</div><div class="chips tri-rings">${ringsHtml(s1)}</div>
-    ${seeNote()}
+    ${foldHtml('rings', 'Show around it', `<div class="chips tri-rings">${ringsHtml(s1)}</div>${seeNote()}`, { id: 'board-rings-fold' })}
     ${coherencyHtml(s1)}
     <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${modelsBtn(s1)}${stepTokens()[s1.tk]?.mo && b.modelsOf !== s1.tk ? '<button class="chip" data-action="board-models-reset">↺ Formation</button>' : ''}</div>
     <div class="row" style="gap:6px;margin-top:6px">
@@ -2976,26 +2983,26 @@ function hullPanel(s1) {
   const seen = new Set();
   const rows = s1.u.members.filter(m => m.fp.shape === 'rect' && (m.fp.approx || m.fp.measured) && !seen.has(m.label) && seen.add(m.label));
   if (!rows.length) return '';
-  return `<div class="card" id="board-hull" style="margin-top:6px;padding:8px">${rows.map(m => `<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
+  const rough = rows.some(m => !m.fp.measured);
+  return foldHtml('hull', `Hull size${rough ? ' · rough' : ''}`, `<div class="card" style="padding:8px">${rows.map(m => `<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
       <span class="grow small"><b>${esc(m.label)}</b> hull: ${m.fp.measured ? 'your measurement' : '<span class="bad">rough size</span> (no hull dimensions in the data)'}</span>
       <input class="sel" style="width:72px" type="number" min="1" max="30" step="0.1" inputmode="decimal" data-input="board-hull" data-label="${esc(m.label)}" data-dim="l" value="${(m.fp.hw * 2).toFixed(1)}" aria-label="Hull length in inches">
       <span class="tiny">×</span>
       <input class="sel" style="width:72px" type="number" min="1" max="30" step="0.1" inputmode="decimal" data-input="board-hull" data-label="${esc(m.label)}" data-dim="w" value="${(m.fp.hh * 2).toFixed(1)}" aria-label="Hull width in inches">
       <span class="tiny">"</span></div>`).join('')}
     <div class="tiny muted" style="margin-top:4px">Measure your model's hull (length × width, in inches) and enter it: ranges, gaps and sight lines are then measured from it, for every list with this datasheet.</div>
-  </div>`;
+  </div>`, { id: 'board-hull' });
 }
 function scoutPanel(s1) {
   if (curIndex() !== 0) return '';
   const X = scoutDist(s1.side, s1.key), pos = stepTokens()[s1.tk];
   if (!X && !pos?.scout) return '';
   const s = scoutMoves().find(m => m.tk === s1.tk);
-  return `<div class="card" id="board-scout" style="margin-top:6px;padding:8px">
-    <div class="row" style="gap:6px;align-items:center"><span class="grow small"><b>🏃 Scouts ${X}"</b>${s ? ` · moves <b>${s.moved.toFixed(1)}"</b> ${s.msgs.length ? '<span class="bad">✗</span>' : '✓'}` : ''}</span>
-      ${ctx.chip('board-scout', !!pos?.scout, pos?.scout ? 'Planned' : 'Plan a Scout move', 'id="board-scout-chip"')}</div>
+  return foldHtml('scout', `🏃 Scouts ${X}"${s ? ` · moves ${s.moved.toFixed(1)}" ${s.msgs.length ? '✗' : '✓'}` : ''}`, `<div class="card" style="padding:8px">
+    <div class="row" style="gap:6px;align-items:center">${ctx.chip('board-scout', !!pos?.scout, pos?.scout ? 'Planned' : 'Plan a Scout move', 'id="board-scout-chip"')}</div>
     ${s?.msgs.length ? `<ul class="keep warn tiny" style="margin:4px 0 0">${s.msgs.map(m => `<li>${ctx.esc(m)}</li>`).join('')}</ul>` : ''}
     <div class="tiny muted" style="margin-top:4px">${pos?.scout ? 'Drag the dashed ghost to where the move ends; the unit stays where it deployed. Turn 1 starts from the ghost.' : 'Before the first turn, from wholly within your deployment zone: up to ' + X + '", ending more than 8" from enemy units.'} Players alternate Scout moves, starting with whoever takes the first turn. Straight-line check: terrain is not.</div>
-  </div>`;
+  </div>`, { id: 'board-scout' });
 }
 function transportPanel(s1) {
   const tr = transportOf(s1.u.cu);
@@ -3008,12 +3015,12 @@ function transportPanel(s1) {
     .map(c => ({ ...c, chk: passengerCheck(tr, c.cu) }));
   const ok = cands.filter(c => c.chk.ok);
   const opt = (c) => { const fits = used + c.chk.spaces <= tr.capacity; return `<option value="${esc(c.tk)}" ${fits ? '' : 'disabled'}>${esc(c.cu.name)} — ${c.chk.spaces} space${c.chk.spaces === 1 ? '' : 's'}${fits ? '' : ' (no room)'}${toks[c.tk] ? '' : ' · not placed yet'}</option>`; };
-  return `<div class="card" id="board-transport" style="margin-top:8px"><div class="row" style="align-items:center"><span class="grow"><b>🚚 Transport</b> · ${used} of ${tr.capacity} spaces used</span></div>
+  return foldHtml('transport', `🚚 Transport · ${used} of ${tr.capacity} spaces used`, `<div class="card" style="padding:8px">
     <div class="tiny muted">${tr.phrase ? `Carries ${esc(tr.phrase)} models` : 'Carries Infantry of this army (the rules data names no other)'}${tr.exclude.length ? `; not ${esc(tr.exclude.join(' / '))}` : ''}${tr.multipliers.length ? `; ${esc(tr.multipliers.map(m => `${m.keyword} take ${m.spaces}`).join(', '))}` : ''}.</div>
     ${inside.map(p => `<div class="row" style="gap:6px;align-items:center;margin-top:6px" data-passenger="${esc(p.tk)}"><span class="grow">${esc(p.name)} <span class="tiny muted">${p.spaces} spaces</span></span>
       <button class="btn" data-action="board-disembark" data-tk="${esc(p.tk)}">Disembark</button></div>`).join('')}
     ${ok.length ? `<select class="sel" style="margin-top:6px" data-input="board-embark" aria-label="Embark a unit"><option value="">＋ Embark a unit…</option>${ok.map(opt).join('')}</select>` : '<div class="tiny muted" style="margin-top:6px">No other unit of this army can embark.</div>'}
-    <div class="tiny muted" style="margin-top:4px">Embarked units are off the battlefield: they move with the transport, control no objective and cannot be targeted. They stay inside in later turns until they disembark (set up wholly within 3" of the transport).</div></div>`;
+    <div class="tiny muted" style="margin-top:4px">Embarked units are off the battlefield: they move with the transport, control no objective and cannot be targeted. They stay inside in later turns until they disembark (set up wholly within 3" of the transport).</div></div>`, { id: 'board-transport' });
 }
 
 function ringsHtml(s1) {
@@ -3067,8 +3074,8 @@ function lossHtml(s1) {
   const steppers = ctx.lossSteppers?.(s1.side, s1.u.cu, { round }) ?? '';
   if (!steppers) return '';
   const lost = s1.u.left < s1.u.total;
-  return `<details class="more board-losses" id="board-losses" ${lost || boardState().lossOpen ? 'open' : ''} style="margin-top:6px"><summary>Models left${lost ? ` · ${s1.u.left}/${s1.u.total}` : ''}</summary>${steppers}
-    <div class="tiny muted">${round ? `Lost in Turn ${round} (battle round ${round})` : 'Set at deployment'}: gone from this turn on, not in earlier turns. The same models are gone on the Attack tab for that round, whether this unit attacks or is the target. A unit with none left is taken off the board.</div></details>`;
+  return foldHtml('loss', `Models left${lost ? ` · ${s1.u.left}/${s1.u.total}` : ''}`, `${steppers}
+    <div class="tiny muted">${round ? `Lost in Turn ${round} (battle round ${round})` : 'Set at deployment'}: gone from this turn on, not in earlier turns. The same models are gone on the Attack tab for that round, whether this unit attacks or is the target. A unit with none left is taken off the board.</div>`, { open: lost, id: 'board-losses' }).replace('class="more board-fold"', 'class="more board-fold board-losses"');
 }
 const spacingHtml = (s1) => (s1.models.length > 1 ? `<div class="modrow" style="margin-top:6px" id="board-spacing"><div class="lab tiny muted">Gap between bases</div>${ctx.seg('board-spacing', s1.gap ?? 'auto', [['auto', 'Auto'], [0, 'Touching'], [0.25, '¼"'], [0.5, '½"'], [1, '1"'], [2, '2"']], 'compact')}</div>` : '');
 function coherencyHtml(s1) {
@@ -3106,16 +3113,14 @@ function selectionPanel() {
       <div class="muted tiny">${statsLine(s1)}</div></div>
       <button class="icon-btn" data-action="board-remove" aria-label="Remove from board">✕</button></div>
     <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${modelsBtn(s1)}${stepTokens()[s1.tk]?.mo ? '<button class="chip" data-action="board-models-reset">↺ Formation</button>' : ''}</div>
-    ${posHtml(s1)}
+    ${foldHtml('pos', 'Position · facing · formation', `${posHtml(s1)}${spacingHtml(s1)}`, { id: 'board-pos-fold' })}
     ${shockHtml(s1)}
     ${lossHtml(s1)}
     ${transportPanel(s1)}
     ${scoutPanel(s1)}
     ${hullPanel(s1)}
-    ${spacingHtml(s1)}
     ${coherencyHtml(s1)}
-    <div class="lab tiny muted" style="margin-top:8px">Show around this unit</div><div class="chips">${ringsHtml(s1)}</div>
-    ${seeNote()}
+    ${foldHtml('rings', 'Show around this unit', `<div class="chips">${ringsHtml(s1)}</div>${seeNote()}`, { id: 'board-rings-fold' })}
     ${s2 ? pairHtml(s1, s2) : ''}
     ${threatHtml(s1, toks)}
   </div>`;
@@ -3186,13 +3191,13 @@ function threatHtml(s1, toks) {
     lone ? `<b>Lone Operative</b>: only visible within ${lone}", so only units that can move to within ${lone}" can shoot it (24.24).` : '',
     hide ? `<b id="board-can-hide">Can be Hidden here</b> (infantry in an area with a light or dense feature): while it has not shot this turn or the turn before, only models within ${HIDDEN_RANGE}" can see it (13.09).` : '',
   ].filter(Boolean).join(' ');
-  return `<div class="lab tiny muted" style="margin-top:8px">Threatened next turn by</div>
+  return foldHtml('threats', `Threatened next turn by · ${rows.length ? `${rows.length} unit${rows.length === 1 ? '' : 's'}` : 'none'}`, `
     <div id="board-threats" class="small" data-hide="${hide ? 1 : 0}" data-lone="${lone}">${rows.length ? rows.map(({ t, th, onlyIfShot }) => `<div class="row" style="gap:6px"><span class="grow" style="color:var(--side-${t.side.toLowerCase()}-ink)">${ctx.esc(shortName(t.u.cu.name))}</span>
       ${th.shoot ? `<span>🎯 ${th.shoot.range}"${th.shoot.margin < 1 ? ' <span style="color:var(--warn-ink)">(just)</span>' : ''}${onlyIfShot ? ' <span class="muted">(not while Hidden)</span>' : ''}</span>` : ''}
       ${th.charge != null && th.charge >= 0.03 ? `<span>⚔ charge ${pct(th.charge)}</span>` : ''}</div>`).join('')
       : '<span class="muted">Nothing can reach it next turn (move + range / charge).</span>'}
       ${notes ? `<div class="tiny" style="margin-top:2px">${notes}</div>` : ''}
-      <div class="tiny muted">After a normal move, ignoring terrain and line of sight.</div></div>`;
+      <div class="tiny muted">After a normal move, ignoring terrain and line of sight.</div></div>`, { open: false, id: 'board-threats-fold' });
 }
 
 // ---------------------------------------------------------------------------

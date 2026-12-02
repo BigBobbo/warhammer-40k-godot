@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.157.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: fold away the sections of a selected unit on the Board",
+      "changes": [
+        "Board: tap a unit and each section of its card has a ▾ / ▴ to show or hide it: Show around it, Position · facing · formation, Models left, Transport, Scouts and Hull size",
+        "\"Threatened next turn by\" starts folded, with how many enemy units can reach it; tap ▾ to see who",
+        "What you open or close stays that way as you pick other units"
+      ]
+    },
+    {
       "version": "1.156.0",
       "date": "2026-11-30",
       "summary": "Combat Calc: see on the map what happened in each turn of the played-out game",
