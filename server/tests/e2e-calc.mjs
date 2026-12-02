@@ -46,6 +46,8 @@ function sec(weight) {
   if (secTimes.length > 1) secTimes.at(-2).t1 ??= Date.now();
   return true;
 }
+const FOLDS_KEY = 'w40k_calc_board_folds_v1';
+const FOLDS_OPEN = JSON.stringify({ rings: true, pos: true, pair: true, threats: true, transport: true, scout: true, hull: true });
 const SHOTS = process.env.CALC_SHOTS ?? join(here, 'screenshots');
 mkdirSync(SHOTS, { recursive: true });
 
@@ -90,6 +92,14 @@ try {
   await waitForServer();
   console.log(`server up on :${PORT}`);
   const browser = await chromium.launch(existsSync(PREINSTALLED) ? { executablePath: PREINSTALLED } : {});
+  // 1.157.0: the selected unit's sections on the Board start folded; the tests that use them start with them open
+  // (as a player who opened them before), the fold check itself clears this first
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...a) => {
+    const c = await newContext(...a);
+    await c.addInitScript(([k, v]) => { if (localStorage.getItem(k) == null) localStorage.setItem(k, v); }, [FOLDS_KEY, FOLDS_OPEN]);
+    return c;
+  };
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });
   const page = await ctx.newPage();
   const consoleErrors = [];
@@ -779,7 +789,7 @@ try {
   });
   check('shooting danger: squares the Orks can see and reach, on the board only (terrain leaves gaps)', dz.clip === 'url(#dz-board)' && dz.inside && dz.n > 0 && dz.n < dz.total && dz.rects > 0, JSON.stringify(dz));
   check('…and the note says it follows line of sight after a move', /normal move .*then sees the square/.test(await page.textContent('#board-danger-note')));
-  // 1.157.1: shooting danger = move, then sight + range from where the unit got to (not sight from where it stands)
+  // 1.160.0: shooting danger = move, then sight + range from where the unit got to (not sight from where it stands)
   const dzMove = await page.evaluate(async () => {
     const S = await import('/calc/sight.mjs');
     const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
@@ -816,7 +826,7 @@ try {
   check('charges off: only the shooting hatching is drawn', (await page.locator('#board-svg #danger-layer [data-dz^="charge"]').count()) === 0 && (await page.locator('#board-svg #danger-layer [data-dz="shoot"]').count()) === 1);
   await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: join(SHOTS, 'calc_25b_board_danger_shooting.png') });
-  // 1.157.2: from the Space Wolves - their Assault weapons (Grey Hunters 24") after an Advance (M + 6") reach more
+  // 1.160.0: from the Space Wolves - their Assault weapons (Grey Hunters 24") after an Advance (M + 6") reach more
   await page.tap('button[data-action="board-danger"][data-value="A"]');
   const dzAdv = await page.evaluate(async () => {
     const S = await import('/calc/sight.mjs');
@@ -848,6 +858,34 @@ try {
   await page.tap('button[data-action="board-danger"][data-value="B"]');
   await page.tap('button[data-action="board-danger-kind"][data-k="charge"]');
   check('Grey Hunters list the Ork units that threaten them next turn', /charge \d+%|🎯/.test(await page.textContent('#board-threats')), await page.textContent('#board-threats'));
+  // 1.157.0: every section of the selected unit folds away (▾ / ▴), all shut at first; what the player opens stays open
+  // (the other tests start with them open: FOLDS_OPEN below). Back to a first visit: no fold remembered.
+  await page.evaluate((k) => { localStorage.removeItem(k); window.__calc.state.board.folds = null; }, FOLDS_KEY);
+  const redraw = () => page.tap('button[data-action="board-danger"][data-value="B"]');   // re-draws the panel, the danger overlay stays on B
+  await redraw();
+  const fold = () => page.evaluate(() => ({ all: [...document.querySelectorAll('#board-panel details.board-fold')].map(d => `${d.dataset.key}:${d.open ? 'open' : 'shut'}`),
+    thr: document.getElementById('board-threats-fold')?.open, rings: document.getElementById('board-rings-fold')?.open, pair: document.getElementById('board-pair-fold')?.open,
+    sum: document.querySelector('#board-threats-fold > summary')?.textContent ?? '', vis: !!document.getElementById('board-threats')?.checkVisibility() }));
+  const f0 = await fold();
+  check('first visit: every section of the selected unit is folded (Show around, Position, Models left, the matchup, Threatened next turn by)',
+    f0.all.length >= 5 && f0.all.every(x => x.endsWith(':shut')) && ['rings', 'pos', 'pair', 'threats'].every(k => f0.all.includes(`${k}:shut`)) && !f0.vis, JSON.stringify(f0));
+  check('…the folded threats still say how many can reach it', /Threatened next turn by · \d+ units?/.test(f0.sum), f0.sum);
+  await page.locator('#board-panel').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_24a_board_all_folded.png') });
+  await page.tap('#board-threats-fold > summary');
+  await page.tap('#board-rings-fold > summary');
+  await redraw();
+  const f1 = await fold();
+  const kept = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{}'), FOLDS_KEY);
+  check('…▾ opens a section; it stays open through a re-draw and is remembered for next time, the others stay shut', f1.thr && f1.vis && f1.rings && !f1.pair && kept.threats === true && kept.rings === true, JSON.stringify({ f1, kept }));
+  await page.locator('#board-threats-fold').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_24b_board_folds.png') });
+  await page.tap('#board-rings-fold > summary');
+  await redraw();
+  check('…▴ folds it again, through a re-draw too', (await fold()).rings === false);
+  // the rest of the run works with the sections open
+  await page.evaluate(([k, v]) => { localStorage.setItem(k, v); window.__calc.state.board.folds = null; }, [FOLDS_KEY, FOLDS_OPEN]);
+  await redraw();
   await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: join(SHOTS, 'calc_25_board_danger.png') });
   await page.tap('button[data-action="board-danger"][data-value="off"]');
@@ -1758,7 +1796,7 @@ try {
     const far = { x: Math.max(4, Math.min(40, hide.x)), y: hide.y > 30 ? hide.y - 30 : hide.y + 30 };
     await bPlace(gitz.tk, far.x, far.y);
     await bSelect(sc1.tk);
-    await bp.waitForSelector('#board-threats');
+    await bp.waitForSelector('#board-threats', { state: 'attached' });
     const thr = await bp.evaluate(() => { const el = document.getElementById('board-threats'); return { hide: el.dataset.hide, text: el.textContent.replace(/\s+/g, ' ').trim() }; });
     check(`Hidden${hide.light ? ' in LIGHT terrain' : ''}: the board says the unit can be Hidden here and that the Flash Gitz cannot shoot it while it is`, thr.hide === '1' && /Can be Hidden here/.test(thr.text) && /only models within 15" can see it \(13\.09\)/.test(thr.text) && (/not while Hidden/.test(thr.text) || !/Flash Gitz/.test(thr.text)), JSON.stringify(thr));
     await bp.locator('#board-panel').scrollIntoViewIfNeeded();
@@ -3122,26 +3160,40 @@ Aggressor Squad (95 points)
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="move"]').tap();
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="r24"]').tap();
     const m0 = await ringAt('move');
+    // move trails (1.159.0): a dotted line from where the unit started the turn, with the inches moved
+    const trail = (k) => rp.evaluate((kk) => { const g = document.querySelector(`#board-svg [data-trail="${kk}"]`); return g ? { dist: +g.dataset.dist, over: g.dataset.over, text: g.textContent, dashed: !!g.querySelector('line[stroke-dasharray]') } : null; }, k);
+    check('"⋯ Moves" toggle is under the map on a turn step, off by default', (await rp.locator('#board-trails-chip').count()) === 1 && (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'false');
+    await rp.locator('#board-trails-chip').tap();
+    check('"⋯ Moves" on: pressed, and no line yet for a unit that has not moved', (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'true' && (await trail(gh.tk)) === null);
     // drag it 5" forward, and again 3" (two drops in the same turn)
     await drag(gh, 5);
     const g1 = await rTok(gh.tk);
+    { const t1 = await trail(gh.tk); check('after a 5" move: a dotted line labelled ~5" in the side colour (within Move)', t1 && t1.dashed && Math.abs(t1.dist - 5) < 0.6 && t1.over === '0' && /^5\.\d"$/.test(t1.text.trim()), JSON.stringify(t1)); }
     await drag(g1, 3);
     const g2 = await rTok(gh.tk), m2 = await ringAt('move'), r2 = await ringAt('r24');
     check('dragging the unit in Turn 1 moves it (~8" in two drags)', Math.abs(g2.y - gh.y - 8) < 0.6, `${gh.y} -> ${g2.y}`);
     check('the Move ring stays where the unit ended the Deploy step (it does not follow the drop)', m0 && m2 && m2.from === 'start' && Math.abs(m2.x - m0.x) < 0.01 && Math.abs(m2.y - m0.y) < 0.01, JSON.stringify({ m0, m2 }));
     check('a weapon range ring follows the unit (shooting is after the move)', r2 && r2.from === 'here' && Math.abs(r2.y - m2.y - (g2.y - gh.y)) < 0.05, JSON.stringify({ r2, m2 }));
     check('the start of the turn is outlined (dashed) once the unit has moved', (await rp.locator(`#board-svg [data-start="${gh.tk}"]`).count()) === 1);
+    { const t2 = await trail(gh.tk); check('after a second drag: the line still runs from the turn start, ~8" and flagged red past its Move', t2 && Math.abs(t2.dist - 8) < 0.6 && t2.over === '1' && /^8\.\d" > \d+"$/.test(t2.text.trim()), JSON.stringify(t2)); }
+    await rp.locator('#board-host').scrollIntoViewIfNeeded();
+    await rp.screenshot({ path: join(SHOTS, 'calc_159_move_trails.png') });
+    await rp.locator('#board-trails-chip').tap();
+    check('"⋯ Moves" off: the lines are gone', (await rp.locator('#board-svg #board-trails').count()) === 0);
+    await rp.locator('#board-trails-chip').tap();
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="r24"]').tap();
     await rp.locator('#board-host').scrollIntoViewIfNeeded();
     await rp.screenshot({ path: join(SHOTS, 'calc_125_move_ring_pinned.png') });
     // Turn 2: the Move ring starts from where it ended Turn 1
     await rp.tap('button[data-action="board-step-add"]');
     const m3 = await ringAt('move');
+    check('Turn 2: a new turn starts with no move lines (the toggle stays on)', (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'true' && (await trail(gh.tk)) === null);
     check('Turn 2: the Move ring is measured from where the unit ended Turn 1', m3 && Math.abs(m3.y - m0.y - (g2.y - gh.y)) < 0.05 && (await rp.locator(`#board-svg [data-start="${gh.tk}"]`).count()) === 0, JSON.stringify({ m0, m3 }));
     // Deploy: no previous turn, the ring is around the unit
     await rp.tap('button[data-action="board-step"][data-i="0"]');
     { const s1 = await rScreen(gh.x, gh.y); await rp.mouse.click(s1.x, s1.y); } // a new step clears the selection
     const md = await ringAt('move');
+    check('Deploy step: no "⋯ Moves" toggle (nothing to measure from)', (await rp.locator('#board-trails-chip').count()) === 0);
     check('Deploy step: the Move ring is around the unit where it stands', md && md.from === 'here' && Math.abs(md.y - m0.y) < 0.01, JSON.stringify(md));
     await rctx.close();
   }
@@ -3536,7 +3588,7 @@ Aggressor Squad (95 points)
     await hctx.close();
   }
 
-  // --- 1.157.3: a unit's own Advance rules on the danger overlay and the heat map (Njal Stormcaller's Wind Walker:
+  // --- 1.160.0: a unit's own Advance rules on the danger overlay and the heat map (Njal Stormcaller's Wind Walker:
   // every gun has [ASSAULT], and it can change the Advance roll to a 6)
   if (sec(20)) {
     const actx = await browser.newContext({ ...devices['Pixel 7'] });

@@ -2,33 +2,36 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.157.3",
+      "version": "1.160.0",
       "date": "2026-12-02",
-      "summary": "Combat Calc: Danger overlay and heat map read each unit's own Advance rules",
+      "summary": "Combat Calc: the ⚠ Danger shooting overlay shows where enemy units can shoot after they move or Advance",
       "changes": [
-        "Units with a rule to shoot after Advancing (e.g. ranged attacks have [ASSAULT]) count every gun after an Advance, not just Assault weapons",
-        "+1 to Advance rolls (including a leader's, while it leads the unit) extends the after-Advance reach",
-        "🔥 Heat map: each unit's chance to Advance far enough to shoot a square (with +1, re-rolls and rolls it can change to a 6); tap a square to see it",
+        "Danger → Shooting: a square is hatched when an enemy unit can make a normal move (its M, round walls it cannot cross) to somewhere it can see the square with it in range of its longest gun",
+        "Units hidden behind terrain no longer look harmless: stepping out of cover, or into a ruin, to shoot is counted",
+        "Squares a unit can only hit with its Assault weapons after Advancing (M + D6, counted at 6\") get a sparser hatching the other way",
+        "Each unit's own rules count: every gun after an Advance (e.g. ranged attacks have [ASSAULT]), +1 to Advance rolls (including a leader's), re-rolls and rolls it can change to a 6",
+        "🔥 Heat map: each unit's chance to Advance far enough to shoot a square; tap a square to see it",
         "Stratagems, one-turn effects, auras and conditional rules (doctrines, riled up) are not counted"
       ]
     },
     {
-      "version": "1.157.2",
+      "version": "1.159.0",
       "date": "2026-12-02",
-      "summary": "Combat Calc: the ⚠ Danger shooting overlay also shows where Assault weapons reach after an Advance",
+      "summary": "Combat Calc: show how far each unit moved this turn on the Board",
       "changes": [
-        "Danger → Shooting: squares a unit can only hit with its Assault weapons after Advancing (M + D6, counted at the full 6\") get a sparser hatching the other way",
-        "Units without Assault weapons are unchanged"
+        "Board: a new ⋯ Moves toggle under the map draws a dotted line from where each unit started the turn to where it is now, labelled with the inches it moved",
+        "The distance is the furthest any model of the unit went; the line turns red (e.g. 8.0\" > 6\") when that is more than the unit's Move",
+        "Your choice is remembered; the toggle shows on turn steps (the Deploy step has nothing to measure from)"
       ]
     },
     {
-      "version": "1.157.1",
+      "version": "1.158.0",
       "date": "2026-12-02",
-      "summary": "Combat Calc: the ⚠ Danger shooting overlay now shows where enemy units can shoot after they move",
+      "summary": "Combat Calc: fold away the sections of a selected unit on the Board",
       "changes": [
-        "Danger → Shooting: a square is hatched when an enemy unit can make a normal move (its M) to somewhere it can see the square with it in range of its longest gun",
-        "Units hidden behind terrain no longer look harmless: stepping out of cover, or into a ruin, to shoot is counted",
-        "Vehicles and monsters are measured going round walls they cannot cross"
+        "Board: tap a unit and every section of its card has a ▾ / ▴ to show or hide it: Show around it, Position · facing · formation, Models left, Transport, Scouts, Hull size, the matchup with a second unit and Threatened next turn by",
+        "They all start folded, so the card is short; each heading still says what is inside (models left, spaces used, the gap, how many units threaten it)",
+        "What you open or fold is remembered, as you pick other units and next time you open the app"
       ]
     },
     {
