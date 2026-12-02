@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.157.3",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: Danger overlay and heat map read each unit's own Advance rules",
+      "changes": [
+        "Units with a rule to shoot after Advancing (e.g. ranged attacks have [ASSAULT]) count every gun after an Advance, not just Assault weapons",
+        "+1 to Advance rolls (including a leader's, while it leads the unit) extends the after-Advance reach",
+        "🔥 Heat map: each unit's chance to Advance far enough to shoot a square (with +1, re-rolls and rolls it can change to a 6); tap a square to see it",
+        "Stratagems, one-turn effects, auras and conditional rules (doctrines, riled up) are not counted"
+      ]
+    },
+    {
       "version": "1.157.2",
       "date": "2026-12-02",
       "summary": "Combat Calc: the ⚠ Danger shooting overlay also shows where Assault weapons reach after an Advance",

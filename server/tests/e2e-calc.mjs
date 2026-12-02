@@ -3536,6 +3536,58 @@ Aggressor Squad (95 points)
     await hctx.close();
   }
 
+  // --- 1.157.3: a unit's own Advance rules on the danger overlay and the heat map (Njal Stormcaller's Wind Walker:
+  // every gun has [ASSAULT], and it can change the Advance roll to a 6)
+  if (sec(20)) {
+    const actx = await browser.newContext({ ...devices['Pixel 7'] });
+    const ap = await actx.newPage();
+    const logs = [];
+    ap.on('pageerror', e => consoleErrors.push(`advance: ${e}`));
+    ap.on('console', m => { if (m.type() === 'error') consoleErrors.push(`advance: ${m.text()}`); else logs.push(m.text()); });
+    await ap.goto(`${BASE}/calc/`); await ap.waitForSelector('textarea[data-side="A"]');
+    const NJAL = 'Wind test (85 points)\n\nSpace Marines\nSpace Wolves\nStormlance Task Force (1 Detachment Points)\nTake and Hold\nStrike Force (2000 points)\n\nCharacters\n\nNjal Stormcaller (85 points)\n  • Warlord\n  • 1x Bolt Pistol\n';
+    await ap.fill('textarea[data-side="A"]', NJAL); await ap.tap('button[data-action="parse"][data-side="A"]');
+    await ap.fill('textarea[data-side="B"]', ORK_LIST); await ap.tap('button[data-action="parse"][data-side="B"]');
+    await ap.tap('button[data-action="view"][data-value="board"]');
+    await ap.waitForSelector('#board-svg');
+    await ap.locator('button[data-action="board-place"][data-side="A"]', { hasText: 'Njal' }).first().tap();
+    const nj = await ap.evaluate(() => window.__calc.board().units.find(u => u.tk.startsWith('A:')));
+    await ap.evaluate(([t]) => { const s = window.__calc.board().stepTokens; s[t] = { ...s[t], x: 22, y: 50 }; document.querySelector('button[data-action="board-zoom"][data-z="0"]')?.click(); }, [nj.tk]);
+    check('Njal Stormcaller: Wind Walker read as every gun after an Advance and a roll it can change to a 6', nj.advance?.shootAll === true && nj.advance?.six === true && JSON.stringify(nj.assaultRanges) === JSON.stringify(nj.ranges), JSON.stringify({ a: nj.advance, r: nj.ranges, ar: nj.assaultRanges }));
+    await ap.tap('button[data-action="board-danger"][data-value="A"]');
+    await ap.tap('button[data-action="board-danger-kind"][data-k="charge"]');
+    await ap.waitForSelector('#board-svg [data-dz="shoot-advance"]');
+    const adv = await ap.evaluate(async () => {
+      const S = await import('/calc/sight.mjs');
+      const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+      const d = window.__calc.board(), u = d.units.find(x => x.tk.startsWith('A:'));
+      const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
+      const n = S.shotReachCells(u, pieces, { move: u.move, range: Math.max(...u.ranges) }).cells;
+      const a = S.shotReachCells(u, pieces, { move: u.move + S.advanceMax(u.advance), range: Math.max(...u.assaultRanges) }).cells;
+      let exp = 0; for (let k = 0; k < a.length; k++) if (a[k] && !n[k]) exp++;
+      return { drawn: +document.querySelector('#board-svg [data-dz="shoot-advance"]').dataset.cells, exp, gun: Math.max(...u.ranges) };
+    });
+    check(`…its Advance hatching uses its longest gun (${adv.gun}") as if Assault: ${adv.drawn} more squares`, adv.drawn > 0 && adv.drawn === adv.exp, JSON.stringify(adv));
+    check('…and the board log names the rule', logs.some(l => /shooting danger from A: .*Njal Stormcaller \(Advance up to 6", \d+" any gun - Wind Walker/.test(l)), logs.filter(l => /shooting danger/.test(l)).join(' / '));
+    await ap.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    await ap.screenshot({ path: join(SHOTS, 'calc_25d_board_danger_wind_walker.png') });
+    // heat map: a square only an Advance gets it to - with a roll it can change to a 6, a sure thing
+    await ap.tap('#board-heat-chip');
+    await ap.waitForSelector('#heat-layer');
+    const ext = 0.5, ty = 50 - (7 + adv.gun + 3 + ext);
+    await ap.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'center' }));
+    const box = await ap.locator('#board-svg').boundingBox();
+    const vb = await ap.evaluate(() => { const v = document.getElementById('board-svg').viewBox.baseVal; return { x: v.x, y: v.y, w: v.width, h: v.height }; });
+    await ap.mouse.click(box.x + (22 - vb.x) / vb.w * box.width, box.y + (ty - vb.y) / vb.h * box.height);
+    await ap.waitForSelector('#heat-at');
+    const info = (await ap.textContent('#board-heat-info')).replace(/\s+/g, ' ');
+    check('🔥 heat map: a square past M + range lists Njal’s chance to Advance far enough and shoot (100%: a roll of 6)', /Njal Stormcaller Advance \+ shoot 100%/.test(info) && /chance to Advance far enough/.test(info), info);
+    await ap.locator('#board-host').scrollIntoViewIfNeeded();
+    await ap.screenshot({ path: join(SHOTS, 'calc_25e_heat_advance.png') });
+    await ap.locator('#board-heat-info').screenshot({ path: join(SHOTS, 'calc_25f_heat_advance_info.png') });
+    await actx.close();
+  }
+
   // --- 1.117: my statistics from saved games
   if (sec(31)) {
     const sctx = await browser.newContext({ ...devices['Pixel 7'] });

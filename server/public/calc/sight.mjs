@@ -412,6 +412,19 @@ export function threatTo(enemy, me, { move, ranges = [], melee = false, engageme
  * Charge reach (inches from the enemy's bases) achieved with at least probability p:
  * a normal move, then a charge roll of at least what is left (11.04).
  */
+/**
+ * The chance an Advance (10.05: M + D6) gets at least `need` inches further than the unit's Move, with its rules
+ * (adapter.advanceRules): +bonus to the roll, a roll it can change to a 6, a re-roll of a roll that falls short.
+ */
+export function advanceOdds(need, { bonus = 0, six = false, reroll = false } = {}) {
+  if (need <= 0) return 1;
+  if (six) return 6 + bonus >= need ? 1 : 0;
+  const p = Math.max(0, Math.min(6, 7 - Math.ceil(need - bonus - 1e-9))) / 6;
+  return reroll ? 1 - (1 - p) ** 2 : p;
+}
+/** The furthest an Advance can add: 6 on the dice plus its bonuses. */
+export const advanceMax = (adv = {}) => 6 + (adv.bonus ?? 0);
+
 export function chargeReach(move, p) {
   let best = null;
   for (let n = 2; n <= 12; n++) if (p2d6(n) >= p) best = n;

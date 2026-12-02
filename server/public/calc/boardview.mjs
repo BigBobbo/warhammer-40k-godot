@@ -13,7 +13,7 @@ import {
 import { boardUnit, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel } from './adapter.mjs';
 import { advisePayload, payloadSize, promptText, tidyAnswer, parsePlan, resolveActions } from './advise.mjs';
 import { SECONDARIES, PRIMARIES } from './missions-11e.mjs';
-import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, shotReachCells, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
+import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, shotReachCells, advanceOdds, advanceMax, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
 import { inRange, ocInRange, planWarnings, arrivalZones, scoutCheck } from './planeval.mjs';
 import { photoFor, photoInfo, startPhoto, adjustPhoto, turnPhoto, removePhoto, photoScaleAt, _photoDebug } from './photoview.mjs';
 import { BASE_SIZES, baseToBase, measureError, fmtIn as fmtBase } from './measure.mjs';
@@ -2470,8 +2470,11 @@ function threatsAt(side, x, y, toks = placed().filter(t => t.side === side)) {
     let dmin = Infinity;
     for (const m of t.models) dmin = Math.min(dmin, Math.hypot(x - (t.x + m.dx), y - (t.y + m.dy)) - Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0));
     const shoot = maxR > 0 && dmin <= t.u.move + maxR;
+    // or Advance (M + D6) and shoot its Assault weapons (every gun, with a rule for it): the chance the roll is enough
+    const aR = t.u.assaultRanges?.length ? Math.max(...t.u.assaultRanges) : 0;
+    const advance = !shoot && aR > 0 ? advanceOdds(dmin - t.u.move - aR, t.u.advance) : 0;
     const charge = t.u.melee ? chargeOdds(chargeRollNeeded(Math.max(0, dmin - t.u.move))) : 0;
-    if (shoot || charge > 0.005) out.push({ tk: t.tk, name: t.u.cu.name, shoot, charge });
+    if (shoot || advance > 0.005 || charge > 0.005) out.push({ tk: t.tk, name: t.u.cu.name, shoot, advance, charge });
   }
   return out;
 }
@@ -2484,7 +2487,7 @@ function heatCells(side) {
   let max = 0;
   for (let y = 0; y < BOARD.h; y++) for (let x = 0; x < BOARD.w; x++) {
     const th = threatsAt(side, x + 0.5, y + 0.5, toks);
-    const s = th.reduce((a, t) => a + (t.shoot ? 1 : 0) + t.charge, 0);
+    const s = th.reduce((a, t) => a + (t.shoot ? 1 : t.advance) + t.charge, 0);
     if (s > 0) { cells.push({ x, y, s }); max = Math.max(max, s); }
   }
   Object.assign(heatCache, { key, cells, max });
@@ -2535,8 +2538,8 @@ function dangerSvg(b) {
 // (a normal move: its M, round the walls it cannot cross) to somewhere a model of it can SEE the square (13.x sight
 // lines through the layout's terrain, a 32 mm base as the target) with the square within its longest gun's range
 // (sight.shotReachCells). `adv`: the squares only its ASSAULT weapons reach, after an Advance (M + D6, counted at
-// the full 6": 10.05). Cached per unit position, so dragging your own units does not recompute it.
-export const ADVANCE_MAX = 6;
+// the full 6" plus its +N to Advance rolls: 10.05; every gun counts when a rule lets it shoot after an Advance,
+// adapter.advanceRules). Cached per unit position, so dragging your own units does not recompute it.
 const dzCache = new Map();
 function reachOf(l, t, move, range) {
   const key = `${l.id}|${t.tk}|${t.x.toFixed(2)}|${t.y.toFixed(2)}|${t.rot}|${t.models.length}|${move}|${range}|${t.models.map(m => `${m.dx.toFixed(1)},${m.dy.toFixed(1)}`).join(';')}`;
@@ -2565,11 +2568,12 @@ function shootCells(side) {
   }
   const advancers = [];
   for (const t of toks.filter(x => x.u.assaultRanges?.length)) {
-    const r = reachOf(l, t, t.u.move + ADVANCE_MAX, Math.max(...t.u.assaultRanges));
+    const r = reachOf(l, t, t.u.move + advanceMax(t.u.advance), Math.max(...t.u.assaultRanges));
     if (r.fresh) fresh++;
     let added = 0;
     for (let k = 0; k < r.v.length; k++) if (r.v[k] && !acc.cells[k]) { if (!adv.cells[k]) added++; adv.cells[k] = 1; }
-    advancers.push(`${t.u.cu.name} (${Math.max(...t.u.assaultRanges)}" Assault: +${added})`);
+    const rules = (t.u.advance?.from ?? []).map(f => `${f.name}: ${f.what}`).join(', ');
+    advancers.push(`${t.u.cu.name} (Advance up to ${advanceMax(t.u.advance)}", ${Math.max(...t.u.assaultRanges)}" ${t.u.advance?.shootAll ? 'any gun' : 'Assault'}${rules ? ` - ${rules}` : ''}: +${added})`);
   }
   const n = acc.cells.reduce((s, c) => s + c, 0), na = adv.cells.reduce((s, c) => s + c, 0);
   if (fresh) console.log(`[board] shooting danger from ${side}: ${n} of ${acc.cells.length} squares after a normal move, ${na} more after an Advance${advancers.length ? ` - ${advancers.join(', ')}` : ' (no Assault weapons)'} (${fresh} reach(es) worked out, ${Math.round(performance.now() - t0)} ms)`);
@@ -2978,10 +2982,10 @@ function planToolsHtml() {
 
 function heatInfoHtml(b) {
   const esc = ctx.esc, h = heatCells(b.danger), at = b.heatAt;
-  const list = at ? threatsAt(b.danger, at.x, at.y).sort((p, q) => (q.charge + (q.shoot ? 1 : 0)) - (p.charge + (p.shoot ? 1 : 0))) : null;
+  const list = at ? threatsAt(b.danger, at.x, at.y).sort((p, q) => (q.charge + (q.shoot ? 1 : q.advance)) - (p.charge + (p.shoot ? 1 : p.advance))) : null;
   return `<span class="tiny" id="board-heat-info" style="flex-basis:100%">${!h.cells.length ? 'Nothing of that army is on the board in this step.'
-    : `Darker = more of ${esc(b.danger)} can reach that square next turn (up to ${h.max.toFixed(1)}: 1 per unit that can shoot it after moving, plus each unit’s chance to charge it). Tap a square for who.`}
-    ${list ? `<br><b>At ${at.x.toFixed(0)}" across, ${at.y.toFixed(0)}" down:</b> ${list.length ? list.map(t => `${esc(t.name)} ${[t.shoot ? 'shoot' : '', t.charge > 0.005 ? `charge ${Math.round(t.charge * 100)}%` : ''].filter(Boolean).join(' + ')}`).join(' · ') : 'nothing can reach it'}` : ''}</span>`;
+    : `Darker = more of ${esc(b.danger)} can reach that square next turn (up to ${h.max.toFixed(1)}: 1 per unit that can shoot it after moving, or its chance to Advance far enough to shoot it with Assault weapons, plus each unit’s chance to charge it). Tap a square for who.`}
+    ${list ? `<br><b>At ${at.x.toFixed(0)}" across, ${at.y.toFixed(0)}" down:</b> ${list.length ? list.map(t => `${esc(t.name)} ${[t.shoot ? 'shoot' : '', !t.shoot && t.advance > 0.005 ? `Advance + shoot ${Math.round(t.advance * 100)}%` : '', t.charge > 0.005 ? `charge ${Math.round(t.charge * 100)}%` : ''].filter(Boolean).join(' + ')}`).join(' · ') : 'nothing can reach it'}` : ''}</span>`;
 }
 
 function dangerBar() {
@@ -2995,7 +2999,7 @@ function dangerBar() {
 function dangerDetailHtml(b) {
   const kinds = b.dangerKinds ?? { shoot: true, charge: true };
   return `${b.danger ? `${ctx.chip('board-danger-kind', !!kinds.heat, '🔥 Heat map', 'data-k="heat" id="board-heat-chip"')}${kinds.heat ? heatInfoHtml(b) : ''}${kinds.heat ? '' : `${ctx.chip('board-danger-kind', !!kinds.shoot, 'Shooting', 'data-k="shoot"')}${ctx.chip('board-danger-kind', !!kinds.charge, 'Charges', 'data-k="charge"')}`}
-    <span class="tiny muted" style="flex-basis:100%" id="board-danger-note">Hatched: squares a unit of ${ctx.esc(b.danger)} can shoot next turn: it makes a normal move (its M, round walls it cannot cross) and then sees the square with the square in range of its longest gun; sparser hatching the other way: only with its Assault weapons after an Advance (M + D6, counted at 6"); clear squares are out of sight or out of reach from anywhere it can move to. Red: where it can charge (dark ≥ 80%, light ≥ 40%; ignores terrain).</span>` : ''}`;
+    <span class="tiny muted" style="flex-basis:100%" id="board-danger-note">Hatched: squares a unit of ${ctx.esc(b.danger)} can shoot next turn: it makes a normal move (its M, round walls it cannot cross) and then sees the square with the square in range of its longest gun; sparser hatching the other way: only with its Assault weapons after an Advance (M + D6, counted at 6" plus any +1 to Advance rolls; every gun if a rule lets it shoot after Advancing); clear squares are out of sight or out of reach from anywhere it can move to. Red: where it can charge (dark ≥ 80%, light ≥ 40%; ignores terrain).</span>` : ''}`;
 }
 
 function photoBar() {
@@ -4526,7 +4530,7 @@ export function _boardDebug() {
   return { moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
     next: (() => { const d = nextTurnData(); return d ? { opp: d.opp, fresh: d.fresh, hand: d.hand, reserves: d.reserves, res: d.res, my: d.my, play: playMemo.key === nextMemo.key ? playMemo : { state: 'idle' }, log: logStore(), strats: stratMemo.key === nextMemo.key ? stratMemo : { state: 'idle' }, advise: { info: adviseInfo, state: currentAdvice()?.state ?? null, text: currentAdvice()?.text ?? null, pasted: !!currentAdvice()?.pasted, plan: planData(), pasteError: boardState().pasteError ?? null, kept: livePlan()?.advice ?? null, prompt: () => { const r = adviseRequest(); return r ? promptText(r) : null; }, agreed: adviseAgreed(), size: (() => { const r = adviseRequest(); return r ? payloadSize(r) : null; })(), request: adviseRequest }, hint: boardState().hint ?? null, hintText: hintData()?.text ?? null, moves: moveMemo.key === nextMemo.key ? moveMemo : null } : null; })(),
     stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })), plan: plan(), sel: boardState().sel, sel2: boardState().sel2, photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),
-    units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges, assaultRanges: t.u.assaultRanges ?? [], move: t.u.move })), danger: boardState().danger ?? null,
+    units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges, assaultRanges: t.u.assaultRanges ?? [], advance: t.u.advance ?? null, move: t.u.move })), danger: boardState().danger ?? null,
     arrive: (() => { const a = arriveInfo(boardState()); return a ? { for: a.X, round: a.round, off: a.off.map(u => u.name), deepStrike: a.dsOff.map(u => u.name), zones: a.zones, zone: a.zone } : null; })() };
 }
 export { footprint };
