@@ -2,11 +2,56 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.168.1",
+      "version": "1.172.1",
       "date": "2026-12-02",
       "summary": "Combat Calc: the Board's odds table fits the matchup card on a tablet",
       "changes": [
         "Tablet / landscape Board: in the narrow right-hand column the odds table no longer runs past the card's edge. Column headings wrap instead"
+      ]
+    },
+    {
+      "version": "1.172.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc live AR: your plan's units as 3D models on the table, and a terrain choice",
+      "changes": [
+        "Live AR (🥽 AR): the plan's units stand on the table as the 3D Board's models: real bases, each unit's colour, characters and sergeants marked, names over them",
+        "Terrain button in AR cycles Outline → 3D ruins → On the table → Off: 3D ruins when your table has no terrain; On the table when the real ruins are there, so they hide the planned models behind them; the choice is remembered",
+        "New Names button in AR hides the unit names",
+        "Measure, rings, the reticle readout and fitting to the corners work as before"
+      ]
+    },
+    {
+      "version": "1.171.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc 3D Board: sergeants marked, tap a unit to pick it out",
+      "changes": [
+        "3D Board: sergeants (Sergeant, Pack Leader, Nob, Kaptin...) have a silver crest and a silver ring inside their rim, and their own name when you zoom in",
+        "Tap a model or a name to pick out its unit: a glow round each of its bases, every other unit fades, and a panel names it with its characters (★) and sergeants (▲); tap empty table or ✕ to clear",
+        "New Find a unit list: picks a unit out and brings the camera round to it",
+        "The picked unit stays picked as you step through the plan's turns"
+      ]
+    },
+    {
+      "version": "1.170.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc 3D Board: tell units and characters apart",
+      "changes": [
+        "3D Board: each unit of an army has a colour of its own on its bases' rims and its models' heads, with a matching dot on its name, so units side by side are easy to tell apart",
+        "Characters stand out: a gold base rim, a banner in their unit's colour and a slightly taller model; close up, a character in a unit shows its own name (e.g. Warboss in Warboss + Boyz)",
+        "Fix: the bodyguard of an attached character (e.g. the Boyz with a Warboss) no longer look like characters",
+        "Names sit right on top of the unit or model they name"
+      ]
+    },
+    {
+      "version": "1.169.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: a first 3D view of the Board (preview)",
+      "changes": [
+        "Board: new 🧊 3D button next to 🥽 AR opens the layout and your plan in 3D, full screen",
+        "Ruins stand at their real heights with window openings and broken tops; area terrain, deployment zones and objectives with their control range are shown",
+        "Units stand on their real bases with simple stand-in shapes (troopers, riders, monsters, walkers, vehicles) sized from the base; characters have a gold head; names float above each unit",
+        "Drag to turn, pinch or scroll to zoom, two fingers to pan; ‹ › steps through the plan's turns; ⬇ Top looks straight down; Names hides the labels",
+        "A preview: measuring and line of sight stay on the 2D board"
       ]
     },
     {

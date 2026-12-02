@@ -1529,6 +1529,33 @@ export function detachmentMoveBonus(cu, army) {
 }
 
 /**
+ * The sergeant-type models of a datasheet with `count` models (Sergeant, Pack Leader, Kaptin, Boss Nob...): the
+ * models the unit composition marks is_leader_model, as many as the composition tier for that unit size has.
+ * [{ name, n }] (a few units have two kinds: Paragon and Paladin Ancient). A one-model unit has none.
+ */
+const SGT_NAME = /\b(sergeant|pack leader|leader|kaptin|nob|boss|champion|exarch|superior|alpha|prime|aspiring|paragon|shas'ui|sybarite|hekatrix|princeps|huntmaster|krootmaster|bosspole)\b/i;
+export function sergeantsOf(dcUnit, count) {
+  if (!dcUnit || !(count > 1)) return [];
+  const all = (dc.RAW_DATA.unitCompositions ?? []).filter(c => c.unit_id === dcUnit.id);
+  const comp = all.find(c => c.faction_id === dcUnit.faction_id) ?? all[0];
+  const ms = comp?.models ?? [];
+  let kinds = ms.filter(m => m.is_leader_model);
+  // (the codex data patches leave out is_leader_model: then the one or two models named as a squad's leader, in a
+  // unit that also has rank and file — not a unit of single heroes such as Company Heroes)
+  if (!kinds.length && ms.some(m => (m.max ?? m.min ?? 0) > 1 && !SGT_NAME.test(m.name ?? ''))) kinds = ms.filter(m => (m.max ?? m.min ?? 1) <= 2 && SGT_NAME.test(m.name ?? ''));
+  if (!kinds.length) return [];
+  // the tier for this many models (its minimum to maximum models), else the composition's own minimums
+  const tier = (comp.tiers ?? []).find(t => { const lo = t.models.reduce((a, m) => a + (m.min ?? 0), 0), hi = t.models.reduce((a, m) => a + (m.max ?? m.min ?? 0), 0); return count >= lo && count <= hi; });
+  const out = [];
+  let left = count - 1;     // at least one model of the unit is not a sergeant
+  for (const k of kinds) {
+    const n = Math.min(left, tier?.models.find(m => m.name === k.name)?.min ?? k.min ?? 0);
+    if (n > 0) { out.push({ name: k.name, n }); left -= n; }
+  }
+  return out;
+}
+
+/**
  * What a unit's own always-on rules do for an Advance (10.05), read from its datasheet abilities, its leader's
  * ("while this model is leading a unit"), its enhancements and its army's detachment rules (only those for every
  * friendly unit, or the unit's own keywords):
