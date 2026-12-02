@@ -143,6 +143,8 @@ function defaultPlan(objs) {
   return p;
 }
 
+/** The objective plan for the layout on the board, created with its defaults if it is not there yet (a saved game keeps it). */
+export function missionEnsurePlan() { plan(); }
 function plan() {
   const m = ms();
   const l = boardContext().layout;

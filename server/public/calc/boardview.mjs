@@ -253,6 +253,8 @@ function planKey() {
 
 // Plans for this layout + lists: several variants (e.g. "Main", "Aggressive"),
 // each a list of steps (Deploy, Turn 1, ...).
+/** The board plan for this layout and these lists, created if it is not there yet (a saved game keeps it). */
+export function boardEnsurePlan() { const k = planKey(); if (k && !boardState().plans[k]) planRoot(); }
 function planRoot() {
   const b = boardState();
   const k = planKey();

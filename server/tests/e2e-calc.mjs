@@ -1144,7 +1144,7 @@ try {
 
   // --- backup and other devices: save a file, send everything to a tablet with a code, undo, restore from the file
   {
-    await page.tap('button[data-action="view"][data-value="armies"]');
+    await page.tap('#tab-game');
     await page.locator('#backup-card > summary').tap();
     const [dl] = await Promise.all([page.waitForEvent('download'), page.tap('button[data-action="backup-save"]')]);
     const backupPath = join(dbDir, dl.suggestedFilename());
@@ -1166,6 +1166,7 @@ try {
     const asked = [];
     t2.on('dialog', (d) => { asked.push(d.message()); d.accept(); });
     await t2.goto(`${BASE}/calc/`);
+    await t2.tap('#tab-game');
     await t2.waitForSelector('#backup-card');
     await t2.locator('#backup-card > summary').tap();
     await t2.fill('#backup-code', code.toLowerCase());
@@ -1174,20 +1175,21 @@ try {
     const got = await t2.evaluate(() => ({ a: window.__calc.state.armies.A.faction, b: window.__calc.state.armies.B.faction, lib: window.__calc.state.library.length, plans: Object.keys(window.__calc.state.board?.plans ?? JSON.parse(localStorage.getItem('w40k_calc_board_v1') ?? '{}').plans ?? {}).length }));
     check('tablet: the code brings over both lists, the library and the board plans (after a confirm that says what it holds)',
       !!got.a && !!got.b && got.lib === 2 && got.plans >= 1 && /Replace everything on this device/.test(asked[0] ?? '') && /2 loaded lists/.test(asked[0] ?? ''), JSON.stringify({ got, asked }));
-    await t2.tap('button[data-action="view"][data-value="armies"]');
+    await t2.tap('#tab-game');
     await t2.locator('#backup-card > summary').tap();
     await t2.screenshot({ path: join(SHOTS, 'calc_44_backup_tablet.png') });
     // undo: back to the empty tablet
     await Promise.all([t2.waitForNavigation(), t2.tap('button[data-action="backup-undo"]')]);
-    await t2.waitForSelector('textarea[data-side="A"]');
+    await t2.waitForSelector('#backup-card');   // (it stays on the Game step, where the backup card is)
     check('tablet: "Undo the last restore" puts back what was there (nothing)', await t2.evaluate(() => !window.__calc.state.armies.A && !window.__calc.state.armies.B && !localStorage.getItem('w40k_calc_before_restore_v1')));
     // restore from the file
+    await t2.tap('#tab-game');
     await t2.locator('#backup-card > summary').tap();
     await Promise.all([t2.waitForNavigation(), t2.setInputFiles('input[data-input="backup-file"]', backupPath)]);
     await t2.waitForFunction(() => window.__calc?.state.armies.A && window.__calc.state.armies.B);
     check('tablet: restore from the backup file works too', await t2.evaluate(() => window.__calc.state.library.length === 2));
     // a wrong code: a clear message, nothing changed
-    await t2.tap('button[data-action="view"][data-value="armies"]');
+    await t2.tap('#tab-game');
     await t2.locator('#backup-card > summary').tap();
     await t2.fill('#backup-code', 'ZZZZZZ');
     await t2.tap('button[data-action="backup-receive"]');
@@ -1507,7 +1509,7 @@ try {
     for (const w of [360, 412]) {
       await sp.setViewportSize({ width: w, height: 740 });
       await sp.waitForTimeout(300);
-      for (const [v, t] of [['armies'], ['intel'], ['attack'], ['board'], ['mission', 'plan'], ['mission', 'cards'], ['mission', 'play']]) {
+      for (const [v, t] of [['game'], ['armies'], ['intel'], ['attack'], ['board'], ['mission', 'plan'], ['mission', 'cards'], ['mission', 'play']]) {
         await sp.tap(`button[data-action="view"][data-value="${v}"]`);
         if (t) { await sp.tap(`button[data-action="mission-tab"][data-value="${t}"]`); await sp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy; }, null, { timeout: 120000 }); }
         if (v === 'board') await sp.waitForSelector('#board-svg');
@@ -1516,7 +1518,7 @@ try {
         if (m.sw > m.vw + 1 || !m.tabs) wide.push(`${w}px ${v}${t ? '/' + t : ''}: ${m.sw} > ${m.vw}${m.tabs ? '' : ' (tabs cut off)'}`);
       }
     }
-    check('no view is wider than the screen at 360 px and 412 px, and all five tabs are on screen', wide.length === 0, wide.join('; '));
+    check('no view is wider than the screen at 360 px and 412 px, and all six tabs are on screen', wide.length === 0, wide.join('; '));
     await sp.setViewportSize({ width: 360, height: 740 });
     await sp.tap('button[data-action="view"][data-value="mission"]');
     await sp.tap('button[data-action="mission-tab"][data-value="cards"]');
@@ -2578,7 +2580,9 @@ Aggressor Squad (95 points)
     const mission = () => gp.evaluate(() => { const s = window.__calc.state; const g = s.mission.game; return { savedId: s.mission.savedId ?? null, round: g.round, next: g.next, A: { p: g.A.primary, s: g.A.secondary, cp: g.A.cp, hand: g.A.hand }, B: { p: g.B.primary, cp: g.B.cp }, over: !!g.over, clock: s.mission.clock, lists: [s.armies.A?.faction, s.armies.B?.faction], games: s.games.map(x => x.name) }; });
     await gp.fill('textarea[data-side="A"]', SW_LIST); await gp.tap('button[data-action="parse"][data-side="A"]');
     await gp.fill('textarea[data-side="B"]', ORK_LIST); await gp.tap('button[data-action="parse"][data-side="B"]');
-    check('Armies: a Saved games card, empty at first', /Saved games \(0\)/.test(await gtxt('#games-card > summary')));
+    check('Armies: points to the Game step for saved games', (await gp.locator('#armies-to-game').count()) === 1);
+    await gp.tap('#tab-game');
+    check('Game: a Saved games list, empty at first, and the current game (both armies, not saved yet)', /Saved games \(0\)/.test(await gtxt('#game-saved h2')) && /Space Wolves v Orks/.test(await gtxt('#game-current .title')) && /not saved yet/.test(await gtxt('#game-current-status')));
     // a board plan: the Grey Hunters on the board
     await gp.tap('button[data-action="view"][data-value="board"]');
     await gp.waitForSelector('#board-svg');
@@ -2621,11 +2625,10 @@ Aggressor Squad (95 points)
     const g1 = await gp.evaluate(() => window.__calc.state.games[0]);
     check('loading another list saves the game first (with the change made after saving), and a new game starts on the tracker', st.games.length === 1 && st.savedId === null && st.A.p === 0 && st.B.p === 0 && g1.mission.game.B.primary === 5 && g1.name === 'Practice game 1' && g1.armies.B === 'Orks' && /This game is not saved yet/.test(await gtxt('#game-status')) && /a list changed, so a new game starts/.test(await gtxt('#game-msg-play')), JSON.stringify({ st, B: g1.mission.game.B, armies: g1.armies }));
     await gp.tap('button[data-action="mission-score-step"][data-side="A"][data-k="secondary"][data-delta="5"]');
-    // load the first game back from the Armies tab
-    await gp.tap('button[data-action="view"][data-value="armies"]');
-    await gp.locator('#games-card > summary').tap();
-    check('Armies: the saved game is listed with its score and state', /Practice game 1 Space Wolves v Orks · Round 1, B's turn · 15–15 VP/.test(await gtxt('#game-list-armies')), await gtxt('#game-list-armies'));
-    await gp.locator('#game-list-armies .game-row', { hasText: 'Practice game 1' }).locator('button[data-action="game-load"]').tap();
+    // load the first game back from the Game step
+    await gp.tap('#tab-game');
+    check('Game: the saved game is listed with its score and state', /Practice game 1 Space Wolves v Orks · Round 1, B's turn · 15–15 VP/.test(await gtxt('#game-list-game')), await gtxt('#game-list-game'));
+    await gp.locator('#game-list-game .game-row', { hasText: 'Practice game 1' }).locator('button[data-action="game-load"]').tap();
     await gp.waitForSelector('#play-bar');
     st = await mission();
     check('Load: the Orks list, the score, the card in hand, the CP and the turn come back, on the Play view', st.lists.join('|') === 'Space Wolves|Orks' && st.A.p === 5 && st.B.p === 5 && st.A.hand[0] === 'assassination' && st.next === 'B' && st.A.cp === 2 && st.B.cp === 2 && st.round === 1, JSON.stringify(st));
@@ -2639,9 +2642,10 @@ Aggressor Squad (95 points)
     // kept over a reload
     await gp.reload();
     await gp.waitForSelector('#app-version-mini');
-    await gp.tap('button[data-action="view"][data-value="armies"]');
-    await gp.waitForSelector('#games-card');
-    check('saved games are kept over a reload', (await gp.evaluate(() => window.__calc.state.games.length)) === 2 && /Saved games \(2\)/.test(await gtxt('#games-card > summary')));
+    await gp.tap('#tab-game');
+    await gp.waitForSelector('#game-saved');
+    check('saved games are kept over a reload', (await gp.evaluate(() => window.__calc.state.games.length)) === 2 && /Saved games \(2\)/.test(await gtxt('#game-saved h2')));
+    check('Game: the loaded game is the current one, and reads as saved', (await gp.inputValue('#game-cur-name')) === 'Practice game 1' && !/not saved/.test(await gtxt('#game-current-status')), await gtxt('#game-current-status'));
     // the end of the battle saves it
     await gp.tap('button[data-action="view"][data-value="mission"]');
     await gp.tap('button[data-action="mission-tab"][data-value="play"]');
@@ -2651,13 +2655,23 @@ Aggressor Squad (95 points)
     const over = await gp.evaluate(() => window.__calc.state.games.find(g => g.name === 'Practice game 1'));
     check('the end of the battle saves the game', over.mission.game.over === true && /Battle over/.test(await gtxt('#game-status').catch(() => '')) === false, JSON.stringify(over.mission.game.round));
     // delete
-    await gp.tap('button[data-action="view"][data-value="armies"]');
-    await gp.locator('#games-card > summary').tap().catch(() => {});
+    await gp.tap('#tab-game');
     dialogs.length = 0;
-    await gp.locator('#game-list-armies .game-row', { hasText: 'Adeptus Custodes' }).first().locator('button[data-action="game-delete"]').tap();
+    await gp.locator('#game-list-game .game-row', { hasText: 'Adeptus Custodes' }).first().locator('button[data-action="game-delete"]').tap();
     check('delete asks first, then removes it', /Delete the saved game “Space Wolves v Adeptus Custodes”/.test(dialogs[0] ?? '') && (await gp.evaluate(() => window.__calc.state.games.map(g => g.name).join('|'))) === 'Practice game 1');
-    await gp.locator('#games-card').scrollIntoViewIfNeeded();
+    await gp.locator('#game-saved').scrollIntoViewIfNeeded();
     await gp.screenshot({ path: join(SHOTS, 'calc_88_saved_games_armies.png') });
+    // New game: the game that is loaded is kept, then both lists, the board plans and the tracker are cleared
+    await gp.fill('#new-game-name', 'Club night v Dave');
+    await gp.tap('#game-new-btn');
+    await gp.waitForSelector('textarea[data-side="A"]');
+    const ng = await gp.evaluate(() => { const s = window.__calc.state; return { A: s.armies.A, B: s.armies.B, tA: s.texts.A, tB: s.texts.B, saved: s.mission.savedId ?? null, p: s.mission.game.A.primary, name: s.gameName, games: s.games.map(g => g.name) }; });
+    check('New game: lists, tracker cleared; the old game is still saved; the new name is kept for the next save', !ng.A && !ng.B && !ng.tA && !ng.tB && ng.saved === null && ng.p === 0 && ng.name === 'Club night v Dave' && ng.games.join('|') === 'Practice game 1', JSON.stringify(ng));
+    check('New game: the Armies tab is open, with a note that says so', (await gp.locator('button.tab.on[data-value="armies"]').count()) === 1);
+    await gp.reload();
+    await gp.waitForSelector('#game-saved');
+    check('with nothing loaded and a saved game, the app opens on the Game step', (await gp.locator('button.tab.on[data-value="game"]').count()) === 1);
+    await gp.screenshot({ path: join(SHOTS, 'calc_88b_game_step.png') });
     // a backup carries the saved games
     const bk = await gp.evaluate(async () => { const B = await import('/calc/backup.mjs'); return B.describeBackup(B.makeBackup(localStorage)).summary; });
     check('a backup (and a transfer code) carries the saved games', /1 saved game/.test(bk), bk);
@@ -3478,7 +3492,7 @@ Aggressor Squad (95 points)
     await sp.goto(`${BASE}/calc/`); await sp.waitForSelector('textarea[data-side="A"]');
     await sp.fill('textarea[data-side="A"]', SW_LIST); await sp.tap('button[data-action="parse"][data-side="A"]');
     await sp.fill('textarea[data-side="B"]', ORK_LIST); await sp.tap('button[data-action="parse"][data-side="B"]');
-    await sp.tap('#games-card > summary').catch(() => {});
+    await sp.tap('#tab-game');
     check('no finished game yet: the stats say how they will appear', /appear here once a saved game has ended/.test(await sp.textContent('#my-stats')));
     // a game: A goes first, scores, the battle is ended (it saves itself)
     await sp.tap('button[data-action="view"][data-value="mission"]');
@@ -3490,9 +3504,8 @@ Aggressor Squad (95 points)
     for (let i = 0; i < 10; i++) { if (await sp.isDisabled('#play-turn-done')) break; await sp.tap('#play-turn-done'); }
     await sp.waitForFunction(() => window.__calc.mission().game?.over === true || window.__calc.state.mission?.game?.over === true);
     await sp.waitForFunction(() => window.__calc.state.games.length === 1);
-    await sp.tap('button[data-action="view"][data-value="armies"]');
-    await sp.waitForSelector('#games-card');
-    if (!(await sp.evaluate(() => document.getElementById('games-card').open))) await sp.tap('#games-card > summary');
+    await sp.tap('#tab-game');
+    await sp.waitForSelector('#game-saved');
     await sp.tap('#my-stats > summary');
     const txt = (await sp.textContent('#my-stats')).replace(/\s+/g, ' ');
     const byOpp = await sp.$$eval('#my-stats [data-stats="oppFaction"] tbody tr', trs => trs.map(t => [...t.cells].map(c => c.textContent.trim()).join(' ')));
@@ -5060,6 +5073,9 @@ Aggressor Squad (95 points)
     await gp.waitForFunction(() => window.__calc.board().next?.moves?.state === 'done' && window.__calc.board().next?.strats?.state !== 'pending', null, { timeout: 120000 });
     // (the later odds redraw the turn cards once: wait for them, so that the card is not swapped while it is scrolled to)
     await gp.waitForFunction(() => window.__calc.mission().pairsMore, null, { timeout: 120000 });
+    // (and the redraws after it: wait until the card has stayed the same element for 2 s)
+    await gp.evaluate(() => new Promise((res) => { let el = document.getElementById('board-log'), t = setTimeout(done, 2000); function done() { o.disconnect(); res(); }
+      const o = new MutationObserver(() => { const now = document.getElementById('board-log'); if (now !== el) { el = now; clearTimeout(t); t = setTimeout(done, 2000); } }); o.observe(document.body, { childList: true, subtree: true }); }));
     await gp.locator('#board-log').scrollIntoViewIfNeeded();
     check('live table: a Prediction record card, folded, nothing kept yet', (await gp.getAttribute('#board-log', 'data-open')) === '0' && (await gp.getAttribute('#board-log-count', 'data-turns')) === '0' && (await gp.getAttribute('#board-log-count', 'data-games')) === '0');
     await gp.tap('[data-action="board-log-toggle"]');

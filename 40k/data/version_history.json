@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.157.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: a new first step, Game, to pick a saved game or start a new one",
+      "changes": [
+        "New Game tab (first in the bar): the game that is loaded, with its name and a Save button, and a Next button to the step to do next",
+        "Start a new game: saves the game that is loaded first, then clears both lists, the board plans and the tracker. Give the new game a name if you like",
+        "Saved games, your statistics and Backup now live on the Game tab (they were at the bottom of Armies)",
+        "When nothing is loaded and you have saved games, the app opens on the Game tab"
+      ]
+    },
+    {
       "version": "1.156.0",
       "date": "2026-11-30",
       "summary": "Combat Calc: see on the map what happened in each turn of the played-out game",

@@ -416,10 +416,15 @@ details.brief-sec > summary { font-size: 12px; text-transform: uppercase; letter
 .hand-row .good { color: var(--accent); font-weight: 600; }
 
 /* narrow phones (360 px wide and less): all five tabs fit without scrolling */
-@media (max-width: 400px) {
+/* six tabs (Game … Mission) on a phone: tight enough that all fit on a ~412px screen without scrolling */
+@media (max-width: 460px) {
   .top .wrap { gap: 6px; padding: 0 8px; }
   .tabs { gap: 3px; }
   .tabs .tab { padding-left: 7px; padding-right: 7px; font-size: 13px; }
+}
+@media (max-width: 400px) {
+  .tabs { gap: 2px; }
+  .tabs .tab { padding-left: 4px; padding-right: 4px; font-size: 12.5px; }
 }
 
 /* ---- table tools (Mission > Play): clock, command points, checklist, score sheet */
@@ -709,3 +714,6 @@ ol.plan-actions li.tap.on { background: var(--surface-2); box-shadow: inset 3px 
 .plan-bar { border-left-color: var(--accent); }
 .plan-bar .btn { min-height: 36px; padding: 0 12px; }
 .plan-bar, #board-advise-here { scroll-margin-top: 84px; }
+
+/* inline text-style button (e.g. "Saved games are on Game") */
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent, #2a6fd6); text-decoration: underline; cursor: pointer; }
