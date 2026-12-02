@@ -3141,17 +3141,20 @@ function oddsBody() {
   if (!sp) return '';
   const busy = m.state !== 'done';
   if (!r) return `<div class="board-odds busy" id="board-odds" data-state="pending"><div class="tiny muted">Working out the odds…</div></div>`;
-  const row = (id, icon, label, x, extra = '') => `<tr id="board-odds-${id}"${x ? ` data-kills="${x.meanKills.toFixed(2)}" data-wipe="${x.pWipe.toFixed(3)}"` : ''}><th>${icon} ${label}</th>${x
-    ? `<td><b>${f1(x.meanKills)}</b><span> of ${x.totalModels}</span></td><td><b>${pctOf(x.pWipe)}</b></td><td>${f1(x.meanWounds)}${extra}</td>`
-    : `<td colspan="3" class="muted">${extra || 'nothing to attack with'}</td>`}</tr>`;
+  const row = (id, icon, label, x, note = '', dmg = null) => `<tr id="board-odds-${id}"${x ? ` data-kills="${x.meanKills.toFixed(2)}" data-wipe="${x.pWipe.toFixed(3)}"` : ''}><th>${icon} ${label}</th>${x
+    ? `<td><b>${f1(x.meanKills)}</b><span> of ${x.totalModels}</span></td><td><b>${pctOf(x.pWipe)}</b></td><td>${dmg ?? (Number.isFinite(x.meanWounds) ? f1(x.meanWounds) : '–')}</td>`
+    : `<td colspan="3" class="muted">${note || 'nothing to attack with'}</td>`}</tr>`;
+  const sub = (id, txt) => (txt ? `<tr class="sub"><td colspan="4" class="tiny muted" id="board-odds-${id}">${txt}</td></tr>` : '');
+  const gap = sp.chargeGap ?? sp.distance, engaged = gap <= ENGAGEMENT_RANGE;
   const rows = [];
-  if (sp.ranged) rows.push(row('shoot', '🎯', 'Shoot', r.shoot, r.shoot ? '' : sp.inRange === 0 ? 'none of its models can see it in range' : ''));
-  if (sp.melee) rows.push(row('fight', '⚔', 'Fight', r.fight));
+  if (sp.ranged) rows.push(row('shoot', '🎯', 'Shoot', r.shoot, sp.inRange === 0 ? 'none of its models can see it in range' : ''));
   if (sp.melee) {
-    const c = r.chain, need = Math.max(2, Math.ceil((sp.chargeGap ?? sp.distance) - 1e-9));
-    const chargeTxt = need > 12 ? 'more than 12": no charge' : c ? `charge ${pctOf(c.pChargeGivenSurvive)} (${need}+)` : '';
-    rows.push(row('chain', '⚡', sp.ranged ? 'Shoot + charge + fight' : 'Charge + fight', c, ''));
-    if (c) rows.push(`<tr class="sub"><td></td><td colspan="3" class="tiny muted" id="board-odds-charge">${chargeTxt}${c.own ? ` · it loses ${f1(c.own.meanLost ?? 0)} of ${c.own.totalModels} models on average` : ''}</td></tr>`);
+    rows.push(row('fight', '⚔', 'Fight', r.fight));
+    if (r.fight && !engaged) rows.push(sub('fight-note', 'if the two were in combat (not charged)'));
+    const c = r.chain, need = Math.max(2, Math.ceil(gap - 1e-9));
+    rows.push(row('chain', '⚡', sp.ranged ? 'Shoot, charge, fight' : 'Charge, fight', c, '', '–'));
+    const chargeTxt = need > 12 ? `${gap}" away: too far to charge (12" at most)` : c ? `charge lands ${pctOf(c.pChargeGivenSurvive)} (${need}+ on 2D6)${c.own && c.own.meanLost > 0.05 ? ` · it loses ${f1(c.own.meanLost)} of ${c.own.totalModels} models` : ''}` : '';
+    rows.push(sub('charge', chargeTxt));
   }
   return `<div class="board-odds${busy ? ' busy' : ''}" id="board-odds" data-state="${busy ? 'pending' : 'done'}">
     <table><thead><tr><th></th><th>Avg kills</th><th>Destroyed</th><th>Avg dmg</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;

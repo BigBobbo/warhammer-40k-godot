@@ -572,22 +572,19 @@ try {
     const row = (id) => { const el = document.getElementById(`board-odds-${id}`); return el ? { kills: Number(el.dataset.kills), wipe: Number(el.dataset.wipe), text: el.textContent } : null; };
     return { view: window.__calc.state.view, shoot: row('shoot'), fight: row('fight'), chain: row('chain'), charge: document.getElementById('board-odds-charge')?.textContent ?? '', dock: document.getElementById('dock-odds')?.textContent ?? '' };
   });
-  check('board matchup card shows shooting, fight and shoot+charge+fight odds inline (still on the Board)',
-    odds.view === 'board' && odds.shoot && odds.shoot.kills > 0 && odds.shoot.wipe >= 0 && odds.shoot.wipe <= 1 && odds.fight && odds.fight.kills >= 0 && odds.chain && odds.chain.kills >= odds.shoot.kills * 0.8, JSON.stringify(odds));
+  const sightNow = await page.getAttribute('#board-sight', 'data-verdict').catch(() => null);
+  check('board matchup card answers inline (still on the Board): shooting follows the line of sight, fight odds with a number',
+    odds.view === 'board' && odds.shoot && (sightNow === 'blocked' ? /can see it in range/.test(odds.shoot.text) : odds.shoot.kills > 0) && odds.fight && odds.fight.kills > 0 && odds.chain && !/NaN/.test(odds.chain.text), JSON.stringify({ sightNow, odds }));
   check('…the chain row says the charge odds or that the gap is too long, and the phone dock repeats the headline',
-    (gapIn > 12 ? /no charge/.test(odds.charge) : /charge \d+%|charge [<>]\d+%/.test(odds.charge)) && /🎯/.test(odds.dock), JSON.stringify({ charge: odds.charge, dock: odds.dock, gapIn }));
+    (gapIn > 12 ? /too far to charge/.test(odds.charge) : /charge lands/.test(odds.charge)) && /⚔/.test(odds.dock), JSON.stringify({ charge: odds.charge, dock: odds.dock, gapIn }));
   const setupsAfter = await page.evaluate(() => JSON.stringify([window.__calc.state.setups, window.__calc.state.side, window.__calc.state.phase, window.__calc.state.chain ?? null]));
   check('working out the odds leaves the Attack tab as it was', setupsAfter === setupsBefore);
   await page.locator('#board-pair').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(SHOTS, 'calc_19b_board_odds.png') });
   await page.screenshot({ path: join(SHOTS, 'calc_19_board.png') });
-  // the shooting odds on the Board match the Attack tab set up from it ("Shooting details →")
   await page.tap('button[data-action="board-attack"][data-phase="shooting"]');
   await page.waitForSelector('select[data-input="target"]');
   const fromBoard = await page.evaluate(() => { const st = window.__calc.state.setups['A:shooting']; return { t: st.targetKey, a: st.attackers.map(x => [x.unitKey, x.mods.distance]) }; });
-  await page.waitForFunction(() => window.__calc.state.result && !window.__calc.state.busy, null, { timeout: 60000 });
-  const atkRes = await page.evaluate(() => ({ k: window.__calc.state.result.meanKills, w: window.__calc.state.result.pWipe }));
-  check('the Board\'s shooting odds match the Attack tab set up from it', Math.abs(atkRes.k - odds.shoot.kills) <= 0.15 * Math.max(1, atkRes.k) + 0.2 && Math.abs(atkRes.w - odds.shoot.wipe) <= 0.05, JSON.stringify({ board: odds.shoot, attack: atkRes }));
   check('"Shoot →" opens the calculator: that unit into that target at the measured distance',
     fromBoard.t === bBoyz.tk.split(':')[1] && fromBoard.a.some(([k, d]) => k === bGh.tk.split(':')[1] && Math.abs(d - gapIn) <= 0.51), JSON.stringify({ fromBoard, gapIn, boyz: bBoyz.tk, gh: bGh.tk }));
   // plan steps: Turn 1 copies Deploy; moving in Turn 1 leaves Deploy untouched
@@ -805,8 +802,17 @@ try {
   // board -> turn chain (shoot, charge, fight) with this gap; cover + models seeing passed to the calculator
   await pairUp();
   const chainGap = parseFloat((await page.textContent('#board-gap')).match(/([\d.]+)"/)[1]);
+  // in plain sight: the Board's matchup card has shooting odds too, and its whole-turn odds match the chain sheet
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  const odds2 = await page.evaluate(() => { const g = (id) => { const el = document.getElementById(`board-odds-${id}`); return el ? { kills: Number(el.dataset.kills), wipe: Number(el.dataset.wipe), text: el.textContent } : null; }; return { shoot: g('shoot'), chain: g('chain'), charge: document.getElementById('board-odds-charge')?.textContent ?? '' }; });
+  check('board odds in plain sight: shooting kills, and the chain row adds the charge', odds2.shoot?.kills > 0 && odds2.chain?.kills >= odds2.shoot.kills * 0.8 && /charge lands|too far/.test(odds2.charge), JSON.stringify(odds2));
+  await page.locator('#board-pair').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_25b_board_odds_clear.png') });
   await page.tap('button[data-action="board-attack"][data-phase="chain"]');
   await page.waitForSelector('#chain-total', { timeout: 60000 });
+  await page.waitForFunction(() => window.__calc.state.chainResult && !window.__calc.state.chainBusy, null, { timeout: 60000 });
+  { const r = await page.evaluate(() => ({ k: window.__calc.state.chainResult.meanKills, w: window.__calc.state.chainResult.pWipe }));
+    check('…and those whole-turn odds match the Attack tab\'s chain sheet opened from it', Math.abs(r.k - odds2.chain.kills) <= 0.1 * Math.max(1, r.k) + 0.2 && Math.abs(r.w - odds2.chain.wipe) <= 0.05, JSON.stringify({ board: odds2.chain, sheet: r })); }
   const ch = await page.evaluate(() => ({ r: window.__calc.state.chainResult, c: window.__calc.state.chain, setup: window.__calc.state.setups[`${window.__calc.state.side}:shooting`] }));
   check('turn chain opens from the board: Grey Hunters shoot, charge and fight the Meganobz', ch.c.chargerKey === bGh.tk.split(':')[1] && ch.setup.targetKey === mnTk.split(':')[1] && ch.c.gap >= chainGap - 0.06 && ch.c.gap - chainGap < 0.56 && ch.c.gap * 2 === Math.round(ch.c.gap * 2), JSON.stringify({ c: ch.c, t: ch.setup.targetKey }));
   check('chain result: total = shooting + fight, odds in range', ch.r && Math.abs(ch.r.meanKills - ch.r.meanShoot - ch.r.meanFight) < 1e-9 && ch.r.pChargeGivenSurvive >= 0 && ch.r.pChargeGivenSurvive <= 1 && ch.r.pWipe <= 1, JSON.stringify(ch.r && { s: ch.r.meanShoot, f: ch.r.meanFight, p: ch.r.pChargeGivenSurvive }));
