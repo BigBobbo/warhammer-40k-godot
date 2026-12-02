@@ -19,14 +19,14 @@ import { chargeOdds, chargeRollNeeded, CHARGE_MAX } from './engine.mjs';
 import { chooseWeapons, families, decisions, adjustCount, overSidearms } from './choose.mjs';
 import { CALC_VERSION } from './version.mjs';
 import { makeBackup, describeBackup, applyBackup, undoRestore, backupFileName, normalizeCode, CODE_RE, UNDO_KEY, LAST_KEY } from './backup.mjs';
-import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
+import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
 import { armyTricks } from './adapter.mjs';
 import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
 import { roundLabel } from './eventview.mjs';
-import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, playStripHtml, playColumnHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
+import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
 import { initBrief, briefHtml } from './briefview.mjs';
@@ -788,13 +788,9 @@ function playPanesHtml() {
 // which steps are closed in table mode (the tracker only), and what the Play view says about it
 const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack', 'table'];
 
-// PROTOTYPE: how Play › Table shows the tracker (localStorage w40k_calc_proto_layout: 'a' strip, 'b' side by side, else today's)
-const protoLayout = () => { try { return localStorage.getItem('w40k_calc_proto_layout') ?? ''; } catch { return ''; } };
+/** Play › Table: the live table, with the game bar along the bottom of the screen. */
 function tableHtml() {
-  const L = protoLayout();
-  if (L === 'b' && wide()) return `<div class="play-split" id="play-split"><div class="ps-map"><div class="play-top" id="play-top">${playPanesHtml()}</div>${boardView()}</div><div class="ps-col">${playColumnHtml()}</div></div>`;
-  // A: the strip pinned to the bottom of the screen (it does not push the map down); B on a narrow screen: the same
-  return `<div class="play-top" id="play-top">${playPanesHtml()}</div>${boardView()}${L === 'a' || L === 'b' ? `<div class="strip-dock">${playStripHtml()}</div>` : ''}`;
+  return `${boardView()}<div class="game-dock" id="game-dock">${gameBarHtml({ live: boardLiveStatus() })}</div>`;
 }
 function render() {
   const a = state.armies.A, b = state.armies.B;
