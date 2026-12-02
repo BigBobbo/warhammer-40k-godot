@@ -10,7 +10,7 @@ import {
   BOARD, DEPLOYMENTS, OBJECTIVE_RANGE, ENGAGEMENT_RANGE,
   footprint, formation, coherentFormation, coherency, COHERENCY, rotateFormation, unitGap, edgeRadius, layoutsFor, missionsFor, dispositionName, DISPOSITIONS, inPoly, layoutLetter,
 } from './board.mjs';
-import { boardUnit, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel } from './adapter.mjs';
+import { boardUnit, sergeantsOf, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel } from './adapter.mjs';
 import { advisePayload, payloadSize, promptText, tidyAnswer, parsePlan, resolveActions } from './advise.mjs';
 import { SECONDARIES, PRIMARIES } from './missions-11e.mjs';
 import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, shotReachCells, advanceOdds, advanceMax, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
@@ -2243,16 +2243,41 @@ const HULL_KEY = 'w40k_calc_hulls_v1';
 let hullMemo = null;
 function hullSizes() { if (!hullMemo) { try { hullMemo = JSON.parse(localStorage.getItem(HULL_KEY) ?? '{}') ?? {}; } catch { hullMemo = {}; } } return hullMemo; }
 
-// ---- Live AR (arview.mjs): what is drawn on the table
+// The 3D view's button sits on the map's corner (in the steps row it would push the tools to a row of their own
+// on a tablet, and the map down off the screen)
+const view3dBtn = () => '<button class="chip board-3d-btn" data-action="board-3d" id="board-3d" title="3D view: this layout and plan in 3D, to turn around and zoom into">🧊 3D</button>';
+
+// ---- Live AR (arview.mjs) and the 3D Board (view3d.mjs): what is drawn on the table
 function arData() {
   const l = currentLayout(), dep = l && DEPLOYMENTS[l.deployment], root = planRoot();
   const plans = boardPlans(), pv = plans[Math.min(root?.v ?? 0, plans.length - 1)];
-  const unitsOf = (st) => ['A', 'B'].flatMap(side => (st?.[side] ?? []).map(u => ({ side, name: u.name, color: C[side], models: u.models.map(m => ({ x: u.x + m.dx, y: u.y + m.dy, fp: m.fp, rot: m.rot ?? 0 })) })));
+  // sergeants (3D): the first models of each datasheet in the formation, as many as its composition has (looked up
+  // here, when the 3D view or AR opens: not in boardUnit, which the Board and the live table run all the time)
+  const sgtMarks = (key, models) => {
+    const [side, k] = String(key).split(':');
+    const cu = ctx.state.armies[side]?.units.find(x => x.key === k);
+    const marks = models.map(() => null), seen = new Map();
+    for (const mem of (cu?.members ?? []).filter(m => m.role !== 'leader').map(m => ({ label: m.dcUnit.name, sgts: sergeantsOf(m.dcUnit, m.ru.model_count ?? 1) }))) {
+      const names = mem.sgts.flatMap(sg => Array(sg.n).fill(sg.name));
+      if (!names.length) continue;
+      models.forEach((m, i) => {
+        if (m.leader || m.label !== mem.label) return;
+        const k = seen.get(mem.label) ?? 0;
+        if (k < names.length) marks[i] = names[k];
+        seen.set(mem.label, k + 1);
+      });
+    }
+    return marks;
+  };
+  const unitsOf = (st) => ['A', 'B'].flatMap(side => (st?.[side] ?? []).map((u) => {
+    const sg = sgtMarks(u.key, u.models);
+    return { side, name: u.name, color: C[side], key: u.key, kw: u.keywords ?? [], models: u.models.map((m, i) => ({ x: u.x + m.dx, y: u.y + m.dy, fp: m.fp, rot: m.rot ?? 0, label: m.label ?? null, leader: !!m.leader, ...(sg[i] ? { sgt: sg[i] } : {}) })) };
+  }));
   return {
     w: BOARD.w, h: BOARD.h, layout: l?.id ?? null,
     zones: (dep?.zones ?? []).map(z => ({ poly: z.poly, color: C[zoneOf('A') === z.player ? 'A' : 'B'] })),
     objectives: (l?.objectives ?? []).map(o => ({ x: o.x, y: o.y })), objRange: OBJECTIVE_RANGE,
-    pieces: (l?.pieces ?? []).filter(p => p.poly?.length >= 3).map(p => ({ poly: p.poly, cls: p.cls, cat: p.cat })),
+    pieces: (l?.pieces ?? []).filter(p => p.poly?.length >= 3).map(p => ({ id: p.id, poly: p.poly, cls: p.cls, cat: p.cat, h: p.h, parent: p.parent ?? null })),
     steps: (pv?.steps ?? []).map(st => ({ name: st.name, units: unitsOf(st) })),
     cur: curIndex(), diagram: cornerDiagram,
   };
@@ -2870,7 +2895,7 @@ export function boardView() {
   // Play › Table: the map keeps one size; the live table's cards (they change height) go under it
   const cardsNarrow = `<div id="board-live-host" style="margin-top:8px">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>`;
-  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}</div>
+  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${view3dBtn()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or use ± to zoom · drag empty space to pan</span>
         <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
@@ -2946,7 +2971,7 @@ function triView() {
       <div id="board-live-host">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host">${modelsBar()}</div>
 `;
-  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}</div>
+  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${view3dBtn()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or ± to zoom · drag to pan · tap a unit here or in its list</span>
         <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
@@ -3627,7 +3652,7 @@ function threatHtml(s1, toks) {
 
 export function refreshBoard() {
   const host = document.getElementById('board-host');
-  if (host) host.innerHTML = boardSvg();
+  if (host) host.innerHTML = boardSvg() + view3dBtn();
   refreshUndo();
   const mb = document.getElementById('board-models-host');
   if (mb) mb.innerHTML = modelsBar();
@@ -4066,6 +4091,15 @@ export function boardAction(action, el) {
       }).catch((e) => {
         console.warn('[board] AR failed', e);
         globalThis.alert?.(`AR could not start: ${e?.message ?? e}`);
+      });
+      return null;
+    }
+    case 'board-3d': {
+      const d = arData();
+      console.log(`[board] 3D: layout ${d.layout}, ${d.steps.length} plan steps, ${d.steps[d.cur]?.units.length ?? 0} units in "${d.steps[d.cur]?.name ?? '?'}"`);
+      import('./view3d.mjs').then((V) => V.start3d(d)).catch((e) => {
+        console.warn('[board] 3D failed', e);
+        globalThis.alert?.(`The 3D view could not start: ${e?.message ?? e}`);
       });
       return null;
     }
