@@ -156,6 +156,20 @@ test('what a unit can see (visibleCells): the same answer as unitSight for a mod
   assert.ok(seen > 10 && seen < v.cells.length, `some squares seen, some hidden: ${seen}`);
 });
 
+test('seeGap: each attacker model\'s gap to the closest target model it can see (per-weapon range on the Board)', () => {
+  // a 5-wide row (models ~1.26" apart) facing a lone model further along the same line, in the open
+  const att = unit(40, 5, 5), tgt = unit(52, 5);
+  const v = S.unitSight(att, tgt, [], { range: 24 });
+  assert.equal(v.seeGap.length, 5);
+  assert.ok(v.seeGap.every(g => Number.isFinite(g) && g > 0 && g <= 24));
+  const sorted = [...v.seeGap].sort((a, b) => a - b);
+  assert.ok(sorted[4] - sorted[0] > 4, 'the far end of the row is further away');
+  // a model that cannot see the target (beyond the range given) has no gap
+  const short = S.unitSight(att, tgt, [], { range: sorted[2] });
+  assert.equal(short.seeGap.filter(Number.isFinite).length, short.seeingMask.filter(Boolean).length);
+  assert.ok(short.seeGap.some(g => g === Infinity));
+});
+
 // ---- where a unit can shoot next turn (shotReachCells): move, then see + range from where it got to
 const count = (v) => v.cells.reduce((a, c) => a + c, 0);
 const at = (v, x, y) => v.cells[Math.floor(x / v.step) * v.rows + Math.floor(y / v.step)];

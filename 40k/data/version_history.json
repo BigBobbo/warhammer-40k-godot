@@ -2,6 +2,65 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.165.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: doctrines, stratagem combinations and a tidier Rules & stratagems panel on the Board",
+      "changes": [
+        "Rules & stratagems: combat doctrines (e.g. Assault doctrine active) can be switched on from the Board, so the stratagems and abilities that need them apply",
+        "💡 With several attackers, the hint also tries a different stratagem on each unit together. It suggests them together when that beats the best single one, e.g. Together: A on X + B on Y (2CP), with Use all",
+        "Rules & stratagems: each phase folds away, and the first one starts open. A folded phase says how many are on",
+        "With several attackers, the card's title uses short unit names",
+        "Fix: a stratagem adding exactly 5 points to the chance the target is destroyed now counts as worth a mention"
+      ]
+    },
+    {
+      "version": "1.164.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: rules, stratagems and the best stratagem on the Board's matchup card",
+      "changes": [
+        "Board matchup card: ⚙ Rules & stratagems lists, for shooting and for the fight, each attacking unit's stratagems, its abilities and the situations they depend on (stood still, plunging fire, on an objective, target battle-shocked…)",
+        "It also lists the target's own rules and stratagems (e.g. a 4++ or Command Re-roll on its saves)",
+        "Tap to switch any of them on or off: the odds update at once. This applies to this matchup only, and Details → takes it to the Attack tab",
+        "💡 Under the odds: the stratagem that adds most to this attack, e.g. destroyed 12% → 31%, with a Use button. Or it says none would change much",
+        "One stratagem per unit in a phase, and each stratagem once a phase (15.01), as on the Attack tab"
+      ]
+    },
+    {
+      "version": "1.163.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: several of your units can attack one target on the Board",
+      "changes": [
+        "Board matchup card: tap ＋ Add attacker, then another of your units. The odds become everything those units do together: All shoot, All fight, and Shoot, 1 charges",
+        "Each added unit shows its own gap and line of sight, and ✕ takes it out again. The phone bar shows +1, +2…",
+        "Shoot, charge and fight: they all shoot, then one unit charges. By default it is the melee unit closest to the target; the chips pick another",
+        "Benefit of cover is worked out for each attacking unit, since the target can be in cover from one and in the open to another",
+        "🔫 Weapons lists each unit's weapons with − / +. Details → opens the Attack tab with all the units attacking that target"
+      ]
+    },
+    {
+      "version": "1.162.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: set how many of each weapon fire on the Board, with a hint when a weapon may be out of range",
+      "changes": [
+        "Board matchup card: 🔫 Weapons opens a list of the unit's weapons with − / + for each. The odds update at once. These counts apply to this matchup only. ↺ Auto goes back to the app's choice",
+        "Each shooting weapon says how many models can see the target within its own range. It shows in orange when none can, e.g. 12\" pistols at 13\". Nothing is taken out for you, because the Board is approximate: tap − if the weapon really cannot reach",
+        "Details → takes the counts you set to the Attack tab. Its weapon rows show the same range hint"
+      ]
+    },
+    {
+      "version": "1.161.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the Board's matchup card shows the shoot, fight and charge odds itself",
+      "changes": [
+        "Board: tap one of your units, then an enemy unit. The matchup card now shows the odds right there: avg kills, chance it is destroyed and avg damage for Shoot, Fight, and Shoot, charge and fight",
+        "The odds use the measured gap, line of sight, cover, the models that can see and the models left, as the Attack tab would",
+        "The whole-turn row gives the chance the charge lands, or says the target is too far to charge. The Fight row says when the two are not in combat yet",
+        "On a phone, the bar at the bottom of the screen repeats the headline numbers",
+        "The buttons are now Shooting / Fight / Shoot, charge and fight details →, for the weapons, the full spread of results and rules to switch on",
+        "Fix: from the Board, the charge distance is no longer rounded down (a 7.2\" gap needs an 8, not a 7)"
+      ]
+    },
+    {
       "version": "1.160.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: the ⚠ Danger shooting overlay shows where enemy units can shoot after they move or Advance",

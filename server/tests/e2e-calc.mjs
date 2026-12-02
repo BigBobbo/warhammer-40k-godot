@@ -105,6 +105,8 @@ try {
   const consoleErrors = [];
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', e => consoleErrors.push(String(e)));
+  const hintLogs = [];   // the app's own account of the stratagem hints (what it tried, what it found)
+  page.on('console', m => { if (/board stratagem hints/.test(m.text())) hintLogs.push(m.text()); });
 
   let toScreen, targetValue;
   if (MAIN) {
@@ -571,10 +573,26 @@ try {
   check('24" range ring drawn', (await page.locator('#board-svg [data-ring="r24"]').count()) === 1);
   // tap the Boyz: gap + Shoot -> calculator with that distance
   const b0 = await toScreen(bBoyz.x, bBoyz.y);
+  const setupsBefore = await page.evaluate(() => JSON.stringify([window.__calc.state.setups, window.__calc.state.side, window.__calc.state.phase, window.__calc.state.chain ?? null]));
   await page.mouse.click(b0.x, b0.y);
   const gapTxt = await page.textContent('#board-gap');
   const gapIn = parseFloat(gapTxt.match(/([\d.]+)"/)[1]);
   check('second tap measures the gap between the units', gapIn > 0 && gapIn < 40, gapTxt);
+  // the matchup card answers on the Board: shoot / fight / shoot-charge-fight odds, no trip to the Attack tab
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  const odds = await page.evaluate(() => {
+    const row = (id) => { const el = document.getElementById(`board-odds-${id}`); return el ? { kills: Number(el.dataset.kills), wipe: Number(el.dataset.wipe), text: el.textContent } : null; };
+    return { view: window.__calc.state.view, shoot: row('shoot'), fight: row('fight'), chain: row('chain'), charge: document.getElementById('board-odds-charge')?.textContent ?? '', dock: document.getElementById('dock-odds')?.textContent ?? '' };
+  });
+  const sightNow = await page.getAttribute('#board-sight', 'data-verdict').catch(() => null);
+  check('board matchup card answers inline (still on the Board): shooting follows the line of sight, fight odds with a number',
+    odds.view === 'board' && odds.shoot && (sightNow === 'blocked' ? /can see it in range/.test(odds.shoot.text) : odds.shoot.kills > 0) && odds.fight && odds.fight.kills > 0 && odds.chain && !/NaN/.test(odds.chain.text), JSON.stringify({ sightNow, odds }));
+  check('…the chain row says the charge odds or that the gap is too long, and the phone dock repeats the headline',
+    (gapIn > 12 ? /too far to charge/.test(odds.charge) : /charge lands/.test(odds.charge)) && /⚔/.test(odds.dock), JSON.stringify({ charge: odds.charge, dock: odds.dock, gapIn }));
+  const setupsAfter = await page.evaluate(() => JSON.stringify([window.__calc.state.setups, window.__calc.state.side, window.__calc.state.phase, window.__calc.state.chain ?? null]));
+  check('working out the odds leaves the Attack tab as it was', setupsAfter === setupsBefore);
+  await page.locator('#board-pair').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_19b_board_odds.png') });
   await page.screenshot({ path: join(SHOTS, 'calc_19_board.png') });
   await page.tap('button[data-action="board-attack"][data-phase="shooting"]');
   await page.waitForSelector('select[data-input="target"]');
@@ -892,10 +910,91 @@ try {
   // board -> turn chain (shoot, charge, fight) with this gap; cover + models seeing passed to the calculator
   await pairUp();
   const chainGap = parseFloat((await page.textContent('#board-gap')).match(/([\d.]+)"/)[1]);
+  // in plain sight: the Board's matchup card has shooting odds too, and its whole-turn odds match the chain sheet
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  const odds2 = await page.evaluate(() => { const g = (id) => { const el = document.getElementById(`board-odds-${id}`); return el ? { kills: Number(el.dataset.kills), wipe: Number(el.dataset.wipe), text: el.textContent } : null; }; return { shoot: g('shoot'), chain: g('chain'), charge: document.getElementById('board-odds-charge')?.textContent ?? '' }; });
+  check('board odds in plain sight: shooting kills, and the chain row adds the charge', odds2.shoot?.kills > 0 && odds2.chain?.kills >= odds2.shoot.kills * 0.8 && /charge lands|too far/.test(odds2.charge), JSON.stringify(odds2));
+  await page.locator('#board-pair').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_25b_board_odds_clear.png') });
+  // weapons: each shooting weapon counts the models that see the target within its own range; − / + per weapon
+  await page.tap('#board-pair button[data-action="board-weapons"]');
+  await page.waitForSelector('#board-weapons [data-wrow]');
+  const wrows = () => page.$$eval('#board-weapons [data-wrow][data-phase="shooting"]', els => els.map(el => ({ id: el.dataset.wrow, count: Number(el.dataset.count), text: el.textContent.replace(/\s+/g, ' ') })));
+  let wr = await wrows();
+  const outRow = wr.find(r => /0\/\d+ see it within 12"/.test(r.text) && r.count > 0), inRow = wr.find(r => /within 24"/.test(r.text) && r.count > 0);
+  const warnIds = await page.$$eval('#board-weapons [data-wrow][data-warn="1"]', els => els.map(el => el.dataset.wrow));
+  check(`at ${chainGap}" a 12" weapon is only flagged, not taken out (the Board is approximate); a 24" weapon is not flagged`, chainGap > 12 && outRow && inRow && warnIds.includes(outRow.id) && !warnIds.includes(inRow.id), JSON.stringify({ wr, warnIds }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25c_board_weapons.png') });
+  const killsBefore = await page.getAttribute('#board-odds-shoot', 'data-kills');
+  await page.tap(`#board-weapons button[data-action="board-wcount"][data-row="${outRow.id}"][data-delta="-1"]`);
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  wr = await wrows();
+  const outRow2 = wr.find(r => r.id === outRow.id);
+  check('− on the Board takes one weapon away, marks it set by hand, and the odds are worked out again', outRow2.count === outRow.count - 1 && /set by hand/.test(outRow2.text) && (await page.locator('#board-weapons button[data-action="board-wauto"]').count()) === 1, JSON.stringify({ outRow, outRow2, killsBefore }));
+  // Rules & stratagems on the matchup card: situation, abilities, stratagems and the target's rules per phase
+  await page.tap('#board-pair button[data-action="board-rules"]');
+  await page.waitForSelector('#board-rules .board-rules-phase[data-phase="shooting"]');
+  const stat = page.locator('#board-rules .board-rules-phase[data-phase="shooting"] button[data-action="board-sit"][data-key="stationary"]').first();
+  check('Rules & stratagems lists the shooting situation (Remained stationary) for the attacker', (await stat.count()) === 1 && (await stat.getAttribute('aria-pressed')) === 'false');
+  await stat.tap();
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  check('…tapping it switches it on for this matchup', (await page.getAttribute('#board-rules .board-rules-phase[data-phase="shooting"] button[data-action="board-sit"][data-key="stationary"]', 'aria-pressed')) === 'true');
+  const stratBtn = page.locator('#board-rules .board-rules-phase[data-phase="shooting"] [data-rules-atk] button[data-action="board-rule"]', { hasText: 'CP' }).first();
+  const stratId = (await stratBtn.count()) ? await stratBtn.getAttribute('data-id') : null;
+  if (stratId) {
+    await stratBtn.tap();
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    check('…a stratagem chip switches the stratagem on, and the card says so', (await page.getAttribute(`#board-rules button[data-action="board-rule"][data-id="${stratId}"]`, 'aria-pressed')) === 'true' && /stratagems? on/.test(await page.textContent('#board-rules-btn')));
+  }
+  await page.waitForSelector('#board-strat-hint[data-state="done"]', { timeout: 60000 });
+  const hint = (await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ').trim();
+  console.log(`  (stratagem hint on the card: ${hint})`);
+  check('the card says which stratagem would help most, or that none would change much', /💡/.test(hint) && (/CP\)/.test(hint) || /None of your stratagems/.test(hint)), hint);
+  await page.evaluate(() => document.querySelector('[data-odds-host]').scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25f_board_odds_hint.png') });
+  // the second phase starts folded; it opens on a tap, and a doctrine is a situation chip there
+  const fightPh = '#board-rules .board-rules-phase[data-phase="fight"]';
+  check('the Fight phase of Rules & stratagems starts folded', (await page.getAttribute(fightPh, 'data-open')) === '0');
+  await page.tap(`${fightPh} button[data-action="board-rules-phase"]`);
+  await page.waitForSelector(`${fightPh}[data-open="1"]`);
+  const doc = page.locator(`${fightPh} button[data-action="board-sit"][data-key^="doctrine:"]`).first();
+  if (await doc.count()) {
+    await doc.tap();
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    const dk = await doc.getAttribute('data-key');
+    check('a combat doctrine can be switched on from the Board (the stratagems that need it then apply)', (await page.getAttribute(`${fightPh} button[data-key="${dk}"]`, 'aria-pressed')) === 'true', dk);
+    await page.tap(`${fightPh} button[data-key="${dk}"]`);
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  }
+  await page.locator('#board-rules').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_25e_board_rules.png') });
+  await page.tap(`${fightPh} button[data-action="board-rules-phase"]`);
+  // Shooting details -> the Attack tab fires the same count, and its 12" weapons say no model reaches
+  await page.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
+  await page.waitForSelector(`[data-attacker] .weapon[data-row="${outRow.id}"]`);
+  const atkRow = await page.textContent(`[data-attacker] .weapon[data-row="${outRow.id}"] .val`);
+  const atk12 = await page.$$eval('[data-attacker] .weapon[data-row]', els => els.filter(el => /^\s*12"/.test(el.querySelector('.wstats')?.textContent ?? '')).map(el => ({ val: el.querySelector('.val')?.textContent, text: el.textContent.replace(/\s+/g, ' ') })));
+  check('Shooting details → the Attack tab fires the count set on the Board, and its 12" weapons say no model sees the target within 12"', atkRow.startsWith(`${outRow.count - 1}/`) && atk12.length >= 1 && atk12.every(r => /0\/\d+ models? see the target within 12"/.test(r.text)), JSON.stringify({ atkRow, atk12 }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25d_attack_from_board_weapons.png') });
+  const atkE = await page.evaluate(([u]) => { const e = window.__calc.state.setups['A:shooting'].attackers.find(x => x.unitKey === u); return { mods: e.mods, ro: e.ruleOverrides ?? {} }; }, [bGh.tk.split(':')[1]]);
+  check('…and takes the situation and stratagem set on the Board with it', atkE.mods.stationary === true && (!stratId || atkE.ro[stratId] === true), JSON.stringify({ atkE, stratId }));
+  // back as it was for the rest of the run: through the Attack tab's own chips
+  await page.tap('[data-attacker] button[data-action="amod-toggle"][data-key="stationary"]');
+  if (stratId) await page.tap(`[data-attacker] button[data-action="arule"][data-id="${stratId}"]`);
+  await page.tap('[data-attacker] button[data-action="count-auto"]').catch(() => {});
+  await page.tap('button[data-action="view"][data-value="board"]');
+  await page.waitForSelector('#board-svg');
+  await pairUp();
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  await page.tap('#board-pair button[data-action="board-weapons"]');
+  await page.tap('#board-pair button[data-action="board-rules"]');
   await page.tap('button[data-action="board-attack"][data-phase="chain"]');
   await page.waitForSelector('#chain-total', { timeout: 60000 });
+  await page.waitForFunction(() => window.__calc.state.chainResult && !window.__calc.state.chainBusy, null, { timeout: 60000 });
+  { const r = await page.evaluate(() => ({ k: window.__calc.state.chainResult.meanKills, w: window.__calc.state.chainResult.pWipe }));
+    check('…and those whole-turn odds match the Attack tab\'s chain sheet opened from it', Math.abs(r.k - odds2.chain.kills) <= 0.1 * Math.max(1, r.k) + 0.2 && Math.abs(r.w - odds2.chain.wipe) <= 0.05, JSON.stringify({ board: odds2.chain, sheet: r })); }
   const ch = await page.evaluate(() => ({ r: window.__calc.state.chainResult, c: window.__calc.state.chain, setup: window.__calc.state.setups[`${window.__calc.state.side}:shooting`] }));
-  check('turn chain opens from the board: Grey Hunters shoot, charge and fight the Meganobz', ch.c.chargerKey === bGh.tk.split(':')[1] && ch.setup.targetKey === mnTk.split(':')[1] && Math.abs(ch.c.gap - Math.round(chainGap)) < 0.01, JSON.stringify({ c: ch.c, t: ch.setup.targetKey }));
+  check('turn chain opens from the board: Grey Hunters shoot, charge and fight the Meganobz', ch.c.chargerKey === bGh.tk.split(':')[1] && ch.setup.targetKey === mnTk.split(':')[1] && ch.c.gap >= chainGap - 0.06 && ch.c.gap - chainGap < 0.56 && ch.c.gap * 2 === Math.round(ch.c.gap * 2), JSON.stringify({ c: ch.c, t: ch.setup.targetKey }));
   check('chain result: total = shooting + fight, odds in range', ch.r && Math.abs(ch.r.meanKills - ch.r.meanShoot - ch.r.meanFight) < 1e-9 && ch.r.pChargeGivenSurvive >= 0 && ch.r.pChargeGivenSurvive <= 1 && ch.r.pWipe <= 1, JSON.stringify(ch.r && { s: ch.r.meanShoot, f: ch.r.meanFight, p: ch.r.pChargeGivenSurvive }));
   check('board passed cover = no for a target in plain sight', ch.setup.defManual?.cover === false);
   // 11.04: the target must be within 12" and within the charge roll - from more than 12" there is no charge
@@ -913,6 +1012,108 @@ try {
   await page.tap('.sheet button[data-action="close-sheet"]');
   await page.tap('button[data-action="view"][data-value="board"]');
   await page.waitForSelector('#board-svg');
+  // several attackers into one target: ＋ Add attacker, then tap another of your units
+  {
+    const before = new Set((await tokens()).map(t => t.tk));
+    const placeBtn = page.locator('button[data-action="board-place"][data-side="A"]').first();
+    const xName = (await placeBtn.textContent()).replace(/[＋+].*$/, '').replace(/\s+/g, ' ').trim();
+    await placeBtn.tap();
+    const xTk = (await tokens()).find(t => !before.has(t.tk) && t.tk.startsWith('A:')).tk;
+    await placeAt(xTk, 32, 27);
+    await pairUp();
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    const k1 = Number(await page.getAttribute('#board-odds-shoot', 'data-kills'));
+    await page.tap('#board-pair button[data-action="board-add-attacker"]');
+    check('＋ Add attacker asks for another of your units', /Tap another of your units/.test(await page.textContent('#board-adding')));
+    await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    const xt = (await tokens()).find(t => t.tk === xTk), xq = await toScreen(xt.x, xt.y);
+    await page.mouse.click(xq.x, xq.y);
+    await page.waitForSelector('#board-extras [data-extra]', { timeout: 5000 }).catch(async () => console.log('  debug: add attacker tap', JSON.stringify({ xTk, xt, gh: (await tokens()).find(t => t.tk === bGh.tk), b: await page.evaluate(() => { const b = window.__calc.board(); return { sel: b.sel, sel2: b.sel2, selMore: b.selMore }; }) })));
+    await page.waitForSelector('#board-extras [data-extra]');
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    const multi = await page.evaluate(() => ({ title: document.querySelector('#board-pair-fold > summary').textContent, b: window.__calc.board(), shoot: document.getElementById('board-odds-shoot')?.textContent ?? '', kills: Number(document.getElementById('board-odds-shoot')?.dataset.kills ?? NaN), dock: document.getElementById('dock-gap')?.textContent ?? '' }));
+    check('the matchup card is now both units into the target, the odds are the two together, and the dock says +1',
+      multi.title.includes('Grey Hunters') && multi.title.includes(' + ') && multi.b.sel === bGh.tk && multi.b.sel2 === mnTk && /All shoot/.test(multi.shoot) && multi.kills >= k1 * 0.9 && /\+1/.test(multi.dock), JSON.stringify({ title: multi.title, xName, k1, kills: multi.kills, shoot: multi.shoot, dock: multi.dock }));
+    // the charge: by default the melee unit closest to the target; the chips pick another
+    const xGap = (await tokens()).length && await page.evaluate(([x]) => document.querySelector(`#board-extras [data-extra="${x}"]`)?.textContent ?? '', [xTk]);
+    const chg = await page.evaluate(() => ({ on: document.querySelector('#board-charger .chip.on')?.textContent ?? '', n: document.querySelectorAll('#board-charger .chip').length, charge: document.getElementById('board-odds-charge')?.textContent ?? '' }));
+    const xg = parseFloat((xGap.match(/([\d.]+)"/) ?? [])[1]);
+    if (chg.n > 1) check('with two melee units the closer one charges by default (the chips pick another)', xg < chainGap ? chg.on.includes(`${xg.toFixed(1)}"`) && (xg <= 12 ? /charge lands/.test(chg.charge) : true) : true, JSON.stringify({ chg, xg, chainGap }));
+    await page.waitForSelector('#board-strat-hint[data-state="done"]', { timeout: 90000 });
+    const mh = (await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ').trim();
+    console.log(`  (stratagem hint, two attackers: ${mh})`);
+    await page.evaluate(() => document.getElementById('board-pair').scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: join(SHOTS, 'calc_26b_board_two_attackers.png') });
+    // Shooting details -> the Attack tab has both units attacking that target, and the same combined odds
+    await page.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
+    await page.waitForSelector('select[data-input="target"]');
+    await page.waitForFunction(() => window.__calc.state.result && !window.__calc.state.busy, null, { timeout: 60000 });
+    const at = await page.evaluate(() => { const st = window.__calc.state.setups['A:shooting']; return { t: st.targetKey, a: st.attackers.map(e => e.unitKey), k: window.__calc.state.result.meanKills }; });
+    check('Shooting details → both units attack that target on the Attack tab, with the same combined odds',
+      at.t === mnTk.split(':')[1] && at.a.length === 2 && at.a.includes(bGh.tk.split(':')[1]) && at.a.includes(xTk.split(':')[1]) && Math.abs(at.k - multi.kills) <= 0.15 * Math.max(1, at.k) + 0.2, JSON.stringify({ at, board: multi.kills }));
+    await page.tap('button[data-action="view"][data-value="board"]');
+    await page.waitForSelector('#board-svg');
+    // a stratagem on each unit together: "Use all" (when together beats the best one alone) - against the 21 Boyz,
+    // where two stratagems are worth more than one (tap the Boyz: same two attackers, new target)
+    await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    { const bt = (await tokens()).find(t => t.tk === bBoyz.tk), bq = await toScreen(bt.x, bt.y); await page.mouse.click(bq.x, bq.y); }
+    await page.waitForSelector('#board-extras [data-extra]');
+    await page.waitForSelector('#board-strat-hint[data-state="done"]', { timeout: 90000 });
+    console.log(`  (two attackers into the Boyz: ${(await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ').trim()} | app log: ${hintLogs.at(-1) ?? 'none'})`);
+    const combo = page.locator('#board-strat-hint button[data-action="board-rule-combo"]').first();
+    if (await combo.count()) {
+      const pairs = JSON.parse(await combo.getAttribute('data-pairs'));
+      await combo.tap();
+      await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+      const st = await page.evaluate((pp) => pp.map(([a, id]) => ({ a, id, on: Object.entries(window.__calc.state.boardCounts).some(([k, v]) => k.includes(`:${a}>`) && v.rules?.[id] === true) })), pairs);
+      check('“Use all” switches on a stratagem on each unit together', pairs.length > 1 && st.every(x => x.on), JSON.stringify(st));
+      await page.evaluate(() => document.getElementById('board-pair').scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: join(SHOTS, 'calc_26c_board_combo_used.png') });
+      // (clean-up for the rest of the run: the matchup's stratagems off again)
+      await page.evaluate((pp) => { for (const [k, v] of Object.entries(window.__calc.state.boardCounts)) for (const [a, id] of pp) if (k.includes(`:${a}>`) && v.rules) delete v.rules[id]; }, pairs);
+    } else {
+      check('two attackers: the stratagem hint is worked out for the attack together', /💡/.test(mh), mh);
+      // these armies never make a combination worth it: feed one in (real stratagems of each unit, made-up odds) to
+      // check how it reads and that "Use all" really switches both on (the toggling is the real path)
+      await page.tap('#board-pair button[data-action="board-rules"]');
+      await page.waitForSelector('#board-rules [data-rules-atk]');
+      // (the Terminator Assault Squad has no guns: the combination is in the fight)
+      if ((await page.getAttribute('#board-rules .board-rules-phase[data-phase="fight"]', 'data-open')) === '0') await page.tap('#board-rules .board-rules-phase[data-phase="fight"] button[data-action="board-rules-phase"]');
+      await page.waitForSelector('#board-rules .board-rules-phase[data-phase="fight"][data-open="1"]');
+      const picks = await page.$$eval('#board-rules .board-rules-phase[data-phase="fight"] [data-rules-atk]', (els) => {
+        const used = new Set(), out = [];
+        for (const el of els) {
+          // (one stratagem, once: its options "…:alt1" are the same stratagem)
+          const sk = (x) => x.dataset.id.replace(/:alt\d+$/, '');
+          const b = [...el.querySelectorAll('button[data-action="board-rule"]')].find(x => /CP/.test(x.textContent) && !used.has(sk(x)) && x.getAttribute('aria-pressed') === 'false');
+          if (b) { used.add(sk(b)); out.push({ attacker: el.dataset.rulesAtk, id: b.dataset.id, name: b.textContent.split('·').pop().trim(), unit: el.textContent.trim().split('\n')[0] }); }
+        }
+        return out;
+      });
+      if (picks.length > 1) {
+        await page.evaluate((pk) => window.__calc.board().showHints([{ phase: 'fight', combo: pk.map(p => ({ ...p, cp: 1 })), cp: pk.length, score: 30, base: { pWipe: 0.1, meanWounds: 2 }, with: { pWipe: 0.4, meanWounds: 5 } }]), picks);
+        const line = (await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ');
+        check('a combination reads "Together: A on X + B on Y (2CP)" with Use all', /Together:/.test(line) && / \+ /.test(line) && /\(2CP\)/.test(line), line);
+        await page.evaluate(() => document.getElementById('board-pair').scrollIntoView({ block: 'start' }));
+        await page.screenshot({ path: join(SHOTS, 'calc_26c_board_combo_hint.png') });
+        await page.tap('#board-strat-hint button[data-action="board-rule-combo"]');
+        await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+        const on = await page.$$eval('#board-rules button[data-action="board-rule"][aria-pressed="true"]', els => els.map(e => e.dataset.id));
+        check('“Use all” switches the stratagem on for each unit (Rules & stratagems shows both on)', picks.every(p => on.includes(p.id)), JSON.stringify({ picks: picks.map(p => p.id), on }));
+        await page.evaluate((pp) => { for (const [k, v] of Object.entries(window.__calc.state.boardCounts)) for (const p of pp) if (k.includes(`:${p.attacker}>`) && v.rules) delete v.rules[p.id]; }, picks);
+      } else check('two attackers: no two different stratagems to combine', true);
+      await page.tap('#board-pair button[data-action="board-rules"]');
+    }
+    await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    { const mt = (await tokens()).find(t => t.tk === mnTk), mq = await toScreen(mt.x, mt.y); await page.mouse.click(mq.x, mq.y); }
+    await page.waitForSelector('#board-extras [data-extra]');
+    await page.tap('#board-pair button[data-action="board-extra-remove"]');
+    check('✕ takes the added unit out of the attack again', (await page.locator('#board-extras [data-extra]').count()) === 0 && !(await page.textContent('#board-pair-fold > summary')).includes(' + '));
+    // off the board again, so the rest of the run sees the board as it was
+    await page.evaluate(([t]) => { const p = window.__calc.board().plan; delete p.steps[p.cur].tokens[t]; }, [xTk]);
+    await page.tap('button[data-action="view"][data-value="board"]');
+    await page.waitForSelector('#board-svg');
+  }
 
   // --- Mission tab: forecast for both players, objective plan, secondary card sheet, in-game tracker
   await page.tap('button[data-action="view"][data-value="mission"]');
