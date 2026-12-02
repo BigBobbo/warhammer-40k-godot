@@ -13,7 +13,7 @@ import {
 import { boardUnit, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel } from './adapter.mjs';
 import { advisePayload, payloadSize, promptText, tidyAnswer, parsePlan, resolveActions } from './advise.mjs';
 import { SECONDARIES, PRIMARIES } from './missions-11e.mjs';
-import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
+import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, shotReachCells, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
 import { inRange, ocInRange, planWarnings, arrivalZones, scoutCheck } from './planeval.mjs';
 import { photoFor, photoInfo, startPhoto, adjustPhoto, turnPhoto, removePhoto, photoScaleAt, _photoDebug } from './photoview.mjs';
 import { BASE_SIZES, baseToBase, measureError, fmtIn as fmtBase } from './measure.mjs';
@@ -2551,17 +2551,11 @@ function dangerSvg(b) {
     + '</g></g>';
 }
 
-// Where an army can shoot next turn, square by square (1"): a square is hatched when a unit of that army can SEE
-// it from where it stands now (13.x sight lines through the layout's terrain, a 32 mm base as the target) and it
-// is within that unit's move + longest range. Sight is taken from up to 6 of the unit's models (its outermost
-// ones), and cached per unit position, so dragging your own units does not recompute it.
+// Where an army can shoot next turn, square by square (1"): a square is hatched when a unit of that army can move
+// (a normal move: its M, round the walls it cannot cross) to somewhere a model of it can SEE the square (13.x sight
+// lines through the layout's terrain, a 32 mm base as the target) with the square within its longest gun's range
+// (sight.shotReachCells). Cached per unit position, so dragging your own units does not recompute it.
 const dzCache = new Map();
-function repModels(models) {
-  if (models.length <= 6) return models;
-  const by = (f) => models.reduce((a, m) => (f(m) < f(a) ? m : a));
-  const pick = new Set([by(m => m.dx), by(m => -m.dx), by(m => m.dy), by(m => -m.dy), models[0], models[Math.floor(models.length / 2)]]);
-  return [...pick];
-}
 function shootCells(side) {
   const l = currentLayout();
   if (!l) return null;
@@ -2569,22 +2563,15 @@ function shootCells(side) {
   let fresh = 0;
   const acc = { cols: 44, rows: 60, step: 1, cells: new Uint8Array(44 * 60) };
   for (const t of placed().filter(x => x.side === side && x.u.ranges.length)) {
-    const reach = t.u.move + Math.max(...t.u.ranges);
-    const key = `${l.id}|${t.tk}|${t.x.toFixed(2)}|${t.y.toFixed(2)}|${t.rot}|${t.models.length}|${reach}|${t.models.map(m => `${m.dx.toFixed(1)},${m.dy.toFixed(1)}`).join(';')}`;
+    const move = t.u.move, range = Math.max(...t.u.ranges);
+    const key = `${l.id}|${t.tk}|${t.x.toFixed(2)}|${t.y.toFixed(2)}|${t.rot}|${t.models.length}|${move}|${range}|${t.models.map(m => `${m.dx.toFixed(1)},${m.dy.toFixed(1)}`).join(';')}`;
     let v = dzCache.get(key);
     if (!v) {
       fresh++;
-      const rep = repModels(t.models);
-      const seen = visibleCells({ x: t.x, y: t.y, models: rep }, l.pieces);
-      const cells = new Uint8Array(seen.cells.length);
-      for (let i = 0; i < seen.cols; i++) for (let j = 0; j < seen.rows; j++) {
-        const k = i * seen.rows + j;
-        if (!seen.cells[k]) continue;
-        const x = (i + 0.5) * seen.step, y = (j + 0.5) * seen.step;
-        // within move + range of any model (base edge to the middle of the square)
-        if (t.models.some(m => Math.hypot(t.x + m.dx - x, t.y + m.dy - y) - Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0) <= reach)) cells[k] = 1;
-      }
-      v = cells;
+      const t1 = performance.now();
+      const r = shotReachCells({ x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [] }, l.pieces, { move, range });
+      v = r.cells;
+      console.log(`[board] shooting danger: ${t.u.cu.name} (M${move}" + ${range}") reaches ${v.reduce((s, c) => s + c, 0)} squares from ${r.spots} spot(s) in ${Math.round(performance.now() - t1)} ms`);
       dzCache.set(key, v);
       if (dzCache.size > 200) dzCache.delete(dzCache.keys().next().value);
     }
@@ -3013,7 +3000,7 @@ function dangerBar() {
 function dangerDetailHtml(b) {
   const kinds = b.dangerKinds ?? { shoot: true, charge: true };
   return `${b.danger ? `${ctx.chip('board-danger-kind', !!kinds.heat, '🔥 Heat map', 'data-k="heat" id="board-heat-chip"')}${kinds.heat ? heatInfoHtml(b) : ''}${kinds.heat ? '' : `${ctx.chip('board-danger-kind', !!kinds.shoot, 'Shooting', 'data-k="shoot"')}${ctx.chip('board-danger-kind', !!kinds.charge, 'Charges', 'data-k="charge"')}`}
-    <span class="tiny muted" style="flex-basis:100%" id="board-danger-note">Hatched: squares a unit of ${ctx.esc(b.danger)} can see from where it stands and reach with its longest gun after a normal move (move + range); clear squares are out of sight or out of reach. A move can open new sight lines. Red: where it can charge (dark ≥ 80%, light ≥ 40%; ignores terrain).</span>` : ''}`;
+    <span class="tiny muted" style="flex-basis:100%" id="board-danger-note">Hatched: squares a unit of ${ctx.esc(b.danger)} can shoot next turn: it makes a normal move (its M, round walls it cannot cross) and then sees the square with the square in range of its longest gun; clear squares are out of sight or out of reach from anywhere it can move to. Red: where it can charge (dark ≥ 80%, light ≥ 40%; ignores terrain).</span>` : ''}`;
 }
 
 function photoBar() {
@@ -4663,7 +4650,7 @@ export function _boardDebug() {
   return { moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
     next: (() => { const d = nextTurnData(); return d ? { opp: d.opp, fresh: d.fresh, hand: d.hand, reserves: d.reserves, res: d.res, my: d.my, play: playMemo.key === nextMemo.key ? playMemo : { state: 'idle' }, log: logStore(), strats: stratMemo.key === nextMemo.key ? stratMemo : { state: 'idle' }, advise: { info: adviseInfo, state: currentAdvice()?.state ?? null, text: currentAdvice()?.text ?? null, pasted: !!currentAdvice()?.pasted, plan: planData(), pasteError: boardState().pasteError ?? null, kept: livePlan()?.advice ?? null, prompt: () => { const r = adviseRequest(); return r ? promptText(r) : null; }, agreed: adviseAgreed(), size: (() => { const r = adviseRequest(); return r ? payloadSize(r) : null; })(), request: adviseRequest }, hint: boardState().hint ?? null, hintText: hintData()?.text ?? null, moves: moveMemo.key === nextMemo.key ? moveMemo : null } : null; })(),
     stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })), plan: plan(), sel: boardState().sel, sel2: boardState().sel2, photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),
-    units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges })), danger: boardState().danger ?? null,
+    units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges, move: t.u.move })), danger: boardState().danger ?? null,
     arrive: (() => { const a = arriveInfo(boardState()); return a ? { for: a.X, round: a.round, off: a.off.map(u => u.name), deepStrike: a.dsOff.map(u => u.name), zones: a.zones, zone: a.zone } : null; })() };
 }
 export { footprint };

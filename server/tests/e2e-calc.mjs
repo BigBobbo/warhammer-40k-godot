@@ -804,7 +804,44 @@ try {
     return { clip: layer?.getAttribute('clip-path'), n: +(g?.dataset.cells ?? 0), total: +(g?.dataset.total ?? 0), inside: rects.every(([x, y, w, h]) => x >= 0 && y >= 0 && x + w <= 44 + 1e-6 && y + h <= 60 + 1e-6), rects: rects.length };
   });
   check('shooting danger: squares the Orks can see and reach, on the board only (terrain leaves gaps)', dz.clip === 'url(#dz-board)' && dz.inside && dz.n > 0 && dz.n < dz.total && dz.rects > 0, JSON.stringify(dz));
-  check('…and the note says it follows line of sight', /can see from where it stands/.test(await page.textContent('#board-danger-note')));
+  check('…and the note says it follows line of sight after a move', /normal move .*then sees the square/.test(await page.textContent('#board-danger-note')));
+  // 1.157.1: shooting danger = move, then sight + range from where the unit got to (not sight from where it stands)
+  const dzMove = await page.evaluate(async () => {
+    const S = await import('/calc/sight.mjs');
+    const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+    const d = window.__calc.board();
+    const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
+    const B = d.units.filter(u => u.tk.startsWith('B:') && u.ranges.length);
+    const now = new Uint8Array(44 * 60), after = new Uint8Array(44 * 60);
+    let far = 0;
+    for (const u of B) {
+      const v = S.visibleCells(u, pieces), r = Math.max(...u.ranges);
+      const w = S.shotReachCells(u, pieces, { move: u.move, range: r });
+      for (let k = 0; k < now.length; k++) {
+        const x = Math.floor(k / 60) + 0.5, y = k % 60 + 0.5;
+        if (v.cells[k] && u.models.some(m => Math.hypot(u.x + m.dx - x, u.y + m.dy - y) - 1.5 <= r)) now[k] = 1;
+        if (w.cells[k]) after[k] = 1;
+      }
+      far = Math.max(far, u.move + r);
+    }
+    // a hatched square on the board that no Ork unit can see from where it stands: only a move opens it up
+    const rects = [...document.querySelectorAll('#board-svg [data-dz="shoot"] rect')].map(e => [+e.getAttribute('x'), +e.getAttribute('y'), +e.getAttribute('height')]);
+    const drawn = (k) => { const i = Math.floor(k / 60), j = k % 60; return rects.some(([x, y, h]) => x === i && j >= y && j < y + h); };
+    let opened = -1, drawnMatches = true;
+    for (let k = 0; k < after.length; k++) {
+      if (after[k] !== (drawn(k) ? 1 : 0)) drawnMatches = false;
+      if (opened < 0 && after[k] && !now[k]) opened = k;
+    }
+    return { units: B.map(u => `${u.tk} M${u.move} R${Math.max(...u.ranges)}`), seenFromWhereTheyStand: now.reduce((a, c) => a + c, 0), opened, at: opened >= 0 ? [Math.floor(opened / 60), opened % 60] : null, drawnMatches, n: after.reduce((a, c) => a + c, 0), far };
+  });
+  check('shooting danger counts where the Orks can move to: a square they cannot see from where they stand is hatched, and the map matches the move-then-shoot reach', dzMove.opened >= 0 && dzMove.drawnMatches && dzMove.n === dz.n, JSON.stringify(dzMove));
+  console.log(`  [danger] Orks: ${dzMove.units.join(', ')}; squares in range and seen from where they stand ${dzMove.seenFromWhereTheyStand}, after a move ${dzMove.n} of 2640`);
+  // the shooting overlay alone (charges off): the hatching stops at move + range and behind terrain
+  await page.tap('button[data-action="board-danger-kind"][data-k="charge"]');
+  check('charges off: only the shooting hatching is drawn', (await page.locator('#board-svg #danger-layer [data-dz^="charge"]').count()) === 0 && (await page.locator('#board-svg #danger-layer [data-dz="shoot"]').count()) === 1);
+  await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25b_board_danger_shooting.png') });
+  await page.tap('button[data-action="board-danger-kind"][data-k="charge"]');
   check('Grey Hunters list the Ork units that threaten them next turn', /charge \d+%|🎯/.test(await page.textContent('#board-threats')), await page.textContent('#board-threats'));
   // 1.157.0: every section of the selected unit folds away (▾ / ▴), all shut at first; what the player opens stays open
   // (the other tests start with them open: FOLDS_OPEN below). Back to a first visit: no fold remembered.
