@@ -782,7 +782,7 @@ try {
   check('Grey Hunters list the Ork units that threaten them next turn', /charge \d+%|🎯/.test(await page.textContent('#board-threats')), await page.textContent('#board-threats'));
   // 1.157.0: the selected unit's sections fold away; "Threatened next turn by" starts folded and remembers
   const fold = () => page.evaluate(() => ({ thr: document.getElementById('board-threats-fold')?.open, rings: document.getElementById('board-rings-fold')?.open,
-    sum: document.querySelector('#board-threats-fold > summary')?.textContent ?? '', vis: !!document.getElementById('board-threats')?.offsetParent }));
+    sum: document.querySelector('#board-threats-fold > summary')?.textContent ?? '', vis: !!document.getElementById('board-threats')?.checkVisibility() }));
   const f0 = await fold();
   check('"Threatened next turn by" is folded at first (with how many can reach it); "Show around" is open', f0.thr === false && !f0.vis && f0.rings === true && /Threatened next turn by · \d+ units?/.test(f0.sum), JSON.stringify(f0));
   await page.tap('#board-threats-fold > summary');
