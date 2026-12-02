@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.162.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the top bar follows a game step by step; Intel and Attack are tools you open over any step",
+      "changes": [
+        "The top bar is now the steps of a game, left to right: Game, Armies, Set-up, Deploy, Forecast, Play",
+        "Set-up has the set-up checklist and the secondary Cards; Deploy is the board; Forecast and Play were tabs inside Mission",
+        "🔍 Intel and 🎯 Attack are buttons at the top that open over the step you are on; ✕ Back takes you to where you were",
+        "Armies ends with Next: Set-up; the Game step's Next goes to Set-up, or to Play when a game is under way",
+        "On a phone the steps get a row of their own, under the Intel and Attack buttons"
+      ]
+    },
+    {
       "version": "1.161.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: a Game step first (saved games, new game), and the forecast on a Mission tab of its own",
