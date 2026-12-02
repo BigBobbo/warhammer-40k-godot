@@ -808,6 +808,34 @@ try {
   check('board odds in plain sight: shooting kills, and the chain row adds the charge', odds2.shoot?.kills > 0 && odds2.chain?.kills >= odds2.shoot.kills * 0.8 && /charge lands|too far/.test(odds2.charge), JSON.stringify(odds2));
   await page.locator('#board-pair').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(SHOTS, 'calc_25b_board_odds_clear.png') });
+  // weapons: each shooting weapon counts the models that see the target within its own range; − / + per weapon
+  await page.tap('#board-pair button[data-action="board-weapons"]');
+  await page.waitForSelector('#board-weapons [data-wrow]');
+  const wrows = () => page.$$eval('#board-weapons [data-wrow][data-phase="shooting"]', els => els.map(el => ({ id: el.dataset.wrow, count: Number(el.dataset.count), text: el.textContent.replace(/\s+/g, ' ') })));
+  let wr = await wrows();
+  const outRow = wr.find(r => /0\/\d+ see it within 12"/.test(r.text)), inRow = wr.find(r => /within 24"/.test(r.text) && r.count > 0);
+  check(`at ${chainGap}" a 12" weapon fires nothing and a 24" weapon fires (each weapon's own range)`, chainGap > 12 && outRow && outRow.count === 0 && inRow, JSON.stringify(wr));
+  await page.screenshot({ path: join(SHOTS, 'calc_25c_board_weapons.png') });
+  const killsBefore = await page.getAttribute('#board-odds-shoot', 'data-kills');
+  await page.tap(`#board-weapons button[data-action="board-wcount"][data-row="${inRow.id}"][data-delta="-1"]`);
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  wr = await wrows();
+  const inRow2 = wr.find(r => r.id === inRow.id);
+  check('− on the Board takes one weapon away, marks it set by hand, and the odds are worked out again', inRow2.count === inRow.count - 1 && /set by hand/.test(inRow2.text) && (await page.locator('#board-weapons button[data-action="board-wauto"]').count()) === 1, JSON.stringify({ inRow, inRow2, killsBefore }));
+  // Shooting details -> the Attack tab has the same count, and the 12" weapon is out of range there too
+  await page.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
+  await page.waitForSelector(`[data-attacker] .weapon[data-row="${inRow.id}"]`);
+  const atkRow = await page.textContent(`[data-attacker] .weapon[data-row="${inRow.id}"] .val`);
+  // every 12" weapon still fires nothing (a weapon in the same family as the one set by hand is set by hand too, at 0)
+  const atk12 = await page.$$eval('[data-attacker] .weapon[data-row]', els => els.filter(el => /^\s*12"/.test(el.querySelector('.wstats')?.textContent ?? '')).map(el => ({ val: el.querySelector('.val')?.textContent, text: el.textContent.replace(/\s+/g, ' ') })));
+  check('Shooting details → the Attack tab fires the same count, and no 12" weapon fires (out of range)', atkRow.startsWith(`${inRow.count - 1}/`) && atk12.length >= 1 && atk12.every(r => r.val.startsWith('0/')) && atk12.some(r => /0\/\d+ models? see the target within 12"/.test(r.text)), JSON.stringify({ atkRow, atk12 }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25d_attack_from_board_weapons.png') });
+  await page.tap('[data-attacker] button[data-action="count-auto"]').catch(() => {});
+  await page.tap('button[data-action="view"][data-value="board"]');
+  await page.waitForSelector('#board-svg');
+  await pairUp();
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  await page.tap('#board-pair button[data-action="board-weapons"]');
   await page.tap('button[data-action="board-attack"][data-phase="chain"]');
   await page.waitForSelector('#chain-total', { timeout: 60000 });
   await page.waitForFunction(() => window.__calc.state.chainResult && !window.__calc.state.chainBusy, null, { timeout: 60000 });

@@ -163,11 +163,15 @@ export function unitSight(att, tgt, pieces, { range = Infinity, groups = areaGro
   const tA = A.map(m => modelTerrain(m, pieces, groups)), tT = T.map(m => modelTerrain(m, pieces, groups));
   const seenBy = T.map(() => ({ any: false, full: false }));
   const seeing = A.map(() => false);
+  // seeGap: each attacker model's gap to the closest target model it can see (Infinity: none) - for the
+  // weapons of shorter range than `range` (a 12" plasma gun among 24" bolt guns)
+  const seeGap = A.map(() => Infinity);
   for (const [i, ma] of A.entries()) {
     for (const [j, mb] of T.entries()) {
-      if (gapBetween(ma, mb) > range) continue;
+      const g = gapBetween(ma, mb);
+      if (g > range) continue;
       const s = modelSight(ma, mb, pieces, groups, tA[i], tT[j]);
-      if (s.any) { seeing[i] = true; seenBy[j].any = true; }
+      if (s.any) { seeing[i] = true; seenBy[j].any = true; if (g < seeGap[i]) seeGap[i] = g; }
       if (s.full) seenBy[j].full = true;
     }
   }
@@ -187,7 +191,7 @@ export function unitSight(att, tgt, pieces, { range = Infinity, groups = areaGro
   const nearest = Math.min(...A.flatMap(ma => T.map(mb => gapBetween(ma, mb))));
   return {
     targetSeen: seenBy.filter(s => s.any).length, targetTotal: T.length,
-    attackersSeeing: seeing.filter(Boolean).length, attackerTotal: A.length, seeingMask: seeing,
+    attackersSeeing: seeing.filter(Boolean).length, attackerTotal: A.length, seeingMask: seeing, seeGap,
     cover, coverWhy,
     hiddenCapable, goneToGround, detect, nearest,
     hidden: hiddenCapable && nearest > detect,

@@ -3088,7 +3088,7 @@ function pairHtml(s1, s2) {
   return `<div class="card" id="board-pair" style="margin-top:8px"><div class="title">${esc(s1.u.cu.name)} → ${esc(s2.u.cu.name)}</div>
       <div class="small" id="board-gap">Gap: <b>${gap.toFixed(1)}"</b> (closest bases)${gap <= ENGAGEMENT_RANGE ? ' · engaged' : ''}</div>
       ${sight ? sightHtml(sight, s1, s2) : ''}
-      ${enemy && (u.ranges.length || u.melee) ? `<div data-odds-host>${oddsHtml(pairSpec(s1, s2, sight))}</div>` : ''}
+      ${enemy && (u.ranges.length || u.melee) ? `<div data-odds-host>${oddsHtml(pairSpec(s1, s2, sight))}</div>${weaponsHtml(pairSpec(s1, s2, sight))}` : ''}
       ${enemy ? `<div class="row" style="gap:6px;margin-top:8px">
         ${u.ranges.length ? `<button class="btn ghost grow" data-action="board-attack" data-phase="shooting">🎯 Shooting details →</button>` : ''}
         ${u.melee ? `<button class="btn ghost grow" data-action="board-attack" data-phase="fight">⚔ Fight details →</button>` : ''}
@@ -3108,7 +3108,7 @@ function pairSpec(s1, s2, sight) {
     halfRange: u.halfRangeWeapons.length ? gap <= Math.min(...u.halfRangeWeapons) / 2 : false,
     // the charge roll must reach the gap itself, not the gap rounded (7.2" needs an 8): up to the next ½" (the chain's stepper)
     chargeGap: Math.ceil(gap * 2 - 1e-6) / 2,
-    ...(sight ? { cover: sight.cover, inRange: sight.seeingBody < sight.body ? sight.seeingBody : null } : {}),
+    ...(sight ? { cover: sight.cover, inRange: sight.seeingBody < sight.body ? sight.seeingBody : null, reach: sight.reach } : {}),
     ranged: u.ranges.length > 0, melee: !!u.melee, gapShown: gap.toFixed(1),
   };
 }
@@ -3158,6 +3158,31 @@ function oddsBody() {
   }
   return `<div class="board-odds${busy ? ' busy' : ''}" id="board-odds" data-state="${busy ? 'pending' : 'done'}">
     <table><thead><tr><th></th><th>Avg kills</th><th>Destroyed</th><th>Avg dmg</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+}
+/** The weapons that attack in this matchup, each with − n + (app.js boardCount: this matchup only). Shooting
+ * weapons start from each one's own range (the models that see the target within it); a count set here wins. */
+function weaponsHtml(spec) {
+  if (!ctx.boardWeapons) return '';
+  const b = boardState(), esc = ctx.esc, open = !!b.weaponsOpen;
+  // closed: no weapon choice worked out (it runs on the page's thread); the reach per range says enough
+  const rs = Object.entries(spec.reach ?? {}), short = rs.filter(([, x]) => x.body + x.lead === 0).map(([r]) => `${r}"`);
+  const cut = short.length && short.length < rs.length ? ` · ${short.join(', ')} weapons out of range` : '';
+  const head = (sum) => `<button class="chip${open ? ' on' : ''}" data-action="board-weapons" id="board-weapons-btn" aria-expanded="${open}">🔫 Weapons${sum}${cut}</button>`;
+  if (!open) return `<div class="row" style="margin-top:8px">${head(' · set how many fire')}</div>`;
+  let groups;
+  try { groups = ctx.boardWeapons(spec); } catch (err) { console.error('[board] weapons of the matchup', err); return ''; }
+  const sum = groups.map(g => ` · ${g.phase === 'fight' ? '⚔' : '🎯'} ${g.rows.filter(r => r.count > 0).length}/${g.rows.length}`).join('');
+  const rowHtml = (g, r) => {
+    const note = r.blocked ? r.blocked : r.reach ? (r.reach.out ? `out of range (${r.reach.distance}")` : `${r.reach.n}/${r.reach.of} see it within ${r.reach.range}"`) : '';
+    return `<div class="weapon${r.count ? '' : ' off'}" data-wrow="${esc(r.id)}" data-phase="${g.phase}" data-count="${r.count}"><div class="grow"><div class="wname">${esc(r.label)}</div>
+      <div class="wstats">${esc(r.range)}${note ? ` · <span${r.count || r.manual ? '' : ' style="color:var(--warn-ink)"'}>${esc(note)}</span>` : ''}${r.manual ? ' · <b>set by hand</b>' : ''}</div></div>
+      <div class="stepper"><button data-action="board-wcount" data-phase="${g.phase}" data-row="${esc(r.id)}" data-delta="-1" aria-label="Fewer ${esc(r.label)}" ${r.blocked ? 'disabled' : ''}>−</button>
+      <div class="val">${r.count}/${r.max}</div>
+      <button data-action="board-wcount" data-phase="${g.phase}" data-row="${esc(r.id)}" data-delta="1" aria-label="More ${esc(r.label)}" ${r.blocked ? 'disabled' : ''}>+</button></div></div>`;
+  };
+  return `<div style="margin-top:8px" id="board-weapons">${head(sum)}
+    ${groups.map(g => `<div class="lab tiny muted" style="margin-top:6px">${g.phase === 'fight' ? '⚔ Fight' : '🎯 Shooting'}${g.set ? ` · <button class="chip" data-action="board-wauto" data-phase="${g.phase}">↺ Auto</button>` : ''}</div>${g.rows.map(r => rowHtml(g, r)).join('') || '<div class="tiny muted">None</div>'}`).join('')}
+    <div class="tiny muted" style="margin-top:4px">Shooting weapons count the models that see the target within each weapon's own range. − / + sets how many fire for this matchup only; the odds update, and Details → takes the counts to the Attack tab.</div></div>`;
 }
 /** The phone dock: one line, the likeliest headline (destroyed % of each attack). */
 function oddsMini(atk, tgt) {
@@ -3209,7 +3234,13 @@ function pairSight(s1, s2) {
   // models that can see AND are in range, not counting attached leaders (the calculator's "models in range")
   const body = s1.models.filter(m => !m.leader).length;
   const seeingBody = v.seeingMask.filter((on, i) => on && !s1.models[i].leader).length;
-  return { ...v, range, body, seeingBody };
+  // per weapon range: the models that see the target within it (a 12" weapon among 24" ones)
+  const leadTotal = s1.models.filter(m => m.leader).length, reach = {};
+  for (const r of s1.u.ranges) {
+    const within = (i) => (v.seeGap?.[i] ?? (v.seeingMask[i] ? 0 : Infinity)) <= r + 1e-9;
+    reach[r] = { body: s1.models.filter((m, i) => !m.leader && within(i)).length, lead: s1.models.filter((m, i) => m.leader && within(i)).length, leadTotal };
+  }
+  return { ...v, range, body, seeingBody, reach };
 }
 
 function sightHtml(v, s1, s2) {
@@ -4137,6 +4168,21 @@ export function boardAction(action, el) {
       if (action === 'board-split-how') (meta.auto ??= {}).how = el.dataset.value;
       persistBoard();
       return 'render';
+    }
+    case 'board-weapons':
+      b.weaponsOpen = !b.weaponsOpen;
+      refreshBoard();
+      return null;
+    case 'board-wcount':
+    case 'board-wauto': {
+      const toks = placed();
+      const s1 = toks.find(t => t.tk === b.sel), s2 = toks.find(t => t.tk === b.sel2);
+      if (!s1 || !s2 || s1.side === s2.side) return null;
+      const spec = pairSpec(s1, s2, s1.u.ranges.length ? pairSight(s1, s2) : null);
+      if (action === 'board-wauto') ctx.boardCountsAuto?.(spec, el.dataset.phase);
+      else if (!ctx.boardCount?.(spec, el.dataset.phase, el.dataset.row, Number(el.dataset.delta))) return null;
+      refreshBoard();
+      return null;
     }
     case 'board-attack': {
       const toks = placed();

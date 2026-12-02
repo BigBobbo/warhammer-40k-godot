@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.158.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: weapons out of range no longer fire, and you can set how many of each weapon fire on the Board",
+      "changes": [
+        "Shooting from the Board: each weapon counts only the models that can see the target within that weapon's own range. At 13\" a unit's 12\" pistols fire nothing while its 24\" guns still fire",
+        "Board matchup card: 🔫 Weapons opens a list of the unit's weapons with − / + for each. The odds update at once. These counts apply to this matchup only. ↺ Auto goes back to the app's choice",
+        "Details → takes the counts you set to the Attack tab",
+        "Attack tab: each weapon row says how many models can see the target within its range, or that it is out of range at the distance set",
+        "A count set by hand is what fires. Changing the Models in range stepper by hand uses one number for every weapon again"
+      ]
+    },
+    {
       "version": "1.157.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: the Board's matchup card shows the shoot, fight and charge odds itself",
