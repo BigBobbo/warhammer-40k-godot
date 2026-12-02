@@ -1,0 +1,111 @@
+// Saved plans library (public/calc/deploylib.mjs): save my side, find units again, turn round, drop later turns.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mirrorPos, captureEntry, entryInfo, matchUnits, entrySteps, entriesFor, putEntry, afterInfo, dropAfter, LIB_MAX } from '../public/calc/deploylib.mjs';
+
+const units = [{ key: 'u0', name: 'Shield-Captain' }, { key: 'u1', name: 'Custodian Guard (1)' }, { key: 'u2', name: 'Custodian Guard (2)' }, { key: 'u3', name: 'Land Raider' }, { key: 'u4', name: 'Allarus Custodians' }];
+const steps = [
+  { name: 'Deploy', tokens: { 'A:u0': { x: 10, y: 8, rot: 0 }, 'A:u1': { x: 20, y: 6, rot: 90, scout: { x: 20, y: 12 } }, 'A:u4': { x: 0, y: 0, in: 'A:u3' }, 'A:u3': { x: 30, y: 5, rot: 0, mo: { 0: [1, -2] } }, 'B:u0': { x: 22, y: 50 } } },
+  { name: 'Turn 1', tokens: { 'A:u0': { x: 12, y: 18 }, 'A:u1': { x: 20, y: 20 }, 'B:u0': { x: 22, y: 40 } } },
+  { name: 'Turn 2', tokens: { 'A:u0': { x: 14, y: 25 }, 'B:u0': { x: 22, y: 35 } } },
+];
+
+test('mirrorPos turns a position 180° round the table centre (44 x 60), with its models and Scout move', () => {
+  const m = mirrorPos({ x: 10, y: 8, rot: 90, mo: { 0: [1, -2] }, scout: { x: 20, y: 12 }, per: 5 });
+  assert.deepEqual(m, { x: 34, y: 52, rot: 270, mo: { 0: [-1, 2] }, scout: { x: 24, y: 48 }, per: 5 });
+  assert.deepEqual(mirrorPos(mirrorPos({ x: 3.3, y: 7.7, rot: 0 })), { x: 3.3, y: 7.7, rot: 0 });
+});
+
+test('captureEntry keeps my side only, the Deploy step unless with turns, and the unit names', () => {
+  const d = captureEntry({ name: 'A – Aggressive', layout: 'L1', faction: 'Adeptus Custodes', zone: 2, me: 'A', units, steps, saved: '2026-12-02' });
+  assert.equal(d.steps.length, 1);
+  assert.deepEqual(Object.keys(d.steps[0].tokens).sort(), ['u0', 'u1', 'u3', 'u4']);
+  assert.equal(d.steps[0].tokens.u4.in, 'u3', 'an embarked unit keeps its transport (without the side)');
+  assert.deepEqual(d.units, { u0: 'Shield-Captain', u1: 'Custodian Guard (1)', u3: 'Land Raider', u4: 'Allarus Custodians' });
+  assert.deepEqual(entryInfo(d), { units: 4, turns: 0 });
+  const g = captureEntry({ name: 'Game', layout: 'L1', me: 'A', units, steps, withTurns: true });
+  assert.deepEqual(entryInfo(g), { units: 4, turns: 2 });
+  assert.deepEqual(g.steps.map(s => s.name), ['Deploy', 'Turn 1', 'Turn 2']);
+  // saved as side B: the same
+  const b = captureEntry({ name: 'B', layout: 'L1', me: 'B', units: [{ key: 'u0', name: 'Boyz' }], steps });
+  assert.deepEqual(Object.keys(b.steps[0].tokens), ['u0']);
+});
+
+test('matchUnits: same key and name; else by name (the list changed); else missing', () => {
+  const d = captureEntry({ name: 'x', layout: 'L', me: 'A', units, steps });
+  // the list now has a unit more at the front: every key moved one up
+  const now = [{ key: 'u0', name: 'Blade Champion' }, ...units.map(u => ({ key: `u${Number(u.key.slice(1)) + 1}`, name: u.name }))].filter(u => u.name !== 'Allarus Custodians');
+  const m = matchUnits(d, now);
+  assert.deepEqual(m.map, { u0: 'u1', u1: 'u2', u3: 'u4' });
+  assert.deepEqual(m.missing, ['Allarus Custodians']);
+  assert.deepEqual(matchUnits(d, units).missing, []);
+});
+
+test('entrySteps puts my units back for either side, turned round from the other zone, with or without turns', () => {
+  const d = captureEntry({ name: 'x', layout: 'L', me: 'A', units, steps, withTurns: true });
+  const a = entrySteps(d, { me: 'A', units });
+  assert.equal(a.steps.length, 1, 'the deployment only unless with turns');
+  assert.equal(a.placed, 4);
+  assert.deepEqual(a.steps[0].tokens['A:u0'], { x: 10, y: 8, rot: 0 });
+  assert.equal(a.steps[0].tokens['A:u4'].in, 'A:u3');
+  // I am B in this game and in the other zone
+  const b = entrySteps(d, { me: 'B', units, mirror: true, withTurns: true });
+  assert.equal(b.steps.length, 3);
+  assert.deepEqual(b.steps[0].tokens['B:u0'], { x: 34, y: 52, rot: 180 });
+  assert.deepEqual(b.steps[0].tokens['B:u1'].scout, { x: 24, y: 48 });
+  assert.equal(b.steps[0].tokens['B:u4'].in, 'B:u3');
+  assert.deepEqual(b.steps[2].tokens, { 'B:u0': { x: 30, y: 35, rot: 180 } });
+  // the transport is not in the list: what was in it is left off
+  const noLR = entrySteps(d, { me: 'A', units: units.filter(u => u.key !== 'u3') });
+  assert.ok(!('A:u4' in noLR.steps[0].tokens) && noLR.missing.includes('Land Raider'));
+});
+
+test('entriesFor / putEntry: by layout and army, newest first, a same name replaced', () => {
+  let lib = [];
+  lib = putEntry(lib, { id: '1', name: 'A – Aggressive', layout: 'L', faction: 'Custodes', saved: '2026-12-01' });
+  lib = putEntry(lib, { id: '2', name: 'A – Defensive', layout: 'L', faction: 'Custodes', saved: '2026-12-02' });
+  lib = putEntry(lib, { id: '3', name: 'A – Aggressive', layout: 'M', faction: 'Custodes', saved: '2026-12-02' });
+  lib = putEntry(lib, { id: '4', name: 'Orks', layout: 'L', faction: 'Orks', saved: '2026-12-03' });
+  assert.deepEqual(entriesFor(lib, 'L', 'Custodes').map(e => e.id), ['2', '1']);
+  lib = putEntry(lib, { id: '5', name: 'A – Aggressive', layout: 'L', faction: 'Custodes', saved: '2026-12-04' });
+  assert.deepEqual(entriesFor(lib, 'L', 'Custodes').map(e => e.id), ['5', '2']);
+  assert.equal(lib.length, 4);
+  for (let i = 0; i < LIB_MAX + 5; i++) lib = putEntry(lib, { id: `n${i}`, name: `n${i}`, layout: 'L', faction: 'Custodes' });
+  assert.equal(lib.length, LIB_MAX);
+});
+
+test('dropAfter: off plan on Turn 2 drops the turns after it, so the next turn starts from now', () => {
+  const vs = [{ id: 'r', name: 'Main', parent: null, steps: [{ name: 'Deploy' }, { name: 'Turn 1' }, { name: 'Turn 2' }, { name: 'Turn 3' }, { name: 'Turn 4' }], cur: 2 }];
+  assert.deepEqual(afterInfo(vs, 0, 2), { owner: 0, steps: 2, branches: [] });
+  const r = dropAfter(vs, 0, 2);
+  assert.deepEqual(r.variants[0].steps.map(s => s.name), ['Deploy', 'Turn 1', 'Turn 2']);
+  assert.equal(r.steps, 2);
+  assert.equal(r.v, 0);
+  assert.deepEqual(afterInfo(r.variants, 0, 2), { owner: 0, steps: 0, branches: [] }, 'nothing left to drop');
+});
+
+test('dropAfter with branches: the ones split after the turn go, earlier ones stay; on a shared turn the owner is cut', () => {
+  const mk = () => [
+    { id: 'r', name: 'Main', parent: null, steps: [{ name: 'Deploy' }, { name: 'Turn 1' }, { name: 'Turn 2' }, { name: 'Turn 3' }], splits: { 0: { label: 'a' }, 2: { label: 'b' } } },
+    { id: 'early', name: 'Early', parent: 'r', from: 0, steps: [null, { name: 'Turn 1' }, { name: 'Turn 2' }] },
+    { id: 'late', name: 'Late', parent: 'r', from: 2, steps: [null, null, null, { name: 'Turn 3' }] },
+    { id: 'late2', name: 'Late 2', parent: 'late', from: 3, steps: [null, null, null, null, { name: 'Turn 4' }] },
+  ];
+  const vs = mk();
+  assert.deepEqual(afterInfo(vs, 0, 1), { owner: 0, steps: 2, branches: [2, 3] });
+  const r = dropAfter(vs, 0, 1);
+  assert.deepEqual(r.variants.map(v => v.id), ['r', 'early']);
+  assert.deepEqual(r.variants[0].steps.map(s => s.name), ['Deploy', 'Turn 1']);
+  assert.deepEqual(r.variants[0].splits, { 0: { label: 'a' } });
+  // on the branch "Late" looking at Turn 2 (shared with Main): Main is cut there, "Late" and below go
+  const vs2 = mk();
+  const r2 = dropAfter(vs2, 2, 2);
+  assert.deepEqual(r2.variants.map(v => v.id), ['r', 'early']);
+  assert.equal(r2.variants[r2.v].id, 'r');
+  // on the branch "Early" at its own Turn 1: only its Turn 2 goes
+  const vs3 = mk();
+  const r3 = dropAfter(vs3, 1, 1);
+  assert.deepEqual(r3.variants.map(v => v.id), ['r', 'early', 'late', 'late2']);
+  assert.equal(r3.variants[1].steps.length, 2);
+  assert.equal(r3.variants[r3.v].id, 'early');
+});

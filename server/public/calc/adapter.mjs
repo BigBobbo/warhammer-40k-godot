@@ -1506,7 +1506,7 @@ export function armyTricks(army) {
 
 /**
  * What the board needs to draw / reason about a combat unit:
- * { members: [{ count, fp, label, leader }], move, ranges: [inches...], melee: bool }
+ * { members: [{ count, fp, label, leader }], move, ranges: [inches...], assaultRanges: [inches of ASSAULT weapons], melee: bool }
  */
 /**
  * Extra Move from a detachment rule for the units it names, e.g. Stormlance Task Force:
@@ -1528,6 +1528,73 @@ export function detachmentMoveBonus(cu, army) {
   return best;
 }
 
+/**
+ * What a unit's own always-on rules do for an Advance (10.05), read from its datasheet abilities, its leader's
+ * ("while this model is leading a unit"), its enhancements and its army's detachment rules (only those for every
+ * friendly unit, or the unit's own keywords):
+ *   bonus   +N to Advance rolls ("+1 to advance rolls", "Add 1 to Advance rolls")
+ *   six     it can change the Advance roll to a 6
+ *   reroll  it can re-roll the Advance roll
+ *   shootAll it can shoot every ranged weapon after an Advance ("ranged attacks have [ASSAULT]", "eligible to shoot in
+ *           a turn in which it Advanced", "if it Advanced ... weapons gain [ASSAULT]")
+ *   from    the rules that gave each, for the board's note
+ * Rules that only last a turn or a phase, need a stratagem, a choice, a psychic roll or a doctrine, work as an
+ * aura on other units, or hang on another condition ("while riled up") are not counted: the board plans for what
+ * the unit can always do.
+ * -> { bonus, six, reroll, shootAll, from: [{ name, what }] }
+ */
+const ADV_CONDITION = /until the (end|start)|if you do|riled up|select one|choose one|doctrine|psychic|stratagem|once per|spend|battle focus|within \d+(\.\d+)?"|battle-?shocked|below (its|half)|starting strength|at the start|disposition|if (this|the|that) unit (is|has)\b(?! advanced)|if within|target|enemy|each time|instead of/i;
+export function advanceClauses(text) {
+  // each bullet / arrow / sentence with the condition it hangs under (the last "...:" before it)
+  const out = [];
+  let ctxTxt = '';
+  const segs = String(text ?? '').replace(/\s+/g, ' ').split(/\s*(?:•|->|→)\s*/);
+  for (const [i, seg] of segs.entries()) {
+    const t = seg.trim();
+    if (!t) continue;
+    const sentences = t.split(/(?<=\.)\s+/);
+    const head = i === 0 ? '' : ctxTxt;
+    for (const sn of sentences) out.push({ text: sn, cond: head });
+    if (/:\s*$/.test(t)) ctxTxt = sentences[sentences.length - 1];
+  }
+  return out;
+}
+function advanceFromText(name, text, res, { leaderOk = true } = {}) {
+  for (const c of advanceClauses(text)) {
+    const s = c.text, whole = `${c.cond} ${s}`;
+    if (ADV_CONDITION.test(whole)) continue;
+    if (!leaderOk && /leading|leads a unit/i.test(whole)) continue;
+    const b = s.match(/(?:\+|add )(\d)\s*(?:to (?:its |the |this unit'?s |that unit'?s )?advance rolls?)/i) ?? s.match(/\+(\d) to advance (?:rolls? )?and/i);
+    if (b) { res.bonus += Number(b[1]); res.from.push({ name, what: `+${b[1]} to Advance rolls` }); }
+    if (/change (?:that |the |its )?advance rolls? to (?:a )?6/i.test(s)) { res.six = true; res.from.push({ name, what: 'Advance roll of 6' }); }
+    if (/re-?roll (?:the |its |that )?advance rolls?/i.test(s) || /re-?roll advance rolls/i.test(s)) { res.reroll = true; res.from.push({ name, what: 're-roll the Advance roll' }); }
+    if (/ranged (?:attacks|weapons)[^.]*(?:have|gain) \[?assault\]?/i.test(s) || /eligible to shoot[^.]*in a turn in which it advanced/i.test(s)
+      || (/advanced/i.test(s) && /weapons[^.]*gain \[?assault\]?/i.test(s))) { res.shootAll = true; res.from.push({ name, what: 'shoots every gun after an Advance' }); }
+  }
+}
+export function advanceRules(cu, army = null) {
+  const res = { bonus: 0, six: false, reroll: false, shootAll: false, from: [] };
+  const own = new Set([...(cu.keywords ?? []), ...(cu.members ?? []).flatMap(m => [...(m.dcUnit.keywords ?? []), ...(m.dcUnit.faction_keywords ?? [])])].map(upperKw));
+  for (const m of cu.members ?? []) {
+    for (const a of abilityRecords(m)) {
+      if (a.type === 'stratagem' || a.type === 'core') continue;
+      // a leader's "while this model is leading a unit" counts only when it leads one here
+      advanceFromText(a.name, a.text, res, { leaderOk: (cu.members.length > 1) });
+    }
+  }
+  for (const d of army ? detachmentRules(army) : []) {
+    const t = String(d.text ?? '');
+    // detachment rules: only those for every friendly unit (of the army's faction), or for this unit's keywords
+    const who = t.match(/friendly ([A-Za-z’' /-]+?) units?\b/i);
+    if (who && !phraseInKeywords(who[1].toUpperCase(), own)) continue;
+    advanceFromText(d.name, t, res);
+  }
+  // the same rule read twice (two leaders with one ability) counts once
+  const seen = new Set();
+  res.from = res.from.filter(f => { const k = `${f.name}|${f.what}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  return res;
+}
+
 export function boardUnit(cu, army = null) {
   const members = cu.members.map(m => {
     const kw = [...(m.dcUnit.keywords ?? []), ...(m.dcUnit.faction_keywords ?? [])];
@@ -1543,6 +1610,10 @@ export function boardUnit(cu, army = null) {
   const ranged = attackerRows(cu, 'shooting', null);
   const ranges = [...new Set(ranged.map(r => parseFloat(r.range)).filter(n => n > 0))].sort((a, b) => a - b);
   const rfMelta = [...new Set(ranged.filter(r => r.kw.rapidFire || r.kw.melta).map(r => parseFloat(r.range)).filter(n => n > 0))];
+  // ASSAULT weapons: the only ones a unit can shoot after it Advanced (10.05)
+  // a rule that lets it shoot every gun after an Advance makes all of them count (advanceRules)
+  const advance = advanceRules(cu, army);
+  const assaultRanges = advance.shootAll ? ranges.slice() : [...new Set(ranged.filter(r => r.kw.assault).map(r => parseFloat(r.range)).filter(n => n > 0))].sort((a, b) => a - b);
   // the share of the unit's shooting that each range carries (a rough value against a T4, 3+ target): a unit
   // with one long gun does not shoot with everything from afar (nextturn.rangeShare)
   const dmg = new Map();
@@ -1551,5 +1622,5 @@ export function boardUnit(cu, army = null) {
   const bands = sum > 0 ? [...dmg].sort((x, y) => x[0] - y[0]).map(([range, v]) => ({ range, share: v / sum })) : [];
   // Leadership: a battle-shock roll succeeds against "one or more of the unit's Ld characteristics" (01.07): the best one
   const lds = cu.members.flatMap(m => (m.dcUnit.profiles ?? []).map(q => parseInt(q.Ld, 10))).filter(n => n > 0);
-  return { members, move, moveBonus: mv.bonus, moveBonusFrom: mv.source, ranges, bands, ld: lds.length ? Math.min(...lds) : null, halfRangeWeapons: rfMelta, melee: attackerRows(cu, 'fight', null).length > 0, flags: coreFlags(cu) };
+  return { members, move, moveBonus: mv.bonus, moveBonusFrom: mv.source, ranges, assaultRanges, advance, bands, ld: lds.length ? Math.min(...lds) : null, halfRangeWeapons: rfMelta, melee: attackerRows(cu, 'fight', null).length > 0, flags: coreFlags(cu) };
 }

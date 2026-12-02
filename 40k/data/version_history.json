@@ -2,7 +2,7 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.161.0",
+      "version": "1.165.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: doctrines, stratagem combinations and a tidier Rules & stratagems panel on the Board",
       "changes": [
@@ -14,7 +14,7 @@
       ]
     },
     {
-      "version": "1.160.0",
+      "version": "1.164.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: rules, stratagems and the best stratagem on the Board's matchup card",
       "changes": [
@@ -26,7 +26,7 @@
       ]
     },
     {
-      "version": "1.159.0",
+      "version": "1.163.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: several of your units can attack one target on the Board",
       "changes": [
@@ -38,7 +38,7 @@
       ]
     },
     {
-      "version": "1.158.0",
+      "version": "1.162.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: set how many of each weapon fire on the Board, with a hint when a weapon may be out of range",
       "changes": [
@@ -48,7 +48,7 @@
       ]
     },
     {
-      "version": "1.157.0",
+      "version": "1.161.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: the Board's matchup card shows the shoot, fight and charge odds itself",
       "changes": [
@@ -58,6 +58,52 @@
         "On a phone, the bar at the bottom of the screen repeats the headline numbers",
         "The buttons are now Shooting / Fight / Shoot, charge and fight details →, for the weapons, the full spread of results and rules to switch on",
         "Fix: from the Board, the charge distance is no longer rounded down (a 7.2\" gap needs an 8, not a 7)"
+      ]
+    },
+    {
+      "version": "1.160.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the ⚠ Danger shooting overlay shows where enemy units can shoot after they move or Advance",
+      "changes": [
+        "Danger → Shooting: a square is hatched when an enemy unit can make a normal move (its M, round walls it cannot cross) to somewhere it can see the square with it in range of its longest gun",
+        "Units hidden behind terrain no longer look harmless: stepping out of cover, or into a ruin, to shoot is counted",
+        "Squares a unit can only hit with its Assault weapons after Advancing (M + D6, counted at 6\") get a sparser hatching the other way",
+        "Each unit's own rules count: every gun after an Advance (e.g. ranged attacks have [ASSAULT]), +1 to Advance rolls (including a leader's), re-rolls and rolls it can change to a 6",
+        "🔥 Heat map: each unit's chance to Advance far enough to shoot a square; tap a square to see it",
+        "Stratagems, one-turn effects, auras and conditional rules (doctrines, riled up) are not counted"
+      ]
+    },
+    {
+      "version": "1.159.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: show how far each unit moved this turn on the Board",
+      "changes": [
+        "Board: a new ⋯ Moves toggle under the map draws a dotted line from where each unit started the turn to where it is now, labelled with the inches it moved",
+        "The distance is the furthest any model of the unit went; the line turns red (e.g. 8.0\" > 6\") when that is more than the unit's Move",
+        "Your choice is remembered; the toggle shows on turn steps (the Deploy step has nothing to measure from)"
+      ]
+    },
+    {
+      "version": "1.158.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: fold away the sections of a selected unit on the Board",
+      "changes": [
+        "Board: tap a unit and every section of its card has a ▾ / ▴ to show or hide it: Show around it, Position · facing · formation, Models left, Transport, Scouts, Hull size, the matchup with a second unit and Threatened next turn by",
+        "They all start folded, so the card is short; each heading still says what is inside (models left, spaces used, the gap, how many units threaten it)",
+        "What you open or fold is remembered, as you pick other units and next time you open the app"
+      ]
+    },
+    {
+      "version": "1.157.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: save your deployments by name for a layout and load one at the start of any game",
+      "changes": [
+        "Board, Deploy step: My saved plans keeps where your units are by name for this layout (e.g. A – Aggressive, A – Defensive), whoever you play",
+        "Save deployment keeps the Deploy step; Save with turns keeps the turns you planned after it too",
+        "Load deployment puts your units where the saved plan has them; the opponent's units stay. With turns loads the planned turns as well. Your other plans are kept",
+        "Saved from one deployment zone, it loads turned round when you get the other zone",
+        "Units are found again by name if your list changed a little; any not in the list are named",
+        "✂ Drop later turns: off plan on a turn? Every planned turn after it goes, so the next turn starts from where your units are now"
       ]
     },
     {

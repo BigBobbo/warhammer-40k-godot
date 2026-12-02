@@ -169,3 +169,53 @@ test('seeGap: each attacker model\'s gap to the closest target model it can see 
   assert.equal(short.seeGap.filter(Number.isFinite).length, short.seeingMask.filter(Boolean).length);
   assert.ok(short.seeGap.some(g => g === Infinity));
 });
+
+// ---- where a unit can shoot next turn (shotReachCells): move, then see + range from where it got to
+const count = (v) => v.cells.reduce((a, c) => a + c, 0);
+const at = (v, x, y) => v.cells[Math.floor(x / v.step) * v.rows + Math.floor(y / v.step)];
+
+test('shotReachCells, open board: move + range, measured base edge to the middle of the square', () => {
+  const u = unit(22, 30, 1);
+  const v = S.shotReachCells(u, [], { move: 6, range: 12 });
+  assert.equal(at(v, 22.5, 30.5 - 17), 1, '17" away: in reach after the move');
+  assert.equal(at(v, 22.5, 30.5 - 20), 0, '20" away: out of reach');
+  const still = S.shotReachCells(u, [], { move: 0, range: 12 });
+  assert.equal(at(still, 22.5, 30.5 - 14), 0, 'no move: only its range');
+  assert.ok(count(v) > count(still));
+  assert.equal(count(S.shotReachCells(u, [], { move: 6, range: 0 })), 0, 'no gun, nothing');
+});
+
+test('shotReachCells: a unit behind terrain can step out and shoot what it cannot see from where it stands', () => {
+  // a dense area in front of it: from where it stands it cannot see past it; a few inches on it is in the area
+  // (13.10: it then sees out of it) or round its side
+  const pieces = [{ id: 'block', cls: 'area', cat: 'dense', poly: rect(14, 20, 30, 25) }];
+  const u = unit(22, 29, 1);
+  const now = S.visibleCells(u, pieces);
+  assert.equal(at(now, 22.5, 10.5), 0, 'hidden from where it stands');
+  const v = S.shotReachCells(u, pieces, { move: 10, range: 24 });
+  assert.equal(at(v, 22.5, 10.5), 1, 'after moving round the block it can shoot there');
+  const short = S.shotReachCells(u, pieces, { move: 2, range: 24 });
+  assert.equal(at(short, 22.5, 10.5), 0, 'a 2" move does not get it out from behind the block');
+});
+
+test('shotReachCells: a vehicle goes round a wall, infantry go through it (13.06)', () => {
+  // a long solid wall (dense FEATURE, 5" high) between the unit and the squares north of it
+  const pieces = [{ id: 'wall', cls: 'feature', cat: 'dense', h: 5, poly: rect(0, 20, 38, 21) }];
+  const inf = S.shotReachCells(unit(10, 24, 1, ['INFANTRY']), pieces, { move: 6, range: 4 });
+  const veh = S.shotReachCells(unit(10, 24, 1, ['VEHICLE']), pieces, { move: 6, range: 4 });
+  assert.equal(at(inf, 10.5, 16.5), 1, 'infantry climb over and shoot beyond the wall');
+  assert.equal(at(veh, 10.5, 16.5), 0, 'the vehicle cannot get round the wall in 6"');
+  assert.ok(count(veh) < count(inf));
+});
+
+test('advanceOdds: the chance an Advance (D6) adds enough, with +1, a roll of 6 and a re-roll', () => {
+  assert.equal(S.advanceOdds(0), 1);
+  assert.ok(Math.abs(S.advanceOdds(3) - 4 / 6) < 1e-9, '3+ on a D6');
+  assert.ok(Math.abs(S.advanceOdds(2.2) - 4 / 6) < 1e-9, '2.2" needs a 3');
+  assert.equal(S.advanceOdds(7), 0, 'no D6 reaches 7');
+  assert.ok(Math.abs(S.advanceOdds(7, { bonus: 1 }) - 1 / 6) < 1e-9, '+1: a 6 makes 7');
+  assert.ok(Math.abs(S.advanceOdds(4, { reroll: true }) - 0.75) < 1e-9, 're-roll a miss: 1 - (1/2)^2');
+  assert.equal(S.advanceOdds(6, { six: true }), 1, 'a roll it can change to a 6');
+  assert.equal(S.advanceMax({ bonus: 2 }), 8);
+  assert.equal(S.advanceMax(), 6);
+});
