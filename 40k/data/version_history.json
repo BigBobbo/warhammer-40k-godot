@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.157.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the Board's matchup card shows the shoot, fight and charge odds itself",
+      "changes": [
+        "Board: tap one of your units, then an enemy unit. The matchup card now shows the odds right there: avg kills, chance it is destroyed and avg damage for Shoot, Fight, and Shoot, charge and fight",
+        "The odds use the measured gap, line of sight, cover, the models that can see and the models left, as the Attack tab would",
+        "The whole-turn row gives the chance the charge lands, or says the target is too far to charge. The Fight row says when the two are not in combat yet",
+        "On a phone, the bar at the bottom of the screen repeats the headline numbers",
+        "The buttons are now Shooting / Fight / Shoot, charge and fight details →, for the weapons, the full spread of results and rules to switch on",
+        "Fix: from the Board, the charge distance is no longer rounded down (a 7.2\" gap needs an 8, not a 7)"
+      ]
+    },
+    {
       "version": "1.156.0",
       "date": "2026-11-30",
       "summary": "Combat Calc: see on the map what happened in each turn of the played-out game",
