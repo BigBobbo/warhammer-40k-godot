@@ -26,7 +26,7 @@ import { printSheetHtml } from './printsheet.mjs';
 import { armyTricks } from './adapter.mjs';
 import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
 import { roundLabel } from './eventview.mjs';
-import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
+import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, playStripHtml, playColumnHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
 import { initBrief, briefHtml } from './briefview.mjs';
@@ -788,6 +788,14 @@ function playPanesHtml() {
 // which steps are closed in table mode (the tracker only), and what the Play view says about it
 const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack', 'table'];
 
+// PROTOTYPE: how Play › Table shows the tracker (localStorage w40k_calc_proto_layout: 'a' strip, 'b' side by side, else today's)
+const protoLayout = () => { try { return localStorage.getItem('w40k_calc_proto_layout') ?? ''; } catch { return ''; } };
+function tableHtml() {
+  const L = protoLayout();
+  if (L === 'b' && wide()) return `<div class="play-split" id="play-split"><div class="ps-map"><div class="play-top" id="play-top">${playPanesHtml()}</div>${boardView()}</div><div class="ps-col">${playColumnHtml()}</div></div>`;
+  // A: the strip pinned to the bottom of the screen (it does not push the map down); B on a narrow screen: the same
+  return `<div class="play-top" id="play-top">${playPanesHtml()}</div>${boardView()}${L === 'a' || L === 'b' ? `<div class="strip-dock">${playStripHtml()}</div>` : ''}`;
+}
 function render() {
   const a = state.armies.A, b = state.armies.B;
   const ready = a && b;
@@ -812,7 +820,7 @@ function render() {
       <nav class="tabs" id="steps">${tabs}</nav>
     </div></header>
     ${sharedBanner()}
-    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? `<div class="play-top" id="play-top">${playPanesHtml()}</div>${boardView()}` : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
+    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? tableHtml() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
     <div id="resultbar"></div>
     <div id="sheet"></div>`;
   // Intel > By phase: the strip of phases is one row that scrolls sideways; keep the chosen phase in view
@@ -821,7 +829,7 @@ function render() {
   renderResultViews();
   renderSheet();
   if (state.view === 'board' || state.view === 'table') boardAfterRender();
-  if (state.view === 'mission' || (state.view === 'intel' && a && b)) missionAfterRender();
+  if (state.view === 'mission' || state.view === 'table' || (state.view === 'intel' && a && b)) missionAfterRender();
   syncWake();
 }
 

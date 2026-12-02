@@ -749,3 +749,34 @@ ol.plan-actions li.tap.on { background: var(--surface-2); box-shadow: inset 3px 
 /* Play: the Score | Table switch (the tracker, the live table on the map) */
 .play-top { margin: 10px 0 4px; }
 .play-panes { max-width: 360px; }
+
+/* ---- PROTOTYPE: the tracker on Play › Table */
+.play-strip { margin: 8px 0; padding: 8px 10px; position: sticky; top: calc(var(--top-h) + env(safe-area-inset-top)); z-index: 12; }
+.ps-top { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.ps-when { font-size: 14px; }
+.ps-side { display: flex; gap: 8px; align-items: baseline; padding: 2px 8px; border-radius: 8px; }
+.ps-side.now { background: var(--surface-2); outline: 1px solid var(--line); }
+.ps-vp b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.ps-cp { color: var(--text-muted); font-size: 13px; }
+.ps-acts { display: flex; gap: 6px; margin-left: auto; }
+.ps-score { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.ps-step { display: flex; gap: 4px; align-items: center; }
+.ps-step button { min-width: 38px; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-primary); font: inherit; }
+.ps-step b { min-width: 22px; text-align: center; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .ps-when { flex-basis: 100%; } .ps-acts { margin-left: 0; flex-basis: 100%; } .ps-acts .btn.primary { flex: 1; } }
+.play-split { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 0 16px; align-items: start; }
+.play-split .blay { display: block; }
+.play-split .blay > .col.map { position: static; }
+.play-split .ps-col { position: sticky; top: calc(var(--top-h) + 8px); max-height: calc(100dvh - var(--top-h) - 16px); overflow-y: auto; }
+.play-split .play-col .section { margin: 8px 0; }
+.play-split .play-col > .col { display: block; }
+.play-split .play-col .a-fc, .play-split .play-col .a-opts, .play-split .play-col .a-games { display: none; }
+/* PROTOTYPE A: the strip as a bar along the bottom of the screen */
+.strip-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; padding: 0 8px calc(6px + env(safe-area-inset-bottom)); pointer-events: none; }
+.strip-dock .play-strip { position: static; margin: 0 auto; max-width: 1200px; pointer-events: auto; box-shadow: 0 -6px 18px rgba(0,0,0,.18); }
+body:has(.strip-dock) main { padding-bottom: 150px; }
+body:has(.strip-dock) .board-dock { bottom: 120px; }
+/* PROTOTYPE B: the board's armies and cards stacked under the map in the left column; the map as large as fits */
+.play-split .tri { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "c c" "l r" "t t"; }
+.play-split .tri .board-wrap #board-svg { max-height: calc(100dvh - var(--top-h) - 70px); }
+.play-split .tri > .tri-l, .play-split .tri > .tri-r { position: static; max-height: none; }
