@@ -788,7 +788,75 @@ try {
     return { clip: layer?.getAttribute('clip-path'), n: +(g?.dataset.cells ?? 0), total: +(g?.dataset.total ?? 0), inside: rects.every(([x, y, w, h]) => x >= 0 && y >= 0 && x + w <= 44 + 1e-6 && y + h <= 60 + 1e-6), rects: rects.length };
   });
   check('shooting danger: squares the Orks can see and reach, on the board only (terrain leaves gaps)', dz.clip === 'url(#dz-board)' && dz.inside && dz.n > 0 && dz.n < dz.total && dz.rects > 0, JSON.stringify(dz));
-  check('…and the note says it follows line of sight', /can see from where it stands/.test(await page.textContent('#board-danger-note')));
+  check('…and the note says it follows line of sight after a move', /normal move .*then sees the square/.test(await page.textContent('#board-danger-note')));
+  // 1.160.0: shooting danger = move, then sight + range from where the unit got to (not sight from where it stands)
+  const dzMove = await page.evaluate(async () => {
+    const S = await import('/calc/sight.mjs');
+    const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+    const d = window.__calc.board();
+    const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
+    const B = d.units.filter(u => u.tk.startsWith('B:') && u.ranges.length);
+    const now = new Uint8Array(44 * 60), after = new Uint8Array(44 * 60);
+    let far = 0;
+    for (const u of B) {
+      const v = S.visibleCells(u, pieces), r = Math.max(...u.ranges);
+      const w = S.shotReachCells(u, pieces, { move: u.move, range: r });
+      for (let k = 0; k < now.length; k++) {
+        const x = Math.floor(k / 60) + 0.5, y = k % 60 + 0.5;
+        if (v.cells[k] && u.models.some(m => Math.hypot(u.x + m.dx - x, u.y + m.dy - y) - 1.5 <= r)) now[k] = 1;
+        if (w.cells[k]) after[k] = 1;
+      }
+      far = Math.max(far, u.move + r);
+    }
+    // a hatched square on the board that no Ork unit can see from where it stands: only a move opens it up
+    const rects = [...document.querySelectorAll('#board-svg [data-dz="shoot"] rect')].map(e => [+e.getAttribute('x'), +e.getAttribute('y'), +e.getAttribute('height')]);
+    const drawn = (k) => { const i = Math.floor(k / 60), j = k % 60; return rects.some(([x, y, h]) => x === i && j >= y && j < y + h); };
+    let opened = -1, drawnMatches = true;
+    for (let k = 0; k < after.length; k++) {
+      if (after[k] !== (drawn(k) ? 1 : 0)) drawnMatches = false;
+      if (opened < 0 && after[k] && !now[k]) opened = k;
+    }
+    return { units: B.map(u => `${u.tk} M${u.move} R${Math.max(...u.ranges)}`), seenFromWhereTheyStand: now.reduce((a, c) => a + c, 0), opened, at: opened >= 0 ? [Math.floor(opened / 60), opened % 60] : null, drawnMatches, n: after.reduce((a, c) => a + c, 0), far };
+  });
+  check('shooting danger counts where the Orks can move to: a square they cannot see from where they stand is hatched, and the map matches the move-then-shoot reach', dzMove.opened >= 0 && dzMove.drawnMatches && dzMove.n === dz.n, JSON.stringify(dzMove));
+  console.log(`  [danger] Orks: ${dzMove.units.join(', ')}; squares in range and seen from where they stand ${dzMove.seenFromWhereTheyStand}, after a move ${dzMove.n} of 2640`);
+  // the shooting overlay alone (charges off): the hatching stops at move + range and behind terrain
+  check('the Orks have no Assault weapons: no after-an-Advance hatching', (await page.locator('#board-svg [data-dz="shoot-advance"]').count()) === 0);
+  await page.tap('button[data-action="board-danger-kind"][data-k="charge"]');
+  check('charges off: only the shooting hatching is drawn', (await page.locator('#board-svg #danger-layer [data-dz^="charge"]').count()) === 0 && (await page.locator('#board-svg #danger-layer [data-dz="shoot"]').count()) === 1);
+  await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25b_board_danger_shooting.png') });
+  // 1.160.0: from the Space Wolves - their Assault weapons (Grey Hunters 24") after an Advance (M + 6") reach more
+  await page.tap('button[data-action="board-danger"][data-value="A"]');
+  const dzAdv = await page.evaluate(async () => {
+    const S = await import('/calc/sight.mjs');
+    const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+    const d = window.__calc.board();
+    const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
+    const A = d.units.filter(u => u.tk.startsWith('A:') && u.ranges.length);
+    const normal = new Uint8Array(2640), adv = new Uint8Array(2640);
+    for (const u of A) {
+      const v = S.shotReachCells(u, pieces, { move: u.move, range: Math.max(...u.ranges) });
+      for (let k = 0; k < 2640; k++) if (v.cells[k]) normal[k] = 1;
+    }
+    for (const u of A.filter(x => x.assaultRanges.length)) {
+      const v = S.shotReachCells(u, pieces, { move: u.move + 6, range: Math.max(...u.assaultRanges) });
+      for (let k = 0; k < 2640; k++) if (v.cells[k] && !normal[k]) adv[k] = 1;
+    }
+    const g = document.querySelector('#board-svg [data-dz="shoot-advance"]');
+    const rects = [...(g?.querySelectorAll('rect') ?? [])].map(e => [+e.getAttribute('x'), +e.getAttribute('y'), +e.getAttribute('height')]);
+    const drawn = (k) => { const i = Math.floor(k / 60), j = k % 60; return rects.some(([x, y, h]) => x === i && j >= y && j < y + h); };
+    let matches = true;
+    for (let k = 0; k < 2640; k++) if (adv[k] !== (drawn(k) ? 1 : 0)) matches = false;
+    return { units: A.map(u => `${u.tk} M${u.move} R${Math.max(...u.ranges)} A${u.assaultRanges.join('/') || '-'}`), expected: adv.reduce((a, c) => a + c, 0), drawn: +(g?.dataset.cells ?? 0), matches, note: document.getElementById('board-danger-note')?.textContent ?? '' };
+  });
+  console.log(`  [danger] Space Wolves: ${dzAdv.units.join(', ')}; ${dzAdv.drawn} more squares after an Advance`);
+  check('Space Wolves: squares only their Assault weapons reach after an Advance get their own hatching, matching M + 6" + Assault range', dzAdv.expected > 0 && dzAdv.drawn === dzAdv.expected && dzAdv.matches, JSON.stringify({ ...dzAdv, note: undefined }));
+  check('…and the note explains the Advance hatching', /Assault weapons after an Advance/.test(dzAdv.note), dzAdv.note);
+  await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25c_board_danger_advance.png') });
+  await page.tap('button[data-action="board-danger"][data-value="B"]');
+  await page.tap('button[data-action="board-danger-kind"][data-k="charge"]');
   check('Grey Hunters list the Ork units that threaten them next turn', /charge \d+%|🎯/.test(await page.textContent('#board-threats')), await page.textContent('#board-threats'));
   // 1.157.0: every section of the selected unit folds away (▾ / ▴), all shut at first; what the player opens stays open
   // (the other tests start with them open: FOLDS_OPEN below). Back to a first visit: no fold remembered.
@@ -3518,6 +3586,58 @@ Aggressor Squad (95 points)
     await hp.locator('#board-host').scrollIntoViewIfNeeded();
     await hp.screenshot({ path: join(SHOTS, 'calc_112_heat_map.png') });
     await hctx.close();
+  }
+
+  // --- 1.160.0: a unit's own Advance rules on the danger overlay and the heat map (Njal Stormcaller's Wind Walker:
+  // every gun has [ASSAULT], and it can change the Advance roll to a 6)
+  if (sec(20)) {
+    const actx = await browser.newContext({ ...devices['Pixel 7'] });
+    const ap = await actx.newPage();
+    const logs = [];
+    ap.on('pageerror', e => consoleErrors.push(`advance: ${e}`));
+    ap.on('console', m => { if (m.type() === 'error') consoleErrors.push(`advance: ${m.text()}`); else logs.push(m.text()); });
+    await ap.goto(`${BASE}/calc/`); await ap.waitForSelector('textarea[data-side="A"]');
+    const NJAL = 'Wind test (85 points)\n\nSpace Marines\nSpace Wolves\nStormlance Task Force (1 Detachment Points)\nTake and Hold\nStrike Force (2000 points)\n\nCharacters\n\nNjal Stormcaller (85 points)\n  • Warlord\n  • 1x Bolt Pistol\n';
+    await ap.fill('textarea[data-side="A"]', NJAL); await ap.tap('button[data-action="parse"][data-side="A"]');
+    await ap.fill('textarea[data-side="B"]', ORK_LIST); await ap.tap('button[data-action="parse"][data-side="B"]');
+    await ap.tap('button[data-action="view"][data-value="board"]');
+    await ap.waitForSelector('#board-svg');
+    await ap.locator('button[data-action="board-place"][data-side="A"]', { hasText: 'Njal' }).first().tap();
+    const nj = await ap.evaluate(() => window.__calc.board().units.find(u => u.tk.startsWith('A:')));
+    await ap.evaluate(([t]) => { const s = window.__calc.board().stepTokens; s[t] = { ...s[t], x: 22, y: 50 }; document.querySelector('button[data-action="board-zoom"][data-z="0"]')?.click(); }, [nj.tk]);
+    check('Njal Stormcaller: Wind Walker read as every gun after an Advance and a roll it can change to a 6', nj.advance?.shootAll === true && nj.advance?.six === true && JSON.stringify(nj.assaultRanges) === JSON.stringify(nj.ranges), JSON.stringify({ a: nj.advance, r: nj.ranges, ar: nj.assaultRanges }));
+    await ap.tap('button[data-action="board-danger"][data-value="A"]');
+    await ap.tap('button[data-action="board-danger-kind"][data-k="charge"]');
+    await ap.waitForSelector('#board-svg [data-dz="shoot-advance"]');
+    const adv = await ap.evaluate(async () => {
+      const S = await import('/calc/sight.mjs');
+      const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+      const d = window.__calc.board(), u = d.units.find(x => x.tk.startsWith('A:'));
+      const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
+      const n = S.shotReachCells(u, pieces, { move: u.move, range: Math.max(...u.ranges) }).cells;
+      const a = S.shotReachCells(u, pieces, { move: u.move + S.advanceMax(u.advance), range: Math.max(...u.assaultRanges) }).cells;
+      let exp = 0; for (let k = 0; k < a.length; k++) if (a[k] && !n[k]) exp++;
+      return { drawn: +document.querySelector('#board-svg [data-dz="shoot-advance"]').dataset.cells, exp, gun: Math.max(...u.ranges) };
+    });
+    check(`…its Advance hatching uses its longest gun (${adv.gun}") as if Assault: ${adv.drawn} more squares`, adv.drawn > 0 && adv.drawn === adv.exp, JSON.stringify(adv));
+    check('…and the board log names the rule', logs.some(l => /shooting danger from A: .*Njal Stormcaller \(Advance up to 6", \d+" any gun - Wind Walker/.test(l)), logs.filter(l => /shooting danger/.test(l)).join(' / '));
+    await ap.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    await ap.screenshot({ path: join(SHOTS, 'calc_25d_board_danger_wind_walker.png') });
+    // heat map: a square only an Advance gets it to - with a roll it can change to a 6, a sure thing
+    await ap.tap('#board-heat-chip');
+    await ap.waitForSelector('#heat-layer');
+    const ext = 0.5, ty = 50 - (7 + adv.gun + 3 + ext);
+    await ap.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'center' }));
+    const box = await ap.locator('#board-svg').boundingBox();
+    const vb = await ap.evaluate(() => { const v = document.getElementById('board-svg').viewBox.baseVal; return { x: v.x, y: v.y, w: v.width, h: v.height }; });
+    await ap.mouse.click(box.x + (22 - vb.x) / vb.w * box.width, box.y + (ty - vb.y) / vb.h * box.height);
+    await ap.waitForSelector('#heat-at');
+    const info = (await ap.textContent('#board-heat-info')).replace(/\s+/g, ' ');
+    check('🔥 heat map: a square past M + range lists Njal’s chance to Advance far enough and shoot (100%: a roll of 6)', /Njal Stormcaller Advance \+ shoot 100%/.test(info) && /chance to Advance far enough/.test(info), info);
+    await ap.locator('#board-host').scrollIntoViewIfNeeded();
+    await ap.screenshot({ path: join(SHOTS, 'calc_25e_heat_advance.png') });
+    await ap.locator('#board-heat-info').screenshot({ path: join(SHOTS, 'calc_25f_heat_advance_info.png') });
+    await actx.close();
   }
 
   // --- 1.117: my statistics from saved games
