@@ -207,3 +207,15 @@ test('shotReachCells: a vehicle goes round a wall, infantry go through it (13.06
   assert.equal(at(veh, 10.5, 16.5), 0, 'the vehicle cannot get round the wall in 6"');
   assert.ok(count(veh) < count(inf));
 });
+
+test('advanceOdds: the chance an Advance (D6) adds enough, with +1, a roll of 6 and a re-roll', () => {
+  assert.equal(S.advanceOdds(0), 1);
+  assert.ok(Math.abs(S.advanceOdds(3) - 4 / 6) < 1e-9, '3+ on a D6');
+  assert.ok(Math.abs(S.advanceOdds(2.2) - 4 / 6) < 1e-9, '2.2" needs a 3');
+  assert.equal(S.advanceOdds(7), 0, 'no D6 reaches 7');
+  assert.ok(Math.abs(S.advanceOdds(7, { bonus: 1 }) - 1 / 6) < 1e-9, '+1: a 6 makes 7');
+  assert.ok(Math.abs(S.advanceOdds(4, { reroll: true }) - 0.75) < 1e-9, 're-roll a miss: 1 - (1/2)^2');
+  assert.equal(S.advanceOdds(6, { six: true }), 1, 'a roll it can change to a 6');
+  assert.equal(S.advanceMax({ bonus: 2 }), 8);
+  assert.equal(S.advanceMax(), 6);
+});

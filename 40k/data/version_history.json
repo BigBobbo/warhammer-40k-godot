@@ -2,7 +2,7 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.163.0",
+      "version": "1.168.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: the live table is part of Play, next to the score",
       "changes": [
@@ -14,7 +14,7 @@
       ]
     },
     {
-      "version": "1.162.0",
+      "version": "1.167.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: the top bar follows a game step by step; Intel and Attack are tools you open over any step",
       "changes": [
@@ -26,7 +26,7 @@
       ]
     },
     {
-      "version": "1.161.0",
+      "version": "1.166.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: a Game step first (saved games, new game), and the forecast on a Mission tab of its own",
       "changes": [
@@ -39,17 +39,43 @@
       ]
     },
     {
-      "version": "1.160.1",
+      "version": "1.165.0",
       "date": "2026-12-02",
-      "summary": "Combat Calc: the ⚠ Danger shooting overlay now shows where enemy units can shoot after they move",
+      "summary": "Combat Calc: doctrines, stratagem combinations and a tidier Rules & stratagems panel on the Board",
       "changes": [
-        "Danger → Shooting: a square is hatched when an enemy unit can make a normal move (its M) to somewhere it can see the square with it in range of its longest gun",
-        "Units hidden behind terrain no longer look harmless: stepping out of cover, or into a ruin, to shoot is counted",
-        "Vehicles and monsters are measured going round walls they cannot cross"
+        "Rules & stratagems: combat doctrines (e.g. Assault doctrine active) can be switched on from the Board, so the stratagems and abilities that need them apply",
+        "💡 With several attackers, the hint also tries a different stratagem on each unit together. It suggests them together when that beats the best single one, e.g. Together: A on X + B on Y (2CP), with Use all",
+        "Rules & stratagems: each phase folds away, and the first one starts open. A folded phase says how many are on",
+        "With several attackers, the card's title uses short unit names",
+        "Fix: a stratagem adding exactly 5 points to the chance the target is destroyed now counts as worth a mention"
       ]
     },
     {
-      "version": "1.160.0",
+      "version": "1.164.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: rules, stratagems and the best stratagem on the Board's matchup card",
+      "changes": [
+        "Board matchup card: ⚙ Rules & stratagems lists, for shooting and for the fight, each attacking unit's stratagems, its abilities and the situations they depend on (stood still, plunging fire, on an objective, target battle-shocked…)",
+        "It also lists the target's own rules and stratagems (e.g. a 4++ or Command Re-roll on its saves)",
+        "Tap to switch any of them on or off: the odds update at once. This applies to this matchup only, and Details → takes it to the Attack tab",
+        "💡 Under the odds: the stratagem that adds most to this attack, e.g. destroyed 12% → 31%, with a Use button. Or it says none would change much",
+        "One stratagem per unit in a phase, and each stratagem once a phase (15.01), as on the Attack tab"
+      ]
+    },
+    {
+      "version": "1.163.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: several of your units can attack one target on the Board",
+      "changes": [
+        "Board matchup card: tap ＋ Add attacker, then another of your units. The odds become everything those units do together: All shoot, All fight, and Shoot, 1 charges",
+        "Each added unit shows its own gap and line of sight, and ✕ takes it out again. The phone bar shows +1, +2…",
+        "Shoot, charge and fight: they all shoot, then one unit charges. By default it is the melee unit closest to the target; the chips pick another",
+        "Benefit of cover is worked out for each attacking unit, since the target can be in cover from one and in the open to another",
+        "🔫 Weapons lists each unit's weapons with − / +. Details → opens the Attack tab with all the units attacking that target"
+      ]
+    },
+    {
+      "version": "1.162.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: set how many of each weapon fire on the Board, with a hint when a weapon may be out of range",
       "changes": [
@@ -59,7 +85,7 @@
       ]
     },
     {
-      "version": "1.159.0",
+      "version": "1.161.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: the Board's matchup card shows the shoot, fight and charge odds itself",
       "changes": [
@@ -69,6 +95,29 @@
         "On a phone, the bar at the bottom of the screen repeats the headline numbers",
         "The buttons are now Shooting / Fight / Shoot, charge and fight details →, for the weapons, the full spread of results and rules to switch on",
         "Fix: from the Board, the charge distance is no longer rounded down (a 7.2\" gap needs an 8, not a 7)"
+      ]
+    },
+    {
+      "version": "1.160.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the ⚠ Danger shooting overlay shows where enemy units can shoot after they move or Advance",
+      "changes": [
+        "Danger → Shooting: a square is hatched when an enemy unit can make a normal move (its M, round walls it cannot cross) to somewhere it can see the square with it in range of its longest gun",
+        "Units hidden behind terrain no longer look harmless: stepping out of cover, or into a ruin, to shoot is counted",
+        "Squares a unit can only hit with its Assault weapons after Advancing (M + D6, counted at 6\") get a sparser hatching the other way",
+        "Each unit's own rules count: every gun after an Advance (e.g. ranged attacks have [ASSAULT]), +1 to Advance rolls (including a leader's), re-rolls and rolls it can change to a 6",
+        "🔥 Heat map: each unit's chance to Advance far enough to shoot a square; tap a square to see it",
+        "Stratagems, one-turn effects, auras and conditional rules (doctrines, riled up) are not counted"
+      ]
+    },
+    {
+      "version": "1.159.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: show how far each unit moved this turn on the Board",
+      "changes": [
+        "Board: a new ⋯ Moves toggle under the map draws a dotted line from where each unit started the turn to where it is now, labelled with the inches it moved",
+        "The distance is the furthest any model of the unit went; the line turns red (e.g. 8.0\" > 6\") when that is more than the unit's Move",
+        "Your choice is remembered; the toggle shows on turn steps (the Deploy step has nothing to measure from)"
       ]
     },
     {

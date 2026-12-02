@@ -126,6 +126,8 @@ try {
   const consoleErrors = [];
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', e => consoleErrors.push(String(e)));
+  const hintLogs = [];   // the app's own account of the stratagem hints (what it tried, what it found)
+  page.on('console', m => { if (/board stratagem hints/.test(m.text())) hintLogs.push(m.text()); });
 
   let toScreen, targetValue;
   if (MAIN) {
@@ -821,7 +823,7 @@ try {
   });
   check('shooting danger: squares the Orks can see and reach, on the board only (terrain leaves gaps)', dz.clip === 'url(#dz-board)' && dz.inside && dz.n > 0 && dz.n < dz.total && dz.rects > 0, JSON.stringify(dz));
   check('…and the note says it follows line of sight after a move', /normal move .*then sees the square/.test(await page.textContent('#board-danger-note')));
-  // 1.157.1: shooting danger = move, then sight + range from where the unit got to (not sight from where it stands)
+  // 1.160.0: shooting danger = move, then sight + range from where the unit got to (not sight from where it stands)
   const dzMove = await page.evaluate(async () => {
     const S = await import('/calc/sight.mjs');
     const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
@@ -853,10 +855,41 @@ try {
   check('shooting danger counts where the Orks can move to: a square they cannot see from where they stand is hatched, and the map matches the move-then-shoot reach', dzMove.opened >= 0 && dzMove.drawnMatches && dzMove.n === dz.n, JSON.stringify(dzMove));
   console.log(`  [danger] Orks: ${dzMove.units.join(', ')}; squares in range and seen from where they stand ${dzMove.seenFromWhereTheyStand}, after a move ${dzMove.n} of 2640`);
   // the shooting overlay alone (charges off): the hatching stops at move + range and behind terrain
+  check('the Orks have no Assault weapons: no after-an-Advance hatching', (await page.locator('#board-svg [data-dz="shoot-advance"]').count()) === 0);
   await page.tap('button[data-action="board-danger-kind"][data-k="charge"]');
   check('charges off: only the shooting hatching is drawn', (await page.locator('#board-svg #danger-layer [data-dz^="charge"]').count()) === 0 && (await page.locator('#board-svg #danger-layer [data-dz="shoot"]').count()) === 1);
   await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: join(SHOTS, 'calc_25b_board_danger_shooting.png') });
+  // 1.160.0: from the Space Wolves - their Assault weapons (Grey Hunters 24") after an Advance (M + 6") reach more
+  await page.tap('button[data-action="board-danger"][data-value="A"]');
+  const dzAdv = await page.evaluate(async () => {
+    const S = await import('/calc/sight.mjs');
+    const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+    const d = window.__calc.board();
+    const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
+    const A = d.units.filter(u => u.tk.startsWith('A:') && u.ranges.length);
+    const normal = new Uint8Array(2640), adv = new Uint8Array(2640);
+    for (const u of A) {
+      const v = S.shotReachCells(u, pieces, { move: u.move, range: Math.max(...u.ranges) });
+      for (let k = 0; k < 2640; k++) if (v.cells[k]) normal[k] = 1;
+    }
+    for (const u of A.filter(x => x.assaultRanges.length)) {
+      const v = S.shotReachCells(u, pieces, { move: u.move + 6, range: Math.max(...u.assaultRanges) });
+      for (let k = 0; k < 2640; k++) if (v.cells[k] && !normal[k]) adv[k] = 1;
+    }
+    const g = document.querySelector('#board-svg [data-dz="shoot-advance"]');
+    const rects = [...(g?.querySelectorAll('rect') ?? [])].map(e => [+e.getAttribute('x'), +e.getAttribute('y'), +e.getAttribute('height')]);
+    const drawn = (k) => { const i = Math.floor(k / 60), j = k % 60; return rects.some(([x, y, h]) => x === i && j >= y && j < y + h); };
+    let matches = true;
+    for (let k = 0; k < 2640; k++) if (adv[k] !== (drawn(k) ? 1 : 0)) matches = false;
+    return { units: A.map(u => `${u.tk} M${u.move} R${Math.max(...u.ranges)} A${u.assaultRanges.join('/') || '-'}`), expected: adv.reduce((a, c) => a + c, 0), drawn: +(g?.dataset.cells ?? 0), matches, note: document.getElementById('board-danger-note')?.textContent ?? '' };
+  });
+  console.log(`  [danger] Space Wolves: ${dzAdv.units.join(', ')}; ${dzAdv.drawn} more squares after an Advance`);
+  check('Space Wolves: squares only their Assault weapons reach after an Advance get their own hatching, matching M + 6" + Assault range', dzAdv.expected > 0 && dzAdv.drawn === dzAdv.expected && dzAdv.matches, JSON.stringify({ ...dzAdv, note: undefined }));
+  check('…and the note explains the Advance hatching', /Assault weapons after an Advance/.test(dzAdv.note), dzAdv.note);
+  await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25c_board_danger_advance.png') });
+  await page.tap('button[data-action="board-danger"][data-value="B"]');
   await page.tap('button[data-action="board-danger-kind"][data-k="charge"]');
   check('Grey Hunters list the Ork units that threaten them next turn', /charge \d+%|🎯/.test(await page.textContent('#board-threats')), await page.textContent('#board-threats'));
   // 1.157.0: every section of the selected unit folds away (▾ / ▴), all shut at first; what the player opens stays open
@@ -914,6 +947,44 @@ try {
   wr = await wrows();
   const outRow2 = wr.find(r => r.id === outRow.id);
   check('− on the Board takes one weapon away, marks it set by hand, and the odds are worked out again', outRow2.count === outRow.count - 1 && /set by hand/.test(outRow2.text) && (await page.locator('#board-weapons button[data-action="board-wauto"]').count()) === 1, JSON.stringify({ outRow, outRow2, killsBefore }));
+  // Rules & stratagems on the matchup card: situation, abilities, stratagems and the target's rules per phase
+  await page.tap('#board-pair button[data-action="board-rules"]');
+  await page.waitForSelector('#board-rules .board-rules-phase[data-phase="shooting"]');
+  const stat = page.locator('#board-rules .board-rules-phase[data-phase="shooting"] button[data-action="board-sit"][data-key="stationary"]').first();
+  check('Rules & stratagems lists the shooting situation (Remained stationary) for the attacker', (await stat.count()) === 1 && (await stat.getAttribute('aria-pressed')) === 'false');
+  await stat.tap();
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  check('…tapping it switches it on for this matchup', (await page.getAttribute('#board-rules .board-rules-phase[data-phase="shooting"] button[data-action="board-sit"][data-key="stationary"]', 'aria-pressed')) === 'true');
+  const stratBtn = page.locator('#board-rules .board-rules-phase[data-phase="shooting"] [data-rules-atk] button[data-action="board-rule"]', { hasText: 'CP' }).first();
+  const stratId = (await stratBtn.count()) ? await stratBtn.getAttribute('data-id') : null;
+  if (stratId) {
+    await stratBtn.tap();
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    check('…a stratagem chip switches the stratagem on, and the card says so', (await page.getAttribute(`#board-rules button[data-action="board-rule"][data-id="${stratId}"]`, 'aria-pressed')) === 'true' && /stratagems? on/.test(await page.textContent('#board-rules-btn')));
+  }
+  await page.waitForSelector('#board-strat-hint[data-state="done"]', { timeout: 60000 });
+  const hint = (await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ').trim();
+  console.log(`  (stratagem hint on the card: ${hint})`);
+  check('the card says which stratagem would help most, or that none would change much', /💡/.test(hint) && (/CP\)/.test(hint) || /None of your stratagems/.test(hint)), hint);
+  await page.evaluate(() => document.querySelector('[data-odds-host]').scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25f_board_odds_hint.png') });
+  // the second phase starts folded; it opens on a tap, and a doctrine is a situation chip there
+  const fightPh = '#board-rules .board-rules-phase[data-phase="fight"]';
+  check('the Fight phase of Rules & stratagems starts folded', (await page.getAttribute(fightPh, 'data-open')) === '0');
+  await page.tap(`${fightPh} button[data-action="board-rules-phase"]`);
+  await page.waitForSelector(`${fightPh}[data-open="1"]`);
+  const doc = page.locator(`${fightPh} button[data-action="board-sit"][data-key^="doctrine:"]`).first();
+  if (await doc.count()) {
+    await doc.tap();
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    const dk = await doc.getAttribute('data-key');
+    check('a combat doctrine can be switched on from the Board (the stratagems that need it then apply)', (await page.getAttribute(`${fightPh} button[data-key="${dk}"]`, 'aria-pressed')) === 'true', dk);
+    await page.tap(`${fightPh} button[data-key="${dk}"]`);
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  }
+  await page.locator('#board-rules').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_25e_board_rules.png') });
+  await page.tap(`${fightPh} button[data-action="board-rules-phase"]`);
   // Shooting details -> the Attack tab fires the same count, and its 12" weapons say no model reaches
   await page.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
   await page.waitForSelector(`[data-attacker] .weapon[data-row="${outRow.id}"]`);
@@ -921,12 +992,18 @@ try {
   const atk12 = await page.$$eval('[data-attacker] .weapon[data-row]', els => els.filter(el => /^\s*12"/.test(el.querySelector('.wstats')?.textContent ?? '')).map(el => ({ val: el.querySelector('.val')?.textContent, text: el.textContent.replace(/\s+/g, ' ') })));
   check('Shooting details → the Attack tab fires the count set on the Board, and its 12" weapons say no model sees the target within 12"', atkRow.startsWith(`${outRow.count - 1}/`) && atk12.length >= 1 && atk12.every(r => /0\/\d+ models? see the target within 12"/.test(r.text)), JSON.stringify({ atkRow, atk12 }));
   await page.screenshot({ path: join(SHOTS, 'calc_25d_attack_from_board_weapons.png') });
+  const atkE = await page.evaluate(([u]) => { const e = window.__calc.state.setups['A:shooting'].attackers.find(x => x.unitKey === u); return { mods: e.mods, ro: e.ruleOverrides ?? {} }; }, [bGh.tk.split(':')[1]]);
+  check('…and takes the situation and stratagem set on the Board with it', atkE.mods.stationary === true && (!stratId || atkE.ro[stratId] === true), JSON.stringify({ atkE, stratId }));
+  // back as it was for the rest of the run: through the Attack tab's own chips
+  await page.tap('[data-attacker] button[data-action="amod-toggle"][data-key="stationary"]');
+  if (stratId) await page.tap(`[data-attacker] button[data-action="arule"][data-id="${stratId}"]`);
   await page.tap('[data-attacker] button[data-action="count-auto"]').catch(() => {});
   await page.tap('button[data-action="view"][data-value="board"]');
   await page.waitForSelector('#board-svg');
   await pairUp();
   await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
   await page.tap('#board-pair button[data-action="board-weapons"]');
+  await page.tap('#board-pair button[data-action="board-rules"]');
   await page.tap('button[data-action="board-attack"][data-phase="chain"]');
   await page.waitForSelector('#chain-total', { timeout: 60000 });
   await page.waitForFunction(() => window.__calc.state.chainResult && !window.__calc.state.chainBusy, null, { timeout: 60000 });
@@ -951,6 +1028,108 @@ try {
   await page.tap('.sheet button[data-action="close-sheet"]');
   await page.tap('button[data-action="view"][data-value="board"]');
   await page.waitForSelector('#board-svg');
+  // several attackers into one target: ＋ Add attacker, then tap another of your units
+  {
+    const before = new Set((await tokens()).map(t => t.tk));
+    const placeBtn = page.locator('button[data-action="board-place"][data-side="A"]').first();
+    const xName = (await placeBtn.textContent()).replace(/[＋+].*$/, '').replace(/\s+/g, ' ').trim();
+    await placeBtn.tap();
+    const xTk = (await tokens()).find(t => !before.has(t.tk) && t.tk.startsWith('A:')).tk;
+    await placeAt(xTk, 32, 27);
+    await pairUp();
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    const k1 = Number(await page.getAttribute('#board-odds-shoot', 'data-kills'));
+    await page.tap('#board-pair button[data-action="board-add-attacker"]');
+    check('＋ Add attacker asks for another of your units', /Tap another of your units/.test(await page.textContent('#board-adding')));
+    await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    const xt = (await tokens()).find(t => t.tk === xTk), xq = await toScreen(xt.x, xt.y);
+    await page.mouse.click(xq.x, xq.y);
+    await page.waitForSelector('#board-extras [data-extra]', { timeout: 5000 }).catch(async () => console.log('  debug: add attacker tap', JSON.stringify({ xTk, xt, gh: (await tokens()).find(t => t.tk === bGh.tk), b: await page.evaluate(() => { const b = window.__calc.board(); return { sel: b.sel, sel2: b.sel2, selMore: b.selMore }; }) })));
+    await page.waitForSelector('#board-extras [data-extra]');
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    const multi = await page.evaluate(() => ({ title: document.querySelector('#board-pair-fold > summary').textContent, b: window.__calc.board(), shoot: document.getElementById('board-odds-shoot')?.textContent ?? '', kills: Number(document.getElementById('board-odds-shoot')?.dataset.kills ?? NaN), dock: document.getElementById('dock-gap')?.textContent ?? '' }));
+    check('the matchup card is now both units into the target, the odds are the two together, and the dock says +1',
+      multi.title.includes('Grey Hunters') && multi.title.includes(' + ') && multi.b.sel === bGh.tk && multi.b.sel2 === mnTk && /All shoot/.test(multi.shoot) && multi.kills >= k1 * 0.9 && /\+1/.test(multi.dock), JSON.stringify({ title: multi.title, xName, k1, kills: multi.kills, shoot: multi.shoot, dock: multi.dock }));
+    // the charge: by default the melee unit closest to the target; the chips pick another
+    const xGap = (await tokens()).length && await page.evaluate(([x]) => document.querySelector(`#board-extras [data-extra="${x}"]`)?.textContent ?? '', [xTk]);
+    const chg = await page.evaluate(() => ({ on: document.querySelector('#board-charger .chip.on')?.textContent ?? '', n: document.querySelectorAll('#board-charger .chip').length, charge: document.getElementById('board-odds-charge')?.textContent ?? '' }));
+    const xg = parseFloat((xGap.match(/([\d.]+)"/) ?? [])[1]);
+    if (chg.n > 1) check('with two melee units the closer one charges by default (the chips pick another)', xg < chainGap ? chg.on.includes(`${xg.toFixed(1)}"`) && (xg <= 12 ? /charge lands/.test(chg.charge) : true) : true, JSON.stringify({ chg, xg, chainGap }));
+    await page.waitForSelector('#board-strat-hint[data-state="done"]', { timeout: 90000 });
+    const mh = (await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ').trim();
+    console.log(`  (stratagem hint, two attackers: ${mh})`);
+    await page.evaluate(() => document.getElementById('board-pair').scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: join(SHOTS, 'calc_26b_board_two_attackers.png') });
+    // Shooting details -> the Attack tab has both units attacking that target, and the same combined odds
+    await page.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
+    await page.waitForSelector('select[data-input="target"]');
+    await page.waitForFunction(() => window.__calc.state.result && !window.__calc.state.busy, null, { timeout: 60000 });
+    const at = await page.evaluate(() => { const st = window.__calc.state.setups['A:shooting']; return { t: st.targetKey, a: st.attackers.map(e => e.unitKey), k: window.__calc.state.result.meanKills }; });
+    check('Shooting details → both units attack that target on the Attack tab, with the same combined odds',
+      at.t === mnTk.split(':')[1] && at.a.length === 2 && at.a.includes(bGh.tk.split(':')[1]) && at.a.includes(xTk.split(':')[1]) && Math.abs(at.k - multi.kills) <= 0.15 * Math.max(1, at.k) + 0.2, JSON.stringify({ at, board: multi.kills }));
+    await page.tap('button[data-action="view"][data-value="board"]');
+    await page.waitForSelector('#board-svg');
+    // a stratagem on each unit together: "Use all" (when together beats the best one alone) - against the 21 Boyz,
+    // where two stratagems are worth more than one (tap the Boyz: same two attackers, new target)
+    await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    { const bt = (await tokens()).find(t => t.tk === bBoyz.tk), bq = await toScreen(bt.x, bt.y); await page.mouse.click(bq.x, bq.y); }
+    await page.waitForSelector('#board-extras [data-extra]');
+    await page.waitForSelector('#board-strat-hint[data-state="done"]', { timeout: 90000 });
+    console.log(`  (two attackers into the Boyz: ${(await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ').trim()} | app log: ${hintLogs.at(-1) ?? 'none'})`);
+    const combo = page.locator('#board-strat-hint button[data-action="board-rule-combo"]').first();
+    if (await combo.count()) {
+      const pairs = JSON.parse(await combo.getAttribute('data-pairs'));
+      await combo.tap();
+      await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+      const st = await page.evaluate((pp) => pp.map(([a, id]) => ({ a, id, on: Object.entries(window.__calc.state.boardCounts).some(([k, v]) => k.includes(`:${a}>`) && v.rules?.[id] === true) })), pairs);
+      check('“Use all” switches on a stratagem on each unit together', pairs.length > 1 && st.every(x => x.on), JSON.stringify(st));
+      await page.evaluate(() => document.getElementById('board-pair').scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: join(SHOTS, 'calc_26c_board_combo_used.png') });
+      // (clean-up for the rest of the run: the matchup's stratagems off again)
+      await page.evaluate((pp) => { for (const [k, v] of Object.entries(window.__calc.state.boardCounts)) for (const [a, id] of pp) if (k.includes(`:${a}>`) && v.rules) delete v.rules[id]; }, pairs);
+    } else {
+      check('two attackers: the stratagem hint is worked out for the attack together', /💡/.test(mh), mh);
+      // these armies never make a combination worth it: feed one in (real stratagems of each unit, made-up odds) to
+      // check how it reads and that "Use all" really switches both on (the toggling is the real path)
+      await page.tap('#board-pair button[data-action="board-rules"]');
+      await page.waitForSelector('#board-rules [data-rules-atk]');
+      // (the Terminator Assault Squad has no guns: the combination is in the fight)
+      if ((await page.getAttribute('#board-rules .board-rules-phase[data-phase="fight"]', 'data-open')) === '0') await page.tap('#board-rules .board-rules-phase[data-phase="fight"] button[data-action="board-rules-phase"]');
+      await page.waitForSelector('#board-rules .board-rules-phase[data-phase="fight"][data-open="1"]');
+      const picks = await page.$$eval('#board-rules .board-rules-phase[data-phase="fight"] [data-rules-atk]', (els) => {
+        const used = new Set(), out = [];
+        for (const el of els) {
+          // (one stratagem, once: its options "…:alt1" are the same stratagem)
+          const sk = (x) => x.dataset.id.replace(/:alt\d+$/, '');
+          const b = [...el.querySelectorAll('button[data-action="board-rule"]')].find(x => /CP/.test(x.textContent) && !used.has(sk(x)) && x.getAttribute('aria-pressed') === 'false');
+          if (b) { used.add(sk(b)); out.push({ attacker: el.dataset.rulesAtk, id: b.dataset.id, name: b.textContent.split('·').pop().trim(), unit: el.textContent.trim().split('\n')[0] }); }
+        }
+        return out;
+      });
+      if (picks.length > 1) {
+        await page.evaluate((pk) => window.__calc.board().showHints([{ phase: 'fight', combo: pk.map(p => ({ ...p, cp: 1 })), cp: pk.length, score: 30, base: { pWipe: 0.1, meanWounds: 2 }, with: { pWipe: 0.4, meanWounds: 5 } }]), picks);
+        const line = (await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ');
+        check('a combination reads "Together: A on X + B on Y (2CP)" with Use all', /Together:/.test(line) && / \+ /.test(line) && /\(2CP\)/.test(line), line);
+        await page.evaluate(() => document.getElementById('board-pair').scrollIntoView({ block: 'start' }));
+        await page.screenshot({ path: join(SHOTS, 'calc_26c_board_combo_hint.png') });
+        await page.tap('#board-strat-hint button[data-action="board-rule-combo"]');
+        await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+        const on = await page.$$eval('#board-rules button[data-action="board-rule"][aria-pressed="true"]', els => els.map(e => e.dataset.id));
+        check('“Use all” switches the stratagem on for each unit (Rules & stratagems shows both on)', picks.every(p => on.includes(p.id)), JSON.stringify({ picks: picks.map(p => p.id), on }));
+        await page.evaluate((pp) => { for (const [k, v] of Object.entries(window.__calc.state.boardCounts)) for (const p of pp) if (k.includes(`:${p.attacker}>`) && v.rules) delete v.rules[p.id]; }, picks);
+      } else check('two attackers: no two different stratagems to combine', true);
+      await page.tap('#board-pair button[data-action="board-rules"]');
+    }
+    await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    { const mt = (await tokens()).find(t => t.tk === mnTk), mq = await toScreen(mt.x, mt.y); await page.mouse.click(mq.x, mq.y); }
+    await page.waitForSelector('#board-extras [data-extra]');
+    await page.tap('#board-pair button[data-action="board-extra-remove"]');
+    check('✕ takes the added unit out of the attack again', (await page.locator('#board-extras [data-extra]').count()) === 0 && !(await page.textContent('#board-pair-fold > summary')).includes(' + '));
+    // off the board again, so the rest of the run sees the board as it was
+    await page.evaluate(([t]) => { const p = window.__calc.board().plan; delete p.steps[p.cur].tokens[t]; }, [xTk]);
+    await page.tap('button[data-action="view"][data-value="board"]');
+    await page.waitForSelector('#board-svg');
+  }
 
   // --- Mission tab: forecast for both players, objective plan, secondary card sheet, in-game tracker
   await page.tap('button[data-action="view"][data-value="setup"]');
@@ -3228,26 +3407,40 @@ Aggressor Squad (95 points)
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="move"]').tap();
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="r24"]').tap();
     const m0 = await ringAt('move');
+    // move trails (1.159.0): a dotted line from where the unit started the turn, with the inches moved
+    const trail = (k) => rp.evaluate((kk) => { const g = document.querySelector(`#board-svg [data-trail="${kk}"]`); return g ? { dist: +g.dataset.dist, over: g.dataset.over, text: g.textContent, dashed: !!g.querySelector('line[stroke-dasharray]') } : null; }, k);
+    check('"⋯ Moves" toggle is under the map on a turn step, off by default', (await rp.locator('#board-trails-chip').count()) === 1 && (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'false');
+    await rp.locator('#board-trails-chip').tap();
+    check('"⋯ Moves" on: pressed, and no line yet for a unit that has not moved', (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'true' && (await trail(gh.tk)) === null);
     // drag it 5" forward, and again 3" (two drops in the same turn)
     await drag(gh, 5);
     const g1 = await rTok(gh.tk);
+    { const t1 = await trail(gh.tk); check('after a 5" move: a dotted line labelled ~5" in the side colour (within Move)', t1 && t1.dashed && Math.abs(t1.dist - 5) < 0.6 && t1.over === '0' && /^5\.\d"$/.test(t1.text.trim()), JSON.stringify(t1)); }
     await drag(g1, 3);
     const g2 = await rTok(gh.tk), m2 = await ringAt('move'), r2 = await ringAt('r24');
     check('dragging the unit in Turn 1 moves it (~8" in two drags)', Math.abs(g2.y - gh.y - 8) < 0.6, `${gh.y} -> ${g2.y}`);
     check('the Move ring stays where the unit ended the Deploy step (it does not follow the drop)', m0 && m2 && m2.from === 'start' && Math.abs(m2.x - m0.x) < 0.01 && Math.abs(m2.y - m0.y) < 0.01, JSON.stringify({ m0, m2 }));
     check('a weapon range ring follows the unit (shooting is after the move)', r2 && r2.from === 'here' && Math.abs(r2.y - m2.y - (g2.y - gh.y)) < 0.05, JSON.stringify({ r2, m2 }));
     check('the start of the turn is outlined (dashed) once the unit has moved', (await rp.locator(`#board-svg [data-start="${gh.tk}"]`).count()) === 1);
+    { const t2 = await trail(gh.tk); check('after a second drag: the line still runs from the turn start, ~8" and flagged red past its Move', t2 && Math.abs(t2.dist - 8) < 0.6 && t2.over === '1' && /^8\.\d" > \d+"$/.test(t2.text.trim()), JSON.stringify(t2)); }
+    await rp.locator('#board-host').scrollIntoViewIfNeeded();
+    await rp.screenshot({ path: join(SHOTS, 'calc_159_move_trails.png') });
+    await rp.locator('#board-trails-chip').tap();
+    check('"⋯ Moves" off: the lines are gone', (await rp.locator('#board-svg #board-trails').count()) === 0);
+    await rp.locator('#board-trails-chip').tap();
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="r24"]').tap();
     await rp.locator('#board-host').scrollIntoViewIfNeeded();
     await rp.screenshot({ path: join(SHOTS, 'calc_125_move_ring_pinned.png') });
     // Turn 2: the Move ring starts from where it ended Turn 1
     await rp.tap('button[data-action="board-step-add"]');
     const m3 = await ringAt('move');
+    check('Turn 2: a new turn starts with no move lines (the toggle stays on)', (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'true' && (await trail(gh.tk)) === null);
     check('Turn 2: the Move ring is measured from where the unit ended Turn 1', m3 && Math.abs(m3.y - m0.y - (g2.y - gh.y)) < 0.05 && (await rp.locator(`#board-svg [data-start="${gh.tk}"]`).count()) === 0, JSON.stringify({ m0, m3 }));
     // Deploy: no previous turn, the ring is around the unit
     await rp.tap('button[data-action="board-step"][data-i="0"]');
     { const s1 = await rScreen(gh.x, gh.y); await rp.mouse.click(s1.x, s1.y); } // a new step clears the selection
     const md = await ringAt('move');
+    check('Deploy step: no "⋯ Moves" toggle (nothing to measure from)', (await rp.locator('#board-trails-chip').count()) === 0);
     check('Deploy step: the Move ring is around the unit where it stands', md && md.from === 'here' && Math.abs(md.y - m0.y) < 0.01, JSON.stringify(md));
     await rctx.close();
   }
@@ -3640,6 +3833,58 @@ Aggressor Squad (95 points)
     await hp.locator('#board-host').scrollIntoViewIfNeeded();
     await hp.screenshot({ path: join(SHOTS, 'calc_112_heat_map.png') });
     await hctx.close();
+  }
+
+  // --- 1.160.0: a unit's own Advance rules on the danger overlay and the heat map (Njal Stormcaller's Wind Walker:
+  // every gun has [ASSAULT], and it can change the Advance roll to a 6)
+  if (sec(20)) {
+    const actx = await browser.newContext({ ...devices['Pixel 7'] });
+    const ap = await actx.newPage();
+    const logs = [];
+    ap.on('pageerror', e => consoleErrors.push(`advance: ${e}`));
+    ap.on('console', m => { if (m.type() === 'error') consoleErrors.push(`advance: ${m.text()}`); else logs.push(m.text()); });
+    await ap.goto(`${BASE}/calc/`); await ap.waitForSelector('textarea[data-side="A"]');
+    const NJAL = 'Wind test (85 points)\n\nSpace Marines\nSpace Wolves\nStormlance Task Force (1 Detachment Points)\nTake and Hold\nStrike Force (2000 points)\n\nCharacters\n\nNjal Stormcaller (85 points)\n  • Warlord\n  • 1x Bolt Pistol\n';
+    await ap.fill('textarea[data-side="A"]', NJAL); await ap.tap('button[data-action="parse"][data-side="A"]');
+    await ap.fill('textarea[data-side="B"]', ORK_LIST); await ap.tap('button[data-action="parse"][data-side="B"]');
+    await ap.tap('button[data-action="view"][data-value="board"]');
+    await ap.waitForSelector('#board-svg');
+    await ap.locator('button[data-action="board-place"][data-side="A"]', { hasText: 'Njal' }).first().tap();
+    const nj = await ap.evaluate(() => window.__calc.board().units.find(u => u.tk.startsWith('A:')));
+    await ap.evaluate(([t]) => { const s = window.__calc.board().stepTokens; s[t] = { ...s[t], x: 22, y: 50 }; document.querySelector('button[data-action="board-zoom"][data-z="0"]')?.click(); }, [nj.tk]);
+    check('Njal Stormcaller: Wind Walker read as every gun after an Advance and a roll it can change to a 6', nj.advance?.shootAll === true && nj.advance?.six === true && JSON.stringify(nj.assaultRanges) === JSON.stringify(nj.ranges), JSON.stringify({ a: nj.advance, r: nj.ranges, ar: nj.assaultRanges }));
+    await ap.tap('button[data-action="board-danger"][data-value="A"]');
+    await ap.tap('button[data-action="board-danger-kind"][data-k="charge"]');
+    await ap.waitForSelector('#board-svg [data-dz="shoot-advance"]');
+    const adv = await ap.evaluate(async () => {
+      const S = await import('/calc/sight.mjs');
+      const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+      const d = window.__calc.board(), u = d.units.find(x => x.tk.startsWith('A:'));
+      const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
+      const n = S.shotReachCells(u, pieces, { move: u.move, range: Math.max(...u.ranges) }).cells;
+      const a = S.shotReachCells(u, pieces, { move: u.move + S.advanceMax(u.advance), range: Math.max(...u.assaultRanges) }).cells;
+      let exp = 0; for (let k = 0; k < a.length; k++) if (a[k] && !n[k]) exp++;
+      return { drawn: +document.querySelector('#board-svg [data-dz="shoot-advance"]').dataset.cells, exp, gun: Math.max(...u.ranges) };
+    });
+    check(`…its Advance hatching uses its longest gun (${adv.gun}") as if Assault: ${adv.drawn} more squares`, adv.drawn > 0 && adv.drawn === adv.exp, JSON.stringify(adv));
+    check('…and the board log names the rule', logs.some(l => /shooting danger from A: .*Njal Stormcaller \(Advance up to 6", \d+" any gun - Wind Walker/.test(l)), logs.filter(l => /shooting danger/.test(l)).join(' / '));
+    await ap.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    await ap.screenshot({ path: join(SHOTS, 'calc_25d_board_danger_wind_walker.png') });
+    // heat map: a square only an Advance gets it to - with a roll it can change to a 6, a sure thing
+    await ap.tap('#board-heat-chip');
+    await ap.waitForSelector('#heat-layer');
+    const ext = 0.5, ty = 50 - (7 + adv.gun + 3 + ext);
+    await ap.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'center' }));
+    const box = await ap.locator('#board-svg').boundingBox();
+    const vb = await ap.evaluate(() => { const v = document.getElementById('board-svg').viewBox.baseVal; return { x: v.x, y: v.y, w: v.width, h: v.height }; });
+    await ap.mouse.click(box.x + (22 - vb.x) / vb.w * box.width, box.y + (ty - vb.y) / vb.h * box.height);
+    await ap.waitForSelector('#heat-at');
+    const info = (await ap.textContent('#board-heat-info')).replace(/\s+/g, ' ');
+    check('🔥 heat map: a square past M + range lists Njal’s chance to Advance far enough and shoot (100%: a roll of 6)', /Njal Stormcaller Advance \+ shoot 100%/.test(info) && /chance to Advance far enough/.test(info), info);
+    await ap.locator('#board-host').scrollIntoViewIfNeeded();
+    await ap.screenshot({ path: join(SHOTS, 'calc_25e_heat_advance.png') });
+    await ap.locator('#board-heat-info').screenshot({ path: join(SHOTS, 'calc_25f_heat_advance_info.png') });
+    await actx.close();
   }
 
   // --- 1.117: my statistics from saved games
@@ -5277,7 +5522,7 @@ Aggressor Squad (95 points)
     await gctx.close();
   }
 
-  // --- the steps of a game in the top bar (1.162.0); Intel / Attack as tools over a step; Play's Score | Table (1.163.0)
+  // --- the steps of a game in the top bar (1.167.0); Intel / Attack as tools over a step; Play's Score | Table (1.168.0)
   if (sec(25)) {
     const fctx = await browser.newContext({ ...devices['Pixel 7'] });
     const fp = await fctx.newPage();
