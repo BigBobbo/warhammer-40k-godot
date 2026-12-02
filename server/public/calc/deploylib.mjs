@@ -1,0 +1,166 @@
+// Saved plans library for the Board: my deployment (and, if I want, the turns after it) kept by name for a
+// layout, e.g. "A – Aggressive" / "A – Defensive", to load at the start of any game on that layout whoever
+// the opponent is. Only my side's units are kept. Pure module (no DOM): tests/calc-deploylib.test.mjs.
+//
+// An entry: { id, name, layout, faction, zone, saved, units: { key: name }, steps: [{ name, tokens }] }
+//   - layout: the layout id (one per pairing of Force Dispositions and letter, either order)
+//   - zone: the deployment zone (1 / 2) my side had when it was saved. Loaded with the other zone it is turned
+//     half a turn around the centre of the table: every 11e deployment map and terrain layout is the same
+//     rotated 180°, so the plan means the same thing from the other side.
+//   - tokens: by unit key without the side ("u3"); units: the unit names, to find each unit again in a list that
+//     changed a little since (units are matched by key and name, then by name).
+//
+// "Drop the turns after this" (dropAfter): a loaded game plan stops being a plan the moment the game goes
+// another way. Every planned turn after the one on screen goes (with the branches made after it), so the next
+// turn starts from where the units are now, not from where the old plan had them.
+
+import { BOARD } from './terrain-11e.mjs';
+import { subtree } from './plantree.mjs';
+
+export const LIB_MAX = 80;
+const clone = (o) => (o == null ? o : JSON.parse(JSON.stringify(o)));
+const r2 = (v) => Math.round(v * 100) / 100;
+
+/** A position turned 180° around the centre of the table (the same spot seen from the other deployment zone). */
+export function mirrorPos(pos, W = BOARD.w, H = BOARD.h) {
+  const out = clone(pos);
+  if (typeof out.x === 'number') out.x = r2(W - out.x);
+  if (typeof out.y === 'number') out.y = r2(H - out.y);
+  out.rot = (((out.rot ?? 0) + 180) % 360 + 360) % 360;
+  // models moved one by one: offsets from the unit's centre on the table, turned with it
+  if (out.mo) for (const k of Object.keys(out.mo)) { const [x, y] = out.mo[k]; out.mo[k] = [r2(-x) || 0, r2(-y) || 0]; }
+  if (out.scout) out.scout = { ...out.scout, x: r2(W - out.scout.x), y: r2(H - out.scout.y) };
+  return out;
+}
+
+/** My side's tokens of a step, keyed by unit key (no side). An embarked unit keeps its transport (also mine). */
+function mineOf(tokens, me) {
+  const out = {};
+  for (const [tk, pos] of Object.entries(tokens ?? {})) {
+    if (!tk.startsWith(`${me}:`) || !pos) continue;
+    const p = clone(pos);
+    if (p.in != null) { if (String(p.in).startsWith(`${me}:`)) p.in = String(p.in).slice(me.length + 1); else delete p.in; }
+    out[tk.slice(me.length + 1)] = p;
+  }
+  return out;
+}
+
+/**
+ * A library entry from the path on screen. steps: the resolved steps ([{ name, tokens }], Deploy first);
+ * units: my army's units now ([{ key, name }]); withTurns: keep Turn 1+ too (else the Deploy step only).
+ */
+export function captureEntry({ id, name, layout, faction = '', zone = 1, me = 'A', units = [], steps = [], withTurns = false, saved = null }) {
+  const keep = withTurns ? steps.filter(Boolean) : steps.slice(0, 1);
+  const out = keep.map((st, i) => ({ name: st.name ?? (i ? `Turn ${i}` : 'Deploy'), tokens: mineOf(st.tokens, me) }));
+  const used = new Set(out.flatMap(st => Object.keys(st.tokens)));
+  const names = {};
+  for (const u of units) if (used.has(u.key)) names[u.key] = u.name;
+  return { id: id ?? `d${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`, name: String(name ?? 'My plan').slice(0, 40), layout, faction, zone, saved, units: names, steps: out };
+}
+
+/** How many of my units an entry places, and its planned turns after the deployment. */
+export function entryInfo(entry) {
+  const units = new Set((entry?.steps ?? []).flatMap(st => Object.keys(st.tokens ?? {})));
+  return { units: units.size, turns: Math.max(0, (entry?.steps?.length ?? 1) - 1) };
+}
+
+/**
+ * Each saved unit's key in my army now: the same key with the same name; else the first unit of that name not
+ * taken yet. -> { map: { savedKey: keyNow }, missing: [saved names not in the army] }
+ */
+export function matchUnits(entry, units) {
+  const map = {}, missing = [], taken = new Set();
+  const byKey = new Map(units.map(u => [u.key, u]));
+  const saved = Object.entries(entry?.units ?? {});
+  // (units saved without a name: by key only)
+  for (const st of entry?.steps ?? []) for (const k of Object.keys(st.tokens ?? {})) if (!(k in (entry.units ?? {}))) saved.push([k, null]);
+  const seen = new Set();
+  const todo = saved.filter(([k]) => (seen.has(k) ? false : seen.add(k)));
+  for (const [k, nm] of todo) {
+    const u = byKey.get(k);
+    if (u && (nm == null || u.name === nm)) { map[k] = k; taken.add(k); }
+  }
+  for (const [k, nm] of todo) {
+    if (k in map) continue;
+    const u = nm != null ? units.find(x => x.name === nm && !taken.has(x.key)) : null;
+    if (u) { map[k] = u.key; taken.add(u.key); } else missing.push(nm ?? k);
+  }
+  return { map, missing };
+}
+
+/**
+ * The steps of an entry for my side now: [{ name, tokens }] with tokens keyed `${me}:key`, turned 180° when
+ * `mirror`, up to the Deploy step only unless `withTurns`. -> { steps, placed, missing }
+ */
+export function entrySteps(entry, { me = 'A', units = [], mirror = false, withTurns = false } = {}) {
+  const { map, missing } = matchUnits(entry, units);
+  const src = withTurns ? entry.steps : entry.steps.slice(0, 1);
+  const steps = src.map((st) => {
+    const tokens = {};
+    for (const [k, pos] of Object.entries(st.tokens ?? {})) {
+      const now = map[k];
+      if (!now) continue;
+      const p = mirror ? mirrorPos(pos) : clone(pos);
+      if (p.in != null) { const t = map[p.in]; if (t) p.in = `${me}:${t}`; else continue; } // its transport is not in the list: left off
+      tokens[`${me}:${now}`] = p;
+    }
+    return { name: st.name, tokens };
+  });
+  return { steps, placed: Object.keys(steps[0]?.tokens ?? {}).length, missing };
+}
+
+/** The entries for this layout and army, newest first. */
+export function entriesFor(lib, layout, faction = null) {
+  return (lib ?? []).filter(e => e && e.layout === layout && (!faction || !e.faction || e.faction === faction))
+    .sort((a, b) => String(b.saved ?? '').localeCompare(String(a.saved ?? '')));
+}
+
+/** Put an entry in the library: one of the same name on the same layout and army is replaced. -> the library */
+export function putEntry(lib, entry) {
+  const out = (lib ?? []).filter(e => !(e.layout === entry.layout && e.faction === entry.faction && e.name === entry.name) && e.id !== entry.id);
+  out.unshift(entry);
+  return out.slice(0, LIB_MAX);
+}
+
+// ---- dropping the rest of a plan
+
+/** The path that owns step `at` of path i: a turn shared with an ancestor belongs to that ancestor. */
+function ownerOf(variants, i, at) {
+  let pi = i;
+  for (let n = 0; n < 50 && variants[pi]?.parent != null && at <= (variants[pi].from ?? -1); n++) {
+    const up = variants.findIndex(v => v.id === variants[pi].parent);
+    if (up < 0) break;
+    pi = up;
+  }
+  return pi;
+}
+
+/**
+ * What "Drop the turns after this" would take away on path i at step `at`:
+ * { owner, steps: planned turns after it on that path, branches: indexes of the paths split off after it }.
+ */
+export function afterInfo(variants, i, at) {
+  const owner = ownerOf(variants, i, at), o = variants[owner];
+  if (!o) return { owner: -1, steps: 0, branches: [] };
+  const steps = Math.max(0, o.steps.length - 1 - at);
+  const branches = [];
+  variants.forEach((v, k) => { if (v.parent === o.id && (v.from ?? -1) >= at) branches.push(...subtree(variants, k)); });
+  return { owner, steps, branches: [...new Set(branches)] };
+}
+
+/**
+ * Drop every turn after step `at` of path i (and the branches made after it). Returns the new variants and the
+ * index of the path to show (the owner of that step): { variants, v, steps, branches }.
+ */
+export function dropAfter(variants, i, at) {
+  const info = afterInfo(variants, i, at);
+  if (info.owner < 0) return { variants, v: i, steps: 0, branches: 0 };
+  const o = variants[info.owner];
+  const gone = new Set(info.branches.map(k => variants[k].id));
+  o.steps = o.steps.slice(0, at + 1);
+  if (o.splits) for (const k of Object.keys(o.splits)) if (Number(k) >= at) delete o.splits[k];
+  if (o.splits && !Object.keys(o.splits).length) delete o.splits;
+  o.cur = Math.min(o.cur ?? at, at);
+  const out = variants.filter(v => !gone.has(v.id));
+  return { variants: out, v: out.indexOf(o), steps: info.steps, branches: gone.size };
+}
