@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.168.1",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the Board's odds table fits the matchup card on a tablet",
+      "changes": [
+        "Tablet / landscape Board: in the narrow right-hand column the odds table no longer runs past the card's edge. Column headings wrap instead"
+      ]
+    },
+    {
       "version": "1.168.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: the live table is part of Play, next to the score",
