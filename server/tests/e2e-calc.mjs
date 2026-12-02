@@ -938,10 +938,15 @@ try {
 
   // --- Mission tab: forecast for both players, objective plan, secondary card sheet, in-game tracker
   await page.tap('button[data-action="view"][data-value="mission"]');
+  await page.tap('button[data-action="mission-tab"][data-value="forecast"]');
   await page.waitForSelector('#fc-win', { timeout: 60000 });
   await page.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.levers?.length >= 4; }, null, { timeout: 60000 });
   let mi = await page.evaluate(() => window.__calc.mission());
-  check('mission tab names both primaries and classifies the objectives (2 homes, centre, expansions)', /plays/.test(await page.textContent('#mission-names'))
+  // (the primaries are named in the Set-up checklist)
+  await page.tap('button[data-action="mission-tab"][data-value="plan"]');
+  const missionNames = await page.textContent('#mission-names');
+  await page.tap('button[data-action="mission-tab"][data-value="forecast"]');
+  check('mission tab names both primaries and classifies the objectives (2 homes, centre, expansions)', /plays/.test(missionNames)
     && mi.objectives.filter(o => o.cls === 'home').length === 2 && mi.objectives.some(o => o.cls === 'central'), JSON.stringify(mi.objectives));
   check('forecast: a VP range for each player, win chance and lead by round', mi.result.A.p10 <= mi.result.A.p50 && mi.result.A.p50 <= mi.result.A.p90
     && Math.abs(mi.result.pWinA + mi.result.pWinB + mi.result.pDraw - 1) < 1e-9 && (await page.locator('#fc-lead .cell').count()) === 5, JSON.stringify({ A: mi.result.A.mean, B: mi.result.B.mean }));
@@ -986,7 +991,7 @@ try {
       `primary gap ${gapBefore.toFixed(1)} -> ${(fcAfter.A.primMean - fcAfter.B.primMean).toFixed(1)}, win ${winBefore.toFixed(2)} -> ${fcAfter.pWinA.toFixed(2)}`);
   }
   // the forecast headline stays pinned in every Mission view
-  check('Mission has Plan / Cards / Play views with the forecast headline pinned', (await page.locator('#mission-top .seg button[data-action="mission-tab"]').count()) === 3 && /you win/.test(await page.textContent('#fc-mini')));
+  check('Mission has Set-up / Cards / Forecast / Play views with the forecast headline pinned', (await page.locator('#mission-top .seg button[data-action="mission-tab"]').count()) === 4 && /you win/.test(await page.textContent('#fc-mini')));
   // secondary card sheet (Cards view)
   await page.tap('button[data-action="mission-tab"][data-value="cards"]');
   await page.waitForSelector('#mission-cards tr.card-row');
@@ -1071,7 +1076,7 @@ try {
   await page.screenshot({ path: join(SHOTS, 'calc_33_card_estimate.png') });
   await page.tap('#mission-cards button[data-action="mission-est-auto"][data-id="assassination"]');
   check('"Use the app\'s" clears your estimate', await page.evaluate(() => window.__calc.state.mission.est[window.__calc.state.mission.me].assassination === undefined));
-  await page.tap('button[data-action="mission-tab"][data-value="plan"]');
+  await page.tap('button[data-action="mission-tab"][data-value="forecast"]');
   await page.locator('details.more summary', { hasText: 'Assumptions' }).tap();
   await page.tap('button[data-action="mission-mode"][data-value="fixed"]');
   await page.tap('button[data-action="mission-kills"][data-value="2"]');
@@ -1205,7 +1210,7 @@ try {
   await page.screenshot({ path: join(SHOTS, 'calc_34_board_objective_control.png') });
   await page.evaluate(([gh, keep]) => { const p = window.__calc.board().plan; Object.assign(p.steps[p.cur].tokens[gh], keep); }, [bGh.tk, centreObj.keep]);
   await page.tap('button[data-action="view"][data-value="mission"]');
-  await page.tap('button[data-action="mission-tab"][data-value="plan"]');
+  await page.tap('button[data-action="mission-tab"][data-value="forecast"]');
   await page.waitForSelector('button[data-action="mission-source"][data-value="1"]');
   await page.tap('button[data-action="mission-source"][data-value="1"]');
   await page.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.pairsReady && m.board && (m.compare?.length ?? 0) >= 3; }, null, { timeout: 120000 });
@@ -1214,7 +1219,7 @@ try {
   check('board plan: the Grey Hunters are measured wholly inside B\'s deployment zone', ghFacts?.inEnemyDZ === true, JSON.stringify({ ghFacts, into }));
   await page.tap('button[data-action="mission-tab"][data-value="cards"]');
   check('position cards say "Board plan" instead of a rating', /Board plan/.test(await page.textContent('#mission-cards tr.card-row[data-card="behind-enemy-lines"]')));
-  await page.tap('button[data-action="mission-tab"][data-value="plan"]');
+  await page.tap('button[data-action="mission-tab"][data-value="forecast"]');
   check('plans compared side by side (grid, Main, Aggressive)', (await page.locator('#fc-compare tbody tr').count()) === 3);
   check('a board plan with units missing says so in the comparison', /of 8 units placed/.test(await page.textContent('#fc-compare')), await page.textContent('#fc-compare'));
   const bel = mi.result[mi.me].cards['behind-enemy-lines'];
@@ -1617,6 +1622,7 @@ try {
       await dp.tap('button[data-action="parse"][data-side="B"]');
     }
     await dp.tap('button[data-action="view"][data-value="mission"]');
+    await dp.tap('button[data-action="mission-tab"][data-value="forecast"]');
     await dp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy; }, null, { timeout: 120000 });
     await dp.locator('details[data-details="mission-basis"] summary').tap();
     check('"What this forecast is built from" names the datasheet dates of both armies', /A: Codex: Space Marines \(Wahapedia\), 21 Oct 2026\. B: Codex: Orks \(Wahapedia\), 16 Oct 2026 \(⚠ 3 datasheets with other points/.test(await txt('#fc-basis li.basis.stamp')), await txt('#fc-basis li.basis.stamp'));
@@ -1637,7 +1643,7 @@ try {
     for (const w of [360, 412]) {
       await sp.setViewportSize({ width: w, height: 740 });
       await sp.waitForTimeout(300);
-      for (const [v, t] of [['game'], ['armies'], ['intel'], ['attack'], ['board'], ['mission', 'plan'], ['mission', 'cards'], ['mission', 'play']]) {
+      for (const [v, t] of [['game'], ['armies'], ['intel'], ['attack'], ['board'], ['mission', 'plan'], ['mission', 'cards'], ['mission', 'forecast'], ['mission', 'play']]) {
         await sp.tap(`button[data-action="view"][data-value="${v}"]`);
         if (t) { await sp.tap(`button[data-action="mission-tab"][data-value="${t}"]`); await sp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy; }, null, { timeout: 120000 }); }
         if (v === 'board') await sp.waitForSelector('#board-svg');
@@ -1694,6 +1700,7 @@ try {
       rects.me.r <= rects.map.l + 2 && rects.opp.l >= rects.map.r - 2 && rects.map.b <= rects.vh && rects.panel.t < rects.vh && rects.map.w > 350 && !rects.dock, JSON.stringify(rects));
     await lp.screenshot({ path: join(SHOTS, 'calc_39_tablet_board.png') });
     await lp.tap('button[data-action="view"][data-value="mission"]');
+    await lp.tap('button[data-action="mission-tab"][data-value="forecast"]');
     await lp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy; }, null, { timeout: 120000 });
     const pl = await lp.evaluate(() => {
       const r = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, w: b.width }; };
@@ -2397,6 +2404,7 @@ try {
     await sp.locator('button[data-action="board-step"][data-i="1"]').tap();
     // Mission: each version is forecast with its own first turn, and the roll-off row is their average
     await sp.tap('button[data-action="view"][data-value="mission"]');
+    await sp.tap('button[data-action="mission-tab"][data-value="forecast"]');
     await sp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.pairsReady && (m.compare?.length ?? 0) >= 3; }, null, { timeout: 180000 });
     await sp.waitForSelector('#fc-compare tr[data-when="second"]');
     const cmp = await sp.evaluate(() => {
@@ -2418,9 +2426,10 @@ try {
     check('forecast from the going-second version: the opponent takes the first turn', /your going second version: the forecast has your opponent take the first turn/.test(await stxt('#fc-first-tag')));
     await sp.locator('#fc-compare').scrollIntoViewIfNeeded();
     await sp.screenshot({ path: join(SHOTS, 'calc_79_plan_versions_forecast.png') });
-    // once the first turn is known, it wins over the label of the plan
-    await sp.locator('button[data-action="mission-first"][data-value="A"]').first().scrollIntoViewIfNeeded();
+    // once the first turn is known (set on Set-up), it wins over the label of the plan
+    await sp.tap('button[data-action="mission-tab"][data-value="plan"]');
     await sp.locator('button[data-action="mission-first"][data-value="A"]').first().tap();
+    await sp.tap('button[data-action="mission-tab"][data-value="forecast"]');
     await sp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.first === 'A' && m.params?.first === 'A' && (m.compare?.length ?? 0) >= 3; }, null, { timeout: 120000 });
     check('first turn known (A): no roll-off row, the versions keep a plain label', (await sp.locator('#fc-rolloff').count()) === 0 && /made for going second/.test(await stxt('#fc-compare tr[data-when="second"]')) && (await sp.locator('#fc-first-tag').count()) === 0, await stxt('#fc-compare'));
     await sctx.close();
@@ -2456,6 +2465,7 @@ try {
     await ep.waitForSelector('#brief');
     // Fixed Missions for me: Assassination and Bring It Down
     await ep.tap('button[data-action="view"][data-value="mission"]');
+    await ep.tap('button[data-action="mission-tab"][data-value="forecast"]');
     await ep.waitForSelector('details[data-details="mission-assume"] > summary');
     await ep.locator('details[data-details="mission-assume"] > summary').tap();
     await ep.locator('.seg[data-side="A"] button[data-action="mission-mode"][data-value="fixed"]').tap();
@@ -2609,9 +2619,10 @@ Aggressor Squad (95 points)
     check('the app manifest no longer locks the screen to portrait', manifest.orientation === 'any', manifest.orientation);
     // Mission: a full run on Plan, a light run after a tap on Play
     await zp.tap('button[data-action="view"][data-value="mission"]');
+    await zp.tap('button[data-action="mission-tab"][data-value="forecast"]');
     await zp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.pairsReady && m.levers?.length >= 4; }, null, { timeout: 180000 });
     const full = await mission();
-    check('Plan: the full forecast (4,000 games, what-ifs, plan comparison)', full.trials === 4000 && full.levers >= 4 && full.compare >= 1, JSON.stringify(full));
+    check('Forecast: the full forecast (4,000 games, what-ifs, plan comparison)', full.trials === 4000 && full.levers >= 4 && full.compare >= 1, JSON.stringify(full));
     // (quiet first: a run still on its way from the page settling is not a run started by opening Play)
     await zp.waitForTimeout(1500);
     await zp.waitForFunction(() => !window.__calc.mission().busy, null, { timeout: 60000 });
@@ -2630,9 +2641,9 @@ Aggressor Squad (95 points)
     await zp.evaluate(() => window.scrollTo(0, 0));
     await zp.screenshot({ path: join(SHOTS, 'calc_85_play_controls.png') });
     // back on Plan the what-ifs are worked out again for the new score
-    await zp.tap('button[data-action="mission-tab"][data-value="plan"]');
+    await zp.tap('button[data-action="mission-tab"][data-value="forecast"]');
     await zp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.result.trials === 4000; }, null, { timeout: 180000 });
-    check('back on Plan: the full forecast for the new score', (await mission()).trials === 4000);
+    check('back on Forecast: the full forecast for the new score', (await mission()).trials === 4000);
     // the rule that lets a unit arrive a round early is in the overlay's note
     await zp.tap('button[data-action="view"][data-value="board"]');
     await zp.waitForSelector('#board-svg');
@@ -2921,6 +2932,7 @@ Aggressor Squad (95 points)
     await tp.screenshot({ path: join(SHOTS, 'calc_91_branches_board.png') });
     // Mission: each branch forecast, the best decision
     await tp.tap('button[data-action="view"][data-value="mission"]');
+    await tp.tap('button[data-action="mission-tab"][data-value="forecast"]');
     await tp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.pairsReady && (m.compare?.length ?? 0) >= 4; }, null, { timeout: 240000 });
     await tp.waitForSelector('.fc-tree');
     const res = await tp.evaluate(() => {
@@ -2943,6 +2955,7 @@ Aggressor Squad (95 points)
     await tp.waitForSelector('#board-tree .topt.gone');
     check('"Happened": the other outcome is greyed, the board shows the branch that happened', /✓ Happened/.test(await ttxt('#board-tree')) && (await tp.locator('#board-tree .topt.gone').count()) === 1 && /Main ▸ Go left ▸ Grey Hunters destroyed|Main ▸ Grey Hunters destroyed/.test(await ttxt('#board-tree')), await ttxt('#board-tree'));
     await tp.tap('button[data-action="view"][data-value="mission"]');
+    await tp.tap('button[data-action="mission-tab"][data-value="forecast"]');
     await tp.waitForSelector('.fc-tree');
     const after = await tp.evaluate(() => [...document.querySelectorAll('.fc-tree li')].map(li => li.className + ':' + li.firstElementChild.textContent.replace(/\s+/g, ' ').trim()));
     check('Mission: only what happened counts in that branch now', after.some(x => /✓ Grey Hunters destroyed/.test(x)) && after.some(x => /^ ?gone.*Grey Hunters survives/.test(x.trim())), JSON.stringify(after));

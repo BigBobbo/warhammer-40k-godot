@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.161.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: a Game step first (saved games, new game), and the forecast on a Mission tab of its own",
+      "changes": [
+        "New Game tab, first in the bar: the game that is loaded, with its name, a Save button and a Next button to the step to do next",
+        "Start a new game: saves the game that is loaded first, then clears both lists, the board plans and the tracker. Give the new game a name if you like",
+        "Saved games, your statistics and Backup now live on the Game tab (they were at the bottom of Armies). With nothing loaded and saved games to pick from, the app opens there",
+        "Mission now goes Set-up, Cards, Forecast, Play. Set-up is the checklist, who you are and who goes first; Forecast has the win odds, the objective plan, what changes the result, your plans compared and the assumptions",
+        "A game you load no longer says its changes are not saved before you have changed anything",
+        "All six tabs fit on a phone screen"
+      ]
+    },
+    {
       "version": "1.160.1",
       "date": "2026-12-02",
       "summary": "Combat Calc: the ⚠ Danger shooting overlay now shows where enemy units can shoot after they move",

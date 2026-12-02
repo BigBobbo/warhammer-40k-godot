@@ -672,7 +672,8 @@ function refresh() {
 // ---------------------------------------------------------------------------
 // Views
 
-const TABS = [['plan', 'Plan'], ['cards', 'Cards'], ['play', 'Play']];
+// the steps before and during the battle, in order: set it up, pick secondaries, weigh the game, play it
+const TABS = [['plan', 'Set-up'], ['cards', 'Cards'], ['forecast', 'Forecast'], ['play', 'Play']];
 // collapsible panels keep their state while the page re-draws (app.js records the toggles)
 const isOpen = (k, dflt = false) => ms().open?.[k] ?? dflt;
 
@@ -685,7 +686,7 @@ export function missionView() {
   const top = m.table ? `<div class="seg table-top"><button class="on" disabled id="table-flag">Play · table mode</button><button data-action="mission-table" id="table-leave">Leave table mode</button></div>
       ${closed ? `<div class="tiny table-locked" id="table-locked">${closed} closed in table mode.</div>` : ''}` : ctx.seg('mission-tab', tab, TABS);
   return `<div class="mission-top" id="mission-top">${top}<div id="fc-mini">${miniHtml()}</div></div>
-    ${tab === 'plan' ? planView() : tab === 'cards' ? cardsView() : playView()}${showHtml()}`;
+    ${tab === 'plan' ? planView() : tab === 'forecast' ? forecastView() : tab === 'cards' ? cardsView() : playView()}${showHtml()}`;
 }
 
 // ---- shown to the opponent: the score (tournament packs: a private score sheet "holds no weight", the score must be
@@ -761,7 +762,7 @@ function miniHtml() {
   if (!r) return `<div class="fc-mini muted">${m.busy ? 'Simulating the game…' : 'No forecast yet: pick a layout on the Board tab.'}</div>`;
   const me = m.me, opp = other(me);
   const pWin = me === 'A' ? r.pWinA : r.pWinB;
-  return `<button class="fc-mini" data-action="mission-tab" data-value="plan" aria-label="Forecast headline: open the plan">
+  return `<button class="fc-mini" data-action="mission-tab" data-value="forecast" aria-label="Forecast headline: open the forecast">
     <span><b id="fc-mini-win">${pct(pWin)}</b> you win</span><span><b>${fmt(r[me].mean)}</b> – <b>${fmt(r[opp].mean)}</b> VP</span>
     ${clockSpan || `<span class="muted">${inProgress() ? `from round ${m.game.round}` : 'whole game'}${m.busy ? ' · updating…' : ''}</span>`}</button>`;
 }
@@ -813,19 +814,29 @@ function setupHtml(where) {
 // ---- Plan: set-up, forecast, objective plan, what-ifs
 function planView() {
   const st = ctx.state, m = ms(), esc = ctx.esc;
-  const bc = boardContext();
   const me = m.me;
-  const modeRow = (X) => `<div class="modrow"><div class="lab">${X} · ${esc(st.armies[X].faction)} secondaries</div>
-      ${ctx.seg('mission-mode', m.modes[X].mode, [['tactical', 'Tactical'], ['fixed', 'Fixed']], `compact" data-side="${X}`)}
-      ${m.modes[X].mode === 'fixed' ? `<div class="chips" style="margin-top:6px">${FIXED_IDS.map(id => ctx.chip('mission-fixed', m.modes[X].fixed.includes(id), SECONDARY_BY_ID[id].name, `data-side="${X}" data-id="${id}"`)).join('')}</div>` : ''}</div>`;
-  return `<div class="mlay plan"><div class="col">
-    <section class="section a-setup o1"><div class="card">
+  return `<div class="setup-only"><section class="section a-setup"><div class="card">
       ${setupHtml('plan')}
       <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
         <div><div class="lab tiny muted">I am</div>${ctx.seg('mission-me', me, [['A', `A · ${st.armies.A.faction}`], ['B', `B · ${st.armies.B.faction}`]], 'compact')}</div>
         <div><div class="lab tiny muted">First turn</div>${ctx.seg('mission-first', m.first ?? 'roll', [['A', 'A'], ['B', 'B'], ['roll', 'Roll-off']], 'compact')}</div>
       </div>
-      <details class="more" style="margin-top:8px" data-details="mission-assume" ${isOpen('mission-assume') ? 'open' : ''}><summary>Assumptions (modes, trading, actions, skill)</summary>
+      <div class="row" style="gap:6px;margin-top:10px"><button class="btn grow" data-action="mission-tab" data-value="cards" id="setup-to-cards">Next: secondary cards →</button><button class="btn grow" data-action="mission-tab" data-value="forecast" id="setup-to-forecast">Forecast →</button></div>
+    </div></section></div>`;
+}
+
+// ---- Forecast (pre-game analysis): who is favoured and why, the objective plan, what changes the result.
+// The assumptions it rests on are set here too.
+function forecastView() {
+  const st = ctx.state, m = ms(), esc = ctx.esc;
+  const bc = boardContext();
+  const modeRow = (X) => `<div class="modrow"><div class="lab">${X} · ${esc(st.armies[X].faction)} secondaries</div>
+      ${ctx.seg('mission-mode', m.modes[X].mode, [['tactical', 'Tactical'], ['fixed', 'Fixed']], `compact" data-side="${X}`)}
+      ${m.modes[X].mode === 'fixed' ? `<div class="chips" style="margin-top:6px">${FIXED_IDS.map(id => ctx.chip('mission-fixed', m.modes[X].fixed.includes(id), SECONDARY_BY_ID[id].name, `data-side="${X}" data-id="${id}"`)).join('')}</div>` : ''}</div>`;
+  return `<div class="mlay plan forecast"><div class="col">
+    <section class="section a-hero o1"><h2>Forecast</h2><div id="mission-forecast">${heroHtml()}</div></section>
+    <section class="section a-assume o2"><div class="card">
+      <details class="more" data-details="mission-assume" ${isOpen('mission-assume') ? 'open' : ''}><summary>Assumptions (modes, trading, actions, skill)</summary>
         ${modeRow('A')}${modeRow('B')}
         ${['A', 'B'].map(X => { const k = killRateOf(X); return `<div class="modrow"><div class="lab">${X}: units destroyed per turn${k.from === 'calc' ? ' — Auto is from the calculator' : ''}</div>${ctx.seg('mission-kills', m.killAuto?.[X] === false ? m.killRate[X] : 'auto', [['auto', k.from === 'calc' ? `Auto ${fmt(k.rate, 1)}` : 'Auto'], ...KILL_RATES], `compact" data-side="${X}`)}</div>`; }).join('')}
         <div class="modrow"><div class="lab">Who is the stronger player? (+ slightly, ++ clearly)</div>${ctx.seg('mission-edge', m.edge ?? 0, EDGES, 'compact')}</div>
@@ -833,7 +844,6 @@ function planView() {
         <div class="chips" style="margin-top:6px">${['A', 'B'].map(X => ctx.chip('mission-ready', m.battleReady[X], `${X} Battle Ready (+10)`, `data-side="${X}"`)).join('')}</div>
       </details>
     </div></section>
-    <section class="section a-hero o2"><h2>Forecast</h2><div id="mission-forecast">${heroHtml()}</div></section>
     <section class="section a-rounds o5"><div id="mission-rounds">${roundsHtml()}</div></section>
     <section class="section a-basis o6"><div id="mission-basis-host">${basisHtml()}</div></section>
     </div><div class="col">
