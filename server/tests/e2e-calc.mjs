@@ -1031,7 +1031,7 @@ try {
     await page.waitForSelector('#board-extras [data-extra]', { timeout: 5000 }).catch(async () => console.log('  debug: add attacker tap', JSON.stringify({ xTk, xt, gh: (await tokens()).find(t => t.tk === bGh.tk), b: await page.evaluate(() => { const b = window.__calc.board(); return { sel: b.sel, sel2: b.sel2, selMore: b.selMore }; }) })));
     await page.waitForSelector('#board-extras [data-extra]');
     await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
-    const multi = await page.evaluate(() => ({ title: document.querySelector('#board-pair .title').textContent, b: window.__calc.board(), shoot: document.getElementById('board-odds-shoot')?.textContent ?? '', kills: Number(document.getElementById('board-odds-shoot')?.dataset.kills ?? NaN), dock: document.getElementById('dock-gap')?.textContent ?? '' }));
+    const multi = await page.evaluate(() => ({ title: document.querySelector('#board-pair-fold > summary').textContent, b: window.__calc.board(), shoot: document.getElementById('board-odds-shoot')?.textContent ?? '', kills: Number(document.getElementById('board-odds-shoot')?.dataset.kills ?? NaN), dock: document.getElementById('dock-gap')?.textContent ?? '' }));
     check('the matchup card is now both units into the target, the odds are the two together, and the dock says +1',
       multi.title.includes('Grey Hunters') && multi.title.includes(' + ') && multi.b.sel === bGh.tk && multi.b.sel2 === mnTk && /All shoot/.test(multi.shoot) && multi.kills >= k1 * 0.9 && /\+1/.test(multi.dock), JSON.stringify({ title: multi.title, xName, k1, kills: multi.kills, shoot: multi.shoot, dock: multi.dock }));
     // the charge: by default the melee unit closest to the target; the chips pick another
@@ -1108,7 +1108,7 @@ try {
     { const mt = (await tokens()).find(t => t.tk === mnTk), mq = await toScreen(mt.x, mt.y); await page.mouse.click(mq.x, mq.y); }
     await page.waitForSelector('#board-extras [data-extra]');
     await page.tap('#board-pair button[data-action="board-extra-remove"]');
-    check('✕ takes the added unit out of the attack again', (await page.locator('#board-extras [data-extra]').count()) === 0 && !(await page.textContent('#board-pair .title')).includes(' + '));
+    check('✕ takes the added unit out of the attack again', (await page.locator('#board-extras [data-extra]').count()) === 0 && !(await page.textContent('#board-pair-fold > summary')).includes(' + '));
     // off the board again, so the rest of the run sees the board as it was
     await page.evaluate(([t]) => { const p = window.__calc.board().plan; delete p.steps[p.cur].tokens[t]; }, [xTk]);
     await page.tap('button[data-action="view"][data-value="board"]');
