@@ -2766,7 +2766,6 @@ export function boardView() {
       ${wideNow ? '' : stepsRow + trayHtml}
       ${wideNow ? '' : `<div id="board-treemap-host">${treeMapHtml()}</div>`}
       ${reuse ? `<div class="warnbox" id="board-reuse" style="display:flex;gap:8px;align-items:center"><span class="grow">You planned this layout with this list against <b>${esc(reuse.vs)}</b> (${reuse.n} unit positions).</span><button class="btn primary" data-action="board-reuse">Use my deployment</button></div>` : ''}
-      ${libHtml()}
       <div id="board-live-host" style="margin-top:8px">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>
       <div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}</div>
@@ -2786,6 +2785,7 @@ export function boardView() {
       <button class="btn ghost" data-action="board-share">⇪ Share image</button>
       <button class="btn ghost" data-action="share-link" data-from="board" id="share-board">🔗 Share link</button></div>
       ${ctx.shareLinkHtml?.('board') ?? ''}</section>`}
+    ${onDeploy && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
     ${!onDeploy ? '' : `<section class="section"><div class="card" id="board-setup">
       ${locked ? `<div class="lockbox" id="board-setup-lock"><span class="grow">🔒 Mission set-up locked: a game is on the tracker (round ${ctx.gameRound?.() ?? '?'}). Changing it now changes both primaries and the map under that game.</span>
         <button class="btn ghost" data-action="board-setup-unlock" id="board-setup-unlock">Change anyway</button></div>` : ''}
@@ -2836,7 +2836,6 @@ function triView() {
       <div id="board-meas-host">${b.mode === 'meas' ? `<div style="margin-bottom:8px">${measPanel()}</div>` : ''}</div>
       ${di ? drillHtml(di) : ''}
       ${reuse ? `<div class="warnbox" id="board-reuse" style="display:flex;gap:8px;align-items:center"><span class="grow">You planned this layout with this list against <b>${esc(reuse.vs)}</b> (${reuse.n} unit positions).</span><button class="btn primary" data-action="board-reuse">Use my deployment</button></div>` : ''}
-      ${libHtml()}
       <div id="board-live-host">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host">${modelsBar()}</div>
       <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}</div>
@@ -2848,6 +2847,7 @@ function triView() {
     <div class="tri-t">
       <div id="board-next-host">${nextTurnHtml()}</div>
       <div id="board-warnings-host">${stepWarningsHtml()}</div>
+      ${onDeploy && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
       <section class="section">${triBelowMap(onDeploy)}${planToolsHtml()}</section>
     </div>
     <aside class="tri-r tri-army" id="board-army-${opp}" data-side="${opp}" style="--side-ink:${sideInk(opp)}"><div id="board-army-${opp}-in">${armyColInner(opp)}</div></aside>
