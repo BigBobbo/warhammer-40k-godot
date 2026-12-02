@@ -99,7 +99,7 @@ const shade = (hex, k) => {
 };
 
 // ---- the scene
-function buildStatic(scene, spec) {
+function buildStatic(scene, spec) {   // the 3D view's board: table, mat, zones, objectives, terrain
   const { w, h } = spec.board;
   // table and mat
   const table = new Mesh(new BoxGeometry(w + 16, 1, h + 16), new MeshStandardMaterial({ color: COL.table, roughness: 0.9 }));
@@ -119,7 +119,24 @@ function buildStatic(scene, spec) {
     const ring = new Mesh(new RingGeometry(o.range - 0.06, o.range + 0.06, 64), new MeshBasicMaterial({ color: COL.obj, transparent: true, opacity: 0.75, side: DoubleSide }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(o.x, 0.025, o.y); scene.add(ring);
   }
-  // terrain: area plates, ruin walls, rubble
+  buildTerrain(scene, spec);
+}
+
+/**
+ * The terrain into `group`: area plates, ruin walls (windows, broken tops), rubble. occluder: instead, the walls
+ * as plain solid blocks drawn into depth only (no colour): in AR, where the real ruins stand on the table, they
+ * hide the planned models behind them without being drawn over the camera view.
+ */
+export function buildTerrain(group, spec, { occluder = false } = {}) {
+  const scene = group;
+  if (occluder) {
+    const hide = new MeshBasicMaterial({ colorWrite: false });
+    for (const wl of spec.terrain.walls) {
+      const m = new Mesh(prism(wl.poly, 0, PLATE_H + wl.h), hide);
+      m.renderOrder = -1; m.userData.terrain = wl.id; m.userData.occluder = true; group.add(m);
+    }
+    return;
+  }
   for (const p of spec.terrain.plates) {
     const m = new Mesh(prism(p.poly, 0, PLATE_H), new MeshStandardMaterial({ color: COL.plate[p.cat] ?? COL.plate.light, roughness: 1 }));
     m.receiveShadow = true; m.castShadow = true; scene.add(m);
@@ -144,7 +161,7 @@ function buildStatic(scene, spec) {
     const m = new Mesh(g, [new MeshBasicMaterial({ visible: false }), sideMat(wl.h, wl.cat)]);
     m.castShadow = true; m.receiveShadow = true; m.userData.terrain = wl.id; scene.add(m);
     const top = new Mesh(flat(wl.poly, base + wl.h * 0.78), new MeshStandardMaterial({ color: shade(COL.wall[wl.cat] ?? COL.wall.light, 0.7), side: DoubleSide }));
-    top.castShadow = true; scene.add(top);
+    top.castShadow = true; top.userData.terrain = wl.id; scene.add(top);
   }
   const rubMat = new MeshStandardMaterial({ color: COL.rubble, roughness: 1 });
   for (const r of spec.terrain.rubble) {
@@ -273,7 +290,8 @@ function labelSprite(text, color, accent, kind = 'unit') {
   return s;
 }
 const NEAR_LABEL = 26;   // a character's or sergeant's own name shows when the camera is closer than this (inches)
-function buildUnits(group, spec, labels) {
+/** The units of `spec` into `group`; labelK scales the names (AR: the group is in metres, the names are not). */
+export function buildUnits(group, spec, labels, { labelK = 1 } = {}) {
   let models = 0;
   for (const u of spec.units) {
     for (const m of u.models) {
@@ -284,21 +302,26 @@ function buildUnits(group, spec, labels) {
       // stays readable)
       const kind = m.character ? 'char' : m.sergeant ? 'sgt' : null;
       if (labels && kind && u.models.length > 1 && m.label) {
-        const s = labelSprite(m.label, u.color, u.accent, kind);
+        const s = labelSprite(m.label, u.color, u.accent, kind); s.scale.multiplyScalar(labelK);
         s.position.set(m.x, mesh.userData.top + 0.1, m.y); s.userData.near = kind; s.userData.unitKey = u.key; s.visible = false; group.add(s);
       }
     }
     // (an attached unit's name can be long: cut, the full name is on the 2D board)
-    if (labels) { const s = labelSprite(u.name.length > 26 ? `${u.name.slice(0, 25).trim()}…` : u.name, u.color, u.accent); s.position.set(u.cx, u.top + 0.6, u.cy); s.userData.label = u.name; s.userData.unitKey = u.key; group.add(s); }
+    if (labels) { const s = labelSprite(u.name.length > 26 ? `${u.name.slice(0, 25).trim()}…` : u.name, u.color, u.accent); s.scale.multiplyScalar(labelK); s.position.set(u.cx, u.top + 0.6, u.cy); s.userData.label = u.name; s.userData.unitKey = u.key; group.add(s); }
   }
   return models;
 }
-/** Characters' and sergeants' own names: on when the camera is near them. { char, sgt }: how many are on. */
-function nearLabels(group, camera) {
+/**
+ * Characters' and sergeants' own names: on when the camera is near them. camPos: the camera in world space; near:
+ * the distance in world units (default NEAR_LABEL inches; AR passes metres). { char, sgt }: how many are on.
+ */
+const _wp = new Vector3();
+export function nearLabels(group, camPos, near = NEAR_LABEL) {
   const n = { char: 0, sgt: 0 };
-  for (const o of group.children) if (o.userData.near) { o.visible = o.position.distanceTo(camera.position) < NEAR_LABEL; if (o.visible) n[o.userData.near]++; }
+  for (const o of group.children) if (o.userData.near) { o.visible = o.getWorldPosition(_wp).distanceTo(camPos) < near; if (o.visible) n[o.userData.near]++; }
   return n;
 }
+export { NEAR_LABEL };
 
 // ---- the selected unit: a pulsing halo round each of its bases, every other unit faded
 const HALO = '#fff7c2';
@@ -333,7 +356,14 @@ function highlight(group, haloGroup, spec, key) {
   }
   return halos;
 }
-function clearGroup(group) {
+/** Free the geometry and materials shared by the unit and terrain builders (when the 3D view or AR closes). */
+export function disposeShared() {
+  for (const g of Object.values(G ?? {})) g.dispose();
+  for (const m of matCache.values()) m.dispose();
+  for (const d of dimCache.values()) d.dispose();
+  G = null; matCache.clear(); dimCache.clear();
+}
+export function clearGroup(group) {
   for (const o of [...group.children]) {
     group.remove(o);
     o.traverse?.((n) => { if (n.isSprite) { n.material.map?.dispose(); n.material.dispose(); } });
@@ -438,7 +468,7 @@ export function start3d(d) {
   home();
   renderer.setAnimationLoop((t) => {
     controls.update();
-    const nl = nearLabels(unitsGroup, camera); state.charLabels = nl.char; state.sgtLabels = nl.sgt;
+    const nl = nearLabels(unitsGroup, camera.position); state.charLabels = nl.char; state.sgtLabels = nl.sgt;
     if (halos.length) halos[0].material.opacity = 0.55 + 0.4 * Math.sin((t ?? 0) / 220);
     renderer.render(scene, camera); state.frames++;
   });
@@ -520,8 +550,7 @@ export function close3d() {
   renderer.setAnimationLoop(null);
   ro.disconnect(); controls.dispose(); document.removeEventListener('keydown', onKey);
   scene.traverse((o) => { if (o.isMesh || o.isSprite || o.isLine) { o.geometry?.dispose?.(); for (const m of [].concat(o.material ?? [])) { m.map?.dispose(); m.dispose(); } } });
-  for (const d of dimCache.values()) d.dispose();
-  G = null; matCache.clear(); dimCache.clear();
+  disposeShared();
   renderer.dispose(); renderer.forceContextLoss();
   host.remove(); document.body.classList.remove('v3d-on');
   open = null; globalThis.__v3d = null;

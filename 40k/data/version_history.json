@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.162.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc live AR: your plan's units as 3D models on the table, and a terrain choice",
+      "changes": [
+        "Live AR (🥽 AR): the plan's units stand on the table as the 3D Board's models: real bases, each unit's colour, characters and sergeants marked, names over them",
+        "Terrain button in AR cycles Outline → 3D ruins → On the table → Off: 3D ruins when your table has no terrain; On the table when the real ruins are there, so they hide the planned models behind them; the choice is remembered",
+        "New Names button in AR hides the unit names",
+        "Measure, rings, the reticle readout and fitting to the corners work as before"
+      ]
+    },
+    {
       "version": "1.161.0",
       "date": "2026-12-02",
       "summary": "Combat Calc 3D Board: sergeants marked, tap a unit to pick it out",
