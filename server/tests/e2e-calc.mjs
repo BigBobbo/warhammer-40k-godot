@@ -46,6 +46,8 @@ function sec(weight) {
   if (secTimes.length > 1) secTimes.at(-2).t1 ??= Date.now();
   return true;
 }
+const FOLDS_KEY = 'w40k_calc_board_folds_v1';
+const FOLDS_OPEN = JSON.stringify({ rings: true, pos: true, pair: true, threats: true, transport: true, scout: true, hull: true });
 const SHOTS = process.env.CALC_SHOTS ?? join(here, 'screenshots');
 mkdirSync(SHOTS, { recursive: true });
 
@@ -90,6 +92,14 @@ try {
   await waitForServer();
   console.log(`server up on :${PORT}`);
   const browser = await chromium.launch(existsSync(PREINSTALLED) ? { executablePath: PREINSTALLED } : {});
+  // 1.157.0: the selected unit's sections on the Board start folded; the tests that use them start with them open
+  // (as a player who opened them before), the fold check itself clears this first
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...a) => {
+    const c = await newContext(...a);
+    await c.addInitScript(([k, v]) => { if (localStorage.getItem(k) == null) localStorage.setItem(k, v); }, [FOLDS_KEY, FOLDS_OPEN]);
+    return c;
+  };
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });
   const page = await ctx.newPage();
   const consoleErrors = [];
@@ -780,23 +790,37 @@ try {
   check('shooting danger: squares the Orks can see and reach, on the board only (terrain leaves gaps)', dz.clip === 'url(#dz-board)' && dz.inside && dz.n > 0 && dz.n < dz.total && dz.rects > 0, JSON.stringify(dz));
   check('…and the note says it follows line of sight', /can see from where it stands/.test(await page.textContent('#board-danger-note')));
   check('Grey Hunters list the Ork units that threaten them next turn', /charge \d+%|🎯/.test(await page.textContent('#board-threats')), await page.textContent('#board-threats'));
-  // 1.157.0: the selected unit's sections fold away; "Threatened next turn by" starts folded and remembers
-  const fold = () => page.evaluate(() => ({ thr: document.getElementById('board-threats-fold')?.open, rings: document.getElementById('board-rings-fold')?.open,
+  // 1.157.0: every section of the selected unit folds away (▾ / ▴), all shut at first; what the player opens stays open
+  // (the other tests start with them open: FOLDS_OPEN below). Back to a first visit: no fold remembered.
+  await page.evaluate((k) => { localStorage.removeItem(k); window.__calc.state.board.folds = null; }, FOLDS_KEY);
+  const redraw = () => page.tap('button[data-action="board-danger"][data-value="B"]');   // re-draws the panel, the danger overlay stays on B
+  await redraw();
+  const fold = () => page.evaluate(() => ({ all: [...document.querySelectorAll('#board-panel details.board-fold')].map(d => `${d.dataset.key}:${d.open ? 'open' : 'shut'}`),
+    thr: document.getElementById('board-threats-fold')?.open, rings: document.getElementById('board-rings-fold')?.open, pair: document.getElementById('board-pair-fold')?.open,
     sum: document.querySelector('#board-threats-fold > summary')?.textContent ?? '', vis: !!document.getElementById('board-threats')?.checkVisibility() }));
   const f0 = await fold();
-  check('"Threatened next turn by" is folded at first (with how many can reach it); "Show around" is open', f0.thr === false && !f0.vis && f0.rings === true && /Threatened next turn by · \d+ units?/.test(f0.sum), JSON.stringify(f0));
+  check('first visit: every section of the selected unit is folded (Show around, Position, Models left, the matchup, Threatened next turn by)',
+    f0.all.length >= 5 && f0.all.every(x => x.endsWith(':shut')) && ['rings', 'pos', 'pair', 'threats'].every(k => f0.all.includes(`${k}:shut`)) && !f0.vis, JSON.stringify(f0));
+  check('…the folded threats still say how many can reach it', /Threatened next turn by · \d+ units?/.test(f0.sum), f0.sum);
+  await page.locator('#board-panel').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_24a_board_all_folded.png') });
   await page.tap('#board-threats-fold > summary');
-  for (let i = 0; i < 2; i++) await page.tap('button[data-action="board-ring"][data-k="engage"]');   // each tap re-draws the panel
   await page.tap('#board-rings-fold > summary');
+  await redraw();
   const f1 = await fold();
-  check('…▾ shows the threats and they stay shown through a re-draw; ▴ hides "Show around"', f1.thr === true && f1.vis && f1.rings === false, JSON.stringify(f1));
+  const kept = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{}'), FOLDS_KEY);
+  check('…▾ opens a section; it stays open through a re-draw and is remembered for next time, the others stay shut', f1.thr && f1.vis && f1.rings && !f1.pair && kept.threats === true && kept.rings === true, JSON.stringify({ f1, kept }));
   await page.locator('#board-threats-fold').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(SHOTS, 'calc_24b_board_folds.png') });
+  await page.tap('#board-rings-fold > summary');
+  await redraw();
+  check('…▴ folds it again, through a re-draw too', (await fold()).rings === false);
+  // the rest of the run works with the sections open
+  await page.evaluate(([k, v]) => { localStorage.setItem(k, v); window.__calc.state.board.folds = null; }, [FOLDS_KEY, FOLDS_OPEN]);
+  await redraw();
   await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: join(SHOTS, 'calc_25_board_danger.png') });
   await page.tap('button[data-action="board-danger"][data-value="off"]');
-  check('…a folded section stays folded through a re-draw', (await fold()).rings === false);
-  await page.tap('#board-rings-fold > summary');
   // board -> turn chain (shoot, charge, fight) with this gap; cover + models seeing passed to the calculator
   await pairUp();
   const chainGap = parseFloat((await page.textContent('#board-gap')).match(/([\d.]+)"/)[1]);

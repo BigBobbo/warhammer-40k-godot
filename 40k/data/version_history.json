@@ -6,9 +6,9 @@
       "date": "2026-12-02",
       "summary": "Combat Calc: fold away the sections of a selected unit on the Board",
       "changes": [
-        "Board: tap a unit and each section of its card has a ▾ / ▴ to show or hide it: Show around it, Position · facing · formation, Models left, Transport, Scouts and Hull size",
-        "\"Threatened next turn by\" starts folded, with how many enemy units can reach it; tap ▾ to see who",
-        "What you open or close stays that way as you pick other units"
+        "Board: tap a unit and every section of its card has a ▾ / ▴ to show or hide it: Show around it, Position · facing · formation, Models left, Transport, Scouts, Hull size, the matchup with a second unit and Threatened next turn by",
+        "They all start folded, so the card is short; each heading still says what is inside (models left, spaces used, the gap, how many units threaten it)",
+        "What you open or fold is remembered, as you pick other units and next time you open the app"
       ]
     },
     {

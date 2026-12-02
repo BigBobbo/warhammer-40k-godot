@@ -82,11 +82,24 @@ function boardState() {
   return s.board;
 }
 
-/** A section of the selected unit's panel that folds away (▾ / ▴), like "Models left". Open or shut is
- *  remembered per section (b.folds) through re-draws; app.js keeps it in step on the native toggle. */
-function foldHtml(key, label, body, { open = true, id = '' } = {}) {
-  const shut = boardState().folds?.[key];
-  const isOpen = shut == null ? open : shut;
+/** A section of the selected unit's panel that folds away (▾ / ▴), like "Models left". All start shut;
+ *  what the player opens or shuts is remembered per section (b.folds, kept in localStorage) through
+ *  re-draws and reloads; app.js passes the native toggle to setBoardFold. */
+const FOLDS_KEY = 'w40k_calc_board_folds_v1';
+function boardFolds() {
+  const b = boardState();
+  if (!b.folds) { try { b.folds = JSON.parse(localStorage.getItem(FOLDS_KEY) ?? '{}') ?? {}; } catch { b.folds = {}; } }
+  return b.folds;
+}
+export function setBoardFold(key, open) {
+  const f = boardFolds();
+  if (!key || f[key] === open) return;
+  f[key] = open;
+  console.log(`[board] section "${key}" ${open ? 'opened' : 'folded'}`);
+  try { localStorage.setItem(FOLDS_KEY, JSON.stringify(f)); } catch { /* best effort */ }
+}
+function foldHtml(key, label, body, { id = '' } = {}) {
+  const isOpen = !!boardFolds()[key];
   return `<details class="more board-fold" data-details="board-fold" data-key="${key}"${id ? ` id="${id}"` : ''} ${isOpen ? 'open' : ''}><summary>${label}</summary>${body}</details>`;
 }
 
@@ -3075,7 +3088,7 @@ function lossHtml(s1) {
   if (!steppers) return '';
   const lost = s1.u.left < s1.u.total;
   return foldHtml('loss', `Models left${lost ? ` · ${s1.u.left}/${s1.u.total}` : ''}`, `${steppers}
-    <div class="tiny muted">${round ? `Lost in Turn ${round} (battle round ${round})` : 'Set at deployment'}: gone from this turn on, not in earlier turns. The same models are gone on the Attack tab for that round, whether this unit attacks or is the target. A unit with none left is taken off the board.</div>`, { open: lost, id: 'board-losses' }).replace('class="more board-fold"', 'class="more board-fold board-losses"');
+    <div class="tiny muted">${round ? `Lost in Turn ${round} (battle round ${round})` : 'Set at deployment'}: gone from this turn on, not in earlier turns. The same models are gone on the Attack tab for that round, whether this unit attacks or is the target. A unit with none left is taken off the board.</div>`, { id: 'board-losses' }).replace('class="more board-fold"', 'class="more board-fold board-losses"');
 }
 const spacingHtml = (s1) => (s1.models.length > 1 ? `<div class="modrow" style="margin-top:6px" id="board-spacing"><div class="lab tiny muted">Gap between bases</div>${ctx.seg('board-spacing', s1.gap ?? 'auto', [['auto', 'Auto'], [0, 'Touching'], [0.25, '¼"'], [0.5, '½"'], [1, '1"'], [2, '2"']], 'compact')}</div>` : '');
 function coherencyHtml(s1) {
@@ -3090,14 +3103,14 @@ function pairHtml(s1, s2) {
   const gap = unitGap(s1, s2);
   const enemy = s1.side !== s2.side;
   const sight = enemy ? pairSight(s1, s2) : null;
-  return `<div class="card" id="board-pair" style="margin-top:8px"><div class="title">${esc(s1.u.cu.name)} → ${esc(s2.u.cu.name)}</div>
+  return foldHtml('pair', `${esc(s1.u.cu.name)} → ${esc(s2.u.cu.name)} · ${gap.toFixed(1)}"`, `<div class="card" id="board-pair" style="margin-top:4px">
       <div class="small" id="board-gap">Gap: <b>${gap.toFixed(1)}"</b> (closest bases)${gap <= ENGAGEMENT_RANGE ? ' · engaged' : ''}</div>
       ${sight ? sightHtml(sight, s1, s2) : ''}
       ${enemy ? `<div class="row" style="gap:6px;margin-top:8px">
         ${u.ranges.length ? `<button class="btn primary grow" data-action="board-attack" data-phase="shooting">🎯 Shoot →</button>` : ''}
         ${u.melee ? `<button class="btn primary grow" data-action="board-attack" data-phase="fight">⚔ Fight →</button>` : ''}
       </div>${u.melee ? `<button class="btn ghost block" style="margin-top:6px" data-action="board-attack" data-phase="chain">⚡ ${u.ranges.length ? 'Shoot, charge and fight' : 'Charge and fight'} this turn →</button>` : ''}<div class="tiny muted" style="margin-top:4px">Opens the calculator with this gap as the distance${u.halfRangeWeapons.length ? ' (half range set from it)' : ''}${sight ? ', cover and the models that can see' : ''}.</div>` : ''}
-    </div>`;
+    </div>`, { id: 'board-pair-fold' });
 }
 
 function selectionPanel() {
@@ -3197,7 +3210,7 @@ function threatHtml(s1, toks) {
       ${th.charge != null && th.charge >= 0.03 ? `<span>⚔ charge ${pct(th.charge)}</span>` : ''}</div>`).join('')
       : '<span class="muted">Nothing can reach it next turn (move + range / charge).</span>'}
       ${notes ? `<div class="tiny" style="margin-top:2px">${notes}</div>` : ''}
-      <div class="tiny muted">After a normal move, ignoring terrain and line of sight.</div></div>`, { open: false, id: 'board-threats-fold' });
+      <div class="tiny muted">After a normal move, ignoring terrain and line of sight.</div></div>`, { id: 'board-threats-fold' });
 }
 
 // ---------------------------------------------------------------------------
