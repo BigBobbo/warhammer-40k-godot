@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.159.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: several of your units can attack one target on the Board",
+      "changes": [
+        "Board matchup card: tap ＋ Add attacker, then another of your units. The odds become everything those units do together: All shoot, All fight, and Shoot, 1 charges",
+        "Each added unit shows its own gap and line of sight, and ✕ takes it out again. The phone bar shows +1, +2…",
+        "Shoot, charge and fight: they all shoot, then one unit charges. By default it is the melee unit closest to the target; the chips pick another",
+        "Benefit of cover is worked out for each attacking unit, since the target can be in cover from one and in the open to another",
+        "🔫 Weapons lists each unit's weapons with − / +. Details → opens the Attack tab with all the units attacking that target"
+      ]
+    },
+    {
       "version": "1.158.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: set how many of each weapon fire on the Board, with a hint when a weapon may be out of range",

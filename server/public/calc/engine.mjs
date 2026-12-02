@@ -262,7 +262,9 @@ function compile(scenario) {
       selfOnOne: Number(src.selfOnOne) || 0,                 // attacker suffers N MW per 1 rolled
       label: src.label ?? 'mortal wounds',
     }));
-    return { name: a.name, mods: unitMods, weapons, mortals, allVehicleMonster: !!a.allVehicleMonster };
+    // a.cover: the target's benefit of cover against THIS attacker (13.08 is per attacking unit: the Board's line of
+    // sight with several attackers) - null: the defender's own setting (dm.cover)
+    return { name: a.name, mods: unitMods, weapons, mortals, allVehicleMonster: !!a.allVehicleMonster, cover: a.cover == null ? null : !!a.cover };
   });
   return { phase: scenario.phase ?? 'shooting', attackers, groups, dm };
 }
@@ -540,7 +542,7 @@ function runTrial(C, rnd, rec, init = null, scale = null) {
       const ranged = !w.melee;
       const ctx = {
         T: currentT(st),
-        coverBs: ranged && (dm.cover || w.indirect) && !w.ignoresCover ? 1 : 0,
+        coverBs: ranged && ((a.cover ?? dm.cover) || w.indirect) && !w.ignoresCover ? 1 : 0,
         plungeBs: ranged && m.plunging ? 1 : 0,
         defHitMod: dm.hitMod,
         engagedMV: !!dm.engagedMV,

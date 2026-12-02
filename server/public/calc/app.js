@@ -674,7 +674,10 @@ function scenario() {
     const { cu, rows } = rowsFor(e, tinfo);
     if (!cu) continue;
     const { rules, on } = rulesFor(e, cu, tinfo);
-    attackers.push(buildAttacker(cu, rows, e.mods, rules, on, state.phase));
+    const at = buildAttacker(cu, rows, e.mods, rules, on, state.phase);
+    // the target's cover against this unit, when the Board found the attackers see it differently (13.08)
+    if (state.phase === 'shooting' && e.cover != null) at.cover = !!e.cover;
+    attackers.push(at);
   }
   if (!attackers.some(a => a.weapons.length)) return null;
   const defender = buildDefender(tinfo.profile, enabledRules(tinfo.profile, s), state.phase, s.defManual, lossesOf(other(state.side), s.targetKey));
@@ -1296,6 +1299,7 @@ function attackerCard(e, i, tinfo) {
       ${lossSteppers(state.side, cu)}
       <div class="tiny muted" style="margin-top:4px">${asOf()} Kept for this game: the weapons of the models left. Plain models go first, special weapons last. The same models are gone when this unit is the target, and on the Board turns from that round on.</div>
       ${lc.left < lc.total ? `<button class="btn ghost" data-action="loss-reset" data-side="${state.side}" data-unit="${esc(cu.key)}">Back to full strength</button>` : ''}</details>`;
+  const coverRow = state.phase === 'shooting' && e.cover != null ? `<div class="tiny muted" data-atk-cover="${e.cover ? 1 : 0}" style="margin-top:4px">From the Board: the target ${e.cover ? '<b>has</b>' : 'has <b>no</b>'} benefit of cover against this unit (the attackers see it differently, 13.08).</div>` : '';
   const rangeRow = bodyTotal > 1 && bodyAlive > 0 ? `<div class="weapon" style="border-top:1px solid var(--line);margin-top:4px">
       <div class="grow"><div class="wname">Models in range</div><div class="wstats">${state.phase === 'fight' ? 'Bodyguard models that can fight' : 'Bodyguard models with line of sight / range'}; attached characters stay in</div></div>
       <div class="stepper"><button data-action="inrange" ${`data-uid="${e.uid}"`} data-delta="-1" aria-label="Fewer models in range">−</button>
@@ -1373,7 +1377,7 @@ function attackerCard(e, i, tinfo) {
       ${seg('shooting-type', shootType, [['normal', 'Normal'], ['assault', 'Advanced'], ['cq', 'Engaged']], `compact" data-uid="${e.uid}`)}</div>` : ''}
     <div style="margin-top:6px">${weapons}</div>
     ${choiceFoot(e, rows, problem)}
-    ${rangeRow}
+    ${rangeRow}${coverRow}
     ${lossRow}
     <div class="chips" style="margin-top:8px">${sit}</div>
     ${situation || distRow ? `<div class="modrow" style="margin-top:8px"><div class="lab">Situation (switches matching abilities on)</div><div class="chips">${situation}</div>${distRow}</div>` : ''}
@@ -1570,23 +1574,41 @@ function stratOdds(jobs) {
 // (openAttack + openChain: the measured gap, half range, cover and the models that can see, this attacker's
 // own rules and modifiers kept), but on a copy: nothing is saved and the Attack tab is left as it was.
 // spec: { side, attacker, target, distance, halfRange, cover, inRange, chargeGap, round }
+const atkList = (spec) => spec.attackers ?? [spec];
+/** One Attack-tab attacker entry for a Board attacker (a: one of spec.attackers), on a copy of `old` if there is one. */
+function boardEntry(spec, a, ph, old) {
+  const entry = { ...(old ?? { uid: -1, unitKey: a.attacker }), counts: { ...(old?.counts ?? {}) }, mods: { ...(old?.mods ?? {}), distance: a.distance, halfRange: a.halfRange } };
+  const bc = state.boardCounts[boardCountKey(spec.side, ph, a.attacker, spec.target)];
+  if (bc) { entry.counts = bc.auto ? {} : { ...bc.counts }; if (bc.auto) delete entry.countsFor; else entry.countsFor = spec.target; }
+  if (ph === 'shooting' && a.cover !== undefined) { entry.inRange = a.inRange ?? null; entry.inRangeBy = a.reach ?? null; }
+  return entry;
+}
+/** The target's cover on the Attack tab for these attackers: one setting when they agree, else each attacker's own (13.08). */
+function boardCover(list) {
+  const known = list.filter(a => a.cover !== undefined);
+  if (!known.length) return { all: undefined, each: null };
+  const same = known.every(a => !!a.cover === !!known[0].cover);
+  return same ? { all: !!known[0].cover, each: null } : { all: false, each: Object.fromEntries(known.map(a => [a.attacker, !!a.cover])) };
+}
 function withBoardSetup(spec, phase, fn) {
   const keys = [`${spec.side}:shooting`, `${spec.side}:fight`];
   const saved = { side: state.side, phase: state.phase, atkRound: state.atkRound, chain: state.chain, setups: keys.map(k => [k, state.setups[k]]) };
+  const list = atkList(spec), charger = list.find(a => a.attacker === (spec.charger ?? spec.attacker)) ?? list[0];
   try {
     state.atkRound = spec.round ?? null;
     state.side = spec.side;
     for (const ph of ['shooting', 'fight']) {
       const k = `${spec.side}:${ph}`, prev = state.setups[k];
-      const old = prev?.attackers?.find(e => e.unitKey === spec.attacker);
-      const entry = { ...(old ?? { uid: -1, unitKey: spec.attacker }), counts: { ...(old?.counts ?? {}) }, mods: { ...(old?.mods ?? {}), distance: spec.distance, halfRange: spec.halfRange } };
-      const bc = state.boardCounts[boardCountKey(spec, ph)];
-      if (bc) { entry.counts = bc.auto ? {} : { ...bc.counts }; if (bc.auto) delete entry.countsFor; else entry.countsFor = spec.target; }
-      const st = { ruleOverrides: {}, defManual: {}, defOverrides: {}, ...(prev ?? {}), targetKey: spec.target, attackers: [entry] };
-      if (ph === 'shooting' && spec.cover !== undefined) { st.defManual = { ...st.defManual, cover: !!spec.cover }; entry.inRange = spec.inRange ?? null; entry.inRangeBy = spec.reach ?? null; }
+      const entries = list.map(a => boardEntry(spec, a, ph, prev?.attackers?.find(e => e.unitKey === a.attacker)));
+      const st = { ruleOverrides: {}, defManual: {}, defOverrides: {}, ...(prev ?? {}), targetKey: spec.target, attackers: entries };
+      if (ph === 'shooting') {
+        const cv = boardCover(list);
+        if (cv.all !== undefined) st.defManual = { ...st.defManual, cover: cv.all };
+        for (const e of entries) { if (cv.each && e.unitKey in cv.each) e.cover = cv.each[e.unitKey]; else delete e.cover; }
+      }
       state.setups[k] = st;
     }
-    state.chain = { mod: 0, reroll: false, ...(state.chain ?? {}), chargerKey: spec.attacker, gap: spec.chargeGap ?? spec.distance };
+    state.chain = { mod: 0, reroll: false, ...(state.chain ?? {}), chargerKey: charger.attacker, gap: charger.chargeGap ?? charger.distance };
     state.phase = phase;
     return fn();
   } finally {
@@ -1596,48 +1618,57 @@ function withBoardSetup(spec, phase, fn) {
 }
 // The Board's weapon counts set by hand (− n + on the matchup card), per attacker, target and phase:
 // { counts, auto } - auto: back to the app's choice. Taken into the Attack tab by "details →".
-const boardCountKey = (spec, phase) => `${spec.side}:${phase}:${spec.attacker}>${spec.target}`;
-/** The weapons of the matchup as the Board shows them: [{ phase, rows: [{ id, label, range, count, max, manual, reach, blocked }] }] */
+const boardCountKey = (side, phase, attacker, target) => `${side}:${phase}:${attacker}>${target}`;
+/** The weapons of the matchup as the Board shows them, per phase and attacking unit:
+ * [{ phase, attacker, name, set, rows: [{ id, label, range, count, max, manual, reach, blocked }] }] */
 const weaponsMemo = new Map();
 function boardWeapons(spec) {
   const key = matchupKey(spec);
   if (weaponsMemo.has(key)) return weaponsMemo.get(key);
   const out = [];
-  for (const [ph, on] of [['shooting', spec.ranged], ['fight', spec.melee]]) {
-    if (!on) continue;
-    const rows = withBoardSetup(spec, ph, () => { const t = targetInfo(); const e = setup().attackers[0]; return t && e ? rowsFor(e, t).rows : []; });
-    out.push({ phase: ph, set: !!state.boardCounts[boardCountKey(spec, ph)] && !state.boardCounts[boardCountKey(spec, ph)].auto,
-      rows: rows.map(r => ({ id: r.id, label: r.label, range: r.range, count: r.count, max: r.left ?? r.max, manual: r.manual, reach: r.reach, blocked: r.blocked || null })) });
+  for (const ph of ['shooting', 'fight']) {
+    const list = atkList(spec).filter(a => (ph === 'fight' ? a.melee : a.ranged));
+    if (!list.length) continue;
+    const per = withBoardSetup(spec, ph, () => {
+      const t = targetInfo();
+      return t ? setup().attackers.filter(e => list.some(a => a.attacker === e.unitKey)).map(e => ({ e, rows: rowsFor(e, t).rows, name: atkArmy()?.units.find(u => u.key === e.unitKey)?.name ?? e.unitKey })) : [];
+    });
+    for (const { e, rows, name } of per) {
+      const bc = state.boardCounts[boardCountKey(spec.side, ph, e.unitKey, spec.target)];
+      out.push({ phase: ph, attacker: e.unitKey, name, set: !!bc && !bc.auto,
+        rows: rows.map(r => ({ id: r.id, label: r.label, range: r.range, count: r.count, max: r.left ?? r.max, manual: r.manual, reach: r.reach, blocked: r.blocked || null })) });
+    }
   }
   weaponsMemo.set(key, out);
   if (weaponsMemo.size > 40) weaponsMemo.delete(weaponsMemo.keys().next().value);
   return out;
 }
 /** − n + on the Board: one weapon's count, for this attacker and target only (the Attack tab is not changed). */
-function boardCount(spec, phase, rowId, delta) {
-  const k = boardCountKey(spec, phase);
+function boardCount(spec, phase, rowId, delta, attacker = spec.attacker) {
+  const k = boardCountKey(spec.side, phase, attacker, spec.target);
   let ok = false;
   withBoardSetup(spec, phase, () => {
-    const e = setup().attackers[0];
+    const e = setup().attackers.find(x => x.unitKey === attacker);
     ok = !!e && applyCount(e, targetInfo(), rowId, delta);
     if (ok) state.boardCounts[k] = { counts: { ...e.counts } };
   });
   if (ok) { persist(); console.log(`[calc] board weapon count: ${k} ${rowId} ${delta > 0 ? '+' : ''}${delta} -> ${JSON.stringify(state.boardCounts[k].counts)}`); }
   return ok;
 }
-function boardCountsAuto(spec, phase) {
-  state.boardCounts[boardCountKey(spec, phase)] = { auto: true };
+function boardCountsAuto(spec, phase, attacker = spec.attacker) {
+  const k = boardCountKey(spec.side, phase, attacker, spec.target);
+  state.boardCounts[k] = { auto: true };
   persist();
-  console.log(`[calc] board weapon counts back to the app's choice: ${boardCountKey(spec, phase)}`);
+  console.log(`[calc] board weapon counts back to the app's choice: ${k}`);
 }
-/** What decides the matchup's odds besides the spec: the lists, models left, this attacker's Attack-tab settings. */
+/** What decides the matchup's odds besides the spec: the lists, models left, the attackers' Attack-tab settings. */
 function matchupKey(spec) {
   const log = state.mission?.game?.lossLog;
-  const mine = (ph) => (state.setups[`${spec.side}:${ph}`]?.attackers ?? []).find(e => e.unitKey === spec.attacker) ?? null;
   const st = (ph) => { const s = state.setups[`${spec.side}:${ph}`]; return s ? [s.ruleOverrides, s.defManual] : null; };
   const ch = state.chain ? [state.chain.mod, state.chain.reroll, state.chain.back, state.chain.overwatch] : null;
-  return JSON.stringify([spec, listsSignature(), log?.[spec.side]?.[spec.attacker] ?? null, log?.[other(spec.side)]?.[spec.target] ?? null,
-    mine('shooting'), mine('fight'), st('shooting'), st('fight'), ch, state.boardCounts[boardCountKey(spec, 'shooting')] ?? null, state.boardCounts[boardCountKey(spec, 'fight')] ?? null]);
+  const per = atkList(spec).map(a => [a.attacker, log?.[spec.side]?.[a.attacker] ?? null,
+    ...['shooting', 'fight'].map(ph => [(state.setups[`${spec.side}:${ph}`]?.attackers ?? []).find(e => e.unitKey === a.attacker) ?? null, state.boardCounts[boardCountKey(spec.side, ph, a.attacker, spec.target)] ?? null])]);
+  return JSON.stringify([spec, listsSignature(), log?.[other(spec.side)]?.[spec.target] ?? null, per, st('shooting'), st('fight'), ch]);
 }
 let matchWorker = null, matchReq = 0, matchBusy = false;
 /** -> Promise<{ shoot, fight, chain }>: each the worker's result, or null when that attack has nothing to make it. */
@@ -3101,39 +3132,52 @@ initBoard({
   shareLinkHtml, sideSig, listName: (X) => listLabel(X), me: () => state.mission?.me ?? 'A',
   // the matchup card's odds (shoot / fight / shoot, charge and fight), worked out off the page's thread
   boardMatchup: (spec) => boardMatchup(spec), matchupKey: (spec) => matchupKey(spec),
-  boardWeapons: (spec) => boardWeapons(spec), boardCount: (spec, phase, row, delta) => boardCount(spec, phase, row, delta), boardCountsAuto: (spec, phase) => boardCountsAuto(spec, phase),
+  boardWeapons: (spec) => boardWeapons(spec), boardCount: (spec, phase, row, delta, atk) => boardCount(spec, phase, row, delta, atk), boardCountsAuto: (spec, phase, atk) => boardCountsAuto(spec, phase, atk),
   // "Shoot / Fight ->" from the board: that unit attacks that target, with the measured gap
   // cover / inRange (shooting): from the board's 11e line of sight — inRange = models that can see and reach
-  openAttack({ side, phase, attacker, target, distance, halfRange, cover, inRange, reach, chain, chargeGap, round }) {
+  // attackers (several units into one target): [{ attacker, distance, halfRange, cover, inRange, reach, chargeGap }];
+  // charger: the one that charges in "Shoot, charge and fight"
+  openAttack({ side, phase, attacker, target, distance, halfRange, cover, inRange, reach, chain, chargeGap, round, attackers, charger }) {
     state.atkRound = round ?? null;   // models left as of the Board turn it came from
     state.side = side;
     state.phase = phase;
+    const list = attackers ?? [{ attacker, distance, halfRange, cover, inRange, reach, chargeGap }];
     const st = setup();
     st.targetKey = target;
-    const mods = { distance, halfRange };
-    let entry = st.attackers.find(x => x.unitKey === attacker);
-    if (entry) entry.mods = { ...(entry.mods ?? {}), ...mods };
-    else { entry = { uid: uidSeq++, unitKey: attacker, counts: {}, mods }; st.attackers = [entry]; }
-    if (cover !== undefined) {
-      st.defManual = { ...(st.defManual ?? {}), cover: !!cover };
-      entry.inRange = inRange ?? null;
-      entry.inRangeBy = reach ?? null;
+    const entryFor = (a) => {
+      const mods = { distance: a.distance, halfRange: a.halfRange };
+      let e = st.attackers.find(x => x.unitKey === a.attacker);
+      if (e) e.mods = { ...(e.mods ?? {}), ...mods };
+      else e = { uid: uidSeq++, unitKey: a.attacker, counts: {}, mods };
+      if (phase === 'shooting' && a.cover !== undefined) { e.inRange = a.inRange ?? null; e.inRangeBy = a.reach ?? null; }
+      return e;
+    };
+    if (list.length === 1) {
+      // one unit: it joins the attackers already set against this target, or replaces them
+      const e = entryFor(list[0]);
+      if (!st.attackers.includes(e)) st.attackers = [e];
+    } else st.attackers = list.map(entryFor);
+    if (phase === 'shooting') {
+      const cv = boardCover(list);
+      if (cv.all !== undefined) st.defManual = { ...(st.defManual ?? {}), cover: cv.all };
+      for (const e of st.attackers) { if (cv.each && e.unitKey in cv.each) e.cover = cv.each[e.unitKey]; else if (list.some(a => a.attacker === e.unitKey)) delete e.cover; }
     }
     // weapon counts set on the Board for this matchup: now the Attack tab's (and the Board reads them from there)
-    for (const ph of chain ? ['shooting', 'fight'] : [phase]) {
-      const k = `${side}:${ph}:${attacker}>${target}`, bc = state.boardCounts[k];
+    for (const a of list) for (const ph of chain ? ['shooting', 'fight'] : [phase]) {
+      const k = boardCountKey(side, ph, a.attacker, target), bc = state.boardCounts[k];
       if (!bc) continue;
       const pst = state.setups[`${side}:${ph}`] ??= { targetKey: target, attackers: [], ruleOverrides: {}, defManual: {} };
-      let pe = pst.attackers.find(x => x.unitKey === attacker);
-      if (!pe) { pe = { uid: uidSeq++, unitKey: attacker, counts: {}, mods: { distance, halfRange } }; if (ph !== phase) { pst.targetKey = target; pst.attackers = [pe]; } }
+      let pe = pst.attackers.find(x => x.unitKey === a.attacker);
+      if (!pe) { pe = { uid: uidSeq++, unitKey: a.attacker, counts: {}, mods: { distance: a.distance, halfRange: a.halfRange } }; if (ph !== phase) { pst.targetKey = target; pst.attackers = [pe]; } }
       pe.counts = bc.auto ? {} : { ...bc.counts };
       if (bc.auto) delete pe.countsFor; else pe.countsFor = target;
       delete state.boardCounts[k];
     }
     state.view = 'attack';
     window.scrollTo(0, 0);
-    if (chain) setTimeout(() => openChain({ chargerKey: attacker, gap: chargeGap ?? distance }), 0);
-    console.log(`[calc] board -> calculator: ${attacker} ${phase} into ${target}, ${distance}" (half range ${halfRange}${cover !== undefined ? `, cover ${cover}, models seeing ${inRange ?? 'all'}` : ''})`);
+    const ch = list.find(a => a.attacker === (charger ?? attacker)) ?? list[0];
+    if (chain) setTimeout(() => openChain({ chargerKey: ch.attacker, gap: ch.chargeGap ?? ch.distance }), 0);
+    console.log(`[calc] board -> calculator: ${list.map(a => `${a.attacker} (${a.distance}"${a.cover !== undefined ? `, cover ${a.cover}, models seeing ${a.inRange ?? 'all'}` : ''})`).join(' + ')} ${phase} into ${target}${chain ? `, ${ch.attacker} charges` : ''}`);
   },
 });
 initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, oddsIn: () => boardOddsIn() });

@@ -860,6 +860,51 @@ try {
   await page.tap('.sheet button[data-action="close-sheet"]');
   await page.tap('button[data-action="view"][data-value="board"]');
   await page.waitForSelector('#board-svg');
+  // several attackers into one target: ＋ Add attacker, then tap another of your units
+  {
+    const before = new Set((await tokens()).map(t => t.tk));
+    const placeBtn = page.locator('button[data-action="board-place"][data-side="A"]').first();
+    const xName = (await placeBtn.textContent()).replace(/[＋+].*$/, '').replace(/\s+/g, ' ').trim();
+    await placeBtn.tap();
+    const xTk = (await tokens()).find(t => !before.has(t.tk) && t.tk.startsWith('A:')).tk;
+    await placeAt(xTk, 32, 27);
+    await pairUp();
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    const k1 = Number(await page.getAttribute('#board-odds-shoot', 'data-kills'));
+    await page.tap('#board-pair button[data-action="board-add-attacker"]');
+    check('＋ Add attacker asks for another of your units', /Tap another of your units/.test(await page.textContent('#board-adding')));
+    await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    const xt = (await tokens()).find(t => t.tk === xTk), xq = await toScreen(xt.x, xt.y);
+    await page.mouse.click(xq.x, xq.y);
+    await page.waitForSelector('#board-extras [data-extra]', { timeout: 5000 }).catch(async () => console.log('  debug: add attacker tap', JSON.stringify({ xTk, xt, gh: (await tokens()).find(t => t.tk === bGh.tk), b: await page.evaluate(() => { const b = window.__calc.board(); return { sel: b.sel, sel2: b.sel2, selMore: b.selMore }; }) })));
+    await page.waitForSelector('#board-extras [data-extra]');
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    const multi = await page.evaluate(() => ({ title: document.querySelector('#board-pair .title').textContent, b: window.__calc.board(), shoot: document.getElementById('board-odds-shoot')?.textContent ?? '', kills: Number(document.getElementById('board-odds-shoot')?.dataset.kills ?? NaN), dock: document.getElementById('dock-gap')?.textContent ?? '' }));
+    check('the matchup card is now both units into the target, the odds are the two together, and the dock says +1',
+      multi.title.includes('Grey Hunters') && multi.title.includes(' + ') && multi.b.sel === bGh.tk && multi.b.sel2 === mnTk && /All shoot/.test(multi.shoot) && multi.kills >= k1 * 0.9 && /\+1/.test(multi.dock), JSON.stringify({ title: multi.title, xName, k1, kills: multi.kills, shoot: multi.shoot, dock: multi.dock }));
+    // the charge: by default the melee unit closest to the target; the chips pick another
+    const xGap = (await tokens()).length && await page.evaluate(([x]) => document.querySelector(`#board-extras [data-extra="${x}"]`)?.textContent ?? '', [xTk]);
+    const chg = await page.evaluate(() => ({ on: document.querySelector('#board-charger .chip.on')?.textContent ?? '', n: document.querySelectorAll('#board-charger .chip').length, charge: document.getElementById('board-odds-charge')?.textContent ?? '' }));
+    const xg = parseFloat((xGap.match(/([\d.]+)"/) ?? [])[1]);
+    if (chg.n > 1) check('with two melee units the closer one charges by default (the chips pick another)', xg < chainGap ? chg.on.includes(`${xg.toFixed(1)}"`) && (xg <= 12 ? /charge lands/.test(chg.charge) : true) : true, JSON.stringify({ chg, xg, chainGap }));
+    await page.locator('#board-pair').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(SHOTS, 'calc_26b_board_two_attackers.png') });
+    // Shooting details -> the Attack tab has both units attacking that target, and the same combined odds
+    await page.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
+    await page.waitForSelector('select[data-input="target"]');
+    await page.waitForFunction(() => window.__calc.state.result && !window.__calc.state.busy, null, { timeout: 60000 });
+    const at = await page.evaluate(() => { const st = window.__calc.state.setups['A:shooting']; return { t: st.targetKey, a: st.attackers.map(e => e.unitKey), k: window.__calc.state.result.meanKills }; });
+    check('Shooting details → both units attack that target on the Attack tab, with the same combined odds',
+      at.t === mnTk.split(':')[1] && at.a.length === 2 && at.a.includes(bGh.tk.split(':')[1]) && at.a.includes(xTk.split(':')[1]) && Math.abs(at.k - multi.kills) <= 0.15 * Math.max(1, at.k) + 0.2, JSON.stringify({ at, board: multi.kills }));
+    await page.tap('button[data-action="view"][data-value="board"]');
+    await page.waitForSelector('#board-svg');
+    await page.tap('#board-pair button[data-action="board-extra-remove"]');
+    check('✕ takes the added unit out of the attack again', (await page.locator('#board-extras [data-extra]').count()) === 0 && !(await page.textContent('#board-pair .title')).includes(' + '));
+    // off the board again, so the rest of the run sees the board as it was
+    await page.evaluate(([t]) => { const p = window.__calc.board().plan; delete p.steps[p.cur].tokens[t]; }, [xTk]);
+    await page.tap('button[data-action="view"][data-value="board"]');
+    await page.waitForSelector('#board-svg');
+  }
 
   // --- Mission tab: forecast for both players, objective plan, secondary card sheet, in-game tracker
   await page.tap('button[data-action="view"][data-value="mission"]');
