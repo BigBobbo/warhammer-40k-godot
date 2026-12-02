@@ -3166,23 +3166,25 @@ function weaponsHtml(spec) {
   const b = boardState(), esc = ctx.esc, open = !!b.weaponsOpen;
   // closed: no weapon choice worked out (it runs on the page's thread); the reach per range says enough
   const rs = Object.entries(spec.reach ?? {}), short = rs.filter(([, x]) => x.body + x.lead === 0).map(([r]) => `${r}"`);
-  const cut = short.length && short.length < rs.length ? ` · ${short.join(', ')} weapons out of range` : '';
+  const cut = short.length && short.length < rs.length ? ` · ${short.join(', ')} weapons may be out of range` : '';
   const head = (sum) => `<button class="chip${open ? ' on' : ''}" data-action="board-weapons" id="board-weapons-btn" aria-expanded="${open}">🔫 Weapons${sum}${cut}</button>`;
   if (!open) return `<div class="row" style="margin-top:8px">${head(' · set how many fire')}</div>`;
   let groups;
   try { groups = ctx.boardWeapons(spec); } catch (err) { console.error('[board] weapons of the matchup', err); return ''; }
   const sum = groups.map(g => ` · ${g.phase === 'fight' ? '⚔' : '🎯'} ${g.rows.filter(r => r.count > 0).length}/${g.rows.length}`).join('');
   const rowHtml = (g, r) => {
-    const note = r.blocked ? r.blocked : r.reach ? (r.reach.out ? `out of range (${r.reach.distance}")` : `${r.reach.n}/${r.reach.of} see it within ${r.reach.range}"`) : '';
-    return `<div class="weapon${r.count ? '' : ' off'}" data-wrow="${esc(r.id)}" data-phase="${g.phase}" data-count="${r.count}"><div class="grow"><div class="wname">${esc(r.label)}</div>
-      <div class="wstats">${esc(r.range)}${note ? ` · <span${r.count || r.manual ? '' : ' style="color:var(--warn-ink)"'}>${esc(note)}</span>` : ''}${r.manual ? ' · <b>set by hand</b>' : ''}</div></div>
+    const note = r.blocked ? r.blocked : r.reach ? (r.reach.out ? `${r.reach.distance}" away: out of range?` : `${r.reach.n}/${r.reach.of} see it within ${r.reach.range}"`) : '';
+    // a hint, never a cut: still firing although no model seems to reach -> orange, the player decides
+    const warn = !!r.reach && (r.reach.out || r.reach.n === 0) && r.count > 0;
+    return `<div class="weapon${r.count ? '' : ' off'}" data-wrow="${esc(r.id)}" data-phase="${g.phase}" data-count="${r.count}"${warn ? ' data-warn="1"' : ''}><div class="grow"><div class="wname">${esc(r.label)}</div>
+      <div class="wstats">${esc(r.range)}${note ? ` · <span${warn ? ' style="color:var(--warn-ink)"' : ''}>${esc(note)}</span>` : ''}${r.manual ? ' · <b>set by hand</b>' : ''}</div></div>
       <div class="stepper"><button data-action="board-wcount" data-phase="${g.phase}" data-row="${esc(r.id)}" data-delta="-1" aria-label="Fewer ${esc(r.label)}" ${r.blocked ? 'disabled' : ''}>−</button>
       <div class="val">${r.count}/${r.max}</div>
       <button data-action="board-wcount" data-phase="${g.phase}" data-row="${esc(r.id)}" data-delta="1" aria-label="More ${esc(r.label)}" ${r.blocked ? 'disabled' : ''}>+</button></div></div>`;
   };
   return `<div style="margin-top:8px" id="board-weapons">${head(sum)}
     ${groups.map(g => `<div class="lab tiny muted" style="margin-top:6px">${g.phase === 'fight' ? '⚔ Fight' : '🎯 Shooting'}${g.set ? ` · <button class="chip" data-action="board-wauto" data-phase="${g.phase}">↺ Auto</button>` : ''}</div>${g.rows.map(r => rowHtml(g, r)).join('') || '<div class="tiny muted">None</div>'}`).join('')}
-    <div class="tiny muted" style="margin-top:4px">Shooting weapons count the models that see the target within each weapon's own range. − / + sets how many fire for this matchup only; the odds update, and Details → takes the counts to the Attack tab.</div></div>`;
+    <div class="tiny muted" style="margin-top:4px">Orange: no model seems to see the target within that weapon's range. The Board is approximate, so nothing is taken out for you: use − if it really cannot reach. − / + sets how many fire for this matchup only; the odds update, and Details → takes the counts to the Attack tab.</div></div>`;
 }
 /** The phone dock: one line, the likeliest headline (destroyed % of each attack). */
 function oddsMini(atk, tgt) {

@@ -4,13 +4,11 @@
     {
       "version": "1.158.0",
       "date": "2026-12-02",
-      "summary": "Combat Calc: weapons out of range no longer fire, and you can set how many of each weapon fire on the Board",
+      "summary": "Combat Calc: set how many of each weapon fire on the Board, with a hint when a weapon may be out of range",
       "changes": [
-        "Shooting from the Board: each weapon counts only the models that can see the target within that weapon's own range. At 13\" a unit's 12\" pistols fire nothing while its 24\" guns still fire",
         "Board matchup card: 🔫 Weapons opens a list of the unit's weapons with − / + for each. The odds update at once. These counts apply to this matchup only. ↺ Auto goes back to the app's choice",
-        "Details → takes the counts you set to the Attack tab",
-        "Attack tab: each weapon row says how many models can see the target within its range, or that it is out of range at the distance set",
-        "A count set by hand is what fires. Changing the Models in range stepper by hand uses one number for every weapon again"
+        "Each shooting weapon says how many models can see the target within its own range. It shows in orange when none can, e.g. 12\" pistols at 13\". Nothing is taken out for you, because the Board is approximate: tap − if the weapon really cannot reach",
+        "Details → takes the counts you set to the Attack tab. Its weapon rows show the same range hint"
       ]
     },
     {

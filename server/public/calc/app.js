@@ -609,25 +609,17 @@ function rowsFor(entry, tinfo, army = atkArmy(), phase = state.phase, opt = {}) 
     const mine = lm >= r.max ? full : manual != null || f == null ? Math.min(full, lm) : Math.round(full * lm / Math.max(1, r.max));
     const isManual = manual != null || (f != null && byHand.has(f));
     const isBody = body.members.has(Number(String(r.id).split(':')[0]));
-    // Each weapon's own range (shooting): entry.inRangeBy (the Board's line of sight: per weapon range, the models that
-    // see the target within it - { [range]: { body, lead, leadTotal } }) or, without it, the distance set (a weapon
-    // that cannot reach it fires nothing). A count set by hand is what fires.
+    // models in range: scale the bodyguard models' weapons; attached characters stay in
+    const count = inRange != null && isBody ? Math.round(mine * Math.min(inRange, bodyAlive) / Math.max(1, bodyAlive)) : mine;
+    // Each weapon's own range (shooting), as a hint only - the Board is an approximation, so nothing is cut: the
+    // player takes a weapon out with − if it really cannot reach. entry.inRangeBy (the Board's line of sight: per
+    // weapon range, the models that see the target within it - { [range]: { body, lead, leadTotal } }) or, without
+    // it, the distance set on the Attack tab.
     const R = phase === 'fight' ? NaN : parseFloat(r.range);
     const rb = Number.isFinite(R) ? entry.inRangeBy?.[R] ?? null : null;
-    let count, reach = null;
-    if (rb) {
-      // (a count set by hand still says how many models reach, so a weapon left at 0 is not a mystery)
-      const n = isBody ? Math.min(rb.body, bodyAlive) : rb.lead, of = isBody ? bodyAlive : rb.leadTotal;
-      count = isManual ? mine : isBody ? Math.round(mine * n / Math.max(1, bodyAlive)) : n > 0 ? mine : 0;
-      reach = { n, of, range: R };
-    } else if (!isManual && !entry.inRangeBy && Number.isFinite(R) && entry.mods?.distance != null && R < entry.mods.distance) {
-      count = 0;
-      reach = { out: true, range: R, distance: entry.mods.distance };
-    } else {
-      // models in range: scale the bodyguard models' weapons; attached characters stay in
-      count = inRange != null && isBody ? Math.round(mine * Math.min(inRange, bodyAlive) / Math.max(1, bodyAlive)) : mine;
-    }
-    return { ...r, count, full, left: lm < r.max ? lm : null, manual: isManual, fam: f, note: auto?.notes.get(r.id) ?? null, reach, rangeCut: count < mine };
+    const reach = rb ? { n: isBody ? Math.min(rb.body, bodyAlive) : rb.lead, of: isBody ? bodyAlive : rb.leadTotal, range: R }
+      : !entry.inRangeBy && Number.isFinite(R) && entry.mods?.distance != null && R < entry.mods.distance ? { out: true, range: R, distance: entry.mods.distance } : null;
+    return { ...r, count, full, left: lm < r.max ? lm : null, manual: isManual, fam: f, note: auto?.notes.get(r.id) ?? null, reach };
   });
   return { cu, rows, inRange, bodyTotal: body.total, bodyAlive, problem, stale };
 }
@@ -1290,7 +1282,7 @@ function attackerCard(e, i, tinfo) {
     return `<div class="weapon ${r.count ? '' : 'off'}" data-row="${esc(r.id)}"${r.fam != null ? ` data-fam="${esc(r.fam)}"` : ''}>
       <div class="grow"><div class="wname">${esc(r.label)}</div>
         <div class="wstats">${esc(r.range)} · ${esc(r.stats)}</div>
-        ${r.reach ? `<div class="tiny ${r.count ? 'muted' : ''}" data-reach style="${r.count ? '' : 'color:var(--warn-ink)'}">${r.reach.out ? `Out of range: the target is ${r.reach.distance}" away` : `${r.reach.n}/${r.reach.of} model${r.reach.of === 1 ? '' : 's'} see the target within ${r.reach.range}"`}</div>` : ''}
+        ${r.reach ? (() => { const none = r.reach.out || r.reach.n === 0, warn = none && r.count > 0; return `<div class="tiny ${warn ? '' : 'muted'}" data-reach${warn ? ' data-reach-warn' : ''} style="${warn ? 'color:var(--warn-ink)' : ''}">${r.reach.out ? `The target is ${r.reach.distance}" away: out of range?` : `${r.reach.n}/${r.reach.of} model${r.reach.of === 1 ? '' : 's'} see the target within ${r.reach.range}"`}${warn ? ' · use − if it cannot reach (the Board is approximate)' : ''}</div>`; })() : ''}
         <div>${tags}${unsupported}${r.blocked ? `<span class="tag warn">${esc(r.blocked)}</span>` : ''}${choiceTag(r)}</div>${choiceWhy(r)}</div>
       <div class="stepper">
         <button data-action="count" data-uid="${e.uid}" data-row="${esc(r.id)}" data-delta="-1" aria-label="Fewer">−</button>
@@ -1695,8 +1687,7 @@ function applyCount(e, tinfo, rowId, delta) {
   const row = rows.find(r => r.id === rowId);
   if (!row || row.blocked) return false;
   e.counts ??= {};
-  // a row cut by its range starts from what fires, not from what the unit carries
-  const base = (r) => (r.rangeCut ? r.count : r.full);
+  const base = (r) => r.full;
   if (problem && row.fam != null) {
     // rows of one family share weapons or models (profiles of one weapon, the melee weapons of one model):
     // from the first change by hand the whole family is set by hand, and a count that goes up takes from the others
