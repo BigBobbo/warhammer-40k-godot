@@ -744,7 +744,10 @@ body.v3d-on { overflow: hidden; }
 .board-odds.busy { opacity: .55; transition: opacity .2s; }
 .board-odds table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .board-odds th, .board-odds td { padding: 3px 4px; text-align: right; white-space: nowrap; }
-.board-odds thead th { font-weight: 400; font-size: 11px; color: var(--text-muted); }
+.board-odds thead th { font-weight: 400; font-size: 11px; color: var(--text-muted); white-space: normal; line-height: 1.2; }
+/* a narrow column (the tablet's three-column Board): the table never runs past the card */
+.board-odds { max-width: 100%; overflow-x: auto; }
+.board-odds td b { font-variant-numeric: tabular-nums; }
 .board-odds tbody th { text-align: left; font-weight: 600; white-space: normal; }
 .board-odds tbody tr:not(.sub) { border-top: 1px solid var(--line); }
 .board-odds td span { color: var(--text-muted); font-size: 11px; }
