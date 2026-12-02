@@ -352,6 +352,9 @@ test('an enhancement that gives its unit a keyword and Move: Wolf-Touched ("This
   // on the board: Wulfen 9" + 2" (Wolf-Touched) + 2" (Stormlance: the unit is Mounted through its Captain, 19.03)
   const b = A.boardUnit(cu, sw);
   assert.deepEqual([b.move, b.moveBonus, b.moveBonusFrom], [13, 4, 'Lightning-fast Strike + Wolf-Touched']);
+  // the ranges of its ASSAULT weapons: what it can still shoot after an Advance (the board's danger overlay)
+  assert.deepEqual(A.boardUnit(sw.units.find(u => /Grey Hunters/.test(u.name)), sw).assaultRanges, [24]);
+  assert.deepEqual(A.boardUnit(sw.units.find(u => /Thunderwolf Cavalry \(1\)/.test(u.name)), sw).assaultRanges, []);
   assert.deepEqual(A.enhancementGrants({}), { keywords: [], move: 0, name: null });
   // Damaged X and the other core flags come from the datasheet
   const orks = A.importArmy(fixture('gw-orks-1000.txt'));

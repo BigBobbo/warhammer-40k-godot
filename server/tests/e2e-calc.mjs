@@ -811,10 +811,41 @@ try {
   check('shooting danger counts where the Orks can move to: a square they cannot see from where they stand is hatched, and the map matches the move-then-shoot reach', dzMove.opened >= 0 && dzMove.drawnMatches && dzMove.n === dz.n, JSON.stringify(dzMove));
   console.log(`  [danger] Orks: ${dzMove.units.join(', ')}; squares in range and seen from where they stand ${dzMove.seenFromWhereTheyStand}, after a move ${dzMove.n} of 2640`);
   // the shooting overlay alone (charges off): the hatching stops at move + range and behind terrain
+  check('the Orks have no Assault weapons: no after-an-Advance hatching', (await page.locator('#board-svg [data-dz="shoot-advance"]').count()) === 0);
   await page.tap('button[data-action="board-danger-kind"][data-k="charge"]');
   check('charges off: only the shooting hatching is drawn', (await page.locator('#board-svg #danger-layer [data-dz^="charge"]').count()) === 0 && (await page.locator('#board-svg #danger-layer [data-dz="shoot"]').count()) === 1);
   await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: join(SHOTS, 'calc_25b_board_danger_shooting.png') });
+  // 1.157.2: from the Space Wolves - their Assault weapons (Grey Hunters 24") after an Advance (M + 6") reach more
+  await page.tap('button[data-action="board-danger"][data-value="A"]');
+  const dzAdv = await page.evaluate(async () => {
+    const S = await import('/calc/sight.mjs');
+    const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+    const d = window.__calc.board();
+    const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
+    const A = d.units.filter(u => u.tk.startsWith('A:') && u.ranges.length);
+    const normal = new Uint8Array(2640), adv = new Uint8Array(2640);
+    for (const u of A) {
+      const v = S.shotReachCells(u, pieces, { move: u.move, range: Math.max(...u.ranges) });
+      for (let k = 0; k < 2640; k++) if (v.cells[k]) normal[k] = 1;
+    }
+    for (const u of A.filter(x => x.assaultRanges.length)) {
+      const v = S.shotReachCells(u, pieces, { move: u.move + 6, range: Math.max(...u.assaultRanges) });
+      for (let k = 0; k < 2640; k++) if (v.cells[k] && !normal[k]) adv[k] = 1;
+    }
+    const g = document.querySelector('#board-svg [data-dz="shoot-advance"]');
+    const rects = [...(g?.querySelectorAll('rect') ?? [])].map(e => [+e.getAttribute('x'), +e.getAttribute('y'), +e.getAttribute('height')]);
+    const drawn = (k) => { const i = Math.floor(k / 60), j = k % 60; return rects.some(([x, y, h]) => x === i && j >= y && j < y + h); };
+    let matches = true;
+    for (let k = 0; k < 2640; k++) if (adv[k] !== (drawn(k) ? 1 : 0)) matches = false;
+    return { units: A.map(u => `${u.tk} M${u.move} R${Math.max(...u.ranges)} A${u.assaultRanges.join('/') || '-'}`), expected: adv.reduce((a, c) => a + c, 0), drawn: +(g?.dataset.cells ?? 0), matches, note: document.getElementById('board-danger-note')?.textContent ?? '' };
+  });
+  console.log(`  [danger] Space Wolves: ${dzAdv.units.join(', ')}; ${dzAdv.drawn} more squares after an Advance`);
+  check('Space Wolves: squares only their Assault weapons reach after an Advance get their own hatching, matching M + 6" + Assault range', dzAdv.expected > 0 && dzAdv.drawn === dzAdv.expected && dzAdv.matches, JSON.stringify({ ...dzAdv, note: undefined }));
+  check('…and the note explains the Advance hatching', /Assault weapons after an Advance/.test(dzAdv.note), dzAdv.note);
+  await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25c_board_danger_advance.png') });
+  await page.tap('button[data-action="board-danger"][data-value="B"]');
   await page.tap('button[data-action="board-danger-kind"][data-k="charge"]');
   check('Grey Hunters list the Ork units that threaten them next turn', /charge \d+%|🎯/.test(await page.textContent('#board-threats')), await page.textContent('#board-threats'));
   await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));

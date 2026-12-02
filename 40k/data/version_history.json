@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.157.2",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the ⚠ Danger shooting overlay also shows where Assault weapons reach after an Advance",
+      "changes": [
+        "Danger → Shooting: squares a unit can only hit with its Assault weapons after Advancing (M + D6, counted at the full 6\") get a sparser hatching the other way",
+        "Units without Assault weapons are unchanged"
+      ]
+    },
+    {
       "version": "1.157.1",
       "date": "2026-12-02",
       "summary": "Combat Calc: the ⚠ Danger shooting overlay now shows where enemy units can shoot after they move",
