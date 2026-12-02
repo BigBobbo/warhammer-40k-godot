@@ -2340,6 +2340,55 @@ function turnStart(t) {
   if (!pos) return null;
   return { x: pos.x, y: pos.y, models: tokenModels(t.u, pos) };
 }
+/** "Move trails" toggle (a viewing preference, kept in localStorage, not in the plan or share links). */
+const TRAILS_KEY = 'w40k_calc_board_trails_v1';
+function trailsOn() {
+  const b = boardState();
+  if (b.trails == null) { try { b.trails = localStorage.getItem(TRAILS_KEY) === '1'; } catch { b.trails = false; } }
+  return b.trails;
+}
+/** How far each unit on the board has moved this turn: [{ tk, side, from, to, dist, over }]. dist is the furthest
+ *  any of its models went (what the Move characteristic limits), from where it stood at the end of the last step. */
+export function unitTrails() {
+  const out = [];
+  for (const t of placed()) {
+    const s = turnStart(t);
+    if (!s) continue;
+    const centre = Math.hypot(t.x - s.x, t.y - s.y);
+    let dist = centre;
+    if (t.models.length === s.models.length) {
+      dist = Math.max(0, ...t.models.map((m, i) => Math.hypot(t.x + m.dx - (s.x + s.models[i].dx), t.y + m.dy - (s.y + s.models[i].dy))));
+    }
+    if (dist < 0.05) continue;
+    out.push({ tk: t.tk, side: t.side, from: { x: s.x, y: s.y }, to: { x: t.x, y: t.y }, dist, move: t.u.move, over: dist > t.u.move + 0.01 });
+  }
+  return out;
+}
+/** Dotted line from where each unit started the turn to where it is now, labelled with the inches moved
+ *  (red when further than its Move: an Advance or a charge, or a mistake). */
+function trailsSvg(fontK) {
+  const tr = unitTrails();
+  if (!tr.length) return '';
+  const out = ['<g id="board-trails" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
+  for (const r of tr) {
+    const col = r.over ? '#c0392b' : C[r.side];
+    const txt = `${r.dist.toFixed(1)}"${r.over ? ` > ${r.move}"` : ''}`;
+    const mx = (r.from.x + r.to.x) / 2, my = (r.from.y + r.to.y) / 2;
+    const fs = 0.85 * fontK, w = 0.55 * fs * txt.length + 0.6 * fontK, h = 1.3 * fs;
+    out.push(`<g data-trail="${r.tk}" data-dist="${r.dist.toFixed(2)}" data-over="${r.over ? 1 : 0}">`
+      + `<circle cx="${f2(r.from.x)}" cy="${f2(r.from.y)}" r="${f2(0.35 * fontK)}" fill="#ffffff" stroke="${col}" stroke-width="0.12"/>`
+      + `<line x1="${f2(r.from.x)}" y1="${f2(r.from.y)}" x2="${f2(r.to.x)}" y2="${f2(r.to.y)}" stroke="${col}" stroke-width="${f2(0.16 * fontK)}" stroke-dasharray="${f2(0.15 * fontK)} ${f2(0.35 * fontK)}" stroke-linecap="round"/>`
+      + `<rect x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="0.08"/>`
+      + `<text x="${f2(mx)}" y="${f2(my)}" font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="${col}">${txt}</text></g>`);
+  }
+  out.push('</g>');
+  return out.join('');
+}
+/** The toggle under the map (both layouts); only on a turn step - Deploy has no previous position. */
+function trailsChip() {
+  if (curIndex() < 1) return '';
+  return ctx.chip('board-trails', trailsOn(), '⋯ Moves', 'id="board-trails-chip" title="Dotted line from where each unit started the turn, with the inches it moved"');
+}
 function ringRadius(u, kind) {
   if (kind === 'move') return u.move;
   if (kind === 'advance') return u.move + 6;
@@ -2442,6 +2491,7 @@ export function boardSvg({ forExport = false } = {}) {
       }).join('')}</g>`
       + `<text x="0" y="${f2(Math.min(...t.models.map(m => m.dy - (m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0)))) - 0.35 * fontK)}" font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
+  if (trailsOn()) parts.push(trailsSvg(fontK));
   if (!forExport) parts.push(planSvg());
   if (!forExport) parts.push(playoutSvg());
   if (!forExport) parts.push(hintSvg());
@@ -2791,6 +2841,7 @@ export function boardView() {
       <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>
       <div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or use ± to zoom · drag empty space to pan</span>
+        <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>
@@ -2861,6 +2912,7 @@ function triView() {
       <div id="board-models-host">${modelsBar()}</div>
       <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or ± to zoom · drag to pan · tap a unit here or in its list</span>
+        <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>
@@ -3869,6 +3921,15 @@ export function boardAction(action, el) {
       b.sel = b.sel2 = null;
       refreshBoard();
       return null;
+    case 'board-trails': {
+      b.trails = !trailsOn();
+      try { localStorage.setItem(TRAILS_KEY, b.trails ? '1' : '0'); } catch { /* best effort */ }
+      console.log(`[board] move trails ${b.trails ? 'shown' : 'hidden'}`);
+      refreshBoard();
+      const th = document.getElementById('board-trails-host');
+      if (th) th.innerHTML = trailsChip();
+      return null;
+    }
     case 'board-zoom':
       zoomBoard(Number(el.dataset.z));
       return null;
@@ -4540,7 +4601,7 @@ export function _boardDebug() {
   return { moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
     next: (() => { const d = nextTurnData(); return d ? { opp: d.opp, fresh: d.fresh, hand: d.hand, reserves: d.reserves, res: d.res, my: d.my, play: playMemo.key === nextMemo.key ? playMemo : { state: 'idle' }, log: logStore(), strats: stratMemo.key === nextMemo.key ? stratMemo : { state: 'idle' }, advise: { info: adviseInfo, state: currentAdvice()?.state ?? null, text: currentAdvice()?.text ?? null, pasted: !!currentAdvice()?.pasted, plan: planData(), pasteError: boardState().pasteError ?? null, kept: livePlan()?.advice ?? null, prompt: () => { const r = adviseRequest(); return r ? promptText(r) : null; }, agreed: adviseAgreed(), size: (() => { const r = adviseRequest(); return r ? payloadSize(r) : null; })(), request: adviseRequest }, hint: boardState().hint ?? null, hintText: hintData()?.text ?? null, moves: moveMemo.key === nextMemo.key ? moveMemo : null } : null; })(),
     stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })), plan: plan(), sel: boardState().sel, sel2: boardState().sel2, photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),
-    units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges })), danger: boardState().danger ?? null,
+    units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges })), danger: boardState().danger ?? null, trails: trailsOn(), trailList: unitTrails(),
     arrive: (() => { const a = arriveInfo(boardState()); return a ? { for: a.X, round: a.round, off: a.off.map(u => u.name), deepStrike: a.dsOff.map(u => u.name), zones: a.zones, zone: a.zone } : null; })() };
 }
 export { footprint };

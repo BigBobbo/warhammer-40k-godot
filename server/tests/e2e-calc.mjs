@@ -3092,26 +3092,40 @@ Aggressor Squad (95 points)
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="move"]').tap();
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="r24"]').tap();
     const m0 = await ringAt('move');
+    // move trails (1.159.0): a dotted line from where the unit started the turn, with the inches moved
+    const trail = (k) => rp.evaluate((kk) => { const g = document.querySelector(`#board-svg [data-trail="${kk}"]`); return g ? { dist: +g.dataset.dist, over: g.dataset.over, text: g.textContent, dashed: !!g.querySelector('line[stroke-dasharray]') } : null; }, k);
+    check('"⋯ Moves" toggle is under the map on a turn step, off by default', (await rp.locator('#board-trails-chip').count()) === 1 && (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'false');
+    await rp.locator('#board-trails-chip').tap();
+    check('"⋯ Moves" on: pressed, and no line yet for a unit that has not moved', (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'true' && (await trail(gh.tk)) === null);
     // drag it 5" forward, and again 3" (two drops in the same turn)
     await drag(gh, 5);
     const g1 = await rTok(gh.tk);
+    { const t1 = await trail(gh.tk); check('after a 5" move: a dotted line labelled ~5" in the side colour (within Move)', t1 && t1.dashed && Math.abs(t1.dist - 5) < 0.6 && t1.over === '0' && /^5\.\d"$/.test(t1.text.trim()), JSON.stringify(t1)); }
     await drag(g1, 3);
     const g2 = await rTok(gh.tk), m2 = await ringAt('move'), r2 = await ringAt('r24');
     check('dragging the unit in Turn 1 moves it (~8" in two drags)', Math.abs(g2.y - gh.y - 8) < 0.6, `${gh.y} -> ${g2.y}`);
     check('the Move ring stays where the unit ended the Deploy step (it does not follow the drop)', m0 && m2 && m2.from === 'start' && Math.abs(m2.x - m0.x) < 0.01 && Math.abs(m2.y - m0.y) < 0.01, JSON.stringify({ m0, m2 }));
     check('a weapon range ring follows the unit (shooting is after the move)', r2 && r2.from === 'here' && Math.abs(r2.y - m2.y - (g2.y - gh.y)) < 0.05, JSON.stringify({ r2, m2 }));
     check('the start of the turn is outlined (dashed) once the unit has moved', (await rp.locator(`#board-svg [data-start="${gh.tk}"]`).count()) === 1);
+    { const t2 = await trail(gh.tk); check('after a second drag: the line still runs from the turn start, ~8" and flagged red past its Move', t2 && Math.abs(t2.dist - 8) < 0.6 && t2.over === '1' && /^8\.\d" > \d+"$/.test(t2.text.trim()), JSON.stringify(t2)); }
+    await rp.locator('#board-host').scrollIntoViewIfNeeded();
+    await rp.screenshot({ path: join(SHOTS, 'calc_159_move_trails.png') });
+    await rp.locator('#board-trails-chip').tap();
+    check('"⋯ Moves" off: the lines are gone', (await rp.locator('#board-svg #board-trails').count()) === 0);
+    await rp.locator('#board-trails-chip').tap();
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="r24"]').tap();
     await rp.locator('#board-host').scrollIntoViewIfNeeded();
     await rp.screenshot({ path: join(SHOTS, 'calc_125_move_ring_pinned.png') });
     // Turn 2: the Move ring starts from where it ended Turn 1
     await rp.tap('button[data-action="board-step-add"]');
     const m3 = await ringAt('move');
+    check('Turn 2: a new turn starts with no move lines (the toggle stays on)', (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'true' && (await trail(gh.tk)) === null);
     check('Turn 2: the Move ring is measured from where the unit ended Turn 1', m3 && Math.abs(m3.y - m0.y - (g2.y - gh.y)) < 0.05 && (await rp.locator(`#board-svg [data-start="${gh.tk}"]`).count()) === 0, JSON.stringify({ m0, m3 }));
     // Deploy: no previous turn, the ring is around the unit
     await rp.tap('button[data-action="board-step"][data-i="0"]');
     { const s1 = await rScreen(gh.x, gh.y); await rp.mouse.click(s1.x, s1.y); } // a new step clears the selection
     const md = await ringAt('move');
+    check('Deploy step: no "⋯ Moves" toggle (nothing to measure from)', (await rp.locator('#board-trails-chip').count()) === 0);
     check('Deploy step: the Move ring is around the unit where it stands', md && md.from === 'here' && Math.abs(md.y - m0.y) < 0.01, JSON.stringify(md));
     await rctx.close();
   }
