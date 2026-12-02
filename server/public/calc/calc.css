@@ -746,3 +746,6 @@ ol.plan-actions li.tap.on { background: var(--surface-2); box-shadow: inset 3px 
   .top .tabs .tab { flex: 1 0 auto; }
 }
 @media (max-width: 400px) { .tool-label { display: none; } }
+/* Play: the Score | Table switch (the tracker, the live table on the map) */
+.play-top { margin: 10px 0 4px; }
+.play-panes { max-width: 360px; }

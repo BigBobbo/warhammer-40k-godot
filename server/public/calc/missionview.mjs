@@ -686,7 +686,7 @@ export function missionView() {
   const tab = m.table ? 'play' : TABS.some(t => t[0] === m.tab) ? m.tab : 'plan';
   const closed = { attack: 'The calculator is', board: 'The board planner is', setup: 'Set-up is', forecast: 'The forecast is' }[m.tableNotice] ?? null;
   const top = m.table ? `<div class="seg table-top"><button class="on" disabled id="table-flag">Play · table mode</button><button data-action="mission-table" id="table-leave">Leave table mode</button></div>
-      ${closed ? `<div class="tiny table-locked" id="table-locked">${closed} closed in table mode.</div>` : ''}` : tab === 'plan' || tab === 'cards' ? ctx.seg('mission-tab', tab, TABS.filter(t => t[0] === 'plan' || t[0] === 'cards')) : '';
+      ${closed ? `<div class="tiny table-locked" id="table-locked">${closed} closed in table mode.</div>` : ''}` : tab === 'plan' || tab === 'cards' ? ctx.seg('mission-tab', tab, TABS.filter(t => t[0] === 'plan' || t[0] === 'cards')) : tab === 'play' ? (ctx.playPanes?.() ?? '') : '';
   return `<div class="mission-top" id="mission-top">${top}<div id="fc-mini">${miniHtml()}</div></div>
     ${tab === 'plan' ? planView() : tab === 'forecast' ? forecastView() : tab === 'cards' ? cardsView() : playView()}${showHtml()}`;
 }
@@ -1752,7 +1752,7 @@ export async function syncWake() {
   // a request or a release is under way: look again when it is done
   if (wakeBusy) { wakeAgain = true; return; }
   const m = ctx.state.mission;
-  const want = !!m && ctx.state.view === 'mission' && (m.tab === 'play' || m.table) && m.awake !== false && document.visibilityState === 'visible';
+  const want = !!m && ((ctx.state.view === 'mission' && (m.tab === 'play' || m.table)) || ctx.state.view === 'table') && m.awake !== false && document.visibilityState === 'visible';
   wakeBusy = true;
   try {
     if (want && !wake && navigator.wakeLock) {

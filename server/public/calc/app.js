@@ -18,7 +18,7 @@ import { chargeOdds, chargeRollNeeded, CHARGE_MAX } from './engine.mjs';
 import { chooseWeapons, families, decisions, adjustCount, overSidearms } from './choose.mjs';
 import { CALC_VERSION } from './version.mjs';
 import { makeBackup, describeBackup, applyBackup, undoRestore, backupFileName, normalizeCode, CODE_RE, UNDO_KEY, LAST_KEY } from './backup.mjs';
-import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
+import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
@@ -152,7 +152,7 @@ function persist() {
     localStorage.setItem(LS_KEY, JSON.stringify({
       view: state.view, texts: state.texts, side: state.side, phase: state.phase, setups: state.setups,
       attach: state.attach, charge: state.charge, intelSide: state.intelSide, boardCounts: state.boardCounts,
-      intelMode: state.intelMode, intelPhase: state.intelPhase, gameName: state.gameName ?? null, lastStep: state.lastStep ?? null,
+      intelMode: state.intelMode, intelPhase: state.intelPhase, gameName: state.gameName ?? null, lastStep: state.lastStep ?? null, playPane: state.playPane ?? 'score',
     }));
   } catch { /* storage full / private mode: best effort */ }
 }
@@ -333,7 +333,7 @@ function restore() {
       view: s.view ?? 'armies', texts: s.texts ?? { A: '', B: '' }, side: s.side ?? 'A',
       phase: s.phase ?? 'shooting', setups: s.setups ?? {}, attach: s.attach ?? { A: null, B: null },
       charge: s.charge ?? { gap: 9, mod: 0, reroll: false }, intelSide: s.intelSide ?? null,
-      intelMode: s.intelMode === 'phase' ? 'phase' : 'units', intelPhase: s.intelPhase ?? 'all', gameName: s.gameName ?? null, lastStep: s.lastStep ?? null,
+      intelMode: s.intelMode === 'phase' ? 'phase' : 'units', intelPhase: s.intelPhase ?? 'all', gameName: s.gameName ?? null, lastStep: s.lastStep ?? null, playPane: s.playPane === 'table' ? 'table' : 'score',
       boardCounts: s.boardCounts ?? {},
     });
     for (const st of Object.values(state.setups)) for (const a of st.attackers ?? []) uidSeq = Math.max(uidSeq, (a.uid ?? 0) + 1);
@@ -761,21 +761,36 @@ const isTool = (v = state.view) => Object.hasOwn(TOOLS, v);
 function stepOf(view = state.view) {
   if (isTool(view)) return isTool(state.lastStep) ? 'armies' : stepOf(state.lastStep ?? 'armies');
   if (view === 'mission') { const t = state.mission?.table ? 'play' : state.mission?.tab; return t === 'forecast' ? 'forecast' : t === 'play' ? 'play' : 'setup'; }
+  if (view === 'table') return 'play';
   return STEP_LABEL[view] ? view : 'armies';
 }
 /** Go to a step (or a tool / an internal view name). */
 function goStep(v) {
+  // Play opens the pane it was left on: the score (tracker) or the table (the Board's live table)
+  if (v === 'play' && state.playPane === 'table' && !tableMode()) v = 'table';
   if (v === 'setup' || v === 'forecast' || v === 'play') { state.view = 'mission'; missionSetTab(v === 'setup' ? 'plan' : v); }
   else state.view = v;
+  if (v === 'table') { state.playPane = 'table'; missionSetTab('play'); }
+  else if (v === 'play') state.playPane = 'score';
+}
+/** Play's two panes: the score (the tracker) and the table (the live table on the map). Not in table mode (tracker only). */
+function playPanesHtml() {
+  if (tableMode()) return '';
+  const on = state.view === 'table' ? 'table' : 'score';
+  return `<div class="seg play-panes" id="play-panes">
+    <button class="${on === 'score' ? 'on' : ''}" data-action="play-pane" data-value="score" id="play-pane-score">📋 Score</button>
+    <button class="${on === 'table' ? 'on' : ''}" data-action="play-pane" data-value="table" id="play-pane-table">🗺 Table</button></div>`;
 }
 // which steps are closed in table mode (the tracker only), and what the Play view says about it
-const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack'];
+const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack', 'table'];
 
 function render() {
   const a = state.armies.A, b = state.armies.B;
   const ready = a && b;
   const table = tableMode() && ready;
-  if (table && (state.view === 'attack' || state.view === 'board')) state.view = 'mission';
+  if (table && (state.view === 'attack' || state.view === 'board' || state.view === 'table')) state.view = 'mission';
+  // Deploy shows the plans, Play › Table the live table (the same board)
+  if (ready && (state.view === 'board' || state.view === 'table')) boardShowLive(state.view === 'table');
   if (!isTool()) state.lastStep = state.view;
   const step = stepOf();
   // (not disabled: a tap on a closed tab says why, on the Play view)
@@ -793,7 +808,7 @@ function render() {
       <nav class="tabs" id="steps">${tabs}</nav>
     </div></header>
     ${sharedBanner()}
-    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
+    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? `<div class="play-top" id="play-top">${playPanesHtml()}</div>${boardView()}` : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
     <div id="resultbar"></div>
     <div id="sheet"></div>`;
   // Intel > By phase: the strip of phases is one row that scrolls sideways; keep the chosen phase in view
@@ -801,7 +816,7 @@ function render() {
   if (chosen) strip.scrollLeft = Math.max(0, chosen.offsetLeft - strip.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2);
   renderResultViews();
   renderSheet();
-  if (state.view === 'board') boardAfterRender();
+  if (state.view === 'board' || state.view === 'table') boardAfterRender();
   if (state.view === 'mission' || (state.view === 'intel' && a && b)) missionAfterRender();
   syncWake();
 }
@@ -2593,8 +2608,26 @@ app.addEventListener('click', (ev) => {
     }
     return changed({ calc: false });
   }
+  if (a === 'board-live') {
+    // the live table is Play's: from Deploy it opens Play › Table; from there it goes back to the plans on Deploy
+    goStep(state.view === 'table' ? 'board' : 'table');
+    state.sheet = null;
+    window.scrollTo(0, 0);
+    return changed();
+  }
+  if (a === 'play-pane') {
+    state.playPane = el.dataset.value === 'table' ? 'table' : 'score';
+    goStep(state.playPane === 'table' ? 'table' : 'play');
+    state.sheet = null;
+    return changed();
+  }
   if (a.startsWith('board-')) {
-    if (boardAction(a, el) === 'render') changed();
+    if (boardAction(a, el) === 'render') {
+      // an action that put a plan on screen from Play › Table goes on Deploy; one that put the live table on screen goes on Play
+      if (state.view === 'table' && !boardIsLive()) { state.view = 'board'; console.log('[calc] a plan is on screen: Deploy'); }
+      else if (state.view === 'board' && boardIsLive()) { state.view = 'table'; state.playPane = 'table'; console.log('[calc] the live table is on screen: Play › Table'); }
+      changed();
+    }
     return;
   }
   if (a.startsWith('event-')) {
@@ -3184,7 +3217,7 @@ initBoard({
   // models left (the game on the tracker): the board draws the models that are left and edits the same record
   groupsLeft: (side, cu, round) => groupsLeft(side, cu, round), lossSteppers: (side, cu, opt) => lossSteppers(side, cu, opt),
   // the board's tablet / phone layout follows its own breakpoint (a portrait tablet is under 900 px wide)
-  rerender: () => { if (state.view === 'board') render(); },
+  rerender: () => { if (state.view === 'board' || state.view === 'table') render(); },
   // one army's list (for "use my deployment against another opponent")
   shareLinkHtml, sideSig, listName: (X) => listLabel(X), me: () => state.mission?.me ?? 'A',
   // the matchup card's odds (shoot / fight / shoot, charge and fight), worked out off the page's thread
@@ -3224,7 +3257,7 @@ initBoard({
     console.log(`[calc] board -> calculator: ${attacker} ${phase} into ${target}, ${distance}" (half range ${halfRange}${cover !== undefined ? `, cover ${cover}, models seeing ${inRange ?? 'all'}` : ''})`);
   },
 });
-initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, oddsIn: () => boardOddsIn() });
+initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, playPanes: () => playPanesHtml(), oddsIn: () => boardOddsIn() });
 // casualties set on the Attack tab before models left were kept per attack set-up: carry them into the game's
 // record once, from the start of the battle (round 0); the old setting stays where it was, unused
 for (const [k, st] of Object.entries(state.setups ?? {})) {
@@ -3296,7 +3329,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   if (shared) {
     history.replaceState(null, '', location.pathname);
     console.log(`[calc] text shared to the app: ${shared.length} characters`);
-    if (state.armies.A && state.armies.B && boardSharedText(shared)) { state.view = 'board'; render(); if (boardTakeShared()) render(); }
+    if (state.armies.A && state.armies.B && boardSharedText(shared)) { state.view = 'table'; state.playPane = 'table'; render(); if (boardTakeShared()) render(); }
     else if (state.armies.A && state.armies.B) { state.view = 'board'; render(); }
   }
 }

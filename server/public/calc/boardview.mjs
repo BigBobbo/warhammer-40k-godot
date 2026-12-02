@@ -50,7 +50,7 @@ export function initBoard(c) {
   TABLET_Q?.addEventListener?.('change', () => { console.log(`[board] layout: ${triMode() ? 'three columns' : 'phone'}`); ctx.rerender?.(); });
   // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, on the Board (a tablet with a keyboard)
   if (typeof window !== 'undefined') window.addEventListener('keydown', (ev) => {
-    if (ctx.state.view !== 'board' || !(ev.ctrlKey || ev.metaKey) || ev.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+    if ((ctx.state.view !== 'board' && ctx.state.view !== 'table') || !(ev.ctrlKey || ev.metaKey) || ev.target?.closest?.('input, textarea, select, [contenteditable]')) return;
     const k = ev.key.toLowerCase();
     const redo = (k === 'z' && ev.shiftKey) || k === 'y';
     if (k !== 'z' && k !== 'y') return;
@@ -449,6 +449,24 @@ const afterScout = (tokens) => { for (const pos of Object.values(tokens)) if (po
 /** Is the live position confirmed for the turn the tracker is on? */
 function liveFresh(lv, g = gameNow()) { return !!lv?.stamp && lv.stamp.round === g.round && lv.stamp.turn === g.turn; }
 
+/**
+ * Play › Table shows the live table, Deploy shows the plans: make the board show the one asked for (on: the live
+ * table, made from the plan on screen the first time; off: back to the plan that was on screen before it).
+ */
+/** Is the live table on screen (rather than a plan)? */
+export const boardIsLive = () => !!livePlan();
+export function boardShowLive(on) {
+  const root = planRoot();
+  if (!root) return false;
+  const b = boardState(), lv = livePlan();
+  if (on && !lv) { if (!openLive()) return false; }
+  else if (!on && lv) root.v = Math.min(lv.back ?? 0, root.variants.length - 1);
+  else return true;
+  b.sel = b.sel2 = null; b.modelsOf = null;
+  console.log(`[board] ${on ? 'Play › Table: the live table' : 'Deploy: the plans'} on screen`);
+  persistBoard();
+  return true;
+}
 /** Show the live table; the first time it is made from the plan on screen (the table as that plan had it at the start of this battle round). */
 function openLive() {
   const root = planRoot();
@@ -2724,7 +2742,8 @@ function stepsRowHtml() {
         ${p?.live ? '' : `<button class="chip" data-action="board-step-add">＋ Next turn</button>
         <button class="chip" data-action="board-branch" id="board-branch" title="Split the plan after this turn: your decision, or a chance outcome">⑂ Branch here</button>
         ${cutInfo() ? `<button class="chip" data-action="board-plan-cut" id="board-plan-cut" title="Off plan from here: drop every planned turn after this one, so the next turn starts from where your units are now">✂ Drop later turns</button>` : ''}`}
-        <button class="chip ${p?.live ? 'on' : ''}" data-action="board-live" id="board-live" aria-pressed="${!!p?.live}" title="The table as it is now, following the round and turn of the game on the tracker">🔴 Live table</button>
+        ${ctx.state.view === 'table' ? '<button class="chip" data-action="board-live" id="board-live" aria-pressed="true" title="Back to your plans on Deploy">📐 Plans (Deploy)</button>'
+          : '<button class="chip" data-action="board-live" id="board-live" aria-pressed="false" title="The table as it is now, following the round and turn of the game on the tracker: Play › Table">🔴 Live table → Play</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
         <span class="grow"></span>
@@ -2821,7 +2840,7 @@ export function boardView() {
     <section class="section">
       <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center" id="board-danger-bar">${dangerBar()}</div>
       <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" id="board-arrive-bar">${arriveBar()}</div>
-      ${planToolsHtml()}
+      ${ctx.state.view === 'table' ? '' : planToolsHtml()}
     </section>
   </div></div>`;
 }
@@ -2858,7 +2877,7 @@ function triView() {
       <div id="board-next-host">${nextTurnHtml()}</div>
       <div id="board-warnings-host">${stepWarningsHtml()}</div>
       ${onDeploy && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
-      <section class="section">${triBelowMap(onDeploy)}${planToolsHtml()}</section>
+      <section class="section">${triBelowMap(onDeploy)}${ctx.state.view === 'table' ? '' : planToolsHtml()}</section>
     </div>
     <aside class="tri-r tri-army" id="board-army-${opp}" data-side="${opp}" style="--side-ink:${sideInk(opp)}"><div id="board-army-${opp}-in">${armyColInner(opp)}</div></aside>
   </div>`;
@@ -2968,7 +2987,7 @@ function planToolsHtml() {
   const st = ctx.state, b = boardState(), esc = ctx.esc;
   return `      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" id="board-variants">
         <span class="lab tiny muted">Plan</span>
-        ${planRoot() ? planRoot().variants.map((vv, i) => (vv.parent != null ? '' : `<button class="chip ${i === rootOf(planRoot().variants, planRoot().v) ? 'on' : ''}" data-action="board-plan-pick" data-i="${i}">${esc(vv.name)}</button>`)).join('') : ''}
+        ${planRoot() ? planRoot().variants.map((vv, i) => (vv.parent != null || vv.live ? '' : `<button class="chip ${i === rootOf(planRoot().variants, planRoot().v) ? 'on' : ''}" data-action="board-plan-pick" data-i="${i}">${esc(vv.name)}</button>`)).join('') : ''}
         <button class="chip" data-action="board-plan-copy">＋ Copy plan</button>
         ${plan()?.drill ? '' : ctx.chip('board-drill-ask', !!b.drillAsk, '🎯 Drop drill', 'id="board-drill-ask" title="Practise the deployment: set up one unit at a time, alternating"')}
         ${planRoot() && !planRoot().variants.some(vv => vv.when) ? '<button class="chip" data-action="board-plan-split" id="board-plan-split">⇄ Going first / second</button>' : ''}

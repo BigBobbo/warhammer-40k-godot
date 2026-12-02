@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.163.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the live table is part of Play, next to the score",
+      "changes": [
+        "Play has two panes: 📋 Score (the tracker) and 🗺 Table (the live table on the map). Switch with the buttons at the top of Play",
+        "Play opens the pane you left it on, also after a reload",
+        "Deploy is for your plans: 🔴 Live table → Play there opens Play › Table, and 📐 Plans (Deploy) on the table goes back",
+        "The live table is no longer one of the plan chips on Deploy",
+        "Table mode (tracker only) keeps Play to the score, as before"
+      ]
+    },
+    {
       "version": "1.162.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: the top bar follows a game step by step; Intel and Attack are tools you open over any step",
