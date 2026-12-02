@@ -1552,6 +1552,84 @@ function stratOdds(jobs) {
   });
 }
 
+// ---- The Board's matchup card (1.x): the Attack tab's answer for one attacker -> one target, without leaving
+// the Board. The Attack tab is set up exactly as "Shoot → / Fight → / Shoot, charge and fight →" would set it
+// (openAttack + openChain: the measured gap, half range, cover and the models that can see, this attacker's
+// own rules and modifiers kept), but on a copy: nothing is saved and the Attack tab is left as it was.
+// spec: { side, attacker, target, distance, halfRange, cover, inRange, chargeGap, round }
+function withBoardSetup(spec, phase, fn) {
+  const keys = [`${spec.side}:shooting`, `${spec.side}:fight`];
+  const saved = { side: state.side, phase: state.phase, atkRound: state.atkRound, chain: state.chain, setups: keys.map(k => [k, state.setups[k]]) };
+  try {
+    state.atkRound = spec.round ?? null;
+    state.side = spec.side;
+    for (const ph of ['shooting', 'fight']) {
+      const k = `${spec.side}:${ph}`, prev = state.setups[k];
+      const old = prev?.attackers?.find(e => e.unitKey === spec.attacker);
+      const entry = { ...(old ?? { uid: -1, unitKey: spec.attacker, counts: {} }), mods: { ...(old?.mods ?? {}), distance: spec.distance, halfRange: spec.halfRange } };
+      const st = { ruleOverrides: {}, defManual: {}, defOverrides: {}, ...(prev ?? {}), targetKey: spec.target, attackers: [entry] };
+      if (ph === 'shooting' && spec.cover !== undefined) { st.defManual = { ...st.defManual, cover: !!spec.cover }; entry.inRange = spec.inRange ?? null; }
+      state.setups[k] = st;
+    }
+    state.chain = { mod: 0, reroll: false, ...(state.chain ?? {}), chargerKey: spec.attacker, gap: spec.chargeGap ?? spec.distance };
+    state.phase = phase;
+    return fn();
+  } finally {
+    state.side = saved.side; state.phase = saved.phase; state.atkRound = saved.atkRound; state.chain = saved.chain;
+    for (const [k, v] of saved.setups) { if (v === undefined) delete state.setups[k]; else state.setups[k] = v; }
+  }
+}
+/** What decides the matchup's odds besides the spec: the lists, models left, this attacker's Attack-tab settings. */
+function matchupKey(spec) {
+  const log = state.mission?.game?.lossLog;
+  const mine = (ph) => (state.setups[`${spec.side}:${ph}`]?.attackers ?? []).find(e => e.unitKey === spec.attacker) ?? null;
+  const st = (ph) => { const s = state.setups[`${spec.side}:${ph}`]; return s ? [s.ruleOverrides, s.defManual] : null; };
+  const ch = state.chain ? [state.chain.mod, state.chain.reroll, state.chain.back, state.chain.overwatch] : null;
+  return JSON.stringify([spec, listsSignature(), log?.[spec.side]?.[spec.attacker] ?? null, log?.[other(spec.side)]?.[spec.target] ?? null,
+    mine('shooting'), mine('fight'), st('shooting'), st('fight'), ch]);
+}
+let matchWorker = null, matchReq = 0, matchBusy = false;
+/** -> Promise<{ shoot, fight, chain }>: each the worker's result, or null when that attack has nothing to make it. */
+function boardMatchup(spec) {
+  const t0 = performance.now();
+  let shoot = null, fight = null, chain = null;
+  try {
+    if (spec.ranged) shoot = withBoardSetup(spec, 'shooting', () => scenario());
+    if (spec.melee) {
+      fight = withBoardSetup(spec, 'fight', () => scenario());
+      chain = withBoardSetup(spec, 'shooting', () => chainInputs());
+    }
+  } catch (err) { console.error('[calc] board matchup set-up failed', err); }
+  const id = ++matchReq;
+  if (matchWorker && matchBusy) { matchWorker.terminate(); matchWorker = null; }
+  matchWorker ??= new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
+  const batch = [shoot ? { key: 'shoot', scenario: shoot } : null, fight ? { key: 'fight', scenario: fight } : null].filter(Boolean);
+  const out = { shoot: null, fight: null, chain: null };
+  let left = (batch.length ? 1 : 0) + (chain ? 1 : 0);
+  if (!left) return Promise.resolve(out);
+  matchBusy = true;
+  return new Promise((resolve) => {
+    const finish = () => {
+      if (--left > 0) return;
+      matchBusy = false;
+      console.log(`[calc] board matchup ${spec.attacker} -> ${spec.target} at ${spec.distance}": shoot ${out.shoot ? `${out.shoot.meanKills.toFixed(2)} kills, ${pct(out.shoot.pWipe)}` : '-'} · fight ${out.fight ? `${out.fight.meanKills.toFixed(2)} kills, ${pct(out.fight.pWipe)}` : '-'} · chain ${out.chain ? `${out.chain.meanKills.toFixed(2)} kills, ${pct(out.chain.pWipe)}, charge ${pct(out.chain.pChargeGivenSurvive)}` : '-'} (${Math.round(performance.now() - t0)} ms)`);
+      resolve(out);
+    };
+    matchWorker.onmessage = (ev) => {
+      if (ev.data.id !== id) return;
+      if (ev.data.chain) {
+        if (ev.data.error) console.error('[calc] board matchup chain error', ev.data.error);
+        out.chain = ev.data.result ?? null;
+        finish();
+      } else if (ev.data.done) finish();
+      else if (ev.data.error) console.error('[calc] board matchup error', ev.data.key, ev.data.error);
+      else if (ev.data.result) out[ev.data.key] = ev.data.result;
+    };
+    if (batch.length) matchWorker.postMessage({ id, batch, trials: 4000 });
+    if (chain) matchWorker.postMessage({ id, chain, trials: 6000 });
+  });
+}
+
 function defaultScenario(atkCu, defCu) {
   return defaultScenarioFor(atkArmy(), defArmy(), atkCu, defCu, state.phase);
 }
@@ -2965,9 +3043,11 @@ initBoard({
   rerender: () => { if (state.view === 'board') render(); },
   // one army's list (for "use my deployment against another opponent")
   shareLinkHtml, sideSig, listName: (X) => listLabel(X), me: () => state.mission?.me ?? 'A',
+  // the matchup card's odds (shoot / fight / shoot, charge and fight), worked out off the page's thread
+  boardMatchup: (spec) => boardMatchup(spec), matchupKey: (spec) => matchupKey(spec),
   // "Shoot / Fight ->" from the board: that unit attacks that target, with the measured gap
   // cover / inRange (shooting): from the board's 11e line of sight — inRange = models that can see and reach
-  openAttack({ side, phase, attacker, target, distance, halfRange, cover, inRange, chain, round }) {
+  openAttack({ side, phase, attacker, target, distance, halfRange, cover, inRange, chain, chargeGap, round }) {
     state.atkRound = round ?? null;   // models left as of the Board turn it came from
     state.side = side;
     state.phase = phase;
@@ -2983,7 +3063,7 @@ initBoard({
     }
     state.view = 'attack';
     window.scrollTo(0, 0);
-    if (chain) setTimeout(() => openChain({ chargerKey: attacker, gap: distance }), 0);
+    if (chain) setTimeout(() => openChain({ chargerKey: attacker, gap: chargeGap ?? distance }), 0);
     console.log(`[calc] board -> calculator: ${attacker} ${phase} into ${target}, ${distance}" (half range ${halfRange}${cover !== undefined ? `, cover ${cover}, models seeing ${inRange ?? 'all'}` : ''})`);
   },
 });

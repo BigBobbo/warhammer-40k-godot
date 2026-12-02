@@ -2958,7 +2958,9 @@ function dockHtml() {
   let pair = '';
   if (s2) {
     const gap = unitGap(s1, s2), enemy = s1.side !== s2.side;
+    // the matchup's odds: the panel below works them out (oddsHtml), the dock repeats the headline
     pair = `<span class="small" id="dock-gap">→ ${esc(s2.u.cu.name)}: <b>${gap.toFixed(1)}"</b></span>
+      ${enemy ? `<span data-odds-mini data-atk="${esc(s1.key)}" data-tgt="${esc(s2.key)}">${oddsMini(s1.key, s2.key)}</span>` : ''}
       ${enemy && u.ranges.length ? '<button class="chip on nocheck" data-action="board-attack" data-phase="shooting">🎯 Shoot →</button>' : ''}
       ${enemy && u.melee ? '<button class="chip on nocheck" data-action="board-attack" data-phase="fight">⚔ Fight →</button>' : ''}`;
   }
@@ -3086,11 +3088,84 @@ function pairHtml(s1, s2) {
   return `<div class="card" id="board-pair" style="margin-top:8px"><div class="title">${esc(s1.u.cu.name)} → ${esc(s2.u.cu.name)}</div>
       <div class="small" id="board-gap">Gap: <b>${gap.toFixed(1)}"</b> (closest bases)${gap <= ENGAGEMENT_RANGE ? ' · engaged' : ''}</div>
       ${sight ? sightHtml(sight, s1, s2) : ''}
+      ${enemy && (u.ranges.length || u.melee) ? `<div data-odds-host>${oddsHtml(pairSpec(s1, s2, sight))}</div>` : ''}
       ${enemy ? `<div class="row" style="gap:6px;margin-top:8px">
-        ${u.ranges.length ? `<button class="btn primary grow" data-action="board-attack" data-phase="shooting">🎯 Shoot →</button>` : ''}
-        ${u.melee ? `<button class="btn primary grow" data-action="board-attack" data-phase="fight">⚔ Fight →</button>` : ''}
-      </div>${u.melee ? `<button class="btn ghost block" style="margin-top:6px" data-action="board-attack" data-phase="chain">⚡ ${u.ranges.length ? 'Shoot, charge and fight' : 'Charge and fight'} this turn →</button>` : ''}<div class="tiny muted" style="margin-top:4px">Opens the calculator with this gap as the distance${u.halfRangeWeapons.length ? ' (half range set from it)' : ''}${sight ? ', cover and the models that can see' : ''}.</div>` : ''}
+        ${u.ranges.length ? `<button class="btn ghost grow" data-action="board-attack" data-phase="shooting">🎯 Shooting details →</button>` : ''}
+        ${u.melee ? `<button class="btn ghost grow" data-action="board-attack" data-phase="fight">⚔ Fight details →</button>` : ''}
+      </div>${u.melee ? `<button class="btn ghost block" style="margin-top:6px" data-action="board-attack" data-phase="chain">⚡ ${u.ranges.length ? 'Shoot, charge and fight' : 'Charge and fight'} details →</button>` : ''}<div class="tiny muted" style="margin-top:4px">The odds above use this gap as the distance${u.halfRangeWeapons.length ? ' (half range set from it)' : ''}${sight ? ', cover and the models that can see' : ''}, and this unit's rules and modifiers on the Attack tab. Details opens the Attack tab set up the same way: weapons, the full spread of results, rules to switch on.</div>` : ''}
     </div>`;
+}
+
+// ---- The matchup's odds on the Board (1.x): what the Attack tab would show for Shoot / Fight / Shoot, charge
+// and fight, worked out in the background (app.js boardMatchup, a copy of the Attack tab's set-up) so the Board
+// answers without leaving it. One matchup at a time; worked out again when the gap, sight, models left, the lists
+// or this attacker's Attack-tab settings change (app.js matchupKey).
+/** How the Attack tab is set up from the Board for s1 -> s2 (shared by the odds and "details →"). */
+function pairSpec(s1, s2, sight) {
+  const gap = unitGap(s1, s2), u = s1.u;
+  return {
+    side: s1.side, attacker: s1.key, target: s2.key, distance: Math.round(gap), round: curIndex(),
+    halfRange: u.halfRangeWeapons.length ? gap <= Math.min(...u.halfRangeWeapons) / 2 : false,
+    // the charge roll must reach the gap itself, not the gap rounded (7.2" needs an 8): up to the next ½" (the chain's stepper)
+    chargeGap: Math.ceil(gap * 2 - 1e-6) / 2,
+    ...(sight ? { cover: sight.cover, inRange: sight.seeingBody < sight.body ? sight.seeingBody : null } : {}),
+    ranged: u.ranges.length > 0, melee: !!u.melee,
+  };
+}
+let oddsMemo = { key: null, spec: null, res: null, state: 'idle', timer: null };
+function oddsHtml(spec) {
+  if (!ctx.boardMatchup || !ctx.matchupKey) return '';
+  const key = ctx.matchupKey(spec);
+  if (oddsMemo.key !== key) {
+    clearTimeout(oddsMemo.timer);
+    const prev = oddsMemo.spec && oddsMemo.spec.attacker === spec.attacker && oddsMemo.spec.target === spec.target ? oddsMemo.res : null;
+    oddsMemo = { key, spec, res: prev, state: 'pending', timer: null };
+    // dragging a unit changes the gap many times a second: work it out once it settles
+    const run = () => {
+      if (oddsMemo.key !== key) return;
+      ctx.boardMatchup(spec).then((res) => {
+        if (oddsMemo.key !== key) return;
+        oddsMemo = { ...oddsMemo, res, state: 'done' };
+        for (const el of document.querySelectorAll('[data-odds-host]')) el.innerHTML = oddsBody();
+        for (const el of document.querySelectorAll('[data-odds-mini]')) el.innerHTML = oddsMini(el.dataset.atk, el.dataset.tgt);
+      });
+    };
+    oddsMemo.timer = typeof setTimeout === 'function' ? setTimeout(run, 250) : run();
+  }
+  return oddsBody();
+}
+const pctOf = (p) => (p >= 0.995 ? '>99%' : p > 0 && p < 0.005 ? '<1%' : `${Math.round(p * 100)}%`);
+const f1 = (n) => (Math.round(n * 10) / 10).toFixed(1);
+function oddsBody() {
+  const m = oddsMemo, sp = m.spec, r = m.res;
+  if (!sp) return '';
+  const busy = m.state !== 'done';
+  if (!r) return `<div class="board-odds busy" id="board-odds" data-state="pending"><div class="tiny muted">Working out the odds…</div></div>`;
+  const row = (id, icon, label, x, extra = '') => `<tr id="board-odds-${id}"${x ? ` data-kills="${x.meanKills.toFixed(2)}" data-wipe="${x.pWipe.toFixed(3)}"` : ''}><th>${icon} ${label}</th>${x
+    ? `<td><b>${f1(x.meanKills)}</b><span> of ${x.totalModels}</span></td><td><b>${pctOf(x.pWipe)}</b></td><td>${f1(x.meanWounds)}${extra}</td>`
+    : `<td colspan="3" class="muted">${extra || 'nothing to attack with'}</td>`}</tr>`;
+  const rows = [];
+  if (sp.ranged) rows.push(row('shoot', '🎯', 'Shoot', r.shoot, r.shoot ? '' : sp.inRange === 0 ? 'none of its models can see it in range' : ''));
+  if (sp.melee) rows.push(row('fight', '⚔', 'Fight', r.fight));
+  if (sp.melee) {
+    const c = r.chain, need = Math.max(2, Math.ceil((sp.chargeGap ?? sp.distance) - 1e-9));
+    const chargeTxt = need > 12 ? 'more than 12": no charge' : c ? `charge ${pctOf(c.pChargeGivenSurvive)} (${need}+)` : '';
+    rows.push(row('chain', '⚡', sp.ranged ? 'Shoot + charge + fight' : 'Charge + fight', c, ''));
+    if (c) rows.push(`<tr class="sub"><td></td><td colspan="3" class="tiny muted" id="board-odds-charge">${chargeTxt}${c.own ? ` · it loses ${f1(c.own.meanLost ?? 0)} of ${c.own.totalModels} models on average` : ''}</td></tr>`);
+  }
+  return `<div class="board-odds${busy ? ' busy' : ''}" id="board-odds" data-state="${busy ? 'pending' : 'done'}">
+    <table><thead><tr><th></th><th>Avg kills</th><th>Destroyed</th><th>Avg dmg</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+}
+/** The phone dock: one line, the likeliest headline (destroyed % of each attack). */
+function oddsMini(atk, tgt) {
+  const m = oddsMemo, r = m.res, sp = m.spec;
+  if (!sp || sp.attacker !== atk || sp.target !== tgt) return '';
+  if (!r) return '<span class="tiny muted">…</span>';
+  const bits = [];
+  if (r.shoot) bits.push(`🎯 ${f1(r.shoot.meanKills)} · ${pctOf(r.shoot.pWipe)}`);
+  if (r.fight) bits.push(`⚔ ${f1(r.fight.meanKills)} · ${pctOf(r.fight.pWipe)}`);
+  if (r.chain && sp.ranged) bits.push(`⚡ ${pctOf(r.chain.pWipe)}`);
+  return bits.length ? `<span class="small${m.state !== 'done' ? ' muted' : ''}" id="dock-odds">${bits.join(' <span class="muted">|</span> ')}</span>` : '';
 }
 
 function selectionPanel() {
@@ -4064,15 +4139,10 @@ export function boardAction(action, el) {
       const toks = placed();
       const s1 = toks.find(t => t.tk === b.sel), s2 = toks.find(t => t.tk === b.sel2);
       if (!s1 || !s2 || s1.side === s2.side) return null;
-      const gap = unitGap(s1, s2);
-      const half = s1.u.halfRangeWeapons.length ? gap <= Math.min(...s1.u.halfRangeWeapons) / 2 : false;
       const chain = el.dataset.phase === 'chain';
       const phase = chain ? 'shooting' : el.dataset.phase;
-      const sight = phase === 'shooting' ? pairSight(s1, s2) : null;
-      ctx.openAttack({
-        chain, side: s1.side, phase, attacker: s1.key, target: s2.key, distance: Math.round(gap), halfRange: half, round: curIndex(),
-        ...(sight ? { cover: sight.cover, inRange: sight.seeingBody < sight.body ? sight.seeingBody : null } : {}),
-      });
+      const { ranged, melee, ...spec } = pairSpec(s1, s2, phase === 'shooting' ? pairSight(s1, s2) : null);
+      ctx.openAttack({ chain, phase, ...spec });
       return 'render';
     }
     case 'board-share':
