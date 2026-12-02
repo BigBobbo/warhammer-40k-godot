@@ -3109,7 +3109,7 @@ function pairSpec(s1, s2, sight) {
     // the charge roll must reach the gap itself, not the gap rounded (7.2" needs an 8): up to the next ½" (the chain's stepper)
     chargeGap: Math.ceil(gap * 2 - 1e-6) / 2,
     ...(sight ? { cover: sight.cover, inRange: sight.seeingBody < sight.body ? sight.seeingBody : null } : {}),
-    ranged: u.ranges.length > 0, melee: !!u.melee,
+    ranged: u.ranges.length > 0, melee: !!u.melee, gapShown: gap.toFixed(1),
   };
 }
 let oddsMemo = { key: null, spec: null, res: null, state: 'idle', timer: null };
@@ -3153,7 +3153,7 @@ function oddsBody() {
     if (r.fight && !engaged) rows.push(sub('fight-note', 'if the two were in combat (not charged)'));
     const c = r.chain, need = Math.max(2, Math.ceil(gap - 1e-9));
     rows.push(row('chain', '⚡', sp.ranged ? 'Shoot, charge, fight' : 'Charge, fight', c, '', '–'));
-    const chargeTxt = need > 12 ? `${gap}" away: too far to charge (12" at most)` : c ? `charge lands ${pctOf(c.pChargeGivenSurvive)} (${need}+ on 2D6)${c.own && c.own.meanLost > 0.05 ? ` · it loses ${f1(c.own.meanLost)} of ${c.own.totalModels} models` : ''}` : '';
+    const chargeTxt = need > 12 ? `${sp.gapShown ?? gap}" away: too far to charge (12" at most)` : c ? `charge lands ${pctOf(c.pChargeGivenSurvive)} (${need}+ on 2D6)${c.own && c.own.meanLost > 0.05 ? ` · it loses ${f1(c.own.meanLost)} of ${c.own.totalModels} models` : ''}` : '';
     rows.push(sub('charge', chargeTxt));
   }
   return `<div class="board-odds${busy ? ' busy' : ''}" id="board-odds" data-state="${busy ? 'pending' : 'done'}">
@@ -4144,7 +4144,7 @@ export function boardAction(action, el) {
       if (!s1 || !s2 || s1.side === s2.side) return null;
       const chain = el.dataset.phase === 'chain';
       const phase = chain ? 'shooting' : el.dataset.phase;
-      const { ranged, melee, ...spec } = pairSpec(s1, s2, phase === 'shooting' ? pairSight(s1, s2) : null);
+      const { ranged, melee, gapShown, ...spec } = pairSpec(s1, s2, phase === 'shooting' ? pairSight(s1, s2) : null);
       ctx.openAttack({ chain, phase, ...spec });
       return 'render';
     }
