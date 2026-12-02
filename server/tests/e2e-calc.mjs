@@ -823,6 +823,26 @@ try {
   wr = await wrows();
   const outRow2 = wr.find(r => r.id === outRow.id);
   check('− on the Board takes one weapon away, marks it set by hand, and the odds are worked out again', outRow2.count === outRow.count - 1 && /set by hand/.test(outRow2.text) && (await page.locator('#board-weapons button[data-action="board-wauto"]').count()) === 1, JSON.stringify({ outRow, outRow2, killsBefore }));
+  // Rules & stratagems on the matchup card: situation, abilities, stratagems and the target's rules per phase
+  await page.tap('#board-pair button[data-action="board-rules"]');
+  await page.waitForSelector('#board-rules .board-rules-phase[data-phase="shooting"]');
+  const stat = page.locator('#board-rules .board-rules-phase[data-phase="shooting"] button[data-action="board-sit"][data-key="stationary"]').first();
+  check('Rules & stratagems lists the shooting situation (Remained stationary) for the attacker', (await stat.count()) === 1 && (await stat.getAttribute('aria-pressed')) === 'false');
+  await stat.tap();
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  check('…tapping it switches it on for this matchup', (await page.getAttribute('#board-rules .board-rules-phase[data-phase="shooting"] button[data-action="board-sit"][data-key="stationary"]', 'aria-pressed')) === 'true');
+  const stratBtn = page.locator('#board-rules .board-rules-phase[data-phase="shooting"] [data-rules-atk] button[data-action="board-rule"]', { hasText: 'CP' }).first();
+  const stratId = (await stratBtn.count()) ? await stratBtn.getAttribute('data-id') : null;
+  if (stratId) {
+    await stratBtn.tap();
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    check('…a stratagem chip switches the stratagem on, and the card says so', (await page.getAttribute(`#board-rules button[data-action="board-rule"][data-id="${stratId}"]`, 'aria-pressed')) === 'true' && /stratagems? on/.test(await page.textContent('#board-rules-btn')));
+  }
+  await page.waitForSelector('#board-strat-hint[data-state="done"]', { timeout: 60000 });
+  const hint = await page.textContent('#board-strat-hint');
+  check('the card says which stratagem would help most, or that none would change much', /💡/.test(hint) && (/CP\)/.test(hint) || /None of your stratagems/.test(hint)), hint);
+  await page.locator('#board-rules').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_25e_board_rules.png') });
   // Shooting details -> the Attack tab fires the same count, and its 12" weapons say no model reaches
   await page.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
   await page.waitForSelector(`[data-attacker] .weapon[data-row="${outRow.id}"]`);
@@ -830,12 +850,18 @@ try {
   const atk12 = await page.$$eval('[data-attacker] .weapon[data-row]', els => els.filter(el => /^\s*12"/.test(el.querySelector('.wstats')?.textContent ?? '')).map(el => ({ val: el.querySelector('.val')?.textContent, text: el.textContent.replace(/\s+/g, ' ') })));
   check('Shooting details → the Attack tab fires the count set on the Board, and its 12" weapons say no model sees the target within 12"', atkRow.startsWith(`${outRow.count - 1}/`) && atk12.length >= 1 && atk12.every(r => /0\/\d+ models? see the target within 12"/.test(r.text)), JSON.stringify({ atkRow, atk12 }));
   await page.screenshot({ path: join(SHOTS, 'calc_25d_attack_from_board_weapons.png') });
+  const atkE = await page.evaluate(([u]) => { const e = window.__calc.state.setups['A:shooting'].attackers.find(x => x.unitKey === u); return { mods: e.mods, ro: e.ruleOverrides ?? {} }; }, [bGh.tk.split(':')[1]]);
+  check('…and takes the situation and stratagem set on the Board with it', atkE.mods.stationary === true && (!stratId || atkE.ro[stratId] === true), JSON.stringify({ atkE, stratId }));
+  // back as it was for the rest of the run: through the Attack tab's own chips
+  await page.tap('[data-attacker] button[data-action="amod-toggle"][data-key="stationary"]');
+  if (stratId) await page.tap(`[data-attacker] button[data-action="arule"][data-id="${stratId}"]`);
   await page.tap('[data-attacker] button[data-action="count-auto"]').catch(() => {});
   await page.tap('button[data-action="view"][data-value="board"]');
   await page.waitForSelector('#board-svg');
   await pairUp();
   await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
   await page.tap('#board-pair button[data-action="board-weapons"]');
+  await page.tap('#board-pair button[data-action="board-rules"]');
   await page.tap('button[data-action="board-attack"][data-phase="chain"]');
   await page.waitForSelector('#chain-total', { timeout: 60000 });
   await page.waitForFunction(() => window.__calc.state.chainResult && !window.__calc.state.chainBusy, null, { timeout: 60000 });

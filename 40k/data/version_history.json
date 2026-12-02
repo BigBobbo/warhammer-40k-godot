@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.160.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: rules, stratagems and the best stratagem on the Board's matchup card",
+      "changes": [
+        "Board matchup card: ⚙ Rules & stratagems lists, for shooting and for the fight, each attacking unit's stratagems, its abilities and the situations they depend on (stood still, plunging fire, on an objective, target battle-shocked…)",
+        "It also lists the target's own rules and stratagems (e.g. a 4++ or Command Re-roll on its saves)",
+        "Tap to switch any of them on or off: the odds update at once. This applies to this matchup only, and Details → takes it to the Attack tab",
+        "💡 Under the odds: the stratagem that adds most to this attack, e.g. destroyed 12% → 31%, with a Use button. Or it says none would change much",
+        "One stratagem per unit in a phase, and each stratagem once a phase (15.01), as on the Attack tab"
+      ]
+    },
+    {
       "version": "1.159.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: several of your units can attack one target on the Board",

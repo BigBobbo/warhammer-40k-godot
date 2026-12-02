@@ -3107,7 +3107,7 @@ function pairHtml(s1, s2) {
       ${canAdd ? `<div class="row" style="gap:6px;margin-top:6px;align-items:center">${b.adding ? `<span class="small grow" id="board-adding" style="color:var(--warn-ink)">Tap another of your units to add it to this attack</span><button class="chip" data-action="board-add-attacker" aria-pressed="true">Cancel</button>`
         : `<button class="chip" data-action="board-add-attacker" id="board-add-attacker" aria-pressed="false">＋ Add attacker</button>`}</div>` : ''}
       ${meleeAtks.length > 1 ? `<div class="modrow" style="margin-top:6px" id="board-charger"><div class="lab tiny muted">Charges (Shoot, charge and fight)</div><div class="chips">${meleeAtks.map(t => ctx.chip('board-charger', t.key === spec.charger, `${esc(shortName(t.u.cu.name))} · ${unitGap(t, s2).toFixed(1)}"`, `data-value="${esc(t.key)}"`)).join('')}</div></div>` : ''}
-      ${spec ? `<div data-odds-host>${oddsHtml(spec)}</div>${weaponsHtml(spec)}` : ''}
+      ${spec ? `<div data-odds-host>${oddsHtml(spec)}</div><div data-hint-host>${hintBody()}</div>${rulesHtml(spec)}${weaponsHtml(spec)}` : ''}
       ${enemy ? `<div class="row" style="gap:6px;margin-top:8px">
         ${ranged ? `<button class="btn ghost grow" data-action="board-attack" data-phase="shooting">🎯 Shooting details →</button>` : ''}
         ${melee ? `<button class="btn ghost grow" data-action="board-attack" data-phase="fight">⚔ Fight details →</button>` : ''}
@@ -3173,6 +3173,15 @@ function oddsHtml(spec) {
         if (oddsMemo.key !== key) return;
         oddsMemo = { ...oddsMemo, res, state: 'done' };
         for (const el of document.querySelectorAll('[data-odds-host]')) el.innerHTML = oddsBody();
+        // then: would a stratagem change it? (one run per stratagem not on yet - after the odds, not before)
+        if (ctx.boardStratHints) {
+          oddsMemo.hints = { state: 'pending', best: [] };
+          ctx.boardStratHints(spec).then((best) => {
+            if (oddsMemo.key !== key) return;
+            oddsMemo.hints = { state: 'done', best };
+            for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody();
+          });
+        }
         for (const el of document.querySelectorAll('[data-odds-mini]')) el.innerHTML = oddsMini(el.dataset.atk, el.dataset.tgt);
       });
     };
@@ -3233,6 +3242,42 @@ function weaponsHtml(spec) {
   return `<div style="margin-top:8px" id="board-weapons">${head(sum)}
     ${groups.map(g => `<div class="lab tiny muted" style="margin-top:6px">${g.phase === 'fight' ? '⚔ Fight' : '🎯 Shooting'}${many ? ` · <b>${esc(g.name)}</b>` : ''}${g.set ? ` · <button class="chip" data-action="board-wauto" data-phase="${g.phase}" data-atk="${esc(g.attacker)}">↺ Auto</button>` : ''}</div>${g.rows.map(r => rowHtml(g, r)).join('') || '<div class="tiny muted">None</div>'}`).join('')}
     <div class="tiny muted" style="margin-top:4px">Orange: no model seems to see the target within that weapon's range. The Board is approximate, so nothing is taken out for you: use − if it really cannot reach. − / + sets how many fire for this matchup only; the odds update, and Details → takes the counts to the Attack tab.</div></div>`;
+}
+/** The best stratagem for the matchup, per phase (app.js boardStratHints), with a button to use it. */
+function hintBody() {
+  const h = oddsMemo.hints, sp = oddsMemo.spec, esc = ctx.esc;
+  if (!h || !sp) return '';
+  if (h.state !== 'done') return '<div class="tiny muted" id="board-strat-hint" data-state="pending">💡 Checking your stratagems…</div>';
+  if (!h.best.length) return '<div class="tiny muted" id="board-strat-hint" data-state="done" data-n="0">💡 None of your stratagems would change this much.</div>';
+  const many = (sp.attackers?.length ?? 1) > 1;
+  return `<div id="board-strat-hint" data-state="done" data-n="${h.best.length}">${h.best.map(x => `<div class="row small" style="gap:6px;align-items:center;margin-top:4px" data-hint="${esc(x.phase)}|${esc(x.id)}">
+      <span class="grow">💡 ${x.phase === 'fight' ? '⚔' : '🎯'} <b>${esc(x.name)}</b> (${x.cp}CP)${many ? ` on ${esc(shortName(x.unit))}` : ''}: destroyed ${pctOf(x.base.pWipe)} → <b>${pctOf(x.with.pWipe)}</b> <span class="muted">· dmg ${f1(x.base.meanWounds)} → ${f1(x.with.meanWounds)}</span></span>
+      <button class="chip" data-action="board-rule" data-phase="${esc(x.phase)}" data-atk="${esc(x.attacker)}" data-id="${esc(x.id)}">Use</button></div>`).join('')}</div>`;
+}
+/** Rules & stratagems for the matchup: each attacker's situation, abilities and stratagems per phase, and the
+ * target's rules - the Attack tab's chips, for this matchup only (app.js boardRules). */
+function rulesHtml(spec) {
+  if (!ctx.boardRules) return '';
+  const b = boardState(), esc = ctx.esc, open = !!b.rulesOpen;
+  if (!open) return `<div class="row" style="margin-top:6px"><button class="chip" data-action="board-rules" id="board-rules-btn" aria-expanded="false">⚙ Rules & stratagems</button></div>`;
+  let data;
+  try { data = ctx.boardRules(spec); } catch (err) { console.error('[board] rules of the matchup', err); return ''; }
+  const nOn = data.reduce((a, p) => a + p.attackers.reduce((x, at) => x + at.strats.filter(r => r.on).length, 0), 0);
+  const chipR = (act, r, attrs) => `<button class="chip${r.on ? ' on' : ''}" data-action="${act}" ${attrs} data-id="${esc(r.id)}" aria-pressed="${r.on}" title="${esc(r.text)}">${esc(r.label)}${r.cp != null && act !== 'board-drule' && !/\dCP\)/.test(r.label) ? ` <span class="tiny muted">${r.cp}CP</span>` : ''}${r.cond ? ` <span class="tiny muted">(${esc(r.cond)})</span>` : ''}</button>`;
+  const many = (spec.attackers?.length ?? 1) > 1;
+  const phaseHtml = (p) => `<div class="board-rules-phase" data-phase="${p.phase}" style="margin-top:8px"><div class="lab small"><b>${p.phase === 'fight' ? '⚔ Fight' : '🎯 Shooting'}</b></div>
+    ${p.attackers.map(a => {
+      const at = `data-phase="${p.phase}" data-atk="${esc(a.attacker)}"`;
+      return `<div data-rules-atk="${esc(a.attacker)}" style="margin-top:4px">${many ? `<div class="tiny"><b>${esc(shortName(a.name))}</b></div>` : ''}
+        ${a.sit.length ? `<div class="chips">${a.sit.map(x => `<button class="chip${x.on ? ' on' : ''}" data-action="board-sit" ${at} data-key="${x.key}" aria-pressed="${x.on}" ${x.auto ? 'disabled title="From the models left"' : ''}>${esc(x.label)}${x.auto ? ' <span class="tiny muted">(models left)</span>' : ''}</button>`).join('')}</div>` : ''}
+        ${a.abil.length ? `<div class="lab tiny muted" style="margin-top:4px">Abilities (on when their condition is met; tap to override)</div><div class="chips">${a.abil.map(r => chipR('board-rule', r, at)).join('')}</div>` : ''}
+        ${a.strats.length ? `<div class="lab tiny muted" style="margin-top:4px">Stratagems (tap to use)</div><div class="chips">${a.strats.map(r => chipR('board-rule', r, at)).join('')}</div>` : ''}
+        ${!a.abil.length && !a.strats.length ? '<div class="tiny muted">No abilities or stratagems the calculator reads for this phase.</div>' : ''}</div>`;
+    }).join('')}
+    ${p.def.rules.length ? `<div class="lab tiny muted" style="margin-top:6px">Target: ${esc(shortName(p.def.name))} (its rules and stratagems)</div><div class="chips">${p.def.rules.map(r => chipR('board-drule', r, `data-phase="${p.phase}"`)).join('')}</div>` : ''}</div>`;
+  return `<div style="margin-top:6px" id="board-rules"><button class="chip on" data-action="board-rules" id="board-rules-btn" aria-expanded="true">⚙ Rules & stratagems${nOn ? ` · ${nOn} stratagem${nOn > 1 ? 's' : ''} on` : ''}</button>
+    ${data.map(phaseHtml).join('')}
+    <div class="tiny muted" style="margin-top:4px">For this matchup only; the odds update at once. One stratagem per unit in a phase, and each stratagem once a phase (15.01). Details → takes them to the Attack tab.</div></div>`;
 }
 /** The phone dock: one line, the likeliest headline (destroyed % of each attack). */
 function oddsMini(atk, tgt) {
@@ -4242,6 +4287,24 @@ export function boardAction(action, el) {
       b.charger = el.dataset.value;
       refreshBoard();
       return null;
+    case 'board-rules':
+      b.rulesOpen = !b.rulesOpen;
+      refreshBoard();
+      return null;
+    case 'board-rule':
+    case 'board-sit':
+    case 'board-drule': {
+      const toks = placed();
+      const s1 = toks.find(t => t.tk === b.sel), s2 = toks.find(t => t.tk === b.sel2);
+      if (!s1 || !s2 || s1.side === s2.side) return null;
+      const spec = matchSpec(s1, s2, s1.u.ranges.length ? pairSight(s1, s2) : null);
+      const d = el.dataset;
+      const ok = action === 'board-rule' ? ctx.boardRuleToggle?.(spec, d.phase, d.atk, d.id)
+        : action === 'board-sit' ? ctx.boardSitToggle?.(spec, d.phase, d.atk, d.key) : ctx.boardDefRuleToggle?.(spec, d.phase, d.id);
+      if (!ok) return null;
+      refreshBoard();
+      return null;
+    }
     case 'board-weapons':
       b.weaponsOpen = !b.weaponsOpen;
       refreshBoard();
