@@ -16,6 +16,14 @@
       ]
     },
     {
+      "version": "1.172.1",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the Board's odds table fits the matchup card on a tablet",
+      "changes": [
+        "Tablet / landscape Board: in the narrow right-hand column the odds table no longer runs past the card's edge. Column headings wrap instead"
+      ]
+    },
+    {
       "version": "1.172.0",
       "date": "2026-12-02",
       "summary": "Combat Calc live AR: your plan's units as 3D models on the table, and a terrain choice",
