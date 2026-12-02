@@ -46,6 +46,7 @@ const state = {
   errors: { A: null, B: null },
   side: 'A',                 // attacking army
   phase: 'shooting',
+  boardCounts: {},            // the Board's weapon counts set by hand, per matchup (app.js boardCount)
   setups: {},                // `${side}:${phase}` -> { targetKey, attackers: [], ruleOverrides: {}, defManual: {} }
   attach: { A: null, B: null }, // per army: { [characterRosterIndex]: bodyguardRosterIndex } once edited (null = as listed)
   sheet: null,               // null | 'results' | 'add' | 'attach' | 'join'
@@ -150,7 +151,7 @@ function persist() {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify({
       view: state.view, texts: state.texts, side: state.side, phase: state.phase, setups: state.setups,
-      attach: state.attach, charge: state.charge, intelSide: state.intelSide,
+      attach: state.attach, charge: state.charge, intelSide: state.intelSide, boardCounts: state.boardCounts,
       intelMode: state.intelMode, intelPhase: state.intelPhase, gameName: state.gameName ?? null,
     }));
   } catch { /* storage full / private mode: best effort */ }
@@ -333,6 +334,7 @@ function restore() {
       phase: s.phase ?? 'shooting', setups: s.setups ?? {}, attach: s.attach ?? { A: null, B: null },
       charge: s.charge ?? { gap: 9, mod: 0, reroll: false }, intelSide: s.intelSide ?? null,
       intelMode: s.intelMode === 'phase' ? 'phase' : 'units', intelPhase: s.intelPhase ?? 'all', gameName: s.gameName ?? null,
+      boardCounts: s.boardCounts ?? {},
     });
     for (const st of Object.values(state.setups)) for (const a of st.attackers ?? []) uidSeq = Math.max(uidSeq, (a.uid ?? 0) + 1);
   } catch { /* corrupt: start fresh */ }
@@ -606,9 +608,19 @@ function rowsFor(entry, tinfo, army = atkArmy(), phase = state.phase, opt = {}) 
     // a count set by hand, or a fixed weapon, is capped by the models left that carry it; a choice the app made
     // (one of several profiles or weapons) shrinks with them
     const mine = lm >= r.max ? full : manual != null || f == null ? Math.min(full, lm) : Math.round(full * lm / Math.max(1, r.max));
+    const isManual = manual != null || (f != null && byHand.has(f));
+    const isBody = body.members.has(Number(String(r.id).split(':')[0]));
     // models in range: scale the bodyguard models' weapons; attached characters stay in
-    const count = inRange != null && body.members.has(Number(String(r.id).split(':')[0])) ? Math.round(mine * Math.min(inRange, bodyAlive) / Math.max(1, bodyAlive)) : mine;
-    return { ...r, count, full, left: lm < r.max ? lm : null, manual: manual != null || (f != null && byHand.has(f)), fam: f, note: auto?.notes.get(r.id) ?? null };
+    const count = inRange != null && isBody ? Math.round(mine * Math.min(inRange, bodyAlive) / Math.max(1, bodyAlive)) : mine;
+    // Each weapon's own range (shooting), as a hint only - the Board is an approximation, so nothing is cut: the
+    // player takes a weapon out with − if it really cannot reach. entry.inRangeBy (the Board's line of sight: per
+    // weapon range, the models that see the target within it - { [range]: { body, lead, leadTotal } }) or, without
+    // it, the distance set on the Attack tab.
+    const R = phase === 'fight' ? NaN : parseFloat(r.range);
+    const rb = Number.isFinite(R) ? entry.inRangeBy?.[R] ?? null : null;
+    const reach = rb ? { n: isBody ? Math.min(rb.body, bodyAlive) : rb.lead, of: isBody ? bodyAlive : rb.leadTotal, range: R }
+      : !entry.inRangeBy && Number.isFinite(R) && entry.mods?.distance != null && R < entry.mods.distance ? { out: true, range: R, distance: entry.mods.distance } : null;
+    return { ...r, count, full, left: lm < r.max ? lm : null, manual: isManual, fam: f, note: auto?.notes.get(r.id) ?? null, reach };
   });
   return { cu, rows, inRange, bodyTotal: body.total, bodyAlive, problem, stale };
 }
@@ -1325,6 +1337,7 @@ function attackerCard(e, i, tinfo) {
     return `<div class="weapon ${r.count ? '' : 'off'}" data-row="${esc(r.id)}"${r.fam != null ? ` data-fam="${esc(r.fam)}"` : ''}>
       <div class="grow"><div class="wname">${esc(r.label)}</div>
         <div class="wstats">${esc(r.range)} · ${esc(r.stats)}</div>
+        ${r.reach ? (() => { const none = r.reach.out || r.reach.n === 0, warn = none && r.count > 0; return `<div class="tiny ${warn ? '' : 'muted'}" data-reach${warn ? ' data-reach-warn' : ''} style="${warn ? 'color:var(--warn-ink)' : ''}">${r.reach.out ? `The target is ${r.reach.distance}" away: out of range?` : `${r.reach.n}/${r.reach.of} model${r.reach.of === 1 ? '' : 's'} see the target within ${r.reach.range}"`}${warn ? ' · use − if it cannot reach (the Board is approximate)' : ''}</div>`; })() : ''}
         <div>${tags}${unsupported}${r.blocked ? `<span class="tag warn">${esc(r.blocked)}</span>` : ''}${choiceTag(r)}</div>${choiceWhy(r)}</div>
       <div class="stepper">
         <button data-action="count" data-uid="${e.uid}" data-row="${esc(r.id)}" data-delta="-1" aria-label="Fewer">−</button>
@@ -1605,6 +1618,140 @@ function stratOdds(jobs) {
     };
     stratWorker.postMessage({ id, batch: items, trials: 600 });
   });
+}
+
+// ---- The Board's matchup card (1.x): the Attack tab's answer for one attacker -> one target, without leaving
+// the Board. The Attack tab is set up exactly as "Shoot → / Fight → / Shoot, charge and fight →" would set it
+// (openAttack + openChain: the measured gap, half range, cover and the models that can see, this attacker's
+// own rules and modifiers kept), but on a copy: nothing is saved and the Attack tab is left as it was.
+// spec: { side, attacker, target, distance, halfRange, cover, inRange, chargeGap, round }
+function withBoardSetup(spec, phase, fn) {
+  const keys = [`${spec.side}:shooting`, `${spec.side}:fight`];
+  const saved = { side: state.side, phase: state.phase, atkRound: state.atkRound, chain: state.chain, setups: keys.map(k => [k, state.setups[k]]) };
+  try {
+    state.atkRound = spec.round ?? null;
+    state.side = spec.side;
+    for (const ph of ['shooting', 'fight']) {
+      const k = `${spec.side}:${ph}`, prev = state.setups[k];
+      const old = prev?.attackers?.find(e => e.unitKey === spec.attacker);
+      const entry = { ...(old ?? { uid: -1, unitKey: spec.attacker }), counts: { ...(old?.counts ?? {}) }, mods: { ...(old?.mods ?? {}), distance: spec.distance, halfRange: spec.halfRange } };
+      const bc = state.boardCounts[boardCountKey(spec, ph)];
+      if (bc) { entry.counts = bc.auto ? {} : { ...bc.counts }; if (bc.auto) delete entry.countsFor; else entry.countsFor = spec.target; }
+      const st = { ruleOverrides: {}, defManual: {}, defOverrides: {}, ...(prev ?? {}), targetKey: spec.target, attackers: [entry] };
+      if (ph === 'shooting' && spec.cover !== undefined) { st.defManual = { ...st.defManual, cover: !!spec.cover }; entry.inRange = spec.inRange ?? null; entry.inRangeBy = spec.reach ?? null; }
+      state.setups[k] = st;
+    }
+    state.chain = { mod: 0, reroll: false, ...(state.chain ?? {}), chargerKey: spec.attacker, gap: spec.chargeGap ?? spec.distance };
+    state.phase = phase;
+    return fn();
+  } finally {
+    state.side = saved.side; state.phase = saved.phase; state.atkRound = saved.atkRound; state.chain = saved.chain;
+    for (const [k, v] of saved.setups) { if (v === undefined) delete state.setups[k]; else state.setups[k] = v; }
+  }
+}
+// The Board's weapon counts set by hand (− n + on the matchup card), per attacker, target and phase:
+// { counts, auto } - auto: back to the app's choice. Taken into the Attack tab by "details →".
+const boardCountKey = (spec, phase) => `${spec.side}:${phase}:${spec.attacker}>${spec.target}`;
+/** The weapons of the matchup as the Board shows them: [{ phase, rows: [{ id, label, range, count, max, manual, reach, blocked }] }] */
+const weaponsMemo = new Map();
+function boardWeapons(spec) {
+  const key = matchupKey(spec);
+  if (weaponsMemo.has(key)) return weaponsMemo.get(key);
+  const out = [];
+  for (const [ph, on] of [['shooting', spec.ranged], ['fight', spec.melee]]) {
+    if (!on) continue;
+    const rows = withBoardSetup(spec, ph, () => { const t = targetInfo(); const e = setup().attackers[0]; return t && e ? rowsFor(e, t).rows : []; });
+    out.push({ phase: ph, set: !!state.boardCounts[boardCountKey(spec, ph)] && !state.boardCounts[boardCountKey(spec, ph)].auto,
+      rows: rows.map(r => ({ id: r.id, label: r.label, range: r.range, count: r.count, max: r.left ?? r.max, manual: r.manual, reach: r.reach, blocked: r.blocked || null })) });
+  }
+  weaponsMemo.set(key, out);
+  if (weaponsMemo.size > 40) weaponsMemo.delete(weaponsMemo.keys().next().value);
+  return out;
+}
+/** − n + on the Board: one weapon's count, for this attacker and target only (the Attack tab is not changed). */
+function boardCount(spec, phase, rowId, delta) {
+  const k = boardCountKey(spec, phase);
+  let ok = false;
+  withBoardSetup(spec, phase, () => {
+    const e = setup().attackers[0];
+    ok = !!e && applyCount(e, targetInfo(), rowId, delta);
+    if (ok) state.boardCounts[k] = { counts: { ...e.counts } };
+  });
+  if (ok) { persist(); console.log(`[calc] board weapon count: ${k} ${rowId} ${delta > 0 ? '+' : ''}${delta} -> ${JSON.stringify(state.boardCounts[k].counts)}`); }
+  return ok;
+}
+function boardCountsAuto(spec, phase) {
+  state.boardCounts[boardCountKey(spec, phase)] = { auto: true };
+  persist();
+  console.log(`[calc] board weapon counts back to the app's choice: ${boardCountKey(spec, phase)}`);
+}
+/** What decides the matchup's odds besides the spec: the lists, models left, this attacker's Attack-tab settings. */
+function matchupKey(spec) {
+  const log = state.mission?.game?.lossLog;
+  const mine = (ph) => (state.setups[`${spec.side}:${ph}`]?.attackers ?? []).find(e => e.unitKey === spec.attacker) ?? null;
+  const st = (ph) => { const s = state.setups[`${spec.side}:${ph}`]; return s ? [s.ruleOverrides, s.defManual] : null; };
+  const ch = state.chain ? [state.chain.mod, state.chain.reroll, state.chain.back, state.chain.overwatch] : null;
+  return JSON.stringify([spec, listsSignature(), log?.[spec.side]?.[spec.attacker] ?? null, log?.[other(spec.side)]?.[spec.target] ?? null,
+    mine('shooting'), mine('fight'), st('shooting'), st('fight'), ch, state.boardCounts[boardCountKey(spec, 'shooting')] ?? null, state.boardCounts[boardCountKey(spec, 'fight')] ?? null]);
+}
+let matchWorker = null, matchReq = 0, matchBusy = false;
+/** -> Promise<{ shoot, fight, chain }>: each the worker's result, or null when that attack has nothing to make it. */
+function boardMatchup(spec) {
+  const t0 = performance.now();
+  let shoot = null, fight = null, chain = null;
+  try {
+    if (spec.ranged) shoot = withBoardSetup(spec, 'shooting', () => scenario());
+    if (spec.melee) {
+      fight = withBoardSetup(spec, 'fight', () => scenario());
+      chain = withBoardSetup(spec, 'shooting', () => chainInputs());
+    }
+  } catch (err) { console.error('[calc] board matchup set-up failed', err); }
+  const id = ++matchReq;
+  if (matchWorker && matchBusy) { matchWorker.terminate(); matchWorker = null; }
+  matchWorker ??= new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
+  const batch = [shoot ? { key: 'shoot', scenario: shoot } : null, fight ? { key: 'fight', scenario: fight } : null].filter(Boolean);
+  const out = { shoot: null, fight: null, chain: null };
+  let left = (batch.length ? 1 : 0) + (chain ? 1 : 0);
+  if (!left) return Promise.resolve(out);
+  matchBusy = true;
+  return new Promise((resolve) => {
+    const finish = () => {
+      if (--left > 0) return;
+      matchBusy = false;
+      console.log(`[calc] board matchup ${spec.attacker} -> ${spec.target} at ${spec.distance}": shoot ${out.shoot ? `${out.shoot.meanKills.toFixed(2)} kills, ${pct(out.shoot.pWipe)}` : '-'} · fight ${out.fight ? `${out.fight.meanKills.toFixed(2)} kills, ${pct(out.fight.pWipe)}` : '-'} · chain ${out.chain ? `${out.chain.meanKills.toFixed(2)} kills, ${pct(out.chain.pWipe)}, charge ${pct(out.chain.pChargeGivenSurvive)}` : '-'} (${Math.round(performance.now() - t0)} ms)`);
+      resolve(out);
+    };
+    matchWorker.onmessage = (ev) => {
+      if (ev.data.id !== id) return;
+      if (ev.data.chain) {
+        if (ev.data.error) console.error('[calc] board matchup chain error', ev.data.error);
+        out.chain = ev.data.result ?? null;
+        finish();
+      } else if (ev.data.done) finish();
+      else if (ev.data.error) console.error('[calc] board matchup error', ev.data.key, ev.data.error);
+      else if (ev.data.result) out[ev.data.key] = ev.data.result;
+    };
+    if (batch.length) matchWorker.postMessage({ id, batch, trials: 4000 });
+    if (chain) matchWorker.postMessage({ id, chain, trials: 6000 });
+  });
+}
+
+/** One weapon row's count up or down by hand (the Attack tab's and the Board's − n +). -> false: nothing to change. */
+function applyCount(e, tinfo, rowId, delta) {
+  const { rows, problem, stale } = rowsFor(e, tinfo);
+  const row = rows.find(r => r.id === rowId);
+  if (!row || row.blocked) return false;
+  e.counts ??= {};
+  const base = (r) => r.full;
+  if (problem && row.fam != null) {
+    // rows of one family share weapons or models (profiles of one weapon, the melee weapons of one model):
+    // from the first change by hand the whole family is set by hand, and a count that goes up takes from the others
+    if (stale) for (const r of rows) if (r.fam != null) delete e.counts[r.id];   // set for another target
+    e.countsFor = tinfo?.cu?.key ?? null;
+    const cur = Object.fromEntries(rows.map(r => [r.id, base(r)]));
+    Object.assign(e.counts, adjustCount(problem, cur, row.id, delta));
+  } else e.counts[row.id] = Math.max(0, Math.min(row.max, base(row) + delta));
+  return true;
 }
 
 function defaultScenario(atkCu, defCu) {
@@ -2562,6 +2709,7 @@ app.addEventListener('click', (ev) => {
       const cu = atkArmy()?.units.find(u => u.key === e.unitKey);
       const total = cu ? bodyguardModels(cu).total : 0;
       e.inRange = Math.max(0, Math.min(total, (e.inRange ?? total) + Number(el.dataset.delta)));
+      delete e.inRangeBy;   // set by hand: one number for every weapon again
       if (e.inRange === total) e.inRange = null;
       return changed();
     }
@@ -2823,21 +2971,7 @@ app.addEventListener('click', (ev) => {
     }
     case 'count': {
       const e = findEntry(el.dataset.uid);
-      if (!e) return;
-      const tinfo = targetInfo();
-      const { rows, problem, stale } = rowsFor(e, tinfo);
-      const row = rows.find(r => r.id === el.dataset.row);
-      if (!row || row.blocked) return;
-      e.counts ??= {};
-      const delta = Number(el.dataset.delta);
-      if (problem && row.fam != null) {
-        // rows of one family share weapons or models (profiles of one weapon, the melee weapons of one model):
-        // from the first change by hand the whole family is set by hand, and a count that goes up takes from the others
-        if (stale) for (const r of rows) if (r.fam != null) delete e.counts[r.id];   // set for another target
-        e.countsFor = tinfo?.cu?.key ?? null;
-        const cur = Object.fromEntries(rows.map(r => [r.id, r.full]));
-        Object.assign(e.counts, adjustCount(problem, cur, row.id, delta));
-      } else e.counts[row.id] = Math.max(0, Math.min(row.max, row.full + delta));
+      if (!e || !applyCount(e, targetInfo(), el.dataset.row, Number(el.dataset.delta))) return;
       return changed();
     }
     case 'count-auto': {
@@ -3024,9 +3158,12 @@ initBoard({
   rerender: () => { if (state.view === 'board') render(); },
   // one army's list (for "use my deployment against another opponent")
   shareLinkHtml, sideSig, listName: (X) => listLabel(X), me: () => state.mission?.me ?? 'A',
+  // the matchup card's odds (shoot / fight / shoot, charge and fight), worked out off the page's thread
+  boardMatchup: (spec) => boardMatchup(spec), matchupKey: (spec) => matchupKey(spec),
+  boardWeapons: (spec) => boardWeapons(spec), boardCount: (spec, phase, row, delta) => boardCount(spec, phase, row, delta), boardCountsAuto: (spec, phase) => boardCountsAuto(spec, phase),
   // "Shoot / Fight ->" from the board: that unit attacks that target, with the measured gap
   // cover / inRange (shooting): from the board's 11e line of sight — inRange = models that can see and reach
-  openAttack({ side, phase, attacker, target, distance, halfRange, cover, inRange, chain, round }) {
+  openAttack({ side, phase, attacker, target, distance, halfRange, cover, inRange, reach, chain, chargeGap, round }) {
     state.atkRound = round ?? null;   // models left as of the Board turn it came from
     state.side = side;
     state.phase = phase;
@@ -3039,10 +3176,22 @@ initBoard({
     if (cover !== undefined) {
       st.defManual = { ...(st.defManual ?? {}), cover: !!cover };
       entry.inRange = inRange ?? null;
+      entry.inRangeBy = reach ?? null;
+    }
+    // weapon counts set on the Board for this matchup: now the Attack tab's (and the Board reads them from there)
+    for (const ph of chain ? ['shooting', 'fight'] : [phase]) {
+      const k = `${side}:${ph}:${attacker}>${target}`, bc = state.boardCounts[k];
+      if (!bc) continue;
+      const pst = state.setups[`${side}:${ph}`] ??= { targetKey: target, attackers: [], ruleOverrides: {}, defManual: {} };
+      let pe = pst.attackers.find(x => x.unitKey === attacker);
+      if (!pe) { pe = { uid: uidSeq++, unitKey: attacker, counts: {}, mods: { distance, halfRange } }; if (ph !== phase) { pst.targetKey = target; pst.attackers = [pe]; } }
+      pe.counts = bc.auto ? {} : { ...bc.counts };
+      if (bc.auto) delete pe.countsFor; else pe.countsFor = target;
+      delete state.boardCounts[k];
     }
     state.view = 'attack';
     window.scrollTo(0, 0);
-    if (chain) setTimeout(() => openChain({ chargerKey: attacker, gap: distance }), 0);
+    if (chain) setTimeout(() => openChain({ chargerKey: attacker, gap: chargeGap ?? distance }), 0);
     console.log(`[calc] board -> calculator: ${attacker} ${phase} into ${target}, ${distance}" (half range ${halfRange}${cover !== undefined ? `, cover ${cover}, models seeing ${inRange ?? 'all'}` : ''})`);
   },
 });

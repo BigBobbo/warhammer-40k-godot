@@ -714,6 +714,16 @@ ol.plan-actions li.tap.on { background: var(--surface-2); box-shadow: inset 3px 
 .plan-bar { border-left-color: var(--accent); }
 .plan-bar .btn { min-height: 36px; padding: 0 12px; }
 .plan-bar, #board-advise-here { scroll-margin-top: 84px; }
+/* Board matchup card: the Attack tab's headline odds, inline */
+.board-odds { margin-top: 8px; }
+.board-odds.busy { opacity: .55; transition: opacity .2s; }
+.board-odds table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.board-odds th, .board-odds td { padding: 3px 4px; text-align: right; white-space: nowrap; }
+.board-odds thead th { font-weight: 400; font-size: 11px; color: var(--text-muted); }
+.board-odds tbody th { text-align: left; font-weight: 600; white-space: normal; }
+.board-odds tbody tr:not(.sub) { border-top: 1px solid var(--line); }
+.board-odds td span { color: var(--text-muted); font-size: 11px; }
+.board-odds tr.sub td { text-align: left; padding-top: 0; white-space: normal; }
 
 /* inline text-style button (e.g. "Saved games are on Game") */
 .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent, #2a6fd6); text-decoration: underline; cursor: pointer; }

@@ -571,10 +571,26 @@ try {
   check('24" range ring drawn', (await page.locator('#board-svg [data-ring="r24"]').count()) === 1);
   // tap the Boyz: gap + Shoot -> calculator with that distance
   const b0 = await toScreen(bBoyz.x, bBoyz.y);
+  const setupsBefore = await page.evaluate(() => JSON.stringify([window.__calc.state.setups, window.__calc.state.side, window.__calc.state.phase, window.__calc.state.chain ?? null]));
   await page.mouse.click(b0.x, b0.y);
   const gapTxt = await page.textContent('#board-gap');
   const gapIn = parseFloat(gapTxt.match(/([\d.]+)"/)[1]);
   check('second tap measures the gap between the units', gapIn > 0 && gapIn < 40, gapTxt);
+  // the matchup card answers on the Board: shoot / fight / shoot-charge-fight odds, no trip to the Attack tab
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  const odds = await page.evaluate(() => {
+    const row = (id) => { const el = document.getElementById(`board-odds-${id}`); return el ? { kills: Number(el.dataset.kills), wipe: Number(el.dataset.wipe), text: el.textContent } : null; };
+    return { view: window.__calc.state.view, shoot: row('shoot'), fight: row('fight'), chain: row('chain'), charge: document.getElementById('board-odds-charge')?.textContent ?? '', dock: document.getElementById('dock-odds')?.textContent ?? '' };
+  });
+  const sightNow = await page.getAttribute('#board-sight', 'data-verdict').catch(() => null);
+  check('board matchup card answers inline (still on the Board): shooting follows the line of sight, fight odds with a number',
+    odds.view === 'board' && odds.shoot && (sightNow === 'blocked' ? /can see it in range/.test(odds.shoot.text) : odds.shoot.kills > 0) && odds.fight && odds.fight.kills > 0 && odds.chain && !/NaN/.test(odds.chain.text), JSON.stringify({ sightNow, odds }));
+  check('…the chain row says the charge odds or that the gap is too long, and the phone dock repeats the headline',
+    (gapIn > 12 ? /too far to charge/.test(odds.charge) : /charge lands/.test(odds.charge)) && /⚔/.test(odds.dock), JSON.stringify({ charge: odds.charge, dock: odds.dock, gapIn }));
+  const setupsAfter = await page.evaluate(() => JSON.stringify([window.__calc.state.setups, window.__calc.state.side, window.__calc.state.phase, window.__calc.state.chain ?? null]));
+  check('working out the odds leaves the Attack tab as it was', setupsAfter === setupsBefore);
+  await page.locator('#board-pair').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_19b_board_odds.png') });
   await page.screenshot({ path: join(SHOTS, 'calc_19_board.png') });
   await page.tap('button[data-action="board-attack"][data-phase="shooting"]');
   await page.waitForSelector('select[data-input="target"]');
@@ -824,10 +840,47 @@ try {
   // board -> turn chain (shoot, charge, fight) with this gap; cover + models seeing passed to the calculator
   await pairUp();
   const chainGap = parseFloat((await page.textContent('#board-gap')).match(/([\d.]+)"/)[1]);
+  // in plain sight: the Board's matchup card has shooting odds too, and its whole-turn odds match the chain sheet
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  const odds2 = await page.evaluate(() => { const g = (id) => { const el = document.getElementById(`board-odds-${id}`); return el ? { kills: Number(el.dataset.kills), wipe: Number(el.dataset.wipe), text: el.textContent } : null; }; return { shoot: g('shoot'), chain: g('chain'), charge: document.getElementById('board-odds-charge')?.textContent ?? '' }; });
+  check('board odds in plain sight: shooting kills, and the chain row adds the charge', odds2.shoot?.kills > 0 && odds2.chain?.kills >= odds2.shoot.kills * 0.8 && /charge lands|too far/.test(odds2.charge), JSON.stringify(odds2));
+  await page.locator('#board-pair').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_25b_board_odds_clear.png') });
+  // weapons: each shooting weapon counts the models that see the target within its own range; − / + per weapon
+  await page.tap('#board-pair button[data-action="board-weapons"]');
+  await page.waitForSelector('#board-weapons [data-wrow]');
+  const wrows = () => page.$$eval('#board-weapons [data-wrow][data-phase="shooting"]', els => els.map(el => ({ id: el.dataset.wrow, count: Number(el.dataset.count), text: el.textContent.replace(/\s+/g, ' ') })));
+  let wr = await wrows();
+  const outRow = wr.find(r => /0\/\d+ see it within 12"/.test(r.text) && r.count > 0), inRow = wr.find(r => /within 24"/.test(r.text) && r.count > 0);
+  const warnIds = await page.$$eval('#board-weapons [data-wrow][data-warn="1"]', els => els.map(el => el.dataset.wrow));
+  check(`at ${chainGap}" a 12" weapon is only flagged, not taken out (the Board is approximate); a 24" weapon is not flagged`, chainGap > 12 && outRow && inRow && warnIds.includes(outRow.id) && !warnIds.includes(inRow.id), JSON.stringify({ wr, warnIds }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25c_board_weapons.png') });
+  const killsBefore = await page.getAttribute('#board-odds-shoot', 'data-kills');
+  await page.tap(`#board-weapons button[data-action="board-wcount"][data-row="${outRow.id}"][data-delta="-1"]`);
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  wr = await wrows();
+  const outRow2 = wr.find(r => r.id === outRow.id);
+  check('− on the Board takes one weapon away, marks it set by hand, and the odds are worked out again', outRow2.count === outRow.count - 1 && /set by hand/.test(outRow2.text) && (await page.locator('#board-weapons button[data-action="board-wauto"]').count()) === 1, JSON.stringify({ outRow, outRow2, killsBefore }));
+  // Shooting details -> the Attack tab fires the same count, and its 12" weapons say no model reaches
+  await page.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
+  await page.waitForSelector(`[data-attacker] .weapon[data-row="${outRow.id}"]`);
+  const atkRow = await page.textContent(`[data-attacker] .weapon[data-row="${outRow.id}"] .val`);
+  const atk12 = await page.$$eval('[data-attacker] .weapon[data-row]', els => els.filter(el => /^\s*12"/.test(el.querySelector('.wstats')?.textContent ?? '')).map(el => ({ val: el.querySelector('.val')?.textContent, text: el.textContent.replace(/\s+/g, ' ') })));
+  check('Shooting details → the Attack tab fires the count set on the Board, and its 12" weapons say no model sees the target within 12"', atkRow.startsWith(`${outRow.count - 1}/`) && atk12.length >= 1 && atk12.every(r => /0\/\d+ models? see the target within 12"/.test(r.text)), JSON.stringify({ atkRow, atk12 }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25d_attack_from_board_weapons.png') });
+  await page.tap('[data-attacker] button[data-action="count-auto"]').catch(() => {});
+  await page.tap('button[data-action="view"][data-value="board"]');
+  await page.waitForSelector('#board-svg');
+  await pairUp();
+  await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  await page.tap('#board-pair button[data-action="board-weapons"]');
   await page.tap('button[data-action="board-attack"][data-phase="chain"]');
   await page.waitForSelector('#chain-total', { timeout: 60000 });
+  await page.waitForFunction(() => window.__calc.state.chainResult && !window.__calc.state.chainBusy, null, { timeout: 60000 });
+  { const r = await page.evaluate(() => ({ k: window.__calc.state.chainResult.meanKills, w: window.__calc.state.chainResult.pWipe }));
+    check('…and those whole-turn odds match the Attack tab\'s chain sheet opened from it', Math.abs(r.k - odds2.chain.kills) <= 0.1 * Math.max(1, r.k) + 0.2 && Math.abs(r.w - odds2.chain.wipe) <= 0.05, JSON.stringify({ board: odds2.chain, sheet: r })); }
   const ch = await page.evaluate(() => ({ r: window.__calc.state.chainResult, c: window.__calc.state.chain, setup: window.__calc.state.setups[`${window.__calc.state.side}:shooting`] }));
-  check('turn chain opens from the board: Grey Hunters shoot, charge and fight the Meganobz', ch.c.chargerKey === bGh.tk.split(':')[1] && ch.setup.targetKey === mnTk.split(':')[1] && Math.abs(ch.c.gap - Math.round(chainGap)) < 0.01, JSON.stringify({ c: ch.c, t: ch.setup.targetKey }));
+  check('turn chain opens from the board: Grey Hunters shoot, charge and fight the Meganobz', ch.c.chargerKey === bGh.tk.split(':')[1] && ch.setup.targetKey === mnTk.split(':')[1] && ch.c.gap >= chainGap - 0.06 && ch.c.gap - chainGap < 0.56 && ch.c.gap * 2 === Math.round(ch.c.gap * 2), JSON.stringify({ c: ch.c, t: ch.setup.targetKey }));
   check('chain result: total = shooting + fight, odds in range', ch.r && Math.abs(ch.r.meanKills - ch.r.meanShoot - ch.r.meanFight) < 1e-9 && ch.r.pChargeGivenSurvive >= 0 && ch.r.pChargeGivenSurvive <= 1 && ch.r.pWipe <= 1, JSON.stringify(ch.r && { s: ch.r.meanShoot, f: ch.r.meanFight, p: ch.r.pChargeGivenSurvive }));
   check('board passed cover = no for a target in plain sight', ch.setup.defManual?.cover === false);
   // 11.04: the target must be within 12" and within the charge roll - from more than 12" there is no charge
