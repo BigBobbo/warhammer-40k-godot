@@ -352,6 +352,9 @@ test('an enhancement that gives its unit a keyword and Move: Wolf-Touched ("This
   // on the board: Wulfen 9" + 2" (Wolf-Touched) + 2" (Stormlance: the unit is Mounted through its Captain, 19.03)
   const b = A.boardUnit(cu, sw);
   assert.deepEqual([b.move, b.moveBonus, b.moveBonusFrom], [13, 4, 'Lightning-fast Strike + Wolf-Touched']);
+  // the ranges of its ASSAULT weapons: what it can still shoot after an Advance (the board's danger overlay)
+  assert.deepEqual(A.boardUnit(sw.units.find(u => /Grey Hunters/.test(u.name)), sw).assaultRanges, [24]);
+  assert.deepEqual(A.boardUnit(sw.units.find(u => /Thunderwolf Cavalry \(1\)/.test(u.name)), sw).assaultRanges, []);
   assert.deepEqual(A.enhancementGrants({}), { keywords: [], move: 0, name: null });
   // Damaged X and the other core flags come from the datasheet
   const orks = A.importArmy(fixture('gw-orks-1000.txt'));
@@ -376,4 +379,20 @@ test('the defender can use Command Re-roll on a save; a Blast weapon cannot shoo
   const rows = A.attackerRows(scouts, 'shooting', A.defenderSummary(p), { targetEngaged: true });
   assert.equal(rows.find(r => /Frag/.test(r.label)).blocked, 'Blast weapons cannot target an engaged unit');
   assert.deepEqual([rows.find(r => /Krak/.test(r.label)).blocked, rows.find(r => /Krak/.test(r.label)).count], [null, 1]);
+});
+
+test('advanceRules: what a unit’s own rules do for an Advance (every gun, +1, a 6, a re-roll); one-turn and conditional rules do not count', () => {
+  const njal = A.importArmy(`Wind test (85 points)\n\nSpace Marines\nSpace Wolves\nStormlance Task Force (1 Detachment Points)\nTake and Hold\nStrike Force (2000 points)\n\nCharacters\n\nNjal Stormcaller (85 points)\n  • Warlord\n  • 1x Bolt Pistol\n`);
+  const nb = A.boardUnit(njal.units[0], njal);
+  assert.deepEqual([nb.advance.shootAll, nb.advance.six, nb.advance.bonus], [true, true, 0], 'Wind Walker: ranged attacks have [ASSAULT], change the Advance roll to a 6');
+  assert.deepEqual(nb.assaultRanges, nb.ranges, 'every gun counts after an Advance');
+  assert.ok(nb.advance.from.some(f => f.name === 'Wind Walker'));
+  // no rule: Grey Hunters (their Assault bolters only)
+  const sw = A.importArmy(fixture('gw-space-wolves-2000.txt'));
+  const gh = A.boardUnit(sw.units.find(u => /Grey Hunters/.test(u.name)), sw);
+  assert.deepEqual([gh.advance.shootAll, gh.advance.bonus, gh.advance.six, gh.advance.reroll, gh.assaultRanges], [false, 0, false, false, [24]]);
+  // the clauses: a riled-up [ASSAULT] (Waaagh!) hangs under its condition; a plain re-roll does not
+  const cl = A.advanceClauses('Friendly ORKS units with this ability can: • Re-roll advance rolls. • Become riled up, as stated in other rules. While a unit is riled up: • That unit has 5+ InSv. • That unit’s ranged attacks have [ASSAULT].');
+  assert.equal(cl.find(c => /\[ASSAULT\]/.test(c.text)).cond, 'While a unit is riled up:');
+  assert.equal(cl.find(c => /Re-roll advance/.test(c.text)).cond, 'Friendly ORKS units with this ability can:');
 });

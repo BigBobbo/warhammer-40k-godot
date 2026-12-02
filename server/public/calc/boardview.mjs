@@ -13,7 +13,7 @@ import {
 import { boardUnit, sergeantsOf, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel } from './adapter.mjs';
 import { advisePayload, payloadSize, promptText, tidyAnswer, parsePlan, resolveActions } from './advise.mjs';
 import { SECONDARIES, PRIMARIES } from './missions-11e.mjs';
-import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
+import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, shotReachCells, advanceOdds, advanceMax, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
 import { inRange, ocInRange, planWarnings, arrivalZones, scoutCheck } from './planeval.mjs';
 import { photoFor, photoInfo, startPhoto, adjustPhoto, turnPhoto, removePhoto, photoScaleAt, _photoDebug } from './photoview.mjs';
 import { BASE_SIZES, baseToBase, measureError, fmtIn as fmtBase } from './measure.mjs';
@@ -50,7 +50,7 @@ export function initBoard(c) {
   TABLET_Q?.addEventListener?.('change', () => { console.log(`[board] layout: ${triMode() ? 'three columns' : 'phone'}`); ctx.rerender?.(); });
   // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, on the Board (a tablet with a keyboard)
   if (typeof window !== 'undefined') window.addEventListener('keydown', (ev) => {
-    if (ctx.state.view !== 'board' || !(ev.ctrlKey || ev.metaKey) || ev.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+    if ((ctx.state.view !== 'board' && ctx.state.view !== 'table') || !(ev.ctrlKey || ev.metaKey) || ev.target?.closest?.('input, textarea, select, [contenteditable]')) return;
     const k = ev.key.toLowerCase();
     const redo = (k === 'z' && ev.shiftKey) || k === 'y';
     if (k !== 'z' && k !== 'y') return;
@@ -275,6 +275,8 @@ function planKey() {
 
 // Plans for this layout + lists: several variants (e.g. "Main", "Aggressive"),
 // each a list of steps (Deploy, Turn 1, ...).
+/** The board plan for this layout and these lists, created if it is not there yet (a saved game keeps it). */
+export function boardEnsurePlan() { const k = planKey(); if (k && !boardState().plans[k]) planRoot(); }
 function planRoot() {
   const b = boardState();
   const k = planKey();
@@ -447,6 +449,24 @@ const afterScout = (tokens) => { for (const pos of Object.values(tokens)) if (po
 /** Is the live position confirmed for the turn the tracker is on? */
 function liveFresh(lv, g = gameNow()) { return !!lv?.stamp && lv.stamp.round === g.round && lv.stamp.turn === g.turn; }
 
+/**
+ * Play › Table shows the live table, Deploy shows the plans: make the board show the one asked for (on: the live
+ * table, made from the plan on screen the first time; off: back to the plan that was on screen before it).
+ */
+/** Is the live table on screen (rather than a plan)? */
+export const boardIsLive = () => !!livePlan();
+export function boardShowLive(on) {
+  const root = planRoot();
+  if (!root) return false;
+  const b = boardState(), lv = livePlan();
+  if (on && !lv) { if (!openLive()) return false; }
+  else if (!on && lv) root.v = Math.min(lv.back ?? 0, root.variants.length - 1);
+  else return true;
+  b.sel = b.sel2 = null; b.modelsOf = null;
+  console.log(`[board] ${on ? 'Play › Table: the live table' : 'Deploy: the plans'} on screen`);
+  persistBoard();
+  return true;
+}
 /** Show the live table; the first time it is made from the plan on screen (the table as that plan had it at the start of this battle round). */
 function openLive() {
   const root = planRoot();
@@ -600,7 +620,7 @@ function liveBarHtml() {
   const head = g.over ? 'the battle is over' : `Round <b>${g.round}</b> · <b style="color:var(--side-${g.turn.toLowerCase()}-ink)">${who(g.turn)}</b>'s turn${phase ? ` · ${phase}` : ''}`;
   return `<div class="card live-bar ${fresh ? 'fresh' : 'stale'}" id="board-live-bar" data-fresh="${fresh ? 1 : 0}" data-round="${g.round}" data-turn="${g.turn}">
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
-      <span class="grow small"><b>🔴 Live table</b> · ${head}${g.started ? '' : ' <span class="muted">(no game on the tracker yet: Mission → Play)</span>'}</span>
+      <span class="grow small"><b>🔴 Live table</b> · ${head}${g.started ? '' : ' <span class="muted">(no game on the tracker yet: Play)</span>'}</span>
       ${onNow ? `<button class="btn ${fresh ? 'ghost' : 'primary'}" data-action="board-live-confirm" id="board-live-confirm">${fresh ? '✓ Positions current' : '✓ Positions are current'}</button>`
     : `<button class="btn primary" data-action="board-step" data-i="${nowIdx}" id="board-live-now">Go to now</button>`}
     </div>
@@ -979,7 +999,7 @@ function nextTurnData(compute = true) {
   const theirTurnsLeft = Math.max(0, first === me ? 5 - myRound + 1 : 5 - myRound);
   const pick = (list, X) => list?.find(z => z.player === zoneOf(X))?.poly ?? null;
   const geo = { zones: { A: pick(dep?.zones, 'A'), B: pick(dep?.zones, 'B') }, territories: { A: pick(dep?.territories, 'A'), B: pick(dep?.territories, 'B') }, pieces: l.pieces, objectives: l.objectives };
-  // the objectives by whose side they are on, named as on the Mission tab
+  // the objectives by whose side they are on, named as on Forecast
   const sides = new Map(objectiveSides(l, dep, zoneOf('A')).map(o => [o.id, o]));
   const objs = l.objectives.map(o => { const sd = sides.get(o.id) ?? {}; return { ...o, cls: sd.cls, side: sd.side, label: sd.cls === 'home' ? (sd.side === me ? 'Your home' : 'Their home') : sd.cls === 'central' ? 'Centre' : sd.side === me ? 'Your side' : 'Their side' }; });
   const seen = {};
@@ -1511,7 +1531,7 @@ function myTurnHtml(d) {
   const sgn = (n, d = 0) => `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(d)}`;
   const movesLine = mv.state === 'pending' ? `<div class="small muted" id="board-my-moves" data-state="pending">⏳ Weighing ${mv.n} move${mv.n === 1 ? '' : 's'} with the forecast…</div>`
     : mv.state !== 'done' ? ''
-      : mv.kept.moves.length ? `<div class="small" id="board-my-moves" data-state="done" data-kept="${mv.kept.moves.length}" data-win="${mv.kept.win.toFixed(3)}" data-base="${mv.base.win.toFixed(3)}">📈 Forecast: with ${mv.kept.moves.length === 1 ? 'this move' : `these ${mv.kept.moves.length} moves`} you win <b>${pct(mv.kept.win)}</b> of games instead of ${pct(mv.base.win)} (<b>${sgn(mv.kept.vp - mv.base.vp)} VP</b> of margin). The table as it stands counts for this battle round and the next${mv.reply ? ', with the other player’s likely reply to each move played in' : ''}; later rounds are forecast as on the Mission tab.</div>`
+      : mv.kept.moves.length ? `<div class="small" id="board-my-moves" data-state="done" data-kept="${mv.kept.moves.length}" data-win="${mv.kept.win.toFixed(3)}" data-base="${mv.base.win.toFixed(3)}">📈 Forecast: with ${mv.kept.moves.length === 1 ? 'this move' : `these ${mv.kept.moves.length} moves`} you win <b>${pct(mv.kept.win)}</b> of games instead of ${pct(mv.base.win)} (<b>${sgn(mv.kept.vp - mv.base.vp)} VP</b> of margin). The table as it stands counts for this battle round and the next${mv.reply ? ', with the other player’s likely reply to each move played in' : ''}; later rounds are forecast as on Forecast.</div>`
         : `<div class="small muted" id="board-my-moves" data-state="done" data-kept="0">📈 Forecast: none of the ${mv.n} move${mv.n === 1 ? '' : 's'} tried beats standing still by ${MOVE_MIN_VP} VP or more${mv.reply ? ', once the other player has replied' : ''} (you win ${pct(mv.base?.win ?? 0)} as it stands).</div>`;
   // units the forecast moves come first
   const ordered = [...m.units].sort((x, y) => (keptOf.get(y.key)?.addVp ?? -1) - (keptOf.get(x.key)?.addVp ?? -1));
@@ -1543,7 +1563,7 @@ function myTurnHtml(d) {
       ${k.why.length ? `<div class="tiny" data-why="${k.why.length}">Worth more than its points: ${esc(k.why.join('; '))}</div>` : ''}
       ${!k.isHalf && k.shockFail > 0 && k.half - k.p >= 0.15 ? `<div class="tiny muted" data-half="${k.half.toFixed(3)}">${pct(k.half)} it is left at half-strength or less: a battle-shock roll on ${k.ld}+ in their Command phase (fails ${pct(k.shockFail)}: no OC)</div>` : ''}</div>`).join('');
   const warnHtml = m.warnings.length ? `<div class="lab tiny muted" style="margin-top:10px">They can answer with${d.g.started ? ` · they have ${d.g.cp?.[d.opp] ?? 0} CP` : ''}</div><div id="board-my-warnings">${m.warnings.map(w => `<div class="tiny" data-warn="${w.kind}">• ${esc(w.text)}</div>`).join('')}</div>` : '';
-  const cardsHtml = !d.myHand.length ? `<div class="small muted" id="board-my-nocards">No cards in your hand on the tracker (Mission → Play).</div>` : cardRows(m.cards, 'At the end of their turn, as the table stands:', true);
+  const cardsHtml = !d.myHand.length ? `<div class="small muted" id="board-my-nocards">No cards in your hand on the tracker (Play).</div>` : cardRows(m.cards, 'At the end of their turn, as the table stands:', true);
   return `<div class="card" id="board-my" data-state="ready" data-vp="${m.vp}" data-moves="${mv.state}">${head}
     ${movesLine}
     ${playOutHtml(d)}
@@ -1553,7 +1573,7 @@ function myTurnHtml(d) {
     ${warnHtml}
     <div class="lab tiny muted" style="margin-top:10px">Your cards${d.myHand.length && m.vp ? ` · <b style="color:#2e9e5b">${m.vp} VP by moving alone</b>` : ''}</div><div id="board-my-cards">${cardsHtml}</div>
     ${adviceHtml()}
-    <div class="tiny muted" style="margin-top:8px" id="board-my-how">A suggestion per unit, not a plan checked move by move. Moves (→ with VP): each move onto an objective in reach, and a pull back for a unit at risk, is played out to the end of the game by the mission forecast (1,500 games each; the positions on the table count for the battle round in progress and the one after it, the rounds after that are forecast as on the Mission tab) and kept if it beats standing still by ${MOVE_MIN_VP} VP of margin or more, alone and on top of the other moves. Also weighed: the least exposed place for a unit at risk (↔, staying on its objective) and the place a card of yours is scored from (★). Each unit gets one action: where it goes first (keep an objective with the OC it needs, take one, ＋ add OC where they can take one from you next turn, ⛨ shut their reserves out, ⤓ arrive), then its target from where that leaves it. A unit on an objective shoots from it and only charges what stands next to it; a unit locked in combat can only Fall Back to move, and then does not shoot or charge; a unit doing an action does neither. Targets: worth in victory points - what the unit holds, what it can take from you or score for them next turn (their cards), your own cards, and its points for the turns of theirs still to come (none in the last turn). Shooting counts the weapons that reach, cover, and a line of sight after the move (straight moves: check it on the table). A vehicle, monster, bike or cavalry unit goes round dense terrain; climbing is not counted. Stratagems are not in the odds: where one of yours adds to an attack it is named under the target.</div>
+    <div class="tiny muted" style="margin-top:8px" id="board-my-how">A suggestion per unit, not a plan checked move by move. Moves (→ with VP): each move onto an objective in reach, and a pull back for a unit at risk, is played out to the end of the game by the mission forecast (1,500 games each; the positions on the table count for the battle round in progress and the one after it, the rounds after that are forecast as on Forecast) and kept if it beats standing still by ${MOVE_MIN_VP} VP of margin or more, alone and on top of the other moves. Also weighed: the least exposed place for a unit at risk (↔, staying on its objective) and the place a card of yours is scored from (★). Each unit gets one action: where it goes first (keep an objective with the OC it needs, take one, ＋ add OC where they can take one from you next turn, ⛨ shut their reserves out, ⤓ arrive), then its target from where that leaves it. A unit on an objective shoots from it and only charges what stands next to it; a unit locked in combat can only Fall Back to move, and then does not shoot or charge; a unit doing an action does neither. Targets: worth in victory points - what the unit holds, what it can take from you or score for them next turn (their cards), your own cards, and its points for the turns of theirs still to come (none in the last turn). Shooting counts the weapons that reach, cover, and a line of sight after the move (straight moves: check it on the table). A vehicle, monster, bike or cavalry unit goes round dense terrain; climbing is not counted. Stratagems are not in the odds: where one of yours adds to an attack it is named under the target.</div>
   </div>`;
 }
 let nextTimer = null;
@@ -1631,7 +1651,7 @@ function theirTurnHtml() {
       ${hold.length && o.verdict !== 'theirs' ? `<div class="tiny muted">Held by ${hold.slice(0, 3).map(h => `${esc(shortName(h.name))}${h.risk >= 0.05 ? ` <span style="color:var(--warn-ink)">(${pct(h.risk)} destroyed)</span>` : ''}`).join(' · ')}</div>` : ''}</div>`;
   }).join('');
   // --- their cards
-  const cardsHtml = !d.hand.length ? `<div class="small muted" id="board-next-nocards">No cards in ${esc(d.opp)}'s hand on the tracker (Mission → Play: draw their cards there to see which they can score).</div>`
+  const cardsHtml = !d.hand.length ? `<div class="small muted" id="board-next-nocards">No cards in ${esc(d.opp)}'s hand on the tracker (Play: draw their cards there to see which they can score).</div>`
     : cardRows(r.cards, 'At the end of your turn, as the table stands:');
   const notes = [
     d.reserves.length ? `In reserves ⤓: ${esc(d.reserves.slice(0, 4).map(shortName).join(', '))}${d.reserves.length > 4 ? ` and ${d.reserves.length - 4} more` : ''}. ${d.counted ? `Counted for battle round ${d.theirRound}: set up more than 8" from your units (without Deep Strike: within 6" of a battlefield edge), then their guns and a charge on a 9+.` : d.theirRound < 2 ? 'Not counted: reserves cannot arrive before battle round 2.' : 'Not counted: a unit still in reserves after battle round 3 is destroyed.'} A unit that is not in this game at all: tap ⤓ next to it in the army list.` : '',
@@ -1743,7 +1763,7 @@ function treeHtml() {
       <button class="btn ghost" style="margin-top:4px" data-action="board-branch-add">＋ Another option</button></div>`;
   };
   return `<div class="card" id="board-tree" style="margin-top:8px"><div class="title">Branches of “${esc(vs[ri].name)}”</div>
-    <div class="tiny muted" style="margin:2px 0 6px">◉ is on the board: <b>${esc(choiceLabel(vs, root.v))}</b>. Turns before a split are shared by every branch. Tap “${'Happened'}” or “Chosen” when you know; Mission → Plan compares the branches.</div>
+    <div class="tiny muted" style="margin:2px 0 6px">◉ is on the board: <b>${esc(choiceLabel(vs, root.v))}</b>. Turns before a split are shared by every branch. Tap “${'Happened'}” or “Chosen” when you know; Forecast compares the branches.</div>
     ${node(tree)}</div>`;
 }
 
@@ -2365,6 +2385,55 @@ function turnStart(t) {
   if (!pos) return null;
   return { x: pos.x, y: pos.y, models: tokenModels(t.u, pos) };
 }
+/** "Move trails" toggle (a viewing preference, kept in localStorage, not in the plan or share links). */
+const TRAILS_KEY = 'w40k_calc_board_trails_v1';
+function trailsOn() {
+  const b = boardState();
+  if (b.trails == null) { try { b.trails = localStorage.getItem(TRAILS_KEY) === '1'; } catch { b.trails = false; } }
+  return b.trails;
+}
+/** How far each unit on the board has moved this turn: [{ tk, side, from, to, dist, over }]. dist is the furthest
+ *  any of its models went (what the Move characteristic limits), from where it stood at the end of the last step. */
+export function unitTrails() {
+  const out = [];
+  for (const t of placed()) {
+    const s = turnStart(t);
+    if (!s) continue;
+    const centre = Math.hypot(t.x - s.x, t.y - s.y);
+    let dist = centre;
+    if (t.models.length === s.models.length) {
+      dist = Math.max(0, ...t.models.map((m, i) => Math.hypot(t.x + m.dx - (s.x + s.models[i].dx), t.y + m.dy - (s.y + s.models[i].dy))));
+    }
+    if (dist < 0.05) continue;
+    out.push({ tk: t.tk, side: t.side, from: { x: s.x, y: s.y }, to: { x: t.x, y: t.y }, dist, move: t.u.move, over: dist > t.u.move + 0.01 });
+  }
+  return out;
+}
+/** Dotted line from where each unit started the turn to where it is now, labelled with the inches moved
+ *  (red when further than its Move: an Advance or a charge, or a mistake). */
+function trailsSvg(fontK) {
+  const tr = unitTrails();
+  if (!tr.length) return '';
+  const out = ['<g id="board-trails" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
+  for (const r of tr) {
+    const col = r.over ? '#c0392b' : C[r.side];
+    const txt = `${r.dist.toFixed(1)}"${r.over ? ` > ${r.move}"` : ''}`;
+    const mx = (r.from.x + r.to.x) / 2, my = (r.from.y + r.to.y) / 2;
+    const fs = 0.85 * fontK, w = 0.55 * fs * txt.length + 0.6 * fontK, h = 1.3 * fs;
+    out.push(`<g data-trail="${r.tk}" data-dist="${r.dist.toFixed(2)}" data-over="${r.over ? 1 : 0}">`
+      + `<circle cx="${f2(r.from.x)}" cy="${f2(r.from.y)}" r="${f2(0.35 * fontK)}" fill="#ffffff" stroke="${col}" stroke-width="0.12"/>`
+      + `<line x1="${f2(r.from.x)}" y1="${f2(r.from.y)}" x2="${f2(r.to.x)}" y2="${f2(r.to.y)}" stroke="${col}" stroke-width="${f2(0.16 * fontK)}" stroke-dasharray="${f2(0.15 * fontK)} ${f2(0.35 * fontK)}" stroke-linecap="round"/>`
+      + `<rect x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="0.08"/>`
+      + `<text x="${f2(mx)}" y="${f2(my)}" font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="${col}">${txt}</text></g>`);
+  }
+  out.push('</g>');
+  return out.join('');
+}
+/** The toggle under the map (both layouts); only on a turn step - Deploy has no previous position. */
+function trailsChip() {
+  if (curIndex() < 1) return '';
+  return ctx.chip('board-trails', trailsOn(), '⋯ Moves', 'id="board-trails-chip" title="Dotted line from where each unit started the turn, with the inches it moved"');
+}
 function ringRadius(u, kind) {
   if (kind === 'move') return u.move;
   if (kind === 'advance') return u.move + 6;
@@ -2436,7 +2505,7 @@ export function boardSvg({ forExport = false } = {}) {
   if (!forExport) parts.push(ghostSvg());
   parts.push(scoutSvg());
   for (const t of toks) {
-    const isSel = t.tk === b.sel || t.tk === b.sel2;
+    const isSel = t.tk === b.sel || t.tk === b.sel2 || (b.selMoreFor === b.sel && !!b.selMore?.includes(t.tk));
     const fill = C[t.side];
     // invisible grab area over the whole formation: a finger rarely lands exactly on a 25 mm base
     const ext = t.models.reduce((a, m) => {
@@ -2467,6 +2536,7 @@ export function boardSvg({ forExport = false } = {}) {
       }).join('')}</g>`
       + `<text x="0" y="${f2(Math.min(...t.models.map(m => m.dy - (m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0)))) - 0.35 * fontK)}" font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
+  if (trailsOn()) parts.push(trailsSvg(fontK));
   if (!forExport) parts.push(planSvg());
   if (!forExport) parts.push(playoutSvg());
   if (!forExport) parts.push(hintSvg());
@@ -2516,8 +2586,11 @@ function threatsAt(side, x, y, toks = placed().filter(t => t.side === side)) {
     let dmin = Infinity;
     for (const m of t.models) dmin = Math.min(dmin, Math.hypot(x - (t.x + m.dx), y - (t.y + m.dy)) - Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0));
     const shoot = maxR > 0 && dmin <= t.u.move + maxR;
+    // or Advance (M + D6) and shoot its Assault weapons (every gun, with a rule for it): the chance the roll is enough
+    const aR = t.u.assaultRanges?.length ? Math.max(...t.u.assaultRanges) : 0;
+    const advance = !shoot && aR > 0 ? advanceOdds(dmin - t.u.move - aR, t.u.advance) : 0;
     const charge = t.u.melee ? chargeOdds(chargeRollNeeded(Math.max(0, dmin - t.u.move))) : 0;
-    if (shoot || charge > 0.005) out.push({ tk: t.tk, name: t.u.cu.name, shoot, charge });
+    if (shoot || advance > 0.005 || charge > 0.005) out.push({ tk: t.tk, name: t.u.cu.name, shoot, advance, charge });
   }
   return out;
 }
@@ -2530,7 +2603,7 @@ function heatCells(side) {
   let max = 0;
   for (let y = 0; y < BOARD.h; y++) for (let x = 0; x < BOARD.w; x++) {
     const th = threatsAt(side, x + 0.5, y + 0.5, toks);
-    const s = th.reduce((a, t) => a + (t.shoot ? 1 : 0) + t.charge, 0);
+    const s = th.reduce((a, t) => a + (t.shoot ? 1 : t.advance) + t.charge, 0);
     if (s > 0) { cells.push({ x, y, s }); max = Math.max(max, s); }
   }
   Object.assign(heatCache, { key, cells, max });
@@ -2565,25 +2638,36 @@ function dangerSvg(b) {
   // shooting: hatched squares (what they can see and reach); charges: solid. All of it on the board only.
   return `<defs><filter id="dz-blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="0.5"/></filter>`
     + `<clipPath id="dz-board"><rect x="0" y="0" width="${BOARD.w}" height="${BOARD.h}"/></clipPath>`
-    + `<pattern id="dz-hatch" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.3" height="1.4" fill="${col}"/></pattern></defs>`
+    + `<pattern id="dz-hatch" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.3" height="1.4" fill="${col}"/></pattern>`
+    // only after an Advance, with Assault weapons: the other way and sparser
+    + `<pattern id="dz-hatch-adv" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.3" height="2" fill="${col}"/></pattern></defs>`
     + `<g id="danger-layer" data-from="${side}" pointer-events="none" clip-path="url(#dz-board)">`
     + (shoot ? `<g data-dz="shoot" data-cells="${shoot.n}" data-total="${shoot.total}" fill="url(#dz-hatch)" opacity="0.55">${cellRects(shoot)}</g>` : '')
+    + (shoot?.adv.n ? `<g data-dz="shoot-advance" data-cells="${shoot.adv.n}" fill="url(#dz-hatch-adv)" opacity="0.45">${cellRects(shoot.adv)}</g>` : '')
     + `<g filter="url(#dz-blur)">`
     + (layers.possible.length ? `<g data-dz="charge-possible" fill="#c0392b" opacity="0.12">${layers.possible.join('')}</g>` : '')
     + (layers.likely.length ? `<g data-dz="charge-likely" fill="#c0392b" opacity="0.2">${layers.likely.join('')}</g>` : '')
     + '</g></g>';
 }
 
-// Where an army can shoot next turn, square by square (1"): a square is hatched when a unit of that army can SEE
-// it from where it stands now (13.x sight lines through the layout's terrain, a 32 mm base as the target) and it
-// is within that unit's move + longest range. Sight is taken from up to 6 of the unit's models (its outermost
-// ones), and cached per unit position, so dragging your own units does not recompute it.
+// Where an army can shoot next turn, square by square (1"): a square is hatched when a unit of that army can move
+// (a normal move: its M, round the walls it cannot cross) to somewhere a model of it can SEE the square (13.x sight
+// lines through the layout's terrain, a 32 mm base as the target) with the square within its longest gun's range
+// (sight.shotReachCells). `adv`: the squares only its ASSAULT weapons reach, after an Advance (M + D6, counted at
+// the full 6" plus its +N to Advance rolls: 10.05; every gun counts when a rule lets it shoot after an Advance,
+// adapter.advanceRules). Cached per unit position, so dragging your own units does not recompute it.
 const dzCache = new Map();
-function repModels(models) {
-  if (models.length <= 6) return models;
-  const by = (f) => models.reduce((a, m) => (f(m) < f(a) ? m : a));
-  const pick = new Set([by(m => m.dx), by(m => -m.dx), by(m => m.dy), by(m => -m.dy), models[0], models[Math.floor(models.length / 2)]]);
-  return [...pick];
+function reachOf(l, t, move, range) {
+  const key = `${l.id}|${t.tk}|${t.x.toFixed(2)}|${t.y.toFixed(2)}|${t.rot}|${t.models.length}|${move}|${range}|${t.models.map(m => `${m.dx.toFixed(1)},${m.dy.toFixed(1)}`).join(';')}`;
+  let v = dzCache.get(key);
+  if (v) return { v, fresh: false };
+  const t1 = performance.now();
+  const r = shotReachCells({ x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [] }, l.pieces, { move, range });
+  v = r.cells;
+  console.log(`[board] shooting danger: ${t.u.cu.name} (M${move}" + ${range}") reaches ${v.reduce((s, c) => s + c, 0)} squares from ${r.spots} spot(s) in ${Math.round(performance.now() - t1)} ms`);
+  dzCache.set(key, v);
+  if (dzCache.size > 300) dzCache.delete(dzCache.keys().next().value);
+  return { v, fresh: true };
 }
 function shootCells(side) {
   const l = currentLayout();
@@ -2591,31 +2675,25 @@ function shootCells(side) {
   const t0 = performance.now();
   let fresh = 0;
   const acc = { cols: 44, rows: 60, step: 1, cells: new Uint8Array(44 * 60) };
-  for (const t of placed().filter(x => x.side === side && x.u.ranges.length)) {
-    const reach = t.u.move + Math.max(...t.u.ranges);
-    const key = `${l.id}|${t.tk}|${t.x.toFixed(2)}|${t.y.toFixed(2)}|${t.rot}|${t.models.length}|${reach}|${t.models.map(m => `${m.dx.toFixed(1)},${m.dy.toFixed(1)}`).join(';')}`;
-    let v = dzCache.get(key);
-    if (!v) {
-      fresh++;
-      const rep = repModels(t.models);
-      const seen = visibleCells({ x: t.x, y: t.y, models: rep }, l.pieces);
-      const cells = new Uint8Array(seen.cells.length);
-      for (let i = 0; i < seen.cols; i++) for (let j = 0; j < seen.rows; j++) {
-        const k = i * seen.rows + j;
-        if (!seen.cells[k]) continue;
-        const x = (i + 0.5) * seen.step, y = (j + 0.5) * seen.step;
-        // within move + range of any model (base edge to the middle of the square)
-        if (t.models.some(m => Math.hypot(t.x + m.dx - x, t.y + m.dy - y) - Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0) <= reach)) cells[k] = 1;
-      }
-      v = cells;
-      dzCache.set(key, v);
-      if (dzCache.size > 200) dzCache.delete(dzCache.keys().next().value);
-    }
-    for (let k = 0; k < v.length; k++) if (v[k]) acc.cells[k] = 1;
+  const adv = { cols: 44, rows: 60, step: 1, cells: new Uint8Array(44 * 60) };
+  const toks = placed().filter(x => x.side === side && x.u.ranges.length);
+  for (const t of toks) {
+    const r = reachOf(l, t, t.u.move, Math.max(...t.u.ranges));
+    if (r.fresh) fresh++;
+    for (let k = 0; k < r.v.length; k++) if (r.v[k]) acc.cells[k] = 1;
   }
-  const n = acc.cells.reduce((s, c) => s + c, 0);
-  if (fresh) console.log(`[board] shooting danger from ${side}: ${n} of ${acc.cells.length} squares (${fresh} unit(s) worked out, ${Math.round(performance.now() - t0)} ms)`);
-  return { ...acc, n, total: acc.cells.length };
+  const advancers = [];
+  for (const t of toks.filter(x => x.u.assaultRanges?.length)) {
+    const r = reachOf(l, t, t.u.move + advanceMax(t.u.advance), Math.max(...t.u.assaultRanges));
+    if (r.fresh) fresh++;
+    let added = 0;
+    for (let k = 0; k < r.v.length; k++) if (r.v[k] && !acc.cells[k]) { if (!adv.cells[k]) added++; adv.cells[k] = 1; }
+    const rules = (t.u.advance?.from ?? []).map(f => `${f.name}: ${f.what}`).join(', ');
+    advancers.push(`${t.u.cu.name} (Advance up to ${advanceMax(t.u.advance)}", ${Math.max(...t.u.assaultRanges)}" ${t.u.advance?.shootAll ? 'any gun' : 'Assault'}${rules ? ` - ${rules}` : ''}: +${added})`);
+  }
+  const n = acc.cells.reduce((s, c) => s + c, 0), na = adv.cells.reduce((s, c) => s + c, 0);
+  if (fresh) console.log(`[board] shooting danger from ${side}: ${n} of ${acc.cells.length} squares after a normal move, ${na} more after an Advance${advancers.length ? ` - ${advancers.join(', ')}` : ' (no Assault weapons)'} (${fresh} reach(es) worked out, ${Math.round(performance.now() - t0)} ms)`);
+  return { ...acc, n, total: acc.cells.length, adv: { ...adv, n: na } };
 }
 /** One rectangle per run of marked squares down a column. */
 function cellRects(v) {
@@ -2760,7 +2838,8 @@ function stepsRowHtml() {
         ${p?.live ? '' : `<button class="chip" data-action="board-step-add">＋ Next turn</button>
         <button class="chip" data-action="board-branch" id="board-branch" title="Split the plan after this turn: your decision, or a chance outcome">⑂ Branch here</button>
         ${cutInfo() ? `<button class="chip" data-action="board-plan-cut" id="board-plan-cut" title="Off plan from here: drop every planned turn after this one, so the next turn starts from where your units are now">✂ Drop later turns</button>` : ''}`}
-        <button class="chip ${p?.live ? 'on' : ''}" data-action="board-live" id="board-live" aria-pressed="${!!p?.live}" title="The table as it is now, following the round and turn of the game on the tracker">🔴 Live table</button>
+        ${ctx.state.view === 'table' ? '<button class="chip" data-action="board-live" id="board-live" aria-pressed="true" title="Back to your plans on Deploy">📐 Plans (Deploy)</button>'
+          : '<button class="chip" data-action="board-live" id="board-live" aria-pressed="false" title="The table as it is now, following the round and turn of the game on the tracker: Play › Table">🔴 Live table → Play</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
         <span class="grow"></span>
@@ -2816,6 +2895,7 @@ export function boardView() {
       <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>
       <div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${view3dBtn()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or use ± to zoom · drag empty space to pan</span>
+        <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>
@@ -2857,7 +2937,7 @@ export function boardView() {
     <section class="section">
       <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center" id="board-danger-bar">${dangerBar()}</div>
       <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" id="board-arrive-bar">${arriveBar()}</div>
-      ${planToolsHtml()}
+      ${ctx.state.view === 'table' ? '' : planToolsHtml()}
     </section>
   </div></div>`;
 }
@@ -2886,6 +2966,7 @@ function triView() {
       <div id="board-models-host">${modelsBar()}</div>
       <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${view3dBtn()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or ± to zoom · drag to pan · tap a unit here or in its list</span>
+        <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>
@@ -2894,7 +2975,7 @@ function triView() {
       <div id="board-next-host">${nextTurnHtml()}</div>
       <div id="board-warnings-host">${stepWarningsHtml()}</div>
       ${onDeploy && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
-      <section class="section">${triBelowMap(onDeploy)}${planToolsHtml()}</section>
+      <section class="section">${triBelowMap(onDeploy)}${ctx.state.view === 'table' ? '' : planToolsHtml()}</section>
     </div>
     <aside class="tri-r tri-army" id="board-army-${opp}" data-side="${opp}" style="--side-ink:${sideInk(opp)}"><div id="board-army-${opp}-in">${armyColInner(opp)}</div></aside>
   </div>`;
@@ -2953,8 +3034,8 @@ function armyColInner(X) {
     if (ui?.dead) return `<div class="tri-unit off dead" data-dead="${esc(tk)}">${dot}<span class="nm">${esc(u.name)}</span><button class="linkish tiny" data-action="loss-reset" data-side="${X}" data-unit="${esc(u.key)}" title="Destroyed (no models left): tap to bring it back at full strength">destroyed ↺</button></div>`;
     const lost = ui && ui.left < ui.total ? `${ui.left}/${ui.total} · ` : '';
     if (t) {
-      const isSel = tk === b.sel, isTgt = tk === b.sel2;
-      const row = `<button class="tri-unit ${isSel ? 'sel' : ''} ${isTgt ? 'tgt' : ''}" data-action="board-pick" data-tk="${esc(tk)}" aria-pressed="${isSel || isTgt}">${dot}<span class="nm">${esc(u.name)}</span><span class="tiny muted">${lost}${isTgt ? 'target' : 'on board'}</span></button>`;
+      const isSel = tk === b.sel, isTgt = tk === b.sel2, isMore = b.selMoreFor === b.sel && !!b.selMore?.includes(tk);
+      const row = `<button class="tri-unit ${isSel || isMore ? 'sel' : ''} ${isTgt ? 'tgt' : ''}" data-action="board-pick" data-tk="${esc(tk)}" aria-pressed="${isSel || isTgt || isMore}">${dot}<span class="nm">${esc(u.name)}</span><span class="tiny muted">${lost}${isTgt ? 'target' : isMore ? 'also attacks' : 'on board'}</span></button>`;
       return isSel ? `<div class="tri-selbox">${row}<div id="board-panel">${triUnitPanel(t, toks)}</div></div>` : row;
     }
     if (emb.has(tk)) return `<div class="tri-unit off">${dot}<span class="nm">${esc(u.name)}</span><span class="tiny muted">embarked</span></div>`;
@@ -3004,7 +3085,7 @@ function planToolsHtml() {
   const st = ctx.state, b = boardState(), esc = ctx.esc;
   return `      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" id="board-variants">
         <span class="lab tiny muted">Plan</span>
-        ${planRoot() ? planRoot().variants.map((vv, i) => (vv.parent != null ? '' : `<button class="chip ${i === rootOf(planRoot().variants, planRoot().v) ? 'on' : ''}" data-action="board-plan-pick" data-i="${i}">${esc(vv.name)}</button>`)).join('') : ''}
+        ${planRoot() ? planRoot().variants.map((vv, i) => (vv.parent != null || vv.live ? '' : `<button class="chip ${i === rootOf(planRoot().variants, planRoot().v) ? 'on' : ''}" data-action="board-plan-pick" data-i="${i}">${esc(vv.name)}</button>`)).join('') : ''}
         <button class="chip" data-action="board-plan-copy">＋ Copy plan</button>
         ${plan()?.drill ? '' : ctx.chip('board-drill-ask', !!b.drillAsk, '🎯 Drop drill', 'id="board-drill-ask" title="Practise the deployment: set up one unit at a time, alternating"')}
         ${planRoot() && !planRoot().variants.some(vv => vv.when) ? '<button class="chip" data-action="board-plan-split" id="board-plan-split">⇄ Going first / second</button>' : ''}
@@ -3019,10 +3100,10 @@ function planToolsHtml() {
 
 function heatInfoHtml(b) {
   const esc = ctx.esc, h = heatCells(b.danger), at = b.heatAt;
-  const list = at ? threatsAt(b.danger, at.x, at.y).sort((p, q) => (q.charge + (q.shoot ? 1 : 0)) - (p.charge + (p.shoot ? 1 : 0))) : null;
+  const list = at ? threatsAt(b.danger, at.x, at.y).sort((p, q) => (q.charge + (q.shoot ? 1 : q.advance)) - (p.charge + (p.shoot ? 1 : p.advance))) : null;
   return `<span class="tiny" id="board-heat-info" style="flex-basis:100%">${!h.cells.length ? 'Nothing of that army is on the board in this step.'
-    : `Darker = more of ${esc(b.danger)} can reach that square next turn (up to ${h.max.toFixed(1)}: 1 per unit that can shoot it after moving, plus each unit’s chance to charge it). Tap a square for who.`}
-    ${list ? `<br><b>At ${at.x.toFixed(0)}" across, ${at.y.toFixed(0)}" down:</b> ${list.length ? list.map(t => `${esc(t.name)} ${[t.shoot ? 'shoot' : '', t.charge > 0.005 ? `charge ${Math.round(t.charge * 100)}%` : ''].filter(Boolean).join(' + ')}`).join(' · ') : 'nothing can reach it'}` : ''}</span>`;
+    : `Darker = more of ${esc(b.danger)} can reach that square next turn (up to ${h.max.toFixed(1)}: 1 per unit that can shoot it after moving, or its chance to Advance far enough to shoot it with Assault weapons, plus each unit’s chance to charge it). Tap a square for who.`}
+    ${list ? `<br><b>At ${at.x.toFixed(0)}" across, ${at.y.toFixed(0)}" down:</b> ${list.length ? list.map(t => `${esc(t.name)} ${[t.shoot ? 'shoot' : '', !t.shoot && t.advance > 0.005 ? `Advance + shoot ${Math.round(t.advance * 100)}%` : '', t.charge > 0.005 ? `charge ${Math.round(t.charge * 100)}%` : ''].filter(Boolean).join(' + ')}`).join(' · ') : 'nothing can reach it'}` : ''}</span>`;
 }
 
 function dangerBar() {
@@ -3036,7 +3117,7 @@ function dangerBar() {
 function dangerDetailHtml(b) {
   const kinds = b.dangerKinds ?? { shoot: true, charge: true };
   return `${b.danger ? `${ctx.chip('board-danger-kind', !!kinds.heat, '🔥 Heat map', 'data-k="heat" id="board-heat-chip"')}${kinds.heat ? heatInfoHtml(b) : ''}${kinds.heat ? '' : `${ctx.chip('board-danger-kind', !!kinds.shoot, 'Shooting', 'data-k="shoot"')}${ctx.chip('board-danger-kind', !!kinds.charge, 'Charges', 'data-k="charge"')}`}
-    <span class="tiny muted" style="flex-basis:100%" id="board-danger-note">Hatched: squares a unit of ${ctx.esc(b.danger)} can see from where it stands and reach with its longest gun after a normal move (move + range); clear squares are out of sight or out of reach. A move can open new sight lines. Red: where it can charge (dark ≥ 80%, light ≥ 40%; ignores terrain).</span>` : ''}`;
+    <span class="tiny muted" style="flex-basis:100%" id="board-danger-note">Hatched: squares a unit of ${ctx.esc(b.danger)} can shoot next turn: it makes a normal move (its M, round walls it cannot cross) and then sees the square with the square in range of its longest gun; sparser hatching the other way: only with its Assault weapons after an Advance (M + D6, counted at 6" plus any +1 to Advance rolls; every gun if a rule lets it shoot after Advancing); clear squares are out of sight or out of reach from anywhere it can move to. Red: where it can charge (dark ≥ 80%, light ≥ 40%; ignores terrain).</span>` : ''}`;
 }
 
 function photoBar() {
@@ -3103,7 +3184,10 @@ function dockHtml() {
   let pair = '';
   if (s2) {
     const gap = unitGap(s1, s2), enemy = s1.side !== s2.side;
-    pair = `<span class="small" id="dock-gap">→ ${esc(s2.u.cu.name)}: <b>${gap.toFixed(1)}"</b></span>
+    // the matchup's odds: the panel below works them out (oddsHtml), the dock repeats the headline
+    const nx = enemy ? extraAttackers(s1).length : 0;
+    pair = `<span class="small" id="dock-gap">${nx ? `<b>+${nx}</b> ` : ''}→ ${esc(s2.u.cu.name)}: <b>${gap.toFixed(1)}"</b></span>
+      ${enemy ? `<span data-odds-mini data-atk="${esc(s1.key)}" data-tgt="${esc(s2.key)}">${oddsMini(s1.key, s2.key)}</span>` : ''}
       ${enemy && u.ranges.length ? '<button class="chip on nocheck" data-action="board-attack" data-phase="shooting">🎯 Shoot →</button>' : ''}
       ${enemy && u.melee ? '<button class="chip on nocheck" data-action="board-attack" data-phase="fight">⚔ Fight →</button>' : ''}`;
   }
@@ -3224,18 +3308,224 @@ function coherencyHtml(s1) {
 const seeNote = () => (boardState().rings.see ? '<div class="tiny muted" id="board-see-note" style="margin-top:4px">👁 Shaded: where a model on a 32 mm base would be visible to this unit (any part of it, 13.x sight lines through light and dense terrain). Geometric only — no rule that changes visibility, and not a table ruling.</div>' : '');
 /** The matchup card: gap, line of sight, cover, and Shoot → / Fight → into the calculator. */
 function pairHtml(s1, s2) {
-  const esc = ctx.esc, u = s1.u;
-  const gap = unitGap(s1, s2);
+  const esc = ctx.esc, b = boardState();
   const enemy = s1.side !== s2.side;
+  const extras = enemy ? extraAttackers(s1) : [];
+  const atks = [s1, ...extras];
   const sight = enemy ? pairSight(s1, s2) : null;
-  return foldHtml('pair', `${esc(s1.u.cu.name)} → ${esc(s2.u.cu.name)} · ${gap.toFixed(1)}"`, `<div class="card" id="board-pair" style="margin-top:4px">
-      <div class="small" id="board-gap">Gap: <b>${gap.toFixed(1)}"</b> (closest bases)${gap <= ENGAGEMENT_RANGE ? ' · engaged' : ''}</div>
+  const gap = unitGap(s1, s2);
+  const ranged = atks.some(t => t.u.ranges.length), melee = atks.some(t => t.u.melee);
+  const spec = enemy && (ranged || melee) ? matchSpec(s1, s2, sight) : null;
+  const ch = spec ? atks.find(t => t.key === spec.charger) : null;
+  // more of your units on the board that could join (several attackers into one target)
+  const canAdd = enemy && placed().some(t => t.side === s1.side && t.tk !== s1.tk && !extras.some(x => x.tk === t.tk));
+  const extraRow = (t) => {
+    const g = unitGap(t, s2), v = t.u.ranges.length ? pairSight(t, s2) : null;
+    const lab = v ? { clear: '✅', partial: '◐', blocked: '⛔' }[v.verdict] : '';
+    return `<div class="row small" style="gap:6px;align-items:center;margin-top:4px" data-extra="${esc(t.tk)}"><span class="grow">+ <b style="color:var(--side-${t.side.toLowerCase()}-ink)">${esc(t.u.cu.name)}</b> · ${g.toFixed(1)}"${v ? ` · ${lab} ${v.attackersSeeing}/${v.attackerTotal} see${v.cover ? ' · cover' : ''}` : ''}</span>
+      <button class="icon-btn" data-action="board-extra-remove" data-tk="${esc(t.tk)}" aria-label="Take ${esc(t.u.cu.name)} out of this attack">✕</button></div>`;
+  };
+  const meleeAtks = atks.filter(t => t.u.melee);
+  // several attackers: short names in the title (a unit with a leader is "Leader + Unit + ...": the first name)
+  const nm = (t) => esc(extras.length ? shortName(t.u.cu.name) : t.u.cu.name);
+  // folded (1.158.0: every section of the selected unit folds): the summary still gives the gap and the odds headline
+  return foldHtml('pair', `${atks.map(nm).join(' + ')} → ${esc(s2.u.cu.name)} · ${gap.toFixed(1)}"${spec ? ` <span data-odds-mini data-atk="${esc(s1.key)}" data-tgt="${esc(s2.key)}">${oddsMini(s1.key, s2.key)}</span>` : ''}`, `<div class="card" id="board-pair" style="margin-top:4px">
+      <div class="small" id="board-gap">Gap${extras.length ? ` from ${esc(shortName(s1.u.cu.name))}` : ''}: <b>${gap.toFixed(1)}"</b> (closest bases)${gap <= ENGAGEMENT_RANGE ? ' · engaged' : ''}</div>
       ${sight ? sightHtml(sight, s1, s2) : ''}
+      ${extras.length ? `<div id="board-extras" style="margin-top:6px">${extras.map(extraRow).join('')}</div>` : ''}
+      ${canAdd ? `<div class="row" style="gap:6px;margin-top:6px;align-items:center">${b.adding ? `<span class="small grow" id="board-adding" style="color:var(--warn-ink)">Tap another of your units to add it to this attack</span><button class="chip" data-action="board-add-attacker" aria-pressed="true">Cancel</button>`
+        : `<button class="chip" data-action="board-add-attacker" id="board-add-attacker" aria-pressed="false">＋ Add attacker</button>`}</div>` : ''}
+      ${meleeAtks.length > 1 ? `<div class="modrow" style="margin-top:6px" id="board-charger"><div class="lab tiny muted">Charges (Shoot, charge and fight)</div><div class="chips">${meleeAtks.map(t => ctx.chip('board-charger', t.key === spec.charger, `${esc(shortName(t.u.cu.name))} · ${unitGap(t, s2).toFixed(1)}"`, `data-value="${esc(t.key)}"`)).join('')}</div></div>` : ''}
+      ${spec ? `<div data-odds-host>${oddsHtml(spec)}</div><div data-hint-host>${hintBody()}</div>${rulesHtml(spec)}${weaponsHtml(spec)}` : ''}
       ${enemy ? `<div class="row" style="gap:6px;margin-top:8px">
-        ${u.ranges.length ? `<button class="btn primary grow" data-action="board-attack" data-phase="shooting">🎯 Shoot →</button>` : ''}
-        ${u.melee ? `<button class="btn primary grow" data-action="board-attack" data-phase="fight">⚔ Fight →</button>` : ''}
-      </div>${u.melee ? `<button class="btn ghost block" style="margin-top:6px" data-action="board-attack" data-phase="chain">⚡ ${u.ranges.length ? 'Shoot, charge and fight' : 'Charge and fight'} this turn →</button>` : ''}<div class="tiny muted" style="margin-top:4px">Opens the calculator with this gap as the distance${u.halfRangeWeapons.length ? ' (half range set from it)' : ''}${sight ? ', cover and the models that can see' : ''}.</div>` : ''}
+        ${ranged ? `<button class="btn ghost grow" data-action="board-attack" data-phase="shooting">🎯 Shooting details →</button>` : ''}
+        ${melee ? `<button class="btn ghost grow" data-action="board-attack" data-phase="fight">⚔ Fight details →</button>` : ''}
+      </div>${melee ? `<button class="btn ghost block" style="margin-top:6px" data-action="board-attack" data-phase="chain">⚡ ${ranged ? 'Shoot, charge and fight' : 'Charge and fight'} details →</button>` : ''}<div class="tiny muted" style="margin-top:4px">The odds above use each unit's own gap as the distance (half range set from it)${sight ? ', cover and the models that can see' : ''}, and each unit's rules and modifiers on the Attack tab${extras.length ? `. Together: all of them shoot or fight this target${melee ? `; in Shoot, charge and fight they all shoot, then ${esc(ch?.u.cu.name ?? '')} charges` : ''}` : ''}. Details opens the Attack tab set up the same way: weapons, the full spread of results, rules to switch on.</div>` : ''}
     </div>`, { id: 'board-pair-fold' });
+}
+/** The other units of yours added to the selected unit's attack (＋ Add attacker), still on the board. */
+function extraAttackers(s1) {
+  const b = boardState();
+  if (!s1 || b.selMoreFor !== s1.tk || !b.selMore?.length) return [];
+  const toks = placed();
+  return b.selMore.map(tk => toks.find(t => t.tk === tk)).filter(t => t && t.side === s1.side && t.tk !== s1.tk);
+}
+/** The Board's attack on one target by the selected unit and the units added to it. */
+function matchSpec(s1, s2, sight1) {
+  const b = boardState();
+  const per = [s1, ...extraAttackers(s1)].map((t, i) => {
+    const { side, target, round, ...a } = pairSpec(t, s2, i === 0 ? sight1 : t.u.ranges.length ? pairSight(t, s2) : null);
+    return a;
+  });
+  // the charger: the one picked, else the melee unit closest to the target (the likeliest charge)
+  const closest = per.filter(a => a.melee).sort((x, y) => x.chargeGap - y.chargeGap)[0];
+  const chargerKey = per.some(a => a.attacker === b.charger && a.melee) ? b.charger : closest?.attacker ?? per[0].attacker;
+  const c = per.find(a => a.attacker === chargerKey);
+  const rangedA = per.filter(a => a.ranged);
+  return {
+    side: s1.side, target: s2.key, round: curIndex(), attacker: s1.key, charger: chargerKey, attackers: per,
+    ranged: rangedA.length > 0, melee: per.some(a => a.melee),
+    // the charge: the charging unit's own gap
+    distance: c.distance, chargeGap: c.chargeGap, gapShown: c.gapShown,
+    noSight: rangedA.length > 0 && rangedA.every(a => a.inRange === 0),
+  };
+}
+
+// ---- The matchup's odds on the Board (1.x): what the Attack tab would show for Shoot / Fight / Shoot, charge
+// and fight, worked out in the background (app.js boardMatchup, a copy of the Attack tab's set-up) so the Board
+// answers without leaving it. One matchup at a time; worked out again when the gap, sight, models left, the lists
+// or this attacker's Attack-tab settings change (app.js matchupKey).
+/** How the Attack tab is set up from the Board for s1 -> s2 (shared by the odds and "details →"). */
+function pairSpec(s1, s2, sight) {
+  const gap = unitGap(s1, s2), u = s1.u;
+  return {
+    side: s1.side, attacker: s1.key, target: s2.key, distance: Math.round(gap), round: curIndex(),
+    halfRange: u.halfRangeWeapons.length ? gap <= Math.min(...u.halfRangeWeapons) / 2 : false,
+    // the charge roll must reach the gap itself, not the gap rounded (7.2" needs an 8): up to the next ½" (the chain's stepper)
+    chargeGap: Math.ceil(gap * 2 - 1e-6) / 2,
+    ...(sight ? { cover: sight.cover, inRange: sight.seeingBody < sight.body ? sight.seeingBody : null, reach: sight.reach } : {}),
+    ranged: u.ranges.length > 0, melee: !!u.melee, gapShown: gap.toFixed(1),
+  };
+}
+let oddsMemo = { key: null, spec: null, res: null, state: 'idle', timer: null };
+function oddsHtml(spec) {
+  if (!ctx.boardMatchup || !ctx.matchupKey) return '';
+  const key = ctx.matchupKey(spec);
+  if (oddsMemo.key !== key) {
+    clearTimeout(oddsMemo.timer);
+    const prev = oddsMemo.spec && oddsMemo.spec.attacker === spec.attacker && oddsMemo.spec.target === spec.target ? oddsMemo.res : null;
+    oddsMemo = { key, spec, res: prev, state: 'pending', timer: null };
+    // dragging a unit changes the gap many times a second: work it out once it settles
+    const run = () => {
+      if (oddsMemo.key !== key) return;
+      ctx.boardMatchup(spec).then((res) => {
+        if (oddsMemo.key !== key) return;
+        oddsMemo = { ...oddsMemo, res, state: 'done' };
+        for (const el of document.querySelectorAll('[data-odds-host]')) el.innerHTML = oddsBody();
+        // then: would a stratagem change it? (one run per stratagem not on yet - after the odds, not before)
+        if (ctx.boardStratHints) {
+          oddsMemo.hints = { state: 'pending', best: [] };
+          ctx.boardStratHints(spec).then((best) => {
+            if (oddsMemo.key !== key) return;
+            oddsMemo.hints = { state: 'done', best };
+            for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody();
+          });
+        }
+        for (const el of document.querySelectorAll('[data-odds-mini]')) el.innerHTML = oddsMini(el.dataset.atk, el.dataset.tgt);
+      });
+    };
+    oddsMemo.timer = typeof setTimeout === 'function' ? setTimeout(run, 250) : run();
+  }
+  return oddsBody();
+}
+const pctOf = (p) => (p >= 0.995 ? '>99%' : p > 0 && p < 0.005 ? '<1%' : `${Math.round(p * 100)}%`);
+const f1 = (n) => (Math.round(n * 10) / 10).toFixed(1);
+function oddsBody() {
+  const m = oddsMemo, sp = m.spec, r = m.res;
+  if (!sp) return '';
+  const busy = m.state !== 'done';
+  if (!r) return `<div class="board-odds busy" id="board-odds" data-state="pending"><div class="tiny muted">Working out the odds…</div></div>`;
+  const row = (id, icon, label, x, note = '', dmg = null) => `<tr id="board-odds-${id}"${x ? ` data-kills="${x.meanKills.toFixed(2)}" data-wipe="${x.pWipe.toFixed(3)}"` : ''}><th>${icon} ${label}</th>${x
+    ? `<td><b>${f1(x.meanKills)}</b><span> of ${x.totalModels}</span></td><td><b>${pctOf(x.pWipe)}</b></td><td>${dmg ?? (Number.isFinite(x.meanWounds) ? f1(x.meanWounds) : '–')}</td>`
+    : `<td colspan="3" class="muted">${note || 'nothing to attack with'}</td>`}</tr>`;
+  const sub = (id, txt) => (txt ? `<tr class="sub"><td colspan="4" class="tiny muted" id="board-odds-${id}">${txt}</td></tr>` : '');
+  const gap = sp.chargeGap ?? sp.distance, engaged = gap <= ENGAGEMENT_RANGE;
+  const rows = [];
+  const many = (sp.attackers?.length ?? 1) > 1;
+  if (sp.ranged) rows.push(row('shoot', '🎯', many ? 'All shoot' : 'Shoot', r.shoot, sp.noSight || sp.inRange === 0 ? `none of ${many ? 'their' : 'its'} models can see it in range` : ''));
+  if (sp.melee) {
+    rows.push(row('fight', '⚔', many ? 'All fight' : 'Fight', r.fight));
+    if (r.fight && !engaged) rows.push(sub('fight-note', many ? 'if they were all in combat (none charged)' : 'if the two were in combat (not charged)'));
+    const c = r.chain, need = Math.max(2, Math.ceil(gap - 1e-9));
+    rows.push(row('chain', '⚡', sp.ranged ? (many ? 'Shoot, 1 charges' : 'Shoot, charge, fight') : 'Charge, fight', c, '', '–'));
+    const chargeTxt = need > 12 ? `${sp.gapShown ?? gap}" away: too far to charge (12" at most)` : c ? `charge lands ${pctOf(c.pChargeGivenSurvive)} (${need}+ on 2D6)${c.own && c.own.meanLost > 0.05 ? ` · it loses ${f1(c.own.meanLost)} of ${c.own.totalModels} models` : ''}` : '';
+    rows.push(sub('charge', chargeTxt));
+  }
+  return `<div class="board-odds${busy ? ' busy' : ''}" id="board-odds" data-state="${busy ? 'pending' : 'done'}">
+    <table><thead><tr><th></th><th>Avg kills</th><th>Destroyed</th><th>Avg dmg</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+}
+/** The weapons that attack in this matchup, each with − n + (app.js boardCount: this matchup only). Shooting
+ * weapons start from each one's own range (the models that see the target within it); a count set here wins. */
+function weaponsHtml(spec) {
+  if (!ctx.boardWeapons) return '';
+  const b = boardState(), esc = ctx.esc, open = !!b.weaponsOpen;
+  // closed: no weapon choice worked out (it runs on the page's thread); the reach per range says enough
+  const rs = Object.entries(spec.reach ?? {}), short = rs.filter(([, x]) => x.body + x.lead === 0).map(([r]) => `${r}"`);
+  const cut = short.length && short.length < rs.length ? ` · ${short.join(', ')} weapons may be out of range` : '';
+  const head = (sum) => `<button class="chip${open ? ' on' : ''}" data-action="board-weapons" id="board-weapons-btn" aria-expanded="${open}">🔫 Weapons${sum}${cut}</button>`;
+  if (!open) return `<div class="row" style="margin-top:8px">${head(' · set how many fire')}</div>`;
+  let groups;
+  try { groups = ctx.boardWeapons(spec); } catch (err) { console.error('[board] weapons of the matchup', err); return ''; }
+  const tally = (ph) => { const gs = groups.filter(g => g.phase === ph); return gs.length ? ` · ${ph === 'fight' ? '⚔' : '🎯'} ${gs.reduce((a, g) => a + g.rows.filter(r => r.count > 0).length, 0)}/${gs.reduce((a, g) => a + g.rows.length, 0)}` : ''; };
+  const sum = tally('shooting') + tally('fight'), many = new Set(groups.map(g => g.attacker)).size > 1;
+  const rowHtml = (g, r) => {
+    const note = r.blocked ? r.blocked : r.reach ? (r.reach.out ? `${r.reach.distance}" away: out of range?` : `${r.reach.n}/${r.reach.of} see it within ${r.reach.range}"`) : '';
+    // a hint, never a cut: still firing although no model seems to reach -> orange, the player decides
+    const warn = !!r.reach && (r.reach.out || r.reach.n === 0) && r.count > 0;
+    return `<div class="weapon${r.count ? '' : ' off'}" data-wrow="${esc(r.id)}" data-phase="${g.phase}" data-atk="${esc(g.attacker)}" data-count="${r.count}"${warn ? ' data-warn="1"' : ''}><div class="grow"><div class="wname">${esc(r.label)}</div>
+      <div class="wstats">${esc(r.range)}${note ? ` · <span${warn ? ' style="color:var(--warn-ink)"' : ''}>${esc(note)}</span>` : ''}${r.manual ? ' · <b>set by hand</b>' : ''}</div></div>
+      <div class="stepper"><button data-action="board-wcount" data-phase="${g.phase}" data-atk="${esc(g.attacker)}" data-row="${esc(r.id)}" data-delta="-1" aria-label="Fewer ${esc(r.label)}" ${r.blocked ? 'disabled' : ''}>−</button>
+      <div class="val">${r.count}/${r.max}</div>
+      <button data-action="board-wcount" data-phase="${g.phase}" data-atk="${esc(g.attacker)}" data-row="${esc(r.id)}" data-delta="1" aria-label="More ${esc(r.label)}" ${r.blocked ? 'disabled' : ''}>+</button></div></div>`;
+  };
+  return `<div style="margin-top:8px" id="board-weapons">${head(sum)}
+    ${groups.map(g => `<div class="lab tiny muted" style="margin-top:6px">${g.phase === 'fight' ? '⚔ Fight' : '🎯 Shooting'}${many ? ` · <b>${esc(g.name)}</b>` : ''}${g.set ? ` · <button class="chip" data-action="board-wauto" data-phase="${g.phase}" data-atk="${esc(g.attacker)}">↺ Auto</button>` : ''}</div>${g.rows.map(r => rowHtml(g, r)).join('') || '<div class="tiny muted">None</div>'}`).join('')}
+    <div class="tiny muted" style="margin-top:4px">Orange: no model seems to see the target within that weapon's range. The Board is approximate, so nothing is taken out for you: use − if it really cannot reach. − / + sets how many fire for this matchup only; the odds update, and Details → takes the counts to the Attack tab.</div></div>`;
+}
+/** The best stratagem for the matchup, per phase (app.js boardStratHints), with a button to use it. */
+function hintBody() {
+  const h = oddsMemo.hints, sp = oddsMemo.spec, esc = ctx.esc;
+  if (!h || !sp) return '';
+  if (h.state !== 'done') return '<div class="tiny muted" id="board-strat-hint" data-state="pending">💡 Checking your stratagems…</div>';
+  if (!h.best.length) return '<div class="tiny muted" id="board-strat-hint" data-state="done" data-n="0">💡 None of your stratagems would change this much.</div>';
+  const many = (sp.attackers?.length ?? 1) > 1;
+  const line = (x) => (x.combo ? `<div class="row small" style="gap:6px;align-items:center;margin-top:4px" data-hint-combo="${esc(x.phase)}">
+      <span class="grow">💡 ${x.phase === 'fight' ? '⚔' : '🎯'} Together: ${x.combo.map(c => `<b>${esc(c.name)}</b> on ${esc(shortName(c.unit))}`).join(' + ')} (${x.cp}CP): destroyed ${pctOf(x.base.pWipe)} → <b>${pctOf(x.with.pWipe)}</b> <span class="muted">· dmg ${f1(x.base.meanWounds)} → ${f1(x.with.meanWounds)}</span></span>
+      <button class="chip" data-action="board-rule-combo" data-phase="${esc(x.phase)}" data-pairs="${esc(JSON.stringify(x.combo.map(c => [c.attacker, c.id])))}">Use all</button></div>` : single(x));
+  const single = (x) => `<div class="row small" style="gap:6px;align-items:center;margin-top:4px" data-hint="${esc(x.phase)}|${esc(x.id)}">
+      <span class="grow">💡 ${x.phase === 'fight' ? '⚔' : '🎯'} <b>${esc(x.name)}</b> (${x.cp}CP)${many ? ` on ${esc(shortName(x.unit))}` : ''}: destroyed ${pctOf(x.base.pWipe)} → <b>${pctOf(x.with.pWipe)}</b> <span class="muted">· dmg ${f1(x.base.meanWounds)} → ${f1(x.with.meanWounds)}</span></span>
+      <button class="chip" data-action="board-rule" data-phase="${esc(x.phase)}" data-atk="${esc(x.attacker)}" data-id="${esc(x.id)}">Use</button></div>`;
+  return `<div id="board-strat-hint" data-state="done" data-n="${h.best.length}">${h.best.map(line).join('')}</div>`;
+}
+/** Rules & stratagems for the matchup: each attacker's situation, abilities and stratagems per phase, and the
+ * target's rules - the Attack tab's chips, for this matchup only (app.js boardRules). */
+function rulesHtml(spec) {
+  if (!ctx.boardRules) return '';
+  const b = boardState(), esc = ctx.esc, open = !!b.rulesOpen;
+  if (!open) return `<div class="row" style="margin-top:6px"><button class="chip" data-action="board-rules" id="board-rules-btn" aria-expanded="false">⚙ Rules & stratagems</button></div>`;
+  let data;
+  try { data = ctx.boardRules(spec); } catch (err) { console.error('[board] rules of the matchup', err); return ''; }
+  const nOn = data.reduce((a, p) => a + p.attackers.reduce((x, at) => x + at.strats.filter(r => r.on).length, 0), 0);
+  const chipR = (act, r, attrs) => `<button class="chip${r.on ? ' on' : ''}" data-action="${act}" ${attrs} data-id="${esc(r.id)}" aria-pressed="${r.on}" title="${esc(r.text)}">${esc(r.label)}${r.cp != null && act !== 'board-drule' && !/\dCP\)/.test(r.label) ? ` <span class="tiny muted">${r.cp}CP</span>` : ''}${r.cond ? ` <span class="tiny muted">(${esc(r.cond)})</span>` : ''}</button>`;
+  const many = (spec.attackers?.length ?? 1) > 1;
+  // each phase folds away (the first one starts open): a unit with many stratagems makes a long list
+  const isOpen = (p, i) => (b.rulesShut?.[p.phase] != null ? !b.rulesShut[p.phase] : i === 0);
+  const onIn = (p) => p.attackers.reduce((x, at) => x + at.strats.filter(r => r.on).length + at.sit.filter(r => r.on && !r.auto).length, 0);
+  const phaseHtml = (p, i) => !isOpen(p, i) ? `<div class="board-rules-phase" data-phase="${p.phase}" data-open="0" style="margin-top:8px"><button class="linkish small" data-action="board-rules-phase" data-phase="${p.phase}" aria-expanded="false">▸ <b>${p.phase === 'fight' ? '⚔ Fight' : '🎯 Shooting'}</b>${onIn(p) ? ` · ${onIn(p)} on` : ''}</button></div>`
+    : `<div class="board-rules-phase" data-phase="${p.phase}" data-open="1" style="margin-top:8px"><button class="linkish small" data-action="board-rules-phase" data-phase="${p.phase}" aria-expanded="true">▾ <b>${p.phase === 'fight' ? '⚔ Fight' : '🎯 Shooting'}</b></button>
+    ${p.attackers.map(a => {
+      const at = `data-phase="${p.phase}" data-atk="${esc(a.attacker)}"`;
+      return `<div data-rules-atk="${esc(a.attacker)}" style="margin-top:4px">${many ? `<div class="tiny"><b>${esc(shortName(a.name))}</b></div>` : ''}
+        ${a.sit.length ? `<div class="chips">${a.sit.map(x => `<button class="chip${x.on ? ' on' : ''}" data-action="board-sit" ${at} data-key="${x.key}" aria-pressed="${x.on}" ${x.auto ? 'disabled title="From the models left"' : ''}>${esc(x.label)}${x.auto ? ' <span class="tiny muted">(models left)</span>' : ''}</button>`).join('')}</div>` : ''}
+        ${a.abil.length ? `<div class="lab tiny muted" style="margin-top:4px">Abilities (on when their condition is met; tap to override)</div><div class="chips">${a.abil.map(r => chipR('board-rule', r, at)).join('')}</div>` : ''}
+        ${a.strats.length ? `<div class="lab tiny muted" style="margin-top:4px">Stratagems (tap to use)</div><div class="chips">${a.strats.map(r => chipR('board-rule', r, at)).join('')}</div>` : ''}
+        ${!a.abil.length && !a.strats.length ? '<div class="tiny muted">No abilities or stratagems the calculator reads for this phase.</div>' : ''}</div>`;
+    }).join('')}
+    ${p.def.rules.length ? `<div class="lab tiny muted" style="margin-top:6px">Target: ${esc(shortName(p.def.name))} (its rules and stratagems)</div><div class="chips">${p.def.rules.map(r => chipR('board-drule', r, `data-phase="${p.phase}"`)).join('')}</div>` : ''}</div>`;
+  return `<div style="margin-top:6px" id="board-rules"><button class="chip on" data-action="board-rules" id="board-rules-btn" aria-expanded="true">⚙ Rules & stratagems${nOn ? ` · ${nOn} stratagem${nOn > 1 ? 's' : ''} on` : ''}</button>
+    ${data.map(phaseHtml).join('')}
+    <div class="tiny muted" style="margin-top:4px">For this matchup only; the odds update at once. One stratagem per unit in a phase, and each stratagem once a phase (15.01). Details → takes them to the Attack tab.</div></div>`;
+}
+/** The phone dock: one line, the likeliest headline (destroyed % of each attack). */
+function oddsMini(atk, tgt) {
+  const m = oddsMemo, r = m.res, sp = m.spec;
+  if (!sp || sp.attacker !== atk || sp.target !== tgt) return '';
+  if (!r) return '<span class="tiny muted">…</span>';
+  const bits = [];
+  if (r.shoot) bits.push(`🎯 ${f1(r.shoot.meanKills)} · ${pctOf(r.shoot.pWipe)}`);
+  if (r.fight) bits.push(`⚔ ${f1(r.fight.meanKills)} · ${pctOf(r.fight.pWipe)}`);
+  if (r.chain && sp.ranged) bits.push(`⚡ ${pctOf(r.chain.pWipe)}`);
+  return bits.length ? `<span class="small${m.state !== 'done' ? ' muted' : ''}" id="dock-odds">${bits.join(' <span class="muted">|</span> ')}</span>` : '';
 }
 
 function selectionPanel() {
@@ -3274,7 +3564,13 @@ function pairSight(s1, s2) {
   // models that can see AND are in range, not counting attached leaders (the calculator's "models in range")
   const body = s1.models.filter(m => !m.leader).length;
   const seeingBody = v.seeingMask.filter((on, i) => on && !s1.models[i].leader).length;
-  return { ...v, range, body, seeingBody };
+  // per weapon range: the models that see the target within it (a 12" weapon among 24" ones)
+  const leadTotal = s1.models.filter(m => m.leader).length, reach = {};
+  for (const r of s1.u.ranges) {
+    const within = (i) => (v.seeGap?.[i] ?? (v.seeingMask[i] ? 0 : Infinity)) <= r + 1e-9;
+    reach[r] = { body: s1.models.filter((m, i) => !m.leader && within(i)).length, lead: s1.models.filter((m, i) => m.leader && within(i)).length, leadTotal };
+  }
+  return { ...v, range, body, seeingBody, reach };
 }
 
 function sightHtml(v, s1, s2) {
@@ -3659,9 +3955,19 @@ const modelsBtn = (s1) => (s1.models.length > 1 ? `<button class="chip ${boardSt
 // paired with it (gap + attack); tapping the selected unit again clears it.
 function selectToken(tk) {
   const b = boardState();
+  if (b.selMoreFor !== b.sel) { b.selMore = []; b.selMoreFor = b.sel; }
+  // ＋ Add attacker: a tap on another unit of the same army adds it to (or takes it out of) the attack
+  if (b.adding && b.sel && b.sel2 && tk !== b.sel && tk.split(':')[0] === b.sel.split(':')[0]) {
+    b.selMore = b.selMore.includes(tk) ? b.selMore.filter(x => x !== tk) : [...b.selMore, tk];
+    b.adding = false;
+    console.log(`[board] attack on ${b.sel2}: ${[b.sel, ...b.selMore].join(' + ')}`);
+    return;
+  }
+  b.adding = false;
+  if (b.selMore.includes(tk)) { b.selMore = b.selMore.filter(x => x !== tk); return; }
   if (b.sel === tk) { b.sel = null; b.sel2 = null; return; }
   if (b.sel2 === tk) { b.sel2 = null; return; }
-  if (!b.sel || b.sel.split(':')[0] === tk.split(':')[0]) { b.sel = tk; b.sel2 = null; return; }
+  if (!b.sel || b.sel.split(':')[0] === tk.split(':')[0]) { b.sel = tk; b.sel2 = null; b.selMore = []; b.selMoreFor = tk; return; }
   b.sel2 = tk;
 }
 
@@ -3903,6 +4209,15 @@ export function boardAction(action, el) {
       b.sel = b.sel2 = null;
       refreshBoard();
       return null;
+    case 'board-trails': {
+      b.trails = !trailsOn();
+      try { localStorage.setItem(TRAILS_KEY, b.trails ? '1' : '0'); } catch { /* best effort */ }
+      console.log(`[board] move trails ${b.trails ? 'shown' : 'hidden'}`);
+      refreshBoard();
+      const th = document.getElementById('board-trails-host');
+      if (th) th.innerHTML = trailsChip();
+      return null;
+    }
     case 'board-zoom':
       zoomBoard(Number(el.dataset.z));
       return null;
@@ -4255,19 +4570,78 @@ export function boardAction(action, el) {
       persistBoard();
       return 'render';
     }
+    case 'board-add-attacker':
+      b.adding = !b.adding;
+      refreshBoard();
+      return null;
+    case 'board-extra-remove':
+      b.selMore = (b.selMore ?? []).filter(tk => tk !== el.dataset.tk);
+      console.log(`[board] ${el.dataset.tk} taken out of the attack (${b.selMore.length} added)`);
+      refreshBoard();
+      return null;
+    case 'board-charger':
+      b.charger = el.dataset.value;
+      refreshBoard();
+      return null;
+    case 'board-rules':
+      b.rulesOpen = !b.rulesOpen;
+      refreshBoard();
+      return null;
+    case 'board-rules-phase': {
+      const ph = el.dataset.phase;
+      b.rulesShut ??= {};
+      b.rulesShut[ph] = el.getAttribute('aria-expanded') === 'true';
+      refreshBoard();
+      return null;
+    }
+    case 'board-rule-combo': {
+      const toks = placed();
+      const s1 = toks.find(t => t.tk === b.sel), s2 = toks.find(t => t.tk === b.sel2);
+      if (!s1 || !s2 || s1.side === s2.side) return null;
+      const spec = matchSpec(s1, s2, s1.u.ranges.length ? pairSight(s1, s2) : null);
+      let pairs = [];
+      try { pairs = JSON.parse(el.dataset.pairs ?? '[]'); } catch { /* not ours */ }
+      for (const [atk, id] of pairs) if (atk && id) ctx.boardRuleToggle?.(spec, el.dataset.phase, atk, id);
+      refreshBoard();
+      return null;
+    }
+    case 'board-rule':
+    case 'board-sit':
+    case 'board-drule': {
+      const toks = placed();
+      const s1 = toks.find(t => t.tk === b.sel), s2 = toks.find(t => t.tk === b.sel2);
+      if (!s1 || !s2 || s1.side === s2.side) return null;
+      const spec = matchSpec(s1, s2, s1.u.ranges.length ? pairSight(s1, s2) : null);
+      const d = el.dataset;
+      const ok = action === 'board-rule' ? ctx.boardRuleToggle?.(spec, d.phase, d.atk, d.id)
+        : action === 'board-sit' ? ctx.boardSitToggle?.(spec, d.phase, d.atk, d.key) : ctx.boardDefRuleToggle?.(spec, d.phase, d.id);
+      if (!ok) return null;
+      refreshBoard();
+      return null;
+    }
+    case 'board-weapons':
+      b.weaponsOpen = !b.weaponsOpen;
+      refreshBoard();
+      return null;
+    case 'board-wcount':
+    case 'board-wauto': {
+      const toks = placed();
+      const s1 = toks.find(t => t.tk === b.sel), s2 = toks.find(t => t.tk === b.sel2);
+      if (!s1 || !s2 || s1.side === s2.side) return null;
+      const spec = matchSpec(s1, s2, s1.u.ranges.length ? pairSight(s1, s2) : null);
+      if (action === 'board-wauto') ctx.boardCountsAuto?.(spec, el.dataset.phase, el.dataset.atk);
+      else if (!ctx.boardCount?.(spec, el.dataset.phase, el.dataset.row, Number(el.dataset.delta), el.dataset.atk)) return null;
+      refreshBoard();
+      return null;
+    }
     case 'board-attack': {
       const toks = placed();
       const s1 = toks.find(t => t.tk === b.sel), s2 = toks.find(t => t.tk === b.sel2);
       if (!s1 || !s2 || s1.side === s2.side) return null;
-      const gap = unitGap(s1, s2);
-      const half = s1.u.halfRangeWeapons.length ? gap <= Math.min(...s1.u.halfRangeWeapons) / 2 : false;
       const chain = el.dataset.phase === 'chain';
       const phase = chain ? 'shooting' : el.dataset.phase;
-      const sight = phase === 'shooting' ? pairSight(s1, s2) : null;
-      ctx.openAttack({
-        chain, side: s1.side, phase, attacker: s1.key, target: s2.key, distance: Math.round(gap), halfRange: half, round: curIndex(),
-        ...(sight ? { cover: sight.cover, inRange: sight.seeingBody < sight.body ? sight.seeingBody : null } : {}),
-      });
+      const { ranged, melee, gapShown, noSight, ...spec } = matchSpec(s1, s2, s1.u.ranges.length ? pairSight(s1, s2) : null);
+      ctx.openAttack({ chain, phase, ...spec });
       return 'render';
     }
     case 'board-share':
@@ -4571,10 +4945,12 @@ export function boardContext() {
 
 // for tests
 export function _boardDebug() {
-  return { moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
+  return {
+    // test hook: show a given 💡 line (e.g. a combination the test armies never produce) on the current matchup
+    showHints: (best) => { if (!oddsMemo.spec) return false; oddsMemo.hints = { state: 'done', best }; for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody(); return true; }, moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
     next: (() => { const d = nextTurnData(); return d ? { opp: d.opp, fresh: d.fresh, hand: d.hand, reserves: d.reserves, res: d.res, my: d.my, play: playMemo.key === nextMemo.key ? playMemo : { state: 'idle' }, log: logStore(), strats: stratMemo.key === nextMemo.key ? stratMemo : { state: 'idle' }, advise: { info: adviseInfo, state: currentAdvice()?.state ?? null, text: currentAdvice()?.text ?? null, pasted: !!currentAdvice()?.pasted, plan: planData(), pasteError: boardState().pasteError ?? null, kept: livePlan()?.advice ?? null, prompt: () => { const r = adviseRequest(); return r ? promptText(r) : null; }, agreed: adviseAgreed(), size: (() => { const r = adviseRequest(); return r ? payloadSize(r) : null; })(), request: adviseRequest }, hint: boardState().hint ?? null, hintText: hintData()?.text ?? null, moves: moveMemo.key === nextMemo.key ? moveMemo : null } : null; })(),
-    stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })), plan: plan(), sel: boardState().sel, sel2: boardState().sel2, photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),
-    units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges })), danger: boardState().danger ?? null,
+    stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })), plan: plan(), sel: boardState().sel, sel2: boardState().sel2, selMore: boardState().selMoreFor === boardState().sel ? boardState().selMore ?? [] : [], photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),
+    units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges, assaultRanges: t.u.assaultRanges ?? [], advance: t.u.advance ?? null, move: t.u.move })), danger: boardState().danger ?? null, trails: trailsOn(), trailList: unitTrails(),
     arrive: (() => { const a = arriveInfo(boardState()); return a ? { for: a.X, round: a.round, off: a.off.map(u => u.name), deepStrike: a.dsOff.map(u => u.name), zones: a.zones, zone: a.zone } : null; })() };
 }
 export { footprint };

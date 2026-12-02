@@ -497,3 +497,13 @@ test('exchange: Deadly Demise (24.08) - a D6 for each model destroyed next to my
   near(r.own.meanBack, 0, 1e-9, 'the destroyed tank does not fight back');
   near(E.simulateChain({ shoot: null, fight, back, demise: 'D3', charge: { gap: 2 }, trials: TRIALS, seed: 4 }).own.meanDemise, 2 / 6, 0.02, 'Deadly Demise D3');
 });
+
+test('cover per attacker (13.08): two units, the target has cover against one of them only', () => {
+  // 20 shots at BS3+ each: 2/3 hit in the open, 1/2 against cover -> 13.333 + 10 = 23.333 hits
+  const atk = (cover) => ({ name: 'A', mods: {}, weapons: [weapon({ count: 20 })], ...(cover == null ? {} : { cover }) });
+  const r = run({ attackers: [atk(false), atk(true)], groups: pool(), dmods: { cover: false } });
+  near(r.steps.hits, 23.333, 0.1, 'one open, one in cover');
+  // an attacker's own setting wins over the defender's either way
+  const r2 = run({ attackers: [atk(false), atk(null)], groups: pool(), dmods: { cover: true } });
+  near(r2.steps.hits, 23.333, 0.1, 'defender in cover, the first attacker sees it in the open');
+});

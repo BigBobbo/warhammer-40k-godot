@@ -25,6 +25,7 @@
 // Pure module, unit-tested (tests/calc-sight.test.mjs).
 
 import { edgeRadius } from './board.mjs';
+import { goesRound, walls, route } from './paths.mjs';
 
 export const HIDDEN_RANGE = 15;       // 13.09: detection range
 export const GONE_TO_GROUND = 3;      // 13.11.01
@@ -163,11 +164,15 @@ export function unitSight(att, tgt, pieces, { range = Infinity, groups = areaGro
   const tA = A.map(m => modelTerrain(m, pieces, groups)), tT = T.map(m => modelTerrain(m, pieces, groups));
   const seenBy = T.map(() => ({ any: false, full: false }));
   const seeing = A.map(() => false);
+  // seeGap: each attacker model's gap to the closest target model it can see (Infinity: none) - for the
+  // weapons of shorter range than `range` (a 12" plasma gun among 24" bolt guns)
+  const seeGap = A.map(() => Infinity);
   for (const [i, ma] of A.entries()) {
     for (const [j, mb] of T.entries()) {
-      if (gapBetween(ma, mb) > range) continue;
+      const g = gapBetween(ma, mb);
+      if (g > range) continue;
       const s = modelSight(ma, mb, pieces, groups, tA[i], tT[j]);
-      if (s.any) { seeing[i] = true; seenBy[j].any = true; }
+      if (s.any) { seeing[i] = true; seenBy[j].any = true; if (g < seeGap[i]) seeGap[i] = g; }
       if (s.full) seenBy[j].full = true;
     }
   }
@@ -187,7 +192,7 @@ export function unitSight(att, tgt, pieces, { range = Infinity, groups = areaGro
   const nearest = Math.min(...A.flatMap(ma => T.map(mb => gapBetween(ma, mb))));
   return {
     targetSeen: seenBy.filter(s => s.any).length, targetTotal: T.length,
-    attackersSeeing: seeing.filter(Boolean).length, attackerTotal: A.length, seeingMask: seeing,
+    attackersSeeing: seeing.filter(Boolean).length, attackerTotal: A.length, seeingMask: seeing, seeGap,
     cover, coverWhy,
     hiddenCapable, goneToGround, detect, nearest,
     hidden: hiddenCapable && nearest > detect,
@@ -201,6 +206,15 @@ export function unitSight(att, tgt, pieces, { range = Infinity, groups = areaGro
  * -> { cols, rows, step, cells: Uint8Array (col-major: cells[i * rows + j] = 1 if seen) }
  */
 export function visibleCells(u, pieces, { step = 1, w = 44, h = 60, r = 32 / 25.4 / 2, groups = areaGroups(pieces) } = {}) {
+  const g = sightGrid(pieces, { step, w, h, r, groups });
+  const cells = new Uint8Array(g.cols * g.rows);
+  const obs = u.models.map(m => g.observer(modelAbs(u, m)));
+  for (let k = 0; k < cells.length; k++) if (obs.some(o => g.sees(o, k))) cells[k] = 1;
+  return { cols: g.cols, rows: g.rows, step, cells };
+}
+
+/** The shared sight-line machinery of visibleCells / shotReachCells: terrain by bounding box, one 32 mm target per square. */
+function sightGrid(pieces, { step, w, h, r, groups }) {
   const P = pieces.filter(p => p.poly.length >= 3).map(p => {
     const xs = p.poly.map(q => q[0]), ys = p.poly.map(q => q[1]);
     return { p, g: groups.get(p.id), x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), ob: obscures(p), so: solid(p) };
@@ -223,21 +237,96 @@ export function visibleCells(u, pieces, { step = 1, w = 44, h = 60, r = 32 / 25.
     }
     return false;
   };
-  const obs = u.models.map(m => { const a = modelAbs(u, m); return { pts: sightPoints(a.x, a.y, a.fp, a.rot), t: terr(a.x, a.y, a.r) }; });
   const fp = { shape: 'round', r };
-  const cols = Math.round(w / step), rows = Math.round(h / step), cells = new Uint8Array(cols * rows);
-  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
-    const x = (i + 0.5) * step, y = (j + 0.5) * step;
-    const tt = terr(x, y, r), tp = sightPoints(x, y, fp, 0);
-    let ok = false;
-    for (const o of obs) {
-      const exG = new Set([...o.t.g, ...tt.g]), exF = new Set([...o.t.f, ...tt.f]);
-      for (const a of o.pts) { for (const b of tp) if (!blocked(a, b, exG, exF)) { ok = true; break; } if (ok) break; }
-      if (ok) break;
+  const cols = Math.round(w / step), rows = Math.round(h / step);
+  // each square's target (sight points + the terrain it is in), worked out once and only when asked for
+  const tgt = new Array(cols * rows);
+  const target = (k) => {
+    if (tgt[k]) return tgt[k];
+    const x = (Math.floor(k / rows) + 0.5) * step, y = (k % rows + 0.5) * step;
+    return (tgt[k] = { t: terr(x, y, r), pts: sightPoints(x, y, fp, 0) });
+  };
+  return {
+    cols, rows, step,
+    /** A model as a viewer: { x, y, fp, rot } (absolute). */
+    observer: (a, centreOnly = false) => ({ x: a.x, y: a.y, pts: centreOnly ? [[a.x, a.y]] : sightPoints(a.x, a.y, a.fp, a.rot ?? 0), t: terr(a.x, a.y, a.r ?? baseR(a.fp)) }),
+    /** Can this viewer see the model on square k (any clear line)? */
+    sees(o, k) {
+      const tt = target(k);
+      const exG = new Set([...o.t.g, ...tt.t.g]), exF = new Set([...o.t.f, ...tt.t.f]);
+      for (const a of o.pts) for (const b of tt.pts) if (!blocked(a, b, exG, exF)) return true;
+      return false;
+    },
+  };
+}
+
+/**
+ * Where a unit can shoot next turn: the squares (a 32 mm model in the middle) that one of its models could SEE and
+ * have within `range` (base edge to the middle of the square) from somewhere it can stand after a normal move of
+ * `move` inches - where it stands now, and the points of a `moveStep` grid and a ring at full move that a model can
+ * reach. A unit that has to go round dense walls (paths.goesRound) is measured along its way round them
+ * (paths.route) and cannot end inside one. Other units, and engagement range, are not taken into account.
+ * -> { cols, rows, step, cells, spots (the number of places it was looked from) }
+ */
+export function shotReachCells(u, pieces, { move = 0, range = 0, step = 1, w = 44, h = 60, r = 32 / 25.4 / 2, moveStep = 2, groups = areaGroups(pieces) } = {}) {
+  const g = sightGrid(pieces, { step, w, h, r, groups });
+  const cells = new Uint8Array(g.cols * g.rows);
+  const abs = u.models.map(m => ({ ...modelAbs(u, m), ext: Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0) }));
+  if (!abs.length || !(range > 0)) return { cols: g.cols, rows: g.rows, step, cells, spots: 0 };
+  // the places it can shoot from: where its outermost models stand (every sight point of the base), then where a
+  // model can move to (sight from the middle of the base: the grid is coarse, a model can shuffle along it anyway)
+  const spots = outermost(abs).map(a => ({ ...a }));
+  if (move > 0) {
+    const round = goesRound(u), wl = round ? walls(pieces) : [];
+    const inWall = (x, y) => wl.some(p => inPoly(x, y, p.poly));
+    // for a unit that goes round walls the way is measured from its outermost models (paths are slow)
+    const from = round ? outermost(abs) : abs;
+    const reach = (x, y, rr) => {
+      if (x < rr || y < rr || x > w - rr || y > h - rr || inWall(x, y)) return null;
+      for (const a of from) {
+        const d = Math.hypot(x - a.x, y - a.y);
+        if (d > move + 1e-9) continue;
+        if (round && d > 1e-9 && route({ x: a.x, y: a.y, keywords: u.keywords, models: [{ fp: a.fp }] }, x, y, pieces, { w, h }).len > move + 1e-9) continue;
+        return a;
+      }
+      return null;
+    };
+    const seen = new Set();
+    const add = (x, y) => {
+      const key = `${x.toFixed(2)},${y.toFixed(2)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const a = reach(x, y, 0);
+      if (a && x >= a.ext && y >= a.ext && x <= w - a.ext && y <= h - a.ext) spots.push({ ...a, x, y, moved: true });
+    };
+    // a ring at full move round the outermost models: the furthest it can get
+    for (const a of outermost(abs)) for (let k = 0; k < 16; k++) {
+      const ang = (k * Math.PI) / 8;
+      add(a.x + Math.cos(ang) * move, a.y + Math.sin(ang) * move);
     }
-    cells[i * rows + j] = ok ? 1 : 0;
+    const xs = abs.map(a => a.x), ys = abs.map(a => a.y);
+    for (let x = Math.floor((Math.min(...xs) - move) / moveStep) * moveStep; x <= Math.max(...xs) + move; x += moveStep) {
+      for (let y = Math.floor((Math.min(...ys) - move) / moveStep) * moveStep; y <= Math.max(...ys) + move; y += moveStep) add(x, y);
+    }
   }
-  return { cols, rows, step, cells };
+  for (const s of spots) {
+    const o = g.observer(s, !!s.moved), lim = range + s.ext;
+    const i0 = Math.max(0, Math.floor((s.x - lim) / step)), i1 = Math.min(g.cols - 1, Math.floor((s.x + lim) / step));
+    const j0 = Math.max(0, Math.floor((s.y - lim) / step)), j1 = Math.min(g.rows - 1, Math.floor((s.y + lim) / step));
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const k = i * g.rows + j;
+      if (cells[k] || Math.hypot((i + 0.5) * step - s.x, (j + 0.5) * step - s.y) > lim) continue;
+      if (g.sees(o, k)) cells[k] = 1;
+    }
+  }
+  return { cols: g.cols, rows: g.rows, step, cells, spots: spots.length };
+}
+
+/** Up to 6 models that mark a unit's outline: its left-, right-, top- and bottom-most, its first and its middle one. */
+function outermost(ms) {
+  if (ms.length <= 6) return ms;
+  const by = (f) => ms.reduce((a, m) => (f(m) < f(a) ? m : a));
+  return [...new Set([by(m => m.x), by(m => -m.x), by(m => m.y), by(m => -m.y), ms[0], ms[Math.floor(ms.length / 2)]])];
 }
 
 /** The area groups that hold a light or dense terrain FEATURE (13.09 with its errata); denseOnly: a dense one. */
@@ -327,6 +416,19 @@ export function threatTo(enemy, me, { move, ranges = [], melee = false, engageme
  * Charge reach (inches from the enemy's bases) achieved with at least probability p:
  * a normal move, then a charge roll of at least what is left (11.04).
  */
+/**
+ * The chance an Advance (10.05: M + D6) gets at least `need` inches further than the unit's Move, with its rules
+ * (adapter.advanceRules): +bonus to the roll, a roll it can change to a 6, a re-roll of a roll that falls short.
+ */
+export function advanceOdds(need, { bonus = 0, six = false, reroll = false } = {}) {
+  if (need <= 0) return 1;
+  if (six) return 6 + bonus >= need ? 1 : 0;
+  const p = Math.max(0, Math.min(6, 7 - Math.ceil(need - bonus - 1e-9))) / 6;
+  return reroll ? 1 - (1 - p) ** 2 : p;
+}
+/** The furthest an Advance can add: 6 on the dice plus its bonuses. */
+export const advanceMax = (adv = {}) => 6 + (adv.bonus ?? 0);
+
 export function chargeReach(move, p) {
   let best = null;
   for (let n = 2; n <= 12; n++) if (p2d6(n) >= p) best = n;

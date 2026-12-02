@@ -1,6 +1,7 @@
 // Combat calculator UI. State lives in localStorage; the dataset/importer
 // come from the Army Builder modules (adapter.mjs); the dice run in a Web
 // Worker (worker.mjs -> engine.mjs).
+import { worthIt, pickCombo, comboBeats } from './stratpick.mjs';
 import {
   importArmy, attackerRows, engineWeapon, allVehicleMonster, abilitiesOf,
   defenderProfile, defenderSummary, buildDefender, DATASET_VERSION, armyData, fmtDataDate, dataNewest, ERRATA_RESULT,
@@ -18,14 +19,14 @@ import { chargeOdds, chargeRollNeeded, CHARGE_MAX } from './engine.mjs';
 import { chooseWeapons, families, decisions, adjustCount, overSidearms } from './choose.mjs';
 import { CALC_VERSION } from './version.mjs';
 import { makeBackup, describeBackup, applyBackup, undoRestore, backupFileName, normalizeCode, CODE_RE, UNDO_KEY, LAST_KEY } from './backup.mjs';
-import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
+import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
 import { armyTricks } from './adapter.mjs';
-import { boardContext, boardOddsIn } from './boardview.mjs';
+import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
 import { roundLabel } from './eventview.mjs';
-import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
+import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
 import { initBrief, briefHtml } from './briefview.mjs';
@@ -38,12 +39,15 @@ const app = document.getElementById('app');
 // State
 
 const state = {
-  view: 'armies',            // 'armies' | 'attack'
+  view: 'armies',            // 'game' | 'armies' | 'intel' | 'attack' | 'board' | 'mission'
+  gameName: null,            // the name the game on the tracker will be saved under (typed, or given at New game)
+  newGameName: '',           // Game step: the name typed for the next new game
   texts: { A: '', B: '' },
   armies: { A: null, B: null }, // parsed (not persisted)
   errors: { A: null, B: null },
   side: 'A',                 // attacking army
   phase: 'shooting',
+  boardCounts: {},            // the Board's weapon counts set by hand, per matchup (app.js boardCount)
   setups: {},                // `${side}:${phase}` -> { targetKey, attackers: [], ruleOverrides: {}, defManual: {} }
   attach: { A: null, B: null }, // per army: { [characterRosterIndex]: bodyguardRosterIndex } once edited (null = as listed)
   sheet: null,               // null | 'results' | 'add' | 'attach' | 'join'
@@ -148,8 +152,8 @@ function persist() {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify({
       view: state.view, texts: state.texts, side: state.side, phase: state.phase, setups: state.setups,
-      attach: state.attach, charge: state.charge, intelSide: state.intelSide,
-      intelMode: state.intelMode, intelPhase: state.intelPhase,
+      attach: state.attach, charge: state.charge, intelSide: state.intelSide, boardCounts: state.boardCounts,
+      intelMode: state.intelMode, intelPhase: state.intelPhase, gameName: state.gameName ?? null, lastStep: state.lastStep ?? null, playPane: state.playPane ?? 'score',
     }));
   } catch { /* storage full / private mode: best effort */ }
 }
@@ -171,6 +175,9 @@ function restoreGames() {
   if (!Array.isArray(state.games)) state.games = [];
 }
 function gameParts() {
+  // the default objective plan and board plan are made the first time Mission / Board is opened: make them now,
+  // so a game saved before then does not look changed once it is loaded back and those tabs are opened
+  if (state.armies.A && state.armies.B) { missionEnsurePlan(); boardEnsurePlan(); }
   return {
     lists: { A: loadedText('A'), B: loadedText('B') }, attach: state.attach, armies: { A: state.armies.A?.faction, B: state.armies.B?.faction },
     board: boardSnapshot(listsSignature({ A: loadedText('A'), B: loadedText('B') })), mission: missionState(), event: eventRoundInfo(), app: CALC_VERSION,
@@ -258,7 +265,7 @@ function missionOfGame(rec) {
 }
 function statsHtml() {
   const rows = gameRows(state.games, missionOfGame);
-  if (!rows.length) return '<p class="tiny muted" id="my-stats" style="margin-top:8px">📊 Your statistics appear here once a saved game has ended (“End the battle” on Mission → Play).</p>';
+  if (!rows.length) return '<p class="tiny muted" id="my-stats" style="margin-top:8px">📊 Your statistics appear here once a saved game has ended (“End the battle” on Play).</p>';
   const t = tally(rows);
   const pctTxt = (p) => (p == null ? '–' : `${Math.round(p * 100)}%`);
   const table = (title, key) => {
@@ -277,10 +284,6 @@ function gamesCard(where) {
   const n = state.games.length;
   const list = n ? `<div class="game-list" id="game-list-${where}">${gameRowsHtml()}</div>` : '<p class="hint" style="margin:6px 0">No saved games yet.</p>';
   const msg = state.gameMsg ? `<div class="small" id="game-msg-${where}" style="margin-top:6px">${esc(state.gameMsg)}</div>` : '';
-  if (where !== 'play') {
-    return `<details class="more card" style="margin-top:12px" data-details="games" ${state.openGames ? 'open' : ''} id="games-card"><summary>Saved games (${n})</summary>
-      <p class="small muted" style="margin:6px 0">Load a game to carry on where you stopped: both lists, the board plans and the tracker come back. Save a game from Mission → Play.</p>${msg}${list}${statsHtml()}</details>`;
-  }
   const linked = sameLists(linkedGame()) ? linkedGame() : null;
   const same = linked && sameGame(linked, gameParts());
   const name = state.gameName ?? linked?.name ?? defaultName({ armies: { A: state.armies.A?.faction, B: state.armies.B?.faction }, event: eventRoundInfo() });
@@ -331,7 +334,8 @@ function restore() {
       view: s.view ?? 'armies', texts: s.texts ?? { A: '', B: '' }, side: s.side ?? 'A',
       phase: s.phase ?? 'shooting', setups: s.setups ?? {}, attach: s.attach ?? { A: null, B: null },
       charge: s.charge ?? { gap: 9, mod: 0, reroll: false }, intelSide: s.intelSide ?? null,
-      intelMode: s.intelMode === 'phase' ? 'phase' : 'units', intelPhase: s.intelPhase ?? 'all',
+      intelMode: s.intelMode === 'phase' ? 'phase' : 'units', intelPhase: s.intelPhase ?? 'all', gameName: s.gameName ?? null, lastStep: s.lastStep ?? null, playPane: s.playPane === 'table' ? 'table' : 'score',
+      boardCounts: s.boardCounts ?? {},
     });
     for (const st of Object.values(state.setups)) for (const a of st.attackers ?? []) uidSeq = Math.max(uidSeq, (a.uid ?? 0) + 1);
   } catch { /* corrupt: start fresh */ }
@@ -341,7 +345,7 @@ const other = (s) => (s === 'A' ? 'B' : 'A');
 const atkArmy = () => state.armies[state.side];
 const defArmy = () => state.armies[other(state.side)];
 
-// ---- Models left. One record per unit for the game on the tracker (Mission > Play: saved with it, cleared by New
+// ---- Models left. One record per unit for the game on the tracker (Play: saved with it, cleared by New
 // game): { [side]: { [unitKey]: { [groupKey]: { count, woundsLeftFirst } } } }. The same record is used wherever the
 // unit is: the target on the Attack tab (casualties, a damaged model), an attacker (fewer models, fewer weapons),
 // the matchup grids and the Board (fewer bases). Group keys are defenderProfile's `${member}:${i}`.
@@ -412,7 +416,7 @@ function lossSteppers(side, cu, { wounds = false, round = lossRound() } = {}) {
       <div class="val">${g.wl}/${g.W}</div>
       <button data-action="loss" data-side="${side}" data-unit="${esc(cu.key)}" data-group="${esc(g.key)}" data-field="woundsLeftFirst" data-delta="1" ${rd} aria-label="Heal ${esc(g.name)}">+</button></div></div>` : ''}`).join('');
 }
-const asOf = () => (state.atkRound != null ? `As of ${state.atkRound ? `Turn ${state.atkRound}` : 'deployment'} (the Board turn you came from).` : `As of battle round ${lossRound()} (Mission → Play).`);
+const asOf = () => (state.atkRound != null ? `As of ${state.atkRound ? `Turn ${state.atkRound}` : 'deployment'} (the Board turn you came from).` : `As of battle round ${lossRound()} (Play).`);
 const lossCount = (side, cu, round = lossRound()) => { const gs = groupsLeft(side, cu, round); return { left: gs.reduce((a, g) => a + g.left, 0), total: gs.reduce((a, g) => a + g.count, 0), damaged: gs.some(g => g.wl < g.W) }; };
 
 function setup() {
@@ -605,9 +609,19 @@ function rowsFor(entry, tinfo, army = atkArmy(), phase = state.phase, opt = {}) 
     // a count set by hand, or a fixed weapon, is capped by the models left that carry it; a choice the app made
     // (one of several profiles or weapons) shrinks with them
     const mine = lm >= r.max ? full : manual != null || f == null ? Math.min(full, lm) : Math.round(full * lm / Math.max(1, r.max));
+    const isManual = manual != null || (f != null && byHand.has(f));
+    const isBody = body.members.has(Number(String(r.id).split(':')[0]));
     // models in range: scale the bodyguard models' weapons; attached characters stay in
-    const count = inRange != null && body.members.has(Number(String(r.id).split(':')[0])) ? Math.round(mine * Math.min(inRange, bodyAlive) / Math.max(1, bodyAlive)) : mine;
-    return { ...r, count, full, left: lm < r.max ? lm : null, manual: manual != null || (f != null && byHand.has(f)), fam: f, note: auto?.notes.get(r.id) ?? null };
+    const count = inRange != null && isBody ? Math.round(mine * Math.min(inRange, bodyAlive) / Math.max(1, bodyAlive)) : mine;
+    // Each weapon's own range (shooting), as a hint only - the Board is an approximation, so nothing is cut: the
+    // player takes a weapon out with − if it really cannot reach. entry.inRangeBy (the Board's line of sight: per
+    // weapon range, the models that see the target within it - { [range]: { body, lead, leadTotal } }) or, without
+    // it, the distance set on the Attack tab.
+    const R = phase === 'fight' ? NaN : parseFloat(r.range);
+    const rb = Number.isFinite(R) ? entry.inRangeBy?.[R] ?? null : null;
+    const reach = rb ? { n: isBody ? Math.min(rb.body, bodyAlive) : rb.lead, of: isBody ? bodyAlive : rb.leadTotal, range: R }
+      : !entry.inRangeBy && Number.isFinite(R) && entry.mods?.distance != null && R < entry.mods.distance ? { out: true, range: R, distance: entry.mods.distance } : null;
+    return { ...r, count, full, left: lm < r.max ? lm : null, manual: isManual, fam: f, note: auto?.notes.get(r.id) ?? null, reach };
   });
   return { cu, rows, inRange, bodyTotal: body.total, bodyAlive, problem, stale };
 }
@@ -662,7 +676,10 @@ function scenario() {
     const { cu, rows } = rowsFor(e, tinfo);
     if (!cu) continue;
     const { rules, on } = rulesFor(e, cu, tinfo);
-    attackers.push(buildAttacker(cu, rows, e.mods, rules, on, state.phase));
+    const at = buildAttacker(cu, rows, e.mods, rules, on, state.phase);
+    // the target's cover against this unit, when the Board found the attackers see it differently (13.08)
+    if (state.phase === 'shooting' && e.cover != null) at.cover = !!e.cover;
+    attackers.push(at);
   }
   if (!attackers.some(a => a.weapons.length)) return null;
   const defender = buildDefender(tinfo.profile, enabledRules(tinfo.profile, s), state.phase, s.defManual, lossesOf(other(state.side), s.targetKey));
@@ -735,30 +752,67 @@ const WIDE_Q = window.matchMedia('(min-width: 900px)');
 const wide = () => WIDE_Q.matches;
 WIDE_Q.addEventListener?.('change', () => { console.log(`[calc] layout: ${wide() ? 'two panes' : 'one column'}`); render(); });
 
-// table mode (Mission > Play): the tracker only — the calculator and the board planner are closed
+// table mode (Play): the tracker only — the calculator and the board planner are closed
 const tableMode = () => !!state.mission?.table;
+
+// The top bar: the steps of a game, left to right. Intel and Attack are tools that open over any step (✕ goes back).
+// Set-up, Forecast and Play are views of the Mission module (state.view 'mission' + its tab); Deploy is the Board.
+const STEPS = [['game', 'Game'], ['armies', 'Armies'], ['setup', 'Set-up'], ['board', 'Deploy'], ['forecast', 'Forecast'], ['play', 'Play']];
+const STEP_LABEL = Object.fromEntries(STEPS);
+const TOOLS = { intel: ['🔍', 'Intel', 'datasheets, abilities and stratagems'], attack: ['🎯', 'Attack', 'shooting and fight odds'] };
+const isTool = (v = state.view) => Object.hasOwn(TOOLS, v);
+/** The step a view belongs to (a tool: the step it was opened over). */
+function stepOf(view = state.view) {
+  if (isTool(view)) return isTool(state.lastStep) ? 'armies' : stepOf(state.lastStep ?? 'armies');
+  if (view === 'mission') { const t = state.mission?.table ? 'play' : state.mission?.tab; return t === 'forecast' ? 'forecast' : t === 'play' ? 'play' : 'setup'; }
+  if (view === 'table') return 'play';
+  return STEP_LABEL[view] ? view : 'armies';
+}
+/** Go to a step (or a tool / an internal view name). */
+function goStep(v) {
+  // Play opens the pane it was left on: the score (tracker) or the table (the Board's live table)
+  if (v === 'play' && state.playPane === 'table' && !tableMode()) v = 'table';
+  if (v === 'setup' || v === 'forecast' || v === 'play') { state.view = 'mission'; missionSetTab(v === 'setup' ? 'plan' : v); }
+  else state.view = v;
+  if (v === 'table') { state.playPane = 'table'; missionSetTab('play'); }
+  else if (v === 'play') state.playPane = 'score';
+}
+/** Play's two panes: the score (the tracker) and the table (the live table on the map). Not in table mode (tracker only). */
+function playPanesHtml() {
+  if (tableMode()) return '';
+  const on = state.view === 'table' ? 'table' : 'score';
+  return `<div class="seg play-panes" id="play-panes">
+    <button class="${on === 'score' ? 'on' : ''}" data-action="play-pane" data-value="score" id="play-pane-score">📋 Score</button>
+    <button class="${on === 'table' ? 'on' : ''}" data-action="play-pane" data-value="table" id="play-pane-table">🗺 Table</button></div>`;
+}
+// which steps are closed in table mode (the tracker only), and what the Play view says about it
+const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack', 'table'];
 
 function render() {
   const a = state.armies.A, b = state.armies.B;
   const ready = a && b;
   const table = tableMode() && ready;
-  if (table && (state.view === 'attack' || state.view === 'board')) state.view = 'mission';
+  if (table && (state.view === 'attack' || state.view === 'board' || state.view === 'table')) state.view = 'mission';
+  // Deploy shows the plans, Play › Table the live table (the same board)
+  if (ready && (state.view === 'board' || state.view === 'table')) boardShowLive(state.view === 'table');
+  if (!isTool()) state.lastStep = state.view;
+  const step = stepOf();
   // (not disabled: a tap on a closed tab says why, on the Play view)
-  const lock = table ? 'data-locked="1" title="Closed in table mode (Mission > Play)"' : '';
+  const lock = (v) => (table && TABLE_CLOSED.includes(v) ? 'data-locked="1" title="Closed in table mode (Play)"' : '');
+  const can = { game: true, armies: true, intel: !!(a || b) };
+  const tabs = STEPS.map(([v, label]) => `<button class="tab ${step === v ? 'on' : ''} ${lock(v) ? 'locked' : ''}" data-action="view" data-value="${v}" id="tab-${v}" ${can[v] ?? ready ? lock(v) : 'disabled'}>${label}</button>`).join('');
+  const tools = Object.entries(TOOLS).map(([v, [icon, label, what]]) => `<button class="tool-btn ${state.view === v ? 'on' : ''} ${lock(v) ? 'locked' : ''}" data-action="view" data-value="${v}" id="tool-${v}" aria-label="${label}: ${what}" title="${label}: ${what}" ${can[v] ?? ready ? lock(v) : 'disabled'}>${icon}<span class="tool-label"> ${label}</span></button>`).join('');
+  const toolBar = isTool() && (state.view === 'intel' ? a || b : ready) ? `<div class="tool-bar" id="tool-bar"><span class="grow"><b>${TOOLS[state.view][0]} ${TOOLS[state.view][1]}</b> <span class="muted small">· over ${esc(STEP_LABEL[step])}</span></span>
+      <button class="btn" data-action="tool-close" id="tool-close">✕ Back to ${esc(STEP_LABEL[step])}</button></div>` : '';
   app.innerHTML = `
     <header class="top"><div class="wrap">
       <div class="brand">⚔<span class="brand-full"> Combat Calc</span><span class="ver-mini" id="app-version-mini">v${esc(CALC_VERSION)}</span></div>
       <span class="badge" id="app-version" title="App version · 40kdc dataset ${esc(DATASET_VERSION)}">v${esc(CALC_VERSION)}</span>
-      <nav class="tabs">
-        <button class="tab ${state.view === 'armies' ? 'on' : ''}" data-action="view" data-value="armies">Armies</button>
-        <button class="tab ${state.view === 'intel' ? 'on' : ''}" data-action="view" data-value="intel" ${a || b ? '' : 'disabled'}>Intel</button>
-        <button class="tab ${state.view === 'attack' ? 'on' : ''} ${table ? 'locked' : ''}" data-action="view" data-value="attack" ${ready ? lock : 'disabled'}>Attack</button>
-        <button class="tab ${state.view === 'board' ? 'on' : ''} ${table ? 'locked' : ''}" data-action="view" data-value="board" ${ready ? lock : 'disabled'}>Board</button>
-        <button class="tab ${state.view === 'mission' ? 'on' : ''}" data-action="view" data-value="mission" ${ready ? '' : 'disabled'}>Mission</button>
-      </nav>
+      <div class="tools" id="tools">${tools}</div>
+      <nav class="tabs" id="steps">${tabs}</nav>
     </div></header>
     ${sharedBanner()}
-    <main class="wrap">${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : armiesView()}</main>
+    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? `<div class="play-top" id="play-top">${playPanesHtml()}</div>${boardView()}` : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
     <div id="resultbar"></div>
     <div id="sheet"></div>`;
   // Intel > By phase: the strip of phases is one row that scrolls sideways; keep the chosen phase in view
@@ -766,7 +820,7 @@ function render() {
   if (chosen) strip.scrollLeft = Math.max(0, chosen.offsetLeft - strip.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2);
   renderResultViews();
   renderSheet();
-  if (state.view === 'board') boardAfterRender();
+  if (state.view === 'board' || state.view === 'table') boardAfterRender();
   if (state.view === 'mission' || (state.view === 'intel' && a && b)) missionAfterRender();
   syncWake();
 }
@@ -859,7 +913,7 @@ function printData() {
 }
 function printSheet() {
   return `<div class="row no-print"><h3 class="grow">Game-day sheet</h3><button class="btn primary" data-action="print-go" id="print-go">🖨 Print / save as PDF</button><button class="icon-btn" data-action="close-sheet" aria-label="Close">✕</button></div>
-    <div class="tiny muted no-print" style="margin-bottom:8px">For the table on paper. Names, costs, phases and the app's own numbers only — no rule text. Your side: army ${state.mission?.me ?? 'A'} (Mission → Play).</div>
+    <div class="tiny muted no-print" style="margin-bottom:8px">For the table on paper. Names, costs, phases and the app's own numbers only — no rule text. Your side: army ${state.mission?.me ?? 'A'} (Play).</div>
     <div class="ps-preview" id="print-preview">${printSheetHtml(printData())}</div>`;
 }
 
@@ -881,7 +935,7 @@ function intelView() {
   const started = rs ? `<div class="okbox" id="round-started" style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px"><div class="grow small">
       <b>Round ${rs.round} started</b> against <b>${esc(rs.opp)}</b> (army B) on <b>Layout ${esc(rs.layout)}</b>${rs.deployment && rs.deployment !== '?' ? ` · ${esc(rs.deployment)}` : ''}.
       ${rs.mine ? `You play <b>${esc(rs.mine)}</b>, they play <b>${esc(rs.theirs ?? '?')}</b>. ` : ''}The Board is set to this layout and the Play tracker starts a new game.
-      <div class="row" style="gap:6px;margin-top:6px"><button class="btn" data-action="view" data-value="board">Board →</button><button class="btn" data-action="view" data-value="mission">Mission →</button></div></div>
+      <div class="row" style="gap:6px;margin-top:6px"><button class="btn" data-action="view" data-value="board">Deploy →</button><button class="btn" data-action="view" data-value="play">Play →</button></div></div>
       <button class="icon-btn" data-action="round-started-ok" aria-label="Dismiss">✕</button></div>` : '';
   return `${started}<section class="section" id="intel-mode">${seg('intel-mode', state.intelMode, [['units', 'Datasheets'], ['phase', 'By phase']])}</section>
     ${tableMode() ? '<p class="hint" id="intel-table-note">Table mode: datasheets, abilities and stratagems only.</p>' : state.armies.A && state.armies.B && !phaseMode ? `<section class="section"><div id="brief-host">${briefHtml()}</div><button class="btn ghost block" style="margin-top:6px" data-action="open-print" id="open-print">🖨 Game-day sheet (print / PDF)</button></section>` : ''}
@@ -962,6 +1016,60 @@ function attachOverview(side, army) {
   </details>`;
 }
 
+// ---- Step 1, Game: carry on with the game on the tracker, load a saved one, or start a new one
+function gameStatusText() {
+  const a = state.armies.A, b = state.armies.B;
+  if (!a && !b) return 'Nothing loaded';
+  if (!a || !b) return `Army ${a ? 'A' : 'B'} loaded · Army ${a ? 'B' : 'A'} not yet`;
+  const linked = sameLists(linkedGame()) ? linkedGame() : null;
+  const saved = linked ? (sameGame(linked, gameParts()) ? `saved ${fmtSaved(linked.saved)}` : 'changes not saved yet') : 'not saved yet';
+  return `${missionInProgress() ? `Round ${state.mission?.game?.round ?? 1}` : 'Not started'} · ${saved}`;
+}
+function gameView() {
+  const a = state.armies.A, b = state.armies.B, ready = a && b;
+  const n = state.games.length;
+  const msg = state.gameMsg ? `<div class="small" id="game-msg-game" style="margin-top:8px">${esc(state.gameMsg)}</div>` : '';
+  const linked = ready && sameLists(linkedGame()) ? linkedGame() : null;
+  const name = state.gameName ?? linked?.name ?? (ready ? defaultName({ armies: { A: a.faction, B: b.faction }, event: eventRoundInfo() }) : '');
+  const next = ready ? (missionInProgress() ? ['play', 'Carry on: Play →'] : ['setup', 'Next: Set-up →']) : ['armies', 'Next: load the armies →'];
+  const current = a || b ? `<section class="section" id="game-current"><h2>Current game</h2><div class="card">
+      <div class="row" style="align-items:baseline;gap:8px"><div class="title grow ellipsis">${a ? esc(a.faction) : '<span class="muted">Army A: –</span>'} <span class="muted">v</span> ${b ? esc(b.faction) : '<span class="muted">Army B: –</span>'}</div></div>
+      <div class="tiny muted" id="game-current-status">${esc(gameStatusText())}</div>
+      ${ready ? `<div class="row" style="gap:6px;margin-top:8px">
+        <input class="sel grow" data-input="game-name" id="game-cur-name" value="${esc(name)}" maxlength="80" aria-label="Name of this game">
+        <button class="btn primary" data-action="game-save" id="game-cur-save">💾 Save</button></div>` : ''}
+      <button class="btn block" style="margin-top:8px" data-action="view" data-value="${next[0]}" id="game-continue">${next[1]}</button>
+    </div></section>` : '';
+  const fresh = `<section class="section" id="game-new"><h2>Start a new game</h2><div class="card">
+      <p class="small muted" style="margin:0 0 8px">${ready ? 'Saves the current game first, then clears both lists, the board plans and the tracker. Load it back from Saved games any time.' : a || b ? 'Clears what is loaded now. Only one army is loaded, so it cannot be kept as a saved game.' : 'Name it now or later; it is saved under this name.'}</p>
+      <div class="row" style="gap:6px">
+        <input class="sel grow" data-input="new-game-name" id="new-game-name" value="${esc(state.newGameName ?? '')}" maxlength="80" placeholder="Name (optional), e.g. Club night v Dave" aria-label="Name of the new game">
+        <button class="btn primary" data-action="game-new" id="game-new-btn">＋ New game</button></div>
+    </div></section>`;
+  const list = `<section class="section" id="game-saved"><h2>Saved games (${n})</h2><div class="card">
+      ${n ? `<div class="game-list" id="game-list-game">${gameRowsHtml()}</div>` : '<p class="hint" style="margin:0">No saved games yet. A game is saved when you press Save, when the battle ends, and before a new game or another saved game replaces it.</p>'}
+      ${statsHtml()}</div></section>`;
+  return `${msg}<div class="lay2"><div class="col">${current}${fresh}</div><div class="col">${list}</div></div>${backupCard()}`;
+}
+/** New game: keep the game that is loaded (when both lists are), then clear the lists, the board plans and the tracker. */
+function startNewGame() {
+  const a = state.armies.A, b = state.armies.B;
+  let kept = null;
+  if (a && b) {
+    const link = sameLists(linkedGame()) ? linkedGame() : null;
+    kept = link && sameGame(link, gameParts()) ? link : saveGame({ why: 'before a new game' });
+    if (!kept) return;   // could not save (no room): nothing is cleared
+  } else if ((a || b || state.texts.A.trim() || state.texts.B.trim()) && !window.confirm('Only one army is loaded, so it cannot be kept as a saved game. Clear it anyway?')) return;
+  missionNewGame();
+  for (const X of ['A', 'B']) { state.texts[X] = ''; state.attach[X] = null; state.armies[X] = null; state.errors[X] = null; }
+  state.loaded = {};
+  state.setups = {}; state.grid = null; state.result = null; state.sheet = null;
+  state.gameName = state.newGameName?.trim() || null;
+  state.newGameName = '';
+  gameNote(`${kept ? `Saved “${kept.name}”. ` : ''}New game${state.gameName ? ` “${state.gameName}”` : ''} started: load both armies.`);
+  state.view = 'armies';
+}
+
 function armiesView() {
   const panel = (side) => {
     const army = state.armies[side];
@@ -987,10 +1095,9 @@ function armiesView() {
   };
   const ready = state.armies.A && state.armies.B;
   return `<div class="lay2"><div class="col">${panel('A')}</div><div class="col">${panel('B')}</div></div>
-    <button class="btn primary block" data-action="view" data-value="attack" ${ready ? '' : 'disabled'}>${ready ? 'Start calculating →' : 'Load both armies to start'}</button>
+    <button class="btn primary block" data-action="view" data-value="setup" id="armies-next" ${ready ? '' : 'disabled'}>${ready ? 'Next: Set-up →' : 'Load both armies to start'}</button>
     ${eventCard()}
-    ${gamesCard('armies')}
-    ${backupCard()}
+    <p class="hint" id="armies-games-hint">Saved games and backups are on <button class="linkbtn" data-action="view" data-value="game" id="armies-to-game">Game</button>.</p>
     <p class="hint" id="data-footer">Lists stay on this device. Works offline once loaded. App version ${esc(CALC_VERSION)} · 11th edition rules · rules data: 40kdc ${esc(DATASET_VERSION)} with codex datasheets${ERRATA_RESULT.points || ERRATA_RESULT.weapons ? ` and the points and weapon profiles of ${esc(ERRATA_RESULT.from)}` : ''}, newest ${fmtDataDate(dataNewest())}. Rules changed after the date shown for an army are not in the numbers.
       <br><span id="data-credit">Powered by <a href="https://40kdc.alpacasoft.dev" target="_blank" rel="noopener">40kdc-data</a> (Alpaca Software and the 40kdc community, CC BY 4.0).</span></p>
     ${rulesLineHtml()}`;
@@ -1054,7 +1161,7 @@ function backupNote(msg) {
   state.backupMsg = msg;
   state.openBackup = true;
   console.log(`[calc] backup: ${msg}`);
-  if (state.view === 'armies') render();
+  if (state.view === 'armies' || state.view === 'game') render();
 }
 function currentBackup() {
   persist();
@@ -1270,6 +1377,7 @@ function attackerCard(e, i, tinfo) {
     return `<div class="weapon ${r.count ? '' : 'off'}" data-row="${esc(r.id)}"${r.fam != null ? ` data-fam="${esc(r.fam)}"` : ''}>
       <div class="grow"><div class="wname">${esc(r.label)}</div>
         <div class="wstats">${esc(r.range)} · ${esc(r.stats)}</div>
+        ${r.reach ? (() => { const none = r.reach.out || r.reach.n === 0, warn = none && r.count > 0; return `<div class="tiny ${warn ? '' : 'muted'}" data-reach${warn ? ' data-reach-warn' : ''} style="${warn ? 'color:var(--warn-ink)' : ''}">${r.reach.out ? `The target is ${r.reach.distance}" away: out of range?` : `${r.reach.n}/${r.reach.of} model${r.reach.of === 1 ? '' : 's'} see the target within ${r.reach.range}"`}${warn ? ' · use − if it cannot reach (the Board is approximate)' : ''}</div>`; })() : ''}
         <div>${tags}${unsupported}${r.blocked ? `<span class="tag warn">${esc(r.blocked)}</span>` : ''}${choiceTag(r)}</div>${choiceWhy(r)}</div>
       <div class="stepper">
         <button data-action="count" data-uid="${e.uid}" data-row="${esc(r.id)}" data-delta="-1" aria-label="Fewer">−</button>
@@ -1283,6 +1391,7 @@ function attackerCard(e, i, tinfo) {
       ${lossSteppers(state.side, cu)}
       <div class="tiny muted" style="margin-top:4px">${asOf()} Kept for this game: the weapons of the models left. Plain models go first, special weapons last. The same models are gone when this unit is the target, and on the Board turns from that round on.</div>
       ${lc.left < lc.total ? `<button class="btn ghost" data-action="loss-reset" data-side="${state.side}" data-unit="${esc(cu.key)}">Back to full strength</button>` : ''}</details>`;
+  const coverRow = state.phase === 'shooting' && e.cover != null ? `<div class="tiny muted" data-atk-cover="${e.cover ? 1 : 0}" style="margin-top:4px">From the Board: the target ${e.cover ? '<b>has</b>' : 'has <b>no</b>'} benefit of cover against this unit (the attackers see it differently, 13.08).</div>` : '';
   const rangeRow = bodyTotal > 1 && bodyAlive > 0 ? `<div class="weapon" style="border-top:1px solid var(--line);margin-top:4px">
       <div class="grow"><div class="wname">Models in range</div><div class="wstats">${state.phase === 'fight' ? 'Bodyguard models that can fight' : 'Bodyguard models with line of sight / range'}; attached characters stay in</div></div>
       <div class="stepper"><button data-action="inrange" ${`data-uid="${e.uid}"`} data-delta="-1" aria-label="Fewer models in range">−</button>
@@ -1360,7 +1469,7 @@ function attackerCard(e, i, tinfo) {
       ${seg('shooting-type', shootType, [['normal', 'Normal'], ['assault', 'Advanced'], ['cq', 'Engaged']], `compact" data-uid="${e.uid}`)}</div>` : ''}
     <div style="margin-top:6px">${weapons}</div>
     ${choiceFoot(e, rows, problem)}
-    ${rangeRow}
+    ${rangeRow}${coverRow}
     ${lossRow}
     <div class="chips" style="margin-top:8px">${sit}</div>
     ${situation || distRow ? `<div class="modrow" style="margin-top:8px"><div class="lab">Situation (switches matching abilities on)</div><div class="chips">${situation}</div>${distRow}</div>` : ''}
@@ -1550,6 +1659,385 @@ function stratOdds(jobs) {
     };
     stratWorker.postMessage({ id, batch: items, trials: 600 });
   });
+}
+
+// ---- The Board's matchup card (1.x): the Attack tab's answer for one attacker -> one target, without leaving
+// the Board. The Attack tab is set up exactly as "Shoot → / Fight → / Shoot, charge and fight →" would set it
+// (openAttack + openChain: the measured gap, half range, cover and the models that can see, this attacker's
+// own rules and modifiers kept), but on a copy: nothing is saved and the Attack tab is left as it was.
+// spec: { side, attacker, target, distance, halfRange, cover, inRange, chargeGap, round }
+const atkList = (spec) => spec.attackers ?? [spec];
+/** One Attack-tab attacker entry for a Board attacker (a: one of spec.attackers), on a copy of `old` if there is one. */
+function boardEntry(spec, a, ph, old) {
+  const entry = { ...(old ?? { uid: -1, unitKey: a.attacker }), counts: { ...(old?.counts ?? {}) }, mods: { ...(old?.mods ?? {}), distance: a.distance, halfRange: a.halfRange } };
+  const bc = state.boardCounts[boardCountKey(spec.side, ph, a.attacker, spec.target)];
+  if (bc?.auto) { entry.counts = {}; delete entry.countsFor; } else if (bc?.counts) { entry.counts = { ...bc.counts }; entry.countsFor = spec.target; }
+  // rules, stratagems and situation set on the Board for this matchup, over the Attack tab's
+  entry.ruleOverrides = { ...(old?.ruleOverrides ?? {}), ...(bc?.rules ?? {}) };
+  if (bc?.mods) entry.mods = { ...entry.mods, ...bc.mods };
+  if (ph === 'shooting' && a.cover !== undefined) { entry.inRange = a.inRange ?? null; entry.inRangeBy = a.reach ?? null; }
+  return entry;
+}
+/** The target's cover on the Attack tab for these attackers: one setting when they agree, else each attacker's own (13.08). */
+function boardCover(list) {
+  const known = list.filter(a => a.cover !== undefined);
+  if (!known.length) return { all: undefined, each: null };
+  const same = known.every(a => !!a.cover === !!known[0].cover);
+  return same ? { all: !!known[0].cover, each: null } : { all: false, each: Object.fromEntries(known.map(a => [a.attacker, !!a.cover])) };
+}
+function withBoardSetup(spec, phase, fn) {
+  const keys = [`${spec.side}:shooting`, `${spec.side}:fight`];
+  const saved = { side: state.side, phase: state.phase, atkRound: state.atkRound, chain: state.chain, setups: keys.map(k => [k, state.setups[k]]) };
+  const list = atkList(spec), charger = list.find(a => a.attacker === (spec.charger ?? spec.attacker)) ?? list[0];
+  try {
+    state.atkRound = spec.round ?? null;
+    state.side = spec.side;
+    for (const ph of ['shooting', 'fight']) {
+      const k = `${spec.side}:${ph}`, prev = state.setups[k];
+      const entries = list.map(a => boardEntry(spec, a, ph, prev?.attackers?.find(e => e.unitKey === a.attacker)));
+      const st = { ruleOverrides: {}, defManual: {}, defOverrides: {}, ...(prev ?? {}), targetKey: spec.target, attackers: entries };
+      const bd = state.boardCounts[boardDefKey(spec.side, ph, spec.target)];
+      st.ruleOverrides = { ...(st.ruleOverrides ?? {}), ...(bd?.drules ?? {}) };
+      if (ph === 'shooting') {
+        const cv = boardCover(list);
+        if (cv.all !== undefined) st.defManual = { ...st.defManual, cover: cv.all };
+        for (const e of entries) { if (cv.each && e.unitKey in cv.each) e.cover = cv.each[e.unitKey]; else delete e.cover; }
+      }
+      state.setups[k] = st;
+    }
+    state.chain = { mod: 0, reroll: false, ...(state.chain ?? {}), chargerKey: charger.attacker, gap: charger.chargeGap ?? charger.distance };
+    state.phase = phase;
+    return fn();
+  } finally {
+    state.side = saved.side; state.phase = saved.phase; state.atkRound = saved.atkRound; state.chain = saved.chain;
+    for (const [k, v] of saved.setups) { if (v === undefined) delete state.setups[k]; else state.setups[k] = v; }
+  }
+}
+// The Board's weapon counts set by hand (− n + on the matchup card), per attacker, target and phase:
+// { counts, auto } - auto: back to the app's choice. Taken into the Attack tab by "details →".
+const boardCountKey = (side, phase, attacker, target) => `${side}:${phase}:${attacker}>${target}`;
+// (and the target's rules set on the Board: { drules }, under its own key)
+const boardDefKey = (side, phase, target) => `${side}:${phase}:*>${target}`;
+/** The weapons of the matchup as the Board shows them, per phase and attacking unit:
+ * [{ phase, attacker, name, set, rows: [{ id, label, range, count, max, manual, reach, blocked }] }] */
+const weaponsMemo = new Map();
+function boardWeapons(spec) {
+  const key = matchupKey(spec);
+  if (weaponsMemo.has(key)) return weaponsMemo.get(key);
+  const out = [];
+  for (const ph of ['shooting', 'fight']) {
+    const list = atkList(spec).filter(a => (ph === 'fight' ? a.melee : a.ranged));
+    if (!list.length) continue;
+    const per = withBoardSetup(spec, ph, () => {
+      const t = targetInfo();
+      return t ? setup().attackers.filter(e => list.some(a => a.attacker === e.unitKey)).map(e => ({ e, rows: rowsFor(e, t).rows, name: atkArmy()?.units.find(u => u.key === e.unitKey)?.name ?? e.unitKey })) : [];
+    });
+    for (const { e, rows, name } of per) {
+      const bc = state.boardCounts[boardCountKey(spec.side, ph, e.unitKey, spec.target)];
+      out.push({ phase: ph, attacker: e.unitKey, name, set: !!bc?.counts && !bc.auto,
+        rows: rows.map(r => ({ id: r.id, label: r.label, range: r.range, count: r.count, max: r.left ?? r.max, manual: r.manual, reach: r.reach, blocked: r.blocked || null })) });
+    }
+  }
+  weaponsMemo.set(key, out);
+  if (weaponsMemo.size > 40) weaponsMemo.delete(weaponsMemo.keys().next().value);
+  return out;
+}
+/** − n + on the Board: one weapon's count, for this attacker and target only (the Attack tab is not changed). */
+function boardCount(spec, phase, rowId, delta, attacker = spec.attacker) {
+  const k = boardCountKey(spec.side, phase, attacker, spec.target);
+  let ok = false;
+  withBoardSetup(spec, phase, () => {
+    const e = setup().attackers.find(x => x.unitKey === attacker);
+    ok = !!e && applyCount(e, targetInfo(), rowId, delta);
+    if (ok) { const { auto, ...rest } = state.boardCounts[k] ?? {}; state.boardCounts[k] = { ...rest, counts: { ...e.counts } }; }
+  });
+  if (ok) { persist(); console.log(`[calc] board weapon count: ${k} ${rowId} ${delta > 0 ? '+' : ''}${delta} -> ${JSON.stringify(state.boardCounts[k].counts)}`); }
+  return ok;
+}
+function boardCountsAuto(spec, phase, attacker = spec.attacker) {
+  const k = boardCountKey(spec.side, phase, attacker, spec.target);
+  const { counts, ...rest } = state.boardCounts[k] ?? {};
+  state.boardCounts[k] = { ...rest, auto: true };
+  persist();
+  console.log(`[calc] board weapon counts back to the app's choice: ${k}`);
+}
+// ---- Rules & stratagems on the Board's matchup card: each attacker's abilities, stratagems and situation for the
+// phase, and the target's rules - the Attack tab's chips, kept for this matchup (state.boardCounts, as the counts).
+const SIT_LABEL = {
+  stationary: 'Remained stationary', plunging: 'Plunging fire (+1 BS)', onObjective: 'On an objective', targetShocked: 'Target battle-shocked',
+  targetBelowHalf: 'Target below half strength', selfBelowHalf: 'This unit below half strength', ingress: 'Arrived from reserves this turn',
+};
+const rulesMemo = new Map();
+/** -> [{ phase, attackers: [{ attacker, name, sit: [{ key, label, on, auto }], abil: [rule], strats: [rule] }], def: { name, rules: [rule] } }]
+ *  rule: { id, label, on, cond, text, cp } */
+function boardRules(spec) {
+  const key = matchupKey(spec);
+  if (rulesMemo.has(key)) return rulesMemo.get(key);
+  const out = [];
+  for (const ph of ['shooting', 'fight']) {
+    const list = atkList(spec).filter(a => (ph === 'fight' ? a.melee : a.ranged));
+    if (!list.length) continue;
+    out.push(withBoardSetup(spec, ph, () => {
+      const t = targetInfo(), s = setup();
+      if (!t) return null;
+      const attackers = s.attackers.filter(e => list.some(a => a.attacker === e.unitKey)).map((e) => {
+        const cu = atkArmy()?.units.find(u => u.key === e.unitKey);
+        if (!cu) return null;
+        const { rules, on } = rulesFor(e, cu, t);
+        const m = e.mods ?? {};
+        const item = (r) => ({ id: r.id, label: [r.label, r.source && r.source !== r.label ? r.source : null, r.scope === 'model' && cu.members.length > 1 ? `${r.memberName} only` : null].filter(Boolean).join(' · '),
+          on: on.has(r.id), cond: on.has(r.id) ? '' : describeConditions(r.conds) ?? '', text: r.text ?? '', cp: r.cp ?? null });
+        // situation: what this unit's rules (or its weapons) depend on
+        const need = new Set(), doctrines = new Set();
+        for (const r of rules) { const c = r.conds ?? {}; for (const k of ['onObjective', 'targetShocked', 'selfBelowHalf', 'ingress', 'stationary']) if (c[k]) need.add(k); if (c.targetBelowHalf || c.targetNotBelowHalf) need.add('targetBelowHalf'); if (c.doctrine) doctrines.add(c.doctrine); }
+        if (ph === 'shooting') { need.add('stationary'); need.add('plunging'); }
+        const autoOf = { targetBelowHalf: targetBelowHalfAuto(t), selfBelowHalf: selfBelowHalfAuto(atkArmy(), cu) };
+        const sit = [...need].map(k => ({ key: k, label: SIT_LABEL[k] ?? k, on: !!m[k] || !!autoOf[k], auto: !!autoOf[k] }))
+          // combat doctrines (one at a time): the Attack tab's doctrine chips
+          .concat([...doctrines].map(d => ({ key: `doctrine:${d}`, label: `${d[0].toUpperCase()}${d.slice(1)} doctrine active`, on: m.doctrine === d, auto: false })));
+        return { attacker: e.unitKey, name: cu.name, sit, abil: rules.filter(r => r.kind !== 'stratagem').map(item), strats: rules.filter(r => r.kind === 'stratagem').map(item) };
+      }).filter(Boolean);
+      const don = enabledRules(t.profile, s);
+      const def = { name: t.cu.name, rules: t.profile.rules.filter(r => r.phases.includes(ph)).map(r => ({ id: r.id, label: [r.label, r.source === r.label ? null : r.source].filter(Boolean).join(' · '), on: don.has(r.id), cond: '', text: r.text ?? '', cp: r.cp ?? null, strat: r.kind === 'stratagem' })) };
+      return { phase: ph, attackers, def };
+    }));
+  }
+  const res = out.filter(Boolean);
+  rulesMemo.set(key, res);
+  if (rulesMemo.size > 40) rulesMemo.delete(rulesMemo.keys().next().value);
+  return res;
+}
+/** Board: one of an attacker's rules / stratagems on or off, for this matchup. */
+function boardRuleToggle(spec, phase, attacker, id) {
+  let ok = false;
+  withBoardSetup(spec, phase, () => {
+    const e = setup().attackers.find(x => x.unitKey === attacker);
+    ok = !!e && toggleAttackerRule(e, id);
+    // every attacker's overrides are kept: a stratagem switched on for one unit goes off on the others (15.01)
+    if (ok) for (const o of setup().attackers) { const k = boardCountKey(spec.side, phase, o.unitKey, spec.target); state.boardCounts[k] = { ...(state.boardCounts[k] ?? {}), rules: { ...(o.ruleOverrides ?? {}) } }; }
+  });
+  if (ok) { persist(); console.log(`[calc] board rule: ${attacker} ${phase} ${id} toggled (vs ${spec.target})`); }
+  return ok;
+}
+/** Board: a situation chip (stood still, on an objective, ...) for one attacker in this matchup. */
+function boardSitToggle(spec, phase, attacker, key) {
+  const k = boardCountKey(spec.side, phase, attacker, spec.target);
+  const doc = key.startsWith('doctrine:') ? key.slice(9) : null;
+  const cur = withBoardSetup(spec, phase, () => { const e = setup().attackers.find(x => x.unitKey === attacker); return doc ? e?.mods?.doctrine ?? '' : !!e?.mods?.[key]; });
+  const rec = state.boardCounts[k] ?? {};
+  const val = doc ? (cur === doc ? '' : doc) : !cur;
+  state.boardCounts[k] = { ...rec, mods: { ...(rec.mods ?? {}), [doc ? 'doctrine' : key]: val } };
+  persist();
+  console.log(`[calc] board situation: ${attacker} ${phase} ${doc ? 'doctrine' : key} -> ${JSON.stringify(val)}`);
+  return true;
+}
+/** Board: one of the target's rules / stratagems on or off, for this matchup. */
+function boardDefRuleToggle(spec, phase, id) {
+  let ok = false;
+  withBoardSetup(spec, phase, () => {
+    const s = setup();
+    ok = toggleDefRule(s, targetInfo(), id);
+    if (ok) { const k = boardDefKey(spec.side, phase, spec.target); state.boardCounts[k] = { drules: { ...s.ruleOverrides } }; }
+  });
+  if (ok) { persist(); console.log(`[calc] board target rule: ${spec.target} ${phase} ${id} toggled`); }
+  return ok;
+}
+/** The stratagem that adds most to this matchup, per phase: each attacker's stratagems not on yet, one at a time,
+ * against the attack as it is set up (worker batch). With several attackers, also the best one on each unit
+ * together (one stratagem per unit, each stratagem once a phase - 15.01).
+ * -> Promise<[{ phase, attacker, unit, name, id, label, cp, base, with, combo?: [{ attacker, unit, name, id, cp }] }]> */
+let hintWorker = null, hintReq = 0, hintBusy = false;
+function hintBatch(items, id) {
+  if (hintWorker && hintBusy) { hintWorker.terminate(); hintWorker = null; }
+  hintWorker ??= new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
+  hintBusy = true;
+  return new Promise((resolve) => {
+    const got = {};
+    hintWorker.onmessage = (ev) => {
+      if (ev.data.id !== id) return;
+      if (ev.data.result) got[ev.data.key] = ev.data.result;
+      if (ev.data.done) { hintBusy = false; resolve(got); }
+    };
+    hintWorker.postMessage({ id, batch: items, trials: 2000 });
+  });
+}
+async function boardStratHints(spec) {
+  const items = [], meta = {};
+  for (const ph of ['shooting', 'fight']) {
+    if (!(ph === 'fight' ? spec.melee : spec.ranged)) continue;
+    withBoardSetup(spec, ph, () => {
+      const t = targetInfo(), s = setup();
+      const base = t ? scenario() : null;
+      if (!base) return;
+      items.push({ key: `${ph}|`, scenario: base });
+      for (const e of s.attackers) {
+        const cu = atkArmy()?.units.find(u => u.key === e.unitKey);
+        if (!cu) continue;
+        const { rules, on } = rulesFor(e, cu, t);
+        for (const r of rules.filter(x => x.kind === 'stratagem' && !on.has(x.id) && (x.option ?? 1) === 1)) {
+          const saved = e.ruleOverrides;
+          e.ruleOverrides = { ...(saved ?? {}), [r.id]: true };
+          const sc = scenario();
+          e.ruleOverrides = saved;
+          if (!sc) continue;
+          const k = `${ph}|${e.unitKey}|${r.id}`;
+          meta[k] = { phase: ph, attacker: e.unitKey, unit: cu.name, id: r.id, skey: stratKey(r), name: String(r.source ?? r.id).replace(/\s*\(\d+CP\)$/, ''), label: r.label ?? '', cp: r.cp ?? 1 };
+          items.push({ key: k, scenario: sc });
+        }
+      }
+    });
+  }
+  const id = ++hintReq;
+  if (!items.length) return [];
+  const got = await hintBatch(items, id);
+  if (id !== hintReq) return [];
+  const best = [], combos = [];
+  for (const ph of ['shooting', 'fight']) {
+    const b = got[`${ph}|`];
+    if (!b) continue;
+    let top = null;
+    const perUnit = new Map();   // every stratagem that helps at all, per attacking unit (for the combination)
+    for (const [k, m] of Object.entries(meta)) {
+      const r = got[k];
+      if (m.phase !== ph || !r) continue;
+      const w = worthIt(b, r);
+      if (w.score > 0) perUnit.set(m.attacker, [...(perUnit.get(m.attacker) ?? []), { ...m, score: w.score }]);
+      if (w.ok && (!top || w.score > top.score)) top = { ...m, score: w.score, base: { pWipe: b.pWipe, meanWounds: b.meanWounds }, with: { pWipe: r.pWipe, meanWounds: r.meanWounds } };
+    }
+    if (top) best.push(top);
+    // several attackers: each one's best, a different stratagem on each unit
+    // the unit whose best helps most picks first; a unit whose best is taken takes its next best (each stratagem once)
+    const pick = pickCombo([...perUnit.values()]);
+    if (pick.length > 1) combos.push({ phase: ph, pick, base: b });
+  }
+  if (combos.length) {
+    const citems = [];
+    for (const c of combos) {
+      withBoardSetup(spec, c.phase, () => {
+        for (const x of c.pick) { const e = setup().attackers.find(a => a.unitKey === x.attacker); if (e) e.ruleOverrides = { ...(e.ruleOverrides ?? {}), [x.id]: true }; }
+        const sc = targetInfo() ? scenario() : null;
+        if (sc) citems.push({ key: `combo|${c.phase}`, scenario: sc });
+      });
+    }
+    const cid = ++hintReq;
+    const cgot = citems.length ? await hintBatch(citems, cid) : {};
+    if (cid !== hintReq) return [];
+    for (const c of combos) {
+      const r = cgot[`combo|${c.phase}`];
+      if (!r) continue;
+      // only when together beats the best one alone
+      const w = comboBeats(c.base, r, best.find(x => x.phase === c.phase)?.score ?? null);
+      if (!w) continue;
+      best.push({ phase: c.phase, combo: c.pick.map(x => ({ attacker: x.attacker, unit: x.unit, name: x.name, id: x.id, cp: x.cp })), cp: c.pick.reduce((a, x) => a + x.cp, 0), score: w.score,
+        base: { pWipe: c.base.pWipe, meanWounds: c.base.meanWounds }, with: { pWipe: r.pWipe, meanWounds: r.meanWounds } });
+    }
+  }
+  console.log(`[calc] board stratagem hints: ${Object.keys(meta).length} stratagem runs${combos.length ? ` + ${combos.length} combination(s)` : ''}: ${best.map(x => `${x.phase} ${x.combo ? x.combo.map(c => `${c.name} on ${c.unit}`).join(' + ') : `${x.name} on ${x.unit}`} ${Math.round(x.base.pWipe * 100)}% -> ${Math.round(x.with.pWipe * 100)}%`).join('; ') || 'none worth it'}`);
+  return best;
+}
+/** What decides the matchup's odds besides the spec: the lists, models left, the attackers' Attack-tab settings. */
+function matchupKey(spec) {
+  const log = state.mission?.game?.lossLog;
+  const st = (ph) => { const s = state.setups[`${spec.side}:${ph}`]; return s ? [s.ruleOverrides, s.defManual] : null; };
+  const ch = state.chain ? [state.chain.mod, state.chain.reroll, state.chain.back, state.chain.overwatch] : null;
+  const per = atkList(spec).map(a => [a.attacker, log?.[spec.side]?.[a.attacker] ?? null,
+    ...['shooting', 'fight'].map(ph => [(state.setups[`${spec.side}:${ph}`]?.attackers ?? []).find(e => e.unitKey === a.attacker) ?? null, state.boardCounts[boardCountKey(spec.side, ph, a.attacker, spec.target)] ?? null])]);
+  const defs = ['shooting', 'fight'].map(ph => state.boardCounts[boardDefKey(spec.side, ph, spec.target)] ?? null);
+  return JSON.stringify([spec, listsSignature(), log?.[other(spec.side)]?.[spec.target] ?? null, per, st('shooting'), st('fight'), ch, defs]);
+}
+let matchWorker = null, matchReq = 0, matchBusy = false;
+/** -> Promise<{ shoot, fight, chain }>: each the worker's result, or null when that attack has nothing to make it. */
+function boardMatchup(spec) {
+  const t0 = performance.now();
+  let shoot = null, fight = null, chain = null;
+  try {
+    if (spec.ranged) shoot = withBoardSetup(spec, 'shooting', () => scenario());
+    if (spec.melee) {
+      fight = withBoardSetup(spec, 'fight', () => scenario());
+      chain = withBoardSetup(spec, 'shooting', () => chainInputs());
+    }
+  } catch (err) { console.error('[calc] board matchup set-up failed', err); }
+  const id = ++matchReq;
+  if (matchWorker && matchBusy) { matchWorker.terminate(); matchWorker = null; }
+  matchWorker ??= new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
+  const batch = [shoot ? { key: 'shoot', scenario: shoot } : null, fight ? { key: 'fight', scenario: fight } : null].filter(Boolean);
+  const out = { shoot: null, fight: null, chain: null };
+  let left = (batch.length ? 1 : 0) + (chain ? 1 : 0);
+  if (!left) return Promise.resolve(out);
+  matchBusy = true;
+  return new Promise((resolve) => {
+    const finish = () => {
+      if (--left > 0) return;
+      matchBusy = false;
+      console.log(`[calc] board matchup ${spec.attacker} -> ${spec.target} at ${spec.distance}": shoot ${out.shoot ? `${out.shoot.meanKills.toFixed(2)} kills, ${pct(out.shoot.pWipe)}` : '-'} · fight ${out.fight ? `${out.fight.meanKills.toFixed(2)} kills, ${pct(out.fight.pWipe)}` : '-'} · chain ${out.chain ? `${out.chain.meanKills.toFixed(2)} kills, ${pct(out.chain.pWipe)}, charge ${pct(out.chain.pChargeGivenSurvive)}` : '-'} (${Math.round(performance.now() - t0)} ms)`);
+      resolve(out);
+    };
+    matchWorker.onmessage = (ev) => {
+      if (ev.data.id !== id) return;
+      if (ev.data.chain) {
+        if (ev.data.error) console.error('[calc] board matchup chain error', ev.data.error);
+        out.chain = ev.data.result ?? null;
+        finish();
+      } else if (ev.data.done) finish();
+      else if (ev.data.error) console.error('[calc] board matchup error', ev.data.key, ev.data.error);
+      else if (ev.data.result) out[ev.data.key] = ev.data.result;
+    };
+    if (batch.length) matchWorker.postMessage({ id, batch, trials: 4000 });
+    if (chain) matchWorker.postMessage({ id, chain, trials: 6000 });
+  });
+}
+
+/** An attacker's rule or stratagem on / off (the Attack tab's chips and the Board's), in the current set-up. */
+function toggleAttackerRule(e, id) {
+  const tinfo = targetInfo();
+  const cu = atkArmy()?.units.find(u => u.key === e.unitKey);
+  if (!cu) return false;
+  const { rules, on } = rulesFor(e, cu, tinfo);
+  e.ruleOverrides ??= {};
+  const turnOn = !on.has(id);
+  e.ruleOverrides[id] = turnOn;
+  // choice rules ("X, or Y"): picking one option switches the others off
+  const r = rules.find(x => x.id === id);
+  if (turnOn && r?.group) for (const sib of rules) if (sib.group === r.group && sib.id !== id) e.ruleOverrides[sib.id] = false;
+  if (turnOn && r?.kind === 'stratagem') {
+    // 15.01: one stratagem on a unit in a phase ...
+    const key = stratKey(r);
+    for (const sib of rules) if (sib.kind === 'stratagem' && stratKey(sib) !== key && on.has(sib.id)) e.ruleOverrides[sib.id] = false;
+    // ... and the same stratagem once in a phase: off on the other attacking units
+    for (const o of setup().attackers) {
+      if (o === e) continue;
+      for (const [rid, v] of Object.entries(o.ruleOverrides ?? {})) if (v === true && String(rid).replace(/:alt\d+$/, '') === key) o.ruleOverrides[rid] = false;
+    }
+  }
+  return true;
+}
+/** One of the target's rules or stratagems on / off, in set-up s. */
+function toggleDefRule(s, tinfo, id) {
+  const r = tinfo?.profile.rules.find(x => x.id === id);
+  if (!r) return false;
+  const enabled = enabledRules(tinfo.profile, s);
+  const on = enabled.has(r.id);
+  s.ruleOverrides[r.id] = !on;
+  // 15.01: one stratagem on the target in a phase (the effects of one stratagem go together)
+  if (!on && r.kind === 'stratagem') for (const x of tinfo.profile.rules) if (x.kind === 'stratagem' && defStratKey(x.id) !== defStratKey(r.id) && enabled.has(x.id)) s.ruleOverrides[x.id] = false;
+  return true;
+}
+/** One weapon row's count up or down by hand (the Attack tab's and the Board's − n +). -> false: nothing to change. */
+function applyCount(e, tinfo, rowId, delta) {
+  const { rows, problem, stale } = rowsFor(e, tinfo);
+  const row = rows.find(r => r.id === rowId);
+  if (!row || row.blocked) return false;
+  e.counts ??= {};
+  const base = (r) => r.full;
+  if (problem && row.fam != null) {
+    // rows of one family share weapons or models (profiles of one weapon, the melee weapons of one model):
+    // from the first change by hand the whole family is set by hand, and a count that goes up takes from the others
+    if (stale) for (const r of rows) if (r.fam != null) delete e.counts[r.id];   // set for another target
+    e.countsFor = tinfo?.cu?.key ?? null;
+    const cur = Object.fromEntries(rows.map(r => [r.id, base(r)]));
+    Object.assign(e.counts, adjustCount(problem, cur, row.id, delta));
+  } else e.counts[row.id] = Math.max(0, Math.min(row.max, base(row) + delta));
+  return true;
 }
 
 function defaultScenario(atkCu, defCu) {
@@ -2357,6 +2845,7 @@ app.addEventListener('click', (ev) => {
   }
   if (a.startsWith('game-')) {
     if (a === 'game-save') saveGame();
+    else if (a === 'game-new') { startNewGame(); window.scrollTo(0, 0); }
     else if (a === 'game-save-new') saveGame({ asNew: true });
     else if (a === 'game-load') loadGame(el.dataset.id);
     else if (a === 'game-delete') {
@@ -2369,8 +2858,26 @@ app.addEventListener('click', (ev) => {
     }
     return changed({ calc: false });
   }
+  if (a === 'board-live') {
+    // the live table is Play's: from Deploy it opens Play › Table; from there it goes back to the plans on Deploy
+    goStep(state.view === 'table' ? 'board' : 'table');
+    state.sheet = null;
+    window.scrollTo(0, 0);
+    return changed();
+  }
+  if (a === 'play-pane') {
+    state.playPane = el.dataset.value === 'table' ? 'table' : 'score';
+    goStep(state.playPane === 'table' ? 'table' : 'play');
+    state.sheet = null;
+    return changed();
+  }
   if (a.startsWith('board-')) {
-    if (boardAction(a, el) === 'render') changed();
+    if (boardAction(a, el) === 'render') {
+      // an action that put a plan on screen from Play › Table goes on Deploy; one that put the live table on screen goes on Play
+      if (state.view === 'table' && !boardIsLive()) { state.view = 'board'; console.log('[calc] a plan is on screen: Deploy'); }
+      else if (state.view === 'board' && boardIsLive()) { state.view = 'table'; state.playPane = 'table'; console.log('[calc] the live table is on screen: Play › Table'); }
+      changed();
+    }
     return;
   }
   if (a.startsWith('event-')) {
@@ -2396,15 +2903,23 @@ app.addEventListener('click', (ev) => {
     case 'backup-undo':
       if (window.confirm('Put back what was on this device before the last restore?')) { try { if (undoRestore(localStorage)) location.reload(); } catch (err) { backupNote(`Could not undo (${err?.message ?? err}).`); } }
       return;
-    case 'view':
-      // table mode: the calculator and the board planner are closed — say so on the Play view
-      if (tableMode() && (el.dataset.value === 'attack' || el.dataset.value === 'board')) {
-        state.mission.tableNotice = el.dataset.value;
+    case 'view': {
+      const v = el.dataset.value;
+      // table mode: set-up, the board planner, the forecast and the calculator are closed — say so on the Play view
+      if (tableMode() && TABLE_CLOSED.includes(v)) {
+        state.mission.tableNotice = v;
         state.view = 'mission';
         state.sheet = null;
         return changed({ calc: false });
       }
-      state.view = el.dataset.value;
+      if (v === 'mission') state.view = 'mission';   // (the Mission module as it was left: its own tab)
+      else goStep(v);
+      state.sheet = null;
+      if (!isTool()) window.scrollTo(0, 0);
+      return changed();
+    }
+    case 'tool-close':
+      goStep(state.lastStep && !isTool(state.lastStep) ? state.lastStep : 'armies');
       state.sheet = null;
       return changed();
     case 'parse': {
@@ -2472,7 +2987,7 @@ app.addEventListener('click', (ev) => {
       applyAttach(el.dataset.side, Number(el.dataset.char), null);
       return changed();
     case 'loss': {
-      // models left / a damaged model, for the game on the tracker (Mission > Play)
+      // models left / a damaged model, for the game on the tracker (Play)
       const side = el.dataset.side, cu = state.armies[side]?.units.find(u => u.key === el.dataset.unit);
       const g = groupsLeft(side, cu).find(x => x.key === el.dataset.group);
       if (!g) return;
@@ -2506,6 +3021,7 @@ app.addEventListener('click', (ev) => {
       const cu = atkArmy()?.units.find(u => u.key === e.unitKey);
       const total = cu ? bodyguardModels(cu).total : 0;
       e.inRange = Math.max(0, Math.min(total, (e.inRange ?? total) + Number(el.dataset.delta)));
+      delete e.inRangeBy;   // set by hand: one number for every weapon again
       if (e.inRange === total) e.inRange = null;
       return changed();
     }
@@ -2767,21 +3283,7 @@ app.addEventListener('click', (ev) => {
     }
     case 'count': {
       const e = findEntry(el.dataset.uid);
-      if (!e) return;
-      const tinfo = targetInfo();
-      const { rows, problem, stale } = rowsFor(e, tinfo);
-      const row = rows.find(r => r.id === el.dataset.row);
-      if (!row || row.blocked) return;
-      e.counts ??= {};
-      const delta = Number(el.dataset.delta);
-      if (problem && row.fam != null) {
-        // rows of one family share weapons or models (profiles of one weapon, the melee weapons of one model):
-        // from the first change by hand the whole family is set by hand, and a count that goes up takes from the others
-        if (stale) for (const r of rows) if (r.fam != null) delete e.counts[r.id];   // set for another target
-        e.countsFor = tinfo?.cu?.key ?? null;
-        const cur = Object.fromEntries(rows.map(r => [r.id, r.full]));
-        Object.assign(e.counts, adjustCount(problem, cur, row.id, delta));
-      } else e.counts[row.id] = Math.max(0, Math.min(row.max, row.full + delta));
+      if (!e || !applyCount(e, targetInfo(), el.dataset.row, Number(el.dataset.delta))) return;
       return changed();
     }
     case 'count-auto': {
@@ -2793,28 +3295,7 @@ app.addEventListener('click', (ev) => {
     }
     case 'arule': {
       const e = findEntry(el.dataset.uid);
-      if (!e) return;
-      const tinfo = targetInfo();
-      const cu = atkArmy()?.units.find(u => u.key === e.unitKey);
-      if (!cu) return;
-      const { rules, on } = rulesFor(e, cu, tinfo);
-      e.ruleOverrides ??= {};
-      const id = el.dataset.id;
-      const turnOn = !on.has(id);
-      e.ruleOverrides[id] = turnOn;
-      // choice rules ("X, or Y"): picking one option switches the others off
-      const r = rules.find(x => x.id === id);
-      if (turnOn && r?.group) for (const sib of rules) if (sib.group === r.group && sib.id !== id) e.ruleOverrides[sib.id] = false;
-      if (turnOn && r?.kind === 'stratagem') {
-        // 15.01: one stratagem on a unit in a phase ...
-        const key = stratKey(r);
-        for (const sib of rules) if (sib.kind === 'stratagem' && stratKey(sib) !== key && on.has(sib.id)) e.ruleOverrides[sib.id] = false;
-        // ... and the same stratagem once in a phase: off on the other attacking units
-        for (const o of setup().attackers) {
-          if (o === e) continue;
-          for (const [rid, v] of Object.entries(o.ruleOverrides ?? {})) if (v === true && String(rid).replace(/:alt\d+$/, '') === key) o.ruleOverrides[rid] = false;
-        }
-      }
+      if (!e || !toggleAttackerRule(e, el.dataset.id)) return;
       return changed();
     }
     case 'shooting-type': {
@@ -2864,14 +3345,7 @@ app.addEventListener('click', (ev) => {
       s.defManual[el.dataset.key] = !s.defManual[el.dataset.key];
       return changed();
     case 'rule': {
-      const tinfo = targetInfo();
-      const r = tinfo?.profile.rules.find(x => x.id === el.dataset.id);
-      if (!r) return;
-      const enabled = enabledRules(tinfo.profile, s);
-      const on = enabled.has(r.id);
-      s.ruleOverrides[r.id] = !on;
-      // 15.01: one stratagem on the target in a phase (the effects of one stratagem go together)
-      if (!on && r.kind === 'stratagem') for (const x of tinfo.profile.rules) if (x.kind === 'stratagem' && defStratKey(x.id) !== defStratKey(r.id) && enabled.has(x.id)) s.ruleOverrides[x.id] = false;
+      if (!toggleDefRule(s, targetInfo(), el.dataset.id)) return;
       return changed();
     }
     default:
@@ -2922,7 +3396,8 @@ app.addEventListener('input', (ev) => {
   const el = ev.target;
   if (el.dataset.input === 'mission-score') { missionChange(el); return; }
   if (el.dataset.input === 'text') { state.texts[el.dataset.side] = el.value; persist(); }
-  if (el.dataset.input === 'game-name') { state.gameName = el.value; return; }
+  if (el.dataset.input === 'game-name') { state.gameName = el.value; persist(); return; }
+  if (el.dataset.input === 'new-game-name') { state.newGameName = el.value; return; }
   if (el.dataset.input === 'intel-search') {
     state.intelQuery = el.value;
     const list = document.getElementById('intel-list');
@@ -2964,32 +3439,71 @@ initBoard({
   // models left (the game on the tracker): the board draws the models that are left and edits the same record
   groupsLeft: (side, cu, round) => groupsLeft(side, cu, round), lossSteppers: (side, cu, opt) => lossSteppers(side, cu, opt),
   // the board's tablet / phone layout follows its own breakpoint (a portrait tablet is under 900 px wide)
-  rerender: () => { if (state.view === 'board') render(); },
+  rerender: () => { if (state.view === 'board' || state.view === 'table') render(); },
   // one army's list (for "use my deployment against another opponent")
   shareLinkHtml, sideSig, listName: (X) => listLabel(X), me: () => state.mission?.me ?? 'A',
+  // the matchup card's odds (shoot / fight / shoot, charge and fight), worked out off the page's thread
+  boardMatchup: (spec) => boardMatchup(spec), matchupKey: (spec) => matchupKey(spec),
+  boardRules: (spec) => boardRules(spec), boardRuleToggle: (spec, ph, atk, id) => boardRuleToggle(spec, ph, atk, id), boardSitToggle: (spec, ph, atk, key) => boardSitToggle(spec, ph, atk, key),
+  boardDefRuleToggle: (spec, ph, id) => boardDefRuleToggle(spec, ph, id), boardStratHints: (spec) => boardStratHints(spec),
+  boardWeapons: (spec) => boardWeapons(spec), boardCount: (spec, phase, row, delta, atk) => boardCount(spec, phase, row, delta, atk), boardCountsAuto: (spec, phase, atk) => boardCountsAuto(spec, phase, atk),
   // "Shoot / Fight ->" from the board: that unit attacks that target, with the measured gap
   // cover / inRange (shooting): from the board's 11e line of sight — inRange = models that can see and reach
-  openAttack({ side, phase, attacker, target, distance, halfRange, cover, inRange, chain, round }) {
+  // attackers (several units into one target): [{ attacker, distance, halfRange, cover, inRange, reach, chargeGap }];
+  // charger: the one that charges in "Shoot, charge and fight"
+  openAttack({ side, phase, attacker, target, distance, halfRange, cover, inRange, reach, chain, chargeGap, round, attackers, charger }) {
     state.atkRound = round ?? null;   // models left as of the Board turn it came from
     state.side = side;
     state.phase = phase;
+    const list = attackers ?? [{ attacker, distance, halfRange, cover, inRange, reach, chargeGap }];
     const st = setup();
     st.targetKey = target;
-    const mods = { distance, halfRange };
-    let entry = st.attackers.find(x => x.unitKey === attacker);
-    if (entry) entry.mods = { ...(entry.mods ?? {}), ...mods };
-    else { entry = { uid: uidSeq++, unitKey: attacker, counts: {}, mods }; st.attackers = [entry]; }
-    if (cover !== undefined) {
-      st.defManual = { ...(st.defManual ?? {}), cover: !!cover };
-      entry.inRange = inRange ?? null;
+    const entryFor = (a) => {
+      const mods = { distance: a.distance, halfRange: a.halfRange };
+      let e = st.attackers.find(x => x.unitKey === a.attacker);
+      if (e) e.mods = { ...(e.mods ?? {}), ...mods };
+      else e = { uid: uidSeq++, unitKey: a.attacker, counts: {}, mods };
+      if (phase === 'shooting' && a.cover !== undefined) { e.inRange = a.inRange ?? null; e.inRangeBy = a.reach ?? null; }
+      return e;
+    };
+    if (list.length === 1) {
+      // one unit: it joins the attackers already set against this target, or replaces them
+      const e = entryFor(list[0]);
+      if (!st.attackers.includes(e)) st.attackers = [e];
+    } else st.attackers = list.map(entryFor);
+    if (phase === 'shooting') {
+      const cv = boardCover(list);
+      if (cv.all !== undefined) st.defManual = { ...(st.defManual ?? {}), cover: cv.all };
+      for (const e of st.attackers) { if (cv.each && e.unitKey in cv.each) e.cover = cv.each[e.unitKey]; else if (list.some(a => a.attacker === e.unitKey)) delete e.cover; }
+    }
+    // weapon counts set on the Board for this matchup: now the Attack tab's (and the Board reads them from there)
+    const phs = chain ? ['shooting', 'fight'] : [phase];
+    for (const a of list) for (const ph of phs) {
+      const k = boardCountKey(side, ph, a.attacker, target), bc = state.boardCounts[k];
+      if (!bc) continue;
+      const pst = state.setups[`${side}:${ph}`] ??= { targetKey: target, attackers: [], ruleOverrides: {}, defManual: {} };
+      let pe = pst.attackers.find(x => x.unitKey === a.attacker);
+      if (!pe) { pe = { uid: uidSeq++, unitKey: a.attacker, counts: {}, mods: { distance: a.distance, halfRange: a.halfRange } }; if (ph !== phase) { pst.targetKey = target; pst.attackers = [pe]; } }
+      if (bc.auto) { pe.counts = {}; delete pe.countsFor; } else if (bc.counts) { pe.counts = { ...bc.counts }; pe.countsFor = target; }
+      if (bc.rules) pe.ruleOverrides = { ...(pe.ruleOverrides ?? {}), ...bc.rules };
+      if (bc.mods) pe.mods = { ...(pe.mods ?? {}), ...bc.mods };
+      delete state.boardCounts[k];
+    }
+    for (const ph of phs) {
+      const k = boardDefKey(side, ph, target), bd = state.boardCounts[k];
+      if (!bd?.drules) continue;
+      const pst = state.setups[`${side}:${ph}`] ??= { targetKey: target, attackers: [], ruleOverrides: {}, defManual: {} };
+      pst.ruleOverrides = { ...(pst.ruleOverrides ?? {}), ...bd.drules };
+      delete state.boardCounts[k];
     }
     state.view = 'attack';
     window.scrollTo(0, 0);
-    if (chain) setTimeout(() => openChain({ chargerKey: attacker, gap: distance }), 0);
-    console.log(`[calc] board -> calculator: ${attacker} ${phase} into ${target}, ${distance}" (half range ${halfRange}${cover !== undefined ? `, cover ${cover}, models seeing ${inRange ?? 'all'}` : ''})`);
+    const ch = list.find(a => a.attacker === (charger ?? attacker)) ?? list[0];
+    if (chain) setTimeout(() => openChain({ chargerKey: ch.attacker, gap: ch.chargeGap ?? ch.distance }), 0);
+    console.log(`[calc] board -> calculator: ${list.map(a => `${a.attacker} (${a.distance}"${a.cover !== undefined ? `, cover ${a.cover}, models seeing ${a.inRange ?? 'all'}` : ''})`).join(' + ')} ${phase} into ${target}${chain ? `, ${ch.attacker} charges` : ''}`);
   },
 });
-initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, oddsIn: () => boardOddsIn() });
+initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, playPanes: () => playPanesHtml(), oddsIn: () => boardOddsIn() });
 // casualties set on the Attack tab before models left were kept per attack set-up: carry them into the game's
 // record once, from the start of the battle (round 0); the old setting stays where it was, unused
 for (const [k, st] of Object.entries(state.setups ?? {})) {
@@ -3019,7 +3533,8 @@ if (shareCode) state.viewing = { loading: true };
 window.addEventListener('hashchange', () => { if (location.hash.startsWith(SHARE_PREFIX)) location.reload(); });
 parseArmy('A');
 parseArmy('B');
-if (!(state.armies.A && state.armies.B)) state.view = 'armies';
+// step 1 (Game) when nothing is loaded and there are saved games to pick from; otherwise where you were
+if (!(state.armies.A && state.armies.B) && state.view !== 'game') state.view = !state.armies.A && !state.armies.B && state.games.length ? 'game' : 'armies';
 render();
 scheduleCalc();
 if (shareCode) openShared(shareCode);
@@ -3060,10 +3575,10 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   if (shared) {
     history.replaceState(null, '', location.pathname);
     console.log(`[calc] text shared to the app: ${shared.length} characters`);
-    if (state.armies.A && state.armies.B && boardSharedText(shared)) { state.view = 'board'; render(); if (boardTakeShared()) render(); }
+    if (state.armies.A && state.armies.B && boardSharedText(shared)) { state.view = 'table'; state.playPane = 'table'; render(); if (boardTakeShared()) render(); }
     else if (state.armies.A && state.armies.B) { state.view = 'board'; render(); }
   }
 }
 
 // test / debugging hook
-window.__calc = { state, scenario, runCalc, defaultScenario, atkArmy, defArmy, board: _boardDebug, mission: _missionDebug, event: _eventDebug, losses: (side, key, round) => lossesOf(side, key, round) };
+window.__calc = { state, gameParts, scenario, runCalc, defaultScenario, atkArmy, defArmy, board: _boardDebug, mission: _missionDebug, event: _eventDebug, losses: (side, key, round) => lossesOf(side, key, round) };
