@@ -2,6 +2,20 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.173.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: on Play › Table the map keeps one size, and the game is in a bar along the bottom",
+      "changes": [
+        "Play › Table: the map sits right under the turn chips and is as tall as the screen allows. Nothing above it changes height any more: the live table's cards (Live table, Update the table, the ruler) are under the map",
+        "A game bar along the bottom of the screen: the round and whose turn, both scores and CP, Turn done, and 📋 Score for the full tracker",
+        "▴ on the bar opens the scoring of the player whose turn it is, both players' CP and Undo, over the map. Nothing on the page moves",
+        "When the positions on the map are not confirmed for this turn, ✓ Table is current is in the bar too",
+        "On a tablet in landscape the army columns stop above the bar, so the attack odds of the selected units can always be scrolled into view",
+        "On a tablet held upright the top bar has two rows, so every step fits (Forecast and Play were cut off)",
+        "The Shooting details and Fight details buttons on the matchup card no longer overlap in a narrow column"
+      ]
+    },
+    {
       "version": "1.172.1",
       "date": "2026-12-02",
       "summary": "Combat Calc: the Board's odds table fits the matchup card on a tablet",

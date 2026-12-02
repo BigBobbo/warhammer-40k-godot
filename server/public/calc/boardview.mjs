@@ -453,6 +453,8 @@ function liveFresh(lv, g = gameNow()) { return !!lv?.stamp && lv.stamp.round ===
  * Play › Table shows the live table, Deploy shows the plans: make the board show the one asked for (on: the live
  * table, made from the plan on screen the first time; off: back to the plan that was on screen before it).
  */
+/** For Play's game bar: is the live table on screen, and are its positions confirmed for the turn on the tracker? */
+export function boardLiveStatus() { const lv = livePlan(); return lv ? { live: true, fresh: liveFresh(lv) } : { live: false, fresh: true }; }
 /** Is the live table on screen (rather than a plan)? */
 export const boardIsLive = () => !!livePlan();
 export function boardShowLive(on) {
@@ -1297,12 +1299,16 @@ async function pasteFromClipboard() {
 /** Bring something into view if it is not (the map with the plan drawn on it; the plan's text). */
 function intoView(id, block = 'center') {
   const el = document.getElementById(id), r = el?.getBoundingClientRect();
-  if (r && (r.top < 70 || r.bottom > (window.innerHeight || 0))) el.scrollIntoView({ block, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  // the map: at once (a smooth scroll is cut short when the board redraws on the way)
+  const smooth = id !== 'board-host' && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (r && (r.top < 70 || r.bottom > (window.innerHeight || 0))) el.scrollIntoView({ block, behavior: smooth ? 'smooth' : 'auto' });
 }
-/** After a plan arrives: the map when the plan is drawn on it (the bar above it says so), else the plan's text. */
+/** The map with a plan drawn on it: on Play › Table the map itself (the line about the plan is under it), else the line above the map. */
+const planMapId = () => (ctx.state.view === 'table' ? 'board-host' : 'board-plan-bar');
+/** After a plan arrives: the map when the plan is drawn on it, else the plan's text. */
 function planIntoView() {
   const drawn = planData()?.actions.some(x => x.ok);
-  intoView(drawn ? 'board-plan-bar' : 'board-advise-text', drawn ? 'start' : 'center');
+  intoView(drawn ? planMapId() : 'board-advise-text', drawn ? 'start' : 'center');
 }
 /** Above the map while a plan is drawn on it: that it is Claude's plan, the step picked, and where its text is. */
 function planBarHtml() {
@@ -2886,19 +2892,21 @@ export function boardView() {
   const di = drillInfo();
   const trayHtml = di ? drillHtml(di) : left ? `<div class="unit-strip ${wideNow ? 'wrap' : ''}" id="board-tray" aria-label="Units not on the board: tap one to place it">
         <span class="tiny muted" style="flex:none">Place ${left}:</span>${tray('A')}${tray('B')}</div>` : '';
-  return `<div id="board-dock" class="board-dock">${dockHtml()}</div><div class="blay"><div class="col map">
-    <section class="section b-steps">
-      ${wideNow ? '' : stepsRow + trayHtml}
-      ${wideNow ? '' : `<div id="board-treemap-host">${treeMapHtml()}</div>`}
-      ${reuse ? `<div class="warnbox" id="board-reuse" style="display:flex;gap:8px;align-items:center"><span class="grow">You planned this layout with this list against <b>${esc(reuse.vs)}</b> (${reuse.n} unit positions).</span><button class="btn primary" data-action="board-reuse">Use my deployment</button></div>` : ''}
-      <div id="board-live-host" style="margin-top:8px">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
-      <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>
-      <div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${view3dBtn()}</div>
+  // Play › Table: the map keeps one size; the live table's cards (they change height) go under it
+  const cardsNarrow = `<div id="board-live-host" style="margin-top:8px">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
+      <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>`;
+  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${view3dBtn()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or use ± to zoom · drag empty space to pan</span>
         <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
-        <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>
+        <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>`;
+  return `<div id="board-dock" class="board-dock">${dockHtml()}</div><div class="blay${st.view === 'table' ? ' live-view' : ''}"><div class="col map">
+    <section class="section b-steps">
+      ${wideNow ? '' : stepsRow + trayHtml}
+      ${wideNow ? '' : `<div id="board-treemap-host">${treeMapHtml()}</div>`}
+      ${reuse ? `<div class="warnbox" id="board-reuse" style="display:flex;gap:8px;align-items:center"><span class="grow">You planned this layout with this list against <b>${esc(reuse.vs)}</b> (${reuse.n} unit positions).</span><button class="btn primary" data-action="board-reuse">Use my deployment</button></div>` : ''}
+      ${st.view === 'table' ? `${mapNarrow}${cardsNarrow}` : `${cardsNarrow}${mapNarrow}`}
     </section>
     </div><div class="col side">
     ${wideNow ? `<section class="section">${stepsRow}<div id="board-treemap-host">${treeMapHtml()}</div></section>` : ''}
@@ -2954,22 +2962,27 @@ function triView() {
   const onDeploy = curIndex() === 0;
   const reuse = reusablePlan();
   const di = drillInfo();
-  return `<div class="tri ${onDeploy ? 'deploy' : ''}${b.byTurn && curSteps().length > 1 ? ' byturn' : ''}" id="board-tri" data-me="${me}">
-    <aside class="tri-l tri-army" id="board-army-${me}" data-side="${me}" style="--side-ink:${sideInk(me)}"><div id="board-army-${me}-in">${armyColInner(me)}</div></aside>
-    <div class="tri-c">
-      <section class="section b-steps">${stepsRowHtml()}<div id="board-treemap-host">${treeMapHtml()}</div></section>
-      ${onDeploy ? triSetupRow() : ''}
+  // Play › Table: the map keeps one size (as tall as the screen allows); what changes height goes under it
+  const live = st.view === 'table';
+  const aboveMap = `      ${onDeploy ? triSetupRow() : ''}
       <div id="board-meas-host">${b.mode === 'meas' ? `<div style="margin-bottom:8px">${measPanel()}</div>` : ''}</div>
       ${di ? drillHtml(di) : ''}
       ${reuse ? `<div class="warnbox" id="board-reuse" style="display:flex;gap:8px;align-items:center"><span class="grow">You planned this layout with this list against <b>${esc(reuse.vs)}</b> (${reuse.n} unit positions).</span><button class="btn primary" data-action="board-reuse">Use my deployment</button></div>` : ''}
       <div id="board-live-host">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host">${modelsBar()}</div>
-      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${view3dBtn()}</div>
+`;
+  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${view3dBtn()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or ± to zoom · drag to pan · tap a unit here or in its list</span>
         <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>
+`;
+  return `<div class="tri ${onDeploy ? 'deploy' : ''}${live ? ' live-view' : ''}${b.byTurn && curSteps().length > 1 ? ' byturn' : ''}" id="board-tri" data-me="${me}">
+    <aside class="tri-l tri-army" id="board-army-${me}" data-side="${me}" style="--side-ink:${sideInk(me)}"><div id="board-army-${me}-in">${armyColInner(me)}</div></aside>
+    <div class="tri-c">
+      <section class="section b-steps">${stepsRowHtml()}<div id="board-treemap-host">${treeMapHtml()}</div></section>
+      ${live ? `${mapBlock}${aboveMap}` : `${aboveMap}${mapBlock}`}
     </div>
     <div class="tri-t">
       <div id="board-next-host">${nextTurnHtml()}</div>
@@ -3337,7 +3350,7 @@ function pairHtml(s1, s2) {
         : `<button class="chip" data-action="board-add-attacker" id="board-add-attacker" aria-pressed="false">＋ Add attacker</button>`}</div>` : ''}
       ${meleeAtks.length > 1 ? `<div class="modrow" style="margin-top:6px" id="board-charger"><div class="lab tiny muted">Charges (Shoot, charge and fight)</div><div class="chips">${meleeAtks.map(t => ctx.chip('board-charger', t.key === spec.charger, `${esc(shortName(t.u.cu.name))} · ${unitGap(t, s2).toFixed(1)}"`, `data-value="${esc(t.key)}"`)).join('')}</div></div>` : ''}
       ${spec ? `<div data-odds-host>${oddsHtml(spec)}</div><div data-hint-host>${hintBody()}</div>${rulesHtml(spec)}${weaponsHtml(spec)}` : ''}
-      ${enemy ? `<div class="row" style="gap:6px;margin-top:8px">
+      ${enemy ? `<div class="row pair-details" style="gap:6px;margin-top:8px;flex-wrap:wrap">
         ${ranged ? `<button class="btn ghost grow" data-action="board-attack" data-phase="shooting">🎯 Shooting details →</button>` : ''}
         ${melee ? `<button class="btn ghost grow" data-action="board-attack" data-phase="fight">⚔ Fight details →</button>` : ''}
       </div>${melee ? `<button class="btn ghost block" style="margin-top:6px" data-action="board-attack" data-phase="chain">⚡ ${ranged ? 'Shoot, charge and fight' : 'Charge and fight'} details →</button>` : ''}<div class="tiny muted" style="margin-top:4px">The odds above use each unit's own gap as the distance (half range set from it)${sight ? ', cover and the models that can see' : ''}, and each unit's rules and modifiers on the Attack tab${extras.length ? `. Together: all of them shoot or fight this target${melee ? `; in Shoot, charge and fight they all shoot, then ${esc(ch?.u.cu.name ?? '')} charges` : ''}` : ''}. Details opens the Attack tab set up the same way: weapons, the full spread of results, rules to switch on.</div>` : ''}
@@ -4441,7 +4454,7 @@ export function boardAction(action, el) {
       b.planFocus = i < 0 || b.planFocus === i ? null : i;
       b.planOnMap = true;
       refreshBoard();
-      if (b.planFocus != null) intoView('board-plan-bar', 'start');
+      if (b.planFocus != null) intoView(planMapId(), 'start');
       return null;
     }
     case 'board-plan-read': intoView('board-advise-here'); return null;

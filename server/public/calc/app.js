@@ -19,14 +19,14 @@ import { chargeOdds, chargeRollNeeded, CHARGE_MAX } from './engine.mjs';
 import { chooseWeapons, families, decisions, adjustCount, overSidearms } from './choose.mjs';
 import { CALC_VERSION } from './version.mjs';
 import { makeBackup, describeBackup, applyBackup, undoRestore, backupFileName, normalizeCode, CODE_RE, UNDO_KEY, LAST_KEY } from './backup.mjs';
-import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
+import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
 import { armyTricks } from './adapter.mjs';
 import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
 import { roundLabel } from './eventview.mjs';
-import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
+import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
 import { initBrief, briefHtml } from './briefview.mjs';
@@ -788,6 +788,10 @@ function playPanesHtml() {
 // which steps are closed in table mode (the tracker only), and what the Play view says about it
 const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack', 'table'];
 
+/** Play › Table: the live table, with the game bar along the bottom of the screen. */
+function tableHtml() {
+  return `${boardView()}<div class="game-dock" id="game-dock">${gameBarHtml({ live: boardLiveStatus() })}</div>`;
+}
 function render() {
   const a = state.armies.A, b = state.armies.B;
   const ready = a && b;
@@ -812,7 +816,7 @@ function render() {
       <nav class="tabs" id="steps">${tabs}</nav>
     </div></header>
     ${sharedBanner()}
-    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? `<div class="play-top" id="play-top">${playPanesHtml()}</div>${boardView()}` : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
+    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? tableHtml() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
     <div id="resultbar"></div>
     <div id="sheet"></div>`;
   // Intel > By phase: the strip of phases is one row that scrolls sideways; keep the chosen phase in view
@@ -821,7 +825,7 @@ function render() {
   renderResultViews();
   renderSheet();
   if (state.view === 'board' || state.view === 'table') boardAfterRender();
-  if (state.view === 'mission' || (state.view === 'intel' && a && b)) missionAfterRender();
+  if (state.view === 'mission' || state.view === 'table' || (state.view === 'intel' && a && b)) missionAfterRender();
   syncWake();
 }
 

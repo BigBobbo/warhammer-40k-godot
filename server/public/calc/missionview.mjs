@@ -960,6 +960,38 @@ function playView() {
   </div></div>`;
 }
 
+// ---- Play › Table: the game bar along the bottom of the screen (the map keeps the rest of it)
+/**
+ * One line, always the same height: the round and whose turn, both scores, Turn done, 📋 Score (the full tracker),
+ * and ▴ for the scoring of the player whose turn it is - that opens OVER the map, nothing on the page moves.
+ * opts.live: { live, fresh } of the Board's live table (✓ Table is current when its positions are not confirmed yet).
+ */
+export function gameBarHtml(opts = {}) {
+  const m = ms(), g = m.game, esc = ctx.esc, cur = turnOf(), me = m.me;
+  const lastTurn = m.first != null && g.round >= RULES.rounds && cur !== m.first;
+  const vp = (X) => `<span class="gb-vp" data-gb="${X}"><b style="color:var(--side-${X.toLowerCase()}-ink)">${X}</b><span class="gb-me">${X === me ? ' · me' : ''}</span> <b class="n">${totalVp(X)}</b><span class="gb-cp"> · ${g[X].cp ?? 0}CP</span></span>`;
+  const step = (X, k, label) => `<div class="gb-step"><span class="tiny muted">${label}</span>
+      <button data-action="mission-score-step" data-side="${X}" data-k="${k}" data-delta="-1" aria-label="${X} ${label} minus 1">−</button><b>${g[X][k]}</b>
+      <button data-action="mission-score-step" data-side="${X}" data-k="${k}" data-delta="1" aria-label="${X} ${label} plus 1">+1</button>
+      <button data-action="mission-score-step" data-side="${X}" data-k="${k}" data-delta="5" aria-label="${X} ${label} plus 5">+5</button></div>`;
+  const cp = (X) => `<div class="gb-step"><span class="tiny muted">${X} CP</span><button data-action="mission-cp" data-side="${X}" data-delta="-1" aria-label="${X} spends 1CP">−</button><b>${g[X].cp ?? 0}</b><button data-action="mission-cp" data-side="${X}" data-delta="1" aria-label="${X} gains 1CP">+</button></div>`;
+  const open = !!m.barOpen;
+  const stale = opts.live?.live && !opts.live.fresh && !g.over;
+  return `<div class="game-bar${open ? ' open' : ''}" id="game-bar" role="region" aria-label="Game">
+    ${open ? `<div class="gb-more" id="game-bar-more">
+      <div class="gb-row"><span class="small"><b>${esc(cur)}</b> scores this turn</span>${step(cur, 'primary', 'Primary')}${step(cur, 'secondary', 'Secondary')}</div>
+      <div class="gb-row">${cp('A')}${cp('B')}<button class="btn" data-action="mission-undo" id="game-bar-undo" ${m.undo.length ? '' : 'disabled'}>↶ Undo${m.undo.length ? `: ${esc(m.undo[m.undo.length - 1].label)}` : ''}</button>
+        <span class="tiny muted grow" style="text-align:right">Cards in hand, the clock and stratagems: 📋 Score</span></div></div>` : ''}
+    <div class="gb-line">
+      <button class="gb-toggle" data-action="mission-bar-toggle" id="game-bar-toggle" aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} scoring">
+        <span class="gb-when"><b>R${g.round}</b><span class="gb-long"> · ${esc(cur)}'s turn</span><span class="gb-short"> · ${esc(cur)}</span></span>${vp('A')}${vp('B')}<span class="gb-caret">${open ? '▾' : '▴'}</span></button>
+      ${stale ? '<button class="btn" data-action="board-live-confirm" id="game-bar-confirm" title="The positions on the map are where the models are now">✓<span class="gb-long"> Table is current</span></button>' : ''}
+      <button class="btn" data-action="play-pane" data-value="score" id="play-pane-score" title="The full tracker: cards in hand, clock, stratagems">📋<span class="gb-long"> Score</span></button>
+      <button class="btn primary" data-action="mission-turn-done" id="game-bar-turn-done" ${g.over ? 'disabled' : ''}>${g.over ? 'Battle over' : lastTurn ? 'End battle ▶' : 'Turn done ▶'}</button>
+    </div>
+  </div>`;
+}
+
 // ---- stratagems in play: what each player can use in this phase, Use (spends the CP, once per phase), the log
 const stratCache = new Map();
 function stratsOf(X) {
@@ -1608,6 +1640,7 @@ export function missionAction(action, el) {
       break;
     }
     // command points: + / − by hand (stratagems, army rules); the Command phase CP comes with "Turn done"
+    case 'mission-bar-toggle': m.barOpen = !m.barOpen; persist(); return 'render';
     case 'mission-cp': remember(`${X} CP`); g[X].cp = Math.max(0, (g[X].cp || 0) + Number(el.dataset.delta)); persist(); return 'render';
     case 'mission-cp-discard': remember(`${X} CP for a discard`); PT.extraCp(g, X); g[X].cpAsk = false; persist(); return 'render';
     case 'mission-swap': remember(`${X} card swap`); g[X].swapped = g.round; g[X].swapPending = true; g[X].cp = Math.max(0, (g[X].cp || 0) - 1); persist(); return 'render';

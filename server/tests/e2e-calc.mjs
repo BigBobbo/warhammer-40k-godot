@@ -5350,17 +5350,17 @@ Aggressor Squad (95 points)
         check('the plan is drawn on the map: a ring on the unit that holds, an arrow to its target, numbered as in the list; a line naming no objective is listed as not drawn',
           drawn.layer.length === 2 && drawn.layer[0][0] === 'hold' && drawn.layer[0][1] === gh && drawn.layer[1][0] === 'attack' && drawn.layer[1][2] === gitz && drawn.nums.join() === '1,2'
           && drawn.list.length === 3 && drawn.list[2][1] === '0' && /not drawn: no objective is called “The Moon”/.test(drawn.list[2][2]), JSON.stringify(drawn));
-        // what to look at: the Board goes to the map, a line above it says the plan is drawn there
+        // what to look at: the Board goes to the map; the line saying the plan is drawn there is under it (1.173.0: the map keeps its place)
         await lp.waitForTimeout(700);
         const inView = (id) => lp.evaluate((id) => { const r = document.getElementById(id)?.getBoundingClientRect(); return !!r && r.top >= 0 && r.top < innerHeight; }, id);
-        check('after Show the plan: the map is in view with a line above it saying Claude’s plan is drawn on it, 2 steps',
-          (await inView('board-plan-bar')) && (await inView('board-host')) && /Claude’s plan is drawn on the map: 2 steps/.test((await lp.textContent('#board-plan-bar')).replace(/\s+/g, ' ')) && /This is the plan you pasted\. Its steps are drawn on the map above/.test(await lp.textContent('#board-advise-here')));
+        check('after Show the plan: the map is in view, with the line saying Claude’s plan is drawn on it (2 steps) under it',
+          (await inView('board-host')) && (await lp.evaluate(() => document.getElementById('board-plan-bar').getBoundingClientRect().top >= document.getElementById('board-host').getBoundingClientRect().bottom)) && /Claude’s plan is drawn on the map: 2 steps/.test((await lp.textContent('#board-plan-bar')).replace(/\s+/g, ' ')) && /This is the plan you pasted\. Its steps are drawn on the map above/.test(await lp.textContent('#board-advise-here')));
         await lp.screenshot({ path: join(SHOTS, 'calc_143_plan_on_the_map.png') });
         await lp.tap('#board-plan-read'); await lp.waitForTimeout(700);
         check('Read the plan ↓ goes to the plan’s text', await inView('board-advise-here'));
         await lp.locator('#board-plan-actions li').nth(1).tap(); await lp.waitForTimeout(700);
-        check('tap a step in the list: only that one stays in full on the map, the line above the map names it, the map is in view',
-          (await lp.getAttribute('#board-plan-bar', 'data-focus')) === '2' && /step 2 of 3, Grey Hunters attacks Flash Gitz/.test((await lp.textContent('#board-plan-bar')).replace(/\s+/g, ' ')) && (await lp.locator('#plan-layer [data-dim]').count()) === 1 && (await lp.locator('#board-plan-actions li.on').count()) === 1 && (await inView('board-plan-bar')));
+        check('tap a step in the list: only that one stays in full on the map, the line about the plan (under the map on Play › Table) names it, the map is in view',
+          (await lp.getAttribute('#board-plan-bar', 'data-focus')) === '2' && /step 2 of 3, Grey Hunters attacks Flash Gitz/.test((await lp.textContent('#board-plan-bar')).replace(/\s+/g, ' ')) && (await lp.locator('#plan-layer [data-dim]').count()) === 1 && (await lp.locator('#board-plan-actions li.on').count()) === 1 && (await inView('board-host')));
         await lp.tap('#board-plan-all');
         check('Show all steps: every step in full again', (await lp.locator('#plan-layer [data-dim]').count()) === 0 && (await lp.getAttribute('#board-plan-bar', 'data-focus')) === '');
         await lp.tap('#board-plan-map');
@@ -5461,17 +5461,17 @@ Aggressor Squad (95 points)
     await pp6.locator('#board-tray button[data-action="board-place"]', { hasText: 'Thunderwolf Cavalry' }).first().tap();
     await pp6.tap('#board-live');
     await pp6.waitForSelector('#board-next[data-state="ready"]', { timeout: 60000 });
-    check('phone: 🔴 Live table shows the bar above the map and, below the unit panel, what changed this turn then the two cards (Your turn first)', (await pp6.locator('#board-live-bar').count()) === 1 && (await pp6.$$eval('#board-next-host > .card', els => els.map(e => e.id))).join() === 'board-upd-list,board-my,board-next,board-log' && (await pp6.locator('#board-next-units').count()) === 1 && (await pp6.locator('#board-next-objs .next-obj').count()) >= 3);
+    check('phone: 🔴 Live table shows the live bar under the map (the map keeps its place) and, below the unit panel, what changed this turn then the two cards (Your turn first)', (await pp6.locator('#board-live-bar').count()) === 1 && (await pp6.evaluate(() => document.getElementById('board-live-bar').getBoundingClientRect().top >= document.getElementById('board-host').getBoundingClientRect().bottom)) && (await pp6.$$eval('#board-next-host > .card', els => els.map(e => e.id))).join() === 'board-upd-list,board-my,board-next,board-log' && (await pp6.locator('#board-next-units').count()) === 1 && (await pp6.locator('#board-next-objs .next-obj').count()) >= 3);
     await pp6.locator('#board-next').scrollIntoViewIfNeeded();
     await pp6.screenshot({ path: join(SHOTS, 'calc_136_next_turn_phone.png') });
     // (1.150.0) Update the table: only what changed this turn; place by tapping, one unit after the other
     {
       await pp6.waitForSelector('#board-upd[data-open="1"]');
       const upd = () => pp6.evaluate(() => ({ todo: Number(document.getElementById('board-upd-count')?.dataset.todo), n: Number(document.getElementById('board-upd-count')?.dataset.n), placing: document.getElementById('board-upd-placing')?.dataset.tk ?? null,
-        rows: [...document.querySelectorAll('#board-upd-rows [data-upd]')].map(e => [e.dataset.upd, e.dataset.state]), above: document.getElementById('board-upd').getBoundingClientRect().bottom <= document.getElementById('board-host').getBoundingClientRect().top + 1,
+        rows: [...document.querySelectorAll('#board-upd-rows [data-upd]')].map(e => [e.dataset.upd, e.dataset.state]), above: document.getElementById('board-upd').getBoundingClientRect().top >= document.getElementById('board-host').getBoundingClientRect().bottom - 1,
         below: document.getElementById('board-upd-list').getBoundingClientRect().top >= document.getElementById('board-host').getBoundingClientRect().bottom - 1 }));
       const u0 = await upd();
-      check('live table, positions not confirmed: "Update the table" lists the units of the player whose turn it is, none looked at yet; a short card above the map, the list under it',
+      check('live table, positions not confirmed: "Update the table" lists the units of the player whose turn it is, none looked at yet; the card and its list under the map (the map keeps its place)',
         u0.n === 2 && u0.todo === 2 && u0.rows.every(r => r[0].startsWith('A:') && r[1] === 'todo') && u0.above && u0.below && /0 of 2 units looked at/.test(await pp6.textContent('#board-upd-count')), JSON.stringify(u0));
       await pp6.tap('#board-upd-guide');
       const u1 = await upd();
@@ -5571,7 +5571,7 @@ Aggressor Squad (95 points)
     await fp.goto(`${BASE}/calc/`); await fp.waitForSelector('textarea[data-side="A"]');
     await fp.fill('textarea[data-side="A"]', SW_LIST); await fp.tap('button[data-action="parse"][data-side="A"]');
     await fp.fill('textarea[data-side="B"]', ORK_LIST); await fp.tap('button[data-action="parse"][data-side="B"]');
-    const flow = () => fp.evaluate(() => ({ view: window.__calc.state.view, step: document.querySelector('#steps .tab.on')?.id ?? null, live: !!window.__calc.board().plan?.live, pane: document.querySelector('#play-panes .on')?.id ?? null }));
+    const flow = () => fp.evaluate(() => ({ view: window.__calc.state.view, step: document.querySelector('#steps .tab.on')?.id ?? null, live: !!window.__calc.board().plan?.live, pane: document.querySelector('#play-panes .on')?.id ?? (document.getElementById('game-bar') ? 'game-bar' : null) }));
     check('the top bar: Game, Armies, Set-up, Deploy, Forecast, Play, then the Intel and Attack tools', (await fp.locator('#steps .tab').allInnerTexts()).join('|') === 'Game|Armies|Set-up|Deploy|Forecast|Play' && (await fp.locator('#tools .tool-btn').count()) === 2);
     await fp.tap('#armies-next');
     await fp.waitForSelector('#setup-plan');
@@ -5596,24 +5596,35 @@ Aggressor Squad (95 points)
     await fp.tap('#board-live');
     await fp.waitForSelector('#board-live-bar');
     let f = await flow();
-    check('🔴 Live table → Play: the live table on Play › Table', f.view === 'table' && f.step === 'tab-play' && f.live && f.pane === 'play-pane-table', JSON.stringify(f));
+    check('🔴 Live table → Play: the live table on Play › Table, with the game bar along the bottom', f.view === 'table' && f.step === 'tab-play' && f.live && f.pane === 'game-bar', JSON.stringify(f));
+    // (1.173.0) the map keeps one size: on screen whole, above the game bar; opening the bar does not move it
     await fp.evaluate(() => window.scrollTo(0, 0));
+    const mapBox = () => fp.evaluate(() => { const r = document.getElementById('board-svg').getBoundingClientRect(); return [Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)].join(); });
+    const m0 = await mapBox();
+    check('Play › Table: the whole map is on screen, above the game bar; the live cards are under it', await fp.evaluate(() => { const r = document.getElementById('board-svg').getBoundingClientRect(), bar = document.getElementById('game-bar').getBoundingClientRect(); return r.bottom <= bar.top + 1 && r.top >= document.querySelector('.top').getBoundingClientRect().bottom && document.getElementById('board-live-bar').getBoundingClientRect().top >= r.bottom; }));
     await fp.screenshot({ path: join(SHOTS, 'calc_161_play_table.png') });
+    await fp.tap('#game-bar-toggle'); await fp.waitForSelector('#game-bar-more');
+    check('▴ opens the scoring over the map (the map does not move)', (await mapBox()) === m0 && (await fp.locator('#game-bar-more button[data-action="mission-score-step"]').count()) === 6);
+    const vp0 = await fp.evaluate(() => window.__calc.mission().game.A.primary);
+    await fp.tap('#game-bar-more button[data-action="mission-score-step"][data-k="primary"][data-delta="5"]');
+    check('+5 primary in the bar scores for the player whose turn it is', (await fp.evaluate(() => window.__calc.mission().game.A.primary)) === vp0 + 5 && /A\s*· me\s*15/.test(await fp.textContent('#game-bar-toggle')), await fp.textContent('#game-bar-toggle'));
+    await fp.screenshot({ path: join(SHOTS, 'calc_162_game_bar_open.png') });
+    await fp.tap('#game-bar-toggle');
     await fp.tap('#play-pane-score');
     await fp.waitForSelector('#play-turn-done');
     f = await flow();
     check('📋 Score: the tracker, still on Play', f.view === 'mission' && f.step === 'tab-play' && f.pane === 'play-pane-score', JSON.stringify(f));
-    await fp.tap('#play-turn-done');
     await fp.tap('#play-pane-table');
-    await fp.waitForSelector('#board-live-bar');
-    check('back on Table: the live table follows the tracker (B\'s turn now)', (await fp.getAttribute('#board-live-bar', 'data-turn')) === 'B');
+    await fp.waitForSelector('#game-bar-turn-done');
+    await fp.tap('#game-bar-turn-done');
+    check('Turn done in the game bar: B\'s turn, on the tracker and the live table, and the table stays on screen', (await fp.getAttribute('#board-live-bar', 'data-turn')) === 'B' && (await fp.evaluate(() => window.__calc.mission().game.next)) === 'B' && (await flow()).view === 'table');
     // Deploy again: the plans, and the live table is not among them; Play opens the pane it was left on
     await fp.tap('button[data-action="view"][data-value="board"]');
     f = await flow();
     check('Deploy: the plan again (no live bar), the live table is not a plan chip there', f.view === 'board' && !f.live && (await fp.locator('#board-live-bar').count()) === 0 && (await fp.locator('[data-action="board-plan-pick"]', { hasText: 'Live table' }).count()) === 0, JSON.stringify(f));
     await fp.tap('button[data-action="view"][data-value="play"]');
     await fp.waitForSelector('#board-live-bar');
-    check('Play opens the pane it was left on (Table)', (await flow()).pane === 'play-pane-table');
+    check('Play opens the pane it was left on (Table)', (await flow()).view === 'table');
     await fp.reload(); await fp.waitForSelector('#board-live-bar');
     check('… and so does a reload', (await flow()).view === 'table');
     // table mode (tracker only): no Table pane, and the steps that are closed say so
