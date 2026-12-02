@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.159.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: show how far each unit moved this turn on the Board",
+      "changes": [
+        "Board: a new ⋯ Moves toggle under the map draws a dotted line from where each unit started the turn to where it is now, labelled with the inches it moved",
+        "The distance is the furthest any model of the unit went; the line turns red (e.g. 8.0\" > 6\") when that is more than the unit's Move",
+        "Your choice is remembered; the toggle shows on turn steps (the Deploy step has nothing to measure from)"
+      ]
+    },
+    {
       "version": "1.158.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: fold away the sections of a selected unit on the Board",
