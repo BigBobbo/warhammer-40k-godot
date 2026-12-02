@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.161.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: doctrines, stratagem combinations and a tidier Rules & stratagems panel on the Board",
+      "changes": [
+        "Rules & stratagems: combat doctrines (e.g. Assault doctrine active) can be switched on from the Board, so the stratagems and abilities that need them apply",
+        "💡 With several attackers, the hint also tries a different stratagem on each unit together. It suggests them together when that beats the best single one, e.g. Together: A on X + B on Y (2CP), with Use all",
+        "Rules & stratagems: each phase folds away, and the first one starts open. A folded phase says how many are on",
+        "With several attackers, the card's title uses short unit names",
+        "Fix: a stratagem adding exactly 5 points to the chance the target is destroyed now counts as worth a mention"
+      ]
+    },
+    {
       "version": "1.160.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: rules, stratagems and the best stratagem on the Board's matchup card",

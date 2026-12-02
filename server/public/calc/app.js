@@ -1,6 +1,7 @@
 // Combat calculator UI. State lives in localStorage; the dataset/importer
 // come from the Army Builder modules (adapter.mjs); the dice run in a Web
 // Worker (worker.mjs -> engine.mjs).
+import { worthIt, pickCombo, comboBeats } from './stratpick.mjs';
 import {
   importArmy, attackerRows, engineWeapon, allVehicleMonster, abilitiesOf,
   defenderProfile, defenderSummary, buildDefender, DATASET_VERSION, armyData, fmtDataDate, dataNewest, ERRATA_RESULT,
@@ -1696,11 +1697,13 @@ function boardRules(spec) {
         const item = (r) => ({ id: r.id, label: [r.label, r.source && r.source !== r.label ? r.source : null, r.scope === 'model' && cu.members.length > 1 ? `${r.memberName} only` : null].filter(Boolean).join(' · '),
           on: on.has(r.id), cond: on.has(r.id) ? '' : describeConditions(r.conds) ?? '', text: r.text ?? '', cp: r.cp ?? null });
         // situation: what this unit's rules (or its weapons) depend on
-        const need = new Set();
-        for (const r of rules) { const c = r.conds ?? {}; for (const k of ['onObjective', 'targetShocked', 'selfBelowHalf', 'ingress', 'stationary']) if (c[k]) need.add(k); if (c.targetBelowHalf || c.targetNotBelowHalf) need.add('targetBelowHalf'); }
+        const need = new Set(), doctrines = new Set();
+        for (const r of rules) { const c = r.conds ?? {}; for (const k of ['onObjective', 'targetShocked', 'selfBelowHalf', 'ingress', 'stationary']) if (c[k]) need.add(k); if (c.targetBelowHalf || c.targetNotBelowHalf) need.add('targetBelowHalf'); if (c.doctrine) doctrines.add(c.doctrine); }
         if (ph === 'shooting') { need.add('stationary'); need.add('plunging'); }
         const autoOf = { targetBelowHalf: targetBelowHalfAuto(t), selfBelowHalf: selfBelowHalfAuto(atkArmy(), cu) };
-        const sit = [...need].map(k => ({ key: k, label: SIT_LABEL[k] ?? k, on: !!m[k] || !!autoOf[k], auto: !!autoOf[k] }));
+        const sit = [...need].map(k => ({ key: k, label: SIT_LABEL[k] ?? k, on: !!m[k] || !!autoOf[k], auto: !!autoOf[k] }))
+          // combat doctrines (one at a time): the Attack tab's doctrine chips
+          .concat([...doctrines].map(d => ({ key: `doctrine:${d}`, label: `${d[0].toUpperCase()}${d.slice(1)} doctrine active`, on: m.doctrine === d, auto: false })));
         return { attacker: e.unitKey, name: cu.name, sit, abil: rules.filter(r => r.kind !== 'stratagem').map(item), strats: rules.filter(r => r.kind === 'stratagem').map(item) };
       }).filter(Boolean);
       const don = enabledRules(t.profile, s);
@@ -1728,11 +1731,13 @@ function boardRuleToggle(spec, phase, attacker, id) {
 /** Board: a situation chip (stood still, on an objective, ...) for one attacker in this matchup. */
 function boardSitToggle(spec, phase, attacker, key) {
   const k = boardCountKey(spec.side, phase, attacker, spec.target);
-  const cur = withBoardSetup(spec, phase, () => { const e = setup().attackers.find(x => x.unitKey === attacker); return !!e?.mods?.[key]; });
+  const doc = key.startsWith('doctrine:') ? key.slice(9) : null;
+  const cur = withBoardSetup(spec, phase, () => { const e = setup().attackers.find(x => x.unitKey === attacker); return doc ? e?.mods?.doctrine ?? '' : !!e?.mods?.[key]; });
   const rec = state.boardCounts[k] ?? {};
-  state.boardCounts[k] = { ...rec, mods: { ...(rec.mods ?? {}), [key]: !cur } };
+  const val = doc ? (cur === doc ? '' : doc) : !cur;
+  state.boardCounts[k] = { ...rec, mods: { ...(rec.mods ?? {}), [doc ? 'doctrine' : key]: val } };
   persist();
-  console.log(`[calc] board situation: ${attacker} ${phase} ${key} -> ${!cur}`);
+  console.log(`[calc] board situation: ${attacker} ${phase} ${doc ? 'doctrine' : key} -> ${JSON.stringify(val)}`);
   return true;
 }
 /** Board: one of the target's rules / stratagems on or off, for this matchup. */
@@ -1747,9 +1752,25 @@ function boardDefRuleToggle(spec, phase, id) {
   return ok;
 }
 /** The stratagem that adds most to this matchup, per phase: each attacker's stratagems not on yet, one at a time,
- * against the attack as it is set up (worker batch). -> Promise<[{ phase, attacker, name, id, label, cp, base, with }]> */
+ * against the attack as it is set up (worker batch). With several attackers, also the best one on each unit
+ * together (one stratagem per unit, each stratagem once a phase - 15.01).
+ * -> Promise<[{ phase, attacker, unit, name, id, label, cp, base, with, combo?: [{ attacker, unit, name, id, cp }] }]> */
 let hintWorker = null, hintReq = 0, hintBusy = false;
-function boardStratHints(spec) {
+function hintBatch(items, id) {
+  if (hintWorker && hintBusy) { hintWorker.terminate(); hintWorker = null; }
+  hintWorker ??= new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
+  hintBusy = true;
+  return new Promise((resolve) => {
+    const got = {};
+    hintWorker.onmessage = (ev) => {
+      if (ev.data.id !== id) return;
+      if (ev.data.result) got[ev.data.key] = ev.data.result;
+      if (ev.data.done) { hintBusy = false; resolve(got); }
+    };
+    hintWorker.postMessage({ id, batch: items, trials: 2000 });
+  });
+}
+async function boardStratHints(spec) {
   const items = [], meta = {};
   for (const ph of ['shooting', 'fight']) {
     if (!(ph === 'fight' ? spec.melee : spec.ranged)) continue;
@@ -1769,45 +1790,59 @@ function boardStratHints(spec) {
           e.ruleOverrides = saved;
           if (!sc) continue;
           const k = `${ph}|${e.unitKey}|${r.id}`;
-          meta[k] = { phase: ph, attacker: e.unitKey, unit: cu.name, id: r.id, name: String(r.source ?? r.id).replace(/\s*\(\d+CP\)$/, ''), label: r.label ?? '', cp: r.cp ?? 1 };
+          meta[k] = { phase: ph, attacker: e.unitKey, unit: cu.name, id: r.id, skey: stratKey(r), name: String(r.source ?? r.id).replace(/\s*\(\d+CP\)$/, ''), label: r.label ?? '', cp: r.cp ?? 1 };
           items.push({ key: k, scenario: sc });
         }
       }
     });
   }
   const id = ++hintReq;
-  if (!items.length) return Promise.resolve([]);
-  if (hintWorker && hintBusy) { hintWorker.terminate(); hintWorker = null; }
-  hintWorker ??= new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
-  hintBusy = true;
-  return new Promise((resolve) => {
-    const got = {};
-    hintWorker.onmessage = (ev) => {
-      if (ev.data.id !== id) return;
-      if (ev.data.result) got[ev.data.key] = ev.data.result;
-      if (!ev.data.done) return;
-      hintBusy = false;
-      const best = [];
-      for (const ph of ['shooting', 'fight']) {
-        const b = got[`${ph}|`];
-        if (!b) continue;
-        let top = null;
-        for (const [k, m] of Object.entries(meta)) {
-          const r = got[k];
-          if (m.phase !== ph || !r) continue;
-          const dP = r.pWipe - b.pWipe, dW = r.meanWounds - b.meanWounds;
-          // worth a mention: 5 points more likely to destroy it, or a wound more and 15% more damage
-          if (!(dP >= 0.05 || (dW >= 1 && dW >= 0.15 * Math.max(1, b.meanWounds)))) continue;
-          const score = dP * 100 + dW;
-          if (!top || score > top.score) top = { ...m, score, base: { pWipe: b.pWipe, meanWounds: b.meanWounds }, with: { pWipe: r.pWipe, meanWounds: r.meanWounds } };
-        }
-        if (top) best.push(top);
-      }
-      console.log(`[calc] board stratagem hints: ${items.length - best.length} runs, ${best.map(x => `${x.phase} ${x.name} on ${x.unit} ${Math.round(x.base.pWipe * 100)}% -> ${Math.round(x.with.pWipe * 100)}%`).join('; ') || 'none worth it'}`);
-      resolve(best);
-    };
-    hintWorker.postMessage({ id, batch: items, trials: 2000 });
-  });
+  if (!items.length) return [];
+  const got = await hintBatch(items, id);
+  if (id !== hintReq) return [];
+  const best = [], combos = [];
+  for (const ph of ['shooting', 'fight']) {
+    const b = got[`${ph}|`];
+    if (!b) continue;
+    let top = null;
+    const perUnit = new Map();   // every stratagem that helps at all, per attacking unit (for the combination)
+    for (const [k, m] of Object.entries(meta)) {
+      const r = got[k];
+      if (m.phase !== ph || !r) continue;
+      const w = worthIt(b, r);
+      if (w.score > 0) perUnit.set(m.attacker, [...(perUnit.get(m.attacker) ?? []), { ...m, score: w.score }]);
+      if (w.ok && (!top || w.score > top.score)) top = { ...m, score: w.score, base: { pWipe: b.pWipe, meanWounds: b.meanWounds }, with: { pWipe: r.pWipe, meanWounds: r.meanWounds } };
+    }
+    if (top) best.push(top);
+    // several attackers: each one's best, a different stratagem on each unit
+    // the unit whose best helps most picks first; a unit whose best is taken takes its next best (each stratagem once)
+    const pick = pickCombo([...perUnit.values()]);
+    if (pick.length > 1) combos.push({ phase: ph, pick, base: b });
+  }
+  if (combos.length) {
+    const citems = [];
+    for (const c of combos) {
+      withBoardSetup(spec, c.phase, () => {
+        for (const x of c.pick) { const e = setup().attackers.find(a => a.unitKey === x.attacker); if (e) e.ruleOverrides = { ...(e.ruleOverrides ?? {}), [x.id]: true }; }
+        const sc = targetInfo() ? scenario() : null;
+        if (sc) citems.push({ key: `combo|${c.phase}`, scenario: sc });
+      });
+    }
+    const cid = ++hintReq;
+    const cgot = citems.length ? await hintBatch(citems, cid) : {};
+    if (cid !== hintReq) return [];
+    for (const c of combos) {
+      const r = cgot[`combo|${c.phase}`];
+      if (!r) continue;
+      // only when together beats the best one alone
+      const w = comboBeats(c.base, r, best.find(x => x.phase === c.phase)?.score ?? null);
+      if (!w) continue;
+      best.push({ phase: c.phase, combo: c.pick.map(x => ({ attacker: x.attacker, unit: x.unit, name: x.name, id: x.id, cp: x.cp })), cp: c.pick.reduce((a, x) => a + x.cp, 0), score: w.score,
+        base: { pWipe: c.base.pWipe, meanWounds: c.base.meanWounds }, with: { pWipe: r.pWipe, meanWounds: r.meanWounds } });
+    }
+  }
+  console.log(`[calc] board stratagem hints: ${Object.keys(meta).length} stratagem runs${combos.length ? ` + ${combos.length} combination(s)` : ''}: ${best.map(x => `${x.phase} ${x.combo ? x.combo.map(c => `${c.name} on ${c.unit}`).join(' + ') : `${x.name} on ${x.unit}`} ${Math.round(x.base.pWipe * 100)}% -> ${Math.round(x.with.pWipe * 100)}%`).join('; ') || 'none worth it'}`);
+  return best;
 }
 /** What decides the matchup's odds besides the spec: the lists, models left, the attackers' Attack-tab settings. */
 function matchupKey(spec) {

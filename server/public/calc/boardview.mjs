@@ -3100,8 +3100,10 @@ function pairHtml(s1, s2) {
       <button class="icon-btn" data-action="board-extra-remove" data-tk="${esc(t.tk)}" aria-label="Take ${esc(t.u.cu.name)} out of this attack">✕</button></div>`;
   };
   const meleeAtks = atks.filter(t => t.u.melee);
-  return `<div class="card" id="board-pair" style="margin-top:8px"><div class="title">${atks.map(t => esc(t.u.cu.name)).join(' + ')} → ${esc(s2.u.cu.name)}</div>
-      <div class="small" id="board-gap">${extras.length ? `${esc(shortName(s1.u.cu.name))}: ` : ''}Gap: <b>${gap.toFixed(1)}"</b> (closest bases)${gap <= ENGAGEMENT_RANGE ? ' · engaged' : ''}</div>
+  // several attackers: short names in the title (a unit with a leader is "Leader + Unit + ...": the first name)
+  const nm = (t) => esc(extras.length ? shortName(t.u.cu.name) : t.u.cu.name);
+  return `<div class="card" id="board-pair" style="margin-top:8px"><div class="title">${atks.map(nm).join(' + ')} → ${esc(s2.u.cu.name)}</div>
+      <div class="small" id="board-gap">Gap${extras.length ? ` from ${esc(shortName(s1.u.cu.name))}` : ''}: <b>${gap.toFixed(1)}"</b> (closest bases)${gap <= ENGAGEMENT_RANGE ? ' · engaged' : ''}</div>
       ${sight ? sightHtml(sight, s1, s2) : ''}
       ${extras.length ? `<div id="board-extras" style="margin-top:6px">${extras.map(extraRow).join('')}</div>` : ''}
       ${canAdd ? `<div class="row" style="gap:6px;margin-top:6px;align-items:center">${b.adding ? `<span class="small grow" id="board-adding" style="color:var(--warn-ink)">Tap another of your units to add it to this attack</span><button class="chip" data-action="board-add-attacker" aria-pressed="true">Cancel</button>`
@@ -3250,9 +3252,13 @@ function hintBody() {
   if (h.state !== 'done') return '<div class="tiny muted" id="board-strat-hint" data-state="pending">💡 Checking your stratagems…</div>';
   if (!h.best.length) return '<div class="tiny muted" id="board-strat-hint" data-state="done" data-n="0">💡 None of your stratagems would change this much.</div>';
   const many = (sp.attackers?.length ?? 1) > 1;
-  return `<div id="board-strat-hint" data-state="done" data-n="${h.best.length}">${h.best.map(x => `<div class="row small" style="gap:6px;align-items:center;margin-top:4px" data-hint="${esc(x.phase)}|${esc(x.id)}">
+  const line = (x) => (x.combo ? `<div class="row small" style="gap:6px;align-items:center;margin-top:4px" data-hint-combo="${esc(x.phase)}">
+      <span class="grow">💡 ${x.phase === 'fight' ? '⚔' : '🎯'} Together: ${x.combo.map(c => `<b>${esc(c.name)}</b> on ${esc(shortName(c.unit))}`).join(' + ')} (${x.cp}CP): destroyed ${pctOf(x.base.pWipe)} → <b>${pctOf(x.with.pWipe)}</b> <span class="muted">· dmg ${f1(x.base.meanWounds)} → ${f1(x.with.meanWounds)}</span></span>
+      <button class="chip" data-action="board-rule-combo" data-phase="${esc(x.phase)}" data-pairs="${esc(JSON.stringify(x.combo.map(c => [c.attacker, c.id])))}">Use all</button></div>` : single(x));
+  const single = (x) => `<div class="row small" style="gap:6px;align-items:center;margin-top:4px" data-hint="${esc(x.phase)}|${esc(x.id)}">
       <span class="grow">💡 ${x.phase === 'fight' ? '⚔' : '🎯'} <b>${esc(x.name)}</b> (${x.cp}CP)${many ? ` on ${esc(shortName(x.unit))}` : ''}: destroyed ${pctOf(x.base.pWipe)} → <b>${pctOf(x.with.pWipe)}</b> <span class="muted">· dmg ${f1(x.base.meanWounds)} → ${f1(x.with.meanWounds)}</span></span>
-      <button class="chip" data-action="board-rule" data-phase="${esc(x.phase)}" data-atk="${esc(x.attacker)}" data-id="${esc(x.id)}">Use</button></div>`).join('')}</div>`;
+      <button class="chip" data-action="board-rule" data-phase="${esc(x.phase)}" data-atk="${esc(x.attacker)}" data-id="${esc(x.id)}">Use</button></div>`;
+  return `<div id="board-strat-hint" data-state="done" data-n="${h.best.length}">${h.best.map(line).join('')}</div>`;
 }
 /** Rules & stratagems for the matchup: each attacker's situation, abilities and stratagems per phase, and the
  * target's rules - the Attack tab's chips, for this matchup only (app.js boardRules). */
@@ -3265,7 +3271,11 @@ function rulesHtml(spec) {
   const nOn = data.reduce((a, p) => a + p.attackers.reduce((x, at) => x + at.strats.filter(r => r.on).length, 0), 0);
   const chipR = (act, r, attrs) => `<button class="chip${r.on ? ' on' : ''}" data-action="${act}" ${attrs} data-id="${esc(r.id)}" aria-pressed="${r.on}" title="${esc(r.text)}">${esc(r.label)}${r.cp != null && act !== 'board-drule' && !/\dCP\)/.test(r.label) ? ` <span class="tiny muted">${r.cp}CP</span>` : ''}${r.cond ? ` <span class="tiny muted">(${esc(r.cond)})</span>` : ''}</button>`;
   const many = (spec.attackers?.length ?? 1) > 1;
-  const phaseHtml = (p) => `<div class="board-rules-phase" data-phase="${p.phase}" style="margin-top:8px"><div class="lab small"><b>${p.phase === 'fight' ? '⚔ Fight' : '🎯 Shooting'}</b></div>
+  // each phase folds away (the first one starts open): a unit with many stratagems makes a long list
+  const isOpen = (p, i) => (b.rulesShut?.[p.phase] != null ? !b.rulesShut[p.phase] : i === 0);
+  const onIn = (p) => p.attackers.reduce((x, at) => x + at.strats.filter(r => r.on).length + at.sit.filter(r => r.on && !r.auto).length, 0);
+  const phaseHtml = (p, i) => !isOpen(p, i) ? `<div class="board-rules-phase" data-phase="${p.phase}" data-open="0" style="margin-top:8px"><button class="linkish small" data-action="board-rules-phase" data-phase="${p.phase}" aria-expanded="false">▸ <b>${p.phase === 'fight' ? '⚔ Fight' : '🎯 Shooting'}</b>${onIn(p) ? ` · ${onIn(p)} on` : ''}</button></div>`
+    : `<div class="board-rules-phase" data-phase="${p.phase}" data-open="1" style="margin-top:8px"><button class="linkish small" data-action="board-rules-phase" data-phase="${p.phase}" aria-expanded="true">▾ <b>${p.phase === 'fight' ? '⚔ Fight' : '🎯 Shooting'}</b></button>
     ${p.attackers.map(a => {
       const at = `data-phase="${p.phase}" data-atk="${esc(a.attacker)}"`;
       return `<div data-rules-atk="${esc(a.attacker)}" style="margin-top:4px">${many ? `<div class="tiny"><b>${esc(shortName(a.name))}</b></div>` : ''}
@@ -4291,6 +4301,24 @@ export function boardAction(action, el) {
       b.rulesOpen = !b.rulesOpen;
       refreshBoard();
       return null;
+    case 'board-rules-phase': {
+      const ph = el.dataset.phase;
+      b.rulesShut ??= {};
+      b.rulesShut[ph] = el.getAttribute('aria-expanded') === 'true';
+      refreshBoard();
+      return null;
+    }
+    case 'board-rule-combo': {
+      const toks = placed();
+      const s1 = toks.find(t => t.tk === b.sel), s2 = toks.find(t => t.tk === b.sel2);
+      if (!s1 || !s2 || s1.side === s2.side) return null;
+      const spec = matchSpec(s1, s2, s1.u.ranges.length ? pairSight(s1, s2) : null);
+      let pairs = [];
+      try { pairs = JSON.parse(el.dataset.pairs ?? '[]'); } catch { /* not ours */ }
+      for (const [atk, id] of pairs) if (atk && id) ctx.boardRuleToggle?.(spec, el.dataset.phase, atk, id);
+      refreshBoard();
+      return null;
+    }
     case 'board-rule':
     case 'board-sit':
     case 'board-drule': {
@@ -4631,7 +4659,9 @@ export function boardContext() {
 
 // for tests
 export function _boardDebug() {
-  return { moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
+  return {
+    // test hook: show a given 💡 line (e.g. a combination the test armies never produce) on the current matchup
+    showHints: (best) => { if (!oddsMemo.spec) return false; oddsMemo.hints = { state: 'done', best }; for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody(); return true; }, moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
     next: (() => { const d = nextTurnData(); return d ? { opp: d.opp, fresh: d.fresh, hand: d.hand, reserves: d.reserves, res: d.res, my: d.my, play: playMemo.key === nextMemo.key ? playMemo : { state: 'idle' }, log: logStore(), strats: stratMemo.key === nextMemo.key ? stratMemo : { state: 'idle' }, advise: { info: adviseInfo, state: currentAdvice()?.state ?? null, text: currentAdvice()?.text ?? null, pasted: !!currentAdvice()?.pasted, plan: planData(), pasteError: boardState().pasteError ?? null, kept: livePlan()?.advice ?? null, prompt: () => { const r = adviseRequest(); return r ? promptText(r) : null; }, agreed: adviseAgreed(), size: (() => { const r = adviseRequest(); return r ? payloadSize(r) : null; })(), request: adviseRequest }, hint: boardState().hint ?? null, hintText: hintData()?.text ?? null, moves: moveMemo.key === nextMemo.key ? moveMemo : null } : null; })(),
     stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })), plan: plan(), sel: boardState().sel, sel2: boardState().sel2, selMore: boardState().selMoreFor === boardState().sel ? boardState().selMore ?? [] : [], photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),
     units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges })), danger: boardState().danger ?? null,

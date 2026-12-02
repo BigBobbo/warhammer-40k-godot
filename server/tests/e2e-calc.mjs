@@ -95,6 +95,8 @@ try {
   const consoleErrors = [];
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', e => consoleErrors.push(String(e)));
+  const hintLogs = [];   // the app's own account of the stratagem hints (what it tried, what it found)
+  page.on('console', m => { if (/board stratagem hints/.test(m.text())) hintLogs.push(m.text()); });
 
   let toScreen, targetValue;
   if (MAIN) {
@@ -839,10 +841,28 @@ try {
     check('…a stratagem chip switches the stratagem on, and the card says so', (await page.getAttribute(`#board-rules button[data-action="board-rule"][data-id="${stratId}"]`, 'aria-pressed')) === 'true' && /stratagems? on/.test(await page.textContent('#board-rules-btn')));
   }
   await page.waitForSelector('#board-strat-hint[data-state="done"]', { timeout: 60000 });
-  const hint = await page.textContent('#board-strat-hint');
+  const hint = (await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ').trim();
+  console.log(`  (stratagem hint on the card: ${hint})`);
   check('the card says which stratagem would help most, or that none would change much', /💡/.test(hint) && (/CP\)/.test(hint) || /None of your stratagems/.test(hint)), hint);
+  await page.evaluate(() => document.querySelector('[data-odds-host]').scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: join(SHOTS, 'calc_25f_board_odds_hint.png') });
+  // the second phase starts folded; it opens on a tap, and a doctrine is a situation chip there
+  const fightPh = '#board-rules .board-rules-phase[data-phase="fight"]';
+  check('the Fight phase of Rules & stratagems starts folded', (await page.getAttribute(fightPh, 'data-open')) === '0');
+  await page.tap(`${fightPh} button[data-action="board-rules-phase"]`);
+  await page.waitForSelector(`${fightPh}[data-open="1"]`);
+  const doc = page.locator(`${fightPh} button[data-action="board-sit"][data-key^="doctrine:"]`).first();
+  if (await doc.count()) {
+    await doc.tap();
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+    const dk = await doc.getAttribute('data-key');
+    check('a combat doctrine can be switched on from the Board (the stratagems that need it then apply)', (await page.getAttribute(`${fightPh} button[data-key="${dk}"]`, 'aria-pressed')) === 'true', dk);
+    await page.tap(`${fightPh} button[data-key="${dk}"]`);
+    await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+  }
   await page.locator('#board-rules').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(SHOTS, 'calc_25e_board_rules.png') });
+  await page.tap(`${fightPh} button[data-action="board-rules-phase"]`);
   // Shooting details -> the Attack tab fires the same count, and its 12" weapons say no model reaches
   await page.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
   await page.waitForSelector(`[data-attacker] .weapon[data-row="${outRow.id}"]`);
@@ -913,7 +933,10 @@ try {
     const chg = await page.evaluate(() => ({ on: document.querySelector('#board-charger .chip.on')?.textContent ?? '', n: document.querySelectorAll('#board-charger .chip').length, charge: document.getElementById('board-odds-charge')?.textContent ?? '' }));
     const xg = parseFloat((xGap.match(/([\d.]+)"/) ?? [])[1]);
     if (chg.n > 1) check('with two melee units the closer one charges by default (the chips pick another)', xg < chainGap ? chg.on.includes(`${xg.toFixed(1)}"`) && (xg <= 12 ? /charge lands/.test(chg.charge) : true) : true, JSON.stringify({ chg, xg, chainGap }));
-    await page.locator('#board-pair').scrollIntoViewIfNeeded();
+    await page.waitForSelector('#board-strat-hint[data-state="done"]', { timeout: 90000 });
+    const mh = (await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ').trim();
+    console.log(`  (stratagem hint, two attackers: ${mh})`);
+    await page.evaluate(() => document.getElementById('board-pair').scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: join(SHOTS, 'calc_26b_board_two_attackers.png') });
     // Shooting details -> the Attack tab has both units attacking that target, and the same combined odds
     await page.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
@@ -924,6 +947,60 @@ try {
       at.t === mnTk.split(':')[1] && at.a.length === 2 && at.a.includes(bGh.tk.split(':')[1]) && at.a.includes(xTk.split(':')[1]) && Math.abs(at.k - multi.kills) <= 0.15 * Math.max(1, at.k) + 0.2, JSON.stringify({ at, board: multi.kills }));
     await page.tap('button[data-action="view"][data-value="board"]');
     await page.waitForSelector('#board-svg');
+    // a stratagem on each unit together: "Use all" (when together beats the best one alone) - against the 21 Boyz,
+    // where two stratagems are worth more than one (tap the Boyz: same two attackers, new target)
+    await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    { const bt = (await tokens()).find(t => t.tk === bBoyz.tk), bq = await toScreen(bt.x, bt.y); await page.mouse.click(bq.x, bq.y); }
+    await page.waitForSelector('#board-extras [data-extra]');
+    await page.waitForSelector('#board-strat-hint[data-state="done"]', { timeout: 90000 });
+    console.log(`  (two attackers into the Boyz: ${(await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ').trim()} | app log: ${hintLogs.at(-1) ?? 'none'})`);
+    const combo = page.locator('#board-strat-hint button[data-action="board-rule-combo"]').first();
+    if (await combo.count()) {
+      const pairs = JSON.parse(await combo.getAttribute('data-pairs'));
+      await combo.tap();
+      await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+      const st = await page.evaluate((pp) => pp.map(([a, id]) => ({ a, id, on: Object.entries(window.__calc.state.boardCounts).some(([k, v]) => k.includes(`:${a}>`) && v.rules?.[id] === true) })), pairs);
+      check('“Use all” switches on a stratagem on each unit together', pairs.length > 1 && st.every(x => x.on), JSON.stringify(st));
+      await page.evaluate(() => document.getElementById('board-pair').scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: join(SHOTS, 'calc_26c_board_combo_used.png') });
+      // (clean-up for the rest of the run: the matchup's stratagems off again)
+      await page.evaluate((pp) => { for (const [k, v] of Object.entries(window.__calc.state.boardCounts)) for (const [a, id] of pp) if (k.includes(`:${a}>`) && v.rules) delete v.rules[id]; }, pairs);
+    } else {
+      check('two attackers: the stratagem hint is worked out for the attack together', /💡/.test(mh), mh);
+      // these armies never make a combination worth it: feed one in (real stratagems of each unit, made-up odds) to
+      // check how it reads and that "Use all" really switches both on (the toggling is the real path)
+      await page.tap('#board-pair button[data-action="board-rules"]');
+      await page.waitForSelector('#board-rules [data-rules-atk]');
+      // (the Terminator Assault Squad has no guns: the combination is in the fight)
+      if ((await page.getAttribute('#board-rules .board-rules-phase[data-phase="fight"]', 'data-open')) === '0') await page.tap('#board-rules .board-rules-phase[data-phase="fight"] button[data-action="board-rules-phase"]');
+      await page.waitForSelector('#board-rules .board-rules-phase[data-phase="fight"][data-open="1"]');
+      const picks = await page.$$eval('#board-rules .board-rules-phase[data-phase="fight"] [data-rules-atk]', (els) => {
+        const used = new Set(), out = [];
+        for (const el of els) {
+          // (one stratagem, once: its options "…:alt1" are the same stratagem)
+          const sk = (x) => x.dataset.id.replace(/:alt\d+$/, '');
+          const b = [...el.querySelectorAll('button[data-action="board-rule"]')].find(x => /CP/.test(x.textContent) && !used.has(sk(x)) && x.getAttribute('aria-pressed') === 'false');
+          if (b) { used.add(sk(b)); out.push({ attacker: el.dataset.rulesAtk, id: b.dataset.id, name: b.textContent.split('·').pop().trim(), unit: el.textContent.trim().split('\n')[0] }); }
+        }
+        return out;
+      });
+      if (picks.length > 1) {
+        await page.evaluate((pk) => window.__calc.board().showHints([{ phase: 'fight', combo: pk.map(p => ({ ...p, cp: 1 })), cp: pk.length, score: 30, base: { pWipe: 0.1, meanWounds: 2 }, with: { pWipe: 0.4, meanWounds: 5 } }]), picks);
+        const line = (await page.textContent('#board-strat-hint')).replace(/\s+/g, ' ');
+        check('a combination reads "Together: A on X + B on Y (2CP)" with Use all', /Together:/.test(line) && / \+ /.test(line) && /\(2CP\)/.test(line), line);
+        await page.evaluate(() => document.getElementById('board-pair').scrollIntoView({ block: 'start' }));
+        await page.screenshot({ path: join(SHOTS, 'calc_26c_board_combo_hint.png') });
+        await page.tap('#board-strat-hint button[data-action="board-rule-combo"]');
+        await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
+        const on = await page.$$eval('#board-rules button[data-action="board-rule"][aria-pressed="true"]', els => els.map(e => e.dataset.id));
+        check('“Use all” switches the stratagem on for each unit (Rules & stratagems shows both on)', picks.every(p => on.includes(p.id)), JSON.stringify({ picks: picks.map(p => p.id), on }));
+        await page.evaluate((pp) => { for (const [k, v] of Object.entries(window.__calc.state.boardCounts)) for (const p of pp) if (k.includes(`:${p.attacker}>`) && v.rules) delete v.rules[p.id]; }, picks);
+      } else check('two attackers: no two different stratagems to combine', true);
+      await page.tap('#board-pair button[data-action="board-rules"]');
+    }
+    await page.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
+    { const mt = (await tokens()).find(t => t.tk === mnTk), mq = await toScreen(mt.x, mt.y); await page.mouse.click(mq.x, mq.y); }
+    await page.waitForSelector('#board-extras [data-extra]');
     await page.tap('#board-pair button[data-action="board-extra-remove"]');
     check('✕ takes the added unit out of the attack again', (await page.locator('#board-extras [data-extra]').count()) === 0 && !(await page.textContent('#board-pair .title')).includes(' + '));
     // off the board again, so the rest of the run sees the board as it was
