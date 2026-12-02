@@ -8,10 +8,20 @@
 // stand-in shapes picked from the unit's keywords and its base (trooper, rider, monster, walker, vehicle hull),
 // sized from the base so a Gretchin is short and a Knight is tall. Terrain: an area is a low plate (with some
 // rubble on a dense one), a feature (a ruin wall) stands at the height the layout gives it.
+//
+// Telling units apart: each unit has an accent colour (ACCENTS) on its bases' rims and its models' heads. A character
+// model (an attached leader, or a CHARACTER unit on its own) is a little taller, has a gold rim and a banner in its
+// unit's accent, and its own name when the camera is close.
 
 export const BASE_H = 0.12;        // base thickness, inches (about 3mm)
 export const PLATE_H = 0.15;       // a terrain area's footprint plate
 export const OBJ_R = 20 / 25.4;    // objective marker: 40mm across
+
+// Each unit of an army has an accent of its own (its bases' rims, its models' heads, the dot on its name), so two
+// units of the same army side by side can be told apart. The army's colour stays on the bodies. No gold or
+// near-gold here: gold marks characters. After 10 units of one army the accents come round again.
+export const ACCENTS = ['#ffffff', '#2ec4b6', '#ff5fa2', '#a3e635', '#a78bfa', '#22d3ee', '#ef4444', '#d6b98c', '#94a3b8', '#8b5a2b'];
+export const CHAR_GOLD = '#e2b34a';
 
 const has = (kw, ...names) => names.some(n => kw.includes(n));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -84,12 +94,24 @@ export function sceneSpec(d, step = d?.cur ?? 0) {
   const rubble = plates.filter(p => p.cat === 'dense').flatMap(p => rubbleOf(p, walls.filter(w => w.parent === p.id)));
   const si = clamp(step, 0, Math.max(0, (d?.steps?.length ?? 1) - 1));
   const st = d?.steps?.[si];
+  // accents: per army, in the order the units first appear over the plan's steps (the same unit keeps its accent
+  // from step to step)
+  const order = { A: [], B: [] };
+  for (const s2 of d?.steps ?? []) for (const u of s2.units ?? []) { const k = u.key ?? u.name, o = (order[u.side] ??= []); if (!o.includes(k)) o.push(k); }
+  const accentOf = (u) => ACCENTS[Math.max(0, (order[u.side] ?? []).indexOf(u.key ?? u.name)) % ACCENTS.length];
   const units = (st?.units ?? []).map((u) => {
     const kw = kwSet(u.kw);
-    const models = u.models.map((m) => ({ x: m.x, y: m.y, rot: m.rot ?? 0, fp: m.fp, body: bodyOf(m.fp, kw) }));
+    // a character model: a leader attached to the unit, or every model of a CHARACTER unit with no leader in it
+    // (a Captain on his own). An attached unit has the leader's CHARACTER keyword: its bodyguard are not characters.
+    const attached = u.models.some(m => m.leader);
+    const charOf = (m) => (attached ? !!m.leader : kw.includes('CHARACTER'));
+    const models = u.models.map((m) => {
+      const character = charOf(m), body = bodyOf(m.fp, kw);
+      return { x: m.x, y: m.y, rot: m.rot ?? 0, fp: m.fp, label: m.label ?? null, character, body: character ? { ...body, h: body.h * 1.12 } : body };
+    });
     const cx = models.reduce((a, m) => a + m.x, 0) / Math.max(1, models.length), cy = models.reduce((a, m) => a + m.y, 0) / Math.max(1, models.length);
     const top = Math.max(0, ...models.map(m => m.body.h)) + BASE_H;
-    return { name: u.name, side: u.side, color: u.color, character: kw.includes('CHARACTER'), cx, cy, top, models };
+    return { key: u.key ?? null, name: u.name, side: u.side, color: u.color, accent: accentOf(u), attached, characters: models.filter(m => m.character).length, cx, cy, top, models };
   });
   return {
     board: { w: d?.w ?? 44, h: d?.h ?? 60 },

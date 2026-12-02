@@ -67,3 +67,33 @@ test('no layout, no plan: an empty board, no crash', () => {
   assert.equal(s.terrain.walls.length, 0);
   assert.deepEqual(s.board, { w: 44, h: 60 });
 });
+
+test('telling units apart: an accent per unit, characters per model', () => {
+  const r32 = round(32), r40 = round(40);
+  const unit = (side, key, name, kw, models) => ({ side, key, name, color: side === 'A' ? '#1f5fa8' : '#c8501e', kw, models });
+  const mk = (x, fp, extra = {}) => ({ x, y: 5, fp, rot: 0, label: extra.label ?? null, leader: !!extra.leader });
+  const boyz = unit('B', 'B:boyz', 'Warboss + Boyz', ['INFANTRY', 'CHARACTER', 'ORKS'], [
+    mk(1, r32, { label: 'Boyz' }), mk(2, r40, { label: 'Warboss', leader: true }), mk(3, r32, { label: 'Boyz' })]);
+  const beastboss = unit('B', 'B:bb', 'Beastboss', ['INFANTRY', 'CHARACTER'], [mk(6, r40, { label: 'Beastboss' })]);
+  const gh = unit('A', 'A:gh', 'Grey Hunters', ['INFANTRY'], [mk(10, r32), mk(11, r32)]);
+  const scouts = unit('A', 'A:sc', 'Scout Squad', ['INFANTRY'], [mk(14, r32), mk(15, r32)]);
+  const d = { w: 44, h: 60, zones: [], objectives: [], pieces: [], cur: 1,
+    steps: [{ name: 'Deploy', units: [gh, boyz] }, { name: 'Turn 1', units: [scouts, beastboss, boyz, gh] }] };
+  const s = S.sceneSpec(d);
+  const by = Object.fromEntries(s.units.map(u => [u.key, u]));
+  // accents: different for units of one army, the same unit keeps its accent from step to step
+  assert.notEqual(by['A:gh'].accent, by['A:sc'].accent);
+  assert.notEqual(by['B:boyz'].accent, by['B:bb'].accent);
+  assert.equal(by['A:gh'].accent, S.sceneSpec(d, 0).units.find(u => u.key === 'A:gh').accent);
+  assert.equal(by['A:gh'].accent, S.ACCENTS[0], 'Grey Hunters were first on the board');
+  for (const a of S.ACCENTS) assert.notEqual(a.toLowerCase(), S.CHAR_GOLD, 'no accent is the characters\' gold');
+  // characters: only the attached leader of Warboss + Boyz, every model of a lone CHARACTER unit, none in a squad
+  assert.deepEqual(by['B:boyz'].models.map(m => m.character), [false, true, false]);
+  assert.equal(by['B:boyz'].characters, 1);
+  assert.equal(by['B:boyz'].models[1].label, 'Warboss');
+  assert.equal(by['B:bb'].characters, 1);
+  assert.equal(by['A:gh'].characters, 0);
+  // a character stands a little taller than a bodyguard on the same base
+  const plain = S.bodyOf(r40, ['INFANTRY']).h;
+  assert.ok(Math.abs(by['B:boyz'].models[1].body.h - plain * 1.12) < 1e-9);
+});

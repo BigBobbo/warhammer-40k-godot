@@ -103,6 +103,26 @@ try {
   check('the Battlewagon is a vehicle hull', bw?.kinds.includes('hull'), JSON.stringify(bw));
   await page.screenshot({ path: join(SHOTS, 'calc_3d_01_oblique.png') });
 
+  // telling units apart: each unit of an army its own accent (rims, heads, the dot on its name); characters per model
+  for (const side of ['A', 'B']) {
+    const us = st.units.filter(u => u.side === side);
+    check(`army ${side}: every unit has an accent of its own (${us.length} units)`, new Set(us.map(u => u.accent)).size === us.length, us.map(u => `${u.name}=${u.accent}`).join(', '));
+  }
+  const wbz = st.units.find(u => /Warboss \+ Boyz/.test(u.name)), logan = st.units.find(u => /Logan Grimnar/.test(u.name)), gh = st.units.find(u => u.name === 'Grey Hunters');
+  check('Warboss + Boyz: only the Warboss is a character, not the Boyz', wbz?.characters === 1 && wbz.characterNames[0] === 'Warboss', JSON.stringify(wbz));
+  check('Logan Grimnar + Ancient + Terminators: the two leaders are the characters', logan?.characters === 2 && logan.characterNames.some(n => /Logan/.test(n)) && logan.characterNames.some(n => /Ancient/.test(n)), JSON.stringify(logan));
+  check('Grey Hunters: no characters', gh?.characters === 0);
+  check('from far away the characters\' own names are hidden', (await page.evaluate(() => window.__v3d.state.charLabels)) === 0);
+  // close up on the Space Wolves' deployment, where their units stand side by side
+  await page.evaluate(({ x, y }) => { const v = window.__v3d; v.controls.target.set(x, 0, y); v.camera.position.set(x + 9, 10, y + 13); v.controls.update(); }, { x: logan.cx, y: logan.cy });
+  await waitFrames(page, 4);
+  const near = await page.evaluate(() => window.__v3d.state.charLabels);
+  check('close up, the characters show their own names', near >= 2, `${near}`);
+  await page.screenshot({ path: join(SHOTS, 'calc_3d_06_units_apart.png') });
+  await page.evaluate(({ x, y }) => { const v = window.__v3d; v.controls.target.set(x, 0, y); v.camera.position.set(x - 8, 9, y - 10); v.controls.update(); }, { x: wbz.cx, y: wbz.cy });
+  await waitFrames(page, 4);
+  await page.screenshot({ path: join(SHOTS, 'calc_3d_07_warboss.png') });
+
   // close-up: turn and zoom on the Orks with the camera controls (a mouse drag turns the view)
   const cam0 = await page.evaluate(() => window.__v3d.camera.position.toArray());
   await page.mouse.move(640, 450); await page.mouse.down(); await page.mouse.move(820, 420, { steps: 8 }); await page.mouse.up();

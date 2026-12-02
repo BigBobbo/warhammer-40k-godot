@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.160.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc 3D Board: tell units and characters apart",
+      "changes": [
+        "3D Board: each unit of an army has a colour of its own on its bases' rims and its models' heads, with a matching dot on its name, so units side by side are easy to tell apart",
+        "Characters stand out: a gold base rim, a banner in their unit's colour and a slightly taller model; close up, a character in a unit shows its own name (e.g. Warboss in Warboss + Boyz)",
+        "Fix: the bodyguard of an attached character (e.g. the Boyz with a Warboss) no longer look like characters",
+        "Names sit right on top of the unit or model they name"
+      ]
+    },
+    {
       "version": "1.159.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: a first 3D view of the Board (preview)",

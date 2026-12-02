@@ -2225,7 +2225,7 @@ const view3dBtn = () => '<button class="chip board-3d-btn" data-action="board-3d
 function arData() {
   const l = currentLayout(), dep = l && DEPLOYMENTS[l.deployment], root = planRoot();
   const plans = boardPlans(), pv = plans[Math.min(root?.v ?? 0, plans.length - 1)];
-  const unitsOf = (st) => ['A', 'B'].flatMap(side => (st?.[side] ?? []).map(u => ({ side, name: u.name, color: C[side], kw: u.keywords ?? [], models: u.models.map(m => ({ x: u.x + m.dx, y: u.y + m.dy, fp: m.fp, rot: m.rot ?? 0 })) })));
+  const unitsOf = (st) => ['A', 'B'].flatMap(side => (st?.[side] ?? []).map(u => ({ side, name: u.name, color: C[side], key: u.key, kw: u.keywords ?? [], models: u.models.map(m => ({ x: u.x + m.dx, y: u.y + m.dy, fp: m.fp, rot: m.rot ?? 0, label: m.label ?? null, leader: !!m.leader })) })));
   return {
     w: BOARD.w, h: BOARD.h, layout: l?.id ?? null,
     zones: (dep?.zones ?? []).map(z => ({ poly: z.poly, color: C[zoneOf('A') === z.player ? 'A' : 'B'] })),

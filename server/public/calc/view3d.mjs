@@ -8,10 +8,10 @@
 // Scene units are board inches: x across the 44" edge, z down the 60" edge (the 2D board's y), y up.
 
 import { WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, HemisphereLight, DirectionalLight, Mesh, Group, MeshStandardMaterial, MeshBasicMaterial, Shape, ExtrudeGeometry, ShapeGeometry, CylinderGeometry, SphereGeometry, BoxGeometry, RingGeometry, PlaneGeometry, CanvasTexture, RepeatWrapping, SRGBColorSpace, DoubleSide, Sprite, SpriteMaterial, Vector3, BufferGeometry, LineBasicMaterial, LineLoop, PCFSoftShadowMap, OrbitControls } from '/js/vendor/three-calc.mjs';
-import { sceneSpec, specSummary, BASE_H, PLATE_H } from './scene3d.mjs';
+import { sceneSpec, specSummary, BASE_H, PLATE_H, CHAR_GOLD } from './scene3d.mjs';
 
 const log = (...a) => console.log('[3d]', ...a);
-const COL = { table: '#2b2621', mat: '#7d8a63', matEdge: '#3d3a33', plate: { dense: '#5a5448', light: '#6e6a58', exposed: '#77715f' }, wall: { dense: '#8f8a7e', light: '#a7a092' }, rubble: '#6d675b', obj: '#d9a521', base: '#26292d', gold: '#e2b34a' };
+const COL = { table: '#2b2621', mat: '#7d8a63', matEdge: '#3d3a33', plate: { dense: '#5a5448', light: '#6e6a58', exposed: '#77715f' }, wall: { dense: '#8f8a7e', light: '#a7a092' }, rubble: '#6d675b', obj: '#d9a521', base: '#26292d', gold: CHAR_GOLD };
 
 // ---- textures, drawn once on a canvas (no image files to fetch)
 function canvasTex(w, h, draw) {
@@ -171,69 +171,113 @@ function part(geo, material, sx, sy, sz, x, y, z) {
   m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
   return m;
 }
-/** One model: its base (real size and shape) and a stand-in body (scene3d.bodyOf). */
-function modelMesh(m, color, character) {
+/**
+ * One model: its base (real size and shape) with a rim in its unit's accent, and a stand-in body (scene3d.bodyOf)
+ * in the army's colour with a head in the accent. A character: a gold rim, a banner pole with a pennant in the
+ * accent (its body is already a little taller: scene3d).
+ */
+function modelMesh(m, color, accent) {
   const g = geoms(), grp = new Group();
-  const { fp, body } = m, dark = shade(color, 0.55).getStyle(), main = color;
+  const { fp, body } = m, dark = shade(color, 0.55).getStyle(), main = color, ch = m.character;
   const hx = fp.shape === 'round' ? fp.r : fp.shape === 'oval' ? fp.rx : fp.hw, hy = fp.shape === 'round' ? fp.r : fp.shape === 'oval' ? fp.ry : fp.hh;
-  const B = BASE_H, H = body.h;
-  if (fp.shape === 'rect') grp.add(part(g.box, mat(COL.base), hx * 2, B * 0.6, hy * 2, 0, B * 0.3, 0));
-  else grp.add(part(g.disc, mat(COL.base), hx, B, hy, 0, B / 2, 0));
-  const r = Math.min(hx, hy);
+  const B = BASE_H, H = body.h, r = Math.min(hx, hy);
+  const rim = ch ? COL.gold : accent, rw = ch ? 0.13 : 0.08;        // rim width, inches
+  if (fp.shape === 'rect') {
+    // a hull: a band of the accent round its foot
+    grp.add(part(g.box, mat(rim), hx * 2, B * 0.6, hy * 2, 0, B * 0.3, 0));
+    grp.add(part(g.box, mat(COL.base), hx * 2 - rw * 2, B * 0.62, hy * 2 - rw * 2, 0, B * 0.31, 0));
+  } else {
+    // the rim: the base in the accent, its top in base colour a little inside the edge
+    grp.add(part(g.disc, mat(rim), hx, B, hy, 0, B / 2, 0));
+    grp.add(part(g.disc, mat(COL.base), Math.max(0.05, hx - rw), B * 1.04, Math.max(0.05, hy - rw), 0, B * 0.52, 0));
+  }
+  let headTop = B + H;
   switch (body.kind) {
     case 'hull': {
       grp.add(part(g.box, mat(main), hx * 1.9, H * 0.62, hy * 1.85, 0, B + H * 0.31, 0));
       grp.add(part(g.box, mat(dark), hx * 1.95, H * 0.22, hy * 2.0, 0, B + H * 0.11, 0));         // tracks / skirts
-      grp.add(part(g.box, mat(main), Math.min(hx, hy) * 1.0, H * 0.32, Math.min(hx, hy) * 0.9, -hx * 0.1, B + H * 0.78, 0)); // turret
+      grp.add(part(g.box, mat(main), r * 1.0, H * 0.32, r * 0.9, -hx * 0.1, B + H * 0.78, 0));   // turret
+      grp.add(part(g.box, mat(accent), r * 0.6, 0.06, r * 0.55, -hx * 0.1, B + H * 0.94 + 0.03, 0)); // hatch, in the accent
       grp.add(part(g.box, mat(dark), hx * 1.0, 0.18, 0.18, hx * 0.55, B + H * 0.8, 0));          // gun, facing +x
       break;
     }
     case 'walker': case 'monster': {
-      const legH = H * (body.kind === 'walker' ? 0.45 : 0.35);
+      const legH = H * (body.kind === 'walker' ? 0.45 : 0.35), hr = r * 0.24;
       for (const s of [-1, 1]) grp.add(part(g.body, mat(dark), r * 0.22, legH, r * 0.22, 0, B + legH / 2, s * r * 0.35));
       grp.add(part(g.body, mat(main), r * 0.6, H * 0.45, r * 0.55, 0, B + legH + H * 0.22, 0));
-      grp.add(part(g.ball, mat(character ? COL.gold : dark), r * 0.24, r * 0.24, r * 0.24, r * 0.15, B + legH + H * 0.45 + r * 0.15, 0));
+      grp.add(part(g.ball, mat(accent), hr, hr, hr, r * 0.15, B + legH + H * 0.45 + hr * 0.6, 0));
+      headTop = B + legH + H * 0.45 + hr * 1.6;
       break;
     }
     case 'rider': {
+      const hr = hy * 0.2;
       grp.add(part(g.box, mat(dark), hx * 1.5, H * 0.35, hy * 0.75, 0, B + H * 0.3, 0));
       grp.add(part(g.body, mat(main), hy * 0.32, H * 0.45, hy * 0.32, -hx * 0.1, B + H * 0.7, 0));
-      grp.add(part(g.ball, mat(character ? COL.gold : main), hy * 0.2, hy * 0.2, hy * 0.2, -hx * 0.1, B + H * 0.92 + hy * 0.1, 0));
+      grp.add(part(g.ball, mat(accent), hr, hr, hr, -hx * 0.1, B + H * 0.92 + hr * 0.5, 0));
+      headTop = B + H * 0.92 + hr * 1.5;
       break;
     }
     default: {
       const bodyH = H * 0.72, head = Math.max(0.16, r * 0.3);
       grp.add(part(g.body, mat(main), r * 0.5, bodyH, r * 0.45, 0, B + bodyH / 2, 0));
-      grp.add(part(g.ball, mat(character ? COL.gold : dark), head, head, head, 0, B + bodyH + head * 0.85, 0));
+      grp.add(part(g.ball, mat(accent), head, head, head, 0, B + bodyH + head * 0.85, 0));
+      headTop = B + bodyH + head * 1.85;
     }
+  }
+  if (ch && body.kind !== 'hull') {
+    // a banner: a gold pole behind the model, a pennant in the unit's accent
+    const poleH = Math.max(H * 0.75, 1.0), px = -r * 0.55, top = headTop + poleH * 0.35;
+    grp.add(part(g.disc, mat(COL.gold), 0.045, top - B, 0.045, px, B + (top - B) / 2, 0));
+    grp.add(part(g.box, mat(accent), 0.04, Math.max(0.35, H * 0.22), Math.max(0.45, r * 0.7), px, top - Math.max(0.35, H * 0.22) / 2, Math.max(0.45, r * 0.7) / 2));
+    headTop = top;
   }
   grp.position.set(m.x, 0, m.y);
   grp.rotation.y = -(m.rot ?? 0) * Math.PI / 180;      // the 2D board turns clockwise with y down
+  grp.userData.top = headTop;
   return grp;
 }
-function labelSprite(text, color) {
-  const c = document.createElement('canvas'), g = c.getContext('2d'), fs = 40;
+/** A name over the board: dark pill, border in the army's colour, a dot in the unit's accent. small: a character's. */
+function labelSprite(text, color, accent, small = false) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), fs = small ? 34 : 40, dot = fs * 0.62;
   g.font = `700 ${fs}px system-ui, sans-serif`;
-  const w = Math.ceil(g.measureText(text).width) + 36, h = fs + 24;
+  const tw = Math.ceil(g.measureText(text).width), w = tw + 36 + (dot + 12), h = fs + 24;
   c.width = w; c.height = h;
   g.font = `700 ${fs}px system-ui, sans-serif`;
-  g.fillStyle = 'rgba(20,22,26,0.82)'; g.strokeStyle = color; g.lineWidth = 5;
+  g.fillStyle = 'rgba(20,22,26,0.85)'; g.strokeStyle = small ? COL.gold : color; g.lineWidth = 5;
   g.beginPath(); g.roundRect(3, 3, w - 6, h - 6, 14); g.fill(); g.stroke();
-  g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(text, 18, h / 2 + 2);
+  g.fillStyle = accent; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 2;
+  g.beginPath(); g.arc(18 + dot / 2, h / 2, dot / 2, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.fillStyle = small ? '#f6e3b0' : '#fff'; g.textBaseline = 'middle'; g.fillText(text, 18 + dot + 12, h / 2 + 2);
   const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace;
   // the same size on screen however near the camera is (sizeAttenuation off: scale is a share of the view height)
   const s = new Sprite(new SpriteMaterial({ map: t, depthTest: false, transparent: true, sizeAttenuation: false }));
-  const k = 0.021 / h; s.scale.set(w * k, h * k, 1); s.renderOrder = 10;
+  const k = (small ? 0.018 : 0.021) / h; s.scale.set(w * k, h * k, 1); s.renderOrder = small ? 9 : 10;
+  s.center.set(0.5, 0);   // anchored by its bottom edge: it sits on top of what it names, not over the model behind
   return s;
 }
+const CHAR_LABEL_NEAR = 26;   // a character's own name shows when the camera is closer than this (inches)
 function buildUnits(group, spec, labels) {
   let models = 0;
   for (const u of spec.units) {
-    for (const m of u.models) { group.add(modelMesh(m, u.color, u.character)); models++; }
+    for (const m of u.models) {
+      const mesh = modelMesh(m, u.color, u.accent);
+      group.add(mesh); models++;
+      // in a unit of more than one model, a character has its own name (shown close up, so the board stays readable)
+      if (labels && m.character && u.models.length > 1 && m.label) {
+        const s = labelSprite(m.label, u.color, u.accent, true);
+        s.position.set(m.x, mesh.userData.top + 0.1, m.y); s.userData.charLabel = m.label; s.visible = false; group.add(s);
+      }
+    }
     // (an attached unit's name can be long: cut, the full name is on the 2D board)
-    if (labels) { const s = labelSprite(u.name.length > 26 ? `${u.name.slice(0, 25).trim()}…` : u.name, u.color); s.position.set(u.cx, u.top + 0.9, u.cy); s.userData.label = u.name; group.add(s); }
+    if (labels) { const s = labelSprite(u.name.length > 26 ? `${u.name.slice(0, 25).trim()}…` : u.name, u.color, u.accent); s.position.set(u.cx, u.top + 0.6, u.cy); s.userData.label = u.name; group.add(s); }
   }
   return models;
+}
+/** Characters' names: on when the camera is near them. */
+function charLabelsNear(group, camera) {
+  let n = 0;
+  for (const o of group.children) if (o.userData.charLabel) { o.visible = o.position.distanceTo(camera.position) < CHAR_LABEL_NEAR; if (o.visible) n++; }
+  return n;
 }
 function clearGroup(group) {
   for (const o of [...group.children]) {
@@ -262,7 +306,7 @@ export function start3d(d) {
       <button class="chip" id="v3d-top" title="Look straight down">⬇ Top</button>
       <button class="chip" id="v3d-reset" title="Back to the first view">⟲ View</button>
     </div>
-    <div class="v3d-note">Drag to turn · pinch or scroll to zoom · two fingers or right-drag to pan. A view only: measure on the 2D board. Units are stand-in shapes on their real bases.</div>`;
+    <div class="v3d-note">Drag to turn · pinch or scroll to zoom · two fingers or right-drag to pan. Each unit has its own rim and head colour (the dot on its name); a gold rim and a banner mark a character. A view only: measure on the 2D board.</div>`;
   document.body.appendChild(host);
   document.body.classList.add('v3d-on');
   const canvas = host.querySelector('#v3d-canvas');
@@ -291,7 +335,7 @@ export function start3d(d) {
   // the first view: from my end of the table, far enough back for the whole board to fit (further on a tall phone screen)
   const home = () => { const k = Math.max(1, 0.95 / camera.aspect); camera.position.set(w / 2, 48 * k, h / 2 + 2 + 58 * k); controls.target.set(w / 2, 0, h / 2 + 2); controls.update(); };
 
-  const state = { labels: true, step: spec.step, frames: 0, models: 0 };
+  const state = { labels: true, step: spec.step, frames: 0, models: 0, charLabels: 0 };
   const drawUnits = () => {
     clearGroup(unitsGroup);
     state.models = buildUnits(unitsGroup, spec, state.labels);
@@ -308,7 +352,7 @@ export function start3d(d) {
   resize();
   const ro = new ResizeObserver(resize); ro.observe(host);
   home();
-  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); state.frames++; });
+  renderer.setAnimationLoop(() => { controls.update(); state.charLabels = charLabelsNear(unitsGroup, camera); renderer.render(scene, camera); state.frames++; });
 
   const goStep = (k) => {
     const n = Math.max(0, Math.min(spec.steps.length - 1, spec.step + k));
@@ -331,7 +375,7 @@ export function start3d(d) {
   open = { host, renderer, controls, ro, onKey, scene };
   // for tests and debugging: what is on screen
   globalThis.__v3d = {
-    get state() { return { ...state, step: spec.step, steps: spec.steps, units: spec.units.map(u => ({ name: u.name, side: u.side, models: u.models.length, kinds: [...new Set(u.models.map(m => m.body.kind))] })), walls: spec.terrain.walls.length, plates: spec.terrain.plates.length, objectives: spec.objectives.length, meshes: countMeshes(scene) }; },
+    get state() { return { ...state, step: spec.step, steps: spec.steps, units: spec.units.map(u => ({ name: u.name, side: u.side, cx: u.cx, cy: u.cy, accent: u.accent, characters: u.characters, characterNames: u.models.filter(m => m.character).map(m => m.label), models: u.models.length, kinds: [...new Set(u.models.map(m => m.body.kind))] })), walls: spec.terrain.walls.length, plates: spec.terrain.plates.length, objectives: spec.objectives.length, meshes: countMeshes(scene) }; },
     camera, controls,
   };
   log(`ready in ${Math.round(performance.now() - t0)} ms: ${state.models} models, ${countMeshes(scene)} meshes`);
