@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.161.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc 3D Board: sergeants marked, tap a unit to pick it out",
+      "changes": [
+        "3D Board: sergeants (Sergeant, Pack Leader, Nob, Kaptin...) have a silver crest and a silver ring inside their rim, and their own name when you zoom in",
+        "Tap a model or a name to pick out its unit: a glow round each of its bases, every other unit fades, and a panel names it with its characters (★) and sergeants (▲); tap empty table or ✕ to clear",
+        "New Find a unit list: picks a unit out and brings the camera round to it",
+        "The picked unit stays picked as you step through the plan's turns"
+      ]
+    },
+    {
       "version": "1.160.0",
       "date": "2026-12-02",
       "summary": "Combat Calc 3D Board: tell units and characters apart",

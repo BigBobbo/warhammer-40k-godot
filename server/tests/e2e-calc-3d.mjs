@@ -111,13 +111,16 @@ try {
   const wbz = st.units.find(u => /Warboss \+ Boyz/.test(u.name)), logan = st.units.find(u => /Logan Grimnar/.test(u.name)), gh = st.units.find(u => u.name === 'Grey Hunters');
   check('Warboss + Boyz: only the Warboss is a character, not the Boyz', wbz?.characters === 1 && wbz.characterNames[0] === 'Warboss', JSON.stringify(wbz));
   check('Logan Grimnar + Ancient + Terminators: the two leaders are the characters', logan?.characters === 2 && logan.characterNames.some(n => /Logan/.test(n)) && logan.characterNames.some(n => /Ancient/.test(n)), JSON.stringify(logan));
-  check('Grey Hunters: no characters', gh?.characters === 0);
+  check('Grey Hunters: no characters, the Pack Leader is their sergeant', gh?.characters === 0 && gh.sergeants === 1 && gh.sergeantNames[0] === 'Grey Hunter Pack Leader', JSON.stringify(gh));
+  check('Warboss + Boyz: the Boyz\' Nob is a sergeant (the Warboss a character)', wbz?.sergeants === 1 && wbz.sergeantNames[0] === 'Nob', JSON.stringify(wbz));
+  const sgtUnits = st.units.filter(u => u.sergeants > 0).map(u => u.name);
+  check('sergeants in every squad that has one (Scouts, Terminators, Outriders, Thunderwolves, Flash Gitz...)', ['Scout Squad (1)', 'Thunderwolf Cavalry (1)', 'Flash Gitz'].every(n => sgtUnits.includes(n)) && sgtUnits.some(n => /Terminator Assault Squad/.test(n)) && sgtUnits.some(n => /Outrider/.test(n)) && !sgtUnits.includes('Meganobz') && !sgtUnits.includes('Battlewagon'), sgtUnits.join(', '));
   check('from far away the characters\' own names are hidden', (await page.evaluate(() => window.__v3d.state.charLabels)) === 0);
   // close up on the Space Wolves' deployment, where their units stand side by side
   await page.evaluate(({ x, y }) => { const v = window.__v3d; v.controls.target.set(x, 0, y); v.camera.position.set(x + 9, 10, y + 13); v.controls.update(); }, { x: logan.cx, y: logan.cy });
   await waitFrames(page, 4);
-  const near = await page.evaluate(() => window.__v3d.state.charLabels);
-  check('close up, the characters show their own names', near >= 2, `${near}`);
+  const near = await page.evaluate(() => window.__v3d.state);
+  check('close up, the characters and sergeants show their own names', near.charLabels >= 2 && near.sgtLabels >= 1, JSON.stringify({ c: near.charLabels, s: near.sgtLabels }));
   await page.screenshot({ path: join(SHOTS, 'calc_3d_06_units_apart.png') });
   await page.evaluate(({ x, y }) => { const v = window.__v3d; v.controls.target.set(x, 0, y); v.camera.position.set(x - 8, 9, y - 10); v.controls.update(); }, { x: wbz.cx, y: wbz.cy });
   await waitFrames(page, 4);
@@ -137,6 +140,43 @@ try {
   await waitFrames(page, 4);
   await page.screenshot({ path: join(SHOTS, 'calc_3d_02_closeup.png') });
 
+  // --- pick out a unit: tap one of its models (from the top, names off so the tap lands on a model)
+  await page.click('#v3d-top'); await page.click('#v3d-labels'); await waitFrames(page, 4);
+  const at = await page.evaluate((k) => window.__v3d.screenOf(k), gh.key);
+  await page.mouse.click(at.x, at.y);
+  await waitFrames(page, 3);
+  const sel1 = await page.evaluate(() => window.__v3d.state.selected);
+  const panel1 = (await page.textContent('#v3d-sel')).replace(/\s+/g, ' ');
+  check('tapping a Grey Hunter picks out Grey Hunters: the panel names them and their Pack Leader', sel1 === gh.key && /Grey Hunters/.test(panel1) && /10 models/.test(panel1) && /Grey Hunter Pack Leader/.test(panel1) && (await page.inputValue('#v3d-find')) === gh.key, `${sel1} | ${panel1}`);
+  await page.screenshot({ path: join(SHOTS, 'calc_3d_08_tap_select_top.png') });
+  // a tap off the board clears it
+  await page.mouse.click(30, 400); await waitFrames(page, 2);
+  check('a tap on empty table clears the selection', (await page.evaluate(() => window.__v3d.state.selected)) === null && await page.isHidden('#v3d-sel'));
+  // a drag does not pick
+  await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 60, at.y + 10, { steps: 5 }); await page.mouse.up(); await waitFrames(page, 2);
+  check('a drag turns the camera without picking a unit', (await page.evaluate(() => window.__v3d.state.selected)) === null);
+  await page.click('#v3d-labels'); await waitFrames(page, 2);
+  // --- Find a unit: the list picks it out and brings the camera to it
+  await page.selectOption('#v3d-find', wbz.key);
+  await waitFrames(page, 4);
+  const sel2 = await page.evaluate(() => ({ s: window.__v3d.state.selected, t: window.__v3d.controls.target.toArray(), d: window.__v3d.camera.position.distanceTo(window.__v3d.controls.target) }));
+  const panel2 = (await page.textContent('#v3d-sel')).replace(/\s+/g, ' ');
+  check('Find a unit → Warboss + Boyz: picked out, the camera comes to it, the panel names the Warboss (★) and the Nob (▲)', sel2.s === wbz.key && Math.hypot(sel2.t[0] - wbz.cx, sel2.t[2] - wbz.cy) < 0.5 && sel2.d <= 24.5 && /★ Warboss/.test(panel2) && /▲ Nob/.test(panel2), JSON.stringify(sel2) + ' ' + panel2);
+  await page.screenshot({ path: join(SHOTS, 'calc_3d_09_find_warboss.png') });
+  await page.click('#v3d-prev'); await waitFrames(page, 2);
+  check('the selection stays on the Deploy step', (await page.evaluate(() => window.__v3d.state.selected)) === wbz.key);
+  await page.click('#v3d-next'); await waitFrames(page, 2);
+  // close up on a sergeant: the Boyz' Nob, in the open at the side of the mob (silver crest, silver ring inside its
+  // rim, its own name), next to the Warboss (gold rim, banner)
+  const wb2 = (await page.evaluate(() => window.__v3d.state)).units.find(u => u.key === wbz.key);
+  await page.selectOption('#v3d-find', wb2.key);
+  // (the camera over the mob, looking out at the Nob: the ruins round the mob are then behind the camera)
+  await page.evaluate(({ at: [x, y], c }) => { const v = window.__v3d, dx = c[0] - x, dy = c[1] - y, l = Math.hypot(dx, dy) || 1; v.controls.target.set(x, 0.6, y); v.camera.position.set(x + dx / l * 3.6, 3.4, y + dy / l * 3.6); v.controls.update(); }, { at: wb2.sergeantAt[0], c: [wb2.cx, wb2.cy] });
+  await waitFrames(page, 4);
+  check('close up on the Nob: its own name is on', (await page.evaluate(() => window.__v3d.state)).sgtLabels >= 1);
+  await page.screenshot({ path: join(SHOTS, 'calc_3d_10_sergeant_closeup.png') });
+  await page.click('#v3d-sel-clear'); await waitFrames(page, 2);
+  check('✕ on the panel clears the selection', (await page.evaluate(() => window.__v3d.state.selected)) === null && await page.isHidden('#v3d-sel') && (await page.inputValue('#v3d-find')) === '');
   await page.click('#v3d-top');
   await waitFrames(page, 4);
   const top = await page.evaluate(() => window.__v3d.camera.position.toArray());

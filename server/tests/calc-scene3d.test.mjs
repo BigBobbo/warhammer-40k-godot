@@ -93,6 +93,14 @@ test('telling units apart: an accent per unit, characters per model', () => {
   assert.equal(by['B:boyz'].models[1].label, 'Warboss');
   assert.equal(by['B:bb'].characters, 1);
   assert.equal(by['A:gh'].characters, 0);
+  // sergeants: marked by boardview (sgt), never a character; their own name
+  const d2 = { ...d, steps: [{ name: 'Deploy', units: [{ ...gh, models: [{ ...mk(10, r32, { label: 'Grey Hunters' }), sgt: 'Grey Hunter Pack Leader' }, mk(11, r32, { label: 'Grey Hunters' })] },
+    { ...boyz, models: [{ ...mk(1, r32, { label: 'Boyz' }), sgt: 'Nob' }, { ...mk(2, r40, { label: 'Warboss', leader: true }), sgt: 'ignored' }, mk(3, r32, { label: 'Boyz' })] }] }], cur: 0 };
+  const s2 = Object.fromEntries(S.sceneSpec(d2).units.map(u => [u.key, u]));
+  assert.deepEqual(s2['A:gh'].models.map(m => m.sergeant), ['Grey Hunter Pack Leader', null]);
+  assert.equal(s2['A:gh'].models[0].label, 'Grey Hunter Pack Leader');
+  assert.equal(s2['A:gh'].sergeants, 1);
+  assert.deepEqual(s2['B:boyz'].models.map(m => [m.character, m.sergeant]), [[false, 'Nob'], [true, null], [false, null]]);
   // a character stands a little taller than a bodyguard on the same base
   const plain = S.bodyOf(r40, ['INFANTRY']).h;
   assert.ok(Math.abs(by['B:boyz'].models[1].body.h - plain * 1.12) < 1e-9);

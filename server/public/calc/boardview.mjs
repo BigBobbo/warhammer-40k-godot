@@ -10,7 +10,7 @@ import {
   BOARD, DEPLOYMENTS, OBJECTIVE_RANGE, ENGAGEMENT_RANGE,
   footprint, formation, coherentFormation, coherency, COHERENCY, rotateFormation, unitGap, edgeRadius, layoutsFor, missionsFor, dispositionName, DISPOSITIONS, inPoly, layoutLetter,
 } from './board.mjs';
-import { boardUnit, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel } from './adapter.mjs';
+import { boardUnit, sergeantsOf, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel } from './adapter.mjs';
 import { advisePayload, payloadSize, promptText, tidyAnswer, parsePlan, resolveActions } from './advise.mjs';
 import { SECONDARIES, PRIMARIES } from './missions-11e.mjs';
 import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
@@ -2225,7 +2225,28 @@ const view3dBtn = () => '<button class="chip board-3d-btn" data-action="board-3d
 function arData() {
   const l = currentLayout(), dep = l && DEPLOYMENTS[l.deployment], root = planRoot();
   const plans = boardPlans(), pv = plans[Math.min(root?.v ?? 0, plans.length - 1)];
-  const unitsOf = (st) => ['A', 'B'].flatMap(side => (st?.[side] ?? []).map(u => ({ side, name: u.name, color: C[side], key: u.key, kw: u.keywords ?? [], models: u.models.map(m => ({ x: u.x + m.dx, y: u.y + m.dy, fp: m.fp, rot: m.rot ?? 0, label: m.label ?? null, leader: !!m.leader })) })));
+  // sergeants (3D): the first models of each datasheet in the formation, as many as its composition has (looked up
+  // here, when the 3D view or AR opens: not in boardUnit, which the Board and the live table run all the time)
+  const sgtMarks = (key, models) => {
+    const [side, k] = String(key).split(':');
+    const cu = ctx.state.armies[side]?.units.find(x => x.key === k);
+    const marks = models.map(() => null), seen = new Map();
+    for (const mem of (cu?.members ?? []).filter(m => m.role !== 'leader').map(m => ({ label: m.dcUnit.name, sgts: sergeantsOf(m.dcUnit, m.ru.model_count ?? 1) }))) {
+      const names = mem.sgts.flatMap(sg => Array(sg.n).fill(sg.name));
+      if (!names.length) continue;
+      models.forEach((m, i) => {
+        if (m.leader || m.label !== mem.label) return;
+        const k = seen.get(mem.label) ?? 0;
+        if (k < names.length) marks[i] = names[k];
+        seen.set(mem.label, k + 1);
+      });
+    }
+    return marks;
+  };
+  const unitsOf = (st) => ['A', 'B'].flatMap(side => (st?.[side] ?? []).map((u) => {
+    const sg = sgtMarks(u.key, u.models);
+    return { side, name: u.name, color: C[side], key: u.key, kw: u.keywords ?? [], models: u.models.map((m, i) => ({ x: u.x + m.dx, y: u.y + m.dy, fp: m.fp, rot: m.rot ?? 0, label: m.label ?? null, leader: !!m.leader, ...(sg[i] ? { sgt: sg[i] } : {}) })) };
+  }));
   return {
     w: BOARD.w, h: BOARD.h, layout: l?.id ?? null,
     zones: (dep?.zones ?? []).map(z => ({ poly: z.poly, color: C[zoneOf('A') === z.player ? 'A' : 'B'] })),

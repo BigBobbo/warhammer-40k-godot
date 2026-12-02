@@ -11,7 +11,8 @@
 //
 // Telling units apart: each unit has an accent colour (ACCENTS) on its bases' rims and its models' heads. A character
 // model (an attached leader, or a CHARACTER unit on its own) is a little taller, has a gold rim and a banner in its
-// unit's accent, and its own name when the camera is close.
+// unit's accent, and its own name when the camera is close. A sergeant (Sergeant, Pack Leader, Nob...): a silver crest
+// on its head, a silver ring inside its rim and its own name close up.
 
 export const BASE_H = 0.12;        // base thickness, inches (about 3mm)
 export const PLATE_H = 0.15;       // a terrain area's footprint plate
@@ -22,6 +23,7 @@ export const OBJ_R = 20 / 25.4;    // objective marker: 40mm across
 // near-gold here: gold marks characters. After 10 units of one army the accents come round again.
 export const ACCENTS = ['#ffffff', '#2ec4b6', '#ff5fa2', '#a3e635', '#a78bfa', '#22d3ee', '#ef4444', '#d6b98c', '#94a3b8', '#8b5a2b'];
 export const CHAR_GOLD = '#e2b34a';
+export const SGT_SILVER = '#d9dee5';
 
 const has = (kw, ...names) => names.some(n => kw.includes(n));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -107,11 +109,13 @@ export function sceneSpec(d, step = d?.cur ?? 0) {
     const charOf = (m) => (attached ? !!m.leader : kw.includes('CHARACTER'));
     const models = u.models.map((m) => {
       const character = charOf(m), body = bodyOf(m.fp, kw);
-      return { x: m.x, y: m.y, rot: m.rot ?? 0, fp: m.fp, label: m.label ?? null, character, body: character ? { ...body, h: body.h * 1.12 } : body };
+      // a sergeant (Sergeant, Pack Leader, Nob...: boardview marks them from the unit composition); its own name
+      const sergeant = !character && m.sgt ? String(m.sgt) : null;
+      return { x: m.x, y: m.y, rot: m.rot ?? 0, fp: m.fp, label: sergeant ?? m.label ?? null, character, sergeant, body: character ? { ...body, h: body.h * 1.12 } : body };
     });
     const cx = models.reduce((a, m) => a + m.x, 0) / Math.max(1, models.length), cy = models.reduce((a, m) => a + m.y, 0) / Math.max(1, models.length);
     const top = Math.max(0, ...models.map(m => m.body.h)) + BASE_H;
-    return { key: u.key ?? null, name: u.name, side: u.side, color: u.color, accent: accentOf(u), attached, characters: models.filter(m => m.character).length, cx, cy, top, models };
+    return { key: u.key ?? null, name: u.name, side: u.side, color: u.color, accent: accentOf(u), attached, characters: models.filter(m => m.character).length, sergeants: models.filter(m => m.sergeant).length, cx, cy, top, models };
   });
   return {
     board: { w: d?.w ?? 44, h: d?.h ?? 60 },

@@ -725,3 +725,12 @@ body.v3d-on { overflow: hidden; }
 /* the 🧊 3D button on the map's corner */
 #board-host { position: relative; }
 .board-3d-btn { position: absolute; top: 8px; right: 8px; z-index: 2; min-height: 32px; padding: 4px 10px; background: rgba(255,255,255,0.92); box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+/* 3D Board: find a unit, the picked unit's panel */
+.v3d-find { max-width: 11em; min-height: 36px; border-radius: 18px; padding: 4px 10px; background: rgba(30,33,38,0.9); color: #f2f2f2; border: 1px solid #555; font: inherit; font-size: 14px; }
+.v3d-sel { position: absolute; left: 8px; right: 8px; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 40px); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 10px; border-radius: 12px; background: rgba(20,22,26,0.88); color: #fff; border: 1px solid #fff7c2; max-width: 640px; }
+.v3d-sel[hidden] { display: none; }
+.v3d-sel .v3d-sub { color: #cfd3d8; font-size: 13px; flex: 1 1 auto; }
+.v3d-sel .chip { margin-left: auto; background: rgba(30,33,38,0.9); color: #f2f2f2; border-color: #555; }
+.v3d-dot { width: 14px; height: 14px; border-radius: 50%; border: 3px solid; flex: none; }
+.v3d-char { color: #f6e3b0; }
+.v3d-sgt { color: #d9dee5; }
