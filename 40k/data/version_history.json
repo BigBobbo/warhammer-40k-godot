@@ -2,6 +2,43 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.168.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the live table is part of Play, next to the score",
+      "changes": [
+        "Play has two panes: 📋 Score (the tracker) and 🗺 Table (the live table on the map). Switch with the buttons at the top of Play",
+        "Play opens the pane you left it on, also after a reload",
+        "Deploy is for your plans: 🔴 Live table → Play there opens Play › Table, and 📐 Plans (Deploy) on the table goes back",
+        "The live table is no longer one of the plan chips on Deploy",
+        "Table mode (tracker only) keeps Play to the score, as before"
+      ]
+    },
+    {
+      "version": "1.167.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: the top bar follows a game step by step; Intel and Attack are tools you open over any step",
+      "changes": [
+        "The top bar is now the steps of a game, left to right: Game, Armies, Set-up, Deploy, Forecast, Play",
+        "Set-up has the set-up checklist and the secondary Cards; Deploy is the board; Forecast and Play were tabs inside Mission",
+        "🔍 Intel and 🎯 Attack are buttons at the top that open over the step you are on; ✕ Back takes you to where you were",
+        "Armies ends with Next: Set-up; the Game step's Next goes to Set-up, or to Play when a game is under way",
+        "On a phone the steps get a row of their own, under the Intel and Attack buttons"
+      ]
+    },
+    {
+      "version": "1.166.0",
+      "date": "2026-12-02",
+      "summary": "Combat Calc: a Game step first (saved games, new game), and the forecast on a Mission tab of its own",
+      "changes": [
+        "New Game tab, first in the bar: the game that is loaded, with its name, a Save button and a Next button to the step to do next",
+        "Start a new game: saves the game that is loaded first, then clears both lists, the board plans and the tracker. Give the new game a name if you like",
+        "Saved games, your statistics and Backup now live on the Game tab (they were at the bottom of Armies). With nothing loaded and saved games to pick from, the app opens there",
+        "Mission now goes Set-up, Cards, Forecast, Play. Set-up is the checklist, who you are and who goes first; Forecast has the win odds, the objective plan, what changes the result, your plans compared and the assumptions",
+        "A game you load no longer says its changes are not saved before you have changed anything",
+        "All six tabs fit on a phone screen"
+      ]
+    },
+    {
       "version": "1.165.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: doctrines, stratagem combinations and a tidier Rules & stratagems panel on the Board",

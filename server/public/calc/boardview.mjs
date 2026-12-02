@@ -50,7 +50,7 @@ export function initBoard(c) {
   TABLET_Q?.addEventListener?.('change', () => { console.log(`[board] layout: ${triMode() ? 'three columns' : 'phone'}`); ctx.rerender?.(); });
   // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, on the Board (a tablet with a keyboard)
   if (typeof window !== 'undefined') window.addEventListener('keydown', (ev) => {
-    if (ctx.state.view !== 'board' || !(ev.ctrlKey || ev.metaKey) || ev.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+    if ((ctx.state.view !== 'board' && ctx.state.view !== 'table') || !(ev.ctrlKey || ev.metaKey) || ev.target?.closest?.('input, textarea, select, [contenteditable]')) return;
     const k = ev.key.toLowerCase();
     const redo = (k === 'z' && ev.shiftKey) || k === 'y';
     if (k !== 'z' && k !== 'y') return;
@@ -275,6 +275,8 @@ function planKey() {
 
 // Plans for this layout + lists: several variants (e.g. "Main", "Aggressive"),
 // each a list of steps (Deploy, Turn 1, ...).
+/** The board plan for this layout and these lists, created if it is not there yet (a saved game keeps it). */
+export function boardEnsurePlan() { const k = planKey(); if (k && !boardState().plans[k]) planRoot(); }
 function planRoot() {
   const b = boardState();
   const k = planKey();
@@ -447,6 +449,24 @@ const afterScout = (tokens) => { for (const pos of Object.values(tokens)) if (po
 /** Is the live position confirmed for the turn the tracker is on? */
 function liveFresh(lv, g = gameNow()) { return !!lv?.stamp && lv.stamp.round === g.round && lv.stamp.turn === g.turn; }
 
+/**
+ * Play › Table shows the live table, Deploy shows the plans: make the board show the one asked for (on: the live
+ * table, made from the plan on screen the first time; off: back to the plan that was on screen before it).
+ */
+/** Is the live table on screen (rather than a plan)? */
+export const boardIsLive = () => !!livePlan();
+export function boardShowLive(on) {
+  const root = planRoot();
+  if (!root) return false;
+  const b = boardState(), lv = livePlan();
+  if (on && !lv) { if (!openLive()) return false; }
+  else if (!on && lv) root.v = Math.min(lv.back ?? 0, root.variants.length - 1);
+  else return true;
+  b.sel = b.sel2 = null; b.modelsOf = null;
+  console.log(`[board] ${on ? 'Play › Table: the live table' : 'Deploy: the plans'} on screen`);
+  persistBoard();
+  return true;
+}
 /** Show the live table; the first time it is made from the plan on screen (the table as that plan had it at the start of this battle round). */
 function openLive() {
   const root = planRoot();
@@ -600,7 +620,7 @@ function liveBarHtml() {
   const head = g.over ? 'the battle is over' : `Round <b>${g.round}</b> · <b style="color:var(--side-${g.turn.toLowerCase()}-ink)">${who(g.turn)}</b>'s turn${phase ? ` · ${phase}` : ''}`;
   return `<div class="card live-bar ${fresh ? 'fresh' : 'stale'}" id="board-live-bar" data-fresh="${fresh ? 1 : 0}" data-round="${g.round}" data-turn="${g.turn}">
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
-      <span class="grow small"><b>🔴 Live table</b> · ${head}${g.started ? '' : ' <span class="muted">(no game on the tracker yet: Mission → Play)</span>'}</span>
+      <span class="grow small"><b>🔴 Live table</b> · ${head}${g.started ? '' : ' <span class="muted">(no game on the tracker yet: Play)</span>'}</span>
       ${onNow ? `<button class="btn ${fresh ? 'ghost' : 'primary'}" data-action="board-live-confirm" id="board-live-confirm">${fresh ? '✓ Positions current' : '✓ Positions are current'}</button>`
     : `<button class="btn primary" data-action="board-step" data-i="${nowIdx}" id="board-live-now">Go to now</button>`}
     </div>
@@ -979,7 +999,7 @@ function nextTurnData(compute = true) {
   const theirTurnsLeft = Math.max(0, first === me ? 5 - myRound + 1 : 5 - myRound);
   const pick = (list, X) => list?.find(z => z.player === zoneOf(X))?.poly ?? null;
   const geo = { zones: { A: pick(dep?.zones, 'A'), B: pick(dep?.zones, 'B') }, territories: { A: pick(dep?.territories, 'A'), B: pick(dep?.territories, 'B') }, pieces: l.pieces, objectives: l.objectives };
-  // the objectives by whose side they are on, named as on the Mission tab
+  // the objectives by whose side they are on, named as on Forecast
   const sides = new Map(objectiveSides(l, dep, zoneOf('A')).map(o => [o.id, o]));
   const objs = l.objectives.map(o => { const sd = sides.get(o.id) ?? {}; return { ...o, cls: sd.cls, side: sd.side, label: sd.cls === 'home' ? (sd.side === me ? 'Your home' : 'Their home') : sd.cls === 'central' ? 'Centre' : sd.side === me ? 'Your side' : 'Their side' }; });
   const seen = {};
@@ -1511,7 +1531,7 @@ function myTurnHtml(d) {
   const sgn = (n, d = 0) => `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(d)}`;
   const movesLine = mv.state === 'pending' ? `<div class="small muted" id="board-my-moves" data-state="pending">⏳ Weighing ${mv.n} move${mv.n === 1 ? '' : 's'} with the forecast…</div>`
     : mv.state !== 'done' ? ''
-      : mv.kept.moves.length ? `<div class="small" id="board-my-moves" data-state="done" data-kept="${mv.kept.moves.length}" data-win="${mv.kept.win.toFixed(3)}" data-base="${mv.base.win.toFixed(3)}">📈 Forecast: with ${mv.kept.moves.length === 1 ? 'this move' : `these ${mv.kept.moves.length} moves`} you win <b>${pct(mv.kept.win)}</b> of games instead of ${pct(mv.base.win)} (<b>${sgn(mv.kept.vp - mv.base.vp)} VP</b> of margin). The table as it stands counts for this battle round and the next${mv.reply ? ', with the other player’s likely reply to each move played in' : ''}; later rounds are forecast as on the Mission tab.</div>`
+      : mv.kept.moves.length ? `<div class="small" id="board-my-moves" data-state="done" data-kept="${mv.kept.moves.length}" data-win="${mv.kept.win.toFixed(3)}" data-base="${mv.base.win.toFixed(3)}">📈 Forecast: with ${mv.kept.moves.length === 1 ? 'this move' : `these ${mv.kept.moves.length} moves`} you win <b>${pct(mv.kept.win)}</b> of games instead of ${pct(mv.base.win)} (<b>${sgn(mv.kept.vp - mv.base.vp)} VP</b> of margin). The table as it stands counts for this battle round and the next${mv.reply ? ', with the other player’s likely reply to each move played in' : ''}; later rounds are forecast as on Forecast.</div>`
         : `<div class="small muted" id="board-my-moves" data-state="done" data-kept="0">📈 Forecast: none of the ${mv.n} move${mv.n === 1 ? '' : 's'} tried beats standing still by ${MOVE_MIN_VP} VP or more${mv.reply ? ', once the other player has replied' : ''} (you win ${pct(mv.base?.win ?? 0)} as it stands).</div>`;
   // units the forecast moves come first
   const ordered = [...m.units].sort((x, y) => (keptOf.get(y.key)?.addVp ?? -1) - (keptOf.get(x.key)?.addVp ?? -1));
@@ -1543,7 +1563,7 @@ function myTurnHtml(d) {
       ${k.why.length ? `<div class="tiny" data-why="${k.why.length}">Worth more than its points: ${esc(k.why.join('; '))}</div>` : ''}
       ${!k.isHalf && k.shockFail > 0 && k.half - k.p >= 0.15 ? `<div class="tiny muted" data-half="${k.half.toFixed(3)}">${pct(k.half)} it is left at half-strength or less: a battle-shock roll on ${k.ld}+ in their Command phase (fails ${pct(k.shockFail)}: no OC)</div>` : ''}</div>`).join('');
   const warnHtml = m.warnings.length ? `<div class="lab tiny muted" style="margin-top:10px">They can answer with${d.g.started ? ` · they have ${d.g.cp?.[d.opp] ?? 0} CP` : ''}</div><div id="board-my-warnings">${m.warnings.map(w => `<div class="tiny" data-warn="${w.kind}">• ${esc(w.text)}</div>`).join('')}</div>` : '';
-  const cardsHtml = !d.myHand.length ? `<div class="small muted" id="board-my-nocards">No cards in your hand on the tracker (Mission → Play).</div>` : cardRows(m.cards, 'At the end of their turn, as the table stands:', true);
+  const cardsHtml = !d.myHand.length ? `<div class="small muted" id="board-my-nocards">No cards in your hand on the tracker (Play).</div>` : cardRows(m.cards, 'At the end of their turn, as the table stands:', true);
   return `<div class="card" id="board-my" data-state="ready" data-vp="${m.vp}" data-moves="${mv.state}">${head}
     ${movesLine}
     ${playOutHtml(d)}
@@ -1553,7 +1573,7 @@ function myTurnHtml(d) {
     ${warnHtml}
     <div class="lab tiny muted" style="margin-top:10px">Your cards${d.myHand.length && m.vp ? ` · <b style="color:#2e9e5b">${m.vp} VP by moving alone</b>` : ''}</div><div id="board-my-cards">${cardsHtml}</div>
     ${adviceHtml()}
-    <div class="tiny muted" style="margin-top:8px" id="board-my-how">A suggestion per unit, not a plan checked move by move. Moves (→ with VP): each move onto an objective in reach, and a pull back for a unit at risk, is played out to the end of the game by the mission forecast (1,500 games each; the positions on the table count for the battle round in progress and the one after it, the rounds after that are forecast as on the Mission tab) and kept if it beats standing still by ${MOVE_MIN_VP} VP of margin or more, alone and on top of the other moves. Also weighed: the least exposed place for a unit at risk (↔, staying on its objective) and the place a card of yours is scored from (★). Each unit gets one action: where it goes first (keep an objective with the OC it needs, take one, ＋ add OC where they can take one from you next turn, ⛨ shut their reserves out, ⤓ arrive), then its target from where that leaves it. A unit on an objective shoots from it and only charges what stands next to it; a unit locked in combat can only Fall Back to move, and then does not shoot or charge; a unit doing an action does neither. Targets: worth in victory points - what the unit holds, what it can take from you or score for them next turn (their cards), your own cards, and its points for the turns of theirs still to come (none in the last turn). Shooting counts the weapons that reach, cover, and a line of sight after the move (straight moves: check it on the table). A vehicle, monster, bike or cavalry unit goes round dense terrain; climbing is not counted. Stratagems are not in the odds: where one of yours adds to an attack it is named under the target.</div>
+    <div class="tiny muted" style="margin-top:8px" id="board-my-how">A suggestion per unit, not a plan checked move by move. Moves (→ with VP): each move onto an objective in reach, and a pull back for a unit at risk, is played out to the end of the game by the mission forecast (1,500 games each; the positions on the table count for the battle round in progress and the one after it, the rounds after that are forecast as on Forecast) and kept if it beats standing still by ${MOVE_MIN_VP} VP of margin or more, alone and on top of the other moves. Also weighed: the least exposed place for a unit at risk (↔, staying on its objective) and the place a card of yours is scored from (★). Each unit gets one action: where it goes first (keep an objective with the OC it needs, take one, ＋ add OC where they can take one from you next turn, ⛨ shut their reserves out, ⤓ arrive), then its target from where that leaves it. A unit on an objective shoots from it and only charges what stands next to it; a unit locked in combat can only Fall Back to move, and then does not shoot or charge; a unit doing an action does neither. Targets: worth in victory points - what the unit holds, what it can take from you or score for them next turn (their cards), your own cards, and its points for the turns of theirs still to come (none in the last turn). Shooting counts the weapons that reach, cover, and a line of sight after the move (straight moves: check it on the table). A vehicle, monster, bike or cavalry unit goes round dense terrain; climbing is not counted. Stratagems are not in the odds: where one of yours adds to an attack it is named under the target.</div>
   </div>`;
 }
 let nextTimer = null;
@@ -1631,7 +1651,7 @@ function theirTurnHtml() {
       ${hold.length && o.verdict !== 'theirs' ? `<div class="tiny muted">Held by ${hold.slice(0, 3).map(h => `${esc(shortName(h.name))}${h.risk >= 0.05 ? ` <span style="color:var(--warn-ink)">(${pct(h.risk)} destroyed)</span>` : ''}`).join(' · ')}</div>` : ''}</div>`;
   }).join('');
   // --- their cards
-  const cardsHtml = !d.hand.length ? `<div class="small muted" id="board-next-nocards">No cards in ${esc(d.opp)}'s hand on the tracker (Mission → Play: draw their cards there to see which they can score).</div>`
+  const cardsHtml = !d.hand.length ? `<div class="small muted" id="board-next-nocards">No cards in ${esc(d.opp)}'s hand on the tracker (Play: draw their cards there to see which they can score).</div>`
     : cardRows(r.cards, 'At the end of your turn, as the table stands:');
   const notes = [
     d.reserves.length ? `In reserves ⤓: ${esc(d.reserves.slice(0, 4).map(shortName).join(', '))}${d.reserves.length > 4 ? ` and ${d.reserves.length - 4} more` : ''}. ${d.counted ? `Counted for battle round ${d.theirRound}: set up more than 8" from your units (without Deep Strike: within 6" of a battlefield edge), then their guns and a charge on a 9+.` : d.theirRound < 2 ? 'Not counted: reserves cannot arrive before battle round 2.' : 'Not counted: a unit still in reserves after battle round 3 is destroyed.'} A unit that is not in this game at all: tap ⤓ next to it in the army list.` : '',
@@ -1743,7 +1763,7 @@ function treeHtml() {
       <button class="btn ghost" style="margin-top:4px" data-action="board-branch-add">＋ Another option</button></div>`;
   };
   return `<div class="card" id="board-tree" style="margin-top:8px"><div class="title">Branches of “${esc(vs[ri].name)}”</div>
-    <div class="tiny muted" style="margin:2px 0 6px">◉ is on the board: <b>${esc(choiceLabel(vs, root.v))}</b>. Turns before a split are shared by every branch. Tap “${'Happened'}” or “Chosen” when you know; Mission → Plan compares the branches.</div>
+    <div class="tiny muted" style="margin:2px 0 6px">◉ is on the board: <b>${esc(choiceLabel(vs, root.v))}</b>. Turns before a split are shared by every branch. Tap “${'Happened'}” or “Chosen” when you know; Forecast compares the branches.</div>
     ${node(tree)}</div>`;
 }
 
@@ -2793,7 +2813,8 @@ function stepsRowHtml() {
         ${p?.live ? '' : `<button class="chip" data-action="board-step-add">＋ Next turn</button>
         <button class="chip" data-action="board-branch" id="board-branch" title="Split the plan after this turn: your decision, or a chance outcome">⑂ Branch here</button>
         ${cutInfo() ? `<button class="chip" data-action="board-plan-cut" id="board-plan-cut" title="Off plan from here: drop every planned turn after this one, so the next turn starts from where your units are now">✂ Drop later turns</button>` : ''}`}
-        <button class="chip ${p?.live ? 'on' : ''}" data-action="board-live" id="board-live" aria-pressed="${!!p?.live}" title="The table as it is now, following the round and turn of the game on the tracker">🔴 Live table</button>
+        ${ctx.state.view === 'table' ? '<button class="chip" data-action="board-live" id="board-live" aria-pressed="true" title="Back to your plans on Deploy">📐 Plans (Deploy)</button>'
+          : '<button class="chip" data-action="board-live" id="board-live" aria-pressed="false" title="The table as it is now, following the round and turn of the game on the tracker: Play › Table">🔴 Live table → Play</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
         <span class="grow"></span>
@@ -2891,7 +2912,7 @@ export function boardView() {
     <section class="section">
       <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center" id="board-danger-bar">${dangerBar()}</div>
       <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" id="board-arrive-bar">${arriveBar()}</div>
-      ${planToolsHtml()}
+      ${ctx.state.view === 'table' ? '' : planToolsHtml()}
     </section>
   </div></div>`;
 }
@@ -2929,7 +2950,7 @@ function triView() {
       <div id="board-next-host">${nextTurnHtml()}</div>
       <div id="board-warnings-host">${stepWarningsHtml()}</div>
       ${onDeploy && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
-      <section class="section">${triBelowMap(onDeploy)}${planToolsHtml()}</section>
+      <section class="section">${triBelowMap(onDeploy)}${ctx.state.view === 'table' ? '' : planToolsHtml()}</section>
     </div>
     <aside class="tri-r tri-army" id="board-army-${opp}" data-side="${opp}" style="--side-ink:${sideInk(opp)}"><div id="board-army-${opp}-in">${armyColInner(opp)}</div></aside>
   </div>`;
@@ -3039,7 +3060,7 @@ function planToolsHtml() {
   const st = ctx.state, b = boardState(), esc = ctx.esc;
   return `      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" id="board-variants">
         <span class="lab tiny muted">Plan</span>
-        ${planRoot() ? planRoot().variants.map((vv, i) => (vv.parent != null ? '' : `<button class="chip ${i === rootOf(planRoot().variants, planRoot().v) ? 'on' : ''}" data-action="board-plan-pick" data-i="${i}">${esc(vv.name)}</button>`)).join('') : ''}
+        ${planRoot() ? planRoot().variants.map((vv, i) => (vv.parent != null || vv.live ? '' : `<button class="chip ${i === rootOf(planRoot().variants, planRoot().v) ? 'on' : ''}" data-action="board-plan-pick" data-i="${i}">${esc(vv.name)}</button>`)).join('') : ''}
         <button class="chip" data-action="board-plan-copy">＋ Copy plan</button>
         ${plan()?.drill ? '' : ctx.chip('board-drill-ask', !!b.drillAsk, '🎯 Drop drill', 'id="board-drill-ask" title="Practise the deployment: set up one unit at a time, alternating"')}
         ${planRoot() && !planRoot().variants.some(vv => vv.when) ? '<button class="chip" data-action="board-plan-split" id="board-plan-split">⇄ Going first / second</button>' : ''}

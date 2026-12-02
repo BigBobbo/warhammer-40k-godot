@@ -143,6 +143,8 @@ function defaultPlan(objs) {
   return p;
 }
 
+/** The objective plan for the layout on the board, created with its defaults if it is not there yet (a saved game keeps it). */
+export function missionEnsurePlan() { plan(); }
 function plan() {
   const m = ms();
   const l = boardContext().layout;
@@ -670,20 +672,23 @@ function refresh() {
 // ---------------------------------------------------------------------------
 // Views
 
-const TABS = [['plan', 'Plan'], ['cards', 'Cards'], ['play', 'Play']];
+// the steps before and during the battle, in order: set it up, pick secondaries, weigh the game, play it
+const TABS = [['plan', 'Set-up'], ['cards', 'Cards'], ['forecast', 'Forecast'], ['play', 'Play']];
 // collapsible panels keep their state while the page re-draws (app.js records the toggles)
 const isOpen = (k, dflt = false) => ms().open?.[k] ?? dflt;
 
+/** Open a tab of the Mission module (the top bar's Set-up / Forecast / Play steps). */
+export function missionSetTab(t) { const m = ms(); if (TABS.some(x => x[0] === t)) { m.tab = t; persist(); } }
 export function missionView() {
   const st = ctx.state, m = ms();
   if (!st.armies.A || !st.armies.B) return '<p class="hint">Load both armies first.</p>';
   // table mode: the tracker only
   const tab = m.table ? 'play' : TABS.some(t => t[0] === m.tab) ? m.tab : 'plan';
-  const closed = m.tableNotice === 'attack' ? 'The calculator is' : m.tableNotice === 'board' ? 'The board planner is' : null;
+  const closed = { attack: 'The calculator is', board: 'The board planner is', setup: 'Set-up is', forecast: 'The forecast is' }[m.tableNotice] ?? null;
   const top = m.table ? `<div class="seg table-top"><button class="on" disabled id="table-flag">Play · table mode</button><button data-action="mission-table" id="table-leave">Leave table mode</button></div>
-      ${closed ? `<div class="tiny table-locked" id="table-locked">${closed} closed in table mode.</div>` : ''}` : ctx.seg('mission-tab', tab, TABS);
+      ${closed ? `<div class="tiny table-locked" id="table-locked">${closed} closed in table mode.</div>` : ''}` : tab === 'plan' || tab === 'cards' ? ctx.seg('mission-tab', tab, TABS.filter(t => t[0] === 'plan' || t[0] === 'cards')) : tab === 'play' ? (ctx.playPanes?.() ?? '') : '';
   return `<div class="mission-top" id="mission-top">${top}<div id="fc-mini">${miniHtml()}</div></div>
-    ${tab === 'plan' ? planView() : tab === 'cards' ? cardsView() : playView()}${showHtml()}`;
+    ${tab === 'plan' ? planView() : tab === 'forecast' ? forecastView() : tab === 'cards' ? cardsView() : playView()}${showHtml()}`;
 }
 
 // ---- shown to the opponent: the score (tournament packs: a private score sheet "holds no weight", the score must be
@@ -756,10 +761,10 @@ function miniHtml() {
     return `<div class="fc-mini" id="score-mini"><span>${g.over ? 'Final' : 'Score'} <b>${totalVp(m.me)}</b> – <b>${totalVp(other(m.me))}</b> VP</span>
       ${clockSpan || `<span class="muted">${g.over ? 'battle over' : `round ${g.round} · ${turnOf()}'s turn`}</span>`}</div>`;
   }
-  if (!r) return `<div class="fc-mini muted">${m.busy ? 'Simulating the game…' : 'No forecast yet: pick a layout on the Board tab.'}</div>`;
+  if (!r) return `<div class="fc-mini muted">${m.busy ? 'Simulating the game…' : 'No forecast yet: pick a layout on Deploy.'}</div>`;
   const me = m.me, opp = other(me);
   const pWin = me === 'A' ? r.pWinA : r.pWinB;
-  return `<button class="fc-mini" data-action="mission-tab" data-value="plan" aria-label="Forecast headline: open the plan">
+  return `<button class="fc-mini" data-action="mission-tab" data-value="forecast" aria-label="Forecast headline: open the forecast">
     <span><b id="fc-mini-win">${pct(pWin)}</b> you win</span><span><b>${fmt(r[me].mean)}</b> – <b>${fmt(r[opp].mean)}</b> VP</span>
     ${clockSpan || `<span class="muted">${inProgress() ? `from round ${m.game.round}` : 'whole game'}${m.busy ? ' · updating…' : ''}</span>`}</button>`;
 }
@@ -781,13 +786,13 @@ function setupRows() {
   return [
     { id: 'armies', step: 'Armies', status: 'ok', text: `A ${st.armies.A.faction} · B ${st.armies.B.faction}`, go: go('armies', 'Armies') },
     { id: 'disp', step: 'Force Dispositions', status: si.overridden.A || si.overridden.B ? 'warn' : 'ok',
-      text: `${disp('A')} · ${disp('B')}${si.overridden.A || si.overridden.B ? ' — changed on the Board, not what the list says' : ' — from the lists'}`, go: go('board', 'Board') },
+      text: `${disp('A')} · ${disp('B')}${si.overridden.A || si.overridden.B ? ' — changed on the Board, not what the list says' : ' — from the lists'}`, go: go('board', 'Deploy') },
     { id: 'primary', step: 'Primary missions', status: bc.missions.A && bc.missions.B ? 'ok' : 'warn',
       html: `<span id="mission-names"><b style="color:var(--side-a-ink)">A</b> plays <b>${ctx.esc(bc.missions.A ?? '?')}</b> · <b style="color:var(--side-b-ink)">B</b> plays <b>${ctx.esc(bc.missions.B ?? '?')}</b></span>` },
     { id: 'layout', step: 'Layout', status: !bc.layout ? 'warn' : evLayout && evLayout !== v ? 'warn' : 'ok',
-      text: `${bc.layout ? `Layout ${layoutLetter(v)} · ${bc.deployment?.name ?? ''}` : 'none for these dispositions'}${si.swapped ? ' · zones swapped' : ''}${evLayout && evLayout !== v ? ` — round ${ev.round} of the event is Layout ${layoutLetter(evLayout)}` : evLayout ? ` — round ${ev.round} of the event` : ''}`, go: go('board', 'Board') },
+      text: `${bc.layout ? `Layout ${layoutLetter(v)} · ${bc.deployment?.name ?? ''}` : 'none for these dispositions'}${si.swapped ? ' · zones swapped' : ''}${evLayout && evLayout !== v ? ` — round ${ev.round} of the event is Layout ${layoutLetter(evLayout)}` : evLayout ? ` — round ${ev.round} of the event` : ''}`, go: go('board', 'Deploy') },
     { id: 'deploy', step: 'Deployment', status: totalN && placedN >= totalN ? 'ok' : 'todo',
-      text: `${placedN} of ${totalN} units placed (A ${si.placed.A}/${si.total.A} · B ${si.placed.B}/${si.total.B})`, go: go('board', 'Board') },
+      text: `${placedN} of ${totalN} units placed (A ${si.placed.A}/${si.total.A} · B ${si.placed.B}/${si.total.B})`, go: go('board', 'Deploy') },
     { id: 'cards', step: 'Secondaries', status: fixedShort.length ? 'todo' : 'ok',
       text: `${modeText('A')} · ${modeText('B')}${fixedShort.length ? ` — ${fixedShort.join(' and ')}: pick 2 Fixed cards` : ''}`, go: toCards },
     { id: 'first', step: 'First turn', status: m.first ? 'ok' : 'todo',
@@ -811,19 +816,29 @@ function setupHtml(where) {
 // ---- Plan: set-up, forecast, objective plan, what-ifs
 function planView() {
   const st = ctx.state, m = ms(), esc = ctx.esc;
-  const bc = boardContext();
   const me = m.me;
-  const modeRow = (X) => `<div class="modrow"><div class="lab">${X} · ${esc(st.armies[X].faction)} secondaries</div>
-      ${ctx.seg('mission-mode', m.modes[X].mode, [['tactical', 'Tactical'], ['fixed', 'Fixed']], `compact" data-side="${X}`)}
-      ${m.modes[X].mode === 'fixed' ? `<div class="chips" style="margin-top:6px">${FIXED_IDS.map(id => ctx.chip('mission-fixed', m.modes[X].fixed.includes(id), SECONDARY_BY_ID[id].name, `data-side="${X}" data-id="${id}"`)).join('')}</div>` : ''}</div>`;
-  return `<div class="mlay plan"><div class="col">
-    <section class="section a-setup o1"><div class="card">
+  return `<div class="setup-only"><section class="section a-setup"><div class="card">
       ${setupHtml('plan')}
       <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
         <div><div class="lab tiny muted">I am</div>${ctx.seg('mission-me', me, [['A', `A · ${st.armies.A.faction}`], ['B', `B · ${st.armies.B.faction}`]], 'compact')}</div>
         <div><div class="lab tiny muted">First turn</div>${ctx.seg('mission-first', m.first ?? 'roll', [['A', 'A'], ['B', 'B'], ['roll', 'Roll-off']], 'compact')}</div>
       </div>
-      <details class="more" style="margin-top:8px" data-details="mission-assume" ${isOpen('mission-assume') ? 'open' : ''}><summary>Assumptions (modes, trading, actions, skill)</summary>
+      <div class="row" style="gap:6px;margin-top:10px"><button class="btn grow" data-action="mission-tab" data-value="cards" id="setup-to-cards">Next: secondary cards →</button><button class="btn grow" data-action="mission-tab" data-value="forecast" id="setup-to-forecast">Forecast →</button></div>
+    </div></section></div>`;
+}
+
+// ---- Forecast (pre-game analysis): who is favoured and why, the objective plan, what changes the result.
+// The assumptions it rests on are set here too.
+function forecastView() {
+  const st = ctx.state, m = ms(), esc = ctx.esc;
+  const bc = boardContext();
+  const modeRow = (X) => `<div class="modrow"><div class="lab">${X} · ${esc(st.armies[X].faction)} secondaries</div>
+      ${ctx.seg('mission-mode', m.modes[X].mode, [['tactical', 'Tactical'], ['fixed', 'Fixed']], `compact" data-side="${X}`)}
+      ${m.modes[X].mode === 'fixed' ? `<div class="chips" style="margin-top:6px">${FIXED_IDS.map(id => ctx.chip('mission-fixed', m.modes[X].fixed.includes(id), SECONDARY_BY_ID[id].name, `data-side="${X}" data-id="${id}"`)).join('')}</div>` : ''}</div>`;
+  return `<div class="mlay plan forecast"><div class="col">
+    <section class="section a-hero o1"><h2>Forecast</h2><div id="mission-forecast">${heroHtml()}</div></section>
+    <section class="section a-assume o2"><div class="card">
+      <details class="more" data-details="mission-assume" ${isOpen('mission-assume') ? 'open' : ''}><summary>Assumptions (modes, trading, actions, skill)</summary>
         ${modeRow('A')}${modeRow('B')}
         ${['A', 'B'].map(X => { const k = killRateOf(X); return `<div class="modrow"><div class="lab">${X}: units destroyed per turn${k.from === 'calc' ? ' — Auto is from the calculator' : ''}</div>${ctx.seg('mission-kills', m.killAuto?.[X] === false ? m.killRate[X] : 'auto', [['auto', k.from === 'calc' ? `Auto ${fmt(k.rate, 1)}` : 'Auto'], ...KILL_RATES], `compact" data-side="${X}`)}</div>`; }).join('')}
         <div class="modrow"><div class="lab">Who is the stronger player? (+ slightly, ++ clearly)</div>${ctx.seg('mission-edge', m.edge ?? 0, EDGES, 'compact')}</div>
@@ -831,7 +846,6 @@ function planView() {
         <div class="chips" style="margin-top:6px">${['A', 'B'].map(X => ctx.chip('mission-ready', m.battleReady[X], `${X} Battle Ready (+10)`, `data-side="${X}"`)).join('')}</div>
       </details>
     </div></section>
-    <section class="section a-hero o2"><h2>Forecast</h2><div id="mission-forecast">${heroHtml()}</div></section>
     <section class="section a-rounds o5"><div id="mission-rounds">${roundsHtml()}</div></section>
     <section class="section a-basis o6"><div id="mission-basis-host">${basisHtml()}</div></section>
     </div><div class="col">
@@ -1104,7 +1118,7 @@ function fcParts() {
 // the headline: win chance, both scores with their ranges, what it means
 function heroHtml() {
   const f = fcParts(), m = ms();
-  if (!f) return `<p class="muted small">${m.busy ? 'Simulating the game…' : 'Pick a layout on the Board tab to forecast.'}</p>`;
+  if (!f) return `<p class="muted small">${m.busy ? 'Simulating the game…' : 'Pick a layout on Deploy to forecast.'}</p>`;
   const { r, me, opp, pWin, pLose, margin } = f;
   const ft = r.firstTurn;
   const mine = (p) => (p == null ? null : me === 'A' ? p : 1 - p);
@@ -1289,17 +1303,17 @@ function sourceHtml() {
     }).filter(Boolean);
     extra = `<div class="modrow" style="margin-top:6px"><div class="lab tiny muted">Enemy (${other(m.me)}) positions</div>
         ${ctx.seg('mission-enemy-from', m.enemyFrom, [['board', 'From the board plan'], ['toggles', 'From the grid below']], 'compact')}</div>
-      <div class="tiny muted" id="mission-board-note">Measured on the board plan <b>${esc(bm?.name ?? '')}</b>: who controls each objective (OC of units in range), Behind Enemy Lines, quarters, edges, centre and No Man's Land, and what each unit can attack from where it stands (range and charge reach; several units on one target add up). Steps map to battle rounds (Turn 1 = round 1; the last step carries on).${bm && bm.stepsPlanned < 2 ? ' <b>Only the deployment is planned</b> — add turns on the Board tab.' : ''}${m.pairs?.table ? '' : ' Working out unit-vs-unit odds…'}</div>
-      ${missing.length ? `<div class="small" style="color:var(--warn-ink);margin-top:4px" id="mission-plan-missing">Only units placed on the board count (${missing.join(' · ')}) — place the rest on the Board tab or they hold nothing and score nothing.</div>` : ''}
+      <div class="tiny muted" id="mission-board-note">Measured on the board plan <b>${esc(bm?.name ?? '')}</b>: who controls each objective (OC of units in range), Behind Enemy Lines, quarters, edges, centre and No Man's Land, and what each unit can attack from where it stands (range and charge reach; several units on one target add up). Steps map to battle rounds (Turn 1 = round 1; the last step carries on).${bm && bm.stepsPlanned < 2 ? ' <b>Only the deployment is planned</b> — add turns on Deploy.' : ''}${m.pairs?.table ? '' : ' Working out unit-vs-unit odds…'}</div>
+      ${missing.length ? `<div class="small" style="color:var(--warn-ink);margin-top:4px" id="mission-plan-missing">Only units placed on the board count (${missing.join(' · ')}) — place the rest on Deploy or they hold nothing and score nothing.</div>` : ''}
       ${warn.length ? `<ul class="keep warn" id="mission-plan-warnings">${warn.slice(0, 8).map(w => `<li${w.info ? ' class="info"' : ''}>${esc(w.step)} · ${w.side} ${esc(w.unit)}: ${esc(w.msg)}</li>`).join('')}</ul>` : ''}`;
   }
   return `<div class="modrow"><div class="lab tiny muted">Objectives and positions from</div>${ctx.seg('mission-source', m.source, opts, 'compact')}</div>
-    ${plans.length ? '' : '<div class="tiny muted">Plan unit positions per turn on the Board tab (＋ Next turn, ＋ Copy plan) to forecast from them.</div>'}${extra}`;
+    ${plans.length ? '' : '<div class="tiny muted">Plan unit positions per turn on Deploy (＋ Next turn, ＋ Copy plan) to forecast from them.</div>'}${extra}`;
 }
 
 function planHtml() {
   const objs = objectives(), p = plan();
-  if (!objs.length) return '<p class="hint">Pick a layout on the Board tab.</p>';
+  if (!objs.length) return '<p class="hint">Pick a layout on Deploy.</p>';
   const cell = (r, o) => {
     const v = p[r]?.[o.id] ?? 'c';
     return `<td><button class="plan-cell ${v === 'c' ? 'c' : v.toLowerCase()}" data-action="mission-plan" data-r="${r}" data-o="${o.id}" aria-label="${o.label} round ${r}: ${v === 'c' ? 'contested' : v}">${v === 'c' ? '½' : v}</button></td>`;
@@ -1738,7 +1752,7 @@ export async function syncWake() {
   // a request or a release is under way: look again when it is done
   if (wakeBusy) { wakeAgain = true; return; }
   const m = ctx.state.mission;
-  const want = !!m && ctx.state.view === 'mission' && (m.tab === 'play' || m.table) && m.awake !== false && document.visibilityState === 'visible';
+  const want = !!m && ((ctx.state.view === 'mission' && (m.tab === 'play' || m.table)) || ctx.state.view === 'table') && m.awake !== false && document.visibilityState === 'visible';
   wakeBusy = true;
   try {
     if (want && !wake && navigator.wakeLock) {
@@ -1759,7 +1773,7 @@ export function missionAfterRender() {
   // ("closed in table mode" is said once: it is on screen now, the next change removes it)
   if (ms().tableNotice) { delete ms().tableNotice; window.scrollTo(0, 0); }
   if (ms().table) return;
-  // re-forecast when anything it depends on changed (lists, layout on the Board tab, plan, tracker)
+  // re-forecast when anything it depends on changed (lists, layout on Deploy, plan, tracker)
   const P = forecastParams({ trials: 0 });
   const sig = P ? JSON.stringify(P) : '';
   // the Fixed / Tactical table is worked out when the Cards view is open (not with every forecast)

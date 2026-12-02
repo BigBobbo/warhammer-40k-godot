@@ -19,14 +19,14 @@ import { chargeOdds, chargeRollNeeded, CHARGE_MAX } from './engine.mjs';
 import { chooseWeapons, families, decisions, adjustCount, overSidearms } from './choose.mjs';
 import { CALC_VERSION } from './version.mjs';
 import { makeBackup, describeBackup, applyBackup, undoRestore, backupFileName, normalizeCode, CODE_RE, UNDO_KEY, LAST_KEY } from './backup.mjs';
-import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
+import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
 import { armyTricks } from './adapter.mjs';
-import { boardContext, boardOddsIn } from './boardview.mjs';
+import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
 import { roundLabel } from './eventview.mjs';
-import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
+import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
 import { initBrief, briefHtml } from './briefview.mjs';
@@ -39,7 +39,9 @@ const app = document.getElementById('app');
 // State
 
 const state = {
-  view: 'armies',            // 'armies' | 'attack'
+  view: 'armies',            // 'game' | 'armies' | 'intel' | 'attack' | 'board' | 'mission'
+  gameName: null,            // the name the game on the tracker will be saved under (typed, or given at New game)
+  newGameName: '',           // Game step: the name typed for the next new game
   texts: { A: '', B: '' },
   armies: { A: null, B: null }, // parsed (not persisted)
   errors: { A: null, B: null },
@@ -151,7 +153,7 @@ function persist() {
     localStorage.setItem(LS_KEY, JSON.stringify({
       view: state.view, texts: state.texts, side: state.side, phase: state.phase, setups: state.setups,
       attach: state.attach, charge: state.charge, intelSide: state.intelSide, boardCounts: state.boardCounts,
-      intelMode: state.intelMode, intelPhase: state.intelPhase,
+      intelMode: state.intelMode, intelPhase: state.intelPhase, gameName: state.gameName ?? null, lastStep: state.lastStep ?? null, playPane: state.playPane ?? 'score',
     }));
   } catch { /* storage full / private mode: best effort */ }
 }
@@ -173,6 +175,9 @@ function restoreGames() {
   if (!Array.isArray(state.games)) state.games = [];
 }
 function gameParts() {
+  // the default objective plan and board plan are made the first time Mission / Board is opened: make them now,
+  // so a game saved before then does not look changed once it is loaded back and those tabs are opened
+  if (state.armies.A && state.armies.B) { missionEnsurePlan(); boardEnsurePlan(); }
   return {
     lists: { A: loadedText('A'), B: loadedText('B') }, attach: state.attach, armies: { A: state.armies.A?.faction, B: state.armies.B?.faction },
     board: boardSnapshot(listsSignature({ A: loadedText('A'), B: loadedText('B') })), mission: missionState(), event: eventRoundInfo(), app: CALC_VERSION,
@@ -260,7 +265,7 @@ function missionOfGame(rec) {
 }
 function statsHtml() {
   const rows = gameRows(state.games, missionOfGame);
-  if (!rows.length) return '<p class="tiny muted" id="my-stats" style="margin-top:8px">📊 Your statistics appear here once a saved game has ended (“End the battle” on Mission → Play).</p>';
+  if (!rows.length) return '<p class="tiny muted" id="my-stats" style="margin-top:8px">📊 Your statistics appear here once a saved game has ended (“End the battle” on Play).</p>';
   const t = tally(rows);
   const pctTxt = (p) => (p == null ? '–' : `${Math.round(p * 100)}%`);
   const table = (title, key) => {
@@ -279,10 +284,6 @@ function gamesCard(where) {
   const n = state.games.length;
   const list = n ? `<div class="game-list" id="game-list-${where}">${gameRowsHtml()}</div>` : '<p class="hint" style="margin:6px 0">No saved games yet.</p>';
   const msg = state.gameMsg ? `<div class="small" id="game-msg-${where}" style="margin-top:6px">${esc(state.gameMsg)}</div>` : '';
-  if (where !== 'play') {
-    return `<details class="more card" style="margin-top:12px" data-details="games" ${state.openGames ? 'open' : ''} id="games-card"><summary>Saved games (${n})</summary>
-      <p class="small muted" style="margin:6px 0">Load a game to carry on where you stopped: both lists, the board plans and the tracker come back. Save a game from Mission → Play.</p>${msg}${list}${statsHtml()}</details>`;
-  }
   const linked = sameLists(linkedGame()) ? linkedGame() : null;
   const same = linked && sameGame(linked, gameParts());
   const name = state.gameName ?? linked?.name ?? defaultName({ armies: { A: state.armies.A?.faction, B: state.armies.B?.faction }, event: eventRoundInfo() });
@@ -333,7 +334,7 @@ function restore() {
       view: s.view ?? 'armies', texts: s.texts ?? { A: '', B: '' }, side: s.side ?? 'A',
       phase: s.phase ?? 'shooting', setups: s.setups ?? {}, attach: s.attach ?? { A: null, B: null },
       charge: s.charge ?? { gap: 9, mod: 0, reroll: false }, intelSide: s.intelSide ?? null,
-      intelMode: s.intelMode === 'phase' ? 'phase' : 'units', intelPhase: s.intelPhase ?? 'all',
+      intelMode: s.intelMode === 'phase' ? 'phase' : 'units', intelPhase: s.intelPhase ?? 'all', gameName: s.gameName ?? null, lastStep: s.lastStep ?? null, playPane: s.playPane === 'table' ? 'table' : 'score',
       boardCounts: s.boardCounts ?? {},
     });
     for (const st of Object.values(state.setups)) for (const a of st.attackers ?? []) uidSeq = Math.max(uidSeq, (a.uid ?? 0) + 1);
@@ -344,7 +345,7 @@ const other = (s) => (s === 'A' ? 'B' : 'A');
 const atkArmy = () => state.armies[state.side];
 const defArmy = () => state.armies[other(state.side)];
 
-// ---- Models left. One record per unit for the game on the tracker (Mission > Play: saved with it, cleared by New
+// ---- Models left. One record per unit for the game on the tracker (Play: saved with it, cleared by New
 // game): { [side]: { [unitKey]: { [groupKey]: { count, woundsLeftFirst } } } }. The same record is used wherever the
 // unit is: the target on the Attack tab (casualties, a damaged model), an attacker (fewer models, fewer weapons),
 // the matchup grids and the Board (fewer bases). Group keys are defenderProfile's `${member}:${i}`.
@@ -415,7 +416,7 @@ function lossSteppers(side, cu, { wounds = false, round = lossRound() } = {}) {
       <div class="val">${g.wl}/${g.W}</div>
       <button data-action="loss" data-side="${side}" data-unit="${esc(cu.key)}" data-group="${esc(g.key)}" data-field="woundsLeftFirst" data-delta="1" ${rd} aria-label="Heal ${esc(g.name)}">+</button></div></div>` : ''}`).join('');
 }
-const asOf = () => (state.atkRound != null ? `As of ${state.atkRound ? `Turn ${state.atkRound}` : 'deployment'} (the Board turn you came from).` : `As of battle round ${lossRound()} (Mission → Play).`);
+const asOf = () => (state.atkRound != null ? `As of ${state.atkRound ? `Turn ${state.atkRound}` : 'deployment'} (the Board turn you came from).` : `As of battle round ${lossRound()} (Play).`);
 const lossCount = (side, cu, round = lossRound()) => { const gs = groupsLeft(side, cu, round); return { left: gs.reduce((a, g) => a + g.left, 0), total: gs.reduce((a, g) => a + g.count, 0), damaged: gs.some(g => g.wl < g.W) }; };
 
 function setup() {
@@ -751,30 +752,67 @@ const WIDE_Q = window.matchMedia('(min-width: 900px)');
 const wide = () => WIDE_Q.matches;
 WIDE_Q.addEventListener?.('change', () => { console.log(`[calc] layout: ${wide() ? 'two panes' : 'one column'}`); render(); });
 
-// table mode (Mission > Play): the tracker only — the calculator and the board planner are closed
+// table mode (Play): the tracker only — the calculator and the board planner are closed
 const tableMode = () => !!state.mission?.table;
+
+// The top bar: the steps of a game, left to right. Intel and Attack are tools that open over any step (✕ goes back).
+// Set-up, Forecast and Play are views of the Mission module (state.view 'mission' + its tab); Deploy is the Board.
+const STEPS = [['game', 'Game'], ['armies', 'Armies'], ['setup', 'Set-up'], ['board', 'Deploy'], ['forecast', 'Forecast'], ['play', 'Play']];
+const STEP_LABEL = Object.fromEntries(STEPS);
+const TOOLS = { intel: ['🔍', 'Intel', 'datasheets, abilities and stratagems'], attack: ['🎯', 'Attack', 'shooting and fight odds'] };
+const isTool = (v = state.view) => Object.hasOwn(TOOLS, v);
+/** The step a view belongs to (a tool: the step it was opened over). */
+function stepOf(view = state.view) {
+  if (isTool(view)) return isTool(state.lastStep) ? 'armies' : stepOf(state.lastStep ?? 'armies');
+  if (view === 'mission') { const t = state.mission?.table ? 'play' : state.mission?.tab; return t === 'forecast' ? 'forecast' : t === 'play' ? 'play' : 'setup'; }
+  if (view === 'table') return 'play';
+  return STEP_LABEL[view] ? view : 'armies';
+}
+/** Go to a step (or a tool / an internal view name). */
+function goStep(v) {
+  // Play opens the pane it was left on: the score (tracker) or the table (the Board's live table)
+  if (v === 'play' && state.playPane === 'table' && !tableMode()) v = 'table';
+  if (v === 'setup' || v === 'forecast' || v === 'play') { state.view = 'mission'; missionSetTab(v === 'setup' ? 'plan' : v); }
+  else state.view = v;
+  if (v === 'table') { state.playPane = 'table'; missionSetTab('play'); }
+  else if (v === 'play') state.playPane = 'score';
+}
+/** Play's two panes: the score (the tracker) and the table (the live table on the map). Not in table mode (tracker only). */
+function playPanesHtml() {
+  if (tableMode()) return '';
+  const on = state.view === 'table' ? 'table' : 'score';
+  return `<div class="seg play-panes" id="play-panes">
+    <button class="${on === 'score' ? 'on' : ''}" data-action="play-pane" data-value="score" id="play-pane-score">📋 Score</button>
+    <button class="${on === 'table' ? 'on' : ''}" data-action="play-pane" data-value="table" id="play-pane-table">🗺 Table</button></div>`;
+}
+// which steps are closed in table mode (the tracker only), and what the Play view says about it
+const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack', 'table'];
 
 function render() {
   const a = state.armies.A, b = state.armies.B;
   const ready = a && b;
   const table = tableMode() && ready;
-  if (table && (state.view === 'attack' || state.view === 'board')) state.view = 'mission';
+  if (table && (state.view === 'attack' || state.view === 'board' || state.view === 'table')) state.view = 'mission';
+  // Deploy shows the plans, Play › Table the live table (the same board)
+  if (ready && (state.view === 'board' || state.view === 'table')) boardShowLive(state.view === 'table');
+  if (!isTool()) state.lastStep = state.view;
+  const step = stepOf();
   // (not disabled: a tap on a closed tab says why, on the Play view)
-  const lock = table ? 'data-locked="1" title="Closed in table mode (Mission > Play)"' : '';
+  const lock = (v) => (table && TABLE_CLOSED.includes(v) ? 'data-locked="1" title="Closed in table mode (Play)"' : '');
+  const can = { game: true, armies: true, intel: !!(a || b) };
+  const tabs = STEPS.map(([v, label]) => `<button class="tab ${step === v ? 'on' : ''} ${lock(v) ? 'locked' : ''}" data-action="view" data-value="${v}" id="tab-${v}" ${can[v] ?? ready ? lock(v) : 'disabled'}>${label}</button>`).join('');
+  const tools = Object.entries(TOOLS).map(([v, [icon, label, what]]) => `<button class="tool-btn ${state.view === v ? 'on' : ''} ${lock(v) ? 'locked' : ''}" data-action="view" data-value="${v}" id="tool-${v}" aria-label="${label}: ${what}" title="${label}: ${what}" ${can[v] ?? ready ? lock(v) : 'disabled'}>${icon}<span class="tool-label"> ${label}</span></button>`).join('');
+  const toolBar = isTool() && (state.view === 'intel' ? a || b : ready) ? `<div class="tool-bar" id="tool-bar"><span class="grow"><b>${TOOLS[state.view][0]} ${TOOLS[state.view][1]}</b> <span class="muted small">· over ${esc(STEP_LABEL[step])}</span></span>
+      <button class="btn" data-action="tool-close" id="tool-close">✕ Back to ${esc(STEP_LABEL[step])}</button></div>` : '';
   app.innerHTML = `
     <header class="top"><div class="wrap">
       <div class="brand">⚔<span class="brand-full"> Combat Calc</span><span class="ver-mini" id="app-version-mini">v${esc(CALC_VERSION)}</span></div>
       <span class="badge" id="app-version" title="App version · 40kdc dataset ${esc(DATASET_VERSION)}">v${esc(CALC_VERSION)}</span>
-      <nav class="tabs">
-        <button class="tab ${state.view === 'armies' ? 'on' : ''}" data-action="view" data-value="armies">Armies</button>
-        <button class="tab ${state.view === 'intel' ? 'on' : ''}" data-action="view" data-value="intel" ${a || b ? '' : 'disabled'}>Intel</button>
-        <button class="tab ${state.view === 'attack' ? 'on' : ''} ${table ? 'locked' : ''}" data-action="view" data-value="attack" ${ready ? lock : 'disabled'}>Attack</button>
-        <button class="tab ${state.view === 'board' ? 'on' : ''} ${table ? 'locked' : ''}" data-action="view" data-value="board" ${ready ? lock : 'disabled'}>Board</button>
-        <button class="tab ${state.view === 'mission' ? 'on' : ''}" data-action="view" data-value="mission" ${ready ? '' : 'disabled'}>Mission</button>
-      </nav>
+      <div class="tools" id="tools">${tools}</div>
+      <nav class="tabs" id="steps">${tabs}</nav>
     </div></header>
     ${sharedBanner()}
-    <main class="wrap">${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : armiesView()}</main>
+    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? `<div class="play-top" id="play-top">${playPanesHtml()}</div>${boardView()}` : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
     <div id="resultbar"></div>
     <div id="sheet"></div>`;
   // Intel > By phase: the strip of phases is one row that scrolls sideways; keep the chosen phase in view
@@ -782,7 +820,7 @@ function render() {
   if (chosen) strip.scrollLeft = Math.max(0, chosen.offsetLeft - strip.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2);
   renderResultViews();
   renderSheet();
-  if (state.view === 'board') boardAfterRender();
+  if (state.view === 'board' || state.view === 'table') boardAfterRender();
   if (state.view === 'mission' || (state.view === 'intel' && a && b)) missionAfterRender();
   syncWake();
 }
@@ -875,7 +913,7 @@ function printData() {
 }
 function printSheet() {
   return `<div class="row no-print"><h3 class="grow">Game-day sheet</h3><button class="btn primary" data-action="print-go" id="print-go">🖨 Print / save as PDF</button><button class="icon-btn" data-action="close-sheet" aria-label="Close">✕</button></div>
-    <div class="tiny muted no-print" style="margin-bottom:8px">For the table on paper. Names, costs, phases and the app's own numbers only — no rule text. Your side: army ${state.mission?.me ?? 'A'} (Mission → Play).</div>
+    <div class="tiny muted no-print" style="margin-bottom:8px">For the table on paper. Names, costs, phases and the app's own numbers only — no rule text. Your side: army ${state.mission?.me ?? 'A'} (Play).</div>
     <div class="ps-preview" id="print-preview">${printSheetHtml(printData())}</div>`;
 }
 
@@ -897,7 +935,7 @@ function intelView() {
   const started = rs ? `<div class="okbox" id="round-started" style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px"><div class="grow small">
       <b>Round ${rs.round} started</b> against <b>${esc(rs.opp)}</b> (army B) on <b>Layout ${esc(rs.layout)}</b>${rs.deployment && rs.deployment !== '?' ? ` · ${esc(rs.deployment)}` : ''}.
       ${rs.mine ? `You play <b>${esc(rs.mine)}</b>, they play <b>${esc(rs.theirs ?? '?')}</b>. ` : ''}The Board is set to this layout and the Play tracker starts a new game.
-      <div class="row" style="gap:6px;margin-top:6px"><button class="btn" data-action="view" data-value="board">Board →</button><button class="btn" data-action="view" data-value="mission">Mission →</button></div></div>
+      <div class="row" style="gap:6px;margin-top:6px"><button class="btn" data-action="view" data-value="board">Deploy →</button><button class="btn" data-action="view" data-value="play">Play →</button></div></div>
       <button class="icon-btn" data-action="round-started-ok" aria-label="Dismiss">✕</button></div>` : '';
   return `${started}<section class="section" id="intel-mode">${seg('intel-mode', state.intelMode, [['units', 'Datasheets'], ['phase', 'By phase']])}</section>
     ${tableMode() ? '<p class="hint" id="intel-table-note">Table mode: datasheets, abilities and stratagems only.</p>' : state.armies.A && state.armies.B && !phaseMode ? `<section class="section"><div id="brief-host">${briefHtml()}</div><button class="btn ghost block" style="margin-top:6px" data-action="open-print" id="open-print">🖨 Game-day sheet (print / PDF)</button></section>` : ''}
@@ -978,6 +1016,60 @@ function attachOverview(side, army) {
   </details>`;
 }
 
+// ---- Step 1, Game: carry on with the game on the tracker, load a saved one, or start a new one
+function gameStatusText() {
+  const a = state.armies.A, b = state.armies.B;
+  if (!a && !b) return 'Nothing loaded';
+  if (!a || !b) return `Army ${a ? 'A' : 'B'} loaded · Army ${a ? 'B' : 'A'} not yet`;
+  const linked = sameLists(linkedGame()) ? linkedGame() : null;
+  const saved = linked ? (sameGame(linked, gameParts()) ? `saved ${fmtSaved(linked.saved)}` : 'changes not saved yet') : 'not saved yet';
+  return `${missionInProgress() ? `Round ${state.mission?.game?.round ?? 1}` : 'Not started'} · ${saved}`;
+}
+function gameView() {
+  const a = state.armies.A, b = state.armies.B, ready = a && b;
+  const n = state.games.length;
+  const msg = state.gameMsg ? `<div class="small" id="game-msg-game" style="margin-top:8px">${esc(state.gameMsg)}</div>` : '';
+  const linked = ready && sameLists(linkedGame()) ? linkedGame() : null;
+  const name = state.gameName ?? linked?.name ?? (ready ? defaultName({ armies: { A: a.faction, B: b.faction }, event: eventRoundInfo() }) : '');
+  const next = ready ? (missionInProgress() ? ['play', 'Carry on: Play →'] : ['setup', 'Next: Set-up →']) : ['armies', 'Next: load the armies →'];
+  const current = a || b ? `<section class="section" id="game-current"><h2>Current game</h2><div class="card">
+      <div class="row" style="align-items:baseline;gap:8px"><div class="title grow ellipsis">${a ? esc(a.faction) : '<span class="muted">Army A: –</span>'} <span class="muted">v</span> ${b ? esc(b.faction) : '<span class="muted">Army B: –</span>'}</div></div>
+      <div class="tiny muted" id="game-current-status">${esc(gameStatusText())}</div>
+      ${ready ? `<div class="row" style="gap:6px;margin-top:8px">
+        <input class="sel grow" data-input="game-name" id="game-cur-name" value="${esc(name)}" maxlength="80" aria-label="Name of this game">
+        <button class="btn primary" data-action="game-save" id="game-cur-save">💾 Save</button></div>` : ''}
+      <button class="btn block" style="margin-top:8px" data-action="view" data-value="${next[0]}" id="game-continue">${next[1]}</button>
+    </div></section>` : '';
+  const fresh = `<section class="section" id="game-new"><h2>Start a new game</h2><div class="card">
+      <p class="small muted" style="margin:0 0 8px">${ready ? 'Saves the current game first, then clears both lists, the board plans and the tracker. Load it back from Saved games any time.' : a || b ? 'Clears what is loaded now. Only one army is loaded, so it cannot be kept as a saved game.' : 'Name it now or later; it is saved under this name.'}</p>
+      <div class="row" style="gap:6px">
+        <input class="sel grow" data-input="new-game-name" id="new-game-name" value="${esc(state.newGameName ?? '')}" maxlength="80" placeholder="Name (optional), e.g. Club night v Dave" aria-label="Name of the new game">
+        <button class="btn primary" data-action="game-new" id="game-new-btn">＋ New game</button></div>
+    </div></section>`;
+  const list = `<section class="section" id="game-saved"><h2>Saved games (${n})</h2><div class="card">
+      ${n ? `<div class="game-list" id="game-list-game">${gameRowsHtml()}</div>` : '<p class="hint" style="margin:0">No saved games yet. A game is saved when you press Save, when the battle ends, and before a new game or another saved game replaces it.</p>'}
+      ${statsHtml()}</div></section>`;
+  return `${msg}<div class="lay2"><div class="col">${current}${fresh}</div><div class="col">${list}</div></div>${backupCard()}`;
+}
+/** New game: keep the game that is loaded (when both lists are), then clear the lists, the board plans and the tracker. */
+function startNewGame() {
+  const a = state.armies.A, b = state.armies.B;
+  let kept = null;
+  if (a && b) {
+    const link = sameLists(linkedGame()) ? linkedGame() : null;
+    kept = link && sameGame(link, gameParts()) ? link : saveGame({ why: 'before a new game' });
+    if (!kept) return;   // could not save (no room): nothing is cleared
+  } else if ((a || b || state.texts.A.trim() || state.texts.B.trim()) && !window.confirm('Only one army is loaded, so it cannot be kept as a saved game. Clear it anyway?')) return;
+  missionNewGame();
+  for (const X of ['A', 'B']) { state.texts[X] = ''; state.attach[X] = null; state.armies[X] = null; state.errors[X] = null; }
+  state.loaded = {};
+  state.setups = {}; state.grid = null; state.result = null; state.sheet = null;
+  state.gameName = state.newGameName?.trim() || null;
+  state.newGameName = '';
+  gameNote(`${kept ? `Saved “${kept.name}”. ` : ''}New game${state.gameName ? ` “${state.gameName}”` : ''} started: load both armies.`);
+  state.view = 'armies';
+}
+
 function armiesView() {
   const panel = (side) => {
     const army = state.armies[side];
@@ -1003,10 +1095,9 @@ function armiesView() {
   };
   const ready = state.armies.A && state.armies.B;
   return `<div class="lay2"><div class="col">${panel('A')}</div><div class="col">${panel('B')}</div></div>
-    <button class="btn primary block" data-action="view" data-value="attack" ${ready ? '' : 'disabled'}>${ready ? 'Start calculating →' : 'Load both armies to start'}</button>
+    <button class="btn primary block" data-action="view" data-value="setup" id="armies-next" ${ready ? '' : 'disabled'}>${ready ? 'Next: Set-up →' : 'Load both armies to start'}</button>
     ${eventCard()}
-    ${gamesCard('armies')}
-    ${backupCard()}
+    <p class="hint" id="armies-games-hint">Saved games and backups are on <button class="linkbtn" data-action="view" data-value="game" id="armies-to-game">Game</button>.</p>
     <p class="hint" id="data-footer">Lists stay on this device. Works offline once loaded. App version ${esc(CALC_VERSION)} · 11th edition rules · rules data: 40kdc ${esc(DATASET_VERSION)} with codex datasheets${ERRATA_RESULT.points || ERRATA_RESULT.weapons ? ` and the points and weapon profiles of ${esc(ERRATA_RESULT.from)}` : ''}, newest ${fmtDataDate(dataNewest())}. Rules changed after the date shown for an army are not in the numbers.
       <br><span id="data-credit">Powered by <a href="https://40kdc.alpacasoft.dev" target="_blank" rel="noopener">40kdc-data</a> (Alpaca Software and the 40kdc community, CC BY 4.0).</span></p>
     ${rulesLineHtml()}`;
@@ -1070,7 +1161,7 @@ function backupNote(msg) {
   state.backupMsg = msg;
   state.openBackup = true;
   console.log(`[calc] backup: ${msg}`);
-  if (state.view === 'armies') render();
+  if (state.view === 'armies' || state.view === 'game') render();
 }
 function currentBackup() {
   persist();
@@ -2754,6 +2845,7 @@ app.addEventListener('click', (ev) => {
   }
   if (a.startsWith('game-')) {
     if (a === 'game-save') saveGame();
+    else if (a === 'game-new') { startNewGame(); window.scrollTo(0, 0); }
     else if (a === 'game-save-new') saveGame({ asNew: true });
     else if (a === 'game-load') loadGame(el.dataset.id);
     else if (a === 'game-delete') {
@@ -2766,8 +2858,26 @@ app.addEventListener('click', (ev) => {
     }
     return changed({ calc: false });
   }
+  if (a === 'board-live') {
+    // the live table is Play's: from Deploy it opens Play › Table; from there it goes back to the plans on Deploy
+    goStep(state.view === 'table' ? 'board' : 'table');
+    state.sheet = null;
+    window.scrollTo(0, 0);
+    return changed();
+  }
+  if (a === 'play-pane') {
+    state.playPane = el.dataset.value === 'table' ? 'table' : 'score';
+    goStep(state.playPane === 'table' ? 'table' : 'play');
+    state.sheet = null;
+    return changed();
+  }
   if (a.startsWith('board-')) {
-    if (boardAction(a, el) === 'render') changed();
+    if (boardAction(a, el) === 'render') {
+      // an action that put a plan on screen from Play › Table goes on Deploy; one that put the live table on screen goes on Play
+      if (state.view === 'table' && !boardIsLive()) { state.view = 'board'; console.log('[calc] a plan is on screen: Deploy'); }
+      else if (state.view === 'board' && boardIsLive()) { state.view = 'table'; state.playPane = 'table'; console.log('[calc] the live table is on screen: Play › Table'); }
+      changed();
+    }
     return;
   }
   if (a.startsWith('event-')) {
@@ -2793,15 +2903,23 @@ app.addEventListener('click', (ev) => {
     case 'backup-undo':
       if (window.confirm('Put back what was on this device before the last restore?')) { try { if (undoRestore(localStorage)) location.reload(); } catch (err) { backupNote(`Could not undo (${err?.message ?? err}).`); } }
       return;
-    case 'view':
-      // table mode: the calculator and the board planner are closed — say so on the Play view
-      if (tableMode() && (el.dataset.value === 'attack' || el.dataset.value === 'board')) {
-        state.mission.tableNotice = el.dataset.value;
+    case 'view': {
+      const v = el.dataset.value;
+      // table mode: set-up, the board planner, the forecast and the calculator are closed — say so on the Play view
+      if (tableMode() && TABLE_CLOSED.includes(v)) {
+        state.mission.tableNotice = v;
         state.view = 'mission';
         state.sheet = null;
         return changed({ calc: false });
       }
-      state.view = el.dataset.value;
+      if (v === 'mission') state.view = 'mission';   // (the Mission module as it was left: its own tab)
+      else goStep(v);
+      state.sheet = null;
+      if (!isTool()) window.scrollTo(0, 0);
+      return changed();
+    }
+    case 'tool-close':
+      goStep(state.lastStep && !isTool(state.lastStep) ? state.lastStep : 'armies');
       state.sheet = null;
       return changed();
     case 'parse': {
@@ -2869,7 +2987,7 @@ app.addEventListener('click', (ev) => {
       applyAttach(el.dataset.side, Number(el.dataset.char), null);
       return changed();
     case 'loss': {
-      // models left / a damaged model, for the game on the tracker (Mission > Play)
+      // models left / a damaged model, for the game on the tracker (Play)
       const side = el.dataset.side, cu = state.armies[side]?.units.find(u => u.key === el.dataset.unit);
       const g = groupsLeft(side, cu).find(x => x.key === el.dataset.group);
       if (!g) return;
@@ -3278,7 +3396,8 @@ app.addEventListener('input', (ev) => {
   const el = ev.target;
   if (el.dataset.input === 'mission-score') { missionChange(el); return; }
   if (el.dataset.input === 'text') { state.texts[el.dataset.side] = el.value; persist(); }
-  if (el.dataset.input === 'game-name') { state.gameName = el.value; return; }
+  if (el.dataset.input === 'game-name') { state.gameName = el.value; persist(); return; }
+  if (el.dataset.input === 'new-game-name') { state.newGameName = el.value; return; }
   if (el.dataset.input === 'intel-search') {
     state.intelQuery = el.value;
     const list = document.getElementById('intel-list');
@@ -3320,7 +3439,7 @@ initBoard({
   // models left (the game on the tracker): the board draws the models that are left and edits the same record
   groupsLeft: (side, cu, round) => groupsLeft(side, cu, round), lossSteppers: (side, cu, opt) => lossSteppers(side, cu, opt),
   // the board's tablet / phone layout follows its own breakpoint (a portrait tablet is under 900 px wide)
-  rerender: () => { if (state.view === 'board') render(); },
+  rerender: () => { if (state.view === 'board' || state.view === 'table') render(); },
   // one army's list (for "use my deployment against another opponent")
   shareLinkHtml, sideSig, listName: (X) => listLabel(X), me: () => state.mission?.me ?? 'A',
   // the matchup card's odds (shoot / fight / shoot, charge and fight), worked out off the page's thread
@@ -3384,7 +3503,7 @@ initBoard({
     console.log(`[calc] board -> calculator: ${list.map(a => `${a.attacker} (${a.distance}"${a.cover !== undefined ? `, cover ${a.cover}, models seeing ${a.inRange ?? 'all'}` : ''})`).join(' + ')} ${phase} into ${target}${chain ? `, ${ch.attacker} charges` : ''}`);
   },
 });
-initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, oddsIn: () => boardOddsIn() });
+initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, playPanes: () => playPanesHtml(), oddsIn: () => boardOddsIn() });
 // casualties set on the Attack tab before models left were kept per attack set-up: carry them into the game's
 // record once, from the start of the battle (round 0); the old setting stays where it was, unused
 for (const [k, st] of Object.entries(state.setups ?? {})) {
@@ -3414,7 +3533,8 @@ if (shareCode) state.viewing = { loading: true };
 window.addEventListener('hashchange', () => { if (location.hash.startsWith(SHARE_PREFIX)) location.reload(); });
 parseArmy('A');
 parseArmy('B');
-if (!(state.armies.A && state.armies.B)) state.view = 'armies';
+// step 1 (Game) when nothing is loaded and there are saved games to pick from; otherwise where you were
+if (!(state.armies.A && state.armies.B) && state.view !== 'game') state.view = !state.armies.A && !state.armies.B && state.games.length ? 'game' : 'armies';
 render();
 scheduleCalc();
 if (shareCode) openShared(shareCode);
@@ -3455,10 +3575,10 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   if (shared) {
     history.replaceState(null, '', location.pathname);
     console.log(`[calc] text shared to the app: ${shared.length} characters`);
-    if (state.armies.A && state.armies.B && boardSharedText(shared)) { state.view = 'board'; render(); if (boardTakeShared()) render(); }
+    if (state.armies.A && state.armies.B && boardSharedText(shared)) { state.view = 'table'; state.playPane = 'table'; render(); if (boardTakeShared()) render(); }
     else if (state.armies.A && state.armies.B) { state.view = 'board'; render(); }
   }
 }
 
 // test / debugging hook
-window.__calc = { state, scenario, runCalc, defaultScenario, atkArmy, defArmy, board: _boardDebug, mission: _missionDebug, event: _eventDebug, losses: (side, key, round) => lossesOf(side, key, round) };
+window.__calc = { state, gameParts, scenario, runCalc, defaultScenario, atkArmy, defArmy, board: _boardDebug, mission: _missionDebug, event: _eventDebug, losses: (side, key, round) => lossesOf(side, key, round) };

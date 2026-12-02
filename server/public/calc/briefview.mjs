@@ -89,10 +89,10 @@ export function briefHtml() {
       <div class="small" style="margin-top:6px"><b style="color:var(--side-${me.toLowerCase()}-ink)">You</b> · ${esc(mine.faction)} · ${esc(dispositionName(me === 'A' ? bc.dispA : bc.dispB))}: ${primary(me)}</div>
       <div class="small" style="margin-top:4px"><b style="color:var(--side-${opp.toLowerCase()}-ink)">They</b> · ${esc(theirs.faction)} · ${esc(dispositionName(opp === 'A' ? bc.dispA : bc.dispB))}: ${primary(opp)}</div>
       <div class="small muted" style="margin-top:4px" id="brief-deploy">${esc(bc.deployment?.name ?? '')} · Layout ${bc.layout ? layoutLetter(bc.layout.variant) : '?'} · first turn is rolled after deployment</div>
-      <button class="fc-mini" style="margin-top:8px" data-action="view" data-value="mission" id="brief-forecast">${r
+      <button class="fc-mini" style="margin-top:8px" data-action="view" data-value="forecast" id="brief-forecast">${r
         ? `<span><b>${pct(pWin)}</b> you win</span><span><b>${Math.round(r[me].mean)}</b> – <b>${Math.round(r[opp].mean)}</b> VP</span><span class="muted">forecast →</span>`
         : `<span class="muted">${d.busy ? 'Working out the forecast…' : 'Forecast →'}</span>`}</button>
-      <div class="row" style="gap:6px;margin-top:8px"><button class="btn grow" data-action="view" data-value="board">Board →</button><button class="btn grow" data-action="brief-grid">📊 Every unit vs every unit</button></div>
+      <div class="row" style="gap:6px;margin-top:8px"><button class="btn grow" data-action="view" data-value="board">Deploy →</button><button class="btn grow" data-action="brief-grid">📊 Every unit vs every unit</button></div>
     </div>
     <div class="lay2 brief"><div class="col">
       <section class="section">${fold('threats', 'Their biggest threats', `${d.pairs ? threats : '<p class="muted small">Working out unit-vs-unit odds…</p>'}

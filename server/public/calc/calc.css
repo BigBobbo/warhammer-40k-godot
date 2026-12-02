@@ -291,7 +291,7 @@ table.grid .cell { width: 100%; min-width: 56px; height: 40px; border: 0; border
 .board-wrap svg { border-radius: 8px; user-select: none; -webkit-user-select: none; }
 /* the whole board must fit on screen (tablets in landscape too): cap the height
    to the viewport below the sticky header; the viewBox letterboxes the width */
-.board-wrap #board-svg { max-height: calc(100dvh - 84px); }
+.board-wrap #board-svg { max-height: calc(100dvh - var(--top-h) - 31px); }
 @media (max-width: 460px) {
   .brand-full { display: none; }
   .tab { padding: 0 10px; }
@@ -348,7 +348,7 @@ ul.basis-list li { margin: 8px 0; line-height: 1.35; }
 ul.basis-list .pill { margin-right: 4px; }
 
 /* ---- Mission: Plan / Cards / Play with the forecast headline pinned under the tabs */
-.mission-top { position: sticky; top: calc(53px + env(safe-area-inset-top)); z-index: 15; background: var(--bg); margin: 0 -12px; padding: 8px 12px 6px; border-bottom: 1px solid var(--line); }
+.mission-top { position: sticky; top: calc(var(--top-h) + env(safe-area-inset-top)); z-index: 15; background: var(--bg); margin: 0 -12px; padding: 8px 12px 6px; border-bottom: 1px solid var(--line); }
 .fc-mini { display: flex; gap: 4px 14px; align-items: baseline; flex-wrap: wrap; width: 100%; margin-top: 6px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-primary); font: inherit; font-size: 13px; text-align: left; }
 button.fc-mini { cursor: pointer; }
 .fc-mini b { font-size: 16px; font-variant-numeric: tabular-nums; }
@@ -416,10 +416,15 @@ details.brief-sec > summary { font-size: 12px; text-transform: uppercase; letter
 .hand-row .good { color: var(--accent); font-weight: 600; }
 
 /* narrow phones (360 px wide and less): all five tabs fit without scrolling */
-@media (max-width: 400px) {
+/* six tabs (Game … Mission) on a phone: tight enough that all fit on a ~412px screen without scrolling */
+@media (max-width: 460px) {
   .top .wrap { gap: 6px; padding: 0 8px; }
   .tabs { gap: 3px; }
   .tabs .tab { padding-left: 7px; padding-right: 7px; font-size: 13px; }
+}
+@media (max-width: 400px) {
+  .tabs { gap: 2px; }
+  .tabs .tab { padding-left: 4px; padding-right: 4px; font-size: 12.5px; }
 }
 
 /* ---- table tools (Mission > Play): clock, command points, checklist, score sheet */
@@ -468,7 +473,7 @@ details.more.card { padding: 10px 12px; }
 .chips.ticks { margin-top: 6px; }
 .chip.tick.on { text-decoration: line-through; opacity: .8; }
 .once-row { padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
-#phase-strip { position: sticky; top: calc(53px + env(safe-area-inset-top)); z-index: 5; background: var(--bg); margin: 0 -12px; padding: 6px 12px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+#phase-strip { position: sticky; top: calc(var(--top-h) + env(safe-area-inset-top)); z-index: 5; background: var(--bg); margin: 0 -12px; padding: 6px 12px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 #phase-strip::-webkit-scrollbar { display: none; }
 #phase-strip .chip { flex: 0 0 auto; }
 #phase-strip .chip:disabled { opacity: .4; }
@@ -719,3 +724,28 @@ ol.plan-actions li.tap.on { background: var(--surface-2); box-shadow: inset 3px 
 .board-odds tbody tr:not(.sub) { border-top: 1px solid var(--line); }
 .board-odds td span { color: var(--text-muted); font-size: 11px; }
 .board-odds tr.sub td { text-align: left; padding-top: 0; white-space: normal; }
+
+/* inline text-style button (e.g. "Saved games are on Game") */
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent, #2a6fd6); text-decoration: underline; cursor: pointer; }
+.setup-only { max-width: 760px; }
+
+/* ---- the top bar: steps of a game + tools (Intel, Attack) that open over any step */
+:root { --top-h: 53px; }
+.tools { display: flex; gap: 4px; flex: none; }
+.tool-btn { min-height: 36px; padding: 0 10px; border-radius: 10px; border: 1px dashed var(--line); background: transparent; color: var(--text-secondary); font: inherit; cursor: pointer; white-space: nowrap; }
+.tool-btn.on { border-style: solid; border-color: var(--accent); color: var(--text-primary); background: var(--surface-2); }
+.tool-btn.locked, .tool-btn:disabled { opacity: .45; }
+.tool-bar { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface-2); }
+/* a phone: two rows — the brand and the tools, then the steps across the whole width */
+@media (max-width: 700px) {
+  :root { --top-h: 77px; }
+  .top .wrap { flex-wrap: wrap; row-gap: 3px; min-height: 0; padding-top: 3px; padding-bottom: 4px; }
+  .top .tool-btn { min-height: 30px; padding: 0 8px; }
+  .top .tabs .tab { min-height: 32px; }
+  .top .tabs { order: 3; flex: 1 1 100%; justify-content: space-between; }
+  .top .tabs .tab { flex: 1 0 auto; }
+}
+@media (max-width: 400px) { .tool-label { display: none; } }
+/* Play: the Score | Table switch (the tracker, the live table on the map) */
+.play-top { margin: 10px 0 4px; }
+.play-panes { max-width: 360px; }
