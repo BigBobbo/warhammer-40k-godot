@@ -4374,7 +4374,7 @@ Aggressor Squad (95 points)
       const I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
       window.__hit = [0, 0, -0.5];
       class FakeSession extends EventTarget {
-        constructor() { super(); this.enabledFeatures = ['hit-test', 'local', 'dom-overlay']; this.renderState = {}; this.ended = false; }
+        constructor() { super(); this.enabledFeatures = ['hit-test', 'local', 'dom-overlay']; this.renderState = {}; this.ended = false; this.inputSources = []; this.environmentBlendMode = 'alpha-blend'; }
         updateRenderState(s) { Object.assign(this.renderState, s); }
         async requestReferenceSpace() { return {}; }
         async requestHitTestSource() { return {}; }
@@ -4450,15 +4450,19 @@ Aggressor Squad (95 points)
         updateRenderState(s) { Object.assign(this.renderState, s); }
         async requestReferenceSpace() { return {}; }
         async requestHitTestSource() { return {}; }
-        requestAnimationFrame(cb) { if (!this.ended) setTimeout(() => cb(performance.now(), frame), 30); return 1; }
+        // (as a real session: no frame after the session ends, and a frame can be cancelled)
+        requestAnimationFrame(cb) { return this.ended ? 0 : setTimeout(() => { if (!this.ended) cb(performance.now(), frame); }, 30); }
+        cancelAnimationFrame(id) { clearTimeout(id); }
         async end() { this.ended = true; this.dispatchEvent(new Event('end')); }
       }
       const frame = {
-        getViewerPose: () => ({ views: [{ projectionMatrix: P, transform: { inverse: { matrix: I } } }] }),
+        // (window.__P / __V / __Vi: another camera, for a picture from the side)
+        getViewerPose: () => ({ views: [{ projectionMatrix: window.__P ?? P, transform: { matrix: window.__V ?? I, inverse: { matrix: window.__Vi ?? I } } }] }),
         getHitTestResults: () => (window.__hit ? [{ getPose: () => ({ transform: { position: { x: window.__hit[0], y: window.__hit[1], z: window.__hit[2] } } }) }] : []),
         getPose: () => null,
       };
-      window.XRWebGLLayer = class { constructor() { this.framebuffer = null; } getViewport() { return { x: 0, y: 0, width: 600, height: 820 }; } };
+      window.XRWebGLLayer = class { constructor() { this.framebuffer = null; this.framebufferWidth = 600; this.framebufferHeight = 820; } getViewport() { return { x: 0, y: 0, width: 600, height: 820 }; } };
+      delete window.XRWebGLBinding;   // (no WebXR layers on the stand-in: Three.js uses the XRWebGLLayer)
       Object.defineProperty(navigator, 'xr', { value: { isSessionSupported: async (m) => m === 'immersive-ar', requestSession: async () => (window.__session = new FakeSession()) }, configurable: true });
       window.__tap = () => window.__session.dispatchEvent(new Event('select'));
     });
@@ -4477,37 +4481,73 @@ Aggressor Squad (95 points)
     // show the GL canvas under the overlay (the stand-in has no camera image)
     await sp.addStyleTag({ content: 'body.ar-on > #ar-canvas { display: block !important; position: fixed; inset: 0; z-index: 9998; background: #3a4a2a; }' });
     await sp.evaluate(() => { const c = document.getElementById('ar-canvas'); c.width = 600; c.height = 820; });
+    // point the stand-in at a spot, and wait for a frame to read it (the reticle there) before tapping
+    const aim = async (pt) => {
+      await sp.evaluate(([a, b]) => { window.__hit = [a, 0, b]; }, pt);
+      await sp.waitForFunction(([a, b]) => { const h = window.__ar?.hit?.pos; return h && Math.abs(h[0] - a) < 1e-6 && Math.abs(h[2] - b) < 1e-6; }, pt);
+    };
     const diag = await sp.evaluate(() => !!document.querySelector('#ar-diag svg'));
     // tap the three corners (table 3% long in AR, as ARCore might read it)
     const k = 1.03;
     for (const [x, y] of [[0, 0], [44, 0], [44, 60]]) {
-      await sp.evaluate(([a, b]) => { window.__hit = [a, 0, b]; }, [x * M * k, y * M * k]);
-      await sp.waitForTimeout(80); await sp.evaluate(() => window.__tap()); await sp.waitForTimeout(60);
+      await aim([x * M * k, y * M * k]); await sp.evaluate(() => window.__tap()); await sp.waitForTimeout(60);
     }
     await sp.waitForFunction(() => !!window.__ar.reg && /Corners/.test(document.getElementById('ar-q').textContent));
     const q = await sp.textContent('#ar-q');
     check('corners: the little map shows which corner to tap; 3 taps pin the board; it reports the corners as AR read them (45.3" × 61.8")', diag && /Corners 45\.3" × 61\.8"/.test(q) && /more than 2% out/.test(q), q);
     // Where: the reticle over board (10, 20)
-    await sp.evaluate(([a, b]) => { window.__hit = [a, 0, b]; }, [10 * M * k, 20 * M * k]);
+    await aim([10 * M * k, 20 * M * k]);
     await sp.waitForFunction(() => /10\.0" · 20\.0"/.test(document.getElementById('ar-big').textContent));
     check('⌖ Where: the reticle reads in board inches (10.0" · 20.0"), the 3% AR stretch fitted out', true);
     // Measure: 32 mm bases 10" apart centre to centre -> 8.7" base to base
     await sp.click('#ar-t-measure');
     await sp.click('#ar-mm-32');
     await sp.evaluate(() => window.__tap()); await sp.waitForTimeout(60);
-    await sp.evaluate(([a, b]) => { window.__hit = [a, 0, b]; }, [20 * M * k, 20 * M * k]);
-    await sp.waitForTimeout(80); await sp.evaluate(() => window.__tap());
+    await aim([20 * M * k, 20 * M * k]); await sp.evaluate(() => window.__tap());
     await sp.waitForFunction(() => /^8\.7"$/.test(document.getElementById('ar-big').textContent.trim()));
     check('📐 Measure: two 32 mm bases 10" apart read 8.7" base to base', true);
     // Rings around a spot
     await sp.click('#ar-t-rings');
-    await sp.evaluate(([a, b]) => { window.__hit = [a, 0, b]; }, [30 * M * k, 40 * M * k]);
-    await sp.waitForTimeout(80); await sp.evaluate(() => window.__tap()); await sp.waitForTimeout(150);
+    await aim([30 * M * k, 40 * M * k]); await sp.evaluate(() => window.__tap());
+    await sp.waitForFunction(() => window.__ar.meshes.tool?.length === 7);
     const st = await sp.evaluate(() => ({ ring: window.__ar.ring, tool: window.__ar.meshes.tool.length, plan: window.__ar.meshes.plan.length, zones: window.__ar.meshes.zones.length, obj: window.__ar.meshes.objectives.length, steps: window.__ar.data.steps.length }));
     check('◎ Rings at the tapped spot (30, 40): 6 rings drawn; zones, objectives and the plan\'s units are on the table', Math.abs(st.ring[0] - 30) < 0.01 && Math.abs(st.ring[1] - 40) < 0.01 && st.tool === 7 && st.plan > 10 && st.zones >= 4 && st.obj >= 8, JSON.stringify(st));
     // the overlay is drawn where the table is: sample the canvas at the centre of A's zone corner and outside the table
     await sp.waitForTimeout(150);
     await sp.screenshot({ path: join(SHOTS, 'calc_123_ar_live_stub.png') });
+    // 1.162: the plan's units are the 3D Board's models; Terrain cycles Outline → 3D ruins → On the table → Off
+    const ar1 = await sp.evaluate(() => ({ parts: window.__ar.meshes.plan[0]?.children.length ?? 0, terrain: window.__ar.terrain, label: document.getElementById('ar-terrain')?.textContent, frames: window.__ar.frames }));
+    check('AR: the plan\'s units are 3D models (base, rim, body, head), terrain starts as Outline', ar1.parts >= 4 && ar1.terrain === 'outline' && /Terrain: Outline/.test(ar1.label) && ar1.frames > 5, JSON.stringify(ar1));
+    await sp.click('#ar-terrain');
+    await sp.waitForFunction(() => window.__ar.builtTerrain === '3d');
+    const ar3d = await sp.evaluate(() => ({ n: window.__ar.meshes.terrain.length, occ: window.__ar.meshes.occluders.length, label: document.getElementById('ar-terrain').textContent }));
+    check('Terrain → 3D ruins (no terrain on the table): the ruins are drawn', ar3d.n > 20 && ar3d.occ === 0 && /3D ruins/.test(ar3d.label), JSON.stringify(ar3d));
+    // a picture from the side, as a tablet held over the table would see it (rings off, Where tool)
+    await sp.click('#ar-t-where');
+    await sp.evaluate(() => {
+      const eye = [0.62, 0.5, 2.05], at = [0.58, 0.02, 1.25], up = [0, 1, 0];
+      const sub = (a, b) => a.map((v, i) => v - b[i]), nrm = (a) => { const l = Math.hypot(...a); return a.map(v => v / l); };
+      const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const z = nrm(sub(eye, at)), x = nrm(cross(up, z)), y = cross(z, x);
+      window.__V = new Float32Array([...x, 0, ...y, 0, ...z, 0, ...eye, 1]);
+      window.__Vi = new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1]);
+      const f = 1 / Math.tan((50 * Math.PI / 180) / 2), a = 600 / 820, n = 0.01, fr = 20;
+      window.__P = new Float32Array([f / a, 0, 0, 0, 0, f, 0, 0, 0, 0, (fr + n) / (n - fr), -1, 0, 0, (2 * fr * n) / (n - fr), 0]);
+    });
+    await sp.waitForTimeout(300);
+    await sp.screenshot({ path: join(SHOTS, 'calc_124_ar_3d_ruins_stub.png') });
+    await sp.click('#ar-terrain');
+    await sp.waitForFunction(() => window.__ar.builtTerrain === 'table');
+    const arT = await sp.evaluate(() => ({ occ: window.__ar.meshes.occluders.length, cw: window.__ar.meshes.occluders[0]?.material.colorWrite, label: document.getElementById('ar-terrain').textContent }));
+    check('Terrain → On the table (real ruins): the ruins are drawn into depth only (no colour), so they hide the models behind them', arT.occ > 10 && arT.cw === false && /On the table/.test(arT.label), JSON.stringify(arT));
+    await sp.waitForTimeout(200);
+    await sp.screenshot({ path: join(SHOTS, 'calc_125_ar_on_the_table_stub.png') });
+    await sp.click('#ar-terrain');
+    await sp.waitForFunction(() => window.__ar.builtTerrain === 'off');
+    check('Terrain → Off: no terrain drawn; the choice is remembered for next time', (await sp.evaluate(() => window.__ar.meshes.terrain.length)) === 0 && (await sp.evaluate(() => localStorage.getItem('w40k_calc_ar_terrain_v1'))) === 'off');
+    await sp.click('#ar-terrain');
+    await sp.waitForFunction(() => window.__ar.builtTerrain === 'outline');
+    await sp.evaluate(() => { window.__P = window.__V = window.__Vi = null; });
     // layers switch off; End AR returns to the board
     await sp.click('#ar-l-zones');
     const zonesOff = await sp.evaluate(() => window.__ar.layers.zones === false);
