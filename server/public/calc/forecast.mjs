@@ -923,4 +923,4 @@ export function nextDrawOdds(deckIds, draws = RULES.drawPerTurn) {
   return Object.fromEntries(deckIds.map(id => [id, p]));
 }
 
-export { PRIMARIES };
+export { PRIMARIES, PRIMARY_FN, PRIMARY_OFF_TURN, END_OF_BATTLE, holdings };

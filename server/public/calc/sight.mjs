@@ -36,6 +36,8 @@ const COVER_KW = /^(INFANTRY|BEASTS|SWARM)$/i;
 // geometry
 
 function inPoly(px, py, poly) {
+  const bb = bbox(poly);
+  if (px < bb[0] || px > bb[2] || py < bb[1] || py > bb[3]) return false;
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i], [xj, yj] = poly[j];
@@ -92,8 +94,26 @@ export function sightPoints(x, y, fp, rot = 0) {
 // ---------------------------------------------------------------------------
 // terrain areas
 
-/** Area group key per piece: link group, else the parent area, else itself (13.01). */
+// A polygon's bounding box [x0, y0, x1, y1], worked out once per polygon (the layouts' polygons never change).
+const BBOX = new WeakMap();
+function bbox(poly) {
+  let b = BBOX.get(poly);
+  if (!b) {
+    b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const q of poly) { if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1]; }
+    BBOX.set(poly, b);
+  }
+  return b;
+}
+
+/** Area group key per piece: link group, else the parent area, else itself (13.01). Kept per layout (the same pieces array gives the same map). */
+const GROUPS = new WeakMap();
 export function areaGroups(pieces) {
+  let g = GROUPS.get(pieces);
+  if (!g) { g = areaGroupsOf(pieces); GROUPS.set(pieces, g); }
+  return g;
+}
+function areaGroupsOf(pieces) {
   const byId = new Map(pieces.map(p => [p.id, p]));
   const key = (p, depth = 0) => {
     if (p.link) return `lg:${p.link}`;
@@ -115,6 +135,9 @@ function modelTerrain(m, pieces, groups) {
   const g = new Set(), f = new Set();
   for (const p of pieces) {
     if (p.poly.length < 3) continue;
+    // (a base that does not reach the piece's bounding box is not in it: the same answer, far fewer edge tests)
+    const bb = bbox(p.poly);
+    if (m.x + m.r < bb[0] || m.x - m.r > bb[2] || m.y + m.r < bb[1] || m.y - m.r > bb[3]) continue;
     const centre = inPoly(m.x, m.y, p.poly);
     if (centre || baseInPoly(m.x, m.y, m.r, p.poly)) {
       g.add(groups.get(p.id));
@@ -126,7 +149,11 @@ function modelTerrain(m, pieces, groups) {
 
 /** Is one sight line blocked, given the pair's exclusions? */
 export function lineBlocked(a, b, pieces, groups, exGroups, exFeats) {
+  const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
   for (const p of pieces) {
+    // (a line whose bounding box misses the piece's cannot touch it)
+    const bb = bbox(p.poly);
+    if (x1 < bb[0] || x0 > bb[2] || y1 < bb[1] || y0 > bb[3]) continue;
     const ob = obscures(p) && !exGroups.has(groups.get(p.id));
     const so = solid(p) && !exFeats.has(p.id);
     if ((ob || so) && segHitsPoly(a, b, p.poly)) return true;

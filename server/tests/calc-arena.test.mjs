@@ -1,0 +1,173 @@
+// Combat Calc — the arena: a whole game played with dice, each player following a policy (how the app's advice is tested).
+// Run: node --test server/tests/calc-arena.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const AR = await import(new URL('../public/calc/arena.mjs', import.meta.url).href);
+const N = await import(new URL('../public/calc/nextturn.mjs', import.meta.url).href);
+const B = await import(new URL('../public/calc/board.mjs', import.meta.url).href);
+const PE = await import(new URL('../public/calc/planeval.mjs', import.meta.url).href);
+const { mulberry32 } = await import(new URL('../public/calc/forecast.mjs', import.meta.url).href);
+
+const dep = B.DEPLOYMENTS.hammer_anvil;
+const OBJS = [
+  { id: 'hA', cls: 'home', side: 'A', label: 'A home', x: 22, y: 6, host: [] },
+  { id: 'c', cls: 'central', side: null, label: 'Centre', x: 22, y: 30, host: [] },
+  { id: 'e1', cls: 'exp', side: 'A', label: 'A-side', x: 8, y: 22, host: [] },
+  { id: 'e2', cls: 'exp', side: 'B', label: 'B-side', x: 36, y: 38, host: [] },
+  { id: 'hB', cls: 'home', side: 'B', label: 'B home', x: 22, y: 54, host: [] },
+];
+const GEO = {
+  zones: { A: dep.zones.find(z => z.player === 1).poly, B: dep.zones.find(z => z.player === 2).poly },
+  territories: { A: dep.territories.find(t => t.player === 1).poly, B: dep.territories.find(t => t.player === 2).poly },
+  pieces: [], objectives: OBJS,
+};
+const TABLE = { geo: GEO, objs: OBJS };
+const INF = B.footprint({ shape: 'round', diameter: 32 });
+const unit = (key, n = 5, o = {}) => ({ key, name: key, x: 0, y: 0, models: B.formation([{ count: n, fp: INF, oc: 2 }]).map(m => ({ ...m, oc: 2 })), move: 6, ranges: [24], assaultRanges: [], melee: true, oc: 2 * n, points: 100,
+  left: n, total: n, wTot: n, ld: 6, keywords: [], ...o });
+// every unit removes `s` wounds a turn by shooting and `f` in a fight, give or take one
+const hist = (mu) => { const h = Array(Math.round(mu) + 2).fill(0); h[Math.max(0, Math.round(mu) - 1)] = 0.25; h[Math.round(mu)] = 0.5; h[Math.round(mu) + 1] = 0.25; return h; };
+const cell = (s, f, W) => ({ shoot: 0.1, fight: 0.3, sMu: s, sSd: 0.7, fMu: f, fSd: 0.7, W, sH: hist(s), fH: hist(f) });
+const pairOf = (A, Bs, s = 1, f = 3) => { const t = {}; for (const a of [...A, ...Bs]) { t[a.key] = {}; for (const d of [...A, ...Bs]) if (a.key[0] !== d.key[0]) t[a.key][d.key] = cell(s, f, d.wTot); } return t; };
+const armies = () => ({
+  A: [unit('A:1'), unit('A:2'), unit('A:3'), unit('A:4', 10, { points: 200 })],
+  B: [unit('B:1'), unit('B:2'), unit('B:3'), unit('B:4', 10, { points: 200 })],
+});
+const setup = (seed = 3, o = {}) => {
+  const { A, B: Bs } = armies(), rnd = mulberry32(seed);
+  return { A: AR.autoDeploy(A, 'A', TABLE, rnd), B: AR.autoDeploy(Bs, 'B', TABLE, rnd), pair: pairOf(A, Bs), objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' }, ...o };
+};
+const idle = { name: 'idle', plan: () => [], targets: () => null };
+const rush = { name: 'rush', plan: (c) => c.mine.map(u => {
+  let best = null;
+  for (const o of c.objs) { const g = N.objectiveGap(u, o, []); if (g > 0 && (!best || g < best.g)) best = { o, g }; }
+  if (!best) return { unit: u.key, kind: 'stay', x: u.x, y: u.y, dist: 0 };
+  const len = Math.hypot(best.o.x - u.x, best.o.y - u.y) || 1, d = Math.min(u.move, best.g + 0.75);
+  return { unit: u.key, kind: 'take', obj: best.o.id, label: best.o.label, x: u.x + (best.o.x - u.x) / len * d, y: u.y + (best.o.y - u.y) / len * d, dist: d };
+}), targets: () => null };
+
+test('wounds are drawn from the calculator\'s distribution and scaled to the situation', () => {
+  const rnd = mulberry32(5);
+  let sum = 0;
+  for (let i = 0; i < 4000; i++) sum += AR.sampleWounds(hist(4), 4, 0.7, 2, rnd);       // half of the unit is left: half the wounds
+  assert.ok(Math.abs(sum / 4000 - 2) < 0.08, `mean ${sum / 4000}`);
+  assert.equal(AR.sampleWounds(hist(4), 4, 0.7, 0, rnd), 0);
+  assert.equal(AR.sampleWounds(null, 0, 0, 3, rnd), 0);
+  let s2 = 0;
+  for (let i = 0; i < 4000; i++) s2 += AR.sampleWounds(null, 5, 1, 5, rnd);              // no histogram: a normal curve
+  assert.ok(Math.abs(s2 / 4000 - 5) < 0.12, `mean ${s2 / 4000}`);
+});
+
+test('wounds take the plain models first and the leader last; OC follows the models left', () => {
+  const u = { w: 12, wTot: 12, total: 6, models: [{ leader: true, oc: 1 }, { oc: 2 }, { oc: 2 }, { oc: 2 }, { oc: 2 }, { oc: 2 }] };
+  AR.hurt(u, 4);
+  assert.equal(u.models.length, 4); assert.ok(u.models.some(m => m.leader), 'the leader is still there');
+  assert.equal(u.left, 4); assert.equal(u.oc, 7); assert.ok(Math.abs(u.wFrac - 8 / 12) < 1e-9);
+  AR.hurt(u, 7);
+  assert.equal(u.models.length, 1); assert.ok(u.models[0].leader);
+  AR.hurt(u, 5);
+  assert.equal(u.w, 0); assert.equal(u.models.length, 0);
+});
+
+test('control: the greater OC in range, a tie is nobody\'s, a battle-shocked unit counts for nothing', () => {
+  const a = { ...unit('A:1'), x: 22, y: 30 }, b = { ...unit('B:1'), x: 22, y: 32 };
+  assert.equal(AR.control({ A: [a], B: [b] }, OBJS, []).owner.c, null);
+  assert.equal(AR.control({ A: [a], B: [{ ...b, shocked: true }] }, OBJS, []).owner.c, 'A');
+  assert.equal(AR.control({ A: [a], B: [{ ...unit('B:1', 10), x: 22, y: 32 }] }, OBJS, []).owner.c, 'B');
+  assert.equal(AR.control({ A: [a], B: [b] }, OBJS, []).owner.hA, null, 'nobody near it');
+});
+
+test('the deployment sets every unit up wholly within its zone, clear of the others, one on the home objective', () => {
+  for (const X of ['A', 'B']) {
+    const us = armies()[X], out = AR.autoDeploy(us, X, TABLE, mulberry32(9));
+    assert.equal(out.length, us.length, 'every unit is set up');
+    assert.deepEqual(out.map(u => u.key), us.map(u => u.key), 'in the army\'s order');
+    for (const u of out) for (const m of u.models) assert.ok(PE.baseWhollyWithin(u.x + m.dx, u.y + m.dy, m.fp.r, GEO.zones[X]), `${u.key} in its zone`);
+    for (const u of out) for (const v of out) if (u !== v) assert.ok(B.unitGap(u, v) > 0.2, `${u.key} clear of ${v.key}`);
+    const home = OBJS.find(o => o.cls === 'home' && o.side === X);
+    assert.ok(out.some(u => N.objectiveGap(u, home, []) <= 0), 'the home objective is held');
+  }
+});
+
+test('a zone narrower than a unit is wide: the formation is turned, the unit is still set up', () => {
+  const narrow = { geo: { ...GEO, zones: { A: [[0, 0], [5, 0], [5, 60], [0, 60]], B: GEO.zones.B } }, objs: OBJS };
+  const wide = unit('A:w', 10);
+  const span = Math.max(...wide.models.map(m => m.dx)) - Math.min(...wide.models.map(m => m.dx));
+  assert.ok(span > 5, 'the unit is wider than the zone as it comes');
+  const out = AR.autoDeploy([wide, unit('A:2')], 'A', narrow, mulberry32(2));
+  assert.equal(out.length, 2);
+  for (const u of out) for (const m of u.models) assert.ok(PE.baseWhollyWithin(u.x + m.dx, u.y + m.dy, m.fp.r, narrow.geo.zones.A));
+});
+
+test('the cards are scored from the table', () => {
+  const st = { A: [{ ...unit('A:1'), x: 22, y: 30 }], B: [{ ...unit('B:1'), x: 22, y: 54 }] };
+  const facts = (u, Z) => PE.unitFacts(u, Z, GEO);
+  const own = AR.control(st, OBJS, []).owner;
+  const e = { X: 'A', r: 2, st, own, objs: OBJS, geo: GEO, facts, kills: [], acting: new Set(), side: {}, h: { nml: 1, total: 1, home: 0, oppHome: 0 } };
+  assert.equal(AR.cardVp('centre-ground', e), 5, 'mine within 3" of the centre, none of theirs within 6"');
+  assert.equal(AR.cardVp('secure-no-mans-land', e), 0);
+  assert.equal(AR.cardVp('secure-no-mans-land', { ...e, h: { ...e.h, nml: 2 } }), 5);
+  assert.equal(AR.cardVp('no-prisoners', { ...e, kills: [{}, {}] }), 4);
+  assert.equal(AR.cardVp('assassination', { ...e, kills: [{ chars: 1 }] }), 5);
+  assert.equal(AR.cardVp('assassination', { ...e, kills: [{ chars: 0 }] }), 0);
+  assert.equal(AR.cardVp('burden-of-trust', { ...e, h: { ...e.h, total: 3 } }), 5);
+  assert.equal(AR.cardVp('a-tempting-target', { ...e, side: { tempting: 'c' } }), 5);
+});
+
+test('a game: the same seed gives the same game, another seed another; the score keeps to the limits', () => {
+  const g1 = AR.playGame(setup(), { A: rush, B: rush }, { seed: 11, log: true });
+  const g2 = AR.playGame(setup(), { A: rush, B: rush }, { seed: 11 });
+  assert.deepEqual(g1.vp, g2.vp);
+  assert.equal(g1.turns.length, 10, 'five battle rounds, two player turns each');
+  const differs = [12, 13, 14, 15].some(seed => { const g = AR.playGame(setup(), { A: rush, B: rush }, { seed }); return g.vp.A !== g1.vp.A || g.vp.B !== g1.vp.B; });
+  assert.ok(differs, 'other dice, another game');
+  for (const X of ['A', 'B']) {
+    assert.ok(g1.prim[X] <= 45 && g1.sec[X] <= 45, 'no more than 45 VP of primary and of secondary');
+    assert.equal(g1.vp[X], g1.prim[X] + g1.sec[X] + 10, 'battle ready adds 10');
+  }
+  assert.equal(g1.first, 'A');
+  assert.ok(['A', 'B', null].includes(g1.winner));
+});
+
+test('a player who walks onto the objectives beats one who never moves', () => {
+  let wins = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const g = AR.playGame(setup(seed), { A: rush, B: idle }, { seed });
+    if (g.winner === 'A') wins++;
+    assert.ok(g.prim.A >= g.prim.B, `seed ${seed}: ${g.prim.A} - ${g.prim.B}`);
+  }
+  assert.ok(wins >= 5, `${wins} of 6`);
+});
+
+test('a charge: the roll decides, the chargers fight first, what is left fights back', () => {
+  // two units 7" apart; A charges every turn. Strong fighters: 6 wounds a fight against 5-wound units
+  const A = [{ ...unit('A:1'), x: 22, y: 24 }], Bs = [{ ...unit('B:1'), x: 22, y: 33 }];
+  const pair = pairOf(A, Bs, 0, 6);
+  const charge = { name: 'charge', plan: (c) => c.mine.map(u => { const t = c.theirs[0]; return t ? { unit: u.key, kind: 'charge', target: t.key, x: t.x, y: t.y - 1.5, dist: 6 } : null; }).filter(Boolean), targets: () => null };
+  const g = AR.playGame({ A, B: Bs, pair, objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: charge, B: idle }, { seed: 4, log: true });
+  const t1 = g.turns[0];
+  assert.equal(t1.charges.length, 1);
+  assert.equal(t1.charges[0].need, 3, 'after its 6" move the gap is under 3": the least a charge needs');
+  assert.ok(t1.charges[0].ok);
+  assert.equal(t1.fights[0].unit, 'A:1'); assert.ok(t1.fights[0].dead, 'the charger fights first and destroys it');
+  assert.equal(t1.fights.length, 1, 'a destroyed unit does not fight back');
+  assert.equal(g.units.B, 0); assert.equal(t1.kills.length, 1);
+});
+
+test('shooting: a unit that Advanced without ASSAULT weapons does not shoot; one that stood still does', () => {
+  const A = [{ ...unit('A:1'), x: 22, y: 20 }, { ...unit('A:2'), x: 30, y: 20 }], Bs = [{ ...unit('B:1'), x: 22, y: 40 }];
+  const pair = pairOf(A, Bs, 2, 0);
+  const pol = { name: 'p', plan: (c) => [{ unit: 'A:1', kind: 'advance', adv: true, x: 22, y: 21, dist: 1 }], targets: () => null };
+  const g = AR.playGame({ A, B: Bs, pair, objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: pol, B: idle }, { seed: 2, log: true, rounds: 1 });
+  const shooters = g.turns[0].shots.map(s => s.unit);
+  assert.ok(!shooters.includes('A:1'), 'the unit that Advanced holds its fire');
+  assert.ok(shooters.includes('A:2'), 'the unit that stood still shoots');
+});
+
+test('the old advice plays a whole game as a policy', () => {
+  const g = AR.playGame(setup(5), { A: AR.baselinePolicy, B: rush }, { seed: 5, log: true });
+  assert.equal(g.turns.length, 10);
+  assert.ok(g.turns.some(t => t.side === 'A' && t.moves.length), 'it moves');
+  assert.ok(g.turns.some(t => t.side === 'A' && t.shots.length), 'it shoots');
+});

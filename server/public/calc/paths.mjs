@@ -34,6 +34,16 @@ function segSegDist(ax, ay, bx, by, cx, cy, dx, dy) {
   };
   return Math.min(pt(ax, ay, cx, cy, dx, dy), pt(bx, by, cx, cy, dx, dy), pt(cx, cy, ax, ay, bx, by), pt(dx, dy, ax, ay, bx, by));
 }
+const BBOX = new WeakMap();
+function bbox(poly) {
+  let b = BBOX.get(poly);
+  if (!b) {
+    b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const q of poly) { if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1]; }
+    BBOX.set(poly, b);
+  }
+  return b;
+}
 function inPoly(px, py, poly) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -44,8 +54,12 @@ function inPoly(px, py, poly) {
 }
 /** Is the way from a to b clear of these features by `r` to either side? (a path that starts inside a feature may leave it) */
 export function clearWay(a, b, feats, r) {
+  const x0 = Math.min(a[0], b[0]) - r, x1 = Math.max(a[0], b[0]) + r, y0 = Math.min(a[1], b[1]) - r, y1 = Math.max(a[1], b[1]) + r;
   for (const p of feats) {
     const poly = p.poly;
+    // (a way that stays `r` clear of the feature's bounding box is clear of the feature)
+    const bb = bbox(poly);
+    if (x1 < bb[0] || x0 > bb[2] || y1 < bb[1] || y0 > bb[3]) continue;
     if (inPoly(a[0], a[1], poly)) continue;      // standing in it already: it can walk out
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
       if (segSegDist(a[0], a[1], b[0], b[1], poly[j][0], poly[j][1], poly[i][0], poly[i][1]) < r - 1e-6) return false;

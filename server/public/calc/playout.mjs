@@ -42,7 +42,7 @@ export function unitGap(a, b) {
   return Math.max(0, d);
 }
 /** `dist` inches from the unit towards (tx, ty) - round dense terrain if it has to - shortened until every model is on the table. -> { x, y, dist } */
-function towards(u, tx, ty, dist, pieces) {
+export function towards(u, tx, ty, dist, pieces) {
   if (!(dist > 0)) return { x: u.x, y: u.y, dist: 0 };
   const rt = pieces && goesRound(u) ? route(u, tx, ty, pieces) : null;
   const pts = rt && !rt.blocked ? rt.pts : [[u.x, u.y], [tx, ty]];
