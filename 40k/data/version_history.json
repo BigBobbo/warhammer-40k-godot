@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.174.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc 3D Board: the Adeptus Custodes stand as miniatures",
+      "changes": [
+        "Board › 🧊 3D and live AR: every Adeptus Custodes datasheet stands as a miniature instead of a stand-in shape: Custodian Guard and Sentinel Guard, Wardens, Allarus and Aquilon Terminators, Venatari, Sagittarum, the Shield-Captains, Trajann, Valerian, the Blade Champion, the Anathema Psykana Sisters, jetbikes, Contemptor and Telemon Dreadnoughts, grav-tanks, the Land Raider, the Rhino and the Ares and Orion",
+        "The 11th edition codex names are known too (Custodian Guard Sodality, Gyrfalcon Jetbike Sodality, Aquilon Terminators...)",
+        "Each miniature is sized to its base and turns to face the nearest enemy unit; a bike or a tank keeps the line of its base",
+        "Cloaks, tabards and robes are in the army's colour, crests and plumes in the unit's own colour (a sergeant's silver), so units still stand apart",
+        "The miniatures load in about a second the first time the 3D Board opens (the stand-in shapes show until then), only when a Custodes unit is on the board, and work offline",
+        "The miniatures are original models made for this app in Blender, not copies of any manufacturer's sculpts. Other armies keep their stand-in shapes for now"
+      ]
+    },
+    {
       "version": "1.173.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: on Play › Table the map keeps one size, and the game is in a bar along the bottom",

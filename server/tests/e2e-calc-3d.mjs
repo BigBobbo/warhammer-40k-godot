@@ -3,6 +3,10 @@
 // WebGL (from the button on the map's corner), the layout's ruins / areas / objectives and every placed unit drawn; ‹ › walk the plan's steps, Names
 // hides the labels, ⬇ Top looks straight down, dragging turns the camera, ✕ Close (or Esc) gives the Board back.
 // On a phone it opens and closes too. No console errors.
+// Adeptus Custodes (A) vs Orks: the Custodes stand as miniatures from the model kit (models/custodes.glb, fetched only
+// when a datasheet of the plan is in it: not for the Space Wolves), each turned to face the Orks, which keep their
+// stand-in shapes; tapping a miniature picks out its unit; reopening draws them at once. In live AR (a stand-in WebXR
+// device, as in e2e-calc.mjs) they are drawn on the table too.
 //
 // Run: cd server && npm run test:e2e:calc:3d   (screenshots to $CALC_SHOTS, default tests/screenshots/)
 import { spawn } from 'child_process';
@@ -25,6 +29,7 @@ const SHOTS = process.env.CALC_SHOTS ?? join(here, 'screenshots');
 mkdirSync(SHOTS, { recursive: true });
 const SW = readFileSync(join(here, 'fixtures', 'gw-space-wolves-2000.txt'), 'utf8');
 const ORKS = readFileSync(join(here, 'fixtures', 'gw-orks-1000.txt'), 'utf8');
+const CUSTODES = readFileSync(join(here, 'fixtures', 'nr-custodes-1995.txt'), 'utf8');
 const PREINSTALLED = '/opt/pw-browsers/chromium';
 
 let failures = 0;
@@ -47,11 +52,11 @@ async function waitForServer() {
   throw new Error('relay server did not come up:\n' + serverLog);
 }
 
-async function loadBoard(page) {
+async function loadBoard(page, a = SW, b = ORKS) {
   await page.goto(`${BASE}/calc/`);
   await page.waitForSelector('textarea[data-side="A"]', { timeout: 30000 });
-  await page.fill('textarea[data-side="A"]', SW); await page.click('button[data-action="parse"][data-side="A"]');
-  await page.fill('textarea[data-side="B"]', ORKS); await page.click('button[data-action="parse"][data-side="B"]');
+  await page.fill('textarea[data-side="A"]', a); await page.click('button[data-action="parse"][data-side="A"]');
+  await page.fill('textarea[data-side="B"]', b); await page.click('button[data-action="parse"][data-side="B"]');
   await page.click('button[data-action="view"][data-value="board"]');
   await page.waitForSelector('#board-svg');
 }
@@ -101,6 +106,7 @@ try {
   check('stand-in shapes from keywords and bases: troopers, riders (bikes, Thunderwolves) and a vehicle hull (Battlewagon)', kinds.has('trooper') && kinds.has('rider') && kinds.has('hull'), [...kinds].join(','));
   const bw = st.units.find(u => /Battlewagon/.test(u.name));
   check('the Battlewagon is a vehicle hull', bw?.kinds.includes('hull'), JSON.stringify(bw));
+  check('no datasheet of the plan is in a model kit: the kit is not fetched, every model a stand-in shape', st.kit.status === 'idle' && st.kitModels === 0 && logs.some(l => /no datasheet of this plan is in a model kit/.test(l)), JSON.stringify(st.kit));
   await page.screenshot({ path: join(SHOTS, 'calc_3d_01_oblique.png') });
 
   // telling units apart: each unit of an army its own accent (rims, heads, the dot on its name); characters per model
@@ -204,6 +210,138 @@ try {
   check('Esc closes the 3D view too', true);
   check('the debug log says what was drawn', logs.some(l => /\[3d\] open: layout .*walls.*units/.test(l)) && logs.some(l => /\[3d\] ready in \d+ ms/.test(l)), logs.join(' | '));
   await ctx.close();
+
+  // --- Adeptus Custodes as miniatures (the custodes model kit) vs Orks (stand-ins)
+  const kctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, hasTouch: true });
+  const kp = await kctx.newPage();
+  kp.on('console', m => { if (m.type() === 'error') errors.push(`kit: ${m.text()}`); });
+  kp.on('pageerror', e => errors.push(`kit: ${e}`));
+  const klogs = [];
+  kp.on('console', m => { if (/^\[3d\]/.test(m.text())) klogs.push(m.text()); });
+  await loadBoard(kp, CUSTODES, ORKS);
+  for (const side of ['A', 'B']) {
+    const n = await kp.locator(`button[data-action="board-place"][data-side="${side}"]`).count();
+    for (let i = 0; i < n; i++) await kp.locator(`button[data-action="board-place"][data-side="${side}"]`).first().click();
+  }
+  await kp.click('#board-3d');
+  await kp.waitForSelector('#v3d canvas');
+  await kp.waitForFunction(() => window.__v3d?.state.kit.status === 'ready' && window.__v3d.state.kitModels > 0, null, { timeout: 30000 });
+  await waitFrames(kp, 4);
+  const ks = await kp.evaluate(() => window.__v3d.state);
+  const kA = ks.units.filter(u => u.side === 'A'), kB = ks.units.filter(u => u.side === 'B');
+  const nA = kA.reduce((a, u) => a + u.models, 0);
+  console.log(`  kit: ${JSON.stringify(ks.kit)}, ${ks.kitModels} of ${ks.models} models; ${kA.map(u => `${u.name}[${u.kits}]`).join(', ')}`);
+  check('Custodes: the model kit loads (custodes.glb, 30+ models) and every Custodes model stands as its miniature', ks.kit.status === 'ready' && ks.kit.models >= 30 && ks.kitModels === nA && nA >= 15, JSON.stringify({ kit: ks.kit, kitModels: ks.kitModels, nA }));
+  check('the Orks keep their stand-in shapes', kB.length >= 5 && kB.every(u => u.kits.length === 0));
+  const ids = new Set(kA.flatMap(u => u.kits));
+  check('each datasheet its own miniature: Trajann, Shield-Captain, Allarus, Sentinel Guard, Prosecutors, Telemon', ['trajann', 'shield_captain', 'allarus', 'sentinel_guard', 'prosecutor', 'telemon'].every(i => ids.has(i)), [...ids].join(','));
+  // (each faces the nearest Ork unit: their bases are round)
+  const angTo = (u) => { let t = null, best = Infinity; for (const e of kB) { const d = Math.hypot(e.cx - u.cx, e.cy - u.cy); if (d < best) { best = d; t = e; } } return Math.atan2(t.cy - u.cy, t.cx - u.cx) * 180 / Math.PI; };
+  const off = kA.map(u => Math.abs(((u.face - angTo(u)) % 360 + 540) % 360 - 180));
+  check('the miniatures face the nearest enemy unit', off.every(o => o < 1), off.map(o => o.toFixed(1)).join(','));
+  check('the debug log: the kit loaded and the units drawn again as miniatures', klogs.some(l => /models: custodes: \d+ models from custodes\.glb/.test(l)) && klogs.some(l => new RegExp(`miniatures in: ${nA} of \\d+ models`).test(l)) && klogs.some(l => /kit models: \d+ custodes/.test(l)), klogs.filter(l => /models|miniatures|kit/.test(l)).join(' | '));
+  const tr = kA.find(u => u.kits.includes('trajann')) ?? kA[0];
+  await kp.evaluate(({ x, y }) => { const v = window.__v3d; v.controls.target.set(x, 0.8, y); v.camera.position.set(x + 7, 6, y + 9); v.controls.update(); }, { x: tr.cx, y: tr.cy });
+  await waitFrames(kp, 4);
+  await kp.screenshot({ path: join(SHOTS, 'calc_3d_11_custodes_miniatures.png') });
+  const tel = kA.find(u => u.kits.includes('telemon'));
+  if (tel) {
+    // (from in front of it, a little to the side: it faces the Orks)
+    await kp.evaluate(({ x, y, f }) => { const v = window.__v3d, c = Math.cos(f * Math.PI / 180), s = Math.sin(f * Math.PI / 180); v.controls.target.set(x, 1.2, y); v.camera.position.set(x + 6 * c - 2.4 * s, 6.5, y + 6 * s + 2.4 * c); v.controls.update(); }, { x: tel.cx, y: tel.cy, f: tel.face });
+    await waitFrames(kp, 4);
+    await kp.screenshot({ path: join(SHOTS, 'calc_3d_12_custodes_closeup.png') });
+  }
+  // tap a miniature (from the top, names off): its unit is picked out
+  const sgd = kA.find(u => u.kits.includes('sentinel_guard')) ?? kA[0];
+  await kp.click('#v3d-top'); await kp.click('#v3d-labels'); await waitFrames(kp, 4);
+  const kat = await kp.evaluate((k) => window.__v3d.screenOf(k), sgd.key);
+  await kp.mouse.click(kat.x, kat.y); await waitFrames(kp, 3);
+  check(`tapping a miniature picks out its unit (${sgd.name})`, (await kp.evaluate(() => window.__v3d.state.selected)) === sgd.key);
+  await kp.click('#v3d-close');
+  await kp.waitForFunction(() => !document.getElementById('v3d'));
+  // opened again: the kit is in, the miniatures are drawn at once (not fetched again)
+  const nLoads = klogs.filter(l => /models: custodes: \d+ models/.test(l)).length;
+  await kp.click('#board-3d'); await kp.waitForSelector('#v3d canvas'); await waitFrames(kp, 2);
+  const ks2 = await kp.evaluate(() => window.__v3d.state);
+  check('opened again: the miniatures are drawn at once, the kit is not loaded again', ks2.kitModels === nA && klogs.filter(l => /models: custodes: \d+ models/.test(l)).length === nLoads, JSON.stringify({ k: ks2.kitModels, nLoads }));
+  await kp.keyboard.press('Escape');
+  await kp.waitForFunction(() => !document.getElementById('v3d'));
+  await kctx.close();
+
+  // --- live AR with the Custodes (a stand-in WebXR device: scripted hit-test points, a camera looking down at the
+  // table from the side; see e2e-calc.mjs, 1.129): the plan's Custodes are miniatures on the table too
+  const actx = await browser.newContext({ viewport: { width: 600, height: 820 }, deviceScaleFactor: 1, hasTouch: true });
+  await actx.addInitScript(() => {
+    const I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    window.__hit = [0.5, 0, 0.5];
+    class FakeSession extends EventTarget {
+      constructor() { super(); this.enabledFeatures = ['hit-test', 'local', 'dom-overlay']; this.renderState = {}; this.ended = false; }
+      updateRenderState(s) { Object.assign(this.renderState, s); }
+      async requestReferenceSpace() { return {}; }
+      async requestHitTestSource() { return {}; }
+      requestAnimationFrame(cb) { return this.ended ? 0 : setTimeout(() => { if (!this.ended) cb(performance.now(), frame); }, 30); }
+      cancelAnimationFrame(id) { clearTimeout(id); }
+      async end() { this.ended = true; this.dispatchEvent(new Event('end')); }
+    }
+    const frame = {
+      getViewerPose: () => ({ views: [{ projectionMatrix: window.__P, transform: { matrix: window.__V ?? I, inverse: { matrix: window.__Vi ?? I } } }] }),
+      getHitTestResults: () => (window.__hit ? [{ getPose: () => ({ transform: { position: { x: window.__hit[0], y: window.__hit[1], z: window.__hit[2] } } }) }] : []),
+      getPose: () => null,
+    };
+    // a perspective camera (looking down from 1 m over the table's middle until the test aims it)
+    const f = 1 / Math.tan((50 * Math.PI / 180) / 2), asp = 600 / 820, n = 0.01, fr = 20;
+    window.__V = new Float32Array([1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0.56, 1.0, 0.76, 1]);
+    window.__Vi = new Float32Array([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, -0.56, 0.76, -1.0, 1]);
+    window.__P = new Float32Array([f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (fr + n) / (n - fr), -1, 0, 0, (2 * fr * n) / (n - fr), 0]);
+    window.XRWebGLLayer = class { constructor() { this.framebuffer = null; this.framebufferWidth = 600; this.framebufferHeight = 820; } getViewport() { return { x: 0, y: 0, width: 600, height: 820 }; } };
+    delete window.XRWebGLBinding;
+    Object.defineProperty(navigator, 'xr', { value: { isSessionSupported: async (m) => m === 'immersive-ar', requestSession: async () => (window.__session = new FakeSession()) }, configurable: true });
+    window.__tap = () => window.__session.dispatchEvent(new Event('select'));
+  });
+  const ap = await actx.newPage();
+  ap.on('pageerror', e => errors.push(`ar: ${e}`));
+  ap.on('console', m => { if (m.type() === 'error') errors.push(`ar: ${m.text()}`); });
+  await loadBoard(ap, CUSTODES, ORKS);
+  for (const side of ['A', 'B']) {
+    const n = await ap.locator(`button[data-action="board-place"][data-side="${side}"]`).count();
+    for (let i = 0; i < n; i++) await ap.locator(`button[data-action="board-place"][data-side="${side}"]`).first().click();
+  }
+  await ap.click('#board-ar');
+  await ap.waitForFunction(() => document.body.classList.contains('ar-on') && window.__ar);
+  await ap.addStyleTag({ content: 'body.ar-on > #ar-canvas { display: block !important; position: fixed; inset: 0; z-index: 9998; background: #3a4a2a; }' });
+  await ap.evaluate(() => { const c = document.getElementById('ar-canvas'); c.width = 600; c.height = 820; });
+  const M = 0.0254;
+  for (const [x, y] of [[0, 0], [44, 0], [44, 60]]) {
+    await ap.evaluate(([a, b]) => { window.__hit = [a, 0, b]; }, [x * M, y * M]);
+    await ap.waitForFunction(([a, b]) => { const h = window.__ar?.hit?.pos; return h && Math.abs(h[0] - a) < 1e-6 && Math.abs(h[2] - b) < 1e-6; }, [x * M, y * M]);
+    await ap.evaluate(() => window.__tap()); await ap.waitForTimeout(60);
+  }
+  await ap.waitForFunction(() => !!window.__ar.reg);
+  await ap.waitForFunction(() => window.__ar.meshes.plan?.some(o => o.userData.kit), null, { timeout: 30000 });
+  // the stand-in camera: from the Orks' side of the Custodes, looking at them (as a tablet held over the table)
+  const aimed = await ap.evaluate(() => {
+    const pos = (o) => [o.matrixWorld.elements[12], o.matrixWorld.elements[13], o.matrixWorld.elements[14]];
+    const mid = (os) => { const ps = os.map(pos); return [0, 1, 2].map(i => ps.reduce((a, p) => a + p[i], 0) / ps.length); };
+    const kit = window.__ar.meshes.plan.filter(o => o.userData.kit), other = window.__ar.meshes.plan.filter(o => !o.userData.kit);
+    const at = mid(kit), to = mid(other), dx = to[0] - at[0], dz = to[2] - at[2], l = Math.hypot(dx, dz) || 1;
+    const eye = [at[0] + dx / l * 0.42, at[1] + 0.3, at[2] + dz / l * 0.42], up = [0, 1, 0];
+    const sub = (a, b) => a.map((v, i) => v - b[i]), nrm = (a) => { const n = Math.hypot(...a); return a.map(v => v / n); };
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const z = nrm(sub(eye, at)), x = nrm(cross(up, z)), y = cross(z, x);
+    window.__V = new Float32Array([...x, 0, ...y, 0, ...z, 0, ...eye, 1]);
+    window.__Vi = new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1]);
+    window.__hit = null;
+    return { at, eye };
+  });
+  console.log(`  AR camera: ${JSON.stringify(aimed)}`);
+  await ap.waitForTimeout(300);
+  const ar = await ap.evaluate(() => ({ plan: window.__ar.meshes.plan.length, kit: window.__ar.meshes.plan.filter(o => o.userData.kit).length, summary: window.__ar.summary }));
+  check('AR: the plan\'s Custodes are miniatures on the table too (the Orks stand-ins)', ar.kit === nA && ar.plan > ar.kit && /kit models: \d+ custodes/.test(ar.summary), JSON.stringify(ar));
+  await ap.screenshot({ path: join(SHOTS, 'calc_3d_13_ar_custodes_stub.png') });
+  await ap.click('#ar-end');
+  await ap.waitForFunction(() => !document.body.classList.contains('ar-on') && !document.getElementById('ar-ov'));
+  check('AR: End AR puts the Board back', await ap.isVisible('#board-svg'));
+  await actx.close();
 
   // --- phone
   const pctx = await browser.newContext({ ...devices['Pixel 7'] });

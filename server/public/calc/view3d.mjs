@@ -1,6 +1,8 @@
 // 3D Board (Board → 🧊 3D): the layout and a plan step drawn in 3D with Three.js, full screen, to turn around and
 // zoom into. A view only: measuring, line of sight and the plan stay on the 2D board (the numbers come from there).
 // What is drawn and how tall comes from scene3d.mjs; this file only builds the Three.js scene and the controls.
+// The miniatures of the datasheets a model kit has (the Adeptus Custodes) come from models3d.mjs: they replace the
+// stand-in bodies when the kit has loaded (the view redraws its units then).
 //
 // Three.js (MIT, threejs.org) is vendored as one small bundle of the parts used here: /js/vendor/three-calc.mjs
 // (built by server/tools/build-three-calc.mjs), so the view works offline like the rest of the app.
@@ -8,7 +10,8 @@
 // Scene units are board inches: x across the 44" edge, z down the 60" edge (the 2D board's y), y up.
 
 import { WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, Raycaster, Vector2, HemisphereLight, DirectionalLight, Mesh, Group, MeshStandardMaterial, MeshBasicMaterial, Shape, ExtrudeGeometry, ShapeGeometry, CylinderGeometry, SphereGeometry, BoxGeometry, RingGeometry, PlaneGeometry, CanvasTexture, RepeatWrapping, SRGBColorSpace, DoubleSide, Sprite, SpriteMaterial, Vector3, BufferGeometry, LineBasicMaterial, LineLoop, PCFSoftShadowMap, OrbitControls } from '/js/vendor/three-calc.mjs';
-import { sceneSpec, specSummary, BASE_H, PLATE_H, CHAR_GOLD, SGT_SILVER } from './scene3d.mjs';
+import { sceneSpec, specSummary, usesKits, BASE_H, PLATE_H, CHAR_GOLD, SGT_SILVER } from './scene3d.mjs';
+import { loadKits, kitReady, kitModel, kitEnv, kitStatus, disposeKitShared } from './models3d.mjs';
 
 const log = (...a) => console.log('[3d]', ...a);
 const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -196,6 +199,8 @@ const crestOf = (accent) => { const c = new Color(accent); return (0.2126 * c.r 
  * in the army's colour with a head in the accent. A character: a gold rim, a banner pole with a pennant in the
  * accent (its body is already a little taller: scene3d). A sergeant: a crest on its head and a ring inside its rim,
  * silver (dark steel on a light accent).
+ * A model whose datasheet is in a loaded model kit stands as its miniature instead of the stand-in body: cloak in
+ * the army's colour, plume in the unit's accent (a sergeant's: silver), facing the enemy (scene3d m.face).
  */
 function modelMesh(m, color, accent) {
   const g = geoms(), grp = new Group();
@@ -215,7 +220,11 @@ function modelMesh(m, color, accent) {
     grp.add(part(g.disc, mat(COL.base), Math.max(0.05, hx - inner), B * 1.04, Math.max(0.05, hy - inner), 0, B * 0.52, 0));
   }
   let headTop = B + H, head = null;     // head: { x, y, r } (for a sergeant's crest)
-  switch (body.kind) {
+  const mini = m.kit ? kitModel(m.kit.id, { cloak: color, plume: sg ? crestOf(accent) : accent }) : null;
+  if (mini) {
+    mini.scale.set(...m.kit.scale); mini.position.y = fp.shape === 'rect' ? B * 0.6 : B;
+    grp.add(mini);
+  } else switch (body.kind) {
     case 'hull': {
       grp.add(part(g.box, mat(main), hx * 1.9, H * 0.62, hy * 1.85, 0, B + H * 0.31, 0));
       grp.add(part(g.box, mat(dark), hx * 1.95, H * 0.22, hy * 2.0, 0, B + H * 0.11, 0));         // tracks / skirts
@@ -248,7 +257,7 @@ function modelMesh(m, color, accent) {
       headTop = B + bodyH + hd * 1.85; head = { x: 0, y: B + bodyH + hd * 0.85, r: hd };
     }
   }
-  if (sg && head) {
+  if (sg && head && !mini) {
     // a crest from front to back over the head, like a sergeant's helmet crest
     const cr = head.r;
     grp.add(part(g.box, mat(crestOf(accent)), cr * 1.9, cr * 0.9, Math.max(0.06, cr * 0.32), head.x, head.y + cr * 0.95, 0));
@@ -262,8 +271,10 @@ function modelMesh(m, color, accent) {
     headTop = top;
   }
   grp.position.set(m.x, 0, m.y);
-  grp.rotation.y = -(m.rot ?? 0) * Math.PI / 180;      // the 2D board turns clockwise with y down
+  // the 2D board turns clockwise with y down; a miniature faces the enemy (its base is round, or turned end for end)
+  grp.rotation.y = -((mini ? m.face : null) ?? m.rot ?? 0) * Math.PI / 180;
   grp.userData.top = headTop;
+  grp.userData.kit = mini ? m.kit.id : null;
   return grp;
 }
 /**
@@ -293,10 +304,12 @@ const NEAR_LABEL = 26;   // a character's or sergeant's own name shows when the 
 /** The units of `spec` into `group`; labelK scales the names (AR: the group is in metres, the names are not). */
 export function buildUnits(group, spec, labels, { labelK = 1 } = {}) {
   let models = 0;
+  group.userData.kitModels = 0;
   for (const u of spec.units) {
     for (const m of u.models) {
       const mesh = modelMesh(m, u.color, u.accent);
       mesh.userData.unitKey = u.key;
+      if (mesh.userData.kit) group.userData.kitModels++;
       group.add(mesh); models++;
       // in a unit of more than one model, a character or a sergeant has its own name (shown close up, so the board
       // stays readable)
@@ -362,7 +375,22 @@ export function disposeShared() {
   for (const m of matCache.values()) m.dispose();
   for (const d of dimCache.values()) d.dispose();
   G = null; matCache.clear(); dimCache.clear();
+  disposeKitShared();
 }
+/**
+ * Load the model kits for a view of `d` (boardview.arData()) drawn by `renderer`, if its plan has a datasheet that a
+ * kit has (else nothing is fetched): when they are in (at once if they already are), give their metal its
+ * reflections for this renderer and call `redraw` (the units are drawn again, as miniatures).
+ */
+export function withKits(d, renderer, redraw, isOpen = () => true) {
+  if (!usesKits(d)) { log('models: no datasheet of this plan is in a model kit, stand-in shapes only'); return; }
+  if (kitReady()) { kitEnv(renderer); return; }
+  loadKits().then((ok) => {
+    if (!ok || !isOpen()) return;
+    kitEnv(renderer); redraw();
+  });
+}
+export { kitStatus };
 export function clearGroup(group) {
   for (const o of [...group.children]) {
     group.remove(o);
@@ -392,7 +420,7 @@ export function start3d(d) {
       <button class="chip" id="v3d-reset" title="Back to the first view">⟲ View</button>
     </div>
     <div class="v3d-sel" id="v3d-sel" hidden></div>
-    <div class="v3d-note">Tap a model or a name to pick out its unit · drag to turn · pinch or scroll to zoom · two fingers or right-drag to pan. Each unit has its own rim and head colour (the dot on its name); gold rim and banner: a character; silver crest: a sergeant. A view only: measure on the 2D board.</div>`;
+    <div class="v3d-note">Tap a model or a name to pick out its unit · drag to turn · pinch or scroll to zoom · two fingers or right-drag to pan. Each unit has its own rim and head colour (the dot on its name; a miniature's plume); gold rim and banner: a character; silver crest: a sergeant. Adeptus Custodes stand as miniatures (cloaks in the army's colour), other armies as stand-in shapes. A view only: measure on the 2D board.</div>`;
   document.body.appendChild(host);
   document.body.classList.add('v3d-on');
   const canvas = host.querySelector('#v3d-canvas');
@@ -422,7 +450,7 @@ export function start3d(d) {
   // the first view: from my end of the table, far enough back for the whole board to fit (further on a tall phone screen)
   const home = () => { const k = Math.max(1, 0.95 / camera.aspect); camera.position.set(w / 2, 48 * k, h / 2 + 2 + 58 * k); controls.target.set(w / 2, 0, h / 2 + 2); controls.update(); };
 
-  const state = { labels: true, step: spec.step, frames: 0, models: 0, charLabels: 0, sgtLabels: 0, selected: null };
+  const state = { labels: true, step: spec.step, frames: 0, models: 0, kitModels: 0, charLabels: 0, sgtLabels: 0, selected: null };
   let halos = [];
   const selBox = host.querySelector('#v3d-sel'), find = host.querySelector('#v3d-find');
   /** Pick out a unit (null: none): halo, the rest faded, the panel naming it, its sergeants and characters. */
@@ -450,6 +478,7 @@ export function start3d(d) {
   const drawUnits = () => {
     clearGroup(unitsGroup);
     state.models = buildUnits(unitsGroup, spec, state.labels);
+    state.kitModels = unitsGroup.userData.kitModels ?? 0;
     host.querySelector('#v3d-step').textContent = spec.steps[spec.step] ?? 'No plan';
     host.querySelector('#v3d-prev').disabled = spec.step <= 0;
     host.querySelector('#v3d-next').disabled = spec.step >= spec.steps.length - 1;
@@ -457,6 +486,8 @@ export function start3d(d) {
     // the selection stays from step to step while the unit is on the board
     select(spec.units.some(u => u.key === state.selected) ? state.selected : null, 'redraw');
   };
+  // the miniatures: drawn now if their kit is in, else when it has loaded (the stand-ins show until then)
+  withKits(d, renderer, () => { drawUnits(); log(`miniatures in: ${state.kitModels} of ${state.models} models (${kitStatus().ms} ms to load)`); }, () => open?.renderer === renderer);
   drawUnits();
 
   const resize = () => {
@@ -528,7 +559,7 @@ export function start3d(d) {
   open = { host, renderer, controls, ro, onKey, scene };
   // for tests and debugging: what is on screen
   globalThis.__v3d = {
-    get state() { return { ...state, step: spec.step, steps: spec.steps, units: spec.units.map(u => ({ key: u.key, name: u.name, side: u.side, cx: u.cx, cy: u.cy, accent: u.accent, characters: u.characters, characterNames: u.models.filter(m => m.character).map(m => m.label), sergeants: u.sergeants, sergeantNames: u.models.filter(m => m.sergeant).map(m => m.sergeant), sergeantAt: u.models.filter(m => m.sergeant).map(m => [m.x, m.y]), models: u.models.length, kinds: [...new Set(u.models.map(m => m.body.kind))] })), walls: spec.terrain.walls.length, plates: spec.terrain.plates.length, objectives: spec.objectives.length, meshes: countMeshes(scene) }; },
+    get state() { return { ...state, kit: kitStatus(), step: spec.step, steps: spec.steps, units: spec.units.map(u => ({ key: u.key, name: u.name, side: u.side, cx: u.cx, cy: u.cy, accent: u.accent, characters: u.characters, characterNames: u.models.filter(m => m.character).map(m => m.label), sergeants: u.sergeants, sergeantNames: u.models.filter(m => m.sergeant).map(m => m.sergeant), sergeantAt: u.models.filter(m => m.sergeant).map(m => [m.x, m.y]), models: u.models.length, kinds: [...new Set(u.models.map(m => m.body.kind))], kits: [...new Set(u.models.filter(m => m.kit).map(m => m.kit.id))], face: u.models.find(m => m.kit)?.face ?? null })), walls: spec.terrain.walls.length, plates: spec.terrain.plates.length, objectives: spec.objectives.length, meshes: countMeshes(scene) }; },
     camera, controls,
     /** Where on screen (client px) a unit's model nearest its centre is, to tap it in a test. */
     screenOf(key) {

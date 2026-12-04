@@ -4,15 +4,19 @@
 // Coordinates: x across the 44" edge, y down the 60" edge (as on the 2D board), z up. The data is the AR view's
 // (boardview.arData()): the layout's terrain pieces, deployment zones, objectives and each plan step's units.
 //
-// Spike, tier 1: units are tokens on their real bases, not miniatures. The body over each base is one of a few
-// stand-in shapes picked from the unit's keywords and its base (trooper, rider, monster, walker, vehicle hull),
-// sized from the base so a Gretchin is short and a Knight is tall. Terrain: an area is a low plate (with some
-// rubble on a dense one), a feature (a ruin wall) stands at the height the layout gives it.
+// Units stand on their real bases. A datasheet that has a model in a model kit (models/<kit>-kit.mjs: the Adeptus
+// Custodes, built in Blender; models3d.mjs loads them) gets that miniature, sized to its base and turned to face the
+// enemy. Every other model is a stand-in shape picked from the unit's keywords and its base (trooper, rider,
+// monster, walker, vehicle hull), sized from the base so a Gretchin is short and a Knight is tall; it is also what a
+// kit model shows until its kit is loaded. Terrain: an area is a low plate (with some rubble on a dense one), a
+// feature (a ruin wall) stands at the height the layout gives it.
 //
 // Telling units apart: each unit has an accent colour (ACCENTS) on its bases' rims and its models' heads. A character
 // model (an attached leader, or a CHARACTER unit on its own) is a little taller, has a gold rim and a banner in its
 // unit's accent, and its own name when the camera is close. A sergeant (Sergeant, Pack Leader, Nob...): a silver crest
 // on its head, a silver ring inside its rim and its own name close up.
+
+import { CUSTODES_KIT } from './models/custodes-kit.mjs';
 
 export const BASE_H = 0.12;        // base thickness, inches (about 3mm)
 export const PLATE_H = 0.15;       // a terrain area's footprint plate
@@ -54,6 +58,57 @@ export function bodyOf(fp, keywords) {
   if (has(kw, 'MOUNTED', 'BIKER', 'CAVALRY', 'BEAST') || (fp?.shape === 'oval' && hx / hy > 1.3)) return { kind: 'rider', h: clamp(1.0 + big * 0.5, 1.2, 2.2) };
   return { kind: 'trooper', h: clamp(0.62 + big * 0.95, 0.85, 2.4) };
 }
+
+// ---- model kits: datasheet name (lower case) -> { kit, id }
+export const KITS = [CUSTODES_KIT];
+// a datasheet name as the kits list it: lower case, one kind of hyphen ("Contemptor‑Galatus" from a pasted list), single spaces
+const kitKey = (name) => String(name ?? '').toLowerCase().replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ').trim();
+const KIT_OF = new Map(KITS.flatMap(k => Object.entries(k.byName).map(([name, id]) => [kitKey(name), { kit: k, id }])));
+
+/** Does any model of the plan (any of its steps) have a kit model? The kits are only loaded then. */
+export function usesKits(d) {
+  return (d?.steps ?? []).some(s => (s.units ?? []).some(u => (u.models ?? []).some(m => m.label && KIT_OF.has(kitKey(m.label)))));
+}
+
+/**
+ * The kit model for a model of datasheet `label` on footprint `fp`, or null when no kit has one:
+ * { kit, id, scale: [sx, sy, sz] (scene x, y up, z), h (the top of its head over the base: names and markers go
+ * above it), top (its highest point: a spear tip, a banner) }. Sized by the footprint against the base the model was
+ * built on (within 0.8-1.25x); a hull (built without a base) is fitted to the footprint, length along x.
+ */
+export function kitOf(label, fp) {
+  const hit = label ? KIT_OF.get(kitKey(label)) : null;
+  const mm = hit?.kit.models[hit.id];
+  if (!mm) return null;
+  const { hx, hy } = halfOf(fp);
+  let sx, sz;
+  if (mm.base == null) {
+    sx = (hx * 2) / Math.max(0.1, mm.max[0] - mm.min[0]); sz = (hy * 2) / Math.max(0.1, mm.max[1] - mm.min[1]);
+  } else {
+    const [bl, bw] = Array.isArray(mm.base) ? mm.base : [mm.base, mm.base];
+    sx = clamp(hx / (bl / 25.4 / 2), 0.8, 1.25); sz = clamp(hy / (bw / 25.4 / 2), 0.8, 1.25);
+  }
+  const sy = (sx + sz) / 2;
+  return { kit: hit.kit.id, id: hit.id, scale: [sx, sy, sz], h: mm.head[2] * sy, top: mm.h * sy };
+}
+
+/**
+ * Which way a unit's kit models face (degrees, the 2D board's: 0 = +x, 90 = +y, y down): towards the nearest enemy
+ * unit of the step, else the enemy's deployment zone, else the middle of the board. A model on a long base (a bike,
+ * a tank) keeps the line its base was turned to and faces whichever end of it is towards the enemy.
+ */
+export function faceOf(u, enemies, zones, board) {
+  let t = null, best = Infinity;
+  for (const e of enemies) { const d = Math.hypot(e.cx - u.cx, e.cy - u.cy); if (d < best) { best = d; t = [e.cx, e.cy]; } }
+  if (!t) {
+    const z = zones.find(zz => zz.color && zz.color !== u.color);
+    if (z?.poly?.length) t = [z.poly.reduce((a, p) => a + p[0], 0) / z.poly.length, z.poly.reduce((a, p) => a + p[1], 0) / z.poly.length];
+  }
+  if (!t || Math.hypot(t[0] - u.cx, t[1] - u.cy) < 0.5) t = [board.w / 2, board.h / 2];
+  if (Math.hypot(t[0] - u.cx, t[1] - u.cy) < 0.5) t = [u.cx, u.cy + (u.side === 'B' ? -1 : 1)];
+  return Math.atan2(t[1] - u.cy, t[0] - u.cx) * 180 / Math.PI;
+}
+const longBase = (fp) => fp?.shape === 'rect' || (fp?.shape === 'oval' && fp.rx > fp.ry * 1.05);
 
 /** Is (x, y) inside the polygon [[x, y], ...]? */
 export function inPoly(x, y, poly) {
@@ -108,15 +163,27 @@ export function sceneSpec(d, step = d?.cur ?? 0) {
     const attached = u.models.some(m => m.leader);
     const charOf = (m) => (attached ? !!m.leader : kw.includes('CHARACTER'));
     const models = u.models.map((m) => {
-      const character = charOf(m), body = bodyOf(m.fp, kw);
+      const character = charOf(m), stand = bodyOf(m.fp, kw), kit = kitOf(m.label, m.fp);
       // a sergeant (Sergeant, Pack Leader, Nob...: boardview marks them from the unit composition); its own name
       const sergeant = !character && m.sgt ? String(m.sgt) : null;
-      return { x: m.x, y: m.y, rot: m.rot ?? 0, fp: m.fp, label: sergeant ?? m.label ?? null, character, sergeant, body: character ? { ...body, h: body.h * 1.12 } : body };
+      // a kit model's body is as tall as its head (names and markers go over it); a stand-in character's a little taller
+      const body = kit ? { ...stand, h: kit.h } : character ? { ...stand, h: stand.h * 1.12 } : stand;
+      return { x: m.x, y: m.y, rot: m.rot ?? 0, fp: m.fp, label: sergeant ?? m.label ?? null, character, sergeant, body, kit };
     });
     const cx = models.reduce((a, m) => a + m.x, 0) / Math.max(1, models.length), cy = models.reduce((a, m) => a + m.y, 0) / Math.max(1, models.length);
     const top = Math.max(0, ...models.map(m => m.body.h)) + BASE_H;
-    return { key: u.key ?? null, name: u.name, side: u.side, color: u.color, accent: accentOf(u), attached, characters: models.filter(m => m.character).length, sergeants: models.filter(m => m.sergeant).length, cx, cy, top, models };
+    return { key: u.key ?? null, name: u.name, side: u.side, color: u.color, accent: accentOf(u), attached, characters: models.filter(m => m.character).length, sergeants: models.filter(m => m.sergeant).length, kitModels: models.filter(m => m.kit).length, cx, cy, top, models };
   });
+  // kit models face the enemy (a stand-in keeps its turn: most are round)
+  for (const u of units) {
+    if (!u.kitModels) continue;
+    const f = faceOf(u, units.filter(e => e.side !== u.side), d?.zones ?? [], { w: d?.w ?? 44, h: d?.h ?? 60 });
+    for (const m of u.models) {
+      if (!m.kit) continue;
+      const flip = longBase(m.fp) && Math.cos((f - m.rot) * Math.PI / 180) < 0;
+      m.face = longBase(m.fp) ? (flip ? m.rot + 180 : m.rot) : f;
+    }
+  }
   return {
     board: { w: d?.w ?? 44, h: d?.h ?? 60 },
     zones: d?.zones ?? [],
@@ -128,7 +195,8 @@ export function sceneSpec(d, step = d?.cur ?? 0) {
 
 /** One line for the debug log. */
 export function specSummary(s) {
-  const kinds = {};
-  for (const u of s.units) for (const m of u.models) kinds[m.body.kind] = (kinds[m.body.kind] ?? 0) + 1;
-  return `step ${s.step} "${s.steps[s.step] ?? '-'}": ${s.terrain.walls.length} walls, ${s.terrain.plates.length} areas, ${s.terrain.rubble.length} rubble, ${s.objectives.length} objectives, ${s.units.length} units (${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ') || 'none'})`;
+  const kinds = {}, kits = {};
+  for (const u of s.units) for (const m of u.models) { kinds[m.body.kind] = (kinds[m.body.kind] ?? 0) + 1; if (m.kit) kits[m.kit.kit] = (kits[m.kit.kit] ?? 0) + 1; }
+  const kitTxt = Object.entries(kits).map(([k, n]) => `${n} ${k}`).join(', ');
+  return `step ${s.step} "${s.steps[s.step] ?? '-'}": ${s.terrain.walls.length} walls, ${s.terrain.plates.length} areas, ${s.terrain.rubble.length} rubble, ${s.objectives.length} objectives, ${s.units.length} units (${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ') || 'none'})${kitTxt ? `; kit models: ${kitTxt}` : ''}`;
 }

@@ -1,7 +1,8 @@
 // Live AR on the table (Board → 🥽 AR): WebXR immersive-ar with ARCore on Chrome for Android, offline. You tap three
 // table corners; the board is pinned to the real table (armath.registerBoard) and drawn over the camera view:
 // deployment zones, objectives and their control range, terrain, your plan's units for a step as the 3D Board's
-// models (view3d.mjs: real bases, stand-in bodies, each unit's colour, characters and sergeants marked, names); tools
+// models (view3d.mjs: real bases, miniatures from the model kits or stand-in bodies, each unit's colour, characters
+// and sergeants marked, names); tools
 // to measure base to base, show range rings from a spot, and read where the reticle is in board inches.
 //
 // Drawn with Three.js (its WebXR support runs the session's frames). The board's content is built in board inches
@@ -19,7 +20,7 @@
 import { WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, BufferGeometry, Float32BufferAttribute, MeshBasicMaterial, Color, DoubleSide, HemisphereLight, DirectionalLight, Vector3 } from '/js/vendor/three-calc.mjs';
 import { registerBoard, triangulate, ribbon, ellipsePts, discTris, M_PER_IN } from './armath.mjs';
 import { sceneSpec, specSummary } from './scene3d.mjs';
-import { buildTerrain, buildUnits, nearLabels, clearGroup, disposeShared, NEAR_LABEL } from './view3d.mjs';
+import { buildTerrain, buildUnits, nearLabels, clearGroup, disposeShared, withKits, NEAR_LABEL } from './view3d.mjs';
 
 const MM = 1 / 25.4;
 const RINGS = [3, 6, 9, 12, 18, 24];
@@ -145,6 +146,8 @@ export async function startAR(data) {
     throw e;
   }
   S.renderer = renderer;
+  // the miniatures (the 3D Board's model kits): when their kit is in, the plan's units are drawn again as miniatures
+  withKits(data, renderer, () => { S.dirty = true; log('miniatures in: the plan is drawn again'); }, () => !!S.session);
 
   // ---- UI
   for (const el of ov.querySelectorAll('.ar-top, .ar-bot')) el.addEventListener('beforexrselect', (e) => e.preventDefault());

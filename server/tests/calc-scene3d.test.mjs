@@ -105,3 +105,75 @@ test('telling units apart: an accent per unit, characters per model', () => {
   const plain = S.bodyOf(r40, ['INFANTRY']).h;
   assert.ok(Math.abs(by['B:boyz'].models[1].body.h - plain * 1.12) < 1e-9);
 });
+
+test('model kits: the Custodes datasheets (11e codex names too) have their miniatures, sized from the base', () => {
+  const K = S.KITS.find(k => k.id === 'custodes');
+  assert.ok(K && K.file === 'custodes.glb' && Object.keys(K.models).length >= 30, 'the custodes kit and its manifest');
+  // every model of the manifest is somewhere in byName, every byName id is a model
+  const used = new Set(Object.values(K.byName));
+  for (const id of Object.keys(K.models)) assert.ok(used.has(id), `${id} is used by a datasheet`);
+  for (const id of used) assert.ok(K.models[id], `${id} is in the kit`);
+  const kit = (name, fp = round(40)) => S.kitOf(name, fp)?.id ?? null;
+  assert.equal(kit('Custodian Guard'), 'custodian_guard');
+  assert.equal(kit('Custodian Guard Sodality'), 'custodian_guard', '11e codex name');
+  assert.equal(kit('Sentinel Guard Sodality'), 'sentinel_guard');
+  assert.equal(kit('Allarus Custodians'), 'allarus');
+  assert.equal(kit('Trajann Valoris'), 'trajann');
+  assert.equal(kit('Shield-Captain'), 'shield_captain');
+  assert.equal(kit('Shield-Captain in Allarus Terminator Armour'), 'shield_captain_allarus');
+  assert.equal(kit('Prosecutor Squad', round(32)), 'prosecutor');
+  assert.equal(kit('Telemon Heavy Dreadnought', round(100)), 'telemon');
+  assert.equal(kit('Gyrfalcon Jetbike Sodality', { shape: 'oval', rx: 75 * MM / 2, ry: 42 * MM / 2 }), 'vertus_praetor', '11e codex name');
+  assert.equal(kit('Caladius Grav-Tank', { shape: 'oval', rx: 150 * MM / 2, ry: 95 * MM / 2 }), 'caladius');
+  // a pasted list's non-breaking hyphen, other case, extra spaces
+  assert.equal(kit('Contemptor‑Galatus  Dreadnought', round(60)), 'contemptor_galatus');
+  assert.equal(kit('  shield-captain '), 'shield_captain');
+  // not in a kit
+  assert.equal(S.kitOf('Intercessor Squad', round(32)), null);
+  assert.equal(S.kitOf(null, round(32)), null);
+  // sized from the base the model was built on (40 mm): the same base 1x, a bigger one larger (within 0.8-1.25x)
+  const k40 = S.kitOf('Custodian Guard', round(40)), k50 = S.kitOf('Custodian Guard', round(50)), k25 = S.kitOf('Custodian Guard', round(25));
+  assert.deepEqual(k40.scale.map(v => +v.toFixed(6)), [1, 1, 1]);
+  assert.ok(Math.abs(k50.scale[0] - 1.25) < 1e-9 && Math.abs(k25.scale[0] - 0.8) < 1e-9, JSON.stringify([k50.scale, k25.scale]));
+  assert.ok(k40.h > 1.6 && k40.h < 2.6 && k40.top >= k40.h, `a Custodian's head about 2" over its base: ${k40.h}`);
+  // a hull (no base: the Land Raider) is fitted to its footprint, length along x
+  const lr = S.kitOf('Venerable Land Raider', { shape: 'rect', hw: 4, hh: 2.25, approx: true }), mm = K.models.land_raider;
+  assert.ok(Math.abs(lr.scale[0] * (mm.max[0] - mm.min[0]) - 8) < 1e-9 && Math.abs(lr.scale[2] * (mm.max[1] - mm.min[1]) - 4.5) < 1e-9, JSON.stringify(lr.scale));
+});
+
+test('kit models: face the nearest enemy unit; a long base keeps its line; the kit is wanted only for its datasheets', () => {
+  const r40 = round(40), bike = { shape: 'oval', rx: 75 * MM / 2, ry: 42 * MM / 2 };
+  const unit = (side, key, name, kw, models) => ({ side, key, name, color: side === 'A' ? '#1f5fa8' : '#c8501e', kw, models });
+  const cg = unit('A', 'A:cg', 'Custodian Guard', ['INFANTRY'], [{ x: 10, y: 10, fp: r40, rot: 0, label: 'Custodian Guard' }, { x: 11.7, y: 10, fp: r40, rot: 0, label: 'Custodian Guard' }]);
+  const vp = unit('A', 'A:vp', 'Vertus Praetors', ['MOUNTED'], [{ x: 30, y: 10, fp: bike, rot: 180, label: 'Vertus Praetors' }]);
+  const boyz = unit('B', 'B:boyz', 'Boyz', ['INFANTRY'], [{ x: 10.85, y: 30, fp: round(32), rot: 0, label: 'Boyz' }]);
+  const far = unit('B', 'B:far', 'Gretchin', ['INFANTRY'], [{ x: 40, y: 58, fp: round(25), rot: 0, label: 'Gretchin' }]);
+  const d = { w: 44, h: 60, zones: [], objectives: [], pieces: [], cur: 0, steps: [{ name: 'Deploy', units: [cg, vp, boyz, far] }] };
+  const s = S.sceneSpec(d);
+  const by = Object.fromEntries(s.units.map(u => [u.key, u]));
+  assert.equal(by['A:cg'].kitModels, 2);
+  assert.equal(by['B:boyz'].kitModels, 0);
+  // the Custodian Guard face the Boyz (straight down the board: +y is 90 degrees)
+  for (const m of by['A:cg'].models) assert.ok(Math.abs(m.face - 90) < 1e-9, `face ${m.face}`);
+  // a kit model's body is as tall as its head (names over it), its kit carried on the model
+  assert.equal(by['A:cg'].models[0].kit.id, 'custodian_guard');
+  assert.ok(Math.abs(by['A:cg'].models[0].body.h - by['A:cg'].models[0].kit.h) < 1e-9);
+  assert.equal(by['B:boyz'].models[0].kit, null);
+  assert.equal(by['B:boyz'].models[0].face, undefined, 'a stand-in keeps its turn');
+  // the bike's base points along x (rot 180): it stays on that line, nose towards the Boyz' side (x -)
+  const f = by['A:vp'].models[0].face;
+  assert.ok(f === 180, `bike face ${f}`);
+  const vp2 = { ...vp, models: [{ ...vp.models[0], rot: 0 }] };
+  assert.equal(S.sceneSpec({ ...d, steps: [{ name: 'Deploy', units: [cg, vp2, boyz, far] }] }).units.find(u => u.key === 'A:vp').models[0].face, 180, 'turned end for end');
+  // no enemy on the board: towards the enemy's deployment zone, else the middle of the board
+  const zones = [{ poly: [[0, 0], [44, 0], [44, 12], [0, 12]], color: '#1f5fa8' }, { poly: [[0, 48], [44, 48], [44, 60], [0, 60]], color: '#c8501e' }];
+  assert.ok(Math.abs(S.faceOf(by['A:cg'], [], zones, s.board) - Math.atan2(54 - 10, 22 - 10.85) * 180 / Math.PI) < 1e-9);
+  assert.ok(Math.abs(S.faceOf(by['A:cg'], [], [], s.board) - Math.atan2(30 - 10, 22 - 10.85) * 180 / Math.PI) < 1e-9);
+  // the kit is wanted (loaded) only when a model of the plan, at any step, is in it
+  assert.equal(S.usesKits(d), true);
+  assert.equal(S.usesKits({ ...d, steps: [{ name: 'Deploy', units: [boyz] }, { name: 'Turn 1', units: [boyz, { ...cg }] }] }), true, 'a later step');
+  assert.equal(S.usesKits({ ...d, steps: [{ name: 'Deploy', units: [boyz, far] }] }), false);
+  assert.equal(S.usesKits({ steps: [] }), false);
+  assert.equal(S.usesKits(null), false);
+  assert.match(S.specSummary(s), /kit models: 3 custodes/);
+});

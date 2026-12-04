@@ -298,12 +298,14 @@ const MIME_TYPES = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.webmanifest': 'application/manifest+json',
+  '.glb': 'model/gltf-binary',
 };
 
 // Text assets above this size are served gzip-compressed (the army-builder
 // dataset bundle is ~7.6MB raw / ~0.8MB gzipped). Compressed buffers are
-// cached in memory keyed by path+mtime.
-const GZIP_TYPES = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.webmanifest']);
+// cached in memory keyed by path+mtime. The Combat Calc's 3D model kits
+// (.glb, meshopt-packed) still shrink by about half.
+const GZIP_TYPES = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.webmanifest', '.glb']);
 const GZIP_MIN_SIZE = 4096;
 const gzipCache = new Map(); // filePath -> { mtimeMs, buffer }
 
