@@ -27,9 +27,23 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
-          # Check if volume already exists, create if not
-          VOLUMES=$(flyctl volumes list --app ${{ env.FLY_APP_NAME }} --json 2>/dev/null || echo "[]")
-          if echo "$VOLUMES" | grep -q '"name":"game_data"'; then
+          # Check if volume already exists, create if not.
+          # A failed or empty `volumes list` (a Fly API hiccup) must NOT be read as "no volume":
+          # on 2026-12-05 that made the deploy try to create a second volume and fail.
+          VOLUMES=""
+          for i in 1 2 3 4 5; do
+            if VOLUMES=$(flyctl volumes list --app ${{ env.FLY_APP_NAME }} --json); then
+              if [ -n "$VOLUMES" ]; then break; fi
+            fi
+            echo "flyctl volumes list failed or was empty (attempt $i); retrying in $((i * 5))s"
+            VOLUMES=""
+            sleep $((i * 5))
+          done
+          if [ -z "$VOLUMES" ]; then
+            echo "Could not list volumes after 5 attempts; not creating one. Aborting."
+            exit 1
+          fi
+          if echo "$VOLUMES" | grep -qE '"name": *"game_data"'; then
             echo "Volume 'game_data' already exists"
           else
             echo "Creating volume 'game_data' in ams region..."
