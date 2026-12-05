@@ -711,9 +711,7 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
   again (calibration, 20 games each): the charge target's fight in their turn without the second discount
   for the chance my fight destroys it (32.3% said instead of 32.9%: no difference), and their other units
   not shooting a unit of mine that is in combat (04.02; 26% said, further off - it removes an over-count that
-  was hiding part of the gap). Next step: their turn counted against the wounds the unit has left after the
-  fight in my turn (the kill chance against W - fight back, scaled to the whole unit), together with 04.02 for
-  my engaged units in `turnThreats`; it changes which charges are made, so it needs the 600-game check.
+  was hiding part of the gap).
 - 1.179.0, every model on the table. An invariant check over 353 positions from arena games (2121 rows:
   one row per unit, numbers finite, the move within M / M+6, no move ending in engagement range, no two of my
   units on each other unless a row says "tight there", the tie figures, the same plan twice) found one break:
@@ -730,3 +728,15 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
   (the first browser use of that button), the row is read (3+ (67%), Command Re-roll 89%), and the unit is put
   back; the next check asserts the plan is the one it was. An Advance that any roll makes now reads "an
   Advance gets there on any roll" (unit test over every roll 1-6).
+- Tried after 1.179.0 and not kept (switches `worn` and `inCombat`, default off, taken out again; the patch
+  is scratch `coach_worn_trial.patch`): their turn counted against the wounds a unit that has charged has left
+  after the fight in my own turn (the chance it is destroyed against W - fight back, the share of wounds kept
+  a share of the whole unit), with and without 04.02 for their shooting at my unit in combat. Calibration
+  against berserk, 60 games each: all units 20.3% said, 20.2% on the figure's own yardstick (1.179.0: 21.2 /
+  21.9); charge made 33.2% said, 36.2% (1.179.0: 33.2 / 38.2) - a gap of 3 points instead of 5, which is inside
+  the noise of the samples (about 3 points). Win rate against berserk, 600 games each: 62.2% (worn), 62.4%
+  (worn + 04.02), 62.3% as shipped. No measurable gain, so the plan stays as shipped. The diagnostic also
+  showed that 12% of a unit that charged is shot away in their turn: when my charge destroys its target the
+  unit stands free in their lines. So 04.02 is not to be applied outright to a charger's row but weighted by
+  the chance the fight is still on (1 - the chance my fight destroys the target). That, with the worn wounds,
+  is the form to try next; it needs the 600-game check and a calibration sample of 200+ games to show.
