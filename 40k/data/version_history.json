@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.174.1",
+      "date": "2026-12-05",
+      "summary": "Terrain Setup AR: fine outlines show exactly where each piece's edges go",
+      "changes": [
+        "In AR, every terrain area's outline is now a fine line on its exact edge. The selected piece used to get a thick blue band that hid where its edge was; it still stands out by its blue colour and pulsing fill"
+      ]
+    },
+    {
       "version": "1.174.0",
       "date": "2026-12-04",
       "summary": "New: Terrain Setup app at /terrain/ - where every terrain piece goes for your 11th edition matchup",
