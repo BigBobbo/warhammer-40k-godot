@@ -12,13 +12,19 @@
 //     and my cards pay for a kill, the objective it holds;
 //   - a unit of mine at risk: the same, seen from their side, times the chance they destroy it next turn;
 //   - a charge: the chance of the roll (11.04) times what the fight does, less what fights back.
-// Every unit gets the action worth most, one after the other (the one with most at stake first), then each is
-// looked at again with the others fixed. The targets are then chosen for the positions the plan gives, pair by pair
-// (nextturn.killPlan). No search of the opponent's replies: their next turn is in the risk and "keep" figures.
+// A whole plan is valued at once (valueOfState): what the table pays as my turn leaves it, my attacks target by
+// target (several units on one target counted together), less what their best reply then takes from me (focusPlan
+// on my planned positions: their units on the targets worth most to them). The plan is found greedily - the unit
+// that gains most by doing something else changes first, then each unit is looked at again with the others fixed -
+// from two starting plans ("everybody stays", "everybody attacks what it can"); the better is kept. The targets are
+// then chosen for the positions the plan gives (focusPlan). No tree search of the opponent's replies.
+// The plan follows the turn: c.phase (movement / shooting / charge / fight) and c.done (what has moved, shot,
+// charged, fought) leave out what is over, so the rest of the turn is planned again from the table as the dice left it.
 // Pure module (no DOM), unit-tested (tests/calc-coach.test.mjs); the arena plays it against the old advice.
 
 import { turnThreats, killPlan, killChance, objectiveSwing, objectiveGap, engagedWith, moveCandidates, safeSpot, reachFacts, unitGap, ENGAGEMENT } from './nextturn.mjs';
 import { towards } from './playout.mjs';
+import { route, along, goesRound } from './paths.mjs';
 import { threatTo } from './sight.mjs';
 import { ocInRange, unitFacts } from './planeval.mjs';
 import { PRIMARY_FN, holdings } from './forecast.mjs';
@@ -48,6 +54,14 @@ export const COACH = {
   lock: 0.8,          // how much of a unit of theirs is out of their turn once I am in combat with it (it fights me, or Falls Back and does not shoot or charge)
   progress: 0.5,      // the share of a flip counted for OC that does not yet flip the objective
   deny5: 0.5,         // their round-5 Command part is scored at the end of their turn: my denial counts this much
+  stageLive: 1,       // a move towards an objective for a later turn counts by the share of the unit still there after their turn
+  expose: 0.6,        // how much of what an objective left open would pay them (taken in their turn, scored after) is counted
+  exposeHold: 0.6,    // ... the chance they still hold it in their Command phase after (I do not take it back)
+  holdW: 0.5,         // in their reply a unit of mine on an objective is worth this share of the objective more (by its share of my OC there): they go for what holds
+  stagePlan: 1,       // 1: a move towards an objective counts less when the plan itself takes that objective this turn; 0: only when it is mine already
+  heldAll: 1,         // 1: what they can bring against an objective counts the charges at a unit of mine standing on it also before mine is there (the plan is the same once its moves are made); 0: only at units on it now
+  replyBest: 1,       // 1: their reply is the better for them of two ways to choose targets (cheapest to destroy first, worth most first); 0: cheapest first only
+  keepAlive: 1,       // 1: an objective is kept by the OC still alive after their turn (the biggest unit there alive or not, the rest by what is left of them); 0: by all my OC there, less for the biggest unit's risk
 };
 
 const NOROLL = () => 0.99;
@@ -89,7 +103,7 @@ function killVp(t, mission, hand, onObj) {
  * hits: turnThreats rows [{ key, name, points, wounds, by: [{ key, name, part: { mu, v, p }, mu, shoot, charge, engaged }] }];
  * worth(t): what destroying it is worth. -> [{ key, name, points, p, by, value, mu (wounds removed on average), wounds }], best first
  */
-export function focusPlan(hits, worth, { enough = 0.85, part = 0.3 } = {}) {
+export function focusPlan(hits, worth, { enough = 0.85, part = 0.3, first = 'cheap' } = {}) {
   const free = new Set(hits.flatMap(t => t.by.map(b => b.key)));
   const left = hits.filter(t => t.wounds > 0 && t.by.length), sent = new Map();
   const pOf = (t, list) => killChance(list.map(b => b.part), t.wounds);
@@ -104,7 +118,8 @@ export function focusPlan(hits, worth, { enough = 0.85, part = 0.3 } = {}) {
       const used = [];
       let p = 0;
       for (const b of cand) { used.push(b); p = pOf(t, used); if (p >= enough) break; }
-      const value = valueOf(t, used, p), score = value / Math.sqrt(used.length);
+      // (first: 'cheap' - the target that gives most for the units it takes; 'worth' - the target worth most)
+      const value = valueOf(t, used, p), score = first === 'worth' ? value : value / Math.sqrt(used.length);
       if (!top || score > top.score) top = { t, used, score, value };
     }
     if (!top || !(top.value > 1e-9)) break;
@@ -136,7 +151,8 @@ export function coachContext(c, params = {}) {
   const owner0 = Object.fromEntries(objs.map(o => [o.id, myOcNow[o.id] > theirOc[o.id] ? me : theirOc[o.id] > myOcNow[o.id] ? opp : null]));
   const isMyHome = (o) => o.cls === 'home' && o.side === me;
   // what they can bring to each objective in their next turn (nextturn.objectiveSwing, from my side)
-  const danger = theirTurnsLeft > 0 ? objectiveSwing(c.mine, c.theirs, objs, pieces, { me, secured: c.secured ?? {}, round: theirRound, enemyZone: c.geo?.zones?.[me] ?? null }) : [];
+  // (c.reserves.theirs: their units that are not on the table yet - they can arrive on an objective too, 20.04 / 24.09)
+  const danger = theirTurnsLeft > 0 ? objectiveSwing(c.mine, c.theirs, objs, pieces, { me, secured: c.secured ?? {}, round: theirRound, enemyZone: c.geo?.zones?.[me] ?? null, reserves: c.reserves?.theirs ?? [], held: P.heldAll > 0 }) : [];
   const dOf = new Map(danger.map(d => [d.id, d]));
   const memo = new Map();
   const H_ = (owner, X) => { const k = X + objs.map(o => owner[o.id] ?? '-').join(''); let h = memo.get(k); if (!h) { h = holdings(objs, owner, X); memo.set(k, h); } return h; };
@@ -159,6 +175,22 @@ export function coachContext(c, params = {}) {
       for (const id of hMe.ids) v += (keep[id] ?? 0.5) * (full - parts(c.mission, r + 1, { ...owner, [id]: null }, me).C);
     }
     if (theirTurnsLeft > 0) v -= parts(c.theirMission ?? c.mission, theirRound, owner, opp).C * (theirRound >= rounds ? P.deny5 : 1);
+    // what I leave open: an objective that is not theirs yet and that they can take in their turn pays them for taking it
+    // (end of their turn) and in their Command phase after it, if I do not take it back - one I hold by how likely I lose it,
+    // one nobody holds by how easily they get there
+    if (theirTurnsLeft > 0 && P.expose > 0) {
+      const tm = c.theirMission ?? c.mission, again = theirRound + 1 <= rounds;
+      const eot0 = parts(tm, theirRound, owner, opp).EOT, c0 = again ? parts(tm, theirRound + 1, owner, opp).C : 0;
+      for (const o of objs) {
+        if (owner[o.id] === opp) continue;
+        const d = dOf.get(o.id);
+        const pTake = owner[o.id] === me ? 1 - (keep[o.id] ?? 0.5) : !d ? 0 : d.max > 0 ? 0.9 : d.maxAll > 0 ? 0.5 : 0;
+        if (!(pTake > 0.02)) continue;
+        const theirs = { ...owner, [o.id]: opp };
+        const gain = (parts(tm, theirRound, theirs, opp, { newly: isMyHome(o) || o.cls !== 'home' ? 1 : 0 }).EOT - eot0) + (again ? P.exposeHold * (parts(tm, theirRound + 1, theirs, opp).C - c0) : 0);
+        if (gain > 0) v -= P.expose * pTake * gain;
+      }
+    }
     // the cards that pay for control: mine at the end of this turn, theirs "at the end of the opponent's turn" (now)
     if (has('secure-no-mans-land') && hMe.nml >= 2) v += 5;
     if (has('forward-position')) { const exps = objs.filter(o => o.cls === 'exp'); if (hMe.oppHome || (exps.length >= 2 && exps.every(o => owner[o.id] === me))) v += 5; }
@@ -169,13 +201,24 @@ export function coachContext(c, params = {}) {
     if (theyHave('defend-stronghold') && r >= 2 && hTh.home) v -= 4;
     return v;
   };
+  /** The primary mission's VP for a state of control: { now (end of this turn), next (my next Command phase, with what I keep), deny (theirs, their next Command phase) }. */
+  const scoreOf = (owner, keep) => {
+    const hMe = H_(owner, me);
+    const newly = hMe.ids.filter(id => owner0[id] !== me && !isMyHome(objs.find(o => o.id === id))).length;
+    let now = parts(c.mission, r, owner, me, { newly }).EOT, next = 0;
+    if (r >= rounds) now += parts(c.mission, r, owner, me).C;
+    else { const full = parts(c.mission, r + 1, owner, me).C; for (const id of hMe.ids) next += (keep[id] ?? 0.5) * (full - parts(c.mission, r + 1, { ...owner, [id]: null }, me).C); }
+    const deny = theirTurnsLeft > 0 ? parts(c.theirMission ?? c.mission, theirRound, owner, opp).C : 0;
+    return { now, next, deny };
+  };
   /** P(I still control it after their turn) with `oc` of mine on it, the unit that holds it destroyed with chance `risk`. */
   const keepOf = (o, oc, risk = 0) => {
     if (!(theirTurnsLeft > 0)) return 1;
     const d = dOf.get(o.id);
     if (!d) return P.keepSure;
     if (!(oc > theirOc[o.id])) return 0;
-    const base = oc > d.maxAll ? P.keepSure : oc > d.max ? P.keepPush : oc > d.theirs ? P.keepMove : P.keepTied;
+    // (d.maxHeld: with the charges they could make at a unit of mine standing on it, also where nobody of mine stands yet)
+    const base = oc > (d.maxHeld ?? d.maxAll) ? P.keepSure : oc > d.max ? P.keepPush : oc > d.theirs ? P.keepMove : P.keepTied;
     return base * (1 - 0.8 * clamp01(risk));
   };
   const onObjT = new Map(c.theirs.map(t => [t.key, objs.filter(o => ocNow(t, o) > 0)]));
@@ -184,14 +227,27 @@ export function coachContext(c, params = {}) {
   const killValue = (t) => (t.points ?? 0) * wshare(t) ** 0.5 / P.ppv * decayT + killVp(t, c.mission, hand, (onObjT.get(t.key) ?? []).length > 0);
   /** What losing a unit of mine costs (VP). */
   const lossValue = (u) => (u.points ?? 0) * wshare(u) ** 0.5 / P.ppv * decayM + killVp(u, c.theirMission ?? c.mission, theirHand, objs.some(o => ocNow(u, o) > 0));
-  return { P, me, opp, pieces, objs, r, rounds, theirTurnsLeft, theirRound, myTurnsLeft, theirOc, myOcNow, owner0, danger, dOf, stateValue, keepOf, killValue, lossValue, onObjT, isMyHome, hand, theirHand };
+  return { P, me, opp, pieces, objs, r, rounds, theirTurnsLeft, theirRound, myTurnsLeft, theirOc, myOcNow, owner0, danger, dOf, stateValue, scoreOf, keepOf, killValue, lossValue, onObjT, isMyHome, hand, theirHand };
 }
 
 /**
  * The plan of a turn.
- * -> { moves: [{ unit, name, kind: 'hold' | 'take' | 'advance' | 'charge' | 'shoot' | 'stay' | 'fight' | 'wait', label, x, y, dist, obj, target,
- *               adv, action, chargeP, why: [text], value, alt: [{ label, value }] }] (in the army's order; playout.turnMoves' shape),
- *      targets: Map(unitKey -> targetKey), kills (nextturn.killPlan), value (what the plan is worth, VP), ctx }
+ * c: as coachContext, plus
+ *   phase: 'command' | 'movement' (default: the whole turn is still to come) | 'shooting' (nothing moves any more) |
+ *          'charge' (nothing shoots either) | 'fight' (only the fights are left);
+ *   done: { moved: { [unitKey]: inches it has moved this turn }, shot: { [unitKey]: true }, charged: {...}, fought: {...} }.
+ * -> { moves: [{ unit, name, kind: 'hold' | 'take' | 'advance' | 'charge' | 'shoot' | 'stay' | 'fight', label, x, y, dist, obj, target,
+ *               adv, chargeP, need (2D6 the charge needs), mx, my (where the move part of a charge ends), fallback, fixed (it does not move
+ *               any more this turn), holds: [objectiveId], risk (the share of it they are expected to remove in their turn),
+ *               value (VP gained over staying), why: [text], alt: [{ id, kind, label, value }], shoot: targetKey | null,
+ *               fight: { target, p (it gets into the fight), kill (target destroyed by it alone), back (the share of it lost to what fights back) } | null }]
+ *               (in the army's order; playout.turnMoves' shape),
+ *      targets: Map(unitKey -> targetKey), kills (focusPlan: [{ key, name, p, by, mu, wounds }]), value (what the plan is worth, VP), ctx,
+ *      on: Map(targetKey -> { frac, pk, by }) (my attacks, target by target),
+ *      objectives: [{ id, label, mine, theirs (OC as the plan leaves it), owner: 'me' | 'them' | null, was, keep (P I still control it
+ *               after their turn), bring (the OC they can bring with normal moves), bringAll (with Advances, charges, reserves) }],
+ *      threats: [{ unit, name, loss (share of the unit), p (destroyed), by: [{ key, name }] }] (their best reply to the plan),
+ *      score: { now (primary VP at the end of this turn), next (in my next Command phase, with what I keep), deny (theirs, next Command phase) } }
  */
 export function coachPlan(c, params = {}) {
   const K = coachContext(c, params), { P, me, pieces, objs } = K;
@@ -201,6 +257,28 @@ export function coachPlan(c, params = {}) {
   const cands0 = moveCandidates(mine, swing, pieces, { max: Infinity });
   const objOf = new Map(objs.map(o => [o.id, o]));
   const onObjs = (u, x, y) => { const m = { ...u, x, y }; return objs.filter(o => objectiveGap(m, o, pieces) <= 0); };
+  // Where on its way to an objective a unit first has a model in range of it, at most `most` inches on: the way round
+  // dense terrain for a unit that cannot pass it, else straight from the model nearest to the marker (a slanting approach
+  // needs a little more than the gap g). -> { x, y, dist, len (the whole way) } | { len } (not within `most`)
+  const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+  const onTable = (u, x, y) => u.models.every(m => { const r = ext(m.fp), X = x + m.dx, Y = y + m.dy; return X - r >= 0 && Y - r >= 0 && X + r <= 44 && Y + r <= 60; });
+  const reachOn = (u, o, g, most) => {
+    const rt = pieces && goesRound(u) ? route(u, o.x, o.y, pieces) : null;
+    let pts, len;
+    if (rt && !rt.direct && !rt.blocked) { pts = rt.pts; len = rt.len; } else {
+      let near = null;
+      for (const m of u.models) { const dd = Math.hypot(u.x + m.dx - o.x, u.y + m.dy - o.y); if (!near || dd < near.dd) near = { dd, m }; }
+      len = near.dd || 1;
+      pts = [[u.x, u.y], [u.x + (o.x - (u.x + near.m.dx)), u.y + (o.y - (u.y + near.m.dy))]];
+    }
+    const cap = Math.min(most, len);
+    for (let step = Math.min(cap, g + 0.75); step > 0; step = Math.min(cap, step + 0.5)) {
+      const q = along(pts, step);
+      if (objectiveGap({ ...u, x: q.x, y: q.y }, o, pieces) <= 0) return onTable(u, q.x, q.y) ? { x: q.x, y: q.y, dist: step, len } : { len };
+      if (step >= cap - 1e-9) break;
+    }
+    return { len };
+  };
   // what they can do to a unit of mine standing at (x, y): the row of nextturn.turnThreats (who reaches it, with what)
   const tcache = new Map();
   const NOROW = { focus: 0, wounds: 0, by: [] };
@@ -245,9 +323,20 @@ export function coachPlan(c, params = {}) {
   // charged: it fights first), back (the wounds the target removes from it at full strength), Wu } | null, threat: [{ row, w }]
   // (what reaches it in their turn), fixed (VP of its own) }
   const options = new Map();
+  // where the turn is: what is over is left out (a unit that has moved stays; in the Charge phase nothing shoots)
+  const ph = c.phase ?? 'movement', done = c.done ?? {}, can = new Map();
+  const moving = ph === 'command' || ph === 'movement';
   for (const u of mine) {
-    const M = u.move ?? 6, list = [], eng = engagedWith(u, theirs);
+    const M0 = u.move ?? 6, was = done.moved?.[u.key], list = [], eng = engagedWith(u, theirs);
+    // (a unit that went further than its Move made an Advance, 10.05: no charge, only ASSAULT weapons shoot)
+    const advanced = was != null && was > M0 + 0.05;
+    const canMove = moving && was == null, M = canMove ? M0 : 0;
+    const canShoot = (moving || ph === 'shooting') && !done.shot?.[u.key] && !(advanced && !(u.assaultRanges?.length));
+    const canCharge = ph !== 'fight' && !done.charged?.[u.key] && !advanced;
+    const canFight = !done.fought?.[u.key];
+    can.set(u.key, { canMove, canShoot, canCharge, canFight, was: was ?? 0 });
     const add = (o) => { o.objs = (o.objs ?? onObjs(u, o.ex ?? o.x, o.ey ?? o.y).map(q => q.id)); list.push(o); };
+    const shots = (x, y, dist) => (canShoot ? shotsFrom(u, x, y, dist + (was ?? 0)) : []);
     const meleeOn = (t, p, first) => {
       const pr = pair?.[u.key]?.[t.key], bk = pair?.[t.key]?.[u.key];
       if (!((pr?.fMu ?? 0) > 0)) return null;
@@ -257,36 +346,44 @@ export function coachPlan(c, params = {}) {
     if (eng.length) {
       // it is fighting: stay in the fight (against the unit it does most to), or Fall Back (no shooting or charge after, 09.07)
       let best = null;
-      for (const t of eng) { const m = meleeOn(t, 1, false); if (m) { const v = dealt([m.part], m.W).v * worthOf.get(t.key); if (!best || v > best.v) best = { v, m, t }; } }
-      add({ id: 'fight', kind: 'fight', x: u.x, y: u.y, dist: 0, target: best?.t.key ?? eng[0].key, label: (best?.t ?? eng[0]).name, melee: best?.m ?? null, locks: eng.map(t => t.key), threat: at1(u, u.x, u.y), why: ['stays in the fight'] });
-      for (const o of swing) {
+      if (canFight) for (const t of eng) { const m = meleeOn(t, 1, !!done.charged?.[u.key]); if (m) { const v = dealt([m.part], m.W).v * worthOf.get(t.key); if (!best || v > best.v) best = { v, m, t }; } }
+      add({ id: 'fight', kind: 'fight', x: u.x, y: u.y, dist: 0, target: best?.t.key ?? eng[0].key, label: (best?.t ?? eng[0]).name, melee: best?.m ?? null, locks: eng.map(t => t.key), threat: at1(u, u.x, u.y), why: [canFight ? 'stays in the fight' : 'has fought'] });
+      if (canMove) for (const o of swing) {
         if (!o.movers.some(m => m.key === u.key && m.via === 'fallback')) continue;
         const cd = moveCandidates([u], [{ ...o, movers: [{ key: u.key, via: 'move' }] }], pieces, { max: 1 })[0];
         if (cd) add({ id: `fb:${o.id}`, kind: 'take', obj: o.id, label: o.label, x: cd.x, y: cd.y, dist: cd.dist, fallback: true, threat: at1(u, cd.x, cd.y), why: ['Falls Back onto it: no shooting or charge after'] });
       }
       options.set(u.key, list); continue;
     }
-    const here = shotsFrom(u, u.x, u.y, 0);
+    const here = shots(u.x, u.y, 0);
     add({ id: 'stay', kind: 'stay', x: u.x, y: u.y, dist: 0, shots: here, threat: at1(u, u.x, u.y), why: [] });
-    for (const cd of cands0) {
+    if (canMove) for (const cd of cands0) {
       if (cd.unit !== u.key || cd.kind !== 'obj') continue;
-      add({ id: `obj:${cd.obj}`, kind: 'take', obj: cd.obj, label: cd.label, x: cd.x, y: cd.y, dist: cd.dist, shots: shotsFrom(u, cd.x, cd.y, cd.dist), threat: at1(u, cd.x, cd.y), why: [] });
+      add({ id: `obj:${cd.obj}`, kind: 'take', obj: cd.obj, label: cd.label, x: cd.x, y: cd.y, dist: cd.dist, shots: shots(cd.x, cd.y, cd.dist), threat: at1(u, cd.x, cd.y), why: [] });
     }
-    for (const o of objs) {
+    if (canMove) for (const o of objs) {
       const g = objectiveGap(u, o, pieces);
       if (g <= 0 || !((u.oc ?? 0) > 0) || list.some(x => x.obj === o.id)) continue;
-      const need = g + 0.75 - M;
-      if (need <= 6) {
+      // how far it has to go for a model to be in range: the gap, or more when its way bends round terrain
+      const rc = reachOn(u, o, g, M + 6), way = rc.dist ?? Math.max(g + 0.75, rc.len - (Math.hypot(o.x - u.x, o.y - u.y) - g) + 0.75);
+      const need = way - M;
+      if (rc.dist != null && need <= 1e-9) {
+        // a normal move gets there after all (not among the candidates above: its way goes round terrain)
+        add({ id: `obj:${o.id}`, kind: 'take', obj: o.id, label: o.label, x: rc.x, y: rc.y, dist: rc.dist, objs: [...new Set([o.id, ...onObjs(u, rc.x, rc.y).map(q => q.id)])], shots: shots(rc.x, rc.y, rc.dist), threat: at1(u, rc.x, rc.y), why: [] });
+        continue;
+      }
+      if (rc.dist != null && need <= 6) {
         // an Advance gets there on a roll (10.05): no charge after, only ASSAULT weapons shoot
-        const pa = clamp01((7 - Math.max(1, Math.ceil(need - 1e-9))) / 6), tw = towards(u, o.x, o.y, g + 0.75, pieces);
-        add({ id: `adv:${o.id}`, kind: 'advance', obj: o.id, label: o.label, x: tw.x, y: tw.y, dist: tw.dist, adv: true, p: pa, objs: [o.id], threat: at1(u, tw.x, tw.y), why: [`an Advance gets there on a ${Math.max(1, Math.ceil(need - 1e-9))}+`] });
+        const roll = Math.max(1, Math.ceil(need - 1e-9)), pa = clamp01((7 - roll) / 6);
+        add({ id: `adv:${o.id}`, kind: 'advance', obj: o.id, label: o.label, x: rc.x, y: rc.y, dist: rc.dist, adv: true, p: pa, roll, objs: [o.id], threat: at1(u, rc.x, rc.y), why: [`an Advance gets there on a ${roll}+`] });
       }
       // nearer to it for a later turn: a normal move (it still shoots), or an Advance when it has nothing to shoot
-      const tw = towards(u, o.x, o.y, Math.min(M, g + 0.75), pieces);
-      if (tw.dist > 0.5) add({ id: `go:${o.id}`, kind: 'advance', stage: o.id, left: Math.max(0, g - tw.dist), label: o.label, x: tw.x, y: tw.y, dist: tw.dist, objs: [], shots: shotsFrom(u, tw.x, tw.y, tw.dist), threat: at1(u, tw.x, tw.y), why: [] });
-      if (need > 6 && !here.some(x => x.v > 0.3)) { const rn = towards(u, o.x, o.y, M + 3.5, pieces); add({ id: `run:${o.id}`, kind: 'advance', stage: o.id, left: Math.max(0, g - rn.dist), label: o.label, x: rn.x, y: rn.y, dist: rn.dist, adv: true, objs: [], threat: at1(u, rn.x, rn.y), why: [] }); }
+      const tw = towards(u, o.x, o.y, Math.min(M, way), pieces);
+      // (a normal move ends where it ends: on another objective on the way, it holds that one)
+      if (tw.dist > 0.5) add({ id: `go:${o.id}`, kind: 'advance', stage: o.id, left: Math.max(0, way - 0.75 - tw.dist), label: o.label, x: tw.x, y: tw.y, dist: tw.dist, shots: shots(tw.x, tw.y, tw.dist), threat: at1(u, tw.x, tw.y), why: [] });
+      if (need > 6 && !here.some(x => x.v > 0.3)) { const rn = towards(u, o.x, o.y, M + 3.5, pieces); add({ id: `run:${o.id}`, kind: 'advance', stage: o.id, left: Math.max(0, way - 0.75 - rn.dist), label: o.label, x: rn.x, y: rn.y, dist: rn.dist, adv: true, objs: [], threat: at1(u, rn.x, rn.y), why: [] }); }
     }
-    if (u.melee) for (const t of theirs) {
+    if (u.melee && canCharge) for (const t of theirs) {
       const th = threatTo(u, t, { move: M, ranges: [], melee: true });
       if (th.engaged || !((th.charge ?? 0) >= P.chargeMin)) continue;
       const m = meleeOn(t, th.charge, true);
@@ -298,26 +395,27 @@ export function coachPlan(c, params = {}) {
       // left of the target, which fights on in their turn - else where the move ended
       const rowIn = rowAt(u, end.x, end.y, t.key), stays = m.back * (1 - d1.frac) * (1 - d1.pk);
       const inRow = stays > 0.05 ? { ...rowIn, wounds: rowIn.wounds || m.Wu, by: [...rowIn.by, { key: t.key, name: t.name, engaged: true, mu: stays, p: 0, part: { mu: stays, v: (m.backSd * (1 - d1.frac)) ** 2 } }] } : rowIn;
-      add({ id: `chg:${t.key}`, kind: 'charge', target: t.key, label: t.name, x: end.x, y: end.y, mx: mv.x, my: mv.y, ex: end.x, ey: end.y, dist: end.dist, p: th.charge, chargeP: th.charge, melee: m, shots: shotsFrom(u, mv.x, mv.y, mv.dist),
+      add({ id: `chg:${t.key}`, kind: 'charge', target: t.key, label: t.name, x: end.x, y: end.y, mx: mv.x, my: mv.y, ex: end.x, ey: end.y, dist: end.dist, moveDist: mv.dist, p: th.charge, chargeP: th.charge,
+        need: Math.max(3, Math.ceil(th.gap - mv.dist - 1e-9)), melee: m, shots: shots(mv.x, mv.y, mv.dist),
         threat: [{ row: inRow, w: th.charge }, { row: rowAt(u, mv.x, mv.y), w: 1 - th.charge }], why: [] });
     }
     // a step into range of something it cannot shoot from here
-    if ((u.ranges ?? []).length && !here.length) {
+    if (canMove && canShoot && (u.ranges ?? []).length && !here.length) {
       const reach = Math.max(...u.ranges);
       for (const t of theirs) {
         const g = unitGap(u, t), want = g - Math.max(1, reach - 1);
         if (!(want > 0) || want > M) continue;
-        const tw = towards(u, t.x, t.y, want, pieces), sh = shotsFrom(u, tw.x, tw.y, tw.dist);
+        const tw = towards(u, t.x, t.y, want, pieces), sh = shots(tw.x, tw.y, tw.dist);
         if (sh.length) add({ id: `sht:${t.key}`, kind: 'shoot', label: t.name, x: tw.x, y: tw.y, dist: tw.dist, shots: sh, threat: at1(u, tw.x, tw.y), why: [] });
       }
     }
     // out of their reach, when where it stands is dangerous
     const stayOpt = list[0], hereRisk = stayOpt.threat[0].row.focus ?? 0;
-    if (hereRisk >= 0.25) {
+    if (canMove && hereRisk >= 0.25) {
       const keepObj = stayOpt.objs.length ? objOf.get(stayOpt.objs[0]) : null;
       for (const ko of keepObj ? [keepObj, null] : [null]) {
         const sp = safeSpot(u, theirs, pair, pieces, ko);
-        if (sp) add({ id: ko ? 'safe+obj' : 'safe', kind: 'advance', label: ko ? `out of reach, still on ${ko.label}` : 'out of their reach', x: sp.x, y: sp.y, dist: sp.dist, shots: shotsFrom(u, sp.x, sp.y, sp.dist), threat: at1(u, sp.x, sp.y), why: [`${Math.round(sp.here * 100)}% destroyed where it stands if everything in reach attacks it, ${Math.round(sp.risk * 100)}% there`] });
+        if (sp) add({ id: ko ? 'safe+obj' : 'safe', kind: 'advance', safe: true, label: ko ? `out of reach, still on ${ko.label}` : 'out of their reach', x: sp.x, y: sp.y, dist: sp.dist, shots: shots(sp.x, sp.y, sp.dist), threat: at1(u, sp.x, sp.y), why: [`${Math.round(sp.here * 100)}% destroyed where it stands if everything in reach attacks it, ${Math.round(sp.risk * 100)}% there`] });
       }
     }
     options.set(u.key, list);
@@ -388,9 +486,33 @@ export function coachPlan(c, params = {}) {
     // attacks on their units are counted: a unit worn down to half is half the unit)
     const out = new Map();
     let counter = 0;
-    for (const x of focusPlan(rows, (t) => lossOf.get(t.key))) {
+    out.rows = [];
+    // (to them a unit of mine is worth more where it holds an objective, by its share of my OC there - as my attacks count theirs)
+    let hold = null;
+    if (P.holdW > 0) {
+      const tot = {};
+      for (const [k, o] of chosen) { const u = unitOf.get(k); if (!u.shocked) for (const id of o.objs) tot[id] = (tot[id] ?? 0) + (u.oc ?? 0) * (o.p ?? 1); }
+      hold = new Map();
+      for (const [k, o] of chosen) {
+        const u = unitOf.get(k);
+        if (u.shocked || !((u.oc ?? 0) > 0)) continue;
+        let b = 0;
+        for (const id of o.objs) if (tot[id] > K.theirOc[id]) b += objWorth[id] * Math.min(1, (u.oc * (o.p ?? 1)) / Math.max(1, tot[id]));
+        if (b > 0) hold.set(k, P.holdW * b);
+      }
+    }
+    // (their targets chosen two ways - what is cheapest to destroy first, what is worth most first - and the one that gives
+    // them more is their turn: a unit of mine put in their way does not save a better one they could have had instead)
+    const worthToThem = hold ? (t) => lossOf.get(t.key) + (hold.get(t.key) ?? 0) : (t) => lossOf.get(t.key);
+    let reply = focusPlan(rows, worthToThem);
+    if (P.replyBest > 0 && reply.length > 1) {
+      const alt = focusPlan(rows, worthToThem, { first: 'worth' }), sum = (l) => l.reduce((a, x) => a + x.value, 0);
+      if (sum(alt) > sum(reply) + 1e-9) reply = alt;
+    }
+    for (const x of reply) {
       const loss = clamp01((1 - P.wear) * x.p + P.wear * Math.min(1, x.mu / Math.max(0.5, x.wounds)));
       out.set(x.key, loss);
+      out.rows.push({ unit: x.key, loss, p: x.p, by: x.by.map(q => q.key) });
       // a unit of theirs that comes into combat with mine is fought back by what is left of mine (12.04)
       const u = unitOf.get(x.key);
       if (u.melee) for (const b of x.by) {
@@ -403,38 +525,78 @@ export function coachPlan(c, params = {}) {
     out.counter = counter;
     return out;
   };
+  // my OC on each objective as the plan leaves it: all of it (oc), the biggest unit's (top) and its risk, and what is
+  // still alive of the rest after their turn (rest)
   const ocPlan = (rk) => {
-    const oc = Object.fromEntries(objs.map(o => [o.id, 0])), risk = Object.fromEntries(objs.map(o => [o.id, 0])), top = Object.fromEntries(objs.map(o => [o.id, 0]));
+    const z = () => Object.fromEntries(objs.map(o => [o.id, 0]));
+    const oc = z(), risk = z(), top = z(), alive = z();
     for (const [k, o] of chosen) {
       const u = unitOf.get(k);
       if (u.shocked) continue;
-      for (const id of o.objs) { const v = (u.oc ?? 0) * (o.p ?? 1); oc[id] += v; if (v > top[id]) { top[id] = v; risk[id] = rk.get(k) ?? 0; } }
+      const r = rk.get(k) ?? 0;
+      for (const id of o.objs) { const v = (u.oc ?? 0) * (o.p ?? 1); oc[id] += v; alive[id] += v * (1 - r); if (v > top[id]) { top[id] = v; risk[id] = r; } }
     }
-    return { oc, risk };
+    const rest = z();
+    for (const o of objs) rest[o.id] = Math.max(0, alive[o.id] - top[o.id] * (1 - risk[o.id]));
+    return { oc, risk, top, rest };
   };
-  const staged = new Map();           // objective -> how many units are already walking towards it
-  // what a move that only gets nearer to an objective is worth: a share of the objective, less the further it still is and the more of mine go there
-  const own = (u, o) => {
-    let v = o.fixed ?? 0;
-    if (o.stage) {
-      const ob = objOf.get(o.stage), turns = Math.max(1, Math.ceil(o.left / Math.max(1, u.move ?? 6)));
-      if (turns <= K.myTurnsLeft && (u.oc ?? 0) > 0) v += P.stage * objWorth[o.stage] * (K.owner0[ob.id] === me ? 0.3 : 1) / turns / (1 + (staged.get(o.stage) ?? 0));
+  // the chance an objective of mine is still mine after their turn
+  const keepPlan = (o, p) => (P.keepAlive > 0
+    ? (1 - p.risk[o.id]) * K.keepOf(o, p.rest[o.id] + p.top[o.id], 0) + p.risk[o.id] * K.keepOf(o, p.rest[o.id], 0)
+    : K.keepOf(o, p.oc[o.id], p.risk[o.id]));
+  // what a move that only gets nearer to an objective is worth: a share of the objective, less the further it still is
+  // (an objective that is mine already - as the plan leaves the table: stageOwn - needs the next unit less)
+  const stageWorth = (u, o) => {
+    const turns = Math.max(1, Math.ceil(o.left / Math.max(1, u.move ?? 6)));
+    return turns <= K.myTurnsLeft && (u.oc ?? 0) > 0 ? P.stage * objWorth[o.stage] / turns : 0;
+  };
+  const stageOwn = (id, owner) => ((P.stagePlan > 0 ? owner[id] : K.owner0[id]) === me ? 0.3 : 1);
+  // a unit that has made its move this turn and stands on no objective is on its way to the one it is best placed for:
+  // it counts among those walking there (so the plan does not change once its own moves are made)
+  const walked = [];
+  for (const u of mine) {
+    const cn = can.get(u.key);
+    if (!cn || cn.canMove || !(cn.was > 0.05) || u.shocked || !((u.oc ?? 0) > 0) || onObjs(u, u.x, u.y).length || engagedWith(u, theirs).length) continue;
+    let top = null;
+    for (const o of objs) {
+      const g = objectiveGap(u, o, pieces);
+      if (!(g > 0)) continue;
+      const rc = reachOn(u, o, g, (u.move ?? 6) + 6), way = rc.dist ?? Math.max(g + 0.75, rc.len - (Math.hypot(o.x - u.x, o.y - u.y) - g) + 0.75);
+      const w = stageWorth(u, { stage: o.id, left: Math.max(0, way - 0.75) });
+      if (w > (top?.w ?? 0)) top = { k: u.key, stage: o.id, w };
     }
-    return v;
-  };
-  const valueOfState = () => {
-    const att = attacks(), rk = risks(att.rem), { oc, risk } = ocPlan(rk);
+    if (top) walked.push(top);
+  }
+  const valueOfState = (parts = false) => {
+    const att = attacks(), rk = risks(att.rem), op = ocPlan(rk), { oc } = op;
     const owner = {}, keep = {};
     let prog = 0, loss = 0;
     for (const o of objs) {
       const th = K.theirOc[o.id];
       owner[o.id] = oc[o.id] > th ? me : th > oc[o.id] ? K.opp : null;
-      keep[o.id] = K.keepOf(o, oc[o.id], risk[o.id]);
+      keep[o.id] = keepPlan(o, op);
       // OC that does not flip it yet still counts for something (a second unit completes it)
       if (owner[o.id] !== me && oc[o.id] > 0 && th > 0) prog += P.progress * objWorth[o.id] * Math.min(1, oc[o.id] / (th + 1));
     }
     for (const [k, r] of rk) loss += r * lossOf.get(k);
-    return K.stateValue(owner, keep) + prog + att.total - P.riskW * loss + P.counter * (rk.counter ?? 0);
+    // what each unit's own choice is worth besides (a move towards an objective for a later turn): only as far as the unit
+    // is still there to finish it
+    // (the more of mine walk to one objective, the less each adds: the first counts in full, the second half, ...)
+    let ownSum = 0;
+    const walking = new Map();
+    const walks = (id, k, w) => { if (!(w > 0)) return; if (!walking.has(id)) walking.set(id, []); walking.get(id).push({ k, w }); };
+    for (const x of walked) walks(x.stage, x.k, x.w);
+    for (const [k, o] of chosen) {
+      // (a unit that ends on an objective holds that one: it is not on its way to another)
+      if (o.stage && !o.objs.length) walks(o.stage, k, stageWorth(unitOf.get(k), o));
+    }
+    for (const [id, list] of walking) {
+      if (list.length > 1) list.sort((a, b) => b.w - a.w);
+      const f = stageOwn(id, owner);
+      for (let i = 0; i < list.length; i++) ownSum += f * list[i].w / (1 + i) * (1 - P.stageLive * (rk.get(list[i].k) ?? 0));
+    }
+    const total = K.stateValue(owner, keep) + prog + att.total - P.riskW * loss + P.counter * (rk.counter ?? 0) + ownSum;
+    return parts ? { total, state: K.stateValue(owner, keep), prog, attacks: att.total, loss: -P.riskW * loss, counter: P.counter * (rk.counter ?? 0), stage: ownSum, keep, owner, risks: Object.fromEntries(rk) } : total;
   };
 
   // ---- choose: from a starting plan, the unit that gains most by doing something else changes first; then each unit is
@@ -442,29 +604,22 @@ export function coachPlan(c, params = {}) {
   // only several units together can do is not found one unit at a time), and the better plan is kept.
   const order = [...mine].sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
   const pick = (u) => {
-    const before = chosen.get(u.key), bs = before?.stage;
-    if (bs) staged.set(bs, Math.max(0, (staged.get(bs) ?? 0) - 1));
+    const before = chosen.get(u.key);
     let best = null;
     const scored = [];
     for (const o of options.get(u.key)) {
       chosen.set(u.key, o);
-      const v = own(u, o) + valueOfState();
+      const v = valueOfState();
       scored.push({ o, v });
       if (!best || v > best.v + 1e-9) best = { o, v };
     }
     chosen.set(u.key, before);
-    if (bs) staged.set(bs, (staged.get(bs) ?? 0) + 1);
     return { best, scored };
   };
-  const setTo = (u, o) => {
-    const cur = chosen.get(u.key);
-    if (cur?.stage) staged.set(cur.stage, Math.max(0, (staged.get(cur.stage) ?? 0) - 1));
-    chosen.set(u.key, o);
-    if (o.stage) staged.set(o.stage, (staged.get(o.stage) ?? 0) + 1);
-  };
-  const totalOf = () => valueOfState() + mine.reduce((a, u) => a + own(u, chosen.get(u.key)), 0);
+  const setTo = (u, o) => { chosen.set(u.key, o); };
+  const totalOf = () => valueOfState();
   const solve = (init) => {
-    chosen = new Map(); staged.clear();
+    chosen = new Map();
     for (const u of mine) chosen.set(u.key, init(u));
     const fixed = new Set();
     for (let n = 0; n < mine.length; n++) {
@@ -480,7 +635,7 @@ export function coachPlan(c, params = {}) {
     }
     const detail = new Map();
     for (let pass = 0; pass < 2; pass++) for (const u of order) { const { best, scored } = pick(u); setTo(u, best.o); detail.set(u.key, scored); }
-    return { chosen: new Map(chosen), staged: new Map(staged), detail, total: totalOf() };
+    return { chosen: new Map(chosen), detail, total: totalOf() };
   };
   const eager = (u) => {
     let top = null;
@@ -490,25 +645,36 @@ export function coachPlan(c, params = {}) {
   const runs = [solve((u) => options.get(u.key)[0])];
   if (mine.some(u => eager(u) !== options.get(u.key)[0])) runs.push(solve(eager));
   const bestRun = runs.reduce((a, r) => (r.total > a.total + 1e-9 ? r : a));
-  chosen = bestRun.chosen; staged.clear(); for (const [k, v] of bestRun.staged) staged.set(k, v);
+  chosen = bestRun.chosen;
   const detail = bestRun.detail;
+  // (params.trace = a unit's key: what each of its options is worth, part by part, with the rest of the plan as chosen)
+  let trace = null;
+  if (params.trace && options.has(params.trace)) {
+    const was = chosen.get(params.trace);
+    trace = options.get(params.trace).map(o => { chosen.set(params.trace, o); const v = valueOfState(true); return { id: o.id, kind: o.kind, x: o.x, y: o.y, dist: o.dist, p: o.p ?? 1, chosen: o === was, ...v }; });
+    chosen.set(params.trace, was);
+  }
 
   // ---- the targets, for the positions the plan gives
   const { kills, targets } = coachTargets({ ...c, mine: mine.map(u => {
     const o = chosen.get(u.key);
-    return { ...u, x: o.mx ?? o.x, y: o.my ?? o.y, move: 0, moveLeft: 0, shootMove: 0, movedFar: o.dist > 3, noShoot: !!(o.fallback || (o.adv && !(u.assaultRanges?.length))), noCharge: o.kind !== 'charge', chargeOnly: o.kind === 'charge' ? new Set([o.target]) : null };
+    return { ...u, x: o.mx ?? o.x, y: o.my ?? o.y, move: 0, moveLeft: 0, shootMove: 0, movedFar: (o.moveDist ?? o.dist) + can.get(u.key).was > 3, noShoot: !!(o.fallback || (o.adv && !(u.assaultRanges?.length)) || !can.get(u.key).canShoot), noCharge: o.kind !== 'charge', chargeOnly: o.kind === 'charge' ? new Set([o.target]) : null };
   }) }, params, K);
 
-  const att = attacks(), rkEnd = risks(att.rem), { oc } = ocPlan(rkEnd);
+  const att = attacks(), rkEnd = risks(att.rem), opEnd = ocPlan(rkEnd), { oc } = opEnd;
   const moves = mine.map(u => {
     const o = chosen.get(u.key), sc = detail.get(u.key) ?? [];
     const mineV = sc.find(x => x.o === o)?.v ?? 0;
     const alt = sc.filter(x => x.o !== o).sort((a, b) => b.v - a.v).slice(0, 2).map(x => ({ id: x.o.id, kind: x.o.kind, label: x.o.label ?? '', value: x.v - mineV }));
     const why = [...(o.why ?? [])];
+    let fight = null;
     if (o.melee) {
+      // (the figures of the fight itself: "if it gets in". What all my attacks on the target do together, the chance of every
+      // charge counted in, is the target's own line - on.get(target))
       const j = att.on.get(o.melee.t), d1 = dealt([o.melee.part], o.melee.W), others = (j?.by ?? []).filter(k => k !== u.key).length;
       const backShare = (1 - d1.pk) * Math.min(1, o.melee.back * (1 - (o.melee.first ? 1 : 0.5) * d1.frac) / Math.max(0.5, o.melee.Wu));
-      why.push(`${o.kind === 'charge' ? `charge ${Math.round(o.melee.p * 100)}%: ` : ''}${Math.round(d1.pk * 100)}% destroyed in the fight on its own${others && j ? `, ${Math.round(j.pk * 100)}% with the ${others} other${others > 1 ? 's' : ''} on it` : ''}${backShare > 0.15 ? `; about ${Math.round(backShare * 100)}% of it lost to what fights back` : ''}`);
+      fight = { target: o.melee.t, p: o.melee.p, kill: d1.pk, frac: d1.frac, back: backShare, others, all: j?.pk ?? d1.pk };
+      why.push(`${o.kind === 'charge' ? `if the charge comes off (${Math.round(o.melee.p * 100)}%), ` : ''}it destroys the target ${Math.round(d1.pk * 100)}% of the time by itself${others && j ? `; with the ${others} other unit${others > 1 ? 's' : ''} of yours on it, charge rolls counted, ${Math.round(j.pk * 100)}%` : ''}${backShare > 0.15 ? `; about ${Math.round(backShare * 100)}% of it lost to what fights back` : ''}`);
     }
     const holds = o.objs.map(id => objOf.get(id)).filter(Boolean);
     for (const ob of holds) {
@@ -517,10 +683,23 @@ export function coachPlan(c, params = {}) {
     }
     const kind = o.kind === 'stay' ? (holds.length ? 'hold' : 'stay') : o.kind;
     return { unit: u.key, name: u.name, kind, label: o.label ?? holds[0]?.label ?? '', x: o.x, y: o.y, dist: o.dist ?? 0, ...(o.obj ? { obj: o.obj } : holds[0] && kind === 'hold' ? { obj: holds[0].id } : {}),
-      ...(o.target ? { target: o.target } : {}), ...(o.adv ? { adv: true } : {}), ...(o.chargeP != null ? { chargeP: o.chargeP } : {}), ...(o.fallback ? { fallback: true } : {}), ...(o.mx != null ? { mx: o.mx, my: o.my } : {}),
-      holds: holds.map(h => h.id), risk: rkEnd.get(u.key) ?? 0, value: mineV - (sc[0]?.v ?? mineV), why, alt, shoot: targets.get(u.key) ?? null };
+      ...(o.target ? { target: o.target } : {}), ...(o.adv ? { adv: true } : {}), ...(o.chargeP != null ? { chargeP: o.chargeP, need: o.need } : {}), ...(o.fallback ? { fallback: true } : {}), ...(o.mx != null ? { mx: o.mx, my: o.my, moveDist: o.moveDist ?? 0 } : {}),
+      ...(o.stage ? { stage: o.stage } : {}), ...(o.safe ? { safe: true } : {}), fixed: !can.get(u.key).canMove,
+      holds: holds.map(h => h.id), risk: rkEnd.get(u.key) ?? 0, value: mineV - (sc[0]?.v ?? mineV), why, alt, shoot: targets.get(u.key) ?? null, fight };
   });
-  return { moves, targets, kills, value: totalOf(), ctx: K, on: att.on };
+  // the table as the plan leaves it: who controls what and how sure that is, what they do to me next, what it scores
+  const owner = {}, keep = {};
+  const objectives = objs.map(o => {
+    const th = K.theirOc[o.id], d = K.dOf.get(o.id), side = (x) => (x === me ? 'me' : x === K.opp ? 'them' : null);
+    owner[o.id] = oc[o.id] > th ? me : th > oc[o.id] ? K.opp : null;
+    keep[o.id] = keepPlan(o, opEnd);
+    return { id: o.id, label: o.label, mine: oc[o.id], theirs: th, owner: side(owner[o.id]), was: side(K.owner0[o.id]), keep: owner[o.id] === me ? keep[o.id] : 0, bring: d?.max ?? th, bringAll: d?.maxHeld ?? d?.maxAll ?? th,
+      movers: (d?.movers ?? []).slice(0, 4).map(m => ({ key: m.key, name: m.name, oc: m.oc, via: m.via, need: m.need, p: m.p })) };
+  });
+  const nameOf = (k) => unitOf.get(k)?.name ?? byT.get(k)?.name ?? k;
+  const threats = (rkEnd.rows ?? []).map(x => ({ unit: x.unit, name: nameOf(x.unit), loss: x.loss, p: x.p, by: x.by.map(k => ({ key: k, name: nameOf(k) })) })).sort((a, b) => b.loss * lossOf.get(b.unit) - a.loss * lossOf.get(a.unit));
+  const score = K.scoreOf(owner, keep);
+  return { moves, targets, kills, value: totalOf(), ctx: K, on: att.on, objectives, threats, score, ...(trace ? { trace } : {}) };
 }
 
 /**
@@ -552,11 +731,21 @@ export function coachTargets(c, params = {}, K = coachContext(c, params)) {
     bonus[t.key] = vp * K.P.ppv;
   }
   const pf = Math.max(0.02, Math.min(1, (K.theirTurnsLeft + 0.35) / 3.5));
-  const kills = focusPlan(hits, (t) => Math.max(1, t.points ?? 1) * pf + (bonus[t.key] ?? 0)).map(k => ({ ...k, why: why[k.key] ?? [],
-    by: k.by.map(b => ({ key: b.key, name: b.name, shoot: b.shoot, charge: b.charge, engaged: b.engaged, mu: b.mu })) }));
+  // (shootP / shootMu: what the shooting alone does to it - the units sent to charge it are not in these two)
+  const kills = focusPlan(hits, (t) => Math.max(1, t.points ?? 1) * pf + (bonus[t.key] ?? 0)).map(k => {
+    const sh = k.by.filter(b => b.shoot?.now && b.sp);
+    return { ...k, why: why[k.key] ?? [], shootP: sh.length ? killChance(sh.map(b => b.sp), k.wounds) : 0, shootMu: sh.reduce((a, b) => a + (b.sp.mu ?? 0), 0),
+      by: k.by.map(b => ({ key: b.key, name: b.name, shoot: b.shoot, charge: b.charge, engaged: b.engaged, mu: b.mu, sMu: b.shoot?.now && b.sp ? b.sp.mu : 0 })) };
+  });
   const targets = new Map();
   for (const k of kills) for (const b of k.by) if (b.shoot) targets.set(b.key, k.key);
   return { kills, targets };
+}
+
+/** A plan as plain data (it comes back from a worker: no Map, no functions). */
+export function plainPlan(plan) {
+  return { moves: plan.moves, kills: plan.kills, value: plan.value, objectives: plan.objectives, threats: plan.threats, score: plan.score,
+    targets: Object.fromEntries(plan.targets), on: Object.fromEntries(plan.on) };
 }
 
 /** The coach as an arena policy. */

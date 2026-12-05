@@ -533,3 +533,57 @@ User: work through the ranked list, no clock (item 4 skipped).
   objectives (+ control range), terrain, plan units of any step. Tools: Where (board inches under the reticle),
   Measure (base to base, base sizes), Rings (3-24"). Tested with a stand-in WebXR device (top-down orthographic
   camera, no ARCore): readouts, measuring, rings, layers and the drawing checked; NOT tested on the tablet.
+
+## The arena and the Coach (user: "does following the advice improve the win rate?", 4 Dec 2026)
+
+Asked for: an app to take to the table on an Android tablet that says what to do each turn, plans, warns, and
+gives a real edge; the advice to be tested by having an army follow it turn by turn and counting wins.
+
+- Arena (1.174.0, commit eb953db): `server/public/calc/arena.mjs` + `server/tools/arena/` play whole games with
+  dice on real lists and layouts, each scenario twice with the armies swapped. Policies: `v1` (the turn cards'
+  advice of 1.173), `v2` (coach.mjs), `idle`, `rush`, `berserk` (everything charges the nearest enemy), and `old`
+  (the coach of another checkout, `ARENA_OLD=<its server dir>`: plays a change against what was there before).
+  Run: `node tools/arena/run.mjs --p v2 --q berserk --pairs 100 [--matchups sw-cus,ork-sw]`; parameters are
+  tried as `--p 'v2:{"riskW":1.3}'`. About two minutes for 100 pairs on four cores.
+- Coach (coach.mjs): each unit's options are weighed together in victory points: the mission's own scoring now
+  and in the next Command phase, what they can take back, kills a target at a time with several units on one,
+  and their best reply. It follows the turn (`phase`, `done`), so the plan is made again from what has happened.
+- Coach card on Play › Table (boardview.mjs `coachHtml`, worker.mjs): phase stepper, tick-offs, plan on map,
+  "move it there", watch-outs, the table as the plan leaves it, casualties from the target rows. On a tablet it
+  is the top of my army's column, beside the map.
+- Measured (Space Wolves 2000 v Custodes 1995 unless said; 45 layouts, 9 missions; the figures in the card's
+  "How the coach decides" fold are these): v2 beats v1 in about 95% of games and berserk in about 60%; on four
+  other pairings (Orks, Lions, wagons) 57-58% against berserk and 89% against v1. v1 loses 82% to berserk.
+- Tried and not adopted (no gain outside the noise of 120-200 games): riskW 0.4 / 1.3, ppv 22 / 45, kill 0.25 /
+  0.7, counter 0 / 1, backW 0.5, wear 0.3, chargeMin 0.15 / 0.42, stage 0.1 / 0.6, lock 0.4, progress 0.15.
+- Found by applying the plan and planning again (a plan made must be a plan kept): an Advance "onto" an
+  objective ended short of it when the way bends round a wall (now measured along the way: `reachOn`); a unit
+  that would not survive their turn kept an objective (now the OC still alive keeps it: `keepAlive`); a unit put
+  forward drew their fire from a better one (their reply now goes for what holds objectives and is the better
+  of two target orders: `holdW`, `replyBest`); the charges they can make at a unit on an objective were only
+  counted once the unit stood there (`heldAll`); units already on their way to an objective were forgotten once
+  they had moved (`walked`). None of these changed the win rate outside the noise; all make the advice hold
+  together. Unit tests: tests/calc-coach.test.mjs.
+- Not modelled in the arena (so not in the measured figures): stratagems and CP, reserves and transports,
+  Overwatch, pile-in and consolidation, where single models stand. Against berserk the coach wins about 65-70%
+  of the games it starts and about half of those berserk starts; coach against coach the first player wins
+  half, as it should.
+- Fight order, checked against the game's own 11e sequencer (40k/scripts/rules/FightSequencer.gd, rule 12.04):
+  Fights First units alternate starting with the player whose turn it is (a unit that charged has Fights
+  First); when the last of them has fought, the remaining combats start with the player who could not pick,
+  so with chargers on the table the other player strikes first in the old fights, and with no charger at all
+  the player whose turn it is does. The arena had the other player first in both cases: to be put right.
+- Round by round (118 logged games against berserk): both armies are all but destroyed by round 5 (about two
+  units left each); the side that kills more in rounds 2-3 holds the objectives in rounds 4-5 and wins. The
+  coach scores more per unit but declares fewer charges than berserk from round 2 on (3.1 v 4.1, 1.8 v 2.7,
+  0.9 v 1.8) and kills less in rounds 3-5. A charge that fails costs nothing, so a unit on an objective that
+  can try one from where it stands should: the coach only knew "move towards it, then charge".
+- The card in their turn (1.174.0): "Their turn now" lists my units in their reach, most at risk first, with
+  the chance each is destroyed or the wounds it stands to lose, and the casualty steppers of each.
+- Browser tests: the cards under the map are drawn again as the later odds and the forecasts arrive, so a
+  scroll step could meet an element that was just replaced; every scroll in tests/e2e-calc.mjs now goes
+  through `intoView`, which looks the element up again.
+- Still open: deployment advice (the arena deploys forward for both players); a plan tried with dice on the
+  card ("how often does this turn go well"); what they can answer with (Overwatch, Heroic Intervention,
+  Counteroffensive) and a Command Re-roll on a charge, in the card itself; a landscape map for a tablet held
+  sideways (the board is drawn 44 wide by 60 tall, so the map is height-bound there).

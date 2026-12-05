@@ -83,7 +83,7 @@ test('two units that only together destroy a target both charge it; alone neithe
   assert.equal(m['A:1'].target, 'B:t'); assert.equal(m['A:2'].target, 'B:t');
   assert.ok(plan.on.get('B:t').pk > 0.5, `together: ${plan.on.get('B:t').pk}`);
   assert.ok(m['A:1'].chargeP > 0.5);
-  assert.match(m['A:1'].why.join(' '), /with the 1 other on it/);
+  assert.match(m['A:1'].why.join(' '), /with the 1 other unit of yours on it/);
 });
 
 test('an objective the mission pays nothing for is left when nothing of theirs can reach it', () => {
@@ -128,6 +128,156 @@ test('targets: a unit locked in combat with mine is not shot at (04.02), unless 
   assert.equal(t1.targets.get('A:s'), 'B:o', 'the shooter takes the unit that is not in combat');
   const t2 = C.coachTargets(ctx(frozen, [{ ...locked, keywords: ['VEHICLE'] }, open]));
   assert.equal(t2.targets.get('A:s'), 'B:l', 'a vehicle in combat can be shot (at -1 to hit)');
+});
+
+test('the plan follows the turn: a unit that has moved stays; after the Movement phase nothing moves; ticked steps are left out', () => {
+  const A = [unit('A:home', 22, 6), unit('A:mid', 22, 22), unit('A:far', 40, 8)], Bs = [unit('B:home', 22, 54), unit('B:mid', 22, 46)];
+  const base = ctx(A, Bs, { mission: 'Determined Acquisition' });
+  const full = of(C.coachPlan(base));
+  assert.equal(full['A:mid'].kind, 'take'); assert.equal(full['A:mid'].fixed, false);
+  // A:mid has moved 3" already: it stays where it is, the others are planned as before
+  const moved = of(C.coachPlan({ ...base, done: { moved: { 'A:mid': 3 } } }));
+  assert.equal(moved['A:mid'].dist, 0, 'no second move');
+  assert.equal(moved['A:mid'].fixed, true);
+  assert.ok(['stay', 'hold', 'charge'].includes(moved['A:mid'].kind), moved['A:mid'].kind);
+  assert.equal(moved['A:far'].fixed, false);
+  // the Shooting phase: nothing moves any more, shooting is still planned
+  const shoot = C.coachPlan({ ...base, phase: 'shooting' });
+  for (const m of shoot.moves) { assert.equal(m.fixed, true); assert.ok(m.kind === 'charge' || m.dist === 0, `${m.unit} ${m.kind} ${m.dist}`); }
+  // two units in range: both shoot; one ticked as having shot is left out, and in the Charge phase nobody shoots
+  const A2 = [unit('A:a', 22, 26), unit('A:b', 16, 26)], B2 = [unit('B:t', 22, 44, 5, { points: 200 })];
+  const c2 = ctx(A2, B2, { phase: 'shooting' });
+  const p0 = of(C.coachPlan(c2));
+  assert.equal(p0['A:a'].shoot, 'B:t'); assert.equal(p0['A:b'].shoot, 'B:t');
+  const p1 = of(C.coachPlan({ ...c2, done: { shot: { 'A:a': 1 } } }));
+  assert.equal(p1['A:a'].shoot, null, 'it has shot'); assert.equal(p1['A:b'].shoot, 'B:t');
+  for (const m of C.coachPlan({ ...c2, phase: 'charge' }).moves) assert.equal(m.shoot, null, 'the shooting is over');
+  // a unit that went further than its Move made an Advance: it does not charge, and without ASSAULT weapons it does not shoot
+  // (as in "a favourable charge is made": no OC, so no objective pulls at it; its target shoots nothing)
+  const A3 = [unit('A:big', 22, 20, 5, { points: 150, oc: 0 })], B3 = [unit('B:x', 22, 26, 5, { points: 150, ranges: [] })];
+  const odds = (a) => (a.key[0] === 'A' ? [1, 6] : [0, 1]);
+  const c3 = ctx(A3, B3, { pair: pairOf(A3, B3, odds) });
+  assert.equal(of(C.coachPlan(c3))['A:big'].kind, 'charge', 'it charges when it can');
+  const adv = of(C.coachPlan({ ...c3, done: { moved: { 'A:big': 9 } } }))['A:big'];
+  assert.notEqual(adv.kind, 'charge', 'no charge after an Advance (10.05)'); assert.equal(adv.shoot, null, 'no ASSAULT weapon: no shooting either');
+  const moved6 = of(C.coachPlan({ ...c3, done: { moved: { 'A:big': 5 } } }))['A:big'];
+  assert.equal(moved6.kind, 'charge', 'after a normal move it still charges'); assert.ok(moved6.need >= 3 && moved6.need <= 12, `the 2D6 it needs (${moved6.need})`);
+  assert.ok((moved6.moveDist ?? 0) < 0.05, 'the move is made: only the charge is left');
+  assert.equal(moved6.shoot, 'B:x', 'and it shoots its target on the way in');
+  // the Fight phase: the charge is made (the unit stands in engagement range): only the fight is left; ticked, nothing
+  const inFight = [{ ...A3[0], x: 22, y: 23.6 }];
+  const f0 = of(C.coachPlan({ ...ctx(inFight, B3, { pair: pairOf(inFight, B3, odds) }), phase: 'fight', done: { charged: { 'A:big': 1 } } }))['A:big'];
+  assert.equal(f0.kind, 'fight'); assert.equal(f0.fight.target, 'B:x'); assert.ok(f0.fight.frac > 0.9, `it removes the wounds of what it fights (${f0.fight.frac})`);
+  const f1 = of(C.coachPlan({ ...ctx(inFight, B3, { pair: pairOf(inFight, B3, odds) }), phase: 'fight', done: { fought: { 'A:big': 1 } } }))['A:big'];
+  assert.equal(f1.fight, null, 'it has fought');
+});
+
+test('the plan says what it leaves on the table: who holds what and how surely, what it scores, their best reply', () => {
+  const A = [unit('A:home', 22, 6), unit('A:mid', 22, 24), unit('A:far', 40, 8)], Bs = [unit('B:home', 22, 54), unit('B:mid', 22, 44)];
+  const plan = C.coachPlan(ctx(A, Bs, { mission: 'Determined Acquisition' }));
+  assert.deepEqual(plan.objectives.map(o => o.id), OBJS.map(o => o.id));
+  const centre = plan.objectives.find(o => o.id === 'c'), home = plan.objectives.find(o => o.id === 'hA'), theirs = plan.objectives.find(o => o.id === 'hB');
+  assert.equal(home.owner, 'me'); assert.equal(home.was, 'me'); assert.ok(home.keep > 0.9, 'nothing of theirs gets to my home');
+  assert.equal(theirs.owner, 'them'); assert.equal(theirs.keep, 0);
+  assert.equal(centre.owner, 'me', 'the unit beside the centre takes it'); assert.equal(centre.was, null);
+  assert.ok(centre.keep < home.keep, `a unit of theirs can come: it is less sure (${centre.keep})`); assert.ok(centre.bringAll >= 10 && centre.movers.some(m => m.key === 'B:mid'), JSON.stringify(centre));
+  assert.ok(plan.score.now >= 2, `an objective taken this turn pays at once (${plan.score.now})`);
+  assert.ok(plan.score.next > 0 && plan.score.deny >= 0);
+  for (const t of plan.threats) { assert.ok(t.loss >= 0 && t.loss <= 1 && t.p >= 0 && t.p <= 1); assert.ok(t.by.length && t.by.every(b => b.key[0] === 'B')); assert.ok(A.some(u => u.key === t.unit)); }
+  // as plain data (it crosses a worker): no Map left, and it survives JSON
+  const plain = C.plainPlan(plan), round = JSON.parse(JSON.stringify(plain));
+  assert.deepEqual(round.moves, JSON.parse(JSON.stringify(plan.moves)));
+  assert.equal(typeof round.targets, 'object'); assert.equal(typeof round.on, 'object'); assert.equal(round.ctx, undefined);
+  assert.deepEqual(Object.keys(round.targets).sort(), [...plan.targets.keys()].sort());
+});
+
+test('an objective left open that they can walk onto costs what it would pay them', () => {
+  // my unit stands on the objective on my side; theirs is a move away from it. Leaving it lets them take it (and score
+  // it): with that counted the plan is worth less than with it left out, and it is never worth more
+  const A = [unit('A:keep', 8, 22)], Bs = [unit('B:near', 8, 31)];
+  const c = ctx(A, Bs, { pair: pairOf(A, Bs, () => [0, 0]) });
+  const K1 = C.coachContext(c), K0 = C.coachContext(c, { expose: 0 });
+  const open = { hA: null, c: null, e1: null, e2: null, hB: 'B' }, keep = {};
+  assert.ok(K1.stateValue(open, keep) < K0.stateValue(open, keep) - 1, `an open objective in their reach is counted (${K1.stateValue(open, keep)} v ${K0.stateValue(open, keep)})`);
+  // one they cannot reach in their turn costs nothing
+  const far = ctx(A, [unit('B:far', 30, 56)], { pair: pairOf(A, [unit('B:far', 30, 56)], () => [0, 0]) });
+  const F1 = C.coachContext(far), F0 = C.coachContext(far, { expose: 0 });
+  const mineOnly = { hA: null, c: null, e1: null, e2: null, hB: 'B' };
+  assert.ok(Math.abs(F1.stateValue({ ...mineOnly, e2: 'B' }, keep) - F0.stateValue({ ...mineOnly, e2: 'B' }, keep)) < 1e-9 || F1.stateValue(mineOnly, keep) <= F0.stateValue(mineOnly, keep));
+  // their reserves count: a unit of theirs that is not on the table can arrive on an objective I leave
+  const withRes = C.coachContext({ ...far, reserves: { theirs: [{ key: 'B:drop', name: 'drop', oc: 5, ranges: [], melee: true, deepStrike: true, base: 0.63, points: 100, keywords: [], left: 5, total: 5 }] } });
+  assert.ok(withRes.danger.some(d => d.movers.some(m => m.key === 'B:drop' && m.via === 'reserves')), 'the unit in reserves is among those that can come');
+});
+
+// the plan's own moves made on the table: units at the plan's places, counted as moved
+const applied = (c, plan) => {
+  const len = (m) => (m.kind === 'charge' ? (m.moveDist ?? 0) : m.dist ?? 0), by = of(plan);
+  const moved = { ...(c.done?.moved ?? {}) };
+  const mine = c.mine.map(u => { const m = by[u.key]; if (m.fixed || !(len(m) > 0.05)) return u; moved[u.key] = len(m); return { ...u, x: m.mx ?? m.x, y: m.my ?? m.y }; });
+  return { ...c, mine, done: { ...(c.done ?? {}), moved } };
+};
+
+test('a plan made is a plan kept: once its moves are on the table, planning again moves nothing else', () => {
+  // round 1, nothing of theirs near: one unit holds home, three walk out towards the same objectives
+  const mk = () => [unit('A:h', 22, 5), unit('A:1', 17, 9), unit('A:2', 27, 9), unit('A:3', 22, 11), unit('A:4', 12, 8)];
+  const Bs = [unit('B:1', 22, 53), unit('B:2', 30, 52)];
+  for (const round of [1, 2]) {
+    const c = ctx(mk(), Bs, { round, theirRound: round, theirTurnsLeft: 6 - round });
+    const p1 = C.coachPlan(c), c2 = applied(c, p1), p2 = C.coachPlan(c2), was = of(p1);
+    assert.ok(p1.moves.some(m => m.dist > 0.05), `round ${round}: the plan moves something`);
+    for (const m of p2.moves) {
+      const before = was[m.unit];
+      if (before.dist > 0.05) assert.ok(m.fixed && m.dist === 0, `${m.unit} has made its move`);
+      else assert.ok(!(m.dist > 0.05), `round ${round}: ${m.unit} was to stay (${before.kind}) and is now sent ${m.dist.toFixed(1)}" (${m.kind} ${m.label})`);
+    }
+    // ... and the table the plan promised is the table it now sees
+    for (const o of p1.objectives) assert.equal(p2.objectives.find(x => x.id === o.id).owner, o.owner, `round ${round}: ${o.label} is whose the plan said`);
+  }
+});
+
+test('an Advance onto an objective ends on it: the way round a wall is counted, not the gap through it', () => {
+  // bikes (they go round dense terrain) 8" short of the centre in a straight line, a long wall in between
+  const wall = { id: 'w', cls: 'ruin', cat: 'dense', h: 5, poly: [[10, 22], [34, 22], [34, 24], [10, 24]] };
+  const geo = { ...GEO, pieces: [wall] };
+  const bike = (key, x, y) => unit(key, x, y, 3, { keywords: ['MOUNTED'], move: 12, oc: 6 });
+  const Bs = [unit('B:1', 22, 55)];
+  const c = { ...ctx([bike('A:b', 22, 14)], Bs, { round: 2 }), geo };
+  const gap = N.objectiveGap(c.mine[0], OBJS[1], geo.pieces);
+  assert.ok(gap < 12.5 && gap > 8, `in a straight line the centre is within a move and an Advance (${gap.toFixed(1)}")`);
+  const plan = C.coachPlan(c, { trace: 'A:b' });
+  const onto = plan.trace.filter(t => /^(adv|obj):c$/.test(t.id));
+  for (const t of onto) assert.ok(N.objectiveGap({ ...c.mine[0], x: t.x, y: t.y }, OBJS[1], geo.pieces) <= 1e-6, `${t.id} ends in range of the centre (ends at ${t.x.toFixed(1)}, ${t.y.toFixed(1)}, ${t.dist.toFixed(1)}" on)`);
+  for (const t of onto) assert.ok(t.dist > gap + 3, `${t.id}: ${t.dist.toFixed(1)}" round the wall, not the ${gap.toFixed(1)}" through it`);
+  // the same unit with no wall: a normal move takes it
+  const open = C.coachPlan({ ...c, geo: GEO }, { trace: 'A:b' });
+  assert.ok(open.trace.some(t => t.id === 'obj:c' && Math.abs(t.dist - (gap + 0.75)) < 0.6), 'with no wall it is the gap');
+  // and every move of a plan that says it takes an objective ends on it
+  const m = of(plan)['A:b'];
+  for (const id of m.holds) assert.ok(N.objectiveGap({ ...c.mine[0], x: m.x, y: m.y }, OBJS.find(o => o.id === id), geo.pieces) <= 1e-6, `holds ${id}`);
+});
+
+test('their reply goes for what holds an objective, and a unit that will not survive there does not keep it', () => {
+  // two of mine on the centre: a big unit they can destroy and a small one they cannot reach as well
+  const big = unit('A:big', 22, 28, 10, { points: 200 }), small = unit('A:small', 22, 31.5, 2, { points: 40, oc: 4 });
+  const far = unit('A:far', 6, 6, 5, { points: 200, oc: 0 });
+  const Bs = [unit('B:1', 22, 44, 5, { points: 150 }), unit('B:2', 26, 44, 5, { points: 150 }), unit('B:3', 18, 44, 5, { points: 150 })];
+  // each of theirs removes 4 wounds of a unit of mine by shooting; mine do next to nothing
+  const pair = pairOf([big, small, far], Bs, (a, d) => (a.key[0] === 'B' ? [4, 0] : [0.2, 0.2]));
+  const c = ctx([big, small, far], Bs, { pair, round: 2, phase: 'fight', done: { fought: {} } });
+  const withHold = C.coachPlan(c), noHold = C.coachPlan(c, { holdW: 0 });
+  const centre = (p) => p.objectives.find(o => o.id === 'c');
+  assert.equal(centre(withHold).owner, 'me');
+  const lossOf = (p, k) => p.threats.find(t => t.unit === k)?.loss ?? 0;
+  assert.ok(lossOf(withHold, 'A:big') + lossOf(withHold, 'A:small') >= lossOf(noHold, 'A:big') + lossOf(noHold, 'A:small') - 1e-9, 'the units on the objective draw no less of their fire when holding counts');
+  // the OC still alive after their turn keeps the objective: the big unit alone is destroyed and the objective goes
+  // with it; with the small unit they do not get to, it is kept
+  assert.ok(lossOf(withHold, 'A:big') > 0.8, `the big unit is destroyed (${lossOf(withHold, 'A:big').toFixed(2)})`);
+  const alone = C.coachPlan(ctx([big, far], Bs, { pair, round: 2, phase: 'fight', done: { fought: {} } }));
+  assert.ok(centre(alone).keep < 0.3, `held by a unit that does not survive: ${centre(alone).keep.toFixed(2)}`);
+  assert.ok(centre(withHold).keep > centre(alone).keep + 0.2, `a second unit they do not get to keeps it: ${centre(withHold).keep.toFixed(2)}`);
+  // (counted by all the OC there and the biggest unit's risk alone, the second unit made no difference)
+  const old = C.coachPlan(c, { keepAlive: 0 });
+  assert.ok(centre(old).keep < centre(withHold).keep, `by all OC and the biggest unit's risk: ${centre(old).keep.toFixed(2)}`);
 });
 
 test('the coach plays whole games in the arena, and beats a player who never moves and one who only walks', () => {

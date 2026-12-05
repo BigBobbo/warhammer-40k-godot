@@ -1,15 +1,23 @@
 // Runs the Monte Carlo off the UI thread.
 //  - single scenario: a quick pass first so the phone shows a number at once,
 //    then the full run;
-//  - batch (matchup grid): one result per cell, posted as each finishes.
+//  - batch (matchup grid): one result per cell, posted as each finishes;
+//  - coach: the plan of a turn for the table sent (coach.mjs).
 import { simulate, simulateChain } from './engine.mjs';
 import { resolveScenario } from './choose.mjs';
 import { forecast } from './forecast.mjs';
+import { coachPlan, plainPlan } from './coach.mjs';
 
 const QUICK = 3000;
 
 self.onmessage = (ev) => {
   const { id, scenario, trials, batch, chain } = ev.data;
+  if (ev.data.coach) {
+    // the coach's plan of a turn (the Board's live table): a few hundred ms for big armies, so not on the page's thread
+    try { const t0 = performance.now(); const plan = plainPlan(coachPlan(ev.data.coach, ev.data.params ?? {})); self.postMessage({ id, coach: { ...plan, ms: performance.now() - t0 } }); }
+    catch (err) { self.postMessage({ id, coach: { error: String(err?.stack ?? err) } }); }
+    return;
+  }
   if (ev.data.forecast) {
     // game VP forecast: the base plan, then each what-if
     try {

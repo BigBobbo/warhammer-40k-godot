@@ -1,6 +1,8 @@
 // The policies the arena can seat: the app's advice as it was ('v1'), as it is ('v2': coach.mjs), and three
 // yardsticks ('idle': nobody moves; 'rush': everything walks at the nearest objective it does not hold;
 // 'berserk': everything goes for the nearest enemy unit and charges it when it can).
+import { join } from 'path';
+import { pathToFileURL } from 'url';
 import { baselinePolicy } from '../../public/calc/arena.mjs';
 import { objectiveGap, unitGap } from '../../public/calc/nextturn.mjs';
 
@@ -36,6 +38,13 @@ export async function policy(name) {
   if (name === 'v2' || name.startsWith('v2:')) {
     const C = await import('../../public/calc/coach.mjs');
     return C.coachPolicy(name.includes(':') ? JSON.parse(name.slice(3)) : {});
+  }
+  // 'old' / 'old:{...}': the coach of another checkout (ARENA_OLD = its server directory), to play a change against
+  // what was there before - the rest of the game (the lists, the dice, the pair tables) is this checkout's
+  if (name === 'old' || name.startsWith('old:')) {
+    if (!process.env.ARENA_OLD) throw new Error('policy "old": set ARENA_OLD to the server directory of the other checkout');
+    const C = await import(pathToFileURL(join(process.env.ARENA_OLD, 'public', 'calc', 'coach.mjs')).href);
+    return { ...C.coachPolicy(name.includes(':') ? JSON.parse(name.slice(4)) : {}), name };
   }
   throw new Error(`unknown policy ${name}`);
 }

@@ -86,14 +86,15 @@ export function control(st, objs, pieces) {
  * forward as the zone allows, spread over the objectives outside it (the nearest first), bases clear of each other.
  * style: 'forward' (as far forward as the zone goes) | 'back' (the far side of the zone from the enemy: out of the
  * first turn's reach). A little chance in which of the best places a unit takes, so that games differ.
- * units: [{ ..., models }] -> the same units with x, y set, and models turned a quarter where the zone asks for it
+ * units: [{ ..., models }] -> the same units with x, y set, and models turned a quarter where the zone asks for it (rot: 90)
  */
-export function autoDeploy(units, X, table, rnd, { style = 'forward', jitter = 3 } = {}) {
+export function autoDeploy(units, X, table, rnd, { style = 'forward', jitter = 3, taken = [] } = {}) {
   const zone = table.geo.zones[X], pieces = table.geo.pieces ?? [], objs = table.objs;
   const cx = zone.reduce((a, p) => a + p[0], 0) / zone.length, cy = zone.reduce((a, p) => a + p[1], 0) / zone.length;
   const zx0 = Math.max(0, Math.min(...zone.map(p => p[0]))), zx1 = Math.min(W, Math.max(...zone.map(p => p[0]))), zy0 = Math.max(0, Math.min(...zone.map(p => p[1]))), zy1 = Math.min(H, Math.max(...zone.map(p => p[1])));
   const grid = (step, off) => { const g = []; for (let x = zx0 + off; x <= zx1; x += step) for (let y = zy0 + off; y <= zy1; y += step) g.push([x, y]); return g; };
-  const placed = [], out = [];
+  // (taken: bases that are on the table already - [{ x, y, r }] - the Board's "Place the rest")
+  const placed = [...taken], out = [];
   const fits = (models, x, y, clear = true) => {
     for (const q of models) {
       const mx = x + q.dx, my = y + q.dy, r = extent(q.fp);
@@ -114,6 +115,7 @@ export function autoDeploy(units, X, table, rnd, { style = 'forward', jitter = 3
     // the formation as it comes and turned a quarter (a zone can be narrower than a unit is wide); a finer grid, then
     // among its own army's bases, when nothing else fits - every unit is set up
     const shapes = [u.models, rotateFormation(u.models, 90)];
+    const turned = shapes[1];
     let scored = [];
     for (const [step, off, clear] of [[1, 0.5, true], [0.5, 0.25, true], [0.5, 0.25, false]]) {
       for (const models of shapes) for (const [x, y] of grid(step, off)) {
@@ -127,7 +129,7 @@ export function autoDeploy(units, X, table, rnd, { style = 'forward', jitter = 3
     if (!scored.length) continue;
     scored.sort((a, b) => a.s - b.s);
     const pick = scored[Math.min(scored.length - 1, goal?.hold ? 0 : Math.floor(rnd() * Math.max(1, jitter)))];
-    const nu = { ...u, models: pick.models, x: pick.x, y: pick.y };
+    const nu = { ...u, models: pick.models, x: pick.x, y: pick.y, rot: pick.models === turned ? 90 : 0 };
     out.push(nu);
     for (const m of abs(nu)) placed.push(m);
   }

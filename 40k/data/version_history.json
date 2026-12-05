@@ -2,6 +2,23 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.174.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: a Coach beside the live table plans your turn phase by phase, and one tap sets up an army",
+      "changes": [
+        "Play › Table: 🧭 Coach, beside the map on a tablet (under it on a phone). It plans your turn: where every unit moves, what it shoots, what charges and what fights, each with the reason and the odds. It plans again whenever the table changes",
+        "It follows the turn: Move, Shoot, Charge, Fight. Tick a unit off when it has moved, shot, charged or fought and the rest of the turn is planned around what has happened. A unit you move on the map counts as moved",
+        "Tap a row to see that move or target on the map without the page jumping. 🗺 Plan on map draws every move at once. 📍 Move it there puts the unit where the plan says, one unit or all of them in a tap",
+        "⚠ Watch out, on top: objectives you are likely to lose in their turn, units they are likely to destroy, and charges the plan does not count on",
+        "As this leaves the table: who holds every objective and how safely, what the primary mission pays for it, and their best reply to your plan",
+        "Charges show the roll they need, with ✓ Made it / ✗ Failed. Casualties can be recorded from the target's row while you shoot and fight",
+        "In their turn the Coach lists your units in their reach, most at risk first: the chance each is destroyed, or the wounds it stands to lose, and who can reach it. Record your losses there as they happen. Under it: your next turn as the table stands, so you can see what a move of theirs changes",
+        "Deploy: ⚡ Place the rest sets up every unit that is not on the table yet in its deployment zone, as a starting point to drag from",
+        "Better advice: a move 'onto' an objective is measured round the walls a unit cannot pass; a unit that will not survive their turn no longer counts as holding an objective; their reply goes for the units that hold objectives; the plan no longer changes once its own moves are made",
+        "Tested with dice: in simulated games an army following the Coach beat one following the earlier turn-card advice in about 19 games out of 20, and one that charges everything in about 6 out of 10. The simulation leaves out stratagems, reserves and Overwatch, and its players are scripts"
+      ]
+    },
+    {
       "version": "1.173.0",
       "date": "2026-12-02",
       "summary": "Combat Calc: on Play › Table the map keeps one size, and the game is in a bar along the bottom",

@@ -792,6 +792,7 @@ const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack', 'table'];
 function tableHtml() {
   return `${boardView()}<div class="game-dock" id="game-dock">${gameBarHtml({ live: boardLiveStatus() })}</div>`;
 }
+let lastRenderView = null;
 function render() {
   const a = state.armies.A, b = state.armies.B;
   const ready = a && b;
@@ -808,6 +809,9 @@ function render() {
   const tools = Object.entries(TOOLS).map(([v, [icon, label, what]]) => `<button class="tool-btn ${state.view === v ? 'on' : ''} ${lock(v) ? 'locked' : ''}" data-action="view" data-value="${v}" id="tool-${v}" aria-label="${label}: ${what}" title="${label}: ${what}" ${can[v] ?? ready ? lock(v) : 'disabled'}>${icon}<span class="tool-label"> ${label}</span></button>`).join('');
   const toolBar = isTool() && (state.view === 'intel' ? a || b : ready) ? `<div class="tool-bar" id="tool-bar"><span class="grow"><b>${TOOLS[state.view][0]} ${TOOLS[state.view][1]}</b> <span class="muted small">· over ${esc(STEP_LABEL[step])}</span></span>
       <button class="btn" data-action="tool-close" id="tool-close">✕ Back to ${esc(STEP_LABEL[step])}</button></div>` : '';
+  // (the Board's army columns scroll on their own: through a re-draw of the same view they keep their place - the coach's card is in one)
+  const colTops = state.view === lastRenderView ? ['.tri-l', '.tri-r'].map(q => document.querySelector(`#board-tri > ${q}`)?.scrollTop ?? 0) : [0, 0];
+  lastRenderView = state.view;
   app.innerHTML = `
     <header class="top"><div class="wrap">
       <div class="brand">⚔<span class="brand-full"> Combat Calc</span><span class="ver-mini" id="app-version-mini">v${esc(CALC_VERSION)}</span></div>
@@ -819,6 +823,7 @@ function render() {
     <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? tableHtml() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
     <div id="resultbar"></div>
     <div id="sheet"></div>`;
+  ['.tri-l', '.tri-r'].forEach((q, i) => { if (colTops[i] > 0) { const col = document.querySelector(`#board-tri > ${q}`); if (col) col.scrollTop = colTops[i]; } });
   // Intel > By phase: the strip of phases is one row that scrolls sideways; keep the chosen phase in view
   const strip = document.getElementById('phase-strip'), chosen = strip?.querySelector('.chip.on');
   if (chosen) strip.scrollLeft = Math.max(0, chosen.offsetLeft - strip.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2);
@@ -1850,6 +1855,20 @@ function boardDefRuleToggle(spec, phase, id) {
  * against the attack as it is set up (worker batch). With several attackers, also the best one on each unit
  * together (one stratagem per unit, each stratagem once a phase - 15.01).
  * -> Promise<[{ phase, attacker, unit, name, id, label, cp, base, with, combo?: [{ attacker, unit, name, id, cp }] }]> */
+let coachWorker = null, coachReq = 0, coachBusy = false;
+/** The coach's plan for a table (coach.mjs), worked out in a worker: -> Promise<plan (plain data) | { error }>. A newer request drops the one before. */
+function coachRun(c) {
+  if (typeof Worker === 'undefined') return import('./coach.mjs').then(m => m.plainPlan(m.coachPlan(c))).catch(err => ({ error: String(err?.message ?? err) }));
+  if (coachWorker && coachBusy) { coachWorker.terminate(); coachWorker = null; }
+  try { coachWorker ??= new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' }); } catch (err) { return Promise.resolve({ error: String(err?.message ?? err) }); }
+  const id = ++coachReq;
+  coachBusy = true;
+  return new Promise((resolve) => {
+    coachWorker.onmessage = (ev) => { if (ev.data.id !== id) return; coachBusy = false; resolve(ev.data.coach ?? { error: ev.data.error ?? 'no answer' }); };
+    coachWorker.onerror = (ev) => { coachBusy = false; coachWorker = null; resolve({ error: String(ev?.message ?? 'the worker failed') }); };
+    coachWorker.postMessage({ id, coach: c });
+  });
+}
 let hintWorker = null, hintReq = 0, hintBusy = false;
 function hintBatch(items, id) {
   if (hintWorker && hintBusy) { hintWorker.terminate(); hintWorker = null; }
@@ -3439,7 +3458,7 @@ initBoard({
   // the mission set-up is locked while a game is on the tracker
   gameInProgress: () => missionInProgress(), gameRound: () => missionState().game.round, gameScore: () => missionScore(),
   // the Board's live table follows the tracker (round, turn, phase, hands) and reads the unit-vs-unit odds
-  gameNow: () => missionNow(), pairTable: () => pairTable(), pairsComplete: () => pairsComplete(), moveForecasts: (base, variants, opts) => moveForecasts(base, variants, opts), stratOdds: (jobs) => stratOdds(jobs),
+  gameNow: () => missionNow(), pairTable: () => pairTable(), pairsComplete: () => pairsComplete(), moveForecasts: (base, variants, opts) => moveForecasts(base, variants, opts), stratOdds: (jobs) => stratOdds(jobs), coachPlan: (c) => coachRun(c),
   // models left (the game on the tracker): the board draws the models that are left and edits the same record
   groupsLeft: (side, cu, round) => groupsLeft(side, cu, round), lossSteppers: (side, cu, opt) => lossSteppers(side, cu, opt),
   // the board's tablet / phone layout follows its own breakpoint (a portrait tablet is under 900 px wide)

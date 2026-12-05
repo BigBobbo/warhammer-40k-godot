@@ -142,7 +142,8 @@ const wshare = (u) => (u.wFrac != null ? Math.max(0, Math.min(1, u.wFrac)) : sha
  * pair[atkKey][defKey] = { shoot, fight (P destroyed alone), sMu, sSd, fMu, fSd, W } (full-strength units);
  * models lost since scale it: the attacker's damage by its models left, the target's wounds by its models left.
  * opts.pieces: the layout's terrain (who is Hidden / a Lone Operative, and who has a sight line now).
- * -> [{ key, name, points, wounds, focus (P destroyed if everything in reach attacks it), likely (P destroyed
+ * -> [{ key, name, points, wounds, focus (P destroyed if everything in reach attacks it), muAll (the wounds that
+ *       takes off it, on average), likely (P destroyed
  *       when each of their units attacks the target it is worth most against), by: [{ key, name, shoot: { range,
  *       now (in range and in sight without moving) } | null, charge (P), engaged, mu, p, sp / fp ({ mu, v, p }: its
  *       shooting alone / its fighting alone) }] }], most at risk first
@@ -227,6 +228,9 @@ export function turnThreats(mine, theirs, pair, { pieces = null, strictSight = f
     const t = mine[ti];
     row.focus = killChance(row.parts, row.wounds);
     row.likely = killChance(likelyParts.get(row) ?? [], row.wounds);
+    // the wounds it is expected to lose: to everything in reach, and to those that are best spent on it
+    row.muAll = Math.min(row.wounds, row.parts.reduce((a, x) => a + x.mu, 0));
+    row.muLikely = Math.min(row.wounds, (likelyParts.get(row) ?? []).reduce((a, x) => a + x.mu, 0));
     // (08.03) at or below half-strength it takes a battle-shock roll in its next Command phase: the wounds that get it there
     row.ld = t.ld ?? null; row.shockFail = shockFail(t.ld);
     row.isHalf = halfStrength(t);
@@ -306,9 +310,13 @@ export function arrivalSpot(o, r, enemies, pieces, { round = 2, enemyZone = null
  *       maxAdvance (with Advances), maxAll (with everything, reserves included),
  *       verdict: 'theirs' | 'lose' | 'contest' | 'charge' | 'advance' | 'reserves' | 'safe' | 'take' | 'open' }]
  */
-export function objectiveSwing(mine, theirs, objs, pieces, { me = 'A', risk = {}, secured = {}, reserves = [], round = 0, enemyZone = null } = {}) {
+export function objectiveSwing(mine, theirs, objs, pieces, { me = 'A', risk = {}, secured = {}, reserves = [], round = 0, enemyZone = null, held = false } = {}) {
   const lockedBy = new Map(theirs.map(u => [u.key, engagedWith(u, mine)]));
   return objs.map(o => {
+    // (opts.held: also maxHeld - what they could bring if a unit of mine stood on an objective nobody of mine is on: the
+    // charges at a unit on its marker count, units arriving from reserves do not, as they stay 9" from it)
+    const marker = held ? { x: o.x, y: o.y, models: [{ dx: 0, dy: 0, fp: { shape: 'round', r: 0.63 } }] } : null;
+    let heldMore = 0, resOc = 0;
     const holders = mine.filter(u => !u.embarked).map(u => ({ key: u.key, name: u.name, oc: ocAt(u, o, pieces), in: inRange(u, o, pieces), risk: risk[u.key] ?? 0 })).filter(h => h.in).map(({ in: _in, ...h }) => h);
     const myOc = holders.reduce((a, h) => a + h.oc, 0);
     const sec = secured[o.id] ? (secured[o.id] === me ? 'me' : 'them') : null;
@@ -344,12 +352,12 @@ export function objectiveSwing(mine, theirs, objs, pieces, { me = 'A', risk = {}
         maxAll += full;
         movers.push(cp >= ap ? { key: u.key, name: u.name, oc: full, via: fight ? 'fight' : 'charge', need: fight ? 0 : cNeed, p: cp, ...(aNeed ? { advance: aNeed } : {}), ...tag }
           : { key: u.key, name: u.name, oc: full, via: 'advance', need: aNeed, p: ap, ...(cp >= 0.03 ? { charge: cp } : {}), ...tag });
-      }
+      } else if (marker && !onIt.length && !locked && u.melee && !u.noCharge && d <= M + 12 + 2 * CONSOLIDATE && (threatTo(u, marker, { move: M, ranges: [], melee: true }).charge ?? 0) >= 0.03) heldMore += full;
     }
     for (const r of reserves) {
       if (!((r.oc ?? 0) > 0)) continue;
       const at = arrivalSpot(o, r, mine, pieces, { round, enemyZone });
-      if (at) { movers.push({ key: r.key, name: r.name, oc: r.oc, via: 'reserves', need: 0, p: 1, x: at.x, y: at.y, deepStrike: !!r.deepStrike }); maxAll += r.oc; }
+      if (at) { movers.push({ key: r.key, name: r.name, oc: r.oc, via: 'reserves', need: 0, p: 1, x: at.x, y: at.y, deepStrike: !!r.deepStrike }); maxAll += r.oc; resOc += r.oc; }
     }
     const ORDER = { move: 0, fallback: 1, fight: 2, charge: 3, advance: 4, reserves: 5 };
     movers.sort((a, b) => ORDER[a.via] - ORDER[b.via] || a.need - b.need || b.oc - a.oc);
@@ -361,7 +369,8 @@ export function objectiveSwing(mine, theirs, objs, pieces, { me = 'A', risk = {}
       : beats(max) ? (holder === 'me' ? 'lose' : 'take')
         : holder === 'me' ? (max === myOc && max > now && sec !== 'me' ? 'contest' : maxCharge > myOc ? 'charge' : maxAdvance >= myOc && maxAdvance > max && (sec !== 'me' || maxAdvance > myOc) ? 'advance' : maxAll > myOc ? 'reserves' : 'safe')
           : maxAdvance > myOc ? 'advance' : maxAll > myOc ? 'reserves' : 'open';
-    return { id: o.id, label: o.label ?? o.id, cls: o.cls, side: o.side ?? null, x: o.x, y: o.y, host: o.host ?? [], mine: myOc, theirs: now, holder, secured: sec, holders, there, movers, max, maxCharge, maxAdvance, maxAll, verdict, mySide: me };
+    return { id: o.id, label: o.label ?? o.id, cls: o.cls, side: o.side ?? null, x: o.x, y: o.y, host: o.host ?? [], mine: myOc, theirs: now, holder, secured: sec, holders, there, movers, max, maxCharge, maxAdvance, maxAll, verdict, mySide: me,
+      ...(held ? { maxHeld: onIt.length ? maxAll : maxAll - resOc + heldMore } : {}) };
   });
 }
 
