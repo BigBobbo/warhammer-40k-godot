@@ -172,6 +172,7 @@ is validated by the web app's own tests, not by the Godot gate above:
 - `cd server && npm run test:calc` (unit) and `npm run test:e2e:calc`
   (Playwright against the running relay server, with a screenshot of the
   feature's effect).
+- The Terrain Setup app at `/terrain/` (`server/public/terrain/`) is validated by `npm run test:terrain` and `npm run test:e2e:terrain`.
 - Do **not** wait for the Godot checks (windowed scenarios, MCP bridge
   `verify_delivery`, Godot CI jobs) to pass before committing, opening or
   updating a pull request for such a change.
