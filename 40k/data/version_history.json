@@ -10,7 +10,8 @@
         "The models in it are matched to the datasheets on your board by name (the best match for each datasheet is ticked); keep them and they replace the built-in miniatures or stand-in shapes, textures and all",
         "A unit's models take turns through the poses you added, so a squad is not all one pose",
         "Each model stands on its own base, sized to the real base (model files in mm, cm or inches are sized for you); turn it a quarter (↻) if it faces the wrong way, or make it bigger or smaller",
-        "Your models are kept on this device only: never uploaded, not in backups or shared links. Workshop models download from Steam straight to your browser",
+        "Models with parts packed as Unity asset bundles (some Workshop items have them) cannot be drawn here: they are listed but not ticked, so a jetbike captain does not show up as a lance alone",
+      "Your models are kept on this device only: never uploaded, not in backups or shared links. Workshop models download from Steam straight to your browser",
         "They show in live AR too"
       ]
     },
