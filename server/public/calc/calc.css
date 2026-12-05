@@ -725,6 +725,7 @@ div.tri-unit { cursor: default; }
 .coach-answer { font-size: 13.5px; line-height: 1.35; padding: 3px 0; color: var(--text-secondary); }
 .coach-answer b { color: var(--text-primary); font-weight: 650; }
 .coach-answer.tap { cursor: pointer; }
+.coach-ord { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; margin-right: 6px; padding: 0 5px; border-radius: 11px; background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 700; vertical-align: 1px; }
 .coach-cp { color: var(--warn-ink); white-space: normal; }
 .coach-lossrow { padding: 0 4px 6px; }
 .coach-loss { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }

@@ -5661,6 +5661,20 @@ Aggressor Squad (95 points)
     const tok = (tk) => cp.evaluate((k) => { const t = window.__calc.board().tokens.find(x => x.tk === k); return t ? { x: t.x, y: t.y } : null; }, tk);
     const planned = (extra = '') => cp.waitForSelector(`#board-coach[data-state="ready"]${extra}`, { timeout: 120000 });
     const near = (a, b, eps = 0.05) => Math.abs(a - b) <= eps;
+    // (1.176.0) the Shoot section as it stands: every target with the units that shoot it, in the order shown
+    let shotByTwo = 0;
+    const shootOrder = async (c, when) => {
+      const so = await cp.evaluate(() => ({ note: document.getElementById('board-coach-shootorder')?.textContent ?? null,
+        groups: [...document.querySelectorAll('#board-coach .coach-sec[data-sec="shooting"] .coach-group')].map(g => ({ tk: g.dataset.group, rows: [...g.querySelectorAll('.coach-row')].map(r => ({ unit: r.dataset.unit, ord: r.querySelector('.coach-ord')?.dataset.order ?? null, solo: /nothing else in its sights/.test(r.textContent) })) })) }));
+      const byOf = (tk, unit) => c.plan.kills.find(k => k.key === tk)?.by.find(b => b.key === unit);
+      const multi = so.groups.filter(g => g.rows.length > 1);
+      shotByTwo += multi.length;
+      check(`Shoot (${when}): the units that shoot one target stand in the order to shoot it, numbered from 1 - the unit with nothing else in its sights first`,
+        so.groups.every(g => g.rows.every((r, i) => { const b = byOf(g.tk, r.unit); return !!b && r.ord === (g.rows.length > 1 ? String(i + 1) : null) && (i === 0 || byOf(g.tk, g.rows[i - 1].unit).order <= b.order) && (i === 0 || byOf(g.tk, g.rows[i - 1].unit).alt <= b.alt + 1e-9) && r.solo === (g.rows.length > 1 && !(b.alt > 0)); }))
+        && (multi.length ? /in the order given: the unit with nothing else in its sights first/.test(so.note ?? '') : so.note === null),
+        JSON.stringify({ note: (so.note ?? '').slice(0, 60), groups: so.groups.map(g => [g.tk, g.rows.map(r => { const b = byOf(g.tk, r.unit); return [r.unit, r.ord, r.solo, b?.order, b ? +b.alt.toFixed(2) : null]; })]) }).slice(0, 700));
+      return multi;
+    };
     await cp.goto(`${BASE}/calc/`); await cp.waitForSelector('textarea[data-side="A"]');
     await cp.fill('textarea[data-side="A"]', SW_LIST); await cp.tap('button[data-action="parse"][data-side="A"]');
     await cp.fill('textarea[data-side="B"]', ORK_LIST); await cp.tap('button[data-action="parse"][data-side="B"]');
@@ -5770,6 +5784,7 @@ Aggressor Squad (95 points)
       const s0 = shooters4[0];
       const grp = await cp.$$eval('#board-coach .coach-sec[data-sec="shooting"] .coach-group', els => els.map(e => ({ tk: e.dataset.group, rows: [...e.querySelectorAll('.coach-row')].map(r => r.dataset.unit), text: e.querySelector('.coach-target').textContent.replace(/\s+/g, ' ') })));
       check('Shoot: a target at a time with everything that shoots it, the odds it is destroyed and the wounds to expect', grp.length >= 1 && grp.some(g => g.tk === s0.shoot && g.rows.includes(s0.unit)) && grp.every(g => /shooting: \d+% destroyed, about [\d.]+ of its \d+ wounds/.test(g.text)), JSON.stringify(grp).slice(0, 400));
+      await shootOrder(c4, 'round 1, the Shooting phase');
       // a target's casualties from the card
       const lossBtn = cp.locator(`#board-coach .coach-group[data-group="${s0.shoot}"] .coach-loss button[data-delta="-1"]`).first();
       const lost0 = await cp.evaluate(([k]) => { const [s, key] = [k.slice(0, 1), k.slice(2)]; return window.__calc.losses(s, key); }, [s0.shoot]);
@@ -5845,6 +5860,43 @@ Aggressor Squad (95 points)
         && box && box.who === 'me' && box.n === String(ans.length) && box.first && new RegExp(`You can answer with · you have ${g1.cpA} CP`).test(box.lab) && ans.every(a => (/\(2 CP\)/.test(a.text) ? g1.cpA >= 2 : g1.cpA >= 1)), JSON.stringify({ ans, dom, box, cp: g1.cpA }));
       await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
       await cp.screenshot({ path: join(SHOTS, 'calc_175_coach_their_turn_answers.png') });
+      {
+        // (1.176.0) Smokescreen (1 CP): a SMOKE unit of mine set down in the open, in the sights of one of their guns
+        const sk = await cp.evaluate(async () => {
+          const N = await import('/calc/nextturn.mjs'), S = await import('/calc/sight.mjs');
+          const b = window.__calc.board(), c = b.coach.input(), pieces = c.geo?.pieces ?? [];
+          const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+          const onTable = (u) => u.models.every(m => { const r = ext(m.fp), X = u.x + m.dx, Y = u.y + m.dy; return X - r >= 0.5 && Y - r >= 0.5 && X + r <= 43.5 && Y + r <= 59.5; });
+          const dirs = [[0, -1], [1, 0], [-1, 0], [0, 1], [0.7071, -0.7071], [-0.7071, -0.7071], [0.7071, 0.7071], [-0.7071, 0.7071]];
+          for (const sm of c.mine.filter(u => (u.keywords ?? []).some(k => /^SMOKE$/i.test(k))))
+            for (const t of c.theirs.filter(x => Math.max(0, ...(x.ranges ?? [])) >= 18 && !N.engagedWith(x, c.mine).length))
+              for (const d of [12, 11, 13, 10, 14, 9, 15]) for (const [ux, uy] of dirs) {
+                const at = { ...sm, x: t.x + ux * d, y: t.y + uy * d }, gap = N.unitGap(at, t);
+                if (gap < 7 || gap > 14 || !onTable(at)) continue;
+                if (c.theirs.some(o => N.unitGap(at, o) < 4) || c.mine.some(o => o.key !== sm.key && N.unitGap(at, o) < 0.5)) continue;
+                const v = pieces.length ? S.unitSight(t, at, pieces, { range: 24 }) : { attackersSeeing: 1, cover: false };
+                if (!(v.attackersSeeing > 0) || v.cover) continue;
+                const p = b.plan; Object.assign(p.steps[p.cur].tokens[sm.key], { x: at.x, y: at.y });
+                const now = window.__calc.board().tokens.find(x => x.tk === sm.key);
+                return { unit: sm.key, gun: t.key, x: at.x, y: at.y, gap, set: !!now && Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6 };
+              }
+          return null;
+        });
+        if (sk?.set) {
+          // (the page again, as after any tap: the card is hidden and shown)
+          await cp.tap('#board-coach button[data-action="board-coach-toggle"]'); await cp.tap('#board-coach button[data-action="board-coach-toggle"]');
+          await cp.waitForFunction(() => { const b = window.__calc.board(); return b.coach.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready'; }, null, { timeout: 120000 });
+          const ans2 = await cp.evaluate(() => (window.__calc.board().next.res.answers ?? []).map(a => ({ kind: a.kind, text: a.text, unit: a.unit ?? null, by: a.by ?? null })));
+          const dom2 = await cp.$$eval('#board-coach-answers .coach-answer', els => els.map(e => ({ kind: e.dataset.answer, text: e.textContent.replace(/\s+/g, ' ').trim(), head: e.querySelector('b')?.textContent ?? '' })));
+          const sm = ans2.find(a => a.kind === 'smokescreen'), ord = { overwatch: 0, 'rapid-ingress': 1, smokescreen: 2, heroic: 3, counteroffensive: 4 };
+          check('their turn: Smokescreen (1 CP) is offered for a SMOKE unit of mine in the open in their sights (their shots at it hit one worse), and my answers stand in the order they are played',
+            !!sm && /^Smokescreen \(1 CP\): .+ gets the benefit of cover against their shooting this phase \(.+ hits? it one worse\)$/.test(sm.text) && Array.isArray(sm.by) && sm.by.length >= 1
+            && dom2.length === ans2.length && dom2.every((d, i) => d.kind === ans2[i].kind && d.text === ans2[i].text.replace(': ', ' ')) && dom2.find(d => d.kind === 'smokescreen')?.head === 'Smokescreen (1 CP)'
+            && ans2.every((a, i) => i === 0 || ord[ans2[i - 1].kind] <= ord[a.kind]), JSON.stringify({ sk, ans2, dom2 }).slice(0, 900));
+          await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
+          await cp.screenshot({ path: join(SHOTS, 'calc_176_coach_smokescreen.png') });
+        } else check('Smokescreen: a SMOKE unit of mine and a spot in the open in the sights of one of their guns', false, JSON.stringify(sk));
+      }
       // a unit of mine brought to half strength in their turn (its models stepped down on its row) ...
       const mineNow = await cp.evaluate(() => window.__calc.board().coach.input().mine.map(u => ({ key: u.key, left: u.left, total: u.total, ld: u.ld })));
       const shown = await cp.$$eval('#board-coach .coach-sec[data-sec="theirs"] .coach-reach', els => els.map(e => e.dataset.tk));
@@ -5874,7 +5926,7 @@ Aggressor Squad (95 points)
         await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
         await cp.screenshot({ path: join(SHOTS, 'calc_175_coach_battle_shock.png') });
         // what they can answer my plan with stands with the phase of mine it is played in
-        const want = ['movement', 'charge', 'fight'].map(w => ({ when: w, rows: (c8.plan.answers ?? []).filter(a => a.when === w) })).filter(x => x.rows.length);
+        const want = ['movement', 'shooting', 'charge', 'fight'].map(w => ({ when: w, rows: (c8.plan.answers ?? []).filter(a => a.when === w) })).filter(x => x.rows.length);
         const got = await cp.$$eval('#board-coach .coach-answers[data-who="them"]', els => els.map(e => ({ when: e.dataset.when, sec: e.closest('.coach-sec')?.dataset.sec ?? null, lab: e.querySelector('.coach-lab').textContent, rows: [...e.querySelectorAll('.coach-answer')].map(r => ({ kind: r.dataset.answer, text: r.textContent.replace(/\s+/g, ' ').trim() })) })));
         check('my turn: what they can answer with (Fire Overwatch, Heroic Intervention, Counteroffensive, by their CP) stands in the phase it is played in',
           want.length >= 1 && got.length === want.length && want.every((w, i) => got[i].when === w.when && got[i].sec === w.when && got[i].rows.length === w.rows.length && w.rows.every((a, j) => got[i].rows[j].kind === a.kind && got[i].rows[j].text === a.text.replace(': ', ' ')))
@@ -5889,6 +5941,64 @@ Aggressor Squad (95 points)
         if (unsure.length) await intoView(cp.locator(`#board-coach .coach-sec[data-sec="charge"] .coach-row[data-unit="${unsure[0].unit}"]`));
         await cp.screenshot({ path: join(SHOTS, 'calc_175_coach_stratagems.png') });
         await cp.locator('#board-army-A').screenshot({ path: join(SHOTS, 'calc_175_coach_stratagems_column.png') });
+        {
+          // (1.176.0) the order of my fights: units that charged first, then where striking first saves most (12.04)
+          const fo = await cp.evaluate(() => { const n = document.getElementById('board-coach-fightorder'); return { note: n?.textContent ?? null, first: n?.dataset.first ?? null, ch: Number(n?.dataset.chargers ?? -1), on: Number(n?.dataset.ongoing ?? -1),
+            rows: [...document.querySelectorAll('#board-coach .coach-sec[data-sec="fight"] .coach-row')].map(r => ({ unit: r.dataset.unit, ord: r.querySelector('.coach-ord')?.dataset.order ?? null })) }; });
+          const wantF = c8.plan.moves.filter(m => m.fight?.order != null).sort((a, b) => a.fight.order - b.fight.order);
+          const co = (c8.plan.answers ?? []).find(a => a.kind === 'counteroffensive');
+          check('Fight: my fights are numbered in the order to fight them (units that charged first, then where striking first saves most), with who picks when (12.04)',
+            wantF.length >= 2 && fo.rows.map(r => r.unit).join() === wantF.map(m => m.unit).join() && fo.rows.every((r, i) => r.ord === String(i + 1)) && fo.first === wantF[0].unit && c8.plan.fightFirst === wantF[0].unit
+            && fo.ch === wantF.filter(m => m.fight.first).length && fo.on === wantF.filter(m => !m.fight.first).length && /^Fight in this order: /.test(fo.note ?? '') && (fo.ch > 0 ? /your units that charged/.test(fo.note) : /you pick first/.test(fo.note))
+            && wantF.every((m, i) => i === 0 || (wantF[i - 1].fight.first ? 1 : 0) >= (m.fight.first ? 1 : 0)) && wantF.every((m, i) => i === 0 || wantF[i - 1].fight.first !== m.fight.first || wantF[i - 1].fight.gain >= m.fight.gain - 1e-9)
+            && (!co || (co.unit === wantF[0].unit && /Fight first with /.test(co.text))), JSON.stringify({ fo, want: wantF.map(m => [m.unit, m.fight.order, m.fight.first, +m.fight.gain.toFixed(2)]), co }));
+          await cp.evaluate(() => document.querySelector('#board-coach .coach-sec[data-sec="fight"]').scrollIntoView({ block: 'start' }));
+          await cp.screenshot({ path: join(SHOTS, 'calc_176_coach_fight_order.png') });
+        }
+        {
+          // (1.176.0) the order to shoot in, in the plan of round 2 (more is in range than in round 1)
+          const multi = await shootOrder(c8, 'round 2, the plan of the turn');
+          check('Shoot: in round 1 or 2 a target was shot by two units or more (so the numbering was on the page)', shotByTwo >= 1, `${shotByTwo} such targets`);
+          if (multi.length) { await intoView(cp.locator(`#board-coach .coach-sec[data-sec="shooting"] .coach-group[data-group="${multi[0].tk}"]`)); await cp.screenshot({ path: join(SHOTS, 'calc_176_coach_shoot_order.png') }); }
+        }
+        {
+          // (1.176.0) Explosives (1 CP), my Shooting phase: a unit of theirs set down about 5" from an EXPLOSIVES / GRENADES unit of mine
+          // (in the open, in its sight, engaged with nothing), and that unit of mine told to stay where it is
+          const ex = await cp.evaluate(async () => {
+            const N = await import('/calc/nextturn.mjs'), S = await import('/calc/sight.mjs');
+            const b = window.__calc.board(), c = b.coach.input(), pieces = c.geo?.pieces ?? [];
+            const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+            const onTable = (u) => u.models.every(m => { const r = ext(m.fp), X = u.x + m.dx, Y = u.y + m.dy; return X - r >= 0.5 && Y - r >= 0.5 && X + r <= 43.5 && Y + r <= 59.5; });
+            for (const g of c.mine.filter(u => (u.keywords ?? []).some(k => /^(EXPLOSIVES|GRENADES)$/i.test(k)) && !N.engagedWith(u, c.theirs).length))
+              for (const t of c.theirs.filter(x => !N.engagedWith(x, c.mine).length))
+                for (let d = 4; d <= 14; d += 0.25) for (const [ux, uy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
+                  const at = { ...t, x: g.x + ux * d, y: g.y + uy * d }, gap = N.unitGap(g, at);
+                  if (gap < 4.5 || gap > 6 || !onTable(at)) continue;
+                  if (c.mine.some(o => o.key !== g.key && N.unitGap(at, o) < 2.6) || c.theirs.some(o => o.key !== t.key && N.unitGap(at, o) < 0.5)) continue;
+                  if (pieces.length && !(S.unitSight(g, at, pieces, { range: 8 }).attackersSeeing > 0)) continue;
+                  const p = b.plan; Object.assign(p.steps[p.cur].tokens[t.key], { x: at.x, y: at.y });
+                  const now = window.__calc.board().tokens.find(x => x.tk === t.key);
+                  return { g: g.key, t: t.key, x: at.x, y: at.y, gap, set: !!now && Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6 };
+                }
+            return null;
+          });
+          if (ex?.set) {
+            await cp.locator(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${ex.g}"] .coach-tick`).tap();
+            await cp.waitForFunction((k) => { const c = window.__calc.board().coach; return c.fresh && c.done?.moved?.[k] != null && document.querySelector('#board-coach')?.dataset.state === 'ready'; }, ex.g, { timeout: 120000 });
+            const c9 = await coach(), tr = c9.plan.tricks ?? [];
+            const far = tr.length ? await cp.evaluate(async ([u, on]) => { const N = await import('/calc/nextturn.mjs'); const c = window.__calc.board().coach, i = c.input(), m = c.plan.moves.find(x => x.unit === u), a = i.mine.find(x => x.key === u), t = i.theirs.find(x => x.key === on);
+              return { gap: N.unitGap({ ...a, x: m.mx ?? m.x, y: m.my ?? m.y }, t), adv: !!m.adv, engaged: N.engagedWith(t, i.mine).length }; }, [tr[0].unit, tr[0].on]) : null;
+            const dom = await cp.evaluate(() => { const e = document.querySelector('#board-coach .coach-answers[data-who="mine"]'); return e ? { when: e.dataset.when, sec: e.closest('.coach-sec')?.dataset.sec ?? null, lab: e.querySelector('.coach-lab').textContent, rows: [...e.querySelectorAll('.coach-answer')].map(r => ({ kind: r.dataset.answer, head: r.querySelector('b')?.textContent ?? '', text: r.textContent.replace(/\s+/g, ' ').trim() })) } : null; });
+            const cpNow = await cp.evaluate(() => window.__calc.mission().game.A.cp);
+            check('Shoot: Explosives (1 CP) is offered when a unit of mine that carries them ends its move within 8" of an unengaged unit of theirs it can see - six dice, a mortal wound on each 4+, with what that does to the target',
+              tr.length === 1 && tr[0].kind === 'explosives' && tr[0].when === 'shooting' && tr[0].cp === 1 && cpNow >= 1 && !!far && far.gap <= 8 + 1e-6 && !far.adv && far.engaged === 0
+              && /^Explosives \(1 CP\): .+ on .+, within 8" - six dice, a mortal wound on each 4\+ \((3 of its \d+ wounds on average(, destroys it \d+% of the time)?|it has \d wounds? left: destroyed \d+% of the time)\)$/.test(tr[0].text)
+              && !!dom && dom.when === 'shooting' && dom.sec === 'shooting' && dom.rows.length === 1 && dom.rows[0].kind === 'explosives' && dom.rows[0].head === 'Explosives (1 CP)' && dom.rows[0].text === tr[0].text.replace(': ', ' ')
+              && new RegExp(`^Worth a command point · you have ${cpNow} CP`).test(dom.lab), JSON.stringify({ ex, tr, far, dom, cpNow }).slice(0, 900));
+            await cp.evaluate(() => document.querySelector('#board-coach .coach-answers[data-who="mine"]')?.scrollIntoView({ block: 'center' }));
+            await cp.screenshot({ path: join(SHOTS, 'calc_176_coach_explosives.png') });
+          } else check('Explosives: a unit of mine with EXPLOSIVES / GRENADES and a free spot 5" from it for a unit of theirs', false, JSON.stringify(ex));
+        }
       } else check('their turn: a unit of mine of two models or more is in their reach (to bring to half strength)', false, JSON.stringify({ shown, mineNow }));
     }
     // hide / show

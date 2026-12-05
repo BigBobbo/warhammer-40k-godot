@@ -366,3 +366,102 @@ test('the coach plays whole games in the arena, and beats a player who never mov
   assert.equal(wins, 4, 'against a player who never moves');
   assert.ok(margin > 0, `against the old advice with the same army: ${margin} VP over 4 games`);
 });
+
+test('the order of my fights (12.04): units that charged first, then the fight where striking first saves most', () => {
+  // gain = the share of its target it removes x the share of it the target would remove x (what it is worth + what the target is worth)
+  const rows = [
+    { key: 'slow', target: 't1', first: false, frac: 1, back: 0.9, loss: 6, worth: 4 },     // 9: both hit hard
+    { key: 'safe', target: 't2', first: false, frac: 1, back: 0, loss: 6, worth: 9 },       // 0: nothing strikes back at it
+    { key: 'weak', target: 't3', first: false, frac: 0.1, back: 0.9, loss: 6, worth: 4 },   // 0.9: it takes little off what strikes back
+    { key: 'charger', target: 't4', first: true, frac: 0.2, back: 0.1, loss: 2, worth: 2 }, // 0.08, but it charged
+  ];
+  const out = C.fightOrder(rows);
+  assert.deepEqual(out.map(r => r.key), ['charger', 'slow', 'weak', 'safe']);
+  assert.deepEqual(out.map(r => r.order), [1, 2, 3, 4]);
+  assert.ok(Math.abs(out[1].gain - 9) < 1e-9 && out[3].gain === 0);
+  // equal gains keep the order they came in
+  assert.deepEqual(C.fightOrder([{ key: 'a', frac: 0.5, back: 0.5, loss: 1, worth: 1 }, { key: 'b', frac: 0.5, back: 0.5, loss: 1, worth: 1 }]).map(r => r.key), ['a', 'b']);
+  assert.deepEqual(C.fightOrder([]), []);
+});
+
+test('a plan with two fights on the table says which to fight first, and the Counteroffensive line names that unit', () => {
+  // two fights that are on already: A:1 against a unit that hits back hard, A:2 against one that does not
+  const A = [unit('A:1', 12, 20, 5, { ranges: [], points: 150 }), unit('A:2', 32, 20, 5, { ranges: [], points: 150 })];
+  const Bs = [unit('B:1', 12, 23.2, 5, { ranges: [], points: 150 }), unit('B:2', 32, 23.2, 5, { ranges: [], points: 150 })];
+  const odds = (a, d) => (a.key[0] === 'A' ? [0, 4] : a.key === 'B:1' ? [0, 4] : [0, 0.5]);
+  const plan = C.coachPlan(ctx(A, Bs, { pair: pairOf(A, Bs, odds), phase: 'fight' }));
+  const m = of(plan);
+  assert.equal(m['A:1'].kind, 'fight'); assert.equal(m['A:2'].kind, 'fight');
+  assert.equal(m['A:1'].fight.order, 1, 'the fight where the other side hits back hardest is fought first');
+  assert.equal(m['A:2'].fight.order, 2);
+  assert.ok(m['A:1'].fight.gain > m['A:2'].fight.gain);
+  assert.equal(plan.fightFirst, 'A:1');
+  assert.match(plan.answers.find(a => a.kind === 'counteroffensive').text, /Fight first with A:1$/);
+  // a unit that has fought is out of the order
+  const after = C.coachPlan(ctx(A, Bs, { pair: pairOf(A, Bs, odds), phase: 'fight', done: { fought: { 'A:1': true } } }));
+  assert.equal(of(after)['A:1'].fight, null); assert.equal(of(after)['A:2'].fight.order, 1); assert.equal(after.fightFirst, null);
+  // no order is given when the parameter is off
+  assert.equal(of(C.coachPlan(ctx(A, Bs, { pair: pairOf(A, Bs, odds), phase: 'fight' }), { fightOrder: 0 }))['A:1'].fight.order, undefined);
+});
+
+test('the order to shoot a target in: the unit with nothing else in its sights first', () => {
+  // T1 takes both units to destroy; A:far reaches only T1, A:near could also shoot T2
+  const T1 = unit('B:t1', 22, 30, 10, { points: 300, ranges: [] }), T2 = unit('B:t2', 22, 50, 5, { points: 60, ranges: [] });
+  const A = [unit('A:near', 30, 36, 5, { ranges: [24] }), unit('A:far', 22, 9, 5, { ranges: [24] })];
+  const pair = pairOf(A, [T1, T2], (a) => (a.key[0] === 'A' ? [5, 1] : [0, 1]));
+  const { kills, targets } = C.coachTargets(ctx(A.map(u => ({ ...u, moveLeft: 0, noCharge: true })), [T1, T2], { pair }));
+  assert.equal(targets.get('A:near'), 'B:t1'); assert.equal(targets.get('A:far'), 'B:t1');
+  const by = Object.fromEntries(kills.find(k => k.key === 'B:t1').by.map(b => [b.key, b]));
+  assert.equal(by['A:far'].alt, 0, 'only T1 is in its range'); assert.equal(by['A:far'].altKey, null);
+  assert.equal(by['A:near'].altKey, 'B:t2'); assert.ok(by['A:near'].alt > 0);
+  assert.deepEqual([by['A:far'].order, by['A:near'].order], [1, 2], 'the unit that could shoot something else shoots last');
+});
+
+test('my own stratagem worth a command point: Explosives on an unengaged unit within 8" of a GRENADES unit that has not Advanced', () => {
+  // six D6, a mortal wound on each 4+: at least k of them
+  assert.deepEqual([0, 1, 2, 3, 6, 7].map(k => N.explosivesAtLeast(k)), [1, 63 / 64, 57 / 64, 42 / 64, 1 / 64, 0]);
+  const g = unit('A:g', 22, 21, 5, { keywords: ['Infantry', 'Grenades'] }), t = unit('B:t', 22, 30, 2, { ranges: [], points: 120 });
+  const pair = pairOf([g], [t], (a) => (a.key[0] === 'A' ? [1, 1] : [0, 1]));
+  const plan = C.coachPlan(ctx([g], [t], { pair }));
+  assert.ok(!plan.moves[0].adv, plan.moves[0].kind);
+  assert.deepEqual(plan.tricks.map(x => [x.kind, x.when, x.cp, x.unit, x.on]), [['explosives', 'shooting', 1, 'A:g', 'B:t']]);
+  // two wounds left: destroyed when two of the six dice come up 4+ (57 in 64)
+  assert.ok(Math.abs(plan.tricks[0].p - 57 / 64) < 1e-9); assert.equal(plan.tricks[0].wounds, 2);
+  assert.equal(plan.tricks[0].text, 'Explosives (1 CP): A:g on B:t, within 8" - six dice, a mortal wound on each 4+ (it has 2 wounds left: destroyed 89% of the time)');
+  // a big unit: three mortal wounds on average, and how often that is all of it only when it can be
+  const big = unit('B:t', 22, 30, 10, { ranges: [], points: 120 });
+  assert.match(C.coachPlan(ctx([g], [big], { pair: pairOf([g], [big], (a) => (a.key[0] === 'A' ? [1, 1] : [0, 1])) })).tricks[0].text, /\(3 of its 10 wounds on average\)$/);
+  const six = unit('B:t', 22, 30, 6, { ranges: [], points: 120 });
+  assert.match(C.coachPlan(ctx([g], [six], { pair: pairOf([g], [six], (a) => (a.key[0] === 'A' ? [1, 1] : [0, 1])) })).tricks[0].text, /\(3 of its 6 wounds on average\)$/, '1 in 64: not worth a line');
+  const four = unit('B:t', 22, 30, 4, { ranges: [], points: 120 });
+  assert.match(C.coachPlan(ctx([g], [four], { pair: pairOf([g], [four], (a) => (a.key[0] === 'A' ? [1, 1] : [0, 1])) })).tricks[0].text, /\(3 of its 4 wounds on average, destroys it 34% of the time\)$/);
+  assert.deepEqual(C.plainPlan(plan).tricks.map(x => x.kind), ['explosives'], 'the plan that crosses to the page carries it');
+  // by my CP (not known = any); without the keyword; with the target more than 8" from where the move ends
+  assert.deepEqual(C.coachPlan(ctx([g], [t], { pair, cp: { me: 0 } })).tricks, []);
+  assert.deepEqual(C.coachPlan(ctx([g], [t], { pair, cp: { me: 1 } })).tricks.map(x => x.kind), ['explosives']);
+  assert.deepEqual(C.coachPlan(ctx([{ ...g, keywords: ['Infantry'] }], [t], { pair })).tricks, []);
+  const far = C.coachPlan(ctx([{ ...g, moveLeft: 0, y: 12 }], [t], { pair, phase: 'shooting' }));
+  assert.deepEqual(far.tricks, [], JSON.stringify(far.moves.map(m => [m.kind, m.x, m.y])));
+  // an enemy unit that is engaged cannot be picked; a unit that has shot or Advanced cannot throw; after the Shooting phase it is gone
+  const m = unit('A:m', 22, 32.4, 5, { ranges: [] }), pair2 = pairOf([g, m], [t], (a) => (a.key[0] === 'A' ? [1, 1] : [0, 1]));
+  assert.ok(N.engagedWith(t, [m]).length, 'A:m stands in engagement range of B:t');
+  assert.deepEqual(C.coachPlan(ctx([g, m], [t], { pair: pair2 })).tricks, []);
+  assert.deepEqual(C.coachPlan(ctx([g], [t], { pair, phase: 'shooting', done: { moved: { 'A:g': 0 }, shot: { 'A:g': 1 } } })).tricks, []);
+  assert.deepEqual(C.coachPlan(ctx([g], [t], { pair, phase: 'shooting', done: { moved: { 'A:g': 9 } } })).tricks, [], 'it went 9" with Move 6: an Advance');
+  assert.deepEqual(C.coachPlan(ctx([g], [t], { pair, phase: 'shooting', done: { moved: { 'A:g': 3 } } })).tricks.map(x => x.kind), ['explosives']);
+  assert.deepEqual(C.coachPlan(ctx([g], [t], { pair, phase: 'charge' })).tricks, []);
+});
+
+test('Smokescreen (1 CP) is named when I mean to shoot a SMOKE unit of theirs, by their CP and only up to my Shooting phase', () => {
+  const A = [unit('A:gun', 22, 14, 5, { melee: false, moveLeft: 0 })], tank = unit('B:tank', 22, 30, 1, { ranges: [], keywords: ['Vehicle', 'Smoke'], points: 150 });
+  const pair = pairOf(A, [tank], (a) => (a.key[0] === 'A' ? [1, 0] : [0, 1]));
+  const plan = C.coachPlan(ctx(A, [tank], { pair, phase: 'shooting', done: { moved: { 'A:gun': 0 } } }));
+  assert.equal(plan.targets.get('A:gun'), 'B:tank');
+  const sm = plan.answers.find(a => a.kind === 'smokescreen');
+  assert.ok(sm, JSON.stringify(plan.answers.map(a => a.kind)));
+  assert.deepEqual([sm.when, sm.cp, sm.by], ['shooting', 1, 'B:tank']);
+  assert.equal(sm.text, 'Smokescreen (1 CP): B:tank gets the benefit of cover this phase: your shots at it hit one worse');
+  assert.ok(!C.coachPlan(ctx(A, [tank], { pair, phase: 'shooting', cp: { them: 0 } })).answers.some(a => a.kind === 'smokescreen'));
+  assert.ok(!C.coachPlan(ctx(A, [{ ...tank, keywords: ['Vehicle'] }], { pair, phase: 'shooting' })).answers.some(a => a.kind === 'smokescreen'));
+  assert.ok(!C.coachPlan(ctx(A, [tank], { pair, phase: 'charge' })).answers.some(a => a.kind === 'smokescreen'));
+});

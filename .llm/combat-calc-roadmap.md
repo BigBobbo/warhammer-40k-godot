@@ -601,7 +601,24 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
   failed charge's OC where the move ended (`failOc: 0`) 60.9%; the new coach against the one of 1.174.0: 48.7%
   of 300. None of it outside the noise (about 4 points): the two options are kept because they describe the
   rules, not because they win more. Against v1: 91.9% of 80. Four other pairings against berserk: 57.5% of 200.
+- 1.176.0, the order of things. Fights: `coach.fightOrder(rows)` puts my fights in order - units that charged
+  first (they have Fights First, 12.04), then by what striking first saves: the share of the target my blow
+  removes x the share of my unit its blow back removes x (what my unit is worth + what theirs is worth). The
+  card numbers the Fight rows and says who picks when (with chargers of mine the other player picks first among
+  the fights that were on already; with none I do). The Counteroffensive line names the unit to fight first
+  (`plan.fightFirst`). The arena fights the active player's units in the order its policy gives
+  (`move.fight.order`). Shooting: each shooter of a target carries `alt` (the value of the best other target
+  in its sights now) and `order` (least `alt` first), and the rows of a target are numbered.
+- 1.176.0, more stratagems. `plan.tricks` holds my own stratagems worth a look: Explosives in my Shooting phase
+  (an unengaged EXPLOSIVES / GRENADES unit that has not Advanced or shot, an unengaged unit of theirs within 8"
+  of where its move ends and in its sight; six dice, 4+; the line gives 3 wounds on average or the chance the
+  target is destroyed). Smokescreen: in their turn for a SMOKE unit of mine shot in the open (nextTurn's
+  `answers`, now in the order they are played), in my turn as their answer when I mean to shoot a SMOKE unit.
+  Not done: Crushing Impact (the coach's input has no Toughness for a unit).
+- Browser tests of 1.176.0 set a unit down next to another through the test hook (`board().plan` tokens) to
+  bring about the 8" of Explosives and a SMOKE unit in the open; `board().next.fresh` is "the table was
+  confirmed as current", not "computed" - wait for `coach.fresh` and `#board-coach[data-state=ready]`.
 - Still open: deployment advice (the arena deploys forward for both players); a plan tried with dice on the
-  card ("how often does this turn go well"); Explosives and Crushing Impact as prompts of my own turn; a
+  card ("how often does this turn go well"); Crushing Impact as a prompt of my own turn (needs Toughness); a
   landscape map for a tablet held sideways (the board is drawn 44 wide by 60 tall, so the map is height-bound
   there).

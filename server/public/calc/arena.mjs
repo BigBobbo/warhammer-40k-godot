@@ -291,6 +291,7 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       if (!u) continue;
       const f = flags.get(u.key), M = u.move ?? 6;
       if (m.action || m.act) f.action = true;
+      if (m.fight?.order != null) f.fightRank = m.fight.order;
       const fx = u.x, fy = u.y;
       const line = Math.hypot((m.x ?? fx) - fx, (m.y ?? fy) - fy);
       if (m.kind === 'charge' && m.target) {
@@ -394,7 +395,9 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       rec.fights.push({ unit: a.key, name: a.name, side: Z, target: best.t.key, tname: best.t.name, dmg, dead: best.t.w <= 0 });
       if (best.t.w <= 0) kill(Z, best.t, Z === X ? rec : recY);
     };
-    for (const u of chargers) fightOne(u, X);
+    // (the order a policy gives its fights - move.fight.order - is followed; without one: its chargers as they come, then by points)
+    const rankOf = (u) => flags.get(u.key)?.fightRank ?? 99;
+    for (const u of [...chargers].sort((a, b) => rankOf(a) - rankOf(b))) fightOne(u, X);
     // (12.04) the remaining combats start with the player who could not pick a Fights First unit when none was left: the
     // other player once my chargers have fought, the player whose turn it is when nobody charged
     const turnOrder = chargers.length ? [Y, X] : [X, Y];
@@ -403,7 +406,7 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       for (const Z of turnOrder) {
         const el = st[Z].filter(u => !fought.has(u.key) && u.melee && engagedWith(u, st[other(Z)]).length);
         if (!el.length) continue;
-        fightOne(el.sort((a, b) => (b.points ?? 0) - (a.points ?? 0))[0], Z); any = true;
+        fightOne(el.sort((a, b) => (Z === X ? rankOf(a) - rankOf(b) : 0) || (b.points ?? 0) - (a.points ?? 0))[0], Z); any = true;
       }
       if (!any) break;
     }

@@ -54,6 +54,10 @@ export const ARRIVE_GAP = 8;
 export const OVERWATCH_RANGE = 24;
 /** 15.11 Heroic Intervention: an unengaged unit within this range of an enemy unit. */
 export const HEROIC_RANGE = 12;
+/** Explosives (core stratagem): one unengaged enemy unit within this range of, and visible to, an EXPLOSIVES / GRENADES model. */
+export const EXPLOSIVES_RANGE = 8;
+/** Explosives: six D6, a mortal wound on each 4+. P(at least k of the six). */
+export const explosivesAtLeast = (k) => { if (k <= 0) return 1; if (k > 6) return 0; const C = [1, 6, 15, 20, 15, 6, 1]; let n = 0; for (let i = k; i <= 6; i++) n += C[i]; return n / 64; };
 /** 12.08 consolidation, Objective mode: a unit within this range of an objective ends within range of it. */
 export const CONSOLIDATE = 3;
 /** Snap shooting hits on a 6 only: about this share of a unit's usual shooting (a 3+ to hit; 0.33 for a 4+). */
@@ -629,6 +633,15 @@ export function nextTurn(c) {
       if (el.length) { answers.push({ kind: 'heroic', cp: 1, unit: el[0].key, on: ch.key, text: `Heroic Intervention (1 CP): ${sn(el[0].name)} charges ${sn(ch.name)} once it has charged ${sn(t.name)}` }); break; }
     }
     if (arrive && (c.reserves?.mine ?? []).length) answers.push({ kind: 'rapid-ingress', cp: 1, text: `Rapid Ingress (1 CP): ${names((c.reserves.mine).map(r => sn(r.name)))} can arrive at the end of their Movement phase, more than 8" from their units` });
+    // Smokescreen, at the start of their Shooting phase: a SMOKE unit of mine in their sights gets the benefit of cover (13.08:
+    // the Ballistic Skill of what shoots it is one worse) - the one their shooting costs most
+    // (a unit that has the benefit of cover already gains nothing: the guns counted are those that shoot it in the open)
+    const guns = (t) => t.by.filter(b => b.shoot && !b.shoot.cover);
+    const smoke = threats.filter(t => guns(t).length && (c.mine.find(u => u.key === t.key)?.keywords ?? []).some(k => /^SMOKE$/i.test(k))).sort((a, b) => b.likely - a.likely || (b.wounds ?? 0) - (a.wounds ?? 0))[0];
+    if (smoke) answers.push({ kind: 'smokescreen', cp: 1, unit: smoke.key, by: guns(smoke).map(b => b.key), text: `Smokescreen (1 CP): ${sn(smoke.name)} gets the benefit of cover against their shooting this phase (${names(guns(smoke).map(b => sn(b.name)))} hit${guns(smoke).length === 1 ? 's' : ''} it one worse)` });
+    // (in the order they are played: the end of their Movement phase, the start of their Shooting phase, the end of their Charge phase)
+    const when = { overwatch: 0, 'rapid-ingress': 1, smokescreen: 2, heroic: 3 };
+    answers.sort((a, b) => when[a.kind] - when[b.kind]);
   }
   if (can(2) && threats.some(t => t.by.some(b => b.charge >= 0.3 || b.engaged))) answers.push({ kind: 'counteroffensive', cp: 2, text: 'Counteroffensive (2 CP): a unit of yours that can fight does so straight after their first' });
   return { threats, swing, cards, answers, theirRound, vpAtStake: cards.filter(x => x.verdict === 'yes').reduce((a, x) => a + x.vp, 0) };

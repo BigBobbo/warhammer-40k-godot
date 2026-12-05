@@ -2,6 +2,20 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.176.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Coach puts your fights and your shooting in order, and names Explosives and Smokescreen when they matter",
+      "changes": [
+        "Coach, Fight: your fights are numbered in the order to fight them - the units that charged first, then the fight where striking first saves you most - with a line on who picks when (core rules 12.04: when you have charged, the other player picks first among the fights that were on already)",
+        "The Counteroffensive warning names the unit to fight with first",
+        "Coach, Shoot: the units that shoot one target are numbered in the order to shoot - the unit with nothing else in its sights first, so that when the target falls early the others are free for another",
+        "Explosives (1 CP) is offered in your Shooting phase when a unit of yours that carries them ends its move within 8\" of an unengaged unit of theirs it can see: six dice, a mortal wound on each 4+, and how often that destroys it",
+        "Smokescreen (1 CP): in their turn it is offered for a SMOKE unit of yours that they can shoot in the open; in your turn you are warned when a unit you mean to shoot can use it",
+        "Their turn: what you can answer with stands in the order it is played - Fire Overwatch, Rapid Ingress, Smokescreen, Heroic Intervention, Counteroffensive",
+        "'How the coach decides' says how the fight order of the core rules is read and what is still not counted"
+      ]
+    },
+    {
       "version": "1.175.0",
       "date": "2026-12-04",
       "summary": "Combat Calc: the Coach knows the stratagems - theirs against your plan, yours in their turn, and what a Command Re-roll is worth",

@@ -176,6 +176,17 @@ test('a fight that was on already (12.04): with no charger the player whose turn
   assert.ok(f.indexOf('B:1') >= 0 && !f.includes('A:1'), `then their unit in the old fight strikes before mine there: ${f.join(', ')}`);
 });
 
+test('the fights of the player whose turn it is follow the order its policy gives (move.fight.order); without one, the dearest unit first', () => {
+  // two fights that are on already; nobody charges, so A picks first
+  const A = [{ ...unit('A:1'), x: 10, y: 28, points: 200 }, { ...unit('A:2'), x: 30, y: 28, points: 100 }], Bs = [{ ...unit('B:1'), x: 10, y: 30.6 }, { ...unit('B:2'), x: 30, y: 30.6 }];
+  const pol = (order) => ({ name: 'p', plan: () => A.map(u => ({ unit: u.key, kind: 'fight', x: u.x, y: u.y, dist: 0, ...(order ? { fight: { order: order[u.key] } } : {}) })), targets: () => null });
+  const play = (order) => AR.playGame({ A: A.map(u => ({ ...u })), B: Bs.map(u => ({ ...u })), pair: pairOf(A, Bs, 0, 9), objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: pol(order), B: idle }, { seed: 4, log: true, rounds: 1 })
+    .turns[0].fights.filter(f => f.side === 'A').map(f => f.unit);
+  assert.equal(play(null)[0], 'A:1', 'no order given: the unit worth most points');
+  assert.equal(play({ 'A:1': 2, 'A:2': 1 })[0], 'A:2', 'the order of the plan');
+  assert.equal(play({ 'A:1': 1, 'A:2': 2 })[0], 'A:1');
+});
+
 test('a charge is made from where the policy ends the move: a unit told to stay charges from where it stands', () => {
   const A = [{ ...unit('A:1'), x: 22, y: 20 }], Bs = [{ ...unit('B:1'), x: 22, y: 30 }];
   const gap = N.unitGap(A[0], Bs[0]);

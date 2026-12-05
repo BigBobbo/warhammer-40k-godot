@@ -482,3 +482,19 @@ test('where the shot is made from: standing still in range and sight ([HEAVY]), 
   assert.equal(mu(40, { movedFar: true }).mu, 4, 'a unit that has moved more than 3" has no Heavy');
   assert.equal(N.turnThreats([unit('A:t', 22, 20, 1)], [unit('B:gun', 22, 40, 1, { melee: false })], pairs(['B:gun'], ['A:t'], { sMu: 4 }))[0].by[0].mu, 4, 'no such weapons: nothing changes');
 });
+
+test('their turn: Smokescreen (1 CP) for a SMOKE unit of mine in their sights, and my answers stand in the order they are played', () => {
+  const tank = unit('A:tank', 22, 30, 1, { keywords: ['Vehicle', 'Smoke'] }), other = unit('A:near', 27, 30, 1), mob = unit('B:mob', 22, 40, 2);
+  const pr = { ...pairs(['A:tank', 'A:near'], ['B:mob']), ...pairs(['B:mob'], ['A:tank', 'A:near']) };
+  const r = N.nextTurn({ me: 'A', mine: [tank, other], theirs: [mob], pair: pr, geo: GEO, objs: OBJS, round: 2, cp: { me: 2 } });
+  const sm = r.answers.find(a => a.kind === 'smokescreen');
+  assert.ok(sm, JSON.stringify(r.answers.map(a => a.kind)));
+  assert.equal(sm.unit, 'A:tank'); assert.deepEqual(sm.by, ['B:mob']);
+  assert.equal(sm.text, 'Smokescreen (1 CP): A:tank gets the benefit of cover against their shooting this phase (B:mob hits it one worse)');
+  // the end of their Movement phase, the start of their Shooting phase, the end of their Charge phase, the Fight phase
+  const at = (k) => r.answers.findIndex(a => a.kind === k);
+  assert.ok(at('overwatch') >= 0 && at('overwatch') < at('smokescreen') && at('smokescreen') < at('heroic') && at('heroic') < at('counteroffensive'), JSON.stringify(r.answers.map(a => a.kind)));
+  // not without the keyword, not without a command point
+  assert.ok(!N.nextTurn({ me: 'A', mine: [{ ...tank, keywords: ['Vehicle'] }, other], theirs: [mob], pair: pr, geo: GEO, objs: OBJS, round: 2, cp: { me: 2 } }).answers.some(a => a.kind === 'smokescreen'));
+  assert.deepEqual(N.nextTurn({ me: 'A', mine: [tank, other], theirs: [mob], pair: pr, geo: GEO, objs: OBJS, round: 2, cp: { me: 0 } }).answers, []);
+});

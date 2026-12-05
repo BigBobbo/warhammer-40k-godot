@@ -22,10 +22,10 @@
 // charged, fought) leave out what is over, so the rest of the turn is planned again from the table as the dice left it.
 // Pure module (no DOM), unit-tested (tests/calc-coach.test.mjs); the arena plays it against the old advice.
 
-import { turnThreats, killPlan, killChance, objectiveSwing, objectiveGap, engagedWith, moveCandidates, safeSpot, reachFacts, unitGap, ENGAGEMENT, OVERWATCH_RANGE, HEROIC_RANGE, SNAP_SHARE } from './nextturn.mjs';
+import { turnThreats, killPlan, killChance, objectiveSwing, objectiveGap, engagedWith, moveCandidates, safeSpot, reachFacts, unitGap, ENGAGEMENT, OVERWATCH_RANGE, HEROIC_RANGE, SNAP_SHARE, EXPLOSIVES_RANGE, explosivesAtLeast } from './nextturn.mjs';
 import { towards } from './playout.mjs';
 import { route, along, goesRound } from './paths.mjs';
-import { threatTo } from './sight.mjs';
+import { threatTo, unitSight } from './sight.mjs';
 import { ocInRange, unitFacts } from './planeval.mjs';
 import { PRIMARY_FN, holdings } from './forecast.mjs';
 
@@ -64,6 +64,7 @@ export const COACH = {
   heldAll: 1,         // 1: what they can bring against an objective counts the charges at a unit of mine standing on it also before mine is there (the plan is the same once its moves are made); 0: only at units on it now
   replyBest: 1,       // 1: their reply is the better for them of two ways to choose targets (cheapest to destroy first, worth most first); 0: cheapest first only
   keepAlive: 1,       // 1: an objective is kept by the OC still alive after their turn (the biggest unit there alive or not, the rest by what is left of them); 0: by all my OC there, less for the biggest unit's risk
+  fightOrder: 1,      // 1: my fights are put in the order to fight them (fightOrder: where striking first saves most); 0: no order is given
 };
 
 const NOROLL = () => 0.99;
@@ -94,6 +95,23 @@ function killVp(t, mission, hand, onObj) {
     else if (id === 'overwhelming-force' && onObj) vp += 3;
   }
   return vp;
+}
+
+/**
+ * (12.04) Which of my fights first. My units do not all fight before theirs: units that charged fight first, a
+ * Counteroffensive puts one of theirs straight after my first unit, and in fights that were on already the players pick
+ * turn about. The unit that fights first strikes at full strength and what it leaves of its target strikes back weaker;
+ * the one that waits may be struck first. So the fight where both sides hit hardest comes first:
+ *   gain = frac x back x (loss + worth) - the share of its target it removes x the share of it the target would remove,
+ *   over what both are worth (the strike it spares me, and the strike of my own it keeps whole).
+ * Units that charged come before the others (they have Fights First: the rule, not a choice).
+ * rows: [{ key, target, first (it charged this turn), frac, back, loss, worth }] -> the rows in the order to fight them,
+ * each with { order (1..), gain }.
+ */
+export function fightOrder(rows) {
+  const scored = rows.map((r, i) => ({ ...r, i, gain: clamp01(r.frac ?? 0) * clamp01(r.back ?? 0) * ((r.loss ?? 0) + (r.worth ?? 0)) }));
+  scored.sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0) || b.gain - a.gain || a.i - b.i);
+  return scored.map(({ i, ...r }, n) => ({ ...r, order: n + 1 }));
 }
 
 /**
@@ -336,7 +354,7 @@ export function coachPlan(c, params = {}) {
     const canShoot = (moving || ph === 'shooting') && !done.shot?.[u.key] && !(advanced && !(u.assaultRanges?.length));
     const canCharge = ph !== 'fight' && !done.charged?.[u.key] && !advanced;
     const canFight = !done.fought?.[u.key];
-    can.set(u.key, { canMove, canShoot, canCharge, canFight, was: was ?? 0 });
+    can.set(u.key, { canMove, canShoot, canCharge, canFight, advanced, was: was ?? 0 });
     const add = (o) => { o.objs = (o.objs ?? onObjs(u, o.ex ?? o.x, o.ey ?? o.y).map(q => q.id)); list.push(o); };
     const shots = (x, y, dist) => (canShoot ? shotsFrom(u, x, y, dist + (was ?? 0)) : []);
     const meleeOn = (t, p, first) => {
@@ -715,6 +733,17 @@ export function coachPlan(c, params = {}) {
       ...(o.stage ? { stage: o.stage } : {}), ...(o.safe ? { safe: true } : {}), ...(o.held ? { held: o.held } : {}), fixed: !can.get(u.key).canMove,
       holds: holds.map(h => h.id), risk: rkEnd.get(u.key) ?? 0, value: mineV - (sc[0]?.v ?? mineV), why, alt, shoot: targets.get(u.key) ?? null, fight };
   });
+  // (12.04) the order to fight in: where striking first saves most (fightOrder)
+  let fightFirst = null;
+  if (P.fightOrder > 0) {
+    const rows = mine.filter(u => chosen.get(u.key).melee && !c.done?.fought?.[u.key]).map(u => {
+      const o = chosen.get(u.key), m = o.melee;
+      return { key: u.key, target: m.t, first: o.kind === 'charge' || !!m.first, frac: dealt([m.part], m.W).frac, back: m.back / Math.max(0.5, m.Wu), loss: lossOf.get(u.key), worth: worthOf.get(m.t) };
+    });
+    const order = fightOrder(rows), byKey = new Map(order.map(r => [r.key, r]));
+    for (const m of moves) { const r = byKey.get(m.unit); if (r && m.fight) { m.fight.order = r.order; m.fight.gain = r.gain; m.fight.first = r.first; } }
+    if (order.length > 1) fightFirst = order[0].key;
+  }
   // the table as the plan leaves it: who controls what and how sure that is, what they do to me next, what it scores
   const owner = {}, keep = {};
   const objectives = objs.map(o => {
@@ -755,6 +784,13 @@ export function coachPlan(c, params = {}) {
     if ((c.round ?? 1) >= 2 && (c.round ?? 1) <= 3 && (c.reserves?.theirs ?? []).length)
       answers.push({ kind: 'rapid-ingress', when: 'movement', cp: 1, text: `Rapid Ingress (1 CP): ${c.reserves.theirs.slice(0, 2).map(r => short(r.name)).join(', ')}${c.reserves.theirs.length > 2 ? ` and ${c.reserves.theirs.length - 2} more` : ''} can arrive from reserves, more than 8" from your units` });
   }
+  if (cpFor(1) && (ph === 'movement' || ph === 'shooting')) {
+    // Smokescreen, at the start of my Shooting phase: a SMOKE unit of theirs that I mean to shoot gets the benefit of cover
+    // (13.08: my Ballistic Skill against it is one worse)
+    const shot = new Set(targets.values());
+    const smoke = theirs.filter(t => shot.has(t.key) && (t.keywords ?? []).some(k => /^SMOKE$/i.test(k)));
+    if (smoke.length) answers.push({ kind: 'smokescreen', when: 'shooting', cp: 1, by: smoke[0].key, text: `Smokescreen (1 CP): ${smoke.slice(0, 2).map(t => short(t.name)).join(' or ')} gets the benefit of cover this phase: your shots at it hit one worse` });
+  }
   const charging = mine.filter(u => chosen.get(u.key).kind === 'charge' && (chosen.get(u.key).p ?? 0) >= 0.25 && !c.done?.charged?.[u.key])
     .sort((p, q) => lossOf.get(q.key) - lossOf.get(p.key));
   // (where my units stand once the charges that are likelier made than not have been made)
@@ -768,9 +804,39 @@ export function coachPlan(c, params = {}) {
     if (el.length) { answers.push({ kind: 'heroic', when: 'charge', cp: 1, unit: u.key, by: el[0].key, text: `Heroic Intervention (1 CP): ${el.slice(0, 2).map(e => short(e.name)).join(' or ')} can charge ${short(u.name)} once it has charged ${short(byT.get(o.target)?.name ?? o.label)}` }); break; }
   }
   const fighting = mine.filter(u => chosen.get(u.key).melee && !c.done?.fought?.[u.key]);
-  if (cpFor(2) && fighting.length > 1) answers.push({ kind: 'counteroffensive', when: 'fight', cp: 2, text: 'Counteroffensive (2 CP): one of theirs fights straight after your first unit. Fight first with the unit that must not be hit back' });
+  if (cpFor(2) && fighting.length > 1) answers.push({ kind: 'counteroffensive', when: 'fight', cp: 2, ...(fightFirst ? { unit: fightFirst } : {}),
+    text: `Counteroffensive (2 CP): one of theirs fights straight after your first unit. Fight first with ${fightFirst ? short(unitOf.get(fightFirst)?.name) : 'the unit that must not be hit back'}` });
 
-  return { moves, targets, kills, value: totalOf(), ctx: K, on: att.on, objectives, threats, score, answers, ...(trace ? { trace } : {}) };
+  // ---- my own core stratagems this turn, where they are worth a look (by the CP I have: c.cp.me, unknown = any)
+  const tricks = [];
+  const myCp = c.cp?.me ?? null, cpMine = (n) => myCp == null || myCp >= n;
+  if (cpMine(1) && (ph === 'movement' || ph === 'shooting')) {
+    // Explosives, in my Shooting phase: an unengaged EXPLOSIVES / GRENADES unit that can shoot and has not Advanced picks one
+    // unengaged enemy unit within 8" of and visible to one of its models - six D6, a mortal wound on each 4+
+    const ends = mine.map(endOf);
+    let top = null;
+    for (const u of mine) {
+      const o = chosen.get(u.key);
+      if (!(u.keywords ?? []).some(k => /^(EXPLOSIVES|GRENADES)$/i.test(k)) || o.adv || o.fallback || can.get(u.key).advanced || c.done?.shot?.[u.key]) continue;
+      const au = endOf(u);
+      if (engagedWith(au, theirs).length) continue;
+      for (const t of theirs) {
+        if (unitGap(au, t) > EXPLOSIVES_RANGE || engagedWith(t, ends).length) continue;
+        if (pieces?.length && !(unitSight(au, t, pieces, { range: EXPLOSIVES_RANGE }).attackersSeeing > 0)) continue;
+        const Wt = Math.max(1, (pair?.[u.key]?.[t.key]?.W ?? t.wTot ?? t.total ?? 1) * wshare(t)), pk = explosivesAtLeast(Math.ceil(Wt - 1e-9));
+        const v = ((1 - P.kill) * Math.min(1, 3 / Wt) + P.kill * pk) * worthOf.get(t.key);
+        if (!top || v > top.v + 1e-9) top = { u, t, W: Wt, pk, v };
+      }
+    }
+    if (top) {
+      const n = Math.ceil(top.W - 1e-9), pct = Math.round(top.pk * 100);
+      const how = n > 3 ? `3 of its ${n} wounds on average${top.pk >= 0.05 ? `, destroys it ${pct}% of the time` : ''}` : `it has ${n} wound${n === 1 ? '' : 's'} left: destroyed ${pct}% of the time`;
+      tricks.push({ kind: 'explosives', when: 'shooting', cp: 1, unit: top.u.key, on: top.t.key, mu: Math.min(3, top.W), p: top.pk, wounds: top.W,
+        text: `Explosives (1 CP): ${short(top.u.name)} on ${short(top.t.name)}, within 8" - six dice, a mortal wound on each 4+ (${how})` });
+    }
+  }
+
+  return { moves, targets, kills, value: totalOf(), ctx: K, on: att.on, objectives, threats, score, answers, tricks, fightFirst, ...(trace ? { trace } : {}) };
 }
 
 /**
@@ -802,11 +868,25 @@ export function coachTargets(c, params = {}, K = coachContext(c, params)) {
     bonus[t.key] = vp * K.P.ppv;
   }
   const pf = Math.max(0.02, Math.min(1, (K.theirTurnsLeft + 0.35) / 3.5));
+  const worthT = (t) => Math.max(1, t.points ?? 1) * pf + (bonus[t.key] ?? 0);
+  // every target a unit of mine can shoot now, with what its shooting there is worth: the unit with nothing else in its sights
+  // shoots first (if the target falls early, the units that have another target are free for it)
+  const sights = new Map();
+  for (const row of hits) for (const b of row.by) if (b.shoot?.now && b.sp && (b.sp.mu ?? 0) > 0.05) {
+    if (!sights.has(b.key)) sights.set(b.key, []);
+    sights.get(b.key).push({ key: row.key, name: row.name, v: Math.min(1, b.sp.mu / Math.max(0.5, row.wounds)) * worthT(row) });
+  }
   // (shootP / shootMu: what the shooting alone does to it - the units sent to charge it are not in these two)
-  const kills = focusPlan(hits, (t) => Math.max(1, t.points ?? 1) * pf + (bonus[t.key] ?? 0)).map(k => {
+  const kills = focusPlan(hits, worthT).map(k => {
     const sh = k.by.filter(b => b.shoot?.now && b.sp);
-    return { ...k, why: why[k.key] ?? [], shootP: sh.length ? killChance(sh.map(b => b.sp), k.wounds) : 0, shootMu: sh.reduce((a, b) => a + (b.sp.mu ?? 0), 0),
-      by: k.by.map(b => ({ key: b.key, name: b.name, shoot: b.shoot, charge: b.charge, engaged: b.engaged, mu: b.mu, sMu: b.shoot?.now && b.sp ? b.sp.mu : 0 })) };
+    const by = k.by.map(b => {
+      const alt = b.shoot?.now && b.sp ? (sights.get(b.key) ?? []).filter(x => x.key !== k.key).sort((p, q) => q.v - p.v)[0] ?? null : null;
+      return { key: b.key, name: b.name, shoot: b.shoot, charge: b.charge, engaged: b.engaged, mu: b.mu, sMu: b.shoot?.now && b.sp ? b.sp.mu : 0, ...(b.shoot?.now && b.sp ? { alt: alt?.v ?? 0, altKey: alt?.key ?? null } : {}) };
+    });
+    // the order to shoot it in: least to do elsewhere first, the bigger shot first among equals
+    const ord = by.filter(b => b.alt != null).sort((p, q) => p.alt - q.alt || q.sMu - p.sMu);
+    ord.forEach((b, i) => { b.order = i + 1; });
+    return { ...k, why: why[k.key] ?? [], shootP: sh.length ? killChance(sh.map(b => b.sp), k.wounds) : 0, shootMu: sh.reduce((a, b) => a + (b.sp.mu ?? 0), 0), by };
   });
   const targets = new Map();
   for (const k of kills) for (const b of k.by) if (b.shoot) targets.set(b.key, k.key);
@@ -815,7 +895,7 @@ export function coachTargets(c, params = {}, K = coachContext(c, params)) {
 
 /** A plan as plain data (it comes back from a worker: no Map, no functions). */
 export function plainPlan(plan) {
-  return { moves: plan.moves, kills: plan.kills, value: plan.value, objectives: plan.objectives, threats: plan.threats, score: plan.score, answers: plan.answers ?? [],
+  return { moves: plan.moves, kills: plan.kills, value: plan.value, objectives: plan.objectives, threats: plan.threats, score: plan.score, answers: plan.answers ?? [], tricks: plan.tricks ?? [], fightFirst: plan.fightFirst ?? null,
     targets: Object.fromEntries(plan.targets), on: Object.fromEntries(plan.on) };
 }
 

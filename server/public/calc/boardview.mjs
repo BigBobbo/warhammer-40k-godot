@@ -1856,9 +1856,12 @@ function coachHtml() {
   const shootBody = tOrder.length ? tOrder.map(tk => {
     const k = plan.kills.find(x => x.key === tk), list = shooters.filter(m => m.shoot === tk), t = theirs.get(tk);
     const sMu = k?.shootMu ?? 0, W = k?.wounds ?? 0;
+    // (the unit with nothing else in its sights first: if the target falls early, the others are free for another)
+    const byOf = (m) => k?.by.find(x => x.key === m.unit), inOrder = [...list].sort((p, q) => (byOf(p)?.order ?? 99) - (byOf(q)?.order ?? 99));
     return `<div class="coach-group" data-group="${esc(tk)}">${targetHead(tk, k ? (k.shootP >= 0.05 ? pct(k.shootP) : `~${sMu.toFixed(1)} W`) : '', `${k ? `shooting: ${pct(k.shootP)} destroyed, about ${sMu.toFixed(1)} of its ${Math.round(W)} wounds` : ''}${t && k?.why?.length ? ` · ${esc(k.why.join(', '))}` : ''}`)}
-      ${list.map(m => { const by = k?.by.find(x => x.key === m.unit); return row('shooting', m, `🎯 ${nm(m.unit, me)}`, { right: by?.sMu ? `~${by.sMu.toFixed(1)} W` : '', cls: 'sub' }); }).join('')}</div>`;
+      ${inOrder.map((m, i) => { const by = byOf(m), solo = inOrder.length > 1 && by?.alt != null && !(by.alt > 0); return row('shooting', m, `${inOrder.length > 1 ? `<span class="coach-ord" data-order="${i + 1}" aria-label="shoots number ${i + 1}">${i + 1}</span>` : ''}🎯 ${nm(m.unit, me)}`, { sub: solo ? 'nothing else in its sights' : '', right: by?.sMu ? `~${by.sMu.toFixed(1)} W` : '', cls: 'sub' }); }).join('')}</div>`;
   }).join('') : `<p class="coach-note">${phase === 'charge' || phase === 'fight' ? 'The shooting is over.' : 'Nothing in range and in sight worth a shot.'}</p>`;
+  const shootNote = tOrder.some(tk => shooters.filter(m => m.shoot === tk).length > 1) ? '<p class="coach-note" id="board-coach-shootorder">Shoot a target at a time, in the order given: the unit with nothing else in its sights first. Record the losses as you go: when a target falls early, the units still to shoot are given another.</p>' : '';
   const shotList = live ? moves.filter(m => dn.shot[m.unit]) : [];
   const shotHtml = shotList.length ? `<div class="coach-donelist">✓ shot: ${shotList.map(m => `<button class="linkish" data-action="board-coach-tick" data-step="shooting" data-tk="${esc(m.unit)}" title="Tap to take the tick back">${esc(shortName(coachName(m.unit)))}</button>`).join(', ')}</div>` : '';
 
@@ -1872,12 +1875,19 @@ function coachHtml() {
   const chargedHtml = chargedList.length ? `<div class="coach-donelist">✓ charge rolled: ${chargedList.map(m => `<button class="linkish" data-action="board-coach-tick" data-step="charge" data-tk="${esc(m.unit)}" title="Tap to take the tick back">${esc(shortName(coachName(m.unit)))}</button>`).join(', ')}</div>` : '';
 
   // ---- 4 · Fight: a target at a time
-  const fighters = moves.filter(m => m.fight);
+  // (12.04) in the order to fight them: units that charged first, then where striking first saves most (coach.fightOrder)
+  const fighters = moves.filter(m => m.fight).sort((p, q) => (p.fight.order ?? 99) - (q.fight.order ?? 99));
+  const ordered = fighters.filter(m => m.fight.order != null), nCh = ordered.filter(m => m.fight.first).length, nOn = ordered.length - nCh;
+  const ord = (m) => (ordered.length > 1 && m.fight.order != null ? `<span class="coach-ord" data-order="${m.fight.order}" aria-label="fight number ${m.fight.order}">${m.fight.order}</span>` : '');
+  const fightNote = ordered.length > 1 ? `<p class="coach-note" id="board-coach-fightorder" data-first="${esc(ordered[0].unit)}" data-chargers="${nCh}" data-ongoing="${nOn}">${
+    nCh && nOn ? 'Fight in this order: your units that charged first. In the fights that were on already they pick first, then you, turn about.'
+    : nCh ? `Fight in this order: your units that charged all fight before theirs${cpThem == null || cpThem >= 2 ? ', unless a Counteroffensive puts one of theirs straight after your first' : ''}.`
+      : 'Fight in this order: nobody charged, so you pick first, then they do, turn about. First the fight where striking first saves most.'}</p>` : '';
   const fOrder = [...new Set(fighters.map(m => m.fight.target))];
-  const fightBody = fOrder.length ? fOrder.map(tk => {
+  const fightBody = fOrder.length ? fightNote + fOrder.map(tk => {
     const on = plan.on?.[tk], list = fighters.filter(m => m.fight.target === tk);
     return `<div class="coach-group" data-group="${esc(tk)}">${targetHead(tk, on ? pct(on.pk) : '', `${on ? `${pct(on.pk)} destroyed this turn with everything on it${list.some(m => m.kind === 'charge') ? ' (charge rolls counted)' : ''}` : ''}`)}
-      ${list.map(m => row('fight', m, `⚔ ${nm(m.unit, me)}`, { sub: `${m.kind === 'charge' ? 'fights first if the charge comes off · ' : ''}${pct(m.fight.kill)} destroyed by itself${m.fight.back > 0.15 ? ` · about ${pct(m.fight.back)} of it lost to what fights back` : ''}`, cls: 'sub' })).join('')}</div>`;
+      ${list.map(m => row('fight', m, `${ord(m)}⚔ ${nm(m.unit, me)}`, { sub: `${m.kind === 'charge' ? 'fights first if the charge comes off · ' : ''}${pct(m.fight.kill)} destroyed by itself${m.fight.back > 0.15 ? ` · about ${pct(m.fight.back)} of it lost to what fights back` : ''}`, cls: 'sub' })).join('')}</div>`;
   }).join('') : '<p class="coach-note">No fight this turn.</p>';
   const foughtList = live ? moves.filter(m => dn.fought[m.unit]) : [];
   const foughtHtml = foughtList.length ? `<div class="coach-donelist">✓ fought: ${foughtList.map(m => `<button class="linkish" data-action="board-coach-tick" data-step="fight" data-tk="${esc(m.unit)}" title="Tap to take the tick back">${esc(shortName(coachName(m.unit)))}</button>`).join(', ')}</div>` : '';
@@ -1927,7 +1937,9 @@ function coachHtml() {
     return `<div class="coach-answer${a.unit ? ' tap' : ''}" data-answer="${esc(a.kind)}"${a.unit ? ` role="button" tabindex="0" data-action="board-coach-pick" data-kind="${live ? 'coach' : 'their-unit'}" data-tk="${esc(a.unit)}"` : ''}><b>${esc(head)}</b>${body ? ` ${esc(body)}` : ''}</div>`;
   };
   const ansBlock = (list, lab, attrs) => (list.length ? `<div class="coach-answers" ${attrs} data-n="${list.length}"><div class="coach-lab">${lab}</div>${list.map(ansRow).join('')}</div>` : '');
-  const ANS_LAB = { movement: 'When your moves are done, they can', charge: 'When your charges are done, they can', fight: 'In the fights, they can' };
+  const ANS_LAB = { movement: 'When your moves are done, they can', shooting: 'As you start to shoot, they can', charge: 'When your charges are done, they can', fight: 'In the fights, they can' };
+  // (my own core stratagems of this turn, where one is worth a look: plan.tricks)
+  const myTricks = (when) => (live ? ansBlock((plan.tricks ?? []).filter(a => a.when === when), `Worth a command point${cpMe != null ? ` · you have ${cpMe} CP` : ''}`, `data-who="mine" data-when="${when}"`) : '');
   const theirAns = (when) => (live ? ansBlock((plan.answers ?? []).filter(a => (a.when ?? 'movement') === when), `${ANS_LAB[when]}${cpThem != null ? ` · they have ${cpThem} CP` : ''}`, `data-who="them" data-when="${when}"`) : '');
   const myAns = live ? '' : ansBlock(d.res?.answers ?? [], `You can answer with${cpMe != null ? ` · you have ${cpMe} CP` : ''}`, 'id="board-coach-answers" data-who="me"');
 
@@ -1957,7 +1969,7 @@ function coachHtml() {
     ${fresh ? '' : '<div class="coach-busy" id="board-coach-busy">Planning again for the table as it is now…</div>'}
     ${theirsHtml}${steps}${probHtml}
     ${section('movement', 1, 'Move', `${toMove.length} to move`, moveBody + theirAns('movement'), moveFoot)}
-    ${section('shooting', 2, 'Shoot', tOrder.length ? `${tOrder.length} target${tOrder.length === 1 ? '' : 's'}` : '', shootBody + shotHtml, nextBtn(1))}
+    ${section('shooting', 2, 'Shoot', tOrder.length ? `${tOrder.length} target${tOrder.length === 1 ? '' : 's'}` : '', shootNote + shootBody + shotHtml + myTricks('shooting') + theirAns('shooting'), nextBtn(1))}
     ${section('charge', 3, 'Charge', chargers.length ? `${chargers.length}` : '', chargeBody + chargedHtml + theirAns('charge'), nextBtn(2))}
     ${section('fight', 4, 'Fight', fOrder.length ? `${fOrder.length} target${fOrder.length === 1 ? '' : 's'}` : '', fightBody + foughtHtml + theirAns('fight'), nextBtn(3))}
     ${section('end', '★', 'As this leaves the table', '', endBody)}
@@ -1965,7 +1977,8 @@ function coachHtml() {
         <li>Everything is weighed in victory points over the rest of the game: what your primary mission (${esc(was.c.mission ?? 'not set')}) pays for each objective now and in your next Command phase, what it takes from theirs, the cards in both hands that pay for control or a kill, and a unit’s points for the turns still to come.</li>
         <li>Your attacks are counted a target at a time (two units that only together destroy a target are both sent), less what fights back; then their best reply to where the plan leaves you: their units on the targets worth most to them.</li>
         <li>It plans again from the table as it is: move a unit on the map, tick a step, record a loss, and the rest of the turn follows.</li>
-        <li><b>Not counted:</b> stratagems and command points, Overwatch, units arriving from reserves or getting out of a transport, pile-in and consolidation moves, a unit’s own abilities beyond its weapons, and where single models stand. A charge is measured in a straight line. Cards and reserves are on the cards below the map.</li>
+        <li><b>Not counted:</b> stratagems and command points (the core stratagems they can answer with are named under each phase; the odds do not include them), units arriving from reserves or getting out of a transport, pile-in and consolidation moves, a unit’s own abilities beyond its weapons (a Fights First of theirs among them), and where single models stand. A charge is measured in a straight line from where the move ends. Cards and reserves are on the cards below the map.</li>
+        <li>The order of the fights (core rules 12.04): units that charged fight first; when the last of them has fought, the other fights are picked turn about, starting with the other player (with no charge at all: with you). Among your own, the fight where striking first saves most comes first.</li>
         <li>${esc(COACH_TESTED)} The simulated game leaves out the same things, and its players are scripts, not people.</li>
       </ul>`, { id: 'board-coach-how' })}
   </div>`;
