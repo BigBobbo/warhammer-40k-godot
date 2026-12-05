@@ -618,6 +618,26 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
 - Browser tests of 1.176.0 set a unit down next to another through the test hook (`board().plan` tokens) to
   bring about the 8" of Explosives and a SMOKE unit in the open; `board().next.fresh` is "the table was
   confirmed as current", not "computed" - wait for `coach.fresh` and `#board-coach[data-state=ready]`.
+- 1.177.0, where moves end. Found by walking the tablet flow (two rounds, Space Wolves v Orks): the plan put
+  move ends, objective spots and the move before a charge within engagement range of other enemy units; after
+  "Move all" those units read as engaged and the plan's value fell (34.05 to 20.06 in that flow). Now
+  (`COACH.legal`): `clearAt` (more than 2" + 0.05 from every enemy unit), `legalEnd` (an objective spot shifted
+  beside their models, still on the objective and within the move, else dropped) and `stepTo` (a move towards
+  something backed off along its route until clear; `playout.wayTo` finds the route once). An Advance that
+  enemy models stop no further on than a normal move is not offered. `playout.ENGAGE` was still the 10e 1":
+  now `ENGAGEMENT + 0.05`.
+- 1.177.0, units apart (`COACH.apart`). After the options are chosen, the chosen ends are settled in order
+  (units that stay; then units sent onto an objective or into a charge; then the rest, furthest ahead first): a
+  unit whose bases would be on bases already settled is set down on the nearest half-inch grid place within 6"
+  that is clear of both sides' bases, keeps the objectives it was sent to, stays within its move and near its
+  target (`beside`); failing that a unit on its way somewhere stops short on its route (`short`; an Advance
+  cut to its Move loses `adv`); failing that the row carries `crowd` and says so. The order is tried again with
+  the unit pushed furthest set down first, kept when the total push is smaller. The targets of the plan are
+  worked out after this, from where the units end; the plan's value is not (it is the value of the ends first
+  chosen). A unit is a rigid block (its formation as it stands on the map): turning or reshaping the block to
+  fit is not modelled, which is why big units (a 16" line of bikes) can be cut short.
+- Arena, 1.177.0 (snapshot with `legal` only): v2 against v2 with `legal: 0`, 1000 games: 53.0% +-3.1, margin
+  +2.2 VP +-2.0.
 - Still open: deployment advice (the arena deploys forward for both players); a plan tried with dice on the
   card ("how often does this turn go well"); Crushing Impact as a prompt of my own turn (needs Toughness); a
   landscape map for a tablet held sideways (the board is drawn 44 wide by 60 tall, so the map is height-bound

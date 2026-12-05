@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.177.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Coach's moves end where the rules let them - clear of enemy models, and not on top of your own units",
+      "changes": [
+        "No move of the Coach's plan ends within engagement range (2\") of enemy models any more (core rules 09.03): a move onto an objective they stand near ends beside them, a move towards something stops short of a unit in the way, and the move before a charge stops clear so the charge is rolled from a legal place. Before, \"Move all\" could set a unit down against the enemy, and the plan then read it as locked in combat.",
+        "Two of your units sent to the same ground no longer land on top of each other: the later one is set down beside the earlier (still on its objective, still within its move), or stops short on its way when there is no room. A row says so (\"set down beside your other units there\", \"stops short: your other units are in the way further on\"); an Advance cut to no more than a normal move becomes a normal move, so the unit still shoots.",
+        "Where a whole unit has no room as a block, its row says so instead of pretending: \"no room for the whole unit beside your others there: set its models where they fit\".",
+        "Tested with dice: the same Coach with and without the engagement-range rule played 1,000 simulated games against each other; the one that plans legal move ends won 53% (±3).",
+        "The simulated games (the arena and \"Play it out\") now keep units more than 2\" from enemy models when they do not charge - they still used the old 1\".",
+        "The plan is worked out faster on a crowded table (each route round terrain is found once per move, not once per try)."
+      ]
+    },
+    {
       "version": "1.176.0",
       "date": "2026-12-04",
       "summary": "Combat Calc: the Coach puts your fights and your shooting in order, and names Explosives and Smokescreen when they matter",

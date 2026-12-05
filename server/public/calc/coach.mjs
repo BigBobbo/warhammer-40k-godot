@@ -23,7 +23,7 @@
 // Pure module (no DOM), unit-tested (tests/calc-coach.test.mjs); the arena plays it against the old advice.
 
 import { turnThreats, killPlan, killChance, objectiveSwing, objectiveGap, engagedWith, moveCandidates, safeSpot, reachFacts, unitGap, ENGAGEMENT, OVERWATCH_RANGE, HEROIC_RANGE, SNAP_SHARE, EXPLOSIVES_RANGE, explosivesAtLeast } from './nextturn.mjs';
-import { towards } from './playout.mjs';
+import { towards, wayTo } from './playout.mjs';
 import { route, along, goesRound } from './paths.mjs';
 import { threatTo, unitSight } from './sight.mjs';
 import { ocInRange, unitFacts } from './planeval.mjs';
@@ -65,6 +65,8 @@ export const COACH = {
   replyBest: 1,       // 1: their reply is the better for them of two ways to choose targets (cheapest to destroy first, worth most first); 0: cheapest first only
   keepAlive: 1,       // 1: an objective is kept by the OC still alive after their turn (the biggest unit there alive or not, the rest by what is left of them); 0: by all my OC there, less for the biggest unit's risk
   fightOrder: 1,      // 1: my fights are put in the order to fight them (fightOrder: where striking first saves most); 0: no order is given
+  legal: 1,           // 1: no move ends within engagement range of their models (09.03) - beside them or short of them; 0: where the line ends
+  apart: 1,           // 1: units of mine do not end their moves on each other (the later one ends beside the earlier); 0: they may
 };
 
 const NOROLL = () => 0.99;
@@ -299,6 +301,41 @@ export function coachPlan(c, params = {}) {
     }
     return { len };
   };
+  // (09.03) no move ends within engagement range of their models.
+  const clearAt = (u, x, y) => theirs.every(t => unitGap({ ...u, x, y }, t) > ENGAGEMENT + 0.05);
+  // A move made to be somewhere (ok: in range of an objective) that would end within it: the nearest place that is clear of
+  // them, is still there, and is within what the unit can move (most). -> { x, y, dist } | null (no such place)
+  // (the nearest place to (x, y), within `reach` inches, on a half-inch grid, where the unit is on the table, on none of
+  // `bases` and ok)
+  const ringsOf = new Map();
+  const rings = (reach) => {
+    if (!ringsOf.has(reach)) { const l = []; for (let dx = -reach; dx <= reach + 1e-9; dx += 0.5) for (let dy = -reach; dy <= reach + 1e-9; dy += 0.5) { const d = Math.hypot(dx, dy); if (d > 1e-9 && d <= reach + 1e-9) l.push({ dx, dy, d }); } ringsOf.set(reach, l.sort((a, b) => a.d - b.d)); }
+    return ringsOf.get(reach);
+  };
+  const beside = (u, x, y, bases, ok, reach = 4) => {
+    const rel = u.models.map(m => ({ dx: m.dx, dy: m.dy, r: ext(m.fp) }));
+    // (only the bases the unit could touch from anywhere in the search)
+    const R = rel.reduce((a, m) => Math.max(a, Math.hypot(m.dx, m.dy) + m.r), 0) + reach, near = bases.filter(b => Math.hypot(b.x - x, b.y - y) < R + b.r);
+    const fits = (px, py) => { for (const m of rel) { const ax = px + m.dx, ay = py + m.dy; for (const b of near) { const need = m.r + b.r, ddx = ax - b.x, ddy = ay - b.y; if (ddx * ddx + ddy * ddy < need * need - 1e-9) return false; } } return true; };
+    for (const q of rings(reach)) if (fits(x + q.dx, y + q.dy) && onTable(u, x + q.dx, y + q.dy) && ok(x + q.dx, y + q.dy)) return { x: x + q.dx, y: y + q.dy, d: q.d };
+    return null;
+  };
+  const legalEnd = (u, x, y, dist, { ok, most = Infinity }) => {
+    if (!(P.legal > 0) || clearAt(u, x, y)) return { x, y, dist };
+    // (what the way round terrain adds to the straight line is kept for the place beside it)
+    const bent = Math.max(0, dist - Math.hypot(x - u.x, y - u.y)), far = (px, py) => Math.hypot(px - u.x, py - u.y) + bent;
+    const sp = beside(u, x, y, [], (px, py) => clearAt(u, px, py) && far(px, py) <= most + 1e-6 && ok(px, py));
+    return sp ? { x: sp.x, y: sp.y, dist: far(sp.x, sp.y), shifted: true } : null;
+  };
+  // A move towards something (an objective for a later turn, a target, the place a charge is rolled from): `want` inches
+  // along the way there, shorter until it is clear of them. -> { x, y, dist }
+  const stepTo = (u, tx, ty, want) => {
+    if (!(want > 0.05)) return { x: u.x, y: u.y, dist: 0 };
+    const way = wayTo(u, tx, ty, pieces);
+    let tw = towards(u, tx, ty, want, pieces, way);
+    if (P.legal > 0) for (let d = tw.dist - 0.5; tw.dist > 0.05 && !clearAt(u, tw.x, tw.y); d -= 0.5) tw = d > 0.05 ? towards(u, tx, ty, d, pieces, way) : { x: u.x, y: u.y, dist: 0 };
+    return tw;
+  };
   // what they can do to a unit of mine standing at (x, y): the row of nextturn.turnThreats (who reaches it, with what)
   const tcache = new Map();
   const NOROW = { focus: 0, wounds: 0, by: [] };
@@ -370,22 +407,29 @@ export function coachPlan(c, params = {}) {
       add({ id: 'fight', kind: 'fight', x: u.x, y: u.y, dist: 0, target: best?.t.key ?? eng[0].key, label: (best?.t ?? eng[0]).name, melee: best?.m ?? null, locks: eng.map(t => t.key), threat: at1(u, u.x, u.y), why: [canFight ? 'stays in the fight' : 'has fought'] });
       if (canMove) for (const o of swing) {
         if (!o.movers.some(m => m.key === u.key && m.via === 'fallback')) continue;
-        const cd = moveCandidates([u], [{ ...o, movers: [{ key: u.key, via: 'move' }] }], pieces, { max: 1 })[0];
+        const cd0 = moveCandidates([u], [{ ...o, movers: [{ key: u.key, via: 'move' }] }], pieces, { max: 1 })[0];
+        const cd = cd0 ? legalEnd(u, cd0.x, cd0.y, cd0.dist, { most: M, ok: (px, py) => objectiveGap({ ...u, x: px, y: py }, o, pieces) <= 0 }) : null;
         if (cd) add({ id: `fb:${o.id}`, kind: 'take', obj: o.id, label: o.label, x: cd.x, y: cd.y, dist: cd.dist, fallback: true, threat: at1(u, cd.x, cd.y), why: ['Falls Back onto it: no shooting or charge after'] });
       }
       options.set(u.key, list); continue;
     }
     const here = shots(u.x, u.y, 0);
     add({ id: 'stay', kind: 'stay', x: u.x, y: u.y, dist: 0, shots: here, threat: at1(u, u.x, u.y), why: [] });
-    if (canMove) for (const cd of cands0) {
-      if (cd.unit !== u.key || cd.kind !== 'obj') continue;
-      add({ id: `obj:${cd.obj}`, kind: 'take', obj: cd.obj, label: cd.label, x: cd.x, y: cd.y, dist: cd.dist, shots: shots(cd.x, cd.y, cd.dist), threat: at1(u, cd.x, cd.y), why: [] });
+    const onObj = (o) => (px, py) => objectiveGap({ ...u, x: px, y: py }, o, pieces) <= 0;
+    if (canMove) for (const cd0 of cands0) {
+      if (cd0.unit !== u.key || cd0.kind !== 'obj') continue;
+      // (their models on it: a place in range of it that is clear of them, else it is not walked onto - a charge may get there)
+      const cd = legalEnd(u, cd0.x, cd0.y, cd0.dist, { most: M, ok: onObj(objOf.get(cd0.obj)) });
+      if (!cd) continue;
+      add({ id: `obj:${cd0.obj}`, kind: 'take', obj: cd0.obj, label: cd0.label, x: cd.x, y: cd.y, dist: cd.dist, shots: shots(cd.x, cd.y, cd.dist), threat: at1(u, cd.x, cd.y), why: cd.shifted ? ['beside their models on it: a move cannot end within engagement range'] : [] });
     }
     if (canMove) for (const o of objs) {
       const g = objectiveGap(u, o, pieces);
       if (g <= 0 || !((u.oc ?? 0) > 0) || list.some(x => x.obj === o.id)) continue;
       // how far it has to go for a model to be in range: the gap, or more when its way bends round terrain
-      const rc = reachOn(u, o, g, M + 6), way = rc.dist ?? Math.max(g + 0.75, rc.len - (Math.hypot(o.x - u.x, o.y - u.y) - g) + 0.75);
+      const rc0 = reachOn(u, o, g, M + 6), le = rc0.dist != null ? legalEnd(u, rc0.x, rc0.y, rc0.dist, { most: M + 6, ok: onObj(o) }) : null;
+      const rc = le ? { ...rc0, ...le } : { len: rc0.len };
+      const way = rc.dist ?? Math.max(g + 0.75, rc.len - (Math.hypot(o.x - u.x, o.y - u.y) - g) + 0.75);
       const need = way - M;
       if (rc.dist != null && need <= 1e-9) {
         // a normal move gets there after all (not among the candidates above: its way goes round terrain)
@@ -398,10 +442,11 @@ export function coachPlan(c, params = {}) {
         add({ id: `adv:${o.id}`, kind: 'advance', obj: o.id, label: o.label, x: rc.x, y: rc.y, dist: rc.dist, adv: true, p: pa, roll, objs: [o.id], threat: at1(u, rc.x, rc.y), why: [`an Advance gets there on a ${roll}+`] });
       }
       // nearer to it for a later turn: a normal move (it still shoots), or an Advance when it has nothing to shoot
-      const tw = towards(u, o.x, o.y, Math.min(M, way), pieces);
+      const tw = stepTo(u, o.x, o.y, Math.min(M, way));
       // (a normal move ends where it ends: on another objective on the way, it holds that one)
-      if (tw.dist > 0.5) add({ id: `go:${o.id}`, kind: 'advance', stage: o.id, left: Math.max(0, way - 0.75 - tw.dist), label: o.label, x: tw.x, y: tw.y, dist: tw.dist, shots: shots(tw.x, tw.y, tw.dist), threat: at1(u, tw.x, tw.y), why: [] });
-      if (need > 6 && !here.some(x => x.v > 0.3)) { const rn = towards(u, o.x, o.y, M + 3.5, pieces); add({ id: `run:${o.id}`, kind: 'advance', stage: o.id, left: Math.max(0, way - 0.75 - rn.dist), label: o.label, x: rn.x, y: rn.y, dist: rn.dist, adv: true, objs: [], threat: at1(u, rn.x, rn.y), why: [] }); }
+      if (tw.dist > 0.5) add({ id: `go:${o.id}`, kind: 'advance', stage: o.id, left: Math.max(0, way - 0.75 - tw.dist), label: o.label, x: tw.x, y: tw.y, dist: tw.dist, to: [o.x, o.y], shots: shots(tw.x, tw.y, tw.dist), threat: at1(u, tw.x, tw.y), why: [] });
+      // (an Advance that their models stop no further on than a normal move is not one)
+      if (need > 6 && !here.some(x => x.v > 0.3)) { const rn = stepTo(u, o.x, o.y, M + 3.5); if (rn.dist > Math.max(0.5, tw.dist + 0.5)) add({ id: `run:${o.id}`, kind: 'advance', stage: o.id, left: Math.max(0, way - 0.75 - rn.dist), label: o.label, x: rn.x, y: rn.y, dist: rn.dist, to: [o.x, o.y], adv: true, objs: [], threat: at1(u, rn.x, rn.y), why: [] }); }
     }
     const hereObjs = onObjs(u, u.x, u.y);
     if (u.melee && canCharge) for (const t of theirs) {
@@ -415,7 +460,8 @@ export function coachPlan(c, params = {}) {
       for (const v of vars) {
         // where the move ends, and the roll it needs from there: the way may bend round terrain, so the unit can end
         // further from its target than a straight move would leave it
-        const mv = v.far > 0.05 ? towards(u, t.x, t.y, v.far, pieces) : { x: u.x, y: u.y, dist: 0 };
+        // (09.03: the move ends clear of every unit of theirs, the one it charges and any other on the way - shorter until it is)
+        const mv = stepTo(u, t.x, t.y, v.far);
         const at = mv.dist > 0.05 ? threatTo({ ...u, x: mv.x, y: mv.y }, t, { move: 0, ranges: [], melee: true }) : th0;
         const cp = at.charge ?? 0;
         if (at.engaged || !(cp >= P.chargeMin)) continue;
@@ -448,8 +494,8 @@ export function coachPlan(c, params = {}) {
       for (const t of theirs) {
         const g = unitGap(u, t), want = g - Math.max(1, reach - 1);
         if (!(want > 0) || want > M) continue;
-        const tw = towards(u, t.x, t.y, want, pieces), sh = shots(tw.x, tw.y, tw.dist);
-        if (sh.length) add({ id: `sht:${t.key}`, kind: 'shoot', label: t.name, x: tw.x, y: tw.y, dist: tw.dist, shots: sh, threat: at1(u, tw.x, tw.y), why: [] });
+        const tw = stepTo(u, t.x, t.y, want), sh = tw.dist > 0.05 ? shots(tw.x, tw.y, tw.dist) : [];
+        if (sh.length) add({ id: `sht:${t.key}`, kind: 'shoot', label: t.name, x: tw.x, y: tw.y, dist: tw.dist, to: [t.x, t.y], shots: sh, threat: at1(u, tw.x, tw.y), why: [] });
       }
     }
     // out of their reach, when where it stands is dangerous
@@ -697,8 +743,72 @@ export function coachPlan(c, params = {}) {
   let trace = null;
   if (params.trace && options.has(params.trace)) {
     const was = chosen.get(params.trace);
-    trace = options.get(params.trace).map(o => { chosen.set(params.trace, o); const v = valueOfState(true); return { id: o.id, kind: o.kind, x: o.x, y: o.y, dist: o.dist, p: o.p ?? 1, ...(o.mx != null ? { mx: o.mx, my: o.my, moveDist: o.moveDist ?? 0, need: o.need } : {}), ...(o.objP ? { objP: o.objP } : {}), chosen: o === was, ...v }; });
+    trace = options.get(params.trace).map(o => { chosen.set(params.trace, o); const v = valueOfState(true); return { id: o.id, kind: o.kind, x: o.x, y: o.y, dist: o.dist, p: o.p ?? 1, ...(o.adv ? { adv: true, roll: o.roll ?? null } : {}), why: o.why ?? [], ...(o.mx != null ? { mx: o.mx, my: o.my, moveDist: o.moveDist ?? 0, need: o.need } : {}), ...(o.objP ? { objP: o.objP } : {}), chosen: o === was, ...v }; });
     chosen.set(params.trace, was);
+  }
+
+  // ---- units of mine do not end on each other: a move that would end on the bases of a unit already settled ends beside
+  // or behind them - still clear of their models, in range of the objectives it was sent to, no further from what it shoots
+  // or charges, and within the same move. Settled first: what does not move; then the units sent onto an objective or into
+  // a charge; then the rest, the one that ends furthest from where the army stands first (the others queue up behind it).
+  // A unit is a block of bases here: where there is no room for the block within 6", the two are left on each other
+  if (P.apart > 0) {
+    const basesAt = (u, x, y) => u.models.map(m => ({ x: x + m.dx, y: y + m.dy, r: ext(m.fp) }));
+    const going = (u) => { const o = chosen.get(u.key); return can.get(u.key).canMove && (o.mx != null ? o.moveDist ?? 0 : o.dist ?? 0) > 0.05; };
+    const onOthers = (u, x, y, bases) => basesAt(u, x, y).some(a => bases.some(b => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < (a.r + b.r) ** 2 - 1e-9));
+    const cx = mine.reduce((a, u) => a + u.x, 0) / Math.max(1, mine.length), cy = mine.reduce((a, u) => a + u.y, 0) / Math.max(1, mine.length);
+    const tier = (u) => { const o = chosen.get(u.key); return o.mx != null || (o.objs ?? []).length ? 0 : 1; };
+    const ahead = (u) => { const o = chosen.get(u.key); return Math.hypot((o.mx ?? o.x) - cx, (o.my ?? o.y) - cy); };
+    // the units that stay where they are first, then those sent onto an objective or into a charge (their place is
+    // the point of the move), then the rest, the ones furthest ahead first
+    const base = mine.filter(going).sort((a, b) => tier(a) - tier(b) || (tier(a) === 1 ? ahead(b) - ahead(a) : 0));
+    const settle = (order) => {
+      const friends = [], patch = new Map(), crowd = []; let cost = 0;
+      for (const u of mine) if (!going(u)) friends.push(...basesAt(u, u.x, u.y));
+      for (const u of order) {
+        const o = chosen.get(u.key), chg = o.mx != null, ex = chg ? o.mx : o.x, ey = chg ? o.my : o.y, dist = chg ? o.moveDist ?? 0 : o.dist ?? 0;
+        let end = { x: ex, y: ey };
+        if (onOthers(u, ex, ey, friends)) {
+          const M = u.move ?? 6, lim = o.adv ? (o.roll ? M + o.roll : dist) : Math.max(M, dist);
+          const bent = Math.max(0, dist - Math.hypot(ex - u.x, ey - u.y)), far = (px, py) => Math.hypot(px - u.x, py - u.y) + bent;
+          const keep = chg ? onObjs(u, ex, ey) : o.objs.map(id => objOf.get(id)).filter(Boolean);
+          const aim = byT.get(chg ? o.target : o.shots?.[0]?.t), aimGap = aim ? unitGap({ ...u, x: ex, y: ey }, aim) : 0;
+          const ok = (px, py) => far(px, py) <= lim + 1e-6 && keep.every(q => objectiveGap({ ...u, x: px, y: py }, q, pieces) <= 0)
+            && (!aim || unitGap({ ...u, x: px, y: py }, aim) <= (chg ? Math.max(aimGap, o.need - 1e-6) : aimGap + 1)) && clearAt(u, px, py);
+          const sp = beside(u, ex, ey, friends, ok, 6);
+          if (sp && chg) {
+            // (the charge is rolled from the new place: straight at the target, the bases half an inch apart)
+            const t = byT.get(o.target), g = unitGap({ ...u, x: sp.x, y: sp.y }, t), L = Math.hypot(t.x - sp.x, t.y - sp.y) || 1, step = Math.max(0, g - 0.5), md = far(sp.x, sp.y);
+            const x = sp.x + (t.x - sp.x) / L * step, y = sp.y + (t.y - sp.y) / L * step;
+            patch.set(u.key, { mx: sp.x, my: sp.y, moveDist: md, x, y, ex: x, ey: y, dist: md + step, apart: true, note: 'set down beside your other units there' });
+            end = { x: sp.x, y: sp.y }; cost += sp.d;
+          } else if (sp) {
+            patch.set(u.key, { x: sp.x, y: sp.y, dist: far(sp.x, sp.y), apart: true, note: 'set down beside your other units there' });
+            end = { x: sp.x, y: sp.y }; cost += sp.d;
+          } else {
+            // no room beside them: a unit on its way somewhere stops short on its line, where it stands clear
+            let short = null;
+            if (!chg && !keep.length && o.to) { const way = wayTo(u, o.to[0], o.to[1], pieces); for (let d = dist - 0.5; !short && d > 0.05; d -= 0.5) { const tw = towards(u, o.to[0], o.to[1], d, pieces, way); if (tw.dist > 0.05 && !onOthers(u, tw.x, tw.y, friends) && clearAt(u, tw.x, tw.y)) short = tw; } }
+            // (an Advance cut to no more than its Move is a normal move: it can still shoot)
+            if (short) { patch.set(u.key, { x: short.x, y: short.y, dist: short.dist, apart: true, short: true, ...(o.adv && short.dist <= M + 1e-6 ? { adv: false } : {}), note: 'stops short: your other units are in the way further on' }); end = { x: short.x, y: short.y }; cost += Math.hypot(short.x - ex, short.y - ey); }
+            else { patch.set(u.key, { crowd: true, note: 'no room for the whole unit beside your others there: set its models where they fit' }); crowd.push(u.key); cost += 30; }
+          }
+        }
+        friends.push(...basesAt(u, end.x, end.y));
+      }
+      return { patch, crowd, cost, order };
+    };
+    let best = settle(base);
+    // the unit pushed furthest from where the plan wanted it is set down first instead, and the others find their
+    // places round it: kept while the units end nearer to where the plan wanted them
+    const pushed = (r, u) => { const pt = r.patch.get(u.key), o = chosen.get(u.key); return !pt ? 0 : pt.crowd ? 30 : Math.hypot((pt.mx ?? pt.x) - (o.mx ?? o.x), (pt.my ?? pt.y) - (o.my ?? o.y)); };
+    for (let n = 0; n < 3 && best.cost > 3; n++) {
+      const worst = best.order.reduce((a, u) => (pushed(best, u) > pushed(best, a) ? u : a), best.order[0]);
+      if (best.order[0] === worst) break;
+      const next = settle([worst, ...best.order.filter(u => u !== worst)]);
+      if (next.cost < best.cost - 0.5) best = next; else break;
+    }
+    for (const [key, pt] of best.patch) Object.assign(chosen.get(key), pt);
   }
 
   // ---- the targets, for the positions the plan gives
@@ -727,10 +837,12 @@ export function coachPlan(c, params = {}) {
       const th = K.theirOc[ob.id], d = K.dOf.get(ob.id);
       why.push(`${ob.label}: ${Math.round(oc[ob.id])} OC against ${Math.round(th)}${d && d.max > th ? `; they can bring ${Math.round(d.max)}` : ''}`);
     }
+    // (where it is set down, when not where it was first sent: after what the move is for)
+    if (o.note) why.push(o.note);
     const kind = o.kind === 'stay' ? (holds.length ? 'hold' : 'stay') : o.kind;
     return { unit: u.key, name: u.name, kind, label: o.label ?? holds[0]?.label ?? '', x: o.x, y: o.y, dist: o.dist ?? 0, ...(o.obj ? { obj: o.obj } : holds[0] && kind === 'hold' ? { obj: holds[0].id } : {}),
       ...(o.target ? { target: o.target } : {}), ...(o.adv ? { adv: true, ...(o.roll ? { advRoll: o.roll, advP: o.p } : {}) } : {}), ...(o.chargeP != null ? { chargeP: o.chargeP, need: o.need } : {}), ...(o.fallback ? { fallback: true } : {}), ...(o.mx != null ? { mx: o.mx, my: o.my, moveDist: o.moveDist ?? 0 } : {}),
-      ...(o.stage ? { stage: o.stage } : {}), ...(o.safe ? { safe: true } : {}), ...(o.held ? { held: o.held } : {}), fixed: !can.get(u.key).canMove,
+      ...(o.stage ? { stage: o.stage } : {}), ...(o.safe ? { safe: true } : {}), ...(o.held ? { held: o.held } : {}), ...(o.apart ? { apart: true } : {}), ...(o.short ? { short: true } : {}), ...(o.crowd ? { crowd: true } : {}), ...(o.note ? { note: o.note } : {}), fixed: !can.get(u.key).canMove,
       holds: holds.map(h => h.id), risk: rkEnd.get(u.key) ?? 0, value: mineV - (sc[0]?.v ?? mineV), why, alt, shoot: targets.get(u.key) ?? null, fight };
   });
   // (12.04) the order to fight in: where striking first saves most (fightOrder)

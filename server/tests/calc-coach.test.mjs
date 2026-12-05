@@ -465,3 +465,82 @@ test('Smokescreen (1 CP) is named when I mean to shoot a SMOKE unit of theirs, b
   assert.ok(!C.coachPlan(ctx(A, [{ ...tank, keywords: ['Vehicle'] }], { pair, phase: 'shooting' })).answers.some(a => a.kind === 'smokescreen'));
   assert.ok(!C.coachPlan(ctx(A, [tank], { pair, phase: 'charge' })).answers.some(a => a.kind === 'smokescreen'));
 });
+
+test('no move ends within engagement range of their models (09.03): beside them on an objective, short of them on the way, and the move before a charge stops clear of a unit in the way', () => {
+  const weak = (a) => (a.key[0] === 'A' ? [0, 0.2] : [0, 3]), strong = (a) => (a.key[0] === 'A' ? [0, 6] : [0, 1]);
+  const centre = OBJS.find(o => o.id === 'c');
+  const run = (A, Bs, odds, legal) => {
+    const c = ctx(A, Bs, { pair: pairOf(A, Bs, odds) }), plan = C.coachPlan(c, { legal, trace: A[0].key });
+    const end = (q) => ({ ...A[0], x: q.mx ?? q.x, y: q.my ?? q.y }), gap = (q) => Math.min(...Bs.map(t => N.unitGap(end(q), t)));
+    return { plan, opt: Object.fromEntries(plan.trace.map(q => [q.id, { ...q, gap: gap(q), far: q.moveDist ?? q.dist, onC: N.objectiveGap(end(q), centre, []) <= 0 }])), gaps: plan.trace.filter(q => (q.moveDist ?? q.dist) > 0.05).map(gap),
+      moved: plan.moves.filter(m => (m.moveDist ?? m.dist) > 0.05).map(m => Math.min(...Bs.map(t => N.unitGap({ ...A[0], x: m.mx ?? m.x, y: m.my ?? m.y }, t)))) };
+  };
+  // 1 · their unit stands on the centre, mine comes straight at it: the place in range of the marker is 1.9" from them
+  const a1 = [unit('A:1', 22, 22, 5, { ranges: [] })], b1 = [unit('B:t', 22, 29.5, 5, { ranges: [], melee: false })];
+  const was = run(a1, b1, weak, 0), now = run(a1, b1, weak, 1);
+  assert.ok(was.opt['obj:c'].gap < N.ENGAGEMENT && was.opt['obj:c'].onC, `before: ${was.opt['obj:c'].gap}`);
+  assert.ok(now.opt['obj:c'].gap > N.ENGAGEMENT && now.opt['obj:c'].onC && now.opt['obj:c'].far <= 6 + 1e-6, JSON.stringify([now.opt['obj:c'].gap, now.opt['obj:c'].far]));
+  assert.match(now.opt['obj:c'].why.join(), /beside their models on it/);
+  assert.ok(was.gaps.some(g => g <= N.ENGAGEMENT) && now.gaps.every(g => g > N.ENGAGEMENT), JSON.stringify(now.gaps.map(g => +g.toFixed(2))));
+  assert.ok(now.moved.every(g => g > N.ENGAGEMENT));
+  // 2 · their unit beside the centre, in the way of a slanting approach: no place in range of the marker is clear of it
+  //     within a normal move, so the objective is walked towards (short of them), not onto
+  const a2 = [unit('A:1', 27.5, 22.5, 5, { ranges: [] })], b2 = [unit('B:t', 25, 28.6, 5, { ranges: [], melee: false })];
+  const was2 = run(a2, b2, weak, 0), now2 = run(a2, b2, weak, 1);
+  assert.ok(was2.opt['obj:c'] && was2.opt['obj:c'].gap < N.ENGAGEMENT);
+  assert.equal(now2.opt['obj:c'], undefined); assert.ok(now2.opt['go:c'] && now2.opt['go:c'].gap > N.ENGAGEMENT && !now2.opt['go:c'].onC);
+  assert.ok(now2.gaps.every(g => g > N.ENGAGEMENT), JSON.stringify(now2.gaps.map(g => +g.toFixed(2))));
+  // 3 · a charge past another unit of theirs: the move stops clear of that one too, and the roll is the longer for it;
+  //     an Advance that would end on their models is not offered
+  const a3 = [unit('A:1', 22, 14, 5, { ranges: [], points: 150 })], b3 = [unit('B:t', 22, 26.5, 5, { ranges: [], points: 150 }), unit('B:mid', 25.2, 21.6, 5, { ranges: [], melee: false, points: 40 })];
+  const was3 = run(a3, b3, strong, 0), now3 = run(a3, b3, strong, 1);
+  assert.ok(was3.opt['chg:B:t'].gap < N.ENGAGEMENT && was3.opt['chg:B:t'].need === 6);
+  assert.ok(now3.opt['chg:B:t'].gap > N.ENGAGEMENT && now3.opt['chg:B:t'].need === 8 && now3.opt['chg:B:t'].p < was3.opt['chg:B:t'].p, JSON.stringify([now3.opt['chg:B:t'].gap, now3.opt['chg:B:t'].need]));
+  assert.ok(was3.opt['adv:c'] && now3.opt['adv:c'] === undefined);
+  assert.ok(now3.gaps.every(g => g > N.ENGAGEMENT), JSON.stringify(now3.gaps.map(g => +g.toFixed(2))));
+  // (an Advance that their models stop no further on than a normal move is not offered as one)
+  assert.ok(Object.values(now3.opt).every(q => !q.adv || q.far > 6 || q.roll != null), JSON.stringify(Object.values(now3.opt).filter(q => q.adv).map(q => [q.id, q.far])));
+});
+
+test('units of mine do not end their moves on each other: the later one ends beside the earlier, still on the objective and within its move', () => {
+  const one = [OBJS.find(o => o.id === 'c')];
+  const A = [unit('A:1', 22, 23.5, 5, { ranges: [], move: 8 }), unit('A:2', 22, 21.6, 5, { ranges: [], move: 8 }), unit('A:3', 22, 10, 5, { ranges: [], move: 6 })];
+  const Bs = [unit('B:t', 22, 41, 10, { ranges: [], oc: 20 })];
+  const c = { ...ctx(A, Bs, { pair: pairOf(A, Bs, () => [0, 1]) }), objs: one, geo: { ...GEO, objectives: one } };
+  const ends = (plan) => plan.moves.map(m => ({ ...A.find(u => u.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y }));
+  // (bases overlap when two models are nearer than their radii together)
+  const overlap = (a, b) => a.models.some(p => b.models.some(q => Math.hypot(a.x + p.dx - b.x - q.dx, a.y + p.dy - b.y - q.dy) < p.fp.r + q.fp.r - 1e-6));
+  const was = C.coachPlan(c, { apart: 0 }), now = C.coachPlan(c);
+  assert.deepEqual(was.moves.slice(0, 2).map(m => [m.kind, m.label]), [['take', 'Centre'], ['take', 'Centre']]);
+  assert.ok(overlap(ends(was)[0], ends(was)[1]), 'without the rule both are sent to the same place');
+  const e = ends(now);
+  assert.deepEqual(now.moves.slice(0, 2).map(m => [m.kind, m.label, !!m.apart]), [['take', 'Centre', false], ['take', 'Centre', true]]);
+  assert.ok(!overlap(e[0], e[1]) && !overlap(e[0], e[2]) && !overlap(e[1], e[2]));
+  assert.ok(N.objectiveGap(e[1], one[0], []) <= 0, 'still in range of the objective');
+  assert.ok(now.moves[1].dist <= 8 + 1e-6 && Math.abs(now.moves[1].dist - Math.hypot(e[1].x - 22, e[1].y - 21.6)) < 1e-6, String(now.moves[1].dist));
+  assert.ok(Math.hypot(e[1].x - ends(was)[1].x, e[1].y - ends(was)[1].y) <= 4 + 1e-6, 'no more than 4" from where it was sent');
+  // a unit that does not move is stood beside too: the first unit already on the place the second is sent to
+  const A2 = [unit('A:1', 22, 26.33, 5, { ranges: [], move: 8 }), unit('A:2', 22, 21.6, 5, { ranges: [], move: 8 })];
+  const c2 = { ...ctx(A2, Bs, { pair: pairOf(A2, Bs, () => [0, 1]) }), objs: one, geo: { ...GEO, objectives: one } };
+  const p2 = C.coachPlan(c2), e2 = p2.moves.map(m => ({ ...A2.find(u => u.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y }));
+  assert.equal(p2.moves[0].kind, 'hold'); assert.equal(p2.moves[1].kind, 'take');
+  assert.ok(!overlap(e2[0], e2[1]) && N.objectiveGap(e2[1], one[0], []) <= 0 && p2.moves[1].apart === true, JSON.stringify(p2.moves.map(m => [m.kind, m.x, m.y, m.apart])));
+});
+
+test('a unit sent through a block of my own units with no room beside them stops short on its line, and an Advance cut to its Move is a normal move', () => {
+  const far = [{ id: 'c', cls: 'central', side: null, label: 'Centre', x: 22, y: 44, host: [] }];
+  // a block of mine that has already moved, 12" deep and wide, across the way to the objective (and not on it)
+  const wall = { ...unit('A:w', 22, 34, 1, { ranges: [], move: 6 }), models: [] };
+  for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) wall.models.push({ dx: i * 1.5, dy: j * 1.5, fp: INF, oc: 2 });
+  const A = [unit('A:1', 22, 26, 5, { ranges: [], move: 6 }), wall];
+  const Bs = [unit('B:t', 22, 58, 10, { ranges: [], oc: 20 })];
+  const c = { ...ctx(A, Bs, { pair: pairOf(A, Bs, () => [0, 1]), done: { moved: { 'A:w': 6 } } }), objs: far, geo: { ...GEO, objectives: far } };
+  const overlap = (a, b) => a.models.some(p => b.models.some(q => Math.hypot(a.x + p.dx - b.x - q.dx, a.y + p.dy - b.y - q.dy) < p.fp.r + q.fp.r - 1e-6));
+  const at = (m) => ({ ...A[0], x: m.x, y: m.y });
+  const was = of(C.coachPlan(c, { apart: 0 }))['A:1'], now = of(C.coachPlan(c))['A:1'];
+  assert.ok(was.adv && was.dist > 9 && overlap(at(was), wall), 'without the rule: an Advance into the block ' + JSON.stringify([was.kind, was.adv, was.dist, was.x, was.y]));
+  assert.ok(now.apart && now.short && !overlap(at(now), wall), JSON.stringify([now.kind, now.x, now.y, now.dist, now.apart, now.short]));
+  assert.ok(now.dist > 0.05 && now.dist <= 6 + 1e-6 && !now.adv, 'it goes no further than its Move, so it is not an Advance: ' + JSON.stringify([now.dist, now.adv]));
+  assert.ok(Math.abs(now.x - 22) < 1e-6 && now.y > 26 && now.y < was.y, 'on its own line, short of where it was sent');
+  assert.match(now.why.join(' | '), /stops short: your other units are in the way/);
+});

@@ -20,7 +20,7 @@
 //  - cards count for the round in progress only (the hands of later rounds are not known).
 // Pure module (no DOM), unit-tested (tests/calc-playout.test.mjs).
 
-import { myTurn, moveCandidates, objectiveGap, turnThreats, killChance } from './nextturn.mjs';
+import { myTurn, moveCandidates, objectiveGap, turnThreats, killChance, ENGAGEMENT } from './nextturn.mjs';
 import { route, along, goesRound } from './paths.mjs';
 import { inPoly } from './board.mjs';
 import { p2d6 } from './sight.mjs';
@@ -29,7 +29,7 @@ const W = 44, H = 60, ROUNDS = 5;
 const CHARGE = 7;          // the average charge roll: a charge is walked when a move and this get the unit there
 const ADVANCE = 3;         // an Advance adds a D6: counted as 3"
 const RISKY = 0.5;          // a walk is not made to where the unit is this likely to be destroyed next turn
-const ENGAGE = 1;          // a unit that does not charge ends more than this from enemy bases (engagement range)
+const ENGAGE = ENGAGEMENT + 0.05;   // a unit that does not charge ends more than engagement range (03.04: 2") from enemy bases
 const other = (X) => (X === 'A' ? 'B' : 'A');
 const extent = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
 const abs = (u, x = u.x, y = u.y) => u.models.map(m => ({ x: x + m.dx, y: y + m.dy, r: extent(m.fp) }));
@@ -41,12 +41,15 @@ export function unitGap(a, b) {
   for (const p of abs(a)) for (const q of abs(b)) d = Math.min(d, Math.hypot(p.x - q.x, p.y - q.y) - p.r - q.r);
   return Math.max(0, d);
 }
-/** `dist` inches from the unit towards (tx, ty) - round dense terrain if it has to - shortened until every model is on the table. -> { x, y, dist } */
-export function towards(u, tx, ty, dist, pieces) {
-  if (!(dist > 0)) return { x: u.x, y: u.y, dist: 0 };
+/** The way from the unit to (tx, ty), round dense terrain if it has to: { pts, len } (to walk it more than once, pass it to towards()). */
+export function wayTo(u, tx, ty, pieces) {
   const rt = pieces && goesRound(u) ? route(u, tx, ty, pieces) : null;
-  const pts = rt && !rt.blocked ? rt.pts : [[u.x, u.y], [tx, ty]];
-  const len = rt && !rt.blocked ? rt.len : Math.hypot(tx - u.x, ty - u.y);
+  return rt && !rt.blocked ? { pts: rt.pts, len: rt.len } : { pts: [[u.x, u.y], [tx, ty]], len: Math.hypot(tx - u.x, ty - u.y) };
+}
+/** `dist` inches from the unit towards (tx, ty) - round dense terrain if it has to - shortened until every model is on the table. -> { x, y, dist } */
+export function towards(u, tx, ty, dist, pieces, way = null) {
+  if (!(dist > 0)) return { x: u.x, y: u.y, dist: 0 };
+  const { pts, len } = way ?? wayTo(u, tx, ty, pieces);
   if (!(len > 1e-9)) return { x: u.x, y: u.y, dist: 0 };
   for (let d = Math.min(dist, len); d > 0.05; d -= 0.5) {
     const p = along(pts, d);

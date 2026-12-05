@@ -5661,6 +5661,32 @@ Aggressor Squad (95 points)
     const tok = (tk) => cp.evaluate((k) => { const t = window.__calc.board().tokens.find(x => x.tk === k); return t ? { x: t.x, y: t.y } : null; }, tk);
     const planned = (extra = '') => cp.waitForSelector(`#board-coach[data-state="ready"]${extra}`, { timeout: 120000 });
     const near = (a, b, eps = 0.05) => Math.abs(a - b) <= eps;
+    // (1.177.0) where the plan in hand ends its moves: the gap of every mover to their units (09.03: more than engagement
+    // range), and the units of mine a mover would end on (bases as circles, as the planner has them)
+    const planEnds = () => cp.evaluate(async () => {
+      const N = await import('/calc/nextturn.mjs');
+      const c = window.__calc.board().coach, inp = c.input(), plan = c.plan;
+      const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+      const at = (m) => ({ ...inp.mine.find(x => x.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y });
+      const movers = plan.moves.filter(m => !m.fixed && ((m.kind === 'charge' ? m.moveDist ?? 0 : m.dist) > 0.05));
+      const foe = movers.map(m => ({ unit: m.unit, kind: m.kind, gap: Math.min(...inp.theirs.map(t => N.unitGap(at(m), t))) }));
+      const over = (a, b) => a.models.some(p => b.models.some(q => Math.hypot(a.x + p.dx - b.x - q.dx, a.y + p.dy - b.y - q.dy) < ext(p.fp) + ext(q.fp) - 1e-6));
+      const pairs = (pl) => { const e = pl.moves.map(m => ({ ...inp.mine.find(x => x.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y })), out = []; for (let i = 0; i < e.length; i++) for (let j = i + 1; j < e.length; j++) if (over(e[i], e[j])) out.push([e[i].key, e[j].key]); return out; };
+      // (the same table planned without the rule that sets units apart: what it would have stacked)
+      const CO = await import('/calc/coach.mjs'), loose = CO.plainPlan(CO.coachPlan(inp, { apart: 0 }));
+      const stacked = pairs(plan), crowd = plan.moves.filter(m => m.crowd).map(m => m.unit), apart = plan.moves.filter(m => m.apart).map(m => m.unit);
+      return { movers: movers.length, engagement: N.ENGAGEMENT, minGap: Math.min(99, ...foe.map(f => f.gap)), near: foe.filter(f => f.gap <= N.ENGAGEMENT), stacked, stackedLoose: pairs(loose), apart, crowd,
+        // a unit set apart stands on no other; a pair left on each other has a unit that says so
+        apartClear: apart.every(k => !stacked.some(p => p.includes(k))), told: stacked.every(p => p.some(k => crowd.includes(k))) };
+    });
+    // (the units of one army on the map now that stand on each other)
+    const stackedNow = () => cp.evaluate(() => {
+      const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+      const us = window.__calc.board().units.filter(u => u.tk.startsWith('A:')), out = [];
+      const over = (a, b) => a.models.some(p => b.models.some(q => Math.hypot(a.x + p.dx - b.x - q.dx, a.y + p.dy - b.y - q.dy) < ext(p.fp) + ext(q.fp) - 1e-6));
+      for (let i = 0; i < us.length; i++) for (let j = i + 1; j < us.length; j++) if (over(us[i], us[j])) out.push([us[i].tk, us[j].tk]);
+      return out;
+    });
     // (1.176.0) the Shoot section as it stands: every target with the units that shoot it, in the order shown
     let shotByTwo = 0;
     const shootOrder = async (c, when) => {
@@ -5708,6 +5734,9 @@ Aggressor Squad (95 points)
     // 🔴 Live table: the Coach plans my turn
     await cp.tap('#board-live'); await cp.waitForSelector('#board-live-bar');
     await planned();
+    // (the plan is worked out twice: with the first odds, then with the in-cover / standing-still / half-range ones when
+    //  they arrive. The checks below read the second, so that a plan read here is still the plan when a row is tapped)
+    await cp.waitForFunction(() => { const c = window.__calc.board().coach; return c.complete && c.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready'; }, null, { timeout: 120000 });
     const c0 = await coach();
     const lay0 = await cp.evaluate(() => {
       const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
@@ -5723,6 +5752,12 @@ Aggressor Squad (95 points)
     const nObj = await cp.evaluate(() => window.__calc.mission().objectives.length);
     check('"As this leaves the table": every objective with who holds it, the primary it pays, and their best reply', c0.plan.objectives.length === nObj && (await cp.locator('#board-coach-objs .coach-obj').count()) === nObj && Number.isFinite(c0.plan.score.now) && Number.isFinite(c0.plan.score.next) && /Primary:/.test(await cp.textContent('#board-coach-score')) && /Their reply/.test(await cp.textContent('#board-coach .coach-sec[data-sec="end"]')), JSON.stringify({ o: c0.plan.objectives.length, nObj, s: c0.plan.score }));
     const movers0 = c0.plan.moves.filter(m => !m.fixed && (m.kind === 'charge' ? m.moveDist : m.dist) > 0.05);
+    const ends0 = await planEnds();
+    check('round 1: no move of the plan ends within engagement range of a unit of theirs; units of mine sent to the same ground are set apart where there is room (fewer stand on each other than without the rule), and a row says so where there is none',
+      ends0.movers === movers0.length && ends0.near.length === 0 && ends0.apart.length >= 1 && ends0.apartClear && ends0.told && ends0.stacked.length < ends0.stackedLoose.length, JSON.stringify(ends0));
+    const notes0 = c0.plan.moves.filter(m => m.note);
+    const noteRows = await Promise.all(notes0.map(m => cp.textContent(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${m.unit}"]`)));
+    check('… and a unit set down beside the others (or cut short by them) says so on its Move row', notes0.length >= 1 && notes0.length === new Set([...ends0.apart, ...ends0.crowd]).size && notes0.every((m, i) => noteRows[i].includes(m.note)), JSON.stringify(notes0.map((m, i) => [m.unit, m.note, noteRows[i].slice(0, 160)])));
     check('the plan moves units (round 1: towards the objectives) and says how far', movers0.length >= 2 && new RegExp(`${movers0.length} to move`).test(await cp.textContent('#board-coach .coach-sec[data-sec="movement"] h4')), `${movers0.length} movers`);
     check('the card says what the coach does not count and how it was tested', /Not counted:/.test(await cp.innerHTML('#board-coach-how')) && /simulated/.test(await cp.innerHTML('#board-coach-how')));
     await cp.screenshot({ path: join(SHOTS, 'calc_174_coach_plan.png') });
@@ -5771,6 +5806,9 @@ Aggressor Squad (95 points)
       const at = await Promise.all(left.map(async m => ({ m, t: await tok(m.unit) })));
       check('📍 Move all on the map as suggested: every unit stands where the plan put it; nothing is left to move', at.every(({ m, t }) => near(t.x, m.mx ?? m.x) && near(t.y, m.my ?? m.y)) && c3.plan.moves.every(m => m.fixed || !((m.kind === 'charge' ? m.moveDist : m.dist) > 0.05)),
         JSON.stringify(c3.plan.moves.filter(m => !m.fixed).map(m => [m.unit, m.kind, m.dist])));
+      const st3 = await stackedNow();
+      await cp.screenshot({ path: join(SHOTS, 'calc_177_coach_units_apart.png') });
+      check('… and with the moves made, the only units of mine on each other on the map are those the plan said it had no room for', st3.every(p => p.some(k => ends0.crowd.includes(k) || c1.plan.moves.find(m => m.unit === k)?.crowd)), JSON.stringify({ st3, crowd: ends0.crowd }));
     } else check('📍 Move all on the map as suggested (fewer than two moves were left)', (await cp.locator('#board-coach-apply-all').count()) === 0);
     // Move done → Shoot
     await cp.tap('#board-coach-next');
@@ -5956,6 +5994,10 @@ Aggressor Squad (95 points)
           await cp.screenshot({ path: join(SHOTS, 'calc_176_coach_fight_order.png') });
         }
         {
+          // (1.177.0) round 2, the armies close: every move ends clear of their units, and the units of mine apart
+          const ends8 = await planEnds();
+          check('round 2 (the armies have closed): no move of the plan ends within engagement range of a unit of theirs (09.03), charges included (their move part); units of mine are set apart where there is room',
+            ends8.movers >= 2 && ends8.near.length === 0 && ends8.minGap > ends8.engagement && ends8.apartClear && ends8.told && ends8.stacked.length <= ends8.stackedLoose.length, JSON.stringify(ends8));
           // (1.176.0) the order to shoot in, in the plan of round 2 (more is in range than in round 1)
           const multi = await shootOrder(c8, 'round 2, the plan of the turn');
           check('Shoot: in round 1 or 2 a target was shot by two units or more (so the numbering was on the page)', shotByTwo >= 1, `${shotByTwo} such targets`);
