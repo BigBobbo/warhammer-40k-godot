@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.179.2",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Coach says when its figure for a unit that has charged is off, and when it is right",
+      "changes": [
+        "\"How the coach decides\": a unit of yours that has charged loses more than its figure says against a player who charges everything (about 33% said, 42% lost in test games); against a player who plays the objectives the figure is about right (34% said, 37% lost in 80 test games). So read a charge's figure as the low end when the other player throws everything forward.",
+        "The \"lost in their turn\" figures were also checked with four other pairs of armies (160 test games): the units called safe lose 3-4% there too, and over all units the plan says 18-20% lost where the dice take 23%."
+      ]
+    },
+    {
       "version": "1.179.1",
       "date": "2026-12-04",
       "summary": "Combat Calc: the Deploy step's units line no longer breaks into three lines on a tablet",

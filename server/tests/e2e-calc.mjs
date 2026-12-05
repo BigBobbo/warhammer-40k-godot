@@ -5774,7 +5774,7 @@ Aggressor Squad (95 points)
       check('their turn: the units that stand to lose a fifth or more are listed with the plan\'s own figures and who does it', rows.length === want.length && rows.every((r, i) => r.tk === want[i].unit && Math.abs(r.loss - want[i].loss) < 0.001 && /lost to \S/.test(r.text)) && c0.plan.threats.every(t => t.by.length >= 1 && t.loss > 0 && t.loss <= 1 && t.p >= 0 && t.p <= t.loss + 0.4),
         JSON.stringify({ rows: rows.map(r => [r.tk, r.loss, r.text.slice(0, 50)]), want: want.map(t => [t.unit, +t.loss.toFixed(3)]), all: c0.plan.threats.map(t => [t.unit, +t.loss.toFixed(2), t.by.length]) }).slice(0, 700));
       const how = await cp.evaluate(() => document.getElementById('board-coach-how-risk')?.textContent ?? '');
-      check('"How the coach decides" says the loss is two answers mixed, and what the dice said of each', /two answers mixed half and half/.test(how) && /called units safe that then lost 16% of their wounds/.test(how) && /the plan says 21% lost where the dice take 25%/.test(how), how.slice(0, 300));
+      check('"How the coach decides" says the loss is two answers mixed, and what the dice said of each', /two answers mixed half and half/.test(how) && /called units safe that then lost 16% of their wounds/.test(how) && /the plan says 21% lost where the dice take 25%/.test(how) && /against a player who charges everything \(about 33% said, 42% lost/.test(how) && /against a player who plays the objectives the figure is about right \(34% said, 37% lost in 80 games\)/.test(how), how.slice(0, 300));
     }
     const movers0 = c0.plan.moves.filter(m => !m.fixed && (m.kind === 'charge' ? m.moveDist : m.dist) > 0.05);
     const ends0 = await planEnds();

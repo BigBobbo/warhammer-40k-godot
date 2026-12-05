@@ -744,3 +744,11 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
   beside "Place the rest" (the label had flex-basis 0). The row now wraps (`.row.wrap-row`) and the label keeps
   its line (`#board-units-lab-A`); the Coach browser block measures it (one line, the button under it, inside
   the column).
+- 1.179.2, is the risk right elsewhere? (the same check, final code.) Other armies against berserk: ork-lions +
+  wagons-sw, 80 games - called safe 658 unit-turns, 4.1% of wounds lost (1.7% destroyed); all 18.0% said, 23.3%
+  lost (20.1% on the figure's own yardstick); charge made 27.6% said, 38.8% lost. ork-sw + lions-sw, 80 games -
+  called safe 523, 2.9% lost (0.8% destroyed); all 19.5% said, 23.0% lost (20.2%); charge made 30.6% / 38.9%.
+  Against the coach itself (Space Wolves v Custodes, 80 games): called safe 550, 1.7% lost (0.4% destroyed); all
+  19.1% said, 21.5% lost (18.6%); charge made 34.3% said, 36.8% lost (34.1% on the yardstick: right). So the
+  under-call for a unit that has charged is mostly the charge-everything player going for whatever came
+  forward, not the plan's arithmetic; the card now says both figures (`RISK_TESTED`).
