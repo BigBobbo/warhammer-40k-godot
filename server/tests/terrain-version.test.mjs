@@ -1,5 +1,9 @@
 // Terrain Setup (/terrain/): the version shown in the app, the changelog and the offline cache agree, and the offline
 // set holds every file the app needs. Mirrors calc-version.test.mjs.
+//
+// Terrain Setup caches its own copies of shared /calc/ modules (terrain-11e.mjs, board.mjs, armath.mjs, ...), cache
+// first: they refresh only when terrain/sw.js's cache name changes. So this test is part of `npm run test:calc` too:
+// every release (a Combat Calc one as well) bumps terrain/version.mjs and the cache name in terrain/sw.js.
 // Run: node --test server/tests/terrain-version.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +16,8 @@ const pub = new URL('../public/', import.meta.url);
 
 test('app version = newest changelog entry = service worker cache name', () => {
   assert.match(TERRAIN_VERSION, /^\d+\.\d+\.\d+$/);
-  assert.equal(TERRAIN_VERSION, history.releases[0].version);
+  assert.equal(TERRAIN_VERSION, history.releases[0].version,
+    'a new release (the Combat Calc\'s too: Terrain Setup caches the shared /calc/ modules) bumps public/terrain/version.mjs and the cache name in public/terrain/sw.js');
   assert.ok(sw.includes(`const CACHE = 'w40k-terrain-${TERRAIN_VERSION}'`), 'bump the cache name in sw.js with the version');
   assert.ok(sw.includes("'./version.mjs'"), 'version.mjs is part of the offline shell');
 });

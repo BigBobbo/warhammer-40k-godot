@@ -660,7 +660,7 @@ function drawProgress() {
   const L = S.layout, pl = placedOf(L.id);
   const n = pl.f.filter(no => L.footprints.some(f => f.no === no)).length, N = L.footprints.length;
   const k = pl.o.filter(id => L.objectives.some(o => o.id === id)).length, K = L.objectives.length;
-  $('#progress').innerHTML = `<span><b id="progress-text">${n} of ${N} placed</b>${K ? `<span class="progress-obj" id="progress-obj"> · ${k} of ${K} objectives</span>` : ''}</span>`
+  $('#progress').innerHTML = `<span><b id="progress-text">${n} of ${N} placed</b>${K ? ` <span class="progress-obj" id="progress-obj">· ${k} of ${K} objectives</span>` : ''}</span>`
     + `<span class="bar" aria-hidden="true"><i style="width:${Math.round((100 * n) / N)}%"></i></span>`;
   // every terrain area placed: say so (the objectives are a reminder token each, counted but not needed for it)
   const banner = $('#done-banner');

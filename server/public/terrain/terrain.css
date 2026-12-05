@@ -342,8 +342,8 @@ h2.label {
 .group-h { margin-top: 8px; padding: 0 2px; }
 .group-h .count { color: var(--text-muted); font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .progress { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--text-secondary); }
-.progress b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.progress-obj { font-variant-numeric: tabular-nums; }
+.progress b { color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.progress-obj { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .done-banner { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--done) 45%, var(--line)); background: var(--done-wash); font-size: 13.5px; color: var(--text-primary); }
 .done-banner[hidden] { display: none; }
 .done-banner .ico { width: 18px; height: 18px; color: var(--done); margin-top: 1px; }

@@ -77,3 +77,6 @@ bench_data/**
 
 # Combat calc e2e screenshots (server/tests/e2e-calc.mjs)
 server/tests/screenshots/
+
+# Python bytecode (scripts/40kdc audit helpers)
+__pycache__/

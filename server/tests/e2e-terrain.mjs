@@ -3,13 +3,18 @@
 //
 // Boots relay-server.js and drives the player path: both Force Dispositions -> the pairing's missions -> Layout B ->
 // the map with every terrain area numbered; Measurements on (the labels of a sample piece are the numbers layout.mjs
-// computes, never typed in here); selecting a piece from the list and from the map; marking pieces placed (kept after
-// a reload); units; a deep link, a bad address, back / forward and the last set-up reopening; the printed sheet
-// (print media); AR on a browser without it (an in-page sheet, not an alert); live AR on a STAND-IN WebXR device
-// (scripted hit-test points and cameras, as e2e-calc.mjs's 1.129): the three corner taps from a long edge on a tablet
-// and from a short edge on a phone, the layout drawn where the physical table puts it, the readouts in the person's own
-// words, the focus / Placed / layers / Turn 180° / Corners / End AR buttons and the 2D checklist following; offline
-// (the service worker's cache). No console or page errors anywhere.
+// computes, never typed in here; on a phone no label on another, the ones that do not fit counted under the map);
+// selecting a piece from the list and from the map; the objectives as 11th edition terrain objectives (the area is the
+// objective); marking pieces placed (Mark as placed moves on to the next piece; kept after a reload; every area placed
+// says so); units; the keyboard (the focus kept on Next and on a new screen's heading, and back on AR after its
+// sheet); a deep link, a bad address (said so on the matchup), back / forward and the last set-up reopening; the
+// printed sheet (print media); AR on a browser without it (an in-page sheet, not an alert); live AR on a STAND-IN
+// WebXR device (scripted hit-test points and cameras, as e2e-calc.mjs's 1.129): the three corner taps from a long edge
+// on a tablet and from a short edge on a phone, the layout drawn where the physical table puts it, the readouts in the
+// person's own words, the focus / Placed / layers / Turn 180° / Corners / End AR buttons and the app's state following
+// (the hidden 2D page drawn again only when AR ends), taps on the AR bars kept from the table; a phone held sideways;
+// offline (the service worker's cache) and a new version taking over (AR reloads into it first). No console or page
+// errors anywhere.
 // Screenshots go to $TERRAIN_SHOTS (default: server/tests/screenshots/) as terrain_*.png.
 //
 // Run: cd server && npm run test:e2e:terrain                  (every section)
@@ -88,6 +93,28 @@ const mapLabels = (page, owner, svg = '#map-svg') => page.$$eval(`${svg} .tm-pil
   .map(e => `${e.dataset.axis}|${e.dataset.edge}|${e.querySelector('text').textContent.replace(/^[←↑↓] /, '').replace(/ →$/, '')}`).sort(), owner);
 const selKey = (page) => page.getAttribute('#sel-card', 'data-key');
 const progressText = (page) => page.textContent('#progress-text');
+const focusedId = (page) => page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName || '');
+/**
+ * The map's measurement labels as the browser draws them: how many, how many overlap another (by more than half a
+ * pixel each way), the smallest text height in CSS px, the left-out count the map carries and the caption under it.
+ */
+const labelFit = (page, notes = '#map-notes') => page.evaluate((notes) => {
+  const svg = document.getElementById('map-svg');
+  const boxes = [...svg.querySelectorAll('.tm-pill rect')].map(r => r.getBoundingClientRect());
+  let over = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) over++;
+    }
+  }
+  const cap = document.querySelector(`${notes} .map-cap`);
+  return {
+    drawn: boxes.length, over, tapes: Number(svg.dataset.tapes), hidden: Number(svg.dataset.hidden),
+    textPx: Math.round(10 * Math.min(...[...svg.querySelectorAll('.tm-pill text')].map(t => t.getBoundingClientRect().height))) / 10,
+    mapW: Math.round(svg.getBoundingClientRect().width), cap: cap?.textContent ?? '', capShown: !!cap?.checkVisibility(),
+  };
+}, notes);
 const screenOf = (page) => page.evaluate(() => document.getElementById('main').className.replace('screen screen-', ''));
 const samplePiece = (L) => L.footprints.find(f => !f.axisAligned && f.anchors.length === 2) ?? L.footprints[0];
 async function waitScreen(page, name) {
@@ -107,8 +134,11 @@ async function pickLayout(page, { tag, a, b, letter, press, shots }) {
   check(`${tag}: your Force Disposition is chosen; no missions until both are`,
     (await page.getAttribute(`.opt[data-side="a"][data-disp="${a}"]`, 'aria-pressed')) === 'true' && await page.locator('.mission').count() === 0);
   await press(`.opt[data-side="b"][data-disp="${b}"]`);
-  // the pair is complete: on to its layouts
+  // the pair is complete: on to its layouts (the new screen's heading has the focus: a screen reader or a keyboard
+  // goes on from the top of it, not from a button that has gone)
   await waitScreen(page, 'layout');
+  check(`${tag}: the layouts screen opens with the focus on its heading ("Choose the layout")`,
+    await page.evaluate(() => document.activeElement?.tagName === 'H1' && document.activeElement.textContent === 'Choose the layout'), await focusedId(page));
   const opts = LAY.layoutOptions(a, b), m = opts[0].missions;
   const pairing = await page.$$eval('#pairing .mission', els => els.map(e => e.textContent.trim()));
   check(`${tag}: the pairing's primary missions are shown (${m.A} vs ${m.B})`, pairing.length === 2 && pairing[0] === m.A && pairing[1] === m.B, JSON.stringify(pairing));
@@ -136,12 +166,13 @@ async function pickLayout(page, { tag, a, b, letter, press, shots }) {
   await waitScreen(page, 'setup');
   await page.waitForSelector('#map-svg');
   const opt = opts.find(o => o.letter === letter), L = LAY.cardLayout(opt.id);
-  check(`${tag}: the address is the set-up's (#/${a}/${b}/${letter})`, new URL(page.url()).hash === `#/${a}/${b}/${letter}`, page.url());
+  check(`${tag}: the address is the set-up's (#/${a}/${b}/${letter}); the focus on its heading`, new URL(page.url()).hash === `#/${a}/${b}/${letter}`
+    && (await focusedId(page)) === 'ctx', `${page.url()} ${await focusedId(page)}`);
   const badges = await page.$$eval('#map-svg .tm-badge', els => els.map(e => Number(e.textContent)).sort((x, y) => x - y));
   check(`${tag}: Layout ${letter} (${opt.deployment.name}): ${L.footprints.length} numbered terrain areas on the map, walls drawn`,
     JSON.stringify(badges) === JSON.stringify(L.footprints.map(f => f.no).sort((x, y) => x - y))
     && await page.locator('#map-svg .tm-wall').count() === L.footprints.reduce((n, f) => n + f.features.length, 0), JSON.stringify(badges));
-  check(`${tag}: the checklist has every piece and every objective marker; 0 of ${L.footprints.length} placed`,
+  check(`${tag}: the checklist has every piece and every objective; 0 of ${L.footprints.length} placed`,
     await page.locator('#pieces li.piece').count() === L.footprints.length && await page.locator('#objs li.piece').count() === L.objectives.length
     && (await progressText(page)) === `0 of ${L.footprints.length} placed`);
   const k = Number(await selKey(page)), selF = L.footprints.find(f => f.no === k);
@@ -186,8 +217,15 @@ try {
     await page.waitForSelector('#map-svg.measure-all');
     const owners = await page.$$eval('#map-svg .tm-pill', els => els.map(e => e.dataset.owner));
     const everyPiece = L.footprints.every(x => owners.some(o => o.split(' ').includes(`f${x.no}`)));
-    check('phone: Measurements on: every terrain area and objective is measured', everyPiece && L.objectives.every(ob => owners.some(o => o.split(' ').includes(`o:${ob.id}`))),
+    check('phone: Measurements on: every terrain area and objective has measurements on the map', everyPiece && L.objectives.every(ob => owners.some(o => o.split(' ').includes(`o:${ob.id}`))),
       `${owners.length} labels`);
+    // a phone's map is too small for every label at a size that reads: no label is drawn on another; the ones left out
+    // are counted under the map (the selected piece's own are always drawn, and the checklist has them all)
+    const fit = await labelFit(page);
+    const allTapes = VIEW.tapes(L, { measure: 'all', objectives: true, selected: first.no }).length;
+    check(`phone: Measurements on (map ${fit.mapW} px wide): ${fit.drawn} labels drawn, none on another, text ${fit.textPx} px tall; the other ${fit.hidden} of ${fit.tapes} said so under the map`,
+      fit.over === 0 && fit.drawn + fit.hidden === fit.tapes && fit.tapes === allTapes && fit.drawn >= 0.7 * fit.tapes && fit.textPx >= 9
+      && (fit.hidden === 0 ? !fit.capShown : fit.capShown && fit.cap.startsWith(`${fit.tapes - fit.hidden} of ${fit.tapes} measurements fit on the map at this size`)), JSON.stringify(fit));
     await shot(page, 'phone_05_measurements');
     // select the sample (a turned piece) from the list: the map (scrolled into view), its card and its labels
     await press(`#row-f${f.no} .piece-main`);
@@ -230,13 +268,26 @@ try {
     check(`phone: Next selects the next piece (${after})`, (await selKey(page)) === String(after));
     await press('#prev');
     check('phone: Previous goes back', (await selKey(page)) === String(other.no));
-    // an objective marker from its group
+    // an objective from its group: an 11th edition terrain objective (the terrain area its point is in IS the
+    // objective), drawn as that area ringed, not as a marker with a 3" range
     const ob = [...L.objectives].sort((p, q) => p.x - q.x || p.y - q.y)[0];
     await press(`#row-o-${ob.id} .piece-main`);
     await page.waitForFunction((id) => document.getElementById('sel-card')?.dataset.key === id, ob.id);
-    check('phone: an objective marker selected from the "Objective markers" group: its card and its own measurements',
-      await page.locator(`#map-svg .tm-obj.sel[data-obj="${ob.id}"]`).count() === 1
-      && (await page.textContent('#sel-meas .meas-txt')).replace(/\s+/g, ' ').trim() === LAY.describeAnchor(ob.anchor, 'in'));
+    const areasWord = `area${ob.hostNos.length > 1 ? 's' : ''} ${ob.hostNos.join(' and ')}`;
+    const obCard = await page.evaluate((id) => ({
+      group: document.getElementById('objs-h').textContent.replace(/\s+/g, ' ').trim(), sub: document.querySelector('#sel-card .sel-title .sub').textContent,
+      hint: document.querySelector('#sel-card .sel-hint')?.textContent ?? '', rings: [...document.querySelectorAll('#map-svg .tm-objarea.sel')].map(e => e.dataset.for),
+      range: document.querySelectorAll('#map-svg .tm-obj-range').length, sel: document.querySelectorAll(`#map-svg .tm-obj.sel[data-obj="${id}"]`).length,
+      row: document.querySelector(`#row-o-${id} .piece-meta`)?.textContent ?? '',
+    }), ob.id);
+    check(`phone: an objective selected from the "Objectives" group: "Terrain objective: ${areasWord}", the area ringed on the map (no 3" range), its point's own measurements`,
+      obCard.group === `Objectives ${L.objectives.length}` && obCard.sub === `Terrain objective: ${areasWord}` && obCard.row === `Terrain objective: ${areasWord}`
+      && obCard.hint.startsWith(`The objective is the whole of terrain ${areasWord}`) && obCard.rings.length === ob.hostNos.length && obCard.range === 0 && obCard.sel === 1
+      && (await page.textContent('#sel-meas .meas-txt')).replace(/\s+/g, ' ').trim() === LAY.describeAnchor(ob.anchor, 'in'), JSON.stringify(obCard));
+    // (the map scrolled back into view: the objective's area ringed, its card under the map)
+    await page.waitForFunction(() => { const r = document.querySelector('.map-col').getBoundingClientRect(); return Math.abs(r.top - document.querySelector('.toolbar').getBoundingClientRect().bottom) < 12; }, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(150);
+    await shot(page, 'phone_06b_objective');
 
     // mark three placed: two by their checkbox, one by the card's button
     const three = L.footprints.slice(0, 3).map(x => x.no);
@@ -245,6 +296,18 @@ try {
     await press(`#row-f${three[2]} .piece-main`);
     await page.waitForFunction((no) => document.getElementById('sel-card')?.dataset.key === String(no), three[2]);
     await press('#sel-placed');
+    // Mark as placed moves on to the next piece not placed yet (the core loop at the table: place, tap, the next one's
+    // measurements), its card brought into view, the focus still on the button
+    const nextNo = L.footprints.find(x => !three.includes(x.no) && x.no > three[2])?.no;
+    const moved = await page.waitForFunction((no) => document.getElementById('sel-card')?.dataset.key === String(no), nextNo, { timeout: 5000 }).then(() => true, () => false);
+    await page.waitForTimeout(400); // (the smooth scroll)
+    const placedNext = await page.evaluate(() => {
+      const top = document.getElementById('sel-card').getBoundingClientRect().top, tb = document.querySelector('.toolbar').getBoundingClientRect().bottom;
+      return { focus: document.activeElement?.id, pressed: document.getElementById('sel-placed').getAttribute('aria-pressed'), cardTop: Math.round(top - tb), half: Math.round(innerHeight / 2 - tb) };
+    });
+    check(`phone: Mark as placed on ${three[2]} moves on to the next piece not placed (${nextNo}): its card's top in view, the focus kept on the button`,
+      moved && placedNext.focus === 'sel-placed' && placedNext.pressed === 'false' && placedNext.cardTop >= -2 && placedNext.cardTop <= placedNext.half, JSON.stringify({ ...placedNext, sel: await selKey(page) }));
+    await shot(page, 'phone_07a_next_after_placed');
     const N = L.footprints.length;
     const placedState = async () => ({
       text: await progressText(page),
@@ -266,10 +329,20 @@ try {
     await shot(page, 'phone_08_checklist');
     // un-tick one; clear them all
     await page.locator(`#row-f${three[0]} .chk input`).tap();
-    check(`phone: un-ticking one: "2 of ${N} placed"`, (await progressText(page)) === `2 of ${N} placed`);
+    check(`phone: un-ticking one: "2 of ${N} placed"`, (await progressText(page)) === `2 of ${N} placed`
+      && (await page.textContent('#progress-obj')) === `· 0 of ${L.objectives.length} objectives` && await page.isHidden('#done-banner'));
+    // every terrain area placed: the checklist says the terrain is set up (the objectives are counted, not needed)
+    for (const x of L.footprints) if (!(await page.isChecked(`#row-f${x.no} .chk input`))) await page.locator(`#row-f${x.no} .chk input`).tap();
+    const banner = await page.evaluate(() => ({ shown: !!document.getElementById('done-banner')?.checkVisibility(), text: document.getElementById('done-banner').textContent.replace(/\s+/g, ' ').trim(),
+      wide: document.documentElement.scrollWidth - innerWidth, head: Math.round(document.querySelector('.panel-head').getBoundingClientRect().right - document.querySelector('.panel').getBoundingClientRect().right) }));
+    check(`phone: all ${N} areas ticked: "${N} of ${N} placed" and "Terrain set up." above the checklist (nothing wider than the screen)`, (await progressText(page)) === `${N} of ${N} placed` && banner.shown
+      && banner.text === `Terrain set up. All ${N} areas are placed; 0 of ${L.objectives.length} objectives marked.` && banner.wide <= 0 && banner.head <= 0, JSON.stringify(banner));
+    await page.locator('#progress').scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, -60));
+    await shot(page, 'phone_09_all_placed');
     await press('#clear-placed');
-    check('phone: Clear the placed marks (after asking): 0 placed', (await progressText(page)) === `0 of ${N} placed`
-      && await page.locator('#pieces .chk input:checked').count() === 0);
+    check('phone: Clear the placed marks (after asking): 0 placed, the banner gone', (await progressText(page)) === `0 of ${N} placed`
+      && await page.locator('#pieces .chk input:checked').count() === 0 && await page.isHidden('#done-banner'));
     await ctx.close();
   }
 
@@ -289,11 +362,18 @@ try {
     const far = L.footprints[L.footprints.length - 1];
     await page.locator(`#map-svg .tm-badge[data-no="${far.no}"]`).tap();
     await page.waitForFunction((no) => document.getElementById('sel-card')?.dataset.key === String(no), far.no);
-    await page.waitForFunction((no) => { const r = document.getElementById(`row-f${no}`).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }, far.no, { timeout: 5000 }).catch(() => {});
-    const row = await page.evaluate((no) => { const r = document.getElementById(`row-f${no}`).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, vh: innerHeight }; }, far.no);
+    // (the row must come out from under the selected piece's card, which stays at the top of the checklist)
+    const rowClear = (no) => { const r = document.getElementById(`row-f${no}`).getBoundingClientRect(), c = document.getElementById('sel-card').getBoundingClientRect(); return r.top >= c.bottom - 1 && r.bottom <= innerHeight; };
+    await page.waitForFunction(rowClear, far.no, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(300); // (the smooth scroll settles)
+    const row = await page.evaluate((no) => { const r = document.getElementById(`row-f${no}`).getBoundingClientRect(), c = document.getElementById('sel-card').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), cardBottom: Math.round(c.bottom), vh: innerHeight }; }, far.no);
     const mapStays = await page.evaluate(() => { const r = document.getElementById('map-svg').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
-    check(`tablet: number ${far.no} tapped on the map: selected, its row scrolled into view, the map still in view`,
-      row.top >= 0 && row.bottom <= row.vh && mapStays && await page.locator(`#row-f${far.no}.sel`).count() === 1, JSON.stringify(row));
+    check(`tablet: number ${far.no} tapped on the map: selected, its row scrolled into view below the selected piece's card, the map still in view`,
+      row.top >= row.cardBottom - 1 && row.bottom <= row.vh && mapStays && await page.locator(`#row-f${far.no}.sel`).count() === 1, JSON.stringify(row));
+    // the card at the top of the checklist leaves room for the list under it (a tablet's landscape screen: at least
+    // three rows, not one)
+    const room = await page.evaluate(() => { const c = document.getElementById('sel-card').getBoundingClientRect(), rows = [...document.querySelectorAll('#pieces li.piece')].map(e => e.getBoundingClientRect()); return { card: Math.round(c.height), under: Math.round(innerHeight - c.bottom), rowH: Math.round(Math.max(...rows.map(r => r.height))) }; });
+    check(`tablet: the selected piece's card (${room.card} px) leaves ${room.under} px for the checklist under it: three rows or more`, room.under >= 3 * room.rowH, JSON.stringify(room));
     await shot(page, 'tablet_05_map_tap');
     // Measurements on: every piece; the sample piece's labels
     await press('#tb-measure');
@@ -329,6 +409,24 @@ try {
     const k1 = await selKey(page);
     await page.keyboard.press('ArrowLeft');
     check('desktop: the → key selects the next piece, ← the one before', k1 === String(order[order.indexOf(k0) + 1]) && (await selKey(page)) === String(k0), `${k0} -> ${k1}`);
+    // the keyboard on the card's buttons: Enter on Next, and again - the card is drawn again each time, the focus
+    // stays on Next; at the end of the list it moves to Previous
+    await page.focus('#next');
+    await page.keyboard.press('Enter');
+    const fNext1 = await focusedId(page);
+    await page.keyboard.press('Enter');
+    check('desktop: Enter on Next twice: two pieces on, the focus still on Next', fNext1 === 'next' && (await focusedId(page)) === 'next'
+      && (await selKey(page)) === String(order[order.indexOf(k0) + 2]), `${fNext1} ${await focusedId(page)} ${await selKey(page)}`);
+    await page.evaluate((last) => window.__terrain.select(last), L.objectives.length ? L.objectives[L.objectives.length - 2].id : order[order.length - 2]);
+    await page.focus('#next');
+    await page.keyboard.press('Enter');
+    check('desktop: Next onto the last item of the list: Next is off, the focus moves to Previous', (await focusedId(page)) === 'prev' && await page.isDisabled('#next'), await focusedId(page));
+    // the map's buttons are a plain group (role=toolbar would promise arrow keys between them): the arrow keys there do
+    // not step the pieces either
+    await page.evaluate((k) => window.__terrain.select(k), k0);
+    await page.focus('#tb-measure');
+    await page.keyboard.press('ArrowRight');
+    check('desktop: the map\'s buttons are a group; → there leaves the selection alone', (await page.getAttribute('.toolbar-in', 'role')) === 'group' && (await selKey(page)) === String(k0));
     // units: cm, then eighths, then back to tenths; remembered
     const f = samplePiece(L);
     await press(`#row-f${f.no} .piece-main`);
@@ -378,12 +476,18 @@ try {
     await page.goForward();
     await waitScreen(page, 'layout');
     check('deeplink: Forward: the layouts', await page.locator('.lcard').count() === 3);
-    // bad addresses fall back to the matchup
-    for (const bad of ['#/nope/reconnaissance/C', '#/purge-the-foe/reconnaissance/D', '#/purge-the-foe/reconnaissance/C/extra', '#/%E0%A4%A']) {
+    // bad addresses fall back to the matchup, saying so
+    for (const bad of ['#/purge-the-foe/reconisance/C', '#/nope/reconnaissance/C', '#/purge-the-foe/reconnaissance/D', '#/purge-the-foe/reconnaissance/C/extra', '#/%E0%A4%A']) {
       await page.goto(`${BASE}/terrain/${bad}`);
       await waitScreen(page, 'matchup');
-      check(`deeplink: a bad address (${bad}) falls back to the matchup`, await page.locator('.opt').count() === 10 && new URL(page.url()).hash === '#/');
+      const note = await page.evaluate(() => ({ shown: !!document.getElementById('bad-link')?.checkVisibility(), text: document.getElementById('bad-link')?.textContent ?? '' }));
+      check(`deeplink: a bad address (${bad}) falls back to the matchup, with a note that the link is not a set-up this app knows`,
+        await page.locator('.opt').count() === 10 && new URL(page.url()).hash === '#/' && note.shown
+        && note.text.startsWith('That link is not a set-up this app knows') && note.text.includes(bad), JSON.stringify(note));
+      if (bad === '#/purge-the-foe/reconisance/C') await shot(page, 'deeplink_02_bad_link');
     }
+    await page.tap('.opt[data-side="a"][data-disp="purge-the-foe"]');
+    check('deeplink: the note goes once a choice is made', await page.locator('#bad-link').count() === 0);
     // the last set-up opens again on the next visit (no address)
     await page.goto(`${BASE}/terrain/#/purge-the-foe/reconnaissance/C`);
     await page.waitForSelector('#map-svg');
@@ -393,6 +497,13 @@ try {
     await p2.goto(`${BASE}/terrain/`);
     await p2.waitForSelector('#map-svg');
     check('deeplink: the next visit opens the last set-up', new URL(p2.url()).hash === '#/purge-the-foe/reconnaissance/C' && (await p2.textContent('#ctx')).includes('Layout C'));
+    // the same layout the other way round (you and your opponent swapped) is the last set-up too
+    await page.goto(`${BASE}/terrain/#/reconnaissance/purge-the-foe/C`);
+    await page.waitForFunction(() => document.getElementById('ctx')?.textContent.includes('Reconnaissance vs Purge the Foe'));
+    await p2.goto(`${BASE}/terrain/#/`);
+    await p2.goto(`${BASE}/terrain/`);
+    await p2.waitForSelector('#map-svg');
+    check('deeplink: the same layout with the sides swapped: the next visit opens it that way round', new URL(p2.url()).hash === '#/reconnaissance/purge-the-foe/C', p2.url());
     // saved data that is not JSON, or nonsense: a clean start, no errors
     for (const junk of ['{not json', JSON.stringify({ v: 1, last: { a: 'x', b: 'y', letter: 'Q' }, prefs: { units: 'furlongs', measure: 'yes' }, placed: { bad: 1, take_and_hold_vs_disruption_2: { f: ['x', 3, 3, -1], o: [5] } } })]) {
       await p2.evaluate((v) => localStorage.setItem('w40k_terrain_v1', v), junk);
@@ -404,6 +515,34 @@ try {
     await p2.goto(`${BASE}/terrain/#/take-and-hold/disruption/B`);
     await p2.waitForSelector('#map-svg');
     check('deeplink: nonsense saved marks are cleaned (the one real mark kept), units back to inches', (await progressText(p2)).startsWith('1 of ') && (await p2.inputValue('#tb-units')) === 'in');
+    // what stands on a piece, as it is (11th edition 13.01-13.02): a terrain feature standing on its own (a catwalk),
+    // and an area with dense and light features, each with its own category and height
+    const catWord = { dense: 'dense', light: 'light', exposed: 'exposed' };
+    const DR = LAY.layoutOptions('disruption', 'reconnaissance').find(o => o.id === 'disruption_vs_reconnaissance_1'), LD = LAY.cardLayout(DR.id);
+    const cw = LD.footprints.find(f => f.cls === 'feature');
+    await p2.goto(`${BASE}/terrain/#/disruption/reconnaissance/${DR.letter}`);
+    await p2.waitForSelector('#map-svg');
+    await p2.tap(`#row-f${cw.no} .piece-main`);
+    await p2.waitForFunction((no) => document.getElementById('sel-card')?.dataset.key === String(no), cw.no);
+    const cwTxt = { more: (await p2.textContent('#sel-more')).replace(/\s+/g, ' '), row: await p2.textContent(`#row-f${cw.no} .piece-meta`) };
+    check(`deeplink: ${cw.label} (piece ${cw.no}, ${DR.id}) is a ${cw.category} feature standing on its own, not "no terrain features on it"`,
+      cwTxt.more.includes(`${cw.label} standing on its own: a ${catWord[cw.category]} terrain feature, ${cw.heightIn}" tall. Its footprint is the terrain area.`)
+      && !/No terrain features/.test(cwTxt.more) && cwTxt.row.includes('stands on its own'), JSON.stringify(cwTxt));
+    let mx = null;
+    for (const o of LAY.layoutOptions('take-and-hold', 'take-and-hold')) {
+      const f = LAY.cardLayout(o.id).footprints.find(f => new Set(f.features.map(w => w.category)).size > 1);
+      if (f) { mx = { o, f }; break; }
+    }
+    if (mx) {
+      await p2.goto(`${BASE}/terrain/#/take-and-hold/take-and-hold/${mx.o.letter}`);
+      await p2.waitForSelector('#map-svg');
+      await p2.tap(`#row-f${mx.f.no} .piece-main`);
+      await p2.waitForFunction((no) => document.getElementById('sel-card')?.dataset.key === String(no), mx.f.no);
+      const feats = await p2.$$eval('#sel-more .sel-feats li', els => els.map(e => `${e.querySelector('.feat-name').textContent}|${e.querySelector('.feat-cat').textContent}`));
+      const want = [...new Set(mx.f.features.map(w => `${w.label}|${catWord[w.category]}${w.heightIn ? `, ${w.heightIn}" tall` : ''}`))];
+      check(`deeplink: an area with dense and light features (piece ${mx.f.no}, ${mx.o.id}): each feature with its own category (${want.map(w => w.replace('|', ': ')).join('; ')})`,
+        want.every(w => feats.some(g => g.replace(/^\d+ × /, '') === w)) && feats.length === want.length, JSON.stringify(feats));
+    } else check('deeplink: a layout with an area of dense and light features exists', false);
     await ctx.close();
   }
 
@@ -428,9 +567,17 @@ try {
       pieces: document.querySelectorAll('#ps-pieces tbody tr').length, objs: document.querySelectorAll('#ps-objs tbody tr').length,
       pills: document.querySelectorAll('#print-sheet svg.measure-all .tm-pill').length,
       firstRow: [...document.querySelectorAll('#ps-pieces tbody tr:first-child td')].map(td => td.textContent),
+      objHead: [...document.querySelectorAll('#ps-objs thead th')].map(th => th.textContent),
+      objAreas: [...document.querySelectorAll('#ps-objs tbody tr td:nth-child(3)')].map(td => td.textContent),
+      key: document.querySelector('#print-sheet .ps-key').textContent,
     }));
     const f1 = L.footprints[0], a1 = f1.anchors[0];
-    check(`print: titled "Take and Hold vs Disruption · Layout B" (${B.deployment.name}); a row for each of the ${L.footprints.length} terrain areas and ${L.objectives.length} objective markers; the map with every measurement`,
+    // (the sheet lists the objectives as the app does: by kind, then across the table)
+    const objAreas = [...L.objectives].map(ob => `Terrain area${ob.hostNos.length > 1 ? 's' : ''} ${ob.hostNos.join(' and ')}`).sort();
+    check('print: the objectives are terrain objectives: "Objective | Its point | The objective", each one\'s terrain area; the key says where to stand and what an objective is',
+      JSON.stringify(sheet.objHead) === '["Objective","Its point","The objective"]' && JSON.stringify([...sheet.objAreas].sort()) === JSON.stringify(objAreas)
+      && sheet.key.startsWith('Stand at a long (60") edge: it is the bottom edge.') && sheet.key.includes('Objectives are terrain objectives'), JSON.stringify({ h: sheet.objHead, a: sheet.objAreas }));
+    check(`print: titled "Take and Hold vs Disruption · Layout B" (${B.deployment.name}); a row for each of the ${L.footprints.length} terrain areas and ${L.objectives.length} objectives; the map with every measurement`,
       sheet.h1 === 'Take and Hold vs Disruption · Layout B' && sheet.sub.includes(B.deployment.name) && sheet.pieces === L.footprints.length && sheet.objs === L.objectives.length
       && sheet.pills === VIEW.tapes(L, { measure: 'all' }).length
       && sheet.firstRow[0] === String(f1.no) && sheet.firstRow[4] === `${LAY.fmtLen(a1.x.d, 'in')} from ${a1.x.edge}, ${LAY.fmtLen(a1.y.d, 'in')} from ${a1.y.edge}`, JSON.stringify(sheet));
@@ -446,6 +593,14 @@ try {
     const { ctx, page } = await newPage(browser, 'ar', PHONE);
     await page.goto(`${BASE}/terrain/#/take-and-hold/disruption/B`);
     await page.waitForSelector('#map-svg');
+    // every control a finger uses is at least 44 px each way on a touch screen (the steps, the toolbar, the card's
+    // buttons, the rows and their Placed boxes, How to measure, the footer's links). (Measured here, in a fresh phone
+    // context: after a full-page screenshot Playwright's Chromium stops reporting (pointer: coarse) for the context.)
+    const small = await page.evaluate(() => [...document.querySelectorAll('button, a[href], summary, select, .chk')]
+      .filter(e => e.checkVisibility() && !e.closest('#print-sheet, dialog, .chk'))
+      .map(e => { const r = e.getBoundingClientRect(); return { el: e.id || e.getAttribute('class') || e.tagName, text: e.textContent.trim().slice(0, 24), w: Math.round(r.width), h: Math.round(r.height), minH: getComputedStyle(e).minHeight }; })
+      .filter(b => b.w < 44 || b.h < 44));
+    check('ar (phone): every button, link and Placed box on the set-up is at least 44 px each way', small.length === 0 && await page.evaluate(() => matchMedia('(pointer: coarse)').matches), JSON.stringify(small));
     let dialogs = 0;
     page.on('dialog', () => { dialogs++; });
     await page.tap('#tb-ar');
@@ -456,7 +611,27 @@ try {
     await shot(page, 'ar_01_unsupported');
     await page.tap('#sheet-ok');
     await page.waitForFunction(() => !document.getElementById('sheet').open);
-    check('ar: OK closes it; the map is still there', await page.isVisible('#map-svg'));
+    check('ar: OK closes it; the map is still there, the focus back on AR', await page.isVisible('#map-svg') && (await focusedId(page)) === 'tb-ar', await focusedId(page));
+    // from the keyboard: Enter on AR opens the sheet again (AR is never disabled while it starts: busy, not disabled),
+    // Escape closes it, the focus back on AR
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('dialog#sheet[open]', { timeout: 10000 });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('sheet').open);
+    check('ar: from the keyboard: Enter on AR, Escape: the focus back on AR', (await focusedId(page)) === 'tb-ar' && !(await page.isDisabled('#tb-ar')), await focusedId(page));
+    // How to measure, from the line beside the map: a sheet with the four rules
+    await page.tap('#map-notes [data-howto]');
+    await page.waitForSelector('dialog#sheet[open][data-kind="howto"]', { timeout: 5000 });
+    const how = await page.evaluate(() => document.getElementById('sheet').textContent.replace(/\s+/g, ' '));
+    const orient = await page.textContent('#map-notes .orient');
+    check('ar: beside the map, where to stand ("Stand at a long (60") edge: on the map it is the bottom edge."); "How to measure" there opens the rules: square to the nearest edge, the marked points, terrain objectives',
+      orient.startsWith('Stand at a long (60") edge: on the map it is the bottom edge.')
+      && ['Stand at either long (60") edge of the table: on the map it is the bottom edge', 'Every distance is square to the nearest table edge', 'two marked points, 1 and 2',
+        'Objectives are terrain objectives (11th edition)'].every(s => how.includes(s)), `${orient} | ${how.slice(0, 200)}`);
+    await shot(page, 'ar_00_howto_sheet');
+    await page.tap('#sheet-ok');
+    await page.waitForFunction(() => !document.getElementById('sheet').open);
+    check('ar: OK: the focus back on "How to measure"', await page.evaluate(() => document.activeElement?.matches('[data-howto]')));
     await ctx.close();
   }
 
@@ -483,7 +658,8 @@ try {
         constructor() { super(); this.enabledFeatures = ['hit-test', 'local', 'dom-overlay', 'anchors']; this.renderState = {}; this.ended = false; }
         updateRenderState(s) { Object.assign(this.renderState, s); }
         async requestReferenceSpace() { return {}; }
-        async requestHitTestSource() { return {}; }
+        // (window.__endDuringStart: the session ends while AR is starting - the person backs out, or the system ends it)
+        async requestHitTestSource() { if (window.__endDuringStart) { await this.end(); throw new DOMException('The session has ended.', 'InvalidStateError'); } return {}; }
         // (as a real session: no frame after the session ends, and a frame can be cancelled)
         requestAnimationFrame(cb) { return this.ended ? 0 : setTimeout(() => { if (!this.ended) cb(performance.now(), frame); }, 30); }
         cancelAnimationFrame(id) { clearTimeout(id); }
@@ -556,6 +732,21 @@ try {
       check('arlive: a session that will not start: "Could not start AR" with the reason in a sheet; the page as it was', s.kind === 'ar-failed' && s.text.includes('The AR session was refused.') && !s.on && !s.ov, JSON.stringify(s));
       await ctx.close();
     }
+    // 0b. a session that ends while AR is starting: nothing failed (no error sheet), the page is back as it was
+    {
+      const { ctx, page } = await newPage(browser, 'arlive-ended', PHONE);
+      await ctx.addInitScript(standIn);
+      await page.goto(`${BASE}/terrain/#/take-and-hold/disruption/B`);
+      await page.waitForSelector('#map-svg');
+      await page.evaluate(() => { window.__endDuringStart = true; });
+      await page.tap('#tb-ar');
+      const back = await until(page, () => window.__sessions === 1 && window.__session?.ended && !window.__terrain.S.arBusy && !document.body.classList.contains('ar-on'));
+      await page.waitForTimeout(300);
+      const s = await page.evaluate(() => ({ sheet: document.getElementById('sheet').open, ov: !!document.getElementById('arg-ov'), canvas: !!document.getElementById('arg-canvas'), map: !!document.getElementById('map-svg')?.checkVisibility(), ar: window.__terrain.S.ar, focus: document.activeElement?.id }));
+      check('arlive: a session that ends while AR is starting: no error sheet, the overlay gone, the set-up back as it was (the focus on AR)',
+        back && !s.sheet && !s.ov && !s.canvas && s.map && s.ar === false && s.focus === 'tb-ar', JSON.stringify(s));
+      await ctx.close();
+    }
 
     // 1. a tablet, from a long edge; ARCore reads the table 3% long
     {
@@ -620,7 +811,7 @@ try {
       check(`arlive: all ${N} terrain areas and ${nWalls} walls are drawn where armap.mjs's table puts them`, fpOk && wallOk);
       check('arlive: ... and that is where the physical table has them (to 1 mm; the 3% read error fitted out)', fpPhys && wallPhys);
       const drawn = await page.evaluate(() => ({ badges: window.__arg.labels('badge').map(Number).sort((a, b) => a - b), objectives: [...window.__arg.drawn.objectives].sort(), walls: window.__arg.drawn.walls.size }));
-      check(`arlive: the numbers of the 2D map on every piece (${N}), the ${L.objectives.length} objective markers with their 3" range, every wall as a 3D ghost`,
+      check(`arlive: the numbers of the 2D map on every piece (${N}), the ${L.objectives.length} terrain objectives (each one's area ringed), every wall as a 3D ghost`,
         JSON.stringify(drawn.badges) === JSON.stringify([...order].sort((a, b) => a - b)) && JSON.stringify(drawn.objectives) === JSON.stringify(L.objectives.map(o => o.id).sort()) && drawn.walls === nWalls, JSON.stringify(drawn));
       // Where: the ring over the table, in inches from the person's own edges
       await aim(page, W(10, 20));
@@ -632,6 +823,24 @@ try {
         && JSON.stringify(await flines(page)) === JSON.stringify(f0.anchors.map(a => `${LAY.fmtLen(a.x.d, 'in')} from ${a.x.edge} · ${LAY.fmtLen(a.y.d, 'in')} from ${a.y.edge === 'top' ? 'the far edge' : 'your edge'}`)));
       const small1 = await smallButtons(page);
       check('arlive: every button in the AR bars is at least 44 px', small1.length === 0, JSON.stringify(small1));
+      // a tap on the AR bars is for the button, not the table (dom-overlay's beforexrselect cancelled there); a tap
+      // anywhere else on the screen reaches the table
+      const xrsel = await page.evaluate(() => {
+        const fire = (id) => { const e = new Event('beforexrselect', { bubbles: true, cancelable: true }); document.getElementById(id).dispatchEvent(e); return e.defaultPrevented; };
+        return { placed: fire('arg-placed'), tool: fire('arg-l-walls'), text: fire('arg-msg'), screen: fire('arg-ov') };
+      });
+      check('arlive: a tap on the AR bars (a button, a tool, the text) never reaches the table (beforexrselect cancelled); elsewhere on the screen it does',
+        xrsel.placed && xrsel.tool && xrsel.text && !xrsel.screen, JSON.stringify(xrsel));
+      // nothing changes: nothing is written to the AR bars (no restyle or repaint of the overlay with every frame)
+      await until(page, () => !window.__arg.notice || window.__arg.notice.until < performance.now() - 150);
+      const churn = await page.evaluate(() => new Promise((res) => {
+        let n = 0;
+        const frames0 = window.__arg.frames;
+        const mo = new MutationObserver((l) => { n += l.length; });
+        mo.observe(document.getElementById('arg-ov'), { subtree: true, childList: true, attributes: true, characterData: true });
+        setTimeout(() => { mo.disconnect(); res({ mutations: n, frames: window.__arg.frames - frames0 }); }, 800);
+      }));
+      check(`arlive: the phone held still: ${churn.frames} frames drawn, nothing written to the AR bars`, churn.frames >= 10 && churn.mutations === 0, JSON.stringify(churn));
       await page.waitForTimeout(150);
       await shot(page, 'ar_03_pinned');
       // the anchors: ARCore corrects its map by 2 cm, the corners follow, the layout with them
@@ -643,27 +852,31 @@ try {
       const back = await until(page, ([no, want]) => { const g = window.__arg.footprintWorld(no); return g.every((p, i) => Math.abs(p[0] - want[i][0]) < 0.001 && Math.abs(p[2] - want[i][2]) < 0.001); }, [sel0, f0.poly.map(([X, Y]) => W(X, Y))]);
       check('arlive: when ARCore moves the anchored corners 2 cm, the layout follows them (and back)', followed && back);
 
-      // the focus stepper; the 2D map's selection follows
+      // the focus stepper; the app's selection follows (the 2D page, hidden under AR, is not drawn again until AR ends)
       const i0 = order.indexOf(sel0), n1 = order[i0 + 1];
+      await page.evaluate(() => { window.__map0 = document.getElementById('map-svg'); window.__card0 = document.getElementById('sel-card').innerHTML; });
       await page.tap('#arg-next');
-      check(`arlive: ▶ focuses the next piece (${n1}); the 2D map selects it too`, await until(page, (n) => window.__arg.focus === n && document.getElementById('sel-card')?.dataset.key === String(n), n1)
+      check(`arlive: ▶ focuses the next piece (${n1}); the app selects it too`, await until(page, (n) => window.__arg.focus === n && window.__terrain.S.sel === n, n1)
         && await waitTxt(page, 'arg-ftitle', `${n1} of ${N} · ${fp(n1).label}`));
       await page.tap('#arg-prev');
-      check(`arlive: ◀ goes back to ${sel0}`, await until(page, (n) => window.__arg.focus === n && document.getElementById('sel-card')?.dataset.key === String(n), sel0));
-      // Placed: marks it, the checklist follows, and the focus moves on to the next piece not placed
+      check(`arlive: ◀ goes back to ${sel0}`, await until(page, (n) => window.__arg.focus === n && window.__terrain.S.sel === n, sel0));
+      // Placed: marks it (saved: the checklist), and the focus moves on to the next piece not placed
       await page.tap('#arg-placed');
-      const placed1 = await until(page, ([p, n, N]) => window.__arg.placed.has(p) && window.__arg.focus === n && document.getElementById('progress-text')?.textContent === `1 of ${N} placed`
-        && document.querySelector(`#row-f${p} .chk input`)?.checked && document.getElementById('sel-card')?.dataset.key === String(n), [sel0, n1, N]);
+      const placed1 = await until(page, ([p, n, id]) => window.__arg.placed.has(p) && window.__arg.focus === n && window.__terrain.store.placed[id]?.f.includes(p)
+        && window.__terrain.S.sel === n && JSON.parse(localStorage.getItem('w40k_terrain_v1')).placed[id].f.includes(p), [sel0, n1, L.id]);
+      const hidden2d = await page.evaluate(() => ({ map: document.getElementById('map-svg') === window.__map0, card: document.getElementById('sel-card').innerHTML === window.__card0 }));
+      check('arlive: while AR runs the hidden 2D page is not drawn again (its map and card as they were)', hidden2d.map && hidden2d.card, JSON.stringify(hidden2d));
       // (drawn again on the next frame)
       await until(page, (p) => window.__arg.drawn.numbers.get(p).userData.state === 'placed', sel0);
       const green = await page.evaluate((p) => ({ fill: window.__arg.drawn.footprints.get(p).material.color.getHexString(), badge: window.__arg.drawn.numbers.get(p).userData.state, prog: document.getElementById('arg-progress').textContent }), sel0);
-      check(`arlive: Placed ✓ marks ${sel0} placed (green on the table, ticked in the checklist: "1 of ${N} placed") and moves on to ${n1}`,
+      check(`arlive: Placed ✓ marks ${sel0} placed (green on the table, "1 of ${N} placed", saved in the checklist) and moves on to ${n1}`,
         placed1 && green.fill === '2e9e5b' && green.badge === 'placed' && green.prog === `1 of ${N} placed`, JSON.stringify(green));
       await page.tap('#arg-prev');
       await until(page, (n) => window.__arg.focus === n, sel0);
       const pressed = await page.getAttribute('#arg-placed', 'aria-pressed');
       await page.tap('#arg-placed');
-      const unplaced = await until(page, ([p, N]) => !window.__arg.placed.has(p) && window.__arg.focus === p && document.getElementById('progress-text')?.textContent === `0 of ${N} placed`, [sel0, N]);
+      const unplaced = await until(page, ([p, N, id]) => !window.__arg.placed.has(p) && window.__arg.focus === p && !window.__terrain.store.placed[id].f.includes(p)
+        && document.getElementById('arg-progress').textContent === `0 of ${N} placed`, [sel0, N, L.id]);
       await page.tap('#arg-placed');
       const replaced = await until(page, ([p, n]) => window.__arg.placed.has(p) && window.__arg.focus === n, [sel0, n1]);
       check('arlive: on a placed piece Placed shows pressed; a tap un-marks it (the checklist too), another marks it again', pressed === 'true' && unplaced && replaced);
@@ -686,7 +899,7 @@ try {
       // a tap on a piece on the table focuses it
       const t5 = L.footprints.find(f => f.no !== sel0 && f.no !== n1 && f.anchors.length === 1 && f.centroid[1] > 22) ?? L.footprints[4];
       await tapAt(page, W(t5.centroid[0], t5.centroid[1]));
-      check(`arlive: a tap on piece ${t5.no} on the table focuses it; the 2D map follows`, await until(page, (n) => window.__arg.focus === n && document.getElementById('sel-card')?.dataset.key === String(n), t5.no));
+      check(`arlive: a tap on piece ${t5.no} on the table focuses it; the app's selection follows`, await until(page, (n) => window.__arg.focus === n && window.__terrain.S.sel === n, t5.no));
       // All: no focus, every piece measured (the 2D map's measure-all tapes); again: back to the piece
       await page.tap('#arg-all');
       const allTapes = VIEW.tapes(L, { measure: 'all', objectives: true });
@@ -743,10 +956,10 @@ try {
       const end = await page.evaluate(() => ({
         ov: !!document.getElementById('arg-ov'), canvas: !!document.getElementById('arg-canvas'), map: !!document.getElementById('map-svg')?.checkVisibility(),
         ar: window.__terrain.S.ar, ended: window.__arg.ended, anchors: window.__anchors.every(a => a.deleted), prog: document.getElementById('progress-text').textContent,
-        sel: document.getElementById('sel-card').dataset.key,
+        sel: document.getElementById('sel-card').dataset.key, row: !!document.querySelector(`#row-f${window.__terrain.S.sel}.sel`), focus: document.activeElement?.id,
       }));
-      check(`arlive: End AR: the overlay and the GL canvas go, every anchor deleted; the set-up is back with "1 of ${N} placed" and piece ${t5.no} selected`,
-        !end.ov && !end.canvas && end.map && end.ar === false && end.ended && end.anchors && end.prog === `1 of ${N} placed` && end.sel === String(t5.no), JSON.stringify(end));
+      check(`arlive: End AR: the overlay and the GL canvas go, every anchor deleted; the set-up is drawn again as AR left it: "1 of ${N} placed", piece ${t5.no} selected (the focus on AR)`,
+        !end.ov && !end.canvas && end.map && end.ar === false && end.ended && end.anchors && end.prog === `1 of ${N} placed` && end.sel === String(t5.no) && end.row && end.focus === 'tb-ar', JSON.stringify(end));
       // and AR starts again
       await page.tap('#tb-ar');
       const restart = await until(page, () => document.body.classList.contains('ar-on') && window.__sessions === 2 && !window.__arg.ended && !window.__arg.table && !!document.getElementById('arg-diag')?.checkVisibility());
@@ -821,15 +1034,57 @@ try {
   if (want.has('landscape')) {
     console.log('landscape');
     const { ctx, page } = await newPage(browser, 'landscape', SIDEWAYS);
+    const L = LAY.cardLayout(LAY.layoutOptions('take-and-hold', 'disruption').find(o => o.letter === 'B').id);
     await page.goto(`${BASE}/terrain/#/take-and-hold/disruption/B`);
     await page.waitForSelector('#map-svg');
+    // the set-up gets the whole height: no app header (the toolbar has the way back), the map as tall as the screen
+    // under the toolbar, its numbers apart
     const geo = await page.evaluate(() => {
       const m = document.getElementById('map-svg').getBoundingClientRect(), p = document.querySelector('.panel').getBoundingClientRect();
-      return { mapRight: m.right, mapBottom: m.bottom, mapW: m.width, panelLeft: p.left, vh: innerHeight };
+      const tb = document.querySelector('.toolbar').getBoundingClientRect();
+      const nums = [...document.querySelectorAll('#map-svg .tm-badge circle')].map(c => c.getBoundingClientRect());
+      let touching = 0;
+      for (let i = 0; i < nums.length; i++) for (let j = i + 1; j < nums.length; j++) {
+        const a = nums[i], b = nums[j];
+        if (Math.hypot((a.left + a.right - b.left - b.right) / 2, (a.top + a.bottom - b.top - b.bottom) / 2) < (a.width + b.width) / 2 - 0.5) touching++;
+      }
+      return { mapRight: Math.round(m.right), mapTop: Math.round(m.top), mapBottom: Math.round(m.bottom), mapW: Math.round(m.width), panelLeft: Math.round(p.left), vh: innerHeight,
+        tbBottom: Math.round(tb.bottom), header: getComputedStyle(document.querySelector('.top')).display, back: !!document.getElementById('tb-back')?.checkVisibility(), touching };
     });
-    check('landscape: the map beside the selected piece, the whole map on the screen', geo.panelLeft >= geo.mapRight - 1 && geo.mapBottom <= geo.vh && geo.mapW >= 300, JSON.stringify(geo));
+    check(`landscape: no app header on the set-up ("Layouts" in the toolbar instead); the map ${geo.mapW} px wide beside the selected piece, whole on the screen, its numbers apart`,
+      geo.header === 'none' && geo.back && geo.panelLeft >= geo.mapRight - 1 && geo.mapBottom <= geo.vh && geo.mapW >= 330 && geo.touching === 0, JSON.stringify(geo));
     await shot(page, 'landscape_01_setup');
-    await page.goto(`${BASE}/terrain/`);
+    // a row further down the checklist: the map stays beside it (sticky), the selected piece's card comes into view
+    const lastNo = L.footprints[L.footprints.length - 1].no;
+    await page.locator(`#row-f${lastNo} .piece-main`).scrollIntoViewIfNeeded();
+    await page.tap(`#row-f${lastNo} .piece-main`);
+    await page.waitForFunction((no) => document.getElementById('sel-card')?.dataset.key === String(no), lastNo);
+    // (the smooth scroll back up the long list)
+    await page.waitForFunction(() => { const c = document.getElementById('sel-card').getBoundingClientRect(), tb = document.querySelector('.toolbar').getBoundingClientRect(); return c.top >= tb.bottom - 1 && c.top <= tb.bottom + 24; }, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(150);
+    const after = await page.evaluate(() => {
+      const m = document.getElementById('map-svg').getBoundingClientRect(), c = document.getElementById('sel-card').getBoundingClientRect(), tb = document.querySelector('.toolbar').getBoundingClientRect();
+      return { scrolled: Math.round(scrollY), mapTop: Math.round(m.top), mapBottom: Math.round(m.bottom), cardTop: Math.round(c.top), tbBottom: Math.round(tb.bottom), vh: innerHeight };
+    });
+    check(`landscape: piece ${lastNo} tapped low in the checklist: the map still beside it, whole, and the piece's card scrolled into view`,
+      after.scrolled > 0 && after.mapTop >= after.tbBottom - 1 && after.mapBottom <= after.vh && after.cardTop >= after.tbBottom - 1 && after.cardTop <= after.tbBottom + 24, JSON.stringify(after));
+    await shot(page, 'landscape_03_row_tapped');
+    // Measurements on: what fits on the map, no label on another; how many are left out heads the checklist
+    await page.tap('#tb-measure');
+    await page.waitForSelector('#map-svg.measure-all');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const fit = await labelFit(page, '#map-notes-side');
+    check(`landscape: Measurements on: ${fit.drawn} of ${fit.tapes} labels on the map, none on another (text ${fit.textPx} px); the count beside it`,
+      fit.over === 0 && fit.drawn + fit.hidden === fit.tapes && fit.textPx >= 9 && (fit.hidden === 0 || (fit.capShown && fit.cap.startsWith(`${fit.tapes - fit.hidden} of ${fit.tapes} measurements fit`))), JSON.stringify(fit));
+    await shot(page, 'landscape_04_measurements');
+    await page.tap('#tb-measure');
+    // the way back: Layouts in the toolbar; the three layouts side by side
+    await page.tap('#tb-back');
+    await waitScreen(page, 'layout');
+    const cards = await page.$$eval('.lcard', els => els.map(e => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), h: Math.round(r.height) }; }));
+    check('landscape: "Layouts" goes back to the three layouts, side by side (one row, not one tall column)',
+      cards.length === 3 && cards.every(c => Math.abs(c.top - cards[0].top) <= 1) && Math.max(...cards.map(c => c.h)) <= 412, JSON.stringify(cards));
+    await shot(page, 'landscape_02_layouts');
     await page.tap('.step[data-step="matchup"]');
     await waitScreen(page, 'matchup');
     await shot(page, 'landscape_02_matchup');
@@ -867,8 +1122,50 @@ try {
       && await page.evaluate(() => !!navigator.serviceWorker.controller));
     await page.tap('#tb-ar');
     await page.waitForSelector('dialog#sheet[open]', { timeout: 10000 });
-    check('offline: AR loads its module from the cache too (its sheet opens)', ['ar-unsupported', 'ar-failed'].includes(await page.getAttribute('#sheet', 'data-kind')));
+    // (this browser has no WebXR: a module that loaded says exactly that; one that did not load would say why not)
+    const off = await page.evaluate(() => ({ kind: document.getElementById('sheet').dataset.kind, text: document.getElementById('sheet').textContent }));
+    check('offline: AR loads its module from the cache too (the "not available here" sheet, not a failed load)', off.kind === 'ar-unsupported' && !/Failed to fetch|import/i.test(off.text), JSON.stringify(off));
+    await page.tap('#sheet-ok');
+    await page.waitForFunction(() => !document.getElementById('sheet').open);
     await ctx.setOffline(false);
+
+    // a new version takes over this page while it is in use (a new worker; here one at another script address, as an
+    // update does): a bar offers to reload, and AR reloads into the new version first (its module would not match the
+    // ones this page runs)
+    await page.tap('#tb-measure');
+    await page.tap('#tb-measure');
+    const took = await page.evaluate(async () => {
+      const was = navigator.serviceWorker.controller?.scriptURL;
+      await navigator.serviceWorker.register('./sw.js?takeover=1', { updateViaCache: 'none' });
+      for (let i = 0; i < 100 && navigator.serviceWorker.controller?.scriptURL === was; i++) await new Promise(r => setTimeout(r, 100));
+      return navigator.serviceWorker.controller?.scriptURL ?? null;
+    });
+    await page.waitForSelector('#update-banner', { timeout: 10000 }).catch(() => {});
+    check('offline: a new version takes over the page in use: "A new version of Terrain Setup is ready." with Reload', !!took && took.includes('takeover=1')
+      && (await page.textContent('#update-banner')).includes('A new version of Terrain Setup is ready.') && await page.evaluate(() => window.__terrain.S.stale), String(took));
+    await page.tap('#tb-ar');
+    await page.waitForSelector('dialog#sheet[open]', { timeout: 10000 });
+    const upd = await page.evaluate(() => ({ kind: document.getElementById('sheet').dataset.kind, title: document.getElementById('sheet-title').textContent, buttons: [...document.querySelectorAll('#sheet button')].map(b => b.textContent), on: document.body.classList.contains('ar-on') }));
+    check('offline: AR after the new version: "Terrain Setup has been updated" (Reload / Not now), no AR on the old page', upd.kind === 'ar-update' && upd.title === 'Terrain Setup has been updated'
+      && JSON.stringify(upd.buttons) === '["Reload","Not now"]' && !upd.on, JSON.stringify(upd));
+    await shot(page, 'offline_02_update_before_ar');
+    await page.tap('#sheet-ok');
+    await page.waitForFunction(() => !document.getElementById('sheet').open);
+    check('offline: Not now: the sheet closes, the page as it was (the focus on AR)', (await focusedId(page)) === 'tb-ar' && await page.isVisible('#map-svg'));
+    // (the worker back at its own address, as it would be after a real update: the reloaded page registers it again)
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      for (let i = 0; i < 100 && !navigator.serviceWorker.controller?.scriptURL.endsWith('/terrain/sw.js'); i++) await new Promise(r => setTimeout(r, 100));
+    });
+    await page.tap('#tb-ar');
+    await page.waitForSelector('dialog#sheet[open][data-kind="ar-update"]', { timeout: 10000 });
+    await Promise.all([page.waitForEvent('load'), page.tap('#sheet-reload')]);
+    await page.waitForSelector('#map-svg', { timeout: 15000 });
+    const fresh = await page.evaluate(() => ({ stale: window.__terrain.S.stale, banner: !!document.getElementById('update-banner'), hash: location.hash }));
+    await page.tap('#tb-ar');
+    await page.waitForSelector('dialog#sheet[open]', { timeout: 10000 });
+    check('offline: Reload: the same set-up on the new version, and AR goes on from there', !fresh.stale && !fresh.banner && fresh.hash === '#/take-and-hold/disruption/B'
+      && (await page.getAttribute('#sheet', 'data-kind')) === 'ar-unsupported', JSON.stringify(fresh));
     await ctx.close();
   }
 
