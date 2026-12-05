@@ -90,6 +90,14 @@ function meets(A, B, b) {
   return t0 <= t1;
 }
 const circleBox = (c) => { const r = +c.attrs.r; return { x: +c.attrs.cx - r, y: +c.attrs.cy - r, w: 2 * r, h: 2 * r }; };
+/** The table's edge lengths (44" at the top and bottom, 60" at the sides): the middle of each text, 1.2 by 0.7 of its
+ *  font size round its anchor, turned with it at the sides. A label may touch the space round one, not cover a tenth
+ *  of its text. */
+const edgeLensOf = (svg) => byClass(svg, 'tm-edge-len').map((e) => {
+  const fs = Number(e.attrs['font-size']), [w, h] = e.attrs.transform ? [0.7 * fs, 1.2 * fs] : [1.2 * fs, 0.7 * fs];
+  return { text: textOf(e), box: { x: Number(e.attrs.x) - w / 2, y: Number(e.attrs.y) - h / 2, w, h } };
+});
+const coversEdgeLen = (box, e) => overlapArea(box, e.box) > 0.1 * e.box.w * e.box.h;
 /** The measurements a piece (or objective) must show: layout.mjs's anchors, in the chosen units. */
 const expectedOf = (L, key, units) => {
   const anchors = typeof key === 'number' ? L.footprints.find(f => f.no === key).anchors : [L.objectives.find(o => o.id === key).anchor];
@@ -431,8 +439,8 @@ test('close-ups: on the table, the piece and its anchors in view, the asked shap
 });
 
 // The selected piece's labels are what a person reads while placing it: on a tablet- or desktop-sized map they must
-// not cover each other, a pin or a number, nor sit on the other tape of the same piece (its numbers would read
-// swapped); on a phone-sized map (upright, or held sideways: the smallest map, its labels largest against the
+// not cover each other, a pin, a number or the table's edge lengths, nor sit on the other tape of the same piece (its
+// numbers would read swapped); on a phone-sized map (upright, or held sideways: the smallest map, its labels largest against the
 // table) and in a close-up they must at least not cover each other, and stay in the drawing.
 test('the selected piece\'s labels read cleanly (every piece and objective of every layout)', () => {
   const problems = [];
@@ -455,6 +463,7 @@ test('the selected piece\'s labels read cleanly (every piece and objective of ev
           if (!strict) continue;
           for (const pin of byClass(svg, 'tm-pin')) if (overlapArea(p.box, circleBox(pin.kids[0])) > 1e-6) problems.push(`${where}: ${p.text} covers pin ${textOf(pin)}`);
           for (const b of byClass(svg, 'tm-badge')) { const c = circleBox(b.kids[0]); if (overlapArea(p.box, c) > 0.15 * c.w * c.h) problems.push(`${where}: ${p.text} covers badge ${textOf(b)}`); }
+          for (const e of edgeLensOf(svg)) if (coversEdgeLen(p.box, e)) problems.push(`${where}: ${p.text} covers the edge length ${e.text}`);
           if (kind === 'map') {
             for (const t of own) {
               if (t.axis === p.axis && t.edge === p.edge && Math.abs(t.d - p.d) < 0.01) continue;
@@ -471,13 +480,15 @@ test('the selected piece\'s labels read cleanly (every piece and objective of ev
 // ---------------------------------------------------------------------------------------------------------------
 // Every piece's measurements at once (Measurements on, the printed sheet): legible (reviews H1, G6, G4)
 
-/** The faults of a drawing with every tape: labels on labels, on a number badge or a point's number, outside the
- *  drawing, or on another tape's line while not on their own (they would read as that tape's number). small: a phone's
- *  map, where the selected piece's labels - always drawn - may have no clear spot: one may then sit beside its own line
- *  on the piece's other line (both blue, both labelled), never on another piece's. */
+/** The faults of a drawing with every tape: labels on labels, on a number badge or a point's number, on the table's
+ *  edge lengths (the 44" at the top and bottom, the 60" at the sides: which way up the map is), outside the drawing,
+ *  or on another tape's line while not on their own (they would read as that tape's number). small: a phone's map,
+ *  where the selected piece's labels - always drawn - may have no clear spot: one may then sit beside its own line on
+ *  the piece's other line (both blue, both labelled), never on another piece's. */
 function labelFaults(svg, where, { small = false } = {}) {
   const out = [];
   const pills = pillsOf(svg), vb = viewBoxOf(svg);
+  const edgeLens = edgeLensOf(svg);
   // the lines drawn: [owners, axis, edge, d, A, B]
   const lines = byClass(svg, 'tm-tape').map(g => {
     const d = g.kids.find(k => k.tag === 'path').attrs.d, m = d.match(/^M([-\d.]+) ([-\d.]+)L([-\d.]+) ([-\d.]+)/);
@@ -491,6 +502,7 @@ function labelFaults(svg, where, { small = false } = {}) {
     // (mapview keeps a label off 8% of a number's square, a corner of it at most: 10% here, for the markup's rounding)
     for (const b of badges) if (overlapArea(p.box, b.c) > 0.1 * b.c.w * b.c.h) out.push(`${where}: ${p.text} covers number ${b.no}`);
     for (const c of pins) if (overlapArea(p.box, c) > 1e-6) out.push(`${where}: ${p.text} covers a point's number`);
+    for (const e of edgeLens) if (coversEdgeLen(p.box, e)) out.push(`${where}: ${p.text} covers the edge length ${e.text}`);
     // (its own line; a piece whose two points are as far from the same edge has two lines that read the same: either)
     const own = lines.filter(l => l.owners === p.owners.join(' ') && l.axis === p.axis && l.edge === p.edge && Math.abs(l.d - p.d) < 1e-6);
     if (!own.length) { out.push(`${where}: ${p.text} has no line`); return; }
@@ -504,7 +516,7 @@ function labelFaults(svg, where, { small = false } = {}) {
   return out;
 }
 
-test('Measurements on, on a phone: no label covers another label, a number or another tape\'s line (cull)', () => {
+test('Measurements on, on a phone: no label covers another label, a number, the edge lengths or another tape\'s line (cull)', () => {
   const problems = [];
   let shown = 0, total = 0;
   for (const id of IDS) {
@@ -530,7 +542,7 @@ test('Measurements on, on a phone: no label covers another label, a number or an
   assert.ok(shown / total > 0.7, `${shown} of ${total} labels shown at 366 px`);
 });
 
-test('every measurement at print size (and a large screen): all drawn, none on another label, a number or another line', () => {
+test('every measurement at print size (and a large screen): all drawn, none on another label, a number, an edge length or another line', () => {
   const problems = [];
   for (const id of IDS) {
     const L = cardLayout(id);

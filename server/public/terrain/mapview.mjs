@@ -404,10 +404,12 @@ export function mapSvg(layout, o = {}) {
       { t: `${CARD.w}"`, x: CARD.w / 2, y: -pad / 2, rot: 0 }, { t: `${CARD.w}"`, x: CARD.w / 2, y: CARD.h + pad / 2, rot: 0 },
       { t: `${CARD.h}"`, x: -pad / 2, y: CARD.h / 2, rot: -90 }, { t: `${CARD.h}"`, x: CARD.w + pad / 2, y: CARD.h / 2, rot: 90 },
     ];
+    // (hard: the 44" at the top and bottom and the 60" at the sides say which way up the map is, as the Event
+    // Companion's page; on a small map a label goes elsewhere, or is left out, rather than over them)
     for (const e of edgeLbl) {
       const w = px(textEm(e.t) * FONT.edge + 6), h = px(FONT.edge + 4);
       const [W, H] = e.rot ? [h, w] : [w, h];
-      obstacles.push({ x: e.x - W / 2, y: e.y - H / 2, w: W, h: H, k: 1, flat: 1 });
+      obstacles.push({ x: e.x - W / 2, y: e.y - H / 2, w: W, h: H, k: 1, flat: 1, hard: true });
     }
     // the selected piece's anchors: a dot on each, numbered 1 and 2 when there are two (the number outside the
     // piece, off the lines of its tapes, as near as it can be to straight away from the piece's centre: a number on
