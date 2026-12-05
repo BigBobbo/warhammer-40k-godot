@@ -41,7 +41,9 @@ const CLOSEUP_PAD = 14;
 const SHORT_PAD = 18; // the map's margin (for the edge lengths) on a phone held sideways
 const SHORT_CARD_MIN = 320; // ...and the narrowest the selected piece's column gets there
 const PANEL_MIN = 340; // the narrowest the checklist's column gets beside the map (a tablet, a desktop)
-const SPLIT_MIN = 660; // from this wide, the panel has the selected piece's card beside the checklist
+const SPLIT_MIN = 600; // from this wide, the panel has the selected piece's card beside the checklist
+const MAP_MIN = 240; // the narrowest map (px), where the height allows it
+const MAP_FLOOR = 160; // ...and where it does not (a very short window): smaller than this it is not a map
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // How to measure: the checklist's details and the sheet the map's orientation line opens (the printed key says it short)
@@ -450,12 +452,15 @@ function mapWidth() {
   const fitW = mapWidthPx(room, { padPx: pad });
   let w, panelW;
   if (two) {
+    // (beside the checklist the map stays in view as it scrolls, so it is never taller than the room: the narrowest
+    // map, MAP_MIN, gives way to the height - on a phone held sideways a 240 px map would be 314 px tall)
     const gap = parseFloat(gs.columnGap) || 0;
-    w = Math.max(240, Math.floor(Math.min(fitW, inner - gap - (short ? SHORT_CARD_MIN : PANEL_MIN))));
+    w = Math.floor(Math.min(fitW, Math.max(MAP_MIN, inner - gap - (short ? SHORT_CARD_MIN : PANEL_MIN))));
+    w = Math.max(MAP_FLOOR, w);
     grid.style.setProperty('--map-w', `${w}px`);
     panelW = inner - gap - w;
   } else {
-    w = Math.max(240, Math.floor(Math.min(inner, fitW)));
+    w = Math.max(MAP_MIN, Math.floor(Math.min(inner, fitW)));
     grid.style.removeProperty('--map-w');
     panelW = inner;
   }

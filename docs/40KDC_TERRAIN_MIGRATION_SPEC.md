@@ -146,21 +146,29 @@ The package is already installed under `scripts/40kdc/node_modules` and pinned i
 ## 3. The board transform (dataset 60×44 landscape → game 44×60 portrait)
 
 Identical to the transform already used and verified in
-`scripts/40kdc/generate-deployment-zones.mjs`: **transpose**.
+`scripts/40kdc/generate-deployment-zones.mjs`: a **90° clockwise rotation**.
 
 ```
-game_x = dc_y      (dc_y ∈ [0,44]  → game_x ∈ [0,44])
-game_y = dc_x      (dc_x ∈ [0,60]  → game_y ∈ [0,60])
+game_x = 44 − dc_y   (dc_y ∈ [0,44]  → game_x ∈ [44,0])
+game_y = dc_x        (dc_x ∈ [0,60]  → game_y ∈ [0,60])
 ```
 
 Verified invariant: the board centre objective (30,22) in dataset space maps to
 (22,30) in game space. Apply this to every resolved vertex and every objective
-position. **Rotation:** a transpose (swap x/y) mirrors handedness, so a
-clockwise angle in dataset space becomes counter-clockwise in game space. Since
-you are emitting explicit polygons (not size+rotation), bake rotation into the
-vertices via the resolver and set the game piece `rotation: 0` — this sidesteps
-the angle-handedness question entirely. (If you instead emit size+rotation, you
-must negate the angle; prefer polygons.)
+position. **Handedness is preserved:** this is a proper rotation (determinant
++1), not a transpose. A transpose (game_x = dc_y, game_y = dc_x) is a reflection:
+it mirrors the chiral layouts (Search and Destroy, every L-shaped ruin corner),
+and was the bug the earlier generator had. With the rotation, a clockwise angle in
+dataset space stays clockwise in game space (plus the 90° turn). Since you are
+emitting explicit polygons (not size+rotation), bake rotation into the vertices
+via the resolver and set the game piece `rotation: 0`, which sidesteps the angle
+question entirely. (If you instead emit size+rotation, add the 90° turn; do not
+negate the angle. Prefer polygons.)
+
+The result is the frame of the official layout pages in the Warhammer Event
+Companion (portrait, 44" across, 60" down, origin top-left): every one of the 45
+layouts matches its page as drawn, with no turn and no mirror (checked against
+the PDF outlines; see `server/public/terrain/layout.mjs`).
 
 ---
 
