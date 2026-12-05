@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.178.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Coach says when a charge is made to tie a unit up, and no longer leaves a fast unit behind for want of room",
+      "changes": [
+        "A charge that kills nothing can still be the right call: a unit of theirs in combat does not shoot or charge your others (it fights you, or Falls Back - core rules 09.07). When the Coach sends a unit in for that, its row now says so first, with what it saves: \"it ties Meganobz up ... about 51% of Chaplain on Bike + Outrider Squad lost in their turn, not 64%\". The Charge row says the same in short (\"ties them up: ... 64% → 51% lost in their turn\").",
+        "The figure is the plan's own: the same plan worked out once more with that one charge tying nothing up, so it shows the tie alone, not the fight.",
+        "A unit that has no room beside your others as one block keeps its move when stopping short would cost it most of that move (1.177.0 could leave a bike squad 12\" behind in round 1): its row says \"no room for the whole unit beside your others there: set its models where they fit\". It still stops short on its way when that keeps 60% of the move or more.",
+        "\"How the coach decides\" names the tie-up rule."
+      ]
+    },
+    {
       "version": "1.177.0",
       "date": "2026-12-04",
       "summary": "Combat Calc: the Coach's moves end where the rules let them - clear of enemy models, and not on top of your own units",

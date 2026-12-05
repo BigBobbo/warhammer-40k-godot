@@ -5676,8 +5676,9 @@ Aggressor Squad (95 points)
       const CO = await import('/calc/coach.mjs'), loose = CO.plainPlan(CO.coachPlan(inp, { apart: 0 }));
       const stacked = pairs(plan), crowd = plan.moves.filter(m => m.crowd).map(m => m.unit), apart = plan.moves.filter(m => m.apart).map(m => m.unit);
       return { movers: movers.length, engagement: N.ENGAGEMENT, minGap: Math.min(99, ...foe.map(f => f.gap)), near: foe.filter(f => f.gap <= N.ENGAGEMENT), stacked, stackedLoose: pairs(loose), apart, crowd,
-        // a unit set apart stands on no other; a pair left on each other has a unit that says so
-        apartClear: apart.every(k => !stacked.some(p => p.includes(k))), told: stacked.every(p => p.some(k => crowd.includes(k))) };
+        // a pair of units left on each other has a unit whose row says it has no room there (so a unit set apart
+        // stands on no other, unless that other is one of those)
+        told: stacked.every(p => p.some(k => crowd.includes(k))) };
     });
     // (the units of one army on the map now that stand on each other)
     const stackedNow = () => cp.evaluate(() => {
@@ -5754,7 +5755,7 @@ Aggressor Squad (95 points)
     const movers0 = c0.plan.moves.filter(m => !m.fixed && (m.kind === 'charge' ? m.moveDist : m.dist) > 0.05);
     const ends0 = await planEnds();
     check('round 1: no move of the plan ends within engagement range of a unit of theirs; units of mine sent to the same ground are set apart where there is room (fewer stand on each other than without the rule), and a row says so where there is none',
-      ends0.movers === movers0.length && ends0.near.length === 0 && ends0.apart.length >= 1 && ends0.apartClear && ends0.told && ends0.stacked.length < ends0.stackedLoose.length, JSON.stringify(ends0));
+      ends0.movers === movers0.length && ends0.near.length === 0 && ends0.apart.length >= 1 && ends0.told && ends0.stacked.length < ends0.stackedLoose.length, JSON.stringify(ends0));
     const notes0 = c0.plan.moves.filter(m => m.note);
     const noteRows = await Promise.all(notes0.map(m => cp.textContent(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${m.unit}"]`)));
     check('… and a unit set down beside the others (or cut short by them) says so on its Move row', notes0.length >= 1 && notes0.length === new Set([...ends0.apart, ...ends0.crowd]).size && notes0.every((m, i) => noteRows[i].includes(m.note)), JSON.stringify(notes0.map((m, i) => [m.unit, m.note, noteRows[i].slice(0, 160)])));
@@ -5997,7 +5998,16 @@ Aggressor Squad (95 points)
           // (1.177.0) round 2, the armies close: every move ends clear of their units, and the units of mine apart
           const ends8 = await planEnds();
           check('round 2 (the armies have closed): no move of the plan ends within engagement range of a unit of theirs (09.03), charges included (their move part); units of mine are set apart where there is room',
-            ends8.movers >= 2 && ends8.near.length === 0 && ends8.minGap > ends8.engagement && ends8.apartClear && ends8.told && ends8.stacked.length <= ends8.stackedLoose.length, JSON.stringify(ends8));
+            ends8.movers >= 2 && ends8.near.length === 0 && ends8.minGap > ends8.engagement && ends8.told && ends8.stacked.length <= ends8.stackedLoose.length, JSON.stringify(ends8));
+          {
+            // (1.178.0) a charge made for what it stops: the Charge row says whom it ties up and what that saves
+            const c9 = await coach(), ties = c9.plan.moves.filter(m => m.kind === 'charge' && m.tie?.length);
+            const tieRows = await cp.$$eval('#board-coach .coach-sec[data-sec="charge"] .coach-row', els => els.map(e => ({ unit: e.dataset.unit, tie: e.querySelector('.coach-tie')?.textContent ?? null })));
+            check(`Charge: a charge that keeps their unit off my others says "ties them up" with what it saves, and no other charge says so (${ties.length} such charge${ties.length === 1 ? '' : 's'} in this plan)`,
+              tieRows.length >= 1 && tieRows.every(r => (r.tie != null) === ties.some(m => m.unit === r.unit)) && ties.every(m => /^ties them up: .+ \d+% → \d+% lost in their turn/.test(tieRows.find(r => r.unit === m.unit)?.tie ?? '') && /^it ties .+ up \(in combat it does not shoot or charge your others, 09\.07\)/.test(m.why.find(w => /^it ties /.test(w)) ?? '') && m.tie.every(x => x.was - x.now >= 0.08)),
+              JSON.stringify({ ties: ties.map(m => [m.unit, m.target, m.tie]), tieRows }));
+            if (ties.length) { await intoView(cp.locator(`#board-coach .coach-sec[data-sec="charge"] .coach-row[data-unit="${ties[0].unit}"]`)); await cp.screenshot({ path: join(SHOTS, 'calc_178_coach_ties_up.png') }); }
+          }
           // (1.176.0) the order to shoot in, in the plan of round 2 (more is in range than in round 1)
           const multi = await shootOrder(c8, 'round 2, the plan of the turn');
           check('Shoot: in round 1 or 2 a target was shot by two units or more (so the numbering was on the page)', shotByTwo >= 1, `${shotByTwo} such targets`);

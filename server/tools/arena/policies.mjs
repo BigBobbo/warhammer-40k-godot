@@ -37,7 +37,12 @@ export async function policy(name) {
   if (POLICIES[name]) return POLICIES[name];
   if (name === 'v2' || name.startsWith('v2:')) {
     const C = await import('../../public/calc/coach.mjs');
-    return C.coachPolicy(name.includes(':') ? JSON.parse(name.slice(3)) : {});
+    // ("deploy": "back" | "forward" is the arena's own: how the army is set up before the coach plays it)
+    const { deploy, ...params } = name.includes(':') ? JSON.parse(name.slice(3)) : {};
+    const pol = C.coachPolicy(params);
+    if (!deploy) return pol;
+    const AR = await import('../../public/calc/arena.mjs');
+    return { ...pol, name, deploy: (units, X, table, rnd) => AR.autoDeploy(units, X, table, rnd, { style: deploy }) };
   }
   // 'old' / 'old:{...}': the coach of another checkout (ARENA_OLD = its server directory), to play a change against
   // what was there before - the rest of the game (the lists, the dice, the pair tables) is this checkout's

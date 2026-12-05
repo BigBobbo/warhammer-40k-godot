@@ -67,6 +67,7 @@ export const COACH = {
   fightOrder: 1,      // 1: my fights are put in the order to fight them (fightOrder: where striking first saves most); 0: no order is given
   legal: 1,           // 1: no move ends within engagement range of their models (09.03) - beside them or short of them; 0: where the line ends
   apart: 1,           // 1: units of mine do not end their moves on each other (the later one ends beside the earlier); 0: they may
+  shortMin: 0.6,      // a unit with no room beside the others stops short on its way only when that is still this share of its move
 };
 
 const NOROLL = () => 0.99;
@@ -556,12 +557,13 @@ export function coachPlan(c, params = {}) {
   // The risk of a unit of mine: the chance it is destroyed when they attack as they would - their units on the
   // targets worth most to them, several on one where it takes several (not "everything in reach attacks it", which
   // counts each of their units against every unit of mine at once).
-  const risks = (rem) => {
+  const risks = (rem, noLock = null) => {
     // what my own turn takes away from theirs: a unit of theirs I destroy does not attack (the share of it my attacks
     // remove), and one I am in combat with fights what it is in combat with - a unit that Falls Back does not shoot or charge (09.07)
+    // (noLock: the same plan with that unit's charge tying nothing up - what the tie itself is worth, for its row)
     const lock = new Map();
-    for (const [, o] of chosen) {
-      if (o.kind === 'charge') lock.set(o.target, 1 - (1 - (lock.get(o.target) ?? 0)) * (1 - P.lock * (o.p ?? 0)));
+    for (const [k, o] of chosen) {
+      if (o.kind === 'charge' && k !== noLock) lock.set(o.target, 1 - (1 - (lock.get(o.target) ?? 0)) * (1 - P.lock * (o.p ?? 0)));
       for (const tk of o.locks ?? []) lock.set(tk, Math.max(lock.get(tk) ?? 0, P.lock));
     }
     const free = (o, b) => ((o.kind === 'charge' && o.target === b.key) ? 1 : (rem.get(b.key) ?? 1) * (o.locks?.includes(b.key) ? 1 : 1 - (lock.get(b.key) ?? 0)));
@@ -790,8 +792,10 @@ export function coachPlan(c, params = {}) {
             let short = null;
             if (!chg && !keep.length && o.to) { const way = wayTo(u, o.to[0], o.to[1], pieces); for (let d = dist - 0.5; !short && d > 0.05; d -= 0.5) { const tw = towards(u, o.to[0], o.to[1], d, pieces, way); if (tw.dist > 0.05 && !onOthers(u, tw.x, tw.y, friends) && clearAt(u, tw.x, tw.y)) short = tw; } }
             // (an Advance cut to no more than its Move is a normal move: it can still shoot)
-            if (short) { patch.set(u.key, { x: short.x, y: short.y, dist: short.dist, apart: true, short: true, ...(o.adv && short.dist <= M + 1e-6 ? { adv: false } : {}), note: 'stops short: your other units are in the way further on' }); end = { x: short.x, y: short.y }; cost += Math.hypot(short.x - ex, short.y - ey); }
-            else { patch.set(u.key, { crowd: true, note: 'no room for the whole unit beside your others there: set its models where they fit' }); crowd.push(u.key); cost += 30; }
+            // ... when that still makes most of the move (a unit left far behind for want of room as a block is worse
+            // advice than its move with its models set where they fit: the player arranges them, the plan cannot)
+            if (short && short.dist >= P.shortMin * dist) { patch.set(u.key, { x: short.x, y: short.y, dist: short.dist, apart: true, short: true, ...(o.adv && short.dist <= M + 1e-6 ? { adv: false } : {}), note: 'stops short: your other units are in the way further on' }); end = { x: short.x, y: short.y }; cost += Math.hypot(short.x - ex, short.y - ey); }
+            else { patch.set(u.key, { crowd: true, note: 'no room for the whole unit beside your others there: set its models where they fit' }); crowd.push(u.key); cost += short ? Math.hypot(short.x - ex, short.y - ey) : 30; }
           }
         }
         friends.push(...basesAt(u, end.x, end.y));
@@ -818,6 +822,17 @@ export function coachPlan(c, params = {}) {
   }) }, params, K);
 
   const att = attacks(), rkEnd = risks(att.rem), opEnd = ocPlan(rkEnd), { oc } = opEnd;
+  // what a charge does besides its fight: their unit is in combat when their turn comes, and one that Falls Back does not
+  // shoot or charge (09.07). Read off the plan itself: what my other units lose in their turn, against the same plan with
+  // this charge tying nothing up (everything else as it is: where the units end, what my attacks remove).
+  const tie = new Map();
+  for (const u of mine) {
+    const o = chosen.get(u.key);
+    if (o.kind !== 'charge' || !(P.lock > 0)) continue;
+    const rk2 = risks(att.rem, u.key);
+    const saved = mine.filter(q => q.key !== u.key).map(q => ({ unit: q.key, name: q.name, now: rkEnd.get(q.key) ?? 0, was: rk2.get(q.key) ?? 0 })).filter(x => x.was - x.now >= 0.08).sort((a, b) => (b.was - b.now) - (a.was - a.now)).slice(0, 2);
+    if (saved.length) tie.set(u.key, saved);
+  }
   const moves = mine.map(u => {
     const o = chosen.get(u.key), sc = detail.get(u.key) ?? [];
     const mineV = sc.find(x => x.o === o)?.v ?? 0;
@@ -831,6 +846,12 @@ export function coachPlan(c, params = {}) {
       const backShare = (1 - d1.pk) * Math.min(1, o.melee.back * (1 - (o.melee.first ? 1 : 0.5) * d1.frac) / Math.max(0.5, o.melee.Wu));
       fight = { target: o.melee.t, p: o.melee.p, kill: d1.pk, frac: d1.frac, back: backShare, others, all: j?.pk ?? d1.pk };
       why.push(`${o.kind === 'charge' ? `if the charge comes off (${Math.round(o.melee.p * 100)}%), ` : ''}it destroys the target ${Math.round(d1.pk * 100)}% of the time by itself${others && j ? `; with the ${others} other unit${others > 1 ? 's' : ''} of yours on it, charge rolls counted, ${Math.round(j.pk * 100)}%` : ''}${backShare > 0.15 ? `; about ${Math.round(backShare * 100)}% of it lost to what fights back` : ''}`);
+      // (a charge that does not kill is made for what it stops: said first)
+      const tied = tie.get(u.key);
+      if (tied) {
+        const line = `it ties ${byT.get(o.melee.t)?.name ?? 'them'} up (in combat it does not shoot or charge your others, 09.07): ${tied.map(x => `about ${Math.round(x.now * 100)}% of ${x.name} lost in their turn, not ${Math.round(x.was * 100)}%`).join('; ')}`;
+        if ((j?.pk ?? d1.pk) < 0.25) why.unshift(line); else why.push(line);
+      }
     }
     const holds = o.objs.map(id => objOf.get(id)).filter(Boolean);
     for (const ob of holds) {
@@ -842,7 +863,7 @@ export function coachPlan(c, params = {}) {
     const kind = o.kind === 'stay' ? (holds.length ? 'hold' : 'stay') : o.kind;
     return { unit: u.key, name: u.name, kind, label: o.label ?? holds[0]?.label ?? '', x: o.x, y: o.y, dist: o.dist ?? 0, ...(o.obj ? { obj: o.obj } : holds[0] && kind === 'hold' ? { obj: holds[0].id } : {}),
       ...(o.target ? { target: o.target } : {}), ...(o.adv ? { adv: true, ...(o.roll ? { advRoll: o.roll, advP: o.p } : {}) } : {}), ...(o.chargeP != null ? { chargeP: o.chargeP, need: o.need } : {}), ...(o.fallback ? { fallback: true } : {}), ...(o.mx != null ? { mx: o.mx, my: o.my, moveDist: o.moveDist ?? 0 } : {}),
-      ...(o.stage ? { stage: o.stage } : {}), ...(o.safe ? { safe: true } : {}), ...(o.held ? { held: o.held } : {}), ...(o.apart ? { apart: true } : {}), ...(o.short ? { short: true } : {}), ...(o.crowd ? { crowd: true } : {}), ...(o.note ? { note: o.note } : {}), fixed: !can.get(u.key).canMove,
+      ...(o.stage ? { stage: o.stage } : {}), ...(o.safe ? { safe: true } : {}), ...(o.held ? { held: o.held } : {}), ...(o.apart ? { apart: true } : {}), ...(o.short ? { short: true } : {}), ...(o.crowd ? { crowd: true } : {}), ...(o.note ? { note: o.note } : {}), ...(tie.get(u.key) && o.melee ? { tie: tie.get(u.key).map(x => ({ unit: x.unit, now: x.now, was: x.was })) } : {}), fixed: !can.get(u.key).canMove,
       holds: holds.map(h => h.id), risk: rkEnd.get(u.key) ?? 0, value: mineV - (sc[0]?.v ?? mineV), why, alt, shoot: targets.get(u.key) ?? null, fight };
   });
   // (12.04) the order to fight in: where striking first saves most (fightOrder)

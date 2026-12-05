@@ -527,20 +527,55 @@ test('units of mine do not end their moves on each other: the later one ends bes
   assert.ok(!overlap(e2[0], e2[1]) && N.objectiveGap(e2[1], one[0], []) <= 0 && p2.moves[1].apart === true, JSON.stringify(p2.moves.map(m => [m.kind, m.x, m.y, m.apart])));
 });
 
-test('a unit sent through a block of my own units with no room beside them stops short on its line, and an Advance cut to its Move is a normal move', () => {
-  const far = [{ id: 'c', cls: 'central', side: null, label: 'Centre', x: 22, y: 44, host: [] }];
+test('a unit sent through a block of my own units with no room beside them: it stops short on its line when that keeps most of its move, else its row says to fit the models in', () => {
+  const far = [{ id: 'c', cls: 'central', side: null, label: 'Centre', x: 22, y: 50, host: [] }];
   // a block of mine that has already moved, 12" deep and wide, across the way to the objective (and not on it)
-  const wall = { ...unit('A:w', 22, 34, 1, { ranges: [], move: 6 }), models: [] };
-  for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) wall.models.push({ dx: i * 1.5, dy: j * 1.5, fp: INF, oc: 2 });
-  const A = [unit('A:1', 22, 26, 5, { ranges: [], move: 6 }), wall];
-  const Bs = [unit('B:t', 22, 58, 10, { ranges: [], oc: 20 })];
-  const c = { ...ctx(A, Bs, { pair: pairOf(A, Bs, () => [0, 1]), done: { moved: { 'A:w': 6 } } }), objs: far, geo: { ...GEO, objectives: far } };
+  const wallAt = (y) => { const w = { ...unit('A:w', 22, y, 1, { ranges: [], move: 6 }), models: [] }; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) w.models.push({ dx: i * 1.5, dy: j * 1.5, fp: INF, oc: 2 }); return w; };
+  const Bs = [unit('B:t', 22, 58, 10, { ranges: [], oc: 0 })];
   const overlap = (a, b) => a.models.some(p => b.models.some(q => Math.hypot(a.x + p.dx - b.x - q.dx, a.y + p.dy - b.y - q.dy) < p.fp.r + q.fp.r - 1e-6));
-  const at = (m) => ({ ...A[0], x: m.x, y: m.y });
-  const was = of(C.coachPlan(c, { apart: 0 }))['A:1'], now = of(C.coachPlan(c))['A:1'];
-  assert.ok(was.adv && was.dist > 9 && overlap(at(was), wall), 'without the rule: an Advance into the block ' + JSON.stringify([was.kind, was.adv, was.dist, was.x, was.y]));
-  assert.ok(now.apart && now.short && !overlap(at(now), wall), JSON.stringify([now.kind, now.x, now.y, now.dist, now.apart, now.short]));
-  assert.ok(now.dist > 0.05 && now.dist <= 6 + 1e-6 && !now.adv, 'it goes no further than its Move, so it is not an Advance: ' + JSON.stringify([now.dist, now.adv]));
-  assert.ok(Math.abs(now.x - 22) < 1e-6 && now.y > 26 && now.y < was.y, 'on its own line, short of where it was sent');
-  assert.match(now.why.join(' | '), /stops short: your other units are in the way/);
+  const table = (A) => ({ ...ctx(A, Bs, { pair: pairOf(A, Bs, () => [0, 0]), done: { moved: { 'A:w': 6 } } }), objs: far, geo: { ...GEO, objectives: far } });
+  // a fast unit: its move of 16" ends deep in the block; 8 1/2" of it are free - 53% of the move
+  {
+    const wall = wallAt(24), A = [unit('A:1', 22, 8, 5, { ranges: [], move: 16 }), wall], c = table(A), at = (m) => ({ ...A[0], x: m.x, y: m.y });
+    const was = of(C.coachPlan(c, { apart: 0 }))['A:1'];
+    assert.ok(!was.adv && Math.abs(was.dist - 16) < 1e-6 && overlap(at(was), wall), 'without the rule: a move into the block ' + JSON.stringify([was.kind, was.adv, was.dist, was.x, was.y]));
+    // (stopping short counts from half the move here)
+    const now = of(C.coachPlan(c, { shortMin: 0.5 }))['A:1'];
+    assert.ok(now.apart && now.short && !now.crowd && !overlap(at(now), wall), JSON.stringify([now.kind, now.x, now.y, now.dist, now.apart, now.short, now.crowd]));
+    assert.ok(Math.abs(now.dist - 8.5) < 1e-6 && Math.abs(now.x - 22) < 1e-6 && Math.abs(now.y - 16.5) < 1e-6, 'on its own line, the last half inch step that stands clear ' + JSON.stringify([now.dist, now.x, now.y]));
+    assert.equal(now.note, 'stops short: your other units are in the way further on');
+    assert.ok(now.why.includes(now.note));
+    // as shipped (most of the move, 60%): 53% is not enough - the move stays, and the row says to fit the models in
+    const kept = of(C.coachPlan(c))['A:1'];
+    assert.ok(kept.crowd && !kept.short && !kept.apart && kept.x === was.x && kept.y === was.y && Math.abs(kept.dist - was.dist) < 1e-9, JSON.stringify([kept.x, kept.y, kept.dist, kept.crowd, kept.short]));
+  }
+  // a slow unit right behind the block: stopping short would leave it where it is, so it keeps its move and says so
+  {
+    const wall = wallAt(34), A = [unit('A:1', 22, 26, 5, { ranges: [], move: 6 }), wall], c = table(A), at = (m) => ({ ...A[0], x: m.x, y: m.y });
+    const was = of(C.coachPlan(c, { apart: 0 }))['A:1'], now = of(C.coachPlan(c))['A:1'];
+    assert.ok(was.adv && was.dist > 9 && overlap(at(was), wall), JSON.stringify([was.kind, was.adv, was.dist, was.x, was.y]));
+    assert.ok(now.crowd && !now.apart && !now.short && now.adv && Math.abs(now.dist - was.dist) < 1e-9 && now.x === was.x && now.y === was.y, JSON.stringify([now.kind, now.x, now.y, now.dist, now.crowd]));
+    assert.equal(now.note, 'no room for the whole unit beside your others there: set its models where they fit');
+    // (with no least share of the move, it stops short there too: half an inch, a normal move)
+    const cut = of(C.coachPlan(c, { shortMin: 0 }))['A:1'];
+    assert.ok(cut.short && !cut.crowd && !cut.adv && cut.dist > 0.05 && cut.dist <= 6 + 1e-6 && !overlap(at(cut), wall), JSON.stringify([cut.dist, cut.adv, cut.short]));
+  }
+});
+
+test('a charge that kills nothing is made for what it stops: their shooters in combat do not shoot my other unit, and the row says so first', () => {
+  // theirs shoots A:2 off the table (5 of its 5 wounds) and does little to A:1; A:1 removes 1 of their 10 wounds in a fight
+  const T = unit('B:t', 22, 26, 10, { points: 150, ranges: [24] });
+  const A = [unit('A:1', 22, 16, 10, { ranges: [], points: 100, oc: 0 }), unit('A:2', 30, 12, 5, { ranges: [], points: 200, oc: 0, melee: false })];
+  const odds = (a, d) => (a.key === 'A:1' ? [0, 1] : a.key === 'A:2' ? [0, 0] : d.key === 'A:2' ? [5, 0] : [0.5, 0.3]);
+  const c = ctx(A, [T], { pair: pairOf(A, [T], odds) });
+  const m = of(C.coachPlan(c));
+  assert.equal(m['A:1'].kind, 'charge', JSON.stringify([m['A:1'].kind, m['A:1'].label, m['A:1'].why]));
+  assert.ok(m['A:1'].fight.kill < 0.05, 'the charge itself destroys nothing');
+  const t = m['A:1'].tie;
+  assert.ok(Array.isArray(t) && t.length === 1 && t[0].unit === 'A:2' && t[0].was - t[0].now >= 0.08, JSON.stringify(t));
+  assert.match(m['A:1'].why[0], /^it ties B:t up \(in combat it does not shoot or charge your others, 09\.07\): about \d+% of A:2 lost in their turn, not \d+%$/);
+  assert.ok(Math.abs(t[0].now - m['A:2'].risk) < 1e-9, 'the figure is the risk the plan gives that unit');
+  // the same table with units in combat counted as free to shoot: nothing is tied up, and the charge is not worth making
+  const m0 = of(C.coachPlan(c, { lock: 0 }));
+  assert.ok(m0['A:1'].tie == null && m0['A:1'].kind !== 'charge', JSON.stringify([m0['A:1'].kind, m0['A:1'].tie]));
 });

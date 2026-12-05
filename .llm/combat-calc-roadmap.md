@@ -638,6 +638,23 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
   fit is not modelled, which is why big units (a 16" line of bikes) can be cut short.
 - Arena, 1.177.0 (snapshot with `legal` only): v2 against v2 with `legal: 0`, 1000 games: 53.0% +-3.1, margin
   +2.2 VP +-2.0.
+- 1.178.0, why a charge. Walking round 3 of the same flow: "Grey Hunters charge Meganobz, 42%, destroys the target
+  0% of the time" read as nonsense. The trace (`coachPlan(c, { trace: unitKey })`) showed the reason: the charge is
+  worth 0.2 VP more than the plain move because Meganobz in combat are mostly out of their reply (`COACH.lock`),
+  which takes the bikes' risk from 64% to 51%. `risks(rem, noLock)` works the reply out with one unit's charge
+  tying nothing up; a charge whose tie saves another unit 8 points of risk or more carries `tie: [{ unit, now,
+  was }]` and a `why` line, first when the fight itself kills under 25%. The Charge row shows it in short.
+  (Comparing with the unit's best other option instead mixes in where their attacks go: the bikes' own charge
+  "saved" the Grey Hunters only because the bikes became the target.)
+- 1.178.0, `COACH.shortMin` (0.6): a unit with no room beside the others stops short on its route only when that
+  keeps this share of its move; else it keeps the move and the row says to fit the models in (`crowd`). In the
+  round-1 table of the flow the bikes (a 16" line) were cut from an Advance of 17.5" to a move of 5".
+- Arena, batch 11 (snapshot of 1.176.0 + the engagement rule): against berserk 59.7% +-3.9 of 600 (unchanged);
+  v2 against v2 without the fight order (`fightOrder: 0`), 800 games: 50.7% +-3.5 (no difference: the arena's
+  fights are not fine enough to show one).
+- The browser test of the tie-up line is conditional (the table of the Coach block has no such charge in round
+  2): it checks that the rows that say "ties them up" are exactly the plan's, and takes a screenshot when there
+  is one. The line itself was seen in round 3 of the flow script (scratch, not in the repo).
 - Still open: deployment advice (the arena deploys forward for both players); a plan tried with dice on the
   card ("how often does this turn go well"); Crushing Impact as a prompt of my own turn (needs Toughness); a
   landscape map for a tablet held sideways (the board is drawn 44 wide by 60 tall, so the map is height-bound
