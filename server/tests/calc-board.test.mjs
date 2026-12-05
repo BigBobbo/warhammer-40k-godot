@@ -116,7 +116,8 @@ test('an expansion objective is on the side of the player whose TERRITORY it is 
       if (o.side !== old[i].side) { differ++; layouts.add(l.id); }
     }
   }
-  assert.deepEqual([B.LAYOUTS.length, exp, differ, layouts.size], [45, 90, 36, 18], 'the old rule was wrong for 36 of 90 expansion objectives, in 18 of the 45 layouts');
+  // (38 in 19 since the layouts were rebuilt from the Event Companion's cards, 2026-12-05: 36 in 18 with GW's dataset)
+  assert.deepEqual([B.LAYOUTS.length, exp, differ, layouts.size], [45, 90, 38, 19], 'the old rule was wrong for 38 of 90 expansion objectives, in 19 of the 45 layouts');
   // Sweeping Engagement: the objective in player 1's territory is nearer player 2's home objective
   const l = B.LAYOUTS.find(x => x.id === 'disruption_vs_disruption_3'), dep = B.DEPLOYMENTS[l.deployment];
   assert.equal(B.objectiveSides(l, dep, 1).find(o => o.id === 'obj_nml_1').side, 'A');

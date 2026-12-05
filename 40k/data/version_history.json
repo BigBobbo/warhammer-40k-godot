@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.176.0",
+      "date": "2026-12-05",
+      "summary": "Terrain Setup and Combat Calc: all 45 layouts corrected against the official Event Companion",
+      "changes": [
+        "Every one of the 45 terrain layouts was rebuilt from the layout cards in the official Event Companion PDF and checked against them again: the terrain areas from the cards' outlines and printed measurements, the ruin walls and other pieces from the cards' artwork, the objectives from the cards' markers. Several layouts had pieces in the wrong place, turned the wrong way or drawn as the mirror image; they now match the cards",
+        "Where a card's printed measurement and its drawing disagree slightly, the printed measurement is used. Pieces the card draws touching stay touching: a piece moved by a measurement takes the piece it touches along",
+        "Ruin walls, generators, pipes, gantries and barricades stand on their terrain area where the card's artwork draws them. Take and Hold vs Disruption B, Take and Hold vs Priority Assets B and Purge the Foe vs Disruption C gain the four ruin walls their cards show; on several other layouts walls that were on the wrong piece, the wrong corner or the wrong side move to where the card draws them. Two cards draw no catwalk artwork (Purge the Foe vs Disruption C, Purge the Foe vs Reconnaissance C): their catwalks keep their place on their terrain area",
+        "Objectives are on the terrain areas the card marks, and every layout is exactly the same when the table is turned 180°",
+        "Pieces the card draws apart are no longer treated as one joined area, and the two centre pieces of Take and Hold vs Take and Hold layout B are joined, as the card shows",
+        "Disruption vs Reconnaissance layout A: the two catwalks stand on the two short terrain areas the card draws under them"
+      ]
+    },
+    {
       "version": "1.175.0",
       "date": "2026-12-05",
       "summary": "Terrain Setup: the map is drawn upright, exactly as each layout's page in the Event Companion",

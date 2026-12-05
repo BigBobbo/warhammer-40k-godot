@@ -30,6 +30,53 @@ changed: this document, `scripts/40kdc/audit-layouts-vs-pdf.py` and `scripts/40k
   41 of 45 layouts are still flagged (190 footprints), including the 4"-vs-3" Large ruins of
   `take_and_hold_mirror_1`. See [Newer dataset](#does-a-newer-alpaca-software40kdc-data-change-the-flagged-layouts).
 
+## Rebuilt 2026-12-05
+
+After this audit the web apps' layouts (Combat Calc board, Terrain Setup) were **rebuilt from the cards**; the
+findings below describe GW's dataset as the game still ships it (`40k/terrain_layouts/*.json` and the Godot game
+were not changed).
+
+- **Tool:** `scripts/40kdc/rebuild-layouts-from-pdf.py PDF --base BASE.json` (reuses this audit's PDF extraction;
+  `BASE.json` is the uncorrected bundle, `cd server && node tools/gen-calc-terrain.mjs --base-json BASE.json`). It
+  writes the committed, reviewable `server/tools/data/terrain-11e-pdf-layouts.json` (every polygon, changed parent
+  and area links, added areas, objectives, the labels the card contradicts, notes, and per-piece provenance), which
+  `server/tools/gen-calc-terrain.mjs` applies to build `server/public/calc/terrain-11e.mjs` (same format as before;
+  it refuses a fixture that misses a layout or a piece).
+- **Rules:** each area is a rigid fit of its template to the card's own outline (a trapezoid's hand decided by the
+  outline's fill: 6 drawn as the mirror image of the data); a rectangle's 180-degree turn decided by the wall art; twins
+  averaged to exact 180-degree symmetry; pieces within 0.53 degrees of square made square. Then the **printed labels
+  win**, solved together by least squares: every label moves its piece (706 areas shifted, 176 turned; a turn is held
+  to 1.5 degrees from the drawing, 51 pieces where the labels would turn it further), and **pieces the card draws
+  touching stay touching** (145 drawn contacts, 0.06" or closer on the card, kept to 0.1"): a piece a label moves takes
+  the piece it touches along, sliding along the shared edge where it can. Pieces the card draws apart never overlap.
+- **Walls and features from the card's art:** each feature image (ruin walls EF/GH/AB/CD, short and tiny corners,
+  generators, pipes, gantries, barricades, catwalks) is calibrated against the data (where a piece stands relative to
+  its image, by consensus of the layouts that agree), then every data feature is paired one to one with the card's
+  images and placed where its image is drawn, on the area under it (38 moved to another area). A ruin takes the
+  outline its art is drawn with: EF and GH give 90 left and 90 right corners; AB and CD both give the right-hand
+  balanced outline (as most of the data had it), the left only on p39, the one card that draws its AB art mirrored.
+  **Added:** the four ruin walls the cards of p16, p22 and p29 draw and the data lacks (12 pieces). **Replaced:** 8
+  data walls only another piece's art can take (p12, p13, p25, p38: removed in the fixture's `removed`, their
+  replacements added). A feature with no art on its card keeps its place on its area: p29's and p32's catwalks (no
+  catwalk image) and p29's four short corners (drawn with images no other card uses, so not calibrated). Each feature is averaged with its twin;
+  page 43's barricades, drawn both pairs turned the same way, keep the first's turn and the twin is its exact 180-degree
+  turn. A feature whose template overhangs its area is slid onto it (138, at most a few tenths of an inch).
+- **Objectives** are hosted by the area the card's icon marks (p44's missing expansion icon: the twin of the shown
+  one). Links between pieces the card draws apart are removed (26 link changes; p10's centre mediums linked). p39
+  gained the two short line areas under its catwalks.
+- **Re-audit of the rebuilt data** (same thresholds, `--explain` attributes each flag to the fixture's provenance):
+  45 audited, 0 PDF outlines without data, zones 45/45, 36 layouts / 98 footprints still flagged, **0 labels
+  flagged, 0 unexplained**. Every remaining footprint flag is a card-internal contradiction: printed labels that move a
+  piece off its drawn outline (45, "labels agree, drawing differs") or the card drawing a piece out of symmetry with
+  its twin / off its template (53). Features: 1256 of 1260 on their card art (the 4 catwalks of p29 and p32, which
+  have none), 0 card images without a feature; contacts: 145 drawn, 0 not kept. All 861 measurable labels are held to
+  0.25" (834 to 0.1", 748 to 0.02"); the largest miss is p10's 7" at 6.77", where two labels and the drawn angle
+  disagree.
+- **Tests:** `server/tests/terrain-pdf-layouts.test.mjs` (bundle = fixture, exact symmetry, every area within 0.3" of
+  its drawn outline plus its documented moves, the same 28 pieces on every card, every wall and feature where its card
+  art stands and of its piece's shape, drawn contacts kept, facts read off p10, p11, p13, p15, p16, p22, p27, p29, p31,
+  p33, p36, p39, p44, p46, p49). Overlays of all 45 cards are written by the audit's `--overlays`.
+
 ## Inputs and how to reproduce
 
 | Input | Value |

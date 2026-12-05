@@ -14,10 +14,12 @@
 // templates, SHAPES below, never its frame.)
 //
 // FOOTPRINTS are what a person puts down first: every terrain AREA (cls 'area') plus any feature that stands on no
-// area (the two freestanding 7" x 2" catwalks of disruption_vs_reconnaissance_1). Each layout has 16. The other
+// area (none since the 2026-12-05 rebuild from the Event Companion's cards, which added the short line areas under
+// the two catwalks of disruption_vs_reconnaissance_1 that stood free in GW's dataset). Each layout has 16. The other
 // features (ruin walls, generators, gantries, barricades, pipes, catwalks) are listed under the footprint they STAND
-// ON — decided by geometry (the footprint covering most of the feature), not by the data's parent link. In the
-// bundled data 26 features are linked to an area they do not touch at all (mostly the area's 180° twin, up to 41"
+// ON — decided by geometry (the footprint covering most of the feature), not by the data's parent link. (The rebuild,
+// server/tools/data/terrain-11e-pdf-layouts.json, also sets the parent link to that footprint.) In GW's dataset
+// 26 features are linked to an area they do not touch at all (mostly the area's 180° twin, up to 41"
 // away; e.g. the short ruin corners of take_and_hold_mirror_1), 16 tiny ruin corners to the central trapezoid they
 // barely touch (under a tenth of the wall) instead of the one they stand on, 8 central ruin walls straddling the two
 // central trapezoids to the half holding less of them, and six top-level walls have no link at all although they

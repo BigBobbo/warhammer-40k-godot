@@ -101,9 +101,14 @@ test('every layout: 16 numbered footprints, every other piece a feature of exact
   const t3 = T.cardLayout('take_and_hold_vs_reconnaissance_3');
   assert.ok(!t3.footprints.some(f => f.id === 'corner-short-19'));
   assert.equal(t3.footprints.find(f => f.features.some(x => x.id === 'corner-short-19')).id, 'area-large-17');
-  // the freestanding catwalks of disruption_vs_reconnaissance_1 are footprints of their own
+  // disruption_vs_reconnaissance_1: the game data has two catwalks standing free (footprints of their own); the Event
+  // Companion draws a short line area under each, so they are that area's features (the web data adds the areas)
   const dr = T.cardLayout('disruption_vs_reconnaissance_1');
-  assert.deepEqual(dr.footprints.filter(f => f.cls === 'feature').map(f => [f.kind, f.size]), [['catwalk', '7" × 2"'], ['catwalk', '7" × 2"']]);
+  assert.deepEqual(dr.footprints.filter(f => f.cls === 'feature'), []);
+  for (const id of ['area-short-line-43', 'area-short-line-44']) {
+    const f = dr.footprints.find(g => g.id === id);
+    assert.deepEqual([f.kind, f.features.map(x => x.kind)], ['short-line', ['catwalk']], id);
+  }
 });
 
 test('features are listed under the footprint they stand on, not under the data\'s parent link (50 point elsewhere)', () => {
@@ -164,10 +169,12 @@ test('handed features are named by the outline drawn, not by the data\'s id (F7)
     count[w.drawn] = (count[w.drawn] ?? 0) + 1;
     if (w.drawn !== w.kind) renamed++;
   }
-  // the dataset ids: 70 of 92 balanced-left are the right-hand outline, 8 of 86 balanced-right the left; the plain
-  // ruin corners all match their ids
-  assert.deepEqual(count, { 'corner-ruin-left': 88, 'corner-ruin-right': 84, 'corner-ruin-balanced-left': 30, 'corner-ruin-balanced-right': 148 });
-  assert.equal(renamed, 78);
+  // since the rebuild from the Event Companion's cards (2026-12-05) every ruin takes the outline its card art is drawn
+  // with: EF and GH art, on every card, give 90 left and 90 right corners; the AB and CD art both give the right-hand
+  // balanced outline (as most of the game data had it), but page 39 (disruption_vs_reconnaissance_1), the one card
+  // that draws its two AB ruins mirrored, gives the left. So 88 balanced-left ids are drawn as the right-hand outline
+  assert.deepEqual(count, { 'corner-ruin-left': 90, 'corner-ruin-right': 90, 'corner-ruin-balanced-left': 2, 'corner-ruin-balanced-right': 178 });
+  assert.equal(renamed, 88);
   const m1 = T.cardLayout('take_and_hold_mirror_1').footprints.flatMap(f => f.features).find(w => w.id === 'corner-ruin-balanced-left-46');
   assert.equal(m1.label, 'Ruin corner (balanced, right)');
   assert.equal(T.handedKind('corner-ruin-balanced-left', T.SHAPES['corner-ruin-balanced-left'].poly), 'corner-ruin-balanced-left');
@@ -357,8 +364,10 @@ test('footprint facts: angle, square to the table, rectangle; the rest of the ca
     // the turned pieces: 0.57° and 1.0° off square are turned (two anchors); square ones are square to 0.001°
     for (const f of c.footprints.filter(g => g.rect && !g.axisAligned)) assert.equal(f.anchors.length, 2);
   }
+  // (the game data had this medium 1 degree off square; the Event Companion draws it turned 37.6 degrees, and its two
+  // printed measurements, 10" and 20" to two of its corners, turn it to 36.8)
   const off = T.cardLayout('disruption_vs_reconnaissance_3').footprints.find(f => f.id === 'area-medium-35');
-  assert.deepEqual([off.axisAligned, off.angleDeg, off.anchors.length], [false, 179, 2]);
+  assert.deepEqual([off.axisAligned, off.angleDeg, off.anchors.length], [false, 37, 2]);
   // the trapezoid's angle is its 11.5" straight side's (not the slanted side's)
   const trap = T.cardLayout('purge_the_foe_vs_purge_the_foe_3').footprints.find(f => f.id === 'area-trapezoid-1');
   assert.ok(trap.kind === 'trapezoid' && !trap.rect && trap.anchors.length === 2);
@@ -373,16 +382,14 @@ test('footprint facts: angle, square to the table, rectangle; the rest of the ca
 });
 
 test('sanity checks: on the table, features on their footprints, overlaps only where GW\'s data has them', () => {
+  // none since the rebuild from the Event Companion's cards (2026-12-05): GW's dataset overlapped the central
+  // trapezoids of disruption_vs_disruption_1 by 0.2" and two medium / short line pairs of
+  // take_and_hold_vs_reconnaissance_2 by 0.3" (the cards draw them edge to edge); a wall of take_and_hold_mirror_2
+  // reached 2.2" past its trapezoid (the card draws it on the trapezoid's other corner)
   const warned = Object.fromEntries(ALL.filter(c => c.warnings.length).map(c => [c.id, c.warnings]));
-  assert.deepEqual(warned, {
-    disruption_vs_disruption_1: ['Terrain areas 7 and 10 overlap by about 0.2" on the official layout: place them edge to edge.'],
-    take_and_hold_vs_reconnaissance_2: [
-      'Terrain areas 6 and 10 overlap by about 0.3" on the official layout: place them edge to edge.',
-      'Terrain areas 7 and 11 overlap by about 0.3" on the official layout: place them edge to edge.',
-    ],
-  });
+  assert.deepEqual(warned, {});
   // worked out here, independently: how far one footprint must slide to clear another (separating axes; every
-  // footprint is convex). The three reported pairs are 0.19" to 0.26" deep; every other pair is apart or touching.
+  // footprint is convex). Every pair is apart or touching (to the data's 0.01" rounding).
   const turns = (P) => P.map((a, i) => { const b = P[(i + 1) % P.length], q = P[(i + 2) % P.length]; return (b[0] - a[0]) * (q[1] - b[1]) - (b[1] - a[1]) * (q[0] - b[0]); });
   const convex = (P) => turns(P).every(t => t >= -1e-4) || turns(P).every(t => t <= 1e-4);
   const depth = (A, B) => {
@@ -405,11 +412,13 @@ test('sanity checks: on the table, features on their footprints, overlaps only w
       if (d > 0.03) deep.push(`${c.id} ${i + 1}/${j + 1} ${d.toFixed(2)}`);
     }
   }
-  assert.deepEqual(deep, ['disruption_vs_disruption_1 7/10 0.19', 'take_and_hold_vs_reconnaissance_2 6/10 0.26', 'take_and_hold_vs_reconnaissance_2 7/11 0.26']);
+  assert.deepEqual(deep, []);
+  // the pairs GW's dataset overlapped, now edge to edge
   const d1 = T.cardLayout('disruption_vs_disruption_1');
   assert.deepEqual([7, 10].map(n => [d1.footprints[n - 1].kind, d1.footprints[n - 1].objective]), [['trapezoid', 'central'], ['trapezoid', 'central']]);
-  const t2 = T.cardLayout('take_and_hold_vs_reconnaissance_2');
-  assert.deepEqual([6, 10, 7, 11].map(n => t2.footprints[n - 1].kind).sort(), ['medium', 'medium', 'short-line', 'short-line']);
+  assert.ok(T.overlapDepth(d1.footprints[6].poly, d1.footprints[9].poly) <= 0.03);
+  const t2 = T.cardLayout('take_and_hold_vs_reconnaissance_2'), fp = (id) => t2.footprints.find(f => f.id === id).poly;
+  for (const [a, b] of [['area-medium-35', 'area-short-line-41'], ['area-medium-36', 'area-short-line-42']]) assert.ok(T.overlapDepth(fp(a), fp(b)) <= 0.03, `${a} ${b}`);
 });
 
 test('formatting: inches to 0.1", to the nearest eighth, centimetres; edges; anchors described', () => {
