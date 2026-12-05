@@ -39,6 +39,23 @@ test('every file of the offline set exists', () => {
   }
 });
 
+/**
+ * The modules a source imports: static imports and re-exports (also written over several lines), bare imports,
+ * dynamic import() with a quoted or template-literal specifier, and new Worker / new URL of a module.
+ */
+function importsOf(src) {
+  const out = [];
+  const re = /(?:^|\n)\s*(?:import|export)\s[^'"`;]*?\sfrom\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]|import\(\s*['"`]([^'"`$]+)['"`]\s*\)|new (?:Worker|URL)\(\s*(?:new URL\(\s*)?['"](\.[^'"]+\.m?js)['"]/g;
+  for (const m of src.matchAll(re)) out.push(m[1] ?? m[2] ?? m[3] ?? m[4]);
+  return out;
+}
+
+test('the import finder sees every way a module can be imported (one line or several, quotes or backticks)', () => {
+  const src = "import { a, b } from './one.mjs';\nimport {\n  c,\n  d,\n} from './two.mjs';\nawait import(`./three.mjs`);\nimport('./four.mjs');\n"
+    + "export { e } from './five.mjs';\nexport {\n  f,\n} from './six.mjs';\nimport './seven.mjs';\nimport g from \"./eight.mjs\";\nconst x = 'from here'; // import nothing\n";
+  assert.deepEqual(importsOf(src).sort(), ['./eight.mjs', './five.mjs', './four.mjs', './one.mjs', './seven.mjs', './six.mjs', './three.mjs', './two.mjs']);
+});
+
 test('every module the app imports (static and dynamic, shared /calc/ ones too) is part of the offline set', () => {
   const seen = new Set(), todo = [new URL('terrain/app.mjs', pub)];
   while (todo.length) {
@@ -46,8 +63,7 @@ test('every module the app imports (static and dynamic, shared /calc/ ones too) 
     if (seen.has(url.href)) continue;
     seen.add(url.href);
     const src = readFileSync(url, 'utf8');
-    for (const m of src.matchAll(/(?:^|\n)\s*(?:import|export)\s[^'"\n]*?from\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|new (?:Worker|URL)\(\s*(?:new URL\(\s*)?['"](\.[^'"]+\.m?js)['"]/g)) {
-      const spec = m[1] ?? m[2] ?? m[3] ?? m[4];
+    for (const spec of importsOf(src)) {
       if (!/^[./]/.test(spec)) continue;
       const next = spec.startsWith('/') ? new URL(spec.slice(1), pub) : new URL(spec, url);
       assert.ok(existsSync(next), `${url.pathname} imports ${spec}, which is not on disk`);

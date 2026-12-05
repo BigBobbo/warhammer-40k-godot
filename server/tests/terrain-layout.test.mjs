@@ -304,10 +304,10 @@ test('footprint facts: angle, square to the table, rectangle; the rest of the ca
 test('sanity checks: on the table, features on their footprints, overlaps only where GW\'s data has them', () => {
   const warned = Object.fromEntries(ALL.filter(c => c.warnings.length).map(c => [c.id, c.warnings]));
   assert.deepEqual(warned, {
-    disruption_vs_disruption_1: ['Footprints 8 and 9 overlap by about 0.2" in the layout data: place them just touching.'],
+    disruption_vs_disruption_1: ['Terrain areas 8 and 9 overlap by about 0.2" on the official layout: place them edge to edge.'],
     take_and_hold_vs_reconnaissance_2: [
-      'Footprints 6 and 10 overlap by about 0.3" in the layout data: place them just touching.',
-      'Footprints 7 and 11 overlap by about 0.3" in the layout data: place them just touching.',
+      'Terrain areas 6 and 10 overlap by about 0.3" on the official layout: place them edge to edge.',
+      'Terrain areas 7 and 11 overlap by about 0.3" on the official layout: place them edge to edge.',
     ],
   });
   // worked out here, independently: how far one footprint must slide to clear another (separating axes; every

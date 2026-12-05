@@ -194,3 +194,39 @@ test('taps that do not make a table: null', () => {
   assert.equal(A.tableFromTaps(W(0, 0), W(1, 0), W(60, 44)), null, 'two taps 1" apart');
   assert.equal(A.tableFromTaps(W(0, 0), W(30, 0), W(60, 0)), null, 'three taps in a line');
 });
+
+test('the far corner on the LEFT as the third tap works too: the same table, no warning, its corner reported (review G7)', () => {
+  for (const world of WORLDS) {
+    const W = table(world);
+    for (const [P1, P2, P3] of SEQUENCES) {
+      // the asked-for third tap is across from P2; the other far corner is across from P1
+      const P3left = [P1[0] + P3[0] - P2[0], P1[1] + P3[1] - P2[1]];
+      const right = A.tableFromTaps(W(...P1), W(...P2), W(...P3));
+      const left = A.tableFromTaps(W(...P1), W(...P2), W(...P3left));
+      assert.equal(right.far, 'right');
+      assert.equal(left.far, 'left');
+      assert.deepEqual(left.warnings, [], `${P1}->${P2}->${P3left}: ${left.warnings.join(' | ')}`);
+      assert.ok(left.squareDeg < 1e-6, String(left.squareDeg));
+      // the same placement: every card corner (and so every piece) where the asked-for taps put it
+      for (const P of K) assert.ok(flat(left.toWorld(...P), right.toWorld(...P)) < 1e-9);
+      assert.deepEqual([left.edge, left.near, left.turn], [right.edge, right.near, right.turn]);
+      // the card corner matched to the third tap: the one across from the first
+      assert.deepEqual(left.corners[0], right.corners[0]);
+      assert.deepEqual(left.corners[1], right.corners[1]);
+      const c = left.corners[2];
+      assert.ok(flat(left.toWorld(...c), W(...P3left)) < 1e-9 || flat(left.toWorld(...c), W(...rot180(P3left))) < 1e-9, `${c} on the third tap`);
+    }
+  }
+  // the reviewer's case: long edge, third tap on the far left; and a far-left tap 6 degrees off square still warns,
+  // naming the corner it was measured at (the first tap's)
+  const W = table({});
+  const r = A.tableFromTaps([0, 0, 44 * M], [60 * M, 0, 44 * M], [0, 0, 0]);
+  assert.deepEqual(r.warnings, []);
+  assert.equal(r.far, 'left');
+  const a = (6 * Math.PI) / 180, p1 = W(0, 44), d = [0, -44 * M];
+  const p3 = [p1[0] + d[0] * Math.cos(a) - d[1] * Math.sin(a), 0, p1[2] + d[0] * Math.sin(a) + d[1] * Math.cos(a)];
+  const skew = A.tableFromTaps(p1, W(60, 44), p3);
+  assert.equal(skew.far, 'left');
+  assert.ok(Math.abs(skew.squareDeg - 6) < 1e-6, String(skew.squareDeg));
+  assert.ok(skew.warnings.some(w => /^The corner of your first tap is 6° off square/.test(w)), skew.warnings.join(' | '));
+});

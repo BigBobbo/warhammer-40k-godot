@@ -60,7 +60,7 @@
 // pieces read up to 0.02" from the rounding); every footprint the shape its kind says. Today two layouts report
 // overlaps that are in GW's data: disruption_vs_disruption_1, whose central trapezoids overlap 0.19" along their
 // slanted sides, and take_and_hold_vs_reconnaissance_2, where two turned short lines meet two medium areas corner to
-// corner 0.26" deep. The guide still draws the data; the warning tells people to place those pieces just touching.
+// corner 0.26" deep. The guide still draws the data; the warning tells people to place those pieces edge to edge.
 
 import { BOARD, LAYOUTS, DEPLOYMENTS, DISPOSITIONS } from '../calc/terrain-11e.mjs';
 import { layoutsFor, missionsFor, layoutLetter, dispositionName, inPoly } from '../calc/board.mjs';
@@ -449,8 +449,8 @@ function buildLayout(layoutId) {
       traits = category === t.cat ? [...t.traits] : [...(category === 'dense' ? ['obscuring'] : []), 'difficult_ground'];
     }
     const fit = fitShape(t.card, shape.poly);
-    if (shape.poly && (!fit || fit.err > 0.05)) warnings.push(`Footprint ${t.no} is not a true ${shape.label.toLowerCase()} (${shape.size}) in the layout data${fit ? `: off by ${fmtLen(fit.err)}` : ''}.`);
-    if (!shape.poly) warnings.push(`Footprint ${t.no} is a piece this guide does not know (${t.id}).`);
+    if (shape.poly && (!fit || fit.err > 0.05)) warnings.push(`Terrain area ${t.no} is not a true ${shape.label.toLowerCase()} (${shape.size}) on the official layout${fit ? `: off by ${fmtLen(fit.err)}` : ''}.`);
+    if (!shape.poly) warnings.push(`Terrain area ${t.no} is a piece this guide does not know (${t.id}).`);
     // the angle of the reference edge, from the fit (all corners) when there is one
     let dir;
     if (fit && shape.axis) {
@@ -512,19 +512,19 @@ function buildLayout(layoutId) {
   // sanity checks
   for (const f of footprints) {
     const off = Math.max(0, ...f.poly.map(([X, Y]) => Math.max(-X, X - CARD.w, -Y, Y - CARD.h)));
-    if (off > 0.01) warnings.push(`Footprint ${f.no} (${f.label}) runs ${fmtLen(off)} off the table in the layout data.`);
+    if (off > 0.01) warnings.push(`Terrain area ${f.no} (${f.label}) runs ${fmtLen(off)} off the table on the official layout.`);
   }
   for (const f of feats) {
     const t = host.get(f);
     if (!t) continue;
     const on = overlapArea(f.card, t.card) / (f.areaSq || 1);
     const off = Math.max(...f.card.map(p => Math.min(...tops.map(q => outside(p, q.card)))));
-    if (on < 0.5) warnings.push(`A ${shapeOf(f.kind).label.toLowerCase()} (${f.id}) stands mostly off footprint ${t.no} in the layout data.`);
-    else if (off > FEATURE_OVERHANG) warnings.push(`A ${shapeOf(f.kind).label.toLowerCase()} (${f.id}) reaches ${fmtLen(off)} past footprint ${t.no} in the layout data.`);
+    if (on < 0.5) warnings.push(`A ${shapeOf(f.kind).label.toLowerCase()} (${f.id}) stands mostly off terrain area ${t.no} on the official layout.`);
+    else if (off > FEATURE_OVERHANG) warnings.push(`A ${shapeOf(f.kind).label.toLowerCase()} (${f.id}) reaches ${fmtLen(off)} past terrain area ${t.no} on the official layout.`);
   }
   for (let i = 0; i < footprints.length; i++) for (let j = i + 1; j < footprints.length; j++) {
     const depth = overlapDepth(footprints[i].poly, footprints[j].poly);
-    if (depth > OVERLAP_DEPTH) warnings.push(`Footprints ${footprints[i].no} and ${footprints[j].no} overlap by about ${fmtLen(depth)} in the layout data: place them just touching.`);
+    if (depth > OVERLAP_DEPTH) warnings.push(`Terrain areas ${footprints[i].no} and ${footprints[j].no} overlap by about ${fmtLen(depth)} on the official layout: place them edge to edge.`);
   }
 
   const [a, b] = L.matchup.split('-vs-');

@@ -16,7 +16,7 @@
 // Geometry and measurements come from layout.mjs (pure, tested); the drawing from mapview.mjs (pure, tested).
 
 import { DISPOSITIONS, dispositionName, layoutOptions, cardLayout, fmtLen, UNITS, anchorPoint } from './layout.mjs';
-import { mapSvg, closeUpView, PAD_PX } from './mapview.mjs';
+import { mapSvg, closeUpView, PAD_PX, isTerrainObjective } from './mapview.mjs';
 import { TERRAIN_VERSION } from './version.mjs';
 import { LAYOUTS_SOURCE } from '../calc/rulesnote.mjs';
 
@@ -34,6 +34,14 @@ const SHORT_PAD = 18; // the map's margin (for the edge lengths) on a phone held
 const SHORT_CARD_MIN = 320; // ...and the narrowest the selected piece's column gets there
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// How to measure: the checklist's details and the sheet the map's orientation line opens (the printed key says it short)
+const ORIENT = 'Stand at a long (60") edge: on the map it is the bottom edge.';
+const HOWTO = [
+  'Stand at either long (60") edge of the table: on the map it is the bottom edge, and left and right are the short (44") edges as you see them. Every layout is the same turned 180°, so either long edge works; only the deployment zones swap ends.',
+  'Every distance is square to the nearest table edge: along the 60" edges for "from left" and "from right", along the 44" edges for "from top" and "from bottom".',
+  'A rectangle square to the table has one marked corner. Every other piece (a turned one, and every trapezoid) has two marked points, 1 and 2, at the ends of one side: put that side on both points, with the piece on the side the close-up shows.',
+  'Objectives are terrain objectives (11th edition): the terrain area an objective\'s point is in IS the objective, and a model is in range of it while it is within that area. The point is measured like a piece; a token on it is only a reminder.',
+];
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const twoCol = () => window.matchMedia?.(TWO_COL).matches ?? false;
@@ -108,6 +116,10 @@ const S = {
   layout: null,                 // cardLayout() of the set-up
   sel: null,                    // the selected piece: a footprint number or an objective id
   ar: false,                    // an AR session is running
+  arBusy: false,                // AR is loading (its button stays focusable: a sheet then returns focus to it)
+  stale: false,                 // a newer version took over this page (sw.js): AR reloads into it first
+  badLink: null,                // an address this app does not know, to say so on the matchup
+  more: null,                   // the selected piece's "How to place it" details: open (true / false), or null (auto)
 };
 const missionsOf = (a, b) => layoutOptions(a, b)[0]?.missions ?? { A: '', B: '' };
 const orderOf = (L) => [...L.footprints.map(f => f.no), ...objectivesOf(L).map(o => o.id)];
@@ -138,6 +150,7 @@ function route() {
   const r = parseHash(location.hash);
   if (r.bad) {
     log(`not an address this app knows (${location.hash}): the matchup`);
+    S.badLink = location.hash;
     history.replaceState(null, '', '#/');
   }
   if (r.a) {
@@ -185,13 +198,17 @@ function renderSteps() {
   }
 }
 
-let mapObserver = null;
+let mapObserver = null, cardObserver = null;
+// (the last tap or key press: a screen change soon after it was the person's, and moves the focus to the new heading)
+let lastInput = -1e9;
+for (const t of ['pointerdown', 'keydown']) window.addEventListener(t, () => { lastInput = performance.now(); }, { capture: true });
 function show(screen) {
   if (screen === 'layout' && !(S.a && S.b)) screen = 'matchup';
   if (screen === 'setup' && !openLayout()) screen = S.a && S.b ? 'layout' : 'matchup';
   const changed = S.screen !== screen;
   S.screen = screen;
   mapObserver?.disconnect(); mapObserver = null;
+  cardObserver?.disconnect(); cardObserver = null;
   document.body.classList.toggle('on-setup', screen === 'setup');
   renderSteps();
   if (screen === 'matchup') renderMatchup();
@@ -199,6 +216,8 @@ function show(screen) {
   else renderSetup();
   if (changed) window.scrollTo(0, 0);
   document.title = screen === 'setup' ? `Layout ${S.letter} · ${dispositionName(S.a)} vs ${dispositionName(S.b)} – Terrain Setup` : 'Terrain Setup – Warhammer 40,000';
+  // a new screen replaces the old one: the focus goes to its heading, not back to the top of the page
+  if (changed && performance.now() - lastInput < 2000) main.querySelector('h1')?.focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -216,9 +235,11 @@ function renderMatchup() {
         </button>`).join('')}
       </div>
     </section>`;
+  const bad = S.badLink ? `<p class="note bad-link" id="bad-link" role="status"><b>That link is not a set-up this app knows</b> (${esc(S.badLink.slice(0, 80))}): pick the matchup here.</p>` : '';
   main.innerHTML = `<div class="wrap">
     <div class="screen-head">
-      <h1>Set up the terrain</h1>
+      ${bad}
+      <h1 tabindex="-1">Set up the terrain</h1>
       <p class="lede">Pick both Force Dispositions, then the layout. The map shows where every terrain area goes, with tape measurements from the table edges to check each one.</p>
     </div>
     <div class="pick-grid">
@@ -232,6 +253,7 @@ main.addEventListener('click', (e) => {
   const opt = e.target.closest('.opt');
   if (opt && S.screen === 'matchup') {
     const complete = !!(S.a && S.b);
+    S.badLink = null; // (the note has been read: a choice is being made)
     const side = opt.dataset.side, disp = opt.dataset.disp;
     if (S[side] !== disp) S.letter = null;
     S[side] = disp;
@@ -262,10 +284,11 @@ function pairingHtml() {
 }
 function renderLayouts() {
   main.className = 'screen screen-layout';
+  S.badLink = null;
   const opts = layoutOptions(S.a, S.b);
   main.innerHTML = `<div class="wrap">
     ${pairingHtml()}
-    <div class="screen-head"><h1>Choose the layout</h1><p class="lede">The three official layouts for this pairing. Use the one your event or opponent has picked.</p></div>
+    <div class="screen-head"><h1 tabindex="-1">Choose the layout</h1><p class="lede">The three official layouts for this pairing. Use the one your event or opponent has picked.</p></div>
     <div class="lcards" id="lcards">${opts.map(o => `<button class="lcard${o.letter === S.letter ? ' current' : ''}" data-letter="${o.letter}" data-id="${esc(o.id)}">
       <span class="lcard-head"><span class="lcard-title">Layout ${o.letter}</span><span class="lcard-dep">${esc(o.deployment.name)}</span></span>
       <span class="mini-map" data-id="${esc(o.id)}"></span>
@@ -288,20 +311,22 @@ function drawMiniMaps() {
 function openLayout() {
   const opt = S.a && S.b && S.letter ? layoutOptions(S.a, S.b).find(o => o.letter === S.letter) : null;
   if (!opt) return false;
+  // (saved whenever a set-up opens: the same layout seen from the other side is another set-up to reopen)
+  const last = store.last;
+  if (!last || last.a !== S.a || last.b !== S.b || last.letter !== S.letter) { store.last = { a: S.a, b: S.b, letter: S.letter }; saveStore(); }
   if (S.layout?.id === opt.id && S.opt) { S.opt = opt; return true; }
   S.opt = opt;
   S.layout = cardLayout(opt.id);
   const pl = placedOf(opt.id);
   S.sel = S.layout.footprints.find(f => !pl.f.includes(f.no))?.no ?? S.layout.footprints[0]?.no ?? null;
-  store.last = { a: S.a, b: S.b, letter: S.letter };
-  saveStore();
   log(`set-up: ${opt.id} (${S.a} vs ${S.b}, layout ${S.letter}, ${opt.deployment.name}): ${S.layout.footprints.length} terrain areas, ${pl.f.length} placed; warnings: ${S.layout.warnings.length}`);
   return true;
 }
 
 function toolbarHtml() {
   const t = (id, icon, label, on) => `<button class="tb" id="tb-${id}" aria-pressed="${on}">${icon}<span>${label}</span></button>`;
-  return `<div class="toolbar"><div class="toolbar-in" role="toolbar" aria-label="Map">
+  return `<div class="toolbar"><div class="toolbar-in" role="group" aria-label="Map">
+    <button class="tb tb-back" id="tb-back" aria-label="Back to the layouts">${ICON.prev}<span>Layouts</span></button>
     ${t('measure', ICON.measure, 'Measure<span class="long">ments</span>', prefs.measure)}
     ${t('zones', ICON.zones, 'Zones', prefs.zones)}
     ${t('objectives', ICON.objectives, 'Objectives', prefs.objectives)}
@@ -316,28 +341,26 @@ function toolbarHtml() {
 function renderSetup() {
   main.className = 'screen screen-setup';
   const L = S.layout, o = S.opt, m = o.missions;
-  const warn = L.warnings.length ? `<div class="note" id="layout-note"><b>Note on this layout</b><ul>${L.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '';
   main.innerHTML = `<div class="setup">
     ${toolbarHtml()}
     <div class="setup-grid">
       <section class="map-col" aria-label="Map">
-        <h1 class="ctx" id="ctx">Layout ${o.letter}<span class="dot"> · </span>${esc(o.deployment.name)}
+        <h1 class="ctx" id="ctx" tabindex="-1">Layout ${o.letter}<span class="dot"> · </span>${esc(o.deployment.name)}
           <span class="sub">${esc(dispositionName(S.a))} vs ${esc(dispositionName(S.b))}<span class="missions"> · ${esc(m.A)} vs ${esc(m.B)}</span></span></h1>
         <div class="map-frame" id="map"></div>
-        <ul class="legend" id="legend"></ul>
-        ${warn}
+        <div class="map-notes" id="map-notes"></div>
       </section>
       <aside class="panel" aria-label="Terrain checklist">
+        <div class="map-notes map-notes-side" id="map-notes-side"></div>
         <section class="card sel-card" id="sel-card" aria-live="polite"></section>
         <div class="panel-head"><h2>Terrain</h2><div class="progress" id="progress" aria-live="polite"></div></div>
+        <div class="done-banner" id="done-banner" role="status" hidden></div>
         <ol class="pieces" id="pieces"></ol>
-        <h2 class="group-h">Objective markers</h2>
+        <h2 class="group-h" id="objs-h">Objectives <span class="count">${L.objectives.length}</span></h2>
         <ol class="pieces" id="objs"></ol>
         <details class="howto" id="howto">
           <summary>How to measure</summary>
-          <p>Every distance is square to the nearest table edge: along the 60" edges for "from left" and "from right", along the 44" edges for "from top" and "from bottom".</p>
-          <p>A piece square to the table has one marked corner. A turned piece has two marked points, 1 and 2, at the ends of one side: put that side on both points, with the piece on the side the close-up shows.</p>
-          <p>The map is the official layout card. Every layout is the same turned 180°, so either long edge of your table can be the bottom edge; only the deployment zones swap.</p>
+          ${HOWTO.map(p => `<p>${esc(p)}</p>`).join('')}
         </details>
         <div class="panel-foot"><button class="btn ghost small" id="clear-placed">Clear the placed marks</button></div>
       </aside>
@@ -345,6 +368,13 @@ function renderSetup() {
     <section id="print-sheet" aria-hidden="true"></section>
   </div>`;
   drawAll();
+  // the selected piece's card stays at the top of the checklist on two-column screens: the rows keep clear of it
+  // (--card-h: how far a row scrolled into view must stay below the toolbar)
+  if (window.ResizeObserver) {
+    const card = $('#sel-card'), grid = $('.setup-grid');
+    cardObserver = new ResizeObserver(() => grid.style.setProperty('--card-h', `${Math.round(card.offsetHeight)}px`));
+    cardObserver.observe(card);
+  }
   // redraw at the new size when the space changes (rotation, a resized window, the page's scrollbar). (The grid's
   // width, not the map column's: on a phone held sideways the map column is as wide as the map, see mapWidth.)
   if (window.ResizeObserver) {
@@ -360,6 +390,7 @@ function renderSetup() {
   }
 }
 function drawAll() {
+  // (the notes under the map first: the map is sized to the room they leave)
   drawLegend(); drawMap(); drawSelCard(); drawList(); drawProgress(); drawPrint();
 }
 
@@ -396,39 +427,94 @@ function drawMap() {
   const frame = $('#map');
   if (!frame) return;
   const L = S.layout;
+  // (cull: with every piece's measurements on a small map, a label that cannot be placed clear of the others, the
+  // numbers and the other lines is left out, with its line, rather than drawn over them; the selected piece's never)
   const svg = (w) => mapSvg(L, {
     id: 'map-svg', widthPx: w, padPx: mapPad(), measure: prefs.measure ? 'all' : 'selected', zones: prefs.zones, objectives: prefs.objectives,
-    selected: S.sel, placed: placedOf(L.id).f, units: prefs.units,
+    selected: S.sel, placed: placedOf(L.id).f, units: prefs.units, cull: true,
     label: `Layout ${L.letter}, ${L.deployment.name}: ${L.footprints.length} numbered terrain areas${prefs.measure ? ' with every measurement' : ''}`,
   });
+  // what the map leaves off, said under it
+  const caption = () => {
+    const el = frame.querySelector('svg'), n = Number(el?.dataset.tapes ?? 0), hidden = Number(el?.dataset.hidden ?? 0);
+    const text = prefs.measure && hidden > 0 ? `${n - hidden} of ${n} measurements fit on the map at this size: select a piece to see all of its own, or use the checklist.` : '';
+    if (text !== S.capText) {
+      S.capText = text;
+      if (hidden) log(`map ${el?.getAttribute('width')} px: ${hidden} of ${n} measurements left off (no clear spot for their labels)`);
+      for (const c of $$('.map-cap')) { c.textContent = text; c.hidden = !text; }
+    }
+  };
   const w = mapWidth();
   frame.innerHTML = svg(w);
+  caption();
   // (two columns: once the map is in, the column's height is known exactly; size again if that changes the fit)
-  if (twoCol()) { const w2 = mapWidth(); if (Math.abs(w2 - w) > 2) frame.innerHTML = svg(w2); }
+  if (twoCol()) { const w2 = mapWidth(); if (Math.abs(w2 - w) > 2) { frame.innerHTML = svg(w2); caption(); } }
 }
-function drawLegend() {
+/** The legend entries for this layout and the layers that are on. */
+function legendItems() {
+  const L = S.layout;
   const sw = (body) => `<svg viewBox="0 0 18 14" aria-hidden="true">${body}</svg>`;
   const items = [
     [sw('<rect class="sw-area" x="1" y="2" width="16" height="10" rx="1"/>'), 'Terrain area'],
     [sw('<path class="sw-dense" d="M2 2h14v3H5v7H2z"/>'), 'Dense feature'],
     [sw('<path class="sw-light" d="M2 2h14v3H5v7H2z"/>'), 'Light feature'],
   ];
-  if (prefs.objectives) items.push([sw('<circle class="sw-obj-r" cx="9" cy="7" r="6"/><circle class="sw-obj-m" cx="9" cy="7" r="2.4"/>'), 'Objective, 3" range']);
+  if (L.footprints.some(f => f.cls === 'area' && !f.features.length)) items.push([sw('<rect class="sw-area sw-open" x="1" y="2" width="16" height="10" rx="1"/>'), 'Area with no features']);
+  items.push([sw('<circle class="sw-badge sel" cx="9" cy="7" r="5.5"/>'), 'Selected'], [sw('<circle class="sw-badge done" cx="9" cy="7" r="5.5"/>'), 'Placed']);
+  if (prefs.objectives) {
+    if (L.objectives.some(isTerrainObjective)) items.push([sw('<rect class="sw-area" x="1" y="2" width="16" height="10" rx="1"/><rect class="sw-objarea" x="3.2" y="4.2" width="11.6" height="5.6" rx=".6"/><circle class="sw-obj-pt" cx="9" cy="7" r="1.7"/>'), 'Objective: the whole area']);
+    if (L.objectives.some(o => !isTerrainObjective(o))) items.push([sw('<circle class="sw-obj-r" cx="9" cy="7" r="6"/><circle class="sw-obj-m" cx="9" cy="7" r="2.4"/>'), 'Objective marker, 3" range']);
+  }
   if (prefs.zones) items.push([sw('<rect class="sw-z1" x="1" y="2" width="7" height="10"/><rect class="sw-z2" x="10" y="2" width="7" height="10"/>'), 'Deployment zones']);
-  $('#legend').innerHTML = items.map(([s, t]) => `<li>${s}${esc(t)}</li>`).join('');
+  return items.map(([s, t]) => `<li>${s}${esc(t)}</li>`).join('');
+}
+/**
+ * Under the map: which way round the table is (and How to measure), what the map leaves off, the legend, the layout's
+ * note. A phone held sideways has no room under its map: the same block heads the checklist there (terrain.css).
+ */
+function drawLegend() {
+  const L = S.layout;
+  const html = (main) => `<p class="orient"><span>${esc(ORIENT)}</span> <button class="link-btn howto-btn" data-howto>How to measure</button></p>`
+    + `<p class="map-cap"${S.capText ? '' : ' hidden'}>${esc(S.capText ?? '')}</p>`
+    + `<ul class="legend"${main ? ' id="legend"' : ''}>${legendItems()}</ul>`
+    + (L.warnings.length ? `<div class="note"${main ? ' id="layout-note"' : ''}><b>Note on this layout</b><ul>${L.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '');
+  const a = $('#map-notes'), b = $('#map-notes-side');
+  if (a) a.innerHTML = html(true);
+  if (b) b.innerHTML = html(false);
 }
 
 // ---- the selected piece
-const catWord = { dense: 'dense', light: 'light', exposed: 'exposed' };
+const catWord = { dense: 'dense', light: 'light', exposed: 'no features' };
 /** Off square, in whole degrees (0 when square to the table). */
 const turnDeg = (f) => { const a = ((f.angleDeg % 90) + 90) % 90; return Math.round(Math.min(a, 90 - a)); };
 const roleName = { home: 'Home objective', expansion: 'Expansion objective', central: 'Central objective' };
-const holdsWord = { home: 'Holds a home objective', expansion: 'Holds an expansion objective', central: 'Holds the central objective' };
 const nearEdge = (v) => (Math.abs(v[0]) >= Math.abs(v[1]) ? (v[0] > 0 ? 'right' : 'left') : (v[1] > 0 ? 'bottom' : 'top'));
 const len = (v, u = prefs.units) => (u === 'in' ? `${Math.round(v * 10) / 10}"` : fmtLen(v, u));
+/** 'N from edge', kept on one line (a line breaks between two of them, never inside one). */
+const fromHtml = (d, edge, units = prefs.units, bold = false) => `<span class="nw">${bold ? `<b>${esc(fmtLen(d, units))}</b>` : esc(fmtLen(d, units))} <span class="from">from ${edge}</span></span>`;
+
+// Objectives, 11th edition (14.01): an objective's location point is in a terrain area, and that terrain area IS the
+// objective (a terrain objective; a model is in range while within it). Only an objective on no terrain area is a
+// 40 mm marker with a 3" range (14.01.01; none in the official layouts).
+/** The objective a terrain area is, or null. */
+const objectiveOfArea = (no) => S.layout?.objectives.find(o => o.hostNos.includes(no)) ?? null;
+/** 'area 8', 'areas 8 and 9' */
+const areasWord = (ob) => `area${ob.hostNos.length > 1 ? 's' : ''} ${ob.hostNos.join(' and ')}`;
+/** A terrain area's objective, short (the list): 'Central objective', 'Central objective (with area 9)'. */
+function areaObjShort(ob, no) {
+  const others = ob.hostNos.filter(n => n !== no);
+  return `${roleName[ob.role] ?? 'Objective'}${others.length ? ` (with area ${others.join(' and ')})` : ''}`;
+}
+/** ...and as a sentence (the card): 'This area is the central objective.' ('a' when the layout has two of them). */
+function areaObjSentence(ob, no) {
+  const role = { home: 'home', expansion: 'expansion', central: 'central' }[ob.role] ?? '';
+  const art = S.layout.objectives.filter(o => o.role === ob.role).length === 1 ? 'the' : /^[aeiou]/.test(role) ? 'an' : 'a';
+  const others = ob.hostNos.filter(n => n !== no);
+  return `Terrain objective: this area${others.length ? `, with area ${others.join(' and ')},` : ''} is ${art} ${role} objective.`;
+}
 
 function measHtml(anchor, pinNo, units = prefs.units) {
-  return `<div class="meas-line" data-anchor="${pinNo ? pinNo - 1 : 0}">${pinNo ? `<span class="pin">${pinNo}</span>` : ''}<span class="meas-txt"><b>${esc(fmtLen(anchor.x.d, units))}</b> <span class="from">from ${anchor.x.edge}</span> <span class="sep">·</span> <b>${esc(fmtLen(anchor.y.d, units))}</b> <span class="from">from ${anchor.y.edge}</span></span></div>`;
+  return `<div class="meas-line" data-anchor="${pinNo ? pinNo - 1 : 0}">${pinNo ? `<span class="pin">${pinNo}</span>` : ''}<span class="meas-txt">${fromHtml(anchor.x.d, anchor.x.edge, units, true)} <span class="sep">·</span> ${fromHtml(anchor.y.d, anchor.y.edge, units, true)}</span></div>`;
 }
 /** One sentence on how the piece sits on its marked point(s). */
 function howTo(f) {
@@ -440,24 +526,54 @@ function howTo(f) {
   }
   const P = anchorPoint(f.anchors[0]), Q = anchorPoint(f.anchors[1]), L = Math.hypot(Q[0] - P[0], Q[1] - P[1]) || 1;
   const v = [-(Q[1] - P[1]) / L, (Q[0] - P[0]) / L]; // right of 1 -> 2 on the card: the side the piece lies on
-  return `Mark points 1 and 2: they are the two ends of its ${len(L)} side. Lay that side on them, with the area on the side toward the ${nearEdge(v)} edge.`;
+  return `Mark points 1 and 2: they are the two ends of its ${len(L)} side${endsWord(f)}. Lay that side on them, with the area on the side toward the ${nearEdge(v)} edge.`;
 }
-function featuresWord(f) {
-  if (!f.features.length) return 'No terrain features on it (exposed)';
-  const n = new Map();
-  for (const x of f.features) n.set(x.label, (n.get(x.label) ?? 0) + 1);
-  return `On it: ${[...n].map(([l, k]) => (k > 1 ? `${k} × ${l}` : l)).join(', ')}`;
+/**
+ * A piece with ends of two widths along its marked side (a trapezoid): which end is at which point, from the piece's
+ * own shape (place.local: point 1 at [0, 0], point 2 at [side, 0]) - ', the 8" end at point 2'; '' otherwise.
+ */
+function endsWord(f) {
+  const loc = f.place?.local;
+  if (!loc || loc.length < 4 || f.place.frame !== 'edge') return '';
+  const P = anchorPoint(f.anchors[0]), Q = anchorPoint(f.anchors[1]), side = Math.hypot(Q[0] - P[0], Q[1] - P[1]);
+  const near = (x, y) => loc.findIndex(p => Math.hypot(p[0] - x, p[1] - y) < 0.05);
+  const i1 = near(0, 0), i2 = near(side, 0), n = loc.length;
+  if (i1 < 0 || i2 < 0) return '';
+  // the corner next to each point that is not the other point: the end of the piece there
+  const other = (i, j) => [(i + 1) % n, (i + n - 1) % n].find(k => k !== j);
+  const e1 = Math.hypot(...[0, 1].map(k => loc[other(i1, i2)][k] - loc[i1][k])), e2 = Math.hypot(...[0, 1].map(k => loc[other(i2, i1)][k] - loc[i2][k]));
+  if (Math.abs(e1 - e2) < 0.25) return '';
+  return `, the ${len(Math.max(e1, e2))} end at point ${e1 > e2 ? 1 : 2}`;
+}
+/** What stands on the piece (G2 / G3): each feature with its own category and height. */
+function featuresHtml(f) {
+  if (f.cls !== 'area') return `<p class="sel-note">${esc(`${f.label} standing on its own: a ${catWord[f.category] ?? f.category} terrain feature${f.heightIn ? `, ${f.heightIn}" tall` : ''}. Its footprint is the terrain area.`)}</p>`;
+  if (!f.features.length) return '<p class="sel-note">No terrain features on it.</p>';
+  const groups = new Map();
+  for (const w of f.features) {
+    const k = `${w.label}|${w.category}|${w.heightIn ?? ''}`;
+    groups.set(k, { ...(groups.get(k) ?? w), n: (groups.get(k)?.n ?? 0) + 1 });
+  }
+  return `<div class="sel-feats"><span class="k">On it</span><ul>${[...groups.values()].map(g => `<li><span class="feat-name">${g.n > 1 ? `${g.n} × ` : ''}${esc(g.label)}</span><span class="feat-cat cat-${esc(g.category)}">${esc(catWord[g.category] ?? g.category)}${g.heightIn ? `, ${g.heightIn}" tall` : ''}</span></li>`).join('')}</ul></div>`;
+}
+/** How to place it, and what is on it: in a details box, closed by default where the card has to stay short. */
+function moreHtml(body) {
+  const open = S.more ?? !(twoCol() && window.innerHeight < 1000);
+  return `<details class="sel-more" id="sel-more"${open ? ' open' : ''}><summary>How to place it</summary>${body}</details>`;
 }
 function drawSelCard() {
   const card = $('#sel-card');
   if (!card) return;
+  // (the card is drawn again: the focus stays on the button that had it - Previous, Next, Mark as placed)
+  const had = card.contains(document.activeElement) ? document.activeElement.id : '';
   const it = itemOf(S.sel);
   const order = orderOf(S.layout), i = order.indexOf(S.sel);
   const nav = `<div class="sel-nav"><button class="icon-btn" id="prev" aria-label="Previous piece"${i <= 0 ? ' disabled' : ''}>${ICON.prev}</button><button class="icon-btn" id="next" aria-label="Next piece"${i < 0 || i >= order.length - 1 ? ' disabled' : ''}>${ICON.next}</button></div>`;
   if (!it) { card.innerHTML = `<div class="sel-head"><div class="sel-title"><h2>Nothing selected</h2><div class="sub">Tap a piece on the map or in the list.</div></div>${nav}</div>`; return; }
   const pl = placedOf(S.layout.id);
+  const foot = (done) => `<div class="sel-foot"><button class="btn placed-btn" id="sel-placed" aria-pressed="${done}">${ICON.check}<span>${done ? 'Placed' : 'Mark as placed'}</span></button></div>`;
   if (typeof S.sel === 'number') {
-    const f = it, done = pl.f.includes(f.no), turn = turnDeg(f);
+    const f = it, done = pl.f.includes(f.no), turn = turnDeg(f), ob = objectiveOfArea(f.no);
     card.dataset.key = String(f.no);
     card.innerHTML = `<div class="sel-head">
         <span class="badge big sel" aria-hidden="true">${f.no}</span>
@@ -466,29 +582,39 @@ function drawSelCard() {
       </div>
       <div class="closeup" id="closeup"></div>
       <div class="sel-meas" id="sel-meas">${f.anchors.map((a, k) => measHtml(a, f.anchors.length > 1 ? k + 1 : null)).join('')}</div>
-      <p class="sel-hint">${esc(howTo(f))}</p>
-      <p class="sel-note">${f.objective ? `${esc(holdsWord[f.objective])} · ` : ''}${esc(featuresWord(f))}${f.heightIn ? ` (${esc(catWord[f.category])}, ${f.heightIn}" tall)` : ''}</p>
-      <div class="sel-foot"><button class="btn placed-btn" id="sel-placed" aria-pressed="${done}">${ICON.check}<span>${done ? 'Placed' : 'Mark as placed'}</span></button></div>`;
+      ${moreHtml(`<p class="sel-hint">${esc(howTo(f))}</p>${ob ? `<p class="sel-obj">${ICON.marker}<span>${esc(areaObjSentence(ob, f.no))}</span></p>` : ''}${featuresHtml(f)}`)}
+      ${foot(done)}`;
   } else {
-    const o = it, done = pl.o.includes(o.id);
+    const o = it, done = pl.o.includes(o.id), terrain = isTerrainObjective(o);
     card.dataset.key = o.id;
+    const sub = terrain ? `Terrain objective: ${areasWord(o)}` : '40 mm marker · 3" control range';
+    const hint = terrain
+      ? `The objective is the whole of terrain ${areasWord(o)}: a model is in range of it while it is within that area. The measurements above find its point; a token there is only a reminder.`
+      : 'Put the centre of the 40 mm marker on the point. A model is in range within 3" of it (horizontally; 5" vertically).';
     card.innerHTML = `<div class="sel-head">
         <span class="badge big obj" aria-hidden="true">${ICON.marker}</span>
-        <div class="sel-title"><h2 id="sel-title">${esc(roleName[o.role] ?? 'Objective')}</h2><div class="sub">40 mm marker · 3" control range${o.hostNos.length ? ` · in terrain area ${o.hostNos.join(' and ')}` : ''}</div></div>
+        <div class="sel-title"><h2 id="sel-title">${esc(roleName[o.role] ?? 'Objective')}</h2><div class="sub">${esc(sub)}</div></div>
         ${nav}
       </div>
       <div class="closeup" id="closeup"></div>
       <div class="sel-meas" id="sel-meas">${measHtml(o.anchor, null)}</div>
-      <p class="sel-hint">Put the centre of the marker on the point.</p>
-      <div class="sel-foot"><button class="btn placed-btn" id="sel-placed" aria-pressed="${done}">${ICON.check}<span>${done ? 'Placed' : 'Mark as placed'}</span></button></div>`;
+      ${moreHtml(`<p class="sel-hint">${esc(hint)}</p>`)}
+      ${foot(done)}`;
   }
   drawCloseUp();
+  if (had) {
+    let el = $(`#${had}`, card);
+    if (el?.disabled) el = $(had === 'next' ? '#prev' : '#next', card);
+    (el && !el.disabled ? el : $('#sel-placed', card))?.focus({ preventScroll: true });
+  }
 }
 function drawCloseUp() {
   const box = $('#closeup');
   if (!box || S.sel == null) return;
   const w = Math.max(200, Math.floor(box.clientWidth || $('#sel-card').clientWidth - 24 || 320));
-  const maxH = twoCol() ? Math.max(150, Math.min(240, window.innerHeight * 0.3)) : 250;
+  // (two columns: the card stays at the top of the checklist, so it is kept short - a fifth of a short screen)
+  const vh = window.innerHeight;
+  const maxH = twoCol() ? Math.max(120, Math.min(240, vh * (vh < 1000 ? 0.2 : 0.24))) : 250;
   const aspect = Math.min(2.4, Math.max(1.2, w / maxH));
   const view = closeUpView(S.layout, S.sel, { aspect });
   if (!view) { box.innerHTML = ''; return; }
@@ -501,9 +627,9 @@ function drawCloseUp() {
 
 // ---- the checklist
 function pieceRow(f, pl) {
-  const turn = turnDeg(f), done = pl.f.includes(f.no), sel = S.sel === f.no;
-  const meas = f.anchors.map((a, k) => `<span class="ln">${f.anchors.length > 1 ? `<span class="pin plain">${k + 1}</span>` : ''}<span class="meas-txt">${esc(fmtLen(a.x.d, prefs.units))} from ${a.x.edge} · ${esc(fmtLen(a.y.d, prefs.units))} from ${a.y.edge}</span></span>`).join('');
-  const meta = [f.axisAligned ? '' : `rotated ${turn}°`, f.objective ? holdsWord[f.objective] : ''].filter(Boolean).join(' · ');
+  const turn = turnDeg(f), done = pl.f.includes(f.no), sel = S.sel === f.no, ob = objectiveOfArea(f.no);
+  const meas = f.anchors.map((a, k) => `<span class="ln">${f.anchors.length > 1 ? `<span class="pin plain">${k + 1}</span>` : ''}<span class="meas-txt">${fromHtml(a.x.d, a.x.edge)} · ${fromHtml(a.y.d, a.y.edge)}</span></span>`).join('');
+  const meta = [f.axisAligned ? '' : `rotated ${turn}°`, f.cls !== 'area' ? 'stands on its own' : '', ob ? areaObjShort(ob, f.no) : ''].filter(Boolean).join(' · ');
   return `<li class="piece${sel ? ' sel' : ''}${done ? ' done' : ''}" data-key="${f.no}" id="row-f${f.no}">
     <button class="piece-main" data-key="${f.no}"${sel ? ' aria-current="true"' : ''}>
       <span class="badge${done ? ' done' : ''}${sel ? ' sel' : ''}">${f.no}</span>
@@ -519,8 +645,8 @@ function objRow(o, pl) {
     <button class="piece-main" data-key="${esc(o.id)}"${sel ? ' aria-current="true"' : ''}>
       <span class="badge obj">${ICON.marker}</span>
       <span class="piece-body"><span class="piece-title">${esc(roleName[o.role] ?? 'Objective')}</span>
-        <span class="piece-meas"><span class="ln"><span class="meas-txt">${esc(fmtLen(o.anchor.x.d, prefs.units))} from ${o.anchor.x.edge} · ${esc(fmtLen(o.anchor.y.d, prefs.units))} from ${o.anchor.y.edge}</span></span></span>
-        ${o.hostNos.length ? `<span class="piece-meta">In terrain area ${o.hostNos.join(' and ')}</span>` : ''}</span>
+        <span class="piece-meas"><span class="ln"><span class="meas-txt">${fromHtml(o.anchor.x.d, o.anchor.x.edge)} · ${fromHtml(o.anchor.y.d, o.anchor.y.edge)}</span></span></span>
+        <span class="piece-meta">${isTerrainObjective(o) ? `Terrain objective: ${esc(areasWord(o))}` : '40 mm marker, 3" range'}</span></span>
     </button>
     <label class="chk"><input type="checkbox" data-key="${esc(o.id)}"${done ? ' checked' : ''} aria-label="${esc(roleName[o.role] ?? 'Objective')} placed"><span class="chk-box" aria-hidden="true">${ICON.check}</span><span class="chk-lbl" aria-hidden="true">Placed</span></label>
   </li>`;
@@ -531,10 +657,22 @@ function drawList() {
   $('#objs').innerHTML = objectivesOf(S.layout).map(o => objRow(o, pl)).join('');
 }
 function drawProgress() {
-  const pl = placedOf(S.layout.id), n = pl.f.filter(no => S.layout.footprints.some(f => f.no === no)).length, N = S.layout.footprints.length;
-  $('#progress').innerHTML = `<span><b id="progress-text">${n} of ${N} placed</b></span><span class="bar" aria-hidden="true"><i style="width:${Math.round((100 * n) / N)}%"></i></span>`;
+  const L = S.layout, pl = placedOf(L.id);
+  const n = pl.f.filter(no => L.footprints.some(f => f.no === no)).length, N = L.footprints.length;
+  const k = pl.o.filter(id => L.objectives.some(o => o.id === id)).length, K = L.objectives.length;
+  $('#progress').innerHTML = `<span><b id="progress-text">${n} of ${N} placed</b>${K ? `<span class="progress-obj" id="progress-obj"> · ${k} of ${K} objectives</span>` : ''}</span>`
+    + `<span class="bar" aria-hidden="true"><i style="width:${Math.round((100 * n) / N)}%"></i></span>`;
+  // every terrain area placed: say so (the objectives are a reminder token each, counted but not needed for it)
+  const banner = $('#done-banner');
+  if (banner) {
+    const all = n === N;
+    const html = all ? `${ICON.check}<span><b>Terrain set up.</b> All ${N} areas are placed${K ? (k === K ? ` and all ${K} objectives marked` : `; ${k} of ${K} objectives marked`) : ''}.</span>` : '';
+    if (banner.innerHTML !== html) banner.innerHTML = html;
+    banner.hidden = !all;
+  }
 }
 const rowOf = (key) => (typeof key === 'number' ? $(`#row-f${key}`) : $(`#row-o-${CSS.escape(String(key))}`));
+const shortScreen = () => window.matchMedia?.(SHORT).matches ?? false;
 
 // ---- selecting, placing
 function select(key, from = '') {
@@ -542,6 +680,8 @@ function select(key, from = '') {
   const old = S.sel;
   S.sel = key;
   if (old !== key) log(`selected ${typeof key === 'number' ? `piece ${key}` : key} (from the ${from || 'app'})`);
+  // (AR: the page is hidden under the AR view; only the selection follows, and onEnd draws the page again)
+  if (S.ar) return;
   drawMap();
   drawSelCard();
   for (const k of [old, key]) {
@@ -553,17 +693,43 @@ function select(key, from = '') {
     const b = row.querySelector('.piece-main');
     if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   }
-  if (from === 'list' && !twoCol()) {
-    // a phone: show the map and the selected piece's card (the row is further down)
-    $('.map-col')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  } else if ((from === 'map' || from === 'nav' || from === 'ar') && twoCol()) {
+  reveal(key, from);
+}
+/** Bring what the person needs to see next into view after a selection (from: 'list', 'map', 'nav', 'placed'). */
+function reveal(key, from) {
+  if (!from || from === 'app') return;
+  if (twoCol() && shortScreen()) {
+    // a phone held sideways: the map stays beside the checklist; the card (close-up, measurements) is what to see
+    if (from !== 'nav') scrollToCard();
+  } else if (!twoCol()) {
+    // a phone: a row tapped further down brings back the map and the card under it; the next piece after Mark as
+    // placed shows its card from the top
+    if (from === 'list') $('.map-col')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    else if (from === 'placed') scrollToCard();
+  } else if (from !== 'list') {
+    // two columns: the row, clear of the card that stays above the checklist (.piece's scroll-margin, --card-h)
     rowOf(key)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
+}
+function scrollToCard() {
+  const card = $('#sel-card');
+  if (!card) return;
+  const top = ($('.toolbar')?.getBoundingClientRect().bottom ?? 0) + 8, r = card.getBoundingClientRect();
+  if (r.top < top - 1 || r.top > window.innerHeight * 0.5) window.scrollBy({ top: r.top - top, behavior: 'smooth' });
 }
 function step(dir) {
   const order = orderOf(S.layout), i = order.indexOf(S.sel);
   const j = Math.max(0, Math.min(order.length - 1, (i < 0 ? 0 : i + dir)));
   if (j !== i) select(order[j], 'nav');
+}
+/** The next piece (then objective) not placed after `key`, round the list; null when every one is. */
+function nextToPlace(key) {
+  const order = orderOf(S.layout), pl = placedOf(S.layout.id), i = order.indexOf(key);
+  for (let k = 1; k < order.length; k++) {
+    const c = order[(i + k) % order.length];
+    if (!(typeof c === 'number' ? pl.f : pl.o).includes(c)) return c;
+  }
+  return null;
 }
 function setPlaced(key, on) {
   const pl = placedOf(S.layout.id);
@@ -574,6 +740,8 @@ function setPlaced(key, on) {
   if (typeof key === 'number') list.sort((a, b) => a - b);
   saveStore();
   log(`${typeof key === 'number' ? `piece ${key}` : key} ${on ? 'placed' : 'not placed'}: ${pl.f.length} of ${S.layout.footprints.length} terrain areas`);
+  // (AR: the page is hidden; onEnd draws it again)
+  if (S.ar) return;
   const row = rowOf(key);
   if (row) {
     row.classList.toggle('done', on);
@@ -609,7 +777,19 @@ main.addEventListener('click', (e) => {
   if (row) { select(keyFrom(row.dataset.key), 'list'); return; }
   if (t.closest('#prev')) { step(-1); return; }
   if (t.closest('#next')) { step(1); return; }
-  if (t.closest('#sel-placed')) { const k = keyFrom($('#sel-card').dataset.key); setPlaced(k, !placedOf(S.layout.id)[typeof k === 'number' ? 'f' : 'o'].includes(k)); return; }
+  if (t.closest('#sel-placed')) {
+    // marking it placed moves on to the next piece not placed yet (the mark can be undone from its row)
+    const k = keyFrom($('#sel-card').dataset.key), on = !placedOf(S.layout.id)[typeof k === 'number' ? 'f' : 'o'].includes(k);
+    setPlaced(k, on);
+    const next = on ? nextToPlace(k) : null;
+    if (next != null) select(next, 'placed');
+    return;
+  }
+  if (t.closest('[data-howto]')) { sheet({ kind: 'howto', title: 'How to measure', paras: HOWTO, icon: ICON.measure }); return; }
+  // (the card's "How to place it": the person's choice is kept while the card is drawn again; the click opens or
+  // closes it after this)
+  if (t.closest('#sel-more > summary')) { S.more = !$('#sel-more').open; return; }
+  if (t.closest('#tb-back')) { go('layout'); return; }
   if (t.closest('#tb-measure')) { toggle('measure'); return; }
   if (t.closest('#tb-zones')) { toggle('zones'); return; }
   if (t.closest('#tb-objectives')) { toggle('objectives'); return; }
@@ -630,8 +810,8 @@ main.addEventListener('change', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (S.screen !== 'setup' || e.altKey || e.ctrlKey || e.metaKey || $('#sheet')?.open) return;
-  if (e.target.closest?.('input, select, textarea')) return;
+  if (S.screen !== 'setup' || e.altKey || e.ctrlKey || e.metaKey || $('#sheet')?.open || S.ar) return;
+  if (e.target.closest?.('input, select, textarea, .toolbar, summary')) return;
   if (e.key === 'ArrowRight' || e.key === ']') { e.preventDefault(); step(1); }
   else if (e.key === 'ArrowLeft' || e.key === '[') { e.preventDefault(); step(-1); }
 });
@@ -664,15 +844,15 @@ function drawPrint() {
   el.innerHTML = `<div class="ps-head"><h1>${esc(dispositionName(S.a))} vs ${esc(dispositionName(S.b))} · Layout ${o.letter}</h1>
       <span class="ps-sub">${esc(o.deployment.name)} · ${esc(o.missions.A)} vs ${esc(o.missions.B)}</span></div>
     <div class="ps-map">${mapSvg(L, { widthPx: 1000, measure: 'all', zones: true, objectives: true, units: u, label: `Layout ${o.letter} with every measurement` })}</div>
-    <p class="ps-key">Distances are square to the nearest table edge (60" × 44"): to the marked corner of a piece square to the table, or to points 1 and 2 at the ends of one side of a turned piece. Objective markers: to the centre of the marker.</p>
+    <p class="ps-key">Stand at a long (60") edge: it is the bottom edge. Distances are square to the nearest table edge (60" × 44"): to the marked corner of a rectangle square to the table, or to points 1 and 2 at the ends of one side of every other piece (turned, or a trapezoid). Objectives are terrain objectives: the terrain area an objective's point is in is the objective.</p>
     <div class="ps-tables">
       <h2>Terrain areas</h2>
       <table class="ps-t" id="ps-pieces"><thead><tr><th>No.</th><th>Terrain area</th><th>Size</th><th>Rotation</th><th>Corner / point 1</th><th>Point 2</th><th>Notes</th></tr></thead><tbody>
-      ${L.footprints.map(f => `<tr><td>${f.no}</td><td>${esc(f.label)}</td><td>${esc(f.size)}</td><td>${f.axisAligned ? 'square' : `${turnDeg(f)}°`}</td><td>${pt(f.anchors[0])}</td><td>${f.anchors[1] ? pt(f.anchors[1]) : ''}</td><td>${f.objective ? esc(roleName[f.objective]) : ''}</td></tr>`).join('')}
+      ${L.footprints.map(f => { const ob = objectiveOfArea(f.no), end = f.anchors.length > 1 ? endsWord(f).replace(/^, /, '') : ''; return `<tr><td>${f.no}</td><td>${esc(f.label)}</td><td>${esc(f.size)}</td><td>${f.axisAligned ? 'square' : `${turnDeg(f)}°`}</td><td>${pt(f.anchors[0])}</td><td>${f.anchors[1] ? pt(f.anchors[1]) : ''}</td><td>${esc([end, f.cls !== 'area' ? 'stands on its own' : '', ob ? areaObjShort(ob, f.no) : ''].filter(Boolean).join('; '))}</td></tr>`; }).join('')}
       </tbody></table>
-      <h2>Objective markers</h2>
-      <table class="ps-t" id="ps-objs"><thead><tr><th>Objective</th><th>Centre of the marker</th><th>In terrain area</th></tr></thead><tbody>
-      ${objectivesOf(L).map(ob => `<tr><td>${esc(roleName[ob.role] ?? 'Objective')}</td><td>${pt(ob.anchor)}</td><td>${ob.hostNos.join(', ')}</td></tr>`).join('')}
+      <h2>Objectives</h2>
+      <table class="ps-t" id="ps-objs"><thead><tr><th>Objective</th><th>Its point</th><th>The objective</th></tr></thead><tbody>
+      ${objectivesOf(L).map(ob => `<tr><td>${esc(roleName[ob.role] ?? 'Objective')}</td><td>${pt(ob.anchor)}</td><td>${isTerrainObjective(ob) ? `Terrain ${esc(areasWord(ob))}` : '40 mm marker, 3" range'}</td></tr>`).join('')}
       </tbody></table>
       ${L.warnings.length ? `<p class="ps-foot"><b>Note:</b> ${L.warnings.map(esc).join(' ')}</p>` : ''}
       <p class="ps-foot">Terrain Setup ${esc(TERRAIN_VERSION)} · Warhammer 40,000 11th edition · layouts from the ${esc(LAYOUTS_SOURCE.version)} · ${esc(L.id)}</p>
@@ -686,28 +866,54 @@ function printSheet() {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Sheets (the dialog): a message with an OK button
-function sheet({ kind, title, paras, icon = ICON.info }) {
+let sheetReturn = null, sheetActions = {};
+/** actions: [{ id, label, primary, run }] after OK (OK closes; an action runs, then closes). */
+function sheet({ kind, title, paras, icon = ICON.info, ok = 'OK', actions = [] }) {
   const dlg = $('#sheet');
+  // (where the focus goes back to: the button that opened it)
+  const a = document.activeElement;
+  if (!dlg.open) sheetReturn = a && a !== document.body && !dlg.contains(a) ? a : null;
   dlg.dataset.kind = kind;
   dlg.setAttribute('aria-labelledby', 'sheet-title');
+  sheetActions = Object.fromEntries(actions.map(x => [x.id, x.run]));
   dlg.innerHTML = `<div class="sheet-in"><h2 id="sheet-title">${icon}${esc(title)}</h2>${paras.map(p => `<p>${esc(p)}</p>`).join('')}
-    <div class="actions"><button class="btn primary" id="sheet-ok">OK</button></div></div>`;
+    <div class="actions">${actions.map(x => `<button class="btn${x.primary ? ' primary' : ''}" id="${esc(x.id)}">${esc(x.label)}</button>`).join('')}<button class="btn${actions.some(x => x.primary) ? '' : ' primary'}" id="sheet-ok">${esc(ok)}</button></div></div>`;
   if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute('open', '');
-  $('#sheet-ok').focus();
+  ($(`#${actions.find(x => x.primary)?.id}`) ?? $('#sheet-ok')).focus();
+}
+function closeSheet() {
+  const dlg = $('#sheet');
+  if (dlg.close) dlg.close(); else { dlg.removeAttribute('open'); dlg.dispatchEvent(new Event('close')); }
 }
 $('#sheet').addEventListener('click', (e) => {
   const dlg = $('#sheet');
+  const b = e.target.closest('button');
+  if (b && sheetActions[b.id]) { const run = sheetActions[b.id]; closeSheet(); run(); return; }
   // OK, or a tap on the backdrop (outside the sheet's box)
-  if (e.target.closest('#sheet-ok') || e.target === dlg) { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); }
+  if (e.target.closest('#sheet-ok') || e.target === dlg) closeSheet();
+});
+$('#sheet').addEventListener('close', () => {
+  const back = sheetReturn?.isConnected ? sheetReturn : (S.screen === 'setup' ? $('#tb-ar') : null);
+  sheetReturn = null;
+  back?.focus({ preventScroll: true });
 });
 
 // ---------------------------------------------------------------------------------------------------------------
 // AR (arguide.mjs, loaded when AR is tapped)
 const AR_NEEDS = 'Live AR needs Chrome on an Android phone or tablet with Google Play Services for AR. The map and measurements work everywhere – use them with a tape measure.';
 async function openAR() {
-  if (S.ar) return;
+  if (S.ar || S.arBusy) return;
+  // a newer version has taken over this page (sw.js): its AR module would not match the modules already running, so
+  // reload into it first (the set-up is in the address, the placed marks are saved)
+  if (S.stale) {
+    log('AR: a new version is installed: reload first');
+    sheet({ kind: 'ar-update', title: 'Terrain Setup has been updated', paras: ['Reload to start AR on the new version. Your set-up and the placed marks stay as they are.'], ok: 'Not now', actions: [{ id: 'sheet-reload', label: 'Reload', primary: true, run: () => location.reload() }] });
+    return;
+  }
+  S.arBusy = true;
   const btn = $('#tb-ar');
-  if (btn) btn.disabled = true;
+  btn?.setAttribute('aria-disabled', 'true');
+  let ended = false; // (a session can end before startARGuide resolves)
   try {
     const mod = await import('./arguide.mjs');
     if (!(await mod.arSupported())) {
@@ -716,7 +922,6 @@ async function openAR() {
       return;
     }
     const id = S.layout.id, pl = placedOf(id);
-    let ended = false; // (a session can end before startARGuide resolves)
     await mod.startARGuide({
       layout: cardLayout(id),
       focus: typeof S.sel === 'number' ? S.sel : null,
@@ -724,6 +929,7 @@ async function openAR() {
       // (the zones start off in AR: a tint over the camera image hides the mat; the AR bar switches them on)
       layers: { zones: false, objectives: prefs.objectives, walls: true, measurements: prefs.measure },
       units: prefs.units,
+      // (the 2D page is hidden while AR runs: setPlaced and select only keep the state - saved - and onEnd draws it)
       onChange: (ch = {}) => {
         if (S.layout?.id !== id) return;
         if (Array.isArray(ch.placed)) {
@@ -742,10 +948,14 @@ async function openAR() {
     if (!ended) S.ar = true;
     log(`AR: started on ${id}`);
   } catch (e) {
+    // (the session ended while it was starting - the person backed out, or the system ended it: nothing failed, and
+    // the page is already back)
+    if (ended) { log(`AR: ended while starting (${e?.message ?? e})`); return; }
     log(`AR: could not start (${e?.message ?? e})`);
     sheet({ kind: 'ar-failed', title: 'Could not start AR', paras: [String(e?.message ?? e), 'The map and measurements work without it – use them with a tape measure.'] });
   } finally {
-    if (btn) btn.disabled = false;
+    S.arBusy = false;
+    btn?.removeAttribute('aria-disabled');
   }
 }
 
@@ -782,6 +992,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || document.getElementById('update-banner')) return;
     if (!touched) { log('new version: reloading into it'); location.reload(); return; }
+    // (this page keeps running the version it loaded; the new worker serves only the new files from now on, so a
+    // module loaded later - AR - would not match: openAR reloads first)
+    S.stale = true;
     const bar = document.createElement('div');
     bar.id = 'update-banner';
     bar.className = 'update-banner';

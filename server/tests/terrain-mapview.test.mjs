@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { DISPOSITIONS, layoutOptions, cardLayout, fmtLen, anchorPoint, CARD, MARKER_R } = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
-const { mapSvg, tapes, closeUpView, mapHeightPx, badgeSpot, ownerOf, PAD_PX } = await import(new URL('../public/terrain/mapview.mjs', import.meta.url).href);
+const { mapSvg, tapes, closeUpView, mapHeightPx, badgeSpot, ownerOf, PAD_PX, isTerrainObjective, insetPoly } = await import(new URL('../public/terrain/mapview.mjs', import.meta.url).href);
 const { OBJECTIVE_RANGE, inPoly } = await import(new URL('../public/calc/board.mjs', import.meta.url).href);
 
 /** Every layout of every pairing (each official layout once). */
@@ -258,7 +258,7 @@ test('the labels carry the measurements of layout.mjs, in each unit (a turned pi
   assert.ok(seen.size >= 8, `the units change the labels (${[...seen].join(', ')})`);
 });
 
-test('an objective marker selected: its control range, its own measurements (even with the layer off)', () => {
+test('an objective selected: its area(s) ringed as selected, its own measurements (even with the layer off)', () => {
   const L = cardLayout(SAMPLE);
   for (const ob of L.objectives) {
     for (const objectives of [true, false]) {
@@ -266,9 +266,42 @@ test('an objective marker selected: its control range, its own measurements (eve
       const objs = byClass(svg, 'tm-obj');
       assert.equal(objs.length, objectives ? L.objectives.length : 1);
       assert.deepEqual(objs.filter(g => hasClass(g, 'sel')).map(g => g.attrs['data-obj']), [ob.id]);
+      assert.deepEqual(byClass(svg, 'tm-objarea').filter(r => hasClass(r, 'sel')).map(r => r.attrs['data-for']), ob.hostNos.map(() => ob.id));
       assert.deepEqual(sortT(pillsOf(svg)), sortT(expectedOf(L, ob.id, 'in')));
     }
+    // its close-up shows its whole terrain area(s)
+    const v = closeUpView(L, ob.id, { aspect: 1.6 });
+    for (const no of ob.hostNos) for (const [x, y] of L.footprints.find(f => f.no === no).poly) assert.ok(x >= v.x - 1e-6 && x <= v.x + v.w + 1e-6 && y >= v.y - 1e-6 && y <= v.y + v.h + 1e-6, `${ob.id}: area ${no} in its close-up`);
   }
+});
+
+test('an objective on no terrain area (11e 14.01.01): the 40 mm marker with its 3" range', () => {
+  const L = cardLayout(SAMPLE);
+  const ob = { ...L.objectives[0], hostNos: [] };
+  const M = { ...L, objectives: [ob, ...L.objectives.slice(1)] };
+  const g = byClass(draw(M, { widthPx: 720 }), 'tm-obj').find(e => e.attrs['data-obj'] === ob.id);
+  assert.ok(hasClass(g, 'marker') && !hasClass(g, 'terrain'));
+  const range = byClass(g, 'tm-obj-range')[0], mark = byClass(g, 'tm-obj-mark')[0];
+  assert.ok(Math.abs(+range.attrs.r - OBJECTIVE_RANGE) < 0.01, `3" control range from the marker (${range.attrs.r})`);
+  assert.ok(Math.abs(+mark.attrs.r - MARKER_R) < 0.01 && Math.abs(+mark.attrs.cx - ob.x) < 0.01 && Math.abs(+mark.attrs.cy - ob.y) < 0.01);
+});
+
+test('insetPoly: a convex piece moved in on every side', () => {
+  const rect = [[0, 0], [10, 0], [10, 6], [0, 6]];
+  assert.deepEqual(insetPoly(rect, 1).map(p => p.map(v => Math.round(v * 1e6) / 1e6)), [[1, 1], [9, 1], [9, 5], [1, 5]]);
+  // either winding
+  assert.deepEqual(insetPoly([...rect].reverse(), 1).map(p => p.map(v => Math.round(v * 1e6) / 1e6)), [[1, 5], [9, 5], [9, 1], [1, 1]]);
+  // a trapezoid: every side 0.5 in (distance from each new corner to the old sides)
+  const trap = [[0, 0], [8, 0], [5, 11.5], [3, 11.5]];
+  const t = insetPoly(trap, 0.5);
+  const distTo = ([x, y], a, b) => Math.abs((b[0] - a[0]) * (a[1] - y) - (a[0] - x) * (b[1] - a[1])) / Math.hypot(b[0] - a[0], b[1] - a[1]);
+  t.forEach((p, i) => {
+    assert.ok(inPoly(p[0], p[1], trap));
+    for (const [a, b] of [[trap[(i + 3) % 4], trap[i]], [trap[i], trap[(i + 1) % 4]]]) assert.ok(Math.abs(distTo(p, a, b) - 0.5) < 1e-9);
+  });
+  // too small for it: the piece itself
+  assert.deepEqual(insetPoly(rect, 4), rect);
+  assert.deepEqual(insetPoly(rect, 0), rect);
 });
 
 test('zones and objectives are layers that can be turned off', () => {
@@ -284,14 +317,26 @@ test('zones and objectives are layers that can be turned off', () => {
     for (const g of objs) {
       const ob = L.objectives.find(o => o.id === g.attrs['data-obj']);
       assert.ok(hasClass(g, `role-${ob.role}`));
-      const range = byClass(g, 'tm-obj-range')[0], mark = byClass(g, 'tm-obj-mark')[0];
-      assert.ok(Math.abs(+range.attrs.r - OBJECTIVE_RANGE) < 0.01, `${id}: 3" control range from the marker (${range.attrs.r})`);
-      assert.ok(Math.abs(+mark.attrs.r - MARKER_R) < 0.01);
-      assert.ok(Math.abs(+mark.attrs.cx - ob.x) < 0.01 && Math.abs(+mark.attrs.cy - ob.y) < 0.01);
+      // 11e 14.01: every official objective is a terrain objective (its point in a terrain area, which IS the
+      // objective): no 40 mm marker and no 3" range; its point is marked
+      assert.ok(isTerrainObjective(ob) && hasClass(g, 'terrain'), `${id} ${ob.id}: a terrain objective`);
+      assert.equal(byClass(g, 'tm-obj-range').length + byClass(g, 'tm-obj-mark').length, 0, `${id} ${ob.id}: no marker or 3" range`);
+      const pt = byClass(g, 'tm-obj-pt')[0];
+      assert.ok(Math.abs(+pt.attrs.cx - ob.x) < 0.01 && Math.abs(+pt.attrs.cy - ob.y) < 0.01, `${id} ${ob.id}: its point`);
+    }
+    // ...and its terrain area(s) carry the objective's ring, inside the area; no other area does
+    for (const g of byClass(on, 'tm-fp')) {
+      const no = Number(g.attrs['data-no']), f = L.footprints.find(x => x.no === no), host = L.objectives.find(o => o.hostNos.includes(no));
+      const ring = byClass(g, 'tm-objarea');
+      assert.equal(ring.length, host ? 1 : 0, `${id} area ${no}: ${host ? `ringed as ${host.id}` : 'no ring'}`);
+      if (!host) continue;
+      assert.ok(hasClass(ring[0], `role-${host.role}`) && ring[0].attrs['data-for'] === host.id);
+      const P = ring[0].attrs.points.split(' ').map(q => q.split(',').map(Number));
+      assert.ok(P.every(([x, y]) => inPoly(x, y, f.poly)), `${id} area ${no}: the ring is inside the area`);
     }
     const off = draw(L, { widthPx: 600, zones: false, objectives: false });
     assert.equal(byClass(off, 'tm-zones').length + byClass(off, 'tm-zone').length, 0, `${id}: zones off`);
-    assert.equal(byClass(off, 'tm-obj').length, 0, `${id}: objectives off`);
+    assert.equal(byClass(off, 'tm-obj').length + byClass(off, 'tm-objarea').length, 0, `${id}: objectives off`);
     assert.equal(byClass(off, 'tm-fp').length, L.footprints.length, 'the terrain stays');
     const noWalls = draw(L, { widthPx: 600, walls: false });
     assert.equal(byClass(noWalls, 'tm-wall').length, 0);
@@ -366,3 +411,111 @@ test('the selected piece\'s labels read cleanly (every piece and objective of ev
   }
   assert.deepEqual(problems, []);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Every piece's measurements at once (Measurements on, the printed sheet): legible (reviews H1, G6, G4)
+
+/** The faults of a drawing with every tape: labels on labels, on a number badge or a point's number, outside the
+ *  drawing, or on another tape's line while not on their own (they would read as that tape's number). small: a phone's
+ *  map, where the selected piece's labels - always drawn - may have no clear spot: one may then sit beside its own line
+ *  on the piece's other line (both blue, both labelled), never on another piece's. */
+function labelFaults(svg, where, { small = false } = {}) {
+  const out = [];
+  const pills = pillsOf(svg), vb = viewBoxOf(svg);
+  // the lines drawn: [owners, axis, edge, d, A, B]
+  const lines = byClass(svg, 'tm-tape').map(g => {
+    const d = g.kids.find(k => k.tag === 'path').attrs.d, m = d.match(/^M([-\d.]+) ([-\d.]+)L([-\d.]+) ([-\d.]+)/);
+    return { owners: g.attrs['data-owner'], axis: g.attrs['data-axis'], edge: g.attrs['data-edge'], d: Number(g.attrs['data-d']), A: [+m[1], +m[2]], B: [+m[3], +m[4]] };
+  });
+  const badges = byClass(svg, 'tm-badge').map(b => ({ no: textOf(b), c: circleBox(b.kids[0]) }));
+  const pins = byClass(svg, 'tm-pin').map(p => circleBox(p.kids[0]));
+  pills.forEach((p, i) => {
+    if (!within(p.box, vb)) out.push(`${where}: ${p.text} outside the drawing`);
+    for (let j = i + 1; j < pills.length; j++) if (overlapArea(p.box, pills[j].box) > 1e-6) out.push(`${where}: ${p.text} covers ${pills[j].text}`);
+    // (mapview keeps a label off 8% of a number's square, a corner of it at most: 10% here, for the markup's rounding)
+    for (const b of badges) if (overlapArea(p.box, b.c) > 0.1 * b.c.w * b.c.h) out.push(`${where}: ${p.text} covers number ${b.no}`);
+    for (const c of pins) if (overlapArea(p.box, c) > 1e-6) out.push(`${where}: ${p.text} covers a point's number`);
+    // (its own line; a piece whose two points are as far from the same edge has two lines that read the same: either)
+    const own = lines.filter(l => l.owners === p.owners.join(' ') && l.axis === p.axis && l.edge === p.edge && Math.abs(l.d - p.d) < 1e-6);
+    if (!own.length) { out.push(`${where}: ${p.text} has no line`); return; }
+    if (own.some(l => meets(l.A, l.B, p.box))) return; // (on its own line: where two lines cross it still reads as its own)
+    for (const l of lines) {
+      if (own.includes(l) || !meets(l.A, l.B, p.box)) continue;
+      if (small && p.sel && l.owners === p.owners.join(' ')) continue;
+      out.push(`${where}: ${p.text} (${p.owners}) sits on ${l.owners}'s ${l.axis} line`);
+    }
+  });
+  return out;
+}
+
+test('Measurements on, on a phone: no label covers another label, a number or another tape\'s line (cull)', () => {
+  const problems = [];
+  let shown = 0, total = 0;
+  for (const id of IDS) {
+    const L = cardLayout(id);
+    for (const widthPx of [366, 388, 430, 600, 744]) {
+      for (const selected of [L.footprints[0].no, L.objectives[0].id]) {
+        const svg = draw(L, { widthPx, measure: 'all', selected, cull: true });
+        const where = `${id} ${selected} (${widthPx}px)`;
+        problems.push(...labelFaults(svg, where, { small: widthPx < 600 }));
+        const pills = pillsOf(svg), n = Number(svg.attrs['data-tapes']), hidden = Number(svg.attrs['data-hidden']);
+        // every tape is drawn or counted as left out; the selected piece's own are always drawn
+        if (pills.length + hidden !== n || n !== tapes(L, { measure: 'all', selected }).length) problems.push(`${where}: ${pills.length} drawn + ${hidden} left out != ${n} tapes`);
+        if (byClass(svg, 'tm-tape').length !== pills.length) problems.push(`${where}: a line without its label, or a label without its line`);
+        const mine = sortT(pills.filter(p => p.owners.includes(ownerOf(selected))).map(p => ({ ...p, text: p.text })));
+        if (JSON.stringify(mine) !== JSON.stringify(sortT(expectedOf(L, selected, 'in')))) problems.push(`${where}: the selected piece's labels ${mine}`);
+        if (widthPx === 366) { shown += pills.length; total += n; }
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+  // most of them still fit on the smallest phone
+  assert.ok(shown / total > 0.7, `${shown} of ${total} labels shown at 366 px`);
+});
+
+test('every measurement at print size (and a large screen): all drawn, none on another label, a number or another line', () => {
+  const problems = [];
+  for (const id of IDS) {
+    const L = cardLayout(id);
+    for (const widthPx of [1000, 870]) {
+      const svg = draw(L, { widthPx, measure: 'all' });
+      if (pillsOf(svg).length !== tapes(L, { measure: 'all' }).length || svg.attrs['data-hidden'] !== '0') problems.push(`${id} (${widthPx}px): not every tape drawn`);
+      problems.push(...labelFaults(svg, `${id} (${widthPx}px)`));
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('a label shared by two pieces reads as each one\'s own number, in every unit', () => {
+  const problems = [];
+  for (const id of IDS) {
+    const L = cardLayout(id);
+    const own = new Map(); // owner -> its own tapes
+    for (const f of L.footprints) own.set(`f${f.no}`, tapes(L, { measure: 'selected', selected: f.no }));
+    for (const ob of L.objectives) own.set(`o:${ob.id}`, tapes(L, { measure: 'selected', selected: ob.id }));
+    for (const units of ['in', 'in8', 'cm']) {
+      for (const t of tapes(L, { measure: 'all', units })) {
+        if (t.owners.length < 2) continue;
+        const line = t.axis === 'x' ? t.from[1] : t.from[0];
+        for (const o of t.owners) {
+          const mine = own.get(o).find(u => u.axis === t.axis && u.edge === t.edge && Math.abs((u.axis === 'x' ? u.from[1] : u.from[0]) - line) <= 0.05);
+          if (!mine || fmtLen(mine.d, units) !== fmtLen(t.d, units)) problems.push(`${id} ${units}: ${o}'s ${t.axis} ${fmtLen(mine?.d ?? NaN, units)} drawn as ${fmtLen(t.d, units)}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('paint order: the other labels, then the numbers over them, then the selected piece\'s labels and points on top', () => {
+  const L = cardLayout(SAMPLE);
+  const svg = draw(L, { widthPx: 720, measure: 'all', selected: samplePieceNo(L) });
+  const order = svg.kids.map(k => k.attrs.class ?? k.tag);
+  const at = (c) => order.indexOf(c);
+  assert.ok(at('tm-tapes') >= 0 && at('tm-tapes') < at('tm-pills') && at('tm-pills') < at('tm-badges') && at('tm-badges') < at('tm-pills tm-pills-sel') && at('tm-pills tm-pills-sel') < at('tm-anchors'), order.join(' > '));
+  assert.ok(pillsOf(byClass(svg, 'tm-pills-sel')[0]).every(p => p.sel) && byClass(svg, 'tm-pills')[0].kids.every(k => !hasClass(k, 'sel')));
+  // the selected piece's lines are drawn last of the lines
+  const tl = byClass(svg, 'tm-tapes')[0].kids;
+  assert.ok(tl.findIndex(k => hasClass(k, 'sel')) > tl.findLastIndex(k => !hasClass(k, 'sel')));
+});
+function samplePieceNo(L) { return (L.footprints.find(f => !f.axisAligned && f.anchors.length === 2) ?? L.footprints[0]).no; }
