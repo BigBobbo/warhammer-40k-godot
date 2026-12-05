@@ -481,7 +481,7 @@ test('Smokescreen (1 CP) is named when I mean to shoot a SMOKE unit of theirs, b
   assert.ok(!C.coachPlan(ctx(A, [tank], { pair, phase: 'charge' })).answers.some(a => a.kind === 'smokescreen'));
 });
 
-test('no move ends within engagement range of their models (09.03): beside them on an objective, short of them on the way, and the move before a charge stops clear of a unit in the way', () => {
+test('no move ends within engagement range of their models (09.05, 09.06): beside them on an objective, short of them on the way, and the move before a charge stops clear of a unit in the way', () => {
   const weak = (a) => (a.key[0] === 'A' ? [0, 0.2] : [0, 3]), strong = (a) => (a.key[0] === 'A' ? [0, 6] : [0, 1]);
   const centre = OBJS.find(o => o.id === 'c');
   const run = (A, Bs, odds, legal) => {
@@ -643,4 +643,106 @@ test('a charge that kills nothing is made for what it stops: their shooters in c
   const gain = (prm) => { const tr = C.coachPlan(c, { ...prm, trace: 'A:1' }).trace, tot = (id) => tr.find(x => x.id === id).total; return tot('chg:B:t') - tot('stay'); };
   assert.ok(gain({}) > 3 && gain({ lock: 0 }) < 0.5, `the charge is made for the tie: worth ${gain({}).toFixed(2)} VP with it, ${gain({ lock: 0 }).toFixed(2)} without`);
   assert.ok(of(C.coachPlan(c, { lock: 0, hedge: 0 }))['A:1'].kind !== 'charge', 'and by their best reply alone it is not made at all');
+});
+
+test('a charge that ties up a MONSTER / VEHICLE takes its charge away, not its guns: engaged, it still shoots my others at -1 to hit (10.06)', () => {
+  // their unit shoots A:2 from 48" (4 of its 5 wounds); A:1 can charge it and does next to nothing in the fight
+  const run = (kw) => {
+    const a1 = unit('A:1', 22, 20, 5, { ranges: [], points: 100 }), a2 = unit('A:2', 10, 12, 5, { ranges: [], melee: false, points: 300 });
+    const big = unit('B:big', 22, 27, 1, { ranges: [48], keywords: kw, points: 200, wTot: 12 });
+    const pr = pairOf([a1, a2], [big], (x, y) => (x.key === 'B:big' && y.key === 'A:2' ? [4, 0] : x.key === 'A:1' ? [0, 2] : [0, 0.5]));
+    pr['B:big']['A:2'].shoot = 0.35;
+    const plan = C.coachPlan({ ...ctx([a1, a2], [big], { pair: pr }), objs: [], geo: { ...GEO, objectives: [] } });
+    return { m: of(plan)['A:1'], loss: plan.threats.find(t => t.unit === 'A:2')?.loss ?? 0 };
+  };
+  const inf = run(['INFANTRY']), veh = run(['VEHICLE']), mon = run(['Monster']);
+  assert.equal(inf.m.kind, 'charge'); assert.equal(veh.m.kind, 'charge');
+  // INFANTRY in combat does not shoot my other unit (10.06: only [CLOSE-QUARTERS] weapons, at what it is engaged with)
+  assert.ok(inf.m.tie?.[0]?.unit === 'A:2' && inf.m.tie[0].now < 0.15 && inf.m.tie[0].was > 0.4, JSON.stringify(inf.m.tie));
+  assert.match(inf.m.why[0], /^it ties B:big up \(in combat it does not shoot or charge your others, 09\.07\)/);
+  // a VEHICLE or a MONSTER keeps shooting it: most of the loss stays (the charge roll, and -1 to hit: N.CLOSE_QUARTERS_SHARE)
+  for (const r of [veh, mon]) {
+    assert.ok(r.loss > 3 * inf.loss && r.loss > 0.3, `A:2 loses ${r.loss.toFixed(3)} to an engaged MONSTER / VEHICLE, ${inf.loss.toFixed(3)} to engaged INFANTRY`);
+    const was = r.m.tie?.[0]?.was ?? 0.5;
+    assert.ok(r.loss < was && r.loss > 0.7 * was, 'a little less than untied: -1 to hit');
+    assert.ok(!r.m.why.some(w => /does not shoot/.test(w)), JSON.stringify(r.m.why));
+    if (r.m.tie) assert.match(r.m.why.find(w => /^it ties/.test(w)), /^it ties B:big up \(in combat it does not charge your others, 11\.02; a MONSTER \/ VEHICLE still shoots them, at -1 to hit: 10\.06\): about \d+% of A:2 lost in their turn, not \d+%/);
+  }
+  assert.ok(veh.m.tie, 'the tie is still said: the -1 to hit saves a little');
+});
+
+test('a unit that Fell Back this turn neither shoots nor charges when the turn is planned again (09.07)', () => {
+  // A:1 begins the turn engaged with B:2 and Falls Back onto the Centre objective; planned again from there
+  const O1 = [{ id: 'c', cls: 'central', side: null, label: 'Centre', x: 22, y: 30, host: [] }];
+  const a = unit('A:1', 22, 22, 5, { ranges: [24] });
+  const b2 = unit('B:2', 22 - 4.5, 22 - 2.5, 1, { ranges: [], oc: 0, wTot: 1 }), b1 = unit('B:1', 22, 40, 5, { ranges: [], oc: 0 });
+  const pr = pairOf([a], [b1, b2], (x, y) => (x.key === 'A:1' ? (y.key === 'B:1' ? [3, 3] : [0, 0.2]) : [0, 0.2]));
+  const base = { ...ctx([a], [b1, b2], { pair: pr }), objs: O1, geo: { ...GEO, objectives: O1 } };
+  assert.deepEqual(N.engagedWith(a, [b1, b2]).map(u => u.key), ['B:2']);
+  const m0 = of(C.coachPlan(base))['A:1'];
+  assert.ok(m0.fallback && m0.shoot == null, JSON.stringify([m0.kind, m0.fallback, m0.shoot]));
+  const moved = { ...a, x: m0.x, y: m0.y };
+  assert.deepEqual(N.engagedWith(moved, [b1, b2]), []);
+  const again = (phase, fellBack) => of(C.coachPlan({ ...base, mine: [moved], phase, done: { moved: { 'A:1': m0.dist }, shot: {}, charged: {}, fought: {}, ...(fellBack ? { fellBack: { 'A:1': true } } : {}) } }))['A:1'];
+  // (told only that it moved, the coach takes it for a normal move: this is what done.fellBack is for)
+  assert.ok(again('shooting', false).shoot === 'B:1' || again('shooting', false).kind === 'charge');
+  for (const phase of ['movement', 'shooting', 'charge']) {
+    const m = again(phase, true);
+    assert.notEqual(m.kind, 'charge', `${phase}: no charge after a Fall Back`);
+    assert.equal(m.shoot, null, `${phase}: no shooting after a Fall Back`);
+    assert.equal(m.chargeP, undefined);
+    assert.ok(m.why.includes('Fell Back this turn: no shooting or charge (09.07)'), JSON.stringify(m.why));
+  }
+  // nor Explosives (15.05: "eligible to shoot")
+  const g = unit('A:g', 22, 21, 5, { keywords: ['Infantry', 'Grenades'] }), t = unit('B:t', 22, 30, 2, { ranges: [], points: 120 });
+  const pg = pairOf([g], [t], (x) => (x.key[0] === 'A' ? [1, 1] : [0, 1]));
+  assert.deepEqual(C.coachPlan(ctx([g], [t], { pair: pg, phase: 'shooting', done: { moved: { 'A:g': 3 } } })).tricks.map(x => x.kind), ['explosives']);
+  assert.deepEqual(C.coachPlan(ctx([g], [t], { pair: pg, phase: 'shooting', done: { moved: { 'A:g': 3 }, fellBack: { 'A:g': true } } })).tricks, []);
+});
+
+test('their stratagems are only named for units that can be their target: not battle-shocked (01.07), not TITANIC for Overwatch (15.08), not AIRCRAFT for Rapid Ingress (15.07)', () => {
+  const A = [unit('A:1', 12, 16, 5, { ranges: [], points: 150 }), unit('A:2', 32, 16, 5, { ranges: [], points: 150 })];
+  const Bs = [unit('B:t1', 12, 26, 5, { ranges: [], points: 150 }), unit('B:t2', 32, 26, 5, { ranges: [], points: 150 }), unit('B:gun', 22, 40, 5, { melee: false }), unit('B:hi', 12, 35, 5, { ranges: [] })];
+  const pair = pairOf(A, Bs, (a) => (a.key[0] === 'A' ? [0, 6] : a.key === 'B:gun' ? [4, 0] : [0, 1]));
+  const mod = (key, o) => Bs.map(b => (b.key === key ? { ...b, ...o } : b));
+  const kinds = (theirs, o = {}) => C.coachPlan(ctx(A, theirs, { pair, ...o })).answers.map(a => a.kind);
+  assert.deepEqual(kinds(Bs), ['overwatch', 'heroic', 'counteroffensive']);
+  // 15.08 "TARGET: One friendly unengaged unit (excluding TITANIC units)"
+  assert.deepEqual(kinds(mod('B:gun', { keywords: ['Vehicle', 'Titanic'] })), ['heroic', 'counteroffensive']);
+  // 01.07 "Its controlling player cannot target that unit with stratagems"
+  assert.deepEqual(kinds(mod('B:gun', { shocked: true })), ['heroic', 'counteroffensive']);
+  assert.deepEqual(kinds(mod('B:hi', { shocked: true })), ['overwatch', 'counteroffensive']);
+  // Counteroffensive (15.12) needs a unit of theirs in those fights that is not battle-shocked
+  assert.deepEqual(kinds(Bs.map(b => (/^B:t/.test(b.key) ? { ...b, shocked: true } : b))), ['overwatch', 'heroic']);
+  assert.ok(kinds(mod('B:t1', { shocked: true })).includes('counteroffensive'), 'the other one can still be picked');
+  // 15.07 "TARGET: One friendly unit that is in strategic reserves (excluding AIRCRAFT)"
+  const res = { key: 'B:r', name: 'B:res', oc: 2, ranges: [24], melee: true }, flyer = { key: 'B:f', name: 'B:flyer', oc: 0, ranges: [24], melee: false, keywords: ['Aircraft'] };
+  assert.ok(kinds(Bs, { reserves: { theirs: [res] } }).includes('rapid-ingress'));
+  assert.ok(!kinds(Bs, { reserves: { theirs: [flyer] } }).includes('rapid-ingress'), 'only an AIRCRAFT in reserves: no line');
+  const ri = C.coachPlan(ctx(A, Bs, { pair, reserves: { theirs: [flyer, res] } })).answers.find(a => a.kind === 'rapid-ingress');
+  assert.equal(ri.text, 'Rapid Ingress (1 CP): B:res can arrive from reserves, more than 8" from your units');
+  // Smokescreen (15.10) for a battle-shocked SMOKE unit, Explosives (15.05) by a battle-shocked unit of mine: not named
+  const G = [unit('A:gun', 22, 14, 5, { melee: false, moveLeft: 0 })], tank = unit('B:tank', 22, 30, 1, { ranges: [], keywords: ['Vehicle', 'Smoke'], points: 150 });
+  const ps = pairOf(G, [tank], (a) => (a.key[0] === 'A' ? [1, 0] : [0, 1]));
+  const smoke = (t) => C.coachPlan(ctx(G, [t], { pair: ps, phase: 'shooting', done: { moved: { 'A:gun': 0 } } })).answers.some(a => a.kind === 'smokescreen');
+  assert.equal(smoke(tank), true); assert.equal(smoke({ ...tank, shocked: true }), false);
+  const g = unit('A:g', 22, 21, 5, { keywords: ['Infantry', 'Grenades'] }), t = unit('B:t', 22, 30, 2, { ranges: [], points: 120 });
+  const pg = pairOf([g], [t], (a) => (a.key[0] === 'A' ? [1, 1] : [0, 1]));
+  assert.deepEqual(C.coachPlan(ctx([g], [t], { pair: pg })).tricks.map(x => x.kind), ['explosives']);
+  assert.deepEqual(C.coachPlan(ctx([{ ...g, shocked: true }], [t], { pair: pg })).tricks, []);
+});
+
+test('Fire Overwatch is counted by the pair table\'s snap-shooting run where it has one (15.09), else as a quarter of the unit\'s shooting', () => {
+  const A = [unit('A:1', 12, 16, 5, { ranges: [], points: 150 }), unit('A:2', 32, 16, 5, { ranges: [], points: 150 })];
+  const Bs = [unit('B:t1', 12, 26, 5, { ranges: [], points: 150 }), unit('B:t2', 32, 26, 5, { ranges: [], points: 150 }), unit('B:gun', 22, 40, 5, { melee: false }), unit('B:hi', 12, 35, 5, { ranges: [] })];
+  const ow = (sMuO) => {
+    const pair = pairOf(A, Bs, (a) => (a.key[0] === 'A' ? [0, 6] : a.key === 'B:gun' ? [4, 0] : [0, 1]));
+    if (sMuO != null) for (const k of ['A:1', 'A:2']) pair['B:gun'][k].sMuO = sMuO;
+    return C.coachPlan(ctx(A, Bs, { pair })).answers.find(a => a.kind === 'overwatch');
+  };
+  assert.ok(Math.abs(ow(null).mu - 4 * N.SNAP_SHARE) < 1e-9);
+  // [TORRENT] hits automatically in Overwatch too (24.37): all 4 wounds; a BS 5+ unit keeps half of its hits
+  assert.ok(Math.abs(ow(4).mu - 4) < 1e-9); assert.match(ow(4).text, /\(hits on 6s only: about 4\.0 of its 5 wounds\)$/);
+  assert.ok(Math.abs(ow(2).mu - 2) < 1e-9); assert.match(ow(2).text, /about 2\.0 of its 5 wounds/);
+  assert.equal(ow(0.2), undefined, 'a crit-reliant unit that does next to nothing on 6s: no line');
 });

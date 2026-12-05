@@ -5,7 +5,7 @@
 //
 // app.js owns the shared state and calls in through initMission().
 
-import { SECONDARIES, SECONDARY_BY_ID, FIXED_IDS, PRIMARIES, RULES, REAL_RATES, REAL_RATES_SOURCE } from './missions-11e.mjs';
+import { SECONDARIES, SECONDARY_BY_ID, FIXED_IDS, PRIMARIES, RULES, REAL_RATES, REAL_RATES_SOURCE, scoringBasis } from './missions-11e.mjs';
 import { armyProfile, cardDead, POSITION_CARDS, RATING, MODEL } from './forecast.mjs';
 import { abilitiesOf, armyData, fmtDataDate, earlyArrival, armyIntel } from './adapter.mjs';
 import { boardContext, boardPlans, boardTrees, boardSetupInfo, boardTurnDone, boardNewGame } from './boardview.mjs';
@@ -327,7 +327,7 @@ export function missionNewGame() { ctx.autoSave?.('a new game'); const m = ms();
 export function missionNow() {
   const g = ms().game;
   return { round: g.round, turn: turnOf(), first: ms().first ?? null, phase: g.phase ?? 'command', started: inProgress(), over: !!g.over, hand: { A: [...g.A.hand], B: [...g.B.hand] },
-    cp: { A: g.A.cp ?? 0, B: g.B.cp ?? 0 }, vp: { A: totalVp('A'), B: totalVp('B') } };
+    cp: { A: g.A.cp ?? 0, B: g.B.cp ?? 0 }, vp: { A: totalVp('A'), B: totalVp('B') }, strats: (g.strats ?? []).map(s => ({ side: s.side, name: s.name, round: s.round })) };
 }
 /**
  * Weigh moves with the forecast (the Board's "Your turn"): the rest of the game from the tracker's state, once
@@ -1011,9 +1011,11 @@ function stratNowHtml() {
     const list = stratsOf(X).filter(s => PT.stratUsable(s, g.phase ?? 'command', X === cur));
     const rows = list.map(s => {
       const used = PT.stratUsedThisPhase(g, X, s.name, cur), cp = Number(s.cp) || 0, short = (g[X].cp || 0) < cp;
-      return `<div class="strat-now" data-strat="${esc(s.name)}" data-side="${X}"><details><summary><b>${esc(s.name)}</b> <span class="tiny muted">${cp}CP${s.detachment ? ` · ${esc(s.detachment)}` : ''}</span></summary>
-        <div class="tiny muted">${s.missing ? 'No 11e text in the rules data.' : `<b>When:</b> ${esc(s.when ?? '')}<br><b>Effect:</b> ${esc(s.effect ?? '')}`}</div></details>
-        <button class="mini${used ? ' on' : ''}" data-action="mission-strat" data-side="${X}" data-name="${esc(s.name)}" ${used || short ? 'disabled' : ''}>${used ? '✓ Used' : short ? `${cp}CP` : `Use · ${cp}CP`}</button></div>`;
+      // (15.01 "RESTRICTIONS: Any additional restrictions that apply": shown with the card, and the ones on the stratagem itself - once per battle, not in the first battle round - are kept by the tracker)
+      const barred = used ? '' : PT.stratBarred(g, X, s);
+      return `<div class="strat-now" data-strat="${esc(s.name)}" data-side="${X}"${barred ? ' data-barred="1"' : ''}><details><summary><b>${esc(s.name)}</b> <span class="tiny muted">${cp}CP${s.detachment ? ` · ${esc(s.detachment)}` : ''}</span></summary>
+        <div class="tiny muted">${s.missing ? 'No 11e text in the rules data.' : `<b>When:</b> ${esc(s.when ?? '')}<br><b>Effect:</b> ${esc(s.effect ?? '')}${s.restrictions ? `<br><b>Restrictions:</b> ${esc(s.restrictions)}` : ''}${barred ? `<br><b style="color:var(--warn-ink)">${esc(barred)}.</b>` : ''}`}</div></details>
+        <button class="mini${used ? ' on' : ''}" data-action="mission-strat" data-side="${X}" data-name="${esc(s.name)}" ${used || short || barred ? 'disabled' : ''}${barred ? ` title="${esc(barred)}"` : ''}>${used ? '✓ Used' : barred ? 'Not now' : short ? `${cp}CP` : `Use · ${cp}CP`}</button></div>`;
     }).join('');
     counts[X] = list.length;
     return `<div class="strat-side"><div class="lab tiny muted">${X}${X === m.me ? ' (me)' : ''} · ${X === cur ? 'their turn' : 'opponent’s turn'} · ${g[X].cp ?? 0}CP · ${list.length} usable</div>${rows || '<div class="tiny muted">None in this phase.</div>'}</div>`;
@@ -1024,7 +1026,7 @@ function stratNowHtml() {
   return `<details class="more" id="play-strats" data-details="mission-strats" ${isOpen('mission-strats') ? 'open' : ''}><summary><b>Stratagems now</b> <span class="tiny muted">· ${esc(phaseName)}: ${esc(cur)} ${counts[cur]}, ${esc(other(cur))} ${counts[other(cur)]} usable · ${log.length} used</span></summary>
     <div style="margin-top:6px"><div class="lab tiny muted">Phase of ${esc(cur)}'s turn</div>${ctx.seg('mission-phase', g.phase ?? 'command', PT.PHASE_SHORT, 'compact')}</div>
     ${body}
-    <div class="tiny muted" style="margin-top:4px">Use spends the CP and logs it; the same stratagem once per phase. Move the phase on as the turn goes; “Turn done” starts the next turn in the Command phase.</div>
+    <div class="tiny muted" style="margin-top:4px">Use spends the CP and logs it; the same stratagem once per phase, and not against its own Restrictions line where that limits the stratagem itself (once per battle or battle round, not in a named battle round: 15.01). Move the phase on as the turn goes; “Turn done” starts the next turn in the Command phase.</div>
     <details class="more" data-details="mission-strat-log" ${isOpen('mission-strat-log') ? 'open' : ''}><summary>Stratagems used (${log.length})</summary>
       ${log.length ? `<ul class="keep" id="strat-log">${log.map(s => `<li><b>${esc(s.side)}</b> ${esc(s.name)} <span class="tiny muted">${s.cp}CP · round ${s.round}, ${esc(s.turn ?? '?')}'s turn, ${esc(PT.PHASES.find(p => p[0] === s.phase)?.[1] ?? s.phase)}</span></li>`).join('')}</ul>` : '<div class="tiny muted">None yet. Undo takes back the last one.</div>'}</details></details>`;
 }
@@ -1060,7 +1062,7 @@ function checklistHtml() {
     <ol class="checklist" id="play-checklist">
       ${tactical ? `<li>Draw 2 secondary cards <span class="muted">(${Math.min(RULES.drawPerTurn, g.drawn ?? 0)} of ${RULES.drawPerTurn} entered)</span></li>` : ''}
       <li>Both players gain 1CP <span class="muted">(the app adds it at “Turn done”)</span></li>
-      <li>Battle-shock tests: units at or below half strength</li>
+      <li id="play-check-shock">${esc(PT.BATTLE_SHOCK_STEP)} <span class="muted">(${esc(PT.BATTLE_SHOCK_STEP_NOTE)})</span></li>
       <li>End of the phase: primary VP that are scored in the Command phase</li>
       ${tactical ? '<li>Once per battle, at the end of the phase: 1CP to discard a card and draw a new one</li>' : ''}
     </ol>
@@ -1234,7 +1236,7 @@ function basisHtml() {
   const stamp = (X) => { const d = armyData(ctx.state.armies[X]); return `${X}: ${d.prov.groups.map(g => `${esc(g.label)}, ${fmtDataDate(g.date)}`).join(' and ')}${d.pts.mismatches.length ? ` <span style="color:var(--warn-ink)">(⚠ ${d.pts.mismatches.length} datasheet${d.pts.mismatches.length > 1 ? 's' : ''} with other points in the list than in the data: see the Armies tab)</span>` : ''}`; };
   return `<details class="more" data-details="mission-basis" ${isOpen('mission-basis') ? 'open' : ''} id="fc-basis"><summary>What this forecast is built from</summary>
     <ul class="keep basis-list">
-      ${row('rule', 'Scoring', 'card VP and timing, the deck (draw two a turn, cards stay until scored), the 15 VP per round and 45 VP limits, end-of-battle VP, Battle Ready. Exact.')}
+      ${row('rule', 'Scoring', esc(scoringBasis(Object.values(boardContext().missions ?? {}))))}
       ${row('you', 'Objectives', vi != null ? `measured from your board plan “${esc(plans[vi]?.name ?? '')}”: the units you placed hold what they are in range of, at the end of every turn.` : 'your objective grid below. A planned objective is not certain: you lose it now and then, more often when your army is the weaker one.')}
       ${row(kr[me].from === 'you' && kr[opp].from === 'you' ? 'you' : 'calc', 'Units destroyed', `${killLine(me, 'you destroy')}; ${killLine(opp, 'they destroy')}. ${vi != null && m.enemyFrom === 'board' ? 'With both armies on the board plan, each unit attacks the best target it reaches from where you put it (range and charge reach; line of sight is not checked).' : 'An army destroys less as it shrinks, and a destroyed unit holds nothing.'}`)}
       ${row('data', 'Cards that depend on where units are', `${nEst ? `${nEst} use your own estimate; the others` : 'they'} use how often tournament players scored the equivalent 10th edition card (${esc(REAL_RATES_SOURCE)}), × ${MODEL.cardPlay} because 11th edition cards are kept until scored. No such data for ${esc(noData.join(', '))}: ${Math.round(50 * MODEL.cardPlay)}%. Set your own value on any card.`)}

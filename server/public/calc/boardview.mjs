@@ -12,7 +12,9 @@ import {
 } from './board.mjs';
 import { boardUnit, sergeantsOf, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel } from './adapter.mjs';
 import { advisePayload, payloadSize, promptText, tidyAnswer, parsePlan, resolveActions } from './advise.mjs';
-import { SECONDARIES, PRIMARIES } from './missions-11e.mjs';
+import { SECONDARIES, PRIMARIES, coachActionNote, COACH_NO_ACTIONS } from './missions-11e.mjs';
+import { BATTLE_SHOCK_FLAG, HEROIC_NOTE, stratUses, shockedAtTurnStart } from './playtools.mjs';
+import { FLY_NOTE } from './paths.mjs';
 import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, shotReachCells, advanceOdds, advanceMax, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
 import { inRange, ocInRange, planWarnings, arrivalZones, scoutCheck } from './planeval.mjs';
 import { photoFor, photoInfo, startPhoto, adjustPhoto, turnPhoto, removePhoto, photoScaleAt, _photoDebug } from './photoview.mjs';
@@ -21,7 +23,7 @@ import { ensureIds, resolveSteps, rootOf, treeOf, choiceLabel, subtree, branch a
 import { chargeOdds, chargeRollNeeded } from './engine.mjs';
 import { LAYOUTS_SOURCE, longDate } from './rulesnote.mjs';
 import { dropState } from './droporder.mjs';
-import { nextTurn, myTurn, moveCandidates, bestMoves, keepMoves, worthOf, riskAfterMove, objectiveGap, MOVE_MIN_VP } from './nextturn.mjs';
+import { nextTurn, myTurn, moveCandidates, bestMoves, keepMoves, worthOf, riskAfterMove, objectiveGap, MOVE_MIN_VP, shockFail } from './nextturn.mjs';
 import { playOut, turnMoves } from './playout.mjs';
 import { newRecord, addTurn, finish, review, calibration, uploadBody, KEEP_GAMES } from './gamelog.mjs';
 import { CALC_VERSION } from './version.mjs';
@@ -440,7 +442,10 @@ const VARIANT_NAMES = ['Aggressive', 'Defensive', 'Plan C', 'Plan D', 'Plan E'];
 // the forecast read it like any plan), the last step being the table now. Each "Turn done" on the tracker keeps
 // the position as it was (snaps: one per player turn) and, in a new battle round, starts its step.
 //   stamp: { round, turn, phase } - when the player last said "the positions are current"
-//   shock: { tk: true }          - battle-shocked units (OC "-"); cleared when that player's next turn starts
+//   shock: { tk: true }          - battle-shocked units (OC "-"). By 08.03 a unit stays battle-shocked until its
+//                                  battle-shock roll in its own Command phase succeeds; the flag is taken off when
+//                                  that player's next turn starts (the roll is taken as passed: BATTLE_SHOCK_FLAG
+//                                  tells the player to tick it again if it fails)
 //   snaps: [{ round, turn, tokens, shock }] - the table at the end of each player turn (the newest 12)
 const cloneJson = (o) => JSON.parse(JSON.stringify(o ?? {}));
 const liveIndex = (root = planRoot()) => (root ? root.variants.findIndex(vv => vv.live) : -1);
@@ -493,7 +498,9 @@ function openLive() {
 }
 /**
  * "Turn done" on the tracker (missionview): the table at the end of that player turn is kept, a new battle
- * round gets its step, and the battle-shock of the player whose turn starts ends (their Command phase).
+ * round gets its step, and the battle-shock flags of the player whose turn starts are taken off. (08.03: those
+ * units roll in the Battle-shock step of that Command phase and are "no longer battle-shocked" only if the roll
+ * succeeds - the Board takes the roll as passed and says so beside the chip, playtools BATTLE_SHOCK_FLAG.)
  * prev / now: { round, turn } before and after.
  */
 // ---- the prediction record (gamelog.mjs): one entry per player turn of the game on the live table, closed with
@@ -930,7 +937,7 @@ function playOutHtml(d) {
       ${pm.rounds.map((x) => { const bs = pm.baseRounds.find(y => y.round === x.round && y.half === x.half); return `<tr data-round="${x.round}" data-half="${x.half}" data-mover="${x.mover}" data-me="${x.me.toFixed(1)}" data-opp="${x.opp.toFixed(1)}" data-ahead="${(x.ahead ?? 0).toFixed(3)}"${x.gain?.me == null ? '' : ` data-gain-me="${x.gain.me.toFixed(2)}" data-gain-opp="${x.gain.opp.toFixed(2)}"`} style="border-top:1px solid var(--line, #ddd)${x.half === 0 ? '' : ';border-top-style:dotted'}"><td style="padding:3px 8px 3px 0"><b>${x.half === 0 ? `Round ${x.round}` : '<span style="visibility:hidden">Round 0</span>'}</b> · <b style="color:var(--side-${x.mover.toLowerCase()}-ink)">${x.mover}</b></td><td style="padding:3px 8px"><b>${x.me.toFixed(0)} – ${x.opp.toFixed(0)}</b></td><td class="pl-gain" style="padding:3px 8px;white-space:nowrap">${x.gain?.me == null ? '' : `+${Math.max(0, x.gain.me).toFixed(1)} – +${Math.max(0, x.gain.opp).toFixed(1)}`}</td><td style="padding:3px 8px">${x.ahead == null ? '' : `${pct(x.ahead)} of games`}</td><td style="padding:3px 8px">${x.left.me == null ? '' : `${x.left.me.toFixed(1)} – ${x.left.opp.toFixed(1)}`}</td><td class="muted" style="padding:3px 0 3px 8px">${bs ? `${bs.me.toFixed(0)} – ${bs.opp.toFixed(0)}${bs.ahead == null ? '' : ` · ${pct(bs.ahead)}`}` : ''}</td></tr>`; }).join('')}
     </tbody></table>
     <div class="tiny muted" style="margin-top:4px">Averages over the 1,500 games after each player turn (A and B as on the army lists). VP this turn: what each player scores in that player turn (you – them), from the score before it. The last row is the end of the battle and includes the end-of-battle points.</div>${logHtml}
-    <div class="tiny muted" style="margin-top:6px" id="board-playout-how">Here ${what}; the mission forecast then scores that game 1,500 times (dice, cards, units destroyed). The moves follow one simple rule: nobody plans ahead. Vehicles and monsters go round dense terrain; a unit with nothing to shoot or charge Advances, but does not walk into a place where it is likely destroyed; reserves come on from round 2 and units get out of their transports; a unit that is more likely destroyed than not takes no further part; nobody stands on anybody else. Cards count for this round only.</div></div>`;
+    <div class="tiny muted" style="margin-top:6px" id="board-playout-how">Here ${what}; the mission forecast then scores that game 1,500 times (dice, cards, units destroyed). The moves follow one simple rule: nobody plans ahead. Vehicles and monsters go round dense terrain (<span id="board-playout-fly">${ctx.esc(FLY_NOTE)}</span>); a unit with nothing to shoot or charge Advances, but does not walk into a place where it is likely destroyed; reserves come on from round 2 and units get out of their transports; a unit that is more likely destroyed than not takes no further part; nobody stands on anybody else. Cards count for this round only.</div></div>`;
 }
 // ---- stratagems in the odds (1.149.0): for the targets of "Your turn", what each attacker's stratagems add to
 // its attack (app.js stratOdds: the same matchup with the stratagem switched on). stratMemo.key = nextMemo.key.
@@ -1589,7 +1596,7 @@ function myTurnHtml(d) {
     ${warnHtml}
     <div class="lab tiny muted" style="margin-top:10px">Your cards${d.myHand.length && m.vp ? ` · <b style="color:#2e9e5b">${m.vp} VP by moving alone</b>` : ''}</div><div id="board-my-cards">${cardsHtml}</div>
     ${adviceHtml()}
-    <div class="tiny muted" style="margin-top:8px" id="board-my-how">A suggestion per unit, not a plan checked move by move. Moves (→ with VP): each move onto an objective in reach, and a pull back for a unit at risk, is played out to the end of the game by the mission forecast (1,500 games each; the positions on the table count for the battle round in progress and the one after it, the rounds after that are forecast as on Forecast) and kept if it beats standing still by ${MOVE_MIN_VP} VP of margin or more, alone and on top of the other moves. Also weighed: the least exposed place for a unit at risk (↔, staying on its objective) and the place a card of yours is scored from (★). Each unit gets one action: where it goes first (keep an objective with the OC it needs, take one, ＋ add OC where they can take one from you next turn, ⛨ shut their reserves out, ⤓ arrive), then its target from where that leaves it. A unit on an objective shoots from it and only charges what stands next to it; a unit locked in combat can only Fall Back to move, and then does not shoot or charge; a unit doing an action does neither. Targets: worth in victory points - what the unit holds, what it can take from you or score for them next turn (their cards), your own cards, and its points for the turns of theirs still to come (none in the last turn). Shooting counts the weapons that reach, cover, and a line of sight after the move (straight moves: check it on the table). A vehicle, monster, bike or cavalry unit goes round dense terrain; climbing is not counted. Stratagems are not in the odds: where one of yours adds to an attack it is named under the target.</div>
+    <div class="tiny muted" style="margin-top:8px" id="board-my-how">A suggestion per unit, not a plan checked move by move. Moves (→ with VP): each move onto an objective in reach, and a pull back for a unit at risk, is played out to the end of the game by the mission forecast (1,500 games each; the positions on the table count for the battle round in progress and the one after it, the rounds after that are forecast as on Forecast) and kept if it beats standing still by ${MOVE_MIN_VP} VP of margin or more, alone and on top of the other moves. Also weighed: the least exposed place for a unit at risk (↔, staying on its objective) and the place a card of yours is scored from (★). Each unit gets one action: where it goes first (keep an objective with the OC it needs, take one, ＋ add OC where they can take one from you next turn, ⛨ shut their reserves out, ⤓ arrive), then its target from where that leaves it. A unit on an objective shoots from it and only charges what stands next to it; a unit locked in combat can only Fall Back to move, and then does not shoot or charge; a unit doing an action does neither. Targets: worth in victory points - what the unit holds, what it can take from you or score for them next turn (their cards), your own cards, and its points for the turns of theirs still to come (none in the last turn). Shooting counts the weapons that reach, cover, and a line of sight after the move (straight moves: check it on the table). A vehicle, monster, bike or cavalry unit goes round dense terrain; climbing is not counted. <span id="board-my-fly">${ctx.esc(FLY_NOTE)}.</span> Stratagems are not in the odds: where one of yours adds to an attack it is named under the target.</div>
   </div>`;
 }
 let nextTimer = null;
@@ -1887,9 +1894,12 @@ function coachHtml() {
     nCh && nOn ? 'Fight in this order: your units that charged first. In the fights that were on already they pick first, then you, turn about.'
     : nCh ? `Fight in this order: your units that charged all fight before theirs${cpThem == null || cpThem >= 2 ? ', unless a Counteroffensive puts one of theirs straight after your first' : ''}.`
       : 'Fight in this order: nobody charged, so you pick first, then they do, turn about. First the fight where striking first saves most.'}</p>` : '';
-  const fOrder = [...new Set(fighters.map(m => m.fight.target))];
-  const fightBody = fOrder.length ? fightNote + fOrder.map(tk => {
-    const on = plan.on?.[tk], list = fighters.filter(m => m.fight.target === tk);
+  // the rows stand in the order to fight them (12.04); fights in a row at the same target share its heading
+  const fTargets = new Set(fighters.map(m => m.fight.target)).size;
+  const fRuns = [];
+  for (const m of fighters) { const last = fRuns.at(-1); if (last && last.tk === m.fight.target) last.list.push(m); else fRuns.push({ tk: m.fight.target, list: [m] }); }
+  const fightBody = fRuns.length ? fightNote + fRuns.map(({ tk, list }) => {
+    const on = plan.on?.[tk];
     return `<div class="coach-group" data-group="${esc(tk)}">${targetHead(tk, on ? pct(on.pk) : '', `${on ? `${pct(on.pk)} destroyed this turn with everything on it${list.some(m => m.kind === 'charge') ? ' (charge rolls counted)' : ''}` : ''}`)}
       ${list.map(m => row('fight', m, `${ord(m)}⚔ ${nm(m.unit, me)}`, { sub: `${m.kind === 'charge' ? 'fights first if the charge comes off · ' : ''}${pct(m.fight.kill)} destroyed by itself${m.fight.back > 0.15 ? ` · about ${pct(m.fight.back)} of it lost to what fights back` : ''}`, cls: 'sub' })).join('')}</div>`;
   }).join('') : '<p class="coach-note">No fight this turn.</p>';
@@ -1909,7 +1919,7 @@ function coachHtml() {
   const threatHtml = hurt.length ? hurt.map(t => `<div class="coach-threat tap${hintOn('coach-threat', t.unit) ? ' on' : ''}" role="button" tabindex="0" data-action="board-coach-pick" data-kind="coach-threat" data-tk="${esc(t.unit)}" data-loss="${t.loss.toFixed(3)}">
       <span class="riskbar" aria-hidden="true"><i style="width:${Math.round(Math.min(1, t.loss) * 100)}%"></i></span><b>${pct(t.loss)}</b> of ${nm(t.unit, me)} <span class="muted">lost to ${esc(t.by.slice(0, 3).map(x => shortName(x.name)).join(', '))}${t.by.length > 3 ? ` +${t.by.length - 3}` : ''}</span></div>`).join('')
     : '<p class="coach-note">Nothing of theirs does much to you where this leaves your units.</p>';
-  const endBody = `<div class="coach-objs" id="board-coach-objs">${plan.objectives.map(objRow).join('')}</div>${was.c.mission ? scoreLine : ''}
+  const endBody = `<div class="coach-objs" id="board-coach-objs">${plan.objectives.map(objRow).join('')}</div>${was.c.mission ? scoreLine : ''}${coachActionNote(was.c.mission) ? `<p class="coach-note" id="board-coach-action">⚠ ${esc(coachActionNote(was.c.mission))}</p>` : ''}
     <div class="coach-lab" id="board-coach-reply-lab">Their turn: what you stand to lose</div>${threatHtml}`;
 
   // ---- what to watch out for (on top)
@@ -1924,11 +1934,17 @@ function coachHtml() {
   }
   for (const t of plan.threats) if (t.loss >= 0.5) problems.push({ w: 1 + t.loss, tk: t.unit, kind: 'coach-threat', html: `${nm(t.unit, me)}: about <b>${pct(t.loss)}</b> of it lost in their turn (${esc(t.by.slice(0, 2).map(x => shortName(x.name)).join(', '))})` });
   for (const u of was.c.mine) if (u.shocked) problems.push({ w: 1.6, tk: u.key, kind: 'coach', html: `${nm(u.key, me)} is battle-shocked: OC 0, it holds nothing` });
+  // (08.03: a unit that was battle-shocked when my turn began rolls too, at half-strength or not, and stays battle-shocked
+  //  unless it succeeds. "Turn done" took its ⚡ off - playtools BATTLE_SHOCK_FLAG - so it is asked for here. Such a unit
+  //  is still battle-shocked when it rolls: no Insane Bravery on it, 01.07 "cannot target that unit with stratagems")
+  const wasShocked = new Set(live && g.phase === 'command' ? shockedAtTurnStart(livePlan()?.snaps, g, me) : []), rolled = new Set();
   if (live && g.phase === 'command') for (const t of d.res?.threats ?? []) {
     if (!t.isHalf || !(t.shockFail > 0) || mine.get(t.key)?.shocked) continue;
+    rolled.add(t.key);
     const holds = byU.get(t.key)?.holds ?? [], lab = holds.length ? plan.objectives.find(o => o.id === holds[0])?.label : null;
-    problems.push({ w: lab ? 2.8 : 1.5, tk: t.key, kind: 'coach', shock: true, html: `${nm(t.key, me)} is at half strength or less: a battle-shock roll on <b>${t.ld}+</b> now (fails ${pct(t.shockFail)}: no OC${lab ? `, and it holds <b>${esc(lab)}</b>` : ''})${cpMe !== 0 && lab ? '. <span class="coach-cp">Insane Bravery (1 CP) passes it</span>' : ''}` });
+    problems.push({ w: lab ? 2.8 : 1.5, tk: t.key, kind: 'coach', shock: true, html: `${nm(t.key, me)} is at half strength or less: a battle-shock roll on <b>${t.ld}+</b> now (fails ${pct(t.shockFail)}: no OC${lab ? `, and it holds <b>${esc(lab)}</b>` : ''})${wasShocked.has(t.key) ? '. It was battle-shocked: if the roll fails it stays so, tick ⚡ again' : cpMe !== 0 && lab && !stratUses(g, me, 'Insane Bravery') ? '. <span class="coach-cp">Insane Bravery (1 CP) passes it, once per battle (15.04)</span>' : ''}` });
   }
+  for (const u of was.c.mine) if (wasShocked.has(u.key) && !u.shocked && !rolled.has(u.key) && shockFail(u.ld) > 0) problems.push({ w: 1.7, tk: u.key, kind: 'coach', shock: true, html: `${nm(u.key, me)} was battle-shocked: a battle-shock roll on <b>${u.ld}+</b> now, above half strength too (08.03; fails ${pct(shockFail(u.ld))}: it stays battle-shocked, tick ⚡ again)` });
   for (const m of chargers) if (m.chargeP < 0.5 && !dn.charged[m.unit]) problems.push({ w: 1.2, tk: m.unit, kind: 'coach', html: `${nm(m.unit, me)}’s charge needs ${m.need}+ (${pct(m.chargeP)}): the plan does not count on it` });
   problems.sort((p, q) => q.w - p.w);
   const shownP = b.coachAll ? problems : problems.slice(0, 3);
@@ -1975,15 +1991,15 @@ function coachHtml() {
     ${section('movement', 1, 'Move', `${toMove.length} to move`, moveBody + theirAns('movement'), moveFoot)}
     ${section('shooting', 2, 'Shoot', tOrder.length ? `${tOrder.length} target${tOrder.length === 1 ? '' : 's'}` : '', shootNote + shootBody + shotHtml + myTricks('shooting') + theirAns('shooting'), nextBtn(1))}
     ${section('charge', 3, 'Charge', chargers.length ? `${chargers.length}` : '', chargeBody + chargedHtml + theirAns('charge'), nextBtn(2))}
-    ${section('fight', 4, 'Fight', fOrder.length ? `${fOrder.length} target${fOrder.length === 1 ? '' : 's'}` : '', fightBody + foughtHtml + theirAns('fight'), nextBtn(3))}
+    ${section('fight', 4, 'Fight', fTargets ? `${fTargets} target${fTargets === 1 ? '' : 's'}` : '', fightBody + foughtHtml + theirAns('fight'), nextBtn(3))}
     ${section('end', '★', 'As this leaves the table', '', endBody)}
     ${foldHtml('coach-how', 'How the coach decides, and what it does not know', `<ul class="keep tiny">
         <li>Everything is weighed in victory points over the rest of the game: what your primary mission (${esc(was.c.mission ?? 'not set')}) pays for each objective now and in your next Command phase, what it takes from theirs, the cards in both hands that pay for control or a kill, and a unit’s points for the turns still to come.</li>
         <li>Your attacks are counted a target at a time (two units that only together destroy a target are both sent), less what fights back; then their turn against where the plan leaves you. A unit of theirs you are in combat with is mostly out of it (it fights you, or Falls Back and does not shoot or charge, 09.07): a charge made for that says "ties them up" and what it saves.</li>
         <li id="board-coach-how-risk">What a unit of yours stands to lose in their turn is two answers mixed half and half: their best reply (their units on the targets worth most to them) and the same attacks spread (each of their units on something it reaches). ${esc(RISK_TESTED)}</li>
         <li>It plans again from the table as it is: move a unit on the map, tick a step, record a loss, and the rest of the turn follows.</li>
-        <li><b>Not counted:</b> stratagems and command points (the core stratagems they can answer with are named under each phase; the odds do not include them), units arriving from reserves or getting out of a transport, pile-in and consolidation moves, a unit’s own abilities beyond its weapons (a Fights First of theirs among them), and where single models stand. A charge is measured in a straight line from where the move ends. Cards and reserves are on the cards below the map.</li>
-        <li>Where a move ends (core rules 09.03): no move of the plan ends within engagement range (2") of their models; it ends beside them or short of them, and a charge is rolled from there. A unit is planned as a block that keeps its formation: where two of yours are sent to the same ground, the later one is set down beside the earlier or stops short, and its row says "tight there" when the whole block has no room (fit its models in around your others: the plan keeps the move rather than leave the unit far behind).</li>
+        <li><b>Not counted:</b> stratagems and command points (the core stratagems they can answer with are named under each phase; the odds do not include them), ${esc(COACH_NO_ACTIONS)}, units arriving from reserves or getting out of a transport, pile-in and consolidation moves, a unit’s own abilities beyond its weapons (a Fights First of theirs among them), and where single models stand. A charge is measured in a straight line from where the move ends. <span id="board-coach-how-heroic">${esc(HEROIC_NOTE)}.</span> Cards and reserves are on the cards below the map.</li>
+        <li>Where a move ends (core rules 09.05 and 09.06: after a normal or advance move the unit must be unengaged; engagement range is 2", 03.04): no move of the plan ends within engagement range of their models; it ends beside them or short of them, and a charge is rolled from there. A unit is planned as a block that keeps its formation: where two of yours are sent to the same ground, the later one is set down beside the earlier or stops short, and its row says "tight there" when the whole block has no room (fit its models in around your others: the plan keeps the move rather than leave the unit far behind).</li>
         <li>The order of the fights (core rules 12.04): units that charged fight first; when the last of them has fought, the other fights are picked turn about, starting with the other player (with no charge at all: with you). Among your own, the fight where striking first saves most comes first.</li>
         <li>${esc(COACH_TESTED)} Where the army starts counts too: ${esc(DEPLOY_TESTED)}. The simulated game leaves out the same things, and its players are scripts, not people.</li>
       </ul>`, { id: 'board-coach-how' })}
@@ -3743,12 +3759,12 @@ function posHtml(s1) {
     })() : ''}`;
 }
 /** Models left for the game on the tracker: shared with the Attack tab (attacker and target). */
-/** Live table: is this unit battle-shocked? (OC "-" until its player's next Command phase) */
+/** Live table: is this unit battle-shocked? (OC "-" until it passes a battle-shock roll in its own Command phase, 08.03) */
 function shockHtml(s1) {
   const lv = livePlan();
   if (!lv) return '';
   const on = !!lv.shock?.[s1.tk];
-  return `<div class="row" style="gap:6px;margin-top:6px;align-items:center" id="board-shock-row">${ctx.chip('board-shock', on, '⚡ Battle-shocked', `id="board-shock" data-tk="${ctx.esc(s1.tk)}"`)}${on ? '<span class="tiny muted">OC “–” until its next Command phase</span>' : ''}</div>`;
+  return `<div class="row" style="gap:6px;margin-top:6px;align-items:center" id="board-shock-row">${ctx.chip('board-shock', on, '⚡ Battle-shocked', `id="board-shock" data-tk="${ctx.esc(s1.tk)}"`)}${on ? `<span class="tiny muted" id="board-shock-note">${ctx.esc(BATTLE_SHOCK_FLAG)}</span>` : ''}</div>`;
 }
 function lossHtml(s1) {
   const round = curIndex();

@@ -40,3 +40,22 @@ test('on every official layout a vehicle finds a way between any two objectives 
   assert.ok(blocked <= routes * 0.1, `${blocked} of ${routes} found no way`);
   console.log(`  ${routes} routes, ${round} go round terrain, ${blocked} found no way`);
 });
+
+test('a unit that can FLY is moved straight over a wall at its full move: the Board\'s help says the 2" of taking to the skies are not taken off (21.03)', async () => {
+  const WALL = { cls: 'feature', cat: 'dense', h: 5, poly: [[14, 29], [30, 29], [30, 31], [14, 31]] };
+  const flyer = { ...tank(26, 26), keywords: ['VEHICLE', 'FLY'] };
+  // what the code does (not modelled: Move - 2" for a unit that takes to the skies, unless it has Hover)
+  assert.equal(T.goesRound(flyer), false);
+  const rt = T.route(flyer, 26, 38, [WALL]);
+  assert.equal(rt.direct, true); assert.equal(rt.len, 12);
+  assert.ok(T.route(tank(26, 26), 26, 38, [WALL]).len > 12, 'a vehicle that does not fly goes round the wall');
+  // 21.03: "the active player can declare that it will take to the skies. If it does, while resolving that move:
+  // Subtract 2" from the maximum distance. ... It can move horizontally and vertically through all categories of
+  // terrain feature." 24.17 Hover: "do not subtract 2" from the maximum distance."
+  assert.match(T.FLY_NOTE, /taking to the skies, which takes 2" off that move \(21\.03; not with Hover, 24\.17\)/);
+  assert.match(T.FLY_NOTE, /The 2" are not taken off here/);
+  assert.match(T.FLY_NOTE, /unless it is Infantry, Beasts, Swarm or Mobile/, '13.06: those pass dense terrain without flying');
+  const { readFileSync } = await import('node:fs');
+  const board = readFileSync(new URL('../public/calc/boardview.mjs', import.meta.url), 'utf8');
+  assert.equal(board.split('ctx.esc(FLY_NOTE)').length - 1, 2, 'in both help texts of the Board: "Your turn" and the play-out');
+});

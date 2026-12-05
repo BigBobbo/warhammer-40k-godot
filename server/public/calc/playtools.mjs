@@ -317,12 +317,69 @@ export function stratUsable(st, phase, mine) {
 export function stratUsedThisPhase(g, side, name, turn) {
   return (g.strats ?? []).some(s => s.round === g.round && s.turn === turn && s.phase === g.phase && s.side === side && s.name === name);
 }
+const sameStrat = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+/** How often `side` has used the stratagem `name` in this battle (the tracker's log), or in battle round `round` of it. */
+export function stratUses(g, side, name, round = null) {
+  return (g.strats ?? []).filter(s => s.side === side && sameStrat(s.name, name) && (round == null || s.round === round)).length;
+}
+/**
+ * A stratagem's RESTRICTIONS line (core rules 15.01: "RESTRICTIONS: Any additional restrictions that apply") against
+ * the tracker's log: why `side` cannot use it now, or '' when nothing in the line bars it. Read: a limit on the
+ * stratagem itself - "You cannot use this stratagem more than once per battle" (15.04 Insane Bravery), "You can only
+ * use this Stratagem once [per battle / per battle round]" - and the battle rounds it is not for: "You cannot use
+ * this stratagem during the first battle round" (15.07 Rapid Ingress). A limit per target ("on the same model",
+ * "the same unit as the target") is not one on the stratagem and is left to the players.
+ */
+export function stratBarred(g, side, st) {
+  const text = String(st?.restrictions ?? '').replace(/’/g, "'");
+  if (!text) return '';
+  const ORD = ['first', 'second', 'third', 'fourth', 'fifth'];
+  const rounds = /\bcannot use this stratagem during the ((?:first|second|third|fourth|fifth)(?:(?:,| or| and) (?:first|second|third|fourth|fifth))*) battle rounds?\b/i.exec(text);
+  if (rounds && rounds[1].toLowerCase().split(/,| or | and /).map(w => ORD.indexOf(w.trim()) + 1).includes(g.round)) return `${st.name} cannot be used during the ${rounds[1].toLowerCase()} battle round${/ /.test(rounds[1]) ? 's' : ''}`;
+  const once = /\b(?:cannot use this stratagem more than once|can only use this stratagem once)( per battle round| per battle)?(?![\w ]*\bper (?:turn|phase)\b)/i.exec(text);
+  if (once) {
+    const perRound = /round/i.test(once[1] ?? '');
+    if (stratUses(g, side, st.name, perRound ? g.round : null) >= 1) return `${st.name} was already used in this battle${perRound ? ' round' : ''}: once per battle${perRound ? ' round' : ''}`;
+  }
+  return '';
+}
 /** Use a stratagem in `turn` (whose turn it is): spend its CP and log it. -> { ok, why } */
 export function useStrat(g, side, st, turn) {
   const cp = Number(st.cp) || 0;
   if ((g[side].cp || 0) < cp) return { ok: false, why: `${side} has ${g[side].cp || 0}CP, ${st.name} costs ${cp}CP` };
   if (stratUsedThisPhase(g, side, st.name, turn)) return { ok: false, why: `${st.name} was already used in this phase` };
+  const barred = stratBarred(g, side, st);
+  if (barred) return { ok: false, why: barred };
   g[side].cp = (g[side].cp || 0) - cp;
   (g.strats ??= []).push({ round: g.round, turn, phase: g.phase ?? 'command', side, name: st.name, cp });
   return { ok: true };
+}
+
+// ---- battle-shock, as the tracker and the Board's live table word it. Core rules 08.03 (Battle-shock step): "The
+// active player must now make one battle-shock roll (01.07) for each unit in their army that fulfils one or both of
+// the following conditions: That unit is currently battle-shocked. That unit is at, or below, half-strength. If a
+// unit was battle-shocked at the start of this step and its battle-shock roll during this step succeeds, it is no
+// longer battle-shocked." 01.07 gives battle-shock no other end: it does not lapse with the Command phase.
+/** The line of the Command-phase checklist (and what a passed roll does for a unit that was battle-shocked). */
+export const BATTLE_SHOCK_STEP = 'Battle-shock rolls (08.03): one for each of your units that is battle-shocked or at or below half-strength';
+export const BATTLE_SHOCK_STEP_NOTE = 'a battle-shocked unit that passes is no longer battle-shocked; one that fails stays battle-shocked';
+/** Beside the ⚡ chip of a unit on the live table. ("Turn done" takes the flag off the units of the player whose turn starts.) */
+export const BATTLE_SHOCK_FLAG = 'OC “–” until it passes a battle-shock roll in its Command phase (08.03). “Turn done” unticks ⚡ for the player whose turn starts: tick it again if that roll fails';
+
+// ---- what the Board's Coach leaves out of the stratagems it names (its "Not counted" list). Core rules 15.11 Heroic
+// Intervention, 1CP: "before making the charge roll, you must select one of the following modes: Leap to Defend: When
+// selecting charge targets, you can only select enemy units that made a charge move this phase ... +1CP - Into the
+// Fray: When making the charge roll, if the result is greater than 6 (after modifiers), change it to 6. When selecting
+// charge targets, you can select any enemy units that are within 6" of your unit and within the maximum distance."
+export const HEROIC_NOTE = 'Heroic Intervention (15.11) is named in its 1 CP mode only, Leap to Defend: a charge at a unit that made a charge move. Its other mode, Into the Fray (+1 CP: a charge at any enemy unit within 6", the charge roll counted as 6 at most), is not named: with 2 CP they can use it on a unit of yours that did not charge';
+/**
+ * The units of `side` that were battle-shocked when its turn began: the ones flagged on the live table at the end of
+ * the player turn before (snaps: the Board's snapshots, newest last: { round, turn, shock: { 'A:key': true } }; g: the
+ * game now, { round, turn }). 08.03: each of them takes a battle-shock roll in this Command phase, at half-strength or
+ * not, and stays battle-shocked unless it succeeds. -> ['A:key', ...]
+ */
+export function shockedAtTurnStart(snaps, g, side) {
+  const s = (snaps ?? [])[(snaps ?? []).length - 1];
+  if (!s || !g || g.turn !== side || s.turn === g.turn || !(s.round === g.round || s.round === g.round - 1)) return [];
+  return Object.keys(s.shock ?? {}).filter(tk => s.shock[tk] && tk.startsWith(`${side}:`));
 }

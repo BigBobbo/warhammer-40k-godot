@@ -275,6 +275,43 @@ test('Scouts: the missile launcher fires krak at a vehicle and frag at a horde; 
   assert.deepEqual([cb['Missile Launcher – Frag'], cb['Missile Launcher – Krak'], cb.Shotgun], [1, undefined, 3]);
 });
 
+test('after an advance (assault shooting, 10.05) a model still shoots its close-quarters weapons OR its other weapons (24.07)', () => {
+  // 24.07: "When using another shooting type [than close-quarters shooting], for each model in that unit (excluding
+  // MONSTER/VEHICLE models), you can only select one of the following to make attacks with: One or more of its
+  // [CLOSE-QUARTERS] weapons. One or more of its other ranged weapons."
+  const rifle = () => row('rifle', 'rifle', W({ melee: false, A: '2', kw: { assault: true } }));
+  const pistol = () => row('pistol', 'pistol', W({ melee: false, A: '1', kw: { assault: true, pistol: true } }));
+  const adv = problem('shooting', [rifle(), pistol()], horde, { shooting: 'assault' });
+  assert.deepEqual(C.chooseWeapons(adv).counts, { rifle: 5, pistol: 0 }, 'five models, an Assault rifle and an Assault pistol each: not both (it was 5 and 5)');
+  assert.deepEqual(C.decisions(adv).map(d => d.kind), ['sidearm']);
+  assert.equal(C.overSidearms(adv, { rifle: 5, pistol: 5 }), true, 'both set by hand: the warning shows');
+  assert.equal(C.overSidearms(adv, { rifle: 4, pistol: 1 }), false);
+  assert.equal(C.families(adv).get('rifle'), C.families(adv).get('pistol'), 'one family: a count that goes up takes from the other');
+  // a MONSTER / VEHICLE fires both after an advance too
+  assert.deepEqual(C.chooseWeapons(problem('shooting', [rifle(), pistol()], horde, { shooting: 'assault', groups: [{ id: 'g', count: 5, vm: true }] })).counts, { rifle: 5, pistol: 5 });
+  // close-quarters shooting (10.06) is the one type without the either/or
+  const cq = problem('shooting', [rifle(), pistol()], horde, { shooting: 'cq' });
+  assert.deepEqual(C.decisions(cq), []);
+  assert.equal(C.overSidearms(cq, { rifle: 5, pistol: 5 }), false);
+  // a real datasheet: the Farseer's Shuriken pistol and Singing spear are both [ASSAULT]
+  const seers = A.importArmy('Seers (500 points)\n\nAeldari\nWarhost\nIncursion (1000 points)\n\nCHARACTERS\n\nFarseer (70 points)\n  • 1x Shuriken pistol\n    1x Singing spear\n');
+  const far = seers.units.find(u => /Farseer/.test(u.name)), boyz = target(ORKS, /Boyz/);
+  const p = realProblem(seers, far, 'shooting', boyz, { shooting: 'assault' });
+  const c = pick(p.rows, C.chooseWeapons(p.problem).counts);
+  assert.ok(!(c['Shuriken pistol'] && c['Singing spear – Ranged']), `the pistol or the spear, not both: ${JSON.stringify(c)}`);
+  assert.equal(Object.keys(c).length, 1, JSON.stringify(c));
+});
+
+test('"at least as good": a [RAPID FIRE X] with dice (D3, D6+3) is compared as dice', () => {
+  const g = (rapidFire) => W({ melee: false, kw: rapidFire ? { rapidFire } : {} });
+  assert.equal(C.dominates(g('D6+3'), g(1)), true, 'D6+3 is 4 at least');
+  assert.equal(C.dominates(g(1), g('D6+3')), false, '[RAPID FIRE 1] is not as good as [RAPID FIRE D6+3] (it was taken to be)');
+  assert.equal(C.dominates(g(2), g('D3')), false, 'a 2 against a D3: not obvious');
+  assert.equal(C.dominates(g('D3'), g('D3')), true);
+  assert.equal(C.dominates(g(2), g(1)), true);
+  assert.equal(C.dominates(g(0), g(1)), false);
+});
+
 test('shooting type: after an advance only Assault weapons; engaged only Close-quarters weapons (vehicles excepted)', () => {
   const gh = unit(SW, /Grey Hunters/), boyz = target(ORKS, /Boyz/);
   const adv = A.attackerRows(gh, 'shooting', boyz.summary, { shooting: 'assault' });

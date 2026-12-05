@@ -130,8 +130,11 @@ export function turnMoves(c) {
       // the odds, not in the walk); else its move towards it
       const gap = Math.max(0, unitGap(u, t) - 0.5);
       const p = towards(u, t.x, t.y, gap <= M + CHARGE ? gap : M, pieces);
-      // (chargeP: the chance the charge roll covers what the normal move leaves; 1 when the move alone gets there)
-      out.set(u.key, { unit: u.key, name: u.name, kind: gap <= M + CHARGE ? 'charge' : 'advance', label: t.name, target: t.key, ...(gap <= M + CHARGE ? { chargeP: gap <= M ? 1 : p2d6(Math.ceil(gap - M - 1e-9)) } : {}), ...p });
+      // (chargeP: the chance the charge roll covers what the normal move leaves, measured to the target itself - 11.04
+      // "within the maximum distance of your unit", not to where the bases end half an inch apart. The move ends
+      // unengaged (09.05), so more than 2" are left: a 3 at least, never without a roll - 11.02.01)
+      const need = Math.max(3, Math.ceil(unitGap(u, t) - M - 1e-9));
+      out.set(u.key, { unit: u.key, name: u.name, kind: gap <= M + CHARGE ? 'charge' : 'advance', label: t.name, target: t.key, ...(gap <= M + CHARGE ? { chargeP: p2d6(need), need } : {}), ...p });
     } else if (t) {
       // it shoots (or is fighting already): a step forward first if its target is beyond its longest range
       const need = r.attack.how === 'fight' ? 0 : unitGap(u, t) - Math.max(1, reachOf(u) - 1);

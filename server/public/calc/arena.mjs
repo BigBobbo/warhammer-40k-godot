@@ -317,7 +317,7 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       const o = m.obj ? objById[m.obj] : null;
       const sp = freeSpot(u, x, y, bases(u.key), { ok: o && k === 1 ? (px, py) => objectiveGap({ ...u, x: px, y: py }, o, pieces) <= 0 : null });
       if (sp) { x = sp.x; y = sp.y; }
-      // a move cannot end in engagement range (09.03): back along the line until it is clear
+      // a normal or advance move cannot end in engagement range (09.05, 09.06 "After moving: your unit must be unengaged"; 03.04): back along the line until it is clear
       let ok = clearOfFoes(u, x, y);
       for (let t = 1; !ok && t <= 24; t++) { const q = 1 - t / 24; const bx = fx + (x - fx) * q, by = fy + (y - fy) * q; if (clearOfFoes(u, bx, by)) { x = bx; y = by; ok = true; } }
       if (!ok) { f.advanced = false; continue; }                    // nowhere to go: it stays (and fights if it is engaged)

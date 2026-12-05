@@ -60,8 +60,11 @@ test('13.08: a target only partly visible (not fully visible) has cover even in 
 });
 
 test('borderline: a sight line skimming an area corner is flagged "check on the table"', () => {
-  const v = S.sightVerdict(unit(5, 31), unit(22, 30.6, 1, ['VEHICLE']), PIECES);
-  assert.equal(v.borderline, true);
+  // the target's lowest point is seen just over the ruin's corner (16, 30): fully visible, but half an inch lower it is not
+  const v = S.sightVerdict(unit(5, 31), unit(22, 30, 1, ['VEHICLE']), PIECES);
+  assert.deepEqual([v.cover, v.borderline], [false, true]);
+  // an inch clear of the corner the answer no longer hangs on half an inch
+  assert.equal(S.sightVerdict(unit(5, 31), unit(22, 31, 1, ['VEHICLE']), PIECES).borderline, false);
 });
 
 test('13.09: infantry in an area with a dense feature can be Hidden beyond 15"', () => {
@@ -218,4 +221,245 @@ test('advanceOdds: the chance an Advance (D6) adds enough, with +1, a roll of 6 
   assert.equal(S.advanceOdds(6, { six: true }), 1, 'a roll it can change to a 6');
   assert.equal(S.advanceMax({ bonus: 2 }), 8);
   assert.equal(S.advanceMax(), 6);
+});
+
+// ---- rules audit (terrain and visibility): areas, fully visible, cover, the base as it lies, Hidden per model, Lone Operative
+// units given model by model: [[x, y], ...]
+const models = (list, keywords = ['INFANTRY'], fp = INF32, rot = 0) => ({ x: 0, y: 0, keywords, models: list.map(([dx, dy]) => ({ dx, dy, fp, rot })) });
+const BIG60 = B.footprint({ shape: 'round', diameter: 60 });
+
+test('13.10: the mirror image of a linked area is another area - a model in one does not see through the other', () => {
+  // two halves that adjoin are one area; the same link name 20" away is its mirror image, a second area
+  const half = (id, x0, x1, cat) => ({ id, cls: 'area', cat, link: '1', poly: rect(x0, 20, x1, 30) });
+  const pieces = [half('a1', 4, 8, 'light'), half('a2', 8, 12, 'dense'), half('b1', 32, 36, 'dense'), half('b2', 36, 40, 'light'),
+    { id: 'fa', cls: 'feature', cat: 'dense', parent: 'a2', poly: rect(9, 28, 11, 29) }];
+  const g = S.areaGroups(pieces);
+  assert.equal(g.get('a1'), g.get('a2'), 'the two halves of one area');
+  assert.equal(g.get('fa'), g.get('a1'), 'a feature belongs to the area it is placed in');
+  assert.equal(g.get('b1'), g.get('b2'));
+  assert.notEqual(g.get('a1'), g.get('b1'), 'the mirror image is not the same area');
+  // from within area a (either half) a model sees out of it (13.10 exclusion), but not through area b
+  const tank = (x) => models([[x, 22]], ['VEHICLE']);
+  assert.equal(S.unitSight(models([[6, 22]]), tank(20), pieces).targetSeen, 1, 'out of its own area, through its other half');
+  assert.equal(S.unitSight(models([[6, 22]]), tank(43), pieces).targetSeen, 0, 'area b is between them and neither model is within it');
+  assert.equal(S.unitSight(models([[34, 22]]), tank(43), pieces).targetSeen, 1);
+  // the same on a GW layout: link "1" names area-short-line-35 (east) and area-short-line-36 (west), 22" apart
+  const l = B.LAYOUTS.find(x => x.id === 'disruption_vs_reconnaissance_1');
+  const lg = S.areaGroups(l.pieces);
+  assert.notEqual(lg.get('area-short-line-35'), lg.get('area-short-line-36'));
+  assert.equal(lg.get('area-short-line-35'), lg.get('area-medium-39'), 'the piece that adjoins it is the same area');
+  assert.equal(S.unitSight(models([[36, 30]]), models([[4, 30]], ['VEHICLE']), l.pieces).targetSeen, 0, 'from area-short-line-35, a model beyond area-short-line-36');
+  // on every layout: the pieces of one area lie together (no area is spread over places more than 1" apart)
+  for (const lay of B.LAYOUTS) {
+    const grp = S.areaGroups(lay.pieces), by = new Map();
+    for (const p of lay.pieces.filter(q => q.cls === 'area')) by.set(grp.get(p.id), [...(by.get(grp.get(p.id)) ?? []), p]);
+    for (const ps of by.values()) for (const p of ps) {
+      const near = ps.length === 1 || ps.some(q => q !== p && p.poly.some(a => q.poly.some((b, k) => {
+        const c = q.poly[(k + 1) % q.poly.length], vx = c[0] - b[0], vy = c[1] - b[1];
+        const t = Math.max(0, Math.min(1, ((a[0] - b[0]) * vx + (a[1] - b[1]) * vy) / (vx * vx + vy * vy || 1)));
+        return Math.hypot(a[0] - b[0] - t * vx, a[1] - b[1] - t * vy) <= 1;
+      })));
+      assert.ok(near, `${lay.id}: ${p.id} is far from the rest of its area`);
+    }
+  }
+});
+
+test('06.01 fully visible: a part of the target is seen when ANY part of the observer sees it - no cover for a target in the open', () => {
+  const pieces = [{ id: 'A', cls: 'area', cat: 'dense', poly: rect(10, 20, 16, 30) }, { id: 'f', cls: 'feature', cat: 'dense', parent: 'A', poly: rect(12, 24, 13, 26) }];
+  // a 60 mm attacker beside the area's corner: its lowest point looks into the area, its centre sees all of the target
+  const a = models([[5, 30.2]], ['VEHICLE'], BIG60), t = models([[30, 31.5]], ['VEHICLE']);
+  const g = S.areaGroups(pieces), none = new Set();
+  const pa = S.sightPoints(5, 30.2, BIG60, 0), pb = S.sightPoints(30, 31.5, INF32, 0);
+  const per = pa.map(p => pb.filter(q => !S.lineBlocked(p, q, pieces, g, none, none)).length);
+  assert.equal(per[0], 5, 'the centre sees every part of the target');
+  assert.ok(per.some(n => n === 0), `one of its points sees nothing: ${per}`);
+  const v = S.unitSight(a, t, pieces);
+  assert.deepEqual([v.targetSeen, v.cover, v.coverWhy], [1, false, '']);
+  // a part of the target that NO part of the attacker sees: not fully visible (13.08)
+  const part = S.unitSight(models([[5, 31]]), models([[22, 29.6]], ['VEHICLE']), pieces);
+  assert.deepEqual([part.targetSeen, part.cover, part.coverWhy], [1, true, 'not fully visible']);
+});
+
+test('13.08: visibility does not depend on weapon range - target models beyond range still count as fully visible', () => {
+  // 2 models in a crater, 3 of the same unit in the open further back, nothing between them and the attacker
+  const crater = [{ id: 'crater', cls: 'area', cat: 'exposed', poly: rect(18, 8, 26, 14) }];
+  const tgt = models([[20, 10], [22, 10], [20, 40], [22, 40], [24, 40]]), att = models([[21, 2]]);
+  const all = S.unitSight(att, tgt, crater), r24 = S.unitSight(att, tgt, crater, { range: 24 });
+  assert.deepEqual([all.cover, all.targetSeen], [false, 5]);
+  assert.deepEqual([r24.cover, r24.targetSeen, r24.attackersSeeing], [false, 5, 1], 'not every model is in the area, and the three in the open are fully visible');
+  // every model in the crater: cover, with or without a range
+  assert.equal(S.unitSight(att, models([[20, 10], [22, 10]]), crater, { range: 24 }).cover, true);
+  // the range still decides which attacker models count
+  const two = S.unitSight(models([[21, 2], [21, -20]]), tgt, crater, { range: 24 });
+  assert.deepEqual(two.seeingMask, [true, false]);
+});
+
+test('13.08 / 01.04.01: a model is within a terrain area if any part of its base is', () => {
+  // woods x 20..26: a 32 mm base centred at x 26.4 reaches 0.23" into it
+  // (the attacker stands east of it, in the open: nothing between them)
+  const straddle = S.unitSight(unit(35, 43), unit(26.4, 43), PIECES);
+  assert.deepEqual([straddle.targetSeen, straddle.cover, straddle.coverWhy], [1, true, 'in a terrain area']);
+  assert.equal(S.unitSight(unit(35, 43), unit(26.7, 43), PIECES).cover, false, 'clear of the area: no cover');
+  assert.equal(S.unitSight(unit(35, 43), unit(26.4, 43, 1, ['VEHICLE']), PIECES).cover, false, 'only INFANTRY / BEASTS / SWARM');
+  // the same condition without an attacker (areaCover): every model, any part of its base
+  assert.equal(S.areaCover(unit(26.4, 43), PIECES), true);
+  assert.equal(S.areaCover(unit(26.7, 43), PIECES), false);
+  assert.equal(S.areaCover(unit(26.4, 43, 1, ['VEHICLE']), PIECES), false);
+  assert.equal(S.areaCover(models([[25, 43], [30, 43]]), PIECES), false, 'one model outside the area');
+  assert.equal(S.areaCover(unit(26.4, 43), []), false, 'no terrain');
+});
+
+test('01.04.01: an oval base or a hull is within an area with its real outline, as it is turned', () => {
+  const pieces = [{ id: 'a', cls: 'area', cat: 'light', poly: rect(20, 20, 30, 30) }, { id: 'f', cls: 'feature', cat: 'light', parent: 'a', poly: rect(24, 24, 25, 25) }];
+  const oval = B.footprint({ shape: 'oval', width: 75, length: 42 });        // rx 1.48", ry 0.83"
+  // centre 1.2" outside the area: the long axis reaches 0.28" into it, the short one does not
+  const along = models([[31.2, 25]], ['INFANTRY'], oval, 0), across = models([[31.2, 25]], ['INFANTRY'], oval, 90);
+  assert.equal(S.canHide(along, pieces), true, 'long axis towards the area: within it');
+  assert.equal(S.canHide(across, pieces), false, 'turned a quarter: 0.37" clear of it');
+  // 13.10: from the far side of the area the one within it is seen (the area is left out), the other is not
+  assert.equal(S.unitSight(models([[10, 25]]), along, pieces).targetSeen, 1);
+  assert.equal(S.unitSight(models([[10, 25]]), across, pieces).targetSeen, 0);
+  // a hull (2.6" x 1.6" half sizes): its nose 0.4" inside the area
+  const hull = B.footprint(null, ['VEHICLE']);
+  assert.equal(S.unitSight(models([[10, 25]]), models([[32.2, 25]], ['VEHICLE'], hull, 0), pieces).targetSeen, 1, 'nose in the area');
+  assert.equal(S.unitSight(models([[10, 25]]), models([[32.2, 25]], ['VEHICLE'], hull, 90), pieces).targetSeen, 0, 'side on: 0.6" clear');
+  // a corner of a turned hull reaches in where neither axis does
+  assert.equal(S.unitSight(models([[10, 25]]), models([[32.5, 25]], ['VEHICLE'], hull, 30), pieces).targetSeen, 1, 'its corner is in the area');
+  // what a unit can see (visibleCells) uses the same test for the viewer
+  const cellAt = (v, x, y) => v.cells[Math.floor(x / v.step) * v.rows + Math.floor(y / v.step)];
+  assert.equal(cellAt(S.visibleCells(along, pieces), 10.5, 25.5), 1);
+  assert.equal(cellAt(S.visibleCells(across, pieces), 10.5, 25.5), 0);
+});
+
+test('13.09: Hidden is worked out model by model, on both sides', () => {
+  const wood = [{ id: 'wood', cls: 'area', cat: 'light', poly: rect(20, 20, 30, 30) }, { id: 'trees', cls: 'feature', cat: 'light', parent: 'wood', poly: rect(24, 24, 25, 26) }];
+  // three attacker models 12.7", 15.7" and 18.7" from a model that can be Hidden
+  const h = S.unitSight(models([[25, 8], [25, 5], [25, 2]]), models([[25, 22]]), wood);
+  assert.deepEqual([h.attackersSeeing, h.hidden, h.hiddenCapable], [3, false, true], 'if it has shot, all three see it');
+  assert.deepEqual([h.quiet.attackersSeeing, h.quiet.targetSeen], [1, 1], 'while it holds its fire only the model within 15" sees it');
+  assert.deepEqual(h.quiet.seeingMask, [true, false, false]);
+  assert.ok(Math.abs(h.quiet.seeGap[0] - h.seeGap[0]) < 1e-9 && h.quiet.seeGap[1] === Infinity);
+  // three models in the wood 18.7"+ away and a fourth behind the wood (obscured): nothing is seen while it holds its fire
+  const mixed = models([[25, 22], [25, 24], [25, 26], [25, 31.5]]);
+  const m = S.unitSight(models([[25, 2]]), mixed, wood);
+  assert.deepEqual([m.targetSeen, m.hiddenCapable, m.hiddenModels], [3, false, 3], 'if it has shot: the three in the wood are seen');
+  assert.deepEqual([m.hidden, m.quiet.targetSeen, m.quiet.attackersSeeing], [true, 0, 0]);
+  // a model of the unit in the open is not hidden: the unit stays visible
+  const open = S.unitSight(models([[25, 2]]), models([[25, 22], [40, 22]]), wood);
+  assert.deepEqual([open.hidden, open.quiet.targetSeen, open.quiet.attackersSeeing], [false, 1, 1]);
+  // 13.11.01, model by model too: behind the ruin's wall (not fully visible) 3" less
+  const far = S.unitSight(models([[-0.5, 25]]), unit(14.5, 25), PIECES);   // 13.7" away
+  assert.deepEqual([far.goneToGround, far.detect, far.hidden], [true, 12, true]);
+});
+
+test('24.24: a Lone Operative is not visible to enemy models more than 12" from it', () => {
+  const lone = (x, y, r = 12) => ({ ...models([[x, y]]), lone: r });
+  const far = S.sightVerdict(models([[25, 10]]), lone(25, 40), []);
+  assert.deepEqual([far.verdict, far.targetSeen, far.attackersSeeing, far.loneUnseen, far.lone], ['blocked', 0, 0, true, 12], '28.7" away in the open');
+  assert.equal(S.unitSight(models([[25, 10]]), models([[25, 40]]), []).targetSeen, 1, 'the same unit without the ability is seen');
+  const near = S.unitSight(models([[25, 30]]), lone(25, 40), []);
+  assert.deepEqual([near.targetSeen, near.attackersSeeing, near.loneUnseen], [1, 1, false], '8.7" away');
+  // model by model: only the attacker models within 12" of it see it
+  const two = S.unitSight(models([[25, 30], [25, 20]]), lone(25, 40), []);
+  assert.deepEqual([two.seeingMask, two.seeGap[1], two.loneUnseen], [[true, false], Infinity, false]);
+  // Lone Operative X", and the range given as an option
+  assert.equal(S.unitSight(models([[25, 20]]), lone(25, 40, 24), []).targetSeen, 1, 'Lone Operative 24": 18.7" away is seen');
+  assert.equal(S.unitSight(models([[25, 20]]), models([[25, 40]]), [], { lone: 12 }).loneUnseen, true);
+});
+
+// ---- rules audit, second pass (terrain and visibility): cover per attacking model, the BEAST keyword, light
+// features in the way, gone to ground because of an intervening dense feature
+
+test('13.08 FAQ: the benefit of cover is worked out for each attacking model (coverMask); `cover` is all of them', () => {
+  // "For each attacking model in your unit, determine whether the target unit has the benefit of cover ... the
+  // target unit will likely have the benefit of cover against some of the attacking models, but not all."
+  const pieces = [{ id: 'A', cls: 'area', cat: 'dense', poly: rect(10, 20, 16, 30) }, { id: 'f', cls: 'feature', cat: 'dense', parent: 'A', poly: rect(12, 24, 13, 26) }];
+  const tank = models([[30, 31.5]], ['VEHICLE'], BIG60);
+  // one model looks past the corner of the area (a part of the target is out of its sight), the other has a clear view
+  const part = S.unitSight(models([[5, 29]]), tank, pieces), open = S.unitSight(models([[5, 40]]), tank, pieces);
+  assert.deepEqual([part.cover, part.coverMask, part.coverSplit], [true, [true], false]);
+  assert.deepEqual([open.cover, open.coverMask, open.coverSplit], [false, [false], false]);
+  const both = S.unitSight(models([[5, 29], [5, 40]]), tank, pieces);
+  assert.deepEqual(both.seeingMask, [true, true], 'both models can shoot');
+  assert.deepEqual(both.coverMask, [true, false], 'cover against the first model\'s attacks only');
+  assert.deepEqual([both.coverShooters, both.coverOf, both.coverSplit, both.cover], [1, 2, true, false], 'not against every model: the dice are split');
+  // the area condition does not depend on the attacker: cover against every model
+  const inArea = S.unitSight(models([[5, 29], [5, 40]]), models([[11.5, 25]]), pieces);
+  assert.deepEqual([inArea.cover, inArea.coverMask, inArea.coverShooters, inArea.coverSplit], [true, [true, true], 2, false]);
+  // only the models that can shoot are counted: the second one is out of range
+  const ranged = S.unitSight(models([[5, 29], [-20, 40]]), tank, pieces, { range: 30 });
+  assert.deepEqual([ranged.seeingMask, ranged.coverShooters, ranged.coverOf, ranged.coverSplit, ranged.cover], [[true, false], 1, 1, false, true]);
+});
+
+test('13.08 / 13.09: a datasheet that prints the keyword as BEAST is INFANTRY/BEASTS/SWARM too', () => {
+  // GW prints "KEYWORDS: Beast, Chaos, Daemon, Khorne, Flesh Hounds" and "KEYWORDS: Beasts" for the same keyword
+  for (const kw of ['BEASTS', 'BEAST', 'Beast']) {
+    const u = unit(11.5, 25, 1, [kw]);
+    assert.equal(S.canHide(u, PIECES), true, `${kw}: can be Hidden in the ruin`);
+    assert.equal(S.areaCover(u, PIECES), true, `${kw}: cover within a terrain area`);
+    const v = S.unitSight(unit(5, 25), u, PIECES);
+    assert.deepEqual([v.cover, v.coverWhy, v.hiddenCapable], [true, 'in a terrain area', true], kw);
+  }
+  assert.equal(S.canHide(unit(11.5, 25, 1, ['BEASTMASTER']), PIECES), false, 'the whole keyword, not a part of another');
+  assert.equal(S.areaCover(unit(11.5, 25, 1, ['MOUNTED']), PIECES), false);
+});
+
+test('13.08, not modelled: a light terrain feature in the way is seen through, and counted (lightBetween)', () => {
+  // "That model is not fully visible to the attacking model due to one or more intervening terrain features": the
+  // map cannot tell how much of a model a barricade or a low wall hides - the answer stays "fully visible", flagged
+  const pieces = [{ id: 'area', cls: 'area', cat: 'light', poly: rect(10, 20, 20, 30) }, { id: 'lw', cls: 'feature', cat: 'light', parent: 'area', h: 5, poly: rect(14.8, 21, 15.2, 29) }];
+  const tank = (x, y) => models([[x, y]], ['VEHICLE']);
+  const across = S.unitSight(models([[12, 25]]), tank(18, 25), pieces);
+  assert.deepEqual([across.targetSeen, across.cover, across.lightBetween], [1, false, 1], 'both in the area, its light wall between them');
+  assert.equal(S.unitSight(models([[12, 22]]), tank(12, 27), pieces).lightBetween, 0, 'the same side of the wall');
+  // past the end of the wall some part of the attacker sees every part of the target without crossing it
+  assert.equal(S.unitSight(models([[12, 29.6]]), tank(18, 29.6), pieces).lightBetween, 0, 'round the end of the wall');
+  // INFANTRY within the area have cover whatever is between: nothing to check
+  const inf = S.unitSight(models([[12, 25]]), models([[18, 25]]), pieces);
+  assert.deepEqual([inf.cover, inf.coverWhy, inf.lightBetween], [true, 'in a terrain area', 0]);
+  // a model that is not fully visible already has cover: not counted either
+  assert.equal(S.unitSight(unit(5, 31), unit(22, 29.6, 1, ['VEHICLE']), PIECES).lightBetween, 0);
+  assert.equal(S.unitSight(unit(5, 5), unit(35, 5, 1, ['VEHICLE']), PIECES).lightBetween, 0, 'open ground');
+});
+
+test('13.11.01: gone to ground needs a dense feature BETWEEN the two models, wherever that feature stands', () => {
+  // "That model is not fully visible to the attacking model due to one or more intervening dense terrain features."
+  // (a) the target is in a ruin area whose dense wall is not in the way; the corner of a light wood hides a part
+  // of it from the attacker, 13.2" away: no dense feature intervenes - its detection range stays 15"
+  const a = [
+    { id: 'ruin', cls: 'area', cat: 'dense', poly: rect(20, 30, 30, 40) }, { id: 'wall', cls: 'feature', cat: 'dense', parent: 'ruin', poly: rect(28, 38, 29.5, 39.5) },
+    { id: 'wood', cls: 'area', cat: 'light', poly: rect(22, 19, 28, 23) }, { id: 'trees', cls: 'feature', cat: 'light', parent: 'wood', poly: rect(24, 20, 25, 21) },
+  ];
+  const tgt = [[27.5, 32]];
+  assert.deepEqual([S.unitSight(models([[27.7, 17.5]]), models(tgt, []), a).coverWhy], ['not fully visible'], 'a part of it is out of sight');
+  const va = S.unitSight(models([[27.7, 17.5]]), models(tgt), a);
+  assert.ok(va.nearest > 12 && va.nearest < 15, `${va.nearest.toFixed(1)}" away`);
+  assert.deepEqual([va.hiddenCapable, va.goneToGround, va.detect, va.hidden, va.quiet.targetSeen], [true, false, 15, false, 1]);
+  // wholly behind the wood: still no dense feature between them
+  const behindWood = S.unitSight(models([[25, 14]]), models([[25, 32]]), a);
+  assert.deepEqual([behindWood.targetSeen, behindWood.goneToGround, behindWood.detect], [0, false, 15]);
+  // (b) the target is in a light wood; a dense wall that stands in no area of its own hides a part of it from the
+  // attacker, 13.3" away: gone to ground, 12" - it is not seen while it holds its fire
+  const b = [
+    { id: 'wood', cls: 'area', cat: 'light', poly: rect(20, 30, 30, 40) }, { id: 'trees', cls: 'feature', cat: 'light', parent: 'wood', poly: rect(28, 38, 29, 39) },
+    { id: 'wall', cls: 'feature', cat: 'dense', parent: null, poly: rect(22, 24, 27.5, 24.4) },
+  ];
+  assert.deepEqual([S.unitSight(models([[26.8, 17.5]]), models(tgt, []), b).coverWhy], ['not fully visible']);
+  const vb = S.unitSight(models([[26.8, 17.5]]), models(tgt), b);
+  assert.ok(vb.nearest > 12 && vb.nearest < 15, `${vb.nearest.toFixed(1)}" away`);
+  assert.deepEqual([vb.targetSeen, vb.goneToGround, vb.detect, vb.hidden, vb.quiet.targetSeen], [1, true, 12, true, 0]);
+  // from where the wall is not in the way the same model is fully visible: 15"
+  const clear = S.unitSight(models([[29.5, 17.5]]), models(tgt), b);
+  assert.deepEqual([clear.goneToGround, clear.detect, clear.hidden, clear.quiet.targetSeen], [false, 15, false, 1]);
+  // model by model on the attacker's side: one model has the wall in the way, the other does not - the unit is not
+  // gone to ground as a whole, and only the second model sees it while it holds its fire
+  const two = S.unitSight(models([[26.8, 17.5], [29.5, 17.5]]), models(tgt), b);
+  assert.deepEqual([two.goneToGround, two.detect, two.hidden, two.quiet.seeingMask], [false, 15, false, [false, true]]);
+  // a dense wall of another area between (that area obscures as well): gone to ground
+  const c = [
+    { id: 'wood', cls: 'area', cat: 'light', poly: rect(20, 30, 30, 40) }, { id: 'trees', cls: 'feature', cat: 'light', parent: 'wood', poly: rect(28, 38, 29, 39) },
+    { id: 'ruin', cls: 'area', cat: 'dense', poly: rect(22, 18, 28, 22) }, { id: 'rw', cls: 'feature', cat: 'dense', parent: 'ruin', poly: rect(23, 19.8, 27, 20.2) },
+  ];
+  const vc = S.unitSight(models([[25, 14]]), models([[25, 32]]), c);
+  assert.deepEqual([vc.targetSeen, vc.goneToGround, vc.detect], [0, true, 12]);
 });

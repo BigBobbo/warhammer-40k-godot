@@ -246,3 +246,81 @@ test('chess clock: the pause is locked unless switched off; under 5 minutes a pl
   assert.equal(T.chessLocked(c), false);
   assert.equal(T.chessMayPause(T.chessRun(T.newClock(), 'A', 0) && { ...T.newClock(), lock: false }, 0), true);
 });
+
+test('a stratagem\'s RESTRICTIONS line is kept by the tracker (15.01): Insane Bravery once per battle, Rapid Ingress not in the first battle round', () => {
+  // 15.04 Insane Bravery: "RESTRICTIONS: You cannot use this stratagem more than once per battle."
+  const bravery = { name: 'INSANE BRAVERY', cp: 1, restrictions: 'You cannot use this stratagem more than once per battle.' };
+  // 15.07 Rapid Ingress: "RESTRICTIONS: You cannot use this stratagem during the first battle round."
+  const ingress = { name: 'RAPID INGRESS', cp: 1, restrictions: 'You cannot use this stratagem during the first battle round.' };
+  const g = game();
+  g.A.cp = 5; g.B.cp = 5;
+  assert.equal(T.stratBarred(g, 'A', bravery), '');
+  assert.equal(T.useStrat(g, 'A', bravery, 'A').ok, true);
+  assert.equal(T.stratUses(g, 'A', 'Insane Bravery'), 1, 'by name, whatever the case');
+  // a later battle round, another phase: still once per battle - and no CP is spent on the refused use
+  g.round = 3; g.phase = 'command';
+  const again = T.useStrat(g, 'A', bravery, 'A');
+  assert.equal(again.ok, false);
+  assert.match(again.why, /already used in this battle: once per battle$/);
+  assert.equal(g.A.cp, 4);
+  assert.equal(T.stratBarred(g, 'B', bravery), '', 'the other player has not used theirs');
+  // Rapid Ingress: not in battle round 1, from round 2 on it is
+  g.round = 1;
+  assert.match(T.useStrat(g, 'B', ingress, 'A').why, /cannot be used during the first battle round/);
+  assert.equal(g.B.cp, 5);
+  g.round = 2;
+  assert.equal(T.useStrat(g, 'B', ingress, 'A').ok, true);
+  // codex wordings: once (ever), once per battle round, a named pair of battle rounds
+  const once = { name: 'X', cp: 0, restrictions: 'You can only use this Stratagem once.' };
+  const perRound = { name: 'Y', cp: 0, restrictions: 'You can only use this Stratagem once per battle round.' };
+  const late = { name: 'Z', cp: 0, restrictions: 'You cannot use this Stratagem during the first or second battle rounds.' };
+  g.phase = 'movement';
+  assert.equal(T.useStrat(g, 'A', once, 'A').ok, true); assert.equal(T.useStrat(g, 'A', perRound, 'A').ok, true);
+  assert.match(T.stratBarred(g, 'A', late), /first or second battle rounds/);
+  g.round = 3; g.phase = 'shooting';
+  assert.notEqual(T.stratBarred(g, 'A', once), '');
+  assert.equal(T.stratBarred(g, 'A', perRound), '', 'a new battle round');
+  assert.equal(T.stratBarred(g, 'A', late), '');
+  // a limit per target, per turn or per phase is not a limit on the stratagem in the battle: left to the players
+  for (const text of ['You cannot use this stratagem on the same ADEPTUS CUSTODES CHARACTER model more than once per battle.', 'Each model can only be targeted with this Stratagem once per battle.',
+    'You cannot select the same unit as the target of this Stratagem more than once per battle round.', 'You can only use this Stratagem once per turn.', '']) {
+    const st = { name: 'W', cp: 0, restrictions: text };
+    g.phase = 'charge'; assert.equal(T.useStrat(g, 'A', st, 'A').ok, true);
+    g.phase = 'fight'; assert.equal(T.stratBarred(g, 'A', st), '', text);
+    g.strats = g.strats.filter(s => s.name !== 'W');
+  }
+});
+
+test('battle-shock as the tracker words it: a roll for a battle-shocked unit too, and it lasts until a roll is passed (08.03)', () => {
+  // 08.03: "one battle-shock roll (01.07) for each unit in their army that fulfils one or both of the following conditions:
+  // That unit is currently battle-shocked. That unit is at, or below, half-strength. If a unit was battle-shocked at the
+  // start of this step and its battle-shock roll during this step succeeds, it is no longer battle-shocked."
+  assert.match(T.BATTLE_SHOCK_STEP, /08\.03/);
+  assert.match(T.BATTLE_SHOCK_STEP, /battle-shocked or at or below half-strength/, 'both conditions (it named half strength only)');
+  assert.match(T.BATTLE_SHOCK_STEP_NOTE, /passes is no longer battle-shocked/);
+  assert.match(T.BATTLE_SHOCK_STEP_NOTE, /fails stays battle-shocked/);
+  // the ⚡ chip of the live table: not "until its next Command phase" (10th edition), and what "Turn done" does to the flag
+  assert.match(T.BATTLE_SHOCK_FLAG, /until it passes a battle-shock roll in its Command phase \(08\.03\)/);
+  assert.doesNotMatch(T.BATTLE_SHOCK_FLAG, /until its next Command phase/);
+  assert.match(T.BATTLE_SHOCK_FLAG, /tick it again if that roll fails/);
+});
+
+test('Heroic Intervention: the Coach says which of its two modes it names (15.11)', () => {
+  // "+1CP - Into the Fray: When making the charge roll, if the result is greater than 6 (after modifiers), change it to 6.
+  //  When selecting charge targets, you can select any enemy units that are within 6" of your unit and within the maximum distance."
+  assert.match(T.HEROIC_NOTE, /15\.11/);
+  assert.match(T.HEROIC_NOTE, /Leap to Defend: a charge at a unit that made a charge move/);
+  assert.match(T.HEROIC_NOTE, /Into the Fray \(\+1 CP: a charge at any enemy unit within 6", the charge roll counted as 6 at most\), is not named/);
+});
+
+test('the views use these sentences (the old wordings are gone from the Board and the Play tab)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = (n) => readFileSync(new URL(`../public/calc/${n}`, import.meta.url), 'utf8');
+  const board = src('boardview.mjs'), play = src('missionview.mjs');
+  assert.ok(board.includes('ctx.esc(BATTLE_SHOCK_FLAG)') && !board.includes('until its next Command phase'), 'the ⚡ chip of the live table');
+  assert.ok(play.includes('PT.BATTLE_SHOCK_STEP') && !play.includes('Battle-shock tests: units at or below half strength'), 'the Command-phase checklist');
+  assert.ok(board.includes('esc(HEROIC_NOTE)'), 'the Coach\'s "Not counted" list');
+  assert.ok(board.includes("stratUses(g, me, 'Insane Bravery')") && board.includes('Insane Bravery (1 CP) passes it, once per battle (15.04)'), 'the Coach offers Insane Bravery once per battle');
+  assert.ok(play.includes('PT.stratBarred(g, X, s)') && play.includes('<b>Restrictions:</b>'), 'Stratagems now: the Restrictions line, and Use is off when it bars the stratagem');
+  assert.ok(src('briefview.mjs').includes('<b>Restrictions:</b>'), 'the brief: what they can do in your turn');
+});

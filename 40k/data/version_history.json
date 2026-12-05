@@ -2,6 +2,22 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.180.0",
+      "date": "2026-12-05",
+      "summary": "Combat Calc: abilities, stat lines, weapons and stratagems as printed today, read rule by rule against the 11th-edition core rules",
+      "changes": [
+        "Datasheets use their printed 11th-edition data (Wahapedia export of 4 Dec 2026, 995 datasheets): ability texts, stat lines (e.g. Toughness on 109 model lines, Havocs W3), weapon profiles that a datasheet prints differently, keywords and Damaged thresholds. The footer and each army say so.",
+        "Stratagems are brought up to date (366 texts, 5 CP costs) and keep their RESTRICTIONS: Insane Bravery once per battle, Rapid Ingress not in the first battle round.",
+        "Detachment rules and enhancements are the printed texts; 9 detachments have their printed detachment points.",
+        "Rules are now read sentence by sentence: who a rule covers (the unit, the unit it leads, the leader alone, an aura, the models named), ranged or melee only, \"Or:\" and \"instead\" options (one at a time, never both), rules you choose or activate in play (they start off), and target conditions such as Toughness or keywords.",
+        "No more made-up mortal wounds: about 70 datasheets used to deal mortal wounds with every attack from a paraphrased ability; mortal-wound abilities now always start switched off.",
+        "Optional wargear only counts when your list has it; Stealth gives cover only if every model in the unit has it (24.33); Feel No Pain \"against mortal wounds\" or \"against Psychic Attacks\" is no longer a general Feel No Pain.",
+        "Core rules fixed: an engaged Monster or Vehicle that shoots has -1 to hit and cannot use Blast at the unit it is engaged with (10.06); damage reductions add up and \"when allocated\" ones do not cut Devastating Wounds (24.10); Precision picks one character (24.28); indirect fire needs a friendly unit that sees the target (10.07); a save modifier counts for invulnerable saves too (05.04); Rapid Fire with a dice value works; Deadly Demise D6+2 is no longer read as D6-2.",
+        "Line of sight and cover on the Board: mirrored terrain areas are separate, a model is fully visible if any part of the observer sees it, and range no longer gives cover.",
+        "Coach: Heroic Intervention bars only Vehicles, no Overwatch for TITANIC units, no stratagems for battle-shocked units, no Rapid Ingress for Aircraft, and charge odds always need the roll."
+      ]
+    },
+    {
       "version": "1.179.2",
       "date": "2026-12-04",
       "summary": "Combat Calc: the Coach says when its figure for a unit that has charged is off, and when it is right",

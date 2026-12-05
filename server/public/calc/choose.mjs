@@ -15,7 +15,8 @@
 //  24.07    [CLOSE-QUARTERS] (and [PISTOL], 24.27): outside close-quarters
 //           shooting, a model that is not a MONSTER / VEHICLE shoots either
 //           its [CLOSE-QUARTERS] weapons or its other ranged weapons.
-//  10.05    Assault shooting (after an advance): only [ASSAULT] weapons.
+//  10.05    Assault shooting (after an advance): only [ASSAULT] weapons - and
+//           still close-quarters weapons or the others, not both (24.07).
 //  10.06    Close-quarters shooting (engaged): models that are not MONSTER /
 //           VEHICLE shoot only [CLOSE-QUARTERS] weapons.
 //
@@ -86,7 +87,10 @@ export const CHOICE = {
   seed: 0xC401CE,
 };
 
-const mainSide = (problem) => (problem.shooting ?? 'normal') === 'normal';
+// 24.07: "When using another shooting type" than close-quarters shooting (10.06) - normal shooting and assault
+// shooting (10.05) alike - a model that is not a MONSTER / VEHICLE selects its [CLOSE-QUARTERS] weapons or its
+// other ranged weapons.
+const mainSide = (problem) => (problem.shooting ?? 'normal') !== 'cq';
 const isHaz = (r) => !!(r.w ?? r).kw?.hazardous;
 
 // ---------------------------------------------------------------------------
@@ -172,14 +176,16 @@ export function dominates(a, b) {
   if (Number(a.S) < Number(b.S) || Math.abs(Number(a.AP) || 0) < Math.abs(Number(b.AP) || 0)) return false;
   // abilities that help: a must have each one b has, at least as strong
   for (const k of ['lethal', 'dev', 'twin', 'lance', 'ignoresCover', 'heavy']) if (kb[k] && !ka[k]) return false;
-  for (const k of ['blast', 'cleave', 'rapidFire', 'melta']) if ((kb[k] || 0) > (ka[k] || 0)) return false;
+  for (const k of ['blast', 'cleave', 'melta']) if ((kb[k] || 0) > (ka[k] || 0)) return false;
+  if (!diceGE(ka.rapidFire || 0, kb.rapidFire || 0)) return false;     // [RAPID FIRE X]: X can be dice ("D3", "D6+3")
   if ((kb.sustained || 0) > 0) {
     const same = (ka.sustained || 0) === kb.sustained && !!ka.sustainedDice === !!kb.sustainedDice;
     const more = (ka.sustained || 0) >= kb.sustained && !ka.sustainedDice;   // a fixed value at least b's highest
     if (!same && !more) return false;
   }
+  const antiKey = (x) => (x.not ? `non:${[...x.not].map(k => String(k).toUpperCase()).sort().join('/')}` : String(x.keyword).toUpperCase());
   for (const an of kb.anti ?? []) {
-    if (!(ka.anti ?? []).some(x => String(x.keyword).toUpperCase() === String(an.keyword).toUpperCase() && x.threshold <= an.threshold)) return false;
+    if (!(ka.anti ?? []).some(x => antiKey(x) === antiKey(an) && x.threshold <= an.threshold)) return false;
   }
   // abilities that change more than the damage, or that cost something: the same on both
   for (const k of ['hazardous', 'psychic', 'precision', 'indirect', 'extraAttacks']) if (!!ka[k] !== !!kb[k]) return false;

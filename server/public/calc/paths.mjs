@@ -1,6 +1,9 @@
 // Moves around terrain. Core rules 13.06: every model moves through exposed and light terrain; through DENSE
-// terrain only INFANTRY, BEASTS, SWARM and MOBILE models do (and a unit that can FLY, 21.03). Any other model -
-// a VEHICLE, a MONSTER, bikes and cavalry - goes round a dense terrain feature more than 2" high.
+// terrain only INFANTRY, BEASTS, SWARM and MOBILE models do. Any other model - a VEHICLE, a MONSTER, bikes and
+// cavalry - goes round a dense terrain feature more than 2" high.
+// A unit that can FLY (21.03) crosses every category of terrain feature only by taking to the skies, declared
+// before the move: "Subtract 2" from the maximum distance" (not with Hover, 24.17). Here it is moved straight at its
+// full distance: the 2" are NOT taken off (not modelled; FLY_NOTE below is what the Board's help says of it).
 //
 // The turn cards measured a move as a straight line. For a unit that has to go round, this finds the shortest
 // way: a straight line where one is clear, else from corner to corner of the features in the way (a visibility
@@ -10,7 +13,13 @@
 const THROUGH = /^(INFANTRY|BEASTS?|SWARM|MOBILE|FLY)$/i;
 const extent = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
 
-/** Does this unit have to go round dense terrain? (keywords: the datasheet's; none known = it does not) */
+/**
+ * The Board's help on a unit that can FLY. 21.03: "the active player can declare that it will take to the skies. If
+ * it does, while resolving that move: Subtract 2" from the maximum distance. ... It can move horizontally and
+ * vertically through all categories of terrain feature." 24.17 Hover: "do not subtract 2" from the maximum distance".
+ */
+export const FLY_NOTE = 'A unit that can FLY is moved straight over dense terrain at its full move: unless it is Infantry, Beasts, Swarm or Mobile, it flies over a dense feature more than 2" high by taking to the skies, which takes 2" off that move (21.03; not with Hover, 24.17). The 2" are not taken off here: allow for them';
+/** Does this unit have to go round dense terrain? (keywords: the datasheet's; none known = it does not; a unit that can FLY: see FLY_NOTE) */
 export function goesRound(u) {
   const kw = u.keywords ?? [];
   return kw.length > 0 && !kw.some(k => THROUGH.test(String(k).trim()));

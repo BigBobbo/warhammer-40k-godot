@@ -1750,6 +1750,8 @@ try {
     st = await gs();
     check('the battle ends after the second turn of round 5: final score, no more turns', st.over && st.round === 5 && await tp2.isDisabled('#play-turn-done') && /Battle over/.test(await tp2.textContent('#play-turn-done')) && /Final 27 – 20 VP/.test((await tp2.textContent('#score-mini')).replace(/\s+/g, ' ')) && /Battle over\. Final score: A 27 – B 20/.test(await tp2.textContent('#play-turn')), JSON.stringify(st));
     await idle();
+    // (the last forecast may still be on its way when the battle ends: wait for the one made after it, up to 30 s)
+    await tp2.waitForFunction(() => { const m = window.__calc.mission(); return !m.busy && m.result?.pWinA === 1; }, null, { timeout: 30000 }).catch(() => {});
     const fin = await tp2.evaluate(() => { const r = window.__calc.mission().result; return { a: r.A.mean, b: r.B.mean, w: r.pWinA }; });
     check('after the battle the forecast is the final score', fin.a === 27 && fin.b === 20 && fin.w === 1, JSON.stringify(fin));
     await tp2.tap('#play-reset');
@@ -1797,17 +1799,17 @@ try {
     await dp.fill('textarea[data-side="B"]', ORK_LIST);
     await dp.tap('button[data-action="parse"][data-side="B"]');
     const txt = async (q) => (await dp.textContent(q)).replace(/\s+/g, ' ').trim();
-    check('Armies: each army says which rules data it uses and its date', /Rules data: Codex: Space Marines \(Wahapedia\), 21 Oct 2026 — all 12 datasheets\./.test(await txt('#data-A')) && /Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026 — all 6 datasheets\./.test(await txt('#data-B')), `${await txt('#data-A')} | ${await txt('#data-B')}`);
+    check('Armies: each army says which rules data it uses and its date', /Rules data: Codex: Space Marines \(Wahapedia\), 21 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\) — all 12 datasheets\./.test(await txt('#data-A')) && /Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\) — all 6 datasheets\./.test(await txt('#data-B')), `${await txt('#data-A')} | ${await txt('#data-B')}`);
     check('Armies: a real list from the official app costs what the data says, datasheet by datasheet', /✓ Points: all 12 datasheets cost what the rules data says\./.test(await txt('#points-A')), await txt('#points-A'));
     check('Armies: other points in the list than in the data are named with both numbers', /3 of 6 datasheets cost something else in your list than in the rules data — Warboss 70 \(data 100\), Meganobz 100 \(data 105 or 145\), Flash Gitz 80 \(data 110 or 150\)\./.test(await txt('#points-B')), await txt('#points-B'));
-    check('Armies: the footer names the dataset, the refresh and the newest date', /rules data: 40kdc 1\.4\.5 with codex datasheets and the points and weapon profiles of 1\.5\.1, newest 21 Oct 2026/.test(await txt('#data-footer')), await txt('#data-footer'));
+    check('Armies: the footer names the dataset, the refresh and the newest date', /rules data: 40kdc 1\.4\.5 with codex datasheets and the points and weapon profiles of 1\.5\.1, newest 21 Oct 2026/.test(await txt('#data-footer')) && /stat lines, abilities, weapon profiles, detachment rules and stratagems as printed: Wahapedia export of \d+ \w+ 2026, for 9\d\d datasheets/.test(await txt('#data-printed')), await txt('#data-footer'));
     check('Armies: the dataset credit and its link are shown (licence of the data)', /Powered by 40kdc-data/.test(await txt('#data-credit')) && (await dp.getAttribute('#data-credit a', 'href')) === 'https://40kdc.alpacasoft.dev');
     await intoView(dp.locator('#data-B'));
     await dp.screenshot({ path: join(SHOTS, 'calc_57_rules_data.png') });
     await dp.tap('button[data-action="view"][data-value="intel"]');
     await dp.tap('button[data-action="intel-side"][data-value="B"]');
     const stamps = await dp.$$eval('.intel-unit [data-stamp]', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
-    check('Intel: every unit shows the date of its datasheet; the ones with other points are flagged', stamps.length === 5 && stamps.every(t => /^Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026\./.test(t)) && stamps.filter(t => /pts in your list/.test(t)).length === 3
+    check('Intel: every unit shows the date of its datasheet; the ones with other points are flagged', stamps.length === 5 && stamps.every(t => /^Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\)\./.test(t)) && stamps.filter(t => /pts in your list/.test(t)).length === 3
       && stamps.some(t => /Warboss: 70 pts in your list, 100 in the data — check this datasheet/.test(t)), JSON.stringify(stamps));
     {
       // a faction without a codex import here: its points and weapon profiles are those of the newer
@@ -1816,8 +1818,8 @@ try {
       const TYR = (pts) => `Hive (500 points)\n\nTyranids\nInvasion Fleet\nIncursion (1000 points)\n\nHive Tyrant (195 points)\n\nTermagants (${pts} points)\n  • 10x Termagant\n`;
       await dp.fill('textarea[data-side="B"]', TYR(55));
       await dp.tap('button[data-action="parse"][data-side="B"]');
-      check('a faction without a codex import shows the newer release for points and weapons, and that its abilities are older',
-        /Rules data: 40kdc 1\.5\.1 points and weapon profiles, 14 Oct 2026 \(abilities: 40kdc 1\.4\.5, 20 Jun 2026\)/.test(await txt('#data-B')) && /✓ Points: all 2 datasheets cost what the rules data says/.test(await txt('#points-B')), await txt('#data-B'));
+      check('a faction without a codex import shows the newer release for its points, and that its stat lines, abilities and weapons are the printed ones',
+        /Rules data: 40kdc 1\.5\.1 points, 14 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\)/.test(await txt('#data-B')) && /✓ Points: all 2 datasheets cost what the rules data says/.test(await txt('#points-B')), await txt('#data-B'));
       await dp.fill('textarea[data-side="B"]', TYR(60));
       await dp.tap('button[data-action="parse"][data-side="B"]');
       check('the points check uses the refreshed points (Termagants: 55 for ten, 60 before the refresh)', /Termagants 60 \(data 55\)/.test(await txt('#points-B')), await txt('#points-B'));
@@ -2379,9 +2381,13 @@ try {
     check('"By phase" shows YOUR army first', /A · Space Wolves/.test(await txt('.seg button.on[data-action="intel-side"]')) && /Space Wolves, phase by phase/.test(await txt('#phase-sheet .title')), await txt('#phase-sheet .title'));
     const strip = await pp.$$eval('#phase-strip .chip', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
     check('a chip per phase with the number of rules', strip.length === 9 && /^All 52$/.test(strip[0]) && /^Command 6$/.test(strip[2]) && /^Fight 16$/.test(strip[6]) && /^Opp\. turn 17$/.test(strip[7]), strip.join(' | '));
-    // once per battle: the three doctrines, and the extra Assault doctrine of Assault Mastery
+    // once per battle: the three doctrines and the extra Assault doctrine of Assault Mastery; then what the printed
+    // datasheets and stratagems limit to once per battle - the Terminators' Teleport Homer ("(Once per battle, per
+    // unit)" beside its name), Insane Bravery (15.04 RESTRICTIONS) and New Orders
     const ticks = await pp.$$eval('#once-card .chip.tick', els => els.map(e => e.textContent.trim()));
-    check('once per battle: each combat doctrine, plus the additional Assault doctrine from Assault Mastery', ticks.join('|') === 'Assault doctrine|Assault doctrine (Assault Mastery)|Devastator doctrine|Tactical doctrine' && /4 of 4/.test(await txt('#once-left')), ticks.join('|'));
+    check('once per battle: each combat doctrine, plus the additional Assault doctrine from Assault Mastery', ticks.slice(0, 4).join('|') === 'Assault doctrine|Assault doctrine (Assault Mastery)|Devastator doctrine|Tactical doctrine' && /7 of 7/.test(await txt('#once-left')), ticks.join('|'));
+    check('once per battle: a printed limit beside an ability\'s name and a stratagem\'s RESTRICTIONS are listed too (Teleport Homer, Insane Bravery, New Orders)',
+      ticks.length === 7 && ticks[4] === 'Terminator Assault Squad' && /Teleport Homer/.test(await txt('#once-card')) && /INSANE BRAVERY/.test(await txt('#once-card')) && /NEW ORDERS/.test(await txt('#once-card')), `${ticks.join('|')} :: ${(await txt('#once-card')).slice(0, 300)}`);
     // one phase at a time
     await pp.tap('#phase-strip button[data-value="fight"]');
     await pp.waitForFunction(() => document.querySelectorAll('.phase-card').length === 1);
@@ -2399,18 +2405,18 @@ try {
     await pp.waitForSelector('.phase-card[data-phase="command"]');
     check('Command phase: the army rule first, with its ticks in place', (await pp.$$eval('.phase-card[data-phase="command"] > .sheet-entry > b', els => els.map(e => e.textContent.trim())))[0] === 'Combat Doctrines' && (await pp.locator('.phase-card[data-phase="command"] .sheet-entry[data-entry="army:combat-doctrines"] .chip.tick').count()) === 4 && /ASSAULT DOCTRINE: When this unit/.test(await txt('.sheet-entry[data-entry="army:combat-doctrines"] .ruletext')));
     await pp.locator('.phase-card[data-phase="command"] .chip.tick', { hasText: 'Devastator doctrine' }).tap();
-    await pp.waitForFunction(() => /3 of 4/.test(document.querySelector('#once-left')?.textContent ?? ''));
+    await pp.waitForFunction(() => /6 of 7/.test(document.querySelector('#once-left')?.textContent ?? ''));
     const pressed = await pp.$$eval('#once-card .chip.tick', els => els.map(e => e.getAttribute('aria-pressed')));
-    check('a tick marks the doctrine as used, in the list at the top too', pressed.join() === 'false,false,true,false' && (await pp.locator('#once-reset').count()) === 1, pressed.join());
+    check('a tick marks the doctrine as used, in the list at the top too', pressed.join() === 'false,false,true,false,false,false,false' && (await pp.locator('#once-reset').count()) === 1, pressed.join());
     await pp.evaluate(() => window.scrollTo(0, 0));
     await pp.screenshot({ path: join(SHOTS, 'calc_72_phase_once.png') });
     await pp.reload();
     await pp.waitForSelector('#phase-sheet');
-    check('after a reload: still "By phase", the Command phase, and the tick', /3 of 4/.test(await txt('#once-left')) && (await pp.locator('.phase-card').count()) === 1 && (await pp.getAttribute('.phase-card', 'data-phase')) === 'command');
+    check('after a reload: still "By phase", the Command phase, and the tick', /6 of 7/.test(await txt('#once-left')) && (await pp.locator('.phase-card').count()) === 1 && (await pp.getAttribute('.phase-card', 'data-phase')) === 'command');
     // the opponent's army: Waaagh! once per battle
     await pp.tap('button[data-action="intel-side"][data-value="B"]');
     await pp.waitForFunction(() => /Orks, phase by phase/.test(document.querySelector('#phase-sheet .title')?.textContent ?? ''));
-    check('the enemy army by phase: Waaagh! is once per battle', /Waaagh!/.test(await txt('#once-card')) && /1 of 1/.test(await txt('#once-left')), await txt('#once-card'));
+    check('the enemy army by phase: Waaagh! is once per battle (and the Ammo Runts, as printed)', /Waaagh!/.test(await txt('#once-card')) && /Ammo Runt/.test(await txt('#once-card')) && /(\d+) of \1\b/.test(await txt('#once-left')), `${await txt('#once-left')} :: ${(await txt('#once-card')).slice(0, 240)}`);
     await pp.tap('#phase-strip button[data-value="enemy"]');
     await pp.waitForSelector('.phase-card[data-phase="enemy"]');
     const def = await pp.$$eval('.phase-card[data-phase="enemy"] > .sheet-entry > b', els => els.map(e => e.textContent.trim()));
@@ -2442,7 +2448,7 @@ try {
     await pp.tap('#play-reset');
     await pp.tap('button[data-action="view"][data-value="intel"]');
     await pp.waitForSelector('#phase-sheet');
-    check('a new game clears the once-per-battle ticks', /4 of 4/.test(await txt('#once-left')) && (await pp.locator('#once-reset').count()) === 0, await txt('#once-left'));
+    check('a new game clears the once-per-battle ticks', /7 of 7/.test(await txt('#once-left')) && (await pp.locator('#once-reset').count()) === 0, await txt('#once-left'));
     // table mode keeps the sheet (rules reference), all phases
     await pp.tap('#phase-strip button[data-value="all"]');
     await pp.waitForFunction(() => document.querySelectorAll('.phase-card').length === 8);
@@ -5661,7 +5667,7 @@ Aggressor Squad (95 points)
     const tok = (tk) => cp.evaluate((k) => { const t = window.__calc.board().tokens.find(x => x.tk === k); return t ? { x: t.x, y: t.y } : null; }, tk);
     const planned = (extra = '') => cp.waitForSelector(`#board-coach[data-state="ready"]${extra}`, { timeout: 120000 });
     const near = (a, b, eps = 0.05) => Math.abs(a - b) <= eps;
-    // (1.177.0) where the plan in hand ends its moves: the gap of every mover to their units (09.03: more than engagement
+    // (1.177.0) where the plan in hand ends its moves: the gap of every mover to their units (09.05, 09.06: more than engagement
     // range), and the units of mine a mover would end on (bases as circles, as the planner has them)
     const planEnds = () => cp.evaluate(async () => {
       const N = await import('/calc/nextturn.mjs');
@@ -6079,7 +6085,7 @@ Aggressor Squad (95 points)
         {
           // (1.177.0) round 2, the armies close: every move ends clear of their units, and the units of mine apart
           const ends8 = await planEnds();
-          check('round 2 (the armies have closed): no move of the plan ends within engagement range of a unit of theirs (09.03), charges included (their move part); units of mine are set apart where there is room',
+          check('round 2 (the armies have closed): no move of the plan ends within engagement range of a unit of theirs (09.05, 09.06), charges included (their move part); units of mine are set apart where there is room',
             ends8.movers >= 2 && ends8.near.length === 0 && ends8.minGap > ends8.engagement && ends8.told && ends8.stacked.length <= ends8.stackedLoose.length, JSON.stringify(ends8));
           {
             // (1.178.0) a charge made for what it stops: the Charge row says whom it ties up and what that saves
@@ -6166,6 +6172,73 @@ Aggressor Squad (95 points)
     await intoView(pp.locator('#board-coach'));
     await pp.screenshot({ path: join(SHOTS, 'calc_174_coach_phone.png') });
     await pctx.close();
+  }
+
+  // --- the rules as printed (1.180): ability texts and their conditions, close-quarters shooting (10.06), no core
+  // ability among the attack rules, a defence against ranged attacks in the Shooting phase only
+  if (sec(40)) {
+    const rctx = await browser.newContext({ ...devices['Pixel 7'] });
+    const rp = await rctx.newPage();
+    rp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`printed rules: ${m.text()}`); });
+    rp.on('pageerror', e => consoleErrors.push(`printed rules: ${e}`));
+    await rp.goto(`${BASE}/calc/`);
+    await rp.waitForSelector('textarea[data-side="A"]');
+    const KANZ = 'Kanz (500 points)\n\nOrks\nWar Horde (1 Detachment Point)\nTake and Hold\nIncursion (1000 points)\n\nOTHER DATASHEETS\n\nKilla Kans (125 points)\n  • 3x Killa Kan\n    • 3x Kan klaw\n      3x Big shoota\n\nBattlewagon (160 points)\n  • 1x Big shoota\n    1x Deff rolla\n    1x Kannon\n';
+    await rp.fill('textarea[data-side="A"]', KANZ); await rp.tap('button[data-action="parse"][data-side="A"]');
+    await rp.fill('textarea[data-side="B"]', ORK_LIST); await rp.tap('button[data-action="parse"][data-side="B"]');
+    const rtxt = (sel) => rp.$eval(sel, e => e.textContent.replace(/\s+/g, ' ').trim());
+    check('the footer says which datasheets are read as printed, and from when', /as printed: Wahapedia export of \d+ \w+ 2026, for 9\d\d datasheets/.test(await rtxt('#data-printed')), await rtxt('#data-printed'));
+    await rp.tap('button[data-action="view"][data-value="attack"]');
+    const done = () => rp.waitForFunction(() => { const s = window.__calc?.state; return s && !s.busy && s.result; }, null, { timeout: 30000 });
+    const target = async (re) => { const v = await rp.$eval('select[data-input="target"]', (sel, src) => [...sel.options].find(o => new RegExp(src).test(o.textContent))?.value, re.source); await rp.selectOption('select[data-input="target"]', v); };
+    const add = async (name) => { await rp.tap('button[data-action="open-add"]'); await rp.tap(`.pick:has-text("${name}")`); await done(); };
+    const card = () => rp.locator('[data-attacker]').last();
+    const spt = () => card().locator('button[data-action="arule"]', { hasText: 'Spiteful Power Trip' });
+    // the ability as printed, and its condition read from the target's Toughness
+    await target(/Boyz/);
+    await add('Killa Kans');
+    check('an ability is shown with its printed text (Spiteful Power Trip)', (await spt().getAttribute('title')) === 'This unit’s attacks that target a unit that has no models with a T of 7+ have +1 to hit rolls.', await spt().getAttribute('title'));
+    check('"no models with a T of 7+": on against Boyz (T5)', (await spt().getAttribute('aria-pressed')) === 'true');
+    const wBoyz = await rp.evaluate(() => window.__calc.state.result.steps.hits);
+    check('no core ability among the attack rules (Deadly Demise has its own place in the turn chain)', (await card().locator('button[data-action="arule"]', { hasText: 'Deadly Demise' }).count()) === 0);
+    await intoView(card());
+    await rp.screenshot({ path: join(SHOTS, 'calc_180_printed_rule_on.png') });
+    await target(/Battlewagon/); await done();
+    check('... and off against a Battlewagon (T10), with the reason on the chip', (await spt().getAttribute('aria-pressed')) === 'false' && /target T below 7/.test(await spt().textContent()), await spt().textContent());
+    await intoView(card());
+    await rp.screenshot({ path: join(SHOTS, 'calc_180_printed_rule_off.png') });
+    check('the hits against Boyz had the +1 (3 big shootas, BS5+ with +1: more than 3 hits of 9 shots on average)', wBoyz > 3.5, String(wBoyz));
+    // a defence "against ranged attacks": the target's Mobile Fortress counts in the Shooting phase, not in the Fight phase
+    const mf = () => rp.locator('button[data-action="rule"]', { hasText: 'Mobile Fortress' });
+    check('the target’s printed defence is on in the Shooting phase (Mobile Fortress: ranged attacks have -1 D)', (await mf().getAttribute('aria-pressed')) === 'true' && !/\bdim\b/.test(await mf().getAttribute('class')) && (await mf().getAttribute('title')) === 'Ranged attacks that target this unit have -1 D.', `${await mf().getAttribute('class')} | ${await mf().getAttribute('title')}`);
+    await rp.tap('button[data-action="phase"][data-value="fight"]');
+    await rp.waitForFunction(() => window.__calc?.state?.phase === 'fight');
+    await target(/Battlewagon/);     // (each phase keeps its own target)
+    await rp.waitForSelector('button[data-action="rule"]');
+    check('... and greyed out in the Fight phase', /\bdim\b/.test(await mf().getAttribute('class')), await mf().getAttribute('class'));
+    await rp.tap('button[data-action="phase"][data-value="shooting"]');
+    await rp.waitForFunction(() => window.__calc?.state?.phase === 'shooting');
+    // close-quarters shooting by a VEHICLE (10.06)
+    await target(/Meganobz/);
+    await card().locator('button[data-action="remove"]').tap();        // the Killa Kans leave: the Battlewagon shoots alone
+    await rp.waitForFunction(() => document.querySelectorAll('[data-attacker]').length === 0);
+    await add('Battlewagon');
+    await card().locator('button[data-action="shooting-type"][data-value="cq"]').tap(); await done();
+    const cqRow = card().locator('[data-cq-target]');
+    check('an engaged VEHICLE that shoots: the rule (10.06) and the choice of target are shown', (await cqRow.count()) === 1 && /10\.06/.test(await cqRow.textContent()) && /−1 to hit/.test(await cqRow.textContent()), (await cqRow.count()) ? await cqRow.textContent() : 'no row');
+    const blocked = () => card().locator('.weapon[data-row]').evaluateAll(els => els.map(e => `${e.querySelector('.wname').textContent.trim()}: ${e.querySelector('.tag.warn')?.textContent.trim() ?? 'shoots'}`));
+    const own = await blocked();
+    check('at the unit it is engaged with: its Blast weapon is out', own.some(t => /Frag.*Blast weapons cannot target a unit this unit is engaged with/.test(t)), own.join(' | '));
+    const own106 = await rp.evaluate(() => { const st = window.__calc.state.result.steps; return st.hits / st.attacks; });
+    check('its other weapons hit on 6s there: BS5+ with -1 to hit (10.06)', Math.abs(own106 - 1 / 6) < 0.03, String(own106));
+    await intoView(cqRow);
+    await rp.screenshot({ path: join(SHOTS, 'calc_180_cq_target.png') });
+    await cqRow.locator('button[data-action="cq-target"][data-value="other"]').tap(); await done();
+    const oth = await blocked();
+    check('at another unit: every weapon may shoot, all at -1 to hit', oth.every(t => !/Blast weapons cannot/.test(t)), oth.join(' | '));
+    const oth106 = await rp.evaluate(() => { const st = window.__calc.state.result.steps; return st.hits / st.attacks; });
+    check('... and at another unit too (no close-quarters weapon is spared)', Math.abs(oth106 - 1 / 6) < 0.03, String(oth106));
+    await rctx.close();
   }
 
   if (secTimes.length) secTimes.at(-1).t1 ??= Date.now();

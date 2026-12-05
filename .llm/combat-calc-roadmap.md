@@ -755,3 +755,32 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
 - After 1.179.2, the mix itself: `hedge` 0.75 instead of 0.5 (the calibration had it a little closer over all
   units: 22.5% said, 24.3% lost) wins the same against berserk (62.2% +-3.9 of 600; 0.5: 62.3%) and 48.0% +-4.0
   of 600 against the plan as shipped (margin -1.0 VP +-2.7). No gain: 0.5 stays.
+- 1.180.0, the rules audit (Dec 2026): the calc's rules were checked against the 11e core rules, the rules appendix,
+  GW's Universal Rules Updates and faction packs (nothing newer than 14 Oct 2026 on GW's site) and Wahapedia's export
+  of 4 Dec 2026. What changed and where:
+  - Printed data: `tools/gen-calc-abilities.mjs` (npm run gen:calc-abilities; `--snapshot <csvdir>` refreshes the
+    snapshots in tools/data) writes `public/calc/abilities-11e.mjs`: per datasheet its printed core and datasheet /
+    wargear abilities, stat lines, keywords, Damaged, CHARACTER models, weapon profiles that differ; per detachment its
+    rules, enhancement texts, detachment points; army rules. `adapter.applyPrintedStatlines()` puts the stat lines,
+    keywords, Damaged and detachment points on the records at load; `abilityRecords()` and `weaponProfiles()` read the
+    rest. 995 of 1,111 datasheets are in the export (the 116 others: Combat Patrol, superseded pre-codex records).
+  - Stratagems: `tools/gen-calc-stratagems.mjs` now prefers today's export (text, CP, turn, phase) and keeps the
+    RESTRICTIONS (its section pattern used to lose them all). The game import still gives the ids.
+  - rules.mjs reads a text a clause at a time (`clausesOf`: sentences, bullets with their lead-in, paragraphs, "X units
+    only.", "Or:"). Defence: who a rule covers (self / led / aura / army / characters, one model), ranged or melee only,
+    Feel No Pain qualifiers. Attack: subject and scope (unit / model / named weapon), "Or:" and "instead" options,
+    "select one of the following" lists, activation (sticky within a paragraph; a list to choose from: to the end),
+    target Toughness, leaders attached (`ctx.leaders`), auras for the units named. Mortal-wound sources never start on.
+    Keep regexes linear: a nested-optional word run hung on one text (test "the parser stays fast").
+  - Engine / Board / Coach fixes from the audit: 10.06, 24.10 with damage reductions, 24.28 one character, 10.07, 05.04,
+    Rapid Fire dice, 24.33, Deadly Demise values, line of sight (13.10 mirrored areas, 06.01 fully visible, range),
+    Heroic Intervention, Overwatch / TITANIC, battle-shocked units and stratagems, Rapid Ingress / AIRCRAFT, charge odds.
+  - Not done yet (from the audit, all verified as real but not reached): about 30 Board / mission / battle-shock /
+    engine / Coach findings (lists in the session's audit notes: battle-shock ends in the Command phase roll, not at the
+    turn's start; Fly over dense terrain costs 2"; mission forecasts for Gather Intel / Smoke and Mirrors / Death Trap;
+    Lone Operative on the Board's sight card; Fall Back memory in the Coach; Insane Bravery once per battle in the play
+    tracker; the Overwatch figure as snap shooting); 19 point values (and 16 Assigned Agent ones) that differ from the
+    export; a second review of the readings covered 11 of 38 chunks.
+  - Next idea from the user (not started): staging moves - the Coach should be able to hold units back at a staging
+    point (behind cover, just out of their charge reach, not always the full move) so that several units charge in
+    the same turn, instead of sending them in one at a time.

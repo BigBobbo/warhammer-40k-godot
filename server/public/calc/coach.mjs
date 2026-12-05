@@ -22,7 +22,7 @@
 // charged, fought) leave out what is over, so the rest of the turn is planned again from the table as the dice left it.
 // Pure module (no DOM), unit-tested (tests/calc-coach.test.mjs); the arena plays it against the old advice.
 
-import { turnThreats, killPlan, killChance, objectiveSwing, objectiveGap, engagedWith, moveCandidates, safeSpot, reachFacts, unitGap, ENGAGEMENT, OVERWATCH_RANGE, HEROIC_RANGE, SNAP_SHARE, EXPLOSIVES_RANGE, explosivesAtLeast } from './nextturn.mjs';
+import { turnThreats, killPlan, killChance, objectiveSwing, objectiveGap, engagedWith, moveCandidates, safeSpot, reachFacts, unitGap, ENGAGEMENT, OVERWATCH_RANGE, HEROIC_RANGE, snapShare, overwatchMay, ingressMay, CLOSE_QUARTERS_SHARE, EXPLOSIVES_RANGE, explosivesAtLeast } from './nextturn.mjs';
 import { towards, wayTo } from './playout.mjs';
 import { route, along, goesRound } from './paths.mjs';
 import { threatTo, unitSight } from './sight.mjs';
@@ -53,7 +53,7 @@ export const COACH = {
   wear: 0.6,          // a unit's risk: this share is the wounds it is expected to lose, the rest the chance it is destroyed
   counter: 0.5,       // what a unit of mine does to a unit of theirs that comes into combat with it, as a share of the same damage done in my own turn
   removal: 0.9,       // how much of a unit of theirs my attacks remove counts against what it does in their turn
-  lock: 0.8,          // how much of a unit of theirs is out of their turn once I am in combat with it (it fights me, or Falls Back and does not shoot or charge)
+  lock: 0.8,          // how much of a unit of theirs is out of their turn once I am in combat with it (it fights me, or Falls Back and does not shoot or charge; the guns of a MONSTER / VEHICLE are not: 10.06)
   progress: 0.5,      // the share of a flip counted for OC that does not yet flip the objective
   deny5: 0.5,         // their round-5 Command part is scored at the end of their turn: my denial counts this much
   stageLive: 1,       // a move towards an objective for a later turn counts by the share of the unit still there after their turn
@@ -66,7 +66,7 @@ export const COACH = {
   hedge: 0.5,         // their turn is theirs to play: this share of a unit's risk is their attacks spread (each unit of theirs on one of the units it reaches, the likelier the more it gets there), the rest their focused reply
   keepAlive: 1,       // 1: an objective is kept by the OC still alive after their turn (the biggest unit there alive or not, the rest by what is left of them); 0: by all my OC there, less for the biggest unit's risk
   fightOrder: 1,      // 1: my fights are put in the order to fight them (fightOrder: where striking first saves most); 0: no order is given
-  legal: 1,           // 1: no move ends within engagement range of their models (09.03) - beside them or short of them; 0: where the line ends
+  legal: 1,           // 1: no move ends within engagement range of their models (09.05, 09.06; 03.04) - beside them or short of them; 0: where the line ends
   apart: 1,           // 1: units of mine do not end their moves on each other (the later one ends beside the earlier); 0: they may
   shortMin: 0.6,      // a unit with no room beside the others stops short on its way only when that is still this share of its move
 };
@@ -259,7 +259,8 @@ export function coachContext(c, params = {}) {
  * c: as coachContext, plus
  *   phase: 'command' | 'movement' (default: the whole turn is still to come) | 'shooting' (nothing moves any more) |
  *          'charge' (nothing shoots either) | 'fight' (only the fights are left);
- *   done: { moved: { [unitKey]: inches it has moved this turn }, shot: { [unitKey]: true }, charged: {...}, fought: {...} }.
+ *   done: { moved: { [unitKey]: inches it has moved this turn }, shot: { [unitKey]: true }, charged: {...}, fought: {...},
+ *           fellBack: { [unitKey]: true } (it began this turn engaged and has moved: 09.07, it does not shoot or charge) }.
  * -> { moves: [{ unit, name, kind: 'hold' | 'take' | 'advance' | 'charge' | 'shoot' | 'stay' | 'fight', label, x, y, dist, obj, target,
  *               adv, chargeP, need (2D6 the charge needs), mx, my (where the move part of a charge ends), fallback, fixed (it does not move
  *               any more this turn), holds: [objectiveId], risk (the share of it they are expected to remove in their turn),
@@ -303,7 +304,7 @@ export function coachPlan(c, params = {}) {
     }
     return { len };
   };
-  // (09.03) no move ends within engagement range of their models.
+  // (09.05, 09.06: after a normal or advance move the unit must be unengaged; 03.04: engagement range 2") no move ends within engagement range of their models.
   const clearAt = (u, x, y) => theirs.every(t => unitGap({ ...u, x, y }, t) > ENGAGEMENT + 0.05);
   // A move made to be somewhere (ok: in range of an objective) that would end within it: the nearest place that is clear of
   // them, is still there, and is within what the unit can move (most). -> { x, y, dist } | null (no such place)
@@ -392,10 +393,13 @@ export function coachPlan(c, params = {}) {
     // (a unit that went further than its Move made an Advance, 10.05: no charge, only ASSAULT weapons shoot)
     const advanced = was != null && was > M0 + 0.05;
     const canMove = moving && was == null, M = canMove ? M0 : 0;
-    const canShoot = (moving || ph === 'shooting') && !done.shot?.[u.key] && !(advanced && !(u.assaultRanges?.length));
-    const canCharge = ph !== 'fight' && !done.charged?.[u.key] && !advanced;
+    // (09.07 "After moving: ... until the end of the turn ... your unit is not eligible to shoot, declare a charge or start
+    // an action") done.fellBack: the units that began this turn engaged and have moved since
+    const fell = was != null && !!done.fellBack?.[u.key];
+    const canShoot = (moving || ph === 'shooting') && !done.shot?.[u.key] && !(advanced && !(u.assaultRanges?.length)) && !fell;
+    const canCharge = ph !== 'fight' && !done.charged?.[u.key] && !advanced && !fell;
     const canFight = !done.fought?.[u.key];
-    can.set(u.key, { canMove, canShoot, canCharge, canFight, advanced, was: was ?? 0 });
+    can.set(u.key, { canMove, canShoot, canCharge, canFight, advanced, fell, was: was ?? 0 });
     const add = (o) => { o.objs = (o.objs ?? onObjs(u, o.ex ?? o.x, o.ey ?? o.y).map(q => q.id)); list.push(o); };
     const shots = (x, y, dist) => (canShoot ? shotsFrom(u, x, y, dist + (was ?? 0)) : []);
     const meleeOn = (t, p, first) => {
@@ -418,7 +422,7 @@ export function coachPlan(c, params = {}) {
       options.set(u.key, list); continue;
     }
     const here = shots(u.x, u.y, 0);
-    add({ id: 'stay', kind: 'stay', x: u.x, y: u.y, dist: 0, shots: here, threat: at1(u, u.x, u.y), why: [] });
+    add({ id: 'stay', kind: 'stay', x: u.x, y: u.y, dist: 0, shots: here, threat: at1(u, u.x, u.y), why: fell ? ['Fell Back this turn: no shooting or charge (09.07)'] : [] });
     const onObj = (o) => (px, py) => objectiveGap({ ...u, x: px, y: py }, o, pieces) <= 0;
     if (canMove) for (const cd0 of cands0) {
       if (cd0.unit !== u.key || cd0.kind !== 'obj') continue;
@@ -464,7 +468,7 @@ export function coachPlan(c, params = {}) {
       for (const v of vars) {
         // where the move ends, and the roll it needs from there: the way may bend round terrain, so the unit can end
         // further from its target than a straight move would leave it
-        // (09.03: the move ends clear of every unit of theirs, the one it charges and any other on the way - shorter until it is)
+        // (09.05: the move ends clear of every unit of theirs, the one it charges and any other on the way - shorter until it is)
         const mv = stepTo(u, t.x, t.y, v.far);
         const at = mv.dist > 0.05 ? threatTo({ ...u, x: mv.x, y: mv.y }, t, { move: 0, ranges: [], melee: true }) : th0;
         const cp = at.charge ?? 0;
@@ -569,7 +573,18 @@ export function coachPlan(c, params = {}) {
       if (o.kind === 'charge' && k !== noLock) lock.set(o.target, 1 - (1 - (lock.get(o.target) ?? 0)) * (1 - P.lock * (o.p ?? 0)));
       for (const tk of o.locks ?? []) lock.set(tk, Math.max(lock.get(tk) ?? 0, P.lock));
     }
-    const free = (o, b) => ((o.kind === 'charge' && o.target === b.key) ? 1 : (rem.get(b.key) ?? 1) * (o.locks?.includes(b.key) ? 1 : 1 - (lock.get(b.key) ?? 0)));
+    // (10.06) an engaged MONSTER / VEHICLE still shoots my other units, at -1 to hit (nextturn.CLOSE_QUARTERS_SHARE of its
+    // shooting, as turnThreats counts it): the tie takes its charge away (11.02: an engaged unit does not declare one), not
+    // its guns. lk / P.lock is the chance it is in combat; the shooting share of what it does to this unit is b.sp of b.part.
+    const free = (o, b) => {
+      if (o.kind === 'charge' && o.target === b.key) return 1;
+      const r = rem.get(b.key) ?? 1, lk = o.locks?.includes(b.key) ? 0 : lock.get(b.key) ?? 0;
+      if (!(lk > 0)) return r;
+      const sMu = b.sp?.mu ?? 0, mu = b.part?.mu ?? 0;
+      if (!(sMu > 0) || !(mu > 0) || !isVM(byT.get(b.key) ?? {})) return r * (1 - lk);
+      const ss = Math.min(1, sMu / mu);
+      return r * (1 - lk * (1 - ss) - (lk / P.lock) * (1 - CLOSE_QUARTERS_SHARE) * ss);
+    };
     // their turn as they would play it: the targets worth most to them first, with what it takes (focusPlan)
     const rows = [];
     for (const [k, o] of chosen) {
@@ -891,7 +906,9 @@ export function coachPlan(c, params = {}) {
       // (a charge that does not kill is made for what it stops: said first)
       const tied = tie.get(u.key);
       if (tied) {
-        const line = `it ties ${byT.get(o.melee.t)?.name ?? 'them'} up (in combat it does not shoot or charge your others, 09.07): ${tied.map(x => `about ${Math.round(x.now * 100)}% of ${x.name} lost in their turn, not ${Math.round(x.was * 100)}%`).join('; ')}${(o.p ?? 1) < 0.995 ? ' (the charge roll counted)' : ''}`;
+        // (10.06: an engaged MONSTER / VEHICLE keeps shooting, at -1 to hit; 11.02: engaged, it declares no charge)
+        const how = isVM(byT.get(o.melee.t) ?? {}) ? 'in combat it does not charge your others, 11.02; a MONSTER / VEHICLE still shoots them, at -1 to hit: 10.06' : 'in combat it does not shoot or charge your others, 09.07';
+        const line = `it ties ${byT.get(o.melee.t)?.name ?? 'them'} up (${how}): ${tied.map(x => `about ${Math.round(x.now * 100)}% of ${x.name} lost in their turn, not ${Math.round(x.was * 100)}%`).join('; ')}${(o.p ?? 1) < 0.995 ? ' (the charge roll counted)' : ''}`;
         if ((j?.pk ?? d1.pk) < 0.25) why.unshift(line); else why.push(line);
       }
     }
@@ -942,13 +959,14 @@ export function coachPlan(c, params = {}) {
   if (cpFor(1) && moving) {
     // (15.08 / 15.09) Fire Overwatch, at the end of my Movement phase: one unengaged unit of theirs snap-shoots a unit of
     // mine it can see within 24" (hits on unmodified 6s only) - the unit of mine it costs most
+    // (15.08 "One friendly unengaged unit (excluding TITANIC units)"; 01.07: nor a battle-shocked unit - overwatchMay)
     const at = mine.map(endOf).filter(u => !engagedWith(u, theirs).length);
-    const guns = theirs.filter(t => (t.ranges ?? []).length && !engagedWith(t, mine.map(endOf)).length).map(t => ({ ...t, move: 0, moveLeft: 0, shootMove: 0, noCharge: true }));
+    const guns = theirs.filter(t => (t.ranges ?? []).length && overwatchMay(t) && !engagedWith(t, mine.map(endOf)).length).map(t => ({ ...t, move: 0, moveLeft: 0, shootMove: 0, noCharge: true }));
     let top = null;
     if (at.length && guns.length) for (const row of turnThreats(at, guns, pair, { pieces })) {
       const u = unitOf.get(row.key), au = at.find(q => q.key === row.key);
       for (const b of row.by) {
-        const t = byT.get(b.key), mu = (b.sp?.mu ?? 0) * SNAP_SHARE;
+        const t = byT.get(b.key), mu = (b.sp?.mu ?? 0) * snapShare(pair?.[b.key]?.[row.key]);
         if (!b.shoot?.now || !(mu >= 0.3) || !t || unitGap(au, t) > OVERWATCH_RANGE) continue;
         const v = Math.min(1, mu / Math.max(0.5, row.wounds)) * lossOf.get(u.key);
         if (!top || v > top.v) top = { u, t, mu, W: row.wounds, v, moved: (chosen.get(u.key).moveDist ?? chosen.get(u.key).dist ?? 0) > 0.05 };
@@ -956,14 +974,17 @@ export function coachPlan(c, params = {}) {
     }
     if (top) answers.push({ kind: 'overwatch', when: 'movement', cp: 1, unit: top.u.key, by: top.t.key, mu: top.mu, wounds: top.W,
       text: `Fire Overwatch (1 CP): ${short(top.t.name)} snap-shoots ${short(top.u.name)}${top.moved ? ' where its move ends' : ''} (hits on 6s only: about ${top.mu.toFixed(1)} of its ${Math.round(top.W)} wounds)` });
-    if ((c.round ?? 1) >= 2 && (c.round ?? 1) <= 3 && (c.reserves?.theirs ?? []).length)
-      answers.push({ kind: 'rapid-ingress', when: 'movement', cp: 1, text: `Rapid Ingress (1 CP): ${c.reserves.theirs.slice(0, 2).map(r => short(r.name)).join(', ')}${c.reserves.theirs.length > 2 ? ` and ${c.reserves.theirs.length - 2} more` : ''} can arrive from reserves, more than 8" from your units` });
+    // (15.07 "One friendly unit that is in strategic reserves (excluding AIRCRAFT)")
+    const ingress = (c.reserves?.theirs ?? []).filter(ingressMay);
+    if ((c.round ?? 1) >= 2 && (c.round ?? 1) <= 3 && ingress.length)
+      answers.push({ kind: 'rapid-ingress', when: 'movement', cp: 1, text: `Rapid Ingress (1 CP): ${ingress.slice(0, 2).map(r => short(r.name)).join(', ')}${ingress.length > 2 ? ` and ${ingress.length - 2} more` : ''} can arrive from reserves, more than 8" from your units` });
   }
   if (cpFor(1) && (ph === 'movement' || ph === 'shooting')) {
     // Smokescreen, at the start of my Shooting phase: a SMOKE unit of theirs that I mean to shoot gets the benefit of cover
     // (13.08: my Ballistic Skill against it is one worse)
     const shot = new Set(targets.values());
-    const smoke = theirs.filter(t => shot.has(t.key) && (t.keywords ?? []).some(k => /^SMOKE$/i.test(k)));
+    // (01.07: a battle-shocked unit is not targeted with a stratagem by its player)
+    const smoke = theirs.filter(t => shot.has(t.key) && !t.shocked && (t.keywords ?? []).some(k => /^SMOKE$/i.test(k)));
     if (smoke.length) answers.push({ kind: 'smokescreen', when: 'shooting', cp: 1, by: smoke[0].key, text: `Smokescreen (1 CP): ${smoke.slice(0, 2).map(t => short(t.name)).join(' or ')} gets the benefit of cover this phase: your shots at it hit one worse` });
   }
   const charging = mine.filter(u => chosen.get(u.key).kind === 'charge' && (chosen.get(u.key).p ?? 0) >= 0.25 && !c.done?.charged?.[u.key])
@@ -974,25 +995,27 @@ export function coachPlan(c, params = {}) {
     // (15.11) Heroic Intervention, at the end of my Charge phase: a unit of theirs that is still unengaged then and within
     // 12" of my charger charges it (a VEHICLE only if it is a CHARACTER or a WALKER)
     const o = chosen.get(u.key), au = { ...u, x: o.x, y: o.y };
-    const el = theirs.filter(e => e.key !== o.target && e.melee && unitGap(e, au) <= HEROIC_RANGE && !engagedWith(e, charged).length
+    const el = theirs.filter(e => e.key !== o.target && e.melee && !e.shocked && unitGap(e, au) <= HEROIC_RANGE && !engagedWith(e, charged).length
       && !((e.keywords ?? []).some(k => /^VEHICLE$/i.test(k)) && !(e.keywords ?? []).some(k => /^(CHARACTER|WALKER)$/i.test(k))));
     if (el.length) { answers.push({ kind: 'heroic', when: 'charge', cp: 1, unit: u.key, by: el[0].key, text: `Heroic Intervention (1 CP): ${el.slice(0, 2).map(e => short(e.name)).join(' or ')} can charge ${short(u.name)} once it has charged ${short(byT.get(o.target)?.name ?? o.label)}` }); break; }
   }
   const fighting = mine.filter(u => chosen.get(u.key).melee && !c.done?.fought?.[u.key]);
-  if (cpFor(2) && fighting.length > 1) answers.push({ kind: 'counteroffensive', when: 'fight', cp: 2, ...(fightFirst ? { unit: fightFirst } : {}),
+  // (15.12 "One friendly unit that is eligible to fight"; 01.07: not a battle-shocked one)
+  if (cpFor(2) && fighting.length > 1 && fighting.some(u => !byT.get(chosen.get(u.key).melee.t)?.shocked)) answers.push({ kind: 'counteroffensive', when: 'fight', cp: 2, ...(fightFirst ? { unit: fightFirst } : {}),
     text: `Counteroffensive (2 CP): one of theirs fights straight after your first unit. Fight first with ${fightFirst ? short(unitOf.get(fightFirst)?.name) : 'the unit that must not be hit back'}` });
 
   // ---- my own core stratagems this turn, where they are worth a look (by the CP I have: c.cp.me, unknown = any)
   const tricks = [];
   const myCp = c.cp?.me ?? null, cpMine = (n) => myCp == null || myCp >= n;
   if (cpMine(1) && (ph === 'movement' || ph === 'shooting')) {
-    // Explosives, in my Shooting phase: an unengaged EXPLOSIVES / GRENADES unit that can shoot and has not Advanced picks one
+    // (15.05) Explosives, in my Shooting phase: an unengaged EXPLOSIVES / GRENADES unit that can shoot and has not Advanced picks one
     // unengaged enemy unit within 8" of and visible to one of its models - six D6, a mortal wound on each 4+
+    // (01.07: not a battle-shocked unit of mine - I cannot target it with a stratagem; 09.07: not one that Fell Back)
     const ends = mine.map(endOf);
     let top = null;
     for (const u of mine) {
       const o = chosen.get(u.key);
-      if (!(u.keywords ?? []).some(k => /^(EXPLOSIVES|GRENADES)$/i.test(k)) || o.adv || o.fallback || can.get(u.key).advanced || c.done?.shot?.[u.key]) continue;
+      if (!(u.keywords ?? []).some(k => /^(EXPLOSIVES|GRENADES)$/i.test(k)) || u.shocked || o.adv || o.fallback || can.get(u.key).advanced || can.get(u.key).fell || c.done?.shot?.[u.key]) continue;
       const au = endOf(u);
       if (engagedWith(au, theirs).length) continue;
       for (const t of theirs) {
