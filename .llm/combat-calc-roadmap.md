@@ -752,3 +752,6 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
   19.1% said, 21.5% lost (18.6%); charge made 34.3% said, 36.8% lost (34.1% on the yardstick: right). So the
   under-call for a unit that has charged is mostly the charge-everything player going for whatever came
   forward, not the plan's arithmetic; the card now says both figures (`RISK_TESTED`).
+- After 1.179.2, the mix itself: `hedge` 0.75 instead of 0.5 (the calibration had it a little closer over all
+  units: 22.5% said, 24.3% lost) wins the same against berserk (62.2% +-3.9 of 600; 0.5: 62.3%) and 48.0% +-4.0
+  of 600 against the plan as shipped (margin -1.0 VP +-2.7). No gain: 0.5 stays.
