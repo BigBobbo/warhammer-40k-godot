@@ -30,7 +30,11 @@ What it measures, per layout card (one PDF page each):
   * frame mapping PDF -> data: identity, 180-degree rotation, left-right mirror and up-down mirror are
     scored globally (length-weighted distance of the PDF edges to the nearest collinear data edge).
   * objectives: the vector icons (red/blue castle circle = home, teal diamond = expansion, teal skull circle
-    = centre) vs the data objectives (role, x, y, host footprint).
+    = centre) vs the data objectives (role, x, y, host footprint). In 11e the terrain area IS the objective,
+    so the checks are: counts per role; the footprint the icon marks on the card (the outline its disc
+    overlaps: centre inside, else the nearest outline within the icon radius - cards often draw the icon
+    straddling the edge) is the data host; the icon disc overlaps the data host polygon; home icon colour
+    = the colour of the zone of the data's player. The icon-to-marker distance is reported, not flagged.
   * zones: the red/blue zone fills vs DEPLOYMENTS[layout.deployment] (coarse IoU on a 0.25" grid), and which
     of the six deployments the card's zones match best.
   * dimension labels: each N" label is tied to the 0.6pt guide line it sits on (global assignment by
@@ -1061,18 +1065,40 @@ def audit_page(pg, data, frame_override=None):
                 ores.append(e)
                 continue
             ic = pi[j]
+            # The card draws each objective icon ON its terrain area, sometimes straddling the outline (e.g. a
+            # centre skull on the edge of a linked pair). So an icon marks a footprint when its disc overlaps
+            # it: icon centre inside, or within the icon radius of the outline (nearest outline wins).
+            r_icon = (ic.get('size') or 3.0) / 2.0
+
+            def d_poly(polys):
+                polys = [p for p in polys if len(p) >= 3]
+                if not polys:
+                    return None
+                if any(in_poly(ic['c'], p) for p in polys):
+                    return 0.0
+                return min(poly_boundary_dist(ic['c'], p) for p in polys)
+
             hosts = [area_by_id[h] for h in o.get('host', []) if h in area_by_id]
-            in_host = any(in_poly(ic['c'], h) or poly_boundary_dist(ic['c'], h) < 0.3 for h in hosts)
+            d_host = d_poly(hosts)
+            in_host = d_host is not None and d_host <= r_icon
             in_area = [pid for pid, poly in area_by_id.items() if in_poly(ic['c'], poly)]
-            # On the card, which footprint carries the icon? (the outline it sits on, named by the data piece
+            # On the card, which footprint carries the icon? (the outline it marks, named by the data piece
             # that outline was matched to). The objective IS its terrain area (11e 14.01), so this is the
             # check that matters; the marker's x,y inside the area is only a location point.
-            on_card = []
+            d_card = {}
             for aid, fb in fitted_by_area.items():
                 pf = pfoot[fb['pdf']]
-                if any(in_poly(ic['c'], poly) for poly in pf['polys'] if len(poly) >= 3) or \
-                        in_poly(ic['c'], fb['fitted']) or poly_boundary_dist(ic['c'], fb['fitted']) < 0.3:
-                    on_card.append(aid)
+                dd = [x for x in (d_poly(pf['polys']), d_poly([fb['fitted']])) if x is not None]
+                if pf['segs']:
+                    dd.append(min(seg_point_dist(ic['c'], s[0], s[1]) for s in pf['segs']))
+                if dd:
+                    d_card[aid] = 0.0 if 0.0 in dd else min(dd)
+            inside = [aid for aid, v in d_card.items() if v == 0.0]
+            if inside:
+                on_card = inside
+            else:
+                near = min(d_card.values(), default=None)
+                on_card = [aid for aid, v in d_card.items() if near is not None and near <= r_icon and v <= near + 0.3]
             host_ids = [h for h in o.get('host', [])]
             on_pdf_host = bool(set(on_card) & set(host_ids)) if on_card else False
             flag = not in_host or not on_pdf_host
@@ -1082,15 +1108,18 @@ def audit_page(pg, data, frame_override=None):
                 colour_ok = ic['colour'] == want
                 flag = flag or not colour_ok
             e.update({'pdf': rp(ic['c']), 'pdf_colour': ic.get('colour'), 'dist_in': r2(dist((o['x'], o['y']), ic['c'])),
+                      'icon_radius_in': r2(r_icon), 'icon_to_data_host_in': r2(d_host),
                       'icon_in_data_host': in_host, 'icon_in_data_areas': in_area,
                       'card_host_matched_to': on_card, 'icon_on_matched_pdf_outline': on_pdf_host,
                       'home_colour_ok': colour_ok, 'flagged': flag})
             if flag:
                 why = []
                 if not in_host:
-                    why.append('not inside its data host %s (inside %s)' % (host_ids, in_area or 'no data area'))
+                    why.append('%s from its data host %s, beyond the icon radius %.2f" (icon centre inside %s; data marker '
+                               '%.2f" away)' % ('%.2f"' % d_host if d_host is not None else 'no polygon', host_ids, r_icon,
+                                                in_area or 'no data area', dist((o['x'], o['y']), ic['c'])))
                 if not on_pdf_host:
-                    why.append('on the card it sits on the outline matched to %s, not on %s' % (on_card or 'no outline', host_ids))
+                    why.append('on the card it marks the outline matched to %s, not %s' % (on_card or 'no outline', host_ids))
                 if colour_ok is False:
                     why.append('the wrong colour for its zone')
                 issues.append('objective %s: card icon at %s is %s' % (o['id'], rp(ic['c']), '; '.join(why)))
@@ -1484,14 +1513,17 @@ def main():
         'layouts_with_objective_issues': [r.get('id') for r in results if r.get('objectives_flagged')],
         'layouts_with_zone_issues': [r.get('id') for r in results if not (r.get('zones') or {}).get('ok')],
         'frames': {f: sum(1 for r in results if r.get('frame') == f) for f in FRAMES},
+        'frame_identity_rot180_ties': sum(1 for r in results if r.get('frame_identity_rot180_tie')),
         'duplicate_ids': sorted({i for i in ids if ids.count(i) > 1 and i}),
         'data_layouts_not_on_any_page': sorted({l['id'] for l in data['LAYOUTS']} - set(ids)) if not args.only else [],
     }
     print(json.dumps(summary, indent=1))
     if args.json:
+        # summary pretty-printed; one compact line per layout (diffable per card, ~40% smaller than indented)
         with open(args.json, 'w', encoding='utf-8') as f:
-            json.dump({'summary': summary, 'layouts': results}, f, indent=1)
-            f.write('\n')
+            f.write('{\n"summary": %s,\n"layouts": [\n' % json.dumps(summary, indent=1))
+            f.write(',\n'.join(json.dumps(r, separators=(',', ':')) for r in results))
+            f.write('\n]\n}\n')
 
 
 if __name__ == '__main__':
