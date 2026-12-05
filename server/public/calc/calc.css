@@ -737,6 +737,32 @@ body.v3d-on { overflow: hidden; }
 .v3d-sel .v3d-sub { color: #cfd3d8; font-size: 13px; flex: 1 1 auto; }
 .v3d-sel .chip { margin-left: auto; background: rgba(30,33,38,0.9); color: #f2f2f2; border-color: #555; }
 .v3d-dot { width: 14px; height: 14px; border-radius: 50%; border: 3px solid; flex: none; }
+/* 3D Board: My models (mymodels.mjs), a panel over the view */
+.v3d-mine { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 52px); right: 8px; width: min(560px, calc(100% - 16px)); max-height: calc(100% - 120px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 10px 12px; border-radius: 12px; background: rgba(20,22,26,0.95); color: #f2f2f2; border: 1px solid #555; font-size: 14px; z-index: 3; }
+.v3d-mine.busy { cursor: progress; }
+.v3d-mine.busy button, .v3d-mine.busy .mine-file { opacity: .55; pointer-events: none; }
+.v3d-mine .chip { background: rgba(30,33,38,0.9); color: #f2f2f2; border-color: #555; }
+.v3d-mine .muted { color: #aeb4bb; }
+.mine-head, .mine-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mine-head { margin-bottom: 4px; font-size: 16px; }
+.mine-row { margin: 8px 0; }
+.mine-row .grow, .mine-head .grow { flex: 1; }
+.mine-note { margin: 4px 0 8px; color: #cfd3d8; font-size: 13px; line-height: 1.4; }
+.mine-input { flex: 1 1 220px; min-height: 36px; border-radius: 18px; padding: 4px 12px; background: #2a2e34; color: #f2f2f2; border: 1px solid #555; font: inherit; }
+.mine-file { position: relative; overflow: hidden; cursor: pointer; }
+.mine-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.mine-status { min-height: 1.2em; color: #cfe3b0; font-size: 13px; }
+.mine-status.bad { color: #ff9b8a; }
+.mine-sub { margin: 10px 0 4px; font-weight: 700; color: #fff7c2; }
+.mine-small { font-size: 12px; margin-top: 6px; }
+.mine-pickrow { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid #333; flex-wrap: wrap; }
+.mine-pickrow .grow { flex: 1 1 180px; }
+.v3d-mine select { max-width: 100%; min-height: 32px; border-radius: 8px; background: #2a2e34; color: #f2f2f2; border: 1px solid #555; font: inherit; font-size: 13px; }
+.mine-more summary { cursor: pointer; margin: 6px 0; color: #cfd3d8; }
+.mine-item { padding: 6px 0; border-bottom: 1px solid #333; }
+.mine-ctl { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.mine-ctl select { flex: 1 1 200px; }
+.mine-size { min-width: 3em; text-align: center; font-variant-numeric: tabular-nums; }
 .v3d-char { color: #f6e3b0; }
 .v3d-sgt { color: #d9dee5; }
 /* Board matchup card: the Attack tab's headline odds, inline */

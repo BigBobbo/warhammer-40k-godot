@@ -6,9 +6,10 @@
 //
 // Units stand on their real bases. A datasheet that has a model in a model kit (models/<kit>-kit.mjs: the Adeptus
 // Custodes, built in Blender; models3d.mjs loads them) gets that miniature, sized to its base and turned to face the
-// nearest enemy model. Every other model is a stand-in shape picked from the unit's keywords and its base (trooper, rider,
-// monster, walker, vehicle hull), sized from the base so a Gretchin is short and a Knight is tall; it is also what a
-// kit model shows until its kit is loaded. Terrain: an area is a low plate (with some rubble on a dense one), a
+// nearest enemy model; one the player has a model of their own for (My models: setMine) gets that, the same way.
+// Every other model is a stand-in shape picked from the unit's keywords and its base (trooper, rider, monster,
+// walker, vehicle hull), sized from the base so a Gretchin is short and a Knight is tall; it is also what a kit model
+// shows until its kit is loaded. Terrain: an area is a low plate (with some rubble on a dense one), a
 // feature (a ruin wall) stands at the height the layout gives it.
 //
 // Telling units apart: each unit has an accent colour (ACCENTS) on its bases' rims and its models' heads. A character
@@ -70,6 +71,28 @@ export function usesKits(d) {
   return (d?.steps ?? []).some(s => (s.units ?? []).some(u => (u.models ?? []).some(m => m.label && KIT_OF.has(kitKey(m.label)))));
 }
 
+// ---- my models (mymodels.mjs; models3d.loadMine reads them): the player's own, in place of a kit model or a stand-in.
+// datasheet name -> the ids of its models (the poses: a unit's models take them in turn); their sizes in MINE_KIT
+const MINE_KIT = { id: 'mine', models: {} };
+const MINE = new Map();
+/**
+ * My models, as models3d has stood them up: [{ sheet, ids, models: { id: { min, max, h, head (as a kit manifest's),
+ * base (mm; [long, short]; null: a hull; undefined: none of its own), fit: 'base' | 'hull' | 'native', own (it has
+ * its own base: it stands in the board's base's place), mul (the player's size) } } }]. [] for none.
+ */
+export function setMine(entries) {
+  MINE.clear(); MINE_KIT.models = {};
+  for (const e of entries ?? []) {
+    const k = kitKey(e.sheet);
+    MINE.set(k, [...(MINE.get(k) ?? []), ...(e.ids ?? [])]);
+    Object.assign(MINE_KIT.models, e.models);
+  }
+}
+/** Does a model of the plan (any of its steps) have a model of mine? */
+export function usesMine(d) {
+  return MINE.size > 0 && (d?.steps ?? []).some(s => (s.units ?? []).some(u => (u.models ?? []).some(m => m.label && MINE.has(kitKey(m.label)))));
+}
+
 /**
  * The kit model for a model of datasheet `label` on footprint `fp`, or null when no kit has one:
  * { kit, id, scale: [sx, sy, sz] (scene x, y up, z), h (the top of its head over the base: names and markers go
@@ -79,27 +102,37 @@ export function usesKits(d) {
  * is fitted to a footprint that was measured (length along x); on the rough one the board gives any vehicle it has
  * no size for (5.2 x 3.2") it keeps the size it was built at, so a Land Raider stays bigger than a Rhino, and `foot`
  * is then its own outline ({ hw, hh }: sceneSpec draws its hull band and halo to that).
+ * A datasheet with a model of mine (setMine) has that instead (`vi`: which of its poses, the model's place among its
+ * unit's models of that datasheet): fitted to its base whole (one scale, by the longer side: 0.6-1.6x), or a hull as
+ * a kit's, or as it is (no base of its own); `own`: it has its own base, it stands in the board's base's place.
  */
-export function kitOf(label, fp) {
-  const hit = label ? KIT_OF.get(kitKey(label)) : null;
+export function kitOf(label, fp, vi = 0) {
+  const mine = label ? MINE.get(kitKey(label)) : null;
+  const hit = mine?.length ? { kit: MINE_KIT, id: mine[Math.abs(Math.trunc(vi)) % mine.length] } : label ? KIT_OF.get(kitKey(label)) : null;
   const mm = hit?.kit.models[hit.id];
   if (!mm) return null;
   const { hx, hy } = halfOf(fp);
-  const len = Math.max(0.1, mm.max[0] - mm.min[0]), wid = Math.max(0.1, mm.max[1] - mm.min[1]), hull = mm.base == null;
+  const len = Math.max(0.1, mm.max[0] - mm.min[0]), wid = Math.max(0.1, mm.max[1] - mm.min[1]), hull = mm.fit ? mm.fit === 'hull' : mm.base == null;
   let sx, sz;
-  if (hull) {
+  if (mm.fit === 'native') sx = sz = 1;
+  else if (hull) {
     if (fp?.approx) sx = sz = 1;
     else { sx = (hx * 2) / len; sz = (hy * 2) / wid; }
+  } else if (mm.fit === 'base') {
+    const [bl, bw] = Array.isArray(mm.base) ? mm.base : [mm.base, mm.base];
+    sx = sz = clamp(Math.max(hx, hy) / (Math.max(bl, bw) / 25.4 / 2), 0.6, 1.6);
   } else {
     const [bl, bw] = Array.isArray(mm.base) ? mm.base : [mm.base, mm.base];
     sx = clamp(hx / (bl / 25.4 / 2), 0.8, 1.25); sz = clamp(hy / (bw / 25.4 / 2), 0.8, 1.25);
   }
+  const mul = Number(mm.mul) > 0 ? Number(mm.mul) : 1;
+  sx *= mul; sz *= mul;
   const sy = (sx + sz) / 2;
   // (a hull's outline is centred on its footprint; a model on a base keeps its feet where it was built: the middle)
   const dx = hull ? -((mm.max[0] + mm.min[0]) / 2) * sx : 0;
   return {
     kit: hit.kit.id, id: hit.id, scale: [sx, sy, sz], h: mm.head[2] * sy, top: mm.h * sy, back: mm.min[0] * sx + dx, dx,
-    hull, foot: hull && fp?.approx ? { hw: (len * sx) / 2, hh: (wid * sz) / 2 } : null,
+    hull, foot: hull && fp?.approx ? { hw: (len * sx) / 2, hh: (wid * sz) / 2 } : null, own: !!mm.own, mine: hit.kit === MINE_KIT,
   };
 }
 
@@ -180,8 +213,10 @@ export function sceneSpec(d, step = d?.cur ?? 0) {
     // (a Captain on his own). An attached unit has the leader's CHARACTER keyword: its bodyguard are not characters.
     const attached = u.models.some(m => m.leader);
     const charOf = (m) => (attached ? !!m.leader : kw.includes('CHARACTER'));
+    const nth = new Map();   // (each model of a datasheet: its place among the unit's models of it, for my models' poses)
     const models = u.models.map((m) => {
-      const character = charOf(m), stand = bodyOf(m.fp, kw), kit = kitOf(m.label, m.fp);
+      const vi = nth.get(m.label) ?? 0; nth.set(m.label, vi + 1);
+      const character = charOf(m), stand = bodyOf(m.fp, kw), kit = kitOf(m.label, m.fp, vi);
       // a sergeant (Sergeant, Pack Leader, Nob...: boardview marks them from the unit composition); its own name
       const sergeant = !character && m.sgt ? String(m.sgt) : null;
       // a kit model's body is as tall as its head (names and markers go over it); a stand-in character's a little taller

@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.175.0",
+      "date": "2026-12-05",
+      "summary": "Combat Calc 3D Board: My models — your own 3D models for your units (Tabletop Simulator Workshop, OBJ / STL / GLB files)",
+      "changes": [
+        "New 🧩 Models button in the 3D view: paste a Steam Workshop link of a Tabletop Simulator item, open a Tabletop Simulator save, or add model files (OBJ, STL, GLB with a texture image)",
+        "The models in it are matched to the datasheets on your board by name (the best match for each datasheet is ticked); keep them and they replace the built-in miniatures or stand-in shapes, textures and all",
+        "A unit's models take turns through the poses you added, so a squad is not all one pose",
+        "Each model stands on its own base, sized to the real base (model files in mm, cm or inches are sized for you); turn it a quarter (↻) if it faces the wrong way, or make it bigger or smaller",
+        "Your models are kept on this device only: never uploaded, not in backups or shared links. Workshop models download from Steam straight to your browser",
+        "They show in live AR too"
+      ]
+    },
+    {
       "version": "1.174.1",
       "date": "2026-12-05",
       "summary": "Combat Calc 3D Board: fixes to the Adeptus Custodes miniatures",

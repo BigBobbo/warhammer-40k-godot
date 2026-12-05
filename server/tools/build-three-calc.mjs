@@ -1,5 +1,5 @@
 // Builds /js/vendor/three-calc.mjs: the parts of Three.js the Combat Calc's 3D Board (public/calc/view3d.mjs), its
-// miniatures (models3d.mjs: the GLB model kits) and live AR (arview.mjs) use, as one minified ES module (tree-shaken:
+// miniatures (models3d.mjs: the GLB model kits, and the player's own OBJ / STL / GLB models) and live AR (arview.mjs) use, as one minified ES module (tree-shaken:
 // ~700 KB, ~175 KB gzipped), so the app stays offline-able and loads no CDN. Three.js is MIT licensed
 // (public/js/vendor/three-LICENSE.txt); so is meshoptimizer, whose MeshoptDecoder (from three's examples/jsm/libs)
 // is in the bundle too (public/js/vendor/meshoptimizer-LICENSE.txt, its notice taken from that file).
@@ -23,6 +23,8 @@ const FILES = ['view3d.mjs', 'models3d.mjs', 'arview.mjs'];
 const ADDONS = {
   OrbitControls: 'three/examples/jsm/controls/OrbitControls.js',
   GLTFLoader: 'three/examples/jsm/loaders/GLTFLoader.js',
+  OBJLoader: 'three/examples/jsm/loaders/OBJLoader.js',
+  STLLoader: 'three/examples/jsm/loaders/STLLoader.js',
   RoomEnvironment: 'three/examples/jsm/environments/RoomEnvironment.js',
   MeshoptDecoder: 'three/examples/jsm/libs/meshopt_decoder.module.js',
 };

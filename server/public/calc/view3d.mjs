@@ -10,8 +10,9 @@
 // Scene units are board inches: x across the 44" edge, z down the 60" edge (the 2D board's y), y up.
 
 import { WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, Raycaster, Vector2, HemisphereLight, DirectionalLight, Mesh, Group, MeshStandardMaterial, MeshBasicMaterial, Shape, ExtrudeGeometry, ShapeGeometry, CylinderGeometry, SphereGeometry, BoxGeometry, RingGeometry, PlaneGeometry, CanvasTexture, RepeatWrapping, SRGBColorSpace, DoubleSide, Sprite, SpriteMaterial, Vector3, BufferGeometry, LineBasicMaterial, LineLoop, PCFSoftShadowMap, OrbitControls } from '/js/vendor/three-calc.mjs';
-import { sceneSpec, specSummary, usesKits, BASE_H, PLATE_H, CHAR_GOLD, SGT_SILVER } from './scene3d.mjs';
-import { loadKits, kitReady, kitModel, kitEnv, kitStatus, disposeKitShared } from './models3d.mjs';
+import { sceneSpec, specSummary, usesKits, usesMine, BASE_H, PLATE_H, CHAR_GOLD, SGT_SILVER } from './scene3d.mjs';
+import { loadKits, kitReady, kitModel, kitEnv, kitStatus, disposeKitShared, loadMine, mineStatus } from './models3d.mjs';
+import { openMine } from './mymodels.mjs';
 
 const log = (...a) => console.log('[3d]', ...a);
 const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -222,7 +223,8 @@ function modelMesh(m, color, accent) {
   let headTop = B + H, head = null;     // head: { x, y, r } (for a sergeant's crest)
   const mini = m.kit ? kitModel(m.kit.id, { cloak: color, plume: sg ? crestOf(accent) : accent }) : null;
   if (mini) {
-    mini.scale.set(...m.kit.scale); mini.position.set(m.kit.dx ?? 0, fp.shape === 'rect' ? B * 0.6 : B, 0);
+    // (a model of mine with a base of its own stands in the board's base's place: the bottom of its base on the table)
+    mini.scale.set(...m.kit.scale); mini.position.set(m.kit.dx ?? 0, m.kit.own ? 0 : fp.shape === 'rect' ? B * 0.6 : B, 0);
     grp.add(mini);
   } else switch (body.kind) {
     case 'hull': {
@@ -383,23 +385,30 @@ export function disposeShared() {
 }
 /**
  * Load the model kits for a view of `d` (boardview.arData()) drawn by `renderer`, if its plan has a datasheet that a
- * kit has (else nothing is fetched): when they are in (at once if they already are), give their metal its
- * reflections for this renderer and call `redraw` (the units are drawn again, as miniatures).
+ * kit has (else no kit is fetched), and my models (mymodels.mjs: the player's own, kept on this device): when they
+ * are in (at once if they already are), give their metal its reflections for this renderer and call `redraw` (the
+ * units are drawn again, as miniatures: the caller works the scene out again, my models change it).
  */
 export function withKits(d, renderer, redraw, isOpen = () => true) {
-  if (!usesKits(d)) { log('models: no datasheet of this plan is in a model kit, stand-in shapes only'); return; }
+  const kits = usesKits(d);
+  if (!kits) log('models: no datasheet of this plan is in a model kit');
   // a lost and restored WebGL context (a phone taking the GPU back, a GPU reset) takes the reflections with it (they
   // live on the GPU only): made again, or the miniatures' metal draws black. (Three.js has restored its own state by
   // then: its listener was added first.)
   renderer.domElement.addEventListener('webglcontextrestored', () => {
-    if (!kitReady() || !isOpen()) return;
+    if (!(kitReady() || mineStatus().models) || !isOpen()) return;
     kitEnv(renderer, true); redraw();
     log('models: the WebGL context was restored, the reflections are made again');
   });
-  if (kitReady()) { kitEnv(renderer); return; }
-  loadKits().then((ok) => {
-    if (!ok || !isOpen()) return;
+  const mine0 = usesMine(d);
+  const jobs = [kits && !kitReady() ? loadKits() : null, loadMine()];
+  if ((kits && kitReady()) || mine0) kitEnv(renderer);
+  Promise.all(jobs).then(([kitOk]) => {
+    if (!isOpen()) return;
+    const mine = usesMine(d);
+    if (!kitOk && !mine && !mine0) return;   // nothing new to draw
     kitEnv(renderer); redraw();
+    if (mine) log(`my models: ${mineStatus().models} drawn for this plan's datasheets`);
   });
 }
 export { kitStatus };
@@ -430,9 +439,10 @@ export function start3d(d) {
       <button class="chip on" id="v3d-labels" aria-pressed="true">Names</button>
       <button class="chip" id="v3d-top" title="Look straight down">⬇ Top</button>
       <button class="chip" id="v3d-reset" title="Back to the first view">⟲ View</button>
+      <button class="chip" id="v3d-mine" title="My models: your own 3D models for your units (Tabletop Simulator Workshop, model files), kept on this device">🧩 Models</button>
     </div>
     <div class="v3d-sel" id="v3d-sel" hidden></div>
-    <div class="v3d-note">Tap a model or a name to pick out its unit · drag to turn · pinch or scroll to zoom · two fingers or right-drag to pan. Each unit has its own rim and head colour (the dot on its name; a miniature's plume); gold rim and banner: a character; silver crest: a sergeant. Adeptus Custodes stand as miniatures (cloaks in the army's colour), other armies as stand-in shapes. A view only: measure on the 2D board.</div>`;
+    <div class="v3d-note">Tap a model or a name to pick out its unit · drag to turn · pinch or scroll to zoom · two fingers or right-drag to pan. Each unit has its own rim and head colour (the dot on its name; a miniature's plume); gold rim and banner: a character; silver crest: a sergeant. Adeptus Custodes stand as miniatures (cloaks in the army's colour), other armies as stand-in shapes; 🧩 Models: your own models instead. A view only: measure on the 2D board.</div>`;
   document.body.appendChild(host);
   document.body.classList.add('v3d-on');
   const canvas = host.querySelector('#v3d-canvas');
@@ -498,9 +508,26 @@ export function start3d(d) {
     // the selection stays from step to step while the unit is on the board
     select(spec.units.some(u => u.key === state.selected) ? state.selected : null, 'redraw');
   };
-  // the miniatures: drawn now if their kit is in, else when it has loaded (the stand-ins show until then)
-  withKits(d, renderer, () => { drawUnits(); log(`miniatures in: ${state.kitModels} of ${state.models} models (${kitStatus().ms} ms to load)`); }, () => open?.renderer === renderer);
+  // the miniatures: drawn now if their kit is in, else when it has loaded (the stand-ins show until then); my models
+  // change the scene (which datasheets have one, their sizes): worked out again
+  const again = () => { spec = sceneSpec(d, spec.step); drawUnits(); };
+  withKits(d, renderer, () => { again(); log(`miniatures in: ${state.kitModels} of ${state.models} models (${kitStatus().ms} ms to load)`); }, () => open?.renderer === renderer);
   drawUnits();
+  // My models: the datasheets on the board (over every step of the plan), to give a model of your own to
+  const boardSheets = () => {
+    const out = new Map();
+    for (const st of d.steps ?? []) for (const u of st.units ?? []) for (const m of u.models ?? []) if (m.label && !out.has(m.label)) out.set(m.label, { name: m.label, side: u.side, fp: m.fp });
+    return [...out.values()].sort((a, b) => a.side.localeCompare(b.side) || a.name.localeCompare(b.name));
+  };
+  host.querySelector('#v3d-mine').onclick = () => openMine(host, {
+    sheets: boardSheets(),
+    onChange: async () => {
+      await loadMine();
+      if (open?.renderer !== renderer) return;
+      kitEnv(renderer); again();
+      log(`my models changed: ${mineStatus().models} models, ${state.kitModels} of ${state.models} on the board drawn as miniatures`);
+    },
+  });
 
   const resize = () => {
     const cw = host.clientWidth, ch = host.clientHeight;
@@ -574,8 +601,8 @@ export function start3d(d) {
   open = { host, renderer, controls, ro, onKey, scene };
   // for tests and debugging: what is on screen
   globalThis.__v3d = {
-    get state() { return { ...state, kit: kitStatus(), step: spec.step, steps: spec.steps, units: spec.units.map(u => ({ key: u.key, name: u.name, side: u.side, cx: u.cx, cy: u.cy, accent: u.accent, characters: u.characters, characterNames: u.models.filter(m => m.character).map(m => m.label), sergeants: u.sergeants, sergeantNames: u.models.filter(m => m.sergeant).map(m => m.sergeant), sergeantAt: u.models.filter(m => m.sergeant).map(m => [m.x, m.y]), models: u.models.length, kinds: [...new Set(u.models.map(m => m.body.kind))], kits: [...new Set(u.models.filter(m => m.kit).map(m => m.kit.id))], face: u.models.find(m => m.kit)?.face ?? null, at: u.models.map(m => [m.x, m.y]), minis: drawnMinis(unitsGroup, u.key) })), walls: spec.terrain.walls.length, plates: spec.terrain.plates.length, objectives: spec.objectives.length, meshes: countMeshes(scene) }; },
-    camera, controls, pickAt,
+    get state() { return { ...state, kit: kitStatus(), mine: mineStatus(), step: spec.step, steps: spec.steps, units: spec.units.map(u => ({ key: u.key, name: u.name, side: u.side, cx: u.cx, cy: u.cy, accent: u.accent, characters: u.characters, characterNames: u.models.filter(m => m.character).map(m => m.label), sergeants: u.sergeants, sergeantNames: u.models.filter(m => m.sergeant).map(m => m.sergeant), sergeantAt: u.models.filter(m => m.sergeant).map(m => [m.x, m.y]), models: u.models.length, kinds: [...new Set(u.models.map(m => m.body.kind))], kits: [...new Set(u.models.filter(m => m.kit).map(m => m.kit.id))], mine: u.models.filter(m => m.kit?.mine).length, face: u.models.find(m => m.kit)?.face ?? null, at: u.models.map(m => [m.x, m.y]), minis: drawnMinis(unitsGroup, u.key) })), walls: spec.terrain.walls.length, plates: spec.terrain.plates.length, objectives: spec.objectives.length, meshes: countMeshes(scene) }; },
+    camera, controls, pickAt, scene,
     /** Where on screen (client px) a unit's model nearest its centre is, to tap it in a test (at `k` of its height). */
     screenOf(key, k = 0.5) {
       const u = spec.units.find(x => x.key === key);
@@ -590,21 +617,23 @@ export function start3d(d) {
 }
 function countMeshes(scene) { let n = 0; scene.traverse(o => { if (o.isMesh) n++; }); return n; }
 /**
- * The miniatures of unit `key` as drawn (for tests): where each stands, the way its front (+x of the kit's mesh data)
- * points on the board (read from a drawn mesh's world matrix; degrees, the 2D board's: 0 = +x, 90 = +y), its drawn
- * size in its own frame ({ back, front, side, top }: inches from where it stands, x forward, up from the table) and,
- * for a character, where its banner pole stands (x, its own frame).
+ * The miniatures of unit `key` as drawn (for tests): where each stands, the way its front (+x of the miniature: a
+ * kit's mesh data, a model of mine as stood up) points on the board (read from its world matrix; degrees, the 2D
+ * board's: 0 = +x, 90 = +y), its drawn size in its own frame ({ back, front, side, top }: inches from where it stands,
+ * x forward, up from the table), for a character where its banner pole stands (x, its own frame), and how high its
+ * feet are (foot: 0 for a model of mine on its own base, the board's base's top otherwise).
  */
 const _c = new Vector3();
 function drawnMinis(group, key) {
   const out = [];
   for (const o of group.children) {
     if (o.userData.unitKey !== key || !o.userData.kit) continue;
-    const meshes = [];
-    o.children.find(c => c.userData.kit)?.traverse((n) => { if (n.isMesh) meshes.push(n); });
+    const meshes = [], mini = o.children.find(c => c.userData.kit);
+    mini?.traverse((n) => { if (n.isMesh) meshes.push(n); });
     if (!meshes.length) continue;
     o.updateWorldMatrix(true, true);
-    const e = meshes[0].matrixWorld.elements, h = Math.atan2(e[2], e[0]), ch = Math.cos(h), sh = Math.sin(h);
+    // (its front: +x of the miniature as placed: a kit's mesh, and a model of mine stood up to face +x)
+    const e = mini.matrixWorld.elements, h = Math.atan2(e[2], e[0]), ch = Math.cos(h), sh = Math.sin(h);
     const b = { back: Infinity, front: -Infinity, side: 0, top: 0 };
     for (const n of meshes) {
       if (!n.geometry.boundingBox) n.geometry.computeBoundingBox();
@@ -616,7 +645,7 @@ function drawnMinis(group, key) {
       }
     }
     const pole = o.children.find(c => c.userData.pole);
-    out.push({ x: o.position.x, y: o.position.z, kit: o.userData.kit, drawn: h * 180 / Math.PI, size: b, pole: pole ? pole.position.x : null });
+    out.push({ x: o.position.x, y: o.position.z, kit: o.userData.kit, drawn: h * 180 / Math.PI, size: b, pole: pole ? pole.position.x : null, foot: mini.position.y });
   }
   return out;
 }

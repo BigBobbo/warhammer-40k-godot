@@ -458,6 +458,8 @@ async function handleHTTPRequest(req, res) {
         return handleCalcAdvise(req, res);
       case 'calc-log':
         return handleCalcLog(req, res);
+      case 'tts-workshop':
+        return handleTtsWorkshop(req, res, param);
       default:
         sendError(res, 404, 'Not found');
     }
@@ -517,6 +519,46 @@ async function handleCalcAdvise(req, res) {
   const r = await calcAdvise.advise(body, String(ip));
   if (!r.ok) return sendError(res, r.status, r.error);
   return sendJSON(res, 200, { text: r.text, model: r.model, ms: r.ms, left: r.left, truncated: !!r.truncated });
+}
+
+// Combat Calc "My models" (public/calc/mymodels.mjs): which file a Steam Workshop item for Tabletop Simulator is.
+//   GET /api/tts-workshop/<id> -> 200 { id, title, file_url, preview_url, size } | 400 | 404 | 422 (not Tabletop
+//   Simulator's) | 429 | 502 (Steam did not answer)
+// Only the item's details, from Steam's public API (no key; a page cannot read it itself): the browser downloads the
+// save and its models straight from Steam's servers, never through this one. Details are cached 10 minutes.
+// STEAM_API_URL (tests): another Steam API to ask (its file_url is then taken whatever its host).
+const STEAM_API_URL = (process.env.STEAM_API_URL || 'https://api.steampowered.com').replace(/\/+$/, '');
+const TTS_APP_ID = 286160;
+const ttsDetails = new Map(); // id -> { t, status, body }
+async function handleTtsWorkshop(req, res, id) {
+  if (req.method !== 'GET') return sendError(res, 405, 'Method not allowed');
+  if (!/^\d{5,20}$/.test(String(id ?? ''))) return sendError(res, 400, 'That is not a Steam Workshop id');
+  const hit = ttsDetails.get(id);
+  if (hit && Date.now() - hit.t < 10 * 60 * 1000) return sendJSON(res, hit.status, hit.body);
+  if (calcLimited(req, 'tts', 60)) return sendError(res, 429, 'Too many Workshop look-ups in a few minutes: wait a little');
+  let d;
+  try {
+    const r = await fetch(`${STEAM_API_URL}/ISteamRemoteStorage/GetPublishedFileDetails/v1/`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `itemcount=1&publishedfileids%5B0%5D=${id}`, signal: AbortSignal.timeout(10000),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    d = (await r.json())?.response?.publishedfiledetails?.[0];
+  } catch (err) {
+    console.error(`tts-workshop ${id}: Steam did not answer: ${err.message}`);
+    return sendError(res, 502, 'The Steam Workshop did not answer: try again in a little while');
+  }
+  let status = 200, body;
+  const steamFile = (u) => /^https?:\/\/([a-z0-9-]+\.)*(steamusercontent\.com|akamaihd\.net)\//i.test(u);
+  const fileUrl = String(d?.file_url ?? '').replace(/^http:\/\//i, 'https://');
+  if (!d || Number(d.result) !== 1) { status = 404; body = { error: 'There is no such Workshop item (or it is not public)' }; }
+  else if (Number(d.consumer_app_id) !== TTS_APP_ID) { status = 422; body = { error: 'That Workshop item is not for Tabletop Simulator' }; }
+  else if (!fileUrl || (!process.env.STEAM_API_URL && !steamFile(fileUrl))) { status = 422; body = { error: 'That Workshop item has no save file to read' }; }
+  else body = { id, title: String(d.title ?? '').slice(0, 200), file_url: process.env.STEAM_API_URL ? String(d.file_url) : fileUrl, preview_url: d.preview_url || null, size: Number(d.file_size) || null };
+  if (ttsDetails.size > 500) ttsDetails.clear();
+  ttsDetails.set(id, { t: Date.now(), status, body });
+  console.log(`tts-workshop ${id}: ${status}${status === 200 ? ` "${body.title}"` : ''}`);
+  return sendJSON(res, status, body);
 }
 
 // Combat Calc game records (public/calc/gamelog.mjs uploadBody): a finished game's positions, scores and the

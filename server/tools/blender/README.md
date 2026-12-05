@@ -12,6 +12,13 @@ STLs, Tabletop Simulator workshop meshes or other copies of any manufacturer's s
 and the app are public, and those are not licensed for redistribution. The scripts and the GLBs they produce are
 under the repository's licence (MIT).
 
+A player who has models of their own (a Tabletop Simulator Workshop item, model files they own) can use them in
+place of the kit with 🧩 Models in the 3D view (`public/calc/mymodels.mjs`): they download from Steam (or are picked
+from the player's files) straight into that browser and are kept there only (IndexedDB). They are never uploaded,
+committed, served by this app or put in backups and shared links. The server only looks up which save file a
+Workshop id names (`/api/tts-workshop/<id>`: Steam's API cannot be read from a page). Tests use shapes made from
+boxes and cylinders (`tests/tts-fixture.mjs`), never anyone's models.
+
 ## Build
 
 Needs Blender 4.2+ (tested with 4.5 LTS), and network for npm (glTF-Transform is installed into a temporary folder):
