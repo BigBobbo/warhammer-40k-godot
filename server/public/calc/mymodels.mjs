@@ -11,8 +11,8 @@
 // (degrees, the player's: which way is its front), size (the player's), added }. Its files are kept once each
 // (key: the Steam link, or the file's SHA-1). models3d.mjs draws them (loadMine), scene3d.mjs sizes and places them.
 
-import { workshopId, readSave, saveModels, matchSheet, matchFixed, steamHosted } from './tts.mjs';
-import { communityRows, workshopLink } from './community.mjs';
+import { workshopId, readSave, saveModels, steamHosted } from './tts.mjs';
+import { communityRows, workshopLink, boardMatcher } from './community.mjs';
 
 const log = (...a) => console.log('[3d] my models:', ...a);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -233,7 +233,7 @@ const newId = () => `m${Date.now().toString(36)}${(idn++).toString(36)}${Math.fl
 // ---- the panel (over the 3D view)
 /**
  * Open "My models" in `host` (the 3D view). sheets: [{ name, side, fp }] (the datasheets on the board); armies:
- * [{ side, id (faction id), name }] (for the community's models of those armies); onChange(): a model was added,
+ * [{ side, id (faction id), name, sheets (all its datasheet names) }] (for the community's models of those armies); onChange(): a model was added,
  * changed or removed (draw the board again). Returns { close }.
  */
 export function openMine(host, { sheets, armies = [], onChange = () => {} }) {
@@ -241,6 +241,7 @@ export function openMine(host, { sheets, armies = [], onChange = () => {} }) {
   const el = document.createElement('div');
   el.id = 'mine-panel'; el.className = 'v3d-mine'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'My models');
   const names = sheets.map(s => s.name);
+  const matchAny = boardMatcher(sheets, armies);
   const community = communityRows(armies);
   const sheetOpts = (sel) => `<option value="">— not used —</option>${sheets.map(s => `<option value="${esc(s.name)}"${s.name === sel ? ' selected' : ''}>${esc(s.name)} (${s.side === 'A' ? 'army A' : 'army B'})</option>`).join('')}`;
   el.innerHTML = `<div class="mine-head"><b>🧩 My models</b><span class="grow"></span><button class="chip" id="mine-close" aria-label="Close My models">✕</button></div>
@@ -314,9 +315,11 @@ export function openMine(host, { sheets, armies = [], onChange = () => {} }) {
   });
 
   // the models found (a Workshop item, a save, files): pick and keep
-  // fix: a community item's names the matcher misses or gets wrong (tts.matchFixed)
-  const showSave = ({ title, groups }, fix = null) => {
-    const rows = groups.map((g, i) => ({ g, i, m: g.variants.length ? matchFixed(g.name, names, fix) : null }));
+  // fix: a community item's names the matcher misses or gets wrong (tts.matchFixed); itemId: a community item's (its
+  // models are matched to the datasheets of the armies it is for only)
+  const showSave = ({ title, groups }, fix = null, itemId = null) => {
+    const match = itemId ? boardMatcher(sheets, armies, itemId) : matchAny;
+    const rows = groups.map((g, i) => ({ g, i, m: g.variants.length ? match(g.name, fix) : null }));
     const usable = rows.filter(r => r.g.variants.length), matched = usable.filter(r => r.m), rest = usable.filter(r => !r.m), bundles = rows.filter(r => !r.g.variants.length);
     // one model per datasheet is ticked: its best match (a whole one first: one with Unity asset bundle parts is
     // drawn without them, a rider without his jetbike; then one whose files are all on Steam's servers, which a
@@ -355,7 +358,7 @@ export function openMine(host, { sheets, armies = [], onChange = () => {} }) {
   const showFiles = (pairs) => {
     if (!pairs.length) { status('No model file in those (OBJ, STL or GLB).', true); return; }
     $('#mine-pick').innerHTML = `<div class="mine-sub">Model files</div>${pairs.map((p, i) => {
-      const m = matchSheet(p.name, names);
+      const m = matchAny(p.name);
       return `<label class="mine-pickrow"><input type="checkbox" data-i="${i}"${m ? ' checked' : ''}> <span class="grow"><b>${esc(p.mesh.name)}</b>${p.tex ? ` <span class="muted">+ ${esc(p.tex.name)}</span>` : ''}</span>
         <select data-i="${i}" aria-label="Datasheet for ${esc(p.mesh.name)}">${sheetOpts(m?.sheet ?? '')}</select></label>`;
     }).join('')}<div class="mine-row"><span class="grow"></span><button class="chip" id="mine-add">Keep the ticked models</button></div>`;
@@ -375,12 +378,12 @@ export function openMine(host, { sheets, armies = [], onChange = () => {} }) {
       await drawList(); onChange();
     });
   };
-  const look = (text, fix = null) => lock(async () => {
+  const look = (text, fix = null, itemId = null) => lock(async () => {
     $('#mine-pick').innerHTML = '';
     status('Asking the Steam Workshop…');
     const found = await lookUpWorkshop(text);
     status(`${found.title}: pick the models to keep.`);
-    showSave(found, fix);
+    showSave(found, fix, itemId);
   });
   $('#mine-look').onclick = () => look($('#mine-url').value);
   $('#mine-community')?.addEventListener('click', (e) => {
@@ -389,7 +392,7 @@ export function openMine(host, { sheets, armies = [], onChange = () => {} }) {
     if (!c) return;
     $('#mine-url').value = workshopLink(c.item.id);
     log(`community models: ${c.army}: ${c.item.id} "${c.item.title}"`);
-    look(c.item.id, c.item.fix ?? null);
+    look(c.item.id, c.item.fix ?? null, c.item.id);
   });
   $('#mine-url').onkeydown = (e) => { if (e.key === 'Enter') $('#mine-look').click(); };
   $('#mine-save').onchange = (e) => lock(async () => {

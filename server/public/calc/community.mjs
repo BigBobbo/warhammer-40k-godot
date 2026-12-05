@@ -10,6 +10,7 @@
 // checked against the item's save: the model is in it, whole (no asset bundle part), and the matcher alone does not
 // give it that datasheet. An army's first item covers most of its datasheets. Armies that use another's datasheets
 // (the Space Marine chapters) also get its items.
+import { matchFixed } from './tts.mjs';
 
 export const COMMUNITY = {
   'adepta-sororitas': [
@@ -499,4 +500,43 @@ export function communityRows(armies) {
     for (const item of communityFor(a.id)) if (!out.some(r => r.item.id === item.id)) out.push({ side: a.side, army: a.name || a.id, item });
   }
   return out;
+}
+
+/** An army's datasheet names (its faction id; a Space Marine chapter: the Space Marines'), from the app's units. */
+export function armySheets(factionId, units) {
+  const all = units ?? [], f = all.some(u => u.faction_id === factionId) ? factionId : (ALSO[factionId] ?? factionId);
+  return [...new Set(all.filter(u => u.faction_id === f).map(u => u.name))];
+}
+
+/** An army's renamed datasheets: { "<old name>": "<its new codex datasheet>" } (the units' superseded_by). */
+export function armyRenamed(factionId, units) {
+  const all = units ?? [], f = all.some(u => u.faction_id === factionId) ? factionId : (ALSO[factionId] ?? factionId);
+  const byId = new Map(all.filter(u => u.faction_id === f).map(u => [u.id, u]));
+  return Object.fromEntries([...byId.values()].filter(u => u.superseded_by && byId.get(u.superseded_by)).map(u => [u.name, byId.get(u.superseded_by).name]));
+}
+
+/**
+ * A matcher of model names to the datasheets on a board: (name, fix) => { sheet, score } | null. A name is matched
+ * against all of an army's datasheets (and its units on the board) and kept only if that datasheet is on the board,
+ * on that army's side: a Terminator Chaplain is not the Chaplain on Bike because that is the only Chaplain here, nor a
+ * Space Marine Dreadnought the other army's Telemon; a model of a renamed datasheet (Custodian Guard) is its new one
+ * (Custodian Guard Sodality). sheets: [{ name, side }] (the board's); armies: [{ side, id, sheets, renamed? }]; itemId: a community item's, matched for the armies it is offered to only. A side without its army's
+ * datasheets is matched against its units on the board.
+ */
+export function boardMatcher(sheets, armies, itemId = null) {
+  const board = sheets ?? [], onSide = (side) => board.filter(s => s.side === side).map(s => s.name);
+  const pools = (armies ?? []).filter(a => a?.sheets?.length && (!itemId || communityFor(a.id).some(i => i.id === itemId)))
+    .map(a => ({ side: a.side, all: [...new Set([...a.sheets, ...onSide(a.side)])], on: new Set(onSide(a.side)), renamed: a.renamed ?? {} }));
+  if (!itemId || !pools.length) {
+    for (const side of new Set(board.map(s => s.side))) if (!pools.some(p => p.side === side)) pools.push({ side, all: onSide(side), on: new Set(onSide(side)) });
+  }
+  return (name, fix = null) => {
+    let best = null;
+    for (const p of pools) {
+      let m = matchFixed(name, p.all, fix);
+      if (m && !p.on.has(m.sheet) && p.renamed?.[m.sheet]) m = { ...m, sheet: p.renamed[m.sheet] };
+      if (m && p.on.has(m.sheet) && (!best || m.score > best.score)) best = m;
+    }
+    return best;
+  };
 }

@@ -9,6 +9,7 @@
         "🧩 Models offers community models (Tabletop Simulator Workshop collections) for all 28 armies; Space Marine chapters get their own plus the Space Marines'",
         "Better matching of model names to your datasheets: army and chapter names, weapons in the name (Terminator w/ Assault Cannon), words run together (Landraider) or apart (Storm Raven)",
         "Fewer wrong matches: Deathwatch is not Death Company, Blood Claws are not Blood Angels, a Gorkanaut is not a Morkanaut",
+        "A community model is matched only to its own army's units, and only to the right datasheet: a Space Marine Dreadnought no longer fills a Custodes Telemon, nor a Terminator Chaplain a Chaplain on Bike",
         "When several models fit a datasheet, one stored on Steam is ticked first (others may not download in a browser)",
         "A model whose files cannot all be downloaded is no longer kept half-built; a missing texture just leaves it plain"
       ]

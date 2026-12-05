@@ -25,6 +25,8 @@ import { nextTurn, myTurn, moveCandidates, bestMoves, keepMoves, worthOf, riskAf
 import { playOut, turnMoves } from './playout.mjs';
 import { newRecord, addTurn, finish, review, calibration, uploadBody, KEEP_GAMES } from './gamelog.mjs';
 import { CALC_VERSION } from './version.mjs';
+import { armySheets, armyRenamed } from './community.mjs';
+import { dc } from '../js/builder/store.js';
 import { objectiveSides } from './board.mjs';
 import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter } from './deploylib.mjs';
 
@@ -2281,7 +2283,8 @@ function arData() {
     steps: (pv?.steps ?? []).map(st => ({ name: st.name, units: unitsOf(st) })),
     cur: curIndex(), diagram: cornerDiagram,
     // the armies (3D view: the community's models for them in 🧩 Models)
-    armies: ['A', 'B'].map(side => ({ side, id: ctx.state.armies[side]?.roster?.faction_id ?? null, name: ctx.state.armies[side]?.faction ?? null })).filter(a => a.id),
+    armies: ['A', 'B'].map(side => ({ side, id: ctx.state.armies[side]?.roster?.faction_id ?? null, name: ctx.state.armies[side]?.faction ?? null })).filter(a => a.id)
+      .map(a => ({ ...a, sheets: armySheets(a.id, dc.RAW_DATA?.units), renamed: armyRenamed(a.id, dc.RAW_DATA?.units) })),
   };
 }
 
