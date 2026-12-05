@@ -5710,6 +5710,12 @@ Aggressor Squad (95 points)
     const nA = await cp.evaluate(() => window.__calc.state.armies.A.units.length), nB = await cp.evaluate(() => window.__calc.state.armies.B.units.length);
     // ⚡ Place the rest: a whole army set up in its deployment zone in one tap
     check('Deploy: "⚡ Place the rest (n)" is offered for both armies', new RegExp(`Place the rest \\(${nA}\\)`).test(await cp.textContent('#board-place-all-A')) && new RegExp(`\\(${nB}\\)`).test(await cp.textContent('#board-place-all-B')), `${await cp.textContent('#board-place-all-A')} / ${await cp.textContent('#board-place-all-B')}`);
+    // (1.179.1) the units line of my army as the tablet shows it: one line, the button beside it or under it, inside the column
+    const unitsLab = await cp.evaluate(() => {
+      const e = document.getElementById('board-units-lab-A'), b = document.getElementById('board-place-all-A'), col = e?.closest('.tri-army');
+      const r = e?.getBoundingClientRect(), q = b?.getBoundingClientRect();
+      return { h: r?.height ?? 0, fs: e ? parseFloat(getComputedStyle(e).fontSize) : 0, bottom: r?.bottom ?? 0, right: r?.right ?? 0, colRight: col?.getBoundingClientRect().right ?? 0, btn: q ? { top: q.top, right: q.right } : null, text: e?.textContent ?? '' };
+    });
     {
       // the set-up tip: under my army only, with the figures of the test games (1.179.0)
       const tip = await cp.evaluate(() => { const els = [...document.querySelectorAll('#board-deploy-tip')]; return { n: els.length, text: els[0]?.textContent ?? '', side: els[0]?.closest('.tri-army')?.dataset.side ?? null, shown: !!els[0] && els[0].getBoundingClientRect().height > 10 }; });
@@ -5734,6 +5740,7 @@ Aggressor Squad (95 points)
       check('⚡ Place the rest: no unit is set up on top of another', clash && clash.d > -0.05, JSON.stringify(clash));
     }
     check('… and the tip goes when my army is on the table', (await cp.locator('#board-deploy-tip').count()) === 0);
+    check('… and the units line was on one line on the tablet, ⚡ Place the rest under it', unitsLab.h > 0 && unitsLab.h <= unitsLab.fs * 1.9 && !!unitsLab.btn && unitsLab.btn.top >= unitsLab.bottom - 1 && unitsLab.btn.right <= unitsLab.colRight + 1, JSON.stringify(unitsLab));
     await cp.tap('#board-place-all-B');
     check('… and the same for the opponent: both armies are on the table', (await sideN('B')) === nB && (await cp.locator('#board-place-all-B').count()) === 0 && (await zoneOk()), `${await sideN('B')} of ${nB}`);
     check('a plan (not the live table) has no Coach card', (await cp.locator('#board-coach').count()) === 0);

@@ -740,3 +740,7 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
   unit stands free in their lines. So 04.02 is not to be applied outright to a charger's row but weighted by
   the chance the fight is still on (1 - the chance my fight destroys the target). That, with the worn wounds,
   is the form to try next; it needs the 600-game check and a calibration sample of 200+ games to show.
+- 1.179.1, the Deploy step on the tablet: "Units - N/M on the board" under an army was squeezed into three lines
+  beside "Place the rest" (the label had flex-basis 0). The row now wraps (`.row.wrap-row`) and the label keeps
+  its line (`#board-units-lab-A`); the Coach browser block measures it (one line, the button under it, inside
+  the column).

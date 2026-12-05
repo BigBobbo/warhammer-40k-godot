@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.179.1",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Deploy step's units line no longer breaks into three lines on a tablet",
+      "changes": [
+        "Deploy, on a tablet: \"Units · 0/8 on the board\" under an army stays on one line, and ⚡ Place the rest sits under it when the column is too narrow for both (the label used to be squeezed into three lines beside the button)."
+      ]
+    },
+    {
       "version": "1.179.0",
       "date": "2026-12-04",
       "summary": "Combat Calc: what the Coach says you lose in their turn is now checked against dice, set-up advice from test games, and no unit is sent over the table edge",

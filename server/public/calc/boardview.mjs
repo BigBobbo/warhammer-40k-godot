@@ -3514,7 +3514,7 @@ function armyColInner(X) {
     ${b.danger === X ? `<div class="row tri-detail" style="gap:6px;flex-wrap:wrap;align-items:center">${dangerDetailHtml(b)}</div>` : ''}
     ${b.arrive === X ? `<div class="row tri-detail" style="gap:6px;flex-wrap:wrap;align-items:center">${arriveDetailHtml(b)}</div>` : ''}
     ${s1 && s2 && s2.side === X ? pairHtml(s1, s2) : ''}
-    <div class="row" style="margin-top:8px;gap:6px;align-items:center"><span class="lab tiny muted grow">Units · ${onBoardN}/${a.units.length} on the board</span>
+    <div class="row wrap-row" style="margin-top:8px;gap:6px;align-items:center"><span class="lab tiny muted" id="board-units-lab-${X}" style="flex:1 0 auto;white-space:nowrap">Units · ${onBoardN}/${a.units.length} on the board</span>
       ${!di && restOf(X).length >= 2 ? `<button class="chip" data-action="board-place-all" data-side="${X}" id="board-place-all-${X}" title="Set up every unit that is not on the table yet in ${X}'s deployment zone: a starting point to drag from">⚡ Place the rest (${restOf(X).length})</button>` : ''}</div>
     ${onDeploy && me && !di && restOf(X).length ? `<p class="coach-note" id="board-deploy-tip">Set up <b>forward</b>, towards the objectives, as ⚡ Place the rest does. In test games played out with dice: ${esc(DEPLOY_TESTED)}.</p>` : ''}
     <div class="tri-list">${rows}</div>`;
