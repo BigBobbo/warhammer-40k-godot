@@ -813,6 +813,14 @@ try {
       const drawn = await page.evaluate(() => ({ badges: window.__arg.labels('badge').map(Number).sort((a, b) => a - b), objectives: [...window.__arg.drawn.objectives].sort(), walls: window.__arg.drawn.walls.size }));
       check(`arlive: the numbers of the 2D map on every piece (${N}), the ${L.objectives.length} terrain objectives (each one's area ringed), every wall as a 3D ghost`,
         JSON.stringify(drawn.badges) === JSON.stringify([...order].sort((a, b) => a - b)) && JSON.stringify(drawn.objectives) === JSON.stringify(L.objectives.map(o => o.id).sort()) && drawn.walls === nWalls, JSON.stringify(drawn));
+      // the outlines are FINE lines on each piece's exact edge (a thick band hid where the edge was): measure each
+      // drawn ribbon's width from its first two vertices (both sides of its first segment, card inches)
+      const widths = await page.evaluate(() => [...window.__arg.drawn.outlines.entries()].map(([no, m]) => {
+        const a = m.geometry.attributes.position.array;
+        return { no, w: Math.round(Math.hypot(a[0] - a[3], a[2] - a[5]) * 1000) / 1000, focus: no === window.__arg.focus };
+      }));
+      check(`arlive: every terrain area has a fine outline on its edge (${widths.length} of ${N}, the focused one ${widths.find(x => x.focus)?.w}" wide, the rest ${[...new Set(widths.filter(x => !x.focus).map(x => x.w))].join('/')}"; was 0.36" + a 1.1" halo)`,
+        widths.length === N && widths.every(x => x.w > 0.05 && x.w <= 0.15), JSON.stringify(widths));
       // Where: the ring over the table, in inches from the person's own edges
       await aim(page, W(10, 20));
       check('arlive: Where: the ring at 10" from the left end and 20" from the far edge reads "10.0" from left · 20.0" from the far edge"',
