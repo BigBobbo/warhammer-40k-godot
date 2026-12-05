@@ -5710,6 +5710,12 @@ Aggressor Squad (95 points)
     const nA = await cp.evaluate(() => window.__calc.state.armies.A.units.length), nB = await cp.evaluate(() => window.__calc.state.armies.B.units.length);
     // ⚡ Place the rest: a whole army set up in its deployment zone in one tap
     check('Deploy: "⚡ Place the rest (n)" is offered for both armies', new RegExp(`Place the rest \\(${nA}\\)`).test(await cp.textContent('#board-place-all-A')) && new RegExp(`\\(${nB}\\)`).test(await cp.textContent('#board-place-all-B')), `${await cp.textContent('#board-place-all-A')} / ${await cp.textContent('#board-place-all-B')}`);
+    {
+      // the set-up tip: under my army only, with the figures of the test games (1.179.0)
+      const tip = await cp.evaluate(() => { const els = [...document.querySelectorAll('#board-deploy-tip')]; return { n: els.length, text: els[0]?.textContent ?? '', side: els[0]?.closest('.tri-army')?.dataset.side ?? null, shown: !!els[0] && els[0].getBoundingClientRect().height > 10 }; });
+      check('Deploy: under my army (and only mine) a tip says how to set up, with the figures of the test games', tip.n === 1 && tip.side === 'A' && tip.shown && /Set up forward/.test(tip.text) && /Place the rest/.test(tip.text) && /won 46% of 600 games against itself set up forward \(4 VP a game fewer\), and 55% instead of 62%/.test(tip.text), JSON.stringify(tip).slice(0, 400));
+      await cp.screenshot({ path: join(SHOTS, 'calc_179_deploy_tip.png') });
+    }
     await cp.tap('#board-place-all-A');
     const zoneOk = () => cp.evaluate(() => { const b = window.__calc.board(); return b.units.every(u => u.models.every(m => { const x = u.x + m.dx, y = u.y + m.dy; return x > 0 && x < 44 && y > 0 && y < 60; })); });
     const sideN = (X) => cp.evaluate((s) => window.__calc.board().tokens.filter(t => t.tk.startsWith(`${s}:`)).length, X);
@@ -5727,6 +5733,7 @@ Aggressor Squad (95 points)
       });
       check('⚡ Place the rest: no unit is set up on top of another', clash && clash.d > -0.05, JSON.stringify(clash));
     }
+    check('… and the tip goes when my army is on the table', (await cp.locator('#board-deploy-tip').count()) === 0);
     await cp.tap('#board-place-all-B');
     check('… and the same for the opponent: both armies are on the table', (await sideN('B')) === nB && (await cp.locator('#board-place-all-B').count()) === 0 && (await zoneOk()), `${await sideN('B')} of ${nB}`);
     check('a plan (not the live table) has no Coach card', (await cp.locator('#board-coach').count()) === 0);
@@ -5751,7 +5758,17 @@ Aggressor Squad (95 points)
     const rows0 = await cp.$$eval('#board-coach .coach-sec[data-sec="movement"] .coach-row', els => els.map(e => { const t = e.querySelector('.coach-tick'); return { unit: e.dataset.unit, kind: e.dataset.kind, tick: !!t, h: t ? t.getBoundingClientRect().height - 2 * parseFloat(getComputedStyle(t, '::after').top) : 0 }; }));
     check('Move: one row for each unit of mine on the table, each with a tick box big enough for a finger (44 px or more)', rows0.length === nA && c0.plan.moves.length === nA && new Set(rows0.map(r => r.unit)).size === nA && rows0.every(r => r.tick && r.h >= 44) && (await cp.getAttribute('#board-coach', 'data-units')) === String(nA), JSON.stringify(rows0.slice(0, 3)));
     const nObj = await cp.evaluate(() => window.__calc.mission().objectives.length);
-    check('"As this leaves the table": every objective with who holds it, the primary it pays, and their best reply', c0.plan.objectives.length === nObj && (await cp.locator('#board-coach-objs .coach-obj').count()) === nObj && Number.isFinite(c0.plan.score.now) && Number.isFinite(c0.plan.score.next) && /Primary:/.test(await cp.textContent('#board-coach-score')) && /Their reply/.test(await cp.textContent('#board-coach .coach-sec[data-sec="end"]')), JSON.stringify({ o: c0.plan.objectives.length, nObj, s: c0.plan.score }));
+    check('"As this leaves the table": every objective with who holds it, the primary it pays, and their best reply', c0.plan.objectives.length === nObj && (await cp.locator('#board-coach-objs .coach-obj').count()) === nObj && Number.isFinite(c0.plan.score.now) && Number.isFinite(c0.plan.score.next) && /Primary:/.test(await cp.textContent('#board-coach-score')) && /Their turn: what you stand to lose/.test(await cp.textContent('#board-coach-reply-lab')), JSON.stringify({ o: c0.plan.objectives.length, nObj, s: c0.plan.score }));
+    {
+      // what I stand to lose in their turn: the rows are the plan's (20% of a unit or more, the first four), each names who; the
+      // figure is their best reply and a spread one mixed (1.179.0), so no unit in their reach is called safe outright
+      const rows = await cp.evaluate(() => [...document.querySelectorAll('#board-coach .coach-sec[data-sec="end"] .coach-threat')].map(el => ({ tk: el.dataset.tk, loss: +el.dataset.loss, text: el.textContent.replace(/\s+/g, ' ').trim() })));
+      const want = c0.plan.threats.filter(t => t.loss >= 0.2).slice(0, 4);
+      check('their turn: the units that stand to lose a fifth or more are listed with the plan\'s own figures and who does it', rows.length === want.length && rows.every((r, i) => r.tk === want[i].unit && Math.abs(r.loss - want[i].loss) < 0.001 && /lost to \S/.test(r.text)) && c0.plan.threats.every(t => t.by.length >= 1 && t.loss > 0 && t.loss <= 1 && t.p >= 0 && t.p <= t.loss + 0.4),
+        JSON.stringify({ rows: rows.map(r => [r.tk, r.loss, r.text.slice(0, 50)]), want: want.map(t => [t.unit, +t.loss.toFixed(3)]), all: c0.plan.threats.map(t => [t.unit, +t.loss.toFixed(2), t.by.length]) }).slice(0, 700));
+      const how = await cp.evaluate(() => document.getElementById('board-coach-how-risk')?.textContent ?? '');
+      check('"How the coach decides" says the loss is two answers mixed, and what the dice said of each', /two answers mixed half and half/.test(how) && /called units safe that then lost 16% of their wounds/.test(how) && /the plan says 21% lost where the dice take 25%/.test(how), how.slice(0, 300));
+    }
     const movers0 = c0.plan.moves.filter(m => !m.fixed && (m.kind === 'charge' ? m.moveDist : m.dist) > 0.05);
     const ends0 = await planEnds();
     check('round 1: no move of the plan ends within engagement range of a unit of theirs; units of mine sent to the same ground are set apart where there is room (fewer stand on each other than without the rule), and a row says so where there is none',
@@ -5760,15 +5777,73 @@ Aggressor Squad (95 points)
     const noteRows = await Promise.all(notes0.map(m => cp.textContent(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${m.unit}"]`)));
     check('… and a unit set down beside the others (or cut short by them) says so on its Move row', notes0.length >= 1 && notes0.length === new Set([...ends0.apart, ...ends0.crowd]).size && notes0.every((m, i) => noteRows[i].includes(m.note)), JSON.stringify(notes0.map((m, i) => [m.unit, m.note, noteRows[i].slice(0, 160)])));
     check('the plan moves units (round 1: towards the objectives) and says how far', movers0.length >= 2 && new RegExp(`${movers0.length} to move`).test(await cp.textContent('#board-coach .coach-sec[data-sec="movement"] h4')), `${movers0.length} movers`);
-    check('the card says what the coach does not count and how it was tested', /Not counted:/.test(await cp.innerHTML('#board-coach-how')) && /simulated/.test(await cp.innerHTML('#board-coach-how')));
+    check('the card says what the coach does not count and how it was tested', /Not counted:/.test(await cp.innerHTML('#board-coach-how')) && /simulated/.test(await cp.innerHTML('#board-coach-how')) && /95% of 80 games/.test(await cp.innerHTML('#board-coach-how')) && /62% of 600 \(66% of 400 with four other pairs of armies\)/.test(await cp.innerHTML('#board-coach-how')) && /Where the army starts counts too/.test(await cp.innerHTML('#board-coach-how')));
     await cp.screenshot({ path: join(SHOTS, 'calc_174_coach_plan.png') });
     {
-      // (1.175.0) an Advance that needs its roll to get onto an objective: the odds, and what a Command Re-roll makes of them
-      const adv = c0.plan.moves.filter(m => m.advRoll && m.advP > 0.02 && m.advP < 0.9);
+      // (1.179.0) the fold opened: what the test games said, as a player reads it under the plan
+      await cp.tap('#board-coach-how > summary');
+      await cp.evaluate(() => document.getElementById('board-coach-how-risk').scrollIntoView({ block: 'center' }));
+      check('"How the coach decides" opens under the plan: the mixed risk, the test games and the set-up are on screen', (await cp.locator('#board-coach-how[open]').count()) === 1 && (await cp.locator('#board-coach-how li').count()) >= 7 && (await cp.locator('#board-coach-how-risk').isVisible()),
+        `${await cp.locator('#board-coach-how li').count()} lines`);
+      await cp.screenshot({ path: join(SHOTS, 'calc_179_coach_how.png') });
+      await cp.tap('#board-coach-how > summary');
+      await cp.waitForFunction(() => !document.getElementById('board-coach-how')?.open);
+      await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
+    }
+    {
+      // (1.175.0) an Advance that needs its roll to get onto an objective: the odds, and what a Command Re-roll makes of them.
+      // (1.179.0: with their turn counted as two answers mixed, the round-1 plan of this table has no such Advance of its own,
+      //  so the case is made when it is missing: a unit of mine is set down a move and a few inches short of an objective - the
+      //  planner itself is asked which unit and where - "my turn starts from here" is tapped, the row is read, and the unit
+      //  is put back where it stood, which gives the plan the checks below were written for)
+      const advOf = (c) => c.plan.moves.filter(m => m.advRoll && m.advP > 0.02 && m.advP < 0.9);
+      const settle = async () => {
+        // (the page again, as after any tap: the card is hidden and shown; the unit shows as moved, and the turn is started from here)
+        await cp.tap('#board-coach button[data-action="board-coach-toggle"]'); await cp.tap('#board-coach button[data-action="board-coach-toggle"]');
+        await cp.waitForSelector('#board-coach-restart', { timeout: 120000 });
+        await cp.tap('#board-coach-restart');
+        await cp.waitForFunction(() => { const c = window.__calc.board().coach; return c.complete && c.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready' && !document.querySelector('#board-coach-moved') && !Object.keys(c.done?.moved ?? {}).length; }, null, { timeout: 120000 });
+      };
+      let cA = c0, made = null;
+      if (!advOf(c0).length) {
+        made = await cp.evaluate(async () => {
+          const N = await import('/calc/nextturn.mjs'), CO = await import('/calc/coach.mjs');
+          const b = window.__calc.board(), inp = b.coach.input();
+          const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+          const onTable = (u) => u.models.every(m => { const r = ext(m.fp), X = u.x + m.dx, Y = u.y + m.dy; return X - r >= 0.5 && Y - r >= 0.5 && X + r <= 43.5 && Y + r <= 59.5; });
+          const home = inp.objs.find(o => o.cls === 'home' && o.side === inp.me), a0 = Math.atan2((home?.y ?? 0) < 30 ? -1 : 1, 0);   // towards my table edge
+          const objs = [...inp.objs].sort((p, q) => Math.hypot(p.x - 22, p.y - 30) - Math.hypot(q.x - 22, q.y - 30));
+          let tried = 0;
+          for (const u of [...inp.mine].sort((p, q) => p.models.length - q.models.length))
+            for (const o of objs) for (const extra of [4.5, 5.5, 3.5, 6.5]) for (const da of [0, 0.5, -0.5, 1, -1]) {
+              const d = (u.move ?? 6) + extra, at = { ...u, x: o.x + Math.cos(a0 + da) * d, y: o.y + Math.sin(a0 + da) * d };
+              if (tried >= 48 || !onTable(at) || inp.theirs.some(q => N.unitGap(at, q) < 9)) continue;
+              tried++;
+              const row = CO.coachPlan({ ...inp, mine: inp.mine.map(x => x.key === u.key ? at : x) }, {}).moves.find(x => x.unit === u.key);
+              if (!(row?.advRoll && row.advP > 0.02 && row.advP < 0.9)) continue;
+              const p = b.plan; Object.assign(p.steps[p.cur].tokens[u.key], { x: at.x, y: at.y });
+              const now = window.__calc.board().tokens.find(x => x.tk === u.key);
+              return { unit: u.key, from: { x: u.x, y: u.y }, at: { x: at.x, y: at.y }, obj: o.id, roll: row.advRoll, p: row.advP, tried, set: !!now && Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6 };
+            }
+          return { set: false, tried };
+        });
+        if (made?.set) { await settle(); cA = await coach(); }
+      }
+      const adv = advOf(cA);
       const rr = await cp.$$eval('#board-coach .coach-sec[data-sec="movement"] .coach-row', els => els.map(e => ({ unit: e.dataset.unit, rr: e.querySelector('.coach-cp')?.dataset.reroll ?? null, sub: e.querySelector('.coach-sub')?.textContent.replace(/\s+/g, ' ').trim() ?? '' })));
       check('an Advance that needs its roll to reach an objective shows the roll, its odds and what a Command Re-roll (1 CP) makes of them (the one dice again)',
-        adv.length >= 1 && adv.every(m => { const r = rr.find(x => x.unit === m.unit); return r && r.rr != null && Math.abs(Number(r.rr) - (1 - (1 - m.advP) ** 2)) < 0.002 && new RegExp(`on a ${m.advRoll}\\+ \\(${Math.round(m.advP * 100)}%\\) · Command Re-roll \\(1 CP\\): ${Math.round((1 - (1 - m.advP) ** 2) * 100)}%`).test(r.sub); })
-        && rr.filter(r => r.rr != null).length === adv.length, JSON.stringify({ adv: adv.map(m => [m.unit, m.advRoll, +m.advP.toFixed(3)]), rr: rr.filter(r => r.rr != null) }));
+        adv.length >= 1 && (!made || adv.some(m => m.unit === made.unit)) && adv.every(m => { const r = rr.find(x => x.unit === m.unit); return r && r.rr != null && Math.abs(Number(r.rr) - (1 - (1 - m.advP) ** 2)) < 0.002 && new RegExp(`on a ${m.advRoll}\\+ \\(${Math.round(m.advP * 100)}%\\) · Command Re-roll \\(1 CP\\): ${Math.round((1 - (1 - m.advP) ** 2) * 100)}%`).test(r.sub); })
+        && rr.filter(r => r.rr != null).length === adv.length, JSON.stringify({ made, adv: adv.map(m => [m.unit, m.advRoll, +m.advP.toFixed(3)]), rr: rr.filter(r => r.rr != null) }));
+      if (made?.set) {
+        await cp.evaluate((k) => { window.scrollTo(0, 0); document.querySelector(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${k}"]`)?.scrollIntoView({ block: 'center' }); }, made.unit);
+        await cp.screenshot({ path: join(SHOTS, 'calc_179_coach_advance_roll.png') });
+        await cp.evaluate(({ unit, from }) => { const p = window.__calc.board().plan; Object.assign(p.steps[p.cur].tokens[unit], { x: from.x, y: from.y }); }, made);
+        await settle();
+        const cB = await coach();
+        check('… and with the unit put back where it stood and "my turn starts from here" tapped, the plan is the one it was', JSON.stringify(cB.plan.moves) === JSON.stringify(c0.plan.moves) && (await cp.locator('#board-coach-moved').count()) === 0,
+          JSON.stringify({ was: c0.plan.moves.map(m => [m.unit, m.kind, +m.dist.toFixed(2)]), now: cB.plan.moves.map(m => [m.unit, m.kind, +m.dist.toFixed(2)]) }).slice(0, 700));
+        await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
+      }
     }
 
     // a row tapped: the move drawn on the map, the reasons under the row; the page does not jump

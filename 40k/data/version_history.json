@@ -2,6 +2,22 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.179.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: what the Coach says you lose in their turn is now checked against dice, set-up advice from test games, and no unit is sent over the table edge",
+      "changes": [
+        "The Coach's \"lost in their turn\" figures are more honest. It used to assume their whole army goes for your most valuable units: in 120 test games the units it called safe then lost 16% of their wounds in the next enemy turn (one in eleven was destroyed), and more than half of the units it wrote off survived. A unit's figure is now two answers mixed half and half: their best reply, and their attacks spread over what each of their units reaches. Units called safe now lose 3%, and over all units the plan says 21% lost where the dice take 25%. A unit that only the spread reply reaches gets its own line under \"Their turn: what you stand to lose\", with who does it.",
+        "Still off, and said on the card: a unit of yours that has charged loses more in their turn than its figure says (about 33% said, 42% lost in the test games). It goes into their turn already worn by the fight, and is destroyed more often than the plan counts. Treat a charge's figure as the low end.",
+        "Following the plan with this is no worse than before in test games (it won 51.8% of 600 against the plan without it), and the plan as a whole is re-measured: 95% of 80 games against the older turn-card advice, 62% of 600 against a player who charges everything (66% of 400 with four other pairs of armies).",
+        "Deploy: a line under your army says how to set up, from test games: forward, towards the objectives, as ⚡ Place the rest does. Set up at the back of its zone the same plan won 46% of 600 games against itself set up forward (4 VP a game fewer), and 55% instead of 62% against a player who charges everything. (The first turn is rolled after deployment, so there is one answer for going first and second.)",
+        "Every model ends its move on the table. A long unit - a column of bikes - sent round a ruin onto an objective near the table edge could be told to end with its last model 2\" over the edge. The Coach now sets it down at the nearest place where the whole unit fits, still in range of the objective and within its move. Found by checking 2,121 planned moves from test games against the rules of a legal move; this was the only break.",
+        "A charge made to tie a unit up says what it saves with the charge roll counted: a charge that fails ties nothing up, so the figure for your other unit is never better than the roll allows, and the line says \"(the charge roll counted)\".",
+        "A unit with no room among your others reads \"tight there: fit its models in around your others\".",
+        "An Advance that any roll makes says so (\"an Advance gets there on any roll\") instead of \"on a 1+\".",
+        "The test games themselves were wrong in one place and are fixed: a unit that charged fought the most valuable unit in reach, not the unit it had charged. \"How the coach decides\" carries the new figures and says what 50% means (every game is played twice with the armies swapped)."
+      ]
+    },
+    {
       "version": "1.178.0",
       "date": "2026-12-04",
       "summary": "Combat Calc: the Coach says when a charge is made to tie a unit up, and no longer leaves a fast unit behind for want of room",

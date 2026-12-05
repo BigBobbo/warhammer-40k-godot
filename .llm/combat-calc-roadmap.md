@@ -655,7 +655,78 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
 - The browser test of the tie-up line is conditional (the table of the Coach block has no such charge in round
   2): it checks that the rows that say "ties them up" are exactly the plan's, and takes a screenshot when there
   is one. The line itself was seen in round 3 of the flow script (scratch, not in the repo).
-- Still open: deployment advice (the arena deploys forward for both players); a plan tried with dice on the
+- Still open (deployment advice: done in 1.179.0, below): a plan tried with dice on the
   card ("how often does this turn go well"); Crushing Impact as a prompt of my own turn (needs Toughness); a
   landscape map for a tablet held sideways (the board is drawn 44 wide by 60 tall, so the map is height-bound
   there).
+- 1.179.0, the arena itself. Reading a lost game (scenario 6, the coach second): a unit that charged the Telemon
+  (the plan: 72% to destroy it) fought the Shield-Captain's unit standing beside it instead, because `fightOne`
+  picked the fight by "share of wounds x points". A unit of the player whose turn it is now fights the unit its
+  plan sent it at (`flags.fightTarget`: the charge target, or `move.fight.target`), when that one is in
+  engagement range; the other player's units still pick by what costs their enemy most. With that fix the
+  charge-everything mirror reads: Space Wolves 65.2%, Custodes 34.8% (600 games), going first 49.2%.
+- What the win rate means. Every scenario is played twice with the armies swapped, so 50% = no better than
+  the other policy. Per seat, against berserk (1.178.0 + the fix, 600 games): as Space Wolves 79.5% (65.2% when
+  both charge everything), as Custodes 44.8% (34.8%). Four other pairings, 400 games: 65.1% +-4.7, every one
+  of the eight seats above its charge-everything figure (ork-sw as Orks least: 24% against 21%). On the final
+  1.179.0 code (snap-o, the figures on the card): against berserk 62.3% +-3.9 of 600 (as Space Wolves 77.3%,
+  as Custodes 47.3%; going first 71.5%, second 53.2%), the four other pairings 65.8% +-4.7 of 400, against the
+  older turn-card advice 95.0% +-4.8 of 80.
+- First and second turn. Coach against coach the player going first wins about 57% (three runs: 57.5 / 59.9 /
+  52.4% of 400-1000 games); berserk against berserk it is even (49.2%). Against berserk the coach wins 70%
+  going first and 54% going second. Round by round (scratch `rounds.mjs`): as second player the coach scores
+  about 9 VP more than berserk would in the same seat and lets the other side score 5 more; it charges about
+  half as often in rounds 3-4 (1.2 charges against 2.6) because the objectives pay more (`declined.mjs`: of 24
+  charges it passed up, the objective it took instead was worth 3.4 VP more on average). No rule was changed
+  for this: parameter sweeps round the present values (ppv, riskW, kill, counter, stage, lock, chargeMin, wear)
+  showed nothing outside the noise of 120-200 games.
+- Deployment (`tools/arena/policies.mjs`: `v2:{"deploy":"back"}`, arena.autoDeploy style 'back'). The same plan
+  set up at the back of its zone against itself set up forward: 46.1% +-4.0 of 600 on the final code (margin
+  -4.2 VP +-2.9; going first 54.5%, second 37.7%; on 1.178.0 it was 43.5%); against berserk 55.3% +-4.0 (first
+  65.2%, second 45.5%) where forward gets 62.3%. The Board's "Place the rest" already sets up
+  forward; the Deploy step now says so under my army (`#board-deploy-tip`, `DEPLOY_TESTED`), until my army is
+  on the table. The first turn is rolled after deployment (no choice), so there is one answer for both cases.
+- Is the plan's risk right? (scratch `calib.mjs`: the row's `risk` against the share of the unit's wounds, as
+  it stood when the plan was made, that the next enemy turn took; 20 games against berserk.) Their best reply
+  alone (focusPlan) puts every attack on the units worth most: 310 unit-turns were called safe (risk under 2%)
+  and lost 17.7% of their wounds (10.6% destroyed); 49 were written off (97% lost) and lost 43% (37%
+  destroyed); all units: 17.1% said, 22.8% lost. `COACH.hedge` (0.5): half of a unit's risk is the same attacks
+  spread - each unit of theirs on one of the units of mine it reaches, the likelier the more that gives it
+  (worth to them x the share of the unit it removes). With it: called safe 94 unit-turns, 3.1% lost (1.1%
+  destroyed); written off 22, 78% lost; all: 21.5% said, 24.8% lost. Against the coach itself as opponent the
+  same shape (called safe: 1.5% lost; all 20% said, 26% lost with the older yardstick). The rows of the reply
+  (`plan.threats`) carry the mixed figure, and a unit only the spread reply reaches gets a row with who.
+  Arena: hedge 0.5 against berserk 62.5% +-3.9 of 600 (62.2% without), against the plan without it 51.8% +-4.0 of 600 (margin +1.8 VP +-2.7).
+- The same check on the final code with a larger sample (120 games each): best reply alone - called safe
+  1911 unit-turns, 15.5% of wounds lost, 9.4% destroyed; written off 292, 52% lost, 46% destroyed; all 16.7%
+  said, 22.1% lost. Mixed (the default) - called safe 650, 3.4% lost, 0.8% destroyed; written off 119, 78%
+  lost; all 21.2% said, 24.8% lost. The figure is 0.4 x chance destroyed + 0.6 x share of wounds (`wear`): on
+  that yardstick the dice give 21.9%, so over all units it is right; the card's figures are these.
+- Still off: a unit of mine that has charged loses more than the plan says (charge made: 33.2% said, 41.5% of
+  wounds lost, 33% destroyed; fighting on: 36% said, 39% lost). Scratch `diag_charge.mjs` (200 charges that
+  came off): the share of wounds is close (41% implied, 45% lost) but the chance it is destroyed is half the
+  real one (21% said, 41% destroyed): the unit goes into their turn having already lost 15% of itself to the
+  fight in my own turn (39 of the 200 were down to 60% or less, and three in four of those died), and the
+  plan counts their turn against the unit at full wounds. Two smaller things tried as switches and taken out
+  again (calibration, 20 games each): the charge target's fight in their turn without the second discount
+  for the chance my fight destroys it (32.3% said instead of 32.9%: no difference), and their other units
+  not shooting a unit of mine that is in combat (04.02; 26% said, further off - it removes an over-count that
+  was hiding part of the gap). Next step: their turn counted against the wounds the unit has left after the
+  fight in my turn (the kill chance against W - fight back, scaled to the whole unit), together with 04.02 for
+  my engaged units in `turnThreats`; it changes which charges are made, so it needs the 600-game check.
+- 1.179.0, every model on the table. An invariant check over 353 positions from arena games (2121 rows:
+  one row per unit, numbers finite, the move within M / M+6, no move ending in engagement range, no two of my
+  units on each other unless a row says "tight there", the tie figures, the same plan twice) found one break:
+  a column of four bikes sent round a ruin onto an objective 7" from the table edge ended with its last model
+  2" over the edge (nextturn.moveCandidates follows the route of the unit's centre). `legalEnd` now also asks
+  for every model on the table and sets the unit down at the nearest place that is (within 6", still on the
+  objective, within its move). The position is a unit test. About one row in eight says "tight there".
+- 1.179.0, the tie-up figure: the plan's own figure for the other unit, floored by (1 - charge chance) x what
+  it was, and the line says "(the charge roll counted)" when the charge is not sure.
+- 1.179.0, the browser check of the Advance roll. With the mixed risk the round-1 plan of the Coach block's
+  table has no Advance that needs a roll of its own (the second Thunderwolf unit no longer doubles up on the
+  centre), so the check makes the case: the planner is asked in the page for a unit and a place a move and a
+  few inches short of an objective, the unit is set down there, "Not so: my turn starts from here" is tapped
+  (the first browser use of that button), the row is read (3+ (67%), Command Re-roll 89%), and the unit is put
+  back; the next check asserts the plan is the one it was. An Advance that any roll makes now reads "an
+  Advance gets there on any roll" (unit test over every roll 1-6).

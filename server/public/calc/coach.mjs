@@ -63,6 +63,7 @@ export const COACH = {
   stagePlan: 1,       // 1: a move towards an objective counts less when the plan itself takes that objective this turn; 0: only when it is mine already
   heldAll: 1,         // 1: what they can bring against an objective counts the charges at a unit of mine standing on it also before mine is there (the plan is the same once its moves are made); 0: only at units on it now
   replyBest: 1,       // 1: their reply is the better for them of two ways to choose targets (cheapest to destroy first, worth most first); 0: cheapest first only
+  hedge: 0.5,         // their turn is theirs to play: this share of a unit's risk is their attacks spread (each unit of theirs on one of the units it reaches, the likelier the more it gets there), the rest their focused reply
   keepAlive: 1,       // 1: an objective is kept by the OC still alive after their turn (the biggest unit there alive or not, the rest by what is left of them); 0: by all my OC there, less for the biggest unit's risk
   fightOrder: 1,      // 1: my fights are put in the order to fight them (fightOrder: where striking first saves most); 0: no order is given
   legal: 1,           // 1: no move ends within engagement range of their models (09.03) - beside them or short of them; 0: where the line ends
@@ -269,7 +270,7 @@ export function coachContext(c, params = {}) {
  *      on: Map(targetKey -> { frac, pk, by }) (my attacks, target by target),
  *      objectives: [{ id, label, mine, theirs (OC as the plan leaves it), owner: 'me' | 'them' | null, was, keep (P I still control it
  *               after their turn), bring (the OC they can bring with normal moves), bringAll (with Advances, charges, reserves) }],
- *      threats: [{ unit, name, loss (share of the unit), p (destroyed), by: [{ key, name }] }] (their best reply to the plan),
+ *      threats: [{ unit, name, loss (share of the unit), p (destroyed), by: [{ key, name }] }] (their reply to the plan: their best one and a spread one mixed, COACH.hedge),
  *      score: { now (primary VP at the end of this turn), next (in my next Command phase, with what I keep), deny (theirs, next Command phase) } }
  */
 export function coachPlan(c, params = {}) {
@@ -322,11 +323,13 @@ export function coachPlan(c, params = {}) {
     return null;
   };
   const legalEnd = (u, x, y, dist, { ok, most = Infinity }) => {
-    if (!(P.legal > 0) || clearAt(u, x, y)) return { x, y, dist };
+    // (and every model on the table: a long unit sent to an objective by the edge is set down where all of it fits)
+    const clear = !(P.legal > 0) || clearAt(u, x, y);
+    if (clear && onTable(u, x, y)) return { x, y, dist };
     // (what the way round terrain adds to the straight line is kept for the place beside it)
     const bent = Math.max(0, dist - Math.hypot(x - u.x, y - u.y)), far = (px, py) => Math.hypot(px - u.x, py - u.y) + bent;
-    const sp = beside(u, x, y, [], (px, py) => clearAt(u, px, py) && far(px, py) <= most + 1e-6 && ok(px, py));
-    return sp ? { x: sp.x, y: sp.y, dist: far(sp.x, sp.y), shifted: true } : null;
+    const sp = beside(u, x, y, [], (px, py) => (!(P.legal > 0) || clearAt(u, px, py)) && far(px, py) <= most + 1e-6 && ok(px, py), clear ? 6 : 4);
+    return sp ? { x: sp.x, y: sp.y, dist: far(sp.x, sp.y), ...(clear ? {} : { shifted: true }) } : null;
   };
   // A move towards something (an objective for a later turn, a target, the place a charge is rolled from): `want` inches
   // along the way there, shorter until it is clear of them. -> { x, y, dist }
@@ -440,7 +443,7 @@ export function coachPlan(c, params = {}) {
       if (rc.dist != null && need <= 6) {
         // an Advance gets there on a roll (10.05): no charge after, only ASSAULT weapons shoot
         const roll = Math.max(1, Math.ceil(need - 1e-9)), pa = clamp01((7 - roll) / 6);
-        add({ id: `adv:${o.id}`, kind: 'advance', obj: o.id, label: o.label, x: rc.x, y: rc.y, dist: rc.dist, adv: true, p: pa, roll, objs: [o.id], threat: at1(u, rc.x, rc.y), why: [`an Advance gets there on a ${roll}+`] });
+        add({ id: `adv:${o.id}`, kind: 'advance', obj: o.id, label: o.label, x: rc.x, y: rc.y, dist: rc.dist, adv: true, p: pa, roll, objs: [o.id], threat: at1(u, rc.x, rc.y), why: [roll <= 1 ? 'an Advance gets there on any roll' : `an Advance gets there on a ${roll}+`] });
       }
       // nearer to it for a later turn: a normal move (it still shoots), or an Advance when it has nothing to shoot
       const tw = stepTo(u, o.x, o.y, Math.min(M, way));
@@ -614,6 +617,42 @@ export function coachPlan(c, params = {}) {
         const t = byT.get(b.key), pr = pair?.[u.key]?.[b.key];
         if (!t || !((pr?.fMu ?? 0) > 0)) continue;
         counter += b.melee * (rem.get(b.key) ?? 1) * Math.min(1, pr.fMu * share(u) * (1 - loss) / Math.max(0.5, (pr.W ?? 1) * wshare(t))) * worthOf.get(b.key);
+      }
+    }
+    // their turn is theirs to play, and they do not always put everything on the units I would: beside the focused reply,
+    // the same attacks spread - each unit of theirs on one of the units of mine it reaches, the likelier the more that
+    // gives it - and a unit's loss is a mix of the two (P.hedge). Played out with dice, the focused reply alone called
+    // units safe that then lost a fifth of their wounds, and wrote off units that lost half.
+    if (P.hedge > 0 && rows.length) {
+      const lists = new Map();
+      for (const r of rows) for (const b of r.by) {
+        const w = Math.max(1e-6, worthToThem(r)) * Math.min(1, b.part.mu / Math.max(0.5, r.wounds));
+        if (!lists.has(b.key)) lists.set(b.key, []);
+        lists.get(b.key).push({ r, b, w });
+      }
+      const mu = new Map(), va = new Map(), who = new Map();
+      for (const [bk, list] of lists) {
+        const tot = list.reduce((a, x) => a + x.w, 0);
+        if (!(tot > 0)) continue;
+        for (const x of list) {
+          const q = x.w / tot, m = q * x.b.part.mu, k = x.r.key;
+          mu.set(k, (mu.get(k) ?? 0) + m);
+          va.set(k, (va.get(k) ?? 0) + Math.max(0, q * ((x.b.part.v ?? 0) + x.b.part.mu ** 2) - m * m));
+          if (m > 0) { if (!who.has(k)) who.set(k, []); who.get(k).push({ key: bk, m, big: m > 0.05 * x.r.wounds }); }
+        }
+      }
+      const rowOf = new Map(out.rows.map(x => [x.unit, x]));
+      for (const r of rows) {
+        const m = mu.get(r.key) ?? 0;
+        if (!(m > 0) && !out.has(r.key)) continue;
+        const pS = m > 0 ? killChance([{ mu: m, v: va.get(r.key) ?? 0 }], r.wounds) : 0;
+        const spread = clamp01((1 - P.wear) * pS + P.wear * Math.min(1, m / Math.max(0.5, r.wounds)));
+        const loss = (1 - P.hedge) * (out.get(r.key) ?? 0) + P.hedge * spread;
+        if (!(loss > 1e-4)) continue;
+        out.set(r.key, loss);
+        const row = rowOf.get(r.key);
+        if (row) { row.loss = loss; row.p = (1 - P.hedge) * row.p + P.hedge * pS; }
+        else { const w = (who.get(r.key) ?? []).sort((a, b) => b.m - a.m); out.rows.push({ unit: r.key, loss, p: P.hedge * pS, by: w.filter((x, i) => x.big || i === 0).map(x => x.key) }); }
       }
     }
     out.counter = counter;
@@ -795,7 +834,7 @@ export function coachPlan(c, params = {}) {
             // ... when that still makes most of the move (a unit left far behind for want of room as a block is worse
             // advice than its move with its models set where they fit: the player arranges them, the plan cannot)
             if (short && short.dist >= P.shortMin * dist) { patch.set(u.key, { x: short.x, y: short.y, dist: short.dist, apart: true, short: true, ...(o.adv && short.dist <= M + 1e-6 ? { adv: false } : {}), note: 'stops short: your other units are in the way further on' }); end = { x: short.x, y: short.y }; cost += Math.hypot(short.x - ex, short.y - ey); }
-            else { patch.set(u.key, { crowd: true, note: 'no room for the whole unit beside your others there: set its models where they fit' }); crowd.push(u.key); cost += short ? Math.hypot(short.x - ex, short.y - ey) : 30; }
+            else { patch.set(u.key, { crowd: true, note: 'tight there: fit its models in around your others' }); crowd.push(u.key); cost += short ? Math.hypot(short.x - ex, short.y - ey) : 30; }
           }
         }
         friends.push(...basesAt(u, end.x, end.y));
@@ -823,14 +862,17 @@ export function coachPlan(c, params = {}) {
 
   const att = attacks(), rkEnd = risks(att.rem), opEnd = ocPlan(rkEnd), { oc } = opEnd;
   // what a charge does besides its fight: their unit is in combat when their turn comes, and one that Falls Back does not
-  // shoot or charge (09.07). Read off the plan itself: what my other units lose in their turn, against the same plan with
-  // this charge tying nothing up (everything else as it is: where the units end, what my attacks remove).
+  // shoot or charge (09.07). Read off the plan itself: what my other units lose in their turn with this charge tying
+  // nothing up (was) and with it (now: the plan's own figure) - everything else as it is: where the units end, what my
+  // attacks remove. The plan thins their attacks by the chance of the roll; a roll that fails ties nothing up, so the
+  // figure given is never under that share of what it was (64% and a 72% charge: not "0%", 18%).
   const tie = new Map();
   for (const u of mine) {
     const o = chosen.get(u.key);
     if (o.kind !== 'charge' || !(P.lock > 0)) continue;
-    const rk2 = risks(att.rem, u.key);
-    const saved = mine.filter(q => q.key !== u.key).map(q => ({ unit: q.key, name: q.name, now: rkEnd.get(q.key) ?? 0, was: rk2.get(q.key) ?? 0 })).filter(x => x.was - x.now >= 0.08).sort((a, b) => (b.was - b.now) - (a.was - a.now)).slice(0, 2);
+    const off = risks(att.rem, u.key), p = Math.max(0, Math.min(1, o.p ?? 0));
+    const saved = mine.filter(q => q.key !== u.key).map(q => { const was = off.get(q.key) ?? 0; return { unit: q.key, name: q.name, now: Math.max(rkEnd.get(q.key) ?? 0, (1 - p) * was), was }; })
+      .filter(x => x.was - x.now >= 0.08).sort((a, b) => (b.was - b.now) - (a.was - a.now)).slice(0, 2);
     if (saved.length) tie.set(u.key, saved);
   }
   const moves = mine.map(u => {
@@ -849,7 +891,7 @@ export function coachPlan(c, params = {}) {
       // (a charge that does not kill is made for what it stops: said first)
       const tied = tie.get(u.key);
       if (tied) {
-        const line = `it ties ${byT.get(o.melee.t)?.name ?? 'them'} up (in combat it does not shoot or charge your others, 09.07): ${tied.map(x => `about ${Math.round(x.now * 100)}% of ${x.name} lost in their turn, not ${Math.round(x.was * 100)}%`).join('; ')}`;
+        const line = `it ties ${byT.get(o.melee.t)?.name ?? 'them'} up (in combat it does not shoot or charge your others, 09.07): ${tied.map(x => `about ${Math.round(x.now * 100)}% of ${x.name} lost in their turn, not ${Math.round(x.was * 100)}%`).join('; ')}${(o.p ?? 1) < 0.995 ? ' (the charge roll counted)' : ''}`;
         if ((j?.pk ?? d1.pk) < 0.25) why.unshift(line); else why.push(line);
       }
     }

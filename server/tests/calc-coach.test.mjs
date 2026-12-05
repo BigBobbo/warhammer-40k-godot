@@ -256,6 +256,20 @@ test('an Advance onto an objective ends on it: the way round a wall is counted, 
   for (const id of m.holds) assert.ok(N.objectiveGap({ ...c.mine[0], x: m.x, y: m.y }, OBJS.find(o => o.id === id), geo.pieces) <= 1e-6, `holds ${id}`);
 });
 
+test('an Advance onto an objective says the roll it needs and that roll\'s chance: "on a 3+", and "on any roll" when a 1 is enough', () => {
+  // one unit (Move 6) set further and further short of the centre, their unit far off
+  const seen = new Map();
+  for (let d = 8; d <= 17; d += 0.25) {
+    const t = C.coachPlan(ctx([unit('A:1', 22, 30 - d, 3)], [unit('B:1', 22, 57)]), { trace: 'A:1' }).trace.find(x => x.id === 'adv:c');
+    if (!t) continue;
+    assert.ok(t.adv && t.roll >= 1 && t.roll <= 6 && Math.abs(t.p - (7 - t.roll) / 6) < 1e-9, `${d}": a ${t.roll}+ is ${(7 - t.roll)} in 6 (${t.p})`);
+    assert.ok(t.dist > 6 && t.dist <= 6 + t.roll + 1e-6 && t.dist > 6 + t.roll - 1 - 1e-6, `${d}": ${t.dist.toFixed(2)}" on needs a ${t.roll}`);
+    assert.equal(t.why[0], t.roll === 1 ? 'an Advance gets there on any roll' : `an Advance gets there on a ${t.roll}+`);
+    seen.set(t.roll, d);
+  }
+  assert.deepEqual([...seen.keys()].sort(), [1, 2, 3, 4, 5, 6], 'every roll from 1 to 6 met');
+});
+
 test('a charge is weighed from where the move ends: round a wall the roll is longer than through it', () => {
   // bikes (they go round dense terrain) and a unit of theirs 13" on, a long wall in between
   const wall = { id: 'w', cls: 'ruin', cat: 'dense', h: 5, poly: [[6, 22], [38, 22], [38, 24], [6, 24]] };
@@ -340,7 +354,8 @@ test('their reply goes for what holds an objective, and a unit that will not sur
   assert.ok(lossOf(withHold, 'A:big') + lossOf(withHold, 'A:small') >= lossOf(noHold, 'A:big') + lossOf(noHold, 'A:small') - 1e-9, 'the units on the objective draw no less of their fire when holding counts');
   // the OC still alive after their turn keeps the objective: the big unit alone is destroyed and the objective goes
   // with it; with the small unit they do not get to, it is kept
-  assert.ok(lossOf(withHold, 'A:big') > 0.8, `the big unit is destroyed (${lossOf(withHold, 'A:big').toFixed(2)})`);
+  assert.ok(lossOf(C.coachPlan(c, { hedge: 0 }), 'A:big') > 0.8, `by their best reply alone the big unit is destroyed (${lossOf(C.coachPlan(c, { hedge: 0 }), 'A:big').toFixed(2)})`);
+  assert.ok(lossOf(withHold, 'A:big') > 0.6 && lossOf(withHold, 'A:big') < lossOf(C.coachPlan(c, { hedge: 0 }), 'A:big'), `with their attacks spread mixed in, most of it is lost (${lossOf(withHold, 'A:big').toFixed(2)})`);
   const alone = C.coachPlan(ctx([big, far], Bs, { pair, round: 2, phase: 'fight', done: { fought: {} } }));
   assert.ok(centre(alone).keep < 0.3, `held by a unit that does not survive: ${centre(alone).keep.toFixed(2)}`);
   assert.ok(centre(withHold).keep > centre(alone).keep + 0.2, `a second unit they do not get to keeps it: ${centre(withHold).keep.toFixed(2)}`);
@@ -502,6 +517,49 @@ test('no move ends within engagement range of their models (09.03): beside them 
   assert.ok(Object.values(now3.opt).every(q => !q.adv || q.far > 6 || q.roll != null), JSON.stringify(Object.values(now3.opt).filter(q => q.adv).map(q => [q.id, q.far])));
 });
 
+test('their turn is theirs to play: part of a unit\'s risk is their attacks spread over what they reach, not only their best reply (hedge)', () => {
+  // two of theirs in range of two of mine, each takes 3 of 5 wounds off what it shoots; mine cannot hurt them, the Movement phase is over
+  const A = [unit('A:1', 12, 24, 5, { points: 300 }), unit('A:2', 32, 24, 5, { points: 60 })];
+  const Bs = [unit('B:1', 16, 44), unit('B:2', 28, 44)];
+  const pair = pairOf(A, Bs, (a) => (a.key[0] === 'B' ? [3, 2] : [0.2, 0.2]));
+  const at = (hedge) => { const plan = C.coachPlan(ctx(A, Bs, { pair, phase: 'shooting' }), { hedge }); return { m: of(plan), th: Object.fromEntries(plan.threats.map(t => [t.unit, t])) }; };
+  const focus = at(0), mix = at(0.5), spread = at(1);
+  // their best reply alone: both on the unit worth more, the other is called safe
+  assert.ok(focus.m['A:1'].risk > 0.9 && focus.m['A:2'].risk === 0, `${focus.m['A:1'].risk} / ${focus.m['A:2'].risk}`);
+  assert.deepEqual(Object.keys(focus.th), ['A:1']);
+  // with the spread reply mixed in the cheap unit is at some risk, the dear one a little less, and the rows say who
+  assert.ok(mix.m['A:2'].risk > 0.04 && mix.m['A:2'].risk < 0.2, `the cheap unit: ${mix.m['A:2'].risk.toFixed(3)}`);
+  assert.ok(mix.m['A:1'].risk < focus.m['A:1'].risk - 0.04 && mix.m['A:1'].risk > 0.7, `the dear unit: ${mix.m['A:1'].risk.toFixed(3)}`);
+  assert.deepEqual(mix.th['A:2'].by.map(b => b.key).sort(), ['B:1', 'B:2']);
+  assert.ok(Math.abs(mix.th['A:2'].loss - mix.m['A:2'].risk) < 1e-9 && mix.th['A:2'].p < mix.th['A:2'].loss, 'the row carries the same figure; destroyed outright is less likely than hurt');
+  // the mix is half way between the two
+  assert.ok(Math.abs(mix.m['A:1'].risk - (focus.m['A:1'].risk + spread.m['A:1'].risk) / 2) < 1e-6 && Math.abs(mix.m['A:2'].risk - spread.m['A:2'].risk / 2) < 1e-6);
+  // spread, a unit of theirs is likelier on the unit worth more to it: five times the points, five times the attention
+  assert.ok(spread.m['A:1'].risk > 3 * spread.m['A:2'].risk);
+});
+
+test('every model ends its move on the table: a long unit sent round a ruin onto an objective by the edge is set down where all of it fits', () => {
+  // (a position from a played-out game: a column of four bikes, an objective on an area of terrain 7" from the table edge,
+  // the way to it round the corner of a ruin - the route's end put the last bike 2" over the edge)
+  const bike = { shape: 'oval', rx: 1.7716535433070866, ry: 1.0236220472440944 };
+  const u = { ...unit('A:1', 30.2, 52.12, 4, { move: 14, oc: 8, keywords: ['MOUNTED'], points: 175, wTot: 17, total: 4, left: 4 }), models: [-6.06, -2.02, 2.02, 6.06].map(dy => ({ dx: 0, dy, fp: bike, oc: 2 })) };
+  const obj = { id: 'e', cls: 'exp', side: 'A', label: 'By the edge', x: 18.75, y: 49.5, host: ['area'] };
+  const pieces = [
+    { id: 'area', cls: 'area', cat: 'dense', parent: null, link: null, h: 5, height: 'tall', traits: ['obscuring', 'difficult_ground'], poly: [[13, 46], [24.5, 46], [24.5, 53], [13, 53]] },
+    { id: 'gen', cls: 'feature', cat: 'dense', parent: null, link: null, h: 3, height: 'medium', traits: ['obscuring'], poly: [[27.34, 40.6], [28.72, 43.27], [25.16, 45.1], [23.79, 42.43]] },
+    { id: 'ruin', cls: 'feature', cat: 'dense', parent: 'area', link: null, h: 5, height: 'tall', traits: ['obscuring'], poly: [[23.87, 52.43], [18.87, 52.43], [18.87, 51.93], [23.37, 51.93], [23.37, 47.93], [23.87, 47.93]] },
+  ];
+  const c = ctx([u], [], { objs: [obj], geo: { ...GEO, pieces, objectives: [obj] }, pair: {} });
+  const m = C.coachPlan(c).moves[0];
+  assert.equal(m.kind, 'take'); assert.equal(m.obj, 'e');
+  const edge = Math.max(...u.models.map(q => m.y + q.dy + bike.rx));
+  assert.ok(edge <= 60 + 1e-6, `the last bike is on the table (its far edge at ${edge.toFixed(2)}" of 60")`);
+  assert.ok(u.models.every(q => m.x + q.dx - bike.rx >= -1e-6 && m.x + q.dx + bike.rx <= 44 + 1e-6 && m.y + q.dy - bike.rx >= -1e-6));
+  assert.ok(N.objectiveGap({ ...u, x: m.x, y: m.y }, obj, pieces) <= 1e-6, 'and the unit is in range of the objective there');
+  assert.ok(m.dist <= 14 + 1e-6 && Math.hypot(m.x - u.x, m.y - u.y) <= m.dist + 1e-6, `within its move (${m.dist.toFixed(1)}")`);
+  assert.deepEqual(m.holds, ['e']);
+});
+
 test('units of mine do not end their moves on each other: the later one ends beside the earlier, still on the objective and within its move', () => {
   const one = [OBJS.find(o => o.id === 'c')];
   const A = [unit('A:1', 22, 23.5, 5, { ranges: [], move: 8 }), unit('A:2', 22, 21.6, 5, { ranges: [], move: 8 }), unit('A:3', 22, 10, 5, { ranges: [], move: 6 })];
@@ -555,7 +613,7 @@ test('a unit sent through a block of my own units with no room beside them: it s
     const was = of(C.coachPlan(c, { apart: 0 }))['A:1'], now = of(C.coachPlan(c))['A:1'];
     assert.ok(was.adv && was.dist > 9 && overlap(at(was), wall), JSON.stringify([was.kind, was.adv, was.dist, was.x, was.y]));
     assert.ok(now.crowd && !now.apart && !now.short && now.adv && Math.abs(now.dist - was.dist) < 1e-9 && now.x === was.x && now.y === was.y, JSON.stringify([now.kind, now.x, now.y, now.dist, now.crowd]));
-    assert.equal(now.note, 'no room for the whole unit beside your others there: set its models where they fit');
+    assert.equal(now.note, 'tight there: fit its models in around your others');
     // (with no least share of the move, it stops short there too: half an inch, a normal move)
     const cut = of(C.coachPlan(c, { shortMin: 0 }))['A:1'];
     assert.ok(cut.short && !cut.crowd && !cut.adv && cut.dist > 0.05 && cut.dist <= 6 + 1e-6 && !overlap(at(cut), wall), JSON.stringify([cut.dist, cut.adv, cut.short]));
@@ -573,9 +631,16 @@ test('a charge that kills nothing is made for what it stops: their shooters in c
   assert.ok(m['A:1'].fight.kill < 0.05, 'the charge itself destroys nothing');
   const t = m['A:1'].tie;
   assert.ok(Array.isArray(t) && t.length === 1 && t[0].unit === 'A:2' && t[0].was - t[0].now >= 0.08, JSON.stringify(t));
-  assert.match(m['A:1'].why[0], /^it ties B:t up \(in combat it does not shoot or charge your others, 09\.07\): about \d+% of A:2 lost in their turn, not \d+%$/);
-  assert.ok(Math.abs(t[0].now - m['A:2'].risk) < 1e-9, 'the figure is the risk the plan gives that unit');
-  // the same table with units in combat counted as free to shoot: nothing is tied up, and the charge is not worth making
+  assert.match(m['A:1'].why[0], /^it ties B:t up \(in combat it does not shoot or charge your others, 09\.07\): about \d+% of A:2 lost in their turn, not \d+%( \(the charge roll counted\))?$/);
+  // the roll that fails ties nothing up: that share of the risk stays
+  const pc = m['A:1'].chargeP;
+  assert.ok(pc > 0.3 && pc <= 1 && t[0].now >= (1 - pc) * t[0].was - 1e-9 && t[0].now < t[0].was, JSON.stringify([pc, t[0]]));
+  assert.ok(Math.abs(t[0].now - Math.max(m['A:2'].risk, (1 - pc) * t[0].was)) < 1e-9, 'the plan\'s own figure for that unit, never under the share the failed roll leaves');
+  assert.equal(/the charge roll counted/.test(m['A:1'].why[0]), pc < 0.995);
+  // the same table with units in combat counted as free to shoot: nothing is tied up, and the charge is worth next to nothing
   const m0 = of(C.coachPlan(c, { lock: 0 }));
-  assert.ok(m0['A:1'].tie == null && m0['A:1'].kind !== 'charge', JSON.stringify([m0['A:1'].kind, m0['A:1'].tie]));
+  assert.ok(m0['A:1'].tie == null, JSON.stringify([m0['A:1'].kind, m0['A:1'].tie]));
+  const gain = (prm) => { const tr = C.coachPlan(c, { ...prm, trace: 'A:1' }).trace, tot = (id) => tr.find(x => x.id === id).total; return tot('chg:B:t') - tot('stay'); };
+  assert.ok(gain({}) > 3 && gain({ lock: 0 }) < 0.5, `the charge is made for the tie: worth ${gain({}).toFixed(2)} VP with it, ${gain({ lock: 0 }).toFixed(2)} without`);
+  assert.ok(of(C.coachPlan(c, { lock: 0, hedge: 0 }))['A:1'].kind !== 'charge', 'and by their best reply alone it is not made at all');
 });

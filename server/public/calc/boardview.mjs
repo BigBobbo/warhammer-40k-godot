@@ -1605,7 +1605,11 @@ let coachMemo = { key: null, state: 'idle', plan: null, inp: null };
 let coachTimer = null;
 const COACH_STEPS = [['movement', 'Move'], ['shooting', 'Shoot'], ['charge', 'Charge'], ['fight', 'Fight']];
 /** The arena's result for the coach's advice (tools/arena, 2026-12-04): shown with the plan, as tested - not a promise. */
-const COACH_TESTED = 'Played out with dice in a simplified game (Space Wolves v Custodes, 45 layouts, 9 missions, each side in turn): following this plan beat the older turn-card advice in 92% of 80 games, and a player who charges everything in 60% of 600 (58% of 200 with four other pairs of armies).';
+const COACH_TESTED = 'Played out with dice in a simplified game (Space Wolves v Custodes, 45 layouts, 9 missions; every game twice, the armies swapped, so 50% is no better than the other player): following this plan beat the older turn-card advice in 95% of 80 games, and a player who charges everything in 62% of 600 (66% of 400 with four other pairs of armies).';
+/** The plan's "lost in their turn" against what the dice then took (scratch calib: 120 arena games against the charge-everything player, a share of the unit as it stood when the plan was made). */
+const RISK_TESTED = 'Checked against dice in 120 test games: their best reply alone called units safe that then lost 16% of their wounds in the next enemy turn (one in eleven destroyed); mixed, the units called safe lose 3%, and over all units the plan says 21% lost where the dice take 25%. A unit of yours that has charged still loses more than its figure says (about 33% said, 42% lost): it goes into their turn already worn by the fight, and is destroyed more often than the plan counts.';
+/** The set-up, measured the same way (arena.autoDeploy 'forward' against 'back'; tools/arena/run.mjs --p 'v2:{"deploy":"back"}'). */
+const DEPLOY_TESTED = 'set up at the back of its zone, the same plan won 46% of 600 games against itself set up forward (4 VP a game fewer), and 55% instead of 62% against a player who charges everything';
 
 /** What is ticked off this player turn. */
 function coachDone(lv = livePlan(), g = gameNow()) {
@@ -1906,7 +1910,7 @@ function coachHtml() {
       <span class="riskbar" aria-hidden="true"><i style="width:${Math.round(Math.min(1, t.loss) * 100)}%"></i></span><b>${pct(t.loss)}</b> of ${nm(t.unit, me)} <span class="muted">lost to ${esc(t.by.slice(0, 3).map(x => shortName(x.name)).join(', '))}${t.by.length > 3 ? ` +${t.by.length - 3}` : ''}</span></div>`).join('')
     : '<p class="coach-note">Nothing of theirs does much to you where this leaves your units.</p>';
   const endBody = `<div class="coach-objs" id="board-coach-objs">${plan.objectives.map(objRow).join('')}</div>${was.c.mission ? scoreLine : ''}
-    <div class="coach-lab">Their reply, as they would best play it</div>${threatHtml}`;
+    <div class="coach-lab" id="board-coach-reply-lab">Their turn: what you stand to lose</div>${threatHtml}`;
 
   // ---- what to watch out for (on top)
   const problems = [];
@@ -1975,12 +1979,13 @@ function coachHtml() {
     ${section('end', '★', 'As this leaves the table', '', endBody)}
     ${foldHtml('coach-how', 'How the coach decides, and what it does not know', `<ul class="keep tiny">
         <li>Everything is weighed in victory points over the rest of the game: what your primary mission (${esc(was.c.mission ?? 'not set')}) pays for each objective now and in your next Command phase, what it takes from theirs, the cards in both hands that pay for control or a kill, and a unit’s points for the turns still to come.</li>
-        <li>Your attacks are counted a target at a time (two units that only together destroy a target are both sent), less what fights back; then their best reply to where the plan leaves you: their units on the targets worth most to them. A unit of theirs you are in combat with is mostly out of that reply (it fights you, or Falls Back and does not shoot or charge, 09.07): a charge made for that says "ties them up" and what it saves.</li>
+        <li>Your attacks are counted a target at a time (two units that only together destroy a target are both sent), less what fights back; then their turn against where the plan leaves you. A unit of theirs you are in combat with is mostly out of it (it fights you, or Falls Back and does not shoot or charge, 09.07): a charge made for that says "ties them up" and what it saves.</li>
+        <li id="board-coach-how-risk">What a unit of yours stands to lose in their turn is two answers mixed half and half: their best reply (their units on the targets worth most to them) and the same attacks spread (each of their units on something it reaches). ${esc(RISK_TESTED)}</li>
         <li>It plans again from the table as it is: move a unit on the map, tick a step, record a loss, and the rest of the turn follows.</li>
         <li><b>Not counted:</b> stratagems and command points (the core stratagems they can answer with are named under each phase; the odds do not include them), units arriving from reserves or getting out of a transport, pile-in and consolidation moves, a unit’s own abilities beyond its weapons (a Fights First of theirs among them), and where single models stand. A charge is measured in a straight line from where the move ends. Cards and reserves are on the cards below the map.</li>
-        <li>Where a move ends (core rules 09.03): no move of the plan ends within engagement range (2") of their models; it ends beside them or short of them, and a charge is rolled from there. A unit is planned as a block that keeps its formation: where two of yours are sent to the same ground, the later one is set down beside the earlier or stops short, and its row says so when the whole block has no room (set its models where they fit).</li>
+        <li>Where a move ends (core rules 09.03): no move of the plan ends within engagement range (2") of their models; it ends beside them or short of them, and a charge is rolled from there. A unit is planned as a block that keeps its formation: where two of yours are sent to the same ground, the later one is set down beside the earlier or stops short, and its row says "tight there" when the whole block has no room (fit its models in around your others: the plan keeps the move rather than leave the unit far behind).</li>
         <li>The order of the fights (core rules 12.04): units that charged fight first; when the last of them has fought, the other fights are picked turn about, starting with the other player (with no charge at all: with you). Among your own, the fight where striking first saves most comes first.</li>
-        <li>${esc(COACH_TESTED)} The simulated game leaves out the same things, and its players are scripts, not people.</li>
+        <li>${esc(COACH_TESTED)} Where the army starts counts too: ${esc(DEPLOY_TESTED)}. The simulated game leaves out the same things, and its players are scripts, not people.</li>
       </ul>`, { id: 'board-coach-how' })}
   </div>`;
 }
@@ -3511,6 +3516,7 @@ function armyColInner(X) {
     ${s1 && s2 && s2.side === X ? pairHtml(s1, s2) : ''}
     <div class="row" style="margin-top:8px;gap:6px;align-items:center"><span class="lab tiny muted grow">Units · ${onBoardN}/${a.units.length} on the board</span>
       ${!di && restOf(X).length >= 2 ? `<button class="chip" data-action="board-place-all" data-side="${X}" id="board-place-all-${X}" title="Set up every unit that is not on the table yet in ${X}'s deployment zone: a starting point to drag from">⚡ Place the rest (${restOf(X).length})</button>` : ''}</div>
+    ${onDeploy && me && !di && restOf(X).length ? `<p class="coach-note" id="board-deploy-tip">Set up <b>forward</b>, towards the objectives, as ⚡ Place the rest does. In test games played out with dice: ${esc(DEPLOY_TESTED)}.</p>` : ''}
     <div class="tri-list">${rows}</div>`;
 }
 

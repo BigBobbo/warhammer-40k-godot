@@ -187,6 +187,25 @@ test('the fights of the player whose turn it is follow the order its policy give
   assert.equal(play({ 'A:1': 1, 'A:2': 2 })[0], 'A:1');
 });
 
+test('a unit fights the unit its plan sent it at: a charger its charge target, though a dearer unit is in reach too', () => {
+  // A:1 charges B:1; B:2, worth four times the points, stands beside it and is in engagement range after the charge too
+  const A = [{ ...unit('A:1'), x: 22, y: 24 }], Bs = [{ ...unit('B:1'), x: 22, y: 34 }, { ...unit('B:2', 5, { points: 400 }), x: 29, y: 34 }];
+  const pol = (extra) => ({ name: 'p', plan: () => [{ unit: 'A:1', kind: 'charge', target: 'B:1', x: 22, y: 30, dist: 6, ...extra }], targets: () => null });
+  const play = (extra) => AR.playGame({ A: A.map(u => ({ ...u })), B: Bs.map(u => ({ ...u })), pair: pairOf(A, Bs, 0, 2), objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } },
+    { A: pol(extra), B: idle }, { seed: 4, log: true, rounds: 1 }).turns[0];
+  const t = play({});
+  assert.ok(t.charges[0].ok, 'the charge is made');
+  const at = Object.fromEntries([...t.table.A, ...t.table.B].map(u => [u.key, u]));
+  const gap = (b) => N.unitGap({ ...A[0], x: at['A:1'].x, y: at['A:1'].y }, { ...Bs.find(u => u.key === b), x: at[b].x, y: at[b].y });
+  assert.ok(gap('B:1') <= 2 && gap('B:2') <= 2, `it stands in engagement range of both (${gap('B:1').toFixed(2)}", ${gap('B:2').toFixed(2)}")`);
+  assert.equal(t.fights[0].unit, 'A:1');
+  assert.equal(t.fights[0].target, 'B:1', 'the unit it charged, not the one worth more points');
+  assert.equal(play({ fight: { target: 'B:2' } }).fights[0].target, 'B:2', 'a plan that names the fight is followed');
+  // the other player's units are not planned: they strike at what costs their enemy most
+  const back = t.fights.filter(f => f.side === 'B').map(f => f.target);
+  assert.ok(back.length >= 1 && back.every(k => k === 'A:1'));
+});
+
 test('a charge is made from where the policy ends the move: a unit told to stay charges from where it stands', () => {
   const A = [{ ...unit('A:1'), x: 22, y: 20 }], Bs = [{ ...unit('B:1'), x: 22, y: 30 }];
   const gap = N.unitGap(A[0], Bs[0]);

@@ -292,6 +292,8 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       const f = flags.get(u.key), M = u.move ?? 6;
       if (m.action || m.act) f.action = true;
       if (m.fight?.order != null) f.fightRank = m.fight.order;
+      // (whom the plan has it fight: the target of its charge, or of the fight it is in)
+      if (m.fight?.target ?? (m.kind === 'charge' ? m.target : null)) f.fightTarget = m.fight?.target ?? m.target;
       const fx = u.x, fy = u.y;
       const line = Math.hypot((m.x ?? fx) - fx, (m.y ?? fy) - fy);
       if (m.kind === 'charge' && m.target) {
@@ -381,12 +383,15 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       const foes = st[other(Z)];
       fought.add(a.key);
       if (!st[Z].includes(a) || !a.melee) return;
+      // a unit of the player whose turn it is fights the unit its plan sent it at, when that one is in engagement range
+      // (the plan weighed that fight); else, and for the other player's units, the fight that removes most points
+      const want = Z === X ? flags.get(a.key)?.fightTarget : null;
       let best = null;
       for (const t of engagedWith(a, foes)) {
         const pr = pair?.[a.key]?.[t.key];
         const mu = (pr?.fMu ?? 0) * Math.max(0, Math.min(1, a.left / Math.max(1, a.total)));
         if (!(mu > 0)) continue;
-        const value = Math.min(1, mu / Math.max(0.5, t.w)) * Math.max(1, t.points ?? 1) + 1e-3 * mu;
+        const value = (t.key === want ? 1e9 : 0) + Math.min(1, mu / Math.max(0.5, t.w)) * Math.max(1, t.points ?? 1) + 1e-3 * mu;
         if (!best || value > best.value) best = { t, pr, mu, value };
       }
       if (!best) return;
