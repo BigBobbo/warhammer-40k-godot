@@ -13,6 +13,7 @@ import { WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, Raycaster, Vector2
 import { sceneSpec, specSummary, usesKits, usesMine, BASE_H, PLATE_H, CHAR_GOLD, SGT_SILVER } from './scene3d.mjs';
 import { loadKits, kitReady, kitModel, kitEnv, kitStatus, disposeKitShared, loadMine, mineStatus } from './models3d.mjs';
 import { openMine } from './mymodels.mjs';
+import { communityRows } from './community.mjs';
 
 const log = (...a) => console.log('[3d]', ...a);
 const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -442,7 +443,7 @@ export function start3d(d) {
       <button class="chip" id="v3d-mine" title="My models: your own 3D models for your units (Tabletop Simulator Workshop, model files), kept on this device">🧩 Models</button>
     </div>
     <div class="v3d-sel" id="v3d-sel" hidden></div>
-    <div class="v3d-note">Tap a model or a name to pick out its unit · drag to turn · pinch or scroll to zoom · two fingers or right-drag to pan. Each unit has its own rim and head colour (the dot on its name; a miniature's plume); gold rim and banner: a character; silver crest: a sergeant. Adeptus Custodes stand as miniatures (cloaks in the army's colour), other armies as stand-in shapes; 🧩 Models: your own models instead. A view only: measure on the 2D board.</div>`;
+    <div class="v3d-note">Tap a model or a name to pick out its unit · drag to turn · pinch or scroll to zoom · two fingers or right-drag to pan. Each unit has its own rim and head colour (the dot on its name; a miniature's plume); gold rim and banner: a character; silver crest: a sergeant. Adeptus Custodes stand as miniatures (cloaks in the army's colour), other armies as stand-in shapes; 🧩 Models: your own models, or the Tabletop Simulator community's, instead. A view only: measure on the 2D board.</div>`;
   document.body.appendChild(host);
   document.body.classList.add('v3d-on');
   const canvas = host.querySelector('#v3d-canvas');
@@ -519,12 +520,23 @@ export function start3d(d) {
     for (const st of d.steps ?? []) for (const u of st.units ?? []) for (const m of u.models ?? []) if (m.label && !out.has(m.label)) out.set(m.label, { name: m.label, side: u.side, fp: m.fp });
     return [...out.values()].sort((a, b) => a.side.localeCompare(b.side) || a.name.localeCompare(b.name));
   };
-  host.querySelector('#v3d-mine').onclick = () => openMine(host, {
-    sheets: boardSheets(),
+  // community models for an army on the board (community.mjs) while none of mine is kept: a dot on 🧩 Models
+  const community = communityRows(d.armies ?? []);
+  const mineBtn = host.querySelector('#v3d-mine');
+  const dot = () => {
+    const on = community.length > 0 && !mineStatus().models;
+    mineBtn.classList.toggle('v3d-dot', on);
+    mineBtn.title = `My models: your own 3D models for your units (Tabletop Simulator Workshop, model files), kept on this device${community.length ? `; community models for ${[...new Set(community.map(c => c.army))].join(' and ')}` : ''}`;
+  };
+  dot();
+  loadMine().then(() => { if (open?.renderer === renderer) dot(); }, () => {});
+  if (community.length) log(`community models for this board: ${community.map(c => `${c.army} ${c.item.id}`).join(', ')}`);
+  mineBtn.onclick = () => openMine(host, {
+    sheets: boardSheets(), armies: d.armies ?? [],
     onChange: async () => {
       await loadMine();
       if (open?.renderer !== renderer) return;
-      kitEnv(renderer); again();
+      kitEnv(renderer); again(); dot();
       log(`my models changed: ${mineStatus().models} models, ${state.kitModels} of ${state.models} on the board drawn as miniatures`);
     },
   });
@@ -601,7 +613,7 @@ export function start3d(d) {
   open = { host, renderer, controls, ro, onKey, scene };
   // for tests and debugging: what is on screen
   globalThis.__v3d = {
-    get state() { return { ...state, kit: kitStatus(), mine: mineStatus(), step: spec.step, steps: spec.steps, units: spec.units.map(u => ({ key: u.key, name: u.name, side: u.side, cx: u.cx, cy: u.cy, accent: u.accent, characters: u.characters, characterNames: u.models.filter(m => m.character).map(m => m.label), sergeants: u.sergeants, sergeantNames: u.models.filter(m => m.sergeant).map(m => m.sergeant), sergeantAt: u.models.filter(m => m.sergeant).map(m => [m.x, m.y]), models: u.models.length, kinds: [...new Set(u.models.map(m => m.body.kind))], kits: [...new Set(u.models.filter(m => m.kit).map(m => m.kit.id))], mine: u.models.filter(m => m.kit?.mine).length, face: u.models.find(m => m.kit)?.face ?? null, at: u.models.map(m => [m.x, m.y]), minis: drawnMinis(unitsGroup, u.key) })), walls: spec.terrain.walls.length, plates: spec.terrain.plates.length, objectives: spec.objectives.length, meshes: countMeshes(scene) }; },
+    get state() { return { ...state, kit: kitStatus(), mine: mineStatus(), community: community.map(c => c.item.id), dot: mineBtn.classList.contains('v3d-dot'), step: spec.step, steps: spec.steps, units: spec.units.map(u => ({ key: u.key, name: u.name, side: u.side, cx: u.cx, cy: u.cy, accent: u.accent, characters: u.characters, characterNames: u.models.filter(m => m.character).map(m => m.label), sergeants: u.sergeants, sergeantNames: u.models.filter(m => m.sergeant).map(m => m.sergeant), sergeantAt: u.models.filter(m => m.sergeant).map(m => [m.x, m.y]), models: u.models.length, kinds: [...new Set(u.models.map(m => m.body.kind))], kits: [...new Set(u.models.filter(m => m.kit).map(m => m.kit.id))], mine: u.models.filter(m => m.kit?.mine).length, face: u.models.find(m => m.kit)?.face ?? null, at: u.models.map(m => [m.x, m.y]), minis: drawnMinis(unitsGroup, u.key) })), walls: spec.terrain.walls.length, plates: spec.terrain.plates.length, objectives: spec.objectives.length, meshes: countMeshes(scene) }; },
     camera, controls, pickAt, scene,
     /** Where on screen (client px) a unit's model nearest its centre is, to tap it in a test (at `k` of its height). */
     screenOf(key, k = 0.5) {

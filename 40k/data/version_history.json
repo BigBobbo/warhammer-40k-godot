@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.176.0",
+      "date": "2026-12-05",
+      "summary": "Combat Calc 3D Board: community models — Tabletop Simulator players' models for your armies, a tap away",
+      "changes": [
+        "🧩 Models now lists community models for the armies on your board: Tabletop Simulator Workshop collections made by players, chosen for each army",
+        "Look up lists the collection's models matched to your datasheets; Keep downloads them from Steam to this device, like models of your own",
+        "Some unit names in those collections are matched for you (old names such as the Null Maiden Rhino, now the Anathema Psykana Rhino)",
+        "A dot on 🧩 Models shows when there are community models for your armies and you have none kept yet",
+        "A look-up that fails no longer leaves the last item's models on screen",
+        "The app keeps only the Workshop links: the models stay on Steam and on your device"
+      ]
+    },
+    {
       "version": "1.175.0",
       "date": "2026-12-05",
       "summary": "Combat Calc 3D Board: My models — your own 3D models for your units (Tabletop Simulator Workshop, OBJ / STL / GLB files)",

@@ -19,6 +19,12 @@ committed, served by this app or put in backups and shared links. The server onl
 Workshop id names (`/api/tts-workshop/<id>`: Steam's API cannot be read from a page). Tests use shapes made from
 boxes and cylinders (`tests/tts-fixture.mjs`), never anyone's models.
 
+The panel also offers community models: Workshop items other players made, per army (`public/calc/community.mjs`).
+The repository holds only their Workshop ids and titles (and fixes for unit names the matcher misses), never their
+files: a player who looks one up downloads it from Steam, as above. Do not add model or texture files of those items
+(or links to them) here or anywhere the app serves; a separate repository or bucket would still be this app
+publishing them.
+
 ## Build
 
 Needs Blender 4.2+ (tested with 4.5 LTS), and network for npm (glTF-Transform is installed into a temporary folder):

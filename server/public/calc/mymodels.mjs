@@ -12,6 +12,7 @@
 // (key: the Steam link, or the file's SHA-1). models3d.mjs draws them (loadMine), scene3d.mjs sizes and places them.
 
 import { workshopId, readSave, saveModels, matchSheet } from './tts.mjs';
+import { communityRows, workshopLink } from './community.mjs';
 
 const log = (...a) => console.log('[3d] my models:', ...a);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -229,17 +230,22 @@ const newId = () => `m${Date.now().toString(36)}${(idn++).toString(36)}${Math.fl
 
 // ---- the panel (over the 3D view)
 /**
- * Open "My models" in `host` (the 3D view). sheets: [{ name, side, fp }] (the datasheets on the board); onChange():
- * a model was added, changed or removed (draw the board again). Returns { close }.
+ * Open "My models" in `host` (the 3D view). sheets: [{ name, side, fp }] (the datasheets on the board); armies:
+ * [{ side, id (faction id), name }] (for the community's models of those armies); onChange(): a model was added,
+ * changed or removed (draw the board again). Returns { close }.
  */
-export function openMine(host, { sheets, onChange = () => {} }) {
+export function openMine(host, { sheets, armies = [], onChange = () => {} }) {
   host.querySelector('#mine-panel')?.remove();
   const el = document.createElement('div');
   el.id = 'mine-panel'; el.className = 'v3d-mine'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'My models');
   const names = sheets.map(s => s.name);
+  const community = communityRows(armies);
   const sheetOpts = (sel) => `<option value="">— not used —</option>${sheets.map(s => `<option value="${esc(s.name)}"${s.name === sel ? ' selected' : ''}>${esc(s.name)} (${s.side === 'A' ? 'army A' : 'army B'})</option>`).join('')}`;
   el.innerHTML = `<div class="mine-head"><b>🧩 My models</b><span class="grow"></span><button class="chip" id="mine-close" aria-label="Close My models">✕</button></div>
     <p class="mine-note">Your own 3D models for your units, in place of the built-in miniatures and stand-ins: from a Tabletop Simulator Workshop item, a Tabletop Simulator save, or model files (OBJ, STL, GLB, with a texture image). They are kept on this device only: never uploaded, not in backups or shared links. Workshop models download from Steam to this browser.</p>
+    ${community.length ? `<div id="mine-community" class="mine-community"><div class="mine-sub">Community models for your armies</div>${community.map(c => `
+      <div class="mine-crow"><span class="grow"><b>${esc(c.army)}</b> <span class="muted">· ${esc(c.item.title)} · <a href="${esc(workshopLink(c.item.id))}" target="_blank" rel="noopener noreferrer">Steam Workshop</a></span></span><button class="chip" data-community="${esc(c.item.id)}">Look up</button></div>`).join('')}
+      <div class="muted mine-small">Made by Tabletop Simulator players and shared on Steam, not by this app. Looked up, their models download from Steam to this browser and are kept here like your own.</div></div>` : ''}
     <div class="mine-row"><input id="mine-url" class="mine-input" type="url" inputmode="url" placeholder="Steam Workshop link or id" aria-label="Steam Workshop link or id"><button class="chip" id="mine-look">Look up</button></div>
     <div class="mine-row">
       <label class="chip mine-file">📄 Tabletop Simulator save…<input type="file" id="mine-save" accept=".json,.bson,application/json"></label>
@@ -306,8 +312,16 @@ export function openMine(host, { sheets, onChange = () => {} }) {
   });
 
   // the models found (a Workshop item, a save, files): pick and keep
-  const showSave = ({ title, groups }) => {
-    const rows = groups.map((g, i) => ({ g, i, m: g.variants.length ? matchSheet(g.name, names) : null }));
+  // fix: { "<model name>": "<datasheet>" } (a community item's names the matcher misses or gets wrong): a model named
+  // there is that datasheet (on the board by that name or the nearest), or none of the board's: not the matcher's guess
+  const matchOf = (name, fix) => {
+    const f = fix?.[name];
+    if (!f) return matchSheet(name, names);
+    const sheet = names.includes(f) ? f : matchSheet(f, names)?.sheet;
+    return sheet ? { sheet, score: 1 } : null;
+  };
+  const showSave = ({ title, groups }, fix = null) => {
+    const rows = groups.map((g, i) => ({ g, i, m: g.variants.length ? matchOf(g.name, fix) : null }));
     const usable = rows.filter(r => r.g.variants.length), matched = usable.filter(r => r.m), rest = usable.filter(r => !r.m), bundles = rows.filter(r => !r.g.variants.length);
     // one model per datasheet is ticked: its best match (a whole one first: one with Unity asset bundle parts is
     // drawn without them, a rider without his jetbike; then the better name; then more poses); another for the same
@@ -364,11 +378,21 @@ export function openMine(host, { sheets, onChange = () => {} }) {
       await drawList(); onChange();
     });
   };
-  $('#mine-look').onclick = () => lock(async () => {
+  const look = (text, fix = null) => lock(async () => {
+    $('#mine-pick').innerHTML = '';
     status('Asking the Steam Workshop…');
-    const found = await lookUpWorkshop($('#mine-url').value);
+    const found = await lookUpWorkshop(text);
     status(`${found.title}: pick the models to keep.`);
-    showSave(found);
+    showSave(found, fix);
+  });
+  $('#mine-look').onclick = () => look($('#mine-url').value);
+  $('#mine-community')?.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-community]');
+    const c = b && community.find(x => x.item.id === b.dataset.community);
+    if (!c) return;
+    $('#mine-url').value = workshopLink(c.item.id);
+    log(`community models: ${c.army}: ${c.item.id} "${c.item.title}"`);
+    look(c.item.id, c.item.fix ?? null);
   });
   $('#mine-url').onkeydown = (e) => { if (e.key === 'Enter') $('#mine-look').click(); };
   $('#mine-save').onchange = (e) => lock(async () => {
@@ -386,6 +410,6 @@ export function openMine(host, { sheets, onChange = () => {} }) {
   // keys typed here are not the 3D view's (Esc closes this first; arrows move in the text box)
   el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); });
   drawList();
-  log(`panel open: ${sheets.length} datasheets on the board`);
+  log(`panel open: ${sheets.length} datasheets on the board${community.length ? `, community models: ${community.map(c => `${c.army} ${c.item.id}`).join(', ')}` : ''}`);
   return { close, el };
 }

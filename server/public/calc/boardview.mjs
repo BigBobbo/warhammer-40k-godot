@@ -2280,6 +2280,8 @@ function arData() {
     pieces: (l?.pieces ?? []).filter(p => p.poly?.length >= 3).map(p => ({ id: p.id, poly: p.poly, cls: p.cls, cat: p.cat, h: p.h, parent: p.parent ?? null })),
     steps: (pv?.steps ?? []).map(st => ({ name: st.name, units: unitsOf(st) })),
     cur: curIndex(), diagram: cornerDiagram,
+    // the armies (3D view: the community's models for them in 🧩 Models)
+    armies: ['A', 'B'].map(side => ({ side, id: ctx.state.armies[side]?.roster?.faction_id ?? null, name: ctx.state.armies[side]?.faction ?? null })).filter(a => a.id),
   };
 }
 

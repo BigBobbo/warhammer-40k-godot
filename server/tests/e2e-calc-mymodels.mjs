@@ -5,6 +5,9 @@
 // the relay server serves (STATIC_OVERRIDE_DIR). Adeptus Custodes (hulls and jetbikes) vs Orks:
 // - 🧩 Models opens the panel over the 3D view; a link that is no Workshop link, an item that does not exist and one
 //   that is not Tabletop Simulator's are refused, each with its reason;
+// - community models: the panel offers the Workshop items of community.mjs for the armies on the board (Custodes: a
+//   Look up button and a link to the item on Steam; the app keeps only its id); Look up asks Steam (the stand-in) for
+//   that item and lists its models, an old unit name ("Null Maiden Rhino") given to its datasheet by the item's fix;
 // - the test item lists its models: the Custodian Guard (2 poses) and the Land Raider matched to the board's
 //   datasheets and ticked, the asset bundle (Prosecutor) named as not drawn, the Text Tool left out;
 // - Keep: its files download, 2 models are kept; the Custodian Guard are drawn as the save's figures, the bottom of
@@ -30,6 +33,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import { encodeBSON, fixtureSave, objText, stlText, statue, baseDisc, statueOnBase, hull, pngSolid } from './tts-fixture.mjs';
+import { communityFor, communityRows, workshopLink } from '../public/calc/community.mjs';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -54,11 +58,19 @@ function check(label, cond, detail = '') {
 
 // ---- the Workshop item's files, served by the relay server at /tts-fixture/
 const GOOD = '2883787476', MISSING = '1111111111', OTHER_GAME = '2222222222';
+// the community item for Adeptus Custodes (community.mjs): the stand-in Steam answers for it with the test shapes and
+// a model of an old unit name, which the item's fix gives to its datasheet
+const COMMUNITY = communityFor('adeptus-custodes')[0];
 const over = join(tmp, 'static'), fx = join(over, 'tts-fixture');
 mkdirSync(fx, { recursive: true });
 const SAVE = fixtureSave(`${BASE}/tts-fixture`);
 const saveBson = encodeBSON(SAVE);
 writeFileSync(join(fx, 'save.bson'), saveBson);
+const OLD_NAME = Object.keys(COMMUNITY.fix ?? {})[0] ?? 'Null Maiden Rhino', OLD_SHEET = COMMUNITY.fix?.[OLD_NAME] ?? 'Anathema Psykana Rhino';
+const communitySave = { ...JSON.parse(JSON.stringify(SAVE)), SaveName: 'Community test shapes' };
+communitySave.ObjectStates.push({ ...JSON.parse(JSON.stringify(SAVE.ObjectStates[4])), Nickname: OLD_NAME });
+const communityBson = encodeBSON(communitySave);
+writeFileSync(join(fx, 'community.bson'), communityBson);
 writeFileSync(join(fx, 'base.obj'), objText(baseDisc()));
 writeFileSync(join(fx, 'statue.obj'), objText(statue(0)));
 writeFileSync(join(fx, 'statue2.obj'), objText(statue(1)));
@@ -75,6 +87,7 @@ const steam = http.createServer((req, res) => {
     const id = decodeURIComponent(body).match(/publishedfileids\[0\]=(\d+)/)?.[1];
     steamAsked.push(id);
     const d = id === GOOD ? { publishedfileid: id, result: 1, consumer_app_id: 286160, title: 'Test shapes (My models)', file_url: `${BASE}/tts-fixture/save.bson`, file_size: saveBson.length, preview_url: '' }
+      : id === COMMUNITY.id ? { publishedfileid: id, result: 1, consumer_app_id: 286160, title: 'Community test shapes', file_url: `${BASE}/tts-fixture/community.bson`, file_size: communityBson.length, preview_url: '' }
       : id === OTHER_GAME ? { publishedfileid: id, result: 1, consumer_app_id: 4000, title: 'A mod of another game', file_url: `${BASE}/tts-fixture/save.bson` }
         : { publishedfileid: id, result: 9 };
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -206,6 +219,7 @@ try {
   await page.waitForFunction(() => window.__v3d?.state.kit.status === 'ready', null, { timeout: 30000 });
   await waitFrames(page, 3);
   const s0 = await state(page);
+  check('a dot on 🧩 Models: community models for an army on the board (the Custodes), none of mine kept yet', s0.dot && s0.community[0] === COMMUNITY.id && await page.evaluate(() => getComputedStyle(document.querySelector('#v3d-mine'), '::after').content !== 'none') && /community models for Adeptus Custodes/.test(await page.getAttribute('#v3d-mine', 'title')), JSON.stringify({ dot: s0.dot, community: s0.community }));
   const guard0 = unitOf(s0, /Custodian Guard/), lr0 = unitOf(s0, /Land Raider/), boyz0 = unitOf(s0, /Boyz/);
   check('before: the Custodian Guard and the Land Raider are the kit\'s miniatures, no model of mine', guard0 && lr0 && guard0.mine === 0 && lr0.mine === 0 && guard0.kits.length && lr0.kits.length && s0.mine.models === 0, JSON.stringify({ g: guard0?.kits, lr: lr0?.kits, mine: s0.mine }));
 
@@ -215,6 +229,19 @@ try {
   const panelText = await page.textContent('#mine-panel');
   check('🧩 Models opens My models over the 3D view (kept on this device only, never uploaded)', /kept on this device only/.test(panelText) && /never uploaded/.test(panelText) && await page.isVisible('#mine-url') && /No models kept yet/.test(panelText));
   const statusIs = async (re) => { await page.waitForFunction((src) => new RegExp(src).test(document.querySelector('#mine-status')?.textContent ?? ''), re.source, { timeout: 30000 }); return page.evaluate(() => ({ text: document.querySelector('#mine-status').textContent, bad: document.querySelector('#mine-status').classList.contains('bad') })); };
+
+  // community models: the items of community.mjs for the armies on the board (Custodes v Orks), each with Look up
+  const wantRows = communityRows([{ side: 'A', id: 'adeptus-custodes', name: 'Adeptus Custodes' }, { side: 'B', id: 'orks', name: 'Orks' }]);
+  const crows = await page.evaluate(() => [...document.querySelectorAll('#mine-community .mine-crow')].map(r => ({ text: r.textContent.replace(/\s+/g, ' ').trim(), id: r.querySelector('button[data-community]')?.dataset.community, href: r.querySelector('a')?.href, target: r.querySelector('a')?.target, rel: r.querySelector('a')?.rel })));
+  check('community models: the panel offers the Workshop items for the armies on the board, each with Look up and its Steam page', crows.length === wantRows.length && wantRows.every((w, i) => crows[i].id === w.item.id && crows[i].text.startsWith(w.army) && crows[i].text.includes(w.item.title) && crows[i].href === workshopLink(w.item.id) && crows[i].target === '_blank' && /noopener/.test(crows[i].rel)) && /Made by Tabletop Simulator players/.test(await page.textContent('#mine-community')), JSON.stringify({ crows, want: wantRows.map(w => [w.army, w.item.id]) }));
+  check('… the Custodes item first (Custodes are army A)', crows[0]?.id === COMMUNITY.id && /^Adeptus Custodes/.test(crows[0]?.text ?? ''), JSON.stringify(crows[0]));
+  await page.click(`#mine-community button[data-community="${COMMUNITY.id}"]`);
+  await page.waitForFunction(() => /^Community test shapes/.test(document.querySelector('#mine-pick .mine-sub')?.textContent ?? ''), null, { timeout: 30000 });
+  const cpicks = await page.evaluate(() => [...document.querySelectorAll('#mine-pick .mine-pickrow')].map(r => ({ name: r.querySelector('b').textContent, ticked: r.querySelector('input').checked, sheet: r.querySelector('select').value })));
+  const cold = cpicks.find(p => p.name === OLD_NAME);
+  check('… Look up asks Steam for that item (the link put in the box) and lists its models, matched and ticked', steamAsked.includes(COMMUNITY.id) && await page.inputValue('#mine-url') === workshopLink(COMMUNITY.id) && cpicks.some(p => p.name === 'Custodian Guard' && p.ticked) && cpicks.some(p => p.name === 'Venerable Land Raider' && p.ticked), JSON.stringify(cpicks));
+  check(`… an old unit name ("${OLD_NAME}") given to its datasheet (${OLD_SHEET}) by the item's fix, and ticked`, cold?.ticked && cold.sheet === OLD_SHEET && logs.some(l => new RegExp(`community models: Adeptus Custodes: ${COMMUNITY.id}`).test(l)), JSON.stringify(cold));
+  await shot(page, 'calc_mine_00_community.png');
   await page.fill('#mine-url', 'my army please');
   await page.click('#mine-look');
   let st = await statusIs(/not a Steam Workshop link/);
@@ -249,6 +276,7 @@ try {
   check('Keep: 2 models kept on this device (its 5 files downloaded once each)', /Kept 2 models on this device\./.test(st.text) && !st.bad && logs.some(l => /my models: kept 2 models from "Test shapes \(My models\)"/.test(l)), st.text);
   await page.waitForFunction(() => window.__v3d.state.mine.models === 3, null, { timeout: 30000 });
   const s1 = await state(page);
+  check('… the dot goes once a model of mine is kept', !s1.dot && await page.evaluate(() => getComputedStyle(document.querySelector('#v3d-mine'), '::after').content === 'none'));
   const g1 = unitOf(s1, /Custodian Guard/), lr1 = unitOf(s1, /Land Raider/), rh1 = unitOf(s1, /Rhino/), orks1 = s1.units.filter(u => u.side === 'B');
   check('the kept models are listed with their source', (await page.locator('#mine-list .mine-item').count()) === 2 && /Kept on this device \(2\)/.test(await page.textContent('#mine-list')) && /2 poses · Tabletop Simulator: Test shapes/.test(await page.textContent('#mine-list')));
   check('the Custodian Guard are my models now, the two poses in turn', g1.mine === g1.models && g1.minis.length === g1.models && g1.minis.every((m, i) => m.kit.endsWith(`:${i % 2}`)), JSON.stringify(g1.minis.map(m => m.kit)));
@@ -469,6 +497,7 @@ try {
   await changed(async () => { await page.click('#mine-clear'); await statusIs(/All your models were removed/); });
   const s8 = await state(page);
   check('Remove all (after a confirm): none kept, the kit\'s miniatures and stand-ins back', /Remove every model kept on this device/.test(asked) && s8.mine.models === 0 && s8.units.every(u => u.mine === 0) && unitOf(s8, /Custodian Guard/).kits.join() === guard0.kits.join() && /No models kept yet/.test(await page.textContent('#mine-list')), JSON.stringify({ asked, mine: s8.mine }));
+  check('… and the dot on 🧩 Models is back', s8.dot === true);
   await ctx.close();
 
   // --- phone: the panel fits the screen

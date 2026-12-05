@@ -763,6 +763,11 @@ body.v3d-on { overflow: hidden; }
 .mine-ctl { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .mine-ctl select { flex: 1 1 200px; }
 .mine-size { min-width: 3em; text-align: center; font-variant-numeric: tabular-nums; }
+.mine-community { margin: 4px 0 6px; padding: 2px 10px 8px; border: 1px solid #4a4f57; border-radius: 10px; background: #1d2026; }
+.mine-crow { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid #333; flex-wrap: wrap; }
+.mine-crow .grow { flex: 1 1 200px; }
+.v3d-mine a { color: #9cc8ff; }
+.v3d-bar .chip.v3d-dot::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: #f5c542; box-shadow: 0 0 0 2px rgba(0,0,0,.35); vertical-align: middle; }
 .v3d-char { color: #f6e3b0; }
 .v3d-sgt { color: #d9dee5; }
 /* Board matchup card: the Attack tab's headline odds, inline */
