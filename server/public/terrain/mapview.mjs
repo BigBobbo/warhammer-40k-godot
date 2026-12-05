@@ -2,8 +2,9 @@
 // mini-maps, the close-up of the selected piece and the printed sheet. Pure (no DOM), unit-tested in
 // tests/terrain-mapview.test.mjs.
 //
-// UNITS. The SVG's user unit is one card inch (layout.mjs: X right along the 60" edge, Y down along the 44" edge,
-// origin top-left), so every piece is drawn straight from cardLayout(). Text, number badges and marks keep one size
+// UNITS. The SVG's user unit is one card inch (layout.mjs: the Event Companion's portrait frame, X right along the
+// short 44" edge, Y down along the long 60" edge, origin top-left), so every piece is drawn straight from cardLayout()
+// and the map is the same way up as the layout's page in the Event Companion. Text, number badges and marks keep one size
 // on screen: the caller says how wide the drawing is shown (widthPx, CSS px) and px sizes are turned into inches with
 // it. Line widths are in px through `vector-effect: non-scaling-stroke` (terrain.css).
 //
@@ -16,8 +17,8 @@
 // inside the area, in the objective colour) with a small mark on the location point; no 40 mm marker, no 3" range.
 // Only an objective on no terrain area (14.01.01; none in today's data) is drawn as the 40 mm marker with its range.
 //
-// MEASUREMENTS ("tapes"). Each anchor of a piece (layout.mjs) is a point with its distances to the nearest short edge
-// (x) and to the nearest long edge (y). It is drawn as two dimension lines from the point, square to those edges,
+// MEASUREMENTS ("tapes"). Each anchor of a piece (layout.mjs) is a point with its distances to the nearest long edge
+// (x: left or right) and to the nearest short edge (y: top or bottom). It is drawn as two dimension lines from the point, square to those edges,
 // each with a label pill (its distance in the chosen units). Tapes on the same line from the same edge that READ the
 // same in the chosen units (two pieces sharing a corner) are drawn once, with both owners, so a label is always every
 // owner's own number. Labels are placed greedily, the selected piece's first, then the shortest tapes: each takes the
@@ -42,7 +43,7 @@ const FONT = { tape: 11, tapeAll: 10, tapeSel: 12, badge: 11, edge: 11, pin: 9.5
 const BADGE_R = 9.5;
 const PILL_PAD = 4.5;
 const GAP = 2;
-/** The anchors' numbers (1, 2) on the whole-table map from this scale (px per inch) up: a map about 600 px wide. */
+/** The anchors' numbers (1, 2) on the whole-table map from this scale (px per inch) up: a map about 450 px wide. */
 const PIN_MIN_PPI = 9;
 /** A terrain objective's location point (px radius, on screen), its tap target, and how far inside its terrain area
  *  the objective's ring is drawn (px). */
@@ -147,7 +148,21 @@ export function badgeSpot(f, objectives, r) {
   let u = [1, 0], best = 0;
   f.poly.forEach((a, i) => { const b = f.poly[(i + 1) % f.poly.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > best) { best = l; u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; } });
   const n = [-u[1], u[0]], s = r + MARKER_R + r * 0.25;
-  const cands = [[u, s], [[-u[0], -u[1]], s], [n, s], [[-n[0], -n[1]], s], [u, s * 1.5], [[-u[0], -u[1]], s * 1.5]].map(([d, k]) => [c[0] + d[0] * k, c[1] + d[1] * k]);
+  const dirs = [u, [-u[0], -u[1]], n, [-n[0], -n[1]]];
+  // (then, when none of those is clean - a small map, whose numbers are large against the pieces - shorter steps,
+  // and the farthest the piece reaches each way: a number at the end of its piece rather than on the mark)
+  const reach = (d) => {
+    let t = Infinity;
+    f.poly.forEach((a, i) => {
+      const b = f.poly[(i + 1) % f.poly.length], e = [b[0] - a[0], b[1] - a[1]], den = d[0] * e[1] - d[1] * e[0];
+      if (Math.abs(den) < 1e-12) return;
+      const w = [a[0] - c[0], a[1] - c[1]], tt = (w[0] * e[1] - w[1] * e[0]) / den, ss = (w[0] * d[1] - w[1] * d[0]) / den;
+      if (tt > 1e-9 && ss >= -1e-9 && ss <= 1 + 1e-9) t = Math.min(t, tt);
+    });
+    return Number.isFinite(t) ? Math.max(0, t - 0.1) : 0;
+  };
+  const cands = [[u, s], [dirs[1], s], [n, s], [dirs[3], s], [u, s * 1.5], [dirs[1], s * 1.5],
+    ...dirs.map(d => [d, s * 0.75]), ...dirs.map(d => [d, reach(d)])].map(([d, k]) => [c[0] + d[0] * k, c[1] + d[1] * k]);
   let pick = null;
   for (const p of cands) {
     const ring = [p, [p[0] + r, p[1]], [p[0] - r, p[1]], [p[0], p[1] + r], [p[0], p[1] - r]];
@@ -159,6 +174,33 @@ export function badgeSpot(f, objectives, r) {
     if (!cost) break;
   }
   return pick.p;
+}
+
+/** The distance from a point to the segment A -> B. */
+function segDist(Q, A, B) {
+  const d = [B[0] - A[0], B[1] - A[1]], l2 = d[0] * d[0] + d[1] * d[1];
+  const t = l2 ? Math.max(0, Math.min(1, ((Q[0] - A[0]) * d[0] + (Q[1] - A[1]) * d[1]) / l2)) : 0;
+  return Math.hypot(Q[0] - A[0] - t * d[0], Q[1] - A[1] - t * d[1]);
+}
+/**
+ * Where an anchor's number (1, 2) goes (card inches): `s` from the point, its circle (radius r) clear of the tapes'
+ * lines (from each anchor to its table edges) and of the piece (poly, null for an objective), as near as can be to
+ * straight away from the piece's centre c; else the spot that does least of that.
+ */
+export function pinSpot(P, c, poly, lines, s, r) {
+  const a0 = Math.atan2(P[1] - c[1], P[0] - c[0]), R = r * 1.2;
+  let best = null;
+  for (const deg of [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90, -90, 105, -105, 120, -120, 135, -135, 150, -150, 165, -165, 180]) {
+    const a = a0 + (deg * Math.PI) / 180, Q = [P[0] + Math.cos(a) * s, P[1] + Math.sin(a) * s];
+    let cost = Math.abs(deg) / 120;
+    for (const [A, B] of lines) if (segDist(Q, A, B) < R) cost += 3;
+    if (poly) {
+      if (inPoly(Q[0], Q[1], poly)) cost += 4;
+      else if (poly.some((q, i) => segDist(Q, q, poly[(i + 1) % poly.length]) < r)) cost += 1.5;
+    }
+    if (!best || cost < best.cost - 1e-9) best = { cost, Q };
+  }
+  return best.Q;
 }
 
 /**
@@ -205,6 +247,12 @@ export function mapHeightPx(widthPx, { view = null, mini = false, padPx = mini ?
   const v = view ?? { x: 0, y: 0, w: CARD.w, h: CARD.h };
   const ppi = Math.max(0.5, (widthPx - 2 * padPx) / v.w);
   return v.h * ppi + 2 * padPx;
+}
+/** ...and the width (px) of a drawing heightPx tall (the map fitted to the room a screen has under it). */
+export function mapWidthPx(heightPx, { view = null, mini = false, padPx = mini ? MINI_PAD_PX : PAD_PX } = {}) {
+  const v = view ?? { x: 0, y: 0, w: CARD.w, h: CARD.h };
+  const ppi = Math.max(0.5, (heightPx - 2 * padPx) / v.h);
+  return v.w * ppi + 2 * padPx;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -282,7 +330,8 @@ export function mapSvg(layout, o = {}) {
   const out = [];
   let nTapes = 0, hidden = 0;
 
-  // the table: mat, grid (6" lines, stronger every 12"), centre lines
+  // the table: mat, grid (6" lines, stronger every 12"), centre lines (a grid line on a centre line is left out: the
+  // 30" line across the 60" length is one of the 6" lines)
   out.push(`<rect class="tm-mat" x="0" y="0" width="${CARD.w}" height="${CARD.h}"/>`);
   if (opt.grid && !mini) {
     const lines = (step, skip) => {
@@ -291,8 +340,9 @@ export function mapSvg(layout, o = {}) {
       for (let y = step; y < CARD.h; y += step) if (!skip(y, 'y')) d += `M0 ${y}H${CARD.w}`;
       return d;
     };
-    out.push(`<g class="tm-gridlines" aria-hidden="true"><path class="tm-grid" d="${lines(6, (v, a) => v % 12 === 0 || (a === 'x' && v === CARD.w / 2))}"/>`
-      + `<path class="tm-grid12" d="${lines(12, (v, a) => a === 'x' && v === CARD.w / 2)}"/>`
+    const centre = (v, a) => v === (a === 'x' ? CARD.w : CARD.h) / 2;
+    out.push(`<g class="tm-gridlines" aria-hidden="true"><path class="tm-grid" d="${lines(6, (v, a) => v % 12 === 0 || centre(v, a))}"/>`
+      + `<path class="tm-grid12" d="${lines(12, centre)}"/>`
       + `<path class="tm-centre" d="M${CARD.w / 2} 0V${CARD.h}M0 ${CARD.h / 2}H${CARD.w}"/></g>`);
   }
 
@@ -344,7 +394,7 @@ export function mapSvg(layout, o = {}) {
     const r = px(BADGE_R);
     const spot = new Map(layout.footprints.map(f => [f.no, badgeSpot(f, layout.objectives, r)]));
     // (k: cost per part covered; flat: cost of covering it at all - a pin's or a badge's number must stay readable)
-    // (hard: covering it at all is a fault, so `cull` will not take that spot)
+    // (hard: covering more than a corner of it is a fault, so `cull` will not take that spot; whole: any of it)
     for (const f of layout.footprints) { const c = spot.get(f.no); obstacles.push({ x: c[0] - r, y: c[1] - r, w: 2 * r, h: 2 * r, k: 1.5, flat: 1, hard: true }); }
     for (const ob of objs) {
       const R = isTerrainObjective(ob) ? px(OBJ_PT_PX + 1) : MARKER_R;
@@ -360,17 +410,20 @@ export function mapSvg(layout, o = {}) {
       obstacles.push({ x: e.x - W / 2, y: e.y - H / 2, w: W, h: H, k: 1, flat: 1 });
     }
     // the selected piece's anchors: a dot on each, numbered 1 and 2 when there are two (the number outside the
-    // piece, away from its centre). A small map (a phone) leaves the numbers to the close-up, so its labels have room
+    // piece, off the lines of its tapes, as near as it can be to straight away from the piece's centre: a number on
+    // a tape's line would hide it and take its label's spot by the table edge). A small map (a phone) leaves the
+    // numbers to the close-up, so its labels have room
     const pins = [];
     const numbered = !!opt.view || ppi >= PIN_MIN_PPI;
     if (sel) {
       const anchors = sel.kind === 'f' ? sel.fp.anchors : [sel.obj.anchor];
       const c = sel.kind === 'f' ? sel.fp.centroid : [sel.obj.x, sel.obj.y];
+      const lines = anchors.flatMap((a) => { const P = anchorPoint(a); return [[P, [a.x.edge === 'left' ? 0 : CARD.w, P[1]]], [P, [P[0], a.y.edge === 'top' ? 0 : CARD.h]]]; });
       anchors.forEach((a, i) => {
         const [X, Y] = anchorPoint(a);
-        const dx = X - c[0], dy = Y - c[1], l = Math.hypot(dx, dy) || 1, s = px(12);
-        const pin = anchors.length > 1 && numbered ? [X + (dx / l) * s, Y + (dy / l) * s] : null;
-        if (pin) obstacles.push({ x: pin[0] - px(7), y: pin[1] - px(7), w: px(14), h: px(14), k: 1.5, flat: 4, hard: true });
+        const pin = anchors.length > 1 && numbered ? pinSpot([X, Y], c, sel.kind === 'f' ? sel.fp.poly : null, lines, px(12), px(7)) : null;
+        // (its circle, 7 px, and a pixel round it: a label stays clear of it)
+        if (pin) obstacles.push({ x: pin[0] - px(8), y: pin[1] - px(8), w: px(16), h: px(16), k: 1.5, flat: 4, hard: true, whole: true });
         pins.push({ i, X, Y, pin });
       });
     }
@@ -396,43 +449,85 @@ export function mapSvg(layout, o = {}) {
     const g = px(GAP);
     const grow = (b) => ({ x: b.x - g, y: b.y - g, w: b.w + 2 * g, h: b.h + 2 * g });
     const kept = [];
-    for (const s of shown) {
-      const { t, seg } = s;
-      // (cull) its line would run through a label already placed, away from that label's own line: left out
-      if (opt.cull && !t.sel && kept.some(k => clipSeg(s.A, s.B, grow(k.box)) && !clipSeg(k.s.A, k.s.B, k.box))) { hidden++; continue; }
+    /** A tape's label: its text and size (a tape running off a close-up says which way its edge is). */
+    const labelOf = ({ t, seg }) => {
       const fontPx = t.sel ? FONT.tapeSel : many ? FONT.tapeAll : FONT.tape;
-      // a tape running off a close-up says which way its edge is
       const arrow = seg[1] < 1 - 1e-9 ? { left: '← ', right: '', top: '↑ ', bottom: '↓ ' }[t.edge] : '';
       const after = seg[1] < 1 - 1e-9 && t.edge === 'right' ? ' →' : '';
       const text = `${arrow}${fmtLen(t.d, opt.units)}${after}`;
-      const w = px(textEm(text) * fontPx + 2 * PILL_PAD), h = px(fontPx + 6);
-      // every spot's cost; `clean`: the cheapest that covers no label, badge or pin, stays in the drawing and keeps off
-      // the certain lines (away from its own)
-      let best = null, clean = null;
-      spots(t, w, h, g, seg).forEach((c, i) => {
-        const box = { x: c[0] - w / 2, y: c[1] - h / 2, w, h };
-        let cost = i * 0.01, hard = false;
-        if (!inside(box, bounds)) { cost += 50; hard = true; }
-        for (const b of placedBoxes) { const k = overlap(box, b); if (k > 0) { cost += 3 + 10 * k; hard = true; } }
-        for (const b of obstacles) { const k = overlap(box, b); if (k > 0) { cost += (b.flat ?? 0) + 4 * b.k * k; if (b.hard && overlap(b, box) > 0.08) hard = true; } }
-        // on (or touching) another tape's line: worst on a tape of the same piece (its two numbers would swap); on
-        // another piece's, bad unless the label is on its own line too (where the two lines cross)
-        const near = grow(box), onOwn = !!clipSeg(s.A, s.B, box);
-        let same = 0, other = 0;
-        for (const o of shown) {
-          if (o === s || !clipSeg(o.A, o.B, near)) continue;
-          if (o.t.owners.some(w => t.owners.includes(w))) { same++; if (certain.has(o)) hard = true; } else { other++; if (!onOwn && certain.has(o)) hard = true; }
-        }
-        cost += 2 * Math.min(1, same) + (other ? (onOwn ? 0.5 : OTHER_LINE) : 0);
-        if (!best || cost < best.cost - 1e-12) best = { cost, box, c };
-        if (!hard && (!clean || cost < clean.cost - 1e-12)) clean = { cost, box, c };
+      return { fontPx, text, w: px(textEm(text) * fontPx + 2 * PILL_PAD), h: px(fontPx + 6) };
+    };
+    /**
+     * Every spot of a tape's label with its cost, not counting the labels placed (withLabels adds them). hard: it
+     * leaves the drawing, covers a number badge or a point's number, or keeps not off the certain lines (away from
+     * its own).
+     */
+    const spotsOf = (s, { w, h }) => spots(s.t, w, h, g, s.seg).map((c, i) => {
+      const { t } = s, box = { x: c[0] - w / 2, y: c[1] - h / 2, w, h };
+      let cost = i * 0.01, hard = false;
+      if (!inside(box, bounds)) { cost += 50; hard = true; }
+      for (const b of obstacles) { const k = overlap(box, b); if (k > 0) { cost += (b.flat ?? 0) + 4 * b.k * k; if (b.hard && (b.whole || overlap(b, box) > 0.08)) hard = true; } }
+      // on (or touching) another tape's line: worst on a tape of the same piece (its two numbers would swap); on
+      // another piece's, bad unless the label is on its own line too (where the two lines cross)
+      const near = grow(box), onOwn = !!clipSeg(s.A, s.B, box);
+      let same = 0, other = 0;
+      for (const o of shown) {
+        if (o === s || !clipSeg(o.A, o.B, near)) continue;
+        if (o.t.owners.some(w => t.owners.includes(w))) { same++; if (certain.has(o)) hard = true; } else { other++; if (!onOwn && certain.has(o)) hard = true; }
+      }
+      cost += 2 * Math.min(1, same) + (other ? (onOwn ? 0.5 : OTHER_LINE) : 0);
+      return { c, box, cost, hard };
+    });
+    /** A spot's cost with the labels already placed (boxes): a label on a label is a fault. */
+    const withLabels = (sp, boxes) => {
+      let { cost, hard } = sp;
+      for (const b of boxes) { const k = overlap(sp.box, b); if (k > 0) { cost += 3 + 10 * k; hard = true; } }
+      return { ...sp, cost, hard };
+    };
+    const keep = (s, lab, pick) => { placedBoxes.push(pick.box); certain.add(s); kept.push({ s, t: s.t, box: pick.box, c: pick.c, ...lab }); };
+
+    // the selected piece's labels (two, four for a piece with two points) are placed together: the spots that leave
+    // the fewest of them covering something (another of them, a number, a line they must keep off), the cheapest of
+    // those. (One at a time, the first could take the spot the last one needs: on a small map the labels are large.)
+    const selShown = shown.filter(s => s.t.sel);
+    if (selShown.length) {
+      const cand = selShown.map((s) => {
+        const lab = labelOf(s);
+        return { s, lab, spots: spotsOf(s, lab).sort((a, b) => (a.hard - b.hard) || (a.cost - b.cost)).slice(0, 16) };
       });
-      // (cull: a clean spot, else the tape is left out - the selected piece's take their best spot anyway)
-      const pick = opt.cull ? clean ?? (t.sel ? best : null) : best;
+      const pick = new Array(cand.length), FAULT = 1000;
+      let best = null, budget = 40000;
+      const search = (i, score) => {
+        if ((best && score >= best.score - 1e-12) || budget-- <= 0) return;
+        if (i === cand.length) { best = { score, picks: [...pick] }; return; }
+        for (const sp of cand[i].spots) {
+          const placed = withLabels(sp, pick.slice(0, i).map(p => p.box));
+          pick[i] = placed;
+          search(i + 1, score + placed.cost + (placed.hard ? FAULT : 0));
+        }
+      };
+      search(0, 0);
+      cand.forEach((cd, i) => keep(cd.s, cd.lab, best.picks[i]));
+    }
+
+    // then every other tape's label, the shortest tapes first: its cheapest spot; `clean`: the cheapest that is not
+    // hard (and covers no label placed)
+    for (const s of shown) {
+      if (s.t.sel) continue;
+      const { t } = s;
+      // (cull) its line would run through a label already placed, away from that label's own line: left out
+      if (opt.cull && kept.some(k => clipSeg(s.A, s.B, grow(k.box)) && !clipSeg(k.s.A, k.s.B, k.box))) { hidden++; continue; }
+      const lab = labelOf(s);
+      let best = null, clean = null;
+      for (const sp0 of spotsOf(s, lab)) {
+        const sp = withLabels(sp0, placedBoxes);
+        if (!best || sp.cost < best.cost - 1e-12) best = sp;
+        if (!sp.hard && (!clean || sp.cost < clean.cost - 1e-12)) clean = sp;
+      }
+      // (cull: a clean spot, else the tape is left out)
+      const pick = opt.cull ? clean : best;
       if (!pick) { hidden++; continue; }
-      placedBoxes.push(pick.box);
-      certain.add(s);
-      kept.push({ s, t, box: pick.box, c: pick.c, w, h, fontPx, text });
+      keep(s, lab, pick);
     }
     const dataOf = (t) => `data-owner="${esc(t.owners.join(' '))}" data-axis="${t.axis}" data-edge="${t.edge}" data-d="${num(t.d)}"`;
     const lineSvg = ({ t }) => {

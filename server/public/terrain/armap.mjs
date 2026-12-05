@@ -1,6 +1,6 @@
-// Terrain Setup (/terrain/), live AR: the real table pinned from three tapped corners, and the layout card (layout.mjs,
-// card inches: X along the 60" edge to the right, Y along the 44" edge downwards) mapped onto it. Pure maths (no DOM,
-// no Three.js), unit-tested in tests/terrain-armap.test.mjs.
+// Terrain Setup (/terrain/), live AR: the real table pinned from three tapped corners, and the layout card (layout.mjs:
+// the Event Companion page, portrait, card inches, X to the right along the 44" edge, Y downwards along the 60" edge)
+// mapped onto it. Pure maths (no DOM, no Three.js), unit-tested in tests/terrain-armap.test.mjs.
 //
 // THE TAPS. The person stands at ANY edge of the table and taps (1) the corner on their LEFT of the edge in front of
 // them, (2) the corner on their RIGHT, (3) the FAR corner on their right: WebXR world points [x, y, z] in metres,
@@ -18,17 +18,21 @@
 // THE TWO PLACEMENTS. A table looks the same turned 180°, so two placements fit any three corners. Both are right
 // for the terrain: every 11e layout is symmetric under that turn (layout.mjs, symmetric180; each footprint lands on
 // its twin). The turn does swap the two deployment zones (and the home objectives), so the AR guide must not say
-// whose zone is whose from the corners alone. The choice is fixed: the person's edge is the card's BOTTOM edge when
-// it is a long edge and its LEFT edge when it is a short one; opts.flip picks the other placement (their edge is the
-// card's top / right edge).
+// whose zone is whose from the corners alone. The choice is fixed: the person's edge is the card's LEFT edge when it
+// is a long (60") edge and its TOP edge when it is a short (44") one; opts.flip picks the other placement (their edge
+// is the card's right / bottom edge). (For a landscape card, w > h, the same two placements on the table are its
+// bottom / top and left / right edges: the portrait card is the landscape one turned 90° clockwise, which turns its
+// bottom edge into the left one and its left edge into the top one. Tested.)
 //
 // FIT. Like armath.registerBoard (which this builds on): the card is stretched along both table axes onto the tapped
 // corners (fit: true), which cancels most of ARCore's 1-4% scale error over the table; heights stay at true scale.
 
 import { registerBoard, M_PER_IN } from '../calc/armath.mjs';
 
-/** The card (layout.mjs CARD): inches. */
-const CARD = { w: 60, h: 44 };
+/** The card (layout.mjs CARD): the Event Companion page, portrait, inches. */
+const CARD = { w: 44, h: 60 };
+/** The person's edge on the card, [the default placement, the other one (flip)], by the edge they stand at. */
+const NEAR = (w, h) => (h >= w ? { long: ['left', 'right'], short: ['top', 'bottom'] } : { long: ['bottom', 'top'], short: ['left', 'right'] });
 /** When tableFromTaps() warns: size off by more than offPct %, the second corner more than squareDeg off square, a
  *  first edge more than edgePct % from both 60" and 44", taps more than heightCm apart in height. */
 export const AR_LIMITS = { offPct: 2, squareDeg: 3, edgePct: 8, heightCm: 3 };
@@ -52,9 +56,10 @@ function cornerRuns(w, h) {
 /**
  * The table from three tapped corners (see the header). p1, p2, p3: world points [x, y, z], metres.
  * opts: { flip = false (the other of the two placements), fit = true (stretch onto the corners), lift = 0.002 (metres:
- * `matrix` draws the card this far above the table top), w = 60, h = 44 (the card, inches) }.
+ * `matrix` draws the card this far above the table top), w = 44, h = 60 (the card, inches) }.
  * -> null when the taps do not make a table (two within 2" of each other, or all three in a line), else
- * { edge: 'long'|'short' (the edge they stand at), near: 'bottom'|'top'|'left'|'right' (that edge on the card),
+ * { edge: 'long'|'short' (the edge they stand at), near: 'left'|'right'|'top'|'bottom' (that edge on the card: left
+ *   or right at a long edge, top or bottom at a short one),
  *   turn: 'clockwise'|'anticlockwise' (the taps, seen from above), flipped,
  *   far: 'right'|'left' (which far corner the third tap was: the one asked for, or the one across from p1, which works
  *     the same),
@@ -77,7 +82,7 @@ export function tableFromTaps(p1, p2, p3, { flip = false, fit = true, lift = 0.0
   if (first < 2 || across < 2) return null;
   const edge = first >= Math.sqrt(w * h) ? 'long' : 'short';
   const clockwise = turnZ > 0;
-  const near = edge === 'long' ? (flip ? 'top' : 'bottom') : (flip ? 'right' : 'left');
+  const near = NEAR(w, h)[edge][flip ? 1 : 0];
   const run = cornerRuns(w, h).find(r => r.edge === edge && r.clockwise === clockwise && r.near === near);
   const [C1, C2, C3] = run.C;
   const E1 = hyp2(C1, C2), E2 = hyp2(C2, C3);

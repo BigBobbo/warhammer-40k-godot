@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { DISPOSITIONS, layoutOptions, cardLayout, fmtLen, anchorPoint, CARD, MARKER_R } = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
-const { mapSvg, tapes, closeUpView, mapHeightPx, badgeSpot, ownerOf, PAD_PX, isTerrainObjective, insetPoly } = await import(new URL('../public/terrain/mapview.mjs', import.meta.url).href);
+const { mapSvg, tapes, closeUpView, mapHeightPx, mapWidthPx, badgeSpot, ownerOf, PAD_PX, isTerrainObjective, insetPoly } = await import(new URL('../public/terrain/mapview.mjs', import.meta.url).href);
 const { OBJECTIVE_RANGE, inPoly } = await import(new URL('../public/calc/board.mjs', import.meta.url).href);
 
 /** Every layout of every pairing (each official layout once). */
@@ -14,6 +14,10 @@ const IDS = [...new Set(DISPOSITIONS.flatMap(a => DISPOSITIONS.flatMap(b => layo
 /** The sample of the app's own walkthrough: Take and Hold vs Disruption, Layout B. */
 const SAMPLE = layoutOptions('take-and-hold', 'disruption').find(o => o.letter === 'B').id;
 const keysOf = (L) => [...L.footprints.map(f => f.no), ...L.objectives.map(o => o.id)];
+/** A phone held sideways: the portrait map fits the screen's height, about 250 px wide, with a narrower margin
+ *  (app.mjs SHORT_PAD). */
+const SIDEWAYS_W = 250, SIDEWAYS_PAD = 18;
+const padFor = (widthPx) => (widthPx === SIDEWAYS_W ? SIDEWAYS_PAD : PAD_PX);
 const byNo = (a, b) => a - b;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -94,6 +98,19 @@ const expectedOf = (L, key, units) => {
 const sortT = (list) => list.map(p => `${p.axis}|${p.edge}|${p.text}`).sort();
 
 // ---------------------------------------------------------------------------------------------------------------
+test('the map is drawn upright (portrait, as the Event Companion): taller than wide; width and height convert both ways', () => {
+  assert.deepEqual(CARD, { w: 44, h: 60 });
+  for (const [w, opts] of [[545, {}], [388, {}], [250, { padPx: 18 }], [112, { mini: true }], [360, { view: { x: 3, y: 5, w: 16, h: 10 }, padPx: 14 }]]) {
+    const h = mapHeightPx(w, opts);
+    if (!opts.view) assert.ok(h > w, `${w} px wide: ${h} px tall`);
+    assert.ok(Math.abs(mapWidthPx(h, opts) - w) < 1e-9, `${w} -> ${h} -> ${mapWidthPx(h, opts)}`);
+  }
+  // the 44" edges are the map's top and bottom: the svg is 60 / 44 as tall as wide, less its margin
+  assert.ok(Math.abs((mapHeightPx(545) - 2 * PAD_PX) / (545 - 2 * PAD_PX) - 60 / 44) < 1e-9);
+  const svg = draw(cardLayout(SAMPLE), { widthPx: 545 });
+  assert.ok(+svg.attrs.height > +svg.attrs.width && viewBoxOf(svg).h > viewBoxOf(svg).w);
+});
+
 test('there are layouts to draw, and the sample is one of them', () => {
   assert.ok(IDS.length >= 30, `${IDS.length} layouts`);
   assert.ok(IDS.includes(SAMPLE));
@@ -145,8 +162,9 @@ test('every layout is drawn whole: well-formed, every terrain area with its numb
 test('number badges sit on their own piece and clear of the objective markers', () => {
   for (const id of IDS) {
     const L = cardLayout(id);
-    for (const widthPx of [720, 388]) {
-      const r = 9.5 / ((widthPx - 2 * PAD_PX) / CARD.w);
+    // (the map's widths in the app: a portrait tablet, a desktop, a tablet held sideways, a phone, a phone held sideways)
+    for (const widthPx of [776, 545, 450, 388, SIDEWAYS_W]) {
+      const r = 9.5 / ((widthPx - 2 * padFor(widthPx)) / CARD.w);
       for (const f of L.footprints) {
         const [X, Y] = badgeSpot(f, L.objectives, r);
         assert.ok(inPoly(X, Y, f.poly), `${id} piece ${f.no}: its badge is on it`);
@@ -154,6 +172,43 @@ test('number badges sit on their own piece and clear of the objective markers', 
       }
     }
   }
+});
+
+test('the grid: 6" lines, stronger every 12", the centre lines dashed on their own (none under them)', () => {
+  const svg = draw(cardLayout(SAMPLE), { widthPx: 545 });
+  // [axis, value] of each line of a path ("M6 0V60": a vertical line at x = 6; "M0 6H44": a horizontal one at y = 6)
+  const linesOf = (cls) => [...byClass(svg, cls)[0].attrs.d.matchAll(/M([-\d.]+) ([-\d.]+)([VH])/g)].map(m => (m[3] === 'V' ? `x${m[1]}` : `y${m[2]}`));
+  const six = linesOf('tm-grid'), twelve = linesOf('tm-grid12'), centre = linesOf('tm-centre');
+  assert.deepEqual(centre, [`x${CARD.w / 2}`, `y${CARD.h / 2}`], 'the centre lines: 22" across, 30" down');
+  assert.deepEqual(twelve, ['x12', 'x24', 'x36', 'y12', 'y24', 'y36', 'y48']);
+  assert.deepEqual(six, ['x6', 'x18', 'x30', 'x42', 'y6', 'y18', 'y42', 'y54'], 'every 6" line, but the 12" ones and the 30" centre line');
+});
+
+test('a point\'s number (1, 2) sits off the piece\'s tape lines and clear of its labels', () => {
+  const problems = [];
+  for (const id of IDS) {
+    const L = cardLayout(id);
+    for (const f of L.footprints.filter(x => x.anchors.length > 1)) {
+      for (const widthPx of [545, 776]) {
+        const svg = draw(L, { widthPx, selected: f.no });
+        const pins = byClass(svg, 'tm-pin').map(p => p.kids[0]), pills = pillsOf(svg);
+        if (pins.length !== 2) { problems.push(`${id} ${f.no} (${widthPx}px): ${pins.length} numbers`); continue; }
+        for (const c of pins) {
+          const Q = [+c.attrs.cx, +c.attrs.cy], r = +c.attrs.r;
+          for (const a of f.anchors) {
+            const [X, Y] = anchorPoint(a);
+            const toX = a.x.edge === 'left' ? 0 : CARD.w, toY = a.y.edge === 'top' ? 0 : CARD.h;
+            // (the x tape runs along y = Y from X to its edge; the y tape along x = X)
+            const onX = Math.abs(Q[1] - Y) < r && Q[0] >= Math.min(X, toX) - r && Q[0] <= Math.max(X, toX) + r;
+            const onY = Math.abs(Q[0] - X) < r && Q[1] >= Math.min(Y, toY) - r && Q[1] <= Math.max(Y, toY) + r;
+            if (onX || onY) problems.push(`${id} ${f.no} (${widthPx}px): a number on the ${onX ? 'x' : 'y'} tape of the point at ${fmtLen(a.x.d, 'in')} / ${fmtLen(a.y.d, 'in')}`);
+          }
+          for (const p of pills) if (overlapArea(p.box, circleBox(c)) > 1e-6) problems.push(`${id} ${f.no} (${widthPx}px): ${p.text} on a number`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
 });
 
 test('tapes run square from each anchor to its nearest table edge, as long as the anchor says', () => {
@@ -167,12 +222,12 @@ test('tapes run square from each anchor to its nearest table edge, as long as th
         assert.ok(Math.abs(t.from[1] - t.to[1]) < 1e-9, `${id}: an x tape is horizontal`);
         assert.equal(t.to[0], t.edge === 'left' ? 0 : CARD.w);
         assert.ok(Math.abs(Math.abs(t.to[0] - t.from[0]) - t.d) < 0.01, `${id}: ${t.key} length`);
-        assert.ok(t.d <= CARD.w / 2 + 0.01, `${id}: the nearest short edge`);
+        assert.ok(t.d <= CARD.w / 2 + 0.01, `${id}: the nearest long edge (left or right)`);
       } else {
         assert.ok(Math.abs(t.from[0] - t.to[0]) < 1e-9, `${id}: a y tape is vertical`);
         assert.equal(t.to[1], t.edge === 'top' ? 0 : CARD.h);
         assert.ok(Math.abs(Math.abs(t.to[1] - t.from[1]) - t.d) < 0.01, `${id}: ${t.key} length`);
-        assert.ok(t.d <= CARD.h / 2 + 0.01, `${id}: the nearest long edge`);
+        assert.ok(t.d <= CARD.h / 2 + 0.01, `${id}: the nearest short edge (top or bottom)`);
       }
     }
     // every anchor of every piece and objective is measured
@@ -377,16 +432,17 @@ test('close-ups: on the table, the piece and its anchors in view, the asked shap
 
 // The selected piece's labels are what a person reads while placing it: on a tablet- or desktop-sized map they must
 // not cover each other, a pin or a number, nor sit on the other tape of the same piece (its numbers would read
-// swapped); on a phone-sized map and in a close-up they must at least not cover each other, and stay in the drawing.
+// swapped); on a phone-sized map (upright, or held sideways: the smallest map, its labels largest against the
+// table) and in a close-up they must at least not cover each other, and stay in the drawing.
 test('the selected piece\'s labels read cleanly (every piece and objective of every layout)', () => {
   const problems = [];
   for (const id of IDS) {
     const L = cardLayout(id);
     for (const key of keysOf(L)) {
       const own = tapes(L, { measure: 'selected', selected: key });
-      for (const [kind, widthPx, strict] of [['map', 720, true], ['map', 388, false], ['close-up', 360, true]]) {
+      for (const [kind, widthPx, strict] of [['map', 545, true], ['map', 450, true], ['map', 388, false], ['map', SIDEWAYS_W, false], ['close-up', 360, true]]) {
         const view = kind === 'close-up' ? closeUpView(L, key, { aspect: 1.6 }) : null;
-        const svg = draw(L, { widthPx, view, padPx: view ? 14 : undefined, selected: key, focus: !!view });
+        const svg = draw(L, { widthPx, view, padPx: view ? 14 : padFor(widthPx), selected: key, focus: !!view });
         const pills = pillsOf(svg), vb = viewBoxOf(svg), where = `${id} ${key} (${kind}, ${widthPx}px)`;
         if (pills.length !== own.length) problems.push(`${where}: ${pills.length} labels for ${own.length} tapes`);
         // its own numbers, to the last digit (also where a tape is shared with a neighbour)
@@ -453,11 +509,12 @@ test('Measurements on, on a phone: no label covers another label, a number or an
   let shown = 0, total = 0;
   for (const id of IDS) {
     const L = cardLayout(id);
-    for (const widthPx of [366, 388, 430, 600, 744]) {
+    // (a phone held sideways, phones, a tablet held sideways, a desktop, a portrait tablet: the portrait map's widths)
+    for (const widthPx of [SIDEWAYS_W, 366, 388, 430, 450, 545, 776]) {
       for (const selected of [L.footprints[0].no, L.objectives[0].id]) {
-        const svg = draw(L, { widthPx, measure: 'all', selected, cull: true });
+        const svg = draw(L, { widthPx, padPx: padFor(widthPx), measure: 'all', selected, cull: true });
         const where = `${id} ${selected} (${widthPx}px)`;
-        problems.push(...labelFaults(svg, where, { small: widthPx < 600 }));
+        problems.push(...labelFaults(svg, where, { small: widthPx < 452 }));
         const pills = pillsOf(svg), n = Number(svg.attrs['data-tapes']), hidden = Number(svg.attrs['data-hidden']);
         // every tape is drawn or counted as left out; the selected piece's own are always drawn
         if (pills.length + hidden !== n || n !== tapes(L, { measure: 'all', selected }).length) problems.push(`${where}: ${pills.length} drawn + ${hidden} left out != ${n} tapes`);
@@ -477,7 +534,8 @@ test('every measurement at print size (and a large screen): all drawn, none on a
   const problems = [];
   for (const id of IDS) {
     const L = cardLayout(id);
-    for (const widthPx of [1000, 870]) {
+    // (the printed sheet draws it 800 px wide; a portrait tablet's map is about 776, a 1080p desktop's about 653)
+    for (const widthPx of [800, 776, 653]) {
       const svg = draw(L, { widthPx, measure: 'all' });
       if (pillsOf(svg).length !== tapes(L, { measure: 'all' }).length || svg.attrs['data-hidden'] !== '0') problems.push(`${id} (${widthPx}px): not every tape drawn`);
       problems.push(...labelFaults(svg, `${id} (${widthPx}px)`));

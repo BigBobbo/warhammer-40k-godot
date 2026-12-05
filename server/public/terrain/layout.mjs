@@ -1,13 +1,17 @@
-// Terrain Setup (/terrain/): one official 11e terrain layout as GW's layout card draws it, and the tape measurements
-// that put every piece of it on a real table. Pure module (no DOM), unit-tested in tests/terrain-layout.test.mjs.
+// Terrain Setup (/terrain/): one official 11e terrain layout as the Warhammer Event Companion draws it, and the tape
+// measurements that put every piece of it on a real table. Pure module (no DOM), unit-tested in
+// tests/terrain-layout.test.mjs.
 //
-// CARD COORDINATES. Everything returned here is in the frame of the official layout card (Event Companion): landscape,
-// inches, origin at the card's top-left corner, X to the right along the 60" (long) edge, Y downwards along the 44"
-// (short) edge. The bundled data (../calc/terrain-11e.mjs) is in the game's PORTRAIT board (44" across, 60" down): the
-// game turned the cards 90° clockwise, (x, y)game = (44 - Ycard, Xcard), so toCard() turns them back:
-// (X, Y) = (ygame, 44 - xgame). That is a rotation (determinant +1): nothing is mirrored. Hammer and Anvil's zones then
-// sit on the left / right short edges and Dawn of War's on the top / bottom long edges, as on the card. The card frame
-// is also the frame of GW's 40kdc dataset and of its piece templates (SHAPES below).
+// CARD COORDINATES. Everything returned here is in the frame of the official layout page (Warhammer Event Companion
+// v1.2, pages 9-53; v1.3 changed no layout): PORTRAIT, inches, origin at the board's top-left corner, X to the right
+// along the 44" (short) edge, Y downwards along the 60" (long) edge. Every layout page draws its board as a 340 x 462
+// pt rectangle: 44" wide, 60" tall. The bundled data (../calc/terrain-11e.mjs, the game's board: 44" across, 60"
+// down) is in exactly that frame, so toCard() is the identity: nothing is turned or mirrored. For example
+// area-large-14 of take_and_hold_mirror_1 is x 14..21, y 6..17.5 in the data, and its outline on page 9 measures
+// x 13.97..21.02, y 5.88..17.52. The map a person sees is therefore the same way up as the page in their hand:
+// Hammer and Anvil's zones sit on the top / bottom short (44") edges, Dawn of War's on the left / right long (60")
+// edges. (GW's 40kdc dataset draws its boards landscape, 60" x 44"; this module uses only the shapes of its piece
+// templates, SHAPES below, never its frame.)
 //
 // FOOTPRINTS are what a person puts down first: every terrain AREA (cls 'area') plus any feature that stands on no
 // area (the two freestanding 7" x 2" catwalks of disruption_vs_reconnaissance_1). Each layout has 16. The other
@@ -22,21 +26,22 @@
 // take_and_hold_vs_reconnaissance_1 that makes the two large areas that carry ruin walls 'dense' 5" (the data says
 // exposed) and the two medium areas with a generator 'dense' 3" (the data says 5").
 //
-// NUMBERING, so a person can follow it walking along the table: left to right by centroid X; the footprints whose
-// centroids lie within 1" (in X) of the first footprint of such a column are numbered top to bottom (by Y, then X).
+// NUMBERING, in reading order so a person can follow it down the map: top to bottom by centroid Y; the footprints
+// whose centroids lie within 1" (in Y) of the first footprint of such a row are one row, numbered left to right (by
+// X, then Y).
 //
 // THE MEASUREMENT MODEL ("how far from the edges", to check every piece with a tape measure). An ANCHOR is a point of
-// a footprint with its perpendicular distances to the NEAREST short edge (left X = 0 or right X = 60) and to the
-// NEAREST long edge (top Y = 0 or bottom Y = 44): { pt: [X, Y], x: { edge: 'left'|'right', d }, y: { edge:
+// a footprint with its perpendicular distances to the NEAREST long edge (left X = 0 or right X = 44) and to the
+// NEAREST short edge (top Y = 0 or bottom Y = 60): { pt: [X, Y], x: { edge: 'left'|'right', d }, y: { edge:
 // 'top'|'bottom', d } } (d in inches, to 0.01"; a point exactly on a centre line, as near both edges, is measured from
-// the edge on the top-left / bottom-right diagonal side: X = 30 from the left in the top half, from the right below).
+// the edge on the top-left / bottom-right diagonal side: X = 22 from the left in the top half, from the right below).
 //  - A rectangle square to the table (axisAligned): ONE anchor, the corner nearest a table corner (the smallest
 //    x.d + y.d). That corner, the piece's size and which way its long side runs fix it: the piece always extends
 //    from that corner AWAY from the two edges it is measured from (proved in the tests).
 //  - Every other footprint (turned, or not a rectangle: the trapezoids): TWO anchors, both ends of one long edge
 //    (an outside edge at least 3/4 as long as its longest), the one whose midpoint is nearest a table edge (short
 //    tapes, and a long baseline for the angle); next, the shorter total of tapes. The anchors are ORDERED so the
-//    piece lies on the RIGHT-hand side of the line from anchors[0] to anchors[1] as seen on the card (clockwise),
+//    piece lies on the RIGHT-hand side of the line from anchors[0] to anchors[1] as seen on the map (clockwise),
 //    which is "which way it lies".
 //  - Ties (within 0.02": the data is rounded to 0.01", and pieces centred on a centre line tie exactly) go to the
 //    point on the top-left / bottom-right diagonal side of the table centre, a rule the 180° turn maps onto itself:
@@ -67,8 +72,9 @@ import { layoutsFor, missionsFor, layoutLetter, dispositionName, inPoly } from '
 
 export { DISPOSITIONS, dispositionName, layoutLetter };
 
-/** The card: landscape, inches (X along the 60" edge, Y along the 44" edge, origin top-left). */
-export const CARD = { w: BOARD.h, h: BOARD.w };
+/** The card: the Event Companion's layout page, portrait, inches (X along the 44" edge, Y along the 60" edge, origin
+ *  top-left): the game's board frame. */
+export const CARD = { w: BOARD.w, h: BOARD.h };
 /** Radius of an objective marker (40 mm), inches. */
 export const MARKER_R = 20 / 25.4;
 /** How far a feature may stand off every footprint (inches) before it is reported (see the header). */
@@ -82,12 +88,15 @@ export const UNITS = [
   { id: 'cm', label: 'Centimetres' },
 ];
 
-/** Game (portrait) point -> card point: [X, Y] = [yGame, 44 - xGame]. Exact (not rounded). */
-export const toCard = ([x, y]) => [y, BOARD.w - x];
+/** Game point -> card point: the identity (the game's board is the Event Companion page frame, see the header). A new
+ *  array, exact (not rounded). */
+export const toCard = ([x, y]) => [x, y];
 
 // ---------------------------------------------------------------------------------------------------------------
-// The catalogue: the official 11e piece templates (40kdc, already in the card frame), inches. `axis`: the template
-// edge [from, to] whose direction is the piece's angle (the long side; for the trapezoid its 11.5" straight side).
+// The catalogue: the official 11e piece templates (GW's 40kdc dataset), inches. Only their shapes matter: fitShape()
+// finds the rigid motion that lays a template on a piece (and says when it is the mirror image), whatever the frame the
+// template is drawn in. `axis`: the template edge [from, to] whose direction is the piece's angle (the long side; for
+// the trapezoid its 11.5" straight side).
 const rect = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]];
 export const SHAPES = {
   // footprints (terrain areas)
@@ -256,22 +265,23 @@ function fitShape(poly, tpl) {
 // ---------------------------------------------------------------------------------------------------------------
 // Measurements
 
-// The nearest short edge (x) and long edge (y) of a point. On a centre line both edges are as near: the point is then
-// measured from the edge on the top-left / bottom-right diagonal side (X = 30: from the left in the top half, from
-// the right in the bottom half; Y = 22: from the top in the left half, from the bottom in the right half), so a
-// point and its 180° twin are measured the same way from opposite edges.
+// The nearest long edge (x: left or right) and short edge (y: top or bottom) of a point. On a centre line both edges
+// are as near: the point is then measured from the edge on the top-left / bottom-right diagonal side (X = 22: from the
+// left in the top half, from the right in the bottom half; Y = 30: from the top in the left half, from the bottom in
+// the right half), so a point and its 180° twin are measured the same way from opposite edges.
 const onLine = (v, mid) => Math.abs(v - mid) < 1e-9;
 const xEdge = (X, Y) => (X < CARD.w / 2 || (onLine(X, CARD.w / 2) && Y <= CARD.h / 2) ? { edge: 'left', d: X } : { edge: 'right', d: CARD.w - X });
 const yEdge = (X, Y) => (Y < CARD.h / 2 || (onLine(Y, CARD.h / 2) && X <= CARD.w / 2) ? { edge: 'top', d: Y } : { edge: 'bottom', d: CARD.h - Y });
 
-/** A point with its distances to the nearest short edge (x) and the nearest long edge (y), to 0.01". */
+/** A point with its distances to the nearest long edge (x: left / right) and the nearest short edge (y: top /
+ *  bottom), to 0.01". */
 export function anchorAt([X, Y]) {
   const x = xEdge(X, Y), y = yEdge(X, Y);
   return { pt: [X, Y], x: { edge: x.edge, d: r2(x.d) }, y: { edge: y.edge, d: r2(y.d) } };
 }
 /**
- * Where a card point is, for the AR readout: its distances to the nearest short edge (x) and the nearest long edge
- * (y), unrounded; d is negative beyond that edge. -> { x: { edge, d }, y: { edge, d }, inside }
+ * Where a card point is, for the AR readout: its distances to the nearest long edge (x: left / right) and the nearest
+ * short edge (y: top / bottom), unrounded; d is negative beyond that edge. -> { x: { edge, d }, y: { edge, d }, inside }
  */
 export function whereOnTable([X, Y]) {
   return { x: xEdge(X, Y), y: yEdge(X, Y), inside: X >= 0 && X <= CARD.w && Y >= 0 && Y <= CARD.h };
@@ -305,7 +315,7 @@ export const edgeName = (edge) => (['left', 'right', 'top', 'bottom'].includes(e
 export const describeAnchor = (a, units = 'in') => `${fmtLen(a.x.d, units)} from ${a.x.edge} · ${fmtLen(a.y.d, units)} from ${a.y.edge}`;
 
 // Ties between candidate anchors (within TIE inches: the data is rounded to 0.01") go to the point on the top-left /
-// bottom-right diagonal side of the table centre (the larger (X - 30)(Y - 22)), a rule the 180° turn maps onto
+// bottom-right diagonal side of the table centre (the larger (X - 22)(Y - 30)), a rule the 180° turn maps onto
 // itself, so a piece and its twin are measured the same way from opposite edges; then the smaller X, then Y.
 const TIE = 0.02;
 const diagonal = ([X, Y]) => (X - CARD.w / 2) * (Y - CARD.h / 2);
@@ -419,16 +429,17 @@ function buildLayout(layoutId) {
   }
   const warnings = [];
 
-  // numbering: columns left to right (centroids within 1" in X), each top to bottom (the centroids as returned)
+  // numbering in reading order: rows top to bottom (centroids within 1" in Y of the row's first), each left to right
+  // (the centroids as returned)
   for (const t of tops) t.cen = centroid(t.card).map(r2);
-  const byX = [...tops].sort((a, b) => a.cen[0] - b.cen[0] || a.cen[1] - b.cen[1]);
+  const byY = [...tops].sort((a, b) => a.cen[1] - b.cen[1] || a.cen[0] - b.cen[0]);
   const order = [];
-  while (byX.length) {
-    const x0 = byX[0].cen[0];
-    const col = byX.filter(t => t.cen[0] <= x0 + 1 + 1e-9);
-    col.sort((a, b) => a.cen[1] - b.cen[1] || a.cen[0] - b.cen[0]);
-    order.push(...col);
-    for (const t of col) byX.splice(byX.indexOf(t), 1);
+  while (byY.length) {
+    const y0 = byY[0].cen[1];
+    const row = byY.filter(t => t.cen[1] <= y0 + 1 + 1e-9);
+    row.sort((a, b) => a.cen[0] - b.cen[0] || a.cen[1] - b.cen[1]);
+    order.push(...row);
+    for (const t of row) byY.splice(byY.indexOf(t), 1);
   }
   order.forEach((t, i) => { t.no = i + 1; });
 

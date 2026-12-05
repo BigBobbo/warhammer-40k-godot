@@ -4,9 +4,15 @@
 // Three steps (the header's Matchup › Layout › Set up, which doubles as navigation back):
 //   1. Matchup: your Force Disposition and your opponent's (the five, as large options).
 //   2. Layout: the pairing's three official layouts (A, B, C) with a mini-map and the deployment map's name.
-//   3. Set up: the map in the official card orientation (60" across, 44" down) with every terrain area numbered and
-//      its walls drawn; the selected piece's measurements (or every piece's, with Measurements on); a close-up of the
-//      selected piece; a checklist to tick each piece off as it is placed; Print for a sheet per table; AR (arguide.mjs).
+//   3. Set up: the map drawn upright, as the layout's page in the Event Companion (44" across, 60" down), with every
+//      terrain area numbered and its walls drawn; the selected piece's measurements (or every piece's, with
+//      Measurements on); a close-up of the selected piece; a checklist to tick each piece off as it is placed; Print
+//      for a sheet per table; AR (arguide.mjs).
+//
+// Screens: a portrait screen (a phone, a tablet held upright) has the map on top, as wide as the screen and no taller
+// than it, the checklist under it; a landscape one (a tablet, a desktop, a phone held sideways) the map on the left,
+// as tall as the screen, the checklist beside it. A panel wide enough has the selected piece's card and the checklist
+// side by side (.split).
 //
 // Address: #/<yourDisp>/<oppDisp>/<A|B|C> opens a set-up directly (#/<you>/<opp> the layouts, #/ the matchup); a bad
 // address falls back to the matchup. Back / forward follow the steps. Saved on this device (localStorage, robust to
@@ -16,7 +22,7 @@
 // Geometry and measurements come from layout.mjs (pure, tested); the drawing from mapview.mjs (pure, tested).
 
 import { DISPOSITIONS, dispositionName, layoutOptions, cardLayout, fmtLen, UNITS, anchorPoint } from './layout.mjs';
-import { mapSvg, closeUpView, PAD_PX, isTerrainObjective } from './mapview.mjs';
+import { mapSvg, mapWidthPx, closeUpView, PAD_PX, isTerrainObjective } from './mapview.mjs';
 import { TERRAIN_VERSION } from './version.mjs';
 import { LAYOUTS_SOURCE } from '../calc/rulesnote.mjs';
 
@@ -27,24 +33,30 @@ const DISP_IDS = DISPOSITIONS.map(d => d.id);
 const UNIT_IDS = UNITS.map(u => u.id);
 const UNIT_SHORT = { in: '0.1"', in8: '⅛"', cm: 'cm' };
 const UNIT_NAME = { in: 'in (0.1")', in8: 'in (⅛")', cm: 'cm' };
-const TWO_COL = '(min-width: 900px), (min-width: 640px) and (orientation: landscape)';
+// (the map is portrait: on a landscape screen it is as tall as the screen, beside the checklist; on a portrait one, as
+// wide as the screen, above it. terrain.css has the same media queries)
+const TWO_COL = '(orientation: landscape) and (min-width: 640px)';
 const SHORT = '(orientation: landscape) and (max-height: 520px)'; // a phone held sideways
 const CLOSEUP_PAD = 14;
 const SHORT_PAD = 18; // the map's margin (for the edge lengths) on a phone held sideways
 const SHORT_CARD_MIN = 320; // ...and the narrowest the selected piece's column gets there
+const PANEL_MIN = 340; // the narrowest the checklist's column gets beside the map (a tablet, a desktop)
+const SPLIT_MIN = 660; // from this wide, the panel has the selected piece's card beside the checklist
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // How to measure: the checklist's details and the sheet the map's orientation line opens (the printed key says it short)
-const ORIENT = 'Stand at a long (60") edge: on the map it is the bottom edge.';
+const ORIENT = 'Drawn as in the Event Companion: the 44" edges at top and bottom.';
 const HOWTO = [
-  'Stand at either long (60") edge of the table: on the map it is the bottom edge, and left and right are the short (44") edges as you see them. Every layout is the same turned 180°, so either long edge works; only the deployment zones swap ends.',
-  'Every distance is square to the nearest table edge: along the 60" edges for "from left" and "from right", along the 44" edges for "from top" and "from bottom".',
+  'The map is drawn upright, as in the Event Companion: its top and bottom are the table\'s short (44") edges, its left and right the long (60") edges. Stand at either short edge and it is the bottom of the map; left and right are then as you see them. Every layout is the same turned 180°, so either short edge works; only the deployment zones swap ends.',
+  'Every distance is square to the nearest table edge: "from left" and "from right" from a long (60") edge, "from top" and "from bottom" from a short (44") edge.',
   'A rectangle square to the table has one marked corner. Every other piece (a turned one, and every trapezoid) has two marked points, 1 and 2, at the ends of one side: put that side on both points, with the piece on the side the close-up shows.',
   'Objectives are terrain objectives (11th edition): the terrain area an objective\'s point is in IS the objective, and a model is in range of it while it is within that area. The point is measured like a piece; a token on it is only a reminder.',
 ];
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const twoCol = () => window.matchMedia?.(TWO_COL).matches ?? false;
+/** The panel has the selected piece's card beside the checklist (mapWidth decides, terrain.css lays it out). */
+const isSplit = () => !!document.querySelector('.setup-grid.split');
 
 // ---------------------------------------------------------------------------------------------------------------
 // Icons (inline SVG, stroke = currentColor; no emoji in the chrome)

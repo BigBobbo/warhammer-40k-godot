@@ -893,7 +893,8 @@ def audit_page(pg, data, frame_override=None):
     mm = {m['id']: m['mission'] for m in data.get('MATCHUPS', [])}
     if mm and len(hdr['missions']) == 2:
         exp = [mm.get('%s-vs-%s' % (hdr['left'], hdr['right'])), mm.get('%s-vs-%s' % (hdr['right'], hdr['left']))]
-        ok = all(e and m and e.upper() == m.upper() for e, m in zip(exp, hdr['missions']))
+        norm = lambda t: (t or '').replace('\u2019', "'").replace('\u2018', "'").upper()   # card: typographic apostrophe
+        ok = all(e and m and norm(e) == norm(m) for e, m in zip(exp, hdr['missions']))
         res['missions_match_data'] = ok
         if not ok:
             issues.append('mission names on the card %s != data %s' % (hdr['missions'], exp))
@@ -1115,14 +1116,14 @@ def audit_page(pg, data, frame_override=None):
             if flag:
                 why = []
                 if not in_host:
-                    why.append('%s from its data host %s, beyond the icon radius %.2f" (icon centre inside %s; data marker '
+                    why.append('it is %s from its data host %s, beyond the icon radius %.2f" (icon centre inside %s; data marker '
                                '%.2f" away)' % ('%.2f"' % d_host if d_host is not None else 'no polygon', host_ids, r_icon,
                                                 in_area or 'no data area', dist((o['x'], o['y']), ic['c'])))
                 if not on_pdf_host:
-                    why.append('on the card it marks the outline matched to %s, not %s' % (on_card or 'no outline', host_ids))
+                    why.append('on the card it marks the outline matched to %s, not the data host %s' % (on_card or 'no outline', host_ids))
                 if colour_ok is False:
                     why.append('the wrong colour for its zone')
-                issues.append('objective %s: card icon at %s is %s' % (o['id'], rp(ic['c']), '; '.join(why)))
+                issues.append('objective %s: card icon at %s: %s' % (o['id'], rp(ic['c']), '; '.join(why)))
             ores.append(e)
         used_i = set(pairs_o.values())
         for j, ic in enumerate(pi):
@@ -1304,8 +1305,18 @@ def audit_guides(pg, fm, pfoot, fitted_by_area, areas, dep, issues):
             k = 0 if ec[0] is not None else 1
             edge = ec[k]
             m = ends[1 - k]
-            drawn = abs((m[0] if axis == 'x' else m[1]) - edge)
+            coord = m[0] if axis == 'x' else m[1]
+            drawn = abs(coord - edge)
             e['from'] = 'board edge %s=%g' % (axis, edge)
+            far = (BOARD_W if axis == 'x' else BOARD_H) - edge
+            if abs(drawn - l['value']) > 1.0 and abs(abs(coord - far) - l['value']) < 0.5:
+                # The line is drawn to the near board edge but the printed value is the distance from the
+                # OPPOSITE edge (e.g. p26: two 26" labels on lines that end at x=44, corner at x=26.06).
+                # Decided from the card alone (label vs drawing), never from the data.
+                e['from'] = 'board edge %s=%g (label measures from the opposite edge; line drawn to %s=%g)' % (
+                    axis, far, axis, edge)
+                edge = far
+                drawn = abs(coord - edge)
             e['to'] = rp(m)
             e['drawn_value'] = r2(drawn)
             t = touch_footprint(m)
