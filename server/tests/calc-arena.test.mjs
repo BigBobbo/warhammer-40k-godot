@@ -155,6 +155,38 @@ test('a charge: the roll decides, the chargers fight first, what is left fights 
   assert.equal(g.units.B, 0); assert.equal(t1.kills.length, 1);
 });
 
+test('a fight that was on already (12.04): with no charger the player whose turn it is strikes first; with one, the other player', () => {
+  // two units in engagement range, each destroys the other in one go: who strikes first is who is left
+  const game = (first) => {
+    const A = [{ ...unit('A:1'), x: 22, y: 28 }], Bs = [{ ...unit('B:1'), x: 22, y: 30.6 }];
+    return AR.playGame({ A, B: Bs, pair: pairOf(A, Bs, 0, 9), objs: OBJS, geo: GEO, first, mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: idle, B: idle }, { seed: 4, log: true, rounds: 1 });
+  };
+  const a = game('A'), b = game('B');
+  assert.equal(a.turns[0].fights[0].unit, 'A:1', 'A\'s turn, nobody charged: A\'s unit is picked first');
+  assert.deepEqual([a.units.A, a.units.B], [1, 0]);
+  assert.equal(b.turns[0].fights[0].unit, 'B:1');
+  assert.deepEqual([b.units.A, b.units.B], [0, 1]);
+  // a third unit charges into another fight: the chargers fight first, then the other player picks in the fights that were on
+  const A = [{ ...unit('A:1'), x: 10, y: 28 }, { ...unit('A:2'), x: 30, y: 24 }], Bs = [{ ...unit('B:1'), x: 10, y: 30.6 }, { ...unit('B:2', 20), x: 30, y: 33 }];
+  const charge = { name: 'charge', plan: (c) => [{ unit: 'A:2', kind: 'charge', target: 'B:2', x: 30, y: 31, dist: 6 }], targets: () => null };
+  const g = AR.playGame({ A, B: Bs, pair: pairOf(A, Bs, 0, 9), objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: charge, B: idle }, { seed: 4, log: true, rounds: 1 });
+  const f = g.turns[0].fights.map(x => x.unit);
+  assert.ok(g.turns[0].charges[0]?.ok, 'the charge is made');
+  assert.equal(f[0], 'A:2', 'the charger first');
+  assert.ok(f.indexOf('B:1') >= 0 && !f.includes('A:1'), `then their unit in the old fight strikes before mine there: ${f.join(', ')}`);
+});
+
+test('a charge is made from where the policy ends the move: a unit told to stay charges from where it stands', () => {
+  const A = [{ ...unit('A:1'), x: 22, y: 20 }], Bs = [{ ...unit('B:1'), x: 22, y: 30 }];
+  const gap = N.unitGap(A[0], Bs[0]);
+  const from = (mx, my) => ({ name: 'p', plan: () => [{ unit: 'A:1', kind: 'charge', target: 'B:1', x: 22, y: 28, mx, my, dist: 8 }], targets: () => null });
+  const play = (pol) => AR.playGame({ A: A.map(u => ({ ...u })), B: Bs.map(u => ({ ...u })), pair: pairOf(A, Bs, 0, 1), objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: pol, B: idle }, { seed: 9, log: true, rounds: 1 });
+  const held = play(from(22, 20)).turns[0], moved = play(from(22, 24)).turns[0];
+  assert.equal(held.charges[0].need, Math.ceil(gap - 1e-9), `from where it stands the roll is the whole gap (${gap.toFixed(1)}")`);
+  assert.equal(moved.charges[0].need, Math.ceil(gap - 4 - 1e-9), 'after a 4" move it is 4 less');
+  assert.ok(Math.abs(held.moves[0].x - 22) < 1e-6 && Math.abs(held.moves[0].y - 20) < 1e-6, 'it has not moved before the roll');
+});
+
 test('shooting: a unit that Advanced without ASSAULT weapons does not shoot; one that stood still does', () => {
   const A = [{ ...unit('A:1'), x: 22, y: 20 }, { ...unit('A:2'), x: 30, y: 20 }], Bs = [{ ...unit('B:1'), x: 22, y: 40 }];
   const pair = pairOf(A, Bs, 2, 0);

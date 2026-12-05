@@ -2,6 +2,24 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.175.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Coach knows the stratagems - theirs against your plan, yours in their turn, and what a Command Re-roll is worth",
+      "changes": [
+        "Coach, your turn: each phase now says what they can answer with for the CP they have. Fire Overwatch on the unit it would hurt most where its move ends, Rapid Ingress from their reserves, Heroic Intervention on a unit of yours that charges, Counteroffensive in the fights",
+        "Coach, their turn: 'You can answer with' on top of the card - the same core stratagems for the CP you have, with the unit of yours to use and the unit of theirs to use it on",
+        "A charge that is no sure thing, and an Advance that needs its roll to reach an objective, show what a Command Re-roll (1 CP) makes of the odds",
+        "In your Command phase a unit of yours at half strength is told its battle-shock roll: the Leadership it needs, how often it fails, what it holds, and Insane Bravery (1 CP) when it holds an objective",
+        "Charge odds are measured from where the move really ends: a move that has to go round a ruin no longer promises the roll of the straight line",
+        "A unit on an objective can be told to charge from where it stands: if the roll fails, it still holds the objective",
+        "'Likely lost' says why when they cannot bring more OC than you have there: the unit that holds it is likely destroyed first",
+        "Fixed: in round 1, in the other player's turn, the Coach read 'your next turn - round 1' and showed no CP. A turn closed with Turn done now counts as a game under way, whatever has been scored",
+        "Fixed: a unit's arrows drawn on the map in one turn stayed on it into the next",
+        "The stratagem lines on the turn cards under the map use the short name of a unit",
+        "Tested again with dice (the simulated game now fights ongoing combats in the order of the core rules): following the Coach beat a player who charges everything in about 6 games out of 10 over 600 games, and the earlier turn-card advice in about 9 out of 10"
+      ]
+    },
+    {
       "version": "1.174.0",
       "date": "2026-12-04",
       "summary": "Combat Calc: a Coach beside the live table plans your turn phase by phase, and one tap sets up an army",

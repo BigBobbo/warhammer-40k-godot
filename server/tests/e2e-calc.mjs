@@ -5712,6 +5712,14 @@ Aggressor Squad (95 points)
     check('the plan moves units (round 1: towards the objectives) and says how far', movers0.length >= 2 && new RegExp(`${movers0.length} to move`).test(await cp.textContent('#board-coach .coach-sec[data-sec="movement"] h4')), `${movers0.length} movers`);
     check('the card says what the coach does not count and how it was tested', /Not counted:/.test(await cp.innerHTML('#board-coach-how')) && /simulated/.test(await cp.innerHTML('#board-coach-how')));
     await cp.screenshot({ path: join(SHOTS, 'calc_174_coach_plan.png') });
+    {
+      // (1.175.0) an Advance that needs its roll to get onto an objective: the odds, and what a Command Re-roll makes of them
+      const adv = c0.plan.moves.filter(m => m.advRoll && m.advP > 0.02 && m.advP < 0.9);
+      const rr = await cp.$$eval('#board-coach .coach-sec[data-sec="movement"] .coach-row', els => els.map(e => ({ unit: e.dataset.unit, rr: e.querySelector('.coach-cp')?.dataset.reroll ?? null, sub: e.querySelector('.coach-sub')?.textContent.replace(/\s+/g, ' ').trim() ?? '' })));
+      check('an Advance that needs its roll to reach an objective shows the roll, its odds and what a Command Re-roll (1 CP) makes of them (the one dice again)',
+        adv.length >= 1 && adv.every(m => { const r = rr.find(x => x.unit === m.unit); return r && r.rr != null && Math.abs(Number(r.rr) - (1 - (1 - m.advP) ** 2)) < 0.002 && new RegExp(`on a ${m.advRoll}\\+ \\(${Math.round(m.advP * 100)}%\\) · Command Re-roll \\(1 CP\\): ${Math.round((1 - (1 - m.advP) ** 2) * 100)}%`).test(r.sub); })
+        && rr.filter(r => r.rr != null).length === adv.length, JSON.stringify({ adv: adv.map(m => [m.unit, m.advRoll, +m.advP.toFixed(3)]), rr: rr.filter(r => r.rr != null) }));
+    }
 
     // a row tapped: the move drawn on the map, the reasons under the row; the page does not jump
     const m0 = movers0[0];
@@ -5821,6 +5829,67 @@ Aggressor Squad (95 points)
         check('their turn: a row tapped shows on the map what reaches that unit', (await cp.getAttribute('#hint-layer', 'data-tk')) === k0);
       }
       await cp.screenshot({ path: join(SHOTS, 'calc_174_coach_their_turn.png') });
+    }
+    // (1.175.0) round 1, their turn: a turn closed with "Turn done" is a game under way - my next turn is round 2, the CP are known
+    {
+      const g1 = await cp.evaluate(() => { const g = window.__calc.mission().game; return { round: g.round, turn: g.next, turnsDone: g.turnsDone, cpA: g.A.cp, cpB: g.B.cp }; });
+      const inp = await cp.evaluate(() => { const c = window.__calc.board().coach.input(); return { round: c.round, cp: c.cp }; });
+      check('round 1, their turn (nothing scored yet): the game counts as under way - my next turn is round 2 and the Coach knows both players\' CP',
+        g1.round === 1 && g1.turn === 'B' && g1.turnsDone === 1 && inp.round === 2 && inp.cp.me === g1.cpA && inp.cp.them === g1.cpB && /your next turn · round 2/.test(await cp.textContent('#board-coach-title')), JSON.stringify({ g1, inp, title: await cp.textContent('#board-coach-title') }));
+      // what I can answer with in their turn (the core stratagems, by my CP) opens "Their turn now"
+      const ans = await cp.evaluate(() => (window.__calc.board().next.res.answers ?? []).map(a => ({ kind: a.kind, text: a.text })));
+      const dom = await cp.$$eval('#board-coach-answers .coach-answer', els => els.map(e => ({ kind: e.dataset.answer, text: e.textContent.replace(/\s+/g, ' ').trim(), head: e.querySelector('b')?.textContent ?? '' })));
+      const box = await cp.evaluate(() => { const e = document.getElementById('board-coach-answers'), sec = document.querySelector('#board-coach .coach-sec[data-sec="theirs"]'); return e ? { who: e.dataset.who, n: e.dataset.n, lab: e.querySelector('.coach-lab').textContent, first: sec.querySelector('h4').nextElementSibling === e } : null; });
+      check('their turn: "You can answer with" opens the card - the core stratagems I have the CP for, each named in bold with what it does here',
+        ans.length >= 1 && dom.length === ans.length && dom.every((d, i) => d.kind === ans[i].kind && d.text === ans[i].text.replace(': ', ' ') && /^[A-Z][A-Za-z -]+ \(\d CP\)$/.test(d.head))
+        && box && box.who === 'me' && box.n === String(ans.length) && box.first && new RegExp(`You can answer with · you have ${g1.cpA} CP`).test(box.lab) && ans.every(a => (/\(2 CP\)/.test(a.text) ? g1.cpA >= 2 : g1.cpA >= 1)), JSON.stringify({ ans, dom, box, cp: g1.cpA }));
+      await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
+      await cp.screenshot({ path: join(SHOTS, 'calc_175_coach_their_turn_answers.png') });
+      // a unit of mine brought to half strength in their turn (its models stepped down on its row) ...
+      const mineNow = await cp.evaluate(() => window.__calc.board().coach.input().mine.map(u => ({ key: u.key, left: u.left, total: u.total, ld: u.ld })));
+      const shown = await cp.$$eval('#board-coach .coach-sec[data-sec="theirs"] .coach-reach', els => els.map(e => e.dataset.tk));
+      const cand = mineNow.filter(u => shown.includes(u.key) && u.total >= 2 && u.ld >= 2).map(u => ({ ...u, taps: Math.max(0, u.left - Math.floor(u.total / 2)) })).sort((a, b) => a.taps - b.taps)[0];
+      if (cand) {
+        for (let i = 0; i < cand.taps; i++) {
+          await cp.locator(`#board-coach .coach-sec[data-sec="theirs"] .coach-loss[data-loss-tk="${cand.key}"] .mini-step[data-lab="models"] button[data-delta="-1"]`).tap();
+          await cp.waitForFunction(([k, n]) => { const c = window.__calc.board().coach; return c.fresh && c.input().mine.find(u => u.key === k)?.left === n && document.querySelector('#board-coach')?.dataset.state === 'ready'; }, [cand.key, cand.left - i - 1], { timeout: 120000 });
+        }
+        // ... and my turn comes: its battle-shock roll is due in my Command phase
+        if (await cp.locator('#board-live-confirm').count()) await cp.tap('#board-live-confirm');
+        await toScore(cp); await cp.tap('#play-turn-done'); await toTable(cp);
+        await cp.waitForSelector('#board-coach[data-state="ready"][data-live="1"]', { timeout: 120000 });
+        await cp.waitForFunction(() => window.__calc.board().coach.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready', null, { timeout: 120000 });
+        const g2 = await cp.evaluate(() => { const g = window.__calc.mission().game; return { round: g.round, turn: g.next, phase: g.phase, cpA: g.A.cp, cpB: g.B.cp }; });
+        if (await cp.locator('#board-coach-problems button[data-action="board-coach-more"]').count()) { await cp.locator('#board-coach-problems button[data-action="board-coach-more"]').tap(); await cp.waitForSelector('#board-coach[data-state="ready"]'); }
+        const probs = await cp.$$eval('#board-coach-problems .coach-problem', els => els.map(e => ({ tk: e.dataset.tk ?? null, text: e.textContent.replace(/\s+/g, ' ').trim() })));
+        const c8 = await coach(), half = (await cp.evaluate(() => window.__calc.board().coach.input().mine.map(u => ({ key: u.key, left: u.left, total: u.total, ld: u.ld })))).find(u => u.key === cand.key);
+        const shock = probs.find(q => q.tk === cand.key && /battle-shock roll/.test(q.text));
+        const holds = (c8.plan.moves.find(m => m.unit === cand.key)?.holds ?? []).length > 0;
+        // (01.07) the roll fails on less than its Leadership on 2D6
+        const failP = (ld) => { let n = 0; for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b < ld) n++; return n / 36; };
+        check('my Command phase, round 2: a unit of mine at half strength is told its battle-shock roll (its Leadership, how often it fails; Insane Bravery when it holds an objective)',
+          g2.round === 2 && g2.turn === 'A' && g2.phase === 'command' && half && half.left * 2 <= half.total && !!shock && new RegExp(`battle-shock roll on ${half.ld}\\+ now \\(fails ${Math.round(failP(half.ld) * 100)}%`).test(shock.text) && /Insane Bravery \(1 CP\)/.test(shock.text) === (holds && g2.cpA > 0),
+          JSON.stringify({ g2, half, holds, shock, probs: probs.slice(0, 5) }));
+        check('a new turn starts with a clean map: the row drawn on it in the turn before is gone', (await cp.locator('#hint-layer[data-kind="their-unit"]').count()) === 0 && (await cp.evaluate(() => window.__calc.board().hint ?? null)) === null, JSON.stringify(await cp.evaluate(() => window.__calc.board().hint ?? null)));
+        await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
+        await cp.screenshot({ path: join(SHOTS, 'calc_175_coach_battle_shock.png') });
+        // what they can answer my plan with stands with the phase of mine it is played in
+        const want = ['movement', 'charge', 'fight'].map(w => ({ when: w, rows: (c8.plan.answers ?? []).filter(a => a.when === w) })).filter(x => x.rows.length);
+        const got = await cp.$$eval('#board-coach .coach-answers[data-who="them"]', els => els.map(e => ({ when: e.dataset.when, sec: e.closest('.coach-sec')?.dataset.sec ?? null, lab: e.querySelector('.coach-lab').textContent, rows: [...e.querySelectorAll('.coach-answer')].map(r => ({ kind: r.dataset.answer, text: r.textContent.replace(/\s+/g, ' ').trim() })) })));
+        check('my turn: what they can answer with (Fire Overwatch, Heroic Intervention, Counteroffensive, by their CP) stands in the phase it is played in',
+          want.length >= 1 && got.length === want.length && want.every((w, i) => got[i].when === w.when && got[i].sec === w.when && got[i].rows.length === w.rows.length && w.rows.every((a, j) => got[i].rows[j].kind === a.kind && got[i].rows[j].text === a.text.replace(': ', ' ')))
+          && got.every(x => new RegExp(`they have ${g2.cpB} CP`).test(x.lab)) && (c8.plan.answers ?? []).every(a => a.cp <= g2.cpB) && (await cp.locator('#board-coach-answers').count()) === 0, JSON.stringify({ want: want.map(w => [w.when, w.rows.map(a => a.kind)]), got, cpB: g2.cpB }));
+        // a charge or an Advance that is no sure thing: what a Command Re-roll makes of it
+        const chg = c8.plan.moves.filter(m => m.kind === 'charge');
+        const rr = await cp.$$eval('#board-coach .coach-sec[data-sec="charge"] .coach-row', els => els.map(e => ({ unit: e.dataset.unit, rr: e.querySelector('.coach-cp')?.dataset.reroll ?? null, text: e.querySelector('.coach-sub')?.textContent.replace(/\s+/g, ' ').trim() ?? '' })));
+        const unsure = chg.filter(m => m.chargeP > 0.02 && m.chargeP < 0.9);
+        check('a charge that is no sure thing shows what a Command Re-roll (1 CP) makes of it: 1 − (1 − p)², the whole roll again',
+          g2.cpA > 0 && unsure.length >= 1 && chg.every(m => { const r = rr.find(x => x.unit === m.unit), on = m.chargeP > 0.02 && m.chargeP < 0.9; return r && (on ? r.rr != null && Math.abs(Number(r.rr) - (1 - (1 - m.chargeP) ** 2)) < 0.002 && /Command Re-roll \(1 CP\): \d+%/.test(r.text) : r.rr == null); }),
+          JSON.stringify({ cpA: g2.cpA, chg: chg.map(m => [m.unit, +m.chargeP.toFixed(3)]), rr }));
+        if (unsure.length) await intoView(cp.locator(`#board-coach .coach-sec[data-sec="charge"] .coach-row[data-unit="${unsure[0].unit}"]`));
+        await cp.screenshot({ path: join(SHOTS, 'calc_175_coach_stratagems.png') });
+        await cp.locator('#board-army-A').screenshot({ path: join(SHOTS, 'calc_175_coach_stratagems_column.png') });
+      } else check('their turn: a unit of mine of two models or more is in their reach (to bring to half strength)', false, JSON.stringify({ shown, mineNow }));
     }
     // hide / show
     await cp.tap('#board-coach button[data-action="board-coach-toggle"]');

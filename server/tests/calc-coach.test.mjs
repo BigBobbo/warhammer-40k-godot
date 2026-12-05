@@ -256,6 +256,75 @@ test('an Advance onto an objective ends on it: the way round a wall is counted, 
   for (const id of m.holds) assert.ok(N.objectiveGap({ ...c.mine[0], x: m.x, y: m.y }, OBJS.find(o => o.id === id), geo.pieces) <= 1e-6, `holds ${id}`);
 });
 
+test('a charge is weighed from where the move ends: round a wall the roll is longer than through it', () => {
+  // bikes (they go round dense terrain) and a unit of theirs 13" on, a long wall in between
+  const wall = { id: 'w', cls: 'ruin', cat: 'dense', h: 5, poly: [[6, 22], [38, 22], [38, 24], [6, 24]] };
+  const bike = unit('A:b', 22, 14, 3, { keywords: ['MOUNTED'], move: 12 });
+  const Bs = [unit('B:1', 22, 30)];
+  const p2 = (need) => { let n = 0; for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b >= need) n++; return n / 36; };
+  const open = C.coachPlan(ctx([bike], Bs), { trace: 'A:b' }).trace.find(t => t.id === 'chg:B:1');
+  assert.ok(open && open.need === 3 && open.p > 0.95, `with no wall: a 12" move, then a charge on a 3+ (${open?.need}+, ${open?.p})`);
+  const round = C.coachPlan({ ...ctx([bike], Bs), geo: { ...GEO, pieces: [wall] } }, { trace: 'A:b' }).trace.find(t => t.id === 'chg:B:1');
+  // (it may be no option at all: the way round is too long for the roll to be worth weighing)
+  if (round) {
+    const gap = N.unitGap({ ...bike, x: round.mx, y: round.my }, Bs[0]);
+    assert.equal(round.need, Math.max(3, Math.ceil(gap - 1e-9)), `the roll is the gap from where the move ends (${gap.toFixed(1)}")`);
+    assert.ok(Math.abs(round.p - p2(round.need)) < 1e-9, 'and its chance is that roll\'s');
+    assert.ok(round.need > open.need + 2, `round the wall the charge is longer: ${round.need}+ against ${open.need}+`);
+  }
+});
+
+test('a unit on an objective can charge from where it stands: the roll that fails leaves it there', () => {
+  // mine on the centre, theirs 8" away: moving up first makes the charge sure but leaves the centre
+  const mine = unit('A:h', 22, 30, 5, { points: 100 });
+  const Bs = [unit('B:1', 22, 39.1, 5, { points: 150 })];
+  const gap = N.unitGap(mine, Bs[0]);
+  assert.ok(gap > 6.5 && gap <= 9, `the gap is a long charge (${gap.toFixed(1)}")`);
+  // in a fight mine destroys theirs; theirs does little
+  const pair = pairOf([mine], Bs, (a) => (a.key === 'A:h' ? [0, 9] : [1, 1]));
+  const plan = C.coachPlan(ctx([mine], Bs, { pair }), { trace: 'A:h' });
+  const tr = Object.fromEntries(plan.trace.map(t => [t.id, t]));
+  const hc = tr['hc:B:1'], chg = tr['chg:B:1'], stay = tr.stay;
+  assert.ok(hc && chg && stay, `the options: ${plan.trace.map(t => t.id).join(', ')}`);
+  assert.ok(hc.moveDist === 0 && hc.mx === mine.x && hc.my === mine.y, 'it does not move before the charge');
+  assert.equal(hc.need, Math.ceil(gap - 1e-9));
+  assert.ok(hc.p < chg.p && chg.need === 3, `the roll from the objective is longer (${hc.need}+ against ${chg.need}+)`);
+  assert.ok(Math.abs(hc.objP.c - (1 - hc.p)) < 1e-9, 'its OC counts on the centre when the roll fails');
+  assert.ok(!(chg.objP?.c > 0.05), 'the unit that moved up first is off the centre either way');
+  assert.ok(hc.total > stay.total, `a charge that costs nothing when it fails beats standing still (${hc.total.toFixed(2)} v ${stay.total.toFixed(2)})`);
+  // the plan gives it out as a charge with no move, and says which objective it stays on
+  const m = of(plan)['A:h'];
+  if (m.kind === 'charge' && m.held) { assert.equal(m.held, 'c'); assert.equal(m.moveDist, 0); assert.ok(m.why.some(w => /still holds/.test(w))); }
+  // with the option switched off there is only the charge that moves up
+  assert.ok(!C.coachPlan(ctx([mine], Bs, { pair }), { trace: 'A:h', holdCharge: 0 }).trace.some(t => t.id === 'hc:B:1'));
+});
+
+test('their stratagems against the plan, by the CP they have: Overwatch where a move ends, Heroic Intervention on a charger, Counteroffensive in the fights', () => {
+  const A = [unit('A:1', 12, 16, 5, { ranges: [], points: 150 }), unit('A:2', 32, 16, 5, { ranges: [], points: 150 })];
+  const Bs = [unit('B:t1', 12, 26, 5, { ranges: [], points: 150 }), unit('B:t2', 32, 26, 5, { ranges: [], points: 150 }), unit('B:gun', 22, 40, 5, { melee: false }), unit('B:hi', 12, 35, 5, { ranges: [] })];
+  const pair = pairOf(A, Bs, (a) => (a.key[0] === 'A' ? [0, 6] : a.key === 'B:gun' ? [4, 0] : [0, 1]));
+  const plan = C.coachPlan(ctx(A, Bs, { pair }));
+  assert.deepEqual(plan.moves.map(m => m.kind), ['charge', 'charge']);
+  assert.deepEqual(plan.answers.map(a => [a.kind, a.when, a.cp]), [['overwatch', 'movement', 1], ['heroic', 'charge', 1], ['counteroffensive', 'fight', 2]]);
+  const by = Object.fromEntries(plan.answers.map(a => [a.kind, a]));
+  // (15.09) snap shooting hits on 6s only: a quarter of the 4 wounds its shooting does
+  assert.equal(by.overwatch.by, 'B:gun'); assert.ok(Math.abs(by.overwatch.mu - 4 * N.SNAP_SHARE) < 1e-9, String(by.overwatch.mu));
+  assert.match(by.overwatch.text, /^Fire Overwatch \(1 CP\): B:gun snap-shoots A:\d where its move ends \(hits on 6s only: about 1\.0 of its 5 wounds\)$/);
+  // (15.11) the unit of theirs that is charged itself is in combat by then: only the free one within 12" can come
+  assert.equal(by.heroic.unit, 'A:1'); assert.equal(by.heroic.by, 'B:hi'); assert.ok(!/B:t2/.test(by.heroic.text), by.heroic.text);
+  // by their CP: with 1 no Counteroffensive (2 CP), with none nothing; not known = any
+  assert.deepEqual(C.coachPlan(ctx(A, Bs, { pair, cp: { them: 1 } })).answers.map(a => a.kind), ['overwatch', 'heroic']);
+  assert.deepEqual(C.coachPlan(ctx(A, Bs, { pair, cp: { them: 0 } })).answers, []);
+  // once my moves are made there is no Overwatch to come
+  assert.deepEqual(C.coachPlan(ctx(A, Bs, { pair, phase: 'charge' })).answers.map(a => a.kind), ['heroic', 'counteroffensive']);
+  // a gun more than 24" from where every move ends cannot snap-shoot; a unit more than 12" from the charger cannot intervene
+  const gunFar = C.coachPlan(ctx(A, Bs.map(b => (b.key === 'B:gun' ? { ...b, y: 58 } : b)), { pair }));
+  assert.ok(!gunFar.answers.some(a => a.kind === 'overwatch'), JSON.stringify(gunFar.answers.map(a => a.text)));
+  const hiFar = C.coachPlan(ctx(A, Bs.map(b => (b.key === 'B:hi' ? { ...b, y: 44 } : b)), { pair }));
+  assert.deepEqual(hiFar.moves.map(m => m.target), ['B:t1', 'B:t2']);
+  assert.deepEqual(hiFar.answers.map(a => a.kind), ['overwatch', 'counteroffensive'], JSON.stringify(hiFar.answers.map(a => a.text)));
+});
+
 test('their reply goes for what holds an objective, and a unit that will not survive there does not keep it', () => {
   // two of mine on the centre: a big unit they can destroy and a small one they cannot reach as well
   const big = unit('A:big', 22, 28, 10, { points: 200 }), small = unit('A:small', 22, 31.5, 2, { points: 40, oc: 4 });

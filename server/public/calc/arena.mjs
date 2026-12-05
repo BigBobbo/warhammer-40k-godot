@@ -296,9 +296,11 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       if (m.kind === 'charge' && m.target) {
         if (engagedStart.get(u.key)) continue;                      // it is fighting already
         f.charge = { target: m.target, x: m.x, y: m.y };
-        // the normal move part: up to its Move towards where the charge would end, short of engagement range
-        let part = Math.min(M, Math.max(0, line - 2.6));
-        for (; part > 0.05; part -= 0.5) { const x = fx + (m.x - fx) * part / line, y = fy + (m.y - fy) * part / line; if (clearOfFoes(u, x, y)) { const sp = freeSpot(u, x, y, bases(u.key), { reach: 2 }); if (sp && clearOfFoes(u, sp.x, sp.y)) { u.x = sp.x; u.y = sp.y; break; } } }
+        // the normal move part: where the policy ends it (mx, my: it may charge from where it stands), else up to its Move
+        // towards where the charge would end, short of engagement range
+        const own = m.mx != null && m.my != null, tx = own ? m.mx : m.x, ty = own ? m.my : m.y, far = own ? Math.hypot(tx - fx, ty - fy) : line;
+        let part = own ? Math.min(M, far) : Math.min(M, Math.max(0, line - 2.6));
+        for (; part > 0.05; part -= 0.5) { const x = fx + (tx - fx) * part / far, y = fy + (ty - fy) * part / far; if (clearOfFoes(u, x, y)) { const sp = freeSpot(u, x, y, bases(u.key), { reach: 2 }); if (sp && clearOfFoes(u, sp.x, sp.y)) { u.x = sp.x; u.y = sp.y; break; } } }
         f.moved = Math.hypot(u.x - fx, u.y - fy);
         rec.moves.push({ unit: u.key, name: u.name, kind: 'move', label: m.label, fx, fy, x: u.x, y: u.y });
         continue;
@@ -372,7 +374,7 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       else { u.x += (t.x - u.x) / len * Math.max(0, g - 1.5); u.y += (t.y - u.y) / len * Math.max(0, g - 1.5); chargers.push(u); }
     }
 
-    // ---- Fight phase (12): the chargers first, then the players alternate, the player whose turn it is not first
+    // ---- Fight phase (12): the chargers first (Fights First), then the players alternate
     const fought = new Set();
     const fightOne = (a, Z) => {
       const foes = st[other(Z)];
@@ -393,9 +395,12 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       if (best.t.w <= 0) kill(Z, best.t, Z === X ? rec : recY);
     };
     for (const u of chargers) fightOne(u, X);
+    // (12.04) the remaining combats start with the player who could not pick a Fights First unit when none was left: the
+    // other player once my chargers have fought, the player whose turn it is when nobody charged
+    const turnOrder = chargers.length ? [Y, X] : [X, Y];
     for (let guard = 0; guard < 80; guard++) {
       let any = false;
-      for (const Z of [Y, X]) {
+      for (const Z of turnOrder) {
         const el = st[Z].filter(u => !fought.has(u.key) && u.melee && engagedWith(u, st[other(Z)]).length);
         if (!el.length) continue;
         fightOne(el.sort((a, b) => (b.points ?? 0) - (a.points ?? 0))[0], Z); any = true;

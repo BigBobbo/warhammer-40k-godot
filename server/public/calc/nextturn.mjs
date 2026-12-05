@@ -460,6 +460,8 @@ export function maxQuarters(sets) {
 const OPP = { L: 'R', R: 'L', T: 'B', B: 'T' };
 const pct = (p) => `${Math.round(p * 100)}%`;
 const names = (list, n = 2) => list.slice(0, n).join(', ') + (list.length > n ? ` and ${list.length - n} more` : '');
+/** A unit by the name of its bodyguard / first part ("Captain on Bike + Wulfen" -> "Captain on Bike"): for a line of advice. */
+const sn = (n) => String(n ?? '').split(' + ')[0];
 
 /**
  * Each card in their hand: can they score it in their turn?
@@ -618,17 +620,17 @@ export function nextTurn(c) {
       if (!t || !(mu > 0) || engagedWith(u, c.theirs).length || unitGap(u, { x: o.x, y: o.y, models: [{ dx: 0, dy: 0, fp: { r: 0 } }] }) > OVERWATCH_RANGE + OBJECTIVE_RANGE) continue;
       if (!top || mu / (pr.W || 1) > top.frac) top = { u, t, o, mu, frac: mu / (pr.W || 1) };
     }
-    if (top && top.mu >= 0.3) answers.push({ kind: 'overwatch', cp: 1, unit: top.u.key, on: top.t.key, text: `Fire Overwatch (1 CP): ${top.u.name} snap-shoots ${top.t.name} when it moves onto ${top.o.label} (hits on 6s only: about ${top.mu.toFixed(1)} wounds)` });
+    if (top && top.mu >= 0.3) answers.push({ kind: 'overwatch', cp: 1, unit: top.u.key, on: top.t.key, text: `Fire Overwatch (1 CP): ${sn(top.u.name)} snap-shoots ${sn(top.t.name)} when it moves onto ${top.o.label} (hits on 6s only: about ${top.mu.toFixed(1)} wounds)` });
     // (15.11) Heroic Intervention: an unengaged unit of mine within 12" of one that is likely charged
     for (const t of threats) {
       const ch = t.by.find(b => b.charge >= 0.3 && !b.engaged);
       const tu = c.mine.find(u => u.key === t.key);
       const el = ch && tu ? c.mine.filter(u => u.key !== t.key && u.melee && unitGap(u, tu) <= HEROIC_RANGE - ENGAGEMENT && !engagedWith(u, c.theirs).length && !(isVM(u) && !(u.keywords ?? []).some(k => /^(CHARACTER|WALKER)$/i.test(k)))) : [];
-      if (el.length) { answers.push({ kind: 'heroic', cp: 1, unit: el[0].key, on: ch.key, text: `Heroic Intervention (1 CP): ${el[0].name} charges ${ch.name} if it charges ${t.name}` }); break; }
+      if (el.length) { answers.push({ kind: 'heroic', cp: 1, unit: el[0].key, on: ch.key, text: `Heroic Intervention (1 CP): ${sn(el[0].name)} charges ${sn(ch.name)} once it has charged ${sn(t.name)}` }); break; }
     }
-    if (arrive && (c.reserves?.mine ?? []).length) answers.push({ kind: 'rapid-ingress', cp: 1, text: `Rapid Ingress (1 CP): ${names((c.reserves.mine).map(r => r.name))} can arrive at the end of their Movement phase, more than 8" from their units` });
+    if (arrive && (c.reserves?.mine ?? []).length) answers.push({ kind: 'rapid-ingress', cp: 1, text: `Rapid Ingress (1 CP): ${names((c.reserves.mine).map(r => sn(r.name)))} can arrive at the end of their Movement phase, more than 8" from their units` });
   }
-  if (can(2) && threats.some(t => t.by.some(b => b.charge >= 0.3 || b.engaged))) answers.push({ kind: 'counteroffensive', cp: 2, text: 'Counteroffensive (2 CP): after one of their units has fought, a unit of yours that can fight does so next' });
+  if (can(2) && threats.some(t => t.by.some(b => b.charge >= 0.3 || b.engaged))) answers.push({ kind: 'counteroffensive', cp: 2, text: 'Counteroffensive (2 CP): a unit of yours that can fight does so straight after their first' });
   return { threats, swing, cards, answers, theirRound, vpAtStake: cards.filter(x => x.verdict === 'yes').reduce((a, x) => a + x.vp, 0) };
 }
 
@@ -944,17 +946,17 @@ export function myTurn(c) {
       if (!(mu > 0) || unitGap(au, t) > OVERWATCH_RANGE || engagedWith(t, c.mine).length) continue;
       if (!top || mu > top.mu) top = { u, t, mu, W: (c.pair[t.key][u.key].W ?? 0) * sh(byKey.get(u.key)) };
     }
-    if (top && top.mu >= 0.3) warnings.push({ kind: 'overwatch', cp: 1, unit: top.u.key, by: top.t.key, mu: top.mu, text: `Fire Overwatch (1 CP): ${top.t.name} can snap-shoot ${top.u.name}${top.u.job.dist > 0 ? ' where its move ends,' : ''} at the end of your Movement phase (hits on 6s only: about ${top.mu.toFixed(1)} of its ${Math.round(top.W)} wounds)` });
+    if (top && top.mu >= 0.3) warnings.push({ kind: 'overwatch', cp: 1, unit: top.u.key, by: top.t.key, mu: top.mu, text: `Fire Overwatch (1 CP): ${sn(top.t.name)} can snap-shoot ${sn(top.u.name)}${top.u.job.dist > 0 ? ' where its move ends,' : ''} at the end of your Movement phase (hits on 6s only: about ${top.mu.toFixed(1)} of its ${Math.round(top.W)} wounds)` });
   }
   const chargers = units.filter(u => u.attack && (u.attack.charge > 0 || /fight/.test(u.attack.how)));
   if (can(1)) for (const u of chargers.filter(x => x.attack.charge > 0)) {
     // (15.11) an unengaged unit of theirs within 12" charges back at the end of my Charge phase
     const t = foe.get(u.attack.key);
     const el = c.theirs.filter(e => e.key !== t?.key && e.melee && t && unitGap(e, t) <= HEROIC_RANGE - ENGAGEMENT && !engagedWith(e, c.mine).length && !(isVM(e) && !(e.keywords ?? []).some(k => /^(CHARACTER|WALKER)$/i.test(k))));
-    if (el.length) { warnings.push({ kind: 'heroic', cp: 1, unit: u.key, by: el[0].key, text: `Heroic Intervention (1 CP): ${names(el.map(e => e.name))} can charge ${u.name} after it charges ${t.name}` }); break; }
+    if (el.length) { warnings.push({ kind: 'heroic', cp: 1, unit: u.key, by: el[0].key, text: `Heroic Intervention (1 CP): ${names(el.map(e => sn(e.name)))} can charge ${sn(u.name)} after it charges ${sn(t.name)}` }); break; }
   }
   if (can(2) && chargers.length) warnings.push({ kind: 'counteroffensive', cp: 2, text: `Counteroffensive (2 CP): after your first unit has fought, one of theirs that can fight does so before your next (fight with the unit that must not be hit back first)` });
-  if (can(1) && round >= 2 && round <= 3 && (c.reserves?.theirs ?? []).length) warnings.push({ kind: 'rapid-ingress', cp: 1, text: `Rapid Ingress (1 CP): ${names(c.reserves.theirs.map(r => r.name))} can arrive at the end of your Movement phase, more than 8" from your units` });
+  if (can(1) && round >= 2 && round <= 3 && (c.reserves?.theirs ?? []).length) warnings.push({ kind: 'rapid-ingress', cp: 1, text: `Rapid Ingress (1 CP): ${names(c.reserves.theirs.map(r => sn(r.name)))} can arrive at the end of your Movement phase, more than 8" from your units` });
 
   const rank = { take: 0, reinforce: 0.5, arrive: 1, card: 1, screen: 1.5, hold: 2, none: 3 };
   const rk = (u) => (u.job.kind === 'arrive' && !u.job.obj ? 2.5 : rank[u.job.kind]);

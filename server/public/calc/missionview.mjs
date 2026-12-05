@@ -471,7 +471,8 @@ function sourcePlan() {
 
 function inProgress() {
   const g = ms().game;
-  return g.round > 1 || !!g.over || !!g.log?.length || ['A', 'B'].some(X => g[X].hand.length || g[X].used.length || g[X].primary || g[X].secondary);
+  // (a turn closed with "Turn done" is a game under way, whatever has been scored or drawn: games.mjs counts it the same)
+  return g.round > 1 || (g.turnsDone ?? 0) > 0 || !!g.over || !!g.log?.length || ['A', 'B'].some(X => g[X].hand.length || g[X].used.length || g[X].primary || g[X].secondary);
 }
 
 export function forecastParams(over = {}) {

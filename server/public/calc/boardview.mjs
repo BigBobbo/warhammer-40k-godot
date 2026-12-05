@@ -584,6 +584,8 @@ export function boardTurnDone(prev, now) {
   lv.cur = Math.min(now.round, lv.steps.length - 1);
   for (const tk of Object.keys(lv.shock ?? {})) if (tk.startsWith(`${now.turn}:`)) delete lv.shock[tk];
   lv.seen = {}; boardState().placing = null;
+  // (a unit's row drawn on the map belongs to the turn that ended; "Plan on map" is a switch and stays as it was set)
+  { const bs = boardState(); if (bs.hint && bs.hint.kind !== 'coach-all') bs.hint = null; }
   console.log(`[board] live table: kept the table at the end of round ${prev.round}, ${prev.turn}'s turn (${Object.keys(last.tokens).length} units); now round ${now.round}, ${now.turn}'s turn`);
   persistBoard();
 }
@@ -1603,7 +1605,7 @@ let coachMemo = { key: null, state: 'idle', plan: null, inp: null };
 let coachTimer = null;
 const COACH_STEPS = [['movement', 'Move'], ['shooting', 'Shoot'], ['charge', 'Charge'], ['fight', 'Fight']];
 /** The arena's result for the coach's advice (tools/arena, 2026-12-04): shown with the plan, as tested - not a promise. */
-const COACH_TESTED = 'Played out with dice in a simplified game (Space Wolves v Custodes, 45 layouts, 9 missions, each side in turn): following this plan beat the older turn-card advice in 95% of 80 games, and a player who charges everything in 59% of 200 (58% of 120 with four other pairs of armies).';
+const COACH_TESTED = 'Played out with dice in a simplified game (Space Wolves v Custodes, 45 layouts, 9 missions, each side in turn): following this plan beat the older turn-card advice in 92% of 80 games, and a player who charges everything in 60% of 600 (58% of 200 with four other pairs of armies).';
 
 /** What is ticked off this player turn. */
 function coachDone(lv = livePlan(), g = gameNow()) {
@@ -1648,8 +1650,9 @@ function coachInput() {
   const done = myTurn ? { moved, shot: { ...dn.shot }, charged: { ...dn.charged }, fought: { ...dn.fought } } : {};
   const c = { me, mine: base.mine.map(u => ({ ...u, assaultRanges: assault.get(u.key) ?? [] })), theirs: base.theirs, pair: base.pair, geo: base.geo, objs: base.objs,
     round: Math.min(5, d.myRound), hand: d.myHand, theirHand: d.hand, mission: ms[me] ?? null, theirMission: ms[opp] ?? null,
-    theirTurnsLeft: d.theirTurnsLeft, theirRound: d.theirRound, rounds: 5, secured: base.secured, reserves: { theirs: base.reserves?.theirs ?? [] }, phase, done };
-  return { c, myTurn, phase, me, opp, key: JSON.stringify([nextMemo.key, !!nextMemo.more, phase, myTurn, done, ms[me], ms[opp]]) };
+    theirTurnsLeft: d.theirTurnsLeft, theirRound: d.theirRound, rounds: 5, secured: base.secured, reserves: { theirs: base.reserves?.theirs ?? [] }, phase, done,
+    cp: g.started ? { me: g.cp?.[me] ?? 0, them: g.cp?.[opp] ?? 0 } : {} };
+  return { c, myTurn, phase, me, opp, key: JSON.stringify([nextMemo.key, !!nextMemo.more, phase, myTurn, done, ms[me], ms[opp], c.cp]) };
 }
 function coachKick() {
   if (coachTimer || typeof setTimeout !== 'function') return;
@@ -1697,7 +1700,7 @@ const coachName = (tk) => { const [s, k] = String(tk).split(':'); return ctx.sta
 /** What a unit does in the Movement phase, in words (plain text). */
 function coachMoveText(m) {
   const tgt = m.target ? coachName(m.target) : '';
-  if (m.kind === 'charge') return (m.moveDist ?? 0) > 0.05 ? `move ${fmtIn(m.moveDist)} towards ${tgt}, then charge it` : `stay, then charge ${tgt}`;
+  if (m.kind === 'charge') return (m.moveDist ?? 0) > 0.05 ? `move ${fmtIn(m.moveDist)} towards ${tgt}, then charge it` : `stay${m.held ? ' on its objective' : ''}, then charge ${tgt}`;
   if (m.kind === 'fight') return `stay in the fight with ${coachName(m.target ?? '') || m.label}`;
   if (m.kind === 'take') return `${m.fallback ? 'Fall Back' : 'move'} ${fmtIn(m.dist)} onto ${m.label}`;
   if (m.kind === 'shoot') return `move ${fmtIn(m.dist)} into range of ${m.label}`;
@@ -1789,6 +1792,7 @@ function coachHtml() {
   // (rows are drawn for the plan in hand; while a newer one is on its way the card says so and keeps its place)
   const phase = was.phase, live = was.myTurn, pi = COACH_STEPS.findIndex(x => x[0] === phase);
   const dn = coachDone(lv, g), moved = was.c.done?.moved ?? {};
+  const cpMe = g.started ? g.cp?.[me] ?? 0 : null, cpThem = g.started ? g.cp?.[opp] ?? 0 : null;
   const moves = plan.moves, byU = new Map(moves.map(m => [m.unit, m]));
   const theirs = new Map(was.c.theirs.map(t => [t.key, t])), mine = new Map(was.c.mine.map(u => [u.key, u]));
   const nm = (tk, X) => `<b style="color:${ink(X)}">${esc(coachName(tk))}</b>`;
@@ -1813,6 +1817,9 @@ function coachHtml() {
     return `<ul class="coach-why">${(m.why ?? []).map(w => `<li>${esc(w)}</li>`).join('')}${m.value > 0.05 ? `<li>Worth about ${m.value.toFixed(1)} VP more than staying put.</li>` : ''}${alt.length ? `<li class="muted">Next best: ${esc(alt.join(' · '))}</li>` : ''}</ul>`;
   };
 
+  // (15.02) a Command Re-roll re-rolls a charge roll in full, or the one dice of an Advance roll: worth saying when I have the CP
+  // and the roll is no sure thing
+  const rerollTxt = (p0) => (live && cpMe !== 0 && p0 > 0.02 && p0 < 0.9 ? ` · <span class="coach-cp" data-reroll="${(1 - (1 - p0) ** 2).toFixed(3)}">Command Re-roll (1 CP): <b>${pct(1 - (1 - p0) ** 2)}</b></span>` : '');
   // ---- 1 · Move
   const moveLen = (m) => (m.kind === 'charge' ? (m.moveDist ?? 0) : m.dist ?? 0);
   const toMove = moves.filter(m => !m.fixed && moveLen(m) > 0.05).sort((p, q) => q.value - p.value);
@@ -1829,10 +1836,10 @@ function coachHtml() {
           : `${m.adv ? '<b>Advance</b>' : 'move'} <b>${fmtIn(m.dist)}</b> towards <b>${esc(m.label)}</b>`;
     return `${nm(m.unit, me)} <span class="coach-verb">→ ${what}</span>`;
   };
-  const stayMain = (m) => `${nm(m.unit, me)} <span class="coach-verb">${m.kind === 'charge' ? `■ stay, then charge ${nm(m.target, opp)}` : m.kind === 'fight' ? `⚔ in combat with ${nm(m.target, opp)}` : m.kind === 'hold' ? `■ hold <b>${esc(m.label)}</b>` : '■ stay'}</span>`;
+  const stayMain = (m) => `${nm(m.unit, me)} <span class="coach-verb">${m.kind === 'charge' ? `■ ${m.held ? `stay on <b>${esc(plan.objectives.find(o => o.id === m.held)?.label ?? 'its objective')}</b>` : 'stay'}, then charge ${nm(m.target, opp)}` : m.kind === 'fight' ? `⚔ in combat with ${nm(m.target, opp)}` : m.kind === 'hold' ? `■ hold <b>${esc(m.label)}</b>` : '■ stay'}</span>`;
   const applyBtn = (m) => (live && phase === 'movement' ? `<div class="row coach-acts"><button class="chip" data-action="board-coach-apply" data-tk="${esc(m.unit)}">📍 Move it there on the map</button></div>` : '');
   const riskNote = (m) => (m.risk >= 0.35 ? `<span class="coach-risk">⚠ about ${pct(m.risk)} of it lost in their turn there</span>` : '');
-  const moveBody = `${toMove.map(m => row('movement', m, moveMain(m), { sub: [m.why?.[0] ? esc(m.why[0]) : '', riskNote(m)].filter(Boolean).join(' · '), right: fmtIn(moveLen(m)), extra: whyHtml(m) + applyBtn(m) })).join('')}
+  const moveBody = `${toMove.map(m => row('movement', m, moveMain(m), { sub: [m.why?.[0] ? `${esc(m.why[0])}${m.advRoll ? ` (${pct(m.advP)})${rerollTxt(m.advP)}` : ''}` : '', riskNote(m)].filter(Boolean).join(' · '), right: fmtIn(moveLen(m)), extra: whyHtml(m) + applyBtn(m) })).join('')}
     ${toStay.map(m => row('movement', m, stayMain(m), { sub: [m.kind === 'hold' && m.why?.length ? esc(m.why[m.why.length - 1]) : '', riskNote(m)].filter(Boolean).join(' · '), extra: whyHtml(m), cls: 'stay' })).join('')}
     ${haveMoved.map(m => row('movement', m, `${nm(m.unit, me)} <span class="coach-verb">${moved[m.unit] > 0.05 ? `✓ moved ${fmtIn(moved[m.unit])}` : '✓ stays'}${m.holds?.length ? ` · on ${esc(plan.objectives.find(o => o.id === m.holds[0])?.label ?? '')}` : ''}</span>`, { cls: 'stay' })).join('')}`;
   const offMine = [...(nextMemo.base?.reserves?.mine ?? []).map(u => u.name), ...(nextMemo.base?.riders?.mine ?? []).map(u => `${u.name} (in ${u.embarked})`)];
@@ -1859,7 +1866,7 @@ function coachHtml() {
   const chargers = moves.filter(m => m.kind === 'charge');
   const chargeActs = (m) => (live && (phase === 'charge' || phase === 'shooting' || phase === 'movement') ? `<div class="row coach-acts"><button class="chip" data-action="board-coach-charge" data-ok="1" data-tk="${esc(m.unit)}">✓ Made it: put it in combat</button><button class="chip" data-action="board-coach-charge" data-ok="0" data-tk="${esc(m.unit)}">✗ Failed</button></div>` : '');
   const chargeBody = chargers.length ? chargers.map(m => row('charge', m, `⚔ ${nm(m.unit, me)} <span class="coach-verb">→ ${nm(m.target, opp)}</span>`, {
-    sub: `needs <b>${m.need}+</b> on 2D6${m.fight ? ` · in the fight: ${pct(m.fight.kill)} destroyed by itself${m.fight.others ? `, ${pct(m.fight.all)} with all on it` : ''}` : ''}`, right: pct(m.chargeP), extra: whyHtml(m) + chargeActs(m) })).join('')
+    sub: `needs <b>${m.need}+</b> on 2D6${rerollTxt(m.chargeP)}${m.fight ? ` · in the fight: ${pct(m.fight.kill)} destroyed by itself${m.fight.others ? `, ${pct(m.fight.all)} with all on it` : ''}` : ''}`, right: pct(m.chargeP), extra: whyHtml(m) + chargeActs(m) })).join('')
     : `<p class="coach-note">${phase === 'fight' ? 'The charges are over.' : 'No charge worth its risk this turn.'}</p>`;
   const chargedList = live ? moves.filter(m => dn.charged[m.unit]) : [];
   const chargedHtml = chargedList.length ? `<div class="coach-donelist">✓ charge rolled: ${chargedList.map(m => `<button class="linkish" data-action="board-coach-tick" data-step="charge" data-tk="${esc(m.unit)}" title="Tap to take the tick back">${esc(shortName(coachName(m.unit)))}</button>`).join(', ')}</div>` : '';
@@ -1894,15 +1901,35 @@ function coachHtml() {
   // ---- what to watch out for (on top)
   const problems = [];
   for (const o of plan.objectives) {
-    if (o.owner === 'me' && o.keep < 0.5) problems.push({ w: 3 - o.keep, html: `<b>${esc(o.label)}</b> is likely lost in their turn: they can bring OC ${Math.round(Math.max(o.bring, o.bringAll))} against your ${Math.round(o.mine)}${o.movers?.length ? ` (${esc(o.movers.slice(0, 2).map(x => shortName(x.name)).join(', '))})` : ''}` });
+    if (o.owner === 'me' && o.keep < 0.5) {
+      // (when they cannot bring more OC than I have there, it is lost because what holds it is destroyed first)
+      const bring = Math.round(Math.max(o.bring, o.bringAll)), dead = moves.filter(m => m.holds?.includes(o.id) && m.risk >= 0.5);
+      problems.push({ w: 3 - o.keep, html: `<b>${esc(o.label)}</b> is likely lost in their turn: they can bring OC ${bring} against your ${Math.round(o.mine)}${o.movers?.length ? ` (${esc(o.movers.slice(0, 2).map(x => shortName(x.name)).join(', '))})` : ''}${bring <= Math.round(o.mine) && dead.length ? `, and ${esc(dead.slice(0, 2).map(m => shortName(m.name)).join(' and '))} ${dead.length > 1 ? 'are' : 'is'} likely destroyed there first` : ''}` });
+    }
     else if (o.was === 'me' && o.owner !== 'me') problems.push({ w: 2.5, html: `The plan gives up <b>${esc(o.label)}</b>: what the unit does elsewhere is worth more` });
   }
   for (const t of plan.threats) if (t.loss >= 0.5) problems.push({ w: 1 + t.loss, tk: t.unit, kind: 'coach-threat', html: `${nm(t.unit, me)}: about <b>${pct(t.loss)}</b> of it lost in their turn (${esc(t.by.slice(0, 2).map(x => shortName(x.name)).join(', '))})` });
   for (const u of was.c.mine) if (u.shocked) problems.push({ w: 1.6, tk: u.key, kind: 'coach', html: `${nm(u.key, me)} is battle-shocked: OC 0, it holds nothing` });
+  if (live && g.phase === 'command') for (const t of d.res?.threats ?? []) {
+    if (!t.isHalf || !(t.shockFail > 0) || mine.get(t.key)?.shocked) continue;
+    const holds = byU.get(t.key)?.holds ?? [], lab = holds.length ? plan.objectives.find(o => o.id === holds[0])?.label : null;
+    problems.push({ w: lab ? 2.8 : 1.5, tk: t.key, kind: 'coach', shock: true, html: `${nm(t.key, me)} is at half strength or less: a battle-shock roll on <b>${t.ld}+</b> now (fails ${pct(t.shockFail)}: no OC${lab ? `, and it holds <b>${esc(lab)}</b>` : ''})${cpMe !== 0 && lab ? '. <span class="coach-cp">Insane Bravery (1 CP) passes it</span>' : ''}` });
+  }
   for (const m of chargers) if (m.chargeP < 0.5 && !dn.charged[m.unit]) problems.push({ w: 1.2, tk: m.unit, kind: 'coach', html: `${nm(m.unit, me)}’s charge needs ${m.need}+ (${pct(m.chargeP)}): the plan does not count on it` });
   problems.sort((p, q) => q.w - p.w);
   const shownP = b.coachAll ? problems : problems.slice(0, 3);
   const probHtml = problems.length ? `<div class="coach-problems" id="board-coach-problems" data-n="${problems.length}"><div class="coach-lab warn">⚠ Watch out</div>${shownP.map(p => `<div class="coach-problem${p.tk ? ' tap' : ''}"${p.tk ? ` role="button" tabindex="0" data-action="board-coach-pick" data-kind="${p.kind}" data-tk="${esc(p.tk)}"` : ''}>${p.html}</div>`).join('')}${problems.length > 3 ? `<button class="linkish tiny" data-action="board-coach-more">${b.coachAll ? 'Fewer' : `${problems.length - 3} more`}</button>` : ''}</div>` : '';
+
+  // ---- the stratagems of the other player's turn. Theirs against my plan (plan.answers) go with the phase of mine they are
+  // played in; mine in their turn (nextTurn's) open "Their turn now"
+  const ansRow = (a) => {
+    const i = a.text.indexOf(': '), head = i > 0 ? a.text.slice(0, i) : a.text, body = i > 0 ? a.text.slice(i + 2) : '';
+    return `<div class="coach-answer${a.unit ? ' tap' : ''}" data-answer="${esc(a.kind)}"${a.unit ? ` role="button" tabindex="0" data-action="board-coach-pick" data-kind="${live ? 'coach' : 'their-unit'}" data-tk="${esc(a.unit)}"` : ''}><b>${esc(head)}</b>${body ? ` ${esc(body)}` : ''}</div>`;
+  };
+  const ansBlock = (list, lab, attrs) => (list.length ? `<div class="coach-answers" ${attrs} data-n="${list.length}"><div class="coach-lab">${lab}</div>${list.map(ansRow).join('')}</div>` : '');
+  const ANS_LAB = { movement: 'When your moves are done, they can', charge: 'When your charges are done, they can', fight: 'In the fights, they can' };
+  const theirAns = (when) => (live ? ansBlock((plan.answers ?? []).filter(a => (a.when ?? 'movement') === when), `${ANS_LAB[when]}${cpThem != null ? ` · they have ${cpThem} CP` : ''}`, `data-who="them" data-when="${when}"`) : '');
+  const myAns = live ? '' : ansBlock(d.res?.answers ?? [], `You can answer with${cpMe != null ? ` · you have ${cpMe} CP` : ''}`, 'id="board-coach-answers" data-who="me"');
 
   // ---- their turn as it is played: what of mine is in their reach on the table as it stands, and my losses as they happen
   const reach = live ? [] : (d.res.threats ?? []).filter(t => t.by.length);
@@ -1913,6 +1940,7 @@ function coachHtml() {
   const reachSub = (t) => `${t.likely >= 0.05 ? `chance it is destroyed this turn${t.focus >= t.likely + 0.05 ? ` · <b>${pct(t.focus)}</b> if all in reach go for it` : ''}`
     : reachAll(t) >= 0.5 ? `of its ${wn(t.wounds)} wounds, if all in reach go for it` : 'little to fear as they stand'}<br>${t.by.slice(0, 3).map(byShort).join(', ')}${t.by.length > 3 ? ` +${t.by.length - 3}` : ''}`;
   const theirsHtml = live ? '' : `<section class="coach-sec now" data-sec="theirs" data-n="${reach.length}"><h4><span class="coach-n">!</span>Their turn now${reach.length ? ` <span class="coach-count">${reach.length} of yours in reach</span>` : ''}</h4>
+      ${myAns}
       ${reach.length ? reach.slice(0, b.coachAll ? 99 : 5).map(t => `<div class="coach-group"><div class="coach-target coach-reach${hintOn('their-unit', t.key) ? ' on' : ''}" role="button" tabindex="0" data-action="board-coach-pick" data-kind="their-unit" data-tk="${esc(t.key)}" data-likely="${t.likely.toFixed(3)}" data-focus="${t.focus.toFixed(3)}">
           <div class="coach-main">${nm(t.key, me)}</div><span class="coach-odds${t.likely >= 0.5 ? ' bad' : t.likely >= 0.2 ? ' warn' : ''}">${reachOdds(t)}</span>
           <div class="coach-sub">${reachSub(t)}</div></div>
@@ -1928,10 +1956,10 @@ function coachHtml() {
     ${head(allBtn)}
     ${fresh ? '' : '<div class="coach-busy" id="board-coach-busy">Planning again for the table as it is now…</div>'}
     ${theirsHtml}${steps}${probHtml}
-    ${section('movement', 1, 'Move', `${toMove.length} to move`, moveBody, moveFoot)}
+    ${section('movement', 1, 'Move', `${toMove.length} to move`, moveBody + theirAns('movement'), moveFoot)}
     ${section('shooting', 2, 'Shoot', tOrder.length ? `${tOrder.length} target${tOrder.length === 1 ? '' : 's'}` : '', shootBody + shotHtml, nextBtn(1))}
-    ${section('charge', 3, 'Charge', chargers.length ? `${chargers.length}` : '', chargeBody + chargedHtml, nextBtn(2))}
-    ${section('fight', 4, 'Fight', fOrder.length ? `${fOrder.length} target${fOrder.length === 1 ? '' : 's'}` : '', fightBody + foughtHtml, nextBtn(3))}
+    ${section('charge', 3, 'Charge', chargers.length ? `${chargers.length}` : '', chargeBody + chargedHtml + theirAns('charge'), nextBtn(2))}
+    ${section('fight', 4, 'Fight', fOrder.length ? `${fOrder.length} target${fOrder.length === 1 ? '' : 's'}` : '', fightBody + foughtHtml + theirAns('fight'), nextBtn(3))}
     ${section('end', '★', 'As this leaves the table', '', endBody)}
     ${foldHtml('coach-how', 'How the coach decides, and what it does not know', `<ul class="keep tiny">
         <li>Everything is weighed in victory points over the rest of the game: what your primary mission (${esc(was.c.mission ?? 'not set')}) pays for each objective now and in your next Command phase, what it takes from theirs, the cards in both hands that pay for control or a kill, and a unit’s points for the turns still to come.</li>
@@ -5440,7 +5468,7 @@ export function _boardDebug() {
     // test hook: show a given 💡 line (e.g. a combination the test armies never produce) on the current matchup
     showHints: (best) => { if (!oddsMemo.spec) return false; oddsMemo.hints = { state: 'done', best }; for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody(); return true; }, moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
     next: (() => { const d = nextTurnData(); return d ? { opp: d.opp, fresh: d.fresh, hand: d.hand, reserves: d.reserves, res: d.res, my: d.my, play: playMemo.key === nextMemo.key ? playMemo : { state: 'idle' }, log: logStore(), strats: stratMemo.key === nextMemo.key ? stratMemo : { state: 'idle' }, advise: { info: adviseInfo, state: currentAdvice()?.state ?? null, text: currentAdvice()?.text ?? null, pasted: !!currentAdvice()?.pasted, plan: planData(), pasteError: boardState().pasteError ?? null, kept: livePlan()?.advice ?? null, prompt: () => { const r = adviseRequest(); return r ? promptText(r) : null; }, agreed: adviseAgreed(), size: (() => { const r = adviseRequest(); return r ? payloadSize(r) : null; })(), request: adviseRequest }, hint: boardState().hint ?? null, hintText: hintData()?.text ?? null, moves: moveMemo.key === nextMemo.key ? moveMemo : null } : null; })(),
-    stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })), plan: plan(), sel: boardState().sel, sel2: boardState().sel2, selMore: boardState().selMoreFor === boardState().sel ? boardState().selMore ?? [] : [], photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),
+    stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })), plan: plan(), sel: boardState().sel, hint: boardState().hint ?? null, sel2: boardState().sel2, selMore: boardState().selMoreFor === boardState().sel ? boardState().selMore ?? [] : [], photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),
     units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges, assaultRanges: t.u.assaultRanges ?? [], advance: t.u.advance ?? null, move: t.u.move })), danger: boardState().danger ?? null, trails: trailsOn(), trailList: unitTrails(),
     arrive: (() => { const a = arriveInfo(boardState()); return a ? { for: a.X, round: a.round, off: a.off.map(u => u.name), deepStrike: a.dsOff.map(u => u.name), zones: a.zones, zone: a.zone } : null; })(),
     // the coach: the plan in hand, what it was worked out for, what is ticked off (input: the table as it would be asked now)

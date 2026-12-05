@@ -720,6 +720,12 @@ div.tri-unit { cursor: default; }
 .coach-target .coach-sub { flex-basis: 100%; }
 .coach-odds.bad::before, .coach-odds.warn::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--critical); vertical-align: 1px; }
 .coach-odds.warn::before { background: var(--warn); }
+.coach-answers { margin: 8px 0 2px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--accent); }
+.coach-answers .coach-lab { margin-top: 0; }
+.coach-answer { font-size: 13.5px; line-height: 1.35; padding: 3px 0; color: var(--text-secondary); }
+.coach-answer b { color: var(--text-primary); font-weight: 650; }
+.coach-answer.tap { cursor: pointer; }
+.coach-cp { color: var(--warn-ink); white-space: normal; }
 .coach-lossrow { padding: 0 4px 6px; }
 .coach-loss { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mini-step { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface-1); }

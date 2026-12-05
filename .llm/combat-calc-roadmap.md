@@ -572,7 +572,8 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
   Fights First units alternate starting with the player whose turn it is (a unit that charged has Fights
   First); when the last of them has fought, the remaining combats start with the player who could not pick,
   so with chargers on the table the other player strikes first in the old fights, and with no charger at all
-  the player whose turn it is does. The arena had the other player first in both cases: to be put right.
+  the player whose turn it is does. The arena had the other player first in both cases: put right in 1.175.0
+  (unit test "a fight that was on already (12.04)"); the win rates did not move.
 - Round by round (118 logged games against berserk): both armies are all but destroyed by round 5 (about two
   units left each); the side that kills more in rounds 2-3 holds the objectives in rounds 4-5 and wins. The
   coach scores more per unit but declares fewer charges than berserk from round 2 on (3.1 v 4.1, 1.8 v 2.7,
@@ -583,7 +584,24 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
 - Browser tests: the cards under the map are drawn again as the later odds and the forecasts arrive, so a
   scroll step could meet an element that was just replaced; every scroll in tests/e2e-calc.mjs now goes
   through `intoView`, which looks the element up again.
+- 1.175.0, stratagems in the card. In my turn each phase says what they can answer with for the CP they have
+  (`plan.answers`, each with `when`: Fire Overwatch and Rapid Ingress under Move, Heroic Intervention under
+  Charge, Counteroffensive under Fight); in their turn "You can answer with" opens the card (nextTurn's
+  `answers`). A charge or an Advance that is no sure thing shows the odds with a Command Re-roll
+  (1 - (1 - p)^2). In my Command phase a unit at half strength is told its battle-shock roll, with Insane
+  Bravery when it holds an objective. The wording of the stratagems is the repo's own 11e data
+  (stratagems-11e.mjs); snap shooting counts a quarter of a unit's shooting (hits on 6s).
+- 1.175.0, found by following the plan in the browser for two rounds (scratch flow script): a charge quoted for
+  the straight line after a move that has to go round a ruin (the roll is now measured from where the move
+  ends); in round 1, in the other player's turn, the tracker did not count as started, so the card said "your
+  next turn, round 1" and showed no CP (`inProgress()` now counts a closed turn, as games.mjs does); a unit's
+  arrows stayed on the map into the next turn.
+- 1.175.0, measured (600 games each against berserk, the arena with the 12.04 fight order): the coach as
+  shipped 59.7%; without the charge from a held objective (`holdCharge: 0`) 60.7%; also without counting a
+  failed charge's OC where the move ended (`failOc: 0`) 60.9%; the new coach against the one of 1.174.0: 48.7%
+  of 300. None of it outside the noise (about 4 points): the two options are kept because they describe the
+  rules, not because they win more. Against v1: 91.9% of 80. Four other pairings against berserk: 57.5% of 200.
 - Still open: deployment advice (the arena deploys forward for both players); a plan tried with dice on the
-  card ("how often does this turn go well"); what they can answer with (Overwatch, Heroic Intervention,
-  Counteroffensive) and a Command Re-roll on a charge, in the card itself; a landscape map for a tablet held
-  sideways (the board is drawn 44 wide by 60 tall, so the map is height-bound there).
+  card ("how often does this turn go well"); Explosives and Crushing Impact as prompts of my own turn; a
+  landscape map for a tablet held sideways (the board is drawn 44 wide by 60 tall, so the map is height-bound
+  there).
