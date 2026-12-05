@@ -1,5 +1,6 @@
-// Terrain Setup (public/terrain/layout.mjs): the layout card in card inches, the footprints, and the measurement
-// model — proved by re-placing every footprint of all 45 layouts from its anchors alone.
+// Terrain Setup (public/terrain/layout.mjs): the layout card (the Event Companion page: portrait, 44" x 60") in card
+// inches, the footprints, and the measurement model — proved by re-placing every footprint of all 45 layouts from its
+// anchors alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const T = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
@@ -8,7 +9,7 @@ const { inPoly } = await import(new URL('../public/calc/board.mjs', import.meta.
 
 const ALL = LAYOUTS.map(l => T.cardLayout(l.id));
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const rot180 = ([X, Y]) => [60 - X, 44 - Y];
+const rot180 = ([X, Y]) => [44 - X, 60 - Y];
 const area = (p) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
 /** worst vertex distance between two polygons as point sets */
 const polyGap = (A, B) => {
@@ -23,27 +24,31 @@ const segDist = (p, a, b) => {
 const outside = (p, poly) => (inPoly(p[0], p[1], poly) ? 0 : Math.min(...poly.map((a, i) => segDist(p, a, poly[(i + 1) % poly.length]))));
 const edges = (p) => p.map((a, i) => dist(a, p[(i + 1) % p.length]));
 
-test('card transform: a rotation back to the official card (Hammer and Anvil on the short edges, Dawn of War on the long ones)', () => {
-  assert.deepEqual(T.CARD, { w: 60, h: 44 });
-  // the game's portrait corners land on the card's landscape corners, the centre on the centre
-  assert.deepEqual(T.toCard([0, 0]), [0, 44]);
-  assert.deepEqual(T.toCard([44, 0]), [0, 0]);
-  assert.deepEqual(T.toCard([44, 60]), [60, 0]);
-  assert.deepEqual(T.toCard([22, 30]), [30, 22]);
-  // a rotation, not a mirror: signed areas keep their sign
+test('card frame: the Event Companion page, portrait 44" x 60", is the game\'s frame (Hammer and Anvil on the short edges, Dawn of War on the long ones)', () => {
+  assert.deepEqual(T.CARD, { w: 44, h: 60 });
+  // the page frame is the game's board frame: corners on corners, the centre on the centre, nothing turned or mirrored
+  for (const p of [[0, 0], [44, 0], [44, 60], [0, 60], [22, 30], [3.25, 51.5]]) {
+    assert.deepEqual(T.toCard(p), p);
+    assert.notEqual(T.toCard(p), p, 'a new array: callers may change it');
+  }
   const tri = [[1, 1], [10, 2], [4, 9]];
-  assert.ok(Math.abs(area(tri.map(T.toCard)) - area(tri)) < 1e-9);
+  assert.ok(Math.abs(area(tri.map(T.toCard)) - area(tri)) < 1e-9, 'signed areas keep their sign');
   const span = (poly, i) => [Math.min(...poly.map(p => p[i])), Math.max(...poly.map(p => p[i]))];
+  // the evidence (Event Companion v1.2, page 9, take_and_hold_mirror_1): every layout page draws the board 340 x 462 pt
+  // (44" wide, 60" tall), and area-large-14's outline measures x 13.97..21.02", y 5.88..17.52" from its top-left corner
+  const big = T.cardLayout('take_and_hold_mirror_1').footprints.find(f => f.id === 'area-large-14');
+  const pdf = [[13.97, 21.02], [5.88, 17.52]];
+  for (const i of [0, 1]) span(big.poly, i).forEach((v, k) => assert.ok(Math.abs(v - pdf[i][k]) < 0.2, `${'xy'[i]} ${v} vs the page's ${pdf[i][k]}`));
   const ha = T.cardLayout('take_and_hold_vs_disruption_3');
   assert.equal(ha.deployment.id, 'hammer_anvil');
   const [h1, h2] = [1, 2].map(n => ha.zones.find(z => z.player === n).poly);
-  assert.deepEqual([span(h1, 0), span(h1, 1)], [[0, 18], [0, 44]], 'player 1: the left short edge');
-  assert.deepEqual([span(h2, 0), span(h2, 1)], [[42, 60], [0, 44]], 'player 2: the right short edge');
+  assert.deepEqual([span(h1, 0), span(h1, 1)], [[0, 44], [0, 18]], 'player 1: the top short edge');
+  assert.deepEqual([span(h2, 0), span(h2, 1)], [[0, 44], [42, 60]], 'player 2: the bottom short edge');
   const dw = T.cardLayout('take_and_hold_mirror_2');
   assert.equal(dw.deployment.id, 'dawn_of_war');
   const [d1, d2] = [1, 2].map(n => dw.zones.find(z => z.player === n).poly);
-  assert.deepEqual([span(d1, 0), span(d1, 1)], [[0, 60], [0, 12]], 'player 1: the top long edge');
-  assert.deepEqual([span(d2, 0), span(d2, 1)], [[0, 60], [32, 44]], 'player 2: the bottom long edge');
+  assert.deepEqual([span(d1, 0), span(d1, 1)], [[32, 44], [0, 60]], 'player 1: the right long edge');
+  assert.deepEqual([span(d2, 0), span(d2, 1)], [[0, 12], [0, 60]], 'player 2: the left long edge');
 });
 
 test('layoutOptions: the three layouts of a pairing in either order, missions following the order', () => {
@@ -131,23 +136,88 @@ test('features are listed under the footprint they stand on, not under the data\
   }
 });
 
-test('numbering: left to right by centroid, a column (centroids within 1" in X of its leftmost) top to bottom', () => {
-  for (const c of ALL) {
-    // the rule, worked out again from the centroids the layout returns
-    const rest = [...c.footprints].sort((a, b) => a.centroid[0] - b.centroid[0] || a.centroid[1] - b.centroid[1]);
-    const want = [];
-    while (rest.length) {
-      const x0 = rest[0].centroid[0], col = rest.filter(f => f.centroid[0] <= x0 + 1 + 1e-9);
-      col.sort((a, b) => a.centroid[1] - b.centroid[1] || a.centroid[0] - b.centroid[0]);
-      want.push(...col.map(f => f.no));
-      for (const f of col) rest.splice(rest.indexOf(f), 1);
+test('handed features are named by the outline drawn, not by the data\'s id (F7): the same shape, the same name', () => {
+  // a proper (unmirrored) rigid fit, worked out here apart from the module: worst vertex distance, inches
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+  const properFit = (poly, tpl) => {
+    const n = poly.length; let best = Infinity;
+    if (tpl.length !== n) return best;
+    for (const dir of [1, -1]) for (let s = 0; s < n; s++) {
+      const map = poly.map((_, j) => (((dir * (j - s)) % n) + n) % n);
+      const cT = [0, 0], cP = [0, 0];
+      for (let j = 0; j < n; j++) for (const k of [0, 1]) { cT[k] += tpl[map[j]][k] / n; cP[k] += poly[j][k] / n; }
+      let C = 0, S = 0;
+      for (let j = 0; j < n; j++) { const a = sub(tpl[map[j]], cT), b = sub(poly[j], cP); C += a[0] * b[0] + a[1] * b[1]; S += a[0] * b[1] - a[1] * b[0]; }
+      const r = Math.atan2(S, C), c = Math.cos(r), si = Math.sin(r);
+      let err = 0;
+      for (let j = 0; j < n; j++) { const a = sub(tpl[map[j]], cT); err = Math.max(err, dist([cP[0] + a[0] * c - a[1] * si, cP[1] + a[0] * si + a[1] * c], poly[j])); }
+      best = Math.min(best, err);
     }
-    assert.deepEqual(c.footprints.map(f => f.no), want, c.id);
+    return best;
+  };
+  const handed = ['corner-ruin-left', 'corner-ruin-right', 'corner-ruin-balanced-left', 'corner-ruin-balanced-right'];
+  const count = {}; let renamed = 0;
+  for (const c of ALL) for (const f of c.footprints) for (const w of f.features) {
+    if (!handed.includes(w.kind)) { assert.equal(w.drawn, w.kind, w.id); continue; }
+    assert.equal(w.label, T.SHAPES[w.drawn].label, `${c.id} ${w.id}`);
+    assert.ok(properFit(w.poly, T.SHAPES[w.drawn].poly) < 0.05, `${c.id} ${w.id}: drawn as ${w.drawn}`);
+    count[w.drawn] = (count[w.drawn] ?? 0) + 1;
+    if (w.drawn !== w.kind) renamed++;
   }
-  // e.g. the first layout: #1 is the leftmost, #16 the rightmost, and the numbers pair up as twins (k <-> 17 - k)
+  // the dataset ids: 70 of 92 balanced-left are the right-hand outline, 8 of 86 balanced-right the left; the plain
+  // ruin corners all match their ids
+  assert.deepEqual(count, { 'corner-ruin-left': 88, 'corner-ruin-right': 84, 'corner-ruin-balanced-left': 30, 'corner-ruin-balanced-right': 148 });
+  assert.equal(renamed, 78);
+  const m1 = T.cardLayout('take_and_hold_mirror_1').footprints.flatMap(f => f.features).find(w => w.id === 'corner-ruin-balanced-left-46');
+  assert.equal(m1.label, 'Ruin corner (balanced, right)');
+  assert.equal(T.handedKind('corner-ruin-balanced-left', T.SHAPES['corner-ruin-balanced-left'].poly), 'corner-ruin-balanced-left');
+  assert.equal(T.handedKind('large', T.SHAPES.large.poly), 'large');
+});
+
+test('numbering in reading order: rows top to bottom (a gap over 1" in Y between centroids starts a row), each left to right; twins are k and 17 - k', () => {
+  for (const c of ALL) {
+    // the rule, worked out again from the centroids the layout returns (not with layout.mjs's own helper)
+    const byY = [...c.footprints].sort((a, b) => a.centroid[1] - b.centroid[1] || a.centroid[0] - b.centroid[0]);
+    const rows = [];
+    for (const f of byY) {
+      const row = rows.at(-1);
+      if (row && f.centroid[1] - row.at(-1).centroid[1] <= 1 + 1e-9) row.push(f); else rows.push([f]);
+    }
+    const want = rows.flatMap(r => r.sort((a, b) => a.centroid[0] - b.centroid[0] || a.centroid[1] - b.centroid[1]).map(f => f.no));
+    assert.deepEqual(c.footprints.map(f => f.no), want, c.id);
+    // so a row runs left to right, and a number never goes back up the map past the start of its own row
+    for (const r of rows) for (let i = 1; i < r.length; i++) assert.ok(r[i].no === r[i - 1].no + 1 && r[i].centroid[0] >= r[i - 1].centroid[0], `${c.id} #${r[i].no}`);
+    // the rule reads the same from the other end: a piece's twin (the same piece, the table turned 180°) is 17 - k
+    assert.deepEqual(c.footprints.map(f => f.twin), c.footprints.map(f => 17 - f.no), `${c.id}: twins k and 17 - k`);
+  }
+  // the staggered rows that a row measured from its first piece cut wrongly: disruption_vs_disruption_2's pieces at
+  // y 17.04, 17.58 and 18.05 (0.01" past 1" from the first) are one row
+  const d2 = T.cardLayout('disruption_vs_disruption_2');
+  const row = d2.footprints.filter(f => f.centroid[1] > 16.5 && f.centroid[1] < 18.5);
+  assert.equal(row.length, 3);
+  assert.deepEqual(row.map(f => f.no), [3, 4, 5]);
+  assert.ok(row[0].centroid[0] < row[1].centroid[0] && row[1].centroid[0] < row[2].centroid[0], 'left to right');
+  // e.g. the first layout: #1 is the topmost, #16 the bottommost, its top row left to right
   const d1 = T.cardLayout('disruption_vs_disruption_1');
-  assert.ok(d1.footprints.every(f => f.centroid[0] >= d1.footprints[0].centroid[0] && f.centroid[0] <= d1.footprints[15].centroid[0]));
-  assert.deepEqual(d1.footprints.map(f => f.twin), d1.footprints.map(f => 17 - f.no));
+  assert.ok(d1.footprints.every(f => f.centroid[1] >= d1.footprints[0].centroid[1] && f.centroid[1] <= d1.footprints[15].centroid[1]));
+  assert.deepEqual(d1.footprints.slice(0, 3).map(f => f.kind), ['large', 'medium', 'large'], 'the top row, left to right');
+  assert.ok(d1.footprints[0].centroid[0] < d1.footprints[1].centroid[0] && d1.footprints[1].centroid[0] < d1.footprints[2].centroid[0]);
+});
+
+test('zone colours as the Event Companion: tint 1 (its red) is the zone toward the top-left on every layout', () => {
+  // (measured on the PDF's 45 layout pages: the red zone is the top one, or the left one on Dawn of War and Sweeping
+  // Engagement, where the data's player 1 is on the right)
+  const sideways = new Set(['dawn_of_war', 'sweeping_engagement']);
+  const cen = (p) => [p.reduce((s, v) => s + v[0], 0) / p.length, p.reduce((s, v) => s + v[1], 0) / p.length];
+  let swapped = 0;
+  for (const c of ALL) {
+    assert.deepEqual(c.zones.map(z => z.tint).sort(), [1, 2], c.id);
+    const red = c.zones.find(z => z.tint === 1), blue = c.zones.find(z => z.tint === 2), [r, b] = [cen(red.poly), cen(blue.poly)];
+    if (sideways.has(c.deployment.id)) assert.ok(r[0] < 22 && b[0] > 22, `${c.id}: red on the left`);
+    else assert.ok(r[1] < 30 && b[1] > 30, `${c.id}: red at the top`);
+    if (red.player !== 1) swapped++;
+  }
+  assert.equal(swapped, 15, 'the 15 Dawn of War and Sweeping Engagement layouts');
 });
 
 test('the measurement model: every footprint of all 45 layouts re-placed from its anchors alone, within 0.05"', () => {
@@ -185,7 +255,7 @@ test('the measurement model: every footprint of all 45 layouts re-placed from it
       assert.ok(ia >= 0 && ib >= 0 && (Math.abs(ia - ib) === 1 || Math.abs(ia - ib) === n2 - 1), `${where}: an edge`);
       assert.ok(f.place.local.every(([, v]) => v >= -1e-6), `${where}: lies on the right`);
       // a long outside edge, the one whose midpoint is nearest a table edge
-      const near = (m) => Math.min(m[0], 60 - m[0], m[1], 44 - m[1]);
+      const near = (m) => Math.min(m[0], 44 - m[0], m[1], 60 - m[1]);
       const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
       const longest = Math.max(...edges(f.poly));
       const cands = f.poly.map((p, i) => [p, f.poly[(i + 1) % n2]]).filter(([p, q]) => dist(p, q) >= 0.75 * longest - 0.05);
@@ -208,9 +278,10 @@ test('anchors: the distances describe the point, from the nearest edges; objecti
     const all = [...c.footprints.flatMap(f => f.anchors), ...c.objectives.map(o => o.anchor)];
     for (const a of all) {
       assert.ok(dist(T.anchorPoint(a), a.pt) < 0.006, JSON.stringify(a));
-      assert.ok(a.x.d >= 0 && a.x.d <= 30 && a.y.d >= 0 && a.y.d <= 22, JSON.stringify(a));
-      assert.equal(a.x.edge, a.pt[0] < 30 ? 'left' : a.pt[0] > 30 ? 'right' : a.x.edge);
-      assert.equal(a.y.edge, a.pt[1] < 22 ? 'top' : a.pt[1] > 22 ? 'bottom' : a.y.edge);
+      // x: from the nearest long (60") edge, left or right; y: from the nearest short (44") edge, top or bottom
+      assert.ok(a.x.d >= 0 && a.x.d <= 22 && a.y.d >= 0 && a.y.d <= 30, JSON.stringify(a));
+      assert.equal(a.x.edge, a.pt[0] < 22 ? 'left' : a.pt[0] > 22 ? 'right' : a.x.edge);
+      assert.equal(a.y.edge, a.pt[1] < 30 ? 'top' : a.pt[1] > 30 ? 'bottom' : a.y.edge);
     }
     for (const o of c.objectives) {
       assert.deepEqual(o.anchor.pt, [o.x, o.y]);
@@ -223,13 +294,13 @@ test('anchors: the distances describe the point, from the nearest edges; objecti
   }
   const one = T.anchorAt([8, 6.5]);
   assert.deepEqual(one, { pt: [8, 6.5], x: { edge: 'left', d: 8 }, y: { edge: 'top', d: 6.5 } });
-  assert.deepEqual(T.anchorAt([47.13, 40.6]), { pt: [47.13, 40.6], x: { edge: 'right', d: 12.87 }, y: { edge: 'bottom', d: 3.4 } });
+  assert.deepEqual(T.anchorAt([31.13, 56.6]), { pt: [31.13, 56.6], x: { edge: 'right', d: 12.87 }, y: { edge: 'bottom', d: 3.4 } });
   // on a centre line: measured from the top-left / bottom-right diagonal side
-  assert.equal(T.anchorAt([30, 10]).x.edge, 'left');
-  assert.equal(T.anchorAt([30, 34]).x.edge, 'right');
-  assert.equal(T.anchorAt([12, 22]).y.edge, 'top');
-  assert.equal(T.anchorAt([48, 22]).y.edge, 'bottom');
-  assert.deepEqual([T.anchorAt([30, 22]).x.edge, T.anchorAt([30, 22]).y.edge], ['left', 'top']);
+  assert.equal(T.anchorAt([22, 10]).x.edge, 'left');
+  assert.equal(T.anchorAt([22, 40]).x.edge, 'right');
+  assert.equal(T.anchorAt([12, 30]).y.edge, 'top');
+  assert.equal(T.anchorAt([32, 30]).y.edge, 'bottom');
+  assert.deepEqual([T.anchorAt([22, 30]).x.edge, T.anchorAt([22, 30]).y.edge], ['left', 'top']);
 });
 
 test('180° symmetry, with whole polygons: all 45 layouts, twins and their measurements', () => {
@@ -280,14 +351,14 @@ test('footprint facts: angle, square to the table, rectangle; the rest of the ca
       assert.ok(f.traits.includes('difficult_ground') || f.cls === 'feature', where);
       assert.equal(f.traits.includes('obscuring'), f.category === 'dense', where);
       // inside the table
-      assert.ok(f.poly.every(([X, Y]) => X >= 0 && X <= 60 && Y >= 0 && Y <= 44), where);
+      assert.ok(f.poly.every(([X, Y]) => X >= 0 && X <= 44 && Y >= 0 && Y <= 60), where);
       assert.ok(inPoly(f.centroid[0], f.centroid[1], f.poly), where);
     }
     // the turned pieces: 0.57° and 1.0° off square are turned (two anchors); square ones are square to 0.001°
     for (const f of c.footprints.filter(g => g.rect && !g.axisAligned)) assert.equal(f.anchors.length, 2);
   }
   const off = T.cardLayout('disruption_vs_reconnaissance_3').footprints.find(f => f.id === 'area-medium-35');
-  assert.deepEqual([off.axisAligned, off.angleDeg, off.anchors.length], [false, 89, 2]);
+  assert.deepEqual([off.axisAligned, off.angleDeg, off.anchors.length], [false, 179, 2]);
   // the trapezoid's angle is its 11.5" straight side's (not the slanted side's)
   const trap = T.cardLayout('purge_the_foe_vs_purge_the_foe_3').footprints.find(f => f.id === 'area-trapezoid-1');
   assert.ok(trap.kind === 'trapezoid' && !trap.rect && trap.anchors.length === 2);
@@ -304,7 +375,7 @@ test('footprint facts: angle, square to the table, rectangle; the rest of the ca
 test('sanity checks: on the table, features on their footprints, overlaps only where GW\'s data has them', () => {
   const warned = Object.fromEntries(ALL.filter(c => c.warnings.length).map(c => [c.id, c.warnings]));
   assert.deepEqual(warned, {
-    disruption_vs_disruption_1: ['Terrain areas 8 and 9 overlap by about 0.2" on the official layout: place them edge to edge.'],
+    disruption_vs_disruption_1: ['Terrain areas 7 and 10 overlap by about 0.2" on the official layout: place them edge to edge.'],
     take_and_hold_vs_reconnaissance_2: [
       'Terrain areas 6 and 10 overlap by about 0.3" on the official layout: place them edge to edge.',
       'Terrain areas 7 and 11 overlap by about 0.3" on the official layout: place them edge to edge.',
@@ -334,9 +405,11 @@ test('sanity checks: on the table, features on their footprints, overlaps only w
       if (d > 0.03) deep.push(`${c.id} ${i + 1}/${j + 1} ${d.toFixed(2)}`);
     }
   }
-  assert.deepEqual(deep, ['disruption_vs_disruption_1 8/9 0.19', 'take_and_hold_vs_reconnaissance_2 6/10 0.26', 'take_and_hold_vs_reconnaissance_2 7/11 0.26']);
+  assert.deepEqual(deep, ['disruption_vs_disruption_1 7/10 0.19', 'take_and_hold_vs_reconnaissance_2 6/10 0.26', 'take_and_hold_vs_reconnaissance_2 7/11 0.26']);
   const d1 = T.cardLayout('disruption_vs_disruption_1');
-  assert.deepEqual([8, 9].map(n => [d1.footprints[n - 1].kind, d1.footprints[n - 1].objective]), [['trapezoid', 'central'], ['trapezoid', 'central']]);
+  assert.deepEqual([7, 10].map(n => [d1.footprints[n - 1].kind, d1.footprints[n - 1].objective]), [['trapezoid', 'central'], ['trapezoid', 'central']]);
+  const t2 = T.cardLayout('take_and_hold_vs_reconnaissance_2');
+  assert.deepEqual([6, 10, 7, 11].map(n => t2.footprints[n - 1].kind).sort(), ['medium', 'medium', 'short-line', 'short-line']);
 });
 
 test('formatting: inches to 0.1", to the nearest eighth, centimetres; edges; anchors described', () => {
@@ -369,15 +442,16 @@ test('formatting: inches to 0.1", to the nearest eighth, centimetres; edges; anc
   assert.deepEqual(['left', 'right', 'top', 'bottom'].map(T.edgeName), ['left edge', 'right edge', 'top edge', 'bottom edge']);
   const a = T.anchorAt([8, 6.5]);
   assert.equal(T.describeAnchor(a), '8.0" from left · 6.5" from top');
-  assert.equal(T.describeAnchor(T.anchorAt([52.375, 40.25]), 'in8'), '7⅝" from right · 3¾" from bottom');
+  assert.equal(T.describeAnchor(T.anchorAt([36.375, 56.25]), 'in8'), '7⅝" from right · 3¾" from bottom');
   assert.equal(T.describeAnchor(a, 'cm'), '20.3 cm from left · 16.5 cm from top');
 });
 
 test('whereOnTable: distances to the nearest edges for the AR readout, negative off the table', () => {
-  assert.deepEqual(T.whereOnTable([10, 30]), { x: { edge: 'left', d: 10 }, y: { edge: 'bottom', d: 14 }, inside: true });
-  assert.deepEqual(T.whereOnTable([58.5, 1.25]), { x: { edge: 'right', d: 1.5 }, y: { edge: 'top', d: 1.25 }, inside: true });
+  assert.deepEqual(T.whereOnTable([10, 46]), { x: { edge: 'left', d: 10 }, y: { edge: 'bottom', d: 14 }, inside: true });
+  assert.deepEqual(T.whereOnTable([42.5, 1.25]), { x: { edge: 'right', d: 1.5 }, y: { edge: 'top', d: 1.25 }, inside: true });
   const off = T.whereOnTable([-2, 20]);
   assert.deepEqual([off.x, off.inside], [{ edge: 'left', d: -2 }, false]);
-  assert.equal(T.whereOnTable([61, 46]).y.d, -2);
+  assert.equal(T.whereOnTable([45, 62]).y.d, -2);
+  assert.equal(T.whereOnTable([45, 62]).x.d, -1);
   assert.deepEqual(T.whereOnTable([0, 0]), { x: { edge: 'left', d: 0 }, y: { edge: 'top', d: 0 }, inside: true });
 });

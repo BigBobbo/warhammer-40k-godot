@@ -18,29 +18,36 @@ function rng(seed) {
 }
 
 test('edges are named from where the person stands: your edge, the far edge, their left and right', () => {
-  // at the card's bottom edge (a long edge, the usual way round): left / right as on the card, top is the far edge
-  assert.equal(R.fromWord('left', 'bottom'), 'from left');
-  assert.equal(R.fromWord('top', 'bottom'), 'from the far edge');
-  assert.equal(R.fromWord('bottom', 'bottom'), 'from your edge');
-  // at the card's left edge (a short edge): the card's top is on their left, its bottom on their right
+  // at the card's left edge (a long edge, the usual way round): the card's top is on their left, its bottom on their
+  // right, its right edge the far one
   assert.equal(R.seenEdge('top', 'left'), 'left');
   assert.equal(R.seenEdge('bottom', 'left'), 'right');
-  assert.equal(R.seenEdge('right', 'left'), 'far');
-  // turned 180°: at the card's top edge its right is on their left
+  assert.equal(R.fromWord('right', 'left'), 'from the far edge');
+  assert.equal(R.fromWord('left', 'left'), 'from your edge');
+  // at the card's top edge (a short edge), facing down the map: the card's right is on their left
   assert.equal(R.seenEdge('right', 'top'), 'left');
+  assert.equal(R.seenEdge('left', 'top'), 'right');
+  assert.equal(R.seenEdge('bottom', 'top'), 'far');
+  // turned 180°: at the card's right edge its bottom is on their left; at its bottom edge, left and right as on the card
+  assert.equal(R.seenEdge('bottom', 'right'), 'left');
   assert.equal(R.seenEdge('left', 'right'), 'far');
+  assert.equal(R.fromWord('left', 'bottom'), 'from left');
+  assert.equal(R.fromWord('top', 'bottom'), 'from the far edge');
   // no table yet: the card's words, as on the 2D map
   assert.equal(R.fromWord('top'), 'from top');
-  const w = T.whereOnTable([10, 20]);
-  assert.equal(R.describeAt(w, 'bottom'), '10.0" from left · 20.0" from the far edge');
-  assert.equal(R.describeAt(w, null), '10.0" from left · 20.0" from top');
-  // at a short edge the left / right distance comes first
-  assert.equal(R.describeAt(T.whereOnTable([10, 8]), 'left'), '8.0" from left · 10.0" from your edge');
-  assert.equal(R.describeAt(T.whereOnTable([10, 8]), 'left', 'cm'), '20.3 cm from left · 25.4 cm from your edge');
+  const w = T.whereOnTable([24, 10]);
+  assert.equal(R.describeAt(w, null), '20.0" from right · 10.0" from top');
+  // at a long edge (the card's left or right) the card's top / bottom distance is the one to their left or right: first
+  assert.equal(R.describeAt(w, 'left'), '10.0" from left · 20.0" from the far edge');
+  assert.equal(R.describeAt(w, 'right'), '10.0" from right · 20.0" from your edge');
+  // at a short edge (the card's top or bottom) its left / right distance comes first
+  assert.equal(R.describeAt(T.whereOnTable([10, 8]), 'top'), '10.0" from right · 8.0" from your edge');
+  assert.equal(R.describeAt(T.whereOnTable([10, 8]), 'top', 'cm'), '25.4 cm from right · 20.3 cm from your edge');
+  assert.equal(R.describeAt(T.whereOnTable([10, 8]), 'bottom'), '10.0" from left · 8.0" from the far edge');
 });
 
 test('the words match a simulated table for all 8 ways to tap the corners, either placement, any world turn', () => {
-  const K = [[0, 0], [60, 0], [60, 44], [0, 44]];
+  const K = [[0, 0], [44, 0], [44, 60], [0, 60]]; // the card (portrait), clockwise
   const SEQ = [0, 1, 2, 3].flatMap(i => [1, -1].map(dir => [K[i], K[(i + dir + 4) % 4], K[(i + 2 * dir + 4) % 4]]));
   const rnd = rng(7);
   let n = 0;
@@ -54,10 +61,12 @@ test('the words match a simulated table for all 8 ways to tap the corners, eithe
     const inward = p1[0] === p2[0] ? [p1[0] === 0 ? 1 : -1, 0] : [0, p1[1] === 0 ? 1 : -1];
     const left = [inward[1], -inward[0]];
     // distances of a point to the person's own edge, the far edge and their left / right edges
-    const span = inward[0] ? 60 : 44, side = inward[0] ? 44 : 60;
+    // (facing along X they stand at the card's left or right edge: across the table is its width, along their edge
+    // its height)
+    const span = inward[0] ? 44 : 60, side = inward[0] ? 60 : 44;
     for (let i = 0; i < 6; i++) {
-      const P = [2 + rnd() * 56, 2 + rnd() * 40];
-      if (Math.abs(P[0] - 30) < 0.2 || Math.abs(P[1] - 22) < 0.2) continue;
+      const P = [2 + rnd() * 40, 2 + rnd() * 56];
+      if (Math.abs(P[0] - 22) < 0.2 || Math.abs(P[1] - 30) < 0.2) continue;
       const along = (P[0] - mid[0]) * inward[0] + (P[1] - mid[1]) * inward[1]; // from their edge, into the table
       const lat = (P[0] - mid[0]) * left[0] + (P[1] - mid[1]) * left[1];       // to their left of the middle
       const toLeft = side / 2 - lat, toRight = side / 2 + lat;
@@ -89,6 +98,9 @@ test('the corner step: what to tap, the distance from the last corner, the littl
   const pos = (svg, i) => svg.match(new RegExp(`data-corner="${i}">(?:<circle class="arg-d-ring"[^>]*/>)?<circle cx="([\\d.]+)" cy="([\\d.]+)"`)).slice(1).map(Number);
   const d = R.cornerDiagram(0), [c1, c2, c3] = [1, 2, 3].map(i => pos(d, i));
   assert.ok(c1[1] === c2[1] && c1[0] < c2[0] && c3[0] === c2[0] && c3[1] < c2[1], JSON.stringify({ c1, c2, c3 }));
+  // seen from a short edge (where the 2D map says to stand): the near edge 44", the table 60" deep
+  const ratio = (c2[1] - c3[1]) / (c2[0] - c1[0]);
+  assert.ok(Math.abs(ratio - 60 / 44) < 0.03, `the table drawn ${ratio.toFixed(3)} deep per wide`);
 });
 
 test('the table line: the long side first, the edge the person is at', () => {
@@ -115,18 +127,21 @@ test('focus: steps stop at the ends, Placed moves on to the next piece not place
     const C = T.cardLayout(L.id);
     for (const f of C.footprints) assert.equal(R.footprintAt(C, f.centroid), f.no, `${L.id} footprint ${f.no}`);
   }
-  assert.equal(R.footprintAt(LAYOUT, [30, 1]), null);
+  assert.equal(R.footprintAt(LAYOUT, [43, 30]), null);
 });
 
 test('the bottom bar\'s words for the focused piece: number, name, size, turn and its points from the person\'s edges', () => {
   const f2 = LAYOUT.footprints.find(f => f.no === 2); // a turned short line: two points
-  const w = R.focusWords(LAYOUT, 2, { near: 'bottom', placed: [1, 2] });
+  const w = R.focusWords(LAYOUT, 2, { near: 'left', placed: [1, 2] });
   assert.equal(w.title, '2 of 16 · Short line area');
   assert.equal(w.detail, `6" × 2" · rotated ${R.turnDeg(f2)}° · placed`);
   assert.deepEqual(w.lines.map(l => l.pin), [1, 2]);
-  assert.deepEqual(w.lines.map(l => l.text), f2.anchors.map(a => R.describeAt(a, 'bottom')));
+  assert.deepEqual(w.lines.map(l => l.text), f2.anchors.map(a => R.describeAt(a, 'left')));
+  // its first point, [22.02, 11.36] on the card: 11.36" from the top edge (their left), 21.98" from the right (far) one
+  assert.deepEqual(f2.anchors[0].pt, [22.02, 11.36]);
   assert.equal(w.lines[0].text, '11.4" from left · 22.0" from the far edge');
-  const w1 = R.focusWords(LAYOUT, 1, { near: 'bottom' });
+  assert.equal(R.focusWords(LAYOUT, 2, { near: 'right' }).lines[0].text, '11.4" from right · 22.0" from your edge');
+  const w1 = R.focusWords(LAYOUT, 1, { near: 'left' });
   assert.equal(w1.detail, '11.5" × 7" · square to the table');
   assert.deepEqual(w1.lines, [{ pin: null, text: '3.0" from left · 5.0" from your edge' }]);
   const all = R.focusWords(LAYOUT, null, { placed: [1, 2, 99] });
@@ -135,9 +150,9 @@ test('the bottom bar\'s words for the focused piece: number, name, size, turn an
 });
 
 test('the top bar once pinned: where the ring is, and what a tap would do', () => {
-  const where = T.whereOnTable([10, 20]);
-  assert.deepEqual(R.pinnedPrompt(LAYOUT, { where, near: 'bottom', focus: 3 }), { big: '10.0" from left · 20.0" from the far edge', msg: 'Put 3 · Large area in the blue outline, its walls where the ghosts stand.' });
-  assert.equal(R.pinnedPrompt(LAYOUT, { where, near: 'bottom', over: 7, focus: 3 }).msg, 'Over 7 · Medium area: tap to focus it.');
+  const where = T.whereOnTable([24, 10]);
+  assert.deepEqual(R.pinnedPrompt(LAYOUT, { where, near: 'left', focus: 3 }), { big: '10.0" from left · 20.0" from the far edge', msg: 'Put 3 · Large area in the blue outline, its walls where the ghosts stand.' });
+  assert.equal(R.pinnedPrompt(LAYOUT, { where, near: 'left', over: 8, focus: 3 }).msg, 'Over 8 · Medium area: tap to focus it.');
   assert.equal(R.pinnedPrompt(LAYOUT, { where: T.whereOnTable([-2, 5]) }).big, 'Off the table');
   assert.equal(R.pinnedPrompt(LAYOUT, {}).big, 'Point at the table');
   assert.match(R.pinnedPrompt(LAYOUT, { where }).msg, /^Tap a piece to focus it/);

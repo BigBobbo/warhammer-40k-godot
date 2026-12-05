@@ -1,8 +1,10 @@
 /* Terrain Setup (/terrain/): where every terrain piece goes for an 11th edition matchup.
    A sibling of the Combat Calc: the same design tokens (calc.css :root, dark default + light). Calm, precise,
    instrument-like: system font, 4/8 px spacing, 12 px cards, 44 px tap targets, tabular numbers for every
-   measurement. Phone first; the set-up screen is map | checklist side by side from 900 px wide (or a phone held
-   sideways). The map's colours are theme variables too (--map-*), so it reads on both themes and prints light. */
+   measurement. Phone first. The map is drawn upright, as the layout's page in the Event Companion (portrait, 44" x
+   60"): on a landscape screen (a tablet, a desktop, a phone held sideways) the set-up has it beside the checklist, as
+   tall as the screen; on a portrait one (a phone, a tablet held upright) above it. The map's colours are theme
+   variables too (--map-*), so it reads on both themes and prints light. */
 :root {
   color-scheme: dark;
   --bg: #121211;
@@ -131,6 +133,9 @@ button { cursor: pointer; }
 /* ---- header: the app mark and the steps (Matchup › Layout › Set up), which double as navigation back */
 .top { border-bottom: 1px solid var(--line); background: var(--bg); padding-top: env(safe-area-inset-top); }
 .top-in { display: flex; align-items: center; gap: 12px; min-height: 52px; max-width: 1400px; margin: 0 auto; padding: 0 16px; }
+/* (the set-up's map is as tall as the screen, so on a large screen its width is spent on the card and the checklist:
+   the set-up, its header, toolbar and footer, up to 1760 px wide) */
+body.on-setup .top-in, body.on-setup .toolbar-in, body.on-setup .setup-grid, body.on-setup .foot-in { max-width: 1760px; }
 .brand { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--text-primary); text-decoration: none; font-weight: 700; font-size: 16px; letter-spacing: .01em; white-space: nowrap; min-height: var(--tap); min-width: var(--tap); border-radius: 8px; }
 .brand-mark { width: 28px; height: 28px; flex: none; }
 .steps { margin-left: auto; display: flex; align-items: center; gap: 2px; min-width: 0; }
@@ -206,22 +211,31 @@ h2.label {
 .pairing .mission { font-size: 13px; color: var(--text-secondary); }
 .pairing .vs { color: var(--text-muted); font-size: 13px; font-weight: 600; }
 .pairing-change { grid-column: 1 / -1; justify-self: start; margin-top: -6px; }
-.lcards { display: grid; gap: 16px; padding: 8px 0 32px; }
-@media (min-width: 760px), (orientation: landscape) and (min-width: 560px) { .lcards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.lcards { display: grid; gap: 12px; padding: 8px 0 32px; }
+/* a phone: a layout to a row, its mini-map (upright, like the set-up's map) beside its name */
 .lcard {
-  display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 14px; text-align: left;
+  display: grid; grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: auto 1fr auto;
+  grid-template-areas: "map head" "map ." "map foot"; column-gap: 14px; row-gap: 6px; width: 100%; padding: 12px; text-align: left;
   border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface-1); color: inherit;
   transition: border-color .12s, transform .12s;
 }
 @media (hover: hover) { .lcard:hover { border-color: var(--text-muted); } }
 .lcard.current { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.lcard-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.lcard-head { grid-area: head; display: flex; flex-direction: column; gap: 2px; }
 .lcard-title { font-size: 18px; font-weight: 700; }
-.lcard-dep { font-size: 13px; color: var(--text-secondary); text-align: right; }
-.lcard .mini-map { border-radius: 8px; overflow: hidden; }
-.lcard .mini-map svg { display: block; width: 100%; height: auto; }
-.lcard-foot { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-muted); }
+.lcard-dep { font-size: 13px; color: var(--text-secondary); }
+.lcard .mini-map { grid-area: map; display: flex; justify-content: center; align-items: flex-start; }
+.lcard .mini-map svg { display: block; width: auto; max-width: 100%; height: auto; border-radius: 8px; }
+.lcard-foot { grid-area: foot; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 13px; color: var(--text-muted); }
 .lcard-foot .go { color: var(--accent-text); font-weight: 650; }
+/* wider: the three side by side, each mini-map under the layout's name (no taller than half the screen: app.mjs) */
+@media (min-width: 760px), (orientation: landscape) and (min-width: 560px) {
+  .lcards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .lcard { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+  /* (the deployment's name under the layout's: every card's head the same height, so the three maps line up) */
+  .lcard-head { gap: 0; }
+  .lcard .mini-map { flex: 1; }
+}
 
 /* ---- step 3: set up */
 .setup { display: flex; flex-direction: column; flex: 1; }
@@ -267,12 +281,13 @@ h2.label {
 @media (max-width: 759px) { .ctx .missions { display: none; } }
 .map-frame { position: relative; display: flex; justify-content: center; }
 .map-frame svg { display: block; max-width: 100%; height: auto; }
-/* under the map: which way round the table is, what the map leaves off, the legend, the layout's note */
+/* the map's key, under the selected piece's card (app.mjs, drawLegend): which way round the table is, what the map
+   leaves off, the legend, the layout's note */
 .orient { margin: 6px 2px 0; font-size: 13px; color: var(--text-secondary); display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; }
 .orient .howto-btn { min-height: 32px; padding: 0 2px; font-size: 13px; text-decoration: underline; text-underline-offset: 2px; }
 @media (pointer: coarse) { .orient .howto-btn { min-height: var(--tap); } }
 .map-cap { margin: 4px 2px 0; font-size: 12.5px; color: var(--text-muted); }
-.map-notes-side { display: none; }
+.map-notes .orient { margin-top: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 2px 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--text-secondary); }
 .legend li { display: inline-flex; align-items: center; gap: 6px; }
 .legend svg { width: 18px; height: 14px; flex: none; }
@@ -343,7 +358,9 @@ h2.label {
 .group-h .count { color: var(--text-muted); font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .progress { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--text-secondary); }
 .progress b { color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.progress-obj { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* (the two counts one above the other, right-aligned beside the bar: never a count wrapping on its own) */
+.progress-txt { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; text-align: right; }
+.progress-obj { font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .done-banner { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--done) 45%, var(--line)); background: var(--done-wash); font-size: 13.5px; color: var(--text-primary); }
 .done-banner[hidden] { display: none; }
 .done-banner .ico { width: 18px; height: 18px; color: var(--done); margin-top: 1px; }
@@ -376,9 +393,15 @@ h2.label {
 .chk input:focus-visible + .chk-box { outline: 2px solid var(--accent); outline-offset: 2px; }
 .panel-foot { display: flex; justify-content: flex-end; }
 
-/* two columns (tablet, desktop, a phone held sideways): the map stays while the checklist scrolls */
-@media (min-width: 900px), (min-width: 640px) and (orientation: landscape) {
-  .setup-grid { grid-template-columns: minmax(0, 1fr) clamp(340px, 32vw, 420px); align-items: start; gap: 20px; padding: 16px 16px 32px; }
+/* the panel: wrappers that only matter when it is split (below) */
+.sel-col, .list-col { display: contents; }
+
+/* two columns (a landscape screen: a tablet, a desktop, a phone held sideways): the upright map on the left, as tall
+   as the screen and as wide as that makes it (app.mjs sets --map-w), the panel taking the rest; the map stays while
+   the checklist scrolls. The map's key is in the panel, under the selected piece's card, as on one column: the map has
+   the screen's whole height */
+@media (orientation: landscape) and (min-width: 640px) {
+  .setup-grid { grid-template-columns: var(--map-w, minmax(0, 1fr)) minmax(0, 1fr); align-items: start; gap: 20px; padding: 16px 16px 32px; }
   .map-col { position: sticky; top: calc(var(--tb-h) + 12px); }
   .sel-card { position: sticky; top: calc(var(--tb-h) + 12px); z-index: 5; box-shadow: 0 6px 18px color-mix(in srgb, var(--bg) 70%, transparent); }
   /* (the rows scrolling up pass under the card: cover the gap between it and the toolbar too, and fade them out just
@@ -395,28 +418,39 @@ h2.label {
   .piece { scroll-margin-top: calc(var(--tb-h) + 12px); }
   .sel-card { scroll-margin-top: calc(var(--tb-h) + 8px); }
 }
+/* (a card too tall to stay above the checklist and leave rows in view under it scrolls with them: app.mjs) */
+@media (orientation: landscape) and (min-width: 640px) {
+  .setup-grid.card-free:not(.split) .sel-card { position: static; box-shadow: none; }
+  .setup-grid.card-free:not(.split) .sel-card::before, .setup-grid.card-free:not(.split) .sel-card::after { content: none; }
+}
 /* a phone held sideways: the set-up's header goes (the toolbar has the way back), the map stays beside the checklist
-   at the full height under the toolbar, its title on one line; what goes under the map heads the checklist instead */
+   at the full height under the toolbar, its title on one line; the map's key heads the checklist, and the footer goes
+   too, so the map stays whole beside the checklist to its end */
 @media (orientation: landscape) and (max-height: 520px) {
   :root { --tb-h: 50px; }
   .top-in { min-height: 44px; }
-  body.on-setup .top { display: none; }
+  body.on-setup .top, body.on-setup .foot { display: none; }
   .tb-back { display: flex; }
   .toolbar-in { min-height: 50px; padding-top: 3px; padding-bottom: 3px; }
-  .setup-grid { padding-top: 6px; }
+  .setup-grid { padding-top: 6px; padding-bottom: 8px; }
   .map-col { position: sticky; top: calc(var(--tb-h) + 6px); }
   .ctx { margin-bottom: 4px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .map-col .map-notes { display: none; }
-  .map-notes-side { display: block; }
-  .map-notes-side .orient, .map-notes-side .legend { margin-top: 0; }
-  .map-notes-side .legend { margin-top: 6px; }
-  .map-notes-side .note { margin-top: 8px; }
+  .map-notes { order: -1; }
+  .map-notes .legend { margin-top: 6px; }
+  .map-notes .note { margin-top: 8px; }
 }
 /* ...in two columns there: the map column is as wide as the map that fits the screen's height (app.mjs sets --map-w),
    the selected piece and the checklist get the rest (up to a readable width; a short, wide window centres the two) */
 @media (min-width: 640px) and (orientation: landscape) and (max-height: 520px) {
   .setup-grid { grid-template-columns: var(--map-w, minmax(0, 1fr)) minmax(0, 560px); justify-content: center; }
 }
+/* a panel wide enough (app.mjs: .split - a desktop, a tablet either way up): the selected piece's card beside the
+   checklist, staying in view as the list scrolls; the rows no longer pass under it */
+.setup-grid.split .panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 16px; }
+.setup-grid.split .sel-col { display: flex; flex-direction: column; gap: 12px; align-self: stretch; min-width: 0; }
+.setup-grid.split .list-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.setup-grid.split .sel-card { position: sticky; top: calc(var(--tb-h) + 12px); z-index: 5; }
+.setup-grid.split .piece { scroll-margin-top: calc(var(--tb-h) + 12px); }
 
 /* ---- the map (mapview.mjs): classes only, colours from the variables above */
 .tmap { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; user-select: none; -webkit-user-select: none; }
@@ -528,21 +562,29 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.5); }
     --map-sel: #111; --map-sel-fill: #111; --map-sel-wash: #dcd8cd; --map-sel-ink: #fff; --done: #111; --done-fill: #111; --done-ink: #fff; --text-muted: #555;
     --map-obj-line: #7a5800;
   }
-  @page { size: landscape; margin: 10mm; }
+  /* (an A4 page held upright, as the Event Companion's: the map drawn the same way up, as large as the page allows) */
+  @page { size: A4 portrait; margin: 10mm; }
   body { background: #fff; color: #111; display: block; min-height: 0; }
   /* (the set-up prints its sheet; the other screens print as they are) */
   body.on-setup > *:not(#app), body.on-setup #app > *:not(.screen), body.on-setup .screen > *:not(.setup),
   body.on-setup .setup > *:not(#print-sheet) { display: none !important; }
   body.on-setup #print-sheet { display: block !important; font-size: 11pt; }
-  .ps-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 2px solid #111; padding-bottom: 4px; margin-bottom: 6px; }
+  .ps-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; border-bottom: 2px solid #111; padding-bottom: 4px; margin-bottom: 6px; }
   .ps-head h1 { font-size: 16pt; margin: 0; }
   .ps-head .ps-sub { font-size: 10pt; color: #444; }
-  .ps-map svg { width: 100%; height: auto; max-height: 160mm; display: block; margin: 0 auto; }
+  .ps-map svg { width: 100%; height: auto; max-height: 238mm; display: block; margin: 0 auto; }
   .ps-key { font-size: 9pt; color: #444; margin: 4px 0 0; }
   .ps-tables { break-before: page; }
-  .ps-tables h2 { font-size: 12pt; margin: 0 0 4px; }
-  .ps-t { width: 100%; border-collapse: collapse; font-size: 9.5pt; font-variant-numeric: tabular-nums; margin-bottom: 10px; }
-  .ps-t th, .ps-t td { border: 1px solid #999; padding: 3px 5px; text-align: left; vertical-align: top; }
+  .ps-tables h2 { font-size: 12pt; margin: 0 0 4px; break-after: avoid; }
+  .ps-t { width: 100%; border-collapse: collapse; font-size: 9pt; line-height: 1.25; font-variant-numeric: tabular-nums; margin-bottom: 10px; }
+  /* (the second page holds both tables, every unit: a piece's name and size on one line, each 'N from edge' on one
+     line (app.mjs), the notes column no wider than it needs, centimetres a little smaller; the objectives' few rows
+     kept together with their heading) */
+  #print-sheet[data-units="cm"] .ps-t { font-size: 8.5pt; }
+  #ps-pieces td:nth-child(2), #ps-pieces td:nth-child(3), #ps-pieces td:nth-child(4) { white-space: nowrap; }
+  #ps-pieces th:last-child { width: 22%; }
+  #ps-objs { break-inside: avoid; }
+  .ps-t th, .ps-t td { border: 1px solid #999; padding: 2px 4px; text-align: left; vertical-align: top; }
   .ps-t th { background: #eee; }
   .ps-t tr { break-inside: avoid; }
   .ps-foot { font-size: 8.5pt; color: #555; margin-top: 6px; }

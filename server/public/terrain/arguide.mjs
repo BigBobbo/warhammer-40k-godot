@@ -465,7 +465,7 @@ export async function startARGuide({ layout, focus = null, placed = [], layers =
     else if (id === 'arg-flip' && S.table) {
       S.flip = !S.flip;
       pin();
-      notice('Turned 180°: the terrain stands in the same places; the piece numbers and the deployment zones swap ends.');
+      notice('Turned 180°: the terrain stands in the same places; the piece numbers and the deployment zones swap over.');
     } else if (id === 'arg-prev') setFocus(stepFocus(order, S.focus, -1), 'previous');
     else if (id === 'arg-next') setFocus(stepFocus(order, S.focus, 1), 'next');
     else if (id === 'arg-all') {
@@ -532,7 +532,7 @@ export async function startARGuide({ layout, focus = null, placed = [], layers =
     groups.table.add(flat(ribbon(CARD_CORNERS, 0.3, true), '#ffffff', 0.9, 0.02, 2));
     // deployment zones (tinted)
     for (const z of layout.zones) {
-      const c = z.player === 1 ? COL.z1 : COL.z2;
+      const c = (z.tint ?? z.player) === 1 ? COL.z1 : COL.z2; // (the Event Companion's red zone: layout.mjs, tint)
       groups.zones.add(flat(triangulate(z.poly), c, 0.2, 0.01, 1), flat(ribbon(z.poly, 0.22, true), c, 0.85, 0.015, 1));
     }
     // footprints: the focused one in the accent colour, placed ones green, the rest neutral; their walls; numbers
