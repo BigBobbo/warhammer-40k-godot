@@ -4,7 +4,8 @@
 //
 // THE TAPS. The person stands at ANY edge of the table and taps (1) the corner on their LEFT of the edge in front of
 // them, (2) the corner on their RIGHT, (3) the FAR corner on their right: WebXR world points [x, y, z] in metres,
-// y up (hit tests on the table top). Nothing assumes they got "left" and "right" the right way round.
+// y up (hit tests on the table top). Nothing assumes they got "left" and "right" the right way round, and the far
+// corner on their left works as the third tap too (it is as far from the first edge).
 //
 // WHICH CARD CORNERS. The first edge's length says where they stand: longer than 51.4" (the geometric mean of 60"
 // and 44", so a scale error of up to 14% either way cannot fool it) a long edge, else a short one. The card corners
@@ -55,6 +56,8 @@ function cornerRuns(w, h) {
  * -> null when the taps do not make a table (two within 2" of each other, or all three in a line), else
  * { edge: 'long'|'short' (the edge they stand at), near: 'bottom'|'top'|'left'|'right' (that edge on the card),
  *   turn: 'clockwise'|'anticlockwise' (the taps, seen from above), flipped,
+ *   far: 'right'|'left' (which far corner the third tap was: the one asked for, or the one across from p1, which works
+ *     the same),
  *   corners: [[X, Y] x 3] (the card corners matched to p1, p2, p3),
  *   toWorld(X, Y, h = 0) -> [x, y, z] (card inches, h inches above the table top -> world metres; no lift),
  *   toCard(p) -> [X, Y] (a world point, dropped onto the table top -> card inches),
@@ -62,7 +65,8 @@ function cornerRuns(w, h) {
  *     matrixAutoUpdate = false (heights at true scale, the card `lift` metres above the table top),
  *   edgeIn, sideIn (the first edge and the far corner's distance from it, as AR measured them, inches),
  *   stretch: [along the first edge, across] (measured / true; 1 when fit is off), offPct (the worse of the two, % off),
- *   squareDeg (the corner at p2 off square), heightCm (spread of the taps' heights), tableY (the table top, world y),
+ *   squareDeg (the corner at p2 - at p1 when the third tap was the far corner on the left - off square), heightCm
+ *   (spread of the taps' heights), tableY (the table top, world y),
  *   warnings: [plain-English strings] }
  */
 export function tableFromTaps(p1, p2, p3, { flip = false, fit = true, lift = 0.002, w = CARD.w, h = CARD.h } = {}) {
@@ -92,6 +96,16 @@ export function tableFromTaps(p1, p2, p3, { flip = false, fit = true, lift = 0.0
   const o = toWorld(0, 0), colX = sub(toWorld(1, 0), o), colY = sub(toWorld(0, 1), o);
   const matrix = new Float32Array([colX[0], colX[1], colX[2], 0, 0, M_PER_IN, 0, 0, colY[0], colY[1], colY[2], 0, o[0], o[1] + lift, o[2], 1]);
 
+  // the third tap: asked for the far corner on the person's right (across from p2). The far corner on their left (across
+  // from p1) gives the same table - only its distance from the first edge and its side are used - so it is taken too:
+  // its corner (and the squareness check) is then the one at p1
+  const e1 = [p2[0] - p1[0], p2[2] - p1[2]], e3 = [p3[0] - p1[0], p3[2] - p1[2]];
+  const along = (e1[0] * e3[0] + e1[1] * e3[1]) / (first * M_PER_IN) / M_PER_IN; // p3 along the first edge from p1, inches
+  const far = along < first / 2 ? 'left' : 'right';
+  const atP1 = Math.acos(Math.max(-1, Math.min(1, (e1[0] * e3[0] + e1[1] * e3[1]) / ((Math.hypot(...e1) * Math.hypot(...e3)) || 1)))) * 180 / Math.PI;
+  const squareDeg = far === 'right' ? reg.squareDeg : Math.abs(90 - atP1);
+  const C3t = far === 'right' ? C3 : [C1[0] + C3[0] - C2[0], C1[1] + C3[1] - C2[1]];
+
   const edgeIn = reg.edgeIn, sideIn = reg.sideIn;
   const offPct = Math.max(Math.abs(edgeIn / E1 - 1), Math.abs(sideIn / E2 - 1)) * 100;
   const heightCm = (Math.max(p1[1], p2[1], p3[1]) - Math.min(p1[1], p2[1], p3[1])) * 100;
@@ -102,13 +116,13 @@ export function tableFromTaps(p1, p2, p3, { flip = false, fit = true, lift = 0.0
   } else if (offPct > AR_LIMITS.offPct) {
     warnings.push(`Your corners measure ${f1(edgeIn)}" × ${f1(sideIn)}" but the table is ${E1}" × ${E2}" (${offPct.toFixed(0)}% out): tap the three corners again, right on their tips.`);
   }
-  if (reg.squareDeg > AR_LIMITS.squareDeg) warnings.push(`The corner of your second tap is ${reg.squareDeg.toFixed(0)}° off square: tap the three corners again, right on their tips.`);
+  if (squareDeg > AR_LIMITS.squareDeg) warnings.push(`The corner of your ${far === 'right' ? 'second' : 'first'} tap is ${squareDeg.toFixed(0)}° off square: tap the three corners again, right on their tips.`);
   if (heightCm > AR_LIMITS.heightCm) warnings.push(`Your taps are ${heightCm.toFixed(0)} cm apart in height: tap the table top itself at each corner.`);
   return {
-    edge, near, turn: clockwise ? 'clockwise' : 'anticlockwise', flipped: !!flip,
-    corners: [C1, C2, C3].map(c => [...c]),
+    edge, near, turn: clockwise ? 'clockwise' : 'anticlockwise', flipped: !!flip, far,
+    corners: [C1, C2, C3t].map(c => [...c]),
     toWorld, toCard, matrix,
-    edgeIn, sideIn, stretch: [reg.sx, reg.sy], offPct, squareDeg: reg.squareDeg, heightCm, tableY: reg.origin[1],
+    edgeIn, sideIn, stretch: [reg.sx, reg.sy], offPct, squareDeg, heightCm, tableY: reg.origin[1],
     warnings,
   };
 }

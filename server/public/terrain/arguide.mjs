@@ -1,7 +1,8 @@
 // Terrain Setup (/terrain/): the live AR guide (WebXR immersive-ar: ARCore on Chrome for Android). Walk up to the
 // table, tap three of its corners, and the layout is drawn on the real table at true size: every terrain area's
-// outline, its walls as see-through "ghosts" at their real height (which way each L faces), the objective markers with
-// their 3" range, the deployment zones, the numbers of the 2D map. Step through the pieces (the focused one in the
+// outline, its walls as see-through "ghosts" at their real height (which way each L faces), the objectives (11e: the
+// terrain area an objective's point is in IS the objective - tinted and ringed in gold), the deployment zones, the
+// numbers of the 2D map. Step through the pieces (the focused one in the
 // accent colour, the placed ones in green), mark each placed (the 2D checklist follows), see its tape measurements on
 // the table, and read where the ring is in inches from the edges, to hold a tape measure to it. app.mjs loads this
 // module when AR is tapped, so the 2D map never waits for it.
@@ -35,6 +36,7 @@ import { tableFromTaps } from './armap.mjs';
 import { triangulate, ribbon, ellipsePts, discTris, M_PER_IN } from '../calc/armath.mjs';
 import { whereOnTable, anchorPoint, MARKER_R, UNITS } from './layout.mjs';
 import { OBJECTIVE_RANGE } from '../calc/board.mjs';
+import { isTerrainObjective, insetPoly } from './mapview.mjs';
 import { LABEL_PX, tableLine, cornerPrompt, cornerDiagram, focusOrder, stepFocus, nextUnplaced, footprintAt, focusWords, pinnedPrompt, prismTris, dims, numberSpot, CARD_CORNERS, labelWorldHeight } from './arscene.mjs';
 
 const log = (...a) => console.log('[terrain-ar]', ...a);
@@ -411,7 +413,7 @@ export async function startARGuide({ layout, focus = null, placed = [], layers =
     S.table = t;
     root.matrix.fromArray(t.matrix);
     root.matrixWorldNeedsUpdate = true;
-    if (announce) log(`table pinned: ${t.edge} edge (the card's ${t.near} edge${S.flip ? ', turned' : ''}), read as ${t.edgeIn.toFixed(1)}" x ${t.sideIn.toFixed(1)}" (${t.offPct.toFixed(1)}% off), corner 2 ${t.squareDeg.toFixed(1)}° off square, taps ${t.heightCm.toFixed(1)} cm apart in height; ${t.warnings.length} warning(s)`);
+    if (announce) log(`table pinned: ${t.edge} edge (the card's ${t.near} edge${S.flip ? ', turned' : ''}), read as ${t.edgeIn.toFixed(1)}" x ${t.sideIn.toFixed(1)}" (${t.offPct.toFixed(1)}% off), third tap the far ${t.far} corner, corner ${t.far === 'left' ? 1 : 2} ${t.squareDeg.toFixed(1)}° off square, taps ${t.heightCm.toFixed(1)} cm apart in height; ${t.warnings.length} warning(s)`);
     return true;
   };
   const redoCorners = () => {
@@ -498,7 +500,7 @@ export async function startARGuide({ layout, focus = null, placed = [], layers =
         S.corners = [];
         notice('Those corners are too close together or in a line: tap the three corners again.', 6000);
         log('corners: not a table, start again');
-      }
+      } else if (S.table?.far === 'left') notice('Your third tap was the far corner on your left: that works too.', 6000);
       drawUi();
       status();
       return;
@@ -560,10 +562,20 @@ export async function startARGuide({ layout, focus = null, placed = [], layers =
       groups.numbers.add(n);
       drawn.numbers.set(f.no, n);
     }
-    // objective markers (40 mm) and their 3" range
+    // objectives (11e 14.01): a terrain objective IS its terrain area(s) - a model is in range while within it - so
+    // the area is tinted and ringed inside its edge in the objective colour, with a small disc on the location point;
+    // only an objective on no terrain area (14.01.01; none in the official layouts) is the 40 mm marker and its range
     for (const o of layout.objectives) {
-      groups.objectives.add(flat(ribbon(ellipsePts(o.x, o.y, OBJECTIVE_RANGE, OBJECTIVE_RANGE, 0, 64), 0.14, true), COL.obj, 0.9, 0.06, 4));
-      groups.objectives.add(flat(discTris(o.x, o.y, MARKER_R, MARKER_R, 0, 40), COL.obj, 0.95, 0.07, 4), flat(discTris(o.x, o.y, MARKER_R * 0.32), COL.dark, 0.9, 0.075, 4));
+      if (isTerrainObjective(o)) {
+        for (const no of o.hostNos) {
+          const fp = layout.footprints.find(x => x.no === no);
+          if (fp) groups.objectives.add(flat(triangulate(fp.poly), COL.obj, 0.1, 0.04, 2), flat(ribbon(insetPoly(fp.poly, 0.55), 0.3, true), COL.obj, 0.9, 0.06, 4));
+        }
+        groups.objectives.add(flat(discTris(o.x, o.y, 0.5), COL.obj, 0.95, 0.07, 4), flat(discTris(o.x, o.y, 0.2), COL.dark, 0.9, 0.075, 4));
+      } else {
+        groups.objectives.add(flat(ribbon(ellipsePts(o.x, o.y, OBJECTIVE_RANGE, OBJECTIVE_RANGE, 0, 64), 0.14, true), COL.obj, 0.9, 0.06, 4));
+        groups.objectives.add(flat(discTris(o.x, o.y, MARKER_R, MARKER_R, 0, 40), COL.obj, 0.95, 0.07, 4), flat(discTris(o.x, o.y, MARKER_R * 0.32), COL.dark, 0.9, 0.075, 4));
+      }
       drawn.objectives.push(o.id);
     }
     // the focused piece's marked points (dots, numbered 1 and 2 when there are two) and, with Measurements, the tapes
@@ -593,44 +605,48 @@ export async function startARGuide({ layout, focus = null, placed = [], layers =
     S.dirty = false;
   };
 
-  // ---- the overlay's words and buttons
+  // ---- the overlay's words and buttons. (Called from the frame loop every 100 ms: only what changed is written, so an
+  // idle overlay costs no DOM work.)
   let diagShown = -1;
+  const hide = (id, h) => { const el = $(id); if (el && el.hidden !== h) el.hidden = h; };
+  const attr = (id, name, value) => { const el = $(id); if (el && el.getAttribute(name) !== value) el.setAttribute(name, value); };
+  const disable = (id, d) => { const el = $(id); if (el && el.disabled !== d) el.disabled = d; };
+  const klass = (id, c) => { const el = $(id); if (el && el.className !== c) el.className = c; };
   const drawUi = () => {
     const pinned = !!S.table;
-    $('arg-focus').hidden = !pinned;
-    $('arg-info').hidden = !pinned;
-    $('arg-diag').hidden = pinned;
-    for (const k of LAYERS) { const b = $(`arg-l-${k}`); b.hidden = !pinned; b.setAttribute('aria-pressed', String(S.layers[k])); }
-    $('arg-sep').hidden = !pinned;
-    $('arg-redo').hidden = !pinned && !S.corners.length;
+    hide('arg-focus', !pinned);
+    hide('arg-info', !pinned);
+    hide('arg-diag', pinned);
+    for (const k of LAYERS) { hide(`arg-l-${k}`, !pinned); attr(`arg-l-${k}`, 'aria-pressed', String(S.layers[k])); }
+    hide('arg-sep', !pinned);
+    hide('arg-redo', !pinned && !S.corners.length);
     if (!pinned) {
       if (diagShown !== S.corners.length) { $('arg-diag').innerHTML = cornerDiagram(S.corners.length); diagShown = S.corners.length; }
       setHtml('arg-warn', '');
-      $('arg-warn').hidden = true;
+      hide('arg-warn', true);
       return;
     }
     diagShown = -1;
     const t = S.table, N = order.length, nDone = S.placed.size;
     setText('arg-table', tableLine(t));
     setText('arg-progress', `${nDone} of ${N} placed`);
+    // (the far corner on the left works too: said once as a notice, see pin(); the warnings are only real problems)
     setHtml('arg-warn', t.warnings.map(w => `<li>${ICON.warn}<span>${esc(w)}</span></li>`).join(''));
-    $('arg-warn').hidden = !t.warnings.length;
+    hide('arg-warn', !t.warnings.length);
     // the focused piece
     const words = focusWords(layout, S.focus, { near: t.near, units: S.units, placed: [...S.placed] });
-    const badge = $('arg-fbadge');
-    if (S.focus == null) badge.innerHTML = ICON.all; else badge.textContent = String(S.focus);
-    badge.className = `arg-badge${S.focus == null ? ' all' : S.placed.has(S.focus) ? ' placed' : ''}`;
+    setHtml('arg-fbadge', S.focus == null ? ICON.all : esc(String(S.focus)));
+    klass('arg-fbadge', `arg-badge${S.focus == null ? ' all' : S.placed.has(S.focus) ? ' placed' : ''}`);
     setText('arg-ftitle', words.title);
     setText('arg-fdetail', words.detail);
     setHtml('arg-flines', words.lines.map(l => `<div class="arg-fl">${l.pin ? `<span class="arg-pin">${l.pin}</span>` : ''}<span>${esc(l.text)}</span></div>`).join(''));
     const i = order.indexOf(S.focus);
-    $('arg-prev').disabled = i === 0;
-    $('arg-next').disabled = i === order.length - 1;
-    const placedBtn = $('arg-placed');
-    placedBtn.disabled = S.focus == null;
-    placedBtn.setAttribute('aria-pressed', String(S.focus != null && S.placed.has(S.focus)));
-    placedBtn.setAttribute('aria-label', S.focus == null ? 'Placed' : S.placed.has(S.focus) ? `Piece ${S.focus} is placed: tap to unmark it` : `Mark piece ${S.focus} as placed`);
-    $('arg-all').setAttribute('aria-pressed', String(S.focus == null));
+    disable('arg-prev', i === 0);
+    disable('arg-next', i === order.length - 1);
+    disable('arg-placed', S.focus == null);
+    attr('arg-placed', 'aria-pressed', String(S.focus != null && S.placed.has(S.focus)));
+    attr('arg-placed', 'aria-label', S.focus == null ? 'Placed' : S.placed.has(S.focus) ? `Piece ${S.focus} is placed: tap to unmark it` : `Mark piece ${S.focus} as placed`);
+    attr('arg-all', 'aria-pressed', String(S.focus == null));
   };
   const status = () => {
     if (S.notice && performance.now() > S.notice.until) S.notice = null;

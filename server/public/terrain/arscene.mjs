@@ -201,7 +201,8 @@ export function dims(layout, { focus = null, all = false, objectives = true, uni
   const f = focus != null ? layout.footprints.find(x => x.no === focus) : null;
   const measure = f ? 'selected' : all ? 'all' : 'none';
   const pts = f ? f.anchors.map(anchorPoint) : [];
-  return tapes(layout, { measure, objectives, selected: f ? f.no : null }).map(t => {
+  // (units: two pieces' tapes on one line are drawn as one only when they read the same in these units)
+  return tapes(layout, { measure, objectives, selected: f ? f.no : null, units }).map(t => {
     const k = pts.findIndex(p => Math.hypot(p[0] - t.from[0], p[1] - t.from[1]) < 1e-6);
     const frac = pts.length > 1 && k >= 0 ? (k === 0 ? 0.4 : 0.6) : 0.5;
     return { ...t, text: fmtLen(t.d, units), at: [t.from[0] + (t.to[0] - t.from[0]) * frac, t.from[1] + (t.to[1] - t.from[1]) * frac], anchor: k >= 0 ? k : null };

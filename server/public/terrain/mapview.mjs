@@ -47,9 +47,6 @@ const PIN_MIN_PPI = 9;
 /** A terrain objective's location point (px radius, on screen), its tap target, and how far inside its terrain area
  *  the objective's ring is drawn (px). */
 const OBJ_PT_PX = 4.5, OBJ_HIT_PX = 11, OBJ_INSET_PX = 3.5;
-/** A label's spot is clean below this cost (no label, badge, pin or edge length covered, not on another tape away
- *  from its own); `cull` leaves out the tapes whose best spot is not. */
-const CLEAN = 1;
 /** The cost of a label on another tape's line while not on its own (it would read as that tape's number). */
 const OTHER_LINE = 2.5;
 
@@ -347,7 +344,8 @@ export function mapSvg(layout, o = {}) {
     const r = px(BADGE_R);
     const spot = new Map(layout.footprints.map(f => [f.no, badgeSpot(f, layout.objectives, r)]));
     // (k: cost per part covered; flat: cost of covering it at all - a pin's or a badge's number must stay readable)
-    for (const f of layout.footprints) { const c = spot.get(f.no); obstacles.push({ x: c[0] - r, y: c[1] - r, w: 2 * r, h: 2 * r, k: 1.5, flat: 1 }); }
+    // (hard: covering it at all is a fault, so `cull` will not take that spot)
+    for (const f of layout.footprints) { const c = spot.get(f.no); obstacles.push({ x: c[0] - r, y: c[1] - r, w: 2 * r, h: 2 * r, k: 1.5, flat: 1, hard: true }); }
     for (const ob of objs) {
       const R = isTerrainObjective(ob) ? px(OBJ_PT_PX + 1) : MARKER_R;
       obstacles.push({ x: ob.x - R, y: ob.y - R, w: 2 * R, h: 2 * R, k: 0.4 });
@@ -372,7 +370,7 @@ export function mapSvg(layout, o = {}) {
         const [X, Y] = anchorPoint(a);
         const dx = X - c[0], dy = Y - c[1], l = Math.hypot(dx, dy) || 1, s = px(12);
         const pin = anchors.length > 1 && numbered ? [X + (dx / l) * s, Y + (dy / l) * s] : null;
-        if (pin) obstacles.push({ x: pin[0] - px(7), y: pin[1] - px(7), w: px(14), h: px(14), k: 1.5, flat: 4 });
+        if (pin) obstacles.push({ x: pin[0] - px(7), y: pin[1] - px(7), w: px(14), h: px(14), k: 1.5, flat: 4, hard: true });
         pins.push({ i, X, Y, pin });
       });
     }
@@ -391,9 +389,10 @@ export function mapSvg(layout, o = {}) {
       const at = (k) => [t.from[0] + (t.to[0] - t.from[0]) * k, t.from[1] + (t.to[1] - t.from[1]) * k];
       return seg ? { t, seg, A: at(seg[0]), B: at(seg[1]) } : null;
     }).filter(Boolean);
-    // the lines a label must keep off (it would read as that tape's number): every tape's; with cull, the selected
-    // piece's and those of the tapes kept so far (a tape left out draws no line)
-    const lines = opt.cull ? shown.filter(s => s.t.sel) : shown;
+    // a label keeps off every tape's line (it would read as that tape's number). With cull, a line is certain once its
+    // tape is kept (the selected piece's always are): a clean spot must keep off those; a tape whose line would run
+    // through a label already placed, away from that label's own line, is left out
+    const certain = new Set(opt.cull ? shown.filter(s => s.t.sel) : shown);
     const g = px(GAP);
     const grow = (b) => ({ x: b.x - g, y: b.y - g, w: b.w + 2 * g, h: b.h + 2 * g });
     const kept = [];
@@ -407,28 +406,33 @@ export function mapSvg(layout, o = {}) {
       const after = seg[1] < 1 - 1e-9 && t.edge === 'right' ? ' →' : '';
       const text = `${arrow}${fmtLen(t.d, opt.units)}${after}`;
       const w = px(textEm(text) * fontPx + 2 * PILL_PAD), h = px(fontPx + 6);
-      let best = null;
+      // every spot's cost; `clean`: the cheapest that covers no label, badge or pin, stays in the drawing and keeps off
+      // the certain lines (away from its own)
+      let best = null, clean = null;
       spots(t, w, h, g, seg).forEach((c, i) => {
         const box = { x: c[0] - w / 2, y: c[1] - h / 2, w, h };
-        let cost = i * 0.01;
-        if (!inside(box, bounds)) cost += 50;
-        for (const b of placedBoxes) { const k = overlap(box, b); if (k > 0) cost += 3 + 10 * k; }
-        for (const b of obstacles) { const k = overlap(box, b); if (k > 0) cost += (b.flat ?? 0) + 4 * b.k * k; }
+        let cost = i * 0.01, hard = false;
+        if (!inside(box, bounds)) { cost += 50; hard = true; }
+        for (const b of placedBoxes) { const k = overlap(box, b); if (k > 0) { cost += 3 + 10 * k; hard = true; } }
+        for (const b of obstacles) { const k = overlap(box, b); if (k > 0) { cost += (b.flat ?? 0) + 4 * b.k * k; if (b.hard && overlap(b, box) > 0.08) hard = true; } }
         // on (or touching) another tape's line: worst on a tape of the same piece (its two numbers would swap); on
         // another piece's, bad unless the label is on its own line too (where the two lines cross)
-        const near = grow(box);
+        const near = grow(box), onOwn = !!clipSeg(s.A, s.B, box);
         let same = 0, other = 0;
-        for (const o of lines) {
+        for (const o of shown) {
           if (o === s || !clipSeg(o.A, o.B, near)) continue;
-          if (o.t.owners.some(w => t.owners.includes(w))) same++; else other++;
+          if (o.t.owners.some(w => t.owners.includes(w))) { same++; if (certain.has(o)) hard = true; } else { other++; if (!onOwn && certain.has(o)) hard = true; }
         }
-        cost += 2 * Math.min(1, same) + (other ? (clipSeg(s.A, s.B, box) ? 0.5 : OTHER_LINE) : 0);
+        cost += 2 * Math.min(1, same) + (other ? (onOwn ? 0.5 : OTHER_LINE) : 0);
         if (!best || cost < best.cost - 1e-12) best = { cost, box, c };
+        if (!hard && (!clean || cost < clean.cost - 1e-12)) clean = { cost, box, c };
       });
-      if (opt.cull && !t.sel && best.cost >= CLEAN) { hidden++; continue; }
-      placedBoxes.push(best.box);
-      if (opt.cull && !t.sel) lines.push(s);
-      kept.push({ s, t, box: best.box, c: best.c, w, h, fontPx, text });
+      // (cull: a clean spot, else the tape is left out - the selected piece's take their best spot anyway)
+      const pick = opt.cull ? clean ?? (t.sel ? best : null) : best;
+      if (!pick) { hidden++; continue; }
+      placedBoxes.push(pick.box);
+      certain.add(s);
+      kept.push({ s, t, box: pick.box, c: pick.c, w, h, fontPx, text });
     }
     const dataOf = (t) => `data-owner="${esc(t.owners.join(' '))}" data-axis="${t.axis}" data-edge="${t.edge}" data-d="${num(t.d)}"`;
     const lineSvg = ({ t }) => {
