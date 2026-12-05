@@ -3,10 +3,13 @@
 // WebGL (from the button on the map's corner), the layout's ruins / areas / objectives and every placed unit drawn; ‹ › walk the plan's steps, Names
 // hides the labels, ⬇ Top looks straight down, dragging turns the camera, ✕ Close (or Esc) gives the Board back.
 // On a phone it opens and closes too. No console errors.
-// Adeptus Custodes (A) vs Orks: the Custodes stand as miniatures from the model kit (models/custodes.glb, fetched only
-// when a datasheet of the plan is in it: not for the Space Wolves), each turned to face the Orks, which keep their
-// stand-in shapes; tapping a miniature picks out its unit; reopening draws them at once. In live AR (a stand-in WebXR
-// device, as in e2e-calc.mjs) they are drawn on the table too.
+// Adeptus Custodes (A) vs Orks: the Custodes stand as miniatures from the model kit (models/custodes.glb: the service
+// worker keeps it for offline use, the 3D view loads it only when a datasheet of the plan is in it, not for the Space
+// Wolves), each, as drawn, turned to face the nearest Ork model; the Orks keep their stand-in shapes; tapping a
+// miniature (its body, from the side) picks out its unit; a lost and restored WebGL context keeps their gold lit;
+// reopening draws them at once. Hulls and jetbikes: a Land Raider drawn bigger than a Rhino on the board's rough
+// vehicle footprint, the jetbike Shield-Captain's banner pole behind its jetbike, bikes facing the enemy end-on. In
+// live AR (a stand-in WebXR device, as in e2e-calc.mjs) the Custodes are drawn on the table too.
 //
 // Run: cd server && npm run test:e2e:calc:3d   (screenshots to $CALC_SHOTS, default tests/screenshots/)
 import { spawn } from 'child_process';
@@ -30,6 +33,7 @@ mkdirSync(SHOTS, { recursive: true });
 const SW = readFileSync(join(here, 'fixtures', 'gw-space-wolves-2000.txt'), 'utf8');
 const ORKS = readFileSync(join(here, 'fixtures', 'gw-orks-1000.txt'), 'utf8');
 const CUSTODES = readFileSync(join(here, 'fixtures', 'nr-custodes-1995.txt'), 'utf8');
+const HULLS = readFileSync(join(here, 'fixtures', 'gw-custodes-hulls.txt'), 'utf8');
 const PREINSTALLED = '/opt/pw-browsers/chromium';
 
 let failures = 0;
@@ -106,7 +110,7 @@ try {
   check('stand-in shapes from keywords and bases: troopers, riders (bikes, Thunderwolves) and a vehicle hull (Battlewagon)', kinds.has('trooper') && kinds.has('rider') && kinds.has('hull'), [...kinds].join(','));
   const bw = st.units.find(u => /Battlewagon/.test(u.name));
   check('the Battlewagon is a vehicle hull', bw?.kinds.includes('hull'), JSON.stringify(bw));
-  check('no datasheet of the plan is in a model kit: the kit is not fetched, every model a stand-in shape', st.kit.status === 'idle' && st.kitModels === 0 && logs.some(l => /no datasheet of this plan is in a model kit/.test(l)), JSON.stringify(st.kit));
+  check('no datasheet of the plan is in a model kit: the 3D view does not load the kit, every model a stand-in shape', st.kit.status === 'idle' && st.kitModels === 0 && logs.some(l => /no datasheet of this plan is in a model kit/.test(l)), JSON.stringify(st.kit));
   await page.screenshot({ path: join(SHOTS, 'calc_3d_01_oblique.png') });
 
   // telling units apart: each unit of an army its own accent (rims, heads, the dot on its name); characters per model
@@ -235,28 +239,79 @@ try {
   check('the Orks keep their stand-in shapes', kB.length >= 5 && kB.every(u => u.kits.length === 0));
   const ids = new Set(kA.flatMap(u => u.kits));
   check('each datasheet its own miniature: Trajann, Shield-Captain, Allarus, Sentinel Guard, Prosecutors, Telemon', ['trajann', 'shield_captain', 'allarus', 'sentinel_guard', 'prosecutor', 'telemon'].every(i => ids.has(i)), [...ids].join(','));
-  // (each faces the nearest Ork unit: their bases are round)
-  const angTo = (u) => { let t = null, best = Infinity; for (const e of kB) { const d = Math.hypot(e.cx - u.cx, e.cy - u.cy); if (d < best) { best = d; t = e; } } return Math.atan2(t.cy - u.cy, t.cx - u.cx) * 180 / Math.PI; };
-  const off = kA.map(u => Math.abs(((u.face - angTo(u)) % 360 + 540) % 360 - 180));
-  check('the miniatures face the nearest enemy unit', off.every(o => o < 1), off.map(o => o.toFixed(1)).join(','));
+  // each miniature, as drawn (its mesh's world matrix, not the spec), faces the nearest Ork model from where it stands
+  // (their bases are round)
+  const bearingTo = (p, models) => { let t = null, best = Infinity; for (const q of models) { const dd = Math.hypot(q[0] - p.x, q[1] - p.y); if (dd >= 0.5 && dd < best) { best = dd; t = q; } } return Math.atan2(t[1] - p.y, t[0] - p.x) * 180 / Math.PI; };
+  const angOff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+  const orkAt = kB.flatMap(u => u.at), minis = kA.flatMap(u => u.minis);
+  const off = minis.map(p => angOff(p.drawn, bearingTo(p, orkAt)));
+  check('the miniatures, as drawn, each face the nearest enemy model', minis.length === nA && off.every(o => o < 1), `${minis.length} of ${nA}: ` + off.map(o => o.toFixed(1)).join(','));
   check('the debug log: the kit loaded and the units drawn again as miniatures', klogs.some(l => /models: custodes: \d+ models from custodes\.glb/.test(l)) && klogs.some(l => new RegExp(`miniatures in: ${nA} of \\d+ models`).test(l)) && klogs.some(l => /kit models: \d+ custodes/.test(l)), klogs.filter(l => /models|miniatures|kit/.test(l)).join(' | '));
   const tr = kA.find(u => u.kits.includes('trajann')) ?? kA[0];
   await kp.evaluate(({ x, y }) => { const v = window.__v3d; v.controls.target.set(x, 0.8, y); v.camera.position.set(x + 7, 6, y + 9); v.controls.update(); }, { x: tr.cx, y: tr.cy });
   await waitFrames(kp, 4);
   await kp.screenshot({ path: join(SHOTS, 'calc_3d_11_custodes_miniatures.png') });
+  // a lost and restored WebGL context (a phone taking the GPU back): the reflections are made again, the gold stays lit
+  // (before 1.174.1 the metal drew near black until the view was reopened)
+  const goldPx = () => kp.evaluate(() => {
+    const c = document.getElementById('v3d-canvas'), t = document.createElement('canvas'); t.width = c.width >> 2; t.height = c.height >> 2;
+    const g = t.getContext('2d'); g.drawImage(c, 0, 0, t.width, t.height);
+    const px = g.getImageData(0, 0, t.width, t.height).data; let n = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] > 150 && px[i + 1] > 95 && px[i] - px[i + 2] > 80) n++;
+    return n;
+  });
+  const gold0 = await goldPx();
+  await kp.evaluate(() => new Promise((res) => {
+    const c = document.getElementById('v3d-canvas'), ext = (c.getContext('webgl2') ?? c.getContext('webgl')).getExtension('WEBGL_lose_context');
+    c.addEventListener('webglcontextrestored', () => setTimeout(res, 50), { once: true });
+    ext.loseContext(); setTimeout(() => ext.restoreContext(), 250);
+  }));
+  await waitFrames(kp, 6);
+  const gold1 = await goldPx();
+  check('a lost and restored WebGL context: the reflections are made again, the miniatures\' gold is still lit', gold0 > 300 && gold1 > gold0 * 0.85 && klogs.some(l => /context was restored, the reflections are made again/.test(l)), JSON.stringify({ gold0, gold1 }));
+  await kp.screenshot({ path: join(SHOTS, 'calc_3d_11b_custodes_context_restored.png') });
   const tel = kA.find(u => u.kits.includes('telemon'));
   if (tel) {
-    // (from in front of it, a little to the side: it faces the Orks)
-    await kp.evaluate(({ x, y, f }) => { const v = window.__v3d, c = Math.cos(f * Math.PI / 180), s = Math.sin(f * Math.PI / 180); v.controls.target.set(x, 1.2, y); v.camera.position.set(x + 6 * c - 2.4 * s, 6.5, y + 6 * s + 2.4 * c); v.controls.update(); }, { x: tel.cx, y: tel.cy, f: tel.face });
+    // from in front of it (it faces the Orks), at the angle where ruin walls hide the least of it: of a grid of points
+    // over it on screen (6 heights, 3 across), the most that are the Telemon itself (its head counts: it must be one)
+    const CAMS = [[0, 4.5], [25, 4.5], [-25, 4.5], [0, 7], [45, 6], [-45, 6], [70, 8], [-70, 8], [0, 10]];
+    const aim = (cam) => kp.evaluate(({ x, y, f, side, up, key }) => {
+      const v = window.__v3d, a = (f + side) * Math.PI / 180;
+      v.controls.target.set(x, 1.6, y); v.camera.position.set(x + 6.5 * Math.cos(a), up, y + 6.5 * Math.sin(a)); v.controls.update();
+      v.camera.updateMatrixWorld();
+      let hits = 0, head = false;
+      for (const k of [0.2, 0.35, 0.5, 0.65, 0.8, 0.95]) {
+        const p = v.screenOf(key, k);
+        for (const dx of [-40, 0, 40]) {
+          const u = v.pickAt(p.x + dx, p.y), it = u.what === 'miniature' && u.key === key;
+          if (it) hits++;
+          if (it && k === 0.8 && dx === 0) head = true;
+        }
+      }
+      return { hits, head };
+    }, { x: tel.cx, y: tel.cy, f: tel.face, side: cam[0], up: cam[1], key: tel.key });
+    let best = null;
+    for (const cam of CAMS) {
+      const r = await aim(cam);
+      if (r.head && (!best || r.hits > best.hits)) best = { cam, hits: r.hits };
+    }
+    if (best) await aim(best.cam);
+    const seen = best && { side: best.cam[0], up: best.cam[1], visible: `${best.hits}/18` };
+    console.log(`  Telemon close-up from ${JSON.stringify(seen)}`);
     await waitFrames(kp, 4);
     await kp.screenshot({ path: join(SHOTS, 'calc_3d_12_custodes_closeup.png') });
   }
-  // tap a miniature (from the top, names off): its unit is picked out
+  // tap a miniature on its body (from the side and above, names off: near its head, off its base): its unit is picked
+  // out. (What is under the tap must be the miniature itself: a tap that only found its base would pass otherwise.)
   const sgd = kA.find(u => u.kits.includes('sentinel_guard')) ?? kA[0];
-  await kp.click('#v3d-top'); await kp.click('#v3d-labels'); await waitFrames(kp, 4);
-  const kat = await kp.evaluate((k) => window.__v3d.screenOf(k), sgd.key);
+  await kp.click('#v3d-labels');
+  await kp.evaluate(({ x, y }) => { const v = window.__v3d; v.controls.target.set(x, 1.0, y); v.camera.position.set(x + 3, 8, y + 5); v.controls.update(); }, { x: sgd.cx, y: sgd.cy });
+  await waitFrames(kp, 4);
+  const kat = await kp.evaluate((k) => window.__v3d.screenOf(k, 0.9), sgd.key);
+  const under = await kp.evaluate(({ x, y }) => window.__v3d.pickAt(x, y), kat);
   await kp.mouse.click(kat.x, kat.y); await waitFrames(kp, 3);
-  check(`tapping a miniature picks out its unit (${sgd.name})`, (await kp.evaluate(() => window.__v3d.state.selected)) === sgd.key);
+  check(`tapping a miniature on its body picks out its unit (${sgd.name})`, under.what === 'miniature' && under.key === sgd.key && (await kp.evaluate(() => window.__v3d.state.selected)) === sgd.key, JSON.stringify(under));
+  await kp.screenshot({ path: join(SHOTS, 'calc_3d_12b_custodes_tap_selected.png') });
   await kp.click('#v3d-close');
   await kp.waitForFunction(() => !document.getElementById('v3d'));
   // opened again: the kit is in, the miniatures are drawn at once (not fetched again)
@@ -267,6 +322,49 @@ try {
   await kp.keyboard.press('Escape');
   await kp.waitForFunction(() => !document.getElementById('v3d'));
   await kctx.close();
+
+  // --- hulls and jetbikes: a Land Raider and a Rhino on the board's rough vehicle footprint, a jetbike Shield-Captain
+  // (a character: a banner), Gyrfalcon jetbikes (long oval bases)
+  const hctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, hasTouch: true });
+  const hp = await hctx.newPage();
+  hp.on('console', m => { if (m.type() === 'error') errors.push(`hulls: ${m.text()}`); });
+  hp.on('pageerror', e => errors.push(`hulls: ${e}`));
+  await loadBoard(hp, HULLS, ORKS);
+  for (const side of ['A', 'B']) {
+    const n = await hp.locator(`button[data-action="board-place"][data-side="${side}"]`).count();
+    for (let i = 0; i < n; i++) await hp.locator(`button[data-action="board-place"][data-side="${side}"]`).first().click();
+  }
+  await hp.click('#board-3d');
+  await hp.waitForSelector('#v3d canvas');
+  await hp.waitForFunction(() => window.__v3d?.state.kit.status === 'ready' && window.__v3d.state.kitModels > 0, null, { timeout: 30000 });
+  await waitFrames(hp, 4);
+  const hs = await hp.evaluate(() => window.__v3d.state);
+  const hA = hs.units.filter(u => u.side === 'A'), hB = hs.units.filter(u => u.side === 'B');
+  const mini = (id) => hA.flatMap(u => u.minis).find(m => m.kit === id);
+  const lr = mini('land_raider'), rh = mini('rhino'), cg = mini('custodian_guard'), cap = mini('captain_jetbike'), bikes = hA.flatMap(u => u.minis).filter(m => m.kit === 'vertus_praetor');
+  console.log(`  hulls: ${JSON.stringify({ lr: lr?.size, rh: rh?.size, cg: cg?.size, cap: cap && { size: cap.size, pole: cap.pole }, bikes: bikes.length })}`);
+  const len = (m) => m.size.front - m.size.back;
+  const gyr = hA.find(u => u.kits.includes('vertus_praetor'));
+  check('every model of the list is a miniature (Land Raider, Rhino, Custodian Guard, the jetbike Shield-Captain, Gyrfalcons)', !!(lr && rh && cg && cap && gyr) && bikes.length === gyr.models && bikes.length >= 2 && hs.kitModels === hA.reduce((a, u) => a + u.models, 0), JSON.stringify(hA.map(u => `${u.name}[${u.kits}] ${u.models}`)));
+  check('on the board\'s rough vehicle footprint the Land Raider keeps its built size: longer, wider and taller than the Rhino, its roof over a Custodian\'s head', lr && rh && cg && Math.abs(len(lr) - 7.25) < 0.4 && len(lr) > len(rh) + 1.5 && lr.size.side > rh.size.side + 0.4 && lr.size.top > rh.size.top + 0.4 && lr.size.top > cg.size.top, JSON.stringify({ lr: lr?.size, rh: rh?.size, cg: cg?.size }));
+  check('the jetbike Shield-Captain\'s banner pole stands behind its jetbike, not through it', cap && cap.pole != null && cap.pole + 0.045 < cap.size.back, JSON.stringify(cap));
+  const hOrkAt = hB.flatMap(u => u.at), longOff = [cap, ...bikes].filter(Boolean).map(p => angOff(p.drawn, bearingTo(p, hOrkAt)));
+  // (a long base keeps the line it was placed on: of its two ends, the one towards the enemy is the front, so it is at
+  // most 90 degrees off the enemy: side-on when placed across the enemy's line)
+  check('jetbikes keep their bases\' line and face the end towards the nearest enemy model', longOff.length === 1 + bikes.length && longOff.every(o => o <= 90.001), longOff.map(o => o.toFixed(1)).join(','));
+  const hMid = [(lr.x + rh.x + cg.x) / 3, (lr.y + rh.y + cg.y) / 3];
+  await hp.click('#v3d-labels');
+  await hp.evaluate(({ at: [x, y] }) => { const v = window.__v3d; v.controls.target.set(x, 1.2, y); v.camera.position.set(x + 4, 7.5, y + 13); v.controls.update(); }, { at: hMid });
+  await waitFrames(hp, 4);
+  await hp.screenshot({ path: join(SHOTS, 'calc_3d_14_custodes_hulls.png') });
+  // the jetbike Shield-Captain from its side: the pole behind the jetbike
+  const ch = (cap.drawn + 90) * Math.PI / 180;
+  await hp.evaluate(({ x, y, c, s }) => { const v = window.__v3d; v.controls.target.set(x, 1.3, y); v.camera.position.set(x + 4.5 * c, 2.6, y + 4.5 * s); v.controls.update(); }, { x: cap.x, y: cap.y, c: Math.cos(ch), s: Math.sin(ch) });
+  await waitFrames(hp, 4);
+  await hp.screenshot({ path: join(SHOTS, 'calc_3d_15_jetbike_captain_banner.png') });
+  await hp.keyboard.press('Escape');
+  await hp.waitForFunction(() => !document.getElementById('v3d'));
+  await hctx.close();
 
   // --- live AR with the Custodes (a stand-in WebXR device: scripted hit-test points, a camera looking down at the
   // table from the side; see e2e-calc.mjs, 1.129): the plan's Custodes are miniatures on the table too

@@ -106,7 +106,7 @@ test('telling units apart: an accent per unit, characters per model', () => {
   assert.ok(Math.abs(by['B:boyz'].models[1].body.h - plain * 1.12) < 1e-9);
 });
 
-test('model kits: the Custodes datasheets (11e codex names too) have their miniatures, sized from the base', () => {
+test('model kits: the Custodes datasheets (11e codex names too) have their miniatures, sized from the base', async () => {
   const K = S.KITS.find(k => k.id === 'custodes');
   assert.ok(K && K.file === 'custodes.glb' && Object.keys(K.models).length >= 30, 'the custodes kit and its manifest');
   // every model of the manifest is somewhere in byName, every byName id is a model
@@ -136,12 +136,29 @@ test('model kits: the Custodes datasheets (11e codex names too) have their minia
   assert.deepEqual(k40.scale.map(v => +v.toFixed(6)), [1, 1, 1]);
   assert.ok(Math.abs(k50.scale[0] - 1.25) < 1e-9 && Math.abs(k25.scale[0] - 0.8) < 1e-9, JSON.stringify([k50.scale, k25.scale]));
   assert.ok(k40.h > 1.6 && k40.h < 2.6 && k40.top >= k40.h, `a Custodian's head about 2" over its base: ${k40.h}`);
-  // a hull (no base: the Land Raider) is fitted to its footprint, length along x
-  const lr = S.kitOf('Venerable Land Raider', { shape: 'rect', hw: 4, hh: 2.25, approx: true }), mm = K.models.land_raider;
+  // a hull (no base: the Land Raider) is fitted to a footprint that was measured, length along x, its outline centred
+  const lr = S.kitOf('Venerable Land Raider', { shape: 'rect', hw: 4, hh: 2.25, measured: true }), mm = K.models.land_raider;
   assert.ok(Math.abs(lr.scale[0] * (mm.max[0] - mm.min[0]) - 8) < 1e-9 && Math.abs(lr.scale[2] * (mm.max[1] - mm.min[1]) - 4.5) < 1e-9, JSON.stringify(lr.scale));
+  assert.ok(lr.hull && lr.foot === null && Math.abs(lr.dx + (mm.max[0] + mm.min[0]) / 2 * lr.scale[0]) < 1e-9, JSON.stringify(lr));
+  // on the rough footprint the board gives any vehicle it has no size for (board.footprint: 5.2 x 3.2"), a hull keeps
+  // the size it was built at: a Land Raider is longer, wider and taller than a Rhino, taller than a Custodian's head
+  const B = await import(new URL('../public/calc/board.mjs', import.meta.url).href);
+  const rough = B.footprint({ shape: 'hull', draft: true }, ['VEHICLE']);
+  assert.ok(rough.approx && rough.shape === 'rect', JSON.stringify(rough));
+  const lr2 = S.kitOf('Venerable Land Raider', rough), rh = S.kitOf('Anathema Psykana Rhino', rough), cg = S.kitOf('Custodian Guard', round(40));
+  assert.deepEqual([lr2.scale, rh.scale], [[1, 1, 1], [1, 1, 1]]);
+  assert.ok(lr2.foot.hw > rh.foot.hw && lr2.foot.hh > rh.foot.hh && lr2.top > rh.top && lr2.top > cg.h, JSON.stringify({ lr: lr2.foot, rh: rh.foot, lrTop: lr2.top, rhTop: rh.top, cg: cg.h }));
+  assert.ok(Math.abs(lr2.foot.hw * 2 - (mm.max[0] - mm.min[0])) < 1e-9, 'its band round its own outline');
+  // sceneSpec: such a hull stands on its own outline (its band and halo), still marked approximate
+  const d = { w: 44, h: 60, zones: [], objectives: [], pieces: [], cur: 0, steps: [{ name: 'Deploy', units: [{ side: 'A', key: 'A:lr', name: 'Venerable Land Raider', color: '#1f5fa8', kw: ['VEHICLE'], models: [{ x: 20, y: 10, fp: rough, rot: 0, label: 'Venerable Land Raider' }] }] }] };
+  const m0 = S.sceneSpec(d).units[0].models[0];
+  assert.deepEqual(m0.fp, { shape: 'rect', hw: lr2.foot.hw, hh: lr2.foot.hh, approx: true });
+  // the rearmost point: a character's banner pole stands behind it (a jetbike reaches far back on its oval base)
+  const jb = S.kitOf('Shield-Captain on Dawneagle Jetbike', { shape: 'oval', rx: 75 * MM / 2, ry: 42 * MM / 2 });
+  assert.ok(Math.abs(jb.back - K.models.captain_jetbike.min[0]) < 1e-9 && jb.back < -1.2, JSON.stringify(jb));
 });
 
-test('kit models: face the nearest enemy unit; a long base keeps its line; the kit is wanted only for its datasheets', () => {
+test('kit models: each faces the nearest enemy model; a long base keeps its line; the kit is wanted only for its datasheets', () => {
   const r40 = round(40), bike = { shape: 'oval', rx: 75 * MM / 2, ry: 42 * MM / 2 };
   const unit = (side, key, name, kw, models) => ({ side, key, name, color: side === 'A' ? '#1f5fa8' : '#c8501e', kw, models });
   const cg = unit('A', 'A:cg', 'Custodian Guard', ['INFANTRY'], [{ x: 10, y: 10, fp: r40, rot: 0, label: 'Custodian Guard' }, { x: 11.7, y: 10, fp: r40, rot: 0, label: 'Custodian Guard' }]);
@@ -153,8 +170,8 @@ test('kit models: face the nearest enemy unit; a long base keeps its line; the k
   const by = Object.fromEntries(s.units.map(u => [u.key, u]));
   assert.equal(by['A:cg'].kitModels, 2);
   assert.equal(by['B:boyz'].kitModels, 0);
-  // the Custodian Guard face the Boyz (straight down the board: +y is 90 degrees)
-  for (const m of by['A:cg'].models) assert.ok(Math.abs(m.face - 90) < 1e-9, `face ${m.face}`);
+  // each Custodian Guard faces the Boyz from where it stands (down the board: +y is 90 degrees)
+  for (const m of by['A:cg'].models) assert.ok(Math.abs(m.face - Math.atan2(30 - m.y, 10.85 - m.x) * 180 / Math.PI) < 1e-9 && Math.abs(m.face - 90) < 3, `face ${m.face}`);
   // a kit model's body is as tall as its head (names over it), its kit carried on the model
   assert.equal(by['A:cg'].models[0].kit.id, 'custodian_guard');
   assert.ok(Math.abs(by['A:cg'].models[0].body.h - by['A:cg'].models[0].kit.h) < 1e-9);
@@ -167,8 +184,18 @@ test('kit models: face the nearest enemy unit; a long base keeps its line; the k
   assert.equal(S.sceneSpec({ ...d, steps: [{ name: 'Deploy', units: [cg, vp2, boyz, far] }] }).units.find(u => u.key === 'A:vp').models[0].face, 180, 'turned end for end');
   // no enemy on the board: towards the enemy's deployment zone, else the middle of the board
   const zones = [{ poly: [[0, 0], [44, 0], [44, 12], [0, 12]], color: '#1f5fa8' }, { poly: [[0, 48], [44, 48], [44, 60], [0, 60]], color: '#c8501e' }];
-  assert.ok(Math.abs(S.faceOf(by['A:cg'], [], zones, s.board) - Math.atan2(54 - 10, 22 - 10.85) * 180 / Math.PI) < 1e-9);
-  assert.ok(Math.abs(S.faceOf(by['A:cg'], [], [], s.board) - Math.atan2(30 - 10, 22 - 10.85) * 180 / Math.PI) < 1e-9);
+  const at = { x: 10.85, y: 10, side: 'A', color: '#1f5fa8' };
+  assert.ok(Math.abs(S.faceOf(at, [], zones, s.board) - Math.atan2(54 - 10, 22 - 10.85) * 180 / Math.PI) < 1e-9);
+  assert.ok(Math.abs(S.faceOf(at, [], [], s.board) - Math.atan2(30 - 10, 22 - 10.85) * 180 / Math.PI) < 1e-9);
+  // five Custodian Guard round an Ork Warboss (a Boyz mob 18" away): each faces the Warboss, from its own side
+  const wb = { x: 20, y: 30 }, ring = [0, 72, 144, 216, 288].map(a => ({ x: wb.x + 1.4 * Math.cos(a * Math.PI / 180), y: wb.y + 1.4 * Math.sin(a * Math.PI / 180), fp: r40, rot: 0, label: 'Custodian Guard' }));
+  const s3 = S.sceneSpec({ ...d, steps: [{ name: 'Fight', units: [unit('A', 'A:ring', 'Custodian Guard', ['INFANTRY'], ring), unit('B', 'B:wb', 'Warboss', ['INFANTRY', 'CHARACTER'], [{ ...wb, fp: round(40), rot: 0, label: 'Warboss' }]), unit('B', 'B:boyz', 'Boyz', ['INFANTRY'], [{ x: 20, y: 48, fp: round(32), rot: 0, label: 'Boyz' }])] }] });
+  for (const m of s3.units[0].models) {
+    const want = Math.atan2(wb.y - m.y, wb.x - m.x) * 180 / Math.PI;
+    assert.ok(Math.abs(((m.face - want) % 360 + 540) % 360 - 180) < 1e-9, `ring model at ${m.x.toFixed(2)},${m.y.toFixed(2)}: face ${m.face}, the Warboss at ${want}`);
+  }
+  // an enemy model right on top of one gives no direction: the next nearest
+  assert.ok(Math.abs(S.faceOf({ x: 20, y: 30.2, side: 'A' }, [{ models: [{ x: 20, y: 30 }, { x: 30, y: 30.2 }] }], [], s.board)) < 1e-9);
   // the kit is wanted (loaded) only when a model of the plan, at any step, is in it
   assert.equal(S.usesKits(d), true);
   assert.equal(S.usesKits({ ...d, steps: [{ name: 'Deploy', units: [boyz] }, { name: 'Turn 1', units: [boyz, { ...cg }] }] }), true, 'a later step');

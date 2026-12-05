@@ -45,3 +45,14 @@ test('every module the app imports is part of the offline set', () => {
   assert.deepEqual(missing, [], 'add these to the SHELL list of sw.js');
   assert.ok(seen.size > 40, `followed ${seen.size} modules`);
 });
+
+// A model kit's GLB is loaded by a URL put together at run time (models3d.mjs), which the import scan above cannot
+// see: each kit's file must be in the offline set by name (its manifest is an import: covered above).
+test('every model kit (scene3d KITS) is part of the offline set', async () => {
+  const { KITS } = await import(new URL('calc/scene3d.mjs', pub).href);
+  assert.ok(KITS.length >= 1);
+  for (const kit of KITS) {
+    assert.ok(shell.includes(`./models/${kit.file}`), `add './models/${kit.file}' (the ${kit.id} kit) to the SHELL list of sw.js`);
+    assert.ok(existsSync(new URL(`calc/models/${kit.file}`, pub)), `public/calc/models/${kit.file} is missing`);
+  }
+});

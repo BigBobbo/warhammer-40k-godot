@@ -30,11 +30,15 @@ DIR/x.png] [--only id,id]` (`--only` builds just those models, to preview them: 
 
 - Units are inches. A model faces +X, its left is +Y, up is +Z; its origin is the top of its base, at the base's
   centre (the app draws the base itself). The GLB is +X forward, +Y up.
-- One node per model, named by its id; all of a kit's models share its materials. Two are recoloured by the app:
-  `cloak` (cloaks, tabards, robes) takes the army's colour, `plume` (crests, topknots) the unit's accent.
+- One node per model, named by its id; all of a kit's models share its materials. Three are recoloured by the app:
+  `cloak` (cloaks, tabards, robes) and `livery` (painted panels on vehicles, walkers and jetbikes: roofs, turrets,
+  saddles, tail fins) take the army's colour, so whose model is whose shows; `plume` (crests, topknots) the unit's
+  accent. Keep the metals' roughness at 0.35 or more: the app's reflection room mirrors its lights white off a
+  smoother flat roof.
 - `MODELS` in the kit script maps each model id to its datasheet names (the 11th edition codex names too), the base
-  it was built on (mm; `(long, short)` for an oval; `None` for a hull, which the app fits to its footprint) and its
-  kind. `scene3d.kitOf()` sizes a model from the base it is placed on.
+  it was built on (mm; `(long, short)` for an oval; `None` for a hull: build it at the real vehicle's size, the app
+  draws it at that size on the board's rough vehicle footprint and fits it to a hull size the player measured) and
+  its kind. `scene3d.kitOf()` sizes a model from the base it is placed on.
 
 ## A kit for another army
 

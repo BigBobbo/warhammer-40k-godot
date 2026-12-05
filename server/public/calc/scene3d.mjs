@@ -6,7 +6,7 @@
 //
 // Units stand on their real bases. A datasheet that has a model in a model kit (models/<kit>-kit.mjs: the Adeptus
 // Custodes, built in Blender; models3d.mjs loads them) gets that miniature, sized to its base and turned to face the
-// enemy. Every other model is a stand-in shape picked from the unit's keywords and its base (trooper, rider,
+// nearest enemy model. Every other model is a stand-in shape picked from the unit's keywords and its base (trooper, rider,
 // monster, walker, vehicle hull), sized from the base so a Gretchin is short and a Knight is tall; it is also what a
 // kit model shows until its kit is loaded. Terrain: an area is a low plate (with some rubble on a dense one), a
 // feature (a ruin wall) stands at the height the layout gives it.
@@ -73,40 +73,58 @@ export function usesKits(d) {
 /**
  * The kit model for a model of datasheet `label` on footprint `fp`, or null when no kit has one:
  * { kit, id, scale: [sx, sy, sz] (scene x, y up, z), h (the top of its head over the base: names and markers go
- * above it), top (its highest point: a spear tip, a banner) }. Sized by the footprint against the base the model was
- * built on (within 0.8-1.25x); a hull (built without a base) is fitted to the footprint, length along x.
+ * above it), top (its highest point: a spear tip, a banner), back (its rearmost point, x: a character's banner pole
+ * stands behind it), dx (how far to shift it along x so it sits in the middle of its footprint), hull, foot }.
+ * Sized by the footprint against the base the model was built on (within 0.8-1.25x). A hull (built without a base)
+ * is fitted to a footprint that was measured (length along x); on the rough one the board gives any vehicle it has
+ * no size for (5.2 x 3.2") it keeps the size it was built at, so a Land Raider stays bigger than a Rhino, and `foot`
+ * is then its own outline ({ hw, hh }: sceneSpec draws its hull band and halo to that).
  */
 export function kitOf(label, fp) {
   const hit = label ? KIT_OF.get(kitKey(label)) : null;
   const mm = hit?.kit.models[hit.id];
   if (!mm) return null;
   const { hx, hy } = halfOf(fp);
+  const len = Math.max(0.1, mm.max[0] - mm.min[0]), wid = Math.max(0.1, mm.max[1] - mm.min[1]), hull = mm.base == null;
   let sx, sz;
-  if (mm.base == null) {
-    sx = (hx * 2) / Math.max(0.1, mm.max[0] - mm.min[0]); sz = (hy * 2) / Math.max(0.1, mm.max[1] - mm.min[1]);
+  if (hull) {
+    if (fp?.approx) sx = sz = 1;
+    else { sx = (hx * 2) / len; sz = (hy * 2) / wid; }
   } else {
     const [bl, bw] = Array.isArray(mm.base) ? mm.base : [mm.base, mm.base];
     sx = clamp(hx / (bl / 25.4 / 2), 0.8, 1.25); sz = clamp(hy / (bw / 25.4 / 2), 0.8, 1.25);
   }
   const sy = (sx + sz) / 2;
-  return { kit: hit.kit.id, id: hit.id, scale: [sx, sy, sz], h: mm.head[2] * sy, top: mm.h * sy };
+  // (a hull's outline is centred on its footprint; a model on a base keeps its feet where it was built: the middle)
+  const dx = hull ? -((mm.max[0] + mm.min[0]) / 2) * sx : 0;
+  return {
+    kit: hit.kit.id, id: hit.id, scale: [sx, sy, sz], h: mm.head[2] * sy, top: mm.h * sy, back: mm.min[0] * sx + dx, dx,
+    hull, foot: hull && fp?.approx ? { hw: (len * sx) / 2, hh: (wid * sz) / 2 } : null,
+  };
 }
 
 /**
- * Which way a unit's kit models face (degrees, the 2D board's: 0 = +x, 90 = +y, y down): towards the nearest enemy
- * unit of the step, else the enemy's deployment zone, else the middle of the board. A model on a long base (a bike,
- * a tank) keeps the line its base was turned to and faces whichever end of it is towards the enemy.
+ * Which way a kit model at `at` ({ x, y, side, color }: where it stands, its army) faces (degrees, the 2D board's:
+ * 0 = +x, 90 = +y, y down): towards the nearest enemy model of the step, each model on its own (a unit round an enemy
+ * faces it from every side), else the enemy's deployment zone, else the middle of the board. A model on a long base
+ * (a bike, a tank) keeps the line its base was turned to and faces whichever end of it is towards that (sceneSpec).
  */
-export function faceOf(u, enemies, zones, board) {
+export function faceOf(at, enemies, zones, board) {
   let t = null, best = Infinity;
-  for (const e of enemies) { const d = Math.hypot(e.cx - u.cx, e.cy - u.cy); if (d < best) { best = d; t = [e.cx, e.cy]; } }
+  for (const e of enemies) {
+    for (const m of e.models ?? []) {
+      // (an enemy right on top of it gives no direction: the next nearest)
+      const d = Math.hypot(m.x - at.x, m.y - at.y);
+      if (d >= 0.5 && d < best) { best = d; t = [m.x, m.y]; }
+    }
+  }
   if (!t) {
-    const z = zones.find(zz => zz.color && zz.color !== u.color);
+    const z = zones.find(zz => zz.color && zz.color !== at.color);
     if (z?.poly?.length) t = [z.poly.reduce((a, p) => a + p[0], 0) / z.poly.length, z.poly.reduce((a, p) => a + p[1], 0) / z.poly.length];
   }
-  if (!t || Math.hypot(t[0] - u.cx, t[1] - u.cy) < 0.5) t = [board.w / 2, board.h / 2];
-  if (Math.hypot(t[0] - u.cx, t[1] - u.cy) < 0.5) t = [u.cx, u.cy + (u.side === 'B' ? -1 : 1)];
-  return Math.atan2(t[1] - u.cy, t[0] - u.cx) * 180 / Math.PI;
+  if (!t || Math.hypot(t[0] - at.x, t[1] - at.y) < 0.5) t = [board.w / 2, board.h / 2];
+  if (Math.hypot(t[0] - at.x, t[1] - at.y) < 0.5) t = [at.x, at.y + (at.side === 'B' ? -1 : 1)];
+  return Math.atan2(t[1] - at.y, t[0] - at.x) * 180 / Math.PI;
 }
 const longBase = (fp) => fp?.shape === 'rect' || (fp?.shape === 'oval' && fp.rx > fp.ry * 1.05);
 
@@ -168,18 +186,21 @@ export function sceneSpec(d, step = d?.cur ?? 0) {
       const sergeant = !character && m.sgt ? String(m.sgt) : null;
       // a kit model's body is as tall as its head (names and markers go over it); a stand-in character's a little taller
       const body = kit ? { ...stand, h: kit.h } : character ? { ...stand, h: stand.h * 1.12 } : stand;
-      return { x: m.x, y: m.y, rot: m.rot ?? 0, fp: m.fp, label: sergeant ?? m.label ?? null, character, sergeant, body, kit };
+      // a kit hull on the board's rough footprint: its band (and halo) round its own outline, the size it was built at
+      const fp = kit?.foot ? { shape: 'rect', hw: kit.foot.hw, hh: kit.foot.hh, approx: true } : m.fp;
+      return { x: m.x, y: m.y, rot: m.rot ?? 0, fp, label: sergeant ?? m.label ?? null, character, sergeant, body, kit };
     });
     const cx = models.reduce((a, m) => a + m.x, 0) / Math.max(1, models.length), cy = models.reduce((a, m) => a + m.y, 0) / Math.max(1, models.length);
     const top = Math.max(0, ...models.map(m => m.body.h)) + BASE_H;
     return { key: u.key ?? null, name: u.name, side: u.side, color: u.color, accent: accentOf(u), attached, characters: models.filter(m => m.character).length, sergeants: models.filter(m => m.sergeant).length, kitModels: models.filter(m => m.kit).length, cx, cy, top, models };
   });
-  // kit models face the enemy (a stand-in keeps its turn: most are round)
+  // kit models face the enemy, each from where it stands (a stand-in keeps its turn: most are round)
   for (const u of units) {
     if (!u.kitModels) continue;
-    const f = faceOf(u, units.filter(e => e.side !== u.side), d?.zones ?? [], { w: d?.w ?? 44, h: d?.h ?? 60 });
+    const enemies = units.filter(e => e.side !== u.side), board = { w: d?.w ?? 44, h: d?.h ?? 60 };
     for (const m of u.models) {
       if (!m.kit) continue;
+      const f = faceOf({ x: m.x, y: m.y, side: u.side, color: u.color }, enemies, d?.zones ?? [], board);
       const flip = longBase(m.fp) && Math.cos((f - m.rot) * Math.PI / 180) < 0;
       m.face = longBase(m.fp) ? (flip ? m.rot + 180 : m.rot) : f;
     }

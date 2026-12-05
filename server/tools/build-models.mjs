@@ -23,7 +23,8 @@ const previewDir = pi > 0 ? process.argv[pi + 1] : null;
 mkdirSync(out, { recursive: true });
 const raw = mkdtempSync(join(tmpdir(), 'calc-models-'));
 for (const kit of KITS) {
-  const a = ['-b', '--factory-startup', '--python', join(here, 'blender', `${kit}_kit.py`), '--', '--out', raw];
+  // (--python-exit-code: a kit script that fails stops the build here, not later at a missing GLB)
+  const a = ['-b', '--factory-startup', '--python-exit-code', '1', '--python', join(here, 'blender', `${kit}_kit.py`), '--', '--out', raw];
   if (previewDir) { mkdirSync(previewDir, { recursive: true }); a.push('--preview', join(previewDir, `${kit}.png`)); }
   execFileSync(blender, a, { stdio: 'inherit' });
 }

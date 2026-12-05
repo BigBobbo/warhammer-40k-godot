@@ -222,7 +222,7 @@ function modelMesh(m, color, accent) {
   let headTop = B + H, head = null;     // head: { x, y, r } (for a sergeant's crest)
   const mini = m.kit ? kitModel(m.kit.id, { cloak: color, plume: sg ? crestOf(accent) : accent }) : null;
   if (mini) {
-    mini.scale.set(...m.kit.scale); mini.position.y = fp.shape === 'rect' ? B * 0.6 : B;
+    mini.scale.set(...m.kit.scale); mini.position.set(m.kit.dx ?? 0, fp.shape === 'rect' ? B * 0.6 : B, 0);
     grp.add(mini);
   } else switch (body.kind) {
     case 'hull': {
@@ -264,9 +264,11 @@ function modelMesh(m, color, accent) {
     headTop = Math.max(headTop, head.y + cr * 1.45);
   }
   if (ch && body.kind !== 'hull') {
-    // a banner: a gold pole behind the model, a pennant in the unit's accent
-    const poleH = Math.max(H * 0.75, 1.0), px = -r * 0.55, top = headTop + poleH * 0.35;
-    grp.add(part(g.disc, mat(COL.gold), 0.045, top - B, 0.045, px, B + (top - B) / 2, 0));
+    // a banner: a gold pole behind the model, a pennant in the unit's accent (behind a miniature's back end: a jetbike
+    // reaches far back on its base)
+    const poleH = Math.max(H * 0.75, 1.0), px = mini ? Math.min(-r * 0.55, m.kit.back - 0.08) : -r * 0.55, top = headTop + poleH * 0.35;
+    const pole = part(g.disc, mat(COL.gold), 0.045, top - B, 0.045, px, B + (top - B) / 2, 0);
+    pole.userData.pole = true; grp.add(pole);
     grp.add(part(g.box, mat(accent), 0.04, Math.max(0.35, H * 0.22), Math.max(0.45, r * 0.7), px, top - Math.max(0.35, H * 0.22) / 2, Math.max(0.45, r * 0.7) / 2));
     headTop = top;
   }
@@ -340,8 +342,10 @@ export { NEAR_LABEL };
 const HALO = '#fff7c2';
 const dimCache = new Map();
 function dimOf(m) {
-  if (!dimCache.has(m.uuid)) { const d = m.clone(); d.transparent = true; d.opacity = 0.22; d.depthWrite = false; dimCache.set(m.uuid, d); }
-  return dimCache.get(m.uuid);
+  // (by its reflections too: a kit material's are made again after a lost WebGL context, the faded copy with them)
+  const k = `${m.uuid}|${m.envMap?.uuid ?? ''}`;
+  if (!dimCache.has(k)) { const d = m.clone(); d.transparent = true; d.opacity = 0.22; d.depthWrite = false; dimCache.set(k, d); }
+  return dimCache.get(k);
 }
 /** Mark `key`'s unit (null: none). Returns the halo meshes, to pulse. */
 function highlight(group, haloGroup, spec, key) {
@@ -384,6 +388,14 @@ export function disposeShared() {
  */
 export function withKits(d, renderer, redraw, isOpen = () => true) {
   if (!usesKits(d)) { log('models: no datasheet of this plan is in a model kit, stand-in shapes only'); return; }
+  // a lost and restored WebGL context (a phone taking the GPU back, a GPU reset) takes the reflections with it (they
+  // live on the GPU only): made again, or the miniatures' metal draws black. (Three.js has restored its own state by
+  // then: its listener was added first.)
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    if (!kitReady() || !isOpen()) return;
+    kitEnv(renderer, true); redraw();
+    log('models: the WebGL context was restored, the reflections are made again');
+  });
   if (kitReady()) { kitEnv(renderer); return; }
   loadKits().then((ok) => {
     if (!ok || !isOpen()) return;
@@ -506,18 +518,21 @@ export function start3d(d) {
 
   // ---- tap to pick out a unit: a short tap without a drag (a drag turns the camera)
   const ray = new Raycaster(), ndc = new Vector2();
-  const keyAt = (clientX, clientY) => {
+  /** What is under a point of the screen: { key (its unit, or null), what: 'name' | 'miniature' | 'model' | 'nothing' }. */
+  const pickAt = (clientX, clientY) => {
     const r = canvas.getBoundingClientRect();
     ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     // names first (drawn over everything), then the nearest model; terrain in front of a model hides it
     const labelsHit = ray.intersectObjects(unitsGroup.children.filter(o => o.isSprite && o.visible), false);
-    if (labelsHit.length) return labelsHit[0].object.userData.unitKey;
+    if (labelsHit.length) return { key: labelsHit[0].object.userData.unitKey, what: 'name' };
     const hit = ray.intersectObjects(scene.children.filter(o => o !== haloGroup), true).find(h => h.object.isMesh && h.object.material?.visible !== false);
-    let o = hit?.object;
-    while (o && o.userData.unitKey === undefined && o.parent) o = o.parent;
-    return o?.userData.unitKey ?? null;
+    let o = hit?.object, mini = false;
+    while (o && o.userData.unitKey === undefined && o.parent) { if (o.userData.kit) mini = true; o = o.parent; }
+    const key = o?.userData.unitKey ?? null;
+    return { key, what: key == null ? 'nothing' : mini ? 'miniature' : 'model' };
   };
+  const keyAt = (clientX, clientY) => pickAt(clientX, clientY).key;
   const downs = new Map();
   const onDown = (e) => { downs.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), multi: downs.size > 0 }); if (downs.size > 1) for (const d of downs.values()) d.multi = true; };
   const onUp = (e) => {
@@ -559,14 +574,14 @@ export function start3d(d) {
   open = { host, renderer, controls, ro, onKey, scene };
   // for tests and debugging: what is on screen
   globalThis.__v3d = {
-    get state() { return { ...state, kit: kitStatus(), step: spec.step, steps: spec.steps, units: spec.units.map(u => ({ key: u.key, name: u.name, side: u.side, cx: u.cx, cy: u.cy, accent: u.accent, characters: u.characters, characterNames: u.models.filter(m => m.character).map(m => m.label), sergeants: u.sergeants, sergeantNames: u.models.filter(m => m.sergeant).map(m => m.sergeant), sergeantAt: u.models.filter(m => m.sergeant).map(m => [m.x, m.y]), models: u.models.length, kinds: [...new Set(u.models.map(m => m.body.kind))], kits: [...new Set(u.models.filter(m => m.kit).map(m => m.kit.id))], face: u.models.find(m => m.kit)?.face ?? null })), walls: spec.terrain.walls.length, plates: spec.terrain.plates.length, objectives: spec.objectives.length, meshes: countMeshes(scene) }; },
-    camera, controls,
-    /** Where on screen (client px) a unit's model nearest its centre is, to tap it in a test. */
-    screenOf(key) {
+    get state() { return { ...state, kit: kitStatus(), step: spec.step, steps: spec.steps, units: spec.units.map(u => ({ key: u.key, name: u.name, side: u.side, cx: u.cx, cy: u.cy, accent: u.accent, characters: u.characters, characterNames: u.models.filter(m => m.character).map(m => m.label), sergeants: u.sergeants, sergeantNames: u.models.filter(m => m.sergeant).map(m => m.sergeant), sergeantAt: u.models.filter(m => m.sergeant).map(m => [m.x, m.y]), models: u.models.length, kinds: [...new Set(u.models.map(m => m.body.kind))], kits: [...new Set(u.models.filter(m => m.kit).map(m => m.kit.id))], face: u.models.find(m => m.kit)?.face ?? null, at: u.models.map(m => [m.x, m.y]), minis: drawnMinis(unitsGroup, u.key) })), walls: spec.terrain.walls.length, plates: spec.terrain.plates.length, objectives: spec.objectives.length, meshes: countMeshes(scene) }; },
+    camera, controls, pickAt,
+    /** Where on screen (client px) a unit's model nearest its centre is, to tap it in a test (at `k` of its height). */
+    screenOf(key, k = 0.5) {
       const u = spec.units.find(x => x.key === key);
       if (!u) return null;
       const m = u.models.reduce((a, b) => (Math.hypot(b.x - u.cx, b.y - u.cy) < Math.hypot(a.x - u.cx, a.y - u.cy) ? b : a));
-      const v = new Vector3(m.x, BASE_H + m.body.h * 0.5, m.y).project(camera), r = canvas.getBoundingClientRect();
+      const v = new Vector3(m.x, BASE_H + m.body.h * k, m.y).project(camera), r = canvas.getBoundingClientRect();
       return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
     },
   };
@@ -574,6 +589,37 @@ export function start3d(d) {
   return globalThis.__v3d;
 }
 function countMeshes(scene) { let n = 0; scene.traverse(o => { if (o.isMesh) n++; }); return n; }
+/**
+ * The miniatures of unit `key` as drawn (for tests): where each stands, the way its front (+x of the kit's mesh data)
+ * points on the board (read from a drawn mesh's world matrix; degrees, the 2D board's: 0 = +x, 90 = +y), its drawn
+ * size in its own frame ({ back, front, side, top }: inches from where it stands, x forward, up from the table) and,
+ * for a character, where its banner pole stands (x, its own frame).
+ */
+const _c = new Vector3();
+function drawnMinis(group, key) {
+  const out = [];
+  for (const o of group.children) {
+    if (o.userData.unitKey !== key || !o.userData.kit) continue;
+    const meshes = [];
+    o.children.find(c => c.userData.kit)?.traverse((n) => { if (n.isMesh) meshes.push(n); });
+    if (!meshes.length) continue;
+    o.updateWorldMatrix(true, true);
+    const e = meshes[0].matrixWorld.elements, h = Math.atan2(e[2], e[0]), ch = Math.cos(h), sh = Math.sin(h);
+    const b = { back: Infinity, front: -Infinity, side: 0, top: 0 };
+    for (const n of meshes) {
+      if (!n.geometry.boundingBox) n.geometry.computeBoundingBox();
+      const { min, max } = n.geometry.boundingBox;
+      for (let i = 0; i < 8; i++) {
+        _c.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(n.matrixWorld);
+        const dx = _c.x - o.position.x, dz = _c.z - o.position.z, f = dx * ch + dz * sh, sd = -dx * sh + dz * ch;
+        b.back = Math.min(b.back, f); b.front = Math.max(b.front, f); b.side = Math.max(b.side, Math.abs(sd)); b.top = Math.max(b.top, _c.y);
+      }
+    }
+    const pole = o.children.find(c => c.userData.pole);
+    out.push({ x: o.position.x, y: o.position.z, kit: o.userData.kit, drawn: h * 180 / Math.PI, size: b, pole: pole ? pole.position.x : null });
+  }
+  return out;
+}
 
 export function close3d() {
   if (!open) return;

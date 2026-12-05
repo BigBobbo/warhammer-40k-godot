@@ -23,16 +23,18 @@ sys.dont_write_bytecode = True   # (no __pycache__ next to the scripts in the re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kitlib import Model, make_materials, xf, leaf, D  # noqa: E402
 
-KIT_VERSION = 1
+KIT_VERSION = 2
 MM = 1 / 25.4
 
-# name -> (sRGB colour, metallic, roughness[, emission]). The app recolours two: cloak (the army's colour) and plume
-# (the unit's accent).
+# name -> (sRGB colour, metallic, roughness[, emission]). The app recolours three: cloak (cloth) and livery (painted
+# panels on vehicles, walkers and jetbikes) take the army's colour, so whose tank is whose shows; plume the unit's
+# accent. (The metals are not mirror-smooth: a flat roof would mirror the app's reflection room's lights white.)
 MATS = {
-    'gold': ('#d9a441', 1.0, 0.3),
-    'bronze': ('#8c5a22', 1.0, 0.38),
+    'gold': ('#d9a441', 1.0, 0.4),
+    'bronze': ('#8c5a22', 1.0, 0.44),
     'dark': ('#24262b', 0.35, 0.55),
-    'steel': ('#9aa3ad', 1.0, 0.3),
+    'steel': ('#9aa3ad', 1.0, 0.36),
+    'livery': ('#8e1b17', 0.25, 0.5),
     'blade': ('#bcd7f0', 0.7, 0.2, 0.25),
     'glow': ('#76f3ff', 0.0, 0.4, 3.0),
     'cloak': ('#8e1b17', 0.0, 0.82),
@@ -532,7 +534,7 @@ def jetbike(m, weapon='lance', captain=False, heavy=False):
     # the hull: a long tapered body, a raised seat, engines behind
     m.tube([(1.38, 0, 0.62), (1.05, 0, 0.68), (0.45, 0, 0.72), (-0.25, 0, 0.74), (-0.9, 0, 0.78), (-1.15, 0, 0.8)],
            (0.03, 0.13, 0.2, 0.24, 0.24, 0.18), mat='gold', sides=8, squash=1.35)
-    m.box((0.5, 0.3, 0.12), at=(-0.15, 0, zs - 0.1), mat='dark', bevel=0.04)                     # saddle
+    m.box((0.5, 0.3, 0.12), at=(-0.15, 0, zs - 0.1), mat='livery', bevel=0.04)                   # saddle
     for s in (1, -1):
         m.tube([(-0.2, s * 0.26, 0.8), (-0.7, s * 0.3, 0.82), (-1.28, s * 0.3, 0.84)], (0.12, 0.14, 0.13), mat='gold', sides=8)
         m.cyl(0.1, 0.11, 0.06, at=(-1.32, s * 0.3, 0.84), rot=(0, 90, 0), mat='dark', sides=8)
@@ -540,7 +542,7 @@ def jetbike(m, weapon='lance', captain=False, heavy=False):
         m.slab([(0.0, 0.0), (0.5, -0.05), (0.85, -0.18), (0.4, -0.2), (0.0, -0.12)], 0.025, at=(0.35, s * 0.2, 0.68),
                rot=(s * 15, 0, 0), mat='gold')                                                     # side vanes
         m.slab([(0.0, 0.0), (-0.4, 0.3), (-0.6, 0.28), (-0.45, 0.0)], 0.025, at=(-0.75, s * 0.32, 0.95), rot=(-s * 20, 0, 0),
-               mat='gold')                                                                          # tail fins
+               mat='livery')                                                                        # tail fins
         m.box((0.16, 0.06, 0.04), at=(0.42, s * 0.22, zs - 0.42), mat='dark', bevel=0.01)          # footrests
     m.slab(eagle(0.32), 0.03, at=(1.15, 0, 0.75), rot=(0, -30, 90), mat='bronze')                 # prow
     if heavy:      # a heavy bolt cannon under the nose
@@ -608,7 +610,10 @@ def walker(m, k=1.0, right='fist', left='gun', wide=1.0, crest=True):
     m.box((0.24 * k, 0.5 * k, 0.62 * k), at=P(0.4, 0, 1.75), rot=(0, -6, 0), mat='gold', bevel=0.08 * k, taper=(1.0, 1.15))
     m.slab(eagle(0.34 * k), 0.03 * k, at=P(0.53, 0, 1.92), rot=(0, -6, 90), mat='bronze')
     m.box((0.05 * k, 0.24 * k, 0.24 * k), at=P(0.53, 0, 1.62), rot=(0, -6, 0), mat='dark', bevel=0.02 * k)
-    m.box((0.4 * k, 0.6 * k * wide, 0.5 * k), at=P(-0.4, 0, 1.9), mat='gold', bevel=0.08 * k)        # power plant
+    m.box((0.4 * k, 0.6 * k * wide, 0.5 * k), at=P(-0.4, 0, 1.9), mat='livery', bevel=0.08 * k)      # power plant
+    # a tabard hanging at the front, under the sarcophagus
+    m.sheet(lambda u, v: (k * (0.36 + 0.07 * v + 0.012 * math.sin(u * math.pi * 3)), k * wide * (u - 0.5) * 0.3 * (1 + 0.25 * v),
+                          k * (1.18 - v * 0.62)), 4, 5, 0.022 * k, mat='cloak')
     for s in (1, -1):
         m.cyl(0.06 * k, 0.07 * k, 0.3 * k, at=P(-0.55, s * 0.18, 2.25), mat='dark', sides=8)
     # the head, low between the shoulders, with a plume
@@ -690,7 +695,7 @@ def grav_hull(m, profile, width, side_profile=None, plates=((0.9, 0.0),), z_plat
         for s in (1, -1):
             m.slab(side_profile, 0.16, at=(0, s * (width / 2 + 0.06), 0), mat='gold', bevel=0.04)
             xs = [p[0] for p in side_profile]
-            m.box((max(xs) - min(xs) - 0.4, 0.04, 0.06), at=((max(xs) + min(xs)) / 2, s * (width / 2 + 0.15), z_plates + 0.32), mat='bronze')
+            m.box((max(xs) - min(xs) - 0.4, 0.04, 0.12), at=((max(xs) + min(xs)) / 2, s * (width / 2 + 0.15), z_plates + 0.32), mat='livery')
     for (x, y) in plates:
         m.cyl(width * 0.32, width * 0.36, 0.1, at=(x, y, z_plates), mat='dark', sides=12, scale=(1.3, 1.0))
         m.cyl(width * 0.22, width * 0.22, 0.02, at=(x, y, z_plates - 0.05), mat='glow', sides=12, scale=(1.3, 1.0))
@@ -702,7 +707,7 @@ def m_caladius(m):
               side_profile=[(-2.7, 0.95), (2.0, 0.95), (2.55, 1.2), (1.9, 1.5), (-2.5, 1.55)],
               plates=((1.1, 0), (-1.5, 0)), z_plates=0.92)
     m.box((1.5, 1.15, 0.42), at=(-0.35, 0, 2.1), mat='gold', bevel=0.1, taper=(0.85, 0.85))          # turret
-    m.box((0.5, 0.5, 0.2), at=(-0.65, 0, 2.38), mat='dark', bevel=0.05)
+    m.box((0.5, 0.5, 0.2), at=(-0.65, 0, 2.38), mat='livery', bevel=0.05)
     for o in (-0.2, 0.2):
         m.cyl(0.075, 0.075, 2.5, at=(1.2, o, 2.12), rot=(0, 90, 0), mat='dark', sides=8)
         m.cyl(0.1, 0.1, 0.18, at=(2.4, o, 2.12), rot=(0, 90, 0), mat='gold', sides=8)
@@ -719,7 +724,7 @@ def m_coronus(m):
         m.box((0.9, 0.45, 0.4), at=(0.6, s * 1.62, 1.55), mat='gold', bevel=0.08)
         for o in (-0.09, 0.09):
             m.cyl(0.06, 0.06, 0.8, at=(1.35, s * 1.62 + o, 1.58), rot=(0, 90, 0), mat='dark', sides=8)
-    m.box((0.9, 0.8, 0.3), at=(-0.6, 0, 2.5), mat='gold', bevel=0.08, taper=(0.85, 0.85))
+    m.box((0.9, 0.8, 0.3), at=(-0.6, 0, 2.5), mat='livery', bevel=0.08, taper=(0.85, 0.85))
     for o in (-0.1, 0.1):
         m.cyl(0.05, 0.05, 1.1, at=(0.3, o, 2.52), rot=(0, 90, 0), mat='dark', sides=6)
     m.box((0.06, 1.4, 0.7), at=(-3.02, 0, 1.6), mat='dark', bevel=0.02)                                 # rear hatch
@@ -732,7 +737,7 @@ def m_pallas(m):
     grav_hull(m, [(-1.75, 0.72), (1.45, 0.72), (1.9, 0.92), (1.35, 1.22), (-1.2, 1.35), (-1.75, 1.15)], 1.45,
               side_profile=[(-1.6, 0.7), (1.3, 0.7), (1.65, 0.9), (1.2, 1.1), (-1.5, 1.15)],
               plates=((0.6, 0), (-0.9, 0)), z_plates=0.66)
-    m.box((0.7, 0.6, 0.26), at=(-0.25, 0, 1.48), mat='gold', bevel=0.06, taper=(0.85, 0.85))
+    m.box((0.7, 0.6, 0.26), at=(-0.25, 0, 1.48), mat='livery', bevel=0.06, taper=(0.85, 0.85))
     for o in (-0.1, 0.1):
         m.cyl(0.045, 0.045, 1.3, at=(0.6, o, 1.5), rot=(0, 90, 0), mat='dark', sides=6)
     m.slab(eagle(0.4), 0.03, at=(1.6, 0, 1.0), rot=(0, -38, 90), mat='bronze')
@@ -756,7 +761,7 @@ def aircraft(m, k=1.0, gunship=True):
         m.tube([(0.6, s * 1.15, z + 0.2), (-0.3, s * 1.2, z + 0.25), (-2.3, s * 1.2, z + 0.3)], (0.25, 0.36, 0.32), mat='gold', sides=10)
         m.cyl(0.3, 0.32, 0.1, at=(-2.36, s * 1.2, z + 0.3), rot=(0, 90, 0), mat='dark', sides=10)
         m.cyl(0.24, 0.24, 0.02, at=(-2.42, s * 1.2, z + 0.3), rot=(0, 90, 0), mat='glow', sides=10)
-        m.slab([(0, 0), (-0.9, 1.1), (-1.3, 1.1), (-0.9, 0)], 0.08, at=(-2.4, s * 0.55, z + 0.55), rot=(-s * 25, 0, 0), mat='gold')
+        m.slab([(0, 0), (-0.9, 1.1), (-1.3, 1.1), (-0.9, 0)], 0.08, at=(-2.4, s * 0.55, z + 0.55), rot=(-s * 25, 0, 0), mat='livery')
         m.cyl(0.05, 0.05, 0.7, at=(-0.2, s * (span - 0.3), z + 0.1), rot=(0, 90, 0), mat='dark', sides=6)   # wing guns
     if gunship:
         m.box((1.0, 0.7, 0.5), at=(2.6, 0, z - 0.4), mat='dark', bevel=0.08)
@@ -795,7 +800,7 @@ def m_land_raider(m):
     L, W = 7.0, 3.4
     tracks(m, L, W, 2.35, y=1.35, w=0.7)
     m.slab([(-3.2, 0.5), (2.9, 0.5), (3.4, 1.05), (2.6, 2.1), (-2.8, 2.3), (-3.2, 2.0)], 2.0, mat='gold', bevel=0.1)   # hull
-    m.box((3.0, 1.6, 0.35), at=(-0.6, 0, 2.45), mat='gold', bevel=0.08)
+    m.box((3.0, 1.6, 0.35), at=(-0.6, 0, 2.45), mat='livery', bevel=0.08)
     m.box((0.6, 0.6, 0.3), at=(0.6, 0, 2.75), mat='dark', bevel=0.06)                                 # top gun
     for o in (-0.1, 0.1):
         m.cyl(0.045, 0.045, 0.6, at=(1.1, o, 2.8), rot=(0, 90, 0), mat='dark', sides=6)
@@ -812,7 +817,7 @@ def m_rhino(m):
     L, W = 4.8, 2.9
     tracks(m, L, W, 1.4, y=1.05, w=0.55, rhomboid=False)
     m.slab([(-2.3, 0.35), (1.9, 0.35), (2.45, 1.0), (1.6, 1.95), (-2.2, 1.95), (-2.35, 1.75)], 1.6, mat='gold', bevel=0.08)
-    m.box((1.0, 0.8, 0.15), at=(-0.3, 0, 2.02), mat='dark', bevel=0.04)                                   # hatch
+    m.box((1.0, 0.8, 0.15), at=(-0.3, 0, 2.02), mat='livery', bevel=0.04)                                 # hatch
     m.box((0.3, 0.25, 0.2), at=(0.5, 0, 2.08), mat='dark', bevel=0.04)
     for o in (-0.05, 0.05):
         m.cyl(0.03, 0.03, 0.4, at=(0.8, o, 2.12), rot=(0, 90, 0), mat='dark', sides=6)

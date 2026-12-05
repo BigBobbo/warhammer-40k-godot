@@ -2,6 +2,20 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.174.1",
+      "date": "2026-12-05",
+      "summary": "Combat Calc 3D Board: fixes to the Adeptus Custodes miniatures",
+      "changes": [
+        "A Venerable Land Raider or an Anathema Psykana Rhino with no measured hull size stands at its real size, so the Land Raider is bigger and taller than the Rhino (both were squeezed to the same rough box)",
+        "Each miniature turns to the nearest enemy model from where it stands, so Custodians round an enemy all face it",
+        "The jetbike Shield-Captain's banner stands behind the jetbike instead of going through it",
+        "Vehicles, Dreadnoughts and jetbikes carry the army's colour too (roofs, turrets, tabards, saddles, tail fins), so two Custodes armies can be told apart",
+        "The gold no longer glares white on flat roofs",
+        "If the phone or tablet takes the graphics back (switching apps), the miniatures' gold stays lit instead of turning black",
+        "Tapping a miniature's body (not only its base) picks out its unit"
+      ]
+    },
+    {
       "version": "1.174.0",
       "date": "2026-12-04",
       "summary": "Combat Calc 3D Board: the Adeptus Custodes stand as miniatures",

@@ -7,7 +7,7 @@
 export const CUSTODES_KIT = {
  "id": "custodes",
  "file": "custodes.glb",
- "version": 1,
+ "version": 2,
  "byName": {
   "custodian guard sodality": "custodian_guard",
   "custodian guard": "custodian_guard",
@@ -568,7 +568,7 @@ export const CUSTODES_KIT = {
     0.965,
     2.645
    ],
-   "tris": 2754
+   "tris": 2830
   },
   "contemptor_achillus": {
    "kind": "walker",
@@ -589,7 +589,7 @@ export const CUSTODES_KIT = {
     0.965,
     2.645
    ],
-   "tris": 2638
+   "tris": 2714
   },
   "contemptor_galatus": {
    "kind": "walker",
@@ -610,7 +610,7 @@ export const CUSTODES_KIT = {
     1.333,
     2.82
    ],
-   "tris": 2934
+   "tris": 3010
   },
   "telemon": {
    "kind": "walker",
@@ -631,7 +631,7 @@ export const CUSTODES_KIT = {
     1.548,
     3.835
    ],
-   "tris": 2838
+   "tris": 2914
   },
   "caladius": {
    "kind": "vehicle",
