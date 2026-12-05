@@ -1,5 +1,6 @@
-// End-to-end test of Terrain Setup (/terrain/) through real taps, on a phone, a tablet in landscape, a desktop and a
-// phone held sideways.
+// End-to-end test of Terrain Setup (/terrain/) through real taps, on a phone, a tablet in landscape (then turned
+// upright), a desktop and a phone held sideways. The map is drawn upright on each, as the layout's page in the Event
+// Companion (portrait: 44" across, 60" down), as large as the screen allows.
 //
 // Boots relay-server.js and drives the player path: both Force Dispositions -> the pairing's missions -> Layout B ->
 // the map with every terrain area numbered; Measurements on (the labels of a sample piece are the numbers layout.mjs
@@ -8,14 +9,16 @@
 // objective); marking pieces placed (Mark as placed moves on to the next piece; kept after a reload; every area placed
 // says so); units; the keyboard (the focus kept on Next and on a new screen's heading, and back on AR after its
 // sheet); a deep link, a bad address (said so on the matchup), back / forward and the last set-up reopening; the
-// printed sheet (print media); AR on a browser without it (an in-page sheet, not an alert); live AR on a STAND-IN
+// printed sheet (print media: an A4 page held upright, the map as large as it allows; and the PDF the browser makes of
+// it); AR on a browser without it (an in-page sheet, not an alert); live AR on a STAND-IN
 // WebXR device (scripted hit-test points and cameras, as e2e-calc.mjs's 1.129): the three corner taps from a long edge
 // on a tablet and from a short edge on a phone, the layout drawn where the physical table puts it, the readouts in the
 // person's own words, the focus / Placed / layers / Turn 180° / Corners / End AR buttons and the app's state following
 // (the hidden 2D page drawn again only when AR ends), taps on the AR bars kept from the table; a phone held sideways;
 // offline (the service worker's cache) and a new version taking over (AR reloads into it first). No console or page
 // errors anywhere.
-// Screenshots go to $TERRAIN_SHOTS (default: server/tests/screenshots/) as terrain_*.png.
+// Screenshots go to $TERRAIN_SHOTS (default: server/tests/screenshots/) as terrain_*.png (the printed sheet also as
+// terrain_print_sheet.pdf).
 //
 // Run: cd server && npm run test:e2e:terrain                  (every section)
 //      node tests/e2e-terrain.mjs phone,print                  (some sections: phone tablet desktop deeplink print ar arlive
@@ -116,6 +119,16 @@ const labelFit = (page, notes = '#map-notes') => page.evaluate((notes) => {
   };
 }, notes);
 const screenOf = (page) => page.evaluate(() => document.getElementById('main').className.replace('screen screen-', ''));
+/**
+ * Where the set-up's map, panel, selected piece's card, list and toolbar are on the screen (CSS px, rounded); split:
+ * the card beside the list; mapColW: the map column's width when the map is beside the checklist ('' on one column).
+ */
+const setupGeo = (page) => page.evaluate(() => {
+  const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; };
+  const grid = document.querySelector('.setup-grid');
+  return { map: r('#map-svg'), panel: r('.panel'), card: r('#sel-card'), list: r('#pieces'), tb: r('.toolbar'), vw: innerWidth, vh: innerHeight,
+    split: grid.classList.contains('split'), mapColW: grid.style.getPropertyValue('--map-w') };
+});
 const samplePiece = (L) => L.footprints.find(f => !f.axisAligned && f.anchors.length === 2) ?? L.footprints[0];
 async function waitScreen(page, name) {
   await page.waitForFunction((n) => document.getElementById('main')?.classList.contains(`screen-${n}`), name, { timeout: 15000 });
@@ -352,28 +365,40 @@ try {
     const { ctx, page } = await newPage(browser, 'tablet', TABLET);
     const press = (sel) => page.tap(sel);
     const L = await pickLayout(page, { tag: 'tablet', a: 'take-and-hold', b: 'disruption', letter: 'B', press, shots: 'tablet' });
-    const geo = await page.evaluate(() => {
-      const m = document.getElementById('map-svg').getBoundingClientRect(), p = document.querySelector('.panel').getBoundingClientRect();
-      return { mapRight: m.right, mapBottom: m.bottom, mapW: m.width, panelLeft: p.left, vh: innerHeight, vw: innerWidth };
-    });
-    check('tablet: map and checklist side by side; the whole map on the screen', geo.panelLeft >= geo.mapRight - 1 && geo.mapBottom <= geo.vh && geo.mapW > 700, JSON.stringify(geo));
+    // the map is portrait, drawn upright as in the Event Companion (44" across, 60" down): on a landscape tablet it is
+    // as tall as the screen allows, beside the checklist, and the panel is wide enough for the selected piece's card
+    // beside the list (not on top of it)
+    const geo = await setupGeo(page);
+    check(`tablet: the map drawn upright (${geo.map.w} × ${geo.map.h} px) beside the checklist, the whole of it on the screen, as tall as the screen allows; the selected piece's card beside the list`,
+      geo.map.h > 1.25 * geo.map.w && geo.panel.l >= geo.map.r - 1 && geo.map.t >= geo.tb.b && geo.map.b <= geo.vh && geo.map.h >= 0.75 * geo.vh && geo.vh - geo.map.b <= 40
+      && geo.split && geo.mapColW !== '' && geo.list.l >= geo.card.r - 1 && geo.card.b <= geo.vh, JSON.stringify(geo));
     await shot(page, 'tablet_04_setup');
     // a tap on the map selects the piece and brings its row into view
     const far = L.footprints[L.footprints.length - 1];
     await page.locator(`#map-svg .tm-badge[data-no="${far.no}"]`).tap();
     await page.waitForFunction((no) => document.getElementById('sel-card')?.dataset.key === String(no), far.no);
-    // (the row must come out from under the selected piece's card, which stays at the top of the checklist)
-    const rowClear = (no) => { const r = document.getElementById(`row-f${no}`).getBoundingClientRect(), c = document.getElementById('sel-card').getBoundingClientRect(); return r.top >= c.bottom - 1 && r.bottom <= innerHeight; };
+    // (the row must come into view under the toolbar and clear of the selected piece's card: beside it on a panel this
+    // wide, on top of the checklist on a narrower one)
+    const rowClear = (no) => {
+      const r = document.getElementById(`row-f${no}`).getBoundingClientRect(), c = document.getElementById('sel-card').getBoundingClientRect();
+      return r.top >= document.querySelector('.toolbar').getBoundingClientRect().bottom - 1 && r.bottom <= innerHeight && (r.top >= c.bottom - 1 || r.left >= c.right - 1);
+    };
     await page.waitForFunction(rowClear, far.no, { timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(300); // (the smooth scroll settles)
-    const row = await page.evaluate((no) => { const r = document.getElementById(`row-f${no}`).getBoundingClientRect(), c = document.getElementById('sel-card').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), cardBottom: Math.round(c.bottom), vh: innerHeight }; }, far.no);
+    const row = await page.evaluate((no) => { const r = document.getElementById(`row-f${no}`).getBoundingClientRect(), c = document.getElementById('sel-card').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), cardBottom: Math.round(c.bottom), cardRight: Math.round(c.right), tb: Math.round(document.querySelector('.toolbar').getBoundingClientRect().bottom), vh: innerHeight }; }, far.no);
     const mapStays = await page.evaluate(() => { const r = document.getElementById('map-svg').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
-    check(`tablet: number ${far.no} tapped on the map: selected, its row scrolled into view below the selected piece's card, the map still in view`,
-      row.top >= row.cardBottom - 1 && row.bottom <= row.vh && mapStays && await page.locator(`#row-f${far.no}.sel`).count() === 1, JSON.stringify(row));
-    // the card at the top of the checklist leaves room for the list under it (a tablet's landscape screen: at least
-    // three rows, not one)
-    const room = await page.evaluate(() => { const c = document.getElementById('sel-card').getBoundingClientRect(), rows = [...document.querySelectorAll('#pieces li.piece')].map(e => e.getBoundingClientRect()); return { card: Math.round(c.height), under: Math.round(innerHeight - c.bottom), rowH: Math.round(Math.max(...rows.map(r => r.height))) }; });
-    check(`tablet: the selected piece's card (${room.card} px) leaves ${room.under} px for the checklist under it: three rows or more`, room.under >= 3 * room.rowH, JSON.stringify(room));
+    check(`tablet: number ${far.no} tapped on the map: selected, its row scrolled into view clear of the selected piece's card, the map still in view`,
+      row.top >= row.tb - 1 && row.bottom <= row.vh && (row.top >= row.cardBottom - 1 || row.left >= row.cardRight - 1) && mapStays && await page.locator(`#row-f${far.no}.sel`).count() === 1, JSON.stringify(row));
+    // the card beside the list leaves the list the column's whole height: many rows at once, not one, and the card
+    // itself whole on the screen
+    const room = await page.evaluate(() => {
+      const tb = document.querySelector('.toolbar').getBoundingClientRect().bottom, c = document.getElementById('sel-card').getBoundingClientRect();
+      const rows = [...document.querySelectorAll('#pieces li.piece')].map(e => e.getBoundingClientRect());
+      return { card: Math.round(c.height), cardTop: Math.round(c.top), cardBottom: Math.round(c.bottom), vh: innerHeight, tb: Math.round(tb),
+        shown: rows.filter(r => r.top >= tb - 1 && r.bottom <= innerHeight + 1 && (r.left >= c.right - 1 || r.top >= c.bottom - 1)).length };
+    });
+    check(`tablet: the selected piece's card (${room.card} px, whole on the screen) beside the list: ${room.shown} rows of the checklist in view with it (four or more)`,
+      room.shown >= 4 && room.cardTop >= room.tb - 1 && room.cardBottom <= room.vh, JSON.stringify(room));
     await shot(page, 'tablet_05_map_tap');
     // Measurements on: every piece; the sample piece's labels
     await press('#tb-measure');
@@ -385,15 +410,34 @@ try {
     check('tablet: the close-up carries the same numbers', JSON.stringify(await mapLabels(page, `f${f.no}`, '#closeup-svg')) === JSON.stringify(expectedLabels(f, 'in')));
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, 'tablet_06_measurements');
-    // zones and objectives off and on
+    // zones and objectives off and on (on a landscape screen the legend is the one beside the map, at the top of the
+    // selected piece's column)
+    const legendShown = () => page.evaluate(() => [...document.querySelectorAll('.legend')].filter(e => e.checkVisibility()).map(e => e.textContent));
+    const leg0 = await legendShown();
+    check('tablet: the legend shown is the one beside the map (one legend on the screen)', leg0.length === 1 && await page.locator('#map-notes-side .legend').isVisible(), JSON.stringify(leg0));
     await press('#tb-zones');
     await press('#tb-objectives');
+    const leg1 = await legendShown();
     check('tablet: Zones and Objectives switch their layers off (and their legend entries)', await page.locator('#map-svg .tm-zone').count() === 0
-      && await page.locator('#map-svg .tm-obj').count() === 0 && !(await page.textContent('#legend')).includes('Deployment zones'));
+      && await page.locator('#map-svg .tm-obj').count() === 0 && leg1.length === 1 && !leg1[0].includes('Deployment zones') && !leg1[0].includes('Objective')
+      && !(await page.textContent('#legend')).includes('Deployment zones'), JSON.stringify(leg1));
     await press('#tb-zones');
     await press('#tb-objectives');
-    check('tablet: ...and back on', await page.locator('#map-svg .tm-zone').count() === L.zones.length && await page.locator('#map-svg .tm-obj').count() === L.objectives.length);
+    check('tablet: ...and back on', await page.locator('#map-svg .tm-zone').count() === L.zones.length && await page.locator('#map-svg .tm-obj').count() === L.objectives.length
+      && (await legendShown())[0]?.includes('Deployment zones'));
     await press('#tb-measure');
+
+    // the tablet turned upright (portrait): one column, the map as wide as the screen and the whole of it on the screen
+    // as the page opens; the panel under it still wide enough for the card beside the list
+    await page.setViewportSize({ width: 800, height: 1280 });
+    await page.waitForFunction(() => !document.querySelector('.setup-grid').style.getPropertyValue('--map-w') && document.getElementById('map-svg').getBoundingClientRect().width > 700, null, { timeout: 5000 }).catch(() => {});
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(200);
+    const up = await setupGeo(page);
+    check(`tablet upright (800 × 1280): one column, the map (${up.map.w} × ${up.map.h} px) as wide as the screen and whole on it; the card beside the list under the map`,
+      up.mapColW === '' && up.map.h > 1.25 * up.map.w && up.map.w >= 0.9 * up.vw && up.map.t >= up.tb.b && up.map.b <= up.vh
+      && up.split && up.card.t >= up.map.b && up.list.l >= up.card.r - 1 && up.list.t >= up.map.b, JSON.stringify(up));
+    await shot(page, 'tablet_07_upright');
     await ctx.close();
   }
 
@@ -403,6 +447,13 @@ try {
     const { ctx, page } = await newPage(browser, 'desktop', DESKTOP);
     const press = (sel) => page.click(sel);
     const L = await pickLayout(page, { tag: 'desktop', a: 'take-and-hold', b: 'disruption', letter: 'B', press, shots: 'desktop' });
+    // the portrait map on the left, as tall as the window allows (not a small picture in a wide column); the card and
+    // the checklist side by side on the right
+    const geo = await setupGeo(page);
+    check(`desktop: the map drawn upright on the left (${geo.map.w} × ${geo.map.h} px), whole on the screen and as tall as it allows; the card and the checklist side by side on the right`,
+      geo.map.h > 1.25 * geo.map.w && geo.map.w >= 500 && geo.map.h >= 0.75 * geo.vh && geo.map.t >= geo.tb.b && geo.map.b <= geo.vh && geo.vh - geo.map.b <= 40
+      && geo.map.l < geo.vw / 3 && geo.panel.l >= geo.map.r - 1 && geo.split && geo.card.l >= geo.panel.l && geo.list.l >= geo.card.r - 1
+      && geo.card.t >= geo.tb.b && geo.card.b <= geo.vh, JSON.stringify(geo));
     await shot(page, 'desktop_04_setup');
     const k0 = Number(await selKey(page)), order = L.footprints.map(x => x.no);
     await page.keyboard.press('ArrowRight');
@@ -417,7 +468,13 @@ try {
     await page.keyboard.press('Enter');
     check('desktop: Enter on Next twice: two pieces on, the focus still on Next', fNext1 === 'next' && (await focusedId(page)) === 'next'
       && (await selKey(page)) === String(order[order.indexOf(k0) + 2]), `${fNext1} ${await focusedId(page)} ${await selKey(page)}`);
-    await page.evaluate((last) => window.__terrain.select(last), L.objectives.length ? L.objectives[L.objectives.length - 2].id : order[order.length - 2]);
+    // (the list's own order: the pieces by number, then the objectives in reading order, down the map as the pieces
+    // are numbered: from one deployment zone to the other)
+    const objKeys = await page.$$eval('#objs li.piece', els => els.map(e => e.dataset.key)), objYs = objKeys.map(id => L.objectives.find(o => o.id === id)?.y);
+    check('desktop: the objectives are listed in reading order, down the map (as the pieces are numbered)',
+      objKeys.length === L.objectives.length && objYs.every((y, i) => y !== undefined && (i === 0 || y >= objYs[i - 1] - 1)), JSON.stringify(objKeys.map((k, i) => `${k}@${objYs[i]}`)));
+    const listKeys = [...order, ...objKeys];
+    await page.evaluate((last) => window.__terrain.select(last), listKeys.length > 1 ? listKeys[listKeys.length - 2] : order[0]);
     await page.focus('#next');
     await page.keyboard.press('Enter');
     check('desktop: Next onto the last item of the list: Next is off, the focus moves to Previous', (await focusedId(page)) === 'prev' && await page.isDisabled('#next'), await focusedId(page));
@@ -556,6 +613,9 @@ try {
     await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
     await page.click('#tb-print');
     check('print: Print opens the browser\'s print', (await page.evaluate(() => window.__printed)) === 1);
+    // (the page as wide and tall as an A4 sheet's printable area: 190 × 277 mm, at 96 px to the inch)
+    const mm = 96 / 25.4;
+    await page.setViewportSize({ width: Math.round(190 * mm), height: Math.round(277 * mm) });
     await page.emulateMedia({ media: 'print' });
     const vis = await page.evaluate(() => {
       const d = (s) => { const e = document.querySelector(s); return e ? getComputedStyle(e).display : 'missing'; };
@@ -572,17 +632,36 @@ try {
       key: document.querySelector('#print-sheet .ps-key').textContent,
     }));
     const f1 = L.footprints[0], a1 = f1.anchors[0];
-    // (the sheet lists the objectives as the app does: by kind, then across the table)
+    // (the sheet lists the objectives as the app does: in reading order, down the map)
     const objAreas = [...L.objectives].map(ob => `Terrain area${ob.hostNos.length > 1 ? 's' : ''} ${ob.hostNos.join(' and ')}`).sort();
-    check('print: the objectives are terrain objectives: "Objective | Its point | The objective", each one\'s terrain area; the key says where to stand and what an objective is',
+    check('print: the objectives are terrain objectives: "Objective | Its point | The objective", each one\'s terrain area; the key says which way up the map is, where to stand and what an objective is',
       JSON.stringify(sheet.objHead) === '["Objective","Its point","The objective"]' && JSON.stringify([...sheet.objAreas].sort()) === JSON.stringify(objAreas)
-      && sheet.key.startsWith('Stand at a long (60") edge: it is the bottom edge.') && sheet.key.includes('Objectives are terrain objectives'), JSON.stringify({ h: sheet.objHead, a: sheet.objAreas }));
+      && sheet.key.startsWith('Drawn as in the Event Companion: the short (44") edges at the top and bottom; stand at either one and it is the bottom.')
+      && sheet.key.includes('(44" × 60")') && sheet.key.includes('Objectives are terrain objectives'), JSON.stringify({ h: sheet.objHead, a: sheet.objAreas, key: sheet.key }));
     check(`print: titled "Take and Hold vs Disruption · Layout B" (${B.deployment.name}); a row for each of the ${L.footprints.length} terrain areas and ${L.objectives.length} objectives; the map with every measurement`,
       sheet.h1 === 'Take and Hold vs Disruption · Layout B' && sheet.sub.includes(B.deployment.name) && sheet.pieces === L.footprints.length && sheet.objs === L.objectives.length
       && sheet.pills === VIEW.tapes(L, { measure: 'all' }).length
       && sheet.firstRow[0] === String(f1.no) && sheet.firstRow[4] === `${LAY.fmtLen(a1.x.d, 'in')} from ${a1.x.edge}, ${LAY.fmtLen(a1.y.d, 'in')} from ${a1.y.edge}`, JSON.stringify(sheet));
+    // the map on the A4 page: upright (its viewBox taller than wide, as the Event Companion's page) and as large as the
+    // page allows: 238 mm tall, the title, the map and the key on the first page
+    const onPage = await page.evaluate(() => {
+      const svg = document.querySelector('#print-sheet .ps-map svg'), r = svg.getBoundingClientRect(), [, , vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+      const drawnW = Math.min(r.width, r.height * vw / vh), drawnH = Math.min(r.height, r.width * vh / vw);
+      return { boxW: Math.round(r.width), boxH: Math.round(r.height), drawnW: Math.round(drawnW), drawnH: Math.round(drawnH), vbW: vw, vbH: vh,
+        keyBottom: Math.round(document.querySelector('#print-sheet .ps-key').getBoundingClientRect().bottom), tablesTop: Math.round(document.querySelector('#print-sheet .ps-tables').getBoundingClientRect().top) };
+    });
+    check(`print: the map upright on the A4 page, ${Math.round(onPage.drawnW / mm)} × ${Math.round(onPage.drawnH / mm)} mm (as tall as the page allows), the key under it on the same page`,
+      onPage.vbH > 1.25 * onPage.vbW && onPage.drawnH >= 230 * mm && onPage.drawnH <= 238 * mm + 1 && onPage.drawnW >= 170 * mm && onPage.keyBottom <= 277 * mm, JSON.stringify(onPage));
     await shot(page, 'print_sheet', { fullPage: true });
+    // the printed sheet itself (print media, the page size from the style sheet): A4 held upright, two pages (the map
+    // with its key, then the tables)
+    const pdf = await page.pdf({ path: join(SHOTS, 'terrain_print_sheet.pdf'), preferCSSPageSize: true, printBackground: true });
+    const pdfTxt = pdf.toString('latin1'), boxes = [...pdfTxt.matchAll(/\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)\s*\]/g)].map(m => [Number(m[1]), Number(m[2])]);
+    const pages = (pdfTxt.match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length;
+    check(`print: the PDF is A4 portrait (${boxes[0]?.map(v => Math.round(v)).join(' × ')} pt), ${pages} pages: the map and its key, then the tables`,
+      pages === 2 && boxes.length >= 1 && boxes.every(([w, h]) => Math.abs(w - 595.3) < 2 && Math.abs(h - 841.9) < 2), JSON.stringify({ pages, boxes }));
     await page.emulateMedia({ media: 'screen' });
+    await page.setViewportSize(DESKTOP.viewport);
     check('print: back on screen, the set-up is as it was', await page.isVisible('#map-svg') && !(await page.isVisible('#print-sheet')));
     await ctx.close();
   }
@@ -624,10 +703,11 @@ try {
     await page.waitForSelector('dialog#sheet[open][data-kind="howto"]', { timeout: 5000 });
     const how = await page.evaluate(() => document.getElementById('sheet').textContent.replace(/\s+/g, ' '));
     const orient = await page.textContent('#map-notes .orient');
-    check('ar: beside the map, where to stand ("Stand at a long (60") edge: on the map it is the bottom edge."); "How to measure" there opens the rules: square to the nearest edge, the marked points, terrain objectives',
-      orient.startsWith('Stand at a long (60") edge: on the map it is the bottom edge.')
-      && ['Stand at either long (60") edge of the table: on the map it is the bottom edge', 'Every distance is square to the nearest table edge', 'two marked points, 1 and 2',
-        'Objectives are terrain objectives (11th edition)'].every(s => how.includes(s)), `${orient} | ${how.slice(0, 200)}`);
+    check('ar: under the map, which way up it is ("Drawn as in the Event Companion: the 44" edges at top and bottom."); "How to measure" there opens the rules: where to stand, square to the nearest edge, the marked points, terrain objectives',
+      orient.startsWith('Drawn as in the Event Companion: the 44" edges at top and bottom.')
+      && ['The map is drawn upright, as in the Event Companion: its top and bottom are the table\'s short (44") edges, its left and right the long (60") edges.',
+        'Stand at either short edge and it is the bottom of the map', 'Every distance is square to the nearest table edge: "from left" and "from right" from a long (60") edge, "from top" and "from bottom" from a short (44") edge.',
+        'two marked points, 1 and 2', 'Objectives are terrain objectives (11th edition)'].every(s => how.includes(s)), `${orient} | ${how.slice(0, 300)}`);
     await shot(page, 'ar_00_howto_sheet');
     await page.tap('#sheet-ok');
     await page.waitForFunction(() => !document.getElementById('sheet').open);
@@ -751,15 +831,17 @@ try {
     // 1. a tablet, from a long edge; ARCore reads the table 3% long
     {
       const k = 1.03;
-      // the physical table in the world: the card's top-left corner at the origin, X along x, Y along z; the person
-      // stands at the Y = 44" edge (the card's bottom edge), facing -z
-      const W = (X, Y) => [X * M * k, 0, Y * M * k];
+      // the physical table in the world: 60" along x, 44" along z; the person stands at the z = 44" edge (a long one),
+      // facing -z. tableFromTaps puts the card's left edge (X = 0, a long edge) in front of them: the card (X right along
+      // the 44" edge, Y down along the 60" edge, the Event Companion's page) lies at x = Y (their left to right), z =
+      // 44" - X (X from their edge to the far one)
+      const W = (X, Y) => [Y * M * k, 0, (44 - X) * M * k];
       const { ctx, page } = await newPage(browser, 'arlive-tablet', { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, hasTouch: true, colorScheme: 'dark' });
       await ctx.addInitScript(standIn);
       await page.goto(`${BASE}/terrain/#/take-and-hold/disruption/B`);
       await page.waitForSelector('#map-svg');
       const sel0 = Number(await selKey(page));
-      await topDown(page, W(30, 22), 380, 640, 425);
+      await topDown(page, W(22, 30), 380, 640, 425);
       await page.tap('#tb-ar');
       await page.waitForFunction(() => document.body.classList.contains('ar-on') && window.__arg && !window.__arg.ended);
       await page.addStyleTag({ content: BACKDROP });
@@ -772,28 +854,28 @@ try {
       check('arlive: step 1, find the table: "Move the phone slowly over the table"; the little map shows corner 1 next',
         (await txt(page, 'arg-big-t')) === 'Find the table' && (await txt(page, 'arg-msg')).startsWith('Move the phone slowly over the table')
         && JSON.stringify(await corners(page)) === '["next","todo","todo"]');
-      await aim(page, W(0, 44));
+      await aim(page, W(0, 0));
       check('arlive: the ring on the table: "Tap corner 1 of 3", the corner on your left of the edge in front of you',
         await waitTxt(page, 'arg-big-t', 'Tap corner 1 of 3') && (await txt(page, 'arg-msg')).includes('the corner on your left of the edge in front of you'));
       // three taps in a line are not a table
-      for (const X of [0, 30, 60]) await tapAt(page, W(X, 44));
+      for (const Y of [0, 30, 60]) await tapAt(page, W(0, Y));
       const line = await page.evaluate(() => ({ t: !!window.__arg.table, n: window.__arg.corners.length, msg: document.getElementById('arg-msg').textContent }));
       check('arlive: three corners in a line: not a table, tap them again', !line.t && line.n === 0 && line.msg.includes('in a line'), JSON.stringify(line));
       // corner 1, then the ring on its way to corner 2: the edge being measured, live
-      await tapAt(page, W(0, 44));
-      await aim(page, W(42, 44));
+      await tapAt(page, W(0, 0));
+      await aim(page, W(0, 42));
       check(`arlive: corner 1 tapped: "Tap corner 2 of 3", the edge measured live (${LAY.fmtLen(42 * k, 'in')} from corner 1), corner 1 done on the little map`,
         await waitTxt(page, 'arg-big-t', 'Tap corner 2 of 3') && await until(page, (d) => document.getElementById('arg-msg').textContent.includes(d), `${LAY.fmtLen(42 * k, 'in')} from corner 1`)
         && JSON.stringify(await corners(page)) === '["done","next","todo"]');
       await page.waitForTimeout(150);
       await shot(page, 'ar_02_corners');
-      await tapAt(page, W(60, 44));
-      await tapAt(page, W(60, 0));
+      await tapAt(page, W(0, 60));
+      await tapAt(page, W(44, 60));
       await page.waitForFunction(() => !!window.__arg.table);
-      const t1 = ARM.tableFromTaps(W(0, 44), W(60, 44), W(60, 0));
+      const t1 = ARM.tableFromTaps(W(0, 0), W(0, 60), W(44, 60));
       const pinned = await page.evaluate(() => ({ near: window.__arg.table.near, edge: window.__arg.table.edge, table: document.getElementById('arg-table').textContent, warn: document.getElementById('arg-warn').textContent, prog: document.getElementById('arg-progress').textContent, diag: !!document.getElementById('arg-diag').checkVisibility(), live: document.getElementById('arg-live').textContent }));
       check(`arlive: 3 taps pin the table: "Table read as ${(60 * k).toFixed(1)}" × ${(44 * k).toFixed(1)}" – you are at a long edge", with a warning that it reads 3% out`,
-        pinned.near === 'bottom' && pinned.edge === 'long' && pinned.table === `Table read as ${(60 * k).toFixed(1)}" × ${(44 * k).toFixed(1)}" – you are at a long edge`
+        pinned.near === 'left' && pinned.edge === 'long' && pinned.table === `Table read as ${(60 * k).toFixed(1)}" × ${(44 * k).toFixed(1)}" – you are at a long edge`
         && pinned.warn.includes('(3% out)') && pinned.prog === `0 of ${N} placed` && !pinned.diag && pinned.live === pinned.table, JSON.stringify(pinned));
       // where everything is drawn: on armap's table, and on the physical table (the 3% fitted out)
       let fpOk = true, fpPhys = true, wallOk = true, wallPhys = true, nWalls = 0;
@@ -813,14 +895,18 @@ try {
       const drawn = await page.evaluate(() => ({ badges: window.__arg.labels('badge').map(Number).sort((a, b) => a - b), objectives: [...window.__arg.drawn.objectives].sort(), walls: window.__arg.drawn.walls.size }));
       check(`arlive: the numbers of the 2D map on every piece (${N}), the ${L.objectives.length} terrain objectives (each one's area ringed), every wall as a 3D ghost`,
         JSON.stringify(drawn.badges) === JSON.stringify([...order].sort((a, b) => a - b)) && JSON.stringify(drawn.objectives) === JSON.stringify(L.objectives.map(o => o.id).sort()) && drawn.walls === nWalls, JSON.stringify(drawn));
-      // Where: the ring over the table, in inches from the person's own edges
-      await aim(page, W(10, 20));
+      // Where: the ring over the table, in inches from the person's own edges (10" from the left end, 20" from the far
+      // edge: on the card 24" from its left edge, the person's, and 10" from its top)
+      await aim(page, W(24, 10));
       check('arlive: Where: the ring at 10" from the left end and 20" from the far edge reads "10.0" from left · 20.0" from the far edge"',
         await waitTxt(page, 'arg-big-t', '10.0" from left · 20.0" from the far edge'));
       const f0 = fp(sel0);
       check(`arlive: the focused piece in the bar: "${sel0} of ${N} · ${f0.label}", where it goes in the person's words`,
         (await txt(page, 'arg-ftitle')) === `${sel0} of ${N} · ${f0.label}`
-        && JSON.stringify(await flines(page)) === JSON.stringify(f0.anchors.map(a => `${LAY.fmtLen(a.x.d, 'in')} from ${a.x.edge} · ${LAY.fmtLen(a.y.d, 'in')} from ${a.y.edge === 'top' ? 'the far edge' : 'your edge'}`)));
+        // (at the card's left edge: the card's top is the person's left, its bottom their right, its right the far edge;
+        // their left or right first)
+        && JSON.stringify(await flines(page)) === JSON.stringify(f0.anchors.map(a => `${LAY.fmtLen(a.y.d, 'in')} from ${a.y.edge === 'top' ? 'left' : 'right'} · ${LAY.fmtLen(a.x.d, 'in')} from ${a.x.edge === 'left' ? 'your edge' : 'the far edge'}`)),
+        JSON.stringify(await flines(page)));
       const small1 = await smallButtons(page);
       check('arlive: every button in the AR bars is at least 44 px', small1.length === 0, JSON.stringify(small1));
       // a tap on the AR bars is for the button, not the table (dom-overlay's beforexrselect cancelled there); a tap
@@ -889,15 +975,17 @@ try {
       check(`arlive: Measurements on: piece ${n1}'s ${2 * f1.anchors.length} tapes read ${pillTexts(f1, 'in').join(', ')} (layout.mjs), its points numbered`,
         JSON.stringify(m1.pills) === JSON.stringify(pillTexts(f1, 'in')) && JSON.stringify(m1.pins) === JSON.stringify(f1.anchors.length > 1 ? ['1', '2'] : []) && m1.pressed === 'true', JSON.stringify(m1));
       // a closer look at it from above
+      // (the far edge, the card's right one, 200 px from the top of the screen; the piece a little right of the middle)
       const c1 = f1.centroid;
-      await topDown(page, W(c1[0] - 3, 13), 700, 640, 200 + 13 * 700 * M * k);
+      await topDown(page, W(c1[0], c1[1] - 3), 700, 640, 200 + (44 - c1[0]) * 700 * M * k);
       await aim(page, W(c1[0], c1[1]));
       await page.waitForTimeout(200);
       await shot(page, 'ar_04_focus_measure');
-      await topDown(page, W(30, 22), 380, 640, 425);
+      await topDown(page, W(22, 30), 380, 640, 425);
 
       // a tap on a piece on the table focuses it
-      const t5 = L.footprints.find(f => f.no !== sel0 && f.no !== n1 && f.anchors.length === 1 && f.centroid[1] > 22) ?? L.footprints[4];
+      // (one on the person's half of the table: the card's left half)
+      const t5 = L.footprints.find(f => f.no !== sel0 && f.no !== n1 && f.anchors.length === 1 && f.centroid[0] < 22) ?? L.footprints[4];
       await tapAt(page, W(t5.centroid[0], t5.centroid[1]));
       check(`arlive: a tap on piece ${t5.no} on the table focuses it; the app's selection follows`, await until(page, (n) => window.__arg.focus === n && window.__terrain.S.sel === n, t5.no));
       // All: no focus, every piece measured (the 2D map's measure-all tapes); again: back to the piece
@@ -923,31 +1011,33 @@ try {
       check('arlive: the Walls, Zones and Objectives layers switch on and off', wallsOff && wallsOn && zonesOn && objOff && await until(page, () => window.__arg.layers.objectives && !window.__arg.layers.zones));
       // a tablet held over the table at the person's edge (Measurements off)
       await page.tap('#arg-l-measurements');
-      await aim(page, W(t5.centroid[0] + 4, t5.centroid[1] - 2));
-      await perspective(page, [30 * M * k, 0.55, 44 * M * k + 0.55], W(27, 20), 60);
+      // (the ring 4" to the person's right of the piece and 2" further from them)
+      await aim(page, W(t5.centroid[0] + 2, t5.centroid[1] + 4));
+      await perspective(page, [30 * M * k, 0.55, 44 * M * k + 0.55], W(24, 27), 60);
       await page.waitForTimeout(300);
       await shot(page, 'ar_05_perspective');
-      await topDown(page, W(30, 22), 380, 640, 425);
-      // Turn 180°: the layout turned on the same corners; Where still reads the person's own edges
-      await aim(page, W(10, 20));
+      await topDown(page, W(22, 30), 380, 640, 425);
+      // Turn 180°: the layout turned on the same corners (the person's edge now the card's right one); Where still reads
+      // the person's own edges
+      await aim(page, W(24, 10));
       await page.tap('#arg-flip');
-      await page.waitForFunction(() => window.__arg.table?.near === 'top');
-      const t1f = ARM.tableFromTaps(W(0, 44), W(60, 44), W(60, 0), { flip: true });
+      await page.waitForFunction(() => window.__arg.table?.near === 'right');
+      const t1f = ARM.tableFromTaps(W(0, 0), W(0, 60), W(44, 60), { flip: true });
       const turned = await drawnAt(page, 'f', sel0);
       // (the ring is read on the next frame)
-      const ringTurned = await until(page, () => { const r = window.__arg.ring; return !!r && Math.abs(r[0] - 50) < 0.01 && Math.abs(r[1] - 24) < 0.01; });
+      const ringTurned = await until(page, () => { const r = window.__arg.ring; return !!r && Math.abs(r[0] - 20) < 0.01 && Math.abs(r[1] - 50) < 0.01; });
       const ring = await page.evaluate(() => window.__arg.ring);
-      check('arlive: Turn 180°: every piece is drawn turned (armap.mjs\'s turned table; on the physical table, (X, Y) → (60 − X, 44 − Y))',
-        same(turned, f0.poly.map(([X, Y]) => t1f.toWorld(X, Y))) && same(turned, f0.poly.map(([X, Y]) => W(60 - X, 44 - Y)), 0.001));
+      check('arlive: Turn 180°: every piece is drawn turned (armap.mjs\'s turned table; on the physical table, (X, Y) → (44 − X, 60 − Y))',
+        same(turned, f0.poly.map(([X, Y]) => t1f.toWorld(X, Y))) && same(turned, f0.poly.map(([X, Y]) => W(44 - X, 60 - Y)), 0.001));
       check('arlive: ... and Where still reads "10.0" from left · 20.0" from the far edge" (the same spot, the person\'s own edges)',
         ringTurned && await waitTxt(page, 'arg-big-t', '10.0" from left · 20.0" from the far edge'), JSON.stringify(ring));
       await page.tap('#arg-flip');
-      await page.waitForFunction(() => window.__arg.table?.near === 'bottom');
+      await page.waitForFunction(() => window.__arg.table?.near === 'left');
       // ↺ Corners: tap them again
       const anchorsBefore = await page.evaluate(() => window.__anchors.length);
       await page.tap('#arg-redo');
       const redo = await until(page, () => !window.__arg.table && window.__arg.corners.length === 0 && window.__anchors.every(a => a.deleted) && /^Tap corner 1 of 3$/.test(document.getElementById('arg-big-t').textContent));
-      for (const p of [W(0, 44), W(60, 44), W(60, 0)]) await tapAt(page, p);
+      for (const p of [W(0, 0), W(0, 60), W(44, 60)]) await tapAt(page, p);
       const again = await until(page, ([n, p]) => !!window.__arg.table && window.__arg.focus === n && window.__arg.placed.has(p), [t5.no, sel0]);
       check('arlive: ↺ Corners: the table is let go (its anchors deleted) and the three taps pin it again; the focus and the placed marks stay', anchorsBefore >= 3 && redo && again);
       // End AR: everything goes, the page comes back as the AR left it
@@ -970,9 +1060,10 @@ try {
 
     // 2. a phone in portrait, from a short edge, in centimetres, Measurements on in the app
     {
-      // the person stands at a short edge (world +z), facing -z; tableFromTaps puts the card's left edge in front of
-      // them: card (X, Y) lies at x = Y (their left to right), z = 60" − X (from the far end)
-      const W = (X, Y) => [Y * M, 0, (60 - X) * M];
+      // the physical table: 44" along x, 60" along z; the person stands at a short edge (world z = 60"), facing -z.
+      // tableFromTaps puts the card's top edge (Y = 0, a short edge) in front of them: the card's right edge on their
+      // left, its left edge on their right; card (X, Y) lies at x = 44" − X (their left to right), z = 60" − Y
+      const W = (X, Y) => [(44 - X) * M, 0, (60 - Y) * M];
       const { ctx, page } = await newPage(browser, 'arlive-phone', PHONE);
       await ctx.addInitScript(standIn);
       await page.goto(`${BASE}/terrain/#/take-and-hold/disruption/B`);
@@ -984,17 +1075,17 @@ try {
       await page.tap(`#row-f${f2.no} .piece-main`);
       await page.waitForFunction((no) => document.getElementById('sel-card')?.dataset.key === String(no), f2.no);
       await page.evaluate(() => window.scrollTo(0, 0));
-      await topDown(page, W(30, 22), 330, 206, 448);
+      await topDown(page, W(22, 30), 330, 206, 448);
       await page.tap('#tb-ar');
       await page.waitForFunction(() => document.body.classList.contains('ar-on') && window.__arg && !window.__arg.ended);
       await page.addStyleTag({ content: BACKDROP });
       const st = await page.evaluate(() => ({ focus: window.__arg.focus, units: window.__arg.units, m: window.__arg.layers.measurements }));
       check(`arlive (phone): AR starts on the app's piece (${f2.no}), in cm, with Measurements on as in the app`, st.focus === f2.no && st.units === 'cm' && st.m, JSON.stringify(st));
-      for (const p of [W(0, 0), W(0, 44), W(60, 44)]) await tapAt(page, p);
+      for (const p of [W(44, 0), W(0, 0), W(0, 60)]) await tapAt(page, p);
       await page.waitForFunction(() => !!window.__arg.table);
       const t2 = await page.evaluate(() => ({ near: window.__arg.table.near, edge: window.__arg.table.edge, table: document.getElementById('arg-table').textContent, warn: document.getElementById('arg-warn').textContent }));
       check('arlive (phone): from a short edge: "Table read as 60.0" × 44.0" – you are at a short edge", no warning',
-        t2.near === 'left' && t2.edge === 'short' && t2.table === 'Table read as 60.0" × 44.0" – you are at a short edge' && t2.warn === '', JSON.stringify(t2));
+        t2.near === 'top' && t2.edge === 'short' && t2.table === 'Table read as 60.0" × 44.0" – you are at a short edge' && t2.warn === '', JSON.stringify(t2));
       let phys = true, kept = true, nW = 0;
       for (const f of L.footprints) {
         phys &&= same(await drawnAt(page, 'f', f.no), f.poly.map(([X, Y]) => W(X, Y)));
@@ -1007,12 +1098,14 @@ try {
         }
       }
       check(`arlive (phone): every piece and wall (${nW}) lands where the physical table has it, and no L ruin is mirrored`, phys && kept);
-      await aim(page, W(50, 36));
+      // (8" from the right side and 10" from the far edge: on the card 8" from its left edge, 10" from its bottom)
+      await aim(page, W(8, 50));
       check(`arlive (phone): Where in cm from the person's edges: "${LAY.fmtLen(8, 'cm')} from right · ${LAY.fmtLen(10, 'cm')} from the far edge"`,
         await waitTxt(page, 'arg-big-t', `${LAY.fmtLen(8, 'cm')} from right · ${LAY.fmtLen(10, 'cm')} from the far edge`));
-      // at the card's left edge: the card's top is the person's left, its bottom their right, its left their own edge
-      const word = { top: 'left', bottom: 'right', left: 'your edge', right: 'the far edge' };
-      const lines = f2.anchors.map(a => `${LAY.fmtLen(a.y.d, 'cm')} from ${word[a.y.edge]} · ${LAY.fmtLen(a.x.d, 'cm')} from ${word[a.x.edge]}`);
+      // at the card's top edge: the card's right is the person's left, its left their right, its top their own edge;
+      // their left or right first
+      const word = { left: 'right', right: 'left', top: 'your edge', bottom: 'the far edge' };
+      const lines = f2.anchors.map(a => `${LAY.fmtLen(a.x.d, 'cm')} from ${word[a.x.edge]} · ${LAY.fmtLen(a.y.d, 'cm')} from ${word[a.y.edge]}`);
       const m2 = { pills: await page.evaluate(() => window.__arg.labels('pill').sort()), lines: await flines(page) };
       check(`arlive (phone): piece ${f2.no}'s points in the person's words ("${lines.join('", "')}") and its tapes in cm (${pillTexts(f2, 'cm').join(', ')})`,
         JSON.stringify(m2.lines) === JSON.stringify(lines) && JSON.stringify(m2.pills) === JSON.stringify(pillTexts(f2, 'cm')), JSON.stringify(m2));
@@ -1020,7 +1113,8 @@ try {
       check('arlive (phone): every button in the AR bars is at least 44 px', small2.length === 0, JSON.stringify(small2));
       // closer, over the piece (the person's edge at the bottom, their left edge on the left)
       await topDown(page, W(f2.centroid[0], f2.centroid[1]), 600, 310, 380);
-      await aim(page, W(f2.centroid[0] + 7, f2.centroid[1] + 5));
+      // (the ring 5" to the person's right of the piece and 7" further from them)
+      await aim(page, W(f2.centroid[0] - 5, f2.centroid[1] + 7));
       await page.waitForTimeout(200);
       await shot(page, 'ar_06_phone_short_edge');
       await page.tap('#arg-end');
@@ -1048,11 +1142,14 @@ try {
         const a = nums[i], b = nums[j];
         if (Math.hypot((a.left + a.right - b.left - b.right) / 2, (a.top + a.bottom - b.top - b.bottom) / 2) < (a.width + b.width) / 2 - 0.5) touching++;
       }
-      return { mapRight: Math.round(m.right), mapTop: Math.round(m.top), mapBottom: Math.round(m.bottom), mapW: Math.round(m.width), panelLeft: Math.round(p.left), vh: innerHeight,
+      return { mapRight: Math.round(m.right), mapTop: Math.round(m.top), mapBottom: Math.round(m.bottom), mapW: Math.round(m.width), mapH: Math.round(m.height), panelLeft: Math.round(p.left), vh: innerHeight,
         tbBottom: Math.round(tb.bottom), header: getComputedStyle(document.querySelector('.top')).display, back: !!document.getElementById('tb-back')?.checkVisibility(), touching };
     });
-    check(`landscape: no app header on the set-up ("Layouts" in the toolbar instead); the map ${geo.mapW} px wide beside the selected piece, whole on the screen, its numbers apart`,
-      geo.header === 'none' && geo.back && geo.panelLeft >= geo.mapRight - 1 && geo.mapBottom <= geo.vh && geo.mapW >= 330 && geo.touching === 0, JSON.stringify(geo));
+    // (the map is portrait, drawn upright: on a screen this low its height sets its size, the whole height under the
+    // toolbar)
+    check(`landscape: no app header on the set-up ("Layouts" in the toolbar instead); the map drawn upright (${geo.mapW} × ${geo.mapH} px) beside the selected piece, as tall as the screen under the toolbar, whole on it, its numbers apart`,
+      geo.header === 'none' && geo.back && geo.panelLeft >= geo.mapRight - 1 && geo.mapTop >= geo.tbBottom - 1 && geo.mapBottom <= geo.vh
+      && geo.mapH > 1.25 * geo.mapW && geo.mapH >= 0.85 * (geo.vh - geo.tbBottom) && geo.touching === 0, JSON.stringify(geo));
     await shot(page, 'landscape_01_setup');
     // a row further down the checklist: the map stays beside it (sticky), the selected piece's card comes into view
     const lastNo = L.footprints[L.footprints.length - 1].no;

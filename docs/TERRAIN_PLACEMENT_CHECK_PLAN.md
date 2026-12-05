@@ -40,8 +40,9 @@ Whole-table explanations come before per-piece alarms, so one cause gives one me
 - "This looks like Layout B, not A."
 - "Everything is about 1" off in the same direction. Tap the corners again."
 
-On the map, directions are relative to the card ("toward the left edge" of the landscape 60" × 44" card). In AR they
-are relative to the viewer ("toward you"). An arrow is always shown. Rotation is "clockwise, seen from above".
+On the map, directions are relative to the card ("toward the left edge" of the portrait 44" × 60" card, drawn upright
+as the layout's page in the Event Companion: the short 44" edges at the top and bottom). In AR they are relative to the
+viewer ("toward you"). An arrow is always shown. Rotation is "clockwise, seen from above".
 
 **Tolerance.** The *corner error* is the largest distance from any footprint corner to where it should be. So a turn
 counts by how far it moves the corners: 8° on a Large ruin moves them 0.9".
