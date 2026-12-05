@@ -26,8 +26,10 @@
 // covering no other label, anchor number, number badge or objective mark, and not on another tape's line away from
 // its own (it would read as that tape's number), else the spot that does least of that. `cull` (the interactive map):
 // a tape whose label finds no clean spot is left out (line and label) rather than drawn over something, the selected
-// piece's always kept; the svg's data-hidden says how many were left out. Paint order: the other tapes' lines and
-// labels, then the number badges, then the selected piece's labels and its points on top.
+// piece's always kept; so is a tape whose line would run through a label already placed, unless that label can move
+// to another clean spot off the line; under SPARSE_PPI only the selected piece's tapes are drawn; the svg's
+// data-hidden says how many were left out. Paint order: the other tapes' lines and labels, then the number badges,
+// then the selected piece's labels and its points on top.
 
 import { CARD, MARKER_R, anchorPoint, fmtLen } from './layout.mjs';
 import { OBJECTIVE_RANGE, inPoly } from '../calc/board.mjs';
@@ -43,8 +45,11 @@ const FONT = { tape: 11, tapeAll: 10, tapeSel: 12, badge: 11, edge: 11, pin: 9.5
 const BADGE_R = 9.5;
 const PILL_PAD = 4.5;
 const GAP = 2;
-/** The anchors' numbers (1, 2) on the whole-table map from this scale (px per inch) up: a map about 450 px wide. */
-const PIN_MIN_PPI = 9;
+/** The anchors' numbers (1, 2) on the whole-table map from this scale (px per inch) up: a map about 360 px wide (a
+ *  phone held upright; held sideways the close-up numbers them). */
+const PIN_MIN_PPI = 7;
+/** Under this many px per inch, the interactive map (cull) draws only the selected piece's measurements. */
+export const SPARSE_PPI = 6;
 /** A terrain objective's location point (px radius, on screen), its tap target, and how far inside its terrain area
  *  the objective's ring is drawn (px). */
 const OBJ_PT_PX = 4.5, OBJ_HIT_PX = 11, OBJ_INSET_PX = 3.5;
@@ -330,24 +335,27 @@ export function mapSvg(layout, o = {}) {
   const out = [];
   let nTapes = 0, hidden = 0;
 
-  // the table: mat, grid (6" lines, stronger every 12"), centre lines (a grid line on a centre line is left out: the
-  // 30" line across the 60" length is one of the 6" lines)
+  // the table: mat, grid, centre lines. The grid's lines are 6" apart, stronger every 12", counted from the centre
+  // lines so it is the same both ways round (the 180° turn maps it onto itself, as it does every layout): down the 60"
+  // that is every 6" from either short edge; across the 44", 4", 10", 16" from either long edge (a grid line on a
+  // centre line is left out)
   out.push(`<rect class="tm-mat" x="0" y="0" width="${CARD.w}" height="${CARD.h}"/>`);
   if (opt.grid && !mini) {
+    const at = (size, step) => { const c = size / 2, v = []; for (let k = -Math.floor(c / step); k <= Math.floor(c / step); k++) { const x = c + k * step; if (k && x > 0 && x < size) v.push(x); } return v; };
     const lines = (step, skip) => {
       let d = '';
-      for (let x = step; x < CARD.w; x += step) if (!skip(x, 'x')) d += `M${x} 0V${CARD.h}`;
-      for (let y = step; y < CARD.h; y += step) if (!skip(y, 'y')) d += `M0 ${y}H${CARD.w}`;
+      for (const x of at(CARD.w, step)) if (!skip(x, 'x')) d += `M${x} 0V${CARD.h}`;
+      for (const y of at(CARD.h, step)) if (!skip(y, 'y')) d += `M0 ${y}H${CARD.w}`;
       return d;
     };
-    const centre = (v, a) => v === (a === 'x' ? CARD.w : CARD.h) / 2;
-    out.push(`<g class="tm-gridlines" aria-hidden="true"><path class="tm-grid" d="${lines(6, (v, a) => v % 12 === 0 || centre(v, a))}"/>`
-      + `<path class="tm-grid12" d="${lines(12, centre)}"/>`
+    const on12 = (v, a) => Math.abs(v - (a === 'x' ? CARD.w : CARD.h) / 2) % 12 === 0;
+    out.push(`<g class="tm-gridlines" aria-hidden="true"><path class="tm-grid" d="${lines(6, on12)}"/>`
+      + `<path class="tm-grid12" d="${lines(12, () => false)}"/>`
       + `<path class="tm-centre" d="M${CARD.w / 2} 0V${CARD.h}M0 ${CARD.h / 2}H${CARD.w}"/></g>`);
   }
 
   // deployment zones
-  if (opt.zones) out.push(`<g class="tm-zones">${layout.zones.map(z => `<polygon class="tm-zone z${z.player}" data-player="${z.player}" points="${pts(z.poly)}"/>`).join('')}</g>`);
+  if (opt.zones) out.push(`<g class="tm-zones">${layout.zones.map(z => `<polygon class="tm-zone z${z.tint ?? z.player}" data-player="${z.player}" data-tint="${z.tint ?? z.player}" points="${pts(z.poly)}"/>`).join('')}</g>`);
 
   // the objectives shown (every one with the layer on; the selected one always) and the terrain areas that are one
   const objs = layout.objectives.filter(ob => opt.objectives || selOwner === `o:${ob.id}`);
@@ -425,7 +433,7 @@ export function mapSvg(layout, o = {}) {
         const [X, Y] = anchorPoint(a);
         const pin = anchors.length > 1 && numbered ? pinSpot([X, Y], c, sel.kind === 'f' ? sel.fp.poly : null, lines, px(12), px(7)) : null;
         // (its circle, 7 px, and a pixel round it: a label stays clear of it)
-        if (pin) obstacles.push({ x: pin[0] - px(8), y: pin[1] - px(8), w: px(16), h: px(16), k: 1.5, flat: 4, hard: true, whole: true });
+        if (pin) obstacles.push({ x: pin[0] - px(8), y: pin[1] - px(8), w: px(16), h: px(16), k: 1.5, flat: 4, hard: true, whole: true, pin: true });
         pins.push({ i, X, Y, pin });
       });
     }
@@ -487,6 +495,35 @@ export function mapSvg(layout, o = {}) {
       return { ...sp, cost, hard };
     };
     const keep = (s, lab, pick) => { placedBoxes.push(pick.box); certain.add(s); kept.push({ s, t: s.t, box: pick.box, c: pick.c, ...lab }); };
+    /**
+     * (cull) Move the labels `blockers` off tape s's line, each to its cheapest clean spot that keeps off that line too
+     * (s's line taken as certain); all or none. -> moved
+     */
+    const moveAside = (blockers, s) => {
+      if (blockers.some(k => k.t.sel)) return false;
+      const was = blockers.map(k => ({ k, box: k.box, c: k.c }));
+      const had = certain.has(s);
+      certain.add(s);
+      for (const k of blockers) {
+        const others = placedBoxes.filter(b => b !== k.box);
+        let to = null;
+        for (const sp0 of spotsOf(k.s, k)) {
+          const sp = withLabels(sp0, others);
+          if (sp.hard || clipSeg(s.A, s.B, grow(sp.box))) continue;
+          if (!to || sp.cost < to.cost - 1e-12) to = sp;
+        }
+        if (!to) {
+          // (undo: every label back where it was)
+          for (const w of was) { placedBoxes[placedBoxes.indexOf(w.k.box)] = w.box; w.k.box = w.box; w.k.c = w.c; }
+          if (!had) certain.delete(s);
+          return false;
+        }
+        placedBoxes[placedBoxes.indexOf(k.box)] = to.box;
+        k.box = to.box; k.c = to.c;
+      }
+      if (!had) certain.delete(s);
+      return true;
+    };
 
     // the selected piece's labels (two, four for a piece with two points) are placed together: the spots that leave
     // the fewest of them covering something (another of them, a number, a line they must keep off), the cheapest of
@@ -509,16 +546,33 @@ export function mapSvg(layout, o = {}) {
         }
       };
       search(0, 0);
+      // (a small map: if the points' numbers leave the labels no clean arrangement, the map goes without the numbers -
+      // the card and the close-up have them - and the labels are placed again)
+      if (best.score >= FAULT && pins.some(p => p.pin) && !opt.view) {
+        for (let i = obstacles.length - 1; i >= 0; i--) if (obstacles[i].pin) obstacles.splice(i, 1);
+        for (const p of pins) p.pin = null;
+        for (const cd of cand) cd.spots = spotsOf(cd.s, cd.lab).sort((a, b) => (a.hard - b.hard) || (a.cost - b.cost)).slice(0, 16);
+        best = null; budget = 40000;
+        search(0, 0);
+      }
       cand.forEach((cd, i) => keep(cd.s, cd.lab, best.picks[i]));
     }
 
     // then every other tape's label, the shortest tapes first: its cheapest spot; `clean`: the cheapest that is not
     // hard (and covers no label placed)
+    // (cull, on a map under SPARSE_PPI - a phone held sideways: every piece's labels would bury the terrain, so only the
+    // selected piece's are drawn; the rest are counted as left out)
+    const sparse = opt.cull && many && ppi < SPARSE_PPI;
     for (const s of shown) {
       if (s.t.sel) continue;
+      if (sparse) { hidden++; continue; }
       const { t } = s;
-      // (cull) its line would run through a label already placed, away from that label's own line: left out
-      if (opt.cull && kept.some(k => clipSeg(s.A, s.B, grow(k.box)) && !clipSeg(k.s.A, k.s.B, k.box))) { hidden++; continue; }
+      // (cull) its line would run through a label already placed, away from that label's own line: that label moves to
+      // another clean spot off this line if it has one (not the selected piece's), else this tape is left out
+      if (opt.cull) {
+        const blockers = kept.filter(k => clipSeg(s.A, s.B, grow(k.box)) && !clipSeg(k.s.A, k.s.B, k.box));
+        if (blockers.length && !moveAside(blockers, s)) { hidden++; continue; }
+      }
       const lab = labelOf(s);
       let best = null, clean = null;
       for (const sp0 of spotsOf(s, lab)) {
@@ -575,6 +629,7 @@ export function mapSvg(layout, o = {}) {
     `aria-label="${esc(opt.label || `Terrain layout ${layout.letter}: ${layout.footprints.length} terrain areas`)}"`,
     `data-ppi="${num(ppi)}"`,
     `data-tapes="${nTapes}" data-hidden="${hidden}"`,
+    opt.cull && opt.measure === 'all' && !mini && ppi < SPARSE_PPI ? 'data-sparse="1"' : '',
   ].filter(Boolean).join(' ');
   return `<svg ${attrs}>${out.join('')}</svg>`;
 }

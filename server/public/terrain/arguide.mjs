@@ -48,6 +48,10 @@ const COL = {
   ink: '#f0efec', dark: '#141413', accent: '#4a95ee', accentFill: '#2f7fdc', done: '#2e9e5b',
   dense: '#f4f2ea', light: '#bdb9ac', obj: '#e3b23c', z1: '#2bb3a3', z2: '#e47b3f', ring: '#ffd23f',
 };
+/** Footprint outline widths (inches): FINE lines centred on the footprint's edge, so the line marks exactly where the
+ *  piece's edge goes. (They were 0.24-0.36" with a 1.1" halo round the focused piece, which hid where its edge was.)
+ *  The focused piece still stands out by its blue colour and its pulsing fill. */
+export const OUTLINE_IN = { focus: 0.12, todo: 0.1, placed: 0.1 };
 
 /** Whether this browser can run immersive AR (Chrome on Android with Google Play Services for AR). */
 export async function arSupported() {
@@ -461,7 +465,7 @@ export async function startARGuide({ layout, focus = null, placed = [], layers =
     else if (id === 'arg-flip' && S.table) {
       S.flip = !S.flip;
       pin();
-      notice('Turned 180°: the terrain stands in the same places; the piece numbers and the deployment zones swap ends.');
+      notice('Turned 180°: the terrain stands in the same places; the piece numbers and the deployment zones swap over.');
     } else if (id === 'arg-prev') setFocus(stepFocus(order, S.focus, -1), 'previous');
     else if (id === 'arg-next') setFocus(stepFocus(order, S.focus, 1), 'next');
     else if (id === 'arg-all') {
@@ -523,12 +527,12 @@ export async function startARGuide({ layout, focus = null, placed = [], layers =
     for (const [k, g] of Object.entries(groups)) if (k !== 'where') emptyGroup(g);
     S.sprites = [];
     S.pulse = null;
-    const drawn = { footprints: new Map(), walls: new Map(), numbers: new Map(), objectives: [], dims: [], pins: [] };
+    const drawn = { footprints: new Map(), outlines: new Map(), walls: new Map(), numbers: new Map(), objectives: [], dims: [], pins: [] };
     // the table's edges
     groups.table.add(flat(ribbon(CARD_CORNERS, 0.3, true), '#ffffff', 0.9, 0.02, 2));
     // deployment zones (tinted)
     for (const z of layout.zones) {
-      const c = z.player === 1 ? COL.z1 : COL.z2;
+      const c = (z.tint ?? z.player) === 1 ? COL.z1 : COL.z2; // (the Event Companion's red zone: layout.mjs, tint)
       groups.zones.add(flat(triangulate(z.poly), c, 0.2, 0.01, 1), flat(ribbon(z.poly, 0.22, true), c, 0.85, 0.015, 1));
     }
     // footprints: the focused one in the accent colour, placed ones green, the rest neutral; their walls; numbers
@@ -539,8 +543,12 @@ export async function startARGuide({ layout, focus = null, placed = [], layers =
       fill.userData = { no: f.no, poly: f.poly };
       groups.footprints.add(fill);
       drawn.footprints.set(f.no, fill);
-      if (st === 'focus') { S.pulse = fill.material; groups.footprints.add(flat(ribbon(f.poly, 1.1, true), COL.accent, 0.28, 0.035, 2)); }
-      groups.footprints.add(flat(ribbon(f.poly, st === 'focus' ? 0.36 : st === 'placed' ? 0.2 : 0.24, true), col, st === 'todo' ? 0.85 : 1, 0.05, 3));
+      if (st === 'focus') S.pulse = fill.material;
+      // a fine line on the footprint's exact edge (see OUTLINE_IN); no wide halo around the focused piece
+      const outline = flat(ribbon(f.poly, OUTLINE_IN[st], true), col, st === 'todo' ? 0.9 : 1, 0.05, 3);
+      outline.userData = { no: f.no, widthIn: OUTLINE_IN[st] };
+      groups.footprints.add(outline);
+      drawn.outlines.set(f.no, outline);
       for (const w of f.features) {
         const geo = new BufferGeometry();
         geo.setAttribute('position', new Float32BufferAttribute(prismTris(w.poly, w.heightIn || 1), 3));

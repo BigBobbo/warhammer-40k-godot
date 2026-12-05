@@ -136,28 +136,88 @@ test('features are listed under the footprint they stand on, not under the data\
   }
 });
 
-test('numbering in reading order: top to bottom by centroid, a row (centroids within 1" in Y of its topmost) left to right', () => {
-  for (const c of ALL) {
-    // the rule, worked out again from the centroids the layout returns
-    const rest = [...c.footprints].sort((a, b) => a.centroid[1] - b.centroid[1] || a.centroid[0] - b.centroid[0]);
-    const want = [];
-    while (rest.length) {
-      const y0 = rest[0].centroid[1], row = rest.filter(f => f.centroid[1] <= y0 + 1 + 1e-9);
-      row.sort((a, b) => a.centroid[0] - b.centroid[0] || a.centroid[1] - b.centroid[1]);
-      want.push(...row.map(f => f.no));
-      for (const f of row) rest.splice(rest.indexOf(f), 1);
+test('handed features are named by the outline drawn, not by the data\'s id (F7): the same shape, the same name', () => {
+  // a proper (unmirrored) rigid fit, worked out here apart from the module: worst vertex distance, inches
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+  const properFit = (poly, tpl) => {
+    const n = poly.length; let best = Infinity;
+    if (tpl.length !== n) return best;
+    for (const dir of [1, -1]) for (let s = 0; s < n; s++) {
+      const map = poly.map((_, j) => (((dir * (j - s)) % n) + n) % n);
+      const cT = [0, 0], cP = [0, 0];
+      for (let j = 0; j < n; j++) for (const k of [0, 1]) { cT[k] += tpl[map[j]][k] / n; cP[k] += poly[j][k] / n; }
+      let C = 0, S = 0;
+      for (let j = 0; j < n; j++) { const a = sub(tpl[map[j]], cT), b = sub(poly[j], cP); C += a[0] * b[0] + a[1] * b[1]; S += a[0] * b[1] - a[1] * b[0]; }
+      const r = Math.atan2(S, C), c = Math.cos(r), si = Math.sin(r);
+      let err = 0;
+      for (let j = 0; j < n; j++) { const a = sub(tpl[map[j]], cT); err = Math.max(err, dist([cP[0] + a[0] * c - a[1] * si, cP[1] + a[0] * si + a[1] * c], poly[j])); }
+      best = Math.min(best, err);
     }
-    assert.deepEqual(c.footprints.map(f => f.no), want, c.id);
-    // so the numbers never go back up the map by more than a row's 1"
-    c.footprints.forEach((f, i) => { if (i) assert.ok(f.centroid[1] >= c.footprints[i - 1].centroid[1] - 1 - 1e-9, `${c.id} #${f.no}`); });
+    return best;
+  };
+  const handed = ['corner-ruin-left', 'corner-ruin-right', 'corner-ruin-balanced-left', 'corner-ruin-balanced-right'];
+  const count = {}; let renamed = 0;
+  for (const c of ALL) for (const f of c.footprints) for (const w of f.features) {
+    if (!handed.includes(w.kind)) { assert.equal(w.drawn, w.kind, w.id); continue; }
+    assert.equal(w.label, T.SHAPES[w.drawn].label, `${c.id} ${w.id}`);
+    assert.ok(properFit(w.poly, T.SHAPES[w.drawn].poly) < 0.05, `${c.id} ${w.id}: drawn as ${w.drawn}`);
+    count[w.drawn] = (count[w.drawn] ?? 0) + 1;
+    if (w.drawn !== w.kind) renamed++;
   }
-  // e.g. the first layout: #1 is the topmost, #16 the bottommost, a row reads left to right, and the numbers pair up as
-  // twins (k <-> 17 - k)
+  // the dataset ids: 70 of 92 balanced-left are the right-hand outline, 8 of 86 balanced-right the left; the plain
+  // ruin corners all match their ids
+  assert.deepEqual(count, { 'corner-ruin-left': 88, 'corner-ruin-right': 84, 'corner-ruin-balanced-left': 30, 'corner-ruin-balanced-right': 148 });
+  assert.equal(renamed, 78);
+  const m1 = T.cardLayout('take_and_hold_mirror_1').footprints.flatMap(f => f.features).find(w => w.id === 'corner-ruin-balanced-left-46');
+  assert.equal(m1.label, 'Ruin corner (balanced, right)');
+  assert.equal(T.handedKind('corner-ruin-balanced-left', T.SHAPES['corner-ruin-balanced-left'].poly), 'corner-ruin-balanced-left');
+  assert.equal(T.handedKind('large', T.SHAPES.large.poly), 'large');
+});
+
+test('numbering in reading order: rows top to bottom (a gap over 1" in Y between centroids starts a row), each left to right; twins are k and 17 - k', () => {
+  for (const c of ALL) {
+    // the rule, worked out again from the centroids the layout returns (not with layout.mjs's own helper)
+    const byY = [...c.footprints].sort((a, b) => a.centroid[1] - b.centroid[1] || a.centroid[0] - b.centroid[0]);
+    const rows = [];
+    for (const f of byY) {
+      const row = rows.at(-1);
+      if (row && f.centroid[1] - row.at(-1).centroid[1] <= 1 + 1e-9) row.push(f); else rows.push([f]);
+    }
+    const want = rows.flatMap(r => r.sort((a, b) => a.centroid[0] - b.centroid[0] || a.centroid[1] - b.centroid[1]).map(f => f.no));
+    assert.deepEqual(c.footprints.map(f => f.no), want, c.id);
+    // so a row runs left to right, and a number never goes back up the map past the start of its own row
+    for (const r of rows) for (let i = 1; i < r.length; i++) assert.ok(r[i].no === r[i - 1].no + 1 && r[i].centroid[0] >= r[i - 1].centroid[0], `${c.id} #${r[i].no}`);
+    // the rule reads the same from the other end: a piece's twin (the same piece, the table turned 180°) is 17 - k
+    assert.deepEqual(c.footprints.map(f => f.twin), c.footprints.map(f => 17 - f.no), `${c.id}: twins k and 17 - k`);
+  }
+  // the staggered rows that a row measured from its first piece cut wrongly: disruption_vs_disruption_2's pieces at
+  // y 17.04, 17.58 and 18.05 (0.01" past 1" from the first) are one row
+  const d2 = T.cardLayout('disruption_vs_disruption_2');
+  const row = d2.footprints.filter(f => f.centroid[1] > 16.5 && f.centroid[1] < 18.5);
+  assert.equal(row.length, 3);
+  assert.deepEqual(row.map(f => f.no), [3, 4, 5]);
+  assert.ok(row[0].centroid[0] < row[1].centroid[0] && row[1].centroid[0] < row[2].centroid[0], 'left to right');
+  // e.g. the first layout: #1 is the topmost, #16 the bottommost, its top row left to right
   const d1 = T.cardLayout('disruption_vs_disruption_1');
   assert.ok(d1.footprints.every(f => f.centroid[1] >= d1.footprints[0].centroid[1] && f.centroid[1] <= d1.footprints[15].centroid[1]));
   assert.deepEqual(d1.footprints.slice(0, 3).map(f => f.kind), ['large', 'medium', 'large'], 'the top row, left to right');
   assert.ok(d1.footprints[0].centroid[0] < d1.footprints[1].centroid[0] && d1.footprints[1].centroid[0] < d1.footprints[2].centroid[0]);
-  assert.deepEqual(d1.footprints.map(f => f.twin), d1.footprints.map(f => 17 - f.no));
+});
+
+test('zone colours as the Event Companion: tint 1 (its red) is the zone toward the top-left on every layout', () => {
+  // (measured on the PDF's 45 layout pages: the red zone is the top one, or the left one on Dawn of War and Sweeping
+  // Engagement, where the data's player 1 is on the right)
+  const sideways = new Set(['dawn_of_war', 'sweeping_engagement']);
+  const cen = (p) => [p.reduce((s, v) => s + v[0], 0) / p.length, p.reduce((s, v) => s + v[1], 0) / p.length];
+  let swapped = 0;
+  for (const c of ALL) {
+    assert.deepEqual(c.zones.map(z => z.tint).sort(), [1, 2], c.id);
+    const red = c.zones.find(z => z.tint === 1), blue = c.zones.find(z => z.tint === 2), [r, b] = [cen(red.poly), cen(blue.poly)];
+    if (sideways.has(c.deployment.id)) assert.ok(r[0] < 22 && b[0] > 22, `${c.id}: red on the left`);
+    else assert.ok(r[1] < 30 && b[1] > 30, `${c.id}: red at the top`);
+    if (red.player !== 1) swapped++;
+  }
+  assert.equal(swapped, 15, 'the 15 Dawn of War and Sweeping Engagement layouts');
 });
 
 test('the measurement model: every footprint of all 45 layouts re-placed from its anchors alone, within 0.05"', () => {

@@ -75,11 +75,11 @@ export function cornerPrompt(n, { hit = false, fromPrevIn = null, units = 'in' }
 
 /**
  * The little map of the corners (SVG markup): the table as the person sees it (not the card: they may stand at any
- * edge; drawn from a long edge), "You" at its near edge, corners 1 (your left), 2 (your right) and 3 (far right);
- * `done` of them tapped (green), the next one marked (accent).
+ * edge; drawn from a short edge, as the 2D map tells them to stand, 44:60), "You" at its near edge, corners 1 (your
+ * left), 2 (your right) and 3 (far right); `done` of them tapped (green), the next one marked (accent).
  */
 export function cornerDiagram(done = 0) {
-  const x0 = 22, y0 = 8, w = 96, h = 70; // the table seen from a long edge, 60:44
+  const w = 56, h = Math.round((w * 60) / 44), x0 = (140 - w) / 2, y0 = 12; // the table seen from a short edge, 44:60
   const C = [[x0, y0 + h], [x0 + w, y0 + h], [x0 + w, y0]];
   const edge = (a, b, on) => `<line class="arg-d-edge${on ? ' on' : ''}" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`;
   const dots = C.map(([x, y], i) => {
@@ -87,7 +87,7 @@ export function cornerDiagram(done = 0) {
     return `<g class="arg-d-c ${st}" data-corner="${i + 1}">${st === 'next' ? `<circle class="arg-d-ring" cx="${x}" cy="${y}" r="12"/>` : ''}`
       + `<circle cx="${x}" cy="${y}" r="8.5"/><text x="${x}" y="${y}">${i + 1}</text></g>`;
   }).join('');
-  return `<svg class="arg-diagram" viewBox="0 0 140 106" width="140" height="106" role="img" aria-label="Tap corner ${Math.min(done + 1, 3)}: the numbered corners, with you at the edge in front">`
+  return `<svg class="arg-diagram" viewBox="0 0 140 ${y0 + h + 30}" width="140" height="${y0 + h + 30}" role="img" aria-label="Tap corner ${Math.min(done + 1, 3)}: the numbered corners, with you at the edge in front">`
     + `<rect class="arg-d-table" x="${x0}" y="${y0}" width="${w}" height="${h}" rx="2"/>`
     + edge(C[0], C[1], done >= 2) + edge(C[1], C[2], done >= 3)
     + `<circle class="arg-d-other" cx="${x0}" cy="${y0}" r="3"/>`

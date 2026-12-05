@@ -2,15 +2,40 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.175.0",
+      "date": "2026-12-05",
+      "summary": "Terrain Setup: the map is drawn upright, exactly as each layout's page in the Event Companion",
+      "changes": [
+        "The map is now portrait, the same way up as the official layout page: the 44\" edges at the top and bottom, the 60\" edges at the sides (it was drawn on its side before). Stand at either short edge and it is the bottom of the map",
+        "Measurements are named for the upright map: \"from left\" and \"from right\" are the long (60\") edges, \"from top\" and \"from bottom\" the short (44\") ones. A few pieces on a centre line are now measured from the other, equally good corner",
+        "Terrain areas are renumbered in reading order, top to bottom and left to right; piece 1 and piece 16 (2 and 15, and so on) are the same piece, the table turned 180°",
+        "The deployment zones are coloured the same way round as the Event Companion's red and blue on every layout",
+        "A balanced ruin corner is named left or right by the shape drawn on the map, so the same piece always has the same name",
+        "Phone: the selected piece's measurements sit right under the map (the key follows the card), its two points are numbered on the map, and a piece tapped on the map brings its numbers into view",
+        "Phone held sideways: the whole map fits under the toolbar at any height; with Measurements on, only the selected piece's are drawn on a map that small",
+        "Tablet and desktop: the selected piece's card sits beside the checklist on more tablets, a tall card no longer covers the list, and a large screen uses its width",
+        "Print: an A4 page held upright with the map as large as it fits, its labels larger; every layout fits on two pages, in centimetres too",
+        "Live AR: from a short edge, the layout is laid with your edge as the bottom of the map, as the map and the printed sheet say; the corner guide shows the table from a short edge"
+      ]
+    },
+    {
+      "version": "1.174.1",
+      "date": "2026-12-05",
+      "summary": "Terrain Setup AR: fine outlines show exactly where each piece's edges go",
+      "changes": [
+        "In AR, every terrain area's outline is now a fine line on its exact edge. The selected piece used to get a thick blue band that hid where its edge was; it still stands out by its blue colour and pulsing fill"
+      ]
+    },
+    {
       "version": "1.174.0",
       "date": "2026-12-04",
       "summary": "New: Terrain Setup app at /terrain/ - where every terrain piece goes for your 11th edition matchup",
       "changes": [
-        "Pick your Force Disposition and your opponent's, then Layout A, B or C: the map is the official layout card, drawn upright as on its page in the Event Companion (the 44\" edges at the top and bottom), with every terrain area numbered in reading order and its walls drawn",
+        "Pick your Force Disposition and your opponent's, then Layout A, B or C: the map is the official layout card, with every terrain area numbered and its walls drawn",
         "Each piece shows its tape measurements from the nearest table edges, with a close-up of the selected piece; Measurements shows every piece's at once (on a small screen, every one that fits plus all of the selected piece's)",
         "Tick pieces off as you place them: the checklist remembers your progress for each layout on this device",
         "Show or hide the deployment zones and the objectives, and measure in inches, eighths of an inch or centimetres. Objectives are 11th edition terrain objectives: the terrain area an objective's point is in is the objective",
-        "Print makes an A4 sheet for the table: the map upright, as large as the page allows, with every measurement, and a list of every terrain area and objective",
+        "Print makes a sheet for the table: the map with every measurement, and a list of every terrain area and objective",
         "Live AR (Chrome on Android with ARCore): tap three corners of the table and the layout appears on it at true size - each area's outline, its walls as see-through ghosts at their real height, each terrain objective's area ringed in gold; step through the pieces, mark each one placed, switch Measurements on to check the distances from the edges, and point at any spot to read how far it is from your edges",
         "Works offline once opened, on a phone (upright or sideways), tablet or computer; a link such as /terrain/#/purge-the-foe/reconnaissance/C opens that set-up directly"
       ]

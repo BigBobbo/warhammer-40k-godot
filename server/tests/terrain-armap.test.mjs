@@ -58,8 +58,9 @@ test('all 8 tap sequences, long and short edges, any world turn: every card corn
     const firstLen = Math.hypot(seq[1][0] - seq[0][0], seq[1][1] - seq[0][1]);
     assert.equal(r.edge, firstLen === 60 ? 'long' : 'short', where);
     seen[r.edge]++;
-    // the person's edge on the card: a long edge is its left edge, a short one its top edge (flip: right / bottom)
-    assert.equal(r.near, r.edge === 'long' ? 'left' : 'top', where);
+    // the person's edge on the card: a long edge is its left edge, a short one its bottom edge, as the 2D map is read
+    // from a short edge (flip: right / top)
+    assert.equal(r.near, r.edge === 'long' ? 'left' : 'bottom', where);
     // the matched card corners: the person's edge first, same turn as the taps
     assert.ok(r.corners.every(c => K.some(k => k[0] === c[0] && k[1] === c[1])), where);
     // one of the two proper placements, the same for all four corners (the other is a whole table away)
@@ -97,7 +98,7 @@ test('exact taps: the mapping is exact, both placements are reachable with flip,
     const p = placement(r, W), q = placement(f, W);
     assert.ok(p.err < 1e-9 && q.err < 1e-9, `${JSON.stringify(seq)}: ${p.err} ${q.err}`);
     assert.notEqual(p.which, q.which, 'flip gives the other placement');
-    assert.equal(f.near, r.edge === 'long' ? 'right' : 'bottom');
+    assert.equal(f.near, r.edge === 'long' ? 'right' : 'top');
     assert.equal(f.flipped, true);
     // the corners of the person's edge are on that card edge
     const onEdge = { bottom: c => c[1] === 60, top: c => c[1] === 0, left: c => c[0] === 0, right: c => c[0] === 44 };
@@ -115,10 +116,16 @@ test('exact taps: the mapping is exact, both placements are reachable with flip,
   const r = A.tableFromTaps(W(0, 0), W(0, 60), W(44, 60));
   assert.deepEqual(r.corners, [[0, 0], [0, 60], [44, 60]]);
   assert.deepEqual([r.edge, r.near, r.turn], ['long', 'left', 'anticlockwise']);
-  // ...and from a short edge: the person at the card's top edge, facing down the map
-  const s = A.tableFromTaps(W(44, 0), W(0, 0), W(0, 60));
-  assert.deepEqual(s.corners, [[44, 0], [0, 0], [0, 60]]);
-  assert.deepEqual([s.edge, s.near, s.turn], ['short', 'top', 'anticlockwise']);
+  // ...and from a short edge: the person at the card's bottom edge, facing up the map - the map's left on their left,
+  // as the 2D map and the printed sheet say to read it
+  const s = A.tableFromTaps(W(0, 60), W(44, 60), W(44, 0));
+  assert.deepEqual(s.corners, [[0, 60], [44, 60], [44, 0]]);
+  assert.deepEqual([s.edge, s.near, s.turn], ['short', 'bottom', 'anticlockwise']);
+  // (tapped from the other short edge the same way, the layout is laid the other way round: their edge is again the
+  // card's bottom)
+  const s2 = A.tableFromTaps(W(44, 0), W(0, 0), W(0, 60));
+  assert.deepEqual(s2.corners, [[0, 60], [44, 60], [44, 0]]);
+  assert.equal(s2.near, 'bottom');
 });
 
 test('a scale error different along the two table axes is fitted out; true size when fit is off', () => {

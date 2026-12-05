@@ -115,7 +115,7 @@ const labelFit = (page, notes = '#map-notes') => page.evaluate((notes) => {
   return {
     drawn: boxes.length, over, tapes: Number(svg.dataset.tapes), hidden: Number(svg.dataset.hidden),
     textPx: Math.round(10 * Math.min(...[...svg.querySelectorAll('.tm-pill text')].map(t => t.getBoundingClientRect().height))) / 10,
-    mapW: Math.round(svg.getBoundingClientRect().width), cap: cap?.textContent ?? '', capShown: !!cap?.checkVisibility(),
+    mapW: Math.round(svg.getBoundingClientRect().width), cap: cap?.textContent ?? '', capShown: !!cap?.checkVisibility(), sparse: svg.dataset.sparse === '1',
   };
 }, notes);
 const screenOf = (page) => page.evaluate(() => document.getElementById('main').className.replace('screen screen-', ''));
@@ -236,9 +236,9 @@ try {
     // are counted under the map (the selected piece's own are always drawn, and the checklist has them all)
     const fit = await labelFit(page);
     const allTapes = VIEW.tapes(L, { measure: 'all', objectives: true, selected: first.no }).length;
-    check(`phone: Measurements on (map ${fit.mapW} px wide): ${fit.drawn} labels drawn, none on another, text ${fit.textPx} px tall; the other ${fit.hidden} of ${fit.tapes} said so under the map`,
+    check(`phone: Measurements on (map ${fit.mapW} px wide): ${fit.drawn} labels drawn, none on another, text ${fit.textPx} px tall; the other ${fit.hidden} of ${fit.tapes} said so in the map's key`,
       fit.over === 0 && fit.drawn + fit.hidden === fit.tapes && fit.tapes === allTapes && fit.drawn >= 0.7 * fit.tapes && fit.textPx >= 9
-      && (fit.hidden === 0 ? !fit.capShown : fit.capShown && fit.cap.startsWith(`${fit.tapes - fit.hidden} of ${fit.tapes} measurements fit on the map at this size`)), JSON.stringify(fit));
+      && (fit.hidden === 0 ? !fit.capShown : !fit.sparse && fit.capShown && fit.cap.startsWith(`${fit.tapes - fit.hidden} of ${fit.tapes} measurements are on the map; the rest would run into other labels.`)), JSON.stringify(fit));
     await shot(page, 'phone_05_measurements');
     // select the sample (a turned piece) from the list: the map (scrolled into view), its card and its labels
     await press(`#row-f${f.no} .piece-main`);
@@ -343,7 +343,7 @@ try {
     // un-tick one; clear them all
     await page.locator(`#row-f${three[0]} .chk input`).tap();
     check(`phone: un-ticking one: "2 of ${N} placed"`, (await progressText(page)) === `2 of ${N} placed`
-      && (await page.textContent('#progress-obj')) === `· 0 of ${L.objectives.length} objectives` && await page.isHidden('#done-banner'));
+      && (await page.textContent('#progress-obj')) === `0 of ${L.objectives.length} objectives` && await page.isHidden('#done-banner'));
     // every terrain area placed: the checklist says the terrain is set up (the objectives are counted, not needed)
     for (const x of L.footprints) if (!(await page.isChecked(`#row-f${x.no} .chk input`))) await page.locator(`#row-f${x.no} .chk input`).tap();
     const banner = await page.evaluate(() => ({ shown: !!document.getElementById('done-banner')?.checkVisibility(), text: document.getElementById('done-banner').textContent.replace(/\s+/g, ' ').trim(),
@@ -414,7 +414,7 @@ try {
     // selected piece's column)
     const legendShown = () => page.evaluate(() => [...document.querySelectorAll('.legend')].filter(e => e.checkVisibility()).map(e => e.textContent));
     const leg0 = await legendShown();
-    check('tablet: the legend shown is the one beside the map (one legend on the screen)', leg0.length === 1 && await page.locator('#map-notes-side .legend').isVisible(), JSON.stringify(leg0));
+    check('tablet: the legend shown is the one beside the map (one legend on the screen)', leg0.length === 1 && await page.locator('#map-notes .legend').isVisible(), JSON.stringify(leg0));
     await press('#tb-zones');
     await press('#tb-objectives');
     const leg1 = await legendShown();
@@ -469,10 +469,11 @@ try {
     check('desktop: Enter on Next twice: two pieces on, the focus still on Next', fNext1 === 'next' && (await focusedId(page)) === 'next'
       && (await selKey(page)) === String(order[order.indexOf(k0) + 2]), `${fNext1} ${await focusedId(page)} ${await selKey(page)}`);
     // (the list's own order: the pieces by number, then the objectives in reading order, down the map as the pieces
-    // are numbered: from one deployment zone to the other)
+    // are numbered: layout.mjs readingOrder)
     const objKeys = await page.$$eval('#objs li.piece', els => els.map(e => e.dataset.key)), objYs = objKeys.map(id => L.objectives.find(o => o.id === id)?.y);
+    const objWant = LAY.readingOrder(L.objectives, o => [o.x, o.y]).map(o => o.id);
     check('desktop: the objectives are listed in reading order, down the map (as the pieces are numbered)',
-      objKeys.length === L.objectives.length && objYs.every((y, i) => y !== undefined && (i === 0 || y >= objYs[i - 1] - 1)), JSON.stringify(objKeys.map((k, i) => `${k}@${objYs[i]}`)));
+      JSON.stringify(objKeys) === JSON.stringify(objWant) && objYs.every((y, i) => y !== undefined && (i === 0 || y >= objYs[i - 1] - 1)), JSON.stringify(objKeys.map((k, i) => `${k}@${objYs[i]}`)));
     const listKeys = [...order, ...objKeys];
     await page.evaluate((last) => window.__terrain.select(last), listKeys.length > 1 ? listKeys[listKeys.length - 2] : order[0]);
     await page.focus('#next');
@@ -660,7 +661,18 @@ try {
     const pages = (pdfTxt.match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length;
     check(`print: the PDF is A4 portrait (${boxes[0]?.map(v => Math.round(v)).join(' × ')} pt), ${pages} pages: the map and its key, then the tables`,
       pages === 2 && boxes.length >= 1 && boxes.every(([w, h]) => Math.abs(w - 595.3) < 2 && Math.abs(h - 841.9) < 2), JSON.stringify({ pages, boxes }));
+    // ...drawn at the size it prints (its labels and numbers print at their own size, not scaled down)
+    check(`print: the map drawn ${await page.getAttribute('#print-sheet .ps-map svg', 'width')} px wide for ${onPage.drawnW} px on the page: its text prints at its own size`,
+      Math.abs(Number(await page.getAttribute('#print-sheet .ps-map svg', 'width')) / onPage.drawnW - 1) < 0.03);
+    // in centimetres (longer cells) too: still two pages, the objectives' table whole on the second
     await page.emulateMedia({ media: 'screen' });
+    await page.selectOption('#tb-units', 'cm');
+    await page.emulateMedia({ media: 'print' });
+    const pdfCm = (await page.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1');
+    const pagesCm = (pdfCm.match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length;
+    check(`print (cm): ${pagesCm} pages, the map and its key, then both tables`, pagesCm === 2 && (await page.textContent('#ps-pieces tbody tr td:nth-child(5)')).includes(' cm from '), String(pagesCm));
+    await page.emulateMedia({ media: 'screen' });
+    await page.selectOption('#tb-units', 'in');
     await page.setViewportSize(DESKTOP.viewport);
     check('print: back on screen, the set-up is as it was', await page.isVisible('#map-svg') && !(await page.isVisible('#print-sheet')));
     await ctx.close();
@@ -698,12 +710,12 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('sheet').open);
     check('ar: from the keyboard: Enter on AR, Escape: the focus back on AR', (await focusedId(page)) === 'tb-ar' && !(await page.isDisabled('#tb-ar')), await focusedId(page));
-    // How to measure, from the line beside the map: a sheet with the four rules
+    // How to measure, from the map's key (under the selected piece's card): a sheet with the four rules
     await page.tap('#map-notes [data-howto]');
     await page.waitForSelector('dialog#sheet[open][data-kind="howto"]', { timeout: 5000 });
     const how = await page.evaluate(() => document.getElementById('sheet').textContent.replace(/\s+/g, ' '));
     const orient = await page.textContent('#map-notes .orient');
-    check('ar: under the map, which way up it is ("Drawn as in the Event Companion: the 44" edges at top and bottom."); "How to measure" there opens the rules: where to stand, square to the nearest edge, the marked points, terrain objectives',
+    check('ar: in the map\'s key, which way up it is ("Drawn as in the Event Companion: the 44" edges at top and bottom."); "How to measure" there opens the rules: where to stand, square to the nearest edge, the marked points, terrain objectives',
       orient.startsWith('Drawn as in the Event Companion: the 44" edges at top and bottom.')
       && ['The map is drawn upright, as in the Event Companion: its top and bottom are the table\'s short (44") edges, its left and right the long (60") edges.',
         'Stand at either short edge and it is the bottom of the map', 'Every distance is square to the nearest table edge: "from left" and "from right" from a long (60") edge, "from top" and "from bottom" from a short (44") edge.',
@@ -895,6 +907,14 @@ try {
       const drawn = await page.evaluate(() => ({ badges: window.__arg.labels('badge').map(Number).sort((a, b) => a - b), objectives: [...window.__arg.drawn.objectives].sort(), walls: window.__arg.drawn.walls.size }));
       check(`arlive: the numbers of the 2D map on every piece (${N}), the ${L.objectives.length} terrain objectives (each one's area ringed), every wall as a 3D ghost`,
         JSON.stringify(drawn.badges) === JSON.stringify([...order].sort((a, b) => a - b)) && JSON.stringify(drawn.objectives) === JSON.stringify(L.objectives.map(o => o.id).sort()) && drawn.walls === nWalls, JSON.stringify(drawn));
+      // the outlines are FINE lines on each piece's exact edge (a thick band hid where the edge was): measure each
+      // drawn ribbon's width from its first two vertices (both sides of its first segment, card inches)
+      const widths = await page.evaluate(() => [...window.__arg.drawn.outlines.entries()].map(([no, m]) => {
+        const a = m.geometry.attributes.position.array;
+        return { no, w: Math.round(Math.hypot(a[0] - a[3], a[2] - a[5]) * 1000) / 1000, focus: no === window.__arg.focus };
+      }));
+      check(`arlive: every terrain area has a fine outline on its edge (${widths.length} of ${N}, the focused one ${widths.find(x => x.focus)?.w}" wide, the rest ${[...new Set(widths.filter(x => !x.focus).map(x => x.w))].join('/')}"; was 0.36" + a 1.1" halo)`,
+        widths.length === N && widths.every(x => x.w > 0.05 && x.w <= 0.15), JSON.stringify(widths));
       // Where: the ring over the table, in inches from the person's own edges (10" from the left end, 20" from the far
       // edge: on the card 24" from its left edge, the person's, and 10" from its top)
       await aim(page, W(24, 10));
@@ -1061,9 +1081,10 @@ try {
     // 2. a phone in portrait, from a short edge, in centimetres, Measurements on in the app
     {
       // the physical table: 44" along x, 60" along z; the person stands at a short edge (world z = 60"), facing -z.
-      // tableFromTaps puts the card's top edge (Y = 0, a short edge) in front of them: the card's right edge on their
-      // left, its left edge on their right; card (X, Y) lies at x = 44" − X (their left to right), z = 60" − Y
-      const W = (X, Y) => [(44 - X) * M, 0, (60 - Y) * M];
+      // tableFromTaps puts the card's bottom edge (Y = 60, a short edge) in front of them, as the 2D map says to read it
+      // (How to measure: stand at either short edge and it is the bottom of the map): the card's left edge on their
+      // left, its right edge on their right; card (X, Y) lies at x = X (their left to right), z = Y
+      const W = (X, Y) => [X * M, 0, Y * M];
       const { ctx, page } = await newPage(browser, 'arlive-phone', PHONE);
       await ctx.addInitScript(standIn);
       await page.goto(`${BASE}/terrain/#/take-and-hold/disruption/B`);
@@ -1081,11 +1102,11 @@ try {
       await page.addStyleTag({ content: BACKDROP });
       const st = await page.evaluate(() => ({ focus: window.__arg.focus, units: window.__arg.units, m: window.__arg.layers.measurements }));
       check(`arlive (phone): AR starts on the app's piece (${f2.no}), in cm, with Measurements on as in the app`, st.focus === f2.no && st.units === 'cm' && st.m, JSON.stringify(st));
-      for (const p of [W(44, 0), W(0, 0), W(0, 60)]) await tapAt(page, p);
+      for (const p of [W(0, 60), W(44, 60), W(44, 0)]) await tapAt(page, p);
       await page.waitForFunction(() => !!window.__arg.table);
       const t2 = await page.evaluate(() => ({ near: window.__arg.table.near, edge: window.__arg.table.edge, table: document.getElementById('arg-table').textContent, warn: document.getElementById('arg-warn').textContent }));
       check('arlive (phone): from a short edge: "Table read as 60.0" × 44.0" – you are at a short edge", no warning',
-        t2.near === 'top' && t2.edge === 'short' && t2.table === 'Table read as 60.0" × 44.0" – you are at a short edge' && t2.warn === '', JSON.stringify(t2));
+        t2.near === 'bottom' && t2.edge === 'short' && t2.table === 'Table read as 60.0" × 44.0" – you are at a short edge' && t2.warn === '', JSON.stringify(t2));
       let phys = true, kept = true, nW = 0;
       for (const f of L.footprints) {
         phys &&= same(await drawnAt(page, 'f', f.no), f.poly.map(([X, Y]) => W(X, Y)));
@@ -1098,13 +1119,13 @@ try {
         }
       }
       check(`arlive (phone): every piece and wall (${nW}) lands where the physical table has it, and no L ruin is mirrored`, phys && kept);
-      // (8" from the right side and 10" from the far edge: on the card 8" from its left edge, 10" from its bottom)
-      await aim(page, W(8, 50));
+      // (8" from the right side and 10" from the far edge: on the card 8" from its right edge, 10" from its top)
+      await aim(page, W(36, 10));
       check(`arlive (phone): Where in cm from the person's edges: "${LAY.fmtLen(8, 'cm')} from right · ${LAY.fmtLen(10, 'cm')} from the far edge"`,
         await waitTxt(page, 'arg-big-t', `${LAY.fmtLen(8, 'cm')} from right · ${LAY.fmtLen(10, 'cm')} from the far edge`));
-      // at the card's top edge: the card's right is the person's left, its left their right, its top their own edge;
-      // their left or right first
-      const word = { left: 'right', right: 'left', top: 'your edge', bottom: 'the far edge' };
+      // at the card's bottom edge: the card's left and right are the person's, its bottom their own edge, its top the
+      // far one - the words the 2D map uses, but 'your edge' / 'the far edge' for bottom / top; their left or right first
+      const word = { left: 'left', right: 'right', top: 'the far edge', bottom: 'your edge' };
       const lines = f2.anchors.map(a => `${LAY.fmtLen(a.x.d, 'cm')} from ${word[a.x.edge]} · ${LAY.fmtLen(a.y.d, 'cm')} from ${word[a.y.edge]}`);
       const m2 = { pills: await page.evaluate(() => window.__arg.labels('pill').sort()), lines: await flines(page) };
       check(`arlive (phone): piece ${f2.no}'s points in the person's words ("${lines.join('", "')}") and its tapes in cm (${pillTexts(f2, 'cm').join(', ')})`,
@@ -1114,7 +1135,7 @@ try {
       // closer, over the piece (the person's edge at the bottom, their left edge on the left)
       await topDown(page, W(f2.centroid[0], f2.centroid[1]), 600, 310, 380);
       // (the ring 5" to the person's right of the piece and 7" further from them)
-      await aim(page, W(f2.centroid[0] - 5, f2.centroid[1] + 7));
+      await aim(page, W(f2.centroid[0] + 5, f2.centroid[1] - 7));
       await page.waitForTimeout(200);
       await shot(page, 'ar_06_phone_short_edge');
       await page.tap('#arg-end');
@@ -1151,6 +1172,29 @@ try {
       geo.header === 'none' && geo.back && geo.panelLeft >= geo.mapRight - 1 && geo.mapTop >= geo.tbBottom - 1 && geo.mapBottom <= geo.vh
       && geo.mapH > 1.25 * geo.mapW && geo.mapH >= 0.85 * (geo.vh - geo.tbBottom) && geo.touching === 0, JSON.stringify(geo));
     await shot(page, 'landscape_01_setup');
+    // lower phones held sideways (Pixel 7, Galaxy S9, iPhone SE): the map gives way to the height - whole on the screen
+    // under the toolbar, at the top of the page and at its end (it stays beside the checklist to the last row)
+    {
+      const mapBox = () => page.evaluate(() => { const m = document.getElementById('map-svg').getBoundingClientRect(), tb = document.querySelector('.toolbar').getBoundingClientRect(); return { top: Math.round(m.top), bottom: Math.round(m.bottom), w: Math.round(m.width), h: Math.round(m.height), tb: Math.round(tb.bottom), vh: innerHeight }; });
+      const whole = (b) => b.top >= b.tb - 1 && b.bottom <= b.vh;
+      const low = [];
+      for (const [w, h] of [[863, 360], [740, 360], [667, 375]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForFunction(() => document.getElementById('map-svg').getBoundingClientRect().bottom <= innerHeight, null, { timeout: 5000 }).catch(() => {});
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await page.waitForTimeout(150);
+        const top = await mapBox(page);
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await page.waitForTimeout(150);
+        const end = await mapBox(page);
+        low.push({ size: `${w}x${h}`, top, end, ok: whole(top) && whole(end) && top.h > 1.25 * top.w });
+      }
+      check(`landscape: lower phones held sideways (863×360, 740×360, 667×375): the map whole on the screen (${low.map(x => `${x.top.w}×${x.top.h}`).join(', ')} px), at the top of the page and at its end`,
+        low.every(x => x.ok), JSON.stringify(low));
+      await page.setViewportSize(SIDEWAYS.viewport);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForFunction((h) => Math.round(document.getElementById('map-svg').getBoundingClientRect().height) === h, geo.mapH, { timeout: 5000 }).catch(() => {});
+    }
     // a row further down the checklist: the map stays beside it (sticky), the selected piece's card comes into view
     const lastNo = L.footprints[L.footprints.length - 1].no;
     await page.locator(`#row-f${lastNo} .piece-main`).scrollIntoViewIfNeeded();
@@ -1170,9 +1214,13 @@ try {
     await page.tap('#tb-measure');
     await page.waitForSelector('#map-svg.measure-all');
     await page.evaluate(() => window.scrollTo(0, 0));
-    const fit = await labelFit(page, '#map-notes-side');
-    check(`landscape: Measurements on: ${fit.drawn} of ${fit.tapes} labels on the map, none on another (text ${fit.textPx} px); the count beside it`,
-      fit.over === 0 && fit.drawn + fit.hidden === fit.tapes && fit.textPx >= 9 && (fit.hidden === 0 || (fit.capShown && fit.cap.startsWith(`${fit.tapes - fit.hidden} of ${fit.tapes} measurements fit`))), JSON.stringify(fit));
+    // (a map this small - under 6 px to the inch - would be buried under every piece's labels: only the selected
+    // piece's are drawn, and the key beside it says so)
+    const fit = await labelFit(page, '#map-notes');
+    const selTapes = VIEW.tapes(L, { measure: 'selected', selected: Number(await selKey(page)) }).length;
+    check(`landscape: Measurements on, the map ${fit.mapW} px wide: only the selected piece's ${selTapes} labels drawn (none on another, text ${fit.textPx} px), the ${fit.hidden} others said so beside it`,
+      fit.sparse && fit.over === 0 && fit.drawn === selTapes && fit.drawn + fit.hidden === fit.tapes && fit.textPx >= 9
+      && fit.capShown && fit.cap.startsWith('On a map this small only the selected piece\'s measurements are drawn'), JSON.stringify(fit));
     await shot(page, 'landscape_04_measurements');
     await page.tap('#tb-measure');
     // the way back: Layouts in the toolbar; the three layouts side by side

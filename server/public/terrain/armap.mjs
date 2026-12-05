@@ -18,11 +18,13 @@
 // THE TWO PLACEMENTS. A table looks the same turned 180°, so two placements fit any three corners. Both are right
 // for the terrain: every 11e layout is symmetric under that turn (layout.mjs, symmetric180; each footprint lands on
 // its twin). The turn does swap the two deployment zones (and the home objectives), so the AR guide must not say
-// whose zone is whose from the corners alone. The choice is fixed: the person's edge is the card's LEFT edge when it
-// is a long (60") edge and its TOP edge when it is a short (44") one; opts.flip picks the other placement (their edge
-// is the card's right / bottom edge). (For a landscape card, w > h, the same two placements on the table are its
-// bottom / top and left / right edges: the portrait card is the landscape one turned 90° clockwise, which turns its
-// bottom edge into the left one and its left edge into the top one. Tested.)
+// whose zone is whose from the corners alone. The choice is fixed: the person's edge is the card's BOTTOM edge when it
+// is a short (44") one - the way the 2D map and the printed sheet tell them to read it (app.mjs, How to measure: stand
+// at either short edge and it is the bottom of the map, left and right as they see them) - and its LEFT edge when it
+// is a long (60") one; opts.flip picks the other placement (their edge is the card's top / right edge). (For a
+// landscape card, w > h, the same two placements on the table are its right / left and bottom / top edges: the
+// portrait card is the landscape one turned 90° clockwise, which turns its right edge into the bottom one and its
+// bottom edge into the left one. Tested.)
 //
 // FIT. Like armath.registerBoard (which this builds on): the card is stretched along both table axes onto the tapped
 // corners (fit: true), which cancels most of ARCore's 1-4% scale error over the table; heights stay at true scale.
@@ -32,7 +34,7 @@ import { registerBoard, M_PER_IN } from '../calc/armath.mjs';
 /** The card (layout.mjs CARD): the Event Companion page, portrait, inches. */
 const CARD = { w: 44, h: 60 };
 /** The person's edge on the card, [the default placement, the other one (flip)], by the edge they stand at. */
-const NEAR = (w, h) => (h >= w ? { long: ['left', 'right'], short: ['top', 'bottom'] } : { long: ['bottom', 'top'], short: ['left', 'right'] });
+const NEAR = (w, h) => (h >= w ? { long: ['left', 'right'], short: ['bottom', 'top'] } : { long: ['bottom', 'top'], short: ['right', 'left'] });
 /** When tableFromTaps() warns: size off by more than offPct %, the second corner more than squareDeg off square, a
  *  first edge more than edgePct % from both 60" and 44", taps more than heightCm apart in height. */
 export const AR_LIMITS = { offPct: 2, squareDeg: 3, edgePct: 8, heightCm: 3 };

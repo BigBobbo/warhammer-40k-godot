@@ -26,9 +26,11 @@
 // take_and_hold_vs_reconnaissance_1 that makes the two large areas that carry ruin walls 'dense' 5" (the data says
 // exposed) and the two medium areas with a generator 'dense' 3" (the data says 5").
 //
-// NUMBERING, in reading order so a person can follow it down the map: top to bottom by centroid Y; the footprints
-// whose centroids lie within 1" (in Y) of the first footprint of such a row are one row, numbered left to right (by
-// X, then Y).
+// NUMBERING, in reading order so a person can follow it down the map: rows top to bottom, each numbered left to right
+// (by centroid X, then Y). A row is a run of footprints whose centroids, taken down the map, are each within ROW_GAP
+// (1") in Y of the one before; a wider gap starts the next row. (A row measured from its FIRST piece instead cuts
+// between pieces 0.01" apart wherever a row is staggered.) The rule reads the same from the other end, so with the
+// 180° symmetry (below) piece k's twin is always piece 17 - k: 1 and 16, 2 and 15, ... (tested on all 45 layouts).
 //
 // THE MEASUREMENT MODEL ("how far from the edges", to check every piece with a tape measure). An ANCHOR is a point of
 // a footprint with its perpendicular distances to the NEAREST long edge (left X = 0 or right X = 44) and to the
@@ -52,6 +54,12 @@
 // 45 layouts from the anchors alone: every vertex lands within 0.05" of the data. (Every axis-aligned rectangle in
 // the data is square to the table to 0.001°; the next nearest, at 0.57° and 1.0°, gets two anchors as the 0.5°
 // rule says, so the one-anchor rule never has to absorb a tilt.)
+//
+// ZONE COLOURS. The Event Companion tints one deployment zone red and the other blue, and its red zone is always the one
+// toward the top-left of the page: the top one (Hammer and Anvil, Tipping Point, Crucible of Battle, Search and
+// Destroy) or the left one (Dawn of War, Sweeping Engagement), whichever player's it is (the data's player 1 is on the
+// right in those two). A zone's `tint` follows that (1: the Companion's red, the smaller centroid X + Y; 2: its blue),
+// so the map's two zone colours fall the same way round as the page's on every layout.
 //
 // SYMMETRY. Every layout is the same turned 180° about the table centre (checked with whole polygons: footprints,
 // features and objectives map onto pieces of their own kind within 0.05"; the two deployment zones swap). Each
@@ -118,6 +126,15 @@ export const SHAPES = {
   pipe: { label: 'Pipe', size: '5.5" × 1"', poly: rect(5.5, 1), axis: [0, 1] },
   barricade: { label: 'Barricade', size: '3.5" × 1"', poly: [[0, 0], [3.5, 0], [3.5, 1], [3, 1], [3, 0.5], [0.5, 0.5], [0.5, 1], [0, 1]], axis: [0, 1] },
 };
+// The handed pairs: a piece and its mirror image. The dataset's piece ids do not always say the hand that is drawn (70 of
+// its 92 'corner-ruin-balanced-left' pieces are the right-hand outline, 8 of 86 '-right' ones the left), so a feature
+// is named by its drawn outline (handedKind): the same shape is then given the same name on every layout, and the name
+// matches the outline its card shows. The hand follows these template outlines, which every 'corner-ruin-left' /
+// '-right' piece already matches.
+const MIRROR = {
+  'corner-ruin-left': 'corner-ruin-right', 'corner-ruin-right': 'corner-ruin-left',
+  'corner-ruin-balanced-left': 'corner-ruin-balanced-right', 'corner-ruin-balanced-right': 'corner-ruin-balanced-left',
+};
 /** A piece id ('area-large-12', 'corner-ruin-left-5') -> its kind ('large', 'corner-ruin-left'). */
 export const kindOf = (id) => String(id).replace(/-\d+$/, '').replace(/^area-/, '');
 const shapeOf = (kind) => SHAPES[kind] ?? { label: kind.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()), size: '', poly: null, axis: null };
@@ -144,6 +161,21 @@ function centroid(poly) {
     a += f; cx += (p[0] + q[0]) * f; cy += (p[1] + q[1]) * f;
   }
   return a ? [cx / (3 * a), cy / (3 * a)] : poly[0];
+}
+/** A row's centroids are each within this (inches, in Y) of the one before (NUMBERING, in the header). */
+export const ROW_GAP = 1;
+/**
+ * Items in reading order (NUMBERING, in the header): rows top to bottom, a new row where the next centroid down is
+ * more than ROW_GAP below the one before; each row left to right (by X, then Y). at(item) -> [X, Y].
+ */
+export function readingOrder(items, at) {
+  const byY = [...items].sort((a, b) => at(a)[1] - at(b)[1] || at(a)[0] - at(b)[0]);
+  const rows = [];
+  for (const t of byY) {
+    const row = rows[rows.length - 1];
+    if (row && at(t)[1] - at(row[row.length - 1])[1] <= ROW_GAP + 1e-9) row.push(t); else rows.push([t]);
+  }
+  return rows.flatMap(row => row.sort((a, b) => at(a)[0] - at(b)[0] || at(a)[1] - at(b)[1]));
 }
 const segDist = (p, a, b) => {
   const ab = sub(b, a), l2 = dot(ab, ab), t = l2 ? Math.max(0, Math.min(1, dot(sub(p, a), ab) / l2)) : 0;
@@ -260,6 +292,17 @@ function fitShape(poly, tpl) {
     }
   }
   return best;
+}
+
+/** The kind a handed feature is drawn as (see MIRROR): its own when its outline fits its template unmirrored (or it
+ *  has no mirror kind, or the mirror's template fits no better), else its mirror kind. */
+export function handedKind(kind, poly) {
+  const other = MIRROR[kind];
+  if (!other) return kind;
+  const own = fitShape(poly, SHAPES[kind].poly);
+  if (!own || !own.mirrored) return kind;
+  const alt = fitShape(poly, SHAPES[other].poly);
+  return alt && !alt.mirrored && alt.err <= own.err + 1e-6 ? other : kind;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -397,11 +440,11 @@ const BUILT = new Map();
 /**
  * Everything the guide draws for one layout, in card inches (see the header). null for an unknown id. Worked out once
  * per layout (a few ms) and handed out as a new copy on every call, so callers may change what they get.
- * -> { id, letter, matchup, dispositions: [a, b], deployment: { id, name }, zones: [{ player, poly }],
+ * -> { id, letter, matchup, dispositions: [a, b], deployment: { id, name }, zones: [{ player, tint, poly }],
  *      objectives: [{ id, role, player, x, y, hostNos, anchor }], footprints: [footprint] (by number),
  *      symmetric180, warnings: [string] }
  * footprint: { no, id, cls, kind, label, size, poly, centroid, angleDeg, axisAligned, rect, category, heightIn,
- *      traits, objective, twin, features: [{ id, kind, label, size, poly, heightIn, category }], anchors: [anchor],
+ *      traits, objective, twin, features: [{ id, kind, drawn, label, size, poly, heightIn, category }], anchors: [anchor],
  *      place: { frame, local, mirrored, err } }
  */
 export function cardLayout(layoutId) {
@@ -429,18 +472,9 @@ function buildLayout(layoutId) {
   }
   const warnings = [];
 
-  // numbering in reading order: rows top to bottom (centroids within 1" in Y of the row's first), each left to right
-  // (the centroids as returned)
+  // numbering in reading order (see the header): rows top to bottom, each left to right (the centroids as returned)
   for (const t of tops) t.cen = centroid(t.card).map(r2);
-  const byY = [...tops].sort((a, b) => a.cen[1] - b.cen[1] || a.cen[0] - b.cen[0]);
-  const order = [];
-  while (byY.length) {
-    const y0 = byY[0].cen[1];
-    const row = byY.filter(t => t.cen[1] <= y0 + 1 + 1e-9);
-    row.sort((a, b) => a.cen[0] - b.cen[0] || a.cen[1] - b.cen[1]);
-    order.push(...row);
-    for (const t of row) byY.splice(byY.indexOf(t), 1);
-  }
+  const order = readingOrder(tops, t => t.cen);
   order.forEach((t, i) => { t.no = i + 1; });
 
   const objectives = L.objectives.map(o => {
@@ -496,7 +530,7 @@ function buildLayout(layoutId) {
       traits,
       objective: objectives.find(o => o.hostNos.includes(t.no))?.role ?? null,
       twin: null,
-      features: mine.map(f => { const fs = shapeOf(f.kind); return { id: f.id, kind: f.kind, label: fs.label, size: fs.size, poly: f.card, heightIn: f.h, category: f.cat }; }),
+      features: mine.map(f => { const hk = handedKind(f.kind, f.card), fs = shapeOf(hk); return { id: f.id, kind: f.kind, drawn: hk, label: fs.label, size: fs.size, poly: f.card, heightIn: f.h, category: f.cat }; }),
       anchors,
       place,
     };
@@ -519,6 +553,9 @@ function buildLayout(layoutId) {
   const zones = (dep?.zones ?? []).map(z => ({ player: z.player, poly: z.poly.map(v => toCard(v).map(r2)) }));
   const z1 = zones.find(z => z.player === 1), z2 = zones.find(z => z.player === 2);
   if (z1 && z2 && polyGap(z1.poly.map(rot180), z2.poly) > 0.05) symmetric180 = false;
+  // the zones' colours as the Event Companion's (see the header): tint 1 (its red) the zone toward the top-left
+  for (const z of zones) { const c = centroid(z.poly); z.cen = c[0] + c[1]; }
+  [...zones].sort((p, q) => p.cen - q.cen).forEach((z, i) => { z.tint = i + 1; delete z.cen; });
 
   // sanity checks
   for (const f of footprints) {

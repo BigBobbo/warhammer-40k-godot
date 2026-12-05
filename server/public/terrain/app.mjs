@@ -21,7 +21,7 @@
 //
 // Geometry and measurements come from layout.mjs (pure, tested); the drawing from mapview.mjs (pure, tested).
 
-import { DISPOSITIONS, dispositionName, layoutOptions, cardLayout, fmtLen, UNITS, anchorPoint } from './layout.mjs';
+import { DISPOSITIONS, dispositionName, layoutOptions, cardLayout, fmtLen, UNITS, anchorPoint, readingOrder } from './layout.mjs';
 import { mapSvg, mapWidthPx, closeUpView, PAD_PX, isTerrainObjective } from './mapview.mjs';
 import { TERRAIN_VERSION } from './version.mjs';
 import { LAYOUTS_SOURCE } from '../calc/rulesnote.mjs';
@@ -38,10 +38,14 @@ const UNIT_NAME = { in: 'in (0.1")', in8: 'in (⅛")', cm: 'cm' };
 const TWO_COL = '(orientation: landscape) and (min-width: 640px)';
 const SHORT = '(orientation: landscape) and (max-height: 520px)'; // a phone held sideways
 const CLOSEUP_PAD = 14;
+// the printed map is drawn at the size it prints (A4 held upright, 238 mm tall: terrain.css), so its labels and numbers
+// print at their own size (7.5-8.3 pt), not scaled down
+const PRINT_MAP_PX = 674;
 const SHORT_PAD = 18; // the map's margin (for the edge lengths) on a phone held sideways
 const SHORT_CARD_MIN = 320; // ...and the narrowest the selected piece's column gets there
 const PANEL_MIN = 340; // the narrowest the checklist's column gets beside the map (a tablet, a desktop)
 const SPLIT_MIN = 600; // from this wide, the panel has the selected piece's card beside the checklist
+const CARD_STICKY_MAX = 0.45; // above the checklist (not split), the card stays in view only up to this much of the screen
 const MAP_MIN = 240; // the narrowest map (px), where the height allows it
 const MAP_FLOOR = 160; // ...and where it does not (a very short window): smaller than this it is not a map
 
@@ -49,7 +53,7 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 // How to measure: the checklist's details and the sheet the map's orientation line opens (the printed key says it short)
 const ORIENT = 'Drawn as in the Event Companion: the 44" edges at top and bottom.';
 const HOWTO = [
-  'The map is drawn upright, as in the Event Companion: its top and bottom are the table\'s short (44") edges, its left and right the long (60") edges. Stand at either short edge and it is the bottom of the map; left and right are then as you see them. Every layout is the same turned 180°, so either short edge works; only the deployment zones swap ends.',
+  'The map is drawn upright, as in the Event Companion: its top and bottom are the table\'s short (44") edges, its left and right the long (60") edges. Stand at either short edge and it is the bottom of the map; left and right are then as you see them. Every layout is the same turned 180°, so either short edge works: piece 1 and piece 16 (2 and 15, and so on) are the same piece, and only the deployment zones swap over.',
   'Every distance is square to the nearest table edge: "from left" and "from right" from a long (60") edge, "from top" and "from bottom" from a short (44") edge.',
   'A rectangle square to the table has one marked corner. Every other piece (a turned one, and every trapezoid) has two marked points, 1 and 2, at the ends of one side: put that side on both points, with the piece on the side the close-up shows.',
   'Objectives are terrain objectives (11th edition): the terrain area an objective\'s point is in IS the objective, and a model is in range of it while it is within that area. The point is measured like a piece; a token on it is only a reminder.',
@@ -138,19 +142,9 @@ const S = {
 };
 const missionsOf = (a, b) => layoutOptions(a, b)[0]?.missions ?? { A: '', B: '' };
 const orderOf = (L) => [...L.footprints.map(f => f.no), ...objectivesOf(L).map(o => o.id)];
-/**
- * The objectives in reading order, as the terrain areas are numbered (layout.mjs): down the map, from one deployment
- * zone to the other; the ones within 1" (in Y) of a row's first are one row, left to right.
- */
-function objectivesOf(L) {
-  const byY = [...L.objectives].sort((p, q) => p.y - q.y || p.x - q.x), out = [];
-  while (byY.length) {
-    const y0 = byY[0].y, row = byY.filter(o => o.y <= y0 + 1 + 1e-9).sort((p, q) => p.x - q.x || p.y - q.y);
-    out.push(...row);
-    for (const o of row) byY.splice(byY.indexOf(o), 1);
-  }
-  return out;
-}
+/** The objectives in reading order, as the terrain areas are numbered (layout.mjs, readingOrder): down the map, each
+ *  row left to right. */
+const objectivesOf = (L) => readingOrder(L.objectives, o => [o.x, o.y]);
 const itemOf = (key) => (typeof key === 'number' ? S.layout?.footprints.find(f => f.no === key) : S.layout?.objectives.find(o => o.id === key)) ?? null;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -378,12 +372,11 @@ function renderSetup() {
         <h1 class="ctx" id="ctx" tabindex="-1">Layout ${o.letter}<span class="dot"> · </span>${esc(o.deployment.name)}
           <span class="sub">${esc(dispositionName(S.a))} vs ${esc(dispositionName(S.b))}<span class="missions"> · ${esc(m.A)} vs ${esc(m.B)}</span></span></h1>
         <div class="map-frame" id="map"></div>
-        <div class="map-notes" id="map-notes"></div>
       </section>
       <aside class="panel" aria-label="Terrain checklist">
         <div class="sel-col">
           <section class="card sel-card" id="sel-card" aria-live="polite"></section>
-          <div class="map-notes map-notes-side" id="map-notes-side"></div>
+          <div class="map-notes" id="map-notes"></div>
         </div>
         <div class="list-col">
           <div class="panel-head"><h2>Terrain</h2><div class="progress" id="progress" aria-live="polite"></div></div>
@@ -403,10 +396,18 @@ function renderSetup() {
   </div>`;
   drawAll();
   // the selected piece's card stays at the top of the checklist on two-column screens (not split): the rows keep clear
-  // of it (--card-h: how far a row scrolled into view must stay below the toolbar)
+  // of it (--card-h: how far a row scrolled into view must stay below the toolbar). A card taller than CARD_STICKY_MAX
+  // of the screen would leave no room for the rows under it: it scrolls with them instead (.card-free)
   if (window.ResizeObserver) {
     const card = $('#sel-card'), grid = $('.setup-grid');
-    cardObserver = new ResizeObserver(() => grid.style.setProperty('--card-h', `${Math.round(card.offsetHeight)}px`));
+    cardObserver = new ResizeObserver(() => {
+      const h = Math.round(card.offsetHeight), free = h > CARD_STICKY_MAX * window.innerHeight;
+      grid.style.setProperty('--card-h', `${free ? 0 : h}px`);
+      if (free !== grid.classList.contains('card-free')) {
+        grid.classList.toggle('card-free', free);
+        if (twoCol() && !isSplit()) log(`the card is ${h} px tall: it ${free ? 'scrolls with the checklist' : 'stays above the checklist'}`);
+      }
+    });
     cardObserver.observe(card);
   }
   // redraw at the new size when the space changes (rotation, a resized window, the page's scrollbar). (The grid's
@@ -424,7 +425,7 @@ function renderSetup() {
   }
 }
 function drawAll() {
-  // (the notes under the map first: the map is sized to the room they leave)
+  // (the map's key first: on a phone held sideways it heads the checklist, beside the map)
   drawLegend(); drawMap(); drawSelCard(); drawList(); drawProgress(); drawPrint();
 }
 
@@ -486,18 +487,24 @@ function drawMap() {
   // what the map leaves off, said under it
   const caption = () => {
     const el = frame.querySelector('svg'), n = Number(el?.dataset.tapes ?? 0), hidden = Number(el?.dataset.hidden ?? 0);
-    const text = prefs.measure && hidden > 0 ? `${n - hidden} of ${n} measurements fit on the map at this size: select a piece to see all of its own, or use the checklist.` : '';
+    const text = !prefs.measure || !hidden ? ''
+      : el?.dataset.sparse ? 'On a map this small only the selected piece\'s measurements are drawn: select a piece to see its own, or use the checklist for every one.'
+        : `${n - hidden} of ${n} measurements are on the map; the rest would run into other labels. Select a piece to see all of its own, or use the checklist.`;
     if (text !== S.capText) {
       S.capText = text;
       if (hidden) log(`map ${el?.getAttribute('width')} px: ${hidden} of ${n} measurements left off (no clear spot for their labels)`);
       for (const c of $$('.map-cap')) { c.textContent = text; c.hidden = !text; }
     }
   };
+  const split0 = isSplit();
   const w = mapWidth();
   frame.innerHTML = svg(w);
   caption();
   // (two columns: once the map is in, the column's height is known exactly; size again if that changes the fit)
   if (twoCol()) { const w2 = mapWidth(); if (Math.abs(w2 - w) > 2) { frame.innerHTML = svg(w2); caption(); } }
+  // the card beside the list or above it now: its "How to place it" opens or closes by where it is (moreHtml), and
+  // its close-up is sized for it
+  if (isSplit() !== split0 && $('#sel-card')?.childElementCount) drawSelCard();
 }
 /** The legend entries for this layout and the layers that are on. */
 function legendItems() {
@@ -518,18 +525,18 @@ function legendItems() {
   return items.map(([s, t]) => `<li>${s}${esc(t)}</li>`).join('');
 }
 /**
- * Under the map: which way round the table is (and How to measure), what the map leaves off, the legend, the layout's
- * note. A phone held sideways has no room under its map: the same block heads the checklist there (terrain.css).
+ * The map's key, under the selected piece's card (beside the map on a landscape screen; on a portrait one under the
+ * map, after the card, so the card's measurements show right under the map): which way round the table is (and How to
+ * measure), what the map leaves off, the legend, the layout's note. A phone held sideways has no room under its card:
+ * the key heads the checklist there (terrain.css).
  */
 function drawLegend() {
-  const L = S.layout;
-  const html = (main) => `<p class="orient"><span>${esc(ORIENT)}</span> <button class="link-btn howto-btn" data-howto>How to measure</button></p>`
+  const L = S.layout, el = $('#map-notes');
+  if (!el) return;
+  el.innerHTML = `<p class="orient"><span>${esc(ORIENT)}</span> <button class="link-btn howto-btn" data-howto>How to measure</button></p>`
     + `<p class="map-cap"${S.capText ? '' : ' hidden'}>${esc(S.capText ?? '')}</p>`
-    + `<ul class="legend"${main ? ' id="legend"' : ''}>${legendItems()}</ul>`
-    + (L.warnings.length ? `<div class="note"${main ? ' id="layout-note"' : ''}><b>Note on this layout</b><ul>${L.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '');
-  const a = $('#map-notes'), b = $('#map-notes-side');
-  if (a) a.innerHTML = html(true);
-  if (b) b.innerHTML = html(false);
+    + `<ul class="legend" id="legend">${legendItems()}</ul>`
+    + (L.warnings.length ? `<div class="note" id="layout-note"><b>Note on this layout</b><ul>${L.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '');
 }
 
 // ---- the selected piece
@@ -631,8 +638,8 @@ function drawSelCard() {
         <div class="sel-title"><h2 id="sel-title"><span class="visually-hidden">Piece ${f.no}: </span>${esc(f.label)}</h2><div class="sub tnum">${esc(f.size)}${f.axisAligned ? ' · square to the table' : ` · rotated ${turn}°`}</div></div>
         ${nav}
       </div>
-      <div class="closeup" id="closeup"></div>
       <div class="sel-meas" id="sel-meas">${f.anchors.map((a, k) => measHtml(a, f.anchors.length > 1 ? k + 1 : null)).join('')}</div>
+      <div class="closeup" id="closeup"></div>
       ${moreHtml(`<p class="sel-hint">${esc(howTo(f))}</p>${ob ? `<p class="sel-obj">${ICON.marker}<span>${esc(areaObjSentence(ob, f.no))}</span></p>` : ''}${featuresHtml(f)}`)}
       ${foot(done)}`;
   } else {
@@ -647,8 +654,8 @@ function drawSelCard() {
         <div class="sel-title"><h2 id="sel-title">${esc(roleName[o.role] ?? 'Objective')}</h2><div class="sub">${esc(sub)}</div></div>
         ${nav}
       </div>
-      <div class="closeup" id="closeup"></div>
       <div class="sel-meas" id="sel-meas">${measHtml(o.anchor, null)}</div>
+      <div class="closeup" id="closeup"></div>
       ${moreHtml(`<p class="sel-hint">${esc(hint)}</p>`)}
       ${foot(done)}`;
   }
@@ -712,7 +719,7 @@ function drawProgress() {
   const L = S.layout, pl = placedOf(L.id);
   const n = pl.f.filter(no => L.footprints.some(f => f.no === no)).length, N = L.footprints.length;
   const k = pl.o.filter(id => L.objectives.some(o => o.id === id)).length, K = L.objectives.length;
-  $('#progress').innerHTML = `<span><b id="progress-text">${n} of ${N} placed</b>${K ? ` <span class="progress-obj" id="progress-obj">· ${k} of ${K} objectives</span>` : ''}</span>`
+  $('#progress').innerHTML = `<span class="progress-txt"><b id="progress-text">${n} of ${N} placed</b>${K ? `<span class="progress-obj" id="progress-obj">${k} of ${K} objectives</span>` : ''}</span>`
     + `<span class="bar" aria-hidden="true"><i style="width:${Math.round((100 * n) / N)}%"></i></span>`;
   // every terrain area placed: say so (the objectives are a reminder token each, counted but not needed for it)
   const banner = $('#done-banner');
@@ -754,17 +761,27 @@ function reveal(key, from) {
     if (from !== 'nav') scrollToCard();
   } else if (!twoCol() && !isSplit()) {
     // a phone: a row tapped further down brings back the map and the card under it; the next piece after Mark as
-    // placed shows its card from the top
+    // placed shows its card from the top; a piece tapped on the map shows its measurements under it
     if (from === 'list') $('.map-col')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     else if (from === 'placed') scrollToCard();
+    else if (from === 'map') revealMeas();
   } else if (!twoCol()) {
     // a tablet held upright: the card stays beside the checklist, under the map; Next and Mark as placed bring the
-    // next row into view beside it
+    // next row into view beside it, a piece tapped on the map its measurements
     if (from === 'nav' || from === 'placed') rowOf(key)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    else if (from === 'map') revealMeas();
   } else if (from !== 'list') {
     // two columns: the row, clear of the card that stays above the checklist (.piece's scroll-margin, --card-h)
     rowOf(key)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
+}
+/** One column: the selected piece's measurement lines (the card's head and its numbers) scrolled up into view if they
+ *  are below the bottom of the screen - only as far as that, so the map stays in view above them. */
+function revealMeas() {
+  const m = $('#sel-meas');
+  if (!m) return;
+  const r = m.getBoundingClientRect(), below = r.bottom + 12 - window.innerHeight;
+  if (below > 0) window.scrollBy({ top: below, behavior: 'smooth' });
 }
 function scrollToCard() {
   const card = $('#sel-card');
@@ -895,10 +912,12 @@ function drawPrint() {
   const el = $('#print-sheet');
   if (!el) return;
   const L = S.layout, o = S.opt, u = prefs.units;
-  const pt = (a) => `${esc(fmtLen(a.x.d, u))} from ${a.x.edge}, ${esc(fmtLen(a.y.d, u))} from ${a.y.edge}`;
+  // (each 'N from edge' kept on one line: a cell breaks only between the two)
+  const pt = (a) => `<span class="nw">${esc(fmtLen(a.x.d, u))} from ${a.x.edge},</span> <span class="nw">${esc(fmtLen(a.y.d, u))} from ${a.y.edge}</span>`;
+  el.dataset.units = u;
   el.innerHTML = `<div class="ps-head"><h1>${esc(dispositionName(S.a))} vs ${esc(dispositionName(S.b))} · Layout ${o.letter}</h1>
       <span class="ps-sub">${esc(o.deployment.name)} · ${esc(o.missions.A)} vs ${esc(o.missions.B)}</span></div>
-    <div class="ps-map">${mapSvg(L, { widthPx: 800, measure: 'all', zones: true, objectives: true, units: u, label: `Layout ${o.letter} with every measurement` })}</div>
+    <div class="ps-map">${mapSvg(L, { widthPx: PRINT_MAP_PX, measure: 'all', zones: true, objectives: true, units: u, label: `Layout ${o.letter} with every measurement` })}</div>
     <p class="ps-key">Drawn as in the Event Companion: the short (44") edges at the top and bottom; stand at either one and it is the bottom. Distances are square to the nearest table edge (44" × 60"): to the marked corner of a rectangle square to the table, or to points 1 and 2 at the ends of one side of every other piece (turned, or a trapezoid). Objectives are terrain objectives: the terrain area an objective's point is in is the objective.</p>
     <div class="ps-tables">
       <h2>Terrain areas</h2>

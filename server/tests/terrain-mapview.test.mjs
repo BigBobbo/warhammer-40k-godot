@@ -182,14 +182,19 @@ test('number badges sit on their own piece and clear of the objective markers', 
   }
 });
 
-test('the grid: 6" lines, stronger every 12", the centre lines dashed on their own (none under them)', () => {
+test('the grid: 6" lines from the centre lines, stronger every 12", the centre lines dashed on their own (none under them)', () => {
   const svg = draw(cardLayout(SAMPLE), { widthPx: 545 });
   // [axis, value] of each line of a path ("M6 0V60": a vertical line at x = 6; "M0 6H44": a horizontal one at y = 6)
   const linesOf = (cls) => [...byClass(svg, cls)[0].attrs.d.matchAll(/M([-\d.]+) ([-\d.]+)([VH])/g)].map(m => (m[3] === 'V' ? `x${m[1]}` : `y${m[2]}`));
   const six = linesOf('tm-grid'), twelve = linesOf('tm-grid12'), centre = linesOf('tm-centre');
   assert.deepEqual(centre, [`x${CARD.w / 2}`, `y${CARD.h / 2}`], 'the centre lines: 22" across, 30" down');
-  assert.deepEqual(twelve, ['x12', 'x24', 'x36', 'y12', 'y24', 'y36', 'y48']);
-  assert.deepEqual(six, ['x6', 'x18', 'x30', 'x42', 'y6', 'y18', 'y42', 'y54'], 'every 6" line, but the 12" ones and the 30" centre line');
+  // (counted from the centre lines: the same from either end, as the 180° turn that maps every layout onto itself)
+  assert.deepEqual(twelve, ['x10', 'x34', 'y6', 'y18', 'y42', 'y54']);
+  assert.deepEqual(six, ['x4', 'x16', 'x28', 'x40', 'y12', 'y24', 'y36', 'y48'], 'every 6" line, but the 12" ones and the centre lines');
+  for (const v of [...six, ...twelve]) {
+    const a = v[0], x = Number(v.slice(1)), size = a === 'x' ? CARD.w : CARD.h;
+    assert.ok([...six, ...twelve].includes(`${a}${size - x}`), `${v} has its 180° twin`);
+  }
 });
 
 test('a point\'s number (1, 2) sits off the piece\'s tape lines and clear of its labels', () => {
@@ -374,7 +379,11 @@ test('zones and objectives are layers that can be turned off', () => {
     const zones = byClass(on, 'tm-zone');
     assert.equal(zones.length, L.zones.length, `${id}: zones`);
     assert.deepEqual(zones.map(z => z.attrs['data-player']).sort(), L.zones.map(z => String(z.player)).sort());
-    for (const z of zones) assert.ok(hasClass(z, `z${z.attrs['data-player']}`));
+    // (coloured as the Event Companion's zones, by tint: layout.mjs; not by player)
+    for (const z of zones) {
+      const want = L.zones.find(q => String(q.player) === z.attrs['data-player']);
+      assert.ok(hasClass(z, `z${want.tint}`) && z.attrs['data-tint'] === String(want.tint), `${id}: zone of player ${want.player} drawn as tint ${want.tint}`);
+    }
     const objs = byClass(on, 'tm-obj');
     assert.equal(objs.length, L.objectives.length, `${id}: objectives`);
     for (const g of objs) {
@@ -589,3 +598,36 @@ test('paint order: the other labels, then the numbers over them, then the select
   assert.ok(tl.findIndex(k => hasClass(k, 'sel')) > tl.findLastIndex(k => !hasClass(k, 'sel')));
 });
 function samplePieceNo(L) { return (L.footprints.find(f => !f.axisAligned && f.anchors.length === 2) ?? L.footprints[0]).no; }
+
+test('a phone held upright numbers the points (1, 2) on the map too; a phone held sideways leaves them to the close-up', () => {
+  // (a map about 388 px wide, 7.5 px to the inch; a point's number gives way only where the piece's labels would then
+  // have no clean arrangement, and the card and the close-up number them anyway)
+  let two = 0, numbered = 0;
+  for (const id of IDS) {
+    const L = cardLayout(id);
+    for (const f of L.footprints.filter(x => x.anchors.length > 1)) {
+      two++;
+      const svg = mapSvg(L, { widthPx: 388, selected: f.no, cull: true });
+      const n = (svg.match(/class="tm-pin"/g) ?? []).length;
+      assert.ok(n === 0 || n === 2, `${id} #${f.no}: both points numbered or neither`);
+      if (n === 2) numbered++;
+      if (f.no === 1) assert.equal((mapSvg(L, { widthPx: SIDEWAYS_W, padPx: 18, selected: f.no, cull: true }).match(/class="tm-pin"/g) ?? []).length, 0, `${id}: sideways`);
+    }
+  }
+  assert.ok(numbered >= 0.95 * two, `${numbered} of ${two} two-point pieces numbered on a phone`);
+});
+
+test('Measurements on a map under 6 px to the inch (a phone held sideways): only the selected piece\'s, the rest counted as left out', () => {
+  for (const id of IDS.slice(0, 9)) {
+    const L = cardLayout(id), f = L.footprints[1];
+    const all = tapes(L, { measure: 'all' }).length, own = tapes(L, { measure: 'selected', selected: f.no }).length;
+    const small = mapSvg(L, { widthPx: 209, padPx: 18, measure: 'all', selected: f.no, cull: true });
+    assert.ok(small.includes('data-sparse="1"'), id);
+    assert.equal((small.match(/<g class="tm-pill[ "]/g) ?? []).length, own, `${id}: the selected piece's labels only`);
+    assert.ok(small.includes(`data-tapes="${all}" data-hidden="${all - own}"`), `${id}: the rest counted`);
+    // (a phone held upright, 7.5 px to the inch, still draws every one that fits; the printed sheet every one)
+    const phone = mapSvg(L, { widthPx: 388, measure: 'all', selected: f.no, cull: true });
+    assert.ok(!phone.includes('data-sparse') && (phone.match(/<g class="tm-pill[ "]/g) ?? []).length > own, id);
+    assert.ok(!mapSvg(L, { widthPx: 209, measure: 'all' }).includes('data-sparse'), `${id}: not culled, never sparse`);
+  }
+});

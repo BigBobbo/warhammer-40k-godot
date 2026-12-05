@@ -98,6 +98,9 @@ test('the corner step: what to tap, the distance from the last corner, the littl
   const pos = (svg, i) => svg.match(new RegExp(`data-corner="${i}">(?:<circle class="arg-d-ring"[^>]*/>)?<circle cx="([\\d.]+)" cy="([\\d.]+)"`)).slice(1).map(Number);
   const d = R.cornerDiagram(0), [c1, c2, c3] = [1, 2, 3].map(i => pos(d, i));
   assert.ok(c1[1] === c2[1] && c1[0] < c2[0] && c3[0] === c2[0] && c3[1] < c2[1], JSON.stringify({ c1, c2, c3 }));
+  // seen from a short edge (where the 2D map says to stand): the near edge 44", the table 60" deep
+  const ratio = (c2[1] - c3[1]) / (c2[0] - c1[0]);
+  assert.ok(Math.abs(ratio - 60 / 44) < 0.03, `the table drawn ${ratio.toFixed(3)} deep per wide`);
 });
 
 test('the table line: the long side first, the edge the person is at', () => {
