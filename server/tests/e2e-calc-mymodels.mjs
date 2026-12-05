@@ -237,7 +237,7 @@ try {
   const pickText = await page.textContent('#mine-pick');
   const pg = picks.find(p => p.name === 'Custodian Guard'), plr = picks.find(p => p.name === 'Venerable Land Raider');
   check('the item\'s models: the Custodian Guard (2 poses) and the Land Raider, matched to the board\'s datasheets and ticked', picks.length === 2 && pg?.ticked && /Custodian Guard/.test(pg.sheet) && pg.poses && plr?.ticked && /Land Raider/.test(plr.sheet) && !pg.more && !plr.more, JSON.stringify(picks));
-  check('the asset bundle is named as not drawn here; a tool (the Text Tool) is not listed', /Not drawn here[^]*Prosecutor/.test(pickText) && !/Text Tool/.test(pickText) && /Test shapes \(My models\): 2 models that can be drawn, 2 matched to 2 of your datasheets/.test(pickText), pickText.replace(/\s+/g, ' ').slice(0, 300));
+  check('the asset bundle is named as not drawn here; a tool (the Text Tool) is not listed', /Not drawn here[^]*Prosecutor/.test(pickText) && !/Text Tool/.test(pickText) && /Test shapes \(My models\): 2 models that can be drawn, 2 matched to 2 of your datasheets, 2 ticked/.test(pickText), pickText.replace(/\s+/g, ' ').slice(0, 300));
   await shot(page, 'calc_mine_01_workshop_pick.png');
   const sheetOpts = await page.evaluate(() => [...document.querySelectorAll('#mine-pick select')[0].options].map(o => o.textContent));
   check('a model can be given to any datasheet on the board, of either army', sheetOpts.some(t => /Boyz \(army B\)/.test(t)) && sheetOpts.some(t => /Custodian Guard.*\(army A\)/.test(t)), sheetOpts.join(' | '));
@@ -342,15 +342,19 @@ try {
   await page.click('#v3d-mine');
   await page.waitForSelector('#mine-panel');
   // (this save has a second model for the Custodian Guard, of one pose: its name as good a match ("Sodality" is a
-  // filler word), the model with more poses is the one ticked; the other waits, unticked, its datasheet picked)
+  // filler word), the model with more poses is the one ticked; the other waits, unticked, its datasheet picked. And a
+  // Rhino whose turret is a Unity asset bundle: listed, its datasheet picked, not ticked: it would be drawn without it)
   const save2 = JSON.parse(JSON.stringify(SAVE));
   save2.ObjectStates.push({ ...JSON.parse(JSON.stringify(SAVE.ObjectStates[1])), Nickname: 'Custodian Guard Sodality' });
+  save2.ObjectStates.push({ ...JSON.parse(JSON.stringify(SAVE.ObjectStates[4])), Nickname: 'Anathema Psykana Rhino', ChildObjects: [{ Name: 'Custom_Assetbundle', Nickname: '', Transform: SAVE.ObjectStates[4].Transform, CustomAssetbundle: { AssetbundleURL: `${BASE}/tts-fixture/turret.unity3d` } }] });
   await page.setInputFiles('#mine-save', { name: 'Test shapes.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(save2, null, 2)) });
   await page.waitForSelector('#mine-pick .mine-pickrow');
   const spicks = await page.evaluate(() => [...document.querySelectorAll('#mine-pick .mine-pickrow')].map(r => ({ name: r.querySelector('b').textContent, ticked: r.querySelector('input').checked, sheet: r.querySelector('select').value, note: /another model for the same datasheet/.test(r.textContent) })));
   const sg = spicks.find(p => p.name === 'Custodian Guard'), sgs = spicks.find(p => p.name === 'Custodian Guard Sodality');
-  check('a save file (JSON) lists its models', spicks.map(p => p.name).join(',') === 'Custodian Guard,Venerable Land Raider,Custodian Guard Sodality', JSON.stringify(spicks));
-  check('… two for one datasheet: one ticked (as good a name, more poses), the other unticked (its datasheet picked, a tick away)', sg?.ticked && !sg.note && sgs && !sgs.ticked && sgs.note && sg.sheet === sgs.sheet && /Custodian Guard/.test(sg.sheet) && /3 models that can be drawn, 3 matched to 2 of your datasheets/.test(await page.textContent('#mine-pick')), JSON.stringify(spicks));
+  check('a save file (JSON) lists its models', spicks.map(p => p.name).join(',') === 'Custodian Guard,Venerable Land Raider,Custodian Guard Sodality,Anathema Psykana Rhino', JSON.stringify(spicks));
+  const srh = spicks.find(p => p.name === 'Anathema Psykana Rhino');
+  check('… a model with an asset bundle part: its datasheet picked, not ticked (it would be drawn without that part)', srh && !srh.ticked && /Rhino/.test(srh.sheet) && /asset bundles: not drawn here, so not ticked/.test(await page.textContent('#mine-pick')), JSON.stringify(srh));
+  check('… two for one datasheet: one ticked (as good a name, more poses), the other unticked (its datasheet picked, a tick away)', sg?.ticked && !sg.note && sgs && !sgs.ticked && sgs.note && sg.sheet === sgs.sheet && /Custodian Guard/.test(sg.sheet) && /4 models that can be drawn, 4 matched to 3 of your datasheets, 2 ticked/.test(await page.textContent('#mine-pick')), JSON.stringify(spicks));
   await page.locator('#mine-pick .mine-pickrow').filter({ has: page.locator('b', { hasText: /^Custodian Guard$/ }) }).locator('input[type=checkbox]').uncheck();
   await changed(async () => { await page.click('#mine-add'); st = await statusIs(/Kept \d+ model/); });
   await page.waitForFunction(() => window.__v3d.state.mine.models === 5, null, { timeout: 30000 });

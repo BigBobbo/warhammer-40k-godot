@@ -738,7 +738,7 @@ body.v3d-on { overflow: hidden; }
 .v3d-sel .chip { margin-left: auto; background: rgba(30,33,38,0.9); color: #f2f2f2; border-color: #555; }
 .v3d-dot { width: 14px; height: 14px; border-radius: 50%; border: 3px solid; flex: none; }
 /* 3D Board: My models (mymodels.mjs), a panel over the view */
-.v3d-mine { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 52px); right: 8px; width: min(560px, calc(100% - 16px)); max-height: calc(100% - 120px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 10px 12px; border-radius: 12px; background: rgba(20,22,26,0.95); color: #f2f2f2; border: 1px solid #555; font-size: 14px; z-index: 3; }
+.v3d-mine { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 52px); right: 8px; width: min(560px, calc(100% - 16px)); max-height: calc(100% - 120px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 10px 12px; border-radius: 12px; background: #16181c; color: #f2f2f2; border: 1px solid #555; font-size: 14px; z-index: 3; }
 .v3d-mine.busy { cursor: progress; }
 .v3d-mine.busy button, .v3d-mine.busy .mine-file { opacity: .55; pointer-events: none; }
 .v3d-mine .chip { background: rgba(30,33,38,0.9); color: #f2f2f2; border-color: #555; }

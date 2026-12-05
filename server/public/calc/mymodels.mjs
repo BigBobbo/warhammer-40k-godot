@@ -309,16 +309,17 @@ export function openMine(host, { sheets, onChange = () => {} }) {
   const showSave = ({ title, groups }) => {
     const rows = groups.map((g, i) => ({ g, i, m: g.variants.length ? matchSheet(g.name, names) : null }));
     const usable = rows.filter(r => r.g.variants.length), matched = usable.filter(r => r.m), rest = usable.filter(r => !r.m), bundles = rows.filter(r => !r.g.variants.length);
-    // one model per datasheet is ticked: its best match (on a tie, the one with more poses); another for the same
-    // datasheet waits, unticked (ticked too, the unit takes the poses of both in turn)
+    // one model per datasheet is ticked: its best match (a whole one first: one with Unity asset bundle parts is
+    // drawn without them, a rider without his jetbike; then the better name; then more poses); another for the same
+    // datasheet waits, unticked (ticked too, the unit takes the poses of both in turn). One with asset bundle parts
+    // is never ticked for the player: it can be, by hand.
     const best = new Map();
-    for (const r of matched) {
-      const b = best.get(r.m.sheet);
-      if (!b || r.m.score > b.m.score + 1e-9 || (Math.abs(r.m.score - b.m.score) < 1e-9 && r.g.variants.length > b.g.variants.length)) best.set(r.m.sheet, r);
-    }
-    const row = (r) => `<label class="mine-pickrow"><input type="checkbox" data-i="${r.i}"${r.m && best.get(r.m.sheet) === r ? ' checked' : ''}> <span class="grow"><b>${esc(r.g.name)}</b>${r.g.variants.length > 1 ? ` <span class="muted">${r.g.variants.length} poses</span>` : ''}${r.g.bundles ? ' <span class="muted">(some parts are Unity asset bundles: not drawn here)</span>' : ''}${r.m && best.get(r.m.sheet) !== r ? ' <span class="muted">(another model for the same datasheet: tick it to add its poses)</span>' : ''}</span>
+    const better = (r, b) => (!r.g.bundles !== !b.g.bundles ? !r.g.bundles : Math.abs(r.m.score - b.m.score) > 1e-9 ? r.m.score > b.m.score : r.g.variants.length > b.g.variants.length);
+    for (const r of matched) { const b = best.get(r.m.sheet); if (!b || better(r, b)) best.set(r.m.sheet, r); }
+    const ticked = (r) => !!r.m && best.get(r.m.sheet) === r && !r.g.bundles;
+    const row = (r) => `<label class="mine-pickrow"><input type="checkbox" data-i="${r.i}"${ticked(r) ? ' checked' : ''}> <span class="grow"><b>${esc(r.g.name)}</b>${r.g.variants.length > 1 ? ` <span class="muted">${r.g.variants.length} poses</span>` : ''}${r.g.bundles ? ' <span class="muted">(some parts are Unity asset bundles: not drawn here, so not ticked)</span>' : ''}${r.m && best.get(r.m.sheet) !== r ? ' <span class="muted">(another model for the same datasheet: tick it to add its poses)</span>' : ''}</span>
       <select data-i="${r.i}" aria-label="Datasheet for ${esc(r.g.name)}">${sheetOpts(r.m?.sheet ?? '')}</select></label>`;
-    $('#mine-pick').innerHTML = `<div class="mine-sub">${esc(title)}: ${usable.length} model${usable.length === 1 ? '' : 's'} that can be drawn${matched.length ? `, ${matched.length} matched to ${best.size} of your datasheets` : ''}</div>
+    $('#mine-pick').innerHTML = `<div class="mine-sub">${esc(title)}: ${usable.length} model${usable.length === 1 ? '' : 's'} that can be drawn${matched.length ? `, ${matched.length} matched to ${best.size} of your datasheets, ${matched.filter(ticked).length} ticked` : ''}</div>
       ${matched.map(row).join('')}
       ${rest.length ? `<details class="mine-more"${matched.length ? '' : ' open'}><summary>${rest.length} more (not matched: pick a datasheet to use one)</summary>${rest.map(row).join('')}</details>` : ''}
       ${bundles.length ? `<div class="muted mine-small">Not drawn here (Unity asset bundles only): ${bundles.map(r => esc(r.g.name)).join(', ')}</div>` : ''}
