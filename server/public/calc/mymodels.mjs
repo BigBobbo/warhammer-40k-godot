@@ -11,7 +11,7 @@
 // (degrees, the player's: which way is its front), size (the player's), added }. Its files are kept once each
 // (key: the Steam link, or the file's SHA-1). models3d.mjs draws them (loadMine), scene3d.mjs sizes and places them.
 
-import { workshopId, readSave, saveModels, matchSheet } from './tts.mjs';
+import { workshopId, readSave, saveModels, matchSheet, matchFixed, steamHosted } from './tts.mjs';
 import { communityRows, workshopLink } from './community.mjs';
 
 const log = (...a) => console.log('[3d] my models:', ...a);
@@ -162,9 +162,11 @@ export async function addFromSave(picks, from, onProgress = () => {}) {
   let added = 0;
   const failed = [];
   for (const p of picks) {
+    // a pose missing a part (its file did not come: deleted from Steam, or on a host that refuses a browser) is not
+    // kept: it would be drawn without it; a texture that did not come leaves its part in the part's colour
     const variants = p.group.variants
-      .map(v => ({ parts: v.parts.filter(pt => !bad.has(pt.mesh)).map(pt => ({ file: pt.mesh, format: 'obj', tex: pt.tex && !bad.has(pt.tex) ? pt.tex : null, color: pt.color, matrix: pt.matrix })) }))
-      .filter(v => v.parts.length);
+      .filter(v => v.parts.length && v.parts.every(pt => !bad.has(pt.mesh)))
+      .map(v => ({ parts: v.parts.map(pt => ({ file: pt.mesh, format: 'obj', tex: pt.tex && !bad.has(pt.tex) ? pt.tex : null, color: pt.color, matrix: pt.matrix })) }));
     if (!variants.length) { failed.push(p.group.name); continue; }
     await putModel({ id: newId(), sheet: p.sheet, name: p.group.name, source: 'tts', from, fp: p.fp ?? null, variants, turn: 0, size: 1, added: Date.now() + added });
     added++;
@@ -312,23 +314,18 @@ export function openMine(host, { sheets, armies = [], onChange = () => {} }) {
   });
 
   // the models found (a Workshop item, a save, files): pick and keep
-  // fix: { "<model name>": "<datasheet>" } (a community item's names the matcher misses or gets wrong): a model named
-  // there is that datasheet (on the board by that name or the nearest), or none of the board's: not the matcher's guess
-  const matchOf = (name, fix) => {
-    const f = fix?.[name];
-    if (!f) return matchSheet(name, names);
-    const sheet = names.includes(f) ? f : matchSheet(f, names)?.sheet;
-    return sheet ? { sheet, score: 1 } : null;
-  };
+  // fix: a community item's names the matcher misses or gets wrong (tts.matchFixed)
   const showSave = ({ title, groups }, fix = null) => {
-    const rows = groups.map((g, i) => ({ g, i, m: g.variants.length ? matchOf(g.name, fix) : null }));
+    const rows = groups.map((g, i) => ({ g, i, m: g.variants.length ? matchFixed(g.name, names, fix) : null }));
     const usable = rows.filter(r => r.g.variants.length), matched = usable.filter(r => r.m), rest = usable.filter(r => !r.m), bundles = rows.filter(r => !r.g.variants.length);
     // one model per datasheet is ticked: its best match (a whole one first: one with Unity asset bundle parts is
-    // drawn without them, a rider without his jetbike; then the better name; then more poses); another for the same
+    // drawn without them, a rider without his jetbike; then one whose files are all on Steam's servers, which a
+    // browser may download from: other hosts often refuse it; then the better name; then more poses); another for the same
     // datasheet waits, unticked (ticked too, the unit takes the poses of both in turn). One with asset bundle parts
     // is never ticked for the player: it can be, by hand.
     const best = new Map();
-    const better = (r, b) => (!r.g.bundles !== !b.g.bundles ? !r.g.bundles : Math.abs(r.m.score - b.m.score) > 1e-9 ? r.m.score > b.m.score : r.g.variants.length > b.g.variants.length);
+    const better = (r, b) => (!r.g.bundles !== !b.g.bundles ? !r.g.bundles : steamHosted(r.g) !== steamHosted(b.g) ? steamHosted(r.g)
+      : Math.abs(r.m.score - b.m.score) > 1e-9 ? r.m.score > b.m.score : r.g.variants.length > b.g.variants.length);
     for (const r of matched) { const b = best.get(r.m.sheet); if (!b || better(r, b)) best.set(r.m.sheet, r); }
     const ticked = (r) => !!r.m && best.get(r.m.sheet) === r && !r.g.bundles;
     const row = (r) => `<label class="mine-pickrow"><input type="checkbox" data-i="${r.i}"${ticked(r) ? ' checked' : ''}> <span class="grow"><b>${esc(r.g.name)}</b>${r.g.variants.length > 1 ? ` <span class="muted">${r.g.variants.length} poses</span>` : ''}${r.g.bundles ? ' <span class="muted">(some parts are Unity asset bundles: not drawn here, so not ticked)</span>' : ''}${r.m && best.get(r.m.sheet) !== r ? ' <span class="muted">(another model for the same datasheet: tick it to add its poses)</span>' : ''}</span>

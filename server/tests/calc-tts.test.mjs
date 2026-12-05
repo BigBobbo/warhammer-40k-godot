@@ -89,6 +89,40 @@ test('which datasheet a model is, by name: short names, plurals, wargear, spelli
   assert.equal(T.matchSheet('Anything', []), null);
 });
 
+test('names with Tabletop Simulator\'s BBCode (colours, bold) and wound counters: read and matched without them', () => {
+  const sheets = ['Tormentors', 'Fulgrim', 'Noise Marines', 'Chaos Land Raider'];
+  assert.equal(T.matchSheet('[00ff16]2/2[-] Tormentor', sheets)?.sheet, 'Tormentors');
+  assert.equal(T.matchSheet('[00ff16]16/16[-] Fulgrim', sheets)?.sheet, 'Fulgrim');
+  assert.equal(T.matchSheet('[b]Noise Marines[/b]', sheets)?.sheet, 'Noise Marines');
+  assert.deepEqual(T.nameTokens('[FF0000]16/16[-] [i]Fulgrim[/i] #1'), ['fulgrim']);
+  // the name a save's model is listed by: without the codes
+  const save = { ObjectStates: [{ Name: 'Custom_Model', Nickname: '[00ff16]2/2[-] Tormentor', Transform: { posX: 0, posY: 0, posZ: 0, rotX: 0, rotY: 0, rotZ: 0, scaleX: 1, scaleY: 1, scaleZ: 1 }, CustomMesh: { MeshURL: 'https://steamusercontent-a.akamaihd.net/ugc/1/A/', DiffuseURL: '' } }] };
+  assert.equal(T.saveModels(save)[0].name, '2/2 Tormentor');
+  // [Legends] and other brackets are kept: only those codes go
+  assert.equal(T.saveModels({ ObjectStates: [{ ...save.ObjectStates[0], Nickname: 'Valerian [Legends]' }] })[0].name, 'Valerian [Legends]');
+});
+
+test('a community item\'s fixes: a model named there is that datasheet, or none ("" or not on the board), never the matcher\'s guess', () => {
+  const sheets = ['Anathema Psykana Rhino', 'Custodian Guard', 'Canoptek Tomb Crawlers', 'Sagittarum Custodians'];
+  const fix = { 'Null Maiden Rhino': 'Anathema Psykana Rhino', 'Canoptek Tomb Stalker': '', 'Saggitarum Guard': 'Sagittarum Custodians', 'Rhino - Sisters Of Battle': 'Sororitas Rhino' };
+  assert.equal(T.matchSheet('Null Maiden Rhino', sheets), null, 'the matcher alone does not find it');
+  assert.deepEqual(T.matchFixed('Null Maiden Rhino', sheets, fix), { sheet: 'Anathema Psykana Rhino', score: 1 });
+  assert.equal(T.matchSheet('Canoptek Tomb Stalker', sheets)?.sheet, 'Canoptek Tomb Crawlers', 'a false match of the matcher...');
+  assert.equal(T.matchFixed('Canoptek Tomb Stalker', sheets, fix), null, '... that "" takes away');
+  assert.equal(T.matchFixed('Rhino - Sisters Of Battle', sheets, fix), null, 'its datasheet is not on the board: none, not the matcher\'s guess');
+  assert.deepEqual(T.matchFixed('Saggitarum Guard', ['Sagittarum Custodians (Legends)', 'Custodian Guard'], fix)?.sheet, 'Sagittarum Custodians (Legends)', 'the nearest name on the board');
+  assert.deepEqual(T.matchFixed('Custodian Guard', sheets, fix), T.matchSheet('Custodian Guard', sheets), 'a name not in the fixes: the matcher');
+  assert.deepEqual(T.matchFixed('Custodian Guard', sheets, null), T.matchSheet('Custodian Guard', sheets));
+});
+
+test('a model whose files are all on Steam\'s servers (a browser may download them) is told from one with files elsewhere', () => {
+  const g = (...urls) => ({ variants: [{ parts: urls.map(u => ({ mesh: u, tex: null })) }] });
+  assert.equal(T.steamHosted(g('https://steamusercontent-a.akamaihd.net/ugc/1/A/', 'https://cdn.steamusercontent.com/ugc/2/B/', 'https://cloud-3.steamusercontent.com/ugc/3/C/')), true);
+  assert.equal(T.steamHosted(g('https://steamusercontent-a.akamaihd.net/ugc/1/A/', 'https://i.imgur.com/x.png')), false);
+  assert.equal(T.steamHosted({ variants: [{ parts: [{ mesh: 'https://cdn.steamusercontent.com/ugc/2/B/', tex: 'http://pastebin.com/raw/x' }] }] }), false);
+  assert.equal(T.steamHosted(g('https://evil.example/steamusercontent.com/ugc/1/')), false);
+});
+
 test('my models in the scene: a datasheet with one takes it in place of its kit model, its poses in turn, sized to the base', () => {
   const entry = (base, extra = {}) => ({ min: [-0.8, -0.7, 0], max: [0.9, 0.7, 2.6], h: 2.6, head: [0, 0, 2.2], base, fit: 'base', own: true, mul: 1, ...extra });
   S.setMine([
@@ -119,4 +153,47 @@ test('my models in the scene: a datasheet with one takes it in place of its kit 
     assert.match(S.specSummary(spec), /kit models: .*4 mine/);
   } finally { S.setMine([]); }
   assert.equal(S.kitOf('Custodian Guard', { shape: 'round', r: 20 / 25.4 }).kit, 'custodes', 'gone again: the kit\'s');
+});
+
+test('army and chapter names, weapons, words run together, words that begin others: matched as a player names them', () => {
+  const sheets = ['Rhino', 'Captain', 'Blood Angels Captain', 'Lieutenant', 'Terminator Squad', 'Terminator Assault Squad', 'Land Raider',
+    'Land Raider Crusader', 'Stormraven Gunship', 'Death Company Captain', 'Eradicator Squad with Melta Rifles', 'Eradicator Squad with Heavy Bolters',
+    'Scout Squad', 'Blood Claws', 'Intercessor Squad', 'Assault Intercessor Squad', 'Tactical Squad', 'Death Company Marines', 'Necron Warriors', 'Flayed Ones',
+    'Chaos Rhino'];
+  const m = (n) => T.matchSheet(n, sheets)?.sheet ?? null;
+  // an army's (chapter's) name says which army, not which datasheet
+  assert.equal(m('Dark Angels Rhino'), 'Rhino');
+  assert.equal(m('World Eaters Rhino'), 'Rhino');
+  assert.equal(m('Ultramarines Captain'), 'Captain');
+  assert.equal(m('Primaris Lieutenant'), 'Lieutenant');
+  assert.equal(m('Blood Angels Captain'), 'Blood Angels Captain', 'a datasheet named with it');
+  assert.equal(m('Necron Warrior - Gauss Flayer'), 'Necron Warriors', 'a datasheet named with it; the weapon no Flayed One');
+  assert.equal(m('Blood Angels'), null, 'an army\'s name alone is no datasheet');
+  assert.equal(m('Blood Angels Assault Terminators - Lightning Claws'), 'Terminator Assault Squad', 'the Blood of Blood Angels is not the Blood of Blood Claws');
+  assert.equal(T.matchSheet('World Eaters Rhino', ['Chaos Rhino', 'Forgefiend'])?.sheet, 'Chaos Rhino');
+  // a weapon's name counts for a datasheet with that weapon, and for no other
+  assert.equal(m('Terminator w/ Assault Cannon'), 'Terminator Squad', 'not a Terminator Assault Squad');
+  assert.equal(m('Assault Terminator Hammer/Shield'), 'Terminator Assault Squad');
+  assert.equal(m('eradicator with melta rifle'), 'Eradicator Squad with Melta Rifles');
+  assert.equal(m('Scout w/ Heavy Bolter'), 'Scout Squad', 'not an Eradicator with heavy bolters');
+  assert.equal(m('Tactical Marine Plasmacannon'), 'Tactical Squad', 'a weapon in one word');
+  // of two as good, the one with more of the model's words
+  assert.equal(m('Assault Intercessors'), 'Assault Intercessor Squad');
+  assert.equal(m('Intercessors'), 'Intercessor Squad');
+  assert.equal(m('Intercessor Sgt'), 'Intercessor Squad');
+  // words run together, or apart
+  assert.equal(T.matchSheet('Wych', ['Wyches', 'Wracks'])?.sheet, 'Wyches', 'plurals in -es');
+  assert.equal(T.matchSheet('Wych w/ Razorflails', ['Wyches', 'Wracks'])?.sheet, 'Wyches', 'a weapon in one word');
+  assert.equal(m('Landraider'), 'Land Raider');
+  assert.equal(m('Landraider Crusader'), 'Land Raider Crusader');
+  assert.equal(m('Storm Raven'), 'Stormraven Gunship');
+  // a word that begins another is not that word
+  assert.equal(m('Deathwatch Captain'), 'Captain', 'Deathwatch is not Death (Company)');
+  assert.equal(T.sameWord('death', 'deathwatch'), false);
+  assert.equal(T.sameWord('storm', 'stormraven'), false);
+  assert.equal(T.sameWord('praesi', 'praesidium'), true, 'a word cut short');
+  assert.equal(T.sameWord('guard', 'guardian'), true);
+  assert.equal(T.sameWord('gorkanaut', 'morkanaut'), false, 'one letter apart, but another name');
+  assert.equal(T.matchSheet('Gorkanaut', ['Morkanaut', 'Gorkanaut'])?.sheet, 'Gorkanaut');
+  assert.equal(T.matchSheet('Gorkanaut', ['Morkanaut', 'Deff Dread']), null);
 });

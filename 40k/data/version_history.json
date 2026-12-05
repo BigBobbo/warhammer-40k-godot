@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.177.0",
+      "date": "2026-12-05",
+      "summary": "Combat Calc 3D Board: community models for every army — 28 armies and every Space Marine chapter",
+      "changes": [
+        "🧩 Models offers community models (Tabletop Simulator Workshop collections) for all 28 armies; Space Marine chapters get their own plus the Space Marines'",
+        "Better matching of model names to your datasheets: army and chapter names, weapons in the name (Terminator w/ Assault Cannon), words run together (Landraider) or apart (Storm Raven)",
+        "Fewer wrong matches: Deathwatch is not Death Company, Blood Claws are not Blood Angels, a Gorkanaut is not a Morkanaut",
+        "When several models fit a datasheet, one stored on Steam is ticked first (others may not download in a browser)",
+        "A model whose files cannot all be downloaded is no longer kept half-built; a missing texture just leaves it plain"
+      ]
+    },
+    {
       "version": "1.176.0",
       "date": "2026-12-05",
       "summary": "Combat Calc 3D Board: community models — Tabletop Simulator players' models for your armies, a tap away",

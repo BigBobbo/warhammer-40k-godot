@@ -21,6 +21,8 @@
 // - kept on this device: closing and reopening the 3D view, and loading the page again, draw them;
 // - in live AR (a stand-in WebXR device) they stand on the table too;
 // - Esc closes the panel, not the 3D view; Remove all removes them all (after a confirm);
+// - files that do not come (deleted, or on a host that refuses a browser): a pose missing a part is not kept, a model
+//   whose texture does not come is, in its colours;
 // - on a phone the panel fits the screen.
 // No console errors (but the browser's own lines for the look-ups refused on purpose).
 //
@@ -57,7 +59,7 @@ function check(label, cond, detail = '') {
 }
 
 // ---- the Workshop item's files, served by the relay server at /tts-fixture/
-const GOOD = '2883787476', MISSING = '1111111111', OTHER_GAME = '2222222222';
+const GOOD = '2883787476', MISSING = '1111111111', OTHER_GAME = '2222222222', DEAD = '3333333333';
 // the community item for Adeptus Custodes (community.mjs): the stand-in Steam answers for it with the test shapes and
 // a model of an old unit name, which the item's fix gives to its datasheet
 const COMMUNITY = communityFor('adeptus-custodes')[0];
@@ -89,6 +91,7 @@ const steam = http.createServer((req, res) => {
     const d = id === GOOD ? { publishedfileid: id, result: 1, consumer_app_id: 286160, title: 'Test shapes (My models)', file_url: `${BASE}/tts-fixture/save.bson`, file_size: saveBson.length, preview_url: '' }
       : id === COMMUNITY.id ? { publishedfileid: id, result: 1, consumer_app_id: 286160, title: 'Community test shapes', file_url: `${BASE}/tts-fixture/community.bson`, file_size: communityBson.length, preview_url: '' }
       : id === OTHER_GAME ? { publishedfileid: id, result: 1, consumer_app_id: 4000, title: 'A mod of another game', file_url: `${BASE}/tts-fixture/save.bson` }
+      : id === DEAD ? { publishedfileid: id, result: 1, consumer_app_id: 286160, title: 'Dead files', file_url: `${BASE}/tts-fixture/dead.bson`, file_size: 1, preview_url: '' }
         : { publishedfileid: id, result: 9 };
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ response: { result: 1, resultcount: 1, publishedfiledetails: [d] } }));
@@ -96,6 +99,12 @@ const steam = http.createServer((req, res) => {
 });
 await new Promise(r => steam.listen(0, '127.0.0.1', r));
 const STEAM = `http://127.0.0.1:${steam.address().port}`;
+// an item with files that do not come (on a host that answers 404, without CORS: as a file deleted from Steam, or a
+// host that refuses a browser): the Custodian Guard's texture, and a part of the Land Raider
+const deadSave = { SaveName: 'Dead files', ObjectStates: [JSON.parse(JSON.stringify(SAVE.ObjectStates[1])), JSON.parse(JSON.stringify(SAVE.ObjectStates[4]))] };
+deadSave.ObjectStates[0].ChildObjects[0].CustomMesh.DiffuseURL = `${STEAM}/dead/missing.png`;
+deadSave.ObjectStates[1].ChildObjects = [{ ...JSON.parse(JSON.stringify(SAVE.ObjectStates[4])), Nickname: '', ChildObjects: [], CustomMesh: { ...SAVE.ObjectStates[4].CustomMesh, MeshURL: `${STEAM}/dead/missing.obj`, DiffuseURL: '' } }];
+writeFileSync(join(fx, 'dead.bson'), encodeBSON(deadSave));
 
 const server = spawn(process.execPath, [join(here, '..', 'relay-server.js')], {
   env: { ...process.env, PORT: String(PORT), DB_PATH: join(tmp, 'e2e.db'), STEAM_API_URL: STEAM, STATIC_OVERRIDE_DIR: over }, stdio: ['ignore', 'pipe', 'pipe'],
@@ -186,7 +195,8 @@ const errors = [];
 function watch(p, tag, logs) {
   // (the look-ups refused on purpose answer 404 / 422: the browser logs those itself)
   p.on('console', (m) => {
-    if (m.type() === 'error' && !(/Failed to load resource/.test(m.text()) && new RegExp(`/api/tts-workshop/(${MISSING}|${OTHER_GAME})`).test(m.location()?.url ?? ''))) errors.push(`${tag}: ${m.text()}`);
+    if (m.type() === 'error' && !(/Failed to load resource/.test(m.text()) && new RegExp(`/api/tts-workshop/(${MISSING}|${OTHER_GAME})`).test(m.location()?.url ?? ''))
+      && !`${m.text()} ${m.location()?.url ?? ''}`.includes(`${STEAM}/dead/`)) errors.push(`${tag}: ${m.text()}`);
     if (logs && /\[3d\]/.test(m.text())) logs.push(m.text());
   });
   p.on('pageerror', e => errors.push(`${tag}: ${e}`));
@@ -498,6 +508,21 @@ try {
   const s8 = await state(page);
   check('Remove all (after a confirm): none kept, the kit\'s miniatures and stand-ins back', /Remove every model kept on this device/.test(asked) && s8.mine.models === 0 && s8.units.every(u => u.mine === 0) && unitOf(s8, /Custodian Guard/).kits.join() === guard0.kits.join() && /No models kept yet/.test(await page.textContent('#mine-list')), JSON.stringify({ asked, mine: s8.mine }));
   check('… and the dot on 🧩 Models is back', s8.dot === true);
+
+  // files that do not come: a pose missing a part is not kept (it would be drawn without it); a texture that does not
+  // come leaves the model, in its colours
+  await page.fill('#mine-url', DEAD);
+  await page.click('#mine-look');
+  await page.waitForFunction(() => /^Dead files/.test(document.querySelector('#mine-pick .mine-sub')?.textContent ?? ''), null, { timeout: 30000 });
+  await changed(async () => { await page.click('#mine-add'); st = await statusIs(/Kept \d+ model/); });
+  const keptDead = await page.evaluate(() => new Promise((res, rej) => {
+    const r = indexedDB.open('w40k-calc-mymodels');
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => { const q = r.result.transaction('models').objectStore('models').getAll(); q.onerror = () => rej(q.error); q.onsuccess = () => { res(q.result.map(m => ({ name: m.name, poses: m.variants.map(v => v.parts.map(p => ({ file: p.file.split('/').pop(), tex: p.tex }))) }))); r.result.close(); }; };
+  }));
+  check('a file that does not come: the Land Raider (a part missing) is not kept, the Custodian Guard (its texture missing) is, in its colours', /Kept 1 model on this device; could not download Venerable Land Raider/.test(st.text) && keptDead.length === 1 && keptDead[0].name === 'Custodian Guard' && keptDead[0].poses.length === 1 && keptDead[0].poses[0].length === 2 && keptDead[0].poses[0].every(p => p.tex === null) && logs.some(l => /could not keep .*\/dead\/missing\.obj/.test(l)) && logs.some(l => /could not keep .*\/dead\/missing\.png/.test(l)), JSON.stringify({ st, keptDead }));
+  page.once('dialog', (dlg) => dlg.accept());
+  await changed(async () => { await page.click('#mine-clear'); await statusIs(/All your models were removed/); });
   await ctx.close();
 
   // --- phone: the panel fits the screen

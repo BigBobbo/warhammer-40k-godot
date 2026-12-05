@@ -119,7 +119,9 @@ const colorOf = (c) => (c && typeof c === 'object' ? [num(c.r, 1), num(c.g, 1), 
 const isBag = (o) => /bag/i.test(String(o?.Name ?? ''));
 // objects that are tools, not miniatures
 const TOOL = /\b(text tool|measur\w*|ruler|range finder|template|dice|token)\b/i;
-const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+// Tabletop Simulator's BBCode in a name: colours ([ff0000]…[-]), [b] [i] [u] [s] [sub] [sup] and their ends
+const BBCODE = /\[(?:[0-9a-f]{6}|-|\/?(?:b|i|u|s|sub|sup))\]/gi;
+const clean = (s) => String(s ?? '').replace(BBCODE, '').replace(/\s+/g, ' ').trim();
 
 /**
  * The custom models of a save, grouped by name, in the save's order: [{ name, count (objects of that name), variants:
@@ -164,20 +166,69 @@ export function saveModels(save) {
 const STOP = new Set(['with', 'and', 'the', 'of', 'on', 'in', 'an', 'for', 'squad', 'unit', 'sodality', 'team', 'band', 'mob', 'pack',
   'new', 'old', 'photoscan', 'photoscans', 'scan', 'scans', 'model', 'models', 'mini', 'minis', 'not', 'by', 'me', 'version', 'parts', 'part', 'texture',
   'loadout', 'loadouts', 'rebased', 'rebase', 'based', 'base', 'proxy', 'wip', 'updated', 'painted', 'unpainted', 'custom', 'kitbash', 'conversion', 'magnetic']);
-const SYN = { jetbike: 'bike', armour: 'armor', custodes: 'custodian', dreadnaught: 'dreadnought' };
+const SYN = { jetbike: 'bike', armour: 'armor', custodes: 'custodian', dreadnaught: 'dreadnought', wolve: 'wolf', sgt: 'sergeant' };
 // wargear: a model's name says what it holds ("Custodian Guard w/Spear") or wears ("Allarus Terminator": the datasheet
 // is Allarus Custodians); not counted against a datasheet that does not
 const GEAR = new Set(['spear', 'axe', 'sword', 'blade', 'glaive', 'halberd', 'lance', 'bolter', 'bolt', 'cannon', 'gun', 'rifle', 'pistol', 'fist',
   'hammer', 'claw', 'banner', 'vexilla', 'vexillu', 'praesidium', 'misericordia', 'shield', 'salvo', 'launcher', 'melta', 'plasma', 'flamer',
-  'weapon', 'magnetized', 'magnetised', 'standard', 'icon', 'assault', 'terminator', 'armor']);
-const isGear = (t) => [...GEAR].some(g => sameWord(g, t));
+  'weapon', 'magnetized', 'magnetised', 'standard', 'icon', 'assault', 'terminator', 'armor', 'sergeant', 'flail', 'whip', 'knife', 'mace',
+  'maul', 'scythe', 'stave', 'staff', 'blaster', 'carbine', 'catapult', 'missile', 'grenade', 'shoota', 'choppa', 'slugga', 'klaw', 'kannon',
+  'launcha', 'agoniser']);
+// (a word made of one: "Meltagun", "Plasmacannon", "Stormbolter", "Powerfist")
+const isGear = (t) => [...GEAR].some(g => sameWord(g, t) || (t.length > g.length && ((g.length >= 4 && t.startsWith(g)) || t.endsWith(g))));
+// names of two or more words whose words count only together: an army's (or chapter's) name in a model's name ("Dark
+// Angels Rhino", "World Eaters Rhino", "Primaris Lieutenant") says little of which datasheet: a datasheet without it
+// loses little for it (1/4 a word, not more the rarer its words are), one with it ("Necron Warriors", "Blood Angels
+// Captain") gains as for any words, and one with only a word of it ("Blood Claws") neither; in a datasheet's name, it
+// counts little against a model without it ("Veterans" for Deathwatch Veterans); a weapon's name ("Assault
+// Cannon", "Heavy Bolter", "Gauss Flayer") is wargear: it counts for a datasheet with that weapon's name ("Eradicator
+// Squad with Heavy Bolters") and is not counted against another ("Terminator w/ Assault Cannon" is no Terminator
+// Assault Squad)
+const ARMY_NAMES = ['Space Marines', 'Adeptus Astartes', 'Primaris', 'Ultramarines', 'Dark Angels', 'Blood Angels', 'Space Wolves',
+  'Black Templars', 'Imperial Fists', 'Crimson Fists', 'Iron Hands', 'Raven Guard', 'Salamanders', 'White Scars', 'Deathwatch', 'Grey Knights',
+  'Adeptus Custodes', 'Adepta Sororitas', 'Sisters of Battle', 'Adeptus Mechanicus', 'Astra Militarum', 'Imperial Guard', 'Imperial Knights',
+  'Agents of the Imperium', 'Imperial Agents', 'Chaos Space Marines', 'Heretic Astartes', 'Death Guard', 'Thousand Sons', 'World Eaters',
+  "Emperor's Children", 'Chaos Daemons', 'Chaos Knights', 'Necrons', 'Ork', 'Orks', 'Tyranids', 'Genestealer Cults', 'Aeldari', 'Eldar',
+  'Craftworlds', 'Drukhari', 'Dark Eldar', "T'au Empire", "T'au", 'Tau', 'Leagues of Votann', 'Votann'];
+const WEAPON_NAMES = ['Assault Cannon', 'Assault Bolter', 'Storm Bolter', 'Heavy Bolter', 'Storm Shield', 'Thunder Hammer', 'Power Sword',
+  'Power Fist', 'Power Axe', 'Power Maul', 'Power Lance', 'Power Weapon', 'Power Klaw', 'Lightning Claw', 'Chain Sword', 'Chain Fist',
+  'Plasma Cannon', 'Plasma Pistol', 'Plasma Gun', 'Plasma Rifle', 'Plasma Incinerator', 'Heavy Plasma', 'Melta Gun', 'Melta Rifle', 'Multi Melta',
+  'Heavy Melta', 'Inferno Pistol', 'Bolt Rifle', 'Bolt Pistol', 'Bolt Carbine', 'Bolt Sniper', 'Heavy Flamer', 'Hand Flamer', 'Las Cannon',
+  'Auto Cannon', 'Grav Gun', 'Grav Cannon', 'Grav Pistol', 'Combi Plasma', 'Combi Melta', 'Combi Bolter', 'Combi Weapon', 'Missile Launcher',
+  'Grenade Launcher', 'Heavy Stubber', 'Sniper Rifle', 'Relic Blade', 'Force Sword', 'Force Axe', 'Force Stave', 'Force Halberd',
+  'Guardian Spear', 'Castellan Axe', 'Sentinel Blade', 'Gauss Flayer', 'Gauss Blaster', 'Gauss Cannon', 'Gauss Reaper', 'Tesla Carbine',
+  'Tesla Cannon', 'Big Shoota', 'Kustom Shoota', 'Rokkit Launcha', 'Pulse Rifle', 'Pulse Carbine', 'Burst Cannon', 'Missile Pod',
+  'Fusion Blaster', 'Fusion Gun', 'Rail Rifle', 'Shuriken Catapult', 'Shuriken Cannon', 'Shuriken Pistol', 'Bright Lance', 'Scatter Laser',
+  'Star Cannon', 'Dark Lance', 'Splinter Rifle', 'Splinter Cannon'];
+const ARMY_WEIGHT = 0.25;
+let PHRASES = null;   // [{ words, army }], read the way names are (made when first needed: nameTokens is below)
+const SHEET_ARMY = new Map();   // a datasheet's name -> the words of an army's name in it
+const sheetArmy = (sheet, st) => {
+  if (!SHEET_ARMY.has(sheet)) SHEET_ARMY.set(sheet, new Set(phrases(st).filter(p => p.army).flatMap(p => p.words)));
+  return SHEET_ARMY.get(sheet);
+};
+/** The army names and weapon names a name's words `nt` have (each one's words, in a row). */
+function phrases(nt) {
+  PHRASES ??= [...ARMY_NAMES.map(n => ({ words: nameTokens(n), army: true })), ...WEAPON_NAMES.map(n => ({ words: nameTokens(n), army: false }))]
+    .filter(p => p.words.length);
+  return PHRASES.filter(p => nt.some((_, i) => p.words.every((t, k) => nt[i + k] === t)));
+}
+/** `a`'s words with each two in a row that are one word of `b` made one ("Storm Raven" for a "Stormraven", "Land Raider" for a "Landraider"). */
+function joined(a, b) {
+  const out = [];
+  for (let i = 0; i < a.length; i++) {
+    if (i + 1 < a.length && b.includes(a[i] + a[i + 1])) { out.push(a[i] + a[i + 1]); i++; } else out.push(a[i]);
+  }
+  return out;
+}
 /** The words of a name that tell datasheets apart: lower case, no plural s, no filler. */
 export function nameTokens(s) {
   const out = [];
-  for (let t of String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’`]/g, '').split(/[^a-z0-9]+/)) {
+  for (let t of String(s ?? '').replace(BBCODE, ' ').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’`]/g, '').split(/[^a-z0-9]+/)) {
     if (!t) continue;
     t = SYN[t] ?? t;
-    if (t.length > 4 && t.endsWith('s') && !t.endsWith('ss')) t = t.slice(0, -1);
+    if (t.length > 5 && /(ch|sh|x)es$/.test(t)) t = t.slice(0, -2);   // Wyches: a Wych
+    else if (t.length > 4 && t.endsWith('s') && !t.endsWith('ss')) t = t.slice(0, -1);
     t = SYN[t] ?? t;
     if (t.length < 3 || STOP.has(t) || /^\d+x?$/.test(t) || /^v\d+$/.test(t)) continue;
     if (!out.includes(t)) out.push(t);
@@ -194,38 +245,74 @@ function lev1(a, b) {   // at most one letter added, dropped or changed
   }
   return d + (a.length - i) + (b.length - j) <= 1;
 }
-/** The same word: equal, one letter apart (6+ letters), or one cut short of the other (5+ letters: "Praesi…"). */
+/**
+ * The same word: equal, one letter apart (6+ letters, the first the same), or one cut short of the other by a few letters ("Praesi…",
+ * "Guard"ian, "Melta"gun), not a word that begins another ("Death" is not "Deathwatch", "Storm" not "Stormraven").
+ */
 export function sameWord(a, b) {
   if (a === b) return true;
-  if (Math.min(a.length, b.length) >= 6 && lev1(a, b)) return true;
-  return Math.min(a.length, b.length) >= 5 && (a.startsWith(b) || b.startsWith(a));
+  const n = Math.min(a.length, b.length), more = Math.max(a.length, b.length) - n;
+  if (n >= 6 && a[0] === b[0] && lev1(a, b)) return true;   // a slip of the pen, not another name (Gorkanaut, Morkanaut)
+  return ((n >= 6 && more <= 4) || (n === 5 && more <= 3)) && (a.startsWith(b) || b.startsWith(a));
 }
+
+/**
+ * matchSheet with a community item's fixes (community.mjs): { "<model name>": "<datasheet>" | "" }. A model named there
+ * is that datasheet (by that name in `sheets`, or the nearest), or none of them ("" or not in `sheets`): never the
+ * matcher's own guess.
+ */
+export function matchFixed(name, sheets, fix) {
+  if (!fix || !Object.hasOwn(fix, name)) return matchSheet(name, sheets);
+  const f = fix[name];
+  if (!f) return null;
+  const sheet = sheets?.includes(f) ? f : matchSheet(f, sheets)?.sheet;
+  return sheet ? { sheet, score: 1 } : null;
+}
+const STEAM_CDN = /^https:\/\/([a-z0-9-]+\.)?(steamusercontent\.com|steamusercontent-a\.akamaihd\.net)\//i;
+/** Every file of a model group on Steam's own servers (which browsers may download from: other hosts may not). */
+export const steamHosted = (g) => (g?.variants ?? []).every(v => v.parts.every(p => [p.mesh, p.tex].filter(Boolean).every(u => STEAM_CDN.test(u))));
 
 /**
  * The datasheet (of `sheets`: names) a model called `name` is: { sheet, score } or null. Words weigh more the fewer
  * datasheets have them ("Sagittarum" tells more than "Custodian"); wargear in the model's name does not count against
  * a datasheet without it, and a word only the datasheet has counts half (a model's name is often the short one:
- * "Sagittarum" for Sagittarum Custodians). A score of at least 0.5 is a match.
+ * "Sagittarum" for Sagittarum Custodians); an army's name weighs little ("Dark Angels Rhino" is a Rhino), a weapon's
+ * name counts only for a datasheet named with it ("Terminator w/ Assault Cannon" is a Terminator Squad), and two words
+ * of one name may be one of the other ("Storm Raven", "Stormraven"). A score of at least 0.5 is a match; of two as
+ * good, the one with more of the model's words ("Assault Intercessors": Assault Intercessor Squad, not Intercessor
+ * Squad).
  */
 export function matchSheet(name, sheets) {
-  const nt = nameTokens(name);
-  if (!nt.length || !sheets?.length) return null;
+  const nt0 = nameTokens(name);
+  if (!nt0.length || !sheets?.length) return null;
   const st = sheets.map(s => nameTokens(s));
-  const df = (t) => st.reduce((a, ts) => a + (ts.some(x => sameWord(x, t)) ? 1 : 0), 0);
-  const w = (t) => 1 + Math.log(1 + sheets.length / (1 + df(t)));
+  const ph = phrases(nt0), inPh = new Set(ph.flatMap(p => p.words));
+  const armyName = new Set(ph.filter(p => p.army).flatMap(p => p.words));
+  if (nt0.every(t => armyName.has(t))) return null;   // an army's name alone ("Blood Angels") is no datasheet
+  const wc = new Map();
+  const w = (t) => {   // a word's weight: more the fewer datasheets have it
+    if (!wc.has(t)) wc.set(t, 1 + Math.log(1 + sheets.length / (1 + st.reduce((a, ts) => a + (ts.some(x => sameWord(x, t)) ? 1 : 0), 0))));
+    return wc.get(t);
+  };
   let best = null;
   sheets.forEach((sheet, i) => {
-    const s = st[i];
-    if (!s.length) return;
+    if (!st[i].length) return;
+    const nt = joined(nt0, st[i]), s = joined(st[i], nt0);
+    const has = (t) => s.some(x => sameWord(x, t));
+    // the model's words that count for this datasheet: its other words, and the army or weapon names the datasheet has too
+    const used = new Set(nt.filter(t => !inPh.has(t)));
+    for (const p of ph) if (p.words.every(has)) p.words.forEach(t => used.add(t));
     let hit = 0, all = 0;
-    for (const t of nt) {
-      const inS = s.some(x => sameWord(x, t));
-      if (!inS && isGear(t)) continue;
-      all += w(t); if (inS) hit += w(t);
+    for (const t of used) {
+      if (has(t)) { hit += w(t); all += w(t); } else if (!isGear(t)) all += w(t);
     }
-    for (const t of s) if (!nt.some(x => sameWord(x, t))) all += w(t) / 2;
+    // an army's name it does not have: a little against
+    for (const t of armyName) if (!used.has(t)) all += ARMY_WEIGHT;
+    // a word only the datasheet has: half, and an army's name in the datasheet's name ("Deathwatch Veterans") little
+    const sArmy = sheetArmy(sheet, st[i]);
+    for (const t of s) if (![...used].some(x => sameWord(x, t))) all += sArmy.has(t) ? ARMY_WEIGHT / 2 : w(t) / 2;
     const score = all ? hit / all : 0;
-    if (score >= 0.5 && (!best || score > best.score + 1e-9)) best = { sheet, score: Math.round(score * 1000) / 1000 };
+    if (score >= 0.5 && (!best || score > best.raw + 1e-9 || (score > best.raw - 1e-9 && hit > best.hit + 1e-9))) best = { sheet, raw: score, hit };
   });
-  return best;
+  return best && { sheet: best.sheet, score: Math.round(best.raw * 1000) / 1000 };
 }

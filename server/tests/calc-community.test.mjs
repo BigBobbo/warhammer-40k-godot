@@ -29,13 +29,14 @@ test('every entry is an army of the app, with Workshop ids and titles only (no f
   assert.deepEqual([...src.matchAll(/https?:\/\/[^\s'"`)]+/g)].map(m => m[0]).filter(u => !/^https:\/\/steamcommunity\.com\/sharedfiles\/filedetails\/\?id=\$?/.test(u)), [], 'no link but to a Workshop page');
 });
 
-test('the fixes give a model name the matcher misses to a datasheet of that army', () => {
+test('the fixes give a model name the matcher misses (or gets wrong) to a datasheet of that army, or to none', () => {
   for (const [army, items] of Object.entries(COMMUNITY)) {
     const sheets = sheetsOf(army);
     for (const it of items) {
       for (const [model, sheet] of Object.entries(it.fix ?? {})) {
-        assert.ok(sheets.includes(sheet), `${army} ${it.id}: "${sheet}" is one of its datasheets`);
-        assert.notEqual(matchSheet(model, sheets)?.sheet, sheet, `${army} ${it.id}: "${model}" needs its fix (the matcher alone does not find ${sheet})`);
+        // "" takes away a false match of the matcher
+        assert.ok(sheet === '' || sheets.includes(sheet), `${army} ${it.id}: "${sheet}" is one of its datasheets`);
+        assert.notEqual(matchSheet(model, sheets)?.sheet ?? '', sheet, `${army} ${it.id}: "${model}" needs its fix (the matcher alone does not give "${sheet}")`);
       }
     }
   }
