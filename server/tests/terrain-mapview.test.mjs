@@ -246,8 +246,9 @@ test('tapes run square from each anchor to its nearest table edge, as long as th
     // every anchor of every piece and objective is measured
     for (const f of L.footprints) {
       for (const a of f.anchors) {
-        // (two pieces sharing a corner share its tapes: the same to 0.05")
-        for (const axis of ['x', 'y']) assert.ok(list.some(t => t.owners.includes(`f${f.no}`) && t.axis === axis && t.edge === a[axis].edge && Math.abs(t.d - a[axis].d) <= 0.05), `${id} piece ${f.no} ${axis}`);
+        // (two pieces sharing a corner share its tapes: the same to 0.05", or - tapes() merges the same line to 0.05"
+        // when it reads the same - a corner 0.05" from the other piece's, its distance printed the same)
+        for (const axis of ['x', 'y']) assert.ok(list.some(t => t.owners.includes(`f${f.no}`) && t.axis === axis && t.edge === a[axis].edge && (Math.abs(t.d - a[axis].d) <= 0.05 || (Math.abs(t.d - a[axis].d) <= 0.1 && fmtLen(t.d, 'in') === fmtLen(a[axis].d, 'in')))), `${id} piece ${f.no} ${axis}`);
       }
     }
     for (const ob of L.objectives) assert.ok(list.some(t => t.owners.includes(`o:${ob.id}`)), `${id} ${ob.id}`);

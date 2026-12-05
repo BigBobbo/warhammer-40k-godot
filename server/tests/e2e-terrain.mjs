@@ -573,19 +573,19 @@ try {
     await p2.goto(`${BASE}/terrain/#/take-and-hold/disruption/B`);
     await p2.waitForSelector('#map-svg');
     check('deeplink: nonsense saved marks are cleaned (the one real mark kept), units back to inches', (await progressText(p2)).startsWith('1 of ') && (await p2.inputValue('#tb-units')) === 'in');
-    // what stands on a piece, as it is (11th edition 13.01-13.02): a terrain feature standing on its own (a catwalk),
-    // and an area with dense and light features, each with its own category and height
+    // what stands on a piece, as it is (11th edition 13.01-13.02): the catwalks of disruption_vs_reconnaissance_1, which
+    // GW's dataset had standing on their own, stand on the short line areas the Event Companion draws under them (the
+    // web data adds those areas: no official layout has a feature standing on its own any more)
     const catWord = { dense: 'dense', light: 'light', exposed: 'exposed' };
     const DR = LAY.layoutOptions('disruption', 'reconnaissance').find(o => o.id === 'disruption_vs_reconnaissance_1'), LD = LAY.cardLayout(DR.id);
-    const cw = LD.footprints.find(f => f.cls === 'feature');
+    const cwArea = LD.footprints.find(f => f.id === 'area-short-line-43'), cw = cwArea.features.find(w => w.kind === 'catwalk');
     await p2.goto(`${BASE}/terrain/#/disruption/reconnaissance/${DR.letter}`);
     await p2.waitForSelector('#map-svg');
-    await p2.tap(`#row-f${cw.no} .piece-main`);
-    await p2.waitForFunction((no) => document.getElementById('sel-card')?.dataset.key === String(no), cw.no);
-    const cwTxt = { more: (await p2.textContent('#sel-more')).replace(/\s+/g, ' '), row: await p2.textContent(`#row-f${cw.no} .piece-meta`) };
-    check(`deeplink: ${cw.label} (piece ${cw.no}, ${DR.id}) is a ${cw.category} feature standing on its own, not "no terrain features on it"`,
-      cwTxt.more.includes(`${cw.label} standing on its own: a ${catWord[cw.category]} terrain feature, ${cw.heightIn}" tall. Its footprint is the terrain area.`)
-      && !/No terrain features/.test(cwTxt.more) && cwTxt.row.includes('stands on its own'), JSON.stringify(cwTxt));
+    await p2.tap(`#row-f${cwArea.no} .piece-main`);
+    await p2.waitForFunction((no) => document.getElementById('sel-card')?.dataset.key === String(no), cwArea.no);
+    const cwFeats = await p2.$$eval('#sel-more .sel-feats li', els => els.map(e => `${e.querySelector('.feat-name').textContent}|${e.querySelector('.feat-cat').textContent}`));
+    check(`deeplink: the ${cw.label} of ${DR.id} stands on terrain area ${cwArea.no} (${cwArea.label}), listed as its ${catWord[cw.category]} feature, as the card draws it`,
+      LD.footprints.every(f => f.cls === 'area') && cwFeats.some(t => t.startsWith(`${cw.label}|${catWord[cw.category]}`)), JSON.stringify(cwFeats));
     let mx = null;
     for (const o of LAY.layoutOptions('take-and-hold', 'take-and-hold')) {
       const f = LAY.cardLayout(o.id).footprints.find(f => new Set(f.features.map(w => w.category)).size > 1);

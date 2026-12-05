@@ -45,6 +45,8 @@ const FONT = { tape: 11, tapeAll: 10, tapeSel: 12, badge: 11, edge: 11, pin: 9.5
 const BADGE_R = 9.5;
 const PILL_PAD = 4.5;
 const GAP = 2;
+/** inches two labels keep apart at least (more than the markup's 0.01" rounding) */
+const LABEL_APART = 0.02;
 /** The anchors' numbers (1, 2) on the whole-table map from this scale (px per inch) up: a map about 360 px wide (a
  *  phone held upright; held sideways the close-up numbers them). */
 const PIN_MIN_PPI = 7;
@@ -195,9 +197,12 @@ function segDist(Q, A, B) {
 export function pinSpot(P, c, poly, lines, s, r) {
   const a0 = Math.atan2(P[1] - c[1], P[0] - c[0]), R = r * 1.2;
   let best = null;
-  for (const deg of [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90, -90, 105, -105, 120, -120, 135, -135, 150, -150, 165, -165, 180]) {
-    const a = a0 + (deg * Math.PI) / 180, Q = [P[0] + Math.cos(a) * s, P[1] + Math.sin(a) * s];
-    let cost = Math.abs(deg) / 120;
+  // (a little further out when nothing that near is clear: two tapes close together, as where a piece's two
+  // anchors are under an inch apart across, leave no room between them for the number at the nearest step; a clear
+  // spot at the nearest step, in any direction, always costs less than one further out)
+  for (const [k, far] of [[1, 0], [1.35, 1], [1.7, 2]]) for (const deg of [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90, -90, 105, -105, 120, -120, 135, -135, 150, -150, 165, -165, 180]) {
+    const a = a0 + (deg * Math.PI) / 180, Q = [P[0] + Math.cos(a) * s * k, P[1] + Math.sin(a) * s * k];
+    let cost = Math.abs(deg) / 120 + far * 2;
     for (const [A, B] of lines) if (segDist(Q, A, B) < R) cost += 3;
     if (poly) {
       if (inPoly(Q[0], Q[1], poly)) cost += 4;
@@ -489,9 +494,12 @@ export function mapSvg(layout, o = {}) {
       return { c, box, cost, hard };
     });
     /** A spot's cost with the labels already placed (boxes): a label on a label is a fault. */
+    // (two labels just touching count as one on the other: the markup rounds to 0.01", and edge to edge they would
+    // read as one)
+    const apart = (b) => ({ x: b.x - LABEL_APART, y: b.y - LABEL_APART, w: b.w + 2 * LABEL_APART, h: b.h + 2 * LABEL_APART });
     const withLabels = (sp, boxes) => {
       let { cost, hard } = sp;
-      for (const b of boxes) { const k = overlap(sp.box, b); if (k > 0) { cost += 3 + 10 * k; hard = true; } }
+      for (const b of boxes) { const k = overlap(sp.box, apart(b)); if (k > 0) { cost += 3 + 10 * k; hard = true; } }
       return { ...sp, cost, hard };
     };
     const keep = (s, lab, pick) => { placedBoxes.push(pick.box); certain.add(s); kept.push({ s, t: s.t, box: pick.box, c: pick.c, ...lab }); };

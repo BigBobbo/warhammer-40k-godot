@@ -18,10 +18,12 @@ export const RULES_SOURCES = ['the core rules and rules appendix', 'Event Compan
 /**
  * The terrain layouts behind the Board and the forecast. Event Companion v1.3 (October 2026), read 24 Nov 2026:
  * "WHAT'S NEW? Base Size Guide: Wazbom Blastajet updated." and "LAYOUTS UPDATED: None." — the layouts are v1.2's
- * (August 2026). The app's layout files come from the 40kdc data (17 Sep 2026, after v1.2); 12 of the 45 were
- * compared by eye with the v1.3 PDF (zones, terrain positions, objectives): no difference found.
+ * (August 2026). The app's layout files come from the 40kdc data (17 Sep 2026, after v1.2). That data had pieces
+ * in the wrong place on many layouts (docs/TERRAIN_LAYOUT_PDF_AUDIT.md), so on 5 Dec 2026 the geometry of all 45 was
+ * rebuilt from the official PDF's layout cards (scripts/40kdc/rebuild-layouts-from-pdf.py ->
+ * server/tools/data/terrain-11e-pdf-layouts.json, applied by server/tools/gen-calc-terrain.mjs) and re-audited against them.
  */
-export const LAYOUTS_SOURCE = { version: 'Event Companion v1.3', date: 'October 2026', note: 'layouts unchanged since v1.2, August 2026', checked: '2026-11-24', sample: '12 of 45 compared with the official PDF' };
+export const LAYOUTS_SOURCE = { version: 'Event Companion v1.3', date: 'October 2026', note: 'layouts unchanged since v1.2, August 2026', checked: '2026-12-05', sample: 'all 45 rebuilt from the official PDF’s layout cards (terrain areas, walls and objectives) and re-checked against them' };
 /** The newest release of the rules dataset on the day of the check. */
 export const DATASET_NEWEST = { version: '1.5.1', date: '2026-11-13' };
 /** The next rules change that has a date. */

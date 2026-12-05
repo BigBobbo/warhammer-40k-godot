@@ -14,7 +14,11 @@ cards on pages 9-53; v1.3 (October 2026) says "LAYOUTS UPDATED: None", so v1.2's
         --json scripts/40kdc/layout-pdf-audit.json --overlays /tmp/layout-overlays
 
   Options: --data FILE (default server/public/calc/terrain-11e.mjs; a .json with the same LAYOUTS/DEPLOYMENTS/
-  MATCHUPS keys also works, e.g. a newer dataset converted to the app's format), --pages 9-53, --only LAYOUT_ID.
+  MATCHUPS keys also works, e.g. a newer dataset converted to the app's format), --pages 9-53, --only LAYOUT_ID,
+  --explain FILE (default server/tools/data/terrain-11e-pdf-layouts.json when auditing terrain-11e.mjs; 'none' to
+  skip): after the 2026-12-05 rebuild, say for every remaining flag whether the rebuild documented it as the card
+  contradicting itself (a printed label vs its own drawing, or a piece drawn out of 180-degree symmetry with its
+  twin). This only annotates: the flag rule and thresholds are unchanged and flagged items stay flagged.
 
 What it measures, per layout card (one PDF page each):
   * board: the 2.4pt dark border rectangle, detected per page (not hard-coded); x and y scales are kept
@@ -1158,6 +1162,14 @@ def audit_page(pg, data, frame_override=None):
 
     # ---- walls / features (coarse)
     res['features_coarse'] = audit_features(pg, fm, pfoot, features)
+    # ---- walls / features on their footprint vs the card's art of their piece; footprints drawn touching
+    res['walls'] = audit_walls(pg, fm, fitted_by_area, areas, features)
+    res['contacts'] = audit_contacts(pfoot, fitted_by_area, areas)
+    for x in res['walls']['flagged']:
+        issues.append('%s %s: %s' % (x['kind'], x['id'], x['why']))
+    for c in res['contacts']:
+        if c['flagged']:
+            issues.append('%s and %s: drawn touching (%.2f"), %.2f" apart in the data' % (c['pair'][0], c['pair'][1], c['drawn_gap'], c['data_gap']))
 
     # ---- flag
     fp_flag = any(e['flagged'] for e in fps) or bool(missing)
@@ -1166,7 +1178,9 @@ def audit_page(pg, data, frame_override=None):
     res['footprints_flagged'] = fp_flag
     res['objectives_flagged'] = obj_flag
     res['guides_flagged'] = guide_flag
-    res['flagged'] = bool(fp_flag or obj_flag or not zres.get('ok') or guide_flag)
+    res['walls_flagged'] = bool(res['walls']['flagged'])
+    res['contacts_flagged'] = any(c['flagged'] for c in res['contacts'])
+    res['flagged'] = bool(fp_flag or obj_flag or not zres.get('ok') or guide_flag or res['walls_flagged'] or res['contacts_flagged'])
     res['max_footprint_err_in'] = r2(max([max(e.get('max_corner_err_in') or 0, e.get('max_edge_corner_err_in') or 0)
                                          for e in fps if e.get('matched')], default=None), 3)
     res['footprints_matched'] = sum(1 for e in fps if e.get('matched'))
@@ -1409,6 +1423,225 @@ def audit_features(pg, fm, pfoot, features):
             'data_features_far_or_unmatched': far, 'pdf_images_without_data_feature': extra, 'rows': rows}
 
 
+# --------------------------------------------------------------------------------------- walls / features vs art
+# The image each piece is drawn with (the same raster on every card; see rebuild-layouts-from-pdf.py ART_KIND). Page 29
+# draws two of its short corners with 2898 / 2900; pages 29 and 32 draw no catwalk image. A piece and its mirror image
+# (left / right) are one class.
+ART_CLASS = {5620: 'corner-ruin', 5618: 'corner-ruin', 5622: 'corner-ruin-balanced', 5616: 'corner-ruin-balanced',
+             5624: 'corner-tiny', 5626: 'corner-short', 5628: 'corner-short', 5630: 'corner-short', 2898: 'corner-short',
+             2900: 'corner-short', 5608: 'generator', 5610: 'pipe', 5612: 'gantry', 5614: 'barricade', 5634: 'catwalk'}
+WALL_BOX_MARGIN = 0.5     # inches around an art image's box (a pipe is 5.5" long, its art 4.8"; twins are averaged)
+WALL_MIN_FRAC = 0.5       # of a feature's corners inside its art's box
+
+
+def feature_class(fid):
+    return re.sub(r'-(left|right)$', '', re.sub(r'-\d+$', '', fid))
+
+
+def audit_walls(pg, fm, fitted_by_area, areas, features):
+    """Each data feature against the card's art of its piece. The feature is first moved by its footprint's offset from
+    that footprint's drawn outline (the centroid of the data area vs the data area fitted to the card's outline), so
+    what is measured is where the feature stands ON its footprint, not where the footprint is (the footprints are
+    audited above). It matches an art image of its own piece when at least WALL_MIN_FRAC of its corners are inside the
+    image's box (+ WALL_BOX_MARGIN", its centroid too); images and features are paired one to one. Flagged: a data feature on no art of
+    its piece, and art no data feature stands on."""
+    imgs = []
+    for im in pg.images:
+        cls = ART_CLASS.get(im['xref'])
+        if cls is None:
+            continue
+        a, b = fm((im['bbox'][0], im['bbox'][1])), fm((im['bbox'][2], im['bbox'][3]))
+        imgs.append({'xref': im['xref'], 'cls': cls, 'bbox': (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))})
+    area_poly = {p['id']: [tuple(v) for v in p['poly']] for p in areas}
+    pos = []
+    for f in features:
+        h = f.get('parent')
+        off = (0.0, 0.0)
+        if h in fitted_by_area and h in area_poly:
+            off = sub(poly_centroid(fitted_by_area[h]['fitted']), poly_centroid(area_poly[h]))
+        pos.append([add(tuple(v), off) for v in f['poly']])
+
+    def frac(i, j):
+        if feature_class(features[i]['id']) != imgs[j]['cls']:
+            return 0.0
+        x0, y0, x1, y1 = imgs[j]['bbox']
+        m = WALL_BOX_MARGIN
+        c = poly_centroid(pos[i])
+        if not (x0 - m <= c[0] <= x1 + m and y0 - m <= c[1] <= y1 + m):
+            return 0.0
+        return sum(1 for v in pos[i] if x0 - m <= v[0] <= x1 + m and y0 - m <= v[1] <= y1 + m) / len(pos[i])
+
+    def cost(i, j):
+        fr = frac(i, j)
+        if fr < WALL_MIN_FRAC:
+            return 100.0
+        bb = imgs[j]['bbox']
+        return 1.0 - fr + 0.01 * dist(poly_centroid(pos[i]), ((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2))
+    pairs = dict(assign(len(features), len(imgs), cost, 10.0))
+    rows, flagged = [], []
+    for i, f in enumerate(features):
+        j = pairs.get(i)
+        r = {'id': f['id'], 'parent': f.get('parent'), 'art_xref': imgs[j]['xref'] if j is not None else None,
+             'corners_on_art': r2(frac(i, j)) if j is not None else 0.0, 'flagged': j is None}
+        rows.append(r)
+        if j is None:
+            flagged.append({'kind': 'feature', 'id': f['id'], 'why': 'stands on no card art of its piece (%s) relative to its '
+                            'footprint' % feature_class(f['id'])})
+    used = set(pairs.values())
+    for j, im in enumerate(imgs):
+        if j not in used:
+            bb = im['bbox']
+            flagged.append({'kind': 'art', 'id': 'image %d at %s' % (im['xref'], rp(((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2))),
+                            'why': 'card art of a %s with no data feature on it' % im['cls']})
+    return {'n_features': len(features), 'n_art': len(imgs), 'rows': rows, 'flagged': flagged}
+
+
+def poly_gap(P, Q):
+    """Distance between two polygons' boundaries; 0 when they cross or one holds the other."""
+    if any(in_poly(v, Q) for v in P) or any(in_poly(v, P) for v in Q):
+        return 0.0
+    return min(min(poly_boundary_dist(v, Q) for v in P), min(poly_boundary_dist(v, P) for v in Q))
+
+
+def seg_gap(S, T):
+    best = float('inf')
+    for a, b in S:
+        for c, d in T:
+            def ccw(p, q, r):
+                return (r[1] - p[1]) * (q[0] - p[0]) - (q[1] - p[1]) * (r[0] - p[0])
+            if ccw(a, c, d) * ccw(b, c, d) < 0 and ccw(a, b, c) * ccw(a, b, d) < 0:
+                return 0.0
+            best = min(best, seg_point_dist(a, c, d), seg_point_dist(b, c, d), seg_point_dist(c, a, b), seg_point_dist(d, a, b))
+    return best
+
+
+CONTACT_DRAWN = 0.06      # inches: outlines drawn this close touch (the line width)
+CONTACT_TOL = 0.1         # inches: a touching pair further apart than this in the data is flagged
+
+
+def audit_contacts(pfoot, fitted_by_area, areas):
+    """Pairs of footprints the card draws touching (straight outline edges within CONTACT_DRAWN): flagged when the data
+    has them more than CONTACT_TOL" apart."""
+    ids = [p['id'] for p in areas if p['id'] in fitted_by_area]
+    poly = {p['id']: [tuple(v) for v in p['poly']] for p in areas}
+    out = []
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            sa, sb = pfoot[fitted_by_area[a]['pdf']]['segs'], pfoot[fitted_by_area[b]['pdf']]['segs']
+            g = seg_gap(sa, sb)
+            if g > CONTACT_DRAWN:
+                continue
+            dg = poly_gap(poly[a], poly[b])
+            out.append({'pair': [a, b], 'drawn_gap': r2(g, 3), 'data_gap': r2(dg, 3), 'flagged': dg > CONTACT_TOL})
+    return out
+
+
+# ------------------------------------------------------------------------------------- rebuild annotations
+def explain_flags(res, fix):
+    """Annotate each remaining flag with what the rebuild (scripts/40kdc/rebuild-layouts-from-pdf.py) recorded about
+    it. Does not change any flag. A flag is 'documented' only when the card contradicts itself:
+      label_vs_drawing - a printed N" label on this piece or its 180-degree twin whose guide line the card draws more
+                         than 0.25" from the printed value (labels win, so the piece sits where the label says);
+      labels_move_piece - the piece was within 0.25" of its drawn outline (after the twin averaging) and is flagged only
+                         because its printed labels were applied exactly (labels win; the card's drawing and its own
+                         numbers differ), or the labels moved it more than 0.25";
+      twin_asymmetric  - the card draws this piece and its 180-degree twin more than 0.25" (or 1 degree) out of point
+                         symmetry (every layout is point-symmetric; the twins are averaged, or the labelled twin wins);
+      contact_kept     - the piece was moved to keep a contact the card draws (two pieces drawn touching);
+      moved_with_group - the printed labels of a piece drawn touching it moved it with that piece (one rigid group);
+      outline_not_template - the card's outline of this piece is not the piece's shape (no placement fits it within
+                         0.25": straight rubble edges), a property of the card alone;
+      single_icon      - the card shows one icon of a symmetric pair (page 44's expansion objectives);
+      no_card_art / art_not_calibrated - a feature the card draws no art for, or draws with an image no other card uses
+                         (it keeps the data's place on its footprint);
+      contact_not_kept / label_limited - a pair the card draws touching that the rebuild could not keep touching, with
+                         its reason recorded.
+    Anything else is 'UNEXPLAINED'."""
+    e = fix.get(res.get('id'))
+    out = []
+    if not e:
+        return out
+    prov = e.get('provenance', {})
+    lvd = e.get('label_vs_drawing', [])
+
+    def lvd_on(pid):
+        return [x for x in lvd if x.get('piece') == pid or (isinstance(x.get('piece'), list) and pid in x['piece'])]
+
+    for fp in res.get('footprints', []):
+        if not fp.get('flagged'):
+            continue
+        pid = fp['id']
+        pr = prov.get(pid, {})
+        tw = pr.get('twin')
+        why = []
+        for q in (pid, tw):
+            for x in lvd_on(q) if q else []:
+                why.append('label_vs_drawing: %s %s on %s is drawn %s' % (x['label'], x.get('from'), q, x['drawn']))
+        pre = pr.get('err_before_labels') or {}
+        sh = pr.get('label_shift')
+        if pre and not pre.get('flagged') and sh:
+            why.append('labels_move_piece: within %.2f" of its drawn outline before the printed labels were applied exactly '
+                       '(shift %.2f, %.2f"); %.2f" after' % (pre['corner'], sh[0], sh[1],
+                                                           max(fp.get('max_corner_err_in') or 0, fp.get('max_edge_corner_err_in') or 0)))
+        elif sh and math.hypot(sh[0], sh[1]) > CORNER_TOL:
+            why.append('labels_move_piece: the printed labels move it (%.2f, %.2f)" from its drawn outline' % (sh[0], sh[1]))
+        cs = pr.get('contact_shift')
+        if cs and math.hypot(cs[0], cs[1]) > 0.05:
+            why.append('contact_kept: moved (%.2f, %.2f)" to keep the contact the card draws with %s (the twin averaging or '
+                       'the template fit had opened or closed it)' % (cs[0], cs[1], ', '.join(sorted(pr.get('drawn_contacts', {})))))
+        mw = pr.get('moved_with')
+        if mw and sh and math.hypot(sh[0], sh[1]) > 0.05:
+            why.append('moved_with_group: the printed labels of the pieces drawn touching it (%s) moved it with them' % ', '.join(mw))
+        if ((pr.get('outline') or {}).get('fit_max') or 0) > CORNER_TOL:
+            why.append('outline_not_template: the card\'s own outline is not this piece\'s shape (best rigid fit leaves '
+                       '%.2f"; straight rubble edges)' % pr['outline']['fit_max'])
+        if (pr.get('twin_gap_in') or 0) > CORNER_TOL or (pr.get('twin_rotation_diff_deg') or 0) > ROT_TOL:
+            why.append('twin_asymmetric: the card draws it %.2f" / %.1f deg out of symmetry with %s' % (
+                pr.get('twin_gap_in') or 0, pr.get('twin_rotation_diff_deg') or 0, tw))
+        out.append({'kind': 'footprint', 'id': pid, 'flag': fp.get('reasons'), 'documented': bool(why),
+                    'why': why or ['UNEXPLAINED']})
+    for g in res.get('guides', []):
+        if not g.get('flagged'):
+            continue
+        doc = [x for x in lvd if x.get('label') == g.get('label') and x.get('from') == g.get('from')]
+        out.append({'kind': 'label', 'id': '%s %s' % (g.get('label'), g.get('from')), 'documented': bool(doc),
+                    'why': ['label_vs_drawing: drawn %s' % doc[0]['drawn']] if doc else ['UNEXPLAINED']})
+    counts = res.get('objective_counts', {})
+    for role, c in counts.items():
+        if c['pdf'] != c['data']:
+            single = any(isinstance(v, dict) and v.get('icon') is None and 'no icon' in (v.get('host_from') or '')
+                         for k, v in prov.items() if k.startswith('objective:'))
+            out.append({'kind': 'objective_count', 'id': role, 'documented': single and c['pdf'] == c['data'] - 1,
+                        'why': ['single_icon: the card shows %d %s icon(s) for %d symmetric objectives; the other is on '
+                                'the twin of the shown one\'s host' % (c['pdf'], role, c['data'])] if single else ['UNEXPLAINED']})
+    for x in (res.get('walls') or {}).get('flagged', []):
+        pr = prov.get(x['id'], {}) if x['kind'] == 'feature' else {}
+        why = []
+        if pr.get('no_card_art'):
+            why.append('no_card_art: the card draws no art image for this piece; it keeps the data\'s place on its footprint')
+        if pr.get('art_not_calibrated'):
+            why.append('art_not_calibrated: the card draws it with image %s, which no other card uses (too few samples to '
+                       'place it from); it keeps the data\'s place on its footprint' % pr['art_not_calibrated'])
+        out.append({'kind': x['kind'], 'id': x['id'], 'documented': bool(why), 'why': why or ['UNEXPLAINED: ' + x['why']]})
+    for c in res.get('contacts') or []:
+        if not c['flagged']:
+            continue
+        a, b = c['pair']
+        why = ['contact_not_kept: %s' % n for n in e.get('notes', []) if a in n and b in n and 'apart' in n]
+        for q in (a, b):
+            for lim in prov.get(q, {}).get('label_limited', []):
+                why.append('label_limited: the labels moved %s only %.0f%% of the way (it would push into %s)' % (q, 100 * lim['applied_fraction'], lim['by']))
+        out.append({'kind': 'contact', 'id': '%s~%s' % (a, b), 'documented': bool(why),
+                    'why': why or ['UNEXPLAINED: drawn %.2f" apart, %.2f" in the data' % (c['drawn_gap'], c['data_gap'])]})
+    for o in res.get('objectives', []):
+        if o.get('flagged'):
+            op = prov.get('objective:%s' % o.get('id'), {})
+            single = o.get('pdf') is None and op and op.get('icon') is None
+            out.append({'kind': 'objective', 'id': o.get('id'), 'documented': bool(single),
+                        'why': ['single_icon: %s' % op.get('host_from')] if single else ['UNEXPLAINED: %s' % o.get('note', '')]})
+    return out
+
+
 # ---------------------------------------------------------------------------------------------- overlays
 def draw_overlay(doc, pno, pg, res, ctx, path):
     page = doc[pno]
@@ -1481,7 +1714,13 @@ def main():
     ap.add_argument('--pages', default='9-53')
     ap.add_argument('--only', default=None, help='audit only this layout id')
     ap.add_argument('--frame', default=None, choices=FRAMES, help='force a frame instead of the best-scoring one')
+    ap.add_argument('--explain', default=None, help="the rebuild's corrections file (see the header); 'none' to skip")
     args = ap.parse_args()
+    fixfile = args.explain or os.path.join(repo, 'server', 'tools', 'data', 'terrain-11e-pdf-layouts.json')
+    fix = {}
+    if args.explain != 'none' and (args.explain or args.data.endswith('terrain-11e.mjs')) and os.path.exists(fixfile):
+        with open(fixfile, encoding='utf-8') as f:
+            fix = json.load(f)['layouts']
 
     with open(args.pdf, 'rb') as f:
         sha = hashlib.sha256(f.read()).hexdigest()
@@ -1496,6 +1735,8 @@ def main():
         res, ctx = audit_page(pg, data, args.frame)
         if args.only and res.get('id') != args.only:
             continue
+        if fix:
+            res['flag_explanations'] = explain_flags(res, fix)
         res['board_pt'] = [r2(v) for v in pg.board_pt]
         res['scale_pt_per_in'] = [r2(pg.sx, 4), r2(pg.sy, 4)]
         results.append(res)
@@ -1509,6 +1750,8 @@ def main():
             'ok' if (res.get('zones') or {}).get('ok') else 'FLAG', 'FLAGGED' if res.get('flagged') else ''))
         for t in res.get('issues', []):
             print('      - ' + t)
+        for x in res.get('flag_explanations', []):
+            print('      = %s %s: %s' % (x['kind'], x['id'], ' | '.join(x['why'])))
     ids = [r.get('id') for r in results]
     summary = {
         'pdf': {'file': os.path.basename(args.pdf), 'sha256': sha, 'pages': doc.page_count,
@@ -1526,6 +1769,15 @@ def main():
         'frames': {f: sum(1 for r in results if r.get('frame') == f) for f in FRAMES},
         'frame_identity_rot180_ties': sum(1 for r in results if r.get('frame_identity_rot180_tie')),
         'duplicate_ids': sorted({i for i in ids if ids.count(i) > 1 and i}),
+        'labels_flagged': sum(sum(1 for g in r.get('guides', []) if g.get('flagged')) for r in results),
+        'features_flagged': sum(sum(1 for x in (r.get('walls') or {}).get('flagged', []) if x['kind'] == 'feature') for r in results),
+        'card_art_without_feature': sum(sum(1 for x in (r.get('walls') or {}).get('flagged', []) if x['kind'] == 'art') for r in results),
+        'features_on_card_art': '%d of %d' % (sum(sum(1 for x in (r.get('walls') or {}).get('rows', []) if not x['flagged']) for r in results),
+                                              sum((r.get('walls') or {}).get('n_features', 0) for r in results)),
+        'contacts_drawn': sum(len(r.get('contacts') or []) for r in results),
+        'contacts_flagged': sum(sum(1 for c in r.get('contacts') or [] if c['flagged']) for r in results),
+        'flags_documented_by_rebuild': sum(sum(1 for x in r.get('flag_explanations', []) if x['documented']) for r in results) if fix else None,
+        'flags_unexplained': sum(sum(1 for x in r.get('flag_explanations', []) if not x['documented']) for r in results) if fix else None,
         'data_layouts_not_on_any_page': sorted({l['id'] for l in data['LAYOUTS']} - set(ids)) if not args.only else [],
     }
     print(json.dumps(summary, indent=1))

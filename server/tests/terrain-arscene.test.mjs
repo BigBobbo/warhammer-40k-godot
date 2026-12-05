@@ -137,13 +137,15 @@ test('the bottom bar\'s words for the focused piece: number, name, size, turn an
   assert.equal(w.detail, `6" × 2" · rotated ${R.turnDeg(f2)}° · placed`);
   assert.deepEqual(w.lines.map(l => l.pin), [1, 2]);
   assert.deepEqual(w.lines.map(l => l.text), f2.anchors.map(a => R.describeAt(a, 'left')));
-  // its first point, [22.02, 11.36] on the card: 11.36" from the top edge (their left), 21.98" from the right (far) one
-  assert.deepEqual(f2.anchors[0].pt, [22.02, 11.36]);
-  assert.equal(w.lines[0].text, '11.4" from left · 22.0" from the far edge');
-  assert.equal(R.focusWords(LAYOUT, 2, { near: 'right' }).lines[0].text, '11.4" from right · 22.0" from your edge');
+  // its first point, [22.18, 12.38] on the card (as the Event Companion draws it, moved by its twin's printed 9" and
+  // 17", both now met to 0.1"; the game data had [22.02, 11.36]): 12.38" from the top edge (their left), 21.82" from the right
+  assert.deepEqual(f2.anchors[0].pt, [22.18, 12.38]);
+  assert.equal(w.lines[0].text, '12.4" from left · 21.8" from the far edge');
+  assert.equal(R.focusWords(LAYOUT, 2, { near: 'right' }).lines[0].text, '12.4" from right · 21.8" from your edge');
   const w1 = R.focusWords(LAYOUT, 1, { near: 'left' });
   assert.equal(w1.detail, '11.5" × 7" · square to the table');
-  assert.deepEqual(w1.lines, [{ pin: null, text: '3.0" from left · 5.0" from your edge' }]);
+  // (the card draws this large area 4" from the top edge; the game data had 3")
+  assert.deepEqual(w1.lines, [{ pin: null, text: '4.0" from left · 5.0" from your edge' }]);
   const all = R.focusWords(LAYOUT, null, { placed: [1, 2, 99] });
   assert.equal(all.title, 'All 16 pieces');
   assert.equal(all.detail, '2 of 16 placed');
@@ -151,7 +153,7 @@ test('the bottom bar\'s words for the focused piece: number, name, size, turn an
 
 test('the top bar once pinned: where the ring is, and what a tap would do', () => {
   const where = T.whereOnTable([24, 10]);
-  assert.deepEqual(R.pinnedPrompt(LAYOUT, { where, near: 'left', focus: 3 }), { big: '10.0" from left · 20.0" from the far edge', msg: 'Put 3 · Large area in the blue outline, its walls where the ghosts stand.' });
+  assert.deepEqual(R.pinnedPrompt(LAYOUT, { where, near: 'left', focus: 3 }), { big: '10.0" from left · 20.0" from the far edge', msg: 'Put 3 · Medium area in the blue outline, its walls where the ghosts stand.' });
   assert.equal(R.pinnedPrompt(LAYOUT, { where, near: 'left', over: 8, focus: 3 }).msg, 'Over 8 · Medium area: tap to focus it.');
   assert.equal(R.pinnedPrompt(LAYOUT, { where: T.whereOnTable([-2, 5]) }).big, 'Off the table');
   assert.equal(R.pinnedPrompt(LAYOUT, {}).big, 'Point at the table');
@@ -203,7 +205,7 @@ test('measurements on the table: the focused piece\'s, every piece\'s with no fo
   }
   // a one-point piece: its two tapes, labels in the middle, in cm
   const d1 = R.dims(LAYOUT, { focus: 1, units: 'cm' });
-  assert.deepEqual(d1.map(t => t.text).sort(), ['12.7 cm', '7.6 cm']);
+  assert.deepEqual(d1.map(t => t.text).sort(), ['10.2 cm', '12.7 cm']); // 4" and 5" (the game data had 3" and 5")
   assert.ok(d1.every(t => Math.abs(t.at[0] - (t.from[0] + t.to[0]) / 2) < 1e-9 && Math.abs(t.at[1] - (t.from[1] + t.to[1]) / 2) < 1e-9));
   // no focus: every piece's (one tape for identical ones), the objectives' with that layer
   const every = R.dims(LAYOUT, { all: true, objectives: true });
