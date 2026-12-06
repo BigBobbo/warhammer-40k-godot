@@ -71,6 +71,9 @@ export const COACH = {
   shortMin: 0.6,      // a unit with no room beside the others stops short on its way only when that is still this share of its move
   alpha: 0.6,         // next turn's charges: this share of what my units placed to charge next turn would do together is counted now (0: not at all - no staging)
   stageMin: 0.3,      // ... a charge next turn counts from this chance of getting in (a move and the roll)
+  nextKill: 0,        // 1: next turn's charges count only by the chance the target is destroyed (a strike together), not by the wounds removed besides
+  drift: 0,           // the share of the target's own Move it is taken to go further off in their turn (0: it stays where it is)
+  groupStart: 1,      // 1: the plan is also searched from "the charges go in together" (focus fire over the charges); 0: not
 };
 
 const NOROLL = () => 0.99;
@@ -742,7 +745,8 @@ export function coachPlan(c, params = {}) {
     if (u.melee && !u.noCharge && o.kind !== 'charge' && o.kind !== 'fight') {
       const at = { ...u, x: o.x, y: o.y };
       for (const t of theirs) {
-        const th = threatTo(at, t, { move: M0of.get(k), ranges: [], melee: true });
+        // (P.drift: the target moves in their turn - as if it went this share of its Move further off)
+        const th = threatTo(at, t, { move: M0of.get(k) - P.drift * (t.move ?? 6), ranges: [], melee: true });
         if (th.engaged || !((th.charge ?? 0) >= P.stageMin)) continue;
         const pr = pair?.[k]?.[t.key];
         if (!((pr?.fMu ?? 0) > 0)) continue;
@@ -797,7 +801,8 @@ export function coachPlan(c, params = {}) {
       for (const x of cd.list) {
         const g = tgt(x.t, x.W);
         if (!(g.W > 0.05) || !(g.worth > 1e-9)) continue;
-        const part = partOf(cd.q0 * x.p, x), gain = (dealt([...g.parts, part], g.W).v - (g.parts.length ? dealt(g.parts, g.W).v : 0)) * g.worth;
+        const part = partOf(cd.q0 * x.p, x), val = (ps) => (!ps.length ? 0 : P.nextKill > 0 ? killChance(ps, g.W) : dealt(ps, g.W).v);
+        const gain = (val([...g.parts, part]) - val(g.parts)) * g.worth;
         if (!top || gain > top.gain + 1e-9) top = { g, part, gain, t: x.t, p: cd.q0 * x.p };
       }
       if (!top || !(top.gain > 1e-9)) continue;
@@ -806,7 +811,7 @@ export function coachPlan(c, params = {}) {
     for (const [, x] of T) {
       if (!x.parts.length) continue;
       if (!x.by.some(b => !b.now)) { x.parts = []; x.by = []; continue; }
-      const d = dealt(x.parts, x.W); x.pk = d.pk; total += P.alpha * d.v * x.worth;
+      const d = dealt(x.parts, x.W); x.pk = d.pk; total += P.alpha * (P.nextKill > 0 ? d.pk : d.v) * x.worth;
     }
     return { total, on: T };
   };
@@ -892,8 +897,31 @@ export function coachPlan(c, params = {}) {
     for (const o of options.get(u.key)) { if (!o.wait) continue; const x = nextOf(u.key, o).find(n => n.t === o.wait); const v = x ? x.p * (1 - tiedOf(o, new Map())) * dealt([{ mu: x.mu, v: x.v }], x.W).v * worthOf.get(x.t) : 0; if (v > (top?.v ?? 0.05)) top = { o, v }; }
     return top?.o ?? options.get(u.key)[0];
   };
+  // (and from "the charges go in together": the units that can charge are shared out over the targets as focus fire is
+  // (focusPlan) - several on one target where only several destroy it - each with its likeliest charge at its target.
+  // Next turn's charges of units that waited for each other are found here: one unit at a time, each goes its own way)
+  const group = (() => {
+    if (!(P.groupStart > 0)) return null;
+    const hits = new Map();
+    for (const u of mine) for (const o of options.get(u.key)) {
+      if (o.kind !== 'charge' || !o.melee) continue;
+      const m = o.melee;
+      let h = hits.get(m.t);
+      if (!h) { h = { key: m.t, wounds: m.W, by: [] }; hits.set(m.t, h); }
+      const prev = h.by.find(b => b.key === u.key);
+      if (prev && prev.p >= m.p) continue;
+      const b = { key: u.key, o, p: m.p, part: { mu: m.p * m.part.mu, v: m.p * (m.part.v ?? 0) + m.p * (1 - m.p) * m.part.mu ** 2 } };
+      if (prev) Object.assign(prev, b); else h.by.push(b);
+    }
+    if (!hits.size) return null;
+    const plan = focusPlan([...hits.values()], (t) => worthOf.get(t.key));
+    const pick = new Map();
+    for (const x of plan) if (x.by.length >= 2) for (const b of x.by) pick.set(b.key, b.o);
+    return pick.size ? (u) => pick.get(u.key) ?? options.get(u.key)[0] : null;
+  })();
   const runs = [solve((u) => options.get(u.key)[0])];
   if (mine.some(u => eager(u) !== options.get(u.key)[0])) runs.push(solve(eager));
+  if (group) runs.push(solve(group));
   if (P.alpha > 0 && mine.some(u => ready(u) !== options.get(u.key)[0])) runs.push(solve(ready));
   const bestRun = runs.reduce((a, r) => (r.total > a.total + 1e-9 ? r : a));
   chosen = bestRun.chosen;
@@ -1033,9 +1061,9 @@ export function coachPlan(c, params = {}) {
     // (where it is set down, when not where it was first sent: after what the move is for)
     if (o.note) why.push(o.note);
     const kind = o.kind === 'stay' ? (holds.length ? 'hold' : 'stay') : o.kind;
-    return { unit: u.key, name: u.name, kind, label: o.label ?? holds[0]?.label ?? '', x: o.x, y: o.y, dist: o.dist ?? 0, ...(o.obj ? { obj: o.obj } : holds[0] && kind === 'hold' ? { obj: holds[0].id } : {}),
+    return { unit: u.key, name: u.name, kind, label: (o.wait && rd ? byT.get(rd.target)?.name : null) ?? o.label ?? holds[0]?.label ?? '', x: o.x, y: o.y, dist: o.dist ?? 0, ...(o.obj ? { obj: o.obj } : holds[0] && kind === 'hold' ? { obj: holds[0].id } : {}),
       ...(o.target ? { target: o.target } : {}), ...(o.adv ? { adv: true, ...(o.roll ? { advRoll: o.roll, advP: o.p } : {}) } : {}), ...(o.chargeP != null ? { chargeP: o.chargeP, need: o.need } : {}), ...(o.fallback ? { fallback: true } : {}), ...(o.mx != null ? { mx: o.mx, my: o.my, moveDist: o.moveDist ?? 0 } : {}),
-      ...(o.stage ? { stage: o.stage } : {}), ...(o.wait ? { wait: o.wait } : {}), ...(rd ? { ready: rd } : {}), ...(o.safe ? { safe: true } : {}), ...(o.held ? { held: o.held } : {}), ...(o.apart ? { apart: true } : {}), ...(o.short ? { short: true } : {}), ...(o.crowd ? { crowd: true } : {}), ...(o.note ? { note: o.note } : {}), ...(tie.get(u.key) && o.melee ? { tie: tie.get(u.key).map(x => ({ unit: x.unit, now: x.now, was: x.was })) } : {}), fixed: !can.get(u.key).canMove,
+      ...(o.stage ? { stage: o.stage } : {}), ...(o.wait ? { wait: rd?.target ?? o.wait } : {}), ...(rd ? { ready: rd } : {}), ...(o.safe ? { safe: true } : {}), ...(o.held ? { held: o.held } : {}), ...(o.apart ? { apart: true } : {}), ...(o.short ? { short: true } : {}), ...(o.crowd ? { crowd: true } : {}), ...(o.note ? { note: o.note } : {}), ...(tie.get(u.key) && o.melee ? { tie: tie.get(u.key).map(x => ({ unit: x.unit, now: x.now, was: x.was })) } : {}), fixed: !can.get(u.key).canMove,
       holds: holds.map(h => h.id), risk: rkEnd.get(u.key) ?? 0, value: mineV - (sc[0]?.v ?? mineV), why, alt, shoot: targets.get(u.key) ?? null, fight };
   });
   // (12.04) the order to fight in: where striking first saves most (fightOrder)
