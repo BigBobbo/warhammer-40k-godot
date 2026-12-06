@@ -739,6 +739,8 @@ div.tri-unit { cursor: default; }
 .coach-next { margin-top: 10px; min-height: 48px; font-size: 16px; }
 .coach-all-btn { margin-top: 8px; min-height: 40px; }
 .coach-obj { font-size: 14px; line-height: 1.5; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
+.coach-go { margin-top: 6px; }
+.coach-go-row { font-size: 14px; line-height: 1.5; }
 .coach-pip { width: 10px; height: 10px; border-radius: 50%; align-self: center; flex: none; border: 2px solid var(--text-muted); }
 .coach-pip.me { background: #2e9e5b; border-color: #2e9e5b; }
 .coach-pip.them { background: #c0392b; border-color: #c0392b; }

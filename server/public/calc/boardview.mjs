@@ -1919,8 +1919,15 @@ function coachHtml() {
   const threatHtml = hurt.length ? hurt.map(t => `<div class="coach-threat tap${hintOn('coach-threat', t.unit) ? ' on' : ''}" role="button" tabindex="0" data-action="board-coach-pick" data-kind="coach-threat" data-tk="${esc(t.unit)}" data-loss="${t.loss.toFixed(3)}">
       <span class="riskbar" aria-hidden="true"><i style="width:${Math.round(Math.min(1, t.loss) * 100)}%"></i></span><b>${pct(t.loss)}</b> of ${nm(t.unit, me)} <span class="muted">lost to ${esc(t.by.slice(0, 3).map(x => shortName(x.name)).join(', '))}${t.by.length > 3 ? ` +${t.by.length - 3}` : ''}</span></div>`).join('')
     : '<p class="coach-note">Nothing of theirs does much to you where this leaves your units.</p>';
+  // the go-turn check: each unit of theirs that can hit back, and the plan's answer to it - killed, tied up, out of reach,
+  // or it hits back. Charges going in with many units that hit back: the turn after may be the better one to go
+  const go = plan.go, GO_LAB = { kill: 'killed', tie: 'tied up', space: 'out of reach', eat: 'hit back' };
+  const goHtml = go?.rows?.length ? `<div class="coach-go" id="board-coach-go" data-eat="${go.eat}" data-n="${go.rows.length}"><div class="coach-lab">Their units that can hit back</div>${
+    ['kill', 'tie', 'space', 'eat'].map(k => { const l = go.rows.filter(r => r.answer === k); return l.length ? `<div class="coach-go-row" data-answer="${k}"><b class="${k === 'eat' ? 'warn' : 'ok'}">${GO_LAB[k]}</b>: ${esc(l.map(r => shortName(r.name)).join(', '))}</div>` : ''; }).join('')}${
+    (go.over ?? []).map(o => `<div class="coach-go-row" data-answer="over">${nm(o.unit, me)} can overrun into ${esc(shortName(coachName(o.into)))} once ${esc(shortName(coachName(o.target)))} is destroyed (${pct(o.p)})</div>`).join('')}${
+    go.charges && go.eat >= 2 && go.eat * 2 >= go.rows.length ? `<p class="coach-note" id="board-coach-go-note">⚠ ${go.eat} of their units can still hit back after these charges: if this is your big push, it may be better to set up for one more turn and go together.</p>` : ''}</div>` : '';
   const endBody = `<div class="coach-objs" id="board-coach-objs">${plan.objectives.map(objRow).join('')}</div>${was.c.mission ? scoreLine : ''}${coachActionNote(was.c.mission) ? `<p class="coach-note" id="board-coach-action">⚠ ${esc(coachActionNote(was.c.mission))}</p>` : ''}
-    <div class="coach-lab" id="board-coach-reply-lab">Their turn: what you stand to lose</div>${threatHtml}`;
+    <div class="coach-lab" id="board-coach-reply-lab">Their turn: what you stand to lose</div>${threatHtml}${goHtml}`;
 
   // ---- what to watch out for (on top)
   const problems = [];

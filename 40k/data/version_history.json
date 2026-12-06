@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.181.0",
+      "date": "2026-12-06",
+      "summary": "Combat Calc Coach: the go-turn check - every enemy unit that can hit back, and whether your plan kills it, ties it up, stays out of its reach or takes the hit",
+      "changes": [
+        "Coach: under \"Their turn\" a new list, \"Their units that can hit back\", sorts each enemy unit in reach of your army into killed, tied up, out of reach or hit back. When your charges go in and many enemy units can still hit back, the Coach suggests setting up for one more turn and going in together.",
+        "Coach: when two of your units charge the same target, the Coach shows which one can overrun into a unit behind it (within 5\") once the target is destroyed, and how likely that is.",
+        "Coach test games now play the 11th-edition charge and fight rules: roll the charge first and then choose a target in range, overrun fights, consolidation into nearby units or onto objectives, and Heroic Intervention units fight first."
+      ]
+    },
+    {
       "version": "1.180.0",
       "date": "2026-12-05",
       "summary": "Combat Calc: abilities, stat lines, weapons and stratagems as printed today, read rule by rule against the 11th-edition core rules",

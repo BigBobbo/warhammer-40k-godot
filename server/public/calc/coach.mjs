@@ -76,6 +76,7 @@ export const COACH = {
   nextCost: 0,        // 1: next turn's charges are counted less what the target strikes back and what the chargers are open to where the charges end (as this turn's are)
   intent: 0,          // 1: the units that waited for a target last turn (c.intent: last plan's `next`) are also tried charging it together
   groupStart: 0,      // 1: the plan is also searched from "the charges go in together" (focus fire over the charges); 0: not
+  overrun: 0,         // 1: counts the overrun fight (12.05) of a second unit charged into a target the first destroys
 };
 
 const NOROLL = () => 0.99;
@@ -486,6 +487,16 @@ export function coachPlan(c, params = {}) {
         const L = Math.hypot(t.x - mv.x, t.y - mv.y) || 1, step = Math.max(0, at.gap - 0.5);
         const end = { x: mv.x + (t.x - mv.x) / L * step, y: mv.y + (t.y - mv.y) / L * step, dist: mv.dist + step };
         const d1 = dealt([m.part], m.W);
+        // (12.05) the units of theirs it could overrun into, should another unit of mine destroy this one first: within 5" of where it ends
+        {
+          const ov = [];
+          for (const q of theirs) {
+            if (q.key === t.key || unitGap({ ...u, x: end.x, y: end.y }, q) > 5) continue;
+            const mq = meleeOn(q, 1, true);
+            if (mq) ov.push({ t: q.key, part: mq.part, W: mq.W, v: dealt([mq.part], mq.W).v * worthOf.get(q.key) });
+          }
+          if (ov.length) m.over = ov.sort((a, b) => b.v - a.v).slice(0, 3);
+        }
         // what it is exposed to after: where the charge ends if the roll comes off - the others of theirs in reach, and what is
         // left of the target, which fights on in their turn - else where the move ended
         const rowIn = rowAt(u, end.x, end.y, t.key), stays = m.back * (1 - d1.frac) * (1 - d1.pk);
@@ -565,7 +576,7 @@ export function coachPlan(c, params = {}) {
       const x = get(top.sh.t, top.sh.W); x.parts.push(top.sh.part); x.by.push(k); shot.set(k, top.sh.t);
     }
     let total = 0;
-    const rem = new Map(), on = new Map();
+    const rem = new Map(), on = new Map(), overKill = new Map();
     for (const [tk, x] of T) {
       const d = dealt(x.parts, x.W);
       total += d.v * worthOf.get(tk);
@@ -577,8 +588,28 @@ export function coachPlan(c, params = {}) {
       let cost = 0;
       for (const f of x.fights) cost = Math.max(cost, f.m.p * Math.min(1, f.m.back * (1 - (first ? 1 : 0.5) * d.frac) / Math.max(0.5, f.m.Wu)) * lossOf.get(f.k));
       total -= P.backW * pIn * (1 - d.pk) * cost / Math.max(1e-9, Math.max(...x.fights.map(f => f.m.p)));
+      // (12.05) two or more into one: when the others destroy it before this one fights, this one - unengaged - overruns
+      // into a unit of theirs within 5" and fights that instead (the go turn's second blow); the best such unit counts
+      // (shown in the plan whatever P.overrun; counted in its value only with P.overrun)
+      if (x.fights.length > 1) {
+        let best = null;
+        for (const f of x.fights) {
+          if (!f.m.over?.length) continue;
+          const rest = x.fights.filter(g => g !== f).map(g => g.m.p >= 0.999 ? g.m.part : { mu: g.m.p * g.m.part.mu, v: g.m.p * (g.m.part.v ?? 0) + g.m.p * (1 - g.m.p) * g.m.part.mu ** 2 });
+          const pFirst = killChance(rest, x.W), q = f.m.over[0], v = f.m.p * pFirst * q.v;
+          if (v > 1e-6 && (!best || v > best.v)) { const dq = dealt([q.part], q.W); best = { v, k: f.k, q: q.t, p: f.m.p * pFirst, frac: dq.frac, pk: dq.pk }; }
+        }
+        if (best) {
+          on.get(tk).over = best;
+          overKill.set(best.q, 1 - (1 - (overKill.get(best.q) ?? 0)) * (1 - best.p * best.pk));
+          if (!(P.overrun > 0)) continue;
+          total += P.overrun * best.v;
+          // (what the overrun removes is gone from their turn too, by the chance it happens)
+          rem.set(best.q, (rem.get(best.q) ?? 1) * (1 - P.removal * best.p * best.frac));
+        }
+      }
     }
-    return { total, rem, shot, on };
+    return { total, rem, shot, on, overKill };
   };
   // The risk of a unit of mine: the chance it is destroyed when they attack as they would - their units on the
   // targets worth most to them, several on one where it takes several (not "everything in reach attacks it", which
@@ -1210,7 +1241,25 @@ export function coachPlan(c, params = {}) {
 
   // next turn's charges, target by target: { target, name, by: [unitKey], pk (destroyed, all of them together) }
   const next = [...nxEnd.on].filter(([, x]) => x.by.length).map(([tk, x]) => ({ target: tk, name: byT.get(tk)?.name ?? tk, by: x.by.map(b => b.k), pk: x.pk ?? 0 })).sort((a, b) => b.by.length - a.by.length || b.pk - a.pk);
-  return { moves, targets, kills, value: totalOf(), ctx: K, on: att.on, objectives, threats, score, answers, tricks, fightFirst, next, ...(trace ? { trace } : {}) };
+  // ---- the go-turn check: each unit of theirs that can hit back - in reach of my units where they stood or where the
+  // plan leaves them - and the answer the plan gives it: killed (likely destroyed), tied up (likely in combat with mine),
+  // spaced out (in reach before, not after), or eaten (it hits back). Many "eaten" on a turn of charges: set up one more turn.
+  const reachOf = (rows) => { const z = new Set(); for (const r of rows) for (const b of r.by ?? []) if ((b.part?.mu ?? b.mu ?? 0) > 1e-3) z.add(b.key); return z; };
+  const before = reachOf(mine.map(u => options.get(u.key)?.[0]?.threat?.[0]?.row).filter(Boolean));
+  const after = reachOf([...chosen.values()].flatMap(o => (o.threat ?? []).filter(x => x.w > 0.05).map(x => x.row)));
+  const tiedP = new Map();
+  for (const [, o] of chosen) {
+    if (o.kind === 'charge') tiedP.set(o.target, 1 - (1 - (tiedP.get(o.target) ?? 0)) * (1 - (o.p ?? 0)));
+    for (const tk of o.locks ?? []) tiedP.set(tk, 1);
+  }
+  const goRows = theirs.filter(t => before.has(t.key) || after.has(t.key)).map(t => {
+    const pk = 1 - (1 - (att.on.get(t.key)?.pk ?? 0)) * (1 - (att.overKill.get(t.key) ?? 0)), tp = tiedP.get(t.key) ?? 0;
+    const answer = pk >= 0.5 ? 'kill' : tp >= 0.5 ? 'tie' : !after.has(t.key) ? 'space' : 'eat';
+    return { unit: t.key, name: t.name, answer, pk, tied: tp, worth: worthOf.get(t.key) ?? 0 };
+  }).sort((a, b) => b.worth - a.worth);
+  const go = { rows: goRows, charges: [...chosen.values()].filter(o => o.kind === 'charge').length, eat: goRows.filter(r => r.answer === 'eat').length,
+    over: [...att.on].filter(([, x]) => x.over).map(([tk, x]) => ({ target: tk, unit: x.over.k, into: x.over.q, p: x.over.p })) };
+  return { moves, targets, kills, value: totalOf(), ctx: K, on: att.on, objectives, threats, score, answers, tricks, fightFirst, next, go, ...(trace ? { trace } : {}) };
 }
 
 /**
@@ -1269,7 +1318,7 @@ export function coachTargets(c, params = {}, K = coachContext(c, params)) {
 
 /** A plan as plain data (it comes back from a worker: no Map, no functions). */
 export function plainPlan(plan) {
-  return { moves: plan.moves, kills: plan.kills, value: plan.value, objectives: plan.objectives, threats: plan.threats, score: plan.score, answers: plan.answers ?? [], tricks: plan.tricks ?? [], fightFirst: plan.fightFirst ?? null, next: plan.next ?? [],
+  return { moves: plan.moves, kills: plan.kills, value: plan.value, objectives: plan.objectives, threats: plan.threats, score: plan.score, answers: plan.answers ?? [], tricks: plan.tricks ?? [], fightFirst: plan.fightFirst ?? null, next: plan.next ?? [], go: plan.go ?? null,
     targets: Object.fromEntries(plan.targets), on: Object.fromEntries(plan.on) };
 }
 

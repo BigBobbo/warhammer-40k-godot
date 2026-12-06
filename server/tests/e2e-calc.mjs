@@ -6095,6 +6095,15 @@ Aggressor Squad (95 points)
               tieRows.length >= 1 && tieRows.every(r => (r.tie != null) === ties.some(m => m.unit === r.unit)) && ties.every(m => /^ties them up: .+ \d+% → \d+% lost in their turn/.test(tieRows.find(r => r.unit === m.unit)?.tie ?? '') && /^it ties .+ up \(in combat it does not shoot or charge your others, 09\.07\)/.test(m.why.find(w => /^it ties /.test(w)) ?? '') && m.tie.every(x => x.was - x.now >= 0.08)),
               JSON.stringify({ ties: ties.map(m => [m.unit, m.target, m.tie]), tieRows }));
             if (ties.length) { await intoView(cp.locator(`#board-coach .coach-sec[data-sec="charge"] .coach-row[data-unit="${ties[0].unit}"]`)); await cp.screenshot({ path: join(SHOTS, 'calc_178_coach_ties_up.png') }); }
+            // (1.181.0) the go-turn check: each unit of theirs that can hit back, under the answer the plan gives it
+            const go = c9.plan.go, goDom = await cp.evaluate(() => { const e = document.getElementById('board-coach-go'); return e ? { eat: +e.dataset.eat, n: +e.dataset.n, rows: [...e.querySelectorAll('.coach-go-row')].map(r => ({ a: r.dataset.answer, text: r.textContent.replace(/\s+/g, ' ').trim() })), note: !!document.getElementById('board-coach-go-note') } : null; });
+            const LAB = { kill: 'killed', tie: 'tied up', space: 'out of reach', eat: 'hit back' };
+            check('their turn: "Their units that can hit back" - each under killed / tied up / out of reach / hit back, as the plan answers it (and the overruns it counts)',
+              !!go && go.rows.length >= 1 && !!goDom && goDom.n === go.rows.length && goDom.eat === go.eat
+              && ['kill', 'tie', 'space', 'eat'].every(k => { const l = go.rows.filter(r => r.answer === k), row = goDom.rows.find(r => r.a === k); return l.length ? !!row && row.text.startsWith(`${LAB[k]}:`) : !row; })
+              && goDom.rows.filter(r => r.a === 'over').length === (go.over ?? []).length && goDom.note === (go.charges > 0 && go.eat >= 2 && go.eat * 2 >= go.rows.length),
+              JSON.stringify({ go: go && { rows: go.rows.map(r => [r.unit, r.answer]), eat: go.eat, charges: go.charges, over: go.over }, goDom }).slice(0, 900));
+            if (goDom) { await intoView(cp.locator('#board-coach-go')); await cp.screenshot({ path: join(SHOTS, 'calc_181_coach_go_check.png') }); }
           }
           // (1.176.0) the order to shoot in, in the plan of round 2 (more is in range than in round 1)
           const multi = await shootOrder(c8, 'round 2, the plan of the turn');
