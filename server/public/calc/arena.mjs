@@ -16,12 +16,18 @@
 //  - battle-shock in the Command phase at or below half-strength (08.03): OC 0 until its next Command phase;
 //  - the primary mission is scored with the forecast's own rules (forecast.PRIMARY_FN) from who really controls
 //    what; the secondary cards are drawn two a turn and scored from where the units really are;
-//  - not modelled: stratagems and CP, reserves and transports (every unit starts on the table), overwatch,
-//    pile-in and consolidation moves, the model-by-model allocation of wounds, abilities outside the
-//    unit-vs-unit odds.
+//  - CP: each player gains 1 CP in every Command phase (08.02); two core stratagems are played, by either side
+//    whatever its policy (opts.strats, default on): Fire Overwatch (15.08 / 15.09, 1 CP) at the end of the
+//    opponent's Movement phase - one unengaged unit snap-shoots a visible unit within 24" (hits on 6s: the pair
+//    table's snap-shooting share) - and Heroic Intervention, Leap to Defend (15.11, 1 CP) at the end of the
+//    opponent's Charge phase - one unengaged unit within 12" of a unit that made a charge move charges it (2D6);
+//    each when it does enough (Overwatch: 0.3 wounds or more; Heroic Intervention: a charge of 27% or better that
+//    hurts), Heroic Intervention first in line for the CP when a charge of mine is likely;
+//  - not modelled: the other stratagems, reserves and transports (every unit starts on the table), pile-in and
+//    consolidation moves, the model-by-model allocation of wounds, abilities outside the unit-vs-unit odds.
 // Pure module (no DOM), unit-tested (tests/calc-arena.test.mjs).
 
-import { turnThreats, myTurn, objectiveGap, engagedWith, halfStrength, ENGAGEMENT } from './nextturn.mjs';
+import { turnThreats, myTurn, objectiveGap, engagedWith, halfStrength, ENGAGEMENT, OVERWATCH_RANGE, HEROIC_RANGE, snapShare, overwatchMay, heroicMay, unitGap as gapOf } from './nextturn.mjs';
 import { turnMoves, freeSpot, unitGap } from './playout.mjs';
 import { unitFacts, sideFacts, ocInRange, baseWhollyWithin } from './planeval.mjs';
 import { rotateFormation } from './board.mjs';
@@ -34,6 +40,8 @@ const extent = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, 
 const abs = (u, x = u.x, y = u.y) => u.models.map(m => ({ x: x + m.dx, y: y + m.dy, r: extent(m.fp) }));
 const isVM = (u) => (u.keywords ?? []).some(k => /^(MONSTER|VEHICLE)$/i.test(k));
 const d6 = (rnd) => 1 + Math.floor(rnd() * 6);
+// P(2D6 >= n), n = 0..12
+const P2D6 = Array.from({ length: 13 }, (_, n) => { let c = 0; for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b >= n) c++; return c / 36; });
 
 /** The primary missions the arena can score from the table alone (no mission action, no marker to guess). */
 export const ARENA_MISSIONS = ['Battlefield Dominance', 'Determined Acquisition', 'Immovable Object', 'Inescapable Dominion', 'Unstoppable Force', "Destroyer's Wrath", 'Meatgrinder', 'Delaying Action', 'Outmanoeuvre'];
@@ -199,7 +207,7 @@ export const baselinePolicy = {
  * opts: { seed, log (keep what happened in each turn), rounds }.
  * -> { vp: { A, B }, winner ('A' | 'B' | null), prim, sec, first, left: { A, B } (points still on the table), turns: [log] }
  */
-export function playGame(setup, policies, { seed = 1, log = false, rounds = RULES.rounds } = {}) {
+export function playGame(setup, policies, { seed = 1, log = false, rounds = RULES.rounds, strats = true } = {}) {
   const rnd = mulberry32(seed);
   const pieces = setup.geo?.pieces ?? [], objs = setup.objs, geo = setup.geo, pair = setup.pair;
   const st = { A: [], B: [] };
@@ -209,7 +217,7 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
   for (const X of ['A', 'B']) {
     const deck = SECONDARIES.map(c => c.id);
     for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
-    S[X] = { X, mission: setup.mission?.[X] ?? 'Unstoppable Force', deck, hand: [], prim: Array(rounds).fill(0), sec: Array(rounds).fill(0), primTotal: 0, secTotal: 0, primEnd: 0, lostPrev: 0, ms: {}, tempting: null, beacon: null, scored: [], start: setup[X].reduce((a, u) => a + (u.points ?? 0), 0) };
+    S[X] = { X, cp: 0, mission: setup.mission?.[X] ?? 'Unstoppable Force', deck, hand: [], prim: Array(rounds).fill(0), sec: Array(rounds).fill(0), primTotal: 0, secTotal: 0, primEnd: 0, lostPrev: 0, ms: {}, tempting: null, beacon: null, scored: [], start: setup[X].reduce((a, u) => a + (u.points ?? 0), 0) };
   }
   const addPrimary = (s, r, vp) => { const g = Math.max(0, Math.min(RULES.primaryRoundCap - s.prim[r - 1], RULES.primaryCap - s.primTotal, vp)); s.prim[r - 1] += g; s.primTotal += g; return g; };
   const addPrimaryEnd = (s, vp) => { const g = Math.max(0, Math.min(RULES.primaryCap - s.primTotal, vp ?? 0)); s.primEnd += g; s.primTotal += g; return g; };
@@ -266,9 +274,11 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
 
   const playTurn = (X, r, lastTurn) => {
     const Y = other(X), sx = S[X], sy = S[Y];
-    const rec = { round: r, side: X, moves: [], shots: [], charges: [], fights: [], kills: [], lost: [], onObj: new Set(), vp: null, cards: [] };
+    const rec = { round: r, side: X, moves: [], shots: [], charges: [], fights: [], kills: [], lost: [], onObj: new Set(), vp: null, cards: [], strats: [] };
     const recY = { kills: [], onObj: new Set() };       // what Y destroys in X's turn (it fights back)
     // ---- Command phase: battle-shock (08.03), the cards, the Command-phase part of the primary
+    // (08.02) both players gain 1 CP in every Command phase
+    sx.cp += 1; sy.cp += 1;
     for (const u of st[X]) u.shocked = false;
     for (const u of st[X]) if (halfStrength(u) && u.ld >= 2 && d6(rnd) + d6(rnd) < u.ld) u.shocked = true;
     draw(X, r);
@@ -326,6 +336,32 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       rec.moves.push({ unit: u.key, name: u.name, kind: f.fellBack ? 'fallback' : f.advanced ? 'advance' : 'move', label: m.label, fx, fy, x, y });
     }
 
+    // ---- (15.08 / 15.09) Fire Overwatch, at the end of my Movement phase: one unengaged unit of theirs (not TITANIC, not
+    // battle-shocked) snap-shoots one visible unit of mine within 24" - the shot that costs me most. A CP is kept back for
+    // Heroic Intervention when a charge of mine is planned and they have only one.
+    const planned = moves.some(m => m?.kind === 'charge');
+    if (strats && sy.cp >= 1 && !(planned && sy.cp < 2 && st[Y].some(u => u.melee && heroicMay(u)))) {
+      let top = null;
+      for (const a of st[Y]) {
+        if (!(a.ranges ?? []).length || !overwatchMay(a) || engagedWith(a, st[X]).length) continue;
+        const fa = { ...a, move: 0, moveLeft: 0, shootMove: 0, movedFar: true, noCharge: true };
+        for (const row of turnThreats(st[X].filter(u => gapOf(a, u) <= OVERWATCH_RANGE), [fa], pair, { pieces })) {
+          const b = row.by[0];
+          if (!b?.shoot?.now || !b.sp || !(b.sp.mu > 0)) continue;
+          const t = st[X].find(q => q.key === row.key), pr = pair?.[a.key]?.[t.key], mu = b.sp.mu * snapShare(pr);
+          const value = Math.min(1, mu / Math.max(0.5, t.w)) * Math.max(1, t.points ?? 1);
+          if (mu >= 0.3 && (!top || value > top.value)) top = { a, t, pr, mu, value };
+        }
+      }
+      if (top) {
+        sy.cp -= 1;
+        const dmg = sampleWounds(top.pr?.sH, top.pr?.sMu, top.pr?.sSd, top.mu, rnd);
+        hurt(top.t, dmg);
+        rec.strats.push({ kind: 'overwatch', side: Y, unit: top.a.key, target: top.t.key, dmg, dead: top.t.w <= 0 });
+        if (top.t.w <= 0) kill(Y, top.t, recY);
+      }
+    }
+
     // ---- Shooting phase
     const frozen = (u) => { const f = flags.get(u.key) ?? {}; const adv = f.advanced && (u.assaultRanges?.length ?? 0) > 0;
       return { ...u, move: 0, moveLeft: 0, shootMove: 0, movedFar: (f.moved ?? 0) > 3, noCharge: true,
@@ -375,6 +411,37 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       const sp = freeSpot(u, u.x + (t.x - u.x) / len * step, u.y + (t.y - u.y) / len * step, bases(u.key), { engage: true, reach: 3 });
       if (sp && unitGap({ ...u, x: sp.x, y: sp.y }, t) <= ENGAGEMENT) { u.x = sp.x; u.y = sp.y; chargers.push(u); }
       else { u.x += (t.x - u.x) / len * Math.max(0, g - 1.5); u.y += (t.y - u.y) / len * Math.max(0, g - 1.5); chargers.push(u); }
+    }
+
+    // ---- (15.11) Heroic Intervention, Leap to Defend, at the end of my Charge phase: one unengaged unit of theirs within
+    // 12" of a unit of mine that made a charge move charges it (2D6; a VEHICLE only if a CHARACTER / WALKER; not
+    // battle-shocked). It made a charge move, but not in its own turn: it does not fight first here, it fights in turn.
+    if (strats && sy.cp >= 1 && chargers.length) {
+      let top = null;
+      for (const e of st[Y]) {
+        if (!e.melee || !heroicMay(e) || engagedWith(e, st[X]).length) continue;
+        for (const u of chargers) {
+          if (!st[X].includes(u)) continue;
+          const g = gapOf(e, u);
+          if (g > HEROIC_RANGE) continue;
+          const need = Math.max(3, Math.ceil(g - 1e-9)), p = need <= 12 ? P2D6[need] : 0, pr = pair?.[e.key]?.[u.key];
+          const mu = (pr?.fMu ?? 0) * Math.max(0, Math.min(1, e.left / Math.max(1, e.total)));
+          if (!(p >= 0.27) || !(mu > 0)) continue;
+          const value = p * Math.min(1, mu / Math.max(0.5, u.w)) * Math.max(1, u.points ?? 1);
+          if (!top || value > top.value) top = { e, u, g, need, value };
+        }
+      }
+      if (top) {
+        sy.cp -= 1;
+        const { e, u, g, need } = top, roll = d6(rnd) + d6(rnd), ok = roll >= need;
+        rec.strats.push({ kind: 'heroic', side: Y, unit: e.key, target: u.key, need, roll, ok });
+        if (ok) {
+          const len = Math.hypot(u.x - e.x, u.y - e.y) || 1, step = Math.max(0, g - 0.5);
+          const others = st[X].flatMap(q => abs(q).map(m => ({ ...m, foe: true })));
+          const sp = freeSpot(e, e.x + (u.x - e.x) / len * step, e.y + (u.y - e.y) / len * step, others, { engage: true, reach: 3 });
+          if (sp && gapOf({ ...e, x: sp.x, y: sp.y }, u) <= ENGAGEMENT) { e.x = sp.x; e.y = sp.y; } else { e.x += (u.x - e.x) / len * Math.max(0, g - 1.5); e.y += (u.y - e.y) / len * Math.max(0, g - 1.5); }
+        }
+      }
     }
 
     // ---- Fight phase (12): the chargers first (Fights First), then the players alternate

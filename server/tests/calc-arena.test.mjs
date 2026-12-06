@@ -233,3 +233,27 @@ test('the old advice plays a whole game as a policy', () => {
   assert.ok(g.turns.some(t => t.side === 'A' && t.moves.length), 'it moves');
   assert.ok(g.turns.some(t => t.side === 'A' && t.shots.length), 'it shoots');
 });
+
+test('core stratagems (strats): 1 CP a Command phase each; Fire Overwatch at the end of my Movement phase, Heroic Intervention on my charger at the end of my Charge phase', () => {
+  // A:1 charges B:1; B:2 stands 6" from where the charge ends, unengaged: it intervenes. B:1 shoots well enough to snap-shoot.
+  // (A:1 has no guns: nothing of theirs is shot away before the charge)
+  const A = [{ ...unit('A:1', 5, { ranges: [] }), x: 22, y: 24 }], Bs = [{ ...unit('B:1', 10), x: 22, y: 33 }, { ...unit('B:2'), x: 36, y: 33 }];
+  const pair = pairOf(A, Bs, 4, 2);
+  const charge = { name: 'charge', plan: (c) => c.mine.map(u => ({ unit: u.key, kind: 'charge', target: 'B:1', x: 22, y: 31.5, dist: 6 })).filter(m => c.theirs.some(t => t.key === 'B:1')), targets: () => null };
+  const play = (strats) => AR.playGame({ A, B: Bs, pair, objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: charge, B: idle }, { seed: 4, log: true, rounds: 1, strats });
+  const g = play(true), t1 = g.turns[0];
+  assert.ok(t1.charges[0]?.ok, 'the charge is made');
+  // (their 1 CP: a charge of mine is planned and they have one CP only - it is kept for Heroic Intervention)
+  assert.ok(!t1.strats.some(x => x.kind === 'overwatch'), 'one CP, a charge coming: no Overwatch');
+  const hi = t1.strats.find(x => x.kind === 'heroic');
+  assert.ok(hi && hi.side === 'B' && hi.unit === 'B:2' && hi.target === 'A:1', JSON.stringify(t1.strats));
+  // (made: it ends its charge beside the charger - which may then lose the models it was beside before it fights)
+  if (hi.ok) { const b2 = t1.table.B.find(u => u.key === 'B:2'); assert.ok(b2.x < 36 - 2, `it moved in (${b2.x})`); }
+  // with no stratagems (the arena before): neither
+  assert.deepEqual(play(false).turns[0].strats, []);
+  // with no charge planned, the CP goes on Overwatch: B:1 snap-shoots A:1 (24", in sight)
+  const walk = { name: 'walk', plan: (c) => c.mine.map(u => ({ unit: u.key, kind: 'advance', x: u.x, y: u.y + 2, dist: 2 })), targets: () => null };
+  const w = AR.playGame({ A, B: Bs, pair, objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: walk, B: idle }, { seed: 4, log: true, rounds: 1 });
+  const ow = w.turns[0].strats.find(x => x.kind === 'overwatch');
+  assert.ok(ow && ow.side === 'B' && ow.target === 'A:1', JSON.stringify(w.turns[0].strats));
+});

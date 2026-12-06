@@ -99,7 +99,7 @@ const isVM = (u) => (u.keywords ?? []).some(k => /^(MONSTER|VEHICLE)$/i.test(k))
  * 15.11 Heroic Intervention: "You can only select a VEHICLE unit if it is a CHARACTER/WALKER unit" - a MONSTER may.
  * 01.07, while a unit is battle-shocked: "Its controlling player cannot target that unit with stratagems" - never one of those.
  */
-const heroicMay = (u) => { const kw = u.keywords ?? []; return !u.shocked && (!kw.some(k => /^VEHICLE$/i.test(k)) || kw.some(k => /^(CHARACTER|WALKER)$/i.test(k))); };
+export const heroicMay = (u) => { const kw = u.keywords ?? []; return !u.shocked && (!kw.some(k => /^VEHICLE$/i.test(k)) || kw.some(k => /^(CHARACTER|WALKER)$/i.test(k))); };
 const kwHas = (u, re) => (u.keywords ?? []).some(k => re.test(k));
 /** 15.08 Fire Overwatch: "TARGET: One friendly unengaged unit (excluding TITANIC units)"; 01.07: not a battle-shocked unit. */
 export const overwatchMay = (u) => !u.shocked && !kwHas(u, /^TITANIC$/i);
