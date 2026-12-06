@@ -7,6 +7,8 @@ const PlanRecorderData = preload("res://scripts/PlanRecorder.gd")
 # PM-7a: installing the menu's per-seat plan choice on the AI.
 const PlanManagerData = preload("res://scripts/PlanManager.gd")
 const AIDecisionMakerData = preload("res://scripts/AIDecisionMaker.gd")
+# Saved Deployments: a player's own deployments, saved and loaded in any game.
+const SavedDeploymentManagerData = preload("res://scripts/SavedDeploymentManager.gd")
 const GameLogPanelScript = preload("res://scripts/GameLogPanel.gd")
 const GameLogEntryScript = preload("res://scripts/GameLogEntry.gd")
 const UnitStatsCardPopupScript = preload("res://scripts/UnitStatsCardPopup.gd")
@@ -1135,6 +1137,10 @@ func _update_deployment_progress() -> void:
 	# out. Hooked here because this already runs after every placement; a no-op
 	# outside a plan-editor session.
 	_refresh_intent_painter()
+	# Saved Deployments: keep the live record + the "Place from saved" button
+	# in step with every placement (this runs after each one).
+	_capture_live_deployment_snapshots()
+	_refresh_saved_deployment_place_button()
 
 	if not deployment_progress_container:
 		return
@@ -3922,6 +3928,15 @@ func _setup_dashboard_toggle_buttons() -> void:
 		roster_btn.tooltip_text = "Show / hide the left-side unit roster strip (B)"
 		roster_btn.pressed.connect(_on_roster_toggle_pressed)
 		hud_container.add_child(roster_btn)
+
+	# Saved Deployments: save the board you laid out / load one you saved.
+	if not hud_container.has_node("DeploymentsToggle"):
+		var dep_btn := Button.new()
+		dep_btn.name = "DeploymentsToggle"
+		dep_btn.text = "Deployments"
+		dep_btn.tooltip_text = "Save your deployment, or load one you saved earlier (practice or a past game)"
+		dep_btn.pressed.connect(_open_saved_deployments_dialog)
+		hud_container.add_child(dep_btn)
 
 
 func _on_missions_toggle_pressed() -> void:
@@ -10285,6 +10300,7 @@ func _on_models_placed_changed() -> void:
 
 func _on_deployment_side_changed(player: int) -> void:
 	refresh_unit_list()
+	_refresh_saved_deployment_place_button()
 	update_ui()
 	update_deployment_zone_visibility()
 
@@ -10535,6 +10551,10 @@ func _show_formations_dialog(player: int) -> void:
 	add_child(formations_dialog)
 	formations_dialog.setup(player)
 	formations_dialog.formations_confirmed.connect(_on_formations_dialog_confirmed)
+	# Saved Deployments: "Fill in from saved deployment" pre-fills the form and
+	# arms the Place-from-saved button for the Deployment phase that follows.
+	if formations_dialog.has_signal("saved_deployment_selected"):
+		formations_dialog.saved_deployment_selected.connect(func(p, path): activate_saved_deployment(p, path))
 	# Pre-battle step: the board does not need to stay visible yet, so give the
 	# declaration form nearly the full screen height (below the top HUD bar)
 	# instead of cramping it into the bottom-docked gameplay-popup slot.
@@ -10953,27 +10973,44 @@ func _setup_plan_editor_banner() -> void:
 
 	var title := Label.new()
 	title.name = "PlanEditorBannerLabel"
-	title.text = "PLAN EDITOR"
+	title.text = "DEPLOYMENT PRACTICE" if is_deployment_practice() else "PLAN EDITOR"
 	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", Color(1.0, 0.84, 0.35))
 	row.add_child(title)
 
 	var subtitle := Label.new()
 	subtitle.name = "PlanEditorBannerSubtitle"
-	subtitle.text = "No opponent · deployment stays open"
+	subtitle.text = "No opponent · save it, load it in a real game" if is_deployment_practice() else "No opponent · deployment stays open"
 	subtitle.add_theme_font_size_override("font_size", 12)
 	subtitle.add_theme_color_override("font_color", Color(0.85, 0.82, 0.72))
 	subtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(subtitle)
 
-	# PM-5: record the board as a plan.
-	var save_button := Button.new()
-	save_button.name = "PlanEditorSaveButton"
-	save_button.text = "Save as Plan"
-	save_button.tooltip_text = "Write this deployment out as an AI plan"
-	save_button.pressed.connect(_on_plan_editor_save_pressed)
-	row.add_child(save_button)
+	if is_deployment_practice():
+		# Saved Deployments: save this layout / load a saved one onto the board.
+		plan_editor_banner.offset_left = -300.0
+		plan_editor_banner.offset_right = 300.0
+		var dep_button := Button.new()
+		dep_button.name = "PracticeDeploymentsButton"
+		dep_button.text = "Save / Load Deployment"
+		dep_button.tooltip_text = "Save this deployment, or load one you saved earlier"
+		dep_button.pressed.connect(_open_saved_deployments_dialog)
+		row.add_child(dep_button)
+		var restart_button := Button.new()
+		restart_button.name = "PracticeRestartButton"
+		restart_button.text = "Restart"
+		restart_button.tooltip_text = "Pick every unit back up and start this practice again"
+		restart_button.pressed.connect(_on_practice_restart_pressed)
+		row.add_child(restart_button)
+	else:
+		# PM-5: record the board as a plan.
+		var save_button := Button.new()
+		save_button.name = "PlanEditorSaveButton"
+		save_button.text = "Save as Plan"
+		save_button.tooltip_text = "Write this deployment out as an AI plan"
+		save_button.pressed.connect(_on_plan_editor_save_pressed)
+		row.add_child(save_button)
 
 	var exit_button := Button.new()
 	exit_button.name = "PlanEditorExitButton"
@@ -11048,8 +11085,8 @@ func _setup_intent_painter() -> void:
 	that is already standing somewhere — so it appears when nothing is left to
 	place, which in an editor session is also the moment the phase stops
 	advancing (PhaseManager's hold-open guard)."""
-	if not is_plan_editor():
-		return
+	if not is_plan_editor() or is_deployment_practice():
+		return  # practice is for the player's own deployment, not AI intents
 	if intent_painter != null and is_instance_valid(intent_painter):
 		return
 	var painter_script = preload("res://scripts/IntentPainter.gd")
@@ -11109,11 +11146,297 @@ func _on_plan_saved(path: String) -> void:
 	if toast_mgr:
 		toast_mgr.show_success("Plan saved: %s" % path.get_file())
 
+func _on_practice_restart_pressed() -> void:
+	"""Deployment Practice: start the same session again from the menu (same
+	army, zone, terrain and mission). Committed units cannot be un-deployed."""
+	var config: Dictionary = GameState.state.get("meta", {}).get("game_config", {}).duplicate(true)
+	print("Main: Deployment Practice — restarting with %s" % str(config))
+	DebugLogger.info("[SavedDeployments] practice restart", {"army": config.get("player1_army", "")})
+	load("res://scripts/MainMenu.gd").pending_sandbox_restart = config
+	_on_main_menu_requested()
+
 func _on_plan_editor_exit_pressed() -> void:
 	print("Main: Plan Editor — exiting to main menu")
 	# Same teardown as any other route back to the menu (AI off, recording
 	# finalized, PhaseManager reset) so the next game starts clean.
 	_on_main_menu_requested()
+
+# ========================================
+# Saved Deployments (practice + reuse in any game)
+# ========================================
+#
+# Storage, recording and the "where does this unit go" maths live in
+# SavedDeploymentManager (static). Main owns the game-side glue: which seat is
+# the player's, the live / frozen record of each seat's deployment, the
+# Deployments dialog, the Formations pre-fill and the "Place from saved" button.
+
+var saved_deployments_dialog: AcceptDialog = null
+var saved_deployment_place_button: Button = null
+# player -> {deployment: Dictionary, name: String, path: String, skipped: {unit_id: true}}
+var _active_saved_deployments: Dictionary = {}
+# player -> {deployment: Dictionary, army: Dictionary}. Refreshed after every
+# placement while in DEPLOYMENT (the phase log still holds the placement order
+# then), frozen when DEPLOYMENT completes, so a deployment can be saved later
+# in the battle after models have moved.
+var _deployment_snapshots: Dictionary = {}
+
+func is_deployment_practice() -> bool:
+	return is_plan_editor() and bool(GameState.state.get("meta", {}).get("game_config", {}).get("deployment_practice", false))
+
+func _saved_deployment_seats() -> Array:
+	"""Seats this screen may save/load for: the practising player, the local
+	player online, the human seat(s) against the AI, both in hot-seat (active
+	player first). An AI-vs-AI game may still SAVE either seat."""
+	if is_plan_editor():
+		return [1]
+	if NetworkIntegration.is_multiplayer_active():
+		return [NetworkManager.get_local_player()]
+	var ai = get_node_or_null("/root/AIPlayer")
+	var seats: Array = []
+	for p in [1, 2]:
+		if ai == null or not ai.is_ai_player(p):
+			seats.append(p)
+	if seats.is_empty():
+		seats = [1, 2]
+	if seats.size() == 2 and GameState.get_active_player() == 2:
+		seats = [2, 1]
+	return seats
+
+func _saved_deployment_context(player: int) -> Dictionary:
+	var gc = GameState.state.get("meta", {}).get("game_config", {})
+	if not (gc is Dictionary):
+		gc = {}
+	var identity: Dictionary = PlanManagerData.resolve_game_identity(player, GameState.state)
+	var army_file := str(identity.get("army_key", ""))
+	if army_file.is_empty():
+		army_file = str(gc.get("player%d_army" % player, ""))
+	var zone := str(identity.get("zone_id", ""))
+	if zone.is_empty():
+		zone = str(gc.get("deployment", ""))
+	var layout := str(identity.get("layout_id", ""))
+	if layout.is_empty():
+		layout = str(gc.get("terrain", ""))
+	if not layout.is_empty() and not load("res://scripts/PlanValidator.gd").layout_exists(layout):
+		layout = ""  # same rule PlanRecorder applies to keys.terrain_layout_id
+	var army_name := army_file.replace("_", " ").capitalize()
+	var faction := str(identity.get("faction_name", ""))
+	if not faction.is_empty():
+		army_name = "%s (%s)" % [army_name, faction]
+	return {
+		"army_file": army_file,
+		"army_name": army_name,
+		"zone": zone,
+		"layout": layout,
+		"default_name": SavedDeploymentManagerData.default_name(GameState.state, player),
+	}
+
+func _capture_live_deployment_snapshots(final: bool = false) -> void:
+	"""Record each seat's deployment as it stands. Only during DEPLOYMENT (or
+	at its completion, `final`) — later the board no longer IS a deployment."""
+	if current_phase != GameStateData.Phase.DEPLOYMENT and not final:
+		return
+	for player in [1, 2]:
+		var has_units := false
+		for uid in GameState.state.get("units", {}):
+			if int(GameState.state.units[uid].get("owner", 0)) == player:
+				has_units = true
+				break
+		if not has_units:
+			continue
+		var dep: Dictionary = SavedDeploymentManagerData.build_from_state(GameState.state, player)
+		# At completion the phase log has just been committed to history, so the
+		# placement order is gone from a fresh recording — keep the order the
+		# last live recording saw and append anything it missed.
+		if final and _deployment_snapshots.has(player):
+			var prev_order: Array = _deployment_snapshots[player]["deployment"].get("deployment", {}).get("order", [])
+			if not prev_order.is_empty():
+				var merged: Array = prev_order.duplicate()
+				for uid in dep["deployment"].get("order", []):
+					if not (uid in merged):
+						merged.append(uid)
+				dep["deployment"]["order"] = merged
+		_deployment_snapshots[player] = {
+			"deployment": dep,
+			"army": PlanRecorderData.own_army(GameState.state, player).duplicate(true),
+		}
+	if final:
+		print("Main: Saved Deployments — froze end-of-deployment record for seats %s" % str(_deployment_snapshots.keys()))
+		DebugLogger.info("[SavedDeployments] end-of-deployment record frozen", {"seats": _deployment_snapshots.keys()})
+
+func _saved_deployment_build(player: int) -> Dictionary:
+	"""What 'Save Deployment' writes for `player`: {deployment, army} or {error}."""
+	if current_phase == GameStateData.Phase.DEPLOYMENT:
+		var author := str(GameState.state.get("meta", {}).get("game_config", {}).get("player%d_name" % player, ""))
+		return {
+			"deployment": SavedDeploymentManagerData.build_from_state(GameState.state, player, {"author": author}),
+			"army": PlanRecorderData.own_army(GameState.state, player),
+		}
+	if _deployment_snapshots.has(player):
+		return _deployment_snapshots[player].duplicate(true)
+	if current_phase == GameStateData.Phase.FORMATIONS or current_phase == GameStateData.Phase.ROLL_OFF:
+		return {"error": "Nothing deployed yet — save once your units are on the board in the Deployment phase."}
+	return {"error": "This game's deployment was not recorded (it was loaded after deployment). Save during the Deployment phase, or in Deployment Practice."}
+
+func _saved_deployment_load_block_reason(player: int) -> String:
+	"""'' when `player` may load a saved deployment right now, else why not."""
+	var ai = get_node_or_null("/root/AIPlayer")
+	if ai != null and ai.is_ai_player(player):
+		return "Player %d is played by the AI — give an AI seat a plan from the main menu instead." % player
+	if current_phase == GameStateData.Phase.FORMATIONS:
+		return "Use 'Fill in from saved deployment' at the top of the Declare Battle Formations window."
+	if current_phase != GameStateData.Phase.DEPLOYMENT:
+		return "Saved deployments are loaded during the Deployment phase."
+	var phase = PhaseManager.get_current_phase_instance()
+	if phase and phase.has_method("get_undeployed_unit_names") and phase.get_undeployed_unit_names(player).is_empty():
+		return "Player %d has nothing left to deploy." % player
+	return ""
+
+func _open_saved_deployments_dialog() -> void:
+	print("Main: Saved Deployments — opening dialog")
+	if saved_deployments_dialog and is_instance_valid(saved_deployments_dialog):
+		if saved_deployments_dialog.get_parent():
+			saved_deployments_dialog.get_parent().remove_child(saved_deployments_dialog)
+		saved_deployments_dialog.queue_free()
+		saved_deployments_dialog = null
+	var dialog_script = preload("res://dialogs/SavedDeploymentsDialog.gd")
+	saved_deployments_dialog = AcceptDialog.new()
+	saved_deployments_dialog.set_script(dialog_script)
+	saved_deployments_dialog.name = "SavedDeploymentsDialog"
+	saved_deployments_dialog.exclusive = false
+	add_child(saved_deployments_dialog)
+	saved_deployments_dialog.setup(_saved_deployment_seats(),
+		_saved_deployment_build, _saved_deployment_load_block_reason, _saved_deployment_context)
+	saved_deployments_dialog.deployment_chosen.connect(_on_saved_deployment_chosen)
+	saved_deployments_dialog.deployment_saved.connect(func(_p, path):
+		var toast_mgr = get_node_or_null("/root/ToastManager")
+		if toast_mgr:
+			var saved_name := str(SavedDeploymentManagerData.load_file(path).get("name", path.get_file().get_basename()))
+			toast_mgr.show_success("Deployment saved: %s" % saved_name))
+	saved_deployments_dialog.popup_centered(Vector2i(960, 640))
+
+func activate_saved_deployment(player: int, path: String) -> bool:
+	"""Make `path` the deployment the 'Place from saved' button follows for `player`."""
+	var dep: Dictionary = SavedDeploymentManagerData.load_file(path)
+	if dep.is_empty():
+		push_warning("Main: Saved Deployments — could not read %s" % path)
+		return false
+	_active_saved_deployments[player] = {
+		"deployment": dep,
+		"name": str(dep.get("name", path.get_file().get_basename())),
+		"path": path,
+		"skipped": {},
+	}
+	print("Main: Saved Deployments — Player %d now following '%s'" % [player, _active_saved_deployments[player]["name"]])
+	DebugLogger.info("[SavedDeployments] active", {"player": player, "path": path})
+	_refresh_saved_deployment_place_button()
+	return true
+
+func _on_saved_deployment_chosen(player: int, path: String) -> void:
+	if not activate_saved_deployment(player, path):
+		ToastManager.show_toast("Could not read that deployment.", Color(0.9, 0.4, 0.4), 3.0)
+		return
+	if GameState.get_active_player() == player:
+		place_from_saved_deployment(player)
+	else:
+		ToastManager.show_toast("Loaded '%s' — press Place from saved on your deployment turn." % _active_saved_deployments[player]["name"], _WhiteDwarfTheme.WH_GOLD, 3.5)
+
+func place_from_saved_deployment(player: int) -> Dictionary:
+	"""Place `player`'s units at their saved spots while it is still their turn.
+
+	Deployment alternates, so against an opponent with units left this places
+	ONE unit and hands over; in Deployment Practice (or once the opponent has
+	finished) it places everything. A unit whose saved spot will not validate
+	here is skipped and left for the player to place by hand.
+	Returns {placed, skipped: [names]}."""
+	var out := {"placed": 0, "skipped": []}
+	var entry: Dictionary = _active_saved_deployments.get(player, {})
+	if entry.is_empty() or current_phase != GameStateData.Phase.DEPLOYMENT:
+		return out
+	if deployment_controller and is_instance_valid(deployment_controller) and deployment_controller.is_placing():
+		ToastManager.show_toast("Finish or reset the unit you are placing first.", _WhiteDwarfTheme.WH_GOLD, 3.0)
+		return out
+	var networked: bool = NetworkIntegration.is_multiplayer_active()
+	var guard := 0
+	while guard < 200:
+		guard += 1
+		if current_phase != GameStateData.Phase.DEPLOYMENT or GameState.get_active_player() != player:
+			break
+		var snapshot = GameState.create_snapshot(false)
+		var available: Array = PhaseManager.get_available_actions()
+		var nxt: Dictionary = SavedDeploymentManagerData.next_action(entry["deployment"], player, snapshot, available, entry["skipped"])
+		if nxt.has("skipped_unit"):
+			var sid := str(nxt["skipped_unit"])
+			entry["skipped"][sid] = true
+			out["skipped"].append(GameState.get_unit_display_name(sid))
+			continue
+		if nxt.is_empty():
+			break
+		var action: Dictionary = nxt["action"]
+		var result = NetworkIntegration.route_action(action)
+		var uid := str(nxt.get("unit_id", ""))
+		if result is Dictionary and (result.get("success", false) or result.get("pending", false)):
+			out["placed"] += 1
+			print("Main: Saved Deployments — %s %s for Player %d" % [
+				"reserved" if str(action.get("type", "")) == "PLACE_IN_RESERVES" else "placed", uid, player])
+			if networked:
+				break  # the host answers asynchronously — one per click online
+		else:
+			entry["skipped"][uid] = true
+			out["skipped"].append(GameState.get_unit_display_name(uid))
+			print("Main: Saved Deployments — %s refused: %s" % [uid, str(result)])
+	if out["placed"] > 0:
+		_recreate_unit_visuals()
+		refresh_unit_list()
+		_update_deployment_progress()
+	_refresh_saved_deployment_place_button()
+	var msg := ""
+	if out["placed"] > 0:
+		msg = "Placed %d unit(s) from '%s'." % [out["placed"], entry["name"]]
+	if not out["skipped"].is_empty():
+		msg += (" " if msg != "" else "") + "Place by hand (saved spot doesn't fit here): %s" % ", ".join(out["skipped"])
+	if msg != "":
+		ToastManager.show_toast(msg, Color(0.55, 0.85, 0.5) if out["skipped"].is_empty() else _WhiteDwarfTheme.WH_GOLD, 4.0)
+	DebugLogger.info("[SavedDeployments] place", {"player": player, "placed": out["placed"], "skipped": out["skipped"]})
+	return out
+
+func _setup_saved_deployment_place_button() -> void:
+	if saved_deployment_place_button and is_instance_valid(saved_deployment_place_button):
+		return
+	var vbox = get_node_or_null("HUD_Right/VBoxContainer")
+	if vbox == null:
+		return
+	saved_deployment_place_button = Button.new()
+	saved_deployment_place_button.name = "SavedDeploymentPlaceButton"
+	saved_deployment_place_button.visible = false
+	saved_deployment_place_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	saved_deployment_place_button.tooltip_text = "Put your next unit(s) where your saved deployment has them"
+	_WhiteDwarfTheme.apply_primary_button(saved_deployment_place_button)
+	saved_deployment_place_button.pressed.connect(func():
+		place_from_saved_deployment(GameState.get_active_player()))
+	vbox.add_child(saved_deployment_place_button)
+	var list = vbox.get_node_or_null("UnitListPanel")
+	if list:
+		vbox.move_child(saved_deployment_place_button, list.get_index())
+
+func _refresh_saved_deployment_place_button() -> void:
+	if _active_saved_deployments.is_empty():
+		if saved_deployment_place_button and is_instance_valid(saved_deployment_place_button):
+			saved_deployment_place_button.visible = false
+		return
+	_setup_saved_deployment_place_button()
+	if saved_deployment_place_button == null or not is_instance_valid(saved_deployment_place_button):
+		return
+	var player := GameState.get_active_player()
+	var entry: Dictionary = _active_saved_deployments.get(player, {})
+	var show := false
+	if current_phase == GameStateData.Phase.DEPLOYMENT and not entry.is_empty() \
+			and player in _saved_deployment_seats() and _saved_deployment_load_block_reason(player) == "":
+		var left: int = SavedDeploymentManagerData.pending_units(entry["deployment"], player,
+			GameState.state, entry["skipped"]).size()
+		if left > 0:
+			show = true
+			saved_deployment_place_button.text = "Place from saved: %s (%d left)" % [entry["name"], left]
+	saved_deployment_place_button.visible = show
 
 func _plan_editor_confirm_absent_opponent(other_player: int) -> bool:
 	"""Auto-confirm Formations for the seat that has no army.
@@ -12416,6 +12739,8 @@ func _on_phase_changed(new_phase: GameStateData.Phase) -> void:
 	current_phase = new_phase
 	print("Phase changed to: ", GameStateData.Phase.keys()[new_phase])
 	print("Active player: ", GameState.get_active_player())
+	# Saved Deployments: the "Place from saved" button only lives in DEPLOYMENT.
+	_refresh_saved_deployment_place_button()
 
 	# T-110: Update phase label tooltip with phase-specific guidance
 	if phase_label:
@@ -12514,6 +12839,11 @@ func _on_phase_changed(new_phase: GameStateData.Phase) -> void:
 
 func _on_phase_completed(phase: GameStateData.Phase) -> void:
 	print("Phase completed: ", GameStateData.Phase.keys()[phase])
+
+	# Saved Deployments: freeze the finished deployment so it can still be saved
+	# once the battle is under way.
+	if phase == GameStateData.Phase.DEPLOYMENT:
+		_capture_live_deployment_snapshots(true)
 
 	# Stop replay recording when game ends
 	if PhaseManager.game_ended and ReplayManager and ReplayManager.is_recording:

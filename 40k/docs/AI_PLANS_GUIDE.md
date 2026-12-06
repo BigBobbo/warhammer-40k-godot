@@ -23,7 +23,7 @@ There are four things you can do, and they build on each other:
 
 **Main menu → Plan Editor.**
 
-Under the button there are two pickers of its own — **Plan Editor Army** and
+Under the button there are two pickers of its own — **Sandbox Army** and
 **Plan Editor Zone**. Choose the army you are writing the plan for and the
 deployment zone it is for, then press Plan Editor.
 

@@ -1,0 +1,577 @@
+{
+	"id": "saved_deployments_practice_and_reuse",
+	"covers": [
+		"ui.main_menu.practice_deployment_button",
+		"saved_deployments.practice_session",
+		"saved_deployments.save_from_practice",
+		"saved_deployments.practice_restart",
+		"saved_deployments.formations_fill_from_saved",
+		"saved_deployments.place_from_saved",
+		"saved_deployments.real_game_alternating_place",
+		"saved_deployments.save_from_real_game",
+		"ui.Main.deployments_toggle",
+		"ui.Main.saved_deployments_dialog"
+	],
+	"disable_ai": false,
+	"description": "Saved Deployments end to end through the real UI. (1) Main menu -> Practice Deployment with recon_stomps: the sandbox uses exactly the zone + terrain Start Game would build, the banner reads DEPLOYMENT PRACTICE, a Stormboyz unit is ticked into reserves in the real Formations dialog, one unit is placed by mouse and the rest in bulk, then the banner's Save / Load Deployment dialog saves it as 'Practice Castle'. (2) Restart -> the Formations dialog offers the saved deployment, Fill In restores the reserve, and the Place-from-saved button puts all 15 units back within 0.5\" of where they were saved. (3) A real Human-vs-AI game on the same board: Fill In at Formations, then Place from saved puts down exactly ONE unit per click (deployment alternates with the AI), each on its saved spot. (4) The top-bar Deployments button lists 'Practice Castle' as 'Same zone & terrain' and saves the in-progress real-game deployment. The roll-off is resolved by script (not under test).",
+	"steps": [
+		{
+			"act": "wait_seconds",
+			"seconds": 1.5
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return str(tree.current_scene.name)",
+			"equals": "MainMenu"
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var d = DirAccess.open(\"user://deployments/\")\nif d != null:\n\tfor f in d.get_files():\n\t\td.remove(f)\nreturn SavedDeploymentManager.list_deployments().size()",
+			"equals": 0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var m = tree.current_scene\nvar army_idx = -1\nfor i in range(m.army_options.size()):\n\tif str(m.army_options[i].id) == \"recon_stomps\":\n\t\tarmy_idx = i\nm.plan_editor_army_dropdown.selected = army_idx\nm.player1_dropdown.selected = army_idx\nEngine.set_meta(\"sd_zone\", str(m.deployment_options[m.deployment_dropdown.selected].id))\nEngine.set_meta(\"sd_terrain\", str(m.terrain_options[m.terrain_dropdown.selected].id))\nreturn m._plan_editor_army_id()",
+			"equals": "recon_stomps"
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return tree.current_scene.practice_deployment_button != null and tree.current_scene.practice_deployment_button.visible",
+			"equals": true
+		},
+		{
+			"act": "screenshot",
+			"label": "01_menu_practice_button"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/MainMenu/ScrollContainer/MenuContainer/ButtonSection/PracticeDeploymentButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 3.5
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return str(tree.current_scene.name)",
+			"equals": "Main"
+		},
+		{
+			"act": "expect_state",
+			"path": "meta.game_config.deployment_practice",
+			"equals": true
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return str(GameState.state.meta.game_config.deployment) == str(Engine.get_meta(\"sd_zone\")) and str(GameState.state.meta.game_config.terrain) == str(Engine.get_meta(\"sd_terrain\"))",
+			"equals": true
+		},
+		{
+			"act": "expect_node_visible",
+			"node": "/root/Main/FormationsDialog",
+			"timeout_s": 3.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return tree.root.get_node_or_null(\"Main/FormationsDialog/MainVBox/SavedDeploymentFillRow\") == null",
+			"equals": true
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var dlg = tree.root.get_node(\"Main/FormationsDialog\")\nfor n in dlg._all_descendants(dlg.content_vbox):\n\tif n is CheckBox and n.has_meta(\"reserves_section\") and n.has_meta(\"unit_id\") and GameState.get_unit_display_name(str(n.get_meta(\"unit_id\"))).begins_with(\"Stormboyz Alpha\"):\n\t\tn.button_pressed = true\nreturn dlg.reserves.size()",
+			"equals": 1
+		},
+		{
+			"act": "screenshot",
+			"label": "02_practice_formations_reserve"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/FormationsDialog/MainVBox/ButtonBar/ConfirmButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 3.0
+		},
+		{
+			"act": "expect_state",
+			"path": "meta.phase",
+			"equals": 1
+		},
+		{
+			"act": "expect_node_visible",
+			"node": "/root/Main/PlanEditorBanner",
+			"timeout_s": 3.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return node.get_node(\"/root/Main/PlanEditorBanner/PlanEditorBannerRow/PlanEditorBannerLabel\").text",
+			"equals": "DEPLOYMENT PRACTICE"
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return node.get_node_or_null(\"/root/Main/PlanEditorBanner/PlanEditorBannerRow/PlanEditorSaveButton\") == null and node.get_node_or_null(\"/root/Main/PlanEditorBanner/PlanEditorBannerRow/PracticeDeploymentsButton\") != null",
+			"equals": true
+		},
+		{
+			"act": "click_item_list",
+			"node": "/root/Main/HUD_Right/VBoxContainer/UnitListPanel",
+			"index": 0
+		},
+		{
+			"act": "wait_frames",
+			"frames": 6
+		},
+		{
+			"act": "click_board_at",
+			"x": 900,
+			"y": 300
+		},
+		{
+			"act": "wait_frames",
+			"frames": 6
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 1.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "# Deploy every remaining Player 1 unit without the per-unit UI ceremony.\n# Deterministic first-fit: units are tried largest-footprint first on a 1\"\n# grid, each laid out as a compact block whose widest span stays under the\n# 9\" coherency ceiling. The single unit above already proved the real\n# click path; this is bulk scaffolding so the hold-open assertion can run\n# against a fully deployed board.\nvar phase = PhaseManager.get_current_phase_instance()\nvar PX = 40.0\nvar order = []\nfor uid in GameState.state.units.keys():\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) != 1 or int(u.get(\"status\", 0)) != 0:\n\t\tcontinue\n\tvar m0 = u.get(\"models\", [])[0]\n\tvar d = m0.get(\"base_dimensions\", {})\n\tvar xw = PX * (float(d.get(\"length\", m0.get(\"base_mm\", 32))) / 25.4)\n\tvar yh = PX * (float(d.get(\"width\", m0.get(\"base_mm\", 32))) / 25.4)\n\torder.append({\"id\": uid, \"area\": xw * yh * u.get(\"models\", []).size(), \"xw\": xw, \"yh\": yh})\norder.sort_custom(func(a, b): return a.area > b.area)\nvar placed = 0\nvar failed = []\nfor entry in order:\n\tvar uid = str(entry.id)\n\tvar n = GameState.state.units[uid].get(\"models\", []).size()\n\tvar xw = float(entry.xw)\n\tvar yh = float(entry.yh)\n\tvar gap = 0.2 * PX\n\tvar cols = n\n\twhile cols > 1 and (cols - 1) * (xw + gap) > 7.5 * PX:\n\t\tcols -= 1\n\tvar block_w = cols * (xw + gap)\n\tvar block_h = int(ceil(float(n) / float(cols))) * (yh + gap)\n\tvar done = false\n\tvar gy = 0.6\n\twhile gy * PX + block_h < 18.0 * PX and not done:\n\t\tvar gx = 0.6\n\t\twhile gx * PX + block_w < 44.0 * PX and not done:\n\t\t\tvar positions = []\n\t\t\tfor i in range(n):\n\t\t\t\tpositions.append(Vector2(\n\t\t\t\t\tgx * PX + (i % cols) * (xw + gap) + xw / 2.0,\n\t\t\t\t\tgy * PX + (i / cols) * (yh + gap) + yh / 2.0))\n\t\t\tvar act = {\"type\": \"DEPLOY_UNIT\", \"unit_id\": uid, \"player\": 1, \"model_positions\": positions}\n\t\t\tif phase.validate_action(act).get(\"valid\", false):\n\t\t\t\tif phase.execute_action(act).get(\"success\", false):\n\t\t\t\t\tplaced += 1\n\t\t\t\t\tdone = true\n\t\t\tgx += 1.0\n\t\tgy += 1.0\n\tif not done:\n\t\tfailed.append(uid)\nif not failed.is_empty():\n\treturn \"FAILED:\" + str(failed)\nreturn placed",
+			"expect_min": 1
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "tree.current_scene._recreate_unit_visuals()\ntree.current_scene._update_deployment_progress()\nreturn true",
+			"equals": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 1.5
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var n = 0\nfor uid in GameState.state.units.keys():\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) != 1:\n\t\tcontinue\n\tvar s = int(u.get(\"status\", 0))\n\tif s != 2 and s != 7 and str(u.get(\"attached_to\", \"\")) == \"\" and str(u.get(\"embarked_in\", \"\")) == \"\":\n\t\tn += 1\nreturn n",
+			"equals": 0
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/PlanEditorBanner/PlanEditorBannerRow/PracticeDeploymentsButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "expect_node_visible",
+			"node": "/root/Main/SavedDeploymentsDialog",
+			"timeout_s": 3.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var e = tree.root.get_node(\"Main/SavedDeploymentsDialog/SavedDeploymentsRoot/SavedDeploymentSaveRow/SavedDeploymentNameEdit\")\ne.text = \"Practice Castle\"\nreturn e.text",
+			"equals": "Practice Castle"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/SavedDeploymentsDialog/SavedDeploymentsRoot/SavedDeploymentSaveRow/SavedDeploymentSaveButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 0.5
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return tree.root.get_node(\"Main/SavedDeploymentsDialog/SavedDeploymentsRoot/SavedDeploymentStatus\").text.begins_with(\"Saved 'Practice Castle'\")",
+			"equals": true
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return FileAccess.file_exists(\"user://deployments/practice_castle.json\")",
+			"equals": true
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var saved = {}\nfor uid in GameState.state.units.keys():\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) == 1 and int(u.get(\"status\", 0)) == 2:\n\t\tvar ps = []\n\t\tfor m in u.models:\n\t\t\tvar q = m.position\n\t\t\tif q is Dictionary:\n\t\t\t\tq = Vector2(q.x, q.y)\n\t\t\tps.append(q)\n\t\tsaved[uid] = ps\nEngine.set_meta(\"sd_saved\", saved)\nvar dep = SavedDeploymentManager.load_file(\"user://deployments/practice_castle.json\")\nreturn \"%d|%d\" % [dep.deployment.placements.size(), dep.deployment.reserves.size()]",
+			"equals": "16|1"
+		},
+		{
+			"act": "screenshot",
+			"label": "03_saved_in_practice"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/SavedDeploymentsDialog/SavedDeploymentsRoot/SavedDeploymentActions/SavedDeploymentCloseButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 0.3
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/PlanEditorBanner/PlanEditorBannerRow/PracticeRestartButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 5.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return str(tree.current_scene.name)",
+			"equals": "Main"
+		},
+		{
+			"act": "expect_state",
+			"path": "meta.phase",
+			"equals": 0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var n = 0\nfor uid in GameState.state.units.keys():\n\tif int(GameState.state.units[uid].get(\"status\", 0)) != 0:\n\t\tn += 1\nreturn n",
+			"equals": 0
+		},
+		{
+			"act": "expect_node_visible",
+			"node": "/root/Main/FormationsDialog/MainVBox/SavedDeploymentFillRow",
+			"timeout_s": 3.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var p = tree.root.get_node(\"Main/FormationsDialog/MainVBox/SavedDeploymentFillRow/SavedDeploymentFillPicker\")\nreturn p.get_item_text(p.selected)",
+			"equals": "Practice Castle"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/FormationsDialog/MainVBox/SavedDeploymentFillRow/SavedDeploymentFillButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 0.3
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var dlg = tree.root.get_node(\"Main/FormationsDialog\")\nreturn \"%d|%s\" % [dlg.reserves.size(), GameState.get_unit_display_name(str(dlg.reserves[0].unit_id))]",
+			"equals": "1|Stormboyz Alpha"
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return tree.root.get_node(\"Main/FormationsDialog/MainVBox/SavedDeploymentFillStatus\").text.contains(\"1 in reserves\")",
+			"equals": true
+		},
+		{
+			"act": "screenshot",
+			"label": "04_formations_filled_from_saved"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/FormationsDialog/MainVBox/ButtonBar/ConfirmButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 3.0
+		},
+		{
+			"act": "expect_state",
+			"path": "meta.phase",
+			"equals": 1
+		},
+		{
+			"act": "expect_node_visible",
+			"node": "/root/Main/HUD_Right/VBoxContainer/SavedDeploymentPlaceButton",
+			"timeout_s": 3.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return node.get_node(\"/root/Main/HUD_Right/VBoxContainer/SavedDeploymentPlaceButton\").text",
+			"equals": "Place from saved: Practice Castle (16 left)"
+		},
+		{
+			"act": "screenshot",
+			"label": "05_place_from_saved_button"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/HUD_Right/VBoxContainer/SavedDeploymentPlaceButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 2.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var n = 0\nfor uid in GameState.state.units.keys():\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) != 1:\n\t\tcontinue\n\tvar s = int(u.get(\"status\", 0))\n\tif s != 2 and s != 7 and str(u.get(\"attached_to\", \"\")) == \"\" and str(u.get(\"embarked_in\", \"\")) == \"\":\n\t\tn += 1\nreturn n",
+			"equals": 0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var saved = Engine.get_meta(\"sd_saved\")\nvar worst = 0.0\nvar checked = 0\nfor uid in saved.keys():\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"status\", 0)) != 2:\n\t\treturn \"not deployed: \" + uid\n\tfor i in range(u.models.size()):\n\t\tvar a = u.models[i].position\n\t\tif a is Dictionary:\n\t\t\ta = Vector2(a.x, a.y)\n\t\tvar b = saved[uid][i]\n\t\tif b is Dictionary:\n\t\t\tb = Vector2(b.x, b.y)\n\t\tworst = maxf(worst, a.distance_to(b))\n\t\tchecked += 1\nprint(\"sd check: %d models, worst %.2fpx\" % [checked, worst])\nreturn checked > 40 and worst <= 20.0",
+			"equals": true
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return node.get_node(\"/root/Main/HUD_Right/VBoxContainer/SavedDeploymentPlaceButton\").visible",
+			"equals": false
+		},
+		{
+			"act": "screenshot",
+			"label": "06_practice_reloaded_from_saved"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/PlanEditorBanner/PlanEditorBannerRow/PlanEditorExitButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 2.5
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return str(tree.current_scene.name)",
+			"equals": "MainMenu"
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var m = tree.current_scene\nfor i in range(m.army_options.size()):\n\tif str(m.army_options[i].id) == \"recon_stomps\":\n\t\tm.player1_dropdown.selected = i\nm.player1_type_dropdown.selected = 0\nm.player2_type_dropdown.selected = 1\nreturn str(m.deployment_options[m.deployment_dropdown.selected].id) == str(Engine.get_meta(\"sd_zone\"))",
+			"equals": true
+		},
+		{
+			"act": "click_node",
+			"node": "/root/MainMenu/ScrollContainer/MenuContainer/ButtonSection/StartButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 4.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return str(tree.current_scene.name)",
+			"equals": "Main"
+		},
+		{
+			"act": "expect_node_visible",
+			"node": "/root/Main/FormationsDialog/MainVBox/SavedDeploymentFillRow",
+			"timeout_s": 5.0
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/FormationsDialog/MainVBox/SavedDeploymentFillRow/SavedDeploymentFillButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 0.3
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/FormationsDialog/MainVBox/ButtonBar/ConfirmButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 4.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "if int(GameState.state.meta.phase) == 3:\n\ttree.current_scene._plan_editor_auto_roll_off()\nreturn true",
+			"equals": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 1.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var d = tree.root.get_node_or_null(\"Main/RollOffDialog\")\nif d != null:\n\td.queue_free()\nreturn true",
+			"equals": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 2.0
+		},
+		{
+			"act": "expect_state",
+			"path": "meta.phase",
+			"equals": 1
+		},
+		{
+			"act": "expect_state",
+			"path": "meta.defender",
+			"equals": 1
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return GameState.get_active_player()",
+			"equals": 1
+		},
+		{
+			"act": "expect_node_visible",
+			"node": "/root/Main/HUD_Right/VBoxContainer/SavedDeploymentPlaceButton",
+			"timeout_s": 5.0
+		},
+		{
+			"act": "screenshot",
+			"label": "07_real_game_place_button"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/HUD_Right/VBoxContainer/SavedDeploymentPlaceButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 0.5
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var n = 0\nfor uid in GameState.state.units.keys():\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) == 1 and int(u.get(\"status\", 0)) == 2:\n\t\tn += 1\nreturn n",
+			"equals": 1
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 4.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return GameState.get_active_player()",
+			"equals": 1
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/HUD_Right/VBoxContainer/SavedDeploymentPlaceButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 4.0
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/HUD_Right/VBoxContainer/SavedDeploymentPlaceButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 1.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var saved = Engine.get_meta(\"sd_saved\")\nvar n = 0\nfor uid in saved.keys():\n\tvar u = GameState.state.units.get(uid, {})\n\tif int(u.get(\"status\", 0)) != 2:\n\t\tcontinue\n\tfor i in range(u.models.size()):\n\t\tvar a = u.models[i].position\n\t\tif a is Dictionary:\n\t\t\ta = Vector2(a.x, a.y)\n\t\tvar b = saved[uid][i]\n\t\tif b is Dictionary:\n\t\t\tb = Vector2(b.x, b.y)\n\t\tif a.distance_to(b) > 20.0:\n\t\t\treturn -1\n\tn += 1\nreturn n",
+			"expect_min": 3
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var n = 0\nfor uid in GameState.state.units.keys():\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) == 2 and int(u.get(\"status\", 0)) == 2:\n\t\tn += 1\nreturn n",
+			"expect_min": 2
+		},
+		{
+			"act": "screenshot",
+			"label": "08_real_game_units_on_saved_spots"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/HUD_Bottom/HBoxContainer/DeploymentsToggle",
+			"emit_pressed": true
+		},
+		{
+			"act": "expect_node_visible",
+			"node": "/root/Main/SavedDeploymentsDialog",
+			"timeout_s": 3.0
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var t = tree.root.get_node(\"Main/SavedDeploymentsDialog/SavedDeploymentsRoot/SavedDeploymentTree\")\nvar it = t.get_root().get_first_child()\nreturn \"%s|%s\" % [it.get_text(0), it.get_text(4)]",
+			"equals": "Practice Castle|Same zone & terrain"
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var e = tree.root.get_node(\"Main/SavedDeploymentsDialog/SavedDeploymentsRoot/SavedDeploymentSaveRow/SavedDeploymentNameEdit\")\ne.text = \"Vs Custodes opening\"\nreturn true",
+			"equals": true
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/SavedDeploymentsDialog/SavedDeploymentsRoot/SavedDeploymentSaveRow/SavedDeploymentSaveButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "wait_seconds",
+			"seconds": 0.5
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var dep = SavedDeploymentManager.load_file(\"user://deployments/vs_custodes_opening.json\")\nvar placed = 0\nfor uid in GameState.state.units.keys():\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) == 1 and int(u.get(\"status\", 0)) == 2:\n\t\tplaced += 1\nreturn dep.get(\"deployment\", {}).get(\"placements\", []).size() == placed and placed >= 3",
+			"equals": true
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "return SavedDeploymentManager.list_deployments(\"recon_stomps\").size()",
+			"equals": 2
+		},
+		{
+			"act": "screenshot",
+			"label": "09_saved_from_real_game"
+		},
+		{
+			"act": "click_node",
+			"node": "/root/Main/SavedDeploymentsDialog/SavedDeploymentsRoot/SavedDeploymentActions/SavedDeploymentCloseButton",
+			"emit_pressed": true
+		},
+		{
+			"act": "execute_script",
+			"multiline": true,
+			"script": "var d = DirAccess.open(\"user://deployments/\")\nif d != null:\n\tfor f in d.get_files():\n\t\td.remove(f)\nreturn true",
+			"equals": true
+		}
+	]
+}

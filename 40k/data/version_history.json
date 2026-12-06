@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.181.0",
+      "date": "2026-12-06",
+      "summary": "Saved Deployments: practise deploying your list with no opponent, save it, and load it in a real game (and save a deployment from a real game)",
+      "changes": [
+        "New Practice Deployment button on the main menu: deploy the Sandbox Army with no opponent on exactly the board Start Game would build (your Force Disposition, terrain variant and mission). The DEPLOYMENT PRACTICE banner has Save / Load Deployment and a Restart button to try again.",
+        "Save Deployment records where every unit stands, plus reserves, transport embarkations and attached leaders. Saved deployments are kept per army and stay on this device.",
+        "New Deployments button in the top bar of every game: save your deployment (during Deployment, or later in the battle — the end-of-deployment layout is kept), or load one you saved. Each saved deployment says whether it fits this game: same zone and terrain, different terrain, or a different zone.",
+        "At Declare Battle Formations, pick a saved deployment and press Fill In: leaders, transports and reserves are set as you saved them, and you can still change anything before confirming.",
+        "In the Deployment phase a Place from saved button puts your units on their saved spots. Deployment still alternates: one unit per click while your opponent has units left, the rest in one go once they have finished. A unit whose saved spot is blocked here is left for you to place by hand.",
+        "Works from either seat: a deployment saved as Player 2 loads as Player 1 and the other way round, mirrored across the table."
+      ]
+    },
+    {
       "version": "1.180.0",
       "date": "2026-12-05",
       "summary": "Combat Calc: abilities, stat lines, weapons and stratagems as printed today, read rule by rule against the 11th-edition core rules",

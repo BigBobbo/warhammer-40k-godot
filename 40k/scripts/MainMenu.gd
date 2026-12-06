@@ -1,5 +1,10 @@
 extends Control
 
+# Saved Deployments: "Restart" in Deployment Practice returns here with the
+# session's config and the menu relaunches it at once (committed units cannot
+# be picked back up, so a fresh session is how a practice run starts over).
+static var pending_sandbox_restart: Dictionary = {}
+
 const FixedMissionSelectionDialogScript = preload("res://dialogs/FixedMissionSelectionDialog.gd")
 const WhiteDwarfThemeData = preload("res://scripts/WhiteDwarfTheme.gd")
 const TutorialPickerPanelScript = preload("res://scripts/tutorial/TutorialPickerPanel.gd")
@@ -63,6 +68,8 @@ var plan_editor_zone_container: HBoxContainer = null
 var plan_editor_zone_dropdown: OptionButton = null
 var plan_editor_army_container: HBoxContainer = null
 var plan_editor_army_dropdown: OptionButton = null
+# Saved Deployments: the same no-opponent sandbox, framed for the player.
+var practice_deployment_button: Button = null
 # PM-7b: the plan browser. Lives in the secondary button grid, not next to the
 # Plan Editor — browsing plans is a housekeeping action, not part of starting a
 # session.
@@ -221,6 +228,12 @@ func _ready() -> void:
 	start_button.grab_focus()
 
 	print("MainMenu: Ready with default selections")
+
+	if not pending_sandbox_restart.is_empty():
+		var restart_config: Dictionary = pending_sandbox_restart.duplicate(true)
+		pending_sandbox_restart = {}
+		print("MainMenu: Restarting sandbox session: ", restart_config)
+		call_deferred("_start_sandbox_config", restart_config)
 
 func _apply_theme() -> void:
 	# Background: warm near-black to match WhiteDwarf theme
@@ -1803,13 +1816,27 @@ func _setup_plan_editor_controls() -> void:
 
 	plan_editor_button.tooltip_text = "Set the army chosen below up on the board with no opponent — a sandbox for writing an AI plan. Stays in Deployment when you are done."
 
+	# Saved Deployments: practise deploying a list on a chosen zone + terrain +
+	# mission with no opponent, then save it to load in a real game.
+	practice_deployment_button = Button.new()
+	practice_deployment_button.name = "PracticeDeploymentButton"
+	practice_deployment_button.text = "Practice Deployment"
+	practice_deployment_button.tooltip_text = "Deploy the Sandbox Army below with no opponent, on exactly the board Start Game would use (Mission Settings: Force Disposition, terrain variant, mission). Save the result and load it in a real game."
+	practice_deployment_button.custom_minimum_size = plan_editor_button.custom_minimum_size
+	practice_deployment_button.size_flags_horizontal = plan_editor_button.size_flags_horizontal
+	WhiteDwarfThemeData.apply_secondary_button(practice_deployment_button)
+	practice_deployment_button.pressed.connect(_on_practice_deployment_button_pressed)
+	button_section.add_child(practice_deployment_button)
+	button_section.move_child(practice_deployment_button, plan_editor_button.get_index())
+
 	plan_editor_army_container = HBoxContainer.new()
 	plan_editor_army_container.name = "PlanEditorArmyContainer"
 	plan_editor_army_container.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
 	var army_label := Label.new()
 	army_label.name = "PlanEditorArmyLabel"
-	army_label.text = "Plan Editor Army:"
+	army_label.text = "Sandbox Army:"
+	army_label.tooltip_text = "The army used by Practice Deployment and the Plan Editor"
 	army_label.custom_minimum_size = Vector2(150, 0)
 	plan_editor_army_container.add_child(army_label)
 
@@ -1832,6 +1859,7 @@ func _setup_plan_editor_controls() -> void:
 	var label := Label.new()
 	label.name = "PlanEditorZoneLabel"
 	label.text = "Plan Editor Zone:"
+	label.tooltip_text = "Plan Editor only. Practice Deployment uses the same board a real game would: the zone that comes with the Force Disposition + terrain variant in Mission Settings."
 	label.custom_minimum_size = Vector2(150, 0)
 	plan_editor_zone_container.add_child(label)
 
@@ -1881,13 +1909,25 @@ func _plan_editor_zone_id() -> String:
 		return "hammer_anvil"
 	return str(deployment_options[idx].id)
 
+func _on_practice_deployment_button_pressed() -> void:
+	"""Saved Deployments: the Plan Editor sandbox, framed as practice."""
+	print("MainMenu: Practice Deployment button pressed")
+	_launch_sandbox(true)
+
 func _on_plan_editor_button_pressed() -> void:
 	"""Launch the planning sandbox: the Player 1 army, the chosen zone + terrain,
 	no opponent, held open at the end of Deployment."""
 	print("MainMenu: Plan Editor button pressed")
+	_launch_sandbox(false)
 
+func _launch_sandbox(practice: bool) -> void:
 	var army_id = _plan_editor_army_id()
 	var zone_id = _plan_editor_zone_id()
+	if practice:
+		# Practice deploys on exactly the board Start Game would build: the
+		# zone that comes with the chosen Force Disposition + terrain variant.
+		# A saved practice deployment then matches the real game's keys.
+		zone_id = str(deployment_options[deployment_dropdown.selected].id)
 
 	# Same shape as the Start Game config so every downstream consumer
 	# (MissionManager, TerrainManager, BoardState, Main) is unchanged; the
@@ -1914,10 +1954,18 @@ func _on_plan_editor_button_pressed() -> void:
 		"player1_name": _p1_name_edit.text.strip_edges() if _p1_name_edit else "",
 		"player2_name": "",
 		"plan_editor": true,
+		# Saved Deployments: same sandbox, but framed for practising a deployment
+		# (DEPLOYMENT PRACTICE banner with Save/Load, no AI-plan tooling).
+		"deployment_practice": practice,
 	}
 
-	print("MainMenu: Starting Plan Editor with config: ", config)
+	print("MainMenu: Starting %s with config: " % ("Deployment Practice" if practice else "Plan Editor"), config)
 
+	_start_sandbox_config(config)
+
+func _start_sandbox_config(config: Dictionary) -> void:
+	"""Load the sandbox army (downloading a cloud list first) and enter Main."""
+	var army_id := str(config.get("player1_army", ""))
 	if _is_cloud_selection(army_id):
 		plan_editor_button.disabled = true
 		plan_editor_button.text = "Downloading army..."
@@ -1927,7 +1975,7 @@ func _on_plan_editor_button_pressed() -> void:
 		return
 
 	_initialize_game_with_config(config)
-	print("MainMenu: Transitioning to Main scene (Plan Editor)")
+	print("MainMenu: Transitioning to Main scene (%s)" % ("Deployment Practice" if config.get("deployment_practice", false) else "Plan Editor"))
 	get_tree().change_scene_to_file("res://scenes/Main.tscn")
 
 func _on_plan_browser_button_pressed() -> void:

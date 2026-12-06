@@ -5,6 +5,10 @@ extends AcceptDialog
 # Emits formations_confirmed signal with the player's choices
 
 signal formations_confirmed(player: int, formations: Dictionary)
+# Saved Deployments: the player pre-filled this form from a saved deployment.
+signal saved_deployment_selected(player: int, path: String)
+
+const SavedDeploymentManagerScript = preload("res://scripts/SavedDeploymentManager.gd")
 
 var declaring_player: int = 0
 
@@ -99,6 +103,9 @@ func _build_ui() -> void:
 	content_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll_container.add_child(content_vbox)
 
+	# Saved Deployments: pre-fill everything below from one the player saved.
+	_build_saved_deployment_section(main_vbox)
+
 	# Build each section
 	_build_sw11e_split_section()  # WP-S4: Space Wolves Old Greymanes / Let Loose the Wolves
 	_build_sm11e_grant_section()  # WP-M4c: Thunderhawk Insertion / Cerebrex Logic Engine
@@ -171,6 +178,129 @@ func _wire_pad_focus() -> void:
 ## Battle Formations step, you can split this unit". A Split button routes
 ## SW11E_SPLIT_UNIT at once (FormationsPhase / SWAbilities11e.split_diffs) and
 ## rebuilds this form, so the new half can be led, embarked or put in reserves.
+# ========================================
+# Saved Deployments — fill the form in from a saved deployment
+# ========================================
+
+var saved_deployment_picker: OptionButton = null
+var saved_deployment_status: Label = null
+
+func _build_saved_deployment_section(parent: VBoxContainer) -> void:
+	"""One row above the scroll panel, shown only when this army has saved
+	deployments: pick one, press Fill In, and the leaders / transports /
+	reserves below are set exactly as that deployment had them. The player
+	still reviews and confirms — nothing is declared until Confirm."""
+	var gc = GameState.state.get("meta", {}).get("game_config", {})
+	var army_file := str(gc.get("player%d_army" % declaring_player, "")) if gc is Dictionary else ""
+	var entries: Array = SavedDeploymentManagerScript.list_deployments(army_file) if army_file != "" else []
+	if entries.is_empty():
+		return
+	var row := HBoxContainer.new()
+	row.name = "SavedDeploymentFillRow"
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+	var label := Label.new()
+	label.text = "Saved deployment:"
+	label.add_theme_font_size_override("font_size", 16)
+	label.add_theme_color_override("font_color", WhiteDwarfTheme.WH_GOLD)
+	row.add_child(label)
+	saved_deployment_picker = OptionButton.new()
+	saved_deployment_picker.name = "SavedDeploymentFillPicker"
+	saved_deployment_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var zone := str(GameState.state.get("meta", {}).get("deployment_type", gc.get("deployment", "")))
+	for entry in entries:
+		var label_text := str(entry["name"])
+		if str(entry.get("zone", "")) != zone:
+			label_text += "  (other zone)"
+		saved_deployment_picker.add_item(label_text)
+		saved_deployment_picker.set_item_metadata(saved_deployment_picker.item_count - 1, str(entry["path"]))
+	row.add_child(saved_deployment_picker)
+	var fill := Button.new()
+	fill.name = "SavedDeploymentFillButton"
+	fill.text = "Fill In"
+	fill.tooltip_text = "Set leaders, transports and reserves as this saved deployment has them. Its unit positions are placed in the Deployment phase."
+	fill.pressed.connect(_on_saved_deployment_fill_pressed)
+	WhiteDwarfTheme.apply_primary_button(fill)
+	row.add_child(fill)
+	saved_deployment_status = Label.new()
+	saved_deployment_status.name = "SavedDeploymentFillStatus"
+	saved_deployment_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	saved_deployment_status.add_theme_font_size_override("font_size", 15)
+	saved_deployment_status.add_theme_color_override("font_color", WhiteDwarfTheme.WH_BONE)
+	saved_deployment_status.text = "Pick a saved deployment to fill this form in — you can still change anything before confirming."
+	parent.add_child(saved_deployment_status)
+	# Top of the form (under the instructions), where it is seen first.
+	parent.move_child(row, 1)
+	parent.move_child(saved_deployment_status, 2)
+
+func _on_saved_deployment_fill_pressed() -> void:
+	if saved_deployment_picker == null or saved_deployment_picker.selected < 0:
+		return
+	var path := str(saved_deployment_picker.get_item_metadata(saved_deployment_picker.selected))
+	var deployment: Dictionary = SavedDeploymentManagerScript.load_file(path)
+	if deployment.is_empty():
+		saved_deployment_status.text = "Could not read that saved deployment."
+		return
+	var choices: Dictionary = SavedDeploymentManagerScript.formations_choices(
+		deployment, declaring_player, GameState.state.get("units", {}))
+	var applied := apply_saved_choices(choices)
+	saved_deployment_status.text = "Filled in from '%s': %d leader(s) attached, %d unit(s) embarked, %d in reserves. Its positions are placed in the Deployment phase (Place from saved)." % [
+		str(deployment.get("name", "")), applied["attached"], applied["embarked"], applied["reserved"]]
+	print("FormationsDialog: filled from saved deployment %s -> %s" % [path, str(applied)])
+	emit_signal("saved_deployment_selected", declaring_player, path)
+
+func _all_descendants(node: Node) -> Array:
+	var out: Array = []
+	for child in node.get_children():
+		out.append(child)
+		out.append_array(_all_descendants(child))
+	return out
+
+func apply_saved_choices(choices: Dictionary) -> Dictionary:
+	"""Drive this form's own controls to match `choices` (from
+	SavedDeploymentManager.formations_choices), so every cap and capacity
+	check the form already applies still runs. Returns what stuck."""
+	var want_leaders: Dictionary = choices.get("leader_attachments", {})
+	var want_embark: Dictionary = choices.get("transport_embarkations", {})
+	var want_reserves: Array = choices.get("reserves", [])
+
+	# 1. Clear reserves + embarkations first so their caps start from empty.
+	for n in _all_descendants(content_vbox):
+		if n is CheckBox and n.button_pressed:
+			n.button_pressed = false
+
+	# 2. Leaders (each change rebuilds the reserves section).
+	for n in _all_descendants(content_vbox):
+		if n is OptionButton and n.has_meta("character_id"):
+			var target := str(want_leaders.get(str(n.get_meta("character_id")), ""))
+			var idx := 0
+			for i in range(n.item_count):
+				if str(n.get_item_metadata(i)) == target:
+					idx = i
+					break
+			if n.selected != idx:
+				n.select(idx)
+				_on_leader_option_changed(idx, n)
+
+	# 3. Embarkations.
+	for n in _all_descendants(content_vbox):
+		if n is CheckBox and n.has_meta("transport_id"):
+			var passengers: Array = want_embark.get(str(n.get_meta("transport_id")), [])
+			if str(n.get_meta("unit_id")) in passengers:
+				n.button_pressed = true
+
+	# 4. Reserves (the section was rebuilt by step 2 — look it up afresh).
+	for n in _all_descendants(content_vbox):
+		if n is CheckBox and n.has_meta("reserves_section") and n.has_meta("unit_id"):
+			if str(n.get_meta("unit_id")) in want_reserves:
+				n.button_pressed = true
+
+	var embarked := 0
+	for t in transport_embarkations:
+		embarked += transport_embarkations[t].size()
+	_update_summary()
+	return {"attached": leader_attachments.size(), "embarked": embarked, "reserved": reserves.size()}
+
 func _build_sw11e_split_section() -> void:
 	var sw = load("res://scripts/codex/space_wolves/SWAbilities11e.gd")
 	var ids: Array = sw.splittable_units(declaring_player)
