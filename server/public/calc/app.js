@@ -18,6 +18,7 @@ import { rulesStatus, unitUpdates, abilityUpdate, UPDATE, longDate } from './rul
 import { chargeOdds, chargeRollNeeded, CHARGE_MAX } from './engine.mjs';
 import { chooseWeapons, families, decisions, adjustCount, overSidearms } from './choose.mjs';
 import { CALC_VERSION } from './version.mjs';
+import { DEFAULT_ATTACKER_LIST } from './default-list.mjs';
 import { makeBackup, describeBackup, applyBackup, undoRestore, backupFileName, normalizeCode, CODE_RE, UNDO_KEY, LAST_KEY } from './backup.mjs';
 import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
@@ -3491,6 +3492,8 @@ app.addEventListener('toggle', (ev) => {
 // ---------------------------------------------------------------------------
 // Boot
 
+let freshDevice = false;
+try { freshDevice = localStorage.getItem(LS_KEY) == null; } catch { /* private mode */ }
 restore();
 restoreSaved();
 restoreLibrary();
@@ -3596,6 +3599,13 @@ initBrief({ state, esc, wide });
 const shareCode = location.hash.startsWith(SHARE_PREFIX) ? location.hash.slice(SHARE_PREFIX.length) : null;
 if (shareCode) state.viewing = { loading: true };
 window.addEventListener('hashchange', () => { if (location.hash.startsWith(SHARE_PREFIX)) location.reload(); });
+// a fresh device (no calc state saved yet) starts with the default list as the attacker (army A); a list
+// cleared by hand or by "New game" stays cleared
+if (!shareCode && freshDevice && !state.texts.A.trim()) {
+  state.texts.A = DEFAULT_ATTACKER_LIST;
+  state.attach.A = null;
+  console.log('[calc] attacker slot empty: loaded the default list (Adeptus Custodes – Guns are cringe and I got LORGE MEN)');
+}
 parseArmy('A');
 parseArmy('B');
 // step 1 (Game) when nothing is loaded and there are saved games to pick from; otherwise where you were
