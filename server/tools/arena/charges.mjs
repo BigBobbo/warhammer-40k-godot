@@ -16,7 +16,7 @@ for (let i = 0; i < cfg.pairs; i++) {
     const pol = seat === 'A' ? { A: P, B: Q } : { A: Q, B: P };
     const rnd = (await import('../../public/calc/forecast.mjs')).mulberry32(sc.depSeed);
     const dep = { A: (pol.A.deploy ?? AR.autoDeploy)(m.units.A, 'A', table, rnd, { pair: m.pair }), B: (pol.B.deploy ?? AR.autoDeploy)(m.units.B, 'B', table, rnd, { pair: m.pair }) };
-    const g = AR.playGame({ ...dep, pair: m.pair, objs: table.objs, geo: table.geo, first: sc.first, mission: sc.mission }, pol, { seed: sc.dice, log: true, strats: arg('strats', '1') !== '0' });
+    const g = AR.playGame({ ...dep, pair: m.pair, objs: table.objs, geo: table.geo, first: sc.first, mission: sc.mission }, pol, { seed: sc.dice, log: true, strats: arg('strats', '1') !== '0', fight11: arg('fight11', '1') !== '0', rollFirst: arg('rollfirst', '1') !== '0' });
     tot.games++; if (g.winner === seat) tot.wins++;
     const melee = new Set(m.units[seat].filter(u => u.melee).map(u => u.key)), charged = new Set();
     tot.melee += melee.size;

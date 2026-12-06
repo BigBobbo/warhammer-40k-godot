@@ -249,6 +249,12 @@ test('core stratagems (strats): 1 CP a Command phase each; Fire Overwatch at the
   assert.ok(hi && hi.side === 'B' && hi.unit === 'B:2' && hi.target === 'A:1', JSON.stringify(t1.strats));
   // (made: it ends its charge beside the charger - which may then lose the models it was beside before it fights)
   if (hi.ok) { const b2 = t1.table.B.find(u => u.key === 'B:2'); assert.ok(b2.x < 36 - 2, `it moved in (${b2.x})`); }
+  // (made, and still engaged after my charger fought: it gains Fights First - it fights next, before B:1 fights back)
+  const g2 = [1, 2, 3, 5, 6, 7, 8, 9].map(s => AR.playGame({ A, B: Bs, pair, objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: charge, B: idle }, { seed: s, log: true, rounds: 1 }).turns[0])
+    .find(t => t.strats.some(x => x.kind === 'heroic' && x.ok) && t.fights.some(f => f.unit === 'B:2'));
+  assert.ok(g2, 'a seed where the intervening unit fights');
+  const order = g2.fights.map(f => f.unit);
+  assert.ok(order.indexOf('B:2') < (order.includes('B:1') ? order.indexOf('B:1') : 99), JSON.stringify(order));
   // with no stratagems (the arena before): neither
   assert.deepEqual(play(false).turns[0].strats, []);
   // with no charge planned, the CP goes on Overwatch: B:1 snap-shoots A:1 (24", in sight)
@@ -256,4 +262,37 @@ test('core stratagems (strats): 1 CP a Command phase each; Fire Overwatch at the
   const w = AR.playGame({ A, B: Bs, pair, objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: walk, B: idle }, { seed: 4, log: true, rounds: 1 });
   const ow = w.turns[0].strats.find(x => x.kind === 'overwatch');
   assert.ok(ow && ow.side === 'B' && ow.target === 'A:1', JSON.stringify(w.turns[0].strats));
+});
+
+test('11e charges and fights: roll first then choose the target; overrun fights; consolidation into the unit behind', () => {
+  // A:1 and A:2 stand ~4.75" from B:1 and ~6.75" from B:2 (B:2 just beside B:1); each A unit kills a B unit in one fight
+  const A = [{ ...unit('A:1', 5, { ranges: [] }), x: 22, y: 27 }, { ...unit('A:2', 5, { ranges: [] }), x: 26, y: 27 }];
+  const Bs = [{ ...unit('B:1', 5, { ranges: [] }), x: 22, y: 33 }, { ...unit('B:2', 5, { ranges: [] }), x: 29, y: 35 }];
+  const pair = {};
+  for (const a of A) { pair[a.key] = {}; for (const b of Bs) pair[a.key][b.key] = cell(0, 7, 5); }
+  for (const b of Bs) { pair[b.key] = {}; for (const a of A) pair[b.key][a.key] = cell(0, 1, 5); }
+  const at = (who) => ({ name: 'c', plan: (c) => c.round === 1 ? c.mine.map(u => ({ unit: u.key, kind: 'charge', target: who[u.key], x: u.x, y: u.y, dist: 0 })).filter(m => m.target) : [], targets: () => null });
+  const game = (pol, seed, o) => AR.playGame({ A, B: Bs, pair, objs: OBJS, geo: GEO, first: 'A', mission: { A: 'Unstoppable Force', B: 'Unstoppable Force' } }, { A: pol, B: idle }, { seed, log: true, rounds: 1, strats: false, ...o }).turns[0];
+  const seeds = Array.from({ length: 30 }, (_, i) => i + 1);
+  // (11.04) a roll of 5 or 6 does not reach B:2 (7" needed) but reaches B:1: the charge goes on, into B:1
+  const long = at({ 'A:1': 'B:2' });
+  const s1 = seeds.find(s => { const c = game(long, s).charges[0]; return c.roll >= 5 && c.roll < 7; });
+  assert.ok(s1, 'a seed with a roll of 5-6');
+  const t = game(long, s1);
+  assert.deepEqual([t.charges[0].ok, t.charges[0].target, t.charges[0].planned], [true, 'B:1', 'B:2']);
+  const t0 = game(long, s1, { rollFirst: false });
+  assert.equal(t0.charges[0].ok, false, 'declare-first (the arena before): the charge fails');
+  // (12.05) both charge B:1: the first kills it, the second - unengaged - overruns into B:2 (within 5") and fights it
+  const both = at({ 'A:1': 'B:1', 'A:2': 'B:1' });
+  const s2 = seeds.find(s => game(both, s).charges.every(c => c.ok && c.target === 'B:1'));
+  assert.ok(s2, 'a seed where both charges are made');
+  const t2 = game(both, s2);
+  const over = t2.fights.find(f => f.overrun);
+  assert.ok(over && over.target === 'B:2' && over.side === 'A', JSON.stringify(t2.fights));
+  assert.ok(!game(both, s2, { fight11: false }).fights.some(f => f.overrun), 'no overrun without the 11e fight steps');
+  // (12.06) only one gets in and kills B:1: it consolidates into B:2 (within 3"), which then fights it
+  const t3 = seeds.map(s => game(both, s)).find(x => x.charges.filter(c => c.ok).length === 1 && x.fights.some(f => f.target === 'B:1' && f.dead));
+  assert.ok(t3, 'a seed where one charge is made');
+  assert.ok(t3.consolidations.some(c => c.side === 'A' && c.into === 'B:2'), JSON.stringify(t3.consolidations));
+  assert.ok(t3.fights.some(f => f.unit === 'B:2'), 'B:2 fights the unit that consolidated into it');
 });

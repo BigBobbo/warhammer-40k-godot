@@ -1,7 +1,8 @@
 // Arena runner: policy P against policy Q over many games, on real lists and layouts, each scenario played twice
 // with the armies swapped between the policies (so the stronger list cannot decide the result).
-//   node tools/arena/run.mjs --p v2 --q v1 --pairs 100 [--matchups sw-cus,sw-ork] [--layouts 6] [--workers 4] [--seed 1] [--dump games.json] [--strats 0]
-// (--strats 0: no Fire Overwatch / Heroic Intervention - the arena as it was before 1.181)
+//   node tools/arena/run.mjs --p v2 --q v1 --pairs 100 [--matchups sw-cus,sw-ork] [--layouts 6] [--workers 4] [--seed 1] [--dump games.json] [--strats 0] [--fight11 0] [--rollfirst 0]
+// (--strats 0: no Fire Overwatch / Heroic Intervention; --fight11 0: no overrun fights / consolidation; --rollfirst 0:
+//  a charge declares its target before the roll - each the arena as it was before 1.181)
 // Prints P's record, win rate with a 95% interval, and the mean VP margin (P minus Q) with its standard error.
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { readFileSync } from 'node:fs';
@@ -44,7 +45,7 @@ export function playPair(sc, P, Q, opts = {}) {
     const pol = seat === 'A' ? { A: P, B: Q } : { A: Q, B: P };
     const rnd = mulberry32(sc.depSeed);
     const dep = { A: (pol.A.deploy ?? AR.autoDeploy)(m.units.A, 'A', table, rnd, { pair: m.pair }), B: (pol.B.deploy ?? AR.autoDeploy)(m.units.B, 'B', table, rnd, { pair: m.pair }) };
-    const g = AR.playGame({ ...dep, pair: m.pair, objs: table.objs, geo: table.geo, first: sc.first, mission: sc.mission }, pol, { seed: sc.dice, log: !!opts.log, strats: opts.strats ?? true });
+    const g = AR.playGame({ ...dep, pair: m.pair, objs: table.objs, geo: table.geo, first: sc.first, mission: sc.mission }, pol, { seed: sc.dice, log: !!opts.log, strats: opts.strats ?? true, fight11: opts.fight11 ?? true, rollFirst: opts.rollFirst ?? true });
     const o = seat === 'A' ? 'B' : 'A';
     out.push({ seat, vpP: g.vp[seat], vpQ: g.vp[o], primP: g.prim[seat], primQ: g.prim[o], secP: g.sec[seat], secQ: g.sec[o], leftP: g.left[seat], leftQ: g.left[o], win: g.winner === seat ? 1 : g.winner == null ? 0.5 : 0, pFirst: sc.first === seat, ...(opts.log ? { game: g } : {}) });
   }
@@ -56,11 +57,11 @@ if (!isMainThread) {
   const P = await policy(cfg.p), Q = await policy(cfg.q);
   for (const i of ids) {
     const sc = scenario(i, cfg);
-    try { parentPort.postMessage({ i, sc, res: playPair(sc, P, Q, { strats: cfg.strats }) }); } catch (e) { parentPort.postMessage({ i, sc, err: String(e?.stack ?? e) }); }
+    try { parentPort.postMessage({ i, sc, res: playPair(sc, P, Q, { strats: cfg.strats, fight11: cfg.fight11, rollFirst: cfg.rollFirst }) }); } catch (e) { parentPort.postMessage({ i, sc, err: String(e?.stack ?? e) }); }
   }
 } else if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
   const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
-  const cfg = { p: arg('p', 'v2'), q: arg('q', 'v1'), pairs: +arg('pairs', 40), matchups: arg('matchups', 'sw-cus').split(','), layouts: +arg('layouts', 0), seed: +arg('seed', 1), strats: arg('strats', '1') !== '0' };
+  const cfg = { p: arg('p', 'v2'), q: arg('q', 'v1'), pairs: +arg('pairs', 40), matchups: arg('matchups', 'sw-cus').split(','), layouts: +arg('layouts', 0), seed: +arg('seed', 1), strats: arg('strats', '1') !== '0', fight11: arg('fight11', '1') !== '0', rollFirst: arg('rollfirst', '1') !== '0' };
   const nW = Math.min(+arg('workers', cpus().length), cfg.pairs);
   const t0 = Date.now();
   for (const m of cfg.matchups) matchup(m);          // the odds tables, once, before the workers start

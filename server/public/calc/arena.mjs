@@ -20,7 +20,8 @@
 //    whatever its policy (opts.strats, default on): Fire Overwatch (15.08 / 15.09, 1 CP) at the end of the
 //    opponent's Movement phase - one unengaged unit snap-shoots a visible unit within 24" (hits on 6s: the pair
 //    table's snap-shooting share) - and Heroic Intervention, Leap to Defend (15.11, 1 CP) at the end of the
-//    opponent's Charge phase - one unengaged unit within 12" of a unit that made a charge move charges it (2D6);
+//    opponent's Charge phase - one unengaged unit within 12" of a unit that made a charge move charges it (2D6)
+//    and gains Fights First (the Fights First units alternate, the player whose turn it is first);
 //    each when it does enough (Overwatch: 0.3 wounds or more; Heroic Intervention: a charge of 27% or better that
 //    hurts), Heroic Intervention first in line for the CP when a charge of mine is likely;
 //  - not modelled: the other stratagems, reserves and transports (every unit starts on the table), pile-in and
@@ -207,7 +208,7 @@ export const baselinePolicy = {
  * opts: { seed, log (keep what happened in each turn), rounds }.
  * -> { vp: { A, B }, winner ('A' | 'B' | null), prim, sec, first, left: { A, B } (points still on the table), turns: [log] }
  */
-export function playGame(setup, policies, { seed = 1, log = false, rounds = RULES.rounds, strats = true } = {}) {
+export function playGame(setup, policies, { seed = 1, log = false, rounds = RULES.rounds, strats = true, rollFirst = true, fight11 = true } = {}) {
   const rnd = mulberry32(seed);
   const pieces = setup.geo?.pieces ?? [], objs = setup.objs, geo = setup.geo, pair = setup.pair;
   const st = { A: [], B: [] };
@@ -274,7 +275,7 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
 
   const playTurn = (X, r, lastTurn) => {
     const Y = other(X), sx = S[X], sy = S[Y];
-    const rec = { round: r, side: X, moves: [], shots: [], charges: [], fights: [], kills: [], lost: [], onObj: new Set(), vp: null, cards: [], strats: [] };
+    const rec = { round: r, side: X, moves: [], shots: [], charges: [], fights: [], kills: [], lost: [], onObj: new Set(), vp: null, cards: [], strats: [], consolidations: [] };
     const recY = { kills: [], onObj: new Set() };       // what Y destroys in X's turn (it fights back)
     // ---- Command phase: battle-shock (08.03), the cards, the Command-phase part of the primary
     // (08.02) both players gain 1 CP in every Command phase
@@ -402,20 +403,37 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       if (!f?.charge || f.advanced || f.fellBack || f.action) continue;
       const t = st[Y].find(q => q.key === f.charge.target);
       if (!t) continue;
-      const g = unitGap(u, t), need = Math.max(3, Math.ceil(g - 1e-9));
-      const roll = d6(rnd) + d6(rnd), ok = g <= 12 && roll >= need;
-      rec.charges.push({ unit: u.key, name: u.name, target: t.key, tname: t.name, need, roll, ok });
+      let g = unitGap(u, t), need = Math.max(3, Math.ceil(g - 1e-9)), tgt = t, alt = false;
+      const roll = d6(rnd) + d6(rnd);
+      let ok = g <= 12 && roll >= need;
+      // (11.04) the roll comes first, the targets after: a roll short of the unit planned for still charges another
+      // enemy unit within 12" and within the roll, the one it hurts most for what it is worth (none it cannot hurt)
+      if (!ok && rollFirst) {
+        let best = null;
+        for (const q of st[Y]) {
+          const gq = unitGap(u, q), nq = Math.max(3, Math.ceil(gq - 1e-9));
+          if (gq > 12 || roll < nq) continue;
+          const pr = pair?.[u.key]?.[q.key], mu = (pr?.fMu ?? 0) * Math.max(0, Math.min(1, u.left / Math.max(1, u.total)));
+          if (!(mu > 0)) continue;
+          const value = Math.min(1, mu / Math.max(0.5, q.w)) * Math.max(1, q.points ?? 1);
+          if (!best || value > best.value) best = { q, gq, nq, value };
+        }
+        if (best) { tgt = best.q; g = best.gq; need = best.nq; ok = true; alt = true; }
+      }
+      rec.charges.push({ unit: u.key, name: u.name, target: tgt.key, tname: tgt.name, need, roll, ok, ...(alt ? { planned: t.key } : {}) });
       if (!ok) continue;
+      if (alt) f.fightTarget = tgt.key;
       // into engagement range: towards the target until the nearest bases are about half an inch apart
-      const len = Math.hypot(t.x - u.x, t.y - u.y) || 1, step = Math.max(0, g - 0.5);
-      const sp = freeSpot(u, u.x + (t.x - u.x) / len * step, u.y + (t.y - u.y) / len * step, bases(u.key), { engage: true, reach: 3 });
-      if (sp && unitGap({ ...u, x: sp.x, y: sp.y }, t) <= ENGAGEMENT) { u.x = sp.x; u.y = sp.y; chargers.push(u); }
-      else { u.x += (t.x - u.x) / len * Math.max(0, g - 1.5); u.y += (t.y - u.y) / len * Math.max(0, g - 1.5); chargers.push(u); }
+      const len = Math.hypot(tgt.x - u.x, tgt.y - u.y) || 1, step = Math.max(0, g - 0.5);
+      const sp = freeSpot(u, u.x + (tgt.x - u.x) / len * step, u.y + (tgt.y - u.y) / len * step, bases(u.key), { engage: true, reach: 3 });
+      if (sp && unitGap({ ...u, x: sp.x, y: sp.y }, tgt) <= ENGAGEMENT) { u.x = sp.x; u.y = sp.y; chargers.push(u); }
+      else { u.x += (tgt.x - u.x) / len * Math.max(0, g - 1.5); u.y += (tgt.y - u.y) / len * Math.max(0, g - 1.5); chargers.push(u); }
     }
 
     // ---- (15.11) Heroic Intervention, Leap to Defend, at the end of my Charge phase: one unengaged unit of theirs within
     // 12" of a unit of mine that made a charge move charges it (2D6; a VEHICLE only if a CHARACTER / WALKER; not
-    // battle-shocked). It made a charge move, but not in its own turn: it does not fight first here, it fights in turn.
+    // battle-shocked). Like any charger, the intervening unit gains Fights First (the players alternate those, me first).
+    const heroes = [];
     if (strats && sy.cp >= 1 && chargers.length) {
       let top = null;
       for (const e of st[Y]) {
@@ -440,16 +458,48 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
           const others = st[X].flatMap(q => abs(q).map(m => ({ ...m, foe: true })));
           const sp = freeSpot(e, e.x + (u.x - e.x) / len * step, e.y + (u.y - e.y) / len * step, others, { engage: true, reach: 3 });
           if (sp && gapOf({ ...e, x: sp.x, y: sp.y }, u) <= ENGAGEMENT) { e.x = sp.x; e.y = sp.y; } else { e.x += (u.x - e.x) / len * Math.max(0, g - 1.5); e.y += (u.y - e.y) / len * Math.max(0, g - 1.5); }
+          heroes.push(e);
         }
       }
     }
 
     // ---- Fight phase (12): the chargers first (Fights First), then the players alternate
     const fought = new Set();
+    // (12.03) eligible to fight: engaged, engaged at the start of the step, or charged (my chargers, their intervening unit)
+    const eligible = new Set([...chargers, ...heroes].map(u => u.key));
+    for (const Z of [X, Y]) for (const u of st[Z]) if (engagedWith(u, st[other(Z)]).length) eligible.add(u.key);
+    const foeBases = (Z) => st[other(Z)].flatMap(q => abs(q).map(m => ({ ...m, foe: true })));
+    // move a unit up to `reach` towards q until engaged with it (a pile-in / consolidation); true when it ends engaged
+    const closeIn = (a, Z, q, reach) => {
+      const g = gapOf(a, q);
+      if (g <= ENGAGEMENT) return true;
+      if (g > reach + ENGAGEMENT) return false;
+      const len = Math.hypot(q.x - a.x, q.y - a.y) || 1, step = Math.min(reach, Math.max(0, g - 0.5));
+      const sp = freeSpot(a, a.x + (q.x - a.x) / len * step, a.y + (q.y - a.y) / len * step, foeBases(Z), { engage: true, reach: 2 });
+      if (!sp || gapOf({ ...a, x: sp.x, y: sp.y }, q) > ENGAGEMENT || Math.hypot(sp.x - a.x, sp.y - a.y) > reach + 0.75) return false;
+      a.x = sp.x; a.y = sp.y;
+      return true;
+    };
+    const overrunOf = (a, Z) => {
+      if (!fight11 || !eligible.has(a.key) || engagedWith(a, st[other(Z)]).length) return null;
+      let best = null;
+      for (const q of st[other(Z)]) {
+        if (gapOf(a, q) > 5) continue;
+        const pr = pair?.[a.key]?.[q.key], mu = (pr?.fMu ?? 0) * Math.max(0, Math.min(1, a.left / Math.max(1, a.total)));
+        if (!(mu > 0)) continue;
+        const value = Math.min(1, mu / Math.max(0.5, q.w)) * Math.max(1, q.points ?? 1) + 1e-3 * mu;
+        if (!best || value > best.value) best = { q, value };
+      }
+      return best?.q ?? null;
+    };
     const fightOne = (a, Z) => {
       const foes = st[other(Z)];
       fought.add(a.key);
       if (!st[Z].includes(a) || !a.melee) return;
+      // (12.05) an overrun fight: a unit selected to fight that is not engaged (its foe is gone) piles in up to 3"
+      // towards an enemy unit within 5" and fights it
+      let over = false;
+      if (!engagedWith(a, foes).length) { const q = overrunOf(a, Z); if (!q || !closeIn(a, Z, q, 3)) return; over = true; }
       // a unit of the player whose turn it is fights the unit its plan sent it at, when that one is in engagement range
       // (the plan weighed that fight); else, and for the other player's units, the fight that removes most points
       const want = Z === X ? flags.get(a.key)?.fightTarget : null;
@@ -464,23 +514,49 @@ export function playGame(setup, policies, { seed = 1, log = false, rounds = RULE
       if (!best) return;
       const dmg = sampleWounds(best.pr.fH, best.pr.fMu, best.pr.fSd, best.mu, rnd);
       hurt(best.t, dmg);
-      rec.fights.push({ unit: a.key, name: a.name, side: Z, target: best.t.key, tname: best.t.name, dmg, dead: best.t.w <= 0 });
+      rec.fights.push({ unit: a.key, name: a.name, side: Z, target: best.t.key, tname: best.t.name, dmg, dead: best.t.w <= 0, ...(over ? { overrun: true } : {}) });
       if (best.t.w <= 0) kill(Z, best.t, Z === X ? rec : recY);
     };
     // (the order a policy gives its fights - move.fight.order - is followed; without one: its chargers as they come, then by points)
     const rankOf = (u) => flags.get(u.key)?.fightRank ?? 99;
-    for (const u of [...chargers].sort((a, b) => rankOf(a) - rankOf(b))) fightOne(u, X);
+    // (12.03) Fights First units: the players alternate, the player whose turn it is first (my chargers; their intervening unit)
+    const ffX = [...chargers].sort((a, b) => rankOf(a) - rankOf(b)), ffY = [...heroes];
+    while (ffX.length || ffY.length) {
+      if (ffX.length) fightOne(ffX.shift(), X);
+      if (ffY.length) fightOne(ffY.shift(), Y);
+    }
     // (12.04) the remaining combats start with the player who could not pick a Fights First unit when none was left: the
     // other player once my chargers have fought, the player whose turn it is when nobody charged
-    const turnOrder = chargers.length ? [Y, X] : [X, Y];
+    const turnOrder = chargers.length || heroes.length ? [Y, X] : [X, Y];
     for (let guard = 0; guard < 80; guard++) {
       let any = false;
       for (const Z of turnOrder) {
-        const el = st[Z].filter(u => !fought.has(u.key) && u.melee && engagedWith(u, st[other(Z)]).length);
+        const el = st[Z].filter(u => !fought.has(u.key) && u.melee && (engagedWith(u, st[other(Z)]).length || overrunOf(u, Z)));
         if (!el.length) continue;
         fightOne(el.sort((a, b) => (Z === X ? rankOf(a) - rankOf(b) : 0) || (b.points ?? 0) - (a.points ?? 0))[0], Z); any = true;
       }
       if (!any) break;
+    }
+    // (12.06) consolidation, up to 3", for each unit that was eligible to fight (mine first): still engaged, it stays;
+    // else into engagement with an enemy unit within 3" (one that has not fought yet fights now); else into range of an
+    // objective within 3"
+    if (fight11) for (const Z of [X, Y]) for (const a of [...st[Z]]) {
+      if (!eligible.has(a.key) || !st[Z].includes(a) || engagedWith(a, st[other(Z)]).length) continue;
+      const near = st[other(Z)].map(q => ({ q, g: gapOf(a, q) })).filter(x => x.g <= 3 + ENGAGEMENT).sort((x, y) => x.g - y.g);
+      if (near.length) {
+        if (closeIn(a, Z, near[0].q, 3)) {
+          rec.consolidations.push({ unit: a.key, side: Z, into: near[0].q.key });
+          for (const q of engagedWith(a, st[other(Z)])) if (!fought.has(q.key)) fightOne(q, other(Z));
+        }
+        continue;
+      }
+      const o = objs.map(o => ({ o, g: objectiveGap(a, o, pieces) })).filter(x => x.g > 0 && x.g <= 3).sort((x, y) => x.g - y.g)[0]?.o;
+      if (!o) continue;
+      const len = Math.hypot(o.x - a.x, o.y - a.y) || 1;
+      for (const step of [3, 2, 1]) {
+        const sp = freeSpot(a, a.x + (o.x - a.x) / len * step, a.y + (o.y - a.y) / len * step, foeBases(Z), { reach: 1 });
+        if (sp && Math.hypot(sp.x - a.x, sp.y - a.y) <= 3.25 && objectiveGap({ ...a, x: sp.x, y: sp.y }, o, pieces) <= 0) { a.x = sp.x; a.y = sp.y; rec.consolidations.push({ unit: a.key, side: Z, onto: o.id }); break; }
+      }
     }
 
     // ---- the end of the turn: the primary mission and the cards
