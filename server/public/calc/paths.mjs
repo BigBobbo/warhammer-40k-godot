@@ -1,6 +1,9 @@
 // Moves around terrain. Core rules 13.06: every model moves through exposed and light terrain; through DENSE
-// terrain only INFANTRY, BEASTS, SWARM and MOBILE models do (and a unit that can FLY, 21.03). Any other model -
-// a VEHICLE, a MONSTER, bikes and cavalry - goes round a dense terrain feature more than 2" high.
+// terrain only INFANTRY, BEASTS, SWARM and MOBILE models do. Any other model - a VEHICLE, a MONSTER, bikes and
+// cavalry - goes round a dense terrain feature more than 2" high.
+// A unit that can FLY (21.03) crosses every category of terrain feature only by taking to the skies, declared
+// before the move: "Subtract 2" from the maximum distance" (not with Hover, 24.17). Here it is moved straight at its
+// full distance: the 2" are NOT taken off (not modelled; FLY_NOTE below is what the Board's help says of it).
 //
 // The turn cards measured a move as a straight line. For a unit that has to go round, this finds the shortest
 // way: a straight line where one is clear, else from corner to corner of the features in the way (a visibility
@@ -10,7 +13,13 @@
 const THROUGH = /^(INFANTRY|BEASTS?|SWARM|MOBILE|FLY)$/i;
 const extent = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
 
-/** Does this unit have to go round dense terrain? (keywords: the datasheet's; none known = it does not) */
+/**
+ * The Board's help on a unit that can FLY. 21.03: "the active player can declare that it will take to the skies. If
+ * it does, while resolving that move: Subtract 2" from the maximum distance. ... It can move horizontally and
+ * vertically through all categories of terrain feature." 24.17 Hover: "do not subtract 2" from the maximum distance".
+ */
+export const FLY_NOTE = 'A unit that can FLY is moved straight over dense terrain at its full move: unless it is Infantry, Beasts, Swarm or Mobile, it flies over a dense feature more than 2" high by taking to the skies, which takes 2" off that move (21.03; not with Hover, 24.17). The 2" are not taken off here: allow for them';
+/** Does this unit have to go round dense terrain? (keywords: the datasheet's; none known = it does not; a unit that can FLY: see FLY_NOTE) */
 export function goesRound(u) {
   const kw = u.keywords ?? [];
   return kw.length > 0 && !kw.some(k => THROUGH.test(String(k).trim()));
@@ -34,6 +43,16 @@ function segSegDist(ax, ay, bx, by, cx, cy, dx, dy) {
   };
   return Math.min(pt(ax, ay, cx, cy, dx, dy), pt(bx, by, cx, cy, dx, dy), pt(cx, cy, ax, ay, bx, by), pt(dx, dy, ax, ay, bx, by));
 }
+const BBOX = new WeakMap();
+function bbox(poly) {
+  let b = BBOX.get(poly);
+  if (!b) {
+    b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const q of poly) { if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1]; }
+    BBOX.set(poly, b);
+  }
+  return b;
+}
 function inPoly(px, py, poly) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -44,8 +63,12 @@ function inPoly(px, py, poly) {
 }
 /** Is the way from a to b clear of these features by `r` to either side? (a path that starts inside a feature may leave it) */
 export function clearWay(a, b, feats, r) {
+  const x0 = Math.min(a[0], b[0]) - r, x1 = Math.max(a[0], b[0]) + r, y0 = Math.min(a[1], b[1]) - r, y1 = Math.max(a[1], b[1]) + r;
   for (const p of feats) {
     const poly = p.poly;
+    // (a way that stays `r` clear of the feature's bounding box is clear of the feature)
+    const bb = bbox(poly);
+    if (x1 < bb[0] || x0 > bb[2] || y1 < bb[1] || y0 > bb[3]) continue;
     if (inPoly(a[0], a[1], poly)) continue;      // standing in it already: it can walk out
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
       if (segSegDist(a[0], a[1], b[0], b[1], poly[j][0], poly[j][1], poly[i][0], poly[i][1]) < r - 1e-6) return false;

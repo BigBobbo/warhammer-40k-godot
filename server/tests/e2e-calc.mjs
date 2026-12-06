@@ -31,7 +31,9 @@ const overDir = join(dbDir, 'override');
 // blocks that start from a page of their own are dealt out to the part with the least work so far, by `sec(weight)`
 // (weight: about the seconds the block takes; every part deals the same hand, so each block runs exactly once).
 const [SHARD, SHARDS] = (process.env.E2E_SHARD ?? '0/1').split('/').map(Number);
-const MAIN = SHARD === 0;
+// `E2E_ONLY=49,50` runs just those blocks (numbered as the "shard" line at the end prints them), without the main flow.
+const ONLY = (process.env.E2E_ONLY ?? '').split(',').map(Number).filter(Boolean);
+const MAIN = SHARD === 0 && !ONLY.length;
 const MAIN_WEIGHT = Number(process.env.E2E_MAIN_WEIGHT ?? 1300);
 const loads = Array.from({ length: SHARDS }, (_, k) => (k === 0 ? MAIN_WEIGHT : 0));
 const secTimes = [];
@@ -41,7 +43,7 @@ function sec(weight) {
   for (let i = 1; i < SHARDS; i++) if (loads[i] < loads[k]) k = i;
   loads[k] += weight;
   secNo++;
-  if (k !== SHARD) return false;
+  if (ONLY.length ? !ONLY.includes(secNo) : k !== SHARD) return false;
   secTimes.push({ no: secNo, t0: Date.now() });
   if (secTimes.length > 1) secTimes.at(-2).t1 ??= Date.now();
   return true;
@@ -52,6 +54,14 @@ const SHOTS = process.env.CALC_SHOTS ?? join(here, 'screenshots');
 mkdirSync(SHOTS, { recursive: true });
 
 let failures = 0;
+// Scroll a card into view. The cards of the live table are drawn again as their odds, forecasts and the Coach's plan come
+// in, so the element can be replaced while Playwright waits for it to hold still: look it up again and retry.
+async function intoView(loc) {
+  for (let i = 0; ; i++) {
+    try { await loc.scrollIntoViewIfNeeded({ timeout: 5000 }); return; }
+    catch (e) { if (i >= 5 || !/not attached|not stable|Timeout/i.test(String(e?.message ?? e))) throw e; await new Promise(r => setTimeout(r, 300)); }
+  }
+}
 function check(label, cond, detail = '') {
   if (cond) console.log(`  ok   ${label}`);
   else { failures++; console.error(`  FAIL ${label}${detail ? ' — ' + detail : ''}`); }
@@ -569,7 +579,7 @@ try {
   const bGh = bTk.find(t => t.tk.startsWith('A:')), bBoyz = bTk.find(t => t.tk.startsWith('B:'));
   check('two units placed in their own deployment zones', bTk.length === 2 && bGh.y < 30 && bBoyz.y > 30, JSON.stringify(bTk));
   // drag the Grey Hunters 12" towards the Orks
-  await page.locator('#board-host').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-host'));
   let p0 = await toScreen(bGh.x, bGh.y), p1 = await toScreen(bGh.x, bGh.y + 12);
   await page.mouse.move(p0.x, p0.y); await page.mouse.down();
   for (let i = 1; i <= 6; i++) await page.mouse.move(p0.x, p0.y + (p1.y - p0.y) * i / 6);
@@ -607,7 +617,7 @@ try {
     (gapIn > 12 ? /too far to charge/.test(odds.charge) : /charge lands/.test(odds.charge)) && /⚔/.test(odds.dock), JSON.stringify({ charge: odds.charge, dock: odds.dock, gapIn }));
   const setupsAfter = await page.evaluate(() => JSON.stringify([window.__calc.state.setups, window.__calc.state.side, window.__calc.state.phase, window.__calc.state.chain ?? null]));
   check('working out the odds leaves the Attack tab as it was', setupsAfter === setupsBefore);
-  await page.locator('#board-pair').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-pair'));
   await page.screenshot({ path: join(SHOTS, 'calc_19b_board_odds.png') });
   await page.screenshot({ path: join(SHOTS, 'calc_19_board.png') });
   await page.tap('button[data-action="board-attack"][data-phase="shooting"]');
@@ -619,7 +629,7 @@ try {
   await page.tap('button[data-action="view"][data-value="board"]');
   await page.waitForSelector('#board-svg');
   await page.tap('button[data-action="board-step-add"]');
-  await page.locator('#board-host').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-host'));
   p0 = await toScreen(bGh2.x, bGh2.y); p1 = await toScreen(bGh2.x + 6, bGh2.y);
   await page.mouse.move(p0.x, p0.y); await page.mouse.down();
   for (let i = 1; i <= 4; i++) await page.mouse.move(p0.x + (p1.x - p0.x) * i / 4, p0.y);
@@ -629,7 +639,7 @@ try {
   const d0 = (await tokens()).find(t => t.tk === bGh.tk);
   check('Turn 1 is its own step (Deploy keeps the old position)', Math.abs(t1.x - bGh2.x - 6) < 0.5 && Math.abs(d0.x - bGh2.x) < 0.01, JSON.stringify({ t1, d0 }));
   // rotate the Grey Hunters 90° (two 45° taps): rows of 5 become a column; then a 10-wide line
-  await page.locator('#board-host').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-host'));
   p0 = await toScreen(bGh2.x, bGh2.y);
   await page.mouse.click(p0.x, p0.y);
   await page.tap('button[data-action="board-rotate"][data-deg="45"]');
@@ -654,7 +664,7 @@ try {
 
   // ruler: 20" straight down
   await page.tap('button[data-action="board-mode"][data-value="ruler"]');
-  await page.locator('#board-host').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-host'));
   p0 = await toScreen(4, 20); p1 = await toScreen(4, 40);
   await page.mouse.move(p0.x, p0.y); await page.mouse.down();
   for (let i = 1; i <= 5; i++) await page.mouse.move(p0.x, p0.y + (p1.y - p0.y) * i / 5);
@@ -747,7 +757,7 @@ try {
   const ph2 = await samplePhoto();
   check('Turn x4 returns to the original photo', ph2.magenta && Math.hypot(ph2.magenta.x - 30, ph2.magenta.y - 45) <= 0.25, JSON.stringify(ph2.magenta));
   // trace: drag the Grey Hunters onto the magenta model; facing survives the drag; nudge moves 0.5"
-  await page.locator('#board-host').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-host'));
   let ghPos = (await tokens()).find(t => t.tk === bGh.tk);
   if ((await page.evaluate(() => window.__calc.board().sel)) !== bGh.tk) { const q = await toScreen(ghPos.x, ghPos.y); await page.mouse.click(q.x, q.y); }
   await page.tap('button[data-action="board-rotate"][data-deg="45"]');
@@ -763,7 +773,7 @@ try {
   const nud = (await tokens()).find(t => t.tk === bGh.tk);
   check('nudge → moves the unit 0.5" and shows its position', Math.abs(nud.x - ghPos.x - 0.5) < 1e-6 && /from left/.test(await page.textContent('#board-pos')), JSON.stringify({ ghPos, nud }));
   await page.tap('button[data-action="board-nudge"][data-dx="-0.5"]');
-  await page.locator('#board-host').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-host'));
   await page.screenshot({ path: join(SHOTS, 'calc_23_board_photo.png') });
   await page.reload();
   await page.waitForSelector('#board-svg');
@@ -810,7 +820,7 @@ try {
   await pairUp();
   sightEl = page.locator('#board-sight');
   check('…and Clear in the open, no cover', await sightEl.getAttribute('data-verdict') === 'clear' && /Benefit of cover: no/.test(await sightEl.textContent()), await sightEl.textContent());
-  await page.locator('#board-panel').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-panel'));
   await page.screenshot({ path: join(SHOTS, 'calc_24_board_sight.png') });
   // danger zones from the Orks + who threatens the Grey Hunters
   await page.tap('button[data-action="board-danger"][data-value="B"]');
@@ -904,7 +914,7 @@ try {
   check('first visit: every section of the selected unit is folded (Show around, Position, Models left, the matchup, Threatened next turn by)',
     f0.all.length >= 5 && f0.all.every(x => x.endsWith(':shut')) && ['rings', 'pos', 'pair', 'threats'].every(k => f0.all.includes(`${k}:shut`)) && !f0.vis, JSON.stringify(f0));
   check('…the folded threats still say how many can reach it', /Threatened next turn by · \d+ units?/.test(f0.sum), f0.sum);
-  await page.locator('#board-panel').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-panel'));
   await page.screenshot({ path: join(SHOTS, 'calc_24a_board_all_folded.png') });
   await page.tap('#board-threats-fold > summary');
   await page.tap('#board-rings-fold > summary');
@@ -912,7 +922,7 @@ try {
   const f1 = await fold();
   const kept = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{}'), FOLDS_KEY);
   check('…▾ opens a section; it stays open through a re-draw and is remembered for next time, the others stay shut', f1.thr && f1.vis && f1.rings && !f1.pair && kept.threats === true && kept.rings === true, JSON.stringify({ f1, kept }));
-  await page.locator('#board-threats-fold').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-threats-fold'));
   await page.screenshot({ path: join(SHOTS, 'calc_24b_board_folds.png') });
   await page.tap('#board-rings-fold > summary');
   await redraw();
@@ -930,7 +940,7 @@ try {
   await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
   const odds2 = await page.evaluate(() => { const g = (id) => { const el = document.getElementById(`board-odds-${id}`); return el ? { kills: Number(el.dataset.kills), wipe: Number(el.dataset.wipe), text: el.textContent } : null; }; return { shoot: g('shoot'), chain: g('chain'), charge: document.getElementById('board-odds-charge')?.textContent ?? '' }; });
   check('board odds in plain sight: shooting kills, and the chain row adds the charge', odds2.shoot?.kills > 0 && odds2.chain?.kills >= odds2.shoot.kills * 0.8 && /charge lands|too far/.test(odds2.charge), JSON.stringify(odds2));
-  await page.locator('#board-pair').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-pair'));
   await page.screenshot({ path: join(SHOTS, 'calc_25b_board_odds_clear.png') });
   // weapons: each shooting weapon counts the models that see the target within its own range; − / + per weapon
   await page.tap('#board-pair button[data-action="board-weapons"]');
@@ -982,7 +992,7 @@ try {
     await page.tap(`${fightPh} button[data-key="${dk}"]`);
     await page.waitForSelector('#board-odds[data-state="done"]', { timeout: 60000 });
   }
-  await page.locator('#board-rules').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-rules'));
   await page.screenshot({ path: join(SHOTS, 'calc_25e_board_rules.png') });
   await page.tap(`${fightPh} button[data-action="board-rules-phase"]`);
   // Shooting details -> the Attack tab fires the same count, and its 12" weapons say no model reaches
@@ -1162,9 +1172,9 @@ try {
   const basis = await page.textContent('#fc-basis');
   check('"What this forecast is built from" names rules, your input, the calculator, real games and assumptions',
     ['Rules', 'Your input', 'Calculator', 'Real games', 'Assumption'].every(k => basis.includes(k)) && /94,739 real 11th edition/.test(basis) && /18,790 recorded 10th edition games/.test(basis), basis.slice(0, 200));
-  await page.locator('#fc-basis').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#fc-basis'));
   await page.screenshot({ path: join(SHOTS, 'calc_37_forecast_basis.png') });
-  await page.locator('#fc-win').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#fc-win'));
   // plan: give A the centre from round 2 -> A scores more primary than B by a wider gap
   const winBefore = mi.result.pWinA;
   const gapBefore = mi.result.A.primMean - mi.result.B.primMean;
@@ -1235,7 +1245,7 @@ try {
     const det = await page.textContent('#mission-cards tr.card-detail');
     check('card details quote the real-game numbers and their source', /Area Denial card was scored 62% \/ 64% \/ 60% \/ 60% \/ 65%/.test(det) && /18,790 recorded 10th edition games/.test(det), det.slice(0, 300));
     await page.waitForFunction(() => !window.__calc.mission().busy, null, { timeout: 60000 });
-    await page.locator('#mission-cards tr.card-detail').scrollIntoViewIfNeeded();
+    await intoView(page.locator('#mission-cards tr.card-detail'));
     await page.screenshot({ path: join(SHOTS, 'calc_38_card_real_rate.png') });
   }
   // your own estimate of a card's VP if drawn (max shown), and the Assumptions buttons work
@@ -1246,12 +1256,12 @@ try {
   await page.waitForFunction(() => { const m = window.__calc.mission(); return !m.busy && m.result && Math.abs((m.result[m.me].cards.assassination?.perDraw ?? 0) - 3) < 0.35; }, null, { timeout: 60000 });
   check('picking 3 in the VP-if-drawn cell sets your estimate and the forecast uses it', (await page.inputValue(estPick)) === '3'
     && /Your estimate/.test(await page.textContent('#mission-cards tr.card-row[data-card="assassination"]')));
-  await page.locator(estPick).scrollIntoViewIfNeeded();
+  await intoView(page.locator(estPick));
   await page.screenshot({ path: join(SHOTS, 'calc_34_card_estimate_pick.png') });
   // (the app re-draws itself when the screen crosses the two-pane width)
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.waitForTimeout(400);
-  await page.locator(estPick).scrollIntoViewIfNeeded();
+  await intoView(page.locator(estPick));
   check('wide screen: the Cards view is two panes (sheet left; Fixed or Tactical, keep-ready and hit list right)', await page.evaluate(() => {
     const a = document.querySelector('.mlay.cards .a-sheet').getBoundingClientRect(), b = document.querySelector('.mlay.cards .a-mode').getBoundingClientRect(), c = document.querySelector('.mlay.cards .a-side').getBoundingClientRect();
     return b.left > a.right - 2 && Math.abs(a.top - b.top) < 40 && a.width > 400 && b.width > 400 && c.top >= b.bottom - 2 && Math.abs(c.left - b.left) < 2;
@@ -1340,7 +1350,7 @@ try {
     const advA = await page.textContent('#hand-B [data-advice="assassination"]'), advB = await page.textContent('#hand-B [data-advice="bring-it-down"]');
     check('Assassination in hand with every enemy CHARACTER destroyed: it scores 5 VP (not "discard")', /Every enemy CHARACTER is destroyed: it scores 5 VP/.test(advA), advA);
     check('Bring It Down in hand with no W10+ model left: discard it (draw a new card when drawn, 1CP later)', /No targets left: when you draw it you can discard it and draw a new card\. Later, discard it at the end of your turn for 1CP/.test(advB), advB);
-    await page.locator('#hand-B').scrollIntoViewIfNeeded();
+    await intoView(page.locator('#hand-B'));
     await page.screenshot({ path: join(SHOTS, 'calc_49_cards_in_hand.png') });
     // put it back: A's units alive, B's two cards out of the hand and back in the deck
     for (let i = 0; i < nA; i++) await page.locator('details[data-details="mission-dead-A"] button[data-action="mission-dead"]').nth(i).tap();
@@ -1364,7 +1374,7 @@ try {
     await page.tap('button[data-action="mission-first"][data-value="roll"]');
     await toScore(page);
   }
-  await page.locator('[data-player="A"]').scrollIntoViewIfNeeded();
+  await intoView(page.locator('[data-player="A"]'));
   await page.screenshot({ path: join(SHOTS, 'calc_29_mission_tracker.png') });
 
   // --- board plans drive the forecast: copy a plan, put the Grey Hunters in B's deployment zone
@@ -1402,7 +1412,7 @@ try {
   await page.tap(`button[data-action="board-step"][data-i="${await page.evaluate(() => window.__calc.board().plan.cur)}"]`);
   const ctl = await page.evaluate((id) => { const g = document.querySelector(`#obj-control [data-obj="${id}"]`); return g && { control: g.dataset.control, oca: +g.dataset.oca, ocb: +g.dataset.ocb }; }, centreObj.id);
   check('board: the centre objective shows A in control with the Grey Hunters\' OC', ctl?.control === 'A' && ctl.oca >= 10, JSON.stringify(ctl));
-  await page.locator('#board-host').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#board-host'));
   await page.screenshot({ path: join(SHOTS, 'calc_34_board_objective_control.png') });
   await page.evaluate(([gh, keep]) => { const p = window.__calc.board().plan; Object.assign(p.steps[p.cur].tokens[gh], keep); }, [bGh.tk, centreObj.keep]);
   await page.tap('button[data-action="view"][data-value="setup"]');
@@ -1426,9 +1436,9 @@ try {
   console.log('  Grey Hunters in their zone: wounds the Orks can remove each round', JSON.stringify(ghThreat.map(v => +v.toFixed(1))), 'BEL', JSON.stringify(bel));
   check('board plan: the forecast knows what each unit threatens from its planned position (step 0 = deployment)', !!mi.board.rounds[0] && !!mi.board.threats[1]?.A && !!mi.board.threats[1]?.B && ghThreat.some(v => v > 0), JSON.stringify(ghThreat));
   check('Behind Enemy Lines scores from the plan (while the unit survives there)', bel && bel.perDraw > 0, JSON.stringify(bel));
-  await page.locator('#mission-board-note').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#mission-board-note'));
   await page.screenshot({ path: join(SHOTS, 'calc_31_mission_board_plan.png') });
-  await page.locator('#fc-compare').scrollIntoViewIfNeeded();
+  await intoView(page.locator('#fc-compare'));
   await page.screenshot({ path: join(SHOTS, 'calc_32_mission_plans_compared.png') });
   await page.tap('button[data-action="mission-source"][data-value="grid"]');
   await toScore(page);
@@ -1488,7 +1498,7 @@ try {
     await page.waitForSelector('#backup-code-out b');
     const code = (await page.textContent('#backup-code-out b')).trim();
     check('"Send to another device" gives a 6-character code', BK.CODE_RE.test(code), code);
-    await page.locator('#backup-code-out').scrollIntoViewIfNeeded();
+    await intoView(page.locator('#backup-code-out'));
     await page.screenshot({ path: join(SHOTS, 'calc_43_backup_send.png') });
     // the tablet: nothing on it; type the code, confirm, and the lists and plans are there
     const tctx = await browser.newContext({ ...devices['Galaxy Tab S4 landscape'] });
@@ -1548,7 +1558,7 @@ try {
     await page.tap('#event-rounds [data-round="2"] button[data-action="event-layout"][data-value="2"]');
     await page.selectOption('#event-rounds [data-round="2"] select[data-input="event-opp"]', String(cust.id));
     check('the round row says what the round will be', /You: Battlefield Dominance · they: Battlefield Dominance · Dawn of War/.test(await page.textContent('#event-rounds [data-round="2"]')));
-    await page.locator('#event-rounds').scrollIntoViewIfNeeded();
+    await intoView(page.locator('#event-rounds'));
     await page.screenshot({ path: join(SHOTS, 'calc_45_event.png') });
     await page.tap('#event-rounds [data-round="2"] button[data-action="event-start"]');
     await page.waitForSelector('#brief');
@@ -1560,7 +1570,7 @@ try {
     const brief = await page.evaluate(() => ({ threats: [...document.querySelectorAll('#brief-threats tbody tr')].map(r => r.textContent.replace(/\s+/g, ' ').trim()), answers: document.querySelectorAll('#brief-answers tbody tr').length, text: document.getElementById('brief-host').textContent }));
     check('brief: their biggest threats (with reach), my best answers, dead cards, the forecast headline',
       brief.threats.length >= 2 && /Caladius|Contemptor|Shield-Captain/.test(brief.threats[0]) && /M\d+"/.test(brief.threats[0]) && brief.answers >= 3 && /Dead for (you|them)|No dead cards/.test(brief.text) && /you win/.test(brief.text), JSON.stringify(brief.threats));
-    await page.locator('#brief').scrollIntoViewIfNeeded();
+    await intoView(page.locator('#brief'));
     await page.screenshot({ path: join(SHOTS, 'calc_46_matchup_brief.png'), fullPage: true });
     // plan my deployment for this layout, then meet another opponent on the same layout: it is offered again
     await page.tap('button[data-action="view"][data-value="board"]');
@@ -1660,7 +1670,7 @@ try {
     const rows = await tp2.$$eval('#play-sheet tbody tr', trs => trs.map(r => [...r.children].map(c => c.textContent.trim())));
     check('score sheet: round 1 = A 5 secondary, B 5 primary; round 2 = A 12 primary; totals', rows[0].join() === '1,–,5,5,–' && rows[1].join() === '2,12,–,–,–' && rows[5].join() === 'Total,12,5,5,–' && /A 27 – B 15/.test(await tp2.textContent('#play-sheet summary')), JSON.stringify(rows));
     check('the score sheet is drawn in its own card (not over the page)', await tp2.evaluate(() => { const t = document.querySelector('#play-sheet table').getBoundingClientRect(), c = document.querySelector('#play-sheet').getBoundingClientRect(); return t.top >= c.top && t.bottom <= c.bottom + 1 && getComputedStyle(document.querySelector('#play-sheet table')).position === 'static'; }));
-    await tp2.locator('#play-sheet').scrollIntoViewIfNeeded();
+    await intoView(tp2.locator('#play-sheet'));
     await tp2.screenshot({ path: join(SHOTS, 'calc_54_score_sheet.png') });
     await tp2.locator('details[data-details="mission-checklist"] summary').tap();
     check('turn checklist: the steps in rules order and both primary missions', /Draw 2 secondary cards \(2 of 2 entered\)/.test(await tp2.textContent('#play-checklist')) && /Both players gain 1CP/.test(await tp2.textContent('#play-checklist'))
@@ -1676,7 +1686,7 @@ try {
     for (let i = 0; i < 22; i++) await tp2.tap('button[data-action="mission-clock"][data-do="minus"]');
     await tp2.waitForFunction(() => /behind/.test(document.querySelector('#clock-pace').textContent), null, { timeout: 5000 });
     check('with 1:10 left in battle round 2 the clock says how far behind the game is', /^1:09:\d\d$/.test((await tp2.textContent('#clock-round')).trim()) && /[56] min behind: battle round 2 should be done with 1:15 left/.test(await tp2.textContent('#clock-pace')), `${await tp2.textContent('#clock-round')} | ${await tp2.textContent('#clock-pace')}`);
-    await tp2.locator('#play-clock').scrollIntoViewIfNeeded();
+    await intoView(tp2.locator('#play-clock'));
     await tp2.screenshot({ path: join(SHOTS, 'calc_52_clock_behind.png') });
     // it is kept as an end time: a reload does not stop or reset it
     await tp2.reload();
@@ -1694,7 +1704,7 @@ try {
     await tp2.tap('#play-turn-done');
     await tp2.waitForFunction(() => document.querySelector('#clock-B').textContent.trim() !== '1:25:00', null, { timeout: 5000 });
     check('"Turn done" passes the clock to the next player', (await tp2.evaluate(() => window.__calc.mission().clock.running)) === 'B' && (await tp2.getAttribute('button[data-action="mission-clock"][data-do="run"][data-side="B"]', 'aria-pressed')) === 'true');
-    await tp2.locator('#play-clock').scrollIntoViewIfNeeded();
+    await intoView(tp2.locator('#play-clock'));
     await tp2.screenshot({ path: join(SHOTS, 'calc_53_chess_clock.png') });
     await tp2.tap('button[data-action="mission-clock"][data-do="chess-pause"]');
 
@@ -1740,6 +1750,8 @@ try {
     st = await gs();
     check('the battle ends after the second turn of round 5: final score, no more turns', st.over && st.round === 5 && await tp2.isDisabled('#play-turn-done') && /Battle over/.test(await tp2.textContent('#play-turn-done')) && /Final 27 – 20 VP/.test((await tp2.textContent('#score-mini')).replace(/\s+/g, ' ')) && /Battle over\. Final score: A 27 – B 20/.test(await tp2.textContent('#play-turn')), JSON.stringify(st));
     await idle();
+    // (the last forecast may still be on its way when the battle ends: wait for the one made after it, up to 30 s)
+    await tp2.waitForFunction(() => { const m = window.__calc.mission(); return !m.busy && m.result?.pWinA === 1; }, null, { timeout: 30000 }).catch(() => {});
     const fin = await tp2.evaluate(() => { const r = window.__calc.mission().result; return { a: r.A.mean, b: r.B.mean, w: r.pWinA }; });
     check('after the battle the forecast is the final score', fin.a === 27 && fin.b === 20 && fin.w === 1, JSON.stringify(fin));
     await tp2.tap('#play-reset');
@@ -1787,17 +1799,17 @@ try {
     await dp.fill('textarea[data-side="B"]', ORK_LIST);
     await dp.tap('button[data-action="parse"][data-side="B"]');
     const txt = async (q) => (await dp.textContent(q)).replace(/\s+/g, ' ').trim();
-    check('Armies: each army says which rules data it uses and its date', /Rules data: Codex: Space Marines \(Wahapedia\), 21 Oct 2026 — all 12 datasheets\./.test(await txt('#data-A')) && /Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026 — all 6 datasheets\./.test(await txt('#data-B')), `${await txt('#data-A')} | ${await txt('#data-B')}`);
+    check('Armies: each army says which rules data it uses and its date', /Rules data: Codex: Space Marines \(Wahapedia\), 21 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\) — all 12 datasheets\./.test(await txt('#data-A')) && /Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\) — all 6 datasheets\./.test(await txt('#data-B')), `${await txt('#data-A')} | ${await txt('#data-B')}`);
     check('Armies: a real list from the official app costs what the data says, datasheet by datasheet', /✓ Points: all 12 datasheets cost what the rules data says\./.test(await txt('#points-A')), await txt('#points-A'));
     check('Armies: other points in the list than in the data are named with both numbers', /3 of 6 datasheets cost something else in your list than in the rules data — Warboss 70 \(data 100\), Meganobz 100 \(data 105 or 145\), Flash Gitz 80 \(data 110 or 150\)\./.test(await txt('#points-B')), await txt('#points-B'));
-    check('Armies: the footer names the dataset, the refresh and the newest date', /rules data: 40kdc 1\.4\.5 with codex datasheets and the points and weapon profiles of 1\.5\.1, newest 21 Oct 2026/.test(await txt('#data-footer')), await txt('#data-footer'));
+    check('Armies: the footer names the dataset, the refresh and the newest date', /rules data: 40kdc 1\.4\.5 with codex datasheets and the points and weapon profiles of 1\.5\.1, newest 21 Oct 2026/.test(await txt('#data-footer')) && /stat lines, abilities, weapon profiles, detachment rules and stratagems as printed: Wahapedia export of \d+ \w+ 2026, for 9\d\d datasheets/.test(await txt('#data-printed')), await txt('#data-footer'));
     check('Armies: the dataset credit and its link are shown (licence of the data)', /Powered by 40kdc-data/.test(await txt('#data-credit')) && (await dp.getAttribute('#data-credit a', 'href')) === 'https://40kdc.alpacasoft.dev');
-    await dp.locator('#data-B').scrollIntoViewIfNeeded();
+    await intoView(dp.locator('#data-B'));
     await dp.screenshot({ path: join(SHOTS, 'calc_57_rules_data.png') });
     await dp.tap('button[data-action="view"][data-value="intel"]');
     await dp.tap('button[data-action="intel-side"][data-value="B"]');
     const stamps = await dp.$$eval('.intel-unit [data-stamp]', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
-    check('Intel: every unit shows the date of its datasheet; the ones with other points are flagged', stamps.length === 5 && stamps.every(t => /^Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026\./.test(t)) && stamps.filter(t => /pts in your list/.test(t)).length === 3
+    check('Intel: every unit shows the date of its datasheet; the ones with other points are flagged', stamps.length === 5 && stamps.every(t => /^Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\)\./.test(t)) && stamps.filter(t => /pts in your list/.test(t)).length === 3
       && stamps.some(t => /Warboss: 70 pts in your list, 100 in the data — check this datasheet/.test(t)), JSON.stringify(stamps));
     {
       // a faction without a codex import here: its points and weapon profiles are those of the newer
@@ -1806,14 +1818,14 @@ try {
       const TYR = (pts) => `Hive (500 points)\n\nTyranids\nInvasion Fleet\nIncursion (1000 points)\n\nHive Tyrant (195 points)\n\nTermagants (${pts} points)\n  • 10x Termagant\n`;
       await dp.fill('textarea[data-side="B"]', TYR(55));
       await dp.tap('button[data-action="parse"][data-side="B"]');
-      check('a faction without a codex import shows the newer release for points and weapons, and that its abilities are older',
-        /Rules data: 40kdc 1\.5\.1 points and weapon profiles, 14 Oct 2026 \(abilities: 40kdc 1\.4\.5, 20 Jun 2026\)/.test(await txt('#data-B')) && /✓ Points: all 2 datasheets cost what the rules data says/.test(await txt('#points-B')), await txt('#data-B'));
+      check('a faction without a codex import shows the newer release for its points, and that its stat lines, abilities and weapons are the printed ones',
+        /Rules data: 40kdc 1\.5\.1 points, 14 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\)/.test(await txt('#data-B')) && /✓ Points: all 2 datasheets cost what the rules data says/.test(await txt('#points-B')), await txt('#data-B'));
       await dp.fill('textarea[data-side="B"]', TYR(60));
       await dp.tap('button[data-action="parse"][data-side="B"]');
       check('the points check uses the refreshed points (Termagants: 55 for ten, 60 before the refresh)', /Termagants 60 \(data 55\)/.test(await txt('#points-B')), await txt('#points-B'));
       const refresh = await dp.evaluate(async () => { const A = await import('/calc/adapter.mjs'); return A.ERRATA_RESULT; });
       check('the refresh was applied in the browser: every entry, none skipped', refresh.from === '1.5.1' && refresh.points > 150 && refresh.weapons > 90 && refresh.skipped.length === 0, JSON.stringify({ ...refresh, skipped: refresh.skipped.length }));
-      await dp.locator('#data-B').scrollIntoViewIfNeeded();
+      await intoView(dp.locator('#data-B'));
       await dp.screenshot({ path: join(SHOTS, 'calc_59_rules_data_refresh.png') });
       await dp.fill('textarea[data-side="B"]', ORK_LIST);
       await dp.tap('button[data-action="parse"][data-side="B"]');
@@ -1885,7 +1897,7 @@ try {
   await lp.waitForSelector('#board-svg');
   const fitL = await lp.evaluate(() => ({ h: document.getElementById('board-svg').getBoundingClientRect().height, vh: innerHeight }));
   check('landscape tablet: the whole board fits on screen', fitL.h <= fitL.vh, JSON.stringify(fitL));
-  await lp.locator('#board-host').scrollIntoViewIfNeeded();
+  await intoView(lp.locator('#board-host'));
   await lp.screenshot({ path: join(SHOTS, 'calc_21_board_tablet_landscape.png') });
   {
     // --- three columns on a landscape tablet (1.127.0): my army | the map | the opponent, no pinned dock
@@ -1984,7 +1996,7 @@ try {
     await bp.locator('#board-panel button[data-action="board-formation"]', { hasText: 'Line' }).tap();
     await bp.waitForSelector('#board-coherency');
     check('ten models in one line: "Not in coherency" with the distance', /Not in coherency: two models are \d+\.\d" apart \(every model must be within 9" of every other\)/.test(await bp.textContent('#board-coherency')), await bp.textContent('#board-coherency'));
-    await bp.locator('#board-panel').scrollIntoViewIfNeeded();
+    await intoView(bp.locator('#board-panel'));
     await bp.screenshot({ path: join(SHOTS, 'calc_64_board_coherency.png') });
     await bp.locator('#board-panel button[data-action="board-formation"][data-value="5"]').tap();
     check('back to rows of five: in coherency again', (await bp.locator('#board-coherency').count()) === 0);
@@ -2028,7 +2040,7 @@ try {
     await bp.waitForSelector('#board-threats', { state: 'attached' });
     const thr = await bp.evaluate(() => { const el = document.getElementById('board-threats'); return { hide: el.dataset.hide, text: el.textContent.replace(/\s+/g, ' ').trim() }; });
     check(`Hidden${hide.light ? ' in LIGHT terrain' : ''}: the board says the unit can be Hidden here and that the Flash Gitz cannot shoot it while it is`, thr.hide === '1' && /Can be Hidden here/.test(thr.text) && /only models within 15" can see it \(13\.09\)/.test(thr.text) && (/not while Hidden/.test(thr.text) || !/Flash Gitz/.test(thr.text)), JSON.stringify(thr));
-    await bp.locator('#board-panel').scrollIntoViewIfNeeded();
+    await intoView(bp.locator('#board-panel'));
     await bp.screenshot({ path: join(SHOTS, 'calc_65_board_hidden.png') });
     // Stormlance "+2" M" for Mounted units reaches the board
     await bp.locator('button[data-action="board-place"][data-side="A"]', { hasText: 'Thunderwolf Cavalry' }).first().tap();
@@ -2063,7 +2075,7 @@ try {
     const warns = await bp.$$eval('#board-warnings li', els => els.map(e => ({ unit: e.dataset.unit, text: e.textContent.replace(/\s+/g, ' ').trim() })));
     check('the Scouts (no Deep Strike) are warned: reserves are set up wholly within 6" of a battlefield edge (20.04)', warns.some(w => /Scout Squad \(2\)/.test(w.unit) && /more than 6" from a battlefield edge/.test(w.text)), JSON.stringify(warns));
     check('the Terminators (every model has Deep Strike) are not warned in the same place (24.09)', !warns.some(w => /Logan/.test(w.unit)), JSON.stringify(warns));
-    await bp.locator('#board-warnings').scrollIntoViewIfNeeded();
+    await intoView(bp.locator('#board-warnings'));
     await bp.screenshot({ path: join(SHOTS, 'calc_66_board_reserves.png') });
     await bctx.close();
   }
@@ -2139,7 +2151,7 @@ try {
     await strats(c2).filter({ hasText: 'COMMAND RE-ROLL' }).first().tap(); await done();
     const first = await onNames(sp.locator('[data-attacker]').first()), second = await onNames(sp.locator('[data-attacker]').last());
     check('Command Re-roll on the second unit takes it from the first (the same stratagem once in a phase)', first.length === 0 && second.length === 1 && /COMMAND RE-ROLL/.test(second[0]), JSON.stringify({ first, second }));
-    await sp.locator('[data-attacker]').last().locator('[data-strat-note]').scrollIntoViewIfNeeded();
+    await intoView(sp.locator('[data-attacker]').last().locator('[data-strat-note]'));
     await sp.screenshot({ path: join(SHOTS, 'calc_68_stratagem_limit.png') });
     // the defender can re-roll one save with Command Re-roll (15.02)
     const dStrat = sp.locator('button[data-action="rule"]', { hasText: 'Re-roll one save' });
@@ -2190,7 +2202,7 @@ try {
     check('the result says how often the target is left at or below half strength, and how often it then fails its battle-shock test', !!m && Math.abs(Number(m[1]) / 100 - (res.half - res.wipe)) < 0.011 && ['6', '7'].includes(m[2]), JSON.stringify({ shock, res }));
     // 21 models (20 Boyz + the Warboss): half strength is 10 or fewer left = 11 or more destroyed
     check('half strength counts the attached Warboss: 11 of 21 models destroyed', res.half > 0 && res.half < 1, JSON.stringify(res));
-    await xp.locator('.sheet #shock-target').scrollIntoViewIfNeeded();
+    await intoView(xp.locator('.sheet #shock-target'));
     await xp.screenshot({ path: join(SHOTS, 'calc_69_battle_shock.png') });
     await xp.tap('.sheet button[data-action="close-sheet"]');
     // the turn chain with the enemy's part: the Meganobz fight back
@@ -2207,7 +2219,7 @@ try {
     check('the chain reports what the charge costs the charging unit: the Meganobz fight back', /Thunderwolf Cavalry/.test(c1.charger) && c1.own && c1.own.totalModels === 6 && c1.own.meanBack > 0.05 && Math.abs(c1.own.meanLost - c1.own.meanBack) < 1e-9, JSON.stringify(c1));
     check('"What it costs Thunderwolf Cavalry": models lost and the chance the unit is destroyed', /What it costs Thunderwolf Cavalry/.test(await txt('#chain-own')) && (await txt('#chain-own-lost')) === c1.own.meanLost.toFixed(1) && /avg models lost of 6/.test(await txt('#chain-own')), await txt('#chain-own'));
     check('points traded are shown', /Points: you destroy \d+ and lose \d+ on average/.test(await txt('#chain-trade')), await txt('#chain-own'));
-    await xp.locator('#chain-own').scrollIntoViewIfNeeded();
+    await intoView(xp.locator('#chain-own'));
     await xp.screenshot({ path: join(SHOTS, 'calc_70_chain_exchange.png') });
     // without the fight back nothing is lost; with Overwatch the unit loses models before it charges
     await xp.tap('button[data-action="chain-back"]'); await chainReady();
@@ -2361,7 +2373,7 @@ try {
     // the matchup brief: what their list has that you plan around
     const trick = await txt('#brief-tricks');
     check('brief: "Plan around" names the Ork unit with a Torrent weapon and its range', /Torrent in overwatch Meganobz \(.* 6"\)/.test(trick) && /hit automatically \(24\.37\)/.test(trick) && (await pp.locator('#brief-tricks [data-trick]').count()) === 1 && /Plan around \(1\)/.test(await txt('details[data-details="brief-tricks"] > summary')), trick);
-    await pp.locator('#brief-tricks').scrollIntoViewIfNeeded();
+    await intoView(pp.locator('#brief-tricks'));
     await pp.screenshot({ path: join(SHOTS, 'calc_74_brief_tricks.png') });
     check('Intel opens on the enemy datasheets, with its army rule', /B · Orks/.test(await txt('.seg button.on[data-action="intel-side"]')) && /Army rule: Waaagh!/.test(await txt('#intel-army-rule > summary')), await txt('#intel-army-rule > summary'));
     await pp.tap('button[data-action="intel-mode"][data-value="phase"]');
@@ -2369,9 +2381,13 @@ try {
     check('"By phase" shows YOUR army first', /A · Space Wolves/.test(await txt('.seg button.on[data-action="intel-side"]')) && /Space Wolves, phase by phase/.test(await txt('#phase-sheet .title')), await txt('#phase-sheet .title'));
     const strip = await pp.$$eval('#phase-strip .chip', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
     check('a chip per phase with the number of rules', strip.length === 9 && /^All 52$/.test(strip[0]) && /^Command 6$/.test(strip[2]) && /^Fight 16$/.test(strip[6]) && /^Opp\. turn 17$/.test(strip[7]), strip.join(' | '));
-    // once per battle: the three doctrines, and the extra Assault doctrine of Assault Mastery
+    // once per battle: the three doctrines and the extra Assault doctrine of Assault Mastery; then what the printed
+    // datasheets and stratagems limit to once per battle - the Terminators' Teleport Homer ("(Once per battle, per
+    // unit)" beside its name), Insane Bravery (15.04 RESTRICTIONS) and New Orders
     const ticks = await pp.$$eval('#once-card .chip.tick', els => els.map(e => e.textContent.trim()));
-    check('once per battle: each combat doctrine, plus the additional Assault doctrine from Assault Mastery', ticks.join('|') === 'Assault doctrine|Assault doctrine (Assault Mastery)|Devastator doctrine|Tactical doctrine' && /4 of 4/.test(await txt('#once-left')), ticks.join('|'));
+    check('once per battle: each combat doctrine, plus the additional Assault doctrine from Assault Mastery', ticks.slice(0, 4).join('|') === 'Assault doctrine|Assault doctrine (Assault Mastery)|Devastator doctrine|Tactical doctrine' && /7 of 7/.test(await txt('#once-left')), ticks.join('|'));
+    check('once per battle: a printed limit beside an ability\'s name and a stratagem\'s RESTRICTIONS are listed too (Teleport Homer, Insane Bravery, New Orders)',
+      ticks.length === 7 && ticks[4] === 'Terminator Assault Squad' && /Teleport Homer/.test(await txt('#once-card')) && /INSANE BRAVERY/.test(await txt('#once-card')) && /NEW ORDERS/.test(await txt('#once-card')), `${ticks.join('|')} :: ${(await txt('#once-card')).slice(0, 300)}`);
     // one phase at a time
     await pp.tap('#phase-strip button[data-value="fight"]');
     await pp.waitForFunction(() => document.querySelectorAll('.phase-card').length === 1);
@@ -2389,18 +2405,18 @@ try {
     await pp.waitForSelector('.phase-card[data-phase="command"]');
     check('Command phase: the army rule first, with its ticks in place', (await pp.$$eval('.phase-card[data-phase="command"] > .sheet-entry > b', els => els.map(e => e.textContent.trim())))[0] === 'Combat Doctrines' && (await pp.locator('.phase-card[data-phase="command"] .sheet-entry[data-entry="army:combat-doctrines"] .chip.tick').count()) === 4 && /ASSAULT DOCTRINE: When this unit/.test(await txt('.sheet-entry[data-entry="army:combat-doctrines"] .ruletext')));
     await pp.locator('.phase-card[data-phase="command"] .chip.tick', { hasText: 'Devastator doctrine' }).tap();
-    await pp.waitForFunction(() => /3 of 4/.test(document.querySelector('#once-left')?.textContent ?? ''));
+    await pp.waitForFunction(() => /6 of 7/.test(document.querySelector('#once-left')?.textContent ?? ''));
     const pressed = await pp.$$eval('#once-card .chip.tick', els => els.map(e => e.getAttribute('aria-pressed')));
-    check('a tick marks the doctrine as used, in the list at the top too', pressed.join() === 'false,false,true,false' && (await pp.locator('#once-reset').count()) === 1, pressed.join());
+    check('a tick marks the doctrine as used, in the list at the top too', pressed.join() === 'false,false,true,false,false,false,false' && (await pp.locator('#once-reset').count()) === 1, pressed.join());
     await pp.evaluate(() => window.scrollTo(0, 0));
     await pp.screenshot({ path: join(SHOTS, 'calc_72_phase_once.png') });
     await pp.reload();
     await pp.waitForSelector('#phase-sheet');
-    check('after a reload: still "By phase", the Command phase, and the tick', /3 of 4/.test(await txt('#once-left')) && (await pp.locator('.phase-card').count()) === 1 && (await pp.getAttribute('.phase-card', 'data-phase')) === 'command');
+    check('after a reload: still "By phase", the Command phase, and the tick', /6 of 7/.test(await txt('#once-left')) && (await pp.locator('.phase-card').count()) === 1 && (await pp.getAttribute('.phase-card', 'data-phase')) === 'command');
     // the opponent's army: Waaagh! once per battle
     await pp.tap('button[data-action="intel-side"][data-value="B"]');
     await pp.waitForFunction(() => /Orks, phase by phase/.test(document.querySelector('#phase-sheet .title')?.textContent ?? ''));
-    check('the enemy army by phase: Waaagh! is once per battle', /Waaagh!/.test(await txt('#once-card')) && /1 of 1/.test(await txt('#once-left')), await txt('#once-card'));
+    check('the enemy army by phase: Waaagh! is once per battle (and the Ammo Runts, as printed)', /Waaagh!/.test(await txt('#once-card')) && /Ammo Runt/.test(await txt('#once-card')) && /(\d+) of \1\b/.test(await txt('#once-left')), `${await txt('#once-left')} :: ${(await txt('#once-card')).slice(0, 240)}`);
     await pp.tap('#phase-strip button[data-value="enemy"]');
     await pp.waitForSelector('.phase-card[data-phase="enemy"]');
     const def = await pp.$$eval('.phase-card[data-phase="enemy"] > .sheet-entry > b', els => els.map(e => e.textContent.trim()));
@@ -2416,7 +2432,7 @@ try {
     await pp.waitForSelector('#brief-tricks');
     const tr2 = await pp.$$eval('#brief-tricks [data-trick]', els => els.map(e => `${e.dataset.trick}: ${e.querySelector('.tiny').textContent.trim()}`));
     check('as the Ork player: Deep Strike, Infiltrators and Scouts of the Space Wolves list', tr2.join(' | ') === 'deepStrike: Logan Grimnar + Ancient in Terminator Armour + Terminator Assault Squad | infiltrators: Scout Squad ×2 | scouts: Scout Squad 6" ×2', tr2.join(' | '));
-    await pp.locator('#brief-tricks').scrollIntoViewIfNeeded();
+    await intoView(pp.locator('#brief-tricks'));
     await pp.screenshot({ path: join(SHOTS, 'calc_75_brief_tricks_sw.png') });
     await pp.tap('button[data-action="view"][data-value="setup"]');
     await pp.tap('button[data-action="mission-me"][data-value="A"]');
@@ -2427,12 +2443,12 @@ try {
     await pp.tap('button[data-action="view"][data-value="setup"]');
     await toScore(pp);
     await pp.waitForSelector('#play-reset');
-    await pp.locator('#play-reset').scrollIntoViewIfNeeded();
+    await intoView(pp.locator('#play-reset'));
     pp.once('dialog', d => d.accept());
     await pp.tap('#play-reset');
     await pp.tap('button[data-action="view"][data-value="intel"]');
     await pp.waitForSelector('#phase-sheet');
-    check('a new game clears the once-per-battle ticks', /4 of 4/.test(await txt('#once-left')) && (await pp.locator('#once-reset').count()) === 0, await txt('#once-left'));
+    check('a new game clears the once-per-battle ticks', /7 of 7/.test(await txt('#once-left')) && (await pp.locator('#once-reset').count()) === 0, await txt('#once-left'));
     // table mode keeps the sheet (rules reference), all phases
     await pp.tap('#phase-strip button[data-value="all"]');
     await pp.waitForFunction(() => document.querySelectorAll('.phase-card').length === 8);
@@ -2576,7 +2592,7 @@ try {
     await sp.locator('button[data-action="board-step-add"]').tap();          // Turn 1
     await sp.locator('button[data-action="board-step"][data-i="0"]').tap();  // back to Deploy
     // one tap: this plan is the going-first version, a copy is the going-second version
-    await sp.locator('#board-plan-split').scrollIntoViewIfNeeded();
+    await intoView(sp.locator('#board-plan-split'));
     await sp.locator('#board-plan-split').tap();
     await sp.waitForSelector('#board-split-note');
     const chips = await sp.$$eval('#board-variants button[data-action="board-plan-pick"]', els => els.map(e => `${e.textContent.trim()}${e.classList.contains('on') ? '*' : ''}`));
@@ -2588,7 +2604,7 @@ try {
     await sp.locator('button[data-action="board-step"][data-i="0"]').tap();
     await sp.waitForSelector('#board-split-note[data-same="0"]');
     check('a different deployment in the second version is flagged', /⚠ The deployment differs/.test(await stxt('#board-split-note')) && (await sp.locator('#board-plan-sync').count()) === 1, await stxt('#board-split-note'));
-    await sp.locator('#board-split-note').scrollIntoViewIfNeeded();
+    await intoView(sp.locator('#board-split-note'));
     await sp.screenshot({ path: join(SHOTS, 'calc_78_plan_versions.png') });
     await sp.locator('#board-plan-sync').tap();
     await sp.waitForSelector('#board-split-note[data-same="1"]');
@@ -2615,14 +2631,14 @@ try {
     check('"Your plans compared" marks each version with its first turn', /Board: Going first · you go first/.test(cmp.f.text) && /Board: Going second · you go second/.test(cmp.s.text), JSON.stringify([cmp.f.text, cmp.s.text]));
     check('the roll-off row is the average of the two versions', Math.abs(cmp.roll - (cmp.wf + cmp.ws) / 2) < 1e-4 && /Roll-off: half your games each way/.test(cmp.rollText) && /winner of the roll-off takes the first turn/.test(cmp.note), JSON.stringify(cmp));
     // with the going-first version as the source of the forecast, the forecast has me take the first turn
-    await sp.locator('button[data-action="mission-source"][data-value="0"]').scrollIntoViewIfNeeded();
+    await intoView(sp.locator('button[data-action="mission-source"][data-value="0"]'));
     await sp.locator('button[data-action="mission-source"][data-value="0"]').tap();
     await sp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.params?.first === 'A'; }, null, { timeout: 120000 });
     check('forecast from the going-first version: I take the first turn, and the page says so', /your going first version: the forecast has you take the first turn/.test(await stxt('#fc-first-tag')) && (await sp.locator('#fc-first').count()) === 0, await stxt('#fc-first-tag'));
     await sp.locator('button[data-action="mission-source"][data-value="1"]').tap();
     await sp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.params?.first === 'B'; }, null, { timeout: 120000 });
     check('forecast from the going-second version: the opponent takes the first turn', /your going second version: the forecast has your opponent take the first turn/.test(await stxt('#fc-first-tag')));
-    await sp.locator('#fc-compare').scrollIntoViewIfNeeded();
+    await intoView(sp.locator('#fc-compare'));
     await sp.screenshot({ path: join(SHOTS, 'calc_79_plan_versions_forecast.png') });
     // once the first turn is known (set on Set-up), it wins over the label of the plan
     await sp.tap('button[data-action="view"][data-value="setup"]');
@@ -2684,7 +2700,7 @@ try {
     await ep.locator('#fixed-A [data-fixed="assassination"] button[data-vp="-1"]').tap();
     g = (await mission()).game;
     check('−1 takes a mistake back', g.A.fixedVp.assassination === 19 && g.A.secondary === 19);
-    await ep.locator('#fixed-A').scrollIntoViewIfNeeded();
+    await intoView(ep.locator('#fixed-A'));
     await ep.screenshot({ path: join(SHOTS, 'calc_80_fixed_cards.png') });
     // 15VP per battle round: 19 secondary VP in round 1 is over the limit
     const cap = await etxt('#play-cap-warn');
@@ -2701,7 +2717,7 @@ try {
     await ep.evaluate(() => window.scrollTo(0, 0));
     await ep.screenshot({ path: join(SHOTS, 'calc_81_cap_warning.png') });
     // the chess clock: the pause is locked
-    await ep.locator('button[data-action="mission-clock-mode"][data-value="chess"]').scrollIntoViewIfNeeded();
+    await intoView(ep.locator('button[data-action="mission-clock-mode"][data-value="chess"]'));
     await ep.locator('button[data-action="mission-clock-mode"][data-value="chess"]').tap();
     await ep.locator('button.clock-tile[data-side="A"]').tap();
     check('the chess clock starts with the pause locked', (await mission()).clock.running === 'A' && /🔒 Pause \(referee\)/.test(await etxt('#chess-pause')) && (await ep.getAttribute('#chess-lock', 'aria-pressed')) === 'true' && /only a referee may pause the clock \(UKTC\)/.test(await etxt('#chess-note')));
@@ -2715,7 +2731,7 @@ try {
     answer = true;
     await ep.locator('#chess-pause').tap();
     check('the referee pauses it: "OK" stops the clock', (await mission()).clock.running == null);
-    await ep.locator('#play-clock').scrollIntoViewIfNeeded();
+    await intoView(ep.locator('#play-clock'));
     await ep.screenshot({ path: join(SHOTS, 'calc_82_chess_lock.png') });
     await ep.locator('#chess-lock').tap();
     await ep.locator('button.clock-tile[data-side="A"]').tap();
@@ -2740,7 +2756,7 @@ try {
     await ep.locator('#event-rounds [data-round="2"] input[data-k="opp"]').blur();
     await ep.waitForFunction(() => /2 games/.test(document.getElementById('event-record')?.textContent ?? ''));
     check('a typed result: loss, and the record adds up', /Loss/.test(await etxt('#event-rounds [data-round="2"] [data-result="1"]')) && /Record: 1 win · 1 loss · 90 VP for, 99 against \(2 games\)/.test(await etxt('#event-record')), await etxt('#event-record'));
-    await ep.locator('#event-rounds').scrollIntoViewIfNeeded();
+    await intoView(ep.locator('#event-rounds'));
     await ep.screenshot({ path: join(SHOTS, 'calc_83_event_results.png') });
     await ep.reload();
     await ep.waitForSelector('#event-card');
@@ -2810,7 +2826,7 @@ Aggressor Squad (95 points)
     check('Armies: the rules-in-force line says what the rules were checked against, the data release and the next change',
       /Rules in force\. Checked on 20 Nov 2026 against the core rules and rules appendix, Event Companion v1\.3, the GW Grand Tournament pack 2026 and UKTC policies/.test(line) && /newest release \(40kdc 1\.5\.1, 13 Nov 2026\)/.test(line)
       && /World Championships rules updates, November 2026 \(UKTC events use it\): 5 of its 8 weapon changes are not in the numbers/.test(line) && /Next rules change: the quarterly balance update, the week beginning 7 December 2026 \(Warhammer Community, 29 Oct 2026\)/.test(line) && (await zp.locator('#rules-due').count()) === 0, line);
-    await zp.locator('#rules-line').scrollIntoViewIfNeeded();
+    await intoView(zp.locator('#rules-line'));
     await zp.screenshot({ path: join(SHOTS, 'calc_84_rules_in_force.png') });
     // the installed app may turn with the device
     const manifest = await (await zp.request.get(`${BASE}/calc/manifest.webmanifest`)).json();
@@ -2845,7 +2861,7 @@ Aggressor Squad (95 points)
     // the rule that lets a unit arrive a round early is in the overlay's note
     await zp.tap('button[data-action="view"][data-value="board"]');
     await zp.waitForSelector('#board-svg');
-    await zp.locator('button[data-action="board-arrive"][data-value="A"]').scrollIntoViewIfNeeded();
+    await intoView(zp.locator('button[data-action="board-arrive"][data-value="A"]'));
     await zp.locator('button[data-action="board-arrive"][data-value="A"]').tap();
     await zp.waitForSelector('#board-arrive-early');
     check('Board: the reserves overlay names High King of Fenris (one unit a turn arrives a battle round early)', /High King of Fenris \(Logan Grimnar\): one unit a turn arrives as if the battle round were one higher, so it can come in battle round 1/.test(await ztxt('#board-arrive-early')), await ztxt('#board-arrive-early'));
@@ -2874,7 +2890,7 @@ Aggressor Squad (95 points)
     const ltxt = async (q) => (await lp.textContent(q)).replace(/\s+/g, ' ').trim();
     check('after 7 December: the rules line warns that a rules change was due', (await lp.getAttribute('#rules-line', 'data-due')) === '1' && /A rules change was due: the quarterly balance update, the week beginning 7 December 2026.*look for an app update/.test(await ltxt('#rules-due')) && (await lp.locator('#rules-next').count()) === 0, await ltxt('#rules-line'));
     check('a list with a datasheet the November update changes says so under the list', /Nov 2026 update \(UKTC events use it\), not in the numbers: Aggressor Squad \(Auto boltstorm gauntlets: remove \[CLOSE-QUARTERS\]\)/.test(await ltxt('#update-A')), await ltxt('#data-A'));
-    await lp.locator('#rules-line').scrollIntoViewIfNeeded();
+    await intoView(lp.locator('#rules-line'));
     await lp.screenshot({ path: join(SHOTS, 'calc_86_rules_due_light.png') });
     await lp.tap('button[data-action="view"][data-value="intel"]');
     await lp.tap('button[data-action="intel-side"][data-value="A"]');
@@ -2925,7 +2941,7 @@ Aggressor Squad (95 points)
     await gp.waitForSelector('#board-svg');
     await gp.locator('button[data-action="board-place"][data-side="A"]', { hasText: 'Grey Hunters' }).tap();
     await gp.evaluate(() => { const p = window.__calc.board().plan; const tk = Object.keys(p.steps[0].tokens)[0]; Object.assign(p.steps[0].tokens[tk], { x: 12.5, y: 8.5 }); });
-    await gp.locator('button[data-action="board-variant"][data-value="2"]').scrollIntoViewIfNeeded();
+    await intoView(gp.locator('button[data-action="board-variant"][data-value="2"]'));
     // the game: A scores 5 primary, draws a card, turn done; a chess clock runs
     await gp.tap('button[data-action="view"][data-value="setup"]');
     await toScore(gp);
@@ -2938,7 +2954,7 @@ Aggressor Squad (95 points)
     await gp.waitForTimeout(2200);
     check('Play: the game is not saved yet', /This game is not saved yet/.test(await gtxt('#game-status')) && (await gp.inputValue('#game-name')) === 'Space Wolves v Orks');
     await gp.fill('#game-name', 'Practice game 1');
-    await gp.locator('#game-save').scrollIntoViewIfNeeded();
+    await intoView(gp.locator('#game-save'));
     await gp.tap('#game-save');
     let st = await mission();
     const order = await gp.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return { bar: y('#play-bar'), games: y('#play-games'), opts: y('#play-options') }; });
@@ -2947,7 +2963,7 @@ Aggressor Squad (95 points)
     const saved1 = await gp.evaluate(() => window.__calc.state.games[0]);
     check('the saved game holds the lists, the board plan, the tracker and a stopped clock', saved1.armies.A === 'Space Wolves' && saved1.armies.B === 'Orks' && saved1.mission.game.A.primary === 5 && saved1.mission.game.A.hand[0] === 'assassination' && saved1.mission.game.next === 'B'
       && Object.keys(saved1.board.plans).length === 1 && saved1.mission.clock.running == null && saved1.mission.clock.left.B < 85 * 60000 && saved1.mission.clock.left.B > 84 * 60000, JSON.stringify({ plans: Object.keys(saved1.board.plans), clock: saved1.mission.clock }));
-    await gp.locator('#play-games').scrollIntoViewIfNeeded();
+    await intoView(gp.locator('#play-games'));
     await gp.screenshot({ path: join(SHOTS, 'calc_87_saved_game.png') });
     // a change: "Changes since the last save"
     await gp.tap('button[data-action="mission-score-step"][data-side="B"][data-k="primary"][data-delta="5"]');
@@ -2996,7 +3012,7 @@ Aggressor Squad (95 points)
     dialogs.length = 0;
     await gp.locator('#game-list-game .game-row', { hasText: 'Adeptus Custodes' }).first().locator('button[data-action="game-delete"]').tap();
     check('delete asks first, then removes it', /Delete the saved game “Space Wolves v Adeptus Custodes”/.test(dialogs[0] ?? '') && (await gp.evaluate(() => window.__calc.state.games.map(g => g.name).join('|'))) === 'Practice game 1');
-    await gp.locator('#game-saved').scrollIntoViewIfNeeded();
+    await intoView(gp.locator('#game-saved'));
     await gp.screenshot({ path: join(SHOTS, 'calc_88_saved_games_armies.png') });
     // New game: the game that is loaded is kept, then both lists, the board plans and the tracker are cleared
     await gp.fill('#new-game-name', 'Club night v Dave');
@@ -3126,7 +3142,7 @@ Aggressor Squad (95 points)
     await in2().locator(':scope > .topt').nth(1).locator('input[data-input="board-branch-p"]').blur();
     await tp.waitForFunction(() => document.querySelectorAll('#board-tree .tsplit')[1]?.querySelector('.topt input[data-input="board-branch-p"]')?.placeholder === '50');
     check('a typed chance replaces the calculator’s (50 / 50)', (await in2().locator(':scope > .topt').nth(0).locator('input[data-input="board-branch-p"]').getAttribute('placeholder')) === '50');
-    await tp.locator('#board-tree').scrollIntoViewIfNeeded();
+    await intoView(tp.locator('#board-tree'));
     await tp.screenshot({ path: join(SHOTS, 'calc_91_branches_board.png') });
     // Mission: each branch forecast, the best decision
     await tp.tap('button[data-action="view"][data-value="setup"]');
@@ -3144,7 +3160,7 @@ Aggressor Squad (95 points)
     const shown = Number(/you win (\d+)%/.exec(res.head)?.[1]);
     check('Mission compares each path by name (Main ▸ Go right …)', res.rows.includes('Board: Main ▸ Go right') && res.rows.includes('Board: Main ▸ Go left ▸ Grey Hunters destroyed') && res.rows.includes('Board: Main ▸ Go left ▸ Grey Hunters survives'), JSON.stringify(res.rows));
     check('the plan is worth its best decision: Go left = 50% × survives + 50% × destroyed, against Go right', Math.abs(shown - Math.round(best * 100)) <= 1 && new RegExp(`best: ${leftVal >= v.plan1 ? 'Go left' : 'Go right'}`).test(res.head), JSON.stringify({ head: res.head, leftVal, right: v.plan1, items: res.items }));
-    await tp.locator('.fc-tree').scrollIntoViewIfNeeded();
+    await intoView(tp.locator('.fc-tree'));
     await tp.screenshot({ path: join(SHOTS, 'calc_92_branches_forecast.png') });
     // at the table: the charge came in and destroyed the Grey Hunters
     await tp.tap('button[data-action="view"][data-value="board"]');
@@ -3233,7 +3249,7 @@ Aggressor Squad (95 points)
     const best = left >= wins.plan1 ? 'Go left' : 'Go right';
     const starred = await mp.$$eval('#board-treemap .tm-lab', els => els.map(e => e.textContent.trim().startsWith('★')));
     check('each path shows its win chance (the same as Mission → Plan), the plan’s worth and the best decision now', shown.join() === [wins.plan0, wins.plan2, wins.plan1].join() && new RegExp(`best now: ${best}`).test(head) && Math.abs(Number(/You win (\d+)%/.exec(head)?.[1]) - Math.max(left, wins.plan1)) <= 1.01 && (best === 'Go left' ? starred.join() === 'true,true,false' : starred.join() === 'false,false,true'), JSON.stringify({ shown, wins, head, starred }));
-    await mp.locator('#board-treemap').scrollIntoViewIfNeeded();
+    await intoView(mp.locator('#board-treemap'));
     await mp.screenshot({ path: join(SHOTS, 'calc_93_branch_map.png') });
     // the map folds to one line (the board moves up) and opens again
     await mp.locator('#board-tree-fold').tap();
@@ -3280,7 +3296,7 @@ Aggressor Squad (95 points)
     await qp.waitForSelector('#points-A');
     const t = (await qp.textContent('#points-A')).replace(/\s+/g, ' ').trim();
     check('a list that prices enhancements apart: every datasheet costs what the data says (Telemon 280 + 30 = 310)', /✓ Points: all 9 datasheets cost what the rules data says/.test(t), t);
-    await qp.locator('#points-A').scrollIntoViewIfNeeded();
+    await intoView(qp.locator('#points-A'));
     await qp.evaluate(() => window.scrollBy(0, -260));
     await qp.screenshot({ path: join(SHOTS, 'calc_96_points_enhancement.png') });
     await qctx.close();
@@ -3325,7 +3341,7 @@ Aggressor Squad (95 points)
     await up.waitForSelector('#board-setup-turn');
     check('Board, Turn 1: no dispositions / layout / zones card, Share image stays', (await up.locator('#board-setup').count()) === 0 && (await up.locator('select[data-input="board-disp"]').count()) === 0
       && (await up.locator('#board-setup-turn button[data-action="board-share"]').count()) === 1 && (await up.evaluate(() => window.__calc.board().cur)) === 1);
-    await up.locator('#board-setup-turn').scrollIntoViewIfNeeded();
+    await intoView(up.locator('#board-setup-turn'));
     await up.screenshot({ path: join(SHOTS, 'calc_124_board_turn_no_setup.png') });
     await up.tap('button[data-action="board-step"][data-i="0"]');
     check('…and back on the Deploy step it is there again', (await up.locator('#board-setup').count()) === 1 && (await up.locator('select[data-input="board-disp"]').count()) === 2);
@@ -3362,7 +3378,7 @@ Aggressor Squad (95 points)
     await up.locator('button[data-action="board-variant"][data-value="3"]').tap({ force: true });
     check('Board during a game: dispositions, layout and zones are locked and a tap on a layout changes nothing',
       disabled.sel && disabled.lay && disabled.swap && (await settings()).layout === before.layout && /a game is on the tracker \(round 1\)/.test(await utxt('#board-setup-lock')), JSON.stringify(disabled));
-    await up.locator('#board-setup').scrollIntoViewIfNeeded();
+    await intoView(up.locator('#board-setup'));
     await up.screenshot({ path: join(SHOTS, 'calc_123_setup_locked.png') });
     // the preparation table cannot change the game's mission either
     await up.tap('button[data-action="view"][data-value="armies"]');
@@ -3401,7 +3417,7 @@ Aggressor Squad (95 points)
     const gh = (await rp.evaluate(() => window.__calc.board().tokens))[0];
     // Turn 1: select it, show its Move ring
     await rp.tap('button[data-action="board-step-add"]');
-    await rp.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(rp.locator('#board-host'));
     // (placing a unit selects it; a tap on a selected unit clears the selection)
     if ((await rp.evaluate(() => window.__calc.board().sel)) !== gh.tk) { const s0 = await rScreen(gh.x, gh.y); await rp.mouse.click(s0.x, s0.y); }
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="move"]').tap();
@@ -3423,13 +3439,13 @@ Aggressor Squad (95 points)
     check('a weapon range ring follows the unit (shooting is after the move)', r2 && r2.from === 'here' && Math.abs(r2.y - m2.y - (g2.y - gh.y)) < 0.05, JSON.stringify({ r2, m2 }));
     check('the start of the turn is outlined (dashed) once the unit has moved', (await rp.locator(`#board-svg [data-start="${gh.tk}"]`).count()) === 1);
     { const t2 = await trail(gh.tk); check('after a second drag: the line still runs from the turn start, ~8" and flagged red past its Move', t2 && Math.abs(t2.dist - 8) < 0.6 && t2.over === '1' && /^8\.\d" > \d+"$/.test(t2.text.trim()), JSON.stringify(t2)); }
-    await rp.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(rp.locator('#board-host'));
     await rp.screenshot({ path: join(SHOTS, 'calc_159_move_trails.png') });
     await rp.locator('#board-trails-chip').tap();
     check('"⋯ Moves" off: the lines are gone', (await rp.locator('#board-svg #board-trails').count()) === 0);
     await rp.locator('#board-trails-chip').tap();
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="r24"]').tap();
-    await rp.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(rp.locator('#board-host'));
     await rp.screenshot({ path: join(SHOTS, 'calc_125_move_ring_pinned.png') });
     // Turn 2: the Move ring starts from where it ended Turn 1
     await rp.tap('button[data-action="board-step-add"]');
@@ -3473,7 +3489,7 @@ Aggressor Squad (95 points)
     await gp.waitForSelector('#game-send-msg.ok');
     const stored = await gp.evaluate(async () => (await (await fetch('/api/armies/Gaelcon_Wolves')).json()).army_data);
     check('⇪ Send: army A is in the game as “Gaelcon_Wolves”, in the game’s format (12 units, its faction and detachments)', /Sent: the game lists army A as “Gaelcon_Wolves” \(12 units\)/.test(await gtxt('#game-send-msg')) && Object.keys(stored.units).length === 12 && stored.faction.name === 'Space Wolves' && (stored.detachments ?? stored.faction.detachments).length === 3 && (await gp.locator('[data-game-list="Gaelcon_Wolves"]').count()) === 1, JSON.stringify(stored.faction));
-    await gp.locator('#game-send').scrollIntoViewIfNeeded();
+    await intoView(gp.locator('#game-send'));
     await gp.screenshot({ path: join(SHOTS, 'calc_97_game_lists.png') });
     // sending the same name again from this phone replaces it (after a confirm)
     await gp.tap('button[data-action="store-send"]');
@@ -3484,7 +3500,7 @@ Aggressor Squad (95 points)
     await gp.waitForSelector('#points-B');
     const b = await gp.evaluate(() => ({ faction: window.__calc.state.armies.B?.faction, n: window.__calc.state.armies.B?.units.length, tas: window.__calc.state.armies.B?.roster.units.find(u => u.ref?.raw_name === 'Terminator Assault Squad') }));
     check('→ B: the game’s list is army B — Space Wolves, every datasheet priced as the rules data says, enhancements kept', b.faction === 'Space Wolves' && /✓ Points: all 12 datasheets cost what the rules data says/.test(await gtxt('#points-B')) && b.tas?.enhancement?.raw_name === 'Furious Assault' && b.tas?.model_count === 10, JSON.stringify({ f: b.faction, n: b.n, pts: await gtxt('#points-B') }));
-    await gp.locator('#points-B').scrollIntoViewIfNeeded();
+    await intoView(gp.locator('#points-B'));
     await gp.screenshot({ path: join(SHOTS, 'calc_98_game_list_loaded.png') });
     // no connection to the server: says so
     await gp.route('**/api/armies', r => r.abort());
@@ -3553,12 +3569,12 @@ Aggressor Squad (95 points)
     await xp.waitForSelector('.card-detail [data-cardface="engage-on-all-fronts"]');
     const face = await xt('.card-detail [data-cardface="engage-on-all-fronts"]');
     check('tap a card: it is drawn as a card — name, Tactical / Fixed, when it scores, a VP badge per line, the Fixed version', /Engage on All Fronts/i.test(face) && /Tactical\s*Fixed/.test(face) && /End of your turn/.test(face) && (await xp.locator('.card-detail .cf-vp').count()) === 4 && /Fixed mission/.test(face), face);
-    await xp.locator('.card-detail .cf').scrollIntoViewIfNeeded();
+    await intoView(xp.locator('.card-detail .cf'));
     await xp.screenshot({ path: join(SHOTS, 'calc_100_card_face.png') });
     await xp.tap('button[data-action="mission-cards-look"][data-value="faces"]');
     await xp.waitForSelector('#card-faces .cf');
     check('🂠 Cards: every secondary card drawn as a card, with the app’s numbers under it', (await xp.locator('#card-faces .cf').count()) === 18 && (await xp.locator('#card-faces .cf-foot').count()) === 18, String(await xp.locator('#card-faces .cf').count()));
-    await xp.locator('#card-faces').scrollIntoViewIfNeeded();
+    await intoView(xp.locator('#card-faces'));
     await xp.screenshot({ path: join(SHOTS, 'calc_101_card_gallery.png') });
     await xp.tap('button[data-action="mission-cards-look"][data-value="list"]');
     // the hand on Play
@@ -3583,7 +3599,7 @@ Aggressor Squad (95 points)
     await ap.fill('textarea[data-side="A"]', CUST); await ap.tap('button[data-action="parse"][data-side="A"]');
     await ap.waitForSelector('#attach-ask-A');
     check('a list that does not say who leads which unit: the Attached characters fold is open and asks', (await ap.locator('#attach-A[open]').count()) === 1 && /⚠ Attached characters · 0 of 3 attached/.test(await at('#attach-A summary')) && /does not say which characters lead which units/.test(await at('#attach-ask-A')));
-    await ap.locator('#attach-A').scrollIntoViewIfNeeded();
+    await intoView(ap.locator('#attach-A'));
     await ap.screenshot({ path: join(SHOTS, 'calc_102_attach_ask.png') });
     await ap.tap('#attach-suggest-A');
     await ap.waitForFunction(() => /3 of 3 attached/.test(document.querySelector('#attach-A summary')?.textContent ?? ''));
@@ -3596,7 +3612,7 @@ Aggressor Squad (95 points)
     await sel.selectOption(small[0]);
     await ap.waitForFunction(() => window.__calc.state.armies.A.units.some(u => /Trajann Valoris \+ Allarus Custodians/.test(u.name) && u.models === 3));
     check('a choice changed by hand', true);
-    await ap.locator('#attach-A').scrollIntoViewIfNeeded();
+    await intoView(ap.locator('#attach-A'));
     await ap.screenshot({ path: join(SHOTS, 'calc_103_attach_set.png') });
     check('it says the choice is remembered for this list', /Remembered for this list/.test(await at('#attach-remembered-A')));
     // the same list again: clear, then from the library, and as a fresh paste
@@ -3658,9 +3674,9 @@ Aggressor Squad (95 points)
     await kp.locator('#board-spacing button[data-value="0"]').tap();
     await kp.waitForFunction((t) => window.__calc.board().stepTokens[t]?.gap === 0, BOYZ);
     const g1 = nearest((await toks()).find(t => t.tk === BOYZ).models);
-    await kp.locator('#board-spacing').scrollIntoViewIfNeeded();
+    await intoView(kp.locator('#board-spacing'));
     check('Gap between bases → Touching: the Boyz close up (nearest bases from about 1" apart to touching)', g0 > 0.4 && Math.abs(g1) < 0.02, JSON.stringify({ g0, g1 }));
-    await kp.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(kp.locator('#board-host'));
     await kp.screenshot({ path: join(SHOTS, 'calc_104_board_letters_gap.png') });
     // transport: select the Battlewagon, embark the Meganobz
     await kp.evaluate((t) => { window.__calc.state.board.sel = t; window.__calc.state.board.sel2 = null; document.querySelector('button[data-action="board-zoom"][data-z="0"]')?.click(); }, W);
@@ -3675,7 +3691,7 @@ Aggressor Squad (95 points)
     await kp.selectOption('select[data-input="board-embark"]', fgOpt);
     await kp.waitForFunction((t) => window.__calc.board().stepTokens[t]?.in, fgOpt);
     check('a unit not on the board can start inside (Flash Gitz): it leaves the units to place', (await kp.locator('button[data-action="board-place"]', { hasText: 'Flash Gitz' }).count()) === 0 && /11 of 22 spaces used/.test(await kt('#board-transport')));
-    await kp.locator('#board-transport').scrollIntoViewIfNeeded();
+    await intoView(kp.locator('#board-transport'));
     await kp.screenshot({ path: join(SHOTS, 'calc_105_transport.png') });
     // next turn: still inside, moves with the transport
     await kp.locator('button[data-action="board-step-add"]').tap();
@@ -3744,7 +3760,7 @@ Aggressor Squad (95 points)
     check('Use: B spends the CP, it is logged (round, turn, phase), and it shows ✓ Used for the rest of the phase', after.cp < cpB && after.log.length === 1 && after.log[0].phase === 'shooting' && after.log[0].turn === 'A' && /✓ Used/.test(await btn.textContent()) && await btn.isDisabled(), JSON.stringify(after));
     await pp.locator('#play-strats details[data-details="mission-strat-log"] > summary').tap();
     check('the stratagem log lists it', new RegExp(`B ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(await pt('#strat-log')));
-    await pp.locator('#play-strats').scrollIntoViewIfNeeded();
+    await intoView(pp.locator('#play-strats'));
     await pp.screenshot({ path: join(SHOTS, 'calc_108_strats_now.png') });
     await pp.tap('#play-undo');
     await pp.waitForFunction(() => (window.__calc.mission().game.strats ?? []).length === 0);
@@ -3785,7 +3801,7 @@ Aggressor Squad (95 points)
     const sp = await vp.$$eval('#res-spread tbody tr', trs => trs.map(tr => [...tr.cells].map(c => c.textContent.trim())));
     const ok = sp.length === 2 && sp.every(r => { const [a, b, c] = r.slice(1).map(x => Number(x.replace('+', ''))); return a <= b && b <= c; });
     check('Attack details: at least … 9 in 10 / 1 in 2 / 1 in 10, for models destroyed and damage (in order)', ok, JSON.stringify(sp));
-    await vp.locator('#res-spread').scrollIntoViewIfNeeded();
+    await intoView(vp.locator('#res-spread'));
     await vp.screenshot({ path: join(SHOTS, 'calc_110_attack_spread.png') });
     await vp.tap('.sheet button[data-action="close-sheet"]');
     // Board: the layout's source, and the set-up measurements
@@ -3796,7 +3812,7 @@ Aggressor Squad (95 points)
     await vp.waitForSelector('#board-measure');
     const ms = await vp.evaluate(() => ({ pieces: document.querySelectorAll('#board-measure [data-measure]').length, objs: document.querySelectorAll('#board-measure [data-measure-obj]').length, first: document.querySelector('#board-measure [data-measure] text')?.textContent, n: window.__calc.board().layout }));
     check('📏 Table set-up measurements: every terrain piece and objective labelled in inches from the nearest edges', ms.pieces >= 10 && ms.objs >= 5 && /^↔[\d½¼¾]+" ↕[\d½¼¾]+"$/.test(ms.first ?? ''), JSON.stringify(ms));
-    await vp.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(vp.locator('#board-host'));
     await vp.screenshot({ path: join(SHOTS, 'calc_111_setup_measure.png') });
     await vctx.close();
   }
@@ -3830,7 +3846,7 @@ Aggressor Squad (95 points)
     await hp.waitForSelector('#heat-at');
     const info = (await hp.textContent('#board-heat-info')).replace(/\s+/g, ' ');
     check('tap a square: the units that can reach it, with each one’s charge chance', /At 2\d" across, 2\d" down:/.test(info) && /Meganobz [^·]*charge \d+%/.test(info) && /Flash Gitz shoot/.test(info), info);
-    await hp.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(hp.locator('#board-host'));
     await hp.screenshot({ path: join(SHOTS, 'calc_112_heat_map.png') });
     await hctx.close();
   }
@@ -3881,7 +3897,7 @@ Aggressor Squad (95 points)
     await ap.waitForSelector('#heat-at');
     const info = (await ap.textContent('#board-heat-info')).replace(/\s+/g, ' ');
     check('🔥 heat map: a square past M + range lists Njal’s chance to Advance far enough and shoot (100%: a roll of 6)', /Njal Stormcaller Advance \+ shoot 100%/.test(info) && /chance to Advance far enough/.test(info), info);
-    await ap.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(ap.locator('#board-host'));
     await ap.screenshot({ path: join(SHOTS, 'calc_25e_heat_advance.png') });
     await ap.locator('#board-heat-info').screenshot({ path: join(SHOTS, 'calc_25f_heat_advance_info.png') });
     await actx.close();
@@ -3915,7 +3931,7 @@ Aggressor Squad (95 points)
     const txt = (await sp.textContent('#my-stats')).replace(/\s+/g, ' ');
     const byOpp = await sp.$$eval('#my-stats [data-stats="oppFaction"] tbody tr', trs => trs.map(t => [...t.cells].map(c => c.textContent.trim()).join(' ')));
     check('📊 My statistics: the finished game counted — 1 game, 1-0-0, the score with Battle Ready, by opponent / mission / layout / going first', /1 game, 1-0-0 \(100%\)/.test(txt) && /Average score 25–15/.test(txt) && byOpp.length === 1 && /Orks 1 1-0-0 100% 25–15/.test(byOpp[0]) && /Going first/.test(txt) && /By mission \(my primary\)/.test(txt), `${txt} | ${byOpp}`);
-    await sp.locator('#my-stats').scrollIntoViewIfNeeded();
+    await intoView(sp.locator('#my-stats'));
     await sp.screenshot({ path: join(SHOTS, 'calc_113_my_stats.png') });
     await sctx.close();
   }
@@ -4006,7 +4022,7 @@ Aggressor Squad (95 points)
     const url = await s1.inputValue('#share-link-url');
     const box = (await s1.textContent('#share-link-box')).replace(/\s+/g, ' ');
     check('🔗 Board → Share link: a link with the lists and plan inside it (no server)', url.startsWith(`${BASE}/calc/#s=`) && url.length < 12000 && /board plan/.test(box), `${url.length} chars | ${box.slice(0, 120)}`);
-    await s1.locator('#share-link-box').scrollIntoViewIfNeeded();
+    await intoView(s1.locator('#share-link-box'));
     await s1.screenshot({ path: join(SHOTS, 'calc_115_share_link.png') });
     // the attack set-up can be shared too (Saved sheet)
     await s1.tap('button[data-action="view"][data-value="attack"]');
@@ -4265,7 +4281,7 @@ Aggressor Squad (95 points)
     await tp3.waitForSelector('#board-tri');
     const por = { map: await rect('#board-host'), l: await rect('#board-army-A'), r: await rect('#board-army-B') };
     check('portrait tablet: the map on top, my army and theirs side by side under it', por.l.t >= por.map.b - 2 && Math.abs(por.l.t - por.r.t) < 2 && por.l.r <= por.r.l + 2 && por.map.w > 500, JSON.stringify(por));
-    await tp3.locator('#board-army-A').scrollIntoViewIfNeeded();
+    await intoView(tp3.locator('#board-army-A'));
     await tp3.evaluate(() => window.scrollBy(0, -380));
     await tp3.screenshot({ path: join(SHOTS, 'calc_128_tablet_portrait.png') });
     await tctx3.close();
@@ -4315,7 +4331,7 @@ Aggressor Squad (95 points)
     }, [PC, A, Bb]);
     const file = join(SHOTS, 'calc_synthetic_measure_photo.jpg');
     writeFileSync(file, Buffer.from(b64, 'base64'));
-    await mp.locator('#board-photo-bar').scrollIntoViewIfNeeded();
+    await intoView(mp.locator('#board-photo-bar'));
     await mp.setInputFiles('input[data-input="board-photo"]', file);
     await mp.waitForSelector('.photo-ov #photo-svg image');
     const imgToScreen = (x, y) => mp.evaluate(([ix, iy]) => { const svg = document.getElementById('photo-svg'); const pt = svg.createSVGPoint(); pt.x = ix; pt.y = iy; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
@@ -4567,7 +4583,7 @@ Aggressor Squad (95 points)
     const tok = (tk) => up2.evaluate((k) => window.__calc.board().tokens.find(t => t.tk === k) ?? null, tk);
     const lab = async (id) => ({ dis: await up2.isDisabled(id), t: await up2.getAttribute(id, 'title') });
     const drag = async (from, dy) => {
-      await up2.locator('#board-host').scrollIntoViewIfNeeded();
+      await intoView(up2.locator('#board-host'));
       const p0 = await scr(from.x, from.y), p1 = await scr(from.x, from.y + dy);
       await up2.mouse.move(p0.x, p0.y); await up2.mouse.down();
       for (let i = 1; i <= 6; i++) await up2.mouse.move(p0.x, p0.y + (p1.y - p0.y) * i / 6);
@@ -4599,7 +4615,7 @@ Aggressor Squad (95 points)
     await up2.tap('#board-redo');
     const p3 = await tok(tk);
     check('↷ moves it again', Math.abs(p3.y - p1.y) < 0.01 && /Redo: turned Grey Hunters/.test((await lab('#board-redo')).t));
-    await up2.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(up2.locator('#board-host'));
     await up2.evaluate(() => window.scrollTo(0, 0));
     await up2.screenshot({ path: join(SHOTS, 'calc_129_board_undo.png') });
     // a new change after an undo: nothing left to redo
@@ -4675,7 +4691,7 @@ Aggressor Squad (95 points)
     const head = await ltxt('[data-attacker] .attacker-head');
     check('Attack tab: half the Grey Hunters gone → the card says so, its weapons and its kills drop by about half',
       /of \d+ models left/.test(head) && w1 < w0 * 0.75 && k1 < k0 * 0.75, JSON.stringify({ k0, k1, w0, w1, head }));
-    await lp.locator(`#atk-losses-${uid}`).scrollIntoViewIfNeeded();
+    await intoView(lp.locator(`#atk-losses-${uid}`));
     await lp.screenshot({ path: join(SHOTS, 'calc_131_attack_models_left.png') });
     // the target loses models too (the same record)
     const t0 = await fresh();
@@ -4796,7 +4812,7 @@ Aggressor Squad (95 points)
     const g9 = await groupsOf(`#atk-losses-${uid}`), w9 = await weapons();
     check('Grey Hunters, whole unit −9: the 9 Grey Hunters go, the Pack Leader stays — and with him the plasma pistol',
       g9['Grey Hunter'] === '0/9' && g9['Grey Hunter Pack Leader'] === '1/1' && /\/1$/.test(Object.entries(w9).find(([k]) => /Plasma Pistol/.test(k))?.[1] ?? '') && /\d+\/1$/.test(w9['Bolt Carbine'] ?? ''), JSON.stringify({ g9, w9 }));
-    await kp.locator(`#atk-losses-${uid}`).scrollIntoViewIfNeeded();
+    await intoView(kp.locator(`#atk-losses-${uid}`));
     await kp.screenshot({ path: join(SHOTS, 'calc_133_plain_models_first.png') });
     await kp.locator(`#atk-losses-${uid} button[data-action="loss-unit"][data-delta="1"]`).tap();
     check('+ gives a model back to the group that lost the last one (a Grey Hunter)', (await groupsOf(`#atk-losses-${uid}`))['Grey Hunter'] === '1/9');
@@ -4842,7 +4858,7 @@ Aggressor Squad (95 points)
     await mp3.locator('#board-army-A button[data-action="board-place"]', { hasText: 'Grey Hunters' }).tap();
     const tk = await mp3.evaluate(() => window.__calc.board().sel);
     await mp3.tap('button[data-action="board-step-add"]');
-    await mp3.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(mp3.locator('#board-host'));
     const u0 = await unit(tk);
     // double-tap the unit: models mode
     const c0 = await scr(u0.ms[0][0], u0.ms[0][1]);
@@ -4867,7 +4883,7 @@ Aggressor Squad (95 points)
     await mp3.locator('button[data-action="board-zoom"][data-z="0"]').tap();
     await mp3.tap('#board-undo');
     // dropped right on top of the next model: it stops at that base's edge instead (bases never overlap)
-    await mp3.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(mp3.locator('#board-host'));
     await dragFrom(u0.ms[0], u0.ms[1][0] - u0.ms[0][0], u0.ms[1][1] - u0.ms[0][1]);
     const uo = await unit(tk), R = 32 / 25.4 / 2;
     const minGap = Math.min(...uo.ms.slice(1).map(m => Math.hypot(m[0] - uo.ms[0][0], m[1] - uo.ms[0][1]))) - 2 * R;
@@ -4879,7 +4895,7 @@ Aggressor Squad (95 points)
     await mp3.locator(`button[data-action="board-pick"][data-tk="${tk}"]`).tap();
     if ((await mp3.locator('#board-models-bar').count()) === 0) await mp3.locator('#board-models-btn').tap();
     const sc = await unit(sk), g0 = (await unit(tk)).ms[0];
-    await mp3.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(mp3.locator('#board-host'));
     await dragFrom(g0, sc.ms[0][0] - g0[0], sc.ms[0][1] - g0[1]);
     const g1 = (await unit(tk)).ms[0];
     const gR = (await unit(tk)).rs[0];
@@ -4891,17 +4907,17 @@ Aggressor Squad (95 points)
     if ((await mp3.locator('#board-models-bar').count()) === 0) await mp3.locator('#board-models-btn').tap();
     check('↶ puts that model back', Math.hypot((await unit(tk)).ms[0][0] - u0.ms[0][0], (await unit(tk)).ms[0][1] - u0.ms[0][1]) < 0.01);
     // too far from the others: not in coherency, said while dragging and after
-    await mp3.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(mp3.locator('#board-host'));
     const far = await dragFrom(u0.ms[0], 0, 8, () => mp3.evaluate(() => document.getElementById('model-drag-label')?.dataset.coherent));
     check('a model dragged 8" from the rest: ⚠ coherency while dragging and in the unit\'s panel', far === '0' && (await mp3.locator('#board-coherency').count()) === 1);
     await mp3.tap('#board-undo');
-    await mp3.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(mp3.locator('#board-host'));
     await dragFrom(u0.ms[0], 2, 0);
     const u2 = await unit(tk);
     // Done: the block again; a block move keeps the models' spacing
     await mp3.tap('#board-models-done');
     check('Done: back to moving the unit as a block', (await mp3.locator('#board-models-bar').count()) === 0 && (await mp3.locator(`#board-svg [data-tok="${tk}"][data-models]`).count()) === 0);
-    await mp3.locator('#board-host').scrollIntoViewIfNeeded();
+    await intoView(mp3.locator('#board-host'));
     await dragFrom(u2.ms[3], 0, 5);
     const u3 = await unit(tk);
     const kept = u3.ms.every((m, i) => Math.abs(m[0] - u2.ms[i][0]) < 0.05 && Math.abs(m[1] - u2.ms[i][1] - 5) < 0.6);
@@ -4940,7 +4956,7 @@ Aggressor Squad (95 points)
     const scr = (x, y) => lp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
     const unit = (tk) => lp.evaluate((k) => { const u = window.__calc.board().units.find(t => t.tk === k); return u ? { x: u.x, y: u.y, ms: u.models.map(m => [u.x + m.dx, u.y + m.dy]) } : null; }, tk);
     const moveTo = async (tk, x, y) => {
-      await lp.locator('#board-host').scrollIntoViewIfNeeded();
+      await intoView(lp.locator('#board-host'));
       const u = await unit(tk), a = u.ms[0];
       const p0 = await scr(a[0], a[1]), p1 = await scr(a[0] + x - u.x, a[1] + y - u.y);
       await lp.mouse.move(p0.x, p0.y); await lp.mouse.down();
@@ -5031,7 +5047,7 @@ Aggressor Squad (95 points)
           /In reserves ⤓: .*Battlewagon/.test(await lp.textContent('#board-next-off')) && /cannot arrive before battle round 2/.test(await lp.textContent('#board-next-off')) && (await lp.locator('#board-next-objs button[data-action="board-secure"]').count()) === (await next()).res.swing.length);
         // 🔒 secured: none -> you -> them -> none
         const cid = (await next()).res.swing.find(o => o.label === 'Centre').id, chip = `#board-next-objs [data-obj="${cid}"] button[data-action="board-secure"]`;
-        await lp.locator(chip).scrollIntoViewIfNeeded();
+        await intoView(lp.locator(chip));
         await lp.tap(chip); await ready();
         const s1 = (await next()).res.swing.find(o => o.id === cid);
         check('🔒 on the centre: secured by you (14.03), kept on the live table', s1.secured === 'me' && (await live()).secured[cid] === 'A' && /Secured by you/.test(await lp.textContent(chip)), JSON.stringify(s1.secured));
@@ -5048,7 +5064,7 @@ Aggressor Squad (95 points)
         const ghNow = n2.my.units.find(u => u.key === gh);
         check('Your turn with the Grey Hunters in combat on the centre: they hold it and fight (no shooting at another unit), with the chance they are destroyed when the target fights back',
           ghNow.job.kind === 'hold' && /fight/.test(ghNow.attack?.how ?? '') && !/shoot/.test(ghNow.attack.how) && ghNow.attack.key === mega && ghNow.attack.back >= 0 && /from the objective/.test(await lp.textContent(`#board-my-units [data-unit="${gh}"]`)), JSON.stringify(ghNow));
-        await lp.locator('#board-my').scrollIntoViewIfNeeded();
+        await intoView(lp.locator('#board-my'));
         await lp.screenshot({ path: join(SHOTS, 'calc_152_turn_suggestions.png'), fullPage: true });
         await moveTo(mega, megaAt.x, megaAt.y); await ready();
         check('the Meganobz back where they were: the Grey Hunters shoot again', /shoot/.test((await next()).my.units.find(u => u.key === gh).attack?.how ?? ''));
@@ -5056,7 +5072,7 @@ Aggressor Squad (95 points)
         {
           const resRows = async () => (await next()).my.units.filter(u => u.reserve).length;
           const r0 = await resRows(), outBtn = lp.locator('#board-army-A button[data-action="board-out"]').first();
-          await outBtn.scrollIntoViewIfNeeded(); const outTk = await outBtn.getAttribute('data-tk');
+          await intoView(outBtn); const outTk = await outBtn.getAttribute('data-tk');
           await outBtn.tap(); await ready();
           check('⤓ next to a unit that is not on the live table: marked as not in this game, it is no longer counted as arriving from reserves',
             r0 >= 2 && (await resRows()) === r0 - 1 && (await live()).out[outTk] === true && !(await next()).my.units.some(u => u.key === outTk) && (await lp.getAttribute(`#board-army-A [data-off="${outTk}"]`, 'data-out')) === '1' && /not counted/.test(await lp.textContent(`#board-army-A [data-off="${outTk}"]`)), `${r0} -> ${await resRows()}`);
@@ -5089,7 +5105,7 @@ Aggressor Squad (95 points)
         await moveTo(gh, 22, 28);     // back on the centre for the checks below
         await weighed();
       }
-      await lp.locator('#board-my').scrollIntoViewIfNeeded();
+      await intoView(lp.locator('#board-my'));
       await lp.screenshot({ path: join(SHOTS, 'calc_137_your_turn.png'), fullPage: true });
       await lp.tap('button[data-action="board-my-toggle"]');
       check('▴ folds the Your turn card', (await lp.locator('#board-my-units').count()) === 0 && (await lp.getAttribute('#board-my', 'data-open')) === '0');
@@ -5156,7 +5172,7 @@ Aggressor Squad (95 points)
       {
         const usual = await lp.textContent('#board-my-moves');
         check('Play the game out is offered on Your turn, as a second opinion', (await lp.locator('#board-playout-run').count()) === 1 && /second opinion next to the forecast/.test(await lp.textContent('#board-playout')));
-        await lp.locator('#board-playout-run').scrollIntoViewIfNeeded();
+        await intoView(lp.locator('#board-playout-run'));
         await lp.tap('#board-playout-run');
         await lp.waitForFunction(() => window.__calc.board().next?.play?.state === 'done', null, { timeout: 120000 });
         const pl = await lp.evaluate(() => { const m = window.__calc.board().next.play, g = window.__calc.mission(); return { win: m.out.win, base: m.base.win, vp: m.vp, from: m.from, rounds: m.steps.map(x => x.round), turns: m.log.map(l => `${l.round}${l.side}`), moved: m.log.reduce((a, l) => a + l.moves.filter(x => x.dist > 0).length, 0), kinds: [...new Set(m.log.flatMap(l => l.moves.map(x => x.kind)))], round: g.game?.round }; });
@@ -5203,9 +5219,9 @@ Aggressor Squad (95 points)
           atk.memo.length >= 1 && atk.dom.length === atk.memo.length && atk.dom.every((d, i) => d.t === atk.memo[i].t && d.unit === atk.memo[i].unit && d.by === atk.memo[i].by && Math.abs(d.p - atk.memo[i].p) < 0.001
             && /⚔ .+ (shoots|fights|charges).* → .+: (\d+%|under 1%) destroyed this turn/.test(d.text) && d.now >= d.p - 1e-9 && (d.now - d.p > 0.005 ? / · \d+% by now/.test(d.text) : !/by now/.test(d.text)))
           && atk.heads.includes('Attacks') && atk.heads.includes('Moves'), JSON.stringify(atk).slice(0, 900));
-        await lp.locator('#board-playout').scrollIntoViewIfNeeded();
+        await intoView(lp.locator('#board-playout'));
         await lp.screenshot({ path: join(SHOTS, 'calc_145_play_out.png') });
-        await lp.locator('#board-playout-log').scrollIntoViewIfNeeded();
+        await intoView(lp.locator('#board-playout-log'));
         await lp.screenshot({ path: join(SHOTS, 'calc_155_play_out_attacks.png') });
         await lp.tap('#board-playout-log-btn');
         const liveTokens = await lp.evaluate(() => JSON.stringify(window.__calc.board().stepTokens));
@@ -5241,9 +5257,9 @@ Aggressor Squad (95 points)
               drawn.results.length === busy.attacks.filter(a => on.has(a.unit)).length && drawn.results.every(r => /(\d+%|<1%) destroyed/.test(r.text) && (r.dead === '1') === busy.lost.some(x => x.unit === r.t) && (r.dead !== '1' || /☠/.test(r.text))), JSON.stringify(drawn.results));
             check('play-out map: a move arrow from where each unit stood (moves of 0.3" and more)', wantMoves.every(u => drawn.moves.includes(u)), JSON.stringify({ drawn: drawn.moves, wantMoves }));
             check('play-out map: the words above the map give each target with who attacked it, how, and the result', drawn.lines.length === busy.attacks.length && drawn.lines.every(x => /→ .+: (\d+%|under 1%) destroyed this turn/.test(x.text) && /(shoots|fights|charges)/.test(x.text)), JSON.stringify(drawn.lines).slice(0, 500));
-            await lp.locator('#board-po-turn').scrollIntoViewIfNeeded();
+            await intoView(lp.locator('#board-po-turn'));
             await lp.screenshot({ path: join(SHOTS, 'calc_156_played_out_on_map.png') });
-            await lp.locator('#board-svg').scrollIntoViewIfNeeded();
+            await intoView(lp.locator('#board-svg'));
             await lp.locator('#board-svg').screenshot({ path: join(SHOTS, 'calc_156_played_out_map.png') });
             // a charge, where the play-out made one: orange, with the chance the roll comes off
             const ch = kept.log.find(l => !l.done && l.moves.some(m => m.kind === 'charge' && on.has(m.unit)));
@@ -5252,9 +5268,9 @@ Aggressor Squad (95 points)
               const cd = await lp.evaluate(() => ({ map: [...document.querySelectorAll('#playout-layer [data-po="charge"]')].map(e => ({ tk: e.dataset.tk, cp: Number(e.dataset.cp), text: e.textContent })), words: [...document.querySelectorAll('#board-po-turn [data-po-charge]')].map(e => e.textContent) }));
               const want = ch.moves.filter(m => m.kind === 'charge');
               check('play-out map: each charge drawn in orange with the chance its roll comes off, and said in words', cd.words.length === want.length && cd.words.every(w => /charges .+: (the charge roll comes off \d+%|in reach without a roll)/.test(w)) && cd.map.every(x => /charge (\d+% to make it|\(in reach\))/.test(x.text)), JSON.stringify(cd));
-              await lp.locator('#board-po-turn').scrollIntoViewIfNeeded();
+              await intoView(lp.locator('#board-po-turn'));
               await lp.screenshot({ path: join(SHOTS, 'calc_156_played_out_charge.png') });
-              await lp.locator('#board-svg').scrollIntoViewIfNeeded();
+              await intoView(lp.locator('#board-svg'));
               await lp.locator('#board-svg').screenshot({ path: join(SHOTS, 'calc_156_played_out_charge_map.png') });
             } else console.log('  (note) the play-out made no charge in this test game: the charge drawing is covered by the unit tests only');
             // grey ☠ in a later turn on a unit likely destroyed before
@@ -5338,7 +5354,7 @@ Aggressor Squad (95 points)
         await lp.fill('#board-advise-paste', PASTED);
         await lp.locator(`button[data-action="board-pick"][data-tk="${gh}"]`).first().tap();
         check('the Board redraws (a unit tapped) while the answer is in the box: the pasted text is still there', (await lp.inputValue('#board-advise-paste')) === PASTED);
-        await lp.locator('#board-advise-pastebox').scrollIntoViewIfNeeded();
+        await intoView(lp.locator('#board-advise-pastebox'));
         await lp.screenshot({ path: join(SHOTS, 'calc_142_copy_prompt_paste_answer.png') });
         await lp.tap('#board-advise-show');
         await lp.waitForSelector('#board-advise-text');
@@ -5410,7 +5426,7 @@ Aggressor Squad (95 points)
         check('Send and ask: one request with both armies and the game; the plan is shown with the round and turn it was written for',
           sent.length === 1 && sent[0].static?.me?.units?.length >= 2 && sent[0].static.them.faction === 'Orks' && sent[0].dynamic?.game?.round === 2 && Array.isArray(sent[0].dynamic.computed?.myUnitSuggestions)
           && a1.state === 'done' && /^Plan: /.test(a1.text) && /Written for round 2, A’s turn/.test(await lp.textContent('#board-advise-note')) && (await lp.getAttribute('#board-advise-text', 'data-stale')) === '0', JSON.stringify({ n: sent.length, a1 }).slice(0, 400));
-        await lp.locator('#board-advise-text').scrollIntoViewIfNeeded();
+        await intoView(lp.locator('#board-advise-text'));
         await lp.screenshot({ path: join(SHOTS, 'calc_141_plan_from_claude.png') });
         await moveTo(gh, 22, 21);
         await weighed();
@@ -5422,7 +5438,7 @@ Aggressor Squad (95 points)
         await moveTo(gh, 22, 20);
         await weighed();
       }
-      await lp.locator('#board-my').scrollIntoViewIfNeeded();
+      await intoView(lp.locator('#board-my'));
       await lp.screenshot({ path: join(SHOTS, 'calc_138_moves_by_forecast.png'), fullPage: true });
       if (ghMove) {
         await moveTo(gh, ghMove.x, ghMove.y);
@@ -5462,7 +5478,9 @@ Aggressor Squad (95 points)
     await pp6.tap('#board-live');
     await pp6.waitForSelector('#board-next[data-state="ready"]', { timeout: 60000 });
     check('phone: 🔴 Live table shows the live bar under the map (the map keeps its place) and, below the unit panel, what changed this turn then the two cards (Your turn first)', (await pp6.locator('#board-live-bar').count()) === 1 && (await pp6.evaluate(() => document.getElementById('board-live-bar').getBoundingClientRect().top >= document.getElementById('board-host').getBoundingClientRect().bottom)) && (await pp6.$$eval('#board-next-host > .card', els => els.map(e => e.id))).join() === 'board-upd-list,board-my,board-next,board-log' && (await pp6.locator('#board-next-units').count()) === 1 && (await pp6.locator('#board-next-objs .next-obj').count()) >= 3);
-    await pp6.locator('#board-next').scrollIntoViewIfNeeded();
+    // (the cards under the map are drawn again as their forecasts and the Coach's plan come in: scroll once those are in)
+    await pp6.waitForSelector('#board-coach[data-state="ready"]', { timeout: 120000 });
+    await pp6.evaluate(() => document.getElementById('board-next')?.scrollIntoView({ block: 'nearest' }));
     await pp6.screenshot({ path: join(SHOTS, 'calc_136_next_turn_phone.png') });
     // (1.150.0) Update the table: only what changed this turn; place by tapping, one unit after the other
     {
@@ -5476,25 +5494,25 @@ Aggressor Squad (95 points)
       await pp6.tap('#board-upd-guide');
       const u1 = await upd();
       check('📍 Place by tapping names the first unit to place', u1.placing === u0.rows[0][0] && /Tap the map where/.test(await pp6.textContent('#board-upd-placing')), JSON.stringify(u1));
-      await pp6.locator('#board-host').scrollIntoViewIfNeeded();
+      await intoView(pp6.locator('#board-host'));
       const at = await pp6.evaluate(() => { const svg = document.getElementById('board-svg'); const q = svg.createSVGPoint(); q.x = 30; q.y = 40; const r = q.matrixTransform(svg.getScreenCTM()); return { x: r.x, y: r.y }; });
       await pp6.touchscreen.tap(at.x, at.y);
       await pp6.waitForFunction((tk) => document.getElementById('board-upd-placing')?.dataset.tk !== tk, u1.placing);
       const u2 = await upd(), pos = await pp6.evaluate((tk) => { const t = window.__calc.board().tokens.find(x => x.tk === tk); return [t.x, t.y]; }, u1.placing);
       check('a tap on the map puts that unit there and goes on to the next one', Math.abs(pos[0] - 30) < 0.6 && Math.abs(pos[1] - 40) < 0.6 && u2.todo === 1 && u2.placing === u0.rows[1][0] && u2.rows[0][1] === 'moved', JSON.stringify({ u2, pos }));
-      await pp6.locator('#board-upd').scrollIntoViewIfNeeded();
+      await intoView(pp6.locator('#board-upd'));
       await pp6.screenshot({ path: join(SHOTS, 'calc_150_update_table_phone.png') });
       await pp6.tap('#board-upd-placing [data-action="board-upd-same"]');
       const u3 = await upd();
       check('✓ It has not moved: looked at, nothing left to place, and the card says to confirm', u3.todo === 0 && u3.placing === null && u3.rows[1][1] === 'same' && /confirm the positions/.test(await pp6.textContent('#board-upd')), JSON.stringify(u3));
-      await pp6.locator('#board-upd-loss').scrollIntoViewIfNeeded(); await pp6.tap('#board-upd-loss');
+      await intoView(pp6.locator('#board-upd-loss')); await pp6.tap('#board-upd-loss');
       const left0 = await pp6.$$eval('#board-upd-losses [data-left]', els => els.map(e => Number(e.dataset.left)));
       await pp6.locator('#board-upd-losses [data-action="loss-unit"][data-delta="-1"]').first().tap();
       await pp6.waitForFunction((n) => Number(document.querySelector('#board-upd-losses [data-left]')?.dataset.left) === n - 1, left0[0]);
       const tot = await pp6.evaluate(() => window.__calc.board().units.map(u => u.left ?? null));
       check('☠ Models lost this turn: − takes a model off a unit on either side (the same count as the tracker)', left0.length === 3 && (await pp6.$$eval('#board-upd-losses [data-left]', els => Number(els[0].dataset.left))) === left0[0] - 1, JSON.stringify({ left0, tot }));
       await pp6.locator('#board-upd-losses [data-action="loss-unit"][data-delta="1"]').first().tap();
-      await pp6.locator('#board-live-confirm').scrollIntoViewIfNeeded(); await pp6.tap('#board-live-confirm');
+      await intoView(pp6.locator('#board-live-confirm')); await pp6.tap('#board-live-confirm');
       check('once the positions are confirmed the update card folds away', (await pp6.getAttribute('#board-upd', 'data-open')) === '0' && (await pp6.locator('#board-upd-list').count()) === 0);
     }
     await pctx6.close();
@@ -5521,7 +5539,7 @@ Aggressor Squad (95 points)
     // (and the redraws after it: wait until the card has stayed the same element for 2 s)
     await gp.evaluate(() => new Promise((res) => { let el = document.getElementById('board-log'), t = setTimeout(done, 2000); function done() { o.disconnect(); res(); }
       const o = new MutationObserver(() => { const now = document.getElementById('board-log'); if (now !== el) { el = now; clearTimeout(t); t = setTimeout(done, 2000); } }); o.observe(document.body, { childList: true, subtree: true }); }));
-    await gp.locator('#board-log').scrollIntoViewIfNeeded();
+    await intoView(gp.locator('#board-log'));
     check('live table: a Prediction record card, folded, nothing kept yet', (await gp.getAttribute('#board-log', 'data-open')) === '0' && (await gp.getAttribute('#board-log-count', 'data-turns')) === '0' && (await gp.getAttribute('#board-log-count', 'data-games')) === '0');
     await gp.tap('[data-action="board-log-toggle"]');
     check('it says what is kept, and that the record stays on this device unless sending is turned on', /At each Turn done/.test(await gp.textContent('#board-log')) && /Off: the record stays on this device/.test(await gp.textContent('#board-log-privacy')) && (await gp.getAttribute('#board-log-optin', 'aria-pressed')) === 'false');
@@ -5635,6 +5653,592 @@ Aggressor Squad (95 points)
     check('a tap on Forecast in table mode says it is closed', /The forecast is closed in table mode/.test(await fp.textContent('#table-locked')));
     await fp.tap('#table-leave');
     await fctx.close();
+  }
+
+  // --- the Coach (1.174.0): my turn planned a phase at a time beside the map, from the table as it stands
+  if (sec(150)) {
+    const cctx = await browser.newContext({ ...devices['Galaxy Tab S4 landscape'] });
+    const cp = await cctx.newPage();
+    const coachLogs = [];
+    cp.on('pageerror', e => consoleErrors.push(`coach: ${e}`));
+    cp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`coach: ${m.text()}`); if (/\[board\] (coach|place)/.test(m.text())) coachLogs.push(m.text()); });
+    cp.on('dialog', d => d.accept());
+    const coach = () => cp.evaluate(() => { const c = window.__calc.board().coach; return { state: c.state, fresh: c.fresh, phase: c.phase, myTurn: c.myTurn, done: c.done, plan: c.plan }; });
+    const tok = (tk) => cp.evaluate((k) => { const t = window.__calc.board().tokens.find(x => x.tk === k); return t ? { x: t.x, y: t.y } : null; }, tk);
+    const planned = (extra = '') => cp.waitForSelector(`#board-coach[data-state="ready"]${extra}`, { timeout: 120000 });
+    const near = (a, b, eps = 0.05) => Math.abs(a - b) <= eps;
+    // (1.177.0) where the plan in hand ends its moves: the gap of every mover to their units (09.05, 09.06: more than engagement
+    // range), and the units of mine a mover would end on (bases as circles, as the planner has them)
+    const planEnds = () => cp.evaluate(async () => {
+      const N = await import('/calc/nextturn.mjs');
+      const c = window.__calc.board().coach, inp = c.input(), plan = c.plan;
+      const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+      const at = (m) => ({ ...inp.mine.find(x => x.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y });
+      const movers = plan.moves.filter(m => !m.fixed && ((m.kind === 'charge' ? m.moveDist ?? 0 : m.dist) > 0.05));
+      const foe = movers.map(m => ({ unit: m.unit, kind: m.kind, gap: Math.min(...inp.theirs.map(t => N.unitGap(at(m), t))) }));
+      const over = (a, b) => a.models.some(p => b.models.some(q => Math.hypot(a.x + p.dx - b.x - q.dx, a.y + p.dy - b.y - q.dy) < ext(p.fp) + ext(q.fp) - 1e-6));
+      const pairs = (pl) => { const e = pl.moves.map(m => ({ ...inp.mine.find(x => x.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y })), out = []; for (let i = 0; i < e.length; i++) for (let j = i + 1; j < e.length; j++) if (over(e[i], e[j])) out.push([e[i].key, e[j].key]); return out; };
+      // (the same table planned without the rule that sets units apart: what it would have stacked)
+      const CO = await import('/calc/coach.mjs'), loose = CO.plainPlan(CO.coachPlan(inp, { apart: 0 }));
+      const stacked = pairs(plan), crowd = plan.moves.filter(m => m.crowd).map(m => m.unit), apart = plan.moves.filter(m => m.apart).map(m => m.unit);
+      return { movers: movers.length, engagement: N.ENGAGEMENT, minGap: Math.min(99, ...foe.map(f => f.gap)), near: foe.filter(f => f.gap <= N.ENGAGEMENT), stacked, stackedLoose: pairs(loose), apart, crowd,
+        // a pair of units left on each other has a unit whose row says it has no room there (so a unit set apart
+        // stands on no other, unless that other is one of those)
+        told: stacked.every(p => p.some(k => crowd.includes(k))) };
+    });
+    // (the units of one army on the map now that stand on each other)
+    const stackedNow = () => cp.evaluate(() => {
+      const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+      const us = window.__calc.board().units.filter(u => u.tk.startsWith('A:')), out = [];
+      const over = (a, b) => a.models.some(p => b.models.some(q => Math.hypot(a.x + p.dx - b.x - q.dx, a.y + p.dy - b.y - q.dy) < ext(p.fp) + ext(q.fp) - 1e-6));
+      for (let i = 0; i < us.length; i++) for (let j = i + 1; j < us.length; j++) if (over(us[i], us[j])) out.push([us[i].tk, us[j].tk]);
+      return out;
+    });
+    // (1.176.0) the Shoot section as it stands: every target with the units that shoot it, in the order shown
+    let shotByTwo = 0;
+    const shootOrder = async (c, when) => {
+      const so = await cp.evaluate(() => ({ note: document.getElementById('board-coach-shootorder')?.textContent ?? null,
+        groups: [...document.querySelectorAll('#board-coach .coach-sec[data-sec="shooting"] .coach-group')].map(g => ({ tk: g.dataset.group, rows: [...g.querySelectorAll('.coach-row')].map(r => ({ unit: r.dataset.unit, ord: r.querySelector('.coach-ord')?.dataset.order ?? null, solo: /nothing else in its sights/.test(r.textContent) })) })) }));
+      const byOf = (tk, unit) => c.plan.kills.find(k => k.key === tk)?.by.find(b => b.key === unit);
+      const multi = so.groups.filter(g => g.rows.length > 1);
+      shotByTwo += multi.length;
+      check(`Shoot (${when}): the units that shoot one target stand in the order to shoot it, numbered from 1 - the unit with nothing else in its sights first`,
+        so.groups.every(g => g.rows.every((r, i) => { const b = byOf(g.tk, r.unit); return !!b && r.ord === (g.rows.length > 1 ? String(i + 1) : null) && (i === 0 || byOf(g.tk, g.rows[i - 1].unit).order <= b.order) && (i === 0 || byOf(g.tk, g.rows[i - 1].unit).alt <= b.alt + 1e-9) && r.solo === (g.rows.length > 1 && !(b.alt > 0)); }))
+        && (multi.length ? /in the order given: the unit with nothing else in its sights first/.test(so.note ?? '') : so.note === null),
+        JSON.stringify({ note: (so.note ?? '').slice(0, 60), groups: so.groups.map(g => [g.tk, g.rows.map(r => { const b = byOf(g.tk, r.unit); return [r.unit, r.ord, r.solo, b?.order, b ? +b.alt.toFixed(2) : null]; })]) }).slice(0, 700));
+      return multi;
+    };
+    await cp.goto(`${BASE}/calc/`); await cp.waitForSelector('textarea[data-side="A"]');
+    await cp.fill('textarea[data-side="A"]', SW_LIST); await cp.tap('button[data-action="parse"][data-side="A"]');
+    await cp.fill('textarea[data-side="B"]', ORK_LIST); await cp.tap('button[data-action="parse"][data-side="B"]');
+    await cp.tap('button[data-action="view"][data-value="board"]');
+    await cp.waitForSelector('#board-tri');
+    const nA = await cp.evaluate(() => window.__calc.state.armies.A.units.length), nB = await cp.evaluate(() => window.__calc.state.armies.B.units.length);
+    // ⚡ Place the rest: a whole army set up in its deployment zone in one tap
+    check('Deploy: "⚡ Place the rest (n)" is offered for both armies', new RegExp(`Place the rest \\(${nA}\\)`).test(await cp.textContent('#board-place-all-A')) && new RegExp(`\\(${nB}\\)`).test(await cp.textContent('#board-place-all-B')), `${await cp.textContent('#board-place-all-A')} / ${await cp.textContent('#board-place-all-B')}`);
+    // (1.179.1) the units line of my army as the tablet shows it: one line, the button beside it or under it, inside the column
+    const unitsLab = await cp.evaluate(() => {
+      const e = document.getElementById('board-units-lab-A'), b = document.getElementById('board-place-all-A'), col = e?.closest('.tri-army');
+      const r = e?.getBoundingClientRect(), q = b?.getBoundingClientRect();
+      return { h: r?.height ?? 0, fs: e ? parseFloat(getComputedStyle(e).fontSize) : 0, bottom: r?.bottom ?? 0, right: r?.right ?? 0, colRight: col?.getBoundingClientRect().right ?? 0, btn: q ? { top: q.top, right: q.right } : null, text: e?.textContent ?? '' };
+    });
+    {
+      // the set-up tip: under my army only, with the figures of the test games (1.179.0)
+      const tip = await cp.evaluate(() => { const els = [...document.querySelectorAll('#board-deploy-tip')]; return { n: els.length, text: els[0]?.textContent ?? '', side: els[0]?.closest('.tri-army')?.dataset.side ?? null, shown: !!els[0] && els[0].getBoundingClientRect().height > 10 }; });
+      check('Deploy: under my army (and only mine) a tip says how to set up, with the figures of the test games', tip.n === 1 && tip.side === 'A' && tip.shown && /Set up forward/.test(tip.text) && /Place the rest/.test(tip.text) && /won 46% of 600 games against itself set up forward \(4 VP a game fewer\), and 55% instead of 62%/.test(tip.text), JSON.stringify(tip).slice(0, 400));
+      await cp.screenshot({ path: join(SHOTS, 'calc_179_deploy_tip.png') });
+    }
+    await cp.tap('#board-place-all-A');
+    const zoneOk = () => cp.evaluate(() => { const b = window.__calc.board(); return b.units.every(u => u.models.every(m => { const x = u.x + m.dx, y = u.y + m.dy; return x > 0 && x < 44 && y > 0 && y < 60; })); });
+    const sideN = (X) => cp.evaluate((s) => window.__calc.board().tokens.filter(t => t.tk.startsWith(`${s}:`)).length, X);
+    check('⚡ Place the rest: every unit of mine is on the table and the button is gone', (await sideN('A')) === nA && (await cp.locator('#board-place-all-A').count()) === 0 && (await zoneOk()) && coachLogs.some(l => /place the rest: \d+ of \d+ units of A/.test(l)), `${await sideN('A')} of ${nA}`);
+    {
+      // no two units on top of each other: the closest pair of models of different units keeps a gap
+      const clash = await cp.evaluate(() => {
+        const us = window.__calc.board().units, ext = (fp) => fp.r ?? Math.max(fp.rx ?? 0, fp.hw ?? 0, fp.ry ?? 0, fp.hh ?? 0), small = (fp) => fp.r ?? Math.min(fp.rx ?? fp.hw ?? 0, fp.ry ?? fp.hh ?? 0);
+        let worst = null;
+        for (let i = 0; i < us.length; i++) for (let j = i + 1; j < us.length; j++) for (const a of us[i].models) for (const b of us[j].models) {
+          const d = Math.hypot(us[i].x + a.dx - us[j].x - b.dx, us[i].y + a.dy - us[j].y - b.dy) - small(a.fp) - small(b.fp);
+          if (!worst || d < worst.d) worst = { d, a: us[i].tk, b: us[j].tk };
+        }
+        return worst;
+      });
+      check('⚡ Place the rest: no unit is set up on top of another', clash && clash.d > -0.05, JSON.stringify(clash));
+    }
+    check('… and the tip goes when my army is on the table', (await cp.locator('#board-deploy-tip').count()) === 0);
+    check('… and the units line was on one line on the tablet, ⚡ Place the rest under it', unitsLab.h > 0 && unitsLab.h <= unitsLab.fs * 1.9 && !!unitsLab.btn && unitsLab.btn.top >= unitsLab.bottom - 1 && unitsLab.btn.right <= unitsLab.colRight + 1, JSON.stringify(unitsLab));
+    await cp.tap('#board-place-all-B');
+    check('… and the same for the opponent: both armies are on the table', (await sideN('B')) === nB && (await cp.locator('#board-place-all-B').count()) === 0 && (await zoneOk()), `${await sideN('B')} of ${nB}`);
+    check('a plan (not the live table) has no Coach card', (await cp.locator('#board-coach').count()) === 0);
+    await cp.screenshot({ path: join(SHOTS, 'calc_174_place_the_rest.png') });
+
+    // 🔴 Live table: the Coach plans my turn
+    await cp.tap('#board-live'); await cp.waitForSelector('#board-live-bar');
+    await planned();
+    // (the plan is worked out twice: with the first odds, then with the in-cover / standing-still / half-range ones when
+    //  they arrive. The checks below read the second, so that a plan read here is still the plan when a row is tapped)
+    await cp.waitForFunction(() => { const c = window.__calc.board().coach; return c.complete && c.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready'; }, null, { timeout: 120000 });
+    const c0 = await coach();
+    const lay0 = await cp.evaluate(() => {
+      const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+      return { coach: r('#board-coach'), col: r('#board-army-A'), map: r('#board-svg'), inCol: !!document.querySelector('#board-army-A #board-coach'), first: document.querySelector('#board-army-A')?.firstElementChild?.id, vw: innerWidth, vh: innerHeight, sx: document.documentElement.scrollWidth };
+    });
+    check('tablet: the Coach sits on top of my army\'s column, beside the map (both on screen, nothing wider than the screen)',
+      lay0.inCol && lay0.first === 'board-coach-host' && lay0.coach.r <= lay0.map.x + 1 && lay0.map.y < lay0.vh - 200 && lay0.map.w >= 380 && lay0.coach.w >= 280 && lay0.sx <= lay0.vw + 1, JSON.stringify(lay0));
+    const steps0 = await cp.$$eval('#board-coach-steps .coach-step', els => els.map(e => `${e.dataset.value}${e.classList.contains('on') ? '*' : ''}`));
+    check('my turn: the card is live, on the Movement phase, with the four phases as steps', c0.myTurn === true && c0.phase === 'movement' && (await cp.getAttribute('#board-coach', 'data-live')) === '1' && (await cp.getAttribute('#board-coach', 'data-phase')) === 'movement' && steps0.join() === 'movement*,shooting,charge,fight' && /your turn · round 1/.test(await cp.textContent('#board-coach-title')), `${steps0.join()} ${JSON.stringify({ t: c0.myTurn, p: c0.phase })}`);
+    // (the tick box is 32 px with a ::after that widens what a finger hits: the target is the box and that margin)
+    const rows0 = await cp.$$eval('#board-coach .coach-sec[data-sec="movement"] .coach-row', els => els.map(e => { const t = e.querySelector('.coach-tick'); return { unit: e.dataset.unit, kind: e.dataset.kind, tick: !!t, h: t ? t.getBoundingClientRect().height - 2 * parseFloat(getComputedStyle(t, '::after').top) : 0 }; }));
+    check('Move: one row for each unit of mine on the table, each with a tick box big enough for a finger (44 px or more)', rows0.length === nA && c0.plan.moves.length === nA && new Set(rows0.map(r => r.unit)).size === nA && rows0.every(r => r.tick && r.h >= 44) && (await cp.getAttribute('#board-coach', 'data-units')) === String(nA), JSON.stringify(rows0.slice(0, 3)));
+    const nObj = await cp.evaluate(() => window.__calc.mission().objectives.length);
+    check('"As this leaves the table": every objective with who holds it, the primary it pays, and their best reply', c0.plan.objectives.length === nObj && (await cp.locator('#board-coach-objs .coach-obj').count()) === nObj && Number.isFinite(c0.plan.score.now) && Number.isFinite(c0.plan.score.next) && /Primary:/.test(await cp.textContent('#board-coach-score')) && /Their turn: what you stand to lose/.test(await cp.textContent('#board-coach-reply-lab')), JSON.stringify({ o: c0.plan.objectives.length, nObj, s: c0.plan.score }));
+    {
+      // what I stand to lose in their turn: the rows are the plan's (20% of a unit or more, the first four), each names who; the
+      // figure is their best reply and a spread one mixed (1.179.0), so no unit in their reach is called safe outright
+      const rows = await cp.evaluate(() => [...document.querySelectorAll('#board-coach .coach-sec[data-sec="end"] .coach-threat')].map(el => ({ tk: el.dataset.tk, loss: +el.dataset.loss, text: el.textContent.replace(/\s+/g, ' ').trim() })));
+      const want = c0.plan.threats.filter(t => t.loss >= 0.2).slice(0, 4);
+      check('their turn: the units that stand to lose a fifth or more are listed with the plan\'s own figures and who does it', rows.length === want.length && rows.every((r, i) => r.tk === want[i].unit && Math.abs(r.loss - want[i].loss) < 0.001 && /lost to \S/.test(r.text)) && c0.plan.threats.every(t => t.by.length >= 1 && t.loss > 0 && t.loss <= 1 && t.p >= 0 && t.p <= t.loss + 0.4),
+        JSON.stringify({ rows: rows.map(r => [r.tk, r.loss, r.text.slice(0, 50)]), want: want.map(t => [t.unit, +t.loss.toFixed(3)]), all: c0.plan.threats.map(t => [t.unit, +t.loss.toFixed(2), t.by.length]) }).slice(0, 700));
+      const how = await cp.evaluate(() => document.getElementById('board-coach-how-risk')?.textContent ?? '');
+      check('"How the coach decides" says the loss is two answers mixed, and what the dice said of each', /two answers mixed half and half/.test(how) && /called units safe that then lost 16% of their wounds/.test(how) && /the plan says 21% lost where the dice take 25%/.test(how) && /against a player who charges everything \(about 33% said, 42% lost/.test(how) && /against a player who plays the objectives the figure is about right \(34% said, 37% lost in 80 games\)/.test(how), how.slice(0, 300));
+    }
+    const movers0 = c0.plan.moves.filter(m => !m.fixed && (m.kind === 'charge' ? m.moveDist : m.dist) > 0.05);
+    const ends0 = await planEnds();
+    check('round 1: no move of the plan ends within engagement range of a unit of theirs; units of mine sent to the same ground are set apart where there is room (fewer stand on each other than without the rule), and a row says so where there is none',
+      ends0.movers === movers0.length && ends0.near.length === 0 && ends0.apart.length >= 1 && ends0.told && ends0.stacked.length < ends0.stackedLoose.length, JSON.stringify(ends0));
+    const notes0 = c0.plan.moves.filter(m => m.note);
+    const noteRows = await Promise.all(notes0.map(m => cp.textContent(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${m.unit}"]`)));
+    check('… and a unit set down beside the others (or cut short by them) says so on its Move row', notes0.length >= 1 && notes0.length === new Set([...ends0.apart, ...ends0.crowd]).size && notes0.every((m, i) => noteRows[i].includes(m.note)), JSON.stringify(notes0.map((m, i) => [m.unit, m.note, noteRows[i].slice(0, 160)])));
+    check('the plan moves units (round 1: towards the objectives) and says how far', movers0.length >= 2 && new RegExp(`${movers0.length} to move`).test(await cp.textContent('#board-coach .coach-sec[data-sec="movement"] h4')), `${movers0.length} movers`);
+    check('the card says what the coach does not count and how it was tested', /Not counted:/.test(await cp.innerHTML('#board-coach-how')) && /simulated/.test(await cp.innerHTML('#board-coach-how')) && /95% of 80 games/.test(await cp.innerHTML('#board-coach-how')) && /62% of 600 \(66% of 400 with four other pairs of armies\)/.test(await cp.innerHTML('#board-coach-how')) && /Where the army starts counts too/.test(await cp.innerHTML('#board-coach-how')));
+    await cp.screenshot({ path: join(SHOTS, 'calc_174_coach_plan.png') });
+    {
+      // (1.179.0) the fold opened: what the test games said, as a player reads it under the plan
+      await cp.tap('#board-coach-how > summary');
+      await cp.evaluate(() => document.getElementById('board-coach-how-risk').scrollIntoView({ block: 'center' }));
+      check('"How the coach decides" opens under the plan: the mixed risk, the test games and the set-up are on screen', (await cp.locator('#board-coach-how[open]').count()) === 1 && (await cp.locator('#board-coach-how li').count()) >= 7 && (await cp.locator('#board-coach-how-risk').isVisible()),
+        `${await cp.locator('#board-coach-how li').count()} lines`);
+      await cp.screenshot({ path: join(SHOTS, 'calc_179_coach_how.png') });
+      await cp.tap('#board-coach-how > summary');
+      await cp.waitForFunction(() => !document.getElementById('board-coach-how')?.open);
+      await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
+    }
+    {
+      // (1.175.0) an Advance that needs its roll to get onto an objective: the odds, and what a Command Re-roll makes of them.
+      // (1.179.0: with their turn counted as two answers mixed, the round-1 plan of this table has no such Advance of its own,
+      //  so the case is made when it is missing: a unit of mine is set down a move and a few inches short of an objective - the
+      //  planner itself is asked which unit and where - "my turn starts from here" is tapped, the row is read, and the unit
+      //  is put back where it stood, which gives the plan the checks below were written for)
+      const advOf = (c) => c.plan.moves.filter(m => m.advRoll && m.advP > 0.02 && m.advP < 0.9);
+      const settle = async () => {
+        // (the page again, as after any tap: the card is hidden and shown; the unit shows as moved, and the turn is started from here)
+        await cp.tap('#board-coach button[data-action="board-coach-toggle"]'); await cp.tap('#board-coach button[data-action="board-coach-toggle"]');
+        await cp.waitForSelector('#board-coach-restart', { timeout: 120000 });
+        await cp.tap('#board-coach-restart');
+        await cp.waitForFunction(() => { const c = window.__calc.board().coach; return c.complete && c.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready' && !document.querySelector('#board-coach-moved') && !Object.keys(c.done?.moved ?? {}).length; }, null, { timeout: 120000 });
+      };
+      let cA = c0, made = null;
+      if (!advOf(c0).length) {
+        made = await cp.evaluate(async () => {
+          const N = await import('/calc/nextturn.mjs'), CO = await import('/calc/coach.mjs');
+          const b = window.__calc.board(), inp = b.coach.input();
+          const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+          const onTable = (u) => u.models.every(m => { const r = ext(m.fp), X = u.x + m.dx, Y = u.y + m.dy; return X - r >= 0.5 && Y - r >= 0.5 && X + r <= 43.5 && Y + r <= 59.5; });
+          const home = inp.objs.find(o => o.cls === 'home' && o.side === inp.me), a0 = Math.atan2((home?.y ?? 0) < 30 ? -1 : 1, 0);   // towards my table edge
+          const objs = [...inp.objs].sort((p, q) => Math.hypot(p.x - 22, p.y - 30) - Math.hypot(q.x - 22, q.y - 30));
+          let tried = 0;
+          for (const u of [...inp.mine].sort((p, q) => p.models.length - q.models.length))
+            for (const o of objs) for (const extra of [4.5, 5.5, 3.5, 6.5]) for (const da of [0, 0.5, -0.5, 1, -1]) {
+              const d = (u.move ?? 6) + extra, at = { ...u, x: o.x + Math.cos(a0 + da) * d, y: o.y + Math.sin(a0 + da) * d };
+              if (tried >= 48 || !onTable(at) || inp.theirs.some(q => N.unitGap(at, q) < 9)) continue;
+              tried++;
+              const row = CO.coachPlan({ ...inp, mine: inp.mine.map(x => x.key === u.key ? at : x) }, {}).moves.find(x => x.unit === u.key);
+              if (!(row?.advRoll && row.advP > 0.02 && row.advP < 0.9)) continue;
+              const p = b.plan; Object.assign(p.steps[p.cur].tokens[u.key], { x: at.x, y: at.y });
+              const now = window.__calc.board().tokens.find(x => x.tk === u.key);
+              return { unit: u.key, from: { x: u.x, y: u.y }, at: { x: at.x, y: at.y }, obj: o.id, roll: row.advRoll, p: row.advP, tried, set: !!now && Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6 };
+            }
+          return { set: false, tried };
+        });
+        if (made?.set) { await settle(); cA = await coach(); }
+      }
+      const adv = advOf(cA);
+      const rr = await cp.$$eval('#board-coach .coach-sec[data-sec="movement"] .coach-row', els => els.map(e => ({ unit: e.dataset.unit, rr: e.querySelector('.coach-cp')?.dataset.reroll ?? null, sub: e.querySelector('.coach-sub')?.textContent.replace(/\s+/g, ' ').trim() ?? '' })));
+      check('an Advance that needs its roll to reach an objective shows the roll, its odds and what a Command Re-roll (1 CP) makes of them (the one dice again)',
+        adv.length >= 1 && (!made || adv.some(m => m.unit === made.unit)) && adv.every(m => { const r = rr.find(x => x.unit === m.unit); return r && r.rr != null && Math.abs(Number(r.rr) - (1 - (1 - m.advP) ** 2)) < 0.002 && new RegExp(`on a ${m.advRoll}\\+ \\(${Math.round(m.advP * 100)}%\\) · Command Re-roll \\(1 CP\\): ${Math.round((1 - (1 - m.advP) ** 2) * 100)}%`).test(r.sub); })
+        && rr.filter(r => r.rr != null).length === adv.length, JSON.stringify({ made, adv: adv.map(m => [m.unit, m.advRoll, +m.advP.toFixed(3)]), rr: rr.filter(r => r.rr != null) }));
+      if (made?.set) {
+        await cp.evaluate((k) => { window.scrollTo(0, 0); document.querySelector(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${k}"]`)?.scrollIntoView({ block: 'center' }); }, made.unit);
+        await cp.screenshot({ path: join(SHOTS, 'calc_179_coach_advance_roll.png') });
+        await cp.evaluate(({ unit, from }) => { const p = window.__calc.board().plan; Object.assign(p.steps[p.cur].tokens[unit], { x: from.x, y: from.y }); }, made);
+        await settle();
+        const cB = await coach();
+        check('… and with the unit put back where it stood and "my turn starts from here" tapped, the plan is the one it was', JSON.stringify(cB.plan.moves) === JSON.stringify(c0.plan.moves) && (await cp.locator('#board-coach-moved').count()) === 0,
+          JSON.stringify({ was: c0.plan.moves.map(m => [m.unit, m.kind, +m.dist.toFixed(2)]), now: cB.plan.moves.map(m => [m.unit, m.kind, +m.dist.toFixed(2)]) }).slice(0, 700));
+        await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
+      }
+    }
+
+    // a row tapped: the move drawn on the map, the reasons under the row; the page does not jump
+    const m0 = movers0[0];
+    const sel0 = await cp.evaluate(() => window.__calc.board().sel), y0 = await cp.evaluate(() => window.scrollY);
+    await cp.locator(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${m0.unit}"] .coach-body`).tap();
+    await cp.waitForSelector('#hint-layer[data-kind="coach"]');
+    check('a row tapped: its move is drawn on the map (a ghost at the end), the reasons open under it, and neither the page nor the selection moves',
+      (await cp.getAttribute('#hint-layer', 'data-tk')) === m0.unit && (await cp.locator(`#hint-layer [data-hint="ghost"][data-tk="${m0.unit}"]`).count()) === 1 && (await cp.locator(`#board-coach .coach-row.on[data-unit="${m0.unit}"] .coach-why li`).count()) >= 1
+      && (await cp.evaluate(() => window.scrollY)) === y0 && (await cp.evaluate(() => window.__calc.board().sel)) === sel0 && (await cp.locator('#board-hint-bar').count()) === 1, `${await cp.getAttribute('#hint-layer', 'data-tk')} / ${m0.unit}`);
+    // 📍 Move it there on the map
+    await cp.locator(`#board-coach .coach-row.on[data-unit="${m0.unit}"] button[data-action="board-coach-apply"]`).tap();
+    await cp.waitForFunction((k) => window.__calc.board().coach.fresh && window.__calc.board().coach.done?.moved?.[k] > 0.05 && document.querySelector('#board-coach')?.dataset.state === 'ready', m0.unit, { timeout: 120000 });
+    const t1 = await tok(m0.unit), c1 = await coach(), m1 = c1.plan.moves.find(m => m.unit === m0.unit);
+    check('📍 Move it there on the map: the unit stands where the plan put it, counts as moved, and the rest of the turn is planned again from there',
+      near(t1.x, m0.mx ?? m0.x) && near(t1.y, m0.my ?? m0.y) && m1.fixed === true && near(c1.done.moved[m0.unit], m0.kind === 'charge' ? m0.moveDist : m0.dist, 0.3) && /✓ moved/.test(await cp.textContent(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${m0.unit}"]`)) && /1 unit is not where it stood/.test(await cp.textContent('#board-coach-moved')),
+      JSON.stringify({ t1, to: [m0.mx ?? m0.x, m0.my ?? m0.y], fixed: m1.fixed, moved: c1.done.moved[m0.unit], dist: m0.dist }));
+    // 🗺 Plan on map
+    await cp.tap('#board-coach-all');
+    await cp.waitForSelector('#hint-layer[data-kind="coach-all"]');
+    const movers1 = c1.plan.moves.filter(m => !m.fixed && (m.kind === 'charge' ? m.moveDist : m.dist) > 0.05);
+    check('🗺 Plan on map: every move still to make is drawn at once', (await cp.locator('#hint-layer [data-hint="ghost"]').count()) === movers1.length && (await cp.getAttribute('#board-coach-all', 'aria-pressed')) === 'true', `${await cp.locator('#hint-layer [data-hint="ghost"]').count()} ghosts, ${movers1.length} movers`);
+    await cp.screenshot({ path: join(SHOTS, 'calc_174_coach_plan_on_map.png') });
+    // a tick without moving: the unit stays where it is
+    const stay = c1.plan.moves.find(m => !m.fixed && m.unit !== m0.unit);
+    await cp.locator(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${stay.unit}"] .coach-tick`).tap();
+    await cp.waitForFunction((k) => window.__calc.board().coach.fresh && window.__calc.board().coach.done?.moved?.[k] === 0 && document.querySelector('#board-coach')?.dataset.state === 'ready', stay.unit, { timeout: 120000 });
+    const c2 = await coach();
+    check('a tick on a unit that has not moved: it stays where it is for this turn (no move for it in the plan)', c2.plan.moves.find(m => m.unit === stay.unit).fixed === true && (await cp.getAttribute(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${stay.unit}"] .coach-tick`, 'aria-pressed')) === 'true' && near((await tok(stay.unit)).x, (await cp.evaluate((k) => window.__calc.board().coach.input().mine.find(u => u.key === k).x, stay.unit))));
+    // 📍 Move all … as suggested
+    const left = c2.plan.moves.filter(m => !m.fixed && (m.kind === 'charge' ? m.moveDist : m.dist) > 0.05);
+    if (left.length > 1) {
+      await cp.tap('#board-coach-apply-all');
+      await cp.waitForFunction((n) => { const c = window.__calc.board().coach; return c.fresh && Object.values(c.done?.moved ?? {}).filter(v => v > 0.05).length >= n && document.querySelector('#board-coach')?.dataset.state === 'ready'; }, left.length + 1, { timeout: 120000 });
+      const c3 = await coach();
+      const at = await Promise.all(left.map(async m => ({ m, t: await tok(m.unit) })));
+      check('📍 Move all on the map as suggested: every unit stands where the plan put it; nothing is left to move', at.every(({ m, t }) => near(t.x, m.mx ?? m.x) && near(t.y, m.my ?? m.y)) && c3.plan.moves.every(m => m.fixed || !((m.kind === 'charge' ? m.moveDist : m.dist) > 0.05)),
+        JSON.stringify(c3.plan.moves.filter(m => !m.fixed).map(m => [m.unit, m.kind, m.dist])));
+      const st3 = await stackedNow();
+      await cp.screenshot({ path: join(SHOTS, 'calc_177_coach_units_apart.png') });
+      check('… and with the moves made, the only units of mine on each other on the map are those the plan said it had no room for', st3.every(p => p.some(k => ends0.crowd.includes(k) || c1.plan.moves.find(m => m.unit === k)?.crowd)), JSON.stringify({ st3, crowd: ends0.crowd }));
+    } else check('📍 Move all on the map as suggested (fewer than two moves were left)', (await cp.locator('#board-coach-apply-all').count()) === 0);
+    // Move done → Shoot
+    await cp.tap('#board-coach-next');
+    await planned('[data-phase="shooting"]');
+    const c4 = await coach();
+    const steps4 = await cp.$$eval('#board-coach-steps .coach-step', els => els.map(e => `${e.dataset.value}${e.classList.contains('on') ? '*' : ''}${e.classList.contains('past') ? '✓' : ''}`));
+    check('"Move done → Shoot": the tracker is on the Shooting phase, the card follows, no unit moves any more',
+      (await cp.evaluate(() => window.__calc.mission().game.phase)) === 'shooting' && c4.phase === 'shooting' && steps4.join() === 'movement✓,shooting*,charge,fight' && c4.plan.moves.every(m => m.fixed) && (await cp.locator('#board-coach .coach-sec.past[data-sec="movement"]').count()) === 1 && (await cp.locator('#board-coach .coach-sec.now[data-sec="shooting"]').count()) === 1, steps4.join());
+    const shooters4 = c4.plan.moves.filter(m => m.shoot);
+    if (shooters4.length) {
+      const s0 = shooters4[0];
+      const grp = await cp.$$eval('#board-coach .coach-sec[data-sec="shooting"] .coach-group', els => els.map(e => ({ tk: e.dataset.group, rows: [...e.querySelectorAll('.coach-row')].map(r => r.dataset.unit), text: e.querySelector('.coach-target').textContent.replace(/\s+/g, ' ') })));
+      check('Shoot: a target at a time with everything that shoots it, the odds it is destroyed and the wounds to expect', grp.length >= 1 && grp.some(g => g.tk === s0.shoot && g.rows.includes(s0.unit)) && grp.every(g => /shooting: \d+% destroyed, about [\d.]+ of its \d+ wounds/.test(g.text)), JSON.stringify(grp).slice(0, 400));
+      await shootOrder(c4, 'round 1, the Shooting phase');
+      // a target's casualties from the card
+      const lossBtn = cp.locator(`#board-coach .coach-group[data-group="${s0.shoot}"] .coach-loss button[data-delta="-1"]`).first();
+      const lost0 = await cp.evaluate(([k]) => { const [s, key] = [k.slice(0, 1), k.slice(2)]; return window.__calc.losses(s, key); }, [s0.shoot]);
+      if (await lossBtn.count()) {
+        await lossBtn.tap();
+        await cp.waitForFunction(() => window.__calc.board().coach.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready', null, { timeout: 120000 });
+        const lost1 = await cp.evaluate(([k]) => { const [s, key] = [k.slice(0, 1), k.slice(2)]; return window.__calc.losses(s, key); }, [s0.shoot]);
+        check('a casualty recorded from the target\'s row is a loss in the tracker (and the plan is made again)', JSON.stringify(lost1) !== JSON.stringify(lost0), `${JSON.stringify(lost0)} -> ${JSON.stringify(lost1)}`);
+      } else check('the target\'s row has a casualty stepper', false, 'no .coach-loss button');
+      // tick the shooter: it has shot
+      const c5a = await coach(), s1 = c5a.plan.moves.find(m => m.shoot);
+      if (s1) {
+        await cp.locator(`#board-coach .coach-sec[data-sec="shooting"] .coach-row[data-unit="${s1.unit}"] .coach-tick`).tap();
+        await cp.waitForFunction((k) => window.__calc.board().coach.fresh && window.__calc.board().coach.done?.shot?.[k] && document.querySelector('#board-coach')?.dataset.state === 'ready', s1.unit, { timeout: 120000 });
+        const c5 = await coach();
+        check('a shooter ticked off: it has shot, the plan gives it no target any more and lists it as done', !c5.plan.moves.find(m => m.unit === s1.unit).shoot && (await cp.locator(`#board-coach .coach-sec[data-sec="shooting"] .coach-row[data-unit="${s1.unit}"]`).count()) === 0 && /✓ shot:/.test(await cp.textContent('#board-coach .coach-sec[data-sec="shooting"]')));
+      }
+    } else check('Shoot: nothing in range is said plainly', /Nothing in range/.test(await cp.textContent('#board-coach .coach-sec[data-sec="shooting"]')));
+    await cp.screenshot({ path: join(SHOTS, 'calc_174_coach_shoot.png') });
+    await cp.locator('#board-army-A').screenshot({ path: join(SHOTS, 'calc_174_coach_column.png') });
+    // the old turn card says where the plan now is
+    check('"Your turn" below the map points to the Coach for the plan', (await cp.locator('#board-my-coachnote').count()) === 1 && /Coach/.test(await cp.textContent('#board-my-coachnote')));
+    // Charge and Fight phases from the stepper
+    await cp.locator('#board-coach-steps .coach-step[data-value="charge"]').tap();
+    await planned('[data-phase="charge"]');
+    const c6 = await coach();
+    check('the Charge phase: no unit shoots any more; charges show the roll they need', c6.phase === 'charge' && c6.plan.moves.every(m => !m.shoot) && c6.plan.moves.filter(m => m.kind === 'charge').every(m => m.need >= 2 && m.need <= 12) && (await cp.locator('#board-coach .coach-sec.now[data-sec="charge"]').count()) === 1, JSON.stringify(c6.plan.moves.filter(m => m.kind === 'charge').map(m => [m.unit, m.need])));
+    // their turn: a preview of my next turn, no tick boxes
+    await cp.tap('#board-live-confirm');
+    await toScore(cp);
+    await cp.tap('#play-turn-done');
+    await toTable(cp);
+    await cp.waitForSelector('#board-coach[data-state="ready"][data-live="0"]', { timeout: 120000 });
+    const c7 = await coach();
+    check('their turn: the Coach shows my next turn as the table stands, with nothing to tick', c7.myTurn === false && (await cp.locator('#board-coach-preview').count()) === 1 && (await cp.locator('#board-coach .coach-tick').count()) === 0 && (await cp.locator('#board-coach-steps').count()) === 0 && /your next turn/.test(await cp.textContent('#board-coach-title')) && Object.keys(c7.done?.moved ?? {}).length === 0, JSON.stringify({ t: c7.myTurn, d: c7.done }));
+    // ... and on top, their turn as it is played: my units in their reach, with my losses to record as they happen
+    {
+      const inReach = await cp.evaluate(() => window.__calc.board().next.res.threats.filter(t => t.by.length).map(t => ({ key: t.key, likely: t.likely })));
+      const rows = await cp.$$eval('#board-coach .coach-sec[data-sec="theirs"] .coach-reach', els => els.map(e => ({ tk: e.dataset.tk, likely: Number(e.dataset.likely), step: !!e.parentElement.querySelector(`.coach-loss[data-loss-tk="${e.dataset.tk}"] button[data-delta="-1"]`) })));
+      check('their turn: "Their turn now" lists my units in their reach, the likeliest to be destroyed first, each with its losses to record',
+        (await cp.getAttribute('#board-coach .coach-sec[data-sec="theirs"]', 'data-n')) === String(inReach.length) && rows.length === Math.min(5, inReach.length) && rows.every((r, i) => r.tk === inReach[i].key && r.step) && rows.every((r, i) => i === 0 || r.likely <= rows[i - 1].likely + 1e-9), JSON.stringify({ rows, inReach: inReach.slice(0, 5) }));
+      {
+        // the steppers of a row: its models and the wounds of its damaged model side by side, each button a full touch target
+        const st = await cp.$$eval('#board-coach .coach-sec[data-sec="theirs"] .coach-loss', els => els.map(e => { const m = [...e.querySelectorAll('.mini-step')].map(x => x.getBoundingClientRect()); const b = [...e.querySelectorAll('.mini-step button')].map(x => x.getBoundingClientRect()); const col = e.closest('.coach').getBoundingClientRect(); return { n: m.length, tops: m.map(r => Math.round(r.top)), right: Math.max(0, ...m.map(r => r.right)) - col.right, minW: Math.min(99, ...b.map(r => r.width)), minH: Math.min(99, ...b.map(r => r.height)), labs: [...e.querySelectorAll('.mini-step')].map(x => x.dataset.lab) }; }));
+        const two = st.filter(x => x.n === 2);
+        check('their turn: models and wounds are stepped side by side on one line, inside the column, with 40 px buttons',
+          st.every(x => x.right <= 0 && (x.n === 0 || (x.minW >= 40 && x.minH >= 40))) && two.every(x => x.tops[0] === x.tops[1] && x.labs.join() === 'models,wounds'), JSON.stringify(st.slice(0, 4)));
+      }
+      if (rows.length) {
+        const k0 = rows[0].tk, lost0 = await cp.evaluate((k) => window.__calc.losses(k.slice(0, 1), k.slice(2)), k0);
+        await cp.locator(`#board-coach .coach-sec[data-sec="theirs"] .coach-loss[data-loss-tk="${k0}"] button[data-delta="-1"]`).first().tap();
+        await cp.waitForFunction(() => window.__calc.board().coach.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready', null, { timeout: 120000 });
+        const lost1 = await cp.evaluate((k) => window.__calc.losses(k.slice(0, 1), k.slice(2)), k0);
+        check('their turn: a loss of mine recorded from that row is in the tracker', JSON.stringify(lost1) !== JSON.stringify(lost0), `${JSON.stringify(lost0)} -> ${JSON.stringify(lost1)}`);
+        await cp.locator(`#board-coach .coach-sec[data-sec="theirs"] .coach-reach[data-tk="${k0}"]`).tap();
+        await cp.waitForSelector('#hint-layer[data-kind="their-unit"]');
+        check('their turn: a row tapped shows on the map what reaches that unit', (await cp.getAttribute('#hint-layer', 'data-tk')) === k0);
+      }
+      await cp.screenshot({ path: join(SHOTS, 'calc_174_coach_their_turn.png') });
+    }
+    // (1.175.0) round 1, their turn: a turn closed with "Turn done" is a game under way - my next turn is round 2, the CP are known
+    {
+      const g1 = await cp.evaluate(() => { const g = window.__calc.mission().game; return { round: g.round, turn: g.next, turnsDone: g.turnsDone, cpA: g.A.cp, cpB: g.B.cp }; });
+      const inp = await cp.evaluate(() => { const c = window.__calc.board().coach.input(); return { round: c.round, cp: c.cp }; });
+      check('round 1, their turn (nothing scored yet): the game counts as under way - my next turn is round 2 and the Coach knows both players\' CP',
+        g1.round === 1 && g1.turn === 'B' && g1.turnsDone === 1 && inp.round === 2 && inp.cp.me === g1.cpA && inp.cp.them === g1.cpB && /your next turn · round 2/.test(await cp.textContent('#board-coach-title')), JSON.stringify({ g1, inp, title: await cp.textContent('#board-coach-title') }));
+      // what I can answer with in their turn (the core stratagems, by my CP) opens "Their turn now"
+      const ans = await cp.evaluate(() => (window.__calc.board().next.res.answers ?? []).map(a => ({ kind: a.kind, text: a.text })));
+      const dom = await cp.$$eval('#board-coach-answers .coach-answer', els => els.map(e => ({ kind: e.dataset.answer, text: e.textContent.replace(/\s+/g, ' ').trim(), head: e.querySelector('b')?.textContent ?? '' })));
+      const box = await cp.evaluate(() => { const e = document.getElementById('board-coach-answers'), sec = document.querySelector('#board-coach .coach-sec[data-sec="theirs"]'); return e ? { who: e.dataset.who, n: e.dataset.n, lab: e.querySelector('.coach-lab').textContent, first: sec.querySelector('h4').nextElementSibling === e } : null; });
+      check('their turn: "You can answer with" opens the card - the core stratagems I have the CP for, each named in bold with what it does here',
+        ans.length >= 1 && dom.length === ans.length && dom.every((d, i) => d.kind === ans[i].kind && d.text === ans[i].text.replace(': ', ' ') && /^[A-Z][A-Za-z -]+ \(\d CP\)$/.test(d.head))
+        && box && box.who === 'me' && box.n === String(ans.length) && box.first && new RegExp(`You can answer with · you have ${g1.cpA} CP`).test(box.lab) && ans.every(a => (/\(2 CP\)/.test(a.text) ? g1.cpA >= 2 : g1.cpA >= 1)), JSON.stringify({ ans, dom, box, cp: g1.cpA }));
+      await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
+      await cp.screenshot({ path: join(SHOTS, 'calc_175_coach_their_turn_answers.png') });
+      {
+        // (1.176.0) Smokescreen (1 CP): a SMOKE unit of mine set down in the open, in the sights of one of their guns
+        const sk = await cp.evaluate(async () => {
+          const N = await import('/calc/nextturn.mjs'), S = await import('/calc/sight.mjs');
+          const b = window.__calc.board(), c = b.coach.input(), pieces = c.geo?.pieces ?? [];
+          const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+          const onTable = (u) => u.models.every(m => { const r = ext(m.fp), X = u.x + m.dx, Y = u.y + m.dy; return X - r >= 0.5 && Y - r >= 0.5 && X + r <= 43.5 && Y + r <= 59.5; });
+          const dirs = [[0, -1], [1, 0], [-1, 0], [0, 1], [0.7071, -0.7071], [-0.7071, -0.7071], [0.7071, 0.7071], [-0.7071, 0.7071]];
+          for (const sm of c.mine.filter(u => (u.keywords ?? []).some(k => /^SMOKE$/i.test(k))))
+            for (const t of c.theirs.filter(x => Math.max(0, ...(x.ranges ?? [])) >= 18 && !N.engagedWith(x, c.mine).length))
+              for (const d of [12, 11, 13, 10, 14, 9, 15]) for (const [ux, uy] of dirs) {
+                const at = { ...sm, x: t.x + ux * d, y: t.y + uy * d }, gap = N.unitGap(at, t);
+                if (gap < 7 || gap > 14 || !onTable(at)) continue;
+                if (c.theirs.some(o => N.unitGap(at, o) < 4) || c.mine.some(o => o.key !== sm.key && N.unitGap(at, o) < 0.5)) continue;
+                const v = pieces.length ? S.unitSight(t, at, pieces, { range: 24 }) : { attackersSeeing: 1, cover: false };
+                if (!(v.attackersSeeing > 0) || v.cover) continue;
+                const p = b.plan; Object.assign(p.steps[p.cur].tokens[sm.key], { x: at.x, y: at.y });
+                const now = window.__calc.board().tokens.find(x => x.tk === sm.key);
+                return { unit: sm.key, gun: t.key, x: at.x, y: at.y, gap, set: !!now && Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6 };
+              }
+          return null;
+        });
+        if (sk?.set) {
+          // (the page again, as after any tap: the card is hidden and shown)
+          await cp.tap('#board-coach button[data-action="board-coach-toggle"]'); await cp.tap('#board-coach button[data-action="board-coach-toggle"]');
+          await cp.waitForFunction(() => { const b = window.__calc.board(); return b.coach.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready'; }, null, { timeout: 120000 });
+          const ans2 = await cp.evaluate(() => (window.__calc.board().next.res.answers ?? []).map(a => ({ kind: a.kind, text: a.text, unit: a.unit ?? null, by: a.by ?? null })));
+          const dom2 = await cp.$$eval('#board-coach-answers .coach-answer', els => els.map(e => ({ kind: e.dataset.answer, text: e.textContent.replace(/\s+/g, ' ').trim(), head: e.querySelector('b')?.textContent ?? '' })));
+          const sm = ans2.find(a => a.kind === 'smokescreen'), ord = { overwatch: 0, 'rapid-ingress': 1, smokescreen: 2, heroic: 3, counteroffensive: 4 };
+          check('their turn: Smokescreen (1 CP) is offered for a SMOKE unit of mine in the open in their sights (their shots at it hit one worse), and my answers stand in the order they are played',
+            !!sm && /^Smokescreen \(1 CP\): .+ gets the benefit of cover against their shooting this phase \(.+ hits? it one worse\)$/.test(sm.text) && Array.isArray(sm.by) && sm.by.length >= 1
+            && dom2.length === ans2.length && dom2.every((d, i) => d.kind === ans2[i].kind && d.text === ans2[i].text.replace(': ', ' ')) && dom2.find(d => d.kind === 'smokescreen')?.head === 'Smokescreen (1 CP)'
+            && ans2.every((a, i) => i === 0 || ord[ans2[i - 1].kind] <= ord[a.kind]), JSON.stringify({ sk, ans2, dom2 }).slice(0, 900));
+          await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
+          await cp.screenshot({ path: join(SHOTS, 'calc_176_coach_smokescreen.png') });
+        } else check('Smokescreen: a SMOKE unit of mine and a spot in the open in the sights of one of their guns', false, JSON.stringify(sk));
+      }
+      // a unit of mine brought to half strength in their turn (its models stepped down on its row) ...
+      const mineNow = await cp.evaluate(() => window.__calc.board().coach.input().mine.map(u => ({ key: u.key, left: u.left, total: u.total, ld: u.ld })));
+      const shown = await cp.$$eval('#board-coach .coach-sec[data-sec="theirs"] .coach-reach', els => els.map(e => e.dataset.tk));
+      const cand = mineNow.filter(u => shown.includes(u.key) && u.total >= 2 && u.ld >= 2).map(u => ({ ...u, taps: Math.max(0, u.left - Math.floor(u.total / 2)) })).sort((a, b) => a.taps - b.taps)[0];
+      if (cand) {
+        for (let i = 0; i < cand.taps; i++) {
+          await cp.locator(`#board-coach .coach-sec[data-sec="theirs"] .coach-loss[data-loss-tk="${cand.key}"] .mini-step[data-lab="models"] button[data-delta="-1"]`).tap();
+          await cp.waitForFunction(([k, n]) => { const c = window.__calc.board().coach; return c.fresh && c.input().mine.find(u => u.key === k)?.left === n && document.querySelector('#board-coach')?.dataset.state === 'ready'; }, [cand.key, cand.left - i - 1], { timeout: 120000 });
+        }
+        // ... and my turn comes: its battle-shock roll is due in my Command phase
+        if (await cp.locator('#board-live-confirm').count()) await cp.tap('#board-live-confirm');
+        await toScore(cp); await cp.tap('#play-turn-done'); await toTable(cp);
+        await cp.waitForSelector('#board-coach[data-state="ready"][data-live="1"]', { timeout: 120000 });
+        await cp.waitForFunction(() => window.__calc.board().coach.fresh && document.querySelector('#board-coach')?.dataset.state === 'ready', null, { timeout: 120000 });
+        const g2 = await cp.evaluate(() => { const g = window.__calc.mission().game; return { round: g.round, turn: g.next, phase: g.phase, cpA: g.A.cp, cpB: g.B.cp }; });
+        if (await cp.locator('#board-coach-problems button[data-action="board-coach-more"]').count()) { await cp.locator('#board-coach-problems button[data-action="board-coach-more"]').tap(); await cp.waitForSelector('#board-coach[data-state="ready"]'); }
+        const probs = await cp.$$eval('#board-coach-problems .coach-problem', els => els.map(e => ({ tk: e.dataset.tk ?? null, text: e.textContent.replace(/\s+/g, ' ').trim() })));
+        const c8 = await coach(), half = (await cp.evaluate(() => window.__calc.board().coach.input().mine.map(u => ({ key: u.key, left: u.left, total: u.total, ld: u.ld })))).find(u => u.key === cand.key);
+        const shock = probs.find(q => q.tk === cand.key && /battle-shock roll/.test(q.text));
+        const holds = (c8.plan.moves.find(m => m.unit === cand.key)?.holds ?? []).length > 0;
+        // (01.07) the roll fails on less than its Leadership on 2D6
+        const failP = (ld) => { let n = 0; for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b < ld) n++; return n / 36; };
+        check('my Command phase, round 2: a unit of mine at half strength is told its battle-shock roll (its Leadership, how often it fails; Insane Bravery when it holds an objective)',
+          g2.round === 2 && g2.turn === 'A' && g2.phase === 'command' && half && half.left * 2 <= half.total && !!shock && new RegExp(`battle-shock roll on ${half.ld}\\+ now \\(fails ${Math.round(failP(half.ld) * 100)}%`).test(shock.text) && /Insane Bravery \(1 CP\)/.test(shock.text) === (holds && g2.cpA > 0),
+          JSON.stringify({ g2, half, holds, shock, probs: probs.slice(0, 5) }));
+        check('a new turn starts with a clean map: the row drawn on it in the turn before is gone', (await cp.locator('#hint-layer[data-kind="their-unit"]').count()) === 0 && (await cp.evaluate(() => window.__calc.board().hint ?? null)) === null, JSON.stringify(await cp.evaluate(() => window.__calc.board().hint ?? null)));
+        await cp.evaluate(() => { window.scrollTo(0, 0); document.getElementById('board-coach').scrollIntoView({ block: 'start' }); });
+        await cp.screenshot({ path: join(SHOTS, 'calc_175_coach_battle_shock.png') });
+        // what they can answer my plan with stands with the phase of mine it is played in
+        const want = ['movement', 'shooting', 'charge', 'fight'].map(w => ({ when: w, rows: (c8.plan.answers ?? []).filter(a => a.when === w) })).filter(x => x.rows.length);
+        const got = await cp.$$eval('#board-coach .coach-answers[data-who="them"]', els => els.map(e => ({ when: e.dataset.when, sec: e.closest('.coach-sec')?.dataset.sec ?? null, lab: e.querySelector('.coach-lab').textContent, rows: [...e.querySelectorAll('.coach-answer')].map(r => ({ kind: r.dataset.answer, text: r.textContent.replace(/\s+/g, ' ').trim() })) })));
+        check('my turn: what they can answer with (Fire Overwatch, Heroic Intervention, Counteroffensive, by their CP) stands in the phase it is played in',
+          want.length >= 1 && got.length === want.length && want.every((w, i) => got[i].when === w.when && got[i].sec === w.when && got[i].rows.length === w.rows.length && w.rows.every((a, j) => got[i].rows[j].kind === a.kind && got[i].rows[j].text === a.text.replace(': ', ' ')))
+          && got.every(x => new RegExp(`they have ${g2.cpB} CP`).test(x.lab)) && (c8.plan.answers ?? []).every(a => a.cp <= g2.cpB) && (await cp.locator('#board-coach-answers').count()) === 0, JSON.stringify({ want: want.map(w => [w.when, w.rows.map(a => a.kind)]), got, cpB: g2.cpB }));
+        // a charge or an Advance that is no sure thing: what a Command Re-roll makes of it
+        const chg = c8.plan.moves.filter(m => m.kind === 'charge');
+        const rr = await cp.$$eval('#board-coach .coach-sec[data-sec="charge"] .coach-row', els => els.map(e => ({ unit: e.dataset.unit, rr: e.querySelector('.coach-cp')?.dataset.reroll ?? null, text: e.querySelector('.coach-sub')?.textContent.replace(/\s+/g, ' ').trim() ?? '' })));
+        const unsure = chg.filter(m => m.chargeP > 0.02 && m.chargeP < 0.9);
+        check('a charge that is no sure thing shows what a Command Re-roll (1 CP) makes of it: 1 − (1 − p)², the whole roll again',
+          g2.cpA > 0 && unsure.length >= 1 && chg.every(m => { const r = rr.find(x => x.unit === m.unit), on = m.chargeP > 0.02 && m.chargeP < 0.9; return r && (on ? r.rr != null && Math.abs(Number(r.rr) - (1 - (1 - m.chargeP) ** 2)) < 0.002 && /Command Re-roll \(1 CP\): \d+%/.test(r.text) : r.rr == null); }),
+          JSON.stringify({ cpA: g2.cpA, chg: chg.map(m => [m.unit, +m.chargeP.toFixed(3)]), rr }));
+        if (unsure.length) await intoView(cp.locator(`#board-coach .coach-sec[data-sec="charge"] .coach-row[data-unit="${unsure[0].unit}"]`));
+        await cp.screenshot({ path: join(SHOTS, 'calc_175_coach_stratagems.png') });
+        await cp.locator('#board-army-A').screenshot({ path: join(SHOTS, 'calc_175_coach_stratagems_column.png') });
+        {
+          // (1.176.0) the order of my fights: units that charged first, then where striking first saves most (12.04)
+          const fo = await cp.evaluate(() => { const n = document.getElementById('board-coach-fightorder'); return { note: n?.textContent ?? null, first: n?.dataset.first ?? null, ch: Number(n?.dataset.chargers ?? -1), on: Number(n?.dataset.ongoing ?? -1),
+            rows: [...document.querySelectorAll('#board-coach .coach-sec[data-sec="fight"] .coach-row')].map(r => ({ unit: r.dataset.unit, ord: r.querySelector('.coach-ord')?.dataset.order ?? null })) }; });
+          const wantF = c8.plan.moves.filter(m => m.fight?.order != null).sort((a, b) => a.fight.order - b.fight.order);
+          const co = (c8.plan.answers ?? []).find(a => a.kind === 'counteroffensive');
+          check('Fight: my fights are numbered in the order to fight them (units that charged first, then where striking first saves most), with who picks when (12.04)',
+            wantF.length >= 2 && fo.rows.map(r => r.unit).join() === wantF.map(m => m.unit).join() && fo.rows.every((r, i) => r.ord === String(i + 1)) && fo.first === wantF[0].unit && c8.plan.fightFirst === wantF[0].unit
+            && fo.ch === wantF.filter(m => m.fight.first).length && fo.on === wantF.filter(m => !m.fight.first).length && /^Fight in this order: /.test(fo.note ?? '') && (fo.ch > 0 ? /your units that charged/.test(fo.note) : /you pick first/.test(fo.note))
+            && wantF.every((m, i) => i === 0 || (wantF[i - 1].fight.first ? 1 : 0) >= (m.fight.first ? 1 : 0)) && wantF.every((m, i) => i === 0 || wantF[i - 1].fight.first !== m.fight.first || wantF[i - 1].fight.gain >= m.fight.gain - 1e-9)
+            && (!co || (co.unit === wantF[0].unit && /Fight first with /.test(co.text))), JSON.stringify({ fo, want: wantF.map(m => [m.unit, m.fight.order, m.fight.first, +m.fight.gain.toFixed(2)]), co }));
+          await cp.evaluate(() => document.querySelector('#board-coach .coach-sec[data-sec="fight"]').scrollIntoView({ block: 'start' }));
+          await cp.screenshot({ path: join(SHOTS, 'calc_176_coach_fight_order.png') });
+        }
+        {
+          // (1.177.0) round 2, the armies close: every move ends clear of their units, and the units of mine apart
+          const ends8 = await planEnds();
+          check('round 2 (the armies have closed): no move of the plan ends within engagement range of a unit of theirs (09.05, 09.06), charges included (their move part); units of mine are set apart where there is room',
+            ends8.movers >= 2 && ends8.near.length === 0 && ends8.minGap > ends8.engagement && ends8.told && ends8.stacked.length <= ends8.stackedLoose.length, JSON.stringify(ends8));
+          {
+            // (1.178.0) a charge made for what it stops: the Charge row says whom it ties up and what that saves
+            const c9 = await coach(), ties = c9.plan.moves.filter(m => m.kind === 'charge' && m.tie?.length);
+            const tieRows = await cp.$$eval('#board-coach .coach-sec[data-sec="charge"] .coach-row', els => els.map(e => ({ unit: e.dataset.unit, tie: e.querySelector('.coach-tie')?.textContent ?? null })));
+            check(`Charge: a charge that keeps their unit off my others says "ties them up" with what it saves, and no other charge says so (${ties.length} such charge${ties.length === 1 ? '' : 's'} in this plan)`,
+              tieRows.length >= 1 && tieRows.every(r => (r.tie != null) === ties.some(m => m.unit === r.unit)) && ties.every(m => /^ties them up: .+ \d+% → \d+% lost in their turn/.test(tieRows.find(r => r.unit === m.unit)?.tie ?? '') && /^it ties .+ up \(in combat it does not shoot or charge your others, 09\.07\)/.test(m.why.find(w => /^it ties /.test(w)) ?? '') && m.tie.every(x => x.was - x.now >= 0.08)),
+              JSON.stringify({ ties: ties.map(m => [m.unit, m.target, m.tie]), tieRows }));
+            if (ties.length) { await intoView(cp.locator(`#board-coach .coach-sec[data-sec="charge"] .coach-row[data-unit="${ties[0].unit}"]`)); await cp.screenshot({ path: join(SHOTS, 'calc_178_coach_ties_up.png') }); }
+          }
+          // (1.176.0) the order to shoot in, in the plan of round 2 (more is in range than in round 1)
+          const multi = await shootOrder(c8, 'round 2, the plan of the turn');
+          check('Shoot: in round 1 or 2 a target was shot by two units or more (so the numbering was on the page)', shotByTwo >= 1, `${shotByTwo} such targets`);
+          if (multi.length) { await intoView(cp.locator(`#board-coach .coach-sec[data-sec="shooting"] .coach-group[data-group="${multi[0].tk}"]`)); await cp.screenshot({ path: join(SHOTS, 'calc_176_coach_shoot_order.png') }); }
+        }
+        {
+          // (1.176.0) Explosives (1 CP), my Shooting phase: a unit of theirs set down about 5" from an EXPLOSIVES / GRENADES unit of mine
+          // (in the open, in its sight, engaged with nothing), and that unit of mine told to stay where it is
+          const ex = await cp.evaluate(async () => {
+            const N = await import('/calc/nextturn.mjs'), S = await import('/calc/sight.mjs');
+            const b = window.__calc.board(), c = b.coach.input(), pieces = c.geo?.pieces ?? [];
+            const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
+            const onTable = (u) => u.models.every(m => { const r = ext(m.fp), X = u.x + m.dx, Y = u.y + m.dy; return X - r >= 0.5 && Y - r >= 0.5 && X + r <= 43.5 && Y + r <= 59.5; });
+            for (const g of c.mine.filter(u => (u.keywords ?? []).some(k => /^(EXPLOSIVES|GRENADES)$/i.test(k)) && !N.engagedWith(u, c.theirs).length))
+              for (const t of c.theirs.filter(x => !N.engagedWith(x, c.mine).length))
+                for (let d = 4; d <= 14; d += 0.25) for (const [ux, uy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
+                  const at = { ...t, x: g.x + ux * d, y: g.y + uy * d }, gap = N.unitGap(g, at);
+                  if (gap < 4.5 || gap > 6 || !onTable(at)) continue;
+                  if (c.mine.some(o => o.key !== g.key && N.unitGap(at, o) < 2.6) || c.theirs.some(o => o.key !== t.key && N.unitGap(at, o) < 0.5)) continue;
+                  if (pieces.length && !(S.unitSight(g, at, pieces, { range: 8 }).attackersSeeing > 0)) continue;
+                  const p = b.plan; Object.assign(p.steps[p.cur].tokens[t.key], { x: at.x, y: at.y });
+                  const now = window.__calc.board().tokens.find(x => x.tk === t.key);
+                  return { g: g.key, t: t.key, x: at.x, y: at.y, gap, set: !!now && Math.abs(now.x - at.x) < 1e-6 && Math.abs(now.y - at.y) < 1e-6 };
+                }
+            return null;
+          });
+          if (ex?.set) {
+            await cp.locator(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${ex.g}"] .coach-tick`).tap();
+            await cp.waitForFunction((k) => { const c = window.__calc.board().coach; return c.fresh && c.done?.moved?.[k] != null && document.querySelector('#board-coach')?.dataset.state === 'ready'; }, ex.g, { timeout: 120000 });
+            const c9 = await coach(), tr = c9.plan.tricks ?? [];
+            const far = tr.length ? await cp.evaluate(async ([u, on]) => { const N = await import('/calc/nextturn.mjs'); const c = window.__calc.board().coach, i = c.input(), m = c.plan.moves.find(x => x.unit === u), a = i.mine.find(x => x.key === u), t = i.theirs.find(x => x.key === on);
+              return { gap: N.unitGap({ ...a, x: m.mx ?? m.x, y: m.my ?? m.y }, t), adv: !!m.adv, engaged: N.engagedWith(t, i.mine).length }; }, [tr[0].unit, tr[0].on]) : null;
+            const dom = await cp.evaluate(() => { const e = document.querySelector('#board-coach .coach-answers[data-who="mine"]'); return e ? { when: e.dataset.when, sec: e.closest('.coach-sec')?.dataset.sec ?? null, lab: e.querySelector('.coach-lab').textContent, rows: [...e.querySelectorAll('.coach-answer')].map(r => ({ kind: r.dataset.answer, head: r.querySelector('b')?.textContent ?? '', text: r.textContent.replace(/\s+/g, ' ').trim() })) } : null; });
+            const cpNow = await cp.evaluate(() => window.__calc.mission().game.A.cp);
+            check('Shoot: Explosives (1 CP) is offered when a unit of mine that carries them ends its move within 8" of an unengaged unit of theirs it can see - six dice, a mortal wound on each 4+, with what that does to the target',
+              tr.length === 1 && tr[0].kind === 'explosives' && tr[0].when === 'shooting' && tr[0].cp === 1 && cpNow >= 1 && !!far && far.gap <= 8 + 1e-6 && !far.adv && far.engaged === 0
+              && /^Explosives \(1 CP\): .+ on .+, within 8" - six dice, a mortal wound on each 4\+ \((3 of its \d+ wounds on average(, destroys it \d+% of the time)?|it has \d wounds? left: destroyed \d+% of the time)\)$/.test(tr[0].text)
+              && !!dom && dom.when === 'shooting' && dom.sec === 'shooting' && dom.rows.length === 1 && dom.rows[0].kind === 'explosives' && dom.rows[0].head === 'Explosives (1 CP)' && dom.rows[0].text === tr[0].text.replace(': ', ' ')
+              && new RegExp(`^Worth a command point · you have ${cpNow} CP`).test(dom.lab), JSON.stringify({ ex, tr, far, dom, cpNow }).slice(0, 900));
+            await cp.evaluate(() => document.querySelector('#board-coach .coach-answers[data-who="mine"]')?.scrollIntoView({ block: 'center' }));
+            await cp.screenshot({ path: join(SHOTS, 'calc_176_coach_explosives.png') });
+          } else check('Explosives: a unit of mine with EXPLOSIVES / GRENADES and a free spot 5" from it for a unit of theirs', false, JSON.stringify(ex));
+        }
+      } else check('their turn: a unit of mine of two models or more is in their reach (to bring to half strength)', false, JSON.stringify({ shown, mineNow }));
+    }
+    // hide / show
+    await cp.tap('#board-coach button[data-action="board-coach-toggle"]');
+    check('▴ hides the plan (the card keeps its title), ▾ brings it back', (await cp.getAttribute('#board-coach', 'data-open')) === '0' && (await cp.locator('#board-coach .coach-sec').count()) === 0);
+    await cp.tap('#board-coach button[data-action="board-coach-toggle"]');
+    await cp.waitForSelector('#board-coach[data-state="ready"]');
+    await cctx.close();
+
+    // a phone: the same card above the turn cards, below the map
+    const pctx = await browser.newContext({ ...devices['Pixel 7'] });
+    const pp = await pctx.newPage();
+    pp.on('pageerror', e => consoleErrors.push(`coach phone: ${e}`));
+    pp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`coach phone: ${m.text()}`); });
+    pp.on('dialog', d => d.accept());
+    await pp.goto(`${BASE}/calc/`); await pp.waitForSelector('textarea[data-side="A"]');
+    await pp.fill('textarea[data-side="A"]', SW_LIST); await pp.tap('button[data-action="parse"][data-side="A"]');
+    await pp.fill('textarea[data-side="B"]', ORK_LIST); await pp.tap('button[data-action="parse"][data-side="B"]');
+    await pp.tap('button[data-action="view"][data-value="board"]');
+    await pp.waitForSelector('#board-svg');
+    await pp.tap('#board-place-all-A'); await pp.tap('#board-place-all-B');
+    check('phone: "⚡ All of …" in the tray sets up both armies', (await pp.evaluate(() => window.__calc.board().tokens.length)) === nA + nB, `${await pp.evaluate(() => window.__calc.board().tokens.length)} of ${nA + nB}`);
+    await pp.tap('#board-live'); await pp.waitForSelector('#board-live-bar');
+    await pp.waitForSelector('#board-coach[data-state="ready"]', { timeout: 120000 });
+    const pl = await pp.evaluate(() => {
+      const host = document.getElementById('board-coach-host'), nxt = document.getElementById('board-next-host'), svg = document.getElementById('board-svg');
+      const cr = document.getElementById('board-coach').getBoundingClientRect();
+      return { before: !!(host.compareDocumentPosition(nxt) & Node.DOCUMENT_POSITION_FOLLOWING), afterMap: !!(svg.compareDocumentPosition(host) & Node.DOCUMENT_POSITION_FOLLOWING), w: cr.width, vw: innerWidth, sx: document.documentElement.scrollWidth, rows: document.querySelectorAll('#board-coach .coach-sec[data-sec="movement"] .coach-row').length };
+    });
+    check('phone: the Coach comes after the map and before the turn cards, full width, nothing wider than the screen', pl.before && pl.afterMap && pl.w > pl.vw - 40 && pl.sx <= pl.vw + 1 && pl.rows === nA, JSON.stringify(pl));
+    await intoView(pp.locator('#board-coach'));
+    await pp.screenshot({ path: join(SHOTS, 'calc_174_coach_phone.png') });
+    await pctx.close();
+  }
+
+  // --- the rules as printed (1.180): ability texts and their conditions, close-quarters shooting (10.06), no core
+  // ability among the attack rules, a defence against ranged attacks in the Shooting phase only
+  if (sec(40)) {
+    const rctx = await browser.newContext({ ...devices['Pixel 7'] });
+    const rp = await rctx.newPage();
+    rp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`printed rules: ${m.text()}`); });
+    rp.on('pageerror', e => consoleErrors.push(`printed rules: ${e}`));
+    await rp.goto(`${BASE}/calc/`);
+    await rp.waitForSelector('textarea[data-side="A"]');
+    const KANZ = 'Kanz (500 points)\n\nOrks\nWar Horde (1 Detachment Point)\nTake and Hold\nIncursion (1000 points)\n\nOTHER DATASHEETS\n\nKilla Kans (125 points)\n  • 3x Killa Kan\n    • 3x Kan klaw\n      3x Big shoota\n\nBattlewagon (160 points)\n  • 1x Big shoota\n    1x Deff rolla\n    1x Kannon\n';
+    await rp.fill('textarea[data-side="A"]', KANZ); await rp.tap('button[data-action="parse"][data-side="A"]');
+    await rp.fill('textarea[data-side="B"]', ORK_LIST); await rp.tap('button[data-action="parse"][data-side="B"]');
+    const rtxt = (sel) => rp.$eval(sel, e => e.textContent.replace(/\s+/g, ' ').trim());
+    check('the footer says which datasheets are read as printed, and from when', /as printed: Wahapedia export of \d+ \w+ 2026, for 9\d\d datasheets/.test(await rtxt('#data-printed')), await rtxt('#data-printed'));
+    await rp.tap('button[data-action="view"][data-value="attack"]');
+    const done = () => rp.waitForFunction(() => { const s = window.__calc?.state; return s && !s.busy && s.result; }, null, { timeout: 30000 });
+    const target = async (re) => { const v = await rp.$eval('select[data-input="target"]', (sel, src) => [...sel.options].find(o => new RegExp(src).test(o.textContent))?.value, re.source); await rp.selectOption('select[data-input="target"]', v); };
+    const add = async (name) => { await rp.tap('button[data-action="open-add"]'); await rp.tap(`.pick:has-text("${name}")`); await done(); };
+    const card = () => rp.locator('[data-attacker]').last();
+    const spt = () => card().locator('button[data-action="arule"]', { hasText: 'Spiteful Power Trip' });
+    // the ability as printed, and its condition read from the target's Toughness
+    await target(/Boyz/);
+    await add('Killa Kans');
+    check('an ability is shown with its printed text (Spiteful Power Trip)', (await spt().getAttribute('title')) === 'This unit’s attacks that target a unit that has no models with a T of 7+ have +1 to hit rolls.', await spt().getAttribute('title'));
+    check('"no models with a T of 7+": on against Boyz (T5)', (await spt().getAttribute('aria-pressed')) === 'true');
+    const wBoyz = await rp.evaluate(() => window.__calc.state.result.steps.hits);
+    check('no core ability among the attack rules (Deadly Demise has its own place in the turn chain)', (await card().locator('button[data-action="arule"]', { hasText: 'Deadly Demise' }).count()) === 0);
+    await intoView(card());
+    await rp.screenshot({ path: join(SHOTS, 'calc_180_printed_rule_on.png') });
+    await target(/Battlewagon/); await done();
+    check('... and off against a Battlewagon (T10), with the reason on the chip', (await spt().getAttribute('aria-pressed')) === 'false' && /target T below 7/.test(await spt().textContent()), await spt().textContent());
+    await intoView(card());
+    await rp.screenshot({ path: join(SHOTS, 'calc_180_printed_rule_off.png') });
+    check('the hits against Boyz had the +1 (3 big shootas, BS5+ with +1: more than 3 hits of 9 shots on average)', wBoyz > 3.5, String(wBoyz));
+    // a defence "against ranged attacks": the target's Mobile Fortress counts in the Shooting phase, not in the Fight phase
+    const mf = () => rp.locator('button[data-action="rule"]', { hasText: 'Mobile Fortress' });
+    check('the target’s printed defence is on in the Shooting phase (Mobile Fortress: ranged attacks have -1 D)', (await mf().getAttribute('aria-pressed')) === 'true' && !/\bdim\b/.test(await mf().getAttribute('class')) && (await mf().getAttribute('title')) === 'Ranged attacks that target this unit have -1 D.', `${await mf().getAttribute('class')} | ${await mf().getAttribute('title')}`);
+    await rp.tap('button[data-action="phase"][data-value="fight"]');
+    await rp.waitForFunction(() => window.__calc?.state?.phase === 'fight');
+    await target(/Battlewagon/);     // (each phase keeps its own target)
+    await rp.waitForSelector('button[data-action="rule"]');
+    check('... and greyed out in the Fight phase', /\bdim\b/.test(await mf().getAttribute('class')), await mf().getAttribute('class'));
+    await rp.tap('button[data-action="phase"][data-value="shooting"]');
+    await rp.waitForFunction(() => window.__calc?.state?.phase === 'shooting');
+    // close-quarters shooting by a VEHICLE (10.06)
+    await target(/Meganobz/);
+    await card().locator('button[data-action="remove"]').tap();        // the Killa Kans leave: the Battlewagon shoots alone
+    await rp.waitForFunction(() => document.querySelectorAll('[data-attacker]').length === 0);
+    await add('Battlewagon');
+    await card().locator('button[data-action="shooting-type"][data-value="cq"]').tap(); await done();
+    const cqRow = card().locator('[data-cq-target]');
+    check('an engaged VEHICLE that shoots: the rule (10.06) and the choice of target are shown', (await cqRow.count()) === 1 && /10\.06/.test(await cqRow.textContent()) && /−1 to hit/.test(await cqRow.textContent()), (await cqRow.count()) ? await cqRow.textContent() : 'no row');
+    const blocked = () => card().locator('.weapon[data-row]').evaluateAll(els => els.map(e => `${e.querySelector('.wname').textContent.trim()}: ${e.querySelector('.tag.warn')?.textContent.trim() ?? 'shoots'}`));
+    const own = await blocked();
+    check('at the unit it is engaged with: its Blast weapon is out', own.some(t => /Frag.*Blast weapons cannot target a unit this unit is engaged with/.test(t)), own.join(' | '));
+    const own106 = await rp.evaluate(() => { const st = window.__calc.state.result.steps; return st.hits / st.attacks; });
+    check('its other weapons hit on 6s there: BS5+ with -1 to hit (10.06)', Math.abs(own106 - 1 / 6) < 0.03, String(own106));
+    await intoView(cqRow);
+    await rp.screenshot({ path: join(SHOTS, 'calc_180_cq_target.png') });
+    await cqRow.locator('button[data-action="cq-target"][data-value="other"]').tap(); await done();
+    const oth = await blocked();
+    check('at another unit: every weapon may shoot, all at -1 to hit', oth.every(t => !/Blast weapons cannot/.test(t)), oth.join(' | '));
+    const oth106 = await rp.evaluate(() => { const st = window.__calc.state.result.steps; return st.hits / st.attacks; });
+    check('... and at another unit too (no close-quarters weapon is spared)', Math.abs(oth106 - 1 / 6) < 0.03, String(oth106));
+    await rctx.close();
   }
 
   if (secTimes.length) secTimes.at(-1).t1 ??= Date.now();

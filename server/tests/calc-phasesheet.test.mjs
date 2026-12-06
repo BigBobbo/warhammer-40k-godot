@@ -78,6 +78,20 @@ test('stratagems: the phases of your turn, and what can be used in the opponent�
   assert.deepEqual(P.stratagemPhases({ turn: 'Your turn', phase: 'Movement or Charge phase', when: 'Your Movement phase or your Charge phase.' }), ['movement', 'charge']);
 });
 
+test('stratagems: the RESTRICTIONS line is part of the card (15.01) - Insane Bravery once per battle, Rapid Ingress not in the first battle round', () => {
+  const s = P.phaseSheet({ units: [], stratagems: STRATAGEMS.filter(x => x.detachment === 'Core') });
+  const entry = (name) => s.phases.flatMap(p => p.entries).find(e => e.name === name);
+  // 15.04: "RESTRICTIONS: You cannot use this stratagem more than once per battle."
+  assert.match(entry('INSANE BRAVERY').restrictions, /cannot use this stratagem more than once per battle/i);
+  assert.deepEqual(entry('INSANE BRAVERY').usage, { per: 'battle', uses: 1 });
+  assert.ok(s.once.some(e => e.name === 'INSANE BRAVERY'), 'so it has a tick among the once-per-battle rules');
+  // 15.07: "RESTRICTIONS: You cannot use this stratagem during the first battle round."
+  assert.match(entry('RAPID INGRESS').restrictions, /during the first battle round/i);
+  assert.equal(entry('RAPID INGRESS').usage, null);
+  // a stratagem without the line
+  assert.equal(entry('FIRE OVERWATCH').restrictions, '');
+});
+
 test('the sheet: one entry per rule with its units, core abilities by the rule, army rules first', () => {
   const lethal = { id: 'x', name: 'Hunters', text: 'This unit’s melee attacks have [Lethal Hits].', type: 'unit' };
   const s = P.phaseSheet({
@@ -125,7 +139,9 @@ test('Space Wolves list: Combat Doctrines is the army rule, each doctrine once p
   assert.deepEqual(P.optionsOf(input.armyRules[0].text), ['Assault doctrine', 'Devastator doctrine', 'Tactical doctrine']);
   const s = P.phaseSheet(input);
   const names = (id, kind) => s.phases.find(p => p.id === id).entries.filter(e => !kind || e.kind === kind).map(e => e.name);
-  assert.deepEqual(s.once.map(e => e.name), ['Combat Doctrines']);
+  // ... and the abilities whose limit is printed beside their name ("Teleport Homer (Once per battle, per unit)")
+  // ... and the core stratagems whose RESTRICTIONS say once per battle (Insane Bravery 15.04, New Orders)
+  assert.deepEqual(s.once.map(e => e.name), ['Combat Doctrines', 'Teleport Homer', 'INSANE BRAVERY', 'NEW ORDERS']);
   assert.deepEqual(P.ticksOf(s.once[0]).map(t => t.label), ['Assault doctrine', 'Assault doctrine (Assault Mastery)', 'Devastator doctrine', 'Tactical doctrine']);
   assert.equal(names('command')[0], 'Combat Doctrines', 'the army rule comes first');
   assert.ok(names('command').includes('Strategic Acumen'));
@@ -150,7 +166,8 @@ test('Orks list: Waaagh! is once per battle; defences are listed for the opponen
   const army = A.importArmy(list('gw-orks-1000.txt'));
   const s = P.phaseSheet(A.phaseSheetInput(army));
   const names = (id, kind) => s.phases.find(p => p.id === id).entries.filter(e => !kind || e.kind === kind).map(e => e.name);
-  assert.deepEqual(s.once.map(e => e.name), ['Waaagh!']);
+  // the army rule, and the datasheet abilities printed as "(Once per battle, per unit)"
+  assert.deepEqual(s.once.map(e => e.name), ['Waaagh!', 'Ammo Runts', 'Boss’ Ammo Runt', 'INSANE BRAVERY', 'NEW ORDERS']);
   assert.equal(P.ticksOf(s.once[0]).length, 1);
   assert.equal(names('command')[0], 'Waaagh!');
   assert.deepEqual(names('enemy').filter(n => !/^[A-Z' !-]+$/.test(n)), ['Arrogant Invulnerability', 'Mobile Fortress', 'Deadly Demise D6', 'Feel No Pain 6+']);

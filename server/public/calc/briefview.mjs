@@ -105,6 +105,6 @@ export function briefHtml() {
         <div class="small">${dead.mine.length ? `Dead for you (no targets): <b>${esc(dead.mine.join(', '))}</b>.` : 'No dead cards for you.'} ${dead.theirs.length ? `Dead for them: <b>${esc(dead.theirs.join(', '))}</b>.` : 'None dead for them.'}</div>
         <div class="lab tiny muted" style="margin-top:8px">Their units worth secondary VP to you</div>${d.hitList(me)}`, wideNow)}</section>
       ${watch.length ? `<section class="section">${fold('watch', `They can do this in your turn (${watch.length})`, watch.map(s =>
-        `<div class="ability" data-watch="${esc(s.name)}"><b>${esc(s.name)}</b> <span class="muted tiny">${s.cp}CP · ${esc(s.phase ?? '')}</span><div class="muted">${s.when ? `<b>When:</b> ${esc(s.when)}` : ''}${s.effect ? `${s.when ? '<br>' : ''}<b>Effect:</b> ${esc(s.effect)}` : ''}</div></div>`).join(''), wideNow)}</section>` : ''}
+        `<div class="ability" data-watch="${esc(s.name)}"><b>${esc(s.name)}</b> <span class="muted tiny">${s.cp}CP · ${esc(s.phase ?? '')}</span><div class="muted">${s.when ? `<b>When:</b> ${esc(s.when)}` : ''}${s.effect ? `${s.when ? '<br>' : ''}<b>Effect:</b> ${esc(s.effect)}` : ''}${s.restrictions ? `<br><b>Restrictions:</b> ${esc(s.restrictions)}` : ''}</div></div>`).join(''), wideNow)}</section>` : ''}
     </div></div>`;
 }

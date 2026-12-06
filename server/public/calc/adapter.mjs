@@ -16,8 +16,9 @@ import { solveCounts, quickStat } from './choose.mjs';
 import { footprint } from './board.mjs';
 import { BASE_SIZE_OVERRIDES } from '../js/lib/gameformat.mjs';
 import { STRATAGEMS } from './stratagems-11e.mjs';
+import { ABILITIES_11E_UNITS, ABILITIES_11E_TEXTS, ABILITIES_11E_ASOF, DETACHMENTS_11E, ARMY_RULES_11E, STATLINES_11E, WEAPONS_11E } from './abilities-11e.mjs';
 import {
-  parseOffensive, parseDefensiveText, parseConditions, conditionsMet, describeConditions,
+  parseOffensive, parseDefensiveText, unitPhraseFits, parseConditions, conditionsMet, describeConditions,
   stratagemRole, stratagemPhases, stratagemEligible, phraseInKeywords, parseWeaponBullets, weaponNamed,
 } from './rules.mjs';
 export { describeConditions };
@@ -81,6 +82,61 @@ export function applyErrata(raw = dc.RAW_DATA, errata = ERRATA, bundleVersion = 
 }
 export const ERRATA_RESULT = applyErrata();
 
+const PRINTED_DONE = new WeakMap();
+/**
+ * Put the printed stat lines, keywords and Damaged thresholds (abilities-11e.mjs STATLINES_11E, from Wahapedia's
+ * export) on the datasheet records: the rules data's own were made before the faction packs changed them (rules
+ * audit, December 2026: Toughness of 109 model lines, Move of 36, Wounds of 10). A profile is changed only where the
+ * printed datasheet has a line of its name. An invulnerable save "against ranged attacks only" goes to
+ * invuln_sv_ranged ("melee": invuln_sv_melee); one with another note (one model only) is left as it is.
+ * Returns what was changed.
+ */
+export function applyPrintedStatlines(raw = dc.RAW_DATA, printed = STATLINES_11E) {
+  if (PRINTED_DONE.has(raw)) return PRINTED_DONE.get(raw);
+  const res = { units: 0, lines: 0, changed: { M: 0, T: 0, Sv: 0, W: 0, Ld: 0, OC: 0, InSv: 0 }, keywords: 0, damaged: 0, list: [] };
+  PRINTED_DONE.set(raw, res);
+  const key = (k) => String(k ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  for (const u of raw.units ?? []) {
+    const p = printed?.[`${u.faction_id}::${u.id}`];
+    if (!p) continue;
+    res.units++;
+    for (const [name, M, T, Sv, inv, kind, W, Ld, OC] of p.l) {
+      const prof = (u.profiles ?? []).find(x => x.name === name);
+      if (!prof) continue;
+      res.lines++;
+      const set = (f, v) => { if (v > 0 && Number(prof[f] ?? 0) !== v) { res.list.push(`${u.faction_id}::${u.id} ${name}: ${f} ${prof[f] ?? '-'} -> ${v}`); prof[f] = v; res.changed[f]++; } };
+      set('M', M); set('T', T); set('Sv', Sv); set('W', W); set('Ld', Ld); set('OC', OC);
+      const was = [prof.invuln_sv ?? 0, prof.invuln_sv_ranged ?? 0, prof.invuln_sv_melee ?? 0].join('/');
+      if (kind === 'a') { prof.invuln_sv = inv; delete prof.invuln_sv_ranged; delete prof.invuln_sv_melee; }
+      else if (kind === 'r') { prof.invuln_sv = null; prof.invuln_sv_ranged = inv; delete prof.invuln_sv_melee; }
+      else if (kind === 'm') { prof.invuln_sv = null; prof.invuln_sv_melee = inv; delete prof.invuln_sv_ranged; }
+      else if (kind === '') { prof.invuln_sv = null; delete prof.invuln_sv_ranged; delete prof.invuln_sv_melee; }
+      const now = [prof.invuln_sv ?? 0, prof.invuln_sv_ranged ?? 0, prof.invuln_sv_melee ?? 0].join('/');
+      if (was !== now) { res.changed.InSv++; res.list.push(`${u.faction_id}::${u.id} ${name}: invulnerable save (all/ranged/melee) ${was} -> ${now}`); }
+    }
+    // keywords as printed; the datasheet's name is a keyword too (02.01.01)
+    if (p.k?.length) {
+      const before = [...(u.keywords ?? []), ...(u.faction_keywords ?? [])].map(key).sort().join('|');
+      const kws = [...p.k];
+      if (!kws.some(k => key(k) === key(u.name))) kws.push(u.name);
+      u.keywords = kws;
+      if (p.f?.length) u.faction_keywords = [...p.f];
+      if ([...u.keywords, ...(u.faction_keywords ?? [])].map(key).sort().join('|') !== before) res.keywords++;
+    }
+    if (p.d) { u.damaged_at = p.d; res.damaged++; }
+    if (p.c?.length) u.character_models = [...p.c];
+  }
+  // detachment points as printed
+  res.detachmentPoints = 0;
+  for (const d of raw.detachments ?? []) {
+    const dp = DETACHMENTS_11E[`${d.faction_id}::${d.id}`]?.p;
+    if (printed === STATLINES_11E && dp > 0 && Number(d.detachment_points) !== dp) { res.list.push(`${d.faction_id}::${d.id}: detachment points ${d.detachment_points} -> ${dp}`); d.detachment_points = dp; res.detachmentPoints++; }
+  }
+  console.log(`[calc] printed datasheets (${ABILITIES_11E_ASOF.slice(0, 10)}): stat lines of ${res.lines} model lines checked, changed M ${res.changed.M}, T ${res.changed.T}, Sv ${res.changed.Sv}, W ${res.changed.W}, Ld ${res.changed.Ld}, OC ${res.changed.OC}, invulnerable save ${res.changed.InSv}; keywords of ${res.keywords} datasheets; ${res.damaged} Damaged thresholds`);
+  return res;
+}
+export const PRINTED_RESULT = applyPrintedStatlines();
+
 // ---------------------------------------------------------------------------
 // How current is the rules data?
 //
@@ -101,19 +157,22 @@ const SLATE_LABEL = { launch: '11th edition launch data', 'pre-launch-provisiona
 
 /** Where a datasheet record comes from, and from when. */
 export function recordStamp(dcUnit) {
+  // the datasheet as printed (abilities-11e.mjs): its stat lines, keywords, abilities and weapon profiles are read
+  // from Wahapedia's export, whatever the record's own origin
+  const printed = printedAbilities(dcUnit) ? { printed: PRINTED_ABILITIES_ASOF, note: `stat lines, abilities and weapon profiles as printed: Wahapedia export of ${fmtDataDate(PRINTED_ABILITIES_ASOF)}` } : null;
   const src = /@(\d{4}-\d{2}-\d{2})$/.exec(dcUnit?.source ?? '');
   if (src) {
     // a Warhammer Legends datasheet (data-patches.mjs applyLegendsDatasheets) is not in the codex
-    if (dcUnit.is_legend) return { kind: 'codex', date: src[1], label: 'Warhammer Legends (Wahapedia)' };
+    if (dcUnit.is_legend) return { kind: 'codex', date: src[1], label: 'Warhammer Legends (Wahapedia)', ...printed };
     const codex =CODEX_OVERLAY_FACTIONS[dcUnit.faction_id]?.codex?.replace(/\s*\(11th edition\)/, '') ?? 'Codex datasheet';
-    return { kind: 'codex', date: src[1], label: `${codex} (Wahapedia)` };
+    return { kind: 'codex', date: src[1], label: `${codex} (Wahapedia)`, ...printed };
   }
   const slate = dcUnit?.game_version?.dataslate ?? null;
   const gv = (dc.RAW_DATA.gameVersions ?? []).find(g => g.dataslate === slate);
-  // points and weapon profiles from a newer release (applyErrata); the abilities are still the bundle's
+  // points and weapon profiles from a newer release (applyErrata); the abilities are the bundle's unless printed ones are known
   const err = /^40kdc-([\d.]+)@(\d{4}-\d{2}-\d{2})$/.exec(dcUnit?.errata ?? '');
-  if (err) return { kind: 'errata', date: err[2], label: `40kdc ${err[1]} points and weapon profiles`, note: `abilities: 40kdc ${dc.DATASET_VERSION}, ${fmtDataDate(gv?.effective_date)}` };
-  return { kind: 'base', date: gv?.effective_date ?? null, label: `40kdc ${dc.DATASET_VERSION}: ${SLATE_LABEL[slate] ?? gv?.label ?? 'dataset'}` };
+  if (err) return { kind: 'errata', date: err[2], label: `40kdc ${err[1]} points${printed ? '' : ' and weapon profiles'}`, note: `abilities: 40kdc ${dc.DATASET_VERSION}, ${fmtDataDate(gv?.effective_date)}`, ...printed };
+  return { kind: 'base', date: gv?.effective_date ?? null, label: `40kdc ${dc.DATASET_VERSION}: ${SLATE_LABEL[slate] ?? gv?.label ?? 'dataset'}`, ...printed };
 }
 
 /** The newest date in the whole rules data (dataset snapshots and codex datasheets). */
@@ -292,6 +351,14 @@ function resolveUnit(roster, ru) {
 function isCharacter(dcUnit) {
   return (dcUnit.keywords ?? []).some(k => /^character$/i.test(k));
 }
+/** Is this model of a CHARACTER datasheet a CHARACTER model? (All of them, unless the datasheet prints the keyword for some: character_models.) */
+function isCharacterModel(dcUnit, modelName) {
+  const only = dcUnit?.character_models;
+  if (!only?.length) return true;
+  const key = (x) => String(x ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  const n = key(modelName);
+  return only.some(c => { const k = key(c); return k === n || k.includes(n) || n.includes(k); });
+}
 
 function rosterParts(roster) {
   const parts = [];
@@ -305,7 +372,11 @@ function rosterParts(roster) {
 /** 'leader' | 'support' for a character that can be attached, else null. */
 export function attachRole(part) {
   if (eligibleBodyguardIds(part).size === 0) return null;
-  return part.dcUnit.attachment_role === 'support' || part.ru.leader_attachment?.role === 'support' ? 'support' : 'leader';
+  // the printed datasheet says which it is (24.34 Support, 24.23 Leader)
+  const core = printedAbilities(part.dcUnit)?.c ?? [];
+  const printed = core.includes('Support') && !core.includes('Leader') ? 'support' : core.includes('Leader') ? 'leader' : null;
+  if (part.ru.leader_attachment?.role === 'support') return 'support';
+  return printed ?? (part.dcUnit.attachment_role === 'support' ? 'support' : 'leader');
 }
 
 /** Datasheet ids this character may join (Leader list + enhancement grants). */
@@ -347,7 +418,7 @@ export function enhancementGrants(ru) {
   const out = { keywords: [], move: 0, name: null };
   const eid = ru?.enhancement?.id ?? ru?.enhancement?.ref?.id;
   const e = eid ? (dc.RAW_DATA.enhancements ?? []).find(x => x.id === eid) : null;
-  const m = String(e?.rules_text ?? '').replace(/\s+/g, ' ').match(/(?:^|\. )This unit has:\s*•(.*)$/);
+  const m = String(enhancementText(e).text ?? '').replace(/\s+/g, ' ').match(/(?:^|\. )This unit has:\s*•(.*)$/);
   if (!m) return out;
   out.name = e.name;
   for (const b of m[1].split('•').map(s => s.trim().replace(/\.$/, ''))) {
@@ -591,6 +662,32 @@ const SUPPORTED_KW = new Set([
   'psychic', 'anti', 'hunter', 'pistol', 'close-quarters', 'extra-attacks', 'one-shot', 'assault',
 ]);
 
+/**
+ * [ANTI-non-MONSTER/VEHICLE 2+]: critical wounds on 2+ against a unit that is NEITHER (24.03 with a "non-" keyword).
+ * The rules data has it in two shapes, neither of them usable as it stands: an anti with no keyword and
+ * excluded_target_keywords (40kdc 1.5.1), or - cut at the slash by the import - "Anti Non-Monster 2+" followed by
+ * "Anti Vehicle 2+". Both become one entry { keyword_id: 'anti', parameters: { threshold, not: [...] } }.
+ */
+function antiNon(keywords) {
+  const out = [];
+  for (let i = 0; i < keywords.length; i++) {
+    const k = keywords[i];
+    const p = k.parameters ?? {};
+    if (k.keyword_id !== 'anti') { out.push(k); continue; }
+    if (!p.target_keyword && p.excluded_target_keywords?.length) { out.push({ keyword_id: 'anti', parameters: { threshold: p.threshold, not: [...p.excluded_target_keywords] } }); continue; }
+    if (/^non-/i.test(String(p.target_keyword ?? ''))) {
+      const not = [String(p.target_keyword).replace(/^non-/i, '')];
+      // the rest of the list the slash cut off: the anti entries that follow with the same value
+      while (keywords[i + 1]?.keyword_id === 'anti' && keywords[i + 1].parameters?.threshold === p.threshold && !/^non-/i.test(String(keywords[i + 1].parameters?.target_keyword ?? ''))
+        && (keywords[i + 1].parameters?.required_target_keywords_any ?? []).length <= 1) { not.push(String(keywords[i + 1].parameters.target_keyword)); i++; }
+      out.push({ keyword_id: 'anti', parameters: { threshold: p.threshold, not } });
+      continue;
+    }
+    out.push(k);
+  }
+  return out;
+}
+
 export function weaponKw(keywords) {
   const kw = { anti: [] };
   const tags = [];
@@ -602,12 +699,14 @@ export function weaponKw(keywords) {
   // target unit has one or more of those keywords". limits: [{ field, any, not, label }] - field is the
   // kw field it switches (or 'anti:<KEYWORD>').
   const limits = [];
-  for (const k of keywords ?? []) {
+  for (const k of antiNon(keywords ?? [])) {
     const p = k.parameters ?? {};
     const id = k.keyword_id;
     const any = (p.required_target_keywords_any ?? []).map(x => String(x).toUpperCase());
     const not = (p.excluded_target_keywords ?? []).map(x => String(x).toUpperCase());
-    const limited = any.length > 0 || not.length > 0;
+    // [ANTI-non-MONSTER/VEHICLE 2+] (antiNon): the keywords are the ability's own, not a limit beside it
+    const antiNot = id === 'anti' && Array.isArray(p.not) ? p.not.map(x => String(x).toUpperCase()) : null;
+    const limited = !antiNot && (any.length > 0 || not.length > 0);
     const field = { 'lethal-hits': 'lethal', 'sustained-hits': 'sustained', 'devastating-wounds': 'dev', 'twin-linked': 'twin', lance: 'lance', precision: 'precision', 'ignores-cover': 'ignoresCover', anti: `anti:${String(p.target_keyword ?? '').toUpperCase()}` }[id];
     switch (id) {
       case 'torrent': kw.torrent = true; break;
@@ -622,7 +721,8 @@ export function weaponKw(keywords) {
       case 'twin-linked': kw.twin = true; break;
       case 'blast': kw.blast = Number(p.value ?? 1) || 1; break;
       case 'cleave': kw.cleave = Number(p.value ?? 1) || 1; break;
-      case 'rapid-fire': kw.rapidFire = Number(p.value ?? 1) || 1; break;
+      // X can be dice ("[RAPID FIRE D3]", "[RAPID FIRE D6+3]"): the engine rolls them (24.30)
+      case 'rapid-fire': kw.rapidFire = typeof p.value === 'string' && /d/i.test(p.value) ? p.value.toUpperCase() : (Number(p.value ?? 1) || 1); break;
       case 'melta': kw.melta = Number(p.value ?? 2) || 2; break;
       case 'heavy': kw.heavy = true; break;
       case 'lance': kw.lance = true; break;
@@ -631,7 +731,10 @@ export function weaponKw(keywords) {
       case 'precision': kw.precision = true; break;
       case 'hazardous': kw.hazardous = true; break;
       case 'psychic': kw.psychic = true; break;
-      case 'anti': kw.anti.push({ keyword: String(p.target_keyword ?? '').toUpperCase(), threshold: Number(p.threshold ?? 4) }); break;
+      case 'anti':
+        if (antiNot) kw.anti.push({ not: antiNot, threshold: Number(p.threshold ?? 4) });
+        else kw.anti.push({ keyword: String(p.target_keyword ?? '').toUpperCase(), threshold: Number(p.threshold ?? 4) });
+        break;
       case 'hunter': { const h = String(p.target_keyword ?? '').toUpperCase(); if (h && !hunters.includes(h)) hunters.push(h); break; }
       case 'assault': kw.assault = true; break;
       case 'pistol': kw.pistol = true; break;
@@ -641,7 +744,8 @@ export function weaponKw(keywords) {
       default: break;
     }
     const words = (xs) => xs.map(x => x.charAt(0) + x.slice(1).toLowerCase()).join('/');
-    const label = (id === 'anti' ? `Anti-${String(p.target_keyword ?? '').toLowerCase()} ${p.threshold ?? 4}+`
+    const label = (antiNot ? `Anti-non-${antiNot.map(x => x.toLowerCase()).join('/')} ${p.threshold ?? 4}+`
+      : id === 'anti' ? `Anti-${String(p.target_keyword ?? '').toLowerCase()} ${p.threshold ?? 4}+`
       : id.replace(/-/g, ' ') + (p.value != null ? ` ${p.value}` : '') + (id === 'hunter' && p.target_keyword ? ` (${p.target_keyword})` : ''))
       + (limited ? `: ${any.length ? `${words(any)} only` : `not ${words(not)}`}` : '');
     tags.push(label);
@@ -670,26 +774,35 @@ export function limitKw(kw, limits, targetKeywords) {
   return { kw: out, off };
 }
 
-function weaponProfiles(factionId, weaponId) {
+/**
+ * The profiles of one weapon of a datasheet. A weapon record of the rules data is shared by the datasheets that
+ * carry it; where a datasheet prints the weapon otherwise (abilities-11e.mjs WEAPONS_11E: its range, A, BS / WS, S,
+ * AP, D, abilities as printed now), that datasheet's numbers are used.
+ */
+function weaponProfiles(factionId, weaponId, dcUnit = null) {
   const w = conv.wres.resolve(factionId, weaponId);
   if (!w) return [];
+  const printed = dcUnit ? WEAPONS_11E[`${dcUnit.faction_id}::${dcUnit.id}`]?.[weaponId] : null;
   return w.profiles.map((prof, pi) => {
+    const o = printed?.[pi] ?? null;
     const melee = prof.range === 'Melee';
-    const { kw, tags, unsupported, hunters, limits } = weaponKw(prof.keywords);
-    const skill = melee ? prof.stats.WS : prof.stats.BS;
+    const { kw, tags, unsupported, hunters, limits } = weaponKw(o?.[6] ?? prof.keywords);
+    const skill = o ? o[2] : melee ? prof.stats.WS : prof.stats.BS;
+    const range = o ? o[0] : prof.range;
     return {
       weaponId,
       profileIndex: pi,
       profileCount: w.profiles.length,
       name: w.profiles.length > 1 ? `${w.name} – ${prof.name}` : w.name,
       melee,
-      range: melee ? 'Melee' : `${prof.range}"`,
-      A: String(prof.stats.A),
+      range: melee ? 'Melee' : `${range}"`,
+      A: String(o ? o[1] : prof.stats.A),
       skill: skill == null || skill === 'N/A' ? null : Number(skill),
-      S: Number(prof.stats.S),
-      AP: Number(prof.stats.AP) || 0,
-      D: String(prof.stats.D),
+      S: Number(o ? o[3] : prof.stats.S),
+      AP: Number(o ? o[4] : prof.stats.AP) || 0,
+      D: String(o ? o[5] : prof.stats.D),
       kw, tags, unsupported, hunters, limits,
+      ...(o ? { printed: true } : {}),
     };
   });
 }
@@ -719,8 +832,9 @@ const titleWord = (s) => s.charAt(0) + s.slice(1).toLowerCase();
  *  - a weapon with several profiles uses one of them; a Hunter profile only
  *    against a unit with one of its keywords;
  *  - opts.shooting 'assault' (the unit advanced): only ASSAULT weapons;
- *    'cq' (the unit is engaged): only CLOSE-QUARTERS weapons, MONSTER / VEHICLE
- *    models excepted;
+ *    'cq' (the unit is engaged, 10.06): only CLOSE-QUARTERS weapons, MONSTER / VEHICLE
+ *    models excepted; no BLAST weapon at a unit it is engaged with. opts.cqOther:
+ *    it shoots at a unit it is NOT engaged with - only MONSTER / VEHICLE models may;
  *  - opts.targetEngaged (an engaged MONSTER / VEHICLE): no BLAST weapons (17.03);
  *  - an ability limited to targets with (or without) a keyword is off against
  *    other targets (24.01): row.kw is what applies, row.tagsOff what does not.
@@ -738,7 +852,9 @@ export function attackerRows(cu, phase, target = null, opts = {}) {
   const blockedWhy = (p, vm) => {
     if (p.hunters.length && tgtKeywords && !p.hunters.some(h => tgtKeywords.has(h))) return `Hunter profile: only targets ${orWords(p.hunters.map(titleWord))} units`;
     if (!fight && shooting === 'assault' && !p.kw.assault) return 'After an advance only Assault weapons shoot';
+    if (!fight && shooting === 'cq' && !vm && opts.cqOther) return 'Engaged: it can only shoot a unit it is engaged with';
     if (!fight && shooting === 'cq' && !vm && !(p.kw.cq || p.kw.pistol)) return 'Engaged: only Close-quarters weapons shoot';
+    if (!fight && shooting === 'cq' && !opts.cqOther && p.kw.blast) return 'Blast weapons cannot target a unit this unit is engaged with';
     if (!fight && opts.targetEngaged && p.kw.blast) return 'Blast weapons cannot target an engaged unit';
     return null;
   };
@@ -751,7 +867,7 @@ export function attackerRows(cu, phase, target = null, opts = {}) {
       for (const wg of g.wargear) {
         const n = Math.round(wg.perModel * g.count);
         if (n <= 0) continue;
-        for (const p of weaponProfiles(member.factionId, wg.id)) {
+        for (const p of weaponProfiles(member.factionId, wg.id, member.dcUnit)) {
           if (p.melee !== fight) continue;
           any = true;
           const key = `${member.index}:${p.weaponId}:${p.profileIndex}`;
@@ -771,6 +887,7 @@ export function attackerRows(cu, phase, target = null, opts = {}) {
               lead: member.role === 'leader',        // an attached character's weapon
               extra: !!p.kw.extraAttacks,
               cq: !!(p.kw.cq || p.kw.pistol),
+              vm,                                    // a MONSTER / VEHICLE model's weapon (10.06)
               max: 0, count: 0,
               blocked,
               // a Hunter profile is never the first guess while the target is not known
@@ -802,6 +919,7 @@ export function engineWeapon(row) {
     A: row.A, skill: row.skill, S: row.S, AP: row.AP, D: row.D,
     kw: row.kw,
     ...(row.lead ? { lead: true } : {}),
+    ...(row.vm ? { vm: true } : {}),
   };
 }
 
@@ -823,17 +941,92 @@ export function allVehicleMonster(cu) {
 // ---------------------------------------------------------------------------
 // Abilities (display) and defender rules (auto-detected, toggleable)
 
+// ---------------------------------------------------------------------------
+// The abilities as printed (abilities-11e.mjs, tools/gen-calc-abilities.mjs).
+// The rules data carries most unit abilities as structured records made before the 11th edition was out, and
+// their text is put together from that structure - it is not the rule. Where the datasheet is in Wahapedia's
+// export, its printed core abilities and datasheet / wargear abilities replace the rules data's.
+
+/** The printed abilities of a datasheet: { s (the printing), c [core], f [army rules], a [[name, kind, text index]] } | null. */
+export function printedAbilities(dcUnit) {
+  return dcUnit ? ABILITIES_11E_UNITS[`${dcUnit.faction_id}::${dcUnit.id}`] ?? null : null;
+}
+export const PRINTED_ABILITIES_ASOF = ABILITIES_11E_ASOF.slice(0, 10);
+/** The id the rules data gives a core ability: "Feel No Pain 5+" -> feel-no-pain-5, 'Scouts 6"' -> scouts-6, "Deadly Demise D6+2" -> deadly-demise-d6-2. */
+export const coreAbilityId = (name) => String(name ?? '').toLowerCase().replace(/\(.*?\)/g, '').replace(/["+]+(?=\s|$)/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const abilityKey = (name) => String(name ?? '').replace(/\(.*?\)/g, '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]+/g, '');
+
+/** The printed rules of a detachment: { r: [[name, text index]], e: { enhancement id: text index } } | null. */
+function printedDetachment(rec) {
+  return rec ? DETACHMENTS_11E[`${rec.faction_id}::${rec.id}`] ?? null : null;
+}
+/** An enhancement's text: as printed where the export has its detachment, else the rules data's. */
+function enhancementText(e) {
+  const det = e ? (dc.RAW_DATA.detachments ?? []).find(d => d.id === e.detachment_id) : null;
+  const ti = printedDetachment(det)?.e?.[e?.id];
+  return ti != null ? { text: ABILITIES_11E_TEXTS[ti] ?? '', official: true } : { text: e?.rules_text ?? '', official: false };
+}
+/** An army rule's printed text, by its name ("Oath of Moment", "Waaagh!"), for a faction (or its parent). */
+function printedArmyRule(factionId, name) {
+  const facs = dc.RAW_DATA.factions ?? [];
+  const parent = facs.find(x => x.id === factionId)?.parent_faction_id;
+  for (const f of [factionId, parent]) {
+    const hit = (ARMY_RULES_11E[f] ?? []).find(([n]) => abilityKey(n) === abilityKey(name));
+    if (hit) return ABILITIES_11E_TEXTS[hit[1]] ?? null;
+  }
+  return null;
+}
+
+/** The ids of a datasheet's abilities, the core ones as printed. */
+function abilityIdsOf(dcUnit, factionId = dcUnit?.faction_id) {
+  const ids = (dcUnit?.ability_ids ?? []).map(String);
+  const p = printedAbilities(dcUnit);
+  if (!p) return ids;
+  return [...ids.filter(id => conv.ares.resolve(factionId, id)?.ability_type !== 'core'), ...printedCore(dcUnit).map(coreAbilityId)];
+}
+/** The printed core abilities of a datasheet, with its Damaged threshold ("Damaged 4": the datasheet's "Damaged: 1-4 wounds remaining"). */
+function printedCore(dcUnit) {
+  const c = [...(printedAbilities(dcUnit)?.c ?? [])];
+  if (dcUnit?.damaged_at && !c.some(x => /^Damaged\b/i.test(x))) c.push(`Damaged ${dcUnit.damaged_at}`);
+  return c;
+}
+
 function abilityRecords(member) {
   const out = [];
+  const p = printedAbilities(member.dcUnit);
+  const own = [];
   for (const aid of member.dcUnit.ability_ids ?? []) {
     const a = conv.ares.resolve(member.factionId, aid);
     if (!a) continue;
-    out.push({ id: aid, name: a.name, type: a.ability_type, text: conv.safeDescribe(a), record: a });
+    if (p && (a.ability_type === 'core' || a.ability_type === 'unit' || a.ability_type === 'wargear')) { own.push({ id: aid, a }); continue; }
+    // the army rule as printed
+    const army = a.ability_type === 'faction' ? printedArmyRule(member.dcUnit.faction_id, a.name) : null;
+    out.push({ id: aid, name: a.name, type: a.ability_type, text: army ?? conv.safeDescribe(a), record: a, ...(army || a.rules_text ? { official: true } : {}) });
+  }
+  if (p) {
+    for (const name of printedCore(member.dcUnit)) {
+      const id = coreAbilityId(name);
+      const a = conv.ares.resolve(member.factionId, id);
+      out.push({ id, name, type: 'core', text: a ? conv.safeDescribe(a) : name, record: a ?? { ability_id: id, name, ability_type: 'core' }, official: true });
+    }
+    const taken = new Set();
+    for (const [printedName, kind, ti] of p.a) {
+      // "Teleport Homer (Once per battle, per unit)": the limit printed beside the name is kept apart from it
+      const lim = printedName.match(/\s*\(((?:once|twice|first|three times)\b[^)]*)\)\s*$/i);
+      const name = lim ? printedName.slice(0, lim.index).trim() : printedName;
+      const limit = lim ? lim[1] : null;
+      // the rules data's id is kept where it has the ability under the same name (saved choices refer to it)
+      const same = own.find(x => x.a.ability_type !== 'core' && !taken.has(x.id) && abilityKey(x.a.name) === abilityKey(name));
+      if (same) taken.add(same.id);
+      const id = same?.id ?? `p11-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+      out.push({ id, name, type: kind === 'w' ? 'wargear' : 'unit', text: ABILITIES_11E_TEXTS[ti] ?? '', record: { ability_id: id, name, ability_type: kind === 'w' ? 'wargear' : 'unit', rules_text: ABILITIES_11E_TEXTS[ti] ?? '' },
+        official: true, ...(limit ? { limit } : {}), ...(kind === 'p' ? { choice: true } : {}), ...(kind === 'y' || /\(psychic\b/i.test(name) ? { psychic: true } : {}) });
+    }
   }
   const eid = member.ru.enhancement?.id ?? member.ru.enhancement?.ref?.id;
   if (eid) {
     const e = (dc.RAW_DATA.enhancements ?? []).find(x => x.id === eid);
-    if (e) out.push({ id: eid, name: `${e.name} (enhancement)`, type: 'enhancement', text: e.rules_text ?? '', record: e });
+    if (e) { const t = enhancementText(e); out.push({ id: eid, name: `${e.name} (enhancement)`, type: 'enhancement', text: t.text, record: e, ...(t.official || e.rules_text ? { official: true } : {}) }); }
   }
   return out;
 }
@@ -843,7 +1036,7 @@ export function abilitiesOf(cu) {
   for (const m of cu.members) {
     for (const a of abilityRecords(m)) {
       if (a.type === 'detachment' || /^leader$/i.test(a.name)) continue;
-      out.push({ member: m.dcUnit.name, name: a.name, type: a.type, text: a.text });
+      out.push({ member: m.dcUnit.name, name: a.name, type: a.type, text: a.text, ...(a.official ? { official: true } : {}), ...(a.limit ? { limit: a.limit } : {}) });
     }
   }
   return out;
@@ -882,7 +1075,7 @@ export function phaseSheetInput(army) {
           if (CORE_ON_SHEET.test(String(a.id))) continue;
         }
         // a rule of another detachment on a datasheet ("units with this ability"): an army-wide rule
-        abilities.push({ id: a.id, name: a.name, text: a.text, type: a.type === 'detachment' ? 'faction' : a.type, owner: { id: `${cu.key}:${mi}`, name: m.dcUnit.name, unit: cu.name } });
+        abilities.push({ id: a.id, name: a.name, text: a.text, ...(a.limit ? { limit: a.limit } : {}), type: a.type === 'detachment' ? 'faction' : a.type, owner: { id: `${cu.key}:${mi}`, name: m.dcUnit.name, unit: cu.name } });
       }
     });
     return { id: cu.key, name: cu.name, flags: { ...coreFlags(cu), fnp }, abilities };
@@ -907,7 +1100,8 @@ export function armyRules(army) {
   const out = [];
   for (const id of ids) {
     const a = (dc.RAW_DATA.abilities ?? []).find(x => x.ability_id === id);
-    if (a) out.push({ id, name: a.name, text: conv.safeDescribe(a) });
+    const printed = a ? printedArmyRule(army.roster.faction_id, a.name) : null;
+    if (a) out.push({ id, name: a.name, text: printed ?? conv.safeDescribe(a), ...(printed ? { official: true } : {}) });
   }
   return out;
 }
@@ -941,6 +1135,9 @@ function parseStructured(a) {
   return out.length ? { effects: out, permanent } : null;
 }
 
+// what a rule changes on the models themselves (the rest are modifiers of the whole unit)
+const GROUP_FIELDS = new Set(['InSv', 'dr', 'drAtk', 'fnp', 'W', 'Wset', 'T', 'Sv']);
+
 /**
  * Defender profile: model groups + detected rules.
  * groups: [{key, name, member, count, W, Sv, InSv, T, character}]
@@ -960,57 +1157,97 @@ export function defenderProfile(cu, army = null) {
         member: m.index,
         count: g.count,
         W: p.W, Sv: p.Sv, InSv: p.invuln_sv ?? 0, T: p.T,
-        character: char && m.role !== 'bodyguard',
+        // an invulnerable save printed "against ranged attacks only" / "against melee attacks only"
+        ...(p.invuln_sv_ranged ? { InSvRanged: p.invuln_sv_ranged } : {}), ...(p.invuln_sv_melee ? { InSvMelee: p.invuln_sv_melee } : {}),
+        // CHARACTER is a keyword of models: on a datasheet that prints it for some only ("Character: SAINT CELESTINE"),
+        // the others (Geminae Superia, Cenobyte Servitors) are not CHARACTER models - they are no allocation group
+        // of their own kind (05.03) and Precision cannot pick them (24.28); as models of the leader's unit they are
+        // not bodyguard models either (19.02: `retinue`)
+        character: char && m.role !== 'bodyguard' && isCharacterModel(m.dcUnit, g.modelName),
+        ...(char && m.role === 'leader' && !isCharacterModel(m.dcUnit, g.modelName) ? { retinue: true } : {}),
         ptsPerModel: (listedPoints(m.ru) ?? 0) / Math.max(1, m.ru.model_count ?? 1),
         wargearNames: g.wargear.map(w => looseName(conv.wres.resolve(m.factionId, w.id)?.name ?? w.id.replace(/-/g, ' '))),
       });
     });
+  }
+  // the keywords of one member, with its datasheet name ("While a Cybernetica Datasmith model is leading this unit")
+  const kwOf = (m) => [...(m.dcUnit.keywords ?? []), ...(m.dcUnit.faction_keywords ?? []), m.dcUnit.name ?? ''].map(k => String(k).toUpperCase());
+  const fitsMember = (phrase, m) => !phrase || unitPhraseFits(phrase, null, kwOf(m)) || unitPhraseFits(String(phrase).replace(/s$/i, ''), null, kwOf(m));
+  const leaders = cu.members.filter(x => x.role === 'leader');
+  const bodyguards = cu.members.filter(x => x.role !== 'leader');
+  for (const m of cu.members) {
     const memberGroups = groups.filter(g => g.member === m.index);
     for (const a of abilityRecords(m)) {
       if (a.type === 'detachment') continue;
       // core abilities by id
       const idFnp = String(a.id).match(/^feel-no-pain-(\d)$/);
       let effects = [];
-      let permanent = true;
-      if (idFnp) effects = [{ label: `Feel No Pain ${idFnp[1]}+`, apply: { fnp: Number(idFnp[1]) }, phases: ['shooting', 'fight'] }];
-      else if (/^stealth$/i.test(a.name)) effects = [{ label: 'Stealth (cover vs ranged)', apply: { cover: true }, phases: ['shooting'] }];
+      let activated = false;
+      // one datasheet's core ability is its models' own (24.33: Stealth needs every model of the unit to have it)
+      if (idFnp) effects = [{ label: `Feel No Pain ${idFnp[1]}+`, apply: { fnp: Number(idFnp[1]) }, phases: ['shooting', 'fight'], who: 'self', model: true }];
+      else if (/^stealth$/i.test(a.name)) effects = [{ label: 'Stealth (cover vs ranged)', apply: { cover: true }, phases: ['shooting'], who: 'self', model: true }];
       else {
         const st = parseStructured(a.record);
-        if (st) { effects = st.effects; permanent = st.permanent; }
-        else { effects = parseDefensiveText(a.text); permanent = !ACTIVATED_RE.test(a.text); }
+        if (st) { effects = st.effects.map(e => ({ who: 'self', ...e })); activated = !st.permanent; }
+        else {
+          effects = parseDefensiveText(a.text);
+          // a text put together from the structured data, not the printed rule: the whole text is searched for an activation
+          if (!a.official) activated = ACTIVATED_RE.test(a.text);
+        }
+        // "Moment Shackle (Once per battle, per army)": a rule to be used, not one that is always there
+        if (a.limit || /\bonce per (?:battle|turn|battle round|phase|army)\b/i.test(a.name)) activated = true;
+        // one of several to choose from in play (Canticles, Temple Relics, a Primarch's abilities)
+        if (a.choice) activated = true;
       }
       if (!effects.length) continue;
-      const leading = /while this model is leading a unit|while this model is attached/i.test(a.text);
-      const otherChars = /other CHARACTER models/i.test(a.text);
-      const thisModel = /\bthis model\b/i.test(a.text) && !/this unit/i.test(a.text);
-      // which groups does it cover?
-      let groupKeys;
+      // 22.04: a wargear ability belongs to the models that carry the wargear. When the list names no carrier
+      // (the wargear is not in it) the rule is shown, switched off: no model gets it by default.
+      let carriers = memberGroups;
       let carried = true;
       if (a.type === 'wargear') {
-        // 22.04: a wargear ability belongs to the models that carry the wargear. When the list names no carrier
-        // (the wargear is not in it) the rule is shown, switched off: no model gets it by default.
         const name = looseName(a.name);
-        const carriers = memberGroups.filter(g => g.wargearNames.includes(name));
-        carried = carriers.length > 0;
-        groupKeys = (carried ? carriers : memberGroups).map(g => g.key);
-      } else if (otherChars) {
-        groupKeys = groups.filter(g => g.character && g.member !== m.index).map(g => g.key);
-      } else if (leading) {
-        groupKeys = null; // whole attached unit
-      } else if (thisModel || m.role === 'leader') {
-        groupKeys = memberGroups.map(g => g.key);
-      } else {
-        groupKeys = null; // "this unit"
+        const has = memberGroups.filter(g => g.wargearNames.includes(name));
+        carried = has.length > 0;
+        if (carried) carriers = has;
       }
-      const autoOn = (always) => carried && (permanent || always) && (!leading || m.role === 'leader');
       effects.forEach((ef, k) => {
+        // WHO the rule protects (rules.mjs parseDefensiveText) -> the model groups it covers, and whether it holds here
+        let groupKeys = null;          // null: every model of the (attached) unit - 19.04
+        // a characteristic of the model ("This model has +1 W") holds whatever else the text activates
+        let on = carried && !ef.situational && (!activated || !!ef.always);
+        const unitLevel = Object.keys(ef.apply).some(key => !GROUP_FIELDS.has(key));
+        if (ef.who === 'aura' || ef.who === 'army') {
+          // an aura covers its own model too when it has the keywords (22.01); it is no rule of a unit without them
+          if (!unitPhraseFits(ef.phrase, ef.except, cu.keywords)) return;
+        } else if (ef.who === 'characters') {
+          // 19.04: a rule for one model applies to that model alone
+          const targets = cu.members.filter(x => x.role === 'leader' && (!ef.others || x.index !== m.index) && (!ef.phrase || /^characters?$/i.test(ef.phrase) || fitsMember(ef.phrase, x)));
+          const keys = groups.filter(g => g.character && targets.some(x => x.index === g.member)).map(g => g.key);
+          if (!keys.length) return;
+          groupKeys = keys;
+          if (unitLevel) on = false;
+        } else if (ef.who === 'led') {
+          // "While this model is leading a unit, models in that unit have ..."
+          const leads = m.role === 'leader' && bodyguards.length > 0;
+          if (!leads || (ef.ledKw && !bodyguards.some(b => fitsMember(ef.ledKw, b)))) on = false;
+          if (ef.model) { groupKeys = memberGroups.map(g => g.key); if (unitLevel && ef.apply.cover !== true) on = false; }
+        } else {
+          if (ef.needsLeader && !leaders.some(l => /^characters?$/i.test(ef.needsLeader) || fitsMember(ef.needsLeader, l))) on = false;
+          if (ef.attached && cu.members.length < 2) on = false;
+          if (ef.selfKw && !unitPhraseFits(ef.selfKw, null, cu.keywords)) on = false;
+          if (ef.model || (a.type === 'wargear' && !carried)) {
+            groupKeys = carriers.map(g => g.key);
+            // a unit-wide effect (a hit or wound modifier) worded for one model: only where that model is the unit
+            if (unitLevel && ef.apply.cover !== true && groupKeys.length < groups.length) on = false;
+          }
+        }
         rules.push({
           id: `${m.index}:${a.id}:${k}`,
           source: a.name,
           member: m.dcUnit.name,
           label: ef.label,
           text: a.text,
-          auto: autoOn(!!ef.always),
+          auto: on,
           notCarried: !carried,
           phases: ef.phases,
           apply: ef.apply,
@@ -1019,21 +1256,47 @@ export function defenderProfile(cu, army = null) {
       });
     }
   }
+  // 24.33 / 13.08: Stealth gives the benefit of cover only "if every model in a unit has this ability"
+  const stealth = rules.filter(r => /^Stealth\b/.test(r.label));
+  if (stealth.length) {
+    const covered = new Set();
+    for (const r of stealth.filter(x => x.auto)) for (const g of groups) if (!r.groupKeys || r.groupKeys.includes(g.key)) covered.add(g.key);
+    if (covered.size < groups.length) for (const r of stealth) { if (r.auto) r.label = 'Stealth (not every model has it: no cover, 24.33)'; r.auto = false; }
+  }
   // detachment rules (always-on ones auto) and defensive stratagems (off: they cost CP)
   const stratText = [];
   if (army) {
     for (const d of detachmentRules(army)) {
       const effects = parseDefensiveText(d.text);
-      effects.forEach((ef, k) => rules.push({
-        id: `det:${d.id}:${k}`, source: d.name, member: 'Detachment', label: ef.label, text: d.text,
-        auto: !ACTIVATED_RE.test(d.text) && !/\b(if|while)\b/i.test(d.text), phases: ef.phases, apply: ef.apply, groupKeys: null, kind: 'detachment',
-      }));
+      const activated = !d.official && (ACTIVATED_RE.test(d.text) || /\b(if|while)\b/i.test(d.text));
+      effects.forEach((ef, k) => {
+        // a rule of the army is for the units it names: "Friendly HARLEQUINS units have Stealth", "SHADOW LEGION TZEENTCH units only."
+        if ((ef.who === 'army' || ef.who === 'aura') && !unitPhraseFits(ef.phrase, ef.except, cu.keywords)) return;
+        // "Friendly TECH-PRIEST models have ...": the models of the datasheets with the keywords, not the unit they
+        // lead; "that CHARACTER model has ...": the leaders named
+        let groupKeys = null;
+        if (ef.who === 'army' && ef.models) {
+          const ms = cu.members.filter(x => unitPhraseFits(ef.phrase, ef.except, kwOf(x)));
+          if (!ms.length) return;
+          if (ms.length < cu.members.length) groupKeys = groups.filter(g => ms.some(x => x.index === g.member)).map(g => g.key);
+        } else if (ef.who === 'characters') {
+          const ms = cu.members.filter(x => x.role === 'leader' && (!ef.phrase || /^characters?$/i.test(ef.phrase) || fitsMember(ef.phrase, x)));
+          if (!ms.length) return;
+          groupKeys = groups.filter(g => g.character && ms.some(x => x.index === g.member)).map(g => g.key);
+        }
+        if (ef.only && !unitPhraseFits(ef.only.phrase, ef.only.except, cu.keywords)) return;
+        const narrow = ef.who === 'aura' || ef.who === 'led' || ef.who === 'characters' || ef.needsLeader || ef.attached || ef.selfKw;
+        rules.push({
+          id: `det:${d.id}:${k}`, source: d.name, member: 'Detachment', label: ef.label, text: d.text,
+          auto: !activated && !ef.situational && !narrow, phases: ef.phases, apply: ef.apply, groupKeys, kind: 'detachment',
+        });
+      });
     }
     for (const st of armyStratagems(army)) {
       // Command Re-roll (15.02) can re-roll a save: one failed save, once in the phase
       if (st.detachment === 'Core' && /^COMMAND RE-?ROLL$/i.test(st.name) && !st.missing) {
         rules.push({ id: `strat:${st.id}:save`, source: `${st.name} (${st.cp}CP)`, member: 'Stratagem', label: 'Re-roll one save',
-          text: `WHEN: ${st.when}\nEFFECT: ${st.effect}`, auto: false, phases: ['shooting', 'fight'], apply: { rerollOneSave: true }, groupKeys: null, kind: 'stratagem', cp: st.cp });
+          text: stratagemText(st), auto: false, phases: ['shooting', 'fight'], apply: { rerollOneSave: true }, groupKeys: null, kind: 'stratagem', cp: st.cp });
         continue;
       }
       if (stratagemRole(st) !== 'defend' || !stratagemEligible(st, cu.keywords)) continue;
@@ -1041,7 +1304,7 @@ export function defenderProfile(cu, army = null) {
       if (!effects.length) { stratText.push(st); continue; }
       effects.forEach((ef, k) => rules.push({
         id: `strat:${st.id}:${k}`, source: `${st.name} (${st.cp}CP)`, member: 'Stratagem', label: ef.label,
-        text: `WHEN: ${st.when}\nEFFECT: ${st.effect}`, auto: false, phases: ef.phases.filter(p => stratagemPhases(st).includes(p)),
+        text: stratagemText(st), auto: false, phases: ef.phases.filter(p => stratagemPhases(st).includes(p)),
         apply: ef.apply, groupKeys: null, kind: 'stratagem', cp: st.cp,
       }));
     }
@@ -1065,7 +1328,7 @@ export function defenderSummary(profile) {
   };
 }
 
-const GROUP_FIELDS = new Set(['InSv', 'dr', 'fnp', 'W']);
+
 
 /**
  * Engine defender for the chosen phase.
@@ -1076,6 +1339,10 @@ const GROUP_FIELDS = new Set(['InSv', 'dr', 'fnp', 'W']);
 export function buildDefender(profile, enabled, phase, manual = {}, overrides = {}) {
   const mods = {};
   const groups = profile.groups.map(g => ({ ...g, ...(overrides[g.key] ?? {}) }));
+  for (const g of groups) {
+    const ps = phase === 'shooting' ? g.InSvRanged : g.InSvMelee;
+    if (ps) g.InSv = g.InSv ? Math.min(g.InSv, ps) : ps;
+  }
   const byKey = new Map(groups.map(g => [g.key, g]));
   for (const r of profile.rules) {
     if (!enabled.has(r.id) || !r.phases.includes(phase)) continue;
@@ -1084,9 +1351,14 @@ export function buildDefender(profile, enabled, phase, manual = {}, overrides = 
       if (GROUP_FIELDS.has(k)) {
         for (const g of targets) {
           if (k === 'W') g.W += v;          // "+1 W" on the models that carry it
+          else if (k === 'Wset') g.W = v;   // "a Wounds characteristic of 5"
+          else if (k === 'T') g.T += v;
+          else if (k === 'Sv') g.Sv = Math.min(g.Sv, v);
           else if (k === 'InSv') g.InSv = g.InSv ? Math.min(g.InSv, v) : v;
           else if (k === 'fnp') g.fnp = g.fnp ? Math.min(g.fnp, v) : v;
-          else if (k === 'dr') g.dr = v === 'half' || g.dr === 'half' ? 'half' : Math.max(g.dr || 0, v);
+          // damage modifiers are cumulative (02.02.01): -1s add up, a halving is kept apart (it is applied first).
+          // dr: when an attack is allocated to the model; drAtk: on the attack itself (see engine.mjs rollDamage)
+          else if (k === 'dr' || k === 'drAtk') { if (v === 'half') g[`${k}Half`] = true; else g[k] = (typeof g[k] === 'number' ? g[k] : 0) + v; }
         }
       } else if (k === 'fnpMortal' || k === 'fnpPsychic') {
         mods[k] = mods[k] ? Math.min(mods[k], v) : v;
@@ -1119,10 +1391,11 @@ export function buildDefender(profile, enabled, phase, manual = {}, overrides = 
     if (!(g.count > 0)) continue;
     const eg = {
       name: g.name, count: g.count, W: g.W, Sv: g.Sv, InSv: g.InSv || 0, T: g.T,
-      character: g.character, woundsLeftFirst: g.woundsLeftFirst ?? null,
-      dr: g.dr || 0, fnp: g.fnp || 0, ptsPerModel: g.ptsPerModel || 0,
+      character: g.character, ...(g.retinue ? { retinue: true } : {}), woundsLeftFirst: g.woundsLeftFirst ?? null,
+      dr: typeof g.dr === 'number' ? g.dr : 0, drHalf: !!g.drHalf || g.dr === 'half', drAtk: typeof g.drAtk === 'number' ? g.drAtk : 0, drAtkHalf: !!g.drAtkHalf,
+      fnp: g.fnp || 0, ptsPerModel: g.ptsPerModel || 0,
     };
-    const key = g.character ? null : [eg.W, eg.Sv, eg.InSv, eg.T, eg.dr, eg.fnp, eg.ptsPerModel].join('|');
+    const key = g.character ? null : [eg.W, eg.Sv, eg.InSv, eg.T, eg.dr, eg.drHalf, eg.drAtk, eg.drAtkHalf, eg.fnp, eg.ptsPerModel, !!eg.retinue].join('|');
     const prev = key ? index.get(key) : null;
     if (prev && (prev.woundsLeftFirst == null || eg.woundsLeftFirst == null)) {
       prev.count += eg.count;
@@ -1164,14 +1437,26 @@ export function detachmentRules(army) {
   for (const d of armyDetachmentRecords(army)) {
     if (!d.record) continue;
     const linked = all.filter(a => a.ability_type === 'detachment' && a.detachment_id === d.record.id);
+    // the rules as printed, where the export has the detachment (the rules data's id is kept for a rule of the same name)
+    const p = printedDetachment(d.record);
+    if (p?.r?.length) {
+      for (const [name, ti] of p.r) {
+        const same = linked.find(a => abilityKey(a.name) === abilityKey(name)) ?? (p.r.length === 1 && linked.length === 1 ? linked[0] : null);
+        out.push({ id: same?.ability_id ?? `p11-${d.record.id}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name: `${name} (${d.name})`, text: ABILITIES_11E_TEXTS[ti] ?? '', detachment: d.name, official: true });
+      }
+      continue;
+    }
     const codex = linked.filter(a => a.source);
     const pointed = [d.record.detachment_rule_id, ...(d.record.detachment_rule_ids ?? [])].filter(Boolean)
       .map(id => all.find(a => a.ability_id === id)).filter(Boolean);
     const use = codex.length ? codex : [...new Map([...pointed, ...linked].map(a => [a.ability_id, a])).values()];
-    for (const a of use) out.push({ id: a.ability_id, name: `${a.name} (${d.name})`, text: conv.safeDescribe(a), detachment: d.name });
+    for (const a of use) out.push({ id: a.ability_id, name: `${a.name} (${d.name})`, text: conv.safeDescribe(a), detachment: d.name, ...(a.rules_text ? { official: true } : {}) });
   }
   return out;
 }
+
+/** A stratagem's text as shown beside its rule: WHEN, EFFECT and, where it has them, RESTRICTIONS. */
+const stratagemText = (st) => `WHEN: ${st.when}\nEFFECT: ${st.effect}${st.restrictions ? `\nRESTRICTIONS: ${st.restrictions}` : ''}`;
 
 /** The army's detachment stratagems (Wahapedia 11e import), deduplicated. */
 export function armyStratagems(army) {
@@ -1205,25 +1490,39 @@ function attackerRulesBuild(cu, army) {
     ...base,
     effects: p.effects,
     apply: p.effects.reduce((acc, e) => mergeMods(acc, e.apply), {}),
-    label: p.effects.map(e => e.label).join(', '),
+    label: `${p.weapon ? `${p.weapon.replace(/\b\w/g, ch => ch.toUpperCase())}: ` : ''}${p.effects.map(e => e.label).join(', ')}`,
     phases: p.phases,
     scope: p.scope,
     conds: p.conds,
     partial: p.partial,
+    // a rule for one named weapon of the unit (rules.mjs parseOffensive)
+    ...(p.weapon ? { weapon: p.weapon, others: null, named: [p.weapon] } : {}),
+    ...(p.bearerOnly ? { bearerOnly: true } : {}),
     ...extra,
   });
-  const push = (base, parsed) => {
+  // one text can hold several rules (rules.mjs parseOffensive: `more`), each with its own conditions; `keep` drops
+  // those that are not this unit's, `mark` adjusts a rule before it is listed
+  const push = (base, parsed, keep = () => true, mark = null) => {
     if (!parsed) return false;
-    const alts = parsed.alternatives ?? [];
-    // a choice rule ("X, or Y"): one rule per option, sharing a group so only one is on
-    rules.push(one(base, parsed, alts.length ? { group: base.id, option: 1 } : {}));
-    alts.forEach((a, i) => rules.push(one({ ...base, id: `${base.id}:alt${i + 1}` }, a,
-      { group: base.id, option: i + 2, label: `or: ${a.effects.map(e => e.label).join(', ')}` })));
-    return true;
+    let n = 0;
+    [parsed, ...(parsed.more ?? [])].forEach((p, ci) => {
+      if (!keep(p)) return;
+      const b = ci ? { ...base, id: `${base.id}:c${ci}` } : base;
+      if (mark) mark(p);
+      const alts = p.alternatives ?? [];
+      // a choice rule ("X, or Y"): one rule per option, sharing a group so only one is on
+      rules.push(one(b, p, alts.length ? { group: b.id, option: 1 } : {}));
+      alts.forEach((a, i) => { if (mark) mark(a); rules.push(one({ ...b, id: `${b.id}:alt${i + 1}` }, a,
+        { group: b.id, option: i + 2, label: `or: ${a.effects.map(e => e.label).join(', ')}` })); });
+      n++;
+    });
+    return n > 0;
   };
   for (const m of cu.members) {
     for (const a of abilityRecords(m)) {
-      if (/^leader$/i.test(a.name)) continue;
+      // a core ability (Leader, Deadly Demise, Scouts ...) is no rule of the unit's attacks: Deadly Demise has its own
+      // place in the turn chain (24.08), not a chip among the attack rules
+      if (/^leader$/i.test(a.name) || a.type === 'core') continue;
       // rules for named weapons of the unit ("this unit's: • Thunder Hammer weapons have ... • Other melee weapons have ...")
       const bullets = parseWeaponBullets(a.text);
       if (bullets) {
@@ -1237,23 +1536,44 @@ function attackerRulesBuild(cu, army) {
         }));
         continue;
       }
+      // a rule to be used ("(Once per battle)"), or one of a choice made in play: never on of its own accord
+      const activated = !!a.choice || !!a.limit || /\bonce per (?:battle|turn|battle round|phase|army)\b/i.test(a.name);
+      // 22.04: the ability of an item of wargear is there when a model carries the item. The list names no carrier
+      // (optional wargear that was not taken): the rule is shown, switched off. A rule for the bearer's own weapons
+      // ("weapons equipped by the bearer") in a unit where not every model carries it cannot be given to the bearer
+      // alone here: shown, switched off, marked "bearer only".
+      let notCarried = false, bearerOnly = false;
+      if (a.type === 'wargear') {
+        const name = looseName(a.name);
+        const mg = modelGroups(m);
+        const has = mg.filter(g => g.wargear.some(w => looseName(conv.wres.resolve(m.factionId, w.id)?.name ?? w.id.replace(/-/g, ' ')) === name));
+        notCarried = has.length === 0;
+        bearerOnly = !notCarried && has.reduce((n, g) => n + g.count, 0) < mg.reduce((n, g) => n + g.count, 0);
+      }
+      const off = (p) => { p.conds = { ...p.conds, unknown: true }; };
+      const mark = (p) => {
+        if (activated || notCarried) off(p);
+        else if (bearerOnly && p.scope === 'model') { off(p); p.bearerOnly = true; }
+      };
       push({ id: `${m.index}:${a.id}`, kind: a.type === 'detachment' ? 'detachment' : 'ability', source: a.name,
-        member: m.index, memberName: m.dcUnit.name, memberRole: m.role, text: a.text }, parseOffensive(a.text));
+        member: m.index, memberName: m.dcUnit.name, memberRole: m.role, text: a.text, ...(notCarried ? { notCarried: true } : {}) }, parseOffensive(a.text),
+        () => true, activated || notCarried || bearerOnly ? mark : null);
     }
   }
   const ownKw = new Set(cu.keywords.map(k => String(k).toUpperCase()));
   for (const d of detachmentRules(army)) {
     const parsed = parseOffensive(d.text);
-    // a detachment rule for other units ("Attacks made by friendly Wulfen units ...") is not this unit's rule
-    if (parsed?.conds?.selfAny?.length && !parsed.conds.selfAny.some(ph => phraseInKeywords(ph, ownKw))) continue;
-    push({ id: `det:${d.id}`, kind: 'detachment', source: d.name, member: null, memberName: 'Detachment', text: d.text }, parsed);
+    // a detachment rule for other units ("Attacks made by friendly Wulfen units ...", "SHADOW LEGION KHORNE units only.")
+    // is not this unit's rule
+    push({ id: `det:${d.id}`, kind: 'detachment', source: d.name, member: null, memberName: 'Detachment', text: d.text }, parsed,
+      (p) => !(p.conds?.selfAny?.length && !p.conds.selfAny.some(ph => phraseInKeywords(ph, ownKw))) && !(p.only && !unitPhraseFits(p.only.phrase, p.only.except, cu.keywords)));
   }
   const stratText = [];
   for (const st of armyStratagems(army)) {
     if (st.detachment === 'Core' && /^COMMAND RE-?ROLL$/i.test(st.name) && !st.missing) {
       // "If you are rolling more than one dice together, select one of those dice to re-roll"
       const base = { kind: 'stratagem', source: `${st.name} (${st.cp}CP)`, member: null, memberName: 'Stratagem',
-        text: `WHEN: ${st.when}\nEFFECT: ${st.effect}`, cp: st.cp, scope: 'unit', conds: parseConditions(''), phases: ['shooting', 'fight'], partial: false };
+        text: stratagemText(st), cp: st.cp, scope: 'unit', conds: parseConditions(''), phases: ['shooting', 'fight'], partial: false };
       const opts = [['rerollOneHit', 'Re-roll one hit'], ['rerollOneWound', 'Re-roll one wound'], ['rerollOneDamage', 'Re-roll one damage roll']];
       opts.forEach(([k, label], i) => rules.push({ ...base, id: `strat:${st.id}${i ? `:alt${i}` : ''}`, group: `strat:${st.id}`, option: i + 1,
         effects: [{ label, apply: { [k]: true } }], apply: { [k]: true }, label: i ? `or: ${label}` : label }));
@@ -1262,10 +1582,10 @@ function attackerRulesBuild(cu, army) {
     if (stratagemRole(st) !== 'attack' || !stratagemEligible(st, cu.keywords)) continue;
     const parsed = st.missing ? null : parseOffensive(st.effect);
     const ok = push({ id: `strat:${st.id}`, kind: 'stratagem', source: `${st.name} (${st.cp}CP)`, member: null,
-      memberName: 'Stratagem', text: `WHEN: ${st.when}\nEFFECT: ${st.effect}`, cp: st.cp, stratPhases: stratagemPhases(st) }, parsed);
+      memberName: 'Stratagem', text: stratagemText(st), cp: st.cp, stratPhases: stratagemPhases(st) }, parsed);
     if (ok) {
       const wc = parseConditions(st.when);
-      for (const r of rules.filter(x => x.id === `strat:${st.id}` || x.group === `strat:${st.id}`)) {
+      for (const r of rules.filter(x => x.id === `strat:${st.id}` || x.id.startsWith(`strat:${st.id}:`) || x.group === `strat:${st.id}`)) {
         r.phases = r.phases.filter(p => r.stratPhases.includes(p));
         // a stratagem's own WHEN conditions ("...that made a charge move this turn") still gate it
         r.conds.charged ||= wc.charged;
@@ -1437,8 +1757,31 @@ export function armyIntel(army) {
  * (24.09 "if every model in this unit has this ability"); Lone Operative does not work in an attached
  * unit (24.24).
  */
+/**
+ * X of "Deadly Demise X" (24.08) as a dice expression: 'D3', '1', 'D6+2', '2D6'. From the printed core ability where
+ * the datasheet has one ("Deadly Demise D6+2"); else from the rules data's id, whose "+" is lost in the slug
+ * ('deadly-demise-d6-2', 'd62', 'd6-plus-2' all mean D6+2 - read as "D6-2" before December 2026).
+ */
+export function deadlyDemiseOf(cu) {
+  for (const m of cu.members) {
+    const name = printedCore(m.dcUnit).find(x => /^Deadly Demise\b/i.test(x));
+    if (name) return name.replace(/^Deadly Demise\s*/i, '').replace(/\(.*?\)/g, '').replace(/\s+/g, '').toUpperCase() || null;
+  }
+  for (const m of cu.members) for (const id of abilityIdsOf(m.dcUnit, m.factionId)) {
+    const x = String(id).match(/^deadly-demise-(.+)$/);
+    if (!x) continue;
+    const v = x[1].replace(/-plus-/, '+').match(/^(\d*d\d+|\d+)(?:\+?-?(\d+))?/i);   // d6-2 / d62 / d6+2 -> D6 and 2
+    if (!v) return null;
+    const dice = v[1].toUpperCase();
+    // 'd62': the slug of "D6+2" with the plus dropped
+    const stuck = !v[2] && /^D(\d)(\d)$/.exec(dice);
+    return stuck ? `D${stuck[1]}+${stuck[2]}` : `${dice}${v[2] ? `+${v[2]}` : ''}`;
+  }
+  return null;
+}
+
 export function coreFlags(cu) {
-  const idsOf = (m) => (m.dcUnit.ability_ids ?? []).map(String);
+  const idsOf = (m) => abilityIdsOf(m.dcUnit, m.factionId);
   const every = (re) => cu.members.every(m => idsOf(m).some(id => re.test(id)));
   const first = (re) => { for (const m of cu.members) for (const id of idsOf(m)) { const x = id.match(re); if (x) return x; } return null; };
   const sc = cu.members.map(m => Number(idsOf(m).map(id => id.match(/^scouts-(\d+)/)).find(Boolean)?.[1] ?? 0));
@@ -1449,7 +1792,7 @@ export function coreFlags(cu) {
     loneOperative: lone ? Number(lone[1] ?? 12) : 0,
     stealth: every(/^stealth/), fightsFirst: every(/^fights-first/),
     damaged: Number(first(/^damaged-(\d+)/)?.[1] ?? 0),      // Damaged X: -1 to hit at X wounds or fewer (24.39)
-    deadlyDemise: first(/^deadly-demise-(.+)$/)?.[1].toUpperCase() ?? null,
+    deadlyDemise: deadlyDemiseOf(cu),
     firingDeck: Number(first(/^firing-deck-(\d+)/)?.[1] ?? 0),
   };
 }

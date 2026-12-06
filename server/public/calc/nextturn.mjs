@@ -9,7 +9,7 @@
 // What it does not know: terrain in the way of a move (a move is a straight line here), units arriving from
 // reserves or stepping out of a transport, stratagems and abilities that are not in the unit-vs-unit odds.
 
-import { OBJECTIVE_RANGE, inPoly } from './board.mjs';
+import { OBJECTIVE_RANGE, inPoly, edgeRadius } from './board.mjs';
 import { threatTo, unitSight, p2d6, canHide, HIDDEN_RANGE } from './sight.mjs';
 import { detectRange, unitFacts, ocInRange, inRange, arrivalZones, canArrive } from './planeval.mjs';
 import { SECONDARIES } from './missions-11e.mjs';
@@ -54,22 +54,67 @@ export const ARRIVE_GAP = 8;
 export const OVERWATCH_RANGE = 24;
 /** 15.11 Heroic Intervention: an unengaged unit within this range of an enemy unit. */
 export const HEROIC_RANGE = 12;
+/** Explosives (core stratagem): one unengaged enemy unit within this range of, and visible to, an EXPLOSIVES / GRENADES model. */
+export const EXPLOSIVES_RANGE = 8;
+/** Explosives: six D6, a mortal wound on each 4+. P(at least k of the six). */
+export const explosivesAtLeast = (k) => { if (k <= 0) return 1; if (k > 6) return 0; const C = [1, 6, 15, 20, 15, 6, 1]; let n = 0; for (let i = k; i <= 6; i++) n += C[i]; return n / 64; };
 /** 12.08 consolidation, Objective mode: a unit within this range of an objective ends within range of it. */
 export const CONSOLIDATE = 3;
 /** Snap shooting hits on a 6 only: about this share of a unit's usual shooting (a 3+ to hit; 0.33 for a 4+). */
 export const SNAP_SHARE = 0.25;
+/**
+ * The share of a pair's usual shooting that snap shooting does (15.09: "Each attack only hits on an unmodified hit roll of
+ * 6 (irrespective of the attacking weapon's BS characteristic or any modifiers). Those hits are not critical hits. You
+ * cannot re-roll hit rolls."): from the pair table's own snap-shooting run when it has one (pr.sMuO: the same shooting
+ * with mods.overwatch - right for any BS, for [TORRENT] (24.37), Sustained / Lethal Hits and re-rolls), else SNAP_SHARE.
+ */
+export const snapShare = (pr) => (pr?.sMuO != null && pr.sMu > 0 ? Math.max(0, Math.min(1, pr.sMuO / pr.sMu)) : SNAP_SHARE);
+/** 10.06 close-quarters shooting: an engaged MONSTER / VEHICLE still shoots, at -1 to hit - about this share of its usual shooting. */
+export const CLOSE_QUARTERS_SHARE = 0.8;
 /** What controlling one objective for one more scoring is counted as when a kill or a move is weighed (primaries pay 3 to 5 VP an objective). */
 export const OBJ_VP = 4;
 
-/** The gap between the nearest bases of two units (inches). */
+/**
+ * How far a model's base or hull reaches from its centre in the direction (ux, uy): an oval base and a hull are measured
+ * to their edge that way (board.edgeRadius, with the model's `rot`), not as a circle of their largest half-dimension.
+ */
+export const baseReach = (m, ux, uy) => (m.fp?.r == null && (m.fp?.shape === 'oval' || m.fp?.shape === 'rect') ? edgeRadius(m.fp, ux, uy, m.rot) : extent(m.fp ?? {}));
+/**
+ * The gap between the nearest bases of two units (inches), as board.unitGap and sight.threatTo measure it. 01.04: "measure
+ * to or from the closest part of that model's base"; 17.02 (FRAME): "measure to and from the closest point on that model".
+ */
 export function unitGap(a, b) {
   let d = Infinity;
-  for (const p of abs(a)) for (const q of abs(b)) d = Math.min(d, Math.hypot(p.x - q.x, p.y - q.y) - p.r - q.r);
+  for (const ma of a.models) for (const mb of b.models) {
+    const dx = b.x + mb.dx - a.x - ma.dx, dy = b.y + mb.dy - a.y - ma.dy, L = Math.hypot(dx, dy);
+    if (!(L > 0)) return 0;
+    d = Math.min(d, L - baseReach(ma, dx / L, dy / L) - baseReach(mb, -dx / L, -dy / L));
+  }
   return Math.max(0, d);
 }
 /** The units of `others` this unit is engaged with (03.04). */
 export const engagedWith = (u, others) => (u.embarked ? [] : others.filter(o => !o.embarked && unitGap(u, o) <= ENGAGEMENT + 1e-9));
 const isVM = (u) => (u.keywords ?? []).some(k => /^(MONSTER|VEHICLE)$/i.test(k));
+/**
+ * 15.11 Heroic Intervention: "You can only select a VEHICLE unit if it is a CHARACTER/WALKER unit" - a MONSTER may.
+ * 01.07, while a unit is battle-shocked: "Its controlling player cannot target that unit with stratagems" - never one of those.
+ */
+const heroicMay = (u) => { const kw = u.keywords ?? []; return !u.shocked && (!kw.some(k => /^VEHICLE$/i.test(k)) || kw.some(k => /^(CHARACTER|WALKER)$/i.test(k))); };
+const kwHas = (u, re) => (u.keywords ?? []).some(k => re.test(k));
+/** 15.08 Fire Overwatch: "TARGET: One friendly unengaged unit (excluding TITANIC units)"; 01.07: not a battle-shocked unit. */
+export const overwatchMay = (u) => !u.shocked && !kwHas(u, /^TITANIC$/i);
+/** 15.07 Rapid Ingress: "TARGET: One friendly unit that is in strategic reserves (excluding AIRCRAFT)". */
+export const ingressMay = (r) => !r.shocked && !kwHas(r, /^AIRCRAFT$/i);
+/**
+ * 16.01 Starting an Action: "A unit is eligible to start an action unless one or more of the following apply to that unit:
+ * ... It is an AIRCRAFT/FORTIFICATION unit. It is battle-shocked. It has an OC characteristic of 0 or '-'. It is engaged
+ * (unless it is a TITANIC unit)." foes: the other player's units, where they stand. (The unit's moves are the caller's to
+ * check: "It made an advance or fall-back move this turn.")
+ */
+export const actionMay = (u, foes = []) => !u.shocked && (u.oc != null ? u.oc > 0 : (u.models ?? []).some(m => (m.oc ?? 1) > 0))
+  && !kwHas(u, /^(AIRCRAFT|FORTIFICATION)$/i) && (kwHas(u, /^TITANIC$/i) || !engagedWith(u, foes).length);
+/** 15.09 snap shooting: "You can only target one visible enemy unit within 24" of your unit" - does `a` see `t` from within `range`? (no terrain known: yes) */
+const seesIt = (a, t, pieces, range) => { if (!pieces?.length) return true; const s = unitSight(outer(a), outer(t), pieces, { range }); return s.attackersSeeing > 0 && s.targetSeen > 0 && !s.hidden; };
 /**
  * 01.02.01 / 08.03: is the unit at or below half-strength (it takes a battle-shock roll in its Command phase)?
  * Two or more models at the start: models left <= half. One model: wounds left <= half (u.wLeft / u.W1, when known).
@@ -142,7 +187,8 @@ const wshare = (u) => (u.wFrac != null ? Math.max(0, Math.min(1, u.wFrac)) : sha
  * pair[atkKey][defKey] = { shoot, fight (P destroyed alone), sMu, sSd, fMu, fSd, W } (full-strength units);
  * models lost since scale it: the attacker's damage by its models left, the target's wounds by its models left.
  * opts.pieces: the layout's terrain (who is Hidden / a Lone Operative, and who has a sight line now).
- * -> [{ key, name, points, wounds, focus (P destroyed if everything in reach attacks it), likely (P destroyed
+ * -> [{ key, name, points, wounds, focus (P destroyed if everything in reach attacks it), muAll (the wounds that
+ *       takes off it, on average), likely (P destroyed
  *       when each of their units attacks the target it is worth most against), by: [{ key, name, shoot: { range,
  *       now (in range and in sight without moving) } | null, charge (P), engaged, mu, p, sp / fp ({ mu, v, p }: its
  *       shooting alone / its fighting alone) }] }], most at risk first
@@ -192,7 +238,7 @@ export function turnThreats(mine, theirs, pair, { pieces = null, strictSight = f
       const Wt = (pr?.W ?? 0) * ts;
       if (Wt > 0) row.wounds = Wt;
       // the weapons that reach (a unit with one long gun does not shoot with everything from afar); in cover: BS worse by 1 (13.08)
-      const rs = shoot ? (off ? rangeShare(a, th.gap) : rangeShare(a, th.gap - (lock?.size ? 0 : (a.shootMove ?? mv)))) * (lock?.size ? 0.8 : 1) : 0;
+      const rs = shoot ? (off ? rangeShare(a, th.gap) : rangeShare(a, th.gap - (lock?.size ? 0 : (a.shootMove ?? mv)))) * (lock?.size ? CLOSE_QUARTERS_SHARE : 1) : 0;
       const inCover = !!shoot && cover && pr?.sMuC != null;
       const sMu0 = inCover ? pr.sMuC : pr?.sMu ?? 0, sSd0 = inCover ? pr.sSdC ?? pr.sSd ?? 0 : pr?.sSd ?? 0, sP0 = inCover ? pr.shootC ?? pr.shoot ?? 0 : pr?.shoot ?? 0;
       // where the attack is made from: standing still within range and in sight ([HEAVY] +1 to hit, 24.16: no model
@@ -227,6 +273,9 @@ export function turnThreats(mine, theirs, pair, { pieces = null, strictSight = f
     const t = mine[ti];
     row.focus = killChance(row.parts, row.wounds);
     row.likely = killChance(likelyParts.get(row) ?? [], row.wounds);
+    // the wounds it is expected to lose: to everything in reach, and to those that are best spent on it
+    row.muAll = Math.min(row.wounds, row.parts.reduce((a, x) => a + x.mu, 0));
+    row.muLikely = Math.min(row.wounds, (likelyParts.get(row) ?? []).reduce((a, x) => a + x.mu, 0));
     // (08.03) at or below half-strength it takes a battle-shock roll in its next Command phase: the wounds that get it there
     row.ld = t.ld ?? null; row.shockFail = shockFail(t.ld);
     row.isHalf = halfStrength(t);
@@ -306,9 +355,13 @@ export function arrivalSpot(o, r, enemies, pieces, { round = 2, enemyZone = null
  *       maxAdvance (with Advances), maxAll (with everything, reserves included),
  *       verdict: 'theirs' | 'lose' | 'contest' | 'charge' | 'advance' | 'reserves' | 'safe' | 'take' | 'open' }]
  */
-export function objectiveSwing(mine, theirs, objs, pieces, { me = 'A', risk = {}, secured = {}, reserves = [], round = 0, enemyZone = null } = {}) {
+export function objectiveSwing(mine, theirs, objs, pieces, { me = 'A', risk = {}, secured = {}, reserves = [], round = 0, enemyZone = null, held = false } = {}) {
   const lockedBy = new Map(theirs.map(u => [u.key, engagedWith(u, mine)]));
   return objs.map(o => {
+    // (opts.held: also maxHeld - what they could bring if a unit of mine stood on an objective nobody of mine is on: the
+    // charges at a unit on its marker count, units arriving from reserves do not, as they stay 9" from it)
+    const marker = held ? { x: o.x, y: o.y, models: [{ dx: 0, dy: 0, fp: { shape: 'round', r: 0.63 } }] } : null;
+    let heldMore = 0, resOc = 0;
     const holders = mine.filter(u => !u.embarked).map(u => ({ key: u.key, name: u.name, oc: ocAt(u, o, pieces), in: inRange(u, o, pieces), risk: risk[u.key] ?? 0 })).filter(h => h.in).map(({ in: _in, ...h }) => h);
     const myOc = holders.reduce((a, h) => a + h.oc, 0);
     const sec = secured[o.id] ? (secured[o.id] === me ? 'me' : 'them') : null;
@@ -344,12 +397,12 @@ export function objectiveSwing(mine, theirs, objs, pieces, { me = 'A', risk = {}
         maxAll += full;
         movers.push(cp >= ap ? { key: u.key, name: u.name, oc: full, via: fight ? 'fight' : 'charge', need: fight ? 0 : cNeed, p: cp, ...(aNeed ? { advance: aNeed } : {}), ...tag }
           : { key: u.key, name: u.name, oc: full, via: 'advance', need: aNeed, p: ap, ...(cp >= 0.03 ? { charge: cp } : {}), ...tag });
-      }
+      } else if (marker && !onIt.length && !locked && u.melee && !u.noCharge && d <= M + 12 + 2 * CONSOLIDATE && (threatTo(u, marker, { move: M, ranges: [], melee: true }).charge ?? 0) >= 0.03) heldMore += full;
     }
     for (const r of reserves) {
       if (!((r.oc ?? 0) > 0)) continue;
       const at = arrivalSpot(o, r, mine, pieces, { round, enemyZone });
-      if (at) { movers.push({ key: r.key, name: r.name, oc: r.oc, via: 'reserves', need: 0, p: 1, x: at.x, y: at.y, deepStrike: !!r.deepStrike }); maxAll += r.oc; }
+      if (at) { movers.push({ key: r.key, name: r.name, oc: r.oc, via: 'reserves', need: 0, p: 1, x: at.x, y: at.y, deepStrike: !!r.deepStrike }); maxAll += r.oc; resOc += r.oc; }
     }
     const ORDER = { move: 0, fallback: 1, fight: 2, charge: 3, advance: 4, reserves: 5 };
     movers.sort((a, b) => ORDER[a.via] - ORDER[b.via] || a.need - b.need || b.oc - a.oc);
@@ -361,7 +414,8 @@ export function objectiveSwing(mine, theirs, objs, pieces, { me = 'A', risk = {}
       : beats(max) ? (holder === 'me' ? 'lose' : 'take')
         : holder === 'me' ? (max === myOc && max > now && sec !== 'me' ? 'contest' : maxCharge > myOc ? 'charge' : maxAdvance >= myOc && maxAdvance > max && (sec !== 'me' || maxAdvance > myOc) ? 'advance' : maxAll > myOc ? 'reserves' : 'safe')
           : maxAdvance > myOc ? 'advance' : maxAll > myOc ? 'reserves' : 'open';
-    return { id: o.id, label: o.label ?? o.id, cls: o.cls, side: o.side ?? null, x: o.x, y: o.y, host: o.host ?? [], mine: myOc, theirs: now, holder, secured: sec, holders, there, movers, max, maxCharge, maxAdvance, maxAll, verdict, mySide: me };
+    return { id: o.id, label: o.label ?? o.id, cls: o.cls, side: o.side ?? null, x: o.x, y: o.y, host: o.host ?? [], mine: myOc, theirs: now, holder, secured: sec, holders, there, movers, max, maxCharge, maxAdvance, maxAll, verdict, mySide: me,
+      ...(held ? { maxHeld: onIt.length ? maxAll : maxAll - resOc + heldMore } : {}) };
   });
 }
 
@@ -451,6 +505,8 @@ export function maxQuarters(sets) {
 const OPP = { L: 'R', R: 'L', T: 'B', B: 'T' };
 const pct = (p) => `${Math.round(p * 100)}%`;
 const names = (list, n = 2) => list.slice(0, n).join(', ') + (list.length > n ? ` and ${list.length - n} more` : '');
+/** A unit by the name of its bodyguard / first part ("Captain on Bike + Wulfen" -> "Captain on Bike"): for a line of advice. */
+const sn = (n) => String(n ?? '').split(' + ')[0];
 
 /**
  * Each card in their hand: can they score it in their turn?
@@ -525,8 +581,12 @@ export function cardOutlook(c) {
       }
       case 'cleanse': {
         const k = controllable(swing, swing.filter(o => !(o.cls === 'home' && o.side === Y)).map(o => o.id));
-        r = k.n ? { verdict: 'yes', vp: k.n >= 2 ? 5 : 2, units: Object.values(k.picks).flat(), action: true, why: `an action on ${k.n} objective${k.n > 1 ? 's' : ''} they can control outside their home (${names(k.ids.map(i => byId.get(i).label), 3)}); those units do not shoot` }
-          : { verdict: 'no', vp: 0, why: 'they cannot control an objective outside their home this turn' };
+        // (16.01) the action is started by a unit that may start one: not battle-shocked, OC 0, AIRCRAFT / FORTIFICATION or
+        // engaged (a TITANIC unit excepted), and not after a Fall Back
+        const acts = (o, key) => { const u = c.theirs.find(x => x.key === key); return !u || (actionMay(u, c.mine) && (o.there.some(t => t.key === key) || !o.movers.some(m => m.key === key && m.via === 'fallback'))); };
+        const ids = k.ids.filter(i => (k.picks[i] ?? []).some(key => acts(byId.get(i), key)));
+        r = ids.length ? { verdict: 'yes', vp: ids.length >= 2 ? 5 : 2, units: ids.flatMap(i => k.picks[i]), action: true, why: `an action on ${ids.length} objective${ids.length > 1 ? 's' : ''} they can control outside their home (${names(ids.map(i => byId.get(i).label), 3)}); those units do not shoot` }
+          : { verdict: 'no', vp: 0, why: k.n ? 'they have no unit that can start an action on an objective outside their home (16.01: not a battle-shocked, engaged, OC 0, AIRCRAFT or FORTIFICATION unit, nor one that Fell Back)' : 'they cannot control an objective outside their home this turn' };
         break;
       }
       case 'defend-stronghold': {
@@ -565,8 +625,12 @@ export function cardOutlook(c) {
         break;
       }
       case 'plunder': {
-        const el = c.theirs.filter((u, i) => R()[i].terrainOutside);
-        r = el.length ? { verdict: 'yes', vp: 5, units: el.map(u => u.key), action: true, why: `an action in a terrain area outside their territory: ${names(el.map(u => u.name))} can be in one (that unit does not shoot)` } : { verdict: 'no', vp: 0, why: 'none of their units can be in a terrain area outside their territory' };
+        // (16.01) only a unit that may start an action: not battle-shocked, OC 0, AIRCRAFT / FORTIFICATION or engaged (it would
+        // have to Fall Back first: "It made an advance or fall-back move this turn"; a TITANIC unit may act while engaged)
+        const near = c.theirs.filter((u, i) => R()[i].terrainOutside), el = near.filter(u => actionMay(u, c.mine));
+        r = el.length ? { verdict: 'yes', vp: 5, units: el.map(u => u.key), action: true, why: `an action in a terrain area outside their territory: ${names(el.map(u => u.name))} can be in one (that unit does not shoot)` }
+          : near.length ? { verdict: 'no', vp: 0, why: `${names(near.map(u => u.name))} can be in a terrain area outside their territory but cannot start an action (16.01: not a battle-shocked, engaged, OC 0, AIRCRAFT or FORTIFICATION unit)` }
+            : { verdict: 'no', vp: 0, why: 'none of their units can be in a terrain area outside their territory' };
         break;
       }
       case 'secure-no-mans-land': {
@@ -605,21 +669,36 @@ export function nextTurn(c) {
     let top = null;
     for (const o of swing) if (o.verdict === 'lose' || o.verdict === 'take' || o.verdict === 'contest') for (const m of o.movers.filter(x => x.via === 'move')) for (const u of c.mine) {
       const t = theirs.find(x => x.key === m.key), pr = c.pair?.[u.key]?.[m.key];
-      const mu = (pr?.sMu ?? 0) * sh(u) * SNAP_SHARE;
-      if (!t || !(mu > 0) || engagedWith(u, c.theirs).length || unitGap(u, { x: o.x, y: o.y, models: [{ dx: 0, dy: 0, fp: { r: 0 } }] }) > OVERWATCH_RANGE + OBJECTIVE_RANGE) continue;
+      const mu = (pr?.sMu ?? 0) * sh(u) * snapShare(pr);
+      if (!t || !(mu > 0) || !overwatchMay(u) || engagedWith(u, c.theirs).length || unitGap(u, { x: o.x, y: o.y, models: [{ dx: 0, dy: 0, fp: { r: 0 } }] }) > OVERWATCH_RANGE + OBJECTIVE_RANGE) continue;
+      // (15.09: a visible unit - their unit as it would stand on the objective marker; where in range of it the move ends is theirs to choose)
+      if (!seesIt(u, { ...t, x: o.x, y: o.y }, pieces, OVERWATCH_RANGE + OBJECTIVE_RANGE)) continue;
       if (!top || mu / (pr.W || 1) > top.frac) top = { u, t, o, mu, frac: mu / (pr.W || 1) };
     }
-    if (top && top.mu >= 0.3) answers.push({ kind: 'overwatch', cp: 1, unit: top.u.key, on: top.t.key, text: `Fire Overwatch (1 CP): ${top.u.name} snap-shoots ${top.t.name} when it moves onto ${top.o.label} (hits on 6s only: about ${top.mu.toFixed(1)} wounds)` });
+    if (top && top.mu >= 0.3) answers.push({ kind: 'overwatch', cp: 1, unit: top.u.key, on: top.t.key, text: `Fire Overwatch (1 CP): ${sn(top.u.name)} snap-shoots ${sn(top.t.name)} when it moves onto ${top.o.label} (hits on 6s only: about ${top.mu.toFixed(1)} wounds)` });
     // (15.11) Heroic Intervention: an unengaged unit of mine within 12" of one that is likely charged
     for (const t of threats) {
       const ch = t.by.find(b => b.charge >= 0.3 && !b.engaged);
       const tu = c.mine.find(u => u.key === t.key);
-      const el = ch && tu ? c.mine.filter(u => u.key !== t.key && u.melee && unitGap(u, tu) <= HEROIC_RANGE - ENGAGEMENT && !engagedWith(u, c.theirs).length && !(isVM(u) && !(u.keywords ?? []).some(k => /^(CHARACTER|WALKER)$/i.test(k)))) : [];
-      if (el.length) { answers.push({ kind: 'heroic', cp: 1, unit: el[0].key, on: ch.key, text: `Heroic Intervention (1 CP): ${el[0].name} charges ${ch.name} if it charges ${t.name}` }); break; }
+      const el = ch && tu ? c.mine.filter(u => u.key !== t.key && u.melee && unitGap(u, tu) <= HEROIC_RANGE - ENGAGEMENT && !engagedWith(u, c.theirs).length && heroicMay(u)) : [];
+      if (el.length) { answers.push({ kind: 'heroic', cp: 1, unit: el[0].key, on: ch.key, text: `Heroic Intervention (1 CP): ${sn(el[0].name)} charges ${sn(ch.name)} once it has charged ${sn(t.name)}` }); break; }
     }
-    if (arrive && (c.reserves?.mine ?? []).length) answers.push({ kind: 'rapid-ingress', cp: 1, text: `Rapid Ingress (1 CP): ${names((c.reserves.mine).map(r => r.name))} can arrive at the end of their Movement phase, more than 8" from their units` });
+    // (15.07: not AIRCRAFT)
+    const ingress = (c.reserves?.mine ?? []).filter(ingressMay);
+    if (arrive && ingress.length) answers.push({ kind: 'rapid-ingress', cp: 1, text: `Rapid Ingress (1 CP): ${names(ingress.map(r => sn(r.name)))} can arrive at the end of their Movement phase, more than 8" from their units` });
+    // Smokescreen, at the start of their Shooting phase: a SMOKE unit of mine in their sights gets the benefit of cover (13.08:
+    // the Ballistic Skill of what shoots it is one worse) - the one their shooting costs most
+    // (a unit that has the benefit of cover already gains nothing: the guns counted are those that shoot it in the open)
+    const guns = (t) => t.by.filter(b => b.shoot && !b.shoot.cover);
+    const smokeMay = (u) => !!u && !u.shocked && kwHas(u, /^SMOKE$/i);                    // (15.10 "One friendly SMOKE unit"; 01.07)
+    const smoke = threats.filter(t => guns(t).length && smokeMay(c.mine.find(u => u.key === t.key))).sort((a, b) => b.likely - a.likely || (b.wounds ?? 0) - (a.wounds ?? 0))[0];
+    if (smoke) answers.push({ kind: 'smokescreen', cp: 1, unit: smoke.key, by: guns(smoke).map(b => b.key), text: `Smokescreen (1 CP): ${sn(smoke.name)} gets the benefit of cover against their shooting this phase (${names(guns(smoke).map(b => sn(b.name)))} hit${guns(smoke).length === 1 ? 's' : ''} it one worse)` });
+    // (in the order they are played: the end of their Movement phase, the start of their Shooting phase, the end of their Charge phase)
+    const when = { overwatch: 0, 'rapid-ingress': 1, smokescreen: 2, heroic: 3 };
+    answers.sort((a, b) => when[a.kind] - when[b.kind]);
   }
-  if (can(2) && threats.some(t => t.by.some(b => b.charge >= 0.3 || b.engaged))) answers.push({ kind: 'counteroffensive', cp: 2, text: 'Counteroffensive (2 CP): after one of their units has fought, a unit of yours that can fight does so next' });
+  // (15.12 "One friendly unit that is eligible to fight"; 01.07: not a battle-shocked one)
+  if (can(2) && threats.some(t => !c.mine.find(u => u.key === t.key)?.shocked && t.by.some(b => b.charge >= 0.3 || b.engaged))) answers.push({ kind: 'counteroffensive', cp: 2, text: 'Counteroffensive (2 CP): a unit of yours that can fight does so straight after their first' });
   return { threats, swing, cards, answers, theirRound, vpAtStake: cards.filter(x => x.verdict === 'yes').reduce((a, x) => a + x.vp, 0) };
 }
 
@@ -813,6 +892,7 @@ export function myTurn(c) {
     for (const u of c.mine) {
       if (jobs.has(u.key) && jobs.get(u.key).kind !== 'none') continue;
       if (engagedWith(u, c.theirs).length) continue;
+      if (action && !actionMay(u, c.theirs)) continue;               // (16.01: not a battle-shocked, OC 0, AIRCRAFT or FORTIFICATION unit)
       const f = reachFacts(u, Y, c.geo);
       if (f.at[at]) { jobs.set(u.key, { kind: 'card', card: card.name, label: card.name, note, action, ...f.at[at] }); if (id !== 'behind-enemy-lines') break; }
     }
@@ -882,7 +962,9 @@ export function myTurn(c) {
   if (cards.some(x => x.id === 'cleanse' && x.verdict === 'yes')) {
     const mu = new Map();
     for (const k of kills) for (const b of k.by) mu.set(b.key, (b.charge || b.engaged ? 1e6 : 0) + b.mu);
-    const el = [...jobs].filter(([, j]) => ['hold', 'take'].includes(j.kind) && j.via !== 'fallback' && swing.find(o => o.id === j.obj)?.cls !== 'home').sort((a, b) => (mu.get(a[0]) ?? 0) - (mu.get(b[0]) ?? 0));
+    // (16.01: by a unit that may start an action where its job leaves it - not battle-shocked, OC 0, AIRCRAFT / FORTIFICATION or engaged)
+    const at = new Map(build().map(u => [u.key, u]));
+    const el = [...jobs].filter(([k, j]) => ['hold', 'take'].includes(j.kind) && j.via !== 'fallback' && swing.find(o => o.id === j.obj)?.cls !== 'home' && (!at.has(k) || actionMay(at.get(k), c.theirs))).sort((a, b) => (mu.get(a[0]) ?? 0) - (mu.get(b[0]) ?? 0));
     const seen = new Set();
     for (const [k, j] of el) { if (seen.size >= 2 || seen.has(j.obj)) continue; seen.add(j.obj); actions.add(k); j.act = 'Cleanse'; }
     if (actions.size) kills = plan();
@@ -931,21 +1013,23 @@ export function myTurn(c) {
     // Movement phase, whether it moved or not: the unit of mine it costs most
     let top = null;
     for (const u of open) for (const t of c.theirs) {
-      const au = after.get(u.key), mu = (c.pair?.[t.key]?.[u.key]?.sMu ?? 0) * sh(t) * SNAP_SHARE;
-      if (!(mu > 0) || unitGap(au, t) > OVERWATCH_RANGE || engagedWith(t, c.mine).length) continue;
+      const au = after.get(u.key), pr = c.pair?.[t.key]?.[u.key], mu = (pr?.sMu ?? 0) * sh(t) * snapShare(pr);
+      if (!(mu > 0) || !overwatchMay(t) || unitGap(au, t) > OVERWATCH_RANGE || engagedWith(t, c.mine).length) continue;
+      if (!seesIt(t, au, pieces, OVERWATCH_RANGE)) continue;        // (15.09: one visible enemy unit within 24")
       if (!top || mu > top.mu) top = { u, t, mu, W: (c.pair[t.key][u.key].W ?? 0) * sh(byKey.get(u.key)) };
     }
-    if (top && top.mu >= 0.3) warnings.push({ kind: 'overwatch', cp: 1, unit: top.u.key, by: top.t.key, mu: top.mu, text: `Fire Overwatch (1 CP): ${top.t.name} can snap-shoot ${top.u.name}${top.u.job.dist > 0 ? ' where its move ends,' : ''} at the end of your Movement phase (hits on 6s only: about ${top.mu.toFixed(1)} of its ${Math.round(top.W)} wounds)` });
+    if (top && top.mu >= 0.3) warnings.push({ kind: 'overwatch', cp: 1, unit: top.u.key, by: top.t.key, mu: top.mu, text: `Fire Overwatch (1 CP): ${sn(top.t.name)} can snap-shoot ${sn(top.u.name)}${top.u.job.dist > 0 ? ' where its move ends,' : ''} at the end of your Movement phase (hits on 6s only: about ${top.mu.toFixed(1)} of its ${Math.round(top.W)} wounds)` });
   }
   const chargers = units.filter(u => u.attack && (u.attack.charge > 0 || /fight/.test(u.attack.how)));
   if (can(1)) for (const u of chargers.filter(x => x.attack.charge > 0)) {
     // (15.11) an unengaged unit of theirs within 12" charges back at the end of my Charge phase
     const t = foe.get(u.attack.key);
-    const el = c.theirs.filter(e => e.key !== t?.key && e.melee && t && unitGap(e, t) <= HEROIC_RANGE - ENGAGEMENT && !engagedWith(e, c.mine).length && !(isVM(e) && !(e.keywords ?? []).some(k => /^(CHARACTER|WALKER)$/i.test(k))));
-    if (el.length) { warnings.push({ kind: 'heroic', cp: 1, unit: u.key, by: el[0].key, text: `Heroic Intervention (1 CP): ${names(el.map(e => e.name))} can charge ${u.name} after it charges ${t.name}` }); break; }
+    const el = c.theirs.filter(e => e.key !== t?.key && e.melee && t && unitGap(e, t) <= HEROIC_RANGE - ENGAGEMENT && !engagedWith(e, c.mine).length && heroicMay(e));
+    if (el.length) { warnings.push({ kind: 'heroic', cp: 1, unit: u.key, by: el[0].key, text: `Heroic Intervention (1 CP): ${names(el.map(e => sn(e.name)))} can charge ${sn(u.name)} after it charges ${sn(t.name)}` }); break; }
   }
-  if (can(2) && chargers.length) warnings.push({ kind: 'counteroffensive', cp: 2, text: `Counteroffensive (2 CP): after your first unit has fought, one of theirs that can fight does so before your next (fight with the unit that must not be hit back first)` });
-  if (can(1) && round >= 2 && round <= 3 && (c.reserves?.theirs ?? []).length) warnings.push({ kind: 'rapid-ingress', cp: 1, text: `Rapid Ingress (1 CP): ${names(c.reserves.theirs.map(r => r.name))} can arrive at the end of your Movement phase, more than 8" from your units` });
+  if (can(2) && chargers.some(u => !foe.get(u.attack.key)?.shocked)) warnings.push({ kind: 'counteroffensive', cp: 2, text: `Counteroffensive (2 CP): after your first unit has fought, one of theirs that can fight does so before your next (fight with the unit that must not be hit back first)` });
+  const ingress = (c.reserves?.theirs ?? []).filter(ingressMay);     // (15.07: not AIRCRAFT)
+  if (can(1) && round >= 2 && round <= 3 && ingress.length) warnings.push({ kind: 'rapid-ingress', cp: 1, text: `Rapid Ingress (1 CP): ${names(ingress.map(r => sn(r.name)))} can arrive at the end of your Movement phase, more than 8" from your units` });
 
   const rank = { take: 0, reinforce: 0.5, arrive: 1, card: 1, screen: 1.5, hold: 2, none: 3 };
   const rk = (u) => (u.job.kind === 'arrive' && !u.job.obj ? 2.5 : rank[u.job.kind]);

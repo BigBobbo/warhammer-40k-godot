@@ -16,8 +16,10 @@
 //  05.03 Saves      — allocation groups (non-CHARACTER groups first, a group
 //                     with a wounded model first; CHARACTER groups last); one
 //                     save per wound, resolved LOWEST to HIGHEST against the
-//                     current group. InSv uses the unmodified roll; armour
-//                     uses roll + save mod - AP vs Sv. A natural 1 fails.
+//                     current group. 05.04 Check Save Roll: an unmodified 1
+//                     inflicts damage; else the result (after save-roll
+//                     modifiers) against InSv; else the result modified by
+//                     AP against Sv. AP never touches the InSv check.
 //  05.04 Damage     — a wounded model in the group takes it first; excess
 //                     damage on a destroyed model is lost; attacks past the
 //                     last model are lost.
@@ -25,10 +27,31 @@
 //  24.10 Devastating Wounds — a critical wound ends the attack's sequence and
 //                     inflicts mortal wounds equal to D, after normal damage;
 //                     each critical wound damages at most ONE model (excess
-//                     lost — no spill-over in 11e).
+//                     lost — no spill-over in 11e). The attack is never
+//                     allocated, so a rule worded "each time an attack is
+//                     allocated to this model, subtract 1 from the Damage
+//                     characteristic" (04.02.02: step 1 of Inflict Damage)
+//                     does not reduce those mortal wounds; a rule on the attack
+//                     itself ("attacks that target this unit have -1 D") changes
+//                     the weapon's D (04.01.04) and does.
+//  02.02.01 Damage modifiers are cumulative: additions, then halving (rounded
+//                     up), then subtractions; D is never less than 1.
 //  06.02 Mortal wounds go to a wounded non-CHARACTER, then any
 //                     non-CHARACTER, then wounded CHARACTER, then CHARACTER.
-//  24.28 Precision  — the CHARACTER group becomes the current group.
+//  24.28 Precision  — the attacker selects ONE allocation group with a
+//                     CHARACTER model; it is the current group until those
+//                     attacks are resolved or it is destroyed, then the normal
+//                     order applies (other CHARACTER groups stay last).
+//                     24.28.01: Devastating Wounds mortal wounds of those
+//                     attacks go to that group first.
+//  24.02 Duplicated abilities are not cumulative: a granted [CLEAVE X] /
+//                     [RAPID FIRE X] is not added to the weapon's own, the
+//                     higher instance applies (mods.cleavePlus / rapidFirePlus
+//                     are for rules worded "+1 to the value of that [CLEAVE]").
+//  24.37.01 Torrent — a Torrent weapon cannot have Indirect Fire or Precision.
+//  10.07 Indirect shooting — an unmodified hit roll of 1-5 fails; 1-3 when the
+//                     unit remained stationary AND the target is visible to a
+//                     friendly unit (mods.stationary and mods.spotted).
 //  19.02 Attached units — attacks use the highest T among bodyguard models
 //                     (leader models' T once only they remain).
 //  Weapon abilities: Torrent, Lethal Hits, Sustained Hits X / DX, Twin-linked,
@@ -42,6 +65,10 @@
 //  24.39 Damaged    — a damaged model's attacks have -1 to hit (mods.damaged).
 //  17.03 Shooting at an engaged MONSTER / VEHICLE: -1 to hit, except with
 //                     close-quarters weapons of a unit engaged with it.
+//  10.06 Close-quarters shooting — a MONSTER / VEHICLE model that shoots while
+//                     its unit is engaged has -1 to hit, unless the attack is
+//                     made with a close-quarters weapon at a unit its unit is
+//                     engaged with (weapon.vm; mods.engaged, mods.engagedOther).
 //  15.02 Command Re-roll on a save: one failed save re-rolled (defender).
 //  15.09 Snap shooting (overwatch): hits only on an unmodified 6, no critical
 //  hits, no hit re-rolls (Torrent still auto-hits).
@@ -114,31 +141,41 @@ export function woundThreshold(S, T) {
 //       rerollWounds: 'none'|'ones'|'fail'|'noncrit',
 //       critHit: 6, critWound: 6,
 //       lethal, sustained (0..), dev, twin, ignoresCover, precision,   // granted keywords
+//       cleave, rapidFire,          // granted [CLEAVE X] / [RAPID FIRE X]: not added to the weapon's own (24.02)
+//       cleavePlus, rapidFirePlus,  // "+N to the value of that [CLEAVE]" / [RAPID FIRE]: only for a weapon that has it
+//       precisionTarget,            // 24.28: the CHARACTER group the attacker selects (group name or index);
+//                                   // absent: the one that is easiest to destroy
 //       halfRange, charged, stationary, overwatch, indirect,          // situation
+//       spotted,                    // indirect shooting (10.07): the target is visible to one or more friendly units
 //       heavyOk,                    // moved 3" or less, unengaged, not set up this turn (24.16)
 //       damaged,                    // the attacking model is damaged: -1 to hit (24.39)
-//       engaged,                    // this unit is engaged with the target (close-quarters shooting)
+//       engaged,                    // this unit is engaged (close-quarters shooting, 10.06) ...
+//       engagedOther,               // ... and shoots at a unit it is NOT engaged with (a MONSTER / VEHICLE may)
 //       lethalVsDev: 'auto'|'roll',  // Lethal Hits choice (default auto-wound)
 //     },
 //     weapons: [{
 //       name, count, melee,
+//       vm,                         // carried by a MONSTER / VEHICLE model (10.06)
 //       A, skill, S, AP, D,         // A/D dice strings; skill = BS/WS number (null => torrent)
 //       kw: { torrent, lethal, sustained, sustainedDice, dev, twin, blast, cleave,
-//             rapidFire, melta, heavy, lance, ignoresCover, indirect, precision,
+//             rapidFire (a number or dice: 1, 'D3', 'D6+3'), melta, heavy, lance, ignoresCover, indirect, precision,
 //             hazardous, anti: [{keyword, threshold}] },
 //     }],
 //     allVehicleMonster,            // for hazardous mortal wounds (3 instead of 1)
 //   }],
 //   defender: {
 //     name, keywords: [...UPPER],
-//     groups: [{ name, count, W, Sv, InSv, T, character, woundsLeftFirst, dr, fnp }],
+//     groups: [{ name, count, W, Sv, InSv, T, character, woundsLeftFirst, fnp,
+//               dr, drHalf,           // damage reduction when an attack is ALLOCATED to the model: -N (summed) / halved
+//               drAtk, drAtkHalf }],  // damage reduction on the attack itself (also for Devastating Wounds' mortal wounds)
 //     mods: {
 //       cover,                      // benefit of cover vs ranged
 //       hitMod, woundMod,           // defender-side dice modifiers (e.g. -1)
 //       woundModIfSGreaterT,        // e.g. -1 only when S > T
-//       saveMod,                    // dice modifier to saves (+1 = cover-like save bonus)
+//       saveMod,                    // modifier to save rolls ("+1 to save rolls"): the InSv check and the Sv check (05.04)
+//       armourSaveMod,              // "add 1 to any armour saving throw": the Sv check only
 //       apReduce,                   // worsen incoming AP by N (to max 0)
-//       damageReduction: 0 | 1 | 'half',
+//       damageReduction: 0 | 1 | 'half',   // manual: on allocation, like dr
 //       fnp, fnpMortal, fnpPsychic, // thresholds (0 = none)
 //       invuln,                     // override / grant InSv to all groups (0 = none)
 //       engagedMV,                  // the target is an engaged MONSTER / VEHICLE (17.03)
@@ -150,7 +187,8 @@ export function woundThreshold(S, T) {
 
 // Combine two modifier sets (unit-wide + one weapon's own, or manual + rules):
 // numbers add (the engine caps dice modifiers later), flags OR, re-rolls take
-// the stronger, critical thresholds the lower, keyword values the higher.
+// the stronger, critical thresholds the lower, keyword values the higher
+// (24.02: [SUSTAINED HITS X], [CLEAVE X] and [RAPID FIRE X] are not cumulative).
 const REROLL_RANK = { none: 0, ones: 1, fail: 2, noncrit: 3 };
 export function mergeMods(a = {}, b = {}) {
   const out = { ...a };
@@ -158,8 +196,9 @@ export function mergeMods(a = {}, b = {}) {
     if (v == null) continue;
     const cur = out[k];
     if (k === 'rerollHits' || k === 'rerollWounds') out[k] = (REROLL_RANK[v] ?? 0) > (REROLL_RANK[cur] ?? 0) ? v : (cur ?? v);
+    else if (k === 'rerollDamage') out[k] = cur === true || v === true ? true : (v || cur || false);   // true (all) over 'ones'
     else if (k === 'critHit' || k === 'critWound') out[k] = Math.min(cur ?? 6, v);
-    else if (k === 'sustained') out[k] = Math.max(cur ?? 0, v);
+    else if (k === 'sustained' || k === 'cleave' || k === 'rapidFire') out[k] = Math.max(cur ?? 0, v);
     else if (Array.isArray(v)) out[k] = [...(cur ?? []), ...v];
     else if (typeof v === 'boolean') out[k] = !!cur || v;
     else if (typeof v === 'number') out[k] = (cur ?? 0) + v;
@@ -173,12 +212,15 @@ function defaults(mods) {
     hitMod: 0, woundMod: 0, bsMod: 0, apMod: 0, damageMod: 0, attacksMod: 0, strengthMod: 0,
     rerollHits: 'none', rerollWounds: 'none', critHit: 6, critWound: 6,
     lethal: false, sustained: 0, dev: false, twin: false, ignoresCover: false, precision: false,
-    lance: false, cleave: 0, rapidFire: 0,  // granted: [LANCE], [CLEAVE X], +X to / grant [RAPID FIRE]
+    lance: false, cleave: 0, rapidFire: 0,  // granted: [LANCE], [CLEAVE X], [RAPID FIRE X] (24.02: not cumulative)
+    cleavePlus: 0, rapidFirePlus: 0,        // "+N to the value of that [CLEAVE]" / [RAPID FIRE] of a weapon that has it
+    precisionTarget: null,                  // 24.28: the CHARACTER group selected (name or index)
     rerollOneHit: false, rerollOneWound: false, rerollOneDamage: false, // e.g. Command Re-roll: one die per unit
-    rerollDamage: false,                    // re-roll damage rolls (re-rolled when below average)
+    rerollDamage: false,                    // true: re-roll damage rolls (re-rolled when below average); 'ones': a roll of 1
     ignoreHitMods: false, ignoreWoundMods: false, // "ignore any or all modifiers" -> drop the negative ones
     halfRange: false, charged: false, stationary: false, overwatch: false, indirect: false,
-    heavyOk: false, damaged: false, engaged: false,
+    spotted: false,                         // 10.07: the target is visible to one or more friendly units
+    heavyOk: false, damaged: false, engaged: false, engagedOther: false,
     plunging: false,                        // 22.05 Plunging Fire: BS improved by 1 (ranged)
     lethalVsDev: 'auto',
     ...(mods ?? {}),
@@ -187,11 +229,22 @@ function defaults(mods) {
 
 function defDefaults(mods) {
   return {
-    cover: false, hitMod: 0, woundMod: 0, woundModIfSGreaterT: 0, saveMod: 0, apReduce: 0,
+    cover: false, hitMod: 0, woundMod: 0, woundModIfSGreaterT: 0, saveMod: 0, armourSaveMod: 0, apReduce: 0,
     damageReduction: 0, fnp: 0, fnpMortal: 0, fnpPsychic: 0, invuln: 0,
     engagedMV: false, rerollOneSave: false,
     ...(mods ?? {}),
   };
+}
+
+// The instance of an ability with a value that applies to a weapon (24.02: not cumulative, the controlling player
+// selects one - the higher). own: the weapon's value, a number or dice ("D3", "D6+3"); granted: a number;
+// plus: added to the weapon's own value only ("+1 to the value of that [RAPID FIRE]"). -> dice, or null: none.
+function abilityDice(own, granted, plus) {
+  const mine = own ? parseDice(own) : null;
+  if (mine) mine.plus += plus || 0;
+  const g = Number(granted) || 0;
+  if (mine && diceMean(mine) >= g) return mine;
+  return g > 0 ? { n: 0, sides: 0, plus: g } : mine;
 }
 
 // Pre-compute everything that does not depend on the dice.
@@ -209,7 +262,10 @@ function compile(scenario) {
     T: g.T,
     character: !!g.character,
     woundsLeftFirst: g.woundsLeftFirst ?? null,
-    dr: g.dr || 0,          // per-group damage reduction (e.g. Praesidium Shield models)
+    // per-group damage reduction (e.g. Praesidium Shield models): on allocation (dr / drHalf; 'half' as dr is the
+    // older form of drHalf) and on the attack itself (drAtk / drAtkHalf)
+    dr: typeof g.dr === 'number' ? g.dr : 0, drHalf: !!g.drHalf || g.dr === 'half',
+    drAtk: typeof g.drAtk === 'number' ? g.drAtk : 0, drAtkHalf: !!g.drAtkHalf || g.drAtk === 'half',
     fnp: g.fnp || 0,        // per-group Feel No Pain (e.g. a leader's own FNP)
     ptsPerModel: g.ptsPerModel || 0, // for "points removed"
   }));
@@ -220,6 +276,7 @@ function compile(scenario) {
       // per-weapon modifiers (e.g. a Leader's "this model's attacks have +1 to hit")
       const m = w.mods ? defaults(mergeMods(unitMods, w.mods)) : unitMods;
       const melee = !!w.melee;
+      const torrent = !!kw.torrent || w.skill == null;
       return {
         name: w.name,
         count: w.count,
@@ -229,27 +286,32 @@ function compile(scenario) {
         skill: kw.torrent || w.skill == null ? null : Number(w.skill),
         S: Number(w.S) + (m.strengthMod || 0),
         AP: Math.abs(Number(w.AP) || 0),
-        torrent: !!kw.torrent || w.skill == null,
+        torrent,
         lethal: !!kw.lethal || m.lethal,
         sustained: Math.max(kw.sustained || 0, m.sustained || 0),
         sustainedDice: !!kw.sustainedDice && (kw.sustained || 0) >= (m.sustained || 0),
         dev: !!kw.dev || m.dev,
         twin: !!kw.twin || m.twin,
         blast: kw.blast || 0,
-        cleave: (kw.cleave || 0) + (m.cleave || 0),  // "[CLEAVE 1], or +1 to an existing [CLEAVE]"
-        rapidFire: (kw.rapidFire || 0) + (m.rapidFire || 0),
+        // 24.02: a granted instance is not added to the weapon's own - the higher one applies. A rule worded
+        // "if that attack already has [CLEAVE], +1 to the value of that [CLEAVE]" is cleavePlus / rapidFirePlus.
+        cleave: kw.cleave ? Math.max((Number(kw.cleave) || 0) + (m.cleavePlus || 0), m.cleave || 0) : (m.cleave || 0),
+        rapidFire: abilityDice(kw.rapidFire, m.rapidFire, m.rapidFirePlus),   // dice, or null: [RAPID FIRE D6+3] is rolled (24.30)
         melta: kw.melta || 0,
         heavy: !!kw.heavy,
         lance: !!kw.lance || m.lance,
         ignoresCover: !!kw.ignoresCover || m.ignoresCover,
-        indirect: !!kw.indirect && m.indirect,
-        precision: !!kw.precision || m.precision,
+        // 24.37.01: "[TORRENT] weapons cannot have [INDIRECT FIRE] or [PRECISION]" - also not from a unit-wide grant
+        indirect: !torrent && !!kw.indirect && !!m.indirect,
+        precision: !torrent && (!!kw.precision || !!m.precision),
         hazardous: !!kw.hazardous,
         psychic: !!kw.psychic,
         cq: !!(kw.cq || kw.pistol),
+        vm: !!w.vm,
         lead: !!w.lead,           // a weapon of an attached leader (see simulateChain: fewer models, fewer weapons)
+        // [ANTI-X N+] against a target with keyword X; [ANTI-non-X/Y N+] (an.not) against one with neither
         antiCrit: (kw.anti ?? []).reduce((best, an) =>
-          kwSet.has(String(an.keyword).toUpperCase()) ? Math.min(best, an.threshold) : best, 7),
+          (an.not ? !an.not.some(k => kwSet.has(String(k).toUpperCase())) : kwSet.has(String(an.keyword).toUpperCase())) ? Math.min(best, an.threshold) : best, 7),
         m,
       };
     });
@@ -290,33 +352,55 @@ function groupWounded(s) {
   return s.models.some(w => w > 0 && w < s.g.W);
 }
 
-// 19.02: highest T among alive non-character (bodyguard) models, else among characters.
+// 19.02: highest T among alive bodyguard models, else among the models of the leader / support units (their
+// CHARACTER models and, flagged `retinue`, the other models of a leader's datasheet).
 function currentT(st) {
   let bg = 0, ch = 0;
   for (const s of st) {
     if (s.alive <= 0) continue;
-    if (s.g.character) ch = Math.max(ch, s.g.T); else bg = Math.max(bg, s.g.T);
+    if (s.g.character || s.g.retinue) ch = Math.max(ch, s.g.T); else bg = Math.max(bg, s.g.T);
   }
   return bg || ch || 1;
 }
 
-function effSave(g, ap, saveMod) {
-  // probability-free ordering key: best of armour (after AP) and InSv
-  const armour = g.Sv + ap - saveMod;
-  return Math.min(armour, g.InSv || 7);
+function effSave(g, ap, saveMod, armourMod = 0) {
+  // probability-free ordering key: the roll needed - the better of armour (after AP) and InSv. A save-roll
+  // modifier counts for both checks, an "armour saving throw" one for the Sv check only (05.04)
+  const armour = g.Sv + ap - saveMod - armourMod;
+  return Math.min(armour, g.InSv ? g.InSv - saveMod : 7);
+}
+
+// 24.28 Precision: "the active player can select ONE allocation group that contains one of those visible
+// CHARACTER models". want: the attacker's choice (mods.precisionTarget: the group's name, or its index among the
+// groups that have models). Without one we model an attacker who selects the CHARACTER group that is easiest to
+// destroy: the fewest wounds left for each save it is expected to fail (then the more points, then the first).
+function precisionGroup(st, ap, saveMod, armourMod, want) {
+  const chars = st.filter(s => s.alive > 0 && s.g.character);
+  if (chars.length < 2) return chars[0] ?? null;
+  if (want != null && want !== '') {
+    const hit = chars.find(s => s.g.name === want) ?? chars.find(s => s.g.idx === Number(want));
+    if (hit) return hit;
+  }
+  const cost = (s) => {
+    const pFail = Math.min(1, Math.max(1 / 6, (effSave(s.g, ap, saveMod, armourMod) - 1) / 6));
+    return s.models.reduce((a, w) => a + Math.max(0, w), 0) / pFail;
+  };
+  return chars.slice().sort((a, b) => cost(a) - cost(b) || (b.g.ptsPerModel || 0) - (a.g.ptsPerModel || 0))[0];
 }
 
 // Allocation order (05.03): non-character groups before character groups; a
 // group with a wounded model first. Among the rest the defender picks; we
 // model a defender who puts the group with the best effective save forward
-// (most models as a tie-break).
-function allocationOrder(st, ap, saveMod, precision) {
+// (most models as a tie-break). sel: the ONE group selected for Precision
+// attacks (24.28) - the current group until it is destroyed; the others keep
+// their normal place (a second CHARACTER group stays behind the bodyguard).
+function allocationOrder(st, ap, saveMod, armourMod, sel) {
   const live = st.filter(s => s.alive > 0);
   const key = (s) => [
-    precision && s.g.character ? 0 : 1,
+    s === sel ? 0 : 1,
     s.g.character ? 1 : 0,
     groupWounded(s) ? 0 : 1,
-    effSave(s.g, ap, saveMod),
+    effSave(s.g, ap, saveMod, armourMod),
     -s.alive,
   ];
   return live.sort((a, b) => {
@@ -359,10 +443,11 @@ function damageModel(s, idx, dmg, out) {
   return lost;
 }
 
-function mortalTarget(st, precision) {
-  // 06.02 priority; Precision dev wounds go to the character group first (24.28.01)
+function mortalTarget(st, sel) {
+  // 24.28.01: Devastating Wounds mortal wounds of Precision attacks are "first applied to the CHARACTER group that
+  // was selected for those [PRECISION] attacks (if that group is not already destroyed)"; then the 06.02 priority
+  if (sel && sel.alive > 0) return sel;
   const order = [];
-  if (precision) for (const s of st) if (s.alive > 0 && s.g.character) order.push(s);
   // the defender picks among equal-priority models: we model one who loses the cheapest
   // (then lowest-wound) models first
   const cheapest = (a, b) => (a.g.ptsPerModel || 0) - (b.g.ptsPerModel || 0) || a.g.W - b.g.W;
@@ -381,20 +466,27 @@ function hitParams(w, m, ctx) {
   const ignore = m.ignoreHitMods || w.psychic;
   // 24.16 Heavy: unengaged, not set up this turn, no model moved more than 3"
   const heavy = w.heavy && (m.stationary || m.heavyOk) ? 1 : 0;
+  // the target is a unit this unit is engaged with (close-quarters shooting at it)
+  const atOwn = m.engaged && !m.engagedOther;
   // 17.03: a ranged attack at an engaged MONSTER / VEHICLE has -1 to hit, unless it is made with a
   // close-quarters weapon by a unit engaged with it
-  const engaged = !w.melee && ctx.engagedMV && !(w.cq && m.engaged) ? -1 : 0;
+  const engaged = !w.melee && ctx.engagedMV && !(w.cq && atOwn) ? -1 : 0;
+  // 10.06: a MONSTER / VEHICLE model that shoots while its unit is engaged has -1 to hit, unless the attack is made
+  // with a close-quarters weapon at a unit its unit is engaged with
+  const cqShooter = !w.melee && m.engaged && w.vm && !(w.cq && atOwn) ? -1 : 0;
   // 24.39 Damaged: -1 to hit
   const damaged = m.damaged ? -1 : 0;
   return {
     torrent: w.torrent,
     snap: !!m.overwatch,
     bs: w.torrent ? 0 : Math.min(6, Math.max(2, w.skill + (ignore ? Math.min(0, m.bsMod) : m.bsMod + ctx.coverBs) - (ctx.plungeBs ?? 0))),
-    failBand: w.indirect ? (m.stationary ? 3 : 5) : 1,
+    // 10.07: "An unmodified hit roll of 1-5 fails, unless your unit remained stationary this turn and the target is
+    // visible to one or more friendly units, in which case an unmodified hit roll of 1-3 fails instead."
+    failBand: w.indirect ? (m.stationary && m.spotted ? 3 : 5) : 1,
     critAt: m.overwatch ? 7 : Math.min(m.critHit || 6, 6),
     mod: ignore
       ? cap1(Math.max(0, m.hitMod) + Math.max(0, ctx.defHitMod) + heavy)
-      : cap1(m.hitMod + ctx.defHitMod + heavy + engaged + damaged),
+      : cap1(m.hitMod + ctx.defHitMod + heavy + engaged + cqShooter + damaged),
     reroll: m.overwatch || w.indirect ? 'none' : m.rerollHits,
     canRerollOne: !m.overwatch && !w.indirect,
   };
@@ -451,18 +543,23 @@ function rollWound(wp, rnd, one) {
   return res;
 }
 
-function rollDamage(w, m, dm, g, rnd, one) {
+// mortal: the mortal wounds of a Devastating Wounds critical wound (24.10) - the weapon's D, with the modifiers on the
+// attack itself but not those that act when an attack is allocated to a model (the sequence ended before that)
+function rollDamage(w, m, dm, g, rnd, one, mortal = false) {
   let base = rollDice(w.D, rnd);
   if (w.D.n > 0 && base < diceMean(w.D)) {
     // re-roll a below-average damage roll: always with "re-roll damage rolls", once with "re-roll one damage roll"
-    if (m.rerollDamage) base = rollDice(w.D, rnd);
+    // ... and "re-roll a Damage roll of 1" ('ones') only when the one die shows a 1
+    if (m.rerollDamage === 'ones') { if (w.D.n === 1 && base - w.D.plus === 1) base = rollDice(w.D, rnd); else if (one?.damage) { one.damage = false; base = rollDice(w.D, rnd); } }
+    else if (m.rerollDamage) base = rollDice(w.D, rnd);
     else if (one?.damage) { one.damage = false; base = rollDice(w.D, rnd); }
   }
   let d = base + (w.melta && m.halfRange ? w.melta : 0) + (m.damageMod || 0);
-  const dr = g.dr || dm.damageReduction;
-  if (dr === 'half') d = Math.ceil(d / 2);
-  else if (dr) d -= dr;
-  return Math.max(1, d);
+  // 02.02.01: all modifiers are cumulative; divisions come before subtractions, fractions round up, D is at least 1
+  const half = g.drAtkHalf || (!mortal && (g.drHalf || dm.damageReduction === 'half'));
+  const sub = (g.drAtk || 0) + (mortal ? 0 : (g.dr || 0) + (typeof dm.damageReduction === 'number' ? dm.damageReduction : 0));
+  if (half) d = Math.ceil(d / 2);
+  return Math.max(1, d - sub);
 }
 
 function fnpFor(w, dm, g, mortal) {
@@ -490,7 +587,7 @@ function survivors(st) {
 /** n mortal wounds on a unit (06.02): one at a time, a wounded non-CHARACTER first; Feel No Pain per wound. */
 function mortalWounds(st, n, rnd, dm, out) {
   for (let i = 0; i < n; i++) {
-    const s = mortalTarget(st, false);
+    const s = mortalTarget(st, null);
     if (!s) break;
     const fnp = Math.min(dm.fnp || 7, dm.fnpMortal || 7, s.g.fnp || 7);
     if (fnp < 7 && d6(rnd) >= fnp) continue;
@@ -553,7 +650,7 @@ function runTrial(C, rnd, rec, init = null, scale = null) {
       let dice = 0;
       for (let c = 0; c < wCount; c++) {
         let n = rollDice(w.A, rnd) + (m.attacksMod || 0);
-        if (w.rapidFire && m.halfRange && ranged) n += w.rapidFire;
+        if (w.rapidFire && m.halfRange && ranged) n += rollDice(w.rapidFire, rnd);   // X can be dice: rolled for each weapon
         if (w.blast && ranged) n += w.blast * Math.floor(startAlive / 5);
         if (w.cleave && !ranged) n += w.cleave * Math.floor(startAlive / 5);
         dice += Math.max(0, n);
@@ -584,20 +681,25 @@ function runTrial(C, rnd, rec, init = null, scale = null) {
       // --- saves (one per wound, lowest first, against the current group)
       const ap = Math.max(0, w.AP + (m.apMod || 0) - (dm.apReduce || 0));
       const saveMod = dm.saveMod || 0;          // no ±1 limit on save rolls (02.02.01)
+      const armourMod = dm.armourSaveMod || 0;  // "add 1 to any armour saving throw": the Sv check only
       const rolls = [];
       for (let i = 0; i < normalWounds; i++) rolls.push(d6(rnd));
       rolls.sort((x, y) => x - y);
-      let order = allocationOrder(st, ap, saveMod, w.precision);
+      // 24.28: ONE CHARACTER group is selected for this weapon's Precision attacks
+      const sel = w.precision ? precisionGroup(st, ap, saveMod, armourMod, m.precisionTarget) : null;
+      let order = allocationOrder(st, ap, saveMod, armourMod, sel);
       let gi = 0;
       for (const r of rolls) {
         while (gi < order.length && order[gi].alive <= 0) gi++;
         if (gi >= order.length) break;
         const s = order[gi];
         const g = s.g;
-        const saves = (x) => x !== 1 && ((g.InSv && x >= g.InSv) || (x + saveMod - ap >= g.Sv));
+        // 05.04 Check Save Roll: an unmodified 1 inflicts damage; then "the result" (after save-roll modifiers)
+        // against InSv; then the result modified by AP against Sv
+        const saves = (x) => x !== 1 && ((g.InSv && x + saveMod >= g.InSv) || (x + saveMod + armourMod - ap >= g.Sv));
         let saved = saves(r);
         // 15.02 Command Re-roll: one failed save re-rolled, once in the phase (where a save is possible at all)
-        if (!saved && save1.left && ((g.InSv && g.InSv <= 6) || g.Sv + ap - saveMod <= 6)) { save1.left = false; saved = saves(d6(rnd)); }
+        if (!saved && save1.left && effSave(g, ap, saveMod, armourMod) <= 6) { save1.left = false; saved = saves(d6(rnd)); }
         if (saved) continue;
         steps.unsaved++;
         const dmg = rollDamage(w, m, dm, g, rnd, w.m.rerollOneDamage ? one : null);
@@ -607,10 +709,10 @@ function runTrial(C, rnd, rec, init = null, scale = null) {
       }
       // --- devastating wounds: after normal damage, one model each
       for (let i = 0; i < devCrits.length; i++) {
-        const s = mortalTarget(st, w.precision);
+        const s = mortalTarget(st, sel);
         if (!s) break;
         steps.mortals++;
-        const mw = rollDamage(w, m, dm, s.g, rnd, w.m.rerollOneDamage ? one : null);
+        const mw = rollDamage(w, m, dm, s.g, rnd, w.m.rerollOneDamage ? one : null, true);
         const lost = applyFnp(mw, fnpFor(w, dm, s.g, true), rnd);
         const idx = pickModel(s);
         if (lost > 0 && idx >= 0) damageModel(s, idx, lost, out);

@@ -57,6 +57,30 @@ test('Immovable Object: central for 3 VP every turn, 5 VP per non-home objective
   assert.deepEqual(r.A.prim.map(Math.round), [3, 8, 8, 8, 8]);
 });
 
+test('Gather Intel: an objective is extracted from once (the operation marker stays), the opponent\'s home objective too', () => {
+  // Extract Intelligence: "UNITS: One unit within range of one objective (excluding your home objective) that does not
+  // have any of your operation markers within range of it." "EFFECT: Place one of your operation markers within range
+  // of that objective." FAQ: "If it doesn't [say how], you cannot remove operation markers."
+  const run = (cells) => F.forecast({ players: { A: { ...quiet('Gather Intel', ARMY_A), actionP: 1 }, B: { ...quiet('Gather Intel', ARMY_B), actionP: 0 } }, objectives: OBJS,
+    plan: planAll({ hA: 'B', eA: 'B', c: 'B', eB: 'B', hB: 'B', ...cells }), first: 'A', trials: 20, confidence: SURE }).A;
+  // home + expansion + centre: R1 6 (centre); R2 4 + 7 + 7 = 18 -> 15; then 4 a round (both are marked). Two markers: no end-of-battle VP
+  const three = run({ hA: 'A', eA: 'A', c: 'A' });
+  assert.deepEqual(three.prim.map(Math.round), [6, 15, 4, 4, 4], 'it was 6 / 15 / 15 / 9 / 0: 7 VP for the same objectives turn after turn');
+  assert.equal(Math.round(three.primEnd), 0);
+  // the centre alone: one extraction in the whole battle
+  assert.deepEqual(run({ c: 'A' }).prim.map(Math.round), [6, 11, 4, 4, 4]);
+  // their home objective is not my home objective: it can be extracted from, and its marker pays 5 VP at the end
+  const deep = run({ hB: 'A' });
+  assert.deepEqual(deep.prim.map(Math.round), [0, 11, 4, 4, 4]);
+  assert.equal(Math.round(deep.primEnd), 5, '"One of your operation markers is within range of your opponent\'s home objective. 5VP"');
+  // three markers by the end: "Three or more of your operation markers are on the battlefield. 5VP" (and 5 for their home)
+  const wide = run({ eA: 'A', c: 'A', hB: 'A' });
+  assert.deepEqual(wide.prim.map(Math.round), [6, 15, 4, 4, 4]);
+  assert.equal(Math.round(wide.primEnd), 10);
+  // my own home objective is never extracted from
+  assert.deepEqual(run({ hA: 'A' }).prim.map(Math.round), [0, 0, 0, 0, 0]);
+});
+
 test('end-of-battle VP are not under the 15 VP per round limit (Event Companion FAQ), only the 45 VP maximum', () => {
   // Punishment: 4 VP for a non-home objective + 5 VP for more objectives = 9 a round from R2; end of battle 8 VP for their home
   const all = planAll({ hA: 'A', eA: 'A', c: 'A', eB: 'A', hB: 'A' });
@@ -324,4 +348,26 @@ test('by player turn: the score after each of the 10 player turns, ending on the
   const mid = F.forecast({ players: { A: pl({ start: { hand: [], used: [], primary: 12, secondary: 5 } }), B: pl({ start: { hand: [], used: [], primary: 10, secondary: 4 } }) }, objectives: OBJS, plan, first: 'A', startRound: 3, startTurn: 1, trials: 200 });
   assert.deepEqual(mid.turns.map(t => !!t), [false, false, false, false, false, true, true, true, true, true]);
   assert.ok(mid.turns[5].A >= 17 && mid.turns[5].B >= 14, 'the score so far is in');
+});
+
+test('a primary scored by a mission action: the Coach and the forecast say what they leave out', async () => {
+  // the Coach weighs objectives and kills (coach.primaryParts: action chance 0) - for these missions it says so
+  for (const name of ['Sabotage', 'Gather Intel', 'Secure Asset', 'Vanguard Operation', 'Triangulation', 'Smoke and Mirrors', 'Death Trap', 'Vital Link', 'Surveil the Foe', 'Extract Relic', 'Consecrate']) {
+    const note = M.coachActionNote(name);
+    assert.match(note, new RegExp(`^Not weighed: what ${name} pays for its mission action or its markers`), name);
+    // 16.01: "If a unit starts an action, until the end of the turn: It is not eligible to shoot (excluding TITANIC units). It is not eligible to declare a charge."
+    assert.match(note, /A unit that starts an action is not eligible to shoot \(unless it is TITANIC\) or to declare a charge until the end of that turn \(16\.01\)/);
+  }
+  for (const name of ['Battlefield Dominance', 'Unstoppable Force', 'Meatgrinder', 'Outmanoeuvre', undefined, 'No Such Mission']) assert.equal(M.coachActionNote(name), '', String(name));
+  assert.match(M.COACH_NO_ACTIONS, /mission actions and markers of your primary mission/);
+  // "What this forecast is built from": exact by the cards, but a mission action is a chance, not a played-out move
+  assert.match(M.scoringBasis(['Battlefield Dominance', 'Meatgrinder']), /Battle Ready\. Exact\.$/);
+  assert.match(M.scoringBasis(['Gather Intel', 'Gather Intel']), /Exact, but for the mission actions and markers of Gather Intel: those are a chance each turn \(Assumptions\), not played out\.$/);
+  assert.match(M.scoringBasis(['Sabotage', 'Meatgrinder']), /of Sabotage:/);
+  assert.match(M.scoringBasis(), /Exact\.$/);
+  // ... and both views use them
+  const { readFileSync } = await import('node:fs');
+  const src = (n) => readFileSync(new URL(`../public/calc/${n}`, import.meta.url), 'utf8');
+  assert.ok(src('boardview.mjs').includes('coachActionNote(was.c.mission)') && src('boardview.mjs').includes('esc(COACH_NO_ACTIONS)'));
+  assert.ok(src('missionview.mjs').includes('scoringBasis(Object.values(boardContext().missions ?? {}))'));
 });

@@ -177,13 +177,13 @@ function coreEntries(flags) {
  * input: {
  *   units: [{ id, name, flags, abilities: [{ id, name, text, type, owner: { id, name } }] }],
  *   detachmentRules: [{ id, name, text }],
- *   stratagems: [{ id, name, cp, phase, turn, when, target, effect, detachment, missing }],
+ *   stratagems: [{ id, name, cp, phase, turn, when, target, effect, restrictions, detachment, missing }],
  *   mapped: (id, type) => ['shooting', ...] | null      // phase mapping by id from the rules data (fall-back)
  * }
  * -> { phases: [{ id, name, short, hint, entries: [entry] }], once: [entry], count }
  * entry: { key, kind, name, text (one line), raw (as written, for reading), units: [{ id, name, unit }], all (every unit of the army has it), usage, by,
  *          options: [{ name, extra: [rule names] }] (choices that are each once per battle),
- *          cp, turn, phaseText, when, target, effect, detachment, missing (stratagems) }
+ *          cp, turn, phaseText, when, target, effect, restrictions (15.01: its RESTRICTIONS line, '' if none), detachment, missing (stratagems) }
  * kind: 'army' (the army rule and the detachment rules), 'ability', 'core', 'stratagem'.
  * by: 'text' (the phase is in the rule's words), 'data' (from the rules data's phase mapping), 'rule' (a core rule),
  *     'none' (nothing says when: listed under "Always on / any time").
@@ -219,13 +219,13 @@ export function phaseSheet(input) {
     for (const a of u.abilities ?? []) {
       const p = place(a.text, a.id, a.type === 'enhancement' ? 'enhancement' : 'ability');
       const kind = a.type === 'faction' ? 'army' : 'ability';
-      put(p.phases, { key: `ab:${a.id}`, kind, name: a.name, text: norm(a.text), raw: a.text, usage: usageOf(a.text), by: p.by }, a.owner ?? { id: u.id, name: u.name, unit: u.name });
+      put(p.phases, { key: `ab:${a.id}`, kind, name: a.name, text: norm(a.text), raw: a.text, usage: usageOf(a.text) ?? usageOf(a.limit ?? ''), by: p.by }, a.owner ?? { id: u.id, name: u.name, unit: u.name });
     }
     for (const c of coreEntries(u.flags)) put(c.phases, { key: `core:${c.name}:${c.phases[0]}`, kind: 'core', name: c.name, text: c.text, usage: null, by: 'rule' }, { id: u.id, name: u.name, unit: u.name });
   }
   for (const st of input.stratagems ?? []) {
     put(stratagemPhases(st), { key: `st:${st.id}`, kind: 'stratagem', name: st.name, cp: st.cp, turn: norm(st.turn), detachment: st.detachment, phaseText: norm(st.phase),
-      when: norm(st.when), target: norm(st.target), effect: norm(st.effect), missing: !!st.missing,
+      when: norm(st.when), target: norm(st.target), effect: norm(st.effect), restrictions: norm(st.restrictions ?? ''), missing: !!st.missing,
       text: st.missing ? '' : norm(`${st.when} ${st.target} ${st.effect}`), usage: usageOf(`${st.effect} ${st.restrictions ?? ''}`), by: 'text' });
   }
   for (const e of entries.values()) e.all = nUnits > 1 && new Set(e.units.map(u => u.unit)).size === nUnits;

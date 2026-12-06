@@ -26,16 +26,18 @@ test('every datasheet says where its rules data comes from and from when', () =>
 
 const TYRANIDS = (termagants = 55) => `Hive (500 points)\n\nTyranids\nInvasion Fleet\nIncursion (1000 points)\n\nHive Tyrant (195 points)\n\nTermagants (${termagants} points)\n  • 10x Termagant\n`;
 
-test('a datasheet without a codex import carries the points and weapon profiles of the newer release, and says so', () => {
+test('a datasheet without a codex import: points of the newer release, stat lines / abilities / weapons as printed - and says so', () => {
   const tyr = A.importArmy(TYRANIDS());
   const p = A.dataProvenance(tyr);
   assert.ok(p.units.length >= 2, JSON.stringify(tyr.warnings));
   for (const u of p.units) {
-    assert.deepEqual([u.kind, u.date, u.label], ['errata', '2026-10-14', '40kdc 1.5.1 points and weapon profiles'], JSON.stringify(u));
-    assert.match(u.note, /^abilities: 40kdc 1\.4\.5, 20 Jun 2026$/, 'the abilities are still the bundle\'s: said plainly');
+    assert.deepEqual([u.kind, u.date, u.label], ['errata', '2026-10-14', '40kdc 1.5.1 points'], JSON.stringify(u));
+    // the datasheet is in the printed bundle (abilities-11e.mjs): its abilities are no longer the bundle's paraphrase
+    assert.match(u.note, /^stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026$/);
+    assert.match(u.printed, /^2026-\d\d-\d\d$/);
   }
   assert.equal(p.groups.length, 1);
-  assert.equal(p.groups[0].note, 'abilities: 40kdc 1.4.5, 20 Jun 2026');
+  assert.match(p.groups[0].note, /as printed: Wahapedia export of/);
 });
 
 test('points check: a real list from the official app costs exactly what the data says (wargear and enhancements included)', () => {

@@ -118,11 +118,13 @@ export function cardDead(id, enemy) {
  * objectives: [{ id, cls: 'home'|'exp'|'central', side: 'A'|'B'|null }]
  */
 function holdings(objs, owner, P) {
-  const h = { total: 0, home: 0, oppHome: 0, exp: 0, oppExp: 0, central: 0, nonHome: 0, nml: 0, oppTerritory: 0, ids: [] };
+  // (awayIds: the ones held that are not P's own home objective; oppHomeIds: the opponent's home objective among them)
+  const h = { total: 0, home: 0, oppHome: 0, exp: 0, oppExp: 0, central: 0, nonHome: 0, nml: 0, oppTerritory: 0, ids: [], awayIds: [], oppHomeIds: [] };
   for (const o of objs) {
     if (owner[o.id] !== P) continue;
     h.total++; h.ids.push(o.id);
-    if (o.cls === 'home') { if (o.side === P) h.home++; else { h.oppHome++; h.oppTerritory++; } }
+    if (!(o.cls === 'home' && o.side === P)) h.awayIds.push(o.id);
+    if (o.cls === 'home') { if (o.side === P) h.home++; else { h.oppHome++; h.oppTerritory++; h.oppHomeIds.push(o.id); } }
     else if (o.cls === 'central') { h.central++; h.nml++; }
     else if (o.side === P) { h.exp++; h.nml++; } else { h.oppExp++; h.nml++; h.oppTerritory++; }
   }
@@ -176,9 +178,25 @@ const PRIMARY_FN = {
   'Gather Intel': (c) => {
     let eot = c.r === 1 && c.h.central ? 6 : 0;
     if (c.r >= 2) {
-      const done = binom(c.h.nml, c.pAct, c.rnd);
+      // Extract Intelligence: "UNITS: One unit within range of one objective (excluding your home objective) that does
+      // not have any of your operation markers within range of it" ... "EFFECT: Place one of your operation markers
+      // within range of that objective." The marker stays ("Your Primary Mission card will specify how and when you
+      // can remove operation markers ... If it doesn't, you cannot"; Gather Intel is played against Gather Intel), so
+      // an objective pays its 7 VP once in the battle. The opponent's home objective is one of them.
+      const marked = (c.ms.marked ??= {});
+      let done = 0;
+      if (c.h.awayIds) {
+        for (const id of c.h.awayIds) {
+          if (marked[id] || !(c.rnd() < c.pAct)) continue;
+          marked[id] = true; done++;
+          if (c.h.oppHomeIds?.includes(id)) c.ms.markerOppHome = true;
+        }
+      } else {
+        // (holdings without the objectives' ids: no more markers than objectives held away from home)
+        done = binom(Math.max(0, (c.h.nonHome ?? 0) - (c.ms.markers ?? 0)), c.pAct, c.rnd);
+        if (done && c.h.oppHome) c.ms.markerOppHome = true;
+      }
       c.ms.markers = (c.ms.markers ?? 0) + done;
-      if (done && c.h.oppHome) c.ms.markerOppHome = true;
       eot += 7 * done;
     }
     return { EOT: eot, C: c.r >= 2 && c.hC.nonHome ? 4 : 0 };
@@ -923,4 +941,4 @@ export function nextDrawOdds(deckIds, draws = RULES.drawPerTurn) {
   return Object.fromEntries(deckIds.map(id => [id, p]));
 }
 
-export { PRIMARIES };
+export { PRIMARIES, PRIMARY_FN, PRIMARY_OFF_TURN, END_OF_BATTLE, holdings };

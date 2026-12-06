@@ -148,3 +148,25 @@ export const PRIMARIES = {
   'Outmanoeuvre': { kills: false, action: false, text: '10 VP for their home (any turn). R1: 4 VP, R2–3: 5 VP, R4–5: 6 VP per non-home objective.' },
   'Smoke and Mirrors': { kills: false, action: true, text: '2 VP per decoyed objective (+2 in enemy territory). From R2: 4 VP for a non-home objective. End: 10 VP for 4+ decoyed.' },
 };
+
+/**
+ * The Coach (coach.mjs primaryParts) weighs a primary mission by its objectives and its kills only: the VP a card
+ * pays for a mission action or for its markers are not in the plan. The sentence that says so on the Coach card,
+ * for a primary that has such VP ('' for the others).
+ * Core rules 16.01: "If a unit starts an action, until the end of the turn: It is not eligible to shoot (excluding
+ * TITANIC units). It is not eligible to declare a charge."
+ */
+export function coachActionNote(mission) {
+  if (!PRIMARIES[mission]?.action) return '';
+  return `Not weighed: what ${mission} pays for its mission action or its markers (the plan counts its objectives and its kills only). A unit that starts an action is not eligible to shoot (unless it is TITANIC) or to declare a charge until the end of that turn (16.01): pick the unit for it yourself.`;
+}
+/**
+ * What the forecast says of its own scoring ("What this forecast is built from"): exact by the cards, but for the
+ * primaries that are scored by a mission action or by markers - those are a chance per turn (Assumptions).
+ */
+export function scoringBasis(missions = []) {
+  const acts = [...new Set(missions.filter(n => PRIMARIES[n]?.action))];
+  return `card VP and timing, the deck (draw two a turn, cards stay until scored), the 15 VP per round and 45 VP limits, end-of-battle VP, Battle Ready. Exact${acts.length ? `, but for the mission actions and markers of ${acts.join(' and ')}: those are a chance each turn (Assumptions), not played out` : ''}.`;
+}
+/** The same, as an item of the Coach's "Not counted" list (whatever the primary is). */
+export const COACH_NO_ACTIONS = 'the mission actions and markers of your primary mission (Sabotage, Extract Intelligence and the like: a line under the objectives says so when yours has them)';

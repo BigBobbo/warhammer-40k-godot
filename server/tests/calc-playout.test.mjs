@@ -291,3 +291,21 @@ test('caution: a unit does not walk into a place where it is likely destroyed, u
   const stuck = unit('A:w', 22, 34, 5, { ranges: [], move: 1 });
   assert.notEqual(run([stuck], deadly).kind, 'wait');
 });
+
+const S = await import(new URL('../public/calc/sight.mjs', import.meta.url).href);
+test('a charge the play-out walks is never "in reach without a roll": the roll covers what the normal move leaves to the target itself, a 3 at least (11.04, 11.02.01)', () => {
+  const solo = (key, x, y, o = {}) => ({ key, name: key, x, y, models: [{ dx: 0, dy: 0, fp: INF, oc: 2 }], move: 6, ranges: [], melee: true, oc: 2, points: 100, left: 1, total: 1, ...o });
+  const c = { fight: 0.9, fMu: 3, fSd: 1, W: 3 };
+  // gap between the bases -> the 2D6 needed after a 6" move (the move ends unengaged: more than 2" are left)
+  for (const [gap, need] of [[7, 3], [8.4, 3], [9.4, 4], [12.4, 7], [13, 7]]) {
+    const a = solo('A:1', 10, 20), b = solo('B:1', 10 + gap + 2 * INF.r, 20);
+    assert.ok(Math.abs(N.unitGap(a, b) - gap) < 1e-9);
+    const mv = P.turnMoves({ me: 'A', mine: [a], theirs: [b], pair: pairOf([a], [b], c), objs: [], geo: { ...GEO, objectives: [] }, round: 2, hand: [] })[0];
+    assert.equal(mv.kind, 'charge', `gap ${gap}`);
+    assert.equal(mv.need, need, `gap ${gap}: needs ${need}+`);
+    assert.ok(Math.abs(mv.chargeP - S.p2d6(need)) < 1e-9, `gap ${gap}: ${mv.chargeP}`);
+    // the same figure as the threat ranges give (sight.threatTo), and never certain: a double 1 fails
+    assert.ok(Math.abs(mv.chargeP - S.threatTo(a, b, { move: 6, ranges: [], melee: true }).charge) < 1e-9);
+    assert.ok(mv.chargeP <= 35 / 36 + 1e-9);
+  }
+});

@@ -4,7 +4,7 @@
 import { worthIt, pickCombo, comboBeats } from './stratpick.mjs';
 import {
   importArmy, attackerRows, engineWeapon, allVehicleMonster, abilitiesOf,
-  defenderProfile, defenderSummary, buildDefender, DATASET_VERSION, armyData, fmtDataDate, dataNewest, ERRATA_RESULT,
+  defenderProfile, defenderSummary, buildDefender, DATASET_VERSION, armyData, fmtDataDate, dataNewest, ERRATA_RESULT, PRINTED_RESULT, PRINTED_ABILITIES_ASOF,
   setAttachments, withAttachment, attachCandidates, joinCandidates, rosterUnitLabel,
   attackerRules, attackerRuleOn, buildAttacker, choiceProblem, describeConditions, unitIntel, armyIntel, coreFlags, shockFacts,
   phaseSheetInput, gameArmyToText, armyToGame, suggestAttachments, listPointsNow,
@@ -566,7 +566,7 @@ function rowsFor(entry, tinfo, army = atkArmy(), phase = state.phase, opt = {}) 
   const body = bodyguardModels(cu);
   const inRange = entry.inRange != null ? Math.max(0, Math.min(body.total, entry.inRange)) : null;
   if (tinfo) tinfo.defender ??= currentDefender(tinfo, phase);
-  const base = attackerRows(cu, phase, tinfo?.summary ?? null, { shooting: entry.mods?.shootingType ?? 'normal', targetEngaged: !!tinfo?.defender?.mods?.engagedMV });
+  const base = attackerRows(cu, phase, tinfo?.summary ?? null, { shooting: entry.mods?.shootingType ?? 'normal', cqOther: !!entry.mods?.engagedOther, targetEngaged: !!tinfo?.defender?.mods?.engagedMV });
   let problem = null, auto = null;
   if (tinfo && base.length) {
     const { rules, on } = rulesFor(entry, cu, tinfo, army, phase);
@@ -649,6 +649,13 @@ function bodyguardModels(cu) {
   return { members: new Set(ms.map(m => m.index)), total: ms.reduce((a, m) => a + (m.ru.model_count ?? 1), 0) };
 }
 
+// A unit's Toughness: the highest among its non-CHARACTER models (the bodyguard's in an attached unit), else among all.
+function unitToughness(groups) {
+  const g = groups.filter(x => !x.character && x.T != null);
+  const use = g.length ? g : groups.filter(x => x.T != null);
+  return use.length ? Math.max(...use.map(x => x.T)) : null;
+}
+
 // Attacker rules (abilities, detachment rule, stratagems) for an attacker entry,
 // with which ones are on given its situation chips and the current target.
 function rulesFor(e, cu, tinfo, army = atkArmy(), phase = state.phase) {
@@ -660,10 +667,26 @@ function rulesFor(e, cu, tinfo, army = atkArmy(), phase = state.phase) {
     // situation chips (shown only when one of this unit's rules depends on them)
     onObjective: !!m.onObjective, doctrine: m.doctrine ?? '', targetShocked: !!m.targetShocked,
     targetBelowHalf: !!m.targetBelowHalf || targetBelowHalfAuto(tinfo), selfBelowHalf: !!m.selfBelowHalf || selfBelowHalfAuto(army, cu),
-    ingress: !!m.ingress, distance: m.distance ?? null,
+    ingress: !!m.ingress, distance: m.distance ?? null, phase,
+    // the keywords of the leaders attached to the unit ("while a NECRONS CHARACTER model is leading this unit")
+    leaders: cu.members.filter(x => x.role === 'leader').map(x => [...(x.dcUnit.keywords ?? []), ...(x.dcUnit.faction_keywords ?? [])].map(k => String(k).toUpperCase())),
+    // Toughness, for the rules that ask for it ("a unit that has no models with a T of 7+", "a T greater than this unit's T")
+    targetTMax: tinfo ? Math.max(...tinfo.profile.groups.map(g => g.T)) : null,
+    targetT: tinfo ? unitToughness(tinfo.profile.groups) : null,
+    attackerT: unitToughness(cu.members.filter(x => x.role !== 'leader').flatMap(x => (x.dcUnit.profiles ?? []).map(pr => ({ T: pr.T, character: false })))),
   };
   const inPhase = rules.filter(r => r.phases.includes(phase));
   const on = new Set(inPhase.filter(r => attackerRuleOn(r, e.ruleOverrides?.[r.id], ctx)).map(r => r.id));
+  // "X. Or: if C, Y" is a choice (adapter: one group, numbered options): Y REPLACES X when its condition holds - never
+  // both. The option the player switched on by hand wins; else the last option whose conditions are met.
+  const groups = new Map();
+  for (const r of inPhase) if (r.group && on.has(r.id)) (groups.get(r.group) ?? groups.set(r.group, []).get(r.group)).push(r);
+  for (const rs of groups.values()) {
+    if (rs.length < 2) continue;
+    const byHand = rs.filter(r => e.ruleOverrides?.[r.id] === true);
+    const keep = (byHand.length ? byHand : rs).reduce((a, b) => ((b.option ?? 1) > (a.option ?? 1) ? b : a));
+    for (const r of rs) if (r !== keep) on.delete(r.id);
+  }
   return { rules: inPhase, on, stratText };
 }
 
@@ -792,6 +815,7 @@ const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack', 'table'];
 function tableHtml() {
   return `${boardView()}<div class="game-dock" id="game-dock">${gameBarHtml({ live: boardLiveStatus() })}</div>`;
 }
+let lastRenderView = null;
 function render() {
   const a = state.armies.A, b = state.armies.B;
   const ready = a && b;
@@ -808,6 +832,9 @@ function render() {
   const tools = Object.entries(TOOLS).map(([v, [icon, label, what]]) => `<button class="tool-btn ${state.view === v ? 'on' : ''} ${lock(v) ? 'locked' : ''}" data-action="view" data-value="${v}" id="tool-${v}" aria-label="${label}: ${what}" title="${label}: ${what}" ${can[v] ?? ready ? lock(v) : 'disabled'}>${icon}<span class="tool-label"> ${label}</span></button>`).join('');
   const toolBar = isTool() && (state.view === 'intel' ? a || b : ready) ? `<div class="tool-bar" id="tool-bar"><span class="grow"><b>${TOOLS[state.view][0]} ${TOOLS[state.view][1]}</b> <span class="muted small">· over ${esc(STEP_LABEL[step])}</span></span>
       <button class="btn" data-action="tool-close" id="tool-close">✕ Back to ${esc(STEP_LABEL[step])}</button></div>` : '';
+  // (the Board's army columns scroll on their own: through a re-draw of the same view they keep their place - the coach's card is in one)
+  const colTops = state.view === lastRenderView ? ['.tri-l', '.tri-r'].map(q => document.querySelector(`#board-tri > ${q}`)?.scrollTop ?? 0) : [0, 0];
+  lastRenderView = state.view;
   app.innerHTML = `
     <header class="top"><div class="wrap">
       <div class="brand">⚔<span class="brand-full"> Combat Calc</span><span class="ver-mini" id="app-version-mini">v${esc(CALC_VERSION)}</span></div>
@@ -819,6 +846,7 @@ function render() {
     <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? tableHtml() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
     <div id="resultbar"></div>
     <div id="sheet"></div>`;
+  ['.tri-l', '.tri-r'].forEach((q, i) => { if (colTops[i] > 0) { const col = document.querySelector(`#board-tri > ${q}`); if (col) col.scrollTop = colTops[i]; } });
   // Intel > By phase: the strip of phases is one row that scrolls sideways; keep the chosen phase in view
   const strip = document.getElementById('phase-strip'), chosen = strip?.querySelector('.chip.on');
   if (chosen) strip.scrollLeft = Math.max(0, chosen.offsetLeft - strip.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2);
@@ -1102,7 +1130,7 @@ function armiesView() {
     <button class="btn primary block" data-action="view" data-value="setup" id="armies-next" ${ready ? '' : 'disabled'}>${ready ? 'Next: Set-up →' : 'Load both armies to start'}</button>
     ${eventCard()}
     <p class="hint" id="armies-games-hint">Saved games and backups are on <button class="linkbtn" data-action="view" data-value="game" id="armies-to-game">Game</button>.</p>
-    <p class="hint" id="data-footer">Lists stay on this device. Works offline once loaded. App version ${esc(CALC_VERSION)} · 11th edition rules · rules data: 40kdc ${esc(DATASET_VERSION)} with codex datasheets${ERRATA_RESULT.points || ERRATA_RESULT.weapons ? ` and the points and weapon profiles of ${esc(ERRATA_RESULT.from)}` : ''}, newest ${fmtDataDate(dataNewest())}. Rules changed after the date shown for an army are not in the numbers.
+    <p class="hint" id="data-footer">Lists stay on this device. Works offline once loaded. App version ${esc(CALC_VERSION)} · 11th edition rules · rules data: 40kdc ${esc(DATASET_VERSION)} with codex datasheets${ERRATA_RESULT.points || ERRATA_RESULT.weapons ? ` and the points and weapon profiles of ${esc(ERRATA_RESULT.from)}` : ''}, newest ${fmtDataDate(dataNewest())}; <span id="data-printed">stat lines, abilities, weapon profiles, detachment rules and stratagems as printed: Wahapedia export of ${fmtDataDate(PRINTED_ABILITIES_ASOF)}, for ${PRINTED_RESULT.units} datasheets</span>. Rules changed after the date shown for an army are not in the numbers.
       <br><span id="data-credit">Powered by <a href="https://40kdc.alpacasoft.dev" target="_blank" rel="noopener">40kdc-data</a> (Alpaca Software and the 40kdc community, CC BY 4.0).</span></p>
     ${rulesLineHtml()}`;
 }
@@ -1313,7 +1341,7 @@ function targetCard(tinfo, s) {
       ${state.phase === 'shooting' && (profile.keywords ?? []).some(k => /^(MONSTER|VEHICLE)$/i.test(k)) ? `<div class="modrow"><div class="lab">Engaged Monster / Vehicle (17.03): −1 to hit for shooting at it, no Blast</div><div class="chips">${chip('defmod-toggle', !!m.engaged, 'Engaged in melee', 'data-key="engaged"')}</div></div>` : ''}
       ${modSeg('Hit rolls against it', 'def', 'hitMod', m.hitMod ?? 0, [[-1, '−1'], [0, '0'], [1, '+1']])}
       ${modSeg('Wound rolls against it', 'def', 'woundMod', m.woundMod ?? 0, [[-1, '−1'], [0, '0'], [1, '+1']])}
-      ${modSeg('Save roll modifier', 'def', 'saveMod', m.saveMod ?? 0, [[-1, '−1'], [0, '0'], [1, '+1']])}
+      ${modSeg('Save roll modifier (armour and invulnerable, 05.04)', 'def', 'saveMod', m.saveMod ?? 0, [[-1, '−1'], [0, '0'], [1, '+1']])}
       ${modSeg('Incoming AP worsened by', 'def', 'apReduce', m.apReduce ?? 0, [[0, '0'], [1, '1'], [2, '2']])}
       ${modSeg('Damage reduction', 'def', 'damageReduction', m.damageReduction ?? 0, [[0, 'None'], [1, '−1 D'], ['half', 'Halve']])}
       ${modSeg('Invulnerable save', 'def', 'invuln', m.invuln ?? 0, [[0, 'None'], [6, '6+'], [5, '5+'], [4, '4+'], [3, '3+']])}
@@ -1439,6 +1467,8 @@ function attackerCard(e, i, tinfo) {
     // 22.05: from a terrain section 3"+ high (or TOWERING within 12") at models on ground level
     shooting && chip('amod-toggle', !!m.plunging, 'Plunging fire (+1 BS)', `data-uid="${e.uid}" data-key="plunging" title="Plunging Fire: this unit shoots from a terrain section 3 inches or more high (or is TOWERING within 12 inches) at a unit with models on ground level. BS improves by 1."`),
     shooting && hasIndirect && chip('amod-toggle', !!m.indirect, 'Indirect (not visible)', `data-uid="${e.uid}" data-key="indirect"`),
+    // 10.07: an unmodified 1-5 fails; 1-3 only when the unit remained stationary AND the target is visible to a friendly unit
+    shooting && hasIndirect && m.indirect && chip('amod-toggle', !!m.spotted, `A friendly unit sees the target${m.stationary ? '' : ' (counts when Stationary)'}`, `data-uid="${e.uid}" data-key="spotted" title="Indirect shooting (10.07): an unmodified hit roll of 1-5 fails. Only when this unit remained stationary this turn and the target is visible to one or more friendly units does an unmodified hit roll of 1-3 fail instead."`),
   ].filter(Boolean).join('');
   const nMods = ['hitMod', 'woundMod', 'apMod', 'damageMod', 'attacksMod', 'bsMod'].filter(k => m[k]).length +
     ['lethal', 'dev', 'twin', 'ignoresCover', 'precision', 'rerollOneHit', 'rerollOneWound', 'rerollOneDamage', 'rerollDamage', 'ignoreHitMods', 'ignoreWoundMods'].filter(k => m[k]).length + (m.sustained ? 1 : 0) +
@@ -1450,9 +1480,12 @@ function attackerCard(e, i, tinfo) {
   const { rules, on, stratText } = rulesFor(e, cu, tinfo);
   const ruleChip = (r) => {
     const cond = describeConditions(r.conds);
-    const label = [r.label, r.source, r.scope === 'model' && cu.members.length > 1 ? `${r.memberName} only` : null].filter(Boolean).join(' · ');
+    const label = [r.label, r.source, r.scope === 'model' && cu.members.length > 1 ? `${r.memberName} only` : null,
+      r.notCarried ? 'wargear not in the list' : r.bearerOnly ? 'the bearer only' : null].filter(Boolean).join(' · ');
+    // a rule the calculator reads in part (another option, an [ANTI-X] it cannot give the unit): say so on the chip
+    const part = r.partial && !r.group ? ' <span class="tiny muted" data-partial title="The rule does more than the calculator counts: read its text.">(in part)</span>' : '';
     return chip('arule', on.has(r.id), label, `${sc} data-id="${esc(r.id)}" title="${esc(r.text)}"`)
-      .replace('</button>', `${cond && !on.has(r.id) ? ` <span class="tiny muted">(${esc(cond)})</span>` : ''}</button>`);
+      .replace('</button>', `${part}${cond && !on.has(r.id) ? ` <span class="tiny muted">(${esc(cond)})</span>` : ''}</button>`);
   };
   const abilRules = rules.filter(r => r.kind !== 'stratagem');
   const stratRules = rules.filter(r => r.kind === 'stratagem');
@@ -1471,6 +1504,8 @@ function attackerCard(e, i, tinfo) {
     ${attachRow(state.side, cu)}
     ${shooting ? `<div class="modrow" style="margin-top:6px"><div class="lab tiny muted">This unit ${shootType === 'assault' ? 'advanced: only Assault weapons shoot (10.05)' : shootType === 'cq' ? 'is engaged: close-quarters weapons only, Monsters and Vehicles excepted (10.06)' : 'did not advance and is not engaged'}</div>
       ${seg('shooting-type', shootType, [['normal', 'Normal'], ['assault', 'Advanced'], ['cq', 'Engaged']], `compact" data-uid="${e.uid}`)}</div>` : ''}
+    ${shooting && shootType === 'cq' && rows.some(r => r.vm) ? `<div class="modrow" style="margin-top:6px" data-cq-target><div class="lab tiny muted">Monster / Vehicle shooting while engaged (10.06): −1 to hit, except with its close-quarters weapons at a unit it is engaged with; no Blast at that unit. It shoots at</div>
+      ${seg('cq-target', m.engagedOther ? 'other' : 'own', [['own', 'the unit it is engaged with'], ['other', 'another unit']], `compact" data-uid="${e.uid}`)}</div>` : ''}
     <div style="margin-top:6px">${weapons}</div>
     ${choiceFoot(e, rows, problem)}
     ${rangeRow}${coverRow}
@@ -1850,6 +1885,20 @@ function boardDefRuleToggle(spec, phase, id) {
  * against the attack as it is set up (worker batch). With several attackers, also the best one on each unit
  * together (one stratagem per unit, each stratagem once a phase - 15.01).
  * -> Promise<[{ phase, attacker, unit, name, id, label, cp, base, with, combo?: [{ attacker, unit, name, id, cp }] }]> */
+let coachWorker = null, coachReq = 0, coachBusy = false;
+/** The coach's plan for a table (coach.mjs), worked out in a worker: -> Promise<plan (plain data) | { error }>. A newer request drops the one before. */
+function coachRun(c) {
+  if (typeof Worker === 'undefined') return import('./coach.mjs').then(m => m.plainPlan(m.coachPlan(c))).catch(err => ({ error: String(err?.message ?? err) }));
+  if (coachWorker && coachBusy) { coachWorker.terminate(); coachWorker = null; }
+  try { coachWorker ??= new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' }); } catch (err) { return Promise.resolve({ error: String(err?.message ?? err) }); }
+  const id = ++coachReq;
+  coachBusy = true;
+  return new Promise((resolve) => {
+    coachWorker.onmessage = (ev) => { if (ev.data.id !== id) return; coachBusy = false; resolve(ev.data.coach ?? { error: ev.data.error ?? 'no answer' }); };
+    coachWorker.onerror = (ev) => { coachBusy = false; coachWorker = null; resolve({ error: String(ev?.message ?? 'the worker failed') }); };
+    coachWorker.postMessage({ id, coach: c });
+  });
+}
 let hintWorker = null, hintReq = 0, hintBusy = false;
 function hintBatch(items, id) {
   if (hintWorker && hintBusy) { hintWorker.terminate(); hintWorker = null; }
@@ -2443,7 +2492,8 @@ function chainInputs() {
   let back = null, overwatch = null, demise = null;
   if (tgtCu && chCu) {
     if (c.back !== false) back = defaultScenarioFor(defArmy(), atkArmy(), tgtCu, chCu, 'fight');
-    if (c.overwatch) {
+    // 15.08: "TARGET: One friendly unengaged unit (excluding TITANIC units)" - a TITANIC target fires no Overwatch
+    if (c.overwatch && !(tgtCu.keywords ?? []).some(k => /^TITANIC$/i.test(k))) {
       overwatch = defaultScenarioFor(defArmy(), atkArmy(), tgtCu, chCu, 'shooting');
       if (overwatch) overwatch.attackers[0].mods = { ...overwatch.attackers[0].mods, overwatch: true };     // snap shooting (15.09)
     }
@@ -2532,7 +2582,9 @@ function chainSheet() {
     <div class="chips" style="margin-top:6px">${chip('chain-reroll', !!c.reroll, 'Re-roll the charge')}</div>
     <div class="modrow" style="margin-top:8px"><div class="lab">What the enemy does</div><div class="chips">
       ${chip('chain-back', c.back !== false, 'The target fights back')}
-      ${chip('chain-overwatch', !!c.overwatch, 'It fires Overwatch at the charging unit (1CP)')}</div></div>` : ''}
+      ${(tgt?.keywords ?? []).some(k => /^TITANIC$/i.test(k))
+        ? '<span class="tiny muted" id="chain-no-overwatch">A TITANIC unit cannot fire Overwatch (15.08).</span>'
+        : chip('chain-overwatch', !!c.overwatch, 'It fires Overwatch at the charging unit (1CP)')}</div></div>` : ''}
     <div style="margin-top:10px">${body}</div>
     <p class="hint">Casualties and a damaged model carry from the shooting into the fight; a unit destroyed by shooting can't be charged. The enemy's attacks use its default weapons and always-on rules against your unit at full strength. Overwatch (15.08) comes at the end of your Movement phase, before your shooting; your unit fights first because it charged (12.04).</p>`;
 }
@@ -3307,8 +3359,17 @@ app.addEventListener('click', (ev) => {
       if (!e) return;
       e.mods ??= {};
       e.mods.shootingType = el.dataset.value;
-      e.mods.engaged = el.dataset.value === 'cq';         // 17.03: its close-quarters weapons have no -1 against the unit it is engaged with
+      e.mods.engaged = el.dataset.value === 'cq';         // 10.06 / 17.03: its close-quarters weapons have no -1 against the unit it is engaged with
+      if (el.dataset.value !== 'cq') e.mods.engagedOther = false;
       if (el.dataset.value !== 'normal') { e.mods.stationary = false; e.mods.heavyOk = false; }
+      return changed();
+    }
+    case 'cq-target': {
+      // (10.06) an engaged MONSTER / VEHICLE may shoot a unit it is not engaged with: -1 to hit with every weapon then
+      const e = findEntry(el.closest('[data-uid]')?.dataset.uid);
+      if (!e) return;
+      e.mods ??= {};
+      e.mods.engagedOther = el.dataset.value === 'other';
       return changed();
     }
     case 'doctrine': {
@@ -3439,7 +3500,7 @@ initBoard({
   // the mission set-up is locked while a game is on the tracker
   gameInProgress: () => missionInProgress(), gameRound: () => missionState().game.round, gameScore: () => missionScore(),
   // the Board's live table follows the tracker (round, turn, phase, hands) and reads the unit-vs-unit odds
-  gameNow: () => missionNow(), pairTable: () => pairTable(), pairsComplete: () => pairsComplete(), moveForecasts: (base, variants, opts) => moveForecasts(base, variants, opts), stratOdds: (jobs) => stratOdds(jobs),
+  gameNow: () => missionNow(), pairTable: () => pairTable(), pairsComplete: () => pairsComplete(), moveForecasts: (base, variants, opts) => moveForecasts(base, variants, opts), stratOdds: (jobs) => stratOdds(jobs), coachPlan: (c) => coachRun(c),
   // models left (the game on the tracker): the board draws the models that are left and edits the same record
   groupsLeft: (side, cu, round) => groupsLeft(side, cu, round), lossSteppers: (side, cu, opt) => lossSteppers(side, cu, opt),
   // the board's tablet / phone layout follows its own breakpoint (a portrait tablet is under 900 px wide)

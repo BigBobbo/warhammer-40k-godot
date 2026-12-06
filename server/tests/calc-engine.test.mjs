@@ -121,6 +121,36 @@ test('damage reduction: -1 D (min 1) and half', () => {
   near(r.meanWounds, 20, 0.08, 'half');
 });
 
+test('damage modifiers are cumulative: halving first, then the subtractions, never below 1 (02.02.01)', () => {
+  // 12 unsaved hits (torrent, S8 wounds T4 on 2+: 5/6 -> 10 wounds), each on a model with wounds to spare
+  const base = (D, g) => run({ weapons: [weapon({ count: 12, kw: { torrent: true }, S: 8, AP: -6, D })], groups: pool({ W: 20, count: 50, ...g }) });
+  near(base('3', { dr: 1 }).meanWounds, 20, 0.08, 'D3 -1 = 2');
+  near(base('3', { dr: 2 }).meanWounds, 10, 0.05, 'two rules that each subtract 1: D3 -2 = 1');
+  near(base('3', { dr: 1, drAtk: 1 }).meanWounds, 10, 0.05, 'one of each kind: still two modifiers');
+  near(base('5', { drHalf: true, dr: 1 }).meanWounds, 20, 0.08, 'D5 halved is 3 (2.5 rounded up), then -1 = 2');
+  near(base('2', { drHalf: true, dr: 1 }).meanWounds, 10, 0.05, 'D2 halved is 1, -1 would be 0: never less than 1');
+  near(base('3', { dr: 'half' }).meanWounds, 20, 0.08, 'the older form of a halving still reads');
+  // the attacker's +1 D is added before the target's halving: (3 + 1) / 2 = 2, not 3 / 2 + 1 = 3
+  const r = run({ weapons: [weapon({ count: 12, kw: { torrent: true }, S: 8, AP: -6, D: '3' })], groups: pool({ W: 20, count: 50, drHalf: true }), amods: { damageMod: 1 } });
+  near(r.meanWounds, 20, 0.08, '(D3 + 1) halved = 2');
+});
+
+test('Devastating Wounds: a "-1 Damage when an attack is ALLOCATED" rule does not reduce the mortal wounds; one on the attack itself does (24.10, 04.02.02, 04.01.04)', () => {
+  // 600 auto-hitting S8 attacks at T4: wounds on 2+, and [ANTI-INFANTRY 2+] makes every wound a critical wound,
+  // so each of the 500 wounds is a Devastating Wounds critical wound: mortal wounds equal to the weapon's D (3)
+  const w = weapon({ count: 600, kw: { torrent: true, dev: true, anti: [{ keyword: 'INFANTRY', threshold: 2 }] }, S: 8, D: '3' });
+  const at = (g, dmods = {}) => { const r = run({ weapons: [w], groups: [group({ count: 1, W: 100000, Sv: 2, ...g })], keywords: ['INFANTRY'], dmods, trials: 400 }); return r.meanWounds / r.steps.mortals; };
+  near(at({}), 3, 1e-9, 'no reduction: 3 mortal wounds per critical wound');
+  near(at({ dr: 1 }), 3, 1e-9, '"each time an attack is allocated to this model, subtract 1 from the Damage characteristic": the attack is never allocated');
+  near(at({ drHalf: true }), 3, 1e-9, '"... is allocated ..., halve the Damage characteristic": the same');
+  near(at({}, { damageReduction: 1 }), 3, 1e-9, 'the manual "-1 D" of the target card is the allocated kind');
+  near(at({ drAtk: 1 }), 2, 1e-9, '"attacks that target this unit have -1 D": the weapon\'s D is 2 for that attack');
+  near(at({ drAtkHalf: true }), 2, 1e-9, 'a halving on the attack itself: 3 / 2 rounded up');
+  // the same weapon without Devastating Wounds, saves failed: the allocated kind does reduce normal damage
+  const n = run({ weapons: [weapon({ count: 12, kw: { torrent: true }, S: 8, AP: -6, D: '3' })], groups: pool({ W: 20, count: 50, dr: 1 }) });
+  near(n.meanWounds, 20, 0.08, 'normal damage: D3 -1 = 2');
+});
+
 test('benefit of cover worsens BS by 1 (13.08), ignores cover negates it', () => {
   // BS3 -> BS4: 20 * 3/6 = 10 hits
   const r = run({ weapons: [weapon({ count: 20 })], groups: pool(), dmods: { cover: true } });
@@ -195,13 +225,32 @@ test('anti-X Y+: critical wounds on Y+ vs keyword (24.03)', () => {
   near(r2.steps.mortals / 60, 1 / 6, 0.005, 'no keyword');
 });
 
-test('saves: invulnerable uses the unmodified roll, armour takes AP', () => {
+test('saves (05.04): AP changes the armour check only; an unmodified 1 always inflicts damage', () => {
   // AP-3 vs Sv3 InSv4 -> 4+ invuln: fail 1/2
   const r = run({ weapons: [weapon({ count: 60, S: 8, AP: -3, kw: { torrent: true } })], groups: pool({ Sv: 3, InSv: 4 }) });
   near(r.steps.unsaved / 60, (5 / 6) * 0.5, 0.005, 'unsaved');
   // natural 1 always fails even with a +1 save modifier on a 2+
   const r2 = run({ weapons: [weapon({ count: 60, S: 8, kw: { torrent: true } })], groups: pool({ Sv: 2 }), dmods: { saveMod: 1 } });
   near(r2.steps.unsaved / 60, (5 / 6) / 6, 0.004, 'nat 1');
+});
+
+test('saves (05.04 Check Save Roll): a save-roll modifier counts for the invulnerable check too; an "armour saving throw" one for Sv only', () => {
+  // row 1 "Unmodified 1", row 2 "the result is equal to or greater than [InSv]", row 3 "After modifying the result
+  // by the attacking weapon's AP": a modifier to the save ROLL changes "the result" of rows 2 and 3, AP only row 3
+  const fail = (g, dmods, AP = -3) => { const r = run({ weapons: [weapon({ count: 60, S: 8, AP, kw: { torrent: true } })], groups: pool(g), dmods, trials: 20000 }); return r.steps.unsaved / r.steps.wounds; };
+  // InSv 4+, armour of no use (Sv3+ at AP-3 is a 6+)
+  near(fail({ Sv: 3, InSv: 4 }, {}), 3 / 6, 0.004, 'no modifier: 4+');
+  near(fail({ Sv: 3, InSv: 4 }, { saveMod: 1 }), 2 / 6, 0.004, '+1 to save rolls: the invulnerable save is passed on a 3+ (it was 4+)');
+  near(fail({ Sv: 3, InSv: 4 }, { saveMod: -1 }), 4 / 6, 0.004, '-1 to save rolls: 5+');
+  near(fail({ Sv: 7, InSv: 2 }, { saveMod: 1 }), 1 / 6, 0.004, 'an unmodified 1 still inflicts damage');
+  near(fail({ Sv: 7, InSv: 6 }, { saveMod: -1 }), 1, 1e-9, 'InSv 6+ with -1: a 6 becomes a 5 - no save');
+  // "add 1 to any armour saving throw": the Sv check only. Sv4+ InSv5+ at AP-2: armour 6+, invulnerable 5+
+  near(fail({ Sv: 4, InSv: 5 }, {}, -2), 4 / 6, 0.004, 'Sv4+ / 5++ at AP-2: 5+');
+  near(fail({ Sv: 4, InSv: 5 }, { armourSaveMod: 2 }, -2), 3 / 6, 0.004, 'armour +2: 4+ on the armour, the invulnerable stays 5+');
+  near(fail({ Sv: 4, InSv: 5 }, { saveMod: 2 }, -2), 2 / 6, 0.004, 'save rolls +2: 3+ on the invulnerable');
+  // Command Re-roll (15.02) is not spent where the modifier leaves no save at all
+  const kills = (dmods) => run({ weapons: [weapon({ count: 30, S: 8, AP: -6, kw: { torrent: true } })], groups: pool({ Sv: 3, InSv: 6 }), dmods, trials: 4000 }).meanKills;
+  near(kills({ saveMod: -1, rerollOneSave: true }), kills({ saveMod: -1 }), 1e-9, 'no save to re-roll');
 });
 
 test('snap shooting: hits only on 6, no critical hits (15.09)', () => {
@@ -235,9 +284,108 @@ test('allocation: characters last, Precision picks the character group (05.03, 2
   const w = weapon({ count: 5, S: 8, AP: -6, kw: { torrent: true } });
   const r = run({ weapons: [w], groups, trials: 20000 });
   assert.ok(r.groupKills[1].mean === 0, 'leader not killed while bodyguards live');
-  // Precision: damage goes to the character first
-  const r2 = run({ weapons: [{ ...w, kw: { torrent: true, precision: true } }], groups, trials: 20000 });
-  near(r2.groupKills[1].mean, 0.4019, 0.01, 'leader killed (P(5 of 5 wound) = (5/6)^5)');
+  // Precision: damage goes to the character first (BS2+, wounds on 2+, no save: 25/36 for each attack)
+  const r2 = run({ weapons: [{ ...w, skill: 2, kw: { precision: true } }], groups, trials: 60000 });
+  near(r2.groupKills[1].mean, (25 / 36) ** 5, 0.006, 'leader killed (5 of 5 hit and wound)');
+});
+
+// P(X >= k), X ~ Binomial(n, p)
+const binomAtLeast = (n, p, k) => { let acc = 0; for (let i = k, c; i <= n; i++) { c = 1; for (let j = 0; j < i; j++) c = c * (n - j) / (j + 1); acc += c * p ** i * (1 - p) ** (n - i); } return acc; };
+
+test('Precision (24.28): the attacker selects ONE character group; a second character stays behind the bodyguard', () => {
+  // "the active player can select one allocation group that contains one of those visible CHARACTER models ...
+  // until those attacks are resolved, or until that CHARACTER group is destroyed (whichever happens first), that
+  // CHARACTER group is the current allocation group" - then 05.03: "No CHARACTER group can be earlier in the
+  // allocation order than a non-CHARACTER group."
+  const groups = [group({ name: 'Boyz', count: 5, W: 1 }), group({ name: 'Warboss', count: 1, W: 4, Sv: 4, character: true }), group({ name: 'Painboy', count: 1, W: 1, character: true })];
+  // 10 Precision attacks, BS2+, S8 v T4 (2+), AP-6 (no save), D1: each is an unsaved wound with p = 25/36
+  const w = weapon({ count: 10, skill: 2, S: 8, AP: -6, kw: { precision: true } });
+  const p = 25 / 36;
+  const kills = (amods) => Object.fromEntries(run({ weapons: [w], groups, amods, trials: 60000 }).groupKills.map(g => [g.name, g.mean]));
+  // the Warboss is selected: he takes the first 4 unsaved wounds; then the 5 Boyz; the Painboy only with all 10
+  const wb = kills({ precisionTarget: 'Warboss' });
+  near(wb.Warboss, binomAtLeast(10, p, 4), 0.006, 'Warboss destroyed: 4 or more unsaved');
+  near(wb.Painboy, p ** 10, 0.004, 'the other character is last in the order: all 10 are needed (it was the first 5)');
+  // the Painboy is selected (one wound): then the Boyz, and the Warboss only with all 10
+  const pb = kills({ precisionTarget: 'Painboy' });
+  near(pb.Painboy, 1 - (1 - p) ** 10, 0.004, 'Painboy destroyed by the first unsaved wound');
+  near(pb.Warboss, p ** 10, 0.004, 'the Warboss is not a Precision target as well');
+  near(pb.Boyz, [...Array(11).keys()].reduce((a, k) => a + Math.min(5, Math.max(0, k - 1)) * (binomAtLeast(10, p, k) - binomAtLeast(10, p, k + 1)), 0), 0.03, 'the rest goes to the Boyz');
+  // the group can be given by its index; without a choice the attacker takes the character that is easiest to destroy
+  near(kills({ precisionTarget: 1 }).Warboss, wb.Warboss, 1e-9, 'by index');
+  near(kills({}).Painboy, pb.Painboy, 1e-9, 'no choice given: the one-wound Painboy');
+  near(kills({ precisionTarget: 'nobody' }).Painboy, pb.Painboy, 1e-9, 'a name that is not in the unit: the same');
+});
+
+test('Precision with Devastating Wounds (24.28.01): the mortal wounds go to the SELECTED character group first, then 06.02', () => {
+  // every wound is a critical wound ([ANTI-INFANTRY 2+]): 3 attacks, each a Devastating Wounds mortal wound with p = 25/36
+  const groups = [group({ name: 'Boyz', count: 5, W: 1 }), group({ name: 'A', count: 1, W: 1, character: true }), group({ name: 'B', count: 1, W: 1, character: true })];
+  const w = weapon({ count: 3, skill: 2, S: 8, kw: { precision: true, dev: true, anti: [{ keyword: 'INFANTRY', threshold: 2 }] } });
+  const r = run({ weapons: [w], groups, keywords: ['INFANTRY'], amods: { precisionTarget: 'A' }, trials: 60000 });
+  near(r.groupKills[1].mean, 1 - (1 - 25 / 36) ** 3, 0.006, 'A takes the first mortal wound');
+  assert.equal(r.groupKills[2].mean, 0, 'B was not selected: after A the mortal wounds go to the bodyguard (06.02)');
+  near(r.groupKills[0].mean, 3 * (25 / 36) - (1 - (1 - 25 / 36) ** 3), 0.01, 'the other critical wounds destroy Boyz');
+});
+
+test('Torrent weapons cannot have Precision (24.37.01), not even from a unit-wide grant', () => {
+  // "[TORRENT] weapons cannot have [INDIRECT FIRE] or [PRECISION]." A flamer in a unit whose attacks were given
+  // [PRECISION]: the bodyguard is attacked first; the unit's other weapons do get it
+  const groups = [group({ name: 'Boyz', count: 5, W: 1 }), group({ name: 'Boss', count: 1, W: 1, character: true })];
+  const flamer = weapon({ count: 3, skill: null, S: 8, AP: -6, kw: { torrent: true } });
+  assert.equal(run({ weapons: [flamer], groups, amods: { precision: true }, trials: 20000 }).groupKills[1].mean, 0, 'granted Precision: the leader is safe behind 5 Boyz');
+  assert.equal(run({ weapons: [{ ...flamer, kw: { torrent: true, precision: true } }], groups, trials: 20000 }).groupKills[1].mean, 0, 'a Torrent weapon marked Precision: the same');
+  const rifle = weapon({ count: 3, skill: 2, S: 8, AP: -6 });
+  near(run({ weapons: [rifle], groups, amods: { precision: true }, trials: 60000 }).groupKills[1].mean, 1 - (1 - 25 / 36) ** 3, 0.006, 'a rifle of the same unit has Precision');
+});
+
+test('indirect shooting (10.07): an unmodified 1-5 fails; 1-3 only when the unit remained stationary AND a friendly unit sees the target', () => {
+  // "An unmodified hit roll of 1-5 fails, unless your unit remained stationary this turn and the target is visible
+  // to one or more friendly units, in which case an unmodified hit roll of 1-3 fails instead." The target has cover.
+  const hits = (skill, amods) => run({ weapons: [weapon({ count: 60, skill, kw: { indirect: true } })], groups: pool(), amods, trials: 20000 }).steps.hits / 60;
+  near(hits(3, { indirect: true }), 1 / 6, 0.004, 'moved, no spotter: only a 6');
+  near(hits(3, { indirect: true, stationary: true }), 1 / 6, 0.004, 'stationary alone is not enough (it gave 3 in 6)');
+  near(hits(3, { indirect: true, spotted: true }), 1 / 6, 0.004, 'a spotter alone is not enough');
+  near(hits(2, { indirect: true, stationary: true }), 1 / 6, 0.004, 'whatever the BS');
+  near(hits(3, { indirect: true, stationary: true, spotted: true }), 3 / 6, 0.004, 'both: 1-3 fail, BS3+ in cover is 4+');
+  near(hits(4, { indirect: true, stationary: true, spotted: true }), 2 / 6, 0.004, 'both, BS4+ in cover: 5+');
+  near(hits(3, { indirect: true, rerollHits: 'fail' }), 1 / 6, 0.004, 'no hit re-rolls');
+  near(hits(3, { stationary: true, spotted: true }), 4 / 6, 0.004, 'the same weapon at a target it sees: its BS');
+});
+
+test('[RAPID FIRE X] with dice (24.30): "add X additional attack dice" - D3 and D6+3 are rolled for each weapon', () => {
+  const attacks = (w, amods) => run({ weapons: [weapon({ count: 10, ...w })], groups: pool(), amods, trials: 20000 }).steps.attacks / 10;
+  // Rapid-fire battle cannon: A D6+3, [RAPID FIRE D6+3]
+  near(attacks({ A: 'D6+3', kw: { rapidFire: 'D6+3' } }, { halfRange: true }), 13, 0.03, 'within half range: 6.5 + 6.5');
+  near(attacks({ A: 'D6+3', kw: { rapidFire: 'D6+3' } }, {}), 6.5, 0.02, 'beyond half range');
+  // Frag cannon: A D3, [RAPID FIRE D3]
+  near(attacks({ A: 'D3', kw: { rapidFire: 'd3' } }, { halfRange: true }), 4, 0.02, 'D3 + D3');
+  near(attacks({ A: '2', kw: { rapidFire: 2 } }, { halfRange: true }), 4, 1e-9, 'a number is added as before');
+  near(attacks({ A: '2', kw: { rapidFire: '2' } }, { halfRange: true }), 4, 1e-9, 'also when it comes as text');
+});
+
+test('duplicated abilities are not cumulative (24.02): a granted [CLEAVE X] / [RAPID FIRE X] is not added to the weapon\'s own', () => {
+  // "Multiple instances of the same core ability or weapon ability are not cumulative, regardless of any numbers
+  // or keywords included in them. In such cases, the controlling player must select which instance will apply"
+  const dice = (w, amods, models = 10) => run({ phase: w.melee ? 'fight' : 'shooting', weapons: [weapon({ A: '8', ...w })], groups: [group({ count: models })], amods, trials: 200 }).steps.attacks;
+  const cl = (n) => ({ melee: true, kw: n ? { cleave: n } : {} });
+  assert.equal(dice(cl(1), { cleave: 1 }), 10, '[CLEAVE 1] + granted [CLEAVE 1] against 10 models: 8 + 2 (it was 12)');
+  assert.equal(dice(cl(1), { cleave: 1 }, 20), 12, 'against 20 models: 8 + 4 (it was 16)');
+  assert.equal(dice(cl(0), { cleave: 1 }), 10, 'a weapon without Cleave gets the granted one');
+  assert.equal(dice(cl(2), { cleave: 1 }), 12, 'the higher instance applies: its own [CLEAVE 2]');
+  assert.equal(dice(cl(1), { cleave: 2 }), 12, '... or the granted [CLEAVE 2]');
+  const rf = (n) => ({ kw: n ? { rapidFire: n } : {} });
+  assert.equal(dice(rf(3), { rapidFire: 1, halfRange: true }), 11, '[RAPID FIRE 3] + granted [RAPID FIRE 1]: 8 + 3 (it was 12)');
+  assert.equal(dice(rf(1), { rapidFire: 1, halfRange: true }), 9, '[RAPID FIRE 1] twice is [RAPID FIRE 1]');
+  assert.equal(dice(rf(0), { rapidFire: 1, halfRange: true }), 9, 'a weapon without it gets the granted one');
+  assert.equal(dice(rf('D6+3'), { rapidFire: 1, halfRange: true }) >= 12, true, 'dice of its own (4 at least) beat a granted 1');
+  // a rule that says so raises the value: "If that attack already has [CLEAVE], +1 to the value of that [CLEAVE]"
+  assert.equal(dice(cl(2), { cleave: 1, cleavePlus: 1 }), 14, '[CLEAVE 2] becomes [CLEAVE 3]: 8 + 6');
+  assert.equal(dice(cl(0), { cleave: 1, cleavePlus: 1 }), 10, 'no Cleave of its own: [CLEAVE 1]');
+  assert.equal(dice(rf(2), { rapidFire: 1, rapidFirePlus: 1, halfRange: true }), 11, '[RAPID FIRE 2] becomes [RAPID FIRE 3]');
+  assert.equal(dice(rf(0), { rapidFire: 1, rapidFirePlus: 1, halfRange: true }), 9, 'no Rapid Fire of its own: [RAPID FIRE 1]');
+  // merging two sets of modifiers (a unit rule and a stratagem): the same ability twice is still one instance
+  assert.deepEqual(E.mergeMods({ cleave: 1, rapidFire: 1 }, { cleave: 1, rapidFire: 2 }), { cleave: 1, rapidFire: 2 });
+  assert.deepEqual(E.mergeMods({ cleavePlus: 1 }, { cleavePlus: 1 }), { cleavePlus: 2 }, 'two different "+1 to the value" rules do add up (02.02.01)');
 });
 
 test('attached unit uses the bodyguard toughness (19.02)', () => {
@@ -362,6 +510,27 @@ test('hit-roll conditions: Heavy (24.16), Damaged (24.39), an engaged Monster / 
   // Psychic: can ignore the harmful modifiers to BS / WS and to the hit roll - cover included
   near(hits({ kw: { psychic: true } }, { damaged: true }, { hitMod: -1, cover: true }), 4 / 6, 0.005, 'a psychic attack keeps its BS3+');
   near(hits({}, { damaged: true }, { hitMod: -1, cover: true }), 2 / 6, 0.005, 'the same without Psychic: cover (BS 4+) and -1: 5+');
+});
+
+test('close-quarters shooting (10.06): an engaged Monster / Vehicle has -1 to hit, except with a close-quarters weapon at a unit it is engaged with', () => {
+  const hits = (w, amods = {}, dmods = {}) => run({ weapons: [weapon({ count: 60, ...w })], groups: pool(), amods, dmods }).steps.hits / 60;
+  // a VEHICLE that is engaged and shoots the unit it is engaged with
+  near(hits({ vm: true }, { engaged: true }), 3 / 6, 0.005, 'its battle cannon: BS3+ with -1');
+  near(hits({ vm: true, kw: { cq: true } }, { engaged: true }), 4 / 6, 0.005, 'its close-quarters weapon at that unit: no penalty');
+  // ... and one that shoots a unit it is NOT engaged with: -1 with every weapon, the close-quarters ones too
+  near(hits({ vm: true }, { engaged: true, engagedOther: true }), 3 / 6, 0.005, 'another target: -1');
+  near(hits({ vm: true, kw: { cq: true } }, { engaged: true, engagedOther: true }), 3 / 6, 0.005, 'a close-quarters weapon at another target: -1 as well');
+  // models that are not MONSTER / VEHICLE fire their close-quarters weapons at the unit they are engaged with: no penalty
+  near(hits({ kw: { cq: true } }, { engaged: true }), 4 / 6, 0.005, 'an infantry pistol in combat');
+  // not engaged: nothing; melee: nothing
+  near(hits({ vm: true }), 4 / 6, 0.005, 'an unengaged vehicle');
+  near(hits({ vm: true, melee: true }, { engaged: true }), 4 / 6, 0.005, 'its melee attacks are not shooting');
+  // with the -1 for shooting at an engaged MONSTER / VEHICLE (17.03) it is still -1 in total (02.02.01)
+  near(hits({ vm: true }, { engaged: true }, { engagedMV: true }), 3 / 6, 0.005, 'vehicle against vehicle in combat: -1, not -2');
+  near(hits({ vm: true, kw: { cq: true } }, { engaged: true }, { engagedMV: true }), 4 / 6, 0.005, 'close-quarters weapon at the engaged vehicle it fights: no penalty');
+  near(hits({ vm: true, kw: { cq: true } }, { engaged: true, engagedOther: true }, { engagedMV: true }), 3 / 6, 0.005, 'close-quarters weapon at an engaged vehicle elsewhere: -1');
+  // a Heavy weapon gets no +1 while its unit is engaged (24.16): the page clears heavyOk; -1 stands
+  near(hits({ vm: true, kw: { heavy: true } }, { engaged: true }), 3 / 6, 0.005, 'Heavy, engaged: 4+');
 });
 
 test('saves: no ±1 limit on save-roll modifiers (02.02.01); Command Re-roll re-rolls one failed save in the phase (15.02)', () => {

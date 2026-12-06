@@ -2,6 +2,22 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.180.0",
+      "date": "2026-12-05",
+      "summary": "Combat Calc: abilities, stat lines, weapons and stratagems as printed today, read rule by rule against the 11th-edition core rules",
+      "changes": [
+        "Datasheets use their printed 11th-edition data (Wahapedia export of 4 Dec 2026, 995 datasheets): ability texts, stat lines (e.g. Toughness on 109 model lines, Havocs W3), weapon profiles that a datasheet prints differently, keywords and Damaged thresholds. The footer and each army say so.",
+        "Stratagems are brought up to date (366 texts, 5 CP costs) and keep their RESTRICTIONS: Insane Bravery once per battle, Rapid Ingress not in the first battle round.",
+        "Detachment rules and enhancements are the printed texts; 9 detachments have their printed detachment points.",
+        "Rules are now read sentence by sentence: who a rule covers (the unit, the unit it leads, the leader alone, an aura, the models named), ranged or melee only, \"Or:\" and \"instead\" options (one at a time, never both), rules you choose or activate in play (they start off), and target conditions such as Toughness or keywords.",
+        "No more made-up mortal wounds: about 70 datasheets used to deal mortal wounds with every attack from a paraphrased ability; mortal-wound abilities now always start switched off.",
+        "Optional wargear only counts when your list has it; Stealth gives cover only if every model in the unit has it (24.33); Feel No Pain \"against mortal wounds\" or \"against Psychic Attacks\" is no longer a general Feel No Pain.",
+        "Core rules fixed: an engaged Monster or Vehicle that shoots has -1 to hit and cannot use Blast at the unit it is engaged with (10.06); damage reductions add up and \"when allocated\" ones do not cut Devastating Wounds (24.10); Precision picks one character (24.28); indirect fire needs a friendly unit that sees the target (10.07); a save modifier counts for invulnerable saves too (05.04); Rapid Fire with a dice value works; Deadly Demise D6+2 is no longer read as D6-2.",
+        "Line of sight and cover on the Board: mirrored terrain areas are separate, a model is fully visible if any part of the observer sees it, and range no longer gives cover.",
+        "Coach: Heroic Intervention bars only Vehicles, no Overwatch for TITANIC units, no stratagems for battle-shocked units, no Rapid Ingress for Aircraft, and charge odds always need the roll."
+      ]
+    },
+    {
       "version": "1.176.0",
       "date": "2026-12-05",
       "summary": "Terrain Setup and Combat Calc: all 45 layouts corrected against the official Event Companion",
@@ -51,6 +67,112 @@
         "Print makes a sheet for the table: the map with every measurement, and a list of every terrain area and objective",
         "Live AR (Chrome on Android with ARCore): tap three corners of the table and the layout appears on it at true size - each area's outline, its walls as see-through ghosts at their real height, each terrain objective's area ringed in gold; step through the pieces, mark each one placed, switch Measurements on to check the distances from the edges, and point at any spot to read how far it is from your edges",
         "Works offline once opened, on a phone (upright or sideways), tablet or computer; a link such as /terrain/#/purge-the-foe/reconnaissance/C opens that set-up directly"
+      ]
+    },
+    {
+      "version": "1.179.2",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Coach says when its figure for a unit that has charged is off, and when it is right",
+      "changes": [
+        "\"How the coach decides\": a unit of yours that has charged loses more than its figure says against a player who charges everything (about 33% said, 42% lost in test games); against a player who plays the objectives the figure is about right (34% said, 37% lost in 80 test games). So read a charge's figure as the low end when the other player throws everything forward.",
+        "The \"lost in their turn\" figures were also checked with four other pairs of armies (160 test games): the units called safe lose 3-4% there too, and over all units the plan says 18-20% lost where the dice take 23%."
+      ]
+    },
+    {
+      "version": "1.179.1",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Deploy step's units line no longer breaks into three lines on a tablet",
+      "changes": [
+        "Deploy, on a tablet: \"Units · 0/8 on the board\" under an army stays on one line, and ⚡ Place the rest sits under it when the column is too narrow for both (the label used to be squeezed into three lines beside the button)."
+      ]
+    },
+    {
+      "version": "1.179.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: what the Coach says you lose in their turn is now checked against dice, set-up advice from test games, and no unit is sent over the table edge",
+      "changes": [
+        "The Coach's \"lost in their turn\" figures are more honest. It used to assume their whole army goes for your most valuable units: in 120 test games the units it called safe then lost 16% of their wounds in the next enemy turn (one in eleven was destroyed), and more than half of the units it wrote off survived. A unit's figure is now two answers mixed half and half: their best reply, and their attacks spread over what each of their units reaches. Units called safe now lose 3%, and over all units the plan says 21% lost where the dice take 25%. A unit that only the spread reply reaches gets its own line under \"Their turn: what you stand to lose\", with who does it.",
+        "Still off, and said on the card: a unit of yours that has charged loses more in their turn than its figure says (about 33% said, 42% lost in the test games). It goes into their turn already worn by the fight, and is destroyed more often than the plan counts. Treat a charge's figure as the low end.",
+        "Following the plan with this is no worse than before in test games (it won 51.8% of 600 against the plan without it), and the plan as a whole is re-measured: 95% of 80 games against the older turn-card advice, 62% of 600 against a player who charges everything (66% of 400 with four other pairs of armies).",
+        "Deploy: a line under your army says how to set up, from test games: forward, towards the objectives, as ⚡ Place the rest does. Set up at the back of its zone the same plan won 46% of 600 games against itself set up forward (4 VP a game fewer), and 55% instead of 62% against a player who charges everything. (The first turn is rolled after deployment, so there is one answer for going first and second.)",
+        "Every model ends its move on the table. A long unit - a column of bikes - sent round a ruin onto an objective near the table edge could be told to end with its last model 2\" over the edge. The Coach now sets it down at the nearest place where the whole unit fits, still in range of the objective and within its move. Found by checking 2,121 planned moves from test games against the rules of a legal move; this was the only break.",
+        "A charge made to tie a unit up says what it saves with the charge roll counted: a charge that fails ties nothing up, so the figure for your other unit is never better than the roll allows, and the line says \"(the charge roll counted)\".",
+        "A unit with no room among your others reads \"tight there: fit its models in around your others\".",
+        "An Advance that any roll makes says so (\"an Advance gets there on any roll\") instead of \"on a 1+\".",
+        "The test games themselves were wrong in one place and are fixed: a unit that charged fought the most valuable unit in reach, not the unit it had charged. \"How the coach decides\" carries the new figures and says what 50% means (every game is played twice with the armies swapped)."
+      ]
+    },
+    {
+      "version": "1.178.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Coach says when a charge is made to tie a unit up, and no longer leaves a fast unit behind for want of room",
+      "changes": [
+        "A charge that kills nothing can still be the right call: a unit of theirs in combat does not shoot or charge your others (it fights you, or Falls Back - core rules 09.07). When the Coach sends a unit in for that, its row now says so first, with what it saves: \"it ties Meganobz up ... about 51% of Chaplain on Bike + Outrider Squad lost in their turn, not 64%\". The Charge row says the same in short (\"ties them up: ... 64% → 51% lost in their turn\").",
+        "The figure is the plan's own: the same plan worked out once more with that one charge tying nothing up, so it shows the tie alone, not the fight.",
+        "A unit that has no room beside your others as one block keeps its move when stopping short would cost it most of that move (1.177.0 could leave a bike squad 12\" behind in round 1): its row says \"no room for the whole unit beside your others there: set its models where they fit\". It still stops short on its way when that keeps 60% of the move or more.",
+        "\"How the coach decides\" names the tie-up rule."
+      ]
+    },
+    {
+      "version": "1.177.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Coach's moves end where the rules let them - clear of enemy models, and not on top of your own units",
+      "changes": [
+        "No move of the Coach's plan ends within engagement range (2\") of enemy models any more (core rules 09.03): a move onto an objective they stand near ends beside them, a move towards something stops short of a unit in the way, and the move before a charge stops clear so the charge is rolled from a legal place. Before, \"Move all\" could set a unit down against the enemy, and the plan then read it as locked in combat.",
+        "Two of your units sent to the same ground no longer land on top of each other: the later one is set down beside the earlier (still on its objective, still within its move), or stops short on its way when there is no room. A row says so (\"set down beside your other units there\", \"stops short: your other units are in the way further on\"); an Advance cut to no more than a normal move becomes a normal move, so the unit still shoots.",
+        "Where a whole unit has no room as a block, its row says so instead of pretending: \"no room for the whole unit beside your others there: set its models where they fit\".",
+        "Tested with dice: the same Coach with and without the engagement-range rule played 1,000 simulated games against each other; the one that plans legal move ends won 53% (±3).",
+        "The simulated games (the arena and \"Play it out\") now keep units more than 2\" from enemy models when they do not charge - they still used the old 1\".",
+        "The plan is worked out faster on a crowded table (each route round terrain is found once per move, not once per try)."
+      ]
+    },
+    {
+      "version": "1.176.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Coach puts your fights and your shooting in order, and names Explosives and Smokescreen when they matter",
+      "changes": [
+        "Coach, Fight: your fights are numbered in the order to fight them - the units that charged first, then the fight where striking first saves you most - with a line on who picks when (core rules 12.04: when you have charged, the other player picks first among the fights that were on already)",
+        "The Counteroffensive warning names the unit to fight with first",
+        "Coach, Shoot: the units that shoot one target are numbered in the order to shoot - the unit with nothing else in its sights first, so that when the target falls early the others are free for another",
+        "Explosives (1 CP) is offered in your Shooting phase when a unit of yours that carries them ends its move within 8\" of an unengaged unit of theirs it can see: six dice, a mortal wound on each 4+, and how often that destroys it",
+        "Smokescreen (1 CP): in their turn it is offered for a SMOKE unit of yours that they can shoot in the open; in your turn you are warned when a unit you mean to shoot can use it",
+        "Their turn: what you can answer with stands in the order it is played - Fire Overwatch, Rapid Ingress, Smokescreen, Heroic Intervention, Counteroffensive",
+        "'How the coach decides' says how the fight order of the core rules is read and what is still not counted"
+      ]
+    },
+    {
+      "version": "1.175.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: the Coach knows the stratagems - theirs against your plan, yours in their turn, and what a Command Re-roll is worth",
+      "changes": [
+        "Coach, your turn: each phase now says what they can answer with for the CP they have. Fire Overwatch on the unit it would hurt most where its move ends, Rapid Ingress from their reserves, Heroic Intervention on a unit of yours that charges, Counteroffensive in the fights",
+        "Coach, their turn: 'You can answer with' on top of the card - the same core stratagems for the CP you have, with the unit of yours to use and the unit of theirs to use it on",
+        "A charge that is no sure thing, and an Advance that needs its roll to reach an objective, show what a Command Re-roll (1 CP) makes of the odds",
+        "In your Command phase a unit of yours at half strength is told its battle-shock roll: the Leadership it needs, how often it fails, what it holds, and Insane Bravery (1 CP) when it holds an objective",
+        "Charge odds are measured from where the move really ends: a move that has to go round a ruin no longer promises the roll of the straight line",
+        "A unit on an objective can be told to charge from where it stands: if the roll fails, it still holds the objective",
+        "'Likely lost' says why when they cannot bring more OC than you have there: the unit that holds it is likely destroyed first",
+        "Fixed: in round 1, in the other player's turn, the Coach read 'your next turn - round 1' and showed no CP. A turn closed with Turn done now counts as a game under way, whatever has been scored",
+        "Fixed: a unit's arrows drawn on the map in one turn stayed on it into the next",
+        "The stratagem lines on the turn cards under the map use the short name of a unit",
+        "Tested again with dice (the simulated game now fights ongoing combats in the order of the core rules): following the Coach beat a player who charges everything in about 6 games out of 10 over 600 games, and the earlier turn-card advice in about 9 out of 10"
+      ]
+    },
+    {
+      "version": "1.174.0",
+      "date": "2026-12-04",
+      "summary": "Combat Calc: a Coach beside the live table plans your turn phase by phase, and one tap sets up an army",
+      "changes": [
+        "Play › Table: 🧭 Coach, beside the map on a tablet (under it on a phone). It plans your turn: where every unit moves, what it shoots, what charges and what fights, each with the reason and the odds. It plans again whenever the table changes",
+        "It follows the turn: Move, Shoot, Charge, Fight. Tick a unit off when it has moved, shot, charged or fought and the rest of the turn is planned around what has happened. A unit you move on the map counts as moved",
+        "Tap a row to see that move or target on the map without the page jumping. 🗺 Plan on map draws every move at once. 📍 Move it there puts the unit where the plan says, one unit or all of them in a tap",
+        "⚠ Watch out, on top: objectives you are likely to lose in their turn, units they are likely to destroy, and charges the plan does not count on",
+        "As this leaves the table: who holds every objective and how safely, what the primary mission pays for it, and their best reply to your plan",
+        "Charges show the roll they need, with ✓ Made it / ✗ Failed. Casualties can be recorded from the target's row while you shoot and fight",
+        "In their turn the Coach lists your units in their reach, most at risk first: the chance each is destroyed, or the wounds it stands to lose, and who can reach it. Record your losses there as they happen. Under it: your next turn as the table stands, so you can see what a move of theirs changes",
+        "Deploy: ⚡ Place the rest sets up every unit that is not on the table yet in its deployment zone, as a starting point to drag from",
+        "Better advice: a move 'onto' an objective is measured round the walls a unit cannot pass; a unit that will not survive their turn no longer counts as holding an objective; their reply goes for the units that hold objectives; the plan no longer changes once its own moves are made",
+        "Tested with dice: in simulated games an army following the Coach beat one following the earlier turn-card advice in about 19 games out of 20, and one that charges everything in about 6 out of 10. The simulation leaves out stratagems, reserves and Overwatch, and its players are scripts"
       ]
     },
     {

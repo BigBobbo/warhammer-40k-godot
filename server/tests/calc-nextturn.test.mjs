@@ -433,6 +433,13 @@ test('their turn: what I can answer with; a unit that holds its fire where it ca
   const r = N.nextTurn({ me: 'A', mine, theirs, pair: pr, geo: GEO, objs: OBJS, round: 2, cp: { me: 2 } });
   assert.ok(r.answers.some(a => a.kind === 'overwatch') && r.answers.some(a => a.kind === 'heroic') && r.answers.some(a => a.kind === 'counteroffensive'), JSON.stringify(r.answers.map(a => a.kind)));
   assert.deepEqual(N.nextTurn({ me: 'A', mine, theirs, pair: pr, geo: GEO, objs: OBJS, round: 2, cp: { me: 0 } }).answers, []);
+  // 15.11: "You can only select a VEHICLE unit if it is a CHARACTER/WALKER unit" - a MONSTER may intervene, a tank may not
+  // (both of my units carry the keywords, so whichever is charged, the one that would intervene has them)
+  const heroicBy = (kw) => N.nextTurn({ me: 'A', mine: mine.map(u => ({ ...u, keywords: kw })), theirs, pair: pr, geo: GEO, objs: OBJS, round: 2, cp: { me: 2 } }).answers.some(a => a.kind === 'heroic');
+  assert.equal(heroicBy(['MONSTER']), true, 'a MONSTER can use Heroic Intervention');
+  assert.equal(heroicBy(['VEHICLE']), false, 'a VEHICLE cannot ...');
+  assert.equal(heroicBy(['VEHICLE', 'WALKER']), true, '... unless it is a WALKER');
+  assert.equal(heroicBy(['VEHICLE', 'CHARACTER']), true, '... or a CHARACTER');
   const pieces = [{ id: 'w', cls: 'area', cat: 'light', poly: [[16, 16], [28, 16], [28, 24], [16, 24]] }, { id: 'f', cls: 'feature', cat: 'light', parent: 'w', poly: [[21, 21.5], [23, 21.5], [23, 22], [21, 22]] }];
   const hid = unit('A:hid', 22, 19, 1, { keywords: ['INFANTRY'] }), gun = unit('B:gun', 22, 46, 1, { melee: false });
   const p2 = pairs(['B:gun'], ['A:hid'], { sMuC: 6, shootC: 0.5, sSdC: 2 });
@@ -481,4 +488,128 @@ test('where the shot is made from: standing still in range and sight ([HEAVY]), 
   assert.equal(close.mu, 7, '14.7" away: a move brings it within half range, worth more than standing still'); assert.equal(close.shoot.how, 'half');
   assert.equal(mu(40, { movedFar: true }).mu, 4, 'a unit that has moved more than 3" has no Heavy');
   assert.equal(N.turnThreats([unit('A:t', 22, 20, 1)], [unit('B:gun', 22, 40, 1, { melee: false })], pairs(['B:gun'], ['A:t'], { sMu: 4 }))[0].by[0].mu, 4, 'no such weapons: nothing changes');
+});
+
+test('their turn: Smokescreen (1 CP) for a SMOKE unit of mine in their sights, and my answers stand in the order they are played', () => {
+  const tank = unit('A:tank', 22, 30, 1, { keywords: ['Vehicle', 'Smoke'] }), other = unit('A:near', 27, 30, 1), mob = unit('B:mob', 22, 40, 2);
+  const pr = { ...pairs(['A:tank', 'A:near'], ['B:mob']), ...pairs(['B:mob'], ['A:tank', 'A:near']) };
+  const r = N.nextTurn({ me: 'A', mine: [tank, other], theirs: [mob], pair: pr, geo: GEO, objs: OBJS, round: 2, cp: { me: 2 } });
+  const sm = r.answers.find(a => a.kind === 'smokescreen');
+  assert.ok(sm, JSON.stringify(r.answers.map(a => a.kind)));
+  assert.equal(sm.unit, 'A:tank'); assert.deepEqual(sm.by, ['B:mob']);
+  assert.equal(sm.text, 'Smokescreen (1 CP): A:tank gets the benefit of cover against their shooting this phase (B:mob hits it one worse)');
+  // the end of their Movement phase, the start of their Shooting phase, the end of their Charge phase, the Fight phase
+  const at = (k) => r.answers.findIndex(a => a.kind === k);
+  assert.ok(at('overwatch') >= 0 && at('overwatch') < at('smokescreen') && at('smokescreen') < at('heroic') && at('heroic') < at('counteroffensive'), JSON.stringify(r.answers.map(a => a.kind)));
+  // not without the keyword, not without a command point
+  assert.ok(!N.nextTurn({ me: 'A', mine: [{ ...tank, keywords: ['Vehicle'] }, other], theirs: [mob], pair: pr, geo: GEO, objs: OBJS, round: 2, cp: { me: 2 } }).answers.some(a => a.kind === 'smokescreen'));
+  assert.deepEqual(N.nextTurn({ me: 'A', mine: [tank, other], theirs: [mob], pair: pr, geo: GEO, objs: OBJS, round: 2, cp: { me: 0 } }).answers, []);
+});
+
+test('core stratagems are only named for units that can be their target: not battle-shocked (01.07), not TITANIC for Fire Overwatch (15.08), not AIRCRAFT for Rapid Ingress (15.07)', () => {
+  // ---- their turn (my answers)
+  const mine = [unit('A:h', 22, 30, 1), unit('A:near', 26, 30, 1)], theirs = [unit('B:mob', 22, 40, 2)];
+  const pr = { ...pairs(['A:h', 'A:near'], ['B:mob']), ...pairs(['B:mob'], ['A:h', 'A:near']) };
+  const base = { me: 'A', mine, theirs, pair: pr, geo: GEO, objs: OBJS, round: 2, cp: { me: 2 } };
+  const kinds = (o) => N.nextTurn({ ...base, ...o }).answers.map(a => a.kind);
+  assert.deepEqual(kinds({}), ['overwatch', 'heroic', 'counteroffensive']);
+  // 01.07 "Its controlling player cannot target that unit with stratagems": nothing for an army that is all battle-shocked
+  assert.deepEqual(kinds({ mine: mine.map(u => ({ ...u, shocked: true })) }), []);
+  // one of the two battle-shocked: the other still shoots and intervenes
+  const one = N.nextTurn({ ...base, mine: mine.map(u => (u.key === 'A:near' ? { ...u, shocked: true } : u)) }).answers;
+  assert.ok(one.every(a => a.unit !== 'A:near'), JSON.stringify(one.map(a => [a.kind, a.unit])));
+  // 15.08 "One friendly unengaged unit (excluding TITANIC units)": a TITANIC unit does not fire Overwatch (it may still intervene)
+  assert.deepEqual(kinds({ mine: mine.map(u => ({ ...u, keywords: ['Titanic'] })) }), ['heroic', 'counteroffensive']);
+  assert.equal(N.overwatchMay({ keywords: ['VEHICLE', 'TITANIC'] }), false); assert.equal(N.overwatchMay({ keywords: ['VEHICLE'] }), true); assert.equal(N.overwatchMay({ shocked: true }), false);
+  // 15.07 "One friendly unit that is in strategic reserves (excluding AIRCRAFT)"
+  const res = { key: 'A:r', name: 'A:res', oc: 2, ranges: [24], melee: true }, flyer = { key: 'A:f', name: 'A:flyer', oc: 0, ranges: [24], melee: false, keywords: ['Aircraft'] };
+  assert.ok(kinds({ reserves: { mine: [res] } }).includes('rapid-ingress'));
+  assert.ok(!kinds({ reserves: { mine: [flyer] } }).includes('rapid-ingress'), 'only an AIRCRAFT in reserves: no line');
+  const both = N.nextTurn({ ...base, reserves: { mine: [flyer, res] } }).answers.find(a => a.kind === 'rapid-ingress');
+  assert.ok(both && /A:res/.test(both.text) && !/A:flyer/.test(both.text), both?.text);
+  // Smokescreen (15.10) is not named for a battle-shocked SMOKE unit
+  const tank = unit('A:tank', 22, 30, 1, { keywords: ['Vehicle', 'Smoke'] });
+  const prS = { ...pairs(['A:tank'], ['B:mob']), ...pairs(['B:mob'], ['A:tank']) };
+  const smoke = (o) => N.nextTurn({ ...base, mine: [{ ...tank, ...o }], pair: prS }).answers.some(a => a.kind === 'smokescreen');
+  assert.equal(smoke({}), true); assert.equal(smoke({ shocked: true }), false);
+
+  // ---- my turn (their answers)
+  const c = { me: 'A', mine: [unit('A:free', 14, 39, 1)], theirs: [unit('B:mob', 22, 40, 2), unit('B:hi', 22, 46, 2)], pair: { ...pairs(['A:free'], ['B:mob', 'B:hi']), ...pairs(['B:mob', 'B:hi'], ['A:free']) }, objs: OBJS, geo: GEO, round: 2, hand: [] };
+  const warn = (o) => N.myTurn({ ...c, ...o }).warnings.map(w => w.kind);
+  assert.deepEqual(warn({}), ['overwatch', 'heroic', 'counteroffensive']);
+  assert.deepEqual(warn({ theirs: c.theirs.map(u => ({ ...u, shocked: true })) }), []);
+  assert.deepEqual(warn({ theirs: c.theirs.map(u => ({ ...u, keywords: ['Titanic'] })) }), ['heroic', 'counteroffensive']);
+  assert.ok(warn({ reserves: { theirs: [{ ...res, key: 'B:r', name: 'B:res' }] } }).includes('rapid-ingress'));
+  assert.ok(!warn({ reserves: { theirs: [{ ...flyer, key: 'B:f', name: 'B:flyer' }] } }).includes('rapid-ingress'));
+});
+
+test('Fire Overwatch needs a line of sight: "one visible enemy unit within 24"" (15.09) - no line through a solid wall', () => {
+  const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const wall = [{ id: 'wall', cls: 'feature', cat: 'dense', h: 5, poly: rect(0, 33, 44, 34) }];   // right across the table
+  const S = { shoot: 0.3, fight: 0.5, sMu: 4, sSd: 2, fMu: 6, fSd: 2 };
+  // my turn: my unit stays 4" behind the wall, their gun line 10" beyond it
+  const mine = [unit('A:u', 22, 28, 1, { ranges: [], melee: false, move: 0 })], theirs = [unit('B:gun', 22, 40, 2, { melee: false })];
+  const pr = { ...pairs(['A:u'], ['B:gun'], S), ...pairs(['B:gun'], ['A:u'], S) };
+  const my = (pieces) => N.myTurn({ me: 'A', mine, theirs, pair: pr, objs: OBJS, geo: { ...GEO, pieces }, round: 2, hand: [], cp: { them: 1 } }).warnings;
+  assert.deepEqual(my([]).map(w => w.kind), ['overwatch']);
+  assert.ok(N.unitGap(mine[0], theirs[0]) < N.OVERWATCH_RANGE, 'within 24" all the same');
+  assert.deepEqual(my(wall), [], 'the wall is in the way: no Overwatch warning');
+  // their turn: their unit walks onto the Centre objective; my gun behind the wall does not see it there
+  const gun = unit('A:gun', 22, 40, 2, { melee: false }), mob = unit('B:mob', 22, 23, 2, { ranges: [] });
+  const pr2 = { ...pairs(['A:gun'], ['B:mob'], S), ...pairs(['B:mob'], ['A:gun'], S) };
+  const their = (pieces) => N.nextTurn({ me: 'A', mine: [gun], theirs: [mob], pair: pr2, geo: { ...GEO, pieces }, objs: OBJS, round: 2, cp: { me: 1 } }).answers;
+  assert.deepEqual(their([]).map(a => [a.kind, a.unit, a.on]), [['overwatch', 'A:gun', 'B:mob']]);
+  assert.ok(!their(wall).some(a => a.kind === 'overwatch'), JSON.stringify(their(wall).map(a => a.text)));
+});
+
+test('snap shooting by the pair table\'s own run where it has one (15.09: hits on unmodified 6s only, whatever the BS; [TORRENT] still hits, 24.37), else a quarter', () => {
+  assert.equal(N.snapShare({ sMu: 4 }), N.SNAP_SHARE);
+  assert.equal(N.snapShare(null), N.SNAP_SHARE);
+  assert.equal(N.snapShare({ sMu: 4, sMuO: 2 }), 0.5, 'BS 5+: a 6 is half of its hits');
+  assert.equal(N.snapShare({ sMu: 4, sMuO: 4 }), 1, 'Torrent: every attack hits in Overwatch too');
+  assert.equal(N.snapShare({ sMu: 4, sMuO: 0 }), 0);
+  const c = (o) => ({ me: 'A', mine: [unit('A:free', 14, 39, 1)], theirs: [unit('B:mob', 22, 40, 2, { melee: false })], objs: OBJS, geo: GEO, round: 2, hand: [], cp: { them: 1 },
+    pair: { ...pairs(['A:free'], ['B:mob']), 'B:mob': { 'A:free': full({ sMu: 4, ...o }) } } });
+  const ow = (o) => N.myTurn(c(o)).warnings.find(w => w.kind === 'overwatch');
+  assert.ok(Math.abs(ow({}).mu - 1) < 1e-9, 'no snap run in the table: a quarter of its 4 wounds');
+  assert.ok(Math.abs(ow({ sMuO: 4 }).mu - 4) < 1e-9); assert.match(ow({ sMuO: 4 }).text, /about 4\.0 of its 10 wounds/);
+  assert.ok(Math.abs(ow({ sMuO: 2 }).mu - 2) < 1e-9);
+  assert.equal(ow({ sMuO: 0.1 }), undefined, 'next to nothing: not worth a line');
+});
+
+test('an action is only given to a unit that may start one (16.01): not battle-shocked, OC 0, AIRCRAFT / FORTIFICATION or engaged (TITANIC excepted)', () => {
+  // 16.01 "A unit is eligible to start an action unless ... It is an AIRCRAFT/FORTIFICATION unit. It is battle-shocked. It has
+  // an OC characteristic of 0 or '-'. It is engaged (unless it is a TITANIC unit)."
+  const far = unit('B:far', 22, 56, 1, { ranges: [] });
+  assert.equal(N.actionMay(unit('A:u', 22, 37, 1), [far]), true);
+  assert.equal(N.actionMay(unit('A:u', 22, 37, 1, { shocked: true }), [far]), false);
+  assert.equal(N.actionMay(unit('A:u', 22, 37, 1, { oc: 0 }), [far]), false);
+  assert.equal(N.actionMay(unit('A:u', 22, 37, 1, { keywords: ['Aircraft', 'Fly'] }), [far]), false);
+  assert.equal(N.actionMay(unit('A:u', 22, 37, 1, { keywords: ['FORTIFICATION'] }), [far]), false);
+  const next = unit('B:next', 22, 39.5, 1);
+  assert.equal(N.actionMay(unit('A:u', 22, 37, 1), [next]), false, 'engaged');
+  assert.equal(N.actionMay(unit('A:u', 22, 37, 1, { keywords: ['VEHICLE', 'TITANIC'] }), [next]), true, 'a TITANIC unit may act while engaged');
+  // Plunder ("UNITS: One unit within a terrain area that is not within your territory"): my unit stands in a terrain area
+  // in B's half (Hammer and Anvil: my territory is y < 30)
+  const geo = { ...GEO, pieces: [{ id: 'ar1', cls: 'area', cat: 'light', poly: [[18, 34], [26, 34], [26, 40], [18, 40]] }] };
+  const pr = { ...pairs(['A:u'], ['B:far']), ...pairs(['B:far'], ['A:u']) };
+  const mine = (o) => { const my = N.myTurn({ me: 'A', mine: [unit('A:u', 22, 37, 1, o)], theirs: [far], pair: pr, geo, objs: [], hand: ['plunder'], round: 2 }); return [my.cards.find(x => x.id === 'plunder').verdict, my.units[0].job.kind]; };
+  assert.deepEqual(mine({}), ['yes', 'card']);
+  for (const o of [{ shocked: true }, { oc: 0 }, { keywords: ['Aircraft', 'Fly'] }, { keywords: ['Fortification'] }]) assert.deepEqual(mine(o), ['no', 'none'], JSON.stringify(o));
+  // the other player's hand: the same test for their units, and a unit of theirs engaged with mine cannot act (it would have to Fall Back)
+  const theirs = (o, mineU = [unit('A:far', 22, 4, 1)]) => N.cardOutlook({ hand: ['plunder'], round: 2, me: 'B', mine: mineU, theirs: [unit('A:u', 22, 37, 1, o)], threats: [], swing: [], geo })[0];
+  assert.equal(theirs({}).verdict, 'yes'); assert.deepEqual(theirs({}).units, ['A:u']);
+  assert.equal(theirs({ shocked: true }).verdict, 'no'); assert.match(theirs({ shocked: true }).why, /cannot start an action \(16\.01/);
+  assert.equal(theirs({}, [next]).verdict, 'no', 'engaged: no action');
+  assert.equal(theirs({ keywords: ['Titanic'] }, [next]).verdict, 'yes');
+  // Cleanse ("UNITS: One friendly unit within range of one objective (excluding your home objective)"): the unit on the objective must be able to act
+  const O = [{ id: 'c', cls: 'central', side: null, label: 'Centre', x: 22, y: 30, host: [] }];
+  const cleanse = (o, foes = [far]) => { const t = unit('A:u', 22, 30, 1, o); return N.cardOutlook({ hand: ['cleanse'], round: 2, me: 'B', mine: foes, theirs: [t], threats: [], swing: N.objectiveSwing(foes, [t], O, [], { me: 'B' }), geo: GEO })[0].verdict; };
+  assert.equal(cleanse({}), 'yes');
+  assert.equal(cleanse({ keywords: ['Aircraft'] }), 'no');
+  assert.equal(cleanse({}, [unit('B:next', 22, 32.5, 1, { oc: 1, models: B.formation([{ count: 1, fp: INF, oc: 1 }]) })]), 'no', 'it controls the objective but is engaged');
+  // my turn: of two holders outside my home, the action goes to the one that may start it
+  const two = [unit('A:u', 22, 30, 1), unit('A:air', 36, 38, 1, { keywords: ['Aircraft'] })];
+  const my = N.myTurn({ me: 'A', mine: two, theirs: [far], pair: { ...pairs(['A:u', 'A:air'], ['B:far']), ...pairs(['B:far'], ['A:u', 'A:air']) }, geo: GEO, objs: OBJS, hand: ['cleanse'], round: 2 });
+  assert.deepEqual(my.units.map(u => [u.key, u.job.kind, u.job.act ?? null]).sort(), [['A:air', 'hold', null], ['A:u', 'hold', 'Cleanse']]);
 });
