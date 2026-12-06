@@ -24,7 +24,7 @@ import { initBoard, boardView, boardAction, boardChange, afterRender as boardAft
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
-import { armyTricks } from './adapter.mjs';
+import { armyTricks, PRACTICE_TEXT, isPracticeText, practiceArmy } from './adapter.mjs';
 import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
 import { roundLabel } from './eventview.mjs';
 import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
@@ -201,8 +201,10 @@ function leaveSavedGame(why) {
   } else if (state.mission?.savedId) missionSetSavedId(null);
 }
 /** Save the game on the tracker: into the saved game it came from, or as a new one. */
+/** Practice deployment: one side is the empty stand-in opponent (not a game: never saved as one). */
+const practiceSide = () => (state.armies.A?.practice ? 'A' : state.armies.B?.practice ? 'B' : null);
 function saveGame({ asNew = false, name = null, why = '' } = {}) {
-  if (!state.armies.A || !state.armies.B) return null;
+  if (!state.armies.A || !state.armies.B || practiceSide()) return null;
   const link = linkedGame();
   const linked = asNew || !sameLists(link) ? null : link;
   const rec = makeGame({ ...gameParts(), id: linked?.id, name: name ?? (state.gameName?.trim() || linked?.name || '') });
@@ -216,7 +218,7 @@ function saveGame({ asNew = false, name = null, why = '' } = {}) {
 }
 /** Before the tracker is replaced: keep the game in progress (only when it changed since it was last saved). */
 function autoSave(why = '') {
-  if (!state.armies.A || !state.armies.B || !missionInProgress()) return null;
+  if (!state.armies.A || !state.armies.B || practiceSide() || !missionInProgress()) return null;
   if (sameLists(linkedGame()) && sameGame(linkedGame(), gameParts())) return null;
   return saveGame({ why });
 }
@@ -435,6 +437,12 @@ function parseArmy(side) {
   state.armies[side] = null;
   state.errors[side] = null;
   if (!text.trim()) return;
+  if (isPracticeText(text)) {
+    // practice deployment: the other side is empty (no opponent)
+    state.armies[side] = practiceArmy();
+    (state.loaded ??= {})[side] = text;
+    return console.log(`[calc] army ${side}: no opponent (practice deployment)`);
+  }
   try {
     state.armies[side] = importArmy(text);
     (state.loaded ??= {})[side] = text;   // the list this army was read from (the box can be edited before the next Load)
@@ -1054,6 +1062,7 @@ function gameStatusText() {
   const a = state.armies.A, b = state.armies.B;
   if (!a && !b) return 'Nothing loaded';
   if (!a || !b) return `Army ${a ? 'A' : 'B'} loaded · Army ${a ? 'B' : 'A'} not yet`;
+  if (practiceSide()) return 'Practice deployment · no opponent (not kept as a saved game: save the deployment on the Board)';
   const linked = sameLists(linkedGame()) ? linkedGame() : null;
   const saved = linked ? (sameGame(linked, gameParts()) ? `saved ${fmtSaved(linked.saved)}` : 'changes not saved yet') : 'not saved yet';
   return `${missionInProgress() ? `Round ${state.mission?.game?.round ?? 1}` : 'Not started'} · ${saved}`;
@@ -1064,17 +1073,18 @@ function gameView() {
   const msg = state.gameMsg ? `<div class="small" id="game-msg-game" style="margin-top:8px">${esc(state.gameMsg)}</div>` : '';
   const linked = ready && sameLists(linkedGame()) ? linkedGame() : null;
   const name = state.gameName ?? linked?.name ?? (ready ? defaultName({ armies: { A: a.faction, B: b.faction }, event: eventRoundInfo() }) : '');
-  const next = ready ? (missionInProgress() ? ['play', 'Carry on: Play →'] : ['setup', 'Next: Set-up →']) : ['armies', 'Next: load the armies →'];
+  const practice = practiceSide();
+  const next = practice ? ['board', 'Carry on practising: Deploy →'] : ready ? (missionInProgress() ? ['play', 'Carry on: Play →'] : ['setup', 'Next: Set-up →']) : ['armies', 'Next: load the armies →'];
   const current = a || b ? `<section class="section" id="game-current"><h2>Current game</h2><div class="card">
       <div class="row" style="align-items:baseline;gap:8px"><div class="title grow ellipsis">${a ? esc(a.faction) : '<span class="muted">Army A: –</span>'} <span class="muted">v</span> ${b ? esc(b.faction) : '<span class="muted">Army B: –</span>'}</div></div>
       <div class="tiny muted" id="game-current-status">${esc(gameStatusText())}</div>
-      ${ready ? `<div class="row" style="gap:6px;margin-top:8px">
+      ${ready && !practice ? `<div class="row" style="gap:6px;margin-top:8px">
         <input class="sel grow" data-input="game-name" id="game-cur-name" value="${esc(name)}" maxlength="80" aria-label="Name of this game">
         <button class="btn primary" data-action="game-save" id="game-cur-save">💾 Save</button></div>` : ''}
       <button class="btn block" style="margin-top:8px" data-action="view" data-value="${next[0]}" id="game-continue">${next[1]}</button>
     </div></section>` : '';
   const fresh = `<section class="section" id="game-new"><h2>Start a new game</h2><div class="card">
-      <p class="small muted" style="margin:0 0 8px">${ready ? 'Saves the current game first, then clears both lists, the board plans and the tracker. Load it back from Saved games any time.' : a || b ? 'Clears what is loaded now. Only one army is loaded, so it cannot be kept as a saved game.' : 'Name it now or later; it is saved under this name.'}</p>
+      <p class="small muted" style="margin:0 0 8px">${practice ? 'Ends the practice (your saved deployments are kept) and clears the list.' : ready ? 'Saves the current game first, then clears both lists, the board plans and the tracker. Load it back from Saved games any time.' : a || b ? 'Clears what is loaded now. Only one army is loaded, so it cannot be kept as a saved game.' : 'Name it now or later; it is saved under this name.'}</p>
       <div class="row" style="gap:6px">
         <input class="sel grow" data-input="new-game-name" id="new-game-name" value="${esc(state.newGameName ?? '')}" maxlength="80" placeholder="Name (optional), e.g. Club night v Dave" aria-label="Name of the new game">
         <button class="btn primary" data-action="game-new" id="game-new-btn">＋ New game</button></div>
@@ -1088,7 +1098,8 @@ function gameView() {
 function startNewGame() {
   const a = state.armies.A, b = state.armies.B;
   let kept = null;
-  if (a && b) {
+  if (practiceSide()) { /* a practice is not a game: nothing to keep (saved deployments stay in the Board's library) */ }
+  else if (a && b) {
     const link = sameLists(linkedGame()) ? linkedGame() : null;
     kept = link && sameGame(link, gameParts()) ? link : saveGame({ why: 'before a new game' });
     if (!kept) return;   // could not save (no room): nothing is cleared
@@ -1107,6 +1118,16 @@ function armiesView() {
   const panel = (side) => {
     const army = state.armies[side];
     const err = state.errors[side];
+    const mine = state.armies[other(side)];
+    // practice deployment: this side is the empty stand-in opponent
+    if (army?.practice) return `<section class="section"><h2>Army ${side}</h2><div class="card" id="practice-card-${side}">
+      <div class="title">🎯 No opponent: practice deployment</div>
+      <p class="small muted" style="margin:6px 0 8px">Practise deploying ${mine ? `<b>${esc(mine.faction)}</b>` : 'your army'} on any layout and mission, whoever you will face: pick the opponent's Force Disposition and the layout on Deploy. Save a deployment there by name, then load it in a real game on that layout (and the other way round).</p>
+      <div class="row" style="gap:6px"><button class="btn primary grow" data-action="view" data-value="board" id="practice-go-${side}">Deploy →</button>
+        <button class="btn ghost" data-action="clear" data-side="${side}" id="practice-end-${side}">End practice</button></div>
+      <div class="tiny muted" style="margin-top:6px">Facing someone now? End practice and load their list here: your saved deployments are offered on the Board.</div>
+    </div></section>`;
+    const practiceBtn = !army && mine && !mine.practice && !state.texts[side].trim() ? `<button class="btn block" style="margin-top:8px" data-action="practice-start" data-side="${side}" id="practice-start-${side}" title="No opponent list: open the Board with your army only, to practise and save deployments for any layout">🎯 No opponent: practise deploying ${esc(mine.faction)}</button>` : '';
     return `<section class="section"><h2>Army ${side}</h2><div class="card">
       ${army ? `<div class="row"><div class="grow"><div class="title ellipsis">${esc(army.faction)}</div>
         <div class="muted small">${army.units.length} units · ${esc(army.name)}</div></div></div>` : ''}
@@ -1116,6 +1137,7 @@ function armiesView() {
         <button class="btn" data-action="open-library" data-side="${side}" aria-label="List library for army ${side}">📚${state.library.length ? ` ${state.library.length}` : ''}</button>
         <button class="btn ghost" data-action="clear" data-side="${side}">Clear</button>
       </div>
+      ${practiceBtn}
       ${side === 'A' && state.texts.A !== DEFAULT_ATTACKER_LIST ? `<button class="btn ghost" id="load-default-A" data-action="load-default" data-side="A" style="width:100%;margin-top:6px">↺ Default list</button>` : ''}
       ${err ? `<div class="warnbox err">${esc(err)}</div>` : ''}
       ${army ? dataStampHtml(side, army) : ''}
@@ -1128,8 +1150,10 @@ function armiesView() {
     </div></section>`;
   };
   const ready = state.armies.A && state.armies.B;
+  const one = !ready && (state.armies.A || state.armies.B);
   return `<div class="lay2"><div class="col">${panel('A')}</div><div class="col">${panel('B')}</div></div>
-    <button class="btn primary block" data-action="view" data-value="setup" id="armies-next" ${ready ? '' : 'disabled'}>${ready ? 'Next: Set-up →' : 'Load both armies to start'}</button>
+    ${practiceSide() ? `<button class="btn primary block" data-action="view" data-value="board" id="armies-next">Practise: Deploy →</button>`
+    : `<button class="btn primary block" data-action="view" data-value="setup" id="armies-next" ${ready ? '' : 'disabled'}>${ready ? 'Next: Set-up →' : one ? 'Load the opponent’s list to start a game (or practise with no opponent)' : 'Load both armies to start'}</button>`}
     ${eventCard()}
     <p class="hint" id="armies-games-hint">Saved games and backups are on <button class="linkbtn" data-action="view" data-value="game" id="armies-to-game">Game</button>.</p>
     <p class="hint" id="data-footer">Lists stay on this device. Works offline once loaded. App version ${esc(CALC_VERSION)} · 11th edition rules · rules data: 40kdc ${esc(DATASET_VERSION)} with codex datasheets${ERRATA_RESULT.points || ERRATA_RESULT.weapons ? ` and the points and weapon profiles of ${esc(ERRATA_RESULT.from)}` : ''}, newest ${fmtDataDate(dataNewest())}; <span id="data-printed">stat lines, abilities, weapon profiles, detachment rules and stratagems as printed: Wahapedia export of ${fmtDataDate(PRINTED_ABILITIES_ASOF)}, for ${PRINTED_RESULT.units} datasheets</span>. Rules changed after the date shown for an army are not in the numbers.
@@ -2990,6 +3014,17 @@ app.addEventListener('click', (ev) => {
       parseArmy(side);
       return changed();
     }
+    case 'practice-start': {
+      // no opponent: the empty side becomes the stand-in, and the Board opens on Deploy
+      const side = el.dataset.side;
+      if (state.armies[side] || !state.armies[other(side)]) return;
+      state.texts[side] = PRACTICE_TEXT;
+      state.attach[side] = null;
+      parseArmy(side);
+      console.log(`[calc] practice deployment: army ${other(side)} (${state.armies[other(side)].faction}) with no opponent`);
+      state.view = 'board';
+      return changed();
+    }
     case 'load-default': {
       // army A back to the default attacker list (default-list.mjs), the same way "Load army A" loads a pasted list
       const side = 'A';
@@ -3523,7 +3558,7 @@ initBoard({
   // the board's tablet / phone layout follows its own breakpoint (a portrait tablet is under 900 px wide)
   rerender: () => { if (state.view === 'board' || state.view === 'table') render(); },
   // one army's list (for "use my deployment against another opponent")
-  shareLinkHtml, sideSig, listName: (X) => listLabel(X), me: () => state.mission?.me ?? 'A',
+  shareLinkHtml, sideSig, listName: (X) => listLabel(X), me: () => (practiceSide() ? other(practiceSide()) : state.mission?.me ?? 'A'),
   // the matchup card's odds (shoot / fight / shoot, charge and fight), worked out off the page's thread
   boardMatchup: (spec) => boardMatchup(spec), matchupKey: (spec) => matchupKey(spec),
   boardRules: (spec) => boardRules(spec), boardRuleToggle: (spec, ph, atk, id) => boardRuleToggle(spec, ph, atk, id), boardSitToggle: (spec, ph, atk, key) => boardSitToggle(spec, ph, atk, key),

@@ -1,7 +1,8 @@
 // Saved plans library (public/calc/deploylib.mjs): save my side, find units again, turn round, drop later turns.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mirrorPos, captureEntry, entryInfo, matchUnits, entrySteps, entriesFor, putEntry, afterInfo, dropAfter, LIB_MAX } from '../public/calc/deploylib.mjs';
+import { mirrorPos, captureEntry, entryInfo, matchUnits, entrySteps, entriesFor, putEntry, afterInfo, dropAfter, LIB_MAX, libLayouts, layoutDisps } from '../public/calc/deploylib.mjs';
+import { PRACTICE_TEXT, isPracticeText, practiceArmy } from '../public/calc/adapter.mjs';
 
 const units = [{ key: 'u0', name: 'Shield-Captain' }, { key: 'u1', name: 'Custodian Guard (1)' }, { key: 'u2', name: 'Custodian Guard (2)' }, { key: 'u3', name: 'Land Raider' }, { key: 'u4', name: 'Allarus Custodians' }];
 const steps = [
@@ -108,4 +109,36 @@ test('dropAfter with branches: the ones split after the turn go, earlier ones st
   assert.deepEqual(r3.variants.map(v => v.id), ['r', 'early', 'late', 'late2']);
   assert.equal(r3.variants[1].steps.length, 2);
   assert.equal(r3.variants[r3.v].id, 'early');
+});
+
+test('captureEntry keeps my Force Disposition when it is given (which side of the pairing I was)', () => {
+  assert.equal(captureEntry({ name: 'X', layout: 'L1', disp: 'purge-the-foe', me: 'A', units, steps }).disp, 'purge-the-foe');
+  assert.equal('disp' in captureEntry({ name: 'X', layout: 'L1', me: 'A', units, steps }), false);
+});
+
+test('libLayouts: every layout with entries for this army, newest layout first, each newest first', () => {
+  const lib = [
+    { id: '1', name: 'Old', layout: 'L1', faction: 'Orks', saved: '2026-01-01' },
+    { id: '2', name: 'New', layout: 'L2', faction: 'Orks', saved: '2026-03-01' },
+    { id: '3', name: 'Mid', layout: 'L1', faction: 'Orks', saved: '2026-02-01' },
+    { id: '4', name: 'Other army', layout: 'L3', faction: 'Adeptus Custodes', saved: '2026-04-01' },
+  ];
+  const g = libLayouts(lib, 'Orks');
+  assert.deepEqual(g.map(x => x.layout), ['L2', 'L1']);
+  assert.deepEqual(g[1].entries.map(e => e.name), ['Mid', 'Old']);
+  assert.equal(libLayouts(lib).length, 3);
+  assert.deepEqual(libLayouts(null), []);
+});
+
+test('layoutDisps splits a pairing whose dispositions have hyphens', () => {
+  assert.deepEqual(layoutDisps({ matchup: 'take-and-hold-vs-purge-the-foe' }), ['take-and-hold', 'purge-the-foe']);
+  assert.deepEqual(layoutDisps({ matchup: 'disruption-vs-disruption' }), ['disruption', 'disruption']);
+});
+
+test('practice deployment: the stand-in opponent is an army with no units, read from its own line', () => {
+  assert.ok(isPracticeText(PRACTICE_TEXT) && isPracticeText(`  ${PRACTICE_TEXT}\n`) && !isPracticeText('Orks list'));
+  const a = practiceArmy();
+  assert.equal(a.practice, true);
+  assert.deepEqual(a.units, []);
+  assert.deepEqual(a.roster.units, []);
 });
