@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.184.0",
+      "date": "2026-12-06",
+      "summary": "Combat Calc: turn the Board's map sideways (landscape) or round",
+      "changes": [
+        "A 🔄 button under the map (next to zoom) turns it a quarter turn at a time: 90° and 270° lay the table horizontally for a landscape phone or tablet, 180° shows it from the other side.",
+        "Unit names, objective counts, rulers and measurements stay upright and the names stay above their units; dragging, zoom, pan and pinch work on the turned map.",
+        "The turn is remembered on this device; the shared image is always upright."
+      ]
+    },
+    {
       "version": "1.183.0",
       "date": "2026-12-06",
       "summary": "Combat Calc: practise deployments with no opponent, and take saved deployments both ways between practice and real games",

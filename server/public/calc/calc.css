@@ -900,3 +900,9 @@ body:has(#game-dock) .board-dock { bottom: calc(var(--bar-h) + 6px); }
 }
 .pair-details .btn { white-space: normal; min-width: 0; }
 .live-view #board-host { scroll-margin-top: calc(var(--top-h) + 8px); }
+
+/* The Board's map turned (boardview.mjs, b.settings.rot): text and label pills turned back upright, each round its own centre */
+#board-svg[data-rot] #board-rot text, #board-svg[data-rot] #board-rot rect.lbl { transform-box: fill-box; transform-origin: center; }
+#board-svg[data-rot="90"] #board-rot :is(text, rect.lbl) { transform: rotate(-90deg); }
+#board-svg[data-rot="180"] #board-rot :is(text, rect.lbl) { transform: rotate(180deg); }
+#board-svg[data-rot="270"] #board-rot :is(text, rect.lbl) { transform: rotate(90deg); }

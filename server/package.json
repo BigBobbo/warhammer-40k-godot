@@ -20,6 +20,7 @@
     "gen:calc-terrain": "node tools/gen-calc-terrain.mjs",
     "test:e2e:calc:deploylib": "node tests/e2e-calc-deploylib.mjs",
     "test:e2e:calc:practice": "node tests/e2e-calc-practice.mjs",
+    "test:e2e:calc:rotate": "node tests/e2e-calc-rotate.mjs",
     "test:e2e:calc:fast": "node tests/e2e-calc-parallel.mjs",
     "test:e2e:calc:3d": "node tests/e2e-calc-3d.mjs",
     "test:terrain": "node --test tests/terrain-*.test.mjs",

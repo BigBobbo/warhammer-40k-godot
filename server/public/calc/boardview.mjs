@@ -2825,9 +2825,22 @@ function freeSpot(side, key) {
 
 const f2 = (n) => Math.round(n * 100) / 100;
 
+// ---- the map turned on screen (b.settings.rot: 0 / 90 / 180 / 270, clockwise): a phone held sideways, or the table
+// seen from the long edge. Everything is drawn in table inches inside <g id="board-rot">, turned by ROT_M; the viewBox
+// (b.view, pan and zoom) is in screen-facing ("display") units. Text and label pills are turned back upright by
+// calc.css (#board-svg[data-rot]), each round its own centre.
+const ROTS = [0, 90, 180, 270];
+const ROT_M = { 0: [1, 0, 0, 1, 0, 0], 90: [0, 1, -1, 0, BOARD.h, 0], 180: [-1, 0, 0, -1, BOARD.w, BOARD.h], 270: [0, -1, 1, 0, 0, BOARD.w] };
+/** The map's turn on screen (the shared image is never turned). */
+const boardRot = (forExport = false) => (forExport ? 0 : (ROTS.includes(boardState().settings.rot) ? boardState().settings.rot : 0));
+/** A table position in display units (as the viewBox counts). */
+function toDisp(x, y, r = boardRot()) { const [a, b, c, d, e, f] = ROT_M[r]; return { x: a * x + c * y + e, y: b * x + d * y + f }; }
+/** "Up" on screen, as a direction on the table (a unit's name goes on that side of it). */
+function screenUp(r = boardRot()) { const [, b, , d] = ROT_M[r]; return { x: -b || 0, y: -d || 0 }; }
+
 // ---- table set-up measurements: for each terrain piece its corner nearest a board edge, and each objective, in
 // inches from the nearest side edge (↔) and the nearest short edge (↕) — to set up the real table from the layout
-const fontK0 = (vb) => Math.max(0.55, Math.min(1.2, vb.w / (BOARD.w + 1)));
+const fontK0 = (vb) => Math.max(0.55, Math.min(1.2, vb.w / fullView().w));
 const fmtIn = (v) => `${Math.round(v * 4) / 4}"`.replace('.25"', '¼"').replace('.5"', '½"').replace('.75"', '¾"');
 export function edgeMeasure(x, y) {
   const dx = Math.min(x, BOARD.w - x), dy = Math.min(y, BOARD.h - y);
@@ -2838,7 +2851,7 @@ function measureSvg(l, k) {
   const out = ['<g id="board-measure" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
   const label = (x, y, txt, col) => {
     const w = (txt.length * 0.52 + 0.6) * k, h = 1.25 * k, ox = x < BOARD.w / 2 ? 0.4 * k : -w - 0.4 * k, oy = y < BOARD.h / 2 ? 0.4 * k : -h - 0.4 * k;
-    return `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(0.28 * k)}" fill="${col}"/><rect x="${f2(x + ox)}" y="${f2(y + oy)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.25 * k)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="${f2(0.08 * k)}"/>`
+    return `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(0.28 * k)}" fill="${col}"/><rect class="lbl" x="${f2(x + ox)}" y="${f2(y + oy)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.25 * k)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="${f2(0.08 * k)}"/>`
       + `<text x="${f2(x + ox + w / 2)}" y="${f2(y + oy + h * 0.72)}" font-size="${f2(0.85 * k)}" text-anchor="middle" fill="#222">${txt}</text>`;
   };
   // the terrain areas (a wall or feature that sits on an area is placed with it), one label each, none on top of another
@@ -2930,7 +2943,7 @@ function trailsSvg(fontK) {
     out.push(`<g data-trail="${r.tk}" data-dist="${r.dist.toFixed(2)}" data-over="${r.over ? 1 : 0}">`
       + `<circle cx="${f2(r.from.x)}" cy="${f2(r.from.y)}" r="${f2(0.35 * fontK)}" fill="#ffffff" stroke="${col}" stroke-width="0.12"/>`
       + `<line x1="${f2(r.from.x)}" y1="${f2(r.from.y)}" x2="${f2(r.to.x)}" y2="${f2(r.to.y)}" stroke="${col}" stroke-width="${f2(0.16 * fontK)}" stroke-dasharray="${f2(0.15 * fontK)} ${f2(0.35 * fontK)}" stroke-linecap="round"/>`
-      + `<rect x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="0.08"/>`
+      + `<rect class="lbl" x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="0.08"/>`
       + `<text x="${f2(mx)}" y="${f2(my)}" font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="${col}">${txt}</text></g>`);
   }
   out.push('</g>');
@@ -2950,12 +2963,20 @@ function ringRadius(u, kind) {
   return 0;
 }
 
+/** Where a unit's name goes: above it on screen (the map turned: the side of the unit that is up on screen). */
+function nameAt(t, fontK, rot) {
+  const rad = (m) => m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0, m.fp.ry ?? 0, m.fp.hh ?? 0);
+  if (!rot) return `x="0" y="${f2(Math.min(...t.models.map(m => m.dy - (m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0)))) - 0.35 * fontK)}"`;
+  const u = screenUp(rot), d = Math.max(...t.models.map(m => m.dx * u.x + m.dy * u.y + rad(m))) + 0.35 * fontK + 0.5 * 0.95 * fontK;
+  return `x="${f2(u.x * d)}" y="${f2(u.y * d)}" dominant-baseline="central"`;
+}
 export function boardSvg({ forExport = false } = {}) {
   const b = boardState();
   const l = currentLayout();
   if (!l) return '';
   const dep = DEPLOYMENTS[l.deployment];
-  const vb = forExport || !b.view ? { x: -0.5, y: -0.5, w: BOARD.w + 1, h: BOARD.h + 1 } : b.view;
+  const rot = boardRot(forExport);
+  const vb = forExport || !b.view ? fullView(rot) : b.view;
   const parts = [];
   parts.push(`<rect x="0" y="0" width="${BOARD.w}" height="${BOARD.h}" fill="${C.mat}" stroke="${C.edge}" stroke-width="0.12"/>`);
   const photo = currentPhoto();
@@ -2984,7 +3005,7 @@ export function boardSvg({ forExport = false } = {}) {
   // over a photo the bases are see-through so the real models show underneath
   const tokAlpha = photo && photoMode !== 'map' ? 0.5 : 1;
   const toks = placed();
-  const fontK = Math.max(0.55, Math.min(1.2, vb.w / (BOARD.w + 1))); // label size follows the zoom
+  const fontK = Math.max(0.55, Math.min(1.2, vb.w / fullView(rot).w)); // label size follows the zoom
   // range rings of the selected unit (union of per-model circles, uniform tint)
   const sel = toks.find(t => t.tk === b.sel);
   if (sel && !forExport) {
@@ -3029,7 +3050,7 @@ export function boardSvg({ forExport = false } = {}) {
             + shapeSvg(m.fp, 0, 0, fill, C.sel, 0.22, m.rot)
             + `<text font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="#fff" font-weight="700" font-family="system-ui,sans-serif" pointer-events="none">${ctx.esc(baseLetter(m.label))}</text></g>`;
         }).join('')
-        + `<text x="0" y="${f2(Math.min(...t.models.map(m => m.dy - (m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0)))) - 0.35 * fontK)}" font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}" pointer-events="none">${ctx.esc(shortName(t.u.cu.name))}</text></g>`);
+        + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}" pointer-events="none">${ctx.esc(shortName(t.u.cu.name))}</text></g>`);
       continue;
     }
     const dim = !forExport && b.modelsOf && toks.some(x => x.tk === b.modelsOf) ? ' opacity="0.35"' : '';
@@ -3041,7 +3062,7 @@ export function boardSvg({ forExport = false } = {}) {
         const h = halfBase(m.fp), fs = Math.max(0.35, Math.min(1.6, Math.min(h.hx, h.hy) * 1.25));
         return `<text x="${f2(m.dx)}" y="${f2(m.dy)}" font-size="${f2(fs)}">${ctx.esc(baseLetter(m.label))}</text>`;
       }).join('')}</g>`
-      + `<text x="0" y="${f2(Math.min(...t.models.map(m => m.dy - (m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0)))) - 0.35 * fontK)}" font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
+      + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
   if (trailsOn()) parts.push(trailsSvg(fontK));
   if (!forExport) parts.push(planSvg());
@@ -3061,7 +3082,7 @@ export function boardSvg({ forExport = false } = {}) {
     const w = 4.6 * fontK, h = 1.25 * fontK, y = o.y + 1.1;
     parts.push(`<g data-obj="${o.id}" data-control="${ctl}" data-oca="${oc.A}" data-ocb="${oc.B}">`
       + `<circle cx="${o.x}" cy="${o.y}" r="1.05" fill="none" stroke="${col}" stroke-width="0.3"/>`
-      + `<rect x="${f2(o.x - w / 2)}" y="${f2(y)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" stroke="${col}" stroke-width="0.1"/>`
+      + `<rect class="lbl" x="${f2(o.x - w / 2)}" y="${f2(y)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" stroke="${col}" stroke-width="0.1"/>`
       + `<text x="${o.x}" y="${f2(y + h * 0.75)}" font-size="${f2(0.8 * fontK)}" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" fill="${C.text}">A ${oc.A} · B ${oc.B}</text></g>`);
   }
   parts.push('</g>');
@@ -3076,7 +3097,7 @@ export function boardSvg({ forExport = false } = {}) {
   if (!forExport) parts.push(`<g id="ruler-layer">${rulerSvg(b.ruler)}</g>`, '<g id="model-drag-layer" pointer-events="none"></g>');
   if (!forExport && b.mode === 'meas') parts.push(`<g id="meas-layer">${measSvg(b.meas)}</g>`);
   const size = forExport ? 'width="880" height="1200"' : '';
-  return `<svg id="board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${f2(vb.x)} ${f2(vb.y)} ${f2(vb.w)} ${f2(vb.h)}" ${size} preserveAspectRatio="xMidYMid meet" style="touch-action:none;display:block;width:100%;height:auto;background:${forExport ? '#ffffff' : 'transparent'}">${parts.join('')}</svg>`;
+  return `<svg id="board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${f2(vb.x)} ${f2(vb.y)} ${f2(vb.w)} ${f2(vb.h)}" ${size}${rot ? ` data-rot="${rot}"` : ''} preserveAspectRatio="xMidYMid meet" style="touch-action:none;display:block;width:100%;height:auto;background:${forExport ? '#ffffff' : 'transparent'}"><g id="board-rot"${rot ? ` transform="matrix(${ROT_M[rot].join(' ')})"` : ''}>${parts.join('')}</g></svg>`;
 }
 
 // Next-turn danger from one army: where its units can shoot after a normal
@@ -3288,7 +3309,7 @@ function measSvg(m) {
     const txt = `${fmtBase(i.edge)}${i.err != null ? ` ±${i.err.toFixed(1)}` : ''}`;
     const w = Math.max(2.6, txt.length * 0.58 + 0.4);
     line = `<line x1="${f2(p[0])}" y1="${f2(p[1])}" x2="${f2(q[0])}" y2="${f2(q[1])}" stroke="${C.ruler}" stroke-width="0.12" pointer-events="none"/>`
-      + `<g id="meas-label" pointer-events="none"><rect x="${f2(mx - w / 2)}" y="${f2(my - 0.8)}" width="${f2(w)}" height="1.4" rx="0.3" fill="#fff" stroke="${C.ruler}" stroke-width="0.06"/><text x="${f2(mx)}" y="${f2(my + 0.32)}" font-size="0.95" text-anchor="middle" font-weight="700" font-family="system-ui,sans-serif" fill="#111">${txt}</text></g>`;
+      + `<g id="meas-label" pointer-events="none"><rect class="lbl" x="${f2(mx - w / 2)}" y="${f2(my - 0.8)}" width="${f2(w)}" height="1.4" rx="0.3" fill="#fff" stroke="${C.ruler}" stroke-width="0.06"/><text x="${f2(mx)}" y="${f2(my + 0.32)}" font-size="0.95" text-anchor="middle" font-weight="700" font-family="system-ui,sans-serif" fill="#111">${txt}</text></g>`;
   }
   return line + mark('a', m.a) + (m.b ? mark('b', m.b) : '');
 }
@@ -3315,7 +3336,7 @@ function rulerSvg(r) {
 }
 
 function label(x, y, text, id = '') {
-  return `<g ${id ? `id="${id}"` : ''}><rect x="${f2(x - 1.3)}" y="${f2(y - 0.75)}" width="2.6" height="1.3" rx="0.3" fill="#ffffff" stroke="${C.ruler}" stroke-width="0.05"/><text x="${f2(x)}" y="${f2(y + 0.3)}" font-size="0.85" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" fill="${C.ruler}">${text}</text></g>`;
+  return `<g ${id ? `id="${id}"` : ''}><rect class="lbl" x="${f2(x - 1.3)}" y="${f2(y - 0.75)}" width="2.6" height="1.3" rx="0.3" fill="#ffffff" stroke="${C.ruler}" stroke-width="0.05"/><text x="${f2(x)}" y="${f2(y + 0.3)}" font-size="0.85" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" fill="${C.ruler}">${text}</text></g>`;
 }
 
 function shortName(n) {
@@ -3403,7 +3424,8 @@ export function boardView() {
         <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
-        <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>`;
+        <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button>
+        <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>`;
   return `<div id="board-dock" class="board-dock">${dockHtml()}</div><div class="blay${st.view === 'table' ? ' live-view' : ''}"><div class="col map">
     <section class="section b-steps">
       ${wideNow ? '' : stepsRow + trayHtml}
@@ -3480,7 +3502,8 @@ function triView() {
         <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
-        <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>
+        <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button>
+        <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>
 `;
   return `<div class="tri ${onDeploy ? 'deploy' : ''}${live ? ' live-view' : ''}${live && livePlan() ? ' coached' : ''}${b.byTurn && curSteps().length > 1 ? ' byturn' : ''}" id="board-tri" data-me="${me}">
     <aside class="tri-l tri-army" id="board-army-${me}" data-side="${me}" style="--side-ink:${sideInk(me)}">${live ? `<div id="board-coach-host">${coachHtml()}</div>` : ''}<div id="board-army-${me}-in">${armyColInner(me)}</div></aside>
@@ -4199,16 +4222,20 @@ export function refreshBoard() {
 // ---------------------------------------------------------------------------
 // Pointer handling: drag tokens, pan, pinch-zoom, ruler, tap-to-select
 
-function toBoard(svg, clientX, clientY) {
+/** A point on screen in table inches (through the turned map). */
+function toBoard(svg, clientX, clientY) { return toUnits(svg.querySelector('#board-rot') ?? svg, svg, clientX, clientY); }
+/** A point on screen in the viewBox's display units (pan and pinch). */
+function toView(svg, clientX, clientY) { return toUnits(svg, svg, clientX, clientY); }
+function toUnits(el, svg, clientX, clientY) {
   const pt = svg.createSVGPoint();
   pt.x = clientX; pt.y = clientY;
-  const m = svg.getScreenCTM();
+  const m = el.getScreenCTM();
   if (!m) return { x: 0, y: 0 };
   const p = pt.matrixTransform(m.inverse());
   return { x: p.x, y: p.y };
 }
 
-function fullView() { return { x: -0.5, y: -0.5, w: BOARD.w + 1, h: BOARD.h + 1 }; }
+function fullView(r = boardRot()) { const side = r % 180 ? [BOARD.h, BOARD.w] : [BOARD.w, BOARD.h]; return { x: -0.5, y: -0.5, w: side[0] + 1, h: side[1] + 1 }; }
 
 function setView(v) {
   const b = boardState();
@@ -4235,7 +4262,7 @@ export function zoomBoard(factor) {
   if (!factor) { b.view = null; refreshBoard(); return; }
   const v = b.view ?? fullView();
   // zoom around the selected unit when there is one (otherwise the view's centre)
-  const selPos = b.sel && stepTokens()[b.sel];
+  const sp = b.sel && stepTokens()[b.sel], selPos = sp ? toDisp(sp.x, sp.y) : null;
   const cx = selPos && factor < 1 ? selPos.x : v.x + v.w / 2, cy = selPos && factor < 1 ? selPos.y : v.y + v.h / 2;
   const w = v.w * factor;
   setView({ x: cx - w / 2, y: cy - (w * (fullView().h / fullView().w)) / 2, w });
@@ -4254,7 +4281,7 @@ function wireBoard() {
     const p = toBoard(svg, ev.clientX, ev.clientY);
     if (pointers.size === 2) {
       const [a, c] = [...pointers.values()];
-      gesture = { kind: 'pinch', d0: Math.hypot(a.x - c.x, a.y - c.y), view0: { ...(b.view ?? fullView()) }, mid: toBoard(svg, (a.x + c.x) / 2, (a.y + c.y) / 2) };
+      gesture = { kind: 'pinch', d0: Math.hypot(a.x - c.x, a.y - c.y), view0: { ...(b.view ?? fullView()) }, mid: toView(svg, (a.x + c.x) / 2, (a.y + c.y) / 2) };
       return;
     }
     const tokEl = ev.target.closest?.('[data-tok]'), scEl = ev.target.closest?.('[data-scout]');
@@ -4457,7 +4484,7 @@ function modelDragLabel(g) {
   const col = over || !c.ok ? '#c0392b' : '#111';
   return `<g id="model-drag-label" data-moved="${moved != null ? moved.toFixed(2) : ''}" data-coherent="${c.ok ? 1 : 0}">`
     + (s0 ? `<line x1="${f2(g.from.x + s0.dx)}" y1="${f2(g.from.y + s0.dy)}" x2="${f2(x)}" y2="${f2(y)}" stroke="${col}" stroke-width="0.12" stroke-dasharray="0.4 0.3"/>` : '')
-    + `<rect x="${f2(x - w / 2)}" y="${f2(ly - h / 2)}" width="${f2(w)}" height="${h}" rx="0.35" fill="#fff" stroke="${col}" stroke-width="0.1"/>`
+    + `<rect class="lbl" x="${f2(x - w / 2)}" y="${f2(ly - h / 2)}" width="${f2(w)}" height="${h}" rx="0.35" fill="#fff" stroke="${col}" stroke-width="0.1"/>`
     + `<text x="${f2(x)}" y="${f2(ly + 0.38)}" font-size="1" text-anchor="middle" font-weight="700" font-family="system-ui,sans-serif" fill="${col}">${ctx.esc(txt)}</text></g>`;
 }
 /** Above the map in models mode: what is going on, back to formation, done. */
@@ -4767,6 +4794,15 @@ export function boardAction(action, el) {
     case 'board-zoom':
       zoomBoard(Number(el.dataset.z));
       return null;
+    case 'board-turn-map': {
+      // a quarter turn clockwise; the view starts fitted again (it was in the old turn's units)
+      const r = (boardRot() + 90) % 360;
+      if (r) b.settings.rot = r; else delete b.settings.rot;
+      b.view = null;
+      console.log(`[board] map turned ${r}° (${r % 180 ? 'landscape' : 'portrait'})`);
+      persistBoard();
+      return 'render';
+    }
     case 'board-playout-map': b.playMap = b.playMap === false; console.log(`[board] played out: what happened ${b.playMap ? 'shown on' : 'taken off'} the map`); return 'render';
     case 'board-by-turn': b.byTurn = !b.byTurn; if (!b.byTurn) b.half = false; b.sel = b.sel2 = null; return 'render';
     case 'board-half-pick': { const p = plan(); if (!p) return null; p.cur = Number(el.dataset.i); b.half = el.dataset.h === '1'; b.sel = b.sel2 = null; persistBoard(); return 'render'; }
