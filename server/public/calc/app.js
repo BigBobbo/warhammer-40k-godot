@@ -1116,6 +1116,7 @@ function armiesView() {
         <button class="btn" data-action="open-library" data-side="${side}" aria-label="List library for army ${side}">📚${state.library.length ? ` ${state.library.length}` : ''}</button>
         <button class="btn ghost" data-action="clear" data-side="${side}">Clear</button>
       </div>
+      ${side === 'A' && state.texts.A !== DEFAULT_ATTACKER_LIST ? `<button class="btn ghost" id="load-default-A" data-action="load-default" data-side="A" style="width:100%;margin-top:6px">↺ Default list</button>` : ''}
       ${err ? `<div class="warnbox err">${esc(err)}</div>` : ''}
       ${army ? dataStampHtml(side, army) : ''}
       ${army ? attachOverview(side, army) : ''}
@@ -2987,6 +2988,19 @@ app.addEventListener('click', (ev) => {
       state.texts[side] = ta?.value ?? '';
       state.attach[side] = null; // a (re)loaded list starts from its own attachments
       parseArmy(side);
+      return changed();
+    }
+    case 'load-default': {
+      // army A back to the default attacker list (default-list.mjs), the same way "Load army A" loads a pasted list
+      const side = 'A';
+      if (loadedText(side) !== DEFAULT_ATTACKER_LIST) {
+        if (state.armies[side]) leaveSavedGame('a list was changed');
+        boardListChanged(side); missionLoss({ side, clearSide: true });
+      }
+      state.texts[side] = DEFAULT_ATTACKER_LIST;
+      state.attach[side] = null;
+      parseArmy(side);
+      console.log(`[calc] army A: back to the default list (${state.armies[side]?.name ?? 'did not import'})`);
       return changed();
     }
     case 'clear':

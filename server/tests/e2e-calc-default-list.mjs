@@ -1,7 +1,8 @@
 // The attacker's default list: a fresh device opens /calc/ with "Guns are cringe and I got LORGE MEN" as army A;
-// a device that already has its own attacker list keeps it, and a cleared one stays cleared. Run: cd server && node tests/e2e-calc-default-list.mjs
+// a device that already has its own attacker list keeps it, and a cleared one stays cleared;
+// "↺ Default list" on army A brings the default back over another list. Run: cd server && node tests/e2e-calc-default-list.mjs
 import { spawn } from 'child_process';
-import { mkdtempSync, mkdirSync, rmSync, existsSync } from 'fs';
+import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -32,6 +33,25 @@ try {
   if (!logs.some(l => l.includes('loaded the default list'))) fail('no log line for the default list');
   if (!(await pg.getByText('Guns are cringe and I got LORGE MEN').first().isVisible())) fail('list name not on screen');
   await pg.screenshot({ path: join(SHOTS, 'calc-default-attacker.png'), fullPage: false });
+  if (await pg.locator('#load-default-A').count()) fail('the "Default list" button shows while the default is loaded');
+  // another list in army A, then "↺ Default list" brings the default back
+  const other = readFileSync(join(here, 'fixtures', 'nr-custodes-1995.txt'), 'utf8');
+  await pg.fill('textarea[data-side="A"]', other);
+  await pg.tap('button[data-action="parse"][data-side="A"]');
+  await pg.waitForFunction(() => window.__calc.atkArmy()?.name !== 'Guns are cringe and I got LORGE MEN');
+  const before = await pg.evaluate(() => window.__calc.atkArmy()?.name);
+  console.log('other list loaded:', JSON.stringify(before));
+  await pg.locator('#load-default-A').scrollIntoViewIfNeeded();
+  await pg.screenshot({ path: join(SHOTS, 'calc-default-button-before.png') });
+  await pg.tap('#load-default-A');
+  await pg.waitForFunction(() => window.__calc.atkArmy()?.name === 'Guns are cringe and I got LORGE MEN');
+  const back = await pg.evaluate(() => ({ name: window.__calc.atkArmy().name, units: window.__calc.atkArmy().units.length }));
+  console.log('after "Default list":', JSON.stringify(back));
+  if (back.units !== 10) fail('"Default list" did not load the default');
+  if (!logs.some(l => l.includes('army A: back to the default list'))) fail('no log line for "Default list"');
+  if (await pg.locator('#load-default-A').count()) fail('the button stays after the default is back');
+  await pg.evaluate(() => window.scrollTo(0, 0));
+  await pg.screenshot({ path: join(SHOTS, 'calc-default-button-after.png') });
   // the user's own list survives a reload (the default only fills an empty slot)
   await pg.evaluate(() => { localStorage.setItem('w40k_calc_v1', JSON.stringify({ texts: { A: 'MY OWN LIST', B: '' } })); });
   await pg.reload();

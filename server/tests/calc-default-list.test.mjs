@@ -20,6 +20,8 @@ test('app.js fills the attacker on a fresh device only (not while viewing a shar
   const app = readFileSync(new URL('../public/calc/app.js', import.meta.url), 'utf8');
   assert.match(app, /freshDevice = localStorage\.getItem\(LS_KEY\) == null;/);
   assert.match(app, /if \(!shareCode && freshDevice && !state\.texts\.A\.trim\(\)\) \{\s*state\.texts\.A = DEFAULT_ATTACKER_LIST;/);
+  assert.match(app, /data-action="load-default" data-side="A"/, 'the "↺ Default list" button on army A');
+  assert.match(app, /case 'load-default': \{[\s\S]{0,400}state\.texts\[side\] = DEFAULT_ATTACKER_LIST;/);
   const sw = readFileSync(new URL('../public/calc/sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("'./default-list.mjs'"));
 });
