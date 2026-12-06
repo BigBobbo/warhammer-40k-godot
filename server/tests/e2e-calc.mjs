@@ -1521,7 +1521,8 @@ try {
     // undo: back to the empty tablet
     await Promise.all([t2.waitForNavigation(), t2.tap('button[data-action="backup-undo"]')]);
     await t2.waitForSelector('#backup-card');   // (it stays on the Game step, where the backup card is)
-    check('tablet: "Undo the last restore" puts back what was there (nothing)', await t2.evaluate(() => !window.__calc.state.armies.A && !window.__calc.state.armies.B && !localStorage.getItem('w40k_calc_before_restore_v1')));
+    // what was there: a fresh tablet, i.e. the default attacker list (default-list.mjs) and no army B
+    check('tablet: "Undo the last restore" puts back what was there (the default list, no army B)', await t2.evaluate(() => window.__calc.state.armies.A?.name === 'Guns are cringe and I got LORGE MEN' && !window.__calc.state.armies.B && !localStorage.getItem('w40k_calc_before_restore_v1')));
     // restore from the file
     await t2.tap('#tab-game');
     await t2.locator('#backup-card > summary').tap();
@@ -3515,6 +3516,8 @@ Aggressor Squad (95 points)
   // --- 1.112: event Start says what is missing / what it set up; the page behind a sheet stays put; cards drawn as cards
   if (sec(71)) {
     const xctx = await browser.newContext({ ...devices['Pixel 7'] });
+    // a device that has used the calc before (a fresh one starts with the default attacker list)
+    await xctx.addInitScript(() => { if (location.pathname.startsWith('/calc') && !localStorage.getItem('w40k_calc_v1')) localStorage.setItem('w40k_calc_v1', '{}'); });
     const xp = await xctx.newPage();
     xp.on('pageerror', e => consoleErrors.push(`1.112: ${e}`));
     xp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`1.112: ${m.text()}`); });
