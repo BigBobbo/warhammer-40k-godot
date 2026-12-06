@@ -69,11 +69,11 @@ export const COACH = {
   legal: 1,           // 1: no move ends within engagement range of their models (09.05, 09.06; 03.04) - beside them or short of them; 0: where the line ends
   apart: 1,           // 1: units of mine do not end their moves on each other (the later one ends beside the earlier); 0: they may
   shortMin: 0.6,      // a unit with no room beside the others stops short on its way only when that is still this share of its move
-  alpha: 0.6,         // next turn's charges: this share of what my units placed to charge next turn would do together is counted now (0: not at all - no staging)
+  alpha: 0,           // next turn's charges: this share of what my units placed to charge next turn would do together is counted now (0: not at all - no staging). Measured (600 games each, arena): 0.6 against 0 won 49.8% head to head, 62.9% / 62.5% against berserk; with nextKill 1, 51.4%; none outside the noise (about 4 points), and the coach is half as slow again - so off until a form of it wins
   stageMin: 0.3,      // ... a charge next turn counts from this chance of getting in (a move and the roll)
   nextKill: 0,        // 1: next turn's charges count only by the chance the target is destroyed (a strike together), not by the wounds removed besides
   drift: 0,           // the share of the target's own Move it is taken to go further off in their turn (0: it stays where it is)
-  groupStart: 1,      // 1: the plan is also searched from "the charges go in together" (focus fire over the charges); 0: not
+  groupStart: 0,      // 1: the plan is also searched from "the charges go in together" (focus fire over the charges); 0: not
 };
 
 const NOROLL = () => 0.99;

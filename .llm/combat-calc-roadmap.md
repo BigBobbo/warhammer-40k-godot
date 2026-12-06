@@ -781,6 +781,25 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
     Lone Operative on the Board's sight card; Fall Back memory in the Coach; Insane Bravery once per battle in the play
     tracker; the Overwatch figure as snap shooting); 19 point values (and 16 Assigned Agent ones) that differ from the
     export; a second review of the readings covered 11 of 38 chunks.
-  - Next idea from the user (not started): staging moves - the Coach should be able to hold units back at a staging
+  - Idea from the user: staging moves - the Coach should be able to hold units back at a staging
     point (behind cover, just out of their charge reach, not always the full move) so that several units charge in
     the same turn, instead of sending them in one at a time.
+- Staging, built and measured (switched off: COACH.alpha 0, groupStart 0). What is there:
+  `nextturn.stageSpots` (places within the Move, short moves and staying put included, from where the unit charges
+  a target next turn, scored against their charges and attacks; plus the best place out of their charge reach);
+  coach options `stg:<target>`; a next-turn term in valueOfState (P.alpha x what the units in reach next turn do
+  together, each on the target where it adds most; a unit that could charge now only earns it when holding for one
+  that cannot yet; targets my plan charges now do not count as charging my waiting unit first); a third starting
+  plan "everybody staged"; `groupStart` (a starting plan where focusPlan shares the chargers out over targets);
+  switches `nextKill` (count only the kill chance) and `drift` (the target moves off). Moves carry `wait` and
+  `ready`, the plan `next`. Tests: tests/calc-stage.test.mjs (on: { alpha: 0.6, groupStart: 1 }).
+  Measured, 600 games each (sw-cus + sw-ork head to head, sw-cus against the yardsticks): alpha 0.6 against 0
+  49.8%; nextKill 51.4% / 52.3%; groupStart alone 51.6%; both 51.1%; against berserk 62.9% (off 62.5%); against
+  rush 97.0% (off 96.3%). None outside the noise (about 4 points); the coach takes about 1.5x as long.
+  Diagnostic (tools/arena/charges.mjs and a trace of staged units): staging did not raise the share of charges
+  made together (31.8% on, 35.8% off, head to head); of 43 waits in 80 plans only 18 charged next turn, 6 with
+  others: the target moved or was destroyed by others, or next turn's plan - made from scratch - preferred an
+  objective (the group does not form again: each turn is planned alone). What to try next: carry the intent from
+  one turn to the next (the units that waited for a target, and the plan valuing their charge together), a
+  two-turn look-ahead for the units in question, and an arena that punishes piecemeal charges as a real
+  opponent does (Overwatch, Heroic Intervention, counter-charges by a focused reply).

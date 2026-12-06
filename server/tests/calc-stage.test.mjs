@@ -20,6 +20,8 @@ const pairOf = (A, Bs, odds) => { const t = {}; for (const a of [...A, ...Bs]) {
 const ctx = (A, Bs, o = {}) => ({ me: 'A', mine: A, theirs: Bs, objs: OBJS, geo: GEO, round: 2, hand: [], theirHand: [], mission: 'Unstoppable Force', theirMission: 'Unstoppable Force', theirTurnsLeft: 4, theirRound: 2, rounds: 5, ...o });
 const of = (plan) => Object.fromEntries(plan.moves.map(m => [m.unit, m]));
 const odds = (a) => (a.key[0] === 'A' ? [0, 6] : [0, 3]);
+// (staging is off by default - COACH.alpha 0 - until the arena shows it wins: switched on here)
+const ON = { alpha: 0.6, groupStart: 1 };
 
 test('stageSpots: a fast unit against a slow one waits in its own charge reach for next turn, and finds a place just out of theirs', () => {
   const me = unit('A:fast', 22, 18, 5, { move: 10 }), foe = unit('B:slow', 22, 44, 5, { move: 5 });
@@ -53,7 +55,7 @@ test('the coach: two units that only together hurt a target badly both wait in r
   const off = C.coachPlan(c, { alpha: 0 });
   assert.ok(off.moves.every(m => m.kind === 'stay' && !m.wait && !m.ready), JSON.stringify(off.moves.map(m => [m.kind, m.label])));
   assert.deepEqual(off.next, []);
-  const on = C.coachPlan(c), m = of(on);
+  const on = C.coachPlan(c, ON), m = of(on);
   for (const k of ['A:1', 'A:2']) {
     assert.equal(m[k].wait, 'B:t', `${k} waits for the target`);
     assert.equal(m[k].ready?.target, 'B:t');
@@ -69,7 +71,7 @@ test('the coach: two units that only together hurt a target badly both wait in r
   assert.ok(on.value > off.value);
   // next turn, from where they wait: both charge it
   const there = A.map(u => ({ ...u, x: m[u.key].x, y: m[u.key].y }));
-  const go = of(C.coachPlan(ctx(there, [T], { pair: pairOf(there, [T], odds), round: 3, theirRound: 3, theirTurnsLeft: 3 })));
+  const go = of(C.coachPlan(ctx(there, [T], { pair: pairOf(there, [T], odds), round: 3, theirRound: 3, theirTurnsLeft: 3 }), ON));
   assert.equal(go['A:1'].kind, 'charge'); assert.equal(go['A:2'].kind, 'charge');
   assert.equal(go['A:1'].target, 'B:t'); assert.equal(go['A:2'].target, 'B:t');
 });
@@ -77,7 +79,7 @@ test('the coach: two units that only together hurt a target badly both wait in r
 test('the coach: a unit of theirs my plan charges this turn does not count as charging my waiting unit first (11.02)', () => {
   const T = unit('B:t', 22, 40, 10, { points: 400, move: 6 });
   const A = [unit('A:near', 22, 29, 5, { oc: 0 }), unit('A:far', 10, 18, 5, { oc: 0, move: 8 })];
-  const m = of(C.coachPlan(ctx(A, [T], { pair: pairOf(A, [T], odds) })));
+  const m = of(C.coachPlan(ctx(A, [T], { pair: pairOf(A, [T], odds) }), ON));
   assert.equal(m['A:near'].kind, 'charge');
   assert.equal(m['A:far'].ready?.target, 'B:t');
   assert.match(m['A:far'].why.join(' '), /out of reach of their charges/);
@@ -86,7 +88,16 @@ test('the coach: a unit of theirs my plan charges this turn does not count as ch
 test('the coach: no staging in the last battle round (there is no next turn of mine)', () => {
   const T = unit('B:t', 22, 44, 10, { points: 400, move: 4 });
   const A = [unit('A:1', 16, 22, 5, { oc: 0, move: 8 }), unit('A:2', 28, 22, 5, { oc: 0, move: 8 })];
-  const plan = C.coachPlan(ctx(A, [T], { pair: pairOf(A, [T], odds), round: 5, theirRound: 5, theirTurnsLeft: 0 }));
+  const plan = C.coachPlan(ctx(A, [T], { pair: pairOf(A, [T], odds), round: 5, theirRound: 5, theirTurnsLeft: 0 }), ON);
+  assert.ok(plan.moves.every(m => !m.wait && !m.ready));
+  assert.deepEqual(plan.next, []);
+});
+
+test('staging is off by default: the coach plans as before (no waiting, no next-turn charges)', () => {
+  const T = unit('B:t', 22, 44, 10, { points: 400, move: 4 });
+  const A = [unit('A:1', 16, 22, 5, { oc: 0, move: 8 }), unit('A:2', 28, 22, 5, { oc: 0, move: 8 })];
+  const plan = C.coachPlan(ctx(A, [T], { pair: pairOf(A, [T], odds) }));
+  assert.equal(C.COACH.alpha, 0);
   assert.ok(plan.moves.every(m => !m.wait && !m.ready));
   assert.deepEqual(plan.next, []);
 });
