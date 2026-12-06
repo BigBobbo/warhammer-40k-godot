@@ -803,3 +803,10 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
   one turn to the next (the units that waited for a target, and the plan valuing their charge together), a
   two-turn look-ahead for the units in question, and an arena that punishes piecemeal charges as a real
   opponent does (Overwatch, Heroic Intervention, counter-charges by a focused reply).
+  Tried next (switches, off): `nextCost` (next turn's charges less the blow back and what reaches the chargers
+  where they end) and `intent` (coachPolicy keeps last turn's `next`; the group is tried charging together as a
+  starting plan). Waits halve (25 in 80 plans, from 43) with a similar share charging next turn. Against today's
+  coach, 600 games each: 51.7% (alpha 0.6 + nextCost + intent), 51.0% (+ nextKill); against berserk 62.5% (off
+  62.5%). Still inside the noise. Every staging form so far, pooled: about 51% - the arena does not reward it.
+  Left: an arena where one-at-a-time charges cost what they do on a table (Overwatch, Heroic Intervention), then
+  measure again.
