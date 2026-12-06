@@ -2,7 +2,8 @@
 // layout, e.g. "A – Aggressive" / "A – Defensive", to load at the start of any game on that layout whoever
 // the opponent is. Only my side's units are kept. Pure module (no DOM): tests/calc-deploylib.test.mjs.
 //
-// An entry: { id, name, layout, faction, zone, saved, units: { key: name }, steps: [{ name, tokens }] }
+// An entry: { id, name, layout, faction, disp, zone, saved, units: { key: name }, steps: [{ name, tokens }] }
+//   - disp: my Force Disposition when it was saved (a layout is a pairing: which side of it I was, for the mission)
 //   - layout: the layout id (one per pairing of Force Dispositions and letter, either order)
 //   - zone: the deployment zone (1 / 2) my side had when it was saved. Loaded with the other zone it is turned
 //     half a turn around the centre of the table: every 11e deployment map and terrain layout is the same
@@ -49,13 +50,13 @@ function mineOf(tokens, me) {
  * A library entry from the path on screen. steps: the resolved steps ([{ name, tokens }], Deploy first);
  * units: my army's units now ([{ key, name }]); withTurns: keep Turn 1+ too (else the Deploy step only).
  */
-export function captureEntry({ id, name, layout, faction = '', zone = 1, me = 'A', units = [], steps = [], withTurns = false, saved = null }) {
+export function captureEntry({ id, name, layout, faction = '', disp = null, zone = 1, me = 'A', units = [], steps = [], withTurns = false, saved = null }) {
   const keep = withTurns ? steps.filter(Boolean) : steps.slice(0, 1);
   const out = keep.map((st, i) => ({ name: st.name ?? (i ? `Turn ${i}` : 'Deploy'), tokens: mineOf(st.tokens, me) }));
   const used = new Set(out.flatMap(st => Object.keys(st.tokens)));
   const names = {};
   for (const u of units) if (used.has(u.key)) names[u.key] = u.name;
-  return { id: id ?? `d${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`, name: String(name ?? 'My plan').slice(0, 40), layout, faction, zone, saved, units: names, steps: out };
+  return { id: id ?? `d${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`, name: String(name ?? 'My plan').slice(0, 40), layout, faction, ...(disp ? { disp } : {}), zone, saved, units: names, steps: out };
 }
 
 /** How many of my units an entry places, and its planned turns after the deployment. */
@@ -113,6 +114,28 @@ export function entrySteps(entry, { me = 'A', units = [], mirror = false, withTu
 export function entriesFor(lib, layout, faction = null) {
   return (lib ?? []).filter(e => e && e.layout === layout && (!faction || !e.faction || e.faction === faction))
     .sort((a, b) => String(b.saved ?? '').localeCompare(String(a.saved ?? '')));
+}
+
+/**
+ * Every layout with saved entries for this army, to find them all (a practice opens any of them):
+ * [{ layout, entries (newest first) }], the layout saved to most recently first.
+ */
+export function libLayouts(lib, faction = null) {
+  const by = new Map();
+  for (const e of lib ?? []) {
+    if (!e?.layout || (faction && e.faction && e.faction !== faction)) continue;
+    if (!by.has(e.layout)) by.set(e.layout, []);
+    by.get(e.layout).push(e);
+  }
+  const newest = (es) => es.reduce((m, e) => (String(e.saved ?? '') > m ? String(e.saved ?? '') : m), '');
+  return [...by.entries()].map(([layout, es]) => ({ layout, entries: entriesFor(es, layout) }))
+    .sort((a, b) => newest(b.entries).localeCompare(newest(a.entries)));
+}
+
+/** The two Force Dispositions of a layout's pairing ("take-and-hold-vs-purge-the-foe" -> ['take-and-hold', 'purge-the-foe']). */
+export function layoutDisps(layout) {
+  const [a, b] = String(layout?.matchup ?? '').split('-vs-');
+  return [a ?? null, b ?? a ?? null];
 }
 
 /** Put an entry in the library: one of the same name on the same layout and army is replaced. -> the library */

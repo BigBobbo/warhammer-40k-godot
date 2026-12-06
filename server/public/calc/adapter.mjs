@@ -335,6 +335,16 @@ export function importArmy(text) {
   };
 }
 
+// ---- Practice deployment: no opponent. The other side of the table is an army with no units, so the Board,
+// its layouts and missions and the saved plans library open with one list only. Its "list" is this line.
+export const PRACTICE_TEXT = '# Practice: no opponent';
+export const isPracticeText = (text) => String(text ?? '').trim() === PRACTICE_TEXT;
+/** The empty stand-in opponent of a practice deployment (no units; its Force Disposition is picked on the Board). */
+export function practiceArmy() {
+  const roster = { name: 'Practice', faction_id: null, units: [] };
+  return { roster, faction: 'No opponent', name: 'Practice', practice: true, defaultAttachments: {}, attachments: {}, units: [], warnings: [] };
+}
+
 /** Re-derive the combat units after the player changes who is attached to whom. */
 export function setAttachments(army, attachments) {
   army.attachments = attachments;

@@ -7,7 +7,7 @@
 // the viewBox. app.js owns the shared state and calls in through initBoard().
 
 import {
-  BOARD, DEPLOYMENTS, OBJECTIVE_RANGE, ENGAGEMENT_RANGE,
+  LAYOUTS, BOARD, DEPLOYMENTS, OBJECTIVE_RANGE, ENGAGEMENT_RANGE,
   footprint, formation, coherentFormation, coherency, COHERENCY, rotateFormation, unitGap, edgeRadius, layoutsFor, missionsFor, dispositionName, DISPOSITIONS, inPoly, layoutLetter,
 } from './board.mjs';
 import { boardUnit, sergeantsOf, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel } from './adapter.mjs';
@@ -29,7 +29,7 @@ import { newRecord, addTurn, finish, review, calibration, uploadBody, KEEP_GAMES
 import { CALC_VERSION } from './version.mjs';
 import { objectiveSides } from './board.mjs';
 import { autoDeploy } from './arena.mjs';
-import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter } from './deploylib.mjs';
+import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps } from './deploylib.mjs';
 
 // fixed map colours (not theme tokens): the board reads the same in light and
 // dark mode and exports to an image unchanged
@@ -333,15 +333,45 @@ function reusePlan() {
 // so in the backup too). Loaded into a plan of its own; from the other deployment zone it is turned round.
 const mySide = () => (ctx.state.armies[ctx.me?.()] ? ctx.me() : 'A');
 const myUnits = () => (ctx.state.armies[mySide()]?.units ?? []).map(u => ({ key: u.key, name: u.name }));
-/** The library card on the Deploy step: save the path on screen, load a saved one. */
+/** Practice deployment (app.js): the side that is the empty stand-in opponent, or null in a real game. */
+const practiceOpp = () => (['A', 'B'].find(X => ctx.state.armies[X]?.practice) ?? null);
+/** A layout's label: "Layout B · Search and Destroy · you play Take and Hold" (my mission from my disposition). */
+function layoutLabel(l, myDisp = null) {
+  const [d1, d2] = layoutDisps(l);
+  const mine = myDisp === d2 ? d2 : myDisp === d1 ? d1 : d1, theirs = mine === d1 ? d2 : d1;
+  const ms = missionsFor(mine, theirs);
+  return { letter: layoutLetter(l.variant), dep: DEPLOYMENTS[l.deployment]?.name ?? '', vs: `${dispositionName(mine)} v ${dispositionName(theirs)}`, mission: ms.A ?? '' };
+}
+/** Saved deployments on the other layouts (this army): find them, and in a practice open that layout. */
+function libAllHtml(l, army) {
+  const b = boardState(), esc = ctx.esc, groups = libLayouts(b.lib, army.faction).filter(g => g.layout !== l.id);
+  if (!groups.length) return '';
+  const can = !!practiceOpp() && !setupLocked();
+  const rows = groups.map((g) => {
+    const lay = LAYOUTS.find(x => x.id === g.layout);
+    if (!lay) return '';
+    const lb = layoutLabel(lay, g.entries[0]?.disp ?? dispOf(mySide()));
+    return `<div class="lib-other" data-layout="${esc(g.layout)}" style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line, #ddd)">
+      <div class="row" style="gap:6px;align-items:center"><div class="grow small"><b>Layout ${esc(lb.letter)}</b> · ${esc(lb.dep)} <span class="tiny muted">· ${esc(lb.vs)}${lb.mission ? ` · you play ${esc(lb.mission)}` : ''}</span>
+        <div class="tiny">${g.entries.map(e => esc(e.name)).join(' · ')}</div></div>
+      ${can ? `<button class="chip" data-action="board-lib-goto" data-layout="${esc(g.layout)}" data-disp="${esc(g.entries[0]?.disp ?? '')}" title="Open this layout and mission to practise these deployments">🎯 Practise there</button>` : ''}</div></div>`;
+  }).join('');
+  const n = groups.reduce((k, g) => k + g.entries.length, 0);
+  return `<details class="more" id="board-lib-all" data-n="${n}" style="margin-top:8px"><summary class="small">🗂 Saved on other layouts: ${n} deployment${n === 1 ? '' : 's'} on ${groups.length} layout${groups.length === 1 ? '' : 's'}</summary>
+    ${can ? '' : `<div class="tiny muted" style="margin-top:4px">${practiceOpp() ? 'The set-up is locked while a game is on the tracker.' : 'They load in a game on that layout. With no opponent (Armies › 🎯 Practise) you can open any of them.'}</div>`}${rows}</details>`;
+}
+/** The library card on the Deploy step: save the path on screen, load a saved one. On the live table: save it. */
 function libHtml() {
   const b = boardState(), p = plan(), l = currentLayout(), esc = ctx.esc;
   const me = mySide(), army = ctx.state.armies[me];
-  if (!l || !p || p.live || p.drill || curIndex() !== 0 || !army) return '';
+  if (!l || !p || p.drill || !army || army.practice) return '';
+  if (p.live) return libLiveHtml(l, me);
+  if (curIndex() !== 0) return '';
   const list = entriesFor(b.lib, l.id, army.faction);
   const steps = curSteps(), turns = steps.length - 1;
   const mine = Object.keys(steps[0]?.tokens ?? {}).filter(tk => tk.startsWith(`${me}:`)).length;
   const zone = zoneOf(me), letter = layoutLetter(l.variant), depName = DEPLOYMENTS[l.deployment]?.name ?? '';
+  const practice = practiceOpp();
   const rows = list.map((e) => {
     const inf = entryInfo(e), mirror = (e.zone ?? 1) !== zone;
     return `<div class="lib-row" data-lib="${esc(e.id)}" data-turns="${inf.turns}" data-mirror="${mirror ? 1 : 0}" style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line, #ddd)">
@@ -354,29 +384,43 @@ function libHtml() {
       <button class="icon-btn" data-action="board-lib-delete" data-id="${esc(e.id)}" aria-label="Delete the saved plan ${esc(e.name)}">✕</button></div></div>`;
   }).join('');
   const note = b.libNote && b.libNote.layout === l.id ? `<div class="tiny" id="board-lib-note" style="margin-top:6px">${esc(b.libNote.text)}</div>` : '';
-  return `<div class="card" id="board-lib" data-n="${list.length}" style="margin-top:8px">
+  const pBox = practice ? `<div class="warnbox" id="board-practice" style="margin:0 0 8px">🎯 <b>Practice: no opponent.</b> Pick the opponent's Force Disposition and the layout below, place your units, then save the deployment: it loads in any real game on this layout (and one saved in a game loads here).</div>` : '';
+  return `<div class="card" id="board-lib" data-n="${list.length}" data-practice="${practice ? 1 : 0}" style="margin-top:8px">${pBox}
     <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="small grow">📚 <b>My saved plans</b> · Layout ${esc(letter)} · ${esc(depName)}</span>
       <button class="chip" data-action="board-lib-save" id="board-lib-save" ${mine ? '' : 'disabled'} title="Keep where your units are now, by name, for any game on this layout">💾 Save deployment</button>
       ${turns ? `<button class="chip" data-action="board-lib-save" data-turns="1" id="board-lib-save-turns" ${mine ? '' : 'disabled'} title="Keep the deployment and the ${turns} turn${turns === 1 ? '' : 's'} planned after it">💾 Save with ${turns} turn${turns === 1 ? '' : 's'}</button>` : ''}</div>
     ${list.length ? rows : `<div class="tiny muted" style="margin-top:4px">${mine ? 'Nothing saved for this layout yet: save this deployment to load it in any game on it.' : 'Place your units, then save the deployment by name (e.g. Aggressive) to load it in any game on this layout.'} Saved from one zone, it loads turned round in the other.</div>`}
-    ${note}</div>`;
+    ${note}${libAllHtml(l, army)}</div>`;
+}
+/** On the live table (a game under way): keep where my units are on the step on screen as a saved deployment. */
+function libLiveHtml(l, me) {
+  const b = boardState(), esc = ctx.esc, army = ctx.state.armies[me];
+  const st = curSteps()[curIndex()], mine = Object.keys(st?.tokens ?? {}).filter(tk => tk.startsWith(`${me}:`)).length;
+  const n = entriesFor(b.lib, l.id, army.faction).length, onDeploy = curIndex() === 0;
+  const note = b.libNote && b.libNote.layout === l.id ? `<div class="tiny" id="board-lib-note" style="margin-top:6px">${esc(b.libNote.text)}</div>` : '';
+  return `<div class="card" id="board-lib" data-live="1" data-n="${n}" style="margin-top:8px">
+    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="small grow">📚 <b>My saved plans</b> · Layout ${esc(layoutLetter(l.variant))}${n ? ` · ${n} saved` : ''}</span>
+      <button class="chip" data-action="board-lib-save" data-live="1" id="board-lib-save-live" ${mine ? '' : 'disabled'} title="Keep where your units are on ${esc(st?.name ?? 'this step')} as a deployment for this layout: load it in any game on it, or practise it with no opponent">💾 Save ${onDeploy ? 'this deployment' : `${esc(st?.name ?? 'this step')} as a deployment`}</button></div>
+    <div class="tiny muted" style="margin-top:4px">${onDeploy ? 'The deployment as it went on the table.' : 'Your units where they are on this step. For the deployment itself, go to the Deploy step first.'}</div>${note}</div>`;
 }
 /** Save the path on screen in the library (the Deploy step, or with the turns after it). */
-function libSave(withTurns) {
+function libSave(withTurns, live = false) {
   const b = boardState(), l = currentLayout(), p = plan(), me = mySide(), army = ctx.state.armies[me];
   if (!l || !p || !army) return false;
   const letter = layoutLetter(l.variant);
-  const base = p.name && !['Main', 'Live table'].includes(p.name) ? p.name : withTurns ? 'Game plan' : 'Deployment';
+  const base = live ? 'As played' : p.name && !['Main', 'Live table'].includes(p.name) ? p.name : withTurns ? 'Game plan' : 'Deployment';
+  // the live table: the step on screen is the deployment (the game's own turns are not a plan)
+  const steps = live ? [{ ...curSteps()[curIndex()], name: 'Deploy' }] : curSteps();
   const name = String(globalThis.prompt?.('Name this saved plan', `${letter} – ${base}`) ?? '').trim();
   if (!name) return false;
   const same = entriesFor(b.lib, l.id, army.faction).find(e => e.name === name.slice(0, 40));
   if (same && !(globalThis.confirm?.(`Replace the saved plan "${same.name}"?`) ?? true)) return false;
-  const e = captureEntry({ id: same?.id, name, layout: l.id, faction: army.faction, zone: zoneOf(me), me, units: myUnits(), steps: curSteps(), withTurns, saved: new Date().toISOString() });
+  const e = captureEntry({ id: same?.id, name, layout: l.id, faction: army.faction, disp: dispOf(me), zone: zoneOf(me), me, units: myUnits(), steps, withTurns: withTurns && !live, saved: new Date().toISOString() });
   const inf = entryInfo(e);
   if (!inf.units) return false;
   b.lib = putEntry(b.lib, e);
   b.libNote = { layout: l.id, text: `Saved “${e.name}”: ${inf.units} unit${inf.units === 1 ? '' : 's'}${inf.turns ? ` and ${inf.turns} planned turn${inf.turns === 1 ? '' : 's'}` : ''}${same ? ' (replaced the old one)' : ''}.` };
-  console.log(`[board] library: saved "${e.name}" for ${l.id} (zone ${e.zone}, ${inf.units} units, ${inf.turns} turns${same ? ', replaced' : ''}); ${b.lib.length} saved in all`);
+  console.log(`[board] library: saved "${e.name}" for ${l.id} (zone ${e.zone}, ${inf.units} units, ${inf.turns} turns${same ? ', replaced' : ''}${live ? `, from the live table at ${curSteps()[curIndex()]?.name}` : ''}${practiceOpp() ? ', practice' : ''}); ${b.lib.length} saved in all`);
   persistBoard();
   return true;
 }
@@ -3379,7 +3423,7 @@ export function boardView() {
       <button class="btn ghost" data-action="board-share">⇪ Share image</button>
       <button class="btn ghost" data-action="share-link" data-from="board" id="share-board">🔗 Share link</button></div>
       ${ctx.shareLinkHtml?.('board') ?? ''}</section>`}
-    ${onDeploy && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
+    ${(onDeploy || plan()?.live) && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
     ${!onDeploy ? '' : `<section class="section"><div class="card" id="board-setup">
       ${locked ? `<div class="lockbox" id="board-setup-lock"><span class="grow">🔒 Mission set-up locked: a game is on the tracker (round ${ctx.gameRound?.() ?? '?'}). Changing it now changes both primaries and the map under that game.</span>
         <button class="btn ghost" data-action="board-setup-unlock" id="board-setup-unlock">Change anyway</button></div>` : ''}
@@ -3447,7 +3491,7 @@ function triView() {
     <div class="tri-t">
       <div id="board-next-host">${nextTurnHtml()}</div>
       <div id="board-warnings-host">${stepWarningsHtml()}</div>
-      ${onDeploy && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
+      ${(onDeploy || plan()?.live) && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
       <section class="section">${triBelowMap(onDeploy)}${ctx.state.view === 'table' ? '' : planToolsHtml()}</section>
     </div>
     <aside class="tri-r tri-army" id="board-army-${opp}" data-side="${opp}" style="--side-ink:${sideInk(opp)}"><div id="board-army-${opp}-in">${armyColInner(opp)}</div></aside>
@@ -4649,8 +4693,25 @@ export function boardAction(action, el) {
       return 'render';
     case 'board-lib-save':
       b.libNote = null;
-      libSave(el.dataset.turns === '1');
+      libSave(el.dataset.turns === '1', el.dataset.live === '1');
       return 'render';
+    case 'board-lib-goto': {
+      // practice: open the layout (and mission) a saved deployment is for - my disposition as it was saved, the
+      // opponent's the other one of that pairing
+      const lay = LAYOUTS.find(x => x.id === el.dataset.layout), opp = practiceOpp();
+      if (!lay || !opp || setupLocked()) return null;
+      const me = otherSide(opp), [d1, d2] = layoutDisps(lay);
+      const want = [d1, d2].includes(el.dataset.disp) ? el.dataset.disp : [d1, d2].includes(dispOf(me)) ? dispOf(me) : d1;
+      const theirs = want === d1 ? d2 : d1;
+      if (dispOf(me) !== want) b.settings[`disp${me}`] = want;
+      b.settings[`disp${opp}`] = theirs;
+      b.settings.variant = lay.variant;
+      b.sel = b.sel2 = null;
+      b.libNote = null;
+      console.log(`[board] practice: opened layout ${lay.id} (${me} ${want} v ${theirs}, Layout ${layoutLetter(lay.variant)})`);
+      persistBoard();
+      return 'render';
+    }
     case 'board-lib-load':
       libLoad(el.dataset.id, el.dataset.turns === '1');
       return 'render';

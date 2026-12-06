@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.181.0",
+      "date": "2026-12-06",
+      "summary": "Combat Calc: practise deployments with no opponent, and take saved deployments both ways between practice and real games",
+      "changes": [
+        "Armies: with only your list loaded, \"🎯 No opponent: practise deploying …\" opens the Board with your army alone. Pick the opponent's Force Disposition and Layout A/B/C to practise any layout and mission, then save the deployment by name.",
+        "A deployment saved in practice is offered in any real game on that layout, whoever the opponent is; one saved in a game is offered in practice.",
+        "Deploy: \"🗂 Saved on other layouts\" lists every saved deployment for your army by layout, deployment map and mission; in practice \"🎯 Practise there\" opens that layout.",
+        "Play › Table: \"💾 Save this deployment\" keeps where your units are on the live table as a saved deployment for that layout.",
+        "A practice is never kept as a saved game; End practice (Armies) clears it and keeps your saved deployments."
+      ]
+    },
+    {
       "version": "1.180.0",
       "date": "2026-12-05",
       "summary": "Combat Calc: abilities, stat lines, weapons and stratagems as printed today, read rule by rule against the 11th-edition core rules",
