@@ -827,3 +827,10 @@ Source: the user's War Room reference (a write-up of 11e tactics videos; Tactics
 - Not done yet (candidates): Into the Fray (2 CP, any enemy within 6", roll capped at 6) and keeping 6.1" from
   enemy melee; leash / springboard charges; jackpot charges (a near-sure short charge plus long ones, now free with
   roll-first) in the Coach's own charge odds; fight-on-death; tagging a second unit with the consolidation.
+- Measured on the 11e arena (600 games each, sw-cus + sw-ork head to head): staging (alpha 0.6 + groupStart) vs
+  today's coach 51.2% ±4.0; overrun 1 vs 0 49.7%; overrun + staging 52.0%. All inside the noise: switches stay off.
+  Coach vs berserk fell from 62.5% to 56.3% ±4.0: the new rules reward charging. Diagnostic (charges.mjs, 60 games):
+  berserk makes 59 overrun fights (19 destroy the unit) to the coach's 30-36 (5-10), and 82 consolidations into a
+  unit to its 55-70. Counting the overrun did not make the coach put two units into one target more often - it is a
+  bonus it meets, not a plan it makes. Next: a starting plan "two into one, the second overruns" (as groupStart),
+  and the Coach's charge odds with roll-first fallbacks (a near-sure short charge beside a long one).
