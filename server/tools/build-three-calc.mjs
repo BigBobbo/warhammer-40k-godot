@@ -3,7 +3,8 @@
 // and loads no CDN. Three.js is MIT licensed (public/js/vendor/three-LICENSE.txt).
 //
 // Run (needs network for npx): cd server && node tools/build-three-calc.mjs
-// The exports are the names view3d.mjs and arview.mjs import from it: add one there, then run this again.
+// The exports are the names view3d.mjs, arview.mjs and terrain/arguide.mjs import from it: add one there, then run this
+// again.
 import { execFileSync } from 'child_process';
 import { mkdtempSync, writeFileSync, copyFileSync, statSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -15,8 +16,8 @@ const ESBUILD_VERSION = '0.25.10';
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'public', 'js', 'vendor', 'three-calc.mjs');
 
-// the names view3d.mjs imports
-const names = [...new Set(['view3d.mjs', 'arview.mjs'].flatMap(f => (readFileSync(join(here, '..', 'public', 'calc', f), 'utf8').match(/import \{([^}]+)\} from '\/js\/vendor\/three-calc\.mjs'/)?.[1] ?? '')
+// the names view3d.mjs, arview.mjs and the Terrain Setup's live AR guide (terrain/arguide.mjs) import
+const names = [...new Set(['calc/view3d.mjs', 'calc/arview.mjs', 'terrain/arguide.mjs'].flatMap(f => (readFileSync(join(here, '..', 'public', f), 'utf8').match(/import \{([^}]+)\} from '\/js\/vendor\/three-calc\.mjs'/)?.[1] ?? '')
   .split(',').map(s => s.trim()).filter(Boolean)))];
 const core = names.filter(n => n !== 'OrbitControls');
 

@@ -77,3 +77,8 @@ bench_data/**
 
 # Combat calc e2e screenshots (server/tests/e2e-calc.mjs)
 server/tests/screenshots/
+
+# Python bytecode (scripts/40kdc audit helpers)
+__pycache__/
+# Regenerable audit output (python -I scripts/40kdc/audit-layouts-vs-pdf.py <pdf> --json ...), ~1 MB
+scripts/40kdc/layout-pdf-audit.json

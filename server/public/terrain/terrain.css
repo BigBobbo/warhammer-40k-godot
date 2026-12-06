@@ -1,0 +1,591 @@
+/* Terrain Setup (/terrain/): where every terrain piece goes for an 11th edition matchup.
+   A sibling of the Combat Calc: the same design tokens (calc.css :root, dark default + light). Calm, precise,
+   instrument-like: system font, 4/8 px spacing, 12 px cards, 44 px tap targets, tabular numbers for every
+   measurement. Phone first. The map is drawn upright, as the layout's page in the Event Companion (portrait, 44" x
+   60"): on a landscape screen (a tablet, a desktop, a phone held sideways) the set-up has it beside the checklist, as
+   tall as the screen; on a portrait one (a phone, a tablet held upright) above it. The map's colours are theme
+   variables too (--map-*), so it reads on both themes and prints light. */
+:root {
+  color-scheme: dark;
+  --bg: #121211;
+  --surface-1: #1a1a19;
+  --surface-2: #242422;
+  --surface-3: #2e2e2b;
+  --line: #383835;
+  --text-primary: #f0efec;
+  --text-secondary: #c3c2b7;
+  --text-muted: #9a9991;
+  --accent: #3987e5;
+  --accent-fill: #2470cc;
+  --accent-ink: #ffffff;
+  --accent-text: #4a95ee; /* accent-coloured text: 5:1 or more on the page and on the pressed tint */
+  --series-1: #3987e5;
+  --series-1-wash: rgba(57, 135, 229, 0.16);
+  --warn: #fab219;
+  --warn-ink: #fab219;
+  --critical: #d03b3b;
+  --radius: 12px;
+  --tap: 44px;
+  /* this app */
+  --done: #2e9e5b;
+  --done-fill: #1f7a45; /* under white text (5.3:1) */
+  --done-ink: #ffffff;
+  --done-wash: rgba(46, 158, 91, 0.14);
+  --tb-h: 60px;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  /* the map */
+  --map-mat: #1e1e1c;
+  --map-border: #8f8e86;
+  --map-grid: rgba(240, 239, 236, 0.05);
+  --map-grid12: rgba(240, 239, 236, 0.11);
+  --map-centre: rgba(240, 239, 236, 0.26);
+  --map-area: #3a3a35;
+  --map-area-line: #8d8c83;
+  --map-area-exposed: #2c2c29;
+  --map-dense: #eeede7;
+  --map-light: #a29f94;
+  --map-z1: #2bb3a3;
+  --map-z2: #e47b3f;
+  --map-zone-a: 0.15;
+  --map-obj: #e3b23c;
+  --map-obj-line: #e3b23c;
+  --map-obj-ink: #141413;
+  --map-tape: #b5b4aa;
+  --map-pill: #141413;
+  --map-pill-ink: #f0efec;
+  --map-badge: #f0efec;
+  --map-badge-ink: #141413;
+  --map-sel: #4a95ee;
+  --map-sel-fill: #2470cc; /* under white text: the selected piece's labels, badge and points (4.9:1) */
+  --map-sel-wash: rgba(57, 135, 229, 0.36);
+  --map-sel-ink: #ffffff;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f4f3f0;
+    --surface-1: #fcfcfb;
+    --surface-2: #f0efec;
+    --surface-3: #e6e5e1;
+    --line: #dddcd7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #66655f;
+    --accent: #2a78d6;
+    --accent-text: #1d5fae;
+    --series-1: #2a78d6;
+    --series-1-wash: rgba(42, 120, 214, 0.12);
+    --warn-ink: #8a5a00;
+    --done: #23824a;
+    --done-fill: #23824a;
+    --done-wash: rgba(35, 130, 74, 0.10);
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+    --map-mat: #fbfaf7;
+    --map-border: #5e5c55;
+    --map-grid: rgba(20, 20, 18, 0.05);
+    --map-grid12: rgba(20, 20, 18, 0.11);
+    --map-centre: rgba(20, 20, 18, 0.28);
+    --map-area: #d8d4c8;
+    --map-area-line: #8a8679;
+    --map-area-exposed: #ebe8df;
+    --map-dense: #25241f;
+    --map-light: #77736a;
+    --map-z1: #0f8f82;
+    --map-z2: #cf6027;
+    --map-zone-a: 0.13;
+    --map-obj: #c48f0a;
+    --map-obj-line: #8a6400;
+    --map-obj-ink: #ffffff;
+    --map-tape: #5a5952;
+    --map-pill: #ffffff;
+    --map-pill-ink: #1d1d1b;
+    --map-badge: #22221f;
+    --map-badge-ink: #ffffff;
+    --map-sel: #2a78d6;
+    --map-sel-fill: #1f67c0;
+    --map-sel-wash: rgba(42, 120, 214, 0.26);
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text-primary);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  min-height: 100dvh;
+  display: flex; flex-direction: column;
+}
+#app { flex: 1; display: flex; flex-direction: column; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+.nw { white-space: nowrap; }
+.num, .tnum { font-variant-numeric: tabular-nums; }
+.muted { color: var(--text-muted); }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ico { width: 20px; height: 20px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.wrap { width: 100%; max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+
+/* ---- header: the app mark and the steps (Matchup › Layout › Set up), which double as navigation back */
+.top { border-bottom: 1px solid var(--line); background: var(--bg); padding-top: env(safe-area-inset-top); }
+.top-in { display: flex; align-items: center; gap: 12px; min-height: 52px; max-width: 1400px; margin: 0 auto; padding: 0 16px; }
+/* (the set-up's map is as tall as the screen, so on a large screen its width is spent on the card and the checklist:
+   the set-up, its header, toolbar and footer, up to 1760 px wide) */
+body.on-setup .top-in, body.on-setup .toolbar-in, body.on-setup .setup-grid, body.on-setup .foot-in { max-width: 1760px; }
+.brand { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--text-primary); text-decoration: none; font-weight: 700; font-size: 16px; letter-spacing: .01em; white-space: nowrap; min-height: var(--tap); min-width: var(--tap); border-radius: 8px; }
+.brand-mark { width: 28px; height: 28px; flex: none; }
+.steps { margin-left: auto; display: flex; align-items: center; gap: 2px; min-width: 0; }
+.step { min-height: var(--tap); padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); font-size: 14px; white-space: nowrap; }
+@media (hover: hover) { .step:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-2); } }
+.step[aria-current="step"] { color: var(--text-primary); font-weight: 650; box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
+.step:disabled { color: var(--text-muted); opacity: .55; cursor: default; }
+.step-sep { color: var(--text-muted); font-size: 13px; }
+@media (max-width: 420px) {
+  .brand-name { display: none; }
+  .step { padding: 0 8px; }
+}
+
+/* ---- generic */
+main.screen { flex: 1; width: 100%; }
+.screen-head { padding: 24px 0 8px; }
+.screen-head h1 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -.01em; }
+.lede { margin: 8px 0 0; color: var(--text-secondary); max-width: 60ch; }
+.card { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: var(--tap); padding: 0 16px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text-primary); font-weight: 550; text-decoration: none;
+}
+.btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-ink); font-weight: 650; }
+@media (hover: hover) {
+  .btn:hover { background: var(--surface-3); }
+  .btn.primary:hover { background: var(--accent-fill); filter: brightness(1.08); }
+}
+.btn.ghost { background: transparent; }
+.btn.block { width: 100%; }
+.btn.small { min-height: var(--tap); padding: 0 12px; font-size: 14px; }
+.link-btn { border: 0; background: none; padding: 0 4px; min-height: var(--tap); color: var(--accent-text); font-weight: 600; }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--tap); height: var(--tap); border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text-primary); padding: 0;
+}
+@media (hover: hover) { .icon-btn:hover:not(:disabled) { background: var(--surface-3); } }
+.icon-btn:disabled { opacity: .4; cursor: default; }
+h2.label {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted);
+  margin: 0 0 10px; font-weight: 650;
+}
+
+/* ---- step 1: the Force Dispositions */
+.pick-grid { display: grid; gap: 24px; padding: 16px 0 24px; }
+@media (min-width: 720px) { .pick-grid { grid-template-columns: 1fr 1fr; gap: 32px; } }
+.opts { display: grid; gap: 8px; }
+.opt {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px;
+  text-align: left; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface-1);
+  transition: border-color .12s, background .12s;
+}
+@media (hover: hover) { .opt:hover { border-color: var(--text-muted); } }
+.opt .radio { width: 20px; height: 20px; flex: none; border-radius: 50%; border: 2px solid var(--text-muted); display: grid; place-items: center; }
+.opt[aria-pressed="true"] { border-color: var(--accent); background: var(--series-1-wash); box-shadow: inset 0 0 0 1px var(--accent); }
+.opt[aria-pressed="true"] .radio { border-color: var(--accent); }
+.opt[aria-pressed="true"] .radio::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.opt-text { display: flex; flex-direction: column; min-width: 0; }
+.opt-name { font-weight: 650; font-size: 16px; }
+.opt-sub { font-size: 13px; color: var(--text-secondary); }
+.opt-sub .k { color: var(--text-muted); }
+.pair-go { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; margin-bottom: 24px; }
+.pair-go p { margin: 0; color: var(--text-secondary); }
+
+/* ---- step 2: the layouts of the pairing */
+.pairing { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 14px 16px; margin-top: 20px; }
+.pairing .side { min-width: 0; }
+.pairing .side.right { text-align: right; }
+.pairing .who { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); font-weight: 650; }
+.pairing .disp { font-weight: 700; font-size: 16px; }
+.pairing .mission { font-size: 13px; color: var(--text-secondary); }
+.pairing .vs { color: var(--text-muted); font-size: 13px; font-weight: 600; }
+.pairing-change { grid-column: 1 / -1; justify-self: start; margin-top: -6px; }
+.lcards { display: grid; gap: 12px; padding: 8px 0 32px; }
+/* a phone: a layout to a row, its mini-map (upright, like the set-up's map) beside its name */
+.lcard {
+  display: grid; grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: auto 1fr auto;
+  grid-template-areas: "map head" "map ." "map foot"; column-gap: 14px; row-gap: 6px; width: 100%; padding: 12px; text-align: left;
+  border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface-1); color: inherit;
+  transition: border-color .12s, transform .12s;
+}
+@media (hover: hover) { .lcard:hover { border-color: var(--text-muted); } }
+.lcard.current { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.lcard-head { grid-area: head; display: flex; flex-direction: column; gap: 2px; }
+.lcard-title { font-size: 18px; font-weight: 700; }
+.lcard-dep { font-size: 13px; color: var(--text-secondary); }
+.lcard .mini-map { grid-area: map; display: flex; justify-content: center; align-items: flex-start; }
+.lcard .mini-map svg { display: block; width: auto; max-width: 100%; height: auto; border-radius: 8px; }
+.lcard-foot { grid-area: foot; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 13px; color: var(--text-muted); }
+.lcard-foot .go { color: var(--accent-text); font-weight: 650; }
+/* wider: the three side by side, each mini-map under the layout's name (no taller than half the screen: app.mjs) */
+@media (min-width: 760px), (orientation: landscape) and (min-width: 560px) {
+  .lcards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .lcard { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+  /* (the deployment's name under the layout's: every card's head the same height, so the three maps line up) */
+  .lcard-head { gap: 0; }
+  .lcard .mini-map { flex: 1; }
+}
+
+/* ---- step 3: set up */
+.setup { display: flex; flex-direction: column; flex: 1; }
+.toolbar {
+  position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.toolbar-in { display: flex; align-items: stretch; gap: 2px; max-width: 1400px; margin: 0 auto; padding: 4px 8px; overflow-x: auto; scrollbar-width: none; min-height: var(--tb-h); }
+.toolbar-in::-webkit-scrollbar { display: none; }
+.tb {
+  position: relative; flex: 1 1 auto; min-width: 48px; min-height: 52px; padding: 4px 4px 3px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--text-secondary);
+  font-size: 11px; font-weight: 600; letter-spacing: .01em; white-space: nowrap;
+}
+@media (hover: hover) { .tb:hover { background: var(--surface-2); color: var(--text-primary); } }
+.tb[aria-pressed="true"] { color: var(--accent-text); background: var(--series-1-wash); }
+/* (the way back to the layouts: only on a phone held sideways, whose header is hidden for the map) */
+.tb-back { display: none; }
+.tb-sep { width: 1px; background: var(--line); margin: 8px 2px; flex: none; }
+@media (max-width: 380px) { .tb .long { display: none; } }
+.tb-units select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.tb-units:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.unit-ico { height: 20px; min-width: 24px; padding: 0 3px; display: grid; place-items: center; border: 1.5px solid currentColor; border-radius: 5px; font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+@media (min-width: 760px) {
+  :root { --tb-h: 52px; }
+  .toolbar-in { gap: 6px; padding: 6px 16px; align-items: center; }
+  .tb { flex: 0 0 auto; flex-direction: row; gap: 8px; min-height: 40px; padding: 0 12px; font-size: 14px; border: 1px solid transparent; }
+  .tb[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .tb[aria-pressed="false"] { border-color: var(--line); }
+  .tb-sep { margin: 6px 4px; align-self: stretch; }
+  .tb-push { margin-left: auto; }
+}
+/* a touch screen: the toolbar's buttons a full tap target at any width */
+@media (pointer: coarse) { .tb { min-height: var(--tap); } }
+
+.setup-grid { display: grid; gap: 16px; width: 100%; max-width: 1400px; margin: 0 auto; padding: 12px 12px 32px; }
+.map-col { min-width: 0; scroll-margin-top: calc(var(--tb-h) + 4px); }
+.ctx { margin: 0 0 8px; font-size: 15px; font-weight: 650; line-height: 1.3; }
+.ctx .sub { display: block; font-size: 13px; font-weight: 400; color: var(--text-secondary); }
+.ctx .dot { color: var(--text-muted); padding: 0 2px; }
+@media (max-width: 759px) { .ctx .missions { display: none; } }
+.map-frame { position: relative; display: flex; justify-content: center; }
+.map-frame svg { display: block; max-width: 100%; height: auto; }
+/* the map's key, under the selected piece's card (app.mjs, drawLegend): which way round the table is, what the map
+   leaves off, the legend, the layout's note */
+.orient { margin: 6px 2px 0; font-size: 13px; color: var(--text-secondary); display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; }
+.orient .howto-btn { min-height: 32px; padding: 0 2px; font-size: 13px; text-decoration: underline; text-underline-offset: 2px; }
+@media (pointer: coarse) { .orient .howto-btn { min-height: var(--tap); } }
+.map-cap { margin: 4px 2px 0; font-size: 12.5px; color: var(--text-muted); }
+.map-notes .orient { margin-top: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 2px 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--text-secondary); }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { width: 18px; height: 14px; flex: none; }
+.howto { margin-top: 12px; font-size: 13.5px; color: var(--text-secondary); }
+.howto summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; gap: 6px; color: var(--text-primary); font-weight: 600; list-style: none; }
+.howto summary::-webkit-details-marker { display: none; }
+.howto summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); transform: rotate(-45deg); transition: transform .15s; margin: 0 4px 0 2px; }
+.howto[open] summary::before { transform: rotate(45deg); }
+.howto p { margin: 4px 0 8px; max-width: 70ch; }
+.note { margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); background: color-mix(in srgb, var(--warn) 7%, transparent); font-size: 13.5px; color: var(--text-secondary); }
+.note b { color: var(--warn-ink); }
+.note ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* the panel: the selected piece, then the checklist */
+.panel { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.sel-card { padding: 12px; }
+.sel-head { display: flex; align-items: center; gap: 12px; }
+.sel-title { flex: 1; min-width: 0; }
+.sel-title h2 { margin: 0; font-size: 17px; line-height: 1.25; }
+.sel-title .sub { font-size: 13px; color: var(--text-secondary); }
+.sel-nav { display: flex; gap: 6px; }
+.closeup { margin: 10px 0 0; border-radius: 8px; overflow: hidden; background: var(--surface-2); display: flex; justify-content: center; }
+.closeup svg { display: block; max-width: 100%; height: auto; }
+.sel-meas { margin: 10px 0 0; display: grid; gap: 4px; }
+.meas-line { display: flex; align-items: center; gap: 8px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.meas-line b { font-size: 17px; font-weight: 700; }
+.meas-line .from { color: var(--text-secondary); }
+.meas-line .sep { color: var(--text-muted); }
+.sel-more { margin-top: 6px; font-size: 13.5px; color: var(--text-secondary); }
+.sel-more summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; gap: 6px; color: var(--text-primary); font-weight: 600; font-size: 13.5px; list-style: none; }
+@media (pointer: coarse) { .sel-more summary { min-height: var(--tap); } }
+.sel-more summary::-webkit-details-marker { display: none; }
+.sel-more summary::before { content: ""; width: 6px; height: 6px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); transform: rotate(-45deg); transition: transform .15s; margin: 0 4px 0 2px; }
+.sel-more[open] summary::before { transform: rotate(45deg); }
+.sel-hint { margin: 2px 0 0; }
+.sel-note { margin: 6px 0 0; }
+.sel-obj { margin: 6px 0 0; display: flex; gap: 6px; align-items: flex-start; }
+.sel-obj svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--map-obj-line); }
+.sel-feats { margin: 6px 0 0; display: flex; gap: 8px; align-items: baseline; }
+.sel-feats .k { color: var(--text-muted); flex: none; }
+.sel-feats ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
+.sel-feats li { display: flex; flex-wrap: wrap; column-gap: 8px; }
+.feat-name { color: var(--text-primary); }
+.feat-cat { color: var(--text-secondary); }
+.sel-foot { display: flex; gap: 8px; margin-top: 12px; }
+.sel-foot .btn { flex: 1; }
+.placed-btn[aria-pressed="true"] { background: var(--done-fill); border-color: var(--done-fill); color: var(--done-ink); }
+.placed-btn .ico { width: 18px; height: 18px; }
+
+.badge {
+  display: inline-grid; place-items: center; flex: none; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 999px;
+  background: var(--map-badge); color: var(--map-badge-ink); font-weight: 700; font-size: 13.5px; font-variant-numeric: tabular-nums;
+}
+.badge.big { min-width: 36px; height: 36px; font-size: 16px; }
+.badge.sel { background: var(--map-sel-fill); color: var(--map-sel-ink); }
+.badge.done { background: var(--done-fill); color: var(--done-ink); }
+.badge.obj { background: var(--map-obj); color: var(--map-obj-ink); }
+.badge.obj svg { width: 16px; height: 16px; }
+.pin {
+  display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--map-sel-fill); color: var(--map-sel-ink); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.pin.plain { background: var(--surface-3); color: var(--text-secondary); }
+
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px 0; }
+.panel-head h2, .group-h { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); font-weight: 650; }
+.group-h { margin-top: 8px; padding: 0 2px; }
+.group-h .count { color: var(--text-muted); font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.progress { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--text-secondary); }
+.progress b { color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* (the two counts one above the other, right-aligned beside the bar: never a count wrapping on its own) */
+.progress-txt { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; text-align: right; }
+.progress-obj { font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.done-banner { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--done) 45%, var(--line)); background: var(--done-wash); font-size: 13.5px; color: var(--text-primary); }
+.done-banner[hidden] { display: none; }
+.done-banner .ico { width: 18px; height: 18px; color: var(--done); margin-top: 1px; }
+.bad-link { margin: 0 0 16px; }
+.bar { width: 96px; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--done); border-radius: 3px; transition: width .2s; }
+.pieces { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.piece { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); transition: border-color .12s; scroll-margin: calc(var(--tb-h) + 12px) 0 12px; }
+.piece.sel { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+/* a placed row: tinted green, its title quieter (by colour, so its text keeps its contrast) */
+.piece.done { background: color-mix(in srgb, var(--done) 7%, var(--surface-1)); }
+.piece.done:not(.sel) { border-color: color-mix(in srgb, var(--done) 30%, var(--line)); }
+.piece.done .piece-title { color: var(--text-secondary); }
+.piece-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 9px 4px 9px 10px; border: 0; background: transparent; text-align: left; border-radius: 10px 0 0 10px; }
+.piece-main .badge { margin-top: 1px; }
+.piece-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.piece-title { font-weight: 650; font-size: 14.5px; }
+.piece-title .size { font-weight: 400; color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.piece-meas { font-size: 13.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; display: flex; flex-direction: column; gap: 1px; }
+.piece-meas .ln { display: flex; align-items: center; gap: 6px; }
+.piece-meas .pin { width: 15px; height: 15px; font-size: 10px; }
+.piece-meta { font-size: 12.5px; color: var(--text-muted); }
+.chk { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 64px; flex: none; cursor: pointer; border-left: 1px solid var(--line); position: relative; font-size: 11px; color: var(--text-muted); font-weight: 600; }
+.chk input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.chk-box { width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--text-muted); display: grid; place-items: center; transition: background .12s, border-color .12s; }
+.chk-box svg { width: 16px; height: 16px; stroke: var(--done-ink); stroke-width: 3; fill: none; opacity: 0; }
+.chk input:checked + .chk-box { background: var(--done-fill); border-color: var(--done-fill); }
+.chk input:checked + .chk-box svg { opacity: 1; }
+.chk input:checked ~ .chk-lbl { color: var(--done); }
+.chk input:focus-visible + .chk-box { outline: 2px solid var(--accent); outline-offset: 2px; }
+.panel-foot { display: flex; justify-content: flex-end; }
+
+/* the panel: wrappers that only matter when it is split (below) */
+.sel-col, .list-col { display: contents; }
+
+/* two columns (a landscape screen: a tablet, a desktop, a phone held sideways): the upright map on the left, as tall
+   as the screen and as wide as that makes it (app.mjs sets --map-w), the panel taking the rest; the map stays while
+   the checklist scrolls. The map's key is in the panel, under the selected piece's card, as on one column: the map has
+   the screen's whole height */
+@media (orientation: landscape) and (min-width: 640px) {
+  .setup-grid { grid-template-columns: var(--map-w, minmax(0, 1fr)) minmax(0, 1fr); align-items: start; gap: 20px; padding: 16px 16px 32px; }
+  .map-col { position: sticky; top: calc(var(--tb-h) + 12px); }
+  .sel-card { position: sticky; top: calc(var(--tb-h) + 12px); z-index: 5; box-shadow: 0 6px 18px color-mix(in srgb, var(--bg) 70%, transparent); }
+  /* (the rows scrolling up pass under the card: cover the gap between it and the toolbar too, and fade them out just
+     under it, so a row half under the card does not stick out) */
+  .sel-card::before { content: ""; position: absolute; left: -2px; right: -2px; bottom: calc(100% + 1px); height: 13px; background: var(--bg); }
+  .sel-card::after { content: ""; position: absolute; left: -2px; right: -2px; top: calc(100% + 1px); height: 16px; background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 0%, transparent)); pointer-events: none; }
+  /* a row brought into view (selected on the map, Next, a focus by keyboard) lands below the card (app.mjs: --card-h) */
+  .piece { scroll-margin-top: calc(var(--tb-h) + 12px + var(--card-h, 0px) + 20px); }
+}
+@media (min-width: 640px) and (orientation: landscape) and (max-height: 600px) {
+  .sel-card { position: static; }
+  .sel-card::before, .sel-card::after { content: none; }
+  .ctx .sub { display: none; }
+  .piece { scroll-margin-top: calc(var(--tb-h) + 12px); }
+  .sel-card { scroll-margin-top: calc(var(--tb-h) + 8px); }
+}
+/* (a card too tall to stay above the checklist and leave rows in view under it scrolls with them: app.mjs) */
+@media (orientation: landscape) and (min-width: 640px) {
+  .setup-grid.card-free:not(.split) .sel-card { position: static; box-shadow: none; }
+  .setup-grid.card-free:not(.split) .sel-card::before, .setup-grid.card-free:not(.split) .sel-card::after { content: none; }
+}
+/* a phone held sideways: the set-up's header goes (the toolbar has the way back), the map stays beside the checklist
+   at the full height under the toolbar, its title on one line; the map's key heads the checklist, and the footer goes
+   too, so the map stays whole beside the checklist to its end */
+@media (orientation: landscape) and (max-height: 520px) {
+  :root { --tb-h: 50px; }
+  .top-in { min-height: 44px; }
+  body.on-setup .top, body.on-setup .foot { display: none; }
+  .tb-back { display: flex; }
+  .toolbar-in { min-height: 50px; padding-top: 3px; padding-bottom: 3px; }
+  .setup-grid { padding-top: 6px; padding-bottom: 8px; }
+  .map-col { position: sticky; top: calc(var(--tb-h) + 6px); }
+  .ctx { margin-bottom: 4px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .map-notes { order: -1; }
+  .map-notes .legend { margin-top: 6px; }
+  .map-notes .note { margin-top: 8px; }
+}
+/* ...in two columns there: the map column is as wide as the map that fits the screen's height (app.mjs sets --map-w),
+   the selected piece and the checklist get the rest (up to a readable width; a short, wide window centres the two) */
+@media (min-width: 640px) and (orientation: landscape) and (max-height: 520px) {
+  .setup-grid { grid-template-columns: var(--map-w, minmax(0, 1fr)) minmax(0, 560px); justify-content: center; }
+}
+/* a panel wide enough (app.mjs: .split - a desktop, a tablet either way up): the selected piece's card beside the
+   checklist, staying in view as the list scrolls; the rows no longer pass under it */
+.setup-grid.split .panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 16px; }
+.setup-grid.split .sel-col { display: flex; flex-direction: column; gap: 12px; align-self: stretch; min-width: 0; }
+.setup-grid.split .list-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.setup-grid.split .sel-card { position: sticky; top: calc(var(--tb-h) + 12px); z-index: 5; }
+.setup-grid.split .piece { scroll-margin-top: calc(var(--tb-h) + 12px); }
+
+/* ---- the map (mapview.mjs): classes only, colours from the variables above */
+.tmap { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; user-select: none; -webkit-user-select: none; }
+.tmap text { text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+.tmap path, .tmap line, .tmap polygon, .tmap rect, .tmap circle { vector-effect: non-scaling-stroke; }
+.tm-mat { fill: var(--map-mat); }
+.tm-border { fill: none; stroke: var(--map-border); stroke-width: 1.5px; }
+.tm-grid { fill: none; stroke: var(--map-grid); stroke-width: 1px; }
+.tm-grid12 { fill: none; stroke: var(--map-grid12); stroke-width: 1px; }
+.tm-centre { fill: none; stroke: var(--map-centre); stroke-width: 1px; stroke-dasharray: 6 4; }
+.tm-zone { stroke-width: 1.25px; stroke-opacity: .75; fill-opacity: var(--map-zone-a); }
+.tm-zone.z1 { fill: var(--map-z1); stroke: var(--map-z1); }
+.tm-zone.z2 { fill: var(--map-z2); stroke: var(--map-z2); }
+.tm-fp { cursor: pointer; }
+.tm-area { fill: var(--map-area); stroke: var(--map-area-line); stroke-width: 1px; }
+.tm-fp.cat-exposed .tm-area { fill: var(--map-area-exposed); stroke-dasharray: 4 3; }
+.tm-wall { stroke: none; }
+.tm-wall.dense { fill: var(--map-dense); }
+.tm-wall.light { fill: var(--map-light); }
+.tm-fp.sel .tm-area { fill: var(--map-sel-wash); stroke: var(--map-sel); stroke-width: 2.5px; }
+.tm-halo { fill: none; stroke: var(--map-sel); stroke-width: 9px; stroke-opacity: .22; stroke-linejoin: round; }
+.tm-fp.ctx { opacity: .45; }
+/* objectives: a terrain objective is its terrain area - ringed inside its edge in gold, its point a small gold dot;
+   an objective on no terrain area is the 40 mm marker with its 3" range (none in the official layouts) */
+.tm-objarea { fill: var(--map-obj); fill-opacity: .12; stroke: var(--map-obj-line); stroke-width: 2px; stroke-linejoin: round; }
+.tm-objarea.sel { fill: var(--map-sel); fill-opacity: .16; stroke: var(--map-sel); stroke-width: 2.5px; }
+.tm-obj-hit { fill: transparent; stroke: none; }
+.tm-obj-pt { fill: var(--map-obj); stroke: var(--map-mat); stroke-width: 1.5px; }
+.tm-obj.sel .tm-obj-pt { fill: var(--map-sel-fill); stroke: var(--map-mat); stroke-width: 2px; }
+.tm-obj-range { fill: var(--map-obj); fill-opacity: .1; stroke: var(--map-obj-line); stroke-width: 1.25px; stroke-dasharray: 5 3; }
+.tm-obj-mark { fill: var(--map-obj); stroke: var(--map-obj-ink); stroke-width: 1.25px; }
+.tm-obj-dot { fill: var(--map-obj-ink); }
+.tm-obj.sel .tm-obj-range { stroke: var(--map-sel); fill: var(--map-sel); fill-opacity: .16; stroke-width: 2px; }
+.tm-obj.sel .tm-obj-mark { stroke: var(--map-sel); stroke-width: 2.5px; }
+.tm-obj.sel .tm-obj-dot { fill: var(--map-sel-ink); }
+.tm-objs .tm-obj { cursor: pointer; }
+.tmap.mini .tm-obj-mark { stroke-width: 1px; }
+.tmap.mini .tm-area { stroke-width: .75px; }
+.tmap.mini .tm-fp { cursor: inherit; }
+.tm-tape-line { fill: none; stroke: var(--map-tape); stroke-width: 1px; }
+.tm-tape.sel .tm-tape-line { stroke: var(--map-sel); stroke-width: 1.75px; }
+.tm-pill rect { fill: var(--map-pill); stroke: var(--map-tape); stroke-width: 1px; }
+.tm-pill text { fill: var(--map-pill-ink); font-weight: 600; }
+.tm-pill.sel rect { fill: var(--map-sel-fill); stroke: var(--map-sel-fill); }
+.tm-pill.sel text { fill: var(--map-sel-ink); font-weight: 700; }
+/* (a ring of the mat's colour keeps a number apart from a wall of the same colour under it) */
+.tm-badge circle { fill: var(--map-badge); stroke: var(--map-mat); stroke-width: 2.5px; }
+.tm-badge text { fill: var(--map-badge-ink); font-weight: 700; }
+.tm-badge.sel circle { fill: var(--map-sel-fill); }
+.tm-badge.sel text { fill: var(--map-sel-ink); }
+.tm-badge.done circle { fill: var(--done-fill); }
+.tm-badge.done text { fill: var(--done-ink); }
+.tm-badge.ctx circle { fill: var(--map-area); stroke: var(--map-area-line); stroke-width: 1px; }
+.tm-badge.ctx text { fill: var(--text-secondary); }
+.tm-badges { cursor: pointer; }
+.tm-anchor { fill: var(--map-sel); stroke: var(--map-mat); stroke-width: 2px; }
+.tm-pin circle { fill: var(--map-sel-fill); stroke: var(--map-mat); stroke-width: 1.5px; }
+.tm-pin text { fill: var(--map-sel-ink); font-weight: 700; }
+.tm-edge-len { fill: var(--text-muted); font-weight: 600; }
+
+/* legend swatches */
+.sw-area { fill: var(--map-area); stroke: var(--map-area-line); }
+.sw-dense { fill: var(--map-dense); }
+.sw-light { fill: var(--map-light); }
+.sw-open { fill: var(--map-area-exposed); stroke-dasharray: 3 2; }
+.sw-badge { stroke: var(--map-mat); stroke-width: 1px; }
+.sw-badge.sel { fill: var(--map-sel-fill); }
+.sw-badge.done { fill: var(--done-fill); }
+.sw-objarea { fill: var(--map-obj); fill-opacity: .14; stroke: var(--map-obj-line); stroke-width: 1.4px; }
+.sw-obj-pt { fill: var(--map-obj); stroke: var(--map-mat); stroke-width: 1px; }
+.sw-obj-r { fill: var(--map-obj); fill-opacity: .15; stroke: var(--map-obj-line); stroke-dasharray: 3 2; }
+.sw-obj-m { fill: var(--map-obj); stroke: var(--map-obj-ink); }
+.sw-z1 { fill: var(--map-z1); fill-opacity: .35; stroke: var(--map-z1); }
+.sw-z2 { fill: var(--map-z2); fill-opacity: .35; stroke: var(--map-z2); }
+
+/* ---- sheets (dialog): a bottom sheet on a phone, a card in the middle on a wide screen */
+dialog.sheet {
+  border: 1px solid var(--line); border-radius: 16px; padding: 0; width: min(520px, calc(100vw - 24px));
+  background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow);
+}
+dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.5); }
+.sheet-in { padding: 20px; display: grid; gap: 12px; }
+.sheet-in h2 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 10px; }
+.sheet-in p { margin: 0; color: var(--text-secondary); }
+.sheet-in .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+@media (max-width: 600px) {
+  dialog.sheet { margin: auto 0 0; width: 100vw; max-width: 100vw; border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
+  .sheet-in .actions .btn { flex: 1; }
+}
+
+/* ---- the "new version" bar (the Combat Calc's update flow) */
+.update-banner { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 80; display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--surface-3); border: 1px solid var(--accent); box-shadow: var(--shadow); max-width: 560px; margin: 0 auto; }
+.update-banner .grow { flex: 1; }
+
+/* ---- footer */
+.foot { border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-muted); }
+.foot-in { max-width: 1400px; margin: 0 auto; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.foot a { color: var(--text-secondary); padding: 13px 0; margin: -13px 0; }
+
+/* ---- print: the sheet a tournament organiser puts on each table (map with measurements + the table of them) */
+#print-sheet { display: none; }
+@media print {
+  :root {
+    color-scheme: light;
+    --map-mat: #ffffff; --map-border: #222; --map-grid: rgba(0,0,0,.06); --map-grid12: rgba(0,0,0,.14); --map-centre: rgba(0,0,0,.35);
+    --map-area: #dcd8cd; --map-area-line: #555; --map-area-exposed: #f0eee8; --map-dense: #111; --map-light: #8a867a;
+    --map-z1: #0f8f82; --map-z2: #cf6027; --map-zone-a: .10; --map-obj: #b8860b; --map-obj-ink: #fff;
+    --map-tape: #333; --map-pill: #fff; --map-pill-ink: #111; --map-badge: #111; --map-badge-ink: #fff;
+    --map-sel: #111; --map-sel-fill: #111; --map-sel-wash: #dcd8cd; --map-sel-ink: #fff; --done: #111; --done-fill: #111; --done-ink: #fff; --text-muted: #555;
+    --map-obj-line: #7a5800;
+  }
+  /* (an A4 page held upright, as the Event Companion's: the map drawn the same way up, as large as the page allows) */
+  @page { size: A4 portrait; margin: 10mm; }
+  body { background: #fff; color: #111; display: block; min-height: 0; }
+  /* (the set-up prints its sheet; the other screens print as they are) */
+  body.on-setup > *:not(#app), body.on-setup #app > *:not(.screen), body.on-setup .screen > *:not(.setup),
+  body.on-setup .setup > *:not(#print-sheet) { display: none !important; }
+  body.on-setup #print-sheet { display: block !important; font-size: 11pt; }
+  .ps-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; border-bottom: 2px solid #111; padding-bottom: 4px; margin-bottom: 6px; }
+  .ps-head h1 { font-size: 16pt; margin: 0; }
+  .ps-head .ps-sub { font-size: 10pt; color: #444; }
+  .ps-map svg { width: 100%; height: auto; max-height: 238mm; display: block; margin: 0 auto; }
+  .ps-key { font-size: 9pt; color: #444; margin: 4px 0 0; }
+  .ps-tables { break-before: page; }
+  .ps-tables h2 { font-size: 12pt; margin: 0 0 4px; break-after: avoid; }
+  .ps-t { width: 100%; border-collapse: collapse; font-size: 9pt; line-height: 1.25; font-variant-numeric: tabular-nums; margin-bottom: 10px; }
+  /* (the second page holds both tables, every unit: a piece's name and size on one line, each 'N from edge' on one
+     line (app.mjs), the notes column no wider than it needs, centimetres a little smaller; the objectives' few rows
+     kept together with their heading) */
+  #print-sheet[data-units="cm"] .ps-t { font-size: 8.5pt; }
+  #ps-pieces td:nth-child(2), #ps-pieces td:nth-child(3), #ps-pieces td:nth-child(4) { white-space: nowrap; }
+  #ps-pieces th:last-child { width: 22%; }
+  #ps-objs { break-inside: avoid; }
+  .ps-t th, .ps-t td { border: 1px solid #999; padding: 2px 4px; text-align: left; vertical-align: top; }
+  .ps-t th { background: #eee; }
+  .ps-t tr { break-inside: avoid; }
+  .ps-foot { font-size: 8.5pt; color: #555; margin-top: 6px; }
+}

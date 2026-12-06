@@ -316,9 +316,10 @@ function serveStaticFile(req, res) {
 
   let urlPath = req.url.split('?')[0];
   if (urlPath === '/') urlPath = '/index.html';
-  // Sub-apps (e.g. /calc/ — the combat calculator) serve their own index.html.
+  // Sub-apps (e.g. /calc/ — the combat calculator, /terrain/ — terrain set-up) serve their own index.html.
   if (urlPath.endsWith('/')) urlPath += 'index.html';
   if (urlPath === '/calc') { res.writeHead(301, { Location: '/calc/' }); res.end(); return; }
+  if (urlPath === '/terrain') { res.writeHead(301, { Location: '/terrain/' }); res.end(); return; }
 
   // Prevent directory traversal
   const filePath = path.normalize(path.join(PUBLIC_DIR, urlPath));
