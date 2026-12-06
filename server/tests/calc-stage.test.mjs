@@ -101,3 +101,18 @@ test('staging is off by default: the coach plans as before (no waiting, no next-
   assert.ok(plan.moves.every(m => !m.wait && !m.ready));
   assert.deepEqual(plan.next, []);
 });
+
+test('the coach (nextCost): waiting for a target counts what it strikes back - a target that would wipe the chargers is not waited for', () => {
+  const T = unit('B:t', 22, 44, 10, { points: 400, move: 4 });
+  const A = [unit('A:1', 16, 22, 5, { oc: 0, move: 8 }), unit('A:2', 28, 22, 5, { oc: 0, move: 8 })];
+  // mine: 3 wounds each in a fight (no kill together); theirs: 5 back - a whole unit of mine
+  const brutal = (a) => (a.key[0] === 'A' ? [0, 3] : [0, 5]);
+  const c = ctx(A, [T], { pair: pairOf(A, [T], brutal) });
+  const naive = C.coachPlan(c, ON), honest = C.coachPlan(c, { ...ON, nextCost: 1 });
+  assert.ok(naive.moves.some(m => m.ready), 'counted by the wounds alone, it is worth waiting for');
+  assert.ok(honest.moves.every(m => !m.ready), JSON.stringify(honest.moves.map(m => [m.kind, m.label])));
+  // a target that does not strike back is still waited for
+  const meek = (a) => (a.key[0] === 'A' ? [0, 6] : [0, 0.2]);
+  const p = C.coachPlan(ctx(A, [T], { pair: pairOf(A, [T], meek) }), { ...ON, nextCost: 1 });
+  assert.equal(p.next[0]?.by.length, 2);
+});

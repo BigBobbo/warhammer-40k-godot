@@ -73,6 +73,8 @@ export const COACH = {
   stageMin: 0.3,      // ... a charge next turn counts from this chance of getting in (a move and the roll)
   nextKill: 0,        // 1: next turn's charges count only by the chance the target is destroyed (a strike together), not by the wounds removed besides
   drift: 0,           // the share of the target's own Move it is taken to go further off in their turn (0: it stays where it is)
+  nextCost: 0,        // 1: next turn's charges are counted less what the target strikes back and what the chargers are open to where the charges end (as this turn's are)
+  intent: 0,          // 1: the units that waited for a target last turn (c.intent: last plan's `next`) are also tried charging it together
   groupStart: 0,      // 1: the plan is also searched from "the charges go in together" (focus fire over the charges); 0: not
 };
 
@@ -755,6 +757,21 @@ export function coachPlan(c, params = {}) {
     }
     return (o._next = list);
   };
+  // (P.nextCost) what a charge next turn costs the unit: what the target strikes back (12.04, as a share of the unit) and
+  // what reaches it where the charge ends (beside the target, the others of theirs) - by the unit's worth. Where it
+  // ends is taken from where the unit stands now: once per unit and target.
+  const costMemo = new Map();
+  const costOf = (k, tk) => {
+    const key = `${k}>${tk}`;
+    if (!costMemo.has(key)) {
+      const u = unitOf.get(k), t = byT.get(tk), bk = pair?.[tk]?.[k];
+      const back = Math.min(1, ((bk?.fMu ?? 0) * share(t)) / Math.max(0.5, (bk?.W ?? 1) * wshare(u)));
+      const L = Math.hypot(t.x - u.x, t.y - u.y) || 1, g = unitGap(u, t), step = Math.max(0, g - 0.5);
+      const row = rowAt(u, u.x + (t.x - u.x) / L * step, u.y + (t.y - u.y) / L * step, tk);
+      costMemo.set(key, { back: P.backW * back * lossOf.get(k), open: P.riskW * (row.likely ?? row.focus ?? 0) * lossOf.get(k) });
+    }
+    return costMemo.get(key);
+  };
   // the chance one of theirs charges it first (in combat when my turn comes): their units that reach it, less those my
   // plan ties up this turn (a unit of theirs in combat with mine declares no charge, 11.02)
   const tiedOf = (o, lock) => {
@@ -793,7 +810,9 @@ export function coachPlan(c, params = {}) {
     const T = new Map();
     let total = 0;
     if (!cands.length) return { total, on: T };
-    const tgt = (tk, W) => { let x = T.get(tk); if (!x) { const now = att.on.get(tk); x = { W: W * (1 - (now?.frac ?? 0)), worth: worthOf.get(tk) * (1 - (now?.pk ?? 0)), parts: [], by: [] }; T.set(tk, x); } return x; };
+    const tgt = (tk, W) => { let x = T.get(tk); if (!x) { const now = att.on.get(tk); x = { W: W * (1 - (now?.frac ?? 0)), worth: worthOf.get(tk) * (1 - (now?.pk ?? 0)), parts: [], by: [], cost: [] }; T.set(tk, x); } return x; };
+    // (what the units on a target pay: the blow back while it lives, and what reaches them where they end)
+    const paid = (g, ps, cs) => { if (!(P.nextCost > 0) || !cs.length) return 0; const pk = ps.length ? killChance(ps, g.W) : 0; return cs.reduce((a, c) => a + c.q * (c.back * (1 - pk) + c.open), 0); };
     const partOf = (q, x) => ({ mu: q * x.mu, v: q * x.v + q * (1 - q) * x.mu ** 2 });
     cands.sort((a, b) => b.solo - a.solo);
     for (const cd of cands) {
@@ -802,16 +821,17 @@ export function coachPlan(c, params = {}) {
         const g = tgt(x.t, x.W);
         if (!(g.W > 0.05) || !(g.worth > 1e-9)) continue;
         const part = partOf(cd.q0 * x.p, x), val = (ps) => (!ps.length ? 0 : P.nextKill > 0 ? killChance(ps, g.W) : dealt(ps, g.W).v);
-        const gain = (val([...g.parts, part]) - val(g.parts)) * g.worth;
-        if (!top || gain > top.gain + 1e-9) top = { g, part, gain, t: x.t, p: cd.q0 * x.p };
+        const cs = P.nextCost > 0 ? { q: cd.q0 * x.p, ...costOf(cd.k, x.t) } : null;
+        const gain = (val([...g.parts, part]) - val(g.parts)) * g.worth - (cs ? paid(g, [...g.parts, part], [...g.cost, cs]) - paid(g, g.parts, g.cost) : 0);
+        if (!top || gain > top.gain + 1e-9) top = { g, part, gain, t: x.t, p: cd.q0 * x.p, cs };
       }
       if (!top || !(top.gain > 1e-9)) continue;
-      top.g.parts.push(top.part); top.g.by.push({ k: cd.k, p: top.p, now: canNow(cd.k, top.t) });
+      top.g.parts.push(top.part); top.g.by.push({ k: cd.k, p: top.p, now: canNow(cd.k, top.t) }); if (top.cs) top.g.cost.push(top.cs);
     }
     for (const [, x] of T) {
       if (!x.parts.length) continue;
       if (!x.by.some(b => !b.now)) { x.parts = []; x.by = []; continue; }
-      const d = dealt(x.parts, x.W); x.pk = d.pk; total += P.alpha * (P.nextKill > 0 ? d.pk : d.v) * x.worth;
+      const d = dealt(x.parts, x.W); x.pk = d.pk; total += P.alpha * Math.max(0, (P.nextKill > 0 ? d.pk : d.v) * x.worth - paid(x, x.parts, x.cost));
     }
     return { total, on: T };
   };
@@ -919,7 +939,20 @@ export function coachPlan(c, params = {}) {
     for (const x of plan) if (x.by.length >= 2) for (const b of x.by) pick.set(b.key, b.o);
     return pick.size ? (u) => pick.get(u.key) ?? options.get(u.key)[0] : null;
   })();
+  // (and from "the units that waited for a target last turn charge it together", c.intent = last plan's `next`: the
+  // group is tried as a group - one unit at a time, each would go its own way)
+  const intent = (() => {
+    if (!(P.intent > 0) || !(c.intent ?? []).length) return null;
+    const pick = new Map();
+    for (const g of c.intent) {
+      if (!byT.has(g.target)) continue;
+      const list = (g.by ?? []).map(k => (options.get(k) ?? []).filter(o => o.kind === 'charge' && o.target === g.target).sort((a, b) => (b.p ?? 0) - (a.p ?? 0))[0] ? [k, options.get(k).filter(o => o.kind === 'charge' && o.target === g.target).sort((a, b) => (b.p ?? 0) - (a.p ?? 0))[0]] : null).filter(Boolean);
+      if (list.length >= 2) for (const [k, o] of list) if (!pick.has(k)) pick.set(k, o);
+    }
+    return pick.size ? (u) => pick.get(u.key) ?? options.get(u.key)[0] : null;
+  })();
   const runs = [solve((u) => options.get(u.key)[0])];
+  if (intent) runs.push(solve(intent));
   if (mine.some(u => eager(u) !== options.get(u.key)[0])) runs.push(solve(eager));
   if (group) runs.push(solve(group));
   if (P.alpha > 0 && mine.some(u => ready(u) !== options.get(u.key)[0])) runs.push(solve(ready));
@@ -1242,9 +1275,16 @@ export function plainPlan(plan) {
 
 /** The coach as an arena policy. */
 export function coachPolicy(params = {}) {
+  // (the plan of my last turn, side by side: its `next` is this turn's c.intent - a new game, or a turn missed, starts afresh)
+  const last = {};
   return {
     name: 'v2',
-    plan: (c) => coachPlan(c, params).moves,
+    plan: (c) => {
+      const was = last[c.me], intent = was && c.round === was.round + 1 ? was.next : null;
+      const plan = coachPlan(intent && !c.intent ? { ...c, intent } : c, params);
+      last[c.me] = { round: c.round, next: plan.next ?? [] };
+      return plan.moves;
+    },
     targets: (c) => coachTargets(c, params).targets,
   };
 }
