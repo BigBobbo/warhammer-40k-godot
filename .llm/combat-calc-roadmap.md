@@ -810,3 +810,20 @@ gives a real edge; the advice to be tested by having an army follow it turn by t
   62.5%). Still inside the noise. Every staging form so far, pooled: about 51% - the arena does not reward it.
   Left: an arena where one-at-a-time charges cost what they do on a table (Overwatch, Heroic Intervention), then
   measure again.
+
+## War Room lessons (user: "incorporate the lessons in the AI approaches", 6 Dec 2026)
+
+Source: the user's War Room reference (a write-up of 11e tactics videos; Tactics chapter). What it changed:
+- Arena now plays the 11e charge and fight rules (commit ef63b49): roll first then choose the target (a short roll
+  still charges a unit within the roll), overrun fights (an eligible unit unengaged when selected piles in 3" towards
+  an enemy within 5" and fights), consolidation (engage a unit within 3" - it then fights - else onto an objective),
+  Heroic Intervention gains Fights First (FF units alternate, active player first). Switches: --rollfirst 0, --fight11 0.
+  The War Room's point: the go turn's power is two units into one, the second overrunning into the next line - the
+  arena did not have it, so "together" could not beat "one at a time" there.
+- Coach (1.181.0): plan.go - the go-turn check ("at the end of your go turn, every enemy unit that could hit back:
+  kill, tie up, space out or eat it; if too many are 'eat', set up one more turn"). Shown in the Coach panel with a
+  warning. Charges carry `over` (units within 5" of the charge end); go.over shows the overrun of two-into-one;
+  COACH.overrun adds its value to the plan (off until measured).
+- Not done yet (candidates): Into the Fray (2 CP, any enemy within 6", roll capped at 6) and keeping 6.1" from
+  enemy melee; leash / springboard charges; jackpot charges (a near-sure short charge plus long ones, now free with
+  roll-first) in the Coach's own charge odds; fight-on-death; tagging a second unit with the consolidation.
