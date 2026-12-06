@@ -2,7 +2,7 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.181.0",
+      "version": "1.183.0",
       "date": "2026-12-06",
       "summary": "Combat Calc: practise deployments with no opponent, and take saved deployments both ways between practice and real games",
       "changes": [
@@ -11,6 +11,23 @@
         "Deploy: \"🗂 Saved on other layouts\" lists every saved deployment for your army by layout, deployment map and mission; in practice \"🎯 Practise there\" opens that layout.",
         "Play › Table: \"💾 Save this deployment\" keeps where your units are on the live table as a saved deployment for that layout.",
         "A practice is never kept as a saved game; End practice (Armies) clears it and keeps your saved deployments."
+      ]
+    },
+    {
+      "version": "1.182.0",
+      "date": "2026-12-06",
+      "summary": "Combat Calc: \"↺ Default list\" puts the default attacker list back in one tap",
+      "changes": [
+        "Army A has a \"↺ Default list\" button under Load / Clear whenever another list (or none) is loaded: one tap brings back \"Guns are cringe and I got LORGE MEN\"."
+      ]
+    },
+    {
+      "version": "1.181.0",
+      "date": "2026-12-06",
+      "summary": "Combat Calc: the attacker starts with a ready-made Adeptus Custodes list",
+      "changes": [
+        "Opening the Combat Calc (/calc) for the first time on a device now fills the attacker with \"Guns are cringe and I got LORGE MEN\" (Adeptus Custodes, 2,000 points: Trajann Valoris leading Allarus Custodians, two Telemons, two Contemptor-Galatus, Prosecutors and Witchseekers).",
+        "A list you paste or load is kept as before; a slot you clear (or a New game) stays empty."
       ]
     },
     {
