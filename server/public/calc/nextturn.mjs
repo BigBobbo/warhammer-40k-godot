@@ -1126,6 +1126,78 @@ export function safeSpot(u, theirs, pair, pieces, keep = null, { step = 2, min =
 }
 
 /**
+ * Staging points: where a unit can wait this turn so that it charges next turn - in reach of a target with its next
+ * Move and a charge roll (11.04), and as far as can be out of reach of their own charges and guns in the turn between
+ * (a unit charged first is in combat when my turn comes; one shot off the table charges nothing). The place may be
+ * where it stands, or short of a full move: the point is the next turn, not this one.
+ * The places are on a grid within its Move (step inches). The target is assumed to stay where it is.
+ * opts: move (how far it can move now; 0: it does not), next (its Move next turn), at(x, y) -> the turnThreats row
+ *       of the unit standing there (default: turnThreats against `theirs`), ok(x, y) -> a place it may end (default:
+ *       on the table, clear of their engagement range), worth(t) (what charging t is worth; default its points),
+ *       minP (the least chance of the charge next turn that counts), keep (how many targets), short (how many places
+ *       per target are looked at closely), safeTied (a place where they charge it no likelier than this is "out of
+ *       their reach").
+ * -> [{ t (target key), x, y, dist, p (the chance it charges t next turn), tied (the chance one of theirs charges it
+ *       first), focus (the chance it is destroyed in their turn), score (p x worth x (1 - tied) x (1 - focus)), row,
+ *       safe (the best place out of their reach, when the best place is not) }], the best targets first (keep of
+ *    them), for each its best place and the best place out of their reach.
+ */
+export function stageSpots(u, theirs, pair, pieces, { move = u.move ?? 6, next = u.move ?? 6, at = null, ok = null, worth = (t) => t.points ?? 1, minP = 0.3, keep = 3, short = 4, step = 2, safeTied = 0.1 } = {}) {
+  if (!u.melee || !theirs.length) return [];
+  const rowAt = at ?? ((x, y) => turnThreats([{ ...u, x, y }], theirs, pair, { pieces })[0] ?? { focus: 0, by: [] });
+  const legal = ok ?? ((x, y) => { const m = { ...u, x, y }; return !abs(m).some(q => q.x - q.r < 0 || q.y - q.r < 0 || q.x + q.r > W || q.y + q.r > H) && !engagedWith(m, theirs).length; });
+  const spots = [{ dx: 0, dy: 0, d: 0 }];
+  if (move > 0.05) for (let dx = -Math.floor(move / step) * step; dx <= move + 1e-9; dx += step) for (let dy = -Math.floor(move / step) * step; dy <= move + 1e-9; dy += step) {
+    const d = Math.hypot(dx, dy);
+    if (d > 1e-9 && d <= move + 1e-9) spots.push({ dx, dy, d });
+  }
+  // the cheap look first (no sight lines): the charge next turn, and their own charges at it, place by place
+  const near = theirs.filter(t => unitGap(u, t) <= move + next + 12.5);
+  if (!near.length) return [];
+  const chargers = theirs.filter(e => e.melee && !e.noCharge);
+  const byT = new Map(near.map(t => [t.key, []]));
+  for (const s of spots) {
+    const x = u.x + s.dx, y = u.y + s.dy;
+    if (!legal(x, y)) continue;
+    const m = { ...u, x, y };
+    let free = 1;
+    for (const e of chargers) { const th = threatTo(e, m, { move: e.move ?? 6, ranges: [], melee: true }); free *= 1 - (th.charge ?? 0); }
+    for (const t of near) {
+      const th = threatTo(m, t, { move: next, ranges: [], melee: true });
+      if (th.engaged) continue;
+      const p = th.charge ?? 0;
+      if (!(p >= minP)) continue;
+      byT.get(t.key).push({ x, y, dist: s.d, p, cheap: p * free });
+    }
+  }
+  // then the best few places for each target looked at closely: what of theirs reaches it there, with sight lines and cover
+  const memo = new Map();
+  const rowOf = (x, y) => { const k = `${x.toFixed(2)},${y.toFixed(2)}`; if (!memo.has(k)) memo.set(k, rowAt(x, y)); return memo.get(k); };
+  const out = [];
+  for (const t of near) {
+    const list = byT.get(t.key).sort((a, b) => b.cheap - a.cheap || a.dist - b.dist).slice(0, short);
+    // (and the best of the places none of theirs is likely to charge from, when that is another: "just out of their reach")
+    let best = null, safe = null;
+    const better = (a, b) => !a || b.score > a.score + 1e-9 || (Math.abs(b.score - a.score) <= 1e-9 && b.dist < a.dist);
+    const safeList = byT.get(t.key).filter(s => s.cheap >= 0.9 * s.p).sort((a, b) => b.p - a.p || a.dist - b.dist).slice(0, 2);
+    for (const s of [...list, ...safeList.filter(q => !list.includes(q))]) {
+      const row = rowOf(s.x, s.y), tied = 1 - row.by.reduce((a, b) => a * (1 - (b.charge ?? 0)), 1), focus = row.focus ?? 0;
+      const score = s.p * worth(t) * (1 - tied) * (1 - focus);
+      const x = { t: t.key, x: s.x, y: s.y, dist: s.dist, p: s.p, tied, focus, score, row };
+      if (better(best, x)) best = x;
+      if (tied <= safeTied && better(safe, x)) safe = x;
+    }
+    if (best && best.score > 0) out.push(best);
+    if (safe && safe !== best && safe.score > 0) out.push({ ...safe, safe: true });
+  }
+  // (the best target first; a target's "out of reach" place right after its best place)
+  const top = new Map();
+  for (const s of out) top.set(s.t, Math.max(top.get(s.t) ?? 0, s.score));
+  const targets = [...top.entries()].sort((a, b) => b[1] - a[1]).slice(0, keep).map(([k]) => k);
+  return targets.flatMap(k => out.filter(s => s.t === k));
+}
+
+/**
  * How exposed a unit of mine is after a suggested move: their next turn worked out again with that unit at the
  * end of the move (every other unit where it stands). -> { likely, focus } (as turnThreats)
  */

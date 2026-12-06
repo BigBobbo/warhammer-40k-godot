@@ -568,7 +568,8 @@ test('units of mine do not end their moves on each other: the later one ends bes
   const ends = (plan) => plan.moves.map(m => ({ ...A.find(u => u.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y }));
   // (bases overlap when two models are nearer than their radii together)
   const overlap = (a, b) => a.models.some(p => b.models.some(q => Math.hypot(a.x + p.dx - b.x - q.dx, a.y + p.dy - b.y - q.dy) < p.fp.r + q.fp.r - 1e-6));
-  const was = C.coachPlan(c, { apart: 0 }), now = C.coachPlan(c);
+  // (no staging here: the rule under test is where the second unit is set down)
+  const was = C.coachPlan(c, { apart: 0, alpha: 0 }), now = C.coachPlan(c, { alpha: 0 });
   assert.deepEqual(was.moves.slice(0, 2).map(m => [m.kind, m.label]), [['take', 'Centre'], ['take', 'Centre']]);
   assert.ok(overlap(ends(was)[0], ends(was)[1]), 'without the rule both are sent to the same place');
   const e = ends(now);
@@ -580,7 +581,7 @@ test('units of mine do not end their moves on each other: the later one ends bes
   // a unit that does not move is stood beside too: the first unit already on the place the second is sent to
   const A2 = [unit('A:1', 22, 26.33, 5, { ranges: [], move: 8 }), unit('A:2', 22, 21.6, 5, { ranges: [], move: 8 })];
   const c2 = { ...ctx(A2, Bs, { pair: pairOf(A2, Bs, () => [0, 1]) }), objs: one, geo: { ...GEO, objectives: one } };
-  const p2 = C.coachPlan(c2), e2 = p2.moves.map(m => ({ ...A2.find(u => u.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y }));
+  const p2 = C.coachPlan(c2, { alpha: 0 }), e2 = p2.moves.map(m => ({ ...A2.find(u => u.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y }));
   assert.equal(p2.moves[0].kind, 'hold'); assert.equal(p2.moves[1].kind, 'take');
   assert.ok(!overlap(e2[0], e2[1]) && N.objectiveGap(e2[1], one[0], []) <= 0 && p2.moves[1].apart === true, JSON.stringify(p2.moves.map(m => [m.kind, m.x, m.y, m.apart])));
 });

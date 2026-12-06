@@ -22,7 +22,7 @@
 // charged, fought) leave out what is over, so the rest of the turn is planned again from the table as the dice left it.
 // Pure module (no DOM), unit-tested (tests/calc-coach.test.mjs); the arena plays it against the old advice.
 
-import { turnThreats, killPlan, killChance, objectiveSwing, objectiveGap, engagedWith, moveCandidates, safeSpot, reachFacts, unitGap, ENGAGEMENT, OVERWATCH_RANGE, HEROIC_RANGE, snapShare, overwatchMay, ingressMay, CLOSE_QUARTERS_SHARE, EXPLOSIVES_RANGE, explosivesAtLeast } from './nextturn.mjs';
+import { turnThreats, stageSpots, killPlan, killChance, objectiveSwing, objectiveGap, engagedWith, moveCandidates, safeSpot, reachFacts, unitGap, ENGAGEMENT, OVERWATCH_RANGE, HEROIC_RANGE, snapShare, overwatchMay, ingressMay, CLOSE_QUARTERS_SHARE, EXPLOSIVES_RANGE, explosivesAtLeast } from './nextturn.mjs';
 import { towards, wayTo } from './playout.mjs';
 import { route, along, goesRound } from './paths.mjs';
 import { threatTo, unitSight } from './sight.mjs';
@@ -69,6 +69,8 @@ export const COACH = {
   legal: 1,           // 1: no move ends within engagement range of their models (09.05, 09.06; 03.04) - beside them or short of them; 0: where the line ends
   apart: 1,           // 1: units of mine do not end their moves on each other (the later one ends beside the earlier); 0: they may
   shortMin: 0.6,      // a unit with no room beside the others stops short on its way only when that is still this share of its move
+  alpha: 0.6,         // next turn's charges: this share of what my units placed to charge next turn would do together is counted now (0: not at all - no staging)
+  stageMin: 0.3,      // ... a charge next turn counts from this chance of getting in (a move and the roll)
 };
 
 const NOROLL = () => 0.99;
@@ -496,6 +498,18 @@ export function coachPlan(c, params = {}) {
           threat: [{ row: inRow, w: cp }, { row: rowAt(u, mv.x, mv.y), w: 1 - cp }], why: v.held ? [`charges from ${hereObjs[0].label}: if the roll fails it still holds it`] : [] });
       }
     }
+    // a staging point: where it waits this turn to charge next turn - in reach of a target with its next move and the
+    // roll, out of reach of their charges as far as can be (nextturn.stageSpots); short of a full move when that is
+    // where it should wait. What it is worth is the plan's (valueOfState: next turn's charges, all of them together).
+    if (canMove && P.alpha > 0 && u.melee && K.myTurnsLeft > 0 && !u.noCharge) {
+      const route_ = pieces.length && goesRound(u);
+      const okAt = (x, y) => clearAt(u, x, y) && onTable(u, x, y) && (!route_ || wayTo(u, x, y, pieces).len <= M + 0.05);
+      for (const sp of stageSpots(u, theirs, pair, pieces, { move: M, next: M0, at: (x, y) => rowAt(u, x, y), ok: okAt, worth: (t) => worthOf.get(t.key), minP: P.stageMin })) {
+        if (!(sp.dist > 0.5)) continue;
+        const t = byT.get(sp.t);
+        add({ id: `stg:${sp.t}${sp.safe ? '+' : ''}`, kind: 'advance', wait: sp.t, label: t.name, x: sp.x, y: sp.y, dist: sp.dist, to: [t.x, t.y], shots: shots(sp.x, sp.y, sp.dist), threat: at1(u, sp.x, sp.y), why: [] });
+      }
+    }
     // a step into range of something it cannot shoot from here
     if (canMove && canShoot && (u.ranges ?? []).length && !here.length) {
       const reach = Math.max(...u.ranges);
@@ -715,8 +729,89 @@ export function coachPlan(c, params = {}) {
     }
     if (top) walked.push(top);
   }
+  // ---- next turn's charges: a unit that ends this turn in reach of one of theirs (its next move and the roll, 11.04) can
+  // charge it next turn - if it is still there (rk: their turn), and not in combat already (one of theirs charged it
+  // first). Several of mine in reach of one target are counted together, as my attacks this turn are (a target that
+  // only three units together destroy is worth three units waiting for it, not one unit sent in alone); each unit on
+  // the target where it adds most. The target as my turn leaves it (what my attacks remove now). P.alpha: the share
+  // counted (their turn comes first: they move, and the dice are not rolled yet).
+  const M0of = new Map(mine.map(u => [u.key, u.move ?? 6]));
+  const nextOf = (k, o) => {
+    if (o._next) return o._next;
+    const u = unitOf.get(k), list = [];
+    if (u.melee && !u.noCharge && o.kind !== 'charge' && o.kind !== 'fight') {
+      const at = { ...u, x: o.x, y: o.y };
+      for (const t of theirs) {
+        const th = threatTo(at, t, { move: M0of.get(k), ranges: [], melee: true });
+        if (th.engaged || !((th.charge ?? 0) >= P.stageMin)) continue;
+        const pr = pair?.[k]?.[t.key];
+        if (!((pr?.fMu ?? 0) > 0)) continue;
+        list.push({ t: t.key, p: th.charge, mu: pr.fMu * share(u), v: ((pr.fSd ?? 0) * share(u)) ** 2, W: (pr.W ?? 1) * wshare(t) });
+      }
+    }
+    return (o._next = list);
+  };
+  // the chance one of theirs charges it first (in combat when my turn comes): their units that reach it, less those my
+  // plan ties up this turn (a unit of theirs in combat with mine declares no charge, 11.02)
+  const tiedOf = (o, lock) => {
+    const row = o.threat?.[0]?.row;
+    return row ? 1 - row.by.reduce((a, b) => a * (1 - (b.charge ?? 0) * (1 - (lock.get(b.key) ?? 0))), 1) : 0;
+  };
+  const lockOf = () => {
+    const lock = new Map();
+    for (const [, o] of chosen) {
+      if (o.kind === 'charge') lock.set(o.target, 1 - (1 - (lock.get(o.target) ?? 0)) * (1 - (o.p ?? 0)));
+      for (const tk of o.locks ?? []) lock.set(tk, 1);
+    }
+    return lock;
+  };
+  // (a unit that could charge the target this turn, from where it stands now: waiting is only worth it to go in together
+  // with one that cannot yet - when every unit on a target could go now, they go now, and waiting counts for nothing)
+  const nowMemo = new Map();
+  const canNow = (k, tk) => {
+    const key = `${k}>${tk}`;
+    if (!nowMemo.has(key)) {
+      const u = unitOf.get(k), cn = can.get(k), t = byT.get(tk);
+      nowMemo.set(key, !!(cn?.canCharge && u.melee && t && (threatTo(u, t, { move: cn.canMove ? u.move ?? 6 : 0, ranges: [], melee: true }).charge ?? 0) >= P.chargeMin));
+    }
+    return nowMemo.get(key);
+  };
+  const nextTurn = (att, rk) => {
+    if (!(P.alpha > 0) || !(K.myTurnsLeft > 0)) return { total: 0, on: new Map() };
+    const cands = [], lock = lockOf();
+    for (const [k, o] of chosen) {
+      const list = nextOf(k, o);
+      if (!list.length) continue;
+      o._tied = tiedOf(o, lock);
+      const q0 = (1 - (rk.get(k) ?? 0)) * (1 - o._tied);
+      if (q0 > 0.02) cands.push({ k, list, q0, solo: Math.max(...list.map(x => x.p * x.mu * worthOf.get(x.t))) });
+    }
+    const T = new Map();
+    let total = 0;
+    if (!cands.length) return { total, on: T };
+    const tgt = (tk, W) => { let x = T.get(tk); if (!x) { const now = att.on.get(tk); x = { W: W * (1 - (now?.frac ?? 0)), worth: worthOf.get(tk) * (1 - (now?.pk ?? 0)), parts: [], by: [] }; T.set(tk, x); } return x; };
+    const partOf = (q, x) => ({ mu: q * x.mu, v: q * x.v + q * (1 - q) * x.mu ** 2 });
+    cands.sort((a, b) => b.solo - a.solo);
+    for (const cd of cands) {
+      let top = null;
+      for (const x of cd.list) {
+        const g = tgt(x.t, x.W);
+        if (!(g.W > 0.05) || !(g.worth > 1e-9)) continue;
+        const part = partOf(cd.q0 * x.p, x), gain = (dealt([...g.parts, part], g.W).v - (g.parts.length ? dealt(g.parts, g.W).v : 0)) * g.worth;
+        if (!top || gain > top.gain + 1e-9) top = { g, part, gain, t: x.t, p: cd.q0 * x.p };
+      }
+      if (!top || !(top.gain > 1e-9)) continue;
+      top.g.parts.push(top.part); top.g.by.push({ k: cd.k, p: top.p, now: canNow(cd.k, top.t) });
+    }
+    for (const [, x] of T) {
+      if (!x.parts.length) continue;
+      if (!x.by.some(b => !b.now)) { x.parts = []; x.by = []; continue; }
+      const d = dealt(x.parts, x.W); x.pk = d.pk; total += P.alpha * d.v * x.worth;
+    }
+    return { total, on: T };
+  };
   const valueOfState = (parts = false) => {
-    const att = attacks(), rk = risks(att.rem), op = ocPlan(rk), { oc } = op;
+    const att = attacks(), rk = risks(att.rem), op = ocPlan(rk), { oc } = op, nx = nextTurn(att, rk);
     const owner = {}, keep = {};
     let prog = 0, loss = 0;
     for (const o of objs) {
@@ -743,8 +838,8 @@ export function coachPlan(c, params = {}) {
       const f = stageOwn(id, owner);
       for (let i = 0; i < list.length; i++) ownSum += f * list[i].w / (1 + i) * (1 - P.stageLive * (rk.get(list[i].k) ?? 0));
     }
-    const total = K.stateValue(owner, keep) + prog + att.total - P.riskW * loss + P.counter * (rk.counter ?? 0) + ownSum;
-    return parts ? { total, state: K.stateValue(owner, keep), prog, attacks: att.total, loss: -P.riskW * loss, counter: P.counter * (rk.counter ?? 0), stage: ownSum, keep, owner, risks: Object.fromEntries(rk) } : total;
+    const total = K.stateValue(owner, keep) + prog + att.total - P.riskW * loss + P.counter * (rk.counter ?? 0) + ownSum + nx.total;
+    return parts ? { total, state: K.stateValue(owner, keep), prog, attacks: att.total, loss: -P.riskW * loss, counter: P.counter * (rk.counter ?? 0), stage: ownSum, next: nx.total, keep, owner, risks: Object.fromEntries(rk) } : total;
   };
 
   // ---- choose: from a starting plan, the unit that gains most by doing something else changes first; then each unit is
@@ -790,8 +885,16 @@ export function coachPlan(c, params = {}) {
     for (const o of options.get(u.key)) { const v = o.melee ? o.melee.p * dealt([o.melee.part], o.melee.W).v * worthOf.get(o.melee.t) : 0; if (v > (top?.v ?? 0.05)) top = { o, v }; }
     return top?.o ?? options.get(u.key)[0];
   };
+  // (and from "everybody waits where it charges best next turn": what only several units together can do next turn is
+  // not found one unit at a time either)
+  const ready = (u) => {
+    let top = null;
+    for (const o of options.get(u.key)) { if (!o.wait) continue; const x = nextOf(u.key, o).find(n => n.t === o.wait); const v = x ? x.p * (1 - tiedOf(o, new Map())) * dealt([{ mu: x.mu, v: x.v }], x.W).v * worthOf.get(x.t) : 0; if (v > (top?.v ?? 0.05)) top = { o, v }; }
+    return top?.o ?? options.get(u.key)[0];
+  };
   const runs = [solve((u) => options.get(u.key)[0])];
   if (mine.some(u => eager(u) !== options.get(u.key)[0])) runs.push(solve(eager));
+  if (P.alpha > 0 && mine.some(u => ready(u) !== options.get(u.key)[0])) runs.push(solve(ready));
   const bestRun = runs.reduce((a, r) => (r.total > a.total + 1e-9 ? r : a));
   chosen = bestRun.chosen;
   const detail = bestRun.detail;
@@ -866,7 +969,7 @@ export function coachPlan(c, params = {}) {
       const next = settle([worst, ...best.order.filter(u => u !== worst)]);
       if (next.cost < best.cost - 0.5) best = next; else break;
     }
-    for (const [key, pt] of best.patch) Object.assign(chosen.get(key), pt);
+    for (const [key, pt] of best.patch) Object.assign(chosen.get(key), pt, { _next: null });
   }
 
   // ---- the targets, for the positions the plan gives
@@ -875,7 +978,10 @@ export function coachPlan(c, params = {}) {
     return { ...u, x: o.mx ?? o.x, y: o.my ?? o.y, move: 0, moveLeft: 0, shootMove: 0, movedFar: (o.moveDist ?? o.dist) + can.get(u.key).was > 3, noShoot: !!(o.fallback || (o.adv && !(u.assaultRanges?.length)) || !can.get(u.key).canShoot), noCharge: o.kind !== 'charge', chargeOnly: o.kind === 'charge' ? new Set([o.target]) : null };
   }) }, params, K);
 
-  const att = attacks(), rkEnd = risks(att.rem), opEnd = ocPlan(rkEnd), { oc } = opEnd;
+  const att = attacks(), rkEnd = risks(att.rem), opEnd = ocPlan(rkEnd), { oc } = opEnd, nxEnd = nextTurn(att, rkEnd);
+  // next turn's charges, unit by unit: { target, p (it is still there, not in combat, and gets in), with (the others on it), pk (the target destroyed, all of them together) }
+  const readyOf = new Map();
+  for (const [tk, x] of nxEnd.on) for (const b of x.by) readyOf.set(b.k, { target: tk, p: b.p, with: x.by.filter(q => q.k !== b.k).map(q => q.k), pk: x.pk ?? 0 });
   // what a charge does besides its fight: their unit is in combat when their turn comes, and one that Falls Back does not
   // shoot or charge (09.07). Read off the plan itself: what my other units lose in their turn with this charge tying
   // nothing up (was) and with it (now: the plan's own figure) - everything else as it is: where the units end, what my
@@ -917,12 +1023,19 @@ export function coachPlan(c, params = {}) {
       const th = K.theirOc[ob.id], d = K.dOf.get(ob.id);
       why.push(`${ob.label}: ${Math.round(oc[ob.id])} OC against ${Math.round(th)}${d && d.max > th ? `; they can bring ${Math.round(d.max)}` : ''}`);
     }
+    // (placed to charge next turn: who, how likely, with whom)
+    const rd = readyOf.get(u.key);
+    if (rd) {
+      const tn = byT.get(rd.target)?.name ?? rd.target, x = nextOf(u.key, o).find(n => n.t === rd.target);
+      const line = `${o.wait ? 'waits here to charge' : 'in reach to charge'} ${tn} next turn: ${Math.round((x?.p ?? 0) * 100)}% it gets in (its move and the roll)${o._tied > 0.03 ? `; ${Math.round(o._tied * 100)}% they charge it first` : '; out of reach of their charges'}${rd.with.length ? `; with ${rd.with.map(k => unitOf.get(k)?.name ?? k).join(', ')}, ${tn} destroyed ${Math.round(rd.pk * 100)}% of the time` : `; ${tn} destroyed ${Math.round(rd.pk * 100)}% of the time`}`;
+      if (o.wait) why.unshift(line); else why.push(line);
+    }
     // (where it is set down, when not where it was first sent: after what the move is for)
     if (o.note) why.push(o.note);
     const kind = o.kind === 'stay' ? (holds.length ? 'hold' : 'stay') : o.kind;
     return { unit: u.key, name: u.name, kind, label: o.label ?? holds[0]?.label ?? '', x: o.x, y: o.y, dist: o.dist ?? 0, ...(o.obj ? { obj: o.obj } : holds[0] && kind === 'hold' ? { obj: holds[0].id } : {}),
       ...(o.target ? { target: o.target } : {}), ...(o.adv ? { adv: true, ...(o.roll ? { advRoll: o.roll, advP: o.p } : {}) } : {}), ...(o.chargeP != null ? { chargeP: o.chargeP, need: o.need } : {}), ...(o.fallback ? { fallback: true } : {}), ...(o.mx != null ? { mx: o.mx, my: o.my, moveDist: o.moveDist ?? 0 } : {}),
-      ...(o.stage ? { stage: o.stage } : {}), ...(o.safe ? { safe: true } : {}), ...(o.held ? { held: o.held } : {}), ...(o.apart ? { apart: true } : {}), ...(o.short ? { short: true } : {}), ...(o.crowd ? { crowd: true } : {}), ...(o.note ? { note: o.note } : {}), ...(tie.get(u.key) && o.melee ? { tie: tie.get(u.key).map(x => ({ unit: x.unit, now: x.now, was: x.was })) } : {}), fixed: !can.get(u.key).canMove,
+      ...(o.stage ? { stage: o.stage } : {}), ...(o.wait ? { wait: o.wait } : {}), ...(rd ? { ready: rd } : {}), ...(o.safe ? { safe: true } : {}), ...(o.held ? { held: o.held } : {}), ...(o.apart ? { apart: true } : {}), ...(o.short ? { short: true } : {}), ...(o.crowd ? { crowd: true } : {}), ...(o.note ? { note: o.note } : {}), ...(tie.get(u.key) && o.melee ? { tie: tie.get(u.key).map(x => ({ unit: x.unit, now: x.now, was: x.was })) } : {}), fixed: !can.get(u.key).canMove,
       holds: holds.map(h => h.id), risk: rkEnd.get(u.key) ?? 0, value: mineV - (sc[0]?.v ?? mineV), why, alt, shoot: targets.get(u.key) ?? null, fight };
   });
   // (12.04) the order to fight in: where striking first saves most (fightOrder)
@@ -1034,7 +1147,9 @@ export function coachPlan(c, params = {}) {
     }
   }
 
-  return { moves, targets, kills, value: totalOf(), ctx: K, on: att.on, objectives, threats, score, answers, tricks, fightFirst, ...(trace ? { trace } : {}) };
+  // next turn's charges, target by target: { target, name, by: [unitKey], pk (destroyed, all of them together) }
+  const next = [...nxEnd.on].filter(([, x]) => x.by.length).map(([tk, x]) => ({ target: tk, name: byT.get(tk)?.name ?? tk, by: x.by.map(b => b.k), pk: x.pk ?? 0 })).sort((a, b) => b.by.length - a.by.length || b.pk - a.pk);
+  return { moves, targets, kills, value: totalOf(), ctx: K, on: att.on, objectives, threats, score, answers, tricks, fightFirst, next, ...(trace ? { trace } : {}) };
 }
 
 /**
@@ -1093,7 +1208,7 @@ export function coachTargets(c, params = {}, K = coachContext(c, params)) {
 
 /** A plan as plain data (it comes back from a worker: no Map, no functions). */
 export function plainPlan(plan) {
-  return { moves: plan.moves, kills: plan.kills, value: plan.value, objectives: plan.objectives, threats: plan.threats, score: plan.score, answers: plan.answers ?? [], tricks: plan.tricks ?? [], fightFirst: plan.fightFirst ?? null,
+  return { moves: plan.moves, kills: plan.kills, value: plan.value, objectives: plan.objectives, threats: plan.threats, score: plan.score, answers: plan.answers ?? [], tricks: plan.tricks ?? [], fightFirst: plan.fightFirst ?? null, next: plan.next ?? [],
     targets: Object.fromEntries(plan.targets), on: Object.fromEntries(plan.on) };
 }
 
