@@ -3073,6 +3073,8 @@ function detectionOf(t) {
 }
 
 const MOVE_RINGS = new Set(['move', 'advance', 'charge']);
+/** Deep Strike (24.09) and Infiltrators (24.20) units must be set up more than 8" from every enemy model. */
+const SCREEN_RANGE = 8;
 /** Where a unit on the board started this turn: its position on the previous step (null on Deploy, or if it was not on the board). */
 function turnStart(t) {
   const i = curIndex();
@@ -3135,6 +3137,7 @@ function ringRadius(u, kind) {
   if (kind === 'advance') return u.move + 6;
   if (kind === 'charge') return u.move + 7;
   if (kind === 'engage') return ENGAGEMENT_RANGE;
+  if (kind === 'screen') return SCREEN_RANGE;
   if (kind.startsWith('r')) return Number(kind.slice(1));
   return 0;
 }
@@ -3178,6 +3181,7 @@ export function boardSvg({ forExport = false } = {}) {
   if (b.measure && !forExport) parts.push(measureSvg(l, fontK0(vb)));
   if (!forExport || b.danger) parts.push(dangerSvg(b));
   if (b.arrive) parts.push(arriveSvg(b));
+  if (b.screen) parts.push(screenSvg(b));
   // over a photo the bases are see-through so the real models show underneath
   const tokAlpha = photo && photoMode !== 'map' ? 0.5 : 1;
   const toks = placed();
@@ -3199,7 +3203,7 @@ export function boardSvg({ forExport = false } = {}) {
       // movement rings (Move, Advance, Charge) are measured from where the unit started this turn:
       // its position at the end of the previous step, so they stay put while the unit is moved
       const o = MOVE_RINGS.has(k) && start ? start : { x: sel.x, y: sel.y, models: sel.models };
-      parts.push(`<g opacity="0.16" data-ring="${k}" data-from="${o === start ? 'start' : 'here'}">${o.models.map(m => `<circle cx="${f2(o.x + m.dx)}" cy="${f2(o.y + m.dy)}" r="${f2(R + Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0))}" fill="${C[sel.side]}"/>`).join('')}</g>`);
+      parts.push(`<g opacity="0.16" data-ring="${k}" data-r="${R}" data-from="${o === start ? 'start' : 'here'}">${o.models.map(m => `<circle cx="${f2(o.x + m.dx)}" cy="${f2(o.y + m.dy)}" r="${f2(R + Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0))}" fill="${C[sel.side]}"/>`).join('')}</g>`);
     }
     // where it started this turn: a dashed outline, once it has been moved away from there
     if (start && kinds.some(k => MOVE_RINGS.has(k)) && Math.hypot(start.x - sel.x, start.y - sel.y) > 0.05) {
@@ -3462,6 +3466,42 @@ function arriveDetailHtml(b) {
       <br>${a.off.length ? `Not on the board in this step: <b>${a.off.map(u => `${ctx.esc(short(u))}${a.dsOff.includes(u) ? ' (Deep Strike)' : ''}`).join(', ')}</b>.` : `All of ${a.X}'s units are on the board in this step.`}</span>` : ''}`;
 }
 
+// ---- 🛡 8" screen: everything within 8" of an army's models, where the other army's Deep Strike (24.09) and
+// Infiltrators (24.20) units cannot be set up
+function screenInfo(b) {
+  const X = b.screen;
+  if (!X || !plan()) return null;
+  const Y = X === 'A' ? 'B' : 'A';
+  const toks = placed().filter(t => t.side === X);
+  const army = ctx.state.armies[Y];
+  const flag = (f) => (army?.units ?? []).filter(u => unitInfo(Y, u.key)?.flags?.[f]).map(u => shortName(u.name));
+  return { X, Y, toks, models: toks.reduce((n, t) => n + t.models.length, 0), ds: flag('deepStrike'), inf: flag('infiltrators') };
+}
+function screenSvg(b) {
+  const a = screenInfo(b);
+  if (!a) return '';
+  const circ = a.toks.flatMap(t => t.models.map(m => `<circle cx="${f2(t.x + m.dx)}" cy="${f2(t.y + m.dy)}" r="${f2(SCREEN_RANGE + Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0))}"/>`)).join('');
+  // the union of the circles in one flat tint, and a dashed edge where it ends
+  return `<g id="screen-layer" data-screen="${a.X}" data-r="${SCREEN_RANGE}" data-n="${a.models}" pointer-events="none">`
+    + `<g opacity="0.14" fill="${C[a.X]}">${circ}</g>`
+    + `<g fill="none" stroke="${C[a.X]}" stroke-width="0.1" stroke-dasharray="0.6 0.4" opacity="0.7">${circ}</g></g>`;
+}
+function screenBar() {
+  const b = boardState();
+  return `<span class="lab tiny muted">🛡 8" screen</span>
+    ${ctx.seg('board-screen', b.screen ?? 'off', [['off', 'Off'], ['A', 'A'], ['B', 'B']], 'compact')}
+    ${screenDetailHtml(b)}`;
+}
+/** With the screen overlay on: what the shading means and who it keeps out. */
+function screenDetailHtml(b) {
+  const a = screenInfo(b);
+  if (!a) return '';
+  const esc = ctx.esc;
+  const who = [a.ds.length ? `Deep Strike: <b>${a.ds.map(esc).join(', ')}</b>` : '', a.inf.length ? `Infiltrators: <b>${a.inf.map(esc).join(', ')}</b>` : ''].filter(Boolean).join(' · ');
+  return `<span class="tiny muted" style="flex-basis:100%" id="board-screen-note">${a.models ? `Shaded: within 8" of ${a.X}'s ${a.models} model${a.models === 1 ? '' : 's'} on the board. ${ctx.state.armies[a.Y]?.practice ? 'Enemy' : `${a.Y}'s`} Deep Strike (24.09) and Infiltrators (24.20) units must be set up more than 8" away, so they cannot land in the shading.` : `None of ${a.X}'s models are on the board in this step.`}
+    ${ctx.state.armies[a.Y]?.practice ? '' : `<br>${who || `${a.Y} has no Deep Strike or Infiltrators units.`}`}</span>`;
+}
+
 // ---- 📐 Bases: two base circles you line up with bases on the table photo (or anywhere on the map); the
 // distance between their closest points (01.04), and how sure it is on a photo (measure.mjs)
 function measInfo(m) {
@@ -3649,6 +3689,7 @@ export function boardView() {
     <section class="section">
       <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center" id="board-danger-bar">${dangerBar()}</div>
       <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" id="board-arrive-bar">${arriveBar()}</div>
+      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" id="board-screen-bar">${screenBar()}</div>
       ${ctx.state.view === 'table' ? '' : planToolsHtml()}
     </section>
   </div></div>`;
@@ -3772,9 +3813,11 @@ function armyColInner(X) {
     <div class="chips" style="margin-top:6px">
       <button class="chip ${b.danger === X ? 'on' : ''}" data-action="board-danger" data-value="${b.danger === X ? 'off' : X}" id="board-danger-${X}" aria-pressed="${b.danger === X}" aria-label="Danger next turn from ${X}" title="Where ${X} can shoot and charge next turn">⚠ Danger</button>
       <button class="chip ${b.arrive === X ? 'on' : ''}" data-action="board-arrive" data-value="${b.arrive === X ? 'off' : X}" id="board-arrive-${X}" aria-pressed="${b.arrive === X}" aria-label="Where ${X}'s reserves can arrive" title="Where ${X}'s reserves can arrive">⇣ Reserves</button>
+      <button class="chip ${b.screen === X ? 'on' : ''}" data-action="board-screen" data-value="${b.screen === X ? 'off' : X}" id="board-screen-${X}" aria-pressed="${b.screen === X}" aria-label="Everything within 8 inches of ${X}'s models" title="Within 8&quot; of ${X}'s models: the other army's Deep Strike and Infiltrators units cannot be set up there">🛡 8" screen</button>
     </div>
     ${b.danger === X ? `<div class="row tri-detail" style="gap:6px;flex-wrap:wrap;align-items:center">${dangerDetailHtml(b)}</div>` : ''}
     ${b.arrive === X ? `<div class="row tri-detail" style="gap:6px;flex-wrap:wrap;align-items:center">${arriveDetailHtml(b)}</div>` : ''}
+    ${b.screen === X ? `<div class="row tri-detail" style="gap:6px;flex-wrap:wrap;align-items:center">${screenDetailHtml(b)}</div>` : ''}
     ${s1 && s2 && s2.side === X ? pairHtml(s1, s2) : ''}
     <div class="row wrap-row" style="margin-top:8px;gap:6px;align-items:center"><span class="lab tiny muted" id="board-units-lab-${X}" style="flex:1 0 auto;white-space:nowrap">Units · ${onBoardN}/${a.units.length} on the board</span>
       ${!di && restOf(X).length >= 2 ? `<button class="chip" data-action="board-place-all" data-side="${X}" id="board-place-all-${X}" title="Set up every unit that is not on the table yet in ${X}'s deployment zone: a starting point to drag from">⚡ Place the rest (${restOf(X).length})</button>` : ''}</div>
@@ -3786,6 +3829,7 @@ function armyColInner(X) {
 function triUnitPanel(s1, toks) {
   const b = boardState();
   return `<div class="tiny muted">${statsLine(s1)}</div>
+    ${quickRingsHtml(s1)}
     ${notesPanel(s1)}
     ${foldHtml('rings', 'Show around it', `<div class="chips tri-rings">${ringsHtml(s1)}</div>${seeNote()}`, { id: 'board-rings-fold' })}
     ${coherencyHtml(s1)}
@@ -3902,7 +3946,7 @@ function dockHtml() {
   const u = s1.u;
   const ringChip = (k, lab) => ctx.chip('board-ring', !!b.rings[k], lab, `data-k="${k}"`);
   const det = detectionOf(s1);
-  const rings = [ringChip('move', `Move ${u.move}"`), u.melee ? ringChip('charge', 'Charge') : '', ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)), det.range ? ringChip('detect', `Seen ${det.range}"`) : ''].join('');
+  const rings = [ringChip('move', `Move ${u.move}"`), ringChip('advance', `Adv ${u.move + 6}"`), ringChip('screen', '🛡 8"'), u.melee ? ringChip('charge', 'Charge') : '', ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)), det.range ? ringChip('detect', `Seen ${det.range}"`) : ''].join('');
   let pair = '';
   if (s2) {
     const gap = unitGap(s1, s2), enemy = s1.side !== s2.side;
@@ -3978,8 +4022,20 @@ function ringsHtml(s1) {
     ringChip('advance', `Move + Advance (max ${u.move + 6}")`),
     u.melee ? ringChip('charge', `Charge threat (${u.move}" + 7" avg)`) : '',
     ringChip('engage', 'Engagement 2"'),
+    ringChip('screen', '🛡 Screen 8" (no Deep Strike / Infiltrators)'),
     ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)),
   ].join('');
+}
+/** The rings you want most, always in view on the tablet (the rest are in "Show around it"). */
+function quickRingsHtml(s1) {
+  const b = boardState(), u = s1.u;
+  const ringChip = (k, lab, title) => ctx.chip('board-ring', !!b.rings[k], lab, `data-k="${k}" data-quick="1" title="${title}"`);
+  return `<div class="chips tri-quick-rings" id="board-quick-rings" style="margin-top:6px">
+    ${ringChip('move', `Move ${u.move}"`, 'How far it can move')}
+    ${ringChip('advance', `Advance ${u.move + 6}"`, 'Move + Advance (max)')}
+    ${u.melee ? ringChip('charge', `Charge ${u.move + 7}"`, 'Move + an average 7" charge') : ''}
+    ${ringChip('screen', '🛡 8"', 'Screen: enemy Deep Strike / Infiltrators units cannot be set up within 8&quot;')}
+  </div>`;
 }
 const statsLine = (s1) => `${s1.u.left < s1.u.total ? `<b>${s1.u.left}</b> of ${s1.u.total} models left` : `${s1.u.cu.models} models`} · M${s1.u.move}"${s1.u.ranges.length ? ` · ranges ${s1.u.ranges.map(r => `${r}"`).join(', ')}` : ''}${s1.models.some(m => m.fp.approx) ? ' · footprint approximate' : ''}`;
 /** Facing, nudge arrows, formation and the gap between bases. */
@@ -4393,6 +4449,8 @@ export function refreshBoard() {
   if (dbar) dbar.innerHTML = dangerBar();
   const abar = document.getElementById('board-arrive-bar');
   if (abar) abar.innerHTML = arriveBar();
+  const sbar = document.getElementById('board-screen-bar');
+  if (sbar) sbar.innerHTML = screenBar();
   const tree = document.getElementById('board-tree-host');
   if (tree) tree.innerHTML = treeHtml();
   const tmap = document.getElementById('board-treemap-host');
@@ -5510,6 +5568,10 @@ export function boardAction(action, el) {
       b.arrive = el.dataset.value === 'off' ? null : el.dataset.value;
       refreshBoard();
       return null;
+    case 'board-screen':
+      b.screen = el.dataset.value === 'off' ? null : el.dataset.value;
+      refreshBoard();
+      return null;
     case 'board-danger-kind': {
       b.dangerKinds ??= { shoot: true, charge: true };
       b.dangerKinds[el.dataset.k] = !b.dangerKinds[el.dataset.k];
@@ -5753,7 +5815,7 @@ export function boardRestore(snap) {
   b.hist = null;      // a saved game put back is not an undoable change
   b.settings = { ...(b.settings.photoMap ? { photoMap: b.settings.photoMap } : {}), ...(snap?.settings ?? {}) };
   Object.assign(b.plans, JSON.parse(JSON.stringify(snap?.plans ?? {})));
-  b.sel = b.sel2 = null; b.view = null; b.danger = null; b.arrive = null;
+  b.sel = b.sel2 = null; b.view = null; b.danger = null; b.arrive = null; b.screen = null;
   persistBoard();
 }
 
