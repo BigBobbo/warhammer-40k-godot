@@ -906,3 +906,9 @@ body:has(#game-dock) .board-dock { bottom: calc(var(--bar-h) + 6px); }
 #board-svg[data-rot="90"] #board-rot :is(text, rect.lbl) { transform: rotate(-90deg); }
 #board-svg[data-rot="180"] #board-rot :is(text, rect.lbl) { transform: rotate(180deg); }
 #board-svg[data-rot="270"] #board-rot :is(text, rect.lbl) { transform: rotate(90deg); }
+
+/* Board notes (boardview.mjs notesPanel / notesCardHtml) */
+.note-box { margin-top: 8px; padding: 8px; border-radius: 8px; background: #fffbe8; border: 1px solid #ecd98a; }
+.note-row .linkish { padding: 0; }
+.tri-unit .note-dot { color: #8a6d00; font-size: 0.8em; margin-right: 2px; }
+.lib-note { color: #5c4a00; }

@@ -20,7 +20,7 @@ import { chooseWeapons, families, decisions, adjustCount, overSidearms } from '.
 import { CALC_VERSION } from './version.mjs';
 import { DEFAULT_ATTACKER_LIST } from './default-list.mjs';
 import { makeBackup, describeBackup, applyBackup, undoRestore, backupFileName, normalizeCode, CODE_RE, UNDO_KEY, LAST_KEY } from './backup.mjs';
-import { initBoard, boardView, boardAction, boardChange, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
+import { initBoard, boardView, boardAction, boardChange, boardNoteInput, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
@@ -3509,6 +3509,7 @@ app.addEventListener('change', (ev) => {
 });
 app.addEventListener('input', (ev) => {
   const el = ev.target;
+  if (boardNoteInput(el)) return;   // a Board note: kept as it is typed
   if (el.dataset.input === 'mission-score') { missionChange(el); return; }
   if (el.dataset.input === 'text') { state.texts[el.dataset.side] = el.value; persist(); }
   if (el.dataset.input === 'game-name') { state.gameName = el.value; persist(); return; }

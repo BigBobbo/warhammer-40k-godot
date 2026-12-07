@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.185.0",
+      "date": "2026-12-07",
+      "summary": "Combat Calc: notes on your deployment — why each unit is where it is and what it does next",
+      "changes": [
+        "Tap a unit on the Board: its panel has 📝 Notes — one-tap tags (🎯 Objective, 🛡 Screen, 🙈 Hide, ⚔ Strike, 📜 Action, ⏳ Reserve), \"Why here\" and \"Next\". Each turn of a plan has its own notes; on the next turn the unit's panel shows what you planned for it.",
+        "A Notes card lists every unit's note and the plan in a line (\"🧭 castle left, deep strike T2…\"), with 📋 Copy as text for a briefing.",
+        "Units with a note get a ✎ on the map; 🏷 On map also shows their tags and why under them.",
+        "Notes are kept with saved deployments: they load with them in practice or in a real game, and the library shows how many units have notes and the plan's line.",
+        "On the live table (Play › Table) tapping a unit shows your plan for it — the Deploy note and this round's — as a reminder."
+      ]
+    },
+    {
       "version": "1.184.0",
       "date": "2026-12-06",
       "summary": "Combat Calc: turn the Board's map sideways (landscape) or round",

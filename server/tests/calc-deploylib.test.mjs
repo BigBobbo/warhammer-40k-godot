@@ -23,9 +23,9 @@ test('captureEntry keeps my side only, the Deploy step unless with turns, and th
   assert.deepEqual(Object.keys(d.steps[0].tokens).sort(), ['u0', 'u1', 'u3', 'u4']);
   assert.equal(d.steps[0].tokens.u4.in, 'u3', 'an embarked unit keeps its transport (without the side)');
   assert.deepEqual(d.units, { u0: 'Shield-Captain', u1: 'Custodian Guard (1)', u3: 'Land Raider', u4: 'Allarus Custodians' });
-  assert.deepEqual(entryInfo(d), { units: 4, turns: 0 });
+  assert.deepEqual(entryInfo(d), { units: 4, turns: 0, notes: 0 });
   const g = captureEntry({ name: 'Game', layout: 'L1', me: 'A', units, steps, withTurns: true });
-  assert.deepEqual(entryInfo(g), { units: 4, turns: 2 });
+  assert.deepEqual(entryInfo(g), { units: 4, turns: 2, notes: 0 });
   assert.deepEqual(g.steps.map(s => s.name), ['Deploy', 'Turn 1', 'Turn 2']);
   // saved as side B: the same
   const b = captureEntry({ name: 'B', layout: 'L1', me: 'B', units: [{ key: 'u0', name: 'Boyz' }], steps });
@@ -141,4 +141,16 @@ test('practice deployment: the stand-in opponent is an army with no units, read 
   assert.equal(a.practice, true);
   assert.deepEqual(a.units, []);
   assert.deepEqual(a.roster.units, []);
+});
+
+test('notes: the plan\'s note and each unit\'s note are kept with an entry, and counted', () => {
+  const noted = [{ name: 'Deploy', tokens: { 'A:u0': { x: 10, y: 8, note: { why: 'Out of sight', tags: ['hide'] } }, 'A:u1': { x: 20, y: 6 }, 'B:u0': { x: 22, y: 50, note: { why: 'theirs' } } } },
+    { name: 'Turn 1', tokens: { 'A:u0': { x: 12, y: 18 }, 'A:u1': { x: 20, y: 20, note: { next: 'charge' } } } }];
+  const e = captureEntry({ name: 'N', note: 'Castle left', layout: 'L1', me: 'A', units, steps: noted, withTurns: true });
+  assert.equal(e.note, 'Castle left');
+  assert.deepEqual(e.steps[0].tokens.u0.note, { why: 'Out of sight', tags: ['hide'] });
+  assert.equal(entryInfo(e).notes, 2);
+  assert.equal('note' in captureEntry({ name: 'N', layout: 'L1', me: 'A', units, steps: noted }), false);
+  const back = entrySteps(e, { me: 'A', units, mirror: true, withTurns: true });
+  assert.deepEqual(back.steps[0].tokens['A:u0'].note, { why: 'Out of sight', tags: ['hide'] });   // turned round, the note stays
 });

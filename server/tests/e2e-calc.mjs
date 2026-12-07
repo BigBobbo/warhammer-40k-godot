@@ -4871,6 +4871,8 @@ Aggressor Squad (95 points)
     // drag model 0 three inches right: the label shows how far it moved against Move 7"
     // zoomed in on the unit, to see the bases
     for (let z = 0; z < 2; z++) await mp3.locator('button[data-action="board-zoom"][data-z="0.7"]').tap();
+    // (tapping the zoom buttons under the map scrolls the page: the map back in view, not under the sticky header)
+    await intoView(mp3.locator('#board-host'));
     // out away from the rest of the squad (nothing in the way)
     const cen = u0.ms.reduce((a, m) => [a[0] + m[0] / u0.ms.length, a[1] + m[1] / u0.ms.length], [0, 0]);
     const out = [u0.ms[0][0] - cen[0], u0.ms[0][1] - cen[1]], ol = Math.hypot(...out) || 1, ox = 3 * out[0] / ol, oy = 3 * out[1] / ol;

@@ -175,10 +175,13 @@ function planChange(a, z) {
     else if (JSON.stringify(p.scout ?? null) !== JSON.stringify(q.scout ?? null)) label = `${name(tk)}'s Scout move`;
     else if (p.x !== q.x || p.y !== q.y) label = `moved ${name(tk)} ${Math.hypot(q.x - p.x, q.y - p.y).toFixed(1)}"`;
     else if ((p.rot ?? 0) !== (q.rot ?? 0)) label = `turned ${name(tk)}`;
+    else if (JSON.stringify(p.note ?? null) !== JSON.stringify(q.note ?? null)) label = `note on ${name(tk)}`;
     else label = `${name(tk)}'s formation`;
     if (tks.length > 1 && !(p && q && q.in)) label += ` (+${tks.length - 1} more)`;
     return { label, vi, si, tk };
   }
+  const nv = vz.findIndex((vv, i) => (vv.note ?? '') !== (va[i]?.note ?? ''));
+  if (nv >= 0) return { label: 'the plan\'s note', vi: z?.v ?? 0, si: null, tk: null };
   return { label: 'plan change', vi: z?.v ?? 0, si: null, tk: null };
 }
 /** Put a copy of the plan back (undo / redo) and show the turn where it changed, with that unit selected. */
@@ -375,7 +378,8 @@ function libHtml() {
   const rows = list.map((e) => {
     const inf = entryInfo(e), mirror = (e.zone ?? 1) !== zone;
     return `<div class="lib-row" data-lib="${esc(e.id)}" data-turns="${inf.turns}" data-mirror="${mirror ? 1 : 0}" style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line, #ddd)">
-      <div class="small"><b>${esc(e.name)}</b> <span class="tiny muted">· ${inf.units} unit${inf.units === 1 ? '' : 's'} · deployment${inf.turns ? ` + ${inf.turns} turn${inf.turns === 1 ? '' : 's'}` : ''}${mirror ? ' · ⇅ other zone: loads turned round' : ''}</span></div>
+      <div class="small"><b>${esc(e.name)}</b> <span class="tiny muted">· ${inf.units} unit${inf.units === 1 ? '' : 's'} · deployment${inf.turns ? ` + ${inf.turns} turn${inf.turns === 1 ? '' : 's'}` : ''}${inf.notes ? ` · 📝 ${inf.notes}` : ''}${mirror ? ' · ⇅ other zone: loads turned round' : ''}</span></div>
+      ${e.note ? `<div class="tiny lib-note" style="margin-top:2px">🧭 ${esc(e.note)}</div>` : ''}
       <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">
       <button class="chip" data-action="board-lib-load" data-id="${esc(e.id)}" title="Your units where this deployment has them; the turns after it you plan as the game goes">⤓ Load deployment</button>
       ${inf.turns ? `<button class="chip" data-action="board-lib-load" data-id="${esc(e.id)}" data-turns="1" title="The deployment and the ${inf.turns} planned turn${inf.turns === 1 ? '' : 's'} after it. Off plan? ✂ Drop later turns on the turn it changes">⤓ + ${inf.turns} turn${inf.turns === 1 ? '' : 's'}</button>` : ''}
@@ -403,6 +407,176 @@ function libLiveHtml(l, me) {
       <button class="chip" data-action="board-lib-save" data-live="1" id="board-lib-save-live" ${mine ? '' : 'disabled'} title="Keep where your units are on ${esc(st?.name ?? 'this step')} as a deployment for this layout: load it in any game on it, or practise it with no opponent">💾 Save ${onDeploy ? 'this deployment' : `${esc(st?.name ?? 'this step')} as a deployment`}</button></div>
     <div class="tiny muted" style="margin-top:4px">${onDeploy ? 'The deployment as it went on the table.' : 'Your units where they are on this step. For the deployment itself, go to the Deploy step first.'}</div>${note}</div>`;
 }
+// ---- Notes (1.185): why a unit is where it is, and what it does next. On each unit's position in a step
+// (pos.note = { why, next, tags }): a note on Deploy is why it deploys there, one on Turn 1 the plan for that turn. A
+// new turn starts without them (the units are somewhere else by then). The whole plan has one note of its own (on the
+// path's first plan: variant.note). Saved deployments keep both, so notes go with them between practice and games;
+// on the live table the plan it came from is shown as a reminder (read only).
+const NOTE_MAX = 200, PLAN_NOTE_MAX = 300;
+const NOTE_TAGS = [['obj', '🎯', 'Objective'], ['screen', '🛡', 'Screen'], ['hide', '🙈', 'Hide'], ['strike', '⚔', 'Strike'], ['action', '📜', 'Action'], ['reserve', '⏳', 'Reserve']];
+const tagIcons = (n) => (n?.tags ?? []).map(t => NOTE_TAGS.find(x => x[0] === t)?.[1] ?? '').join('');
+const tagNames = (n) => (n?.tags ?? []).map(t => NOTE_TAGS.find(x => x[0] === t)?.[2]).filter(Boolean);
+/** A position's note, or null when it has nothing in it. */
+function noteOf(pos) { const n = pos?.note; return n && (n.why || n.next || n.tags?.length) ? n : null; }
+/** Change a position's note (strings trimmed and cut; an empty note is taken off). */
+function setNote(pos, patch) {
+  const n = { ...(pos.note ?? {}), ...patch };
+  for (const k of ['why', 'next']) { const v = String(n[k] ?? '').trim().slice(0, NOTE_MAX); if (v) n[k] = v; else delete n[k]; }
+  if (!n.tags?.length) delete n.tags;
+  if (Object.keys(n).length) pos.note = n; else delete pos.note;
+}
+/** The first plan of the path on screen (it holds the plan's own note). */
+function notePlan() { const root = planRoot(); return root ? root.variants[rootOf(root.variants, Math.min(root.v, root.variants.length - 1))] : null; }
+/** On the live table: the plan it was made from (its notes are the reminder), else null. */
+function liveSource() {
+  const root = planRoot(), lv = livePlan();
+  if (!root || !lv) return null;
+  const i = root.variants.findIndex(v => !v.live && v.name === lv.liveFrom);
+  const k = i >= 0 ? i : root.variants.findIndex(v => !v.live);
+  return k >= 0 ? { v: root.variants[k], steps: resolveSteps(root.variants, k) } : null;
+}
+/** A unit's notes in the plan behind the live table: [{ step, note }] for Deploy and the battle round on screen. */
+function liveNotes(tk) {
+  const src = liveSource();
+  if (!src) return [];
+  const at = Math.min(curIndex(), src.steps.length - 1), out = [];
+  for (const i of [...new Set([0, at])]) { const n = noteOf(src.steps[i]?.tokens?.[tk]); if (n) out.push({ step: src.steps[i].name ?? (i ? `Turn ${i}` : 'Deploy'), note: n }); }
+  return out;
+}
+/** The note shown for a unit on the map and in the lists: this step's (on the live table: its plan's). */
+function noteFor(tk) {
+  if (livePlan()) { const l = liveNotes(tk); return l.length ? l[l.length - 1].note : null; }
+  return noteOf(stepTokens()[tk]);
+}
+/** The note of the turn before for this unit (what it was meant to do next). */
+function prevNote(tk) {
+  const i = curIndex();
+  if (i < 1 || livePlan()) return null;
+  const st = curSteps()[i - 1], n = noteOf(st?.tokens?.[tk]);
+  return n?.next ? { step: st.name ?? (i - 1 ? `Turn ${i - 1}` : 'Deploy'), next: n.next } : null;
+}
+const noteLine = (n, esc) => `${tagIcons(n) ? `<span title="${esc(tagNames(n).join(', '))}">${tagIcons(n)}</span> ` : ''}${n.why ? esc(n.why) : ''}${n.next ? `${n.why ? ' ' : ''}<span class="muted">→ ${esc(n.next)}</span>` : ''}`;
+/** In the selected unit's panel: why here, what next and the tags (on the live table: the plan's, read only). */
+function notesPanel(s1) {
+  const esc = ctx.esc, p = plan();
+  if (!p) return '';
+  if (p.live) {
+    const l = liveNotes(s1.tk);
+    if (!l.length) return '';
+    return `<div class="note-box" id="board-unit-notes" data-live="1"><div class="tiny muted">📝 Your plan for it (“${esc(liveSource()?.v.name ?? '')}”)</div>
+      ${l.map(x => `<div class="small" style="margin-top:2px"><b>${esc(x.step)}:</b> ${noteLine(x.note, esc)}</div>`).join('')}</div>`;
+  }
+  if (p.drill) return '';
+  const pos = stepTokens()[s1.tk], n = noteOf(pos) ?? {}, prev = prevNote(s1.tk), stepName = curSteps()[curIndex()]?.name ?? '';
+  const on = new Set(n.tags ?? []);
+  return `<div class="note-box" id="board-unit-notes" data-tk="${esc(s1.tk)}">
+    <div class="row" style="gap:6px;align-items:center"><span class="small grow">📝 <b>Notes</b> <span class="tiny muted">· ${esc(stepName)}</span></span></div>
+    ${prev ? `<div class="tiny" id="board-note-prev" style="margin-top:2px">Planned on ${esc(prev.step)}: <b>${esc(prev.next)}</b></div>` : ''}
+    <div class="chips" style="margin-top:4px">${NOTE_TAGS.map(([id, ic, nm]) => `<button class="chip ${on.has(id) ? 'on' : ''}" data-action="board-note-tag" data-tag="${id}" aria-pressed="${on.has(id)}">${ic} ${nm}</button>`).join('')}</div>
+    <input class="sel" style="margin-top:6px;width:100%" data-input="board-note" data-tk="${esc(s1.tk)}" data-si="${curIndex()}" data-field="why" id="board-note-why" maxlength="${NOTE_MAX}" value="${esc(n.why ?? '')}" placeholder="${curIndex() ? 'Why it goes here this turn' : 'Why here? e.g. out of sight of their Lascannons'}" aria-label="Why this unit is here">
+    <input class="sel" style="margin-top:6px;width:100%" data-input="board-note" data-tk="${esc(s1.tk)}" data-si="${curIndex()}" data-field="next" id="board-note-next" maxlength="${NOTE_MAX}" value="${esc(n.next ?? '')}" placeholder="Next? e.g. Turn 1: onto the centre objective" aria-label="What this unit does next">
+  </div>`;
+}
+/** The notes card: the plan's note and every unit's note on this step (on the live table: the plan's, as a reminder). */
+function notesCardHtml() {
+  const b = boardState(), p = plan(), esc = ctx.esc, st = ctx.state;
+  if (!p || p.drill || !st.armies.A || !st.armies.B) return '';
+  const live = !!p.live, src = live ? liveSource() : null;
+  const np = live ? src?.v : notePlan();
+  const stepName = curSteps()[curIndex()]?.name ?? '';
+  const units = [];
+  for (const X of ['A', 'B']) for (const u of st.armies[X].units) {
+    const tk = `${X}:${u.key}`, n = noteFor(tk);
+    if (n) units.push({ tk, X, name: u.name, n });
+  }
+  const me = mySide();
+  units.sort((a, c) => (a.X === me ? 0 : 1) - (c.X === me ? 0 : 1));
+  const rows = units.map(r => `<div class="note-row" data-note="${esc(r.tk)}" style="margin-top:6px"><button class="linkish small" data-action="board-pick" data-tk="${esc(r.tk)}" style="color:var(--side-${r.X.toLowerCase()}-ink)"><b>${esc(r.name)}</b></button>
+      <div class="small">${noteLine(r.n, esc)}</div></div>`).join('');
+  const open = b.notesOpen ?? true;
+  const head = `<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="small grow">📝 <b>${live ? 'Your plan' : 'Notes'}</b> <span class="tiny muted">· ${live ? `from “${esc(src?.v.name ?? '')}”` : esc(stepName)} · ${units.length} unit${units.length === 1 ? '' : 's'}</span></span>
+      ${ctx.chip('board-note-map', !!b.noteMap, '🏷 On map', 'id="board-note-map" title="Show each unit\'s tags and why on the map"')}
+      <button class="icon-btn" data-action="board-notes-toggle" aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} the notes">${open ? '▴' : '▾'}</button></div>`;
+  if (!open) return `<div class="card" id="board-notes" data-n="${units.length}" data-open="0">${head}</div>`;
+  const planNote = live ? (np?.note ? `<div class="small" id="board-plan-note-read" style="margin-top:6px">🧭 <b>${esc(np.note)}</b></div>` : '')
+    : `<textarea class="sel" rows="2" style="margin-top:6px;width:100%;resize:vertical;font:inherit" data-input="board-plan-note" data-vid="${esc(np?.id ?? '')}" id="board-plan-note" maxlength="${PLAN_NOTE_MAX}" placeholder="🧭 The plan in a line, e.g. castle left, Allarus deep strike T2" aria-label="The plan in a line">${esc(np?.note ?? '')}</textarea>`;
+  const empty = units.length ? '' : `<div class="tiny muted" style="margin-top:6px">${live ? 'The plan behind the live table has no unit notes for this round.' : 'Tap a unit, then say why it is here and what it does next (or tap a tag). Notes are kept with the plan and with a saved deployment.'}</div>`;
+  const msg = b.notesMsg ? `<div class="tiny" id="board-notes-msg" style="margin-top:6px">${esc(b.notesMsg)}</div>` : '';
+  return `<div class="card" id="board-notes" data-n="${units.length}" data-open="1">${head}${planNote}${rows}${empty}
+    ${units.length || np?.note ? `<div class="row" style="margin-top:8px"><button class="chip" data-action="board-notes-copy" id="board-notes-copy" title="Copy the plan and the notes as text (a briefing to keep or send)">📋 Copy as text</button></div>` : ''}${msg}</div>`;
+}
+/** The plan and its notes as plain text (📋 Copy as text). */
+function notesText() {
+  const st = ctx.state, l = currentLayout(), live = !!livePlan(), src = live ? liveSource() : null, np = live ? src?.v : notePlan();
+  const lines = [`${np?.name ?? 'Plan'} · ${l ? `Layout ${layoutLetter(l.variant)} · ${DEPLOYMENTS[l.deployment]?.name ?? ''}` : ''} · ${curSteps()[curIndex()]?.name ?? ''}`];
+  if (np?.note) lines.push(`Plan: ${np.note}`);
+  for (const X of ['A', 'B']) for (const u of st.armies[X]?.units ?? []) {
+    const n = noteFor(`${X}:${u.key}`);
+    if (!n) continue;
+    const tags = tagNames(n);
+    lines.push(`• ${u.name}${tags.length ? ` [${tags.join(', ')}]` : ''}${n.why ? `: ${n.why}` : ''}${n.next ? ` → next: ${n.next}` : ''}`);
+  }
+  return lines.join('\n');
+}
+/** On the map: a ✎ by each unit with a note; with 🏷 On map, its tags and why under it. */
+function noteSvg(t, fontK, rot) {
+  const n = noteFor(t.tk);
+  if (!n) return '';
+  const rad = (m) => m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0, m.fp.ry ?? 0, m.fp.hh ?? 0);
+  const u = screenUp(rot), side = { x: -u.y, y: u.x };   // right on screen, as a direction on the table
+  const reach = (d) => Math.max(...t.models.map(m => m.dx * d.x + m.dy * d.y + rad(m)));
+  const r0 = 0.5 * fontK, kx = reach(side) + 0.2 * fontK, ky = reach(u) - 0.1 * fontK;
+  const bx = t.x + side.x * kx + u.x * ky, by = t.y + side.y * kx + u.y * ky;
+  let out = `<g class="note-mark" data-note-tk="${t.tk}" pointer-events="none"><circle cx="${f2(bx)}" cy="${f2(by)}" r="${f2(r0)}" fill="#fff8d6" stroke="#8a6d00" stroke-width="${f2(0.08 * fontK)}"/>`
+    + `<text x="${f2(bx)}" y="${f2(by)}" font-size="${f2(0.7 * fontK)}" text-anchor="middle" dominant-baseline="central" fill="#8a6d00">✎</text></g>`;
+  if (boardState().noteMap) {
+    const txt = `${tagIcons(n)}${n.why ? ` ${n.why.length > 22 ? `${n.why.slice(0, 21)}…` : n.why}` : ''}`.trim();
+    if (txt) {
+      const d = reach({ x: -u.x, y: -u.y }) + 0.45 * fontK + 0.45 * fontK;
+      out += `<text class="note-lab" data-note-lab="${t.tk}" x="${f2(t.x - u.x * d)}" y="${f2(t.y - u.y * d)}" font-size="${f2(0.8 * fontK)}" text-anchor="middle" dominant-baseline="central" fill="#5c4a00" paint-order="stroke" stroke="#fffbe8" stroke-width="${f2(0.3 * fontK)}" font-family="system-ui,sans-serif" font-weight="600" pointer-events="none">${ctx.esc(txt)}</text>`;
+    }
+  }
+  return out;
+}
+const notesLayerSvg = (toks, fontK, rot) => toks.map(t => noteSvg(t, fontK, rot)).join('');
+/**
+ * A note field typed in: put it on the unit (or plan) the field was drawn for - by its data, not by what is selected
+ * now (a tap on another unit can land before the field's change). -> true when something changed.
+ */
+function applyNote(el) {
+  if (livePlan()) return false;
+  if (el.dataset.input === 'board-plan-note') {
+    const root = planRoot(), np = root?.variants.find(v => v.id === el.dataset.vid) ?? null;
+    if (!np) return false;
+    const v = String(el.value ?? '').trim().slice(0, PLAN_NOTE_MAX);
+    if ((np.note ?? '') === v) return false;
+    if (v) np.note = v; else delete np.note;
+    console.log(`[board] notes: the plan "${np.name}": "${v}"`);
+    return true;
+  }
+  const f = el.dataset.field, si = Number(el.dataset.si), st = curSteps()[si], pos = st?.tokens?.[el.dataset.tk];
+  if (!pos || !['why', 'next'].includes(f)) return false;
+  const was = JSON.stringify(pos.note ?? null);
+  setNote(pos, { [f]: el.value });
+  if (JSON.stringify(pos.note ?? null) === was) return false;
+  console.log(`[board] notes: ${el.dataset.tk} ${f} on ${st.name}: "${pos.note?.[f] ?? ''}"`);
+  return true;
+}
+/** Each key typed in a note field: kept at once (saved quietly: the undo step is made when the field is left). */
+export function boardNoteInput(el) {
+  if (el.dataset.input !== 'board-note' && el.dataset.input !== 'board-plan-note') return false;
+  if (applyNote(el)) { const b = boardState(); try { localStorage.setItem(LS_KEY, JSON.stringify({ settings: b.settings, plans: b.plans, lib: b.lib ?? [] })); } catch { /* best effort */ } }
+  return true;
+}
+/** After a note is typed: the map's notes and the notes card (not the panel being typed in, nor the rest of the map:
+ *  a drag may have just started on it). */
+function refreshNotes() {
+  const layer = document.querySelector('#board-svg #note-layer'), b = boardState(), rot = boardRot();
+  if (layer) layer.innerHTML = notesLayerSvg(placed(), Math.max(0.55, Math.min(1.2, (b.view ?? fullView(rot)).w / fullView(rot).w)), rot);
+  const nh = document.getElementById('board-notes-host');
+  if (nh) nh.innerHTML = notesCardHtml();
+  refreshUndo();
+}
 /** Save the path on screen in the library (the Deploy step, or with the turns after it). */
 function libSave(withTurns, live = false) {
   const b = boardState(), l = currentLayout(), p = plan(), me = mySide(), army = ctx.state.armies[me];
@@ -415,7 +589,8 @@ function libSave(withTurns, live = false) {
   if (!name) return false;
   const same = entriesFor(b.lib, l.id, army.faction).find(e => e.name === name.slice(0, 40));
   if (same && !(globalThis.confirm?.(`Replace the saved plan "${same.name}"?`) ?? true)) return false;
-  const e = captureEntry({ id: same?.id, name, layout: l.id, faction: army.faction, disp: dispOf(me), zone: zoneOf(me), me, units: myUnits(), steps, withTurns: withTurns && !live, saved: new Date().toISOString() });
+  const pn = live ? liveSource()?.v.note : notePlan()?.note;
+  const e = captureEntry({ id: same?.id, name, note: pn, layout: l.id, faction: army.faction, disp: dispOf(me), zone: zoneOf(me), me, units: myUnits(), steps, withTurns: withTurns && !live, saved: new Date().toISOString() });
   const inf = entryInfo(e);
   if (!inf.units) return false;
   b.lib = putEntry(b.lib, e);
@@ -447,9 +622,10 @@ function libLoad(id, withTurns) {
   if (untouched) {
     // an empty plan (a new game): the saved plan goes into it
     Object.assign(p, { name, steps, cur: 0, lib: e.id });
+    if (e.note) p.note = e.note; else delete p.note;
     delete p.when;
   } else {
-    root.variants.push({ name, steps, cur: 0, lib: e.id });
+    root.variants.push({ name, steps, cur: 0, lib: e.id, ...(e.note ? { note: e.note } : {}) });
     ensureIds(root.variants);
     root.v = root.variants.length - 1;
   }
@@ -3064,6 +3240,7 @@ export function boardSvg({ forExport = false } = {}) {
       }).join('')}</g>`
       + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
+  if (!forExport || b.noteMap) parts.push(`<g id="note-layer">${notesLayerSvg(toks, fontK, rot)}</g>`);
   if (trailsOn()) parts.push(trailsSvg(fontK));
   if (!forExport) parts.push(planSvg());
   if (!forExport) parts.push(playoutSvg());
@@ -3445,6 +3622,7 @@ export function boardView() {
       <button class="btn ghost" data-action="board-share">⇪ Share image</button>
       <button class="btn ghost" data-action="share-link" data-from="board" id="share-board">🔗 Share link</button></div>
       ${ctx.shareLinkHtml?.('board') ?? ''}</section>`}
+    <div id="board-notes-host">${notesCardHtml()}</div>
     ${(onDeploy || plan()?.live) && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
     ${!onDeploy ? '' : `<section class="section"><div class="card" id="board-setup">
       ${locked ? `<div class="lockbox" id="board-setup-lock"><span class="grow">🔒 Mission set-up locked: a game is on the tracker (round ${ctx.gameRound?.() ?? '?'}). Changing it now changes both primaries and the map under that game.</span>
@@ -3514,7 +3692,8 @@ function triView() {
     <div class="tri-t">
       <div id="board-next-host">${nextTurnHtml()}</div>
       <div id="board-warnings-host">${stepWarningsHtml()}</div>
-      ${(onDeploy || plan()?.live) && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
+      <div id="board-notes-host">${notesCardHtml()}</div>
+    ${(onDeploy || plan()?.live) && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
       <section class="section">${triBelowMap(onDeploy)}${ctx.state.view === 'table' ? '' : planToolsHtml()}</section>
     </div>
     <aside class="tri-r tri-army" id="board-army-${opp}" data-side="${opp}" style="--side-ink:${sideInk(opp)}"><div id="board-army-${opp}-in">${armyColInner(opp)}</div></aside>
@@ -3575,7 +3754,7 @@ function armyColInner(X) {
     const lost = ui && ui.left < ui.total ? `${ui.left}/${ui.total} · ` : '';
     if (t) {
       const isSel = tk === b.sel, isTgt = tk === b.sel2, isMore = b.selMoreFor === b.sel && !!b.selMore?.includes(tk);
-      const row = `<button class="tri-unit ${isSel || isMore ? 'sel' : ''} ${isTgt ? 'tgt' : ''}" data-action="board-pick" data-tk="${esc(tk)}" aria-pressed="${isSel || isTgt || isMore}">${dot}<span class="nm">${esc(u.name)}</span><span class="tiny muted">${lost}${isTgt ? 'target' : isMore ? 'also attacks' : 'on board'}</span></button>`;
+      const row = `<button class="tri-unit ${isSel || isMore ? 'sel' : ''} ${isTgt ? 'tgt' : ''}" data-action="board-pick" data-tk="${esc(tk)}" aria-pressed="${isSel || isTgt || isMore}">${dot}${noteFor(tk) ? '<span class="note-dot" title="Has a note">✎</span>' : ''}<span class="nm">${esc(u.name)}</span><span class="tiny muted">${lost}${isTgt ? 'target' : isMore ? 'also attacks' : 'on board'}</span></button>`;
       return isSel ? `<div class="tri-selbox">${row}<div id="board-panel">${triUnitPanel(t, toks)}</div></div>` : row;
     }
     if (emb.has(tk)) return `<div class="tri-unit off">${dot}<span class="nm">${esc(u.name)}</span><span class="tiny muted">embarked</span></div>`;
@@ -3607,6 +3786,7 @@ function armyColInner(X) {
 function triUnitPanel(s1, toks) {
   const b = boardState();
   return `<div class="tiny muted">${statsLine(s1)}</div>
+    ${notesPanel(s1)}
     ${foldHtml('rings', 'Show around it', `<div class="chips tri-rings">${ringsHtml(s1)}</div>${seeNote()}`, { id: 'board-rings-fold' })}
     ${coherencyHtml(s1)}
     <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${modelsBtn(s1)}${stepTokens()[s1.tk]?.mo && b.modelsOf !== s1.tk ? '<button class="chip" data-action="board-models-reset">↺ Formation</button>' : ''}</div>
@@ -4083,6 +4263,7 @@ function selectionPanel() {
       <div class="muted tiny">${statsLine(s1)}</div></div>
       <button class="icon-btn" data-action="board-remove" aria-label="Remove from board">✕</button></div>
     <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${modelsBtn(s1)}${stepTokens()[s1.tk]?.mo ? '<button class="chip" data-action="board-models-reset">↺ Formation</button>' : ''}</div>
+    ${notesPanel(s1)}
     ${foldHtml('pos', 'Position · facing · formation', `${posHtml(s1)}${spacingHtml(s1)}`, { id: 'board-pos-fold' })}
     ${shockHtml(s1)}
     ${lossHtml(s1)}
@@ -4739,6 +4920,28 @@ export function boardAction(action, el) {
       persistBoard();
       return 'render';
     }
+    case 'board-note-tag': {
+      const pos = b.sel && stepTokens()[b.sel], tag = el.dataset.tag;
+      if (!pos || livePlan() || !NOTE_TAGS.some(x => x[0] === tag)) return null;
+      const tags = new Set(pos.note?.tags ?? []);
+      if (tags.has(tag)) tags.delete(tag); else tags.add(tag);
+      setNote(pos, { tags: NOTE_TAGS.map(x => x[0]).filter(x => tags.has(x)) });
+      console.log(`[board] notes: ${b.sel} tags ${JSON.stringify(pos.note?.tags ?? [])} on ${curSteps()[curIndex()]?.name}`);
+      persistBoard();
+      refreshBoard();
+      const nh = document.getElementById('board-notes-host'); if (nh) nh.innerHTML = notesCardHtml();
+      return null;
+    }
+    case 'board-note-map': b.noteMap = !b.noteMap; console.log(`[board] notes on the map ${b.noteMap ? 'on' : 'off'}`); return 'render';
+    case 'board-notes-toggle': b.notesOpen = !(b.notesOpen ?? true); return 'render';
+    case 'board-notes-copy': {
+      const txt = notesText(), n = txt.split('\n').filter(x => x.startsWith('• ')).length;
+      const done = (how) => { b.notesMsg = how; const nh = document.getElementById('board-notes-host'); if (nh) nh.innerHTML = notesCardHtml(); };
+      globalThis.__lastNotesText = txt;
+      console.log(`[board] notes: copied as text (${n} units, ${txt.length} characters)`);
+      (navigator.clipboard?.writeText(txt) ?? Promise.reject(new Error('no clipboard'))).then(() => done(`Copied: the plan and ${n} unit note${n === 1 ? '' : 's'}.`), () => { globalThis.prompt?.('Copy the notes', txt); done('Shown to copy.'); });
+      return null;
+    }
     case 'board-lib-load':
       libLoad(el.dataset.id, el.dataset.turns === '1');
       return 'render';
@@ -5119,6 +5322,7 @@ export function boardAction(action, el) {
       const steps = curSteps();
       const nt = JSON.parse(JSON.stringify(steps[curIndex()]?.tokens ?? steps[steps.length - 1]?.tokens ?? {}));
       for (const pos of Object.values(nt)) if (pos?.scout) { pos.x = pos.scout.x; pos.y = pos.scout.y; delete pos.scout; } // Turn 1 starts after the Scout moves
+      for (const pos of Object.values(nt)) if (pos?.note) delete pos.note;   // a new turn's notes start empty (the turn before's "next" is shown)
       p.steps.push({ name: `Turn ${steps.length}`, tokens: nt });
       p.cur = curSteps().length - 1;
       persistBoard();
@@ -5339,6 +5543,13 @@ export function boardAction(action, el) {
 
 export function boardChange(el) {
   const b = boardState();
+  if (el.dataset.input === 'board-note' || el.dataset.input === 'board-plan-note') {
+    if (livePlan()) return false;
+    applyNote(el);    // (usually already in: each key is kept as it is typed)
+    persistBoard();   // one undo step per field edited: the plan as it was when the field was entered
+    refreshNotes();   // (the panel is not drawn again: the next field keeps the focus)
+    return false;
+  }
   if (el.dataset.input === 'board-hull') {
     const v = Number(el.value), label = el.dataset.label;
     if (!label || !(v >= 1 && v <= 30)) return null;
