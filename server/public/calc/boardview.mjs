@@ -3829,7 +3829,6 @@ function armyColInner(X) {
 function triUnitPanel(s1, toks) {
   const b = boardState();
   return `<div class="tiny muted">${statsLine(s1)}</div>
-    ${quickRingsHtml(s1)}
     ${notesPanel(s1)}
     ${foldHtml('rings', 'Show around it', `<div class="chips tri-rings">${ringsHtml(s1)}</div>${seeNote()}`, { id: 'board-rings-fold' })}
     ${coherencyHtml(s1)}
@@ -3946,7 +3945,7 @@ function dockHtml() {
   const u = s1.u;
   const ringChip = (k, lab) => ctx.chip('board-ring', !!b.rings[k], lab, `data-k="${k}"`);
   const det = detectionOf(s1);
-  const rings = [ringChip('move', `Move ${u.move}"`), ringChip('advance', `Adv ${u.move + 6}"`), ringChip('screen', '🛡 8"'), u.melee ? ringChip('charge', 'Charge') : '', ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)), det.range ? ringChip('detect', `Seen ${det.range}"`) : ''].join('');
+  const rings = [ringChip('move', `Move ${u.move}"`), ringChip('screen', '🛡 8"'), u.melee ? ringChip('charge', 'Charge') : '', ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)), det.range ? ringChip('detect', `Seen ${det.range}"`) : ''].join('');
   let pair = '';
   if (s2) {
     const gap = unitGap(s1, s2), enemy = s1.side !== s2.side;
@@ -4025,17 +4024,6 @@ function ringsHtml(s1) {
     ringChip('screen', '🛡 Screen 8" (no Deep Strike / Infiltrators)'),
     ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)),
   ].join('');
-}
-/** The rings you want most, always in view on the tablet (the rest are in "Show around it"). */
-function quickRingsHtml(s1) {
-  const b = boardState(), u = s1.u;
-  const ringChip = (k, lab, title) => ctx.chip('board-ring', !!b.rings[k], lab, `data-k="${k}" data-quick="1" title="${title}"`);
-  return `<div class="chips tri-quick-rings" id="board-quick-rings" style="margin-top:6px">
-    ${ringChip('move', `Move ${u.move}"`, 'How far it can move')}
-    ${ringChip('advance', `Advance ${u.move + 6}"`, 'Move + Advance (max)')}
-    ${u.melee ? ringChip('charge', `Charge ${u.move + 7}"`, 'Move + an average 7" charge') : ''}
-    ${ringChip('screen', '🛡 8"', 'Screen: enemy Deep Strike / Infiltrators units cannot be set up within 8&quot;')}
-  </div>`;
 }
 const statsLine = (s1) => `${s1.u.left < s1.u.total ? `<b>${s1.u.left}</b> of ${s1.u.total} models left` : `${s1.u.cu.models} models`} · M${s1.u.move}"${s1.u.ranges.length ? ` · ranges ${s1.u.ranges.map(r => `${r}"`).join(', ')}` : ''}${s1.models.some(m => m.fp.approx) ? ' · footprint approximate' : ''}`;
 /** Facing, nudge arrows, formation and the gap between bases. */

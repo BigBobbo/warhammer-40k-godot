@@ -1,7 +1,6 @@
 // End-to-end: range rings while deploying (boardview.mjs ringsHtml / quickRingsHtml / dockHtml / screenSvg).
-// Phone v Orks: the dock's Move, Advance and 🛡 8" rings on the Deploy step, and the army-wide 8" screen bar.
-// Tablet in practice (no opponent): the quick ring row in the unit's panel (not folded away) and the
-// "🛡 8" screen" chip in the army's column.
+// Phone v Orks: the dock's Move and 🛡 8" rings on the Deploy step, and the army-wide 8" screen bar.
+// Tablet in practice (no opponent): 🛡 8" in the unit's "Show around it" and the "🛡 8" screen" chip in the army's column.
 //
 // Run: cd server && npm run test:e2e:calc:rings   (screenshots to $CALC_SHOTS, default tests/screenshots/)
 import { spawn } from 'child_process';
@@ -69,8 +68,8 @@ try {
     const st = await page.evaluate(() => ({ cur: window.__calc.board().cur, sel: window.__calc.board().sel }));
     check('phone: on the Deploy step with a unit selected', st.cur === 0 && !!st.sel, JSON.stringify(st));
     const dock = page.locator('#board-dock');
-    check('phone: the dock offers Move, Advance and 🛡 8" rings', await dock.locator('button[data-action="board-ring"][data-k="move"]').isVisible()
-      && await dock.locator('button[data-action="board-ring"][data-k="advance"]').isVisible() && await dock.locator('button[data-action="board-ring"][data-k="screen"]').isVisible());
+    check('phone: the dock offers Move and 🛡 8" rings', await dock.locator('button[data-action="board-ring"][data-k="move"]').isVisible()
+      && await dock.locator('button[data-action="board-ring"][data-k="screen"]').isVisible());
     await dock.locator('button[data-action="board-ring"][data-k="move"]').tap();
     await dock.locator('button[data-action="board-ring"][data-k="screen"]').tap();
     let rings = await ringsOn(page);
@@ -92,7 +91,7 @@ try {
     await ctx.close();
   }
 
-  // --- 2. tablet, practice: the quick ring row is in view (not inside the folded "Show around it")
+  // --- 2. tablet, practice: 🛡 8" in "Show around it" (folded until opened, as before)
   {
     const ctx = await browser.newContext({ ...devices['iPad Pro 11 landscape'] });
     const page = await ctx.newPage();
@@ -105,13 +104,13 @@ try {
     await page.tap('#practice-start-B');
     await page.waitForSelector('#board-svg');
     for (let i = 0; i < 3; i++) await page.locator('button[data-action="board-place"][data-side="A"]').first().tap();
-    const quick = page.locator('#board-quick-rings');
-    check('tablet: the quick ring row is shown in the unit\'s panel', await quick.isVisible());
-    check('tablet: it is not inside a closed fold', await quick.evaluate(e => !e.closest('details:not([open])')));
-    for (const k of ['move', 'advance', 'screen']) await quick.locator(`button[data-k="${k}"]`).tap();
+    const fold = page.locator('#board-rings-fold');
+    check('tablet: "Show around it" stays folded', await fold.evaluate(e => !e.open));
+    await fold.locator('summary').tap();
+    check('tablet: opened, it offers 🛡 Screen 8"', await fold.locator('button[data-action="board-ring"][data-k="screen"]').isVisible());
+    for (const k of ['move', 'screen']) await fold.locator(`button[data-k="${k}"]`).tap();
     const rings = await ringsOn(page);
-    check('tablet: Move, Advance and 8" rings drawn on Deploy', ['move', 'advance', 'screen'].every(k => rings.some(r => r.k === k)) && rings.find(r => r.k === 'screen').r === 8, JSON.stringify(rings));
-    check('tablet: the quick chips show as on', (await quick.locator('button[aria-pressed="true"]').count()) === 3);
+    check('tablet: Move and 8" rings drawn on Deploy', ['move', 'screen'].every(k => rings.some(r => r.k === k)) && rings.find(r => r.k === 'screen').r === 8, JSON.stringify(rings));
     await page.tap('#board-screen-A');
     const layer = await page.$eval('#screen-layer', e => ({ x: e.dataset.screen, n: Number(e.dataset.n) })).catch(() => null);
     check('tablet: "🛡 8" screen" in A\'s column turns the army overlay on', !!layer && layer.x === 'A' && layer.n > 0 && await page.isVisible('#board-screen-note'), JSON.stringify(layer));
