@@ -3425,7 +3425,7 @@ Aggressor Squad (95 points)
     await rp.locator('#board-panel button[data-action="board-ring"][data-k="r24"]').tap();
     const m0 = await ringAt('move');
     // move trails (1.159.0): a dotted line from where the unit started the turn, with the inches moved
-    const trail = (k) => rp.evaluate((kk) => { const g = document.querySelector(`#board-svg [data-trail="${kk}"]`); return g ? { dist: +g.dataset.dist, over: g.dataset.over, text: g.textContent, dashed: !!g.querySelector('line[stroke-dasharray]') } : null; }, k);
+    const trail = (k) => rp.evaluate((kk) => { const g = document.querySelector(`#board-svg [data-trail="${kk}"]`); return g ? { dist: +g.dataset.dist, over: g.dataset.over, how: g.dataset.how, text: g.textContent, dashed: !!g.querySelector('line[stroke-dasharray]') } : null; }, k);
     check('"⋯ Moves" toggle is under the map on a turn step, off by default', (await rp.locator('#board-trails-chip').count()) === 1 && (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'false');
     await rp.locator('#board-trails-chip').tap();
     check('"⋯ Moves" on: pressed, and no line yet for a unit that has not moved', (await rp.locator('#board-trails-chip').getAttribute('aria-pressed')) === 'true' && (await trail(gh.tk)) === null);
@@ -3439,7 +3439,8 @@ Aggressor Squad (95 points)
     check('the Move ring stays where the unit ended the Deploy step (it does not follow the drop)', m0 && m2 && m2.from === 'start' && Math.abs(m2.x - m0.x) < 0.01 && Math.abs(m2.y - m0.y) < 0.01, JSON.stringify({ m0, m2 }));
     check('a weapon range ring follows the unit (shooting is after the move)', r2 && r2.from === 'here' && Math.abs(r2.y - m2.y - (g2.y - gh.y)) < 0.05, JSON.stringify({ r2, m2 }));
     check('the start of the turn is outlined (dashed) once the unit has moved', (await rp.locator(`#board-svg [data-start="${gh.tk}"]`).count()) === 1);
-    { const t2 = await trail(gh.tk); check('after a second drag: the line still runs from the turn start, ~8" and flagged red past its Move', t2 && Math.abs(t2.dist - 8) < 0.6 && t2.over === '1' && /^8\.\d" > \d+"$/.test(t2.text.trim()), JSON.stringify(t2)); }
+    // past its Move: marked Advanced for you (1.187.0), so the line reads "Adv" and is red only past Move + 6"
+    { const t2 = await trail(gh.tk); check('after a second drag: the line still runs from the turn start, ~8", past its Move: marked Adv (not red within M + 6")', t2 && Math.abs(t2.dist - 8) < 0.6 && t2.how === 'adv' && t2.over === '0' && /^Adv 8\.\d"$/.test(t2.text.trim()), JSON.stringify(t2)); }
     await intoView(rp.locator('#board-host'));
     await rp.screenshot({ path: join(SHOTS, 'calc_159_move_trails.png') });
     await rp.locator('#board-trails-chip').tap();
