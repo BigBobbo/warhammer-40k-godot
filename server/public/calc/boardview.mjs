@@ -20,7 +20,7 @@ import { inRange, ocInRange, planWarnings, arrivalZones, scoutCheck } from './pl
 import { photoFor, photoInfo, startPhoto, adjustPhoto, turnPhoto, removePhoto, photoScaleAt, _photoDebug } from './photoview.mjs';
 import { BASE_SIZES, baseToBase, measureError, fmtIn as fmtBase } from './measure.mjs';
 import { ensureIds, resolveSteps, rootOf, treeOf, choiceLabel, subtree, branch as branchPlan, optionsAt, chain, evaluate, treeRows } from './plantree.mjs';
-import { chargeOdds, chargeRollNeeded } from './engine.mjs';
+import { chargeOdds, chargeRollNeeded, CHARGE_MAX } from './engine.mjs';
 import { LAYOUTS_SOURCE, longDate } from './rulesnote.mjs';
 import { dropState } from './droporder.mjs';
 import { nextTurn, myTurn, moveCandidates, bestMoves, keepMoves, worthOf, riskAfterMove, objectiveGap, MOVE_MIN_VP, shockFail } from './nextturn.mjs';
@@ -178,6 +178,7 @@ function planChange(a, z) {
     else if (JSON.stringify(p.note ?? null) !== JSON.stringify(q.note ?? null)) label = `note on ${name(tk)}`;
     else if ((p.how ?? null) !== (q.how ?? null)) label = `${name(tk)} ${q.how === 'adv' ? 'Advanced' : q.how === 'fb' ? 'Fell Back' : 'normal move'}`;
     else if ((p.roll ?? null) !== (q.roll ?? null)) label = `${name(tk)}'s Advance roll`;
+    else if (!!p.ch !== !!q.ch) label = q.ch ? `${name(tk)} charged` : `${name(tk)}'s charge removed`;
     else label = `${name(tk)}'s formation`;
     if (tks.length > 1 && !(p && q && q.in)) label += ` (+${tks.length - 1} more)`;
     return { label, vi, si, tk };
@@ -3121,21 +3122,57 @@ function autoHow(tk) {
     delete pos.how; delete pos.howAuto; delete pos.roll;
   }
 }
-/** How far each unit on the board has moved this turn: [{ tk, side, from, to, dist, over, how, limit }]. dist is the furthest
+// ---- A move, then a charge, in the same turn: pos.ch = where the unit stood at the end of its move (x, y and how its
+// models stood); pos.x / pos.y are where the charge took it. Turning "Then charged" on freezes the end of the move there,
+// so the next drags are the charge; turning it off puts the unit back where its move ended.
+const CHARGE_COL = '#a93226';
+const POS_SHAPE = ['x', 'y', 'rot', 'mo', 'per', 'gap'];
+function chargeOf(tk) {
+  if (curIndex() < 1) return null;
+  const c = stepTokens()[tk]?.ch;
+  return c && Number.isFinite(c.x) ? c : null;
+}
+/** The unit as it stood at the end of its move (before the charge): { x, y, models }. */
+function moveEnd(t) {
+  const c = chargeOf(t.tk);
+  return c ? { x: c.x, y: c.y, models: tokenModels(t.u, { ...stepTokens()[t.tk], ...c }) } : null;
+}
+/** Where each charging unit's move ended: its bases dashed there, so the stop before the charge shows on the map. */
+function chargeMarksSvg() {
+  if (curIndex() < 1) return '';
+  const out = [];
+  for (const t of placed()) {
+    const e = moveEnd(t);
+    if (!e) continue;
+    out.push(`<g data-move-end="${t.tk}" transform="translate(${f2(e.x)},${f2(e.y)})" opacity="0.75" pointer-events="none">${e.models.map(m => shapeSvg(m.fp, m.dx, m.dy, 'none', CHARGE_COL, 0.12, m.rot)).join('').replaceAll('stroke-width="0.12"', 'stroke-width="0.12" stroke-dasharray="0.3 0.22"')}</g>`);
+  }
+  return out.length ? `<g id="board-move-ends">${out.join('')}</g>` : '';
+}
+/** The furthest any model went from a to b (same models in both). */
+function legDist(a, b) {
+  const centre = Math.hypot(b.x - a.x, b.y - a.y);
+  if (a.models.length !== b.models.length) return centre;
+  return Math.max(0, ...b.models.map((m, i) => Math.hypot(b.x + m.dx - (a.x + a.models[i].dx), b.y + m.dy - (a.y + a.models[i].dy))));
+}
+/** How far each unit on the board has moved this turn: [{ tk, side, from, to, dist, over, how, limit, charge }]. dist is the furthest
  *  any of its models went (what the Move characteristic limits), from where it stood at the end of the last step. */
 export function unitTrails() {
   const out = [];
   for (const t of placed()) {
     const s = turnStart(t);
     if (!s) continue;
-    const centre = Math.hypot(t.x - s.x, t.y - s.y);
-    let dist = centre;
-    if (t.models.length === s.models.length) {
-      dist = Math.max(0, ...t.models.map((m, i) => Math.hypot(t.x + m.dx - (s.x + s.models[i].dx), t.y + m.dy - (s.y + s.models[i].dy))));
+    // with a charge: the move is to where it stood before charging, the charge from there to here
+    const e = moveEnd(t), mEnd = e ?? t;
+    const dist = legDist(s, mEnd);
+    let charge = null;
+    if (e) {
+      // to the 0.1" shown (a drag is not more exact than that): "4.0"" needs 4+, not 5+
+      const cd = Math.round(legDist(e, t) * 10) / 10, need = chargeRollNeeded(cd);
+      charge = { from: { x: e.x, y: e.y }, to: { x: t.x, y: t.y }, dist: cd, need, odds: chargeOdds(need), over: cd > CHARGE_MAX + 0.01 };
     }
-    if (dist < 0.05) continue;
+    if (dist < 0.05 && !charge) continue;
     const pos = stepTokens()[t.tk], how = howOf(t.tk), limit = moveLimit(t.u, pos);
-    out.push({ tk: t.tk, side: t.side, from: { x: s.x, y: s.y }, to: { x: t.x, y: t.y }, dist, move: t.u.move, how, limit, over: dist > limit + 0.01 });
+    out.push({ tk: t.tk, side: t.side, from: { x: s.x, y: s.y }, to: { x: mEnd.x, y: mEnd.y }, dist, move: t.u.move, how, limit, over: dist > limit + 0.01, charge });
   }
   return out;
 }
@@ -3146,6 +3183,18 @@ function trailsSvg(fontK) {
   if (!tr.length) return '';
   const out = ['<g id="board-trails" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
   for (const r of tr) {
+    if (r.charge) {
+      const c = r.charge, cc = c.over ? '#e74c3c' : CHARGE_COL;
+      const txt = `⚔ ${c.dist.toFixed(1)}"${c.over ? ` > ${CHARGE_MAX}"` : ` ${c.need}+`}`;
+      // the label a third of the way along, nearer where the move ended: clear of the unit's name at the end
+      const mx = c.from.x + (c.to.x - c.from.x) * 0.35, my = c.from.y + (c.to.y - c.from.y) * 0.35;
+      const fs = 0.85 * fontK, w = 0.55 * fs * txt.length + 0.9 * fontK, h = 1.3 * fs;
+      out.push(`<g data-charge-trail="${r.tk}" data-dist="${c.dist.toFixed(2)}" data-need="${c.need}" data-over="${c.over ? 1 : 0}">`
+        + `<line x1="${f2(c.from.x)}" y1="${f2(c.from.y)}" x2="${f2(c.to.x)}" y2="${f2(c.to.y)}" stroke="${cc}" stroke-width="${f2(0.2 * fontK)}" stroke-dasharray="${f2(0.9 * fontK)} ${f2(0.25 * fontK)}" stroke-linecap="round"/>`
+        + `<rect class="lbl" x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" fill-opacity="0.92" stroke="${cc}" stroke-width="0.08"/>`
+        + `<text x="${f2(mx)}" y="${f2(my)}" font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="${cc}">${txt}</text></g>`);
+      if (r.dist < 0.05) continue;   // charged from where it stood: no move line
+    }
     const col = r.over ? '#c0392b' : r.how ? HOW[r.how].col : C[r.side];
     const txt = `${r.how ? `${HOW[r.how].short} ` : ''}${r.dist.toFixed(1)}"${r.over ? ` > ${r.limit}"` : ''}`;
     const mx = (r.from.x + r.to.x) / 2, my = (r.from.y + r.to.y) / 2;
@@ -3244,6 +3293,7 @@ export function boardSvg({ forExport = false } = {}) {
   }
   if (!forExport) parts.push(ghostSvg());
   parts.push(scoutSvg());
+  parts.push(chargeMarksSvg());
   for (const t of toks) {
     const isSel = t.tk === b.sel || t.tk === b.sel2 || (b.selMoreFor === b.sel && !!b.selMore?.includes(t.tk));
     const fill = C[t.side];
@@ -3274,7 +3324,7 @@ export function boardSvg({ forExport = false } = {}) {
         const h = halfBase(m.fp), fs = Math.max(0.35, Math.min(1.6, Math.min(h.hx, h.hy) * 1.25));
         return `<text x="${f2(m.dx)}" y="${f2(m.dy)}" font-size="${f2(fs)}">${ctx.esc(baseLetter(m.label))}</text>`;
       }).join('')}</g>`
-      + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${howOf(t.tk) ? `${HOW[howOf(t.tk)].icon} ` : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
+      + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${howOf(t.tk) ? `${HOW[howOf(t.tk)].icon} ` : ''}${chargeOf(t.tk) ? '⚔ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
   if (!forExport || b.noteMap) parts.push(`<g id="note-layer">${notesLayerSvg(toks, fontK, rot)}</g>`);
   if (trailsOn()) parts.push(trailsSvg(fontK));
@@ -3980,7 +4030,9 @@ function dockHtml() {
   const det = detectionOf(s1);
   const hw = howOf(s1.tk);
   const howChip = curIndex() >= 1 && !stepTokens()[s1.tk]?.in ? `<button class="chip ${hw ? 'on' : ''}" data-action="board-how" data-value="${hw === 'adv' ? 'move' : 'adv'}" id="dock-how" aria-pressed="${!!hw}" title="Mark how it moved this turn (more in the unit's panel)">${hw ? `${HOW[hw].icon} ${HOW[hw].label}` : `${HOW.adv.icon} Advanced?`}</button>` : '';
-  const rings = [howChip, ringChip('move', `Move ${u.move}"`), ringChip('screen', '🛡 8"'), u.melee ? ringChip('charge', 'Charge') : '', ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)), det.range ? ringChip('detect', `Seen ${det.range}"`) : ''].join('');
+  const chOn = !!chargeOf(s1.tk);
+  const chargeChip = curIndex() >= 1 && !stepTokens()[s1.tk]?.in ? `<button class="chip ${chOn ? 'on' : ''}" data-action="board-charge" data-value="${chOn ? 'off' : 'on'}" id="dock-charge" aria-pressed="${chOn}" title="${chOn ? 'Take the charge back' : 'Its move ends here; drag it again for the charge'}">⚔ ${chOn ? 'Charged' : 'Charge…'}</button>` : '';
+  const rings = [howChip, chargeChip, ringChip('move', `Move ${u.move}"`), ringChip('screen', '🛡 8"'), u.melee ? ringChip('charge', 'Charge') : '', ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)), det.range ? ringChip('detect', `Seen ${det.range}"`) : ''].join('');
   let pair = '';
   if (s2) {
     const gap = unitGap(s1, s2), enemy = s1.side !== s2.side;
@@ -4073,10 +4125,18 @@ function howHtml(s1) {
   const moved = tr ? `Moved ${tr.dist.toFixed(1)}" of ${how === 'adv' && !pos.roll ? 'up to ' : ''}${moveLimit(u, pos)}"${tr.over ? ' <b class="bad">too far</b>' : ''}. ` : '';
   const auto = how && pos.howAuto ? ` <span class="muted">(set because it went further than its Move)</span>` : '';
   const rolls = how === 'adv' ? `<div class="row" style="gap:6px;margin-top:4px;align-items:center"><span class="lab tiny muted" style="flex:none">Advance roll</span>${ctx.seg('board-how-roll', pos.roll ?? 0, [[0, '?'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], 'compact roll-seg')}${u.advance?.bonus ? `<span class="tiny muted">+${u.advance.bonus}</span>` : ''}</div>` : '';
+  const ch = chargeOf(s1.tk), c = tr?.charge;
+  const noCharge = how ? ` <b class="bad">${HOW[how].label} units cannot charge</b> unless a rule says they can.` : '';
+  const chargeRow = ch
+    ? `<div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap" id="board-charge" data-on="1">
+        <button class="chip on" data-action="board-charge" data-value="off" id="board-charge-btn" aria-pressed="true" title="Take the charge back: the unit goes back to where its move ended">⚔ Then charged ✕</button>
+        <span class="tiny grow" id="board-charge-note" style="flex-basis:100%">${c ? `Charged <b>${c.dist.toFixed(1)}"</b> from where its move ended (the dashed bases): ${c.over ? `<b class="bad">more than ${CHARGE_MAX}"</b>, too far for any charge roll.` : `needs <b>${c.need}+</b> on 2D6 (${Math.round(c.odds * 100)}%).`}` : 'Drag it to where the charge takes it: the dashed bases stay where its move ended.'}${noCharge}</span></div>`
+    : `<div class="row" style="gap:6px;margin-top:6px" id="board-charge" data-on="0"><button class="chip" data-action="board-charge" data-value="on" id="board-charge-btn" aria-pressed="false" title="Its move ends here; drag it again for the charge">⚔ Then charged…</button></div>`;
   return `<div class="modrow" id="board-how" data-how="${how ?? 'move'}" style="margin-top:6px"><div class="lab tiny muted">How it moved this turn</div>
     ${ctx.seg('board-how', how ?? 'move', [['move', 'Normal'], ['adv', `${HOW.adv.icon} Advanced`], ['fb', `${HOW.fb.icon} Fell Back`]], 'compact how-seg')}
     ${rolls}
-    <div class="tiny" id="board-how-note" style="margin-top:4px">${moved}${what}${auto}</div></div>`;
+    <div class="tiny" id="board-how-note" style="margin-top:4px">${moved}${what}${auto}</div>
+    ${chargeRow}</div>`;
 }
 const statsLine = (s1) => `${s1.u.left < s1.u.total ? `<b>${s1.u.left}</b> of ${s1.u.total} models left` : `${s1.u.cu.models} models`} · M${s1.u.move}"${s1.u.ranges.length ? ` · ranges ${s1.u.ranges.map(r => `${r}"`).join(', ')}` : ''}${s1.models.some(m => m.fp.approx) ? ' · footprint approximate' : ''}`;
 /** Facing, nudge arrows, formation and the gap between bases. */
@@ -4695,6 +4755,7 @@ function wireBoard() {
       if (g.obj && g.moved) { scoutToTurn1(g.tk, g.from, g.obj); console.log(`[board] scout move ${g.tk} -> ${g.obj.x.toFixed(1)},${g.obj.y.toFixed(1)}`); }
       if (g.obj && !g.moved) { b.sel = g.tk; b.sel2 = null; }
       if (g.moved && !g.obj) autoHow(g.tk);
+      if (g.moved && !g.obj && chargeOf(g.tk)) { const c = unitTrails().find(r => r.tk === g.tk)?.charge; if (c) console.log(`[board] charge: ${g.tk} charged ${c.dist.toFixed(1)}" from the end of its move (needs ${c.need}+${c.over ? ', more than 12"' : ''})`); }
       persistBoard();
       refreshBoard();
     } else if (g.kind === 'pan' && !g.moved && b.placing && livePlan() && stepTokens()[b.placing] && !stepTokens()[b.placing].in) {
@@ -5425,7 +5486,7 @@ export function boardAction(action, el) {
       const nt = JSON.parse(JSON.stringify(steps[curIndex()]?.tokens ?? steps[steps.length - 1]?.tokens ?? {}));
       for (const pos of Object.values(nt)) if (pos?.scout) { pos.x = pos.scout.x; pos.y = pos.scout.y; delete pos.scout; } // Turn 1 starts after the Scout moves
       for (const pos of Object.values(nt)) if (pos?.note) delete pos.note;   // a new turn's notes start empty (the turn before's "next" is shown)
-      for (const pos of Object.values(nt)) if (pos) { delete pos.how; delete pos.howAuto; delete pos.roll; } // and every unit has not moved yet
+      for (const pos of Object.values(nt)) if (pos) { delete pos.how; delete pos.howAuto; delete pos.roll; delete pos.ch; } // and every unit has not moved yet
       p.steps.push({ name: `Turn ${steps.length}`, tokens: nt });
       p.cur = curSteps().length - 1;
       persistBoard();
@@ -5616,6 +5677,23 @@ export function boardAction(action, el) {
       if (v === 'adv' || v === 'fb') { if (pos.how !== v) delete pos.roll; pos.how = v; } else { delete pos.how; delete pos.roll; }
       delete pos.howAuto;   // the player's choice: dragging no longer changes it
       console.log(`[board] move type: ${b.sel} -> ${pos.how ?? 'normal'} (set by the player)`);
+      persistBoard();
+      refreshBoard();
+      return null;
+    }
+    case 'board-charge': {
+      const pos = stepTokens()[b.sel];
+      if (!pos || pos.in || curIndex() < 1) return null;
+      if (el.dataset.value === 'on' && !pos.ch) {
+        // the end of its move is where it stands now; from here on a drag is the charge
+        pos.ch = Object.fromEntries(POS_SHAPE.filter(k => pos[k] !== undefined).map(k => [k, JSON.parse(JSON.stringify(pos[k]))]));
+        console.log(`[board] charge: ${b.sel} - move ends at ${pos.x.toFixed(1)}, ${pos.y.toFixed(1)}; drag it for the charge`);
+      } else if (el.dataset.value === 'off' && pos.ch) {
+        // back to where the move ended
+        for (const k of POS_SHAPE) { if (pos.ch[k] !== undefined) pos[k] = pos.ch[k]; else delete pos[k]; }
+        delete pos.ch;
+        console.log(`[board] charge removed: ${b.sel} back to the end of its move (${pos.x.toFixed(1)}, ${pos.y.toFixed(1)})`);
+      } else return null;
       persistBoard();
       refreshBoard();
       return null;
