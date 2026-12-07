@@ -176,6 +176,8 @@ function planChange(a, z) {
     else if (p.x !== q.x || p.y !== q.y) label = `moved ${name(tk)} ${Math.hypot(q.x - p.x, q.y - p.y).toFixed(1)}"`;
     else if ((p.rot ?? 0) !== (q.rot ?? 0)) label = `turned ${name(tk)}`;
     else if (JSON.stringify(p.note ?? null) !== JSON.stringify(q.note ?? null)) label = `note on ${name(tk)}`;
+    else if ((p.how ?? null) !== (q.how ?? null)) label = `${name(tk)} ${q.how === 'adv' ? 'Advanced' : q.how === 'fb' ? 'Fell Back' : 'normal move'}`;
+    else if ((p.roll ?? null) !== (q.roll ?? null)) label = `${name(tk)}'s Advance roll`;
     else label = `${name(tk)}'s formation`;
     if (tks.length > 1 && !(p && q && q.in)) label += ` (+${tks.length - 1} more)`;
     return { label, vi, si, tk };
@@ -3090,7 +3092,36 @@ function trailsOn() {
   if (b.trails == null) { try { b.trails = localStorage.getItem(TRAILS_KEY) === '1'; } catch { b.trails = false; } }
   return b.trails;
 }
-/** How far each unit on the board has moved this turn: [{ tk, side, from, to, dist, over }]. dist is the furthest
+// ---- How a unit moved this turn (a turn step only): pos.how 'adv' (Advanced, 09.06) or 'fb' (Fell Back, 09.07);
+// none = a normal move or it stayed put. pos.howAuto: set by the app (dragged further than its Move), so it is cleared
+// again if the unit is dragged back within its Move; one the player picked is never changed. pos.roll: the Advance roll.
+const HOW = { adv: { icon: '⏩', label: 'Advanced', short: 'Adv', col: '#d35400' }, fb: { icon: '↩', label: 'Fell Back', short: 'FB', col: '#7d3c98' } };
+function howOf(tk) {
+  if (curIndex() < 1) return null;
+  const h = stepTokens()[tk]?.how;
+  return HOW[h] ? h : null;
+}
+/** The furthest the unit may go this turn: its Move, or Move + the Advance roll (6 + bonuses until a roll is entered). */
+function moveLimit(u, pos) {
+  if (pos?.how !== 'adv') return u.move;
+  return u.move + (pos.roll ? pos.roll + (u.advance?.bonus ?? 0) : advanceMax(u.advance));
+}
+/** After a unit is dragged on a turn step: further than its Move -> Advanced (unless the player set how it moved). */
+function autoHow(tk) {
+  if (curIndex() < 1) return;
+  const pos = stepTokens()[tk];
+  if (!pos || (pos.how && !pos.howAuto)) return;
+  const tr = unitTrails().find(r => r.tk === tk), u = unitInfo(...tk.split(':'));
+  if (!u) return;
+  if (tr && tr.dist > u.move + 0.01) {
+    if (pos.how !== 'adv') console.log(`[board] move type: ${tk} moved ${tr.dist.toFixed(1)}" > M${u.move}" -> Advanced (auto)`);
+    pos.how = 'adv'; pos.howAuto = true;
+  } else if (pos.howAuto) {
+    console.log(`[board] move type: ${tk} back within M${u.move}" -> normal move (auto Advance cleared)`);
+    delete pos.how; delete pos.howAuto; delete pos.roll;
+  }
+}
+/** How far each unit on the board has moved this turn: [{ tk, side, from, to, dist, over, how, limit }]. dist is the furthest
  *  any of its models went (what the Move characteristic limits), from where it stood at the end of the last step. */
 export function unitTrails() {
   const out = [];
@@ -3103,24 +3134,25 @@ export function unitTrails() {
       dist = Math.max(0, ...t.models.map((m, i) => Math.hypot(t.x + m.dx - (s.x + s.models[i].dx), t.y + m.dy - (s.y + s.models[i].dy))));
     }
     if (dist < 0.05) continue;
-    out.push({ tk: t.tk, side: t.side, from: { x: s.x, y: s.y }, to: { x: t.x, y: t.y }, dist, move: t.u.move, over: dist > t.u.move + 0.01 });
+    const pos = stepTokens()[t.tk], how = howOf(t.tk), limit = moveLimit(t.u, pos);
+    out.push({ tk: t.tk, side: t.side, from: { x: s.x, y: s.y }, to: { x: t.x, y: t.y }, dist, move: t.u.move, how, limit, over: dist > limit + 0.01 });
   }
   return out;
 }
-/** Dotted line from where each unit started the turn to where it is now, labelled with the inches moved
- *  (red when further than its Move: an Advance or a charge, or a mistake). */
+/** Dotted line from where each unit started the turn to where it is now, labelled with the inches moved and how
+ *  (Adv / FB, in their own colour, with an arrowhead); red when further than it may go (its Move, or Move + Advance). */
 function trailsSvg(fontK) {
   const tr = unitTrails();
   if (!tr.length) return '';
   const out = ['<g id="board-trails" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
   for (const r of tr) {
-    const col = r.over ? '#c0392b' : C[r.side];
-    const txt = `${r.dist.toFixed(1)}"${r.over ? ` > ${r.move}"` : ''}`;
+    const col = r.over ? '#c0392b' : r.how ? HOW[r.how].col : C[r.side];
+    const txt = `${r.how ? `${HOW[r.how].short} ` : ''}${r.dist.toFixed(1)}"${r.over ? ` > ${r.limit}"` : ''}`;
     const mx = (r.from.x + r.to.x) / 2, my = (r.from.y + r.to.y) / 2;
     const fs = 0.85 * fontK, w = 0.55 * fs * txt.length + 0.6 * fontK, h = 1.3 * fs;
-    out.push(`<g data-trail="${r.tk}" data-dist="${r.dist.toFixed(2)}" data-over="${r.over ? 1 : 0}">`
+    out.push(`<g data-trail="${r.tk}" data-dist="${r.dist.toFixed(2)}" data-over="${r.over ? 1 : 0}" data-how="${r.how ?? ''}">`
       + `<circle cx="${f2(r.from.x)}" cy="${f2(r.from.y)}" r="${f2(0.35 * fontK)}" fill="#ffffff" stroke="${col}" stroke-width="0.12"/>`
-      + `<line x1="${f2(r.from.x)}" y1="${f2(r.from.y)}" x2="${f2(r.to.x)}" y2="${f2(r.to.y)}" stroke="${col}" stroke-width="${f2(0.16 * fontK)}" stroke-dasharray="${f2(0.15 * fontK)} ${f2(0.35 * fontK)}" stroke-linecap="round"/>`
+      + `<line x1="${f2(r.from.x)}" y1="${f2(r.from.y)}" x2="${f2(r.to.x)}" y2="${f2(r.to.y)}" stroke="${col}" stroke-width="${f2(0.16 * fontK)}" stroke-dasharray="${r.how === 'adv' ? `${f2(0.6 * fontK)} ${f2(0.3 * fontK)}` : `${f2(0.15 * fontK)} ${f2(0.35 * fontK)}`}" stroke-linecap="round"/>`
       + `<rect class="lbl" x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="0.08"/>`
       + `<text x="${f2(mx)}" y="${f2(my)}" font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="${col}">${txt}</text></g>`);
   }
@@ -3242,7 +3274,7 @@ export function boardSvg({ forExport = false } = {}) {
         const h = halfBase(m.fp), fs = Math.max(0.35, Math.min(1.6, Math.min(h.hx, h.hy) * 1.25));
         return `<text x="${f2(m.dx)}" y="${f2(m.dy)}" font-size="${f2(fs)}">${ctx.esc(baseLetter(m.label))}</text>`;
       }).join('')}</g>`
-      + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
+      + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${howOf(t.tk) ? `${HOW[howOf(t.tk)].icon} ` : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
   if (!forExport || b.noteMap) parts.push(`<g id="note-layer">${notesLayerSvg(toks, fontK, rot)}</g>`);
   if (trailsOn()) parts.push(trailsSvg(fontK));
@@ -3829,6 +3861,7 @@ function armyColInner(X) {
 function triUnitPanel(s1, toks) {
   const b = boardState();
   return `<div class="tiny muted">${statsLine(s1)}</div>
+    ${howHtml(s1)}
     ${notesPanel(s1)}
     ${foldHtml('rings', 'Show around it', `<div class="chips tri-rings">${ringsHtml(s1)}</div>${seeNote()}`, { id: 'board-rings-fold' })}
     ${coherencyHtml(s1)}
@@ -3945,7 +3978,9 @@ function dockHtml() {
   const u = s1.u;
   const ringChip = (k, lab) => ctx.chip('board-ring', !!b.rings[k], lab, `data-k="${k}"`);
   const det = detectionOf(s1);
-  const rings = [ringChip('move', `Move ${u.move}"`), ringChip('screen', '🛡 8"'), u.melee ? ringChip('charge', 'Charge') : '', ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)), det.range ? ringChip('detect', `Seen ${det.range}"`) : ''].join('');
+  const hw = howOf(s1.tk);
+  const howChip = curIndex() >= 1 && !stepTokens()[s1.tk]?.in ? `<button class="chip ${hw ? 'on' : ''}" data-action="board-how" data-value="${hw === 'adv' ? 'move' : 'adv'}" id="dock-how" aria-pressed="${!!hw}" title="Mark how it moved this turn (more in the unit's panel)">${hw ? `${HOW[hw].icon} ${HOW[hw].label}` : `${HOW.adv.icon} Advanced?`}</button>` : '';
+  const rings = [howChip, ringChip('move', `Move ${u.move}"`), ringChip('screen', '🛡 8"'), u.melee ? ringChip('charge', 'Charge') : '', ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)), det.range ? ringChip('detect', `Seen ${det.range}"`) : ''].join('');
   let pair = '';
   if (s2) {
     const gap = unitGap(s1, s2), enemy = s1.side !== s2.side;
@@ -4024,6 +4059,24 @@ function ringsHtml(s1) {
     ringChip('screen', '🛡 Screen 8" (no Deep Strike / Infiltrators)'),
     ...u.ranges.map(r => ringChip(`r${r}`, `Range ${r}"`)),
   ].join('');
+}
+/** A turn step: how the unit moved (normal / Advanced / Fell Back), its Advance roll, what that means this turn. */
+function howHtml(s1) {
+  if (curIndex() < 1) return '';
+  const pos = stepTokens()[s1.tk];
+  if (!pos || pos.in) return '';
+  const how = howOf(s1.tk), u = s1.u, tr = unitTrails().find(r => r.tk === s1.tk);
+  const shootAll = !!u.advance?.shootAll;
+  const what = how === 'adv' ? `Advanced (09.06): ${shootAll ? 'can shoot every gun (its rules)' : u.assaultRanges?.length ? 'shoots only Assault weapons' : 'no shooting (no Assault weapons)'} and cannot charge this turn.`
+    : how === 'fb' ? 'Fell Back (09.07): cannot shoot or charge this turn, unless a rule says it can.'
+    : 'Normal move (or it stayed put): it can shoot and charge.';
+  const moved = tr ? `Moved ${tr.dist.toFixed(1)}" of ${how === 'adv' && !pos.roll ? 'up to ' : ''}${moveLimit(u, pos)}"${tr.over ? ' <b class="bad">too far</b>' : ''}. ` : '';
+  const auto = how && pos.howAuto ? ` <span class="muted">(set because it went further than its Move)</span>` : '';
+  const rolls = how === 'adv' ? `<div class="row" style="gap:6px;margin-top:4px;align-items:center"><span class="lab tiny muted" style="flex:none">Advance roll</span>${ctx.seg('board-how-roll', pos.roll ?? 0, [[0, '?'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], 'compact roll-seg')}${u.advance?.bonus ? `<span class="tiny muted">+${u.advance.bonus}</span>` : ''}</div>` : '';
+  return `<div class="modrow" id="board-how" data-how="${how ?? 'move'}" style="margin-top:6px"><div class="lab tiny muted">How it moved this turn</div>
+    ${ctx.seg('board-how', how ?? 'move', [['move', 'Normal'], ['adv', `${HOW.adv.icon} Advanced`], ['fb', `${HOW.fb.icon} Fell Back`]], 'compact how-seg')}
+    ${rolls}
+    <div class="tiny" id="board-how-note" style="margin-top:4px">${moved}${what}${auto}</div></div>`;
 }
 const statsLine = (s1) => `${s1.u.left < s1.u.total ? `<b>${s1.u.left}</b> of ${s1.u.total} models left` : `${s1.u.cu.models} models`} · M${s1.u.move}"${s1.u.ranges.length ? ` · ranges ${s1.u.ranges.map(r => `${r}"`).join(', ')}` : ''}${s1.models.some(m => m.fp.approx) ? ' · footprint approximate' : ''}`;
 /** Facing, nudge arrows, formation and the gap between bases. */
@@ -4307,6 +4360,7 @@ function selectionPanel() {
       <div class="muted tiny">${statsLine(s1)}</div></div>
       <button class="icon-btn" data-action="board-remove" aria-label="Remove from board">✕</button></div>
     <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${modelsBtn(s1)}${stepTokens()[s1.tk]?.mo ? '<button class="chip" data-action="board-models-reset">↺ Formation</button>' : ''}</div>
+    ${howHtml(s1)}
     ${notesPanel(s1)}
     ${foldHtml('pos', 'Position · facing · formation', `${posHtml(s1)}${spacingHtml(s1)}`, { id: 'board-pos-fold' })}
     ${shockHtml(s1)}
@@ -4623,6 +4677,7 @@ function wireBoard() {
       }
       const t = placed().find(x => x.tk === g.tk), c = t ? coherency(t.models) : { ok: true };
       console.log(`[board] model ${g.i} of ${g.tk} -> ${g.pos.mo[g.i].join(', ')}${c.ok ? '' : ' (not in coherency)'}`);
+      autoHow(g.tk);
       persistBoard();
       refreshBoard();
       return;
@@ -4639,6 +4694,7 @@ function wireBoard() {
       if (!g.moved && !g.obj) { selectToken(g.tk); if (b.modelsOf && b.modelsOf !== b.sel) b.modelsOf = null; }
       if (g.obj && g.moved) { scoutToTurn1(g.tk, g.from, g.obj); console.log(`[board] scout move ${g.tk} -> ${g.obj.x.toFixed(1)},${g.obj.y.toFixed(1)}`); }
       if (g.obj && !g.moved) { b.sel = g.tk; b.sel2 = null; }
+      if (g.moved && !g.obj) autoHow(g.tk);
       persistBoard();
       refreshBoard();
     } else if (g.kind === 'pan' && !g.moved && b.placing && livePlan() && stepTokens()[b.placing] && !stepTokens()[b.placing].in) {
@@ -5369,6 +5425,7 @@ export function boardAction(action, el) {
       const nt = JSON.parse(JSON.stringify(steps[curIndex()]?.tokens ?? steps[steps.length - 1]?.tokens ?? {}));
       for (const pos of Object.values(nt)) if (pos?.scout) { pos.x = pos.scout.x; pos.y = pos.scout.y; delete pos.scout; } // Turn 1 starts after the Scout moves
       for (const pos of Object.values(nt)) if (pos?.note) delete pos.note;   // a new turn's notes start empty (the turn before's "next" is shown)
+      for (const pos of Object.values(nt)) if (pos) { delete pos.how; delete pos.howAuto; delete pos.roll; } // and every unit has not moved yet
       p.steps.push({ name: `Turn ${steps.length}`, tokens: nt });
       p.cur = curSteps().length - 1;
       persistBoard();
@@ -5552,6 +5609,27 @@ export function boardAction(action, el) {
       b.danger = el.dataset.value === 'off' ? null : el.dataset.value;
       refreshBoard();
       return null;
+    case 'board-how': {
+      const pos = stepTokens()[b.sel];
+      if (!pos || curIndex() < 1) return null;
+      const v = el.dataset.value;
+      if (v === 'adv' || v === 'fb') { if (pos.how !== v) delete pos.roll; pos.how = v; } else { delete pos.how; delete pos.roll; }
+      delete pos.howAuto;   // the player's choice: dragging no longer changes it
+      console.log(`[board] move type: ${b.sel} -> ${pos.how ?? 'normal'} (set by the player)`);
+      persistBoard();
+      refreshBoard();
+      return null;
+    }
+    case 'board-how-roll': {
+      const pos = stepTokens()[b.sel];
+      if (!pos || pos.how !== 'adv') return null;
+      const r = Number(el.dataset.value);
+      if (r >= 1 && r <= 6) pos.roll = r; else delete pos.roll;
+      console.log(`[board] advance roll: ${b.sel} -> ${pos.roll ?? '?'}`);
+      persistBoard();
+      refreshBoard();
+      return null;
+    }
     case 'board-arrive':
       b.arrive = el.dataset.value === 'off' ? null : el.dataset.value;
       refreshBoard();
