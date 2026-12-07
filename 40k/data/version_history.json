@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.186.0",
+      "date": "2026-12-07",
+      "summary": "Combat Calc: an 8\" screen ring against Deep Strike and Infiltrators, for a unit or a whole army",
+      "changes": [
+        "New 🛡 Screen 8\" ring for the selected unit (in \"Show around it\", and in the bar under the map on a phone)",
+        "New 🛡 8\" screen overlay for a whole army (a chip in each army's column, or the 8\" screen bar on a phone): everything within 8\" of its models, where the other army's Deep Strike and Infiltrators units can't be set up",
+        "The overlay names the opponent's Deep Strike and Infiltrators units it keeps out"
+      ]
+    },
+    {
       "version": "1.185.0",
       "date": "2026-12-07",
       "summary": "Combat Calc: notes on your deployment — why each unit is where it is and what it does next",
