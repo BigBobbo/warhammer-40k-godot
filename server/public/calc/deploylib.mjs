@@ -2,7 +2,8 @@
 // layout, e.g. "A – Aggressive" / "A – Defensive", to load at the start of any game on that layout whoever
 // the opponent is. Only my side's units are kept. Pure module (no DOM): tests/calc-deploylib.test.mjs.
 //
-// An entry: { id, name, layout, faction, disp, zone, saved, units: { key: name }, steps: [{ name, tokens }] }
+// An entry: { id, name, note, layout, faction, disp, zone, saved, units: { key: name }, steps: [{ name, tokens }] }
+//   - note: the plan's note (a line); each unit's note is on its position (tokens[key].note = { why, next, tags })
 //   - disp: my Force Disposition when it was saved (a layout is a pairing: which side of it I was, for the mission)
 //   - layout: the layout id (one per pairing of Force Dispositions and letter, either order)
 //   - zone: the deployment zone (1 / 2) my side had when it was saved. Loaded with the other zone it is turned
@@ -50,19 +51,20 @@ function mineOf(tokens, me) {
  * A library entry from the path on screen. steps: the resolved steps ([{ name, tokens }], Deploy first);
  * units: my army's units now ([{ key, name }]); withTurns: keep Turn 1+ too (else the Deploy step only).
  */
-export function captureEntry({ id, name, layout, faction = '', disp = null, zone = 1, me = 'A', units = [], steps = [], withTurns = false, saved = null }) {
+export function captureEntry({ id, name, note = null, layout, faction = '', disp = null, zone = 1, me = 'A', units = [], steps = [], withTurns = false, saved = null }) {
   const keep = withTurns ? steps.filter(Boolean) : steps.slice(0, 1);
   const out = keep.map((st, i) => ({ name: st.name ?? (i ? `Turn ${i}` : 'Deploy'), tokens: mineOf(st.tokens, me) }));
   const used = new Set(out.flatMap(st => Object.keys(st.tokens)));
   const names = {};
   for (const u of units) if (used.has(u.key)) names[u.key] = u.name;
-  return { id: id ?? `d${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`, name: String(name ?? 'My plan').slice(0, 40), layout, faction, ...(disp ? { disp } : {}), zone, saved, units: names, steps: out };
+  return { id: id ?? `d${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`, name: String(name ?? 'My plan').slice(0, 40), ...(note ? { note: String(note).slice(0, 300) } : {}), layout, faction, ...(disp ? { disp } : {}), zone, saved, units: names, steps: out };
 }
 
 /** How many of my units an entry places, and its planned turns after the deployment. */
 export function entryInfo(entry) {
   const units = new Set((entry?.steps ?? []).flatMap(st => Object.keys(st.tokens ?? {})));
-  return { units: units.size, turns: Math.max(0, (entry?.steps?.length ?? 1) - 1) };
+  const notes = new Set((entry?.steps ?? []).flatMap(st => Object.entries(st.tokens ?? {}).filter(([, p]) => p?.note).map(([k]) => k)));
+  return { units: units.size, turns: Math.max(0, (entry?.steps?.length ?? 1) - 1), notes: notes.size };
 }
 
 /**

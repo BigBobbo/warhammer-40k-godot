@@ -175,10 +175,13 @@ function planChange(a, z) {
     else if (JSON.stringify(p.scout ?? null) !== JSON.stringify(q.scout ?? null)) label = `${name(tk)}'s Scout move`;
     else if (p.x !== q.x || p.y !== q.y) label = `moved ${name(tk)} ${Math.hypot(q.x - p.x, q.y - p.y).toFixed(1)}"`;
     else if ((p.rot ?? 0) !== (q.rot ?? 0)) label = `turned ${name(tk)}`;
+    else if (JSON.stringify(p.note ?? null) !== JSON.stringify(q.note ?? null)) label = `note on ${name(tk)}`;
     else label = `${name(tk)}'s formation`;
     if (tks.length > 1 && !(p && q && q.in)) label += ` (+${tks.length - 1} more)`;
     return { label, vi, si, tk };
   }
+  const nv = vz.findIndex((vv, i) => (vv.note ?? '') !== (va[i]?.note ?? ''));
+  if (nv >= 0) return { label: 'the plan\'s note', vi: z?.v ?? 0, si: null, tk: null };
   return { label: 'plan change', vi: z?.v ?? 0, si: null, tk: null };
 }
 /** Put a copy of the plan back (undo / redo) and show the turn where it changed, with that unit selected. */
@@ -375,7 +378,8 @@ function libHtml() {
   const rows = list.map((e) => {
     const inf = entryInfo(e), mirror = (e.zone ?? 1) !== zone;
     return `<div class="lib-row" data-lib="${esc(e.id)}" data-turns="${inf.turns}" data-mirror="${mirror ? 1 : 0}" style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line, #ddd)">
-      <div class="small"><b>${esc(e.name)}</b> <span class="tiny muted">· ${inf.units} unit${inf.units === 1 ? '' : 's'} · deployment${inf.turns ? ` + ${inf.turns} turn${inf.turns === 1 ? '' : 's'}` : ''}${mirror ? ' · ⇅ other zone: loads turned round' : ''}</span></div>
+      <div class="small"><b>${esc(e.name)}</b> <span class="tiny muted">· ${inf.units} unit${inf.units === 1 ? '' : 's'} · deployment${inf.turns ? ` + ${inf.turns} turn${inf.turns === 1 ? '' : 's'}` : ''}${inf.notes ? ` · 📝 ${inf.notes}` : ''}${mirror ? ' · ⇅ other zone: loads turned round' : ''}</span></div>
+      ${e.note ? `<div class="tiny lib-note" style="margin-top:2px">🧭 ${esc(e.note)}</div>` : ''}
       <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">
       <button class="chip" data-action="board-lib-load" data-id="${esc(e.id)}" title="Your units where this deployment has them; the turns after it you plan as the game goes">⤓ Load deployment</button>
       ${inf.turns ? `<button class="chip" data-action="board-lib-load" data-id="${esc(e.id)}" data-turns="1" title="The deployment and the ${inf.turns} planned turn${inf.turns === 1 ? '' : 's'} after it. Off plan? ✂ Drop later turns on the turn it changes">⤓ + ${inf.turns} turn${inf.turns === 1 ? '' : 's'}</button>` : ''}
@@ -403,6 +407,176 @@ function libLiveHtml(l, me) {
       <button class="chip" data-action="board-lib-save" data-live="1" id="board-lib-save-live" ${mine ? '' : 'disabled'} title="Keep where your units are on ${esc(st?.name ?? 'this step')} as a deployment for this layout: load it in any game on it, or practise it with no opponent">💾 Save ${onDeploy ? 'this deployment' : `${esc(st?.name ?? 'this step')} as a deployment`}</button></div>
     <div class="tiny muted" style="margin-top:4px">${onDeploy ? 'The deployment as it went on the table.' : 'Your units where they are on this step. For the deployment itself, go to the Deploy step first.'}</div>${note}</div>`;
 }
+// ---- Notes (1.185): why a unit is where it is, and what it does next. On each unit's position in a step
+// (pos.note = { why, next, tags }): a note on Deploy is why it deploys there, one on Turn 1 the plan for that turn. A
+// new turn starts without them (the units are somewhere else by then). The whole plan has one note of its own (on the
+// path's first plan: variant.note). Saved deployments keep both, so notes go with them between practice and games;
+// on the live table the plan it came from is shown as a reminder (read only).
+const NOTE_MAX = 200, PLAN_NOTE_MAX = 300;
+const NOTE_TAGS = [['obj', '🎯', 'Objective'], ['screen', '🛡', 'Screen'], ['hide', '🙈', 'Hide'], ['strike', '⚔', 'Strike'], ['action', '📜', 'Action'], ['reserve', '⏳', 'Reserve']];
+const tagIcons = (n) => (n?.tags ?? []).map(t => NOTE_TAGS.find(x => x[0] === t)?.[1] ?? '').join('');
+const tagNames = (n) => (n?.tags ?? []).map(t => NOTE_TAGS.find(x => x[0] === t)?.[2]).filter(Boolean);
+/** A position's note, or null when it has nothing in it. */
+function noteOf(pos) { const n = pos?.note; return n && (n.why || n.next || n.tags?.length) ? n : null; }
+/** Change a position's note (strings trimmed and cut; an empty note is taken off). */
+function setNote(pos, patch) {
+  const n = { ...(pos.note ?? {}), ...patch };
+  for (const k of ['why', 'next']) { const v = String(n[k] ?? '').trim().slice(0, NOTE_MAX); if (v) n[k] = v; else delete n[k]; }
+  if (!n.tags?.length) delete n.tags;
+  if (Object.keys(n).length) pos.note = n; else delete pos.note;
+}
+/** The first plan of the path on screen (it holds the plan's own note). */
+function notePlan() { const root = planRoot(); return root ? root.variants[rootOf(root.variants, Math.min(root.v, root.variants.length - 1))] : null; }
+/** On the live table: the plan it was made from (its notes are the reminder), else null. */
+function liveSource() {
+  const root = planRoot(), lv = livePlan();
+  if (!root || !lv) return null;
+  const i = root.variants.findIndex(v => !v.live && v.name === lv.liveFrom);
+  const k = i >= 0 ? i : root.variants.findIndex(v => !v.live);
+  return k >= 0 ? { v: root.variants[k], steps: resolveSteps(root.variants, k) } : null;
+}
+/** A unit's notes in the plan behind the live table: [{ step, note }] for Deploy and the battle round on screen. */
+function liveNotes(tk) {
+  const src = liveSource();
+  if (!src) return [];
+  const at = Math.min(curIndex(), src.steps.length - 1), out = [];
+  for (const i of [...new Set([0, at])]) { const n = noteOf(src.steps[i]?.tokens?.[tk]); if (n) out.push({ step: src.steps[i].name ?? (i ? `Turn ${i}` : 'Deploy'), note: n }); }
+  return out;
+}
+/** The note shown for a unit on the map and in the lists: this step's (on the live table: its plan's). */
+function noteFor(tk) {
+  if (livePlan()) { const l = liveNotes(tk); return l.length ? l[l.length - 1].note : null; }
+  return noteOf(stepTokens()[tk]);
+}
+/** The note of the turn before for this unit (what it was meant to do next). */
+function prevNote(tk) {
+  const i = curIndex();
+  if (i < 1 || livePlan()) return null;
+  const st = curSteps()[i - 1], n = noteOf(st?.tokens?.[tk]);
+  return n?.next ? { step: st.name ?? (i - 1 ? `Turn ${i - 1}` : 'Deploy'), next: n.next } : null;
+}
+const noteLine = (n, esc) => `${tagIcons(n) ? `<span title="${esc(tagNames(n).join(', '))}">${tagIcons(n)}</span> ` : ''}${n.why ? esc(n.why) : ''}${n.next ? `${n.why ? ' ' : ''}<span class="muted">→ ${esc(n.next)}</span>` : ''}`;
+/** In the selected unit's panel: why here, what next and the tags (on the live table: the plan's, read only). */
+function notesPanel(s1) {
+  const esc = ctx.esc, p = plan();
+  if (!p) return '';
+  if (p.live) {
+    const l = liveNotes(s1.tk);
+    if (!l.length) return '';
+    return `<div class="note-box" id="board-unit-notes" data-live="1"><div class="tiny muted">📝 Your plan for it (“${esc(liveSource()?.v.name ?? '')}”)</div>
+      ${l.map(x => `<div class="small" style="margin-top:2px"><b>${esc(x.step)}:</b> ${noteLine(x.note, esc)}</div>`).join('')}</div>`;
+  }
+  if (p.drill) return '';
+  const pos = stepTokens()[s1.tk], n = noteOf(pos) ?? {}, prev = prevNote(s1.tk), stepName = curSteps()[curIndex()]?.name ?? '';
+  const on = new Set(n.tags ?? []);
+  return `<div class="note-box" id="board-unit-notes" data-tk="${esc(s1.tk)}">
+    <div class="row" style="gap:6px;align-items:center"><span class="small grow">📝 <b>Notes</b> <span class="tiny muted">· ${esc(stepName)}</span></span></div>
+    ${prev ? `<div class="tiny" id="board-note-prev" style="margin-top:2px">Planned on ${esc(prev.step)}: <b>${esc(prev.next)}</b></div>` : ''}
+    <div class="chips" style="margin-top:4px">${NOTE_TAGS.map(([id, ic, nm]) => `<button class="chip ${on.has(id) ? 'on' : ''}" data-action="board-note-tag" data-tag="${id}" aria-pressed="${on.has(id)}">${ic} ${nm}</button>`).join('')}</div>
+    <input class="sel" style="margin-top:6px;width:100%" data-input="board-note" data-tk="${esc(s1.tk)}" data-si="${curIndex()}" data-field="why" id="board-note-why" maxlength="${NOTE_MAX}" value="${esc(n.why ?? '')}" placeholder="${curIndex() ? 'Why it goes here this turn' : 'Why here? e.g. out of sight of their Lascannons'}" aria-label="Why this unit is here">
+    <input class="sel" style="margin-top:6px;width:100%" data-input="board-note" data-tk="${esc(s1.tk)}" data-si="${curIndex()}" data-field="next" id="board-note-next" maxlength="${NOTE_MAX}" value="${esc(n.next ?? '')}" placeholder="Next? e.g. Turn 1: onto the centre objective" aria-label="What this unit does next">
+  </div>`;
+}
+/** The notes card: the plan's note and every unit's note on this step (on the live table: the plan's, as a reminder). */
+function notesCardHtml() {
+  const b = boardState(), p = plan(), esc = ctx.esc, st = ctx.state;
+  if (!p || p.drill || !st.armies.A || !st.armies.B) return '';
+  const live = !!p.live, src = live ? liveSource() : null;
+  const np = live ? src?.v : notePlan();
+  const stepName = curSteps()[curIndex()]?.name ?? '';
+  const units = [];
+  for (const X of ['A', 'B']) for (const u of st.armies[X].units) {
+    const tk = `${X}:${u.key}`, n = noteFor(tk);
+    if (n) units.push({ tk, X, name: u.name, n });
+  }
+  const me = mySide();
+  units.sort((a, c) => (a.X === me ? 0 : 1) - (c.X === me ? 0 : 1));
+  const rows = units.map(r => `<div class="note-row" data-note="${esc(r.tk)}" style="margin-top:6px"><button class="linkish small" data-action="board-pick" data-tk="${esc(r.tk)}" style="color:var(--side-${r.X.toLowerCase()}-ink)"><b>${esc(r.name)}</b></button>
+      <div class="small">${noteLine(r.n, esc)}</div></div>`).join('');
+  const open = b.notesOpen ?? true;
+  const head = `<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="small grow">📝 <b>${live ? 'Your plan' : 'Notes'}</b> <span class="tiny muted">· ${live ? `from “${esc(src?.v.name ?? '')}”` : esc(stepName)} · ${units.length} unit${units.length === 1 ? '' : 's'}</span></span>
+      ${ctx.chip('board-note-map', !!b.noteMap, '🏷 On map', 'id="board-note-map" title="Show each unit\'s tags and why on the map"')}
+      <button class="icon-btn" data-action="board-notes-toggle" aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} the notes">${open ? '▴' : '▾'}</button></div>`;
+  if (!open) return `<div class="card" id="board-notes" data-n="${units.length}" data-open="0">${head}</div>`;
+  const planNote = live ? (np?.note ? `<div class="small" id="board-plan-note-read" style="margin-top:6px">🧭 <b>${esc(np.note)}</b></div>` : '')
+    : `<textarea class="sel" rows="2" style="margin-top:6px;width:100%;resize:vertical;font:inherit" data-input="board-plan-note" data-vid="${esc(np?.id ?? '')}" id="board-plan-note" maxlength="${PLAN_NOTE_MAX}" placeholder="🧭 The plan in a line, e.g. castle left, Allarus deep strike T2" aria-label="The plan in a line">${esc(np?.note ?? '')}</textarea>`;
+  const empty = units.length ? '' : `<div class="tiny muted" style="margin-top:6px">${live ? 'The plan behind the live table has no unit notes for this round.' : 'Tap a unit, then say why it is here and what it does next (or tap a tag). Notes are kept with the plan and with a saved deployment.'}</div>`;
+  const msg = b.notesMsg ? `<div class="tiny" id="board-notes-msg" style="margin-top:6px">${esc(b.notesMsg)}</div>` : '';
+  return `<div class="card" id="board-notes" data-n="${units.length}" data-open="1">${head}${planNote}${rows}${empty}
+    ${units.length || np?.note ? `<div class="row" style="margin-top:8px"><button class="chip" data-action="board-notes-copy" id="board-notes-copy" title="Copy the plan and the notes as text (a briefing to keep or send)">📋 Copy as text</button></div>` : ''}${msg}</div>`;
+}
+/** The plan and its notes as plain text (📋 Copy as text). */
+function notesText() {
+  const st = ctx.state, l = currentLayout(), live = !!livePlan(), src = live ? liveSource() : null, np = live ? src?.v : notePlan();
+  const lines = [`${np?.name ?? 'Plan'} · ${l ? `Layout ${layoutLetter(l.variant)} · ${DEPLOYMENTS[l.deployment]?.name ?? ''}` : ''} · ${curSteps()[curIndex()]?.name ?? ''}`];
+  if (np?.note) lines.push(`Plan: ${np.note}`);
+  for (const X of ['A', 'B']) for (const u of st.armies[X]?.units ?? []) {
+    const n = noteFor(`${X}:${u.key}`);
+    if (!n) continue;
+    const tags = tagNames(n);
+    lines.push(`• ${u.name}${tags.length ? ` [${tags.join(', ')}]` : ''}${n.why ? `: ${n.why}` : ''}${n.next ? ` → next: ${n.next}` : ''}`);
+  }
+  return lines.join('\n');
+}
+/** On the map: a ✎ by each unit with a note; with 🏷 On map, its tags and why under it. */
+function noteSvg(t, fontK, rot) {
+  const n = noteFor(t.tk);
+  if (!n) return '';
+  const rad = (m) => m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0, m.fp.ry ?? 0, m.fp.hh ?? 0);
+  const u = screenUp(rot), side = { x: -u.y, y: u.x };   // right on screen, as a direction on the table
+  const reach = (d) => Math.max(...t.models.map(m => m.dx * d.x + m.dy * d.y + rad(m)));
+  const r0 = 0.5 * fontK, kx = reach(side) + 0.2 * fontK, ky = reach(u) - 0.1 * fontK;
+  const bx = t.x + side.x * kx + u.x * ky, by = t.y + side.y * kx + u.y * ky;
+  let out = `<g class="note-mark" data-note-tk="${t.tk}" pointer-events="none"><circle cx="${f2(bx)}" cy="${f2(by)}" r="${f2(r0)}" fill="#fff8d6" stroke="#8a6d00" stroke-width="${f2(0.08 * fontK)}"/>`
+    + `<text x="${f2(bx)}" y="${f2(by)}" font-size="${f2(0.7 * fontK)}" text-anchor="middle" dominant-baseline="central" fill="#8a6d00">✎</text></g>`;
+  if (boardState().noteMap) {
+    const txt = `${tagIcons(n)}${n.why ? ` ${n.why.length > 22 ? `${n.why.slice(0, 21)}…` : n.why}` : ''}`.trim();
+    if (txt) {
+      const d = reach({ x: -u.x, y: -u.y }) + 0.45 * fontK + 0.45 * fontK;
+      out += `<text class="note-lab" data-note-lab="${t.tk}" x="${f2(t.x - u.x * d)}" y="${f2(t.y - u.y * d)}" font-size="${f2(0.8 * fontK)}" text-anchor="middle" dominant-baseline="central" fill="#5c4a00" paint-order="stroke" stroke="#fffbe8" stroke-width="${f2(0.3 * fontK)}" font-family="system-ui,sans-serif" font-weight="600" pointer-events="none">${ctx.esc(txt)}</text>`;
+    }
+  }
+  return out;
+}
+const notesLayerSvg = (toks, fontK, rot) => toks.map(t => noteSvg(t, fontK, rot)).join('');
+/**
+ * A note field typed in: put it on the unit (or plan) the field was drawn for - by its data, not by what is selected
+ * now (a tap on another unit can land before the field's change). -> true when something changed.
+ */
+function applyNote(el) {
+  if (livePlan()) return false;
+  if (el.dataset.input === 'board-plan-note') {
+    const root = planRoot(), np = root?.variants.find(v => v.id === el.dataset.vid) ?? null;
+    if (!np) return false;
+    const v = String(el.value ?? '').trim().slice(0, PLAN_NOTE_MAX);
+    if ((np.note ?? '') === v) return false;
+    if (v) np.note = v; else delete np.note;
+    console.log(`[board] notes: the plan "${np.name}": "${v}"`);
+    return true;
+  }
+  const f = el.dataset.field, si = Number(el.dataset.si), st = curSteps()[si], pos = st?.tokens?.[el.dataset.tk];
+  if (!pos || !['why', 'next'].includes(f)) return false;
+  const was = JSON.stringify(pos.note ?? null);
+  setNote(pos, { [f]: el.value });
+  if (JSON.stringify(pos.note ?? null) === was) return false;
+  console.log(`[board] notes: ${el.dataset.tk} ${f} on ${st.name}: "${pos.note?.[f] ?? ''}"`);
+  return true;
+}
+/** Each key typed in a note field: kept at once (saved quietly: the undo step is made when the field is left). */
+export function boardNoteInput(el) {
+  if (el.dataset.input !== 'board-note' && el.dataset.input !== 'board-plan-note') return false;
+  if (applyNote(el)) { const b = boardState(); try { localStorage.setItem(LS_KEY, JSON.stringify({ settings: b.settings, plans: b.plans, lib: b.lib ?? [] })); } catch { /* best effort */ } }
+  return true;
+}
+/** After a note is typed: the map's notes and the notes card (not the panel being typed in, nor the rest of the map:
+ *  a drag may have just started on it). */
+function refreshNotes() {
+  const layer = document.querySelector('#board-svg #note-layer'), b = boardState(), rot = boardRot();
+  if (layer) layer.innerHTML = notesLayerSvg(placed(), Math.max(0.55, Math.min(1.2, (b.view ?? fullView(rot)).w / fullView(rot).w)), rot);
+  const nh = document.getElementById('board-notes-host');
+  if (nh) nh.innerHTML = notesCardHtml();
+  refreshUndo();
+}
 /** Save the path on screen in the library (the Deploy step, or with the turns after it). */
 function libSave(withTurns, live = false) {
   const b = boardState(), l = currentLayout(), p = plan(), me = mySide(), army = ctx.state.armies[me];
@@ -415,7 +589,8 @@ function libSave(withTurns, live = false) {
   if (!name) return false;
   const same = entriesFor(b.lib, l.id, army.faction).find(e => e.name === name.slice(0, 40));
   if (same && !(globalThis.confirm?.(`Replace the saved plan "${same.name}"?`) ?? true)) return false;
-  const e = captureEntry({ id: same?.id, name, layout: l.id, faction: army.faction, disp: dispOf(me), zone: zoneOf(me), me, units: myUnits(), steps, withTurns: withTurns && !live, saved: new Date().toISOString() });
+  const pn = live ? liveSource()?.v.note : notePlan()?.note;
+  const e = captureEntry({ id: same?.id, name, note: pn, layout: l.id, faction: army.faction, disp: dispOf(me), zone: zoneOf(me), me, units: myUnits(), steps, withTurns: withTurns && !live, saved: new Date().toISOString() });
   const inf = entryInfo(e);
   if (!inf.units) return false;
   b.lib = putEntry(b.lib, e);
@@ -447,9 +622,10 @@ function libLoad(id, withTurns) {
   if (untouched) {
     // an empty plan (a new game): the saved plan goes into it
     Object.assign(p, { name, steps, cur: 0, lib: e.id });
+    if (e.note) p.note = e.note; else delete p.note;
     delete p.when;
   } else {
-    root.variants.push({ name, steps, cur: 0, lib: e.id });
+    root.variants.push({ name, steps, cur: 0, lib: e.id, ...(e.note ? { note: e.note } : {}) });
     ensureIds(root.variants);
     root.v = root.variants.length - 1;
   }
@@ -2825,9 +3001,22 @@ function freeSpot(side, key) {
 
 const f2 = (n) => Math.round(n * 100) / 100;
 
+// ---- the map turned on screen (b.settings.rot: 0 / 90 / 180 / 270, clockwise): a phone held sideways, or the table
+// seen from the long edge. Everything is drawn in table inches inside <g id="board-rot">, turned by ROT_M; the viewBox
+// (b.view, pan and zoom) is in screen-facing ("display") units. Text and label pills are turned back upright by
+// calc.css (#board-svg[data-rot]), each round its own centre.
+const ROTS = [0, 90, 180, 270];
+const ROT_M = { 0: [1, 0, 0, 1, 0, 0], 90: [0, 1, -1, 0, BOARD.h, 0], 180: [-1, 0, 0, -1, BOARD.w, BOARD.h], 270: [0, -1, 1, 0, 0, BOARD.w] };
+/** The map's turn on screen (the shared image is never turned). */
+const boardRot = (forExport = false) => (forExport ? 0 : (ROTS.includes(boardState().settings.rot) ? boardState().settings.rot : 0));
+/** A table position in display units (as the viewBox counts). */
+function toDisp(x, y, r = boardRot()) { const [a, b, c, d, e, f] = ROT_M[r]; return { x: a * x + c * y + e, y: b * x + d * y + f }; }
+/** "Up" on screen, as a direction on the table (a unit's name goes on that side of it). */
+function screenUp(r = boardRot()) { const [, b, , d] = ROT_M[r]; return { x: -b || 0, y: -d || 0 }; }
+
 // ---- table set-up measurements: for each terrain piece its corner nearest a board edge, and each objective, in
 // inches from the nearest side edge (↔) and the nearest short edge (↕) — to set up the real table from the layout
-const fontK0 = (vb) => Math.max(0.55, Math.min(1.2, vb.w / (BOARD.w + 1)));
+const fontK0 = (vb) => Math.max(0.55, Math.min(1.2, vb.w / fullView().w));
 const fmtIn = (v) => `${Math.round(v * 4) / 4}"`.replace('.25"', '¼"').replace('.5"', '½"').replace('.75"', '¾"');
 export function edgeMeasure(x, y) {
   const dx = Math.min(x, BOARD.w - x), dy = Math.min(y, BOARD.h - y);
@@ -2838,7 +3027,7 @@ function measureSvg(l, k) {
   const out = ['<g id="board-measure" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
   const label = (x, y, txt, col) => {
     const w = (txt.length * 0.52 + 0.6) * k, h = 1.25 * k, ox = x < BOARD.w / 2 ? 0.4 * k : -w - 0.4 * k, oy = y < BOARD.h / 2 ? 0.4 * k : -h - 0.4 * k;
-    return `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(0.28 * k)}" fill="${col}"/><rect x="${f2(x + ox)}" y="${f2(y + oy)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.25 * k)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="${f2(0.08 * k)}"/>`
+    return `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(0.28 * k)}" fill="${col}"/><rect class="lbl" x="${f2(x + ox)}" y="${f2(y + oy)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.25 * k)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="${f2(0.08 * k)}"/>`
       + `<text x="${f2(x + ox + w / 2)}" y="${f2(y + oy + h * 0.72)}" font-size="${f2(0.85 * k)}" text-anchor="middle" fill="#222">${txt}</text>`;
   };
   // the terrain areas (a wall or feature that sits on an area is placed with it), one label each, none on top of another
@@ -2930,7 +3119,7 @@ function trailsSvg(fontK) {
     out.push(`<g data-trail="${r.tk}" data-dist="${r.dist.toFixed(2)}" data-over="${r.over ? 1 : 0}">`
       + `<circle cx="${f2(r.from.x)}" cy="${f2(r.from.y)}" r="${f2(0.35 * fontK)}" fill="#ffffff" stroke="${col}" stroke-width="0.12"/>`
       + `<line x1="${f2(r.from.x)}" y1="${f2(r.from.y)}" x2="${f2(r.to.x)}" y2="${f2(r.to.y)}" stroke="${col}" stroke-width="${f2(0.16 * fontK)}" stroke-dasharray="${f2(0.15 * fontK)} ${f2(0.35 * fontK)}" stroke-linecap="round"/>`
-      + `<rect x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="0.08"/>`
+      + `<rect class="lbl" x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="0.08"/>`
       + `<text x="${f2(mx)}" y="${f2(my)}" font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="${col}">${txt}</text></g>`);
   }
   out.push('</g>');
@@ -2950,12 +3139,20 @@ function ringRadius(u, kind) {
   return 0;
 }
 
+/** Where a unit's name goes: above it on screen (the map turned: the side of the unit that is up on screen). */
+function nameAt(t, fontK, rot) {
+  const rad = (m) => m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0, m.fp.ry ?? 0, m.fp.hh ?? 0);
+  if (!rot) return `x="0" y="${f2(Math.min(...t.models.map(m => m.dy - (m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0)))) - 0.35 * fontK)}"`;
+  const u = screenUp(rot), d = Math.max(...t.models.map(m => m.dx * u.x + m.dy * u.y + rad(m))) + 0.35 * fontK + 0.5 * 0.95 * fontK;
+  return `x="${f2(u.x * d)}" y="${f2(u.y * d)}" dominant-baseline="central"`;
+}
 export function boardSvg({ forExport = false } = {}) {
   const b = boardState();
   const l = currentLayout();
   if (!l) return '';
   const dep = DEPLOYMENTS[l.deployment];
-  const vb = forExport || !b.view ? { x: -0.5, y: -0.5, w: BOARD.w + 1, h: BOARD.h + 1 } : b.view;
+  const rot = boardRot(forExport);
+  const vb = forExport || !b.view ? fullView(rot) : b.view;
   const parts = [];
   parts.push(`<rect x="0" y="0" width="${BOARD.w}" height="${BOARD.h}" fill="${C.mat}" stroke="${C.edge}" stroke-width="0.12"/>`);
   const photo = currentPhoto();
@@ -2984,7 +3181,7 @@ export function boardSvg({ forExport = false } = {}) {
   // over a photo the bases are see-through so the real models show underneath
   const tokAlpha = photo && photoMode !== 'map' ? 0.5 : 1;
   const toks = placed();
-  const fontK = Math.max(0.55, Math.min(1.2, vb.w / (BOARD.w + 1))); // label size follows the zoom
+  const fontK = Math.max(0.55, Math.min(1.2, vb.w / fullView(rot).w)); // label size follows the zoom
   // range rings of the selected unit (union of per-model circles, uniform tint)
   const sel = toks.find(t => t.tk === b.sel);
   if (sel && !forExport) {
@@ -3029,7 +3226,7 @@ export function boardSvg({ forExport = false } = {}) {
             + shapeSvg(m.fp, 0, 0, fill, C.sel, 0.22, m.rot)
             + `<text font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="#fff" font-weight="700" font-family="system-ui,sans-serif" pointer-events="none">${ctx.esc(baseLetter(m.label))}</text></g>`;
         }).join('')
-        + `<text x="0" y="${f2(Math.min(...t.models.map(m => m.dy - (m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0)))) - 0.35 * fontK)}" font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}" pointer-events="none">${ctx.esc(shortName(t.u.cu.name))}</text></g>`);
+        + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}" pointer-events="none">${ctx.esc(shortName(t.u.cu.name))}</text></g>`);
       continue;
     }
     const dim = !forExport && b.modelsOf && toks.some(x => x.tk === b.modelsOf) ? ' opacity="0.35"' : '';
@@ -3041,8 +3238,9 @@ export function boardSvg({ forExport = false } = {}) {
         const h = halfBase(m.fp), fs = Math.max(0.35, Math.min(1.6, Math.min(h.hx, h.hy) * 1.25));
         return `<text x="${f2(m.dx)}" y="${f2(m.dy)}" font-size="${f2(fs)}">${ctx.esc(baseLetter(m.label))}</text>`;
       }).join('')}</g>`
-      + `<text x="0" y="${f2(Math.min(...t.models.map(m => m.dy - (m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0)))) - 0.35 * fontK)}" font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
+      + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
+  if (!forExport || b.noteMap) parts.push(`<g id="note-layer">${notesLayerSvg(toks, fontK, rot)}</g>`);
   if (trailsOn()) parts.push(trailsSvg(fontK));
   if (!forExport) parts.push(planSvg());
   if (!forExport) parts.push(playoutSvg());
@@ -3061,7 +3259,7 @@ export function boardSvg({ forExport = false } = {}) {
     const w = 4.6 * fontK, h = 1.25 * fontK, y = o.y + 1.1;
     parts.push(`<g data-obj="${o.id}" data-control="${ctl}" data-oca="${oc.A}" data-ocb="${oc.B}">`
       + `<circle cx="${o.x}" cy="${o.y}" r="1.05" fill="none" stroke="${col}" stroke-width="0.3"/>`
-      + `<rect x="${f2(o.x - w / 2)}" y="${f2(y)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" stroke="${col}" stroke-width="0.1"/>`
+      + `<rect class="lbl" x="${f2(o.x - w / 2)}" y="${f2(y)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" stroke="${col}" stroke-width="0.1"/>`
       + `<text x="${o.x}" y="${f2(y + h * 0.75)}" font-size="${f2(0.8 * fontK)}" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" fill="${C.text}">A ${oc.A} · B ${oc.B}</text></g>`);
   }
   parts.push('</g>');
@@ -3076,7 +3274,7 @@ export function boardSvg({ forExport = false } = {}) {
   if (!forExport) parts.push(`<g id="ruler-layer">${rulerSvg(b.ruler)}</g>`, '<g id="model-drag-layer" pointer-events="none"></g>');
   if (!forExport && b.mode === 'meas') parts.push(`<g id="meas-layer">${measSvg(b.meas)}</g>`);
   const size = forExport ? 'width="880" height="1200"' : '';
-  return `<svg id="board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${f2(vb.x)} ${f2(vb.y)} ${f2(vb.w)} ${f2(vb.h)}" ${size} preserveAspectRatio="xMidYMid meet" style="touch-action:none;display:block;width:100%;height:auto;background:${forExport ? '#ffffff' : 'transparent'}">${parts.join('')}</svg>`;
+  return `<svg id="board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${f2(vb.x)} ${f2(vb.y)} ${f2(vb.w)} ${f2(vb.h)}" ${size}${rot ? ` data-rot="${rot}"` : ''} preserveAspectRatio="xMidYMid meet" style="touch-action:none;display:block;width:100%;height:auto;background:${forExport ? '#ffffff' : 'transparent'}"><g id="board-rot"${rot ? ` transform="matrix(${ROT_M[rot].join(' ')})"` : ''}>${parts.join('')}</g></svg>`;
 }
 
 // Next-turn danger from one army: where its units can shoot after a normal
@@ -3288,7 +3486,7 @@ function measSvg(m) {
     const txt = `${fmtBase(i.edge)}${i.err != null ? ` ±${i.err.toFixed(1)}` : ''}`;
     const w = Math.max(2.6, txt.length * 0.58 + 0.4);
     line = `<line x1="${f2(p[0])}" y1="${f2(p[1])}" x2="${f2(q[0])}" y2="${f2(q[1])}" stroke="${C.ruler}" stroke-width="0.12" pointer-events="none"/>`
-      + `<g id="meas-label" pointer-events="none"><rect x="${f2(mx - w / 2)}" y="${f2(my - 0.8)}" width="${f2(w)}" height="1.4" rx="0.3" fill="#fff" stroke="${C.ruler}" stroke-width="0.06"/><text x="${f2(mx)}" y="${f2(my + 0.32)}" font-size="0.95" text-anchor="middle" font-weight="700" font-family="system-ui,sans-serif" fill="#111">${txt}</text></g>`;
+      + `<g id="meas-label" pointer-events="none"><rect class="lbl" x="${f2(mx - w / 2)}" y="${f2(my - 0.8)}" width="${f2(w)}" height="1.4" rx="0.3" fill="#fff" stroke="${C.ruler}" stroke-width="0.06"/><text x="${f2(mx)}" y="${f2(my + 0.32)}" font-size="0.95" text-anchor="middle" font-weight="700" font-family="system-ui,sans-serif" fill="#111">${txt}</text></g>`;
   }
   return line + mark('a', m.a) + (m.b ? mark('b', m.b) : '');
 }
@@ -3315,7 +3513,7 @@ function rulerSvg(r) {
 }
 
 function label(x, y, text, id = '') {
-  return `<g ${id ? `id="${id}"` : ''}><rect x="${f2(x - 1.3)}" y="${f2(y - 0.75)}" width="2.6" height="1.3" rx="0.3" fill="#ffffff" stroke="${C.ruler}" stroke-width="0.05"/><text x="${f2(x)}" y="${f2(y + 0.3)}" font-size="0.85" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" fill="${C.ruler}">${text}</text></g>`;
+  return `<g ${id ? `id="${id}"` : ''}><rect class="lbl" x="${f2(x - 1.3)}" y="${f2(y - 0.75)}" width="2.6" height="1.3" rx="0.3" fill="#ffffff" stroke="${C.ruler}" stroke-width="0.05"/><text x="${f2(x)}" y="${f2(y + 0.3)}" font-size="0.85" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" fill="${C.ruler}">${text}</text></g>`;
 }
 
 function shortName(n) {
@@ -3403,7 +3601,8 @@ export function boardView() {
         <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
-        <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>`;
+        <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button>
+        <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>`;
   return `<div id="board-dock" class="board-dock">${dockHtml()}</div><div class="blay${st.view === 'table' ? ' live-view' : ''}"><div class="col map">
     <section class="section b-steps">
       ${wideNow ? '' : stepsRow + trayHtml}
@@ -3423,6 +3622,7 @@ export function boardView() {
       <button class="btn ghost" data-action="board-share">⇪ Share image</button>
       <button class="btn ghost" data-action="share-link" data-from="board" id="share-board">🔗 Share link</button></div>
       ${ctx.shareLinkHtml?.('board') ?? ''}</section>`}
+    <div id="board-notes-host">${notesCardHtml()}</div>
     ${(onDeploy || plan()?.live) && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
     ${!onDeploy ? '' : `<section class="section"><div class="card" id="board-setup">
       ${locked ? `<div class="lockbox" id="board-setup-lock"><span class="grow">🔒 Mission set-up locked: a game is on the tracker (round ${ctx.gameRound?.() ?? '?'}). Changing it now changes both primaries and the map under that game.</span>
@@ -3480,7 +3680,8 @@ function triView() {
         <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
-        <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button></div>
+        <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button>
+        <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>
 `;
   return `<div class="tri ${onDeploy ? 'deploy' : ''}${live ? ' live-view' : ''}${live && livePlan() ? ' coached' : ''}${b.byTurn && curSteps().length > 1 ? ' byturn' : ''}" id="board-tri" data-me="${me}">
     <aside class="tri-l tri-army" id="board-army-${me}" data-side="${me}" style="--side-ink:${sideInk(me)}">${live ? `<div id="board-coach-host">${coachHtml()}</div>` : ''}<div id="board-army-${me}-in">${armyColInner(me)}</div></aside>
@@ -3491,7 +3692,8 @@ function triView() {
     <div class="tri-t">
       <div id="board-next-host">${nextTurnHtml()}</div>
       <div id="board-warnings-host">${stepWarningsHtml()}</div>
-      ${(onDeploy || plan()?.live) && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
+      <div id="board-notes-host">${notesCardHtml()}</div>
+    ${(onDeploy || plan()?.live) && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
       <section class="section">${triBelowMap(onDeploy)}${ctx.state.view === 'table' ? '' : planToolsHtml()}</section>
     </div>
     <aside class="tri-r tri-army" id="board-army-${opp}" data-side="${opp}" style="--side-ink:${sideInk(opp)}"><div id="board-army-${opp}-in">${armyColInner(opp)}</div></aside>
@@ -3552,7 +3754,7 @@ function armyColInner(X) {
     const lost = ui && ui.left < ui.total ? `${ui.left}/${ui.total} · ` : '';
     if (t) {
       const isSel = tk === b.sel, isTgt = tk === b.sel2, isMore = b.selMoreFor === b.sel && !!b.selMore?.includes(tk);
-      const row = `<button class="tri-unit ${isSel || isMore ? 'sel' : ''} ${isTgt ? 'tgt' : ''}" data-action="board-pick" data-tk="${esc(tk)}" aria-pressed="${isSel || isTgt || isMore}">${dot}<span class="nm">${esc(u.name)}</span><span class="tiny muted">${lost}${isTgt ? 'target' : isMore ? 'also attacks' : 'on board'}</span></button>`;
+      const row = `<button class="tri-unit ${isSel || isMore ? 'sel' : ''} ${isTgt ? 'tgt' : ''}" data-action="board-pick" data-tk="${esc(tk)}" aria-pressed="${isSel || isTgt || isMore}">${dot}${noteFor(tk) ? '<span class="note-dot" title="Has a note">✎</span>' : ''}<span class="nm">${esc(u.name)}</span><span class="tiny muted">${lost}${isTgt ? 'target' : isMore ? 'also attacks' : 'on board'}</span></button>`;
       return isSel ? `<div class="tri-selbox">${row}<div id="board-panel">${triUnitPanel(t, toks)}</div></div>` : row;
     }
     if (emb.has(tk)) return `<div class="tri-unit off">${dot}<span class="nm">${esc(u.name)}</span><span class="tiny muted">embarked</span></div>`;
@@ -3584,6 +3786,7 @@ function armyColInner(X) {
 function triUnitPanel(s1, toks) {
   const b = boardState();
   return `<div class="tiny muted">${statsLine(s1)}</div>
+    ${notesPanel(s1)}
     ${foldHtml('rings', 'Show around it', `<div class="chips tri-rings">${ringsHtml(s1)}</div>${seeNote()}`, { id: 'board-rings-fold' })}
     ${coherencyHtml(s1)}
     <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${modelsBtn(s1)}${stepTokens()[s1.tk]?.mo && b.modelsOf !== s1.tk ? '<button class="chip" data-action="board-models-reset">↺ Formation</button>' : ''}</div>
@@ -4060,6 +4263,7 @@ function selectionPanel() {
       <div class="muted tiny">${statsLine(s1)}</div></div>
       <button class="icon-btn" data-action="board-remove" aria-label="Remove from board">✕</button></div>
     <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${modelsBtn(s1)}${stepTokens()[s1.tk]?.mo ? '<button class="chip" data-action="board-models-reset">↺ Formation</button>' : ''}</div>
+    ${notesPanel(s1)}
     ${foldHtml('pos', 'Position · facing · formation', `${posHtml(s1)}${spacingHtml(s1)}`, { id: 'board-pos-fold' })}
     ${shockHtml(s1)}
     ${lossHtml(s1)}
@@ -4199,16 +4403,20 @@ export function refreshBoard() {
 // ---------------------------------------------------------------------------
 // Pointer handling: drag tokens, pan, pinch-zoom, ruler, tap-to-select
 
-function toBoard(svg, clientX, clientY) {
+/** A point on screen in table inches (through the turned map). */
+function toBoard(svg, clientX, clientY) { return toUnits(svg.querySelector('#board-rot') ?? svg, svg, clientX, clientY); }
+/** A point on screen in the viewBox's display units (pan and pinch). */
+function toView(svg, clientX, clientY) { return toUnits(svg, svg, clientX, clientY); }
+function toUnits(el, svg, clientX, clientY) {
   const pt = svg.createSVGPoint();
   pt.x = clientX; pt.y = clientY;
-  const m = svg.getScreenCTM();
+  const m = el.getScreenCTM();
   if (!m) return { x: 0, y: 0 };
   const p = pt.matrixTransform(m.inverse());
   return { x: p.x, y: p.y };
 }
 
-function fullView() { return { x: -0.5, y: -0.5, w: BOARD.w + 1, h: BOARD.h + 1 }; }
+function fullView(r = boardRot()) { const side = r % 180 ? [BOARD.h, BOARD.w] : [BOARD.w, BOARD.h]; return { x: -0.5, y: -0.5, w: side[0] + 1, h: side[1] + 1 }; }
 
 function setView(v) {
   const b = boardState();
@@ -4235,7 +4443,7 @@ export function zoomBoard(factor) {
   if (!factor) { b.view = null; refreshBoard(); return; }
   const v = b.view ?? fullView();
   // zoom around the selected unit when there is one (otherwise the view's centre)
-  const selPos = b.sel && stepTokens()[b.sel];
+  const sp = b.sel && stepTokens()[b.sel], selPos = sp ? toDisp(sp.x, sp.y) : null;
   const cx = selPos && factor < 1 ? selPos.x : v.x + v.w / 2, cy = selPos && factor < 1 ? selPos.y : v.y + v.h / 2;
   const w = v.w * factor;
   setView({ x: cx - w / 2, y: cy - (w * (fullView().h / fullView().w)) / 2, w });
@@ -4254,7 +4462,7 @@ function wireBoard() {
     const p = toBoard(svg, ev.clientX, ev.clientY);
     if (pointers.size === 2) {
       const [a, c] = [...pointers.values()];
-      gesture = { kind: 'pinch', d0: Math.hypot(a.x - c.x, a.y - c.y), view0: { ...(b.view ?? fullView()) }, mid: toBoard(svg, (a.x + c.x) / 2, (a.y + c.y) / 2) };
+      gesture = { kind: 'pinch', d0: Math.hypot(a.x - c.x, a.y - c.y), view0: { ...(b.view ?? fullView()) }, mid: toView(svg, (a.x + c.x) / 2, (a.y + c.y) / 2) };
       return;
     }
     const tokEl = ev.target.closest?.('[data-tok]'), scEl = ev.target.closest?.('[data-scout]');
@@ -4457,7 +4665,7 @@ function modelDragLabel(g) {
   const col = over || !c.ok ? '#c0392b' : '#111';
   return `<g id="model-drag-label" data-moved="${moved != null ? moved.toFixed(2) : ''}" data-coherent="${c.ok ? 1 : 0}">`
     + (s0 ? `<line x1="${f2(g.from.x + s0.dx)}" y1="${f2(g.from.y + s0.dy)}" x2="${f2(x)}" y2="${f2(y)}" stroke="${col}" stroke-width="0.12" stroke-dasharray="0.4 0.3"/>` : '')
-    + `<rect x="${f2(x - w / 2)}" y="${f2(ly - h / 2)}" width="${f2(w)}" height="${h}" rx="0.35" fill="#fff" stroke="${col}" stroke-width="0.1"/>`
+    + `<rect class="lbl" x="${f2(x - w / 2)}" y="${f2(ly - h / 2)}" width="${f2(w)}" height="${h}" rx="0.35" fill="#fff" stroke="${col}" stroke-width="0.1"/>`
     + `<text x="${f2(x)}" y="${f2(ly + 0.38)}" font-size="1" text-anchor="middle" font-weight="700" font-family="system-ui,sans-serif" fill="${col}">${ctx.esc(txt)}</text></g>`;
 }
 /** Above the map in models mode: what is going on, back to formation, done. */
@@ -4712,6 +4920,28 @@ export function boardAction(action, el) {
       persistBoard();
       return 'render';
     }
+    case 'board-note-tag': {
+      const pos = b.sel && stepTokens()[b.sel], tag = el.dataset.tag;
+      if (!pos || livePlan() || !NOTE_TAGS.some(x => x[0] === tag)) return null;
+      const tags = new Set(pos.note?.tags ?? []);
+      if (tags.has(tag)) tags.delete(tag); else tags.add(tag);
+      setNote(pos, { tags: NOTE_TAGS.map(x => x[0]).filter(x => tags.has(x)) });
+      console.log(`[board] notes: ${b.sel} tags ${JSON.stringify(pos.note?.tags ?? [])} on ${curSteps()[curIndex()]?.name}`);
+      persistBoard();
+      refreshBoard();
+      const nh = document.getElementById('board-notes-host'); if (nh) nh.innerHTML = notesCardHtml();
+      return null;
+    }
+    case 'board-note-map': b.noteMap = !b.noteMap; console.log(`[board] notes on the map ${b.noteMap ? 'on' : 'off'}`); return 'render';
+    case 'board-notes-toggle': b.notesOpen = !(b.notesOpen ?? true); return 'render';
+    case 'board-notes-copy': {
+      const txt = notesText(), n = txt.split('\n').filter(x => x.startsWith('• ')).length;
+      const done = (how) => { b.notesMsg = how; const nh = document.getElementById('board-notes-host'); if (nh) nh.innerHTML = notesCardHtml(); };
+      globalThis.__lastNotesText = txt;
+      console.log(`[board] notes: copied as text (${n} units, ${txt.length} characters)`);
+      (navigator.clipboard?.writeText(txt) ?? Promise.reject(new Error('no clipboard'))).then(() => done(`Copied: the plan and ${n} unit note${n === 1 ? '' : 's'}.`), () => { globalThis.prompt?.('Copy the notes', txt); done('Shown to copy.'); });
+      return null;
+    }
     case 'board-lib-load':
       libLoad(el.dataset.id, el.dataset.turns === '1');
       return 'render';
@@ -4767,6 +4997,15 @@ export function boardAction(action, el) {
     case 'board-zoom':
       zoomBoard(Number(el.dataset.z));
       return null;
+    case 'board-turn-map': {
+      // a quarter turn clockwise; the view starts fitted again (it was in the old turn's units)
+      const r = (boardRot() + 90) % 360;
+      if (r) b.settings.rot = r; else delete b.settings.rot;
+      b.view = null;
+      console.log(`[board] map turned ${r}° (${r % 180 ? 'landscape' : 'portrait'})`);
+      persistBoard();
+      return 'render';
+    }
     case 'board-playout-map': b.playMap = b.playMap === false; console.log(`[board] played out: what happened ${b.playMap ? 'shown on' : 'taken off'} the map`); return 'render';
     case 'board-by-turn': b.byTurn = !b.byTurn; if (!b.byTurn) b.half = false; b.sel = b.sel2 = null; return 'render';
     case 'board-half-pick': { const p = plan(); if (!p) return null; p.cur = Number(el.dataset.i); b.half = el.dataset.h === '1'; b.sel = b.sel2 = null; persistBoard(); return 'render'; }
@@ -5083,6 +5322,7 @@ export function boardAction(action, el) {
       const steps = curSteps();
       const nt = JSON.parse(JSON.stringify(steps[curIndex()]?.tokens ?? steps[steps.length - 1]?.tokens ?? {}));
       for (const pos of Object.values(nt)) if (pos?.scout) { pos.x = pos.scout.x; pos.y = pos.scout.y; delete pos.scout; } // Turn 1 starts after the Scout moves
+      for (const pos of Object.values(nt)) if (pos?.note) delete pos.note;   // a new turn's notes start empty (the turn before's "next" is shown)
       p.steps.push({ name: `Turn ${steps.length}`, tokens: nt });
       p.cur = curSteps().length - 1;
       persistBoard();
@@ -5303,6 +5543,13 @@ export function boardAction(action, el) {
 
 export function boardChange(el) {
   const b = boardState();
+  if (el.dataset.input === 'board-note' || el.dataset.input === 'board-plan-note') {
+    if (livePlan()) return false;
+    applyNote(el);    // (usually already in: each key is kept as it is typed)
+    persistBoard();   // one undo step per field edited: the plan as it was when the field was entered
+    refreshNotes();   // (the panel is not drawn again: the next field keeps the focus)
+    return false;
+  }
   if (el.dataset.input === 'board-hull') {
     const v = Number(el.value), label = el.dataset.label;
     if (!label || !(v >= 1 && v <= 30)) return null;
