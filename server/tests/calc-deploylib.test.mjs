@@ -1,7 +1,8 @@
 // Saved plans library (public/calc/deploylib.mjs): save my side, find units again, turn round, drop later turns.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mirrorPos, captureEntry, entryInfo, matchUnits, entrySteps, entriesFor, putEntry, afterInfo, dropAfter, LIB_MAX, libLayouts, layoutDisps } from '../public/calc/deploylib.mjs';
+import { mirrorPos, captureEntry, entryInfo, matchUnits, entrySteps, entriesFor, putEntry, afterInfo, dropAfter, LIB_MAX, libLayouts, layoutDisps, cleanScore } from '../public/calc/deploylib.mjs';
+import { plannedPrimary } from '../public/calc/forecast.mjs';
 import { PRACTICE_TEXT, isPracticeText, practiceArmy } from '../public/calc/adapter.mjs';
 
 const units = [{ key: 'u0', name: 'Shield-Captain' }, { key: 'u1', name: 'Custodian Guard (1)' }, { key: 'u2', name: 'Custodian Guard (2)' }, { key: 'u3', name: 'Land Raider' }, { key: 'u4', name: 'Allarus Custodians' }];
@@ -153,4 +154,47 @@ test('notes: the plan\'s note and each unit\'s note are kept with an entry, and 
   assert.equal('note' in captureEntry({ name: 'N', layout: 'L1', me: 'A', units, steps: noted }), false);
   const back = entrySteps(e, { me: 'A', units, mirror: true, withTurns: true });
   assert.deepEqual(back.steps[0].tokens['A:u0'].note, { why: 'Out of sight', tags: ['hide'] });   // turned round, the note stays
+});
+
+// ---- practice: the game plan's score sheet
+test('cleanScore: numbers 0..15 per battle round 1-5, Battle Ready; nothing in it -> null', () => {
+  assert.equal(cleanScore(null), null);
+  assert.equal(cleanScore({ p: [], s: [] }), null);
+  const c = cleanScore({ p: [0, 3, '4', -2, 99], s: [9, 5], ready: true });
+  assert.deepEqual(c.p, [0, 3, 4, 0, 15, 0]);
+  assert.deepEqual(c.s, [0, 5, 0, 0, 0, 0]);
+  assert.equal(c.ready, true);
+  assert.deepEqual(cleanScore({ ready: false }), { p: [0, 0, 0, 0, 0, 0], s: [0, 0, 0, 0, 0, 0], ready: false });
+});
+
+test('captureEntry keeps the score sheet with the planned turns only', () => {
+  const sc = { p: [0, 2], s: [0, 0, 5], ready: true };
+  const withT = captureEntry({ name: 'G', score: sc, layout: 'L', units, steps, withTurns: true, saved: 'x' });
+  assert.deepEqual(withT.score.s.slice(0, 3), [0, 0, 5]);
+  const dep = captureEntry({ name: 'D', score: sc, layout: 'L', units, steps, withTurns: false, saved: 'x' });
+  assert.equal(dep.score, undefined);
+});
+
+test('plannedPrimary: Battlefield Dominance from the objectives held each round (no opponent)', () => {
+  const objs = [{ id: 'hA', cls: 'home', side: 'A' }, { id: 'eA', cls: 'exp', side: 'A' }, { id: 'c', cls: 'central', side: null }, { id: 'eB', cls: 'exp', side: 'B' }, { id: 'hB', cls: 'home', side: 'B' }];
+  const hold = { hA: 'A', eA: 'A' };
+  const owner = [hold, hold, hold, hold, hold, hold];
+  const g = plannedPrimary('Battlefield Dominance', objs, owner, 'A');
+  // R1: nothing (2 VP for holding MORE than the opponent: not planned); R2-5: 3 x 2 + 2 x 1 (home held: +2 per non-home) = 8
+  assert.deepEqual(g.rounds.map(r => r.vp), [0, 8, 8, 8, 8]);
+  assert.equal(g.total, 32);
+  assert.equal(g.rounds[0].h.total, 2);
+  // the Command-phase part uses what the round before left: taking the centre in R2 pays from R3
+  const more = { hA: 'A', eA: 'A', c: 'A' };
+  const g2 = plannedPrimary('Battlefield Dominance', objs, [hold, hold, more, more, more, more], 'A');
+  assert.deepEqual(g2.rounds.map(r => r.vp), [0, 8, 13, 13, 11]);
+  assert.equal(g2.total, 45, 'the primary stops at 45: 8 + 13 + 13 leaves 11 for R5');
+  // capped at 15 a battle round: everything held
+  const all = { hA: 'A', eA: 'A', c: 'A', eB: 'A', hB: 'A' };
+  const g3 = plannedPrimary('Battlefield Dominance', objs, [all, all, all, all, all, all], 'A');
+  assert.ok(g3.rounds.every(r => r.vp <= 15));
+  assert.ok(g3.total <= 45);
+  // kills, actions and "more than the opponent" never happen here: 4 VP a round for a non-home objective
+  const g4 = plannedPrimary("Destroyer's Wrath", objs, owner, 'A');
+  assert.deepEqual(g4.rounds.map(r => r.vp), [0, 4, 4, 4, 4]);
 });

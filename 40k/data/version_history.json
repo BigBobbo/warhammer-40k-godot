@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.189.0",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: practise a whole game with no opponent, with a running score",
+      "changes": [
+        "Practice (no opponent): the opponent's column now holds a \"📋 Game plan · my score\" sheet (under the map on a phone)",
+        "One row per battle round: tap R1 ＋, R2 ＋… to plan that round as a turn; the objectives your units hold there are counted and the primary mission scores them",
+        "Add what kills and actions would score (+Pri) and your secondaries (Sec); the running total, the 15-a-round and 45 caps and Battle Ready (+10) are worked out for you",
+        "Rounds you have not planned yet keep the last planned turn's positions (marked *)",
+        "The sheet is kept with the plan and goes with a game plan you save with its turns"
+      ]
+    },
+    {
       "version": "1.188.0",
       "date": "2026-12-07",
       "summary": "Combat Calc: a move and then a charge in the same turn, shown as two legs on the board",

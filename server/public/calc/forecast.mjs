@@ -280,6 +280,35 @@ const END_OF_BATTLE = {
   'Smoke and Mirrors': (c) => ((c.ms.decoyed ?? 0) >= 4 ? 10 : 0),
 };
 
+/**
+ * A game planned on the Board with no opponent (practice): the primary VP of each battle round from the objectives
+ * player P holds in the plan, nothing else - kills, mission actions, markers and "more than your opponent" never
+ * happen here (the player adds what those would score). owner[r]: { objectiveId: 'A'|'B' } at the end of P's turn in battle round r (owner[0]:
+ * at deployment); quarters[r]: table quarters P has units in (Reconnaissance Sweep).
+ * -> { rounds: [{ r, C, EOT, vp, h }], end, total } with the caps (15 a round, 45 in all; end of battle: 45 only).
+ */
+export function plannedPrimary(mission, objs, owner, P, quarters = []) {
+  const fn = PRIMARY_FN[mission], Q = P === 'A' ? 'B' : 'A';
+  // the opponent is not planned: VP for holding more than them are never counted here either (total: Infinity)
+  const none = { ...holdings(objs, {}, Q), total: Infinity }, ms = {}, rounds = [];
+  let total = 0, end = 0;
+  for (let r = 1; r <= RULES.rounds; r++) {
+    const own = owner[r] ?? {}, before = owner[r - 1] ?? {};
+    const h = holdings(objs, own, P);
+    // Command-phase VP: what the previous round left; in round 5 scored at the end of the turn
+    const hC = r === RULES.rounds ? h : holdings(objs, before, P);
+    const newly = h.ids.filter(id => { const o = objs.find(x => x.id === id); return before[id] !== P && !(o?.cls === 'home' && o.side === P); }).length;
+    const ctx = { fObj: 0, r, h, hOpp: none, hC, hOppC: none, kills: [], lostPrev: 0, newly, pAct: 0, ms, rnd: () => 1, enemyAlive: 0, rate: {}, pos: { quarters: quarters[r] ?? 0 }, ease: 1, units: 0, hiShare: 0.5 };
+    const v = fn ? fn(ctx) : { C: 0, EOT: 0 };
+    const raw = (v.C ?? 0) + (v.EOT ?? 0);
+    const vp = Math.max(0, Math.min(raw, RULES.primaryRoundCap, RULES.primaryCap - total));
+    total += vp;
+    rounds.push({ r, C: v.C ?? 0, EOT: v.EOT ?? 0, vp, h });
+    if (r === RULES.rounds) { end = Math.max(0, Math.min(END_OF_BATTLE[mission]?.(ctx) ?? 0, RULES.primaryCap - total)); total += end; }
+  }
+  return { rounds, end, total };
+}
+
 // Cards that depend on where your units are. In order of preference: the
 // player's own estimate of the card (handled at draw time), a board plan
 // (c.pos: measured from the planned positions), the player's rating of the
