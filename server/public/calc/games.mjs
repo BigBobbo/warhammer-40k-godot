@@ -112,6 +112,10 @@ export const removeGame = (games, id) => (games ?? []).filter(g => g.id !== id);
 export function sameGame(rec, parts) {
   if (!rec) return false;
   const now = makeGame({ ...parts, id: rec.id, name: rec.name }, new Date(rec.saved));
-  const pick = (r) => JSON.stringify([r.lists, r.attach, r.mission.game, r.mission.first, r.mission.modes, r.mission.plans, r.board?.plans]);
+  // (1.193.0) Play opens on the live table, made from the plan on screen the first time: one made and not used yet
+  // (no positions confirmed, no turn kept) is not a change to the game, nor is the plan picked on screen
+  const untouched = (x) => x?.live && !x.stamp && !x.snaps?.length;
+  const boardOf = (plans) => plans && Object.fromEntries(Object.entries(plans).map(([k, r]) => [k, r?.variants ? { ...r, v: undefined, variants: r.variants.filter(x => !untouched(x)) } : r]));
+  const pick = (r) => JSON.stringify([r.lists, r.attach, r.mission.game, r.mission.first, r.mission.modes, r.mission.plans, boardOf(r.board?.plans)]);
   return pick(now) === pick(rec);
 }

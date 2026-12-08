@@ -691,6 +691,8 @@ function liveFresh(lv, g = gameNow()) { return !!lv?.stamp && lv.stamp.round ===
 export function boardLiveStatus() { const lv = livePlan(); return lv ? { live: true, fresh: liveFresh(lv) } : { live: false, fresh: true }; }
 /** Is the live table on screen (rather than a plan)? */
 export const boardIsLive = () => !!livePlan();
+/** Can the Board show a table at all (a layout, so a plan)? Play shows the live table only then, else the tracker alone. */
+export const boardHasPlan = () => !!planRoot();
 export function boardShowLive(on) {
   const root = planRoot();
   if (!root) return false;
@@ -839,6 +841,8 @@ export function boardNewGame() {
     for (let n = 2; used.has(name); n++) name = `Last game ${n}`;
     delete lv.live;
     lv.name = name;
+    // (Play opens on a live table: the next one starts from the plan this one came from, not from the game just played)
+    if (root.v === i && lv.back != null) root.v = Math.min(lv.back, root.variants.length - 1);
     console.log(`[board] a new game on the tracker: the live table is kept as the plan "${name}"`);
   } else {
     removePaths(root, [i]);
@@ -6079,7 +6083,7 @@ export function boardPlans() {
   const root = planRoot();
   if (!root) return [];
   return root.variants.map((vv, vi) => ({
-    index: vi, name: choiceLabel(root.variants, vi), when: vv.when ?? null, id: vv.id, parent: vv.parent ?? null,
+    index: vi, name: choiceLabel(root.variants, vi), when: vv.when ?? null, id: vv.id, parent: vv.parent ?? null, live: !!vv.live,
     steps: resolveSteps(root.variants, vi).map((st, si) => {
       const out = { name: st.name, A: [], B: [], embarked: { A: [], B: [] } };
       const inside = embarkedIn(st.tokens);

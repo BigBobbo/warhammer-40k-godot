@@ -944,3 +944,9 @@ details.pc-opp { margin-top: 8px; }
 details.pc-opp > summary { font-size: 13px; }
 .score-tbl .sc-in { width: 2.4em; min-height: 32px; padding: 2px 3px; text-align: right; font-size: 14px; }
 .chip-note { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }
+/* Play (1.193.0): the full tracker in a sheet over the lower part of the map, above the game bar */
+.tracker-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(var(--bar-h, 54px) + 10px + env(safe-area-inset-bottom)); z-index: 30; max-width: 1240px; margin: 0 auto; max-height: min(62vh, calc(100vh - var(--bar-h, 54px) - 90px)); display: flex; flex-direction: column; background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 -8px 24px rgba(0,0,0,.22); }
+.tracker-sheet .ts-head { display: flex; gap: 8px; align-items: center; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); }
+.tracker-sheet .ts-head .btn { min-height: 36px; }
+.tracker-sheet .ts-body { overflow: auto; overscroll-behavior: contain; padding: 4px 8px 10px; }
+.gb-line .btn.on { background: var(--accent-soft, var(--surface-2)); border-color: var(--accent, var(--line)); }

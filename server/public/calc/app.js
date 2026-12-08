@@ -20,14 +20,14 @@ import { chooseWeapons, families, decisions, adjustCount, overSidearms } from '.
 import { CALC_VERSION } from './version.mjs';
 import { DEFAULT_ATTACKER_LIST } from './default-list.mjs';
 import { makeBackup, describeBackup, applyBackup, undoRestore, backupFileName, normalizeCode, CODE_RE, UNDO_KEY, LAST_KEY } from './backup.mjs';
-import { initBoard, boardView, boardAction, boardChange, boardNoteInput, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
+import { initBoard, boardView, boardAction, boardChange, boardNoteInput, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardHasPlan, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
 import { armyTricks, PRACTICE_TEXT, isPracticeText, practiceArmy } from './adapter.mjs';
 import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
 import { roundLabel } from './eventview.mjs';
-import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
+import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, trackerSheetHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
 import { initBrief, briefHtml } from './briefview.mjs';
@@ -800,29 +800,22 @@ function stepOf(view = state.view) {
   if (view === 'table') return 'play';
   return STEP_LABEL[view] ? view : 'armies';
 }
+/** Play is one screen (1.193.0): the live table, with the game bar and the tracker sheet - in table mode, or with no
+ * layout yet, the tracker alone (the Mission module's Play tab). */
+const playOnTable = () => !tableMode() && !!state.armies.A && !!state.armies.B && boardHasPlan();
 /** Go to a step (or a tool / an internal view name). */
 function goStep(v) {
-  // Play opens the pane it was left on: the score (tracker) or the table (the Board's live table)
-  if (v === 'play' && state.playPane === 'table' && !tableMode()) v = 'table';
+  if (v === 'play' && playOnTable()) v = 'table';
   if (v === 'setup' || v === 'forecast' || v === 'play') { state.view = 'mission'; missionSetTab(v === 'setup' ? 'plan' : v); }
   else state.view = v;
-  if (v === 'table') { state.playPane = 'table'; missionSetTab('play'); }
-  else if (v === 'play') state.playPane = 'score';
-}
-/** Play's two panes: the score (the tracker) and the table (the live table on the map). Not in table mode (tracker only). */
-function playPanesHtml() {
-  if (tableMode()) return '';
-  const on = state.view === 'table' ? 'table' : 'score';
-  return `<div class="seg play-panes" id="play-panes">
-    <button class="${on === 'score' ? 'on' : ''}" data-action="play-pane" data-value="score" id="play-pane-score">📋 Score</button>
-    <button class="${on === 'table' ? 'on' : ''}" data-action="play-pane" data-value="table" id="play-pane-table">🗺 Table</button></div>`;
+  if (v === 'table') missionSetTab('play');
 }
 // which steps are closed in table mode (the tracker only), and what the Play view says about it
 const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack', 'table'];
 
 /** Play › Table: the live table, with the game bar along the bottom of the screen. */
 function tableHtml() {
-  return `${boardView()}<div class="game-dock" id="game-dock">${gameBarHtml({ live: boardLiveStatus() })}</div>`;
+  return `${boardView()}${trackerSheetHtml()}<div class="game-dock" id="game-dock">${gameBarHtml({ live: boardLiveStatus() })}</div>`;
 }
 let lastRenderView = null;
 function render() {
@@ -830,6 +823,9 @@ function render() {
   const ready = a && b;
   const table = tableMode() && ready;
   if (table && (state.view === 'attack' || state.view === 'board' || state.view === 'table')) state.view = 'mission';
+  // Play is the live table (the tracker in its sheet): the Mission module's Play tab is only the tracker alone
+  if (state.view === 'mission' && state.mission?.tab === 'play' && playOnTable()) state.view = 'table';
+  else if (state.view === 'table' && !playOnTable()) { state.view = 'mission'; missionSetTab('play'); }
   // Deploy shows the plans, Play › Table the live table (the same board)
   if (ready && (state.view === 'board' || state.view === 'table')) boardShowLive(state.view === 'table');
   if (!isTool()) state.lastStep = state.view;
@@ -2950,17 +2946,11 @@ app.addEventListener('click', (ev) => {
     window.scrollTo(0, 0);
     return changed();
   }
-  if (a === 'play-pane') {
-    state.playPane = el.dataset.value === 'table' ? 'table' : 'score';
-    goStep(state.playPane === 'table' ? 'table' : 'play');
-    state.sheet = null;
-    return changed();
-  }
   if (a.startsWith('board-')) {
     if (boardAction(a, el) === 'render') {
       // an action that put a plan on screen from Play › Table goes on Deploy; one that put the live table on screen goes on Play
       if (state.view === 'table' && !boardIsLive()) { state.view = 'board'; console.log('[calc] a plan is on screen: Plan'); }
-      else if (state.view === 'board' && boardIsLive()) { state.view = 'table'; state.playPane = 'table'; console.log('[calc] the live table is on screen: Play › Table'); }
+      else if (state.view === 'board' && boardIsLive()) { state.view = 'table'; console.log('[calc] the live table is on screen: Play › Table'); }
       changed();
     }
     return;
@@ -3624,7 +3614,7 @@ initBoard({
     console.log(`[calc] board -> calculator: ${list.map(a => `${a.attacker} (${a.distance}"${a.cover !== undefined ? `, cover ${a.cover}, models seeing ${a.inRange ?? 'all'}` : ''})`).join(' + ')} ${phase} into ${target}${chain ? `, ${ch.attacker} charges` : ''}`);
   },
 });
-initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, playPanes: () => playPanesHtml(), oddsIn: () => boardOddsIn() });
+initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, oddsIn: () => boardOddsIn() });
 // casualties set on the Attack tab before models left were kept per attack set-up: carry them into the game's
 // record once, from the start of the battle (round 0); the old setting stays where it was, unused
 for (const [k, st] of Object.entries(state.setups ?? {})) {
@@ -3703,7 +3693,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   if (shared) {
     history.replaceState(null, '', location.pathname);
     console.log(`[calc] text shared to the app: ${shared.length} characters`);
-    if (state.armies.A && state.armies.B && boardSharedText(shared)) { state.view = 'table'; state.playPane = 'table'; render(); if (boardTakeShared()) render(); }
+    if (state.armies.A && state.armies.B && boardSharedText(shared)) { state.view = 'table'; render(); if (boardTakeShared()) render(); }
     else if (state.armies.A && state.armies.B) { state.view = 'board'; render(); }
   }
 }

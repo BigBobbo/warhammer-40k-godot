@@ -649,7 +649,8 @@ function runForecast() {
   // a unit inside a transport counts as placed (it is on the battlefield, embarked)
   const placed = (p) => new Set(p.steps.flatMap(st => [...st[m.me].map(u => u.name), ...(st.embarked?.[m.me] ?? []).map(e => e.name)])).size;
   const compare = [{ key: 'grid', label: 'Objective grid', P: forecastParams({ boardPlan: null, trials: 1500 }) },
-    ...boardPlans().map(p => ({ key: `plan${p.index}`, label: `Board: ${p.name}`, note: placed(p) < nMine ? `${placed(p)} of ${nMine} units placed` : '', P: forecastParams({ boardPlan: p.index, trials: 1500 }) }))];
+    // (the live table is Play's - the game as it stands, not a plan to compare)
+    ...boardPlans().filter(p => !p.live).map(p => ({ key: `plan${p.index}`, label: `Board: ${p.name}`, note: placed(p) < nMine ? `${placed(p)} of ${nMine} units placed` : '', P: forecastParams({ boardPlan: p.index, trials: 1500 }) }))];
   planNotes = Object.fromEntries(compare.map(c => [c.key, c.note ?? '']));
   compareSigs = Object.fromEntries(compare.map(c => [c.key, JSON.stringify(c.P)]));
   const modes = modeParams();
@@ -687,7 +688,7 @@ export function missionView() {
   const tab = m.table ? 'play' : TABS.some(t => t[0] === m.tab) ? m.tab : 'plan';
   const closed = { attack: 'The calculator is', board: 'The board planner is', setup: 'Set-up is', forecast: 'The forecast is' }[m.tableNotice] ?? null;
   const top = m.table ? `<div class="seg table-top"><button class="on" disabled id="table-flag">Play · table mode</button><button data-action="mission-table" id="table-leave">Leave table mode</button></div>
-      ${closed ? `<div class="tiny table-locked" id="table-locked">${closed} closed in table mode.</div>` : ''}` : tab === 'plan' || tab === 'cards' ? ctx.seg('mission-tab', tab, TABS.filter(t => t[0] === 'plan' || t[0] === 'cards')) : tab === 'play' ? (ctx.playPanes?.() ?? '') : '';
+      ${closed ? `<div class="tiny table-locked" id="table-locked">${closed} closed in table mode.</div>` : ''}` : tab === 'plan' || tab === 'cards' ? ctx.seg('mission-tab', tab, TABS.filter(t => t[0] === 'plan' || t[0] === 'cards')) : '';
   return `<div class="mission-top" id="mission-top">${top}<div id="fc-mini">${miniHtml()}</div></div>
     ${tab === 'plan' ? planView() : tab === 'forecast' ? forecastView() : tab === 'cards' ? cardsView() : playView()}${showHtml()}`;
 }
@@ -961,6 +962,18 @@ function playView() {
   </div></div>`;
 }
 
+// ---- Play (1.193.0): the live table on the map, the game bar along the bottom, and the full tracker in a sheet over
+// the lower part of the map (📋 Tracker in the bar). Table mode, or a game with no layout yet: the tracker alone.
+/** The tracker sheet over the map: the Play view's tracker (round, scores, cards in hand, clock, stratagems...). */
+export function trackerSheetHtml() {
+  const m = ms();
+  if (!m.trackerOpen) return '';
+  return `<div class="tracker-sheet" id="tracker-sheet" role="dialog" aria-label="Tracker">
+    <div class="ts-head"><b>📋 Tracker</b><span class="tiny muted grow">round, scores, cards in hand, clock, stratagems</span>
+      <button class="btn" data-action="mission-tracker" data-value="close" id="tracker-close" aria-label="Close the tracker">✕ Map</button></div>
+    <div class="ts-body"><div id="fc-mini">${miniHtml()}</div>${playView()}</div></div>${showHtml()}`;
+}
+
 // ---- Play › Table: the game bar along the bottom of the screen (the map keeps the rest of it)
 /**
  * One line, always the same height: the round and whose turn, both scores, Turn done, 📋 Score (the full tracker),
@@ -982,12 +995,12 @@ export function gameBarHtml(opts = {}) {
     ${open ? `<div class="gb-more" id="game-bar-more">
       <div class="gb-row"><span class="small"><b>${esc(cur)}</b> scores this turn</span>${step(cur, 'primary', 'Primary')}${step(cur, 'secondary', 'Secondary')}</div>
       <div class="gb-row">${cp('A')}${cp('B')}<button class="btn" data-action="mission-undo" id="game-bar-undo" ${m.undo.length ? '' : 'disabled'}>↶ Undo${m.undo.length ? `: ${esc(m.undo[m.undo.length - 1].label)}` : ''}</button>
-        <span class="tiny muted grow" style="text-align:right">Cards in hand, the clock and stratagems: 📋 Score</span></div></div>` : ''}
+        <span class="tiny muted grow" style="text-align:right">Cards in hand, the clock and stratagems: 📋 Tracker</span></div></div>` : ''}
     <div class="gb-line">
       <button class="gb-toggle" data-action="mission-bar-toggle" id="game-bar-toggle" aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} scoring">
         <span class="gb-when"><b>R${g.round}</b><span class="gb-long"> · ${esc(cur)}'s turn</span><span class="gb-short"> · ${esc(cur)}</span></span>${vp('A')}${vp('B')}<span class="gb-caret">${open ? '▾' : '▴'}</span></button>
       ${stale ? '<button class="btn" data-action="board-live-confirm" id="game-bar-confirm" title="The positions on the map are where the models are now">✓<span class="gb-long"> Table is current</span></button>' : ''}
-      <button class="btn" data-action="play-pane" data-value="score" id="play-pane-score" title="The full tracker: cards in hand, clock, stratagems">📋<span class="gb-long"> Score</span></button>
+      <button class="btn ${m.trackerOpen ? 'on' : ''}" data-action="mission-tracker" data-value="${m.trackerOpen ? 'close' : 'open'}" id="game-bar-tracker" aria-expanded="${!!m.trackerOpen}" title="The full tracker: cards in hand, clock, stratagems">📋<span class="gb-long"> Tracker</span></button>
       <button class="btn primary" data-action="mission-turn-done" id="game-bar-turn-done" ${g.over ? 'disabled' : ''}>${g.over ? 'Battle over' : lastTurn ? 'End battle ▶' : 'Turn done ▶'}</button>
     </div>
   </div>`;
@@ -1323,7 +1336,7 @@ function rangeChart(r, me) {
 function sourceHtml() {
   const m = ms(), esc = ctx.esc;
   const plans = boardPlans();
-  const opts = [['grid', 'Objective grid'], ...plans.map(p => [String(p.index), `Board: ${p.name}`])];
+  const opts = [['grid', 'Objective grid'], ...plans.filter(p => !p.live).map(p => [String(p.index), `Board: ${p.name}`])];
   const vi = sourcePlan();
   let extra = '';
   if (vi != null) {
@@ -1644,6 +1657,8 @@ export function missionAction(action, el) {
     }
     // command points: + / − by hand (stratagems, army rules); the Command phase CP comes with "Turn done"
     case 'mission-bar-toggle': m.barOpen = !m.barOpen; persist(); return 'render';
+    // Play: the full tracker in a sheet over the lower part of the map (📋 Tracker in the game bar, ✕ Map closes it)
+    case 'mission-tracker': m.trackerOpen = el.dataset.value === 'open'; console.log(`[mission] Play: the tracker sheet ${m.trackerOpen ? 'open' : 'closed'}`); persist(); return 'render';
     case 'mission-cp': remember(`${X} CP`); g[X].cp = Math.max(0, (g[X].cp || 0) + Number(el.dataset.delta)); persist(); return 'render';
     case 'mission-cp-discard': remember(`${X} CP for a discard`); PT.extraCp(g, X); g[X].cpAsk = false; persist(); return 'render';
     case 'mission-swap': remember(`${X} card swap`); g[X].swapped = g.round; g[X].swapPending = true; g[X].cp = Math.max(0, (g[X].cp || 0) - 1); persist(); return 'render';

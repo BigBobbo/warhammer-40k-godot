@@ -99,15 +99,17 @@ const SCREEN_PT = ([bx, by]) => {
   if (q.y < top || q.y > bottom) { window.scrollBy(0, q.y - (top + bottom) / 2); q = at(); }
   return { x: q.x, y: q.y };
 };
-// Play › Score: the Play step on its tracker pane (Play opens the pane it was left on)
+// Play's tracker (1.193.0: Play is the live table; 📋 Tracker in the game bar opens the tracker in a sheet over the
+// map; in table mode, or with no layout, Play is the tracker alone)
 async function toScore(pg) {
   await pg.tap('button[data-action="view"][data-value="play"]');
-  if (await pg.locator('#play-pane-score:not(.on)').count()) await pg.tap('#play-pane-score');
+  if (await pg.locator('#game-bar-tracker[aria-expanded="false"]').count()) await pg.tap('#game-bar-tracker');
+  await pg.waitForSelector('#play-turn-done');
 }
-// Play › Table: the live table on the map
+// Play: the live table on the map, the tracker sheet closed
 async function toTable(pg) {
   await pg.tap('button[data-action="view"][data-value="play"]');
-  if (await pg.locator('#play-pane-table:not(.on)').count()) await pg.tap('#play-pane-table');
+  if (await pg.locator('#tracker-close').count()) await pg.tap('#tracker-close');
 }
 async function settle(page) {
   // wait for the worker's final pass
@@ -1417,8 +1419,10 @@ try {
   await page.evaluate(([gh, keep]) => { const p = window.__calc.board().plan; Object.assign(p.steps[p.cur].tokens[gh], keep); }, [bGh.tk, centreObj.keep]);
   await page.tap('button[data-action="view"][data-value="setup"]');
   await page.tap('button[data-action="view"][data-value="forecast"]');
-  await page.waitForSelector('button[data-action="mission-source"][data-value="1"]');
-  await page.tap('button[data-action="mission-source"][data-value="1"]');
+  // (by name: a live table made by opening Play is a variant too, and is not offered here)
+  await page.locator('button[data-action="mission-source"]', { hasText: 'Aggressive' }).waitFor();
+  check('Forecast offers the plans, not the live table', (await page.locator('button[data-action="mission-source"]', { hasText: 'Live table' }).count()) === 0);
+  await page.locator('button[data-action="mission-source"]', { hasText: 'Aggressive' }).tap();
   await page.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.pairsReady && m.board && (m.compare?.length ?? 0) >= 3; }, null, { timeout: 120000 });
   mi = await page.evaluate(() => window.__calc.mission());
   const ghFacts = mi.board.rounds[1].A?.find(u => /Grey Hunters/.test(u.name))?.f;
@@ -1772,7 +1776,8 @@ try {
     await tp2.tap('#play-turn-done');
     check('and after A\'s turn: battle round 2, B to play', (await gs()).round === 2 && (await gs()).next === 'B');
 
-    // tablet: the turn bar across the top, both players side by side under it, the time on the pinned line
+    // tablet: the turn bar across the top, both players side by side under it, the time on the line above it
+    // (1.193.0: all of it in the tracker sheet over the map)
     await tp2.tap('#play-reset');
     await tp2.setViewportSize({ width: 1280, height: 800 });
     await tp2.waitForTimeout(400);
@@ -1784,7 +1789,7 @@ try {
     const lay = await tp2.evaluate(() => { const r = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return { l: Math.round(b.left), t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width) }; };
       return { bar: r('.mlay.play .a-bar'), me: r('.mlay.play .a-me'), opp: r('.mlay.play .a-opp'), clock: r('.mlay.play .a-clock'), cpA: r('#cp-A'), cpB: r('#cp-B'), mini: r('#mini-clock'), vh: innerHeight, vw: innerWidth, pages: +(document.documentElement.scrollHeight / innerHeight).toFixed(2) }; });
     check('tablet Play: the turn bar spans the screen, the two players are side by side under it with scores and CP on screen, the clock is on the pinned line',
-      lay.bar.w > lay.vw * 0.9 && lay.me.t >= lay.bar.b - 2 && Math.abs(lay.me.t - lay.opp.t) < 3 && lay.opp.l > lay.me.l + 300 && lay.cpA.b < lay.vh && lay.cpB.b < lay.vh && lay.mini.t > 0 && lay.mini.b < 200 && lay.clock.t >= lay.me.t, JSON.stringify(lay));
+      lay.bar.w > lay.vw * 0.9 && lay.me.t >= lay.bar.b - 2 && Math.abs(lay.me.t - lay.opp.t) < 3 && lay.opp.l > lay.me.l + 300 && lay.cpA.b < lay.vh && lay.cpB.b < lay.vh && lay.mini.t > 0 && lay.mini.b <= lay.bar.t + 2 && lay.clock.t >= lay.me.t, JSON.stringify(lay));
     await tp2.screenshot({ path: join(SHOTS, 'calc_56_tablet_play_tools.png') });
     await tctx.close();
   }
@@ -2851,7 +2856,7 @@ Aggressor Squad (95 points)
     const lite = await mission();
     check('a tap on Play runs the light forecast (1,000 games, no what-ifs worked out)', lite.trials === 1000 && lite.levers === full.levers && /1,000 simulated games/.test(await ztxt('#mission-forecast')), JSON.stringify(lite));
     // the controls on Play: nothing under 36 px
-    const small = await zp.evaluate(() => [...document.querySelectorAll('#app main button, #app main input, #app main select, #app main summary')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && Math.min(r.width, r.height) < 35.5; }).map(e => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`));
+    const small = await zp.evaluate(() => [...document.querySelectorAll('#tracker-sheet button, #tracker-sheet input, #tracker-sheet select, #tracker-sheet summary, #game-bar button')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && Math.min(r.width, r.height) < 35.5; }).map(e => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`));
     check('Play: every control is at least 36 px wide and high', small.length === 0, small.slice(0, 8).join(' | '));
     await zp.evaluate(() => window.scrollTo(0, 0));
     await zp.screenshot({ path: join(SHOTS, 'calc_85_play_controls.png') });
@@ -5467,8 +5472,10 @@ Aggressor Squad (95 points)
     await toScore(lp);
     await lp.tap('#play-reset');
     const after = await lp.evaluate(() => { const ps = window.__calc.state.board.plans; return Object.values(ps)[0].variants.map(v => [v.name, !!v.live, v.steps.length]); });
-    check('New game on the tracker: the live table of the game before stays as the plan "Last game" (3 steps), no live table left',
-      (await live()) === null && after.some(v => v[0] === 'Last game' && !v[1] && v[2] === 3) && after.some(v => v[0] === 'Main'), JSON.stringify(after));
+    // (1.193.0: Play is the live table, so a new one starts at once - from the plan the last game came from, not from the game itself)
+    const fresh = await live();
+    check('New game on the tracker: the live table of the game before stays as the plan "Last game" (3 steps); the new game\'s table starts afresh from Main',
+      after.some(v => v[0] === 'Last game' && !v[1] && v[2] === 3) && after.some(v => v[0] === 'Main') && after.filter(v => v[1]).length <= 1 && (!fresh || (fresh.from === 'Main' && !fresh.stamp && fresh.snaps.length === 0)), JSON.stringify({ after, fresh }));
     await lctx.close();
     // phone: the same bar and card in the one-column Board
     const pctx6 = await browser.newContext({ ...devices['Pixel 7'] });
@@ -5635,15 +5642,25 @@ Aggressor Squad (95 points)
     check('+5 primary in the bar scores for the player whose turn it is', (await fp.evaluate(() => window.__calc.mission().game.A.primary)) === vp0 + 5 && /A\s*· me\s*15/.test(await fp.textContent('#game-bar-toggle')), await fp.textContent('#game-bar-toggle'));
     await fp.screenshot({ path: join(SHOTS, 'calc_162_game_bar_open.png') });
     await fp.tap('#game-bar-toggle');
-    await fp.tap('#play-pane-score');
-    await fp.waitForSelector('#play-turn-done');
+    // (1.193.0) Play is one screen: 📋 Tracker opens the full tracker in a sheet over the lower part of the map
+    check('Play has no Score | Table switch any more', (await fp.locator('#play-panes').count()) === 0 && (await fp.locator('#play-pane-score').count()) === 0);
+    await fp.tap('#game-bar-tracker');
+    await fp.waitForSelector('#tracker-sheet #play-turn-done');
     f = await flow();
-    check('📋 Score: the tracker, still on Play', f.view === 'mission' && f.step === 'tab-play' && f.pane === 'play-pane-score', JSON.stringify(f));
-    await fp.tap('#play-pane-table');
+    const sheetBox = await fp.evaluate(() => { const s = document.getElementById('tracker-sheet').getBoundingClientRect(), bar = document.getElementById('game-bar').getBoundingClientRect(), map = document.getElementById('board-svg').getBoundingClientRect(); return { sTop: Math.round(s.top), sBottom: Math.round(s.bottom), barTop: Math.round(bar.top), mapTop: Math.round(map.top), vh: innerHeight }; });
+    check('📋 Tracker: the tracker in a sheet over the map, above the game bar; still on Play, the live table under it', f.view === 'table' && f.step === 'tab-play' && f.live && sheetBox.sBottom <= sheetBox.barTop && sheetBox.sTop > sheetBox.mapTop && (await fp.locator('#tracker-sheet .a-me').count()) === 1 && (await fp.getAttribute('#game-bar-tracker', 'aria-expanded')) === 'true', JSON.stringify({ f, sheetBox }));
+    await fp.screenshot({ path: join(SHOTS, 'calc_162b_play_tracker_sheet.png') });
+    await fp.tap('#tracker-sheet #play-turn-done');
+    check('Turn done in the sheet: B\'s turn; the sheet stays open', (await fp.evaluate(() => window.__calc.mission().game.next)) === 'B' && (await fp.locator('#tracker-sheet').count()) === 1);
+    const undoN = await fp.locator('#tracker-sheet button[data-action="mission-undo"]').count();
+    await fp.tap('#tracker-sheet #play-undo');
+    check('↶ Undo in the sheet: A\'s turn again (the turn before any was done)', ((await fp.evaluate(() => window.__calc.mission().game.next)) ?? 'A') === 'A' && /A\b/.test(await fp.textContent('#game-bar-toggle .gb-when')), JSON.stringify({ undoN, next: await fp.evaluate(() => window.__calc.mission().game.next), undo: await fp.evaluate(() => window.__calc.mission().undo) }));
+    await fp.tap('#tracker-close');
+    check('✕ Map closes the sheet: the map and the game bar', (await fp.locator('#tracker-sheet').count()) === 0 && (await flow()).view === 'table');
     await fp.waitForSelector('#game-bar-turn-done');
     await fp.tap('#game-bar-turn-done');
     check('Turn done in the game bar: B\'s turn, on the tracker and the live table, and the table stays on screen', (await fp.getAttribute('#board-live-bar', 'data-turn')) === 'B' && (await fp.evaluate(() => window.__calc.mission().game.next)) === 'B' && (await flow()).view === 'table');
-    // Plan again: the plans, and the live table is not among them; Play opens the pane it was left on
+    // Plan again: the plans, and the live table is not among them; Play is the live table
     await fp.tap('button[data-action="view"][data-value="board"]');
     f = await flow();
     check('Plan: the plan again (no live bar), the live table is not a plan chip there', f.view === 'board' && !f.live && (await fp.locator('#board-live-bar').count()) === 0 && (await fp.locator('[data-action="board-plan-pick"]', { hasText: 'Live table' }).count()) === 0, JSON.stringify(f));
@@ -5651,13 +5668,13 @@ Aggressor Squad (95 points)
     await fp.screenshot({ path: join(SHOTS, 'calc_163_plan_game_on.png') });
     await fp.tap('button[data-action="view"][data-value="play"]');
     await fp.waitForSelector('#board-live-bar');
-    check('Play opens the pane it was left on (Table)', (await flow()).view === 'table');
+    check('Play is the live table', (await flow()).view === 'table');
     await fp.reload(); await fp.waitForSelector('#board-live-bar');
     check('… and so does a reload', (await flow()).view === 'table');
     // table mode (tracker only): no Table pane, and the steps that are closed say so
     await toScore(fp);
     await fp.tap('button[data-action="mission-table"]');
-    check('table mode: no Score | Table switch; Set-up, Deploy, Forecast and Attack are closed', (await fp.locator('#play-panes').count()) === 0 && (await fp.locator('#steps .tab.locked').count()) === 3 && (await fp.getAttribute('#tool-attack', 'data-locked')) === '1');
+    check('table mode: the tracker alone; Set-up, Plan, Forecast and Attack are closed', (await flow()).view === 'mission' && (await fp.locator('#tracker-sheet').count()) === 0 && (await fp.locator('#play-panes').count()) === 0 && (await fp.locator('#steps .tab.locked').count()) === 3 && (await fp.getAttribute('#tool-attack', 'data-locked')) === '1');
     await fp.tap('button[data-action="view"][data-value="forecast"]');
     check('a tap on Forecast in table mode says it is closed', /The forecast is closed in table mode/.test(await fp.textContent('#table-locked')));
     await fp.tap('#table-leave');

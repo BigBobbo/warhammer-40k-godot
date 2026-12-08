@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.193.0",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: Play is one screen — the table, with the tracker over it",
+      "changes": [
+        "Play opens on the game's table (your army, the map, your opponent's army) with the game bar along the bottom",
+        "📋 Tracker in the game bar opens the full tracker (round, scores, cards in hand, clock, stratagems) in a sheet over the lower part of the map; ✕ Map closes it",
+        "The Score / Table switch is gone; Table mode still shows the tracker alone",
+        "Forecast compares your plans only (not the game's table)"
+      ]
+    },
+    {
       "version": "1.192.0",
       "date": "2026-12-08",
       "summary": "Combat Calc: the Deploy tab is now Plan, with one way into the game",
