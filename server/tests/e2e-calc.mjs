@@ -5037,7 +5037,8 @@ Aggressor Squad (95 points)
         plan: document.getElementById('board-vs-plan-vp')?.dataset.plan ?? null }));
       check('📐 vs plan: the plan\'s positions of my units only, as dashed bases; the bar says which units are away from the plan and the VP the plan has by the end of the round',
         vp.ghosts.length >= 1 && vp.ghosts.every(t => t.startsWith('A:')) && vp.ghosts.includes(gh) && /Dashed bases: your plan “Main”/.test(vp.info) && /Grey Hunters [\d.]+" away/.test(vp.info) && vp.plan != null && /the plan has \d+ by the end of round 1/.test(vp.info), JSON.stringify(vp));
-      await lp.evaluate(() => document.getElementById('board-svg')?.scrollIntoView({ block: 'center' }));
+      // (the live bar under the map, with the dashed bases above it)
+      await lp.evaluate(() => { const r = document.getElementById('board-live-bar').getBoundingClientRect(); window.scrollBy(0, r.bottom - (innerHeight - 110)); });
       await lp.screenshot({ path: join(SHOTS, 'calc_191_vs_plan.png') });
       // the tracker: the plan's VP beside the VP scored
       await toScore(lp);

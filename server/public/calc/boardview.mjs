@@ -2583,7 +2583,7 @@ function compareTokens() {
     if (!src) return null;
     const at = Math.min(curIndex(), src.steps.length - 1), all = src.steps[at]?.tokens ?? {}, me = ctx.me?.() ?? 'A';
     const mine = Object.fromEntries(Object.entries(all).filter(([tk]) => tk.startsWith(`${me}:`)));
-    return { k: -1, vsPlan: true, name: `your plan “${src.v.name}”`, label: src.v.name, step: `the end of ${src.steps[at]?.name ?? ''}`, tokens: positioned(mine), embarked: embarkedIn(mine), side: me };
+    return { k: -1, vsPlan: true, name: `your plan “${src.v.name}”`, label: src.v.name, step: `${at === 0 ? 'deployment' : `the end of ${src.steps[at]?.name ?? ''}`}${at < curIndex() ? ' (the plan’s last step)' : ''}`, tokens: positioned(mine), embarked: embarkedIn(mine), side: me };
   }
   if (!root || !id) return null;
   const k = root.variants.findIndex(v => v.id === id);
