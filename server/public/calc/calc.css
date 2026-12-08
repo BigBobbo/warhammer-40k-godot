@@ -912,3 +912,9 @@ body:has(#game-dock) .board-dock { bottom: calc(var(--bar-h) + 6px); }
 .note-row .linkish { padding: 0; }
 .tri-unit .note-dot { color: #8a6d00; font-size: 0.8em; margin-right: 2px; }
 .lib-note { color: #5c4a00; }
+
+/* How a unit moved this turn (boardview howHtml): fits a narrow tablet column */
+.seg.how-seg { flex-wrap: wrap; }
+.seg.how-seg button { flex: 1 1 auto; min-width: 0; padding-left: 6px; padding-right: 6px; }
+.seg.roll-seg { flex: 1 1 auto; min-width: 0; }
+.seg.roll-seg button { flex: 1 1 0; min-width: 0; padding-left: 0; padding-right: 0; }

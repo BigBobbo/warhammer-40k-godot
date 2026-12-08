@@ -2,6 +2,30 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.188.0",
+      "date": "2026-12-07",
+      "summary": "Combat Calc: a move and then a charge in the same turn, shown as two legs on the board",
+      "changes": [
+        "On a turn step, \"⚔ Then charged…\" in the unit's panel (or ⚔ Charge… in the bar under the map on a phone) marks where its move ended; drag it again for the charge",
+        "The map keeps the unit's bases dashed where the move ended, and its ⋯ Moves lines show both legs: the move, then \"⚔ 4.0\" 4+\" for the charge",
+        "The panel says how far it charged and the 2D6 roll it needs, with the odds; more than 12\" is flagged",
+        "⚔ shows before the unit's name; Advanced or Fell Back units that charge get a warning",
+        "Take the charge back and the unit returns to where its move ended"
+      ]
+    },
+    {
+      "version": "1.187.0",
+      "date": "2026-12-07",
+      "summary": "Combat Calc: mark a move as an Advance or a Fall Back, and see it on the board",
+      "changes": [
+        "On a turn step, a unit's panel has \"How it moved this turn\": Normal, ⏩ Advanced or ↩ Fell Back, with what that means (no charge; only Assault weapons after an Advance)",
+        "Drag a unit further than its Move and it is marked ⏩ Advanced for you; drag it back and the mark goes (one you pick yourself stays)",
+        "The mark shows on the map before the unit's name, and its ⋯ Moves line reads \"Adv\" or \"FB\" in its own colour",
+        "Enter the Advance roll (1–6) and the line turns red if the unit went further than Move + the roll",
+        "Phone: an ⏩ Advanced chip in the bar under the map; a new turn starts with nothing marked"
+      ]
+    },
+    {
       "version": "1.186.0",
       "date": "2026-12-07",
       "summary": "Combat Calc: an 8\" screen ring against Deep Strike and Infiltrators, for a unit or a whole army",
