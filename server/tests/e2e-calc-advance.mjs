@@ -88,7 +88,8 @@ async function run(browser, dev, tag) {
   await drag(4);
   r = await raw(); t = await trail();
   check(`${tag}: ${M + 2}" (past M): marked ⏩ Advanced automatically, said why`, r.how === 'adv' && /went further than its Move/.test(r.note) && /cannot charge/.test(r.note), JSON.stringify(r));
-  check(`${tag}: the map: ⏩ before its name, the line says "Adv" in the Advance colour, not red (within M + 6")`, (await name()).startsWith('⏩') && t?.how === 'adv' && /^Adv \d+\.\d"$/.test(t.text) && t.over === '0', JSON.stringify({ n: await name(), t }));
+  check(`${tag}: the map: ⏩ before its name, the line reads Move + the Advance needed ("Adv ${M}"+2""), not red (within M + 6")`, (await name()).startsWith('⏩') && t?.how === 'adv' && t.text === `Adv ${M}"+2"` && t.over === '0', JSON.stringify({ n: await name(), t }));
+  check(`${tag}: the panel: M${M}" + 2" of Advance, needs 2+ on the Advance roll, with the odds`, new RegExp(`= M${M}" \\+ 2" of Advance: needs 2\\+ on the Advance roll, \\d+%`).test(r.note), r.note);
   await page.locator('#board-host').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(SHOTS, `calc_advance_1_${tag}_auto.png`) });
   // the Advance roll: a 1 means it went too far

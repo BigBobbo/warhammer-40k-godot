@@ -3178,7 +3178,9 @@ export function unitTrails() {
     }
     if (dist < 0.05 && !charge) continue;
     const pos = stepTokens()[t.tk], how = howOf(t.tk), limit = moveLimit(t.u, pos);
-    out.push({ tk: t.tk, side: t.side, from: { x: s.x, y: s.y }, to: { x: mEnd.x, y: mEnd.y }, dist, move: t.u.move, how, limit, over: dist > limit + 0.01, charge });
+    // an Advance: the inches past its Move (to the 0.1" shown, up to the whole inch the D6 must give: 8" + 3")
+    const advBy = how === 'adv' ? Math.max(0, Math.ceil(Math.round((dist - t.u.move) * 10) / 10 - 1e-9)) : null;
+    out.push({ tk: t.tk, side: t.side, from: { x: s.x, y: s.y }, to: { x: mEnd.x, y: mEnd.y }, dist, move: t.u.move, how, limit, over: dist > limit + 0.01, charge, advBy });
   }
   return out;
 }
@@ -3202,7 +3204,9 @@ function trailsSvg(fontK) {
       if (r.dist < 0.05) continue;   // charged from where it stood: no move line
     }
     const col = r.over ? '#c0392b' : r.how ? HOW[r.how].col : C[r.side];
-    const txt = `${r.how ? `${HOW[r.how].short} ` : ''}${r.dist.toFixed(1)}"${r.over ? ` > ${r.limit}"` : ''}`;
+    // an Advance past its Move reads as Move + the Advance it needs ("Adv 8"+3""); otherwise the inches moved
+    const txt = r.how === 'adv' && r.advBy > 0 ? `Adv ${r.move}"+${r.advBy}"${r.over ? ` > ${r.limit}"` : ''}`
+      : `${r.how ? `${HOW[r.how].short} ` : ''}${r.dist.toFixed(1)}"${r.over ? ` > ${r.limit}"` : ''}`;
     const mx = (r.from.x + r.to.x) / 2, my = (r.from.y + r.to.y) / 2;
     const fs = 0.85 * fontK, w = 0.55 * fs * txt.length + 0.6 * fontK, h = 1.3 * fs;
     out.push(`<g data-trail="${r.tk}" data-dist="${r.dist.toFixed(2)}" data-over="${r.over ? 1 : 0}" data-how="${r.how ?? ''}">`
@@ -4210,7 +4214,12 @@ function howHtml(s1) {
   const what = how === 'adv' ? `Advanced (09.06): ${shootAll ? 'can shoot every gun (its rules)' : u.assaultRanges?.length ? 'shoots only Assault weapons' : 'no shooting (no Assault weapons)'} and cannot charge this turn.`
     : how === 'fb' ? 'Fell Back (09.07): cannot shoot or charge this turn, unless a rule says it can.'
     : 'Normal move (or it stayed put): it can shoot and charge.';
-  const moved = tr ? `Moved ${tr.dist.toFixed(1)}" of ${how === 'adv' && !pos.roll ? 'up to ' : ''}${moveLimit(u, pos)}"${tr.over ? ' <b class="bad">too far</b>' : ''}. ` : '';
+  // an Advance: its Move plus the Advance it needs, and the roll that gives it (its Advance rules: +1, re-rolls...)
+  const bonus = u.advance?.bonus ?? 0, rollNeed = tr?.advBy > 0 ? Math.max(1, tr.advBy - bonus) : 0;
+  const advPart = how === 'adv' && tr?.advBy > 0
+    ? ` = M${u.move}" + ${tr.advBy}" of Advance: ${tr.advBy > 6 + bonus ? '<b class="bad">more than any Advance roll</b>' : `needs ${rollNeed}+ on the Advance roll${bonus ? ` (+${bonus})` : ''}, ${Math.round(advanceOdds(tr.advBy, u.advance) * 100)}%${pos.roll ? `; rolled ${pos.roll}` : ''}`}`
+    : '';
+  const moved = tr ? `Moved ${tr.dist.toFixed(1)}"${advPart || ` of ${how === 'adv' && !pos.roll ? 'up to ' : ''}${moveLimit(u, pos)}"`}${tr.over ? ' <b class="bad">too far</b>' : ''}. ` : '';
   const auto = how && pos.howAuto ? ` <span class="muted">(set because it went further than its Move)</span>` : '';
   const rolls = how === 'adv' ? `<div class="row" style="gap:6px;margin-top:4px;align-items:center"><span class="lab tiny muted" style="flex:none">Advance roll</span>${ctx.seg('board-how-roll', pos.roll ?? 0, [[0, '?'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], 'compact roll-seg')}${u.advance?.bonus ? `<span class="tiny muted">+${u.advance.bonus}</span>` : ''}</div>` : '';
   const ch = chargeOf(s1.tk), c = tr?.charge;

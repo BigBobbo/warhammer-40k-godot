@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.189.1",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: an Advance's line shows its Move plus the Advance it needs",
+      "changes": [
+        "The ⋯ Moves line of an Advanced unit reads e.g. \"Adv 8\"+3\"\": its Move of 8\" plus the 3\" of Advance it took",
+        "The unit's panel says the Advance roll that needs (e.g. 3+) and the chance of rolling it, with its Advance rules (+1 and the like)"
+      ]
+    },
+    {
       "version": "1.189.0",
       "date": "2026-12-08",
       "summary": "Combat Calc: practise a whole game with no opponent, with a running score",
