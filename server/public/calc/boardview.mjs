@@ -31,6 +31,7 @@ import { objectiveSides } from './board.mjs';
 import { autoDeploy } from './arena.mjs';
 import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps, cleanScore } from './deploylib.mjs';
 import { plannedPrimary } from './forecast.mjs';
+import { primaryCardHtml } from './primarycard.mjs';
 import { RULES as MISSION_RULES } from './missions-11e.mjs';
 
 // fixed map colours (not theme tokens): the board reads the same in light and
@@ -3913,7 +3914,7 @@ function practiceScore() {
   primTotal += endP; secTotal += endS;
   const ready = sc.ready !== false;
   const total = primTotal + secTotal + (ready ? R.battleReady : 0);
-  return { me, mission, rows, autoEnd: prim.end, end: endP, endP: sc.endP ?? 0, endS: sc.endS ?? 0, endSec: endS, primTotal, secTotal, ready, total, steps: steps.length };
+  return { me, mission, oppMission: missionsFor(dispOf('A'), dispOf('B'))[opp] ?? null, rows, autoEnd: prim.end, end: endP, endP: sc.endP ?? 0, endS: sc.endS ?? 0, endSec: endS, primTotal, secTotal, ready, total, steps: steps.length };
 }
 function scoreCardHtml() {
   const g = practiceScore();
@@ -3954,17 +3955,13 @@ function scoreCardHtml() {
       <tr><th rowspan="2">Rnd</th><th rowspan="2" title="Objectives your units hold at the end of your turn">Obj</th><th colspan="2" class="sc-grp">Primary</th><th colspan="2" class="sc-grp">Secondary</th><th rowspan="2" class="num">Total</th></tr>
       <tr><th id="board-score-h-c" title="Start of your turn: your Command phase (battle round 5: the end of your turn)">Cmd phase</th><th id="board-score-h-e" title="End of your turn">End of turn</th><th id="board-score-h-s" title="End of your turn">End of turn</th><th id="board-score-h-o" title="End of your opponent's turn">Opp's turn</th></tr></thead>
       <tbody>${rows}${endRow}</tbody></table>
-    <div class="tiny muted" style="margin-top:2px">Primary boxes show what the objectives held then score (grey); type what you would score instead (kills, actions, markers). <b>Cmd phase</b> = the start of your turn (R5: at its end); <b>Opp's turn</b> = the end of your opponent's turn. ${g.rows.some(x => !x.planned) ? '* not planned yet: the last planned turn\'s positions. ' : ''}Plan a round with ＋.</div>
+    <div class="tiny muted" style="margin-top:2px">Grey: worked out from the objectives held; type to change. ${g.rows.some(x => !x.planned) ? '* not planned yet: the last planned turn\'s positions. ' : ''}Plan a round with ＋.</div>
     <div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
       ${ctx.chip('board-score-ready', g.ready, `Battle Ready +${R.battleReady}`, 'id="board-score-ready" title="10 VP for a fully painted army (based, on the table)"')}
       <span class="grow"></span><span id="board-score-total">Primary <b>${g.primTotal}</b> · Secondary <b>${g.secTotal}</b> · <b>${g.total}</b> VP</span></div>
-    <details class="more" style="margin-top:4px"><summary class="tiny">When is each part scored?</summary><div class="tiny" id="board-score-when">
-      <b>Command phase (start of your turn)</b>: from battle round 2, the primary VP for the objectives you control then (where your last turn left your units). In battle round 5 this part is scored at the end of your turn instead.<br>
-      <b>End of your turn</b>: the primary's end-of-turn VP, and most secondaries (tactical cards score at the end of your turn; fixed ones at the end of either turn).<br>
-      <b>End of your opponent's turn</b>: secondaries that score then (e.g. Beacon, Defend Stronghold, Burden of Trust) and fixed ones for what you destroy in their turn.<br>
-      <b>End of the battle</b>: the primary's end-of-battle VP and secondaries that score then; only the 45 VP maximum applies.<br>
-      Caps: primary 15 a battle round and 45 in all; secondaries the same; Battle Ready 10.
-      ${PRIMARIES[g.mission]?.text ? `<br><b>${esc(g.mission)}</b>: ${esc(PRIMARIES[g.mission].text)}` : ''}</div></details>
+    <div class="pc-head" id="board-score-card-head">📜 <b>My primary: ${esc(g.mission ?? '?')}</b></div>
+    ${primaryCardHtml(g.mission, esc, { id: 'board-score-card' })}
+    ${g.oppMission ? `<details class="more pc-opp" id="board-score-opp"><summary class="tiny"><span>Opponent's primary: <b>${esc(g.oppMission)}</b> <span class="muted">(their card)</span></span></summary>${primaryCardHtml(g.oppMission, esc, { id: 'board-score-opp-card' })}</details>` : ''}
   </div>`;
 }
 /** Draw the score card again (the totals change), keeping the focus in the box being typed in. */

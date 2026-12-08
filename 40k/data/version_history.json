@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.191.0",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: the practice score sheet shows your primary mission card, with when each part scores",
+      "changes": [
+        "Under the score sheet: your primary card, each part under when it scores (End of your Command phase, End of your turn, End of the battle) and in which battle rounds",
+        "Your opponent's primary card in a drop-down, closed to start with",
+        "Replaces the old \"When is each part scored?\" text"
+      ]
+    },
+    {
     "version": "1.190.0",
     "date": "2026-12-08",
     "summary": "Combat Calc: the practice score sheet says when each part is scored, with its own box for each",

@@ -125,9 +125,21 @@ async function run(browser, dev, tag) {
   d = await dbg();
   check(`${tag}: Battle Ready off: 10 less`, d.score.total === total1 - 10 && !d.score.ready);
   await page.tap('#board-score-ready');
-  await card.locator('details summary').tap();
-  check(`${tag}: "When is each part scored?" explains the timing`, /Command phase/.test(await page.textContent('#board-score-when')) && /End of your opponent's turn/.test(await page.textContent('#board-score-when')));
-  await card.locator('details summary').tap();
+  // my primary card, shown: when each part scores, from the card (Battlefield Dominance for A in this mirror)
+  check(`${tag}: the old "When is each part scored?" text is gone`, (await card.locator('#board-score-when').count()) === 0 && !/When is each part scored/.test(await card.textContent()));
+  const mine = card.locator('#board-score-card');
+  const myWhens = await mine.locator('.pc-when').evaluateAll(els => els.map(e => e.querySelector('b').textContent + ' ' + (e.querySelector(':scope > .muted')?.textContent ?? '')));
+  check(`${tag}: my primary card (${d.score.mission}) is shown, each part with when it scores`, await mine.isVisible() && /My primary: /.test(await card.locator('#board-score-card-head').textContent())
+    && myWhens.some(w => /^End of your Command phase · from battle round 2/.test(w)) && myWhens.some(w => /^End of your turn/.test(w)), JSON.stringify(myWhens));
+  if (d.score.mission === 'Battlefield Dominance') check(`${tag}: Battlefield Dominance reads 3 VP per objective (Command phase) and 2 VP for more (end of turn, R1–2)`, /3 VP per objective you control/.test(await mine.textContent()) && /battle rounds 1–2/.test(await mine.textContent()) && /2 VP if you control more objectives than your opponent/.test(await mine.textContent()));
+  // the opponent's card: a drop-down, closed to start with
+  const opp = card.locator('#board-score-opp');
+  check(`${tag}: the opponent's card is there, closed`, (await opp.count()) === 1 && !(await opp.evaluate(e => e.open)) && !(await card.locator('#board-score-opp-card').isVisible()) && /Opponent's primary: /.test(await opp.locator(':scope > summary').textContent()));
+  await opp.locator(':scope > summary').tap();
+  check(`${tag}: opening it shows the opponent's card with its timing`, await card.locator('#board-score-opp-card').isVisible() && (await card.locator('#board-score-opp-card .pc-when').count()) > 0);
+  if (tag === 'tablet') await card.locator('#board-score-card').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, `calc_score_2_card_${tag}.png`) });
+  await opp.locator(':scope > summary').tap();
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(SHOTS, `calc_score_1_${tag}.png`) });
   if (tag === 'tablet') {
