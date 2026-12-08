@@ -392,7 +392,9 @@ export function missionLoadGame(part, id, fields) {
 }
 export const missionInProgress = () => inProgress();
 /** The score on the tracker (Battle Ready included), for the event card. */
-export const missionScore = () => ({ A: totalVp('A'), B: totalVp('B'), over: !!ms().game.over, started: inProgress() });
+export const missionScore = () => ({ A: totalVp('A'), B: totalVp('B'), over: !!ms().game.over, started: inProgress(),
+  // the VP scored on the table (primary + secondary, without Battle Ready)
+  scored: { A: ms().game.A.primary + ms().game.A.secondary, B: ms().game.B.primary + ms().game.B.secondary } });
 
 // units destroyed per turn, from the calculator (null until the unit-vs-unit odds are in)
 function autoKill() {
@@ -920,7 +922,7 @@ function handHtml(X) {
 }
 
 // ---- Play: the game on the table (round, scores, cards in hand), and the forecast from here
-function playView() {
+function playView({ sheet = false } = {}) {
   const m = ms(), g = m.game, me = m.me, opp = other(me);
   const who = (X) => `${X}${X === me ? ' · me' : ''}`;
   const cur = turnOf();
@@ -951,7 +953,7 @@ function playView() {
     <section class="section a-opp o4">${playerCard(opp)}</section>
     <section class="section a-clock o2">${clockHtml()}</section>
     <section class="section a-score o5">${sheetHtml()}</section>
-    ${m.table ? '' : `<section class="section a-fc o6"><h2>From here</h2><div id="mission-forecast">${heroHtml()}</div></section>`}
+    ${m.table || sheet ? '' : `<section class="section a-fc o6"><h2>From here</h2><div id="mission-forecast">${heroHtml()}</div></section>`}
     <section class="section a-opts o7"><div class="card" id="play-options">
       ${!m.table && setupRows().some(r => r.status === 'warn') ? `<div style="margin-bottom:8px">${setupHtml('play')}</div>` : ''}
       <div class="chips">${ctx.chip('mission-table', !!m.table, 'Table mode: tracker only')}${ctx.chip('mission-awake', m.awake !== false, 'Screen stays on')}</div>
@@ -971,7 +973,7 @@ export function trackerSheetHtml() {
   return `<div class="tracker-sheet" id="tracker-sheet" role="dialog" aria-label="Tracker">
     <div class="ts-head"><b>📋 Tracker</b><span class="tiny muted grow">round, scores, cards in hand, clock, stratagems</span>
       <button class="btn" data-action="mission-tracker" data-value="close" id="tracker-close" aria-label="Close the tracker">✕ Map</button></div>
-    <div class="ts-body"><div id="fc-mini">${miniHtml()}</div>${playView()}</div></div>${showHtml()}`;
+    <div class="ts-body"><div id="fc-mini">${miniHtml()}</div>${playView({ sheet: true })}</div></div>${showHtml()}`;
 }
 
 // ---- Play › Table: the game bar along the bottom of the screen (the map keeps the rest of it)
@@ -1141,13 +1143,18 @@ function sheetHtml() {
   const m = ms(), g = m.game;
   const s = PT.scoreSheet(g, RULES.rounds);
   const cell = (v) => (v ? String(v) : '<span class="muted">–</span>');
-  const tr = (label, r, cls = '') => `<tr class="${cls}"><td>${label}</td><td>${cell(r.A.primary)}</td><td>${cell(r.A.secondary)}</td><td>${cell(r.B.primary)}</td><td>${cell(r.B.secondary)}</td></tr>`;
-  return `<details class="more card" data-details="mission-sheet" ${isOpen('mission-sheet') ? 'open' : ''} id="play-sheet"><summary>Score sheet: A ${totalVp('A')} – B ${totalVp('B')}</summary>
-    <table class="dist scoresheet" style="margin-top:6px"><thead><tr><th>Round</th><th>A prim.</th><th>A sec.</th><th>B prim.</th><th>B sec.</th></tr></thead><tbody>
+  // (1.194.0) on the live table: the VP the plan behind it scores for me, beside what is scored
+  const pl = m.table ? null : ctx.plannedVp?.() ?? null;
+  const planCell = (r) => (!pl ? '' : r === 'total' ? `<td class="sc-plan"><b>${pl.total}</b></td>` : r == null ? '<td class="sc-plan"></td>' : `<td class="sc-plan">${cell(pl.rows[r - 1]?.vp ?? 0)}</td>`);
+  const tr = (label, r, cls = '', pr = null) => `<tr class="${cls}"><td>${label}</td><td>${cell(r.A.primary)}</td><td>${cell(r.A.secondary)}</td><td>${cell(r.B.primary)}</td><td>${cell(r.B.secondary)}</td>${planCell(pr)}</tr>`;
+  const R = Math.max(1, Math.min(g.round, RULES.rounds)), scored = pl ? g[pl.me].primary + g[pl.me].secondary : 0, planBy = pl?.rows[R - 1]?.run ?? 0;
+  const planLine = pl ? `<div class="small" id="play-vs-plan" data-plan="${planBy}" data-have="${scored}" style="margin-top:6px">📐 Your plan “${ctx.esc(pl.name)}” has <b>${planBy} VP</b> by the end of round ${R}; you have <b>${scored}</b> (${scored - planBy >= 0 ? '+' : ''}${scored - planBy}).</div>` : '';
+  return `<details class="more card" data-details="mission-sheet" ${isOpen('mission-sheet') ? 'open' : ''} id="play-sheet"><summary>Score sheet: A ${totalVp('A')} – B ${totalVp('B')}${pl ? ` <span class="tiny muted">· plan ${planBy} by R${R}</span>` : ''}</summary>
+    <table class="dist scoresheet" style="margin-top:6px"><thead><tr><th>Round</th><th>A prim.</th><th>A sec.</th><th>B prim.</th><th>B sec.</th>${pl ? `<th class="sc-plan" title="What your plan scores for you (${pl.me}) in that round">Plan ${pl.me}</th>` : ''}</tr></thead><tbody>
     ${s.hasBefore ? tr('Earlier', s.before) : ''}
-    ${s.rows.map(r => tr(String(r.round), r, r.round === g.round && !g.over ? 'cur' : '')).join('')}
-    ${tr('Total', s.total, 'total')}
-    </tbody></table>
+    ${s.rows.map(r => tr(String(r.round), r, r.round === g.round && !g.over ? 'cur' : '', r.round)).join('')}
+    ${tr('Total', s.total, 'total', 'total')}
+    </tbody></table>${planLine}
     <div class="tiny muted" style="margin-top:6px">Filled in from the scores you enter (“Turn done” closes a turn).${m.battleReady.A || m.battleReady.B ? ' The totals above add 10 VP for a Battle Ready army.' : ''} The event's own score sheet or app is the record: copy it there.</div>
   </details>`;
 }
@@ -1164,7 +1171,8 @@ function fcParts() {
 }
 
 // the headline: win chance, both scores with their ranges, what it means
-function heroHtml() {
+/** The "From here" forecast (the Coach card's 📈 tab on Play draws it too). */
+export function heroHtml() {
   const f = fcParts(), m = ms();
   if (!f) return `<p class="muted small">${m.busy ? 'Simulating the game…' : 'Pick a layout on Plan to forecast.'}</p>`;
   const { r, me, opp, pWin, pLose, margin } = f;

@@ -950,3 +950,10 @@ details.pc-opp > summary { font-size: 13px; }
 .tracker-sheet .ts-head .btn { min-height: 36px; }
 .tracker-sheet .ts-body { overflow: auto; overscroll-behavior: contain; padding: 4px 8px 10px; }
 .gb-line .btn.on { background: var(--accent-soft, var(--surface-2)); border-color: var(--accent, var(--line)); }
+/* 1.194.0: the Coach card on Play - the plan, both turns' odds and the forecast from here, as tabs */
+.coach-tabs { display: flex; margin: 6px 0 2px; }
+.coach-tabs button { flex: 1 1 0; white-space: nowrap; }
+.coach .coach-pane > .card { margin: 8px 0 0; padding: 0; border: 0; box-shadow: none; background: transparent; }
+.coach .coach-pane .hero { margin-top: 6px; }
+/* vs plan: the plan's VP beside the tracker's */
+.scoresheet .sc-plan { color: var(--muted, #667); border-left: 1px dashed var(--line, #ccd); }

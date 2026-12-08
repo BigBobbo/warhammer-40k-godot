@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.194.0",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: one Coach card on Play, and your plan beside the game",
+      "changes": [
+        "The Coach card on Play has three tabs: 🧭 Plan (the coach's plan for your turn), 🔮 Odds (their next turn and yours) and 📈 From here (the forecast from the tracker)",
+        "Under the map: only what changed this turn and the prediction record",
+        "📐 vs plan on the live table draws where your plan has your units at the end of this round as dashed bases, and says which units are away from it",
+        "The tracker's score sheet has a Plan column: the VP your plan scores each round, beside the VP scored"
+      ]
+    },
+    {
       "version": "1.193.0",
       "date": "2026-12-08",
       "summary": "Combat Calc: Play is one screen — the table, with the tracker over it",
