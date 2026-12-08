@@ -3960,7 +3960,8 @@ export function boardPlannedVp() {
   if (!src || !root) return null;
   const k = root.variants.indexOf(src.v), head = k >= 0 ? root.variants[rootOf(root.variants, k)] : src.v;
   const me = ctx.me?.() ?? 'A';
-  const g = planScore(me, src.steps, cleanScore(head?.score) ?? cleanScore({ ready: true }));
+  // (an untouched score sheet cleans to null: nothing typed in)
+  const g = planScore(me, src.steps, cleanScore(head?.score) ?? { c: [], e: [], s: [], o: [], endP: 0, endS: 0, ready: true });
   if (!g) return null;
   return { name: src.v.name, me, rows: g.rows.map(r => ({ r: r.r, vp: r.round, run: r.run })), end: g.end + g.endSec, total: g.primTotal + g.secTotal };
 }
