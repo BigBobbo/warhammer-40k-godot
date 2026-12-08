@@ -25,6 +25,7 @@
     "test:e2e:calc:rings": "node tests/e2e-calc-rings.mjs",
     "test:e2e:calc:advance": "node tests/e2e-calc-advance.mjs",
     "test:e2e:calc:charge": "node tests/e2e-calc-charge.mjs",
+    "test:e2e:calc:score": "node tests/e2e-calc-score.mjs",
     "test:e2e:calc:fast": "node tests/e2e-calc-parallel.mjs",
     "test:e2e:calc:3d": "node tests/e2e-calc-3d.mjs",
     "test:terrain": "node --test tests/terrain-*.test.mjs",

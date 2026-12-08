@@ -29,7 +29,9 @@ import { newRecord, addTurn, finish, review, calibration, uploadBody, KEEP_GAMES
 import { CALC_VERSION } from './version.mjs';
 import { objectiveSides } from './board.mjs';
 import { autoDeploy } from './arena.mjs';
-import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps } from './deploylib.mjs';
+import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps, cleanScore } from './deploylib.mjs';
+import { plannedPrimary } from './forecast.mjs';
+import { RULES as MISSION_RULES } from './missions-11e.mjs';
 
 // fixed map colours (not theme tokens): the board reads the same in light and
 // dark mode and exports to an image unchanged
@@ -185,6 +187,7 @@ function planChange(a, z) {
   }
   const nv = vz.findIndex((vv, i) => (vv.note ?? '') !== (va[i]?.note ?? ''));
   if (nv >= 0) return { label: 'the plan\'s note', vi: z?.v ?? 0, si: null, tk: null };
+  if (vz.some((vv, i) => JSON.stringify(vv.score ?? null) !== JSON.stringify(va[i]?.score ?? null))) return { label: 'the score sheet', vi: z?.v ?? 0, si: null, tk: null };
   return { label: 'plan change', vi: z?.v ?? 0, si: null, tk: null };
 }
 /** Put a copy of the plan back (undo / redo) and show the turn where it changed, with that unit selected. */
@@ -593,7 +596,7 @@ function libSave(withTurns, live = false) {
   const same = entriesFor(b.lib, l.id, army.faction).find(e => e.name === name.slice(0, 40));
   if (same && !(globalThis.confirm?.(`Replace the saved plan "${same.name}"?`) ?? true)) return false;
   const pn = live ? liveSource()?.v.note : notePlan()?.note;
-  const e = captureEntry({ id: same?.id, name, note: pn, layout: l.id, faction: army.faction, disp: dispOf(me), zone: zoneOf(me), me, units: myUnits(), steps, withTurns: withTurns && !live, saved: new Date().toISOString() });
+  const e = captureEntry({ id: same?.id, name, note: pn, score: live ? null : notePlan()?.score, layout: l.id, faction: army.faction, disp: dispOf(me), zone: zoneOf(me), me, units: myUnits(), steps, withTurns: withTurns && !live, saved: new Date().toISOString() });
   const inf = entryInfo(e);
   if (!inf.units) return false;
   b.lib = putEntry(b.lib, e);
@@ -626,9 +629,10 @@ function libLoad(id, withTurns) {
     // an empty plan (a new game): the saved plan goes into it
     Object.assign(p, { name, steps, cur: 0, lib: e.id });
     if (e.note) p.note = e.note; else delete p.note;
+    if (withTurns && e.score) p.score = cloneJson(e.score); else delete p.score;
     delete p.when;
   } else {
-    root.variants.push({ name, steps, cur: 0, lib: e.id, ...(e.note ? { note: e.note } : {}) });
+    root.variants.push({ name, steps, cur: 0, lib: e.id, ...(e.note ? { note: e.note } : {}), ...(withTurns && e.score ? { score: cloneJson(e.score) } : {}) });
     ensureIds(root.variants);
     root.v = root.variants.length - 1;
   }
@@ -2752,9 +2756,11 @@ function passengersOf(ttk, tokens = stepTokens()) {
   });
 }
 
-function placed() {
+function placed() { return placedIn(stepTokens()); }
+/** The units on the board in a step's tokens (embarked and destroyed ones left out). */
+function placedIn(tokens) {
   const out = [];
-  for (const [tk, pos] of Object.entries(stepTokens())) {
+  for (const [tk, pos] of Object.entries(tokens ?? {})) {
     if (pos?.in) continue; // embarked
     const [side, key] = tk.split(':');
     const u = unitInfo(side, key);
@@ -3744,6 +3750,7 @@ export function boardView() {
       <button class="btn ghost" data-action="board-share">⇪ Share image</button>
       <button class="btn ghost" data-action="share-link" data-from="board" id="share-board">🔗 Share link</button></div>
       ${ctx.shareLinkHtml?.('board') ?? ''}</section>`}
+    <div id="board-score-host">${scoreCardHtml()}</div>
     <div id="board-notes-host">${notesCardHtml()}</div>
     ${(onDeploy || plan()?.live) && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
     ${!onDeploy ? '' : `<section class="section"><div class="card" id="board-setup">
@@ -3851,6 +3858,80 @@ function triBelowMap(onDeploy) {
 }
 
 /** One army's column: who they are, their mission, their overlays, the matchup card when one of theirs is the target, their units. */
+// ---- Practice: the whole game planned with no opponent, and its score. One row per battle round: the plan's step
+// for that round (Turn N; a round not planned yet keeps the last step's positions), the objectives my units control
+// there, the primary VP those score (forecast.plannedPrimary: the objectives only), what I add for kills and actions,
+// my secondary VP, and the running total. Kept on the plan (variant.score, the path's first plan, like its note).
+function scoreSheet() { return notePlan()?.score ?? null; }
+function practiceScore() {
+  const opp = practiceOpp(), l = currentLayout(), dep = l ? DEPLOYMENTS[l.deployment] : null;
+  if (!opp || !l || !dep || !planRoot() || livePlan()) return null;
+  const me = otherSide(opp), steps = curSteps();
+  const mission = missionsFor(dispOf('A'), dispOf('B'))[me] ?? null;
+  const objs = objectiveSides(l, dep, zoneOf('A')).map(o => ({ id: o.id, cls: o.cls, side: o.side }));
+  const owner = [], quarters = [];
+  for (let r = 0; r <= MISSION_RULES.rounds; r++) {
+    const toks = placedIn(steps[Math.min(r, steps.length - 1)]?.tokens).filter(t => t.side === me);
+    const own = {};
+    for (const o of l.objectives) {
+      let oc = 0;
+      for (const t of toks) if (t.u.oc) oc += ocInRange({ ...t, oc: t.u.oc }, o, l.pieces);
+      if (oc > 0) own[o.id] = me;
+    }
+    owner.push(own);
+    quarters.push(new Set(toks.map(t => (t.x < BOARD.w / 2 ? 0 : 1) + (t.y < BOARD.h / 2 ? 0 : 2))).size);
+  }
+  const prim = plannedPrimary(mission, objs, owner, me, quarters);
+  const sc = scoreSheet() ?? {}, add = (k, r) => Math.max(0, Math.min(15, Number(sc[k]?.[r]) || 0));
+  let primTotal = 0, secTotal = 0;
+  const rows = prim.rounds.map(pr => {
+    // the primary is capped at 15 a battle round and 45 in all, the secondaries the same (missions-11e RULES)
+    const p = Math.max(0, Math.min(pr.vp + add('p', pr.r), MISSION_RULES.primaryRoundCap, MISSION_RULES.primaryCap - primTotal));
+    const s = Math.max(0, Math.min(add('s', pr.r), MISSION_RULES.secondaryRoundCap, MISSION_RULES.secondaryCap - secTotal));
+    primTotal += p; secTotal += s;
+    return { r: pr.r, planned: pr.r < steps.length, from: Math.min(pr.r, steps.length - 1), held: pr.h.total, auto: pr.vp, extra: add('p', pr.r), secIn: add('s', pr.r), prim: p, sec: s, run: primTotal + secTotal };
+  });
+  const end = Math.max(0, Math.min(prim.end, MISSION_RULES.primaryCap - primTotal));
+  primTotal += end;
+  const ready = sc.ready !== false;
+  const total = primTotal + secTotal + (ready ? MISSION_RULES.battleReady : 0);
+  return { me, mission, rows, end, primTotal, secTotal, ready, total, held0: Object.keys(owner[0]).length, steps: steps.length };
+}
+function scoreCardHtml() {
+  const g = practiceScore();
+  if (!g) return '';
+  const esc = ctx.esc, cur = curIndex();
+  const num = (k, r, v, lab) => `<input class="sc-in" type="number" inputmode="numeric" min="0" max="15" step="1" data-input="board-score" data-k="${k}" data-r="${r}" value="${v || ''}" placeholder="0" aria-label="${lab}, battle round ${r}">`;
+  const rows = g.rows.map(x => `<tr data-round="${x.r}" class="${x.planned && x.r === cur ? 'cur' : ''}">
+      <td>${x.planned ? `<button class="linkish" data-action="board-step" data-i="${x.r}" title="Go to Turn ${x.r}">R${x.r}</button>` : x.r === g.steps ? `<button class="linkish" data-action="board-score-add" data-r="${x.r}" title="Plan battle round ${x.r}: a new turn from where the last one ended">R${x.r} ＋</button>` : `<span class="muted">R${x.r}</span>`}</td>
+      <td class="num" title="${x.planned ? '' : `Not planned yet: as Turn ${x.from}`}">${x.held}${x.planned ? '' : '<span class="muted">*</span>'}</td>
+      <td class="num" data-auto="${x.auto}">${x.auto}</td>
+      <td>${num('p', x.r, x.extra, 'Primary VP added for kills and actions')}</td>
+      <td>${num('s', x.r, x.secIn, 'Secondary VP')}</td>
+      <td class="num"><b>${x.run}</b></td></tr>`).join('');
+  return `<div class="card score-card" id="board-score" data-total="${g.total}" data-prim="${g.primTotal}" data-sec="${g.secTotal}" style="margin-top:8px">
+    <div><b>📋 Game plan · my score</b></div>
+    <div class="tiny muted">${esc(g.mission ?? '')} · ${g.me} (me)</div>
+    <div class="tiny muted" style="margin-top:2px">Plan each battle round as a turn (＋). Primary is scored from the objectives your units hold in that turn's positions; add what kills and actions would score, and your secondaries.</div>
+    <table class="score-tbl" style="margin-top:6px"><thead><tr><th>Round</th><th title="Objectives your units control">Obj</th><th title="Primary VP from the objectives held">Pri</th><th title="Primary VP you add (kills, actions)">+Pri</th><th>Sec</th><th>Total</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    ${g.rows.some(x => !x.planned) ? '<div class="tiny muted">* not planned yet: the last planned turn\'s positions.</div>' : ''}
+    <div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
+      ${ctx.chip('board-score-ready', g.ready, `Battle Ready +${MISSION_RULES.battleReady}`, 'id="board-score-ready" title="10 VP for a fully painted army (based, on the table)"')}
+      ${g.end ? `<span class="tiny" id="board-score-end">End of battle +${g.end}</span>` : ''}
+      <span class="grow"></span><span id="board-score-total">Primary <b>${g.primTotal}</b> · Secondary <b>${g.secTotal}</b> · <b>${g.total}</b> VP</span></div>
+    ${PRIMARIES[g.mission]?.text ? `<div class="tiny muted" style="margin-top:4px">${esc(g.mission)}: ${esc(PRIMARIES[g.mission].text)} <b>Pri</b> counts the objectives only: kills, actions, markers and VP for holding more than your opponent go in <b>+Pri</b>.</div>` : ''}
+  </div>`;
+}
+/** Draw the score card again (the totals change), keeping the focus in the box being typed in. */
+function refreshScore() {
+  const h = document.getElementById('board-score-host');
+  if (!h) return;
+  const a = document.activeElement, keep = a?.dataset?.input === 'board-score' && h.contains(a) ? { k: a.dataset.k, r: a.dataset.r } : null;
+  h.innerHTML = scoreCardHtml();
+  if (keep) h.querySelector(`input[data-input="board-score"][data-k="${keep.k}"][data-r="${keep.r}"]`)?.focus();
+}
+
 function armyColInner(X) {
   const st = ctx.state, b = boardState(), esc = ctx.esc;
   const a = st.armies[X];
@@ -3888,6 +3969,13 @@ function armyColInner(X) {
     const place = `<button class="tri-unit off" data-action="board-place" data-side="${X}" data-key="${esc(u.key)}"${lvp ? ' style="flex:1;min-width:0"' : ''}>${dot}<span class="nm">${esc(u.name)}</span><span class="tiny tri-add">${onDeploy ? '＋ Place' : isOut ? 'not counted ＋' : 'reserves ＋'}</span></button>`;
     return lvp ? `<div class="row" style="gap:4px;align-items:stretch" data-off="${esc(tk)}" data-out="${isOut ? 1 : 0}">${place}<button class="icon-btn" data-action="board-out" data-tk="${esc(tk)}" aria-pressed="${!isOut}" aria-label="${isOut ? `Count ${esc(u.name)} as in reserves` : `${esc(u.name)} is not in this game: do not count it`}" title="${isOut ? 'Not counted. Tap: in reserves' : 'In reserves (counted from battle round 2). Tap: not in this game'}">${isOut ? '⦸' : '⤓'}</button></div>` : place;
   }).join('');
+  if (a.practice) {
+    // practice: no opponent's units - its column holds the opponent's Force Disposition (it picks the mission) and
+    // my game plan's score sheet
+    return `<div class="row" style="align-items:baseline;gap:6px"><b class="tri-letter">${X}</b><b class="grow ellipsis">${esc(a.faction)}</b></div>
+    ${onDeploy ? `<fieldset class="plain" style="margin-top:6px" ${locked ? 'disabled' : ''}>${dispSel}</fieldset>` : `<div class="tiny" style="margin-top:4px">${esc(dispositionName(dispOf(X)))}</div>`}
+    <div id="board-score-host">${scoreCardHtml()}</div>`;
+  }
   return `<div class="row" style="align-items:baseline;gap:6px"><b class="tri-letter">${X}</b><b class="grow ellipsis">${esc(a.faction)}${me ? ' <span class="tiny muted">(me)</span>' : ''}</b><span class="tiny muted">${pts} pts</span></div>
     ${onDeploy ? `<fieldset class="plain" style="margin-top:6px" ${locked ? 'disabled' : ''}>${dispSel}</fieldset>${dispOverridden(X) ? `<div class="warnbox" id="board-disp-override-${X}"><b>${X}</b> is set to <b>${esc(dispositionName(dispOf(X)))}</b> here, but ${X}'s list says <b>${esc(dispositionName(listDisp(X)))}</b>. The missions and layouts follow the one set here.
       <button class="btn" style="margin-top:6px" data-action="board-disp-list" data-side="${X}">Use the list's</button></div>` : ''}` : ''}
@@ -4553,6 +4641,7 @@ export function refreshBoard() {
   if (abar) abar.innerHTML = arriveBar();
   const sbar = document.getElementById('board-screen-bar');
   if (sbar) sbar.innerHTML = screenBar();
+  refreshScore();
   const tree = document.getElementById('board-tree-host');
   if (tree) tree.innerHTML = treeHtml();
   const tmap = document.getElementById('board-treemap-host');
@@ -5479,6 +5568,22 @@ export function boardAction(action, el) {
     }
     case 'board-my-toggle': b.myOpen = b.myOpen === false; refreshBoard(); return null;
     case 'board-my-all': b.myAll = !b.myAll; refreshBoard(); return null;
+    case 'board-score-ready': {
+      const v = notePlan();
+      if (!v) return null;
+      const sc = v.score ?? { p: [], s: [] };
+      sc.ready = sc.ready === false;
+      const clean = cleanScore(sc);
+      if (clean) v.score = clean; else delete v.score;
+      console.log(`[board] score: Battle Ready ${sc.ready ? 'on' : 'off'}`);
+      persistBoard();
+      refreshScore();
+      return null;
+    }
+    case 'board-score-add':
+      // plan the next battle round: a new turn after the last planned one
+      if (plan()) plan().cur = curSteps().length - 1;
+      // falls through
     case 'board-step-add': {
       const p = plan();
       if (!p) return null;
@@ -5756,6 +5861,18 @@ export function boardChange(el) {
     refreshNotes();   // (the panel is not drawn again: the next field keeps the focus)
     return false;
   }
+  if (el.dataset.input === 'board-score') {
+    const v = notePlan(), r = Number(el.dataset.r), k = el.dataset.k;
+    if (!v || !(r >= 1 && r <= MISSION_RULES.rounds) || !['p', 's'].includes(k)) return false;
+    const sc = v.score ?? { p: [], s: [] };
+    (sc[k] ??= [])[r] = Number(el.value) || 0;
+    const clean = cleanScore(sc);
+    if (clean) v.score = clean; else delete v.score;
+    console.log(`[board] score: round ${r} ${k === 'p' ? 'primary added' : 'secondary'} ${clean?.[k]?.[r] ?? 0} VP; total ${practiceScore()?.total ?? '-'}`);
+    persistBoard();
+    refreshScore();
+    return false;
+  }
   if (el.dataset.input === 'board-hull') {
     const v = Number(el.value), label = el.dataset.label;
     if (!label || !(v >= 1 && v <= 30)) return null;
@@ -6015,6 +6132,8 @@ export function boardContext() {
 // for tests
 export function _boardDebug() {
   return {
+    // practice: the game plan's score (scoreCardHtml) and where the objectives are
+    score: practiceScore(), objectives: (currentLayout()?.objectives ?? []).map(o => ({ id: o.id, x: o.x, y: o.y })),
     // test hook: show a given 💡 line (e.g. a combination the test armies never produce) on the current matchup
     showHints: (best) => { if (!oddsMemo.spec) return false; oddsMemo.hints = { state: 'done', best }; for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody(); return true; }, moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
     next: (() => { const d = nextTurnData(); return d ? { opp: d.opp, fresh: d.fresh, hand: d.hand, reserves: d.reserves, res: d.res, my: d.my, play: playMemo.key === nextMemo.key ? playMemo : { state: 'idle' }, log: logStore(), strats: stratMemo.key === nextMemo.key ? stratMemo : { state: 'idle' }, advise: { info: adviseInfo, state: currentAdvice()?.state ?? null, text: currentAdvice()?.text ?? null, pasted: !!currentAdvice()?.pasted, plan: planData(), pasteError: boardState().pasteError ?? null, kept: livePlan()?.advice ?? null, prompt: () => { const r = adviseRequest(); return r ? promptText(r) : null; }, agreed: adviseAgreed(), size: (() => { const r = adviseRequest(); return r ? payloadSize(r) : null; })(), request: adviseRequest }, hint: boardState().hint ?? null, hintText: hintData()?.text ?? null, moves: moveMemo.key === nextMemo.key ? moveMemo : null } : null; })(),

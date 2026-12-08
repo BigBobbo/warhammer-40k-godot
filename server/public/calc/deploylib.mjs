@@ -51,13 +51,25 @@ function mineOf(tokens, me) {
  * A library entry from the path on screen. steps: the resolved steps ([{ name, tokens }], Deploy first);
  * units: my army's units now ([{ key, name }]); withTurns: keep Turn 1+ too (else the Deploy step only).
  */
-export function captureEntry({ id, name, note = null, layout, faction = '', disp = null, zone = 1, me = 'A', units = [], steps = [], withTurns = false, saved = null }) {
+/**
+ * A practice game's score sheet (Board › practice, variant.score): per battle round 1-5 the primary VP the player adds
+ * to what the plan's objectives score (p: kills, actions...) and their secondary VP (s), and Battle Ready (ready).
+ * -> a clean copy (numbers 0..15, index 0 unused), or null when there is nothing in it.
+ */
+export function cleanScore(sc) {
+  if (!sc || typeof sc !== 'object') return null;
+  const num = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(15, n)) : 0; };
+  const arr = (a) => Array.from({ length: 6 }, (_, i) => (i ? num(a?.[i]) : 0));
+  const out = { p: arr(sc.p), s: arr(sc.s), ready: sc.ready !== false };
+  return out.p.some(Boolean) || out.s.some(Boolean) || !out.ready ? out : null;
+}
+export function captureEntry({ id, name, note = null, score = null, layout, faction = '', disp = null, zone = 1, me = 'A', units = [], steps = [], withTurns = false, saved = null }) {
   const keep = withTurns ? steps.filter(Boolean) : steps.slice(0, 1);
   const out = keep.map((st, i) => ({ name: st.name ?? (i ? `Turn ${i}` : 'Deploy'), tokens: mineOf(st.tokens, me) }));
   const used = new Set(out.flatMap(st => Object.keys(st.tokens)));
   const names = {};
   for (const u of units) if (used.has(u.key)) names[u.key] = u.name;
-  return { id: id ?? `d${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`, name: String(name ?? 'My plan').slice(0, 40), ...(note ? { note: String(note).slice(0, 300) } : {}), layout, faction, ...(disp ? { disp } : {}), zone, saved, units: names, steps: out };
+  return { id: id ?? `d${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`, name: String(name ?? 'My plan').slice(0, 40), ...(note ? { note: String(note).slice(0, 300) } : {}), ...(withTurns && cleanScore(score) ? { score: cleanScore(score) } : {}), layout, faction, ...(disp ? { disp } : {}), zone, saved, units: names, steps: out };
 }
 
 /** How many of my units an entry places, and its planned turns after the deployment. */
