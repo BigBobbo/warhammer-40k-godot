@@ -3894,8 +3894,8 @@ function practiceScore() {
     // the Command phase first, then the end of my turn, then (secondaries) the end of my opponent's turn
     const pRoom = () => Math.max(0, Math.min(R.primaryRoundCap - pRound, R.primaryCap - primTotal - pRound));
     let pRound = 0;
-    const pC = Math.min(pr.C + add('c'), pRoom()); pRound += pC;
-    const pE = Math.min(pr.EOT + add('e'), pRoom()); pRound += pE;
+    const pC = Math.max(0, Math.min(pr.C + add('c'), pRoom())); pRound += pC;
+    const pE = Math.max(0, Math.min(pr.EOT + add('e'), pRoom())); pRound += pE;
     let sRound = 0;
     const sRoom = () => Math.max(0, Math.min(R.secondaryRoundCap - sRound, R.secondaryCap - secTotal - sRound));
     const sOwn = Math.min(add('s'), sRoom()); sRound += sOwn;
@@ -3919,34 +3919,47 @@ function scoreCardHtml() {
   const g = practiceScore();
   if (!g) return '';
   const esc = ctx.esc, cur = curIndex(), R = MISSION_RULES;
-  const num = (k, r, v, lab, max = 15) => `<input class="sc-in" type="number" inputmode="numeric" min="0" max="${max}" step="1" data-input="board-score" data-k="${k}" data-r="${r}" value="${v || ''}" placeholder="0" aria-label="${lab}">`;
-  const auto = (v, cls = '') => `<td class="num ${cls}">${v ? `<b>${v}</b>` : '<span class="muted">0</span>'}</td>`;
-  const rounds = g.rows.map(x => {
-    const go = x.planned ? `<button class="linkish" data-action="board-step" data-i="${x.r}" title="Go to Turn ${x.r}">Battle round ${x.r}</button>`
-      : x.r === g.steps ? `<button class="linkish" data-action="board-score-add" data-r="${x.r}" title="Plan battle round ${x.r}: a new turn from where the last one ended">Battle round ${x.r} ＋</button>`
-      : `<span>Battle round ${x.r}</span>`;
+  // one box for each moment something is scored. A primary box shows the VP worked out from the objectives held then
+  // (grey, as its placeholder); type the VP you would score then (kills, actions, markers, holding more): the
+  // difference is kept, so moving units later still changes it. Secondary boxes are typed in.
+  const box = (k, r, v, lab, { auto = null, max = 15, tip = '' } = {}) => {
+    const shown = auto == null ? (v || '') : v ? auto + v : '';
+    return `<input class="sc-in${auto != null && v ? ' sc-own' : ''}" type="number" inputmode="numeric" min="0" max="${max}" step="1" data-input="board-score" data-k="${k}" data-r="${r}"${auto == null ? '' : ` data-auto="${auto}"`} value="${shown}" placeholder="${auto ?? 0}" aria-label="${lab}" title="${tip || lab}">`;
+  };
+  const rows = g.rows.map(x => {
+    const go = x.planned ? `<button class="linkish" data-action="board-step" data-i="${x.r}" title="Go to Turn ${x.r}">R${x.r}</button>`
+      : x.r === g.steps ? `<button class="linkish" data-action="board-score-add" data-r="${x.r}" title="Plan battle round ${x.r}: a new turn from where the last one ended" style="white-space:nowrap">R${x.r}＋</button>`
+      : `<span class="muted">R${x.r}</span>`;
     const star = x.planned ? '' : '<span class="muted">*</span>';
-    return `<tbody data-round="${x.r}" class="${x.planned && x.r === cur ? 'cur' : ''}">
-      <tr class="sc-head"><td colspan="3">${go}${x.planned ? '' : ' <span class="tiny muted">(not planned)</span>'}</td><td colspan="3" class="num tiny">round <b>${x.round}</b> · total <b data-run>${x.run}</b></td></tr>
-      <tr data-when="command"><td class="sc-when">Start of your turn<span class="tiny muted"> · Command phase${x.r === R.rounds ? ' (R5: at the end of the turn)' : x.r === 1 ? '' : ''}</span></td><td class="num">${x.heldC}${x.r > 1 ? '' : ''}${star}</td>${auto(x.autoC)}<td>${num('c', x.r, x.c, `Primary VP added at the start of your turn, battle round ${x.r}`)}</td><td class="muted tiny">–</td><td></td></tr>
-      <tr data-when="end"><td class="sc-when">End of your turn</td><td class="num">${x.held}${star}</td>${auto(x.autoE)}<td>${num('e', x.r, x.e, `Primary VP added at the end of your turn, battle round ${x.r}`)}</td><td>${num('s', x.r, x.s, `Secondary VP at the end of your turn, battle round ${x.r}`)}</td><td></td></tr>
-      <tr data-when="opp"><td class="sc-when">End of opponent's turn</td><td></td><td></td><td class="muted tiny">–</td><td>${num('o', x.r, x.o, `Secondary VP at the end of your opponent's turn, battle round ${x.r}`)}</td><td></td></tr>
-    </tbody>`;
+    const tipC = `Primary, battle round ${x.r}, ${x.r === R.rounds ? 'Command phase part (round 5: scored at the end of your turn)' : 'your Command phase (start of your turn)'}: ${x.autoC} VP worked out from ${x.r === R.rounds ? x.held : x.heldC} objectives held`;
+    const tipE = `Primary, battle round ${x.r}, end of your turn: ${x.autoE} VP worked out from ${x.held} objectives held`;
+    return `<tr data-round="${x.r}" class="${x.planned && x.r === cur ? 'cur' : ''}">
+      <td>${go}</td>
+      <td class="num" title="${x.planned ? '' : `Not planned yet: as Turn ${x.from}. `}Objectives held at the end of your turn (at the start of it: ${x.heldC})">${x.held}${star}</td>
+      <td>${box('c', x.r, x.c, `Primary VP in your Command phase, battle round ${x.r}`, { auto: x.autoC, tip: tipC })}</td>
+      <td>${box('e', x.r, x.e, `Primary VP at the end of your turn, battle round ${x.r}`, { auto: x.autoE, tip: tipE })}</td>
+      <td>${box('s', x.r, x.s, `Secondary VP at the end of your turn, battle round ${x.r}`)}</td>
+      <td>${box('o', x.r, x.o, `Secondary VP at the end of your opponent's turn, battle round ${x.r}`)}</td>
+      <td class="num" title="This round: ${x.round} VP"><b data-run>${x.run}</b></td></tr>`;
   }).join('');
+  const endRun = g.rows[g.rows.length - 1].run + g.end + g.endSec;
+  const endRow = `<tr data-round="end" class="sc-end"><td colspan="2" title="End of the battle: not under the 15-a-round limit, only the 45 in all">End</td>
+      <td colspan="2">${box('endP', 0, g.endP, 'Primary VP at the end of the battle', { auto: g.autoEnd, max: 45, tip: `Primary at the end of the battle: ${g.autoEnd} VP worked out` })}</td>
+      <td colspan="2">${box('endS', 0, g.endS, 'Secondary VP at the end of the battle', { max: 45 })}</td>
+      <td class="num"><b data-run>${endRun}</b></td></tr>`;
   return `<div class="card score-card" id="board-score" data-total="${g.total}" data-prim="${g.primTotal}" data-sec="${g.secTotal}" style="margin-top:8px">
     <div><b>📋 Game plan · my score</b></div>
     <div class="tiny muted">${esc(g.mission ?? '')} · ${g.me} (me)</div>
-    <div class="tiny muted" style="margin-top:2px">Each battle round in the order it is scored. <b>Obj</b>: the objectives your units hold at that moment; <b>Pri</b>: the primary VP they score (worked out); <b>+Pri</b>: primary VP you add (kills, actions, markers, holding more than your opponent); <b>Sec</b>: your secondaries. Plan a round as a turn with ＋.</div>
-    <table class="score-tbl" style="margin-top:6px"><thead><tr><th>When</th><th title="Objectives your units control then">Obj</th><th title="Primary VP from the objectives held (worked out)">Pri</th><th title="Primary VP you add">+Pri</th><th title="Secondary VP">Sec</th><th></th></tr></thead>
-      ${rounds}
-      <tbody data-round="end"><tr class="sc-head"><td colspan="6">End of the battle <span class="tiny muted">(not under the 15-a-round limit)</span></td></tr>
-      <tr data-when="battle-end"><td class="sc-when">After the last turn</td><td></td>${auto(g.autoEnd)}<td>${num('endP', 0, g.endP, 'Primary VP added at the end of the battle', 45)}</td><td>${num('endS', 0, g.endS, 'Secondary VP at the end of the battle', 45)}</td><td></td></tr></tbody></table>
-    ${g.rows.some(x => !x.planned) ? '<div class="tiny muted">* not planned yet: the last planned turn\'s positions.</div>' : ''}
+    <table class="score-tbl" style="margin-top:6px"><thead>
+      <tr><th rowspan="2">Rnd</th><th rowspan="2" title="Objectives your units hold at the end of your turn">Obj</th><th colspan="2" class="sc-grp">Primary</th><th colspan="2" class="sc-grp">Secondary</th><th rowspan="2" class="num">Total</th></tr>
+      <tr><th id="board-score-h-c" title="Start of your turn: your Command phase (battle round 5: the end of your turn)">Cmd phase</th><th id="board-score-h-e" title="End of your turn">End of turn</th><th id="board-score-h-s" title="End of your turn">End of turn</th><th id="board-score-h-o" title="End of your opponent's turn">Opp's turn</th></tr></thead>
+      <tbody>${rows}${endRow}</tbody></table>
+    <div class="tiny muted" style="margin-top:2px">Primary boxes show what the objectives held then score (grey); type what you would score instead (kills, actions, markers). <b>Cmd phase</b> = the start of your turn (R5: at its end); <b>Opp's turn</b> = the end of your opponent's turn. ${g.rows.some(x => !x.planned) ? '* not planned yet: the last planned turn\'s positions. ' : ''}Plan a round with ＋.</div>
     <div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
       ${ctx.chip('board-score-ready', g.ready, `Battle Ready +${R.battleReady}`, 'id="board-score-ready" title="10 VP for a fully painted army (based, on the table)"')}
       <span class="grow"></span><span id="board-score-total">Primary <b>${g.primTotal}</b> · Secondary <b>${g.secTotal}</b> · <b>${g.total}</b> VP</span></div>
     <details class="more" style="margin-top:4px"><summary class="tiny">When is each part scored?</summary><div class="tiny" id="board-score-when">
-      <b>Start of your turn (Command phase)</b>: from battle round 2, the primary VP for the objectives you control then (where your last turn left your units). In battle round 5 this part is scored at the end of your turn instead.<br>
+      <b>Command phase (start of your turn)</b>: from battle round 2, the primary VP for the objectives you control then (where your last turn left your units). In battle round 5 this part is scored at the end of your turn instead.<br>
       <b>End of your turn</b>: the primary's end-of-turn VP, and most secondaries (tactical cards score at the end of your turn; fixed ones at the end of either turn).<br>
       <b>End of your opponent's turn</b>: secondaries that score then (e.g. Beacon, Defend Stronghold, Burden of Trust) and fixed ones for what you destroy in their turn.<br>
       <b>End of the battle</b>: the primary's end-of-battle VP and secondaries that score then; only the 45 VP maximum applies.<br>
@@ -5902,7 +5915,10 @@ export function boardChange(el) {
     const WHAT = { c: 'primary added at the start of the turn', e: 'primary added at the end of the turn', s: 'secondary at the end of the turn', o: "secondary at the end of the opponent's turn", endP: 'primary added at the end of the battle', endS: 'secondary at the end of the battle' };
     if (!v || !WHAT[k] || (k.startsWith('end') ? r !== 0 : !(r >= 1 && r <= MISSION_RULES.rounds))) return false;
     const sc = cleanScore(v.score) ?? cleanScore({ ready: true }) ?? { ready: true };
-    if (k.startsWith('end')) sc[k] = Number(el.value) || 0; else (sc[k] ??= [])[r] = Number(el.value) || 0;
+    // a primary box shows the worked-out VP + what I add: keep the difference (empty: as worked out)
+    const typed = el.value === '' ? null : Number(el.value), auto = el.dataset.auto == null ? null : Number(el.dataset.auto);
+    const val = typed == null || !Number.isFinite(typed) ? 0 : auto == null ? typed : typed - auto;
+    if (k.startsWith('end')) sc[k] = val; else (sc[k] ??= [])[r] = val;
     const clean = cleanScore(sc);
     if (clean) v.score = clean; else delete v.score;
     console.log(`[board] score: ${k.startsWith('end') ? 'end of battle' : `round ${r}`} ${WHAT[k]} ${k.startsWith('end') ? clean?.[k] ?? 0 : clean?.[k]?.[r] ?? 0} VP; total ${practiceScore()?.total ?? '-'}`);

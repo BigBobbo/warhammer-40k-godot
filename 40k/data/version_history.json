@@ -6,9 +6,8 @@
     "date": "2026-12-08",
     "summary": "Combat Calc: the practice score sheet says when each part is scored, with its own box for each",
     "changes": [
-      "Each battle round now has three rows in scoring order: Start of your turn (Command phase), End of your turn, End of opponent's turn",
-      "Separate boxes for primary and secondary VP at each of those moments, plus an End of the battle row",
-      "Objectives held and the mission's auto-scored primary are shown at the moment they score",
+      "Still one row per battle round, now with a column for each scoring moment: Primary (Command phase, End of turn) and Secondary (End of turn, Opponent's turn), plus an End row for the end of the battle",
+      "Primary boxes show what the objectives held then score in grey; type what you would score instead and it keeps updating as you move units",
       "\"When is each part scored?\" explains the timing and the 15-a-round / 45 caps"
     ]
   },

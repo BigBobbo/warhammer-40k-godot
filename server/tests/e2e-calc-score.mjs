@@ -1,7 +1,7 @@
 // End-to-end: practice (no opponent) - the whole game planned, with its running score (boardview.mjs scoreCardHtml /
-// practiceScore, forecast.mjs plannedPrimary). Tablet: the card is in the opponent's column; each battle round in the order
-// it is scored (start of your turn / Command phase, end of your turn, end of your opponent's turn) and the end of the
-// battle, each with its own boxes; R1 ＋ plans battle round 1; a unit moved onto an objective raises the objectives held
+// practiceScore, forecast.mjs plannedPrimary). Tablet: the card is in the opponent's column; one row a battle round, its
+// columns when each part is scored (primary: Command phase, end of your turn; secondary: end of your turn, end of your
+// opponent's turn) and an End row for the end of the battle, each with its own box; R1 ＋ plans battle round 1; a unit moved onto an objective raises the objectives held
 // at the end of R1 and at the start of R2; the boxes and Battle Ready change the running total; kept after a reload and
 // in a saved game plan. Then the phone: the card under the map.
 //
@@ -72,10 +72,15 @@ async function run(browser, dev, tag) {
   await card.locator('button[data-action="board-score-add"][data-r="1"]').tap();
   let d = await dbg();
   check(`${tag}: R1 ＋ adds Turn 1 and shows it`, d.cur === 1 && d.score.rows[0].planned && (await card.locator('button[data-action="board-score-add"][data-r="2"]').count()) === 1);
-  check(`${tag}: only the round on screen (R1) is highlighted`, (await card.locator('tbody.cur').count()) === 1 && (await card.locator('tbody.cur').getAttribute('data-round')) === '1');
-  const whens = await card.locator('tbody[data-round="2"] tr[data-when]').evaluateAll(els => els.map(e => e.dataset.when + ':' + e.querySelector('.sc-when').textContent.trim()));
-  check(`${tag}: each round says when: start of your turn (Command phase), end of your turn, end of opponent's turn`, whens.length === 3 && /^command:Start of your turn · Command phase/.test(whens[0]) && /^end:End of your turn/.test(whens[1]) && /^opp:End of opponent's turn/.test(whens[2]), JSON.stringify(whens));
-  check(`${tag}: an end-of-battle row with its own boxes`, (await card.locator('tbody[data-round="end"] input[data-k="endP"]').count()) === 1 && (await card.locator('tbody[data-round="end"] input[data-k="endS"]').count()) === 1);
+  check(`${tag}: only the round on screen (R1) is highlighted`, (await card.locator('tr.cur').count()) === 1 && (await card.locator('tr.cur').getAttribute('data-round')) === '1');
+  const heads = await card.locator('thead th').allTextContents();
+  check(`${tag}: the columns say when: Primary (Command phase, End of your turn), Secondary (End of your turn, End of opp's turn)`, ['Primary', 'Secondary', 'Cmd phase', 'End of turn', "Opp's turn"].every(h => heads.includes(h)), JSON.stringify(heads));
+  check(`${tag}: one row a round (5) and an End row, a box for each moment`, (await card.locator('tbody tr[data-round]').count()) === 6 && (await card.locator('tr[data-round="3"] input[data-input="board-score"]').count()) === 4
+    && (await card.locator('tr[data-round="end"] input[data-k="endP"]').count()) === 1 && (await card.locator('tr[data-round="end"] input[data-k="endS"]').count()) === 1);
+  const boxH = (await card.locator('tr[data-round="3"]').boundingBox()).height;
+  check(`${tag}: a round is one line (compact)`, boxH < 48, String(boxH));
+  const fit = await card.evaluate(c => { const t = c.querySelector(".score-tbl"); return { t: Math.round(t.getBoundingClientRect().right), c: Math.round(c.getBoundingClientRect().right), cw: Math.round(c.clientWidth), cols: [...t.querySelectorAll("tr[data-round=\"3\"] td")].map(d => Math.round(d.getBoundingClientRect().width)), pad: getComputedStyle(c).paddingLeft }; });
+  check(`${tag}: the table fits in the card (Total column not cut off)`, fit.t <= fit.c, JSON.stringify(fit));
   // the objectives held in R1 = the objectives the map shows as A's on Turn 1
   const onMap = () => page.locator('#board-svg #obj-control [data-control="A"]').count();
   check(`${tag}: R1 objectives held = those the map shows as mine`, d.score.rows[0].held === await onMap(), `${d.score.rows[0].held} v ${await onMap()}`);
@@ -92,7 +97,7 @@ async function run(browser, dev, tag) {
   d = await dbg();
   check(`${tag}: a unit moved onto a free objective in Turn 1: R1 holds one more`, d.score.rows[0].held === before + 1 && d.score.rows[0].held === await onMap(), `${before} -> ${d.score.rows[0].held}`);
   // R2 is not planned: it carries Turn 1's positions (and pays its Command-phase VP)
-  check(`${tag}: R2 (not planned) holds what Turn 1 left, marked *; its Command phase counts what the end of R1 left`, d.score.rows[1].held === d.score.rows[0].held && d.score.rows[1].heldC === d.score.rows[0].held && !d.score.rows[1].planned && /\*/.test(await card.locator('tbody[data-round="2"]').textContent()));
+  check(`${tag}: R2 (not planned) holds what Turn 1 left, marked *; its Command phase counts what the end of R1 left`, d.score.rows[1].held === d.score.rows[0].held && d.score.rows[1].heldC === d.score.rows[0].held && !d.score.rows[1].planned && /\*/.test(await card.locator('tr[data-round="2"]').textContent()));
   // what I add, each when it is scored: 3 primary at the end of R1 (a kill), 5 secondary at the end of my R2,
   // 2 secondary at the end of the opponent's R3, 4 secondary at the end of the battle
   const prim0 = d.score.primTotal, sec0 = d.score.secTotal;
@@ -104,6 +109,16 @@ async function run(browser, dev, tag) {
   d = await dbg();
   check(`${tag}: each box counts: +3 primary, 5 + 2 + 4 secondary; Battle Ready +10`, d.score.secTotal === sec0 + 11 && d.score.primTotal === Math.min(45, prim0 + 3) && d.score.total === d.score.primTotal + d.score.secTotal + 10, JSON.stringify({ prim0, sec0, s: d.score }));
   check(`${tag}: in their rounds: R1 end of turn 3, R2 end of turn 5, R3 opponent's turn 2`, d.score.rows[0].e === 3 && d.score.rows[1].sOwn === 5 && d.score.rows[2].sOpp === 2 && d.score.endSec === 4);
+  // a primary box shows the worked-out VP (grey); typing what I would score keeps the difference
+  const c2 = card.locator('input[data-k="c"][data-r="2"]');
+  const auto2 = Number(await c2.getAttribute('placeholder'));
+  check(`${tag}: R2 Command phase box shows the worked-out primary (${auto2}) in grey`, auto2 === d.score.rows[1].autoC && (await c2.inputValue()) === '', JSON.stringify(d.score.rows[1]));
+  await type('c', 2, String(auto2 + 2));
+  d = await dbg();
+  check(`${tag}: typing ${auto2 + 2} there adds 2 (kept as +2) and shows ${auto2 + 2}`, d.score.rows[1].c === 2 && d.score.rows[1].pC === Math.min(15, auto2 + 2) && (await card.locator('input[data-k="c"][data-r="2"]').inputValue()) === String(auto2 + 2), JSON.stringify(d.score.rows[1]));
+  await type('c', 2, '');
+  d = await dbg();
+  check(`${tag}: emptying it goes back to the worked-out VP`, d.score.rows[1].c === 0 && d.score.rows[1].pC === auto2);
   check(`${tag}: the running total adds up`, d.score.rows[4].run + d.score.end + d.score.endSec === d.score.primTotal + d.score.secTotal && Number(await card.getAttribute('data-total')) === d.score.total);
   const total1 = d.score.total;
   await page.tap('#board-score-ready');

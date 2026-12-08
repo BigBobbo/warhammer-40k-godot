@@ -157,12 +157,12 @@ test('notes: the plan\'s note and each unit\'s note are kept with an entry, and 
 });
 
 // ---- practice: the game plan's score sheet
-test('cleanScore: a box per scoring moment (0..15), end of the battle (0..45), Battle Ready; nothing in it -> null', () => {
+test('cleanScore: a box per scoring moment (secondary 0..15, primary -15..15), end of the battle (45), Battle Ready; nothing in it -> null', () => {
   assert.equal(cleanScore(null), null);
   assert.equal(cleanScore({ c: [], e: [], s: [], o: [] }), null);
   const c = cleanScore({ c: [0, 0, 2], e: [0, 3, '4', -2, 99], s: [9, 5], o: [0, 0, 0, 3], endP: 50, endS: 4, ready: true });
   assert.deepEqual(c.c, [0, 0, 2, 0, 0, 0]);
-  assert.deepEqual(c.e, [0, 3, 4, 0, 15, 0]);
+  assert.deepEqual(c.e, [0, 3, 4, -2, 15, 0]);
   assert.deepEqual(c.s, [0, 5, 0, 0, 0, 0]);
   assert.deepEqual(c.o, [0, 0, 0, 3, 0, 0]);
   assert.equal(c.endP, 45);
@@ -171,6 +171,12 @@ test('cleanScore: a box per scoring moment (0..15), end of the battle (0..45), B
   // an older sheet: one primary box a round (p) is read as the end of the turn
   assert.deepEqual(cleanScore({ p: [0, 2] }).e, [0, 2, 0, 0, 0, 0]);
   assert.equal(cleanScore({ ready: false }).ready, false);
+  // primary boxes keep what I change the worked-out VP by: they can take some off
+  const neg = cleanScore({ c: [0, -3, -20], e: [0, -1], endP: -50, s: [0, -2] });
+  assert.deepEqual(neg.c.slice(0, 3), [0, -3, -15]);
+  assert.equal(neg.e[1], -1);
+  assert.equal(neg.endP, -45);
+  assert.equal(neg.s[1], 0);
 });
 
 test('captureEntry keeps the score sheet with the planned turns only', () => {

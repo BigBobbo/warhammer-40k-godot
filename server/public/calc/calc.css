@@ -921,10 +921,18 @@ body:has(#game-dock) .board-dock { bottom: calc(var(--bar-h) + 6px); }
 
 /* Practice score sheet (boardview scoreCardHtml) */
 .score-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-.score-tbl th { font-weight: 600; color: var(--text-secondary); text-align: left; padding: 2px 3px; font-size: 12px; }
-.score-tbl td { padding: 2px 3px; vertical-align: middle; }
+.score-tbl th { font-weight: 600; color: var(--text-secondary); text-align: left; padding: 2px 2px; font-size: 12px; }
+.score-tbl td { padding: 2px 1px; vertical-align: middle; }
 .score-tbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.score-tbl tbody.cur td { background: var(--surface-2); }
-.score-tbl tr.sc-head td { border-top: 1px solid var(--line); padding-top: 6px; font-weight: 600; }
-.score-tbl td.sc-when { font-size: 12px; line-height: 1.25; }
-.score-tbl .sc-in { width: 3.2em; min-height: 32px; padding: 2px 4px; text-align: right; font-size: 14px; }
+.score-tbl tr.cur td { background: var(--surface-2); }
+.score-tbl thead th { vertical-align: bottom; line-height: 1.15; }
+.score-tbl thead tr + tr th { font-weight: 500; font-size: 11px; }
+.score-tbl th.sc-grp { text-align: center; border-bottom: 1px solid var(--line); }
+.score-tbl th.num { text-align: right; }
+.score-tbl tr.sc-end td { border-top: 1px solid var(--line); }
+.score-tbl .sc-in::placeholder { color: var(--text-secondary); opacity: .8; }
+.score-tbl .sc-in.sc-own { font-weight: 700; }
+.score-tbl .sc-in::-webkit-outer-spin-button, .score-tbl .sc-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.score-tbl .sc-in { -moz-appearance: textfield; appearance: textfield; }
+.tri-army .score-card { padding: 8px 6px; }
+.score-tbl .sc-in { width: 2.4em; min-height: 32px; padding: 2px 3px; text-align: right; font-size: 14px; }

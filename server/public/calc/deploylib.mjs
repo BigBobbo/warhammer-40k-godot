@@ -62,9 +62,10 @@ function mineOf(tokens, me) {
 export const SCORE_KEYS = ['c', 'e', 's', 'o'];
 export function cleanScore(sc) {
   if (!sc || typeof sc !== 'object') return null;
-  const num = (v, max = 15) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : 0; };
-  const arr = (a) => Array.from({ length: 6 }, (_, i) => (i ? num(a?.[i]) : 0));
-  const out = { c: arr(sc.c), e: arr(sc.e ?? sc.p), s: arr(sc.s), o: arr(sc.o), endP: num(sc.endP, 45), endS: num(sc.endS, 45), ready: sc.ready !== false };
+  // the primary boxes (c, e, endP) are what I change the worked-out primary by, so they may take some off (-15..15)
+  const num = (v, max = 15, min = 0) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : 0; };
+  const arr = (a, min = 0) => Array.from({ length: 6 }, (_, i) => (i ? num(a?.[i], 15, min) : 0));
+  const out = { c: arr(sc.c, -15), e: arr(sc.e ?? sc.p, -15), s: arr(sc.s), o: arr(sc.o), endP: num(sc.endP, 45, -45), endS: num(sc.endS, 45), ready: sc.ready !== false };
   return SCORE_KEYS.some(k => out[k].some(Boolean)) || out.endP || out.endS || !out.ready ? out : null;
 }
 export function captureEntry({ id, name, note = null, score = null, layout, faction = '', disp = null, zone = 1, me = 'A', units = [], steps = [], withTurns = false, saved = null }) {
