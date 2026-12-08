@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.192.0",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: the Deploy tab is now Plan, with one way into the game",
+      "changes": [
+        "The Deploy tab is renamed Plan: it plans the whole game (deployment and every turn), not just the deployment",
+        "On Plan, \"▶ Start the game\" starts the game from the plan on screen and opens Play",
+        "Once a game is under way, Plan shows \"🔴 Game on: Play\" and the game's table is only on Play (no more switching to it from Plan)"
+      ]
+    },
+    {
       "version": "1.191.0",
       "date": "2026-12-08",
       "summary": "Combat Calc: the practice score sheet shows your primary mission card, with when each part scores",

@@ -699,7 +699,7 @@ export function boardShowLive(on) {
   else if (!on && lv) root.v = Math.min(lv.back ?? 0, root.variants.length - 1);
   else return true;
   b.sel = b.sel2 = null; b.modelsOf = null;
-  console.log(`[board] ${on ? 'Play › Table: the live table' : 'Deploy: the plans'} on screen`);
+  console.log(`[board] ${on ? 'Play › Table: the live table' : 'Plan: the plans'} on screen`);
   persistBoard();
   return true;
 }
@@ -3676,8 +3676,8 @@ function stepsRowHtml() {
         ${p?.live ? '' : `<button class="chip" data-action="board-step-add">＋ Next turn</button>
         <button class="chip" data-action="board-branch" id="board-branch" title="Split the plan after this turn: your decision, or a chance outcome">⑂ Branch here</button>
         ${cutInfo() ? `<button class="chip" data-action="board-plan-cut" id="board-plan-cut" title="Off plan from here: drop every planned turn after this one, so the next turn starts from where your units are now">✂ Drop later turns</button>` : ''}`}
-        ${ctx.state.view === 'table' ? '<button class="chip" data-action="board-live" id="board-live" aria-pressed="true" title="Back to your plans on Deploy">📐 Plans (Deploy)</button>'
-          : '<button class="chip" data-action="board-live" id="board-live" aria-pressed="false" title="The table as it is now, following the round and turn of the game on the tracker: Play › Table">🔴 Live table → Play</button>'}
+        ${ctx.state.view === 'table' ? '' : liveIndex() >= 0 ? '<span class="chip-note tiny" id="board-game-on" title="A game is under way: its table and the tracker are on Play">🔴 Game on: Play</span>'
+          : '<button class="chip" data-action="board-live" id="board-live" title="Start the game from this plan: the table starts where this plan has your units now; the table and the tracker are on Play" aria-label="Start the game from this plan">▶ Start the game</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
         <span class="grow"></span>

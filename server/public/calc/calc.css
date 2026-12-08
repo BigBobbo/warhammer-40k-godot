@@ -943,3 +943,4 @@ body:has(#game-dock) .board-dock { bottom: calc(var(--bar-h) + 6px); }
 details.pc-opp { margin-top: 8px; }
 details.pc-opp > summary { font-size: 13px; }
 .score-tbl .sc-in { width: 2.4em; min-height: 32px; padding: 2px 3px; text-align: right; font-size: 14px; }
+.chip-note { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }

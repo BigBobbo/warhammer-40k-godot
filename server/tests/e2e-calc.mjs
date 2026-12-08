@@ -5335,7 +5335,7 @@ Aggressor Squad (95 points)
         }
         // the live table is untouched; the plan is removed again
         await lp.tap('button[data-action="board-plan-delete"]');
-        await lp.tap('#board-live'); await lp.waitForSelector('#board-live-bar');
+        await lp.tap('#tab-play'); await lp.waitForSelector('#board-live-bar');   // (1.192.0) the game is on Play: no way into it from Plan once it is under way
         check('the live table is as it was', (await lp.evaluate(() => JSON.stringify(window.__calc.board().stepTokens))) === liveTokens && (await lp.locator('[data-action="board-plan-pick"]', { hasText: 'Played out' }).count()) === 0);
         await weighed();
       }
@@ -5458,11 +5458,11 @@ Aggressor Squad (95 points)
     check('an earlier turn of the live table: "how the table stood then", with Go to now', /how the table stood then/.test(await lp.textContent('#board-live-note')) && (await lp.locator('#board-live-now').count()) === 1);
     await lp.tap('#board-live-now');
     check('Go to now: back on the step of the round in progress', (await lp.evaluate(() => window.__calc.board().cur)) === 2);
-    // it is saved; 🔴 again goes back to the plan it came from
+    // it is saved; the Plan tab goes back to the plan it came from (1.192.0: no way back on the live table but the tab)
     await lp.reload(); await lp.waitForSelector('#board-live-bar');
     check('the live table is kept over a reload', (await live()).snaps.length === 2 && (await live()).steps.length === 3);
-    await lp.tap('#board-live');
-    check('🔴 Live table again: back to the plan (no live bar, no card); the plan itself is unchanged', (await lp.locator('#board-live-bar').count()) === 0 && (await lp.locator('#board-next').count()) === 0 && (await lp.locator('#board-my').count()) === 0 && (await lp.evaluate(() => window.__calc.board().plan.name)) === 'Main' && (await lp.evaluate(() => window.__calc.board().plan.steps.length)) === 1);
+    await lp.tap('#tab-board');
+    check('the Plan tab: back to the plan (no live bar, no card); the plan itself is unchanged', (await lp.locator('#board-live-bar').count()) === 0 && (await lp.locator('#board-next').count()) === 0 && (await lp.locator('#board-my').count()) === 0 && (await lp.evaluate(() => window.__calc.board().plan.name)) === 'Main' && (await lp.evaluate(() => window.__calc.board().plan.steps.length)) === 1);
     // a new game on the tracker: the live table that was played on stays as an ordinary plan; 🔴 starts afresh
     await toScore(lp);
     await lp.tap('#play-reset');
@@ -5596,7 +5596,7 @@ Aggressor Squad (95 points)
     await fp.fill('textarea[data-side="A"]', SW_LIST); await fp.tap('button[data-action="parse"][data-side="A"]');
     await fp.fill('textarea[data-side="B"]', ORK_LIST); await fp.tap('button[data-action="parse"][data-side="B"]');
     const flow = () => fp.evaluate(() => ({ view: window.__calc.state.view, step: document.querySelector('#steps .tab.on')?.id ?? null, live: !!window.__calc.board().plan?.live, pane: document.querySelector('#play-panes .on')?.id ?? (document.getElementById('game-bar') ? 'game-bar' : null) }));
-    check('the top bar: Game, Armies, Set-up, Deploy, Forecast, Play, then the Intel and Attack tools', (await fp.locator('#steps .tab').allInnerTexts()).join('|') === 'Game|Armies|Set-up|Deploy|Forecast|Play' && (await fp.locator('#tools .tool-btn').count()) === 2);
+    check('the top bar: Game, Armies, Set-up, Plan, Forecast, Play, then the Intel and Attack tools', (await fp.locator('#steps .tab').allInnerTexts()).join('|') === 'Game|Armies|Set-up|Plan|Forecast|Play' && (await fp.locator('#tools .tool-btn').count()) === 2);
     await fp.tap('#armies-next');
     await fp.waitForSelector('#setup-plan');
     check('Armies → Next: Set-up opens the set-up checklist', (await flow()).step === 'tab-setup');
@@ -5612,15 +5612,16 @@ Aggressor Squad (95 points)
     await fp.tap('#tool-intel'); await fp.waitForSelector('#tool-bar');
     await fp.tap('#tool-close');
     check('🔍 Intel over Forecast: ✕ goes back to the Forecast', (await flow()).step === 'tab-forecast' && (await fp.locator('#mission-forecast').count()) === 1);
-    // Deploy: the plans; 🔴 Live table opens Play › Table
+    // Plan (the tab was Deploy before 1.192.0): the plans; ▶ Start the game from this plan opens Play › Table
     await fp.tap('button[data-action="view"][data-value="board"]');
     await fp.waitForSelector('#board-svg');
     for (const X of ['A', 'B']) for (let i = 0; i < 3; i++) await fp.locator(`button[data-action="board-place"][data-side="${X}"]`).first().tap();
-    check('Deploy shows a plan, with 🔴 Live table → Play', !(await flow()).live && /Live table → Play/.test(await fp.textContent('#board-live')));
+    check('Plan shows a plan, with ▶ Start the game from this plan', !(await flow()).live && /Start the game/.test(await fp.textContent('#board-live')) && (await fp.getAttribute('#board-live', 'aria-label')) === 'Start the game from this plan');
+    await fp.screenshot({ path: join(SHOTS, 'calc_160b_plan_start_game.png') });
     await fp.tap('#board-live');
     await fp.waitForSelector('#board-live-bar');
     let f = await flow();
-    check('🔴 Live table → Play: the live table on Play › Table, with the game bar along the bottom', f.view === 'table' && f.step === 'tab-play' && f.live && f.pane === 'game-bar', JSON.stringify(f));
+    check('▶ Start the game: the live table on Play › Table, with the game bar along the bottom; no way back to the plans there but the Plan tab', f.view === 'table' && f.step === 'tab-play' && f.live && f.pane === 'game-bar' && (await fp.locator('#board-live').count()) === 0, JSON.stringify(f));
     // (1.173.0) the map keeps one size: on screen whole, above the game bar; opening the bar does not move it
     await fp.evaluate(() => window.scrollTo(0, 0));
     const mapBox = () => fp.evaluate(() => { const r = document.getElementById('board-svg').getBoundingClientRect(); return [Math.round(r.top + scrollY), Math.round(r.width), Math.round(r.height)].join(); });
@@ -5642,10 +5643,12 @@ Aggressor Squad (95 points)
     await fp.waitForSelector('#game-bar-turn-done');
     await fp.tap('#game-bar-turn-done');
     check('Turn done in the game bar: B\'s turn, on the tracker and the live table, and the table stays on screen', (await fp.getAttribute('#board-live-bar', 'data-turn')) === 'B' && (await fp.evaluate(() => window.__calc.mission().game.next)) === 'B' && (await flow()).view === 'table');
-    // Deploy again: the plans, and the live table is not among them; Play opens the pane it was left on
+    // Plan again: the plans, and the live table is not among them; Play opens the pane it was left on
     await fp.tap('button[data-action="view"][data-value="board"]');
     f = await flow();
-    check('Deploy: the plan again (no live bar), the live table is not a plan chip there', f.view === 'board' && !f.live && (await fp.locator('#board-live-bar').count()) === 0 && (await fp.locator('[data-action="board-plan-pick"]', { hasText: 'Live table' }).count()) === 0, JSON.stringify(f));
+    check('Plan: the plan again (no live bar), the live table is not a plan chip there', f.view === 'board' && !f.live && (await fp.locator('#board-live-bar').count()) === 0 && (await fp.locator('[data-action="board-plan-pick"]', { hasText: 'Live table' }).count()) === 0, JSON.stringify(f));
+    check('Plan, with a game under way: no second way into it, it says the game is on Play', (await fp.locator('#board-live').count()) === 0 && /Game on: Play/.test(await fp.textContent('#board-game-on')));
+    await fp.screenshot({ path: join(SHOTS, 'calc_163_plan_game_on.png') });
     await fp.tap('button[data-action="view"][data-value="play"]');
     await fp.waitForSelector('#board-live-bar');
     check('Play opens the pane it was left on (Table)', (await flow()).view === 'table');

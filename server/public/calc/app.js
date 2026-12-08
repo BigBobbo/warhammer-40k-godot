@@ -789,7 +789,7 @@ const tableMode = () => !!state.mission?.table;
 
 // The top bar: the steps of a game, left to right. Intel and Attack are tools that open over any step (✕ goes back).
 // Set-up, Forecast and Play are views of the Mission module (state.view 'mission' + its tab); Deploy is the Board.
-const STEPS = [['game', 'Game'], ['armies', 'Armies'], ['setup', 'Set-up'], ['board', 'Deploy'], ['forecast', 'Forecast'], ['play', 'Play']];
+const STEPS = [['game', 'Game'], ['armies', 'Armies'], ['setup', 'Set-up'], ['board', 'Plan'], ['forecast', 'Forecast'], ['play', 'Play']];
 const STEP_LABEL = Object.fromEntries(STEPS);
 const TOOLS = { intel: ['🔍', 'Intel', 'datasheets, abilities and stratagems'], attack: ['🎯', 'Attack', 'shooting and fight odds'] };
 const isTool = (v = state.view) => Object.hasOwn(TOOLS, v);
@@ -976,7 +976,7 @@ function intelView() {
   const started = rs ? `<div class="okbox" id="round-started" style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px"><div class="grow small">
       <b>Round ${rs.round} started</b> against <b>${esc(rs.opp)}</b> (army B) on <b>Layout ${esc(rs.layout)}</b>${rs.deployment && rs.deployment !== '?' ? ` · ${esc(rs.deployment)}` : ''}.
       ${rs.mine ? `You play <b>${esc(rs.mine)}</b>, they play <b>${esc(rs.theirs ?? '?')}</b>. ` : ''}The Board is set to this layout and the Play tracker starts a new game.
-      <div class="row" style="gap:6px;margin-top:6px"><button class="btn" data-action="view" data-value="board">Deploy →</button><button class="btn" data-action="view" data-value="play">Play →</button></div></div>
+      <div class="row" style="gap:6px;margin-top:6px"><button class="btn" data-action="view" data-value="board">Plan →</button><button class="btn" data-action="view" data-value="play">Play →</button></div></div>
       <button class="icon-btn" data-action="round-started-ok" aria-label="Dismiss">✕</button></div>` : '';
   return `${started}<section class="section" id="intel-mode">${seg('intel-mode', state.intelMode, [['units', 'Datasheets'], ['phase', 'By phase']])}</section>
     ${tableMode() ? '<p class="hint" id="intel-table-note">Table mode: datasheets, abilities and stratagems only.</p>' : state.armies.A && state.armies.B && !phaseMode ? `<section class="section"><div id="brief-host">${briefHtml()}</div><button class="btn ghost block" style="margin-top:6px" data-action="open-print" id="open-print">🖨 Game-day sheet (print / PDF)</button></section>` : ''}
@@ -1074,7 +1074,7 @@ function gameView() {
   const linked = ready && sameLists(linkedGame()) ? linkedGame() : null;
   const name = state.gameName ?? linked?.name ?? (ready ? defaultName({ armies: { A: a.faction, B: b.faction }, event: eventRoundInfo() }) : '');
   const practice = practiceSide();
-  const next = practice ? ['board', 'Carry on practising: Deploy →'] : ready ? (missionInProgress() ? ['play', 'Carry on: Play →'] : ['setup', 'Next: Set-up →']) : ['armies', 'Next: load the armies →'];
+  const next = practice ? ['board', 'Carry on practising: Plan →'] : ready ? (missionInProgress() ? ['play', 'Carry on: Play →'] : ['setup', 'Next: Set-up →']) : ['armies', 'Next: load the armies →'];
   const current = a || b ? `<section class="section" id="game-current"><h2>Current game</h2><div class="card">
       <div class="row" style="align-items:baseline;gap:8px"><div class="title grow ellipsis">${a ? esc(a.faction) : '<span class="muted">Army A: –</span>'} <span class="muted">v</span> ${b ? esc(b.faction) : '<span class="muted">Army B: –</span>'}</div></div>
       <div class="tiny muted" id="game-current-status">${esc(gameStatusText())}</div>
@@ -1122,8 +1122,8 @@ function armiesView() {
     // practice deployment: this side is the empty stand-in opponent
     if (army?.practice) return `<section class="section"><h2>Army ${side}</h2><div class="card" id="practice-card-${side}">
       <div class="title">🎯 No opponent: practice deployment</div>
-      <p class="small muted" style="margin:6px 0 8px">Practise deploying ${mine ? `<b>${esc(mine.faction)}</b>` : 'your army'} on any layout and mission, whoever you will face: pick the opponent's Force Disposition and the layout on Deploy. Save a deployment there by name, then load it in a real game on that layout (and the other way round).</p>
-      <div class="row" style="gap:6px"><button class="btn primary grow" data-action="view" data-value="board" id="practice-go-${side}">Deploy →</button>
+      <p class="small muted" style="margin:6px 0 8px">Practise deploying ${mine ? `<b>${esc(mine.faction)}</b>` : 'your army'} on any layout and mission, whoever you will face: pick the opponent's Force Disposition and the layout on Plan. Save a deployment there by name, then load it in a real game on that layout (and the other way round).</p>
+      <div class="row" style="gap:6px"><button class="btn primary grow" data-action="view" data-value="board" id="practice-go-${side}">Plan →</button>
         <button class="btn ghost" data-action="clear" data-side="${side}" id="practice-end-${side}">End practice</button></div>
       <div class="tiny muted" style="margin-top:6px">Facing someone now? End practice and load their list here: your saved deployments are offered on the Board.</div>
     </div></section>`;
@@ -1152,7 +1152,7 @@ function armiesView() {
   const ready = state.armies.A && state.armies.B;
   const one = !ready && (state.armies.A || state.armies.B);
   return `<div class="lay2"><div class="col">${panel('A')}</div><div class="col">${panel('B')}</div></div>
-    ${practiceSide() ? `<button class="btn primary block" data-action="view" data-value="board" id="armies-next">Practise: Deploy →</button>`
+    ${practiceSide() ? `<button class="btn primary block" data-action="view" data-value="board" id="armies-next">Practise: Plan →</button>`
     : `<button class="btn primary block" data-action="view" data-value="setup" id="armies-next" ${ready ? '' : 'disabled'}>${ready ? 'Next: Set-up →' : one ? 'Load the opponent’s list to start a game (or practise with no opponent)' : 'Load both armies to start'}</button>`}
     ${eventCard()}
     <p class="hint" id="armies-games-hint">Saved games and backups are on <button class="linkbtn" data-action="view" data-value="game" id="armies-to-game">Game</button>.</p>
@@ -2941,8 +2941,11 @@ app.addEventListener('click', (ev) => {
     return changed({ calc: false });
   }
   if (a === 'board-live') {
-    // the live table is Play's: from Deploy it opens Play › Table; from there it goes back to the plans on Deploy
-    goStep(state.view === 'table' ? 'board' : 'table');
+    // the live table is Play's: on Plan, "Start the game from this plan" makes it from the plan on screen and opens Play
+    // (the only way to it from Plan; Play › Table has no way back here but the Plan tab)
+    if (state.view !== 'board') return;
+    console.log('[calc] start the game from the plan on screen: Play › Table');
+    goStep('table');
     state.sheet = null;
     window.scrollTo(0, 0);
     return changed();
@@ -2956,7 +2959,7 @@ app.addEventListener('click', (ev) => {
   if (a.startsWith('board-')) {
     if (boardAction(a, el) === 'render') {
       // an action that put a plan on screen from Play › Table goes on Deploy; one that put the live table on screen goes on Play
-      if (state.view === 'table' && !boardIsLive()) { state.view = 'board'; console.log('[calc] a plan is on screen: Deploy'); }
+      if (state.view === 'table' && !boardIsLive()) { state.view = 'board'; console.log('[calc] a plan is on screen: Plan'); }
       else if (state.view === 'board' && boardIsLive()) { state.view = 'table'; state.playPane = 'table'; console.log('[calc] the live table is on screen: Play › Table'); }
       changed();
     }

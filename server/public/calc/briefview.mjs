@@ -92,7 +92,7 @@ export function briefHtml() {
       <button class="fc-mini" style="margin-top:8px" data-action="view" data-value="forecast" id="brief-forecast">${r
         ? `<span><b>${pct(pWin)}</b> you win</span><span><b>${Math.round(r[me].mean)}</b> – <b>${Math.round(r[opp].mean)}</b> VP</span><span class="muted">forecast →</span>`
         : `<span class="muted">${d.busy ? 'Working out the forecast…' : 'Forecast →'}</span>`}</button>
-      <div class="row" style="gap:6px;margin-top:8px"><button class="btn grow" data-action="view" data-value="board">Deploy →</button><button class="btn grow" data-action="brief-grid">📊 Every unit vs every unit</button></div>
+      <div class="row" style="gap:6px;margin-top:8px"><button class="btn grow" data-action="view" data-value="board">Plan →</button><button class="btn grow" data-action="brief-grid">📊 Every unit vs every unit</button></div>
     </div>
     <div class="lay2 brief"><div class="col">
       <section class="section">${fold('threats', 'Their biggest threats', `${d.pairs ? threats : '<p class="muted small">Working out unit-vs-unit odds…</p>'}
