@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+    "version": "1.190.0",
+    "date": "2026-12-08",
+    "summary": "Combat Calc: the practice score sheet says when each part is scored, with its own box for each",
+    "changes": [
+      "Each battle round now has three rows in scoring order: Start of your turn (Command phase), End of your turn, End of opponent's turn",
+      "Separate boxes for primary and secondary VP at each of those moments, plus an End of the battle row",
+      "Objectives held and the mission's auto-scored primary are shown at the moment they score",
+      "\"When is each part scored?\" explains the timing and the 15-a-round / 45 caps"
+    ]
+  },
+  {
       "version": "1.189.1",
       "date": "2026-12-08",
       "summary": "Combat Calc: an Advance's line shows its Move plus the Advance it needs",
