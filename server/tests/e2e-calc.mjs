@@ -1679,7 +1679,8 @@ try {
     check('card swap: 1CP, once per battle; − spends a CP', st.cp.join() === '3,3' && await tp2.isDisabled('#swap-A') && /Card swap used \(round 2\)/.test(await tp2.textContent('#swap-A')), JSON.stringify(st));
     // score sheet: per battle round, sums to the totals
     await tp2.locator('details[data-details="mission-sheet"] summary').tap();
-    const rows = await tp2.$$eval('#play-sheet tbody tr', trs => trs.map(r => [...r.children].map(c => c.textContent.trim())));
+    // (1.194.0: on the live table a Plan column follows; the tracker's own columns are the first five)
+    const rows = await tp2.$$eval('#play-sheet tbody tr', trs => trs.map(r => [...r.children].slice(0, 5).map(c => c.textContent.trim())));
     check('score sheet: round 1 = A 5 secondary, B 5 primary; round 2 = A 12 primary; totals', rows[0].join() === '1,–,5,5,–' && rows[1].join() === '2,12,–,–,–' && rows[5].join() === 'Total,12,5,5,–' && /A 27 – B 15/.test(await tp2.textContent('#play-sheet summary')), JSON.stringify(rows));
     check('the score sheet is drawn in its own card (not over the page)', await tp2.evaluate(() => { const t = document.querySelector('#play-sheet table').getBoundingClientRect(), c = document.querySelector('#play-sheet').getBoundingClientRect(); return t.top >= c.top && t.bottom <= c.bottom + 1 && getComputedStyle(document.querySelector('#play-sheet table')).position === 'static'; }));
     await intoView(tp2.locator('#play-sheet'));
@@ -1734,7 +1735,7 @@ try {
     // table mode: the tracker only
     await tp2.selectOption('select[data-input="mission-draw"][data-side="B"]', 'secure-no-mans-land');
     await idle();
-    check('before table mode: the card in hand has advice and the forecast is shown', (await tp2.locator('#hand-B [data-advice]').count()) === 1 && (await tp2.locator('#mission-forecast').count()) === 1);
+    check('before table mode: the card in hand has advice and the forecast is shown', (await tp2.locator('#hand-B [data-advice]').count()) === 1 && (await tp2.locator('#fc-mini-win').count()) === 1);
     await tp2.tap('button[data-action="mission-table"]');
     const tm = await tp2.evaluate(() => ({ flag: !!document.querySelector('#table-flag'), score: document.querySelector('#score-mini')?.textContent.replace(/\s+/g, ' ').trim(), forecast: !!document.querySelector('#mission-forecast'), win: !!document.querySelector('#fc-mini-win'),
       advice: document.querySelectorAll('[data-advice]').length, attackOff: document.querySelector('button[data-action="view"][data-value="attack"]').dataset.locked === '1', boardOff: document.querySelector('button[data-action="view"][data-value="board"]').dataset.locked === '1', tabs: document.querySelectorAll('button[data-action="mission-tab"]').length, hand: document.querySelectorAll('#hand-B .hand-row').length }));
@@ -2861,7 +2862,10 @@ Aggressor Squad (95 points)
     await zp.tap('button[data-action="mission-score-step"][data-side="A"][data-k="primary"][data-delta="5"]');
     await zp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy && m.game.A.primary === 5 && m.result.trials === 1000; }, null, { timeout: 120000 });
     const lite = await mission();
-    check('a tap on Play runs the light forecast (1,000 games, no what-ifs worked out)', lite.trials === 1000 && lite.levers === full.levers && /1,000 simulated games/.test(await ztxt('#mission-forecast')), JSON.stringify(lite));
+    // (1.194.0) the forecast from here is the Coach card's 📈 From here tab on the table
+    await toTable(zp); await coachTab(zp, 'here');
+    check('a tap on Play runs the light forecast (1,000 games, no what-ifs worked out)', lite.trials === 1000 && lite.levers === full.levers && /1,000 simulated games/.test(await ztxt('#board-coach #mission-forecast')), JSON.stringify(lite));
+    await coachTab(zp, 'mine'); await toScore(zp);
     // the controls on Play: nothing under 36 px
     const small = await zp.evaluate(() => [...document.querySelectorAll('#tracker-sheet button, #tracker-sheet input, #tracker-sheet select, #tracker-sheet summary, #game-bar button')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && Math.min(r.width, r.height) < 35.5; }).map(e => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`));
     check('Play: every control is at least 36 px wide and high', small.length === 0, small.slice(0, 8).join(' | '));
@@ -5072,7 +5076,7 @@ Aggressor Squad (95 points)
     {
       const my0 = (await next()).my;
       const order0 = await lp.$$eval('#board-next-host > .card', els => els.map(e => e.id));
-      check('Their turn on the tracker: "Their turn now" comes first, "Your next turn" below it', order0.filter(x => x === 'board-next' || x === 'board-my').join() === 'board-next,board-my' && order0.at(-1) === 'board-log' && /Your next turn/.test(await lp.textContent('#board-my-title')));
+      check('Their turn on the tracker: "Their turn now" comes first, "Your next turn" below it', order0.filter(x => x === 'board-next' || x === 'board-my').join() === 'board-next,board-my' && (await lp.locator('#board-update-host #board-log').count()) === 1 && /Your next turn/.test(await lp.textContent('#board-my-title')));
       const ghU = my0.units.find(u => u.key === gh), ghK = my0.kills.find(k => k.key === ghU.attack?.key);
       check('Your turn: the Grey Hunters on the centre hold it, they have a target (an Ork unit, with the odds it is destroyed), and the row flags that they are likely destroyed',
         ghU.job.kind === 'hold' && ghU.job.label === 'Centre' && [boyz, gitz, mega].includes(ghU.attack?.key) && ghU.attack.p > 0.3 && ghU.risk > 0.5 && ghK && ghK.by.some(b => b.key === gh) && Math.abs(ghK.p - ghU.attack.p) < 1e-9

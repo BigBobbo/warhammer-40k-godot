@@ -2011,6 +2011,13 @@ function coachLossMini(tk) {
     : ''}</span>`;
 }
 const COACH_TABS = [['mine', '🧭 Plan', 'The coach\'s plan for your turn, a phase at a time'], ['odds', '🔮 Odds', 'Their next turn and yours: what each side can destroy'], ['here', '📈 From here', 'The forecast from the tracker as it stands']];
+const COACH_TAB_KEY = 'w40k_calc_coach_tab';
+/** The Coach card's open tab (kept on this device, like the move trails). */
+function coachTabNow() {
+  const b = boardState();
+  if (b.coachTab == null) { try { b.coachTab = localStorage.getItem(COACH_TAB_KEY) || 'mine'; } catch { b.coachTab = 'mine'; } }
+  return COACH_TABS.some(t => t[0] === b.coachTab) ? b.coachTab : 'mine';
+}
 function coachHtml() {
   const lv = livePlan();
   if (!lv) return '';
@@ -2025,7 +2032,7 @@ function coachHtml() {
   const when = g.over ? 'the game is over' : myTurn ? `your turn · round ${g.round}` : `your next turn · round ${Math.min(5, d?.myRound ?? g.round)}`;
   const allOn = b.hint?.kind === 'coach-all';
   // (1.194.0) one card on Play: the coach's plan, both turns' odds (their next turn and yours) and the forecast from here
-  const tab = COACH_TABS.some(t => t[0] === b.coachTab) ? b.coachTab : 'mine';
+  const tab = coachTabNow();
   const tabs = `<div class="seg compact coach-tabs" id="board-coach-tabs" role="tablist" aria-label="Coach">${COACH_TABS.map(([k, lab, tip]) => `<button role="tab" data-action="board-coach-tab" data-value="${k}" id="board-coach-tab-${k}" class="${tab === k ? 'on' : ''}" aria-selected="${tab === k}" title="${esc(tip)}">${esc(lab)}</button>`).join('')}</div>`;
   const head = (extra = '') => `<div class="row coach-head"><div class="title grow" id="board-coach-title">🧭 Coach <span class="coach-when" style="color:${ink(me)}">${esc(when)}</span></div>${tab === 'mine' ? extra : ''}
       <button class="icon-btn" data-action="board-coach-toggle" aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} the coach">${open ? '▴' : '▾'}</button></div>${open ? tabs : ''}`;
@@ -5613,7 +5620,7 @@ export function boardAction(action, el) {
     // ---- the coach's card
     case 'board-coach-toggle': b.coachOpen = b.coachOpen === false; refreshBoard(); return null;
     case 'board-vs-plan': b.vsPlan = !b.vsPlan; console.log(`[board] vs plan: ${b.vsPlan ? 'the plan\'s positions drawn on the live table' : 'off'}`); refreshBoard(); return null;
-    case 'board-coach-tab': b.coachTab = el.dataset.value; b.coachOpen = true; console.log(`[board] coach: the ${b.coachTab} tab`); refreshBoard(); return null;
+    case 'board-coach-tab': b.coachTab = el.dataset.value; b.coachOpen = true; try { localStorage.setItem(COACH_TAB_KEY, b.coachTab); } catch { /* best effort */ } console.log(`[board] coach: the ${b.coachTab} tab`); refreshBoard(); return null;
     case 'board-coach-more': b.coachAll = !b.coachAll; coachRedraw(); return null;
     case 'board-coach-all': b.hint = b.hint?.kind === 'coach-all' ? null : { kind: 'coach-all', tk: '' }; console.log(`[board] coach: the whole plan ${b.hint ? 'on the map' : 'off the map'}`); refreshBoard(); if (b.hint) mapIntoView(); return null;
     case 'board-coach-pick': {
