@@ -2,6 +2,48 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.194.0",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: one Coach card on Play, and your plan beside the game",
+      "changes": [
+        "The Coach card on Play has three tabs: 🧭 Plan (the coach's plan for your turn), 🔮 Odds (their next turn and yours) and 📈 From here (the forecast from the tracker)",
+        "Under the map: only what changed this turn and the prediction record",
+        "📐 vs plan on the live table draws where your plan has your units at the end of this round as dashed bases, and says which units are away from it",
+        "The tracker's score sheet has a Plan column: the VP your plan scores each round, beside the VP scored"
+      ]
+    },
+    {
+      "version": "1.193.0",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: Play is one screen — the table, with the tracker over it",
+      "changes": [
+        "Play opens on the game's table (your army, the map, your opponent's army) with the game bar along the bottom",
+        "📋 Tracker in the game bar opens the full tracker (round, scores, cards in hand, clock, stratagems) in a sheet over the lower part of the map; ✕ Map closes it",
+        "The Score / Table switch is gone; Table mode still shows the tracker alone",
+        "Forecast compares your plans only (not the game's table)"
+      ]
+    },
+    {
+      "version": "1.192.0",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: the Deploy tab is now Plan, with one way into the game",
+      "changes": [
+        "The Deploy tab is renamed Plan: it plans the whole game (deployment and every turn), not just the deployment",
+        "On Plan, \"▶ Start the game\" starts the game from the plan on screen and opens Play",
+        "Once a game is under way, Plan shows \"🔴 Game on: Play\" and the game's table is only on Play (no more switching to it from Plan)"
+      ]
+    },
+    {
+      "version": "1.191.0",
+      "date": "2026-12-08",
+      "summary": "Combat Calc: the practice score sheet shows your primary mission card, with when each part scores",
+      "changes": [
+        "Under the score sheet: your primary card, each part under when it scores (End of your Command phase, End of your turn, End of the battle) and in which battle rounds",
+        "Your opponent's primary card in a drop-down, closed to start with",
+        "Replaces the old \"When is each part scored?\" text"
+      ]
+    },
+    {
     "version": "1.190.0",
     "date": "2026-12-08",
     "summary": "Combat Calc: the practice score sheet says when each part is scored, with its own box for each",

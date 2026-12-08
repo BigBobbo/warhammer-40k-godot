@@ -20,14 +20,14 @@ import { chooseWeapons, families, decisions, adjustCount, overSidearms } from '.
 import { CALC_VERSION } from './version.mjs';
 import { DEFAULT_ATTACKER_LIST } from './default-list.mjs';
 import { makeBackup, describeBackup, applyBackup, undoRestore, backupFileName, normalizeCode, CODE_RE, UNDO_KEY, LAST_KEY } from './backup.mjs';
-import { initBoard, boardView, boardAction, boardChange, boardNoteInput, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
+import { initBoard, boardView, boardAction, boardChange, boardNoteInput, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardHasPlan, boardPlannedVp, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
 import { armyTricks, PRACTICE_TEXT, isPracticeText, practiceArmy } from './adapter.mjs';
 import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
 import { roundLabel } from './eventview.mjs';
-import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
+import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, trackerSheetHtml, heroHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
 import { initBrief, briefHtml } from './briefview.mjs';
@@ -789,7 +789,7 @@ const tableMode = () => !!state.mission?.table;
 
 // The top bar: the steps of a game, left to right. Intel and Attack are tools that open over any step (✕ goes back).
 // Set-up, Forecast and Play are views of the Mission module (state.view 'mission' + its tab); Deploy is the Board.
-const STEPS = [['game', 'Game'], ['armies', 'Armies'], ['setup', 'Set-up'], ['board', 'Deploy'], ['forecast', 'Forecast'], ['play', 'Play']];
+const STEPS = [['game', 'Game'], ['armies', 'Armies'], ['setup', 'Set-up'], ['board', 'Plan'], ['forecast', 'Forecast'], ['play', 'Play']];
 const STEP_LABEL = Object.fromEntries(STEPS);
 const TOOLS = { intel: ['🔍', 'Intel', 'datasheets, abilities and stratagems'], attack: ['🎯', 'Attack', 'shooting and fight odds'] };
 const isTool = (v = state.view) => Object.hasOwn(TOOLS, v);
@@ -800,29 +800,22 @@ function stepOf(view = state.view) {
   if (view === 'table') return 'play';
   return STEP_LABEL[view] ? view : 'armies';
 }
+/** Play is one screen (1.193.0): the live table, with the game bar and the tracker sheet - in table mode, or with no
+ * layout yet, the tracker alone (the Mission module's Play tab). */
+const playOnTable = () => !tableMode() && !!state.armies.A && !!state.armies.B && boardHasPlan();
 /** Go to a step (or a tool / an internal view name). */
 function goStep(v) {
-  // Play opens the pane it was left on: the score (tracker) or the table (the Board's live table)
-  if (v === 'play' && state.playPane === 'table' && !tableMode()) v = 'table';
+  if (v === 'play' && playOnTable()) v = 'table';
   if (v === 'setup' || v === 'forecast' || v === 'play') { state.view = 'mission'; missionSetTab(v === 'setup' ? 'plan' : v); }
   else state.view = v;
-  if (v === 'table') { state.playPane = 'table'; missionSetTab('play'); }
-  else if (v === 'play') state.playPane = 'score';
-}
-/** Play's two panes: the score (the tracker) and the table (the live table on the map). Not in table mode (tracker only). */
-function playPanesHtml() {
-  if (tableMode()) return '';
-  const on = state.view === 'table' ? 'table' : 'score';
-  return `<div class="seg play-panes" id="play-panes">
-    <button class="${on === 'score' ? 'on' : ''}" data-action="play-pane" data-value="score" id="play-pane-score">📋 Score</button>
-    <button class="${on === 'table' ? 'on' : ''}" data-action="play-pane" data-value="table" id="play-pane-table">🗺 Table</button></div>`;
+  if (v === 'table') missionSetTab('play');
 }
 // which steps are closed in table mode (the tracker only), and what the Play view says about it
 const TABLE_CLOSED = ['setup', 'board', 'forecast', 'attack', 'table'];
 
 /** Play › Table: the live table, with the game bar along the bottom of the screen. */
 function tableHtml() {
-  return `${boardView()}<div class="game-dock" id="game-dock">${gameBarHtml({ live: boardLiveStatus() })}</div>`;
+  return `${boardView()}${trackerSheetHtml()}<div class="game-dock" id="game-dock">${gameBarHtml({ live: boardLiveStatus() })}</div>`;
 }
 let lastRenderView = null;
 function render() {
@@ -830,6 +823,9 @@ function render() {
   const ready = a && b;
   const table = tableMode() && ready;
   if (table && (state.view === 'attack' || state.view === 'board' || state.view === 'table')) state.view = 'mission';
+  // Play is the live table (the tracker in its sheet): the Mission module's Play tab is only the tracker alone
+  if (state.view === 'mission' && state.mission?.tab === 'play' && playOnTable()) state.view = 'table';
+  else if (state.view === 'table' && !playOnTable()) { state.view = 'mission'; missionSetTab('play'); }
   // Deploy shows the plans, Play › Table the live table (the same board)
   if (ready && (state.view === 'board' || state.view === 'table')) boardShowLive(state.view === 'table');
   if (!isTool()) state.lastStep = state.view;
@@ -976,7 +972,7 @@ function intelView() {
   const started = rs ? `<div class="okbox" id="round-started" style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px"><div class="grow small">
       <b>Round ${rs.round} started</b> against <b>${esc(rs.opp)}</b> (army B) on <b>Layout ${esc(rs.layout)}</b>${rs.deployment && rs.deployment !== '?' ? ` · ${esc(rs.deployment)}` : ''}.
       ${rs.mine ? `You play <b>${esc(rs.mine)}</b>, they play <b>${esc(rs.theirs ?? '?')}</b>. ` : ''}The Board is set to this layout and the Play tracker starts a new game.
-      <div class="row" style="gap:6px;margin-top:6px"><button class="btn" data-action="view" data-value="board">Deploy →</button><button class="btn" data-action="view" data-value="play">Play →</button></div></div>
+      <div class="row" style="gap:6px;margin-top:6px"><button class="btn" data-action="view" data-value="board">Plan →</button><button class="btn" data-action="view" data-value="play">Play →</button></div></div>
       <button class="icon-btn" data-action="round-started-ok" aria-label="Dismiss">✕</button></div>` : '';
   return `${started}<section class="section" id="intel-mode">${seg('intel-mode', state.intelMode, [['units', 'Datasheets'], ['phase', 'By phase']])}</section>
     ${tableMode() ? '<p class="hint" id="intel-table-note">Table mode: datasheets, abilities and stratagems only.</p>' : state.armies.A && state.armies.B && !phaseMode ? `<section class="section"><div id="brief-host">${briefHtml()}</div><button class="btn ghost block" style="margin-top:6px" data-action="open-print" id="open-print">🖨 Game-day sheet (print / PDF)</button></section>` : ''}
@@ -1074,7 +1070,7 @@ function gameView() {
   const linked = ready && sameLists(linkedGame()) ? linkedGame() : null;
   const name = state.gameName ?? linked?.name ?? (ready ? defaultName({ armies: { A: a.faction, B: b.faction }, event: eventRoundInfo() }) : '');
   const practice = practiceSide();
-  const next = practice ? ['board', 'Carry on practising: Deploy →'] : ready ? (missionInProgress() ? ['play', 'Carry on: Play →'] : ['setup', 'Next: Set-up →']) : ['armies', 'Next: load the armies →'];
+  const next = practice ? ['board', 'Carry on practising: Plan →'] : ready ? (missionInProgress() ? ['play', 'Carry on: Play →'] : ['setup', 'Next: Set-up →']) : ['armies', 'Next: load the armies →'];
   const current = a || b ? `<section class="section" id="game-current"><h2>Current game</h2><div class="card">
       <div class="row" style="align-items:baseline;gap:8px"><div class="title grow ellipsis">${a ? esc(a.faction) : '<span class="muted">Army A: –</span>'} <span class="muted">v</span> ${b ? esc(b.faction) : '<span class="muted">Army B: –</span>'}</div></div>
       <div class="tiny muted" id="game-current-status">${esc(gameStatusText())}</div>
@@ -1122,8 +1118,8 @@ function armiesView() {
     // practice deployment: this side is the empty stand-in opponent
     if (army?.practice) return `<section class="section"><h2>Army ${side}</h2><div class="card" id="practice-card-${side}">
       <div class="title">🎯 No opponent: practice deployment</div>
-      <p class="small muted" style="margin:6px 0 8px">Practise deploying ${mine ? `<b>${esc(mine.faction)}</b>` : 'your army'} on any layout and mission, whoever you will face: pick the opponent's Force Disposition and the layout on Deploy. Save a deployment there by name, then load it in a real game on that layout (and the other way round).</p>
-      <div class="row" style="gap:6px"><button class="btn primary grow" data-action="view" data-value="board" id="practice-go-${side}">Deploy →</button>
+      <p class="small muted" style="margin:6px 0 8px">Practise deploying ${mine ? `<b>${esc(mine.faction)}</b>` : 'your army'} on any layout and mission, whoever you will face: pick the opponent's Force Disposition and the layout on Plan. Save a deployment there by name, then load it in a real game on that layout (and the other way round).</p>
+      <div class="row" style="gap:6px"><button class="btn primary grow" data-action="view" data-value="board" id="practice-go-${side}">Plan →</button>
         <button class="btn ghost" data-action="clear" data-side="${side}" id="practice-end-${side}">End practice</button></div>
       <div class="tiny muted" style="margin-top:6px">Facing someone now? End practice and load their list here: your saved deployments are offered on the Board.</div>
     </div></section>`;
@@ -1152,7 +1148,7 @@ function armiesView() {
   const ready = state.armies.A && state.armies.B;
   const one = !ready && (state.armies.A || state.armies.B);
   return `<div class="lay2"><div class="col">${panel('A')}</div><div class="col">${panel('B')}</div></div>
-    ${practiceSide() ? `<button class="btn primary block" data-action="view" data-value="board" id="armies-next">Practise: Deploy →</button>`
+    ${practiceSide() ? `<button class="btn primary block" data-action="view" data-value="board" id="armies-next">Practise: Plan →</button>`
     : `<button class="btn primary block" data-action="view" data-value="setup" id="armies-next" ${ready ? '' : 'disabled'}>${ready ? 'Next: Set-up →' : one ? 'Load the opponent’s list to start a game (or practise with no opponent)' : 'Load both armies to start'}</button>`}
     ${eventCard()}
     <p class="hint" id="armies-games-hint">Saved games and backups are on <button class="linkbtn" data-action="view" data-value="game" id="armies-to-game">Game</button>.</p>
@@ -2941,23 +2937,20 @@ app.addEventListener('click', (ev) => {
     return changed({ calc: false });
   }
   if (a === 'board-live') {
-    // the live table is Play's: from Deploy it opens Play › Table; from there it goes back to the plans on Deploy
-    goStep(state.view === 'table' ? 'board' : 'table');
+    // the live table is Play's: on Plan, "Start the game from this plan" makes it from the plan on screen and opens Play
+    // (the only way to it from Plan; Play › Table has no way back here but the Plan tab)
+    if (state.view !== 'board') return;
+    console.log('[calc] start the game from the plan on screen: Play › Table');
+    goStep('table');
     state.sheet = null;
     window.scrollTo(0, 0);
-    return changed();
-  }
-  if (a === 'play-pane') {
-    state.playPane = el.dataset.value === 'table' ? 'table' : 'score';
-    goStep(state.playPane === 'table' ? 'table' : 'play');
-    state.sheet = null;
     return changed();
   }
   if (a.startsWith('board-')) {
     if (boardAction(a, el) === 'render') {
       // an action that put a plan on screen from Play › Table goes on Deploy; one that put the live table on screen goes on Play
-      if (state.view === 'table' && !boardIsLive()) { state.view = 'board'; console.log('[calc] a plan is on screen: Deploy'); }
-      else if (state.view === 'board' && boardIsLive()) { state.view = 'table'; state.playPane = 'table'; console.log('[calc] the live table is on screen: Play › Table'); }
+      if (state.view === 'table' && !boardIsLive()) { state.view = 'board'; console.log('[calc] a plan is on screen: Plan'); }
+      else if (state.view === 'board' && boardIsLive()) { state.view = 'table'; console.log('[calc] the live table is on screen: Play › Table'); }
       changed();
     }
     return;
@@ -3553,6 +3546,8 @@ initBoard({
   // the mission set-up is locked while a game is on the tracker
   gameInProgress: () => missionInProgress(), gameRound: () => missionState().game.round, gameScore: () => missionScore(),
   // the Board's live table follows the tracker (round, turn, phase, hands) and reads the unit-vs-unit odds
+  // the Coach card's 📈 From here tab on Play: the forecast from the tracker as it stands
+  fromHere: () => heroHtml(),
   gameNow: () => missionNow(), pairTable: () => pairTable(), pairsComplete: () => pairsComplete(), moveForecasts: (base, variants, opts) => moveForecasts(base, variants, opts), stratOdds: (jobs) => stratOdds(jobs), coachPlan: (c) => coachRun(c),
   // models left (the game on the tracker): the board draws the models that are left and edits the same record
   groupsLeft: (side, cu, round) => groupsLeft(side, cu, round), lossSteppers: (side, cu, opt) => lossSteppers(side, cu, opt),
@@ -3621,7 +3616,7 @@ initBoard({
     console.log(`[calc] board -> calculator: ${list.map(a => `${a.attacker} (${a.distance}"${a.cover !== undefined ? `, cover ${a.cover}, models seeing ${a.inRange ?? 'all'}` : ''})`).join(' + ')} ${phase} into ${target}${chain ? `, ${ch.attacker} charges` : ''}`);
   },
 });
-initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, playPanes: () => playPanesHtml(), oddsIn: () => boardOddsIn() });
+initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, oddsIn: () => boardOddsIn(), plannedVp: () => (state.view === 'table' ? boardPlannedVp() : null) });
 // casualties set on the Attack tab before models left were kept per attack set-up: carry them into the game's
 // record once, from the start of the battle (round 0); the old setting stays where it was, unused
 for (const [k, st] of Object.entries(state.setups ?? {})) {
@@ -3700,7 +3695,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   if (shared) {
     history.replaceState(null, '', location.pathname);
     console.log(`[calc] text shared to the app: ${shared.length} characters`);
-    if (state.armies.A && state.armies.B && boardSharedText(shared)) { state.view = 'table'; state.playPane = 'table'; render(); if (boardTakeShared()) render(); }
+    if (state.armies.A && state.armies.B && boardSharedText(shared)) { state.view = 'table'; render(); if (boardTakeShared()) render(); }
     else if (state.armies.A && state.armies.B) { state.view = 'board'; render(); }
   }
 }

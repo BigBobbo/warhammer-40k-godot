@@ -935,4 +935,25 @@ body:has(#game-dock) .board-dock { bottom: calc(var(--bar-h) + 6px); }
 .score-tbl .sc-in::-webkit-outer-spin-button, .score-tbl .sc-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .score-tbl .sc-in { -moz-appearance: textfield; appearance: textfield; }
 .tri-army .score-card { padding: 8px 6px; }
+.pc-head { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; }
+.pc-card { font-size: 13px; line-height: 1.35; }
+.pc-card .pc-when { margin-top: 6px; }
+.pc-card .pc-lines { margin: 2px 0 0; padding-left: 18px; }
+.pc-card .pc-lines li { margin: 1px 0; }
+details.pc-opp { margin-top: 8px; }
+details.pc-opp > summary { font-size: 13px; }
 .score-tbl .sc-in { width: 2.4em; min-height: 32px; padding: 2px 3px; text-align: right; font-size: 14px; }
+.chip-note { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }
+/* Play (1.193.0): the full tracker in a sheet over the lower part of the map, above the game bar */
+.tracker-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(var(--bar-h, 54px) + 10px + env(safe-area-inset-bottom)); z-index: 30; max-width: 1240px; margin: 0 auto; max-height: min(62vh, calc(100vh - var(--bar-h, 54px) - 90px)); display: flex; flex-direction: column; background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 -8px 24px rgba(0,0,0,.22); }
+.tracker-sheet .ts-head { display: flex; gap: 8px; align-items: center; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); }
+.tracker-sheet .ts-head .btn { min-height: 36px; }
+.tracker-sheet .ts-body { overflow: auto; overscroll-behavior: contain; padding: 4px 8px 10px; }
+.gb-line .btn.on { background: var(--accent-soft, var(--surface-2)); border-color: var(--accent, var(--line)); }
+/* 1.194.0: the Coach card on Play - the plan, both turns' odds and the forecast from here, as tabs */
+.coach-tabs { display: flex; margin: 6px 0 2px; }
+.coach-tabs button { flex: 1 1 0; white-space: nowrap; }
+.coach .coach-pane > .card { margin: 8px 0 0; padding: 0; border: 0; box-shadow: none; background: transparent; }
+.coach .coach-pane .hero { margin-top: 6px; }
+/* vs plan: the plan's VP beside the tracker's */
+.scoresheet .sc-plan { color: var(--muted, #667); border-left: 1px dashed var(--line, #ccd); }

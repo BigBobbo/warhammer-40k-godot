@@ -31,6 +31,7 @@ import { objectiveSides } from './board.mjs';
 import { autoDeploy } from './arena.mjs';
 import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps, cleanScore } from './deploylib.mjs';
 import { plannedPrimary } from './forecast.mjs';
+import { primaryCardHtml } from './primarycard.mjs';
 import { RULES as MISSION_RULES } from './missions-11e.mjs';
 
 // fixed map colours (not theme tokens): the board reads the same in light and
@@ -65,6 +66,7 @@ export function initBoard(c) {
   // the branches panel is drawn again when the unit-vs-unit odds of a chance branch are worked out
   ctx.registerHost?.('board-treemap-host', treeMapHtml);
   ctx.registerHost?.('board-next-host', nextTurnHtml);
+  ctx.registerHost?.('board-update-host', updateHostHtml);
   // "Ask for a plan": is it switched on for this server? (off without an API key on the server). Not asked while
   // offline - a request that cannot leave the device is logged by the browser as an error - but once back online.
   const askAdvise = () => {
@@ -690,6 +692,8 @@ function liveFresh(lv, g = gameNow()) { return !!lv?.stamp && lv.stamp.round ===
 export function boardLiveStatus() { const lv = livePlan(); return lv ? { live: true, fresh: liveFresh(lv) } : { live: false, fresh: true }; }
 /** Is the live table on screen (rather than a plan)? */
 export const boardIsLive = () => !!livePlan();
+/** Can the Board show a table at all (a layout, so a plan)? Play shows the live table only then, else the tracker alone. */
+export const boardHasPlan = () => !!planRoot();
 export function boardShowLive(on) {
   const root = planRoot();
   if (!root) return false;
@@ -698,7 +702,7 @@ export function boardShowLive(on) {
   else if (!on && lv) root.v = Math.min(lv.back ?? 0, root.variants.length - 1);
   else return true;
   b.sel = b.sel2 = null; b.modelsOf = null;
-  console.log(`[board] ${on ? 'Play › Table: the live table' : 'Deploy: the plans'} on screen`);
+  console.log(`[board] ${on ? 'Play › Table: the live table' : 'Plan: the plans'} on screen`);
   persistBoard();
   return true;
 }
@@ -838,6 +842,8 @@ export function boardNewGame() {
     for (let n = 2; used.has(name); n++) name = `Last game ${n}`;
     delete lv.live;
     lv.name = name;
+    // (Play opens on a live table: the next one starts from the plan this one came from, not from the game just played)
+    if (root.v === i && lv.back != null) root.v = Math.min(lv.back, root.variants.length - 1);
     console.log(`[board] a new game on the tracker: the live table is kept as the plan "${name}"`);
   } else {
     removePaths(root, [i]);
@@ -850,7 +856,7 @@ export function boardNewGame() {
 function liveBarHtml() {
   const lv = livePlan();
   if (!lv) return '';
-  const esc = ctx.esc, g = gameNow(), st = ctx.state;
+  const esc = ctx.esc, g = gameNow(), st = ctx.state, b = boardState();
   const phase = { command: 'Command', movement: 'Movement', shooting: 'Shooting', charge: 'Charge', fight: 'Fight' }[g.phase] ?? '';
   const who = (X) => `${X} · ${esc(st.armies[X]?.faction ?? '')}`;
   const nowIdx = Math.min(g.round, lv.steps.length - 1), onNow = curIndex() === nowIdx;
@@ -860,6 +866,7 @@ function liveBarHtml() {
   return `<div class="card live-bar ${fresh ? 'fresh' : 'stale'}" id="board-live-bar" data-fresh="${fresh ? 1 : 0}" data-round="${g.round}" data-turn="${g.turn}">
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
       <span class="grow small"><b>🔴 Live table</b> · ${head}${g.started ? '' : ' <span class="muted">(no game on the tracker yet: Play)</span>'}</span>
+      ${liveSource() ? `<button class="chip nocheck${b.vsPlan ? ' on' : ''}" data-action="board-vs-plan" id="board-vs-plan" aria-pressed="${!!b.vsPlan}" title="Dashed bases: where your plan has your units at the end of this round">📐 vs plan</button>` : ''}
       ${onNow ? `<button class="btn ${fresh ? 'ghost' : 'primary'}" data-action="board-live-confirm" id="board-live-confirm">${fresh ? '✓ Positions current' : '✓ Positions are current'}</button>`
     : `<button class="btn primary" data-action="board-step" data-i="${nowIdx}" id="board-live-now">Go to now</button>`}
     </div>
@@ -867,6 +874,7 @@ function liveBarHtml() {
     : fresh ? `Confirmed for this turn${lv.stamp.phase && lv.stamp.phase !== g.phase ? ` (in the ${esc(lv.stamp.phase)} phase)` : ''}. Move a unit here whenever it moves on the table.`
       : stampTxt ? `⚠ Last confirmed in ${stampTxt}. Move the units to where they are on the table now, then confirm.`
         : `⚠ These positions come from your plan “${esc(lv.liveFrom ?? 'Main')}”. Move the units to where they are on the table now, then confirm.`}</div>
+    ${b.vsPlan ? `<div class="tiny" id="board-vs-plan-info" style="margin-top:4px">${compareInfo() || 'The plan has no positions for this round.'}${planVpHtml()}</div>` : ''}
   </div>`;
 }
 
@@ -1007,7 +1015,7 @@ function weighMoves(key, v, mine, pieces, home, theirs = [], pair = null, table 
   };
   // (a reply is worked out per move: a few at a time, so the page stays responsive)
   const build = async (lists) => { const out = []; for (const [i, ms] of lists.entries()) { out.push(withMoves(ms)); if (reply && i % 3 === 2) await new Promise(r => setTimeout(r, 0)); } return out; };
-  const redraw = () => { const host = document.getElementById('board-next-host'); if (host && nextMemo.key === key) host.innerHTML = nextTurnHtml(); };
+  const redraw = () => { if (nextMemo.key === key) nextHostsRedraw(); };
   const done = (r1, stacked, best) => {
     if (moveMemo.key !== key) return;
     // how exposed each unit is where the move ends, against where it stands
@@ -1066,7 +1074,7 @@ function runPlayOut() {
   const atk = po.log.flatMap(l => (l.attacks ?? []).map(a => `r${l.round}${l.side} ${a.by.map(b => `${b.name}(${b.how})`).join('+')}>${a.name} ${Math.round(a.p * 100)}%/${Math.round(a.now * 100)}%`));
   console.log(`[board] play-out attacks: ${atk.length} (${atk.slice(0, 12).join('; ')}${atk.length > 12 ? '; ...' : ''})`);
   playMemo = { key, state: 'pending', log: po.log, steps: po.steps, gone: po.gone, from: last, me, first: g.first ?? g.turn ?? 'A' };
-  const redraw = () => { const host = document.getElementById('board-next-host'); if (host && nextMemo.key === key) host.innerHTML = nextTurnHtml(); };
+  const redraw = () => { if (nextMemo.key === key) nextHostsRedraw(); };
   redraw();
   ctx.moveForecasts(plan, [{ key: 'playout', plan: full, until: Infinity }]).then((r) => {
     if (playMemo.key !== key || playMemo.state !== 'pending') return;
@@ -1196,7 +1204,7 @@ function weighStrats(key, v) {
     }
     stratMemo = { key, state: 'done', best, n: jobs.length };
     console.log(`[board] stratagems for my targets: ${jobs.length} attacks looked at, a stratagem worth using on ${Object.keys(best).length} target(s) (${Object.entries(best).map(([d, x]) => `${x.name} ${Math.round(x.p0 * 100)}% -> ${Math.round(x.p1 * 100)}%`).join('; ') || 'none'})`);
-    const host = document.getElementById('board-next-host'); if (host && nextMemo.key === key) host.innerHTML = nextTurnHtml();
+    if (nextMemo.key === key) nextHostsRedraw();
   }));
 }
 function nextTurnData(compute = true) {
@@ -1417,7 +1425,7 @@ async function askForPlan() {
   const size = payloadSize(req), t0 = Date.now();
   b.advice = { key, state: 'asking', round: g.round, turn: g.turn };
   console.log(`[board] asking for a plan: ${size.static} + ${size.dynamic} characters`);
-  const redraw = () => { const host = document.getElementById('board-next-host'); if (host) host.innerHTML = nextTurnHtml(); };
+  const redraw = () => nextHostsRedraw();
   redraw();
   try {
     const r = await fetch('/api/calc-advise', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
@@ -1813,7 +1821,7 @@ function myTurnHtml(d) {
   const warnHtml = m.warnings.length ? `<div class="lab tiny muted" style="margin-top:10px">They can answer with${d.g.started ? ` · they have ${d.g.cp?.[d.opp] ?? 0} CP` : ''}</div><div id="board-my-warnings">${m.warnings.map(w => `<div class="tiny" data-warn="${w.kind}">• ${esc(w.text)}</div>`).join('')}</div>` : '';
   const cardsHtml = !d.myHand.length ? `<div class="small muted" id="board-my-nocards">No cards in your hand on the tracker (Play).</div>` : cardRows(m.cards, 'At the end of their turn, as the table stands:', true);
   // (1.174.0: the plan to follow is the coach's; this card keeps what the coach does not count)
-  const coachNote = '<p class="tiny muted" id="board-my-coachnote" style="margin:4px 0 6px">The plan to follow is the <b>🧭 Coach</b>’s: it is planned again as the turn goes, and in test games it beat this card’s advice. This card keeps what the coach does not count: your cards, reserves, stratagems and the forecast.</p>';
+  const coachNote = '<p class="tiny muted" id="board-my-coachnote" style="margin:4px 0 6px">The plan to follow is the Coach’s (<b>🧭 Plan</b>, above): it is planned again as the turn goes, and in test games it beat this card’s advice. This card keeps what the coach does not count: your cards, reserves, stratagems and the forecast.</p>';
   return `<div class="card" id="board-my" data-state="ready" data-vp="${m.vp}" data-moves="${mv.state}">${head}${coachNote}
     ${movesLine}
     ${playOutHtml(d)}
@@ -2002,6 +2010,14 @@ function coachLossMini(tk) {
     ? step('wounds', `${g1.wl}/${g1.W}`, `<button data-action="loss" ${at} data-group="${esc(g1.key)}" data-field="woundsLeftFirst" data-delta="-1" aria-label="One wound fewer on ${esc(g1.name)}">−</button>`, `<button data-action="loss" ${at} data-group="${esc(g1.key)}" data-field="woundsLeftFirst" data-delta="1" aria-label="One wound back on ${esc(g1.name)}">+</button>`)
     : ''}</span>`;
 }
+const COACH_TABS = [['mine', '🧭 Plan', 'The coach\'s plan for your turn, a phase at a time'], ['odds', '🔮 Odds', 'Their next turn and yours: what each side can destroy'], ['here', '📈 From here', 'The forecast from the tracker as it stands']];
+const COACH_TAB_KEY = 'w40k_calc_coach_tab';
+/** The Coach card's open tab (kept on this device, like the move trails). */
+function coachTabNow() {
+  const b = boardState();
+  if (b.coachTab == null) { try { b.coachTab = localStorage.getItem(COACH_TAB_KEY) || 'mine'; } catch { b.coachTab = 'mine'; } }
+  return COACH_TABS.some(t => t[0] === b.coachTab) ? b.coachTab : 'mine';
+}
 function coachHtml() {
   const lv = livePlan();
   if (!lv) return '';
@@ -2015,9 +2031,15 @@ function coachHtml() {
   const pct = (p) => `${Math.round(Math.max(0, Math.min(1, p)) * 100)}%`;
   const when = g.over ? 'the game is over' : myTurn ? `your turn · round ${g.round}` : `your next turn · round ${Math.min(5, d?.myRound ?? g.round)}`;
   const allOn = b.hint?.kind === 'coach-all';
-  const head = (extra = '') => `<div class="row coach-head"><div class="title grow" id="board-coach-title">🧭 Coach <span class="coach-when" style="color:${ink(me)}">${esc(when)}</span></div>${extra}
-      <button class="icon-btn" data-action="board-coach-toggle" aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} the coach's plan">${open ? '▴' : '▾'}</button></div>`;
+  // (1.194.0) one card on Play: the coach's plan, both turns' odds (their next turn and yours) and the forecast from here
+  const tab = coachTabNow();
+  const tabs = `<div class="seg compact coach-tabs" id="board-coach-tabs" role="tablist" aria-label="Coach">${COACH_TABS.map(([k, lab, tip]) => `<button role="tab" data-action="board-coach-tab" data-value="${k}" id="board-coach-tab-${k}" class="${tab === k ? 'on' : ''}" aria-selected="${tab === k}" title="${esc(tip)}">${esc(lab)}</button>`).join('')}</div>`;
+  const head = (extra = '') => `<div class="row coach-head"><div class="title grow" id="board-coach-title">🧭 Coach <span class="coach-when" style="color:${ink(me)}">${esc(when)}</span></div>${tab === 'mine' ? extra : ''}
+      <button class="icon-btn" data-action="board-coach-toggle" aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} the coach">${open ? '▴' : '▾'}</button></div>${open ? tabs : ''}`;
   if (!open) return `<div class="card coach" id="board-coach" data-open="0">${head()}</div>`;
+  if (tab === 'odds') return `<div class="card coach" id="board-coach" data-tab="odds" data-state="other">${head()}<div id="board-next-host" class="coach-pane">${nextTurnHtml()}</div></div>`;
+  if (tab === 'here') return `<div class="card coach" id="board-coach" data-tab="here" data-state="other">${head()}<div id="mission-forecast" class="coach-pane">${ctx.fromHere?.() ?? ''}</div>
+    <p class="tiny muted" style="margin:6px 0 0">The forecast from the tracker as it stands: the round, the scores and the models left.</p></div>`;
   if (g.over) return `<div class="card coach" id="board-coach" data-state="over">${head()}<p class="hint" style="margin:6px 0 0">The game is over: nothing left to plan.</p></div>`;
   if (!d || !d.mineOn || !d.theirsOn) return `<div class="card coach" id="board-coach" data-state="empty">${head()}<p class="hint" style="margin:6px 0 0">Place both armies on the live table: the coach then plans your turn, a phase at a time.</p></div>`;
   const inp = coachInput();
@@ -2241,8 +2263,18 @@ function nextTurnHtml() {
   const mine = d?.my && /data-state="(ready|updating)"/.test(theirs) ? myTurnHtml({ ...d, g: gameNow() }) : '';
   // the card of the turn that is on comes first
   const g = gameNow(), me = d?.me ?? 'A';
-  // (first what changed on the table this turn, while the positions are not confirmed)
-  return updateListHtml() + (g.started && g.turn !== me ? theirs + mine : mine + theirs) + gameLogHtml();
+  return g.started && g.turn !== me ? theirs + mine : mine + theirs;
+}
+/** Under the live map (1.194.0): what changed on the table this turn (while the positions are not confirmed) and the
+ *  prediction record. The two turn cards are the Coach card's 🔮 Odds tab. */
+function updateHostHtml() { return livePlan() ? updateListHtml() + gameLogHtml() : ''; }
+/** The turn cards (in the Coach card, when its Odds tab is open) and the list under the map, drawn again. */
+function nextHostsRedraw() {
+  if (typeof document === 'undefined') return;
+  const host = document.getElementById('board-next-host');
+  if (host) host.innerHTML = nextTurnHtml();
+  const up = document.getElementById('board-update-host');
+  if (up) up.innerHTML = updateHostHtml();
 }
 /** The turn cards worked out after this frame (a drop stays snappy), then drawn again - the coach's card with them. */
 function nextKick() {
@@ -2250,8 +2282,7 @@ function nextKick() {
   nextTimer = setTimeout(() => {
     nextTimer = null;
     nextTurnData(true);
-    const host = document.getElementById('board-next-host');
-    if (host) host.innerHTML = nextTurnHtml();
+    nextHostsRedraw();
     const ch = document.getElementById('board-coach-host');
     if (ch) ch.innerHTML = coachHtml();
   }, 40);
@@ -2543,9 +2574,17 @@ function treeMapHtml() {
     ${diff ? `<div class="tiny" id="board-cmp-info" style="margin-top:4px">${diff}</div>` : ''}</div>`;
 }
 
-/** The path picked under "Compare with…": its units at the turn on screen (or its last turn). */
+/** The path picked under "Compare with…": its units at the turn on screen (or its last turn). On the live table with
+ *  📐 vs plan on (1.194.0): my units where the plan behind the table has them at the end of the round on screen. */
 function compareTokens() {
   const root = planRoot(), id = boardState().cmp;
+  if (root && livePlan()) {
+    const src = boardState().vsPlan ? liveSource() : null;
+    if (!src) return null;
+    const at = Math.min(curIndex(), src.steps.length - 1), all = src.steps[at]?.tokens ?? {}, me = ctx.me?.() ?? 'A';
+    const mine = Object.fromEntries(Object.entries(all).filter(([tk]) => tk.startsWith(`${me}:`)));
+    return { k: -1, vsPlan: true, name: `your plan “${src.v.name}”`, label: src.v.name, step: `${at === 0 ? 'deployment' : `the end of ${src.steps[at]?.name ?? ''}`}${at < curIndex() ? ' (the plan’s last step)' : ''}`, tokens: positioned(mine), embarked: embarkedIn(mine), side: me };
+  }
   if (!root || !id) return null;
   const k = root.variants.findIndex(v => v.id === id);
   if (k < 0 || k === root.v || rootOf(root.variants, k) !== rootOf(root.variants, root.v)) return null;
@@ -2560,7 +2599,8 @@ const positioned = (tokens) => Object.fromEntries(Object.entries(tokens ?? {}).f
 function compareInfo() {
   const c = compareTokens();
   if (!c) return '';
-  const esc = ctx.esc, mine = positioned(stepTokens()), myEmb = embarkedIn(stepTokens()), lines = [];
+  const esc = ctx.esc, onSide = ([tk]) => !c.side || tk.startsWith(`${c.side}:`);
+  const mine = Object.fromEntries(Object.entries(positioned(stepTokens())).filter(onSide)), myEmb = embarkedIn(stepTokens()), lines = [];
   const name = (tk) => { const [s, k] = tk.split(':'); return unitInfo(s, k)?.cu.name ?? tk; };
   for (const tk of new Set([...Object.keys(mine), ...Object.keys(c.tokens)])) {
     const a = mine[tk], g = c.tokens[tk];
@@ -2568,12 +2608,13 @@ function compareInfo() {
     else if (a) lines.push(c.embarked.has(tk) ? `${esc(name(tk))} is in a transport there` : `${esc(name(tk))} is not on the board there`);
     else lines.push(myEmb.has(tk) ? `${esc(name(tk))} is in a transport here` : `${esc(name(tk))} is only on the board there`);
   }
-  return `Dashed bases: <b>${esc(c.name)}</b> at ${esc(c.step)}. ${lines.length ? lines.join(' · ') : 'Every unit is in the same place.'}`;
+  return `Dashed bases: <b>${esc(c.name)}</b> at ${esc(c.step)}. ${lines.length ? lines.join(' · ') : c.vsPlan ? 'Every unit of yours is where the plan has it.' : 'Every unit is in the same place.'}`;
 }
 function ghostSvg() {
   const c = compareTokens();
   if (!c) return '';
-  const mine = positioned(stepTokens()), out = ['<g id="board-ghosts" pointer-events="none">'];
+  const mine = Object.fromEntries(Object.entries(positioned(stepTokens())).filter(([tk]) => !c.side || tk.startsWith(`${c.side}:`)));
+  const out = [`<g id="board-ghosts" pointer-events="none"${c.vsPlan ? ' data-vs-plan="1"' : ''}>`];
   for (const [tk, g] of Object.entries(c.tokens)) {
     const [side, key] = tk.split(':');
     const u = unitInfo(side, key);
@@ -3675,8 +3716,8 @@ function stepsRowHtml() {
         ${p?.live ? '' : `<button class="chip" data-action="board-step-add">＋ Next turn</button>
         <button class="chip" data-action="board-branch" id="board-branch" title="Split the plan after this turn: your decision, or a chance outcome">⑂ Branch here</button>
         ${cutInfo() ? `<button class="chip" data-action="board-plan-cut" id="board-plan-cut" title="Off plan from here: drop every planned turn after this one, so the next turn starts from where your units are now">✂ Drop later turns</button>` : ''}`}
-        ${ctx.state.view === 'table' ? '<button class="chip" data-action="board-live" id="board-live" aria-pressed="true" title="Back to your plans on Deploy">📐 Plans (Deploy)</button>'
-          : '<button class="chip" data-action="board-live" id="board-live" aria-pressed="false" title="The table as it is now, following the round and turn of the game on the tracker: Play › Table">🔴 Live table → Play</button>'}
+        ${ctx.state.view === 'table' ? '' : liveIndex() >= 0 ? '<span class="chip-note tiny" id="board-game-on" title="A game is under way: its table and the tracker are on Play">🔴 Game on: Play</span>'
+          : '<button class="chip" data-action="board-live" id="board-live" title="Start the game from this plan: the table starts where this plan has your units now; the table and the tracker are on Play" aria-label="Start the game from this plan">▶ Start the game</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
         <span class="grow"></span>
@@ -3687,8 +3728,7 @@ function stepsRowHtml() {
 
 /** The later unit-vs-unit odds (cover, standing still, half range) are in: only the turn cards are drawn again, if they are on screen. */
 export function boardOddsIn() {
-  const host = typeof document !== 'undefined' ? document.getElementById('board-next-host') : null;
-  if (host && livePlan()) host.innerHTML = nextTurnHtml();
+  if (typeof document !== 'undefined' && livePlan()) nextHostsRedraw();
   const ch = typeof document !== 'undefined' ? document.getElementById('board-coach-host') : null;
   if (ch && livePlan()) ch.innerHTML = coachHtml();
 }
@@ -3746,7 +3786,7 @@ export function boardView() {
     ${wideNow ? `<section class="section">${stepsRow}<div id="board-treemap-host">${treeMapHtml()}</div></section>` : ''}
     <section class="section" id="board-panel">${selectionPanel()}</section>
     <div id="board-coach-host">${coachHtml()}</div>
-    <div id="board-next-host">${nextTurnHtml()}</div>
+    <div id="board-update-host">${updateHostHtml()}</div>
     <div id="board-warnings-host">${stepWarningsHtml()}</div>
     ${wideNow && trayHtml ? `<section class="section">${trayHtml}</section>` : ''}
     ${onDeploy ? '' : `<section class="section"><div class="row" style="gap:6px" id="board-setup-turn">
@@ -3824,7 +3864,7 @@ function triView() {
       ${live ? `${mapBlock}${aboveMap}` : `${aboveMap}${mapBlock}`}
     </div>
     <div class="tri-t">
-      <div id="board-next-host">${nextTurnHtml()}</div>
+      <div id="board-update-host">${updateHostHtml()}</div>
       <div id="board-warnings-host">${stepWarningsHtml()}</div>
       <div id="board-notes-host">${notesCardHtml()}</div>
     ${(onDeploy || plan()?.live) && libHtml() ? `<section class="section">${libHtml()}</section>` : ''}
@@ -3868,9 +3908,14 @@ function triBelowMap(onDeploy) {
 // my secondary VP, and the running total. Kept on the plan (variant.score, the path's first plan, like its note).
 function scoreSheet() { return cleanScore(notePlan()?.score) ?? cleanScore({ ready: true }) ?? { c: [], e: [], s: [], o: [], endP: 0, endS: 0, ready: true }; }
 function practiceScore() {
-  const opp = practiceOpp(), l = currentLayout(), dep = l ? DEPLOYMENTS[l.deployment] : null;
-  if (!opp || !l || !dep || !planRoot() || livePlan()) return null;
-  const me = otherSide(opp), steps = curSteps();
+  const opp = practiceOpp();
+  if (!opp || !planRoot() || livePlan()) return null;
+  return planScore(otherSide(opp), curSteps(), scoreSheet());
+}
+/** The score of a plan's steps for my side (the practice score sheet; on the live table, the plan behind it). */
+function planScore(me, steps, sc) {
+  const opp = otherSide(me), l = currentLayout(), dep = l ? DEPLOYMENTS[l.deployment] : null;
+  if (!l || !dep || !steps?.length) return null;
   const mission = missionsFor(dispOf('A'), dispOf('B'))[me] ?? null;
   const objs = objectiveSides(l, dep, zoneOf('A')).map(o => ({ id: o.id, cls: o.cls, side: o.side }));
   const owner = [], quarters = [];
@@ -3886,7 +3931,7 @@ function practiceScore() {
     quarters.push(new Set(toks.map(t => (t.x < BOARD.w / 2 ? 0 : 1) + (t.y < BOARD.h / 2 ? 0 : 2))).size);
   }
   const prim = plannedPrimary(mission, objs, owner, me, quarters);
-  const sc = scoreSheet(), R = MISSION_RULES;
+  const R = MISSION_RULES;
   let primTotal = 0, secTotal = 0;
   const rows = prim.rounds.map(pr => {
     const add = (k) => sc[k]?.[pr.r] ?? 0;
@@ -3913,7 +3958,27 @@ function practiceScore() {
   primTotal += endP; secTotal += endS;
   const ready = sc.ready !== false;
   const total = primTotal + secTotal + (ready ? R.battleReady : 0);
-  return { me, mission, rows, autoEnd: prim.end, end: endP, endP: sc.endP ?? 0, endS: sc.endS ?? 0, endSec: endS, primTotal, secTotal, ready, total, steps: steps.length };
+  return { me, mission, oppMission: missionsFor(dispOf('A'), dispOf('B'))[opp] ?? null, rows, autoEnd: prim.end, end: endP, endP: sc.endP ?? 0, endS: sc.endS ?? 0, endSec: endS, primTotal, secTotal, ready, total, steps: steps.length };
+}
+/** On the live table (1.194.0): what the plan behind it scores for me, round by round - the tracker puts it beside
+ *  the VP actually scored. { name, me, rows: [{ r, vp, run }], total } or null. */
+export function boardPlannedVp() {
+  const lv = livePlan(), src = lv ? liveSource() : null, root = planRoot();
+  if (!src || !root) return null;
+  const k = root.variants.indexOf(src.v), head = k >= 0 ? root.variants[rootOf(root.variants, k)] : src.v;
+  const me = ctx.me?.() ?? 'A';
+  // (an untouched score sheet cleans to null: nothing typed in)
+  const g = planScore(me, src.steps, cleanScore(head?.score) ?? { c: [], e: [], s: [], o: [], endP: 0, endS: 0, ready: true });
+  if (!g) return null;
+  return { name: src.v.name, me, rows: g.rows.map(r => ({ r: r.r, vp: r.round, run: r.run })), end: g.end + g.endSec, total: g.primTotal + g.secTotal };
+}
+/** The live bar's vs-plan line: VP the plan has by the end of this round, beside the VP scored so far. */
+function planVpHtml() {
+  const p = boardPlannedVp(), g = gameNow();
+  if (!p) return '';
+  const R = Math.max(1, Math.min(g.round, p.rows.length)), plan = p.rows[R - 1]?.run ?? 0;
+  const have = ctx.gameScore?.()?.scored?.[p.me] ?? null;
+  return ` <span id="board-vs-plan-vp" data-plan="${plan}" data-have="${have ?? ''}">· VP: the plan has <b>${plan}</b> by the end of round ${R}${have == null ? '' : `; you have <b>${have}</b>`}.</span>`;
 }
 function scoreCardHtml() {
   const g = practiceScore();
@@ -3954,17 +4019,13 @@ function scoreCardHtml() {
       <tr><th rowspan="2">Rnd</th><th rowspan="2" title="Objectives your units hold at the end of your turn">Obj</th><th colspan="2" class="sc-grp">Primary</th><th colspan="2" class="sc-grp">Secondary</th><th rowspan="2" class="num">Total</th></tr>
       <tr><th id="board-score-h-c" title="Start of your turn: your Command phase (battle round 5: the end of your turn)">Cmd phase</th><th id="board-score-h-e" title="End of your turn">End of turn</th><th id="board-score-h-s" title="End of your turn">End of turn</th><th id="board-score-h-o" title="End of your opponent's turn">Opp's turn</th></tr></thead>
       <tbody>${rows}${endRow}</tbody></table>
-    <div class="tiny muted" style="margin-top:2px">Primary boxes show what the objectives held then score (grey); type what you would score instead (kills, actions, markers). <b>Cmd phase</b> = the start of your turn (R5: at its end); <b>Opp's turn</b> = the end of your opponent's turn. ${g.rows.some(x => !x.planned) ? '* not planned yet: the last planned turn\'s positions. ' : ''}Plan a round with ＋.</div>
+    <div class="tiny muted" style="margin-top:2px">Grey: worked out from the objectives held; type to change. ${g.rows.some(x => !x.planned) ? '* not planned yet: the last planned turn\'s positions. ' : ''}Plan a round with ＋.</div>
     <div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
       ${ctx.chip('board-score-ready', g.ready, `Battle Ready +${R.battleReady}`, 'id="board-score-ready" title="10 VP for a fully painted army (based, on the table)"')}
       <span class="grow"></span><span id="board-score-total">Primary <b>${g.primTotal}</b> · Secondary <b>${g.secTotal}</b> · <b>${g.total}</b> VP</span></div>
-    <details class="more" style="margin-top:4px"><summary class="tiny">When is each part scored?</summary><div class="tiny" id="board-score-when">
-      <b>Command phase (start of your turn)</b>: from battle round 2, the primary VP for the objectives you control then (where your last turn left your units). In battle round 5 this part is scored at the end of your turn instead.<br>
-      <b>End of your turn</b>: the primary's end-of-turn VP, and most secondaries (tactical cards score at the end of your turn; fixed ones at the end of either turn).<br>
-      <b>End of your opponent's turn</b>: secondaries that score then (e.g. Beacon, Defend Stronghold, Burden of Trust) and fixed ones for what you destroy in their turn.<br>
-      <b>End of the battle</b>: the primary's end-of-battle VP and secondaries that score then; only the 45 VP maximum applies.<br>
-      Caps: primary 15 a battle round and 45 in all; secondaries the same; Battle Ready 10.
-      ${PRIMARIES[g.mission]?.text ? `<br><b>${esc(g.mission)}</b>: ${esc(PRIMARIES[g.mission].text)}` : ''}</div></details>
+    <div class="pc-head" id="board-score-card-head">📜 <b>My primary: ${esc(g.mission ?? '?')}</b></div>
+    ${primaryCardHtml(g.mission, esc, { id: 'board-score-card' })}
+    ${g.oppMission ? `<details class="more pc-opp" id="board-score-opp"><summary class="tiny"><span>Opponent's primary: <b>${esc(g.oppMission)}</b> <span class="muted">(their card)</span></span></summary>${primaryCardHtml(g.oppMission, esc, { id: 'board-score-opp-card' })}</details>` : ''}
   </div>`;
 }
 /** Draw the score card again (the totals change), keeping the focus in the box being typed in. */
@@ -4663,8 +4724,7 @@ export function refreshBoard() {
   if (mb) mb.innerHTML = modelsBar();
   const lb = document.getElementById('board-live-host');
   if (lb) lb.innerHTML = liveBarHtml() + updateCardHtml() + planBarHtml() + hintBarHtml();
-  const nx = document.getElementById('board-next-host');
-  if (nx) nx.innerHTML = nextTurnHtml();
+  nextHostsRedraw();
   const ch = document.getElementById('board-coach-host');
   if (ch) ch.innerHTML = coachHtml();
   const tri = document.getElementById('board-tri');
@@ -5559,6 +5619,8 @@ export function boardAction(action, el) {
     case 'board-playout-plan': if (playOutToPlan()) { b.sel = b.sel2 = null; return 'render'; } return null;
     // ---- the coach's card
     case 'board-coach-toggle': b.coachOpen = b.coachOpen === false; refreshBoard(); return null;
+    case 'board-vs-plan': b.vsPlan = !b.vsPlan; console.log(`[board] vs plan: ${b.vsPlan ? 'the plan\'s positions drawn on the live table' : 'off'}`); refreshBoard(); return null;
+    case 'board-coach-tab': b.coachTab = el.dataset.value; b.coachOpen = true; try { localStorage.setItem(COACH_TAB_KEY, b.coachTab); } catch { /* best effort */ } console.log(`[board] coach: the ${b.coachTab} tab`); refreshBoard(); return null;
     case 'board-coach-more': b.coachAll = !b.coachAll; coachRedraw(); return null;
     case 'board-coach-all': b.hint = b.hint?.kind === 'coach-all' ? null : { kind: 'coach-all', tk: '' }; console.log(`[board] coach: the whole plan ${b.hint ? 'on the map' : 'off the map'}`); refreshBoard(); if (b.hint) mapIntoView(); return null;
     case 'board-coach-pick': {
@@ -6082,7 +6144,7 @@ export function boardPlans() {
   const root = planRoot();
   if (!root) return [];
   return root.variants.map((vv, vi) => ({
-    index: vi, name: choiceLabel(root.variants, vi), when: vv.when ?? null, id: vv.id, parent: vv.parent ?? null,
+    index: vi, name: choiceLabel(root.variants, vi), when: vv.when ?? null, id: vv.id, parent: vv.parent ?? null, live: !!vv.live,
     steps: resolveSteps(root.variants, vi).map((st, si) => {
       const out = { name: st.name, A: [], B: [], embarked: { A: [], B: [] } };
       const inside = embarkedIn(st.tokens);
