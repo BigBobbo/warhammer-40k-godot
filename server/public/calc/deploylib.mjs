@@ -52,16 +52,21 @@ function mineOf(tokens, me) {
  * units: my army's units now ([{ key, name }]); withTurns: keep Turn 1+ too (else the Deploy step only).
  */
 /**
- * A practice game's score sheet (Board › practice, variant.score): per battle round 1-5 the primary VP the player adds
- * to what the plan's objectives score (p: kills, actions...) and their secondary VP (s), and Battle Ready (ready).
- * -> a clean copy (numbers 0..15, index 0 unused), or null when there is nothing in it.
+ * A practice game's score sheet (Board › practice, variant.score), by when each part is scored. Per battle round 1-5
+ * (index 0 unused): c = primary VP added at the start of my turn (Command phase), e = primary VP added at the end of
+ * my turn (kills, actions... on top of what the plan's objectives score), s = secondary VP at the end of my turn,
+ * o = secondary VP at the end of my opponent's turn. endP / endS: primary / secondary VP at the end of the battle.
+ * ready: Battle Ready. (An older sheet's p, one primary box a round, is read as e.)
+ * -> a clean copy (0..15 a box, 0..45 at the end), or null when there is nothing in it.
  */
+export const SCORE_KEYS = ['c', 'e', 's', 'o'];
 export function cleanScore(sc) {
   if (!sc || typeof sc !== 'object') return null;
-  const num = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(15, n)) : 0; };
-  const arr = (a) => Array.from({ length: 6 }, (_, i) => (i ? num(a?.[i]) : 0));
-  const out = { p: arr(sc.p), s: arr(sc.s), ready: sc.ready !== false };
-  return out.p.some(Boolean) || out.s.some(Boolean) || !out.ready ? out : null;
+  // the primary boxes (c, e, endP) are what I change the worked-out primary by, so they may take some off (-15..15)
+  const num = (v, max = 15, min = 0) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : 0; };
+  const arr = (a, min = 0) => Array.from({ length: 6 }, (_, i) => (i ? num(a?.[i], 15, min) : 0));
+  const out = { c: arr(sc.c, -15), e: arr(sc.e ?? sc.p, -15), s: arr(sc.s), o: arr(sc.o), endP: num(sc.endP, 45, -45), endS: num(sc.endS, 45), ready: sc.ready !== false };
+  return SCORE_KEYS.some(k => out[k].some(Boolean)) || out.endP || out.endS || !out.ready ? out : null;
 }
 export function captureEntry({ id, name, note = null, score = null, layout, faction = '', disp = null, zone = 1, me = 'A', units = [], steps = [], withTurns = false, saved = null }) {
   const keep = withTurns ? steps.filter(Boolean) : steps.slice(0, 1);
