@@ -31,6 +31,7 @@ import { objectiveSides } from './board.mjs';
 import { autoDeploy } from './arena.mjs';
 import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps, cleanScore } from './deploylib.mjs';
 import { plannedPrimary } from './forecast.mjs';
+import { carryTokens } from './layoutcopy.mjs';
 import { primaryCardHtml } from './primarycard.mjs';
 import { RULES as MISSION_RULES } from './missions-11e.mjs';
 
@@ -2585,6 +2586,15 @@ function compareTokens() {
     const mine = Object.fromEntries(Object.entries(all).filter(([tk]) => tk.startsWith(`${me}:`)));
     return { k: -1, vsPlan: true, name: `your plan “${src.v.name}”`, label: src.v.name, step: `${at === 0 ? 'deployment' : `the end of ${src.steps[at]?.name ?? ''}`}${at < curIndex() ? ' (the plan’s last step)' : ''}`, tokens: positioned(mine), embarked: embarkedIn(mine), side: me };
   }
+  // 👻 another layout's plan, moved here by objective role (my units)
+  const gk = boardState().layGhost, gsrc = root && gk && gk !== planKey() ? boardState().plans?.[gk] : null, gl = gsrc ? layoutOfKey(gk) : null, here = currentLayout();
+  if (gsrc && gl && here) {
+    const vs = gsrc.variants ?? [], gi = vs[gsrc.v ?? 0] && !vs[gsrc.v ?? 0].live ? gsrc.v ?? 0 : Math.max(0, vs.findIndex(v => !v.live));
+    const st = resolveSteps(vs, gi), at = Math.min(curIndex(), st.length - 1), me = meSide();
+    const moved = carryTokens(st[at]?.tokens ?? {}, gl, here, { zoneA: zoneOf('A'), deploy: at === 0, radius: unitRadius, models: unitShape }).tokens;
+    for (const tk of Object.keys(moved)) if (!tk.startsWith(`${me}:`)) delete moved[tk];
+    return { k: -1, layGhost: true, name: `your plan on ${layoutWithMission(gl)}`, label: gl.id, step: `${at === 0 ? 'deployment' : `the end of ${st[at]?.name ?? ''}`}, moved here by objective role`, tokens: positioned(moved), embarked: embarkedIn(moved), side: me };
+  }
   if (!root || !id) return null;
   const k = root.variants.findIndex(v => v.id === id);
   if (k < 0 || k === root.v || rootOf(root.variants, k) !== rootOf(root.variants, root.v)) return null;
@@ -2608,13 +2618,13 @@ function compareInfo() {
     else if (a) lines.push(c.embarked.has(tk) ? `${esc(name(tk))} is in a transport there` : `${esc(name(tk))} is not on the board there`);
     else lines.push(myEmb.has(tk) ? `${esc(name(tk))} is in a transport here` : `${esc(name(tk))} is only on the board there`);
   }
-  return `Dashed bases: <b>${esc(c.name)}</b> at ${esc(c.step)}. ${lines.length ? lines.join(' · ') : c.vsPlan ? 'Every unit of yours is where the plan has it.' : 'Every unit is in the same place.'}`;
+  return `Dashed bases: <b>${esc(c.name)}</b> at ${esc(c.step)}. ${lines.length ? lines.join(' · ') : c.vsPlan || c.layGhost ? 'Every unit of yours is where that plan has it.' : 'Every unit is in the same place.'}`;
 }
 function ghostSvg() {
   const c = compareTokens();
   if (!c) return '';
   const mine = Object.fromEntries(Object.entries(positioned(stepTokens())).filter(([tk]) => !c.side || tk.startsWith(`${c.side}:`)));
-  const out = [`<g id="board-ghosts" pointer-events="none"${c.vsPlan ? ' data-vs-plan="1"' : ''}>`];
+  const out = [`<g id="board-ghosts" pointer-events="none"${c.vsPlan ? ' data-vs-plan="1"' : ''}${c.layGhost ? ` data-lay-ghost="${ctx.esc(c.label)}"` : ''}>`];
   for (const [tk, g] of Object.entries(c.tokens)) {
     const [side, key] = tk.split(':');
     const u = unitInfo(side, key);
@@ -3709,6 +3719,142 @@ function closestCentres(a, b) {
 // HTML around the SVG
 
 /** Plan steps (Deploy, Turn 1, ...), ＋ Next turn, ⑂ Branch here and Move / Ruler. */
+
+// ---- 🗺 Layouts (1.195.0): every layout and mission my disposition can meet, on Plan, one tap away. The
+// opponent's Force Disposition picks the pair of primaries (MATCHUPS); A / B / C the map. Each layout keeps its own
+// plan (planKey: layout + lists), so going back finds it as it was. An empty layout can start from a copy of the plan
+// made on another one, moved by objective role (layoutcopy.mjs); "👻 Ghost" draws where that plan's units would be here.
+const meSide = () => (ctx.state.armies[ctx.me?.()] ? ctx.me() : 'A');
+const layoutOfKey = (key) => LAYOUTS.find(l => l.id === String(key ?? '').split('|')[0]) ?? null;
+/** Units of a side placed anywhere in a plan (its plans, not the live table). */
+function unitsPlaced(root, X) {
+  const tks = new Set();
+  for (const vv of root?.variants ?? []) if (!vv.live) for (const st of vv.steps ?? []) for (const [tk, p] of Object.entries(st?.tokens ?? {})) if (tk.startsWith(`${X}:`) && (Number.isFinite(p?.x) || p?.in)) tks.add(tk);
+  return tks.size;
+}
+/** My disposition and the opponent's on a layout (mine is the one I have, where the pairing has it). */
+function layoutSides(l) {
+  const me = meSide(), [d1, d2] = layoutDisps(l), mine = d2 === dispOf(me) ? d2 : d1 === dispOf(me) ? d1 : d1;
+  const theirs = mine === d1 ? d2 : d1, ms = missionsFor(mine, theirs);
+  return { mine, theirs, my: ms.A, their: ms.B };
+}
+/** Layouts with a plan of mine for these two lists: [{ key, layout, units, root }]. */
+function layoutPlans() {
+  const b = boardState(), sig = ctx.signature(), me = meSide(), out = [];
+  for (const [key, root] of Object.entries(b.plans ?? {})) {
+    if (!key.endsWith(`|${sig}`)) continue;
+    const layout = layoutOfKey(key), units = unitsPlaced(root, me);
+    if (layout && units) out.push({ key, layout, units, root });
+  }
+  return out.sort((x, y) => x.layout.id.localeCompare(y.layout.id));
+}
+const layoutName = (l) => `Layout ${layoutLetter(l.variant)} · ${DEPLOYMENTS[l.deployment]?.name ?? ''}`;
+const layoutWithMission = (l) => `${layoutName(l)} · ${layoutSides(l).my ?? '?'}`;
+/** A unit's size from its centre (for fitting it inside a deployment zone). */
+function unitRadius(tk) {
+  const [s, k] = tk.split(':'), u = unitInfo(s, k);
+  if (!u) return 1.5;
+  let r = 0;
+  for (const m of tokenModels(u, {})) { const fp = m.fp ?? {}; r = Math.max(r, Math.hypot(m.dx, m.dy) + (fp.r ?? Math.max(fp.rx ?? 0, fp.hw ?? 0, 0.6))); }
+  return Math.max(1, Math.min(5, r));
+}
+/** A unit's models as round bases from its centre, as placed at pos (for fitting units in a zone without overlaps). */
+function unitShape(tk, pos) {
+  const [sd, k] = tk.split(':'), u = unitInfo(sd, k);
+  if (!u) return null;
+  return tokenModels(u, pos).map(m => { const fp = m.fp ?? {}; return { dx: m.dx, dy: m.dy, r: fp.r ?? Math.max(fp.rx ?? 0, fp.hw ?? 0, fp.hh ?? 0, 0.6) }; });
+}
+/** A small map of a layout: the two deployment zones (mine in my colour) and the objectives. */
+function layoutThumb(l) {
+  const dep = DEPLOYMENTS[l.deployment], me = meSide(), myZone = zoneOf(me);
+  const zones = (dep?.zones ?? []).map(z => `<polygon points="${z.poly.map(p => p.join(',')).join(' ')}" fill="${z.player === myZone ? C[me] : C[otherSide(me)]}" opacity="0.35"/>`).join('');
+  const objs = l.objectives.map(o => `<circle cx="${o.x}" cy="${o.y}" r="1.9" fill="#1f1f1f"/>`).join('');
+  return `<svg class="lay-thumb" viewBox="0 0 ${BOARD.w} ${BOARD.h}" aria-hidden="true"><rect width="${BOARD.w}" height="${BOARD.h}" fill="${C.mat}"/>${zones}${objs}</svg>`;
+}
+function layoutPickHtml() {
+  const esc = ctx.esc, me = meSide(), opp = otherSide(me), myD = dispOf(me), cur = currentLayout(), locked = setupLocked();
+  const planned = new Map(layoutPlans().map(p => [p.layout.id, p]));
+  const order = [dispOf(opp), ...DISPOSITIONS.map(d => d.id).filter(d => d !== dispOf(opp))];
+  const groups = order.map(d => {
+    const ms = missionsFor(myD, d), lays = layoutsFor(myD, d);
+    return `<div class="lay-grp" data-disp="${esc(d)}"><div class="lay-grp-h small"><b>${esc(ms.A ?? '?')}</b> <span class="muted">v ${esc(ms.B ?? '?')}</span>
+        <span class="tiny muted">· they: ${esc(dispositionName(d))}${listDisp(opp) === d ? ' (their list)' : ''}</span></div>
+      <div class="lay-row">${lays.map(l => {
+        const p = planned.get(l.id), on = cur?.id === l.id;
+        return `<button class="lay-btn${on ? ' on' : ''}" data-action="board-lay-go" data-disp="${esc(d)}" data-layout="${esc(l.id)}" aria-pressed="${on}" ${locked && !on ? 'disabled' : ''} title="${esc(layoutName(l))}: you play ${esc(ms.A ?? '?')}, they play ${esc(ms.B ?? '?')}">${layoutThumb(l)}
+          <span class="lay-txt"><b>${layoutLetter(l.variant)}</b> ${esc(DEPLOYMENTS[l.deployment]?.name ?? '')}<span class="tiny lay-st${p ? ' done' : ''}">${on ? '● on the map' : p ? `✓ ${p.units} placed` : 'not planned'}</span></span></button>`;
+      }).join('')}</div></div>`;
+  }).join('');
+  return `<div class="lay-pick" id="board-lay-picker">
+    ${locked ? `<div class="lockbox" id="board-lay-lock"><span class="grow">🔒 A game is on the tracker: the layout is locked so the map does not change under it.</span><button class="btn ghost" data-action="board-setup-unlock">Change anyway</button></div>` : ''}
+    <div class="tiny muted" style="margin:6px 0">You: <b>${esc(dispositionName(myD))}</b>. Each row is a disposition they could bring (the pair of primaries it makes), each card a map. Every layout keeps its own plan.</div>
+    ${groups}</div>`;
+}
+/** The steps row's 🗺 chip on Plan: the layout on the map; it opens every layout and mission (1.195.0). */
+function layoutChipHtml() {
+  // (on the Deploy step only, with the rest of the map set-up: on a turn step the row is full and would push the map down)
+  if (ctx.state.view === 'table' || livePlan() || !planRoot() || curIndex() !== 0) return '';
+  const l = currentLayout();
+  if (!l) return '';
+  const b = boardState(), ms = missionsFor(dispOf('A'), dispOf('B')), me = meSide(), open = !!b.layPick;
+  return `<button class="chip nocheck${open ? ' on' : ''}" data-action="board-lay-pick" id="board-lay-pick" aria-expanded="${open}" title="${ctx.esc(`${layoutName(l)} · you play ${ms[me] ?? '?'} v ${ms[otherSide(me)] ?? '?'}: every layout and mission`)}">🗺 Layout ${layoutLetter(l.variant)} ${open ? '▴' : '▾'}</button>`;
+}
+function layoutBarHtml() {
+  if (ctx.state.view === 'table' || livePlan() || !planRoot()) return '';
+  const l = currentLayout();
+  if (!l) return '';
+  const b = boardState(), esc = ctx.esc, me = meSide(), opp = otherSide(me), open = !!b.layPick && curIndex() === 0;
+  const ms = missionsFor(dispOf('A'), dispOf('B'));
+  const others = layoutPlans().filter(p => p.layout.id !== l.id);
+  const root = planRoot(), empty = unitsPlaced(root, me) === 0;
+  const from = others.find(p => p.key === b.layFrom) ?? others[0];
+  const ghostOn = others.some(p => p.key === b.layGhost);
+  const name = (tk) => { const [s, k] = tk.split(':'); return unitInfo(s, k)?.cu.name ?? tk; };
+  const note = b.layNote?.to === l.id ? b.layNote : null;
+  // (only when there is something to show: the map keeps its place on screen otherwise)
+  if (!open && !note && !ghostOn && !(empty && from)) return '';
+  return `<div class="card lay-bar" id="board-lay-bar" data-layout="${esc(l.id)}">
+    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
+      <span class="grow small" id="board-lay-now">🗺 <b>${esc(layoutName(l))}</b> · you <b>${esc(ms[me] ?? '?')}</b> <span class="muted">v ${esc(ms[opp] ?? '?')}</span></span>
+      ${open ? '<button class="icon-btn" data-action="board-lay-pick" id="board-lay-close" aria-label="Close the layouts">✕</button>' : ''}
+    </div>
+    ${open ? layoutPickHtml() : ''}
+    ${note ? `<div class="tiny" id="board-lay-note" style="margin-top:6px">📋 Copied from <b>${esc(note.from)}</b>: each unit moved by its nearest objective (home, expansion or centre) to the same one here${note.check.length ? `. Check ${note.check.length === 1 ? 'one unit' : `${note.check.length} units`}: ${[['zone', 'moved to fit your zone'], ['crowded', 'no room left in your zone (it overlaps another unit)'], ['far', 'far from every objective (placed by the nearest)']].map(([k, lab]) => { const us = note.check.filter(c => c.why === k); return us.length ? `<span data-check="${k}">${lab}: ${us.map(c => `<b>${esc(shortName(name(c.tk)))}</b>`).join(', ')}</span>` : ''; }).filter(Boolean).join('; ')}` : ''}. <button class="linkish tiny" data-action="board-lay-note-off" aria-label="Close">✕</button></div>` : ''}
+    ${empty && from ? `<div class="lay-carry" id="board-lay-carry"><div class="small"><b>Start from a plan you made on another layout?</b> <span class="muted">A copy, moved by objective role: each unit keeps where it stood from its objective (home, expansion or centre) around the same kind here; on Deploy, inside your zone. The other plan stays as it is.</span></div>
+      <div class="row" style="gap:6px;margin-top:6px"><select class="sel grow" data-input="board-lay-from" id="board-lay-from" aria-label="Plan to copy">${others.map(p => `<option value="${esc(p.key)}" ${p.key === from.key ? 'selected' : ''}>${esc(layoutWithMission(p.layout))} (${p.units} placed)</option>`).join('')}</select>
+      <button class="btn primary" data-action="board-lay-copy" id="board-lay-copy">Copy it here</button></div></div>` : ''}
+    ${others.length && (open || ghostOn) ? `<div class="row" style="gap:6px;margin-top:6px;align-items:center"><span class="tiny muted">👻 Ghost</span><select class="sel grow" data-input="board-lay-ghost" id="board-lay-ghost" aria-label="Draw the plan of another layout here"><option value="">another layout's plan: off</option>${others.map(p => `<option value="${esc(p.key)}" ${p.key === b.layGhost ? 'selected' : ''}>${esc(layoutWithMission(p.layout))}</option>`).join('')}</select></div>
+      ${ghostOn ? `<div class="tiny" id="board-lay-ghost-info" style="margin-top:4px">${compareInfo()}</div>` : ''}` : ''}
+  </div>`;
+}
+/** Copy the plan of another layout here, moved by objective role (an empty plan only: undo takes it back). */
+function copyPlanFrom(key) {
+  const b = boardState(), src = b.plans?.[key], from = layoutOfKey(key), to = currentLayout(), k = planKey();
+  if (!src || !from || !to || !k || key === k) return false;
+  const root = cloneJson(src);
+  const back = root.variants?.[root.v ?? 0]?.live ? root.variants[root.v].back : root.v;
+  root.variants = (root.variants ?? []).filter(v => !v.live);
+  if (!root.variants.length) return false;
+  root.v = Math.max(0, Math.min(back ?? 0, root.variants.length - 1));
+  delete root.meta;
+  const check = new Map();
+  for (const vv of root.variants) {
+    delete vv.score; delete vv.drill;
+    vv.steps = (vv.steps ?? []).map((st, i) => {
+      if (!st) return st;
+      const r = carryTokens(st.tokens, from, to, { zoneA: zoneOf('A'), deploy: vv.parent == null && i === 0, radius: unitRadius, models: unitShape });
+      for (const [tk, why] of Object.entries(r.flags)) if (tk.startsWith(`${meSide()}:`) && (why !== 'far' || !check.has(tk))) check.set(tk, why);
+      return { ...st, tokens: r.tokens };
+    });
+    vv.cur = 0;
+  }
+  b.plans[k] = root;
+  b.layNote = { to: to.id, from: layoutWithMission(from), check: [...check].map(([tk, why]) => ({ tk, why })) };
+  b.sel = b.sel2 = null;
+  console.log(`[board] layouts: the plan of ${from.id} copied to ${to.id} by objective role (${root.variants.length} plan${root.variants.length === 1 ? '' : 's'}; ${check.size} unit${check.size === 1 ? '' : 's'} to check)`);
+  return true;
+}
+
 function stepsRowHtml() {
   const b = boardState(), p = plan(), esc = ctx.esc;
   return `<div class="row" style="gap:6px;flex-wrap:wrap">
@@ -3720,6 +3866,7 @@ function stepsRowHtml() {
           : '<button class="chip" data-action="board-live" id="board-live" title="Start the game from this plan: the table starts where this plan has your units now; the table and the tracker are on Play" aria-label="Start the game from this plan">▶ Start the game</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
+        ${layoutChipHtml()}
         <span class="grow"></span>
         <span class="row board-tools"><span class="row undo-host" id="board-undo-host">${undoButtons()}</span>${ctx.seg('board-mode', b.mode, [['move', '✋ Move'], ['ruler', '📏 Ruler'], ['meas', '📐 Bases']], 'compact')}</span>
         <span class="undo-note-row" id="board-undo-note-host">${undoNote()}</span>
@@ -3779,6 +3926,7 @@ export function boardView() {
     <section class="section b-steps">
       ${wideNow ? '' : stepsRow + trayHtml}
       ${wideNow ? '' : `<div id="board-treemap-host">${treeMapHtml()}</div>`}
+      ${layoutBarHtml()}
       ${reuse ? `<div class="warnbox" id="board-reuse" style="display:flex;gap:8px;align-items:center"><span class="grow">You planned this layout with this list against <b>${esc(reuse.vs)}</b> (${reuse.n} unit positions).</span><button class="btn primary" data-action="board-reuse">Use my deployment</button></div>` : ''}
       ${st.view === 'table' ? `${mapNarrow}${cardsNarrow}` : `${cardsNarrow}${mapNarrow}`}
     </section>
@@ -3842,7 +3990,7 @@ function triView() {
   const di = drillInfo();
   // Play › Table: the map keeps one size (as tall as the screen allows); what changes height goes under it
   const live = st.view === 'table';
-  const aboveMap = `      ${onDeploy ? triSetupRow() : ''}
+  const aboveMap = `      ${layoutBarHtml()}${onDeploy ? triSetupRow() : ''}
       <div id="board-meas-host">${b.mode === 'meas' ? `<div style="margin-bottom:8px">${measPanel()}</div>` : ''}</div>
       ${di ? drillHtml(di) : ''}
       ${reuse ? `<div class="warnbox" id="board-reuse" style="display:flex;gap:8px;align-items:center"><span class="grow">You planned this layout with this list against <b>${esc(reuse.vs)}</b> (${reuse.n} unit positions).</span><button class="btn primary" data-action="board-reuse">Use my deployment</button></div>` : ''}
@@ -5257,6 +5405,30 @@ export function boardAction(action, el) {
       b.rings[el.dataset.k] = !b.rings[el.dataset.k];
       refreshBoard();
       return null;
+    case 'board-lay-pick': b.layPick = !b.layPick; console.log(`[board] layouts: the picker ${b.layPick ? 'opened' : 'closed'}`); return 'render';
+    case 'board-lay-go': {
+      if (setupLocked()) { console.log('[board] layouts: change ignored, set-up locked during a game'); return 'render'; }
+      const lay = LAYOUTS.find(x => x.id === el.dataset.layout), d = el.dataset.disp;
+      if (!lay || !DISPOSITIONS.some(x => x.id === d)) return null;
+      const opp = otherSide(meSide()), was = planKey();
+      // (their list's own disposition is not kept as an override)
+      if (d === listDisp(opp)) delete b.settings[`disp${opp}`]; else b.settings[`disp${opp}`] = d;
+      b.settings.variant = lay.variant;
+      if (was && was !== planKey()) b.layFrom = was;
+      if (b.layGhost === planKey()) b.layGhost = null;
+      b.sel = b.sel2 = null; b.layPick = false;
+      console.log(`[board] layouts: ${lay.id} (they: ${d}${d === listDisp(opp) ? ', their list' : ''}); ${layoutPlans().some(p => p.layout.id === lay.id) ? 'its plan is there' : 'no plan yet'}`);
+      persistBoard();
+      return 'render';
+    }
+    case 'board-lay-copy': {
+      const sel = typeof document !== 'undefined' ? document.getElementById('board-lay-from') : null;
+      // (the empty plan is the start the copy is undone back to: an empty plan's first save is not an undo step)
+      planRoot(); recordHistory();
+      if (copyPlanFrom(sel?.value || b.layFrom)) persistBoard();
+      return 'render';
+    }
+    case 'board-lay-note-off': b.layNote = null; return 'render';
     case 'board-reuse':
       if (reusePlan()) persistBoard();
       return 'render';
@@ -6012,6 +6184,8 @@ export function boardChange(el) {
     return 'render'; // the units still to place (above the map) change too
   }
   if (el.dataset.input === 'board-cmp') { b.cmp = el.value || null; persistBoard(); refreshBoard(); return null; }
+  if (el.dataset.input === 'board-lay-from') { b.layFrom = el.value || null; return null; }
+  if (el.dataset.input === 'board-lay-ghost') { b.layGhost = el.value || null; console.log(`[board] layouts: ghost of ${b.layGhost ?? 'nothing'}`); return true; }
   if (el.dataset.input === 'board-photo') {
     const file = el.files?.[0];
     const key = photoKey();
@@ -6252,7 +6426,9 @@ export function _boardDebug() {
     // test hook: show a given 💡 line (e.g. a combination the test armies never produce) on the current matchup
     showHints: (best) => { if (!oddsMemo.spec) return false; oddsMemo.hints = { state: 'done', best }; for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody(); return true; }, moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
     next: (() => { const d = nextTurnData(); return d ? { opp: d.opp, fresh: d.fresh, hand: d.hand, reserves: d.reserves, res: d.res, my: d.my, play: playMemo.key === nextMemo.key ? playMemo : { state: 'idle' }, log: logStore(), strats: stratMemo.key === nextMemo.key ? stratMemo : { state: 'idle' }, advise: { info: adviseInfo, state: currentAdvice()?.state ?? null, text: currentAdvice()?.text ?? null, pasted: !!currentAdvice()?.pasted, plan: planData(), pasteError: boardState().pasteError ?? null, kept: livePlan()?.advice ?? null, prompt: () => { const r = adviseRequest(); return r ? promptText(r) : null; }, agreed: adviseAgreed(), size: (() => { const r = adviseRequest(); return r ? payloadSize(r) : null; })(), request: adviseRequest }, hint: boardState().hint ?? null, hintText: hintData()?.text ?? null, moves: moveMemo.key === nextMemo.key ? moveMemo : null } : null; })(),
-    stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })), plan: plan(), sel: boardState().sel, hint: boardState().hint ?? null, sel2: boardState().sel2, selMore: boardState().selMoreFor === boardState().sel ? boardState().selMore ?? [] : [], photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),
+    stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })),
+    // (1.195.0) each placed unit's model bases on the board, and the pairs of units of one side whose bases overlap
+    bases: (() => { const all = placed().map(t => ({ tk: t.tk, ms: (unitShape(t.tk, stepTokens()[t.tk]) ?? []).map(m => ({ x: t.x + m.dx, y: t.y + m.dy, r: m.r })) })); const ov = []; for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const a = all[i], c = all[j]; if (a.tk[0] === c.tk[0] && a.ms.some(m => c.ms.some(n => Math.hypot(m.x - n.x, m.y - n.y) < m.r + n.r - 0.05))) ov.push([a.tk, c.tk]); } return { overlaps: ov }; })(), plan: plan(), sel: boardState().sel, hint: boardState().hint ?? null, sel2: boardState().sel2, selMore: boardState().selMoreFor === boardState().sel ? boardState().selMore ?? [] : [], photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),
     units: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, models: t.models, keywords: t.u.cu.keywords ?? [], ranges: t.u.ranges, assaultRanges: t.u.assaultRanges ?? [], advance: t.u.advance ?? null, move: t.u.move })), danger: boardState().danger ?? null, trails: trailsOn(), trailList: unitTrails(),
     arrive: (() => { const a = arriveInfo(boardState()); return a ? { for: a.X, round: a.round, off: a.off.map(u => u.name), deepStrike: a.dsOff.map(u => u.name), zones: a.zones, zone: a.zone } : null; })(),
     // the coach: the plan in hand, what it was worked out for, what is ticked off (input: the table as it would be asked now)
