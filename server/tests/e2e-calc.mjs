@@ -6265,13 +6265,14 @@ Aggressor Squad (95 points)
     await yp.fill('textarea[data-side="A"]', SW_LIST); await yp.tap('button[data-action="parse"][data-side="A"]');
     await yp.fill('textarea[data-side="B"]', ORK_LIST); await yp.tap('button[data-action="parse"][data-side="B"]');
     await yp.tap('button[data-action="view"][data-value="board"]');
-    await yp.waitForSelector('#board-lay-bar');
+    await yp.waitForSelector('#board-lay-pick');
     const ytxt = async (q) => (await yp.textContent(q)).replace(/\s+/g, ' ').trim();
     const yb = () => yp.evaluate(() => window.__calc.board());
-    check('Plan: the layout bar names the map and both primaries, on every step', /Layout A · .+ · you .+ v .+/.test(await ytxt('#board-lay-now')), await ytxt('#board-lay-now'));
+    check('Plan: 🗺 Layout A in the steps row (the map keeps its place: nothing above it until it is opened)', /🗺 Layout A/.test(await ytxt('#board-lay-pick')) && (await yp.locator('#board-lay-bar').count()) === 0 && /Layout A · .+ · you play .+ v .+/.test(await yp.getAttribute('#board-lay-pick', 'title')), await yp.getAttribute('#board-lay-pick', 'title'));
     await yp.tap('#board-place-all-A'); await yp.tap('#board-place-all-B');
     const home = (await yb()).layout, homeToks = JSON.stringify((await yb()).tokens);
     await yp.tap('#board-lay-pick');
+    check('opened: the map and both primaries named above the picker', /Layout A · .+ · you .+ v .+/.test(await ytxt('#board-lay-now')), await ytxt('#board-lay-now'));
     const pick = await yp.evaluate(() => ({ groups: [...document.querySelectorAll('#board-lay-picker .lay-grp')].map(g => ({ disp: g.dataset.disp, head: g.querySelector('.lay-grp-h').textContent.replace(/\s+/g, ' ').trim(), n: g.querySelectorAll('.lay-btn').length })),
       ids: [...document.querySelectorAll('#board-lay-picker .lay-btn')].map(b => b.dataset.layout), on: [...document.querySelectorAll('#board-lay-picker .lay-btn[aria-pressed="true"]')].map(b => b.dataset.layout) }));
     check('🗺 Layouts: 5 rows (each disposition they could bring, with the two primaries it makes), 3 maps each, all different; theirs first, the map on screen marked',
@@ -6289,6 +6290,7 @@ Aggressor Squad (95 points)
     const cp1 = await yb();
     check('Copy it here: every unit of both armies placed, none on top of another; the note says to check the units it had to move',
       cp1.tokens.length === JSON.parse(homeToks).length && cp1.bases.overlaps.length === 0 && /Copied from Layout A/.test(await ytxt('#board-lay-note')) && (await yp.locator('#board-lay-carry').count()) === 0, JSON.stringify({ n: cp1.tokens.length, ov: cp1.bases.overlaps, note: await ytxt('#board-lay-note') }));
+    check('… and the 🗺 chip now says Layout B', /Layout B/.test(await ytxt('#board-lay-pick')));
     await yp.evaluate(() => document.getElementById('board-lay-bar')?.scrollIntoView({ block: 'start' }));
     await yp.screenshot({ path: join(SHOTS, 'calc_194_layout_copied.png') });
     await yp.tap('#board-undo');
@@ -6300,19 +6302,21 @@ Aggressor Squad (95 points)
     await yp.locator(`#board-lay-picker .lay-btn[data-layout="${home}"]`).tap();
     check('back on the first map: its plan is exactly as it was, and their list\'s disposition is back (no override kept)',
       (await yb()).layout === home && JSON.stringify((await yb()).tokens) === homeToks && (await yp.evaluate(() => window.__calc.state.board.settings.dispB)) === undefined);
-    // 👻 the copied layout's plan, moved here: it lands where this plan has the units (the same rule both ways), so
-    // move one unit and the ghost shows where the other plan has it
+    // 👻 the copied layout's plan, moved here (picked in the open picker; the line stays while it is on)
+    await yp.tap('#board-lay-pick');
     await yp.selectOption('#board-lay-ghost', { index: 1 });
     await yp.waitForSelector('#board-lay-ghost-info');
     check('👻 Ghost: another layout\'s plan drawn here as dashed bases (my units), with a line that says which', (await yp.locator('#board-ghosts[data-lay-ghost]').count()) === 1 && /Dashed bases: your plan on Layout B/.test(await ytxt('#board-lay-ghost-info')), await ytxt('#board-lay-ghost-info'));
+    await yp.tap('#board-lay-close');
+    check('closed, the ghost and its line stay (with its switch)', (await yp.locator('#board-ghosts[data-lay-ghost]').count()) === 1 && (await yp.locator('#board-lay-ghost').count()) === 1 && (await yp.locator('#board-lay-picker').count()) === 0);
     await yp.selectOption('#board-lay-ghost', { index: 0 });
-    check('… and off again', (await yp.locator('#board-ghosts').count()) === 0);
+    check('… and off again: no ghost, and nothing above the map', (await yp.locator('#board-ghosts').count()) === 0 && (await yp.locator('#board-lay-bar').count()) === 0);
     // a game on the tracker: the switcher is locked like the set-up
     await yp.tap('button[data-action="view"][data-value="setup"]');
     await toScore(yp);
     await yp.tap('button[data-action="mission-score-step"][data-side="A"][data-k="primary"][data-delta="5"]');
     await yp.tap('#tab-board');
-    await yp.waitForSelector('#board-lay-bar');
+    await yp.waitForSelector('#board-lay-pick');
     if ((await yp.getAttribute('#board-lay-pick', 'aria-expanded')) !== 'true') await yp.tap('#board-lay-pick');
     const lk = await yp.evaluate(() => ({ lock: !!document.getElementById('board-lay-lock'), off: document.querySelectorAll('#board-lay-picker .lay-btn:disabled').length, n: document.querySelectorAll('#board-lay-picker .lay-btn').length }));
     check('a game on the tracker: 🗺 Layouts says it is locked and only the map on screen can be tapped', lk.lock && lk.off === lk.n - 1, JSON.stringify(lk));
@@ -6325,7 +6329,7 @@ Aggressor Squad (95 points)
     await pp.fill('textarea[data-side="A"]', SW_LIST); await pp.tap('button[data-action="parse"][data-side="A"]');
     await pp.fill('textarea[data-side="B"]', ORK_LIST); await pp.tap('button[data-action="parse"][data-side="B"]');
     await pp.tap('button[data-action="view"][data-value="board"]');
-    await pp.waitForSelector('#board-lay-bar');
+    await pp.waitForSelector('#board-lay-pick');
     await pp.tap('#board-lay-pick');
     const fitP = await pp.evaluate(() => ({ sx: document.documentElement.scrollWidth, vw: innerWidth, btn: Math.min(...[...document.querySelectorAll('#board-lay-picker .lay-btn')].map(b => b.getBoundingClientRect().height)) }));
     check('phone: the picker fits the screen (nothing wider) and every map is a big enough target (44 px or more)', fitP.sx <= fitP.vw + 1 && fitP.btn >= 44, JSON.stringify(fitP));

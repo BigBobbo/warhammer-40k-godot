@@ -3790,6 +3790,14 @@ function layoutPickHtml() {
     <div class="tiny muted" style="margin:6px 0">You: <b>${esc(dispositionName(myD))}</b>. Each row is a disposition they could bring (the pair of primaries it makes), each card a map. Every layout keeps its own plan.</div>
     ${groups}</div>`;
 }
+/** The steps row's 🗺 chip on Plan: the layout on the map; it opens every layout and mission (1.195.0). */
+function layoutChipHtml() {
+  if (ctx.state.view === 'table' || livePlan() || !planRoot()) return '';
+  const l = currentLayout();
+  if (!l) return '';
+  const b = boardState(), ms = missionsFor(dispOf('A'), dispOf('B')), me = meSide(), open = !!b.layPick;
+  return `<button class="chip nocheck${open ? ' on' : ''}" data-action="board-lay-pick" id="board-lay-pick" aria-expanded="${open}" title="${ctx.esc(`${layoutName(l)} · you play ${ms[me] ?? '?'} v ${ms[otherSide(me)] ?? '?'}: every layout and mission`)}">🗺 Layout ${layoutLetter(l.variant)} ${open ? '▴' : '▾'}</button>`;
+}
 function layoutBarHtml() {
   if (ctx.state.view === 'table' || livePlan() || !planRoot()) return '';
   const l = currentLayout();
@@ -3802,17 +3810,19 @@ function layoutBarHtml() {
   const ghostOn = others.some(p => p.key === b.layGhost);
   const name = (tk) => { const [s, k] = tk.split(':'); return unitInfo(s, k)?.cu.name ?? tk; };
   const note = b.layNote?.to === l.id ? b.layNote : null;
+  // (only when there is something to show: the map keeps its place on screen otherwise)
+  if (!open && !note && !ghostOn && !(empty && from)) return '';
   return `<div class="card lay-bar" id="board-lay-bar" data-layout="${esc(l.id)}">
     <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
       <span class="grow small" id="board-lay-now">🗺 <b>${esc(layoutName(l))}</b> · you <b>${esc(ms[me] ?? '?')}</b> <span class="muted">v ${esc(ms[opp] ?? '?')}</span></span>
-      <button class="chip nocheck${open ? ' on' : ''}" data-action="board-lay-pick" id="board-lay-pick" aria-expanded="${open}">🗺 Layouts ${open ? '▴' : '▾'}</button>
+      ${open ? '<button class="icon-btn" data-action="board-lay-pick" id="board-lay-close" aria-label="Close the layouts">✕</button>' : ''}
     </div>
     ${open ? layoutPickHtml() : ''}
     ${note ? `<div class="tiny" id="board-lay-note" style="margin-top:6px">📋 Copied from <b>${esc(note.from)}</b>: each unit moved by its nearest objective (home, expansion or centre) to the same one here${note.check.length ? `. Check ${note.check.length === 1 ? 'one unit' : `${note.check.length} units`}: ${[['zone', 'moved to fit your zone'], ['crowded', 'no room left in your zone (it overlaps another unit)'], ['far', 'far from every objective (placed by the nearest)']].map(([k, lab]) => { const us = note.check.filter(c => c.why === k); return us.length ? `<span data-check="${k}">${lab}: ${us.map(c => `<b>${esc(shortName(name(c.tk)))}</b>`).join(', ')}</span>` : ''; }).filter(Boolean).join('; ')}` : ''}. <button class="linkish tiny" data-action="board-lay-note-off" aria-label="Close">✕</button></div>` : ''}
     ${empty && from ? `<div class="lay-carry" id="board-lay-carry"><div class="small"><b>Start from a plan you made on another layout?</b> <span class="muted">A copy, moved by objective role: each unit keeps where it stood from its objective (home, expansion or centre) around the same kind here; on Deploy, inside your zone. The other plan stays as it is.</span></div>
       <div class="row" style="gap:6px;margin-top:6px"><select class="sel grow" data-input="board-lay-from" id="board-lay-from" aria-label="Plan to copy">${others.map(p => `<option value="${esc(p.key)}" ${p.key === from.key ? 'selected' : ''}>${esc(layoutWithMission(p.layout))} (${p.units} placed)</option>`).join('')}</select>
       <button class="btn primary" data-action="board-lay-copy" id="board-lay-copy">Copy it here</button></div></div>` : ''}
-    ${others.length ? `<div class="row" style="gap:6px;margin-top:6px;align-items:center"><span class="tiny muted">👻 Ghost</span><select class="sel grow" data-input="board-lay-ghost" id="board-lay-ghost" aria-label="Draw the plan of another layout here"><option value="">another layout's plan: off</option>${others.map(p => `<option value="${esc(p.key)}" ${p.key === b.layGhost ? 'selected' : ''}>${esc(layoutWithMission(p.layout))}</option>`).join('')}</select></div>
+    ${others.length && (open || ghostOn) ? `<div class="row" style="gap:6px;margin-top:6px;align-items:center"><span class="tiny muted">👻 Ghost</span><select class="sel grow" data-input="board-lay-ghost" id="board-lay-ghost" aria-label="Draw the plan of another layout here"><option value="">another layout's plan: off</option>${others.map(p => `<option value="${esc(p.key)}" ${p.key === b.layGhost ? 'selected' : ''}>${esc(layoutWithMission(p.layout))}</option>`).join('')}</select></div>
       ${ghostOn ? `<div class="tiny" id="board-lay-ghost-info" style="margin-top:4px">${compareInfo()}</div>` : ''}` : ''}
   </div>`;
 }
@@ -3855,6 +3865,7 @@ function stepsRowHtml() {
           : '<button class="chip" data-action="board-live" id="board-live" title="Start the game from this plan: the table starts where this plan has your units now; the table and the tracker are on Play" aria-label="Start the game from this plan">▶ Start the game</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
+        ${layoutChipHtml()}
         <span class="grow"></span>
         <span class="row board-tools"><span class="row undo-host" id="board-undo-host">${undoButtons()}</span>${ctx.seg('board-mode', b.mode, [['move', '✋ Move'], ['ruler', '📏 Ruler'], ['meas', '📐 Bases']], 'compact')}</span>
         <span class="undo-note-row" id="board-undo-note-host">${undoNote()}</span>
