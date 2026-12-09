@@ -77,6 +77,43 @@ were not changed).
   art stands and of its piece's shape, drawn contacts kept, facts read off p10, p11, p13, p15, p16, p22, p27, p29, p31,
   p33, p36, p39, p44, p46, p49). Overlays of all 45 cards are written by the audit's `--overlays`.
 
+## Event Companion v1.4 (2026-12-09)
+
+GW's Event Companion **v1.4** (93 pages, sha256 `a71bb588…114c`; not committed) redraws **26 of the 45 layout cards**
+(its page 7 lists them; it also amends a mission card and the FAQs, page 4: not covered here). The redrawn cards are
+single raster images (~29-50 px per inch), not vector art, so the v1.2 tool above cannot read them. Most move terrain
+substantially and several change deployment (e.g. p10 Take and Hold vs Take and Hold B: Dawn of War to Search and
+Destroy; p17: Hammer and Anvil to Sweeping Engagement).
+
+- **Applied so far: the 10 Take and Hold cards** (p10, 11, 12, 14, 15, 16, 17, 19, 20, 23). The other 16 (p26, 27,
+  31, 32, 33, 35, 39-45, 47, 51, 53) still carry their v1.2 geometry.
+- **Tool:** `scripts/40kdc/ec14/rebuild-v14-layouts.py PDF --v12 V12.json --pages 10,11,...` (`V12.json` is the
+  v1.2 bundle, `cd server && node tools/gen-calc-terrain.mjs --v12-json V12.json`; Python with numpy, scipy, opencv,
+  PyMuPDF). It writes `server/tools/data/terrain-11e-v14-layouts.json`: whole-layout replacements (pieces, objectives,
+  deployment, the card's icons, per-piece provenance), which `gen-calc-terrain.mjs` applies over the v1.2 layouts,
+  refusing an entry without the standard kit (4 large, 2 trapezoid, 4 medium, 2 long line, 4 short line areas) or with
+  a feature or objective on a missing area. `--overlays DIR` draws the fit over each card for review.
+- **Method:** the board is the inner edge of the card's border; the red / blue zones are scored against every
+  deployment. Terrain areas: each template is correlated over the card at every 2 degrees (footprint fill and dark
+  outline), the best non-overlapping set of exactly the kit's 16 is chosen (branch and bound over the top candidates of
+  twin pairs), then fitted jointly with exact 180-degree symmetry; near-square pieces are squared, pieces whose
+  corners sit on the card's dotted guide lines are snapped to them, and a square piece within 0.12" of a whole inch
+  from the table edges is moved onto it (the cards dimension in whole inches: p16's large ruin, printed 4" and 5",
+  reads 4.05" and 5.08" off the raster). Eye / crossed-eye icons decide links (one area or
+  separate). Walls and features: every area takes a v1.2 area's kit of the same template (any of its symmetries),
+  scored against the card's green / gold art, with **the card's 28 pieces enforced** (a long ruin's art and a balanced
+  one's are both L's: AB/CD vs EF/GH; a balanced ruin takes the right-hand outline, as the v1.2 audit found for
+  AB/CD art), then nudged onto the art (at most 0.6" and never further off its area than the
+  kit had it). Objectives come from the icons: home (red / blue tower), expansion (diamond), centre (skull); one centre
+  icon on two touching areas is one objective hosted by both; two centre icons (p12, p14) are two.
+- **Checks:** `server/tests/terrain-v14-layouts.test.mjs` (bundle = fixture, the kit on every card, every piece its
+  template's exact shape, no overlaps, features on their areas, objectives on their icons' hosts, deployment fit, facts
+  off p10, p11, p12, p14, p17); `terrain-pdf-layouts.test.mjs` keeps its v1.2 checks for the cards not redrawn, and
+  its symmetry and 28-piece checks for all 45. Spot checks of printed labels against the result: within 0.05-0.2"
+  before guide-line snapping.
+- **Limits:** positions are read from a raster at ~0.03" per pixel; there is no vector outline or printed-label solve as
+  for v1.2. Feature kits are v1.2 placements re-fitted to the new art, not the art itself.
+
 ## Inputs and how to reproduce
 
 | Input | Value |

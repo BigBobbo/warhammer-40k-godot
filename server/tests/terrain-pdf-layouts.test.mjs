@@ -14,6 +14,10 @@ const { LAYOUTS } = await import(new URL('../public/calc/terrain-11e.mjs', impor
 const { SHAPES } = await import(new URL('../public/terrain/layout.mjs', import.meta.url).href);
 const SHAPE_AREA = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, Math.abs(v.poly.reduce((t, a, i) => { const b = v.poly[(i + 1) % v.poly.length]; return t + a[0] * b[1] - a[1] * b[0]; }, 0)) / 2]));
 const FIX = JSON.parse(readFileSync(new URL('../tools/data/terrain-11e-pdf-layouts.json', import.meta.url), 'utf8'));
+// the cards the Event Companion v1.4 redrew (whole layouts, terrain-11e-v14-layouts.json, tested by
+// terrain-v14-layouts.test.mjs) replace their v1.2 geometry: the v1.2 fixture's checks apply to the rest
+const V14 = JSON.parse(readFileSync(new URL('../tools/data/terrain-11e-v14-layouts.json', import.meta.url), 'utf8')).layouts;
+const V12_LAYOUTS = LAYOUTS.filter(l => !V14[l.id]);
 const W = 44, H = 60;
 const r180 = ([x, y]) => [W - x, H - y];
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -97,6 +101,7 @@ test('the fixture covers the 45 cards once each, pages 9 to 53, with provenance 
   for (const id of ids) {
     const F = FIX.layouts[id];
     assert.ok(/ vs /.test(F.card) && /[ABC]$/.test(F.card), `${id}: ${F.card}`);
+    if (V14[id]) continue; // redrawn: its areas come from the v1.4 fixture
     for (const p of layout(id).pieces.filter(q => q.cls === 'area')) {
       assert.ok(F.provenance[p.id]?.outline, `${id} ${p.id}: fitted to the card's own outline`);
       assert.ok(F.provenance[p.id].pdf_fit_poly?.length === p.poly.length, `${id} ${p.id}: the drawn outline recorded`);
@@ -105,7 +110,7 @@ test('the fixture covers the 45 cards once each, pages 9 to 53, with provenance 
 });
 
 test('terrain-11e.mjs is the fixture\'s geometry: every polygon, changed parent and link, added area and objective', () => {
-  for (const L of LAYOUTS) {
+  for (const L of V12_LAYOUTS) {
     const F = FIX.layouts[L.id], P = byId(L);
     for (const [pid, fp] of Object.entries(F.pieces)) {
       assert.ok(P[pid], `${L.id}: ${pid} in the bundle`);
@@ -145,7 +150,7 @@ test('every layout is exactly 180-degree symmetric: areas, walls and objectives 
 
 test('every area is where the card draws it: 0.3" plus what its provenance documents', () => {
   let worst = 0, n = 0;
-  for (const L of LAYOUTS) {
+  for (const L of V12_LAYOUTS) {
     const F = FIX.layouts[L.id];
     for (const p of L.pieces.filter(q => q.cls === 'area' && F.provenance[q.id]?.pdf_fit_poly)) {
       const pv = F.provenance[p.id];
@@ -160,7 +165,7 @@ test('every area is where the card draws it: 0.3" plus what its provenance docum
       assert.ok(gap <= allowed, `${L.id} ${p.id}: ${gap.toFixed(2)}" from the drawn outline (allowed ${allowed.toFixed(2)}")`);
     }
   }
-  assert.ok(n >= 700, `${n} areas checked`);
+  assert.ok(n >= 15.5 * V12_LAYOUTS.length, `${n} areas checked`);
 });
 
 test('every card carries the same 28 pieces (a ruin and its mirror image are one piece)', () => {
@@ -174,7 +179,7 @@ test('every card carries the same 28 pieces (a ruin and its mirror image are one
 
 test('every wall and feature stands on its footprint where the card\'s art draws it (to 0.3" plus half its twin gap)', () => {
   let n = 0, kept = [];
-  for (const L of LAYOUTS) {
+  for (const L of V12_LAYOUTS) {
     const F = FIX.layouts[L.id], P = byId(L);
     for (const f of L.pieces.filter(q => q.cls !== 'area')) {
       const pv = F.provenance[f.id] ?? {};
@@ -215,13 +220,13 @@ test('every wall and feature stands on its footprint where the card\'s art draws
       assert.ok(off <= max, `${L.id} ${f.id}: a corner ${off.toFixed(2)}" off the terrain areas (allowed ${max})`);
     }
   }
-  assert.ok(n >= 1250, `${n} features checked against the art`);
+  assert.ok(n >= 27.5 * V12_LAYOUTS.length, `${n} features checked against the art`);
   assert.ok(kept.length <= 8, `kept the data's place: ${kept.join(', ')}`);
 });
 
 test('pieces the card draws touching touch; pieces it draws apart do not overlap', () => {
   let n = 0;
-  for (const L of LAYOUTS) {
+  for (const L of V12_LAYOUTS) {
     const F = FIX.layouts[L.id], P = byId(L);
     for (const [a, pv] of Object.entries(F.provenance)) {
       for (const [b, drawnGap] of Object.entries(pv.drawn_contacts ?? {})) {
@@ -238,44 +243,25 @@ test('pieces the card draws touching touch; pieces it draws apart do not overlap
       assert.ok(d <= 0.1, `${L.id} ${areas[i].id} and ${areas[j].id} overlap ${d.toFixed(2)}" deep`);
     }
   }
-  assert.ok(n >= 60, `${n} drawn contacts checked`);
+  assert.ok(n >= 1.3 * V12_LAYOUTS.length, `${n} drawn contacts checked`);
 });
 
 test('facts read off the cards', () => {
-  // p10, TAKE AND HOLD vs TAKE AND HOLD B: the two centre mediums are one area (the centre objective's), linked
-  const m2 = layout('take_and_hold_mirror_2'), P10 = byId(m2);
-  assert.equal(FIX.layouts.take_and_hold_mirror_2.page, 10);
-  assert.equal(P10['area-medium-3'].link, 'Center');
-  assert.equal(P10['area-medium-4'].link, 'Center');
-  const centre = m2.objectives.find(o => o.role === 'central');
-  assert.deepEqual([...centre.host].sort(), ['area-medium-3', 'area-medium-4']);
-  // and its two trapezoids, drawn 13.8" apart, are no longer linked into one area
-  assert.equal(P10['area-trapezoid-13'].link ?? null, null);
-  // the card draws a balanced ruin (AB art) at each trapezoid's sharp corner, the tiny corner at the top
   const near = (P, cls, at, r, parent) => Object.values(P).filter(f => f.cls !== 'area' && pieceClass(f.id) === cls
     && (!parent || f.parent === parent) && dist(centroid(f.poly), at) < r);
-  assert.equal(near(P10, 'corner-ruin-balanced', [22.9, 41.4], 1.2, 'area-trapezoid-13').length, 1, 'p10 balanced ruin on the trapezoid');
-  assert.ok(dist(centroid(P10['corner-tiny-15'].poly), [28.7, 34.3]) < 1.0, 'p10 tiny corner');
-  // ... and its gold short corners on the far corner of large-29/30 (art at 34.5, 33.7), not 3.5" away (review F4)
-  assert.equal(near(P10, 'corner-short', [34.5, 33.7], 1.0, 'area-large-29').length, 1, 'p10 short corner on its art');
-
+  // (pages 10, 11, 15 and 16 were redrawn in v1.4: their v1.2 facts are gone with their v1.2 geometry; their v1.4
+  // facts are in terrain-v14-layouts.test.mjs)
+  for (const id of ['take_and_hold_mirror_2', 'take_and_hold_mirror_3', 'take_and_hold_vs_disruption_1', 'take_and_hold_vs_disruption_2']) assert.ok(V14[id], `${id} redrawn in v1.4`);
   // walls the review found on the wrong piece, corner or side (F1, F3, F4): each now where the card's art is
-  const P11 = byId(layout('take_and_hold_mirror_3'));
-  assert.equal(near(P11, 'corner-ruin', [8.42, 49.96], 1.5, 'area-large-21').length, 1, 'p11: the GH ruin on large-21');
-  assert.equal(near(P11, 'corner-short', [29.1, 51.81], 1.0, 'area-large-43').length, 1, 'p11: the gold short corner on large-43');
-  assert.equal(Object.values(P11).filter(f => f.parent === 'area-large-43' && pieceClass(f.id) === 'corner-ruin').length, 0, 'p11: no long ruin on large-43');
   const P13 = byId(layout('take_and_hold_vs_purge_the_foe_2'));
   assert.equal(near(P13, 'corner-short', [33.37, 53.33], 1.0, 'area-large-17').length, 1, 'p13: the short corner on its art');
-  const P15 = byId(layout('take_and_hold_vs_disruption_1'));
-  assert.ok(dist(centroid(P15['corner-ruin-balanced-right-31'].poly), [9.14, 12.79]) < 2.0, 'p15: the CD ruin on the right of large-30, where its art is');
-  assert.ok(dist(centroid(P15['corner-ruin-balanced-right-31'].poly), [5.63, 14.58]) > 3.0, 'p15: not on the left side');
   const P22 = byId(layout('take_and_hold_vs_priority_assets_2'));
   for (const g of ['generator-25', 'generator-26']) assert.ok(['area-medium-11', 'area-medium-12'].includes(P22[g].parent), `p22 ${g} on medium-11/12`);
   for (const k of [13, 14, 15, 16]) assert.ok(['area-medium-23', 'area-medium-24'].includes(P22[`corner-short-${k}`].parent), `p22 corner-short-${k} on medium-23/24`);
   const P49 = byId(layout('priority_assets_vs_reconnaissance_2'));
   assert.equal(near(P49, 'corner-tiny', [17.43, 33.87], 1.0, 'area-trapezoid-3').length, 1, 'p49: the tiny corner on its art');
   // the three cards whose data lacked 4 walls (F2) now carry them where the art is
-  for (const [id, art] of [['take_and_hold_vs_disruption_2', [[36.47, 10.99], [7.36, 49.35]]], ['take_and_hold_vs_priority_assets_2', [[4.78, 37.69], [39.15, 22.52], [6.45, 31.35], [37.57, 28.65]]],
+  for (const [id, art] of [['take_and_hold_vs_priority_assets_2', [[4.78, 37.69], [39.15, 22.52], [6.45, 31.35], [37.57, 28.65]]],
     ['disruption_vs_purge_the_foe_3', [[10.06, 12.95], [34.01, 47.02], [10.77, 6.76], [33.19, 53.33]]]]) {
     const added = FIX.layouts[id].added.filter(a => a.cls !== 'area');
     assert.equal(added.length, 4, `${id}: 4 walls added`);
@@ -294,10 +280,6 @@ test('facts read off the cards', () => {
   // printed labels a neighbour used to hold back (review G3, G4) now hold: the neighbour moves with the piece
   const lab = (id, pid, text, from) => FIX.layouts[id].provenance[pid].labels.find(l => l.label === text && l.from === from);
   assert.ok(Math.abs(lab('purge_the_foe_vs_reconnaissance_2', 'area-medium-27', '18"', 'board edge y=0').data - 18) <= 0.05, 'p31 18" holds');
-  // p16's short-line-39 carries two labels (17" and 9") that its drawn angle cannot both meet exactly (the turn is held
-  // to 1.5 deg): both now hold to 0.1" (the 9" was 0.29" off, held back by its neighbour), the rest is in label_not_met
-  assert.ok(Math.abs(lab('take_and_hold_vs_disruption_2', 'area-short-line-39', '9"', 'board edge y=60').data - 9) <= 0.1 + 1e-9, 'p16 9" holds');
-  assert.ok(Math.abs(lab('take_and_hold_vs_disruption_2', 'area-short-line-39', '17"', 'board edge x=0').data - 17) <= 0.1 + 1e-9, 'p16 17" holds');
 
   // p39, DISRUPTION vs RECONNAISSANCE A: 16 areas; its two catwalks stand on short-line areas the game data lacks
   const dr = layout('disruption_vs_reconnaissance_1'), P39 = byId(dr);

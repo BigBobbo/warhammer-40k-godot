@@ -490,7 +490,9 @@ export function mapSvg(layout, o = {}) {
         if (o === s || !clipSeg(o.A, o.B, near)) continue;
         if (o.t.owners.some(w => t.owners.includes(w))) { same++; if (certain.has(o)) hard = true; } else { other++; if (!onOwn && certain.has(o)) hard = true; }
       }
-      cost += 2 * Math.min(1, same) + (other ? (onOwn ? 0.5 : OTHER_LINE) : 0);
+      // (off its own line, on a line of its own piece reads as that line's number: worse than on its own line where the
+      // two cross - a corner two pieces share, 1" from one piece's other point: p23 of the Event Companion v1.4)
+      cost += 2 * Math.min(1, same) + (same && !onOwn ? 1 : 0) + (other ? (onOwn ? 0.5 : OTHER_LINE) : 0);
       return { c, box, cost, hard };
     });
     /** A spot's cost with the labels already placed (boxes): a label on a label is a fault. */

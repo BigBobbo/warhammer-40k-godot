@@ -47,6 +47,7 @@ test('a round is fixed by the two dispositions: both primaries and three layouts
     assert.deepEqual(back.layouts.map(l => l.id), m.layouts.map(l => l.id));
   }
   const th = B.matchupFor('take-and-hold', 'reconnaissance');
-  assert.deepEqual(th.layouts.map(l => l.deployment), ['tipping_point', 'dawn_of_war', 'search_and_destroy'], 'as revised on 30 September 2026');
+  // as revised on 30 September 2026, then the Event Companion v1.4 (9 December 2026) swapped B and C's deployments
+  assert.deepEqual(th.layouts.map(l => l.deployment), ['tipping_point', 'search_and_destroy', 'dawn_of_war'], 'as the Event Companion v1.4 draws them');
   assert.deepEqual([1, 2, 3].map(B.layoutLetter), ['A', 'B', 'C']);
 });

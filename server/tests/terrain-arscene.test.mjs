@@ -137,14 +137,14 @@ test('the bottom bar\'s words for the focused piece: number, name, size, turn an
   assert.equal(w.detail, `6" × 2" · rotated ${R.turnDeg(f2)}° · placed`);
   assert.deepEqual(w.lines.map(l => l.pin), [1, 2]);
   assert.deepEqual(w.lines.map(l => l.text), f2.anchors.map(a => R.describeAt(a, 'left')));
-  // its first point, [22.18, 12.38] on the card (as the Event Companion draws it, moved by its twin's printed 9" and
-  // 17", both now met to 0.1"; the game data had [22.02, 11.36]): 12.38" from the top edge (their left), 21.82" from the right
-  assert.deepEqual(f2.anchors[0].pt, [22.18, 12.38]);
-  assert.equal(w.lines[0].text, '12.4" from left · 21.8" from the far edge');
-  assert.equal(R.focusWords(LAYOUT, 2, { near: 'right' }).lines[0].text, '12.4" from right · 21.8" from your edge');
+  // its first point, [22.19, 10.68] on the card (the Event Companion v1.4 redraw of this layout, read off the card's
+  // raster; v1.2 had [22.18, 12.38]): 10.68" from the top edge (their left), 21.81" from the right
+  assert.deepEqual(f2.anchors[0].pt, [22.19, 10.68]);
+  assert.equal(w.lines[0].text, '10.7" from left · 21.8" from the far edge');
+  assert.equal(R.focusWords(LAYOUT, 2, { near: 'right' }).lines[0].text, '10.7" from right · 21.8" from your edge');
   const w1 = R.focusWords(LAYOUT, 1, { near: 'left' });
   assert.equal(w1.detail, '11.5" × 7" · square to the table');
-  // (the card draws this large area 4" from the top edge; the game data had 3")
+  // (the card draws this large area 4" from the top edge and 5" from the left, in v1.2 and v1.4; the game data had 3")
   assert.deepEqual(w1.lines, [{ pin: null, text: '4.0" from left · 5.0" from your edge' }]);
   const all = R.focusWords(LAYOUT, null, { placed: [1, 2, 99] });
   assert.equal(all.title, 'All 16 pieces');
