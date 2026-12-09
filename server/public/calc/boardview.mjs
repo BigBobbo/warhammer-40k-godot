@@ -3792,7 +3792,8 @@ function layoutPickHtml() {
 }
 /** The steps row's 🗺 chip on Plan: the layout on the map; it opens every layout and mission (1.195.0). */
 function layoutChipHtml() {
-  if (ctx.state.view === 'table' || livePlan() || !planRoot()) return '';
+  // (on the Deploy step only, with the rest of the map set-up: on a turn step the row is full and would push the map down)
+  if (ctx.state.view === 'table' || livePlan() || !planRoot() || curIndex() !== 0) return '';
   const l = currentLayout();
   if (!l) return '';
   const b = boardState(), ms = missionsFor(dispOf('A'), dispOf('B')), me = meSide(), open = !!b.layPick;
@@ -3802,7 +3803,7 @@ function layoutBarHtml() {
   if (ctx.state.view === 'table' || livePlan() || !planRoot()) return '';
   const l = currentLayout();
   if (!l) return '';
-  const b = boardState(), esc = ctx.esc, me = meSide(), opp = otherSide(me), open = !!b.layPick;
+  const b = boardState(), esc = ctx.esc, me = meSide(), opp = otherSide(me), open = !!b.layPick && curIndex() === 0;
   const ms = missionsFor(dispOf('A'), dispOf('B'));
   const others = layoutPlans().filter(p => p.layout.id !== l.id);
   const root = planRoot(), empty = unitsPlaced(root, me) === 0;
