@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.195.0",
+      "date": "2026-12-09",
+      "summary": "Combat Calc: switch layouts and missions on Plan, and carry your plan across",
+      "changes": [
+        "🗺 Layouts on Plan: every map and mission your disposition can meet (5 opponent dispositions × layouts A, B and C), with a small map of each and whether you have planned it; one tap switches, and each layout keeps its own plan",
+        "An empty layout offers to start from a plan you made on another one: each unit keeps where it stood from its objective (home, expansion or centre) around the same kind of objective on the new map; on Deploy it is fitted inside your zone without overlapping, and the units to check are listed",
+        "👻 Ghost: draw another layout's plan on this map as dashed bases, moved the same way",
+        "The switcher is locked while a game is on the tracker (Change anyway unlocks it)"
+      ]
+    },
+    {
       "version": "1.194.0",
       "date": "2026-12-08",
       "summary": "Combat Calc: one Coach card on Play, and your plan beside the game",
