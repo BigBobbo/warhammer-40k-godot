@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.196.0",
+      "date": "2026-12-09",
+      "summary": "Combat Calc: Take and Hold layouts updated to the Event Companion v1.4",
+      "changes": [
+        "🗺 The 10 Take and Hold layout cards Games Workshop redrew in the Event Companion v1.4 (9 Dec 2026) are in: Take and Hold vs Take and Hold B and C, vs Purge the Foe A and C, vs Disruption A, B and C, vs Reconnaissance B and C, vs Priority Assets C",
+        "Each one has the card's new terrain positions, walls, objectives and deployment (several cards changed deployment, e.g. Take and Hold vs Take and Hold B is now Search and Destroy)",
+        "Terrain the card marks as one area (the eye icon) is linked; Take and Hold vs Purge the Foe A and C have two centre objectives, as drawn",
+        "The other 16 layouts v1.4 redrew (Purge the Foe, Disruption, Reconnaissance and Priority Assets pairings) still show the v1.2 cards for now"
+      ]
+    },
+    {
       "version": "1.195.0",
       "date": "2026-12-09",
       "summary": "Combat Calc: switch layouts and missions on Plan, and carry your plan across",

@@ -580,7 +580,7 @@ try {
   check('board picks the mission from both lists (Take and Hold vs Take and Hold)', /Battlefield Dominance/.test(missionTxt) && /Tipping Point/.test(missionTxt), missionTxt);
   check('official layout drawn (terrain + zones)', (await page.locator('#board-svg polygon').count()) > 40);
   await page.tap('button[data-action="board-variant"][data-value="2"]');
-  check('layout 2 uses Dawn of War', /Dawn of War/.test(await page.textContent('#board-mission')));
+  check('layout 2 uses Search and Destroy (Event Companion v1.4)', /Search and Destroy/.test(await page.textContent('#board-mission')));
   await page.tap('button[data-action="board-variant"][data-value="1"]');
   await page.locator('button[data-action="board-place"][data-side="A"]', { hasText: 'Grey Hunters' }).tap();
   await page.locator('button[data-action="board-place"][data-side="B"]', { hasText: 'Beastboss + Boyz' }).first().tap();
@@ -1565,18 +1565,18 @@ try {
     let evd = await page.evaluate(() => window.__calc.event());
     const cust = evd.roster.find(r => /Custodes/.test(r.name)), orks = evd.roster.find(r => /Calc Test Waaagh/.test(r.name));
     check('pasting two lists at once adds both opponents, with faction and Force Disposition read from the list', evd.roster.length === before + 2 && cust?.faction === 'Adeptus Custodes' && orks?.faction === 'Orks' && cust.disp === 'take-and-hold' && /2 lists added/.test(await page.textContent('#event-msg')), JSON.stringify(evd.roster.map(r => [r.name, r.faction, r.disp])));
-    check('each opponent shows the primaries and the three deployments of that pairing', /You: Battlefield Dominance · they: Battlefield Dominance/.test(await page.textContent(`#event-roster [data-opp="${cust.id}"]`)) && /A Tipping Point · B Dawn of War · C Search and Destroy/.test(await page.textContent(`#event-roster [data-opp="${cust.id}"]`)));
+    check('each opponent shows the primaries and the three deployments of that pairing', /You: Battlefield Dominance · they: Battlefield Dominance/.test(await page.textContent(`#event-roster [data-opp="${cust.id}"]`)) && /A Tipping Point · B Search and Destroy · C Dawn of War/.test(await page.textContent(`#event-roster [data-opp="${cust.id}"]`)));
     // round 2 is on layout B against the Custodes
     await page.tap('#event-rounds [data-round="2"] button[data-action="event-layout"][data-value="2"]');
     await page.selectOption('#event-rounds [data-round="2"] select[data-input="event-opp"]', String(cust.id));
-    check('the round row says what the round will be', /You: Battlefield Dominance · they: Battlefield Dominance · Dawn of War/.test(await page.textContent('#event-rounds [data-round="2"]')));
+    check('the round row says what the round will be', /You: Battlefield Dominance · they: Battlefield Dominance · Search and Destroy/.test(await page.textContent('#event-rounds [data-round="2"]')));
     await intoView(page.locator('#event-rounds'));
     await page.screenshot({ path: join(SHOTS, 'calc_45_event.png') });
     await page.tap('#event-rounds [data-round="2"] button[data-action="event-start"]');
     await page.waitForSelector('#brief');
     const started = await page.evaluate(() => ({ view: window.__calc.state.view, b: window.__calc.state.armies.B.faction, layout: window.__calc.board().layout, round: window.__calc.event().round }));
     check('"Start" loads the opponent as army B, sets the round\'s layout and opens the matchup brief', started.view === 'intel' && started.b === 'Adeptus Custodes' && /^take_and_hold_mirror_2$/.test(started.layout) && started.round === 2
-      && /Round 2 · Layout B/.test(await page.textContent('#brief-round')) && /Dawn of War · Layout B/.test(await page.textContent('#brief-deploy')), JSON.stringify(started));
+      && /Round 2 · Layout B/.test(await page.textContent('#brief-round')) && /Search and Destroy · Layout B/.test(await page.textContent('#brief-deploy')), JSON.stringify(started));
     await page.waitForSelector('#brief-threats tbody tr', { timeout: 120000 });
     await page.waitForFunction(() => /you win/.test(document.getElementById('brief-forecast')?.textContent ?? ''), null, { timeout: 120000 });
     const brief = await page.evaluate(() => ({ threats: [...document.querySelectorAll('#brief-threats tbody tr')].map(r => r.textContent.replace(/\s+/g, ' ').trim()), answers: document.querySelectorAll('#brief-answers tbody tr').length, text: document.getElementById('brief-host').textContent }));

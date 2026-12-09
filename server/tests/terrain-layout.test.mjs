@@ -39,12 +39,14 @@ test('card frame: the Event Companion page, portrait 44" x 60", is the game\'s f
   const big = T.cardLayout('take_and_hold_mirror_1').footprints.find(f => f.id === 'area-large-14');
   const pdf = [[13.97, 21.02], [5.88, 17.52]];
   for (const i of [0, 1]) span(big.poly, i).forEach((v, k) => assert.ok(Math.abs(v - pdf[i][k]) < 0.2, `${'xy'[i]} ${v} vs the page's ${pdf[i][k]}`));
-  const ha = T.cardLayout('take_and_hold_vs_disruption_3');
+  // (Event Companion v1.4 redrew take_and_hold_vs_disruption_3 with Sweeping Engagement: take_and_hold_vs_disruption_1
+  // is Hammer and Anvil now; take_and_hold_mirror_2 became Search and Destroy, take_and_hold_mirror_3 is Dawn of War)
+  const ha = T.cardLayout('take_and_hold_vs_disruption_1');
   assert.equal(ha.deployment.id, 'hammer_anvil');
   const [h1, h2] = [1, 2].map(n => ha.zones.find(z => z.player === n).poly);
   assert.deepEqual([span(h1, 0), span(h1, 1)], [[0, 44], [0, 18]], 'player 1: the top short edge');
   assert.deepEqual([span(h2, 0), span(h2, 1)], [[0, 44], [42, 60]], 'player 2: the bottom short edge');
-  const dw = T.cardLayout('take_and_hold_mirror_2');
+  const dw = T.cardLayout('take_and_hold_mirror_3');
   assert.equal(dw.deployment.id, 'dawn_of_war');
   const [d1, d2] = [1, 2].map(n => dw.zones.find(z => z.player === n).poly);
   assert.deepEqual([span(d1, 0), span(d1, 1)], [[32, 44], [0, 60]], 'player 1: the right long edge');
@@ -55,7 +57,8 @@ test('layoutOptions: the three layouts of a pairing in either order, missions fo
   const ab = T.layoutOptions('take-and-hold', 'disruption'), ba = T.layoutOptions('disruption', 'take-and-hold');
   assert.deepEqual(ab.map(o => [o.letter, o.variant, o.id]), [['A', 1, 'take_and_hold_vs_disruption_1'], ['B', 2, 'take_and_hold_vs_disruption_2'], ['C', 3, 'take_and_hold_vs_disruption_3']]);
   assert.deepEqual(ba.map(o => o.id), ab.map(o => o.id));
-  assert.deepEqual(ab.map(o => o.deployment), [{ id: 'sweeping_engagement', name: 'Sweeping Engagement' }, { id: 'crucible_of_battle', name: 'Crucible of Battle' }, { id: 'hammer_anvil', name: 'Hammer and Anvil' }]);
+  // (as the Event Companion v1.4 draws them: v1.2 had Sweeping Engagement for A and Hammer and Anvil for C)
+  assert.deepEqual(ab.map(o => o.deployment), [{ id: 'hammer_anvil', name: 'Hammer and Anvil' }, { id: 'crucible_of_battle', name: 'Crucible of Battle' }, { id: 'sweeping_engagement', name: 'Sweeping Engagement' }]);
   const mine = (a, b) => MATCHUPS.find(m => m.mine === a && m.theirs === b).mission;
   assert.deepEqual(ab[0].missions, { A: mine('take-and-hold', 'disruption'), B: mine('disruption', 'take-and-hold') });
   assert.deepEqual(ba[0].missions, { A: ab[0].missions.B, B: ab[0].missions.A });
@@ -97,10 +100,8 @@ test('every layout: 16 numbered footprints, every other piece a feature of exact
     // every terrain area is a footprint
     for (const p of L.pieces.filter(p => p.cls === 'area')) assert.ok(c.footprints.some(f => f.id === p.id), `${c.id}: ${p.id}`);
   }
-  // a top-level wall that stands on a large area is that area's feature, not a footprint (the data has no parent link)
-  const t3 = T.cardLayout('take_and_hold_vs_reconnaissance_3');
-  assert.ok(!t3.footprints.some(f => f.id === 'corner-short-19'));
-  assert.equal(t3.footprints.find(f => f.features.some(x => x.id === 'corner-short-19')).id, 'area-large-17');
+  // (take_and_hold_vs_reconnaissance_3's free-standing corner-short-19, the case this used to pin, went with the card's
+  // v1.4 redraw: every wall of every layout now has a parent area)
   // disruption_vs_reconnaissance_1: the game data has two catwalks standing free (footprints of their own); the Event
   // Companion draws a short line area under each, so they are that area's features (the web data adds the areas)
   const dr = T.cardLayout('disruption_vs_reconnaissance_1');
@@ -174,7 +175,9 @@ test('handed features are named by the outline drawn, not by the data\'s id (F7)
   // balanced outline (as most of the game data had it), but page 39 (disruption_vs_reconnaissance_1), the one card
   // that draws its two AB ruins mirrored, gives the left. So 88 balanced-left ids are drawn as the right-hand outline
   assert.deepEqual(count, { 'corner-ruin-left': 90, 'corner-ruin-right': 90, 'corner-ruin-balanced-left': 2, 'corner-ruin-balanced-right': 178 });
-  assert.equal(renamed, 88);
+  // (88 until the Event Companion v1.4's Take and Hold cards, 2026-12-09: their pieces are named by the outline drawn,
+  // so the 20 renamed balanced ruins of those 10 cards went with them; their balanced ruins are right-handed too)
+  assert.equal(renamed, 68);
   const m1 = T.cardLayout('take_and_hold_mirror_1').footprints.flatMap(f => f.features).find(w => w.id === 'corner-ruin-balanced-left-46');
   assert.equal(m1.label, 'Ruin corner (balanced, right)');
   assert.equal(T.handedKind('corner-ruin-balanced-left', T.SHAPES['corner-ruin-balanced-left'].poly), 'corner-ruin-balanced-left');
@@ -385,7 +388,8 @@ test('sanity checks: on the table, features on their footprints, overlaps only w
   // none since the rebuild from the Event Companion's cards (2026-12-05): GW's dataset overlapped the central
   // trapezoids of disruption_vs_disruption_1 by 0.2" and two medium / short line pairs of
   // take_and_hold_vs_reconnaissance_2 by 0.3" (the cards draw them edge to edge); a wall of take_and_hold_mirror_2
-  // reached 2.2" past its trapezoid (the card draws it on the trapezoid's other corner)
+  // reached 2.2" past its trapezoid (the card draws it on the trapezoid's other corner). The 10 Take and Hold cards
+  // the Event Companion v1.4 redrew (rebuilt 2026-12-09) keep it that way
   const warned = Object.fromEntries(ALL.filter(c => c.warnings.length).map(c => [c.id, c.warnings]));
   assert.deepEqual(warned, {});
   // worked out here, independently: how far one footprint must slide to clear another (separating axes; every
@@ -417,8 +421,7 @@ test('sanity checks: on the table, features on their footprints, overlaps only w
   const d1 = T.cardLayout('disruption_vs_disruption_1');
   assert.deepEqual([7, 10].map(n => [d1.footprints[n - 1].kind, d1.footprints[n - 1].objective]), [['trapezoid', 'central'], ['trapezoid', 'central']]);
   assert.ok(T.overlapDepth(d1.footprints[6].poly, d1.footprints[9].poly) <= 0.03);
-  const t2 = T.cardLayout('take_and_hold_vs_reconnaissance_2'), fp = (id) => t2.footprints.find(f => f.id === id).poly;
-  for (const [a, b] of [['area-medium-35', 'area-short-line-41'], ['area-medium-36', 'area-short-line-42']]) assert.ok(T.overlapDepth(fp(a), fp(b)) <= 0.03, `${a} ${b}`);
+  // (take_and_hold_vs_reconnaissance_2's medium / short line pairs went with the card's v1.4 redraw)
 });
 
 test('formatting: inches to 0.1", to the nearest eighth, centimetres; edges; anchors described', () => {
