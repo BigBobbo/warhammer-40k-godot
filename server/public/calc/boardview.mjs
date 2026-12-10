@@ -15,7 +15,7 @@ import { advisePayload, payloadSize, promptText, tidyAnswer, parsePlan, resolveA
 import { SECONDARIES, PRIMARIES, coachActionNote, COACH_NO_ACTIONS } from './missions-11e.mjs';
 import { BATTLE_SHOCK_FLAG, HEROIC_NOTE, stratUses, shockedAtTurnStart } from './playtools.mjs';
 import { FLY_NOTE } from './paths.mjs';
-import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, shotReachCells, advanceOdds, advanceMax, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
+import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, shotReachCells, modelSees, advanceOdds, advanceMax, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
 import { inRange, ocInRange, planWarnings, arrivalZones, scoutCheck } from './planeval.mjs';
 import { photoFor, photoInfo, startPhoto, adjustPhoto, turnPhoto, removePhoto, photoScaleAt, _photoDebug } from './photoview.mjs';
 import { BASE_SIZES, baseToBase, measureError, fmtIn as fmtBase } from './measure.mjs';
@@ -2988,6 +2988,85 @@ function seeSvg(sel) {
   return out.join('');
 }
 
+// ---- 👁 Sight (1.199.0): any one model on the board, what it can see. The tool under the map turns it on; a tap on a
+// model picks it (any unit, either army), a tap on it again lets it go; b.sight = { tk, i } follows the unit from step
+// to step. Shaded: where a model on a 32 mm base would be visible to it; a line to each model of the other army it
+// sees (solid: all of it, dashed: part of it), a grey ring on each one it cannot see. Geometric only, as 👁 What it can see.
+let sightCache = { key: '', v: null };
+function sightPick() {
+  const b = boardState();
+  if (b.mode !== 'sight' || !b.sight) return null;
+  const t = placed().find(x => x.tk === b.sight.tk), m = t?.models[b.sight.i];
+  return t && m ? { t, m, i: b.sight.i, x: t.x + m.dx, y: t.y + m.dy } : null;
+}
+function sightOf(pk) {
+  const l = currentLayout();
+  if (!l || !pk) return null;
+  const { t, i } = pk, others = placed().filter(u => u.side !== t.side);
+  const sig = (u) => `${u.tk}@${u.x.toFixed(2)},${u.y.toFixed(2)},${u.rot}:${u.models.map(m => `${m.dx.toFixed(2)},${m.dy.toFixed(2)}`).join(';')}`;
+  const key = `${l.id}|${i}|${sig(t)}|${others.map(sig).join('|')}`;
+  if (sightCache.key !== key) {
+    const t0 = performance.now();
+    const cells = visibleCells({ ...t, models: [t.models[i]] }, l.pieces);
+    const sees = modelSees(t, i, others, l.pieces);
+    const units = others.map((u, k) => ({ u, sees: sees[k], n: sees[k].filter(x => x.any).length }));
+    const seen = units.reduce((a, r) => a + r.n, 0), total = units.reduce((a, r) => a + r.u.models.length, 0);
+    sightCache = { key, v: { cells, units, seen, total } };
+    console.log(`[board] sight: model ${i + 1} of ${t.tk} sees ${seen} of ${total} enemy models (${units.filter(r => r.n).length} of ${units.length} units), ${cells.cells.reduce((a, c) => a + c, 0)} squares (${Math.round(performance.now() - t0)} ms)`);
+  }
+  return sightCache.v;
+}
+/** Under the map: shading (under the bases). */
+function sightShadeSvg() {
+  const pk = sightPick(), v = sightOf(pk);
+  if (!v) return '';
+  const c = v.cells, out = [`<g id="sight-shade" data-seen="${c.cells.reduce((a, x) => a + x, 0)}" fill="${C[pk.t.side]}" fill-opacity="0.2" pointer-events="none">`];
+  for (let i = 0; i < c.cols; i++) {
+    let j = 0;
+    while (j < c.rows) {
+      if (!c.cells[i * c.rows + j]) { j++; continue; }
+      let k = j;
+      while (k < c.rows && c.cells[i * c.rows + k]) k++;
+      out.push(`<rect x="${i * c.step}" y="${j * c.step}" width="${c.step}" height="${(k - j) * c.step}"/>`);
+      j = k;
+    }
+  }
+  out.push('</g>');
+  return out.join('');
+}
+/** Over the bases: the model picked, its lines to the models it sees, a ring on the ones it does not. */
+function sightLinesSvg() {
+  const pk = sightPick(), v = sightOf(pk);
+  if (!v) return '';
+  const col = C[pk.t.side], r = Math.max(pk.m.fp.r ?? 0, pk.m.fp.rx ?? 0, pk.m.fp.hw ?? 0, 0.5);
+  const out = [`<g id="sight-layer" data-tk="${pk.t.tk}" data-i="${pk.i}" data-seen="${v.seen}" data-total="${v.total}" pointer-events="none">`];
+  for (const row of v.units) row.u.models.forEach((m, j) => {
+    const s = row.sees[j], x = row.u.x + m.dx, y = row.u.y + m.dy, rr = Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0, 0.5) + 0.25;
+    if (s.any) out.push(`<line data-sight="${s.full ? 'full' : 'part'}" x1="${f2(pk.x)}" y1="${f2(pk.y)}" x2="${f2(x)}" y2="${f2(y)}" stroke="${col}" stroke-width="0.1" stroke-opacity="0.75"${s.full ? '' : ' stroke-dasharray="0.4 0.3"'}/>`);
+    else out.push(`<circle data-sight="none" cx="${f2(x)}" cy="${f2(y)}" r="${f2(rr)}" fill="none" stroke="#6b6b6b" stroke-width="0.12" stroke-dasharray="0.3 0.25"/>`);
+  });
+  out.push(`<circle cx="${f2(pk.x)}" cy="${f2(pk.y)}" r="${f2(r + 0.45)}" fill="none" stroke="${col}" stroke-width="0.22"/>`);
+  out.push(`<circle cx="${f2(pk.x)}" cy="${f2(pk.y)}" r="${f2(r + 0.85)}" fill="none" stroke="#fff" stroke-width="0.12"/>`);
+  out.push('</g>');
+  return out.join('');
+}
+/** The tool under the map, and what the model picked sees. */
+function sightChip() {
+  const on = boardState().mode === 'sight';
+  return `<button class="chip ${on ? 'on' : ''}" data-action="board-sight" id="board-sight-chip" aria-pressed="${on}" title="Line of sight from one model: tap the tool, then any model on the map">👁 Sight</button>`;
+}
+function sightInfoHtml() {
+  const b = boardState();
+  if (b.mode !== 'sight') return '';
+  const pk = sightPick(), v = sightOf(pk), esc = ctx.esc;
+  if (!pk || !v) return `<div class="tiny" id="board-sight-info" style="margin-top:4px">👁 <b>Tap a model</b> on the map (either army) to see what it can see. One model at a time; tap it again, or 👁 Sight, to stop.</div>`;
+  const name = shortName(pk.t.u.cu.name), n = pk.t.models.length;
+  const list = v.units.map(r => `<span data-sight-unit="${esc(r.u.tk)}" style="white-space:nowrap">${esc(shortName(r.u.u.cu.name))} <b>${r.n}/${r.u.models.length}</b></span>`).join(' · ');
+  return `<div class="tiny" id="board-sight-info" style="margin-top:4px">👁 <b style="color:${C[pk.t.side]}">${esc(name)}</b>${n > 1 ? ` · model ${pk.i + 1} of ${n}` : ''}: sees <b>${v.seen} of ${v.total}</b> enemy models${v.units.length ? ` — ${list}` : ''}.
+    <span class="muted">Solid line: all of it visible; dashed: part of it; grey ring: not visible. Shaded: where a 32 mm model would be visible to it. Terrain only (13.x sight lines through areas and features); no Hidden, Stealth or other rules.</span>
+    <button class="linkish tiny" data-action="board-sight-clear" id="board-sight-clear">Let it go</button></div>`;
+}
+
 // ---- hull sizes you measured (vehicles and monsters without a base: the data has no hull dimensions)
 const HULL_KEY = 'w40k_calc_hulls_v1';
 let hullMemo = null;
@@ -3364,6 +3443,7 @@ export function boardSvg({ forExport = false } = {}) {
   if (!forExport || b.danger) parts.push(dangerSvg(b));
   if (b.arrive) parts.push(arriveSvg(b));
   if (b.screen) parts.push(screenSvg(b));
+  if (!forExport && b.mode === 'sight') parts.push(sightShadeSvg());
   // over a photo the bases are see-through so the real models show underneath
   const tokAlpha = photo && photoMode !== 'map' ? 0.5 : 1;
   const toks = placed();
@@ -3458,6 +3538,7 @@ export function boardSvg({ forExport = false } = {}) {
     parts.push(`<line x1="${f2(p[0])}" y1="${f2(p[1])}" x2="${f2(q[0])}" y2="${f2(q[1])}" stroke="${C.ruler}" stroke-width="0.12"/>`
       + label((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, `${g.toFixed(1)}"`));
   }
+  if (!forExport && b.mode === 'sight') parts.push(sightLinesSvg());
   if (!forExport) parts.push(`<g id="ruler-layer">${rulerSvg(b.ruler)}</g>`, '<g id="model-drag-layer" pointer-events="none"></g>');
   if (!forExport && b.mode === 'meas') parts.push(`<g id="meas-layer">${measSvg(b.meas)}</g>`);
   const size = forExport ? 'width="880" height="1200"' : '';
@@ -3956,12 +4037,13 @@ export function boardView() {
   const cardsNarrow = `<div id="board-live-host" style="margin-top:8px">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>`;
   const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}</div>
-      <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or use ± to zoom · drag empty space to pan</span>
-        <span id="board-trails-host">${trailsChip()}</span>
+      <div class="row tiny muted" style="margin-top:4px;gap:6px;flex-wrap:wrap"><span class="grow" style="min-width:12em">Pinch or use ± to zoom · drag empty space to pan</span>
+        <span id="board-sight-host">${sightChip()}</span><span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button>
-        <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>`;
+        <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>
+      <div id="board-sight-info-host">${sightInfoHtml()}</div>`;
   return `<div id="board-dock" class="board-dock">${dockHtml()}</div><div class="blay${st.view === 'table' ? ' live-view' : ''}"><div class="col map">
     <section class="section b-steps">
       ${wideNow ? '' : stepsRow + trayHtml}
@@ -4038,12 +4120,13 @@ function triView() {
       <div id="board-models-host">${modelsBar()}</div>
 `;
   const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}</div>
-      <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or ± to zoom · drag to pan · tap a unit here or in its list</span>
-        <span id="board-trails-host">${trailsChip()}</span>
+      <div class="row tiny muted" style="margin-top:4px;gap:6px;flex-wrap:wrap"><span class="grow" style="min-width:12em">Pinch or ± to zoom · drag to pan · tap a unit here or in its list</span>
+        <span id="board-sight-host">${sightChip()}</span><span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button>
         <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>
+      <div id="board-sight-info-host">${sightInfoHtml()}</div>
 `;
   return `<div class="tri ${onDeploy ? 'deploy' : ''}${live ? ' live-view' : ''}${live && livePlan() ? ' coached' : ''}${b.byTurn && curSteps().length > 1 ? ' byturn' : ''}" id="board-tri" data-me="${me}">
     <aside class="tri-l tri-army" id="board-army-${me}" data-side="${me}" style="--side-ink:${sideInk(me)}">${live ? `<div id="board-coach-host">${coachHtml()}</div>` : ''}<div id="board-army-${me}-in">${armyColInner(me)}</div></aside>
@@ -5013,6 +5096,16 @@ function wireBoard() {
       return;
     }
     const tokEl = ev.target.closest?.('[data-tok]'), scEl = ev.target.closest?.('[data-scout]');
+    if (b.mode === 'sight' && tokEl) {
+      // 👁 Sight: the model under the finger (the nearest base of the unit tapped); nothing moves
+      const tk = tokEl.dataset.tok, t = placed().find(x => x.tk === tk);
+      if (t) {
+        let i = 0, best = Infinity;
+        t.models.forEach((m, j) => { const d = Math.hypot(t.x + m.dx - p.x, t.y + m.dy - p.y); if (d < best) { best = d; i = j; } });
+        gesture = { kind: 'sight', tk, i, start: p };
+        return;
+      }
+    }
     if (b.mode === 'meas') {
       const mEl = ev.target.closest?.('[data-meas]');
       const m = (b.meas ??= {});
@@ -5114,6 +5207,16 @@ function wireBoard() {
       if (mh) mh.innerHTML = `<div style="margin-bottom:8px">${measPanel()}</div>`;
       else { const panel = document.getElementById('board-panel'); if (panel) panel.innerHTML = selectionPanel(); }
       const dock = document.getElementById('board-dock'); if (dock) dock.innerHTML = dockHtml();
+      return;
+    }
+    if (g.kind === 'sight') {
+      const p = toBoard(svg, ev.clientX, ev.clientY);
+      if (Math.hypot(p.x - g.start.x, p.y - g.start.y) > 0.6) return;
+      const same = b.sight?.tk === g.tk && b.sight?.i === g.i;
+      b.sight = same ? null : { tk: g.tk, i: g.i };
+      console.log(`[board] sight: ${same ? `let go of model ${g.i + 1} of ${g.tk}` : `model ${g.i + 1} of ${g.tk}`}`);
+      refreshBoard();
+      const ih = document.getElementById('board-sight-info-host'); if (ih) ih.innerHTML = sightInfoHtml();
       return;
     }
     if (g.kind === 'model') {
@@ -5332,6 +5435,16 @@ export function boardAction(action, el) {
     case 'board-mode':
       b.mode = el.dataset.value;
       b.ruler = null;
+      if (b.mode !== 'sight') b.sight = null;
+      return 'render';
+    case 'board-sight':
+      // 👁 Sight on: a tap on a model picks it; off: back to moving units
+      if (b.mode === 'sight') { b.mode = 'move'; b.sight = null; } else { b.mode = 'sight'; b.ruler = null; }
+      console.log(`[board] sight tool ${b.mode === 'sight' ? 'on' : 'off'}`);
+      return 'render';
+    case 'board-sight-clear':
+      b.sight = null;
+      console.log('[board] sight: let go');
       return 'render';
     case 'board-meas-clear':
       b.meas = null;

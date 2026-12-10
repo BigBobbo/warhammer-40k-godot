@@ -642,3 +642,17 @@ export function chargeReach(move, p) {
   for (let n = 2; n <= 12; n++) if (p2d6(n) >= p) best = n;
   return best == null ? null : move + best;
 }
+
+/**
+ * Sight from ONE model (u.models[i]) to every model of the units in `targets` (1.199.0, the Plan's 👁 Sight tool):
+ * the same lines as modelSight (any part to any part, through the areas and features either model stands in).
+ * Geometric only: no rule that changes visibility (Hidden, Lone Operative, Stealth).
+ * -> [ [ { any, full }, ... per model ], ... per target unit ]
+ */
+export function modelSees(u, i, targets, pieces, groups = areaGroups(pieces)) {
+  const ma = modelAbs(u, u.models[i]), ta = modelTerrain(ma, pieces, groups);
+  return targets.map(t => t.models.map(m => {
+    const mb = modelAbs(t, m);
+    return modelSight(ma, mb, pieces, groups, ta, modelTerrain(mb, pieces, groups));
+  }));
+}
