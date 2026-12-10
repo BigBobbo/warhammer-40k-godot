@@ -275,26 +275,20 @@ test('facts read off the cards', () => {
   assert.ok(oc.host.some(h => satDepth(P36[h].poly, [[oc.x - 0.05, oc.y - 0.05], [oc.x + 0.05, oc.y - 0.05], [oc.x + 0.05, oc.y + 0.05], [oc.x - 0.05, oc.y + 0.05]]) > 0), 'p36 centre objective on its hosts');
   const P29 = byId(layout('disruption_vs_purge_the_foe_3'));
   assert.ok(gapOf(P29['area-medium-31'].poly, P29['area-short-line-37'].poly) <= 0.1, 'p29 medium-31 touches short-line-37');
-  const P33 = byId(layout('purge_the_foe_vs_priority_assets_1'));
-  assert.ok(gapOf(P33['area-medium-9'].poly, P33['area-short-line-15'].poly) <= 0.1, 'p33 medium-9 touches short-line-15');
+  // (p33, purge_the_foe_vs_priority_assets_1, was pinned here too: its medium-9 touching short-line-15 on the v1.2
+  // card. v1.4 redrew p33 with other positions: terrain-v14-layouts.test.mjs checks it)
   // printed labels a neighbour used to hold back (review G3, G4) now hold: the neighbour moves with the piece
   const lab = (id, pid, text, from) => FIX.layouts[id].provenance[pid].labels.find(l => l.label === text && l.from === from);
   assert.ok(Math.abs(lab('purge_the_foe_vs_reconnaissance_2', 'area-medium-27', '18"', 'board edge y=0').data - 18) <= 0.05, 'p31 18" holds');
 
-  // p39, DISRUPTION vs RECONNAISSANCE A: 16 areas; its two catwalks stand on short-line areas the game data lacks
-  const dr = layout('disruption_vs_reconnaissance_1'), P39 = byId(dr);
+  // p39, DISRUPTION vs RECONNAISSANCE A (v1.2 fixture): its two catwalks stood on short-line areas the game data
+  // lacked, so the fixture adds them. (v1.4 redrew p39 and p27: their v1.2 bundle facts went with the v1.2 geometry;
+  // terrain-v14-layouts.test.mjs checks the new cards)
   assert.equal(FIX.layouts.disruption_vs_reconnaissance_1.page, 39);
-  assert.equal(dr.pieces.filter(p => p.cls === 'area').length, 16);
   assert.deepEqual(FIX.layouts.disruption_vs_reconnaissance_1.added.map(a => a.id).sort(), ['area-short-line-43', 'area-short-line-44']);
-  const cat = dr.pieces.filter(p => kindOf(p.id) === 'catwalk');
-  assert.ok(cat.length >= 2);
-  for (const c of cat) assert.equal(P39[c.parent]?.cls, 'area', `${c.id} parented to an area`);
-  for (const id of ['area-short-line-43', 'area-short-line-44']) assert.ok(cat.some(c => c.parent === id), `${id} carries a catwalk`);
+  for (const id of ['disruption_vs_reconnaissance_1', 'disruption_vs_purge_the_foe_1']) assert.ok(V14[id], `${id} redrawn in v1.4`);
 
-  // p27, DISRUPTION vs PURGE THE FOE A: the trapezoid's straight edge ends at the 27"/36" guide point (the mirror
-  // image of the game data's piece: the old data put its corners elsewhere)
-  const P27 = byId(layout('disruption_vs_purge_the_foe_1'));
-  assert.ok(Object.values(P27).some(p => kindOf(p.id) === 'area-trapezoid' && p.poly.some(v => dist(v, [27, 36]) < 0.3)), 'a trapezoid corner at (27, 36)');
+  // p27, DISRUPTION vs PURGE THE FOE A (v1.2 fixture): its trapezoid was the mirror image of the game data's piece
   assert.ok(FIX.layouts.disruption_vs_purge_the_foe_1.provenance['area-trapezoid-2'].mirrored, 'drawn as the mirror image');
 
   // p44, DISRUPTION vs PRIORITY ASSETS C: the card shows one expansion icon; the other is its 180-degree twin

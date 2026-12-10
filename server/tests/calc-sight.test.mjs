@@ -243,12 +243,13 @@ test('13.10: the mirror image of a linked area is another area - a model in one 
   assert.equal(S.unitSight(models([[6, 22]]), tank(20), pieces).targetSeen, 1, 'out of its own area, through its other half');
   assert.equal(S.unitSight(models([[6, 22]]), tank(43), pieces).targetSeen, 0, 'area b is between them and neither model is within it');
   assert.equal(S.unitSight(models([[34, 22]]), tank(43), pieces).targetSeen, 1);
-  // the same on a GW layout: link "1" names area-short-line-35 (east) and area-short-line-36 (west), 22" apart
-  const l = B.LAYOUTS.find(x => x.id === 'disruption_vs_reconnaissance_1');
+  // the same on a GW layout: link "1" names area-short-line-12 (east) and area-short-line-13 (west), 28" apart
+  // (disruption_vs_reconnaissance_1 was the example until the Event Companion v1.4 redrew it, its links named apart)
+  const l = B.LAYOUTS.find(x => x.id === 'disruption_vs_disruption_2');
   const lg = S.areaGroups(l.pieces);
-  assert.notEqual(lg.get('area-short-line-35'), lg.get('area-short-line-36'));
-  assert.equal(lg.get('area-short-line-35'), lg.get('area-medium-39'), 'the piece that adjoins it is the same area');
-  assert.equal(S.unitSight(models([[36, 30]]), models([[4, 30]], ['VEHICLE']), l.pieces).targetSeen, 0, 'from area-short-line-35, a model beyond area-short-line-36');
+  assert.notEqual(lg.get('area-short-line-12'), lg.get('area-short-line-13'));
+  assert.equal(lg.get('area-short-line-12'), lg.get('area-medium-16'), 'the piece that adjoins it is the same area');
+  assert.equal(S.unitSight(models([[36, 28]]), models([[2, 32]], ['VEHICLE']), l.pieces).targetSeen, 0, 'from area-short-line-12, a model beyond area-short-line-13');
   // on every layout: the pieces of one area lie together (no area is spread over places more than 1" apart)
   for (const lay of B.LAYOUTS) {
     const grp = S.areaGroups(lay.pieces), by = new Map();

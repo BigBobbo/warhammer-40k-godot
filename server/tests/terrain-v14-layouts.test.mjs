@@ -59,7 +59,9 @@ const AREA_KIT = { large: 4, trapezoid: 2, medium: 4, 'long-line': 2, 'short-lin
 const FEATURE_KIT = { barricade: 4, catwalk: 2, 'corner-ruin': 4, 'corner-ruin-balanced': 4, 'corner-short': 6, 'corner-tiny': 2, gantry: 2, generator: 2, pipe: 2 };
 
 test('the v1.4 fixture: one entry per redrawn card, each a layout of the bundle on its own page', () => {
-  assert.ok(IDS.length >= 10, `${IDS.length} redrawn layouts`);
+  // v1.4 lists 26 layouts as updated ("LAYOUTS UPDATED", p7); every one is a redrawn raster card
+  assert.equal(IDS.length, 26, `${IDS.length} redrawn layouts`);
+  assert.deepEqual(IDS.map(id => V14[id].page).sort((a, b) => a - b), [10, 11, 12, 14, 15, 16, 17, 19, 20, 23, 26, 27, 31, 32, 33, 35, 39, 40, 41, 42, 43, 44, 45, 47, 51, 53]);
   assert.match(JSON.stringify(FIX.source), /v1\.4|1\.4/);
   const pages = IDS.map(id => V14[id].page);
   assert.equal(new Set(pages).size, pages.length, 'one card per page');
@@ -71,7 +73,7 @@ test('the v1.4 fixture: one entry per redrawn card, each a layout of the bundle 
     // the card's letter is the layout's: _1 = A, _2 = B, _3 = C
     assert.equal(F.card.slice(-1), 'ABC'[Number(id.slice(-1)) - 1], `${id}: ${F.card}`);
   }
-  // Take and Hold first: all 10 of its redrawn cards
+  // all 10 of Take and Hold's redrawn cards
   assert.deepEqual(IDS.filter(id => id.startsWith('take_and_hold')).sort(), ['take_and_hold_mirror_2', 'take_and_hold_mirror_3',
     'take_and_hold_vs_disruption_1', 'take_and_hold_vs_disruption_2', 'take_and_hold_vs_disruption_3',
     'take_and_hold_vs_priority_assets_3', 'take_and_hold_vs_purge_the_foe_1', 'take_and_hold_vs_purge_the_foe_3',
@@ -138,8 +140,12 @@ test('objectives: home, expansion and centre, each on the area(s) the card\'s ic
     const roles = {};
     for (const o of L.objectives) roles[o.role] = (roles[o.role] ?? 0) + 1;
     assert.equal(roles.home, 2, `${id}: home`);
-    assert.equal(roles.expansion, 2, `${id}: expansion`);
-    assert.ok(roles.central === 1 || roles.central === 2, `${id}: central ${roles.central}`);
+    // (p51, PRIORITY ASSETS vs PRIORITY ASSETS A: the v1.4 card draws three central icons and no expansion one)
+    if (id === 'priority_assets_vs_priority_assets_1') assert.deepEqual([roles.expansion, roles.central], [undefined, 3], id);
+    else {
+      assert.equal(roles.expansion, 2, `${id}: expansion`);
+      assert.ok(roles.central === 1 || roles.central === 2, `${id}: central ${roles.central}`);
+    }
     assert.deepEqual(L.objectives.filter(o => o.role === 'home').map(o => o.zone).sort(), ['player1', 'player2'], `${id}: one home each`);
     for (const o of F.objectives) {
       assert.ok(o.host.length >= 1, `${id} ${o.id}: hosted`);
@@ -178,4 +184,39 @@ test('facts read off the v1.4 cards', () => {
   // (v1.2: Hammer and Anvil)
   assert.equal(layout('take_and_hold_mirror_2').deployment, 'search_and_destroy');
   assert.equal(layout('take_and_hold_vs_disruption_3').deployment, 'sweeping_engagement');
+  // p11: the card prints 21" and 18" from the left edge to its two centre mediums, 1" from point-symmetric; the
+  // twins stay symmetric (the layout model needs it), the difference split and reported
+  const nm = V14.take_and_hold_mirror_3.provenance['area-medium-11'].labels_not_met;
+  assert.ok(nm && nm[0].labels.includes('21" x from left') && nm[0].labels.includes('18" x from left'), JSON.stringify(nm));
+  // p43 and p44: each centre icon is drawn across two touching mediums: hosted by both
+  for (const id of ['disruption_vs_priority_assets_2', 'disruption_vs_priority_assets_3']) {
+    for (const o of layout(id).objectives.filter(o => o.role === 'central')) assert.equal(o.host.length, 2, `${id} ${o.id}`);
+  }
+  // p51: three central objectives, the middle one on the centre of the table, the others twins
+  const c51 = layout('priority_assets_vs_priority_assets_1').objectives.filter(o => o.role === 'central');
+  assert.equal(c51.length, 3);
+  assert.ok(c51.some(o => dist([o.x, o.y], [22, 30]) < 0.05), 'p51 centre');
+});
+
+test('the printed dimensions win: every labelled corner is at the distance printed on the card (to 0.1")', () => {
+  // printed_labels: the numbers read off each card (glyph templates from p16), each tied to the guide line drawn from a
+  // table edge and the dot it ends at; the tool moves each twin pair so its labelled corners meet them
+  let n = 0;
+  for (const id of IDS) {
+    const F = V14[id], areas = F.pieces.filter(p => p.cls === 'area');
+    assert.ok(F.printed_labels.length >= 8, `${id}: ${F.printed_labels.length} printed labels read`);
+    for (const m of F.printed_labels) {
+      // what the card draws bears the number out
+      assert.ok(Math.abs(m.drawn - m.value) <= 0.6, `${id} ${m.label}: drawn ${m.drawn}`);
+      const ax = m.axis === 'x' ? 0 : 1, span = ax ? H : W;
+      const target = ['left', 'top'].includes(m.edge) ? m.value : span - m.value;
+      let best = null;
+      for (const a of areas) for (const v of a.poly) { const d = dist(v, m.dot); if (!best || d < best.d) best = { d, v, a }; }
+      if (!best || best.d > 0.8) continue;    // a dot on a zone edge or the centre line, not a terrain corner
+      if (F.provenance[best.a.id]?.labels_not_met) continue;
+      n++;
+      assert.ok(Math.abs(best.v[ax] - target) <= 0.1, `${id} ${best.a.id}: ${m.label} from the ${m.edge} wants ${target}, corner at ${best.v[ax]}`);
+    }
+  }
+  assert.ok(n >= 10 * IDS.length, `${n} labelled corners checked`);
 });

@@ -20,6 +20,8 @@ import { WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, BufferGeometry, F
 import { registerBoard, triangulate, ribbon, ellipsePts, discTris, M_PER_IN } from './armath.mjs';
 import { sceneSpec, specSummary } from './scene3d.mjs';
 import { buildTerrain, buildUnits, nearLabels, clearGroup, disposeShared, NEAR_LABEL } from './view3d.mjs';
+// terrain features by category, as the Event Companion's layout key colours them: dense green, light yellow
+const FEATURE_RGBA = { dense: [0.18, 0.55, 0.34, 0.55], light: [0.83, 0.68, 0.11, 0.55] };
 
 const MM = 1 / 25.4;
 const RINGS = [3, 6, 9, 12, 18, 24];
@@ -232,7 +234,7 @@ export async function startAR(data) {
     if (S.builtTerrain !== S.terrain) {
       emptyGroup(groups.terrain);
       if (S.terrain === 'outline' || S.terrain === 'table') {
-        for (const p of data.pieces) groups.terrain.add(p.cls === 'feature' ? flat(triangulate(p.poly), [0.37, 0.35, 0.29, 0.35], 0.015) : flat(ribbon(p.poly, 0.15, true), [0.95, 0.95, 0.9, 0.8], 0.025));
+        for (const p of data.pieces) groups.terrain.add(p.cls === 'feature' ? flat(triangulate(p.poly), FEATURE_RGBA[p.cat] ?? [0.37, 0.35, 0.29, 0.35], 0.015) : flat(ribbon(p.poly, 0.15, true), [0.95, 0.95, 0.9, 0.8], 0.025));
       }
       if (S.terrain === 'table') buildTerrain(groups.terrain, spec, { occluder: true });
       if (S.terrain === '3d') buildTerrain(groups.terrain, spec);

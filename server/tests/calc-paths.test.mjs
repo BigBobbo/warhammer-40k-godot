@@ -32,7 +32,10 @@ test('on every official layout a vehicle finds a way between any two objectives 
       const straight = Math.hypot(a.x - b.x, a.y - b.y);
       routes++; if (!rt.direct) round++; if (rt.blocked) blocked++;
       assert.ok(rt.len >= straight - 1e-6, `${l.id}: ${rt.len} < ${straight}`);
-      assert.ok(rt.len <= straight * 2.2 + 6, `${l.id} ${a.id}>${b.id}: a detour of ${rt.len} for ${straight}`);
+      // (4x since the Event Companion v1.4's redraws: Disruption vs Priority Assets A puts each centre objective against
+      // a generator, so a 4" base goes round both through the 4" gap between them, 36" for 13"; Disruption vs
+      // Reconnaissance A puts them inside large ruins walled on two sides, 48" for 13")
+      assert.ok(rt.len <= straight * 4 + 6, `${l.id} ${a.id}>${b.id}: a detour of ${rt.len} for ${straight}`);
       for (const q of rt.pts) assert.ok(q[0] >= 0 && q[0] <= 44 && q[1] >= 0 && q[1] <= 60);
     }
   }

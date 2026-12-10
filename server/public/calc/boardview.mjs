@@ -41,7 +41,13 @@ const C = {
   mat: '#e6e1d3', edge: '#b8b09a', area: 'rgba(120,112,92,0.38)', areaEdge: '#6f6754', feature: '#5f584a',
   obj: '#1f1f1f', objRing: 'rgba(214,160,0,0.22)', objEdge: '#b88a00', text: '#2b2a26',
   A: '#2a78d6', B: '#d95926', sel: '#f2c200', ruler: '#111111',
+  // terrain features by category, as the Event Companion's layout key draws them: dense green, light yellow
+  dense: '#2e8b57', light: '#d4ad1c',
 };
+const featureFill = (p) => C[p.cat] ?? C.feature;
+// the map's key to those colours (the cards show no labels for it: the colour is the category)
+export const terrainKeyHtml = () => `<div class="terrain-key" id="terrain-key" title="Terrain categories, coloured as in the Event Companion's layout key">`
+  + `<span><i style="background:${C.dense}"></i>Dense</span><span><i style="background:${C.light}"></i>Light</span></div>`;
 
 let ctx = null;          // { state, esc, seg, chip, render, persist, openAttack, signature, other }
 const LS_KEY = 'w40k_calc_board_v1';
@@ -3312,12 +3318,12 @@ export function boardSvg({ forExport = false } = {}) {
   }
   for (const p of l.pieces) {
     const tall = (p.h ?? 0) >= 5;
-    parts.push(`<polygon points="${p.poly.map(q => q.join(',')).join(' ')}" fill="${p.cls === 'area' ? C.area : C.feature}" fill-opacity="${p.cls === 'area' ? 1 : (tall ? 0.85 : 0.6)}" stroke="${C.areaEdge}" stroke-width="0.06"/>`);
+    parts.push(`<polygon points="${p.poly.map(q => q.join(',')).join(' ')}" fill="${p.cls === 'area' ? C.area : featureFill(p)}" fill-opacity="${p.cls === 'area' ? 1 : (tall ? 0.9 : 0.75)}" stroke="${C.areaEdge}" stroke-width="0.06" data-cat="${p.cls === 'area' ? '' : (p.cat ?? '')}"/>`);
   }
   // objectives: hosted -> outline the hosting area; open ground -> 3.79" range
   for (const o of l.objectives) {
     const hosts = l.pieces.filter(p => o.host.includes(p.id) && p.cls === 'area');
-    if (hosts.length) for (const h of hosts) parts.push(`<polygon points="${h.poly.map(q => q.join(',')).join(' ')}" fill="none" stroke="${C.objEdge}" stroke-width="0.18"/>`);
+    if (hosts.length) for (const h of hosts) parts.push(`<polygon points="${h.poly.map(q => q.join(',')).join(' ')}" fill="none" stroke="${C.objEdge}" stroke-width="0.18" stroke-dasharray="0.7 0.4"/>`);
     else parts.push(`<circle cx="${o.x}" cy="${o.y}" r="${f2(OBJECTIVE_RANGE)}" fill="${C.objRing}" stroke="${C.objEdge}" stroke-width="0.08"/>`);
     parts.push(`<circle cx="${o.x}" cy="${o.y}" r="0.79" fill="${C.obj}" stroke="${C.objEdge}" stroke-width="0.12"/>`);
   }
@@ -3917,7 +3923,7 @@ export function boardView() {
   // Play › Table: the map keeps one size; the live table's cards (they change height) go under it
   const cardsNarrow = `<div id="board-live-host" style="margin-top:8px">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>`;
-  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${view3dBtn()}</div>
+  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or use ± to zoom · drag empty space to pan</span>
         <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
@@ -3999,7 +4005,7 @@ function triView() {
       <div id="board-live-host">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host">${modelsBar()}</div>
 `;
-  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${view3dBtn()}</div>
+  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px"><span class="grow">Pinch or ± to zoom · drag to pan · tap a unit here or in its list</span>
         <span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
@@ -4339,7 +4345,7 @@ function cornerDiagram(next) {
     const side = zoneOf('A') === z.player ? 'A' : 'B';
     return `<polygon points="${z.poly.map(p => p.join(',')).join(' ')}" fill="${C[side]}" fill-opacity="0.35"/>`;
   }).join('');
-  const terrain = (l?.pieces ?? []).map(p => `<polygon points="${p.poly.map(q => q.join(',')).join(' ')}" fill="${C.feature}" fill-opacity="0.45"/>`).join('');
+  const terrain = (l?.pieces ?? []).map(p => `<polygon points="${p.poly.map(q => q.join(',')).join(' ')}" fill="${p.cls === 'area' ? C.feature : featureFill(p)}" fill-opacity="${p.cls === 'area' ? 0.35 : 0.8}"/>`).join('');
   const pts = [[0, 0], [BOARD.w, 0], [BOARD.w, BOARD.h], [0, BOARD.h]];
   const marks = pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i === next ? 6 : 4.5}" fill="${i === next ? C.sel : '#ffffff'}" stroke="#000" stroke-width="0.8"/>`
     + `<text x="${x}" y="${y + 2.6}" font-size="7" font-weight="700" text-anchor="middle" font-family="system-ui,sans-serif">${i + 1}</text>`).join('');
@@ -4868,7 +4874,7 @@ function threatHtml(s1, toks) {
 
 export function refreshBoard() {
   const host = document.getElementById('board-host');
-  if (host) host.innerHTML = boardSvg() + view3dBtn();
+  if (host) host.innerHTML = boardSvg() + terrainKeyHtml() + view3dBtn();
   refreshUndo();
   const mb = document.getElementById('board-models-host');
   if (mb) mb.innerHTML = modelsBar();
@@ -6278,7 +6284,7 @@ async function shareImage() {
   try {
     await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
     const canvas = document.createElement('canvas');
-    const HEAD = 64;
+    const HEAD = 88;
     canvas.width = 880; canvas.height = 1200 + HEAD;
     const g = canvas.getContext('2d');
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, canvas.width, canvas.height);
@@ -6292,6 +6298,9 @@ async function shareImage() {
     g.font = '18px system-ui, sans-serif';
     g.fillStyle = C.A; g.fillText(`■ A ${ctx.state.armies.A?.faction ?? ''}: ${ms.A ?? ''}`, 16, 54);
     g.fillStyle = C.B; g.fillText(`■ B ${ctx.state.armies.B?.faction ?? ''}: ${ms.B ?? ''}`, 450, 54);
+    g.font = '16px system-ui, sans-serif';
+    g.fillStyle = C.dense; g.fillText('■ Dense terrain', 16, 78);
+    g.fillStyle = C.light; g.fillText('■ Light terrain', 160, 78);
     const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
     const name = `${l?.id ?? 'board'}-${(curSteps()[curIndex()]?.name ?? 'plan').replace(/\s+/g, '-').toLowerCase()}.png`;
     const file = new File([blob], name, { type: 'image/png' });

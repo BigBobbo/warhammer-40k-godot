@@ -3827,7 +3827,7 @@ Aggressor Squad (95 points)
     // Board: the layout's source, and the set-up measurements
     await vp.tap('button[data-action="view"][data-value="board"]');
     await vp.waitForSelector('#board-svg');
-    check('Board: the layouts’ source is stated (Event Companion v1.3, unchanged since v1.2, how they were checked)', /Layouts: Event Companion v1\.3 \(October 2026; layouts unchanged since v1\.2, August 2026\)\. Checked 5 December 2026: all 45 rebuilt from the official PDF’s layout cards \(terrain areas, walls and objectives\) and re-checked against them/.test((await vp.textContent('#board-layout-source')).replace(/\s+/g, ' ')));
+    check('Board: the layouts’ source is stated (Event Companion v1.4, 26 redrawn, how they were checked)', /Layouts: Event Companion v1\.4 \(December 2026; 26 of the 45 layouts redrawn\)\. Checked 10 December 2026: all 45 rebuilt from the official PDF’s layout cards \(terrain areas, walls and objectives\), the printed distances first, and re-checked against them/.test((await vp.textContent('#board-layout-source')).replace(/\s+/g, ' ')));
     await vp.tap('#board-measure-chip');
     await vp.waitForSelector('#board-measure');
     const ms = await vp.evaluate(() => ({ pieces: document.querySelectorAll('#board-measure [data-measure]').length, objs: document.querySelectorAll('#board-measure [data-measure-obj]').length, first: document.querySelector('#board-measure [data-measure] text')?.textContent, n: window.__calc.board().layout }));

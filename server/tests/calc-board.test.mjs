@@ -83,14 +83,17 @@ test('11e only: Crucible of Battle zones are the official 40kdc 11e geometry (no
   assert.deepEqual(z.find(q => q.player === 2).poly, [[0, 60], [44, 30], [44, 60]]);
 });
 
-test('11e only: objective counts match the official cards (18 layouts with 5, 27 with 6 = two central objectives)', () => {
+test('11e only: objective counts match the official cards (15 layouts with 5, 30 with 6 = two central objectives)', () => {
   const counts = {};
   for (const l of B.LAYOUTS) counts[l.objectives.length] = (counts[l.objectives.length] ?? 0) + 1;
-  // (21 and 24 until the Event Companion v1.4: its Take and Hold vs Disruption A, B and C draw two centre objectives)
-  assert.deepEqual(counts, { 5: 18, 6: 27 });
+  // (21 and 24 until the Event Companion v1.4: its Take and Hold vs Disruption A, B and C draw two centre objectives;
+  // 18 and 27 until all 26 of its redrawn cards, 2026-12-10)
+  assert.deepEqual(counts, { 5: 15, 6: 30 });
   for (const l of B.LAYOUTS) {
     const roles = l.objectives.map(o => o.role).sort().join(',');
-    assert.ok(roles === 'central,expansion,expansion,home,home' || roles === 'central,central,expansion,expansion,home,home', `${l.id}: ${roles}`);
+    // (Priority Assets vs Priority Assets A: the v1.4 card draws three central objectives and no expansion one)
+    const want = l.id === 'priority_assets_vs_priority_assets_1' ? ['central,central,central,home,home'] : ['central,expansion,expansion,home,home', 'central,central,expansion,expansion,home,home'];
+    assert.ok(want.includes(roles), `${l.id}: ${roles}`);
     // every home objective sits in its own deployment zone
     for (const o of l.objectives.filter(x => x.role === 'home')) {
       const zone = B.DEPLOYMENTS[l.deployment].zones.find(z => z.player === (o.zone === 'player1' ? 1 : 2));
@@ -119,7 +122,7 @@ test('an expansion objective is on the side of the player whose TERRITORY it is 
   }
   // (38 in 19 since the layouts were rebuilt from the Event Companion's cards, 2026-12-05: 36 in 18 with GW's dataset;
   // 36 in 18 again with the Take and Hold cards the Event Companion v1.4 redrew, 2026-12-09)
-  assert.deepEqual([B.LAYOUTS.length, exp, differ, layouts.size], [45, 90, 36, 18], 'the old rule was wrong for 36 of 90 expansion objectives, in 18 of the 45 layouts');
+  assert.deepEqual([B.LAYOUTS.length, exp, differ, layouts.size], [45, 88, 36, 18], 'the old rule was wrong for 36 of 88 expansion objectives, in 18 of the 45 layouts');
   // Sweeping Engagement: the objective in player 1's territory is nearer player 2's home objective
   const l = B.LAYOUTS.find(x => x.id === 'disruption_vs_disruption_3'), dep = B.DEPLOYMENTS[l.deployment];
   assert.equal(B.objectiveSides(l, dep, 1).find(o => o.id === 'obj_nml_1').side, 'A');

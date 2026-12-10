@@ -288,7 +288,10 @@ function clipSeg(P, E, b) {
 /** Spots to try for a label of size w x h on a tape, best first (card inches). */
 function spots(t, w, h, g, seg) {
   const P = t.from, E = t.to, L = Math.hypot(E[0] - P[0], E[1] - P[1]) || 1e-9;
-  const u = [(E[0] - P[0]) / L, (E[1] - P[1]) / L], n = [-u[1], u[0]];
+  // a piece flush with the table edge has a 0" tape: its label sits beside that point on the edge (then past it)
+  const flush = L <= 1e-6;
+  const OUT = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+  const u = flush ? OUT[t.edge] : [(E[0] - P[0]) / L, (E[1] - P[1]) / L], n = [-u[1], u[0]];
   const along = t.axis === 'x' ? w / 2 : h / 2, across = t.axis === 'x' ? h / 2 : w / 2;
   const at = (s, side = 0) => [P[0] + u[0] * s + n[0] * side, P[1] + u[1] * s + n[1] * side];
   const [s0, s1] = [seg[0] * L, seg[1] * L], span = s1 - s0;
@@ -304,7 +307,9 @@ function spots(t, w, h, g, seg) {
   const onEdge = edgeShown ? [at(L), at(Math.max(s0 + along + g, L - along / 2))] : [];
   const byEnd = edgeShown ? [1, -1].flatMap(k => [at(L + along + g, k * (across + g)), at(L, k * (across + g))]) : [];
   const pastAnchor = seg[0] <= 1e-9 ? [at(-(along + g))] : [];
-  if (roomy) out.push(...inLine, ...beside, ...pastEdge, ...onEdge, ...byEnd, ...pastAnchor);
+  // (clear of the point by more than the gap: the piece's other tape starts there)
+  if (flush) out.push(...[1, -1].flatMap(k => [at(0, k * (across + 2.5 * g)), at(along + g, k * (across + 2.5 * g))]), ...pastEdge, ...beside, ...onEdge);
+  else if (roomy) out.push(...inLine, ...beside, ...pastEdge, ...onEdge, ...byEnd, ...pastAnchor);
   else out.push(...pastEdge, ...onEdge, ...beside, ...byEnd, ...inLine, ...pastAnchor);
   return out;
 }

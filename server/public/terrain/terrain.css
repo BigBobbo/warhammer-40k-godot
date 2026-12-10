@@ -42,8 +42,9 @@
   --map-area: #3a3a35;
   --map-area-line: #8d8c83;
   --map-area-exposed: #2c2c29;
-  --map-dense: #eeede7;
-  --map-light: #a29f94;
+  /* features by category, coloured as the Event Companion's layout key: dense green, light yellow */
+  --map-dense: #4cb071;
+  --map-light: #e6c63c;
   --map-z1: #2bb3a3;
   --map-z2: #e47b3f;
   --map-zone-a: 0.15;
@@ -88,8 +89,8 @@
     --map-area: #d8d4c8;
     --map-area-line: #8a8679;
     --map-area-exposed: #ebe8df;
-    --map-dense: #25241f;
-    --map-light: #77736a;
+    --map-dense: #23824b;
+    --map-light: #c9a20f;
     --map-z1: #0f8f82;
     --map-z2: #cf6027;
     --map-zone-a: 0.13;
@@ -556,7 +557,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.5); }
   :root {
     color-scheme: light;
     --map-mat: #ffffff; --map-border: #222; --map-grid: rgba(0,0,0,.06); --map-grid12: rgba(0,0,0,.14); --map-centre: rgba(0,0,0,.35);
-    --map-area: #dcd8cd; --map-area-line: #555; --map-area-exposed: #f0eee8; --map-dense: #111; --map-light: #8a867a;
+    --map-area: #dcd8cd; --map-area-line: #555; --map-area-exposed: #f0eee8; --map-dense: #1f7a45; --map-light: #d6ae12;
     --map-z1: #0f8f82; --map-z2: #cf6027; --map-zone-a: .10; --map-obj: #b8860b; --map-obj-ink: #fff;
     --map-tape: #333; --map-pill: #fff; --map-pill-ink: #111; --map-badge: #111; --map-badge-ink: #fff;
     --map-sel: #111; --map-sel-fill: #111; --map-sel-wash: #dcd8cd; --map-sel-ink: #fff; --done: #111; --done-fill: #111; --done-ink: #fff; --text-muted: #555;
