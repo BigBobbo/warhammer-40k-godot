@@ -2,7 +2,7 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.198.0",
+      "version": "1.199.0",
       "date": "2026-12-10",
       "summary": "Combat Calc + Terrain Setup: all 26 Event Companion v1.4 layouts, and dense/light terrain coloured on every map",
       "changes": [
@@ -11,6 +11,15 @@
         "🟩🟨 Terrain features are coloured by category as in the Event Companion's key: dense terrain green, light terrain yellow, on the Board map, its small maps, shared pictures, the 3D view and AR, and on the Terrain Setup map",
         "A small Dense / Light key sits in the corner of the Board map; objective areas now have a dashed outline so they are not mistaken for light terrain",
         "The Board's \"Where the layouts come from\" note now names the Event Companion v1.4"
+      ]
+    },
+    {
+      "version": "1.198.0",
+      "date": "2026-12-10",
+      "summary": "Combat Calc: the layouts panel on Plan is under the map",
+      "changes": [
+        "🗺 The layouts panel (the layout and both missions, Start from a plan you made on another layout, the ghost and the layout picker) is now under the map instead of above it, so the map stays where it is",
+        "The 🗺 Layout chip scrolls down to the panel when it opens the picker"
       ]
     },
     {

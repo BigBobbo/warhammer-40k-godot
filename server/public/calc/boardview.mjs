@@ -3934,9 +3934,9 @@ export function boardView() {
     <section class="section b-steps">
       ${wideNow ? '' : stepsRow + trayHtml}
       ${wideNow ? '' : `<div id="board-treemap-host">${treeMapHtml()}</div>`}
-      ${layoutBarHtml()}
       ${reuse ? `<div class="warnbox" id="board-reuse" style="display:flex;gap:8px;align-items:center"><span class="grow">You planned this layout with this list against <b>${esc(reuse.vs)}</b> (${reuse.n} unit positions).</span><button class="btn primary" data-action="board-reuse">Use my deployment</button></div>` : ''}
       ${st.view === 'table' ? `${mapNarrow}${cardsNarrow}` : `${cardsNarrow}${mapNarrow}`}
+      ${layoutBarHtml()}
     </section>
     </div><div class="col side">
     ${wideNow ? `<section class="section">${stepsRow}<div id="board-treemap-host">${treeMapHtml()}</div></section>` : ''}
@@ -3998,7 +3998,7 @@ function triView() {
   const di = drillInfo();
   // Play › Table: the map keeps one size (as tall as the screen allows); what changes height goes under it
   const live = st.view === 'table';
-  const aboveMap = `      ${layoutBarHtml()}${onDeploy ? triSetupRow() : ''}
+  const aboveMap = `      ${onDeploy ? triSetupRow() : ''}
       <div id="board-meas-host">${b.mode === 'meas' ? `<div style="margin-bottom:8px">${measPanel()}</div>` : ''}</div>
       ${di ? drillHtml(di) : ''}
       ${reuse ? `<div class="warnbox" id="board-reuse" style="display:flex;gap:8px;align-items:center"><span class="grow">You planned this layout with this list against <b>${esc(reuse.vs)}</b> (${reuse.n} unit positions).</span><button class="btn primary" data-action="board-reuse">Use my deployment</button></div>` : ''}
@@ -4018,6 +4018,7 @@ function triView() {
     <div class="tri-c">
       <section class="section b-steps">${stepsRowHtml()}<div id="board-treemap-host">${treeMapHtml()}</div></section>
       ${live ? `${mapBlock}${aboveMap}` : `${aboveMap}${mapBlock}`}
+      ${layoutBarHtml()}
     </div>
     <div class="tri-t">
       <div id="board-update-host">${updateHostHtml()}</div>
@@ -5413,7 +5414,11 @@ export function boardAction(action, el) {
       b.rings[el.dataset.k] = !b.rings[el.dataset.k];
       refreshBoard();
       return null;
-    case 'board-lay-pick': b.layPick = !b.layPick; console.log(`[board] layouts: the picker ${b.layPick ? 'opened' : 'closed'}`); return 'render';
+    case 'board-lay-pick':
+      b.layPick = !b.layPick; console.log(`[board] layouts: the picker ${b.layPick ? 'opened' : 'closed'}`);
+      // (the layouts panel is under the map, 1.198.0: bring it into view once it is drawn)
+      if (b.layPick && typeof window !== 'undefined') setTimeout(() => intoView('board-lay-bar', 'start'), 0);
+      return 'render';
     case 'board-lay-go': {
       if (setupLocked()) { console.log('[board] layouts: change ignored, set-up locked during a game'); return 'render'; }
       const lay = LAYOUTS.find(x => x.id === el.dataset.layout), d = el.dataset.disp;
