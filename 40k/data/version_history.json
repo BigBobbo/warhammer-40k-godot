@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.197.0",
+      "date": "2026-12-10",
+      "summary": "Combat Calc: a unit's notes are folded until you open them",
+      "changes": [
+        "📝 Notes in a selected unit's panel on Plan are a fold, closed by default like Show around it: tap Notes to open them, and they stay open until you close them",
+        "When the fold is closed, a ✎ (or the note's tag icons) beside Notes shows the unit has a note on this step"
+      ]
+    },
+    {
       "version": "1.196.0",
       "date": "2026-12-09",
       "summary": "Combat Calc: Take and Hold layouts updated to the Event Companion v1.4",

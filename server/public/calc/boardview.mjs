@@ -478,13 +478,15 @@ function notesPanel(s1) {
   if (p.drill) return '';
   const pos = stepTokens()[s1.tk], n = noteOf(pos) ?? {}, prev = prevNote(s1.tk), stepName = curSteps()[curIndex()]?.name ?? '';
   const on = new Set(n.tags ?? []);
-  return `<div class="note-box" id="board-unit-notes" data-tk="${esc(s1.tk)}">
-    <div class="row" style="gap:6px;align-items:center"><span class="small grow">📝 <b>Notes</b> <span class="tiny muted">· ${esc(stepName)}</span></span></div>
+  // folded by default, like "Show around it" (1.197.0): the summary says if the unit has a note on this step
+  const has = !!(n.why || n.next || on.size);
+  const label = `📝 Notes&nbsp;<span class="tiny muted">·&nbsp;${esc(stepName)}</span>${has ? `&nbsp;<span class="tiny" id="board-notes-has" title="${esc([...tagNames(n), n.why, n.next].filter(Boolean).join(' · '))}">${tagIcons(n) || '✎'}</span>` : ''}`;
+  return foldHtml('notes', label, `<div class="note-box" id="board-unit-notes" data-tk="${esc(s1.tk)}">
     ${prev ? `<div class="tiny" id="board-note-prev" style="margin-top:2px">Planned on ${esc(prev.step)}: <b>${esc(prev.next)}</b></div>` : ''}
     <div class="chips" style="margin-top:4px">${NOTE_TAGS.map(([id, ic, nm]) => `<button class="chip ${on.has(id) ? 'on' : ''}" data-action="board-note-tag" data-tag="${id}" aria-pressed="${on.has(id)}">${ic} ${nm}</button>`).join('')}</div>
     <input class="sel" style="margin-top:6px;width:100%" data-input="board-note" data-tk="${esc(s1.tk)}" data-si="${curIndex()}" data-field="why" id="board-note-why" maxlength="${NOTE_MAX}" value="${esc(n.why ?? '')}" placeholder="${curIndex() ? 'Why it goes here this turn' : 'Why here? e.g. out of sight of their Lascannons'}" aria-label="Why this unit is here">
     <input class="sel" style="margin-top:6px;width:100%" data-input="board-note" data-tk="${esc(s1.tk)}" data-si="${curIndex()}" data-field="next" id="board-note-next" maxlength="${NOTE_MAX}" value="${esc(n.next ?? '')}" placeholder="Next? e.g. Turn 1: onto the centre objective" aria-label="What this unit does next">
-  </div>`;
+  </div>`, { id: 'board-notes-fold' });
 }
 /** The notes card: the plan's note and every unit's note on this step (on the live table: the plan's, as a reminder). */
 function notesCardHtml() {

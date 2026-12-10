@@ -96,6 +96,11 @@ try {
   for (const n of names.slice(0, 3)) await page.locator('button[data-action="board-place"][data-side="A"]', { hasText: n }).first().tap();
   const [u0, u1] = mine((await board()).tokens).map(t => t.tk);
   await tapTok(u0);
+  // (1.197.0) the notes are folded by default, like "Show around it"; once opened they stay open
+  await page.waitForSelector(`#board-notes-fold:not([open]) #board-unit-notes[data-tk="${u0}"]`, { state: 'attached' });
+  check('the notes fold is closed by default (the fields are hidden)', !(await page.isVisible('#board-note-why')) && /Notes/.test(await page.textContent('#board-notes-fold > summary')));
+  await page.screenshot({ path: join(SHOTS, 'calc_notes_00_folded.png') });
+  await page.tap('#board-notes-fold > summary');
   await page.waitForSelector(`#board-unit-notes[data-tk="${u0}"]`);
   check('the selected unit\'s panel has notes: tags, why here, next', (await page.locator('#board-unit-notes button[data-action="board-note-tag"]').count()) === 6 && await page.isVisible('#board-note-why') && await page.isVisible('#board-note-next'));
   await page.tap('#board-unit-notes button[data-tag="obj"]');
@@ -189,6 +194,8 @@ try {
   await tp.locator('button[data-action="board-place-all"][data-side="A"]').first().tap();
   const tk0 = await tp.evaluate(() => window.__calc.board().tokens.find(t => t.tk.startsWith('A:')).tk);
   await tp.tap(`.tri-list button[data-action="board-pick"][data-tk="${tk0}"]`);
+  check('tablet: the notes are folded under the unit\'s row', (await tp.locator('#board-notes-fold:not([open])').count()) === 1 && !(await tp.isVisible('#board-note-why')));
+  await tp.tap('#board-notes-fold > summary');
   await tp.tap('#board-unit-notes button[data-tag="hide"]');
   await tp.fill('#board-note-why', 'Hidden from the long guns');
   await tp.locator('#board-note-next').focus();
