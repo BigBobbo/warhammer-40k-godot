@@ -12,7 +12,7 @@ import { sceneSpec, specSummary, BASE_H, PLATE_H, CHAR_GOLD, SGT_SILVER } from '
 
 const log = (...a) => console.log('[3d]', ...a);
 const escHtml = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const COL = { table: '#2b2621', mat: '#7d8a63', matEdge: '#3d3a33', plate: { dense: '#5a5448', light: '#6e6a58', exposed: '#77715f' }, wall: { dense: '#8f8a7e', light: '#a7a092' }, rubble: '#6d675b', obj: '#d9a521', base: '#26292d', gold: CHAR_GOLD };
+const COL = { table: '#2b2621', mat: '#7d8a63', matEdge: '#3d3a33', plate: { dense: '#5a5448', light: '#6e6a58', exposed: '#77715f' }, wall: { dense: '#5f9670', light: '#c9ad55' }, rubble: '#6d675b', obj: '#d9a521', base: '#26292d', gold: CHAR_GOLD };
 
 // ---- textures, drawn once on a canvas (no image files to fetch)
 function canvasTex(w, h, draw) {

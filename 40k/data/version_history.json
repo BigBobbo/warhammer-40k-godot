@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.199.0",
+      "date": "2026-12-10",
+      "summary": "Combat Calc + Terrain Setup: all 26 Event Companion v1.4 layouts, and dense/light terrain coloured on every map",
+      "changes": [
+        "🗺 The other 16 layout cards Games Workshop redrew in the Event Companion v1.4 are in (Purge the Foe, Disruption, Reconnaissance and Priority Assets pairings), so all 26 updated layouts now match the new document",
+        "📏 Terrain positions now follow the distances printed on the cards (e.g. 4\", 21\" from the table edge) rather than only what is measured off the drawing; the 10 Take and Hold layouts were re-checked the same way",
+        "🟩🟨 Terrain features are coloured by category as in the Event Companion's key: dense terrain green, light terrain yellow, on the Board map, its small maps, shared pictures, the 3D view and AR, and on the Terrain Setup map",
+        "A small Dense / Light key sits in the corner of the Board map; objective areas now have a dashed outline so they are not mistaken for light terrain",
+        "The Board's \"Where the layouts come from\" note now names the Event Companion v1.4"
+      ]
+    },
+    {
       "version": "1.198.0",
       "date": "2026-12-10",
       "summary": "Combat Calc: the layouts panel on Plan is under the map",

@@ -5,9 +5,9 @@ const R = await import(new URL('../public/calc/rulesnote.mjs', import.meta.url).
 const G = await import(new URL('../public/js/lib/gameformat.mjs', import.meta.url).href);
 const T = await import(new URL('../public/calc/terrain-11e.mjs', import.meta.url).href);
 
-test('the layouts are stamped with their source: v1.3, unchanged since v1.2, and how they were checked', () => {
-  assert.equal(R.LAYOUTS_SOURCE.version, 'Event Companion v1.3');
-  assert.match(R.LAYOUTS_SOURCE.note, /unchanged since v1\.2/);
+test('the layouts are stamped with their source: v1.4, 26 redrawn, and how they were checked', () => {
+  assert.equal(R.LAYOUTS_SOURCE.version, 'Event Companion v1.4');
+  assert.match(R.LAYOUTS_SOURCE.note, /26 of the 45 layouts redrawn/);
   assert.ok(R.RULES_SOURCES.includes('Event Companion v1.3'));
   assert.equal(T.LAYOUTS.length, 45, 'the 45 official layouts (15 pairings x A, B, C)');
 });

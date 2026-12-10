@@ -11,8 +11,17 @@ test('every layout has the same kinds of objective: a home and an expansion for 
   for (const l of LAYOUTS) for (const zA of [1, 2]) {
     const o = roleObjectives(l, zA), k = (cls, side) => o.filter(x => x.cls === cls && x.side === side).length;
     assert.equal(k('home', 'A'), 1, l.id); assert.equal(k('home', 'B'), 1, l.id);
+    // (but Priority Assets vs Priority Assets A: the Event Companion v1.4 card draws three central objectives, no
+    // expansion one)
+    if (l.id === 'priority_assets_vs_priority_assets_1') { assert.equal(k('exp', 'A') + k('exp', 'B'), 0); assert.equal(k('central', null), 3); continue; }
     assert.equal(k('exp', 'A'), 1, l.id); assert.equal(k('exp', 'B'), 1, l.id);
     assert.ok([1, 2].includes(k('central', null)), l.id);
+  }
+  // a plan carries to and from it all the same
+  const p51 = LAYOUTS.find(l => l.id === 'priority_assets_vs_priority_assets_1');
+  for (const [a, b] of [[LAYOUTS[0], p51], [p51, LAYOUTS[0]]]) {
+    const { tokens } = carryTokens({ 'A:u': { x: 20, y: 12, rot: 0 }, 'B:v': { x: 25, y: 44 } }, a, b);
+    for (const t of Object.values(tokens)) assert.ok(Number.isFinite(t.x) && Number.isFinite(t.y), JSON.stringify(tokens));
   }
 });
 

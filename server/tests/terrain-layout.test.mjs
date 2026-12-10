@@ -102,14 +102,9 @@ test('every layout: 16 numbered footprints, every other piece a feature of exact
   }
   // (take_and_hold_vs_reconnaissance_3's free-standing corner-short-19, the case this used to pin, went with the card's
   // v1.4 redraw: every wall of every layout now has a parent area)
-  // disruption_vs_reconnaissance_1: the game data has two catwalks standing free (footprints of their own); the Event
-  // Companion draws a short line area under each, so they are that area's features (the web data adds the areas)
-  const dr = T.cardLayout('disruption_vs_reconnaissance_1');
-  assert.deepEqual(dr.footprints.filter(f => f.cls === 'feature'), []);
-  for (const id of ['area-short-line-43', 'area-short-line-44']) {
-    const f = dr.footprints.find(g => g.id === id);
-    assert.deepEqual([f.kind, f.features.map(x => x.kind)], ['short-line', ['catwalk']], id);
-  }
+  // (disruption_vs_reconnaissance_1, whose two free-standing catwalks the v1.2 card put on short line areas, was
+  // redrawn in v1.4 too: every wall of every layout has a parent area, and no footprint is a bare feature)
+  for (const c of ALL) assert.deepEqual(c.footprints.filter(f => f.cls === 'feature').map(f => f.id), [], c.id);
 });
 
 test('features are listed under the footprint they stand on, not under the data\'s parent link (50 point elsewhere)', () => {
@@ -171,13 +166,12 @@ test('handed features are named by the outline drawn, not by the data\'s id (F7)
     if (w.drawn !== w.kind) renamed++;
   }
   // since the rebuild from the Event Companion's cards (2026-12-05) every ruin takes the outline its card art is drawn
-  // with: EF and GH art, on every card, give 90 left and 90 right corners; the AB and CD art both give the right-hand
-  // balanced outline (as most of the game data had it), but page 39 (disruption_vs_reconnaissance_1), the one card
-  // that draws its two AB ruins mirrored, gives the left. So 88 balanced-left ids are drawn as the right-hand outline
-  assert.deepEqual(count, { 'corner-ruin-left': 90, 'corner-ruin-right': 90, 'corner-ruin-balanced-left': 2, 'corner-ruin-balanced-right': 178 });
-  // (88 until the Event Companion v1.4's Take and Hold cards, 2026-12-09: their pieces are named by the outline drawn,
-  // so the 20 renamed balanced ruins of those 10 cards went with them; their balanced ruins are right-handed too)
-  assert.equal(renamed, 68);
+  // with; the AB and CD art gives the right-hand balanced outline. Since all 26 v1.4 redraws (2026-12-10) the one
+  // left-handed balanced pair (v1.2 p39) is gone, and three redrawn cards draw all four long ruins one way (p26 and
+  // p40 left, p32 right): 92 left, 88 right
+  assert.deepEqual(count, { 'corner-ruin-left': 92, 'corner-ruin-right': 88, 'corner-ruin-balanced-right': 180 });
+  // (renamed: data ids whose hand is not the outline drawn, all on the 19 cards v1.4 did not redraw)
+  assert.equal(renamed, 38);
   const m1 = T.cardLayout('take_and_hold_mirror_1').footprints.flatMap(f => f.features).find(w => w.id === 'corner-ruin-balanced-left-46');
   assert.equal(m1.label, 'Ruin corner (balanced, right)');
   assert.equal(T.handedKind('corner-ruin-balanced-left', T.SHAPES['corner-ruin-balanced-left'].poly), 'corner-ruin-balanced-left');
@@ -367,10 +361,10 @@ test('footprint facts: angle, square to the table, rectangle; the rest of the ca
     // the turned pieces: 0.57° and 1.0° off square are turned (two anchors); square ones are square to 0.001°
     for (const f of c.footprints.filter(g => g.rect && !g.axisAligned)) assert.equal(f.anchors.length, 2);
   }
-  // (the game data had this medium 1 degree off square; the Event Companion draws it turned 37.6 degrees, and its two
-  // printed measurements, 10" and 20" to two of its corners, turn it to 36.8)
-  const off = T.cardLayout('disruption_vs_reconnaissance_3').footprints.find(f => f.id === 'area-medium-35');
-  assert.deepEqual([off.axisAligned, off.angleDeg, off.anchors.length], [false, 37, 2]);
+  // (v1.4 p41, disruption_vs_reconnaissance_3: its two mediums at the sides are drawn turned 35 degrees; turned
+  // pieces are placed by two points)
+  const off = T.cardLayout('disruption_vs_reconnaissance_3').footprints.find(f => f.id === 'area-medium-9');
+  assert.deepEqual([off.axisAligned, off.angleDeg, off.anchors.length], [false, 35, 2]);
   // the trapezoid's angle is its 11.5" straight side's (not the slanted side's)
   const trap = T.cardLayout('purge_the_foe_vs_purge_the_foe_3').footprints.find(f => f.id === 'area-trapezoid-1');
   assert.ok(trap.kind === 'trapezoid' && !trap.rect && trap.anchors.length === 2);

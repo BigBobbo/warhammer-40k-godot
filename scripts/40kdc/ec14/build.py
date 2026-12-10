@@ -1,6 +1,6 @@
 """Build one layout (the app's format) from its v1.4 raster card: areas, links, walls/features, objectives."""
 import math
-import board as B, twins as AR, icons as I, search as S, fit as F, mask as M, features as FE, snap as SN
+import board as B, twins as AR, icons as I, search as S, fit as F, mask as M, features as FE, snap as SN, labels as LB
 
 W, H = 44.0, 60.0
 
@@ -32,7 +32,7 @@ def poly_gap(P, Q):
     return min(min(poly_dist(p, Q) for p in P), min(poly_dist(q, P) for q in Q))
 
 
-def build(card_png, lid, data, donors, log):
+def build(card_png, lid, data, donors, log, glyphs=None):
     im = B.load(card_png)
     fr = B.Frame(B.find_board(im)[0])
     pcs = S.search2(im, fr, log=log)
@@ -69,7 +69,14 @@ def build(card_png, lid, data, donors, log):
         if 'snap' in p:
             th, tx, ty = p['pose']
             p['pose'] = (th, tx + p['snap']['shift'][0], ty + p['snap']['shift'][1])
-    SN.snap_whole_inches(areas, log=log)
+    # ---- the printed dimensions win over the drawing: labelled corners go to the printed distances
+    meas = []
+    if glyphs:
+        found = LB.find_labels(im, fr, glyphs)
+        meas = LB.measures(im, fr, found)
+        log('   %d labels read, %d tied to a line and dot' % (len(found), len(meas)))
+    fixed = SN.snap_labels(areas, meas, log=log)
+    SN.snap_whole_inches(areas, log=log, fixed=fixed)
     # ---- links: an eye icon joins its nearest area and the areas touching it
     links = {}
     for e in [e for e in eyes if e['kind'] == 'eye']:
@@ -92,14 +99,15 @@ def build(card_png, lid, data, donors, log):
     pieces, prov = [], {}
     feat_n = len(areas)
     feats_by_area = {id(ar): fs for ar, fs in placed}
-    rp = lambda poly: [[round(x + 0.0, 2), round(y + 0.0, 2)] for x, y in poly]
+    rp = lambda poly: [[round(x, 2) + 0.0, round(y, 2) + 0.0] for x, y in poly]   # (+ 0.0: no -0.0)
     for ar in areas:
-        # an area's own properties come with its template (every area of a template has the same in the data)
-        pr = donors[ar['tpl']][0]['props']
+        # an area's own properties (category, height, traits) come with the kit placed on it
+        pr = ar.get('props') or donors[ar['tpl']][0]['props']
         pieces.append({'id': ar['id'], 'cls': 'area', 'cat': pr['cat'], 'parent': None, 'link': links.get(ar['id']),
                        'h': pr['h'], 'height': pr['height'], 'traits': pr['traits'], 'poly': rp(ar['poly'])})
         prov[ar['id']] = {'template': ar['tpl'], 'mirrored': bool(ar['mirror']), 'turn_deg': round(math.degrees(ar['pose'][0]) % 360, 2),
-                          'joint_fit_cost': ar.get('joint_cost'), 'twin_drift': ar.get('twin_drift'), 'dot_snap': ar.get('snap'), 'whole_inch': ar.get('whole_inch')}
+                          'joint_fit_cost': ar.get('joint_cost'), 'twin_drift': ar.get('twin_drift'), 'dot_snap': ar.get('snap'), 'whole_inch': ar.get('whole_inch'),
+                          'labels': ar.get('labels'), 'labels_not_met': ar.get('labels_not_met'), 'pushed_clear': ar.get('pushed_clear')}
     for ar in areas:
         for f in feats_by_area.get(id(ar), []):
             feat_n += 1
@@ -139,24 +147,22 @@ def build(card_png, lid, data, donors, log):
         A0 = host_of(h['in'])
         c = centroid(A0['poly'])
         objs.append({'id': 'obj_nml_%d' % (k + 1), 'role': 'expansion', 'x': round(c[0], 2), 'y': round(c[1], 2), 'zone': 'no_mans_land', 'host': [A0['id']], 'icon': [round(v, 2) for v in h['in']]})
-    if len(cens) == 1:
-        h = cens[0]
+    # a centre icon on two touching areas is hosted by both, the marker at the mean of their centroids (p11's one
+    # centre; p43's two, each across two mediums)
+    for k, h in enumerate(cens):
         d = sorted(areas, key=lambda p: poly_dist(h['in'], p['poly']))
-        hosts = [p for p in d[:2] if poly_dist(h['in'], p['poly']) < 0.3] or d[:1]
+        hosts = [p for p in d[:2] if poly_dist(h['in'], p['poly']) < 0.75] or d[:1]   # (p44: 0.6"; any other: <= 0.2" or >= 3.9")
         cs = [centroid(p['poly']) for p in hosts]
-        objs.append({'id': 'obj_center', 'role': 'central', 'x': round(sum(c[0] for c in cs) / len(cs), 2), 'y': round(sum(c[1] for c in cs) / len(cs), 2),
+        objs.append({'id': 'obj_center' if len(cens) == 1 else 'obj_center_%d' % (k + 1), 'role': 'central',
+                     'x': round(sum(c[0] for c in cs) / len(cs), 2), 'y': round(sum(c[1] for c in cs) / len(cs), 2),
                      'zone': 'no_mans_land', 'host': [p['id'] for p in hosts], 'icon': [round(v, 2) for v in h['in']]})
-    else:
-        for k, h in enumerate(cens):
-            A0 = host_of(h['in'])
-            c = centroid(A0['poly'])
-            objs.append({'id': 'obj_center_%d' % (k + 1), 'role': 'central', 'x': round(c[0], 2), 'y': round(c[1], 2), 'zone': 'no_mans_land', 'host': [A0['id']], 'icon': [round(v, 2) for v in h['in']]})
     roles = [o['role'] for o in objs]
     if roles.count('home') != 2 or roles.count('expansion') != 2 or roles.count('central') not in (1, 2):
         log('   ! objectives %s' % roles)
     return {'id': lid, 'deployment': dep['deployment'],
             'deployment_fit': {k: dep[k] for k in ('red_is_player', 'red_precision', 'red_recall', 'blue_precision', 'blue_recall', 'score')},
             'objectives': objs, 'pieces': pieces, 'provenance': prov,
+            'printed_labels': [{k: m[k] for k in ('label', 'axis', 'edge', 'value', 'drawn', 'dot')} for m in meas],
             'area_icons': [{'kind': 'single area' if e['kind'] == 'eye' else 'separate areas', 'at': [round(v, 2) for v in e['in']], 'slash': round(e['slash'], 2)} for e in eyes]}
 
 

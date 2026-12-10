@@ -294,6 +294,8 @@ def place_features(area_pairs, donors, gm_full, ym_full, log=print):
     for (a, b), best in zip(area_pairs, chosen):
         group = [a] + ([b] if b else [])
         tot, d, var, feats_all, _ = best
+        for ar in group:
+            ar['props'] = d['props']   # the area's own category / height / traits come with its kit
         for fs in feats_all:
             for f in fs:
                 f['kit_from'] = d['from']; f['kit_turn'] = round(math.degrees(var[0])); f['kit_flip'] = bool(var[1]); f['kit_score'] = round(tot / len(group), 3)

@@ -512,8 +512,8 @@ function legendItems() {
   const sw = (body) => `<svg viewBox="0 0 18 14" aria-hidden="true">${body}</svg>`;
   const items = [
     [sw('<rect class="sw-area" x="1" y="2" width="16" height="10" rx="1"/>'), 'Terrain area'],
-    [sw('<path class="sw-dense" d="M2 2h14v3H5v7H2z"/>'), 'Dense feature'],
-    [sw('<path class="sw-light" d="M2 2h14v3H5v7H2z"/>'), 'Light feature'],
+    [sw('<path class="sw-dense" d="M2 2h14v3H5v7H2z"/>'), 'Dense feature (green)'],
+    [sw('<path class="sw-light" d="M2 2h14v3H5v7H2z"/>'), 'Light feature (yellow)'],
   ];
   if (L.footprints.some(f => f.cls === 'area' && !f.features.length)) items.push([sw('<rect class="sw-area sw-open" x="1" y="2" width="16" height="10" rx="1"/>'), 'Area with no features']);
   items.push([sw('<circle class="sw-badge sel" cx="9" cy="7" r="5.5"/>'), 'Selected'], [sw('<circle class="sw-badge done" cx="9" cy="7" r="5.5"/>'), 'Placed']);

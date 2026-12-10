@@ -573,12 +573,12 @@ try {
     await p2.goto(`${BASE}/terrain/#/take-and-hold/disruption/B`);
     await p2.waitForSelector('#map-svg');
     check('deeplink: nonsense saved marks are cleaned (the one real mark kept), units back to inches', (await progressText(p2)).startsWith('1 of ') && (await p2.inputValue('#tb-units')) === 'in');
-    // what stands on a piece, as it is (11th edition 13.01-13.02): the catwalks of disruption_vs_reconnaissance_1, which
-    // GW's dataset had standing on their own, stand on the short line areas the Event Companion draws under them (the
-    // web data adds those areas: no official layout has a feature standing on its own any more)
+    // what stands on a piece, as it is (11th edition 13.01-13.02): a catwalk of disruption_vs_reconnaissance_1 (GW's
+    // dataset had them standing on their own; the Event Companion draws an area under each, and v1.4 redrew the card)
+    // is listed as a feature of the area it stands on: no official layout has a feature standing on its own
     const catWord = { dense: 'dense', light: 'light', exposed: 'exposed' };
     const DR = LAY.layoutOptions('disruption', 'reconnaissance').find(o => o.id === 'disruption_vs_reconnaissance_1'), LD = LAY.cardLayout(DR.id);
-    const cwArea = LD.footprints.find(f => f.id === 'area-short-line-43'), cw = cwArea.features.find(w => w.kind === 'catwalk');
+    const cwArea = LD.footprints.find(f => f.features.some(w => w.kind === 'catwalk')), cw = cwArea.features.find(w => w.kind === 'catwalk');
     await p2.goto(`${BASE}/terrain/#/disruption/reconnaissance/${DR.letter}`);
     await p2.waitForSelector('#map-svg');
     await p2.tap(`#row-f${cwArea.no} .piece-main`);

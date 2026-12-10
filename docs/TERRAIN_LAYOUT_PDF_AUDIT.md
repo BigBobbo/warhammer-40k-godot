@@ -85,8 +85,9 @@ single raster images (~29-50 px per inch), not vector art, so the v1.2 tool abov
 substantially and several change deployment (e.g. p10 Take and Hold vs Take and Hold B: Dawn of War to Search and
 Destroy; p17: Hammer and Anvil to Sweeping Engagement).
 
-- **Applied so far: the 10 Take and Hold cards** (p10, 11, 12, 14, 15, 16, 17, 19, 20, 23). The other 16 (p26, 27,
-  31, 32, 33, 35, 39-45, 47, 51, 53) still carry their v1.2 geometry.
+- **Applied: all 26 redrawn cards** (p10, 11, 12, 14, 15, 16, 17, 19, 20, 23, 26, 27, 31, 32, 33, 35, 39-45, 47,
+  51, 53; the 10 Take and Hold cards first, 2026-12-09, the other 16 and the printed-label solve 2026-12-10). The 19
+  cards not listed as updated were compared with v1.2 page by page: identical drawings and text.
 - **Tool:** `scripts/40kdc/ec14/rebuild-v14-layouts.py PDF --v12 V12.json --pages 10,11,...` (`V12.json` is the
   v1.2 bundle, `cd server && node tools/gen-calc-terrain.mjs --v12-json V12.json`; Python with numpy, scipy, opencv,
   PyMuPDF). It writes `server/tools/data/terrain-11e-v14-layouts.json`: whole-layout replacements (pieces, objectives,
@@ -99,7 +100,16 @@ Destroy; p17: Hammer and Anvil to Sweeping Engagement).
   twin pairs), then fitted jointly with exact 180-degree symmetry; near-square pieces are squared, pieces whose
   corners sit on the card's dotted guide lines are snapped to them, and a square piece within 0.12" of a whole inch
   from the table edges is moved onto it (the cards dimension in whole inches: p16's large ruin, printed 4" and 5",
-  reads 4.05" and 5.08" off the raster). Eye / crossed-eye icons decide links (one area or
+  reads 4.05" and 5.08" off the raster). **Printed labels win** (`labels.py`): the numbers printed beside the guide
+  lines are read with glyph templates cut at run time from the p16 card (`LABELS_AT`: p16's 21 labels, read by eye;
+  no GW art is committed), each tied to the guide line drawn from a table edge (white or black, any background: a thin
+  line standing out from the pixels either side for >= 70% of the way) and the dot it ends at, with the drawn length
+  within 0.6" of the number. Each twin pair is then moved by one translation so its labelled corners sit at the
+  printed distances (the twin taking the 180-degree turn); an unlabelled neighbour it would now overlap steps aside
+  along an axis no label fixes; whole-inch snapping only touches axes no label set. p16: 21 of 21 labels read and
+  tied; p10: 18 of 23 (the rest mark zone edges and the centre line). Every label used is kept in the fixture's
+  `printed_labels`, the move in each area's provenance (`labels`, `labels_not_met`, `pushed_clear`). Areas take
+  their category, height and traits from the kit placed on them. Eye / crossed-eye icons decide links (one area or
   separate). Walls and features: every area takes a v1.2 area's kit of the same template (any of its symmetries),
   scored against the card's green / gold art, with **the card's 28 pieces enforced** (a long ruin's art and a balanced
   one's are both L's: AB/CD vs EF/GH; a balanced ruin takes the right-hand outline, as the v1.2 audit found for
@@ -108,11 +118,13 @@ Destroy; p17: Hammer and Anvil to Sweeping Engagement).
   icon on two touching areas is one objective hosted by both; two centre icons (p12, p14) are two.
 - **Checks:** `server/tests/terrain-v14-layouts.test.mjs` (bundle = fixture, the kit on every card, every piece its
   template's exact shape, no overlaps, features on their areas, objectives on their icons' hosts, deployment fit, facts
-  off p10, p11, p12, p14, p17); `terrain-pdf-layouts.test.mjs` keeps its v1.2 checks for the cards not redrawn, and
-  its symmetry and 28-piece checks for all 45. Spot checks of printed labels against the result: within 0.05-0.2"
-  before guide-line snapping.
-- **Limits:** positions are read from a raster at ~0.03" per pixel; there is no vector outline or printed-label solve as
-  for v1.2. Feature kits are v1.2 placements re-fitted to the new art, not the art itself.
+  off p10, p11, p12, p14, p17; every labelled corner at its printed distance to 0.1"); `terrain-pdf-layouts.test.mjs`
+  keeps its v1.2 checks for the cards not redrawn, and its symmetry and 28-piece checks for all 45.
+- **Dense / light:** the document's key (p8) colours dense terrain green and light terrain yellow; the maps now do the
+  same for walls and features (Combat Calc board, its thumbnails and shared image, 3D, AR; Terrain Setup map in
+  light, dark and print), with a key on each map.
+- **Limits:** positions are read from a raster at ~0.03" per pixel; unlabelled corners have no vector outline to read.
+  Feature kits are v1.2 placements re-fitted to the new art, not the art itself.
 
 ## Inputs and how to reproduce
 
