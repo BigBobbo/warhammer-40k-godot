@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.201.0",
+      "date": "2026-12-10",
+      "summary": "Combat Calc: start a game from the plan you choose (Plan → ▶ Start the game)",
+      "changes": [
+        "▶ Opening Play no longer starts a game by itself from whatever plan was on screen: with no game on the table, Play says to pick a plan on Plan and tap ▶ Start the game, with a Go to Plan button",
+        "Until the game has begun (no turn done, no positions confirmed, nothing scored), Plan keeps ▶ Start the game: load a different saved deployment and tap it again to start from that one instead",
+        "After New game on the tracker, Play waits for you to start the next game from a plan (Go to Plan, then ▶ Start the game), instead of quietly reusing the last one"
+      ]
+    },
+    {
       "version": "1.200.0",
       "date": "2026-12-10",
       "summary": "Combat Calc: 👁 Sight — check line of sight from any one model on the board",

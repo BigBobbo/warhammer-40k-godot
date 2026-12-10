@@ -8,7 +8,7 @@
 import { SECONDARIES, SECONDARY_BY_ID, FIXED_IDS, PRIMARIES, RULES, REAL_RATES, REAL_RATES_SOURCE, scoringBasis } from './missions-11e.mjs';
 import { armyProfile, cardDead, POSITION_CARDS, RATING, MODEL } from './forecast.mjs';
 import { abilitiesOf, armyData, fmtDataDate, earlyArrival, armyIntel } from './adapter.mjs';
-import { boardContext, boardPlans, boardTrees, boardSetupInfo, boardTurnDone, boardNewGame } from './boardview.mjs';
+import { boardContext, boardPlans, boardTrees, boardSetupInfo, boardTurnDone, boardNewGame, boardHasPlan, boardHasLive } from './boardview.mjs';
 import { evaluate as evalTree } from './plantree.mjs';
 import { cardFace } from './cardface.mjs';
 import { layoutLetter, objectiveSides, LAYOUTS, DEPLOYMENTS, dispositionName } from './board.mjs';
@@ -931,6 +931,7 @@ function playView({ sheet = false } = {}) {
   const opening = isOpening();
   return `<div class="mlay play"><div class="col">
     <section class="section a-bar o1"><div class="card" id="play-bar">
+      ${!sheet && !m.table && boardHasPlan() && !boardHasLive() ? `<div class="small" id="play-no-table" style="margin:0 0 8px">🗺 <b>No game on the table yet:</b> pick a plan on Plan and tap ▶ Start the game. <button class="chip" data-action="view" data-value="board" id="play-to-plan">Go to Plan</button></div>` : ''}
       <div class="bar-main">
         <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
           <div><div class="lab tiny muted">Battle round</div>${ctx.seg('mission-round', g.round, [1, 2, 3, 4, 5].map(r => [r, String(r)]), 'compact')}</div>
@@ -1734,7 +1735,12 @@ export function missionAction(action, el) {
       break;
     }
     // a new game: the tracker is cleared (Undo brings it back) and the first turn is rolled for again
-    case 'mission-reset': ctx.autoSave?.('a new game'); remember('new game'); m.game = newGame(); m.first = null; m.savedId = null; boardNewGame(); break;
+    case 'mission-reset': {
+      ctx.autoSave?.('a new game'); remember('new game'); m.game = newGame(); m.first = null; m.savedId = null; boardNewGame();
+      // the next game starts from a plan: Play is the tracker until then, and says so (Go to Plan, ▶ Start the game)
+      if (!m.table && boardHasPlan()) { m.trackerOpen = false; console.log('[mission] new game: no game on the table until one is started from a plan on Plan'); }
+      break;
+    }
     default: return null;
   }
   persist();

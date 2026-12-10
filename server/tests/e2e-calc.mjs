@@ -108,14 +108,23 @@ async function coachTab(pg, k) {
   if ((await pg.getAttribute(sel, 'aria-selected')) !== 'true') await pg.tap(sel);
   await pg.waitForSelector(`${sel}[aria-selected="true"]`);
 }
-async function toScore(pg) {
+// (1.200.0) Play does not start a game by itself: with no game on the table yet, start one the way a player does
+// (Go to Plan, ▶ Start the game from the plan on screen), then back to Play
+async function startOnPlay(pg) {
   await pg.tap('button[data-action="view"][data-value="play"]');
+  if (!(await pg.locator('#play-no-table').count())) return;
+  await pg.tap('#play-to-plan');
+  await pg.tap('#board-live');
+  await pg.waitForSelector('#board-live-bar');
+}
+async function toScore(pg) {
+  await startOnPlay(pg);
   if (await pg.locator('#game-bar-tracker[aria-expanded="false"]').count()) await pg.tap('#game-bar-tracker');
   await pg.waitForSelector('#play-turn-done');
 }
 // Play: the live table on the map, the tracker sheet closed
 async function toTable(pg) {
-  await pg.tap('button[data-action="view"][data-value="play"]');
+  await startOnPlay(pg);
   if (await pg.locator('#tracker-close').count()) await pg.tap('#tracker-close');
 }
 async function settle(page) {
@@ -5674,8 +5683,22 @@ Aggressor Squad (95 points)
     for (const X of ['A', 'B']) for (let i = 0; i < 3; i++) await fp.locator(`button[data-action="board-place"][data-side="${X}"]`).first().tap();
     check('Plan shows a plan, with ▶ Start the game from this plan', !(await flow()).live && /Start the game/.test(await fp.textContent('#board-live')) && (await fp.getAttribute('#board-live', 'aria-label')) === 'Start the game from this plan');
     await fp.screenshot({ path: join(SHOTS, 'calc_160b_plan_start_game.png') });
+    // (1.200.0) Play never starts a game by itself: before ▶ Start the game it is the tracker, which says how to start one
+    const nLive = () => fp.evaluate(async () => (await import('/calc/boardview.mjs')).boardPlans().filter(x => x.name === 'Live table').length);
+    await fp.tap('button[data-action="view"][data-value="play"]');
+    await fp.waitForSelector('#play-no-table');
+    check('(1.200.0) Play before ▶ Start the game: no live table is made from the plan on screen; Play says to pick a plan and Start', (await nLive()) === 0 && (await flow()).view === 'mission' && /pick a plan on Plan and tap ▶ Start the game/.test(await fp.textContent('#play-no-table')));
+    await fp.screenshot({ path: join(SHOTS, 'calc_160c_play_no_table.png') });
+    await fp.tap('#play-to-plan');
+    check('… Go to Plan: the plans, with ▶ Start the game', (await flow()).view === 'board' && (await fp.locator('#board-live').count()) === 1);
     await fp.tap('#board-live');
     await fp.waitForSelector('#board-live-bar');
+    // not begun yet (no turn done, nothing confirmed or scored): Plan still offers ▶ Start the game, which makes the table again
+    await fp.tap('button[data-action="view"][data-value="board"]');
+    check('(1.200.0) Plan while the game has not begun: ▶ Start the game is still there (no "Game on")', (await fp.locator('#board-live').count()) === 1 && (await fp.locator('#board-game-on').count()) === 0);
+    await fp.tap('#board-live');
+    await fp.waitForSelector('#board-live-bar');
+    check('… and starts it again from the plan on screen: still one live table', (await nLive()) === 1 && (await flow()).live);
     let f = await flow();
     check('▶ Start the game: the live table on Play › Table, with the game bar along the bottom; no way back to the plans there but the Plan tab', f.view === 'table' && f.step === 'tab-play' && f.live && f.pane === 'game-bar' && (await fp.locator('#board-live').count()) === 0, JSON.stringify(f));
     // (1.173.0) the map keeps one size: on screen whole, above the game bar; opening the bar does not move it
@@ -5720,6 +5743,14 @@ Aggressor Squad (95 points)
     check('Play is the live table', (await flow()).view === 'table');
     await fp.reload(); await fp.waitForSelector('#board-live-bar');
     check('… and so does a reload', (await flow()).view === 'table');
+    // (1.200.0) New game: the next game starts from a plan, so it opens Plan with ▶ Start the game
+    await toScore(fp);
+    await fp.tap('#tracker-sheet #play-reset');
+    await fp.waitForSelector('#play-no-table');
+    check('(1.200.0) New game on the tracker: no game on the table (the last one kept as a plan); Play says to start one from a plan', (await flow()).view === 'mission' && (await nLive()) === 0 && !(await fp.isDisabled('#play-undo')));
+    await fp.tap('#play-to-plan');
+    check('… Go to Plan: ▶ Start the game, no "Game on"', (await fp.locator('#board-live').count()) === 1 && (await fp.locator('#board-game-on').count()) === 0);
+    await fp.tap('#board-live'); await fp.waitForSelector('#board-live-bar');
     // table mode (tracker only): no Table pane, and the steps that are closed say so
     await toScore(fp);
     await fp.tap('button[data-action="mission-table"]');

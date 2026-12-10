@@ -20,7 +20,7 @@ import { chooseWeapons, families, decisions, adjustCount, overSidearms } from '.
 import { CALC_VERSION } from './version.mjs';
 import { DEFAULT_ATTACKER_LIST } from './default-list.mjs';
 import { makeBackup, describeBackup, applyBackup, undoRestore, backupFileName, normalizeCode, CODE_RE, UNDO_KEY, LAST_KEY } from './backup.mjs';
-import { initBoard, boardView, boardAction, boardChange, boardNoteInput, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardHasPlan, boardPlannedVp, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
+import { initBoard, boardView, boardAction, boardChange, boardNoteInput, afterRender as boardAfterRender, boardSnapshot, boardRestore, boardShowLive, boardIsLive, boardHasPlan, boardHasLive, boardStartFromPlan, boardPlannedVp, boardLiveStatus, boardShareSnap, persistBoardNow, boardListChanged, _boardDebug, boardSharedText, boardTakeShared, setBoardFold } from './boardview.mjs';
 import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mjs';
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
@@ -802,7 +802,8 @@ function stepOf(view = state.view) {
 }
 /** Play is one screen (1.193.0): the live table, with the game bar and the tracker sheet - in table mode, or with no
  * layout yet, the tracker alone (the Mission module's Play tab). */
-const playOnTable = () => !tableMode() && !!state.armies.A && !!state.armies.B && boardHasPlan();
+// (only once a game is on the table: ▶ Start the game on Plan makes it; before that Play is the tracker, which says how to start one)
+const playOnTable = () => !tableMode() && !!state.armies.A && !!state.armies.B && boardHasPlan() && boardHasLive();
 /** Go to a step (or a tool / an internal view name). */
 function goStep(v) {
   if (v === 'play' && playOnTable()) v = 'table';
@@ -2940,6 +2941,7 @@ app.addEventListener('click', (ev) => {
     // the live table is Play's: on Plan, "Start the game from this plan" makes it from the plan on screen and opens Play
     // (the only way to it from Plan; Play › Table has no way back here but the Plan tab)
     if (state.view !== 'board') return;
+    if (!boardStartFromPlan()) return;
     console.log('[calc] start the game from the plan on screen: Play › Table');
     goStep('table');
     state.sheet = null;
