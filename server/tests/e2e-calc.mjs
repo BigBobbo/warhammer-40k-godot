@@ -6340,6 +6340,48 @@ Aggressor Squad (95 points)
     await pp.locator('#board-lay-bar').screenshot({ path: join(SHOTS, 'calc_195_layouts_phone.png') });
     await yph.close();
   }
+  // --- 👁 Sight (1.200.0): any one model on the board, what it can see; a tap on it again lets it go
+  if (sec(25)) {
+    const sctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: true });
+    const sp = await sctx.newPage();
+    sp.on('pageerror', e => consoleErrors.push(`sight: ${e}`));
+    sp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`sight: ${m.text()}`); });
+    await sp.goto(`${BASE}/calc/`); await sp.waitForSelector('textarea[data-side="A"]');
+    await sp.fill('textarea[data-side="A"]', SW_LIST); await sp.tap('button[data-action="parse"][data-side="A"]');
+    await sp.fill('textarea[data-side="B"]', ORK_LIST); await sp.tap('button[data-action="parse"][data-side="B"]');
+    await sp.tap('button[data-action="view"][data-value="board"]');
+    await sp.waitForSelector('#board-svg');
+    await sp.tap('#board-place-all-A'); await sp.tap('#board-place-all-B');
+    const sScreen = (x, y) => sp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(document.getElementById('board-rot').getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+    const sTok = (tk) => sp.evaluate((k) => window.__calc.board().tokens.find(t => t.tk === k), tk);
+    // Turn 1: a unit moved into the open middle of the table (in Move mode)
+    await sp.tap('button[data-action="board-step-add"]');
+    await intoView(sp.locator('#board-host'));
+    const mover = await sp.evaluate(() => window.__calc.board().tokens.find(t => t.tk.startsWith('A:')));
+    { const p0 = await sScreen(mover.x, mover.y), p1 = await sScreen(30, 32); await sp.mouse.move(p0.x, p0.y); await sp.mouse.down(); for (let k = 1; k <= 8; k++) await sp.mouse.move(p0.x + (p1.x - p0.x) * k / 8, p0.y + (p1.y - p0.y) * k / 8); await sp.mouse.up(); }
+    const moved = await sTok(mover.tk);
+    check('Sight setup: a unit dragged into the middle on Turn 1', Math.abs(moved.x - 30) < 0.6 && Math.abs(moved.y - 32) < 0.6, JSON.stringify(moved));
+    check('👁 Sight under the map, off by default', (await sp.locator('#board-sight-chip').count()) === 1 && (await sp.getAttribute('#board-sight-chip', 'aria-pressed')) === 'false');
+    await sp.tap('#board-sight-chip');
+    check('👁 Sight on: pressed, and it asks for a model', (await sp.getAttribute('#board-sight-chip', 'aria-pressed')) === 'true' && /Tap a model/.test(await sp.textContent('#board-sight-info')));
+    { const q = await sScreen(moved.x, moved.y); await sp.mouse.click(q.x, q.y); }
+    await sp.waitForSelector('#sight-layer');
+    const lay = await sp.evaluate(() => { const g = document.getElementById('sight-layer'); return { tk: g.dataset.tk, seen: +g.dataset.seen, total: +g.dataset.total, lines: g.querySelectorAll('line[data-sight]').length, none: g.querySelectorAll('[data-sight="none"]').length, shade: +document.getElementById('sight-shade').dataset.seen }; });
+    const info = (await sp.textContent('#board-sight-info')).replace(/\s+/g, ' ');
+    check('a tap on a model: a line to each enemy model it sees, a grey ring on the rest, its view shaded, and the count per unit',
+      lay.tk === mover.tk && lay.total > 20 && lay.seen > 0 && lay.lines === lay.seen && lay.none === lay.total - lay.seen && lay.shade > 0 && new RegExp(`sees ${lay.seen} of ${lay.total} enemy models`).test(info), JSON.stringify({ lay, info: info.slice(0, 200) }));
+    check('…and the tap did not move the unit', JSON.stringify(await sTok(mover.tk)) === JSON.stringify(moved));
+    { const a = await sp.locator('#board-host').boundingBox(), z = await sp.locator('#board-sight-info').boundingBox(); await sp.screenshot({ path: join(SHOTS, 'calc_200_sight.png'), clip: { x: a.x, y: Math.max(0, a.y), width: a.width, height: Math.min(900 - Math.max(0, a.y), z.y + z.height - a.y + 6) } }); }
+    // a model of the other army: it is the one looked from now (one at a time)
+    const ork = await sp.evaluate(() => window.__calc.board().tokens.find(t => t.tk.startsWith('B:')));
+    { const q = await sScreen(ork.x, ork.y); await sp.mouse.click(q.x, q.y); }
+    check('a tap on another model (either army): that one instead, one at a time', (await sp.locator('#sight-layer').count()) === 1 && (await sp.getAttribute('#sight-layer', 'data-tk')) === ork.tk);
+    { const q = await sScreen(ork.x, ork.y); await sp.mouse.click(q.x, q.y); }
+    check('a tap on it again lets it go', (await sp.locator('#sight-layer').count()) === 0 && /Tap a model/.test(await sp.textContent('#board-sight-info')));
+    await sp.tap('#board-sight-chip');
+    check('👁 Sight off: back to moving units, nothing drawn', (await sp.getAttribute('#board-sight-chip', 'aria-pressed')) === 'false' && (await sp.locator('#sight-shade').count()) === 0 && (await sp.locator('#board-sight-info').count()) === 0);
+    await sctx.close();
+  }
   if (sec(40)) {
     const rctx = await browser.newContext({ ...devices['Pixel 7'] });
     const rp = await rctx.newPage();
