@@ -703,11 +703,42 @@ export function boardLiveStatus() { const lv = livePlan(); return lv ? { live: t
 export const boardIsLive = () => !!livePlan();
 /** Can the Board show a table at all (a layout, so a plan)? Play shows the live table only then, else the tracker alone. */
 export const boardHasPlan = () => !!planRoot();
+/** Is there a live table (a game started from a plan with ▶ Start the game)? Play shows it; without one, the tracker alone. */
+export const boardHasLive = () => liveIndex() >= 0;
+/**
+ * Has the game on the live table begun: positions confirmed, a turn kept, or anything on the tracker (a turn done,
+ * a score, a card drawn)? Until then ▶ Start the game on Plan makes the table again from the plan on screen.
+ */
+function liveBegun(lv, g = gameNow()) { return !!lv && (!!lv.stamp || !!lv.snaps?.length || !!g.started); }
+/**
+ * ▶ Start the game on Plan: the live table from the plan on screen. One that has not begun yet (opened and not
+ * played) is thrown away first, so a different plan can still be picked; one that has begun is kept (New game ends it).
+ */
+export function boardStartFromPlan() {
+  const root = planRoot();
+  if (!root) return false;
+  const i = liveIndex(root);
+  if (i >= 0) {
+    const lv = root.variants[i];
+    if (liveBegun(lv)) return false;
+    if (root.v === i) root.v = Math.min(lv.back ?? 0, root.variants.length - 1);
+    const from = plan()?.name ?? 'Main';
+    removePaths(root, [i]);
+    console.log(`[board] the live table (from "${lv.liveFrom ?? 'Main'}", not begun) is made again from the plan "${from}"`);
+  }
+  if (!openLive()) return false;
+  // (as boardShowLive does when it puts the live table on screen: nothing picked on the plan stays picked)
+  const b = boardState();
+  b.sel = b.sel2 = null; b.modelsOf = null;
+  persistBoard();
+  return true;
+}
 export function boardShowLive(on) {
   const root = planRoot();
   if (!root) return false;
   const b = boardState(), lv = livePlan();
-  if (on && !lv) { if (!openLive()) return false; }
+  // (Play never starts a game by itself: the live table is made only by ▶ Start the game on Plan, or a shared plan)
+  if (on && !lv) { if (liveIndex(root) < 0 || !openLive()) return false; }
   else if (!on && lv) root.v = Math.min(lv.back ?? 0, root.variants.length - 1);
   else return true;
   b.sel = b.sel2 = null; b.modelsOf = null;
@@ -855,6 +886,7 @@ export function boardNewGame() {
     if (root.v === i && lv.back != null) root.v = Math.min(lv.back, root.variants.length - 1);
     console.log(`[board] a new game on the tracker: the live table is kept as the plan "${name}"`);
   } else {
+    if (root.v === i && lv.back != null) root.v = Math.min(lv.back, root.variants.length - 1);
     removePaths(root, [i]);
     console.log('[board] a new game on the tracker: the unused live table is removed');
   }
@@ -3870,7 +3902,7 @@ function stepsRowHtml() {
         ${p?.live ? '' : `<button class="chip" data-action="board-step-add">＋ Next turn</button>
         <button class="chip" data-action="board-branch" id="board-branch" title="Split the plan after this turn: your decision, or a chance outcome">⑂ Branch here</button>
         ${cutInfo() ? `<button class="chip" data-action="board-plan-cut" id="board-plan-cut" title="Off plan from here: drop every planned turn after this one, so the next turn starts from where your units are now">✂ Drop later turns</button>` : ''}`}
-        ${ctx.state.view === 'table' ? '' : liveIndex() >= 0 ? '<span class="chip-note tiny" id="board-game-on" title="A game is under way: its table and the tracker are on Play">🔴 Game on: Play</span>'
+        ${ctx.state.view === 'table' ? '' : liveIndex() >= 0 && liveBegun(planRoot().variants[liveIndex()]) ? '<span class="chip-note tiny" id="board-game-on" title="A game is under way: its table and the tracker are on Play. To start another from a different plan: New game on Play\'s 📋 Tracker">🔴 Game on: Play</span>'
           : '<button class="chip" data-action="board-live" id="board-live" title="Start the game from this plan: the table starts where this plan has your units now; the table and the tracker are on Play" aria-label="Start the game from this plan">▶ Start the game</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
