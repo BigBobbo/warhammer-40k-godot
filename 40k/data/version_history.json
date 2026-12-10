@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.200.0",
+      "date": "2026-12-10",
+      "summary": "Combat Calc: 👁 Sight — check line of sight from any one model on the board",
+      "changes": [
+        "👁 Sight, under the map on Plan: turn it on, then tap any model of either army to see what that one model can see; tap it again (or 👁 Sight) to stop",
+        "A line to each enemy model it can see (solid: all of it, dashed: part of it), a grey ring on each one it cannot, and the board shaded where a model on a 32 mm base would be visible to it",
+        "Under the map: how many models of each enemy unit it sees; the units do not move while the tool is on",
+        "Terrain only (sight lines through areas and features): Hidden, Stealth and other rules are not applied"
+      ]
+    },
+    {
       "version": "1.199.0",
       "date": "2026-12-10",
       "summary": "Combat Calc + Terrain Setup: all 26 Event Companion v1.4 layouts, and dense/light terrain coloured on every map",
