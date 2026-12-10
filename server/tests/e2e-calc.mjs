@@ -6273,6 +6273,10 @@ Aggressor Squad (95 points)
     const home = (await yb()).layout, homeToks = JSON.stringify((await yb()).tokens);
     await yp.tap('#board-lay-pick');
     check('opened: the map and both primaries named above the picker', /Layout A · .+ · you .+ v .+/.test(await ytxt('#board-lay-now')), await ytxt('#board-lay-now'));
+    // (1.198.0) the layouts panel is under the map, brought into view when the 🗺 chip opens it
+    await yp.waitForTimeout(400);
+    const lpos = await yp.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { bar: r('#board-lay-bar').top, map: r('#board-host').bottom, vh: innerHeight }; });
+    check('the layouts panel is under the map, scrolled into view when opened', lpos.bar >= lpos.map - 1 && lpos.bar >= 0 && lpos.bar < lpos.vh, JSON.stringify(lpos));
     const pick = await yp.evaluate(() => ({ groups: [...document.querySelectorAll('#board-lay-picker .lay-grp')].map(g => ({ disp: g.dataset.disp, head: g.querySelector('.lay-grp-h').textContent.replace(/\s+/g, ' ').trim(), n: g.querySelectorAll('.lay-btn').length })),
       ids: [...document.querySelectorAll('#board-lay-picker .lay-btn')].map(b => b.dataset.layout), on: [...document.querySelectorAll('#board-lay-picker .lay-btn[aria-pressed="true"]')].map(b => b.dataset.layout) }));
     check('🗺 Layouts: 5 rows (each disposition they could bring, with the two primaries it makes), 3 maps each, all different; theirs first, the map on screen marked',

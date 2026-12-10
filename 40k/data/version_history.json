@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.198.0",
+      "date": "2026-12-10",
+      "summary": "Combat Calc: the layouts panel on Plan is under the map",
+      "changes": [
+        "🗺 The layouts panel (the layout and both missions, Start from a plan you made on another layout, the ghost and the layout picker) is now under the map instead of above it, so the map stays where it is",
+        "The 🗺 Layout chip scrolls down to the panel when it opens the picker"
+      ]
+    },
+    {
       "version": "1.197.0",
       "date": "2026-12-10",
       "summary": "Combat Calc: a unit's notes are folded until you open them",
