@@ -958,7 +958,7 @@ details.pc-opp > summary { font-size: 13px; }
 /* vs plan: the plan's VP beside the tracker's */
 .scoresheet .sc-plan { color: var(--muted, #667); border-left: 1px dashed var(--line, #ccd); }
 /* 1.195.0: 🗺 Layouts on Plan - every layout and mission my disposition can meet */
-.lay-bar { padding: 8px 10px; margin-bottom: 8px; }
+.lay-bar { padding: 8px 10px; margin: 8px 0; }
 .lay-pick { margin-top: 6px; max-height: min(60vh, 560px); overflow: auto; }
 .lay-grp { margin-top: 8px; }
 .lay-grp-h { margin-bottom: 4px; }
