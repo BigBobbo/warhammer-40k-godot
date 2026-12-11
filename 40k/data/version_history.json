@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.202.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: ⇢ Move to plan on the live table",
+      "changes": [
+        "⇢ Move to plan, in the live table's bar on Play: your units go where your plan has them at the end of this battle round, so you only move the ones that went differently",
+        "The button counts the units not yet where the plan has them; destroyed units and units not in this game stay off, and the opponent's units are not touched",
+        "The bar says what moved, the Update the table card marks those units as moved, and ↶ Undo puts them back"
+      ]
+    },
+    {
       "version": "1.201.0",
       "date": "2026-12-10",
       "summary": "Combat Calc: start a game from the plan you choose (Plan → ▶ Start the game)",

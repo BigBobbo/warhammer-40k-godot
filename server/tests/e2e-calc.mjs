@@ -5761,6 +5761,52 @@ Aggressor Squad (95 points)
     await fctx.close();
   }
 
+  // --- ⇢ Move to plan (1.202.0): on the live table, my units go where the plan has them at the end of the round
+  if (sec(12)) {
+    const mctx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, hasTouch: true });
+    const mp = await mctx.newPage();
+    mp.on('pageerror', e => consoleErrors.push(`to-plan: ${e}`));
+    mp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`to-plan: ${m.text()}`); });
+    await mp.goto(`${BASE}/calc/`); await mp.waitForSelector('textarea[data-side="A"]');
+    await mp.fill('textarea[data-side="A"]', SW_LIST); await mp.tap('button[data-action="parse"][data-side="A"]');
+    await mp.fill('textarea[data-side="B"]', ORK_LIST); await mp.tap('button[data-action="parse"][data-side="B"]');
+    await mp.tap('button[data-action="view"][data-value="board"]'); await mp.waitForSelector('#board-svg');
+    for (const X of ['A', 'B']) for (let i = 0; i < 3; i++) await mp.locator(`button[data-action="board-place"][data-side="${X}"]`).first().tap();
+    const scr = (x, y) => mp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+    const at = (tk) => mp.evaluate((k) => { const u = window.__calc.board().units.find(t => t.tk === k); return u ? { x: Math.round(u.x * 100) / 100, y: Math.round(u.y * 100) / 100, m: [u.x + u.models[0].dx, u.y + u.models[0].dy] } : null; }, tk);
+    const moveBy = async (tk, dx, dy) => {
+      const a = (await at(tk)).m, p0 = await scr(a[0], a[1]), p1 = await scr(a[0] + dx, a[1] + dy);
+      await mp.mouse.move(p0.x, p0.y); await mp.mouse.down();
+      for (let i = 1; i <= 8; i++) await mp.mouse.move(p0.x + (p1.x - p0.x) * i / 8, p0.y + (p1.y - p0.y) * i / 8);
+      await mp.mouse.up();
+    };
+    const mine = await mp.evaluate(() => window.__calc.board().units.map(u => u.tk).filter(t => t.startsWith('A:')));
+    const theirs = await mp.evaluate(() => window.__calc.board().units.map(u => u.tk).filter(t => t.startsWith('B:')));
+    // the plan: Turn 1 has two of my units moved on from where they deployed
+    await mp.tap('button[data-action="board-step-add"]');
+    await moveBy(mine[0], 0, 5); await moveBy(mine[1], 3, 4);
+    const planned = [await at(mine[0]), await at(mine[1])], them0 = await at(theirs[0]);
+    await mp.tap('#board-live'); await mp.waitForSelector('#board-live-bar');
+    const start = [await at(mine[0]), await at(mine[1])];
+    check('(1.202.0) the live table starts from the deployment; ⇢ Move to plan counts my units that are not where the plan has them at the end of Turn 1',
+      start[0].y < planned[0].y - 4 && (await mp.getAttribute('#board-to-plan', 'data-n')) === '2' && /Move to plan \(2\)/.test(await mp.textContent('#board-to-plan')), JSON.stringify({ start, planned }));
+    await mp.tap('#board-to-plan');
+    await mp.waitForSelector('#board-to-plan-note');
+    const moved = [await at(mine[0]), await at(mine[1])];
+    const same = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 0.05;
+    check('⇢ Move to plan: my units go where the plan has them; the opponent\'s stay; the bar says what moved and that Undo puts them back; nothing left to move',
+      same(moved[0], planned[0]) && same(moved[1], planned[1]) && same(await at(theirs[0]), them0) && /Moved 2 units to where “Main” has them at the end of Turn 1.*Undo puts them back/.test(await mp.textContent('#board-to-plan-note'))
+      && (await mp.isDisabled('#board-to-plan')) && (await mp.getAttribute('#board-to-plan', 'data-n')) === '0', JSON.stringify({ moved, planned }));
+    check('… the Update the table card counts them as moved this turn', ((await mp.textContent('#board-update-host')).match(/✓ moved \d/g) ?? []).length === 2, (await mp.textContent('#board-update-host')).replace(/\s+/g, ' ').slice(0, 300));
+    await intoView(mp.locator('#board-live-bar'));
+    await mp.screenshot({ path: join(SHOTS, 'calc_200_move_to_plan.png') });
+    await mp.evaluate(() => window.scrollTo(0, 0));
+    await mp.tap('#board-undo');
+    const back = [await at(mine[0]), await at(mine[1])];
+    check('↶ Undo puts them back where they were, and the note goes', same(back[0], start[0]) && same(back[1], start[1]) && (await mp.locator('#board-to-plan-note').count()) === 0 && (await mp.getAttribute('#board-to-plan', 'data-n')) === '2', JSON.stringify(back));
+    await mctx.close();
+  }
+
   // --- the Coach (1.174.0): my turn planned a phase at a time beside the map, from the table as it stands
   if (sec(150)) {
     const cctx = await browser.newContext({ ...devices['Galaxy Tab S4 landscape'] });
