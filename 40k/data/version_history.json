@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.204.2",
+      "date": "2026-12-11",
+      "summary": "Combat Calc Plan: the 📌 note field is multi-line, so a long note shows in full",
+      "changes": [
+        "A unit's 📌 note is a box that grows with the note (up to about five lines) instead of one line that cut it off"
+      ]
+    },
+    {
       "version": "1.204.1",
       "date": "2026-12-11",
       "summary": "Combat Calc Plan: 📌 Keep for every plan turns a unit's plan note into its standing note",

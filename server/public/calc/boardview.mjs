@@ -534,7 +534,7 @@ function notesPanel(s1) {
   const listName = army?.name ? `list “${esc(army.name)}”` : `this ${esc(army?.faction ?? '')} list`;
   const label = `📝 Notes&nbsp;<span class="tiny muted">·&nbsp;${esc(stepName)}</span>${sn ? `&nbsp;<span class="tiny" id="board-unote-has" title="${esc(sn)}">📌</span>` : ''}${has ? `&nbsp;<span class="tiny" id="board-notes-has" title="${esc([...tagNames(n), n.why, n.next].filter(Boolean).join(' · '))}">${tagIcons(n) || '✎'}</span>` : ''}`;
   const standing = scope ? `<div class="tiny muted" style="margin-top:2px">📌 Every plan with ${listName}</div>
-    <input class="sel" style="margin-top:4px;width:100%" data-input="board-unote" data-tk="${esc(s1.tk)}" id="board-unote" maxlength="${UNOTE_MAX}" value="${esc(sn)}" placeholder="Always, e.g. Deep strike Turn 2; never a screen" aria-label="A note for this unit in every plan with this list">
+    <textarea class="sel unote" rows="${Math.min(5, Math.max(2, Math.ceil(sn.length / 36)))}" style="margin-top:4px;width:100%;resize:vertical;font:inherit" data-input="board-unote" data-tk="${esc(s1.tk)}" id="board-unote" maxlength="${UNOTE_MAX}" placeholder="Always, e.g. Deep strike Turn 2; never a screen" aria-label="A note for this unit in every plan with this list">${esc(sn)}</textarea>
     <div class="tiny muted" style="margin-top:8px">📝 This plan · ${esc(stepName)}</div>` : '';
   return foldHtml('notes', label, `<div class="note-box" id="board-unit-notes" data-tk="${esc(s1.tk)}">${standing}
     ${prev ? `<div class="tiny" id="board-note-prev" style="margin-top:2px">Planned on ${esc(prev.step)}: <b>${esc(prev.next)}</b></div>` : ''}

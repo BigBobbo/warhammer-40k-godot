@@ -135,6 +135,9 @@ try {
   const kept = await page.evaluate(() => window.__calc.state.board.uNotes['Adeptus Custodes|A']?.['Telemon Heavy Dreadnought [Memento Moritoi]']);
   check('📌 Keep for every plan: the plan\'s note (tag, why, next) becomes the unit\'s 📌 note', kept === 'Strike: Memento Moritoi: first into their line → Turn 2: charge the biggest threat' && (await page.inputValue('#board-unote')) === kept && /Kept for every plan with list “A”/.test(await page.textContent('#board-unote-msg')), String(kept));
   check('the plan\'s own note stays as it was', (await page.evaluate((k) => window.__calc.board().plan.steps[0].tokens[k]?.note?.why, `A:${t1}`)) === 'Memento Moritoi: first into their line');
+  const fit = () => page.$eval('#board-unote', el => ({ tag: el.tagName, sh: el.scrollHeight, ch: el.clientHeight, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)) }));
+  const f = await fit();
+  check('the 📌 field is multi-line and shows the whole long note (no scrolling inside it)', f.tag === 'TEXTAREA' && f.lines >= 2 && f.sh <= f.ch + 2, JSON.stringify(f));
   await page.tap('#board-unote-keep');
   await page.waitForSelector('#board-unote-msg');
   check('tapped again: not added twice', /Already in its 📌 note/.test(await page.textContent('#board-unote-msg')) && (await page.evaluate(() => window.__calc.state.board.uNotes['Adeptus Custodes|A']['Telemon Heavy Dreadnought [Memento Moritoi]'])) === kept);
