@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.223.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: Everwinter 2026's 127 lists built into the List library",
+      "changes": [
+        "🏆 List library → Everwinter 2026: every player's list from Best Coast Pairings, with faction, detachments, Force Disposition and points",
+        "Search by player, faction or detachment (e.g. \"quentin iron\"), then → A or → B loads that list in one tap",
+        "Downloaded once and kept on your device, so it works without wifi at the venue"
+      ]
+    },
+    {
       "version": "1.222.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: every opponent list from a 127-player event now loads in full — faction, Force Disposition, detachments, every unit and its points",
