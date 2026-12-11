@@ -2,7 +2,7 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.204.2",
+      "version": "1.209.2",
       "date": "2026-12-11",
       "summary": "Combat Calc Plan: the 📌 note field is multi-line, so a long note shows in full",
       "changes": [
@@ -10,7 +10,7 @@
       ]
     },
     {
-      "version": "1.204.1",
+      "version": "1.209.1",
       "date": "2026-12-11",
       "summary": "Combat Calc Plan: 📌 Keep for every plan turns a unit's plan note into its standing note",
       "changes": [
@@ -19,7 +19,7 @@
       ]
     },
     {
-      "version": "1.204.0",
+      "version": "1.209.0",
       "date": "2026-12-11",
       "summary": "Combat Calc Plan: 📌 unit notes for every plan with the list, and each unit's datasheet and enhancement on the Board",
       "changes": [
@@ -30,7 +30,7 @@
       ]
     },
     {
-      "version": "1.203.1",
+      "version": "1.208.1",
       "date": "2026-12-11",
       "summary": "Combat Calc: the default attacker list is list \"A\" at the December points",
       "changes": [
@@ -39,7 +39,7 @@
       ]
     },
     {
-      "version": "1.203.0",
+      "version": "1.208.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: lists are priced with GW's December points (Munitorum Field Manual v1.7, 9 Dec 2026)",
       "changes": [
@@ -47,6 +47,61 @@
         "A pasted list priced with older points is flagged, and the calc shows what it costs with today's points and whether it is over the limit (e.g. Telemon 290, Trajann 280, Augury Uplink 40)",
         "Each army's Rules data box and the page footer say the points come from the Munitorum Field Manual v1.7",
         "Rules in force: says the December balance update's points are in, and that its rules changes (errata, FAQs) are not checked yet"
+      ]
+    },
+    {
+      "version": "1.207.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: 🗃 Plan sets — keep a whole game plan (every layout) as one, use it against any army, export and import it",
+      "changes": [
+        "📚 My saved plans now has a plan set picker: a set is your game plan for an army across every layout (e.g. \"Custodes – Spears GT\")",
+        "Saving a deployment puts it in the active set; in any game, whichever layout comes up, that set's plan for it is listed",
+        "＋ New set, ⧉ Copy (to try a variant), ✎ Rename and ✕ Delete",
+        "⤓ Export set saves the whole set to a file; ⤒ Import set adds it on another device (or from a friend)",
+        "Plans saved before are kept in the \"My plans\" set; room for 400 saved plans (was 80)"
+      ]
+    },
+    {
+      "version": "1.206.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: fix — weapons stuck at 0 on the Attack tab when the Board said the unit could not see the target",
+      "changes": [
+        "A single-model unit (a Dreadnought, a character) that the Board said could not see its target opened the Attack tab with every weapon at 0, and + would not add any: + and − now work",
+        "A weapon count you set with − / + is used as it is, no longer scaled down again by \"Models in range\"",
+        "\"Models in range\" now shows for single-model units too when the Board has set it, so you can put the unit back in range"
+      ]
+    },
+    {
+      "version": "1.205.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: 📜 Rules — clearer stat lines and every unit's weapon profiles",
+      "changes": [
+        "Each unit on the 📜 Rules sheet shows its stat line as labelled boxes (M, T, Sv, Inv, W, Ld, OC), with one row per model type in a led unit",
+        "Leadership is now on the stat line",
+        "Every unit lists its weapons in a table — ranged then melee — with Range, A, BS/WS, S, AP, D and the weapon's abilities"
+      ]
+    },
+    {
+      "version": "1.204.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: 👁 Sight, much finer — the edge of what a model sees to 1/8\", and step through each model of the unit",
+      "changes": [
+        "👁 Sight's shading is now worked out to 1/8\" where it matters (the edge of what is seen), not in 1\" squares, and drawn as one sharp picture",
+        "Sight lines are drawn along the clear line actually found: middle to middle in the open, rim to rim where only part of a model shows past a corner",
+        "More of each base counts: 8 points round the rim instead of 4, so a model only partly showing past a wall is caught more often",
+        "◀ ▶ beside the model picked steps through every model of its unit, one at a time"
+      ]
+    },
+    {
+      "version": "1.203.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: 📜 Rules — your army's rules on one crib sheet",
+      "changes": [
+        "📜 Rules at the top, beside Intel: your army's rules on one dense page (switch to the opponent's army with A / B)",
+        "The army rule's choices as cards with when, target and effect — for Adeptus Custodes the six ka'tah, the one your detachment favours starred with its extra effect",
+        "Detachment rules, army-wide abilities, the enhancements in your list (with who has them), and every stratagem by phase with its CP and whose turn it is used in",
+        "One line per unit with its stats, core abilities and its own rules (the same unit twice is one line, x2); the core stratagems folded at the end",
+        "A row of jumps at the top to each part of the sheet"
       ]
     },
     {

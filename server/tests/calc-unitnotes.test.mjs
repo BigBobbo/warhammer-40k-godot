@@ -1,4 +1,4 @@
-// Standing unit notes (public/calc/unitnotes.mjs) and unit badges (adapter.mjs unitBadges), 1.204.0.
+// Standing unit notes (public/calc/unitnotes.mjs) and unit badges (adapter.mjs unitBadges), 1.209.0.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';

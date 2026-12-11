@@ -1,4 +1,4 @@
-// Standing unit notes (1.204.0): a note on a unit that is not tied to one plan, layout or game. A note on a
+// Standing unit notes (1.209.0): a note on a unit that is not tied to one plan, layout or game. A note on a
 // unit's position (boardview.mjs notesPanel) belongs to one plan, and a plan belongs to a layout and the two
 // lists, so a new opponent starts a blank plan. A standing note ("Deep strike Turn 2, never a screen") is kept
 // for the list instead: every plan, layout and game with that list shows it.
@@ -56,7 +56,7 @@ export function setStandingNote(store, army, key, text) {
 }
 
 /**
- * A plan's note on a unit made into its standing note ("📌 Keep for every plan", 1.204.1): its tags, why and
+ * A plan's note on a unit made into its standing note ("📌 Keep for every plan", 1.209.1): its tags, why and
  * next in one line ("Objective, Screen: Out of sight → Turn 1: onto the centre"), put after what the standing
  * note already says (unless it is in it already), cut to UNOTE_MAX. '' when the plan's note is empty.
  */

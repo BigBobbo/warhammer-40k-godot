@@ -1,4 +1,4 @@
-// End-to-end: 📌 standing unit notes (unitnotes.mjs) and unit details on the Board (1.204.0): the enhancement and
+// End-to-end: 📌 standing unit notes (unitnotes.mjs) and unit details on the Board (1.209.0): the enhancement and
 // Warlord under each unit's name and on the map, the 📋 Datasheet of the selected unit, and a 📌 note that is still
 // there with another opponent (a new plan) and after a reload. Default list "A" (Custodes, two Telemons) v Orks.
 //

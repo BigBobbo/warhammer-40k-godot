@@ -1836,7 +1836,8 @@ export function unitIntel(cu, army) {
     return !seenLine.has(k) && seenLine.add(k);
   });
   const weapons = [...attackerRows(cu, 'shooting', null), ...attackerRows(cu, 'fight', null)]
-    .map(r => ({ label: r.label, range: r.range, stats: r.stats, tags: r.tags, count: r.max, melee: r.melee }));
+    .map(r => ({ label: r.label, range: r.range, stats: r.stats, tags: r.tags, count: r.max, melee: r.melee,
+      A: r.A, skill: r.skill ?? null, S: r.S, AP: r.AP, D: r.D }));   // the profile, column by column (📜 Rules' weapon tables)
   const def = defenderProfile(cu, army);
   const off = attackerRules(cu, army).rules.filter(r => r.kind !== 'stratagem');
   const fnp = Math.min(...def.rules.filter(r => r.auto && r.apply.fnp).map(r => r.apply.fnp), 7);
@@ -1858,7 +1859,7 @@ export function unitIntel(cu, army) {
 /** An enhancement's name as the cards print it: "Augury Uplink (one per army)" -> "Augury Uplink". */
 export const enhancementName = (n) => String(n ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
 /**
- * What tells one unit from another of the same datasheet on the table (1.204.0): the enhancements in it
+ * What tells one unit from another of the same datasheet on the table (1.209.0): the enhancements in it
  * ([{ who, name, text }]: the model that has it, its name, its rules text) and who in it is the Warlord.
  */
 export function unitBadges(cu) {

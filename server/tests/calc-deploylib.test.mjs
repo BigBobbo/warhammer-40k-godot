@@ -211,3 +211,77 @@ test('plannedPrimary: Battlefield Dominance from the objectives held each round 
   const g4 = plannedPrimary("Destroyer's Wrath", objs, owner, 'A');
   assert.deepEqual(g4.rounds.map(r => r.vp), [0, 4, 4, 4, 4]);
 });
+
+// ---- plan sets (1.207.0)
+import { DEFAULT_SET, setOf, setsFor, newSet, renameSet, copySet, deleteSet, exportSet, importSet, uniqueSetName, SET_FORMAT } from '../public/calc/deploylib.mjs';
+
+test('plan sets: plans before sets are in "My plans"; a new set is per army; filters by set on every layout', () => {
+  const old = putEntry([], captureEntry({ name: 'Old', layout: 'L1', faction: 'Custodes', units, steps }));
+  assert.equal(setOf(old[0]), DEFAULT_SET);
+  let { sets, set } = newSet([], { name: 'Spears GT', faction: 'Custodes' });
+  let lib = old;
+  for (const lay of ['L1', 'L2', 'L3']) lib = putEntry(lib, { ...captureEntry({ name: 'Aggressive', layout: lay, faction: 'Custodes', units, steps }), set: set.id });
+  // the same name on the same layout in another set does not replace it
+  assert.equal(lib.length, 4);
+  assert.deepEqual(entriesFor(lib, 'L1', 'Custodes', set.id).map(e => e.name), ['Aggressive']);
+  assert.deepEqual(entriesFor(lib, 'L1', 'Custodes', DEFAULT_SET).map(e => e.name), ['Old']);
+  assert.equal(entriesFor(lib, 'L1', 'Custodes').length, 2, 'no set given: every set (as before)');
+  assert.deepEqual(libLayouts(lib, 'Custodes', set.id).map(g => g.layout).sort(), ['L1', 'L2', 'L3']);
+  const list = setsFor(sets, lib, 'Custodes');
+  assert.deepEqual(list.map(x => [x.name, x.n, x.layouts]), [['My plans', 1, 1], ['Spears GT', 3, 3]]);
+  assert.deepEqual(setsFor(sets, lib, 'Orks').map(x => x.name), ['My plans'], 'another army does not see the set');
+  assert.equal(uniqueSetName(sets, 'spears gt', 'Custodes'), 'spears gt (2)');
+  sets = renameSet(sets, set.id, 'Spears – UKTC', 'Custodes');
+  assert.equal(setsFor(sets, lib, 'Custodes')[1].name, 'Spears – UKTC');
+  assert.equal(renameSet(sets, DEFAULT_SET, 'x'), sets, '"My plans" keeps its name');
+});
+
+test('plan sets: copy (new ids, same plans), delete (its plans go, the others stay), export -> import round trip', () => {
+  let { sets, set } = newSet([], { name: 'Spears', faction: 'Custodes' });
+  let lib = [];
+  for (const lay of ['L1', 'L2']) lib = putEntry(lib, { ...captureEntry({ name: 'Castle', note: 'hold home', layout: lay, faction: 'Custodes', units, steps, withTurns: true }), set: set.id });
+  lib = putEntry(lib, captureEntry({ name: 'Other', layout: 'L1', faction: 'Custodes', units, steps }));
+  const cp = copySet(lib, sets, set.id, { name: 'Spears v2', faction: 'Custodes' });
+  assert.equal(cp.n, 2);
+  assert.equal(cp.lib.length, 5);
+  const copies = cp.lib.filter(e => e.set === cp.set.id);
+  assert.ok(copies.every(e => !lib.some(o => o.id === e.id)), 'copies get their own ids');
+  assert.deepEqual(copies.map(e => e.steps.length), [3, 3], 'turns are copied too');
+  // export: name, army and plans, no device ids
+  const file = JSON.parse(JSON.stringify(exportSet(cp.lib, cp.sets, set.id, 'Custodes')));
+  assert.equal(file.format, SET_FORMAT);
+  assert.equal(file.name, 'Spears');
+  assert.equal(file.entries.length, 2);
+  assert.ok(file.entries.every(e => !('id' in e) && !('set' in e) && e.note === 'hold home'));
+  // delete the original: its plans go, the copy and My plans stay
+  const del = deleteSet(cp.lib, cp.sets, set.id, 'Custodes');
+  assert.equal(del.removed, 2);
+  assert.equal(del.lib.length, 3);
+  assert.ok(!del.sets.some(x => x.id === set.id));
+  // import it back (on "another device"): a new set of that name with both layouts
+  const im = importSet(del.lib, del.sets, file);
+  assert.equal(im.set.name, 'Spears');
+  assert.equal(im.n, 2);
+  assert.deepEqual(libLayouts(im.lib, 'Custodes', im.set.id).map(g => g.layout).sort(), ['L1', 'L2']);
+  // importing it again: "(2)", nothing replaced
+  const im2 = importSet(im.lib, im.sets, file);
+  assert.equal(im2.set.name, 'Spears (2)');
+  assert.equal(im2.lib.length, im.lib.length + 2);
+  // "My plans" cannot be deleted, only emptied
+  const emp = deleteSet(im2.lib, im2.sets, DEFAULT_SET, 'Custodes');
+  assert.equal(emp.removed, 1);
+  assert.equal(emp.sets, im2.sets);
+});
+
+test('plan sets: a file that is not a plan set, or has no usable plans, is refused; the library limit holds', () => {
+  assert.match(importSet([], [], { format: 'combat-calc-gamelog-file' }).error, /not a plan set/);
+  assert.match(importSet([], [], null).error, /not a plan set/);
+  assert.match(importSet([], [], { format: SET_FORMAT, name: 'x', entries: [{ layout: 'L1', steps: [{ tokens: {} }] }] }).error, /no plans/);
+  const ok = importSet([], [], { format: SET_FORMAT, name: 'x', faction: 'Orks', entries: [{ name: 'A', layout: 'L1', steps: [{ name: 'Deploy', tokens: { u0: { x: 1, y: 2 } } }] }, { junk: 1 }] });
+  assert.equal(ok.n, 1);
+  assert.equal(ok.skipped, 1);
+  assert.equal(ok.lib[0].faction, 'Orks');
+  const full = Array.from({ length: LIB_MAX - 1 }, (_, i) => ({ id: `f${i}`, name: `f${i}`, layout: 'L', faction: 'Custodes', steps: [] }));
+  const big = { format: SET_FORMAT, name: 'big', entries: [1, 2].map(i => ({ name: `b${i}`, layout: 'L1', steps: [{ tokens: { u0: { x: 1, y: 1 } } }] })) };
+  assert.match(importSet(full, [], big).error, /the most is/);
+});

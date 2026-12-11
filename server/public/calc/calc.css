@@ -648,7 +648,7 @@ fieldset.plain:disabled { opacity: .55; }
 .tri-unit { display: flex; width: 100%; gap: 6px; align-items: center; text-align: left; min-height: 40px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: inherit; font: inherit; font-size: 13.5px; cursor: pointer; }
 div.tri-unit { cursor: default; }
 .tri-unit .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* the 📌 note (1.204.2): grows with what is typed, so a long note reads in full */
+/* the 📌 note (1.209.2): grows with what is typed, so a long note reads in full */
 textarea.unote { field-sizing: content; min-height: 2.6em; max-height: 9em; }
 .nm-badge { display: block; font-size: 11.5px; font-weight: 600; color: var(--warn-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tri-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--side-ink); }
@@ -979,3 +979,50 @@ details.pc-opp > summary { font-size: 13px; }
 .lay-st { color: var(--muted, #667); }
 .lay-st.done { color: var(--ok-ink, #1d7a3a); }
 .lay-carry { margin-top: 8px; padding: 8px; border-radius: 10px; background: var(--surface-2); }
+
+/* 📜 Rules (1.202.0): the army's rules on one crib sheet - small, dense, scannable */
+.crib { font-size: 12.5px; line-height: 1.35; }
+.crib-title { font-size: 15px; }
+.crib-sec { margin: 0 0 14px; }
+.crib-sec > h3, .crib-sec > summary { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 6px; padding-bottom: 3px; border-bottom: 2px solid var(--line, #ddd); }
+.crib-sub { font-size: 11px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted, #777); margin-left: 6px; }
+.crib-intro { color: var(--muted, #666); margin: 0 0 6px; font-size: 12px; }
+.crib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; }
+.crib-grid.wide { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.crib-card, .crib-strat, .crib-unit { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 6px 8px; background: var(--card, #fff); break-inside: avoid; }
+.crib-card.fav { border-color: #c9a227; box-shadow: inset 3px 0 0 #c9a227; }
+.crib-h { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; margin-bottom: 2px; }
+.crib-when { font-size: 11px; color: var(--muted, #666); font-style: italic; flex-basis: 100%; }
+.crib-k { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--muted, #777); margin-right: 2px; }
+.crib-t { color: var(--muted, #555); }
+.crib-e { margin-top: 2px; }
+.crib-fav { margin-top: 4px; padding-top: 3px; border-top: 1px dashed #c9a227; }
+.crib-phase { margin: 4px 0 8px; }
+.crib-ph { font-weight: 700; font-size: 12px; margin: 2px 0 4px; color: var(--muted, #555); }
+.crib-cp { display: inline-block; min-width: 30px; text-align: center; font-weight: 800; font-size: 11px; padding: 1px 4px; border-radius: 4px; background: #1f6fd6; color: #fff; }
+.crib-who { font-size: 10.5px; padding: 0 5px; border-radius: 8px; border: 1px solid currentColor; }
+.crib-who.you { color: #1f6fd6; } .crib-who.opp { color: #c2410c; } .crib-who.both { color: #6b6b6b; }
+.crib-stats { font-size: 11px; color: var(--muted, #666); margin-left: auto; }
+/* 📜 Rules (1.205.0): each unit's stat line as labelled boxes + its weapon profiles */
+.crib-stat { border-collapse: separate; border-spacing: 3px 0; margin: 4px -3px 4px; font-variant-numeric: tabular-nums; }
+.crib-stat th { font-size: 9.5px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); text-align: center; padding: 0 0 1px; }
+.crib-stat td { min-width: 30px; text-align: center; font-weight: 800; font-size: 13px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); }
+.crib-stat tbody tr + tr td { border-top-width: 0; }
+.crib-stat .nm { text-align: left; font-weight: 600; font-size: 11px; border: 0; background: none; min-width: 0; padding-right: 6px; color: var(--text-secondary); }
+.crib-wpn { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.crib-wpn th { font-size: 9.5px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); text-align: center; padding: 4px 4px 2px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.crib-wpn td { text-align: center; padding: 3px 4px; min-width: 24px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: top; }
+.crib-wpn .wn { text-align: left; white-space: normal; width: 100%; padding-left: 0; }
+.crib-wpn td.wn { font-weight: 600; }
+.crib-wpn .crib-n { color: var(--text-muted); font-weight: 400; }
+.crib-kw { font-size: 10px; font-weight: 400; color: var(--warn-ink); text-transform: uppercase; letter-spacing: .02em; }
+.crib-tags { margin: 2px 0; }
+.crib-tags .tag { font-size: 10.5px; padding: 0 5px; margin: 0 3px 2px 0; }
+.crib-ab { margin-top: 2px; }
+.crib-jump { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px; margin-bottom: 8px; }
+.crib-jump .chip { flex: none; font-size: 12px; min-height: 32px; padding: 2px 10px; }
+.crib-sec, .crib-phase { scroll-margin-top: 110px; }
+
+/* 🗃 Plan sets (1.207.0): the set bar on top of the saved-plans card */
+.lib-sets { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.lib-sets select { min-width: 0; }
