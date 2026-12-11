@@ -30,7 +30,7 @@ import { newRecord, addTurn, finish, review, calibration, uploadBody, KEEP_GAMES
 import { CALC_VERSION } from './version.mjs';
 import { objectiveSides } from './board.mjs';
 import { autoDeploy } from './arena.mjs';
-import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps, cleanScore, DEFAULT_SET, setsFor, newSet, renameSet, copySet, deleteSet, exportSet, importSet } from './deploylib.mjs';
+import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps, cleanScore, DEFAULT_SET, setsFor, newSet, renameSet, copySet, deleteSet, exportSet, importSet, setCoverage } from './deploylib.mjs';
 import { plannedPrimary } from './forecast.mjs';
 import { carryTokens } from './layoutcopy.mjs';
 import { primaryCardHtml } from './primarycard.mjs';
@@ -363,23 +363,38 @@ function layoutLabel(l, myDisp = null) {
   const ms = missionsFor(mine, theirs);
   return { letter: layoutLetter(l.variant), dep: DEPLOYMENTS[l.deployment]?.name ?? '', vs: `${dispositionName(mine)} v ${dispositionName(theirs)}`, mission: ms.A ?? '' };
 }
-/** Saved deployments on the other layouts (this army): find them, and in a practice open that layout. */
+/**
+ * 🗺 Coverage (1.211.0): every layout I can get with my Force Disposition - one group per opponent's disposition, with
+ * the mission I play there - and the active set's plans on each: ✅ planned, ⬜ not yet. In a practice (no opponent) a
+ * tap opens that layout and mission to plan it. Plans saved with another disposition of mine are listed after.
+ * (Was "Saved on other layouts": the same id and rows, so the practice flow keeps working.)
+ */
 function libAllHtml(l, army) {
-  const b = boardState(), esc = ctx.esc, groups = libLayouts(b.lib, army.faction, activeSet(army.faction)).filter(g => g.layout !== l.id);
-  if (!groups.length) return '';
+  const b = boardState(), esc = ctx.esc, me = mySide(), disp = dispOf(me);
+  const cov = setCoverage(b.lib, LAYOUTS, { faction: army.faction, set: activeSet(army.faction), disp, opps: [disp, ...DISPOSITIONS.map(d => d.id).filter(d => d !== disp)] });
+  if (!cov.total && !cov.other.length) return '';
   const can = !!practiceOpp() && !setupLocked();
-  const rows = groups.map((g) => {
-    const lay = LAYOUTS.find(x => x.id === g.layout);
+  const goto = (id, d, planned) => (can && id !== l.id ? `<button class="chip" data-action="board-lib-goto" data-layout="${esc(id)}" data-disp="${esc(d ?? '')}" title="Open this layout and mission to ${planned ? 'practise or change its plan' : 'plan it'}">🎯 ${planned ? 'Open' : 'Plan it'}</button>` : '');
+  const row = (x) => {
+    const here = x.id === l.id, done = x.plans.length > 0;
+    return `<div class="lib-other cov-row ${done ? 'done' : 'gap'}${here ? ' here' : ''}" data-layout="${esc(x.id)}" data-planned="${done ? 1 : 0}">
+      <div class="grow small"><span aria-hidden="true">${done ? '✅' : '⬜'}</span> <b>Layout ${esc(layoutLetter(x.variant))}</b> · ${esc(DEPLOYMENTS[x.deployment]?.name ?? '')}${here ? ' <span class="tag">on screen</span>' : ''}
+        <div class="tiny ${done ? '' : 'muted'}">${done ? x.plans.map(esc).join(' · ') : 'no plan yet'}</div></div>${goto(x.id, disp, done)}</div>`;
+  };
+  const groups = cov.groups.map(g => `<div class="cov-group" data-opp="${esc(g.opp)}"><div class="cov-h tiny"><b>v ${esc(dispositionName(g.opp))}</b>${missionsFor(disp, g.opp).A ? ` · you play ${esc(missionsFor(disp, g.opp).A)}` : ''} <span class="muted">· ${g.layouts.filter(x => x.plans.length).length}/${g.layouts.length}</span></div>${g.layouts.map(row).join('')}</div>`).join('');
+  const other = cov.other.length ? `<div class="cov-group" id="board-cov-other"><div class="cov-h tiny"><b>Planned with another of your dispositions</b></div>${cov.other.map((o) => {
+    const lay = LAYOUTS.find(x => x.id === o.layout);
     if (!lay) return '';
-    const lb = layoutLabel(lay, g.entries[0]?.disp ?? dispOf(mySide()));
-    return `<div class="lib-other" data-layout="${esc(g.layout)}" style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line, #ddd)">
-      <div class="row" style="gap:6px;align-items:center"><div class="grow small"><b>Layout ${esc(lb.letter)}</b> · ${esc(lb.dep)} <span class="tiny muted">· ${esc(lb.vs)}${lb.mission ? ` · you play ${esc(lb.mission)}` : ''}</span>
-        <div class="tiny">${g.entries.map(e => esc(e.name)).join(' · ')}</div></div>
-      ${can ? `<button class="chip" data-action="board-lib-goto" data-layout="${esc(g.layout)}" data-disp="${esc(g.entries[0]?.disp ?? '')}" title="Open this layout and mission to practise these deployments">🎯 Practise there</button>` : ''}</div></div>`;
-  }).join('');
-  const n = groups.reduce((k, g) => k + g.entries.length, 0);
-  return `<details class="more" id="board-lib-all" data-n="${n}" style="margin-top:8px"><summary class="small">🗂 Saved on other layouts: ${n} deployment${n === 1 ? '' : 's'} on ${groups.length} layout${groups.length === 1 ? '' : 's'}</summary>
-    ${can ? '' : `<div class="tiny muted" style="margin-top:4px">${practiceOpp() ? 'The set-up is locked while a game is on the tracker.' : 'They load in a game on that layout. With no opponent (Armies › 🎯 Practise) you can open any of them.'}</div>`}${rows}</details>`;
+    const lb = layoutLabel(lay, o.disp ?? disp);
+    return `<div class="lib-other cov-row done" data-layout="${esc(o.layout)}" data-planned="1"><div class="grow small">✅ <b>Layout ${esc(lb.letter)}</b> · ${esc(lb.dep)} <span class="tiny muted">· ${esc(lb.vs)}${lb.mission ? ` · you play ${esc(lb.mission)}` : ''}</span>
+      <div class="tiny">${o.plans.map(esc).join(' · ')}</div></div>${goto(o.layout, o.disp, true)}</div>`;
+  }).join('')}</div>` : '';
+  const pct = cov.total ? Math.round(cov.planned / cov.total * 100) : 0;
+  // (stays open through a re-draw and the next visit, like the other folds: going through the gaps one by one)
+  return `<details class="more" id="board-lib-all" data-details="board-fold" data-key="cover" ${boardFolds().cover ? 'open' : ''} data-planned="${cov.planned}" data-total="${cov.total}" style="margin-top:8px"><summary class="small">🗺 Coverage: <b>${cov.planned} of ${cov.total}</b> layouts planned for ${esc(dispositionName(disp))}${cov.other.length ? ` · +${cov.other.length} with another disposition` : ''}</summary>
+    <div class="cov-bar" aria-hidden="true"><span style="width:${pct}%"></span></div>
+    ${can ? '' : `<div class="tiny muted" style="margin-top:4px">${practiceOpp() ? 'The set-up is locked while a game is on the tracker.' : 'With no opponent (Armies › 🎯 Practise) a tap on a layout opens it to plan it.'}</div>`}
+    ${groups}${other}</details>`;
 }
 // ---- plan sets (1.207.0): one game plan for an army across every layout (deploylib.mjs). One set per army is active:
 // saving puts the plan in it, a game on any layout lists its plans; a set goes to a file and comes back whole.

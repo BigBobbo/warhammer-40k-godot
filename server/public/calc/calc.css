@@ -1026,3 +1026,11 @@ details.pc-opp > summary { font-size: 13px; }
 /* 🗃 Plan sets (1.207.0): the set bar on top of the saved-plans card */
 .lib-sets { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .lib-sets select { min-width: 0; }
+/* 🗺 Coverage (1.211.0): every layout of my disposition, planned or not, in the active plan set */
+.cov-bar { height: 6px; border-radius: 3px; background: var(--surface-3); margin: 6px 0 2px; overflow: hidden; }
+.cov-bar > span { display: block; height: 100%; background: var(--accent); }
+.cov-group { margin-top: 8px; }
+.cov-h { padding: 2px 0 2px; border-bottom: 1px solid var(--line); }
+.cov-row { display: flex; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+.cov-row.gap { opacity: .8; }
+.cov-row.here { box-shadow: inset 3px 0 0 var(--accent); padding-left: 6px; }

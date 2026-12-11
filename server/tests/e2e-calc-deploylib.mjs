@@ -215,7 +215,16 @@ try {
   const inSet = S.lib.filter(e => e[2] === spears.id);
   check('saving puts the plan in the active set, one per layout', layoutA !== layoutB && inSet.length === 2 && new Set(inSet.map(e => e[1])).size === 2 && S.lib.some(e => e[0] === 'A – Castle' && e[2] === 'default'), JSON.stringify({ S, layoutA, layoutB }));
   check('the set picker counts the set: 2 plans on 2 layouts', (await setOpts()).includes('*Custodes – Spears GT · 2 plans on 2 layouts'), JSON.stringify(await setOpts()));
-  check('…and "Saved on other layouts" lists only this set', /1 deployment on 1 layout/.test(await page.textContent('#board-lib-all summary').catch(() => '')), await page.textContent('#board-lib-all summary').catch(() => 'none'));
+  // 🗺 Coverage (1.211.0): every layout of my disposition, planned or not, in this set
+  const cov = await page.evaluate(() => { const d = document.getElementById('board-lib-all'); return { sum: d?.querySelector('summary')?.textContent.replace(/\s+/g, ' ').trim(), planned: d?.dataset.planned, total: d?.dataset.total, rows: [...(d?.querySelectorAll('.cov-row') ?? [])].map(r => [r.dataset.layout, r.dataset.planned, r.classList.contains('here') ? 'here' : '', r.querySelector('.tiny')?.textContent.trim()]) }; });
+  const rowOf = (id) => cov.rows.find(r => r[0] === id);
+  check('🗺 Coverage: "2 of 15 layouts planned", every layout of my disposition listed, this set only (the one on screen marked)',
+    cov.planned === '2' && cov.total === '15' && /2 of 15 layouts planned for/.test(cov.sum) && cov.rows.length === 15
+    && rowOf(layoutA)?.[1] === '1' && rowOf(layoutA)?.[3] === 'Spears – here' && rowOf(layoutB)?.[1] === '1' && rowOf(layoutB)?.[2] === 'here' && cov.rows.filter(r => r[1] === '0').every(r => r[3] === 'no plan yet'), JSON.stringify(cov));
+  await page.locator('#board-lib-all summary').tap();
+  await page.locator('#board-lib-all').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_lib_6_coverage.png') });
+  await page.locator('#board-lib-all summary').tap();
   // switching set: the card lists that set's plans
   await page.tap('button[data-action="board-variant"][data-value="1"]');
   await page.waitForSelector('#board-lib-set');
