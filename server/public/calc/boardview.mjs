@@ -3314,7 +3314,7 @@ export const baseLetter = (name) => (/[A-Za-z0-9]/.exec(String(name ?? '')) ?? [
 const halfBase = (fp) => ({ hx: fp.r ?? fp.rx ?? fp.hw ?? 0.5, hy: fp.r ?? fp.ry ?? fp.hh ?? 0.5 });
 
 /**
- * The grab area of a unit's token (1.205.0): a pad round EACH model (its base + GRAB_PAD) and a GRAB_BAND-wide band
+ * The grab area of a unit's token (1.207.0): a pad round EACH model (its base + GRAB_PAD) and a GRAB_BAND-wide band
  * between models in coherency (bases up to GRAB_LINK" apart), not one box round the
  * whole formation - a unit strung out on a diagonal no longer covers the units and terrain under its box. One group
  * at one opacity, so where pads overlap they do not show darker.

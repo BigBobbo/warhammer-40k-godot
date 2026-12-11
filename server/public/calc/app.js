@@ -621,8 +621,10 @@ function rowsFor(entry, tinfo, army = atkArmy(), phase = state.phase, opt = {}) 
     const mine = lm >= r.max ? full : manual != null || f == null ? Math.min(full, lm) : Math.round(full * lm / Math.max(1, r.max));
     const isManual = manual != null || (f != null && byHand.has(f));
     const isBody = body.members.has(Number(String(r.id).split(':')[0]));
-    // models in range: scale the bodyguard models' weapons; attached characters stay in
-    const count = inRange != null && isBody ? Math.round(mine * Math.min(inRange, bodyAlive) / Math.max(1, bodyAlive)) : mine;
+    // models in range: scale the bodyguard models' weapons; attached characters stay in. A count set by hand (− / +)
+    // is the player's own number and is not scaled again (1.206.0: a single model the Board said could not see the
+    // target was stuck at 0 - + raised the count underneath, the scaling took it back to 0)
+    const count = inRange != null && isBody && !isManual ? Math.round(mine * Math.min(inRange, bodyAlive) / Math.max(1, bodyAlive)) : mine;
     // Each weapon's own range (shooting), as a hint only - the Board is an approximation, so nothing is cut: the
     // player takes a weapon out with − if it really cannot reach. entry.inRangeBy (the Board's line of sight: per
     // weapon range, the models that see the target within it - { [range]: { body, lead, leadTotal } }) or, without
@@ -1005,7 +1007,7 @@ function rulesSide() {
 function rulesView() {
   const side = rulesSide(), army = state.armies[side];
   const ai = armyIntel(army);
-  const units = army.units.map(cu => { const it = unitIntel(cu, army); return { name: it.name, models: it.models, stats: it.stats, fnp: it.fnp, abilities: it.abilities }; });
+  const units = army.units.map(cu => { const it = unitIntel(cu, army); return { name: it.name, models: it.models, stats: it.stats, fnp: it.fnp, abilities: it.abilities, weapons: it.weapons }; });
   const c = cribSheet({ ...ai, units });
   console.log(`[calc] rules crib sheet: army ${side} (${ai.faction}): ${c.army.reduce((n, r) => n + r.blocks.length, 0)} army-rule choices, ${c.detachment.length} detachment rules, ${c.enhancements.length} enhancements, ${c.strats.reduce((n, p) => n + p.list.length, 0)} detachment + ${c.core.length} core stratagems, ${c.units.length} units`);
   const me = state.mission?.me ?? 'A';
@@ -1469,7 +1471,8 @@ function attackerCard(e, i, tinfo) {
       <div class="tiny muted" style="margin-top:4px">${asOf()} Kept for this game: the weapons of the models left. Plain models go first, special weapons last. The same models are gone when this unit is the target, and on the Board turns from that round on.</div>
       ${lc.left < lc.total ? `<button class="btn ghost" data-action="loss-reset" data-side="${state.side}" data-unit="${esc(cu.key)}">Back to full strength</button>` : ''}</details>`;
   const coverRow = state.phase === 'shooting' && e.cover != null ? `<div class="tiny muted" data-atk-cover="${e.cover ? 1 : 0}" style="margin-top:4px">From the Board: the target ${e.cover ? '<b>has</b>' : 'has <b>no</b>'} benefit of cover against this unit (the attackers see it differently, 13.08).</div>` : '';
-  const rangeRow = bodyTotal > 1 && bodyAlive > 0 ? `<div class="weapon" style="border-top:1px solid var(--line);margin-top:4px">
+  // a single model too once the Board has set it (0/1: it cannot see the target) - the way to put it back in range
+  const rangeRow = (bodyTotal > 1 || inRange != null) && bodyAlive > 0 ? `<div class="weapon" style="border-top:1px solid var(--line);margin-top:4px">
       <div class="grow"><div class="wname">Models in range</div><div class="wstats">${state.phase === 'fight' ? 'Bodyguard models that can fight' : 'Bodyguard models with line of sight / range'}; attached characters stay in</div></div>
       <div class="stepper"><button data-action="inrange" ${`data-uid="${e.uid}"`} data-delta="-1" aria-label="Fewer models in range">−</button>
       <div class="val">${Math.min(inRange ?? bodyAlive, bodyAlive)}/${bodyAlive}</div>
@@ -2126,7 +2129,8 @@ function applyCount(e, tinfo, rowId, delta) {
   const row = rows.find(r => r.id === rowId);
   if (!row || row.blocked) return false;
   e.counts ??= {};
-  const base = (r) => r.full;
+  // − / + step from the count on screen (after models in range), so the first tap moves it by one
+  const base = (r) => (r.manual ? r.full : r.count);
   if (problem && row.fam != null) {
     // rows of one family share weapons or models (profiles of one weapon, the melee weapons of one model):
     // from the first change by hand the whole family is set by hand, and a count that goes up takes from the others
@@ -3416,6 +3420,7 @@ app.addEventListener('click', (ev) => {
     case 'count': {
       const e = findEntry(el.dataset.uid);
       if (!e || !applyCount(e, targetInfo(), el.dataset.row, Number(el.dataset.delta))) return;
+      console.log(`[calc] weapon count ${el.dataset.row} ${Number(el.dataset.delta) > 0 ? '+' : '-'}1 on ${e.unitKey}: now ${e.counts?.[el.dataset.row]} (models in range ${e.inRange ?? 'all'})`);
       return changed();
     }
     case 'count-auto': {
