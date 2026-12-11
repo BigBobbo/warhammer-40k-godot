@@ -1,4 +1,5 @@
-// The attacker's default list: a fresh device opens /calc/ with "Guns are cringe and I got LORGE MEN" as army A;
+// The attacker's default list: a fresh device opens /calc/ with list "A" (double-Telemon Custodes, 2000 points at the
+// Munitorum Field Manual v1.7 points) as army A;
 // a device that already has its own attacker list keeps it, and a cleared one stays cleared;
 // "↺ Default list" on army A brings the default back over another list. Run: cd server && node tests/e2e-calc-default-list.mjs
 import { spawn } from 'child_process';
@@ -29,25 +30,30 @@ try {
   await pg.waitForFunction(() => window.__calc?.atkArmy?.());
   const a = await pg.evaluate(() => { const x = window.__calc.atkArmy(); return { faction: x.faction, name: x.name, units: x.units.length, side: window.__calc.state.side }; });
   console.log('fresh device, attacker:', JSON.stringify(a));
-  if (a.side !== 'A' || a.faction !== 'Adeptus Custodes' || a.name !== 'Guns are cringe and I got LORGE MEN' || a.units !== 10) fail('default list not loaded as the attacker');
+  if (a.side !== 'A' || a.faction !== 'Adeptus Custodes' || a.name !== 'A' || a.units !== 11) fail('default list not loaded as the attacker');
   if (!logs.some(l => l.includes('loaded the default list'))) fail('no log line for the default list');
-  if (!(await pg.getByText('Guns are cringe and I got LORGE MEN').first().isVisible())) fail('list name not on screen');
+  if (!(await pg.getByText('11 units · A', { exact: true }).first().isVisible())) fail('list name not on screen');
+  // the default list is priced at today's points (Munitorum Field Manual v1.7): nothing flagged
+  await pg.waitForSelector('#points-A');
+  const pts = (await pg.textContent('#points-A')).replace(/\s+/g, ' ').trim();
+  console.log('default list points:', pts);
+  if (!/✓ Points: all 12 datasheets cost what the rules data says/.test(pts)) fail(`default list not at today's points: ${pts}`);
   await pg.screenshot({ path: join(SHOTS, 'calc-default-attacker.png'), fullPage: false });
   if (await pg.locator('#load-default-A').count()) fail('the "Default list" button shows while the default is loaded');
   // another list in army A, then "↺ Default list" brings the default back
   const other = readFileSync(join(here, 'fixtures', 'nr-custodes-1995.txt'), 'utf8');
   await pg.fill('textarea[data-side="A"]', other);
   await pg.tap('button[data-action="parse"][data-side="A"]');
-  await pg.waitForFunction(() => window.__calc.atkArmy()?.name !== 'Guns are cringe and I got LORGE MEN');
+  await pg.waitForFunction(() => window.__calc.atkArmy()?.name !== 'A');
   const before = await pg.evaluate(() => window.__calc.atkArmy()?.name);
   console.log('other list loaded:', JSON.stringify(before));
   await pg.locator('#load-default-A').scrollIntoViewIfNeeded();
   await pg.screenshot({ path: join(SHOTS, 'calc-default-button-before.png') });
   await pg.tap('#load-default-A');
-  await pg.waitForFunction(() => window.__calc.atkArmy()?.name === 'Guns are cringe and I got LORGE MEN');
+  await pg.waitForFunction(() => window.__calc.atkArmy()?.name === 'A');
   const back = await pg.evaluate(() => ({ name: window.__calc.atkArmy().name, units: window.__calc.atkArmy().units.length }));
   console.log('after "Default list":', JSON.stringify(back));
-  if (back.units !== 10) fail('"Default list" did not load the default');
+  if (back.units !== 11) fail('"Default list" did not load the default');
   if (!logs.some(l => l.includes('army A: back to the default list'))) fail('no log line for "Default list"');
   if (await pg.locator('#load-default-A').count()) fail('the button stays after the default is back');
   await pg.evaluate(() => window.scrollTo(0, 0));

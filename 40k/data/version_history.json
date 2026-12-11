@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.203.1",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: the default attacker list is list \"A\" at the December points",
+      "changes": [
+        "A fresh device (and ↺ Default list) now loads list \"A\": double-Telemon Custodes at exactly 2,000 points with the Munitorum Field Manual v1.7 points",
+        "Trajann leads 2 Allarus; 2 Allarus, 2 Galatus, 2 Telemons (Memento Moritoi, Augury Uplink), 3 Prosecutor Squads and 2 Witchseeker Squads, within the 3-per-datasheet limit"
+      ]
+    },
+    {
       "version": "1.203.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: lists are priced with GW's December points (Munitorum Field Manual v1.7, 9 Dec 2026)",

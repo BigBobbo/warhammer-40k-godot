@@ -3654,7 +3654,7 @@ window.addEventListener('hashchange', () => { if (location.hash.startsWith(SHARE
 if (!shareCode && freshDevice && !state.texts.A.trim()) {
   state.texts.A = DEFAULT_ATTACKER_LIST;
   state.attach.A = null;
-  console.log('[calc] attacker slot empty: loaded the default list (Adeptus Custodes – Guns are cringe and I got LORGE MEN)');
+  console.log('[calc] attacker slot empty: loaded the default list (Adeptus Custodes – A)');
 }
 parseArmy('A');
 parseArmy('B');
