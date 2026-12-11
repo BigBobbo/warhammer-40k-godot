@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.205.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: a unit is picked up on its models, not a box round the whole unit",
+      "changes": [
+        "On the map, tapping or dragging a unit now only catches it on (or just round) its models — a unit strung out in a diagonal line no longer covers everything inside the box round it",
+        "Units, terrain and objectives in the gaps between its models can be tapped again; a drag in a gap pans the map"
+      ]
+    },
+    {
       "version": "1.204.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: 👁 Sight, much finer — the edge of what a model sees to 1/8\", and step through each model of the unit",
