@@ -1423,12 +1423,13 @@ export function defenderProfile(cu, army = null) {
           text: stratagemText(st), auto: false, phases: ['shooting', 'fight'], apply: { rerollOneSave: true }, groupKeys: null, kind: 'stratagem', cp: st.cp });
         continue;
       }
-      if (stratagemRole(st) !== 'defend' || !stratagemEligible(st, cu.keywords)) continue;
-      const effects = st.missing ? [] : parseDefensiveText(st.effect);
+      const handDef = st.missing ? null : HAND_DEFEND[String(st.name ?? '').trim().toUpperCase()];
+      if ((handDef ? 'defend' : stratagemRole(st)) !== 'defend' || !stratagemEligible(st, cu.keywords)) continue;
+      const effects = st.missing ? [] : handDef ?? parseDefensiveText(st.effect);
       if (!effects.length) { stratText.push(st); continue; }
       effects.forEach((ef, k) => rules.push({
         id: `strat:${st.id}:${k}`, source: `${st.name} (${st.cp}CP)`, member: 'Stratagem', label: ef.label,
-        text: stratagemText(st), auto: false, phases: ef.phases.filter(p => stratagemPhases(st).includes(p)),
+        text: stratagemText(st), auto: false, phases: ef.phases.filter(p => attackStratPhases(st).includes(p)),
         apply: ef.apply, groupKeys: null, kind: 'stratagem', cp: st.cp,
       }));
     }
@@ -1625,6 +1626,11 @@ export const HAND_READ = {
     conds: C0(), alternatives: [], more: [] }),
   'METHODICAL BRUTALITY': (kw) => ({ effects: [{ label: 'Sustained Hits 1', apply: { sustained: 1 } }, ...(kw.has('VEHICLE') ? [{ label: '+1 to wound', apply: { woundMod: 1 } }] : [])],
     phases: ['shooting', 'fight'], scope: 'unit', partial: false, conds: C0(), alternatives: [], more: [] }),
+};
+// The target's side of a stratagem read by hand (its attacks are in HAND_READ)
+const HAND_DEFEND = {
+  // Ancient Fury: "+1 T" until your next Command phase - on the DREADNOUGHT as a target too (both players' turns)
+  'ANCIENT FURY': [{ label: '+1 T', apply: { T: 1 }, phases: ['shooting', 'fight'] }],
 };
 // A Command-phase stratagem that lasts ("Until the end of the turn", "Until the start of your next Command phase")
 // changes the unit's attacks in the phases after it: Shooting and Fight.
