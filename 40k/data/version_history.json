@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.223.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: 🏆 Score shows your primary mission as a checklist: tick what you did and the VP are added.",
+      "changes": [
+        "Each player's primary mission now comes from both Force Dispositions. For example, Take and Hold against Priority Assets gives Inescapable Dominion. You can change a disposition on the Score tab before the game starts.",
+        "Under each mission are the card's scoring lines that apply to the current battle round and turn, such as '5 VP if you control 2 or more objectives' and '4 VP if you control more objectives than your opponent'. Tap a line to add its VP, and tap it again to take them back.",
+        "'VP per objective' lines have a counter instead of a tick. When two lines can't both score, ticking one unticks the other. End-of-battle lines appear in round 5.",
+        "The whole primary card is one tap away. Any other primary VP can still be added by hand."
+      ]
+    },
+    {
       "version": "1.222.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: every opponent list from a 127-player event now loads in full — faction, Force Disposition, detachments, every unit and its points",

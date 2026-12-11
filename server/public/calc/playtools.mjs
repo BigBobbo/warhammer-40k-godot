@@ -148,7 +148,35 @@ export function ensureGame(g, { fresh = false } = {}) {
   g.strats ??= [];              // stratagems used: { round, turn (whose turn), phase, side, name, cp }
   g.cardLog ??= [];             // (1.220.0) secondary cards scored: { side, round, turn, id, vp } (a Fixed card's −1: vp < 0)
   g.cpLog ??= [];               // (1.220.0) command points gained and spent: { side, round, turn, delta, why }
+  g.primTicks ??= {};           // (1.223.0) primary lines ticked on Score: { 'X|round|turn|card|award': VP it added }
   return g;
+}
+
+/** (1.223.0) The key of one line of X's primary card in one turn (Score's checklist). */
+export const primKey = (X, round, turn, card, i) => `${X}|${round}|${turn}|${card}|${i}`;
+/**
+ * (1.223.0) A primary line ticked on or off: on adds its VP to X's primary (at most 45 in all), off takes back what it
+ * added. `others`: keys of the lines it is an alternative to (one of them scores): ticking it unticks them.
+ * Returns the change of X's primary VP.
+ */
+export function primaryToggle(g, X, key, vp, others = []) {
+  const t = (g.primTicks ??= {});
+  const take = (k) => { const v = t[k] ?? 0; g[X].primary = Math.max(0, (g[X].primary || 0) - v); delete t[k]; return -v; };
+  if (t[key] != null) return take(key);
+  let d = 0;
+  for (const k of others) if (t[k] != null) d += take(k);
+  const add = Math.max(0, Math.min(vp, SOURCE_CAP - (g[X].primary || 0)));
+  g[X].primary = (g[X].primary || 0) + add;
+  t[key] = add;
+  return d + add;
+}
+/** (1.223.0) A "VP per …" line: one more (delta > 0) or one fewer (delta < 0) of what it counts. Returns the change. */
+export function primaryPer(g, X, key, delta) {
+  const t = (g.primTicks ??= {}), cur = t[key] ?? 0, prim = g[X].primary || 0;
+  const d = (delta < 0 ? -Math.min(cur, -delta, prim) : Math.max(0, Math.min(delta, SOURCE_CAP - prim))) || 0;
+  g[X].primary = prim + d;
+  if (cur + d > 0) t[key] = cur + d; else delete t[key];
+  return d;
 }
 
 /** (1.220.0) A secondary card scored `vp` for X (what was really added: a capped score logs what counted). */

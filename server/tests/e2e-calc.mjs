@@ -6679,6 +6679,14 @@ Aggressor Squad (95 points)
     await sp.click('#tool-score'); await sp.waitForSelector('#score-view');
     const num = async (sel) => Number((await sp.locator(sel).textContent()).replace(/\D+/g, ''));
     check('…both players side by side, each with VP and CP', await sp.locator('[data-score-side="A"]').count() === 1 && await sp.locator('[data-score-side="B"]').count() === 1 && await num('#sc-total-A') === 10 && await num('#sc-cp-A') === 1, `${await num('#sc-total-A')} ${await num('#sc-cp-A')}`);
+    // (1.223.0) the primary from both Force Dispositions, as a checklist of the card's lines for this turn
+    await sp.selectOption('#sc-disp-A', 'take-and-hold'); await sp.selectOption('#sc-disp-B', 'priority-assets');
+    check('…Take and Hold vs Priority Assets: A\'s primary is Inescapable Dominion', (await sp.textContent('#sc-primary-A')).trim() === 'Inescapable Dominion', await sp.textContent('#sc-primary-A'));
+    check('…round 1, A\'s turn: the one line that scores then (4 VP for 3+ objectives); nothing for B', /4 VP if you control 3 or more objectives/.test(await sp.locator('#sc-prim-list-A').innerText()) && await sp.locator('#sc-prim-list-A [data-action="mission-sc-prim"]').count() === 1 && await sp.locator('#sc-prim-none-B').count() === 1);
+    await sp.click('[data-sc-prim="A:0"]');
+    check('…ticked: +4 primary (A 14 VP)', /14/.test(await sp.textContent('#sc-total-A')) && await sp.getAttribute('[data-sc-prim="A:0"]', 'aria-pressed') === 'true');
+    await sp.click('[data-sc-prim="A:0"]');
+    check('…tapped again: off (A 10 VP)', /10/.test(await sp.textContent('#sc-total-A')));
     await sp.selectOption('#sc-draw-A', 'assassination');
     await sp.selectOption('#sc-draw-A', 'behind-enemy-lines');
     await sp.selectOption('#sc-draw-B', 'no-prisoners');
@@ -6686,6 +6694,7 @@ Aggressor Squad (95 points)
     await sp.click('[data-action="mission-sc-info"][data-side="B"][data-id="no-prisoners"]');
     check('…a tap on the name shows the card text (the opponent\'s card too)', await sp.locator('[data-sc-text="B:no-prisoners"] [data-cardface="no-prisoners"]').count() === 1);
     await sp.click('[data-sc-card="A:assassination"] button[data-do="scored"][data-vp="5"]');
+    await sp.click('details[data-details="mission-sc-other-A"] > summary');
     await sp.click('[data-score-side="A"] button[data-k="primary"][data-delta="3"]');
     await sp.click('[data-score-side="B"] button[data-action="mission-cp"][data-delta="-1"]');
     check('…+5 on the card and +3 primary: A has 18 VP (10 Battle Ready)', await num('#sc-total-A') === 18, String(await num('#sc-total-A')));
@@ -6693,6 +6702,7 @@ Aggressor Squad (95 points)
     check('…and the round-1 row of the table names it', /Assassination 5/.test(await sp.locator('#sc-rounds tr[data-sc-round="1"]').innerText()));
     await sp.click('#sc-turn-done');
     check('…Turn done: 1CP each (A 2, B 1) and B\'s turn', await num('#sc-cp-A') === 2 && await num('#sc-cp-B') === 1 && await sp.locator('[data-score-side="B"].sc-turn').count() === 1, `${await num('#sc-cp-A')} ${await num('#sc-cp-B')}`);
+    check('…round 1 over for A: B\'s turn, nothing on A\'s card scores now', await sp.locator('#sc-prim-none-A').count() === 1);
     await sp.click('details#sc-cplog > summary');
     check('…the CP log has the spend and the Command phase CP', /spent\s*-1/.test(await sp.locator('#sc-cplog').innerText()) && /Command phase\s*\+1/.test(await sp.locator('#sc-cplog').innerText()));
     await sp.locator('#sc-head').scrollIntoViewIfNeeded();
@@ -6710,10 +6720,18 @@ Aggressor Squad (95 points)
     await sp.click('[data-score-side="B"] [data-action="mission-fixed"][data-id="bring-it-down"]');
     for (let i = 0; i < 6; i++) { const b = sp.locator('[data-sc-card="B:bring-it-down"] button[data-vp="4"]'); if (await b.isEnabled()) await b.click(); }
     check('…Fixed: a card stops at 20 VP', /20\/20/.test(await sp.locator('[data-sc-fixed-vp="B:bring-it-down"]').textContent()) && await sp.locator('[data-sc-card="B:bring-it-down"] button[data-vp="4"]').isDisabled());
+    await sp.click('#sc-turn-done');
+    await sp.click('[data-sc-prim="A:1"]'); await sp.click('[data-sc-prim="A:2"]');
+    check('…round 2, A\'s Command phase lines: 5 VP for 2+ objectives and 4 VP for more than the opponent: A 27 VP', /27/.test(await sp.textContent('#sc-total-A')) && /Command phase/.test(await sp.locator('#sc-prim-list-A').innerText()), await sp.textContent('#sc-total-A'));
+    await sp.locator('#sc-primary-A').scrollIntoViewIfNeeded();
+    await sp.screenshot({ path: join(SHOTS, 'calc_223_score_primary.png'), fullPage: false });
+    await sp.click('#sc-undo');
+    check('…Undo takes the last line back (A 23 VP)', /23/.test(await sp.textContent('#sc-total-A')));
+    await sp.click('[data-sc-prim="A:2"]');
     await sp.goto(`${BASE}/calc/`); await sp.waitForSelector('#tab-play');
     await sp.click('#tab-play');
     const playA = await sp.evaluate(() => document.querySelector('#play-total-A')?.textContent ?? document.querySelector('[data-gb="A"] .n')?.textContent ?? null);
-    check('…Play shows the same A total (18)', Number(playA) === 18, String(playA));
+    check('…Play shows the same A total (27)', Number(playA) === 27, String(playA));
     await sctx.close();
   }
 
