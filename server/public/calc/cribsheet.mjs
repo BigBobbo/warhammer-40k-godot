@@ -107,7 +107,8 @@ export function cribSheet(input) {
     }
     const weapons = (u.weapons ?? []).map(w => ({ label: clean(w.label), range: w.range, count: w.count, melee: !!w.melee,
       A: w.A, skill: w.skill ?? null, S: w.S, AP: w.AP, D: w.D, tags: w.tags ?? [] }));
-    const row = { name: u.name, models: u.models, stats: u.stats ?? [], fnp: u.fnp ?? null, core: [...new Set(core)], abilities: own, weapons, count: 1 };
+    const row = { name: u.name, models: u.models, stats: u.stats ?? [], fnp: u.fnp ?? null, core: [...new Set(core)], abilities: own, weapons, count: 1,
+      wahapedia: (u.wahapedia ?? []).filter(l => l?.url && /^https:\/\/wahapedia\.ru\//.test(l.url)) };
     // the same datasheet twice with the same rules ("Shield-Captain (1)" and "(2)"): one line, x2
     const base = u.name.replace(/\s*\(\d+\)$/, '');
     const sig = JSON.stringify([base, row.stats.map(x => [x.M, x.T, x.Sv, x.InSv, x.W, x.Ld, x.OC]), row.fnp, row.core, own.map(a => [a.name, a.text]), weapons]);
@@ -176,8 +177,11 @@ export function cribSheetHtml(c, esc) {
         <td>${esc(String(w.range ?? ''))}</td><td>${esc(String(w.A ?? ''))}</td><td>${w.skill == null ? 'N/A' : `${esc(String(w.skill))}+`}</td><td>${esc(String(w.S ?? ''))}</td><td>${esc(String(w.AP ?? ''))}</td><td>${esc(String(w.D ?? ''))}</td></tr>`).join('')}` : '';
     return `<table class="crib-wpn">${part(ws.filter(w => !w.melee), false)}${part(ws.filter(w => w.melee), true)}</table>`;
   };
+  // the datasheet's Wahapedia page in a new tab, to check the exact wording (one link per datasheet in the unit)
+  const wahaLinks = (u) => (u.wahapedia ?? []).length ? `<span class="crib-waha">${u.wahapedia.map(l =>
+    `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" data-wahapedia="${esc(l.name)}" data-exact="${l.exact === false ? 0 : 1}" title="${esc(l.name)}${l.exact === false ? ': no 11th edition page on Wahapedia, opens the faction’s page' : ' on Wahapedia (11th edition)'}">${u.wahapedia.length > 1 ? esc(l.name) : 'Wahapedia'}${l.exact === false ? ' (faction)' : ''} ↗</a>`).join('')}</span>` : '';
   const unit = (u) => `<div class="crib-unit" data-crib-unit="${esc(u.name)}">
-      <div class="crib-h"><b>${esc(u.name)}${u.count > 1 ? ` ×${u.count}` : ''}</b>${u.models ? `<span class="crib-sub">${u.models} model${u.models === 1 ? '' : 's'}</span>` : ''}</div>
+      <div class="crib-h"><b>${esc(u.name)}${u.count > 1 ? ` ×${u.count}` : ''}</b>${u.models ? `<span class="crib-sub">${u.models} model${u.models === 1 ? '' : 's'}</span>` : ''}${wahaLinks(u)}</div>
       ${statTable(u.stats)}
       ${u.core.length || u.fnp ? `<div class="crib-tags">${[...u.core, ...(u.fnp && !u.core.some(x => /feel no pain/i.test(x)) ? [`FNP ${u.fnp}+`] : [])].map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
       ${weaponTable(u.weapons ?? [])}

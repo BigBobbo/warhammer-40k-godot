@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.221.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: every unit on the Rules page links to its Wahapedia (11th edition) datasheet.",
+      "changes": [
+        "Tap \"Wahapedia ↗\" next to a unit on the 📜 Rules page to open its datasheet in a new tab and check the exact wording",
+        "A unit with an attached leader links each datasheet by name",
+        "A unit Wahapedia has no 11th edition page for links to the faction's page, marked \"(faction)\""
+      ]
+    },
+    {
       "version": "1.220.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: new 🏆 Score tab, a one-page tracker of both players' VP, CP and secondary cards.",

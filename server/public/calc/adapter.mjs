@@ -5,6 +5,7 @@
 // Reuses the Army Builder's importer and patched 40kdc dataset (store.js /
 // importers.js), so every list format the builder accepts works here too.
 
+import { wahapediaLink } from './wahapedia.mjs';
 import { conv, factionName, dc, ds, unitData, unitBasePoints, countsOf } from '../js/builder/store.js';
 import { CODEX_OVERLAY_FACTIONS } from '../js/lib/data-patches.mjs';
 import { ERRATA } from './errata-data.mjs';
@@ -1896,7 +1897,21 @@ export function unitIntel(cu, army) {
     defensive: def.rules.filter(r => r.kind !== 'stratagem' && r.kind !== 'detachment')
       .map(r => ({ label: r.label, source: r.source, auto: r.auto })),
     offensive: off.map(r => ({ label: r.label, source: r.source, when: describeConditions(r.conds), phases: r.phases })),
+    wahapedia: wahapediaLinks(cu),
   };
+}
+
+/** Each datasheet in the unit (a leader and its bodyguard are two) with its Wahapedia 11e page: [{ name, url, exact }]. */
+export function wahapediaLinks(cu) {
+  const out = [];
+  for (const m of cu?.members ?? []) {
+    const d = m.dcUnit;
+    if (!d?.name || out.some(x => x.name === d.name)) continue;
+    const parent = (dc.RAW_DATA.factions ?? []).find(f => f.id === d.faction_id)?.parent_faction_id ?? null;
+    const link = wahapediaLink(d.name, d.faction_id, parent);
+    if (link) out.push({ name: d.name, ...link });
+  }
+  return out;
 }
 
 /** An enhancement's name as the cards print it: "Augury Uplink (one per army)" -> "Augury Uplink". */
