@@ -268,6 +268,25 @@ try {
   await page.setInputFiles('#board-lib-set-import input[type="file"]', badPath);
   await page.waitForFunction(() => /not a plan set/.test(document.getElementById('board-lib-set-note')?.textContent ?? ''));
   check('a file that is not a plan set is refused, the library as it was', (await sets()).lib.length === before);
+  // 🗺 Coverage taps (1.213.0), in a game: only this pairing's layouts (A, B, C) open; a tap goes there with the plan
+  if (!(await page.$eval('#board-lib-all', d => d.open))) await page.locator('#board-lib-all summary').tap();
+  const openable = await page.$$eval('#board-lib-all button.cov-open', bs => bs.map(x => x.dataset.layout));
+  const notOpen = await page.locator('#board-lib-all .cov-row:not(.open)').count();
+  check('in a game, the coverage rows of this pairing open (3), the others need another opponent', openable.length === 3 && openable.includes(layoutA) && openable.includes(layoutB) && notOpen === 12, JSON.stringify({ openable, notOpen }));
+  const there = (await lib()).find(e => e.name === 'Spears – there' && e.set === back.id);
+  const onA = (await board()).layout;
+  await page.tap(`#board-lib-all button.cov-open[data-layout="${layoutB}"]`);
+  const nowB = await board(), planLib = await page.evaluate(() => window.__calc.board().plan.lib);
+  check('a tap on Layout B: goes there and loads its plan from the set (the imported copy) with my units on the board, the board in view',
+    onA === layoutA && nowB.layout === layoutB && planLib === there.id && mine(nowB.tokens).length === Object.keys(there.steps[0].tokens).length && /Loaded “Spears – there”/.test(await page.textContent('#board-lib-note'))
+    && await page.evaluate(() => { const r = document.getElementById('board-host').getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }), JSON.stringify({ onA, l: nowB.layout, planLib, id: there?.id }));
+  await page.locator('#board-host').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_lib_7_coverage_opened.png') });
+  // a second tap on it: the same plan, not another copy
+  await page.locator('#board-lib-all').scrollIntoViewIfNeeded();
+  const nPlans = await page.evaluate(() => Object.values(window.__calc.state.board.plans).reduce((n, r) => n + (r.variants?.length ?? 0), 0));
+  await page.tap(`#board-lib-all button.cov-open[data-layout="${layoutB}"]`);
+  check('tapping it again shows that plan, no second copy', (await page.evaluate(() => Object.values(window.__calc.state.board.plans).reduce((n, r) => n + (r.variants?.length ?? 0), 0))) === nPlans && (await page.evaluate(() => window.__calc.board().plan.lib)) === there.id);
   console.log(logs.join('\n'));
   check('no console errors', errs.length === 0, errs.join(' | '));
   await browser.close();

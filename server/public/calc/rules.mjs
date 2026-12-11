@@ -152,6 +152,11 @@ export function parseConditions(text) {
   take(/\(excluding attacks that target ([^)]+?)(?: units?)?\)/gi, (_, k) => { c.targetNotKw.push(...kwList(k)); });
   take(/\(excluding units that can FLY\)/gi, () => { c.targetNotKw.push('FLY'); });
   t = t.replace(/,? instead of only (?:on )?a 6\b/gi, ' ');
+  // the attacking unit's own strength (1.212.0). "While a friendly ADEPTUS CUSTODES DREADNOUGHT unit is below starting
+  // strength, that unit's attacks can ...": for those units, on their own strength (Might of the Moritoi)
+  take(/while a friendly ([A-Za-z’' /-]+?) unit is (?:at or )?below (?:its )?half-strength,? that unit’s/gi, (_, k) => { c.selfAny.push(k.trim().toUpperCase()); c.selfBelowHalf = true; });
+  take(/while a friendly ([A-Za-z’' /-]+?) unit is below (?:its )?starting strength,? that unit’s/gi, (_, k) => { c.selfAny.push(k.trim().toUpperCase()); c.selfBelowStart = true; });
+  take(/while (?:this|your) unit is below (?:its )?starting strength,?/gi, () => { c.selfBelowStart = true; });
   take(/while (?:this|your) unit is (?:at or )?below half-strength,?/gi, () => { c.selfBelowHalf = true; });
   take(/if (?:this|your|that) unit made an ingress move this turn,?|in a turn (?:in which )?(?:this|your) (?:unit|model) was set up on the battlefield,?:?|if (?:this|your) (?:unit|model) was set up on the battlefield this turn,?/gi, () => { c.ingress = true; });
   take(/if (?:this|your) unit is not battle-shocked,?/gi, () => {}); // assumed (the usual case)
@@ -206,6 +211,7 @@ export function conditionsMet(c, ctx) {
   // (a unit one fights is within engagement range, 2": a rule for targets "within 6\"" holds in the Fight phase)
   if (c.within && !((ctx.phase === 'fight' && c.within >= 2) || (ctx.distance != null && ctx.distance <= c.within))) return false;
   if (c.selfBelowHalf && !ctx.selfBelowHalf) return false;
+  if (c.selfBelowStart && !(ctx.selfBelowStart || ctx.selfBelowHalf)) return false;
   if (c.ingress && !ctx.ingress) return false;
   // the target's Toughness, when the rule asks for it (not known = cannot tell = no)
   if (c.targetTBelow && !(ctx.targetTMax != null && ctx.targetTMax < c.targetTBelow)) return false;
@@ -254,6 +260,7 @@ export function describeConditions(c) {
   if (c.targetShocked) out.push('target battle-shocked');
   if (c.within) out.push(`within ${c.within}"`);
   if (c.selfBelowHalf) out.push('this unit below half');
+  if (c.selfBelowStart) out.push('this unit below starting strength');
   if (c.ingress) out.push('arrived this turn');
   if (c.targetTBelow) out.push(`target T below ${c.targetTBelow}`);
   if (c.targetTGreater) out.push('target T above this unit’s');
@@ -381,7 +388,10 @@ export function parseOffensive(text) {
     if (nm) named = nm[1];
     // "you can spend 3YP. If you do, until the end of the phase ...": what follows an activation is part of it
     const cond = !!p?.conds.unknown || (!p && UNKNOWN_CONDITION.test(norm(c)));
-    const follows = prevConditional && /\b(?:if you do|that (?:unit|model|attack)|those (?:attacks|weapons|models)|until)\b/i.test(c) && !/\b(?:this (?:unit|model)’s|the bearer’s)\b/i.test(c);
+    // (a sentence that opens with a condition of its own - "While a friendly X unit is below starting strength, that
+    // unit's attacks ..." - stands on its own, whatever the sentence before it was)
+    const follows = prevConditional && /\b(?:if you do|that (?:unit|model|attack)|those (?:attacks|weapons|models)|until)\b/i.test(c) && !/\b(?:this (?:unit|model)’s|the bearer’s)\b/i.test(c)
+      && !/^\W*while a friendly [A-Za-z’' /-]+? unit is (?:at or )?below (?:its )?(?:starting strength|half-strength)\b/i.test(c);
     prevConditional = cond || follows;
     // an [ANTI-X N+] the text grants to this unit's attacks and the calculator cannot apply: the rule is read in part
     if (!p && hasSubject && offensiveScope(norm(c)) && /(?:have|has|gain)s?\b[^.]*\[anti-[^\]]+\]/i.test(c)) antiNotRead = true;

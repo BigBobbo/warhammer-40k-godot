@@ -5822,7 +5822,7 @@ Aggressor Squad (95 points)
     await fctx.close();
   }
 
-  // --- Intel › Their army (1.212.0): the opponent's crib sheet - biggest threats, best units, gotchas
+  // --- Intel › Their army (1.214.0): the opponent's crib sheet - biggest threats, best units, gotchas
   if (sec(10)) {
     const octx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, hasTouch: true });
     const op = await octx.newPage();
@@ -5832,7 +5832,7 @@ Aggressor Squad (95 points)
     await op.fill('textarea[data-side="A"]', SW_LIST); await op.tap('button[data-action="parse"][data-side="A"]');
     await op.fill('textarea[data-side="B"]', ORK_LIST); await op.tap('button[data-action="parse"][data-side="B"]');
     await op.tap('#tool-intel'); await op.waitForSelector('#intel-mode');
-    check('(1.212.0) Intel has a Their army tab beside Datasheets and By phase', (await op.locator('#intel-mode button').allInnerTexts()).map(t => t.trim()).join('|') === 'Datasheets|By phase|Their army');
+    check('(1.214.0) Intel has a Their army tab beside Datasheets and By phase', (await op.locator('#intel-mode button').allInnerTexts()).map(t => t.trim()).join('|') === 'Datasheets|By phase|Their army');
     await op.tap('#intel-mode button[data-value="opp"]');
     await op.waitForSelector('#opp-threats', { timeout: 120000 });
     const o = await op.evaluate(() => ({
@@ -6592,6 +6592,52 @@ Aggressor Squad (95 points)
     await ap.screenshot({ path: join(SHOTS, 'calc_206_one_model_count.png') });
     await actx.close();
   }
+  // --- Wounds left on a one-model attacker (1.212.0): below starting / half strength and Damaged follow from it, and
+  // with them the Might of the Moritoi re-rolls (the default list A is Custodes with that detachment)
+  if (sec(12)) {
+    const wctx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, deviceScaleFactor: 2 });
+    const wp = await wctx.newPage();
+    wp.on('pageerror', e => consoleErrors.push(`wounds: ${e}`));
+    wp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`wounds: ${m.text()}`); });
+    await wp.goto(`${BASE}/calc/`); await wp.waitForSelector('textarea[data-side="B"]');
+    await wp.fill('textarea[data-side="B"]', ORK_LIST); await wp.click('button[data-action="parse"][data-side="B"]');
+    await wp.click('#tool-attack');
+    await wp.click('button[data-action="open-add"]'); await wp.click('.pick:has-text("Telemon Heavy Dreadnought (1)")');
+    { const sel = wp.locator('select[data-input="target"]'); const v = await sel.evaluate(x => [...x.options].map(o => o.value).find(Boolean)); await sel.selectOption(v); }
+    const at = () => wp.locator('[data-attacker]').last();
+    const state = async () => {
+      const chips = await at().locator('button[data-action="arule"], button[data-action="amod-toggle"]').evaluateAll(bs => bs.map(b => [b.textContent.trim().replace(/\s+/g, ' '), b.getAttribute('aria-pressed') === 'true']));
+      const on = (re) => chips.some(([t, o]) => re.test(t) && o);
+      const mods = await wp.evaluate(() => window.__calc.scenario()?.attackers.at(-1)?.mods ?? null);
+      return { sum: (await at().locator('details[data-details="atk-losses"] > summary').textContent()).trim(), start: on(/Re-roll hit 1s · Moritoi/), half: on(/Re-roll hit 1s, Re-roll wound 1s · Moritoi/), damaged: on(/^Damaged/), mods };
+    };
+    const s0 = await state();
+    check('1.212.0 wounds left: a Telemon at full wounds has neither Moritoi re-roll nor Damaged on', /^Wounds left$/.test(s0.sum) && !s0.start && !s0.half && !s0.damaged && !s0.mods?.rerollHits, JSON.stringify(s0));
+    await at().locator('details[data-details="atk-losses"] > summary').click();
+    const minus = () => at().locator('button[data-field="woundsLeftFirst"][data-delta="-1"]');
+    check('…the Wounds left stepper is under its weapons (14 wounds)', (await minus().count()) === 1 && /14\/14/.test(await at().locator('details[data-details="atk-losses"]').textContent()));
+    await minus().click();
+    await wp.waitForFunction(() => /13\/14/.test(document.querySelector('[data-attacker]:last-of-type details[data-details="atk-losses"] > summary')?.textContent ?? ''));
+    const s1 = await state();
+    check('…one wound lost: below starting strength, re-roll hit 1s (Moritoi) on by itself',
+      /13\/14 · below starting strength/.test(s1.sum) && s1.start && !s1.half && !s1.damaged && s1.mods?.rerollHits === 'ones' && !s1.mods?.rerollWounds, JSON.stringify(s1));
+    for (let i = 0; i < 7; i++) await minus().click();
+    await wp.waitForFunction(() => /6\/14/.test(document.querySelector('[data-attacker]:last-of-type details[data-details="atk-losses"] > summary')?.textContent ?? ''));
+    const s2 = await state();
+    check('…6 of 14 left: below half-strength, re-roll hit and wound 1s, not yet Damaged',
+      /below half/.test(s2.sum) && s2.half && !s2.damaged && s2.mods?.rerollHits === 'ones' && s2.mods?.rerollWounds === 'ones' && !s2.mods?.damaged, JSON.stringify(s2));
+    await minus().click();
+    await wp.waitForFunction(() => /5\/14/.test(document.querySelector('[data-attacker]:last-of-type details[data-details="atk-losses"] > summary')?.textContent ?? ''));
+    const s3 = await state();
+    check('…5 left: Damaged (−1 to hit) on by itself as well', s3.damaged && s3.half && s3.mods?.damaged === true, JSON.stringify(s3));
+    await at().locator('details[data-details="atk-losses"]').scrollIntoViewIfNeeded();
+    await at().screenshot({ path: join(SHOTS, 'calc_212_wounds_left.png') });
+    await at().locator('button[data-action="loss-reset"]').click();
+    const s4 = await state();
+    check('…Back to full strength: all of it off again', !s4.start && !s4.half && !s4.damaged && !s4.mods?.rerollHits, JSON.stringify(s4));
+    await wctx.close();
+  }
+
   // --- 👁 Sight (1.200.0): any one model on the board, what it can see; a tap on it again lets it go
   if (sec(25)) {
     const sctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: true });

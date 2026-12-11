@@ -638,12 +638,33 @@ function rowsFor(entry, tinfo, army = atkArmy(), phase = state.phase, opt = {}) 
   return { cu, rows, inRange, bodyTotal: body.total, bodyAlive, problem, stale };
 }
 
-// Models lost leave this attacking unit below half strength?
-function selfBelowHalfAuto(army, cu) {
+/**
+ * The attacking unit's strength from what the game has recorded (1.212.0): models left, and for a one-model unit
+ * (a Dreadnought, a lone character) the wounds it has left - below starting strength once it has lost a wound, below
+ * half-strength under half its wounds. -> { one, W, wl, start, half, damagedAt, damaged }
+ * damaged: at or under its Damaged X (24.39) on its wounds left, so -1 to hit without a tap.
+ */
+function selfStrength(army, cu) {
   const side = armySide(army);
-  if (!side || !cu) return false;
-  const lc = lossCount(side, cu);
-  return lc.left * 2 < lc.total;
+  const none = { one: false, W: 0, wl: 0, start: false, half: false, damagedAt: 0, damaged: false };
+  if (!side || !cu) return none;
+  const gs = groupsLeft(side, cu);
+  const left = gs.reduce((a, g) => a + g.left, 0), total = gs.reduce((a, g) => a + g.count, 0);
+  const damagedAt = coreFlags(cu).damaged || 0;
+  if (total === 1 && gs.length === 1 && gs[0].W > 1) {
+    const g = gs[0], wl = g.left ? g.wl : 0;
+    return { one: true, W: g.W, wl, start: wl < g.W, half: wl * 2 < g.W, damagedAt, damaged: !!damagedAt && wl > 0 && wl <= damagedAt };
+  }
+  return { ...none, start: left < total, half: left * 2 < total, damagedAt };
+}
+// Models lost (or, for a one-model unit, wounds) leave this attacking unit below half strength?
+function selfBelowHalfAuto(army, cu) { return selfStrength(army, cu).half; }
+// ... below its starting strength?
+function selfBelowStartAuto(army, cu) { return selfStrength(army, cu).start; }
+/** The attacker's manual mods, with Damaged (-1 to hit) switched on when its wounds left say so. */
+function modsWithDamage(mods, army, cu) {
+  const m = mods ?? {};
+  return !m.damaged && selfStrength(army, cu).damaged ? { ...m, damaged: true } : m;
 }
 // Casualties set on the target leave it below half strength?
 function targetBelowHalfAuto(tinfo) {
@@ -679,6 +700,7 @@ function rulesFor(e, cu, tinfo, army = atkArmy(), phase = state.phase) {
     // situation chips (shown only when one of this unit's rules depends on them)
     onObjective: !!m.onObjective, doctrine: m.doctrine ?? '', targetShocked: !!m.targetShocked,
     targetBelowHalf: !!m.targetBelowHalf || targetBelowHalfAuto(tinfo), selfBelowHalf: !!m.selfBelowHalf || selfBelowHalfAuto(army, cu),
+    selfBelowStart: !!m.selfBelowStart || selfBelowStartAuto(army, cu),
     ingress: !!m.ingress, distance: m.distance ?? null, phase,
     // the keywords of the leaders attached to the unit ("while a NECRONS CHARACTER model is leading this unit")
     leaders: cu.members.filter(x => x.role === 'leader').map(x => [...(x.dcUnit.keywords ?? []), ...(x.dcUnit.faction_keywords ?? [])].map(k => String(k).toUpperCase())),
@@ -711,7 +733,7 @@ function scenario() {
     const { cu, rows } = rowsFor(e, tinfo);
     if (!cu) continue;
     const { rules, on } = rulesFor(e, cu, tinfo);
-    const at = buildAttacker(cu, rows, e.mods, rules, on, state.phase);
+    const at = buildAttacker(cu, rows, modsWithDamage(e.mods, atkArmy(), cu), rules, on, state.phase);
     // the target's cover against this unit, when the Board found the attackers see it differently (13.08)
     if (state.phase === 'shooting' && e.cover != null) at.cover = !!e.cover;
     attackers.push(at);
@@ -1475,10 +1497,15 @@ function attackerCard(e, i, tinfo) {
   }).join('') : `<div class="muted small">No ${shooting ? 'ranged' : 'melee'} weapons.</div>`;
   const { inRange, bodyTotal, bodyAlive } = rowsFor(e, tinfo);
   const lc = lossCount(state.side, cu);
-  const lossRow = `<details class="more" data-details="atk-losses" id="atk-losses-${e.uid}" ${lc.left < lc.total ? 'open' : ''}><summary>Models left${lc.left < lc.total ? ` · ${lc.left}/${lc.total}` : ''}</summary>
-      ${lossSteppers(state.side, cu)}
+  // a one-model unit (a Dreadnought, a lone character): its wounds left (1.212.0) - below starting strength, below
+  // half-strength and Damaged follow from them
+  const ss = selfStrength(atkArmy(), cu), hurt = lc.left < lc.total || (ss.one && ss.start);
+  const lossSum = ss.one ? `Wounds left${ss.start ? ` · ${ss.wl}/${ss.W}${ss.half ? ' · below half' : ' · below starting strength'}` : ''}` : `Models left${lc.left < lc.total ? ` · ${lc.left}/${lc.total}` : ''}`;
+  const lossRow = `<details class="more" data-details="atk-losses" id="atk-losses-${e.uid}" ${hurt ? 'open' : ''}><summary>${lossSum}</summary>
+      ${lossSteppers(state.side, cu, { wounds: ss.one })}
+      ${ss.one ? `<div class="tiny muted" data-strength="${ss.half ? 'half' : ss.start ? 'start' : 'full'}" style="margin-top:4px">Below starting strength once it has lost a wound; below half-strength under ${Math.ceil(ss.W / 2)} wounds left${ss.damagedAt ? `; Damaged (−1 to hit) at ${ss.damagedAt} or fewer` : ''}. Rules that depend on them switch on by themselves.</div>` : ''}
       <div class="tiny muted" style="margin-top:4px">${asOf()} Kept for this game: the weapons of the models left. Plain models go first, special weapons last. The same models are gone when this unit is the target, and on the Board turns from that round on.</div>
-      ${lc.left < lc.total ? `<button class="btn ghost" data-action="loss-reset" data-side="${state.side}" data-unit="${esc(cu.key)}">Back to full strength</button>` : ''}</details>`;
+      ${hurt ? `<button class="btn ghost" data-action="loss-reset" data-side="${state.side}" data-unit="${esc(cu.key)}">Back to full strength</button>` : ''}</details>`;
   const coverRow = state.phase === 'shooting' && e.cover != null ? `<div class="tiny muted" data-atk-cover="${e.cover ? 1 : 0}" style="margin-top:4px">From the Board: the target ${e.cover ? '<b>has</b>' : 'has <b>no</b>'} benefit of cover against this unit (the attackers see it differently, 13.08).</div>` : '';
   // a single model too once the Board has set it (0/1: it cannot see the target) - the way to put it back in range
   const rangeRow = (bodyTotal > 1 || inRange != null) && bodyAlive > 0 ? `<div class="weapon" style="border-top:1px solid var(--line);margin-top:4px">
@@ -1487,13 +1514,14 @@ function attackerCard(e, i, tinfo) {
       <div class="val">${Math.min(inRange ?? bodyAlive, bodyAlive)}/${bodyAlive}</div>
       <button data-action="inrange" ${`data-uid="${e.uid}"`} data-delta="1" aria-label="More models in range">+</button></div></div>` : '';
   // situation chips: only the ones this unit's rules actually depend on
-  const needs = { onObjective: false, targetShocked: false, targetBelowHalf: false, selfBelowHalf: false, ingress: false, within: false, doctrines: new Set() };
+  const needs = { onObjective: false, targetShocked: false, targetBelowHalf: false, selfBelowHalf: false, selfBelowStart: false, ingress: false, within: false, doctrines: new Set() };
   for (const r of rulesFor(e, cu, tinfo).rules) {
     const c = r.conds ?? {};
     if (c.onObjective) needs.onObjective = true;
     if (c.targetShocked) needs.targetShocked = true;
     if (c.targetBelowHalf || c.targetNotBelowHalf) needs.targetBelowHalf = true;
     if (c.selfBelowHalf) needs.selfBelowHalf = true;
+    if (c.selfBelowStart) needs.selfBelowStart = true;
     if (c.ingress) needs.ingress = true;
     if (c.within) needs.within = true;
     if (c.doctrine) needs.doctrines.add(c.doctrine);
@@ -1504,7 +1532,8 @@ function attackerCard(e, i, tinfo) {
     ...[...needs.doctrines].map(d => chip('doctrine', m.doctrine === d, `${d[0].toUpperCase()}${d.slice(1)} doctrine active`, `data-uid="${e.uid}" data-value="${esc(d)}"`)),
     needs.targetBelowHalf && chip('amod-toggle', !!m.targetBelowHalf || autoHalf, `Target below half strength${autoHalf ? ' (casualties)' : ''}`, `data-uid="${e.uid}" data-key="targetBelowHalf"`),
     needs.targetShocked && chip('amod-toggle', !!m.targetShocked, 'Target battle-shocked', `data-uid="${e.uid}" data-key="targetShocked"`),
-    needs.selfBelowHalf && (() => { const auto = selfBelowHalfAuto(atkArmy(), cu); return chip('amod-toggle', !!m.selfBelowHalf || auto, `This unit below half strength${auto ? ' (models left)' : ''}`, `data-uid="${e.uid}" data-key="selfBelowHalf"`); })(),
+    needs.selfBelowStart && (() => { const auto = selfBelowStartAuto(atkArmy(), cu); return chip('amod-toggle', !!m.selfBelowStart || auto, `This unit below starting strength${auto ? ` (${ss.one ? 'wounds' : 'models'} left)` : ''}`, `data-uid="${e.uid}" data-key="selfBelowStart"`); })(),
+    needs.selfBelowHalf && (() => { const auto = selfBelowHalfAuto(atkArmy(), cu); return chip('amod-toggle', !!m.selfBelowHalf || auto, `This unit below half strength${auto ? ` (${ss.one ? 'wounds' : 'models'} left)` : ''}`, `data-uid="${e.uid}" data-key="selfBelowHalf"`); })(),
     needs.ingress && chip('amod-toggle', !!m.ingress, 'Arrived from reserves this turn', `data-uid="${e.uid}" data-key="ingress"`),
   ].filter(Boolean).join('');
   const distRow = needs.within ? `<div class="weapon" style="border-top:0;padding-top:4px"><div class="grow"><div class="wname">Distance to target</div><div class="wstats">for "within X\"" abilities</div></div>
@@ -1519,7 +1548,7 @@ function attackerCard(e, i, tinfo) {
     // 24.16 Heavy: +1 to hit when unengaged, not set up this turn and no model moved more than 3"
     shooting && shootType === 'normal' && hasHeavy && !m.stationary && chip('amod-toggle', !!m.heavyOk, 'Moved 3" or less (Heavy: +1 to hit)', `data-uid="${e.uid}" data-key="heavyOk" title="Heavy (24.16): +1 to hit when this unit is unengaged, was not set up this turn, and no model moved more than 3 inches."`),
     // 24.39 Damaged X: -1 to hit at X wounds or fewer
-    flags.damaged && chip('amod-toggle', !!m.damaged, `Damaged (${flags.damaged} wounds or fewer left): −1 to hit`, `data-uid="${e.uid}" data-key="damaged"`),
+    flags.damaged && chip('amod-toggle', !!m.damaged || ss.damaged, `Damaged (${flags.damaged} wounds or fewer left): −1 to hit${ss.damaged ? ' (wounds left)' : ''}`, `data-uid="${e.uid}" data-key="damaged"`),
     shooting && chip('amod-toggle', !!m.overwatch, 'Snap shooting', `data-uid="${e.uid}" data-key="overwatch"`),
     // 22.05: from a terrain section 3"+ high (or TOWERING within 12") at models on ground level
     shooting && chip('amod-toggle', !!m.plunging, 'Plunging fire (+1 BS)', `data-uid="${e.uid}" data-key="plunging" title="Plunging Fire: this unit shoots from a terrain section 3 inches or more high (or is TOWERING within 12 inches) at a unit with models on ground level. BS improves by 1."`),
@@ -1673,7 +1702,7 @@ function scenarioVs(atkArmyObj, atkCu, tinfo, phase, ruleOverrides = null, atkMo
   const { rows, problem } = rowsFor(entry, tinfo, atkArmyObj, phase, { defer: true });
   if (!rows.some(r => r.usable !== false && r.max > 0)) return null;
   const { rules, on } = rulesFor(entry, atkCu, tinfo, atkArmyObj, phase);
-  const attacker = buildAttacker(atkCu, rows, atkMods ?? {}, rules, on, phase);
+  const attacker = buildAttacker(atkCu, rows, modsWithDamage(atkMods, atkArmyObj, atkCu), rules, on, phase);
   if (problem && decisions(problem).length) attacker.choice = { groups: problem.groups, rows: problem.rows, shooting: problem.shooting, target: problem.target };
   else if (!attacker.weapons.length) return null;
   return { phase, attackers: [attacker], defender: tinfo.defender, seed: 99 };
@@ -1861,7 +1890,7 @@ function boardCountsAuto(spec, phase, attacker = spec.attacker) {
 // phase, and the target's rules - the Attack tab's chips, kept for this matchup (state.boardCounts, as the counts).
 const SIT_LABEL = {
   stationary: 'Remained stationary', plunging: 'Plunging fire (+1 BS)', onObjective: 'On an objective', targetShocked: 'Target battle-shocked',
-  targetBelowHalf: 'Target below half strength', selfBelowHalf: 'This unit below half strength', ingress: 'Arrived from reserves this turn',
+  targetBelowHalf: 'Target below half strength', selfBelowHalf: 'This unit below half strength', selfBelowStart: 'This unit below starting strength', ingress: 'Arrived from reserves this turn',
 };
 const rulesMemo = new Map();
 /** -> [{ phase, attackers: [{ attacker, name, sit: [{ key, label, on, auto }], abil: [rule], strats: [rule] }], def: { name, rules: [rule] } }]
@@ -1885,9 +1914,9 @@ function boardRules(spec) {
           on: on.has(r.id), cond: on.has(r.id) ? '' : describeConditions(r.conds) ?? '', text: r.text ?? '', cp: r.cp ?? null });
         // situation: what this unit's rules (or its weapons) depend on
         const need = new Set(), doctrines = new Set();
-        for (const r of rules) { const c = r.conds ?? {}; for (const k of ['onObjective', 'targetShocked', 'selfBelowHalf', 'ingress', 'stationary']) if (c[k]) need.add(k); if (c.targetBelowHalf || c.targetNotBelowHalf) need.add('targetBelowHalf'); if (c.doctrine) doctrines.add(c.doctrine); }
+        for (const r of rules) { const c = r.conds ?? {}; for (const k of ['onObjective', 'targetShocked', 'selfBelowHalf', 'selfBelowStart', 'ingress', 'stationary']) if (c[k]) need.add(k); if (c.targetBelowHalf || c.targetNotBelowHalf) need.add('targetBelowHalf'); if (c.doctrine) doctrines.add(c.doctrine); }
         if (ph === 'shooting') { need.add('stationary'); need.add('plunging'); }
-        const autoOf = { targetBelowHalf: targetBelowHalfAuto(t), selfBelowHalf: selfBelowHalfAuto(atkArmy(), cu) };
+        const autoOf = { targetBelowHalf: targetBelowHalfAuto(t), selfBelowHalf: selfBelowHalfAuto(atkArmy(), cu), selfBelowStart: selfBelowStartAuto(atkArmy(), cu) };
         const sit = [...need].map(k => ({ key: k, label: SIT_LABEL[k] ?? k, on: !!m[k] || !!autoOf[k], auto: !!autoOf[k] }))
           // combat doctrines (one at a time): the Attack tab's doctrine chips
           .concat([...doctrines].map(d => ({ key: `doctrine:${d}`, label: `${d[0].toUpperCase()}${d.slice(1)} doctrine active`, on: m.doctrine === d, auto: false })));
