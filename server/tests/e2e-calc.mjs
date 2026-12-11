@@ -6463,6 +6463,41 @@ Aggressor Squad (95 points)
       await cctx.close();
     }
   }
+  // --- 1.206.0: a single model the Board says cannot see the target opens the Attack tab at 0 weapons; + must still
+  // add one (it was held at 0 by "models in range" 0/1, and that stepper was hidden for one-model units)
+  if (sec(6)) {
+    const actx = await browser.newContext({ viewport: { width: 1000, height: 1300 }, hasTouch: true });
+    const ap = await actx.newPage();
+    ap.on('pageerror', e => consoleErrors.push(`one-model count: ${e}`));
+    ap.on('console', m => { if (m.type() === 'error') consoleErrors.push(`one-model count: ${m.text()}`); });
+    ap.on('dialog', d => d.accept());
+    await ap.goto(`${BASE}/calc/`); await ap.waitForSelector('textarea[data-side="A"]');
+    await ap.fill('textarea[data-side="A"]', readFileSync(join(here, 'fixtures', 'nr-custodes-1995.txt'), 'utf8')); await ap.tap('button[data-action="parse"][data-side="A"]');
+    await ap.fill('textarea[data-side="B"]', ORK_LIST); await ap.tap('button[data-action="parse"][data-side="B"]');
+    await ap.evaluate(([k, v]) => localStorage.setItem(k, v), [FOLDS_KEY, FOLDS_OPEN]);
+    await ap.tap('button[data-action="view"][data-value="board"]'); await ap.waitForSelector('#board-place-all-A');
+    for (const X of ['A', 'B']) { await ap.tap(`#board-place-all-${X}`); await ap.waitForTimeout(300); }
+    const tel = await ap.evaluate(() => [...document.querySelectorAll('[data-action="board-pick"]')].find(e => /Telemon/.test(e.textContent))?.dataset.tk);
+    await ap.tap(`[data-action="board-pick"][data-tk="${tel}"]`);
+    await ap.tap('[data-action="board-pick"][data-tk="B:u2"]');
+    await ap.waitForSelector('#board-sight');
+    const blocked = await ap.getAttribute('#board-sight', 'data-verdict');
+    await ap.tap('#board-pair button[data-action="board-attack"][data-phase="shooting"]');
+    const card = ap.locator('[data-attacker]').first();
+    await card.locator('button[data-action="count"]').first().waitFor();
+    const val = () => card.locator('.weapon').first().locator('.val').textContent();
+    const v0 = await val();
+    await card.locator('button[data-action="count"][data-delta="1"]').first().tap();
+    await settle(ap);
+    const v1 = await val();
+    const fired = await ap.evaluate(() => window.__calc.scenario().attackers[0].weapons.map(w => [w.name, w.count]));
+    const rangeVal = await card.locator('button[data-action="inrange"]').count();
+    check('a one-model unit the Board says cannot see the target: + on a weapon takes it from 0/1 to 1/1 and it fires; "Models in range" shows so it can be put back',
+      blocked === 'blocked' && v0 === '0/1' && v1 === '1/1' && fired.some(([n, c]) => /Spiculus/.test(n) && c === 1) && rangeVal === 2, JSON.stringify({ blocked, v0, v1, fired, rangeVal }));
+    await card.locator('.weapon').first().scrollIntoViewIfNeeded();
+    await ap.screenshot({ path: join(SHOTS, 'calc_206_one_model_count.png') });
+    await actx.close();
+  }
   // --- 👁 Sight (1.200.0): any one model on the board, what it can see; a tap on it again lets it go
   if (sec(25)) {
     const sctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: true });

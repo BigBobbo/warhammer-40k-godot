@@ -7,7 +7,7 @@
 //
 // SHELL: every file of the app and every shared module it imports (tests/terrain-version.test.mjs checks both ways),
 // with the 3D library the live AR guide (arguide.mjs, arscene.mjs) draws with, so AR works offline too.
-const CACHE = 'w40k-terrain-1.205.0';
+const CACHE = 'w40k-terrain-1.206.0';
 const SHELL = [
   './', './index.html', './terrain.css', './app.mjs', './layout.mjs', './mapview.mjs', './armap.mjs', './arguide.mjs', './arscene.mjs', './version.mjs',
   './manifest.webmanifest', './icon-192.png', './icon-512.png',

@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.206.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: fix — weapons stuck at 0 on the Attack tab when the Board said the unit could not see the target",
+      "changes": [
+        "A single-model unit (a Dreadnought, a character) that the Board said could not see its target opened the Attack tab with every weapon at 0, and + would not add any: + and − now work",
+        "A weapon count you set with − / + is used as it is, no longer scaled down again by \"Models in range\"",
+        "\"Models in range\" now shows for single-model units too when the Board has set it, so you can put the unit back in range"
+      ]
+    },
+    {
       "version": "1.205.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: 📜 Rules — clearer stat lines and every unit's weapon profiles",
