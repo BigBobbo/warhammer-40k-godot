@@ -11,7 +11,10 @@ import { abilitiesOf, armyData, fmtDataDate, earlyArrival, armyIntel } from './a
 import { boardContext, boardPlans, boardTrees, boardSetupInfo, boardTurnDone, boardNewGame, boardHasPlan, boardHasLive } from './boardview.mjs';
 import { evaluate as evalTree } from './plantree.mjs';
 import { cardFace } from './cardface.mjs';
-import { layoutLetter, objectiveSides, LAYOUTS, DEPLOYMENTS, dispositionName } from './board.mjs';
+import { primaryAwards, awardsNow, primaryCardHtml } from './primarycard.mjs';
+import { PRIMARY_CARDS } from './primary-cards-data.mjs';
+import { layoutLetter, objectiveSides, LAYOUTS, DEPLOYMENTS, DISPOSITIONS, dispositionName } from './board.mjs';
+const PRIMARY_ID = (name) => PRIMARY_CARDS.find(c => c.name === name)?.id ?? name;
 import { unitFacts as positionFacts, planWarnings, killPressure, threatOptions, ENGAGE } from './planeval.mjs';
 import * as PT from './playtools.mjs';
 
@@ -1017,10 +1020,44 @@ export function gameBarHtml(opts = {}) {
 const SC_PRIMARY_STEPS = [1, 2, 3, 4, 5];
 const scoreName = (X) => ctx.state.armies?.[X]?.faction ?? `Player ${X}`;
 function primaryOf(X) {
-  let fromBoard = null;
-  try { fromBoard = boardContext().missions?.[X] ?? null; } catch { /* no board yet */ }
-  const pick = ms().scorePrimary?.[X] ?? null;
-  return { name: fromBoard ?? pick, fromBoard: !!fromBoard };
+  // (1.223.0) the primary mission follows both Force Dispositions (set on Plan, or here; the list's by default)
+  let bc = null;
+  try { bc = boardContext(); } catch { /* no board yet */ }
+  const disp = bc ? bc[`disp${X}`] : null, oppDisp = bc ? bc[`disp${other(X)}`] : null;
+  return { name: bc?.missions?.[X] ?? null, disp, oppDisp };
+}
+/** (1.223.0) X's primary card as a checklist for the turn in progress: tick what X did, the VP go to X's primary. */
+function scorePrimary(X) {
+  const m = ms(), g = m.game, esc = ctx.esc, p = primaryOf(X), cur = turnOf(), mine = cur === X;
+  const dispSel = `<select class="sel sc-disp" data-input="board-disp" data-side="${X}" id="sc-disp-${X}" aria-label="Force Disposition of ${X}" ${inProgress() ? 'disabled title="Set before the game: a game is under way (Plan can change it)"' : ''}>${DISPOSITIONS.map(d => `<option value="${d.id}" ${d.id === p.disp ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`;
+  const head = `<div class="sc-prim-name"><b id="sc-primary-${X}">${esc(p.name ?? 'No primary mission found')}</b></div>
+    <div class="tiny muted sc-disp-row">${dispSel} <span>vs ${esc(dispositionName(p.oppDisp))}</span></div>`;
+  if (!p.name || !primaryAwards(p.name).length) return head;
+  const now = awardsNow(p.name, g.round, mine, RULES.rounds);
+  const id = PRIMARY_ID(p.name);
+  const key = (a) => PT.primKey(X, g.round, cur, id, a.i);
+  const ticks = g.primTicks ?? {};
+  let lastWhen = null;
+  const rows = now.map((a) => {
+    const when = a.timing === 'end-of-phase' && g.round >= RULES.rounds ? `${a.when} (scored at the end of the turn in round ${RULES.rounds})` : a.when;
+    const h = when !== lastWhen ? `<div class="sc-prim-when tiny">${esc(when)}</div>` : '';
+    lastWhen = when;
+    const k = key(a), got = ticks[k] ?? 0;
+    if (a.per) {
+      const n = Math.round(got / (a.vp || 1));
+      return `${h}<div class="sc-prim-line per${got ? ' on' : ''}" data-sc-prim="${X}:${a.i}"><span class="grow">${esc(a.text)}</span>
+        <span class="sc-per"><button class="mini" data-action="mission-sc-prim" data-side="${X}" data-i="${a.i}" data-delta="-1" ${got ? '' : 'disabled'} aria-label="${esc(a.text)}: one fewer">−</button><b data-sc-prim-n="${X}:${a.i}">${n}</b><button class="mini score" data-action="mission-sc-prim" data-side="${X}" data-i="${a.i}" data-delta="1" ${g.over ? 'disabled' : ''} aria-label="${esc(a.text)}: one more">+</button></span></div>`;
+    }
+    const or = a.alt && now.some(b => b !== a && b.alt === a.alt && b.order < a.order);
+    return `${h}<button class="sc-prim-line${got ? ' on' : ''}" data-action="mission-sc-prim" data-side="${X}" data-i="${a.i}" aria-pressed="${!!got}" ${g.over && !got ? 'disabled' : ''} data-sc-prim="${X}:${a.i}">
+      <span class="sc-box">${got ? '✓' : ''}</span><span class="grow">${or ? '<span class="muted">or </span>' : ''}${esc(a.text)}</span></button>`;
+  }).join('');
+  const done = now.reduce((t, a) => t + (ticks[key(a)] ?? 0), 0);
+  const whose = mine ? `${X}'s turn` : `${cur}'s turn`;
+  return `${head}
+    <div class="sc-prim-list" id="sc-prim-list-${X}"><div class="lab tiny muted" style="margin-top:6px">Did ${X} score? Round ${g.round}, ${esc(whose)}${done ? ` · <b data-sc-prim-done="${X}">+${done} VP</b>` : ''}</div>
+      ${rows || `<div class="tiny muted" id="sc-prim-none-${X}">Nothing on ${X}'s card scores in ${esc(whose)}.</div>`}</div>
+    ${p.name ? `<details class="more" data-details="mission-sc-card-${X}" ${isOpen(`mission-sc-card-${X}`) ? 'open' : ''}><summary class="tiny">The whole card</summary>${primaryCardHtml(p.name, esc)}</details>` : ''}`;
 }
 /** What each player scored in the battle round in progress (primary, secondary), from the score sheet. */
 function roundNow() {
@@ -1070,9 +1107,8 @@ function scoreScored(X) {
 }
 function scoreSide(X) {
   const m = ms(), g = m.game, esc = ctx.esc, now = roundNow();
-  const p = primaryOf(X), turn = turnOf() === X && !g.over;
+  const turn = turnOf() === X && !g.over;
   const capCls = (v) => (v > RULES.primaryRoundCap ? 'warn' : v === RULES.primaryRoundCap ? 'good' : 'muted');
-  const primPick = p.fromBoard ? '' : `<select class="sel" style="width:100%;margin-top:4px" data-input="mission-sc-primary" data-side="${X}" id="sc-primary-pick-${X}" aria-label="${X}'s primary mission"><option value="">Primary mission…</option>${Object.keys(PRIMARIES).map(n => `<option value="${esc(n)}" ${n === p.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
   return `<div class="card sc-side${turn ? ' sc-turn' : ''}" data-score-side="${X}" style="border-top:4px solid var(--side-${X.toLowerCase()}-ink)">
     <div class="sc-name" style="color:var(--side-${X.toLowerCase()}-ink)">${X} · ${esc(scoreName(X))}${X === m.me ? ' <span class="tiny muted">(me)</span>' : ''}${turn ? ' <span class="pill">turn</span>' : ''}</div>
     <div class="sc-total" id="sc-total-${X}">${totalVp(X)}<small> VP</small></div>
@@ -1084,10 +1120,10 @@ function scoreSide(X) {
       ${g[X].cpAsk ? (PT.canExtraCp(g, X) ? `<button class="mini cpx" data-action="mission-cp-discard" data-side="${X}" id="sc-cp-discard-${X}">+1CP for the discard</button>` : `<div class="tiny muted">No CP for this discard: the extra CP of round ${g.round} is taken.</div>`) : ''}
     </div>
     <div class="sc-block"><div class="row" style="align-items:baseline"><span class="lab tiny muted grow">Primary</span><span class="tiny ${capCls(now[X].primary)}" id="sc-prim-round-${X}">R${g.round}: ${now[X].primary}/${RULES.primaryRoundCap}</span></div>
+      ${scorePrimary(X)}
+      <details class="more" data-details="mission-sc-other-${X}" ${isOpen(`mission-sc-other-${X}`) ? 'open' : ''}><summary class="tiny">Other primary VP (by hand)</summary>
       <div class="sc-steps">${SC_PRIMARY_STEPS.map(v => `<button class="mini score" data-action="mission-score-step" data-side="${X}" data-k="primary" data-delta="${v}" ${g.over ? 'disabled' : ''} aria-label="${X} primary plus ${v}">+${v}</button>`).join('')}
-        <button class="mini" data-action="mission-score-step" data-side="${X}" data-k="primary" data-delta="-1" ${g[X].primary ? '' : 'disabled'} aria-label="${X} primary minus 1">−1</button></div>
-      ${p.name ? `<details class="more" data-details="mission-sc-prim-${X}" ${isOpen(`mission-sc-prim-${X}`) ? 'open' : ''}><summary class="tiny" id="sc-primary-${X}">${esc(p.name)}</summary><div class="tiny">${esc(PRIMARIES[p.name]?.text ?? '')}</div></details>` : ''}
-      ${primPick}
+        <button class="mini" data-action="mission-score-step" data-side="${X}" data-k="primary" data-delta="-1" ${g[X].primary ? '' : 'disabled'} aria-label="${X} primary minus 1">−1</button></div></details>
     </div>
     ${scoreSecondaries(X, `<span class="tiny ${capCls(now[X].secondary)}" id="sc-sec-round-${X}">R${g.round}: ${now[X].secondary}/${RULES.secondaryRoundCap}</span>`)}
     ${scoreScored(X)}
@@ -1855,6 +1891,18 @@ export function missionAction(action, el) {
       console.log(`[mission] undo: ${u.label}`);
       break;
     }
+    // (1.223.0) Score: a line of X's primary card ticked (or a "per ..." line counted) for the turn in progress
+    case 'mission-sc-prim': {
+      const name = primaryOf(X).name, cur = turnOf();
+      const all = awardsNow(name, g.round, cur === X, RULES.rounds), a = all.find(x => x.i === Number(el.dataset.i));
+      if (!a) return null;
+      const k = PT.primKey(X, g.round, cur, PRIMARY_ID(name), a.i);
+      remember(`${X} primary: ${a.text}`);
+      const d = a.per ? PT.primaryPer(g, X, k, Number(el.dataset.delta) * a.vp)
+        : PT.primaryToggle(g, X, k, a.vp, a.alt ? all.filter(b => b !== a && b.alt === a.alt).map(b => PT.primKey(X, g.round, cur, PRIMARY_ID(name), b.i)) : []);
+      console.log(`[mission] Score: ${X} ${name} "${a.text}" -> ${d >= 0 ? '+' : ''}${d} VP (primary ${g[X].primary})`);
+      break;
+    }
     // (1.220.0) Score: a card's text open or closed (each card on its own)
     case 'mission-sc-info': { const k = `${X}:${el.dataset.id}`; m.scoreOpen ??= {}; if (m.scoreOpen[k]) delete m.scoreOpen[k]; else m.scoreOpen[k] = true; persist(); return 'render'; }
     case 'mission-hand-info': { const k = `${X}:${el.dataset.id}`; m.handOpen = m.handOpen === k ? null : k; return 'render'; }
@@ -1935,14 +1983,6 @@ export function missionChange(el) {
       if (X === (g.next ?? m.first ?? 'A')) g.drawn = (g.drawn ?? 0) + 1;
     }
     persist(); scheduleForecast();
-    return true;
-  }
-  if (el.dataset.input === 'mission-sc-primary') {
-    // (1.220.0) Score: the primary mission picked by hand (with no board plan to say it)
-    m.scorePrimary ??= {};
-    m.scorePrimary[X] = el.value || null;
-    console.log(`[mission] Score: ${X}'s primary mission -> ${m.scorePrimary[X] ?? 'none'}`);
-    persist();
     return true;
   }
   if (el.dataset.input === 'mission-est-pick') {

@@ -118,3 +118,37 @@ export function primaryCardHtml(name, esc, { id = '' } = {}) {
     <details class="more"><summary class="tiny muted">How the card works</summary><div class="tiny">${esc(card.text)}</div></details>
   </div>`;
 }
+
+/**
+ * (1.223.0) Each award of the card on its own, for the Score tab's checklist: [{ i, when, rounds, text, vp, per, alt,
+ * extra, timing, phase, turn, min, max }] in the card's order (i: the award's index on the card). per: VP for each one
+ * of something (tapped once for each), vp: what one tap adds.
+ */
+export function primaryAwards(name) {
+  const c = BY_NAME.get(name);
+  if (!c) return [];
+  const card = primaryCard(name);
+  const ORDER = { 'end-of-phase': 0, 'end-of-turn': 1, 'end-of-battle': 2 };
+  return c.awards.map((a, i) => {
+    const t = a.trigger ?? {};
+    const cond = conditionText(a.when);
+    const vp = a.vp_per ?? a.vp ?? 0;
+    const said = a.vp_per != null && cond && `${a.vp_per} VP per ${PER[a.per] ?? words(a.per)}`.includes(cond.replace(/^you control (an? )?(.*)$/, '$2 you control'));
+    const text = a.vp_per != null ? `${a.vp_per} VP per ${PER[a.per] ?? words(a.per)}${cond && !said ? ` if ${cond}` : ''}` : `${a.vp} VP if ${cond}`;
+    return { i, when: whenText(t), rounds: roundsText(t.battle_round), text, vp, per: a.vp_per != null, alt: a.exclusive_group ?? null, extra: !!a.cumulative,
+      timing: t.timing ?? 'end-of-turn', phase: t.phase ?? null, turn: t.player_turn ?? 'your-turn', min: t.battle_round?.min ?? 1, max: t.battle_round?.max ?? 5,
+      order: (ORDER[t.timing] ?? 1) * 10 + i, r5: !!card?.r5 };
+  }).sort((a, b) => a.order - b.order);
+}
+
+/**
+ * (1.223.0) The awards that can score in this turn for a player: battle round `round`, `mine` = it is that player's turn.
+ * End-of-battle awards are offered in the last battle round. -> primaryAwards() entries
+ */
+export function awardsNow(name, round, mine, rounds = 5) {
+  return primaryAwards(name).filter((a) => {
+    if (a.timing === 'end-of-battle') return round >= rounds;
+    if (round < a.min || round > a.max) return false;
+    return a.turn === 'either' || (a.turn === 'opponent-turn' ? !mine : mine);
+  });
+}
