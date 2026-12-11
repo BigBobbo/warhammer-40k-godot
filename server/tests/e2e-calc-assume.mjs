@@ -226,6 +226,27 @@ try {
   await page.waitForFunction(() => window.__calc?.state?.armies?.B?.faction === 'Iron Hands');
   check('the setting is kept on reload', await page.evaluate(() => JSON.stringify(window.__calc.state.assume)) === '{"me":"abilities","opp":"max"}');
   check('log: the setting changes were logged', logs.some(l => /\[calc\] assume: their attacks -> always/.test(l)));
+
+  // --- Medusa's Wrath (1.216.0): Armoured Wrath on their units' chips; under "best stratagem" Feirros is assumed near
+  await page.tap('button[data-action="view"][data-value="armies"]');
+  await page.fill('textarea[data-side="B"]', IH.replace('Gladius Task Force', "Medusa's Wrath"));
+  await page.tap('button[data-action="parse"][data-side="B"]');
+  await page.waitForFunction(() => window.__calc.state.armies.B?.roster?.detachments?.[0]?.ref?.id === 'medusas-wrath');
+  await page.tap('button[data-action="view"][data-value="attack"]');
+  await page.waitForSelector('button[data-action="open-grid"]');
+  if (await page.evaluate(() => window.__calc.state.side) !== 'B') await page.tap('button[data-action="swap"]');
+  await page.tap('button[data-action="open-grid"]');
+  await gridDone(page);
+  await page.locator('#grid-host .cell').first().tap();
+  await page.waitForFunction(() => window.__calc.state.result && !window.__calc.state.busy, null, { timeout: 60000 });
+  const aw = await page.locator('button.chip[data-action="arule"]').evaluateAll(bs => bs.filter(b => /Armoured Wrath/.test(b.textContent)).map(b => [b.textContent.replace(/\s+/g, ' ').trim(), b.getAttribute('aria-pressed')]));
+  console.log(`  Armoured Wrath chips: ${JSON.stringify(aw)}`);
+  check("Medusa's Wrath: the Armoured Wrath options are on the card", aw.length === 4, JSON.stringify(aw));
+  check('best stratagem assumed: all three re-rolls (near Feirros) on, the single re-rolls off',
+    aw.filter(([, p]) => p === 'true').length === 1 && aw.some(([t, p]) => p === 'true' && /Re-roll one hit, Re-roll one wound, Re-roll one damage roll/.test(t)), JSON.stringify(aw));
+  check('Methodical Brutality offered', await page.locator('button.chip[data-action="arule"]', { hasText: 'METHODICAL BRUTALITY' }).count() >= 1);
+  await page.locator('button.chip[data-action="arule"]', { hasText: 'Armoured Wrath' }).first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_assume_7_medusas_wrath.png') });
   check('no console errors', errs.length === 0, errs.join(' | '));
   await browser.close();
 } catch (err) {

@@ -138,3 +138,44 @@ test('wiring: the grid, threats, Board odds and stratagem hints follow the setti
   assert.match(worker, /pickAssumed\(item\.scenario/);
   assert.match(worker, /pickAssumed\(scenario, 2000\)/);
 });
+
+// ---- Medusa's Wrath (Iron Hands, 1.216.0): the Chapter's detachments have their printed rules (the export lists them
+// under Space Marines, the app under the Chapter), and Armoured Wrath / Methodical Brutality are read by hand
+const MW = IH.replace('Gladius Task Force', "Medusa's Wrath");
+test("Medusa's Wrath: Armoured Wrath as printed, read as one re-roll (all three with Feirros); Methodical Brutality +1 to wound for vehicles", () => {
+  const a = A.importArmy(MW);
+  const det = A.detachmentRules(a);
+  assert.deepEqual(det.map(d => d.name), ["Armoured Wrath (Medusa's Wrath)"]);
+  // the hand reading is for this wording: a new printing fails here, to be read again
+  assert.match(det[0].text, /^Each time a friendly ADEPTUS ASTARTES unit is selected to shoot or selected to fight apply one of the following when resolving those attacks:\n• If that unit is within 6" of a friendly Cannok Var\/Iron Father Feirros unit you can:\n• Re-roll one hit roll\.\n• Re-roll one wound roll\.\n• Re-roll one damage roll\.\n• Otherwise you can:\n• Re-roll one hit roll\.\n• Or: Re-roll one wound roll\.\n• Or: Re-roll one damage roll\.$/);
+  assert.ok(A.armyStratagems(a).some(s => s.name === 'METHODICAL BRUTALITY' && /SUSTAINED HITS 1\][\s\S]*VEHICLE unit, have \+1 to wound rolls/.test(s.effect)));
+  const int = a.units.find(u => /Intercessor/.test(u.name)), dread = a.units.find(u => /Ballistus/.test(u.name));
+  const onWith = (cu, assume) => {
+    const { rules } = A.attackerRules(cu, a);
+    const aw = rules.filter(r => r.kind === 'detachment' && r.phases.includes('shooting'));
+    const on = aw.filter(r => A.attackerRuleOn(r, undefined, { phase: 'shooting', targetKeywords: ['INFANTRY'], attackerKeywords: cu.keywords, leaders: [], assume }));
+    // a choice: the highest option on wins (app.js rulesFor)
+    return on.reduce((x, r) => ((r.option ?? 1) > (x?.option ?? 0) ? r : x), null)?.apply;
+  };
+  assert.deepEqual(onWith(int, null), { rerollOneHit: true }, 'on its own: re-roll one hit');
+  assert.deepEqual(onWith(int, 'max'), { rerollOneHit: true, rerollOneWound: true, rerollOneDamage: true }, '+ Stratagem: Feirros assumed near');
+  const ms = A.attackerRules(dread, a).rules.find(r => r.source === 'METHODICAL BRUTALITY (1CP)');
+  assert.deepEqual(ms.apply, { sustained: 1, woundMod: 1 }, 'a VEHICLE: +1 to wound too');
+  assert.deepEqual(A.attackerRules(int, a).rules.find(r => r.source === 'METHODICAL BRUTALITY (1CP)').apply, { sustained: 1 });
+});
+
+test('Iron Father Feirros: his own unit is within 6" of him - all three re-rolls, nothing assumed', () => {
+  const a = A.importArmy(MW.replace('CHARACTERS\n', 'CHARACTERS\n\nIron Father Feirros (85 Points)\n• 1x Bolt Pistol\n• 1x Gorgon\'s Wrath\n• 1x Harrowhand\n• 1x Medusan Manipuli\n'));
+  const f = a.units.find(u => /Feirros/.test(u.name));
+  const opt4 = A.attackerRules(f, a).rules.find(r => r.kind === 'detachment' && r.option === 4);
+  assert.match(opt4.label, /Feirros \/ Cannok Var is in this unit/);
+  assert.equal(A.attackerRuleOn(opt4, undefined, { phase: 'fight', targetKeywords: [], attackerKeywords: f.keywords, leaders: [] }), true);
+});
+
+test('the other Chapters\' detachments have their printed rules too (Blood Angels, Dark Angels, Space Wolves)', async () => {
+  const { DETACHMENTS_11E, ABILITIES_11E_TEXTS } = await import(new URL('../public/calc/abilities-11e.mjs', import.meta.url).href);
+  for (const k of ['iron-hands::medusas-wrath', 'blood-angels::angelic-inheritors', 'dark-angels::inner-circle-task-force', 'space-wolves::saga-of-the-beastslayer', 'iron-hands::gladius-task-force']) {
+    assert.ok(DETACHMENTS_11E[k]?.r?.length, k);
+    assert.ok(DETACHMENTS_11E[k].r.every(([, i]) => (ABILITIES_11E_TEXTS[i] ?? '').length > 20), k);
+  }
+});

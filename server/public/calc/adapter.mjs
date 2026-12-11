@@ -1601,6 +1601,29 @@ export function armyStratagems(army) {
  *   memberName, effects, apply, phases, scope, conds, text, cp, partial}]
  * plus `stratText`: the army's attack stratagems the parser could not model.
  */
+// Rules whose printed wording the parser cannot read, read by hand (1.216.0): by the rule's or stratagem's name, the
+// parsed form parseOffensive would give - (unit keywords) -> parsed. Checked against the text in tests/calc-assume.
+const C0 = () => ({ targetKw: [], targetNotKw: [], selfKw: [], selfAny: [], unknown: false });
+const RR = { hit: ['Re-roll one hit', { rerollOneHit: true }], wound: ['Re-roll one wound', { rerollOneWound: true }], damage: ['Re-roll one damage roll', { rerollOneDamage: true }] };
+const rr = (...ks) => ks.map(k => ({ label: RR[k][0], apply: RR[k][1] }));
+export const HAND_READ = {
+  // Medusa's Wrath (Iron Hands): "Each time a friendly ADEPTUS ASTARTES unit is selected to shoot or fight ... If that
+  // unit is within 6" of a friendly Cannok Var/Iron Father Feirros unit you can: re-roll one hit roll, one wound roll,
+  // one damage roll. Otherwise: re-roll one hit roll, or one wound roll, or one damage roll." The re-roll of a hit is
+  // on of itself; the other two are chosen in play, and all three need Feirros or Cannok Var near (the "Assume"
+  // setting's + Stratagem takes them).
+  // (a unit with Feirros or Cannok Var in it - the character, or a unit he leads - is within 6" of him: all three, always)
+  'ARMOURED WRATH': (kw) => {
+    const base = (effects, unknown) => ({ effects, phases: ['shooting', 'fight'], scope: 'unit', partial: false, conds: { ...C0(), selfAny: ['ADEPTUS ASTARTES'], unknown } });
+    const near = kw.has('IRON FATHER FEIRROS') || kw.has('CANNOK VAR');
+    return { ...base(rr('hit'), false), alternatives: [base(rr('wound'), true), base(rr('damage'), true), { ...base(rr('hit', 'wound', 'damage'), !near), near: near ? 'Feirros / Cannok Var is in this unit' : 'within 6" of Feirros / Cannok Var' }], more: [] };
+  },
+  // Medusa's Wrath stratagem: "Your unit's attacks have [SUSTAINED HITS 1]. SECONDARY EFFECT: If your unit is a VEHICLE
+  // unit, have +1 to wound rolls." (the parser reads the first part only)
+  'METHODICAL BRUTALITY': (kw) => ({ effects: [{ label: 'Sustained Hits 1', apply: { sustained: 1 } }, ...(kw.has('VEHICLE') ? [{ label: '+1 to wound', apply: { woundMod: 1 } }] : [])],
+    phases: ['shooting', 'fight'], scope: 'unit', partial: false, conds: C0(), alternatives: [], more: [] }),
+};
+const handRead = (name, kw) => HAND_READ[String(name ?? '').replace(/\s*\(.*$/, '').trim().toUpperCase()]?.(kw) ?? null;
 const RULES_CACHE = new WeakMap();   // combat unit -> Map(army -> { rules, stratText }); units are rebuilt when a list or its attachments change
 export function attackerRules(cu, army) {
   let byArmy = RULES_CACHE.get(cu);
@@ -1637,7 +1660,7 @@ function attackerRulesBuild(cu, army) {
       // a choice rule ("X, or Y"): one rule per option, sharing a group so only one is on
       rules.push(one(b, p, alts.length ? { group: b.id, option: 1 } : {}));
       alts.forEach((a, i) => { if (mark) mark(a); rules.push(one({ ...b, id: `${b.id}:alt${i + 1}` }, a,
-        { group: b.id, option: i + 2, label: `or: ${a.effects.map(e => e.label).join(', ')}` })); });
+        { group: b.id, option: i + 2, label: `or: ${a.effects.map(e => e.label).join(', ')}${a.near ? ` (${a.near})` : ''}` })); });
       n++;
     });
     return n > 0;
@@ -1686,7 +1709,7 @@ function attackerRulesBuild(cu, army) {
   }
   const ownKw = new Set(cu.keywords.map(k => String(k).toUpperCase()));
   for (const d of detachmentRules(army)) {
-    const parsed = parseOffensive(d.text);
+    const parsed = handRead(d.name, ownKw) ?? parseOffensive(d.text);
     // a detachment rule for other units ("Attacks made by friendly Wulfen units ...", "SHADOW LEGION KHORNE units only.")
     // is not this unit's rule
     push({ id: `det:${d.id}`, kind: 'detachment', source: d.name, member: null, memberName: 'Detachment', text: d.text }, parsed,
@@ -1704,7 +1727,7 @@ function attackerRulesBuild(cu, army) {
       continue;
     }
     if (stratagemRole(st) !== 'attack' || !stratagemEligible(st, cu.keywords)) continue;
-    const parsed = st.missing ? null : parseOffensive(st.effect);
+    const parsed = st.missing ? null : handRead(st.name, ownKw) ?? parseOffensive(st.effect);
     const ok = push({ id: `strat:${st.id}`, kind: 'stratagem', source: `${st.name} (${st.cp}CP)`, member: null,
       memberName: 'Stratagem', text: stratagemText(st), cp: st.cp, stratPhases: stratagemPhases(st) }, parsed);
     if (ok) {
