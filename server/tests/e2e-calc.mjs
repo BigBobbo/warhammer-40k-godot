@@ -6440,6 +6440,18 @@ Aggressor Squad (95 points)
       check(`${nm}: my army (Custodes): the six ka’tah as cards, Dacatarai starred (Dread Host’s favoured), then detachment rules, enhancements, stratagems by phase and the units`,
         /Custodes/.test(crib.side) && crib.blocks.join() === 'CONSERVAI,CALISTUS,SALVUS,DACATARAI*,KAPTARIS,RENDAX' && crib.phases.join() === 'command,movement,shooting,charge,fight' && crib.enh === 2 && crib.units >= 6 && crib.core === false && crib.w <= crib.vw + 1, JSON.stringify(crib));
       await cp.screenshot({ path: join(SHOTS, `calc_203_rules_${nm}.png`) });
+      // 1.205.0: each unit's stat line as labelled boxes and its weapon profiles, ranged then melee
+      const tr = cp.locator('.crib-unit[data-crib-unit="Trajann Valoris"]');
+      const unitTabs = await tr.evaluate((u) => ({
+        head: [...u.querySelectorAll('.crib-stat th')].map(t => t.textContent).join(),
+        vals: [...u.querySelectorAll('.crib-stat td')].map(t => t.textContent).join(),
+        wpn: [...u.querySelectorAll('.crib-wpn tr[data-crib-weapon]')].map(r => [...r.cells].map(c => c.childNodes[0].textContent.trim()).join('|')),
+        wide: u.scrollWidth <= u.clientWidth + 1,
+      }));
+      check(`${nm}: 📜 Rules: Trajann's stat line in boxes (M T Sv Inv W Ld OC) and both weapon profiles`,
+        unitTabs.head === 'M,T,Sv,Inv,W,Ld,OC' && unitTabs.vals === '8",7,2+,4++,10,5+,2' && /^Eagle.s Scream\|24"\|2\|2\+\|6\|-2\|2$/.test(unitTabs.wpn[0]) && /^Watcher.s Axe\|Melee\|6\|2\+\|12\|-3\|4$/.test(unitTabs.wpn[1]) && unitTabs.wide, JSON.stringify(unitTabs));
+      await tr.scrollIntoViewIfNeeded();
+      await tr.screenshot({ path: join(SHOTS, `calc_205_rules_unit_${nm}.png`) });
       await cp.locator('#crib-jump button[data-to="crib-core"]').tap();
       const inView = await cp.waitForFunction(() => { const d = document.getElementById('crib-core'), r = d.getBoundingClientRect(); return d.open && r.top < innerHeight && r.bottom > 0; }, null, { timeout: 4000 }).then(() => true, () => false);
       check(`${nm}: the jump row opens the core stratagems and brings them into view`, inView, JSON.stringify(await cp.evaluate(() => { const d = document.getElementById('crib-core'), r = d.getBoundingClientRect(); return { open: d.open, top: r.top, bottom: r.bottom, vh: innerHeight, y: scrollY }; })));

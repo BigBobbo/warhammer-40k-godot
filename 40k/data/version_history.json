@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.205.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: 📜 Rules — clearer stat lines and every unit's weapon profiles",
+      "changes": [
+        "Each unit on the 📜 Rules sheet shows its stat line as labelled boxes (M, T, Sv, Inv, W, Ld, OC), with one row per model type in a led unit",
+        "Leadership is now on the stat line",
+        "Every unit lists its weapons in a table — ranged then melee — with Range, A, BS/WS, S, AP, D and the weapon's abilities"
+      ]
+    },
+    {
       "version": "1.204.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: 👁 Sight, much finer — the edge of what a model sees to 1/8\", and step through each model of the unit",

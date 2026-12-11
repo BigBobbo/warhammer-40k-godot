@@ -9,7 +9,7 @@ const C = await import(new URL('../public/calc/cribsheet.mjs', import.meta.url).
 const list = (n) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
 const sheet = (f) => {
   const army = A.importArmy(list(f));
-  const units = army.units.map(cu => { const it = A.unitIntel(cu, army); return { name: it.name, models: it.models, stats: it.stats, fnp: it.fnp, abilities: it.abilities }; });
+  const units = army.units.map(cu => { const it = A.unitIntel(cu, army); return { name: it.name, models: it.models, stats: it.stats, fnp: it.fnp, abilities: it.abilities, weapons: it.weapons }; });
   return C.cribSheet({ ...A.armyIntel(army), units });
 };
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -83,4 +83,27 @@ test('splitBlocks / favouredOf on plain text', () => {
   assert.deepEqual(s.blocks.map(b => [b.name, b.when, b.effect]), [['ALPHA', 'Your Command phase.', 'Line one.\n• Line two.'], ['BETA', 'Fight phase.', 'Hits.']]);
   assert.deepEqual(C.favouredOf('Re-roll charges.\nFavoured ka’tah: Calistus\nAdditional Effect: +2" M.'), { name: 'Calistus', extra: '+2" M.' });
   assert.equal(C.favouredOf('No favourite here.'), null);
+});
+
+test('1.205.0 units: the stat line as labelled boxes (with Ld and Inv) and the weapon profiles in a table, ranged then melee', () => {
+  const c = sheet('nr-custodes-1995.txt');
+  const tr = c.units.find(u => /Trajann/.test(u.name));
+  assert.deepEqual(tr.weapons.map(w => [w.label, w.range, w.A, w.skill, w.S, w.AP, w.D, w.melee]),
+    [["Eagle's Scream", '24"', '2', 2, 6, -2, '2', false], ["Watcher's Axe", 'Melee', '6', 2, 12, -3, '4', true]]);
+  const h = C.cribSheetHtml(c, esc);
+  const card = h.slice(h.indexOf('data-crib-unit="Trajann Valoris"'), h.indexOf('</table>', h.indexOf('class="crib-wpn"', h.indexOf('data-crib-unit="Trajann Valoris"'))));
+  assert.match(card, /<th>M<\/th><th>T<\/th><th>Sv<\/th><th>Inv<\/th><th>W<\/th><th>Ld<\/th><th>OC<\/th>/);
+  assert.match(card, /<td>8&quot;<\/td><td>7<\/td><td>2\+<\/td><td>4\+\+<\/td><td>10<\/td><td>5\+<\/td><td>2<\/td>/);
+  assert.match(card, /Ranged weapons<\/th><th>Range<\/th><th>A<\/th><th>BS<\/th>/);
+  assert.match(card, /Melee weapons<\/th><th>Range<\/th><th>A<\/th><th>WS<\/th>/);
+  assert.ok(card.indexOf('Ranged weapons') < card.indexOf('Melee weapons'));
+  assert.match(card, /Eagle's Scream<div class="crib-kw">\[assault, rapid fire 2\]<\/div>/);
+  // torrent: no BS, as the datasheet prints it
+  const tel = h.slice(h.indexOf('data-crib-unit="Telemon'));
+  assert.match(tel, /Twin Neutronium Cascade Projectors[\s\S]*?<td>12&quot;<\/td><td>3<\/td><td>N\/A<\/td>/);
+  // a led unit: one stat row per model profile, named
+  const orks = C.cribSheetHtml(sheet('gw-orks-1000.txt'), esc);
+  const wb = orks.slice(orks.indexOf('data-crib-unit="Warboss + Boyz"'));
+  assert.match(wb, /<td class="nm">Warboss<\/td>[\s\S]*<td class="nm">Boy<\/td>[\s\S]*<td class="nm">Boss Nob<\/td>/);
+  assert.match(wb, /<span class="crib-n">20×<\/span> Slugga/);
 });
