@@ -6482,6 +6482,29 @@ Aggressor Squad (95 points)
     check('a tap on a model: a line to each enemy model it sees, a grey ring on the rest, its view shaded, and the count per unit',
       lay.tk === mover.tk && lay.total > 20 && lay.seen > 0 && lay.lines === lay.seen && lay.none === lay.total - lay.seen && lay.shade > 0 && new RegExp(`sees ${lay.seen} of ${lay.total} enemy models`).test(info), JSON.stringify({ lay, info: info.slice(0, 200) }));
     check('…and the tap did not move the unit', JSON.stringify(await sTok(mover.tk)) === JSON.stringify(moved));
+    // 1.204.0: the fine edge (1/8") follows the 1" squares, without another tap
+    await sp.waitForFunction(() => document.getElementById('sight-shade')?.dataset.fine === '1', null, { timeout: 8000 });
+    const fine = await sp.evaluate(() => { const g = document.getElementById('sight-shade'); const im = g.querySelector('image[data-sight-img]'); return { step: +g.dataset.step, seen: +g.dataset.seen, img: im?.dataset.sightImg, w: +im?.getAttribute('width') }; });
+    check('1.204.0 Sight: the shading is worked out to 1/8" at its edge a moment later, drawn as one picture of 352 × 480 squares',
+      fine.step === 0.125 && fine.seen > 640 && fine.img === '352x480' && fine.w === 44, JSON.stringify(fine));
+    const lines = await sp.evaluate(() => [...document.querySelectorAll('#sight-layer line[data-sight]')].map(l => ['x1', 'y1', 'x2', 'y2'].map(a => +l.getAttribute(a))));
+    const toks = await sp.evaluate(() => window.__calc.board().tokens);
+    const ring = await sp.evaluate(() => { const c = [...document.querySelectorAll('#sight-layer circle')].pop(); return [+c.getAttribute('cx'), +c.getAttribute('cy')]; });
+    check('1.204.0 Sight: each line is a clear line found: from the base of the model picked to a unit of the other army',
+      lines.length === lay.seen && lines.every(([x1, y1, x2, y2]) => Math.hypot(x1 - ring[0], y1 - ring[1]) < 0.75 && toks.some(t => !t.tk.startsWith('A:') && Math.hypot(t.x - x2, t.y - y2) < 6)), JSON.stringify({ ring, lines: lines.slice(0, 3) }));
+    const nm = (await sp.textContent('#board-sight-info')).match(/model (\d+) of (\d+)/);
+    if (nm && +nm[2] > 1) {
+      const k0 = +nm[1], k1 = k0 % +nm[2] + 1;
+      await sp.tap('#board-sight-next');
+      await sp.waitForFunction((k) => document.getElementById('sight-layer')?.dataset.i === String(k - 1), k1);
+      check('1.204.0 Sight: ▶ steps to the next model of the unit (◀ back), one at a time',
+        new RegExp(`model ${k1} of`).test(await sp.textContent('#board-sight-info')) && (await sp.locator('#sight-layer').count()) === 1, nm[0]);
+      await sp.waitForFunction(() => document.getElementById('sight-shade')?.dataset.fine === '1', null, { timeout: 8000 });
+      { const a = await sp.locator('#board-host').boundingBox(), z = await sp.locator('#board-sight-info').boundingBox(); await sp.screenshot({ path: join(SHOTS, 'calc_204_sight_fine.png'), clip: { x: a.x, y: Math.max(0, a.y), width: a.width, height: Math.min(900 - Math.max(0, a.y), z.y + z.height - a.y + 6) } }); }
+      await sp.tap('#board-sight-prev');
+      await sp.waitForFunction((k) => document.getElementById('sight-layer')?.dataset.i === String(k - 1), k0);
+      check('…◀ back to the one tapped', new RegExp(`model ${k0} of`).test(await sp.textContent('#board-sight-info')));
+    } else check('1.204.0 Sight: the unit picked has more than one model to step through', false, nm?.[0] ?? 'no "model k of n"');
     { const a = await sp.locator('#board-host').boundingBox(), z = await sp.locator('#board-sight-info').boundingBox(); await sp.screenshot({ path: join(SHOTS, 'calc_200_sight.png'), clip: { x: a.x, y: Math.max(0, a.y), width: a.width, height: Math.min(900 - Math.max(0, a.y), z.y + z.height - a.y + 6) } }); }
     // a model of the other army: it is the one looked from now (one at a time)
     const ork = await sp.evaluate(() => window.__calc.board().tokens.find(t => t.tk.startsWith('B:')));

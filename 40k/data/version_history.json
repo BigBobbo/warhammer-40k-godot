@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.204.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: 👁 Sight, much finer — the edge of what a model sees to 1/8\", and step through each model of the unit",
+      "changes": [
+        "👁 Sight's shading is now worked out to 1/8\" where it matters (the edge of what is seen), not in 1\" squares, and drawn as one sharp picture",
+        "Sight lines are drawn along the clear line actually found: middle to middle in the open, rim to rim where only part of a model shows past a corner",
+        "More of each base counts: 8 points round the rim instead of 4, so a model only partly showing past a wall is caught more often",
+        "◀ ▶ beside the model picked steps through every model of its unit, one at a time"
+      ]
+    },
+    {
       "version": "1.203.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: 📜 Rules — your army's rules on one crib sheet",
