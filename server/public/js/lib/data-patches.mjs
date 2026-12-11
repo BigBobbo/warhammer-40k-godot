@@ -234,7 +234,49 @@ export function applyCodexDatasheets(rawData) {
     u.superseded_by_codex = s.codex;
     if (s.superseded_by) u.superseded_by = s.superseded_by;
   }
+  applyKitCopies(rawData);
   return rawData;
+}
+
+/**
+ * Printed weapon copies the codex overlay lists once. The Custodes import runs in "full" mode, which keeps one id
+ * per weapon (scripts/40kdc/wahapedia-import.mjs calls it a known gap), so a kit that prints "2 <weapon>" had one.
+ * The builder's import then read the list's "2x Twin Neutronium Cascade Projectors" as a swap into the first wargear
+ * option: a Telemon came out with an Adrathic Desolator, one Caestus Fist and one projector instead of Dual Caestus
+ * Fists and two projectors. `copies`: the Wahapedia 11e datasheets' "This model is equipped with:" (checked
+ * 2026-12-11; every Custodes codex datasheet was scanned, these four print a weapon more than once). The wargear
+ * options of the two with options list each copy they swap too ("This model's 2 Lastrum Storm Bolter can be
+ * replaced with 2 Twin Infernus Incinerator"), as the overlay-mode (Orks) kits do: `replaces` / `choice`.
+ */
+export const KIT_COPY_PATCHES = [
+  { faction_id: 'adeptus-custodes', unit_id: 'telemon-heavy-dreadnought', copies: { 'twin-neutronium-cascade-projectors': 2 },
+    replaces: { 'twin-neutronium-cascade-projectors': 2 } },
+  { faction_id: 'adeptus-custodes', unit_id: 'contemptor-achillus-dreadnought', copies: { 'lastrum-storm-bolter': 2 },
+    replaces: { 'lastrum-storm-bolter': 2 }, choice: { 'adrathic-combi-destructor': 2, 'twin-infernus-incinerator': 2 } },
+  { faction_id: 'adeptus-custodes', unit_id: 'ares-gunship', copies: { 'arachnus-heavy-blaze-cannon': 2 } },
+  { faction_id: 'adeptus-custodes', unit_id: 'orion-assault-dropship', copies: { 'arachnus-heavy-blaze-cannon': 2, 'spiculus-heavy-bolt-launcher': 2, 'twin-lastrum-bolt-cannon': 2 } },
+];
+/** A weapon id list with each id of `want` in it exactly `want[id]` times (where it was first). */
+function withCopies(ids, want = {}) {
+  const out = [];
+  for (const id of ids ?? []) {
+    if (!(id in want)) { out.push(id); continue; }
+    if (out.includes(id)) continue;
+    for (let i = 0; i < want[id]; i++) out.push(id);
+  }
+  return out;
+}
+/** Each patched kit's default weapons, and its options' swaps, listed once per printed copy (idempotent). */
+function applyKitCopies(rawData) {
+  for (const p of KIT_COPY_PATCHES) {
+    const comp = (rawData.unitCompositions ?? []).find(c => c.unit_id === p.unit_id && c.faction_id === p.faction_id);
+    for (const m of comp?.models ?? []) m.default_weapon_ids = withCopies(m.default_weapon_ids, p.copies);
+    for (const o of (rawData.wargearOptions ?? []).filter(x => x.unit_id === p.unit_id && x.faction_id === p.faction_id)) {
+      if (p.replaces && o.replaces) o.replaces = withCopies(o.replaces, p.replaces);
+      if (p.choice && o.replacement_choice) o.replacement_choice = o.replacement_choice.map(b => withCopies(b, p.choice));
+      if (p.choice && o.replacement) o.replacement = withCopies(o.replacement, p.choice);
+    }
+  }
 }
 
 /** Upsert datasheet records by key and replace whole wargear option blocks
