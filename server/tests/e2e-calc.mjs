@@ -2957,7 +2957,7 @@ Aggressor Squad (95 points)
     await lp.fill('textarea[data-side="A"]', AGG_LIST); await lp.tap('button[data-action="parse"][data-side="A"]');
     await lp.fill('textarea[data-side="B"]', ORK_LIST); await lp.tap('button[data-action="parse"][data-side="B"]');
     const ltxt = async (q) => (await lp.textContent(q)).replace(/\s+/g, ' ').trim();
-    check('after 7 December: the rules line warns that a rules change was due', (await lp.getAttribute('#rules-line', 'data-due')) === '1' && /A rules change was due: the quarterly balance update, the week beginning 7 December 2026.*look for an app update/.test(await ltxt('#rules-due')) && (await lp.locator('#rules-next').count()) === 0, await ltxt('#rules-line'));
+    check('after 7 December: the rules line says the December points are in and its rules were not checked', (await lp.getAttribute('#rules-line', 'data-due')) === '1' && (await lp.getAttribute('#rules-due', 'data-points-in')) === '1' && /came out on 9 December 2026: its points are in the app \(Games Workshop Munitorum Field Manual v1\.7\)\. Its rules changes .* were not checked against the app/.test(await ltxt('#rules-due')) && (await lp.locator('#rules-next').count()) === 0, await ltxt('#rules-line'));
     check('a list with a datasheet the November update changes says so under the list', /Nov 2026 update \(UKTC events use it\), not in the numbers: Aggressor Squad \(Auto boltstorm gauntlets: remove \[CLOSE-QUARTERS\]\)/.test(await ltxt('#update-A')), await ltxt('#data-A'));
     await intoView(lp.locator('#rules-line'));
     await lp.screenshot({ path: join(SHOTS, 'calc_86_rules_due_light.png') });
