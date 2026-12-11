@@ -8,9 +8,10 @@
 import { conv, factionName, dc, ds, unitData, unitBasePoints, countsOf } from '../js/builder/store.js';
 import { CODEX_OVERLAY_FACTIONS } from '../js/lib/data-patches.mjs';
 import { ERRATA } from './errata-data.mjs';
+import { MFM } from './mfm-points-data.mjs';
 import { importText, importGameObject } from '../js/builder/importers.js';
 import { gameArmyText } from './gamelists.mjs';
-import { normName, looseName } from '../js/lib/dckit.mjs';
+import { normName, looseName, pointsFor } from '../js/lib/dckit.mjs';
 import { mergeMods } from './engine.mjs';
 import { solveCounts, quickStat } from './choose.mjs';
 import { footprint } from './board.mjs';
@@ -136,6 +137,114 @@ export function applyPrintedStatlines(raw = dc.RAW_DATA, printed = STATLINES_11E
   return res;
 }
 export const PRINTED_RESULT = applyPrintedStatlines();
+
+// ---------------------------------------------------------------------------
+// The official points: Games Workshop's Munitorum Field Manual (mfm-points-data.mjs, made by
+// scripts/40kdc/gen_calc_mfm_points.mjs from 40k-rules.warhammer-community.com). Newer than every other source of
+// points in the rules data, so it is put on every datasheet, detachment and enhancement it names (matched by name
+// within the page's factions), codex datasheets included. Applied last, in place; the Army Builder and the game
+// never import this module.
+
+/** "Augury Uplink (one per army) (Upgrade)" / "GRAV‑TANK" -> the name key the overlay matches on. */
+export const mfmKey = (s) => looseName(String(s ?? '').replace(/[‐-―]/g, '-').replace(/\s*\([^)]*\)/g, ' '));
+
+/**
+ * GW's price steps as the rules data's points tiers: [[1st copy, last copy, [[models, pts]]]] ->
+ * [{ models, cost, unit_count_min, unit_count_max }]. A size the data priced as a range ("6-10 models") keeps its
+ * range when GW prices its top size ("10 models"), so a 7-model unit is still priced as before.
+ */
+export function mfmTiers(steps, old = []) {
+  const out = [];
+  for (const [lo, hi, sizes] of steps) {
+    for (const [models, cost] of sizes) {
+      const range = (old ?? []).find(t => t.models_max === models && t.models < models);
+      out.push({ models: range ? range.models : models, ...(range ? { models_max: models } : {}), cost, unit_count_min: lo, unit_count_max: hi });
+    }
+  }
+  return out;
+}
+
+/** Whether two tier lists price any size of any copy (1st..4th) differently. */
+export function mfmPriceChanged(was, now) {
+  const sizes = new Set([...(was ?? []), ...(now ?? [])].flatMap(t => [t.models, t.models_max ?? t.models]));
+  for (let ord = 1; ord <= 4; ord++) for (const n of sizes) if (pointsFor({ points: was ?? [] }, n, ord) !== pointsFor({ points: now }, n, ord)) return true;
+  return false;
+}
+
+const MFM_DONE = new WeakMap();
+/**
+ * Put the Munitorum Field Manual's points on the rules data. Every datasheet of a page's own faction(s) with the
+ * same name gets the page's price steps (and its priced wargear); a datasheet no page names keeps the points it had.
+ * Detachments of the same name get their Detachment Points, and their enhancements (same name, parentheses ignored)
+ * their points. Returns what was done.
+ */
+export function applyMfmPoints(raw = dc.RAW_DATA, mfm = MFM) {
+  if (MFM_DONE.has(raw)) return MFM_DONE.get(raw);
+  const res = { version: mfm?.version ?? null, date: mfm?.date ?? null, units: 0, changed: 0, wargear: 0, detachments: 0, enhancements: 0, unmatched: [], elsewhere: [], list: [] };
+  MFM_DONE.set(raw, res);
+  if (!mfm?.factions) return res;
+  const stamp = `${mfm.version}@${mfm.date}`;
+  const byKey = new Map();   // faction::name key -> [unit records]
+  for (const u of raw.units ?? []) {
+    const k = `${u.faction_id}::${mfmKey(u.name)}`;
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(u);
+  }
+  const done = new Set();
+  // pass 1: each page prices its own factions' datasheets; pass 2: a name a page's own factions lack may match a
+  // datasheet of its fallback factions (a chapter page's Space Marine datasheets) that no page priced in pass 1
+  const pending = [];
+  for (const pass of [1, 2]) for (const [slug, f] of Object.entries(mfm.factions)) {
+    if (pass === 2 && !f.fb) continue;
+    for (const [name, steps, wargear] of f.u) {
+      const key = mfmKey(name);
+      if (pass === 2 && !pending.includes(`${slug}: ${name}`)) continue;
+      const recs = (pass === 1 ? f.ids : f.fb).flatMap(id => byKey.get(`${id}::${key}`) ?? []).filter(u => !done.has(u));
+      if (!recs.length) {
+        if (pass === 1 && f.fb) pending.push(`${slug}: ${name}`);
+        // a datasheet of another faction (a chapter's Space Marine datasheets, a god's daemons) is priced by its own page
+        else if ([...byKey.keys()].some(k => k.endsWith(`::${key}`))) res.elsewhere.push(`${slug}: ${name}`);
+        else res.unmatched.push(`${slug}: ${name}`);
+        continue;
+      }
+      for (const u of recs) {
+        done.add(u);
+        const tiers = mfmTiers(steps, u.points);
+        if (mfmPriceChanged(u.points, tiers)) { res.changed++; res.list.push(`${u.faction_id}::${u.id}`); }
+        u.points = tiers;
+        // priced wargear: one entry per item (GW prices it "per" item)
+        for (const [item, cost] of wargear ?? []) {
+          const wk = mfmKey(item);
+          const rest = (u.wargear_points ?? []).filter(w => mfmKey(w.name) !== wk);
+          u.wargear_points = [...rest, { name: item, cost }];
+          res.wargear++;
+        }
+        u.mfm = stamp;
+        res.units++;
+      }
+    }
+    if (pass === 2) continue;
+    for (const [name, dp, enhs] of f.d) {
+      const key = mfmKey(name);
+      for (const d of (raw.detachments ?? []).filter(x => f.ids.includes(x.faction_id) && mfmKey(x.name) === key)) {
+        if (dp > 0) d.detachment_points = dp;
+        res.detachments++;
+        const ids = new Set(d.enhancement_ids ?? []);
+        const mine = (raw.enhancements ?? []).filter(e => ids.has(e.id) || e.detachment_id === d.id);
+        for (const [en, cost] of enhs) {
+          const e = mine.find(x => mfmKey(x.name) === mfmKey(en));
+          if (!e) { res.unmatched.push(`${slug}: ${name} / ${en}`); continue; }
+          e.cost = cost;
+          e.mfm = stamp;
+          res.enhancements++;
+        }
+      }
+    }
+  }
+  console.log(`[calc] points: Munitorum Field Manual ${res.version} (${res.date}) on ${res.units} datasheets (${res.changed} with new prices), ${res.wargear} wargear prices, ${res.detachments} detachments, ${res.enhancements} enhancements; ${res.elsewhere.length} names priced by another faction's page, ${res.unmatched.length} not in the rules data`);
+  return res;
+}
+export const MFM_RESULT = applyMfmPoints();
 
 // ---------------------------------------------------------------------------
 // How current is the rules data?
@@ -298,13 +407,18 @@ export function gameArmyToText(json, name = '') {
     tries.push({ how: 'builder', text: typeof t === 'string' ? t : String(t?.text ?? t) });
   } catch (e) { console.log('[calc] game list: the builder\'s converter failed:', e.message); }
   try { tries.push({ how: 'lines', text: gameArmyText(json, name) }); } catch (e) { console.log('[calc] game list: line by line failed:', e.message); }
+  // the file's enhancements, to count how many each way keeps (the points check alone cannot tell once the points
+  // have changed since the file was written: a way that drops an enhancement can then match the data by chance)
+  const fileEnh = Object.values(json?.units ?? {}).flatMap(u => (u?.meta?.enhancements ?? []).map(e => looseName(typeof e === 'string' ? e : e?.name ?? '')));
   let best = null;
   for (const t of tries) {
     let army;
     try { army = importArmy(t.text); } catch { continue; }
     const pc = pointsCheck(army);
-    const r = { ...t, units: army.roster.units.length, recognised: army.roster.units.filter(u => u.ref?.id).length, pointsOk: pc.checked - pc.mismatches.length, checked: pc.checked, notes: army.warnings.length };
-    const better = (a, b) => (a.recognised - b.recognised) || (a.pointsOk - b.pointsOk) || (b.notes - a.notes);
+    const left = [...fileEnh];
+    for (const u of army.roster.units) { const i = left.indexOf(looseName(u.enhancement?.raw_name ?? u.enhancement?.name ?? '')); if (i >= 0) left.splice(i, 1); }
+    const r = { ...t, units: army.roster.units.length, recognised: army.roster.units.filter(u => u.ref?.id).length, enhancements: fileEnh.length - left.length, pointsOk: pc.checked - pc.mismatches.length, checked: pc.checked, notes: army.warnings.length };
+    const better = (a, b) => (a.recognised - b.recognised) || (a.enhancements - b.enhancements) || (a.pointsOk - b.pointsOk) || (b.notes - a.notes);
     if (!best || better(r, best) > 0) best = r;
   }
   if (!best) throw new Error('This army could not be read.');

@@ -87,6 +87,8 @@ async function waitForServer() {
 const PREINSTALLED = '/opt/pw-browsers/chromium';
 const SW_LIST = readFileSync(join(here, 'fixtures', 'gw-space-wolves-2000.txt'), 'utf8');
 const ORK_LIST = readFileSync(join(here, 'fixtures', 'gw-orks-1000.txt'), 'utf8');
+// the Space Wolves list with every price as in the Munitorum Field Manual v1.7 (9 Dec 2026), the calculator's points
+const SW17_LIST = readFileSync(join(here, 'fixtures', 'gw-space-wolves-2000-v17.txt'), 'utf8');
 
 // a board point on screen, scrolled into the band a tap can reach (below the sticky header, above a phone's bottom dock)
 const SCREEN_PT = ([bx, by]) => {
@@ -1817,22 +1819,23 @@ try {
     const dctx = await browser.newContext({ ...devices['Pixel 7'] });
     const dp = await dctx.newPage();
     await dp.goto(`${BASE}/calc/`);
-    await dp.fill('textarea[data-side="A"]', SW_LIST);
+    await dp.fill('textarea[data-side="A"]', SW17_LIST);
     await dp.tap('button[data-action="parse"][data-side="A"]');
     await dp.fill('textarea[data-side="B"]', ORK_LIST);
     await dp.tap('button[data-action="parse"][data-side="B"]');
     const txt = async (q) => (await dp.textContent(q)).replace(/\s+/g, ' ').trim();
     check('Armies: each army says which rules data it uses and its date', /Rules data: Codex: Space Marines \(Wahapedia\), 21 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\) — all 12 datasheets\./.test(await txt('#data-A')) && /Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\) — all 6 datasheets\./.test(await txt('#data-B')), `${await txt('#data-A')} | ${await txt('#data-B')}`);
     check('Armies: a real list from the official app costs what the data says, datasheet by datasheet', /✓ Points: all 12 datasheets cost what the rules data says\./.test(await txt('#points-A')), await txt('#points-A'));
-    check('Armies: other points in the list than in the data are named with both numbers', /3 of 6 datasheets cost something else in your list than in the rules data — Warboss 70 \(data 100\), Meganobz 100 \(data 105 or 145\), Flash Gitz 80 \(data 110 or 150\)\./.test(await txt('#points-B')), await txt('#points-B'));
-    check('Armies: the footer names the dataset, the refresh and the newest date', /rules data: 40kdc 1\.4\.5 with codex datasheets and the points and weapon profiles of 1\.5\.1, newest 21 Oct 2026/.test(await txt('#data-footer')) && /stat lines, abilities, weapon profiles, detachment rules and stratagems as printed: Wahapedia export of \d+ \w+ 2026, for 9\d\d datasheets/.test(await txt('#data-printed')), await txt('#data-footer'));
+    check('Armies: other points in the list than in the data are named with both numbers', /4 of 6 datasheets cost something else in your list than in the rules data — Warboss 70 \(data 100\), Meganobz 100 \(data 105 or 145\), Flash Gitz 80 \(data 110 or 150\), Battlewagon 160 \(data 170 or 190\)\./.test(await txt('#points-B')), await txt('#points-B'));
+    check('Armies: the footer names the dataset, the refresh and the newest date', /rules data: 40kdc 1\.4\.5 with codex datasheets and the points and weapon profiles of 1\.5\.1, newest 21 Oct 2026/.test(await txt('#data-footer')) && /stat lines, abilities, weapon profiles, detachment rules and stratagems as printed: Wahapedia export of \d+ \w+ 2026, for 9\d\d datasheets/.test(await txt('#data-printed'))
+      && /points: Games Workshop Munitorum Field Manual v1\.7 of 9 Dec 2026, for 9\d\d datasheets/.test(await txt('#data-points')), await txt('#data-footer'));
     check('Armies: the dataset credit and its link are shown (licence of the data)', /Powered by 40kdc-data/.test(await txt('#data-credit')) && (await dp.getAttribute('#data-credit a', 'href')) === 'https://40kdc.alpacasoft.dev');
     await intoView(dp.locator('#data-B'));
     await dp.screenshot({ path: join(SHOTS, 'calc_57_rules_data.png') });
     await dp.tap('button[data-action="view"][data-value="intel"]');
     await dp.tap('button[data-action="intel-side"][data-value="B"]');
     const stamps = await dp.$$eval('.intel-unit [data-stamp]', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
-    check('Intel: every unit shows the date of its datasheet; the ones with other points are flagged', stamps.length === 5 && stamps.every(t => /^Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\)\./.test(t)) && stamps.filter(t => /pts in your list/.test(t)).length === 3
+    check('Intel: every unit shows the date of its datasheet; the ones with other points are flagged', stamps.length === 5 && stamps.every(t => /^Rules data: Codex: Orks \(Wahapedia\), 16 Oct 2026 \(stat lines, abilities and weapon profiles as printed: Wahapedia export of \d+ \w+ 2026\)\./.test(t)) && stamps.filter(t => /pts in your list/.test(t)).length === 4
       && stamps.some(t => /Warboss: 70 pts in your list, 100 in the data — check this datasheet/.test(t)), JSON.stringify(stamps));
     {
       // a faction without a codex import here: its points and weapon profiles are those of the newer
@@ -1857,8 +1860,45 @@ try {
     await dp.tap('button[data-action="view"][data-value="forecast"]');
     await dp.waitForFunction(() => { const m = window.__calc.mission(); return m.result && !m.busy; }, null, { timeout: 120000 });
     await dp.locator('details[data-details="mission-basis"] summary').tap();
-    check('"What this forecast is built from" names the datasheet dates of both armies', /A: Codex: Space Marines \(Wahapedia\), 21 Oct 2026\. B: Codex: Orks \(Wahapedia\), 16 Oct 2026 \(⚠ 3 datasheets with other points/.test(await txt('#fc-basis li.basis.stamp')), await txt('#fc-basis li.basis.stamp'));
+    check('"What this forecast is built from" names the datasheet dates of both armies', /A: Codex: Space Marines \(Wahapedia\), 21 Oct 2026\. B: Codex: Orks \(Wahapedia\), 16 Oct 2026 \(⚠ 4 datasheets with other points/.test(await txt('#fc-basis li.basis.stamp')), await txt('#fc-basis li.basis.stamp'));
     await dctx.close();
+  }
+
+  // --- the official points (1.203.0): every datasheet, wargear price and enhancement as in Games Workshop's Munitorum
+  // Field Manual v1.7 (9 Dec 2026). A list written before it (the double-Telemon Custodes list at 2000) is flagged unit by
+  // unit and re-priced (2035: over the limit); the same list fixed to the new points checks clean.
+  if (sec(12)) {
+    const mctx = await browser.newContext({ ...devices['Pixel 7'] });
+    const mp = await mctx.newPage();
+    mp.on('pageerror', e => consoleErrors.push(`mfm: ${e}`));
+    mp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`mfm: ${m.text()}`); });
+    await mp.goto(`${BASE}/calc/`); await mp.waitForSelector('textarea[data-side="A"]');
+    const mtxt = async (q) => (await mp.textContent(q)).replace(/\s+/g, ' ').trim();
+    await mp.fill('textarea[data-side="A"]', readFileSync(join(here, 'fixtures', 'custodes-double-telemon-pre-v17.txt'), 'utf8'));
+    await mp.tap('button[data-action="parse"][data-side="A"]');
+    await mp.waitForSelector('#points-A');
+    check('MFM points: the army card says its points are the Munitorum Field Manual v1.7 of 9 Dec 2026',
+      /^Points: Games Workshop Munitorum Field Manual v1\.7, 9 Dec 2026\.$/.test(await mtxt('#points-source-A')), await mtxt('#points-source-A'));
+    const old = await mtxt('#points-A');
+    check('MFM points: a list priced before the update names each re-priced unit with both numbers (Trajann 280, Galatus 230, Telemon 290 + Augury Uplink 40)',
+      /⚠ Points: 5 of \d+ datasheets cost something else in your list than in the rules data — Trajann Valoris 265 \(data 280\), Contemptor-Galatus Dreadnought 220 \(data 230 or 260\), Contemptor-Galatus Dreadnought 220 \(data 230 or 260\), Telemon Heavy Dreadnought 310 \(data 320 or 350\), Telemon Heavy Dreadnought 340 \(data 330 or 360\)\./.test(old), old);
+    check('MFM points: with today\u2019s points the 2000-point list costs 2035, over the limit by 35',
+      /With today’s points the list costs 2035 of 2000 \(listed 2000\) — over the limit by 35\./.test(await mtxt('#points-now-A')), await mtxt('#points-now-A'));
+    await intoView(mp.locator('#data-A'));
+    await mp.evaluate(() => window.scrollBy(0, -120));
+    await mp.screenshot({ path: join(SHOTS, 'calc_99c_mfm_points_old_list.png') });
+    await mp.fill('textarea[data-side="A"]', readFileSync(join(here, 'fixtures', 'custodes-double-telemon-v17.txt'), 'utf8'));
+    await mp.tap('button[data-action="parse"][data-side="A"]');
+    await mp.waitForFunction(() => /✓ Points/.test(document.querySelector('#points-A')?.textContent ?? ''), null, { timeout: 10000 }).catch(() => {});
+    check('MFM points: the list fixed to the new points (2 Allarus at 2, 3 Prosecutors, 2 Witchseekers) costs exactly what the data says',
+      /✓ Points: all \d+ datasheets cost what the rules data says\./.test(await mtxt('#points-A')), await mtxt('#points-A'));
+    const now = await mp.evaluate(async () => { const A = await import('/calc/adapter.mjs'); const r = A.listPointsNow(window.__calc.state.armies.A); return { now: r.now, over: r.over, mfm: A.MFM_RESULT.version, date: A.MFM_RESULT.date, units: A.MFM_RESULT.units }; });
+    check('MFM points: applied in the browser (v1.7, 9 Dec 2026, 900+ datasheets); the fixed list is 2000 of 2000',
+      now.mfm === 'v1.7' && now.date === '2026-12-09' && now.units > 900 && now.now === 2000 && now.over === false, JSON.stringify(now));
+    await intoView(mp.locator('#data-A'));
+    await mp.evaluate(() => window.scrollBy(0, -120));
+    await mp.screenshot({ path: join(SHOTS, 'calc_99d_mfm_points_v17_list.png') });
+    await mctx.close();
   }
 
   // --- no view is wider than the screen (a page that pans sideways is hard to use one-handed):
@@ -3317,11 +3357,12 @@ Aggressor Squad (95 points)
     qp.on('pageerror', e => consoleErrors.push(`points: ${e}`));
     qp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`points: ${m.text()}`); });
     await qp.goto(`${BASE}/calc/`); await qp.waitForSelector('textarea[data-side="A"]');
-    await qp.fill('textarea[data-side="A"]', readFileSync(join(here, 'fixtures', 'nr-custodes-1995.txt'), 'utf8'));
+    // the list priced as in the Munitorum Field Manual v1.7 (9 Dec 2026)
+    await qp.fill('textarea[data-side="A"]', readFileSync(join(here, 'fixtures', 'nr-custodes-v17.txt'), 'utf8'));
     await qp.tap('button[data-action="parse"][data-side="A"]');
     await qp.waitForSelector('#points-A');
     const t = (await qp.textContent('#points-A')).replace(/\s+/g, ' ').trim();
-    check('a list that prices enhancements apart: every datasheet costs what the data says (Telemon 280 + 30 = 310)', /✓ Points: all 9 datasheets cost what the rules data says/.test(t), t);
+    check('a list that prices enhancements apart: every datasheet costs what the data says (Telemon 290 + 40 = 330)', /✓ Points: all 9 datasheets cost what the rules data says/.test(t), t);
     await intoView(qp.locator('#points-A'));
     await qp.evaluate(() => window.scrollBy(0, -260));
     await qp.screenshot({ path: join(SHOTS, 'calc_96_points_enhancement.png') });
@@ -3807,13 +3848,13 @@ Aggressor Squad (95 points)
     await vp.goto(`${BASE}/calc/`); await vp.waitForSelector('textarea[data-side="A"]');
     // the library: an old Ork list (10th edition prices) against today's points
     await vp.fill('textarea[data-side="B"]', ORK_LIST); await vp.tap('button[data-action="parse"][data-side="B"]');
-    check('army card: what the list costs with today’s points', /With today’s points the list costs 730 of 1000 \(listed 665\)/.test((await vp.textContent('#points-now-B')).replace(/\s+/g, ' ')));
+    check('army card: what the list costs with today’s points', /With today’s points the list costs 740 of 1000 \(listed 665\)/.test((await vp.textContent('#points-now-B')).replace(/\s+/g, ' ')));
     await vp.tap('button[data-action="open-library"][data-side="B"]');
     await vp.fill('input[data-input="lib-name"]', 'Old Orks'); await vp.tap('button[data-action="lib-save"]');
     const lp = vp.locator('.sheet .pick', { hasText: 'Old Orks' }).locator('[data-lib-points]');
     await lp.locator('summary').tap();
     const lt = (await lp.textContent()).replace(/\s+/g, ' ');
-    check('📚 library: each saved list says which units cost something else now, and its total today', /3 units cost something else now: 665 → 730 of 1000/.test(lt) && /Warboss: 70 → 100/.test(lt), lt);
+    check('📚 library: each saved list says which units cost something else now, and its total today', /4 units cost something else now: 665 → 740 of 1000/.test(lt) && /Warboss: 70 → 100/.test(lt), lt);
     await vp.screenshot({ path: join(SHOTS, 'calc_109_library_points.png') });
     await vp.tap('.sheet button[data-action="close-sheet"]');
     await vp.fill('textarea[data-side="A"]', SW_LIST); await vp.tap('button[data-action="parse"][data-side="A"]');
