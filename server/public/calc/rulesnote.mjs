@@ -29,6 +29,12 @@ export const LAYOUTS_SOURCE = { version: 'Event Companion v1.4', date: 'December
 export const DATASET_NEWEST = { version: '1.5.1', date: '2026-11-13' };
 /** The next rules change that has a date. */
 export const NEXT_UPDATE = { weekOf: '2026-12-07', what: 'the quarterly balance update', source: 'Warhammer Community, 29 Oct 2026' };
+/**
+ * What of that update is in the app: its points (Games Workshop's Munitorum Field Manual v1.7, published 9 Dec 2026,
+ * read from 40k-rules.warhammer-community.com into calc/mfm-points-data.mjs). Its rules changes (errata, FAQs, datasheet
+ * changes) have not been checked against the app.
+ */
+export const UPDATE_POINTS_IN = { weekOf: '2026-12-07', published: '2026-12-09', label: 'Games Workshop Munitorum Field Manual v1.7' };
 
 /**
  * The November 2026 update. It is for one event and for the events that adopt it, so its weapon changes are
@@ -62,14 +68,15 @@ export const longDate = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s ??
 
 /**
  * Where the rules stand today.
- * -> { checked, sources, next: { weekOf, what, source, due } , changes: { total, missing } }
+ * -> { checked, sources, next: { weekOf, what, source, due, pointsIn } , changes: { total, missing } }
  * due: the week of the next update has begun (or passed): the rules in the app may be behind it.
+ * pointsIn: that update's points are in the app ({ published, label }), its rules changes are not checked (null: neither).
  */
 export function rulesStatus(today = new Date()) {
   const all = Object.values(UPDATE.units).flat();
   return {
     checked: RULES_CHECKED, sources: RULES_SOURCES, newest: DATASET_NEWEST,
-    next: { ...NEXT_UPDATE, due: iso(today) >= NEXT_UPDATE.weekOf },
+    next: { ...NEXT_UPDATE, due: iso(today) >= NEXT_UPDATE.weekOf, pointsIn: UPDATE_POINTS_IN.weekOf === NEXT_UPDATE.weekOf ? UPDATE_POINTS_IN : null },
     changes: { total: all.length, missing: all.filter(c => !c.inData).length },
   };
 }

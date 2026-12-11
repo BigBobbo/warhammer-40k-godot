@@ -1165,7 +1165,8 @@ function rulesLineHtml(today = new Date()) {
   const next = `${s.next.what}, the week beginning ${longDate(s.next.weekOf)} (${s.next.source})`;
   return `<div class="hint" id="rules-line" data-due="${s.next.due ? 1 : 0}"><b>Rules in force.</b> Checked on ${fmtDataDate(s.checked)} against ${esc(src)}. The rules data is the newest release (40kdc ${esc(s.newest.version)}, ${fmtDataDate(s.newest.date)}).
     ${esc(UPDATE.label)} (${esc(UPDATE.used)}): ${s.changes.missing} of its ${s.changes.total} weapon changes are not in the numbers; the datasheets they change say which.
-    ${s.next.due ? `<div class="warnbox" id="rules-due">⚠ A rules change was due: ${esc(next)}. The rules in this app were checked before it: look for an app update before you rely on points and weapon profiles.</div>`
+    ${s.next.due && s.next.pointsIn ? `<div class="warnbox" id="rules-due" data-points-in="1">⚠ ${esc(s.next.what[0].toUpperCase() + s.next.what.slice(1))} came out on ${longDate(s.next.pointsIn.published)}: its points are in the app (${esc(s.next.pointsIn.label)}). Its rules changes (errata, FAQs, datasheet changes) were not checked against the app: check those against the update.</div>`
+      : s.next.due ? `<div class="warnbox" id="rules-due">⚠ A rules change was due: ${esc(next)}. The rules in this app were checked before it: look for an app update before you rely on points and weapon profiles.</div>`
       : `<br><span id="rules-next">Next rules change: ${esc(next)}.</span>`}</div>`;
 }
 /** "Nov 2026 update (UKTC events use it): Combi-weapon: S5 and AP-1 — not in the numbers here." for the datasheets of a unit */

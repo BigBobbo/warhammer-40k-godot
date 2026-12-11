@@ -2888,7 +2888,10 @@ Aggressor Squad (95 points)
     const line = await ztxt('#rules-line');
     check('Armies: the rules-in-force line says what the rules were checked against, the data release and the next change',
       /Rules in force\. Checked on 20 Nov 2026 against the core rules and rules appendix, Event Companion v1\.3, the GW Grand Tournament pack 2026 and UKTC policies/.test(line) && /newest release \(40kdc 1\.5\.1, 13 Nov 2026\)/.test(line)
-      && /World Championships rules updates, November 2026 \(UKTC events use it\): 5 of its 8 weapon changes are not in the numbers/.test(line) && /Next rules change: the quarterly balance update, the week beginning 7 December 2026 \(Warhammer Community, 29 Oct 2026\)/.test(line) && (await zp.locator('#rules-due').count()) === 0, line);
+      && /World Championships rules updates, November 2026 \(UKTC events use it\): 5 of its 8 weapon changes are not in the numbers/.test(line) && (new Date() < new Date(2026, 11, 7)
+        ? /Next rules change: the quarterly balance update, the week beginning 7 December 2026 \(Warhammer Community, 29 Oct 2026\)/.test(line) && (await zp.locator('#rules-due').count()) === 0
+        // from the week of the update: its points are in the app (MFM v1.7), its rules changes are not checked
+        : /⚠ The quarterly balance update came out on 9 December 2026: its points are in the app \(Games Workshop Munitorum Field Manual v1\.7\)\. Its rules changes \(errata, FAQs, datasheet changes\) were not checked against the app/.test(line) && (await zp.locator('#rules-due[data-points-in="1"]').count()) === 1), line);
     await intoView(zp.locator('#rules-line'));
     await zp.screenshot({ path: join(SHOTS, 'calc_84_rules_in_force.png') });
     // the installed app may turn with the device
