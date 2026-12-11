@@ -1020,13 +1020,13 @@ export function gameBarHtml(opts = {}) {
 const SC_PRIMARY_STEPS = [1, 2, 3, 4, 5];
 const scoreName = (X) => ctx.state.armies?.[X]?.faction ?? `Player ${X}`;
 function primaryOf(X) {
-  // (1.221.0) the primary mission follows both Force Dispositions (set on Plan, or here; the list's by default)
+  // (1.222.0) the primary mission follows both Force Dispositions (set on Plan, or here; the list's by default)
   let bc = null;
   try { bc = boardContext(); } catch { /* no board yet */ }
   const disp = bc ? bc[`disp${X}`] : null, oppDisp = bc ? bc[`disp${other(X)}`] : null;
   return { name: bc?.missions?.[X] ?? null, disp, oppDisp };
 }
-/** (1.221.0) X's primary card as a checklist for the turn in progress: tick what X did, the VP go to X's primary. */
+/** (1.222.0) X's primary card as a checklist for the turn in progress: tick what X did, the VP go to X's primary. */
 function scorePrimary(X) {
   const m = ms(), g = m.game, esc = ctx.esc, p = primaryOf(X), cur = turnOf(), mine = cur === X;
   const dispSel = `<select class="sel sc-disp" data-input="board-disp" data-side="${X}" id="sc-disp-${X}" aria-label="Force Disposition of ${X}" ${inProgress() ? 'disabled title="Set before the game: a game is under way (Plan can change it)"' : ''}>${DISPOSITIONS.map(d => `<option value="${d.id}" ${d.id === p.disp ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`;
@@ -1891,7 +1891,7 @@ export function missionAction(action, el) {
       console.log(`[mission] undo: ${u.label}`);
       break;
     }
-    // (1.221.0) Score: a line of X's primary card ticked (or a "per ..." line counted) for the turn in progress
+    // (1.222.0) Score: a line of X's primary card ticked (or a "per ..." line counted) for the turn in progress
     case 'mission-sc-prim': {
       const name = primaryOf(X).name, cur = turnOf();
       const all = awardsNow(name, g.round, cur === X, RULES.rounds), a = all.find(x => x.i === Number(el.dataset.i));

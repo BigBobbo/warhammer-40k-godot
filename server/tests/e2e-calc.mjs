@@ -6679,7 +6679,7 @@ Aggressor Squad (95 points)
     await sp.click('#tool-score'); await sp.waitForSelector('#score-view');
     const num = async (sel) => Number((await sp.locator(sel).textContent()).replace(/\D+/g, ''));
     check('…both players side by side, each with VP and CP', await sp.locator('[data-score-side="A"]').count() === 1 && await sp.locator('[data-score-side="B"]').count() === 1 && await num('#sc-total-A') === 10 && await num('#sc-cp-A') === 1, `${await num('#sc-total-A')} ${await num('#sc-cp-A')}`);
-    // (1.221.0) the primary from both Force Dispositions, as a checklist of the card's lines for this turn
+    // (1.222.0) the primary from both Force Dispositions, as a checklist of the card's lines for this turn
     await sp.selectOption('#sc-disp-A', 'take-and-hold'); await sp.selectOption('#sc-disp-B', 'priority-assets');
     check('…Take and Hold vs Priority Assets: A\'s primary is Inescapable Dominion', (await sp.textContent('#sc-primary-A')).trim() === 'Inescapable Dominion', await sp.textContent('#sc-primary-A'));
     check('…round 1, A\'s turn: the one line that scores then (4 VP for 3+ objectives); nothing for B', /4 VP if you control 3 or more objectives/.test(await sp.locator('#sc-prim-list-A').innerText()) && await sp.locator('#sc-prim-list-A [data-action="mission-sc-prim"]').count() === 1 && await sp.locator('#sc-prim-none-B').count() === 1);
@@ -6724,7 +6724,7 @@ Aggressor Squad (95 points)
     await sp.click('[data-sc-prim="A:1"]'); await sp.click('[data-sc-prim="A:2"]');
     check('…round 2, A\'s Command phase lines: 5 VP for 2+ objectives and 4 VP for more than the opponent: A 27 VP', /27/.test(await sp.textContent('#sc-total-A')) && /Command phase/.test(await sp.locator('#sc-prim-list-A').innerText()), await sp.textContent('#sc-total-A'));
     await sp.locator('#sc-primary-A').scrollIntoViewIfNeeded();
-    await sp.screenshot({ path: join(SHOTS, 'calc_221_score_primary.png'), fullPage: false });
+    await sp.screenshot({ path: join(SHOTS, 'calc_222_score_primary.png'), fullPage: false });
     await sp.click('#sc-undo');
     check('…Undo takes the last line back (A 23 VP)', /23/.test(await sp.textContent('#sc-total-A')));
     await sp.click('[data-sc-prim="A:2"]');
