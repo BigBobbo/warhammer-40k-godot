@@ -114,6 +114,13 @@ try {
   await shot('calc_practice_2_other_layouts.png');
   await page.tap(`#board-lib-all button[data-action="board-lib-goto"][data-layout="${layoutB}"]`);
   check('"Practise there" opens that layout with its saved deployment offered', (await board()).layout === layoutB && (await page.locator('#board-lib .lib-row').count()) === 1);
+  // 🗺 Coverage (1.208.0): "Plan it" on a layout with no plan yet opens that layout (and its mission) to plan it
+  check('the coverage list stays open after opening a layout from it', await page.$eval('#board-lib-all', d => d.open));
+  const gapId = await page.$eval('#board-lib-all .cov-row.gap[data-planned="0"]', el => el.dataset.layout);
+  await page.tap(`#board-lib-all button[data-action="board-lib-goto"][data-layout="${gapId}"]`);
+  const covNow = await page.evaluate(() => { const d = document.getElementById('board-lib-all'); return { planned: d?.dataset.planned, total: d?.dataset.total, here: d?.querySelector('.cov-row.here')?.dataset.layout }; });
+  check('🗺 Coverage in practice: "2 of 15" planned; 🎯 Plan it opens a layout with no plan yet, marked on screen', (await board()).layout === gapId && covNow.here === gapId && covNow.planned === '2' && covNow.total === '15' && (await page.locator('#board-lib .lib-row').count()) === 0, JSON.stringify({ gapId, covNow, l: (await board()).layout }));
+  await page.tap(`#board-lib-all button[data-action="board-lib-goto"][data-layout="${layoutB}"]`);
 
   // --- 3. every step opens without an error in practice; it is not a saved game
   for (const t of tabs) { await page.tap(`#tab-${t}`); await page.waitForTimeout(150); }

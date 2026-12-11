@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.208.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: 🗺 Coverage — see which layouts and missions your plan set has a plan for",
+      "changes": [
+        "📚 My saved plans › 🗺 Coverage: every layout you can get with your Force Disposition, grouped by the opponent's, with the mission you play",
+        "Each layout is ✅ with its plans in the active set, or ⬜ no plan yet; \"4 of 15 layouts planned\" with a progress bar",
+        "With no opponent (practice), 🎯 Plan it / Open on any layout opens it straight away",
+        "Plans saved with another of your dispositions are listed below"
+      ]
+    },
+    {
       "version": "1.207.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: 🗃 Plan sets — keep a whole game plan (every layout) as one, use it against any army, export and import it",

@@ -244,6 +244,25 @@ export function importSet(lib, sets, data, { now = new Date() } = {}) {
   return { lib: [...entries, ...(lib ?? [])], sets: made.sets, set: made.set, n: entries.length, skipped: data.entries.length - good.length };
 }
 
+/**
+ * What a plan set covers (1.208.0), for an army playing Force Disposition `disp`: every layout of the pairings with
+ * it (one group per opponent's disposition, in `opps` order; layouts A, B, C), with the set's plans on each.
+ * Plans on layouts of pairings without `disp` (saved with another disposition) are listed apart.
+ * layouts: the LAYOUTS list ({ id, matchup, variant, deployment }).
+ * -> { disp, groups: [{ opp, layouts: [{ id, variant, deployment, plans: [names] }] }], planned, total, other: [{ layout, plans }] }
+ */
+export function setCoverage(lib, layouts, { faction = null, set = null, disp, opps = [] } = {}) {
+  const shown = new Set();
+  const groups = opps.map((opp) => {
+    const ls = (layouts ?? []).filter((l) => { const [a, b] = layoutDisps(l); return (a === disp && b === opp) || (a === opp && b === disp); })
+      .sort((x, y) => Number(x.variant) - Number(y.variant));
+    return { opp, layouts: ls.map((l) => { shown.add(l.id); return { id: l.id, variant: l.variant, deployment: l.deployment, plans: entriesFor(lib, l.id, faction, set).map(e => e.name) }; }) };
+  }).filter(g => g.layouts.length);
+  const all = groups.flatMap(g => g.layouts);
+  const other = libLayouts(lib, faction, set).filter(g => !shown.has(g.layout)).map(g => ({ layout: g.layout, disp: g.entries[0]?.disp ?? null, plans: g.entries.map(e => e.name) }));
+  return { disp, groups, planned: all.filter(x => x.plans.length).length, total: all.length, other };
+}
+
 // ---- dropping the rest of a plan
 
 /** The path that owns step `at` of path i: a turn shared with an ancestor belongs to that ancestor. */

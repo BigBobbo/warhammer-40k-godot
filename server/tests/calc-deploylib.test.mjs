@@ -285,3 +285,28 @@ test('plan sets: a file that is not a plan set, or has no usable plans, is refus
   const big = { format: SET_FORMAT, name: 'big', entries: [1, 2].map(i => ({ name: `b${i}`, layout: 'L1', steps: [{ tokens: { u0: { x: 1, y: 1 } } }] })) };
   assert.match(importSet(full, [], big).error, /the most is/);
 });
+
+// ---- coverage (1.208.0)
+import { setCoverage } from '../public/calc/deploylib.mjs';
+import { LAYOUTS, DISPOSITIONS } from '../public/calc/terrain-11e.mjs';
+
+test('coverage: every layout of my disposition, by opponent, the set\'s plans on each; other dispositions apart', () => {
+  const opps = DISPOSITIONS.map(d => d.id);
+  const mine = 'take-and-hold';
+  const pair = (opp, v) => LAYOUTS.find(l => { const [a, b] = layoutDisps(l); return ((a === mine && b === opp) || (a === opp && b === mine)) && Number(l.variant) === v; });
+  const L1 = pair('take-and-hold', 1), L2 = pair('disruption', 3), Lx = LAYOUTS.find(l => !layoutDisps(l).includes(mine));
+  const { sets, set } = newSet([], { name: 'GT', faction: 'Custodes' });
+  let lib = [];
+  for (const [l, n] of [[L1, 'Castle'], [L1, 'Rush'], [L2, 'Spread'], [Lx, 'Elsewhere']]) lib = putEntry(lib, { ...captureEntry({ name: n, layout: l.id, faction: 'Custodes', units, steps }), set: set.id });
+  lib = putEntry(lib, captureEntry({ name: 'Not in set', layout: pair('reconnaissance', 2).id, faction: 'Custodes', units, steps }));
+  const cov = setCoverage(lib, LAYOUTS, { faction: 'Custodes', set: set.id, disp: mine, opps });
+  assert.equal(cov.groups.length, 5, 'one group per opponent disposition');
+  assert.equal(cov.total, 15, '5 pairings x layouts A, B, C');
+  assert.equal(cov.planned, 2);
+  assert.ok(cov.groups.every(g => g.layouts.map(x => x.variant).join() === '1,2,3'), 'layouts A, B, C in order');
+  assert.deepEqual(cov.groups.find(g => g.opp === 'take-and-hold').layouts.find(x => x.id === L1.id).plans.sort(), ['Castle', 'Rush']);
+  assert.deepEqual(cov.groups.find(g => g.opp === 'disruption').layouts.find(x => x.id === L2.id).plans, ['Spread']);
+  assert.ok(cov.groups.find(g => g.opp === 'reconnaissance').layouts.every(x => !x.plans.length), 'a plan in another set does not count');
+  assert.deepEqual(cov.other.map(o => [o.layout, o.plans]), [[Lx.id, ['Elsewhere']]]);
+  assert.equal(setsFor(sets, lib, 'Custodes')[1].n, 4);
+});
