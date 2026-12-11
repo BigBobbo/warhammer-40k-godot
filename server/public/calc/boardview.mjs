@@ -370,30 +370,38 @@ function layoutLabel(l, myDisp = null) {
  * (Was "Saved on other layouts": the same id and rows, so the practice flow keeps working.)
  */
 function libAllHtml(l, army) {
-  const b = boardState(), esc = ctx.esc, me = mySide(), disp = dispOf(me);
-  const cov = setCoverage(b.lib, LAYOUTS, { faction: army.faction, set: activeSet(army.faction), disp, opps: [disp, ...DISPOSITIONS.map(d => d.id).filter(d => d !== disp)] });
+  const b = boardState(), esc = ctx.esc, me = mySide(), disp = dispOf(me), set = activeSet(army.faction);
+  const cov = setCoverage(b.lib, LAYOUTS, { faction: army.faction, set, disp, opps: [disp, ...DISPOSITIONS.map(d => d.id).filter(d => d !== disp)] });
   if (!cov.total && !cov.other.length) return '';
-  const can = !!practiceOpp() && !setupLocked();
-  const goto = (id, d, planned) => (can && id !== l.id ? `<button class="chip" data-action="board-lib-goto" data-layout="${esc(id)}" data-disp="${esc(d ?? '')}" title="Open this layout and mission to ${planned ? 'practise or change its plan' : 'plan it'}">🎯 ${planned ? 'Open' : 'Plan it'}</button>` : '');
-  const row = (x) => {
-    const here = x.id === l.id, done = x.plans.length > 0;
-    return `<div class="lib-other cov-row ${done ? 'done' : 'gap'}${here ? ' here' : ''}" data-layout="${esc(x.id)}" data-planned="${done ? 1 : 0}">
-      <div class="grow small"><span aria-hidden="true">${done ? '✅' : '⬜'}</span> <b>Layout ${esc(layoutLetter(x.variant))}</b> · ${esc(DEPLOYMENTS[x.deployment]?.name ?? '')}${here ? ' <span class="tag">on screen</span>' : ''}
-        <div class="tiny ${done ? '' : 'muted'}">${done ? x.plans.map(esc).join(' · ') : 'no plan yet'}</div></div>${goto(x.id, disp, done)}</div>`;
+  const practice = !!practiceOpp(), locked = setupLocked();
+  // what a tap can open: in a practice every layout; in a game the layouts of this pairing (A, B, C)
+  const canOpen = (id) => !locked && (practice || LAYOUTS.find(x => x.id === id)?.matchup === l.matchup);
+  const newest = (id) => entriesFor(b.lib, id, army.faction, set);
+  const row = (x, d, label, sub = '') => {
+    const here = x.id === l.id, done = x.plans.length > 0, open = canOpen(x.id), es = newest(x.id);
+    const head = `<span aria-hidden="true">${done ? '✅' : '⬜'}</span> <b>Layout ${esc(layoutLetter(x.variant))}</b> · ${esc(label)}${sub}${here ? ' <span class="tag">on screen</span>' : ''}`;
+    // the whole row opens the layout with its newest plan; with several plans, each name opens that one
+    const main = open ? `<button class="cov-open" data-action="board-lib-open" data-layout="${esc(x.id)}" data-disp="${esc(d ?? '')}" data-id="${esc(es[0]?.id ?? '')}" title="${done ? `Go to Layout ${esc(layoutLetter(x.variant))} with “${esc(es[0]?.name ?? '')}” on the board` : `Go to Layout ${esc(layoutLetter(x.variant))} to plan it`}">${head}<span class="cov-go" aria-hidden="true">›</span></button>`
+      : `<div class="small">${head}</div>`;
+    const plans = done ? (open && es.length > 1 ? `<div class="cov-plans">${es.map(e => `<button class="chip" data-action="board-lib-open" data-layout="${esc(x.id)}" data-disp="${esc(e.disp ?? d ?? '')}" data-id="${esc(e.id)}" title="Go there with this plan on the board">${esc(e.name)}</button>`).join('')}</div>`
+      : `<div class="tiny cov-names">${x.plans.map(esc).join(' · ')}</div>`) : `<div class="tiny muted cov-names">no plan yet</div>`;
+    return `<div class="lib-other cov-row ${done ? 'done' : 'gap'}${here ? ' here' : ''}${open ? ' open' : ''}" data-layout="${esc(x.id)}" data-planned="${done ? 1 : 0}"><div class="grow">${main}${plans}</div></div>`;
   };
-  const groups = cov.groups.map(g => `<div class="cov-group" data-opp="${esc(g.opp)}"><div class="cov-h tiny"><b>v ${esc(dispositionName(g.opp))}</b>${missionsFor(disp, g.opp).A ? ` · you play ${esc(missionsFor(disp, g.opp).A)}` : ''} <span class="muted">· ${g.layouts.filter(x => x.plans.length).length}/${g.layouts.length}</span></div>${g.layouts.map(row).join('')}</div>`).join('');
+  const groups = cov.groups.map(g => `<div class="cov-group" data-opp="${esc(g.opp)}"><div class="cov-h tiny"><b>v ${esc(dispositionName(g.opp))}</b>${missionsFor(disp, g.opp).A ? ` · you play ${esc(missionsFor(disp, g.opp).A)}` : ''} <span class="muted">· ${g.layouts.filter(x => x.plans.length).length}/${g.layouts.length}</span></div>${g.layouts.map(x => row(x, disp, DEPLOYMENTS[x.deployment]?.name ?? '')).join('')}</div>`).join('');
   const other = cov.other.length ? `<div class="cov-group" id="board-cov-other"><div class="cov-h tiny"><b>Planned with another of your dispositions</b></div>${cov.other.map((o) => {
     const lay = LAYOUTS.find(x => x.id === o.layout);
     if (!lay) return '';
     const lb = layoutLabel(lay, o.disp ?? disp);
-    return `<div class="lib-other cov-row done" data-layout="${esc(o.layout)}" data-planned="1"><div class="grow small">✅ <b>Layout ${esc(lb.letter)}</b> · ${esc(lb.dep)} <span class="tiny muted">· ${esc(lb.vs)}${lb.mission ? ` · you play ${esc(lb.mission)}` : ''}</span>
-      <div class="tiny">${o.plans.map(esc).join(' · ')}</div></div>${goto(o.layout, o.disp, true)}</div>`;
+    return row({ id: o.layout, variant: lay.variant, plans: o.plans }, o.disp, lb.dep, ` <span class="tiny muted">· ${esc(lb.vs)}${lb.mission ? ` · you play ${esc(lb.mission)}` : ''}</span>`);
   }).join('')}</div>` : '';
   const pct = cov.total ? Math.round(cov.planned / cov.total * 100) : 0;
+  const how = locked ? 'The set-up is locked while a game is on the tracker.'
+    : practice ? 'Tap a layout to go to it with its plan on the board (or to plan it).'
+    : 'Tap Layout A, B or C of this pairing to go to it with its plan. The others need another opponent: with no opponent (Armies › 🎯 Practise) every layout opens.';
   // (stays open through a re-draw and the next visit, like the other folds: going through the gaps one by one)
   return `<details class="more" id="board-lib-all" data-details="board-fold" data-key="cover" ${boardFolds().cover ? 'open' : ''} data-planned="${cov.planned}" data-total="${cov.total}" style="margin-top:8px"><summary class="small">🗺 Coverage: <b>${cov.planned} of ${cov.total}</b> layouts planned for ${esc(dispositionName(disp))}${cov.other.length ? ` · +${cov.other.length} with another disposition` : ''}</summary>
     <div class="cov-bar" aria-hidden="true"><span style="width:${pct}%"></span></div>
-    ${can ? '' : `<div class="tiny muted" style="margin-top:4px">${practiceOpp() ? 'The set-up is locked while a game is on the tracker.' : 'With no opponent (Armies › 🎯 Practise) a tap on a layout opens it to plan it.'}</div>`}
+    <div class="tiny muted" style="margin-top:4px">${how}</div>
     ${groups}${other}</details>`;
 }
 // ---- plan sets (1.207.0): one game plan for an army across every layout (deploylib.mjs). One set per army is active:
@@ -707,6 +715,53 @@ function refreshNotes() {
   if (nh) nh.innerHTML = notesCardHtml();
   refreshUndo();
 }
+/**
+ * Open a layout. In a practice: that layout and mission - my disposition as asked (as the plan was saved), the
+ * opponent's the other one of that pairing. In a game: only a layout of this pairing (A, B or C: the opponent's
+ * disposition is their list's). -> true when that layout is on screen.
+ */
+function openLayout(layoutId, wantDisp = null) {
+  const b = boardState(), lay = LAYOUTS.find(x => x.id === layoutId), now = currentLayout();
+  if (!lay || setupLocked()) return false;
+  if (now?.id === lay.id) return true;
+  const opp = practiceOpp();
+  if (opp) {
+    const me = otherSide(opp), [d1, d2] = layoutDisps(lay);
+    const want = [d1, d2].includes(wantDisp) ? wantDisp : [d1, d2].includes(dispOf(me)) ? dispOf(me) : d1;
+    const theirs = want === d1 ? d2 : d1;
+    if (dispOf(me) !== want) b.settings[`disp${me}`] = want;
+    b.settings[`disp${opp}`] = theirs;
+    b.settings.variant = lay.variant;
+    console.log(`[board] practice: opened layout ${lay.id} (${me} ${want} v ${theirs}, Layout ${layoutLetter(lay.variant)})`);
+  } else {
+    if (lay.matchup !== now?.matchup) return false;
+    b.settings.variant = lay.variant;
+    console.log(`[board] opened layout ${lay.id} (Layout ${layoutLetter(lay.variant)} of this pairing)`);
+  }
+  return currentLayout()?.id === lay.id;
+}
+/** 🗺 Coverage: go to a layout and show a saved plan of it - the one already loaded there, else loaded now (with its turns). */
+function libOpen(layoutId, disp, id) {
+  const b = boardState(), e = id ? (b.lib ?? []).find(x => x.id === id) : null;
+  if (!openLayout(layoutId, e?.disp ?? disp)) return false;
+  b.sel = b.sel2 = null;
+  b.libNote = null;
+  if (e) {
+    const root = planRoot(), i = root?.variants.findIndex(v => v.lib === e.id) ?? -1;
+    if (i >= 0) {
+      root.v = i;
+      root.variants[i].cur = 0;
+      b.libNote = { layout: layoutId, text: `“${e.name}” is on the board (loaded here before: your changes to it are kept).` };
+      console.log(`[board] coverage: opened ${layoutId}, plan "${e.name}" already loaded there (plan ${i})`);
+    } else {
+      libLoad(e.id, true);
+      console.log(`[board] coverage: opened ${layoutId} and loaded "${e.name}"`);
+    }
+  } else console.log(`[board] coverage: opened ${layoutId} (no plan in this set yet)`);
+  b.scrollBoard = true;   // (afterRender: the board comes into view)
+  persistBoard();
+  return true;
+}
 /** Save the path on screen in the library (the Deploy step, or with the turns after it). */
 function libSave(withTurns, live = false) {
   const b = boardState(), l = currentLayout(), p = plan(), me = mySide(), army = ctx.state.armies[me];
@@ -726,6 +781,7 @@ function libSave(withTurns, live = false) {
   const inf = entryInfo(e);
   if (!inf.units) return false;
   b.lib = putEntry(b.lib, e);
+  if (!live) p.lib = e.id;   // this plan IS that saved plan: 🗺 Coverage shows it, not a second copy
   b.libNote = { layout: l.id, text: `Saved “${e.name}”: ${inf.units} unit${inf.units === 1 ? '' : 's'}${inf.turns ? ` and ${inf.turns} planned turn${inf.turns === 1 ? '' : 's'}` : ''}${same ? ' (replaced the old one)' : ''}.` };
   console.log(`[board] library: saved "${e.name}" in set ${setName(army.faction, set)} for ${l.id} (zone ${e.zone}, ${inf.units} units, ${inf.turns} turns${same ? ', replaced' : ''}${live ? `, from the live table at ${curSteps()[curIndex()]?.name}` : ''}${practiceOpp() ? ', practice' : ''}); ${b.lib.length} saved in all`);
   persistBoard();
@@ -5822,22 +5878,16 @@ export function boardAction(action, el) {
       libSave(el.dataset.turns === '1', el.dataset.live === '1');
       return 'render';
     case 'board-lib-goto': {
-      // practice: open the layout (and mission) a saved deployment is for - my disposition as it was saved, the
-      // opponent's the other one of that pairing
-      const lay = LAYOUTS.find(x => x.id === el.dataset.layout), opp = practiceOpp();
-      if (!lay || !opp || setupLocked()) return null;
-      const me = otherSide(opp), [d1, d2] = layoutDisps(lay);
-      const want = [d1, d2].includes(el.dataset.disp) ? el.dataset.disp : [d1, d2].includes(dispOf(me)) ? dispOf(me) : d1;
-      const theirs = want === d1 ? d2 : d1;
-      if (dispOf(me) !== want) b.settings[`disp${me}`] = want;
-      b.settings[`disp${opp}`] = theirs;
-      b.settings.variant = lay.variant;
+      // practice: open the layout (and mission) a saved deployment is for
+      if (!practiceOpp() || !openLayout(el.dataset.layout, el.dataset.disp)) return null;
       b.sel = b.sel2 = null;
       b.libNote = null;
-      console.log(`[board] practice: opened layout ${lay.id} (${me} ${want} v ${theirs}, Layout ${layoutLetter(lay.variant)})`);
       persistBoard();
       return 'render';
     }
+    case 'board-lib-open':
+      // 🗺 Coverage (1.212.0): a tap on a layout (or one of its plans) goes there and puts that plan on the board
+      return libOpen(el.dataset.layout, el.dataset.disp, el.dataset.id || null) ? 'render' : null;
     case 'board-note-tag': {
       const pos = b.sel && stepTokens()[b.sel], tag = el.dataset.tag;
       if (!pos || livePlan() || !NOTE_TAGS.some(x => x[0] === tag)) return null;
@@ -6721,6 +6771,8 @@ export function boardChange(el) {
 let coachPhaseShown = null;
 export function afterRender() {
   wireBoard();
+  const sb = boardState();
+  if (sb.scrollBoard) { sb.scrollBoard = false; document.getElementById('board-host')?.scrollIntoView({ block: 'start' }); }
   revealSelected();
   // the coach's card: when the phase moves on, its column goes back to the top (the phase that is on comes first there)
   const card = document.getElementById('board-coach'), ph = card ? `${card.dataset.phase ?? ''}|${card.dataset.live ?? ''}` : null;

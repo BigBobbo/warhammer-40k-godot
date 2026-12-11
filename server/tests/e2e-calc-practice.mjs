@@ -112,15 +112,20 @@ try {
   await page.locator('#board-lib-all summary').tap();
   await page.locator('#board-lib-all').scrollIntoViewIfNeeded();
   await shot('calc_practice_2_other_layouts.png');
-  await page.tap(`#board-lib-all button[data-action="board-lib-goto"][data-layout="${layoutB}"]`);
-  check('"Practise there" opens that layout with its saved deployment offered', (await board()).layout === layoutB && (await page.locator('#board-lib .lib-row').count()) === 1);
+  await page.tap(`#board-lib-all button.cov-open[data-layout="${layoutB}"]`);
+  const atB = await board();
+  check('🗺 Coverage (1.212.0): a tap on a planned layout goes there with its plan on the board (the plan it was saved from: no second copy)',
+    atB.layout === layoutB && (await page.evaluate(() => window.__calc.board().plan.lib)) === (await lib()).find(e => e.name === 'B – Castle')?.id && (await page.evaluate(() => Object.values(window.__calc.state.board.plans).flatMap(r => r.variants ?? []).filter(v => /^B – Castle/.test(v.name)).length)) === 0 && dep1.every(t => mine(atB.tokens).some(u => u.tk === t.tk && Math.abs(u.x - t.x) < 0.01 && Math.abs(u.y - t.y) < 0.01)) && (await page.locator('#board-lib .lib-row').count()) === 1
+    && await page.evaluate(() => { const r = document.getElementById('board-host').getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }), JSON.stringify({ l: atB.layout, p: atB.plan, n: atB.tokens.length }));
   // 🗺 Coverage (1.211.0): "Plan it" on a layout with no plan yet opens that layout (and its mission) to plan it
   check('the coverage list stays open after opening a layout from it', await page.$eval('#board-lib-all', d => d.open));
   const gapId = await page.$eval('#board-lib-all .cov-row.gap[data-planned="0"]', el => el.dataset.layout);
-  await page.tap(`#board-lib-all button[data-action="board-lib-goto"][data-layout="${gapId}"]`);
+  await page.locator('#board-lib-all').scrollIntoViewIfNeeded();
+  await page.tap(`#board-lib-all button.cov-open[data-layout="${gapId}"]`);
   const covNow = await page.evaluate(() => { const d = document.getElementById('board-lib-all'); return { planned: d?.dataset.planned, total: d?.dataset.total, here: d?.querySelector('.cov-row.here')?.dataset.layout }; });
-  check('🗺 Coverage in practice: "2 of 15" planned; 🎯 Plan it opens a layout with no plan yet, marked on screen', (await board()).layout === gapId && covNow.here === gapId && covNow.planned === '2' && covNow.total === '15' && (await page.locator('#board-lib .lib-row').count()) === 0, JSON.stringify({ gapId, covNow, l: (await board()).layout }));
-  await page.tap(`#board-lib-all button[data-action="board-lib-goto"][data-layout="${layoutB}"]`);
+  check('🗺 Coverage in practice: "2 of 15" planned; a tap on a layout with no plan yet opens it, marked on screen', (await board()).layout === gapId && covNow.here === gapId && covNow.planned === '2' && covNow.total === '15' && (await page.locator('#board-lib .lib-row').count()) === 0, JSON.stringify({ gapId, covNow, l: (await board()).layout }));
+  await page.locator('#board-lib-all').scrollIntoViewIfNeeded();
+  await page.tap(`#board-lib-all button.cov-open[data-layout="${layoutB}"]`);
 
   // --- 3. every step opens without an error in practice; it is not a saved game
   for (const t of tabs) { await page.tap(`#tab-${t}`); await page.waitForTimeout(150); }
@@ -170,7 +175,7 @@ try {
   await page.tap('button[data-action="clear"][data-side="B"]');
   await page.tap('#practice-start-B');
   await page.waitForSelector('#board-svg');
-  if ((await board()).layout !== layoutB) await page.tap(`#board-lib-all button[data-action="board-lib-goto"][data-layout="${layoutB}"]`);
+  if ((await board()).layout !== layoutB) { await page.locator('#board-lib-all').scrollIntoViewIfNeeded(); await page.tap(`#board-lib-all button.cov-open[data-layout="${layoutB}"]`); }
   check('practice again on that layout: both deployments offered', (await board()).layout === layoutB && (await page.locator('#board-lib .lib-row').count()) === 2);
   await page.tap(`#board-lib button[data-action="board-lib-load"][data-id="${played.id}"]`);
   const bp = await board();
