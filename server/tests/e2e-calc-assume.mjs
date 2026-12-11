@@ -247,6 +247,34 @@ try {
   check('Methodical Brutality offered', await page.locator('button.chip[data-action="arule"]', { hasText: 'METHODICAL BRUTALITY' }).count() >= 1);
   await page.locator('button.chip[data-action="arule"]', { hasText: 'Armoured Wrath' }).first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(SHOTS, 'calc_assume_7_medusas_wrath.png') });
+
+  // --- Ancient Fury (1.217.0): a Command-phase stratagem, offered on the Dreadnought's attacks (+1 to hit)
+  await page.tap('.sheet button[data-action="close-sheet"]').catch(() => {});
+  await page.tap('button[data-action="open-grid"]');
+  await gridDone(page);
+  const dk = await page.evaluate(() => window.__calc.atkArmy().units.find(u => /Ballistus/.test(u.name)).key);
+  await page.locator(`#grid-host .cell[data-atk="${dk}"]`).first().tap();
+  await page.waitForFunction(() => window.__calc.state.result && !window.__calc.state.busy, null, { timeout: 60000 });
+  const af = page.locator('button.chip[data-action="arule"]', { hasText: 'ANCIENT FURY' });
+  check('Ancient Fury on the Dreadnought: "+1 to hit · ANCIENT FURY (1CP)"', (await af.count()) === 1 && /\+1 to hit · ANCIENT FURY \(1CP\)/.test(await af.textContent()), await af.count());
+  const before = await page.evaluate(() => window.__calc.state.result.meanWounds);
+  const fresh = async (act) => {
+    await page.evaluate(() => { window.__prevRes = window.__calc.state.result; });
+    await act();
+    await page.waitForFunction(() => window.__calc.state.result && window.__calc.state.result !== window.__prevRes && !window.__calc.state.busy, null, { timeout: 60000 });
+  };
+  const sitOff = page.locator('[data-assume-sit] button[data-action="assume-sit-off"]');
+  if (await sitOff.count()) await fresh(() => sitOff.tap());
+  // their attacks without a stratagem (the setting, as the results sheet's control sets it), then Ancient Fury by hand
+  await fresh(() => page.evaluate(() => { window.__calc.state.assume.opp = 'abilities'; window.__calc.runCalc(); }));
+  const noStrat = await page.evaluate(() => window.__calc.state.result.meanWounds);
+  await fresh(() => af.tap());
+  const withAF = await page.evaluate(() => ({ w: window.__calc.state.result.meanWounds, s: window.__calc.state.result.strat }));
+  console.log(`  Ballistus: best strat assumed ${before.toFixed(2)}; abilities only ${noStrat.toFixed(2)}; Ancient Fury on by hand ${withAF.w.toFixed(2)}`);
+  check('Ancient Fury on by hand: more damage than without it', withAF.w > noStrat && withAF.s == null && (await af.getAttribute('aria-pressed')) === 'true', JSON.stringify(withAF));
+  await af.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_assume_8_ancient_fury.png') });
+  await page.evaluate(() => { window.__calc.state.assume.opp = 'max'; });
   check('no console errors', errs.length === 0, errs.join(' | '));
   await browser.close();
 } catch (err) {

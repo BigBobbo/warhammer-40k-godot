@@ -1620,8 +1620,18 @@ export const HAND_READ = {
   },
   // Medusa's Wrath stratagem: "Your unit's attacks have [SUSTAINED HITS 1]. SECONDARY EFFECT: If your unit is a VEHICLE
   // unit, have +1 to wound rolls." (the parser reads the first part only)
+  // Command phase, a DREADNOUGHT: "+1" M / +1 T / +1 Ld / +1 OC / +1 to hit rolls" until your next Command phase
+  'ANCIENT FURY': () => ({ effects: [{ label: '+1 to hit', apply: { hitMod: 1 } }], phases: ['shooting', 'fight'], scope: 'unit', partial: true,
+    conds: C0(), alternatives: [], more: [] }),
   'METHODICAL BRUTALITY': (kw) => ({ effects: [{ label: 'Sustained Hits 1', apply: { sustained: 1 } }, ...(kw.has('VEHICLE') ? [{ label: '+1 to wound', apply: { woundMod: 1 } }] : [])],
     phases: ['shooting', 'fight'], scope: 'unit', partial: false, conds: C0(), alternatives: [], more: [] }),
+};
+// A Command-phase stratagem that lasts ("Until the end of the turn", "Until the start of your next Command phase")
+// changes the unit's attacks in the phases after it: Shooting and Fight.
+const LASTING = /^\s*until the (end of the (turn|battle round)|start of your next (command phase|turn))\b/i;
+export const attackStratPhases = (st) => {
+  const p = stratagemPhases(st);
+  return p.length || !/command/i.test(st.phase ?? '') || !LASTING.test(st.effect ?? '') ? p : ['shooting', 'fight'];
 };
 const handRead = (name, kw) => HAND_READ[String(name ?? '').replace(/\s*\(.*$/, '').trim().toUpperCase()]?.(kw) ?? null;
 const RULES_CACHE = new WeakMap();   // combat unit -> Map(army -> { rules, stratText }); units are rebuilt when a list or its attachments change
@@ -1726,10 +1736,11 @@ function attackerRulesBuild(cu, army) {
         effects: [{ label, apply: { [k]: true } }], apply: { [k]: true }, label: i ? `or: ${label}` : label }));
       continue;
     }
-    if (stratagemRole(st) !== 'attack' || !stratagemEligible(st, cu.keywords)) continue;
-    const parsed = st.missing ? null : handRead(st.name, ownKw) ?? parseOffensive(st.effect);
+    const hand = st.missing ? null : handRead(st.name, ownKw);
+    if ((hand ? 'attack' : stratagemRole(st)) !== 'attack' || !stratagemEligible(st, cu.keywords)) continue;
+    const parsed = st.missing ? null : hand ?? parseOffensive(st.effect);
     const ok = push({ id: `strat:${st.id}`, kind: 'stratagem', source: `${st.name} (${st.cp}CP)`, member: null,
-      memberName: 'Stratagem', text: stratagemText(st), cp: st.cp, stratPhases: stratagemPhases(st) }, parsed);
+      memberName: 'Stratagem', text: stratagemText(st), cp: st.cp, stratPhases: attackStratPhases(st) }, parsed);
     if (ok) {
       const wc = parseConditions(st.when);
       for (const r of rules.filter(x => x.id === `strat:${st.id}` || x.id.startsWith(`strat:${st.id}:`) || x.group === `strat:${st.id}`)) {

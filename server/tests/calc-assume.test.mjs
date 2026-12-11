@@ -179,3 +179,17 @@ test('the other Chapters\' detachments have their printed rules too (Blood Angel
     assert.ok(DETACHMENTS_11E[k].r.every(([, i]) => (ABILITIES_11E_TEXTS[i] ?? '').length > 20), k);
   }
 });
+
+// ---- Ancient Fury (1.217.0): a Command-phase stratagem that lasts is an attack stratagem in Shooting and Fight
+test('Ancient Fury: +1 to hit for a DREADNOUGHT, in Shooting and Fight; lasting Command-phase stratagems are attack stratagems', () => {
+  const a = A.importArmy(IH.replace('Gladius Task Force', "Medusa's Wrath"));
+  const af = A.armyStratagems(a).find(s => s.name === 'ANCIENT FURY');
+  assert.match(af.effect, /^Until the start of your next Command phase, your unit has:[\s\S]*• \+1 to hit rolls\.$/, 'the hand reading is for this wording');
+  assert.equal(af.phase, 'Command phase');
+  const dread = a.units.find(u => /Ballistus/.test(u.name)), int = a.units.find(u => /Intercessor/.test(u.name));
+  const r = A.attackerRules(dread, a).rules.find(x => x.source === 'ANCIENT FURY (1CP)');
+  assert.deepEqual([r.apply, r.phases, r.partial], [{ hitMod: 1 }, ['shooting', 'fight'], true]);
+  assert.equal(A.attackerRules(int, a).rules.some(x => x.source === 'ANCIENT FURY (1CP)'), false, 'DREADNOUGHT only');
+  assert.deepEqual(A.attackStratPhases({ phase: 'Command phase', effect: 'Until the end of the turn, each time a model in your unit makes an attack, re-roll a Hit roll of 1.' }), ['shooting', 'fight']);
+  assert.deepEqual(A.attackStratPhases({ phase: 'Command phase', effect: 'Roll one D6: on a 4+, that enemy unit suffers D3 mortal wounds.' }), [], 'an instant effect is not');
+});

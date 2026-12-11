@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.217.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: Ancient Fury (Medusa's Wrath) is an attack stratagem: +1 to hit for a Dreadnought in Shooting and Fight.",
+      "changes": [
+        "Ancient Fury is offered on Dreadnoughts' attacks (+1 to hit) and counts towards the opponent's 'best stratagem'",
+        "Other Command-phase stratagems that last the turn or until your next Command phase (e.g. Machine Spirit Resurgent, Final Hour, Gnawing Hunger) are offered in Shooting and Fight too"
+      ]
+    },
+    {
       "version": "1.216.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: Iron Hands Medusa's Wrath works in the odds (Armoured Wrath re-rolls, Methodical Brutality), and every Space Marine Chapter detachment now has its printed rule.",
