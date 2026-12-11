@@ -66,6 +66,10 @@ test('the patched builder dataset equals the game data for the overlaid collecti
     return c;
   };
   const SM_KIT_FIXES = new Set(['grey-hunters-wgo-mfm-2']);
+  // Builder-only printed weapon copies (KIT_COPY_PATCHES: a Telemon's 2 Twin Neutronium Cascade Projectors); the
+  // game data still lists one copy (the "full" import's known gap), so these kits and their options are left out.
+  const KIT_COPIES = new Set(P.KIT_COPY_PATCHES.map(p => `${p.faction_id}::${p.unit_id}`));
+  const kitCopy = (coll, r) => (coll === 'unitCompositions' || coll === 'wargearOptions') && KIT_COPIES.has(`${r.faction_id}::${r.unit_id}`);
   const firstByKey = (arr, k) => { const m = new Map(); for (const r of arr) if (!m.has(k(r))) m.set(k(r), r); return m; };
   // Builder-only Warhammer Legends datasheets (applyLegendsDatasheets: Lootas,
   // Burna Boyz). The game data has no Legends datasheets (decision D2), so
@@ -84,6 +88,7 @@ test('the patched builder dataset equals the game data for the overlaid collecti
       assert.ok(b.has(kk), `${coll} ${kk} missing from the builder`);
       if (coll === 'units' && smUnit(gr)) assert.deepEqual(stripSm(b.get(kk)), stripSm(gr), `${coll} ${kk}`);
       else if (coll === 'wargearOptions' && SM_KIT_FIXES.has(gr.id)) continue;
+      else if (kitCopy(coll, gr)) continue;
       else assert.deepEqual(strip(b.get(kk)), gr, `${coll} ${kk}`);
     }
   }
