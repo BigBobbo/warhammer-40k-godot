@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.219.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: Ancient Fury's +1 Toughness counts when the Dreadnought is the target.",
+      "changes": [
+        "A Dreadnought targeted by your attacks can have Ancient Fury on: +1 T (tap the stratagem on the target card)",
+        "Other Command-phase stratagems that protect a unit until your next Command phase (e.g. Benevolence of the Omnissiah) are offered on the target card too"
+      ]
+    },
+    {
       "version": "1.218.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: lists from Best Coast Pairings now load their faction, detachments and named characters",

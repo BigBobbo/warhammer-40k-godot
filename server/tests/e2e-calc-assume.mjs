@@ -274,6 +274,24 @@ try {
   check('Ancient Fury on by hand: more damage than without it', withAF.w > noStrat && withAF.s == null && (await af.getAttribute('aria-pressed')) === 'true', JSON.stringify(withAF));
   await af.scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(SHOTS, 'calc_assume_8_ancient_fury.png') });
+  // --- Ancient Fury on the target (1.219.0): +1 T when your attacks target their Dreadnought
+  await page.tap('button[data-action="swap"]');
+  await page.tap('button[data-action="open-grid"]');
+  await gridDone(page);
+  // (list A's guns are S4-S7: they wound T10 and T11 on the same roll, so the check is the target's T in the scenario)
+  await page.locator(`#grid-host .cell[data-def="${dk}"]`).first().tap();
+  await page.waitForFunction(() => window.__calc.state.result && !window.__calc.state.busy, null, { timeout: 60000 });
+  const afT = page.locator('button.chip[data-action="rule"]', { hasText: 'ANCIENT FURY' });
+  check('their Dreadnought as the target: "+1 T · ANCIENT FURY (1CP)" offered', (await afT.count()) === 1 && /\+1 T · ANCIENT FURY \(1CP\)/.test(await afT.textContent()));
+  const defT = () => page.evaluate(() => window.__calc.scenario().defender.groups.map(g => g.T).join('/'));
+  if (await afT.getAttribute('aria-pressed') === 'true') await fresh(() => afT.tap());
+  const tOff = await defT();
+  await fresh(() => afT.tap());
+  const tOn = await defT();
+  console.log(`  the Ballistus as the target: T ${tOff}; with Ancient Fury T ${tOn}`);
+  check('Ancient Fury on the target: T 10 -> 11 in the odds', tOff === '10' && tOn === '11' && (await afT.getAttribute('aria-pressed')) === 'true', `${tOff} -> ${tOn}`);
+  await afT.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_assume_9_ancient_fury_target.png') });
   await page.evaluate(() => { window.__calc.state.assume.opp = 'max'; });
   check('no console errors', errs.length === 0, errs.join(' | '));
   await browser.close();

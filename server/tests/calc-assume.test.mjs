@@ -193,3 +193,16 @@ test('Ancient Fury: +1 to hit for a DREADNOUGHT, in Shooting and Fight; lasting 
   assert.deepEqual(A.attackStratPhases({ phase: 'Command phase', effect: 'Until the end of the turn, each time a model in your unit makes an attack, re-roll a Hit roll of 1.' }), ['shooting', 'fight']);
   assert.deepEqual(A.attackStratPhases({ phase: 'Command phase', effect: 'Roll one D6: on a 4+, that enemy unit suffers D3 mortal wounds.' }), [], 'an instant effect is not');
 });
+
+test('Ancient Fury on the target: +1 T for the DREADNOUGHT (both phases), not on other units', () => {
+  const a = A.importArmy(IH.replace('Gladius Task Force', "Medusa's Wrath"));
+  const dread = a.units.find(u => /Ballistus/.test(u.name)), int = a.units.find(u => /Intercessor/.test(u.name));
+  const p = A.defenderProfile(dread, a);
+  const r = p.rules.find(x => x.source === 'ANCIENT FURY (1CP)');
+  assert.deepEqual([r.label, r.apply, r.phases, r.kind], ['+1 T', { T: 1 }, ['shooting', 'fight'], 'stratagem']);
+  for (const ph of ['shooting', 'fight']) {
+    assert.equal(A.buildDefender(p, new Set(), ph).groups[0].T, 10);
+    assert.equal(A.buildDefender(p, new Set([r.id]), ph).groups[0].T, 11, ph);
+  }
+  assert.equal(A.defenderProfile(int, a).rules.some(x => x.source === 'ANCIENT FURY (1CP)'), false);
+});
