@@ -2,7 +2,7 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.221.0",
+      "version": "1.222.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: every opponent list from a 127-player event now loads in full — faction, Force Disposition, detachments, every unit and its points",
       "changes": [
@@ -12,6 +12,16 @@
         "\"Adeptus Astartes (Blood Angels)\" is a Blood Angels list; renamed units like \"Shugoki (Caanok Var)\" are read as the datasheet in brackets",
         "A Best Coast Pairings header on a list's first line (\"Name - Iron Hands - Purge the Foe - …\") reads as Iron Hands, not Space Marines with an \"Iron Hands\" detachment",
         "World Eaters 10-model Chaos Terminators stay 10 models (they were cut to 5, and the list's points dropped by 500)"
+      ]
+    },
+    {
+      "version": "1.221.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: every unit on the Rules page links to its Wahapedia (11th edition) datasheet.",
+      "changes": [
+        "Tap \"Wahapedia ↗\" next to a unit on the 📜 Rules page to open its datasheet in a new tab and check the exact wording",
+        "A unit with an attached leader links each datasheet by name",
+        "A unit Wahapedia has no 11th edition page for links to the faction's page, marked \"(faction)\""
       ]
     },
     {

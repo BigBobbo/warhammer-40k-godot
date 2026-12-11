@@ -62,7 +62,7 @@ export function bcpHeader(text) {
     const fac = k >= 0 ? findIn(ds.factions, parts[k]) : null;
     if (!fac) continue;
     // the GW app writes the parent faction as "Space Marines" (the record's name, "Adeptus Astartes", made the
-    // package read the chapter line as a detachment when this header is the list's first line) (1.221.0)
+    // package read the chapter line as a detachment when this header is the list's first line) (1.222.0)
     const parent = fac.parent_faction_id === 'adeptus-astartes' ? 'Space Marines'
       : fac.parent_faction_id ? findIn({ find: () => ds.factions.get(fac.parent_faction_id) })?.name : null;
     const pts = Number(m[2].replace(/,/g, ''));
@@ -107,7 +107,7 @@ export function importText(text, { factionOverride = null } = {}) {
   const gw = extractGwAttachments(text);
   text = gw.text;
 
-  // Event exports the package misreads (1.221.0): "Adeptus Astartes (Blood Angels)" on one line.
+  // Event exports the package misreads (1.222.0): "Adeptus Astartes (Blood Angels)" on one line.
   text = tidyEventFormats(text);
 
   // The text as pasted first; then, for a New Recruit unit body under a GW app
@@ -268,7 +268,7 @@ function applyGwAttachments(roster, groups, notes) {
 }
 
 // ---------------------------------------------------------------------------
-// Event list formats (1.221.0). Checked against every list of a 127-player
+// Event list formats (1.222.0). Checked against every list of a 127-player
 // event on Best Coast Pairings: GW app, New Recruit (WTC, simple, compact under
 // a GW app header), ListForge (detailed, with "A + B (N pts)" groups) and the
 // hand-written layouts players post.

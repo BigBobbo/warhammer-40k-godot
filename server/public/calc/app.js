@@ -1089,7 +1089,7 @@ function rulesSide() {
 function rulesView() {
   const side = rulesSide(), army = state.armies[side];
   const ai = armyIntel(army);
-  const units = army.units.map(cu => { const it = unitIntel(cu, army); return { name: it.name, models: it.models, stats: it.stats, fnp: it.fnp, abilities: it.abilities, weapons: it.weapons }; });
+  const units = army.units.map(cu => { const it = unitIntel(cu, army); return { name: it.name, models: it.models, stats: it.stats, fnp: it.fnp, abilities: it.abilities, weapons: it.weapons, wahapedia: it.wahapedia }; });
   const c = cribSheet({ ...ai, units });
   console.log(`[calc] rules crib sheet: army ${side} (${ai.faction}): ${c.army.reduce((n, r) => n + r.blocks.length, 0)} army-rule choices, ${c.detachment.length} detachment rules, ${c.enhancements.length} enhancements, ${c.strats.reduce((n, p) => n + p.list.length, 0)} detachment + ${c.core.length} core stratagems, ${c.units.length} units`);
   const me = state.mission?.me ?? 'A';

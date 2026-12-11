@@ -1,4 +1,4 @@
-// Opponent lists as players post them to an event (1.221.0). Checked against all 127 lists of a Best Coast Pairings
+// Opponent lists as players post them to an event (1.222.0). Checked against all 127 lists of a Best Coast Pairings
 // event: these are the layouts the importer misread before. The lists here are written for the test (same layouts,
 // not any player's list).
 //

@@ -6847,7 +6847,7 @@ Aggressor Squad (95 points)
     await rctx.close();
   }
 
-  // --- 1.221.0: event lists in the layouts players post (checked against all 127 lists of a BCP event). Each of these
+  // --- 1.222.0: event lists in the layouts players post (checked against all 127 lists of a BCP event). Each of these
   // was "could not read this list", or lost units, points or its disposition. Written for the test, not players' lists.
   if (sec(8)) {
     const fctx = await browser.newContext({ ...devices['Pixel 7'] });
