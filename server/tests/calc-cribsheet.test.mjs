@@ -1,4 +1,4 @@
-// Combat Calc 1.202.0 — 📜 Rules: an army's rules on one crib sheet (public/calc/cribsheet.mjs), on the real lists.
+// Combat Calc 1.203.0 — 📜 Rules: an army's rules on one crib sheet (public/calc/cribsheet.mjs), on the real lists.
 // Run: node --test server/tests/calc-cribsheet.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

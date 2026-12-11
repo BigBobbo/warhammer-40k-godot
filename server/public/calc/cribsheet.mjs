@@ -1,4 +1,4 @@
-// 📜 Rules (1.202.0): an army's rules on one crib sheet - the army rule (its choices, such as the Adeptus Custodes
+// 📜 Rules (1.203.0): an army's rules on one crib sheet - the army rule (its choices, such as the Adeptus Custodes
 // ka'tah, as cards, the favoured one starred), army-wide abilities, detachment rules, the enhancements in the list,
 // every stratagem by phase, and one line per unit with what it can do. The rules' own words, set out small and
 // dense: a reference on the screen, as the Intel tab is.

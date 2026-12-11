@@ -996,7 +996,7 @@ function intelView() {
     </section>`}`;
 }
 
-// ---- 📜 Rules (1.202.0): the army's rules on one crib sheet (cribsheet.mjs) - your own army first
+// ---- 📜 Rules (1.203.0): the army's rules on one crib sheet (cribsheet.mjs) - your own army first
 function rulesSide() {
   let side = state.rulesSide ?? (state.mission?.me ?? 'A');
   if (!state.armies[side]) side = other(side);
