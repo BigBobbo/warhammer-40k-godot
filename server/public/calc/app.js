@@ -14,6 +14,7 @@ import { gameRows, tally, statsBy } from './gamestats.mjs';
 import { matchupFor } from './board.mjs';
 import { listArmies as gameListArmies, getArmy as gameGetArmy, putArmy as gamePutArmy } from '../js/builder/api.js';
 import { phaseSheet, ticksOf, usageLabel } from './phasesheet.mjs';
+import { cribSheet, cribSheetHtml } from './cribsheet.mjs';
 import { rulesStatus, unitUpdates, abilityUpdate, UPDATE, longDate } from './rulesnote.mjs';
 import { chargeOdds, chargeRollNeeded, CHARGE_MAX } from './engine.mjs';
 import { chooseWeapons, families, decisions, adjustCount, overSidearms } from './choose.mjs';
@@ -153,7 +154,7 @@ function persist() {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify({
       view: state.view, texts: state.texts, side: state.side, phase: state.phase, setups: state.setups,
-      attach: state.attach, charge: state.charge, intelSide: state.intelSide, boardCounts: state.boardCounts,
+      attach: state.attach, charge: state.charge, intelSide: state.intelSide, rulesSide: state.rulesSide ?? null, boardCounts: state.boardCounts,
       intelMode: state.intelMode, intelPhase: state.intelPhase, gameName: state.gameName ?? null, lastStep: state.lastStep ?? null, playPane: state.playPane ?? 'score',
     }));
   } catch { /* storage full / private mode: best effort */ }
@@ -336,7 +337,7 @@ function restore() {
     Object.assign(state, {
       view: s.view ?? 'armies', texts: s.texts ?? { A: '', B: '' }, side: s.side ?? 'A',
       phase: s.phase ?? 'shooting', setups: s.setups ?? {}, attach: s.attach ?? { A: null, B: null },
-      charge: s.charge ?? { gap: 9, mod: 0, reroll: false }, intelSide: s.intelSide ?? null,
+      charge: s.charge ?? { gap: 9, mod: 0, reroll: false }, intelSide: s.intelSide ?? null, rulesSide: s.rulesSide ?? null,
       intelMode: s.intelMode === 'phase' ? 'phase' : 'units', intelPhase: s.intelPhase ?? 'all', gameName: s.gameName ?? null, lastStep: s.lastStep ?? null, playPane: s.playPane === 'table' ? 'table' : 'score',
       boardCounts: s.boardCounts ?? {},
     });
@@ -791,7 +792,7 @@ const tableMode = () => !!state.mission?.table;
 // Set-up, Forecast and Play are views of the Mission module (state.view 'mission' + its tab); Deploy is the Board.
 const STEPS = [['game', 'Game'], ['armies', 'Armies'], ['setup', 'Set-up'], ['board', 'Plan'], ['forecast', 'Forecast'], ['play', 'Play']];
 const STEP_LABEL = Object.fromEntries(STEPS);
-const TOOLS = { intel: ['🔍', 'Intel', 'datasheets, abilities and stratagems'], attack: ['🎯', 'Attack', 'shooting and fight odds'] };
+const TOOLS = { rules: ['📜', 'Rules', 'your army’s rules on one crib sheet'], intel: ['🔍', 'Intel', 'datasheets, abilities and stratagems'], attack: ['🎯', 'Attack', 'shooting and fight odds'] };
 const isTool = (v = state.view) => Object.hasOwn(TOOLS, v);
 /** The step a view belongs to (a tool: the step it was opened over). */
 function stepOf(view = state.view) {
@@ -833,10 +834,10 @@ function render() {
   const step = stepOf();
   // (not disabled: a tap on a closed tab says why, on the Play view)
   const lock = (v) => (table && TABLE_CLOSED.includes(v) ? 'data-locked="1" title="Closed in table mode (Play)"' : '');
-  const can = { game: true, armies: true, intel: !!(a || b) };
+  const can = { game: true, armies: true, intel: !!(a || b), rules: !!(a || b) };
   const tabs = STEPS.map(([v, label]) => `<button class="tab ${step === v ? 'on' : ''} ${lock(v) ? 'locked' : ''}" data-action="view" data-value="${v}" id="tab-${v}" ${can[v] ?? ready ? lock(v) : 'disabled'}>${label}</button>`).join('');
   const tools = Object.entries(TOOLS).map(([v, [icon, label, what]]) => `<button class="tool-btn ${state.view === v ? 'on' : ''} ${lock(v) ? 'locked' : ''}" data-action="view" data-value="${v}" id="tool-${v}" aria-label="${label}: ${what}" title="${label}: ${what}" ${can[v] ?? ready ? lock(v) : 'disabled'}>${icon}<span class="tool-label"> ${label}</span></button>`).join('');
-  const toolBar = isTool() && (state.view === 'intel' ? a || b : ready) ? `<div class="tool-bar" id="tool-bar"><span class="grow"><b>${TOOLS[state.view][0]} ${TOOLS[state.view][1]}</b> <span class="muted small">· over ${esc(STEP_LABEL[step])}</span></span>
+  const toolBar = isTool() && (state.view === 'intel' || state.view === 'rules' ? a || b : ready) ? `<div class="tool-bar" id="tool-bar"><span class="grow"><b>${TOOLS[state.view][0]} ${TOOLS[state.view][1]}</b> <span class="muted small">· over ${esc(STEP_LABEL[step])}</span></span>
       <button class="btn" data-action="tool-close" id="tool-close">✕ Back to ${esc(STEP_LABEL[step])}</button></div>` : '';
   // (the Board's army columns scroll on their own: through a re-draw of the same view they keep their place - the coach's card is in one)
   const colTops = state.view === lastRenderView ? ['.tri-l', '.tri-r'].map(q => document.querySelector(`#board-tri > ${q}`)?.scrollTop ?? 0) : [0, 0];
@@ -849,7 +850,7 @@ function render() {
       <nav class="tabs" id="steps">${tabs}</nav>
     </div></header>
     ${sharedBanner()}
-    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? tableHtml() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'game' ? gameView() : armiesView()}</main>
+    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? tableHtml() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'rules' && (a || b) ? rulesView() : state.view === 'game' ? gameView() : armiesView()}</main>
     <div id="resultbar"></div>
     <div id="sheet"></div>`;
   ['.tri-l', '.tri-r'].forEach((q, i) => { if (colTops[i] > 0) { const col = document.querySelector(`#board-tri > ${q}`); if (col) col.scrollTop = colTops[i]; } });
@@ -993,6 +994,27 @@ function intelView() {
       <input class="sel" type="search" data-input="intel-search" placeholder="Search units, keywords, abilities…" value="${esc(state.intelQuery)}" aria-label="Search units">
       <div id="intel-list" class="intel-grid">${intelList(side)}</div>
     </section>`}`;
+}
+
+// ---- 📜 Rules (1.203.0): the army's rules on one crib sheet (cribsheet.mjs) - your own army first
+function rulesSide() {
+  let side = state.rulesSide ?? (state.mission?.me ?? 'A');
+  if (!state.armies[side]) side = other(side);
+  return side;
+}
+function rulesView() {
+  const side = rulesSide(), army = state.armies[side];
+  const ai = armyIntel(army);
+  const units = army.units.map(cu => { const it = unitIntel(cu, army); return { name: it.name, models: it.models, stats: it.stats, fnp: it.fnp, abilities: it.abilities }; });
+  const c = cribSheet({ ...ai, units });
+  console.log(`[calc] rules crib sheet: army ${side} (${ai.faction}): ${c.army.reduce((n, r) => n + r.blocks.length, 0)} army-rule choices, ${c.detachment.length} detachment rules, ${c.enhancements.length} enhancements, ${c.strats.reduce((n, p) => n + p.list.length, 0)} detachment + ${c.core.length} core stratagems, ${c.units.length} units`);
+  const me = state.mission?.me ?? 'A';
+  const sideLab = (X) => `${X} · ${state.armies[X].faction}${X === me ? ' (me)' : ''}`;
+  return `<section class="section" id="rules-head">
+      ${state.armies.A && state.armies.B ? seg('rules-side', side, [['A', sideLab('A')], ['B', sideLab('B')]]) : ''}
+      <div class="crib-title" style="margin-top:8px"><b>${esc(ai.faction)}</b> <span class="muted small">· ${esc(ai.detachments.join(', ') || 'No detachment found')} · ${army.units.length} units</span></div>
+    </section>
+    <section class="section">${cribSheetHtml(c, esc)}</section>`;
 }
 
 function intelList(side) {
@@ -3126,6 +3148,15 @@ app.addEventListener('click', (ev) => {
       if (e.inRange === total) e.inRange = null;
       return changed();
     }
+    case 'crib-jump': {
+      const to = document.getElementById(el.dataset.to);
+      if (to?.tagName === 'DETAILS') to.open = true;
+      to?.scrollIntoView({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      return null;
+    }
+    case 'rules-side':
+      state.rulesSide = el.dataset.value;
+      return changed({ calc: false });
     case 'intel-side':
       state.intelSide = el.dataset.value;
       state.intelQuery = '';

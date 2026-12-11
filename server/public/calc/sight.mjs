@@ -129,12 +129,15 @@ function baseInPoly(m, poly) {
   return false;
 }
 
-/** Points a sight line may be drawn from / to on one base: centre + 4 near the rim. */
-export function sightPoints(x, y, fp, rot = 0) {
-  const pts = [[x, y]];
-  for (const deg of [0, 90, 180, 270]) {
-    const a = ((deg + rot) * Math.PI) / 180, ux = Math.cos(a), uy = Math.sin(a);
-    const r = edgeRadius(fp, ux, uy, rot) * 0.85;
+/**
+ * Points a sight line may be drawn from / to on one base: centre + 4 near the rim (85% out). `rim` > 4 (the Plan's
+ * 👁 Sight tool, 1.204.0): that many points 95% out, evenly round the base, for a finer "any part of it".
+ */
+export function sightPoints(x, y, fp, rot = 0, rim = 4) {
+  const pts = [[x, y]], k = rim > 4 ? 0.95 : 0.85;
+  for (let n = 0; n < rim; n++) {
+    const deg = (360 * n) / rim, a = ((deg + rot) * Math.PI) / 180, ux = Math.cos(a), uy = Math.sin(a);
+    const r = edgeRadius(fp, ux, uy, rot) * k;
     pts.push([x + ux * r, y + uy * r]);
   }
   return pts;
@@ -243,22 +246,23 @@ export function lineBlocked(a, b, pieces, groups, exGroups, exFeats) {
  */
 export function modelSight(ma, mb, pieces, groups, ta, tb, why = {}) {
   const exG = new Set([...ta.g, ...tb.g]), exF = new Set([...ta.f, ...tb.f]);
-  const pa = sightPoints(ma.x, ma.y, ma.fp, ma.rot), pb = sightPoints(mb.x, mb.y, mb.fp, mb.rot);
+  const rim = why.rim ?? 4, pa = sightPoints(ma.x, ma.y, ma.fp, ma.rot, rim), pb = sightPoints(mb.x, mb.y, mb.fp, mb.rot, rim);
   const feats = why.dense || why.light ? featuresOf(pieces) : null;
-  let seen = 0, dense = false, light = false;
+  let seen = 0, dense = false, light = false, line = null;
   for (const b of pb) {
     // why.light: a part of b counts as seen clear of light features when one of the clear lines to it crosses none
     let clear = false, clean = false;
     for (const a of pa) {
       if (lineBlocked(a, b, pieces, groups, exG, exF)) continue;
       clear = true;
+      if (!line) line = [a, b];
       if (!why.light || !feats.light.length || !crossesAny(a, b, feats.light, exF)) { clean = true; break; }
     }
     if (clear) { seen++; if (!clean) light = true; }
     // why.dense (13.11.01): a part of b that no part of a sees, with a dense feature across a line to it
     else if (why.dense && !dense) dense = pa.some(a => crossesAny(a, b, feats.dense, exF));
   }
-  return { any: seen > 0, full: seen === pb.length, dense, light };
+  return { any: seen > 0, full: seen === pb.length, dense, light, line };
 }
 
 /**
@@ -403,16 +407,58 @@ export function unitSight(att, tgt, pieces, { range = Infinity, groups = areaGro
  * bounding-box test first, and it stops at the first clear line). Geometric only: no rule that changes visibility.
  * -> { cols, rows, step, cells: Uint8Array (col-major: cells[i * rows + j] = 1 if seen) }
  */
-export function visibleCells(u, pieces, { step = 1, w = 44, h = 60, r = 32 / 25.4 / 2, groups = areaGroups(pieces) } = {}) {
-  const g = sightGrid(pieces, { step, w, h, r, groups });
+export function visibleCells(u, pieces, { step = 1, w = 44, h = 60, r = 32 / 25.4 / 2, groups = areaGroups(pieces), rim = 4 } = {}) {
+  const g = sightGrid(pieces, { step, w, h, r, groups, rim });
   const cells = new Uint8Array(g.cols * g.rows);
   const obs = u.models.map(m => g.observer(modelAbs(u, m)));
   for (let k = 0; k < cells.length; k++) if (obs.some(o => g.sees(o, k))) cells[k] = 1;
   return { cols: g.cols, rows: g.rows, step, cells };
 }
 
+/**
+ * visibleCells, fine (1.204.0, the Plan's 👁 Sight tool): the same squares at `step`, then each square on the edge of
+ * what is seen (a neighbour differs) split in four, `levels` times over, so
+ * the edge is drawn to step / 2^levels (1/8" by default) without working out every small square. `rim` sight points
+ * round each base (see sightPoints). A shadow thinner than `step` that falls between the middles of two squares that
+ * are both seen is not found.
+ * -> { cols, rows, step (the fine step), cells (col-major, as visibleCells), evals (squares worked out) }
+ */
+export function visibleCellsFine(u, pieces, { step = 1, levels = 3, rim = 8, w = 44, h = 60, r = 32 / 25.4 / 2, groups = areaGroups(pieces) } = {}) {
+  const N = 1 << levels, C0 = Math.round(w / step), R0 = Math.round(h / step), FC = C0 * N, FR = R0 * N;
+  const F = new Uint8Array(FC * FR);
+  let evals = 0, cand = null;
+  for (let L = 0; L <= levels; L++) {
+    const s = step / (1 << L), cols = C0 << L, rows = R0 << L, B = N >> L;   // B: fine squares per side of one at L
+    const g = sightGrid(pieces, { step: s, w, h, r, groups, rim });
+    const obs = u.models.map(m => g.observer(modelAbs(u, m)));
+    const todo = L === 0 ? null : cand;
+    const one = (ci, cj) => {
+      evals++;
+      const v = obs.some(o => g.sees(o, ci * rows + cj)) ? 1 : 0;
+      for (let a = 0; a < B; a++) F.fill(v, (ci * B + a) * FR + cj * B, (ci * B + a) * FR + cj * B + B);
+    };
+    if (!todo) { for (let ci = 0; ci < cols; ci++) for (let cj = 0; cj < rows; cj++) one(ci, cj); }
+    else for (const k of todo) { const pi = Math.floor(k / (rows >> 1)), pj = k % (rows >> 1); for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]]) one(pi * 2 + di, pj * 2 + dj); }
+    if (L === levels) break;
+    // the squares at L to split: on an edge of what is seen (a neighbour, side or corner, differs). Splitting the
+    // squares crossed by terrain edges as well found next to nothing more (<0.02% of the fine squares) at ten times the cost.
+    const at = (ci, cj) => F[(ci * B) * FR + cj * B];
+    const mark = new Uint8Array(cols * rows);
+    for (let ci = 0; ci < cols; ci++) for (let cj = 0; cj < rows; cj++) {
+      const v = at(ci, cj);
+      for (let di = -1; di <= 1 && !mark[ci * rows + cj]; di++) for (let dj = -1; dj <= 1; dj++) {
+        const ni = ci + di, nj = cj + dj;
+        if (ni >= 0 && nj >= 0 && ni < cols && nj < rows && at(ni, nj) !== v) { mark[ci * rows + cj] = 1; break; }
+      }
+    }
+    cand = [];
+    for (let k = 0; k < mark.length; k++) if (mark[k]) cand.push(k);
+  }
+  return { cols: FC, rows: FR, step: step / N, cells: F, evals };
+}
+
 /** The shared sight-line machinery of visibleCells / shotReachCells: terrain by bounding box, one 32 mm target per square. */
-function sightGrid(pieces, { step, w, h, r, groups }) {
+function sightGrid(pieces, { step, w, h, r, groups, rim = 4 }) {
   const P = pieces.filter(p => p.poly.length >= 3).map(p => {
     const xs = p.poly.map(q => q[0]), ys = p.poly.map(q => q[1]);
     return { p, g: groups.get(p.id), x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), ob: obscures(p), so: solid(p) };
@@ -443,12 +489,12 @@ function sightGrid(pieces, { step, w, h, r, groups }) {
   const target = (k) => {
     if (tgt[k]) return tgt[k];
     const x = (Math.floor(k / rows) + 0.5) * step, y = (k % rows + 0.5) * step;
-    return (tgt[k] = { t: terr({ x, y, fp, rot: 0 }), pts: sightPoints(x, y, fp, 0) });
+    return (tgt[k] = { t: terr({ x, y, fp, rot: 0 }), pts: sightPoints(x, y, fp, 0, rim) });
   };
   return {
     cols, rows, step,
     /** A model as a viewer: { x, y, fp, rot } (absolute). */
-    observer: (a, centreOnly = false) => ({ x: a.x, y: a.y, pts: centreOnly ? [[a.x, a.y]] : sightPoints(a.x, a.y, a.fp, a.rot ?? 0), t: terr({ x: a.x, y: a.y, fp: a.fp, rot: a.rot ?? 0 }) }),
+    observer: (a, centreOnly = false) => ({ x: a.x, y: a.y, pts: centreOnly ? [[a.x, a.y]] : sightPoints(a.x, a.y, a.fp, a.rot ?? 0, rim), t: terr({ x: a.x, y: a.y, fp: a.fp, rot: a.rot ?? 0 }) }),
     /** Can this viewer see the model on square k (any clear line)? */
     sees(o, k) {
       const tt = target(k);
@@ -647,12 +693,13 @@ export function chargeReach(move, p) {
  * Sight from ONE model (u.models[i]) to every model of the units in `targets` (1.199.0, the Plan's 👁 Sight tool):
  * the same lines as modelSight (any part to any part, through the areas and features either model stands in).
  * Geometric only: no rule that changes visibility (Hidden, Lone Operative, Stealth).
- * -> [ [ { any, full }, ... per model ], ... per target unit ]
+ * `rim`: sight points round each base (sightPoints; the tool uses 8). line: the first clear line found, [a, b] (null if none).
+ * -> [ [ { any, full, line }, ... per model ], ... per target unit ]
  */
-export function modelSees(u, i, targets, pieces, groups = areaGroups(pieces)) {
+export function modelSees(u, i, targets, pieces, groups = areaGroups(pieces), { rim = 4 } = {}) {
   const ma = modelAbs(u, u.models[i]), ta = modelTerrain(ma, pieces, groups);
   return targets.map(t => t.models.map(m => {
     const mb = modelAbs(t, m);
-    return modelSight(ma, mb, pieces, groups, ta, modelTerrain(mb, pieces, groups));
+    return modelSight(ma, mb, pieces, groups, ta, modelTerrain(mb, pieces, groups), { rim });
   }));
 }

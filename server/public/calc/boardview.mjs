@@ -15,7 +15,7 @@ import { advisePayload, payloadSize, promptText, tidyAnswer, parsePlan, resolveA
 import { SECONDARIES, PRIMARIES, coachActionNote, COACH_NO_ACTIONS } from './missions-11e.mjs';
 import { BATTLE_SHOCK_FLAG, HEROIC_NOTE, stratUses, shockedAtTurnStart } from './playtools.mjs';
 import { FLY_NOTE } from './paths.mjs';
-import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, shotReachCells, modelSees, advanceOdds, advanceMax, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
+import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, visibleCellsFine, shotReachCells, modelSees, advanceOdds, advanceMax, HIDDEN_RANGE, GONE_TO_GROUND } from './sight.mjs';
 import { inRange, ocInRange, planWarnings, arrivalZones, scoutCheck } from './planeval.mjs';
 import { photoFor, photoInfo, startPhoto, adjustPhoto, turnPhoto, removePhoto, photoScaleAt, _photoDebug } from './photoview.mjs';
 import { BASE_SIZES, baseToBase, measureError, fmtIn as fmtBase } from './measure.mjs';
@@ -3033,7 +3033,12 @@ function seeSvg(sel) {
 // model picks it (any unit, either army), a tap on it again lets it go; b.sight = { tk, i } follows the unit from step
 // to step. Shaded: where a model on a 32 mm base would be visible to it; a line to each model of the other army it
 // sees (solid: all of it, dashed: part of it), a grey ring on each one it cannot see. Geometric only, as 👁 What it can see.
+// 1.204.0: finer - 8 sight points round each base (not 4), the lines drawn along the clear line found (rim to rim past
+// a corner, not middle to middle), and the shading worked out to 1/8" at its edges (sight.visibleCellsFine). The 1"
+// squares show at once; the fine edge follows a moment later (SIGHT_RIM / SIGHT_LEVELS), so a tap never waits on it.
+const SIGHT_RIM = 8, SIGHT_LEVELS = 3;
 let sightCache = { key: '', v: null };
+let sightFineTimer = 0;
 function sightPick() {
   const b = boardState();
   if (b.mode !== 'sight' || !b.sight) return null;
@@ -3047,33 +3052,63 @@ function sightOf(pk) {
   const sig = (u) => `${u.tk}@${u.x.toFixed(2)},${u.y.toFixed(2)},${u.rot}:${u.models.map(m => `${m.dx.toFixed(2)},${m.dy.toFixed(2)}`).join(';')}`;
   const key = `${l.id}|${i}|${sig(t)}|${others.map(sig).join('|')}`;
   if (sightCache.key !== key) {
-    const t0 = performance.now();
-    const cells = visibleCells({ ...t, models: [t.models[i]] }, l.pieces);
-    const sees = modelSees(t, i, others, l.pieces);
+    const t0 = performance.now(), one = { ...t, models: [t.models[i]] };
+    const cells = visibleCells(one, l.pieces, { rim: SIGHT_RIM });
+    const sees = modelSees(t, i, others, l.pieces, undefined, { rim: SIGHT_RIM });
     const units = others.map((u, k) => ({ u, sees: sees[k], n: sees[k].filter(x => x.any).length }));
     const seen = units.reduce((a, r) => a + r.n, 0), total = units.reduce((a, r) => a + r.u.models.length, 0);
-    sightCache = { key, v: { cells, units, seen, total } };
-    console.log(`[board] sight: model ${i + 1} of ${t.tk} sees ${seen} of ${total} enemy models (${units.filter(r => r.n).length} of ${units.length} units), ${cells.cells.reduce((a, c) => a + c, 0)} squares (${Math.round(performance.now() - t0)} ms)`);
+    sightCache = { key, v: { cells, fine: false, units, seen, total } };
+    console.log(`[board] sight: model ${i + 1} of ${t.tk} sees ${seen} of ${total} enemy models (${units.filter(r => r.n).length} of ${units.length} units), ${cells.cells.reduce((a, c) => a + c, 0)} squares of 1" (${Math.round(performance.now() - t0)} ms, ${SIGHT_RIM} points round each base)`);
+    // the fine edge, after the board has been drawn: swapped into #sight-shade when it is still the same model and places
+    clearTimeout(sightFineTimer);
+    sightFineTimer = setTimeout(() => {
+      if (sightCache.key !== key) return;
+      const t1 = performance.now();
+      const fine = visibleCellsFine(one, l.pieces, { rim: SIGHT_RIM, levels: SIGHT_LEVELS });
+      if (sightCache.key !== key) return;
+      sightCache.v.cells = fine; sightCache.v.fine = true;
+      const on = fine.cells.reduce((a, c) => a + c, 0);
+      console.log(`[board] sight: fine edge for model ${i + 1} of ${t.tk}: ${on} squares of ${fine.step}" (${fine.evals} worked out of ${fine.cells.length}, ${Math.round(performance.now() - t1)} ms)`);
+      const g = document.getElementById('sight-shade');
+      if (g) { g.innerHTML = shadeBody(fine, C[t.side]); g.setAttribute('data-seen', String(on)); g.setAttribute('data-fine', '1'); g.setAttribute('data-step', String(fine.step)); }
+    }, 30);
   }
   return sightCache.v;
+}
+/**
+ * The squares seen, as ONE picture: a pixel per square (canvas -> PNG), drawn over the table with its pixels kept
+ * square (image-rendering: pixelated), so the 1/8" edge has no seams between thousands of rects. Without a canvas
+ * (no document): a rect per run down each column.
+ */
+function shadeBody(c, hex) {
+  const W = c.cols * c.step, H = c.rows * c.step;
+  const cv = globalThis.document?.createElement?.('canvas');
+  const x2 = cv?.getContext?.('2d');
+  if (!x2) {
+    const out = [];
+    for (let i = 0; i < c.cols; i++) for (let j = 0; j < c.rows;) {
+      if (!c.cells[i * c.rows + j]) { j++; continue; }
+      let k = j; while (k < c.rows && c.cells[i * c.rows + k]) k++;
+      out.push(`<rect x="${f2(i * c.step)}" y="${f2(j * c.step)}" width="${c.step}" height="${f2((k - j) * c.step)}" fill="${hex}" fill-opacity="0.22"/>`);
+      j = k;
+    }
+    return out.join('');
+  }
+  cv.width = c.cols; cv.height = c.rows;
+  const img = x2.createImageData(c.cols, c.rows), d = img.data;
+  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), bl = parseInt(hex.slice(5, 7), 16), al = Math.round(0.24 * 255);
+  for (let i = 0; i < c.cols; i++) for (let j = 0; j < c.rows; j++) if (c.cells[i * c.rows + j]) {
+    const o = (j * c.cols + i) * 4; d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = al;
+  }
+  x2.putImageData(img, 0, 0);
+  return `<image data-sight-img="${c.cols}x${c.rows}" href="${cv.toDataURL('image/png')}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" style="image-rendering:pixelated"/>`;
 }
 /** Under the map: shading (under the bases). */
 function sightShadeSvg() {
   const pk = sightPick(), v = sightOf(pk);
   if (!v) return '';
-  const c = v.cells, out = [`<g id="sight-shade" data-seen="${c.cells.reduce((a, x) => a + x, 0)}" fill="${C[pk.t.side]}" fill-opacity="0.2" pointer-events="none">`];
-  for (let i = 0; i < c.cols; i++) {
-    let j = 0;
-    while (j < c.rows) {
-      if (!c.cells[i * c.rows + j]) { j++; continue; }
-      let k = j;
-      while (k < c.rows && c.cells[i * c.rows + k]) k++;
-      out.push(`<rect x="${i * c.step}" y="${j * c.step}" width="${c.step}" height="${(k - j) * c.step}"/>`);
-      j = k;
-    }
-  }
-  out.push('</g>');
-  return out.join('');
+  const c = v.cells;
+  return `<g id="sight-shade" data-seen="${c.cells.reduce((a, x) => a + x, 0)}" data-fine="${v.fine ? 1 : 0}" data-step="${c.step}" pointer-events="none">${shadeBody(c, C[pk.t.side])}</g>`;
 }
 /** Over the bases: the model picked, its lines to the models it sees, a ring on the ones it does not. */
 function sightLinesSvg() {
@@ -3083,7 +3118,9 @@ function sightLinesSvg() {
   const out = [`<g id="sight-layer" data-tk="${pk.t.tk}" data-i="${pk.i}" data-seen="${v.seen}" data-total="${v.total}" pointer-events="none">`];
   for (const row of v.units) row.u.models.forEach((m, j) => {
     const s = row.sees[j], x = row.u.x + m.dx, y = row.u.y + m.dy, rr = Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0, 0.5) + 0.25;
-    if (s.any) out.push(`<line data-sight="${s.full ? 'full' : 'part'}" x1="${f2(pk.x)}" y1="${f2(pk.y)}" x2="${f2(x)}" y2="${f2(y)}" stroke="${col}" stroke-width="0.1" stroke-opacity="0.75"${s.full ? '' : ' stroke-dasharray="0.4 0.3"'}/>`);
+    // along the clear line found (middle to middle when that one is clear; else rim to rim, past the corner)
+    const [a, e] = s.line ?? [[pk.x, pk.y], [x, y]];
+    if (s.any) out.push(`<line data-sight="${s.full ? 'full' : 'part'}" x1="${f2(a[0])}" y1="${f2(a[1])}" x2="${f2(e[0])}" y2="${f2(e[1])}" stroke="${col}" stroke-width="0.1" stroke-opacity="0.75"${s.full ? '' : ' stroke-dasharray="0.4 0.3"'}/>`);
     else out.push(`<circle data-sight="none" cx="${f2(x)}" cy="${f2(y)}" r="${f2(rr)}" fill="none" stroke="#6b6b6b" stroke-width="0.12" stroke-dasharray="0.3 0.25"/>`);
   });
   out.push(`<circle cx="${f2(pk.x)}" cy="${f2(pk.y)}" r="${f2(r + 0.45)}" fill="none" stroke="${col}" stroke-width="0.22"/>`);
@@ -3103,8 +3140,10 @@ function sightInfoHtml() {
   if (!pk || !v) return `<div class="tiny" id="board-sight-info" style="margin-top:4px">👁 <b>Tap a model</b> on the map (either army) to see what it can see. One model at a time; tap it again, or 👁 Sight, to stop.</div>`;
   const name = shortName(pk.t.u.cu.name), n = pk.t.models.length;
   const list = v.units.map(r => `<span data-sight-unit="${esc(r.u.tk)}" style="white-space:nowrap">${esc(shortName(r.u.u.cu.name))} <b>${r.n}/${r.u.models.length}</b></span>`).join(' · ');
-  return `<div class="tiny" id="board-sight-info" style="margin-top:4px">👁 <b style="color:${C[pk.t.side]}">${esc(name)}</b>${n > 1 ? ` · model ${pk.i + 1} of ${n}` : ''}: sees <b>${v.seen} of ${v.total}</b> enemy models${v.units.length ? ` — ${list}` : ''}.
-    <span class="muted">Solid line: all of it visible; dashed: part of it; grey ring: not visible. Shaded: where a 32 mm model would be visible to it. Terrain only (13.x sight lines through areas and features); no Hidden, Stealth or other rules.</span>
+  const stepBtn = (d, lab, aria) => `<button class="chip" style="padding:0 8px;min-height:26px" data-action="board-sight-step" data-d="${d}" id="board-sight-${d > 0 ? 'next' : 'prev'}" aria-label="${aria}">${lab}</button>`;
+  const stepper = n > 1 ? ` <span style="white-space:nowrap">${stepBtn(-1, '◀', 'previous model')} model <b id="board-sight-k">${pk.i + 1}</b> of ${n} ${stepBtn(1, '▶', 'next model')}</span>` : '';
+  return `<div class="tiny" id="board-sight-info" style="margin-top:4px">👁 <b style="color:${C[pk.t.side]}">${esc(name)}</b>${stepper}: sees <b>${v.seen} of ${v.total}</b> enemy models${v.units.length ? ` — ${list}` : ''}.
+    <span class="muted">Each line is a clear sight line found (solid: all of it visible; dashed: part of it, the line runs past what hides the rest); grey ring: not visible. Shaded: where a 32 mm model would be visible to it, to 1/8" at the edge. 8 points round each base; ◀ ▶ steps through the models of the unit. Terrain only (13.x sight lines through areas and features); no Hidden, Stealth or other rules.</span>
     <button class="linkish tiny" data-action="board-sight-clear" id="board-sight-clear">Let it go</button></div>`;
 }
 
@@ -5485,6 +5524,15 @@ export function boardAction(action, el) {
       if (b.mode === 'sight') { b.mode = 'move'; b.sight = null; } else { b.mode = 'sight'; b.ruler = null; }
       console.log(`[board] sight tool ${b.mode === 'sight' ? 'on' : 'off'}`);
       return 'render';
+    case 'board-sight-step': {
+      // ◀ ▶: the next / previous model of the same unit
+      const t = b.sight && placed().find(x => x.tk === b.sight.tk);
+      if (!t) return;
+      const n = t.models.length;
+      b.sight = { tk: t.tk, i: (b.sight.i + Number(el.dataset.d) + n) % n };
+      console.log(`[board] sight: step to model ${b.sight.i + 1} of ${n} of ${t.tk}`);
+      return 'render';
+    }
     case 'board-sight-clear':
       b.sight = null;
       console.log('[board] sight: let go');

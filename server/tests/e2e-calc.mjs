@@ -1215,7 +1215,7 @@ try {
   }
   // the forecast headline stays pinned in every Mission view
   await page.tap('button[data-action="view"][data-value="setup"]');
-  check('the top bar has the steps (Game … Play), Set-up has Set-up / Cards, and the forecast headline is pinned', (await page.locator('#steps .tab').count()) === 6 && (await page.locator('#tools .tool-btn').count()) === 2 && (await page.locator('#mission-top .seg button[data-action="mission-tab"]').count()) === 2 && /you win/.test(await page.textContent('#fc-mini')));
+  check('the top bar has the steps (Game … Play), Set-up has Set-up / Cards, and the forecast headline is pinned', (await page.locator('#steps .tab').count()) === 6 && (await page.locator('#tools .tool-btn').count()) === 3 && (await page.locator('#mission-top .seg button[data-action="mission-tab"]').count()) === 2 && /you win/.test(await page.textContent('#fc-mini')));
   // secondary card sheet (Cards view)
   await page.tap('button[data-action="mission-tab"][data-value="cards"]');
   await page.waitForSelector('#mission-cards tr.card-row');
@@ -5661,7 +5661,7 @@ Aggressor Squad (95 points)
     await fp.fill('textarea[data-side="A"]', SW_LIST); await fp.tap('button[data-action="parse"][data-side="A"]');
     await fp.fill('textarea[data-side="B"]', ORK_LIST); await fp.tap('button[data-action="parse"][data-side="B"]');
     const flow = () => fp.evaluate(() => ({ view: window.__calc.state.view, step: document.querySelector('#steps .tab.on')?.id ?? null, live: !!window.__calc.board().plan?.live, pane: document.querySelector('#play-panes .on')?.id ?? (document.getElementById('game-bar') ? 'game-bar' : null) }));
-    check('the top bar: Game, Armies, Set-up, Plan, Forecast, Play, then the Intel and Attack tools', (await fp.locator('#steps .tab').allInnerTexts()).join('|') === 'Game|Armies|Set-up|Plan|Forecast|Play' && (await fp.locator('#tools .tool-btn').count()) === 2);
+    check('the top bar: Game, Armies, Set-up, Plan, Forecast, Play, then the Rules, Intel and Attack tools', (await fp.locator('#steps .tab').allInnerTexts()).join('|') === 'Game|Armies|Set-up|Plan|Forecast|Play' && (await fp.locator('#tools .tool-btn').count()) === 3 && (await fp.locator('#tools .tool-btn').first().getAttribute('id')) === 'tool-rules');
     await fp.tap('#armies-next');
     await fp.waitForSelector('#setup-plan');
     check('Armies → Next: Set-up opens the set-up checklist', (await flow()).step === 'tab-setup');
@@ -6417,6 +6417,40 @@ Aggressor Squad (95 points)
     await pp.locator('#board-lay-bar').screenshot({ path: join(SHOTS, 'calc_195_layouts_phone.png') });
     await yph.close();
   }
+  // --- 📜 Rules (1.203.0): the army's rules on one crib sheet, a tool at the top like Intel
+  if (sec(15)) {
+    for (const [nm, opts] of [['desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: true }], ['phone', devices['Pixel 7']]]) {
+      const cctx = await browser.newContext(opts);
+      const cp = await cctx.newPage();
+      cp.on('pageerror', e => consoleErrors.push(`rules ${nm}: ${e}`));
+      cp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`rules ${nm}: ${m.text()}`); });
+      await cp.goto(`${BASE}/calc/`); await cp.waitForSelector('textarea[data-side="A"]');
+      await cp.fill('textarea[data-side="A"]', readFileSync(join(here, 'fixtures', 'nr-custodes-1995.txt'), 'utf8')); await cp.tap('button[data-action="parse"][data-side="A"]');
+      await cp.fill('textarea[data-side="B"]', ORK_LIST); await cp.tap('button[data-action="parse"][data-side="B"]');
+      check(`${nm}: 📜 Rules is the first tool at the top`, (await cp.locator('#tools .tool-btn').first().getAttribute('id')) === 'tool-rules');
+      await cp.tap('#tool-rules');
+      await cp.waitForSelector('#crib-sheet');
+      const crib = await cp.evaluate(() => ({
+        side: document.querySelector('#rules-head .seg button.on, #rules-head .seg button[aria-pressed="true"]')?.textContent ?? '',
+        blocks: [...document.querySelectorAll('[data-crib-block]')].map(e => e.dataset.cribBlock + (e.classList.contains('fav') ? '*' : '')),
+        phases: [...document.querySelectorAll('[data-crib="strats"] [data-crib-phase]')].map(e => e.dataset.cribPhase),
+        enh: document.querySelectorAll('[data-crib="enhancements"] .crib-card').length, units: document.querySelectorAll('.crib-unit').length,
+        core: document.querySelector('#crib-core')?.open, w: document.documentElement.scrollWidth, vw: innerWidth,
+      }));
+      check(`${nm}: my army (Custodes): the six ka’tah as cards, Dacatarai starred (Dread Host’s favoured), then detachment rules, enhancements, stratagems by phase and the units`,
+        /Custodes/.test(crib.side) && crib.blocks.join() === 'CONSERVAI,CALISTUS,SALVUS,DACATARAI*,KAPTARIS,RENDAX' && crib.phases.join() === 'command,movement,shooting,charge,fight' && crib.enh === 2 && crib.units >= 6 && crib.core === false && crib.w <= crib.vw + 1, JSON.stringify(crib));
+      await cp.screenshot({ path: join(SHOTS, `calc_203_rules_${nm}.png`) });
+      await cp.locator('#crib-jump button[data-to="crib-core"]').tap();
+      const inView = await cp.waitForFunction(() => { const d = document.getElementById('crib-core'), r = d.getBoundingClientRect(); return d.open && r.top < innerHeight && r.bottom > 0; }, null, { timeout: 4000 }).then(() => true, () => false);
+      check(`${nm}: the jump row opens the core stratagems and brings them into view`, inView, JSON.stringify(await cp.evaluate(() => { const d = document.getElementById('crib-core'), r = d.getBoundingClientRect(); return { open: d.open, top: r.top, bottom: r.bottom, vh: innerHeight, y: scrollY }; })));
+      await cp.tap('#rules-head button[data-value="B"]');
+      await cp.waitForSelector('#crib-sheet');
+      check(`${nm}: B: the Orks' sheet`, /Orks/.test(await cp.textContent('.crib-title')) && (await cp.locator('[data-crib-block="DACATARAI"]').count()) === 0);
+      await cp.tap('#tool-close');
+      check(`${nm}: ✕ Back: the step it was opened over`, await cp.evaluate(() => window.__calc.state.view !== 'rules'));
+      await cctx.close();
+    }
+  }
   // --- 👁 Sight (1.200.0): any one model on the board, what it can see; a tap on it again lets it go
   if (sec(25)) {
     const sctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: true });
@@ -6448,6 +6482,29 @@ Aggressor Squad (95 points)
     check('a tap on a model: a line to each enemy model it sees, a grey ring on the rest, its view shaded, and the count per unit',
       lay.tk === mover.tk && lay.total > 20 && lay.seen > 0 && lay.lines === lay.seen && lay.none === lay.total - lay.seen && lay.shade > 0 && new RegExp(`sees ${lay.seen} of ${lay.total} enemy models`).test(info), JSON.stringify({ lay, info: info.slice(0, 200) }));
     check('…and the tap did not move the unit', JSON.stringify(await sTok(mover.tk)) === JSON.stringify(moved));
+    // 1.204.0: the fine edge (1/8") follows the 1" squares, without another tap
+    await sp.waitForFunction(() => document.getElementById('sight-shade')?.dataset.fine === '1', null, { timeout: 8000 });
+    const fine = await sp.evaluate(() => { const g = document.getElementById('sight-shade'); const im = g.querySelector('image[data-sight-img]'); return { step: +g.dataset.step, seen: +g.dataset.seen, img: im?.dataset.sightImg, w: +im?.getAttribute('width') }; });
+    check('1.204.0 Sight: the shading is worked out to 1/8" at its edge a moment later, drawn as one picture of 352 × 480 squares',
+      fine.step === 0.125 && fine.seen > 640 && fine.img === '352x480' && fine.w === 44, JSON.stringify(fine));
+    const lines = await sp.evaluate(() => [...document.querySelectorAll('#sight-layer line[data-sight]')].map(l => ['x1', 'y1', 'x2', 'y2'].map(a => +l.getAttribute(a))));
+    const toks = await sp.evaluate(() => window.__calc.board().tokens);
+    const ring = await sp.evaluate(() => { const c = [...document.querySelectorAll('#sight-layer circle')].pop(); return [+c.getAttribute('cx'), +c.getAttribute('cy')]; });
+    check('1.204.0 Sight: each line is a clear line found: from the base of the model picked to a unit of the other army',
+      lines.length === lay.seen && lines.every(([x1, y1, x2, y2]) => Math.hypot(x1 - ring[0], y1 - ring[1]) < 0.75 && toks.some(t => !t.tk.startsWith('A:') && Math.hypot(t.x - x2, t.y - y2) < 6)), JSON.stringify({ ring, lines: lines.slice(0, 3) }));
+    const nm = (await sp.textContent('#board-sight-info')).match(/model (\d+) of (\d+)/);
+    if (nm && +nm[2] > 1) {
+      const k0 = +nm[1], k1 = k0 % +nm[2] + 1;
+      await sp.tap('#board-sight-next');
+      await sp.waitForFunction((k) => document.getElementById('sight-layer')?.dataset.i === String(k - 1), k1);
+      check('1.204.0 Sight: ▶ steps to the next model of the unit (◀ back), one at a time',
+        new RegExp(`model ${k1} of`).test(await sp.textContent('#board-sight-info')) && (await sp.locator('#sight-layer').count()) === 1, nm[0]);
+      await sp.waitForFunction(() => document.getElementById('sight-shade')?.dataset.fine === '1', null, { timeout: 8000 });
+      { const a = await sp.locator('#board-host').boundingBox(), z = await sp.locator('#board-sight-info').boundingBox(); await sp.screenshot({ path: join(SHOTS, 'calc_204_sight_fine.png'), clip: { x: a.x, y: Math.max(0, a.y), width: a.width, height: Math.min(900 - Math.max(0, a.y), z.y + z.height - a.y + 6) } }); }
+      await sp.tap('#board-sight-prev');
+      await sp.waitForFunction((k) => document.getElementById('sight-layer')?.dataset.i === String(k - 1), k0);
+      check('…◀ back to the one tapped', new RegExp(`model ${k0} of`).test(await sp.textContent('#board-sight-info')));
+    } else check('1.204.0 Sight: the unit picked has more than one model to step through', false, nm?.[0] ?? 'no "model k of n"');
     { const a = await sp.locator('#board-host').boundingBox(), z = await sp.locator('#board-sight-info').boundingBox(); await sp.screenshot({ path: join(SHOTS, 'calc_200_sight.png'), clip: { x: a.x, y: Math.max(0, a.y), width: a.width, height: Math.min(900 - Math.max(0, a.y), z.y + z.height - a.y + 6) } }); }
     // a model of the other army: it is the one looked from now (one at a time)
     const ork = await sp.evaluate(() => window.__calc.board().tokens.find(t => t.tk.startsWith('B:')));
