@@ -61,7 +61,10 @@ export function bcpHeader(text) {
     if (disp) k--;
     const fac = k >= 0 ? findIn(ds.factions, parts[k]) : null;
     if (!fac) continue;
-    const parent = fac.parent_faction_id ? findIn({ find: () => ds.factions.get(fac.parent_faction_id) })?.name : null;
+    // the GW app writes the parent faction as "Space Marines" (the record's name, "Adeptus Astartes", made the
+    // package read the chapter line as a detachment when this header is the list's first line) (1.222.0)
+    const parent = fac.parent_faction_id === 'adeptus-astartes' ? 'Space Marines'
+      : fac.parent_faction_id ? findIn({ find: () => ds.factions.get(fac.parent_faction_id) })?.name : null;
     const pts = Number(m[2].replace(/,/g, ''));
     const name = parts.slice(0, k).join(' - ') || 'Army';
     const header = [`${name} (${pts} points)`, '', ...(parent ? [parent] : []), fac.name,
@@ -104,29 +107,62 @@ export function importText(text, { factionOverride = null } = {}) {
   const gw = extractGwAttachments(text);
   text = gw.text;
 
-  const res = dc.tryImportRoster(text, { dataset: ds }); // the patched dataset (store.js), not the pre-patch default
-  if (res.ok && res.roster) {
-    const r = res.roster;
-    const resolvedUnits = r.diagnostics?.resolved_units ?? 0;
-    const totalUnits = (r.units ?? []).length;
-    const usable = r.faction_id && totalUnits > 0 && resolvedUnits >= Math.ceil(totalUnits / 2);
-    if (usable) {
-      roster = r;
-      source = `package importer (${r.source?.format ?? '?'})`;
-      resolveRosterEnhancements(roster, notes);
-      for (const w of r.diagnostics?.warnings ?? []) {
-        notes.push(w.raw_name ? `${w.code}: ${w.raw_name}` : `${w.code}: ${w.message}`);
+  // Event exports the package misreads (1.222.0): "Adeptus Astartes (Blood Angels)" on one line.
+  text = tidyEventFormats(text);
+
+  // The text as pasted first; then, for a New Recruit unit body under a GW app
+  // header (the package reads neither half alone), the header written the WTC way.
+  for (const [how, t] of [['as pasted', text], ['GW header as WTC', gwHeaderAsWtc(text)]]) {
+    if (roster || !t) continue;
+    const res = dc.tryImportRoster(t, { dataset: ds }); // the patched dataset (store.js), not the pre-patch default
+    if (res.ok && res.roster) {
+      const r = res.roster;
+      const fixes = [];
+      dropGroupHeaders(r, fixes);
+      resolveRenamedUnits(r, fixes);
+      const resolvedUnits = (r.units ?? []).filter(u => u.ref?.id).length;
+      const totalUnits = (r.units ?? []).length;
+      const usable = r.faction_id && totalUnits > 0 && resolvedUnits >= Math.ceil(totalUnits / 2);
+      if (usable) {
+        roster = r;
+        source = `package importer (${r.source?.format ?? '?'}${how === 'as pasted' ? '' : `, ${how}`})`;
+        notes.push(...fixes);
+        // the list's own name: ListForge's "List Name:" (the package takes its first group line), and the GW title
+        // line the WTC header replaced
+        const title = text.match(/^\s*List Name:\s*(.+?)\s*$/im)?.[1]
+          ?? (how === 'as pasted' ? null : text.split(/\r?\n/).find(l => l.trim())?.replace(/\s*\(\s*[\d,]+\s*points?\s*\)\s*$/i, '').trim());
+        if (title) roster.name = title.slice(0, 80);
+        applyHeaderFacts(roster, text, notes);
+        resolveRosterEnhancements(roster, notes);
+        for (const w of r.diagnostics?.warnings ?? []) {
+          notes.push(w.raw_name ? `${w.code}: ${w.raw_name}` : `${w.code}: ${w.message}`);
+        }
+      } else {
+        notes.push(`package importer (${how}) matched ${resolvedUnits}/${totalUnits} units` +
+          (r.faction_id ? '' : ' and no faction'));
       }
-    } else {
-      notes.push(`package importer matched ${resolvedUnits}/${totalUnits} units` +
-        (r.faction_id ? '' : ' and no faction') + ' — trying the legacy parser');
+    } else if (res.reason) {
+      notes.push(`package importer (${how}): ${res.reason}`);
     }
-  } else if (res.reason) {
-    notes.push(`package importer: ${res.reason}`);
   }
 
   if (!roster) {
     roster = legacyParse(text, factionOverride, notes);
+  }
+  // A reader can take a layout it half understands (lines it does not know are skipped, quietly): when its units
+  // come far short of the list's own total and the line-by-line reader comes closer, that one is right.
+  const declared = declaredTotal(text);
+  if (roster && declared && Math.abs(listedTotal(roster) - declared) > 50) {
+    const loose = looseParse(text, factionOverride ?? roster.faction_id, []);
+    if (loose && Math.abs(listedTotal(loose) - declared) < Math.abs(listedTotal(roster) - declared)) {
+      notes.push(`${source ?? 'the importer'} read ${listedTotal(roster)} of the list's ${declared} pts — read line by line instead`);
+      roster = loose;
+      source = 'line-by-line reader';
+    }
+  }
+  if (!roster) {
+    roster = looseParse(text, factionOverride, notes);
+    if (roster) source = 'line-by-line reader';
   }
   if (!roster) {
     throw new Error('Could not parse the list. Supported: GW app, New Recruit (text/JSON), ListForge, rosterizer, or the plain "Faction (points)" format.');
@@ -229,6 +265,275 @@ function applyGwAttachments(roster, groups, notes) {
       };
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Event list formats (1.222.0). Checked against every list of a 127-player
+// event on Best Coast Pairings: GW app, New Recruit (WTC, simple, compact under
+// a GW app header), ListForge (detailed, with "A + B (N pts)" groups) and the
+// hand-written layouts players post.
+
+const DISPOSITION_IDS = {
+  'take and hold': 'take-and-hold', 'priority assets': 'priority-assets', 'purge the foe': 'purge-the-foe',
+  reconnaissance: 'reconnaissance', disruption: 'disruption',
+};
+const DISP_NAMES_RE = 'take and hold|priority assets|purge the foe|reconnaissance|disruption';
+// "Take and Hold", "Disposition: Reconnaissance", "+ FORCE DISPOSITION: Purge the Foe", "Mission: Purge the Foe"
+const DISP_LINE_RE = new RegExp(`^\\s*(?:\\+\\s*)?(?:(?:force\\s+)?disposition|mission)?\\s*:?\\s*(${DISP_NAMES_RE})\\s*$`, 'i');
+// "- Purge the Foe -" inside a one-line header ("Iron Hands - Purge the Foe - Medusa's Wrath, ... (2000 Points)")
+const DISP_INLINE_RE = new RegExp(`(?:^|\\s[-–—·|]\\s)(${DISP_NAMES_RE})(?=\\s[-–—·|]\\s|\\s*$)`, 'i');
+const UNIT_POINTS_RE = /\(\s*(\d{1,4})\s*(?:pts?|points?)\s*\)\s*$/i;
+
+/**
+ * The list's Force Disposition from its header: the first line that is a disposition, or names one.
+ * -> 'take-and-hold' | ... | null
+ */
+export function headerDisposition(text) {
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const m = line.match(DISP_LINE_RE) ?? (/\(\s*[\d,]+\s*points?\s*\)\s*$/i.test(line) || / [-–—] /.test(line) ? line.match(DISP_INLINE_RE) : null);
+    if (m) return DISPOSITION_IDS[m[1].toLowerCase()];
+  }
+  return null;
+}
+
+/** The detachment names a list's header gives, in the ways lists write them. -> string[] */
+export function headerDetachmentNames(text) {
+  const lines = String(text ?? '').split(/\r?\n/);
+  const split = (s) => s.split(/\s*(?:,\s*and\s+|,\s*|\s+and\s+|\s+\+\s+|\s+·\s+)\s*/i).map(x => x.replace(/\s*\(\s*\d+\s*DP\s*\)\s*$/i, '').trim()).filter(Boolean);
+  for (const line of lines) {
+    let m = line.match(/^(.+?)\s*\(\s*\d+\s*Detachment Points?\s*\)\s*$/i);
+    if (m) return split(m[1]);
+    m = line.match(/^\s*\+?\s*Detachment(?:\(s\)|s)?\s*:\s*(.+)$/i);
+    if (m) return split(m[1]);
+    if (/\(\s*\d+\s*DP\s*\)/i.test(line)) return split(line);
+  }
+  return [];
+}
+
+/** Text clean-ups before any reader sees the list. */
+export function tidyEventFormats(text) {
+  const lines = String(text ?? '').split(/\r?\n/);
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    // "Adeptus Astartes (Blood Angels)": the chapter on a line of its own, as the GW app writes it
+    const ch = line.match(/^\s*(?:Adeptus Astartes|Space Marines)\s*\(\s*([^)]+?)\s*\)\s*$/i);
+    if (ch && conv.factionIdForName(ch[1])) { out.push('Space Marines', ch[1]); continue; }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+/**
+ * A GW app header ("Name (2,000 Points)" / faction / [chapter] / "A and B (3 Detachment Points)" / disposition /
+ * "Strike Force (2,000 Points)") over a body the GW app does not write (New Recruit's "Char1: 1x Name (N pts): ..."),
+ * with the header written the WTC way, which the package reads with that body. null when there is no such header.
+ */
+export function gwHeaderAsWtc(text) {
+  const lines = String(text ?? '').split(/\r?\n/);
+  const di = lines.findIndex(l => /\(\s*\d+\s*Detachment Points?\s*\)\s*$/i.test(l));
+  if (di < 1 || di > 15) return null;
+  // the line straight above the detachments: the chapter under "Space Marines", or the faction itself
+  const factionName = [lines[di - 1], lines[di - 2]].map(l => String(l ?? '').trim()).find(l => l && conv.factionIdForName(l)) ?? null;
+  if (!factionName) return null;
+  const dets = headerDetachmentNames(lines[di]);
+  const disp = headerDisposition(lines.slice(di + 1, di + 3).join('\n'));
+  let end = di + 1;
+  while (end < lines.length && end <= di + 3 && (!lines[end].trim() || DISP_LINE_RE.test(lines[end]) || /^(?:Combat Patrol|Incursion|Strike Force|Onslaught)\b/i.test(lines[end].trim()))) end++;
+  const total = (lines.slice(0, di).join(' ').match(/\(\s*([\d,]+)\s*points?\s*\)/i)?.[1] ?? '').replace(/,/g, '');
+  const head = [
+    `+ FACTION KEYWORD: ${factionName}`,
+    `+ DETACHMENT: ${dets.join(', ')}`,
+    total ? `+ TOTAL ARMY POINTS: ${total}pts` : null,
+    '+ BATTLE SIZE: Strike Force (2000 point limit)',
+    disp ? `+ FORCE DISPOSITION: ${Object.keys(DISPOSITION_IDS).find(k => DISPOSITION_IDS[k] === disp).replace(/\b\w/g, c => c.toUpperCase()).replace(/ And /, ' and ').replace(/ The /, ' the ')}` : null,
+    '',
+  ].filter(l => l != null);
+  // the WTC body gives every unit a count ("1x Mortarion (390 pts): ..."); hand-edited lists drop it
+  const body = lines.slice(end).map(l => (/^[^\s\d].*?\(\s*\d+\s*pts?\s*\)\s*(?::.*)?$/i.test(l) && !/^(?:Char\d+:|Enhancement)/i.test(l) ? `1x ${l}` : l));
+  return [...head, ...body].join('\n');
+}
+
+/** Disposition and detachments from the header when the package missed them (ListForge's "Disposition:", "Detachment(s): A, B"). */
+function applyHeaderFacts(roster, text, notes) {
+  const disp = headerDisposition(text);
+  if (disp && roster.force_disposition !== disp) {
+    if (roster.force_disposition) notes.push(`Force Disposition read from the list header: ${disp} (the importer read ${roster.force_disposition})`);
+    roster.force_disposition = disp;
+  }
+  if (!roster.faction_id) return;
+  const found = headerDetachmentNames(text).map(n => conv.findDetachment(roster.faction_id, n));
+  const have = new Set((roster.detachments ?? []).map(d => d.ref?.id).filter(Boolean));
+  if (found.length > have.size && found.every(Boolean)) {
+    roster.detachments = found.map(d => ({ ref: { id: d.id, raw_name: d.name, resolved: true, candidates: [] }, dp_cost: d.detachment_points ?? 1 }));
+    notes.push(`detachments read from the list header: ${found.map(d => d.name).join(', ')}`);
+  }
+}
+
+/**
+ * ListForge's attached units come as a group line over its units: "Abaddon the Despoiler + Chosen (430 pts)", then
+ * "Abaddon the Despoiler (300 pts)" and "Chosen (130 pts)". The package reads the group line as one more (unknown)
+ * unit, which counts its points twice: drop it when its parts are the units after it.
+ */
+function dropGroupHeaders(roster, notes) {
+  const units = roster.units ?? [];
+  for (let i = units.length - 1; i >= 0; i--) {
+    const ru = units[i];
+    if (ru.ref?.id) continue;
+    const parts = String(ru.ref?.raw_name ?? '').split(/\s+\+\s+/).map(looseName);
+    if (parts.length < 2) continue;
+    const next = units.slice(i + 1, i + 1 + parts.length).map(u => looseName(u.ref?.raw_name ?? ''));
+    if (!parts.every((p, k) => next[k] === p)) continue;
+    units.splice(i, 1);
+    if (roster.diagnostics) {
+      roster.diagnostics.unresolved_units = Math.max(0, (roster.diagnostics.unresolved_units ?? 1) - 1);
+      roster.diagnostics.warnings = (roster.diagnostics.warnings ?? []).filter(w => w.raw_name !== ru.ref.raw_name);
+    }
+    notes.push(`"${ru.ref.raw_name}" is a group of the units under it, not a unit`);
+  }
+}
+
+/** A datasheet by name in the faction, else in its parent (a chapter's Space Marines datasheets). */
+function findUnitInArmy(factionId, name, notes) {
+  const found = conv.findUnitByName(factionId, name, notes, name);
+  if (found) return found;
+  const parent = dc.RAW_DATA.factions.find(f => f.id === factionId)?.parent_faction_id;
+  return parent ? conv.findUnitByName(parent, name, notes, name) : null;
+}
+
+/** New Recruit's renamed units, "Shugoki (Caanok Var)": the datasheet is in the brackets. */
+function resolveRenamedUnits(roster, notes) {
+  if (!roster.faction_id) return;
+  for (const ru of roster.units ?? []) {
+    if (ru.ref?.id) continue;
+    const inner = String(ru.ref?.raw_name ?? '').match(/\(([^()]+)\)\s*$/)?.[1];
+    const found = inner ? findUnitInArmy(roster.faction_id, inner, notes) : null;
+    if (!found) continue;
+    notes.push(`"${ru.ref.raw_name}" read as ${found.unit.name}`);
+    ru.ref = { id: found.unit.id, raw_name: found.unit.name, resolved: true, candidates: [] };
+    if (found.factionId !== roster.faction_id) ru._unit_faction_id = found.factionId;
+    if (roster.diagnostics) {
+      roster.diagnostics.resolved_units = (roster.diagnostics.resolved_units ?? 0) + 1;
+      roster.diagnostics.unresolved_units = Math.max(0, (roster.diagnostics.unresolved_units ?? 1) - 1);
+      roster.diagnostics.warnings = (roster.diagnostics.warnings ?? []).filter(w => !(w.code === 'unit-unresolved' && w.raw_name === inner) && w.raw_name !== `${String(ru.ref.raw_name)}`);
+    }
+  }
+}
+
+/** Points of a roster's units as listed (enhancements included). */
+function listedTotal(roster) {
+  return (roster.units ?? []).reduce((n, u) => n + (u.points ?? 0) + (u.enhancement_points ?? 0), 0);
+}
+
+/** The army's total as the list states it: "(1,995 Points)" on the title, "1965/2000 pts", "Total: 1995 pts", "Army Points: 1995". */
+export function declaredTotal(text) {
+  const t = String(text ?? '');
+  const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || null;
+  const m = t.match(/(?:^|\n)\s*(?:Total|Army Points|\+\s*TOTAL ARMY POINTS)\s*:\s*([\d,]{3,5})/i)
+    ?? t.match(/(?:^|\n)\s*([\d,]{3,5})\s*\/\s*[\d,]{3,5}\s*(?:pts|points)\b/i)
+    ?? t.match(/^[^\n]*\(\s*([\d,]{3,5})\s*points?\s*\)\s*$/im);
+  const v = num(m?.[1]);
+  return v && v >= 500 && v <= 3000 ? v : null;
+}
+
+/** Detachments named anywhere in the header lines, in whatever way they are written ("World Eaters · A · B"). */
+function looseDetachments(text, factionId) {
+  const strict = headerDetachmentNames(text).map(n => conv.findDetachment(factionId, n));
+  if (strict.length && strict.every(Boolean)) return strict;
+  const out = [];
+  for (const line of String(text ?? '').split(/\r?\n/).slice(0, 60)) {
+    if (/[[(]\s*\d+\s*(?:pts?|points?)\s*[\])]/i.test(line) && !/Detachment/i.test(line)) continue;
+    for (const part of line.replace(/^[^:]*:\s*/, '').split(/\s*(?:[·|—–+]|\s-\s|,\s*and\s+|,|\s+and\s+)\s*/i)) {
+      const d = conv.findDetachment(factionId, part.replace(/\s*\(.*?\)\s*$/, '').trim());
+      if (d && !out.includes(d)) out.push(d);
+    }
+  }
+  return out;
+}
+
+/**
+ * The last resort for layouts no exporter writes: every line "[Char1:] [10x] Name (N pts)" or "Name [N pts]" whose
+ * name is a datasheet of the army's faction is a unit; "Enhancement: X (+N pts)" under it is its enhancement;
+ * "Warlord" on its line makes it the warlord. Wargear is not read (units start from their default loadout), and
+ * squad sizes come from the points (normalizeImportedRoster). The faction is the first line, or part of a line,
+ * that names one.
+ */
+function looseParse(text, factionOverride, notes) {
+  const lines = String(text ?? '').split(/\r?\n/);
+  let factionId = factionOverride ?? null;
+  if (!factionId) {
+    for (const line of lines.slice(0, 40)) {
+      for (const part of line.split(/\s*(?:[·|—–]|\s-\s|,)\s*/)) {
+        const id = conv.factionIdForName(part.replace(/^.*?:\s*/, '').trim());
+        if (id) { factionId = id; break; }
+      }
+      if (factionId) break;
+    }
+  }
+  if (!factionId) return null;
+  const UNIT_RE = /^\s*(?:Char\d+:\s*)?(?:(\d+)\s*[x×]\s*)?(.+?)\s*[[(]\s*(\d{1,4})\s*(?:pts?|points?)\s*[\])]\s*(.*)$/i;
+  const units = [];
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
+    const en = line.match(/^\s*[•*-]?\s*Enhancements?:\s*(.+?)\s*\(\s*\+?\s*(\d+)\s*(?:pts?|points?)\s*\)/i);
+    if (en && units.length) {
+      const ru = units[units.length - 1];
+      ru.enhancement = { id: null, raw_name: en[1].trim(), resolved: false, candidates: [] };
+      ru.enhancement_points = Number(en[2]);
+      continue;
+    }
+    const m = line.match(UNIT_RE);
+    if (!m) continue;
+    // "Commander Shadowsun [WARLORD] [100 pts]"
+    const tagWarlord = /[[(]\s*warlord\s*[\])]/i.test(m[2]);
+    const name = m[2].replace(/\s*[[(]\s*warlord\s*[\])]\s*/ig, ' ').replace(/\s*[:\-–]\s*$/, '').trim();
+    // "Helbrute A", "Helbrute B": the player's own labels for two of a datasheet
+    const inner = name.match(/\(([^()]+)\)\s*$/)?.[1];
+    const found = findUnitInArmy(factionId, name, notes)
+      ?? (/\s[A-Z1-9]$/.test(name) ? findUnitInArmy(factionId, name.slice(0, -2), notes) : null)
+      ?? (inner ? findUnitInArmy(factionId, inner, notes) : null);
+    if (!found) continue;
+    const pts = Number(m[3]);
+    // the models: "10x Name", "Name [180 pts] (10 models)", or the "2x Model" lines under it
+    let under = 0;
+    for (let k = li + 1; k < lines.length; k++) {
+      const l = lines[k];
+      if (!l.trim() || UNIT_RE.test(l)) break;
+      const c = l.match(/^\s*(\d+)\s*[x×]\s+[A-Za-z]/);
+      if (c) under += Number(c[1]);
+    }
+    const models = Number(m[1]) || Number(m[4].match(/\(\s*(\d+)\s*models?\s*\)/i)?.[1]) || under || null;
+    const ru = {
+      ref: { id: found.unit.id, raw_name: found.unit.name, resolved: true, candidates: [] },
+      model_count: models ?? 1,
+      points: pts,
+      is_warlord: tagWarlord || /\bwarlord\b/i.test(m[4]),
+      enhancement: null,
+      enhancement_points: null,
+      wargear: [],
+      leader_attachment: null,
+    };
+    if (found.factionId !== factionId) ru._unit_faction_id = found.factionId;
+    units.push(ru);
+  }
+  if (!units.length) return null;
+  // the enhancement points were inside the unit's price where the list adds them in
+  for (const ru of units) if (ru.enhancement_points && ru.points > ru.enhancement_points) ru.points -= ru.enhancement_points;
+  const dets = looseDetachments(text, factionId);
+  const declared = declaredTotal(text);
+  notes.push(`read line by line: ${units.length} units (wargear not read — each unit starts from its default loadout)`);
+  return {
+    name: lines.find(l => l.trim() && !/^[+=─-]+$/.test(l.trim()))?.trim().replace(UNIT_POINTS_RE, '').slice(0, 80) || 'Imported list',
+    source: { format: 'loose', generated_by: 'line-by-line' },
+    faction_id: factionId,
+    detachments: dets.map(d => ({ ref: { id: d.id, raw_name: d.name, resolved: true, candidates: [] }, dp_cost: d.detachment_points ?? 1 })),
+    battle_size: 'strike-force',
+    force_disposition: headerDisposition(text),
+    points: { declared_limit: 2000, detachment_cap: 3, total_reported: declared, total_computed: 0 },
+    units,
+    game_version: { edition: '11th', dataslate: 'launch' },
+    diagnostics: { resolved_units: units.length, unresolved_units: 0, resolved_weapons: 0, unresolved_weapons: 0, warnings: [] },
+  };
 }
 
 /**
@@ -389,7 +694,20 @@ export function candidatesFor(factionId, name) {
 
 export function normalizeImportedRoster(roster, notes = []) {
   if (!roster.faction_id) return roster;
+  // The store's datasheet lookups fall back to the Army Builder's open roster's faction, not this one's: a datasheet
+  // id several factions share (World Eaters' and Emperor's Children's "chaos-terminators") then resolved to the other
+  // faction's record, and a 10-model squad snapped to 5. Pin each unit to this roster's faction while normalizing.
+  const pinned = (roster.units ?? []).filter(ru => ru.ref?.id && !ru._unit_faction_id);
+  for (const ru of pinned) ru._unit_faction_id = roster.faction_id;
+  try {
+    normalizeUnits(roster, notes);
+  } finally {
+    for (const ru of pinned) if (ru._unit_faction_id === roster.faction_id) delete ru._unit_faction_id;
+  }
+  return roster;
+}
 
+function normalizeUnits(roster, notes) {
   for (const ru of roster.units ?? []) {
     if (!ru.ref?.id) continue;
     let data = unitData(ru.ref.id, ru._unit_faction_id);
