@@ -450,6 +450,44 @@ function liveSource() {
   const k = i >= 0 ? i : root.variants.findIndex(v => !v.live);
   return k >= 0 ? { v: root.variants[k], steps: resolveSteps(root.variants, k) } : null;
 }
+// ---- ⇢ Move to plan (1.202.0): on the live table, my units go where the plan behind it has them at the end of the
+// battle round on screen (its last turn after that); the ones that went differently are then moved by hand. Units
+// destroyed or not in this game stay off; the opponent's units are not touched. One change: ↶ Undo puts them back.
+const TO_PLAN_KEYS = ['x', 'y', 'rot', 'per', 'gap', 'mo', 'in', 'ch'];
+/** The moves "Move to plan" would make on the step on screen: { name, at, beyond, step, moves: [{ tk, p }] } or null. */
+function planMovesNow() {
+  const lv = livePlan(), src = lv ? liveSource() : null, si = curIndex();
+  if (!src || si < 1) return null;
+  const me = ctx.me?.() ?? 'A', last = src.steps.length - 1, at = Math.min(si, last);
+  const plan = src.steps[at]?.tokens ?? {}, here = curSteps()[si]?.tokens ?? {};
+  const moves = [];
+  for (const [tk, p] of Object.entries(plan)) {
+    if (!p || !tk.startsWith(`${me}:`)) continue;
+    const u = unitInfo(...tk.split(':'));
+    if (!u || u.dead || lv.out?.[tk]) continue;
+    const h = here[tk];
+    const same = h && (h.in ?? null) === (p.in ?? null) && (p.in != null || Math.hypot(h.x - p.x, h.y - p.y) <= GHOST_MIN);
+    if (!same) moves.push({ tk, p });
+  }
+  return { name: src.v.name, at, beyond: si > last, step: at === 0 ? 'deployment' : `the end of ${src.steps[at]?.name ?? ''}`, moves };
+}
+function moveToPlan() {
+  const pm = planMovesNow(), lv = livePlan(), si = curIndex(), st = curSteps()[si];
+  if (!pm || !pm.moves.length || !st) return 0;
+  st.tokens ??= {};
+  for (const { tk, p } of pm.moves) {
+    const pos = st.tokens[tk] ?? (st.tokens[tk] = {});
+    for (const k of TO_PLAN_KEYS) { if (p[k] === undefined) delete pos[k]; else pos[k] = cloneJson(p[k]); }
+    // how it moved: as the plan says when the player set it there, else worked out from the distance (autoHow)
+    if (p.how && !p.howAuto) { pos.how = p.how; if (p.roll != null) pos.roll = p.roll; else delete pos.roll; delete pos.howAuto; }
+    else { delete pos.how; delete pos.howAuto; delete pos.roll; autoHow(tk); }
+  }
+  const n = pm.moves.length;
+  boardState().toPlanNote = { id: lv.id, si, text: `Moved ${n} unit${n === 1 ? '' : 's'} to where “${pm.name}” has ${n === 1 ? 'it' : 'them'} at ${pm.step}${pm.beyond ? ' (the plan’s last turn)' : ''}. Move any that went differently on the table; ↶ Undo puts them back.` };
+  console.log(`[board] live table: moved ${n} unit(s) to the plan "${pm.name}" at ${pm.step} (${pm.moves.map(m => m.tk).join(', ')})`);
+  persistBoard();
+  return n;
+}
 /** A unit's notes in the plan behind the live table: [{ step, note }] for Deploy and the battle round on screen. */
 function liveNotes(tk) {
   const src = liveSource();
@@ -861,7 +899,7 @@ export function boardTurnDone(prev, now) {
   while (lv.steps.length <= now.round) lv.steps.push({ name: `Turn ${lv.steps.length}`, tokens: cloneJson(lv.steps[lv.steps.length - 1].tokens) });
   lv.cur = Math.min(now.round, lv.steps.length - 1);
   for (const tk of Object.keys(lv.shock ?? {})) if (tk.startsWith(`${now.turn}:`)) delete lv.shock[tk];
-  lv.seen = {}; boardState().placing = null;
+  lv.seen = {}; boardState().placing = null; boardState().toPlanNote = null;
   // (a unit's row drawn on the map belongs to the turn that ended; "Plan on map" is a switch and stays as it was set)
   { const bs = boardState(); if (bs.hint && bs.hint.kind !== 'coach-all') bs.hint = null; }
   console.log(`[board] live table: kept the table at the end of round ${prev.round}, ${prev.turn}'s turn (${Object.keys(last.tokens).length} units); now round ${now.round}, ${now.turn}'s turn`);
@@ -902,12 +940,14 @@ function liveBarHtml() {
   const who = (X) => `${X} · ${esc(st.armies[X]?.faction ?? '')}`;
   const nowIdx = Math.min(g.round, lv.steps.length - 1), onNow = curIndex() === nowIdx;
   const fresh = liveFresh(lv, g);
+  const toPlan = onNow && !g.over ? planMovesNow() : null, tpn = b.toPlanNote && b.toPlanNote.id === lv.id && b.toPlanNote.si === curIndex() ? b.toPlanNote.text : '';
   const stampTxt = lv.stamp ? `round ${lv.stamp.round}, ${lv.stamp.turn}'s turn` : null;
   const head = g.over ? 'the battle is over' : `Round <b>${g.round}</b> · <b style="color:var(--side-${g.turn.toLowerCase()}-ink)">${who(g.turn)}</b>'s turn${phase ? ` · ${phase}` : ''}`;
   return `<div class="card live-bar ${fresh ? 'fresh' : 'stale'}" id="board-live-bar" data-fresh="${fresh ? 1 : 0}" data-round="${g.round}" data-turn="${g.turn}">
     <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
       <span class="grow small"><b>🔴 Live table</b> · ${head}${g.started ? '' : ' <span class="muted">(no game on the tracker yet: Play)</span>'}</span>
       ${liveSource() ? `<button class="chip nocheck${b.vsPlan ? ' on' : ''}" data-action="board-vs-plan" id="board-vs-plan" aria-pressed="${!!b.vsPlan}" title="Dashed bases: where your plan has your units at the end of this round">📐 vs plan</button>` : ''}
+      ${toPlan ? `<button class="chip nocheck" data-action="board-to-plan" id="board-to-plan" data-n="${toPlan.moves.length}" ${toPlan.moves.length ? '' : 'disabled'} title="${toPlan.moves.length ? `Move your ${toPlan.moves.length} unit${toPlan.moves.length === 1 ? '' : 's'} that are not where “${esc(toPlan.name)}” has them at ${esc(toPlan.step)}; then move any that went differently` : `Your units are where “${esc(toPlan.name)}” has them at ${esc(toPlan.step)}`}">⇢ Move to plan${toPlan.moves.length ? ` (${toPlan.moves.length})` : ''}</button>` : ''}
       ${onNow ? `<button class="btn ${fresh ? 'ghost' : 'primary'}" data-action="board-live-confirm" id="board-live-confirm">${fresh ? '✓ Positions current' : '✓ Positions are current'}</button>`
     : `<button class="btn primary" data-action="board-step" data-i="${nowIdx}" id="board-live-now">Go to now</button>`}
     </div>
@@ -915,6 +955,7 @@ function liveBarHtml() {
     : fresh ? `Confirmed for this turn${lv.stamp.phase && lv.stamp.phase !== g.phase ? ` (in the ${esc(lv.stamp.phase)} phase)` : ''}. Move a unit here whenever it moves on the table.`
       : stampTxt ? `⚠ Last confirmed in ${stampTxt}. Move the units to where they are on the table now, then confirm.`
         : `⚠ These positions come from your plan “${esc(lv.liveFrom ?? 'Main')}”. Move the units to where they are on the table now, then confirm.`}</div>
+    ${tpn ? `<div class="tiny" id="board-to-plan-note" style="margin-top:4px">⇢ ${esc(tpn)}</div>` : ''}
     ${b.vsPlan ? `<div class="tiny" id="board-vs-plan-info" style="margin-top:4px">${compareInfo() || 'The plan has no positions for this round.'}${planVpHtml()}</div>` : ''}
   </div>`;
 }
@@ -5361,8 +5402,10 @@ export function boardAction(action, el) {
   const st = ctx.state;
   switch (action) {
     case 'board-undo':
+      b.toPlanNote = null;   // (a "Moved to the plan" note no longer says what is on the table)
       return undoBoard() ? 'render' : null;
     case 'board-redo':
+      b.toPlanNote = null;
       return redoBoard() ? 'render' : null;
     case 'board-models': {
       const tk = b.sel;
@@ -5949,6 +5992,12 @@ export function boardAction(action, el) {
     case 'board-playout-plan': if (playOutToPlan()) { b.sel = b.sel2 = null; return 'render'; } return null;
     // ---- the coach's card
     case 'board-coach-toggle': b.coachOpen = b.coachOpen === false; refreshBoard(); return null;
+    case 'board-to-plan': {
+      if (!livePlan()) return null;
+      b.sel = b.sel2 = null; b.modelsOf = null;
+      moveToPlan();
+      return 'render';
+    }
     case 'board-vs-plan': b.vsPlan = !b.vsPlan; console.log(`[board] vs plan: ${b.vsPlan ? 'the plan\'s positions drawn on the live table' : 'off'}`); refreshBoard(); return null;
     case 'board-coach-tab': b.coachTab = el.dataset.value; b.coachOpen = true; try { localStorage.setItem(COACH_TAB_KEY, b.coachTab); } catch { /* best effort */ } console.log(`[board] coach: the ${b.coachTab} tab`); refreshBoard(); return null;
     case 'board-coach-more': b.coachAll = !b.coachAll; coachRedraw(); return null;
