@@ -87,6 +87,7 @@ async function waitForServer() {
 const PREINSTALLED = '/opt/pw-browsers/chromium';
 const SW_LIST = readFileSync(join(here, 'fixtures', 'gw-space-wolves-2000.txt'), 'utf8');
 const ORK_LIST = readFileSync(join(here, 'fixtures', 'gw-orks-1000.txt'), 'utf8');
+const BCP_LIST = readFileSync(join(here, 'fixtures', 'bcp-iron-hands-2000.txt'), 'utf8');
 // the Space Wolves list with every price as in the Munitorum Field Manual v1.7 (9 Dec 2026), the calculator's points
 const SW17_LIST = readFileSync(join(here, 'fixtures', 'gw-space-wolves-2000-v17.txt'), 'utf8');
 
@@ -5859,6 +5860,27 @@ Aggressor Squad (95 points)
     await op.tap('#opp-to-phase'); await op.waitForSelector('#phase-sheet');
     check('"All their rules, phase by phase" opens By phase on the opponent\'s army', /^Orks, phase by phase/.test(await op.textContent('#phase-sheet .title')) && (await op.getAttribute('#intel-mode button[data-value="phase"]', 'aria-pressed')) !== 'false');
     await octx.close();
+    // (1.218.0) a Best Coast Pairings list: faction, Force Disposition and detachments all on one header line
+    const bctx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, hasTouch: true });
+    const bp = await bctx.newPage();
+    bp.on('pageerror', e => consoleErrors.push(`bcp-list: ${e}`));
+    bp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`bcp-list: ${m.text()}`); });
+    await bp.goto(`${BASE}/calc/`); await bp.waitForSelector('textarea[data-side="A"]');
+    await bp.fill('textarea[data-side="A"]', SW_LIST); await bp.tap('button[data-action="parse"][data-side="A"]');
+    await bp.fill('textarea[data-side="B"]', BCP_LIST); await bp.tap('button[data-action="parse"][data-side="B"]');
+    await bp.tap('#tool-intel'); await bp.waitForSelector('#intel-mode');
+    await bp.tap('#intel-mode button[data-value="opp"]');
+    await bp.waitForSelector('#opp-threats', { timeout: 120000 });
+    const bh = await bp.evaluate(() => ({
+      title: document.querySelector('#opp-sheet .title').textContent,
+      sub: document.querySelector('#opp-sheet .muted.small').textContent.replace(/\s+/g, ' '),
+      strats: [...document.querySelectorAll('[data-gotcha="strat"] summary')].map(e => e.textContent.replace(/\s+/g, ' ').trim()),
+      text: document.getElementById('opp-host').textContent,
+    }));
+    check('(1.218.0) a Best Coast Pairings list (one-line header) gives Their army its faction and both detachments, and the nicknamed characters are read',
+      /^Iron Hands: what to watch for/.test(bh.title) && /^Medusa's Wrath, Phobos Shadow Force · 18 units · 2000 pts/.test(bh.sub) && !/No detachment found/.test(bh.text), JSON.stringify(bh).slice(0, 800));
+    await bp.screenshot({ path: join(SHOTS, 'calc_218_bcp_their_army.png'), fullPage: true });
+    await bctx.close();
   }
 
   // --- ⇢ Move to plan (1.202.0): on the live table, my units go where the plan has them at the end of the round

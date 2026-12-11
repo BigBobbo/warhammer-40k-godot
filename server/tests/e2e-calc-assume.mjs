@@ -274,7 +274,7 @@ try {
   check('Ancient Fury on by hand: more damage than without it', withAF.w > noStrat && withAF.s == null && (await af.getAttribute('aria-pressed')) === 'true', JSON.stringify(withAF));
   await af.scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(SHOTS, 'calc_assume_8_ancient_fury.png') });
-  // --- Ancient Fury on the target (1.218.0): +1 T when your attacks target their Dreadnought
+  // --- Ancient Fury on the target (1.219.0): +1 T when your attacks target their Dreadnought
   await page.tap('button[data-action="swap"]');
   await page.tap('button[data-action="open-grid"]');
   await gridDone(page);

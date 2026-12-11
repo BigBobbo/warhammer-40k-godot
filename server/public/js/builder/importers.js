@@ -31,12 +31,70 @@ export function normalizeListText(text) {
     .replace(/\u00AD/g, '');
 }
 
+// Collections answer find() with the record itself or a wrapper holding it in .raw.
+const findIn = (coll, name) => { try { const x = coll?.find(name) ?? null; return x?.raw ?? x; } catch { return null; } };
+const battleSizeOf = (pts) => pts <= 1000 ? 'Incursion' : pts <= 2000 ? 'Strike Force' : 'Onslaught';
+
+/**
+ * Best Coast Pairings exports put the whole army header on one line:
+ *   "<list name> - Iron Hands - Purge the Foe - Medusa's Wrath, Phobos Shadow Force (2000 Points)"
+ * (list name, faction, Force Disposition, detachments). The package's GW reader takes that whole line
+ * as the list's name, so the faction fell back to a guess from the units and the detachments were lost.
+ * Rewrite it into the GW app's own header (name, parent faction, faction, detachments, disposition,
+ * battle size), but only when the pieces are a known faction and known detachments, read from the
+ * right, so the list's own name may hold " - " too.
+ */
+export function bcpHeader(text) {
+  const lines = String(text ?? '').split('\n');
+  for (let i = 0; i < Math.min(lines.length, 12); i++) {
+    const m = lines[i].match(/^(.*\S)\s*\((\d[\d,]*)\s*points?\)\s*$/i);
+    if (!m || !m[1].includes(' - ')) continue;
+    const parts = m[1].split(/\s+-\s+/);
+    if (parts.length < 3) continue;
+    // comma-separated; " and " splits a piece only when the piece is not itself a detachment's name
+    const dets = parts[parts.length - 1].split(/\s*,\s*/).filter(Boolean)
+      .flatMap(d => findIn(ds.detachments, d) ? [d] : d.split(/\s+and\s+/));
+    const detNames = dets.map(d => findIn(ds.detachments, d)?.name ?? null);
+    if (!dets.length || detNames.some(n => !n)) continue;
+    let k = parts.length - 2;
+    const disp = findIn(ds.forceDispositions, parts[k])?.name ?? null;
+    if (disp) k--;
+    const fac = k >= 0 ? findIn(ds.factions, parts[k]) : null;
+    if (!fac) continue;
+    const parent = fac.parent_faction_id ? findIn({ find: () => ds.factions.get(fac.parent_faction_id) })?.name : null;
+    const pts = Number(m[2].replace(/,/g, ''));
+    const name = parts.slice(0, k).join(' - ') || 'Army';
+    const header = [`${name} (${pts} points)`, '', ...(parent ? [parent] : []), fac.name,
+      detNames.join(detNames.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ' and $1'),
+      ...(disp ? [disp] : []), `${battleSizeOf(pts)} (${pts} points)`];
+    console.log(`[import] Best Coast Pairings header read: ${fac.name} · ${detNames.join(', ')}${disp ? ` · ${disp}` : ''} · ${pts} pts`);
+    lines.splice(i, 1, ...header);
+    return lines.join('\n');
+  }
+  return text;
+}
+
+/**
+ * Best Coast Pairings (and some players) give a model a nickname with its datasheet in brackets:
+ * "Shugoki (Caanok Var) (110 pts)", "Iron Father Iron (Iron Father Feirros)(105 pts)". When the line
+ * as written is not a datasheet but the name in brackets is, keep the datasheet's name.
+ */
+export function nicknamedUnits(text) {
+  return String(text ?? '').split('\n').map(line => {
+    const m = line.match(/^(\s*)(.+?)\s*\(([^()]+)\)\s*(\(\s*\d[\d,]*\s*(?:pts|points)\s*\))\s*$/i);
+    if (!m || /^\d/.test(m[3].trim())) return line;
+    if (findIn(ds.units, `${m[2]} (${m[3]})`) || findIn(ds.units, m[2]) || !findIn(ds.units, m[3].trim())) return line;
+    console.log(`[import] nickname "${m[2]}" read as the datasheet ${m[3].trim()}`);
+    return `${m[1]}${m[3].trim()} ${m[4]}`;
+  }).join('\n');
+}
+
 /**
  * Import pasted list text. Returns { roster, report } or throws with a
  * readable message.
  */
 export function importText(text, { factionOverride = null } = {}) {
-  text = normalizeListText(text);
+  text = nicknamedUnits(bcpHeader(normalizeListText(text)));
   const notes = [];
   let roster = null;
   let source = null;
