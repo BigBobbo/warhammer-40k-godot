@@ -4,7 +4,7 @@
 import { worthIt, pickCombo, comboBeats } from './stratpick.mjs';
 import {
   importArmy, attackerRows, engineWeapon, allVehicleMonster, abilitiesOf,
-  defenderProfile, defenderSummary, buildDefender, DATASET_VERSION, armyData, fmtDataDate, dataNewest, ERRATA_RESULT, PRINTED_RESULT, PRINTED_ABILITIES_ASOF,
+  defenderProfile, defenderSummary, buildDefender, DATASET_VERSION, armyData, fmtDataDate, dataNewest, ERRATA_RESULT, PRINTED_RESULT, MFM_RESULT, PRINTED_ABILITIES_ASOF,
   setAttachments, withAttachment, attachCandidates, joinCandidates, rosterUnitLabel,
   attackerRules, attackerRuleOn, buildAttacker, choiceProblem, describeConditions, unitIntel, armyIntel, coreFlags, shockFacts,
   phaseSheetInput, gameArmyToText, armyToGame, suggestAttachments, listPointsNow,
@@ -1177,7 +1177,7 @@ function armiesView() {
     : `<button class="btn primary block" data-action="view" data-value="setup" id="armies-next" ${ready ? '' : 'disabled'}>${ready ? 'Next: Set-up →' : one ? 'Load the opponent’s list to start a game (or practise with no opponent)' : 'Load both armies to start'}</button>`}
     ${eventCard()}
     <p class="hint" id="armies-games-hint">Saved games and backups are on <button class="linkbtn" data-action="view" data-value="game" id="armies-to-game">Game</button>.</p>
-    <p class="hint" id="data-footer">Lists stay on this device. Works offline once loaded. App version ${esc(CALC_VERSION)} · 11th edition rules · rules data: 40kdc ${esc(DATASET_VERSION)} with codex datasheets${ERRATA_RESULT.points || ERRATA_RESULT.weapons ? ` and the points and weapon profiles of ${esc(ERRATA_RESULT.from)}` : ''}, newest ${fmtDataDate(dataNewest())}; <span id="data-printed">stat lines, abilities, weapon profiles, detachment rules and stratagems as printed: Wahapedia export of ${fmtDataDate(PRINTED_ABILITIES_ASOF)}, for ${PRINTED_RESULT.units} datasheets</span>. Rules changed after the date shown for an army are not in the numbers.
+    <p class="hint" id="data-footer">Lists stay on this device. Works offline once loaded. App version ${esc(CALC_VERSION)} · 11th edition rules · rules data: 40kdc ${esc(DATASET_VERSION)} with codex datasheets${ERRATA_RESULT.points || ERRATA_RESULT.weapons ? ` and the points and weapon profiles of ${esc(ERRATA_RESULT.from)}` : ''}, newest ${fmtDataDate(dataNewest())}; <span id="data-points">points: Games Workshop Munitorum Field Manual ${esc(MFM_RESULT.version ?? '')} of ${fmtDataDate(MFM_RESULT.date)}, for ${MFM_RESULT.units} datasheets</span>; <span id="data-printed">stat lines, abilities, weapon profiles, detachment rules and stratagems as printed: Wahapedia export of ${fmtDataDate(PRINTED_ABILITIES_ASOF)}, for ${PRINTED_RESULT.units} datasheets</span>. Rules changed after the date shown for an army are not in the numbers.
       <br><span id="data-credit">Powered by <a href="https://40kdc.alpacasoft.dev" target="_blank" rel="noopener">40kdc-data</a> (Alpaca Software and the 40kdc community, CC BY 4.0).</span></p>
     ${rulesLineHtml()}`;
 }
@@ -1189,7 +1189,8 @@ function rulesLineHtml(today = new Date()) {
   const next = `${s.next.what}, the week beginning ${longDate(s.next.weekOf)} (${s.next.source})`;
   return `<div class="hint" id="rules-line" data-due="${s.next.due ? 1 : 0}"><b>Rules in force.</b> Checked on ${fmtDataDate(s.checked)} against ${esc(src)}. The rules data is the newest release (40kdc ${esc(s.newest.version)}, ${fmtDataDate(s.newest.date)}).
     ${esc(UPDATE.label)} (${esc(UPDATE.used)}): ${s.changes.missing} of its ${s.changes.total} weapon changes are not in the numbers; the datasheets they change say which.
-    ${s.next.due ? `<div class="warnbox" id="rules-due">⚠ A rules change was due: ${esc(next)}. The rules in this app were checked before it: look for an app update before you rely on points and weapon profiles.</div>`
+    ${s.next.due && s.next.pointsIn ? `<div class="warnbox" id="rules-due" data-points-in="1">⚠ ${esc(s.next.what[0].toUpperCase() + s.next.what.slice(1))} came out on ${longDate(s.next.pointsIn.published)}: its points are in the app (${esc(s.next.pointsIn.label)}). Its rules changes (errata, FAQs, datasheet changes) were not checked against the app: check those against the update.</div>`
+      : s.next.due ? `<div class="warnbox" id="rules-due">⚠ A rules change was due: ${esc(next)}. The rules in this app were checked before it: look for an app update before you rely on points and weapon profiles.</div>`
       : `<br><span id="rules-next">Next rules change: ${esc(next)}.</span>`}</div>`;
 }
 /** "Nov 2026 update (UKTC events use it): Combi-weapon: S5 and AP-1 — not in the numbers here." for the datasheets of a unit */
@@ -1213,7 +1214,9 @@ function dataStampHtml(side, army) {
           Points change when the rules change, so these datasheets may be out of date (or the list was written by hand): check them against your codex before you trust their numbers.${(() => { const r = listPointsNow(army); return ` <span id="points-now-${side}">With today’s points the list costs <b>${r.now}</b>${r.limit ? ` of ${r.limit}` : ''} (listed ${r.listed})${r.over ? ` — <b>over the limit by ${r.now - r.limit}</b>` : ''}.</span>`; })()}</div>`;
   const changed = army.units.flatMap(cu => cu.members.flatMap(m => unitUpdates(m.dcUnit.name).filter(c => !c.inData).map(c => `${m.dcUnit.name} (${c.weapon}: ${c.change})`)));
   const upd = changed.length ? `<div class="tiny" id="update-${side}" style="color:var(--warn-ink);margin-top:4px">⚠ ${esc(UPDATE.short)} (${esc(UPDATE.used)}), not in the numbers: ${esc([...new Set(changed)].join('; '))}.</div>` : '';
-  return `<div class="small datastamp" id="data-${side}" style="margin-top:8px"><div><b>Rules data:</b> ${groups}${prov.groups.length === 1 && n > 1 ? ` — all ${n} datasheets` : ''}.</div>${points}${upd}</div>`;
+  const mfm = army.units.reduce((c, cu) => c + cu.members.filter(m => m.dcUnit.mfm).length, 0);
+  const pointsFrom = mfm ? `<div id="points-source-${side}"><b>Points:</b> Games Workshop Munitorum Field Manual ${esc(MFM_RESULT.version)}, ${fmtDataDate(MFM_RESULT.date)}${mfm < n ? ` — ${mfm} of ${n} datasheets (the others: the rules data’s own points)` : ''}.</div>` : '';
+  return `<div class="small datastamp" id="data-${side}" style="margin-top:8px"><div><b>Rules data:</b> ${groups}${prov.groups.length === 1 && n > 1 ? ` — all ${n} datasheets` : ''}.</div>${pointsFrom}${points}${upd}</div>`;
 }
 
 // ---- backup / restore / move to another device (backup.mjs)
@@ -3687,7 +3690,7 @@ window.addEventListener('hashchange', () => { if (location.hash.startsWith(SHARE
 if (!shareCode && freshDevice && !state.texts.A.trim()) {
   state.texts.A = DEFAULT_ATTACKER_LIST;
   state.attach.A = null;
-  console.log('[calc] attacker slot empty: loaded the default list (Adeptus Custodes – Guns are cringe and I got LORGE MEN)');
+  console.log('[calc] attacker slot empty: loaded the default list (Adeptus Custodes – A)');
 }
 parseArmy('A');
 parseArmy('B');
