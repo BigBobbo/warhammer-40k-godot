@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.218.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: lists from Best Coast Pairings now load their faction, detachments and named characters",
+      "changes": [
+        "A Best Coast Pairings list puts faction, Force Disposition and detachments on one line (\"… - Iron Hands - Purge the Foe - Medusa's Wrath, Phobos Shadow Force (2000 Points)\"): all of it is now read, so Their army, By phase and the stratagems show that army's detachments instead of \"No detachment found\"",
+        "A character listed by nickname with its datasheet in brackets (\"Shugoki (Caanok Var)\") is read as that datasheet instead of being dropped"
+      ]
+    },
+    {
       "version": "1.217.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: Ancient Fury (Medusa's Wrath) is an attack stratagem: +1 to hit for a Dreadnought in Shooting and Fight.",
