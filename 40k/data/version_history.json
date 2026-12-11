@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.213.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: 🗺 Coverage — tap a layout to go straight to it with its plan on the board",
+      "changes": [
+        "A tap on a layout in 🗺 Coverage opens that layout and mission and puts its plan on the board (with its planned turns), then shows the board",
+        "A layout with several plans lists each one: tap a name to open that plan",
+        "A layout with no plan yet opens empty, ready to plan it",
+        "With no opponent every layout opens; in a game, Layouts A, B and C of your pairing do",
+        "Opening a plan you made on that layout shows that plan, not a second copy"
+      ]
+    },
+    {
       "version": "1.212.1",
       "date": "2026-12-11",
       "summary": "Combat Calc: fix — a Telemon in its standard kit had the wrong weapons (now Dual Caestus Fists and 2 Twin Neutronium Cascade Projectors)",
