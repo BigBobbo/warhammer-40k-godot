@@ -8,6 +8,8 @@ import { readFileSync } from 'fs';
 const A = await import(new URL('../public/calc/adapter.mjs', import.meta.url).href);
 const list = (n) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
 const SW = list('gw-space-wolves-2000.txt');
+// the same list with every price as in the Munitorum Field Manual v1.7 (9 Dec 2026), the calculator's points
+const SW17 = list('gw-space-wolves-2000-v17.txt');
 
 test('every datasheet says where its rules data comes from and from when', () => {
   const army = A.importArmy(SW);
@@ -41,54 +43,58 @@ test('a datasheet without a codex import: points of the newer release, stat line
 });
 
 test('points check: a real list from the official app costs exactly what the data says (wargear and enhancements included)', () => {
-  const army = A.importArmy(SW);
+  const army = A.importArmy(SW17);
   const c = A.pointsCheck(army);
   assert.equal(c.checked, 12);
-  // e.g. Terminator Assault Squad 395 = 340 for ten + 45 of priced wargear + 10 for Furious Assault;
-  // Chaplain on Bike 95 = 75 + 20 for Imperium's Sword
+  // e.g. Terminator Assault Squad 465 = 360 for ten + 90 of priced wargear (9 storm shields at 10) + 15 for Furious
+  // Assault; Chaplain on Bike 115 = 85 + 30 for Imperium's Sword (MFM v1.7)
   assert.deepEqual(c.mismatches, []);
 });
 
 test('points check: other points in the list than in the data are reported with both numbers', () => {
   // the same list with two units re-priced (as after a points update the data does not have yet)
-  const changed = SW.replace('Grey Hunters (180 points)', 'Grey Hunters (165 points)').replace('Chaplain on Bike (95 points)', 'Chaplain on Bike (100 points)');
-  assert.notEqual(changed, SW);
+  const changed = SW17.replace('Grey Hunters (180 points)', 'Grey Hunters (165 points)').replace('Chaplain on Bike (115 points)', 'Chaplain on Bike (100 points)');
+  assert.notEqual(changed, SW17);
   const c = A.pointsCheck(A.importArmy(changed));
-  assert.deepEqual(c.mismatches.map(m => [m.name, m.list, m.data]), [['Chaplain on Bike', 100, [95]], ['Grey Hunters', 165, [180]]]);
+  assert.deepEqual(c.mismatches.map(m => [m.name, m.list, m.data]), [['Chaplain on Bike', 100, [115, 125]], ['Grey Hunters', 165, [180]]]);
   assert.match(c.mismatches[0].enhancement.name, /^Imperium.s Sword$/);
-  assert.equal(c.mismatches[0].enhancement.cost, 20);
+  assert.equal(c.mismatches[0].enhancement.cost, 30);
   assert.equal(c.mismatches[1].date, '2026-10-21', 'with the date of the datasheet that may be out of date');
   // a unit whose size has a higher price from the third copy on: both prices are accepted
-  const twc = A.pointsCheck(A.importArmy(SW.replaceAll('Thunderwolf Cavalry (260 points)', 'Thunderwolf Cavalry (290 points)')));
-  assert.deepEqual(twc.mismatches, [], '230 + 30 of wargear, or 260 + 30 from the third unit');
+  const twc = A.pointsCheck(A.importArmy(SW17.replaceAll('Thunderwolf Cavalry (300 points)', 'Thunderwolf Cavalry (330 points)')));
+  assert.deepEqual(twc.mismatches, [], '270 + 30 of wargear, or 300 + 30 from the third unit');
 });
 
 test('points check: a list that prices the enhancement apart (New Recruit / WTC text) is read as the unit price + the enhancement', () => {
-  // "Telemon Heavy Dreadnought (310 pts)" with "Enhancement: Augury Uplink (+30 pts)": the importer keeps 280 + 30;
-  // the data's Telemon is 280 for the first one, 310 from the second. It was reported as 280 against 310 or 340.
-  const army = A.importArmy(list('nr-custodes-1995.txt'));
+  // "Telemon Heavy Dreadnought (330 pts)" with "Enhancement: Augury Uplink (+40 pts)": the importer keeps 290 + 40;
+  // the data's Telemon is 290 for the first two, 320 from the third. It was reported as 290 against 330 or 360.
+  // the list re-priced to the Munitorum Field Manual v1.7 (9 Dec 2026), the calculator's points
+  const NR17 = list('nr-custodes-v17.txt');
+  const army = A.importArmy(NR17);
   const tel = army.roster.units.find(u => u.ref?.raw_name === 'Telemon Heavy Dreadnought');
-  assert.deepEqual([tel.points, tel.enhancement_points, A.listedPoints(tel)], [280, 30, 310]);
+  assert.deepEqual([tel.points, tel.enhancement_points, A.listedPoints(tel)], [290, 40, 330]);
   const c = A.pointsCheck(army);
   assert.equal(c.checked, 9);
   assert.deepEqual(c.mismatches, []);
   // the unit's value (points removed, efficiency) includes its enhancement, as in the GW app's lists
   const cu = army.units.find(u => u.members.some(m => m.ru === tel));
-  assert.ok(cu.points >= 310, `unit points ${cu.points}`);
+  assert.ok(cu.points >= 330, `unit points ${cu.points}`);
   // and a wrong price is still reported, as the listed total
-  const off = A.pointsCheck(A.importArmy(list('nr-custodes-1995.txt').replace('Telemon Heavy Dreadnought (310 pts)', 'Telemon Heavy Dreadnought (300 pts)')));
-  assert.deepEqual(off.mismatches.map(m => [m.name, m.list, m.data]), [['Telemon Heavy Dreadnought', 300, [310, 340]]]);
+  const off = A.pointsCheck(A.importArmy(NR17.replace('Telemon Heavy Dreadnought (330 pts)', 'Telemon Heavy Dreadnought (300 pts)')));
+  assert.deepEqual(off.mismatches.map(m => [m.name, m.list, m.data]), [['Telemon Heavy Dreadnought', 300, [330, 360]]]);
 });
 
 test('what a list costs with today\'s points: each changed unit, the totals, the limit', () => {
   const orks = A.listPointsNow(A.importArmy(list('gw-orks-1000.txt')));
-  assert.deepEqual([orks.listed, orks.now, orks.limit, orks.over], [665, 730, 1000, false]);
-  assert.deepEqual(orks.changed.map(c => [c.name, c.list, c.now]), [['Warboss', 70, 100], ['Meganobz', 100, 105], ['Flash Gitz', 80, 110]]);
+  assert.deepEqual([orks.listed, orks.now, orks.limit, orks.over], [665, 740, 1000, false]);
+  assert.deepEqual(orks.changed.map(c => [c.name, c.list, c.now]), [['Warboss', 70, 100], ['Meganobz', 100, 105], ['Flash Gitz', 80, 110], ['Battlewagon', 160, 170]]);
+  const sw17 = A.listPointsNow(A.importArmy(SW17));
+  assert.deepEqual([sw17.listed, sw17.now, sw17.changed.length], [2255, 2255, 0]);
+  // a list at the limit whose units went up is over it: the Space Wolves list as written before the
+  // Munitorum Field Manual v1.7 (2000) costs 2255 with its points
   const sw = A.listPointsNow(A.importArmy(SW));
-  assert.deepEqual([sw.listed, sw.now, sw.changed.length], [2000, 2000, 0]);
-  // a list at the limit whose units went up is over it
-  const up = A.listPointsNow(A.importArmy(SW.replace('Grey Hunters (180 points)', 'Grey Hunters (150 points)')));
-  assert.deepEqual([up.listed, up.now, up.over], [1970, 2000, false]);
+  assert.deepEqual([sw.listed, sw.now, sw.limit, sw.over], [2000, 2255, 2000, true]);
+  assert.deepEqual(sw.changed.map(c => [c.name, c.list, c.now]).slice(0, 3), [['Logan Grimnar', 150, 170], ['Ancient in Terminator Armour', 75, 95], ['Terminator Assault Squad', 395, 465]]);
 });
 
 test('the result is worked out once per set of units', () => {

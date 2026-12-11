@@ -26,7 +26,8 @@ test('a game army file as WTC list text: one line per unit with its wargear, the
 test('a Space Wolves game file: written out line by line (the builder’s converter cannot place its datasheets), every unit and price right', () => {
   const r = A.gameArmyToText(gameFile('sw11e_gw_import_2000'), 'sw');
   assert.equal(r.how, 'lines');
-  assert.deepEqual([r.recognised, r.units, r.pointsOk, r.checked], [12, 12, 12, 12]);
+  // the file was written before the Munitorum Field Manual v1.7 (9 Dec 2026): 9 of its 12 prices are older than the data's
+  assert.deepEqual([r.recognised, r.units, r.enhancements, r.pointsOk, r.checked], [12, 12, 3, 3, 12]);
   const army = A.importArmy(r.text);
   const tas = army.roster.units.find(u => u.ref?.raw_name === 'Terminator Assault Squad');
   assert.deepEqual([tas.model_count, tas.enhancement?.raw_name, A.listedPoints(tas)], [10, 'Furious Assault', 395]);
@@ -41,7 +42,8 @@ test('a Custodes game file: through the Army Builder’s converter, every unit r
 });
 
 test('send to the game and back: the same units, models, enhancements and prices (a second copy keeps its own price)', () => {
-  const army = A.importArmy(fixture('nr-custodes-1995.txt'));
+  // a list at the calculator's points (Munitorum Field Manual v1.7): the game file is priced from the data
+  const army = A.importArmy(fixture('nr-custodes-v17.txt'));
   const { game, warnings } = A.armyToGame(army, new Date(2026, 10, 24));
   assert.deepEqual(warnings, []);
   assert.equal(game.faction.created_date, '2026-11-24');
@@ -49,14 +51,15 @@ test('send to the game and back: the same units, models, enhancements and prices
   const back = A.importArmy(A.gameArmyToText(game, 'rt').text);
   const sig = (r) => r.units.map(u => `${u.ref?.id}|${u.model_count}|${q(u.enhancement?.raw_name)}|${A.listedPoints(u)}`).sort();
   assert.deepEqual(sig(back.roster), sig(army.roster));
-  assert.deepEqual(back.roster.units.filter(u => u.ref?.raw_name === 'Shield-Captain').map(u => A.listedPoints(u)).sort(), [220, 225]);
+  assert.deepEqual(back.roster.units.filter(u => u.ref?.raw_name === 'Shield-Captain').map(u => A.listedPoints(u)).sort(), [230, 235]);
 });
 
-test('the game-file converter prices a second copy of a datasheet as a second copy (Shield-Captain 205, then 225)', async () => {
+test('the game-file converter prices a second copy of a datasheet as a second copy (Shield-Captain 215, then 235)', async () => {
   const I = await import(new URL('../public/js/builder/importers.js', import.meta.url).href);
-  const { game } = A.armyToGame(A.importArmy(fixture('nr-custodes-1995.txt')));
+  const { game } = A.armyToGame(A.importArmy(fixture('nr-custodes-v17.txt')));
   const { roster } = I.importGameObject(game, { name: 'x' });
+  // Munitorum Field Manual v1.7: Shield-Captain 180, then 200; Praesidium Shield 35
   const sc = roster.units.filter(u => u.ref?.raw_name === 'Shield-Captain').map(u => [u.points, u.enhancement_points]);
-  assert.deepEqual(sc, [[205, 15], [225, null]]);
-  assert.equal(roster.points.total_computed, 1995);
+  assert.deepEqual(sc, [[215, 15], [235, null]]);
+  assert.equal(roster.points.total_computed, 2030);
 });
