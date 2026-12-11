@@ -189,6 +189,76 @@ try {
   await page.tap(`#board-lib button[data-action="board-lib-delete"][data-id="${aggr.id}"]`);
   L = await lib();
   check('rename and delete', L.length === 1 && L[0].name === 'A – Castle' && (await page.locator('#board-lib .lib-row').count()) === 1, JSON.stringify(L.map(e => e.name)));
+
+  // --- plan sets (1.207.0): one game plan across every layout, kept, exported and imported whole
+  const sets = () => page.evaluate(() => { const b = window.__calc.state.board; return { sets: b.libSets ?? [], active: b.libActive ?? {}, lib: b.lib.map(e => [e.name, e.layout, e.set ?? 'default']) }; });
+  const setOpts = () => page.$$eval('#board-lib-set option', os => os.map(o => (o.selected ? '*' : '') + o.textContent.trim()));
+  await page.waitForSelector('#board-lib-sets');
+  check('plan sets: the set bar is on the library card; the plans saved before sets are in "My plans"', (await setOpts()).join('|') === '*My plans · 1 plan on 1 layout', JSON.stringify(await setOpts()));
+  answers.push('Custodes – Spears GT');
+  await page.tap('#board-lib-set-new');
+  let S = await sets();
+  const spears = S.sets.find(x => x.name === 'Custodes – Spears GT');
+  check('＋ New set: made and active for this army; the card shows none of My plans', spears && S.active['Adeptus Custodes'] === spears.id && (await page.locator('#board-lib .lib-row').count()) === 0 && /New set/.test(await page.textContent('#board-lib-set-note')), JSON.stringify(S));
+  // a plan on this layout, and one on another layout, into the set
+  if (mine((await board()).tokens).length === 0) for (const n of names.slice(0, 2)) await page.locator('button[data-action="board-place"][data-side="A"]', { hasText: n }).first().tap();
+  answers.push('Spears – here');
+  await page.tap('#board-lib-save');
+  const layoutA = (await board()).layout;
+  await page.tap('button[data-action="board-variant"][data-value="2"]');
+  await page.waitForSelector('#board-lib-save');
+  const layoutB = (await board()).layout;
+  if (mine((await board()).tokens).length === 0) for (const n of names.slice(0, 2)) await page.locator('button[data-action="board-place"][data-side="A"]', { hasText: n }).first().tap();
+  answers.push('Spears – there');
+  await page.tap('#board-lib-save');
+  S = await sets();
+  const inSet = S.lib.filter(e => e[2] === spears.id);
+  check('saving puts the plan in the active set, one per layout', layoutA !== layoutB && inSet.length === 2 && new Set(inSet.map(e => e[1])).size === 2 && S.lib.some(e => e[0] === 'A – Castle' && e[2] === 'default'), JSON.stringify({ S, layoutA, layoutB }));
+  check('the set picker counts the set: 2 plans on 2 layouts', (await setOpts()).includes('*Custodes – Spears GT · 2 plans on 2 layouts'), JSON.stringify(await setOpts()));
+  check('…and "Saved on other layouts" lists only this set', /1 deployment on 1 layout/.test(await page.textContent('#board-lib-all summary').catch(() => '')), await page.textContent('#board-lib-all summary').catch(() => 'none'));
+  // switching set: the card lists that set's plans
+  await page.tap('button[data-action="board-variant"][data-value="1"]');
+  await page.waitForSelector('#board-lib-set');
+  await page.selectOption('#board-lib-set', 'default');
+  await page.waitForSelector('#board-lib .lib-row');
+  const defRows = await page.$$eval('#board-lib .lib-row b', bs => bs.map(x => x.textContent));
+  await page.selectOption('#board-lib-set', spears.id);
+  await page.waitForFunction(() => document.querySelector('#board-lib .lib-row b')?.textContent === 'Spears – here');
+  check('picking a set shows its plans on this layout (My plans: Castle; Spears GT: its own)', defRows.join() === 'A – Castle' && (await page.$$eval('#board-lib .lib-row b', bs => bs.map(x => x.textContent))).join() === 'Spears – here', JSON.stringify(defRows));
+  // ⧉ Copy
+  answers.push('Spears v2');
+  await page.tap('#board-lib-set-copy');
+  S = await sets();
+  const v2 = S.sets.find(x => x.name === 'Spears v2');
+  check('⧉ Copy: a new set with both plans, active', v2 && S.active['Adeptus Custodes'] === v2.id && S.lib.filter(e => e[2] === v2.id).length === 2, JSON.stringify(S));
+  await page.selectOption('#board-lib-set', spears.id);
+  // ⤓ Export -> a file; ✕ Delete; ⤒ Import it back
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.tap('#board-lib-set-export')]);
+  const filePath = join(dbDir, dl.suggestedFilename());
+  await dl.saveAs(filePath);
+  const file = JSON.parse(readFileSync(filePath, 'utf8'));
+  check('⤓ Export set: a file with the set name, army and its two plans', dl.suggestedFilename() === 'plan-set-custodes-spears-gt.json' && file.format === 'combat-calc-plan-set' && file.name === 'Custodes – Spears GT' && file.faction === 'Adeptus Custodes' && file.entries.length === 2, JSON.stringify({ n: dl.suggestedFilename(), name: file.name, f: file.faction, e: file.entries?.length }));
+  answers.push(true);
+  await page.tap('#board-lib-set-delete');
+  S = await sets();
+  check('✕ Delete: the set and its plans go, back to My plans; the copy stays', !S.sets.some(x => x.id === spears.id) && !S.lib.some(e => e[2] === spears.id) && S.lib.filter(e => e[2] === v2.id).length === 2 && (await setOpts())[0].startsWith('*My plans'), JSON.stringify(S));
+  await page.setInputFiles('#board-lib-set-import input[type="file"]', filePath);
+  await page.waitForFunction(() => /Imported/.test(document.getElementById('board-lib-set-note')?.textContent ?? ''));
+  S = await sets();
+  const back = S.sets.find(x => x.name === 'Custodes – Spears GT');
+  check('⤒ Import set: back as a set with both plans, active', back && S.active['Adeptus Custodes'] === back.id && S.lib.filter(e => e[2] === back.id).length === 2 && (await setOpts()).includes('*Custodes – Spears GT · 2 plans on 2 layouts'), JSON.stringify({ S, o: await setOpts() }));
+  await page.reload();
+  await page.waitForSelector('#board-lib-set');
+  check('plan sets and the active one survive a reload', (await setOpts()).includes('*Custodes – Spears GT · 2 plans on 2 layouts') && (await page.$$eval('#board-lib .lib-row b', bs => bs.map(x => x.textContent))).join() === 'Spears – here', JSON.stringify(await setOpts()));
+  await page.locator('#board-lib').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(SHOTS, 'calc_lib_5_plan_sets.png') });
+  // a bad file is refused, nothing changes
+  const badPath = join(dbDir, 'bad.json');
+  (await import('fs')).writeFileSync(badPath, JSON.stringify({ hello: 1 }));
+  const before = (await sets()).lib.length;
+  await page.setInputFiles('#board-lib-set-import input[type="file"]', badPath);
+  await page.waitForFunction(() => /not a plan set/.test(document.getElementById('board-lib-set-note')?.textContent ?? ''));
+  check('a file that is not a plan set is refused, the library as it was', (await sets()).lib.length === before);
   console.log(logs.join('\n'));
   check('no console errors', errs.length === 0, errs.join(' | '));
   await browser.close();
