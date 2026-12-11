@@ -6,7 +6,7 @@
       "date": "2026-12-11",
       "summary": "Combat Calc: new 🏆 Score tab, a one-page tracker of both players' VP, CP and secondary cards.",
       "changes": [
-        "🏆 Score, a new top tool beside Rules, shows both players side by side. Each side has its total VP (primary, secondary, Battle Ready), command points, and primary and secondary VP for this battle round against the 15 VP limit.",
+        "🏆 Score, a new top tool next to Rules, shows both players side by side. Each side has its total VP (primary, secondary, Battle Ready), command points, and primary and secondary VP for this battle round against the 15 VP limit.",
         "To score a secondary, pick the card you drew and tap the VP it scored (+2, +3, +5 and so on). Tap a card's name to read its text, including the opponent's cards. Fixed cards are scored the same way and stop at 20 VP.",
         "Each player has a list of scored cards with the battle round they were scored in. The round-by-round table names the cards that scored in each round.",
         "A CP log records every command point gained or spent: the Command phase CP from Turn done, a discarded card, a card swap, stratagems by name, and changes made by hand.",

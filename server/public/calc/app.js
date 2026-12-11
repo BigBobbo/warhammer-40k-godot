@@ -870,7 +870,7 @@ const tableMode = () => !!state.mission?.table;
 // Set-up, Forecast and Play are views of the Mission module (state.view 'mission' + its tab); Deploy is the Board.
 const STEPS = [['game', 'Game'], ['armies', 'Armies'], ['setup', 'Set-up'], ['board', 'Plan'], ['forecast', 'Forecast'], ['play', 'Play']];
 const STEP_LABEL = Object.fromEntries(STEPS);
-const TOOLS = { score: ['🏆', 'Score', 'VP and CP of both players on one page'], rules: ['📜', 'Rules', 'your army’s rules on one crib sheet'], intel: ['🔍', 'Intel', 'datasheets, abilities and stratagems'], attack: ['🎯', 'Attack', 'shooting and fight odds'] };
+const TOOLS = { rules: ['📜', 'Rules', 'your army’s rules on one crib sheet'], score: ['🏆', 'Score', 'VP and CP of both players on one page'], intel: ['🔍', 'Intel', 'datasheets, abilities and stratagems'], attack: ['🎯', 'Attack', 'shooting and fight odds'] };
 const isTool = (v = state.view) => Object.hasOwn(TOOLS, v);
 /** The step a view belongs to (a tool: the step it was opened over). */
 function stepOf(view = state.view) {

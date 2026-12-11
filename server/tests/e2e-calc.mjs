@@ -1241,7 +1241,7 @@ try {
   }
   // the forecast headline stays pinned in every Mission view
   await page.tap('button[data-action="view"][data-value="setup"]');
-  check('the top bar has the steps (Game … Play), Set-up has Set-up / Cards, and the forecast headline is pinned', (await page.locator('#steps .tab').count()) === 6 && (await page.locator('#tools .tool-btn').count()) === 3 && (await page.locator('#mission-top .seg button[data-action="mission-tab"]').count()) === 2 && /you win/.test(await page.textContent('#fc-mini')));
+  check('the top bar has the steps (Game … Play), Set-up has Set-up / Cards, and the forecast headline is pinned', (await page.locator('#steps .tab').count()) === 6 && (await page.locator('#tools .tool-btn').count()) === 4 && (await page.locator('#mission-top .seg button[data-action="mission-tab"]').count()) === 2 && /you win/.test(await page.textContent('#fc-mini')));
   // secondary card sheet (Cards view)
   await page.tap('button[data-action="mission-tab"][data-value="cards"]');
   await page.waitForSelector('#mission-cards tr.card-row');
@@ -5729,7 +5729,7 @@ Aggressor Squad (95 points)
     await fp.fill('textarea[data-side="A"]', SW_LIST); await fp.tap('button[data-action="parse"][data-side="A"]');
     await fp.fill('textarea[data-side="B"]', ORK_LIST); await fp.tap('button[data-action="parse"][data-side="B"]');
     const flow = () => fp.evaluate(() => ({ view: window.__calc.state.view, step: document.querySelector('#steps .tab.on')?.id ?? null, live: !!window.__calc.board().plan?.live, pane: document.querySelector('#play-panes .on')?.id ?? (document.getElementById('game-bar') ? 'game-bar' : null) }));
-    check('the top bar: Game, Armies, Set-up, Plan, Forecast, Play, then the Rules, Intel and Attack tools', (await fp.locator('#steps .tab').allInnerTexts()).join('|') === 'Game|Armies|Set-up|Plan|Forecast|Play' && (await fp.locator('#tools .tool-btn').count()) === 3 && (await fp.locator('#tools .tool-btn').first().getAttribute('id')) === 'tool-rules');
+    check('the top bar: Game, Armies, Set-up, Plan, Forecast, Play, then the Rules, Score, Intel and Attack tools', (await fp.locator('#steps .tab').allInnerTexts()).join('|') === 'Game|Armies|Set-up|Plan|Forecast|Play' && (await fp.locator('#tools .tool-btn').count()) === 4 && (await fp.locator('#tools .tool-btn').first().getAttribute('id')) === 'tool-rules');
     await fp.tap('#armies-next');
     await fp.waitForSelector('#setup-plan');
     check('Armies → Next: Set-up opens the set-up checklist', (await flow()).step === 'tab-setup');
