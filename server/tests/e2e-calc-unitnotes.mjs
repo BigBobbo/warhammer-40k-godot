@@ -121,6 +121,26 @@ try {
   check('the notes card lists it with 📌', /📌 Deep strike Turn 2/.test(await page.textContent(`#board-notes [data-unote="A:${t2}"]`)));
   check('not part of the plan (nothing on its position)', (await page.evaluate((k) => window.__calc.board().plan.steps[0].tokens[k]?.note ?? null, `A:${t2}`)) === null);
 
+  // --- 3b. 📌 Keep for every plan: this plan's note on the other Telemon copied into its standing note
+  await tapTok(`A:${t1}`);
+  await page.waitForSelector(`#board-unit-notes[data-tk="A:${t1}"]`, { state: 'attached' });
+  if (!(await page.isVisible('#board-unote'))) await page.tap('#board-notes-fold > summary');
+  await page.tap('#board-unit-notes button[data-tag="strike"]');
+  await page.fill('#board-note-why', 'Memento Moritoi: first into their line');
+  await page.locator('#board-note-next').focus();
+  await page.fill('#board-note-next', 'Turn 2: charge the biggest threat');
+  await page.locator('#board-note-why').focus();
+  await page.tap('#board-unote-keep');
+  await page.waitForSelector('#board-unote-msg');
+  const kept = await page.evaluate(() => window.__calc.state.board.uNotes['Adeptus Custodes|A']?.['Telemon Heavy Dreadnought [Memento Moritoi]']);
+  check('📌 Keep for every plan: the plan\'s note (tag, why, next) becomes the unit\'s 📌 note', kept === 'Strike: Memento Moritoi: first into their line → Turn 2: charge the biggest threat' && (await page.inputValue('#board-unote')) === kept && /Kept for every plan with list “A”/.test(await page.textContent('#board-unote-msg')), String(kept));
+  check('the plan\'s own note stays as it was', (await page.evaluate((k) => window.__calc.board().plan.steps[0].tokens[k]?.note?.why, `A:${t1}`)) === 'Memento Moritoi: first into their line');
+  await page.tap('#board-unote-keep');
+  await page.waitForSelector('#board-unote-msg');
+  check('tapped again: not added twice', /Already in its 📌 note/.test(await page.textContent('#board-unote-msg')) && (await page.evaluate(() => window.__calc.state.board.uNotes['Adeptus Custodes|A']['Telemon Heavy Dreadnought [Memento Moritoi]'])) === kept);
+  await page.evaluate(() => document.getElementById('board-unit-notes').scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: join(SHOTS, 'calc_unitnotes_4_keep.png') });
+
   // --- 4. another opponent: a new, blank plan, and the note is still there
   await loadList('B', SW);
   await toBoard();
@@ -138,6 +158,7 @@ try {
   // --- 5. a reload keeps it; it is in a backup
   await page.reload();
   await page.waitForSelector('#board-svg');
+  check('v Space Wolves: the kept 📌 note of the other Telemon is there too', /Strike: Memento Moritoi/.test(await stored()));
   check('survives a reload', /Telemon Heavy Dreadnought \[Augury Uplink\]/.test(await stored()));
   check('no console errors', errs.length === 0, errs.join(' | '));
   console.log(logs.slice(-6).join('\n'));

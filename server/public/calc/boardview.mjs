@@ -11,7 +11,7 @@ import {
   footprint, formation, coherentFormation, coherency, COHERENCY, rotateFormation, unitGap, edgeRadius, layoutsFor, missionsFor, dispositionName, DISPOSITIONS, inPoly, layoutLetter,
 } from './board.mjs';
 import { boardUnit, sergeantsOf, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel, unitBadges } from './adapter.mjs';
-import { UNOTE_MAX, notesScope, standingNote, setStandingNote } from './unitnotes.mjs';
+import { UNOTE_MAX, notesScope, standingNote, setStandingNote, standingFromNote } from './unitnotes.mjs';
 import { advisePayload, payloadSize, promptText, tidyAnswer, parsePlan, resolveActions } from './advise.mjs';
 import { SECONDARIES, PRIMARIES, coachActionNote, COACH_NO_ACTIONS } from './missions-11e.mjs';
 import { BATTLE_SHOCK_FLAG, HEROIC_NOTE, stratUses, shockedAtTurnStart } from './playtools.mjs';
@@ -541,6 +541,7 @@ function notesPanel(s1) {
     <div class="chips" style="margin-top:4px">${NOTE_TAGS.map(([id, ic, nm]) => `<button class="chip ${on.has(id) ? 'on' : ''}" data-action="board-note-tag" data-tag="${id}" aria-pressed="${on.has(id)}">${ic} ${nm}</button>`).join('')}</div>
     <input class="sel" style="margin-top:6px;width:100%" data-input="board-note" data-tk="${esc(s1.tk)}" data-si="${curIndex()}" data-field="why" id="board-note-why" maxlength="${NOTE_MAX}" value="${esc(n.why ?? '')}" placeholder="${curIndex() ? 'Why it goes here this turn' : 'Why here? e.g. out of sight of their Lascannons'}" aria-label="Why this unit is here">
     <input class="sel" style="margin-top:6px;width:100%" data-input="board-note" data-tk="${esc(s1.tk)}" data-si="${curIndex()}" data-field="next" id="board-note-next" maxlength="${NOTE_MAX}" value="${esc(n.next ?? '')}" placeholder="Next? e.g. Turn 1: onto the centre objective" aria-label="What this unit does next">
+    ${scope ? `<div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap"><button class="chip" data-action="board-unote-keep" data-tk="${esc(s1.tk)}" id="board-unote-keep" title="Copy this plan's note on the unit (tags, why, next) into its 📌 note, for every plan with ${listName}">📌 Keep for every plan</button>${boardState().unoteMsg?.tk === s1.tk ? `<span class="tiny muted" id="board-unote-msg">${esc(boardState().unoteMsg.text)}</span>` : ''}</div>` : ''}
   </div>`, { id: 'board-notes-fold' });
 }
 /** The notes card: the plan's note and every unit's note on this step (on the live table: the plan's, as a reminder). */
@@ -5722,6 +5723,22 @@ export function boardAction(action, el) {
       refreshBoard();
       const nh = document.getElementById('board-notes-host'); if (nh) nh.innerHTML = notesCardHtml();
       return null;
+    }
+    case 'board-unote-keep': {
+      // this plan's note on the unit (this step) copied into its 📌 standing note (added after what it says)
+      const tk = el.dataset.tk, [X, key] = String(tk ?? '').split(':'), army = ctx.state.armies[X];
+      const n = noteOf(stepTokens()[tk]), was = stNote(tk);
+      const text = standingFromNote(n, n ? tagNames(n) : [], was);
+      b.uNotes ??= {};
+      if (!text) b.unoteMsg = { tk, text: 'This plan has no note on it here yet: write why or next first.' };
+      else if (text === was) b.unoteMsg = { tk, text: 'Already in its 📌 note.' };
+      else {
+        setStandingNote(b.uNotes, army, key, text);
+        b.unoteMsg = { tk, text: `Kept for every plan with ${army?.name ? `list “${army.name}”` : 'this list'}.` };
+        try { localStorage.setItem(LS_KEY, boardPayload(b)); } catch { /* best effort */ }
+      }
+      console.log(`[board] notes: 📌 keep for every plan, ${tk} on ${curSteps()[curIndex()]?.name}: ${b.unoteMsg.text} "${stNote(tk)}"`);
+      return 'render';
     }
     case 'board-note-map': b.noteMap = !b.noteMap; console.log(`[board] notes on the map ${b.noteMap ? 'on' : 'off'}`); return 'render';
     case 'board-notes-toggle': b.notesOpen = !(b.notesOpen ?? true); return 'render';

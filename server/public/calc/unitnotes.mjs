@@ -55,6 +55,21 @@ export function setStandingNote(store, army, key, text) {
   return true;
 }
 
+/**
+ * A plan's note on a unit made into its standing note ("📌 Keep for every plan", 1.204.1): its tags, why and
+ * next in one line ("Objective, Screen: Out of sight → Turn 1: onto the centre"), put after what the standing
+ * note already says (unless it is in it already), cut to UNOTE_MAX. '' when the plan's note is empty.
+ */
+export function standingFromNote(note, tagNames = [], existing = '') {
+  const why = String(note?.why ?? '').trim(), next = String(note?.next ?? '').trim();
+  const body = [why, next ? `→ ${next}` : ''].filter(Boolean).join(' ');
+  const line = tagNames.length ? `${tagNames.join(', ')}${body ? `: ${body}` : ''}` : body;
+  if (!line) return '';
+  const was = String(existing ?? '').trim();
+  if (was.includes(line)) return was;
+  return (was ? `${was} · ${line}` : line).replace(/\s+/g, ' ').slice(0, UNOTE_MAX);
+}
+
 /** How many standing notes a list has. */
 export function standingCount(store, army) {
   const sc = notesScope(army);

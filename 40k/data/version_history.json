@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.204.1",
+      "date": "2026-12-11",
+      "summary": "Combat Calc Plan: 📌 Keep for every plan turns a unit's plan note into its standing note",
+      "changes": [
+        "In a unit's Notes, 📌 Keep for every plan copies this plan's note on it (tags, why, next) into its 📌 note, so notes written before 1.204.0 can follow the list into every plan in one tap",
+        "It is added after what the 📌 note already says, never twice; the plan's own note stays as it is"
+      ]
+    },
+    {
       "version": "1.204.0",
       "date": "2026-12-11",
       "summary": "Combat Calc Plan: 📌 unit notes for every plan with the list, and each unit's datasheet and enhancement on the Board",

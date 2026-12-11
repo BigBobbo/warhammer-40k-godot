@@ -50,11 +50,24 @@ test('a standing note is kept for the list: set, read, the same unit after the l
   assert.equal(U.notesScope({ ...army, practice: true }), null, 'the practice opponent has none');
 });
 
+test('standingFromNote: a plan\'s note (tags, why, next) as one line, added after the 📌 note, not twice', () => {
+  const n = { why: 'Out of sight of the Lascannons', next: 'Turn 1: onto the centre', tags: ['obj'] };
+  assert.equal(U.standingFromNote(n, ['Objective']), 'Objective: Out of sight of the Lascannons → Turn 1: onto the centre');
+  assert.equal(U.standingFromNote({ why: 'Deep strike T2' }), 'Deep strike T2');
+  assert.equal(U.standingFromNote({ next: 'Turn 2: deep strike' }), '→ Turn 2: deep strike');
+  assert.equal(U.standingFromNote({ tags: ['hide'] }, ['Hide']), 'Hide');
+  assert.equal(U.standingFromNote(null), '');
+  assert.equal(U.standingFromNote({ why: 'B' }, [], 'A'), 'A · B');
+  assert.equal(U.standingFromNote({ why: 'B' }, [], 'A · B'), 'A · B', 'already in it');
+  assert.equal(U.standingFromNote({ why: 'x'.repeat(150) }, [], 'y'.repeat(150)).length, U.UNOTE_MAX);
+});
+
 test('the Board wires it: kept in its localStorage, shown in the unit panel, the lists and the map; cached offline', () => {
   const bv = readFileSync(new URL('../public/calc/boardview.mjs', import.meta.url), 'utf8');
   assert.match(bv, /uNotes: b\.uNotes \?\? \{\}/);
   assert.match(bv, /data-input="board-unote"/);
   assert.match(bv, /function datasheetHtml\(s1\)/);
+  assert.match(bv, /case 'board-unote-keep':/);
   assert.match(bv, /\$\{esc\(u\.name\)\}\$\{badgeLine\(u\)\}/);
   const sw = readFileSync(new URL('../public/calc/sw.js', import.meta.url), 'utf8');
   assert.ok(sw.includes("'./unitnotes.mjs'"));
