@@ -196,23 +196,34 @@ export function parseConditions(text) {
 }
 
 /** Are the parsed conditions met right now? (null = cannot tell → treat as no) */
+// What the app assumes for a rule's situation (the "Assume" setting, 1.215.0), ctx.assume: 'abilities' - where the
+// situation is not known (ctx.assumeSit: a default matchup - grid, threats, the Board's plan odds), every situation a
+// rule asks for holds (charged, stood still, on an objective, the target battle-shocked or below half, this unit below
+// strength, arrived from reserves); a range ("within 12\"") holds wherever no distance is known; 'max' - also the
+// rules a player uses or names in play (once per battle, a target named in play, a choice made in play), set up by
+// hand or not. Where the player set the situation (the Attack tab's and the Board's chips) the chips decide. The
+// unit's and target's keywords, its leader and the Toughness are facts, never assumed; nor is a rule the calculator
+// cannot give to the right weapons (c.unread).
+export const ASSUME_LEVELS = ['always', 'abilities', 'max'];
 export function conditionsMet(c, ctx) {
   if (!c) return true;
-  if (c.unknown) return false;
-  if (c.charged && !ctx.charged) return false;
-  if (c.stationary && !ctx.stationary) return false;
-  if (c.halfRange && !ctx.halfRange) return false;
+  const lv = ctx.assume === 'abilities' || ctx.assume === 'max', all = ctx.assume === 'max';
+  const any = lv && !!ctx.assumeSit;
+  if (c.unknown && !(all && !c.unread)) return false;
+  if (c.charged && !ctx.charged && !any) return false;
+  if (c.stationary && !ctx.stationary && !any) return false;
+  if (c.halfRange && !ctx.halfRange && !any) return false;
   if (c.leading && !ctx.leading) return false;
-  if (c.onObjective && !ctx.onObjective) return false;
+  if (c.onObjective && !ctx.onObjective && !any) return false;
   if (c.doctrine && ctx.doctrine !== c.doctrine) return false;
-  if (c.targetBelowHalf && !ctx.targetBelowHalf) return false;
+  if (c.targetBelowHalf && !ctx.targetBelowHalf && !any) return false;
   if (c.targetNotBelowHalf && ctx.targetBelowHalf) return false;
-  if (c.targetShocked && !ctx.targetShocked) return false;
+  if (c.targetShocked && !ctx.targetShocked && !any) return false;
   // (a unit one fights is within engagement range, 2": a rule for targets "within 6\"" holds in the Fight phase)
-  if (c.within && !((ctx.phase === 'fight' && c.within >= 2) || (ctx.distance != null && ctx.distance <= c.within))) return false;
-  if (c.selfBelowHalf && !ctx.selfBelowHalf) return false;
-  if (c.selfBelowStart && !(ctx.selfBelowStart || ctx.selfBelowHalf)) return false;
-  if (c.ingress && !ctx.ingress) return false;
+  if (c.within && !(lv && ctx.distance == null) && !any && !((ctx.phase === 'fight' && c.within >= 2) || (ctx.distance != null && ctx.distance <= c.within))) return false;
+  if (c.selfBelowHalf && !ctx.selfBelowHalf && !any) return false;
+  if (c.selfBelowStart && !(ctx.selfBelowStart || ctx.selfBelowHalf) && !any) return false;
+  if (c.ingress && !ctx.ingress && !any) return false;
   // the target's Toughness, when the rule asks for it (not known = cannot tell = no)
   if (c.targetTBelow && !(ctx.targetTMax != null && ctx.targetTMax < c.targetTBelow)) return false;
   if (c.targetTGreater && !(ctx.targetT != null && ctx.attackerT != null && ctx.targetT > ctx.attackerT)) return false;
@@ -593,8 +604,9 @@ function parseOffensiveOne(t0, full) {
   if (/\b(?:Rapid Fire|Assault|Heavy|Pistol|Torrent|Blast|Melta|Twin-linked|Hazardous|Psychic) weapons?\b/.test(t)) return null;
   if (weapon && /^(?:Psychic|Melee|Ranged|Other)$/i.test(weapon)) weapon = null;
   // other weapon-specific wording ("Lightning Claws weapons have ...", "ranged Psychic weapons") is not modelled
-  if (!weapon && /\b[A-Z][\w’-]*(?: [A-Z][\w’-]*)* weapons? (have|has|gain)\b/.test(t) && !/(melee|ranged) weapons? (have|has|gain)/i.test(t)) conds.unknown = true;
-  if (/\b(?:melee|ranged) (?!weapons?\b|attacks?\b)[A-Z][\w’-]* weapons\b/.test(t) || /\b(?:excluding )?Psychic weapons\b/i.test(t)) conds.unknown = true;
+  // (c.unread: never switched on by the "Assume" setting either - it would reach every weapon of the unit)
+  if (!weapon && /\b[A-Z][\w’-]*(?: [A-Z][\w’-]*)* weapons? (have|has|gain)\b/.test(t) && !/(melee|ranged) weapons? (have|has|gain)/i.test(t)) { conds.unknown = true; conds.unread = true; }
+  if (/\b(?:melee|ranged) (?!weapons?\b|attacks?\b)[A-Z][\w’-]* weapons\b/.test(t) || /\b(?:excluding )?Psychic weapons\b/i.test(t)) { conds.unknown = true; conds.unread = true; }
   let phases = phasesOf(t);
   // "+1 BS" alone is for ranged attacks, "+1 WS" alone for melee attacks
   if (skill?.size === 1 && effects.length === 1 && phases.length === 2) phases = skill.has('BS') ? ['shooting'] : ['fight'];

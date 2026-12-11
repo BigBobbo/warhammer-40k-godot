@@ -2,6 +2,7 @@
 // come from the Army Builder modules (adapter.mjs); the dice run in a Web
 // Worker (worker.mjs -> engine.mjs).
 import { worthIt, pickCombo, comboBeats } from './stratpick.mjs';
+import { conditionsMet, ASSUME_LEVELS } from './rules.mjs';
 import {
   importArmy, attackerRows, engineWeapon, allVehicleMonster, abilitiesOf,
   defenderProfile, defenderSummary, buildDefender, DATASET_VERSION, armyData, fmtDataDate, dataNewest, ERRATA_RESULT, PRINTED_RESULT, MFM_RESULT, PRINTED_ABILITIES_ASOF,
@@ -60,6 +61,7 @@ const state = {
   intelPhase: 'all',         // the phase shown in "By phase": 'all' or a phase id of phasesheet.mjs
   grid: null,                // matchup grid: {sig, side, phase, metric, cells, rows, cols, running, done, total}
   gridMetric: 'damage',      // 'damage' (% of wounds) | 'kills' | 'wipe'
+  assume: { me: 'abilities', opp: 'max' }, // what the odds take as on, per side (1.215.0): 'always' | 'abilities' | 'max' (+ best stratagem)
   saved: [],                 // saved scenarios (own localStorage key)
   library: [],               // saved army lists (tournament: one per round), own localStorage key
   threats: null,             // threat view: {side, key, rows, cells, done}
@@ -156,6 +158,7 @@ function persist() {
       view: state.view, texts: state.texts, side: state.side, phase: state.phase, setups: state.setups,
       attach: state.attach, charge: state.charge, intelSide: state.intelSide, rulesSide: state.rulesSide ?? null, boardCounts: state.boardCounts,
       intelMode: state.intelMode, intelPhase: state.intelPhase, gameName: state.gameName ?? null, lastStep: state.lastStep ?? null, playPane: state.playPane ?? 'score',
+      assume: state.assume,
     }));
   } catch { /* storage full / private mode: best effort */ }
 }
@@ -340,6 +343,7 @@ function restore() {
       charge: s.charge ?? { gap: 9, mod: 0, reroll: false }, intelSide: s.intelSide ?? null, rulesSide: s.rulesSide ?? null,
       intelMode: ['phase', 'opp'].includes(s.intelMode) ? s.intelMode : 'units', intelPhase: s.intelPhase ?? 'all', gameName: s.gameName ?? null, lastStep: s.lastStep ?? null, playPane: s.playPane === 'table' ? 'table' : 'score',
       boardCounts: s.boardCounts ?? {},
+      assume: { me: ASSUME_LEVELS.includes(s.assume?.me) ? s.assume.me : 'abilities', opp: ASSUME_LEVELS.includes(s.assume?.opp) ? s.assume.opp : 'max' },
     });
     for (const st of Object.values(state.setups)) for (const a of st.attackers ?? []) uidSeq = Math.max(uidSeq, (a.uid ?? 0) + 1);
   } catch { /* corrupt: start fresh */ }
@@ -348,6 +352,43 @@ function restore() {
 const other = (s) => (s === 'A' ? 'B' : 'A');
 const atkArmy = () => state.armies[state.side];
 const defArmy = () => state.armies[other(state.side)];
+
+// ---- Assumed rules (1.215.0): what the odds take as on for an attack, by whose attack it is. 'always': the rules
+// that are always on (as before); 'abilities': every ability whose situation could hold (charged, stood still, on an
+// objective, the target below half ...); 'max': those, the abilities used or named in play (once per battle, an
+// oath's target ...) and the attacker's best stratagem for the phase (the worker tries each: choose.mjs-like).
+// Default: your attacks 'abilities', the opponent's 'max' - the danger is not played down. A rule switched on or off
+// by hand wins.
+const ASSUME_NAMES = { always: 'Always-on rules', abilities: 'All abilities', max: 'All abilities + best stratagem' };
+const meSide = () => (practiceSide() ? other(practiceSide()) : state.mission?.me ?? 'A');
+let assumeCap = null;   // 'abilities' while the stratagem hints and odds run: those try each stratagem themselves
+function assumeOf(army) {
+  const side = armySide(army);
+  if (!side) return 'always';
+  const mine = side === meSide();
+  const lv = (mine ? state.assume?.me : state.assume?.opp) ?? (mine ? 'abilities' : 'max');
+  return assumeCap && lv === 'max' ? assumeCap : lv;
+}
+const assumeSig = () => `${meSide()}:${state.assume?.me ?? ''}:${state.assume?.opp ?? ''}`;
+function withAssumeCap(cap, fn) { const was = assumeCap; assumeCap = cap; try { return fn(); } finally { assumeCap = was; } }
+/** The stratagems the setting may give one attacker ('max'): each one it can use in the phase (every option of a
+ * choice), none when a stratagem was switched on by hand; one switched off by hand is not tried. */
+function assumedStrats(e, rules, ctx) {
+  const strats = rules.filter(r => r.kind === 'stratagem');
+  if (strats.some(r => e.ruleOverrides?.[r.id] === true)) return [];
+  // the stratagem's own limits (keywords of the target, of the unit) still hold; its situation is assumed
+  return strats.filter(r => e.ruleOverrides?.[r.id] !== false && conditionsMet(r.conds, { ...ctx, assume: 'max' }));
+}
+const stratInfo = (r) => ({ id: r.id, name: String(r.source ?? r.id).replace(/\s*\(\d+CP\)$/, ''), label: r.label ?? '', cp: r.cp ?? 1 });
+/** The control: what the odds assume for your attacks and the opponent's (grid, threats, Attack tab, Board). */
+function assumeHtml(id = 'assume') {
+  const opts = [['always', 'Always-on'], ['abilities', 'Abilities'], ['max', '+ Stratagem']];
+  return `<div class="assume-ctl" id="${id}" data-me="${esc(state.assume?.me ?? '')}" data-opp="${esc(state.assume?.opp ?? '')}">
+    <div class="row" style="gap:6px;align-items:center;margin-top:4px"><span class="tiny" style="min-width:86px">Your attacks</span>${seg('assume-me', state.assume?.me, opts, 'compact')}</div>
+    <div class="row" style="gap:6px;align-items:center;margin-top:4px"><span class="tiny" style="min-width:86px">Their attacks</span>${seg('assume-opp', state.assume?.opp, opts, 'compact')}</div>
+    <div class="tiny muted" style="margin-top:2px">Abilities: every ability as if its condition is met (charged, on an objective, target below half…). + Stratagem: also once-per-battle abilities and the attacker's best stratagem for the phase. Yours: army ${meSide()}. A rule you switch on or off by hand wins.</div></div>`;
+}
+const stratNote = (r) => (r?.strat ? `with ${r.strat.name} (${r.strat.cp}CP)` : '');
 
 // ---- Models left. One record per unit for the game on the tracker (Play: saved with it, cleared by New
 // game): { [side]: { [unitKey]: { [groupKey]: { count, woundsLeftFirst } } } }. The same record is used wherever the
@@ -708,6 +749,9 @@ function rulesFor(e, cu, tinfo, army = atkArmy(), phase = state.phase) {
     targetTMax: tinfo ? Math.max(...tinfo.profile.groups.map(g => g.T)) : null,
     targetT: tinfo ? unitToughness(tinfo.profile.groups) : null,
     attackerT: unitToughness(cu.members.filter(x => x.role !== 'leader').flatMap(x => (x.dcUnit.profiles ?? []).map(pr => ({ T: pr.T, character: false })))),
+    // what the setting assumes for this side's attacks (null: only what holds); assumeSit: the situation is not known
+    // (a default matchup, or one opened from the grid / threats): every situation a rule asks for is assumed
+    assume: (() => { const lv = assumeOf(army); return lv === 'always' ? null : lv; })(), assumeSit: !!e.assumeSit,
   };
   const inPhase = rules.filter(r => r.phases.includes(phase));
   const on = new Set(inPhase.filter(r => attackerRuleOn(r, e.ruleOverrides?.[r.id], ctx)).map(r => r.id));
@@ -721,7 +765,7 @@ function rulesFor(e, cu, tinfo, army = atkArmy(), phase = state.phase) {
     const keep = (byHand.length ? byHand : rs).reduce((a, b) => ((b.option ?? 1) > (a.option ?? 1) ? b : a));
     for (const r of rs) if (r !== keep) on.delete(r.id);
   }
-  return { rules: inPhase, on, stratText };
+  return { rules: inPhase, on, stratText, ctx };
 }
 
 function scenario() {
@@ -729,18 +773,28 @@ function scenario() {
   const s = setup();
   if (!tinfo || !s.attackers.length) return null;
   const attackers = [];
+  let alts = null;
   for (const e of s.attackers) {
     const { cu, rows } = rowsFor(e, tinfo);
     if (!cu) continue;
-    const { rules, on } = rulesFor(e, cu, tinfo);
-    const at = buildAttacker(cu, rows, modsWithDamage(e.mods, atkArmy(), cu), rules, on, state.phase);
-    // the target's cover against this unit, when the Board found the attackers see it differently (13.08)
-    if (state.phase === 'shooting' && e.cover != null) at.cover = !!e.cover;
-    attackers.push(at);
+    const { rules, on, ctx } = rulesFor(e, cu, tinfo);
+    const mods = modsWithDamage(e.mods, atkArmy(), cu);
+    const build = (onSet) => {
+      const at = buildAttacker(cu, rows, mods, rules, onSet, state.phase);
+      // the target's cover against this unit, when the Board found the attackers see it differently (13.08)
+      if (state.phase === 'shooting' && e.cover != null) at.cover = !!e.cover;
+      return at;
+    };
+    attackers.push(build(on));
+    // the setting's best stratagem ('max'), for one attacking unit (several: switched on by hand, 15.01)
+    if (s.attackers.length === 1 && assumeOf(atkArmy()) === 'max') {
+      const cands = assumedStrats(e, rules, ctx);
+      if (cands.length) alts = cands.map(r => ({ strat: stratInfo(r), attackers: [build(new Set([...on, r.id]))] }));
+    }
   }
   if (!attackers.some(a => a.weapons.length)) return null;
   const defender = buildDefender(tinfo.profile, enabledRules(tinfo.profile, s), state.phase, s.defManual, lossesOf(other(state.side), s.targetKey));
-  return { phase: state.phase, attackers, defender, seed: 1234567 };
+  return { phase: state.phase, attackers, defender, seed: 1234567, ...(alts ? { alts } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1577,8 +1631,9 @@ function attackerCard(e, i, tinfo) {
   const stratRules = rules.filter(r => r.kind === 'stratagem');
   const stratTextInPhase = stratText.filter(st => st.phase && (/any/i.test(st.phase) || st.phase.toLowerCase().includes(state.phase)));
   const rulesBlock = (abilRules.length || stratRules.length || stratTextInPhase.length) ? `
+    ${e.assumeSit && assumeOf(atkArmy()) !== 'always' ? `<div class="rule-note" data-assume-sit style="margin-top:10px">As in the grid: every ability counts as if its condition is met (charged, on an objective…). <button class="linkish small" data-action="assume-sit-off" data-uid="${e.uid}">Use the situation chips instead</button></div>` : ''}
     ${abilRules.length ? `<div class="modrow" style="margin-top:10px"><div class="lab">Abilities & detachment rule (auto when their condition is met — tap to override)</div><div class="chips">${abilRules.map(ruleChip).join('')}</div></div>` : ''}
-    ${stratRules.length ? `<div class="modrow" style="margin-top:10px"><div class="lab">Stratagems (tap to use)</div><div class="chips">${stratRules.map(ruleChip).join('')}</div>
+    ${stratRules.length ? `<div class="modrow" style="margin-top:10px"><div class="lab">Stratagems (tap to use)${assumeOf(atkArmy()) === 'max' && !stratRules.some(r => on.has(r.id)) ? `<span class="tiny muted" data-assumed-strat>${assumedStratText()}</span>` : ''}</div><div class="chips">${stratRules.map(ruleChip).join('')}</div>
       <div class="rule-note${new Set(stratRules.filter(r => on.has(r.id)).map(stratKey)).size > 1 ? ' warn' : ''}" data-strat-note>One stratagem on a unit in a phase, and each stratagem once in a phase (15.01).${new Set(stratRules.filter(r => on.has(r.id)).map(stratKey)).size > 1 ? ' ⚠ More than one is on for this unit.' : ''}</div></div>` : ''}
     ${stratTextInPhase.length ? `<details class="more"><summary>Other stratagems — set by hand (${stratTextInPhase.length})</summary>${stratTextInPhase.map(st =>
       `<div class="ability"><b>${esc(st.name)}</b> <span class="muted tiny">${st.cp}CP · ${esc(st.detachment)}</span><div class="muted">${st.missing ? 'No 11e text in the dataset.' : esc(`${st.when} — ${st.effect}`)}</div></div>`).join('')}</details>` : ''}` : '';
@@ -1634,7 +1689,13 @@ function attackerCard(e, i, tinfo) {
 
 // ---- result bar + results sheet
 
+/** The Attack tab's stratagem line when the setting assumes the best one (the worker's pick, once it is back). */
+function assumedStratText() {
+  const r = state.result;
+  return ` · the setting assumes the best one${r?.strat ? `: <b>${esc(r.strat.name)}</b>` : setup().attackers.length > 1 ? ' (one attacking unit only)' : r && !state.busy ? ': none adds to this attack' : '…'}`;
+}
 function renderResultViews() {
+  for (const el of document.querySelectorAll('[data-assumed-strat]')) el.innerHTML = assumedStratText();
   const bar = document.getElementById('resultbar');
   if (!bar) return;
   const r = state.result;
@@ -1697,15 +1758,23 @@ function defaultScenarioFor(atkArmyObj, defArmyObj, atkCu, defCu, phase, manual 
 }
 /** Default matchup of one unit against a target already built (tinfo: { cu, profile, summary, defender }). */
 function scenarioVs(atkArmyObj, atkCu, tinfo, phase, ruleOverrides = null, atkMods = null) {
-  const entry = { unitKey: atkCu.key, counts: {}, mods: {}, ...(ruleOverrides ? { ruleOverrides } : {}) };
+  const entry = { unitKey: atkCu.key, counts: {}, mods: {}, assumeSit: true, ...(ruleOverrides ? { ruleOverrides } : {}) };
   // the weapon choice is left to the worker (choose.mjs resolveScenario): hundreds of matchups, none on the page's thread
   const { rows, problem } = rowsFor(entry, tinfo, atkArmyObj, phase, { defer: true });
   if (!rows.some(r => r.usable !== false && r.max > 0)) return null;
-  const { rules, on } = rulesFor(entry, atkCu, tinfo, atkArmyObj, phase);
-  const attacker = buildAttacker(atkCu, rows, modsWithDamage(atkMods, atkArmyObj, atkCu), rules, on, phase);
-  if (problem && decisions(problem).length) attacker.choice = { groups: problem.groups, rows: problem.rows, shooting: problem.shooting, target: problem.target };
-  else if (!attacker.weapons.length) return null;
-  return { phase, attackers: [attacker], defender: tinfo.defender, seed: 99 };
+  const { rules, on, ctx } = rulesFor(entry, atkCu, tinfo, atkArmyObj, phase);
+  const mods = modsWithDamage(atkMods, atkArmyObj, atkCu);
+  const choice = problem && decisions(problem).length ? { groups: problem.groups, rows: problem.rows, shooting: problem.shooting, target: problem.target } : null;
+  const build = (onSet) => { const a = buildAttacker(atkCu, rows, mods, rules, onSet, phase); if (choice) a.choice = choice; return a; };
+  const attacker = build(on);
+  if (!choice && !attacker.weapons.length) return null;
+  const sc = { phase, attackers: [attacker], defender: tinfo.defender, seed: 99 };
+  // the setting's best stratagem ('max'): the worker tries each and keeps the one that does most (worker.mjs)
+  if (assumeOf(atkArmyObj) === 'max') {
+    const alts = assumedStrats(entry, rules, ctx).map(r => ({ strat: stratInfo(r), attackers: [build(new Set([...on, r.id]))] }));
+    if (alts.length) sc.alts = alts;
+  }
+  return sc;
 }
 // Unit-vs-unit odds for the Mission tab's board plans: P(target destroyed)
 // when one unit shoots / fights another, default rules, a quick batch run.
@@ -1754,13 +1823,14 @@ function stratOdds(jobs) {
       if (!ac || !dc) continue;
       const profile = defenderProfile(dc, D);
       const tinfo = { cu: dc, profile, summary: defenderSummary(profile), defender: buildDefender(profile, enabledRules(profile, { ruleOverrides: {} }), j.phase, {}, lossesOf(armySide(D), dc.key)) };
-      const base = scenarioVs(A, ac, tinfo, j.phase);
+      // (each stratagem is tried here: the setting's own pick stays out of the base)
+      const base = withAssumeCap('abilities', () => scenarioVs(A, ac, tinfo, j.phase));
       if (!base) continue;
       const strats = attackerRules(ac, A).rules.filter(r => r.kind === 'stratagem' && r.phases.includes(j.phase) && (r.option ?? 1) === 1);
       meta[j.key] = { base: null, strats: [] };
       items.push({ key: `${j.key}#`, scenario: base });
       for (const r of strats) {
-        const sc = scenarioVs(A, ac, tinfo, j.phase, { [r.id]: true });
+        const sc = withAssumeCap('abilities', () => scenarioVs(A, ac, tinfo, j.phase, { [r.id]: true }));
         if (!sc) continue;
         meta[j.key].strats.push({ id: r.id, name: String(r.source ?? r.id).replace(/\s*\(\d+CP\)$/, ''), cp: r.cp ?? 1, label: r.label ?? '' });
         items.push({ key: `${j.key}#${r.id}`, scenario: sc });
@@ -2002,6 +2072,8 @@ function hintBatch(items, id) {
 }
 async function boardStratHints(spec) {
   const items = [], meta = {};
+  // the setting already gives this side its best stratagem ('max'): the odds have it, nothing to hint
+  if (assumeOf(state.armies[spec.side]) === 'max') { console.log(`[calc] board stratagem hints: none - army ${spec.side}'s best stratagem is assumed`); return []; }
   for (const ph of ['shooting', 'fight']) {
     if (!(ph === 'fight' ? spec.melee : spec.ranged)) continue;
     withBoardSetup(spec, ph, () => {
@@ -2082,7 +2154,7 @@ function matchupKey(spec) {
   const per = atkList(spec).map(a => [a.attacker, log?.[spec.side]?.[a.attacker] ?? null,
     ...['shooting', 'fight'].map(ph => [(state.setups[`${spec.side}:${ph}`]?.attackers ?? []).find(e => e.unitKey === a.attacker) ?? null, state.boardCounts[boardCountKey(spec.side, ph, a.attacker, spec.target)] ?? null])]);
   const defs = ['shooting', 'fight'].map(ph => state.boardCounts[boardDefKey(spec.side, ph, spec.target)] ?? null);
-  return JSON.stringify([spec, listsSignature(), log?.[other(spec.side)]?.[spec.target] ?? null, per, st('shooting'), st('fight'), ch, defs]);
+  return JSON.stringify([spec, listsSignature(), log?.[other(spec.side)]?.[spec.target] ?? null, per, st('shooting'), st('fight'), ch, defs, assumeSig()]);
 }
 let matchWorker = null, matchReq = 0, matchBusy = false;
 /** -> Promise<{ shoot, fight, chain }>: each the worker's result, or null when that attack has nothing to make it. */
@@ -2186,7 +2258,7 @@ function defaultScenario(atkCu, defCu) {
 
 let gridWorker = null;
 function startGrid() {
-  const sig = `${listsSignature()}|${state.side}|${state.phase}`;
+  const sig = `${listsSignature()}|${state.side}|${state.phase}|${assumeSig()}`;
   if (state.grid?.sig === sig && (state.grid.running || state.grid.done)) return;
   gridWorker?.terminate();
   const atk = atkArmy().units, def = defArmy().units;
@@ -2309,7 +2381,7 @@ function gridTable() {
     const val = gridValue(cell, r);
     if (!val) return `<td class="empty">${cell?.error ? '!' : g.running ? '…' : '–'}</td>`;
     const col = rampColor(val.frac);
-    return `<td><button class="cell" data-action="grid-pick" data-atk="${esc(r.key)}" data-def="${esc(c.key)}" style="background:${col.bg};color:${col.ink}" title="${esc(`${r.name} → ${c.name}`)}">${esc(val.text)}</button></td>`;
+    return `<td><button class="cell" data-action="grid-pick" data-atk="${esc(r.key)}" data-def="${esc(c.key)}"${cell.strat ? ` data-strat="${esc(cell.strat.id)}"` : ''} style="background:${col.bg};color:${col.ink}" title="${esc(`${r.name} → ${c.name}${cell.strat ? ` · ${stratNote(cell)}` : ''}`)}">${esc(val.text)}${cell.strat ? '<sup class="strat-mark">S</sup>' : ''}</button></td>`;
   }).join('')}</tr>`).join('');
   return `<table class="grid"><thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
@@ -2324,7 +2396,8 @@ function updateGrid() {
 function gridSheet() {
   const g = state.grid;
   return `<div class="row"><h3 class="grow">Matchup grid</h3><button class="icon-btn" data-action="close-sheet" aria-label="Close">✕</button></div>
-    <div class="muted small" style="margin-bottom:8px">${esc(atkArmy().faction)} (rows) attacking ${esc(defArmy().faction)} (columns). Always-on rules only — no stratagems or situational bonuses. Tap a cell to open that matchup in the calculator.</div>
+    <div class="muted small" style="margin-bottom:8px">${esc(atkArmy().faction)} (rows) attacking ${esc(defArmy().faction)} (columns), ${atkArmy() && armySide(atkArmy()) === meSide() ? 'your' : 'their'} attacks: <b id="grid-assumed">${esc(ASSUME_NAMES[assumeOf(atkArmy())] ?? '')}</b>${assumeOf(atkArmy()) === 'max' ? ' (<sup>S</sup>: with their best stratagem — tap the cell to see which)' : ''}. Tap a cell to open that matchup in the calculator.</div>
+    <details class="more" id="grid-assume-more"${state.assumeOpen ? ' open' : ''} style="margin-bottom:6px"><summary>Change what is assumed</summary>${assumeHtml('assume-grid')}</details>
     <div id="grid-phase" style="margin-bottom:6px">${seg('grid-phase', state.phase, [['shooting', 'Shooting'], ['fight', 'Fight']])}</div>
     ${seg('grid-metric', state.gridMetric, [['damage', '% W'], ['kills', 'Kills'], ['wipe', 'Wipe'], ['points', 'Pts'], ['eff', 'Pts/100']], 'compact')}
     <div class="tiny muted" style="margin-top:4px">${{ damage: '% of the unit’s wounds removed', kills: 'average models destroyed', wipe: 'chance the unit is destroyed', points: 'average points of models destroyed', eff: 'points destroyed per 100 points of the attacking unit' }[state.gridMetric] ?? ''}</div>
@@ -2510,10 +2583,11 @@ function threatsSheet() {
     const f = frac(c);
     if (f == null) return `<td class="muted">–</td>`;
     const col = rampColor(f);
-    return `<td><button class="cell" data-action="threat-pick" data-atk="${esc(unitKey)}" data-phase="${phase}" style="background:${col.bg};color:${col.ink}">${pct(f)}</button></td>`;
+    return `<td><button class="cell" data-action="threat-pick" data-atk="${esc(unitKey)}" data-phase="${phase}"${c.strat ? ` data-strat="${esc(c.strat.id)}" title="${esc(stratNote(c))}"` : ''} style="background:${col.bg};color:${col.ink}">${pct(f)}${c.strat ? '<sup class="strat-mark">S</sup>' : ''}</button></td>`;
   };
   return `<div class="row"><h3 class="grow">Biggest threats to ${esc(t.name)}</h3><button class="icon-btn" data-action="close-sheet" aria-label="Close">✕</button></div>
-    <div class="muted small" style="margin-bottom:8px">Each ${esc(t.enemy)} unit attacking it on its own: % of its wounds removed, always-on rules only. Tap a cell to open that matchup.</div>
+    <div class="muted small" style="margin-bottom:8px">Each ${esc(t.enemy)} unit attacking it on its own: % of its wounds removed, assuming <b id="threats-assumed">${esc(ASSUME_NAMES[assumeOf(state.armies[other(t.side)])] ?? '')}</b>${assumeOf(state.armies[other(t.side)]) === 'max' ? ' (<sup>S</sup>: with a stratagem)' : ''}. Tap a cell to open that matchup.</div>
+    <details class="more" id="threats-assume-more"${state.assumeOpen ? ' open' : ''} style="margin-bottom:6px"><summary>Change what is assumed</summary>${assumeHtml('assume-threats')}</details>
     <div class="grid-wrap"><table class="grid threats"><thead><tr><th class="corner">Enemy unit</th><th>Shooting</th><th>Fight</th></tr></thead>
       <tbody>${rows.map(r => `<tr><th title="${esc(r.name)}">${esc(r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name)}</th>${cell(r.sh, r.key, 'shooting')}${cell(r.fi, r.key, 'fight')}</tr>`).join('')}</tbody></table></div>
     <div class="tiny muted" id="threat-progress">${t.done ? `${t.total} matchups · 2,000 rolls each` : `Calculating ${Object.keys(t.cells).length}/${t.total}…`}</div>`;
@@ -2583,6 +2657,8 @@ function chainInputs() {
     if (c.overwatch && !(tgtCu.keywords ?? []).some(k => /^TITANIC$/i.test(k))) {
       overwatch = defaultScenarioFor(defArmy(), atkArmy(), tgtCu, chCu, 'shooting');
       if (overwatch) overwatch.attackers[0].mods = { ...overwatch.attackers[0].mods, overwatch: true };     // snap shooting (15.09)
+      // Fire Overwatch is the unit's stratagem for the phase: no other assumed on it (15.01)
+      if (overwatch) delete overwatch.alts;
     }
     demise = coreFlags(tgtCu).deadlyDemise;
   }
@@ -2879,6 +2955,8 @@ function resultsSheet() {
       <div class="cell"><b>${fx(r.meanWounds)}</b><span>avg damage of ${r.totalWounds} W</span></div>
     </div>
     ${spreadHtml(r)}
+    <div class="tiny muted" id="result-assumed" style="margin-top:6px" data-level="${assumeOf(atkArmy())}"${r.strat ? ` data-strat="${esc(r.strat.id)}"` : ''}>Assumed for ${atkArmy() && armySide(atkArmy()) === meSide() ? 'your' : 'their'} attacks: <b>${esc(ASSUME_NAMES[assumeOf(atkArmy())] ?? '')}</b>${r.strat ? ` · stratagem: <b>${esc(r.strat.name)}</b> (${r.strat.cp}CP)${r.strat.label ? ` — ${esc(r.strat.label)}` : ''}` : assumeOf(atkArmy()) === 'max' ? ' · no stratagem adds to this attack' : ''}</div>
+    <details class="more" id="result-assume-more"${state.assumeOpen ? ' open' : ''}><summary>Change what is assumed</summary>${assumeHtml('assume-results')}</details>
     ${r.totalPoints ? (() => {
       const atkPts = s.attackers.reduce((a, e) => a + (atkArmy()?.units.find(u => u.key === e.unitKey)?.points ?? 0), 0);
       return `<div class="hero" style="grid-template-columns:1fr 1fr;margin-top:8px">
@@ -3286,7 +3364,7 @@ app.addEventListener('click', (ev) => {
       state.phase = el.dataset.phase;
       const st = setup();
       st.targetKey = t.key;
-      st.attackers = [{ uid: uidSeq++, unitKey: el.dataset.atk, counts: {}, mods: {} }];
+      st.attackers = [{ uid: uidSeq++, unitKey: el.dataset.atk, counts: {}, mods: {}, assumeSit: true }];
       state.view = 'attack';
       state.sheet = null;
       window.scrollTo(0, 0);
@@ -3296,6 +3374,23 @@ app.addEventListener('click', (ev) => {
       state.sheet = 'grid';
       startGrid();
       return renderSheet();
+    case 'assume-me':
+    case 'assume-opp': {
+      const who = a === 'assume-me' ? 'me' : 'opp', v = el.dataset.value;
+      if (!ASSUME_LEVELS.includes(v) || state.assume?.[who] === v) return;
+      state.assume = { ...(state.assume ?? {}), [who]: v };
+      state.assumeOpen = true;   // the control stays open through the re-draw
+      persist();
+      console.log(`[calc] assume: ${who === 'me' ? 'your' : 'their'} attacks -> ${v} (you are army ${meSide()})`);
+      // everything worked out with the old assumption goes: the grid, the threats, the Board's odds and rules
+      rulesMemo.clear();
+      if (state.grid) { state.grid = null; if (state.sheet === 'grid') startGrid(); }
+      if (state.threats && state.sheet === 'threats') startThreats(state.threats.side, state.threats.key);
+      scheduleCalc();
+      render();
+      if (state.sheet) renderSheet();
+      return;
+    }
     case 'grid-metric':
       state.gridMetric = el.dataset.value;
       return renderSheet();
@@ -3312,7 +3407,8 @@ app.addEventListener('click', (ev) => {
       if (state.grid) { state.side = state.grid.side; state.phase = state.grid.phase; }
       const ps = setup();
       ps.targetKey = el.dataset.def;
-      ps.attackers = [{ uid: uidSeq++, unitKey: el.dataset.atk, counts: {}, mods: {} }];
+      // (assumeSit: the situation the grid assumed, so the Attack tab shows the cell's number; a situation chip ends it)
+      ps.attackers = [{ uid: uidSeq++, unitKey: el.dataset.atk, counts: {}, mods: {}, assumeSit: true }];
       state.sheet = null;
       state.view = 'attack';
       console.log(`[calc] grid: open ${el.dataset.atk} -> ${el.dataset.def} (${state.phase})`);
@@ -3517,6 +3613,14 @@ app.addEventListener('click', (ev) => {
       if (!e) return;
       e.mods ??= {};
       e.mods[el.dataset.key] = !e.mods[el.dataset.key];
+      if (e.assumeSit) { delete e.assumeSit; console.log('[calc] a situation set by hand: the assumed situation (from the grid) is off'); }
+      return changed();
+    }
+    case 'assume-sit-off': {
+      const e = findEntry(el.dataset.uid);
+      if (!e?.assumeSit) return;
+      delete e.assumeSit;
+      console.log(`[calc] assumed situation off for ${e.unitKey}: the situation chips decide`);
       return changed();
     }
     case 'mod': {
@@ -3639,7 +3743,7 @@ initBoard({
   shareLinkHtml, sideSig, listName: (X) => listLabel(X), me: () => (practiceSide() ? other(practiceSide()) : state.mission?.me ?? 'A'),
   // the matchup card's odds (shoot / fight / shoot, charge and fight), worked out off the page's thread
   boardMatchup: (spec) => boardMatchup(spec), matchupKey: (spec) => matchupKey(spec),
-  boardRules: (spec) => boardRules(spec), boardRuleToggle: (spec, ph, atk, id) => boardRuleToggle(spec, ph, atk, id), boardSitToggle: (spec, ph, atk, key) => boardSitToggle(spec, ph, atk, key),
+  boardRules: (spec) => boardRules(spec), assumeHtml: (id) => assumeHtml(id), assumeLevel: (side) => assumeOf(state.armies[side]), assumeName: (side) => ASSUME_NAMES[assumeOf(state.armies[side])] ?? '', assumeSig: () => assumeSig(), boardRuleToggle: (spec, ph, atk, id) => boardRuleToggle(spec, ph, atk, id), boardSitToggle: (spec, ph, atk, key) => boardSitToggle(spec, ph, atk, key),
   boardDefRuleToggle: (spec, ph, id) => boardDefRuleToggle(spec, ph, id), boardStratHints: (spec) => boardStratHints(spec),
   boardWeapons: (spec) => boardWeapons(spec), boardCount: (spec, phase, row, delta, atk) => boardCount(spec, phase, row, delta, atk), boardCountsAuto: (spec, phase, atk) => boardCountsAuto(spec, phase, atk),
   // "Shoot / Fight ->" from the board: that unit attacks that target, with the measured gap
@@ -3698,7 +3802,7 @@ initBoard({
     console.log(`[calc] board -> calculator: ${list.map(a => `${a.attacker} (${a.distance}"${a.cover !== undefined ? `, cover ${a.cover}, models seeing ${a.inRange ?? 'all'}` : ''})`).join(' + ')} ${phase} into ${target}${chain ? `, ${ch.attacker} charges` : ''}`);
   },
 });
-initMission({ state, esc, seg, chip, pairOdds, wide, gamesCard, autoSave, oddsIn: () => boardOddsIn(), plannedVp: () => (state.view === 'table' ? boardPlannedVp() : null) });
+initMission({ state, esc, seg, chip, pairOdds, assumeSig: () => assumeSig(), wide, gamesCard, autoSave, oddsIn: () => boardOddsIn(), plannedVp: () => (state.view === 'table' ? boardPlannedVp() : null) });
 // casualties set on the Attack tab before models left were kept per attack set-up: carry them into the game's
 // record once, from the start of the battle (round 0); the old setting stays where it was, unused
 for (const [k, st] of Object.entries(state.setups ?? {})) {

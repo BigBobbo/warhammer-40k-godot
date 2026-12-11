@@ -462,6 +462,11 @@ try {
   const hitEm = mega.locator('button[data-action="arule"]', { hasText: "HIT 'EM HARDER" });
   check("Hit 'Em Harder offered, off until used", (await hitEm.count()) === 1 && (await hitEm.getAttribute('aria-pressed')) === 'false');
   check('vehicle-only Mow ’Em Down not offered to Meganobz', (await mega.locator('button[data-action="arule"]', { hasText: "MOW 'EM DOWN" }).count()) === 0);
+  // (1.215.0) their attacks (the Orks: army B) assume their best stratagem by default, until one is used by hand
+  check('their attack assumes their best stratagem until one is used by hand (the setting, 1.215.0)', (await page.evaluate(() => window.__calc.state.result.strat)) != null && /the setting assumes the best one/.test(await mega.locator('[data-assumed-strat]').textContent()), await mega.locator('[data-assumed-strat]').textContent());
+  // the rest of this block is about stratagems used by hand: their attacks set to "Abilities" (nothing assumed)
+  await page.evaluate(() => { window.__calc.state.assume.opp = 'abilities'; window.__calc.runCalc(); });
+  await settle(page);
   const beforeStrat = await page.evaluate(() => window.__calc.state.result.meanWounds);
   await hitEm.tap();
   await settle(page);
@@ -490,6 +495,7 @@ try {
   const applied = await page.locator('.sheet .section', { hasText: 'Rules applied' }).textContent();
   check('results list the rules applied and 2CP spent', /2CP/.test(applied) && /HIT 'EM HARDER/.test(applied) && /ARMOUR OF CONTEMPT/.test(applied), applied.slice(0, 200));
   await page.tap('.sheet button[data-action="close-sheet"]');
+  await page.evaluate(() => { window.__calc.state.assume.opp = 'max'; });
   // Thunderous Charge follows the Charged chip (Thunderwolves attacking, fight)
   await page.tap('button[data-action="swap"]');
   await page.waitForSelector('select[data-input="target"]');
