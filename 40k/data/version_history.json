@@ -2,7 +2,7 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.208.0",
+      "version": "1.211.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: 🗺 Coverage — see which layouts and missions your plan set has a plan for",
       "changes": [
@@ -10,6 +10,63 @@
         "Each layout is ✅ with its plans in the active set, or ⬜ no plan yet; \"4 of 15 layouts planned\" with a progress bar",
         "With no opponent (practice), 🎯 Plan it / Open on any layout opens it straight away",
         "Plans saved with another of your dispositions are listed below"
+      ]
+    },
+    {
+      "version": "1.210.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: a unit is picked up on its models, not a box round the whole unit",
+      "changes": [
+        "On the map, tapping or dragging a unit now only catches it on (or just round) its models — a unit strung out in a diagonal line no longer covers everything inside the box round it",
+        "Units, terrain and objectives in the gaps between its models can be tapped again; a drag in a gap pans the map"
+      ]
+    },
+    {
+      "version": "1.209.2",
+      "date": "2026-12-11",
+      "summary": "Combat Calc Plan: the 📌 note field is multi-line, so a long note shows in full",
+      "changes": [
+        "A unit's 📌 note is a box that grows with the note (up to about five lines) instead of one line that cut it off"
+      ]
+    },
+    {
+      "version": "1.209.1",
+      "date": "2026-12-11",
+      "summary": "Combat Calc Plan: 📌 Keep for every plan turns a unit's plan note into its standing note",
+      "changes": [
+        "In a unit's Notes, 📌 Keep for every plan copies this plan's note on it (tags, why, next) into its 📌 note, so notes written before 1.204.0 can follow the list into every plan in one tap",
+        "It is added after what the 📌 note already says, never twice; the plan's own note stays as it is"
+      ]
+    },
+    {
+      "version": "1.209.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc Plan: 📌 unit notes for every plan with the list, and each unit's datasheet and enhancement on the Board",
+      "changes": [
+        "📌 A standing note on a unit (Notes, top line) is kept for the list: every plan, layout and game with that list shows it, whoever the opponent is",
+        "Units in the Plan lists show their enhancement and the Warlord under their name (🎖 Augury Uplink, 👑 Warlord); on the map the name ends with the enhancement (🎖Augury)",
+        "The selected unit's panel has a 📋 Datasheet: the enhancement and its rules, the profile (M T Sv W Ld OC), weapons and abilities",
+        "Copy as text and the Notes card include the 📌 notes; on the live table they are shown as a reminder"
+      ]
+    },
+    {
+      "version": "1.208.1",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: the default attacker list is list \"A\" at the December points",
+      "changes": [
+        "A fresh device (and ↺ Default list) now loads list \"A\": double-Telemon Custodes at exactly 2,000 points with the Munitorum Field Manual v1.7 points",
+        "Trajann leads 2 Allarus; 2 Allarus, 2 Galatus, 2 Telemons (Memento Moritoi, Augury Uplink), 3 Prosecutor Squads and 2 Witchseeker Squads, within the 3-per-datasheet limit"
+      ]
+    },
+    {
+      "version": "1.208.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: lists are priced with GW's December points (Munitorum Field Manual v1.7, 9 Dec 2026)",
+      "changes": [
+        "Every faction's datasheet points, priced wargear, Detachment Points and enhancement points now come from Games Workshop's official Munitorum Field Manual v1.7 (9 December 2026)",
+        "A pasted list priced with older points is flagged, and the calc shows what it costs with today's points and whether it is over the limit (e.g. Telemon 290, Trajann 280, Augury Uplink 40)",
+        "Each army's Rules data box and the page footer say the points come from the Munitorum Field Manual v1.7",
+        "Rules in force: says the December balance update's points are in, and that its rules changes (errata, FAQs) are not checked yet"
       ]
     },
     {

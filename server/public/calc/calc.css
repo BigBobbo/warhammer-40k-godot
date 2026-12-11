@@ -648,6 +648,9 @@ fieldset.plain:disabled { opacity: .55; }
 .tri-unit { display: flex; width: 100%; gap: 6px; align-items: center; text-align: left; min-height: 40px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: inherit; font: inherit; font-size: 13.5px; cursor: pointer; }
 div.tri-unit { cursor: default; }
 .tri-unit .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the 📌 note (1.209.2): grows with what is typed, so a long note reads in full */
+textarea.unote { field-sizing: content; min-height: 2.6em; max-height: 9em; }
+.nm-badge { display: block; font-size: 11.5px; font-weight: 600; color: var(--warn-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tri-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--side-ink); }
 .tri-unit.off .tri-dot { opacity: .35; }
 .tri-unit .tri-add { color: var(--side-ink); font-weight: 600; white-space: nowrap; }
@@ -1023,7 +1026,7 @@ details.pc-opp > summary { font-size: 13px; }
 /* 🗃 Plan sets (1.207.0): the set bar on top of the saved-plans card */
 .lib-sets { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .lib-sets select { min-width: 0; }
-/* 🗺 Coverage (1.208.0): every layout of my disposition, planned or not, in the active plan set */
+/* 🗺 Coverage (1.211.0): every layout of my disposition, planned or not, in the active plan set */
 .cov-bar { height: 6px; border-radius: 3px; background: var(--surface-3); margin: 6px 0 2px; overflow: hidden; }
 .cov-bar > span { display: block; height: 100%; background: var(--accent); }
 .cov-group { margin-top: 8px; }

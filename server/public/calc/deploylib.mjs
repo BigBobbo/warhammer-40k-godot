@@ -245,7 +245,7 @@ export function importSet(lib, sets, data, { now = new Date() } = {}) {
 }
 
 /**
- * What a plan set covers (1.208.0), for an army playing Force Disposition `disp`: every layout of the pairings with
+ * What a plan set covers (1.211.0), for an army playing Force Disposition `disp`: every layout of the pairings with
  * it (one group per opponent's disposition, in `opps` order; layouts A, B, C), with the set's plans on each.
  * Plans on layouts of pairings without `disp` (saved with another disposition) are listed apart.
  * layouts: the LAYOUTS list ({ id, matchup, variant, deployment }).

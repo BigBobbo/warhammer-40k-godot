@@ -114,7 +114,7 @@ try {
   await shot('calc_practice_2_other_layouts.png');
   await page.tap(`#board-lib-all button[data-action="board-lib-goto"][data-layout="${layoutB}"]`);
   check('"Practise there" opens that layout with its saved deployment offered', (await board()).layout === layoutB && (await page.locator('#board-lib .lib-row').count()) === 1);
-  // 🗺 Coverage (1.208.0): "Plan it" on a layout with no plan yet opens that layout (and its mission) to plan it
+  // 🗺 Coverage (1.211.0): "Plan it" on a layout with no plan yet opens that layout (and its mission) to plan it
   check('the coverage list stays open after opening a layout from it', await page.$eval('#board-lib-all', d => d.open));
   const gapId = await page.$eval('#board-lib-all .cov-row.gap[data-planned="0"]', el => el.dataset.layout);
   await page.tap(`#board-lib-all button[data-action="board-lib-goto"][data-layout="${gapId}"]`);

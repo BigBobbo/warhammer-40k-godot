@@ -286,7 +286,7 @@ test('plan sets: a file that is not a plan set, or has no usable plans, is refus
   assert.match(importSet(full, [], big).error, /the most is/);
 });
 
-// ---- coverage (1.208.0)
+// ---- coverage (1.211.0)
 import { setCoverage } from '../public/calc/deploylib.mjs';
 import { LAYOUTS, DISPOSITIONS } from '../public/calc/terrain-11e.mjs';
 

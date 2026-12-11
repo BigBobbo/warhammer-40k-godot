@@ -215,7 +215,7 @@ try {
   const inSet = S.lib.filter(e => e[2] === spears.id);
   check('saving puts the plan in the active set, one per layout', layoutA !== layoutB && inSet.length === 2 && new Set(inSet.map(e => e[1])).size === 2 && S.lib.some(e => e[0] === 'A – Castle' && e[2] === 'default'), JSON.stringify({ S, layoutA, layoutB }));
   check('the set picker counts the set: 2 plans on 2 layouts', (await setOpts()).includes('*Custodes – Spears GT · 2 plans on 2 layouts'), JSON.stringify(await setOpts()));
-  // 🗺 Coverage (1.208.0): every layout of my disposition, planned or not, in this set
+  // 🗺 Coverage (1.211.0): every layout of my disposition, planned or not, in this set
   const cov = await page.evaluate(() => { const d = document.getElementById('board-lib-all'); return { sum: d?.querySelector('summary')?.textContent.replace(/\s+/g, ' ').trim(), planned: d?.dataset.planned, total: d?.dataset.total, rows: [...(d?.querySelectorAll('.cov-row') ?? [])].map(r => [r.dataset.layout, r.dataset.planned, r.classList.contains('here') ? 'here' : '', r.querySelector('.tiny')?.textContent.trim()]) }; });
   const rowOf = (id) => cov.rows.find(r => r[0] === id);
   check('🗺 Coverage: "2 of 15 layouts planned", every layout of my disposition listed, this set only (the one on screen marked)',

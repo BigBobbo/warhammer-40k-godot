@@ -17,6 +17,8 @@ test('the next rules change: due from the week beginning 7 December 2026', () =>
   assert.equal(N.rulesStatus(new Date(2026, 11, 6)).next.due, false);
   assert.equal(N.rulesStatus(new Date(2026, 11, 7)).next.due, true, 'the week has begun');
   assert.equal(N.rulesStatus('2027-01-15').next.due, true);
+  // its points are in the app (Munitorum Field Manual v1.7, 9 Dec 2026); its rules changes are not checked
+  assert.deepEqual(N.rulesStatus(new Date(2026, 11, 11)).next.pointsIn, { weekOf: '2026-12-07', published: '2026-12-09', label: 'Games Workshop Munitorum Field Manual v1.7' });
   assert.equal(N.longDate('2026-12-07'), '7 December 2026');
   assert.deepEqual(before.changes, { total: 8, missing: 5 });
 });

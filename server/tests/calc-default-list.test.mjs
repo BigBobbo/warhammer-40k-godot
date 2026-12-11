@@ -3,17 +3,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 
-const { importArmy } = await import(new URL('../public/calc/adapter.mjs', import.meta.url).href);
+const A = await import(new URL('../public/calc/adapter.mjs', import.meta.url).href);
+const { importArmy } = A;
 const { DEFAULT_ATTACKER_LIST } = await import(new URL('../public/calc/default-list.mjs', import.meta.url).href);
 
-test('default attacker list imports: Custodes, 2000 pts, 10 units, Trajann leads Allarus', () => {
+test('default attacker list imports: list "A", Custodes, 2000 pts at today\'s points, 11 units, Trajann leads Allarus', () => {
   const a = importArmy(DEFAULT_ATTACKER_LIST);
   assert.equal(a.faction, 'Adeptus Custodes');
-  assert.equal(a.name, 'Guns are cringe and I got LORGE MEN');
+  assert.equal(a.name, 'A');
   assert.equal(a.roster.points.total_computed, 2000);
-  assert.equal(a.units.length, 10);
+  assert.equal(a.units.length, 11);
   assert.deepEqual(a.roster.detachments.map(d => d.ref.id), ['lions-of-the-emperor', 'might-of-the-moritoi', 'solar-watch']);
   assert.ok(a.units.some(u => /Trajann Valoris \+ Allarus Custodians/.test(u.name)), 'Trajann attached to the Allarus');
+  // priced at the Munitorum Field Manual v1.7 points: nothing to flag, exactly at the limit
+  const { pointsCheck, listPointsNow } = A;
+  assert.deepEqual(pointsCheck(a).mismatches, []);
+  assert.deepEqual([listPointsNow(a).now, listPointsNow(a).over], [2000, false]);
+  // unit limits (core rules 25.03, Strike Force: 3 per datasheet): 3 Prosecutor Squads, 2 Witchseeker Squads
+  const count = (n) => a.roster.units.filter(u => u.ref?.raw_name === n).length;
+  assert.deepEqual([count('Prosecutor Squad'), count('Witchseeker Squad'), count('Telemon Heavy Dreadnought')], [3, 2, 2]);
 });
 
 test('app.js fills the attacker on a fresh device only (not while viewing a share link) and the service worker caches the module', () => {
