@@ -1,4 +1,4 @@
-// Combat Calc 1.220.0 — 📜 Rules: each unit links to its Wahapedia 11e datasheet (public/calc/wahapedia.mjs).
+// Combat Calc 1.221.0 — 📜 Rules: each unit links to its Wahapedia 11e datasheet (public/calc/wahapedia.mjs).
 // Run: node --test server/tests/calc-wahapedia.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

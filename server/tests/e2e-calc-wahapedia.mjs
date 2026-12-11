@@ -1,4 +1,4 @@
-// End-to-end (1.220.0): every unit on the 📜 Rules sheet links to its Wahapedia 11e datasheet, and tapping the
+// End-to-end (1.221.0): every unit on the 📜 Rules sheet links to its Wahapedia 11e datasheet, and tapping the
 // link opens it in a new tab. wahapedia.ru is stubbed (no network needed): the test checks the URL the tab opens.
 //
 // Run: cd server && node tests/e2e-calc-wahapedia.mjs   (screenshots to $CALC_SHOTS, default tests/screenshots/)
@@ -83,10 +83,10 @@ try {
     if (att) {
       const a = page.locator('.crib-unit', { has: page.locator('a[data-wahapedia="Trajann Valoris"]') }).first();
       await a.scrollIntoViewIfNeeded();
-      await a.screenshot({ path: join(SHOTS, `calc_220_wahapedia_attached_${nm}.png`) });
+      await a.screenshot({ path: join(SHOTS, `calc_221_wahapedia_attached_${nm}.png`) });
     }
     await card.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: join(SHOTS, `calc_220_wahapedia_${nm}.png`) });
+    await page.screenshot({ path: join(SHOTS, `calc_221_wahapedia_${nm}.png`) });
     const fit = await page.evaluate(() => ({ sx: document.documentElement.scrollWidth, vw: innerWidth, h: Math.min(...[...document.querySelectorAll('.crib-waha a')].map(a => a.getBoundingClientRect().height)) }));
     check(`${nm}: nothing wider than the screen; links tall enough to tap`, fit.sx <= fit.vw + 1 && fit.h >= 24, JSON.stringify(fit));
     check(`${nm}: no console errors`, errs.length === 0, errs.join(' | '));
