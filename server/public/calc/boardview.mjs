@@ -3375,6 +3375,31 @@ export const baseLetter = (name) => (/[A-Za-z0-9]/.exec(String(name ?? '')) ?? [
 /** Half width / height of a base footprint (round r, oval rx/ry, hull hw/hh). */
 const halfBase = (fp) => ({ hx: fp.r ?? fp.rx ?? fp.hw ?? 0.5, hy: fp.r ?? fp.ry ?? fp.hh ?? 0.5 });
 
+/**
+ * The grab area of a unit's token (1.210.0): a pad round EACH model (its base + GRAB_PAD) and a GRAB_BAND-wide band
+ * between models in coherency (bases up to GRAB_LINK" apart), not one box round the
+ * whole formation - a unit strung out on a diagonal no longer covers the units and terrain under its box. One group
+ * at one opacity, so where pads overlap they do not show darker.
+ */
+const GRAB_PAD = 0.45, GRAB_LINK = 2.2, GRAB_BAND = 1.4;
+function grabPadsSvg(t, fill, isSel) {
+  const pad = (m) => {
+    const fp = m.fp;
+    if (fp.shape === 'round') return `<circle cx="${f2(m.dx)}" cy="${f2(m.dy)}" r="${f2(fp.r + GRAB_PAD)}"/>`;
+    const tr = m.rot ? ` transform="rotate(${f2(m.rot)} ${f2(m.dx)} ${f2(m.dy)})"` : '';
+    if (fp.shape === 'oval') return `<ellipse cx="${f2(m.dx)}" cy="${f2(m.dy)}" rx="${f2(fp.rx + GRAB_PAD)}" ry="${f2(fp.ry + GRAB_PAD)}"${tr}/>`;
+    return `<rect x="${f2(m.dx - fp.hw - GRAB_PAD)}" y="${f2(m.dy - fp.hh - GRAB_PAD)}" width="${f2(2 * (fp.hw + GRAB_PAD))}" height="${f2(2 * (fp.hh + GRAB_PAD))}" rx="${f2(GRAB_PAD)}"${tr}/>`;
+  };
+  // and a band between models close enough to be in coherency (2" between bases, and a little): the middle of a
+  // formation and the gaps along a line still pick the unit up; the empty corners of the box round it do not
+  const ms = t.models, links = [];
+  for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
+    const a = ms[i], c = ms[j], ra = halfBase(a.fp), rc = halfBase(c.fp);
+    if (Math.hypot(a.dx - c.dx, a.dy - c.dy) <= Math.max(ra.hx, ra.hy) + Math.max(rc.hx, rc.hy) + GRAB_LINK) links.push(`M${f2(a.dx)} ${f2(a.dy)}L${f2(c.dx)} ${f2(c.dy)}`);
+  }
+  const band = links.length ? `<path d="${links.join('')}" fill="none" stroke="${fill}" stroke-width="${GRAB_BAND}" stroke-linecap="round"/>` : '';
+  return `<g class="tok-grab" data-grab="${ms.length}" data-links="${links.length}" fill="${fill}" opacity="${isSel ? 0.12 : 0.04}">${band}${ms.map(pad).join('')}</g>`;
+}
 function shapeSvg(fp, x, y, fill, stroke, sw, rot = 0) {
   if (rot && fp.shape !== 'round') {
     return `<g transform="rotate(${f2(rot)} ${f2(x)} ${f2(y)})">${shapeSvg(fp, x, y, fill, stroke, sw)}</g>`;
@@ -3620,11 +3645,6 @@ export function boardSvg({ forExport = false } = {}) {
   for (const t of toks) {
     const isSel = t.tk === b.sel || t.tk === b.sel2 || (b.selMoreFor === b.sel && !!b.selMore?.includes(t.tk));
     const fill = C[t.side];
-    // invisible grab area over the whole formation: a finger rarely lands exactly on a 25 mm base
-    const ext = t.models.reduce((a, m) => {
-      const r = m.fp.r ?? Math.max(m.fp.rx ?? 0, m.fp.hw ?? 0), ry = m.fp.r ?? Math.max(m.fp.ry ?? 0, m.fp.hh ?? 0);
-      return { x0: Math.min(a.x0, m.dx - r), x1: Math.max(a.x1, m.dx + r), y0: Math.min(a.y0, m.dy - ry), y1: Math.max(a.y1, m.dy + ry) };
-    }, { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity });
     if (!forExport && b.modelsOf === t.tk) {
       // models mode: each base is its own handle (no grab area: a drag between bases pans the map)
       parts.push(`<g class="tok models-mode" data-tok="${t.tk}" data-models="1" transform="translate(${f2(t.x)},${f2(t.y)})">`
@@ -3640,7 +3660,7 @@ export function boardSvg({ forExport = false } = {}) {
     }
     const dim = !forExport && b.modelsOf && toks.some(x => x.tk === b.modelsOf) ? ' opacity="0.35"' : '';
     parts.push(`<g class="tok" data-tok="${t.tk}" transform="translate(${f2(t.x)},${f2(t.y)})" style="cursor:grab"${dim}>`
-      + `<rect x="${f2(ext.x0 - 0.4)}" y="${f2(ext.y0 - 0.4)}" width="${f2(ext.x1 - ext.x0 + 0.8)}" height="${f2(ext.y1 - ext.y0 + 0.8)}" rx="0.6" fill="${fill}" fill-opacity="${isSel ? 0.12 : 0.04}" stroke="none"/>`
+      + grabPadsSvg(t, fill, isSel)
       + `<g fill-opacity="${tokAlpha}">${t.models.map(m => shapeSvg(m.fp, m.dx, m.dy, fill, isSel ? C.sel : '#ffffff', isSel ? 0.22 : 0.08, m.rot)).join('')}</g>`
       // the first letter of each model's datasheet name on its base (Prosecutor Squad: P; an attached Trajann: T)
       + `<g class="tok-letters" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#ffffff">${t.models.map(m => {
