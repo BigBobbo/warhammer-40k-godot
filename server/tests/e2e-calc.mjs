@@ -6679,7 +6679,7 @@ Aggressor Squad (95 points)
     await sp.click('#tool-score'); await sp.waitForSelector('#score-view');
     const num = async (sel) => Number((await sp.locator(sel).textContent()).replace(/\D+/g, ''));
     check('…both players side by side, each with VP and CP', await sp.locator('[data-score-side="A"]').count() === 1 && await sp.locator('[data-score-side="B"]').count() === 1 && await num('#sc-total-A') === 10 && await num('#sc-cp-A') === 1, `${await num('#sc-total-A')} ${await num('#sc-cp-A')}`);
-    // (1.222.0) the primary from both Force Dispositions, as a checklist of the card's lines for this turn
+    // (1.223.0) the primary from both Force Dispositions, as a checklist of the card's lines for this turn
     await sp.selectOption('#sc-disp-A', 'take-and-hold'); await sp.selectOption('#sc-disp-B', 'priority-assets');
     check('…Take and Hold vs Priority Assets: A\'s primary is Inescapable Dominion', (await sp.textContent('#sc-primary-A')).trim() === 'Inescapable Dominion', await sp.textContent('#sc-primary-A'));
     check('…round 1, A\'s turn: the one line that scores then (4 VP for 3+ objectives); nothing for B', /4 VP if you control 3 or more objectives/.test(await sp.locator('#sc-prim-list-A').innerText()) && await sp.locator('#sc-prim-list-A [data-action="mission-sc-prim"]').count() === 1 && await sp.locator('#sc-prim-none-B').count() === 1);
@@ -6724,7 +6724,7 @@ Aggressor Squad (95 points)
     await sp.click('[data-sc-prim="A:1"]'); await sp.click('[data-sc-prim="A:2"]');
     check('…round 2, A\'s Command phase lines: 5 VP for 2+ objectives and 4 VP for more than the opponent: A 27 VP', /27/.test(await sp.textContent('#sc-total-A')) && /Command phase/.test(await sp.locator('#sc-prim-list-A').innerText()), await sp.textContent('#sc-total-A'));
     await sp.locator('#sc-primary-A').scrollIntoViewIfNeeded();
-    await sp.screenshot({ path: join(SHOTS, 'calc_222_score_primary.png'), fullPage: false });
+    await sp.screenshot({ path: join(SHOTS, 'calc_223_score_primary.png'), fullPage: false });
     await sp.click('#sc-undo');
     check('…Undo takes the last line back (A 23 VP)', /23/.test(await sp.textContent('#sc-total-A')));
     await sp.click('[data-sc-prim="A:2"]');
@@ -6863,6 +6863,36 @@ Aggressor Squad (95 points)
     const oth106 = await rp.evaluate(() => { const st = window.__calc.state.result.steps; return st.hits / st.attacks; });
     check('... and at another unit too (no close-quarters weapon is spared)', Math.abs(oth106 - 1 / 6) < 0.03, String(oth106));
     await rctx.close();
+  }
+
+  // --- 1.222.0: event lists in the layouts players post (checked against all 127 lists of a BCP event). Each of these
+  // was "could not read this list", or lost units, points or its disposition. Written for the test, not players' lists.
+  if (sec(8)) {
+    const fctx = await browser.newContext({ ...devices['Pixel 7'] });
+    const fp = await fctx.newPage();
+    fp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`event formats: ${m.text()}`); });
+    fp.on('pageerror', e => consoleErrors.push(`event formats: ${e}`));
+    await fp.goto(`${BASE}/calc/`);
+    await fp.waitForSelector('textarea[data-side="A"]');
+    await fp.fill('textarea[data-side="A"]', ORK_LIST); await fp.tap('button[data-action="parse"][data-side="A"]');
+    await fp.tap('button[data-action="view"][data-value="armies"]');
+    await fp.locator('#event-card > summary').tap();
+    const WE = 'Officer its stock\nWorld Eaters · Berzerker Warband · Vessels of Wrath\nMission: Purge the Foe\n1025/2000 pts\n\nATTACHED UNIT A [295 pts]\n  Khârn the Betrayer [115 pts]\n    Plasma pistol + Gorechild\n  Khorne Berzerkers [180 pts] (10 models)\n    8× Chainblade / 3× Plasma pistol\n\nEPIC HEROES [350 pts]\n  Angron [350 pts] - Warlord\n\nLEADERS & CHARACTERS [140 pts]\n  Lord on Juggernaut [140 pts]\n    Enhancement: Berzerker Glaive (+35 pts)\n\nVEHICLES, MONSTERS [240 pts]\n  Helbrute A [120 pts]\n  Helbrute B [120 pts]\n';
+    const DG = 'Plague list (945 Points)\n\nDeath Guard\nParagons of Putrescence and Shamblerot Vectorium (3 Detachment Points)\nPriority Assets\nStrike Force (2,000 Points)\n\nCHARACTERS\n\nMortarion (390 pts): Warlord, Lantern, Rotwind, Silence\n\nMalignant Plaguecaster (85 pts): Bolt pistol, Corrupted staff, Plague Wind\n  Enhancement: Sorrowsyphon (+10 pts)\n\nOTHER UNITS\n\n20x Poxwalkers (140 pts): 20 with Improvised weapons\n1x Defiler (330 pts): Hades battle cannon, Shearing claws\n';
+    const LF = '+++++++++++++++++++++++++++++++\nList Name: Terminators\nFactions Used: Heretic Astartes\nArmy Points: 930\nDisposition: Reconnaissance\nDetachment(s): Cabal of Chaos, Fellhammer Siege-host\n+++++++++++++++++++++++++++++++\n\nATTACHED UNITS:\nSorcerer in Terminator Armour + Chaos Terminator Squad (485 pts)\n  Sorcerer in Terminator Armour (95 pts)\n    • Force weapon\n  Chaos Terminator Squad (390 pts)\n    • 10x Chaos Terminator\n\nCHARACTERS:\nHeretic Astartes Daemon Prince (170 pts)\n\nBATTLELINE:\nCultist Mob (50 pts)\n\nOTHER DATASHEETS:\nChaos Bikers (75 pts)\nChaos Bikers (75 pts)\nChaos Rhino (75 pts)\n';
+    await fp.fill('#event-paste', [WE, DG, LF].join('\n-----\n'));
+    await fp.tap('button[data-action="event-add"]');
+    await fp.waitForFunction(() => /3 lists added/.test(document.getElementById('event-msg')?.textContent ?? ''));
+    const rows = await fp.$$eval('#event-roster [data-opp]', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim()));
+    const row = (re) => rows.find(r => re.test(r)) ?? '';
+    check('hand-written "[N pts]" list: World Eaters, Purge the Foe, every point (Helbrute A/B, the enhancement)', /World Eaters · Purge the Foe · 1025 pts/.test(row(/World Eaters/)) && !/could not read/.test(row(/World Eaters/)), rows.join(' | '));
+    check('New Recruit lines under a GW app header: Death Guard, Priority Assets, Mortarion and all 945 pts', /Death Guard · Priority Assets · 945 pts/.test(row(/Death Guard/)), rows.join(' | '));
+    check('ListForge with "A + B" groups: Reconnaissance (was Disruption), 930 pts (the group was counted twice)', /Chaos Space Marines · Reconnaissance · 930 pts/.test(row(/Chaos Space Marines/)), rows.join(' | '));
+    const lib = await fp.evaluate(() => window.__calc.event().roster.map(r => [r.faction, r.disp, r.points, r.units, r.error ?? null]));
+    check('no list in the roster failed to read', lib.length === 3 && lib.every(r => !r[4]), JSON.stringify(lib));
+    await intoView(fp.locator('#event-roster'));
+    await fp.screenshot({ path: join(SHOTS, 'calc_214_event_formats.png') });
+    await fctx.close();
   }
 
   if (secTimes.length) secTimes.at(-1).t1 ??= Date.now();

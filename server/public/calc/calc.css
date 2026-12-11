@@ -1081,7 +1081,7 @@ details.pc-opp > summary { font-size: 13px; }
   .sc-total { font-size: 32px; }
   .sc-steps .mini, .sc-card-btns .mini { min-width: 36px; padding: 0 4px; }
 }
-/* (1.222.0) Score: the primary card as a checklist for the turn */
+/* (1.223.0) Score: the primary card as a checklist for the turn */
 .sc-prim-name { font-size: 15px; margin-top: 2px; }
 .sc-disp-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
 .sc-disp-row .sel { min-height: 32px; padding: 2px 6px; font-size: 13px; max-width: 100%; }

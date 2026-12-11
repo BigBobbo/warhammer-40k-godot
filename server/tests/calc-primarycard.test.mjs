@@ -45,7 +45,7 @@ test('every card: each line has VP and no raw ids; exclusive tiers read "or"', (
   assert.match(html, /<li>3 VP if 1–2 objectives are consecrated<\/li><li><span class="muted">or <\/span>6 VP if 3 or more objectives are consecrated<\/li>/);
 });
 
-test('(1.222.0) Score checklist: the lines of Inescapable Dominion that can score in each turn', async () => {
+test('(1.223.0) Score checklist: the lines of Inescapable Dominion that can score in each turn', async () => {
   const P = await import(new URL('../public/calc/primarycard.mjs', import.meta.url).href);
   const lines = (r, mine) => P.awardsNow('Inescapable Dominion', r, mine, 5).map(a => [a.when, a.text, a.vp]);
   assert.deepEqual(lines(1, true), [['End of your turn', '4 VP if you control 3 or more objectives', 4]]);
@@ -57,7 +57,7 @@ test('(1.222.0) Score checklist: the lines of Inescapable Dominion that can scor
   assert.deepEqual(P.awardsNow('No such card', 1, true), []);
 });
 
-test('(1.222.0) Score checklist: ticking a primary line adds its VP, unticking takes it back, alternatives replace each other', async () => {
+test('(1.223.0) Score checklist: ticking a primary line adds its VP, unticking takes it back, alternatives replace each other', async () => {
   const T = await import(new URL('../public/calc/playtools.mjs', import.meta.url).href);
   const g = T.ensureGame({ round: 2, A: { hand: [], used: [], primary: 0, secondary: 0, destroyed: [] }, B: { hand: [], used: [], primary: 0, secondary: 0, destroyed: [] } }, { fresh: true });
   const k = (i) => T.primKey('A', 2, 'A', 'consecrate', i);

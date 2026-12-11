@@ -120,7 +120,7 @@ export function primaryCardHtml(name, esc, { id = '' } = {}) {
 }
 
 /**
- * (1.222.0) Each award of the card on its own, for the Score tab's checklist: [{ i, when, rounds, text, vp, per, alt,
+ * (1.223.0) Each award of the card on its own, for the Score tab's checklist: [{ i, when, rounds, text, vp, per, alt,
  * extra, timing, phase, turn, min, max }] in the card's order (i: the award's index on the card). per: VP for each one
  * of something (tapped once for each), vp: what one tap adds.
  */
@@ -142,7 +142,7 @@ export function primaryAwards(name) {
 }
 
 /**
- * (1.222.0) The awards that can score in this turn for a player: battle round `round`, `mine` = it is that player's turn.
+ * (1.223.0) The awards that can score in this turn for a player: battle round `round`, `mine` = it is that player's turn.
  * End-of-battle awards are offered in the last battle round. -> primaryAwards() entries
  */
 export function awardsNow(name, round, mine, rounds = 5) {

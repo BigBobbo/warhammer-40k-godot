@@ -148,14 +148,14 @@ export function ensureGame(g, { fresh = false } = {}) {
   g.strats ??= [];              // stratagems used: { round, turn (whose turn), phase, side, name, cp }
   g.cardLog ??= [];             // (1.220.0) secondary cards scored: { side, round, turn, id, vp } (a Fixed card's −1: vp < 0)
   g.cpLog ??= [];               // (1.220.0) command points gained and spent: { side, round, turn, delta, why }
-  g.primTicks ??= {};           // (1.222.0) primary lines ticked on Score: { 'X|round|turn|card|award': VP it added }
+  g.primTicks ??= {};           // (1.223.0) primary lines ticked on Score: { 'X|round|turn|card|award': VP it added }
   return g;
 }
 
-/** (1.222.0) The key of one line of X's primary card in one turn (Score's checklist). */
+/** (1.223.0) The key of one line of X's primary card in one turn (Score's checklist). */
 export const primKey = (X, round, turn, card, i) => `${X}|${round}|${turn}|${card}|${i}`;
 /**
- * (1.222.0) A primary line ticked on or off: on adds its VP to X's primary (at most 45 in all), off takes back what it
+ * (1.223.0) A primary line ticked on or off: on adds its VP to X's primary (at most 45 in all), off takes back what it
  * added. `others`: keys of the lines it is an alternative to (one of them scores): ticking it unticks them.
  * Returns the change of X's primary VP.
  */
@@ -170,7 +170,7 @@ export function primaryToggle(g, X, key, vp, others = []) {
   t[key] = add;
   return d + add;
 }
-/** (1.222.0) A "VP per …" line: one more (delta > 0) or one fewer (delta < 0) of what it counts. Returns the change. */
+/** (1.223.0) A "VP per …" line: one more (delta > 0) or one fewer (delta < 0) of what it counts. Returns the change. */
 export function primaryPer(g, X, key, delta) {
   const t = (g.primTicks ??= {}), cur = t[key] ?? 0, prim = g[X].primary || 0;
   const d = (delta < 0 ? -Math.min(cur, -delta, prim) : Math.max(0, Math.min(delta, SOURCE_CAP - prim))) || 0;
