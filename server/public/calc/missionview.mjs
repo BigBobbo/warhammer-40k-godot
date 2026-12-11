@@ -1010,6 +1010,166 @@ export function gameBarHtml(opts = {}) {
   </div>`;
 }
 
+// ---------------------------------------------------------------------------
+// (1.220.0) 🏆 Score: the game's score on one page, both players side by side. The same game record as Play (round,
+// turn, VP, CP, cards in hand), so a change on either page is on both. Pick the card drawn, tap the VP it scored;
+// tap a card's name for its text. Works without a board or a plan (only the scores).
+const SC_PRIMARY_STEPS = [1, 2, 3, 4, 5];
+const scoreName = (X) => ctx.state.armies?.[X]?.faction ?? `Player ${X}`;
+function primaryOf(X) {
+  let fromBoard = null;
+  try { fromBoard = boardContext().missions?.[X] ?? null; } catch { /* no board yet */ }
+  const pick = ms().scorePrimary?.[X] ?? null;
+  return { name: fromBoard ?? pick, fromBoard: !!fromBoard };
+}
+/** What each player scored in the battle round in progress (primary, secondary), from the score sheet. */
+function roundNow() {
+  const g = ms().game, s = PT.scoreSheet(g, RULES.rounds);
+  return s.rows[Math.max(1, Math.min(RULES.rounds, g.round)) - 1];
+}
+const scOpen = (X, id) => !!ms().scoreOpen?.[`${X}:${id}`];
+function scoreCardRow(X, id, { fixed = false } = {}) {
+  const m = ms(), g = m.game, esc = ctx.esc, c = SECONDARY_BY_ID[id];
+  if (!c) return '';
+  const open = scOpen(X, id);
+  const vp = g[X].fixedVp?.[id] ?? 0, full = vp >= RULES.fixedCardCap;
+  const btns = fixed
+    ? `${PT.fixedSteps(c.fixedText).map(v => `<button class="mini score" data-action="mission-fixed-score" data-side="${X}" data-id="${id}" data-vp="${v}" ${full || g.over ? 'disabled' : ''} aria-label="${esc(c.name)} scored ${v} VP">+${v}</button>`).join('')}
+       <button class="mini" data-action="mission-fixed-score" data-side="${X}" data-id="${id}" data-vp="-1" ${vp ? '' : 'disabled'} aria-label="${esc(c.name)}: take 1 VP back">−1</button>`
+    : `${c.vps.map(v => `<button class="mini score" data-action="mission-hand" data-side="${X}" data-id="${id}" data-do="scored" data-vp="${v}" ${g.over ? 'disabled' : ''} aria-label="${esc(c.name)} scored ${v} VP">+${v}</button>`).join('')}
+       <button class="mini" data-action="mission-hand" data-side="${X}" data-id="${id}" data-do="discard" aria-label="Discard ${esc(c.name)}">✕</button>`;
+  return `<div class="sc-card" data-sc-card="${X}:${id}">
+    <div class="sc-card-top"><button class="linkish grow" data-action="mission-sc-info" data-side="${X}" data-id="${id}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(c.name)}</button>
+      ${fixed ? `<span class="tiny ${full ? 'good' : 'muted'}" data-sc-fixed-vp="${X}:${id}">${vp}/${RULES.fixedCardCap}</span>` : ''}</div>
+    <div class="sc-card-btns">${btns}</div>
+    ${open ? `<div class="sc-card-text" data-sc-text="${X}:${id}">${cardFace(c, { esc })}</div>` : ''}
+  </div>`;
+}
+function scoreSecondaries(X, roundNote = '') {
+  const m = ms(), g = m.game, esc = ctx.esc, mode = m.modes[X].mode;
+  const modeSeg = `<div data-side="${X}" style="margin:4px 0 2px">${ctx.seg('mission-mode', mode, [['tactical', 'Tactical'], ['fixed', 'Fixed']], 'compact')}</div>`;
+  let body;
+  if (mode === 'fixed') {
+    const ids = m.modes[X].fixed;
+    body = `${ids.map(id => scoreCardRow(X, id, { fixed: true })).join('')}
+      <details class="more" id="sc-fixedpick-${X}" ${ids.length < 2 ? 'open' : ''}><summary class="tiny">${ids.length < 2 ? `Pick ${2 - ids.length} Fixed card${ids.length === 1 ? '' : 's'}` : 'Change the Fixed cards'}</summary>
+        <div class="chips" data-side="${X}">${FIXED_IDS.map(id => ctx.chip('mission-fixed', ids.includes(id), SECONDARY_BY_ID[id].name, `data-side="${X}" data-id="${id}"`)).join('')}</div></details>`;
+  } else {
+    const deck = SECONDARIES.map(c => c.id).filter(id => !g[X].hand.includes(id) && !g[X].used.includes(id));
+    body = `<div id="sc-hand-${X}">${g[X].hand.length ? g[X].hand.map(id => scoreCardRow(X, id)).join('') : '<div class="tiny muted">No active cards.</div>'}</div>
+      <select class="sel" style="width:100%;margin-top:6px" data-input="mission-draw" data-side="${X}" id="sc-draw-${X}" aria-label="Card ${X} drew"><option value="">＋ Drew a card…</option>${deck.map(id => `<option value="${id}">${esc(SECONDARY_BY_ID[id].name)}</option>`).join('')}</select>
+      <div class="tiny muted" style="margin-top:4px">${deck.length} left in the deck.</div>`;
+  }
+  return `<div class="sc-block"><div class="row" style="align-items:baseline"><span class="lab tiny muted grow">Secondaries</span>${roundNote}</div>${modeSeg}${body}</div>`;
+}
+/** The cards that scored for X, with the battle round and VP. */
+function scoreScored(X) {
+  const esc = ctx.esc, by = PT.cardsByRound(ms().game, RULES.rounds)[X];
+  const rows = by.flatMap((list, i) => list.map(e => `<div class="sc-scored-row" data-sc-scored="${X}:${e.id}:${i + 1}"><span class="muted tiny">R${i + 1}</span> <span class="grow">${esc(SECONDARY_BY_ID[e.id]?.name ?? e.id)}</span> <b>+${e.vp}</b></div>`));
+  return `<div class="sc-block" id="sc-scored-${X}"><div class="lab tiny muted">Scored cards</div>${rows.length ? rows.join('') : '<div class="tiny muted">None yet.</div>'}</div>`;
+}
+function scoreSide(X) {
+  const m = ms(), g = m.game, esc = ctx.esc, now = roundNow();
+  const p = primaryOf(X), turn = turnOf() === X && !g.over;
+  const capCls = (v) => (v > RULES.primaryRoundCap ? 'warn' : v === RULES.primaryRoundCap ? 'good' : 'muted');
+  const primPick = p.fromBoard ? '' : `<select class="sel" style="width:100%;margin-top:4px" data-input="mission-sc-primary" data-side="${X}" id="sc-primary-pick-${X}" aria-label="${X}'s primary mission"><option value="">Primary mission…</option>${Object.keys(PRIMARIES).map(n => `<option value="${esc(n)}" ${n === p.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  return `<div class="card sc-side${turn ? ' sc-turn' : ''}" data-score-side="${X}" style="border-top:4px solid var(--side-${X.toLowerCase()}-ink)">
+    <div class="sc-name" style="color:var(--side-${X.toLowerCase()}-ink)">${X} · ${esc(scoreName(X))}${X === m.me ? ' <span class="tiny muted">(me)</span>' : ''}${turn ? ' <span class="pill">turn</span>' : ''}</div>
+    <div class="sc-total" id="sc-total-${X}">${totalVp(X)}<small> VP</small></div>
+    <div class="tiny muted sc-break" id="sc-break-${X}">Primary ${g[X].primary}/${RULES.primaryCap} · Secondary ${g[X].secondary}/${RULES.secondaryCap}${m.battleReady[X] ? ` · Ready +${RULES.battleReady}` : ''}</div>
+    <div class="sc-block"><div class="lab tiny muted">Command points</div>
+      <div class="stepper cp sc-cp"><button data-action="mission-cp" data-side="${X}" data-delta="-1" aria-label="${X} spends 1CP">−</button>
+        <div class="val" id="sc-cp-${X}">${g[X].cp ?? 0}</div>
+        <button data-action="mission-cp" data-side="${X}" data-delta="1" aria-label="${X} gains 1CP">+</button></div>
+      ${g[X].cpAsk ? (PT.canExtraCp(g, X) ? `<button class="mini cpx" data-action="mission-cp-discard" data-side="${X}" id="sc-cp-discard-${X}">+1CP for the discard</button>` : `<div class="tiny muted">No CP for this discard: the extra CP of round ${g.round} is taken.</div>`) : ''}
+    </div>
+    <div class="sc-block"><div class="row" style="align-items:baseline"><span class="lab tiny muted grow">Primary</span><span class="tiny ${capCls(now[X].primary)}" id="sc-prim-round-${X}">R${g.round}: ${now[X].primary}/${RULES.primaryRoundCap}</span></div>
+      <div class="sc-steps">${SC_PRIMARY_STEPS.map(v => `<button class="mini score" data-action="mission-score-step" data-side="${X}" data-k="primary" data-delta="${v}" ${g.over ? 'disabled' : ''} aria-label="${X} primary plus ${v}">+${v}</button>`).join('')}
+        <button class="mini" data-action="mission-score-step" data-side="${X}" data-k="primary" data-delta="-1" ${g[X].primary ? '' : 'disabled'} aria-label="${X} primary minus 1">−1</button></div>
+      ${p.name ? `<details class="more" data-details="mission-sc-prim-${X}" ${isOpen(`mission-sc-prim-${X}`) ? 'open' : ''}><summary class="tiny" id="sc-primary-${X}">${esc(p.name)}</summary><div class="tiny">${esc(PRIMARIES[p.name]?.text ?? '')}</div></details>` : ''}
+      ${primPick}
+    </div>
+    ${scoreSecondaries(X, `<span class="tiny ${capCls(now[X].secondary)}" id="sc-sec-round-${X}">R${g.round}: ${now[X].secondary}/${RULES.secondaryRoundCap}</span>`)}
+    ${scoreScored(X)}
+    <div class="chips" style="margin-top:8px">${ctx.chip('mission-ready', !!m.battleReady[X], `Battle Ready +${RULES.battleReady}`, `data-side="${X}"`)}</div>
+  </div>`;
+}
+/** The result once the battle is over: a win either way, or a draw. */
+function scoreResult() {
+  const g = ms().game;
+  if (!g.over) return '';
+  const a = totalVp('A'), b = totalVp('B'), esc = ctx.esc;
+  const txt = a === b ? `Draw, ${a}–${b}` : `${a > b ? 'A' : 'B'} · ${esc(scoreName(a > b ? 'A' : 'B'))} wins, ${Math.max(a, b)}–${Math.min(a, b)}`;
+  return `<div class="sc-result" id="sc-result" data-result="${a === b ? 'draw' : a > b ? 'A' : 'B'}">🏆 <b>${txt}</b></div>`;
+}
+/** Round by round: primary, secondary and the cards that scored, both players. */
+function scoreRounds() {
+  const m = ms(), g = m.game, esc = ctx.esc;
+  const s = PT.scoreSheet(g, RULES.rounds), cards = PT.cardsByRound(g, RULES.rounds);
+  const cell = (v) => (v ? String(v) : '<span class="muted">–</span>');
+  const names = (X, i) => cards[X][i].map(e => `${esc(SECONDARY_BY_ID[e.id]?.name ?? e.id)} ${e.vp}`).join(', ');
+  const tr = (r, i) => `<tr class="${r.round === g.round && !g.over ? 'cur' : ''}" data-sc-round="${r.round}"><td>${r.round}</td>
+    <td>${cell(r.A.primary)}</td><td>${cell(r.A.secondary)}${cards.A[i].length ? `<div class="tiny muted">${names('A', i)}</div>` : ''}</td>
+    <td>${cell(r.B.primary)}</td><td>${cell(r.B.secondary)}${cards.B[i].length ? `<div class="tiny muted">${names('B', i)}</div>` : ''}</td></tr>`;
+  const before = s.hasBefore ? `<tr><td>Earlier</td><td>${cell(s.before.A.primary)}</td><td>${cell(s.before.A.secondary)}</td><td>${cell(s.before.B.primary)}</td><td>${cell(s.before.B.secondary)}</td></tr>` : '';
+  const ready = (X) => (m.battleReady[X] ? RULES.battleReady : 0);
+  return `<div class="card" id="sc-rounds"><div class="title">Round by round</div>
+    <table class="dist scoresheet sc-table" style="margin-top:6px"><thead><tr><th>R</th><th>A prim.</th><th>A sec.</th><th>B prim.</th><th>B sec.</th></tr></thead><tbody>
+    ${before}${s.rows.map(tr).join('')}
+    <tr><td>Ready</td><td colspan="2">${cell(ready('A'))}</td><td colspan="2">${cell(ready('B'))}</td></tr>
+    <tr class="total"><td>Total</td><td colspan="2"><b id="sc-sum-A">${totalVp('A')}</b></td><td colspan="2"><b id="sc-sum-B">${totalVp('B')}</b></td></tr>
+    </tbody></table>
+    <div class="tiny muted" style="margin-top:6px">Each VP is put in the battle round it was scored in (“Turn done” closes a turn). Limits: ${RULES.primaryRoundCap} primary and ${RULES.secondaryRoundCap} secondary VP a battle round, ${RULES.primaryCap} of each a game, ${RULES.fixedCardCap} per Fixed card.</div>
+  </div>`;
+}
+function scoreCpLog() {
+  const g = ms().game;
+  const list = (g.cpLog ?? []).slice().reverse();
+  const row = (e) => `<div class="sc-cplog-row" data-cp-side="${e.side}"><span class="tiny muted">R${e.round}</span> <b style="color:var(--side-${e.side.toLowerCase()}-ink)">${e.side}</b> <span class="grow">${ctx.esc(e.why ?? '')}</span> <b>${e.delta > 0 ? '+' : ''}${e.delta}</b></div>`;
+  return `<details class="more card" data-details="mission-sc-cplog" ${isOpen('mission-sc-cplog') ? 'open' : ''} id="sc-cplog"><summary>CP log (${list.length})</summary>
+    ${list.length ? list.slice(0, 60).map(row).join('') : '<div class="tiny muted">No CP gained or spent yet.</div>'}
+    <div class="tiny muted" style="margin-top:6px">“Turn done” gives both players 1CP (the Command phase). Stratagems used on Play are logged by name.</div></details>`;
+}
+/** Every secondary card's text, and where each one is for each player. */
+function scoreReference() {
+  const m = ms(), g = m.game, esc = ctx.esc;
+  const where = (X, id) => (g[X].hand.includes(id) ? 'active' : m.modes[X].mode === 'fixed' && m.modes[X].fixed.includes(id) ? 'fixed' : g[X].used.includes(id) ? 'done' : '');
+  const tag = (X, id) => { const w = where(X, id); return w ? `<span class="pill sc-where-${w}" data-sc-where="${X}:${id}">${X} ${w}</span>` : ''; };
+  const order = SECONDARIES.slice().sort((a, b) => ((where('A', b.id) || where('B', b.id)) === 'active' ? 1 : 0) - ((where('A', a.id) || where('B', a.id)) === 'active' ? 1 : 0));
+  return `<details class="more card" data-details="mission-sc-ref" ${isOpen('mission-sc-ref') ? 'open' : ''} id="sc-ref"><summary>All secondary cards (${SECONDARIES.length})</summary>
+    <div class="tiny muted" style="margin:4px 0">Active cards first. Tap a card to read it.</div>
+    ${order.map(c => `<details class="sc-ref-card" data-sc-ref="${c.id}"><summary>${esc(c.name)} ${tag('A', c.id)}${tag('B', c.id)}</summary>${cardFace(c, { esc })}</details>`).join('')}
+  </details>`;
+}
+/** 🏆 Score: the page. */
+export function scoreView() {
+  const m = ms(), g = m.game, me = m.me, opp = other(me), cur = turnOf();
+  const who = (X) => `${X}${X === me ? ' · me' : ''}`;
+  const lastTurn = m.first != null && g.round >= RULES.rounds && cur !== m.first;
+  const opening = isOpening();
+  return `<div class="score-view" id="score-view">
+    <section class="section"><div class="card" id="sc-head">
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <div><div class="lab tiny muted">Battle round</div>${ctx.seg('mission-round', g.round, [1, 2, 3, 4, 5].map(r => [r, String(r)]), 'compact')}</div>
+        <div><div class="lab tiny muted">${opening ? 'First turn' : 'Turn of'}</div>${ctx.seg('mission-next', cur, [['A', who('A')], ['B', who('B')]], 'compact')}</div>
+      </div>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <button class="btn primary grow" data-action="mission-turn-done" id="sc-turn-done" ${g.over ? 'disabled' : ''}>${g.over ? 'Battle over' : lastTurn ? 'End the battle ▶' : 'Turn done ▶ (+1CP each)'}</button>
+        <button class="btn" data-action="mission-undo" id="sc-undo" ${m.undo.length ? '' : 'disabled'} aria-label="Undo the last change${m.undo.length ? `: ${ctx.esc(m.undo[m.undo.length - 1].label)}` : ''}">↶ Undo</button>
+      </div>
+      <div class="small" id="sc-turn" style="margin-top:8px">${turnLineHtml()}</div>
+      ${scoreResult()}
+      ${capsHtml()}
+    </div></section>
+    <section class="section sc-cols">${scoreSide(me)}${scoreSide(opp)}</section>
+    <section class="section">${scoreRounds()}</section>
+    <section class="section">${scoreCpLog()}</section>
+    <section class="section">${scoreReference()}</section>
+    <section class="section"><div class="tiny muted">The same game as Play: scores, CP and cards entered here are there too, and the other way round. It is kept on this device through a reload.</div>
+      <button class="btn ghost" style="margin-top:8px" data-action="mission-reset" id="sc-reset">New game (clear the tracker)</button></section>
+  </div>`;
+}
+
 // ---- stratagems in play: what each player can use in this phase, Use (spends the CP, once per phase), the log
 const stratCache = new Map();
 function stratsOf(X) {
@@ -1648,7 +1808,13 @@ export function missionAction(action, el) {
       g[X].hand = g[X].hand.filter(h => h !== id);
       if (!g[X].used.includes(id)) g[X].used.push(id);
       // "+5": the card was scored for that much (✕ = discarded, no VP)
-      if (el.dataset.do === 'scored' && el.dataset.vp) g[X].secondary = Math.min(RULES.secondaryCap, g[X].secondary + Number(el.dataset.vp));
+      if (el.dataset.do === 'scored' && el.dataset.vp) {
+        const was = g[X].secondary;
+        g[X].secondary = Math.min(RULES.secondaryCap, g[X].secondary + Number(el.dataset.vp));
+        // (1.220.0) what the card scored, in this battle round (the Score tab lists it)
+        PT.logCard(g, X, id, g[X].secondary - was, turnOf());
+        console.log(`[mission] ${X} scored ${SECONDARY_BY_ID[id]?.name ?? id} for ${g[X].secondary - was} VP in round ${g.round} (secondary ${g[X].secondary})`);
+      }
       // a discard in your own turn can be the one for 1CP (not the discard of a card swap)
       else if (el.dataset.do === 'discard' && X === turnOf()) { if (g[X].swapPending) g[X].swapPending = false; else g[X].cpAsk = true; }
       break;
@@ -1656,6 +1822,7 @@ export function missionAction(action, el) {
     case 'mission-fixed-score': {
       remember(`${X} ${SECONDARY_BY_ID[el.dataset.id]?.name ?? 'Fixed card'}`);
       const got = PT.scoreFixed(g, X, el.dataset.id, Number(el.dataset.vp));
+      PT.logCard(g, X, el.dataset.id, got, turnOf());
       console.log(`[mission] Fixed card ${el.dataset.id}: ${got >= 0 ? '+' : ''}${got} VP for ${X} (${g[X].fixedVp[el.dataset.id]} of ${RULES.fixedCardCap})`);
       break;
     }
@@ -1669,9 +1836,15 @@ export function missionAction(action, el) {
     case 'mission-bar-toggle': m.barOpen = !m.barOpen; persist(); return 'render';
     // Play: the full tracker in a sheet over the lower part of the map (📋 Tracker in the game bar, ✕ Map closes it)
     case 'mission-tracker': m.trackerOpen = el.dataset.value === 'open'; console.log(`[mission] Play: the tracker sheet ${m.trackerOpen ? 'open' : 'closed'}`); persist(); return 'render';
-    case 'mission-cp': remember(`${X} CP`); g[X].cp = Math.max(0, (g[X].cp || 0) + Number(el.dataset.delta)); persist(); return 'render';
+    case 'mission-cp': {
+      remember(`${X} CP`);
+      const was = g[X].cp || 0;
+      g[X].cp = Math.max(0, was + Number(el.dataset.delta));
+      PT.logCp(g, X, g[X].cp - was, el.dataset.why || (g[X].cp < was ? 'spent' : 'gained'), turnOf());
+      persist(); return 'render';
+    }
     case 'mission-cp-discard': remember(`${X} CP for a discard`); PT.extraCp(g, X); g[X].cpAsk = false; persist(); return 'render';
-    case 'mission-swap': remember(`${X} card swap`); g[X].swapped = g.round; g[X].swapPending = true; g[X].cp = Math.max(0, (g[X].cp || 0) - 1); persist(); return 'render';
+    case 'mission-swap': remember(`${X} card swap`); g[X].swapped = g.round; g[X].swapPending = true; { const was = g[X].cp || 0; g[X].cp = Math.max(0, was - 1); PT.logCp(g, X, g[X].cp - was, 'card swap', turnOf()); } persist(); return 'render';
     // once-per-battle rules ticked as used (Intel > By phase)
     case 'mission-once': { const o = (g.once ??= { A: {}, B: {} }); const id = el.dataset.tick; if (o[X][id]) delete o[X][id]; else o[X][id] = true; persist(); return 'render'; }
     case 'mission-once-reset': (g.once ??= { A: {}, B: {} })[X] = {}; persist(); return 'render';
@@ -1682,6 +1855,8 @@ export function missionAction(action, el) {
       console.log(`[mission] undo: ${u.label}`);
       break;
     }
+    // (1.220.0) Score: a card's text open or closed (each card on its own)
+    case 'mission-sc-info': { const k = `${X}:${el.dataset.id}`; m.scoreOpen ??= {}; if (m.scoreOpen[k]) delete m.scoreOpen[k]; else m.scoreOpen[k] = true; persist(); return 'render'; }
     case 'mission-hand-info': { const k = `${X}:${el.dataset.id}`; m.handOpen = m.handOpen === k ? null : k; return 'render'; }
     case 'mission-table': m.table = !m.table; if (m.table) m.tab = 'play'; toTop = true; persist(); if (!m.table) scheduleForecast(); return 'render';
     case 'mission-awake': m.awake = m.awake === false; persist(); return 'render';
@@ -1760,6 +1935,14 @@ export function missionChange(el) {
       if (X === (g.next ?? m.first ?? 'A')) g.drawn = (g.drawn ?? 0) + 1;
     }
     persist(); scheduleForecast();
+    return true;
+  }
+  if (el.dataset.input === 'mission-sc-primary') {
+    // (1.220.0) Score: the primary mission picked by hand (with no board plan to say it)
+    m.scorePrimary ??= {};
+    m.scorePrimary[X] = el.value || null;
+    console.log(`[mission] Score: ${X}'s primary mission -> ${m.scorePrimary[X] ?? 'none'}`);
+    persist();
     return true;
   }
   if (el.dataset.input === 'mission-est-pick') {

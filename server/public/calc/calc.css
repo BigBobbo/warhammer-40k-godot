@@ -1045,3 +1045,35 @@ details.pc-opp > summary { font-size: 13px; }
 /* the "Assume" setting (1.213.0): a cell worked out with the attacker's best stratagem */
 .cell .strat-mark { font-size: 9px; font-weight: 700; margin-left: 1px; opacity: .8; vertical-align: super; line-height: 0; }
 .assume-ctl .seg.compact button { padding: 4px 8px; }
+
+/* (1.220.0) 🏆 Score: both players side by side on one page */
+.sc-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+.sc-side { padding: 10px; min-width: 0; }
+.sc-side.sc-turn { box-shadow: 0 0 0 2px var(--accent) inset; }
+.sc-name { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
+.sc-total { font-size: 40px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; margin-top: 4px; }
+.sc-total small { font-size: 14px; font-weight: 600; color: var(--text-secondary); }
+.sc-block { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.sc-cp .val { font-size: 22px; font-weight: 700; min-width: 48px; }
+.sc-cp button { min-width: 44px; min-height: 40px; }
+.sc-steps, .sc-card-btns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.sc-steps .mini, .sc-card-btns .mini { min-width: 40px; min-height: 38px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-primary); font: inherit; cursor: pointer; }
+.sc-steps .mini.score, .sc-card-btns .mini.score { border-color: var(--accent); font-weight: 600; }
+.sc-steps .mini:disabled, .sc-card-btns .mini:disabled { opacity: .45; cursor: default; }
+.sc-card { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.sc-card-top { display: flex; align-items: baseline; gap: 6px; }
+.sc-card-text { margin-top: 6px; }
+.sc-scored-row, .sc-cplog-row { display: flex; gap: 6px; align-items: baseline; font-size: 13px; padding: 2px 0; }
+.sc-scored-row .grow, .sc-cplog-row .grow { min-width: 0; overflow-wrap: anywhere; }
+.sc-result { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--series-1-wash); font-size: 16px; }
+.sc-ref-card { border-bottom: 1px solid var(--line); padding: 6px 0; }
+.sc-ref-card > summary { cursor: pointer; font-size: 14px; }
+.sc-ref-card .cf { margin-top: 6px; }
+.pill.sc-where-active { border-color: var(--accent); color: var(--text-primary); }
+.sc-table td .tiny { font-weight: 400; }
+@media (max-width: 420px) {
+  .sc-cols { gap: 6px; }
+  .sc-side { padding: 8px 6px; }
+  .sc-total { font-size: 32px; }
+  .sc-steps .mini, .sc-card-btns .mini { min-width: 36px; padding: 0 4px; }
+}

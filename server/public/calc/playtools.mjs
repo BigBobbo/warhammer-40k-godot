@@ -146,6 +146,36 @@ export function ensureGame(g, { fresh = false } = {}) {
   g.lossLog ??= { A: {}, B: {} }; // models lost, by battle round: { unitKey: { groupKey: { [round]: { lost, wl } } } }
   g.phase ??= 'command';        // the phase of the turn in progress (the stratagems usable now)
   g.strats ??= [];              // stratagems used: { round, turn (whose turn), phase, side, name, cp }
+  g.cardLog ??= [];             // (1.220.0) secondary cards scored: { side, round, turn, id, vp } (a Fixed card's −1: vp < 0)
+  g.cpLog ??= [];               // (1.220.0) command points gained and spent: { side, round, turn, delta, why }
+  return g;
+}
+
+/** (1.220.0) A secondary card scored `vp` for X (what was really added: a capped score logs what counted). */
+export function logCard(g, X, id, vp, turn) {
+  if (!vp) return g;
+  (g.cardLog ??= []).push({ side: X, round: g.round, turn: turn ?? null, id, vp });
+  return g;
+}
+/**
+ * (1.220.0) Each player's secondary cards by battle round: { A: [[{ id, vp }], ...], B } (index 0 = round 1).
+ * A card scored twice in a round is one entry; a Fixed card taken back to 0 in its round is dropped.
+ */
+export function cardsByRound(g, rounds = 5) {
+  const out = { A: Array.from({ length: rounds }, () => []), B: Array.from({ length: rounds }, () => []) };
+  for (const e of g.cardLog ?? []) {
+    if (!out[e.side]) continue;
+    const row = out[e.side][Math.max(1, Math.min(rounds, e.round)) - 1];
+    const have = row.find(x => x.id === e.id);
+    if (have) have.vp += e.vp; else row.push({ id: e.id, vp: e.vp });
+  }
+  for (const X of ['A', 'B']) for (let i = 0; i < rounds; i++) out[X][i] = out[X][i].filter(x => x.vp > 0);
+  return out;
+}
+/** (1.220.0) A change of X's command points, for the CP log ("Command phase", a stratagem's name, "by hand"...). */
+export function logCp(g, X, delta, why, turn) {
+  if (!delta) return g;
+  (g.cpLog ??= []).push({ side: X, round: g.round, turn: turn ?? null, delta, why });
   return g;
 }
 
@@ -184,6 +214,7 @@ export function endTurn(g, first, rounds = 5) {
   g.phase = 'command';
   g.A.cp = (g.A.cp || 0) + 1;
   g.B.cp = (g.B.cp || 0) + 1;
+  for (const X of ['A', 'B']) logCp(g, X, 1, `${g.next}'s Command phase`, g.next);
   return { ended: false };
 }
 
@@ -195,6 +226,7 @@ export function extraCp(g, X) {
   if (g[X].cpRound === g.round) return { ok: false, why: `${X} already gained the one extra CP of battle round ${g.round}` };
   g[X].cp = (g[X].cp || 0) + 1;
   g[X].cpRound = g.round;
+  logCp(g, X, 1, 'card discarded', g.next ?? null);
   return { ok: true };
 }
 export const canExtraCp = (g, X) => g[X].cpRound !== g.round;
@@ -352,6 +384,7 @@ export function useStrat(g, side, st, turn) {
   if (barred) return { ok: false, why: barred };
   g[side].cp = (g[side].cp || 0) - cp;
   (g.strats ??= []).push({ round: g.round, turn, phase: g.phase ?? 'command', side, name: st.name, cp });
+  logCp(g, side, -cp, st.name, turn);
   return { ok: true };
 }
 

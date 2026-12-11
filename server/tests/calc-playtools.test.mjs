@@ -324,3 +324,34 @@ test('the views use these sentences (the old wordings are gone from the Board an
   assert.ok(play.includes('PT.stratBarred(g, X, s)') && play.includes('<b>Restrictions:</b>'), 'Stratagems now: the Restrictions line, and Use is off when it bars the stratagem');
   assert.ok(src('briefview.mjs').includes('<b>Restrictions:</b>'), 'the brief: what they can do in your turn');
 });
+
+test('(1.220.0) Score: each secondary card scored, by battle round, and a Fixed card taken back', () => {
+  const g = game();
+  T.logCard(g, 'A', 'assassination', 5, 'A');
+  T.logCard(g, 'A', 'no-prisoners', 0, 'A');            // nothing counted: not logged
+  g.round = 2;
+  T.logCard(g, 'A', 'bring-it-down', 4, 'A');
+  T.logCard(g, 'A', 'bring-it-down', 4, 'B');           // the same card twice in a round: one line
+  T.logCard(g, 'B', 'a-grievous-blow', 4, 'B');
+  T.logCard(g, 'B', 'a-grievous-blow', -4, 'B');        // a Fixed card's mistake taken back
+  const by = T.cardsByRound(g, 5);
+  assert.deepEqual(by.A[0], [{ id: 'assassination', vp: 5 }]);
+  assert.deepEqual(by.A[1], [{ id: 'bring-it-down', vp: 8 }]);
+  assert.deepEqual(by.B[1], [], 'taken back to 0: not listed');
+  assert.equal(g.cardLog.length, 5);
+  // an old save has no card log
+  const old = { round: 1, A: { hand: [], used: [], primary: 0, secondary: 0, destroyed: [] }, B: { hand: [], used: [], primary: 0, secondary: 0, destroyed: [] } };
+  assert.deepEqual(T.cardsByRound(old, 5).A[0], []);
+  assert.deepEqual(T.ensureGame(old).cardLog, []);
+});
+
+test('(1.220.0) CP log: the Command phase CP, a discard, a stratagem', () => {
+  const g = game();
+  T.endTurn(g, 'A', 5);                                  // A's turn done: B's Command phase, 1CP each
+  assert.deepEqual(g.cpLog.map(e => [e.side, e.delta, e.why]), [['A', 1, "B's Command phase"], ['B', 1, "B's Command phase"]]);
+  T.extraCp(g, 'B');
+  T.useStrat(g, 'B', { name: 'Fire Overwatch', cp: 1, phase: 'movement', turn: 'opponent' }, 'B');
+  assert.deepEqual(g.cpLog.slice(2).map(e => [e.side, e.delta, e.why]), [['B', 1, 'card discarded'], ['B', -1, 'Fire Overwatch']]);
+  T.logCp(g, 'A', 0, 'nothing');
+  assert.equal(g.cpLog.length, 4, 'a change of 0 is not logged');
+});
