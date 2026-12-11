@@ -2,6 +2,20 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.220.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: new 🏆 Score tab, a one-page tracker of both players' VP, CP and secondary cards.",
+      "changes": [
+        "🏆 Score, a new top tool beside Rules, shows both players side by side. Each side has its total VP (primary, secondary, Battle Ready), command points, and primary and secondary VP for this battle round against the 15 VP limit.",
+        "To score a secondary, pick the card you drew and tap the VP it scored (+2, +3, +5 and so on). Tap a card's name to read its text, including the opponent's cards. Fixed cards are scored the same way and stop at 20 VP.",
+        "Each player has a list of scored cards with the battle round they were scored in. The round-by-round table names the cards that scored in each round.",
+        "A CP log records every command point gained or spent: the Command phase CP from Turn done, a discarded card, a card swap, stratagems by name, and changes made by hand.",
+        "A fold lists every secondary card's text, with the active cards first and tags showing which player has each card.",
+        "When the battle is over, the tab shows the winner, or a draw.",
+        "It is the same game as Play: anything entered on either page shows on both, and it is kept through a reload."
+      ]
+    },
+    {
       "version": "1.219.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: Ancient Fury's +1 Toughness counts when the Dreadnought is the target.",

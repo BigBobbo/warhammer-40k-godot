@@ -29,7 +29,7 @@ import { printSheetHtml } from './printsheet.mjs';
 import { armyTricks, PRACTICE_TEXT, isPracticeText, practiceArmy } from './adapter.mjs';
 import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
 import { roundLabel } from './eventview.mjs';
-import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, trackerSheetHtml, heroHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
+import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, trackerSheetHtml, scoreView, heroHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
 import { initBrief, briefHtml, oppSheetHtml } from './briefview.mjs';
@@ -870,7 +870,7 @@ const tableMode = () => !!state.mission?.table;
 // Set-up, Forecast and Play are views of the Mission module (state.view 'mission' + its tab); Deploy is the Board.
 const STEPS = [['game', 'Game'], ['armies', 'Armies'], ['setup', 'Set-up'], ['board', 'Plan'], ['forecast', 'Forecast'], ['play', 'Play']];
 const STEP_LABEL = Object.fromEntries(STEPS);
-const TOOLS = { rules: ['📜', 'Rules', 'your army’s rules on one crib sheet'], intel: ['🔍', 'Intel', 'datasheets, abilities and stratagems'], attack: ['🎯', 'Attack', 'shooting and fight odds'] };
+const TOOLS = { score: ['🏆', 'Score', 'VP and CP of both players on one page'], rules: ['📜', 'Rules', 'your army’s rules on one crib sheet'], intel: ['🔍', 'Intel', 'datasheets, abilities and stratagems'], attack: ['🎯', 'Attack', 'shooting and fight odds'] };
 const isTool = (v = state.view) => Object.hasOwn(TOOLS, v);
 /** The step a view belongs to (a tool: the step it was opened over). */
 function stepOf(view = state.view) {
@@ -912,10 +912,10 @@ function render() {
   const step = stepOf();
   // (not disabled: a tap on a closed tab says why, on the Play view)
   const lock = (v) => (table && TABLE_CLOSED.includes(v) ? 'data-locked="1" title="Closed in table mode (Play)"' : '');
-  const can = { game: true, armies: true, intel: !!(a || b), rules: !!(a || b) };
+  const can = { game: true, armies: true, score: true, intel: !!(a || b), rules: !!(a || b) };
   const tabs = STEPS.map(([v, label]) => `<button class="tab ${step === v ? 'on' : ''} ${lock(v) ? 'locked' : ''}" data-action="view" data-value="${v}" id="tab-${v}" ${can[v] ?? ready ? lock(v) : 'disabled'}>${label}</button>`).join('');
   const tools = Object.entries(TOOLS).map(([v, [icon, label, what]]) => `<button class="tool-btn ${state.view === v ? 'on' : ''} ${lock(v) ? 'locked' : ''}" data-action="view" data-value="${v}" id="tool-${v}" aria-label="${label}: ${what}" title="${label}: ${what}" ${can[v] ?? ready ? lock(v) : 'disabled'}>${icon}<span class="tool-label"> ${label}</span></button>`).join('');
-  const toolBar = isTool() && (state.view === 'intel' || state.view === 'rules' ? a || b : ready) ? `<div class="tool-bar" id="tool-bar"><span class="grow"><b>${TOOLS[state.view][0]} ${TOOLS[state.view][1]}</b> <span class="muted small">· over ${esc(STEP_LABEL[step])}</span></span>
+  const toolBar = isTool() && (state.view === 'score' ? true : state.view === 'intel' || state.view === 'rules' ? a || b : ready) ? `<div class="tool-bar" id="tool-bar"><span class="grow"><b>${TOOLS[state.view][0]} ${TOOLS[state.view][1]}</b> <span class="muted small">· over ${esc(STEP_LABEL[step])}</span></span>
       <button class="btn" data-action="tool-close" id="tool-close">✕ Back to ${esc(STEP_LABEL[step])}</button></div>` : '';
   // (the Board's army columns scroll on their own: through a re-draw of the same view they keep their place - the coach's card is in one)
   const colTops = state.view === lastRenderView ? ['.tri-l', '.tri-r'].map(q => document.querySelector(`#board-tri > ${q}`)?.scrollTop ?? 0) : [0, 0];
@@ -928,7 +928,7 @@ function render() {
       <nav class="tabs" id="steps">${tabs}</nav>
     </div></header>
     ${sharedBanner()}
-    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? tableHtml() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'rules' && (a || b) ? rulesView() : state.view === 'game' ? gameView() : armiesView()}</main>
+    <main class="wrap">${toolBar}${state.view === 'attack' && ready ? attackView() : state.view === 'board' && ready ? boardView() : state.view === 'table' && ready ? tableHtml() : state.view === 'mission' && ready ? missionView() : state.view === 'intel' && (a || b) ? intelView() : state.view === 'rules' && (a || b) ? rulesView() : state.view === 'score' ? scoreView() : state.view === 'game' ? gameView() : armiesView()}</main>
     <div id="resultbar"></div>
     <div id="sheet"></div>`;
   ['.tri-l', '.tri-r'].forEach((q, i) => { if (colTops[i] > 0) { const col = document.querySelector(`#board-tri > ${q}`); if (col) col.scrollTop = colTops[i]; } });

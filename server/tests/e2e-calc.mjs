@@ -5829,7 +5829,7 @@ Aggressor Squad (95 points)
     await fctx.close();
   }
 
-  // --- Intel › Their army (1.214.0): the opponent's crib sheet - biggest threats, best units, gotchas
+  // --- Intel › Their army (1.220.0): the opponent's crib sheet - biggest threats, best units, gotchas
   if (sec(10)) {
     const octx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, hasTouch: true });
     const op = await octx.newPage();
@@ -5839,7 +5839,7 @@ Aggressor Squad (95 points)
     await op.fill('textarea[data-side="A"]', SW_LIST); await op.tap('button[data-action="parse"][data-side="A"]');
     await op.fill('textarea[data-side="B"]', ORK_LIST); await op.tap('button[data-action="parse"][data-side="B"]');
     await op.tap('#tool-intel'); await op.waitForSelector('#intel-mode');
-    check('(1.214.0) Intel has a Their army tab beside Datasheets and By phase', (await op.locator('#intel-mode button').allInnerTexts()).map(t => t.trim()).join('|') === 'Datasheets|By phase|Their army');
+    check('(1.220.0) Intel has a Their army tab beside Datasheets and By phase', (await op.locator('#intel-mode button').allInnerTexts()).map(t => t.trim()).join('|') === 'Datasheets|By phase|Their army');
     await op.tap('#intel-mode button[data-value="opp"]');
     await op.waitForSelector('#opp-threats', { timeout: 120000 });
     const o = await op.evaluate(() => ({
@@ -6664,6 +6664,57 @@ Aggressor Squad (95 points)
     const s4 = await state();
     check('…Back to full strength: all of it off again', !s4.start && !s4.half && !s4.damaged && !s4.mods?.rerollHits, JSON.stringify(s4));
     await wctx.close();
+  }
+
+  // --- 🏆 Score (1.220.0): a one-page tracker of both players (VP, CP, secondary cards with their text), the same game
+  // record as Play, kept through a reload
+  if (sec(12)) {
+    const sctx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, deviceScaleFactor: 2 });
+    const sp = await sctx.newPage();
+    sp.on('pageerror', e => consoleErrors.push(`score: ${e}`));
+    sp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`score: ${m.text()}`); });
+    await sp.goto(`${BASE}/calc/`); await sp.waitForSelector('textarea[data-side="B"]');
+    check('Score: the 🏆 tool is there and open before any list is read', await sp.locator('#tool-score').isEnabled());
+    await sp.fill('textarea[data-side="B"]', ORK_LIST); await sp.click('button[data-action="parse"][data-side="B"]');
+    await sp.click('#tool-score'); await sp.waitForSelector('#score-view');
+    const num = async (sel) => Number((await sp.locator(sel).textContent()).replace(/\D+/g, ''));
+    check('…both players side by side, each with VP and CP', await sp.locator('[data-score-side="A"]').count() === 1 && await sp.locator('[data-score-side="B"]').count() === 1 && await num('#sc-total-A') === 10 && await num('#sc-cp-A') === 1, `${await num('#sc-total-A')} ${await num('#sc-cp-A')}`);
+    await sp.selectOption('#sc-draw-A', 'assassination');
+    await sp.selectOption('#sc-draw-A', 'behind-enemy-lines');
+    await sp.selectOption('#sc-draw-B', 'no-prisoners');
+    check('…a card drawn shows in the hand with a button for each VP it can pay', await sp.locator('[data-sc-card="A:assassination"] button[data-do="scored"]').count() >= 1 && await sp.locator('[data-sc-card="B:no-prisoners"]').count() === 1);
+    await sp.click('[data-action="mission-sc-info"][data-side="B"][data-id="no-prisoners"]');
+    check('…a tap on the name shows the card text (the opponent\'s card too)', await sp.locator('[data-sc-text="B:no-prisoners"] [data-cardface="no-prisoners"]').count() === 1);
+    await sp.click('[data-sc-card="A:assassination"] button[data-do="scored"][data-vp="5"]');
+    await sp.click('[data-score-side="A"] button[data-k="primary"][data-delta="3"]');
+    await sp.click('[data-score-side="B"] button[data-action="mission-cp"][data-delta="-1"]');
+    check('…+5 on the card and +3 primary: A has 18 VP (10 Battle Ready)', await num('#sc-total-A') === 18, String(await num('#sc-total-A')));
+    check('…the scored card is listed with its round and VP', /R1\s*Assassination\s*\+5/.test(await sp.locator('#sc-scored-A').innerText()), await sp.locator('#sc-scored-A').innerText());
+    check('…and the round-1 row of the table names it', /Assassination 5/.test(await sp.locator('#sc-rounds tr[data-sc-round="1"]').innerText()));
+    await sp.click('#sc-turn-done');
+    check('…Turn done: 1CP each (A 2, B 1) and B\'s turn', await num('#sc-cp-A') === 2 && await num('#sc-cp-B') === 1 && await sp.locator('[data-score-side="B"].sc-turn').count() === 1, `${await num('#sc-cp-A')} ${await num('#sc-cp-B')}`);
+    await sp.click('details#sc-cplog > summary');
+    check('…the CP log has the spend and the Command phase CP', /spent\s*-1/.test(await sp.locator('#sc-cplog').innerText()) && /Command phase\s*\+1/.test(await sp.locator('#sc-cplog').innerText()));
+    await sp.locator('#sc-head').scrollIntoViewIfNeeded();
+    await sp.screenshot({ path: join(SHOTS, 'calc_220_score.png'), fullPage: false });
+    // the same record as Play
+    const tot = await sp.evaluate(() => { const g = window.__calc?.state?.mission?.game ?? JSON.parse(localStorage.getItem('w40k_calc_mission_v1')).game; return { pA: g.A.primary, sA: g.A.secondary, cpB: g.B.cp, log: (g.cardLog ?? []).length }; });
+    check('…kept in the game record Play uses (primary 3, secondary 5, B 1CP, one card logged)', tot.pA === 3 && tot.sA === 5 && tot.cpB === 1 && tot.log === 1, JSON.stringify(tot));
+    await sp.reload(); await sp.waitForSelector('#tool-score');
+    if (!(await sp.locator('#score-view').count())) await sp.click('#tool-score');
+    await sp.waitForSelector('#score-view');
+    check('…through a reload: still A 18 VP and B 1CP', await num('#sc-total-A') === 18 && await num('#sc-cp-B') === 1);
+    // Fixed: pick two cards, a Fixed card pays at most 20
+    await sp.click('[data-score-side="B"] [data-action="mission-mode"][data-value="fixed"]');
+    await sp.click('[data-score-side="B"] [data-action="mission-fixed"][data-id="assassination"]');
+    await sp.click('[data-score-side="B"] [data-action="mission-fixed"][data-id="bring-it-down"]');
+    for (let i = 0; i < 6; i++) { const b = sp.locator('[data-sc-card="B:bring-it-down"] button[data-vp="4"]'); if (await b.isEnabled()) await b.click(); }
+    check('…Fixed: a card stops at 20 VP', /20\/20/.test(await sp.locator('[data-sc-fixed-vp="B:bring-it-down"]').textContent()) && await sp.locator('[data-sc-card="B:bring-it-down"] button[data-vp="4"]').isDisabled());
+    await sp.goto(`${BASE}/calc/`); await sp.waitForSelector('#tab-play');
+    await sp.click('#tab-play');
+    const playA = await sp.evaluate(() => document.querySelector('#play-total-A')?.textContent ?? document.querySelector('[data-gb="A"] .n')?.textContent ?? null);
+    check('…Play shows the same A total (18)', Number(playA) === 18, String(playA));
+    await sctx.close();
   }
 
   // --- 👁 Sight (1.200.0): any one model on the board, what it can see; a tap on it again lets it go
