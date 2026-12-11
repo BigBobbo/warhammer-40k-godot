@@ -32,6 +32,7 @@ import { roundLabel } from './eventview.mjs';
 import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, trackerSheetHtml, scoreView, heroHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
+import { initPacks, packSectionHtml, packAction, packInput } from './packview.mjs';
 import { initBrief, briefHtml, oppSheetHtml } from './briefview.mjs';
 
 const LS_KEY = 'w40k_calc_v1';
@@ -2439,6 +2440,7 @@ function librarySheet() {
         <button class="btn" data-action="lib-load" data-i="${i}" data-side="A">→ A</button>
         <button class="btn" data-action="lib-load" data-i="${i}" data-side="B">→ B</button>
         <button class="icon-btn" data-action="lib-delete" data-i="${i}" aria-label="Delete ${esc(l.name)}">🗑</button></div>`).join('') : '<p class="hint">No saved lists yet.</p>'}</div>
+    ${packSectionHtml()}
     ${gameSection(side, army)}`;
 }
 
@@ -3099,6 +3101,7 @@ app.addEventListener('click', (ev) => {
     }
     return;
   }
+  if (a.startsWith('pack-') && packAction(a, el)) return;
   if (a.startsWith('event-')) {
     const view0 = state.view;
     if (eventAction(a, el) === 'render') {
@@ -3693,6 +3696,7 @@ app.addEventListener('input', (ev) => {
   if (el.dataset.input === 'text') { state.texts[el.dataset.side] = el.value; persist(); }
   if (el.dataset.input === 'game-name') { state.gameName = el.value; persist(); return; }
   if (el.dataset.input === 'new-game-name') { state.newGameName = el.value; return; }
+  if (packInput(el)) return;
   if (el.dataset.input === 'intel-search') {
     state.intelQuery = el.value;
     const list = document.getElementById('intel-list');
@@ -3824,6 +3828,7 @@ for (const [k, st] of Object.entries(state.setups ?? {})) {
     console.log(`[calc] casualties on ${defSide} ${tk} carried into the game's models left (from round 0)`);
   }
 }
+initPacks({ state, esc, renderSheet: () => renderSheet(), loadListInto, changed: () => changed() });
 initEvent({ state, esc, seg, loadList: loadListInto, persistLibrary, sideSig, newGame: missionNewGame, gameInProgress: missionInProgress, gameScore: missionScore });
 initBrief({ state, esc, wide, sheetOf, tableMode });
 // a share link (#s=...): view it read-only, over this device's own state (nothing is saved while viewing)
