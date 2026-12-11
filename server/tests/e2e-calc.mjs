@@ -2844,11 +2844,17 @@ Aggressor Squad (95 points)
     await zp.fill('textarea[data-side="B"]', ORK_LIST); await zp.tap('button[data-action="parse"][data-side="B"]');
     const ztxt = async (q) => (await zp.textContent(q)).replace(/\s+/g, ' ').trim();
     const mission = () => zp.evaluate(() => { const m = window.__calc.mission(); return { trials: m.result?.trials, busy: m.busy, levers: m.levers?.length ?? 0, compare: m.compare?.length ?? 0, primary: m.game.A.primary }; });
-    // rules in force, today (before the announced update)
+    // rules in force, today: before the week of the announced update it is "Next rules change", from that week on a
+    // warning that it was due (which one is today's date: both are pinned by date in tests/calc-rulesnote.test.mjs)
     const line = await ztxt('#rules-line');
-    check('Armies: the rules-in-force line says what the rules were checked against, the data release and the next change',
+    const due = new Date() >= new Date(2026, 11, 7);
+    const nextRe = /the quarterly balance update, the week beginning 7 December 2026 \(Warhammer Community, 29 Oct 2026\)/;
+    const dueN = await zp.locator('#rules-due').count(), dueAttr = await zp.getAttribute('#rules-line', 'data-due');
+    check(`Armies: the rules-in-force line says what the rules were checked against, the data release and the next change (${due ? 'due: warned' : 'not due yet'})`,
       /Rules in force\. Checked on 20 Nov 2026 against the core rules and rules appendix, Event Companion v1\.3, the GW Grand Tournament pack 2026 and UKTC policies/.test(line) && /newest release \(40kdc 1\.5\.1, 13 Nov 2026\)/.test(line)
-      && /World Championships rules updates, November 2026 \(UKTC events use it\): 5 of its 8 weapon changes are not in the numbers/.test(line) && /Next rules change: the quarterly balance update, the week beginning 7 December 2026 \(Warhammer Community, 29 Oct 2026\)/.test(line) && (await zp.locator('#rules-due').count()) === 0, line);
+      && /World Championships rules updates, November 2026 \(UKTC events use it\): 5 of its 8 weapon changes are not in the numbers/.test(line)
+      && (due ? dueN === 1 && dueAttr === '1' && new RegExp(`⚠ A rules change was due: ${nextRe.source}\\. The rules in this app were checked before it`).test(line) && !/Next rules change/.test(line)
+        : dueN === 0 && dueAttr === '0' && new RegExp(`Next rules change: ${nextRe.source}`).test(line)), line);
     await intoView(zp.locator('#rules-line'));
     await zp.screenshot({ path: join(SHOTS, 'calc_84_rules_in_force.png') });
     // the installed app may turn with the device
