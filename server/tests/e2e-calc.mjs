@@ -5860,7 +5860,7 @@ Aggressor Squad (95 points)
     await op.tap('#opp-to-phase'); await op.waitForSelector('#phase-sheet');
     check('"All their rules, phase by phase" opens By phase on the opponent\'s army', /^Orks, phase by phase/.test(await op.textContent('#phase-sheet .title')) && (await op.getAttribute('#intel-mode button[data-value="phase"]', 'aria-pressed')) !== 'false');
     await octx.close();
-    // (1.215.0) a Best Coast Pairings list: faction, Force Disposition and detachments all on one header line
+    // (1.218.0) a Best Coast Pairings list: faction, Force Disposition and detachments all on one header line
     const bctx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, hasTouch: true });
     const bp = await bctx.newPage();
     bp.on('pageerror', e => consoleErrors.push(`bcp-list: ${e}`));
@@ -5877,9 +5877,9 @@ Aggressor Squad (95 points)
       strats: [...document.querySelectorAll('[data-gotcha="strat"] summary')].map(e => e.textContent.replace(/\s+/g, ' ').trim()),
       text: document.getElementById('opp-host').textContent,
     }));
-    check('(1.215.0) a Best Coast Pairings list (one-line header) gives Their army its faction and both detachments, and the nicknamed characters are read',
+    check('(1.218.0) a Best Coast Pairings list (one-line header) gives Their army its faction and both detachments, and the nicknamed characters are read',
       /^Iron Hands: what to watch for/.test(bh.title) && /^Medusa's Wrath, Phobos Shadow Force · 18 units · 2000 pts/.test(bh.sub) && !/No detachment found/.test(bh.text), JSON.stringify(bh).slice(0, 800));
-    await bp.screenshot({ path: join(SHOTS, 'calc_215_bcp_their_army.png'), fullPage: true });
+    await bp.screenshot({ path: join(SHOTS, 'calc_218_bcp_their_army.png'), fullPage: true });
     await bctx.close();
   }
 
