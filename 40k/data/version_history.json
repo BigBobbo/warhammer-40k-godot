@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.207.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: 🗃 Plan sets — keep a whole game plan (every layout) as one, use it against any army, export and import it",
+      "changes": [
+        "📚 My saved plans now has a plan set picker: a set is your game plan for an army across every layout (e.g. \"Custodes – Spears GT\")",
+        "Saving a deployment puts it in the active set; in any game, whichever layout comes up, that set's plan for it is listed",
+        "＋ New set, ⧉ Copy (to try a variant), ✎ Rename and ✕ Delete",
+        "⤓ Export set saves the whole set to a file; ⤒ Import set adds it on another device (or from a friend)",
+        "Plans saved before are kept in the \"My plans\" set; room for 400 saved plans (was 80)"
+      ]
+    },
+    {
       "version": "1.206.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: fix — weapons stuck at 0 on the Attack tab when the Board said the unit could not see the target",

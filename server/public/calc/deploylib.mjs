@@ -19,7 +19,7 @@
 import { BOARD } from './terrain-11e.mjs';
 import { subtree } from './plantree.mjs';
 
-export const LIB_MAX = 80;
+export const LIB_MAX = 400;   // (80 before plan sets, 1.207.0: a set per list now, one plan or more per layout)
 const clone = (o) => (o == null ? o : JSON.parse(JSON.stringify(o)));
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -129,9 +129,9 @@ export function entrySteps(entry, { me = 'A', units = [], mirror = false, withTu
   return { steps, placed: Object.keys(steps[0]?.tokens ?? {}).length, missing };
 }
 
-/** The entries for this layout and army, newest first. */
-export function entriesFor(lib, layout, faction = null) {
-  return (lib ?? []).filter(e => e && e.layout === layout && (!faction || !e.faction || e.faction === faction))
+/** The entries for this layout and army (and plan set, when given), newest first. */
+export function entriesFor(lib, layout, faction = null, set = null) {
+  return (lib ?? []).filter(e => e && e.layout === layout && (!faction || !e.faction || e.faction === faction) && (set == null || setOf(e) === set))
     .sort((a, b) => String(b.saved ?? '').localeCompare(String(a.saved ?? '')));
 }
 
@@ -139,10 +139,10 @@ export function entriesFor(lib, layout, faction = null) {
  * Every layout with saved entries for this army, to find them all (a practice opens any of them):
  * [{ layout, entries (newest first) }], the layout saved to most recently first.
  */
-export function libLayouts(lib, faction = null) {
+export function libLayouts(lib, faction = null, set = null) {
   const by = new Map();
   for (const e of lib ?? []) {
-    if (!e?.layout || (faction && e.faction && e.faction !== faction)) continue;
+    if (!e?.layout || (faction && e.faction && e.faction !== faction) || (set != null && setOf(e) !== set)) continue;
     if (!by.has(e.layout)) by.set(e.layout, []);
     by.get(e.layout).push(e);
   }
@@ -157,11 +157,91 @@ export function layoutDisps(layout) {
   return [a ?? null, b ?? a ?? null];
 }
 
-/** Put an entry in the library: one of the same name on the same layout and army is replaced. -> the library */
+/** Put an entry in the library: one of the same name on the same layout, army and plan set is replaced. -> the library */
 export function putEntry(lib, entry) {
-  const out = (lib ?? []).filter(e => !(e.layout === entry.layout && e.faction === entry.faction && e.name === entry.name) && e.id !== entry.id);
+  const out = (lib ?? []).filter(e => !(e.layout === entry.layout && e.faction === entry.faction && e.name === entry.name && setOf(e) === setOf(entry)) && e.id !== entry.id);
   out.unshift(entry);
   return out.slice(0, LIB_MAX);
+}
+
+// ---- plan sets (1.207.0)
+// A plan set is one game plan for an army across every layout: "Custodes – Spears GT" holds a deployment (with or
+// without turns) for each layout it has been planned on. Each saved plan belongs to one set (entry.set; none = the
+// "My plans" set every library had before sets). One set per army is active: saving puts the plan in it, and a
+// game on any layout lists that set's plans. A set goes to a file and comes back (another device, a friend) whole.
+//   sets: [{ id, name, faction, created }]   (the "My plans" set is not stored: it is there for every army)
+
+export const DEFAULT_SET = 'default';
+export const DEFAULT_SET_NAME = 'My plans';
+export const SET_FORMAT = 'combat-calc-plan-set';
+export const SET_NAME_MAX = 40;
+/** The set a saved plan is in. */
+export function setOf(e) { return e?.set ?? DEFAULT_SET; }
+const forArmy = (x, faction) => !faction || !x?.faction || x.faction === faction;
+const newId = (p) => `${p}${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+
+/** The plan sets of an army, "My plans" first: [{ id, name, faction, n (plans), layouts (layouts planned) }]. */
+export function setsFor(sets, lib, faction = null) {
+  const list = [{ id: DEFAULT_SET, name: DEFAULT_SET_NAME, faction: faction ?? '' }, ...(sets ?? []).filter(x => x?.id && x.id !== DEFAULT_SET && forArmy(x, faction))];
+  return list.map((x) => {
+    const es = (lib ?? []).filter(e => setOf(e) === x.id && forArmy(e, faction));
+    return { ...x, n: es.length, layouts: new Set(es.map(e => e.layout)).size };
+  });
+}
+/** A name not used by another set of this army ("Spears", "Spears (2)", ...). */
+export function uniqueSetName(sets, name, faction = null) {
+  const base = String(name ?? '').trim().slice(0, SET_NAME_MAX) || 'Plan set';
+  const used = new Set(setsFor(sets, [], faction).map(x => x.name.toLowerCase()));
+  if (!used.has(base.toLowerCase())) return base;
+  for (let i = 2; ; i++) { const n = `${base.slice(0, SET_NAME_MAX - 5)} (${i})`; if (!used.has(n.toLowerCase())) return n; }
+}
+/** A new, empty plan set. -> { sets, set } */
+export function newSet(sets, { name, faction = '', now = new Date() } = {}) {
+  const set = { id: newId('s'), name: uniqueSetName(sets, name, faction), faction, created: now.toISOString() };
+  return { sets: [...(sets ?? []), set], set };
+}
+/** Rename a set ("My plans" keeps its name). -> sets */
+export function renameSet(sets, id, name, faction = null) {
+  const nm = String(name ?? '').trim().slice(0, SET_NAME_MAX);
+  if (!nm || id === DEFAULT_SET) return sets;
+  const others = (sets ?? []).filter(x => x.id !== id);
+  return (sets ?? []).map(x => (x.id === id ? { ...x, name: uniqueSetName(others, nm, faction ?? x.faction) } : x));
+}
+/** A copy of a set and every plan in it (this army's), under a new name: the start of a variant. -> { lib, sets, set, n } | { error } */
+export function copySet(lib, sets, fromId, { name, faction = '', now = new Date() } = {}) {
+  const src = (lib ?? []).filter(e => setOf(e) === fromId && forArmy(e, faction));
+  if ((lib ?? []).length + src.length > LIB_MAX) return { error: `That would make ${(lib ?? []).length + src.length} saved plans; the most is ${LIB_MAX}. Delete a set you no longer use first.` };
+  const made = newSet(sets, { name, faction, now });
+  const copies = src.map(e => ({ ...clone(e), id: newId('d'), set: made.set.id }));
+  return { lib: [...copies, ...(lib ?? [])], sets: made.sets, set: made.set, n: copies.length };
+}
+/** Delete a set and its plans (this army's). "My plans" is not deleted: its plans are. -> { lib, sets, removed } */
+export function deleteSet(lib, sets, id, faction = null) {
+  const gone = (e) => setOf(e) === id && forArmy(e, faction);
+  const removed = (lib ?? []).filter(gone).length;
+  return { lib: (lib ?? []).filter(e => !gone(e)), sets: id === DEFAULT_SET ? sets : (sets ?? []).filter(x => x.id !== id), removed };
+}
+/** A set as a file: its name, army and plans (without the device's ids). */
+export function exportSet(lib, sets, id, faction = null, now = new Date()) {
+  const x = setsFor(sets, lib, faction).find(s => s.id === id);
+  const entries = (lib ?? []).filter(e => setOf(e) === id && forArmy(e, faction)).map(({ id: _i, set: _s, ...e }) => clone(e));
+  return { format: SET_FORMAT, v: 1, exported: now.toISOString(), name: x?.name ?? DEFAULT_SET_NAME, faction: faction ?? x?.faction ?? '', entries };
+}
+/** The plans of a set file that can be used: a layout and a Deploy step with units on it. */
+function goodEntry(e) {
+  return e && typeof e === 'object' && typeof e.layout === 'string' && e.layout && Array.isArray(e.steps) && e.steps.length
+    && e.steps.every(st => st && typeof st.tokens === 'object' && st.tokens) && Object.keys(e.steps[0].tokens).length > 0;
+}
+/** Read a set file: a new set with its plans (a set of the same name gets "(2)"). -> { lib, sets, set, n, skipped } | { error } */
+export function importSet(lib, sets, data, { now = new Date() } = {}) {
+  if (!data || typeof data !== 'object' || data.format !== SET_FORMAT || !Array.isArray(data.entries)) return { error: 'This is not a plan set file (export one from 📚 My saved plans › ⤓ Export set).' };
+  const good = data.entries.filter(goodEntry);
+  if (!good.length) return { error: 'This plan set has no plans in it.' };
+  if ((lib ?? []).length + good.length > LIB_MAX) return { error: `That would make ${(lib ?? []).length + good.length} saved plans; the most is ${LIB_MAX}. Delete a set you no longer use first.` };
+  const faction = typeof data.faction === 'string' ? data.faction : '';
+  const made = newSet(sets, { name: data.name, faction, now });
+  const entries = good.map(e => ({ ...clone(e), id: newId('d'), set: made.set.id, faction: e.faction ?? faction, name: String(e.name ?? 'My plan').slice(0, 40) }));
+  return { lib: [...entries, ...(lib ?? [])], sets: made.sets, set: made.set, n: entries.length, skipped: data.entries.length - good.length };
 }
 
 // ---- dropping the rest of a plan

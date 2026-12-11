@@ -1019,3 +1019,7 @@ details.pc-opp > summary { font-size: 13px; }
 .crib-jump { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px; margin-bottom: 8px; }
 .crib-jump .chip { flex: none; font-size: 12px; min-height: 32px; padding: 2px 10px; }
 .crib-sec, .crib-phase { scroll-margin-top: 110px; }
+
+/* 🗃 Plan sets (1.207.0): the set bar on top of the saved-plans card */
+.lib-sets { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.lib-sets select { min-width: 0; }
