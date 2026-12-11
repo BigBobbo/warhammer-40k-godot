@@ -203,8 +203,11 @@ for (const r of dsnap) {
   (byDet.get(k) ?? byDet.set(k, []).get(k)).push(r);
 }
 const enhById = new Map((dc.RAW_DATA.enhancements ?? []).map(e => [e.id, e]));
+// a Chapter's detachment (Iron Hands: Medusa's Wrath) is the app's under the Chapter, the export's under Space Marines:
+// the parent faction too (1.215.0)
+const parentOf = new Map((dc.RAW_DATA.factions ?? []).map(f => [f.id, f.parent_faction_id ?? null]));
 for (const d of dc.RAW_DATA.detachments ?? []) {
-  const rows = byDet.get(`${d.faction_id}::${loose(d.name)}`);
+  const rows = byDet.get(`${d.faction_id}::${loose(d.name)}`) ?? (parentOf.get(d.faction_id) ? byDet.get(`${parentOf.get(d.faction_id)}::${loose(d.name)}`) : null);
   if (!rows) { drep.detUnmatched++; continue; }
   drep.detachments++;
   const r = rows.filter(x => x.kind === 'rule').map(x => [x.name, tx(clean(x.text))]);

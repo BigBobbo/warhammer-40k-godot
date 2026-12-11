@@ -1041,3 +1041,7 @@ details.pc-opp > summary { font-size: 13px; }
 .cov-row.open:hover { background: var(--surface-2); }
 .cov-plans { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .cov-plans .chip { font-size: 12px; min-height: 30px; padding: 2px 10px; }
+
+/* the "Assume" setting (1.213.0): a cell worked out with the attacker's best stratagem */
+.cell .strat-mark { font-size: 9px; font-weight: 700; margin-left: 1px; opacity: .8; vertical-align: super; line-height: 0; }
+.assume-ctl .seg.compact button { padding: 4px 8px; }

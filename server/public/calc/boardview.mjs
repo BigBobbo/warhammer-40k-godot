@@ -5061,8 +5061,12 @@ function oddsBody() {
     const chargeTxt = need > 12 ? `${sp.gapShown ?? gap}" away: too far to charge (12" at most)` : c ? `charge lands ${pctOf(c.pChargeGivenSurvive)} (${need}+ on 2D6)${c.own && c.own.meanLost > 0.05 ? ` · it loses ${f1(c.own.meanLost)} of ${c.own.totalModels} models` : ''}` : '';
     rows.push(sub('charge', chargeTxt));
   }
+  // what the odds assume for this side's attacks (app.js assumeOf, 1.215.0), and the stratagem the worker picked
+  const st = [['🎯', r.shoot?.strat], ['⚔', r.fight?.strat ?? r.chain?.strats?.fight]].filter(([, x]) => x);
+  const lv = ctx.assumeName?.(sp.side) ?? '';
+  const assumed = lv ? `<div class="tiny muted" id="board-odds-assumed" style="margin-top:2px"${st.length ? ` data-strat="${ctx.esc(st.map(([, x]) => x.id).join(','))}"` : ''}>Assumes ${ctx.esc(lv.toLowerCase())}${st.length ? `: ${st.map(([i, x]) => `${i} <b>${ctx.esc(x.name)}</b> (${x.cp}CP)`).join(' · ')}` : ''} · ⚙ Rules & stratagems to change</div>` : '';
   return `<div class="board-odds${busy ? ' busy' : ''}" id="board-odds" data-state="${busy ? 'pending' : 'done'}">
-    <table><thead><tr><th></th><th>Avg kills</th><th>Destroyed</th><th>Avg dmg</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+    <table><thead><tr><th></th><th>Avg kills</th><th>Destroyed</th><th>Avg dmg</th></tr></thead><tbody>${rows.join('')}</tbody></table>${assumed}</div>`;
 }
 /** The weapons that attack in this matchup, each with − n + (app.js boardCount: this matchup only). Shooting
  * weapons start from each one's own range (the models that see the target within it); a count set here wins. */
@@ -5097,6 +5101,7 @@ function hintBody() {
   const h = oddsMemo.hints, sp = oddsMemo.spec, esc = ctx.esc;
   if (!h || !sp) return '';
   if (h.state !== 'done') return '<div class="tiny muted" id="board-strat-hint" data-state="pending">💡 Checking your stratagems…</div>';
+  if (!h.best.length && ctx.assumeLevel?.(sp.side) === 'max') return '<div class="tiny muted" id="board-strat-hint" data-state="done" data-n="0" data-assumed="1">💡 The best stratagem is already in the odds (the setting assumes it).</div>';
   if (!h.best.length) return '<div class="tiny muted" id="board-strat-hint" data-state="done" data-n="0">💡 None of your stratagems would change this much.</div>';
   const many = (sp.attackers?.length ?? 1) > 1;
   const line = (x) => (x.combo ? `<div class="row small" style="gap:6px;align-items:center;margin-top:4px" data-hint-combo="${esc(x.phase)}">
@@ -5134,7 +5139,8 @@ function rulesHtml(spec) {
     ${p.def.rules.length ? `<div class="lab tiny muted" style="margin-top:6px">Target: ${esc(shortName(p.def.name))} (its rules and stratagems)</div><div class="chips">${p.def.rules.map(r => chipR('board-drule', r, `data-phase="${p.phase}"`)).join('')}</div>` : ''}</div>`;
   return `<div style="margin-top:6px" id="board-rules"><button class="chip on" data-action="board-rules" id="board-rules-btn" aria-expanded="true">⚙ Rules & stratagems${nOn ? ` · ${nOn} stratagem${nOn > 1 ? 's' : ''} on` : ''}</button>
     ${data.map(phaseHtml).join('')}
-    <div class="tiny muted" style="margin-top:4px">For this matchup only; the odds update at once. One stratagem per unit in a phase, and each stratagem once a phase (15.01). Details → takes them to the Attack tab.</div></div>`;
+    <div class="tiny muted" style="margin-top:4px">For this matchup only; the odds update at once. One stratagem per unit in a phase, and each stratagem once a phase (15.01). Details → takes them to the Attack tab.</div>
+    ${ctx.assumeHtml ? `<div class="lab tiny muted" style="margin-top:8px">Assumed in every matchup's odds</div>${ctx.assumeHtml('assume-board')}` : ''}</div>`;
 }
 /** The phone dock: one line, the likeliest headline (destroyed % of each attack). */
 function oddsMini(atk, tgt) {
@@ -5886,7 +5892,7 @@ export function boardAction(action, el) {
       return 'render';
     }
     case 'board-lib-open':
-      // 🗺 Coverage (1.213.0): a tap on a layout (or one of its plans) goes there and puts that plan on the board
+      // 🗺 Coverage (1.215.0): a tap on a layout (or one of its plans) goes there and puts that plan on the board
       return libOpen(el.dataset.layout, el.dataset.disp, el.dataset.id || null) ? 'render' : null;
     case 'board-note-tag': {
       const pos = b.sel && stepTokens()[b.sel], tag = el.dataset.tag;

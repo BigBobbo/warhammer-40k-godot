@@ -2,6 +2,28 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.216.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: Iron Hands Medusa's Wrath works in the odds (Armoured Wrath re-rolls, Methodical Brutality), and every Space Marine Chapter detachment now has its printed rule.",
+      "changes": [
+        "Medusa's Wrath's Armoured Wrath is read: re-roll one hit, wound or damage roll each time a unit shoots or fights; all three when the unit is near (or is) Iron Father Feirros or Cannok Var",
+        "On its own the odds take the re-roll of one hit; opponents set to 'Abilities + best stratagem' are assumed to be near Feirros (all three re-rolls)",
+        "Methodical Brutality gives a VEHICLE +1 to wound as well as Sustained Hits 1",
+        "Detachment rules for the Chapters' own detachments (Iron Hands, Blood Angels, Dark Angels, Space Wolves, Ultramarines and the rest) now show and count - before, only their stratagems did"
+      ]
+    },
+    {
+      "version": "1.215.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: the odds assume your opponent's abilities and best stratagem (you choose what is assumed)",
+      "changes": [
+        "⚔ The matchup grid, Biggest threats and the Board's odds now count abilities whose condition could be met (charged, on an objective, target below half, within range…), not only the always-on ones",
+        "🃏 Their attacks also count their once-per-battle abilities and their best stratagem for the phase: the app tries each one and keeps the one that does most (marked S in the grid)",
+        "🛡 Your attacks count your abilities but no stratagems, so you do not plan on CP you may not spend",
+        "⚙ Change it per side: Always-on, Abilities, or + Stratagem — from the grid, Biggest threats, the attack's details or the Board's Rules & stratagems. A rule you switch on or off by hand still wins"
+      ]
+    },
+    {
       "version": "1.214.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: Their army, a crib sheet for your opponent's list (Intel)",
