@@ -196,7 +196,8 @@ function geo() {
 // unit-vs-unit odds (P destroyed by shooting / in a fight), worked out once per pair of lists
 function pairSig() {
   const st = ctx.state;
-  return ['A', 'B'].map(X => st.armies[X]?.units.map(u => u.key + u.name + u.models).join(',')).join('|');
+  // (and what the odds assume for each side's attacks: app.js assumeSig, 1.215.0)
+  return ['A', 'B'].map(X => st.armies[X]?.units.map(u => u.key + u.name + u.models).join(',')).join('|') + (ctx.assumeSig ? `|${ctx.assumeSig()}` : '');
 }
 let pairsPending = false;
 function ensurePairs() {

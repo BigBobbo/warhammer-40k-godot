@@ -1,0 +1,140 @@
+// The "Assume" setting (1.215.0): what the default matchups (grid, threats, the Board's odds) take as on.
+// 'always' - the rules that always hold (as before); 'abilities' - every ability as if its situation holds;
+// 'max' - also the abilities used or named in play, and the attacker's best stratagem (worker: assume.mjs).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const A = await import(new URL('../public/calc/adapter.mjs', import.meta.url).href);
+const R = await import(new URL('../public/calc/rules.mjs', import.meta.url).href);
+const { pickAssumed } = await import(new URL('../public/calc/assume.mjs', import.meta.url).href);
+const fixture = (n) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
+
+const IH = `IH (2,000 Points)
+
+Space Marines
+Iron Hands
+Strike Force (2,000 Points)
+Gladius Task Force
+
+CHARACTERS
+
+Captain (80 Points)
+• Warlord
+• 1x Master-crafted Heavy Bolt Rifle
+
+BATTLELINE
+
+Intercessor Squad (80 Points)
+• 1x Intercessor Sergeant
+  ◦ 1x Bolt Pistol
+  ◦ 1x Bolt Rifle
+• 4x Intercessor
+  ◦ 4x Bolt Pistol
+  ◦ 4x Bolt Rifle
+
+OTHER DATASHEETS
+
+Ballistus Dreadnought (140 Points)
+• 1x Armoured Feet
+• 1x Ballistus Lascannon
+• 1x Ballistus Missile Launcher
+`;
+
+const c = (o = {}) => ({ targetKw: [], targetNotKw: [], selfKw: [], selfAny: [], unknown: false, ...o });
+
+test('conditionsMet: a situation holds under "abilities", a rule used in play only under "max", facts never', () => {
+  const base = { phase: 'shooting', targetKeywords: ['INFANTRY'], attackerKeywords: ['INFANTRY'] };
+  for (const k of ['charged', 'stationary', 'onObjective', 'targetShocked', 'targetBelowHalf', 'selfBelowHalf', 'selfBelowStart', 'ingress']) {
+    assert.equal(R.conditionsMet(c({ [k]: true }), base), false, `${k}: not without the situation`);
+    assert.equal(R.conditionsMet(c({ [k]: true }), { ...base, assume: 'abilities', assumeSit: true }), true, `${k}: assumed where the situation is not known`);
+    assert.equal(R.conditionsMet(c({ [k]: true }), { ...base, assume: 'max' }), false, `${k}: set up by hand, the chips decide`);
+    assert.equal(R.conditionsMet(c({ [k]: true }), { ...base, [k]: true, assume: 'max' }), true, `${k}: chip on`);
+  }
+  assert.equal(R.conditionsMet(c({ within: 12 }), base), false, 'within 12": the distance is not known');
+  assert.equal(R.conditionsMet(c({ within: 12 }), { ...base, assume: 'abilities' }), true, 'no distance known: in range assumed');
+  assert.equal(R.conditionsMet(c({ within: 12 }), { ...base, distance: 20, assume: 'max' }), false, 'a known distance decides');
+  // once per battle / a target named in play: only "max"
+  assert.equal(R.conditionsMet(c({ unknown: true }), { ...base, assume: 'abilities' }), false);
+  assert.equal(R.conditionsMet(c({ unknown: true }), { ...base, assume: 'max' }), true);
+  // a rule the calculator cannot give to the right weapons: never
+  assert.equal(R.conditionsMet(c({ unknown: true, unread: true }), { ...base, assume: 'max' }), false);
+  // keywords are facts
+  assert.equal(R.conditionsMet(c({ targetKw: ['VEHICLE'] }), { ...base, assume: 'max' }), false, 'not a VEHICLE target');
+  assert.equal(R.conditionsMet(c({ targetKw: ['VEHICLE'] }), { ...base, targetKeywords: ['VEHICLE'], assume: 'max' }), true);
+  assert.equal(R.conditionsMet(c({ leading: true }), { ...base, assume: 'max' }), false, 'leading a unit is a fact');
+  assert.deepEqual(R.ASSUME_LEVELS, ['always', 'abilities', 'max']);
+});
+
+test('the parser marks weapon-specific wording it cannot give to those weapons (never assumed)', () => {
+  const p = R.parseOffensive('Lightning Claws weapons have [Lethal Hits].');
+  if (p) assert.equal(p.conds.unread, true);
+});
+
+test('attackerRuleOn: Iron Hands units - always-on, abilities, max; stratagems never on of their own accord; untaken wargear never', () => {
+  const a = A.importArmy(IH);
+  const unit = (re) => a.units.find(u => re.test(u.name));
+  const on = (cu, phase, assume) => {
+    const { rules } = A.attackerRules(cu, a);
+    return rules.filter(r => r.phases.includes(phase) && A.attackerRuleOn(r, undefined, { phase, targetKeywords: ['INFANTRY'], attackerKeywords: cu.keywords, leaders: [], assume }))
+      .map(r => r.source);
+  };
+  const dread = unit(/Ballistus/), cap = unit(/^Captain/), int = unit(/Intercessor/);
+  // Ballistus Strike: within 24" - the grid knows no distance
+  assert.ok(!on(dread, 'shooting', null).includes('Ballistus Strike'));
+  assert.ok(on(dread, 'shooting', 'abilities').includes('Ballistus Strike'));
+  // Finest Hour (once per battle): only "max"
+  assert.ok(!on(cap, 'fight', 'abilities').includes('Finest Hour'));
+  assert.ok(on(cap, 'fight', 'max').includes('Finest Hour'));
+  // Bolter Discipline ("if any of the following apply"): "max"
+  assert.ok(on(int, 'shooting', 'max').includes('Bolter Discipline'));
+  // stratagems: never by attackerRuleOn (the worker picks the best one)
+  for (const cu of [dread, cap, int]) for (const ph of ['shooting', 'fight']) assert.ok(!A.attackerRules(cu, a).rules.some(r => r.kind === 'stratagem' && A.attackerRuleOn(r, undefined, { phase: ph, assume: 'max', targetKeywords: [], attackerKeywords: cu.keywords })));
+  // a rule switched off by hand stays off
+  const fh = A.attackerRules(cap, a).rules.find(r => r.source === 'Finest Hour');
+  assert.equal(A.attackerRuleOn(fh, false, { phase: 'fight', assume: 'max', targetKeywords: [], attackerKeywords: cap.keywords }), false);
+  // wargear the list does not take / a rule for the bearer alone: never assumed
+  const fake = { kind: 'ability', conds: c({ unknown: true }), phases: ['shooting'] };
+  assert.equal(A.attackerRuleOn({ ...fake, notCarried: true }, undefined, { assume: 'max' }), false);
+  assert.equal(A.attackerRuleOn({ ...fake, bearerOnly: true }, undefined, { assume: 'max' }), false);
+  assert.equal(A.attackerRuleOn(fake, undefined, { assume: 'max' }), true);
+});
+
+test('pickAssumed: the stratagem that removes most wounds is kept; none when none adds anything', () => {
+  const a = A.importArmy(IH), orks = A.importArmy(fixture('gw-orks-1000.txt'));
+  const int = a.units.find(u => /Intercessor/.test(u.name));
+  const tgt = orks.units.find(u => /Boyz/.test(u.name)) ?? orks.units[0];
+  const profile = A.defenderProfile(tgt, orks);
+  const defender = A.buildDefender(profile, new Set(profile.rules.filter(r => r.auto).map(r => r.id)), 'shooting', {}, {});
+  const { rules } = A.attackerRules(int, a);
+  const rows = A.attackerRows(int, 'shooting', null);
+  const inPhase = rules.filter(r => r.phases.includes('shooting'));
+  const on = new Set(inPhase.filter(r => A.attackerRuleOn(r, undefined, { phase: 'shooting', targetKeywords: tgt.keywords, attackerKeywords: int.keywords, leaders: [], assume: 'abilities' })).map(r => r.id));
+  const build = (ids) => A.buildAttacker(int, rows, {}, inPhase, ids, 'shooting');
+  const strats = inPhase.filter(r => r.kind === 'stratagem');
+  assert.ok(strats.length >= 2, `stratagems to try: ${strats.map(r => r.source).join(', ')}`);
+  const sc = { phase: 'shooting', attackers: [build(on)], defender, seed: 99,
+    alts: strats.map(r => ({ strat: { id: r.id, name: r.source, cp: r.cp ?? 1, label: r.label }, attackers: [build(new Set([...on, r.id]))] })) };
+  const { sc: picked, strat } = pickAssumed(sc, 2000);
+  assert.ok(strat, 'a stratagem is assumed');
+  assert.ok(!('alts' in picked), 'the scenario run has no alternatives left');
+  console.log(`  Intercessors at ${tgt.name}: assumed ${strat.name} (${strat.label})`);
+  // a useless "stratagem" (the attack as it is): none assumed
+  const none = pickAssumed({ ...sc, alts: [{ strat: { id: 'x', name: 'Nothing', cp: 1 }, attackers: [build(on)] }] }, 2000);
+  assert.equal(none.strat, null);
+  // no alternatives: the scenario as given
+  const plain = { phase: 'shooting', attackers: [build(on)], defender, seed: 1 };
+  assert.equal(pickAssumed(plain).sc, plain);
+});
+
+test('wiring: the grid, threats, Board odds and stratagem hints follow the setting (app.js)', () => {
+  const app = readFileSync(new URL('../public/calc/app.js', import.meta.url), 'utf8');
+  const worker = readFileSync(new URL('../public/calc/worker.mjs', import.meta.url), 'utf8');
+  assert.match(app, /assume: \{ me: 'abilities', opp: 'max' \}/, 'defaults: yours abilities, theirs + best stratagem');
+  assert.match(app, /const sig = `\$\{listsSignature\(\)\}\|\$\{state\.side\}\|\$\{state\.phase\}\|\$\{assumeSig\(\)\}`/, 'grid re-run on a change');
+  assert.match(app, /defs, assumeSig\(\)\]\)/, 'Board odds re-run on a change');
+  assert.match(app, /withAssumeCap\('abilities', \(\) => scenarioVs\(A, ac, tinfo, j\.phase\)\)/, 'stratagem odds: no auto pick in the base');
+  assert.match(app, /if \(overwatch\) delete overwatch\.alts;/, 'no other stratagem with Fire Overwatch');
+  assert.match(worker, /pickAssumed\(item\.scenario/);
+  assert.match(worker, /pickAssumed\(scenario, 2000\)/);
+});

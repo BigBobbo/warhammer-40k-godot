@@ -1726,8 +1726,11 @@ function attackerRulesBuild(cu, army) {
 export function attackerRuleOn(r, override, ctx) {
   if (override === true) return true;
   if (override === false) return false;
+  // (a stratagem is never on of its own accord: the "Assume" setting's best stratagem is picked by the worker)
   if (r.kind === 'stratagem') return false;
-  return conditionsMet(r.conds, { ...ctx, leading: r.memberRole === 'leader' });
+  // wargear the list does not take, or a rule for the bearer alone: off whatever is assumed
+  const assume = r.notCarried || r.bearerOnly ? null : ctx.assume;
+  return conditionsMet(r.conds, { ...ctx, assume, leading: r.memberRole === 'leader' });
 }
 
 /**

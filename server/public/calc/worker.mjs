@@ -7,8 +7,10 @@ import { simulate, simulateChain } from './engine.mjs';
 import { resolveScenario } from './choose.mjs';
 import { forecast } from './forecast.mjs';
 import { coachPlan, plainPlan } from './coach.mjs';
+import { pickAssumed } from './assume.mjs';
 
 const QUICK = 3000;
+
 
 self.onmessage = (ev) => {
   const { id, scenario, trials, batch, chain } = ev.data;
@@ -29,7 +31,12 @@ self.onmessage = (ev) => {
   }
   if (chain) {
     // the enemy's part (overwatch, fighting back) is a default matchup: its weapon choice is made here
-    try { self.postMessage({ id, chain: true, result: simulateChain({ ...chain, overwatch: chain.overwatch ? resolveScenario(chain.overwatch) : null, back: chain.back ? resolveScenario(chain.back) : null, trials: trials ?? 20000 }) }); }
+    try {
+      const pick = (sc) => (sc ? pickAssumed(sc, 2000) : { sc: null, strat: null });
+      const ow = pick(chain.overwatch), back = pick(chain.back), shoot = pick(chain.shoot), fight = pick(chain.fight);
+      const result = simulateChain({ ...chain, shoot: shoot.sc, fight: fight.sc, overwatch: ow.sc ? resolveScenario(ow.sc) : null, back: back.sc ? resolveScenario(back.sc) : null, trials: trials ?? 20000 });
+      self.postMessage({ id, chain: true, result: { ...result, strats: { shoot: shoot.strat, fight: fight.strat, back: back.strat } } });
+    }
     catch (err) { self.postMessage({ id, chain: true, error: String(err?.stack ?? err) }); }
     return;
   }
@@ -37,14 +44,15 @@ self.onmessage = (ev) => {
     for (const item of batch) {
       try {
         // a default matchup leaves its weapon choice to this thread (choose.mjs)
-        const r = simulate({ ...resolveScenario(item.scenario), trials: trials ?? 2000 });
+        const { sc, strat } = pickAssumed(item.scenario, trials ?? 2000);
+        const r = simulate({ ...resolveScenario(sc), trials: trials ?? 2000 });
         // spread of the wounds dealt (the forecast combines several attackers on one target)
         let varW = 0;
         for (let i = 0; i < r.wounds.length; i++) varW += r.wounds[i] * (i - r.meanWounds) ** 2;
         self.postMessage({ id, key: item.key, result: {
           meanKills: r.meanKills, pWipe: r.pWipe, meanWounds: r.meanWounds, sdWounds: Math.sqrt(varW),
           totalModels: r.totalModels, totalWounds: r.totalWounds,
-          meanPoints: r.meanPoints, totalPoints: r.totalPoints, groupKills: r.groupKills,
+          meanPoints: r.meanPoints, totalPoints: r.totalPoints, groupKills: r.groupKills, strat,
         } });
       } catch (err) {
         self.postMessage({ id, key: item.key, error: String(err?.message ?? err) });
@@ -55,12 +63,13 @@ self.onmessage = (ev) => {
   }
   try {
     const full = trials ?? 20000;
+    const { sc, strat } = pickAssumed(scenario, 2000);
     if (full > QUICK * 2) {
-      const quick = simulate({ ...scenario, trials: QUICK });
-      self.postMessage({ id, final: false, result: quick });
+      const quick = simulate({ ...sc, trials: QUICK });
+      self.postMessage({ id, final: false, result: { ...quick, strat } });
     }
-    const result = simulate({ ...scenario, trials: full });
-    self.postMessage({ id, final: true, result });
+    const result = simulate({ ...sc, trials: full });
+    self.postMessage({ id, final: true, result: { ...result, strat } });
   } catch (err) {
     self.postMessage({ id, final: true, error: String(err?.stack ?? err) });
   }
