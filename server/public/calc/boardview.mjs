@@ -10,7 +10,8 @@ import {
   LAYOUTS, BOARD, DEPLOYMENTS, OBJECTIVE_RANGE, ENGAGEMENT_RANGE,
   footprint, formation, coherentFormation, coherency, COHERENCY, rotateFormation, unitGap, edgeRadius, layoutsFor, missionsFor, dispositionName, DISPOSITIONS, inPoly, layoutLetter,
 } from './board.mjs';
-import { boardUnit, sergeantsOf, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel } from './adapter.mjs';
+import { boardUnit, sergeantsOf, earlyArrival, transportOf, passengerCheck, abilitiesOf, armyIntel, unitIntel, unitBadges } from './adapter.mjs';
+import { UNOTE_MAX, notesScope, standingNote, setStandingNote } from './unitnotes.mjs';
 import { advisePayload, payloadSize, promptText, tidyAnswer, parsePlan, resolveActions } from './advise.mjs';
 import { SECONDARIES, PRIMARIES, coachActionNote, COACH_NO_ACTIONS } from './missions-11e.mjs';
 import { BATTLE_SHOCK_FLAG, HEROIC_NOTE, stratUses, shockedAtTurnStart } from './playtools.mjs';
@@ -87,13 +88,13 @@ export function initBoard(c) {
   ctx.registerHost?.('board-tree-host', () => (document.activeElement?.closest?.('#board-tree') ? document.getElementById('board-tree-host')?.innerHTML ?? '' : treeHtml()));
   try {
     const saved = JSON.parse(localStorage.getItem(LS_KEY) ?? 'null');
-    if (saved) Object.assign(boardState(), { settings: saved.settings ?? {}, plans: saved.plans ?? {}, lib: Array.isArray(saved.lib) ? saved.lib : [] });
+    if (saved) Object.assign(boardState(), { settings: saved.settings ?? {}, plans: saved.plans ?? {}, lib: Array.isArray(saved.lib) ? saved.lib : [], uNotes: saved.uNotes && typeof saved.uNotes === 'object' ? saved.uNotes : {} });
   } catch { /* fresh */ }
 }
 
 function boardState() {
   const s = ctx.state;
-  s.board ??= { settings: {}, plans: {}, lib: [], sel: null, sel2: null, mode: 'move', rings: {}, view: null, ruler: null };
+  s.board ??= { settings: {}, plans: {}, lib: [], uNotes: {}, sel: null, sel2: null, mode: 'move', rings: {}, view: null, ruler: null };
   return s.board;
 }
 
@@ -118,10 +119,12 @@ function foldHtml(key, label, body, { id = '' } = {}) {
   return `<details class="more board-fold" data-details="board-fold" data-key="${key}"${id ? ` id="${id}"` : ''} ${isOpen ? 'open' : ''}><summary>${label}</summary>${body}</details>`;
 }
 
+/** What the Board keeps in localStorage: settings, plans, saved deployments and the standing unit notes. */
+const boardPayload = (b) => JSON.stringify({ settings: b.settings, plans: b.plans, lib: b.lib ?? [], uNotes: b.uNotes ?? {} });
 function persistBoard() {
   const b = boardState();
   recordHistory();
-  try { localStorage.setItem(LS_KEY, JSON.stringify({ settings: b.settings, plans: b.plans, lib: b.lib ?? [] })); } catch { /* best effort */ }
+  try { localStorage.setItem(LS_KEY, boardPayload(b)); } catch { /* best effort */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -433,6 +436,8 @@ const tagIcons = (n) => (n?.tags ?? []).map(t => NOTE_TAGS.find(x => x[0] === t)
 const tagNames = (n) => (n?.tags ?? []).map(t => NOTE_TAGS.find(x => x[0] === t)?.[2]).filter(Boolean);
 /** A position's note, or null when it has nothing in it. */
 function noteOf(pos) { const n = pos?.note; return n && (n.why || n.next || n.tags?.length) ? n : null; }
+/** A unit's standing note (📌, 1.204.0): kept for its list, so every plan, layout and game with that list shows it. */
+function stNote(tk) { const [X, key] = String(tk ?? '').split(':'); return standingNote(boardState().uNotes, ctx.state.armies[X], key); }
 /** Change a position's note (strings trimmed and cut; an empty note is taken off). */
 function setNote(pos, patch) {
   const n = { ...(pos.note ?? {}), ...patch };
@@ -514,9 +519,9 @@ function notesPanel(s1) {
   const esc = ctx.esc, p = plan();
   if (!p) return '';
   if (p.live) {
-    const l = liveNotes(s1.tk);
-    if (!l.length) return '';
-    return `<div class="note-box" id="board-unit-notes" data-live="1"><div class="tiny muted">📝 Your plan for it (“${esc(liveSource()?.v.name ?? '')}”)</div>
+    const l = liveNotes(s1.tk), sn = stNote(s1.tk);
+    if (!l.length && !sn) return '';
+    return `<div class="note-box" id="board-unit-notes" data-live="1">${sn ? `<div class="small" id="board-unote-read">📌 <b>${esc(sn)}</b></div>` : ''}${l.length ? `<div class="tiny muted"${sn ? ' style="margin-top:4px"' : ''}>📝 Your plan for it (“${esc(liveSource()?.v.name ?? '')}”)</div>` : ''}
       ${l.map(x => `<div class="small" style="margin-top:2px"><b>${esc(x.step)}:</b> ${noteLine(x.note, esc)}</div>`).join('')}</div>`;
   }
   if (p.drill) return '';
@@ -524,8 +529,14 @@ function notesPanel(s1) {
   const on = new Set(n.tags ?? []);
   // folded by default, like "Show around it" (1.197.0): the summary says if the unit has a note on this step
   const has = !!(n.why || n.next || on.size);
-  const label = `📝 Notes&nbsp;<span class="tiny muted">·&nbsp;${esc(stepName)}</span>${has ? `&nbsp;<span class="tiny" id="board-notes-has" title="${esc([...tagNames(n), n.why, n.next].filter(Boolean).join(' · '))}">${tagIcons(n) || '✎'}</span>` : ''}`;
-  return foldHtml('notes', label, `<div class="note-box" id="board-unit-notes" data-tk="${esc(s1.tk)}">
+  // the standing note (📌): for this unit in every plan with this list, not only this one
+  const army = ctx.state.armies[s1.side], scope = notesScope(army), sn = stNote(s1.tk);
+  const listName = army?.name ? `list “${esc(army.name)}”` : `this ${esc(army?.faction ?? '')} list`;
+  const label = `📝 Notes&nbsp;<span class="tiny muted">·&nbsp;${esc(stepName)}</span>${sn ? `&nbsp;<span class="tiny" id="board-unote-has" title="${esc(sn)}">📌</span>` : ''}${has ? `&nbsp;<span class="tiny" id="board-notes-has" title="${esc([...tagNames(n), n.why, n.next].filter(Boolean).join(' · '))}">${tagIcons(n) || '✎'}</span>` : ''}`;
+  const standing = scope ? `<div class="tiny muted" style="margin-top:2px">📌 Every plan with ${listName}</div>
+    <input class="sel" style="margin-top:4px;width:100%" data-input="board-unote" data-tk="${esc(s1.tk)}" id="board-unote" maxlength="${UNOTE_MAX}" value="${esc(sn)}" placeholder="Always, e.g. Deep strike Turn 2; never a screen" aria-label="A note for this unit in every plan with this list">
+    <div class="tiny muted" style="margin-top:8px">📝 This plan · ${esc(stepName)}</div>` : '';
+  return foldHtml('notes', label, `<div class="note-box" id="board-unit-notes" data-tk="${esc(s1.tk)}">${standing}
     ${prev ? `<div class="tiny" id="board-note-prev" style="margin-top:2px">Planned on ${esc(prev.step)}: <b>${esc(prev.next)}</b></div>` : ''}
     <div class="chips" style="margin-top:4px">${NOTE_TAGS.map(([id, ic, nm]) => `<button class="chip ${on.has(id) ? 'on' : ''}" data-action="board-note-tag" data-tag="${id}" aria-pressed="${on.has(id)}">${ic} ${nm}</button>`).join('')}</div>
     <input class="sel" style="margin-top:6px;width:100%" data-input="board-note" data-tk="${esc(s1.tk)}" data-si="${curIndex()}" data-field="why" id="board-note-why" maxlength="${NOTE_MAX}" value="${esc(n.why ?? '')}" placeholder="${curIndex() ? 'Why it goes here this turn' : 'Why here? e.g. out of sight of their Lascannons'}" aria-label="Why this unit is here">
@@ -541,13 +552,13 @@ function notesCardHtml() {
   const stepName = curSteps()[curIndex()]?.name ?? '';
   const units = [];
   for (const X of ['A', 'B']) for (const u of st.armies[X].units) {
-    const tk = `${X}:${u.key}`, n = noteFor(tk);
-    if (n) units.push({ tk, X, name: u.name, n });
+    const tk = `${X}:${u.key}`, n = noteFor(tk), sn = stNote(tk);
+    if (n || sn) units.push({ tk, X, name: u.name, n, sn });
   }
   const me = mySide();
   units.sort((a, c) => (a.X === me ? 0 : 1) - (c.X === me ? 0 : 1));
   const rows = units.map(r => `<div class="note-row" data-note="${esc(r.tk)}" style="margin-top:6px"><button class="linkish small" data-action="board-pick" data-tk="${esc(r.tk)}" style="color:var(--side-${r.X.toLowerCase()}-ink)"><b>${esc(r.name)}</b></button>
-      <div class="small">${noteLine(r.n, esc)}</div></div>`).join('');
+      ${r.sn ? `<div class="small" data-unote="${esc(r.tk)}">📌 ${esc(r.sn)}</div>` : ''}${r.n ? `<div class="small">${noteLine(r.n, esc)}</div>` : ''}</div>`).join('');
   const open = b.notesOpen ?? true;
   const head = `<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="small grow">📝 <b>${live ? 'Your plan' : 'Notes'}</b> <span class="tiny muted">· ${live ? `from “${esc(src?.v.name ?? '')}”` : esc(stepName)} · ${units.length} unit${units.length === 1 ? '' : 's'}</span></span>
       ${ctx.chip('board-note-map', !!b.noteMap, '🏷 On map', 'id="board-note-map" title="Show each unit\'s tags and why on the map"')}
@@ -555,7 +566,7 @@ function notesCardHtml() {
   if (!open) return `<div class="card" id="board-notes" data-n="${units.length}" data-open="0">${head}</div>`;
   const planNote = live ? (np?.note ? `<div class="small" id="board-plan-note-read" style="margin-top:6px">🧭 <b>${esc(np.note)}</b></div>` : '')
     : `<textarea class="sel" rows="2" style="margin-top:6px;width:100%;resize:vertical;font:inherit" data-input="board-plan-note" data-vid="${esc(np?.id ?? '')}" id="board-plan-note" maxlength="${PLAN_NOTE_MAX}" placeholder="🧭 The plan in a line, e.g. castle left, Allarus deep strike T2" aria-label="The plan in a line">${esc(np?.note ?? '')}</textarea>`;
-  const empty = units.length ? '' : `<div class="tiny muted" style="margin-top:6px">${live ? 'The plan behind the live table has no unit notes for this round.' : 'Tap a unit, then say why it is here and what it does next (or tap a tag). Notes are kept with the plan and with a saved deployment.'}</div>`;
+  const empty = units.length ? '' : `<div class="tiny muted" style="margin-top:6px">${live ? 'The plan behind the live table has no unit notes for this round.' : 'Tap a unit, then say why it is here and what it does next (or tap a tag). Notes are kept with the plan and with a saved deployment; a 📌 note is kept for the unit in every plan with its list.'}</div>`;
   const msg = b.notesMsg ? `<div class="tiny" id="board-notes-msg" style="margin-top:6px">${esc(b.notesMsg)}</div>` : '';
   return `<div class="card" id="board-notes" data-n="${units.length}" data-open="1">${head}${planNote}${rows}${empty}
     ${units.length || np?.note ? `<div class="row" style="margin-top:8px"><button class="chip" data-action="board-notes-copy" id="board-notes-copy" title="Copy the plan and the notes as text (a briefing to keep or send)">📋 Copy as text</button></div>` : ''}${msg}</div>`;
@@ -566,10 +577,10 @@ function notesText() {
   const lines = [`${np?.name ?? 'Plan'} · ${l ? `Layout ${layoutLetter(l.variant)} · ${DEPLOYMENTS[l.deployment]?.name ?? ''}` : ''} · ${curSteps()[curIndex()]?.name ?? ''}`];
   if (np?.note) lines.push(`Plan: ${np.note}`);
   for (const X of ['A', 'B']) for (const u of st.armies[X]?.units ?? []) {
-    const n = noteFor(`${X}:${u.key}`);
-    if (!n) continue;
-    const tags = tagNames(n);
-    lines.push(`• ${u.name}${tags.length ? ` [${tags.join(', ')}]` : ''}${n.why ? `: ${n.why}` : ''}${n.next ? ` → next: ${n.next}` : ''}`);
+    const n = noteFor(`${X}:${u.key}`), sn = stNote(`${X}:${u.key}`);
+    if (!n && !sn) continue;
+    const tags = n ? tagNames(n) : [];
+    lines.push(`• ${u.name}${sn ? ` 📌 ${sn}` : ''}${tags.length ? ` [${tags.join(', ')}]` : ''}${n?.why ? `: ${n.why}` : ''}${n?.next ? ` → next: ${n.next}` : ''}`);
   }
   return lines.join('\n');
 }
@@ -599,6 +610,13 @@ const notesLayerSvg = (toks, fontK, rot) => toks.map(t => noteSvg(t, fontK, rot)
  * now (a tap on another unit can land before the field's change). -> true when something changed.
  */
 function applyNote(el) {
+  if (el.dataset.input === 'board-unote') {
+    const [X, key] = String(el.dataset.tk ?? '').split(':'), b = boardState(), army = ctx.state.armies[X];
+    b.uNotes ??= {};
+    if (!setStandingNote(b.uNotes, army, key, el.value)) return false;
+    console.log(`[board] notes: standing note (every plan with "${notesScope(army)}") for ${el.dataset.tk}: "${standingNote(b.uNotes, army, key)}"`);
+    return true;
+  }
   if (livePlan()) return false;
   if (el.dataset.input === 'board-plan-note') {
     const root = planRoot(), np = root?.variants.find(v => v.id === el.dataset.vid) ?? null;
@@ -619,8 +637,8 @@ function applyNote(el) {
 }
 /** Each key typed in a note field: kept at once (saved quietly: the undo step is made when the field is left). */
 export function boardNoteInput(el) {
-  if (el.dataset.input !== 'board-note' && el.dataset.input !== 'board-plan-note') return false;
-  if (applyNote(el)) { const b = boardState(); try { localStorage.setItem(LS_KEY, JSON.stringify({ settings: b.settings, plans: b.plans, lib: b.lib ?? [] })); } catch { /* best effort */ } }
+  if (el.dataset.input !== 'board-note' && el.dataset.input !== 'board-plan-note' && el.dataset.input !== 'board-unote') return false;
+  if (applyNote(el)) { const b = boardState(); try { localStorage.setItem(LS_KEY, boardPayload(b)); } catch { /* best effort */ } }
   return true;
 }
 /** After a note is typed: the map's notes and the notes card (not the panel being typed in, nor the rest of the map:
@@ -3546,7 +3564,7 @@ export function boardSvg({ forExport = false } = {}) {
         const h = halfBase(m.fp), fs = Math.max(0.35, Math.min(1.6, Math.min(h.hx, h.hy) * 1.25));
         return `<text x="${f2(m.dx)}" y="${f2(m.dy)}" font-size="${f2(fs)}">${ctx.esc(baseLetter(m.label))}</text>`;
       }).join('')}</g>`
-      + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${howOf(t.tk) ? `${HOW[howOf(t.tk)].icon} ` : ''}${chargeOf(t.tk) ? '⚔ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
+      + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${howOf(t.tk) ? `${HOW[howOf(t.tk)].icon} ` : ''}${chargeOf(t.tk) ? '⚔ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${enhTag(t.u.cu)}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
   if (!forExport || b.noteMap) parts.push(`<g id="note-layer">${notesLayerSvg(toks, fontK, rot)}</g>`);
   if (trailsOn()) parts.push(trailsSvg(fontK));
@@ -3861,6 +3879,12 @@ function label(x, y, text, id = '') {
   return `<g ${id ? `id="${id}"` : ''}><rect class="lbl" x="${f2(x - 1.3)}" y="${f2(y - 0.75)}" width="2.6" height="1.3" rx="0.3" fill="#ffffff" stroke="${C.ruler}" stroke-width="0.05"/><text x="${f2(x)}" y="${f2(y + 0.3)}" font-size="0.85" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" fill="${C.ruler}">${text}</text></g>`;
 }
 
+/** On the map and the phone's Place strip, after the name: 👑 for the Warlord's unit, 🎖 and the enhancement's
+ *  first word (two Telemons: "🎖Augury", "🎖Memento"). */
+function enhTag(cu) {
+  const { enh, warlord } = unitBadges(cu);
+  return `${warlord.length ? ' 👑' : ''}${enh.length ? ` 🎖${ctx.esc(enh.map(x => x.name.split(/\s+/)[0]).join('/'))}` : ''}`;
+}
 function shortName(n) {
   // a cut name keeps its "(2)": two units of one datasheet must not read the same on the map and in the cards
   const m = / \(\d+\)$/.exec(n), tail = m ? m[0] : '', s = tail ? n.slice(0, -tail.length) : n;
@@ -4061,7 +4085,7 @@ export function boardView() {
   const toks = placed();
   const onBoard = new Set([...toks.map(t => t.tk), ...embarkedIn(stepTokens()).keys()]);
   const tray = (side) => st.armies[side].units.filter(u => !onBoard.has(`${side}:${u.key}`) && !unitInfo(side, u.key)?.dead)
-    .map(u => `<button class="chip" data-action="board-place" data-side="${side}" data-key="${esc(u.key)}" style="border-color:${C[side]}">＋ ${esc(u.name)}</button>`).join('');
+    .map(u => `<button class="chip" data-action="board-place" data-side="${side}" data-key="${esc(u.key)}" style="border-color:${C[side]}">＋ ${esc(u.name)}${enhTag(u)}</button>`).join('');
   const dead = ['A', 'B'].reduce((n, X) => n + st.armies[X].units.filter(u => !onBoard.has(`${X}:${u.key}`) && unitInfo(X, u.key)?.dead).length, 0);
   const left = st.armies.A.units.length + st.armies.B.units.length - onBoard.size - dead;
   // The map comes first (one column on a phone; the left pane on a tablet): the plan
@@ -4372,19 +4396,19 @@ function armyColInner(X) {
     const tk = `${X}:${u.key}`, t = byTk.get(tk);
     const dot = `<span class="tri-dot" aria-hidden="true"></span>`;
     const ui = unitInfo(X, u.key);
-    if (ui?.dead) return `<div class="tri-unit off dead" data-dead="${esc(tk)}">${dot}<span class="nm">${esc(u.name)}</span><button class="linkish tiny" data-action="loss-reset" data-side="${X}" data-unit="${esc(u.key)}" title="Destroyed (no models left): tap to bring it back at full strength">destroyed ↺</button></div>`;
+    if (ui?.dead) return `<div class="tri-unit off dead" data-dead="${esc(tk)}">${dot}<span class="nm">${esc(u.name)}${badgeLine(u)}</span><button class="linkish tiny" data-action="loss-reset" data-side="${X}" data-unit="${esc(u.key)}" title="Destroyed (no models left): tap to bring it back at full strength">destroyed ↺</button></div>`;
     const lost = ui && ui.left < ui.total ? `${ui.left}/${ui.total} · ` : '';
     if (t) {
       const isSel = tk === b.sel, isTgt = tk === b.sel2, isMore = b.selMoreFor === b.sel && !!b.selMore?.includes(tk);
-      const row = `<button class="tri-unit ${isSel || isMore ? 'sel' : ''} ${isTgt ? 'tgt' : ''}" data-action="board-pick" data-tk="${esc(tk)}" aria-pressed="${isSel || isTgt || isMore}">${dot}${noteFor(tk) ? '<span class="note-dot" title="Has a note">✎</span>' : ''}<span class="nm">${esc(u.name)}</span><span class="tiny muted">${lost}${isTgt ? 'target' : isMore ? 'also attacks' : 'on board'}</span></button>`;
+      const row = `<button class="tri-unit ${isSel || isMore ? 'sel' : ''} ${isTgt ? 'tgt' : ''}" data-action="board-pick" data-tk="${esc(tk)}" aria-pressed="${isSel || isTgt || isMore}">${dot}${noteFor(tk) || stNote(tk) ? '<span class="note-dot" title="Has a note">✎</span>' : ''}<span class="nm">${esc(u.name)}${badgeLine(u)}</span><span class="tiny muted">${lost}${isTgt ? 'target' : isMore ? 'also attacks' : 'on board'}</span></button>`;
       return isSel ? `<div class="tri-selbox">${row}<div id="board-panel">${triUnitPanel(t, toks)}</div></div>` : row;
     }
-    if (emb.has(tk)) return `<div class="tri-unit off">${dot}<span class="nm">${esc(u.name)}</span><span class="tiny muted">embarked</span></div>`;
+    if (emb.has(tk)) return `<div class="tri-unit off">${dot}<span class="nm">${esc(u.name)}${badgeLine(u)}</span><span class="tiny muted">embarked</span></div>`;
     // in a drop drill the drill card in the middle sets units up, one at a time
-    if (di) return `<div class="tri-unit off">${dot}<span class="nm">${esc(u.name)}</span><span class="tiny muted">${di.res.has(tk) ? 'reserves' : 'to set up'}</span></div>`;
+    if (di) return `<div class="tri-unit off">${dot}<span class="nm">${esc(u.name)}${badgeLine(u)}</span><span class="tiny muted">${di.res.has(tk) ? 'reserves' : 'to set up'}</span></div>`;
     // on the live table a unit that is not on it counts as in reserves; ⤓ marks it as not in this game (not counted)
     const lvp = livePlan(), isOut = !!lvp?.out?.[tk];
-    const place = `<button class="tri-unit off" data-action="board-place" data-side="${X}" data-key="${esc(u.key)}"${lvp ? ' style="flex:1;min-width:0"' : ''}>${dot}<span class="nm">${esc(u.name)}</span><span class="tiny tri-add">${onDeploy ? '＋ Place' : isOut ? 'not counted ＋' : 'reserves ＋'}</span></button>`;
+    const place = `<button class="tri-unit off" data-action="board-place" data-side="${X}" data-key="${esc(u.key)}"${lvp ? ' style="flex:1;min-width:0"' : ''}>${dot}<span class="nm">${esc(u.name)}${badgeLine(u)}</span><span class="tiny tri-add">${onDeploy ? '＋ Place' : isOut ? 'not counted ＋' : 'reserves ＋'}</span></button>`;
     return lvp ? `<div class="row" style="gap:4px;align-items:stretch" data-off="${esc(tk)}" data-out="${isOut ? 1 : 0}">${place}<button class="icon-btn" data-action="board-out" data-tk="${esc(tk)}" aria-pressed="${!isOut}" aria-label="${isOut ? `Count ${esc(u.name)} as in reserves` : `${esc(u.name)} is not in this game: do not count it`}" title="${isOut ? 'Not counted. Tap: in reserves' : 'In reserves (counted from battle round 2). Tap: not in this game'}">${isOut ? '⦸' : '⤓'}</button></div>` : place;
   }).join('');
   if (a.practice) {
@@ -4418,6 +4442,7 @@ function triUnitPanel(s1, toks) {
   const b = boardState();
   return `<div class="tiny muted">${statsLine(s1)}</div>
     ${howHtml(s1)}
+    ${datasheetHtml(s1)}
     ${notesPanel(s1)}
     ${foldHtml('rings', 'Show around it', `<div class="chips tri-rings">${ringsHtml(s1)}</div>${seeNote()}`, { id: 'board-rings-fold' })}
     ${coherencyHtml(s1)}
@@ -4648,6 +4673,37 @@ function howHtml(s1) {
     ${rolls}
     <div class="tiny" id="board-how-note" style="margin-top:4px">${moved}${what}${auto}</div>
     ${chargeRow}</div>`;
+}
+/** A unit's enhancements and Warlord, under its name in the unit lists (two Telemons read apart by them). */
+function badgeLine(cu) {
+  const { enh, warlord } = unitBadges(cu);
+  if (!enh.length && !warlord.length) return '';
+  const esc = ctx.esc;
+  return `<span class="nm-badge" data-badge="${esc(cu.key)}">${warlord.length ? '👑 Warlord' : ''}${warlord.length && enh.length ? ' · ' : ''}${enh.map(e => `🎖 ${esc(e.name)}`).join(' · ')}</span>`;
+}
+const dsMemo = new WeakMap();   // a unit's datasheet, worked out once per imported army
+/** The selected unit's datasheet on the Board (1.204.0): enhancements and their rules, the profile, weapons,
+ *  abilities; the same as Intel (adapter.mjs unitIntel), so a plan does not need a trip to the Intel tab. */
+function datasheetHtml(s1) {
+  const esc = ctx.esc, cu = s1.u.cu, army = ctx.state.armies[s1.side];
+  if (!cu || !army) return '';
+  let it = dsMemo.get(cu);
+  if (!it) {
+    try { it = unitIntel(cu, army); } catch (e) { console.warn(`[board] datasheet of ${s1.tk}: ${e?.message ?? e}`); return ''; }
+    dsMemo.set(cu, it);
+    const b0 = unitBadges(cu);
+    console.log(`[board] datasheet: ${cu.name} (${it.stats.length} profiles, ${it.weapons.length} weapons, ${b0.enh.map(e => e.name).join(', ') || 'no enhancement'}${b0.warlord.length ? ', Warlord' : ''})`);
+  }
+  const { enh, warlord } = unitBadges(cu);
+  const many = cu.members.length > 1;
+  const head = [warlord.length ? `<div class="small" data-ds-warlord="1">👑 <b>Warlord</b>${many ? ` <span class="muted">(${esc(warlord.join(', '))})</span>` : ''}</div>` : '',
+    ...enh.map(e => `<div class="small" data-ds-enh="${esc(e.name)}" style="margin-top:2px">🎖 <b>${esc(e.name)}</b>${many ? ` <span class="muted">on ${esc(e.who)}</span>` : ''}${e.text ? `<div class="tiny muted ruletext">${esc(e.text)}</div>` : ''}</div>`)].join('');
+  const line = (p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.M)}"</td><td>${esc(p.T)}</td><td>${esc(p.Sv)}+${p.InSv ? `/${esc(p.InSv)}++` : ''}</td><td>${esc(p.W)}</td><td>${esc(p.Ld)}+</td><td>${esc(p.OC)}</td></tr>`;
+  const tbl = `<table class="dist" style="margin-top:6px" id="board-ds-stats"><thead><tr><th>Model</th><th>M</th><th>T</th><th>Sv</th><th>W</th><th>Ld</th><th>OC</th></tr></thead><tbody>${it.stats.map(line).join('')}</tbody></table>`;
+  const weap = it.weapons.map(w => `<div class="tiny" data-ds-weapon style="margin-top:3px"><b>${w.count}× ${esc(w.label)}</b> <span class="muted">${esc(w.range)} · ${esc(w.stats)}</span>${w.tags?.length ? ` <span class="muted">[${esc(w.tags.join(', '))}]</span>` : ''}</div>`).join('');
+  const abil = it.abilities.length ? `<details class="more" style="margin-top:6px"><summary class="tiny">Abilities (${it.abilities.length})</summary>${it.abilities.map(a => `<div class="tiny" style="margin-top:3px"><b>${esc(a.name)}</b>${many ? ` <span class="muted">${esc(a.member)}</span>` : ''}<div class="muted">${esc(a.text)}</div></div>`).join('')}</details>` : '';
+  const sum = [`${it.models} model${it.models === 1 ? '' : 's'}`, it.points ? `${it.points} pts` : '', it.fnp ? `FNP ${it.fnp}+` : ''].filter(Boolean).join(' · ');
+  return foldHtml('datasheet', `📋 Datasheet <span class="tiny muted">· ${esc(sum)}</span>`, `<div id="board-datasheet" data-tk="${esc(s1.tk)}">${head}${tbl}${weap ? `<div style="margin-top:6px">${weap}</div>` : ''}${abil}</div>`, { id: 'board-ds-fold' });
 }
 const statsLine = (s1) => `${s1.u.left < s1.u.total ? `<b>${s1.u.left}</b> of ${s1.u.total} models left` : `${s1.u.cu.models} models`} · M${s1.u.move}"${s1.u.ranges.length ? ` · ranges ${s1.u.ranges.map(r => `${r}"`).join(', ')}` : ''}${s1.models.some(m => m.fp.approx) ? ' · footprint approximate' : ''}`;
 /** Facing, nudge arrows, formation and the gap between bases. */
@@ -4928,10 +4984,11 @@ function selectionPanel() {
   const s2 = toks.find(t => t.tk === b.sel2);
   return `<div class="card">
     <div class="row"><div class="grow"><div class="title" style="color:var(--side-${s1.side.toLowerCase()}-ink)">${esc(s1.u.cu.name)}</div>
-      <div class="muted tiny">${statsLine(s1)}</div></div>
+      <div class="muted tiny">${statsLine(s1)}</div>${badgeLine(s1.u.cu).replace('class="nm-badge"', 'class="nm-badge tiny"')}</div>
       <button class="icon-btn" data-action="board-remove" aria-label="Remove from board">✕</button></div>
     <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${modelsBtn(s1)}${stepTokens()[s1.tk]?.mo ? '<button class="chip" data-action="board-models-reset">↺ Formation</button>' : ''}</div>
     ${howHtml(s1)}
+    ${datasheetHtml(s1)}
     ${notesPanel(s1)}
     ${foldHtml('pos', 'Position · facing · formation', `${posHtml(s1)}${spacingHtml(s1)}`, { id: 'board-pos-fold' })}
     ${shockHtml(s1)}
@@ -6344,6 +6401,12 @@ export function boardAction(action, el) {
 
 export function boardChange(el) {
   const b = boardState();
+  if (el.dataset.input === 'board-unote') {
+    applyNote(el);    // a standing note is not part of the plan: no undo step, kept at once
+    try { localStorage.setItem(LS_KEY, boardPayload(b)); } catch { /* best effort */ }
+    refreshNotes();
+    return false;
+  }
   if (el.dataset.input === 'board-note' || el.dataset.input === 'board-plan-note') {
     if (livePlan()) return false;
     applyNote(el);    // (usually already in: each key is kept as it is typed)

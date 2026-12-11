@@ -648,6 +648,7 @@ fieldset.plain:disabled { opacity: .55; }
 .tri-unit { display: flex; width: 100%; gap: 6px; align-items: center; text-align: left; min-height: 40px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: inherit; font: inherit; font-size: 13.5px; cursor: pointer; }
 div.tri-unit { cursor: default; }
 .tri-unit .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nm-badge { display: block; font-size: 11.5px; font-weight: 600; color: var(--warn-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tri-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--side-ink); }
 .tri-unit.off .tri-dot { opacity: .35; }
 .tri-unit .tri-add { color: var(--side-ink); font-weight: 600; white-space: nowrap; }

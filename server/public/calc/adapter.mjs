@@ -1855,6 +1855,27 @@ export function unitIntel(cu, army) {
   };
 }
 
+/** An enhancement's name as the cards print it: "Augury Uplink (one per army)" -> "Augury Uplink". */
+export const enhancementName = (n) => String(n ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+/**
+ * What tells one unit from another of the same datasheet on the table (1.204.0): the enhancements in it
+ * ([{ who, name, text }]: the model that has it, its name, its rules text) and who in it is the Warlord.
+ */
+export function unitBadges(cu) {
+  const enh = [], warlord = [];
+  for (const m of cu?.members ?? []) {
+    const e = m.ru?.enhancement;
+    if (e) {
+      const id = e.id ?? e.ref?.id ?? null;
+      const rec = id ? (dc.RAW_DATA.enhancements ?? []).find(x => x.id === id) : null;
+      const name = enhancementName(rec?.name ?? e.name ?? e.raw_name ?? e.ref?.raw_name);
+      if (name) enh.push({ who: m.dcUnit?.name ?? '', name, text: rec ? String(enhancementText(rec).text ?? '') : '' });
+    }
+    if (m.ru?.is_warlord) warlord.push(m.dcUnit?.name ?? '');
+  }
+  return { enh, warlord };
+}
+
 /** Army-level intel: detachment rules and every stratagem, grouped by phase. */
 export function armyIntel(army) {
   const strats = armyStratagems(army).map(st => ({

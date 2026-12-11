@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.204.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc Plan: 📌 unit notes for every plan with the list, and each unit's datasheet and enhancement on the Board",
+      "changes": [
+        "📌 A standing note on a unit (Notes, top line) is kept for the list: every plan, layout and game with that list shows it, whoever the opponent is",
+        "Units in the Plan lists show their enhancement and the Warlord under their name (🎖 Augury Uplink, 👑 Warlord); on the map the name ends with the enhancement (🎖Augury)",
+        "The selected unit's panel has a 📋 Datasheet: the enhancement and its rules, the profile (M T Sv W Ld OC), weapons and abilities",
+        "Copy as text and the Notes card include the 📌 notes; on the live table they are shown as a reminder"
+      ]
+    },
+    {
       "version": "1.203.1",
       "date": "2026-12-11",
       "summary": "Combat Calc: the default attacker list is list \"A\" at the December points",
