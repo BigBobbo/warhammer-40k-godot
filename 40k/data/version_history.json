@@ -2,13 +2,24 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.211.1",
+      "version": "1.212.1",
       "date": "2026-12-11",
       "summary": "Combat Calc: fix — a Telemon in its standard kit had the wrong weapons (now Dual Caestus Fists and 2 Twin Neutronium Cascade Projectors)",
       "changes": [
         "A Telemon listed with Dual Caestus Fists and 2 Twin Neutronium Cascade Projectors was read as its first weapon swap (Adrathic Desolator, one Caestus Fist, one projector); it now has the Dual Caestus Fists (A7, twin-linked) and both projectors",
         "The same fix for the other Custodes models that carry two of a weapon: Contemptor-Achillus (2 Lastrum Storm Bolters, or 2 of its swap), Ares Gunship and Orion Assault Dropship",
         "Shows in every view: 📜 Rules, Intel, Plan's 📋 Datasheet and the attack maths"
+      ]
+    },
+    {
+      "version": "1.212.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: wounds left on a one-model attacker — Moritoi re-rolls and Damaged follow by themselves",
+      "changes": [
+        "Attack tab: a one-model unit (a Dreadnought, a lone character) has a Wounds left stepper under its weapons",
+        "Below starting strength (any wound lost) and below half-strength (under half its wounds) are worked out from it, and the rules that depend on them switch on by themselves",
+        "Might of the Moritoi now reads as two rules: re-roll hit 1s for a Custodes Dreadnought below starting strength, and hit and wound 1s below half-strength",
+        "Damaged (−1 to hit) switches on by itself at its wounds threshold"
       ]
     },
     {
