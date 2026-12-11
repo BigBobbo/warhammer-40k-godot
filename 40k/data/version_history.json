@@ -2,6 +2,18 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.212.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: Their army, a crib sheet for your opponent's list (Intel)",
+      "changes": [
+        "🔍 Intel has a new Their army tab, next to Datasheets and By phase: what to watch for in your opponent's list on one screen",
+        "⚠ Their biggest threats: each of their units on the unit of yours it hurts most, with how far it reaches (move, shooting range, charge)",
+        "⭐ Their best units: their defences, what each takes off you, and how many of your units can take half of it off in one attack",
+        "🎭 Gotchas: Deep Strike, Infiltrators, Scouts, Torrent and other tricks to plan around, the stratagems they can use in your turn, their rules that work in your turn, and their once-per-battle rules",
+        "All their rules, phase by phase → opens By phase on their army"
+      ]
+    },
+    {
       "version": "1.211.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: 🗺 Coverage — see which layouts and missions your plan set has a plan for",

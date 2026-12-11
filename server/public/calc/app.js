@@ -31,7 +31,7 @@ import { roundLabel } from './eventview.mjs';
 import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, trackerSheetHtml, heroHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
-import { initBrief, briefHtml } from './briefview.mjs';
+import { initBrief, briefHtml, oppSheetHtml } from './briefview.mjs';
 
 const LS_KEY = 'w40k_calc_v1';
 const TRIALS = 20000;
@@ -56,7 +56,7 @@ const state = {
   sheetArg: null,            // {side, host} for 'attach', {side, char} for 'join'
   charge: { gap: 9, mod: 0, reroll: false }, // charge odds tool
   intelSide: null,           // army shown on the Intel tab (default: the defender; "By phase": your own army)
-  intelMode: 'units',        // 'units' (datasheets) | 'phase' (what the army does, phase by phase)
+  intelMode: 'units',        // 'units' (datasheets) | 'phase' (what the army does, phase by phase) | 'opp' (Their army: the opponent's crib sheet)
   intelPhase: 'all',         // the phase shown in "By phase": 'all' or a phase id of phasesheet.mjs
   grid: null,                // matchup grid: {sig, side, phase, metric, cells, rows, cols, running, done, total}
   gridMetric: 'damage',      // 'damage' (% of wounds) | 'kills' | 'wipe'
@@ -338,7 +338,7 @@ function restore() {
       view: s.view ?? 'armies', texts: s.texts ?? { A: '', B: '' }, side: s.side ?? 'A',
       phase: s.phase ?? 'shooting', setups: s.setups ?? {}, attach: s.attach ?? { A: null, B: null },
       charge: s.charge ?? { gap: 9, mod: 0, reroll: false }, intelSide: s.intelSide ?? null, rulesSide: s.rulesSide ?? null,
-      intelMode: s.intelMode === 'phase' ? 'phase' : 'units', intelPhase: s.intelPhase ?? 'all', gameName: s.gameName ?? null, lastStep: s.lastStep ?? null, playPane: s.playPane === 'table' ? 'table' : 'score',
+      intelMode: ['phase', 'opp'].includes(s.intelMode) ? s.intelMode : 'units', intelPhase: s.intelPhase ?? 'all', gameName: s.gameName ?? null, lastStep: s.lastStep ?? null, playPane: s.playPane === 'table' ? 'table' : 'score',
       boardCounts: s.boardCounts ?? {},
     });
     for (const st of Object.values(state.setups)) for (const a of st.attackers ?? []) uidSeq = Math.max(uidSeq, (a.uid ?? 0) + 1);
@@ -971,6 +971,12 @@ function intelView() {
   const stratHtml = [...byPhase.entries()].map(([ph, list]) => `<div class="lab" style="margin-top:8px">${esc(ph)}</div>${list.map(st =>
     `<div class="ability"><b>${esc(st.name)}</b> <span class="muted tiny">${st.cp}CP · ${esc(st.turn)}${st.role === 'defend' ? ' · defensive' : st.role === 'attack' ? ' · offensive' : ''}</span>
       <div class="muted">${st.missing ? 'No 11e text in the dataset.' : `<b>When:</b> ${esc(st.when)}<br><b>Effect:</b> ${esc(st.effect)}`}</div></div>`).join('')}`).join('');
+  const both = !!(state.armies.A && state.armies.B);
+  // Their army: the opponent's crib sheet (needs both lists)
+  if (state.intelMode === 'opp' && both) {
+    return `<section class="section" id="intel-mode">${seg('intel-mode', 'opp', [['units', 'Datasheets'], ['phase', 'By phase'], ['opp', 'Their army']])}</section>
+      <section class="section"><div id="opp-host">${oppSheetHtml()}</div></section>`;
+  }
   const phaseMode = state.intelMode === 'phase';
   const rs = state.roundStart;
   const started = rs ? `<div class="okbox" id="round-started" style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px"><div class="grow small">
@@ -978,7 +984,7 @@ function intelView() {
       ${rs.mine ? `You play <b>${esc(rs.mine)}</b>, they play <b>${esc(rs.theirs ?? '?')}</b>. ` : ''}The Board is set to this layout and the Play tracker starts a new game.
       <div class="row" style="gap:6px;margin-top:6px"><button class="btn" data-action="view" data-value="board">Plan →</button><button class="btn" data-action="view" data-value="play">Play →</button></div></div>
       <button class="icon-btn" data-action="round-started-ok" aria-label="Dismiss">✕</button></div>` : '';
-  return `${started}<section class="section" id="intel-mode">${seg('intel-mode', state.intelMode, [['units', 'Datasheets'], ['phase', 'By phase']])}</section>
+  return `${started}<section class="section" id="intel-mode">${seg('intel-mode', phaseMode ? 'phase' : 'units', [['units', 'Datasheets'], ['phase', 'By phase'], ...(both ? [['opp', 'Their army']] : [])])}</section>
     ${tableMode() ? '<p class="hint" id="intel-table-note">Table mode: datasheets, abilities and stratagems only.</p>' : state.armies.A && state.armies.B && !phaseMode ? `<section class="section"><div id="brief-host">${briefHtml()}</div><button class="btn ghost block" style="margin-top:6px" data-action="open-print" id="open-print">🖨 Game-day sheet (print / PDF)</button></section>` : ''}
     <section class="section">
       ${state.armies.A && state.armies.B ? seg('intel-side', side, [['A', `A · ${state.armies.A.faction}`], ['B', `B · ${state.armies.B.faction}`]]) : ''}
@@ -3169,7 +3175,13 @@ app.addEventListener('click', (ev) => {
       state.intelQuery = '';
       return changed({ calc: false });
     case 'intel-mode':
-      state.intelMode = el.dataset.value === 'phase' ? 'phase' : 'units';
+      state.intelMode = ['phase', 'opp'].includes(el.dataset.value) ? el.dataset.value : 'units';
+      return changed({ calc: false });
+    case 'intel-opp-phase':
+      // from Their army: their rules phase by phase (By phase, on the opponent's side)
+      state.intelMode = 'phase';
+      state.intelSide = other(state.mission?.me ?? 'A');
+      window.scrollTo(0, 0);
       return changed({ calc: false });
     case 'intel-phase': {
       state.intelPhase = el.dataset.value;
@@ -3680,7 +3692,7 @@ for (const [k, st] of Object.entries(state.setups ?? {})) {
   }
 }
 initEvent({ state, esc, seg, loadList: loadListInto, persistLibrary, sideSig, newGame: missionNewGame, gameInProgress: missionInProgress, gameScore: missionScore });
-initBrief({ state, esc, wide });
+initBrief({ state, esc, wide, sheetOf, tableMode });
 // a share link (#s=...): view it read-only, over this device's own state (nothing is saved while viewing)
 const shareCode = location.hash.startsWith(SHARE_PREFIX) ? location.hash.slice(SHARE_PREFIX.length) : null;
 if (shareCode) state.viewing = { loading: true };

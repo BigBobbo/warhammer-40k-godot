@@ -5822,6 +5822,39 @@ Aggressor Squad (95 points)
     await fctx.close();
   }
 
+  // --- Intel › Their army (1.212.0): the opponent's crib sheet - biggest threats, best units, gotchas
+  if (sec(10)) {
+    const octx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, hasTouch: true });
+    const op = await octx.newPage();
+    op.on('pageerror', e => consoleErrors.push(`their-army: ${e}`));
+    op.on('console', m => { if (m.type() === 'error') consoleErrors.push(`their-army: ${m.text()}`); });
+    await op.goto(`${BASE}/calc/`); await op.waitForSelector('textarea[data-side="A"]');
+    await op.fill('textarea[data-side="A"]', SW_LIST); await op.tap('button[data-action="parse"][data-side="A"]');
+    await op.fill('textarea[data-side="B"]', ORK_LIST); await op.tap('button[data-action="parse"][data-side="B"]');
+    await op.tap('#tool-intel'); await op.waitForSelector('#intel-mode');
+    check('(1.212.0) Intel has a Their army tab beside Datasheets and By phase', (await op.locator('#intel-mode button').allInnerTexts()).map(t => t.trim()).join('|') === 'Datasheets|By phase|Their army');
+    await op.tap('#intel-mode button[data-value="opp"]');
+    await op.waitForSelector('#opp-threats', { timeout: 120000 });
+    const o = await op.evaluate(() => ({
+      title: document.querySelector('#opp-sheet .title').textContent,
+      threats: [...document.querySelectorAll('#opp-threats .opp-row')].map(e => e.textContent.replace(/\s+/g, ' ').trim()),
+      best: [...document.querySelectorAll('#opp-best .opp-row')].map(e => ({ t: e.textContent.replace(/\s+/g, ' ').trim(), n: Number(e.dataset.answers) })),
+      tricks: [...document.querySelectorAll('[data-gotcha^="trick-"]')].map(e => e.dataset.gotcha),
+      core: document.querySelector('[data-gotcha="core"]')?.textContent ?? '',
+      rules: [...document.querySelectorAll('[data-gotcha="rule"] summary b')].map(e => e.textContent),
+    }));
+    check('Their army: the opponent (Orks, against my Space Wolves), their biggest threats with what each does to which of my units and how far it reaches',
+      /^Orks: what to watch for/.test(o.title) && o.threats.length >= 3 && o.threats.every(t => /Removes \d+% of your .+ (in a fight|shooting)/.test(t) && /M\d+"/.test(t)) && /^1\. Warboss \+ Boyz/.test(o.threats[0]), JSON.stringify(o.threats));
+    check('… their best units: defences (T, saves, W), what each takes off me, and how many of my units take half of it off in one attack',
+      o.best.length === 5 && o.best.every(b => /T\d+ · Sv\d\+/.test(b.t) && /of your 8 units take|None of your units/.test(b.t) && Number.isFinite(b.n)) && !o.best.some(b => /FNP 6\+ · Feel No Pain 6\+/.test(b.t)), JSON.stringify(o.best));
+    check('… gotchas: the Torrent overwatch trick, the core stratagems in one line, and their rules that work in my turn (Mobile Fortress, Arrogant Invulnerability)',
+      o.tricks.includes('trick-torrent') && /Core, every army: .*Fire overwatch 1CP/.test(o.core) && o.rules.includes('Mobile Fortress') && o.rules.includes('Arrogant Invulnerability'), JSON.stringify(o));
+    await op.screenshot({ path: join(SHOTS, 'calc_201_their_army.png'), fullPage: true });
+    await op.tap('#opp-to-phase'); await op.waitForSelector('#phase-sheet');
+    check('"All their rules, phase by phase" opens By phase on the opponent\'s army', /^Orks, phase by phase/.test(await op.textContent('#phase-sheet .title')) && (await op.getAttribute('#intel-mode button[data-value="phase"]', 'aria-pressed')) !== 'false');
+    await octx.close();
+  }
+
   // --- ⇢ Move to plan (1.202.0): on the live table, my units go where the plan has them at the end of the round
   if (sec(12)) {
     const mctx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, hasTouch: true });
