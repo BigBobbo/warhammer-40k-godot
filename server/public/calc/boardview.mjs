@@ -5886,7 +5886,7 @@ export function boardAction(action, el) {
       return 'render';
     }
     case 'board-lib-open':
-      // 🗺 Coverage (1.212.0): a tap on a layout (or one of its plans) goes there and puts that plan on the board
+      // 🗺 Coverage (1.213.0): a tap on a layout (or one of its plans) goes there and puts that plan on the board
       return libOpen(el.dataset.layout, el.dataset.disp, el.dataset.id || null) ? 'render' : null;
     case 'board-note-tag': {
       const pos = b.sel && stepTokens()[b.sel], tag = el.dataset.tag;

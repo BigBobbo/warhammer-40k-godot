@@ -268,7 +268,7 @@ try {
   await page.setInputFiles('#board-lib-set-import input[type="file"]', badPath);
   await page.waitForFunction(() => /not a plan set/.test(document.getElementById('board-lib-set-note')?.textContent ?? ''));
   check('a file that is not a plan set is refused, the library as it was', (await sets()).lib.length === before);
-  // 🗺 Coverage taps (1.212.0), in a game: only this pairing's layouts (A, B, C) open; a tap goes there with the plan
+  // 🗺 Coverage taps (1.213.0), in a game: only this pairing's layouts (A, B, C) open; a tap goes there with the plan
   if (!(await page.$eval('#board-lib-all', d => d.open))) await page.locator('#board-lib-all summary').tap();
   const openable = await page.$$eval('#board-lib-all button.cov-open', bs => bs.map(x => x.dataset.layout));
   const notOpen = await page.locator('#board-lib-all .cov-row:not(.open)').count();

@@ -1034,7 +1034,7 @@ details.pc-opp > summary { font-size: 13px; }
 .cov-row { display: flex; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px dashed var(--line); }
 .cov-row.gap { opacity: .8; }
 .cov-row.here { box-shadow: inset 3px 0 0 var(--accent); padding-left: 6px; }
-/* 🗺 Coverage rows open their layout (1.212.0) */
+/* 🗺 Coverage rows open their layout (1.213.0) */
 .cov-open { all: unset; box-sizing: border-box; display: flex; align-items: baseline; gap: 4px; width: 100%; min-height: 36px; cursor: pointer; font-size: 13px; border-radius: 6px; }
 .cov-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cov-open .cov-go { margin-left: auto; padding-left: 8px; font-size: 18px; color: var(--accent); }

@@ -114,7 +114,7 @@ try {
   await shot('calc_practice_2_other_layouts.png');
   await page.tap(`#board-lib-all button.cov-open[data-layout="${layoutB}"]`);
   const atB = await board();
-  check('🗺 Coverage (1.212.0): a tap on a planned layout goes there with its plan on the board (the plan it was saved from: no second copy)',
+  check('🗺 Coverage (1.213.0): a tap on a planned layout goes there with its plan on the board (the plan it was saved from: no second copy)',
     atB.layout === layoutB && (await page.evaluate(() => window.__calc.board().plan.lib)) === (await lib()).find(e => e.name === 'B – Castle')?.id && (await page.evaluate(() => Object.values(window.__calc.state.board.plans).flatMap(r => r.variants ?? []).filter(v => /^B – Castle/.test(v.name)).length)) === 0 && dep1.every(t => mine(atB.tokens).some(u => u.tk === t.tk && Math.abs(u.x - t.x) < 0.01 && Math.abs(u.y - t.y) < 0.01)) && (await page.locator('#board-lib .lib-row').count()) === 1
     && await page.evaluate(() => { const r = document.getElementById('board-host').getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }), JSON.stringify({ l: atB.layout, p: atB.plan, n: atB.tokens.length }));
   // 🗺 Coverage (1.211.0): "Plan it" on a layout with no plan yet opens that layout (and its mission) to plan it

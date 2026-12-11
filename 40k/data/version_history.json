@@ -2,7 +2,7 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.212.0",
+      "version": "1.213.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: 🗺 Coverage — tap a layout to go straight to it with its plan on the board",
       "changes": [
@@ -11,6 +11,17 @@
         "A layout with no plan yet opens empty, ready to plan it",
         "With no opponent every layout opens; in a game, Layouts A, B and C of your pairing do",
         "Opening a plan you made on that layout shows that plan, not a second copy"
+      ]
+    },
+    {
+      "version": "1.212.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: wounds left on a one-model attacker — Moritoi re-rolls and Damaged follow by themselves",
+      "changes": [
+        "Attack tab: a one-model unit (a Dreadnought, a lone character) has a Wounds left stepper under its weapons",
+        "Below starting strength (any wound lost) and below half-strength (under half its wounds) are worked out from it, and the rules that depend on them switch on by themselves",
+        "Might of the Moritoi now reads as two rules: re-roll hit 1s for a Custodes Dreadnought below starting strength, and hit and wound 1s below half-strength",
+        "Damaged (−1 to hit) switches on by itself at its wounds threshold"
       ]
     },
     {
