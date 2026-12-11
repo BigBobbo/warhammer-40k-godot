@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.221.0",
+      "date": "2026-12-11",
+      "summary": "Combat Calc: every opponent list from a 127-player event now loads in full — faction, Force Disposition, detachments, every unit and its points",
+      "changes": [
+        "Lists written by New Recruit under a GW app header (\"Char1: 1x Trajann Valoris (280 pts): …\") load instead of \"could not read this list\"",
+        "Hand-written layouts load too: \"Angron [350 pts]\", \"(10 models)\", \"Helbrute A / Helbrute B\", \"Commander Shadowsun [WARLORD] [100 pts]\", \"World Eaters · Berzerker Warband · Vessels of Wrath\"",
+        "ListForge lists: the \"Abaddon + Chosen (430 pts)\" group line no longer counts as an extra unit (the list read 3,425 pts), and \"Disposition:\" / both \"Detachment(s):\" are read",
+        "\"Adeptus Astartes (Blood Angels)\" is a Blood Angels list; renamed units like \"Shugoki (Caanok Var)\" are read as the datasheet in brackets",
+        "A Best Coast Pairings header on a list's first line (\"Name - Iron Hands - Purge the Foe - …\") reads as Iron Hands, not Space Marines with an \"Iron Hands\" detachment",
+        "World Eaters 10-model Chaos Terminators stay 10 models (they were cut to 5, and the list's points dropped by 500)"
+      ]
+    },
+    {
       "version": "1.220.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: new 🏆 Score tab, a one-page tracker of both players' VP, CP and secondary cards.",
