@@ -992,6 +992,10 @@ details.pc-opp > summary { font-size: 13px; }
 .crib-card, .crib-strat, .crib-unit { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 6px 8px; background: var(--card, #fff); break-inside: avoid; }
 .crib-card.fav { border-color: #c9a227; box-shadow: inset 3px 0 0 #c9a227; }
 .crib-h { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; margin-bottom: 2px; }
+.crib-waha { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+.crib-waha a { color: var(--accent, #d6a84a); text-decoration: none; padding: 6px 0; white-space: nowrap; }
+.crib-waha a:hover, .crib-waha a:focus-visible { text-decoration: underline; }
+@media print { .crib-waha { display: none; } }
 .crib-when { font-size: 11px; color: var(--muted, #666); font-style: italic; flex-basis: 100%; }
 .crib-k { display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--muted, #777); margin-right: 2px; }
 .crib-t { color: var(--muted, #555); }
