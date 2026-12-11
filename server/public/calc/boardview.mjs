@@ -29,7 +29,7 @@ import { newRecord, addTurn, finish, review, calibration, uploadBody, KEEP_GAMES
 import { CALC_VERSION } from './version.mjs';
 import { objectiveSides } from './board.mjs';
 import { autoDeploy } from './arena.mjs';
-import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps, cleanScore } from './deploylib.mjs';
+import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps, cleanScore, DEFAULT_SET, setsFor, newSet, renameSet, copySet, deleteSet, exportSet, importSet } from './deploylib.mjs';
 import { plannedPrimary } from './forecast.mjs';
 import { carryTokens } from './layoutcopy.mjs';
 import { primaryCardHtml } from './primarycard.mjs';
@@ -87,7 +87,7 @@ export function initBoard(c) {
   ctx.registerHost?.('board-tree-host', () => (document.activeElement?.closest?.('#board-tree') ? document.getElementById('board-tree-host')?.innerHTML ?? '' : treeHtml()));
   try {
     const saved = JSON.parse(localStorage.getItem(LS_KEY) ?? 'null');
-    if (saved) Object.assign(boardState(), { settings: saved.settings ?? {}, plans: saved.plans ?? {}, lib: Array.isArray(saved.lib) ? saved.lib : [] });
+    if (saved) Object.assign(boardState(), { settings: saved.settings ?? {}, plans: saved.plans ?? {}, lib: Array.isArray(saved.lib) ? saved.lib : [], libSets: Array.isArray(saved.libSets) ? saved.libSets : [], libActive: saved.libActive && typeof saved.libActive === 'object' ? saved.libActive : {} });
   } catch { /* fresh */ }
 }
 
@@ -121,8 +121,10 @@ function foldHtml(key, label, body, { id = '' } = {}) {
 function persistBoard() {
   const b = boardState();
   recordHistory();
-  try { localStorage.setItem(LS_KEY, JSON.stringify({ settings: b.settings, plans: b.plans, lib: b.lib ?? [] })); } catch { /* best effort */ }
+  try { localStorage.setItem(LS_KEY, boardJson(b)); } catch { /* best effort */ }
 }
+/** What the Board keeps on the device: settings, plans, the saved-plans library and its plan sets. */
+function boardJson(b) { return JSON.stringify({ settings: b.settings, plans: b.plans, lib: b.lib ?? [], libSets: b.libSets ?? [], libActive: b.libActive ?? {} }); }
 
 // ---------------------------------------------------------------------------
 // Undo / redo. Every change to a plan is saved through persistBoard(); there the plan is compared with the
@@ -362,7 +364,7 @@ function layoutLabel(l, myDisp = null) {
 }
 /** Saved deployments on the other layouts (this army): find them, and in a practice open that layout. */
 function libAllHtml(l, army) {
-  const b = boardState(), esc = ctx.esc, groups = libLayouts(b.lib, army.faction).filter(g => g.layout !== l.id);
+  const b = boardState(), esc = ctx.esc, groups = libLayouts(b.lib, army.faction, activeSet(army.faction)).filter(g => g.layout !== l.id);
   if (!groups.length) return '';
   const can = !!practiceOpp() && !setupLocked();
   const rows = groups.map((g) => {
@@ -378,6 +380,46 @@ function libAllHtml(l, army) {
   return `<details class="more" id="board-lib-all" data-n="${n}" style="margin-top:8px"><summary class="small">🗂 Saved on other layouts: ${n} deployment${n === 1 ? '' : 's'} on ${groups.length} layout${groups.length === 1 ? '' : 's'}</summary>
     ${can ? '' : `<div class="tiny muted" style="margin-top:4px">${practiceOpp() ? 'The set-up is locked while a game is on the tracker.' : 'They load in a game on that layout. With no opponent (Armies › 🎯 Practise) you can open any of them.'}</div>`}${rows}</details>`;
 }
+// ---- plan sets (1.207.0): one game plan for an army across every layout (deploylib.mjs). One set per army is active:
+// saving puts the plan in it, a game on any layout lists its plans; a set goes to a file and comes back whole.
+function activeSet(faction) {
+  const b = boardState(), id = b.libActive?.[faction];
+  return id && setsFor(b.libSets, b.lib, faction).some(x => x.id === id) ? id : DEFAULT_SET;
+}
+function setName(faction, id) { return setsFor(boardState().libSets, [], faction).find(x => x.id === id)?.name ?? 'My plans'; }
+function setActive(faction, id) { const b = boardState(); b.libActive = { ...(b.libActive ?? {}), [faction]: id }; }
+/** The set bar on top of the library card: which set, and new / copy / rename / delete / export / import. */
+function setBarHtml(faction) {
+  const b = boardState(), esc = ctx.esc, sets = setsFor(b.libSets, b.lib, faction), cur = activeSet(faction);
+  const x = sets.find(s => s.id === cur), own = cur !== DEFAULT_SET;
+  const opt = (s) => `<option value="${esc(s.id)}" ${s.id === cur ? 'selected' : ''}>${esc(s.name)} · ${s.n} plan${s.n === 1 ? '' : 's'}${s.n ? ` on ${s.layouts} layout${s.layouts === 1 ? '' : 's'}` : ''}</option>`;
+  return `<div class="lib-sets" id="board-lib-sets" data-set="${esc(cur)}" data-sets="${sets.length}">
+    <div class="row" style="gap:6px;align-items:center"><span class="lab tiny muted" style="white-space:nowrap">🗃 Plan set</span>
+      <select class="sel grow" data-input="board-lib-set" id="board-lib-set" aria-label="Plan set: the plans that load in a game, on every layout">${sets.map(opt).join('')}</select></div>
+    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px">
+      <button class="chip" data-action="board-lib-set-new" id="board-lib-set-new" title="A new, empty plan set for this army: save a plan for each layout into it">＋ New set</button>
+      <button class="chip" data-action="board-lib-set-copy" id="board-lib-set-copy" ${x?.n ? '' : 'disabled'} title="A copy of this set and all its plans, to make a variant">⧉ Copy</button>
+      ${own ? `<button class="chip" data-action="board-lib-set-rename" id="board-lib-set-rename" title="Rename this plan set">✎ Rename</button>` : ''}
+      ${own || x?.n ? `<button class="chip" data-action="board-lib-set-delete" id="board-lib-set-delete" title="${own ? 'Delete this plan set and its plans' : 'Delete every plan in My plans'}">✕ ${own ? 'Delete' : 'Empty'}</button>` : ''}
+      <button class="chip" data-action="board-lib-set-export" id="board-lib-set-export" ${x?.n ? '' : 'disabled'} title="Save this set, every layout, to a file: open it on another device or give it to a friend">⤓ Export set</button>
+      <label class="chip" style="cursor:pointer" id="board-lib-set-import" title="Add a plan set from a file exported here">⤒ Import set<input type="file" accept="application/json,.json" data-input="board-lib-set-file" hidden></label></div>
+    ${b.setNote ? `<div class="tiny" id="board-lib-set-note" style="margin-top:6px">${esc(b.setNote)}</div>` : ''}</div>`;
+}
+/** Read a plan set file and add it as a new set (made active). */
+async function importSetFile(file, faction) {
+  const b = boardState();
+  let data = null;
+  try { data = JSON.parse(await file.text()); } catch { /* not JSON */ }
+  const r = importSet(b.lib, b.libSets, data);
+  if (r.error) { b.setNote = r.error; console.log(`[board] plan sets: import of "${file.name}" refused: ${r.error}`); ctx.rerender?.(); return; }
+  b.lib = r.lib; b.libSets = r.sets;
+  setActive(r.set.faction || faction, r.set.id);
+  const other = r.set.faction && r.set.faction !== faction;
+  b.setNote = `Imported “${r.set.name}”: ${r.n} plan${r.n === 1 ? '' : 's'}${r.skipped ? ` (${r.skipped} could not be read)` : ''}.${other ? ` It is a ${r.set.faction} set: it shows with that army.` : ''}`;
+  console.log(`[board] plan sets: imported "${r.set.name}" (${r.set.faction || 'any army'}) from "${file.name}": ${r.n} plans, ${r.skipped} skipped; ${b.lib.length} saved in all`);
+  persistBoard();
+  ctx.rerender?.();
+}
 /** The library card on the Deploy step: save the path on screen, load a saved one. On the live table: save it. */
 function libHtml() {
   const b = boardState(), p = plan(), l = currentLayout(), esc = ctx.esc;
@@ -385,7 +427,7 @@ function libHtml() {
   if (!l || !p || p.drill || !army || army.practice) return '';
   if (p.live) return libLiveHtml(l, me);
   if (curIndex() !== 0) return '';
-  const list = entriesFor(b.lib, l.id, army.faction);
+  const set = activeSet(army.faction), list = entriesFor(b.lib, l.id, army.faction, set);
   const steps = curSteps(), turns = steps.length - 1;
   const mine = Object.keys(steps[0]?.tokens ?? {}).filter(tk => tk.startsWith(`${me}:`)).length;
   const zone = zoneOf(me), letter = layoutLetter(l.variant), depName = DEPLOYMENTS[l.deployment]?.name ?? '';
@@ -405,20 +447,21 @@ function libHtml() {
   const note = b.libNote && b.libNote.layout === l.id ? `<div class="tiny" id="board-lib-note" style="margin-top:6px">${esc(b.libNote.text)}</div>` : '';
   const pBox = practice ? `<div class="warnbox" id="board-practice" style="margin:0 0 8px">🎯 <b>Practice: no opponent.</b> Pick the opponent's Force Disposition and the layout below, place your units, then save the deployment: it loads in any real game on this layout (and one saved in a game loads here).</div>` : '';
   return `<div class="card" id="board-lib" data-n="${list.length}" data-practice="${practice ? 1 : 0}" style="margin-top:8px">${pBox}
-    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="small grow">📚 <b>My saved plans</b> · Layout ${esc(letter)} · ${esc(depName)}</span>
+    ${setBarHtml(army.faction)}
+    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px"><span class="small grow">📚 <b>${esc(setName(army.faction, set))}</b> · Layout ${esc(letter)} · ${esc(depName)}</span>
       <button class="chip" data-action="board-lib-save" id="board-lib-save" ${mine ? '' : 'disabled'} title="Keep where your units are now, by name, for any game on this layout">💾 Save deployment</button>
       ${turns ? `<button class="chip" data-action="board-lib-save" data-turns="1" id="board-lib-save-turns" ${mine ? '' : 'disabled'} title="Keep the deployment and the ${turns} turn${turns === 1 ? '' : 's'} planned after it">💾 Save with ${turns} turn${turns === 1 ? '' : 's'}</button>` : ''}</div>
-    ${list.length ? rows : `<div class="tiny muted" style="margin-top:4px">${mine ? 'Nothing saved for this layout yet: save this deployment to load it in any game on it.' : 'Place your units, then save the deployment by name (e.g. Aggressive) to load it in any game on this layout.'} Saved from one zone, it loads turned round in the other.</div>`}
+    ${list.length ? rows : `<div class="tiny muted" style="margin-top:4px">${mine ? `Nothing in this set for this layout yet: save this deployment to load it in any game on it.` : 'Place your units, then save the deployment by name (e.g. Aggressive) to load it in any game on this layout.'} Saved from one zone, it loads turned round in the other.</div>`}
     ${note}${libAllHtml(l, army)}</div>`;
 }
 /** On the live table (a game under way): keep where my units are on the step on screen as a saved deployment. */
 function libLiveHtml(l, me) {
   const b = boardState(), esc = ctx.esc, army = ctx.state.armies[me];
   const st = curSteps()[curIndex()], mine = Object.keys(st?.tokens ?? {}).filter(tk => tk.startsWith(`${me}:`)).length;
-  const n = entriesFor(b.lib, l.id, army.faction).length, onDeploy = curIndex() === 0;
+  const n = entriesFor(b.lib, l.id, army.faction, activeSet(army.faction)).length, onDeploy = curIndex() === 0;
   const note = b.libNote && b.libNote.layout === l.id ? `<div class="tiny" id="board-lib-note" style="margin-top:6px">${esc(b.libNote.text)}</div>` : '';
   return `<div class="card" id="board-lib" data-live="1" data-n="${n}" style="margin-top:8px">
-    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="small grow">📚 <b>My saved plans</b> · Layout ${esc(layoutLetter(l.variant))}${n ? ` · ${n} saved` : ''}</span>
+    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="small grow">📚 <b>${esc(setName(army.faction, activeSet(army.faction)))}</b> · Layout ${esc(layoutLetter(l.variant))}${n ? ` · ${n} saved` : ''}</span>
       <button class="chip" data-action="board-lib-save" data-live="1" id="board-lib-save-live" ${mine ? '' : 'disabled'} title="Keep where your units are on ${esc(st?.name ?? 'this step')} as a deployment for this layout: load it in any game on it, or practise it with no opponent">💾 Save ${onDeploy ? 'this deployment' : `${esc(st?.name ?? 'this step')} as a deployment`}</button></div>
     <div class="tiny muted" style="margin-top:4px">${onDeploy ? 'The deployment as it went on the table.' : 'Your units where they are on this step. For the deployment itself, go to the Deploy step first.'}</div>${note}</div>`;
 }
@@ -620,7 +663,7 @@ function applyNote(el) {
 /** Each key typed in a note field: kept at once (saved quietly: the undo step is made when the field is left). */
 export function boardNoteInput(el) {
   if (el.dataset.input !== 'board-note' && el.dataset.input !== 'board-plan-note') return false;
-  if (applyNote(el)) { const b = boardState(); try { localStorage.setItem(LS_KEY, JSON.stringify({ settings: b.settings, plans: b.plans, lib: b.lib ?? [] })); } catch { /* best effort */ } }
+  if (applyNote(el)) { const b = boardState(); try { localStorage.setItem(LS_KEY, boardJson(b)); } catch { /* best effort */ } }
   return true;
 }
 /** After a note is typed: the map's notes and the notes card (not the panel being typed in, nor the rest of the map:
@@ -642,15 +685,17 @@ function libSave(withTurns, live = false) {
   const steps = live ? [{ ...curSteps()[curIndex()], name: 'Deploy' }] : curSteps();
   const name = String(globalThis.prompt?.('Name this saved plan', `${letter} – ${base}`) ?? '').trim();
   if (!name) return false;
-  const same = entriesFor(b.lib, l.id, army.faction).find(e => e.name === name.slice(0, 40));
+  const set = activeSet(army.faction);
+  const same = entriesFor(b.lib, l.id, army.faction, set).find(e => e.name === name.slice(0, 40));
   if (same && !(globalThis.confirm?.(`Replace the saved plan "${same.name}"?`) ?? true)) return false;
   const pn = live ? liveSource()?.v.note : notePlan()?.note;
   const e = captureEntry({ id: same?.id, name, note: pn, score: live ? null : notePlan()?.score, layout: l.id, faction: army.faction, disp: dispOf(me), zone: zoneOf(me), me, units: myUnits(), steps, withTurns: withTurns && !live, saved: new Date().toISOString() });
+  if (set !== DEFAULT_SET) e.set = set;   // (a plan in "My plans" has no set: as before plan sets)
   const inf = entryInfo(e);
   if (!inf.units) return false;
   b.lib = putEntry(b.lib, e);
   b.libNote = { layout: l.id, text: `Saved “${e.name}”: ${inf.units} unit${inf.units === 1 ? '' : 's'}${inf.turns ? ` and ${inf.turns} planned turn${inf.turns === 1 ? '' : 's'}` : ''}${same ? ' (replaced the old one)' : ''}.` };
-  console.log(`[board] library: saved "${e.name}" for ${l.id} (zone ${e.zone}, ${inf.units} units, ${inf.turns} turns${same ? ', replaced' : ''}${live ? `, from the live table at ${curSteps()[curIndex()]?.name}` : ''}${practiceOpp() ? ', practice' : ''}); ${b.lib.length} saved in all`);
+  console.log(`[board] library: saved "${e.name}" in set ${setName(army.faction, set)} for ${l.id} (zone ${e.zone}, ${inf.units} units, ${inf.turns} turns${same ? ', replaced' : ''}${live ? `, from the live table at ${curSteps()[curIndex()]?.name}` : ''}${practiceOpp() ? ', practice' : ''}); ${b.lib.length} saved in all`);
   persistBoard();
   return true;
 }
@@ -3314,7 +3359,7 @@ export const baseLetter = (name) => (/[A-Za-z0-9]/.exec(String(name ?? '')) ?? [
 const halfBase = (fp) => ({ hx: fp.r ?? fp.rx ?? fp.hw ?? 0.5, hy: fp.r ?? fp.ry ?? fp.hh ?? 0.5 });
 
 /**
- * The grab area of a unit's token (1.207.0): a pad round EACH model (its base + GRAB_PAD) and a GRAB_BAND-wide band
+ * The grab area of a unit's token (1.208.0): a pad round EACH model (its base + GRAB_PAD) and a GRAB_BAND-wide band
  * between models in coherency (bases up to GRAB_LINK" apart), not one box round the
  * whole formation - a unit strung out on a diagonal no longer covers the units and terrain under its box. One group
  * at one opacity, so where pads overlap they do not show darker.
@@ -5747,6 +5792,56 @@ export function boardAction(action, el) {
     case 'board-lib-load':
       libLoad(el.dataset.id, el.dataset.turns === '1');
       return 'render';
+    case 'board-lib-set-new': case 'board-lib-set-copy': case 'board-lib-set-rename': case 'board-lib-set-delete': case 'board-lib-set-export': {
+      const army = ctx.state.armies[mySide()];
+      if (!army) return null;
+      const f = army.faction, cur = activeSet(f), nm = setName(f, cur);
+      b.setNote = null; b.libNote = null;
+      if (action === 'board-lib-set-new') {
+        const name = String(globalThis.prompt?.('Name the new plan set (e.g. the list or the event it is for)', `${f} – game plan`) ?? '').trim();
+        if (!name) return null;
+        const r = newSet(b.libSets, { name, faction: f });
+        b.libSets = r.sets; setActive(f, r.set.id);
+        b.setNote = `New set “${r.set.name}”: save a plan on each layout into it.`;
+        console.log(`[board] plan sets: new "${r.set.name}" (${f})`);
+      } else if (action === 'board-lib-set-copy') {
+        const name = String(globalThis.prompt?.('Name the copy', `${nm} (copy)`) ?? '').trim();
+        if (!name) return null;
+        const r = copySet(b.lib, b.libSets, cur, { name, faction: f });
+        if (r.error) { b.setNote = r.error; return 'render'; }
+        b.lib = r.lib; b.libSets = r.sets; setActive(f, r.set.id);
+        b.setNote = `Copied “${nm}” as “${r.set.name}”: ${r.n} plan${r.n === 1 ? '' : 's'}.`;
+        console.log(`[board] plan sets: copied "${nm}" as "${r.set.name}" (${r.n} plans)`);
+      } else if (action === 'board-lib-set-rename') {
+        if (cur === DEFAULT_SET) return null;
+        const name = String(globalThis.prompt?.('Rename this plan set', nm) ?? '').trim();
+        if (!name || name === nm) return null;
+        b.libSets = renameSet(b.libSets, cur, name, f);
+        console.log(`[board] plan sets: "${nm}" renamed "${setName(f, cur)}"`);
+      } else if (action === 'board-lib-set-delete') {
+        const all = (b.lib ?? []).filter(e => (e.set ?? DEFAULT_SET) === cur && (!e.faction || e.faction === f)).length;
+        if (!(globalThis.confirm?.(cur === DEFAULT_SET ? `Delete all ${all} plan${all === 1 ? '' : 's'} in “${nm}”? Plans already on the board stay.` : `Delete the plan set “${nm}” and its ${all} plan${all === 1 ? '' : 's'}? Plans already on the board stay. Export it first to keep a copy.`) ?? true)) return null;
+        const r = deleteSet(b.lib, b.libSets, cur, f);
+        b.lib = r.lib; b.libSets = r.sets;
+        if (cur !== DEFAULT_SET) setActive(f, DEFAULT_SET);
+        b.setNote = `Deleted “${nm}”${r.removed ? ` (${r.removed} plan${r.removed === 1 ? '' : 's'})` : ''}.`;
+        console.log(`[board] plan sets: deleted "${nm}" (${r.removed} plans); ${b.lib.length} saved in all`);
+      } else {
+        const data = exportSet(b.lib, b.libSets, cur, f);
+        const file = `plan-set-${nm.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'plans'}.json`;
+        globalThis.__lastPlanSet = data;   // (tests read what was exported)
+        try {
+          const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        } catch (err) { console.log(`[board] plan sets: export failed: ${err}`); }
+        b.setNote = `Exported “${nm}” (${data.entries.length} plan${data.entries.length === 1 ? '' : 's'}) as ${file}. ⤒ Import set on another device adds it there.`;
+        console.log(`[board] plan sets: exported "${nm}" as ${file}: ${data.entries.length} plans`);
+        return 'render';
+      }
+      persistBoard();
+      return 'render';
+    }
     case 'board-lib-rename': {
       const e = (b.lib ?? []).find(x => x.id === el.dataset.id);
       if (!e) return null;
@@ -6461,6 +6556,21 @@ export function boardChange(el) {
   if (el.dataset.input === 'board-cmp') { b.cmp = el.value || null; persistBoard(); refreshBoard(); return null; }
   if (el.dataset.input === 'board-lay-from') { b.layFrom = el.value || null; return null; }
   if (el.dataset.input === 'board-lay-ghost') { b.layGhost = el.value || null; console.log(`[board] layouts: ghost of ${b.layGhost ?? 'nothing'}`); return true; }
+  if (el.dataset.input === 'board-lib-set') {
+    const army = ctx.state.armies[mySide()];
+    if (!army) return false;
+    setActive(army.faction, el.value);
+    b.setNote = null; b.libNote = null;
+    console.log(`[board] plan sets: "${setName(army.faction, el.value)}" active for ${army.faction}`);
+    persistBoard();
+    return true;
+  }
+  if (el.dataset.input === 'board-lib-set-file') {
+    const file = el.files?.[0], army = ctx.state.armies[mySide()];
+    el.value = '';
+    if (file && army) importSetFile(file, army.faction);
+    return false;
+  }
   if (el.dataset.input === 'board-photo') {
     const file = el.files?.[0];
     const key = photoKey();

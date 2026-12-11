@@ -673,7 +673,7 @@ try {
   await page.tap('button[data-action="board-formation"][data-value="10"]');
   const line = await spread();
   check('formation of 10 per row = a single line', line.w > 3 * line.h, JSON.stringify(line));
-  // 1.207.0: turned 45° (a diagonal line), the unit can be picked up on its models only - the empty corners of the box
+  // 1.208.0: turned 45° (a diagonal line), the unit can be picked up on its models only - the empty corners of the box
   // round it belong to whatever is under them (no more one big box round the whole formation)
   await page.tap('button[data-action="board-rotate"][data-deg="45"]');
   await page.locator(`#board-svg [data-tok="${bGh.tk}"]`).evaluate(el => el.scrollIntoView({ block: 'center' }));
@@ -686,9 +686,9 @@ try {
     const cs = [[r.left + r.width * 0.1, r.top + r.height * 0.1], [r.right - r.width * 0.1, r.top + r.height * 0.1], [r.left + r.width * 0.1, r.bottom - r.height * 0.1], [r.right - r.width * 0.1, r.bottom - r.height * 0.1]];
     return { pads: pads.length, rect: g.querySelectorAll(':scope > rect').length, onModels, corners: cs.map(([x, y]) => owner(x, y)), w: r.width, h: r.height };
   }, bGh.tk);
-  check('1.207.0: a diagonal line is picked up on its models (a pad round each), not anywhere in the box round it',
+  check('1.208.0: a diagonal line is picked up on its models (a pad round each), not anywhere in the box round it',
     grab.pads === 10 && grab.rect === 0 && grab.onModels && grab.corners.filter(o => o !== bGh.tk).length >= 2 && grab.w > 40 && grab.h > 40, JSON.stringify(grab));
-  await page.screenshot({ path: join(SHOTS, 'calc_207_grab_pads.png') });
+  await page.screenshot({ path: join(SHOTS, 'calc_208_grab_pads.png') });
   await page.tap('button[data-action="board-rotate"][data-deg="-45"]');
   await page.tap('button[data-action="board-formation"][data-value="5"]');
   // zoom out past the board: whole board in view, centred, and the board fits the screen
