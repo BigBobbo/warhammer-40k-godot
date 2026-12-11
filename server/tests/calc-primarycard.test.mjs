@@ -44,3 +44,38 @@ test('every card: each line has VP and no raw ids; exclusive tiers read "or"', (
   const html = primaryCardHtml('Consecrate', s => s);
   assert.match(html, /<li>3 VP if 1–2 objectives are consecrated<\/li><li><span class="muted">or <\/span>6 VP if 3 or more objectives are consecrated<\/li>/);
 });
+
+test('(1.221.0) Score checklist: the lines of Inescapable Dominion that can score in each turn', async () => {
+  const P = await import(new URL('../public/calc/primarycard.mjs', import.meta.url).href);
+  const lines = (r, mine) => P.awardsNow('Inescapable Dominion', r, mine, 5).map(a => [a.when, a.text, a.vp]);
+  assert.deepEqual(lines(1, true), [['End of your turn', '4 VP if you control 3 or more objectives', 4]]);
+  assert.deepEqual(lines(2, true).map(l => l[1]), ['5 VP if you control 2 or more objectives', '4 VP if you control more objectives than your opponent', '4 VP if you control 3 or more objectives']);
+  assert.deepEqual(lines(2, false), [], 'nothing in the opponent\'s turn');
+  assert.ok(lines(5, true).some(l => l[0] === 'End of the battle'), 'end-of-battle lines in the last battle round');
+  const bd = P.awardsNow('Battlefield Dominance', 3, true, 5);
+  assert.ok(bd.some(a => a.per && a.vp === 3), 'a "3 VP per objective" line is counted');
+  assert.deepEqual(P.awardsNow('No such card', 1, true), []);
+});
+
+test('(1.221.0) Score checklist: ticking a primary line adds its VP, unticking takes it back, alternatives replace each other', async () => {
+  const T = await import(new URL('../public/calc/playtools.mjs', import.meta.url).href);
+  const g = T.ensureGame({ round: 2, A: { hand: [], used: [], primary: 0, secondary: 0, destroyed: [] }, B: { hand: [], used: [], primary: 0, secondary: 0, destroyed: [] } }, { fresh: true });
+  const k = (i) => T.primKey('A', 2, 'A', 'consecrate', i);
+  assert.equal(T.primaryToggle(g, 'A', k(1), 5), 5);
+  assert.equal(T.primaryToggle(g, 'A', k(2), 4), 4);
+  assert.equal(g.A.primary, 9);
+  assert.equal(T.primaryToggle(g, 'A', k(1), 5), -5, 'tapped again: off');
+  assert.equal(g.A.primary, 4);
+  // an exclusive pair (3 VP for 1-2, 6 VP for 3+): the 6 replaces the 3
+  T.primaryToggle(g, 'A', k(10), 3, [k(11)]);
+  assert.equal(T.primaryToggle(g, 'A', k(11), 6, [k(10)]), 3);
+  assert.equal(g.A.primary, 10);
+  assert.equal(g.primTicks[k(10)], undefined);
+  // "per objective": one more / one fewer; never below what it added, and the game's 45 holds
+  assert.equal(T.primaryPer(g, 'A', k(20), 3), 3);
+  assert.equal(T.primaryPer(g, 'A', k(20), 3), 3);
+  assert.equal(T.primaryPer(g, 'A', k(20), -3), -3);
+  assert.equal(T.primaryPer(g, 'A', k(21), -3), 0);
+  g.A.primary = 44;
+  assert.equal(T.primaryToggle(g, 'A', k(30), 5), 1, 'capped at 45');
+});
