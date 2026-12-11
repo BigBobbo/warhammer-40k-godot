@@ -5883,6 +5883,33 @@ Aggressor Squad (95 points)
     await bctx.close();
   }
 
+  // --- 🏆 Event lists (1.223.0): a tournament's lists built into the List library: search, then load one into B
+  if (sec(6)) {
+    const kctx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, hasTouch: true });
+    const kp = await kctx.newPage();
+    kp.on('pageerror', e => consoleErrors.push(`event-pack: ${e}`));
+    kp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`event-pack: ${m.text()}`); });
+    await kp.goto(`${BASE}/calc/`); await kp.waitForSelector('textarea[data-side="A"]');
+    await kp.fill('textarea[data-side="A"]', SW_LIST); await kp.tap('button[data-action="parse"][data-side="A"]');
+    await kp.tap('button[data-action="open-library"][data-side="B"]');
+    await kp.tap('#pack-btn-everwinter-2026'); await kp.waitForSelector('#pack-rows .pick');
+    const pk = JSON.parse(readFileSync(join(here, '..', 'public', 'calc', 'events', 'everwinter-2026.json'), 'utf8'));
+    const all = await kp.locator('#pack-rows .pick').count();
+    check('(1.223.0) the List library has the Everwinter 2026 lists built in: every list, each with player, faction and detachments',
+      all === pk.lists.length && /^\d+ lists$/.test((await kp.textContent('#pack-count')).trim()), `${all} rows, ${pk.lists.length} in the pack`);
+    const pick = pk.lists.find(l => l.faction === 'Iron Hands') ?? pk.lists[0];
+    await kp.fill('#pack-q', `${pick.player} ${pick.faction}`);
+    const rows = await kp.evaluate(() => [...document.querySelectorAll('#pack-rows .pick')].map(e => e.textContent.replace(/\s+/g, ' ').trim()));
+    check('… searching by player and faction narrows it to that list, and the search box keeps focus while typing',
+      rows.length >= 1 && rows.every(r => r.includes(pick.player)) && (await kp.evaluate(() => document.activeElement?.id)) === 'pack-q', JSON.stringify(rows));
+    await kp.screenshot({ path: join(SHOTS, 'calc_223_event_lists.png') });
+    await kp.locator('#pack-rows button[data-action="pack-load"][data-side="B"]').first().tap();
+    await kp.waitForFunction(() => !document.getElementById('pack-rows'));
+    const b = await kp.evaluate(() => window.__calc.state.armies.B && { faction: window.__calc.state.armies.B.faction, units: window.__calc.state.armies.B.units.length });
+    check('… → B loads that player\'s list into army B and closes the library', b?.faction === pick.faction && b.units === pick.units, JSON.stringify(b));
+    await kctx.close();
+  }
+
   // --- ⇢ Move to plan (1.202.0): on the live table, my units go where the plan has them at the end of the round
   if (sec(12)) {
     const mctx = await browser.newContext({ viewport: { width: 1280, height: 1000 }, hasTouch: true });
