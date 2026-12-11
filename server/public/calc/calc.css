@@ -1000,6 +1000,19 @@ details.pc-opp > summary { font-size: 13px; }
 .crib-who { font-size: 10.5px; padding: 0 5px; border-radius: 8px; border: 1px solid currentColor; }
 .crib-who.you { color: #1f6fd6; } .crib-who.opp { color: #c2410c; } .crib-who.both { color: #6b6b6b; }
 .crib-stats { font-size: 11px; color: var(--muted, #666); margin-left: auto; }
+/* 📜 Rules (1.205.0): each unit's stat line as labelled boxes + its weapon profiles */
+.crib-stat { border-collapse: separate; border-spacing: 3px 0; margin: 4px -3px 4px; font-variant-numeric: tabular-nums; }
+.crib-stat th { font-size: 9.5px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); text-align: center; padding: 0 0 1px; }
+.crib-stat td { min-width: 30px; text-align: center; font-weight: 800; font-size: 13px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); }
+.crib-stat tbody tr + tr td { border-top-width: 0; }
+.crib-stat .nm { text-align: left; font-weight: 600; font-size: 11px; border: 0; background: none; min-width: 0; padding-right: 6px; color: var(--text-secondary); }
+.crib-wpn { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.crib-wpn th { font-size: 9.5px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); text-align: center; padding: 4px 4px 2px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.crib-wpn td { text-align: center; padding: 3px 4px; min-width: 24px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: top; }
+.crib-wpn .wn { text-align: left; white-space: normal; width: 100%; padding-left: 0; }
+.crib-wpn td.wn { font-weight: 600; }
+.crib-wpn .crib-n { color: var(--text-muted); font-weight: 400; }
+.crib-kw { font-size: 10px; font-weight: 400; color: var(--warn-ink); text-transform: uppercase; letter-spacing: .02em; }
 .crib-tags { margin: 2px 0; }
 .crib-tags .tag { font-size: 10.5px; padding: 0 5px; margin: 0 3px 2px 0; }
 .crib-ab { margin-top: 2px; }

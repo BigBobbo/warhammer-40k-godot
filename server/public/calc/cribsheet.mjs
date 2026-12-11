@@ -69,7 +69,8 @@ export function stratSlot(st) {
  * The crib sheet's content from what the adapter gives (armyIntel + abilitiesOf per unit):
  * input: { faction, detachments, armyRules: [{ name, text }], detachmentRules: [{ name, text, detachment }],
  *          stratagems: [{ name, cp, phase, turn, when, target, effect, detachment, missing }],
- *          units: [{ name, models, stats: [{ M, T, Sv, InSv, W, OC }], fnp, abilities: [{ name, type, member, text }] }] }
+ *          units: [{ name, models, stats: [{ name, M, T, Sv, InSv, W, Ld, OC }], fnp, abilities: [{ name, type, member, text }],
+ *                    weapons: [{ label, range, count, melee, A, skill, S, AP, D, tags }] }] }
  * -> { faction, detachments, army: [{ name, intro, blocks: [{ ..., favoured, extra }] }], armyWide, detachment,
  *      enhancements, strats: [{ phase, name, list }], core: [...], units }
  */
@@ -104,10 +105,12 @@ export function cribSheet(input) {
       else if (a.type === 'core') core.push(clean(a.name).replace(/^The unit has the |\.$/g, ''));
       else own.push({ name: clean(a.name), type: a.type, member: a.member, text: a.text });
     }
-    const row = { name: u.name, models: u.models, stats: u.stats ?? [], fnp: u.fnp ?? null, core: [...new Set(core)], abilities: own, count: 1 };
+    const weapons = (u.weapons ?? []).map(w => ({ label: clean(w.label), range: w.range, count: w.count, melee: !!w.melee,
+      A: w.A, skill: w.skill ?? null, S: w.S, AP: w.AP, D: w.D, tags: w.tags ?? [] }));
+    const row = { name: u.name, models: u.models, stats: u.stats ?? [], fnp: u.fnp ?? null, core: [...new Set(core)], abilities: own, weapons, count: 1 };
     // the same datasheet twice with the same rules ("Shield-Captain (1)" and "(2)"): one line, x2
     const base = u.name.replace(/\s*\(\d+\)$/, '');
-    const sig = JSON.stringify([base, row.stats.map(x => [x.M, x.T, x.Sv, x.InSv, x.W, x.OC]), row.fnp, row.core, own.map(a => [a.name, a.text])]);
+    const sig = JSON.stringify([base, row.stats.map(x => [x.M, x.T, x.Sv, x.InSv, x.W, x.Ld, x.OC]), row.fnp, row.core, own.map(a => [a.name, a.text]), weapons]);
     const same = units.find(x => x.sig === sig);
     if (same) { same.count++; same.name = base; } else units.push({ ...row, sig });
   }
@@ -155,10 +158,29 @@ export function cribSheetHtml(c, esc) {
   const strats = c.strats.length ? `<section class="crib-sec" data-crib="strats"><h3>Stratagems</h3>${c.strats.map(p => `<div class="crib-phase" data-crib-phase="${p.phase}" id="crib-ph-${p.phase}"><div class="crib-ph">${esc(p.name)}</div><div class="crib-grid">${p.list.map(stratRow).join('')}</div></div>`).join('')}</section>` : '';
   const core = c.core.length ? `<details class="crib-sec more" data-crib="core" id="crib-core"><summary>Core stratagems (${c.core.length}) <span class="crib-sub">every army</span></summary>
       ${CRIB_PHASES.map(p => { const l = c.core.filter(s => s.phase === p.id); return l.length ? `<div class="crib-phase"><div class="crib-ph">${esc(PH_NAME[p.id])}</div><div class="crib-grid">${l.map(stratRow).join('')}</div></div>` : ''; }).join('')}</details>` : '';
-  const sv = (s) => `${s.Sv}+${s.InSv ? `/${s.InSv}++` : ''}`;
+  // the stat line as a datasheet does it: a labelled box per characteristic, one row per model profile
+  const statTable = (stats) => {
+    const seen = new Set(), rows = stats.filter(s => { const k = [s.M, s.T, s.Sv, s.InSv, s.W, s.Ld, s.OC].join('|'); return !seen.has(k) && seen.add(k); });
+    if (!rows.length) return '';
+    const named = rows.length > 1, inv = rows.some(s => s.InSv);
+    const cols = [['M', s => `${s.M}"`], ['T', s => s.T], ['Sv', s => `${s.Sv}+`], ...(inv ? [['Inv', s => (s.InSv ? `${s.InSv}++` : '–')]] : []),
+      ['W', s => s.W], ['Ld', s => (s.Ld == null ? '–' : `${s.Ld}+`)], ['OC', s => s.OC]];
+    return `<table class="crib-stat"><thead><tr>${named ? '<th class="nm"></th>' : ''}${cols.map(([h]) => `<th>${h}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(s => `<tr>${named ? `<td class="nm">${esc(s.name ?? s.member ?? '')}</td>` : ''}${cols.map(([, f]) => `<td>${esc(String(f(s)))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  };
+  // ranged then melee in one table, so the columns line up
+  const weaponTable = (ws) => {
+    if (!ws.length) return '';
+    const part = (list, melee) => list.length ? `<tr class="crib-wh"><th class="wn">${melee ? 'Melee' : 'Ranged'} weapons</th><th>Range</th><th>A</th><th>${melee ? 'WS' : 'BS'}</th><th>S</th><th>AP</th><th>D</th></tr>
+      ${list.map(w => `<tr data-crib-weapon="${esc(w.label)}"><td class="wn">${w.count > 1 ? `<span class="crib-n">${w.count}×</span> ` : ''}${esc(w.label)}${w.tags.length ? `<div class="crib-kw">[${esc(w.tags.join(', '))}]</div>` : ''}</td>
+        <td>${esc(String(w.range ?? ''))}</td><td>${esc(String(w.A ?? ''))}</td><td>${w.skill == null ? 'N/A' : `${esc(String(w.skill))}+`}</td><td>${esc(String(w.S ?? ''))}</td><td>${esc(String(w.AP ?? ''))}</td><td>${esc(String(w.D ?? ''))}</td></tr>`).join('')}` : '';
+    return `<table class="crib-wpn">${part(ws.filter(w => !w.melee), false)}${part(ws.filter(w => w.melee), true)}</table>`;
+  };
   const unit = (u) => `<div class="crib-unit" data-crib-unit="${esc(u.name)}">
-      <div class="crib-h"><b>${esc(u.name)}${u.count > 1 ? ` ×${u.count}` : ''}</b><span class="crib-stats">${u.stats.map(s => `M${s.M}" T${s.T} Sv${sv(s)} W${s.W} OC${s.OC}`).filter((v, i, a) => a.indexOf(v) === i).map(esc).join(' · ')}</span></div>
+      <div class="crib-h"><b>${esc(u.name)}${u.count > 1 ? ` ×${u.count}` : ''}</b>${u.models ? `<span class="crib-sub">${u.models} model${u.models === 1 ? '' : 's'}</span>` : ''}</div>
+      ${statTable(u.stats)}
       ${u.core.length || u.fnp ? `<div class="crib-tags">${[...u.core, ...(u.fnp && !u.core.some(x => /feel no pain/i.test(x)) ? [`FNP ${u.fnp}+`] : [])].map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+      ${weaponTable(u.weapons ?? [])}
       ${u.abilities.map(a => `<div class="crib-ab"><b>${esc(a.name)}</b>${a.type === 'wargear' ? ' <span class="crib-sub">wargear</span>' : ''}: ${txt(a.text)}</div>`).join('')}</div>`;
   const units = c.units.length ? `<section class="crib-sec" data-crib="units" id="crib-units"><h3>Units</h3><div class="crib-grid wide">${c.units.map(unit).join('')}</div></section>` : '';
   // a row of jumps to each part of the sheet

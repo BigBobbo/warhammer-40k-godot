@@ -1722,7 +1722,8 @@ export function unitIntel(cu, army) {
     return !seenLine.has(k) && seenLine.add(k);
   });
   const weapons = [...attackerRows(cu, 'shooting', null), ...attackerRows(cu, 'fight', null)]
-    .map(r => ({ label: r.label, range: r.range, stats: r.stats, tags: r.tags, count: r.max, melee: r.melee }));
+    .map(r => ({ label: r.label, range: r.range, stats: r.stats, tags: r.tags, count: r.max, melee: r.melee,
+      A: r.A, skill: r.skill ?? null, S: r.S, AP: r.AP, D: r.D }));   // the profile, column by column (📜 Rules' weapon tables)
   const def = defenderProfile(cu, army);
   const off = attackerRules(cu, army).rules.filter(r => r.kind !== 'stratagem');
   const fnp = Math.min(...def.rules.filter(r => r.auto && r.apply.fnp).map(r => r.apply.fnp), 7);
