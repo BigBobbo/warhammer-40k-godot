@@ -1,0 +1,406 @@
+{
+ "format": "w40k-parity-batch-matrix",
+ "version": 1,
+ "description": "Replay-bundle batch for the web engine parity oracle (.llm/web-migration-plan.md section 3). 24 full AI-vs-AI games: 4 army pairings x 6 seeds, all 15 official 11e mission matchup maps (9 of them twice, on another variant), each of the 6 deployment types 4 times overall and once per pairing. Run with 40k/tools/parity/run_batch.sh.",
+ "common_bench_args": [
+  "--bench-11e",
+  "--bench-time-scale=3",
+  "--bench-max-seconds=100000"
+ ],
+ "per_game_args": "--bench-fixture=<fixture> --bench-seed=<seed> --bench-dispositions=<p1>,<p2> --bench-layout=<layout>  (deployment = the layout's first recommended deployment)",
+ "fixtures": {
+  "asym_orks_custodes_2000_predeploy": "40k/tools/parity/fixtures/ (built by make_swapped_fixture.py); the others are in 40k/tests/saves/"
+ },
+ "rerun_for_determinism": [
+  "g01_cvo_disruption_vs_disruption_1_4001",
+  "g02_ovo_disruption_vs_priority_assets_3_4002",
+  "g06_cvc_priority_assets_vs_reconnaissance_1_4006",
+  "g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008"
+ ],
+ "games": [
+  {
+   "id": "g01_cvo_disruption_vs_disruption_1_4001",
+   "pairing": "custodes_vs_orks",
+   "fixture": "asym_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4001,
+   "layout": "disruption_vs_disruption_1",
+   "matchup": "disruption-vs-disruption",
+   "variant": 1,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "disruption",
+    "disruption"
+   ]
+  },
+  {
+   "id": "g02_ovo_disruption_vs_priority_assets_3_4002",
+   "pairing": "orks_vs_orks",
+   "fixture": "mirror_orks_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "orks",
+   "seed": 4002,
+   "layout": "disruption_vs_priority_assets_3",
+   "matchup": "disruption-vs-priority-assets",
+   "variant": 3,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "disruption",
+    "priority_assets"
+   ]
+  },
+  {
+   "id": "g03_cvo_disruption_vs_purge_the_foe_2_4003",
+   "pairing": "custodes_vs_orks",
+   "fixture": "asym_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4003,
+   "layout": "disruption_vs_purge_the_foe_2",
+   "matchup": "disruption-vs-purge-the-foe",
+   "variant": 2,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "disruption",
+    "purge_the_foe"
+   ]
+  },
+  {
+   "id": "g04_ovo_disruption_vs_reconnaissance_2_4004",
+   "pairing": "orks_vs_orks",
+   "fixture": "mirror_orks_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "orks",
+   "seed": 4004,
+   "layout": "disruption_vs_reconnaissance_2",
+   "matchup": "disruption-vs-reconnaissance",
+   "variant": 2,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "disruption",
+    "reconnaissance"
+   ]
+  },
+  {
+   "id": "g05_cvo_priority_assets_vs_priority_assets_1_4005",
+   "pairing": "custodes_vs_orks",
+   "fixture": "asym_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4005,
+   "layout": "priority_assets_vs_priority_assets_1",
+   "matchup": "priority-assets-vs-priority-assets",
+   "variant": 1,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "priority_assets",
+    "priority_assets"
+   ]
+  },
+  {
+   "id": "g06_cvc_priority_assets_vs_reconnaissance_1_4006",
+   "pairing": "custodes_vs_custodes",
+   "fixture": "mirror_custodes_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "custodes",
+   "seed": 4006,
+   "layout": "priority_assets_vs_reconnaissance_1",
+   "matchup": "priority-assets-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "priority_assets",
+    "reconnaissance"
+   ]
+  },
+  {
+   "id": "g07_ovo_purge_the_foe_vs_priority_assets_3_4007",
+   "pairing": "orks_vs_orks",
+   "fixture": "mirror_orks_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "orks",
+   "seed": 4007,
+   "layout": "purge_the_foe_vs_priority_assets_3",
+   "matchup": "purge-the-foe-vs-priority-assets",
+   "variant": 3,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "purge_the_foe",
+    "priority_assets"
+   ]
+  },
+  {
+   "id": "g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008",
+   "pairing": "orks_vs_custodes",
+   "fixture": "asym_orks_custodes_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4008,
+   "layout": "purge_the_foe_vs_purge_the_foe_1",
+   "matchup": "purge-the-foe-vs-purge-the-foe",
+   "variant": 1,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "purge_the_foe",
+    "purge_the_foe"
+   ]
+  },
+  {
+   "id": "g09_ovc_purge_the_foe_vs_reconnaissance_1_4009",
+   "pairing": "orks_vs_custodes",
+   "fixture": "asym_orks_custodes_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4009,
+   "layout": "purge_the_foe_vs_reconnaissance_1",
+   "matchup": "purge-the-foe-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "purge_the_foe",
+    "reconnaissance"
+   ]
+  },
+  {
+   "id": "g10_ovc_reconnaissance_vs_reconnaissance_3_4010",
+   "pairing": "orks_vs_custodes",
+   "fixture": "asym_orks_custodes_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4010,
+   "layout": "reconnaissance_vs_reconnaissance_3",
+   "matchup": "reconnaissance-vs-reconnaissance",
+   "variant": 3,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "reconnaissance",
+    "reconnaissance"
+   ]
+  },
+  {
+   "id": "g11_cvc_take_and_hold_mirror_2_4011",
+   "pairing": "custodes_vs_custodes",
+   "fixture": "mirror_custodes_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "custodes",
+   "seed": 4011,
+   "layout": "take_and_hold_mirror_2",
+   "matchup": "take-and-hold-vs-take-and-hold",
+   "variant": 2,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "take_and_hold",
+    "take_and_hold"
+   ]
+  },
+  {
+   "id": "g12_ovo_take_and_hold_vs_disruption_1_4012",
+   "pairing": "orks_vs_orks",
+   "fixture": "mirror_orks_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "orks",
+   "seed": 4012,
+   "layout": "take_and_hold_vs_disruption_1",
+   "matchup": "take-and-hold-vs-disruption",
+   "variant": 1,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "take_and_hold",
+    "disruption"
+   ]
+  },
+  {
+   "id": "g13_cvc_take_and_hold_vs_priority_assets_2_4013",
+   "pairing": "custodes_vs_custodes",
+   "fixture": "mirror_custodes_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "custodes",
+   "seed": 4013,
+   "layout": "take_and_hold_vs_priority_assets_2",
+   "matchup": "take-and-hold-vs-priority-assets",
+   "variant": 2,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "take_and_hold",
+    "priority_assets"
+   ]
+  },
+  {
+   "id": "g14_cvc_take_and_hold_vs_purge_the_foe_2_4014",
+   "pairing": "custodes_vs_custodes",
+   "fixture": "mirror_custodes_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "custodes",
+   "seed": 4014,
+   "layout": "take_and_hold_vs_purge_the_foe_2",
+   "matchup": "take-and-hold-vs-purge-the-foe",
+   "variant": 2,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "take_and_hold",
+    "purge_the_foe"
+   ]
+  },
+  {
+   "id": "g15_cvc_take_and_hold_vs_reconnaissance_1_4015",
+   "pairing": "custodes_vs_custodes",
+   "fixture": "mirror_custodes_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "custodes",
+   "seed": 4015,
+   "layout": "take_and_hold_vs_reconnaissance_1",
+   "matchup": "take-and-hold-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "take_and_hold",
+    "reconnaissance"
+   ]
+  },
+  {
+   "id": "g16_ovc_disruption_vs_disruption_3_4016",
+   "pairing": "orks_vs_custodes",
+   "fixture": "asym_orks_custodes_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4016,
+   "layout": "disruption_vs_disruption_3",
+   "matchup": "disruption-vs-disruption",
+   "variant": 3,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "disruption",
+    "disruption"
+   ]
+  },
+  {
+   "id": "g17_cvo_disruption_vs_reconnaissance_3_4017",
+   "pairing": "custodes_vs_orks",
+   "fixture": "asym_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4017,
+   "layout": "disruption_vs_reconnaissance_3",
+   "matchup": "disruption-vs-reconnaissance",
+   "variant": 3,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "reconnaissance",
+    "disruption"
+   ]
+  },
+  {
+   "id": "g18_ovo_priority_assets_vs_priority_assets_2_4018",
+   "pairing": "orks_vs_orks",
+   "fixture": "mirror_orks_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "orks",
+   "seed": 4018,
+   "layout": "priority_assets_vs_priority_assets_2",
+   "matchup": "priority-assets-vs-priority-assets",
+   "variant": 2,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "priority_assets",
+    "priority_assets"
+   ]
+  },
+  {
+   "id": "g19_cvo_purge_the_foe_vs_priority_assets_1_4019",
+   "pairing": "custodes_vs_orks",
+   "fixture": "asym_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4019,
+   "layout": "purge_the_foe_vs_priority_assets_1",
+   "matchup": "purge-the-foe-vs-priority-assets",
+   "variant": 1,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "priority_assets",
+    "purge_the_foe"
+   ]
+  },
+  {
+   "id": "g20_ovc_purge_the_foe_vs_reconnaissance_3_4020",
+   "pairing": "orks_vs_custodes",
+   "fixture": "asym_orks_custodes_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4020,
+   "layout": "purge_the_foe_vs_reconnaissance_3",
+   "matchup": "purge-the-foe-vs-reconnaissance",
+   "variant": 3,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "reconnaissance",
+    "purge_the_foe"
+   ]
+  },
+  {
+   "id": "g21_cvc_reconnaissance_vs_reconnaissance_1_4021",
+   "pairing": "custodes_vs_custodes",
+   "fixture": "mirror_custodes_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "custodes",
+   "seed": 4021,
+   "layout": "reconnaissance_vs_reconnaissance_1",
+   "matchup": "reconnaissance-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "reconnaissance",
+    "reconnaissance"
+   ]
+  },
+  {
+   "id": "g22_ovo_take_and_hold_mirror_1_4022",
+   "pairing": "orks_vs_orks",
+   "fixture": "mirror_orks_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "orks",
+   "seed": 4022,
+   "layout": "take_and_hold_mirror_1",
+   "matchup": "take-and-hold-vs-take-and-hold",
+   "variant": 1,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "take_and_hold",
+    "take_and_hold"
+   ]
+  },
+  {
+   "id": "g23_cvo_take_and_hold_vs_disruption_3_4023",
+   "pairing": "custodes_vs_orks",
+   "fixture": "asym_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4023,
+   "layout": "take_and_hold_vs_disruption_3",
+   "matchup": "take-and-hold-vs-disruption",
+   "variant": 3,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "disruption",
+    "take_and_hold"
+   ]
+  },
+  {
+   "id": "g24_ovc_take_and_hold_vs_priority_assets_3_4024",
+   "pairing": "orks_vs_custodes",
+   "fixture": "asym_orks_custodes_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4024,
+   "layout": "take_and_hold_vs_priority_assets_3",
+   "matchup": "take-and-hold-vs-priority-assets",
+   "variant": 3,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "priority_assets",
+    "take_and_hold"
+   ]
+  }
+ ]
+}
