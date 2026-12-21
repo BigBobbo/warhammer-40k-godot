@@ -1,6 +1,6 @@
 # Plan: move the Godot game into the web app
 
-Status: proposal, 2026-12-21. Nothing here is built yet.
+Status: proposal, 2026-12-21; decisions in §9 answered the same day. Nothing here is built yet.
 Sources: three read-only surveys of this repo (Godot logic, Godot UI/infrastructure, web app), run on 2026-12-21. Line counts come from those surveys.
 
 ## 0. Why, and what "done" means
@@ -44,7 +44,7 @@ Sources: three read-only surveys of this repo (Godot logic, Godot UI/infrastruct
 ### Player features to keep (from the Godot game)
 Play vs AI; hotseat with handoff; AI vs AI watch; online by game code (LAN/ENet is dropped); the 11e missions (15 maps, Force Disposition, fixed or drawn secondaries, 11e terrain); army picker (local, generated, cloud); save/load, local and cloud; replays; tutorial (7 lessons); AI suggestion (K) with breakdown and "Accept"; plan editor, browser and simulator; Mathhammer (already in the calc); threat overlay, LoS lines, hover forecast, measuring tape; settings.
 
-**Decisions needed from you** (§9): gamepad / Steam Deck, Android APK, desktop builds.
+**Dropped** (decided, §9): gamepad / Steam Deck at first, Android APK and desktop builds (web app only), LAN play.
 
 ## 2. Target architecture (the web app gets restructured)
 
@@ -164,7 +164,7 @@ Extract the 15–20k lines of rules that leaked into the Godot controllers/Main/
 **Exit:** replay bundles of games **without** faction-specific rules replay hash-identical end to end; the attack goldens pass.
 
 ### Phase 3: Factions: the four codex armies, size XL (~40k)
-Custodes, Orks, Space Marines, Space Wolves: detachments, enhancements, unit and faction abilities, codex stratagems (incl. the 4.7k-line Ork set), loadout resolver. **Do the armies you play first.**
+Custodes, Orks, Space Marines, Space Wolves: detachments, enhancements, unit and faction abilities, codex stratagems (incl. the 4.7k-line Ork set), loadout resolver. **Order (decided): Orks and Custodes first**, then Space Marines, then Space Wolves (which builds on the Space Marines layer).
 
 **Exit:** replay bundles for all four armies on all 15 maps are hash-identical; the per-codex GUT tests are ported.
 
@@ -255,7 +255,7 @@ Counted in agent sessions of the kind used for calc 1.225–1.227 (each about 1�
 
 The ranges are wide because the codex, AI and UI phases depend on how much parity holds. **Your goal lands after Phases 0–4 (~60–90 sessions).**
 
-**Shorter route to your goal** (optional): run Phase 4's what-if UI against **headless Godot on the server** first (the "server option" discussed earlier). It can ship after Phase 0, while Phases 1–3 port the engine; switch the simulator to JS when it reaches parity. That costs a temporary Godot server (CPU-heavy: ~3–4 minutes per game) in exchange for the goal months earlier.
+**Shorter route to your goal** (rejected in §9, kept for the record): run Phase 4's what-if UI against **headless Godot on the server** first (the "server option" discussed earlier). It can ship after Phase 0, while Phases 1–3 port the engine; switch the simulator to JS when it reaches parity. That costs a temporary Godot server (CPU-heavy: ~3–4 minutes per game) in exchange for the goal months earlier.
 
 ## 8. First concrete steps (Phase 0, in order)
 1. Spike (b): PCG32 + `randi_range` + `hash(Array)` in TS, compared against 1,000 values from a Godot script. Half a session.
@@ -264,10 +264,13 @@ The ranges are wide because the codex, AI and UI phases depend on how much parit
 4. `web/` workspace with Vite/TS/Vitest; move the terrain app first (smallest), then builder, then calc. Two to three sessions.
 5. CI for `web/` + `server/`. Half a session.
 
-## 9. Decisions needed from you
-1. **Keep gamepad / Steam Deck support?** (~5.5k lines to re-create; the browser Gamepad API.) Recommend: drop it at first.
-2. **Native apps:** PWA only, or wrap with Capacitor/Tauri later for Android/desktop stores? Recommend: PWA only.
-3. **LAN multiplayer:** drop it (web = online by code)? Recommend: drop.
-4. **Shorter route** via headless Godot on the server for the what-if feature (§7)? Recommend: yes, if you want the what-if feature before the engine port is done.
-5. **Which armies first** in Phase 3: the ones you play.
-6. **Freeze date** for the Godot game (start of Phase 4 proposed).
+## 9. Decisions (answered 2026-12-21)
+
+| # | Question | Decision | Effect on the plan |
+|---|---|---|---|
+| 1 | Gamepad / Steam Deck | **Drop at first** | Phase 5 builds touch, mouse and keyboard only. The browser Gamepad API can add it later |
+| 2 | Platforms | **Web app (PWA) only** | No Capacitor/Tauri wrappers, no Android APK, no desktop exports |
+| 3 | LAN play | **Drop** | Phase 6 is online by game code only (relay, then server-run rooms) |
+| 4 | Shorter route via headless Godot | **No: wait for the JS engine** | No temporary Godot server. What-if ships at the end of Phase 4 |
+| 5 | First armies in Phase 3 | **Orks and Custodes** | Then Space Marines, then Space Wolves. Replay bundles for these two armies are generated first |
+| 6 | Godot freeze | **Start of Phase 4** | Godot stays the reference through Phase 3; after that, only critical fixes that are also made in JS |
