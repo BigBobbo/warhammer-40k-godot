@@ -1713,7 +1713,11 @@ func _setup_relic_markers_11e() -> void:
 			fpos = Vector2(fpos.get("x", 0), fpos.get("y", 0))
 		var dist = fpos.distance_to(di_home_pos) if di_home_pos != null else 0.0
 		candidates.append({"id": fid, "dist": dist})
-	candidates.sort_custom(func(a, b): return a["dist"] > b["dist"])
+	# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
+	candidates.sort_custom(func(a, b):
+		if a["dist"] != b["dist"]:
+			return a["dist"] > b["dist"]
+		return str(a["id"]) < str(b["id"]))
 	for i in range(min(5, candidates.size())):
 		_relic_markers_11e.append(candidates[i]["id"])
 	# A human Disruption player may revise these picks in their first

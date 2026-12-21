@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## CustodesCodexOther — Codex: Adeptus Custodes (11e) stratagems of the OTHER
 ## group (WP-C5): Charge phase, any phase, Command phase and the panel
@@ -399,7 +400,7 @@ static func _grav_enemy_options(unit_id: String) -> Array:
 					break
 		if visible:
 			pairs.append([d, str(eid)])
-	pairs.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	StableSort.sort(pairs, func(a, b): return float(a[0]) < float(b[0]))
 	return pairs.map(func(p): return p[1])
 
 

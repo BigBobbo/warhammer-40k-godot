@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## SMCodexACombat — Codex: Space Marines (11e) generic detachment stratagems
 ## that change ATTACKS (WP-M3a). Dispatcher: SMCodex11e.gd. Rulings:
@@ -594,7 +595,7 @@ static func _planned_or_near_targets(unit_id: String, ctx: Dictionary, range_in:
 		var d := Common.group_distance_inches(unit_id, str(eid))
 		if d <= range_in:
 			near.append({"id": str(eid), "d": d})
-	near.sort_custom(func(a, b): return float(a.d) < float(b.d))
+	StableSort.sort(near, func(a, b): return float(a.d) < float(b.d))
 	return near.map(func(e): return e.id)
 
 ## STORM OF DEVASTATION AI: a planned / near target has the benefit of cover

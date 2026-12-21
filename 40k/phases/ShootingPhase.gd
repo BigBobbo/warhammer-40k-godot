@@ -1,5 +1,6 @@
 extends BasePhase
 class_name ShootingPhase
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 const BasePhase = preload("res://phases/BasePhase.gd")
 # WP-O6: Codex: Orks (11e) datasheet abilities (post-shot effects).
@@ -1554,7 +1555,10 @@ func _process_assign_target(action: Dictionary) -> Dictionary:
 	if weapon_id.to_lower().find("supa-kannon") != -1 and active_shooter_id != "":
 		var ability_mgr = get_node_or_null("/root/UnitAbilityManager")
 		if ability_mgr and ability_mgr.has_method("roll_big_booms_concussive_wave"):
-			var rolls = ability_mgr.roll_big_booms_concussive_wave(active_shooter_id, target_unit_id)
+			# Parity oracle fix (§10 decision 2b): roll with the action's RNG so the
+			# dice are seeded (payload.rng_seed recorded / test-seed counter).
+			var bb_wave_rng = RulesEngine.rng_for_action(action)
+			var rolls = ability_mgr.roll_big_booms_concussive_wave(active_shooter_id, target_unit_id, bb_wave_rng)
 			if not rolls.is_empty():
 				var struck_ids: Array = []
 				for r in rolls:
@@ -3559,7 +3563,7 @@ func _auto_roll_saves(save_data_list: Array) -> Dictionary:
 			allocation_order.append(profile)
 
 		# Sort: wounded models first (is_wounded = true first)
-		allocation_order.sort_custom(func(a, b):
+		StableSort.sort(allocation_order, func(a, b):
 			if a.get("is_wounded", false) and not b.get("is_wounded", false):
 				return true
 			if not a.get("is_wounded", false) and b.get("is_wounded", false):
@@ -3590,8 +3594,8 @@ func _auto_roll_saves(save_data_list: Array) -> Dictionary:
 					if ra != rb:
 						return ra < rb
 					return a.get("model_index", 0) < b.get("model_index", 0)
-				allocation_order.sort_custom(pref_cmp)
-				bodyguard_profiles.sort_custom(pref_cmp)
+				StableSort.sort(allocation_order, pref_cmp)
+				StableSort.sort(bodyguard_profiles, pref_cmp)
 
 		# PRECISION (T3-4): Check if weapon has Precision and there are character models
 		var has_precision = save_data.get("has_precision", false)

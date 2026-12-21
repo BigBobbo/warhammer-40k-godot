@@ -2302,10 +2302,15 @@ func _auto_assign_guards(player: int, mission: Dictionary) -> void:
 				"embarked": bool(cand.get("embarked", false)),
 				"distance": dist,
 			})
+	# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
 	pairs.sort_custom(func(a, b):
 		if a["embarked"] != b["embarked"]:
 			return not a["embarked"]
-		return a["distance"] < b["distance"])
+		if a["distance"] != b["distance"]:
+			return a["distance"] < b["distance"]
+		if str(a["unit_id"]) != str(b["unit_id"]):
+			return str(a["unit_id"]) < str(b["unit_id"])
+		return str(a["objective_id"]) < str(b["objective_id"]))
 	for pair in pairs:
 		if guards.has(pair["objective_id"]) or used_units.has(pair["unit_id"]):
 			continue
@@ -2416,7 +2421,11 @@ func get_pending_guard_choice(player: int) -> Dictionary:
 			eligible.sort_custom(func(a, b):
 				if a["in_range"] != b["in_range"]:
 					return a["in_range"]
-				return str(a["unit_name"]).naturalnocasecmp_to(str(b["unit_name"])) < 0)
+				# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
+				var name_cmp: int = str(a["unit_name"]).naturalnocasecmp_to(str(b["unit_name"]))
+				if name_cmp != 0:
+					return name_cmp < 0
+				return str(a["unit_id"]) < str(b["unit_id"]))
 			if not eligible.is_empty():
 				objectives_out.append({"objective_id": obj_id, "eligible": eligible})
 		return {

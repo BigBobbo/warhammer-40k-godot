@@ -1,4 +1,5 @@
 extends Node
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 const GameStateData = preload("res://autoloads/GameState.gd")
 
 # StratagemManager - Central authority for stratagem validation, tracking, and execution
@@ -3066,7 +3067,7 @@ func _find_run_em_down_buddies(rig_id: String, max_inches: float, count: int) ->
 				best = minf(best, Measurement.model_to_model_distance_px(m, om))
 		if best <= max_px:
 			candidates.append({"unit_id": uid, "dist": best})
-	candidates.sort_custom(func(a, b): return a.dist < b.dist)
+	StableSort.sort(candidates, func(a, b): return a.dist < b.dist)
 	var out: Array = []
 	for c in candidates:
 		if out.size() >= count:

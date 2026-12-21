@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## CustodesAbilities — Codex: Adeptus Custodes (11e) DATASHEET + WARGEAR
 ## abilities (WP-C7).
@@ -348,7 +349,7 @@ static func _alive_models(unit_id: String) -> int:
 
 static func _sorted_by_distance(from_id: String, ids: Array) -> Array:
 	var arr := ids.duplicate()
-	arr.sort_custom(func(a, b): return _dist(from_id, str(a)) < _dist(from_id, str(b)))
+	StableSort.sort(arr, func(a, b): return _dist(from_id, str(a)) < _dist(from_id, str(b)))
 	return arr
 
 static func _unit_options(ids: Array, prompt: String) -> Dictionary:
@@ -1023,7 +1024,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				hit.append(h)
 			if hit.is_empty():
 				return out
-			hit.sort_custom(func(a, b): return _best_ld(str(a)) > _best_ld(str(b)))
+			StableSort.sort(hit, func(a, b): return _best_ld(str(a)) > _best_ld(str(b)))
 			out.append(_entry(head_id(shooter), {"holder": hid, "secondary": _unit_options(hit,
 				"Sanctified Flames: select one enemy unit hit by %s's attacks — it makes a battle-shock roll" % Common.group_label(shooter))}))
 		"mobile_hunter":
@@ -1087,7 +1088,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 						cands.append(str(eid))
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return _alive_models(str(a)) > _alive_models(str(b)))
+				StableSort.sort(cands, func(a, b): return _alive_models(str(a)) > _alive_models(str(b)))
 				out.append(_entry(hid, {"secondary": _unit_options(cands,
 					"Infernus Firebombs: select one visible enemy unit (excluding Lone Operative and AIRCRAFT) within 24\"")}))
 	return out

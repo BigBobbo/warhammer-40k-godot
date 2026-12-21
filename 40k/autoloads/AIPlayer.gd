@@ -1,4 +1,5 @@
 extends Node
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 const GameStateData = preload("res://autoloads/GameState.gd")
 const AIMovementPathVisualScript = preload("res://scripts/AIMovementPathVisual.gd")
 const AIDecisionMaker = preload("res://scripts/AIDecisionMaker.gd")
@@ -18,6 +19,7 @@ var ai_profiles: Dictionary = {}  # {player_id: profile_name} — per-player AI 
 var enabled: bool = false
 var _processing_turn: bool = false  # Guard against re-entrant calls
 var _action_log: Array = []  # Log of AI actions for summary display
+var _movement_path_visual_seq: int = 0  # §10 decision 2a: names AIMovementPathVisual nodes without touching the AI RNG
 var _turn_history: Array = []  # T7-56: Per-turn action history [{round, player, phase_range, actions}]
 var _turn_start_log_index: int = 0  # T7-56: Index into _action_log where current thinking sequence started
 # MEM-4: bounds for the whole-game AI logs (oldest entries drop first).
@@ -3103,7 +3105,11 @@ func _show_ai_movement_paths(origin_positions: Dictionary, destinations: Diction
 		return
 
 	var visual = AIMovementPathVisualScript.new()
-	visual.name = "AIMovementPathVisual_%d" % (AIDecisionMaker.ai_randi() % 10000)
+	# Parity oracle fix (§10 decision 2a): name the visual from a local counter,
+	# never from the AI RNG — a UI-only node must not consume game randomness
+	# (it only drew when a BoardRoot existed, so headless and windowed AI diverged).
+	_movement_path_visual_seq += 1
+	visual.name = "AIMovementPathVisual_%d" % _movement_path_visual_seq
 	board_root.add_child(visual)
 	visual.show_paths(paths, player)
 
@@ -3479,7 +3485,7 @@ func _on_secondary_requires_interaction(player: int, mission_id: String, interac
 
 			# AI as OPPONENT picks Alpha targets: choose weakest/least valuable units
 			# (opponent wants to minimize damage from giving away targets)
-			eligible_units.sort_custom(func(a, b): return a.points < b.points)
+			StableSort.sort(eligible_units, func(a, b): return a.points < b.points)
 			var alpha_targets = []
 			for i in range(min(required_alpha, eligible_units.size())):
 				alpha_targets.append(eligible_units[i].id)

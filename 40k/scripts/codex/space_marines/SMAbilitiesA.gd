@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## SMAbilitiesA — Codex: Space Marines (11e), DATASHEET and WARGEAR abilities
 ## of the generic Space Marine datasheets of work package M4a (29 datasheets:
@@ -379,7 +380,7 @@ static func _is_mv(unit_id: String) -> bool:
 
 static func _sorted_by_distance(from_id: String, ids: Array) -> Array:
 	var arr := ids.duplicate()
-	arr.sort_custom(func(a, b): return _dist(from_id, str(a)) < _dist(from_id, str(b)))
+	StableSort.sort(arr, func(a, b): return _dist(from_id, str(a)) < _dist(from_id, str(b)))
 	return arr
 
 static func _unit_options(ids: Array, prompt: String) -> Dictionary:
@@ -1658,7 +1659,7 @@ static func _terrain_options(player: int) -> Array:
 		var lbl := "%s %s at %d\", %d\"%s" % [kind.capitalize(), pid, roundi(c.x / PX_PER_INCH), roundi(c.y / PX_PER_INCH),
 			(" — %d enemy unit(s) within" % int(counts[pid])) if counts.has(pid) else ""]
 		out.append({"id": pid, "label": lbl, "enemies": int(counts.get(pid, 0))})
-	out.sort_custom(func(a, b): return int(a.enemies) > int(b.enemies))
+	StableSort.sort(out, func(a, b): return int(a.enemies) > int(b.enemies))
 	return out
 
 ## Enemy units a straight move from the recorded start positions to the end
@@ -1750,7 +1751,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				var cands: Array = _all_enemy_heads(player)
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return _threat(str(a)) > _threat(str(b)))
+				StableSort.sort(cands, func(a, b): return _threat(str(a)) > _threat(str(b)))
 				out.append(_entry(hid, {"holder": hid, "label": Common.unit_name(hid),
 					"secondary": _unit_options(cands, "Forward Assault Warsuit: select one enemy unit to be %s's mark" % Common.unit_name(hid))}))
 		"author_of_the_codex":
@@ -1795,7 +1796,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 					var cands := _enemies_in_range_visible(hid, player, 9999.0)
 					if cands.is_empty():
 						continue
-					cands.sort_custom(func(a, b): return _threat(str(a)) > _threat(str(b)))
+					StableSort.sort(cands, func(a, b): return _threat(str(a)) > _threat(str(b)))
 					out.append(_entry(head_id(hid), {"holder": hid, "label": Common.group_label(hid),
 						"secondary": _unit_options(cands, "Soul Sight: select one visible enemy unit — ranged attacks that target it have [IGNORES COVER] this phase")}))
 				else:
@@ -1859,7 +1860,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 			var over := moved_over_enemies(uid2, from)
 			if over.is_empty():
 				return out
-			over.sort_custom(func(a, b): return _threat(str(a)) > _threat(str(b)))
+			StableSort.sort(over, func(a, b): return _threat(str(a)) > _threat(str(b)))
 			out.append(_entry(uid2, {"holder": uid2,
 				"secondary": _unit_options(over, "Thunderhawk Cluster Bombs: select one enemy unit this unit moved over")}))
 		"catechism_of_fire":
@@ -1873,7 +1874,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 			if cands2.is_empty():
 				return out
 			var planned: Array = ctx.get("planned_target_unit_ids", [])
-			cands2.sort_custom(func(a, b): return int(head_id(str(a)) in planned) > int(head_id(str(b)) in planned))
+			StableSort.sort(cands2, func(a, b): return int(head_id(str(a)) in planned) > int(head_id(str(b)) in planned))
 			out.append(_entry(head_id(shooter2), {"holder": hid2,
 				"secondary": _unit_options(cands2, "Catechism of Fire: select one visible enemy unit — this unit's ranged attacks that target it have [DEVASTATING WOUNDS]")}))
 		"hailstrike", "driven_from_cover":
@@ -1892,7 +1893,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				cands3.append(h)
 			if cands3.is_empty():
 				return out
-			cands3.sort_custom(func(a, b): return _threat(str(a)) > _threat(str(b)))
+			StableSort.sort(cands3, func(a, b): return _threat(str(a)) > _threat(str(b)))
 			out.append(_entry(head_id(shooter3), {"holder": hid3,
 				"secondary": _unit_options(cands3, "%s: select one enemy unit hit by those attacks — friendly ADEPTUS ASTARTES ranged attacks that target it have [IGNORES COVER]" % display(slug))}))
 		"evade_and_survive":

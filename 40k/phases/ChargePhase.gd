@@ -1,5 +1,6 @@
 extends BasePhase
 class_name ChargePhase
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 const BasePhase = preload("res://phases/BasePhase.gd")
 # WP-O6: Codex: Orks (11e) datasheet abilities (charge-roll bonuses, Mobbed).
@@ -3230,7 +3231,7 @@ func _is_charge_roll_sufficient(unit_id: String, rolled_distance: int) -> bool:
 					})
 
 	# Pass 2: try paths around the penalizing terrain for the closest few pairs.
-	detour_candidates.sort_custom(func(a, b): return a.required < b.required)
+	StableSort.sort(detour_candidates, func(a, b): return a.required < b.required)
 	var tried := 0
 	for cand in detour_candidates:
 		if tried >= 4:

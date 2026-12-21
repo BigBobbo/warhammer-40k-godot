@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## SMAbilitiesC — Codex: Space Marines (11e), DATASHEET and WARGEAR abilities
 ## of the 29 generic datasheets of work package WP-M4c (PLAN_SPACE_MARINES.md
@@ -360,7 +361,7 @@ static func _alive_models(unit_id: String) -> int:
 
 static func _sorted_by_distance(from_id: String, ids: Array) -> Array:
 	var arr := ids.duplicate()
-	arr.sort_custom(func(a, b): return _dist(from_id, str(a)) < _dist(from_id, str(b)))
+	StableSort.sort(arr, func(a, b): return _dist(from_id, str(a)) < _dist(from_id, str(b)))
 	return arr
 
 static func _unit_options(ids: Array, prompt: String) -> Dictionary:
@@ -1322,7 +1323,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 					cands.append(str(fid))
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return Common.nearest_enemy_inches(Common.group_union(str(a))) < Common.nearest_enemy_inches(Common.group_union(str(b))))
+				StableSort.sort(cands, func(a, b): return Common.nearest_enemy_inches(Common.group_union(str(a))) < Common.nearest_enemy_inches(Common.group_union(str(b))))
 				out.append(_entry(hid, {"holder": hid, "label": Common.unit_name(hid),
 					"secondary": _unit_options(cands, "Master of Shadows: select one friendly ADEPTUS ASTARTES INFANTRY unit — it can re-roll charge rolls until your next Command phase")}))
 		"seeker_of_the_unfound":
@@ -1334,7 +1335,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 					continue
 				var opts: Array = []
 				var objs: Array = Common.objectives().duplicate()
-				objs.sort_custom(func(a, b): return _obj_dist(hid, a) < _obj_dist(hid, b))
+				StableSort.sort(objs, func(a, b): return _obj_dist(hid, a) < _obj_dist(hid, b))
 				for obj in objs:
 					var oid := str(obj.get("id", ""))
 					if oid != "":
@@ -1352,7 +1353,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				var cands := _enemies_in_range_visible(hid, player, FORGEFATHER_RANGE_IN)
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return int(_is_mv(str(a))) > int(_is_mv(str(b))))
+				StableSort.sort(cands, func(a, b): return int(_is_mv(str(a))) > int(_is_mv(str(b))))
 				out.append(_entry(hid, {"holder": hid, "label": Common.unit_name(hid),
 					"secondary": _unit_options(cands, "Forgefather: select one visible enemy unit within 24\" — [MELTA]/[TORRENT] attacks against it have +2 S")}))
 		"overlapping_destruction":
@@ -1366,7 +1367,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				var cands: Array = Common.enemy_heads(player).duplicate()
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return _alive_models(str(a)) > _alive_models(str(b)))
+				StableSort.sort(cands, func(a, b): return _alive_models(str(a)) > _alive_models(str(b)))
 				out.append(_entry(head_id(hid), {"holder": hid,
 					"secondary": _unit_options(cands, "Overlapping Destruction: select one enemy unit — Heavy Bolters that target it have [BLAST 1]")}))
 		"master_tactician":
@@ -1441,7 +1442,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 					cands.append(eh)
 			if cands.is_empty():
 				return out
-			cands.sort_custom(func(a, b): return _engaged_model_count(hid, str(a)) > _engaged_model_count(hid, str(b)))
+			StableSort.sort(cands, func(a, b): return _engaged_model_count(hid, str(a)) > _engaged_model_count(hid, str(b)))
 			out.append(_entry(head_id(charger), {"holder": hid,
 				"secondary": _unit_options(cands, "Hammer of Wrath: select one enemy unit engaged with this unit")}))
 		"knight_champion_of_macragge":
