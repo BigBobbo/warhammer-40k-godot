@@ -234,9 +234,9 @@ export function choiceLabel(variants, i) {
 
 /**
  * The fate of a unit on path i at every chance split "a unit is destroyed" (split.auto: { atk, def, how }) on the way:
- * the first branch of such a split is "it happens" (the unit is destroyed in the turn after the split: its token is
- * taken off the board from step at + 1 on), the parent's own continuation is "it does not happen" (the unit is not
- * destroyed in that turn). Further options say nothing about the unit. A split whose attacker and unit are on the same
+ * the first branch of such a split is "it happens" (the attacker destroys the unit in its turn of the split's battle
+ * round: its token is taken off the board from step at + 1 on), the parent's own continuation is "it does not happen"
+ * (that attack does not destroy it - the attacker's other units may still: forecast.mjs, 1.226.1). Further options say nothing about the unit. A split whose attacker and unit are on the same
  * side, or without a unit, gives none.
  * -> [{ at, def, atk, how, dies }] (def / atk: token keys 'A:<key>'), in path order.
  */

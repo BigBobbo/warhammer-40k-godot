@@ -105,11 +105,15 @@ try {
   await page.waitForSelector('#board-tree-forecast');
   await page.locator('#board-tree-forecast').tap();
   await page.waitForFunction(() => window.__calc.mission().pairsReady && !window.__calc.mission().busy && document.querySelectorAll('#board-tree-stats tbody tr[data-win]').length === 3, null, { timeout: 240000 });
-  const res = await page.evaluate(() => Object.fromEntries(window.__calc.mission().compare.filter(c => /^plan\d+$/.test(c.key)).map(c => [c.key.slice(4), { pWinA: c.result.pWinA, margin: c.result.margin, A: c.result.A.lost, B: c.result.B.lost, trials: c.result.trials }])));
+  const res = await page.evaluate(() => Object.fromEntries(window.__calc.mission().compare.filter(c => /^plan\d+$/.test(c.key)).map(c => [c.key.slice(4), { pWinA: c.result.pWinA, margin: c.result.margin, A: c.result.A.lost, B: c.result.B.lost, trials: c.result.trials, fates: c.result.fates }])));
   const gh = (vi) => res[vi]?.A?.byUnit?.[ghName];
-  // Step 1: the "destroyed" branch really loses the Grey Hunters (from battle round 3: the turn after the split)
-  check('the "destroyed" branch: the Grey Hunters are destroyed in every simulated game, from battle round 3 on', gh(iDead)?.p === 1 && gh(iDead).byRound[2] === 1 && gh(iDead).byRound[1] < 0.5, JSON.stringify(gh(iDead)));
-  check('… the "survives" branch keeps them (not destroyed in that turn every time)', gh(iMain) && gh(iMain).p < 1 && gh(iMain).byRound[2] < 1, JSON.stringify(gh(iMain)));
+  // Step 1 (1.226.1: a condition on that attack): the split after Turn 2 is the Meganobz' charge in their turn of battle
+  // round 2 - in the games where both units are still there then; there the "destroyed" branch loses the Grey Hunters
+  const mnName = await page.evaluate((tk) => window.__calc.state.armies.B.units.find(u => `B:${u.key}` === tk).name, MN);
+  const fD = res[iDead]?.fates?.find(f => f.name === ghName), fS = res[iMain]?.fates?.find(f => f.name === ghName);
+  check('the branches carry the attack: the Meganobz on the Grey Hunters in battle round 2, applied in the same games in both', fD?.atk === mnName && fD.round === 2 && fD.dies === true && fS?.dies === false && fD.applied > 0.5 && fD.applied === fS.applied, JSON.stringify({ fD, fS }));
+  check('the "destroyed" branch: the Grey Hunters are destroyed by the end of round 2 in every game the charge happened in', gh(iDead) && gh(iDead).byRound[1] >= fD.applied - 1e-9 && gh(iDead).byRound[0] < 0.5, JSON.stringify(gh(iDead)));
+  check('… the "survives" branch keeps them (not destroyed in that turn every time)', gh(iMain) && gh(iMain).p < 1 && gh(iMain).byRound[1] < gh(iDead).byRound[1], JSON.stringify(gh(iMain)));
   check('… so that branch loses more points than the one where they survive', res[iDead].A.points.mean >= res[iMain].A.points.mean + 50, `${res[iDead].A.points.mean} vs ${res[iMain].A.points.mean}`);
   check('every branch is forecast with the same number of games', Object.values(res).every(r => r.trials === 1500), JSON.stringify(Object.values(res).map(r => r.trials)));
 

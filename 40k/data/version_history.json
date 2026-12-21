@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.226.1",
+      "date": "2026-12-21",
+      "summary": "Combat Calc: a \"survives\" branch no longer makes the unit untouchable, and branch comparisons are steadier",
+      "changes": [
+        "\"Their Meganobz charge my Grey Hunters\": in the survives branch only that attack failed. Their other units can still destroy the unit that turn (before, nothing could).",
+        "In the destroyed branch the attacker spends its attacks on that unit and doesn't also attack another one.",
+        "The attack happens in the battle round of the turn you split after (the positions its chance is measured from), and only in games where both units are still alive.",
+        "Each simulated game now rolls the same dice in every branch up to the split, so the difference between two branches is about 2.5× less noisy."
+      ]
+    },
+    {
       "version": "1.226.0",
       "date": "2026-12-21",
       "summary": "Combat Calc: review a game you played - branch at any turn and see whether a different decision would have mattered",
