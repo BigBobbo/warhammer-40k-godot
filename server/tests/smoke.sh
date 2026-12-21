@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Smoke check of a running relay server: the API and the three web apps are served.
+#
+#   bash server/tests/smoke.sh BASE                  e.g. https://warhammer-40k-godot.fly.dev
+#   EXPECT_VERSION=1.227.1 bash server/tests/smoke.sh BASE
+#
+# Used after every production deploy (.github/workflows/deploy-server.yml: a failure rolls the
+# image back) and against a local relay in CI (.github/workflows/web-ci.yml, job "smoke").
+# EXPECT_VERSION (optional) is the changelog head (40k/data/version_history.json releases[0]);
+# when set, each app's service worker must carry exactly that cache name, which catches a stale
+# image or a wrong static root. See .llm/phase0-workspace-design.md §5.6.
+#
+# Prints one "ok"/"FAIL" line per check and exits 1 if any check failed.
+# Later Phase 0 steps add checks here (S3: HEAD and the 404 for missing assets; S6/S7: the
+# generated service worker).
+set -u
+
+BASE="${1:?usage: smoke.sh BASE_URL   (EXPECT_VERSION=x.y.z optional)}"
+BASE="${BASE%/}"
+EXPECT_VERSION="${EXPECT_VERSION:-}"
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+fails=0
+pass() { echo "ok   $*"; }
+fail() { echo "FAIL $*"; fails=$((fails + 1)); }
+
+# fetch PATH -> sets CODE, CTYPE, LOCATION; body in $tmp/body. Does not follow redirects.
+# --retry covers a cold-starting machine (connection refused / 5xx from the proxy).
+fetch() {
+  : > "$tmp/body"; : > "$tmp/head"
+  CODE="$(curl -sS --compressed --max-time 30 --retry 3 --retry-delay 3 --retry-connrefused \
+    -o "$tmp/body" -D "$tmp/head" -w '%{http_code}' "$BASE$1" 2>"$tmp/err")" || CODE="000"
+  CTYPE="$(grep -i '^content-type:' "$tmp/head" | tail -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//')"
+  LOCATION="$(grep -i '^location:' "$tmp/head" | tail -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//')"
+  if [ "$CODE" = "000" ]; then echo "     curl: $(head -c 300 "$tmp/err")"; fi
+}
+
+body_has() { grep -qF -- "$1" "$tmp/body"; }
+
+echo "smoke: $BASE${EXPECT_VERSION:+ (expect version $EXPECT_VERSION)}"
+
+# 1. API
+fetch /api/health
+if [ "$CODE" = 200 ] && body_has '"status":"ok"'; then pass "/api/health 200 status ok"
+else fail "/api/health: HTTP $CODE, body: $(head -c 200 "$tmp/body")"; fi
+
+# 2. The three apps are HTML pages
+for p in / /calc/ /terrain/; do
+  fetch "$p"
+  if [ "$CODE" = 200 ] && [[ "$CTYPE" == text/html* ]]; then pass "$p 200 $CTYPE"
+  else fail "$p: HTTP $CODE, content-type '$CTYPE'"; fi
+  if [ "$p" = / ]; then
+    if body_has 'href="/calc/"' && body_has 'href="/terrain/"'; then pass "/ links /calc/ and /terrain/"
+    else fail "/ does not link both /calc/ and /terrain/"; fi
+  fi
+done
+
+# 3. The bare app paths redirect to the trailing-slash URL (the SW scope)
+for app in calc terrain; do
+  fetch "/$app"
+  if [ "$CODE" = 301 ] && [[ "$LOCATION" == */$app/ ]]; then pass "/$app 301 -> $LOCATION"
+  else fail "/$app: HTTP $CODE, Location '$LOCATION' (want 301 -> /$app/)"; fi
+done
+
+# 4. Service workers: served as JavaScript, with this app's cache name (and the release, if given)
+for app in calc terrain; do
+  fetch "/$app/sw.js"
+  if [ "$CODE" = 200 ] && [[ "$CTYPE" == *javascript* ]]; then pass "/$app/sw.js 200 $CTYPE"
+  else fail "/$app/sw.js: HTTP $CODE, content-type '$CTYPE'"; fi
+  if body_has "w40k-$app-"; then pass "/$app/sw.js has cache prefix w40k-$app-"
+  else fail "/$app/sw.js has no 'w40k-$app-' cache name"; fi
+  if [ -n "$EXPECT_VERSION" ]; then
+    if body_has "w40k-$app-$EXPECT_VERSION'"; then pass "/$app/sw.js cache is w40k-$app-$EXPECT_VERSION"
+    else fail "/$app/sw.js cache is not w40k-$app-$EXPECT_VERSION (found: $(grep -o "w40k-$app-[0-9A-Za-z.+-]*'" "$tmp/body" | head -1))"; fi
+  fi
+done
+
+# 5. Other files the apps need
+for p in /calc/manifest.webmanifest /js/parser.js; do
+  fetch "$p"
+  if [ "$CODE" = 200 ] && [ -s "$tmp/body" ]; then pass "$p 200"
+  else fail "$p: HTTP $CODE"; fi
+done
+
+if [ "$fails" -gt 0 ]; then echo "smoke: $fails check(s) FAILED against $BASE"; exit 1; fi
+echo "smoke: all checks passed against $BASE"
