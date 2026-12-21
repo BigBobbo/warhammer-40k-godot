@@ -8,10 +8,12 @@
     "./state": "./src/state/index.ts",
     "./state/node": "./src/state/node-codec.ts",
     "./core": "./src/core/index.ts",
-    "./replay": "./src/replay/index.ts"
+    "./replay": "./src/replay/index.ts",
+    "./data": "./src/data/index.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
-    "replay": "node src/replay/cli.ts"
+    "replay": "node src/replay/cli.ts",
+    "build:data": "node src/data/build.ts"
   }
 }
