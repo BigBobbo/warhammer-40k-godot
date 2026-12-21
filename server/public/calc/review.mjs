@@ -54,6 +54,8 @@ const zero = () => ({ A: { primary: 0, secondary: 0 }, B: { primary: 0, secondar
 
 /** The player turn index: 2 per battle round from 0, the first player's turn first. */
 export const turnIndex = (round, side, first) => (round - 1) * 2 + (side === first ? 0 : 1);
+/** The player turn in which side X lost a unit that went in battle round r: the other player's turn of r. */
+export const lossTurn = (X, r, first) => Math.max(0, turnIndex(Math.max(1, r), other(X), first));
 /** The player turn of an index: { round, turn (whose turn) }. */
 export const turnAt = (n, first) => ({ round: Math.floor(n / 2) + 1, turn: n % 2 === 0 ? first : other(first) });
 /** The VP total of a score ({ A: { primary, secondary } }) with Battle Ready. */
@@ -361,7 +363,7 @@ export function outcome(meta, { points = {}, dead = {} } = {}, from = 0) {
     let pts = 0, n = 0;
     for (const [tk, r] of Object.entries(dead)) {
       if (!tk.startsWith(`${X}:`) || !Number.isFinite(r)) continue;
-      if (Math.max(0, turnIndex(Math.max(1, r), other(X), first)) < from) continue;
+      if (lossTurn(X, r, first) < from) continue;
       pts += num(points[tk]); n++;
     }
     return { pts, n };
@@ -388,4 +390,192 @@ export function reviewBranch(variants, pi, at) {
   nb.steps.length = Math.min(nb.steps.length, at + 2);
   nb.cur = at + 1;
   return nb;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// LUCK VS DECISIONS (1.227.0): "if I had decided differently, would it have mattered much?" The forecast (the win chance
+// for me, meta.me, and my mean VP margin: forecast.mjs branchMetrics) is worked out before and after every player turn
+// of the game, from the real state at that moment, and the change is split three ways:
+//  - DICE (luck_n = A_n - B_n): turn n's own outcome, given the moves as played. B_n ("before turn n") is the forecast
+//    from the start of player turn n (the real score, units and cards then: startState / lossCap, as a branch
+//    starting there), knowing the positions of battle rounds 0..round(n) ("As played" steps; the last step carries
+//    on); A_n ("after turn n") is the forecast from the start of turn n + 1 with the SAME positions, so the only
+//    difference is what really happened in turn n (the dice, and the opponent's choices of targets the forecast does
+//    not see). Given to the player of turn n. A_n of a first-half turn is B_{n+1} (same start, same steps): one
+//    forecast. The last turn played ends at the real result (win 1, draw 0.5, loss 0; the real margin).
+//  - MOVES (moves_R = B_first(R) - the value just before: D for round 1, else A of the last turn of round R - 1): what
+//    the real positions of battle round R (both armies) changed against standing where round R - 1 left them. Neither
+//    luck nor a decision you tested: shown on its own.
+//    These telescope: actual - D = sum of dice + sum of moves (D: the forecast from the deployment, steps 0..0).
+//  - DECISIONS: only the alternatives you explored (⑂ What if…): at each split, the best alternative's forecast less
+//    "As played" forecast from the same moment (the ref the comparison table shows). Cost found = the sum over the
+//    splits of max(0, best gain). Not explored: nothing is claimed; the turns that hurt most are pointed out.
+// Every forecast here is 1,500 simulated games: a win chance is good to about ±2 points, so a swing under 3 points
+// (LUCK_NOISE) is not called anything.
+
+/** A win-chance difference under this is the forecast's noise (about ±2 points a value at 1,500 games). */
+export const LUCK_NOISE = 0.03;
+/** VP margin: the same for the mean margin (about ±1.5 VP a value). */
+export const LUCK_NOISE_VP = 2;
+/** A swing of the win chance this big or more is a big one (the headline). */
+export const LUCK_BIG = 0.10;
+const PLAYER_TURNS = 2 * ROUNDS;
+
+/** The player turns played (Turn done) in the game reviewed, at most 10. */
+export const playedTurns = (meta) => Math.min(PLAYER_TURNS, Array.isArray(meta?.turns) ? meta.turns.length : 0);
+
+/**
+ * The forecasts a luck-vs-decisions review needs. Each spec: { key ('t<start turn>:<last step>'), start (player turn
+ * index), startRound, startTurn (0: the first player's), side (whose turn it starts in), last (the last "As played"
+ * step it knows) }. D: the key of the forecast from the deployment; B[n], A[n]: the keys of B_n and A_n (A[n] null:
+ * the real result - the last turn of a game that is over, or of the 10th turn).
+ * -> { N, first, over, partial (the game is not over: the end is a forecast), D, B, A, specs }
+ */
+export function luckSpecs(meta) {
+  const N = playedTurns(meta), first = meta?.first === 'B' ? 'B' : 'A';
+  const maxStep = Math.max(0, Math.min(ROUNDS, Math.floor(num(meta?.rounds)) || ROUNDS));
+  const specs = new Map();
+  const add = (idx, last) => {
+    const l = Math.max(0, Math.min(last, maxStep)), key = `t${idx}:${l}`;
+    if (!specs.has(key)) specs.set(key, { key, start: idx, startRound: Math.floor(idx / 2) + 1, startTurn: idx % 2, side: turnAt(idx, first).turn, last: l });
+    return key;
+  };
+  const roundOf = (n) => Math.floor(n / 2) + 1;
+  if (!N) return { N: 0, first, over: !!meta?.over, partial: !meta?.over, D: null, B: [], A: [], specs: [] };
+  const D = add(0, 0), B = [], A = [];
+  for (let n = 0; n < N; n++) {
+    B.push(add(n, roundOf(n)));
+    A.push(n === N - 1 && (meta?.over || n + 1 >= PLAYER_TURNS) ? null : add(n + 1, roundOf(n)));
+  }
+  return { N, first, over: !!meta?.over, partial: !meta?.over, D, B, A, specs: [...specs.values()] };
+}
+
+/**
+ * A luck spec as a review path (the shape reviewPath gives a branch, for the Board's reviewEntry and lossCtx): the
+ * forecast starts at the spec's player turn, the models lost before it count (lossCap), the rest is forecast.
+ */
+export function luckPath(meta, ri, spec) {
+  const first = meta?.first === 'B' ? 'B' : 'A';
+  return {
+    ri, vi: null, meta, root: false, at: spec.startRound - 1, side: spec.side, first, startRound: spec.startRound, startTurn: spec.startTurn, kind: 'luck',
+    cap: { A: lossCap('A', spec.startRound, spec.startTurn, first), B: lossCap('B', spec.startRound, spec.startTurn, first) },
+  };
+}
+
+/**
+ * The points each side really lost in each player turn (a unit of X lost in battle round r: in the other player's turn
+ * of r, lossTurn). points: { 'A:key': pts }; dead: { 'A:key': round }. -> { me: [10], them: [10], unitsMe: [[tk]], unitsThem }
+ */
+export function turnLosses(meta, { points = {}, dead = {} } = {}) {
+  const me = meta?.me === 'B' ? 'B' : 'A', first = meta?.first === 'B' ? 'B' : 'A';
+  const out = { me: new Array(PLAYER_TURNS).fill(0), them: new Array(PLAYER_TURNS).fill(0), unitsMe: Array.from({ length: PLAYER_TURNS }, () => []), unitsThem: Array.from({ length: PLAYER_TURNS }, () => []) };
+  for (const [tk, r] of Object.entries(dead)) {
+    if (!Number.isFinite(r) || !/^[AB]:/.test(tk)) continue;
+    const X = tk[0], k = lossTurn(X, r, first);
+    if (k >= PLAYER_TURNS) continue;
+    if (X === me) { out.me[k] += num(points[tk]); out.unitsMe[k].push(tk); } else { out.them[k] += num(points[tk]); out.unitsThem[k].push(tk); }
+  }
+  return out;
+}
+
+/** The real result as a forecast value from my side: win 1 / draw 0.5 / loss 0 (not over: who is ahead), the margin. */
+export function actualValue(meta) {
+  const o = outcome(meta);
+  const win = o.result === 'win' ? 1 : o.result === 'loss' ? 0 : o.result === 'draw' ? 0.5 : o.margin > 0 ? 1 : o.margin < 0 ? 0 : 0.5;
+  return { win, margin: o.margin, actual: true, result: o.result };
+}
+
+const diff = (a, b) => (a && b ? { win: a.win - b.win, margin: a.margin - b.margin } : null);
+const addV = (a, b) => (a && b ? { win: a.win + b.win, margin: a.margin + b.margin } : null);
+const ZERO = { win: 0, margin: 0 };
+
+/**
+ * The luck-vs-decisions summary of a review. values: { specKey: { win, margin, lostMe: { byTurn }, lostThem } } (the
+ * forecasts worked out: branchMetrics from my side; a key missing = not worked out, or out of date); losses:
+ * turnLosses; decisions: one entry per alternative explored, { at (the step it leaves "As played" after: Turn at + 1),
+ * vi, label, kind ('decision' | 'chance'), ref (the "As played" forecast from the same moment), alt (its forecast) }.
+ * -> { specs, rows: [{ n, round, mover, mine, before, after, actual (after is the real result), luck, moves (the first
+ *      turn of a round: the moves of that round), lost: { exp: { me, them }, act: { me, them } } }],
+ *      totals: { complete, start, end, change, luck: { mine, theirs, total }, moves, lost: { exp, act } },
+ *      decisions: { tested, missing, splits: [{ at, round, label, vi, win, margin, n }], cost, best }, verdict, suggest, partial }
+ */
+export function luckSummary(meta, { values = {}, losses = null, decisions = [] } = {}) {
+  const sp = luckSpecs(meta), me = meta?.me === 'B' ? 'B' : 'A';
+  const val = (k) => { const x = k ? values?.[k] : null; return x && Number.isFinite(x.win) && Number.isFinite(x.margin) ? x : null; };
+  const real = actualValue(meta);
+  const rows = [];
+  let prevAfter = val(sp.D);
+  for (let n = 0; n < sp.N; n++) {
+    const t = turnAt(n, sp.first), before = val(sp.B[n]), after = sp.A[n] == null ? real : val(sp.A[n]);
+    const bt = (l) => { const v = l?.byTurn?.[n]; return Number.isFinite(v) ? v : null; };
+    rows.push({
+      n, round: t.round, mover: t.turn, mine: t.turn === me, before, after, actual: sp.A[n] == null, keys: { before: sp.B[n], after: sp.A[n] },
+      luck: diff(after, before), moves: n % 2 === 0 ? diff(before, prevAfter) : null,
+      lost: { exp: { me: bt(before?.lostMe), them: bt(before?.lostThem) }, act: { me: losses ? losses.me[n] : null, them: losses ? losses.them[n] : null } },
+    });
+    prevAfter = after;
+  }
+  const start = val(sp.D), end = rows.length ? rows[rows.length - 1].after : null;
+  const complete = !!start && rows.length > 0 && rows.every(r => r.before && r.after);
+  const sum = (pick) => rows.reduce((a, r) => { const x = pick(r); return x ? addV(a, x) : a; }, { ...ZERO });
+  const sumLost = (k, X) => rows.reduce((a, r) => (a == null || r.lost[k][X] == null ? null : a + r.lost[k][X]), 0);
+  const totals = {
+    complete, start, end, change: diff(end, start),
+    luck: complete ? { mine: sum(r => (r.mine ? r.luck : null)), theirs: sum(r => (r.mine ? null : r.luck)), total: sum(r => r.luck) } : null,
+    moves: complete ? sum(r => r.moves) : null,
+    lost: { exp: { me: sumLost('exp', 'me'), them: sumLost('exp', 'them') }, act: { me: sumLost('act', 'me'), them: sumLost('act', 'them') } },
+  };
+  // decisions: my alternatives (◆), each against "As played" from the same moment; per split, the best one
+  const mine = (decisions ?? []).filter(d => d && d.kind !== 'chance');
+  const bySplit = new Map();
+  let missing = 0;
+  for (const d of mine) {
+    const g = diff(d.alt, d.ref);
+    if (!g) { missing++; continue; }
+    const s = bySplit.get(d.at) ?? { at: d.at, round: d.at + 1, label: null, vi: null, win: -Infinity, margin: -Infinity, n: 0 };
+    if (g.win > s.win) { s.win = g.win; s.label = d.label; s.vi = d.vi; }
+    s.margin = Math.max(s.margin, g.margin); s.n++;
+    bySplit.set(d.at, s);
+  }
+  const splits = [...bySplit.values()].sort((a, b) => a.at - b.at);
+  const cost = { win: splits.reduce((a, s) => a + Math.max(0, s.win), 0), margin: splits.reduce((a, s) => a + Math.max(0, s.margin), 0) };
+  const best = splits.length ? splits.reduce((a, s) => (s.win > a.win ? s : a)) : null;
+  const dec = { tested: mine.length, missing, splits, cost, best };
+  // where a What if is most worth trying: the turns whose dice, or the rounds whose moves, cost me most
+  const hurts = [];
+  for (const r of rows) {
+    if (r.luck && r.luck.win <= -LUCK_NOISE) hurts.push({ round: r.round, n: r.n, kind: 'dice', mine: r.mine, win: r.luck.win });
+    if (r.moves && r.moves.win <= -LUCK_NOISE) hurts.push({ round: r.round, n: r.n, kind: 'moves', mine: null, win: r.moves.win });
+  }
+  const suggest = hurts.sort((a, b) => a.win - b.win).slice(0, 2);
+  return { specs: sp, rows, totals, decisions: dec, verdict: luckVerdict(totals, dec, sp), suggest, partial: sp.partial };
+}
+
+/**
+ * The headline and the one-line verdict. Thresholds: a win-chance swing of LUCK_BIG (10 points) or more is big;
+ * one factor is "mostly" it when it is at least twice the other (the other: under 3 points counts as nothing).
+ *  - close: neither the dice (sum over all turns) nor the decisions you tested moved the win chance by 10 points;
+ *  - dice: the dice did, and the decisions found are under half of it;
+ *  - decisions: the decisions found did, and the dice are under half of them;
+ *  - both: anything else.
+ * With no alternative explored, decisions count as 0 and the headline says it is the dice alone that is measured.
+ * -> { kind: 'close' | 'dice' | 'decisions' | 'both' | null (not worked out), headline, line }
+ */
+export function luckVerdict(totals, dec, sp = null) {
+  if (!totals?.complete) return { kind: null, headline: null, line: null };
+  const pct = (v) => { const r = Math.round(v * 100); return r > 0 ? `+${r}%` : r < 0 ? `−${-r}%` : '0%'; };
+  const pts = (v) => { const r = Math.round(v * 100); return r > 0 ? `+${r}` : r < 0 ? `−${-r}` : '0'; };
+  const L = totals.luck, dice = Math.abs(L.total.win), cost = dec?.cost?.win ?? 0, tested = (dec?.splits?.length ?? 0) > 0;
+  const kind = dice < LUCK_BIG && cost < LUCK_BIG ? 'close'
+    : (cost < LUCK_NOISE || dice >= 2 * cost) ? 'dice'
+      : (dice < LUCK_NOISE || cost >= 2 * dice) ? 'decisions' : 'both';
+  const dir = L.total.win < 0 ? 'against you' : 'for you';
+  const headline = kind === 'close' ? 'No big swing: neither the dice nor the decisions you tested moved your win chance by 10%'
+    : kind === 'dice' ? `Mostly the dice (${dir})` : kind === 'decisions' ? 'Mostly decisions' : `Both the dice (${dir}) and decisions`;
+  let decTxt;
+  if (!tested) decTxt = dec?.tested ? 'decisions you tested: not worked out' : 'decisions: none tested (⑂ What if…)';
+  else if (dec.best && dec.best.win > 0) decTxt = `decisions you tested: ${pct(-cost)} (Turn ${dec.best.round}: “${dec.best.label}” ${pct(dec.best.win)})`;
+  else decTxt = `decisions you tested: 0% (Turn ${dec.best.round}: “${dec.best.label}” ${pct(dec.best.win)}, no better)`;
+  const line = `Dice: ${pct(L.total.win)} (your turns ${pts(L.mine.win)}, theirs ${pts(L.theirs.win)}) · moves vs standing still: ${pct(totals.moves.win)} · ${decTxt}`;
+  return { kind, headline: `${headline}${!tested && kind !== 'close' ? ' (no What if tested)' : ''}${sp?.partial ? ' (game not over)' : ''}`, line };
 }

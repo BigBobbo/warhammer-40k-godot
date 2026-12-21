@@ -8,7 +8,9 @@
 //    the second player turn, with the real score and the units destroyed before it (models lost later in the game do
 //    not count yet), and is set against "As played" forecast from the same moment (same seed, same start);
 //  - the comparison table: What happened from then on, the "As played" forecast, the alternative with its differences;
-//  - the 📒 prediction record card on the live table offers the same review (and reopens it).
+//  - the 📒 prediction record card on the live table offers the same review (and reopens it);
+//  - ⚖ Luck vs decisions (1.227.0): the forecast before and after every player turn, the dice by side, the moves of
+//    each round, the decisions tested (the Turn 3 alternative), expected against real losses turn by turn.
 //
 // Run: cd server && npm run test:e2e:calc:review   (screenshots to $CALC_SHOTS, default tests/screenshots/)
 import { spawn } from 'child_process';
@@ -64,7 +66,7 @@ try {
   const ctx = await browser.newContext({ ...devices['Pixel 7'], deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   const errs = [], logs = [];
-  page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); if (/\[board\] review|\[calc\] review/.test(m.text())) logs.push(m.text()); });
+  page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); if (/\[board\] review|\[calc\] review|\[calc\] luck vs decisions/.test(m.text())) logs.push(m.text()); });
   page.on('pageerror', e => errs.push(String(e)));
   page.on('dialog', d => d.accept());
   await page.goto(`${BASE}/calc/`); await page.waitForSelector('textarea[data-side="A"]');
@@ -215,6 +217,79 @@ try {
   await page.locator('#board-treemap-host').screenshot({ path: shot });
   await page.evaluate(() => { document.querySelector('header.top').style.visibility = ''; });
   console.log(`  screenshot: ${shot}`);
+
+  // ---- ⚖ Luck vs decisions (1.227.0): on demand, ~15 forecasts of the game as played
+  check('⚖ Luck vs decisions is on the review card, off until tapped', (await page.locator('#board-review-luck-btn').count()) === 1 && (await page.locator('#board-luck').count()) === 0);
+  await intoView(page.locator('#board-review-luck-btn'));
+  await page.tap('#board-review-luck-btn');
+  await page.waitForSelector('#board-luck');
+  await page.waitForFunction(() => !window.__calc.mission().busy && document.querySelector('#board-luck[data-state="done"]'), null, { timeout: 300000 });
+  const LK = await page.evaluate(() => {
+    const b = window.__calc.board().review, m = window.__calc.mission();
+    const pick = (k) => { const x = (m.compare ?? []).find(c => c.key === k)?.result; return x ? { win: x.pWinA, margin: x.margin.mean, byA: x.A.lost.byTurn, byB: x.B.lost.byTurn, trials: x.trials } : null; };
+    const L = b.luck(), keys = [...new Set([L.specs.D, ...L.specs.B, ...L.specs.A.filter(Boolean)])];
+    const el = document.getElementById('board-luck'), d = el.dataset;
+    const n = (v) => (v === '' || v == null ? null : Number(v));
+    return {
+      specs: L.specs, keys, res: Object.fromEntries(keys.map(k => [k, pick(k)])), luckKeys: (m.compare ?? []).filter(c => String(c.key).startsWith('luck:')).map(c => c.key),
+      params: m.luckParams(), verdict: L.verdict, decisions: L.decisions,
+      card: { start: n(d.start), end: n(d.end), startM: n(d.startMargin), endM: n(d.endMargin), luck: n(d.luckTotal), mine: n(d.luckMine), theirs: n(d.luckTheirs), moves: n(d.moves), luckM: n(d.luckTotalMargin), movesM: n(d.movesMargin) },
+      rows: [...el.querySelectorAll('#board-luck-turns tr[data-n]')].map(e => ({ n: Number(e.dataset.n), mover: e.dataset.mover, mine: e.dataset.mine === '1', kb: e.dataset.keyBefore, ka: e.dataset.keyAfter, actual: e.dataset.actual === '1',
+        before: n(e.dataset.before), after: n(e.dataset.after), bm: n(e.dataset.beforeMargin), am: n(e.dataset.afterMargin), luck: n(e.dataset.luck), expMe: n(e.dataset.expMe), actMe: n(e.dataset.actMe), expThem: n(e.dataset.expThem), actThem: n(e.dataset.actThem),
+        cells: [...e.querySelectorAll('td')].map(td => td.textContent.replace(/\s+/g, ' ').trim()) })),
+      moves: [...el.querySelectorAll('#board-luck-turns tr.lk-moves')].map(e => ({ round: Number(e.dataset.round), moves: n(e.dataset.moves), text: e.textContent.replace(/\s+/g, ' ').trim() })),
+      totals: Object.fromEntries([...el.querySelectorAll('#board-luck-totals tbody tr')].map(e => [e.id, { win: n(e.dataset.win), cells: [...e.querySelectorAll('td')].map(td => td.textContent.replace(/\s+/g, ' ').trim()) }])),
+      dec: (() => { const e = document.getElementById('board-luck-decision'); return { round: n(e.dataset.round), label: e.dataset.label, gain: n(e.dataset.gain), gainM: n(e.dataset.gainMargin), cost: n(e.dataset.cost), vi: n(e.dataset.vi), text: e.textContent.replace(/\s+/g, ' ').trim() }; })(),
+      line: document.getElementById('board-luck-verdict')?.textContent.trim(), headline: document.getElementById('board-luck-headline')?.textContent.trim(),
+    };
+  });
+  check('⚖: 15 forecasts of "As played" (the deployment, before each of the 10 player turns, after each second-half turn but the last), 1,500 games each', LK.luckKeys.length === 15 && LK.keys.length === 15 && LK.keys.every(k => LK.res[k]?.trials === 1500), JSON.stringify({ keys: LK.luckKeys, specs: LK.specs }));
+  const prm = Object.fromEntries(LK.params.map(x => [x.key, x.P]));
+  const pD = prm[LK.specs.D], pB5 = prm[LK.specs.B[5]], pA5 = prm[LK.specs.A[5]];
+  check('… each from the real game at that moment: the deployment (round 1, first turn, the Deploy step only); before my turn of round 3 (the same start as the Turn 3 alternative\'s "As played" forecast); after it (round 4, its first turn, the positions to Turn 3 only)',
+    pD?.startRound === 1 && pD.startTurn === 0 && pD.stepsPlanned === 1 && pD.start.A.primary === 0 && pB5 && JSON.stringify(pB5) === JSON.stringify(r0) && pA5?.startRound === 4 && pA5.startTurn === 0 && pA5.stepsPlanned === 4 && pA5.start.A.primary === 10 && pA5.start.B.primary === 15 && JSON.stringify(pA5.start.B.destroyed) === '["Beastboss","Flash Gitz"]',
+    JSON.stringify({ pD, pB5, r0, pA5 }));
+  check('… "before my turn of round 3" is the very forecast the Turn 3 alternative is compared with (same inputs, same numbers)', Math.abs(LK.res[LK.specs.B[5]].win - res.ref.pWinA) < 1e-12 && Math.abs(LK.res[LK.specs.B[5]].margin - res.ref.margin) < 1e-9, JSON.stringify({ b5: LK.res[LK.specs.B[5]], ref: res.ref }));
+  check('the turns table: one row per player turn played (10), the Orks first, a "moves" row before the first turn of each battle round', LK.rows.length === 10 && LK.rows.map(r => r.mover).join('') === 'BABABABABA' && LK.rows.filter(r => r.mine).length === 5 && LK.moves.length === 5 && LK.moves.map(x => x.round).join() === '1,2,3,4,5', JSON.stringify(LK.rows.map(r => [r.n, r.mover])));
+  const near = (a, b, eps = 6e-5) => a != null && b != null && Math.abs(a - b) <= eps;
+  const rowOk = LK.rows.map(r => {
+    const B = LK.res[r.kb], A = r.ka ? LK.res[r.ka] : null;
+    return near(r.before, B?.win) && near(r.bm, B?.margin, 0.006) && (r.actual ? r.n === 9 && r.after === 0 && r.am === -10 : near(r.after, A?.win) && near(r.am, A?.margin, 0.006)) && near(r.luck, r.after - r.before, 2e-4);
+  });
+  check('… every before → after is the forecast result (my win chance, A; my VP margin), the last turn ends at the real result (a loss by 10)', rowOk.every(Boolean), JSON.stringify(LK.rows.map((r, i) => [r.n, rowOk[i], r.before, r.after, r.kb, r.ka, LK.res[r.kb]?.win, r.ka ? LK.res[r.ka]?.win : 'actual'])));
+  check('… a first-half turn\'s "after" is the next turn\'s "before" (one forecast)', [0, 2, 4, 6, 8].every(n => LK.rows[n].ka === LK.rows[n + 1].kb && LK.rows[n].after === LK.rows[n + 1].before));
+  const c = LK.card, sumLuck = LK.rows.reduce((a, r) => a + r.luck, 0), sumMoves = LK.moves.reduce((a, x) => a + x.moves, 0);
+  check(`start + all the dice + all the moves = the end: ${c.start} + ${sumLuck.toFixed(4)} + ${sumMoves.toFixed(4)} = ${c.end}`, near(c.start + sumLuck + sumMoves, c.end, 2e-3) && near(c.start + c.luck + c.moves, c.end, 2e-4) && near(c.mine + c.theirs, c.luck, 2e-4) && near(c.startM + c.luckM + c.movesM, c.endM, 0.02) && c.end === 0 && c.endM === -10 && near(c.start, LK.res[LK.specs.D].win), JSON.stringify(c));
+  const pctOf = (cell) => Number(String(cell).replace('−', '-').replace('%', '').replace('+', ''));
+  const T = LK.totals, shown = ['board-luck-start', 'board-luck-dice-mine', 'board-luck-dice-theirs', 'board-luck-moves'].map(id => pctOf(T[id].cells[1]));
+  check('… and in the totals table as shown (rounded): start + dice (yours, theirs) + moves = the result (lost: 0%), within rounding', T['board-luck-end'].cells[1] === 'lost' && Math.abs(shown.reduce((a, v) => a + v, 0)) <= 2 && shown[0] === Math.round(c.start * 100), JSON.stringify(T));
+  const mineRow = rows.find(x => x.vi === String(alt.vi)), refRow = rows.find(x => x.ref);
+  const tableDelta = num(mineRow.deltas.find(([k]) => k === 'win')[1]);
+  const decShown = (() => { const m2 = /Turn 3: “Instead \(Turn 3\)” ([+−]?\d+)%/.exec(LK.dec.text); return m2 ? num(m2[1]) : null; })();
+  check('the decisions line names the Turn 3 alternative, with the same gain as the comparison table\'s difference', LK.dec.round === 3 && LK.dec.label === 'Instead (Turn 3)' && LK.dec.vi === alt.vi && near(LK.dec.gain, mineRow.win - refRow.win, 2e-4) && near(LK.dec.gainM, mineRow.margin - refRow.margin, 0.02) && decShown === tableDelta && near(LK.dec.cost, Math.max(0, mineRow.win - refRow.win), 2e-4), JSON.stringify({ dec: LK.dec, tableDelta, mine: mineRow.win, ref: refRow.win }));
+  check(`the verdict line: "${LK.line}" — headline "${LK.headline}"`, /^Dice: [−+]?\d+% \(your turns [−+]?\d+, theirs [−+]?\d+\) · moves vs standing still: [−+]?\d+% · decisions you tested: [−+]?\d+% \(Turn 3: “Instead \(Turn 3\)” [−+]?\d+%/.test(LK.line ?? '') && !!LK.headline && ['close', 'dice', 'decisions', 'both'].includes(LK.verdict.kind));
+  // the losses: the record (a unit of X lost in battle round r: in the other player's turn of r; the Orks first) and byTurn
+  const pts = (n) => U[n].points;
+  const actMe = [0, 0, pts('Grey Hunters'), 0, 0, 0, pts('Scout Squad (1)'), 0, 0, 0], actThem = [0, 0, 0, pts('Beastboss'), 0, pts('Flash Gitz'), 0, 0, 0, 0];
+  check('the real losses by turn are the record: the Grey Hunters in their turn of round 2, the Beastboss in mine, the Flash Gitz in my turn of round 3, the Scout Squad in their turn of round 4', JSON.stringify(LK.rows.map(r => r.actMe)) === JSON.stringify(actMe) && JSON.stringify(LK.rows.map(r => r.actThem)) === JSON.stringify(actThem), JSON.stringify(LK.rows.map(r => [r.actMe, r.actThem])));
+  check('… the expected losses of each turn are the "before" forecast\'s byTurn for that turn (A mine, B theirs)', LK.rows.every(r => near(r.expMe, LK.res[r.kb].byA[r.n], 0.006) && near(r.expThem, LK.res[r.kb].byB[r.n], 0.006)) && LK.rows.some(r => r.expMe > 0) && LK.rows.some(r => r.expThem > 0), JSON.stringify(LK.rows.map(r => [r.expMe, r.expThem])));
+  // the picture: the luck-vs-decisions section of the review card
+  await page.evaluate(() => { document.querySelector('header.top').style.visibility = 'hidden'; document.getElementById('board-luck').scrollIntoView({ block: 'start' }); });
+  await page.waitForTimeout(300);
+  const luckShot = join(SHOTS, 'calc_227_luck_vs_decisions.png');
+  await page.locator('#board-luck').screenshot({ path: luckShot });
+  await page.evaluate(() => { document.querySelector('header.top').style.visibility = ''; });
+  console.log(`  screenshot: ${luckShot}`);
+  // the alternative changes: its old forecast is not shown as current; worked out again, the luck forecasts are reused
+  await page.tap('button[data-action="board-step"][data-i="3"]');
+  await set(tkOf('Thunderwolf Cavalry (1)'), 38, 40);
+  await page.waitForSelector('#board-luck-dec-missing');
+  const stale = await page.evaluate(() => { const e = document.getElementById('board-luck-decision'); return { gain: e.dataset.gain ?? null, tested: e.dataset.tested, state: document.getElementById('board-luck').dataset.state, text: e.textContent.replace(/\s+/g, ' ').trim() }; });
+  check('the alternative moved: the decisions line says it is not worked out (no old gain shown), the dice and moves stay (they do not depend on it)', stale.gain == null && stale.tested === '1' && stale.state === 'done' && /1 alternative not worked out/.test(stale.text), JSON.stringify(stale));
+  // (a run may already have started on its own: then there is no button, and it is waited for)
+  if (await page.locator('#board-luck-run').count()) { await intoView(page.locator('#board-luck-run')); await page.tap('#board-luck-run'); }
+  await page.waitForFunction(() => !window.__calc.mission().busy && document.querySelector('#board-luck-decision[data-gain]'), null, { timeout: 240000 });
+  check('… ⚡ Work out: the alternative again, the 15 luck forecasts reused (not worked out again)', logs.some(l => /luck vs decisions: 0 forecast\(s\) to work out, 15 reused/.test(l)), logs.filter(l => /luck/.test(l)).join(' | '));
 
   // ---- the 📒 prediction record card (Play, the live table): Review this game reopens the same review
   await page.tap('button[data-action="view"][data-value="play"]');

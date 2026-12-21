@@ -544,6 +544,13 @@ table.dist.tm-stats tr.rv-head td { font-size: 11px; font-weight: 600; color: va
 table.dist.tm-stats tr.rv-real td { font-style: italic; }
 table.dist.tm-stats tr.ref td:first-child { font-weight: 600; }
 table.dist.rv-turns th:first-child, table.dist.rv-turns td:first-child { width: 24%; }
+/* luck vs decisions (1.227.0): the verdict, the totals, the turns before -> after with the moves of each round */
+.lk { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 2px; }
+table.dist.lk-totals th:first-child, table.dist.lk-totals td:first-child { width: 56%; }
+table.dist.lk-turns th { font-size: 11px; font-weight: 600; }
+table.dist.lk-turns th:first-child, table.dist.lk-turns td:first-child { width: 19%; }
+table.dist.tm-stats tr.lk-moves td { font-size: 11px; color: var(--text-muted); font-style: italic; padding-top: 6px; white-space: normal; }
+.tm-stats tr.lk-moves .d { display: inline; font-style: normal; }
 
 /* Mission set-up checklist (Mission > Plan / Play) and the set-up lock on the Board */
 .setup > summary { font-weight: 600; }

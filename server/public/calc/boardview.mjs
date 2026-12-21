@@ -35,7 +35,7 @@ import { plannedPrimary } from './forecast.mjs';
 import { carryTokens } from './layoutcopy.mjs';
 import { primaryCardHtml } from './primarycard.mjs';
 import { RULES as MISSION_RULES } from './missions-11e.mjs';
-import { buildReview, playedIndex, deathRounds, matchLog, reviewPath, refKey, startState, outcome, reviewBranch, totalsOf, REVIEW_NAME } from './review.mjs';
+import { buildReview, playedIndex, deathRounds, matchLog, reviewPath, refKey, startState, outcome, reviewBranch, totalsOf, REVIEW_NAME, luckSpecs, luckPath, luckSummary, turnLosses, LUCK_NOISE } from './review.mjs';
 
 // fixed map colours (not theme tokens): the board reads the same in light and
 // dark mode and exports to an image unchanged
@@ -2717,7 +2717,7 @@ function branchNumbers() {
   if (numbersMemo) return numbersMemo;
   const bs = ctx.branchStats?.();
   numbersMemo = !bs ? { w: ctx.branchWins?.() ?? { wins: {}, busy: false }, stats: {}, refs: {} }
-    : { w: { wins: Object.fromEntries(Object.entries(bs.stats).map(([k, x]) => [k, x.win])), busy: bs.busy, table: bs.table }, stats: bs.stats, trials: bs.trials, refs: bs.refs ?? {} };
+    : { w: { wins: Object.fromEntries(Object.entries(bs.stats).map(([k, x]) => [k, x.win])), busy: bs.busy, table: bs.table }, stats: bs.stats, trials: bs.trials, refs: bs.refs ?? {}, luck: bs.luck ?? {} };
   queueMicrotask(() => { numbersMemo = null; });
   return numbersMemo;
 }
@@ -2789,6 +2789,87 @@ function reviewDeaths(meta) {
   }
   return { dead, points };
 }
+/**
+ * Luck vs decisions of a review (1.227.0): review.mjs luckSummary over the forecasts worked out (missionview
+ * branchStats: the luck forecasts by key, the alternatives and the "As played" forecasts they are set against).
+ */
+function luckData(info) {
+  const { vs, ri, meta } = info, nb = branchNumbers();
+  const values = {};
+  for (const sp of luckSpecs(meta).specs) { const v = nb.luck?.[luckKey(ri, sp.key)]; if (v) values[sp.key] = v; }
+  // the alternatives explored (⑂ What if…), each with the "As played" forecast from the same moment (its ref)
+  const decisions = [];
+  vs.forEach((v, vi) => {
+    const rp = vi === ri ? null : reviewPath(vs, vi);
+    if (!rp || rp.root || rp.ri !== ri) return;
+    const key = refKey(rp, resolveSteps(vs, vi).length - 1);
+    decisions.push({ at: rp.at, vi, label: v.branch?.label ?? v.name, kind: rp.kind, ref: nb.refs?.[key] ?? null, alt: nb.stats?.[vi] ?? null });
+  });
+  const sum = luckSummary(meta, { values, losses: turnLosses(meta, reviewDeaths(meta)), decisions });
+  return { ...sum, busy: !!nb.w?.busy, table: !!nb.w?.table, trials: nb.trials ?? 1500, have: Object.keys(values).length };
+}
+function luckHtml(info) {
+  const { meta, ri } = info, esc = ctx.esc;
+  if (!meta.luck) return '';
+  const L = luckData(info), T = L.totals, sp = L.specs, me = meta.me === 'B' ? 'B' : 'A';
+  if (!sp.N) return `<div class="lk" id="board-luck" data-state="none"><div class="tiny muted">No turn of this game was ended on the tracker: there is nothing to split into luck and decisions.</div></div>`;
+  const pc = (v) => `${Math.round(v * 100)}%`;
+  const pts = (v) => sgn(v * 100);
+  // a swing: green / red when it is more than the forecast's noise, grey under it
+  const sw = (dv, k) => (dv ? `<span class="d${Math.abs(dv.win) < LUCK_NOISE ? '' : dv.win > 0 ? ' up' : ' down'}" data-d="${k}" title="VP margin ${sgn(dv.margin)}">${pts(dv.win)}</span>` : '');
+  const valTxt = (v) => (v == null ? '…' : v.actual ? ({ win: 'won', loss: 'lost', draw: 'draw' }[v.result] ?? pc(v.win)) : pc(v.win));
+  const f4 = (x) => (x == null ? '' : x.toFixed(4)), f2 = (x) => (x == null ? '' : x.toFixed(2));
+  const who = (X) => `<b style="color:var(--side-${X.toLowerCase()}-ink)">${X === me ? 'You' : 'Opp'}</b>`;
+  const lossCell = (e, a) => `${e == null ? '…' : nfmt(e)} · <b>${a == null ? '–' : nfmt(a)}</b>`;
+  const busy = L.busy ? `<span class="tiny muted" id="board-luck-busy"> · working out ${sp.specs.length - L.have > 0 ? `${sp.specs.length - L.have} forecast${sp.specs.length - L.have === 1 ? '' : 's'}` : 'the alternatives'}…</span>` : '';
+  const head = `<div class="small" style="margin-top:6px"><b>⚖ Luck vs decisions</b>${T.complete && L.verdict.headline ? `: <span id="board-luck-headline" data-kind="${L.verdict.kind}">${esc(L.verdict.headline)}</span>` : ''}${busy}</div>`;
+  if (!T.complete && L.busy) {
+    return `<div class="lk" id="board-luck" data-state="busy">${head}<div class="tiny muted">The game as played, forecast from the deployment and from before and after each of its ${sp.N} player turns: ${sp.specs.length} forecasts of ${nfmt(L.trials)} simulated games each.</div></div>`;
+  }
+  if (!T.complete) {
+    return `<div class="lk" id="board-luck" data-state="stale">${head}<div class="row tiny" style="gap:6px;align-items:center;margin-top:2px"><span class="grow muted">Not worked out, or out of date (the lists, the board or the game changed since).</span>
+      <button class="chip" data-action="board-review-luck-run" id="board-luck-run">⚡ Work it out</button></div></div>`;
+  }
+  // the turns: before → after (the dice of that turn), and the moves of each battle round before its first turn
+  let prev = T.start;
+  const body = L.rows.map(r => {
+    const mv = r.n % 2 === 0 ? `<tr class="lk-moves" data-round="${r.round}" data-moves="${f4(r.moves?.win)}" data-moves-margin="${f2(r.moves?.margin)}"><td colspan="4">Round ${r.round} moves (both armies) vs standing still: ${valTxt(prev)} → ${valTxt(r.before)} ${sw(r.moves, 'moves')}</td></tr>` : '';
+    prev = r.after;
+    const e = r.lost.exp, a = r.lost.act;
+    return `${mv}<tr data-n="${r.n}" data-round="${r.round}" data-mover="${r.mover}" data-mine="${r.mine ? 1 : 0}" data-key-before="${esc(luckKey(ri, r.keys.before))}" data-key-after="${r.keys.after ? esc(luckKey(ri, r.keys.after)) : ''}"${r.actual ? ' data-actual="1"' : ''}
+      data-before="${f4(r.before.win)}" data-after="${f4(r.after.win)}" data-before-margin="${f2(r.before.margin)}" data-after-margin="${f2(r.after.margin)}" data-luck="${f4(r.luck.win)}" data-luck-margin="${f2(r.luck.margin)}"
+      data-exp-me="${f2(e.me)}" data-act-me="${a.me ?? ''}" data-exp-them="${f2(e.them)}" data-act-them="${a.them ?? ''}">
+      <td>T${r.n + 1} · ${who(r.mover)}</td><td>${valTxt(r.before)} → ${valTxt(r.after)}${sw(r.luck, 'luck')}</td><td>${lossCell(e.me, a.me)}</td><td>${lossCell(e.them, a.them)}</td></tr>`;
+  }).join('');
+  const turns = `<table class="dist tm-stats lk-turns" id="board-luck-turns"><thead><tr><th>Turn</th><th>You win: before → after</th><th>You lose: exp. · real</th><th>They lose: exp. · real</th></tr></thead><tbody>${body}</tbody></table>`;
+  // the totals: start, the dice by side, the moves, the end; the decisions you tested
+  const D = L.decisions, best = D.best;
+  const trow = (id, label, v, signed) => `<tr id="${id}" data-win="${f4(v?.win)}" data-margin="${f2(v?.margin)}"><td>${label}</td><td>${v == null ? '…' : signed ? `<b>${pts(v.win)}</b>` : `<b>${valTxt(v)}</b>`}</td><td>${v == null ? '' : sgn(v.margin)}</td></tr>`;
+  const costV = D.splits.length ? { win: -D.cost.win, margin: -D.cost.margin } : null;
+  const totals = `<table class="dist tm-stats lk-totals" id="board-luck-totals"><thead><tr><th></th><th>You win</th><th>VP ±</th></tr></thead><tbody>
+    ${trow('board-luck-start', 'Forecast after deployment', T.start, false)}
+    ${trow('board-luck-dice-mine', 'Dice in your turns', T.luck.mine, true)}
+    ${trow('board-luck-dice-theirs', 'Dice in their turns', T.luck.theirs, true)}
+    ${trow('board-luck-moves', 'Moves vs standing still', T.moves, true)}
+    ${trow('board-luck-end', L.partial ? 'Forecast now (not over)' : 'Result', T.end, false)}
+    ${costV ? trow('board-luck-cost', `Decisions you tested${best ? ` (best: Turn ${best.round})` : ''}`, costV, true) : ''}</tbody></table>`;
+  // the decisions: each split, its best alternative against "As played" from the same moment
+  const decTxt = D.splits.length
+    ? D.splits.map(x => `<span data-split="${x.at}" data-round="${x.round}" data-vi="${x.vi}" data-gain="${f4(x.win)}" data-gain-margin="${f2(x.margin)}">Turn ${x.round}: “${esc(x.label)}” <b>${pts(x.win)}%</b> (VP ${sgn(x.margin)})${x.n > 1 ? ` · best of ${x.n}` : ''}</span>`).join(' · ')
+      + ` <span class="muted">against ${esc(REVIEW_NAME)} forecast from the same moment.</span>`
+    : D.tested ? '' : `None tested. ${L.suggest.length ? `Where a different move might have mattered most: ${L.suggest.map(x => `<b>Turn ${x.round}</b> (${x.kind === 'dice' ? `dice in ${x.mine ? 'your' : 'their'} turn` : 'the moves'} ${pts(x.win)}%)`).join(', ')}. ` : ''}Go to that turn of “${esc(REVIEW_NAME)}” and tap <b>⑂ What if…</b>.`;
+  const missing = D.missing ? ` <span id="board-luck-dec-missing">${D.missing} alternative${D.missing === 1 ? '' : 's'} not worked out${L.busy ? ' yet' : ''}.</span>${L.busy ? '' : ' <button class="chip" data-action="board-review-luck-run" id="board-luck-run">⚡ Work out</button>'}` : '';
+  const dec = `<div class="tiny" id="board-luck-decision"${best ? ` data-round="${best.round}" data-vi="${best.vi}" data-label="${esc(best.label)}" data-gain="${f4(best.win)}" data-gain-margin="${f2(best.margin)}"` : ''} data-cost="${f4(D.cost.win)}" data-cost-margin="${f2(D.cost.margin)}" data-tested="${D.tested}" style="margin-top:4px"><b>Decisions:</b> ${decTxt}${missing}</div>`;
+  const lostTot = (k, X) => (T.lost[k][X] == null ? '…' : nfmt(T.lost[k][X]));
+  return `<div class="lk" id="board-luck" data-state="done" data-start="${f4(T.start.win)}" data-end="${f4(T.end.win)}" data-start-margin="${f2(T.start.margin)}" data-end-margin="${f2(T.end.margin)}"
+    data-luck-total="${f4(T.luck.total.win)}" data-luck-mine="${f4(T.luck.mine.win)}" data-luck-theirs="${f4(T.luck.theirs.win)}" data-moves="${f4(T.moves.win)}" data-luck-total-margin="${f2(T.luck.total.margin)}" data-moves-margin="${f2(T.moves.margin)}" data-partial="${L.partial ? 1 : 0}">
+    ${head}
+    <div class="tiny" id="board-luck-verdict" style="margin-top:2px">${esc(L.verdict.line)}</div>
+    ${totals}${dec}
+    ${turns}
+    <div class="tiny" id="board-luck-lost" style="margin-top:2px">Points lost, expected turn by turn · real: you <b>${lostTot('exp', 'me')} · ${lostTot('act', 'me')}</b>, they <b>${lostTot('exp', 'them')} · ${lostTot('act', 'them')}</b>.</div>
+    <div class="tiny muted" id="board-luck-how" style="margin-top:4px">Each figure is a forecast of ${nfmt(L.trials)} simulated games: about ±2% on a win chance, so a swing under 3% (grey) is noise, not luck or a decision. <b>Dice</b>: the forecast after a turn less the one before it, with the same positions: what the dice did in that turn, and anything else in it the forecast did not see coming (targets picked, VP it did not expect). <b>Moves</b>: a round’s real positions against standing where the round before left them. <b>Decisions</b>: only the alternatives you tried. Start + dice + moves = the end. The forecast does not see stratagems or most army rules.</div></div>`;
+}
 function reviewCardHtml(info) {
   const { meta } = info, esc = ctx.esc, b = boardState();
   const me = meta.me === 'B' ? 'B' : 'A', opp = otherSide(me), first = meta.first === 'B' ? 'B' : 'A';
@@ -2810,10 +2891,12 @@ function reviewCardHtml(info) {
     <div class="tiny muted">VP: yours–theirs after each player turn (Battle Ready in). Forecast said: your win chance the forecast gave in that turn, and its VP margin (kept by the 📒 prediction record${meta.log ? '' : ': not found for this game'}). Destroyed: the units that player’s turn destroyed.</div>` : '';
   const notes = meta.notes ?? [];
   return `<div class="card tm" id="board-review" data-game="${esc(meta.game ?? '')}" data-result="${o.result ?? ''}" data-margin="${o.margin}" data-lost-me="${o.lostMe}" data-lost-them="${o.lostThem}" data-turns="${(meta.turns ?? []).length}">
-    <div class="row" style="gap:6px;align-items:center"><span class="small grow">📼 <b>${esc(meta.name || 'This game')}</b>: ${res} <b>${o.score.me}–${o.score.them}</b> VP</span>
-      <button class="chip${open ? ' on' : ''}" data-action="board-review-turns" id="board-review-turns-btn" aria-expanded="${open}">Turn by turn</button></div>
+    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><span class="small grow">📼 <b>${esc(meta.name || 'This game')}</b>: ${res} <b>${o.score.me}–${o.score.them}</b> VP</span>
+      <button class="chip${open ? ' on' : ''}" data-action="board-review-turns" id="board-review-turns-btn" aria-expanded="${open}">Turn by turn</button>
+      <button class="chip${meta.luck ? ' on' : ''}" data-action="board-review-luck" id="board-review-luck-btn" aria-expanded="${!!meta.luck}" title="Would other decisions have mattered? The forecast before and after every turn of the game: what the dice did, what the moves did, and what the alternatives you tried would have done">⚖ Luck vs decisions</button></div>
     <div class="tiny" id="board-review-losses">You lost <b>${nfmt(o.lostMe)} pts</b> (${o.unitsMe} unit${o.unitsMe === 1 ? '' : 's'}) · they lost <b>${nfmt(o.lostThem)} pts</b> (${o.unitsThem} unit${o.unitsThem === 1 ? '' : 's'}) · ${nm(first)} went first.</div>
     ${table}
+    ${luckHtml(info)}
     ${notes.length ? `<div class="tiny" id="board-review-notes" style="color:var(--warn-ink);margin-top:4px">${notes.map(n => `<div>⚠ ${esc(n)}</div>`).join('')}</div>` : ''}
     <div class="tiny muted" id="board-review-how" style="margin-top:4px">“${esc(REVIEW_NAME)}” is the table at the end of each battle round of the game. Go to a turn and tap <b>⑂ What if…</b> to play it differently: the forecast starts from the real game at that moment (score, units lost, cards scored) and is set against what you did, forecast from the same moment.</div></div>`;
 }
@@ -6633,6 +6716,24 @@ export function boardAction(action, el) {
       persistBoard();
       return 'render';
     }
+    case 'board-review-luck': {
+      // ⚖ Luck vs decisions (1.227.0): on demand - ~15 forecasts of the game as played; off again on a second tap
+      const info = reviewInfo();
+      if (!info) return null;
+      info.meta.luck = !info.meta.luck;
+      if (!info.meta.luck) delete info.meta.luck;
+      persistBoard();
+      const L = info.meta.luck ? luckData(info) : null;
+      console.log(`[board] review: luck vs decisions ${L ? `on (${L.specs.specs.length} forecast(s) for ${L.specs.N} player turn(s), ${L.have} already worked out; ${L.decisions.tested} alternative(s) explored)` : 'off'}`);
+      if (L && (!L.totals.complete || L.decisions.missing)) ctx.forecastBranches?.();
+      refreshBoard();
+      return null;
+    }
+    case 'board-review-luck-run':
+      console.log('[board] review: luck vs decisions - working it out again');
+      ctx.forecastBranches?.();
+      refreshBoard();
+      return null;
     case 'board-review-turns':
       b.revTurns = !b.revTurns;
       refreshBoard();
@@ -7172,6 +7273,31 @@ export function boardReviewRefs() {
   return [...out.values()];
 }
 /**
+ * The forecasts of a luck-vs-decisions review (1.227.0, review.mjs luckSpecs): for each review whose ⚖ was tapped
+ * (review.luck), "As played" forecast from the deployment and from the start of each player turn, knowing the
+ * positions up to a given battle round, with the real state at that moment - built as the refs above are (the same
+ * start for the same moment and length: B_n of my turn of round r is the ref of an alternative made in Turn r).
+ * -> [{ key: 'luck:<ri>:<spec key>', spec, ri, label, plan, review }]
+ */
+export function boardLuckRefs() {
+  const root = planRoot();
+  if (!root) return [];
+  const out = [];
+  root.variants.forEach((vv, ri) => {
+    if (vv.parent != null || !vv.review?.luck) return;
+    const meta = vv.review, all = resolveSteps(root.variants, ri);
+    for (const sp of luckSpecs(meta).specs) {
+      const rp = luckPath(meta, ri, sp), rc = lossCtx(rp);
+      const steps = all.slice(0, sp.last + 1).map((st, si) => stepEntry(st, si, rc));
+      const review = reviewEntry(rp, sp.last, rc);
+      out.push({ key: luckKey(ri, sp.key), spec: sp.key, ri, label: `${REVIEW_NAME}, forecast from player turn ${sp.start + 1} with the positions to ${sp.last ? `Turn ${sp.last}` : 'the deployment'}`, review,
+        plan: { index: null, name: REVIEW_NAME, when: null, live: false, fates: [], steps, review } });
+    }
+  });
+  return out;
+}
+const luckKey = (ri, k) => `luck:${ri}:${k}`;
+/**
  * "📼 Review this game" (1.226.0): the game on the tracker (a saved game, loaded) as a plan of its own, "As played",
  * made from its live table and its record (review.mjs buildReview) - or the one made before, brought up to date when
  * the game has gone on since. Put on the board at Turn 1. mission: the tracker's state (me, first, battleReady, game);
@@ -7210,7 +7336,7 @@ export function boardReview({ id = null, name = '', at = null, mission = null } 
     const v = vs[vi], kids = vs.filter(k => k.parent === v.id);
     const steps = r.steps;
     for (const k of kids) while (steps.length <= k.from + 1) steps.push({ name: `Turn ${steps.length}`, tokens: cloneJson(steps[steps.length - 1].tokens) });
-    v.steps = steps; v.review = r.review; v.first = r.review.first;
+    v.steps = steps; v.review = { ...r.review, ...(v.review?.luck ? { luck: true } : {}) }; v.first = r.review.first;
     v.cur = Math.min(v.cur ?? 1, steps.length - 1);
   }
   root.v = vi;
@@ -7321,7 +7447,10 @@ export function _boardDebug() {
       return { name: vs[ri].name, vi: root.v, ri, meta, path: rp ? { root: rp.root, at: rp.at ?? null, side: rp.side ?? null, startRound: rp.startRound ?? null, startTurn: rp.startTurn ?? null, cap: rp.cap ?? null } : null,
         paths: vs.map((v, i) => ({ i, name: choiceLabel(vs, i), review: rootOf(vs, i) === ri, steps: resolveSteps(vs, i).map(x => x.name) })),
         plans: () => boardPlans().filter(x => x.review).map(x => ({ index: x.index, name: x.name, review: x.review, fates: x.fates, units: x.steps.map(st => ({ A: st.A.map(u => u.name), B: st.B.map(u => u.name) })) })),
-        refs: () => boardReviewRefs().map(r => ({ key: r.key, label: r.label, review: r.review, units: r.plan.steps.map(st => ({ A: st.A.map(u => u.name), B: st.B.map(u => u.name) })) })) };
+        refs: () => boardReviewRefs().map(r => ({ key: r.key, label: r.label, review: r.review, units: r.plan.steps.map(st => ({ A: st.A.map(u => u.name), B: st.B.map(u => u.name) })) })),
+        // (1.227.0) luck vs decisions: the forecasts it needs (keys as in the compare rows) and the summary as shown
+        luckRefs: () => boardLuckRefs().map(r => ({ key: r.key, spec: r.spec, review: r.review, steps: r.plan.steps.length })),
+        luck: () => { const L = luckData(info); return { specs: { N: L.specs.N, D: luckKey(ri, L.specs.D), B: L.specs.B.map(k => luckKey(ri, k)), A: L.specs.A.map(k => (k ? luckKey(ri, k) : null)) }, rows: L.rows, totals: L.totals, decisions: L.decisions, verdict: L.verdict, suggest: L.suggest, busy: L.busy }; } };
     })(),
     stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })),
     // (1.195.0) each placed unit's model bases on the board, and the pairs of units of one side whose bases overlap

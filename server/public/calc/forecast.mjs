@@ -489,6 +489,8 @@ function simulateGame(P, rnd) {
       enemyAlive: null, enemyHadChars: false, unitsLeft: [null, null, null, null, null],
       // this player's own units still in the game when the forecast starts, and the battle round each one is destroyed in
       startUnits: pl.army.units.filter(u => !(start.destroyed ?? []).includes(u.name)), diedAt: {},
+      // (1.227.0) the player turn each one is destroyed in: (round - 1) * 2 + 0 (the first player's turn) | 1
+      diedTurn: {},
     };
   }
   for (const X of ['A', 'B']) {
@@ -729,7 +731,7 @@ function simulateGame(P, rnd) {
     fateOn[k] = true;
     if (!f.dies) return;
     const list = S[f.by].enemyAlive, i = list.findIndex(u => u.name === f.name);
-    if (i >= 0) { list.splice(i, 1); S[f.side].diedAt[f.name] = f.round; }
+    if (i >= 0) { list.splice(i, 1); S[f.side].diedAt[f.name] = f.round; S[f.side].diedTurn[f.name] = (f.round - 1) * 2 + order.indexOf(f.by); }
   });
   // was a fated unit standing on an objective (its last planned position by this battle round)?
   const onObjAt = (Y, name, r) => {
@@ -840,7 +842,7 @@ function simulateGame(P, rnd) {
       // the battle round each unit is destroyed in (any unit, aircraft too: points lost)
       for (const Z of ['A', 'B']) {
         const live = new Set(mine(Z).map(u => u.name)), z = S[Z];
-        for (const u of z.startUnits) if (!(u.name in z.diedAt) && !live.has(u.name)) z.diedAt[u.name] = r;
+        for (const u of z.startUnits) if (!(u.name in z.diedAt) && !live.has(u.name)) { z.diedAt[u.name] = r; z.diedTurn[u.name] = (r - 1) * 2 + t; }
       }
       if (t === 1) { S.A.unitsLeft[r - 1] = ground('A'); S.B.unitsLeft[r - 1] = ground('B'); }
       // the score and the units left after this player turn (2 per battle round: the first player's, then the other's)
@@ -851,7 +853,9 @@ function simulateGame(P, rnd) {
   for (const X of ['A', 'B']) {
     const s = S[X];
     res[X] = { prim: s.prim, sec: s.sec, primEnd: s.primEnd, primTotal: s.primTotal, secTotal: s.secTotal, total: s.primTotal + s.secTotal + (s.pl.battleReady === false ? 0 : RULES.battleReady), stats: s.stats, turnVp: s.turnVp ?? [], turnUnits: s.turnUnits ?? [], first: first === X, unitsLeft: s.unitsLeft, tabled: ground(X) === 0,
-      diedAt: s.diedAt, lostUnits: Object.keys(s.diedAt).length, lostPts: s.startUnits.reduce((a, u) => a + (u.name in s.diedAt ? lostWorth(u) : 0), 0) };
+      diedAt: s.diedAt, lostUnits: Object.keys(s.diedAt).length, lostPts: s.startUnits.reduce((a, u) => a + (u.name in s.diedAt ? lostWorth(u) : 0), 0),
+      // (1.227.0) the points lost in each player turn (index (round - 1) * 2 + half; adds up to lostPts)
+      lostByTurn: s.startUnits.reduce((a, u) => { const k = s.diedTurn[u.name]; if (k != null && k >= 0 && k < a.length) a[k] += lostWorth(u); return a; }, new Array(2 * RULES.rounds).fill(0)) };
   }
   res.fateOn = fateOn;
   return res;
@@ -1004,11 +1008,14 @@ export function forecast(P) {
   // each player's own losses in the rest of the game: points and units per simulated game, and per unit the games
   // it is destroyed in by the end of each battle round
   const lostPts = { A: [], B: [] }, lostUnits = { A: [], B: [] }, unitDead = { A: {}, B: {} };
+  // (1.227.0) the points each player loses in each player turn, summed over the games
+  const lostTurn = { A: new Array(2 * RULES.rounds).fill(0), B: new Array(2 * RULES.rounds).fill(0) };
   for (let i = 0; i < trials; i++) {
     const g = simulateGame(P, rngOf(i));
     g.fateOn?.forEach((on, k) => { if (on) fateHits[k]++; });
     for (const X of ['A', 'B']) {
       lostPts[X].push(g[X].lostPts); lostUnits[X].push(g[X].lostUnits);
+      g[X].lostByTurn.forEach((v, k) => { lostTurn[X][k] += v; });
       for (const [name, r] of Object.entries(g[X].diedAt)) { const a = (unitDead[X][name] ??= [0, 0, 0, 0, 0]); for (let k = r - 1; k < 5; k++) a[k]++; }
     }
     for (const X of ['A', 'B']) {
@@ -1070,12 +1077,15 @@ export function forecast(P) {
    * 10th / 50th / 90th percentile of the simulated games); `before` = X's units already destroyed when it starts
    * (start.destroyed: not in `points` / `units`); `byUnit[name]` = { points, p: chance it is destroyed by the end of the
    * battle, byRound: by the end of each battle round } for each unit still in the game at the start.
+   * `byTurn[k]` (1.227.0) = the mean points X loses in player turn k ((round - 1) * 2 + 0 for the first player's turn,
+   * + 1 for the other's; 10 of them): 0 for the turns before the forecast starts, except a unit a branch's fate has
+   * destroyed in such a turn (it is in `points` too) - so byTurn adds up to points.mean.
    */
   const losses = (X) => {
     const pl = P.players[X], gone = new Set(pl.start?.destroyed ?? []);
     const units = pl.army.units;
     return {
-      points: spread(lostPts[X]), units: spread(lostUnits[X]),
+      points: spread(lostPts[X]), units: spread(lostUnits[X]), byTurn: lostTurn[X].map(v => v / trials),
       before: { units: units.filter(u => gone.has(u.name)).length, points: units.filter(u => gone.has(u.name)).reduce((a, u) => a + lostWorth(u), 0) },
       armyPoints: units.reduce((a, u) => a + lostWorth(u), 0),
       byUnit: Object.fromEntries(units.filter(u => !gone.has(u.name)).map(u => { const a = unitDead[X][u.name] ?? [0, 0, 0, 0, 0]; return [u.name, { points: lostWorth(u), p: a[4] / trials, byRound: a.map(c => c / trials) }]; })),
@@ -1137,12 +1147,12 @@ export function planFates(plan, until = Infinity, used = () => true) {
  * One forecast result as the numbers a branch of a plan is compared by, from player `me`'s side (1.225.0):
  * { win, lose, draw, margin (mean VP margin, mine less theirs), marginP10, marginP90, vpMe, vpThem,
  *   lostMe / lostThem: { points (mean points lost in the rest of the game), p10, p50, p90, units (mean), before (points
- *   already gone at the start) }, unitsMe / unitsThem: { unit name: chance it is destroyed by the end of the battle } }.
+ *   already gone at the start), byTurn (1.227.0: mean points lost in each player turn, index (round - 1) * 2 + half) }, unitsMe / unitsThem: { unit name: chance it is destroyed by the end of the battle } }.
  */
 export function branchMetrics(res, me) {
   if (!res?.A || !res?.B) return null;
   const opp = me === 'A' ? 'B' : 'A', sg = me === 'A' ? 1 : -1;
-  const lost = (X) => { const l = res[X].lost; return l ? { points: l.points.mean, p10: l.points.p10, p50: l.points.p50, p90: l.points.p90, units: l.units.mean, before: l.before.points } : null; };
+  const lost = (X) => { const l = res[X].lost; return l ? { points: l.points.mean, p10: l.points.p10, p50: l.points.p50, p90: l.points.p90, units: l.units.mean, before: l.before.points, byTurn: l.byTurn ? [...l.byTurn] : null } : null; };
   const units = (X) => Object.fromEntries(Object.entries(res[X].lost?.byUnit ?? {}).map(([n, u]) => [n, u.p]));
   return {
     win: me === 'A' ? res.pWinA : res.pWinB, lose: me === 'A' ? res.pWinB : res.pWinA, draw: res.pDraw ?? 0,

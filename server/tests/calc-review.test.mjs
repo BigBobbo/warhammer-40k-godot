@@ -256,3 +256,147 @@ test('reviewBranch: the alternative keeps only the turn that changes; "As played
   const r3 = R.reviewPath(vs, vs.indexOf(nb3));
   assert.deepEqual([r3.at, r3.startRound, r3.root], [1, 2, false]);
 });
+
+// ---- 1.227.0: luck vs decisions
+const finished = (first = 'A') => R.buildReview({ id: 'g1', me: 'A', first, game: tracker(), ready: { A: true, B: true }, played: played(), units, lossDead: {} }).review;
+
+test('luckSpecs: the deployment, then before and after every player turn; a first-half "after" is the next "before"', () => {
+  const sp = R.luckSpecs(finished('B'));
+  assert.equal(sp.N, 10);
+  assert.equal(sp.first, 'B');
+  assert.equal(sp.partial, false);
+  assert.equal(sp.D, 't0:0');
+  assert.deepEqual(sp.B, ['t0:1', 't1:1', 't2:2', 't3:2', 't4:3', 't5:3', 't6:4', 't7:4', 't8:5', 't9:5']);
+  // A_n: from the start of turn n + 1, the positions of round(n) only; the last turn of a finished game: the real result
+  assert.deepEqual(sp.A, ['t1:1', 't2:1', 't3:2', 't4:2', 't5:3', 't6:3', 't7:4', 't8:4', 't9:5', null]);
+  for (let n = 0; n < 9; n += 2) assert.equal(sp.A[n], sp.B[n + 1], `A_${n} is B_${n + 1}`);
+  assert.equal(sp.specs.length, 15, 'D, ten "before", four "after" of a second half (the fifth is the result)');
+  const s = Object.fromEntries(sp.specs.map(x => [x.key, x]));
+  assert.deepEqual(s['t5:3'], { key: 't5:3', start: 5, startRound: 3, startTurn: 1, side: 'A', last: 3 });
+  assert.deepEqual(s['t4:2'], { key: 't4:2', start: 4, startRound: 3, startTurn: 0, side: 'B', last: 2 });
+  // a game not over (5 player turns): partial, and the last "after" is a forecast from the next turn
+  const half = { ...finished('A'), over: false, final: null, rounds: 3, turns: finished('A').turns.slice(0, 5) };
+  const hp = R.luckSpecs(half);
+  assert.equal(hp.N, 5);
+  assert.equal(hp.partial, true);
+  assert.equal(hp.A[4], 't5:3');
+  assert.deepEqual(R.luckSpecs({ turns: [] }).specs, []);
+  // a luck spec as a review path: the models lost before its start count (lossCap), as for a branch starting there
+  const lp = R.luckPath(finished('B'), 0, s['t5:3']);
+  assert.deepEqual([lp.root, lp.at, lp.side, lp.startRound, lp.startTurn, lp.cap.A, lp.cap.B], [false, 2, 'A', 3, 1, 3, 2]);
+});
+
+test('turnLosses: each unit lost in the other player\'s turn of its battle round; adds up to outcome()', () => {
+  const rv = finished('A');
+  const deaths = { points: { 'A:sc1': 65, 'B:bb': 85, 'A:gh': 180 }, dead: { 'A:sc1': 3, 'B:bb': 2 } };
+  const t = R.turnLosses(rv, deaths);
+  // A first: the Beastboss (B) in A's turn of round 2 = index 2; my Scouts in B's turn of round 3 = index 5
+  assert.equal(t.them[2], 85);
+  assert.equal(t.me[5], 65);
+  assert.deepEqual(t.unitsMe[5], ['A:sc1']);
+  const o = R.outcome(rv, deaths);
+  assert.equal(t.me.reduce((a, v) => a + v, 0), o.lostMe);
+  assert.equal(t.them.reduce((a, v) => a + v, 0), o.lostThem);
+  assert.equal(R.lossTurn('A', 3, 'A'), 5);
+  assert.equal(R.lossTurn('B', 0, 'A'), 0, 'destroyed at the deployment: the first turn');
+});
+
+// a forecast value as branchMetrics gives it (my side), with the expected losses by player turn
+const fv = (win, margin, lostMe = null, lostThem = null) => ({ win, margin, lostMe: lostMe ? { byTurn: lostMe } : null, lostThem: lostThem ? { byTurn: lostThem } : null });
+
+test('luckSummary: dice by turn and side, moves by round, and they add up to the result less the deployment forecast', () => {
+  const rv = finished('B');   // the opponent went first: my turns are the odd ones
+  const sp = R.luckSpecs(rv);
+  // made-up forecasts: a fixed value per key
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const values = {};
+  for (const s of sp.specs) values[s.key] = fv(rnd(), 40 * rnd() - 20, new Array(10).fill(0).map(() => 100 * rnd()), new Array(10).fill(0).map(() => 100 * rnd()));
+  const deaths = { points: { 'A:sc1': 65, 'B:bb': 85 }, dead: { 'A:sc1': 3, 'B:bb': 2 } };
+  const s = R.luckSummary(rv, { values, losses: R.turnLosses(rv, deaths) });
+  assert.equal(s.rows.length, 10);
+  assert.equal(s.totals.complete, true);
+  assert.deepEqual(s.rows.map(r => r.mover).join(''), 'BABABABABA');
+  assert.deepEqual(s.rows.filter(r => r.mine).map(r => r.n), [1, 3, 5, 7, 9]);
+  // the last turn ends at the real result: a 30-35 loss
+  assert.deepEqual([s.rows[9].actual, s.rows[9].after.win, s.rows[9].after.margin], [true, 0, -5]);
+  // the identity: start + all the dice + all the moves = the end (win chance and margin)
+  const { start, end, luck, moves } = s.totals;
+  assert.ok(Math.abs(start.win + luck.total.win + moves.win - end.win) < 1e-12, JSON.stringify(s.totals));
+  assert.ok(Math.abs(start.margin + luck.total.margin + moves.margin - end.margin) < 1e-9);
+  assert.ok(Math.abs(luck.mine.win + luck.theirs.win - luck.total.win) < 1e-12);
+  // each row: after - before; moves on the first turn of a round only, from the turn before's "after" (D for round 1)
+  assert.ok(Math.abs(s.rows[0].moves.win - (values['t0:1'].win - values['t0:0'].win)) < 1e-12);
+  assert.ok(Math.abs(s.rows[4].moves.win - (values['t4:3'].win - values['t4:2'].win)) < 1e-12);
+  assert.equal(s.rows[3].moves, null);
+  assert.ok(Math.abs(s.rows[3].luck.win - (values['t4:2'].win - values['t3:2'].win)) < 1e-12);
+  assert.ok(Math.abs(s.rows[2].luck.win - (values['t3:2'].win - values['t2:2'].win)) < 1e-12);
+  // expected losses of turn n: B_n's byTurn[n]; actual: the record (Beastboss in my turn of round 2 = 3; Scouts in theirs of round 3 = 4)
+  assert.equal(s.rows[6].lost.exp.me, values['t6:4'].lostMe.byTurn[6]);
+  assert.equal(s.rows[6].lost.exp.them, values['t6:4'].lostThem.byTurn[6]);
+  assert.deepEqual([s.rows[3].lost.act.them, s.rows[4].lost.act.me, s.rows[4].lost.act.them], [85, 65, 0]);
+  assert.equal(s.totals.lost.act.me, 65);
+  // a forecast missing (not worked out, or out of date): no totals, no verdict
+  const some = { ...values };
+  delete some['t5:3'];
+  const p = R.luckSummary(rv, { values: some });
+  assert.equal(p.totals.complete, false);
+  assert.equal(p.totals.luck, null);
+  assert.equal(p.verdict.kind, null);
+  assert.equal(p.rows[5].before, null);
+  assert.equal(p.rows[4].after, null);
+});
+
+test('luckSummary: decisions - the best alternative at each split against "As played" from the same moment; the verdict', () => {
+  const rv = finished('A');
+  const sp = R.luckSpecs(rv);
+  // a game that slid from 50% to a loss in steps of the dice: -5 points in each of their turns, the moves nothing
+  const values = {};
+  let w = 0.5;
+  values[sp.D] = fv(w, 0);
+  for (let n = 0; n < 10; n++) {
+    values[sp.B[n]] ??= fv(w, 0);
+    if (n % 2 === 1) w -= 0.05;
+    if (sp.A[n]) values[sp.A[n]] = fv(w, 0);
+  }
+  const ref = fv(0.3, -6), alt1 = fv(0.36, -3), alt2 = fv(0.28, -2), alt3 = fv(0.2, -9);
+  const decisions = [
+    { at: 2, vi: 3, label: 'Instead (Turn 3)', kind: 'decision', ref, alt: alt1 },
+    { at: 2, vi: 4, label: 'Instead 2 (Turn 3)', kind: 'decision', ref, alt: alt2 },
+    { at: 3, vi: 5, label: 'Instead (Turn 4)', kind: 'decision', ref, alt: alt3 },
+    { at: 1, vi: 6, label: 'Their charge fails', kind: 'chance', ref, alt: fv(0.9, 20) },
+    { at: 4, vi: 7, label: 'Instead (Turn 5)', kind: 'decision', ref: null, alt: alt1 },
+  ];
+  const s = R.luckSummary(rv, { values, decisions });
+  assert.equal(s.decisions.tested, 4, 'a chance outcome is not a decision');
+  assert.equal(s.decisions.missing, 1);
+  assert.deepEqual(s.decisions.splits.map(x => [x.round, x.label, +x.win.toFixed(4), +x.margin.toFixed(4), x.n]), [[3, 'Instead (Turn 3)', 0.06, 4, 2], [4, 'Instead (Turn 4)', -0.1, -3, 1]]);
+  assert.ok(Math.abs(s.decisions.cost.win - 0.06) < 1e-12);
+  assert.ok(Math.abs(s.decisions.cost.margin - 4) < 1e-12);
+  assert.equal(s.decisions.best.label, 'Instead (Turn 3)');
+  // the dice: the five turns of theirs at -5 each, the last of them ending at the real loss (0)
+  assert.ok(Math.abs(s.totals.luck.theirs.win + 0.5) < 1e-9 && Math.abs(s.totals.luck.mine.win) < 1e-9, JSON.stringify(s.totals.luck));
+  assert.equal(s.verdict.kind, 'dice');
+  assert.match(s.verdict.headline, /Mostly the dice \(against you\)/);
+  assert.match(s.verdict.line, /^Dice: −50% \(your turns 0, theirs −50\) · moves vs standing still: 0% · decisions you tested: −6% \(Turn 3: “Instead \(Turn 3\)” \+6%\)$/);
+  // nothing explored: the turns that cost most are where to try a What if
+  const none = R.luckSummary(rv, { values });
+  assert.match(none.verdict.line, /decisions: none tested/);
+  assert.match(none.verdict.headline, /no What if tested/);
+  assert.ok(none.suggest.length >= 1 && none.suggest.every(x => x.win <= -R.LUCK_NOISE));
+  assert.equal(none.suggest[0].kind, 'dice');
+});
+
+test('luckVerdict: the thresholds', () => {
+  const T = (dice, moves = 0) => ({ complete: true, luck: { total: { win: dice, margin: 0 }, mine: { win: dice / 2, margin: 0 }, theirs: { win: dice / 2, margin: 0 } }, moves: { win: moves, margin: 0 } });
+  const D = (cost) => ({ tested: 1, splits: [{ at: 2, round: 3, label: 'X', win: cost, margin: 0 }], cost: { win: Math.max(0, cost), margin: 0 }, best: { at: 2, round: 3, label: 'X', win: cost } });
+  assert.equal(R.luckVerdict(T(-0.05), D(0.04)).kind, 'close');
+  assert.equal(R.luckVerdict(T(-0.30), D(0.05)).kind, 'dice');
+  assert.equal(R.luckVerdict(T(-0.30), D(0.02)).kind, 'dice');
+  assert.equal(R.luckVerdict(T(-0.05), D(0.15)).kind, 'decisions');
+  assert.equal(R.luckVerdict(T(-0.02), D(0.12)).kind, 'decisions');
+  assert.equal(R.luckVerdict(T(-0.20), D(0.15)).kind, 'both');
+  assert.match(R.luckVerdict(T(0.25), D(-0.05)).headline, /for you/);
+  assert.match(R.luckVerdict(T(0.25), D(-0.05)).line, /decisions you tested: 0% \(Turn 3: “X” −5%, no better\)/);
+  assert.equal(R.luckVerdict({ complete: false }, null).kind, null);
+});

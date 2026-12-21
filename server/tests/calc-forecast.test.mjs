@@ -483,6 +483,42 @@ test('branchMetrics: one result from either side', () => {
   assert.equal(F.branchMetrics(null, 'A'), null);
 });
 
+// ---- 1.227.0: the points each side loses in each player turn (luck vs decisions: expected losses turn by turn)
+test('lost.byTurn: the mean points lost in each player turn add up to the points lost, round by round as byUnit says', () => {
+  const army = BIG();
+  const P = { players: { A: { mission: 'Purge and Secure', army }, B: { mission: 'Purge and Secure', army: BIG() } }, objectives: OBJS, plan: planAll({ hA: 'A', eA: 'A', c: 'c', eB: 'B', hB: 'B' }), trials: 600, seed: 11, first: 'A' };
+  const r = F.forecast(P);
+  for (const X of ['A', 'B']) {
+    const l = r[X].lost;
+    assert.equal(l.byTurn.length, 10);
+    assert.ok(l.byTurn.every(v => v >= 0));
+    assert.ok(Math.abs(l.byTurn.reduce((a, v) => a + v, 0) - l.points.mean) < 1e-6, `${X}: ${l.byTurn} vs ${l.points.mean}`);
+    // the two player turns of battle round k + 1 = the units destroyed in that round (byUnit.byRound), by points
+    for (let k = 0; k < 5; k++) {
+      const inRound = Object.values(l.byUnit).reduce((a, u) => a + u.points * (u.byRound[k] - (k ? u.byRound[k - 1] : 0)), 0);
+      assert.ok(Math.abs(l.byTurn[2 * k] + l.byTurn[2 * k + 1] - inRound) < 1e-6, `${X} round ${k + 1}: ${l.byTurn[2 * k] + l.byTurn[2 * k + 1]} vs ${inRound}`);
+    }
+  }
+  // A goes first: B's turns (odd) are where A loses most (A's own turns: only what B destroys fighting back)
+  const odd = r.A.lost.byTurn.filter((v, k) => k % 2).reduce((a, v) => a + v, 0), even = r.A.lost.byTurn.filter((v, k) => k % 2 === 0).reduce((a, v) => a + v, 0);
+  assert.ok(odd > even, `A loses ${odd} in B's turns, ${even} in its own`);
+  // a forecast from the middle of the game: nothing in the turns before its start
+  const mid = F.forecast({ ...P, startRound: 3, startTurn: 1 });
+  for (const X of ['A', 'B']) assert.deepEqual(mid[X].lost.byTurn.slice(0, 5), [0, 0, 0, 0, 0]);
+  assert.ok(mid.A.lost.byTurn[5] > 0 || mid.B.lost.byTurn[5] > 0);
+  // branchMetrics passes it on, from my side
+  const m = F.branchMetrics(r, 'B');
+  assert.deepEqual(m.lostMe.byTurn, r.B.lost.byTurn);
+  assert.deepEqual(m.lostThem.byTurn, r.A.lost.byTurn);
+  // a branch's fate: the unit is lost in the attacker's turn of its round (B's turn of round 3: index 5, B second)
+  const fp = branchP({ offFrom: 3 });
+  fp.boardPlan.fates = F.planFates({ steps: stepsOf(3) });
+  const gone = F.forecast(fp), late = F.forecast({ ...fp, startRound: 4 });
+  const a1 = gone.A.lost.byUnit.a1.points;
+  assert.ok(Math.abs(late.A.lost.byTurn.reduce((a, v) => a + v, 0) - late.A.lost.points.mean) < 1e-6, 'a fate before the start: still adds up');
+  assert.ok(late.A.lost.byTurn[4] + late.A.lost.byTurn[5] >= a1 - 1e-9, `a1 (${a1} pts) lost in battle round 3: ${late.A.lost.byTurn}`);
+});
+
 // ---- 1.226.1: a fate with an attacker is a condition on that one attack, not on the whole turn
 // A (a1, a2) attacks B (b1, b2) from the board in round 1 (A goes first); B attacks nothing from the board
 function fateP({ aThreat, fates = null, start = null, trials = 3000 } = {}) {

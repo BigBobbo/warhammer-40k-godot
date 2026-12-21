@@ -8,7 +8,7 @@
 import { SECONDARIES, SECONDARY_BY_ID, FIXED_IDS, PRIMARIES, RULES, REAL_RATES, REAL_RATES_SOURCE, scoringBasis } from './missions-11e.mjs';
 import { armyProfile, cardDead, POSITION_CARDS, RATING, MODEL, planFates, branchMetrics } from './forecast.mjs';
 import { abilitiesOf, armyData, fmtDataDate, earlyArrival, armyIntel } from './adapter.mjs';
-import { boardContext, boardPlans, boardTrees, boardSetupInfo, boardTurnDone, boardNewGame, boardHasPlan, boardHasLive, boardReviewRefs } from './boardview.mjs';
+import { boardContext, boardPlans, boardTrees, boardSetupInfo, boardTurnDone, boardNewGame, boardHasPlan, boardHasLive, boardReviewRefs, boardLuckRefs } from './boardview.mjs';
 import { evaluate as evalTree } from './plantree.mjs';
 import { cardFace } from './cardface.mjs';
 import { primaryAwards, awardsNow, primaryCardHtml } from './primarycard.mjs';
@@ -601,6 +601,11 @@ let lastFull = '';        // the inputs of the last full run (what-ifs and plan 
 let worker = null, reqId = 0, timer = null;
 let planNotes = {};   // plan key -> "3 of 8 units placed" for board plans that miss part of my army
 let reviewKeys = new Set();   // the compare rows of a game under review (shown on the Board's review card, not with the plans)
+// (1.227.0) the luck-vs-decisions forecasts of a review (boardLuckRefs: ~15 of them) do not change when an alternative
+// does: each is kept with the inputs it was worked out from, and a run whose inputs for it are the same reuses it
+// instead of working it out again. key -> { sig, row (the compare row: key, label, compare, result) }
+const luckDone = new Map();
+let luckReused = [];      // the kept rows the run in progress reuses (put back with its results)
 let runModes = null;  // the inputs of the Fixed / Tactical table the run in progress works out (null: it has none)
 export function scheduleForecast(sig = null) {
   clearTimeout(timer);
@@ -646,7 +651,16 @@ export function branchStats() {
     const P = forecastParams({ boardPlan: null, boardSteps: r.plan, trials: COMPARE_TRIALS });
     if (P && compareSigs[c.key] === JSON.stringify(P)) refs[r.key] = branchMetrics(c.result, r.review.me ?? m.me);
   }
-  return { stats, refs, busy: !!m.busy, table: !!m.table, trials: COMPARE_TRIALS };
+  // luck vs decisions (1.227.0): "As played" from the deployment and from before / after every player turn, by key
+  const luck = {};
+  const lr = (m.compare ?? []).some(c => String(c.key).startsWith('luck:')) ? boardLuckRefs() : [];
+  for (const r of lr) {
+    const c = (m.compare ?? []).find(x => x.key === r.key);
+    if (!c?.result) continue;
+    const P = forecastParams({ boardPlan: null, boardSteps: r.plan, trials: COMPARE_TRIALS });
+    if (P && compareSigs[c.key] === JSON.stringify(P)) luck[r.key] = branchMetrics(c.result, r.review.me ?? m.me);
+  }
+  return { stats, refs, luck, busy: !!m.busy, table: !!m.table, trials: COMPARE_TRIALS };
 }
 /** My win chance on each board path (branchStats: the win chance alone), by variant index. */
 export function branchWins() {
@@ -675,6 +689,10 @@ function runForecast() {
       if (!runLite) {
         mm.levers = ev.data.variants.filter(v => !v.compare && !String(v.key).startsWith('mode:'));
         mm.compare = ev.data.variants.filter(v => v.compare);
+        // (luck vs decisions: the forecasts reused from an earlier run, and the new ones kept for the next)
+        mm.compare.push(...luckReused);
+        for (const c of mm.compare) if (String(c.key).startsWith('luck:') && c.result && compareSigs[c.key]) luckDone.set(c.key, { sig: compareSigs[c.key], row: c });
+        luckReused = [];
       }
       if (modes.length) mm.modeCompare = { sig: runModes, rows: modes };
       mm.busy = false;
@@ -695,14 +713,21 @@ function runForecast() {
     // (the live table is Play's - the game as it stands, not a plan to compare; a review's "As played" is what happened)
     ...plans.filter(p => !p.live && !p.review?.root).map(p => ({ key: `plan${p.index}`, label: `Board: ${p.name}`, review: !!p.review, note: placed(p) < nMine ? `${placed(p)} of ${nMine} units placed` : '', P: forecastParams({ boardPlan: p.index, trials: COMPARE_TRIALS }) })),
     // a review's alternatives are compared with "As played" forecast from the same moment (1.226.0)
-    ...boardReviewRefs().map(r => ({ key: `ref:${r.key}`, label: r.label, review: true, P: forecastParams({ boardPlan: null, boardSteps: r.plan, trials: COMPARE_TRIALS }) }))];
+    ...boardReviewRefs().map(r => ({ key: `ref:${r.key}`, label: r.label, review: true, P: forecastParams({ boardPlan: null, boardSteps: r.plan, trials: COMPARE_TRIALS }) })),
+    // luck vs decisions (1.227.0): only once ⚖ was tapped on the review card (review.luck)
+    ...boardLuckRefs().map(r => ({ key: r.key, label: r.label, review: true, P: forecastParams({ boardPlan: null, boardSteps: r.plan, trials: COMPARE_TRIALS }) }))];
   reviewKeys = new Set(compare.filter(c => c.review).map(c => c.key));
   if (reviewKeys.size) console.log(`[calc] review: ${[...reviewKeys].length} forecast(s) of a game under review (${[...reviewKeys].join(', ')})`);
   planNotes = Object.fromEntries(compare.map(c => [c.key, c.note ?? '']));
   compareSigs = Object.fromEntries(compare.map(c => [c.key, JSON.stringify(c.P)]));
   const modes = modeParams();
   runModes = modes.length ? modeSig() : null;
-  worker.postMessage({ id: reqId, forecast: { base: P, variants: [...leverParams(), ...modes, ...compare.map(({ note, review, ...c }) => ({ ...c, compare: true }))] } });
+  // (a luck forecast worked out before from the same inputs: reused, not sent again)
+  luckReused = compare.filter(c => String(c.key).startsWith('luck:') && luckDone.get(c.key)?.sig === compareSigs[c.key]).map(c => luckDone.get(c.key).row);
+  const reused = new Set(luckReused.map(c => c.key));
+  const nLuck = compare.filter(c => String(c.key).startsWith('luck:')).length;
+  if (nLuck) console.log(`[calc] luck vs decisions: ${nLuck - reused.size} forecast(s) to work out, ${reused.size} reused`);
+  worker.postMessage({ id: reqId, forecast: { base: P, variants: [...leverParams(), ...modes, ...compare.filter(c => !reused.has(c.key)).map(({ note, review, ...c }) => ({ ...c, compare: true }))] } });
 }
 
 // the parts of the page that follow the forecast: re-drawn in place when a run finishes
@@ -2119,5 +2144,5 @@ export function _missionDebug() {
   const m = ms();
   // (1.226.0) where the forecast of a board path, or of a review's "As played" from an alternative's start, begins
   const startOf = (P) => (P ? { startRound: P.startRound, startTurn: P.startTurn, first: P.first, startDrawn: P.startDrawn, edge: P.edge, start: { A: P.players.A.start, B: P.players.B.start }, stepsPlanned: P.boardPlan?.stepsPlanned ?? null, fates: P.boardPlan?.fates ?? null } : null);
-  return { paramsOf: (vi) => startOf(forecastParams({ boardPlan: vi, trials: 10 })), refParams: () => boardReviewRefs().map(r => ({ key: r.key, P: startOf(forecastParams({ boardPlan: null, boardSteps: r.plan, trials: 10 })) })), me: m.me, first: m.first, table: !!m.table, clock: m.clock, undo: m.undo.length, wake: !!wake, result: m.result, levers: m.levers, compare: m.compare, busy: !!m.busy, objectives: objectives(), plan: plan(), game: m.game, source: m.source, pairsMore: !!m.pairs?.more, pairs: m.pairs?.table ?? null, pairsReady: !!m.pairs?.table && m.pairs.sig === pairSig(), kill: autoKill(), killRate: { A: killRateOf('A'), B: killRateOf('B') }, board: sourcePlan() != null ? boardModel(sourcePlan()) : null, params: forecastParams({ trials: 10 }) };
+  return { paramsOf: (vi) => startOf(forecastParams({ boardPlan: vi, trials: 10 })), refParams: () => boardReviewRefs().map(r => ({ key: r.key, P: startOf(forecastParams({ boardPlan: null, boardSteps: r.plan, trials: 10 })) })), luckParams: () => boardLuckRefs().map(r => ({ key: r.key, P: startOf(forecastParams({ boardPlan: null, boardSteps: r.plan, trials: 10 })) })), luckKept: () => [...luckDone.keys()], me: m.me, first: m.first, table: !!m.table, clock: m.clock, undo: m.undo.length, wake: !!wake, result: m.result, levers: m.levers, compare: m.compare, busy: !!m.busy, objectives: objectives(), plan: plan(), game: m.game, source: m.source, pairsMore: !!m.pairs?.more, pairs: m.pairs?.table ?? null, pairsReady: !!m.pairs?.table && m.pairs.sig === pairSig(), kill: autoKill(), killRate: { A: killRateOf('A'), B: killRateOf('B') }, board: sourcePlan() != null ? boardModel(sourcePlan()) : null, params: forecastParams({ trials: 10 }) };
 }

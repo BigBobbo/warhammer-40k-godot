@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.227.0",
+      "date": "2026-12-21",
+      "summary": "Combat Calc: luck vs decisions - see how much of a game you reviewed was the dice and how much your decisions",
+      "changes": [
+        "Reviewing a game (📼 Review): a new ⚖ Luck vs decisions button on the review card works out the forecast before and after every player turn of the game, from the real game at that moment",
+        "A one-line verdict says what decided the game: the dice in your turns and in theirs, the moves of each battle round (against standing still), and what the alternatives you tried with ⑂ What if… would have changed",
+        "A small table adds it up: forecast after deployment + dice + moves = the result, and the best alternative you tested at each turn",
+        "Turn by turn: your win chance before → after each turn (a swing of more than 3% coloured; smaller is the forecast's noise), and the points each side was expected to lose in that turn against what it really lost",
+        "No alternative tried yet? It points to the turns that cost you most, where a What if is worth trying",
+        "The forecasts are kept: changing an alternative only works out that alternative again"
+      ]
+    },
+    {
       "version": "1.226.1",
       "date": "2026-12-21",
       "summary": "Combat Calc: a \"survives\" branch no longer makes the unit untouchable, and branch comparisons are steadier",
