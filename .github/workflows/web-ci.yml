@@ -13,6 +13,8 @@
 #   build        stub until S5 (kept so the job name is stable for branch protection).
 #   smoke        server/tests/smoke.sh against a local relay: the same script the deploy runs
 #                against production after each deploy, so it cannot rot unnoticed.
+#   docker-smoke the production image (server/Dockerfile, built from the repo root as Fly builds it)
+#                run locally and checked with the same smoke.sh.
 #   e2e          the hand-written Playwright scripts, one matrix entry per runner (the calc
 #                timing checks need a runner to themselves).
 #   guard        the one check to require: fails if any job above did not succeed, or if any
@@ -173,6 +175,27 @@ jobs:
           export EXPECT_VERSION
           bash tests/smoke.sh http://localhost:9080 || { echo "--- relay log"; cat "$RUNNER_TEMP/relay.log"; exit 1; }
 
+  # The production image, built the way the deploy builds it: context = the repo root (Phase 0
+  # S4a, A21), trimmed by the allow-list in the root .dockerignore. Then smoke.sh against it.
+  docker-smoke:
+    name: docker-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the image (context = repo root)
+        run: docker build --progress=plain -f server/Dockerfile -t w40k:ci .
+
+      - name: Smoke check the image
+        run: |
+          docker run -d --name w40k-ci -p 9080:9080 -e DB_PATH=/tmp/t.db w40k:ci
+          for _ in $(seq 1 60); do curl -fsS http://localhost:9080/api/health >/dev/null 2>&1 && break; sleep 0.5; done
+          EXPECT_VERSION="$(jq -r '.releases[0].version' 40k/data/version_history.json)"
+          export EXPECT_VERSION
+          bash server/tests/smoke.sh http://localhost:9080 || { echo "--- container log"; docker logs w40k-ci; exit 1; }
+
   e2e:
     name: e2e (${{ matrix.entry }})
     needs: build
@@ -287,7 +310,7 @@ jobs:
 
   guard:
     name: guard
-    needs: [unit, build, smoke, e2e]
+    needs: [unit, build, smoke, docker-smoke, e2e]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
