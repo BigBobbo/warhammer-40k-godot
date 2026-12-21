@@ -299,3 +299,13 @@ counted under `gate_evaluations`, not as hits.
 state, cannot be seen in the log or the bundle. For those the proof is the gate
 data: every snapshot has no non-Core ability, no enhancement, no detachment and
 an unknown faction name, and those are the only inputs those hooks read.
+
+## AI speed baseline: `run_ai_speed.sh`, `profile_ai_speed.gd`, `ai_speed_report.py`
+
+Method, numbers and the JS estimate are in `.llm/ai-speed-baseline.md`.
+`run_ai_speed.sh <out> <tag> <fixture> <seed> [--bench-time-scale=1000 ...]`
+plays one full game under GNU `time -v`, one game at a time (it takes a `flock`),
+and writes `<tag>.prof.json/.time/.meta/.log`. `ai_speed_report.py <out> --prefix=<tag prefix>`
+prints the table and medians, and `--profile=<tag>` parses a `GODOT_PRE="-d --profiling"` run.
+`--bench-time-scale=1000` is the fastest faithful pacing: a full seed-1001 game gave the same
+action digest and final state hash at 3 and at 1000.
