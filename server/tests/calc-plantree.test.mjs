@@ -108,3 +108,51 @@ test('choiceLabel: every choice on the way, the main path’s own included', () 
   assert.deepEqual(vs.map((v, i) => T.choiceLabel(vs, i)), ['Main ▸ Go left ▸ Survives', 'Main ▸ Go right ▸ Safe', 'Main ▸ Go left ▸ Wiped', 'Main ▸ Go right ▸ Caught']);
   assert.equal(deep.from, 2);
 });
+
+// ---- 1.225.0: metric objects at the leaves; the fate of the unit of a "a unit is destroyed" chance split
+test('evaluate carries metric objects: decisions by win, chances weight every numeric metric, scalars still work', () => {
+  const v = plan();
+  const right = T.branch(v, 0, 1, { kind: 'decision', label: 'Go right', parentLabel: 'Go left' });
+  const wiped = T.branch(v, 0, 2, { kind: 'chance', label: 'Squad wiped', parentLabel: 'Squad survives' });
+  wiped.branch.p = 0.4;
+  const iRight = v.indexOf(right), iWiped = v.indexOf(wiped);
+  const m = (win, margin, me, them) => ({ win, margin, lostMe: { points: me, p10: me - 100, units: me / 100 }, lostThem: { points: them }, unitsMe: { GH: me / 1000 }, label: 'x' });
+  const leaf = { 0: m(0.7, 10, 400, 900), [iWiped]: m(0.4, -6, 800, 700), [iRight]: m(0.55, 2, 500, 600) };
+  const ev = T.evaluate(T.treeOf(v, 0), (i) => leaf[i] ?? null);
+  const left = ev.options[0].node.value;
+  assert.ok(Math.abs(left.win - (0.6 * 0.7 + 0.4 * 0.4)) < 1e-12);
+  assert.ok(Math.abs(left.margin - (0.6 * 10 + 0.4 * -6)) < 1e-12);
+  assert.ok(Math.abs(left.lostMe.points - (0.6 * 400 + 0.4 * 800)) < 1e-12, 'nested metrics are weighted too');
+  assert.ok(Math.abs(left.unitsMe.GH - (0.6 * 0.4 + 0.4 * 0.8)) < 1e-12, 'per-unit chances are weighted');
+  assert.equal(left.label, undefined, 'a field that is not a number is left out of a mix');
+  assert.equal(ev.best, ev.options[0].id, 'the decision picks the option with the best win chance (0.58 > 0.55)');
+  assert.equal(ev.value, left, 'and its whole metric object');
+  assert.equal(T.scoreOf(ev.value), left.win);
+  // scalars: unchanged
+  const sc = T.evaluate(T.treeOf(v, 0), (i) => leaf[i]?.win ?? null);
+  assert.ok(Math.abs(sc.value - 0.58) < 1e-12);
+  assert.equal(T.scoreOf(0.3), 0.3); assert.equal(T.scoreOf(null), null);
+  // a leaf not worked out: partial, the chance node has no value
+  const part = T.evaluate(T.treeOf(v, 0), (i) => (i === iWiped ? null : leaf[i]));
+  assert.equal(part.options[0].node.value, null);
+  assert.equal(part.partial, true);
+});
+
+test('chanceFates: the "destroyed" branch destroys the unit after the split, the parent path keeps it; other splits say nothing', () => {
+  const v = plan();
+  const right = T.branch(v, 0, 1, { kind: 'decision', label: 'Go right', parentLabel: 'Go left' });
+  const wiped = T.branch(v, 0, 2, { kind: 'chance', label: 'Squad wiped', parentLabel: 'Squad survives' });
+  v[0].splits[2].auto = { atk: 'B:mn', def: 'A:gh', how: 'charge' };
+  const iRight = v.indexOf(right), iWiped = v.indexOf(wiped);
+  assert.deepEqual(T.chanceFates(v, iWiped), [{ at: 2, def: 'A:gh', atk: 'B:mn', how: 'charge', dies: true }]);
+  assert.deepEqual(T.chanceFates(v, 0), [{ at: 2, def: 'A:gh', atk: 'B:mn', how: 'charge', dies: false }]);
+  assert.deepEqual(T.chanceFates(v, iRight), [], 'the right path never reaches the chance split');
+  // a third option says nothing about the unit; a typed chance (no unit) neither
+  const third = T.branch(v, 0, 2, { label: 'Something else' });
+  assert.deepEqual(T.chanceFates(v, v.indexOf(third)), []);
+  v[0].splits[2].auto = null;
+  assert.deepEqual(T.chanceFates(v, iWiped), []);
+  // attacker and unit on the same side: no fate
+  v[0].splits[2].auto = { atk: 'A:x', def: 'A:gh' };
+  assert.deepEqual(T.chanceFates(v, iWiped), []);
+});

@@ -6,7 +6,7 @@
 // app.js owns the shared state and calls in through initMission().
 
 import { SECONDARIES, SECONDARY_BY_ID, FIXED_IDS, PRIMARIES, RULES, REAL_RATES, REAL_RATES_SOURCE, scoringBasis } from './missions-11e.mjs';
-import { armyProfile, cardDead, POSITION_CARDS, RATING, MODEL } from './forecast.mjs';
+import { armyProfile, cardDead, POSITION_CARDS, RATING, MODEL, planFates, branchMetrics } from './forecast.mjs';
 import { abilitiesOf, armyData, fmtDataDate, earlyArrival, armyIntel } from './adapter.mjs';
 import { boardContext, boardPlans, boardTrees, boardSetupInfo, boardTurnDone, boardNewGame, boardHasPlan, boardHasLive } from './boardview.mjs';
 import { evaluate as evalTree } from './plantree.mjs';
@@ -442,7 +442,11 @@ function boardModel(vi, given = null, until = Infinity) {
   const rounds = {}, threats = {};
   // step 0 = deployment, step r = positions after that army's move in battle round r (the last step carries on)
   const stepFor = (r) => steps[Math.min(r, steps.length - 1)];
-  const used = (st, X) => st[X].length && (X === m.me || m.enemyFrom === 'board');
+  // (a side with nothing on the board in a step after it was on it - every unit it had there destroyed, e.g. in the
+  //  "destroyed" branch of a chance split - has nothing there: it holds and attacks nothing from the board. Before
+  //  1.225.0 such a step counted as not planned, and the whole army attacked from the calculator's odds instead.)
+  const firstOn = { A: steps.findIndex(s => s.A.length), B: steps.findIndex(s => s.B.length) };
+  const used = (st, X) => (X === m.me || m.enemyFrom === 'board') && (st[X].length > 0 || (firstOn[X] >= 0 && steps.indexOf(st) > firstOn[X]));
   for (let r = 0; r <= RULES.rounds; r++) {
     const st = stepFor(r);
     rounds[r] = {};
@@ -463,7 +467,7 @@ function boardModel(vi, given = null, until = Infinity) {
       threats[r][X] = { cur: opts(st[Y]), prev: used(prevSt, Y) ? opts(prevSt[Y]) : opts(st[Y]) };
     }
   }
-  return { rounds, threats, warnings: planWarnings(steps, g), stepsPlanned: steps.length, name: plan.name };
+  return { rounds, threats, fates: planFates(plan, until, used), warnings: planWarnings(steps, g), stepsPlanned: steps.length, name: plan.name };
 }
 function sourcePlan() {
   const m = ms();
@@ -576,6 +580,11 @@ function modeParams() {
 export const PLAY_TRIALS = 1000;
 const liteRun = () => ms().tab === 'play' && !forceFull;
 let forceFull = false;     // a full run asked for from outside the Plan view (the Board's branch map)
+// simulated games for each plan / branch compared (each with the same seed). Measured (1.225.0): a path takes about
+// 180 ms at 1,500 games on a laptop, twice that at 3,000; the win chance of a path is good to about ±1.3 points
+// (1 SD), and the difference between two paths to about ±1.5 - the shared seed does not make that smaller (the dice
+// part ways at the first change). So a difference of 3 points or less between two paths is the dice, not the plan.
+const COMPARE_TRIALS = 1500;
 let compareSigs = {};     // plan key -> the inputs its row was worked out from (a board plan changed since: no value)
 let runLite = false;      // the run in progress is a Play-view run
 let lastSig = '';         // the inputs of the last run asked for
@@ -604,18 +613,25 @@ export function forecastBranches() {
 }
 
 /**
- * My win chance on each board path from the last plan comparison, by variant index, only for the paths whose
- * forecast inputs are still the same (a path moved since then has none). busy: a run is going on.
+ * Each board path's forecast from the last plan comparison, by variant index, from my side (forecast.mjs
+ * branchMetrics: win, mean margin, the points and units each side loses with their range, each unit's chance to be
+ * destroyed), only for the paths whose forecast inputs are still the same (a path moved since then has none).
+ * busy: a run is going on. (1.225.0)
  */
-export function branchWins() {
-  const m = ms(), wins = {};
+export function branchStats() {
+  const m = ms(), stats = {};
   for (const c of m.compare ?? []) {
     if (!c.result || !String(c.key).startsWith('plan')) continue;
     const vi = Number(c.key.slice(4));
-    const P = forecastParams({ boardPlan: vi, trials: 1500 });
-    if (P && compareSigs[c.key] === JSON.stringify(P)) wins[vi] = m.me === 'A' ? c.result.pWinA : c.result.pWinB;
+    const P = forecastParams({ boardPlan: vi, trials: COMPARE_TRIALS });
+    if (P && compareSigs[c.key] === JSON.stringify(P)) stats[vi] = branchMetrics(c.result, m.me);
   }
-  return { wins, busy: !!m.busy, table: !!m.table };
+  return { stats, busy: !!m.busy, table: !!m.table, trials: COMPARE_TRIALS };
+}
+/** My win chance on each board path (branchStats: the win chance alone), by variant index. */
+export function branchWins() {
+  const b = branchStats();
+  return { wins: Object.fromEntries(Object.entries(b.stats).map(([vi, x]) => [vi, x.win])), busy: b.busy, table: b.table };
 }
 function runForecast() {
   // unit-vs-unit odds from the calculator: kill rates, and what each unit threatens on a board plan
@@ -654,9 +670,9 @@ function runForecast() {
   const nMine = ctx.state.armies[m.me]?.units.length ?? 0;
   // a unit inside a transport counts as placed (it is on the battlefield, embarked)
   const placed = (p) => new Set(p.steps.flatMap(st => [...st[m.me].map(u => u.name), ...(st.embarked?.[m.me] ?? []).map(e => e.name)])).size;
-  const compare = [{ key: 'grid', label: 'Objective grid', P: forecastParams({ boardPlan: null, trials: 1500 }) },
+  const compare = [{ key: 'grid', label: 'Objective grid', P: forecastParams({ boardPlan: null, trials: COMPARE_TRIALS }) },
     // (the live table is Play's - the game as it stands, not a plan to compare)
-    ...boardPlans().filter(p => !p.live).map(p => ({ key: `plan${p.index}`, label: `Board: ${p.name}`, note: placed(p) < nMine ? `${placed(p)} of ${nMine} units placed` : '', P: forecastParams({ boardPlan: p.index, trials: 1500 }) }))];
+    ...boardPlans().filter(p => !p.live).map(p => ({ key: `plan${p.index}`, label: `Board: ${p.name}`, note: placed(p) < nMine ? `${placed(p)} of ${nMine} units placed` : '', P: forecastParams({ boardPlan: p.index, trials: COMPARE_TRIALS }) }))];
   planNotes = Object.fromEntries(compare.map(c => [c.key, c.note ?? '']));
   compareSigs = Object.fromEntries(compare.map(c => [c.key, JSON.stringify(c.P)]));
   const modes = modeParams();

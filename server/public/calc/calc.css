@@ -527,6 +527,18 @@ details.more.card { padding: 10px 12px; }
 .tm-p { font-size: 11px; fill: var(--text-muted); }
 .tm-win { font-size: 13px; font-weight: 700; fill: var(--text-primary); font-family: system-ui, sans-serif; }
 .tm-sub { font-size: 10px; fill: var(--text-muted); font-family: system-ui, sans-serif; }
+/* the paths side by side (1.225.0): win, margin, points lost on each side, the difference from the reference path */
+table.dist.tm-stats { margin-top: 6px; font-size: 12px; table-layout: fixed; }
+table.dist.tm-stats th, table.dist.tm-stats td { padding: 4px 3px; vertical-align: top; }
+table.dist.tm-stats th:first-child, table.dist.tm-stats td:first-child { width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.dist.tm-stats tr.on td { background: var(--series-1-wash); }
+table.dist.tm-stats tr.on td:first-child { font-weight: 700; }
+table.dist.tm-stats tr.gone { opacity: 0.45; }
+.tm-stats .d { display: block; font-size: 10px; color: var(--text-muted); font-weight: 400; }
+.tm-stats td:first-child .d { display: inline; }
+.tm-stats .d.up { color: #2e9e5b; }
+.tm-stats .d.down { color: var(--critical); }
+.tstat { margin: 2px 0 0 34px; color: var(--text-muted); }
 
 /* Mission set-up checklist (Mission > Plan / Play) and the set-up lock on the Board */
 .setup > summary { font-weight: 600; }

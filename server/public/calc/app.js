@@ -29,7 +29,7 @@ import { printSheetHtml } from './printsheet.mjs';
 import { armyTricks, PRACTICE_TEXT, isPracticeText, practiceArmy } from './adapter.mjs';
 import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
 import { roundLabel } from './eventview.mjs';
-import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, trackerSheetHtml, scoreView, heroHtml, pairWipe, registerHost, branchWins, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
+import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, trackerSheetHtml, scoreView, heroHtml, pairWipe, registerHost, branchWins, branchStats, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
 import { initEvent, eventCard, eventAction, eventChange, eventRoundInfo, _eventDebug } from './eventview.mjs';
 import { initPacks, packSectionHtml, packAction, packInput } from './packview.mjs';
@@ -3732,7 +3732,7 @@ restoreSaved();
 restoreLibrary();
 restoreGames();
 initBoard({
-  state, esc, seg, chip, signature: listsSignature, wide, pairWipe, registerHost, branchWins, forecastBranches,
+  state, esc, seg, chip, signature: listsSignature, wide, pairWipe, registerHost, branchWins, branchStats, forecastBranches,
   // the mission set-up is locked while a game is on the tracker
   gameInProgress: () => missionInProgress(), gameRound: () => missionState().game.round, gameScore: () => missionScore(),
   // the Board's live table follows the tracker (round, turn, phase, hands) and reads the unit-vs-unit odds

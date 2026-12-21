@@ -20,7 +20,7 @@ import { sightVerdict, threatTo, chargeReach, canHide, visibleCells, visibleCell
 import { inRange, ocInRange, planWarnings, arrivalZones, scoutCheck } from './planeval.mjs';
 import { photoFor, photoInfo, startPhoto, adjustPhoto, turnPhoto, removePhoto, photoScaleAt, _photoDebug } from './photoview.mjs';
 import { BASE_SIZES, baseToBase, measureError, fmtIn as fmtBase } from './measure.mjs';
-import { ensureIds, resolveSteps, rootOf, treeOf, choiceLabel, subtree, branch as branchPlan, optionsAt, chain, evaluate, treeRows } from './plantree.mjs';
+import { ensureIds, resolveSteps, rootOf, treeOf, choiceLabel, subtree, branch as branchPlan, optionsAt, chain, evaluate, treeRows, chanceFates, scoreOf } from './plantree.mjs';
 import { chargeOdds, chargeRollNeeded, CHARGE_MAX } from './engine.mjs';
 import { LAYOUTS_SOURCE, longDate } from './rulesnote.mjs';
 import { dropState } from './droporder.mjs';
@@ -2642,7 +2642,10 @@ function treeHtml() {
   const vs = root.variants, ri = rootOf(vs, root.v);
   if (!vs.some((v, i) => v.parent != null && rootOf(vs, i) === ri)) return '';
   const esc = ctx.esc;
-  const tree = treeOf(vs, ri, autoP);
+  // (each option's forecast, once worked out: missionview branchStats through plantree evaluate - the best option at a
+  //  decision, the options weighted by their chance at a chance split)
+  const { stats } = branchNumbers();
+  const tree = evaluate(treeOf(vs, ri, autoP), (vi) => stats[vi] ?? null);
   const units = (X) => (ctx.state.armies[X]?.units ?? []).map(u => [`${X}:${u.key}`, `${X} · ${u.name}`]);
   const sel = (input, val, opts, label) => `<select class="sel" data-input="${input}" aria-label="${label}"><option value="">${label}…</option>${opts.map(([v, n]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
   const node = (n) => {
@@ -2664,6 +2667,7 @@ function treeHtml() {
           <button class="mini${hit ? ' on' : ''}" data-action="board-branch-chosen" data-vid="${esc(o.id)}">${hit ? '✓ ' : ''}${s.kind === 'chance' ? 'Happened' : 'Chosen'}</button>
           ${o.vi !== s.pi ? `<button class="icon-btn" data-action="board-branch-delete" data-vid="${esc(o.id)}" aria-label="Delete the branch ${esc(o.label)}">✕</button>` : ''}
         </div>
+        ${o.node.value && typeof o.node.value === 'object' ? `<div class="tiny tstat" data-vid="${esc(o.id)}" data-win="${o.node.value.win.toFixed(4)}">${statLine(o.node.value)}${o.node.partial ? '*' : ''}</div>` : ''}
         ${o.node.split && !gone ? `<div class="tsub">${node(o.node)}</div>` : ''}</div>`;
     }).join('');
     return `<div class="tsplit" data-pi="${esc(vs[s.pi].id)}" data-at="${s.at}" data-kind="${s.kind}">
@@ -2695,9 +2699,71 @@ function treeMapData() {
   if (!root) return null;
   const vs = root.variants, ri = rootOf(vs, root.v);
   if (!vs.some((v, k) => v.parent != null && rootOf(vs, k) === ri)) return null;
-  const w = ctx.branchWins?.() ?? { wins: {}, busy: false };
-  const ev = evaluate(treeOf(vs, ri, autoP), (vi) => w.wins[vi] ?? null);
-  return { root, vs, ri, ev, rows: treeRows(ev), w };
+  const { w, stats, trials } = branchNumbers();
+  const ev = evaluate(treeOf(vs, ri, autoP), (vi) => stats[vi] ?? w.wins[vi] ?? null);
+  return { root, vs, ri, ev, rows: treeRows(ev), w, stats, trials };
+}
+/**
+ * Each path's forecast (missionview branchStats: win, margin, losses on both sides), and the win chances alone.
+ * (Kept for the rest of one drawing of the page: the branches panel and the branch map both ask, and each ask works out
+ * every path's forecast inputs again to see whether its numbers are still current.)
+ */
+let numbersMemo = null;
+function branchNumbers() {
+  if (numbersMemo) return numbersMemo;
+  const bs = ctx.branchStats?.();
+  numbersMemo = !bs ? { w: ctx.branchWins?.() ?? { wins: {}, busy: false }, stats: {} }
+    : { w: { wins: Object.fromEntries(Object.entries(bs.stats).map(([k, x]) => [k, x.win])), busy: bs.busy, table: bs.table }, stats: bs.stats, trials: bs.trials };
+  queueMicrotask(() => { numbersMemo = null; });
+  return numbersMemo;
+}
+// compact numbers for the branch figures: 1,240 / +8 / −21
+const nfmt = (v) => Math.round(v).toLocaleString('en-US');
+const sgn = (v) => { const r = Math.round(v); return r > 0 ? `+${nfmt(r)}` : r < 0 ? `−${nfmt(-r)}` : '0'; };
+/** One line of a path's (or an option's) forecast: win, margin, what each side loses. */
+function statLine(v) {
+  if (v == null || typeof v !== 'object') return '';
+  const pts = (l) => (l ? `~${nfmt(l.points)} pts` : '…');
+  return `win <b>${Math.round(v.win * 100)}%</b> · VP ${sgn(v.margin)} · you lose ${pts(v.lostMe)} · they lose ${pts(v.lostThem)}`;
+}
+/**
+ * The paths side by side (1.225.0): win chance, average VP margin, the points each side loses in the rest of the game,
+ * and under each the difference from the reference path - the one that happened (every split on the way marked), else
+ * the first path not ruled out (at each split the parent's own continuation: with nothing marked, the main path). Then
+ * the path on the board: the range of the losses and the units most likely destroyed on each side.
+ */
+function treeStatsHtml(d) {
+  const { root, vs, rows, stats } = d;
+  const esc = ctx.esc;
+  if (!rows.some(r => stats[r.vi])) return '';
+  const ref = rows.find(r => !r.gone) ?? rows[0], rs = stats[ref.vi];
+  const labOf = (r) => r.path.at(-1)?.label ?? vs[r.vi].name;
+  // (better for me: a higher win chance and margin, fewer of my points lost, more of theirs)
+  const delta = (v, base, up, k) => {
+    if (base == null || v == null) return '';
+    const dv = v - base;
+    if (Math.abs(dv) < 0.5) return `<span class="d" data-d="${k}">±0</span>`;
+    return `<span class="d ${(dv > 0) === up ? 'up' : 'down'}" data-d="${k}">${sgn(dv)}</span>`;
+  };
+  const body = rows.map(r => {
+    const s = stats[r.vi], isRef = r === ref, on = r.vi === root.v;
+    if (!s) return `<tr data-vi="${r.vi}" class="${on ? 'on' : ''}${r.gone ? ' gone' : ''}"><td>${esc(labOf(r))}</td><td colspan="4" class="muted">…</td></tr>`;
+    const b = isRef ? null : rs;
+    const mark = r.gone ? '' : r.path.some(c => c.hit) && r.path.every(c => c.hit || (c.kind !== 'chance' && !c.open)) ? '✓ ' : r.onBest ? '★ ' : '';
+    return `<tr data-vi="${r.vi}" data-win="${s.win.toFixed(4)}" data-margin="${s.margin.toFixed(2)}" data-lost-me="${(s.lostMe?.points ?? 0).toFixed(1)}" data-lost-them="${(s.lostThem?.points ?? 0).toFixed(1)}" class="${on ? 'on' : ''}${r.gone ? ' gone' : ''}${isRef ? ' ref' : ''}">
+      <td title="${esc(choiceLabel(vs, r.vi))}">${mark}${esc(labOf(r))}${isRef ? ' <span class="d">vs</span>' : ''}</td>
+      <td><b>${Math.round(s.win * 100)}%</b>${delta(s.win * 100, b && b.win * 100, true, 'win')}</td>
+      <td>${sgn(s.margin)}${delta(s.margin, b?.margin, true, 'margin')}</td>
+      <td title="8 games in 10: ${nfmt(s.lostMe?.p10 ?? 0)}–${nfmt(s.lostMe?.p90 ?? 0)} pts">${nfmt(s.lostMe?.points ?? 0)}${delta(s.lostMe?.points, b?.lostMe?.points, false, 'lostMe')}</td>
+      <td title="8 games in 10: ${nfmt(s.lostThem?.p10 ?? 0)}–${nfmt(s.lostThem?.p90 ?? 0)} pts">${nfmt(s.lostThem?.points ?? 0)}${delta(s.lostThem?.points, b?.lostThem?.points, true, 'lostThem')}</td></tr>`;
+  }).join('');
+  // the path on the board: the spread of the losses, the units most likely destroyed on each side
+  const cur = stats[root.v];
+  const top = (u) => Object.entries(u ?? {}).filter(([, p]) => p >= 0.05).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, p]) => `${esc(shortName(n))} ${Math.round(p * 100)}%`).join(', ') || 'none likely';
+  const curHtml = cur ? `<div class="tiny" id="board-tree-risk" style="margin-top:4px"><b>${esc(labOf(rows.find(r => r.vi === root.v) ?? ref))}</b>: you lose ~${nfmt(cur.lostMe?.points ?? 0)} pts (8 games in 10: ${nfmt(cur.lostMe?.p10 ?? 0)}–${nfmt(cur.lostMe?.p90 ?? 0)}), they lose ~${nfmt(cur.lostThem?.points ?? 0)} (${nfmt(cur.lostThem?.p10 ?? 0)}–${nfmt(cur.lostThem?.p90 ?? 0)}).
+    Most likely destroyed: <span id="board-tree-risk-me">yours ${top(cur.unitsMe)}</span> · <span id="board-tree-risk-them">theirs ${top(cur.unitsThem)}</span></div>` : '';
+  return `<table class="dist tm-stats" id="board-tree-stats"><thead><tr><th>Path</th><th>Win</th><th>VP ±</th><th>You lose</th><th>They lose</th></tr></thead><tbody>${body}</tbody></table>
+    <div class="tiny muted" id="board-tree-stats-note">Average of ${nfmt(d.trials ?? 1500)} simulated games a path: a win chance a few % apart is the dice, not the plan. Points lost from here to the end of the battle. Small figures: the difference from <b>${esc(labOf(ref))}</b> (${ref.path.some(c => c.hit) ? 'what happened' : 'the main path'}); green is better for you.</div>${curHtml}`;
 }
 function treeMapHtml() {
   const d = treeMapData();
@@ -2766,7 +2832,8 @@ function treeMapHtml() {
   // the plan's worth, the best decision now; or work the win chances out
   const missing = rows.some(r => w.wins[r.vi] == null);
   const top = ev.split && !ev.split.chosen && ev.split.kind === 'decision' && ev.best ? ev.options.find(o => o.id === ev.best) : null;
-  const head = ev.value != null ? `You win <b>${Math.round(ev.value * 100)}%${ev.partial ? '*' : ''}</b>${top ? ` · best now: <b>${esc(top.label)}</b>` : ''}` : 'Win chance of each path:';
+  const evWin = scoreOf(ev.value);
+  const head = evWin != null ? `You win <b>${Math.round(evWin * 100)}%${ev.partial ? '*' : ''}</b>${top ? ` · best now: <b>${esc(top.label)}</b>` : ''}` : 'Win chance of each path:';
   const act = w.table ? '<span class="tiny muted">(not worked out in table mode)</span>'
     : w.busy ? '<span class="tiny muted" id="board-tree-busy">working out…</span>'
       : missing ? '<button class="chip" data-action="board-tree-forecast" id="board-tree-forecast">⚡ Work out win chances</button>' : '';
@@ -2778,13 +2845,14 @@ function treeMapHtml() {
   const shut = !!boardState().tmHide;
   const fold = `<button class="icon-btn" data-action="board-tree-fold" id="board-tree-fold" aria-expanded="${!shut}" aria-label="${shut ? 'Show' : 'Hide'} the branch map">${shut ? '▸' : '▾'}</button>`;
   if (shut) {
-    return `<div class="card tm" id="board-treemap" data-shut="1"><div class="row" style="gap:6px;align-items:center">${fold}<span class="small grow">⑂ On the board: <b>${esc(choiceLabel(vs, root.v))}</b>${ev.value != null ? ` · you win ${Math.round(ev.value * 100)}%` : ''}</span></div>
+    return `<div class="card tm" id="board-treemap" data-shut="1"><div class="row" style="gap:6px;align-items:center">${fold}<span class="small grow">⑂ On the board: <b>${esc(choiceLabel(vs, root.v))}</b>${evWin != null ? ` · you win ${Math.round(evWin * 100)}%` : ''}</span></div>
       ${diff ? `<div class="tiny" id="board-cmp-info" style="margin-top:4px">${diff}</div>` : ''}</div>`;
   }
   return `<div class="card tm" id="board-treemap">
     <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">${fold}<span class="small grow">⑂ <b>${esc(vs[ri].name)}</b>: ${head}</span>${act}</div>
     ${svg}
     <div class="tiny muted">Tap a turn to see it · ◆ your decision · ● chance · ★ best · % = chance to get there</div>
+    ${treeStatsHtml(d)}
     <div class="row" style="gap:6px;margin-top:6px;align-items:center">${cmpSel}</div>
     ${diff ? `<div class="tiny" id="board-cmp-info" style="margin-top:4px">${diff}</div>` : ''}</div>`;
 }
@@ -6856,8 +6924,13 @@ async function shareImage() {
 export function boardPlans() {
   const root = planRoot();
   if (!root) return [];
+  // (fates: the "a unit is destroyed" chance splits on the way to this path - the unit is destroyed in the battle round
+  //  after the split in the "destroyed" branch, and not destroyed in that turn in the other one: forecast.mjs BP.fates)
+  const nameOf = (tk) => { const [s, k] = String(tk).split(':'); return ctx.state.armies[s]?.units.find(u => u.key === k)?.name ?? null; };
+  const fatesOf = (vi) => chanceFates(root.variants, vi).map(f => ({ side: f.def.split(':')[0], name: nameOf(f.def), round: f.at + 1, by: f.atk ? f.atk.split(':')[0] : otherSide(f.def.split(':')[0]), dies: f.dies, how: f.how }))
+    .filter(f => f.name);
   return root.variants.map((vv, vi) => ({
-    index: vi, name: choiceLabel(root.variants, vi), when: vv.when ?? null, id: vv.id, parent: vv.parent ?? null, live: !!vv.live,
+    index: vi, name: choiceLabel(root.variants, vi), when: vv.when ?? null, id: vv.id, parent: vv.parent ?? null, live: !!vv.live, fates: fatesOf(vi),
     steps: resolveSteps(root.variants, vi).map((st, si) => {
       const out = { name: st.name, A: [], B: [], embarked: { A: [], B: [] } };
       const inside = embarkedIn(st.tokens);

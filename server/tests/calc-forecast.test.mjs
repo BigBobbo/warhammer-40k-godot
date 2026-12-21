@@ -371,3 +371,114 @@ test('a primary scored by a mission action: the Coach and the forecast say what 
   assert.ok(src('boardview.mjs').includes('coachActionNote(was.c.mission)') && src('boardview.mjs').includes('esc(COACH_NO_ACTIONS)'));
   assert.ok(src('missionview.mjs').includes('scoringBasis(Object.values(boardContext().missions ?? {}))'));
 });
+
+// ---- 1.225.0: a branch that destroys a unit; each side's losses
+const F0 = { objs: [], oc: 5, inEnemyDZ: false, inMyDZ: true, inEnemyDZany: false, outsideDZ: false, outsideTerritory: false, quarter: -1, edges: [], centre3: false, centre6: false, whollyNML: false, terrainOutside: false };
+// A: a1 + a2, B: b1 + b2 (100 pts each), all on the board plan; a1 hits b1, a2 hits b2; B attacks nothing on the board
+function branchP({ offFrom = 99, fates = null, bThreat = null } = {}) {
+  const army = (names) => F.armyProfile(names.map(n => ({ name: n, models: 5, points: 100 })));
+  const rounds = {}, threats = {};
+  for (let r = 0; r <= 5; r++) {
+    const A = ['a1', 'a2'].filter(n => !(n === 'a1' && r >= offFrom)).map(n => ({ name: n, f: F0 }));
+    rounds[r] = { A, B: ['b1', 'b2'].map(n => ({ name: n, f: F0 })) };
+    const atk = A.map(u => ({ a: u.name, opts: [{ t: u.name === 'a1' ? 'b1' : 'b2', mu: u.name === 'a1' ? 6 : 2, v: 1, w: u.name === 'a1' ? 0.4 : 0.05, W: 10 }] }));
+    const bt = bThreat ? bThreat(r) : [];
+    if (r >= 1) threats[r] = { A: { cur: atk, prev: atk }, B: { cur: bt, prev: bt } };
+  }
+  const boardPlan = { rounds, threats, ...(fates ? { fates } : {}) };
+  return { players: { A: { mission: 'Meatgrinder', army: army(['a1', 'a2']), mode: 'fixed', fixed: [] }, B: { mission: 'Meatgrinder', army: army(['b1', 'b2']), mode: 'fixed', fixed: [] } },
+    objectives: [{ id: 'o1', cls: 'central', side: null }], plan: {}, trials: 1500, seed: 20261116, first: 'A', boardPlan,
+    fracs: { A: { a1: { b1: 0.6, b2: 0.6 }, a2: { b1: 0.1, b2: 0.1 } }, B: { b1: { a1: 0.3, a2: 0.3 }, b2: { a1: 0.3, a2: 0.3 } } } };
+}
+// a board plan as missionview builds it from the Board's steps (only names matter for planFates)
+const stepsOf = (offFrom, n = 5) => Array.from({ length: n + 1 }, (_, k) => ({ A: ['a1', 'a2'].filter(x => !(x === 'a1' && k >= offFrom)).map(name => ({ name })), B: [{ name: 'b1' }, { name: 'b2' }], embarked: { A: [], B: [] } }));
+
+test('planFates: a unit taken off the board for good is destroyed by the other player in that battle round; a branch fate wins', () => {
+  assert.deepEqual(F.planFates({ steps: stepsOf(3) }), [{ side: 'A', name: 'a1', round: 3, by: 'B', dies: true, inferred: true }]);
+  assert.deepEqual(F.planFates({ steps: stepsOf(99) }), [], 'on the board to the last step: nothing');
+  // off the board for one step only, then back: not destroyed
+  const back = stepsOf(99); back[2].A = back[2].A.filter(u => u.name !== 'a1');
+  assert.deepEqual(F.planFates({ steps: back }), []);
+  // in a transport counts as on the battlefield
+  const inside = stepsOf(3); for (let k = 3; k <= 5; k++) inside[k].embarked.A.push({ name: 'a1' });
+  assert.deepEqual(F.planFates({ steps: inside }), []);
+  // (the live table: only the steps up to `until` are known)
+  assert.deepEqual(F.planFates({ steps: stepsOf(3) }, 2), []);
+  // a side whose positions the plan does not give (the enemy from the objective plan): no inference
+  assert.deepEqual(F.planFates({ steps: stepsOf(3) }, Infinity, (st, X) => X === 'B'), []);
+  // the "destroyed" branch's own fate (its attacker's side) is kept, not doubled
+  const own = [{ side: 'A', name: 'a1', round: 3, by: 'B', dies: true, how: 'charge' }];
+  assert.deepEqual(F.planFates({ steps: stepsOf(3), fates: own }), own);
+});
+
+test('a branch that destroys a unit: the forecast loses it from that round, counts it as their kill; before 1.225 it stayed in', () => {
+  const keep = F.forecast(branchP());
+  // (before 1.225.0 the unit taken off the board stayed in the forecast's army: A's units left did not drop)
+  const offOnly = F.forecast(branchP({ offFrom: 3 }));
+  assert.ok(offOnly.A.unitsLeft[4] > 1.7, `pin of the old gap, no fate given: ${offOnly.A.unitsLeft}`);
+  const P = branchP({ offFrom: 3 });
+  P.boardPlan.fates = F.planFates({ steps: stepsOf(3) });
+  const gone = F.forecast(P);
+  assert.equal(gone.A.lost.byUnit.a1.p, 1, 'a1 is destroyed in every game');
+  assert.equal(gone.A.lost.byUnit.a1.byRound[2], 1, '... by the end of battle round 3');
+  assert.ok(gone.A.lost.byUnit.a1.byRound[1] < 0.2, 'not before (only when the dice took it earlier)');
+  assert.ok(gone.A.unitsLeft[2] < 1.05 && keep.A.unitsLeft[2] > 1.8, `${gone.A.unitsLeft} vs ${keep.A.unitsLeft}`);
+  assert.ok(gone.A.lost.points.mean >= 100 && gone.A.lost.points.p10 >= 100, JSON.stringify(gone.A.lost.points));
+  // their kill: Meatgrinder pays B for a unit destroyed in its turn (3 VP); B scores nothing else here
+  assert.ok(gone.B.mean > keep.B.mean + 2, `B VP ${gone.B.mean} vs ${keep.B.mean}`);
+  assert.ok(gone.pWinA < keep.pWinA - 0.1, `A wins ${gone.pWinA} vs ${keep.pWinA}`);
+  // already over when the forecast starts: gone from the start, no kill VP for it
+  const late = F.forecast({ ...P, startRound: 4 });
+  assert.equal(late.A.lost.byUnit.a1.p, 1);
+  assert.deepEqual(late.A.lost.byUnit.a1.byRound.slice(1, 3), [0, 1], 'destroyed in battle round 3');
+});
+
+test('the "survives" branch: the unit is not destroyed in that turn', () => {
+  // B's b1 kills a1 for sure in B's turn of every round (w = 1)
+  const bThreat = () => [{ a: 'b1', opts: [{ t: 'a1', mu: 20, v: 1, w: 1, W: 10 }] }];
+  // (A attacks nothing here: b1 is there every round)
+  const noFracs = (P) => { for (const r of Object.values(P.boardPlan.threats)) r.A = { cur: [], prev: [] }; return { ...P, first: 'B', fracs: null, players: { A: { ...P.players.A, killRate: 0 }, B: { ...P.players.B, killRate: 0 } } }; };
+  const base = F.forecast(noFracs(branchP({ bThreat })));
+  assert.equal(base.A.lost.byUnit.a1.byRound[0], 1, 'without a fate: destroyed in round 1');
+  const P = noFracs(branchP({ bThreat, fates: [{ side: 'A', name: 'a1', round: 1, by: 'B', dies: false }] }));
+  const r = F.forecast(P);
+  assert.equal(r.A.lost.byUnit.a1.byRound[0], 0, 'not destroyed in B\'s turn of round 1');
+  assert.equal(r.A.lost.byUnit.a1.byRound[1], 1, 'then as before');
+});
+
+test('losses on both sides: a stronger army loses fewer points; chances in [0, 1]; the same seed, the same numbers', () => {
+  const army = BIG();
+  const P = (edge) => ({ players: { A: { mission: 'Purge and Secure', army }, B: { mission: 'Purge and Secure', army: BIG() } }, objectives: OBJS, plan: planAll({ hA: 'A', eA: 'A', c: 'c', eB: 'B', hB: 'B' }), trials: 800, seed: 7, edge });
+  const even = F.forecast(P(0)), strong = F.forecast(P(0.5));
+  assert.ok(strong.A.lost.points.mean < even.A.lost.points.mean - 50, `${strong.A.lost.points.mean} vs ${even.A.lost.points.mean}`);
+  assert.ok(strong.B.lost.points.mean > even.B.lost.points.mean + 50);
+  assert.ok(strong.A.lost.units.mean < strong.B.lost.units.mean);
+  for (const X of ['A', 'B']) {
+    const l = strong[X].lost;
+    assert.ok(l.points.p10 <= l.points.p50 && l.points.p50 <= l.points.p90);
+    assert.equal(Object.keys(l.byUnit).length, 13);
+    for (const u of Object.values(l.byUnit)) { assert.ok(u.p >= 0 && u.p <= 1); for (let k = 1; k < 5; k++) assert.ok(u.byRound[k] >= u.byRound[k - 1]); assert.equal(u.byRound[4], u.p); }
+    // the expected units lost = the sum of the units' chances
+    assert.ok(Math.abs(l.units.mean - Object.values(l.byUnit).reduce((a, u) => a + u.p, 0)) < 1e-9);
+    assert.ok(Math.abs(l.points.mean - Object.values(l.byUnit).reduce((a, u) => a + u.p * u.points, 0)) < 1e-6);
+  }
+  assert.deepEqual(F.forecast(P(0.5)).A.lost, strong.A.lost, 'deterministic with a seed');
+  assert.ok(Math.abs(strong.margin.mean - (strong.A.mean - strong.B.mean)) < 1e-9);
+  // units already destroyed at the start: "before", not in the points lost from here
+  const started = F.forecast({ ...P(0), players: { ...P(0).players, A: { ...P(0).players.A, start: { destroyed: ['Tank 1', 'Cheap'] } } } });
+  assert.deepEqual(started.A.lost.before, { units: 2, points: 240 });
+  assert.equal(started.A.lost.byUnit['Tank 1'], undefined);
+  assert.equal(started.A.lost.armyPoints, army.units.reduce((a, u) => a + u.points, 0));
+});
+
+test('branchMetrics: one result from either side', () => {
+  const r = F.forecast(branchP());
+  const a = F.branchMetrics(r, 'A'), b = F.branchMetrics(r, 'B');
+  assert.equal(a.win, r.pWinA); assert.equal(b.win, r.pWinB);
+  assert.ok(Math.abs(a.margin + b.margin) < 1e-9);
+  assert.equal(a.marginP10, -b.marginP90);
+  assert.equal(a.lostMe.points, b.lostThem.points);
+  assert.equal(a.lostThem.units, r.B.lost.units.mean);
+  assert.equal(a.unitsMe.a1, r.A.lost.byUnit.a1.p);
+  assert.equal(F.branchMetrics(null, 'A'), null);
+});

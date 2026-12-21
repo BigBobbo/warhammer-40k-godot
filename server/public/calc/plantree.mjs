@@ -100,8 +100,37 @@ export function treeOf(variants, ri, autoP = () => null) {
 }
 
 /**
- * Values of a tree: leafValue(vi) -> number | null (not worked out yet).
- * decision: the best option (best: its id); chance: options weighted by chance; resolved: the chosen option.
+ * The number a value is compared by: a plain number, or the `win` of a metric object
+ * ({ win, margin, lostMe, lostThem, ... }: missionview.mjs branchStats).
+ */
+export const scoreOf = (v) => (v == null ? null : typeof v === 'number' ? v : typeof v.win === 'number' ? v.win : null);
+
+/**
+ * The chance-weighted mix of several values: numbers are weighted by their chance; metric objects key by key (every
+ * numeric field weighted, nested objects and arrays of numbers likewise). A field missing from one of the values is
+ * left out. (A percentile field of a mix is the weighted average of the percentiles, not the percentile of the mix.)
+ */
+export function mixValues(parts) {
+  const vals = parts.map(x => x.v);
+  if (vals.every(v => typeof v === 'number')) return parts.reduce((a, x) => a + x.p * x.v, 0);
+  if (!vals.every(v => v != null && typeof v === 'object')) return null;
+  const arr = vals.every(Array.isArray);
+  const out = arr ? [] : {};
+  const keys = arr ? [...Array(Math.min(...vals.map(v => v.length))).keys()] : [...new Set(vals.flatMap(v => Object.keys(v)))];
+  for (const k of keys) {
+    const sub = parts.map(x => ({ p: x.p, v: x.v[k] }));
+    if (sub.every(x => typeof x.v === 'number') || sub.every(x => x.v != null && typeof x.v === 'object')) {
+      const m = mixValues(sub);
+      if (m != null) out[k] = m;
+    }
+  }
+  return out;
+}
+
+/**
+ * Values of a tree: leafValue(vi) -> number | metric object ({ win, ... }) | null (not worked out yet).
+ * decision: the best option by its number (scoreOf: a metric object's win; best: its id); chance: options weighted by
+ * chance (every numeric metric); resolved: the chosen option.
  * Returns the tree with .value (and .partial when some leaves are not known) on every node.
  */
 export function evaluate(tree, leafValue) {
@@ -113,8 +142,8 @@ export function evaluate(tree, leafValue) {
     let value = null, best = null;
     if (chosen) value = chosen.node.value;
     else if (n.split.kind === 'decision') {
-      for (const o of known) if (value == null || o.node.value > value) { value = o.node.value; best = o.id; }
-    } else if (known.length === opts.length) value = opts.reduce((a, o) => a + o.p * o.node.value, 0);
+      for (const o of known) if (value == null || scoreOf(o.node.value) > scoreOf(value)) { value = o.node.value; best = o.id; }
+    } else if (known.length === opts.length) value = mixValues(opts.map(o => ({ p: o.p, v: o.node.value })));
     const partial = opts.some(o => o.node.partial) || known.length < opts.length;
     return { ...n, options: opts, value, best, partial };
   };
@@ -201,4 +230,32 @@ export function choiceLabel(variants, i) {
     }
   });
   return out.join(' ▸ ');
+}
+
+/**
+ * The fate of a unit on path i at every chance split "a unit is destroyed" (split.auto: { atk, def, how }) on the way:
+ * the first branch of such a split is "it happens" (the unit is destroyed in the turn after the split: its token is
+ * taken off the board from step at + 1 on), the parent's own continuation is "it does not happen" (the unit is not
+ * destroyed in that turn). Further options say nothing about the unit. A split whose attacker and unit are on the same
+ * side, or without a unit, gives none.
+ * -> [{ at, def, atk, how, dies }] (def / atk: token keys 'A:<key>'), in path order.
+ */
+export function chanceFates(variants, i) {
+  const c = chain(variants, i), out = [];
+  c.forEach((k, j) => {
+    const v = variants[k], next = c[j + 1] != null ? variants[c[j + 1]] : null;
+    const from = j === 0 ? -1 : v.from, upto = next ? next.from : Infinity;
+    for (const at of Object.keys(v.splits ?? {}).map(Number).filter(a => a > from && a <= upto).sort((a, b) => a - b)) {
+      const meta = v.splits[at], a = meta?.auto;
+      if (meta?.kind !== 'chance' || !a?.def) continue;
+      if (a.atk && a.atk.split(':')[0] === a.def.split(':')[0]) continue;
+      const opts = optionsAt(variants, k, at);
+      if (opts.length < 2) continue;
+      const taken = next && at === upto ? next.id : v.id;
+      const idx = opts.findIndex(o => o.id === taken);
+      if (idx > 1 || idx < 0) continue;
+      out.push({ at, def: a.def, atk: a.atk ?? null, how: a.how ?? 'fight', dies: idx === 1 });
+    }
+  });
+  return out;
 }

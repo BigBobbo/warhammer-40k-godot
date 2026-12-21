@@ -33,6 +33,7 @@
     "test:e2e:calc:score": "node tests/e2e-calc-score.mjs",
     "test:e2e:calc:fast": "node tests/e2e-calc-parallel.mjs",
     "test:e2e:calc:3d": "node tests/e2e-calc-3d.mjs",
+    "test:e2e:calc:branches": "node tests/e2e-calc-branches.mjs",
     "test:terrain": "node --test tests/terrain-*.test.mjs",
     "test:e2e:terrain": "node tests/e2e-terrain.mjs"
   },

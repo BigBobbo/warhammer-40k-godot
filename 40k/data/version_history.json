@@ -2,6 +2,19 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.225.0",
+      "date": "2026-12-21",
+      "summary": "Combat Calc: compare the branches of a board plan by kills and losses on both sides, not just win %",
+      "changes": [
+        "Branch map: a table under the paths gives each one's win chance, average VP margin, the points you lose and the points they lose, and how each differs from the path that happened (or from the main path when nothing is marked yet)",
+        "The path on the board also shows the range of losses (8 games in 10) and the units most likely destroyed on each side",
+        "Each option in the Branches panel shows the same figures: the best option at your decisions, and chance outcomes weighted by their chance",
+        "Fix: in a 'unit is destroyed' branch, that unit really is destroyed in the forecast from that battle round on (and counts as their kill). Before, it stayed in the game: it still fought back and counted as alive to the end",
+        "Fix: when a branch removes the last unit a side had on the board, that side now has nothing on the board, instead of the forecast switching to the whole army attacking",
+        "The 'survives' branch of a 'unit is destroyed' split keeps that unit alive in that turn"
+      ]
+    },
+    {
       "version": "1.224.0",
       "date": "2026-12-11",
       "summary": "Combat Calc: Everwinter 2026's 127 lists built into the List library",
