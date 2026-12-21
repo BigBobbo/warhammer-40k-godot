@@ -8,6 +8,7 @@
 // rotation, and wall conversion WITH a rotation (both use Vector2.rotated, i.e.
 // float32 sinf/cosf). They throw instead of guessing. The unrotated rectangle
 // and wall paths are ported but have no oracle (no shipped file uses them).
+import { godotSortCustom } from '../../compat/sort.ts';
 import { GodotVector2, GodotPackedVector2Array } from '../../state/schema.ts';
 
 const f = Math.fround;
@@ -98,8 +99,8 @@ export class TerrainLayouts {
   }
 
   /**
-   * get_layouts_for_matchup. Godot sorts with sort_custom (unstable); within one
-   * matchup the variants are distinct (1..3), so any sort gives the same order.
+   * get_layouts_for_matchup (TerrainManager.gd:150): sort_custom on variant,
+   * ported with Godot's unstable introsort (compat/sort.ts).
    */
   getLayoutsForMatchup(a: string, b: string): LayoutMetadata[] {
     const ha = a.replaceAll('_', '-');
@@ -108,7 +109,7 @@ export class TerrainLayouts {
       const found = this.layoutIds11e
         .map((id) => this.getLayoutMetadata(id) as LayoutMetadata)
         .filter((m) => str(get(m, 'mission_matchup_id', '')) === cand);
-      if (found.length) return found.sort((x, y) => gdInt(get(x, 'variant', 0)) - gdInt(get(y, 'variant', 0)));
+      if (found.length) return godotSortCustom(found, (x, y) => gdInt(get(x, 'variant', 0)) < gdInt(get(y, 'variant', 0)));
     }
     return [];
   }

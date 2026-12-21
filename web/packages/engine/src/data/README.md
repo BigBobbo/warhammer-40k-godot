@@ -69,8 +69,8 @@ Adding these fields to the state schema belongs to the state owner.
 - Army: `validate_army_construction_11e` (not called by load; needs
   CustodesKatah), `validate_army_structure`, cloud/user:// sources, log-only
   checks (MA-2/MA-3, `_validate_model_profiles`); the load-failure message text
-  (Godot only prints it). `_unit_terms` uses a stable sort where Godot's
-  `sort_custom` is unstable (ties believed harmless, not proven).
+  (Godot only prints it). (`_unit_terms` and `get_layouts_for_matchup` now sort
+  with `compat/sort.ts` godotSortCustom, Godot's unstable order.)
   Edge-case inputs: `python3 -I 40k/tools/parity/datagoldens/make_army_edge_cases.py 40k/tools/parity/datagoldens/army_edge_cases.json`.
 - Abilities: applying effects (`EffectPrimitives.apply_effects` & co): Phase 2.
 

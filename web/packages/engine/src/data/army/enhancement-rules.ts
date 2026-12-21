@@ -1,5 +1,6 @@
 // EnhancementRules11e (40k/scripts/codex/EnhancementRules11e.gd): the data-driven
 // 11e enhancement army-construction checks over the 40kdc tables.
+import { godotSortCustom } from '../../compat/sort.ts';
 import { stripEdges, toLower, toUpper } from '../godot-string.ts';
 import type { ArmyDataTables } from './data.ts';
 import { WS, gdInt, gdStr, get, has, isArr, isDict, isStr, enhKey } from './godot.ts';
@@ -70,9 +71,11 @@ function unitTerms(unit: Obj): string[] {
     const n = toUpper(stripEdges(gdStr(get(meta, k, '')).replaceAll('\u2019', "'")));
     if (n !== '' && !terms.includes(n)) terms.push(n);
   }
-  // Godot's sort_custom is not stable; ties (equal length) cannot change
-  // _phrase_matches (two distinct terms of one length never both prefix `rest`).
-  return terms.sort((a, b) => b.length - a.length);
+  // terms.sort_custom(func(a, b): return str(a).length() > str(b).length()):
+  // Godot's unstable introsort, so equal-length terms land in Godot's order.
+  // String.length() counts code points.
+  const len = (s: string): number => [...s].length;
+  return godotSortCustom(terms, (a, b) => len(a) > len(b));
 }
 
 /** _expand_alternatives (:159). */
