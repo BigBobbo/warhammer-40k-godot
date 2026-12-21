@@ -2,7 +2,7 @@ extends RefCounted
 
 # Shared helpers for the data-layer parity oracles (web migration checklist 1.5,
 # web/packages/engine/src/data/). Used by export_data_goldens.gd and the
-# section scripts in tools/parity/data_goldens/.
+# section scripts in tools/parity/datagoldens/ (not data_goldens/: .gitignore ignores data_*/).
 #
 # JSON writer differences from the other exporters' writers:
 #   * Dictionary keys keep Godot's INSERTION ORDER (not sorted): the data layer

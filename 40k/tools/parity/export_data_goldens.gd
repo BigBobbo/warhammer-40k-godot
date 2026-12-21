@@ -4,7 +4,7 @@ extends SceneTree
 # runs Godot's REAL data loaders and writes what they hold in memory, one JSON
 # file per section, for web/packages/engine/test/data-*.test.ts.
 #
-# Sections are scripts in res://tools/parity/data_goldens/<name>.gd, each with
+# Sections are scripts in res://tools/parity/datagoldens/<name>.gd, each with
 #   static func export(root: Window) -> Dictionary
 # returning the section body (the driver adds the provenance header). The file
 # is written as godot-data-<name>.json with data_goldens_lib.gd's writer:
@@ -24,7 +24,7 @@ extends SceneTree
 # Pure tooling: changes no game behaviour, writes nothing into res://.
 
 const Lib := preload("res://tools/parity/data_goldens_lib.gd")
-const SECTIONS_DIR := "res://tools/parity/data_goldens/"
+const SECTIONS_DIR := "res://tools/parity/datagoldens/"
 
 var _out_dir := ""
 var _only: Array = []
