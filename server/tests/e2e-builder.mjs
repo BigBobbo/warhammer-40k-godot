@@ -67,6 +67,12 @@ try {
   check('page booted with topbar', await page.locator('.topbar').count() === 1);
 
   await page.locator('.topbar-config select').first().selectOption('orks');
+  // Codex: Orks (WP-O5): the first detachment in the list, Blitz Brigade, has
+  // only Upgrades ("Wagon unit only"), so a Beastboss gets no Enhancement row
+  // there. Pick War Horde, whose enhancements a CHARACTER can take.
+  await page.locator('.topbar-config select').nth(1).selectOption('war-horde');
+  check('War Horde detachment selected',
+    (await page.locator('.topbar-config select').nth(1).inputValue()) === 'war-horde');
   await page.locator('.browser-unit', { hasText: 'Beastboss' }).first().click();
   await page.locator('.search').fill('boyz');
   await page.locator('.browser-unit', { hasText: /^Boyz/ }).first().click();
