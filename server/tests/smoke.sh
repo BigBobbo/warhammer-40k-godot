@@ -29,7 +29,7 @@ fail() { echo "FAIL $*"; fails=$((fails + 1)); }
 # --retry covers a cold-starting machine (connection refused / 5xx from the proxy).
 fetch() {
   : > "$tmp/body"; : > "$tmp/head"
-  CODE="$(curl -sS --compressed --max-time 30 --retry 3 --retry-delay 3 --retry-connrefused \
+  CODE="$(curl -sS --compressed --max-time 20 --retry 3 --retry-delay 3 --retry-connrefused \
     -o "$tmp/body" -D "$tmp/head" -w '%{http_code}' "$BASE$1" 2>"$tmp/err")" || CODE="000"
   CTYPE="$(grep -i '^content-type:' "$tmp/head" | tail -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//')"
   LOCATION="$(grep -i '^location:' "$tmp/head" | tail -1 | cut -d: -f2- | tr -d '\r' | sed 's/^ *//')"
@@ -43,7 +43,13 @@ echo "smoke: $BASE${EXPECT_VERSION:+ (expect version $EXPECT_VERSION)}"
 # 1. API
 fetch /api/health
 if [ "$CODE" = 200 ] && body_has '"status":"ok"'; then pass "/api/health 200 status ok"
-else fail "/api/health: HTTP $CODE, body: $(head -c 200 "$tmp/body")"; fi
+else
+  fail "/api/health: HTTP $CODE, body: $(head -c 200 "$tmp/body")"
+  # Not up: stop here instead of waiting out the retries of every other check (the deploy
+  # workflow retries the whole script).
+  echo "smoke: server not healthy at $BASE; other checks skipped"
+  exit 1
+fi
 
 # 2. The three apps are HTML pages
 for p in / /calc/ /terrain/; do
