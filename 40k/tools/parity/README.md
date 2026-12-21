@@ -150,3 +150,152 @@ snapshot. It also checks the float goldens. Run it with
   not every intermediate snapshot.
 - Wall-clock values in state: `stratagem_manager.usage_history[].timestamp`, and
   `action.timestamp` in actions.
+
+## `export_attack_goldens_11e.gd`: 11e attack goldens (oracle O6, decision D1)
+
+Replaces the 10e-only `40k/tests/fixtures/attack_goldens.json` as the
+attack-resolution gate (`.llm/web-migration-plan.md` §10.1). Drives Godot's real
+11e resolution at `GameConstants.edition = 11`: `RulesEngine.resolve_shoot`
+(04.03 gathering → hit/wound → `_apply_saves_via_allocation_11e`: 05.03–05.04
+allocation groups, 24.10 devastating wounds, FNP, `CasualtyPreference`) and
+`RulesEngine.resolve_melee_attacks` (same 11e allocation path).
+
+```bash
+export PATH="$HOME/bin:$PATH"
+godot --headless --path 40k -s tools/parity/export_attack_goldens_11e.gd -- \
+  --require-clean --out=/abs/path/godot-attack-goldens-11e.json
+gzip -9 -n -c /abs/path/godot-attack-goldens-11e.json \
+  > web/packages/engine/test/fixtures/godot-attack-goldens-11e.json.gz
+```
+
+`--require-clean` refuses to run when `40k/` has local changes (D5). Run time
+~15 s. Untracked `*.gd.uid` files that `godot --import` writes next to the
+parity scripts count as changes; exclude them locally
+(`echo '40k/tools/parity/*.gd.uid' >> .git/info/exclude`) rather than committing them.
+
+### Sections
+
+| section | cases | what |
+|---|---|---|
+| `matrix` | 126 | the 21 configs of `attack_goldens.json` (14 ranged + 7 melee, same boards) × seeds 11/22/33 × 2 allocation contexts |
+| `abilities` | 315 | 100 extra configs × 3 seeds (character targets × 2 contexts): Anti-X, Blast, Rapid Fire, Melta (near/far), Heavy (stationary / moved ≤3" / >3"), cover (stratagem flag, terrain area, Stealth), Ignores Cover (weapon / effect), plunging fire, hit/wound/save re-rolls, twin-linked, FNP (plain, vs devastating, psychic-only), invulnerable saves (unit, model, effect), −1 D, half damage, +D, variable A/D, ±1 hit/wound, AP improve, Conversion, Precision, Hazardous, Indirect Fire, Pistol, multi-weapon batches, S vs T bands |
+| `iss041b` | 24 checks, 12 cases | the 11e checks of `tests/test_iss041b_resolution_11e.gd` with inputs, outputs and pass/fail (the 25th check pins edition 10 and is excluded) |
+
+The abilities run on a richer base than the matrix (ranged A4 per model with no
+`attacks_override` = 12 dice; melee A5 = 10 dice) so edge rolls occur. Each
+ability config names a `baseline`; `effect_report` says whether its dice+diffs
+differ from the baseline on at least one seed, and whether that was expected.
+17 configs are expected to change nothing (out of half range, keyword mismatch,
+…). Three of those document **Godot behaviour copied as-is** (D6): at edition
+11 the attack path does not read `effect_reroll_saves`, `effect_plus_damage`, or
+(ranged) `effect_crit_hit_on`.
+
+### Per case
+
+`input {board, action}` (deep copy before the call) · `seed` (mode **direct**:
+`RNGService.new(seed)` = `rng.seed = seed`; web: `new GodotRng(BigInt(seed))` =
+`SeedSource.newRng(seed)`) · `rng.calls`: every draw in order
+(`["roll_d6", n, [v…]]`, `["randi_range", a, b, v]`, …; this corpus only uses
+`roll_d6`) · `rng.final_state` (int64 string) · `rng.log_complete` ·
+`output {success, dice, diffs, log_text}` · `board_delta` (`resolve_*` mutates
+the board it is given: `[path, before, after]`) · `summary` (hits, wounds, saves,
+damage, models slain, allocation events, final wounds; derived, for reading).
+
+Draws are captured by `attack_golden_rng.gd`, an `RNGService` subclass that logs
+each call. Completeness is proven in Godot: replaying `calls` on a fresh
+`RandomNumberGenerator` must end in the same PCG state (`log_complete`), and the
+global test-seed counter must not move during a case (`counter_violations`).
+
+### Global context pinned (recorded under `context`)
+
+- `TerrainManager.terrain_features` is **cleared**: at startup it holds the 44
+  pieces of the default layout, which would sit under the test boards and decide
+  cover/LoS. One case (`ranged.cover_terrain_area*`) installs its own area and
+  records it in `context_overrides.terrain_features`.
+- Allocation context: `ai_defender` (`AIPlayer.enabled`, both seats AI, as in
+  AI-vs-AI bundles → `CasualtyPreference.compute_preferred_targets`) or
+  `human_default` (no AI, `auto_allocate_wounds = false` → engine default order).
+  With identical models both give the same result; with a CHARACTER model they differ.
+- `RulesEngine.clear_los_memo()` before each case; `test_mode_seed` must be −1.
+
+### Measured (commit `b17a14c`)
+
+441 resolution cases + 12 iss041b cases, 8,715 recorded d6 draws; 2.6 MB raw,
+**71 KB** gzipped. **Determinism:** two exports gave the same sha256
+(`839111f4…36b4`). The TS side (`web/packages/engine/test/attack-goldens-11e.test.ts`)
+checks the format, replays every draw with `GodotRng` (values and final state),
+checks that every `rolls_raw` block is one recorded call, and redoes the iss041b
+seed searches. The attack logic itself is checked against `output` once it is
+ported (Phase 2).
+
+## Codex-free fixtures (decision D4 / plan §10.5)
+
+Phase 2 ports core rules only, but every bench army is a codex army, so a codex
+bundle stops at the first codex hook. The `codexfree_*` fixtures keep the same
+datasheets and switch every codex hook off, giving Phase 2 a full-game oracle.
+
+```bash
+python3 40k/tools/parity/make_codex_free_fixture.py          # (re)build
+python3 40k/tools/parity/make_codex_free_fixture.py --check  # committed files reproducible?
+```
+
+| fixture (`40k/tools/parity/fixtures/`) | source | P1 vs P2 |
+|---|---|---|
+| `codexfree_asym_2000_predeploy` | `tests/saves/asym_2000_predeploy` | Custodes vs Orks |
+| `codexfree_asym_orks_custodes_2000_predeploy` | `fixtures/asym_orks_custodes_2000_predeploy` | Orks vs Custodes |
+| `codexfree_mirror_custodes_2000_predeploy` | `tests/saves/mirror_custodes_2000_predeploy` | Custodes vs Custodes |
+| `codexfree_mirror_orks_2000_predeploy` | `tests/saves/mirror_orks_2000_predeploy` | Orks vs Orks |
+
+**How codex code attaches, and what the tool changes** (survey of `scripts/codex/**`,
+FactionAbilityManager, StratagemManager, UnitAbilityManager, RulesEngine call sites):
+
+| gate | used by | change |
+|---|---|---|
+| `factions[p].name` → `FactionStratagemLoader.get_faction_code` (exact, case-insensitive) | faction + detachment stratagems | `"<name> (codex-free)"`: unknown → 0 faction stratagems (a known name with no detachment would load ALL its detachments' stratagems) |
+| `factions[p].detachment(s)` + saved `faction_ability_manager.player_detachment` | Ork / Custodes detachment rules, legacy FAM detachment code | `""`, `detachments` removed, FAM state reset |
+| ability names in `meta.abilities` (Waaagh! also needs `type: "Faction"`) | Waaagh!, Martial Ka'tah, Da Boss, Aquila Commander, all Ork / Custodes datasheet abilities, UnitAbilityManager table | keep only `type: "Core"` (Deep Strike, Leader, TRANSPORT, Deadly Demise) |
+| `meta.enhancements` (Custodes: by name only) | enhancements | `[]` |
+| faction name / ADEPTUS ASTARTES / SPACE WOLVES keywords | SM / SW modules | already off |
+| flags set by the above | everything else | none remain |
+
+Unit keywords (ORKS, ADEPTUS CUSTODES), stats, weapons, wargear, points, leader
+attachments, formations, board and roll-off are unchanged (the tool checks this
+unit by unit). The faction name keeps "Orks"/"Custodes" for AIDecisionMaker's
+substring-keyed faction aggression. `stratagem_manager.player_faction_stratagems`
+is emptied (StratagemManager rebuilds it from `factions` on load anyway).
+
+**Batch rows.** `batch-matrix.json` has 4 extra rows `cf_<twin id>` with
+`codex_free: true` and `codex_twin`: one per pairing, same seed, map and
+dispositions as the codex game they mirror (g01, g08, g06, g02). This session
+did not generate the bundle batch.
+
+### `check_codex_free.py`: proof that no codex hook fired
+
+```bash
+python3 40k/tools/parity/check_codex_free.py <bundle.json[.gz]> <godot stdout log> [--json=report.json] [--expect-codex]
+```
+
+It flags codex-only action types (CALL_WAAAGH, USE_UNLEASH_THE_LIONS, ORK11E_*, …),
+non-core stratagem ids (core ids are read from StratagemManager.gd) in payloads and
+in `usage_history`. In every snapshot it flags loaded faction stratagems,
+non-default `faction_ability_manager` state, codex-prefixed flags, non-Core
+abilities, enhancements and detachments. In the log, it flags codex module and
+call-site lines from the fixture load on (Main's boot loads two default codex
+armies before AIBenchmarkRunner loads the fixture). Eligibility scans that find
+nothing ("Plant the Waaagh! Banner — 0 eligible units") and lazy script loads are
+counted under `gate_evaluations`, not as hits.
+
+**Measured (2026-12-21, `run_batch.sh --only=cf_… --jobs=4`):**
+
+| row | status | actions | hits (actions / snapshots / log) | faction stratagems loaded | gate evaluations |
+|---|---|---|---|---|---|
+| cf_g01 (Cus vs Ork) | completed, 5 rounds, 350 s | 859 | 0 / 0 / 0 (38 snapshots) | 0, 0 | 63 banner scans, 2 script loads |
+| cf_g08 (Ork vs Cus) | completed, 376 s | 845 | 0 / 0 / 0 (37) | 0, 0 | 52, 2 |
+| cf_g06 (Cus vs Cus) | completed, 265 s | 837 | 0 / 0 / 0 (37) | 0, 0 | 69, 2 |
+| cf_g02 (Ork vs Ork) | completed, 504 s | 951 | 0 / 0 / 0 (41) | 0, 0 | 66, 2 |
+| control: g01 codex fixture, stopped after round 2 | stopped | 487 | 2 / 2,960 / 326 | 3, 3 | — |
+
+**Limit:** codex functions that apply a modifier silently, with no print and no
+state, cannot be seen in the log or the bundle. For those the proof is the gate
+data: every snapshot has no non-Core ability, no enhancement, no detachment and
+an unknown faction name, and those are the only inputs those hooks read.
