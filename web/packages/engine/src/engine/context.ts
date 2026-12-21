@@ -1,0 +1,154 @@
+// The engine context (plan §2.3 rule 5; port-inventory checklist 1.4, §5.1):
+// everything Godot reached through autoload singletons and static variables
+// that is not game state is handed to the engine here, explicitly. No module
+// of the engine keeps a global; a context per game (or per simulation) also
+// removes Godot's "process state leaks between games" category.
+//
+// What replaces what:
+//   registry         PhaseManager.phase_classes (the phase handlers / rules registry)
+//   hooks            core pipeline hook sites (CoreHooks); by default backed by `codex`
+//   codex            every engine -> codex call site, typed (src/codex/hooks.ts)
+//   turnEndingHooks  PhaseManager.register_turn_ending_hook registry
+//   seats            AIPlayer.is_ai_player / NetworkManager.is_networked (flow that depends on seats, §6 N15)
+//   options          platform knobs that must not depend on the platform (history size)
+//   settings         SettingsService values that change rules (port-inventory §1.1)
+//   data             read-only data tables (Phase 1.5 loaders fill it)
+//   seeds            RulesEngine.RNGService seed factories (rng/seeds.ts, plan §2.3 rule 3)
+//   logger           DebugLogger / print: never required for correctness
+//   decider          AI/player decisions Godot takes inside an action (§6 N16), or null
+//   memo             per-context caches (LoS, weapon ids, OC; §5.1): never serialised
+//   edition          GameConstants.edition: 11 only (plan §10.1)
+
+import { CodexHooks } from '../codex/hooks.ts';
+import type { HookEnv } from '../codex/hooks.ts';
+import type { Change } from '../core/diff.ts';
+import type { CoreHooks, EngineOptions, PhaseRegistry, SeatConfig, State, TurnEndingHook } from '../core/registry.ts';
+import { SeedSource } from '../rng/seeds.ts';
+
+/** SettingsService values that change rules (port-inventory §1.1, §6 N15). Everything else in SettingsService is UI. */
+export interface EngineSettings {
+  /** SettingsService.disable_vehicle_collision (unit_skips_collision: VEHICLE models ignore model collision). Default false. */
+  disableVehicleCollision: boolean;
+  /** SettingsService.auto_allocate_wounds ("Computer allocates wounds" for a human defender). Default false (SettingsService.gd:164). */
+  autoAllocateWounds: boolean;
+  /** Codex "offer" prompts suppressed (the offers_suppressed test policy, CustodesAbilities.gd:864 and the SM/SW copies, §5.1). */
+  offersSuppressed: boolean;
+}
+
+export const DEFAULT_SETTINGS: EngineSettings = Object.freeze({
+  disableVehicleCollision: false,
+  autoAllocateWounds: false,
+  offersSuppressed: false,
+});
+
+export const DEFAULT_OPTIONS: EngineOptions = Object.freeze({ maxHistoryEntries: 200 });
+
+/** Read-only data tables (weapons, stratagems, missions, layouts, …). Filled by the data loaders (checklist 1.5). */
+export interface EngineData {
+  readonly [table: string]: unknown;
+}
+
+export interface Logger {
+  debug(message: string, data?: unknown): void;
+  info(message: string, data?: unknown): void;
+  warn(message: string, data?: unknown): void;
+  error(message: string, data?: unknown): void;
+}
+
+const noop = (): void => {};
+export const SILENT_LOGGER: Logger = Object.freeze({ debug: noop, info: noop, warn: noop, error: noop });
+
+/**
+ * A decision Godot takes inside an action without recording it (window
+ * stratagems, disembark positions, reactive moves, melee auto-assign: §6 N16).
+ * Phase 2 feeds recorded decisions back through a scripted decider; Phase 4
+ * plugs in the AI.
+ */
+export interface DecisionRequest {
+  kind: string;
+  player: number;
+  data: { [key: string]: unknown };
+}
+
+export interface Decider {
+  decide(state: State, request: DecisionRequest): unknown;
+}
+
+export interface EngineContext {
+  registry: PhaseRegistry;
+  hooks: CoreHooks;
+  codex: CodexHooks;
+  turnEndingHooks: readonly TurnEndingHook[];
+  seats: SeatConfig;
+  options: EngineOptions;
+  settings: EngineSettings;
+  data: EngineData;
+  seeds: SeedSource;
+  logger: Logger;
+  decider: Decider | null;
+  memo: Map<string, unknown>;
+  /** GameConstants.edition. The JS engine is 11th edition only (plan §10.1). */
+  readonly edition: 11;
+}
+
+/** GameStateData.Phase names as Godot's `str(Phase.find_key(p)).capitalize()` gives them (BasePhase.gd:247). */
+const PHASE_NAMES = ['Formations', 'Deployment', 'Redeployment', 'Roll Off', 'Scout', 'Scout Moves', 'Command', 'Movement', 'Shooting', 'Charge', 'Fight', 'Scoring', 'Morale', 'First Turn Rolloff'];
+
+/**
+ * The core pipeline's hook sites, backed by the codex registry. With no codex
+ * implementation registered each returns no changes, so the pipeline behaves
+ * exactly as with no hooks at all.
+ *   onPhaseExit       PhaseManager.gd:141 CustodesEnhancements.resolve_superior_creation (host rolls; diffs)
+ *   onPhaseTransition PhaseManager.gd:159-170 on_phase_transition × 7 codex modules
+ *   onActionApplied   BasePhase.gd:247 SMCodex11e.on_action_applied (MORTIS SNARES)
+ */
+export function coreHooksFromCodex(codex: CodexHooks): CoreHooks {
+  return {
+    onPhaseExit(ctx, state): Change[] | void {
+      if (!codex.has('resolve_superior_creation')) return;
+      const env: HookEnv = { ctx, state };
+      const r = codex.first('resolve_superior_creation', env) as { diffs?: Change[] } | undefined;
+      return Array.isArray(r?.diffs) ? r.diffs : undefined;
+    },
+    onPhaseTransition(ctx, state, from, to): Change[] | void {
+      if (!codex.has('on_phase_transition')) return;
+      return codex.each('on_phase_transition', { ctx, state }, from, to);
+    },
+    onActionApplied(ctx, state, phase): Change[] | void {
+      if (!codex.has('on_action_applied')) return;
+      return codex.concat('on_action_applied', { ctx, state }, PHASE_NAMES[phase] ?? String(phase)) as Change[];
+    },
+  };
+}
+
+export interface ContextParts extends Partial<Omit<EngineContext, 'edition' | 'options' | 'settings'>> {
+  registry: PhaseRegistry;
+  options?: Partial<EngineOptions>;
+  settings?: Partial<EngineSettings>;
+}
+
+/**
+ * Build a context. Anything not given gets a neutral default: an empty codex
+ * registry (every hook a no-op), no turn-ending hooks, human seats, offline,
+ * Godot's default settings, no data, a SeedSource with no seed (it throws if
+ * asked for a fresh one: inject `seeds`), a silent logger, no decider.
+ * `hooks` given explicitly override the codex-backed ones key by key.
+ */
+export function createContext(parts: ContextParts): EngineContext {
+  const codex = parts.codex ?? new CodexHooks();
+  return {
+    registry: parts.registry,
+    hooks: { ...coreHooksFromCodex(codex), ...(parts.hooks ?? {}) },
+    codex,
+    turnEndingHooks: parts.turnEndingHooks ?? [],
+    seats: parts.seats ?? { isAi: () => false, networked: false },
+    options: { ...DEFAULT_OPTIONS, ...(parts.options ?? {}) },
+    settings: { ...DEFAULT_SETTINGS, ...(parts.settings ?? {}) },
+    data: parts.data ?? {},
+    seeds: parts.seeds ?? new SeedSource(),
+    logger: parts.logger ?? SILENT_LOGGER,
+    decider: parts.decider ?? null,
+    memo: parts.memo ?? new Map(),
+    edition: 11,
+  };
+}
