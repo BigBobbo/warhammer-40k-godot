@@ -48,7 +48,7 @@ def action_universe():
     out = {}
     for f in sorted(glob.glob(os.path.join(PROJ, "phases", "*.gd"))):
         s = open(f, encoding="utf-8").read()
-        m = re.search(r"\nfunc validate_action\(.*?(?=\nfunc )", s, re.S)
+        m = re.search(r"\nfunc validate_action\(.*?(?=\nfunc |\Z)", s, re.S)
         if not m:
             continue
         types = set()
@@ -63,7 +63,7 @@ def action_universe():
 
 def core_stratagems_11e():
     s = open(os.path.join(PROJ, "autoloads", "StratagemManager.gd"), encoding="utf-8").read()
-    m = re.search(r"\nfunc _load_core_stratagems_11e\(.*?(?=\nfunc )", s, re.S)
+    m = re.search(r"\nfunc _load_core_stratagems_11e\(.*?(?=\nfunc |\Z)", s, re.S)
     return re.findall(r'"id": "([a-z0-9_]+)"', m.group(0)) if m else []
 
 
@@ -75,7 +75,8 @@ def load(path):
 def summarize(path, B):
     fs = B["final_snapshot"]
     gid = os.path.basename(path)[: -len(".json.gz")]
-    phases = set(e["phase"] for e in B["actions"]) | set(e["phase"] for e in B["phase_events"])
+    action_phases = set(e["phase"] for e in B["actions"])
+    phases = action_phases | set(e["phase"] for e in B["phase_events"]) | {B["initial_snapshot"]["meta"]["phase"]}
     strat = defaultdict(Counter)
     for p, lst in fs.get("stratagem_manager", {}).get("usage_history", {}).items():
         for e in lst:
@@ -96,7 +97,7 @@ def summarize(path, B):
         "primaries": B["mission"].get("primary_missions_11e", {}),
         "seed": B["seed"]["bench_seed"], "actions": len(B["actions"]),
         "types": Counter(e["action"]["type"] for e in B["actions"]),
-        "rounds": B["stats"]["final_battle_round"], "phases": phases, "strat": strat,
+        "rounds": B["stats"]["final_battle_round"], "phases": phases, "action_phases": action_phases, "strat": strat,
         "secondaries": secondaries,
         "vp": (arm["1"]["player"].get("vp"), arm["2"]["player"].get("vp")),
         "rng_end": B["actions"][-1]["rng_test_counter_after"] if B["actions"] else 0,
@@ -125,8 +126,6 @@ def main():
     core = core_stratagems_11e()
     # Faction stratagems available to each army (from the bundles' own state).
     faction_strats = {}
-    for f in firsts[:]:
-        pass
     seen_strats = Counter()
     for r in rows:
         for p, c in r["strat"].items():
@@ -141,6 +140,7 @@ def main():
         if len(faction_strats) >= 2 and all(faction_strats.values()):
             break
     seen_phases = set().union(*(r["phases"] for r in rows)) if rows else set()
+    seen_action_phases = set().union(*(r["action_phases"] for r in rows)) if rows else set()
 
     L = []
     w = L.append
@@ -176,7 +176,8 @@ def main():
     w("### Phases reached, stratagems used, secondary cards seen")
     w("")
     for r in rows:
-        ph = ", ".join(PHASES[p] if 0 <= p < len(PHASES) else str(p) for p in sorted(r["phases"]))
+        ph = ", ".join((PHASES[p] if 0 <= p < len(PHASES) else str(p)) + ("" if p in r["action_phases"] else " (no actions)")
+                       for p in sorted(r["phases"]))
         st = "; ".join("P%s: %s" % (p, ", ".join("%s x%d" % (k, v) for k, v in sorted(c.items())))
                        for p, c in sorted(r["strat"].items()) if c) or "none"
         w("- **%s** (%s): phases %s. Stratagems: %s. Secondaries: %s." % (
@@ -205,6 +206,10 @@ def main():
     w("")
     w("### Stratagems")
     w("")
+    w("From `stratagem_manager.usage_history` in each final snapshot (every recorded use, CP-free")
+    w("uses included). `USE_COMMAND_REROLL` actions outnumber `command_re_roll_11e` uses because")
+    w("free re-rolls (e.g. the Orks' Waaagh! advance re-roll) are dispatched with the same action type.")
+    w("")
     w("Used (all bundles, both players): " + (", ".join("%s %d" % (k, v) for k, v in seen_strats.most_common()) or "none"))
     w("")
     w("Never used:")
@@ -217,8 +222,12 @@ def main():
     w("")
     w(", ".join(PHASES[i] for i in range(len(PHASES)) if i not in seen_phases) or "none")
     w("")
-    w("(FORMATIONS, ROLL_OFF and the Scout phases come before the predeploy fixtures' starting")
-    w("point: the fixtures have formations declared and the attacker/defender roll-off recorded.)")
+    w("Entered but no action ever taken in them: " + (", ".join(
+        PHASES[i] for i in sorted(seen_phases - seen_action_phases) if 0 <= i < len(PHASES)) or "none"))
+    w("")
+    w("FORMATIONS and ROLL_OFF come before the predeploy fixtures' starting point (formations are")
+    w("declared and the attacker/defender roll-off is recorded in the fixture). SCOUT_MOVES and MORALE")
+    w("are deprecated phases (PhaseManager ISS-034) that a normal game never enters.")
     w("")
     if reruns:
         w("## Self-determinism re-exports")
