@@ -150,3 +150,80 @@ snapshot. It also checks the float goldens. Run it with
   not every intermediate snapshot.
 - Wall-clock values in state: `stratagem_manager.usage_history[].timestamp`, and
   `action.timestamp` in actions.
+
+## `export_attack_goldens_11e.gd`: 11e attack goldens (oracle O6, decision D1)
+
+Replaces the 10e-only `40k/tests/fixtures/attack_goldens.json` as the
+attack-resolution gate (`.llm/web-migration-plan.md` §10.1). Drives Godot's real
+11e resolution at `GameConstants.edition = 11`: `RulesEngine.resolve_shoot`
+(04.03 gathering → hit/wound → `_apply_saves_via_allocation_11e`: 05.03–05.04
+allocation groups, 24.10 devastating wounds, FNP, `CasualtyPreference`) and
+`RulesEngine.resolve_melee_attacks` (same 11e allocation path).
+
+```bash
+export PATH="$HOME/bin:$PATH"
+godot --headless --path 40k -s tools/parity/export_attack_goldens_11e.gd -- \
+  --require-clean --out=/abs/path/godot-attack-goldens-11e.json
+gzip -9 -n -c /abs/path/godot-attack-goldens-11e.json \
+  > web/packages/engine/test/fixtures/godot-attack-goldens-11e.json.gz
+```
+
+`--require-clean` refuses to run when `40k/` has local changes (D5). Run time
+~15 s. Untracked `*.gd.uid` files that `godot --import` writes next to the
+parity scripts count as changes; exclude them locally
+(`echo '40k/tools/parity/*.gd.uid' >> .git/info/exclude`) rather than committing them.
+
+### Sections
+
+| section | cases | what |
+|---|---|---|
+| `matrix` | 126 | the 21 configs of `attack_goldens.json` (14 ranged + 7 melee, same boards) × seeds 11/22/33 × 2 allocation contexts |
+| `abilities` | 315 | 100 extra configs × 3 seeds (character targets × 2 contexts): Anti-X, Blast, Rapid Fire, Melta (near/far), Heavy (stationary / moved ≤3" / >3"), cover (stratagem flag, terrain area, Stealth), Ignores Cover (weapon / effect), plunging fire, hit/wound/save re-rolls, twin-linked, FNP (plain, vs devastating, psychic-only), invulnerable saves (unit, model, effect), −1 D, half damage, +D, variable A/D, ±1 hit/wound, AP improve, Conversion, Precision, Hazardous, Indirect Fire, Pistol, multi-weapon batches, S vs T bands |
+| `iss041b` | 24 checks, 12 cases | the 11e checks of `tests/test_iss041b_resolution_11e.gd` with inputs, outputs and pass/fail (the 25th check pins edition 10 and is excluded) |
+
+The abilities run on a richer base than the matrix (ranged A4 per model with no
+`attacks_override` = 12 dice; melee A5 = 10 dice) so edge rolls occur. Each
+ability config names a `baseline`; `effect_report` says whether its dice+diffs
+differ from the baseline on at least one seed, and whether that was expected.
+17 configs are expected to change nothing (out of half range, keyword mismatch,
+…). Three of those document **Godot behaviour copied as-is** (D6): at edition
+11 the attack path does not read `effect_reroll_saves`, `effect_plus_damage`, or
+(ranged) `effect_crit_hit_on`.
+
+### Per case
+
+`input {board, action}` (deep copy before the call) · `seed` (mode **direct**:
+`RNGService.new(seed)` = `rng.seed = seed`; web: `new GodotRng(BigInt(seed))` =
+`SeedSource.newRng(seed)`) · `rng.calls`: every draw in order
+(`["roll_d6", n, [v…]]`, `["randi_range", a, b, v]`, …; this corpus only uses
+`roll_d6`) · `rng.final_state` (int64 string) · `rng.log_complete` ·
+`output {success, dice, diffs, log_text}` · `board_delta` (`resolve_*` mutates
+the board it is given: `[path, before, after]`) · `summary` (hits, wounds, saves,
+damage, models slain, allocation events, final wounds; derived, for reading).
+
+Draws are captured by `attack_golden_rng.gd`, an `RNGService` subclass that logs
+each call. Completeness is proven in Godot: replaying `calls` on a fresh
+`RandomNumberGenerator` must end in the same PCG state (`log_complete`), and the
+global test-seed counter must not move during a case (`counter_violations`).
+
+### Global context pinned (recorded under `context`)
+
+- `TerrainManager.terrain_features` is **cleared**: at startup it holds the 44
+  pieces of the default layout, which would sit under the test boards and decide
+  cover/LoS. One case (`ranged.cover_terrain_area*`) installs its own area and
+  records it in `context_overrides.terrain_features`.
+- Allocation context: `ai_defender` (`AIPlayer.enabled`, both seats AI, as in
+  AI-vs-AI bundles → `CasualtyPreference.compute_preferred_targets`) or
+  `human_default` (no AI, `auto_allocate_wounds = false` → engine default order).
+  With identical models both give the same result; with a CHARACTER model they differ.
+- `RulesEngine.clear_los_memo()` before each case; `test_mode_seed` must be −1.
+
+### Measured (commit `b17a14c`)
+
+441 resolution cases + 12 iss041b cases, 8,715 recorded d6 draws; 2.6 MB raw,
+**71 KB** gzipped. **Determinism:** two exports gave the same sha256
+(`839111f4…36b4`). The TS side (`web/packages/engine/test/attack-goldens-11e.test.ts`)
+checks the format, replays every draw with `GodotRng` (values and final state),
+checks that every `rolls_raw` block is one recorded call, and redoes the iss041b
+seed searches. The attack logic itself is checked against `output` once it is
+ported (Phase 2).
