@@ -5,3 +5,5 @@ export * from './zones/index.ts';
 export * from './terrain/index.ts';
 export * from './missions/index.ts';
 export * from './abilities/index.ts';
+export * from './stratagems/index.ts';
+export * from './loadout/index.ts';

@@ -10,6 +10,8 @@ below). No Godot, no DOM; nothing here reads files at runtime. Each domain:
 | `zones/` | `DeploymentZoneData.gd` (deployment_zones/*.json) | `zones-deployment.json` | `zones` | `test/data-board.test.ts` |
 | `terrain/` | `TerrainManager.gd:66-414` (terrain_layouts/*.json) | `terrain-layouts.json` | `terrain` | `test/data-board.test.ts` |
 | `missions/` | `PrimaryMissionData11e.gd`, `SecondaryMissionData.gd` (11e deck), `MissionData.gd` | `missions-cards.json` (**Godot dump**) | `missions` | `test/data-missions.test.ts` |
+| `csv.ts`, `stratagems/` | `FactionStratagemLoader.gd` (Factions/Detachments/Stratagems.csv), `StratagemManager` core registry + `_mark_custom_implemented_stratagems` | `stratagems-faction.json` (every CSV row parsed at build time; runtime only filters), `stratagems-core.json` (**Godot dump**: core registry, codex "implemented" registries) | `stratagems`, `stratagems_core` | `test/data-stratagems.test.ts` |
+| `loadout/` | `UnitLoadoutResolver.gd`, `RulesEngine.gd:7677-8735` (MA-LOADOUT stamping, `get_unit_weapons`), `RulesEngine.WEAPON_PROFILES/UNIT_WEAPONS` | `loadout-index.json` (40kdc ingest at build time), `loadout-legacy-weapons.json` (**Godot dump**) | `loadout` | `test/data-loadout.test.ts` |
 | `abilities/` | `UnitAbilityManager.ABILITY_EFFECTS`, `EffectPrimitives.gd` constants | `abilities-tables.json` (**Godot dump**) | `abilities` | `test/data-abilities.test.ts` |
 
 Shared: `godot-string.ts` (strip_edges, to_lower/to_upper, FileAccess.get_line),
@@ -56,6 +58,13 @@ Adding these fields to the state schema belongs to the state owner.
   (only reachable without the JSON files).
 - Missions: 10e deck/scoring (decision 1) and the UI text helpers
   (`describe_rule`, `get_scoring_lines`, `get_mission_instructions`).
+- Stratagems: `StratagemManager.load_faction_stratagems_for_player` (needs the
+  army detachment helpers) and the use/validate/apply half (Phase 2).
+  `SMCodex11e.gd`/`SWCodex11e.gd` read no CSV; their registries are in the dump.
+  The Godot section takes ~65 s (the loader re-parses the CSV per call).
+- Loadout: `get_weapon_profile` (needs AbilityRegistry / `_parse_damage`, rules
+  engine), the `[MA-LOADOUT]` log lines, the edition-10 branch. Units are
+  mutated in place, as in Godot; the board is passed in (no GameState fallback).
 - Abilities: applying effects (`EffectPrimitives.apply_effects` & co): Phase 2.
 
 ## Regenerate
