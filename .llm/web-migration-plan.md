@@ -275,3 +275,19 @@ The ranges are wide because the codex, AI and UI phases depend on how much parit
 | 4 | Shorter route via headless Godot | **No: wait for the JS engine** | No temporary Godot server. What-if ships at the end of Phase 4 |
 | 5 | First armies in Phase 3 | **Orks and Custodes** | Then Space Marines, then Space Wolves. Replay bundles for these two armies are generated first |
 | 6 | Godot freeze | **Start of Phase 4** | Godot stays the reference through Phase 3; after that, only critical fixes that are also made in JS |
+
+## 10. Decisions for Phases 1–3 (answered 2026-12-21)
+
+Sources: `.llm/port-inventory/README.md` §0 and `.llm/parity-oracles.md` §0.
+
+| # | Decision | Effect |
+|---|---|---|
+| 1 | **11th edition only.** | No 10e branches are ported. Godot exports a new 11e attack-golden set to replace the 10e-only `attack_goldens.json` as the gate. |
+| 2 | **Fix the four Godot oracle gaps now**, then regenerate the recorded games. | (a) `AIPlayer.gd` must not draw from the AI RNG to name a visual node; (b) Big Booms rolls get a seed; (c) AI stratagem-window decisions are recorded in the bundle; (d) sorts get explicit id tie-breaks. These are small `40k/` changes, so the Godot gate applies. |
+| 3 | **Godot rules defects** (`tools/ai_lab/rules_audit_11e.json`, 22 items): copy them now, fix them after the Phase 4 freeze, and re-record the affected oracles. | Parity first. Each defect is listed in the engine where it is copied. |
+| 4 | **Canonical state keeps Godot's px (40 per inch) and int enums through Phase 3.** | Inch and string *views* exist at the API/UI edge. One save migration after the freeze. This amends §2.3 rule 1 until then. |
+| 5 | **Codex-free test armies.** Phase 2's exit becomes: "every bundle replays to the first action that needs an unported codex hook, and the report names that hook". | Codex-free fixtures give Phase 2 a full-game oracle. |
+| 6 | **Phase 2 order:** the stratagem/event window framework and the mission core (objectives, control, secondary deck) come before the Command phase. | |
+| 7 | **Phase 3:** the Astartes base (`SWCommon` and the rules half of `SWArmyRules11e`) is ported together with Space Marines, then Space Wolves. | |
+| 8 | **Terrain and card data:** keep Godot's data for parity through Phase 3 (`board.layout_source` and `meta.card_data_version` go in state), and move Godot onto the corrected data before the freeze. | |
+| 9 | **Oracles:** re-export every oracle from a clean Godot commit at the freeze; exporters refuse a dirty tree. Commit small gzip sets; keep big corpora as generated files with a sha256 manifest. | |
