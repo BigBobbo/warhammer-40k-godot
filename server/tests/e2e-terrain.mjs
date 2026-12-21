@@ -939,14 +939,21 @@ try {
         xrsel.placed && xrsel.tool && xrsel.text && !xrsel.screen, JSON.stringify(xrsel));
       // nothing changes: nothing is written to the AR bars (no restyle or repaint of the overlay with every frame)
       await until(page, () => !window.__arg.notice || window.__arg.notice.until < performance.now() - 150);
+      // Watch for at least 800 ms AND until 10 frames were drawn (at most 3 s): a loaded CI runner draws the session's
+      // frames slower, and a fixed 800 ms window then saw < 10 frames although the loop ran. The thresholds are the
+      // same (>= 10 frames, 0 mutations); under load the mutation window only gets longer.
       const churn = await page.evaluate(() => new Promise((res) => {
         let n = 0;
-        const frames0 = window.__arg.frames;
+        const frames0 = window.__arg.frames, t0 = performance.now();
         const mo = new MutationObserver((l) => { n += l.length; });
         mo.observe(document.getElementById('arg-ov'), { subtree: true, childList: true, attributes: true, characterData: true });
-        setTimeout(() => { mo.disconnect(); res({ mutations: n, frames: window.__arg.frames - frames0 }); }, 800);
+        const poll = () => {
+          const ms = performance.now() - t0, frames = window.__arg.frames - frames0;
+          if ((ms >= 800 && frames >= 10) || ms >= 3000) { mo.disconnect(); res({ mutations: n, frames, ms: Math.round(ms) }); } else setTimeout(poll, 50);
+        };
+        setTimeout(poll, 50);
       }));
-      check(`arlive: the phone held still: ${churn.frames} frames drawn, nothing written to the AR bars`, churn.frames >= 10 && churn.mutations === 0, JSON.stringify(churn));
+      check(`arlive: the phone held still: ${churn.frames} frames drawn in ${churn.ms} ms, nothing written to the AR bars`, churn.frames >= 10 && churn.mutations === 0, JSON.stringify(churn));
       await page.waitForTimeout(150);
       await shot(page, 'ar_03_pinned');
       // the anchors: ARCore corrects its map by 2 cm, the corners follow, the layout with them
