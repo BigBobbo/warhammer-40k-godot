@@ -121,7 +121,17 @@ export function compareGolden(actual: unknown, golden: Golden, opts: CompareOpti
     }
     if (a === null || typeof a !== 'object' || Array.isArray(a)) return add(path, `expected object, got ${show(a)}`);
     const ao = a as { [k: string]: unknown };
-    const gk = Object.keys(g);
+    let gk = Object.keys(g);
+    // Typed Godot values ({"_type":"Vector2",x,y}) match the src/state/schema.ts
+    // classes (GodotVector2, GodotPackedVector2Array, ...) by class name.
+    const gt = (g as { [k: string]: Golden })._type;
+    if (typeof gt === 'string' && !('_type' in ao)) {
+      const cls = (a as object).constructor?.name;
+      if (cls !== `Godot${gt}`) return add(path, `expected Godot ${gt}, got ${cls ?? typeof a} ${show(a)}`);
+      gk = gk.filter((k) => k !== '_type');
+      for (const k of gk) walk(ao[k], (g as { [k: string]: Golden })[k], `${path}.${k}`);
+      return;
+    }
     const ak = Object.keys(ao);
     const missing = gk.filter((k) => !(k in ao));
     const extra = ak.filter((k) => !(k in g));
