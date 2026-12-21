@@ -20,22 +20,44 @@ extends SceneTree
 #       --bench-11e --bench-time-scale=3 --bench-max-seconds=100000 \
 #       --parity-out=/abs/path/bundle.json \
 #       [--parity-snapshot-every=25] [--parity-stop-round=0] \
-#       [--parity-max-actions=0] [--parity-max-seconds=1200]
+#       [--parity-max-actions=0] [--parity-max-seconds=1200] [--allow-dirty]
+#
+# Refuses to run when 40k/ has uncommitted changes (oracles must come from a
+# clean commit, plan §10 decision 9); --allow-dirty overrides that for local
+# experiments and marks the bundle `git_commit` "<sha>-dirty".
 #
 # --parity-stop-round=N stops when battle round N+1 begins (0 = full game).
 # Exit code 0 = bundle written (status in the bundle: completed / stopped /
 # timeout), 2 = could not write.
 #
 # Pure tooling: no game code is changed, nothing is written into res://.
+#
+# Format version 2 (parity-oracles.md §3, plan §10 decision 2c) adds:
+#   * actions keep `_replay_diffs` (the diffs the phase applied);
+#   * per action `unrecorded_diffs`: canonical diffs that turn
+#     apply(previous recorded state, _replay_diffs) into the state after the
+#     action (direct writes, deferred changes, manager state). Applying
+#     _replay_diffs then unrecorded_diffs reproduces the state exactly;
+#   * per phase event `state_diffs` (state changes made by the transition);
+#   * `ai_window_decisions[]`: every synchronous AI stratagem-window decision
+#     (BasePhase._ai_decide_window via PhaseManager.ai_window_decision);
+#   * `extended_state_hash` (board + manager dumps) next to every state hash;
+#   * provenance: exporter_version, command, clean-tree refusal, controllers.
 
 const FORMAT := "w40k-replay-bundle"
-const FORMAT_VERSION := 1
+const FORMAT_VERSION := 2
+const EXPORTER_VERSION := "2.0.0"
+# Snapshot keys covered by the second ("extended") hash: everything the
+# gameplay snapshot carries outside compute_state_hash's view, except
+# unit_visuals (view state) and the emptied history/phase_log.
+const EXT_HASH_KEYS := ["board", "mission_manager", "secondary_missions", "stratagem_manager", "faction_ability_manager", "unit_ability_manager"]
 # RulesEngine.gd is loaded at runtime, not preloaded: preloading compiles it
 # before the autoload globals (Measurement, ...) exist and logs a spurious
 # "Identifier not found" compile error.
 var RulesEngineScript = null
-# Same heavy keys ActionLogger strips before retention (MEM-8).
-const ACTION_STRIP_KEYS := ["_replay_diffs", "_ai_thinking_steps", "_ai_decision_records", "_ai_thinking_context"]
+# Heavy AI-telemetry keys ActionLogger also strips (MEM-8). v2 keeps
+# `_replay_diffs` (a diff-only replayer needs them).
+const ACTION_STRIP_KEYS := ["_ai_thinking_steps", "_ai_decision_records", "_ai_thinking_context"]
 
 var _out_path := ""
 var _snapshot_every := 25
@@ -60,6 +82,15 @@ var _last_snapshot: Dictionary = {}   # raw snapshot after the latest action
 var _phase_events: Array = []
 var _action_type_counts: Dictionary = {}
 var _rng_counter_prev := 0
+var _allow_dirty := false
+var _initial_ext_hash := 0
+# Canonical form (sanitized, string keys) of the state at the last recorded
+# point (initial snapshot, last action, last phase event): the base of the
+# next unrecorded_diffs / state_diffs.
+var _prev_canon: Dictionary = {}
+var _window_decisions: Array = []
+var _diff_selfcheck_failures: Array = []
+var _diff_ms := 0
 
 func _initialize() -> void:
 	_t0_ms = Time.get_ticks_msec()
@@ -80,6 +111,8 @@ func _initialize() -> void:
 			_fixture = s.split("=", true, 1)[1]
 		elif s.begins_with("--bench-seed="):
 			_seed = int(s.split("=", true, 1)[1])
+		elif s == "--allow-dirty":
+			_allow_dirty = true
 		if s.begins_with("--bench") or s == "--ai-benchmark":
 			_bench_args.append(s)
 	if _out_path == "":
@@ -88,6 +121,12 @@ func _initialize() -> void:
 		printerr("[ParityExport] --ai-benchmark missing: AIBenchmarkRunner would not drive a game")
 		quit(2)
 		return
+	if _git_commit().ends_with("-dirty"):
+		if not _allow_dirty:
+			printerr("[ParityExport] REFUSED: 40k/ has uncommitted changes (git status --porcelain). Oracles must come from a clean commit (plan §10 decision 9). Commit first, or pass --allow-dirty for a local experiment.")
+			quit(3)
+			return
+		print("[ParityExport] WARNING: dirty tree allowed by --allow-dirty; the bundle is marked -dirty")
 	print("[ParityExport] out=%s every=%d stop_round=%d max_actions=%d" % [_out_path, _snapshot_every, _stop_round, _max_actions])
 
 func _process(_delta: float) -> bool:
@@ -108,6 +147,10 @@ func _try_hook() -> void:
 		return
 	pm.phase_action_taken.connect(_on_action)
 	pm.phase_changed.connect(_on_phase_changed)
+	if pm.has_signal("ai_window_decision"):
+		pm.ai_window_decision.connect(_on_ai_window_decision)
+	else:
+		push_error("[ParityExport] PhaseManager has no ai_window_decision signal: AI window decisions will not be recorded")
 	_hooked = true
 	print("[ParityExport] hooked PhaseManager signals")
 
@@ -137,16 +180,28 @@ func _on_phase_changed(new_phase) -> void:
 		_initial_hash = _state_hash()
 		_initial_rng_counter = _rng_counter()
 		_rng_counter_prev = _initial_rng_counter
+		_prev_canon = _canon(_initial_snapshot)
+		_initial_ext_hash = _ext_hash(_prev_canon)
 		_game_t0_ms = Time.get_ticks_msec()
 		print("[ParityExport] initial snapshot at phase %d round %d hash %d" % [int(new_phase), round_now, _initial_hash])
 		return
+	var t_diff := Time.get_ticks_msec()
+	var canon: Dictionary = _canon(gs.create_snapshot(false))
+	var state_diffs: Array = []
+	_diff(_prev_canon, canon, "", state_diffs)
+	_selfcheck(_prev_canon, state_diffs, canon, "phase_event %d" % _phase_events.size())
+	_prev_canon = canon
+	_diff_ms += Time.get_ticks_msec() - t_diff
 	_phase_events.append({
 		"after_action_index": _actions.size() - 1,
 		"phase": int(new_phase),
 		"battle_round": round_now,
 		"active_player": int(gs.get_active_player()),
 		"state_hash": _state_hash(),
+		"extended_state_hash": _ext_hash(canon),
 		"rng_test_counter": _rng_counter(),
+		"ai_window_decisions_before": _window_decisions.size(),
+		"state_diffs": state_diffs,
 	})
 	if _stop_round > 0 and round_now > _stop_round:
 		_finish("stopped", "stop round %d reached (round %d began)" % [_stop_round, round_now])
@@ -185,8 +240,23 @@ func _on_action(action: Dictionary) -> void:
 		"state_hash_after": _state_hash(),
 	}
 	_rng_counter_prev = counter
-	_actions.append(entry)
 	_last_snapshot = gs.create_snapshot(false)
+	# v2: diff-only replay support. unrecorded = what apply(prev, _replay_diffs)
+	# still misses of the state after the action.
+	var t_diff := Time.get_ticks_msec()
+	var canon: Dictionary = _canon(_last_snapshot)
+	var replayed: Dictionary = _prev_canon.duplicate(true)
+	var rd = slim.get("_replay_diffs", [])
+	_apply_diffs(replayed, _canon(rd) if rd is Array else [])
+	var unrecorded: Array = []
+	_diff(replayed, canon, "", unrecorded)
+	_selfcheck(replayed, unrecorded, canon, "action %d" % idx)
+	_prev_canon = canon
+	_diff_ms += Time.get_ticks_msec() - t_diff
+	entry["unrecorded_diffs"] = unrecorded
+	entry["extended_state_hash_after"] = _ext_hash(canon)
+	entry["ai_window_decisions_before"] = _window_decisions.size()
+	_actions.append(entry)
 	if idx % _snapshot_every == 0:
 		_snapshots[idx] = _last_snapshot
 	if _max_actions > 0 and _actions.size() >= _max_actions:
@@ -202,6 +272,9 @@ func _finish(status: String, note: String) -> void:
 		_snapshots[_actions.size() - 1] = _last_snapshot
 	var final_raw: Dictionary = gs.create_snapshot(false)
 	var final_hash := _state_hash()
+	var final_canon: Dictionary = _canon(final_raw)
+	var final_diffs: Array = []
+	_diff(_prev_canon, final_canon, "", final_diffs)
 	var nm = _nm()
 	var snaps_out := {}
 	for k in _snapshots.keys():
@@ -215,6 +288,10 @@ func _finish(status: String, note: String) -> void:
 		"godot_version": Engine.get_version_info().get("string", ""),
 		"git_commit": _git_commit(),
 		"generated_by": "40k/tools/parity/export_replay_bundle.gd",
+		"exporter_version": EXPORTER_VERSION,
+		"command": "godot --headless --path . -s tools/parity/export_replay_bundle.gd -- " + " ".join(OS.get_cmdline_user_args()),
+		"dirty_allowed": _allow_dirty,
+		"controllers": _controllers(),
 		"seed": {
 			"bench_seed": _seed,
 			"rng_mode": "test_mode_seed" if RulesEngineScript.RNGService.test_mode_seed >= 0 else "payload_rng_seed",
@@ -232,6 +309,13 @@ func _finish(status: String, note: String) -> void:
 			"actions": _actions.size(),
 			"action_types": _action_type_counts,
 			"actions_with_payload_rng_seed": _actions.filter(func(e): return e.has_payload_rng_seed).size(),
+			"ai_window_decisions": _window_decisions.size(),
+			"ai_window_decisions_used": _window_decisions.filter(func(d): return bool(d.get("decision", {}).get("use", false))).size(),
+			"actions_with_unrecorded_diffs": _actions.filter(func(e): return not e.unrecorded_diffs.is_empty()).size(),
+			"unrecorded_diff_ops": _actions.reduce(func(acc, e): return acc + e.unrecorded_diffs.size(), 0),
+			"phase_event_diff_ops": _phase_events.reduce(func(acc, e): return acc + e.state_diffs.size(), 0),
+			"diff_selfcheck_failures": _diff_selfcheck_failures,
+			"diff_seconds": _diff_ms / 1000.0,
 			"snapshot_every": _snapshot_every,
 			"snapshot_indices": _snapshots.keys(),
 			"final_battle_round": int(gs.get_battle_round()),
@@ -240,14 +324,20 @@ func _finish(status: String, note: String) -> void:
 			"process_seconds": (Time.get_ticks_msec() - _t0_ms) / 1000.0,
 		},
 		"hash_spec": _hash_spec(),
+		"extended_hash_spec": _ext_hash_spec(),
+		"diff_spec": _diff_spec(),
 		"float_format_goldens": _float_goldens(),
 		"state_type_report": type_report,
 		"initial_state_hash": _initial_hash,
+		"initial_extended_state_hash": _initial_ext_hash,
 		"initial_snapshot": nm._sanitize_for_json(_initial_snapshot),
 		"actions": nm._sanitize_for_json(_actions),
 		"phase_events": _phase_events,
+		"ai_window_decisions": _window_decisions,
 		"snapshots": snaps_out,
 		"final_state_hash": final_hash,
+		"final_extended_state_hash": _ext_hash(final_canon),
+		"final_state_diffs": final_diffs,
 		"final_snapshot": nm._sanitize_for_json(final_raw),
 	}
 	var dir := _out_path.get_base_dir()
@@ -355,6 +445,246 @@ func _float_goldens() -> Array:
 		var t := JSON.stringify(arr)
 		out.append([_float_text(x), t.substr(1, t.length() - 2)])
 	return out
+
+# ------------------------------------------------- v2: decisions, diffs, hashes
+
+func _on_ai_window_decision(rec: Dictionary) -> void:
+	if _done:
+		return
+	var gs = _gs()
+	_window_decisions.append({
+		"seq": _window_decisions.size(),
+		# The decision happened while the action that will be recorded at this
+		# index was being processed (or, if a phase event comes first, during
+		# that transition): see phase_events_before.
+		"next_action_index": _actions.size(),
+		"phase_events_before": _phase_events.size(),
+		"battle_round": int(gs.get_battle_round()),
+		"phase": int(gs.get_current_phase()),
+		"active_player": int(gs.get_active_player()),
+		"rng_test_counter": _rng_counter(),
+		"player": int(rec.get("player", 0)),
+		"window_id": str(rec.get("window_id", "")),
+		"phase_type": int(rec.get("phase_type", -1)),
+		"offers": _canon(rec.get("offers", [])),
+		"ctx": _canon(rec.get("ctx", {})),
+		"decision": _canon(rec.get("decision", {})),
+	})
+	print("[ParityExport] AI window decision #%d P%d %s -> %s" % [_window_decisions.size() - 1, int(rec.get("player", 0)),
+		str(rec.get("window_id", "")), str(rec.get("decision", {}).get("stratagem_id", "decline")) if rec.get("decision", {}).get("use", false) else "decline"])
+
+func _controllers() -> Dictionary:
+	var out := {}
+	var ai = root.get_node_or_null("AIPlayer")
+	for p in [1, 2]:
+		out[str(p)] = "ai" if ai != null and ai.has_method("is_ai_player") and ai.is_ai_player(p) else "human"
+	return out
+
+# Canonical JSON form used for diffs and the extended hash: Vector2 etc. as in
+# NetworkManager._sanitize_for_json, StringName/NodePath as strings, packed
+# arrays as arrays, and every dictionary key as a string (what a JSON reader
+# sees).
+func _canon(v):
+	match typeof(v):
+		TYPE_DICTIONARY:
+			var out := {}
+			for k in v:
+				out[str(k)] = _canon(v[k])
+			return out
+		TYPE_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT64_ARRAY, TYPE_PACKED_FLOAT32_ARRAY, \
+				TYPE_PACKED_FLOAT64_ARRAY, TYPE_PACKED_STRING_ARRAY:
+			var out: Array = []
+			for item in v:
+				out.append(_canon(item))
+			return out
+		TYPE_VECTOR2:
+			return {"x": v.x, "y": v.y}
+		TYPE_VECTOR3:
+			return {"x": v.x, "y": v.y, "z": v.z}
+		TYPE_COLOR:
+			return {"r": v.r, "g": v.g, "b": v.b, "a": v.a}
+		TYPE_PACKED_VECTOR2_ARRAY:
+			var out: Array = []
+			for vec in v:
+				out.append({"x": vec.x, "y": vec.y})
+			return out
+		TYPE_STRING_NAME, TYPE_NODE_PATH:
+			return str(v)
+		_:
+			return v
+
+# Extended hash (second hash, parity-oracles §3.3): EXT_HASH_KEYS of the
+# canonical snapshot, wall-clock `timestamp` keys under
+# stratagem_manager.usage_history removed, then the same steps 3-5 as
+# compute_state_hash (canonicalize numbers, JSON.stringify, String.hash).
+func _ext_hash(canon: Dictionary) -> int:
+	var view := {}
+	for k in EXT_HASH_KEYS:
+		if canon.has(k):
+			view[k] = canon[k]
+	if view.has("stratagem_manager") and view.stratagem_manager is Dictionary and view.stratagem_manager.has("usage_history"):
+		var sm: Dictionary = view.stratagem_manager.duplicate()
+		sm["usage_history"] = _strip_timestamps(sm.usage_history)
+		view["stratagem_manager"] = sm
+	return JSON.stringify(_nm()._canonicalize_numbers(view)).hash()
+
+func _strip_timestamps(v):
+	if v is Dictionary:
+		var out := {}
+		for k in v:
+			if str(k) == "timestamp":
+				continue
+			out[k] = _strip_timestamps(v[k])
+		return out
+	if v is Array:
+		var out: Array = []
+		for item in v:
+			out.append(_strip_timestamps(item))
+		return out
+	return v
+
+func _ext_hash_spec() -> String:
+	return "extended_state_hash covers what state_hash does not. 1) c = canonical snapshot: GameState.create_snapshot(false) with Vector2/Vector3/Color/PackedVector2Array " \
+		+ "sanitized as in hash_spec step 2, StringName/NodePath as strings, packed arrays as arrays, EVERY dictionary key converted to its string form. " \
+		+ "2) view = {k: c[k] for k in %s if k in c}. 3) remove every key named \"timestamp\" at any depth under view.stratagem_manager.usage_history (wall clock). " % [str(EXT_HASH_KEYS)] \
+		+ "4) then hash_spec steps 3-5 unchanged: canonicalize numbers, JSON.stringify (sorted keys, Godot float text), String.hash() (djb2 over UTF-32, uint32). " \
+		+ "A bundle's snapshots are already in canonical form except that keys are strings only after JSON parsing, so a reader computes it from any snapshot."
+
+func _diff_spec() -> String:
+	return "Diffs use GameState.apply_state_changes semantics on the canonical snapshot (string keys): {op:set,path,value} walks dot-separated path parts " \
+		+ "(dictionary key first, even when the part looks like an int, creating {} for a missing key; an int part indexes an array), then sets the last part; " \
+		+ "{op:add,path,value} appends to the array at path; {op:remove,path,index} removes array[index]; {op:remove,path} erases the last key " \
+		+ "(add/remove walk an int-looking part as an ARRAY index only). Unapplicable diffs are dropped silently. " \
+		+ "actions[i].action._replay_diffs are the phase's own diffs (raw paths); actions[i].unrecorded_diffs, phase_events[j].state_diffs and final_state_diffs are generated by the exporter " \
+		+ "(set/remove only; never through a key containing '.', and a remove never walks an int-looking dictionary key — the parent is set whole instead). " \
+		+ "Diff-only replay: s = initial_snapshot; for each event in order (phase events after action after_action_index, phase events with after_action_index -1 before action 0): " \
+		+ "an action applies _replay_diffs then unrecorded_diffs, a phase event applies state_diffs; at the end apply final_state_diffs to get final_snapshot. " \
+		+ "After every step s equals the exporter's canonical snapshot (checked by the exporter: stats.diff_selfcheck_failures)."
+
+func _seg_ok(k: String) -> bool:
+	return k != "" and not ("." in k)
+
+func _join(path: String, k: String) -> String:
+	return k if path == "" else path + "." + k
+
+# Diff a -> b (both canonical). rm_ok: a `remove` at this level would be
+# applied (no int-looking dictionary key above it).
+func _diff(a, b, path: String, out: Array, rm_ok: bool = true) -> void:
+	var ta := typeof(a)
+	var tb := typeof(b)
+	if ta == TYPE_DICTIONARY and tb == TYPE_DICTIONARY:
+		var whole := false
+		for k in b:
+			if not _seg_ok(k):
+				whole = true
+		for k in a:
+			if not _seg_ok(k) or (not b.has(k) and not rm_ok):
+				whole = true
+		if whole:
+			if path == "":
+				push_error("[ParityExport] cannot diff the root dictionary key set")
+			elif not _same(a, b):
+				out.append({"op": "set", "path": path, "value": b.duplicate(true)})
+			return
+		for k in a:
+			if not b.has(k):
+				out.append({"op": "remove", "path": _join(path, k)})
+		for k in b:
+			if not a.has(k):
+				out.append({"op": "set", "path": _join(path, k), "value": _dup(b[k])})
+			else:
+				_diff(a[k], b[k], _join(path, k), out, rm_ok and not k.is_valid_int())
+		return
+	if ta == TYPE_ARRAY and tb == TYPE_ARRAY:
+		if a.size() == b.size():
+			for i in a.size():
+				_diff(a[i], b[i], _join(path, str(i)), out, rm_ok)
+			return
+		out.append({"op": "set", "path": path, "value": b.duplicate(true)})
+		return
+	if not _same(a, b):
+		out.append({"op": "set", "path": path, "value": _dup(b)})
+
+func _dup(v):
+	return v.duplicate(true) if (v is Dictionary or v is Array) else v
+
+# Type-exact equality (int 1 and float 1.0 differ: the bundle text keeps them apart).
+func _same(a, b) -> bool:
+	if typeof(a) != typeof(b):
+		return false
+	if a is Dictionary or a is Array:
+		return JSON.stringify(a) == JSON.stringify(b)
+	return a == b
+
+# GameState.apply_state_changes on a canonical dictionary (string keys).
+func _apply_diffs(root_d: Dictionary, diffs: Array) -> void:
+	for ch in diffs:
+		if not (ch is Dictionary):
+			continue
+		var parts: PackedStringArray = str(ch.get("path", "")).split(".")
+		match str(ch.get("op", "")):
+			"set":
+				var cur = root_d
+				var ok := true
+				for i in range(parts.size() - 1):
+					var part: String = parts[i]
+					if cur is Dictionary:
+						if not cur.has(part):
+							cur[part] = {}
+						cur = cur[part]
+					elif part.is_valid_int() and cur is Array and part.to_int() >= 0 and part.to_int() < cur.size():
+						cur = cur[part.to_int()]
+					else:
+						ok = false
+						break
+				if not ok:
+					continue
+				var last: String = parts[-1]
+				if cur is Dictionary:
+					cur[last] = _dup(ch.get("value"))
+				elif last.is_valid_int() and cur is Array and last.to_int() >= 0 and last.to_int() < cur.size():
+					cur[last.to_int()] = _dup(ch.get("value"))
+			"add":
+				var cur = _walk_strict(root_d, parts, parts.size())
+				if cur is Array:
+					cur.append(_dup(ch.get("value")))
+			"remove":
+				if ch.has("index"):
+					var cur = _walk_strict(root_d, parts, parts.size())
+					var ix := int(ch.get("index"))
+					if cur is Array and ix >= 0 and ix < cur.size():
+						cur.remove_at(ix)
+				else:
+					var cur = _walk_strict(root_d, parts, parts.size() - 1)
+					if cur is Dictionary and cur.has(parts[-1]):
+						cur.erase(parts[-1])
+
+# GameState's add/remove walk: an int-looking part is an array index only.
+# Returns null when the walk fails.
+func _walk_strict(cur, parts: PackedStringArray, n: int):
+	for i in n:
+		var part: String = parts[i]
+		if part.is_valid_int():
+			if cur is Array and part.to_int() >= 0 and part.to_int() < cur.size():
+				cur = cur[part.to_int()]
+			else:
+				return null
+		else:
+			if cur is Dictionary and cur.has(part):
+				cur = cur[part]
+			else:
+				return null
+	return cur
+
+func _selfcheck(base: Dictionary, ops: Array, target: Dictionary, label: String) -> void:
+	if ops.is_empty():
+		return
+	var c: Dictionary = base.duplicate(true)
+	_apply_diffs(c, ops)
+	if JSON.stringify(c) != JSON.stringify(target):
+		push_error("[ParityExport] diff self-check failed at %s" % label)
+		if _diff_selfcheck_failures.size() < 20:
+			_diff_selfcheck_failures.append(label)
 
 # ---------------------------------------------------------------- JSON writer
 
