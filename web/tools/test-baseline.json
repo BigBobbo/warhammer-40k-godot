@@ -1,0 +1,89 @@
+{
+  "_comment": "Phase 0 test baseline (S0, .llm/phase0-workspace-design.md §5.1). test-count-guard.mjs (S1) fails CI when a suite reports fewer tests or passes than recorded here. Counts may only go up: lowering a number means editing this file in the same PR, with the reason. Recorded after the S0 fixes (no known reds left: the 2 codex-builder-parity failures, e2e-builder.mjs:78 and the e2e-terrain arlive frame check were fixed, not quarantined).",
+  "recorded": {
+    "date": "2026-12-21",
+    "commit": "96cc44a8a7d5e5a0335c3cb9ac49495cd1ee079e",
+    "node": "v22.23.5",
+    "playwright": "1.61.1",
+    "chromium": "/opt/pw-browsers/chromium (Playwright build 1243)",
+    "changelog_head": "1.227.1"
+  },
+  "unit": {
+    "builder": {
+      "cmd": "cd server && npm test",
+      "runner": "node --test",
+      "tests": 52, "pass": 50, "fail": 0, "skipped": 2, "todo": 0,
+      "skipped_why": "codex-builder-parity: the 2 generate-armies.mjs comparisons skip when scripts/40kdc/node_modules is missing (CI does not install it). With `cd scripts/40kdc && npm ci` all 11 tests of that file pass (checked in S0)."
+    },
+    "parser": {
+      "cmd": "cd server && npm run test:parser",
+      "runner": "plain node script (counts assertions, exits 1 on a failure)",
+      "assertions": 99, "pass": 99, "fail": 0
+    },
+    "calc": {
+      "cmd": "cd server && npm run test:calc",
+      "runner": "node --test",
+      "tests": 620, "pass": 620, "fail": 0, "skipped": 0, "todo": 0
+    },
+    "terrain": {
+      "cmd": "cd server && npm run test:terrain",
+      "runner": "node --test",
+      "tests": 79, "pass": 79, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "terrain-version.test.mjs is counted here and in calc too."
+    }
+  },
+  "e2e": {
+    "_comment": "ok = lines matching /^\\s*ok\\b/ in the script's output; every script exited 0. e2e-calc-default-list prints no ok lines: its pass marker is the final 'e2e default list: PASS'. e2e-calc-parallel runs e2e-calc.mjs in 4 shards; its count is the summary line '956 checks ok'.",
+    "builder": {
+      "e2e-builder.mjs": { "cmd": "npm run test:e2e", "ok": 20, "fail": 0 },
+      "e2e-custodes-codex.mjs": { "cmd": "npm run test:e2e:custodes", "ok": 23, "fail": 0 },
+      "e2e-orks-codex.mjs": { "cmd": "npm run test:e2e:orks", "ok": 28, "fail": 0 },
+      "e2e-codex-datasheets.mjs": { "cmd": "npm run test:e2e:codex", "ok": 33, "fail": 0, "note": "flaky when run in parallel with other builder e2e: run builder e2e serially" },
+      "e2e-multi-detachment.mjs": { "cmd": "npm run test:e2e:multidet", "ok": 27, "fail": 0 },
+      "e2e-gw-import-space-wolves.mjs": { "cmd": "npm run test:e2e:gw-import", "ok": 22, "fail": 0 }
+    },
+    "terrain": {
+      "e2e-terrain.mjs": { "cmd": "npm run test:e2e:terrain", "ok": 159, "fail": 0, "note": "all sections. arlive 'phone held still' made load-robust in S0 (>= 10 frames in >= 800 ms, <= 3 s); 3/3 passes with 4 busy loops on 4 cores" }
+    },
+    "calc": {
+      "e2e-calc.mjs": { "cmd": "npm run test:e2e:calc:fast", "via": "e2e-calc-parallel.mjs (E2E_SHARDS=4)", "ok": 956, "fail": 0, "shards": { "0/4": 244, "1/4": 254, "2/4": 237, "3/4": 221 } },
+      "e2e-calc-3d.mjs": { "cmd": "npm run test:e2e:calc:3d", "ok": 33, "fail": 0 },
+      "e2e-calc-advance.mjs": { "cmd": "npm run test:e2e:calc:advance", "ok": 32, "fail": 0 },
+      "e2e-calc-assume.mjs": { "cmd": "npm run test:e2e:calc:assume", "ok": 24, "fail": 0 },
+      "e2e-calc-branches.mjs": { "cmd": "npm run test:e2e:calc:branches", "ok": 15, "fail": 0 },
+      "e2e-calc-charge.mjs": { "cmd": "npm run test:e2e:calc:charge", "ok": 25, "fail": 0 },
+      "e2e-calc-default-list.mjs": { "cmd": "npm run test:e2e:calc:default-list", "ok": 0, "pass_marker": "e2e default list: PASS", "fail": 0, "note": "had no npm script before S0" },
+      "e2e-calc-deploylib.mjs": { "cmd": "npm run test:e2e:calc:deploylib", "ok": 34, "fail": 0 },
+      "e2e-calc-kitcopies.mjs": { "cmd": "npm run test:e2e:calc:kitcopies", "ok": 4, "fail": 0 },
+      "e2e-calc-notes.mjs": { "cmd": "npm run test:e2e:calc:notes", "ok": 20, "fail": 0 },
+      "e2e-calc-practice.mjs": { "cmd": "npm run test:e2e:calc:practice", "ok": 19, "fail": 0 },
+      "e2e-calc-review.mjs": { "cmd": "npm run test:e2e:calc:review", "ok": 40, "fail": 0 },
+      "e2e-calc-rings.mjs": { "cmd": "npm run test:e2e:calc:rings", "ok": 15, "fail": 0 },
+      "e2e-calc-rotate.mjs": { "cmd": "npm run test:e2e:calc:rotate", "ok": 13, "fail": 0 },
+      "e2e-calc-score.mjs": { "cmd": "npm run test:e2e:calc:score", "ok": 51, "fail": 0 },
+      "e2e-calc-unitnotes.mjs": { "cmd": "npm run test:e2e:calc:unitnotes", "ok": 21, "fail": 0 },
+      "e2e-calc-wahapedia.mjs": { "cmd": "npm run test:e2e:calc:wahapedia", "ok": 16, "fail": 0 }
+    }
+  },
+  "perf": {
+    "calc_first_load_pixel7": {
+      "cmd": "node web/tools/calc-first-load.mjs 5",
+      "ready": "window.__calc.atkArmy() returns the default army",
+      "cold_median_ms": 1490,
+      "warm_median_ms": 1260,
+      "cold_ms": [2042, 1334, 1490, 1299, 1761],
+      "warm_ms": [1282, 1228, 1208, 1260, 1497],
+      "loadavg": [6.39, 7.84, 9.17],
+      "note": "Shared 4-core container with other workers running (load 6-9), no CPU throttle, local relay. An earlier run at similar load gave medians 1845 / 1454 ms, so run-to-run spread is about 20%: compare against a fresh legacy run on the same machine, not only against these numbers."
+    }
+  },
+  "generators_idempotent_at_head": {
+    "_comment": "A19: rerun at the S0 head, byte-for-byte equal to the committed output (git diff empty). Only these may be used as 'rerun -> git diff --exit-code' move checks in S7/S8.",
+    "server: npm run gen:calc-terrain": true,
+    "server: npm run gen:calc-stratagems": true,
+    "server: npm run gen:calc-abilities": true,
+    "python3 -I scripts/40kdc/gen_orks_builder_patch.py": true,
+    "python3 -I scripts/40kdc/gen_custodes_builder_patch.py": true,
+    "node scripts/40kdc/gen_codex_builder_patch.mjs --check": "true after the S0 regeneration (it was stale: Wardens of Ultramar, fixed in 1.227.1)"
+  }
+}
