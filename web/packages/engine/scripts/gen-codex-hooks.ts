@@ -1,0 +1,591 @@
+// Generates src/codex/hook-sites.generated.ts: every place where Godot's
+// engine code (autoloads, phases, scripts/rules) calls into the codex layer
+// (scripts/codex/**, scripts/stratagems/ork_codex/**), grouped by the codex
+// function it calls. Each such function becomes one typed hook in
+// src/codex/hooks.ts (port-inventory C8, checklist 1.4, stratagems R1).
+//
+//   node scripts/gen-codex-hooks.ts            # rewrite the generated file
+//   node scripts/gen-codex-hooks.ts --check    # exit 1 if it is out of date
+//
+// What it reads (GDScript, by regex: the code base follows a few fixed shapes):
+//   * codex functions: `[static] func name(params) [-> T]:` with their params'
+//     declared types and the FIRST `return` of the body. In this code base the
+//     first return is the "not my faction / nothing applies" guard, so it gives
+//     the hook's neutral value (what Godot computes for a codex-free army).
+//   * call sites in engine files, through every binding shape in use:
+//       load("res://scripts/codex/X.gd").m(...)          direct (also _codex_script("...").m)
+//       const X = preload("...codex...") ... X.m(...)     file constant
+//       static func _x(): ... load("...codex...") ... _x().m(...), RulesEngine._x().m(...)
+//       var c = codex_for(strat) ... c.m(...)             accessor result in a local
+//       X.call("m", ...)                                  dynamic call by name
+// AI files (AIDecisionMaker/AIPlayer: Phase 4) and UI scripts are not engine
+// callers and are skipped.
+
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const ROOT = new URL('../../../../40k/', import.meta.url).pathname;
+const OUT = new URL('../src/codex/hook-sites.generated.ts', import.meta.url).pathname;
+
+const CODEX_DIRS = ['scripts/codex', 'scripts/stratagems/ork_codex'];
+const ENGINE_DIRS = ['autoloads', 'phases', 'scripts/rules'];
+const ENGINE_SKIP = new Set([
+  'autoloads/AIPlayer.gd', // Phase 4 (AI driver)
+  'autoloads/AIBenchmarkRunner.gd',
+  'autoloads/ScenarioRunner.gd', // test harness
+  'autoloads/SaveLoadManager.gd', // file IO; the serializer port covers its logic
+  'autoloads/NetworkManager.gd', // Phase 6
+  'autoloads/PlanSimulator.gd',
+]);
+const NOT_HOOKS = new Set(['new', 'call', 'callv', 'has_method', 'get_script', 'get', 'set', 'duplicate', 'resource_path']);
+
+function walk(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(join(ROOT, dir)).sort()) {
+    const rel = `${dir}/${name}`;
+    const st = statSync(join(ROOT, rel));
+    if (st.isDirectory()) out.push(...walk(rel));
+    else if (name.endsWith('.gd')) out.push(rel);
+  }
+  return out;
+}
+
+/** Drop a trailing `# comment` that is outside string literals. */
+function stripComment(line: string): string {
+  let q: string | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) {
+      if (c === '\\') i++;
+      else if (c === q) q = null;
+    } else if (c === '"' || c === "'") q = c;
+    else if (c === '#') return line.slice(0, i);
+  }
+  return line;
+}
+
+const CODEX_PATH = /(?:pre)?load\("res:\/\/(scripts\/(?:codex|stratagems\/ork_codex)\/[\w/]+\.gd)"\)/;
+const CODEX_PATH_G = new RegExp(CODEX_PATH.source, 'g');
+
+// ---------------------------------------------------------------- codex functions
+
+interface Param {
+  name: string;
+  type: string;
+  optional: boolean;
+}
+
+interface CodexFunc {
+  module: string; // file path relative to 40k/
+  name: string;
+  line: number;
+  params: Param[];
+  returns: string; // declared GDScript return type or ''
+  firstReturn: string | null; // expression of the first return
+  firstReturnLine: number;
+  returnExprs: string[]; // every return expression in the body
+  /** The first return that sits under a negative guard (`if not x: return y`, `== null`, `is_empty()`, `edition < 11`). */
+  guardReturn: { expr: string; line: number } | null;
+}
+
+const NEGATIVE_GUARD = /^\s*(?:el)?if\s+(?:not\s|!|.*(?:==\s*null|\.is_empty\(\)|edition\s*<|==\s*""|\bnot in\b|<=\s*0\b))/;
+
+function splitParams(src: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = '';
+  let q: string | null = null;
+  for (const c of src) {
+    if (q) {
+      cur += c;
+      if (c === q) q = null;
+      continue;
+    }
+    if (c === '"' || c === "'") q = c;
+    if ('([{'.includes(c)) depth++;
+    if (')]}'.includes(c)) depth--;
+    if (c === ',' && depth === 0) {
+      out.push(cur);
+      cur = '';
+    } else cur += c;
+  }
+  if (cur.trim() !== '') out.push(cur);
+  return out.map((s) => s.trim()).filter((s) => s !== '');
+}
+
+function parseParam(p: string): Param {
+  const m = /^(\w+)\s*(?::\s*([\w.[\]]+))?\s*(?::?=\s*(.*))?$/.exec(p);
+  if (!m) return { name: p.replace(/\W/g, '_'), type: '', optional: false };
+  return { name: m[1], type: m[2] ?? '', optional: m[3] !== undefined };
+}
+
+function parseCodexFile(rel: string): CodexFunc[] {
+  const lines = readFileSync(join(ROOT, rel), 'utf8').split('\n');
+  const out: CodexFunc[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(?:static\s+)?func\s+(\w+)\s*\(/.exec(lines[i]);
+    if (!m) continue;
+    // join until the parameter list closes
+    let head = lines[i];
+    let j = i;
+    const balance = (s: string): number => (s.match(/\(/g)?.length ?? 0) - (s.match(/\)/g)?.length ?? 0);
+    while (balance(stripComment(head)) > 0 && j + 1 < lines.length) head += ` ${lines[++j].trim()}`;
+    head = stripComment(head);
+    const open = head.indexOf('(');
+    let depth = 0;
+    let close = -1;
+    for (let k = open; k < head.length; k++) {
+      if (head[k] === '(') depth++;
+      if (head[k] === ')' && --depth === 0) {
+        close = k;
+        break;
+      }
+    }
+    const params = splitParams(head.slice(open + 1, close)).map(parseParam);
+    const rm = /\)\s*->\s*([\w.[\]]+)\s*:/.exec(head.slice(close));
+    // body: following lines that are indented (or blank) until the next top-level line
+    let firstReturn: string | null = null;
+    let firstReturnLine = 0;
+    const returnExprs: string[] = [];
+    let guardReturn: { expr: string; line: number } | null = null;
+    let prev = '';
+    for (let k = j + 1; k < lines.length; k++) {
+      const l = lines[k];
+      if (l.trim() !== '' && !/^\s/.test(l)) break;
+      const code = stripComment(l);
+      const r = /^\s*(?:(?:el)?if .*:\s*)?return\b\s*(.*)$/.exec(code);
+      if (r) {
+        const guarded = /^\s*(?:el)?if .*:\s*return\b/.test(code) ? NEGATIVE_GUARD.test(code) : NEGATIVE_GUARD.test(prev) && /:\s*$/.test(prev);
+        if (guarded && guardReturn === null) guardReturn = { expr: r[1].trim(), line: k + 1 };
+        returnExprs.push(r[1].trim());
+        if (firstReturn === null) {
+          firstReturn = r[1].trim();
+          firstReturnLine = k + 1;
+        }
+      }
+      if (code.trim() !== '') prev = code;
+    }
+    out.push({ module: rel, name: m[1], line: i + 1, params, returns: rm ? rm[1] : '', firstReturn, firstReturnLine, returnExprs, guardReturn });
+    i = j;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- engine call sites
+
+interface Site {
+  module: string; // codex file, or several joined by '|'
+  method: string;
+  file: string;
+  line: number;
+  caller: string;
+}
+
+function scanEngine(files: string[], accessors: Map<string, Set<string>>): Site[] {
+  const sites: Site[] = [];
+  for (const rel of files) {
+    const lines = readFileSync(join(ROOT, rel), 'utf8').split('\n');
+    const bound = new Map<string, Set<string>>(); // identifier -> codex modules
+    // file-level bindings first (const/var = preload(...)), so use-before-declaration still resolves
+    for (const raw of lines) {
+      const l = stripComment(raw);
+      const b = /^\s*(?:@onready\s+)?(?:static\s+)?(?:const|var)\s+(\w+)\s*(?::\s*[\w.]+)?\s*:?=\s*(.*)$/.exec(l);
+      if (b && /^\S/.test(raw.replace(/^(?:static\s+)?/, '')) ) {
+        const p = CODEX_PATH.exec(b[2]);
+        if (p && b[2].trim().startsWith(p[0]) && b[2].trim() === p[0]) bound.set(b[1], new Set([p[1]]));
+      }
+    }
+    let caller = '';
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      const fm = /^(?:static\s+)?func\s+(\w+)/.exec(raw);
+      if (fm) caller = fm[1];
+      const l = stripComment(raw);
+      if (l.trim() === '') continue;
+      // local bindings: var x = <codex expr>
+      const b = /^\s*var\s+(\w+)\s*(?::\s*[\w.]+)?\s*:?=\s*(.*)$/.exec(l);
+      if (b) {
+        const rhs = b[2].trim();
+        const p = CODEX_PATH.exec(rhs);
+        let mods: Set<string> | undefined;
+        if (p && rhs === p[0]) mods = new Set([p[1]]);
+        const am = /^(?:\w+\.)?(\w+)\((.*)\)$/.exec(rhs);
+        if (!mods && am && accessors.has(am[1]) && !rhs.includes(').')) mods = accessors.get(am[1]);
+        if (!mods && bound.has(rhs)) mods = bound.get(rhs);
+        if (mods) bound.set(b[1], mods);
+      }
+      const add = (mods: Set<string>, method: string): void => {
+        if (NOT_HOOKS.has(method)) return;
+        sites.push({ module: [...mods].sort().join('|'), method, file: rel, line: i + 1, caller });
+      };
+      // 1. load("...codex...").m(  /  .call("m"  (also path-taking loaders: _codex_script("...").m()
+      for (const mm of l.matchAll(new RegExp(`\\b\\w+\\("res:\\/\\/(scripts\\/(?:codex|stratagems\\/ork_codex)\\/[\\w/]+\\.gd)"\\)\\.(?:(\\w+)\\(|call\\(\\s*"(\\w+)")`, 'g'))) {
+        add(new Set([mm[1]]), mm[2] ?? mm[3]);
+      }
+      // 2. accessor().m(  (optionally Owner.accessor().m)
+      for (const mm of l.matchAll(/\b(\w+)\(([^()]*)\)\.(?:(\w+)\(|call\(\s*"(\w+)")/g)) {
+        const mods = accessors.get(mm[1]);
+        if (mods) add(mods, mm[3] ?? mm[4]);
+      }
+      // 3. bound identifier .m(
+      for (const mm of l.matchAll(/(?<![\w.)\]"])(\w+)\.(?:(\w+)\(|call\(\s*"(\w+)")/g)) {
+        const mods = bound.get(mm[1]);
+        if (mods) add(mods, mm[2] ?? mm[3]);
+      }
+      // 4. class_name OrkCodex11e
+      for (const mm of l.matchAll(/(?<![\w.])OrkCodex11e\.(\w+)\(/g)) {
+        if (!bound.has('OrkCodex11e')) add(new Set(['scripts/stratagems/ork_codex/OrkCodex11e.gd']), mm[1]);
+      }
+    }
+  }
+  return sites;
+}
+
+/** Functions in engine files that return a codex module (accessors), by name. */
+function findAccessors(files: string[]): Map<string, Set<string>> {
+  const acc = new Map<string, Set<string>>();
+  for (const rel of files) {
+    const lines = readFileSync(join(ROOT, rel), 'utf8').split('\n');
+    const fileConsts = new Map<string, string>();
+    const staticVars = new Map<string, string>();
+    for (const raw of lines) {
+      const l = stripComment(raw);
+      const c = /^(?:static\s+)?(?:const|var)\s+(\w+)\s*(?::\s*[\w.]+)?\s*:?=\s*(.*)$/.exec(l);
+      if (c) {
+        const p = CODEX_PATH.exec(c[2]);
+        if (p) fileConsts.set(c[1], p[1]);
+      }
+    }
+    for (let i = 0; i < lines.length; i++) {
+      const fm = /^(?:static\s+)?func\s+(\w+)\s*\(/.exec(lines[i]);
+      if (!fm) continue;
+      const mods = new Set<string>();
+      let returnsModule = false;
+      for (let k = i + 1; k < lines.length; k++) {
+        const l = lines[k];
+        if (l.trim() !== '' && !/^\s/.test(l)) break;
+        const s = stripComment(l);
+        const asg = /^\s*(\w+)\s*=\s*(?:pre)?load\("res:\/\/(scripts\/(?:codex|stratagems\/ork_codex)\/[\w/]+\.gd)"\)\s*$/.exec(s);
+        if (asg) staticVars.set(asg[1], asg[2]);
+        const r = /^\s*return\s+(.*)$/.exec(s);
+        if (r) {
+          const e = r[1].trim();
+          const p = CODEX_PATH.exec(e);
+          if (p && e === p[0]) {
+            mods.add(p[1]);
+            returnsModule = true;
+          } else if (fileConsts.has(e)) {
+            mods.add(fileConsts.get(e)!);
+            returnsModule = true;
+          } else if (staticVars.has(e)) {
+            mods.add(staticVars.get(e)!);
+            returnsModule = true;
+          }
+        }
+      }
+      if (returnsModule) acc.set(fm[1], mods);
+    }
+  }
+  return acc;
+}
+
+// ---------------------------------------------------------------- hook specs
+
+type Kind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first';
+
+const TS_TYPE: Record<string, string> = {
+  int: 'number',
+  float: 'number',
+  bool: 'boolean',
+  String: 'string',
+  StringName: 'string',
+  Dictionary: 'Dict',
+  Array: 'unknown[]',
+  PackedStringArray: 'string[]',
+  PackedInt32Array: 'number[]',
+  PackedVector2Array: 'V[]',
+  Vector2: 'V',
+  Variant: 'unknown',
+};
+
+function tsType(t: string): string {
+  if (t === '') return 'unknown';
+  if (t.startsWith('Array[')) {
+    const inner = t.slice(6, -1);
+    return `${TS_TYPE[inner] ?? 'unknown'}[]`;
+  }
+  return TS_TYPE[t] ?? 'unknown';
+}
+
+function literalOf(e: string): { ok: boolean; value: unknown } {
+  if (e === 'false') return { ok: true, value: false };
+  if (e === 'true') return { ok: true, value: true };
+  if (e === 'null' || e === '') return { ok: true, value: null };
+  if (/^-?\d+$/.test(e)) return { ok: true, value: Number(e) };
+  if (/^-?\d+\.\d*$/.test(e)) return { ok: true, value: Number(e) };
+  if (e === '""' || e === "''") return { ok: true, value: '' };
+  if (e === '[]') return { ok: true, value: [] };
+  if (e === '{}') return { ok: true, value: {} };
+  if (/^"[^"\\]*"$/.test(e)) return { ok: true, value: e.slice(1, -1) };
+  // GDScript dictionary / array literals of plain constants ({"bonus": 0, "source": ""})
+  if (/^[[{]/.test(e)) {
+    try {
+      const v = JSON.parse(e.replace(/\bnull\b/g, 'null'));
+      return { ok: true, value: v };
+    } catch {
+      return { ok: false, value: undefined };
+    }
+  }
+  return { ok: false, value: undefined };
+}
+
+interface HookSpec {
+  name: string;
+  section: string;
+  kind: Kind;
+  /** fold: index of the argument that is threaded through the implementations. */
+  foldArg?: number;
+  neutral: unknown;
+  /** Where the neutral value comes from (file:line of the guard return), or why it is inferred. */
+  neutralFrom: string;
+  params: Array<{ name: string; type: string; optional: boolean }>;
+  returns: string;
+  impls: string[];
+  sites: string[];
+}
+
+function sectionOf(sites: Site[]): string {
+  const count = new Map<string, number>();
+  for (const s of sites) {
+    let sec: string;
+    const f = s.file;
+    if (f === 'autoloads/RulesEngine.gd' || f.startsWith('scripts/rules/shootingtypes/') || f === 'autoloads/EffectPrimitives.gd') sec = 'rules';
+    else if (f.startsWith('scripts/rules/movetypes/')) sec = 'movement';
+    else if (f === 'autoloads/StratagemManager.gd') sec = 'stratagems';
+    else if (f === 'phases/BasePhase.gd') sec = 'windows';
+    else if (f === 'autoloads/PhaseManager.gd' || f === 'autoloads/TurnManager.gd') sec = 'lifecycle';
+    else if (f.startsWith('phases/')) sec = f.slice('phases/'.length, -'Phase.gd'.length).toLowerCase();
+    else if (f === 'autoloads/ArmyListManager.gd' || f === 'autoloads/CharacterAttachmentManager.gd' || f === 'autoloads/TransportManager.gd') sec = 'army';
+    else if (f === 'autoloads/MissionManager.gd' || f === 'autoloads/SecondaryMissionManager.gd' || f === 'scripts/rules/ActionsManager.gd' || f === 'autoloads/TerrainManager.gd') sec = 'missions';
+    else if (f === 'autoloads/UnitAbilityManager.gd' || f === 'autoloads/FactionAbilityManager.gd') sec = 'abilities';
+    else if (f === 'autoloads/GameState.gd') sec = 'state';
+    else if (f.startsWith('scripts/rules/')) sec = 'rules';
+    else sec = 'other';
+    count.set(sec, (count.get(sec) ?? 0) + 1);
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0];
+}
+
+function baseName(module: string): string {
+  return module.split('/').pop()!.replace(/\.gd$/, '');
+}
+
+function buildSpecs(funcs: CodexFunc[], sites: Site[]): HookSpec[] {
+  const byMethod = new Map<string, Site[]>();
+  for (const s of sites) {
+    const list = byMethod.get(s.method) ?? [];
+    list.push(s);
+    byMethod.set(s.method, list);
+  }
+  const funcsByName = new Map<string, CodexFunc[]>();
+  for (const f of funcs) {
+    const list = funcsByName.get(f.name) ?? [];
+    list.push(f);
+    funcsByName.set(f.name, list);
+  }
+  const specs: HookSpec[] = [];
+  for (const method of [...byMethod.keys()].sort()) {
+    const ss = byMethod.get(method)!;
+    // modules in the order Godot first calls them (registration order for Phase 3)
+    const order: string[] = [];
+    for (const s of ss) for (const m of s.module.split('|')) if (!order.includes(m)) order.push(m);
+    const all = funcsByName.get(method) ?? [];
+    const defs = order.map((m) => all.find((f) => f.module === m)).filter((f): f is CodexFunc => f !== undefined);
+    if (defs.length === 0) continue; // a property access or a helper on a non-codex object
+    const ret = defs.map((f) => f.returns).find((r) => r !== '') ?? '';
+    let kind: Kind;
+    let neutral: unknown = null;
+    let neutralFrom = '';
+    let foldArg: number | undefined;
+    // fold: some implementation returns one of its parameters unchanged (the value threaded through)
+    let fold: { f: CodexFunc; idx: number } | null = null;
+    for (const f of defs) {
+      const idx = f.params.findIndex((p) => f.returnExprs.includes(p.name));
+      if (idx >= 0 && f.params[idx].type !== 'Dictionary' && f.params[idx].type !== 'Array' && f.params[idx].type !== '') {
+        fold = { f, idx };
+        break;
+      }
+    }
+    const d = fold ? fold.f : defs[0]; // the signature: the folding implementation's, else the first called
+    const params = d.params.map((p) => ({ name: p.name, type: tsType(p.type), optional: p.optional }));
+    // neutral: a constant under a negative guard (the "nothing applies" exit), else the first constant return
+    let litFrom = '';
+    let lit: { ok: boolean; value: unknown } | null = null;
+    for (const f of defs) {
+      if (f.guardReturn && f.guardReturn.expr !== '' && literalOf(f.guardReturn.expr).ok) {
+        lit = literalOf(f.guardReturn.expr);
+        litFrom = `${f.module}:${f.guardReturn.line} (guard return)`;
+        break;
+      }
+    }
+    if (!lit) {
+      // without a guard, only an "empty" constant is trusted as the nothing-applies value
+      const empty = (v: unknown): boolean => v === false || v === 0 || v === '' || v === null || (Array.isArray(v) && v.length === 0) || (typeof v === 'object' && v !== null && Object.keys(v).length === 0);
+      const f = defs.find((x) => x.firstReturn !== null && x.firstReturn !== '' && literalOf(x.firstReturn).ok && empty(literalOf(x.firstReturn).value));
+      if (f) {
+        lit = literalOf(f.firstReturn!);
+        litFrom = `${f.module}:${f.firstReturnLine} (first return; no negative guard found)`;
+      }
+    }
+    const isVoid = ret === 'void' || defs.every((f) => f.returnExprs.every((e) => e === ''));
+    if (isVoid) {
+      kind = 'each';
+      neutralFrom = `${d.module}:${d.line} (void)`;
+    } else if (fold) {
+      kind = 'fold';
+      foldArg = fold.idx;
+      neutral = undefined;
+      neutralFrom = `${fold.f.module}:${fold.f.line} (returns argument "${fold.f.params[fold.idx].name}" unchanged when no rule applies)`;
+    } else if (lit) {
+      neutral = lit.value;
+      neutralFrom = litFrom;
+      if (typeof neutral === 'boolean') kind = neutral ? 'all' : 'any';
+      else if (Array.isArray(neutral) && neutral.length === 0) kind = 'concat';
+      else if (neutral === 0 && (ret === 'int' || ret === 'float' || ret === '')) kind = 'sum';
+      else kind = 'first';
+    } else if (ret === 'bool') {
+      kind = 'any';
+      neutral = false;
+      neutralFrom = `${d.module}:${d.line} (bool, no constant return: neutral false ASSUMED)`;
+    } else if (ret === 'Array' || ret.startsWith('Array[')) {
+      kind = 'concat';
+      neutral = [];
+      neutralFrom = `${d.module}:${d.line} (Array, no constant return: neutral [] ASSUMED)`;
+    } else if (ret === 'int' || ret === 'float') {
+      kind = 'sum';
+      neutral = 0;
+      neutralFrom = `${d.module}:${d.line} (${ret}, no constant return: neutral 0 ASSUMED)`;
+    } else {
+      kind = 'first';
+      neutral = undefined;
+      neutralFrom = `${d.module}:${d.firstReturnLine || d.line} (NOT DERIVED: first return "${(d.firstReturn ?? '').slice(0, 50)}"; the Phase 2 call site supplies the codex-free value)`;
+    }
+    specs.push({
+      name: method,
+      section: sectionOf(ss),
+      kind,
+      foldArg,
+      neutral,
+      neutralFrom,
+      params,
+      returns: kind === 'each' ? 'void' : kind === 'fold' ? params[foldArg!]?.type ?? 'unknown' : tsType(ret) !== 'unknown' ? tsType(ret) : jsTypeOf(neutral),
+      impls: defs.map((f) => `${f.module}:${f.line}`),
+      sites: ss.map((s) => `${s.file}:${s.line} ${s.caller} -> ${s.module.split('|').map(baseName).join('|')}`),
+    });
+  }
+  return specs;
+}
+
+function jsTypeOf(v: unknown): string {
+  if (typeof v === 'boolean') return 'boolean';
+  if (typeof v === 'number') return 'number';
+  if (typeof v === 'string') return 'string';
+  if (Array.isArray(v)) return 'unknown[]';
+  if (v !== null && typeof v === 'object') return 'Dict';
+  return 'unknown';
+}
+
+// ---------------------------------------------------------------- output
+
+function render(specs: HookSpec[], siteCount: number): string {
+  const out: string[] = [];
+  out.push('// GENERATED by scripts/gen-codex-hooks.ts from the Godot sources in 40k/. Do not edit.');
+  out.push('// Every engine -> codex call site in Godot (autoloads, phases, scripts/rules), grouped');
+  out.push('// by the codex function called. Each entry is one hook of src/codex/hooks.ts:');
+  out.push('//   kind     how implementations combine (each/any/fold/sum/concat/first)');
+  out.push('//   neutral  the value with no implementation registered (codex-free army), taken');
+  out.push("//            from the codex function's guard return (neutralFrom)");
+  out.push('//   impls    the Godot codex functions (file:line) a Phase 3 port registers');
+  out.push('//   sites    the Godot call sites (file:line caller) a Phase 2 port calls the hook from');
+  out.push(`// ${specs.length} hooks, ${siteCount} call sites.`);
+  out.push('');
+  out.push("import type { V } from '../compat/f32.ts';");
+  out.push('');
+  out.push('/** A Godot Dictionary in state (units, models, weapon profiles, actions). */');
+  out.push('export type Dict = { [key: string]: any };');
+  out.push('');
+  out.push('/** Parameters of each hook (the Godot codex function\'s, with GDScript types mapped to TS). */');
+  out.push('export interface HookArgs {');
+  for (const s of specs) {
+    const ps = s.params.map((p) => `${p.name}${p.optional ? '?' : ''}: ${p.type}`).join(', ');
+    out.push(`  ${s.name}: [${ps}];`);
+  }
+  out.push('}');
+  out.push('');
+  out.push('/** What one implementation returns. */');
+  out.push('export interface HookResult {');
+  for (const s of specs) out.push(`  ${s.name}: ${s.returns};`);
+  out.push('}');
+  out.push('');
+  out.push("export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first';");
+  out.push('');
+  out.push('/** How the implementations of each hook combine. */');
+  out.push('export interface HookKinds {');
+  for (const s of specs) out.push(`  ${s.name}: '${s.kind}';`);
+  out.push('}');
+  out.push('');
+  out.push('export interface HookSpec {');
+  out.push('  readonly section: string;');
+  out.push('  readonly kind: HookKind;');
+  out.push('  readonly foldArg?: number;');
+  out.push('  /** Absent when it could not be derived from the Godot source (see neutralFrom). */');
+  out.push('  readonly neutral?: unknown;');
+  out.push('  readonly neutralFrom: string;');
+  out.push('  readonly impls: readonly string[];');
+  out.push('  readonly sites: readonly string[];');
+  out.push('}');
+  out.push('');
+  out.push('export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly kind: HookKinds[K] } } = {');
+  for (const s of specs) {
+    out.push(`  ${s.name}: {`);
+    out.push(`    section: ${JSON.stringify(s.section)},`);
+    out.push(`    kind: ${JSON.stringify(s.kind)},`);
+    if (s.foldArg !== undefined) out.push(`    foldArg: ${s.foldArg},`);
+    if (s.neutral !== undefined) out.push(`    neutral: ${JSON.stringify(s.neutral)},`);
+    out.push(`    neutralFrom: ${JSON.stringify(s.neutralFrom)},`);
+    out.push(`    impls: ${JSON.stringify(s.impls)},`);
+    out.push(`    sites: [`);
+    for (const site of s.sites) out.push(`      ${JSON.stringify(site)},`);
+    out.push('    ],');
+    out.push('  },');
+  }
+  out.push('};');
+  out.push('');
+  return out.join('\n');
+}
+
+const codexFiles = CODEX_DIRS.flatMap(walk);
+const engineFiles = ENGINE_DIRS.flatMap(walk).filter((f) => !ENGINE_SKIP.has(f));
+const funcs = codexFiles.flatMap(parseCodexFile);
+const accessors = findAccessors(engineFiles);
+const sites = scanEngine(engineFiles, accessors);
+const specs = buildSpecs(funcs, sites);
+const used = specs.reduce((n, s) => n + s.sites.length, 0);
+const text = render(specs, used);
+
+const unresolved = sites.filter((s) => !specs.some((h) => h.name === s.method));
+if (process.argv.includes('--check')) {
+  const cur = readFileSync(OUT, 'utf8');
+  if (cur !== text) {
+    console.error(`${relative(process.cwd(), OUT)} is out of date: run node scripts/gen-codex-hooks.ts`);
+    process.exit(1);
+  }
+  console.log(`up to date: ${specs.length} hooks, ${used} sites`);
+} else {
+  writeFileSync(OUT, text);
+  console.log(`${specs.length} hooks, ${used} sites from ${engineFiles.length} engine files, ${codexFiles.length} codex files, ${accessors.size} accessors`);
+  if (unresolved.length > 0) {
+    const names = [...new Set(unresolved.map((s) => `${s.module.split('|').map((m) => m.split('/').pop()).join('|')}.${s.method}`))];
+    console.log(`skipped ${unresolved.length} calls with no codex definition: ${names.slice(0, 30).join(', ')}${names.length > 30 ? ' ...' : ''}`);
+  }
+}

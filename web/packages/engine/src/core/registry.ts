@@ -1,5 +1,7 @@
-// Phase registry and engine context (web migration plan §2.3 rule 5: context
-// is injected, no global singletons).
+// Phase registry and the core pipeline's injection points (web migration plan
+// §2.3 rule 5: context is injected, no global singletons). The context itself
+// (EngineContext, createContext) lives in engine/context.ts and is re-exported
+// here for the core's existing importers.
 //
 // Godot creates one phase Node per phase (PhaseManager.phase_classes) and
 // calls validate_action / process_action / enter_phase / exit_phase on it.
@@ -11,6 +13,10 @@
 
 import type { Change } from './diff.ts';
 import type { Tx } from './tx.ts';
+import type { EngineContext } from '../engine/context.ts';
+
+export type { EngineContext } from '../engine/context.ts';
+export { createContext, DEFAULT_OPTIONS } from '../engine/context.ts';
 
 export type State = { [key: string]: any };
 
@@ -91,8 +97,11 @@ export class PhaseRegistry {
 }
 
 /**
- * Codex / rules hook sites that sit inside the core pipeline in Godot. All
- * no-op by default (port-inventory 1.4, R11); Phase 2/3 fill them in.
+ * Codex / rules hook sites that sit inside the core pipeline in Godot.
+ * createContext backs onPhaseExit / onPhaseTransition / onActionApplied with
+ * the codex hook registry (engine/context.ts coreHooksFromCodex), which is a
+ * no-op until Phase 3 registers implementations; anything given explicitly
+ * overrides that per key.
  */
 export interface CoreHooks {
   // Each hook may return changes (the caller applies them as one batch) or apply batches itself through `tx`.
@@ -127,29 +136,9 @@ export interface EngineOptions {
   maxHistoryEntries: number;
 }
 
-export interface EngineContext {
-  registry: PhaseRegistry;
-  hooks: CoreHooks;
-  turnEndingHooks: readonly TurnEndingHook[];
-  seats: SeatConfig;
-  options: EngineOptions;
-}
-
-export const DEFAULT_OPTIONS: EngineOptions = Object.freeze({ maxHistoryEntries: 200 });
-
 /** Seats read from meta.game_config (player1_type / player2_type == "AI"), as AIPlayer configures itself. */
 export function seatsFromState(state: State): SeatConfig {
   const cfg = (state?.meta?.game_config ?? {}) as { [k: string]: unknown };
   const isAi = (p: number): boolean => String(cfg[`player${p}_type`] ?? '').toUpperCase() === 'AI';
   return { isAi, networked: false };
-}
-
-export function createContext(parts: Partial<EngineContext> & { registry: PhaseRegistry }): EngineContext {
-  return {
-    registry: parts.registry,
-    hooks: parts.hooks ?? {},
-    turnEndingHooks: parts.turnEndingHooks ?? [],
-    seats: parts.seats ?? { isAi: () => false, networked: false },
-    options: { ...DEFAULT_OPTIONS, ...(parts.options ?? {}) },
-  };
 }

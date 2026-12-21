@@ -1,7 +1,7 @@
 export { applyChanges, applyReverse, applyStrictOps, cloneValue } from './diff.ts';
 export type { Change, ChangeOp, ReverseOp, Segment, StrictOp, DiffIssue, ApplyResult } from './diff.ts';
 export { godotIsValidInt, godotToInt, splitPath, joinPath, isDict } from './paths.ts';
-export type { EngineEvent, EngineEventType } from './events.ts';
+export type { CoreEvent, DecisionKind, EngineEvent, EngineEventType, RulesEvent } from './events.ts';
 export { PhaseRegistry, createContext, seatsFromState, DEFAULT_OPTIONS } from './registry.ts';
 export type {
   Action,
