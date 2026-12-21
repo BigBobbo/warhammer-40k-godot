@@ -227,3 +227,75 @@ checks the format, replays every draw with `GodotRng` (values and final state),
 checks that every `rolls_raw` block is one recorded call, and redoes the iss041b
 seed searches. The attack logic itself is checked against `output` once it is
 ported (Phase 2).
+
+## Codex-free fixtures (decision D4 / plan §10.5)
+
+Phase 2 ports core rules only, but every bench army is a codex army, so a codex
+bundle stops at the first codex hook. The `codexfree_*` fixtures keep the same
+datasheets and switch every codex hook off, giving Phase 2 a full-game oracle.
+
+```bash
+python3 40k/tools/parity/make_codex_free_fixture.py          # (re)build
+python3 40k/tools/parity/make_codex_free_fixture.py --check  # committed files reproducible?
+```
+
+| fixture (`40k/tools/parity/fixtures/`) | source | P1 vs P2 |
+|---|---|---|
+| `codexfree_asym_2000_predeploy` | `tests/saves/asym_2000_predeploy` | Custodes vs Orks |
+| `codexfree_asym_orks_custodes_2000_predeploy` | `fixtures/asym_orks_custodes_2000_predeploy` | Orks vs Custodes |
+| `codexfree_mirror_custodes_2000_predeploy` | `tests/saves/mirror_custodes_2000_predeploy` | Custodes vs Custodes |
+| `codexfree_mirror_orks_2000_predeploy` | `tests/saves/mirror_orks_2000_predeploy` | Orks vs Orks |
+
+**How codex code attaches, and what the tool changes** (survey of `scripts/codex/**`,
+FactionAbilityManager, StratagemManager, UnitAbilityManager, RulesEngine call sites):
+
+| gate | used by | change |
+|---|---|---|
+| `factions[p].name` → `FactionStratagemLoader.get_faction_code` (exact, case-insensitive) | faction + detachment stratagems | `"<name> (codex-free)"`: unknown → 0 faction stratagems (a known name with no detachment would load ALL its detachments' stratagems) |
+| `factions[p].detachment(s)` + saved `faction_ability_manager.player_detachment` | Ork / Custodes detachment rules, legacy FAM detachment code | `""`, `detachments` removed, FAM state reset |
+| ability names in `meta.abilities` (Waaagh! also needs `type: "Faction"`) | Waaagh!, Martial Ka'tah, Da Boss, Aquila Commander, all Ork / Custodes datasheet abilities, UnitAbilityManager table | keep only `type: "Core"` (Deep Strike, Leader, TRANSPORT, Deadly Demise) |
+| `meta.enhancements` (Custodes: by name only) | enhancements | `[]` |
+| faction name / ADEPTUS ASTARTES / SPACE WOLVES keywords | SM / SW modules | already off |
+| flags set by the above | everything else | none remain |
+
+Unit keywords (ORKS, ADEPTUS CUSTODES), stats, weapons, wargear, points, leader
+attachments, formations, board and roll-off are unchanged (the tool checks this
+unit by unit). The faction name keeps "Orks"/"Custodes" for AIDecisionMaker's
+substring-keyed faction aggression. `stratagem_manager.player_faction_stratagems`
+is emptied (StratagemManager rebuilds it from `factions` on load anyway).
+
+**Batch rows.** `batch-matrix.json` has 4 extra rows `cf_<twin id>` with
+`codex_free: true` and `codex_twin`: one per pairing, same seed, map and
+dispositions as the codex game they mirror (g01, g08, g06, g02). This session
+did not generate the bundle batch.
+
+### `check_codex_free.py`: proof that no codex hook fired
+
+```bash
+python3 40k/tools/parity/check_codex_free.py <bundle.json[.gz]> <godot stdout log> [--json=report.json] [--expect-codex]
+```
+
+It flags codex-only action types (CALL_WAAAGH, USE_UNLEASH_THE_LIONS, ORK11E_*, …),
+non-core stratagem ids (core ids are read from StratagemManager.gd) in payloads and
+in `usage_history`. In every snapshot it flags loaded faction stratagems,
+non-default `faction_ability_manager` state, codex-prefixed flags, non-Core
+abilities, enhancements and detachments. In the log, it flags codex module and
+call-site lines from the fixture load on (Main's boot loads two default codex
+armies before AIBenchmarkRunner loads the fixture). Eligibility scans that find
+nothing ("Plant the Waaagh! Banner — 0 eligible units") and lazy script loads are
+counted under `gate_evaluations`, not as hits.
+
+**Measured (2026-12-21, `run_batch.sh --only=cf_… --jobs=4`):**
+
+| row | status | actions | hits (actions / snapshots / log) | faction stratagems loaded | gate evaluations |
+|---|---|---|---|---|---|
+| cf_g01 (Cus vs Ork) | completed, 5 rounds, 350 s | 859 | 0 / 0 / 0 (38 snapshots) | 0, 0 | 63 banner scans, 2 script loads |
+| cf_g08 (Ork vs Cus) | completed, 376 s | 845 | 0 / 0 / 0 (37) | 0, 0 | 52, 2 |
+| cf_g06 (Cus vs Cus) | completed, 265 s | 837 | 0 / 0 / 0 (37) | 0, 0 | 69, 2 |
+| cf_g02 (Ork vs Ork) | completed, 504 s | 951 | 0 / 0 / 0 (41) | 0, 0 | 66, 2 |
+| control: g01 codex fixture, stopped after round 2 | stopped | 487 | 2 / 2,960 / 326 | 3, 3 | — |
+
+**Limit:** codex functions that apply a modifier silently, with no print and no
+state, cannot be seen in the log or the bundle. For those the proof is the gate
+data: every snapshot has no non-Core ability, no enhancement, no detachment and
+an unknown faction name, and those are the only inputs those hooks read.

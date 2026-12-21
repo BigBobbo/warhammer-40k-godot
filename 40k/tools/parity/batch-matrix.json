@@ -1,7 +1,7 @@
 {
  "format": "w40k-parity-batch-matrix",
  "version": 1,
- "description": "Replay-bundle batch for the web engine parity oracle (.llm/web-migration-plan.md section 3). 24 full AI-vs-AI games: 4 army pairings x 6 seeds, all 15 official 11e mission matchup maps (9 of them twice, on another variant), each of the 6 deployment types 4 times overall and once per pairing. Run with 40k/tools/parity/run_batch.sh.",
+ "description": "Replay-bundle batch for the web engine parity oracle (.llm/web-migration-plan.md section 3). 24 full AI-vs-AI games: 4 army pairings x 6 seeds, all 15 official 11e mission matchup maps (9 of them twice, on another variant), each of the 6 deployment types 4 times overall and once per pairing. Run with 40k/tools/parity/run_batch.sh. Plus 4 codex_free rows (one per pairing, same seed/map/dispositions as their codex_twin) on the codex-free fixtures, for the Phase 2 full-game oracle (plan section 10 decision 5).",
  "common_bench_args": [
   "--bench-11e",
   "--bench-time-scale=3",
@@ -9,7 +9,8 @@
  ],
  "per_game_args": "--bench-fixture=<fixture> --bench-seed=<seed> --bench-dispositions=<p1>,<p2> --bench-layout=<layout>  (deployment = the layout's first recommended deployment)",
  "fixtures": {
-  "asym_orks_custodes_2000_predeploy": "40k/tools/parity/fixtures/ (built by make_swapped_fixture.py); the others are in 40k/tests/saves/"
+  "asym_orks_custodes_2000_predeploy": "40k/tools/parity/fixtures/ (built by make_swapped_fixture.py); the others are in 40k/tests/saves/",
+  "codexfree_*": "40k/tools/parity/fixtures/ (built by make_codex_free_fixture.py): the same armies with every codex hook off (rows marked codex_free: true; codex_twin = the codex game with the same seed, map and dispositions)"
  },
  "rerun_for_determinism": [
   "g01_cvo_disruption_vs_disruption_1_4001",
@@ -401,6 +402,78 @@
     "priority_assets",
     "take_and_hold"
    ]
+  },
+  {
+   "id": "cf_g01_cvo_disruption_vs_disruption_1_4001",
+   "pairing": "custodes_vs_orks_codex_free",
+   "fixture": "codexfree_asym_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4001,
+   "layout": "disruption_vs_disruption_1",
+   "matchup": "disruption-vs-disruption",
+   "variant": 1,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "disruption",
+    "disruption"
+   ],
+   "codex_free": true,
+   "codex_twin": "g01_cvo_disruption_vs_disruption_1_4001"
+  },
+  {
+   "id": "cf_g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008",
+   "pairing": "orks_vs_custodes_codex_free",
+   "fixture": "codexfree_asym_orks_custodes_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4008,
+   "layout": "purge_the_foe_vs_purge_the_foe_1",
+   "matchup": "purge-the-foe-vs-purge-the-foe",
+   "variant": 1,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "purge_the_foe",
+    "purge_the_foe"
+   ],
+   "codex_free": true,
+   "codex_twin": "g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008"
+  },
+  {
+   "id": "cf_g06_cvc_priority_assets_vs_reconnaissance_1_4006",
+   "pairing": "custodes_vs_custodes_codex_free",
+   "fixture": "codexfree_mirror_custodes_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "custodes",
+   "seed": 4006,
+   "layout": "priority_assets_vs_reconnaissance_1",
+   "matchup": "priority-assets-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "priority_assets",
+    "reconnaissance"
+   ],
+   "codex_free": true,
+   "codex_twin": "g06_cvc_priority_assets_vs_reconnaissance_1_4006"
+  },
+  {
+   "id": "cf_g02_ovo_disruption_vs_priority_assets_3_4002",
+   "pairing": "orks_vs_orks_codex_free",
+   "fixture": "codexfree_mirror_orks_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "orks",
+   "seed": 4002,
+   "layout": "disruption_vs_priority_assets_3",
+   "matchup": "disruption-vs-priority-assets",
+   "variant": 3,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "disruption",
+    "priority_assets"
+   ],
+   "codex_free": true,
+   "codex_twin": "g02_ovo_disruption_vs_priority_assets_3_4002"
   }
  ]
 }
