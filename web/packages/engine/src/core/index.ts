@@ -1,0 +1,44 @@
+export { applyChanges, applyReverse, applyStrictOps, cloneValue } from './diff.ts';
+export type { Change, ChangeOp, ReverseOp, Segment, StrictOp, DiffIssue, ApplyResult } from './diff.ts';
+export { godotIsValidInt, godotToInt, splitPath, joinPath, isDict } from './paths.ts';
+export type { EngineEvent, EngineEventType } from './events.ts';
+export { PhaseRegistry, createContext, seatsFromState, DEFAULT_OPTIONS } from './registry.ts';
+export type {
+  Action,
+  CoreHooks,
+  EngineContext,
+  EngineOptions,
+  PhaseHandler,
+  PhaseStepResult,
+  ProcessResult,
+  SeatConfig,
+  State,
+  TurnEndingHook,
+  Validation,
+} from './registry.ts';
+export { Tx } from './tx.ts';
+export type { AppliedBatch, BatchSource, TxObserver } from './tx.ts';
+export * as queries from './queries.ts';
+export { addActionToPhaseLog, commitPhaseLogToHistory } from './history.ts';
+export {
+  checkDeploymentAlternation,
+  onActionTaken,
+  onPhaseChanged,
+  onPhaseCompleted,
+  setActivePlayer,
+  applyFirstTurnPlayer,
+  DEPLOYMENT_ALTERNATION_ACTIONS,
+} from './turn-order.ts';
+export {
+  nextPhase,
+  transitionToPhase,
+  advanceToNextPhase,
+  completePhase,
+  handleGameEnd,
+  enterPhase,
+  runDeferredCompletions,
+  PHASE_SCOPED_UNIT_FLAGS,
+} from './phase-machine.ts';
+export { orderedTurnEndingHooks, runTurnEndingHooks } from './hooks.ts';
+export { dispatch, startPhase, undo } from './pipeline.ts';
+export type { DispatchResult, DispatchFailure, DispatchObserver, DispatchOptions } from './pipeline.ts';

@@ -317,3 +317,37 @@ function applyReverseOp(state: Dict, op: ReverseOp): void {
   setOwn(parent, last, op.value);
   for (const [k, v] of tail) setOwn(parent, k, v);
 }
+
+// ------------------------------------------------------------------ strict segment ops
+
+/**
+ * A write addressed by key/index segments instead of a dot-path: no Godot
+ * quirks (keys may contain '.', int-like dictionary keys are plain keys).
+ * Used for recorded residual writes (diff goldens) and by tools; phase code
+ * emits Godot-style Changes.
+ */
+export type StrictOp = { op: 'put'; segs: Segment[]; value: unknown } | { op: 'unset'; segs: Segment[] };
+
+/** Apply strict ops in order (values deep-copied); returns their reverse ops. Throws if a parent is missing. */
+export function applyStrictOps(state: Dict, ops: ReadonlyArray<StrictOp>): ReverseOp[] {
+  const out: ReverseOp[] = [];
+  for (const op of ops) {
+    const segs = op.segs;
+    const parent = resolveStrict(state, segs.slice(0, -1));
+    const last = segs[segs.length - 1];
+    if (typeof last === 'number') {
+      if (!Array.isArray(parent) || last < 0 || last >= parent.length) throw new Error(`strict op: index ${last} out of range`);
+      if (op.op === 'unset') throw new Error('strict op: unset of an array element');
+      out.push({ kind: 'restore', segs: segs.slice(), existed: true, value: parent[last], pos: last });
+      parent[last] = cloneValue(op.value);
+      continue;
+    }
+    if (!isDict(parent)) throw new Error(`strict op: '${last}' on a non-dictionary`);
+    const existed = hasOwn(parent, last);
+    if (existed) out.push({ kind: 'restore', segs: segs.slice(), existed: true, value: parent[last], pos: Object.keys(parent).indexOf(last) });
+    else out.push({ kind: 'restore', segs: segs.slice(), existed: false });
+    if (op.op === 'unset') delete parent[last];
+    else setOwn(parent, last, cloneValue(op.value));
+  }
+  return out;
+}

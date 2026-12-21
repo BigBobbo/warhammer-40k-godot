@@ -6,9 +6,12 @@
   "exports": {
     "./rng": "./src/rng/index.ts",
     "./state": "./src/state/index.ts",
-    "./state/node": "./src/state/node-codec.ts"
+    "./state/node": "./src/state/node-codec.ts",
+    "./core": "./src/core/index.ts",
+    "./replay": "./src/replay/index.ts"
   },
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\""
+    "test": "node --test \"test/**/*.test.ts\"",
+    "replay": "node src/replay/cli.ts"
   }
 }
