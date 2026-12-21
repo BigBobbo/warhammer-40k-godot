@@ -5,6 +5,7 @@
   "description": "Pure rules engine: state, actions, rules, RNG. No DOM, no timers.",
   "exports": {
     "./rng": "./src/rng/index.ts",
+    "./compat": "./src/compat/index.ts",
     "./state": "./src/state/index.ts",
     "./state/node": "./src/state/node-codec.ts",
     "./core": "./src/core/index.ts",

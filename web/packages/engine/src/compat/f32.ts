@@ -1,4 +1,5 @@
 // Float32 emulation of Godot's Vector2 (real_t = float in the official 4.4.1 build).
+// Shared by engine/geometry and engine/compat (re-exported by geometry/f32.ts).
 // Spec: .llm/geometry-port-spec.md §2.
 //
 // Two coordinate spaces exist in this module tree:
@@ -197,4 +198,26 @@ export function gdInt(x: number): number {
   const t = Math.trunc(x);
   if (!(t >= -TWO_63 && t < TWO_63)) return INT64_MIN;
   return t === 0 ? 0 : t; // an int has no -0
+}
+
+/** Vector2.round(): roundf per component (half away from zero; exact for float32 inputs). */
+export function vround(v: V): V {
+  return { x: f(roundHalfAway(v.x)), y: f(roundHalfAway(v.y)) };
+}
+
+/** Vector2.snapped(step): Math::snapped (double) per component, stored back as float32. */
+export function vsnapped(v: V, step: V): V {
+  return { x: f(snap(v.x, step.x)), y: f(snap(v.y, step.y)) };
+}
+
+// Local copies (compat/math.ts exports the documented versions) so this module has no imports.
+/** C round(): half away from zero; trunc keeps the sign of zero (round(-0.3) = -0). */
+function roundHalfAway(x: number): number {
+  if (!Number.isFinite(x)) return x;
+  const t = Math.trunc(x);
+  return Math.abs(x - t) >= 0.5 ? t + Math.sign(x) : t;
+}
+
+function snap(value: number, step: number): number {
+  return step !== 0 ? Math.floor(value / step + 0.5) * step : value;
 }
