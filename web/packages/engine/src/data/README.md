@@ -12,6 +12,7 @@ below). No Godot, no DOM; nothing here reads files at runtime. Each domain:
 | `missions/` | `PrimaryMissionData11e.gd`, `SecondaryMissionData.gd` (11e deck), `MissionData.gd` | `missions-cards.json` (**Godot dump**) | `missions` | `test/data-missions.test.ts` |
 | `csv.ts`, `stratagems/` | `FactionStratagemLoader.gd` (Factions/Detachments/Stratagems.csv), `StratagemManager` core registry + `_mark_custom_implemented_stratagems` | `stratagems-faction.json` (every CSV row parsed at build time; runtime only filters), `stratagems-core.json` (**Godot dump**: core registry, codex "implemented" registries) | `stratagems`, `stratagems_core` | `test/data-stratagems.test.ts` |
 | `loadout/` | `UnitLoadoutResolver.gd`, `RulesEngine.gd:7677-8735` (MA-LOADOUT stamping, `get_unit_weapons`), `RulesEngine.WEAPON_PROFILES/UNIT_WEAPONS` | `loadout-index.json` (40kdc ingest at build time), `loadout-legacy-weapons.json` (**Godot dump**) | `loadout` | `test/data-loadout.test.ts` |
+| `army/` | `ArmyListManager.load_army_list` + codex list-build hooks (`army/listbuild/*`), `validate_army_construction_points`, `ArmyDetachments11e`, `EnhancementRules11e` (data side), `apply_army_to_game_state` (pure part, incl. Ork/Custodes BATTLELINE grants), `army_allowlist.json` | `army-40kdc.json` (enhancement/detachment records cut to the fields read), `army-allowlist.json` | `army` (17 bundled armies + 12 edge cases from `datagoldens/army_edge_cases.json`, × players 1/2) | `test/data-army.test.ts` |
 | `abilities/` | `UnitAbilityManager.ABILITY_EFFECTS`, `EffectPrimitives.gd` constants | `abilities-tables.json` (**Godot dump**) | `abilities` | `test/data-abilities.test.ts` |
 
 Shared: `godot-string.ts` (strip_edges, to_lower/to_upper, FileAccess.get_line),
@@ -65,6 +66,12 @@ Adding these fields to the state schema belongs to the state owner.
 - Loadout: `get_weapon_profile` (needs AbilityRegistry / `_parse_damage`, rules
   engine), the `[MA-LOADOUT]` log lines, the edition-10 branch. Units are
   mutated in place, as in Godot; the board is passed in (no GameState fallback).
+- Army: `validate_army_construction_11e` (not called by load; needs
+  CustodesKatah), `validate_army_structure`, cloud/user:// sources, log-only
+  checks (MA-2/MA-3, `_validate_model_profiles`); the load-failure message text
+  (Godot only prints it). `_unit_terms` uses a stable sort where Godot's
+  `sort_custom` is unstable (ties believed harmless, not proven).
+  Edge-case inputs: `python3 -I 40k/tools/parity/datagoldens/make_army_edge_cases.py 40k/tools/parity/datagoldens/army_edge_cases.json`.
 - Abilities: applying effects (`EffectPrimitives.apply_effects` & co): Phase 2.
 
 ## Regenerate
