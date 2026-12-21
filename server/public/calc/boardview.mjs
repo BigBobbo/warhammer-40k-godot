@@ -35,6 +35,7 @@ import { plannedPrimary } from './forecast.mjs';
 import { carryTokens } from './layoutcopy.mjs';
 import { primaryCardHtml } from './primarycard.mjs';
 import { RULES as MISSION_RULES } from './missions-11e.mjs';
+import { buildReview, playedIndex, deathRounds, matchLog, reviewPath, refKey, startState, outcome, reviewBranch, totalsOf, REVIEW_NAME } from './review.mjs';
 
 // fixed map colours (not theme tokens): the board reads the same in light and
 // dark mode and exports to an image unchanged
@@ -1010,7 +1011,8 @@ function gameLogHtml() {
       ${rv.wins.map(w => `<div class="muted">Round ${w.round}, ${w.turn}’s turn: ${w.said != null ? `the forecast said you win ${pct(w.said)} (${w.margin >= 0 ? '+' : '−'}${Math.abs(w.margin).toFixed(0)} VP)` : ''}${w.playout != null ? `${w.said != null ? '; ' : ''}the play-out said ${pct(w.playout)}` : ''}</div>`).join('') || '<div class="muted">No forecast was on screen at a turn end in that game.</div>'}
       ${rv.kills.length ? `<div class="muted">“Destroyed next turn” calls: ${rv.kills.filter(k => k.happened).length} of ${rv.kills.length} happened.</div>` : ''}
       ${rv.halves?.length ? `<div class="muted" id="board-log-halves">“Left at half-strength or less” calls: ${rv.halves.filter(k => k.happened).length} of ${rv.halves.length} happened.</div>` : ''}
-      ${rv.moves.backed ? `<div class="muted">Moves the forecast backed: ${rv.moves.made} of ${rv.moves.backed} were made.</div>` : ''}</div>` : '';
+      ${rv.moves.backed ? `<div class="muted">Moves the forecast backed: ${rv.moves.made} of ${rv.moves.backed} were made.</div>` : ''}
+      ${(() => { const gid = ctx.gameForLog?.(last); return gid ? `<button class="chip" style="margin-top:6px" data-action="game-review" data-id="${esc(gid)}" id="board-log-review">📼 Review this game: what if…</button>` : ''; })()}</div>` : '';
   return `<div class="card" id="board-log" data-open="1">${head}
     <div class="small" style="margin-top:6px">At each <b>Turn done</b> with the live table on, the app keeps the score, where the units stood, and what it had predicted. When the battle ends it checks its calls against what happened.</div>
     ${n ? `<div id="board-log-cal">${band(cal.win, 'Forecast: you win')}${band(cal.playout, 'Play-out: you win')}${band(cal.kills, 'Destroyed in the next turn')}${band(cal.halves, 'At half-strength or less after the next turn')}${!cal.win.n && !cal.kills.n ? '<div class="tiny muted" style="margin-top:4px">No calls to check in the finished games yet.</div>' : ''}</div>` : '<div class="tiny muted" style="margin-top:6px" id="board-log-none">No finished game yet: play one through to “End the battle” on the tracker.</div>'}
@@ -2647,6 +2649,8 @@ function treeHtml() {
   const { stats } = branchNumbers();
   const tree = evaluate(treeOf(vs, ri, autoP), (vi) => stats[vi] ?? null);
   const units = (X) => (ctx.state.armies[X]?.units ?? []).map(u => [`${X}:${u.key}`, `${X} · ${u.name}`]);
+  // (a game under review: what happened is "As played" - no option is marked as chosen or happened)
+  const rvTree = !!vs[ri].review;
   const sel = (input, val, opts, label) => `<select class="sel" data-input="${input}" aria-label="${label}"><option value="">${label}…</option>${opts.map(([v, n]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
   const node = (n) => {
     if (!n.split) return '';
@@ -2664,7 +2668,7 @@ function treeHtml() {
           <button class="chip nocheck${on ? ' on' : ''}" data-action="board-branch-view" data-vid="${esc(o.id)}" aria-label="Show ${esc(o.label)} on the board">${on ? '◉' : '○'}</button>
           <input class="sel grow tlabel" data-input="board-branch-label" data-vid="${esc(o.id)}" value="${esc(o.label)}" maxlength="40" aria-label="Name of this option">
           ${s.kind === 'chance' ? `<span class="tpct"><input class="num" type="number" min="0" max="100" inputmode="numeric" data-input="board-branch-p" data-vid="${esc(o.id)}" value="${o.typed ? Math.round(o.p * 100) : ''}" placeholder="${Math.round(o.p * 100)}" aria-label="Chance of ${esc(o.label)} (%)">%</span>` : ''}
-          <button class="mini${hit ? ' on' : ''}" data-action="board-branch-chosen" data-vid="${esc(o.id)}">${hit ? '✓ ' : ''}${s.kind === 'chance' ? 'Happened' : 'Chosen'}</button>
+          ${rvTree ? '' : `<button class="mini${hit ? ' on' : ''}" data-action="board-branch-chosen" data-vid="${esc(o.id)}">${hit ? '✓ ' : ''}${s.kind === 'chance' ? 'Happened' : 'Chosen'}</button>`}
           ${o.vi !== s.pi ? `<button class="icon-btn" data-action="board-branch-delete" data-vid="${esc(o.id)}" aria-label="Delete the branch ${esc(o.label)}">✕</button>` : ''}
         </div>
         ${o.node.value && typeof o.node.value === 'object' ? `<div class="tiny tstat" data-vid="${esc(o.id)}" data-win="${o.node.value.win.toFixed(4)}">${statLine(o.node.value)}${o.node.partial ? '*' : ''}</div>` : ''}
@@ -2676,7 +2680,7 @@ function treeHtml() {
       <button class="btn ghost" style="margin-top:4px" data-action="board-branch-add">＋ Another option</button></div>`;
   };
   return `<div class="card" id="board-tree" style="margin-top:8px"><div class="title">Branches of “${esc(vs[ri].name)}”</div>
-    <div class="tiny muted" style="margin:2px 0 6px">◉ is on the board: <b>${esc(choiceLabel(vs, root.v))}</b>. Turns before a split are shared by every branch. Tap “${'Happened'}” or “Chosen” when you know; Forecast compares the branches.</div>
+    <div class="tiny muted" style="margin:2px 0 6px">◉ is on the board: <b>${esc(choiceLabel(vs, root.v))}</b>. Turns before a split are shared by every branch. ${rvTree ? `“${esc(REVIEW_NAME)}” is what happened; the branch map above compares each alternative with it.` : 'Tap “Happened” or “Chosen” when you know; Forecast compares the branches.'}</div>
     ${node(tree)}</div>`;
 }
 
@@ -2699,9 +2703,9 @@ function treeMapData() {
   if (!root) return null;
   const vs = root.variants, ri = rootOf(vs, root.v);
   if (!vs.some((v, k) => v.parent != null && rootOf(vs, k) === ri)) return null;
-  const { w, stats, trials } = branchNumbers();
+  const { w, stats, trials, refs } = branchNumbers();
   const ev = evaluate(treeOf(vs, ri, autoP), (vi) => stats[vi] ?? w.wins[vi] ?? null);
-  return { root, vs, ri, ev, rows: treeRows(ev), w, stats, trials };
+  return { root, vs, ri, ev, rows: treeRows(ev), w, stats, trials, refs: refs ?? {} };
 }
 /**
  * Each path's forecast (missionview branchStats: win, margin, losses on both sides), and the win chances alone.
@@ -2712,8 +2716,8 @@ let numbersMemo = null;
 function branchNumbers() {
   if (numbersMemo) return numbersMemo;
   const bs = ctx.branchStats?.();
-  numbersMemo = !bs ? { w: ctx.branchWins?.() ?? { wins: {}, busy: false }, stats: {} }
-    : { w: { wins: Object.fromEntries(Object.entries(bs.stats).map(([k, x]) => [k, x.win])), busy: bs.busy, table: bs.table }, stats: bs.stats, trials: bs.trials };
+  numbersMemo = !bs ? { w: ctx.branchWins?.() ?? { wins: {}, busy: false }, stats: {}, refs: {} }
+    : { w: { wins: Object.fromEntries(Object.entries(bs.stats).map(([k, x]) => [k, x.win])), busy: bs.busy, table: bs.table }, stats: bs.stats, trials: bs.trials, refs: bs.refs ?? {} };
   queueMicrotask(() => { numbersMemo = null; });
   return numbersMemo;
 }
@@ -2765,11 +2769,117 @@ function treeStatsHtml(d) {
   return `<table class="dist tm-stats" id="board-tree-stats"><thead><tr><th>Path</th><th>Win</th><th>VP ±</th><th>You lose</th><th>They lose</th></tr></thead><tbody>${body}</tbody></table>
     <div class="tiny muted" id="board-tree-stats-note">Average of ${nfmt(d.trials ?? 1500)} simulated games a path: a win chance a few % apart is the dice, not the plan. Points lost from here to the end of the battle. Small figures: the difference from <b>${esc(labOf(ref))}</b> (${ref.path.some(c => c.hit) ? 'what happened' : 'the main path'}); green is better for you.</div>${curHtml}`;
 }
+// ---- a game under review (1.226.0, review.mjs): what happened, turn by turn, and each alternative's forecast against
+// the forecast of what was done from the same moment
+/** The review the plan on screen belongs to: { root, vs, ri, meta } | null */
+function reviewInfo() {
+  const root = planRoot();
+  if (!root) return null;
+  const vs = root.variants, ri = rootOf(vs, Math.min(root.v, vs.length - 1));
+  return vs[ri]?.review ? { root, vs, ri, meta: vs[ri].review } : null;
+}
+/** Each unit's points, and the battle round each destroyed unit went in (the review's own record). */
+function reviewDeaths(meta) {
+  const rc = { log: meta.lossLog ?? { A: {}, B: {} }, dead: meta.dead ?? {}, cap: null };
+  const dead = {}, points = {};
+  for (const X of ['A', 'B']) for (const cu of ctx.state.armies[X]?.units ?? []) {
+    const tk = `${X}:${cu.key}`;
+    points[tk] = cu.points ?? 0;
+    for (let r = 0; r <= 5; r++) if (unitInfo(X, cu.key, r, rc)?.dead) { dead[tk] = r; break; }
+  }
+  return { dead, points };
+}
+function reviewCardHtml(info) {
+  const { meta } = info, esc = ctx.esc, b = boardState();
+  const me = meta.me === 'B' ? 'B' : 'A', opp = otherSide(me), first = meta.first === 'B' ? 'B' : 'A';
+  const nm = (X) => esc(ctx.state.armies[X]?.faction ?? X);
+  const { dead, points } = reviewDeaths(meta);
+  const o = outcome(meta, { points, dead });
+  const res = o.result === 'win' ? 'you won' : o.result === 'loss' ? 'you lost' : o.result === 'draw' ? 'a draw' : `not over (battle round ${meta.rounds})`;
+  const nameOf = (tk) => { const [X, k] = tk.split(':'); return ctx.state.armies[X]?.units.find(u => u.key === k)?.name ?? tk; };
+  // the units each player destroyed in their turn (a unit of X lost in battle round r: in the other player's turn of r)
+  const killedIn = (round, turn) => Object.entries(dead).filter(([tk, r]) => r === round && !tk.startsWith(`${turn}:`)).map(([tk]) => shortName(nameOf(tk)));
+  const open = !!b.revTurns;
+  const rows = (meta.turns ?? []).map(t => {
+    const tot = totalsOf(t.vp, meta.ready), k = killedIn(t.round, t.turn);
+    return `<tr data-n="${t.n}" data-round="${t.round}" data-turn="${t.turn}" data-vp-me="${tot[me]}" data-vp-them="${tot[opp]}"${t.said ? ` data-said="${t.said.win.toFixed(4)}"` : ''}>
+      <td>R${t.round} · <b style="color:var(--side-${t.turn.toLowerCase()}-ink)">${t.turn === me ? 'You' : 'Opp'}</b></td><td>${tot[me]}–${tot[opp]}</td>
+      <td>${t.said ? `${Math.round(t.said.win * 100)}% <span class="d">${sgn(t.said.margin)}</span>` : '<span class="muted">–</span>'}</td><td>${k.length ? esc(k.join(', ')) : '<span class="muted">–</span>'}</td></tr>`;
+  }).join('');
+  const table = open ? `<table class="dist tm-stats rv-turns" id="board-review-turns"><thead><tr><th>Turn</th><th>VP</th><th>Forecast said</th><th>Destroyed</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">No turn was ended on the tracker.</td></tr>'}</tbody></table>
+    <div class="tiny muted">VP: yours–theirs after each player turn (Battle Ready in). Forecast said: your win chance the forecast gave in that turn, and its VP margin (kept by the 📒 prediction record${meta.log ? '' : ': not found for this game'}). Destroyed: the units that player’s turn destroyed.</div>` : '';
+  const notes = meta.notes ?? [];
+  return `<div class="card tm" id="board-review" data-game="${esc(meta.game ?? '')}" data-result="${o.result ?? ''}" data-margin="${o.margin}" data-lost-me="${o.lostMe}" data-lost-them="${o.lostThem}" data-turns="${(meta.turns ?? []).length}">
+    <div class="row" style="gap:6px;align-items:center"><span class="small grow">📼 <b>${esc(meta.name || 'This game')}</b>: ${res} <b>${o.score.me}–${o.score.them}</b> VP</span>
+      <button class="chip${open ? ' on' : ''}" data-action="board-review-turns" id="board-review-turns-btn" aria-expanded="${open}">Turn by turn</button></div>
+    <div class="tiny" id="board-review-losses">You lost <b>${nfmt(o.lostMe)} pts</b> (${o.unitsMe} unit${o.unitsMe === 1 ? '' : 's'}) · they lost <b>${nfmt(o.lostThem)} pts</b> (${o.unitsThem} unit${o.unitsThem === 1 ? '' : 's'}) · ${nm(first)} went first.</div>
+    ${table}
+    ${notes.length ? `<div class="tiny" id="board-review-notes" style="color:var(--warn-ink);margin-top:4px">${notes.map(n => `<div>⚠ ${esc(n)}</div>`).join('')}</div>` : ''}
+    <div class="tiny muted" id="board-review-how" style="margin-top:4px">“${esc(REVIEW_NAME)}” is the table at the end of each battle round of the game. Go to a turn and tap <b>⑂ What if…</b> to play it differently: the forecast starts from the real game at that moment (score, units lost, cards scored) and is set against what you did, forecast from the same moment.</div></div>`;
+}
+/**
+ * The alternatives of a review side by side: for each moment they leave the game, what happened from then on, "As
+ * played" forecast from then on, and each alternative with its difference from that forecast (the same dice: the gap
+ * is the decision, not luck).
+ */
+function reviewStatsHtml(d, info) {
+  const { root, vs, rows, stats } = d, refs = d.refs ?? {}, esc = ctx.esc, { meta } = info;
+  const me = meta.me === 'B' ? 'B' : 'A';
+  const groups = new Map();
+  for (const r of rows) {
+    const rp = reviewPath(vs, r.vi);
+    if (!rp || rp.root) continue;
+    const key = refKey(rp, resolveSteps(vs, r.vi).length - 1);
+    if (!groups.has(key)) groups.set(key, { key, rp, rows: [] });
+    groups.get(key).rows.push(r);
+  }
+  if (!groups.size) return '';
+  const deaths = reviewDeaths(meta);
+  const delta = (v, base, up, k) => {
+    if (base == null || v == null) return '';
+    const dv = v - base;
+    if (Math.abs(dv) < 0.5) return `<span class="d" data-d="${k}">±0</span>`;
+    return `<span class="d ${(dv > 0) === up ? 'up' : 'down'}" data-d="${k}">${sgn(dv)}</span>`;
+  };
+  const cells = (s, b) => `<td><b>${Math.round(s.win * 100)}%</b>${delta(s.win * 100, b && b.win * 100, true, 'win')}</td>
+      <td>${sgn(s.margin)}${delta(s.margin, b?.margin, true, 'margin')}</td>
+      <td title="8 games in 10: ${nfmt(s.lostMe?.p10 ?? 0)}–${nfmt(s.lostMe?.p90 ?? 0)} pts">${nfmt(s.lostMe?.points ?? 0)}${delta(s.lostMe?.points, b?.lostMe?.points, false, 'lostMe')}</td>
+      <td title="8 games in 10: ${nfmt(s.lostThem?.p10 ?? 0)}–${nfmt(s.lostThem?.p90 ?? 0)} pts">${nfmt(s.lostThem?.points ?? 0)}${delta(s.lostThem?.points, b?.lostThem?.points, true, 'lostThem')}</td>`;
+  const data = (s) => `data-win="${s.win.toFixed(4)}" data-margin="${s.margin.toFixed(2)}" data-lost-me="${(s.lostMe?.points ?? 0).toFixed(1)}" data-lost-them="${(s.lostThem?.points ?? 0).toFixed(1)}"`;
+  const body = [...groups.values()].map(gr => {
+    const { rp } = gr, ref = refs[gr.key] ?? null;
+    const from = (rp.startRound - 1) * 2 + rp.startTurn;
+    const h = outcome(meta, deaths, from);
+    const who = rp.side === me ? 'your turn' : 'their turn';
+    const head = `<tr class="rv-head"><td colspan="5">From Turn ${rp.startRound}, ${who}${rp.kind === 'chance' ? ' (● chance)' : ''}</td></tr>`;
+    const happened = `<tr class="rv-real" data-happened="${esc(gr.key)}" data-margin="${h.margin}" data-lost-me="${h.lostMe}" data-lost-them="${h.lostThem}">
+      <td title="What happened in the game from this moment">What happened</td><td>${h.result ? { win: 'won', loss: 'lost', draw: 'draw' }[h.result] : '–'}</td><td>${sgn(h.margin)}</td><td>${nfmt(h.lostMe)}</td><td>${nfmt(h.lostThem)}</td></tr>`;
+    const refRow = ref ? `<tr class="ref" data-ref="${esc(gr.key)}" ${data(ref)}><td title="What you did, forecast from this moment">${esc(REVIEW_NAME)} <span class="d">forecast</span></td>${cells(ref, null)}</tr>`
+      : `<tr class="ref" data-ref="${esc(gr.key)}"><td>${esc(REVIEW_NAME)} <span class="d">forecast</span></td><td colspan="4" class="muted">…</td></tr>`;
+    const alts = gr.rows.map(r => {
+      const s = stats[r.vi], on = r.vi === root.v, lab = r.path.at(-1)?.label ?? vs[r.vi].name;
+      if (!s) return `<tr data-vi="${r.vi}" data-ref-key="${esc(gr.key)}" class="${on ? 'on' : ''}"><td>${esc(lab)}</td><td colspan="4" class="muted">…</td></tr>`;
+      return `<tr data-vi="${r.vi}" data-ref-key="${esc(gr.key)}" ${data(s)} class="${on ? 'on' : ''}"><td title="${esc(choiceLabel(vs, r.vi))}">${esc(lab)}</td>${cells(s, ref)}</tr>`;
+    }).join('');
+    return head + happened + refRow + alts;
+  }).join('');
+  const cur = stats[root.v];
+  const top = (u) => Object.entries(u ?? {}).filter(([, p]) => p >= 0.05).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, p]) => `${esc(shortName(n))} ${Math.round(p * 100)}%`).join(', ') || 'none likely';
+  const curHtml = cur ? `<div class="tiny" id="board-tree-risk" style="margin-top:4px"><b>${esc(choiceLabel(vs, root.v))}</b>: you lose ~${nfmt(cur.lostMe?.points ?? 0)} pts (8 games in 10: ${nfmt(cur.lostMe?.p10 ?? 0)}–${nfmt(cur.lostMe?.p90 ?? 0)}), they lose ~${nfmt(cur.lostThem?.points ?? 0)} (${nfmt(cur.lostThem?.p10 ?? 0)}–${nfmt(cur.lostThem?.p90 ?? 0)}).
+    Most likely destroyed: <span id="board-tree-risk-me">yours ${top(cur.unitsMe)}</span> · <span id="board-tree-risk-them">theirs ${top(cur.unitsThem)}</span></div>` : '';
+  return `<table class="dist tm-stats rv-stats" id="board-review-stats"><thead><tr><th>Path</th><th>Win</th><th>VP ±</th><th>You lose</th><th>They lose</th></tr></thead><tbody>${body}</tbody></table>
+    <div class="tiny muted" id="board-review-stats-note">From that moment to the end of the battle: points lost, and the VP margin at the end. <b>${esc(REVIEW_NAME)} forecast</b> is what you did, forecast from the same moment with the same dice (${nfmt(d.trials ?? 1500)} simulated games): the small figures under each alternative are the difference from it (green is better for you; a few % is the dice). The gap between it and <b>What happened</b> is how the dice and your opponent actually went.</div>${curHtml}`;
+}
 function treeMapHtml() {
+  const rv = reviewInfo();
   const d = treeMapData();
-  if (!d) return '';
+  // (a game under review: its card even before the first alternative)
+  if (!d) return rv ? reviewCardHtml(rv) : '';
   const { root, vs, ri, ev, rows, w } = d;
   const esc = ctx.esc;
+  const card = rv ? reviewCardHtml(rv) : '';
+  // (a review: "As played" is what happened - its row shows the final score, not a forecast)
+  const real = rv ? (() => { const o = outcome(rv.meta, reviewDeaths(rv.meta)); return `${o.score.me}–${o.score.them}`; })() : null;
   const steps = new Map(rows.map(r => [r.vi, resolveSteps(vs, r.vi)]));
   const ncol = Math.max(...[...steps.values()].map(s => s.length));
   const rowOf = new Map(rows.map((r, i) => [r.vi, i]));
@@ -2821,22 +2931,24 @@ function treeMapHtml() {
     const room = Math.max(6, Math.floor((W - LX - 46) / 6.6));
     const txt = lab.length > room ? `${lab.slice(0, room - 1)}…` : lab;
     const chance = r.path.some(c => c.kind === 'chance' && !c.hit) && !r.gone ? ` <tspan class="tm-p">${Math.round(r.reach * 100)}%</tspan>` : '';
-    const mark = r.gone ? '' : r.path.length && r.path.every(c => c.hit || c.kind !== 'chance' && !c.open) && r.path.some(c => c.hit) ? '✓ ' : r.onBest ? '★ ' : '';
-    const wv = w.wins[vi];
+    const mark = rv || r.gone ? '' : r.path.length && r.path.every(c => c.hit || c.kind !== 'chance' && !c.open) && r.path.some(c => c.hit) ? '✓ ' : r.onBest ? '★ ' : '';
+    const wv = w.wins[vi], isReal = real != null && vi === ri;
     parts.push(`<g class="tm-row${on ? ' on' : ''}${r.gone ? ' gone' : ''}" data-action="board-tree-go" data-vid="${esc(vs[vi].id)}" data-i="-1" role="button" aria-label="Show ${esc(choiceLabel(vs, vi))}">
       <rect x="${LX - 6}" y="${yy - RH / 2 + 2}" width="${W - LX + 6}" height="${RH - 4}" rx="6" class="tm-hit"/>
       <text class="tm-lab" x="${LX}" y="${yy + (r.path.length > 1 ? 0 : 4)}">${mark}${esc(txt)}${chance}</text>${r.path.length > 1 ? `<text class="tm-sub" x="${LX}" y="${yy + 12}">after ${esc(r.path.slice(0, -1).map(c => c.label).join(' ▸ ').slice(0, room + 8))}</text>` : ''}
-      <text class="tm-win" x="${W - 6}" y="${yy + 4}" text-anchor="end">${wv == null ? (w.busy ? '…' : '') : `${Math.round(wv * 100)}%`}</text></g>`);
+      <text class="tm-win" x="${W - 6}" y="${yy + 4}" text-anchor="end">${isReal ? esc(real) : wv == null ? (w.busy ? '…' : '') : `${Math.round(wv * 100)}%`}</text></g>`);
   }
   const svg = `<svg class="tm-svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="The branches of this plan: turns left to right, one row per path">${parts.join('')}</svg>`;
   // the plan's worth, the best decision now; or work the win chances out
-  const missing = rows.some(r => w.wins[r.vi] == null);
+  // (a review: "As played" itself is not forecast; the forecasts of it its alternatives are set against are)
+  const refsMissing = rv ? rows.some(r => { const rp = reviewPath(vs, r.vi); return rp && !rp.root && d.refs[refKey(rp, resolveSteps(vs, r.vi).length - 1)] == null; }) : false;
+  const missing = rows.some(r => w.wins[r.vi] == null && !(rv && r.vi === ri)) || refsMissing;
   const top = ev.split && !ev.split.chosen && ev.split.kind === 'decision' && ev.best ? ev.options.find(o => o.id === ev.best) : null;
   const evWin = scoreOf(ev.value);
-  const head = evWin != null ? `You win <b>${Math.round(evWin * 100)}%${ev.partial ? '*' : ''}</b>${top ? ` · best now: <b>${esc(top.label)}</b>` : ''}` : 'Win chance of each path:';
+  const head = rv ? 'what you did, and what else you could have done' : evWin != null ? `You win <b>${Math.round(evWin * 100)}%${ev.partial ? '*' : ''}</b>${top ? ` · best now: <b>${esc(top.label)}</b>` : ''}` : 'Win chance of each path:';
   const act = w.table ? '<span class="tiny muted">(not worked out in table mode)</span>'
     : w.busy ? '<span class="tiny muted" id="board-tree-busy">working out…</span>'
-      : missing ? '<button class="chip" data-action="board-tree-forecast" id="board-tree-forecast">⚡ Work out win chances</button>' : '';
+      : missing ? `<button class="chip" data-action="board-tree-forecast" id="board-tree-forecast">⚡ Work out ${rv ? 'the alternatives' : 'win chances'}</button>` : '';
   // compare: another path's units at this turn, as ghost bases on the board
   const cmpId = boardState().cmp;
   const others = rows.filter(r => r.vi !== root.v);
@@ -2845,14 +2957,14 @@ function treeMapHtml() {
   const shut = !!boardState().tmHide;
   const fold = `<button class="icon-btn" data-action="board-tree-fold" id="board-tree-fold" aria-expanded="${!shut}" aria-label="${shut ? 'Show' : 'Hide'} the branch map">${shut ? '▸' : '▾'}</button>`;
   if (shut) {
-    return `<div class="card tm" id="board-treemap" data-shut="1"><div class="row" style="gap:6px;align-items:center">${fold}<span class="small grow">⑂ On the board: <b>${esc(choiceLabel(vs, root.v))}</b>${evWin != null ? ` · you win ${Math.round(evWin * 100)}%` : ''}</span></div>
+    return `${card}<div class="card tm" id="board-treemap" data-shut="1"><div class="row" style="gap:6px;align-items:center">${fold}<span class="small grow">⑂ On the board: <b>${esc(choiceLabel(vs, root.v))}</b>${evWin != null ? ` · you win ${Math.round(evWin * 100)}%` : ''}</span></div>
       ${diff ? `<div class="tiny" id="board-cmp-info" style="margin-top:4px">${diff}</div>` : ''}</div>`;
   }
-  return `<div class="card tm" id="board-treemap">
+  return `${card}<div class="card tm" id="board-treemap"${rv ? ' data-review="1"' : ''}>
     <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">${fold}<span class="small grow">⑂ <b>${esc(vs[ri].name)}</b>: ${head}</span>${act}</div>
     ${svg}
-    <div class="tiny muted">Tap a turn to see it · ◆ your decision · ● chance · ★ best · % = chance to get there</div>
-    ${treeStatsHtml(d)}
+    <div class="tiny muted">Tap a turn to see it · ◆ your decision · ● chance${rv ? ` · “${esc(vs[ri].name)}”: the final score` : ' · ★ best · % = chance to get there'}</div>
+    ${rv ? reviewStatsHtml(d, rv) : treeStatsHtml(d)}
     <div class="row" style="gap:6px;margin-top:6px;align-items:center">${cmpSel}</div>
     ${diff ? `<div class="tiny" id="board-cmp-info" style="margin-top:4px">${diff}</div>` : ''}</div>`;
 }
@@ -2962,6 +3074,8 @@ function firstOf() {
   const p = plan(), me = ctx.state.armies[ctx.me?.()] ? ctx.me() : 'A';
   const root = planRoot(), top = root ? root.variants[rootOf(root.variants, root.v)] : null;
   const when = p?.when ?? top?.when;
+  // (a game under review: who went first in that game, whatever is on the tracker now)
+  if (top?.review) return top.review.first ?? top.first ?? null;
   return when ? (when === 'first' ? me : otherSide(me)) : gameNow().first ?? p?.first ?? top?.first ?? null;
 }
 /** Can this step be looked at by player turn? (not the deployment, a drop drill, or the table now of the live table) */
@@ -3026,14 +3140,21 @@ function halfRowHtml() {
 // Units on the board
 
 const unitCache = new Map();
-/** A unit on the board as of a plan step (models left by that step's battle round: Deploy 0, Turn N = N). */
-function unitInfo(side, key, round = curIndex()) {
+/**
+ * A unit on the board as of a plan step (models left by that step's battle round: Deploy 0, Turn N = N).
+ * rc: the models lost of a review path (1.226.0, lossCtx: the game's own record, not the tracker's; on a branch, only
+ * what was lost before the forecast of that branch starts). Left out: the plan on screen's (screenState).
+ */
+function unitInfo(side, key, round, rc) {
+  if (round === undefined) { const s = screenState(); round = s.cur; if (rc === undefined) rc = s.rc; }
   const army = ctx.state.armies[side];
   const cu = army?.units.find(u => u.key === key);
   if (!cu) return null;
+  if (rc?.cap) round = Math.min(round, rc.cap[side] ?? round);
   const hulls = hullSizes(), mine = cu.members.map(m => hulls[m.dcUnit.name]).filter(Boolean);
   // models left (the game on the tracker): the board shows the models that are left
-  const gl = ctx.groupsLeft?.(side, cu, round) ?? [];
+  // (a review: the models lost in that game, kept with it - not whatever game is on the tracker now)
+  const gl = (rc ? ctx.groupsLeft?.(side, cu, round, rc.log) : ctx.groupsLeft?.(side, cu, round)) ?? [];
   const aliveOf = new Map();
   for (const g of gl) aliveOf.set(g.member, (aliveOf.get(g.member) ?? 0) + g.left);
   const lostSig = gl.some(g => g.left < g.count || (g.wl ?? g.W) < g.W) ? gl.map(g => `${g.left}/${g.wl ?? ''}`).join(',') : '';
@@ -3051,7 +3172,23 @@ function unitInfo(side, key, round = curIndex()) {
     const oc = bu.members.reduce((a, m) => a + (m.oc || 0) * m.count, 0);
     unitCache.set(ck, { cu, ...bu, oc, left, total, wTot, wNow, dead: left === 0, models: left ? coherentFormation(bu.members) : [], formations: new Map() });
   }
-  return unitCache.get(ck);
+  const u = unitCache.get(ck);
+  // (a review: a unit ticked destroyed on the tracker with no models-lost record is gone from the round it went in)
+  const dr = rc?.dead?.[`${side}:${key}`];
+  if (dr != null && dr <= round && !u.dead) return { ...u, left: 0, dead: true, models: [] };
+  return u;
+}
+/** The models-lost context of a review path (reviewPath): its own record, and on a branch the rounds that count. */
+function lossCtx(rp) {
+  return rp ? { log: rp.meta.lossLog ?? { A: {}, B: {} }, dead: rp.meta.dead ?? {}, cap: rp.root ? null : rp.cap } : null;
+}
+/** The step on screen and its models-lost context (one planRoot for both: unitInfo runs for every token). */
+function screenState() {
+  const root = planRoot();
+  if (!root) return { cur: 0, rc: null };
+  const vi = Math.min(root.v, root.variants.length - 1), p = root.variants[vi];
+  const n = resolveSteps(root.variants, vi).length;
+  return { cur: p ? Math.min(p.cur ?? 0, Math.max(0, n - 1)) : 0, rc: lossCtx(reviewPath(root.variants, vi)) };
 }
 
 // a placed unit's models: its formation width (models per row) and facing
@@ -4285,12 +4422,16 @@ function copyPlanFrom(key) {
 
 function stepsRowHtml() {
   const b = boardState(), p = plan(), esc = ctx.esc;
+  // a game under review (1.226.0): "As played" is the game's record - no turn is added to it or dropped; an
+  // alternative starts at a turn of it (⑂ What if…: the turn on screen played differently), and is planned on
+  const root = p ? planRoot() : null, rvp = root ? reviewPath(root.variants, Math.min(root.v, root.variants.length - 1)) : null, ci = curIndex();
+  const whatIf = rvp && ci >= 1 ? `<button class="chip" data-action="board-review-branch" id="board-review-branch" data-i="${ci}" title="Play this turn differently: a branch of the game from the end of the turn before, forecast from that moment">⑂ What if… (Turn ${ci})</button>` : '';
   return `<div class="row" style="gap:6px;flex-wrap:wrap">
         ${p ? stepChipsHtml() : ''}
-        ${p?.live ? '' : `<button class="chip" data-action="board-step-add">＋ Next turn</button>
+        ${p?.live ? '' : rvp ? `${rvp.root ? '' : '<button class="chip" data-action="board-step-add">＋ Next turn</button>'}${whatIf}` : `<button class="chip" data-action="board-step-add">＋ Next turn</button>
         <button class="chip" data-action="board-branch" id="board-branch" title="Split the plan after this turn: your decision, or a chance outcome">⑂ Branch here</button>
         ${cutInfo() ? `<button class="chip" data-action="board-plan-cut" id="board-plan-cut" title="Off plan from here: drop every planned turn after this one, so the next turn starts from where your units are now">✂ Drop later turns</button>` : ''}`}
-        ${ctx.state.view === 'table' ? '' : liveIndex() >= 0 && liveBegun(planRoot().variants[liveIndex()]) ? '<span class="chip-note tiny" id="board-game-on" title="A game is under way: its table and the tracker are on Play. To start another from a different plan: New game on Play\'s 📋 Tracker">🔴 Game on: Play</span>'
+        ${ctx.state.view === 'table' || rvp ? '' : liveIndex() >= 0 && liveBegun(planRoot().variants[liveIndex()]) ? '<span class="chip-note tiny" id="board-game-on" title="A game is under way: its table and the tracker are on Play. To start another from a different plan: New game on Play\'s 📋 Tracker">🔴 Game on: Play</span>'
           : '<button class="chip" data-action="board-live" id="board-live" title="Start the game from this plan: the table starts where this plan has your units now; the table and the tracker are on Play" aria-label="Start the game from this plan">▶ Start the game</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
@@ -4981,6 +5122,9 @@ function shockHtml(s1) {
 }
 function lossHtml(s1) {
   const round = curIndex();
+  // (a game under review: the models lost are that game's record - shown, not changed here)
+  const rc = screenState().rc;
+  if (rc) return foldHtml('loss', `Models left · ${s1.u.left}/${s1.u.total}`, `<div class="tiny muted" id="board-review-loss">${rc.cap ? 'The models lost before this alternative starts are as in the game; after that, the forecast decides.' : 'As lost in the game reviewed, by this turn (its record: change it on the tracker).'}</div>`, { id: 'board-losses' }).replace('class="more board-fold"', 'class="more board-fold board-losses"');
   const steppers = ctx.lossSteppers?.(s1.side, s1.u.cu, { round }) ?? '';
   if (!steppers) return '';
   const lost = s1.u.left < s1.u.total;
@@ -6473,9 +6617,31 @@ export function boardAction(action, el) {
       persistBoard();
       return 'render';
     }
+    case 'board-review-branch': {
+      // ⑂ What if… (a game under review): the turn on screen played differently - a branch after the turn before it,
+      // from the path that owns that turn (review.mjs reviewBranch: only the turn that changes is copied)
+      const root = planRoot(), vs = root?.variants, i = curIndex();
+      if (!root || i < 1 || !reviewPath(vs, root.v)) return null;
+      const at = i - 1;
+      let pi = root.v;
+      while (vs[pi].parent != null && at <= vs[pi].from) pi = vs.findIndex(v => v.id === vs[pi].parent);
+      const nb = reviewBranch(vs, pi, at);
+      viewPath(root, vs.indexOf(nb), at);
+      b.tmHide = false;
+      const rp = reviewPath(vs, vs.indexOf(nb));
+      console.log(`[board] review: "${nb.branch.label}" branches "${choiceLabel(vs, pi)}" after ${resolveSteps(vs, pi)[at]?.name}; its forecast starts in battle round ${rp?.startRound}, ${rp?.startTurn === 0 ? 'the first' : 'the second'} player turn (${rp?.side}'s) (${vs.length} paths)`);
+      persistBoard();
+      return 'render';
+    }
+    case 'board-review-turns':
+      b.revTurns = !b.revTurns;
+      refreshBoard();
+      return null;
     case 'board-branch-add': {
       const root = planRoot(), vs = root.variants, t = treeTarget(el);
       if (!t) return null;
+      // (a review: another alternative at that turn, only the turn that changes copied)
+      if (vs[rootOf(vs, t.pi)]?.review) { const nb = reviewBranch(vs, t.pi, t.at); viewPath(root, vs.indexOf(nb), t.at); persistBoard(); return 'render'; }
       const nb = branchPlan(vs, t.pi, t.at);
       viewPath(root, vs.indexOf(nb), t.at);
       persistBoard();
@@ -6921,6 +7087,45 @@ async function shareImage() {
 
 // for the Mission tab: every plan for this layout + lists, each step's units
 // at their planned positions (only units placed on the board in that step)
+/**
+ * One step of a path as the forecast reads it (boardPlans): the units on the battlefield with their measured facts,
+ * and the embarked ones. si: the step (its battle round: the models lost by then count); rc: a review path's
+ * models-lost context (lossCtx), null for any other plan.
+ */
+function stepEntry(st, si, rc) {
+  const out = { name: st.name, A: [], B: [], embarked: { A: [], B: [] } };
+  const inside = embarkedIn(st.tokens);
+  for (const [tk, x] of inside) { const [s, k] = tk.split(':'), u = unitInfo(s, k, si, rc), tu = unitInfo(...x.split(':'), si, rc); if (u && !(rc && u.dead)) out.embarked[s].push({ key: tk, name: u.cu.name, in: x, transport: tu?.cu.name ?? x }); }
+  for (const [tk, pos] of Object.entries(st.tokens ?? {})) {
+    if (pos?.in) continue; // embarked: not on the battlefield
+    const [side, key] = tk.split(':');
+    const u = unitInfo(side, key, si, rc);
+    if (!u || u.dead) continue;   // no models left by this turn's round: destroyed
+    out[side].push({ key: tk, name: u.cu.name, x: pos.x, y: pos.y, models: tokenModels(u, pos), move: u.move, ranges: u.ranges, melee: u.melee, oc: u.oc, points: u.cu.points ?? 0,
+      keywords: u.cu.keywords ?? [], lone: u.flags?.loneOperative || 0, flags: u.flags ?? {} });
+  }
+  return out;
+}
+/** The units of each side destroyed by battle round `round` (a review branch's start: rc caps the rounds), by name. */
+function destroyedBy(round, rc) {
+  const out = { A: [], B: [] };
+  for (const X of ['A', 'B']) for (const cu of ctx.state.armies[X]?.units ?? []) if (unitInfo(X, cu.key, round, rc)?.dead) out[X].push(cu.name);
+  return out;
+}
+/**
+ * What the forecast of a review path needs (1.226.0): "As played" itself ({ root: true }: not forecast - it is what
+ * happened), or an alternative: who went first, where its forecast starts (the player turn it changes) and each
+ * player's state then (review.mjs startState: the real score, the units destroyed before, the cards scored), and the
+ * key of the forecast of "As played" from the same moment it is compared with (refKey).
+ */
+function reviewEntry(rp, last, rc) {
+  const m = rp.meta;
+  if (rp.root) return { root: true, me: m.me, first: m.first, game: m.game ?? null };
+  return {
+    root: false, me: m.me, first: rp.first, at: rp.at, side: rp.side, kind: rp.kind, startRound: rp.startRound, startTurn: rp.startTurn, last,
+    start: startState(m, rp.startRound, rp.startTurn, destroyedBy(rp.startRound, rc)), ref: refKey(rp, last),
+  };
+}
 export function boardPlans() {
   const root = planRoot();
   if (!root) return [];
@@ -6929,23 +7134,86 @@ export function boardPlans() {
   const nameOf = (tk) => { const [s, k] = String(tk).split(':'); return ctx.state.armies[s]?.units.find(u => u.key === k)?.name ?? null; };
   const fatesOf = (vi) => chanceFates(root.variants, vi).map(f => ({ side: f.def.split(':')[0], name: nameOf(f.def), round: f.at + 1, by: f.atk ? f.atk.split(':')[0] : otherSide(f.def.split(':')[0]), dies: f.dies, how: f.how }))
     .filter(f => f.name);
-  return root.variants.map((vv, vi) => ({
-    index: vi, name: choiceLabel(root.variants, vi), when: vv.when ?? null, id: vv.id, parent: vv.parent ?? null, live: !!vv.live, fates: fatesOf(vi),
-    steps: resolveSteps(root.variants, vi).map((st, si) => {
-      const out = { name: st.name, A: [], B: [], embarked: { A: [], B: [] } };
-      const inside = embarkedIn(st.tokens);
-      for (const [tk, x] of inside) { const [s, k] = tk.split(':'), u = unitInfo(s, k), tu = unitInfo(...x.split(':')); if (u) out.embarked[s].push({ key: tk, name: u.cu.name, in: x, transport: tu?.cu.name ?? x }); }
-      for (const [tk, pos] of Object.entries(st.tokens ?? {})) {
-        if (pos?.in) continue; // embarked: not on the battlefield
-        const [side, key] = tk.split(':');
-        const u = unitInfo(side, key, si);
-        if (!u || u.dead) continue;   // no models left by this turn's round: destroyed
-        out[side].push({ key: tk, name: u.cu.name, x: pos.x, y: pos.y, models: tokenModels(u, pos), move: u.move, ranges: u.ranges, melee: u.melee, oc: u.oc, points: u.cu.points ?? 0,
-          keywords: u.cu.keywords ?? [], lone: u.flags?.loneOperative || 0, flags: u.flags ?? {} });
-      }
-      return out;
-    }),
-  }));
+  return root.variants.map((vv, vi) => {
+    // (a review path: the models lost come from the game reviewed, and on a branch only those before its start count)
+    const rp = reviewPath(root.variants, vi), rc = lossCtx(rp);
+    const steps = resolveSteps(root.variants, vi);
+    return {
+      index: vi, name: choiceLabel(root.variants, vi), when: vv.when ?? null, id: vv.id, parent: vv.parent ?? null, live: !!vv.live, fates: fatesOf(vi),
+      steps: steps.map((st, si) => stepEntry(st, si, rc)), review: rp ? reviewEntry(rp, steps.length - 1, rc) : null,
+    };
+  });
+}
+/**
+ * The forecasts of "As played" the alternatives of a review are compared with (1.226.0): one per start and length -
+ * the steps of the game as played up to the last turn the alternative plans, the models lost before its start only,
+ * forecast from the same moment with the same seed (missionview runForecast). -> [{ key, label, plan, review }]
+ */
+export function boardReviewRefs() {
+  const root = planRoot();
+  if (!root) return [];
+  const out = new Map();
+  root.variants.forEach((vv, vi) => {
+    const rp = reviewPath(root.variants, vi);
+    if (!rp || rp.root) return;
+    const last = resolveSteps(root.variants, vi).length - 1, key = refKey(rp, last);
+    if (out.has(key)) return;
+    const rc = lossCtx(rp);
+    const steps = resolveSteps(root.variants, rp.ri).slice(0, last + 1).map((st, si) => stepEntry(st, si, rc));
+    const review = reviewEntry(rp, last, rc);
+    out.set(key, { key, label: `${REVIEW_NAME}, forecast from Turn ${rp.at + 1}`, review, plan: { index: null, name: REVIEW_NAME, when: null, live: false, fates: [], steps, review } });
+  });
+  return [...out.values()];
+}
+/**
+ * "📼 Review this game" (1.226.0): the game on the tracker (a saved game, loaded) as a plan of its own, "As played",
+ * made from its live table and its record (review.mjs buildReview) - or the one made before, brought up to date when
+ * the game has gone on since. Put on the board at Turn 1. mission: the tracker's state (me, first, battleReady, game);
+ * at: when the game was saved (to find its prediction record). -> { ok: true, vi, made, notes } | { ok: false, why }
+ */
+export function boardReview({ id = null, name = '', at = null, mission = null } = {}) {
+  const root = planRoot();
+  if (!root) return { ok: false, why: 'this game has no board layout, so there is no table to go back over.' };
+  const m = mission ?? {}, g = m.game ?? {}, vs = root.variants, armies = ctx.state.armies;
+  const units = {}, groups = {};
+  for (const X of ['A', 'B']) {
+    units[X] = (armies[X]?.units ?? []).map(cu => ({ key: cu.key, name: cu.name }));
+    // each unit's model groups at full strength (an empty record of models lost: none lost)
+    groups[X] = Object.fromEntries((armies[X]?.units ?? []).map(cu => [cu.key, Object.fromEntries((ctx.groupsLeft?.(X, cu, 0, { A: {}, B: {} }) ?? []).map(gr => [gr.key, gr.count]))]));
+  }
+  const ready = m.battleReady ?? {};
+  const store = logStore();
+  const log = matchLog([...(store.done ?? []), ...(store.current ? [store.current] : [])], {
+    factions: { A: armies.A?.faction, B: armies.B?.faction }, me: m.me ?? 'A', layout: currentLayout()?.id ?? null,
+    final: g.over ? totalsOf({ A: g.A, B: g.B }, ready) : null, at: Date.parse(at ?? '') || Date.now(),
+  });
+  const pi = playedIndex(vs);
+  const r = buildReview({ id, name, me: m.me ?? 'A', first: m.first ?? null, game: g, ready, played: pi >= 0 ? vs[pi] : null, units, lossDead: deathRounds(g.lossLog, groups), log });
+  if (!r.ok) { console.log(`[board] review: not made (${r.why})`); return r; }
+  let vi = id ? vs.findIndex(v => v.parent == null && v.review?.game === id) : -1;
+  const made = vi < 0;
+  if (made) {
+    const used = new Set(vs.map(v => v.name));
+    let nm = REVIEW_NAME;
+    for (let n = 2; used.has(nm); n++) nm = `${REVIEW_NAME} ${n}`;
+    vs.push({ name: nm, steps: r.steps, cur: Math.min(1, r.steps.length - 1), review: r.review, first: r.review.first });
+    ensureIds(vs);
+    vi = vs.length - 1;
+  } else {
+    // (made before: the game may have gone on since - the steps and the record follow it; the branches stay)
+    const v = vs[vi], kids = vs.filter(k => k.parent === v.id);
+    const steps = r.steps;
+    for (const k of kids) while (steps.length <= k.from + 1) steps.push({ name: `Turn ${steps.length}`, tokens: cloneJson(steps[steps.length - 1].tokens) });
+    v.steps = steps; v.review = r.review; v.first = r.review.first;
+    v.cur = Math.min(v.cur ?? 1, steps.length - 1);
+  }
+  root.v = vi;
+  if (made) vs[vi].cur = Math.min(1, vs[vi].steps.length - 1);
+  const b = boardState();
+  b.sel = b.sel2 = null; b.cmp = null; b.tmHide = false;
+  console.log(`[board] review: "${vs[vi].name}" ${made ? 'made' : 'brought up to date'} from "${name}" (${r.steps.length - 1} battle round(s), ${r.review.turns.length} player turn(s), ${Object.keys(r.review.dead).length} unit(s) destroyed without a models-lost record, prediction record ${log ? 'found' : 'not found'}${r.notes.length ? `; notes: ${r.notes.join(' | ')}` : ''})`);
+  persistBoard();
+  return { ok: true, vi, made, notes: r.notes, name: vs[vi].name };
 }
 
 /** The plan trees for the Mission tab: [{ ri (root index), name, tree }] for every plan that has branches. */
@@ -6953,7 +7221,8 @@ export function boardTrees() {
   const root = planRoot();
   if (!root) return [];
   const vs = root.variants;
-  return vs.map((v, i) => i).filter(i => vs[i].parent == null && vs.some((v, k) => v.parent != null && rootOf(vs, k) === i))
+  // (a review's branches are compared on the Board's review card, against "As played" forecast from the same moment)
+  return vs.map((v, i) => i).filter(i => vs[i].parent == null && !vs[i].review && vs.some((v, k) => v.parent != null && rootOf(vs, k) === i))
     .map(ri => ({ ri, name: vs[ri].name, tree: treeOf(vs, ri, autoP), stepName: (pi, at) => resolveSteps(vs, pi)[at]?.name ?? `step ${at}` }));
 }
 
@@ -7038,6 +7307,16 @@ export function _boardDebug() {
     // test hook: show a given 💡 line (e.g. a combination the test armies never produce) on the current matchup
     showHints: (best) => { if (!oddsMemo.spec) return false; oddsMemo.hints = { state: 'done', best }; for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody(); return true; }, moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
     next: (() => { const d = nextTurnData(); return d ? { opp: d.opp, fresh: d.fresh, hand: d.hand, reserves: d.reserves, res: d.res, my: d.my, play: playMemo.key === nextMemo.key ? playMemo : { state: 'idle' }, log: logStore(), strats: stratMemo.key === nextMemo.key ? stratMemo : { state: 'idle' }, advise: { info: adviseInfo, state: currentAdvice()?.state ?? null, text: currentAdvice()?.text ?? null, pasted: !!currentAdvice()?.pasted, plan: planData(), pasteError: boardState().pasteError ?? null, kept: livePlan()?.advice ?? null, prompt: () => { const r = adviseRequest(); return r ? promptText(r) : null; }, agreed: adviseAgreed(), size: (() => { const r = adviseRequest(); return r ? payloadSize(r) : null; })(), request: adviseRequest }, hint: boardState().hint ?? null, hintText: hintData()?.text ?? null, moves: moveMemo.key === nextMemo.key ? moveMemo : null } : null; })(),
+    // (1.226.0) the game under review: its record, the path on screen, each review path as the forecast reads it
+    review: (() => {
+      const info = reviewInfo();
+      if (!info) return null;
+      const { vs, ri, meta, root } = info, rp = reviewPath(vs, root.v);
+      return { name: vs[ri].name, vi: root.v, ri, meta, path: rp ? { root: rp.root, at: rp.at ?? null, side: rp.side ?? null, startRound: rp.startRound ?? null, startTurn: rp.startTurn ?? null, cap: rp.cap ?? null } : null,
+        paths: vs.map((v, i) => ({ i, name: choiceLabel(vs, i), review: rootOf(vs, i) === ri, steps: resolveSteps(vs, i).map(x => x.name) })),
+        plans: () => boardPlans().filter(x => x.review).map(x => ({ index: x.index, name: x.name, review: x.review, fates: x.fates, units: x.steps.map(st => ({ A: st.A.map(u => u.name), B: st.B.map(u => u.name) })) })),
+        refs: () => boardReviewRefs().map(r => ({ key: r.key, label: r.label, review: r.review, units: r.plan.steps.map(st => ({ A: st.A.map(u => u.name), B: st.B.map(u => u.name) })) })) };
+    })(),
     stepTokens: stepTokens(), half: halfOn(), first: firstOf(), cur: curIndex(), layout: currentLayout()?.id, tokens: placed().map(t => ({ tk: t.tk, x: t.x, y: t.y, rot: t.rot, per: t.per })),
     // (1.195.0) each placed unit's model bases on the board, and the pairs of units of one side whose bases overlap
     bases: (() => { const all = placed().map(t => ({ tk: t.tk, ms: (unitShape(t.tk, stepTokens()[t.tk]) ?? []).map(m => ({ x: t.x + m.dx, y: t.y + m.dy, r: m.r })) })); const ov = []; for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const a = all[i], c = all[j]; if (a.tk[0] === c.tk[0] && a.ms.some(m => c.ms.some(n => Math.hypot(m.x - n.x, m.y - n.y) < m.r + n.r - 0.05))) ov.push([a.tk, c.tk]); } return { overlaps: ov }; })(), plan: plan(), sel: boardState().sel, hint: boardState().hint ?? null, sel2: boardState().sel2, selMore: boardState().selMoreFor === boardState().sel ? boardState().selMore ?? [] : [], photoKey: photoKey(), photo: photoInfo(photoKey()), photos: _photoDebug(),

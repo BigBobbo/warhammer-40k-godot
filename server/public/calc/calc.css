@@ -539,6 +539,11 @@ table.dist.tm-stats tr.gone { opacity: 0.45; }
 .tm-stats .d.up { color: #2e9e5b; }
 .tm-stats .d.down { color: var(--critical); }
 .tstat { margin: 2px 0 0 34px; color: var(--text-muted); }
+/* a game under review (1.226.0): what happened, "As played" forecast from the same moment, the alternatives */
+table.dist.tm-stats tr.rv-head td { font-size: 11px; font-weight: 600; color: var(--text-muted); padding-top: 8px; }
+table.dist.tm-stats tr.rv-real td { font-style: italic; }
+table.dist.tm-stats tr.ref td:first-child { font-weight: 600; }
+table.dist.rv-turns th:first-child, table.dist.rv-turns td:first-child { width: 24%; }
 
 /* Mission set-up checklist (Mission > Plan / Play) and the set-up lock on the Board */
 .setup > summary { font-weight: 600; }

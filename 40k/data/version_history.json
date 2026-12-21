@@ -2,6 +2,20 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.226.0",
+      "date": "2026-12-21",
+      "summary": "Combat Calc: review a game you played - branch at any turn and see whether a different decision would have mattered",
+      "changes": [
+        "Saved games: a finished (or started) game has a new 📼 Review button. It opens the game on the Board as a plan called 'As played': the table at the end of every battle round, the units as they were lost, and the score after each player turn",
+        "On any turn of 'As played', tap '⑂ What if…' to play that turn differently: move your units, then work out the alternatives. The forecast starts from the real game at that moment (the score, the units already destroyed, the secondaries already scored)",
+        "Each alternative is compared with what you actually did, forecast from the same moment with the same dice: win chance, VP margin, and the points you and your opponent lose from then on, with the difference shown under each figure",
+        "'What happened' sits beside it: the real result and losses from that turn on, so you can see how much was the dice and how much was the decision",
+        "Turn by turn: the score after each player turn, what the forecast said at the time (from the prediction record) and the units each turn destroyed",
+        "The 📒 Prediction record card also has 'Review this game' for the game just finished",
+        "Fix: loading a saved game that had just been saved again now loads its latest state"
+      ]
+    },
+    {
       "version": "1.225.0",
       "date": "2026-12-21",
       "summary": "Combat Calc: compare the branches of a board plan by kills and losses on both sides, not just win %",

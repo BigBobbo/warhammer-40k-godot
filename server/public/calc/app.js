@@ -27,7 +27,8 @@ import { packShare, unpackShare, shareTitle, SHARE_PREFIX } from './sharelink.mj
 import { GAP_TARGETS, gapProfile, gapStats, gapSummary } from './gapfinder.mjs';
 import { printSheetHtml } from './printsheet.mjs';
 import { armyTricks, PRACTICE_TEXT, isPracticeText, practiceArmy } from './adapter.mjs';
-import { boardContext, boardOddsIn, boardEnsurePlan } from './boardview.mjs';
+import { boardContext, boardOddsIn, boardEnsurePlan, boardReview } from './boardview.mjs';
+import { gameForRecord } from './review.mjs';
 import { roundLabel } from './eventview.mjs';
 import { pairsComplete, initMission, missionView, missionAction, missionChange, missionAfterRender, scheduleForecast, missionNewGame, missionInProgress, missionScore, missionState, missionSetSavedId, missionLoadGame, missionLoss, missionEnsurePlan, missionSetTab, gameBarHtml, trackerSheetHtml, scoreView, heroHtml, pairWipe, registerHost, branchWins, branchStats, missionNow, pairTable, moveForecasts, forecastBranches, syncWake, _missionDebug } from './missionview.mjs';
 import { GAMES_KEY, MISSION_FIELDS, makeGame, checkGame, upsertGame, removeGame, sameGame, summarize, stateText, defaultName } from './games.mjs';
@@ -228,11 +229,13 @@ function autoSave(why = '') {
   return saveGame({ why });
 }
 function loadGame(id) {
-  const rec = state.games.find(g => g.id === id);
+  let rec = state.games.find(g => g.id === id);
   if (!rec) return;
   const ok = checkGame(rec);
   if (!ok.ok) { gameNote(ok.why); return; }
   const kept = autoSave('before loading another game');
+  // (the game itself may have just been saved again: load it as it is now)
+  rec = state.games.find(g => g.id === id) ?? rec;
   const listsChanged = state.texts.A !== rec.lists.A || state.texts.B !== rec.lists.B || JSON.stringify(state.attach) !== JSON.stringify(rec.attach);
   state.texts = { ...rec.lists };
   state.attach = { A: rec.attach?.A ?? null, B: rec.attach?.B ?? null };
@@ -246,6 +249,27 @@ function loadGame(id) {
   state.view = 'mission';
   gameNote(`Loaded “${rec.name}” (${stateText(rec)}).${kept ? ` The game that was on the tracker is saved as “${kept.name}”.` : ''}`);
 }
+/**
+ * 📼 Review this game (1.226.0): the saved game on the tracker (loaded first unless it is already there) becomes the
+ * Board's "As played" plan, with the branch map to try other decisions from any turn (boardview boardReview).
+ */
+function reviewGame(id) {
+  const rec = state.games.find(g => g.id === id);
+  if (!rec) return;
+  const ok = checkGame(rec);
+  if (!ok.ok) { gameNote(ok.why); return; }
+  const here = state.mission?.savedId === id && sameLists(rec);
+  if (!here) {
+    loadGame(id);
+    if (state.mission?.savedId !== id) return;
+  }
+  const g = state.games.find(x => x.id === id) ?? rec;
+  const r = boardReview({ id, name: g.name, at: g.saved, mission: state.mission });
+  if (!r.ok) { if (!here) state.view = 'mission'; gameNote(`“${g.name}” cannot be reviewed: ${r.why}`); return; }
+  state.view = 'board';
+  gameNote(`Reviewing “${g.name}” on the Board (“${r.name}”)${r.made ? '' : ', brought up to date'}.`);
+  console.log(`[calc] review: "${g.name}" (${id}) ${here ? 'from the tracker' : 'loaded'}, plan "${r.name}"${r.notes?.length ? ` (${r.notes.length} note(s))` : ''}`);
+}
 const fmtSaved = (iso) => { const d = new Date(iso); return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`; };
 function gameRowsHtml() {
   const cur = state.mission?.savedId;
@@ -255,6 +279,7 @@ function gameRowsHtml() {
     return `<div class="game-row${g.id === cur ? ' on' : ''}" data-game="${esc(g.id)}">
       <div class="grow"><div><b>${esc(g.name)}</b>${g.id === cur ? ' <span class="pill good">on the tracker</span>' : ''}</div>
         <div class="tiny muted">${esc(s.factions.A)} v ${esc(s.factions.B)} · ${esc(stateText(g))} · <b class="score">${s.score[me]}–${s.score[opp]}</b> VP · saved ${esc(fmtSaved(g.saved))}</div></div>
+      ${(g.mission?.game?.turnsDone ?? 0) > 0 || s.over ? `<button class="btn ghost" data-action="game-review" data-id="${esc(g.id)}" aria-label="Review ${esc(g.name)}: what if you had decided differently" title="Go back over this game on the Board: branch at any turn and compare with what happened">📼 Review</button>` : ''}
       <button class="btn" data-action="game-load" data-id="${esc(g.id)}" aria-label="Load ${esc(g.name)}">Load</button>
       <button class="icon-btn" data-action="game-delete" data-id="${esc(g.id)}" aria-label="Delete ${esc(g.name)}">✕</button></div>`;
   }).join('');
@@ -402,8 +427,9 @@ const armySide = (army) => (army && state.armies.A === army ? 'A' : army && stat
 // a Board turn shows the models left by its round (Deploy: round 0, Turn N: round N); the Attack tab uses the
 // tracker's battle round, or the Board turn it was opened from (state.atkRound).
 const lossRound = () => state.atkRound ?? state.mission?.game?.round ?? 1;
-function lossesOf(side, unitKey, R = lossRound()) {
-  const U = side && unitKey ? state.mission?.game?.lossLog?.[side]?.[unitKey] : null;
+// log: another record of models lost (a game under review, 1.226.0: kept with its board plan), not the tracker's
+function lossesOf(side, unitKey, R = lossRound(), log = null) {
+  const U = side && unitKey ? (log ?? state.mission?.game?.lossLog)?.[side]?.[unitKey] : null;
   if (!U) return {};
   const cu = state.armies[side]?.units.find(u => u.key === unitKey);
   if (!cu) return {};
@@ -426,10 +452,10 @@ function lossesOf(side, unitKey, R = lossRound()) {
   return out;
 }
 /** Each model group of a unit with how many are left: [{ key, name, count, left, W, wl, character, member }] */
-function groupsLeft(side, cu, round = lossRound()) {
+function groupsLeft(side, cu, round = lossRound(), log = null) {
   const army = state.armies[side];
   if (!cu || !army) return [];
-  const ovr = lossesOf(side, cu.key, round);
+  const ovr = lossesOf(side, cu.key, round, log);
   const groups = profileFor(cu, army).groups;
   const twice = (n) => groups.filter(x => x.name === n).length > 1;
   return groups.map(g => ({ key: g.key, name: twice(g.name) && g.wargearNames?.length ? `${g.name} (${g.wargearNames.slice(0, 2).join(', ')})` : g.name, count: g.count, W: g.W, character: g.character, member: g.member, left: ovr[g.key]?.count ?? g.count, wl: ovr[g.key]?.woundsLeftFirst ?? g.W }));
@@ -3071,6 +3097,7 @@ app.addEventListener('click', (ev) => {
     else if (a === 'game-new') { startNewGame(); window.scrollTo(0, 0); }
     else if (a === 'game-save-new') saveGame({ asNew: true });
     else if (a === 'game-load') loadGame(el.dataset.id);
+    else if (a === 'game-review') { reviewGame(el.dataset.id); window.scrollTo(0, 0); }
     else if (a === 'game-delete') {
       const g = state.games.find(x => x.id === el.dataset.id);
       if (!g || !window.confirm(`Delete the saved game “${g.name}”?`)) return;
@@ -3740,7 +3767,7 @@ initBoard({
   fromHere: () => heroHtml(),
   gameNow: () => missionNow(), pairTable: () => pairTable(), pairsComplete: () => pairsComplete(), moveForecasts: (base, variants, opts) => moveForecasts(base, variants, opts), stratOdds: (jobs) => stratOdds(jobs), coachPlan: (c) => coachRun(c),
   // models left (the game on the tracker): the board draws the models that are left and edits the same record
-  groupsLeft: (side, cu, round) => groupsLeft(side, cu, round), lossSteppers: (side, cu, opt) => lossSteppers(side, cu, opt),
+  groupsLeft: (side, cu, round, log) => groupsLeft(side, cu, round, log), gameForLog: (rec) => gameForRecord(state.games, rec), lossSteppers: (side, cu, opt) => lossSteppers(side, cu, opt),
   // the board's tablet / phone layout follows its own breakpoint (a portrait tablet is under 900 px wide)
   rerender: () => { if (state.view === 'board' || state.view === 'table') render(); },
   // one army's list (for "use my deployment against another opponent")

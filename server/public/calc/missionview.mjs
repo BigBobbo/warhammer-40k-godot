@@ -8,7 +8,7 @@
 import { SECONDARIES, SECONDARY_BY_ID, FIXED_IDS, PRIMARIES, RULES, REAL_RATES, REAL_RATES_SOURCE, scoringBasis } from './missions-11e.mjs';
 import { armyProfile, cardDead, POSITION_CARDS, RATING, MODEL, planFates, branchMetrics } from './forecast.mjs';
 import { abilitiesOf, armyData, fmtDataDate, earlyArrival, armyIntel } from './adapter.mjs';
-import { boardContext, boardPlans, boardTrees, boardSetupInfo, boardTurnDone, boardNewGame, boardHasPlan, boardHasLive } from './boardview.mjs';
+import { boardContext, boardPlans, boardTrees, boardSetupInfo, boardTurnDone, boardNewGame, boardHasPlan, boardHasLive, boardReviewRefs } from './boardview.mjs';
 import { evaluate as evalTree } from './plantree.mjs';
 import { cardFace } from './cardface.mjs';
 import { primaryAwards, awardsNow, primaryCardHtml } from './primarycard.mjs';
@@ -491,31 +491,40 @@ export function forecastParams(over = {}) {
   const pa = profileOf('A'), pb = profileOf('B');
   if (!pa || !pb || !bc.layout) return null;
   const g = m.game;
-  const live = inProgress();
   const vi = over.boardPlan === undefined ? sourcePlan() : over.boardPlan;
+  // (the board plan: given - a move being weighed, a review's "As played" - or the path vi of the Board)
+  const bpl = over.boardSteps ?? (vi == null ? null : boardPlans()[vi] ?? null);
+  // a review's alternative (1.226.0, boardview reviewEntry): forecast from the moment it leaves the game as played -
+  // that game's first turn, score, units destroyed and cards scored - not from the game on the tracker
+  const rv = over.review ?? (bpl?.review && !bpl.review.root ? bpl.review : null);
+  const live = rv ? true : inProgress();
   // a board plan made for going first (or second) is forecast that way, until the first turn is known
-  const tag = vi == null ? null : boardPlans()[vi]?.when ?? null;
-  const first = m.first ?? (tag ? (tag === 'first' ? m.me : other(m.me)) : null) ?? (live ? 'A' : null);
+  // (the tag of the plan vi, also when given steps are forecast in its place, as before 1.226.0)
+  const tag = vi == null ? null : ((bpl && !over.boardSteps ? bpl : boardPlans()[vi])?.when ?? null);
+  const first = rv ? rv.first : m.first ?? (tag ? (tag === 'first' ? m.me : other(m.me)) : null) ?? (live ? 'A' : null);
   const fracs = killFracs();
+  const startOf = (X) => (rv ? { ...rv.start[X], hand: [...(rv.start[X].hand ?? [])], used: [...(rv.start[X].used ?? [])] }
+    : live ? { hand: g[X].hand, used: g[X].used, primary: g[X].primary, secondary: g[X].secondary, destroyed: g[X].destroyed, fixedVp: g[X].fixedVp ?? {} } : null);
   const player = (X) => ({
     mission: bc.missions[X], mode: over.mode?.[X]?.mode ?? m.modes[X].mode, fixed: over.mode?.[X]?.fixed ?? m.modes[X].fixed,
     // units destroyed: the player's own rate, else from the calculator (null = use fracs below)
     army: (X === 'A' ? pa : pb).profile, killRate: m.killAuto?.[X] === false ? m.killRate[X] : (fracs ? null : 1.3), killMul: over.killMul?.[X] ?? 1, actionP: m.actionP[X],
     rate: m.rate[X], vpEst: m.est?.[X] ?? {}, battleReady: m.battleReady[X],
     // (destroyed: this player's OWN units that are gone, by name — the forecast removes them from this army)
-    start: live ? { hand: g[X].hand, used: g[X].used, primary: g[X].primary, secondary: g[X].secondary, destroyed: g[X].destroyed, fixedVp: g[X].fixedVp ?? {} } : null,
+    start: startOf(X),
   });
   const next = g.next ?? first ?? 'A';
+  const me = rv?.me ?? m.me;
   return {
     players: { A: player('A'), B: player('B') },
     objectives: objectives().map(({ id, cls, side }) => ({ id, cls, side })),
     plan: over.plan ?? plan(), first,
-    boardPlan: over.boardSteps ? boardModel(null, over.boardSteps, over.boardUntil ?? Infinity) : vi == null ? null : boardModel(vi), fracs,
-    startRound: g.over ? RULES.rounds + 1 : live ? g.round : 1, startTurn: live && first && !g.over ? (next === first ? 0 : 1) : 0,
-    // cards the player whose turn it is has already drawn this turn (the forecast draws the rest)
-    startDrawn: live ? Math.min(RULES.drawPerTurn, g.drawn ?? 0) : 0,
+    boardPlan: bpl ? boardModel(null, bpl, over.boardSteps ? over.boardUntil ?? Infinity : Infinity) : null, fracs,
+    startRound: rv ? rv.startRound : g.over ? RULES.rounds + 1 : live ? g.round : 1, startTurn: rv ? rv.startTurn : live && first && !g.over ? (next === first ? 0 : 1) : 0,
+    // cards the player whose turn it is has already drawn this turn (the forecast draws the rest; a review: not recorded)
+    startDrawn: rv ? 0 : live ? Math.min(RULES.drawPerTurn, g.drawn ?? 0) : 0,
     // who is the stronger player (0 = even): the forecast's edge is A's
-    edge: (m.me === 'A' ? 1 : -1) * (m.edge ?? 0),
+    edge: (me === 'A' ? 1 : -1) * (m.edge ?? 0),
     trials: over.trials ?? 4000, seed: over.seed ?? 20261116,
   };
 }
@@ -591,6 +600,7 @@ let lastSig = '';         // the inputs of the last run asked for
 let lastFull = '';        // the inputs of the last full run (what-ifs and plan comparison included)
 let worker = null, reqId = 0, timer = null;
 let planNotes = {};   // plan key -> "3 of 8 units placed" for board plans that miss part of my army
+let reviewKeys = new Set();   // the compare rows of a game under review (shown on the Board's review card, not with the plans)
 let runModes = null;  // the inputs of the Fixed / Tactical table the run in progress works out (null: it has none)
 export function scheduleForecast(sig = null) {
   clearTimeout(timer);
@@ -619,14 +629,24 @@ export function forecastBranches() {
  * busy: a run is going on. (1.225.0)
  */
 export function branchStats() {
-  const m = ms(), stats = {};
+  const m = ms(), stats = {}, refs = {};
+  const plans = boardPlans();
   for (const c of m.compare ?? []) {
     if (!c.result || !String(c.key).startsWith('plan')) continue;
     const vi = Number(c.key.slice(4));
     const P = forecastParams({ boardPlan: vi, trials: COMPARE_TRIALS });
-    if (P && compareSigs[c.key] === JSON.stringify(P)) stats[vi] = branchMetrics(c.result, m.me);
+    // (a review's path: from the side of the player of that game)
+    if (P && compareSigs[c.key] === JSON.stringify(P)) stats[vi] = branchMetrics(c.result, plans[vi]?.review?.me ?? m.me);
   }
-  return { stats, busy: !!m.busy, table: !!m.table, trials: COMPARE_TRIALS };
+  // a review (1.226.0): the forecasts of "As played" its alternatives are compared with, by refKey
+  const rr = (m.compare ?? []).some(c => String(c.key).startsWith('ref:')) ? boardReviewRefs() : [];
+  for (const r of rr) {
+    const c = (m.compare ?? []).find(x => x.key === `ref:${r.key}`);
+    if (!c?.result) continue;
+    const P = forecastParams({ boardPlan: null, boardSteps: r.plan, trials: COMPARE_TRIALS });
+    if (P && compareSigs[c.key] === JSON.stringify(P)) refs[r.key] = branchMetrics(c.result, r.review.me ?? m.me);
+  }
+  return { stats, refs, busy: !!m.busy, table: !!m.table, trials: COMPARE_TRIALS };
 }
 /** My win chance on each board path (branchStats: the win chance alone), by variant index. */
 export function branchWins() {
@@ -670,14 +690,19 @@ function runForecast() {
   const nMine = ctx.state.armies[m.me]?.units.length ?? 0;
   // a unit inside a transport counts as placed (it is on the battlefield, embarked)
   const placed = (p) => new Set(p.steps.flatMap(st => [...st[m.me].map(u => u.name), ...(st.embarked?.[m.me] ?? []).map(e => e.name)])).size;
+  const plans = boardPlans();
   const compare = [{ key: 'grid', label: 'Objective grid', P: forecastParams({ boardPlan: null, trials: COMPARE_TRIALS }) },
-    // (the live table is Play's - the game as it stands, not a plan to compare)
-    ...boardPlans().filter(p => !p.live).map(p => ({ key: `plan${p.index}`, label: `Board: ${p.name}`, note: placed(p) < nMine ? `${placed(p)} of ${nMine} units placed` : '', P: forecastParams({ boardPlan: p.index, trials: COMPARE_TRIALS }) }))];
+    // (the live table is Play's - the game as it stands, not a plan to compare; a review's "As played" is what happened)
+    ...plans.filter(p => !p.live && !p.review?.root).map(p => ({ key: `plan${p.index}`, label: `Board: ${p.name}`, review: !!p.review, note: placed(p) < nMine ? `${placed(p)} of ${nMine} units placed` : '', P: forecastParams({ boardPlan: p.index, trials: COMPARE_TRIALS }) })),
+    // a review's alternatives are compared with "As played" forecast from the same moment (1.226.0)
+    ...boardReviewRefs().map(r => ({ key: `ref:${r.key}`, label: r.label, review: true, P: forecastParams({ boardPlan: null, boardSteps: r.plan, trials: COMPARE_TRIALS }) }))];
+  reviewKeys = new Set(compare.filter(c => c.review).map(c => c.key));
+  if (reviewKeys.size) console.log(`[calc] review: ${[...reviewKeys].length} forecast(s) of a game under review (${[...reviewKeys].join(', ')})`);
   planNotes = Object.fromEntries(compare.map(c => [c.key, c.note ?? '']));
   compareSigs = Object.fromEntries(compare.map(c => [c.key, JSON.stringify(c.P)]));
   const modes = modeParams();
   runModes = modes.length ? modeSig() : null;
-  worker.postMessage({ id: reqId, forecast: { base: P, variants: [...leverParams(), ...modes, ...compare.map(({ note, ...c }) => ({ ...c, compare: true }))] } });
+  worker.postMessage({ id: reqId, forecast: { base: P, variants: [...leverParams(), ...modes, ...compare.map(({ note, review, ...c }) => ({ ...c, compare: true }))] } });
 }
 
 // the parts of the page that follow the forecast: re-drawn in place when a run finishes
@@ -1483,7 +1508,7 @@ function basisHtml() {
 
 function compareHtml(me, opp) {
   const m = ms(), esc = ctx.esc;
-  const rows = (m.compare ?? []).filter(c => c.result);
+  const rows = (m.compare ?? []).filter(c => c.result && !reviewKeys.has(c.key));
   if (rows.length < 2) return '';
   const win = (c) => (me === 'A' ? c.result.pWinA : c.result.pWinB);
   // the best complete plan gets the star: a plan with units missing is not comparable
@@ -2092,5 +2117,7 @@ export function missionAfterRender() {
 // for tests
 export function _missionDebug() {
   const m = ms();
-  return { me: m.me, first: m.first, table: !!m.table, clock: m.clock, undo: m.undo.length, wake: !!wake, result: m.result, levers: m.levers, compare: m.compare, busy: !!m.busy, objectives: objectives(), plan: plan(), game: m.game, source: m.source, pairsMore: !!m.pairs?.more, pairs: m.pairs?.table ?? null, pairsReady: !!m.pairs?.table && m.pairs.sig === pairSig(), kill: autoKill(), killRate: { A: killRateOf('A'), B: killRateOf('B') }, board: sourcePlan() != null ? boardModel(sourcePlan()) : null, params: forecastParams({ trials: 10 }) };
+  // (1.226.0) where the forecast of a board path, or of a review's "As played" from an alternative's start, begins
+  const startOf = (P) => (P ? { startRound: P.startRound, startTurn: P.startTurn, first: P.first, startDrawn: P.startDrawn, edge: P.edge, start: { A: P.players.A.start, B: P.players.B.start }, stepsPlanned: P.boardPlan?.stepsPlanned ?? null, fates: P.boardPlan?.fates ?? null } : null);
+  return { paramsOf: (vi) => startOf(forecastParams({ boardPlan: vi, trials: 10 })), refParams: () => boardReviewRefs().map(r => ({ key: r.key, P: startOf(forecastParams({ boardPlan: null, boardSteps: r.plan, trials: 10 })) })), me: m.me, first: m.first, table: !!m.table, clock: m.clock, undo: m.undo.length, wake: !!wake, result: m.result, levers: m.levers, compare: m.compare, busy: !!m.busy, objectives: objectives(), plan: plan(), game: m.game, source: m.source, pairsMore: !!m.pairs?.more, pairs: m.pairs?.table ?? null, pairsReady: !!m.pairs?.table && m.pairs.sig === pairSig(), kill: autoKill(), killRate: { A: killRateOf('A'), B: killRateOf('B') }, board: sourcePlan() != null ? boardModel(sourcePlan()) : null, params: forecastParams({ trials: 10 }) };
 }
