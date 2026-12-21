@@ -482,3 +482,85 @@ test('branchMetrics: one result from either side', () => {
   assert.equal(a.unitsMe.a1, r.A.lost.byUnit.a1.p);
   assert.equal(F.branchMetrics(null, 'A'), null);
 });
+
+// ---- 1.226.1: a fate with an attacker is a condition on that one attack, not on the whole turn
+// A (a1, a2) attacks B (b1, b2) from the board in round 1 (A goes first); B attacks nothing from the board
+function fateP({ aThreat, fates = null, start = null, trials = 3000 } = {}) {
+  const army = (names) => F.armyProfile(names.map(n => ({ name: n, models: 5, points: 100 })));
+  const rounds = {}, threats = {};
+  for (let r = 0; r <= 5; r++) {
+    rounds[r] = { A: ['a1', 'a2'].map(n => ({ name: n, f: F0 })), B: ['b1', 'b2'].map(n => ({ name: n, f: F0 })) };
+    if (r >= 1) threats[r] = { A: { cur: aThreat, prev: aThreat }, B: { cur: [], prev: [] } };
+  }
+  return { players: { A: { mission: 'Meatgrinder', army: army(['a1', 'a2']), mode: 'fixed', fixed: [], killRate: 0, ...(start ? { start } : {}) }, B: { mission: 'Meatgrinder', army: army(['b1', 'b2']), mode: 'fixed', fixed: [], killRate: 0 } },
+    objectives: [{ id: 'o1', cls: 'central', side: null }], plan: {}, trials, seed: 20261221, first: 'A', model: { swingSd: 0 },
+    boardPlan: { rounds, threats, ...(fates ? { fates } : {}) } };
+}
+const b1Fate = (dies, atk = 'a1', round = 1) => [{ side: 'B', name: 'b1', round, by: 'A', atk, dies }];
+const T = (t, w, mu = 6) => ({ t, mu, v: 4, w, W: 10 });
+
+test('"survives" (1.226.1): only the named attack failed - the attacker\'s other units can still destroy the unit', () => {
+  const two = [{ a: 'a1', opts: [T('b1', 0.4)] }, { a: 'a2', opts: [T('b1', 0.5, 5)] }];
+  const base = F.forecast(fateP({ aThreat: two })).B.lost.byUnit.b1.byRound[0];
+  const lives = F.forecast(fateP({ aThreat: two, fates: b1Fate(false) }));
+  const pLives = lives.B.lost.byUnit.b1.byRound[0];
+  assert.ok(pLives > 0.4 && pLives < base, `a2 can still destroy b1: ${pLives} (base ${base})`);
+  assert.equal(lives.fates[0].applied, 1);
+  // before 1.226.1 (a fate without its attacker): nothing destroys it in that turn - kept for a unit taken off the board
+  assert.equal(F.forecast(fateP({ aThreat: two, fates: b1Fate(false, null) })).B.lost.byUnit.b1.byRound[0], 0);
+  // only the attacker on it: survives that turn
+  assert.equal(F.forecast(fateP({ aThreat: [{ a: 'a1', opts: [T('b1', 0.4)] }], fates: b1Fate(false) })).B.lost.byUnit.b1.byRound[0], 0);
+});
+
+test('the branches of a split, weighted by its chance, add up to the turn without the split', () => {
+  const two = [{ a: 'a1', opts: [T('b1', 0.4)] }, { a: 'a2', opts: [T('b1', 0.5, 5)] }];
+  const p = 0.4; // a1's own chance to destroy b1 (no swing: swingSd 0)
+  const at = (fates) => F.forecast(fateP({ aThreat: two, fates }));
+  const base = at(null), dies = at(b1Fate(true)), lives = at(b1Fate(false));
+  const b1 = (r) => r.B.lost.byUnit.b1.byRound[0];
+  const mix = p * b1(dies) + (1 - p) * b1(lives);
+  assert.equal(b1(dies), 1);
+  assert.ok(Math.abs(mix - b1(base)) < 0.06, `mix ${mix.toFixed(3)} vs base ${b1(base).toFixed(3)}`);
+  const pts = p * dies.B.lost.points.mean + (1 - p) * lives.B.lost.points.mean;
+  assert.ok(Math.abs(pts - base.B.lost.points.mean) < 12, `points ${pts.toFixed(1)} vs ${base.B.lost.points.mean.toFixed(1)}`);
+});
+
+test('"destroyed" (1.226.1): the attacker spends its attacks on the unit - it does not also attack another', () => {
+  const one = [{ a: 'a1', opts: [T('b1', 0.4), T('b2', 0.9, 12)] }];
+  const r = F.forecast(fateP({ aThreat: one, fates: b1Fate(true) }));
+  assert.equal(r.B.lost.byUnit.b1.byRound[0], 1);
+  assert.equal(r.B.lost.byUnit.b2.byRound[0], 0, 'b2 is not attacked by a1 in that turn');
+  assert.ok(r.B.lost.byUnit.b2.byRound[1] > 0.5, 'a1 goes for b2 the round after');
+});
+
+test('a fate whose attacker is gone does not apply: the game is the same as without it', () => {
+  const two = [{ a: 'a1', opts: [T('b1', 0.4)] }, { a: 'a2', opts: [T('b1', 0.5, 5)] }];
+  const start = { hand: [], used: [], primary: 0, secondary: 0, destroyed: ['a1'] };
+  const none = F.forecast(fateP({ aThreat: two, start }));
+  for (const dies of [true, false]) {
+    const r = F.forecast(fateP({ aThreat: two, start, fates: b1Fate(dies) }));
+    assert.equal(r.fates[0].applied, 0);
+    assert.deepEqual(r.B.lost, none.B.lost, `dies: ${dies}`);
+    assert.equal(r.pWinA, none.pWinA);
+  }
+});
+
+test('each simulated game has its own dice: two branches play the same game up to the split', () => {
+  const two = [{ a: 'a1', opts: [T('b1', 0.4)] }, { a: 'a2', opts: [T('b2', 0.3, 4)] }];
+  const P = (dies) => ({ ...fateP({ aThreat: two, fates: b1Fate(dies, 'a1', 3), trials: 1500 }), players: { ...fateP({ aThreat: two }).players, B: { ...fateP({ aThreat: two }).players.B, killRate: 1.3 } } });
+  const d = F.forecast(P(true)), l = F.forecast(P(false));
+  // A's turn of round 3 is player turn 4 (A goes first): turns 0-3 are the same games, dice for dice
+  assert.deepEqual(d.turns.slice(0, 4), l.turns.slice(0, 4));
+  assert.notDeepEqual(d.turns[4], l.turns[4]);
+  assert.ok(d.fates[0].applied > 0.1 && d.fates[0].applied < 1 && d.fates[0].applied === l.fates[0].applied, `${d.fates[0].applied} ${l.fates[0].applied}`);
+});
+
+test('afterMiss: the damage of an attack that did not destroy the unit', () => {
+  const low = F.afterMiss(5, 4, 10), high = F.afterMiss(15, 4, 10);
+  assert.ok(low.m > 4.5 && low.m < 5, JSON.stringify(low));
+  assert.ok(high.m >= 8 && high.m <= 9 && high.v >= 0, JSON.stringify(high));
+  assert.deepEqual(F.afterMiss(0, 1, 10), { m: 0, v: 0 });
+  // cut where the normal destroys it as often as the dice do: w = 0.4 with mu 6, sd 2 -> the lower 60%, mean ~4.7
+  const cut = F.afterMiss(6, 4, 10, 0.4);
+  assert.ok(cut.m > 4.5 && cut.m < 4.9 && cut.v > 1.5 && cut.v < 1.9, JSON.stringify(cut));
+});

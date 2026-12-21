@@ -6924,10 +6924,13 @@ async function shareImage() {
 export function boardPlans() {
   const root = planRoot();
   if (!root) return [];
-  // (fates: the "a unit is destroyed" chance splits on the way to this path - the unit is destroyed in the battle round
-  //  after the split in the "destroyed" branch, and not destroyed in that turn in the other one: forecast.mjs BP.fates)
+  // (fates: the "a unit is destroyed" chance splits on the way to this path, forecast.mjs BP.fates. 1.226.1: the attack
+  //  is in the attacker's turn of the battle round of the split's step - the positions its chance is measured from (a
+  //  split after Deploy: round 1) - and the fate names the attacker: in the "destroyed" branch it spends its attacks on
+  //  the unit; in the other, its attack did not destroy it, and the attacker's other units may still do so. Before
+  //  1.226.1: the round after, and "not destroyed in that turn by anything".)
   const nameOf = (tk) => { const [s, k] = String(tk).split(':'); return ctx.state.armies[s]?.units.find(u => u.key === k)?.name ?? null; };
-  const fatesOf = (vi) => chanceFates(root.variants, vi).map(f => ({ side: f.def.split(':')[0], name: nameOf(f.def), round: f.at + 1, by: f.atk ? f.atk.split(':')[0] : otherSide(f.def.split(':')[0]), dies: f.dies, how: f.how }))
+  const fatesOf = (vi) => chanceFates(root.variants, vi).map(f => ({ side: f.def.split(':')[0], name: nameOf(f.def), round: Math.max(1, f.at), by: f.atk ? f.atk.split(':')[0] : otherSide(f.def.split(':')[0]), atk: f.atk ? nameOf(f.atk) : null, dies: f.dies, how: f.how }))
     .filter(f => f.name);
   return root.variants.map((vv, vi) => ({
     index: vi, name: choiceLabel(root.variants, vi), when: vv.when ?? null, id: vv.id, parent: vv.parent ?? null, live: !!vv.live, fates: fatesOf(vi),

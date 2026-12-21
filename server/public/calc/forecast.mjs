@@ -625,7 +625,7 @@ function simulateGame(P, rnd) {
   // cannot take more than all of its wounds, and `scale` of that damage is delivered.
   // So tough units last, a shrinking army destroys less, and nothing dies to no one.
   const FR = P.fracs ?? null;
-  function pairKills(X, list, scale) {
+  function pairKills(X, list, scale, busy = null) {
     const fr = FR?.[X];
     if (!fr) return null;
     const want = wanted(S[X]);
@@ -644,7 +644,7 @@ function simulateGame(P, rnd) {
       return top;
     };
     // the hardest hitters choose first
-    const order = mine(X).map(a => ({ a, f: Math.max(0, ...list.map(d => fr[a.name]?.[d.name] ?? 0)) })).filter(x => x.f > 0).sort((x, y) => y.f - x.f);
+    const order = mine(X).filter(a => !busy?.has(a.name)).map(a => ({ a, f: Math.max(0, ...list.map(d => fr[a.name]?.[d.name] ?? 0)) })).filter(x => x.f > 0).sort((x, y) => y.f - x.f);
     for (const { a } of order) { const top = best(a); if (top) taken.set(top.d.name, (taken.get(top.d.name) ?? 0) + top.gain); }
     const out = [];
     for (let i = list.length - 1; i >= 0; i--) {
@@ -658,7 +658,9 @@ function simulateGame(P, rnd) {
   // best target it reaches that is still alive; a target dies when the combined
   // damage is enough. Old form (BP.pDie): a fixed chance per target.
   const variantFor = (Y) => (Y === first ? 'cur' : 'prev'); // has the target army already moved this round?
-  function boardKills(r, X, Y, list) {
+  // force (1.226.1, fates): { busy: attackers held to a fate's unit (they attack nothing else), spare: Map(unit -> its
+  // attacker) the units a held attacker attacked without destroying them (still there for X's other units) }
+  function boardKills(r, X, Y, list, force = null) {
     const km = kmul[X] * (S[X].pl.killMul ?? 1);
     const th = BP?.threats?.[r]?.[X]?.[variantFor(Y)];
     const facts = new Map((stepUnits(Y, Y === first ? r : r - 1) ?? stepUnits(Y, r) ?? []).map(u => [u.name, u.f]));
@@ -667,12 +669,22 @@ function simulateGame(P, rnd) {
       const liveTgt = new Map(list.map(u => [u.name, u]));
       const acc = new Map(); // target -> { mu, v, solo, n }
       for (const a of th) {
-        if (!liveAtk.has(a.a)) continue;
+        if (!liveAtk.has(a.a) || force?.busy.has(a.a)) continue;
         const o = a.opts.find(x => liveTgt.has(x.t));
         if (!o) continue;
         const s = acc.get(o.t) ?? { mu: 0, v: 0, solo: 1, n: 0, W: o.W };
         s.mu += o.mu * km; s.v += o.v * km * km; s.solo *= 1 - o.w; s.n++;
         acc.set(o.t, s);
+      }
+      // a unit its fate's attacker attacked without destroying it: only X's other units can still destroy it, with the
+      // damage that attack did do (afterMiss) added to theirs; nobody else on it: it is not destroyed this turn
+      for (const [def, atk] of force?.spare ?? []) {
+        const s = acc.get(def);
+        if (!s) continue;
+        const oa = th.find(x => x.a === atk)?.opts.find(o => o.t === def);
+        if (!oa) continue;
+        const left = afterMiss(oa.mu * km, oa.v * km * km, oa.W, 1 - Math.pow(1 - oa.w, km));
+        s.mu += left.m; s.v += left.v; s.n++;
       }
       const out = [];
       for (const [name, s] of acc) {
@@ -708,13 +720,17 @@ function simulateGame(P, rnd) {
   // branch has destroyed by `by` in its turn of battle round `round` (dies: it is destroyed then, and counts as a unit
   // that player destroyed in that turn), or that the branch has survive that turn (dies: false: nothing destroys it in
   // that turn). A fate whose turn is over before the forecast starts: the unit is gone from the start.
-  const FATES = (BP?.fates ?? []).filter(f => f?.name && (f.side === 'A' || f.side === 'B') && Number.isFinite(f.round))
-    .map(f => ({ ...f, by: f.by === 'A' || f.by === 'B' ? f.by : other(f.side) })).filter(f => f.by !== f.side);
-  for (const f of FATES) {
-    if (!f.dies || !(f.round < startRound || (f.round === startRound && order.indexOf(f.by) < startTurn))) continue;
+  // (1.226.1: a fate with an attacker - `atk`, the name of the unit of `by` that attacks it - is a condition on that one
+  // attack, not on the whole turn: see the kills below)
+  const FATES = normFates(BP);
+  const fateOn = FATES.map(() => false); // the fates that applied in this game (their attacker and unit both still there)
+  FATES.forEach((f, k) => {
+    if (!(f.round < startRound || (f.round === startRound && order.indexOf(f.by) < startTurn))) return;
+    fateOn[k] = true;
+    if (!f.dies) return;
     const list = S[f.by].enemyAlive, i = list.findIndex(u => u.name === f.name);
     if (i >= 0) { list.splice(i, 1); S[f.side].diedAt[f.name] = f.round; }
-  }
+  });
   // was a fated unit standing on an objective (its last planned position by this battle round)?
   const onObjAt = (Y, name, r) => {
     for (let k = Math.min(r, RULES.rounds); k >= 0; k--) { const u = stepUnits(Y, k)?.find(x => x.name === name); if (u) return (u.f?.objs?.length ?? 0) > 0; }
@@ -737,22 +753,44 @@ function simulateGame(P, rnd) {
       // --- kills this turn (by the active player; some fight-back by the other):
       // fewer as the army shrinks, more for the side that is on top this game
       // (killMul: a what-if, e.g. "trade harder"; a player's own killRate replaces the calculator's)
-      // (fates of this turn: a unit the branch has destroyed here is taken out now and counted with X's kills below;
-      // a unit the branch has survive this turn is out of reach of X's attacks until the kills are worked out)
-      const doom = [], shield = [];
-      for (const f of FATES) {
-        if (f.round !== r || f.by !== X || f.side !== Y) continue;
+      // (fates of this turn, 1.226.1 - a branch is a condition on what happened, so that the branches of a split,
+      // weighted by their chances, add up to the turn as the forecast plays it without the split:
+      //  - with an attacker (a chance split "their <atk> destroys my <def>"): only when both are still in the game -
+      //    else that attack cannot happen, and nothing changes (the same in both branches). The attacker spends its
+      //    attacks on the unit in both branches. "Destroyed": the unit is destroyed, counted with X's kills, and the
+      //    attacker attacks nothing else this turn. "Survives": that attack did not destroy it - what it did is left
+      //    as damage (afterMiss) - and X's other units attack as usual: the unit CAN still be destroyed by them.
+      //    (Before 1.226.1 "survives" meant nothing at all could destroy it this turn - too kind - and in "destroyed"
+      //    the attacker also went on to attack another unit - too harsh.)
+      //  - without an attacker (a unit taken off the board): destroyed, as one of X's kills; "survives": nothing
+      //    destroys it this turn.)
+      const doom = [], shield = [], busy = new Set(), spare = new Map();
+      let freeDoom = 0;
+      const liveX = new Set(mine(X).map(u => u.name));
+      FATES.forEach((f, k) => {
+        if (f.round !== r || f.by !== X || f.side !== Y) return;
         const i = sx.enemyAlive.findIndex(u => u.name === f.name);
-        if (i < 0) continue;
-        if (f.dies) doom.push(sx.enemyAlive.splice(i, 1)[0]); else shield.push({ i, u: sx.enemyAlive.splice(i, 1)[0] });
-      }
+        if (i < 0) return;
+        if (f.atk) {
+          if (!liveX.has(f.atk) || busy.has(f.atk)) return;
+          busy.add(f.atk); fateOn[k] = true;
+          if (f.dies) doom.push(sx.enemyAlive.splice(i, 1)[0]); else spare.set(f.name, f.atk);
+          return;
+        }
+        fateOn[k] = true;
+        if (f.dies) { doom.push(sx.enemyAlive.splice(i, 1)[0]); freeDoom++; } else shield.push({ i, u: sx.enemyAlive.splice(i, 1)[0] });
+      });
       const mulX = kmul[X] * (sx.pl.killMul ?? 1), mulY = kmul[Y] * (sy.pl.killMul ?? 1);
       const rk = roundKill(M, t === 1, r);
-      const lamX = (sx.pl.killRate ?? 1.3) * mulX * rk * Math.pow(left(X), M.killGamma);
+      // (an attacker held to a fate's unit is not in X's kill rate this turn: its share of X's units)
+      const freeShare = busy.size ? Math.max(0, 1 - busy.size / Math.max(1, liveX.size)) : 1;
+      const lamX = (sx.pl.killRate ?? 1.3) * mulX * rk * Math.pow(left(X), M.killGamma) * freeShare;
       const lamY = M.fightBack * (sy.pl.killRate ?? 1.3) * mulY * Math.pow(left(Y), M.killGamma);
-      const fromBoard = boardKills(r, X, Y, sx.enemyAlive);
-      const killsX = fromBoard ?? (sx.pl.killRate == null ? pairKills(X, sx.enemyAlive, M.engage * mulX * rk) : null)
-        ?? pickVictims(sx.enemyAlive, poisson(lamX, rnd), rnd, wanted(sx), M.targetBias);
+      const force = busy.size || spare.size ? { busy, spare } : null;
+      const fromBoard = boardKills(r, X, Y, sx.enemyAlive, force);
+      const killsX = fromBoard ?? (sx.pl.killRate == null ? pairKills(X, sx.enemyAlive, M.engage * mulX * rk, busy) : null)
+        // (count model: a unit a fate destroys without an attacker is one of this turn's kills, not one more)
+        ?? pickVictims(sx.enemyAlive, Math.max(0, poisson(lamX, rnd) - freeDoom), rnd, wanted(sx), M.targetBias);
       const killsY = (sy.pl.killRate == null ? pairKills(Y, sy.enemyAlive, M.engage * M.fightBack * mulY) : null)
         ?? pickVictims(sy.enemyAlive, poisson(lamY, rnd), rnd, wanted(sy), M.targetBias);
       if (!fromBoard) for (const v of killsX) v.onObj = rnd() < (P.fObj ?? 0.45);
@@ -815,7 +853,39 @@ function simulateGame(P, rnd) {
     res[X] = { prim: s.prim, sec: s.sec, primEnd: s.primEnd, primTotal: s.primTotal, secTotal: s.secTotal, total: s.primTotal + s.secTotal + (s.pl.battleReady === false ? 0 : RULES.battleReady), stats: s.stats, turnVp: s.turnVp ?? [], turnUnits: s.turnUnits ?? [], first: first === X, unitsLeft: s.unitsLeft, tabled: ground(X) === 0,
       diedAt: s.diedAt, lostUnits: Object.keys(s.diedAt).length, lostPts: s.startUnits.reduce((a, u) => a + (u.name in s.diedAt ? lostWorth(u) : 0), 0) };
   }
+  res.fateOn = fateOn;
   return res;
+}
+
+/**
+ * The fates of a board plan as the forecast plays them (BP.fates, 1.225.0; atk 1.226.1): [{ side, name, round, by, dies,
+ * atk }] - `by` the player who destroys it (the attacker's side, else the other player), `atk` the name of its attacking
+ * unit or null.
+ */
+export function normFates(BP) {
+  return (BP?.fates ?? []).filter(f => f?.name && (f.side === 'A' || f.side === 'B') && Number.isFinite(f.round))
+    .map(f => ({ ...f, by: f.by === 'A' || f.by === 'B' ? f.by : other(f.side), atk: f.atk || null })).filter(f => f.by !== f.side);
+}
+
+/**
+ * What an attack that did NOT destroy a unit still did to it (1.226.1): the attack's damage as N(mu, v), given that it
+ * did not destroy the unit. The cut is where that normal destroys it as often as the attack's own simulated chance `w`
+ * does (else at the unit's W wounds, less a half): damage is lumpy, and the normal alone often disagrees with the dice.
+ * -> { m: the mean of what is left on it (0 .. W - 1), v: its variance }.
+ */
+export function afterMiss(mu, v, W, w = null) {
+  if (!(W > 1) || !(mu > 0)) return { m: 0, v: 0 };
+  const sd = Math.sqrt(Math.max(v, 1e-6));
+  const a = w > 0 && w < 1 ? probit(1 - w) : (W - 0.5 - mu) / sd, Fa = phi(a);
+  if (Fa < 1e-9) return { m: W - 1, v: 0 };
+  const lam = Math.exp(-a * a / 2) / Math.sqrt(2 * Math.PI) / Fa;
+  return { m: Math.max(0, Math.min(W - 1, mu - sd * lam)), v: Math.max(0, v * (1 - a * lam - lam * lam)) };
+}
+// the standard normal quantile (phi inverted by bisection: |error| < 1e-6)
+function probit(q) {
+  let lo = -8, hi = 8;
+  for (let k = 0; k < 50; k++) { const m = (lo + hi) / 2; if (phi(m) < q) lo = m; else hi = m; }
+  return (lo + hi) / 2;
 }
 
 // points of a destroyed unit: its list points (an aircraft's too); 100 when the list has none (as `worth` above)
@@ -913,7 +983,13 @@ function scoreSecondaries(s, r, timing, env) {
  */
 export function forecast(P) {
   const trials = Math.max(1, P.trials ?? 4000);
-  const rnd = mulberry32(P.seed ?? 0xC0FFEE);
+  // each simulated game has its own random stream (1.226.1): game i of two forecasts that differ only from some turn on
+  // (two branches of a plan) rolls the same dice up to that turn - common random numbers - so the difference between
+  // the branches is the branch, not dice that happened to fall to other games (one stream for all the games drifted
+  // apart at the first difference, and two branches differed by ~1.5 win-% points of noise either way)
+  const seed0 = (P.seed ?? 0xC0FFEE) >>> 0;
+  const rngOf = (i) => mulberry32((seed0 + Math.imul(i + 1, 0x9E3779B1)) >>> 0);
+  const fateList = normFates(P.boardPlan), fateHits = fateList.map(() => 0);
   const maxVp = RULES.primaryCap + RULES.secondaryCap + RULES.battleReady;
   const hist = { A: new Array(maxVp + 1).fill(0), B: new Array(maxVp + 1).fill(0) };
   const mk = () => ({ prim: [0, 0, 0, 0, 0], sec: [0, 0, 0, 0, 0], primEnd: 0, total: 0, sq: 0, primTotal: 0, secTotal: 0, units: [0, 0, 0, 0, 0], tabled: 0, whenFirst: 0, nFirst: 0 });
@@ -929,7 +1005,8 @@ export function forecast(P) {
   // it is destroyed in by the end of each battle round
   const lostPts = { A: [], B: [] }, lostUnits = { A: [], B: [] }, unitDead = { A: {}, B: {} };
   for (let i = 0; i < trials; i++) {
-    const g = simulateGame(P, rnd);
+    const g = simulateGame(P, rngOf(i));
+    g.fateOn?.forEach((on, k) => { if (on) fateHits[k]++; });
     for (const X of ['A', 'B']) {
       lostPts[X].push(g[X].lostPts); lostUnits[X].push(g[X].lostUnits);
       for (const [name, r] of Object.entries(g[X].diedAt)) { const a = (unitDead[X][name] ??= [0, 0, 0, 0, 0]); for (let k = r - 1; k < 5; k++) a[k]++; }
@@ -1009,6 +1086,9 @@ export function forecast(P) {
   const meanAbs = diffs.reduce((a, d) => a + Math.abs(d), 0) / trials;
   return {
     trials, A, B,
+    // the board plan's fates (1.226.1), each with the share of the games it applied in (its attacker and unit both
+    // still there in its turn; a fate already over when the forecast starts counts as applied)
+    fates: fateList.map((f, k) => ({ side: f.side, name: f.name, round: f.round, by: f.by, atk: f.atk, dies: !!f.dies, applied: fateHits[k] / trials })),
     pWinA: winA / trials, pWinB: winB / trials, pDraw: draw / trials,
     // A's score less B's: percentiles, the average (mean) and the average size of the gap (meanAbs)
     margin: { p10: diffs[Math.floor(0.1 * trials)], p50: diffs[Math.floor(0.5 * trials)], p90: diffs[Math.floor(0.9 * trials)], meanAbs, mean: diffs.reduce((a, d) => a + d, 0) / trials },
