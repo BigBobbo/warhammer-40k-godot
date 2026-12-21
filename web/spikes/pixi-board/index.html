@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>Board renderer spike</title>
+  <meta name="claude:search" content="A test page comparing two ways to draw a tabletop wargame board in the browser: WebGL (PixiJS) and SVG. It shows a 60 by 44 inch board with 150 model bases, ruins and objectives; you drag models, pinch to zoom and read the frame rate in the corner." />
+  <style>body { font: 16px system-ui, sans-serif; max-width: 40em; margin: 2em auto; padding: 0 1em; background: #1d2126; color: #ddd; } a { color: #9cf; }</style>
+</head>
+<body>
+  <h1>Board renderer spike (Phase 0 a)</h1>
+  <p>Same 60" × 44" board, 150 models in 21 units, 12 ruins, 5 objectives. Drag a model (Shift-drag or long-press drags the whole unit), wheel or pinch to zoom, drag the empty board or use the middle button to pan.</p>
+  <ul>
+    <li><a href="./pixi.html">PixiJS (WebGL)</a></li>
+    <li><a href="./svg.html">SVG baseline</a> · <a href="./svg.html#cull">SVG with culling</a></li>
+  </ul>
+  <p><b>On a real tablet:</b> open each page, drag a model around for a few seconds, then pinch-zoom, and note the fps shown top left (50+ is the target). Also note the device and browser.</p>
+  <p>The fps counter is top left. Results from the automated benchmark are in <code>bench-results.md</code>.</p>
+</body>
+</html>

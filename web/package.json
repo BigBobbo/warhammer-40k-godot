@@ -1,0 +1,16 @@
+{
+  "name": "w40k-web",
+  "private": true,
+  "type": "module",
+  "description": "Web workspace for the Godot-to-web migration (see .llm/web-migration-plan.md). Phase 0: spikes.",
+  "workspaces": [
+    "packages/*",
+    "spikes/*"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "npm test --workspaces --if-present"
+  }
+}

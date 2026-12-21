@@ -1,0 +1,19 @@
+{
+  "name": "@w40k/spike-pixi-board",
+  "private": true,
+  "type": "module",
+  "description": "Phase 0 spike (a): PixiJS (WebGL) vs SVG game board, 150 models, drag + pinch-zoom, benchmarked with Playwright.",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "bench": "vite build && node bench/bench.mjs",
+    "screens": "vite build && node bench/screens.mjs"
+  },
+  "dependencies": {
+    "pixi.js": "^8.24.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.5"
+  }
+}

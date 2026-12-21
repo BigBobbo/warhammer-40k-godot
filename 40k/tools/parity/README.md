@@ -1,0 +1,152 @@
+# Parity tools (Godot side of the web-migration oracles)
+
+Tools that export Godot behaviour as fixtures the TypeScript engine in
+`web/packages/engine` is checked against (see `.llm/web-migration-plan.md` §3).
+Pure tooling: nothing here changes game behaviour.
+
+## `export_replay_bundle.gd`: replay bundles (spike c)
+
+Plays one seeded AI-vs-AI game headless and writes a `w40k-replay-bundle` JSON.
+The game is set up and driven by the existing `AIBenchmarkRunner` autoload
+(fixture load, seeding, both seats AI). This script only observes
+`PhaseManager.phase_action_taken` / `phase_changed` and writes the bundle.
+
+```bash
+export PATH="$HOME/bin:$PATH"   # godot shim (xvfb + gl_compatibility)
+cd 40k
+godot --headless --path . -s tools/parity/export_replay_bundle.gd -- \
+  --ai-benchmark --bench-fixture=asym_2000_predeploy --bench-seed=1001 \
+  --bench-11e --bench-time-scale=3 --bench-max-seconds=100000 \
+  --parity-out=/abs/path/bundle.json
+# optional: --parity-snapshot-every=25  --parity-stop-round=N (stop when round N+1 begins)
+#           --parity-max-actions=N  --parity-max-seconds=1200
+```
+
+All `--bench-*` flags are passed straight to `AIBenchmarkRunner` (same meaning
+as in `tests/run_ai_benchmark.sh`). Default output:
+`user://parity/replay_bundle_<fixture>_<seed>.json`.
+
+### Bundle format (version 1)
+
+| key | content |
+|---|---|
+| `format`, `version` | `"w40k-replay-bundle"`, `1` |
+| `status`, `note` | `completed` (game ended), `stopped` (stop round / max actions), `timeout` |
+| `godot_version`, `git_commit` | build that played the game (`-dirty` if `40k/` had local changes) |
+| `seed` | bench seed and RNG mode (see "RNG" below) |
+| `fixture`, `bench_args`, `armies`, `mission` | what was played |
+| `stats` | action count, per-type counts, snapshot indices, timings |
+| `hash_spec` | the exact canonical serialization and hash algorithm, in words |
+| `float_format_goldens` | `[lossless text, Godot JSON text]` for ~530 edge-case doubles (ties, powers of 10, float32 values) |
+| `state_type_report` | every non-plain-JSON value in the state and actions, by generalized path |
+| `initial_snapshot`, `initial_state_hash` | `GameState.create_snapshot(false)` when the first phase is entered, before any action |
+| `actions[]` | `{index, action, has_payload_rng_seed, battle_round, phase, active_player, rng_test_counter_before/after, state_hash_after}` |
+| `phase_events[]` | `{after_action_index, phase, battle_round, active_player, state_hash, rng_test_counter}` for every phase change |
+| `snapshots` | `{"<index>": full gameplay snapshot after that action}`: every 25th action and the last one |
+| `final_snapshot`, `final_state_hash` | state when the export stopped (after the end-of-game diffs) |
+
+- `action` is the dict the phase emitted with `action_taken`. The heavy keys
+  that ActionLogger also strips (`_replay_diffs`, `_ai_thinking_*`,
+  `_ai_decision_records`) are removed. Other `_ai_*` / `_log_text` metadata stays.
+- `state_hash_after` is **Godot's own `NetworkManager.compute_state_hash()`**, read
+  live right after the action's diffs are applied (before any phase transition
+  the action triggers). It covers `units`, `players`, `factions`, and `meta`
+  without `created_at`/`game_id`/`version`. It does not cover `board` or the
+  manager dumps (`mission_manager`, `stratagem_manager`, `secondary_missions`, ...).
+- Snapshots are `GameState.create_snapshot(false)`, which includes the manager
+  dumps, run through `NetworkManager._sanitize_for_json`. This is the form the
+  hash sees: Vector2 becomes `{x,y}` and PackedVector2Array becomes `[{x,y}]`.
+- **Lossless floats.** The file is not written with `JSON.stringify`. In Godot
+  4.4.1, `JSON::_stringify` passes `full_precision` only to a top-level float;
+  the recursive calls drop it, so nested doubles get 14–15 significant digits.
+  The exporter's own writer prints floats with 17 significant digits and always
+  includes a `.`, so int and float stay distinct in the text. Dictionary keys
+  are sorted as strings.
+
+### Hash algorithm (mirrored in `web/packages/engine/src/state/`)
+
+1. view = `{units, players, factions, meta − [created_at, game_id, version]}`
+2. `_sanitize_for_json` (Vector2/Vector3/Color/PackedVector2Array → dicts)
+3. `_canonicalize_numbers`: a finite, integral float with |v| < 2^53 becomes an int
+4. `JSON.stringify(view)` with the defaults: no whitespace; keys sorted by
+   `StringLikeVariantOrder` (strings by UTF-32 code point; int keys before
+   string keys); int → decimal; float → `"0.0"` if 0, otherwise
+   `String::num(v, max(1, 14 − floor(log10|v|)))`. That is C `printf("%.Nlf")`
+   (exact expansion, ties to even), then trailing zeros stripped down to one
+   digit after the point. Strings go through `json_escape`, which only escapes
+   `\\ \b \f \n \r \t \v \"`.
+5. `String.hash()`: djb2 over UTF-32 code points, uint32.
+
+### Measured (fixture `asym_2000_predeploy`, Custodes vs Orks, seed 1001, `--bench-11e`)
+
+- Full game, 5 battle rounds, deployment included: **876 actions**, 36 snapshots,
+  64 phase events. P1 (Custodes) 89 VP.
+- Bundle: **6.40 MB** raw, **622 KB** with `gzip -9`. Snapshots are 6.1 MB of
+  that (~170 KB each), the action stream is 0.49 MB.
+- Export time: **6 min 4 s** wall on 4 vCPU with nothing else running (game
+  345 s, scene setup ~15 s, write 3.7 s). Two exports running in parallel took 8 min each.
+- Action types (42): STAGE_MODEL_MOVE 268, SKIP_CHARGE 91, CONFIRM_UNIT_MOVE 87,
+  BEGIN_NORMAL_MOVE 74, REMAIN_STATIONARY 30, SHOOT 29, BEGIN_ADVANCE 27,
+  PILE_IN 25, DEPLOY_UNIT 22, DECLINE_END_TURN_REDEPLOY 17, ASSIGN_ATTACKS 14,
+  CONFIRM_AND_RESOLVE_ATTACKS 14, RESET_UNIT_MOVE 14, ROLL_DICE 14,
+  SELECT_FIGHTER 14, DECLINE_COMMAND_REROLL 13, CHARGE_ROLL 10, CONSOLIDATE 10,
+  DECLARE_CHARGE 10, END_SCORING 10, USE_COMMAND_REROLL 10, SKIP_UNIT 9,
+  APPLY_CHARGE_MOVE 7, COMPLETE_UNIT_CHARGE 7, END_FIGHT 6, PLACE_IN_RESERVES 6,
+  PLACE_REINFORCEMENT 6, PERFORM_SECONDARY_ACTION 5, END_CHARGE 4,
+  REPLACE_SECONDARY_MISSION 4, USE_COUNTER_OFFENSIVE 3, BATTLE_SHOCK_TEST 2,
+  DECLINE_EPIC_CHALLENGE 2, END_MOVEMENT 2, USE_RAPID_INGRESS 2, USE_STRATAGEM 2,
+  CALL_WAAAGH 1, CONFIRM_FIRST_TURN 1, DECLINE_ABILITY_REROLL 1,
+  ROLL_OFF_FIRST_TURN 1, USE_GRENADE_STRATAGEM 1, USE_UNLEASH_THE_LIONS 1.
+- **Determinism:** three exports of seed 1001 (two in parallel under load, one
+  alone) gave identical actions, per-action hashes, RNG counters and final
+  hash. A run at `--bench-time-scale=1` matched the time-scale-3 runs action
+  for action over its 369 actions (stopped after round 2). The only fields that
+  differ between runs are wall-clock timestamps outside the hashed view:
+  `action.timestamp` and `stratagem_manager.usage_history[].timestamp`.
+
+### RNG: payloads do NOT carry `rng_seed` in benchmark games
+
+`AIBenchmarkRunner` calls `RulesEngine.set_test_seed(seed)`. In that mode
+`RulesEngine.rng_for_action` takes the `test_mode_seed` path and never writes
+`payload.rng_seed`. Every `RNGService` (action or not) is seeded
+`hash([test_mode_seed, ++_test_seed_counter])` from one global counter. In the
+measured game, 0 of 876 actions carried `payload.rng_seed`. The counter
+reached 183: 114 actions consumed seeds, and 47 seeds were consumed during
+phase transitions (non-action `make_rng` sites). The bundle records
+`rng_test_counter_before/after` per action and the counter at each phase
+event, so a replayer can rebuild the seeds. A bench game without a test seed
+would record `payload.rng_seed`, but the ~85 `make_rng` call sites would then
+use `randomize()` and lose determinism.
+
+### The committed web fixture
+
+`web/packages/engine/test/fixtures/replay-bundle-asym-1001.json.gz` is the full
+bundle from the command above, untrimmed, compressed with `gzip -9 -n`
+(622 KB). `web/packages/engine/test/replay-bundle.test.ts` recomputes the
+hashes of the initial snapshot, all 36 sampled snapshots and the final
+snapshot. It also checks the float goldens. Run it with
+`cd web/packages/engine && npm test`.
+
+### Non-JSON values in the state (inputs for the engine state schema)
+
+- `Vector2`: `board.objectives[].position`, `board.terrain[]/terrain_features[].position|size`,
+  and in actions: `model_positions[]`, `movements.<model>`, `_ai_assignment.objective_pos`.
+- `PackedVector2Array`: `board.terrain[]/terrain_features[].polygon`.
+- **float32 precision**: every model position in every snapshot (6,970 values)
+  is exactly float32-representable. Positions pass through `Vector2` (`real_t`
+  = float), so a JS engine must `Math.fround` them wherever Godot stores via
+  Vector2, or the hashes drift.
+- **int vs float**: many stats are floats with integral values (`meta.stats.*`,
+  `meta.points`, `models[].wounds/current_wounds/base_mm/rotation`,
+  `players.*.cp/vp`, `factions.*.edition/points/schema`, ...). The hash
+  canonicalizes integral floats to ints, so this does not affect the hash. It
+  does matter for a schema and for any other hash that skips step 3, such as
+  `ActionLogger.replay_hash` and `state_hash`.
+- **int dictionary keys**: `mission_manager.vp_timeline` (outside the hashed
+  view). They print as strings in JSON, but Godot sorts int keys before string
+  keys numerically, so a view that included them would need the key types.
+- No `Color`, `NodePath`, `StringName` or `Vector2i` values showed up. The
+  type report walks the initial snapshot, the final snapshot and all actions,
+  not every intermediate snapshot.
+- Wall-clock values in state: `stratagem_manager.usage_history[].timestamp`, and
+  `action.timestamp` in actions.

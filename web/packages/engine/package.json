@@ -1,0 +1,13 @@
+{
+  "name": "@w40k/engine",
+  "private": true,
+  "type": "module",
+  "description": "Pure rules engine: state, actions, rules, RNG. No DOM, no timers.",
+  "exports": {
+    "./rng": "./src/rng/index.ts",
+    "./state": "./src/state/index.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\""
+  }
+}

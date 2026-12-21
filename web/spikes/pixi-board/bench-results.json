@@ -1,0 +1,1933 @@
+{
+  "meta": {
+    "date": "2026-12-21T20:30:04.624Z",
+    "cores": 4,
+    "webgl": {
+      "headless": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    "passRule": "medianFps >= 50 && p5Fps >= 50",
+    "browser": "Chromium 158.0.8127.88"
+  },
+  "runs": [
+    {
+      "gl": "headless",
+      "renderer": "pixi",
+      "profile": "desktop",
+      "throttle": 1,
+      "overall": {
+        "frames": 170,
+        "seconds": 11.7,
+        "medianFps": 11.3,
+        "p5Fps": 10,
+        "medianFrameMs": 83.3,
+        "p95FrameMs": 100.1,
+        "maxFrameMs": 166.6,
+        "longFrames": 124,
+        "maxZoom": 8,
+        "medianFlushMs": 1.1,
+        "p95FlushMs": 2.6
+      },
+      "segments": {
+        "drag": {
+          "frames": 56,
+          "seconds": 5.2,
+          "medianFps": 10.6,
+          "p5Fps": 9.4,
+          "medianFrameMs": 99.9,
+          "p95FrameMs": 100.1,
+          "maxFrameMs": 150,
+          "longFrames": 56,
+          "maxZoom": 1,
+          "medianFlushMs": 1.4,
+          "p95FlushMs": 6.5
+        },
+        "unitDrag": {
+          "frames": 37,
+          "seconds": 3.2,
+          "medianFps": 11.3,
+          "p5Fps": 10.9,
+          "medianFrameMs": 83.3,
+          "p95FrameMs": 100.1,
+          "maxFrameMs": 166.6,
+          "longFrames": 36,
+          "maxZoom": 1,
+          "medianFlushMs": 1.1,
+          "p95FlushMs": 1.4
+        },
+        "zoom": {
+          "frames": 77,
+          "seconds": 3.3,
+          "medianFps": 23.6,
+          "p5Fps": 18.2,
+          "medianFrameMs": 16.8,
+          "p95FrameMs": 83.3,
+          "maxFrameMs": 116.7,
+          "longFrames": 32,
+          "maxZoom": 8,
+          "medianFlushMs": 0.5,
+          "p95FlushMs": 0.8
+        }
+      },
+      "mainThreadBusyPct": 95.9,
+      "scriptPct": 2,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": true,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 1,
+        "viewport": [
+          1920,
+          1080
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi",
+      "profile": "desktop",
+      "throttle": 4,
+      "overall": {
+        "frames": 139,
+        "seconds": 12.1,
+        "medianFps": 8.8,
+        "p5Fps": 7.7,
+        "medianFrameMs": 100,
+        "p95FrameMs": 133.4,
+        "maxFrameMs": 200,
+        "longFrames": 104,
+        "maxZoom": 8,
+        "medianFlushMs": 5.5,
+        "p95FlushMs": 10.5
+      },
+      "segments": {
+        "drag": {
+          "frames": 47,
+          "seconds": 5.4,
+          "medianFps": 8.8,
+          "p5Fps": 7.7,
+          "medianFrameMs": 116.7,
+          "p95FrameMs": 133.4,
+          "maxFrameMs": 200,
+          "longFrames": 46,
+          "maxZoom": 1,
+          "medianFlushMs": 7.5,
+          "p95FlushMs": 12.7
+        },
+        "unitDrag": {
+          "frames": 28,
+          "seconds": 3.4,
+          "medianFps": 8.1,
+          "p5Fps": 7.7,
+          "medianFrameMs": 116.7,
+          "p95FrameMs": 149.9,
+          "maxFrameMs": 166.8,
+          "longFrames": 27,
+          "maxZoom": 1,
+          "medianFlushMs": 6,
+          "p95FlushMs": 8.3
+        },
+        "zoom": {
+          "frames": 64,
+          "seconds": 3.3,
+          "medianFps": 19.4,
+          "p5Fps": 17.4,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 100.1,
+          "maxFrameMs": 116.7,
+          "longFrames": 31,
+          "maxZoom": 8,
+          "medianFlushMs": 2.7,
+          "p95FlushMs": 4.2
+        }
+      },
+      "mainThreadBusyPct": 97.2,
+      "scriptPct": 6.7,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": true,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 1,
+        "viewport": [
+          1920,
+          1080
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi-noaa",
+      "profile": "desktop",
+      "throttle": 1,
+      "overall": {
+        "frames": 260,
+        "seconds": 11.5,
+        "medianFps": 18,
+        "p5Fps": 16,
+        "medianFrameMs": 50,
+        "p95FrameMs": 66.7,
+        "maxFrameMs": 99.9,
+        "longFrames": 77,
+        "maxZoom": 8,
+        "medianFlushMs": 1,
+        "p95FlushMs": 1.7
+      },
+      "segments": {
+        "drag": {
+          "frames": 89,
+          "seconds": 5.1,
+          "medianFps": 17.4,
+          "p5Fps": 16,
+          "medianFrameMs": 50.1,
+          "p95FrameMs": 66.7,
+          "maxFrameMs": 83.4,
+          "longFrames": 46,
+          "maxZoom": 1,
+          "medianFlushMs": 1.1,
+          "p95FlushMs": 2.1
+        },
+        "unitDrag": {
+          "frames": 56,
+          "seconds": 3.1,
+          "medianFps": 17.4,
+          "p5Fps": 17.4,
+          "medianFrameMs": 50,
+          "p95FrameMs": 66.7,
+          "maxFrameMs": 99.9,
+          "longFrames": 27,
+          "maxZoom": 1,
+          "medianFlushMs": 1,
+          "p95FlushMs": 1.2
+        },
+        "zoom": {
+          "frames": 115,
+          "seconds": 3.2,
+          "medianFps": 36.8,
+          "p5Fps": 28,
+          "medianFrameMs": 16.8,
+          "p95FrameMs": 50,
+          "maxFrameMs": 66.7,
+          "longFrames": 4,
+          "maxZoom": 8,
+          "medianFlushMs": 0.5,
+          "p95FlushMs": 0.7
+        }
+      },
+      "mainThreadBusyPct": 94.4,
+      "scriptPct": 2.3,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": false,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 1,
+        "viewport": [
+          1920,
+          1080
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi-noaa",
+      "profile": "desktop",
+      "throttle": 4,
+      "overall": {
+        "frames": 191,
+        "seconds": 11.8,
+        "medianFps": 12.4,
+        "p5Fps": 11.3,
+        "medianFrameMs": 66.7,
+        "p95FrameMs": 83.4,
+        "maxFrameMs": 166.6,
+        "longFrames": 133,
+        "maxZoom": 8,
+        "medianFlushMs": 4.6,
+        "p95FlushMs": 8.4
+      },
+      "segments": {
+        "drag": {
+          "frames": 63,
+          "seconds": 5.3,
+          "medianFps": 12,
+          "p5Fps": 9.7,
+          "medianFrameMs": 83.3,
+          "p95FrameMs": 100,
+          "maxFrameMs": 166.6,
+          "longFrames": 63,
+          "maxZoom": 1,
+          "medianFlushMs": 5.9,
+          "p95FlushMs": 9.8
+        },
+        "unitDrag": {
+          "frames": 42,
+          "seconds": 3.2,
+          "medianFps": 13.1,
+          "p5Fps": 12,
+          "medianFrameMs": 83.3,
+          "p95FrameMs": 83.4,
+          "maxFrameMs": 133.3,
+          "longFrames": 41,
+          "maxZoom": 1,
+          "medianFlushMs": 4.7,
+          "p95FlushMs": 6.4
+        },
+        "zoom": {
+          "frames": 86,
+          "seconds": 3.3,
+          "medianFps": 26.3,
+          "p5Fps": 22.5,
+          "medianFrameMs": 16.8,
+          "p95FrameMs": 66.7,
+          "maxFrameMs": 83.4,
+          "longFrames": 29,
+          "maxZoom": 8,
+          "medianFlushMs": 2.3,
+          "p95FlushMs": 3.9
+        }
+      },
+      "mainThreadBusyPct": 96.6,
+      "scriptPct": 8,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": false,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 1,
+        "viewport": [
+          1920,
+          1080
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg",
+      "profile": "desktop",
+      "throttle": 1,
+      "overall": {
+        "frames": 664,
+        "seconds": 11.1,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.1,
+        "p95FlushMs": 0.2
+      },
+      "segments": {
+        "drag": {
+          "frames": 301,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "unitDrag": {
+          "frames": 181,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "zoom": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        }
+      },
+      "mainThreadBusyPct": 10.3,
+      "scriptPct": 1,
+      "layoutPct": 2.3,
+      "stylePct": 0.3,
+      "info": {
+        "renderer": "svg",
+        "culling": false,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 1,
+        "viewport": [
+          1920,
+          1080
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg",
+      "profile": "desktop",
+      "throttle": 4,
+      "overall": {
+        "frames": 666,
+        "seconds": 11.1,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.4,
+        "p95FlushMs": 1.1
+      },
+      "segments": {
+        "drag": {
+          "frames": 301,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.5,
+          "p95FlushMs": 1
+        },
+        "unitDrag": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.6,
+          "p95FlushMs": 1.3
+        },
+        "zoom": {
+          "frames": 183,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.6
+        }
+      },
+      "mainThreadBusyPct": 32.7,
+      "scriptPct": 3,
+      "layoutPct": 6.6,
+      "stylePct": 1.1,
+      "info": {
+        "renderer": "svg",
+        "culling": false,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 1,
+        "viewport": [
+          1920,
+          1080
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg-cull",
+      "profile": "desktop",
+      "throttle": 1,
+      "overall": {
+        "frames": 664,
+        "seconds": 11.1,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.1,
+        "p95FlushMs": 0.2
+      },
+      "segments": {
+        "drag": {
+          "frames": 301,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "unitDrag": {
+          "frames": 181,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "zoom": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        }
+      },
+      "mainThreadBusyPct": 8.9,
+      "scriptPct": 0.9,
+      "layoutPct": 1.9,
+      "stylePct": 0.3,
+      "info": {
+        "renderer": "svg-cull",
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 1,
+        "viewport": [
+          1920,
+          1080
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg-cull",
+      "profile": "desktop",
+      "throttle": 4,
+      "overall": {
+        "frames": 665,
+        "seconds": 11.1,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.5,
+        "p95FlushMs": 1.1
+      },
+      "segments": {
+        "drag": {
+          "frames": 301,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.5,
+          "p95FlushMs": 1.1
+        },
+        "unitDrag": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.7,
+          "p95FlushMs": 1.1
+        },
+        "zoom": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 1
+        }
+      },
+      "mainThreadBusyPct": 32.1,
+      "scriptPct": 3.3,
+      "layoutPct": 6.7,
+      "stylePct": 1.3,
+      "info": {
+        "renderer": "svg-cull",
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 1,
+        "viewport": [
+          1920,
+          1080
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi",
+      "profile": "ipad",
+      "throttle": 1,
+      "overall": {
+        "frames": 143,
+        "seconds": 12.6,
+        "medianFps": 11.6,
+        "p5Fps": 6.8,
+        "medianFrameMs": 16.8,
+        "p95FrameMs": 183.4,
+        "maxFrameMs": 266.7,
+        "longFrames": 71,
+        "maxZoom": 8,
+        "medianFlushMs": 1.2,
+        "p95FlushMs": 2.3
+      },
+      "segments": {
+        "drag": {
+          "frames": 64,
+          "seconds": 5.4,
+          "medianFps": 11.6,
+          "p5Fps": 10.3,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 183.3,
+          "maxFrameMs": 183.4,
+          "longFrames": 31,
+          "maxZoom": 1,
+          "medianFlushMs": 1.5,
+          "p95FlushMs": 4.7
+        },
+        "unitDrag": {
+          "frames": 42,
+          "seconds": 3.3,
+          "medianFps": 12,
+          "p5Fps": 10,
+          "medianFrameMs": 16.8,
+          "p95FrameMs": 150.1,
+          "maxFrameMs": 183.3,
+          "longFrames": 20,
+          "maxZoom": 1,
+          "medianFlushMs": 1.1,
+          "p95FlushMs": 1.7
+        },
+        "zoom": {
+          "frames": 37,
+          "seconds": 3.9,
+          "medianFps": 9.1,
+          "p5Fps": 5.6,
+          "medianFrameMs": 116.7,
+          "p95FrameMs": 266.6,
+          "maxFrameMs": 266.7,
+          "longFrames": 20,
+          "maxZoom": 8,
+          "medianFlushMs": 0.6,
+          "p95FlushMs": 1.3
+        }
+      },
+      "mainThreadBusyPct": 93,
+      "scriptPct": 1.3,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": true,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2,
+        "viewport": [
+          1080,
+          810
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi",
+      "profile": "ipad",
+      "throttle": 4,
+      "overall": {
+        "frames": 125,
+        "seconds": 12.8,
+        "medianFps": 10,
+        "p5Fps": 6.5,
+        "medianFrameMs": 149.9,
+        "p95FrameMs": 233.3,
+        "maxFrameMs": 316.6,
+        "longFrames": 66,
+        "maxZoom": 7.9,
+        "medianFlushMs": 4.9,
+        "p95FlushMs": 13.8
+      },
+      "segments": {
+        "drag": {
+          "frames": 55,
+          "seconds": 5.5,
+          "medianFps": 10,
+          "p5Fps": 7.1,
+          "medianFrameMs": 150,
+          "p95FrameMs": 200,
+          "maxFrameMs": 250,
+          "longFrames": 28,
+          "maxZoom": 1,
+          "medianFlushMs": 6.4,
+          "p95FlushMs": 23.9
+        },
+        "unitDrag": {
+          "frames": 40,
+          "seconds": 3.5,
+          "medianFps": 11.6,
+          "p5Fps": 9.7,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 166.7,
+          "maxFrameMs": 166.7,
+          "longFrames": 20,
+          "maxZoom": 1,
+          "medianFlushMs": 3.9,
+          "p95FlushMs": 5.5
+        },
+        "zoom": {
+          "frames": 30,
+          "seconds": 3.8,
+          "medianFps": 7.7,
+          "p5Fps": 5.8,
+          "medianFrameMs": 133.3,
+          "p95FrameMs": 249.9,
+          "maxFrameMs": 316.6,
+          "longFrames": 18,
+          "maxZoom": 7.9,
+          "medianFlushMs": 3,
+          "p95FlushMs": 13.8
+        }
+      },
+      "mainThreadBusyPct": 94.2,
+      "scriptPct": 4.2,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": true,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2,
+        "viewport": [
+          1080,
+          810
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi-noaa",
+      "profile": "ipad",
+      "throttle": 1,
+      "overall": {
+        "frames": 237,
+        "seconds": 11.8,
+        "medianFps": 20,
+        "p5Fps": 16.4,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 100,
+        "maxFrameMs": 116.7,
+        "longFrames": 111,
+        "maxZoom": 8,
+        "medianFlushMs": 1,
+        "p95FlushMs": 1.8
+      },
+      "segments": {
+        "drag": {
+          "frames": 99,
+          "seconds": 5.3,
+          "medianFps": 18,
+          "p5Fps": 16,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 116.6,
+          "maxFrameMs": 116.7,
+          "longFrames": 48,
+          "maxZoom": 1,
+          "medianFlushMs": 1.3,
+          "p95FlushMs": 2.6
+        },
+        "unitDrag": {
+          "frames": 63,
+          "seconds": 3.2,
+          "medianFps": 18.3,
+          "p5Fps": 17.6,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 100,
+          "maxFrameMs": 100.1,
+          "longFrames": 29,
+          "maxZoom": 1,
+          "medianFlushMs": 1.1,
+          "p95FlushMs": 1.4
+        },
+        "zoom": {
+          "frames": 75,
+          "seconds": 3.3,
+          "medianFps": 22.5,
+          "p5Fps": 19.4,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 83.4,
+          "maxFrameMs": 83.4,
+          "longFrames": 34,
+          "maxZoom": 8,
+          "medianFlushMs": 0.5,
+          "p95FlushMs": 0.9
+        }
+      },
+      "mainThreadBusyPct": 89.4,
+      "scriptPct": 1.4,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": false,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2,
+        "viewport": [
+          1080,
+          810
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi-noaa",
+      "profile": "ipad",
+      "throttle": 4,
+      "overall": {
+        "frames": 181,
+        "seconds": 12.4,
+        "medianFps": 15,
+        "p5Fps": 11.7,
+        "medianFrameMs": 83.4,
+        "p95FrameMs": 133.4,
+        "maxFrameMs": 216.6,
+        "longFrames": 92,
+        "maxZoom": 8,
+        "medianFlushMs": 4.2,
+        "p95FlushMs": 8.5
+      },
+      "segments": {
+        "drag": {
+          "frames": 77,
+          "seconds": 5.5,
+          "medianFps": 14.1,
+          "p5Fps": 10.3,
+          "medianFrameMs": 100,
+          "p95FrameMs": 133.4,
+          "maxFrameMs": 216.6,
+          "longFrames": 40,
+          "maxZoom": 1,
+          "medianFlushMs": 5.2,
+          "p95FlushMs": 20.8
+        },
+        "unitDrag": {
+          "frames": 52,
+          "seconds": 3.4,
+          "medianFps": 15,
+          "p5Fps": 13.6,
+          "medianFrameMs": 16.8,
+          "p95FrameMs": 116.8,
+          "maxFrameMs": 133.4,
+          "longFrames": 26,
+          "maxZoom": 1,
+          "medianFlushMs": 3.9,
+          "p95FlushMs": 5.7
+        },
+        "zoom": {
+          "frames": 52,
+          "seconds": 3.5,
+          "medianFps": 15,
+          "p5Fps": 10.6,
+          "medianFrameMs": 16.8,
+          "p95FrameMs": 166.7,
+          "maxFrameMs": 200.1,
+          "longFrames": 26,
+          "maxZoom": 8,
+          "medianFlushMs": 2.2,
+          "p95FlushMs": 4.2
+        }
+      },
+      "mainThreadBusyPct": 92.3,
+      "scriptPct": 5.5,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": false,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2,
+        "viewport": [
+          1080,
+          810
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg",
+      "profile": "ipad",
+      "throttle": 1,
+      "overall": {
+        "frames": 668,
+        "seconds": 11.1,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.1,
+        "p95FlushMs": 0.2
+      },
+      "segments": {
+        "drag": {
+          "frames": 302,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "unitDrag": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.8,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "zoom": {
+          "frames": 184,
+          "seconds": 3.1,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.1
+        }
+      },
+      "mainThreadBusyPct": 11,
+      "scriptPct": 0.9,
+      "layoutPct": 2.9,
+      "stylePct": 0.3,
+      "info": {
+        "renderer": "svg",
+        "culling": false,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2,
+        "viewport": [
+          1080,
+          810
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg",
+      "profile": "ipad",
+      "throttle": 4,
+      "overall": {
+        "frames": 668,
+        "seconds": 11.1,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.5,
+        "p95FlushMs": 1.2
+      },
+      "segments": {
+        "drag": {
+          "frames": 302,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.8,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.5,
+          "p95FlushMs": 1.1
+        },
+        "unitDrag": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.7,
+          "p95FlushMs": 1.2
+        },
+        "zoom": {
+          "frames": 184,
+          "seconds": 3.1,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.8,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.8
+        }
+      },
+      "mainThreadBusyPct": 31.1,
+      "scriptPct": 3.1,
+      "layoutPct": 7.5,
+      "stylePct": 1,
+      "info": {
+        "renderer": "svg",
+        "culling": false,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2,
+        "viewport": [
+          1080,
+          810
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg-cull",
+      "profile": "ipad",
+      "throttle": 1,
+      "overall": {
+        "frames": 667,
+        "seconds": 11.1,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.1,
+        "p95FlushMs": 0.2
+      },
+      "segments": {
+        "drag": {
+          "frames": 302,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "unitDrag": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.2,
+          "p95FlushMs": 0.3
+        },
+        "zoom": {
+          "frames": 183,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        }
+      },
+      "mainThreadBusyPct": 10.7,
+      "scriptPct": 1,
+      "layoutPct": 2.7,
+      "stylePct": 0.3,
+      "info": {
+        "renderer": "svg-cull",
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2,
+        "viewport": [
+          1080,
+          810
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg-cull",
+      "profile": "ipad",
+      "throttle": 4,
+      "overall": {
+        "frames": 672,
+        "seconds": 11.2,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.6,
+        "p95FlushMs": 1.3
+      },
+      "segments": {
+        "drag": {
+          "frames": 302,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.6,
+          "p95FlushMs": 1.2
+        },
+        "unitDrag": {
+          "frames": 184,
+          "seconds": 3.1,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.8,
+          "p95FlushMs": 1.5
+        },
+        "zoom": {
+          "frames": 186,
+          "seconds": 3.1,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.5,
+          "p95FlushMs": 1
+        }
+      },
+      "mainThreadBusyPct": 32.8,
+      "scriptPct": 3.6,
+      "layoutPct": 7.8,
+      "stylePct": 1.3,
+      "info": {
+        "renderer": "svg-cull",
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2,
+        "viewport": [
+          1080,
+          810
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi",
+      "profile": "tab-s4",
+      "throttle": 1,
+      "overall": {
+        "frames": 131,
+        "seconds": 12.7,
+        "medianFps": 10.9,
+        "p5Fps": 7.1,
+        "medianFrameMs": 116.7,
+        "p95FrameMs": 200,
+        "maxFrameMs": 316.6,
+        "longFrames": 67,
+        "maxZoom": 7.9,
+        "medianFlushMs": 1.3,
+        "p95FlushMs": 3.7
+      },
+      "segments": {
+        "drag": {
+          "frames": 58,
+          "seconds": 5.3,
+          "medianFps": 10.9,
+          "p5Fps": 9.7,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 183.3,
+          "maxFrameMs": 216.6,
+          "longFrames": 29,
+          "maxZoom": 1,
+          "medianFlushMs": 1.6,
+          "p95FlushMs": 3.7
+        },
+        "unitDrag": {
+          "frames": 40,
+          "seconds": 3.7,
+          "medianFps": 10.4,
+          "p5Fps": 9.4,
+          "medianFrameMs": 16.8,
+          "p95FrameMs": 183.4,
+          "maxFrameMs": 200,
+          "longFrames": 20,
+          "maxZoom": 1,
+          "medianFlushMs": 1.3,
+          "p95FlushMs": 1.7
+        },
+        "zoom": {
+          "frames": 33,
+          "seconds": 3.7,
+          "medianFps": 8.8,
+          "p5Fps": 6.3,
+          "medianFrameMs": 116.7,
+          "p95FrameMs": 283.3,
+          "maxFrameMs": 316.6,
+          "longFrames": 18,
+          "maxZoom": 7.9,
+          "medianFlushMs": 0.7,
+          "p95FlushMs": 1.3
+        }
+      },
+      "mainThreadBusyPct": 94.7,
+      "scriptPct": 1.1,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": true,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2.25,
+        "viewport": [
+          1138,
+          712
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi",
+      "profile": "tab-s4",
+      "throttle": 4,
+      "overall": {
+        "frames": 111,
+        "seconds": 13.1,
+        "medianFps": 8.8,
+        "p5Fps": 5.3,
+        "medianFrameMs": 166.7,
+        "p95FrameMs": 233.3,
+        "maxFrameMs": 300.1,
+        "longFrames": 61,
+        "maxZoom": 8,
+        "medianFlushMs": 4.8,
+        "p95FlushMs": 13.3
+      },
+      "segments": {
+        "drag": {
+          "frames": 50,
+          "seconds": 5.5,
+          "medianFps": 9,
+          "p5Fps": 7.1,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 216.7,
+          "maxFrameMs": 300.1,
+          "longFrames": 25,
+          "maxZoom": 1,
+          "medianFlushMs": 7.2,
+          "p95FlushMs": 12.9
+        },
+        "unitDrag": {
+          "frames": 35,
+          "seconds": 3.7,
+          "medianFps": 9.5,
+          "p5Fps": 7.7,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 216.7,
+          "maxFrameMs": 250,
+          "longFrames": 17,
+          "maxZoom": 1,
+          "medianFlushMs": 4.8,
+          "p95FlushMs": 8
+        },
+        "zoom": {
+          "frames": 26,
+          "seconds": 3.9,
+          "medianFps": 5.8,
+          "p5Fps": 4.6,
+          "medianFrameMs": 183.3,
+          "p95FrameMs": 216.7,
+          "maxFrameMs": 283.2,
+          "longFrames": 19,
+          "maxZoom": 8,
+          "medianFlushMs": 3,
+          "p95FlushMs": 3.8
+        }
+      },
+      "mainThreadBusyPct": 96.5,
+      "scriptPct": 4.2,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": true,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2.25,
+        "viewport": [
+          1138,
+          712
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi-noaa",
+      "profile": "tab-s4",
+      "throttle": 1,
+      "overall": {
+        "frames": 223,
+        "seconds": 11.9,
+        "medianFps": 18.7,
+        "p5Fps": 16,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 100.1,
+        "maxFrameMs": 133.3,
+        "longFrames": 108,
+        "maxZoom": 8,
+        "medianFlushMs": 1,
+        "p95FlushMs": 2.3
+      },
+      "segments": {
+        "drag": {
+          "frames": 96,
+          "seconds": 5.2,
+          "medianFps": 18,
+          "p5Fps": 15.9,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 100,
+          "maxFrameMs": 133.3,
+          "longFrames": 46,
+          "maxZoom": 1,
+          "medianFlushMs": 1.3,
+          "p95FlushMs": 2.7
+        },
+        "unitDrag": {
+          "frames": 60,
+          "seconds": 3.3,
+          "medianFps": 17.6,
+          "p5Fps": 16.6,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 100.1,
+          "maxFrameMs": 116.7,
+          "longFrames": 29,
+          "maxZoom": 1,
+          "medianFlushMs": 1.2,
+          "p95FlushMs": 1.5
+        },
+        "zoom": {
+          "frames": 67,
+          "seconds": 3.3,
+          "medianFps": 20,
+          "p5Fps": 16.9,
+          "medianFrameMs": 16.8,
+          "p95FrameMs": 100,
+          "maxFrameMs": 100.1,
+          "longFrames": 33,
+          "maxZoom": 8,
+          "medianFlushMs": 0.5,
+          "p95FlushMs": 0.7
+        }
+      },
+      "mainThreadBusyPct": 89.2,
+      "scriptPct": 1.4,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": false,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2.25,
+        "viewport": [
+          1138,
+          712
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "pixi-noaa",
+      "profile": "tab-s4",
+      "throttle": 4,
+      "overall": {
+        "frames": 168,
+        "seconds": 12.4,
+        "medianFps": 13.7,
+        "p5Fps": 9.7,
+        "medianFrameMs": 99.9,
+        "p95FrameMs": 150,
+        "maxFrameMs": 266.7,
+        "longFrames": 85,
+        "maxZoom": 8,
+        "medianFlushMs": 3.9,
+        "p95FlushMs": 10.1
+      },
+      "segments": {
+        "drag": {
+          "frames": 69,
+          "seconds": 5.6,
+          "medianFps": 12,
+          "p5Fps": 8.8,
+          "medianFrameMs": 116.6,
+          "p95FrameMs": 150.1,
+          "maxFrameMs": 266.7,
+          "longFrames": 35,
+          "maxZoom": 1,
+          "medianFlushMs": 6.1,
+          "p95FlushMs": 15.1
+        },
+        "unitDrag": {
+          "frames": 52,
+          "seconds": 3.4,
+          "medianFps": 15,
+          "p5Fps": 14.5,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 116.7,
+          "maxFrameMs": 133.3,
+          "longFrames": 25,
+          "maxZoom": 1,
+          "medianFlushMs": 3.6,
+          "p95FlushMs": 5.5
+        },
+        "zoom": {
+          "frames": 47,
+          "seconds": 3.4,
+          "medianFps": 14,
+          "p5Fps": 9.7,
+          "medianFrameMs": 99.9,
+          "p95FrameMs": 133.4,
+          "maxFrameMs": 216.7,
+          "longFrames": 25,
+          "maxZoom": 8,
+          "medianFlushMs": 1.7,
+          "p95FlushMs": 2.7
+        }
+      },
+      "mainThreadBusyPct": 93,
+      "scriptPct": 4.8,
+      "layoutPct": 0,
+      "stylePct": 0,
+      "info": {
+        "renderer": "pixi",
+        "pixiRendererType": "webgl",
+        "antialias": false,
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2.25,
+        "viewport": [
+          1138,
+          712
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg",
+      "profile": "tab-s4",
+      "throttle": 1,
+      "overall": {
+        "frames": 668,
+        "seconds": 11.1,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.8,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.1,
+        "p95FlushMs": 0.2
+      },
+      "segments": {
+        "drag": {
+          "frames": 302,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "unitDrag": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.8,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "zoom": {
+          "frames": 184,
+          "seconds": 3.1,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.1
+        }
+      },
+      "mainThreadBusyPct": 11,
+      "scriptPct": 0.9,
+      "layoutPct": 2.9,
+      "stylePct": 0.3,
+      "info": {
+        "renderer": "svg",
+        "culling": false,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2.25,
+        "viewport": [
+          1138,
+          712
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg",
+      "profile": "tab-s4",
+      "throttle": 4,
+      "overall": {
+        "frames": 669,
+        "seconds": 11.2,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "maxFrameMs": 49.9,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.5,
+        "p95FlushMs": 1.2
+      },
+      "segments": {
+        "drag": {
+          "frames": 303,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.8,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.3,
+          "p95FlushMs": 1
+        },
+        "unitDrag": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.8,
+          "p95FlushMs": 1.3
+        },
+        "zoom": {
+          "frames": 184,
+          "seconds": 3.1,
+          "medianFps": 60,
+          "p5Fps": 56,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 49.9,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.3,
+          "p95FlushMs": 0.9
+        }
+      },
+      "mainThreadBusyPct": 32.1,
+      "scriptPct": 3.4,
+      "layoutPct": 7.8,
+      "stylePct": 0.8,
+      "info": {
+        "renderer": "svg",
+        "culling": false,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2.25,
+        "viewport": [
+          1138,
+          712
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg-cull",
+      "profile": "tab-s4",
+      "throttle": 1,
+      "overall": {
+        "frames": 668,
+        "seconds": 11.1,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.1,
+        "p95FlushMs": 0.2
+      },
+      "segments": {
+        "drag": {
+          "frames": 302,
+          "seconds": 5,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "unitDrag": {
+          "frames": 182,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        },
+        "zoom": {
+          "frames": 184,
+          "seconds": 3.1,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.1,
+          "p95FlushMs": 0.2
+        }
+      },
+      "mainThreadBusyPct": 11.6,
+      "scriptPct": 1,
+      "layoutPct": 2.5,
+      "stylePct": 0.3,
+      "info": {
+        "renderer": "svg-cull",
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2.25,
+        "viewport": [
+          1138,
+          712
+        ]
+      },
+      "errors": []
+    },
+    {
+      "gl": "headless",
+      "renderer": "svg-cull",
+      "profile": "tab-s4",
+      "throttle": 4,
+      "overall": {
+        "frames": 671,
+        "seconds": 11.2,
+        "medianFps": 60,
+        "p5Fps": 60,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.8,
+        "maxFrameMs": 16.8,
+        "longFrames": 0,
+        "maxZoom": 8,
+        "medianFlushMs": 0.7,
+        "p95FlushMs": 1.2
+      },
+      "segments": {
+        "drag": {
+          "frames": 304,
+          "seconds": 5.1,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.8,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.6,
+          "p95FlushMs": 1.2
+        },
+        "unitDrag": {
+          "frames": 183,
+          "seconds": 3,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.8,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 1,
+          "medianFlushMs": 0.8,
+          "p95FlushMs": 1.3
+        },
+        "zoom": {
+          "frames": 184,
+          "seconds": 3.1,
+          "medianFps": 60,
+          "p5Fps": 60,
+          "medianFrameMs": 16.7,
+          "p95FrameMs": 16.7,
+          "maxFrameMs": 16.8,
+          "longFrames": 0,
+          "maxZoom": 8,
+          "medianFlushMs": 0.4,
+          "p95FlushMs": 1
+        }
+      },
+      "mainThreadBusyPct": 31.4,
+      "scriptPct": 3.6,
+      "layoutPct": 7.5,
+      "stylePct": 1.1,
+      "info": {
+        "renderer": "svg-cull",
+        "culling": true,
+        "webglVendor": "Google Inc. (Google)",
+        "webglRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "webglVersion": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        "models": 150,
+        "units": 21,
+        "dpr": 2.25,
+        "viewport": [
+          1138,
+          712
+        ]
+      },
+      "errors": []
+    }
+  ]
+}

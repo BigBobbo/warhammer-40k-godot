@@ -90,7 +90,7 @@ server/          relay-server.js (+ later authoritative rooms), API, SQLite, Doc
 | Build | **Vite** (multi-page: one entry per app) | Code splitting for the 15 MB of data; tree shaking; dev server; generated service worker |
 | Offline/PWA | `vite-plugin-pwa` (Workbox) | Replaces the hand-kept `sw.js` lists and the version-pin tests |
 | UI components | **Preact + signals** | 3 KB. Replaces whole-page `innerHTML` re-renders and manual focus/scroll restore. Keeps the calc's style |
-| Board rendering | **PixiJS (WebGL canvas)** for the game board; SVG stays for small static diagrams | 150+ models dragged at 60 fps on a tablet; zoom/pan; procedural board shaders port to Pixi filters. **Spike in Phase 0** with a pass/fail bar (§6) |
+| Board rendering | **Decided 2026-12-21: SVG (with off-screen culling)** behind a small renderer interface (`init`/`resize`/`flush`; scene, camera, controller and hit testing in inches, shared). PixiJS stays the planned upgrade | Phase 0 spike (`web/spikes/pixi-board/`): SVG held 60 fps on desktop, iPad and Tab S4 profiles at 1× and 4× CPU throttle (one borderline 48 fps run); PixiJS measured 9–20 fps only because the container has no GPU (software WebGL), so it is unmeasured on real hardware. **Switch to PixiJS** (or add a PixiJS layer for overlays) when: a real tablet drops under 50 fps with SVG, board art/effects are needed, or per-pixel overlays (threat/LoS heatmaps, fog) arrive |
 | State in apps | The engine's state + an event stream. A per-app UI store (signals) holds only view state | One source of truth; replays and undo for free |
 | Tests | **Vitest** (unit, parity), **Playwright** (e2e, screenshots) | Vitest runs TS natively. Playwright is already used |
 | CI | GitHub Actions: typecheck, unit, parity, e2e shards, build, deploy | Today no CI runs `server/` tests at all |
@@ -100,6 +100,7 @@ server/          relay-server.js (+ later authoritative rooms), API, SQLite, Doc
 1. **State is plain JSON.** Positions are `{x, y}` in inches (no px). Enums are strings. Phase-local data lives in `state.phase_state`.
 2. **Every change is an action → validate → diffs → apply.** Keep Godot's diff format and dot-paths, so saves, replays and network sync carry over.
 3. **No randomness without a seed.** Every action carries `rng_seed`. RNG streams are per action (no global counter). AI noise has its own seeded stream.
+   **Decided 2026-12-21 (transition):** Phase 0 found that Godot's benchmark games record no `rng_seed`. Every generator, including ~47 drawn by phase changes outside actions, takes `hash([test_seed, ++counter])` from one shared counter. Until Phase 2, the web engine copies that scheme exactly (`web/packages/engine/src/rng/seeds.ts`, `SeedSource`; the counter is saved with the game) so recorded Godot games replay with the same dice. In Phase 2, when the phase-change rolls become actions, Godot and the web engine both move to per-action seeds and the counter is retired.
 4. **No timers, no frames, no wall clock** in engine/ai/sim. This removes Godot's non-determinism (AIPlayer frame pacing, watchdogs, and `Time.get_ticks_msec` gates are why seeded bench games drifted).
 5. **Context is injected** (data, rules registry, logger), not global singletons.
 6. **Engine events** (e.g. `unit_destroyed`, `stratagem_window`) come back as result fields for the UI and the AI. They are not signals.
@@ -230,7 +231,7 @@ Parity checklist signed off → tag the last Godot release → remove the Godot 
 | AI port drifts (29k lines tuned on Godot float/sort/dict-order behaviour) | AI plays worse | Exams + statistical parity benchmarks; stable sorts; ordered Maps; port first, retune later |
 | Codex layer regressions (37k bespoke lines) | Wrong rules for one army | Per-army replay bundles; port the armies you play first |
 | RNG/hash parity fails | Oracles unusable | Phase 0 spike; fallback: regenerate goldens from JS and use statistical checks |
-| Board performance on tablets | Unplayable UI | Phase 0 Pixi spike with an fps bar; fallback: SVG with culling, fewer effects |
+| Board performance on tablets | Unplayable UI | SVG with culling chosen after the Phase 0 spike; the renderer interface keeps a PixiJS swap cheap; re-run `npm run bench` in the spike and a real-tablet check when the board grows |
 | Hidden phase-local state | Saves and replays mid-phase break | Rule 2.3.1, checked by a test that round-trips saves mid-phase |
 | Scope: ~313k lines in all | Never finishes | The order delivers your goal at Phase 4; Phase 5+ can stop at "good enough" |
 | SQLite pins the server to one fly machine; scale-to-zero drops live games | Multiplayer outages | Phase 6: keep min 1 machine during games, or move to Postgres/LiteFS |
