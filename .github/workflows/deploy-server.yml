@@ -5,16 +5,41 @@ on:
   push:
     branches:
       - main
+    # What reaches the image, now or once Phase 0 moves the apps into web/ (S4a builds web/ in
+    # the Dockerfile). The changelog is here because a release bumps the apps' version through
+    # it. Narrowed from web/** (A20) so engine and spike commits do not redeploy production.
     paths:
       - 'server/**'
+      - 'web/apps/**'
+      - 'web/packages/data/**'
+      - 'web/packages/geometry/**'
+      - 'web/packages/builder-core/**'
+      - 'web/packages/three-calc/**'
+      - 'web/packages/version/**'
+      - 'web/tools/vite/**'
+      - 'web/package.json'
+      - 'web/package-lock.json'
+      - '40k/data/version_history.json'
+      - '.dockerignore'
       - '.github/workflows/deploy-server.yml'
   workflow_dispatch:  # Allow manual trigger
+
+# A12: one deploy at a time, never cancelled half-way: two quick pushes to main must not race the
+# record-image / deploy / smoke / roll-back steps. A newer push waits for the running deploy.
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
 
 env:
   FLY_APP_NAME: "warhammer-40k-godot"
 
 jobs:
+  # Production only gets code that passed the web tests (unit, e2e, smoke, test-count guard).
+  ci:
+    uses: ./.github/workflows/web-ci.yml
+
   deploy-server:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -51,12 +76,76 @@ jobs:
             echo "Volume created successfully"
           fi
 
+      # The rollback target. flyctl status --json lists the app's machines ("Machines"), each with
+      # image_ref {registry, repository, tag, digest}; the ref is built the way flyctl's own
+      # Machine.FullImageRef does (repo:tag@digest). If it cannot be read the deploy still goes
+      # ahead, with a warning: a Fly API hiccup must not block deploys, but then no rollback.
+      - name: Record the running image
+        id: prev
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          IMAGE=""
+          for i in 1 2 3; do
+            if STATUS=$(flyctl status --app ${{ env.FLY_APP_NAME }} --json); then
+              IMAGE=$(echo "$STATUS" | jq -r '[.. | objects | select(has("image_ref")) | .image_ref
+                | select(type == "object" and (.repository // "") != "")
+                | .registry + "/" + .repository
+                  + (if (.tag // "") != "" then ":" + .tag else "" end)
+                  + (if (.digest // "") != "" then "@" + .digest else "" end)] | first // empty') || IMAGE=""
+              break
+            fi
+            echo "flyctl status failed (attempt $i); retrying in $((i * 5))s"
+            sleep $((i * 5))
+          done
+          if [ -n "$IMAGE" ]; then
+            echo "Running image before this deploy: $IMAGE"
+          else
+            echo "::warning::Could not record the running image: if the post-deploy smoke fails there is no automatic rollback."
+          fi
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
       - name: Deploy to Fly.io
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           cd server
           flyctl deploy --remote-only
+
+      # server/tests/smoke.sh: API, the three apps, the redirects, and each app's service worker
+      # carrying the changelog head's cache name (a stale image fails it). Retried for cold start.
+      - name: Post-deploy smoke
+        id: smoke
+        run: |
+          EXPECT_VERSION="$(jq -r '.releases[0].version' 40k/data/version_history.json)"
+          export EXPECT_VERSION
+          for i in 1 2 3 4 5 6; do
+            if bash server/tests/smoke.sh "https://${{ env.FLY_APP_NAME }}.fly.dev"; then exit 0; fi
+            echo "smoke attempt $i failed; retrying in 20s"
+            sleep 20
+          done
+          echo "::error::post-deploy smoke failed 6 times against https://${{ env.FLY_APP_NAME }}.fly.dev"
+          exit 1
+
+      - name: Roll back to the previous image
+        if: failure() && steps.smoke.outcome == 'failure' && steps.prev.outputs.image != ''
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          PREV_IMAGE: ${{ steps.prev.outputs.image }}
+        run: |
+          echo "::error::Smoke failed after deploy; rolling back to $PREV_IMAGE"
+          cd server
+          flyctl deploy --image "$PREV_IMAGE" --remote-only
+          # Check the rolled-back app is up (no version check: it is the previous release).
+          for _ in 1 2 3 4 5 6; do
+            if bash tests/smoke.sh "https://${{ env.FLY_APP_NAME }}.fly.dev"; then
+              echo "## Deploy rolled back to $PREV_IMAGE (smoke failed on the new image)" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            sleep 20
+          done
+          echo "::error::The rolled-back image also fails the smoke check"
+          exit 1
 
       - name: Deployment Summary
         run: |
