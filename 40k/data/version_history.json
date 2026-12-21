@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.227.1",
+      "date": "2026-12-21",
+      "summary": "Army Builder and Combat Calc: the Wardens of Ultramar carry their printed weapons instead of every weapon on every model",
+      "changes": [
+        "Wardens of Ultramar: the Army Builder gave all 6 models every weapon of the unit (6 Bolt Rifles, 6 Force Staves, ...), because Aemelia Minervas had no weapons in its data",
+        "Now each model has its printed weapons, as in the game: 3 Archeotech Laspistols, 2 Power Weapons and one of each of the rest (Aemelia Minervas: Archeotech Laspistol and Power Weapon)",
+        "Lists with the Wardens exported from the Army Builder, and their attacks in the Combat Calc, use that loadout"
+      ]
+    },
+    {
       "version": "1.227.0",
       "date": "2026-12-21",
       "summary": "Combat Calc: luck vs decisions - see how much of a game you reviewed was the dice and how much your decisions",
