@@ -12,10 +12,12 @@
     "./engine": "./src/engine/index.ts",
     "./codex": "./src/codex/index.ts",
     "./phases/state": "./src/phases/state.ts",
-    "./replay": "./src/replay/index.ts"
+    "./replay": "./src/replay/index.ts",
+    "./data": "./src/data/index.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
-    "replay": "node src/replay/cli.ts"
+    "replay": "node src/replay/cli.ts",
+    "build:data": "node src/data/build.ts"
   }
 }
