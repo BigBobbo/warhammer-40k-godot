@@ -105,12 +105,15 @@ jobs:
           fi
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
+      # From the repo root (Phase 0 S4a): server/Dockerfile builds web/ too, so the build context is
+      # the whole repo, trimmed by the allow-list in the root .dockerignore. The config and the
+      # Dockerfile are always passed explicitly (design §3.3): how flyctl would resolve fly.toml's
+      # [build] dockerfile = "Dockerfile" from the root is not relied on.
       - name: Deploy to Fly.io
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
-          cd server
-          flyctl deploy --remote-only
+          flyctl deploy . --config server/fly.toml --dockerfile server/Dockerfile --remote-only
 
       # server/tests/smoke.sh: API, the three apps, the redirects, and each app's service worker
       # carrying the changelog head's cache name (a stale image fails it). Retried for cold start.
@@ -134,11 +137,10 @@ jobs:
           PREV_IMAGE: ${{ steps.prev.outputs.image }}
         run: |
           echo "::error::Smoke failed after deploy; rolling back to $PREV_IMAGE"
-          cd server
-          flyctl deploy --image "$PREV_IMAGE" --remote-only
+          flyctl deploy --image "$PREV_IMAGE" --config server/fly.toml --remote-only
           # Check the rolled-back app is up (no version check: it is the previous release).
           for _ in 1 2 3 4 5 6; do
-            if bash tests/smoke.sh "https://${{ env.FLY_APP_NAME }}.fly.dev"; then
+            if bash server/tests/smoke.sh "https://${{ env.FLY_APP_NAME }}.fly.dev"; then
               echo "## Deploy rolled back to $PREV_IMAGE (smoke failed on the new image)" >> "$GITHUB_STEP_SUMMARY"
               exit 1
             fi

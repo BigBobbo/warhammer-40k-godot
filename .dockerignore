@@ -1,0 +1,23 @@
+# Docker build context for server/Dockerfile (context = the repo root; .llm/phase0-workspace-design.md §3.3).
+# Allow-list: everything is excluded, then only what the image build reads is let back in.
+# The last matching line wins, so the exclusions after the "!" lines apply inside them.
+*
+!server/relay-server.js
+!server/calc-advise.js
+!server/package.json
+!server/package-lock.json
+!server/public/**
+!web/**
+!40k/data/version_history.json
+**/node_modules
+web/dist
+web/dist-next
+web/.build
+**/test-results
+**/screenshots
+# Local build output of the spikes (gitignored; not part of the image).
+web/spikes/*/dist
+# Tests and their fixtures are never read by the image build (engine goldens alone are ~9.6 MB).
+web/packages/*/test
+web/apps/*/tests
+web/apps/*/e2e
