@@ -150,3 +150,13 @@ snapshot. It also checks the float goldens. Run it with
   not every intermediate snapshot.
 - Wall-clock values in state: `stratagem_manager.usage_history[].timestamp`, and
   `action.timestamp` in actions.
+
+## AI speed baseline: `run_ai_speed.sh`, `profile_ai_speed.gd`, `ai_speed_report.py`
+
+Method, numbers and the JS estimate are in `.llm/ai-speed-baseline.md`.
+`run_ai_speed.sh <out> <tag> <fixture> <seed> [--bench-time-scale=1000 ...]`
+plays one full game under GNU `time -v`, one game at a time (it takes a `flock`),
+and writes `<tag>.prof.json/.time/.meta/.log`. `ai_speed_report.py <out> --prefix=<tag prefix>`
+prints the table and medians, and `--profile=<tag>` parses a `GODOT_PRE="-d --profiling"` run.
+`--bench-time-scale=1000` is the fastest faithful pacing: a full seed-1001 game gave the same
+action digest and final state hash at 3 and at 1000.

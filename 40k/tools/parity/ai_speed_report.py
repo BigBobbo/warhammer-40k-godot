@@ -133,7 +133,8 @@ def table(rows):
             ("proc_wall_s", "wall s"), ("user_s", "user s"), ("sys_s", "sys s"), ("cpu_s", "CPU s"),
             ("max_rss_mb", "max RSS MB"), ("setup_s", "setup s"), ("game_s", "game s"),
             ("idle_s", "idle s"), ("ai_step_s", "AI-step s"), ("ai_frame_overhead_s", "step-frame rest s"),
-            ("active_s", "other active s"), ("load_before", "load before"), ("load_after", "load after")]
+            ("active_s", "other active s"), ("load_before", "load before"), ("load_after", "load after"),
+            ("digest", "action digest"), ("final_hash", "final hash")]
     out = ["| " + " | ".join(c[1] for c in cols) + " |", "|" + "---|" * len(cols)]
     for r in rows:
         cells = []
@@ -217,7 +218,12 @@ def profile_report(log_path, top):
     if total is None:
         return "no ACCUMULATED profile in %s" % log_path
     by_sig = {r["sig"]: r for r in rows}
-    out = ["Sum of self times (LocalDebugger 'ACCUMULATED: total'): %.1f s, %d functions" % (total, len(rows)), ""]
+    out = ["Sum of self times (LocalDebugger 'ACCUMULATED: total'): %.1f s, %d functions" % (total, len(rows)), "",
+           "CAVEAT: Godot 4.4's GDScript profiler does not subtract the time of script callbacks run by "
+           "emit_signal() from the emitter's self time. A phase handler that emits a signal the UI listens "
+           "to is charged the UI's work as its own self (e.g. ChargePhase._process_skip_charge self == "
+           "ChargeController._on_charge_unit_skipped total). So the 'engine' row below includes UI work; "
+           "measure the UI share with --prof-detach-ui instead.", ""]
     cats = {}
     for r in rows:
         c = category(r["sig"])
