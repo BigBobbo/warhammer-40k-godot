@@ -1,0 +1,130 @@
+// The action pipeline: validate -> process -> apply -> action_taken ->
+// completion cascade, as one synchronous call that returns everything that
+// happened (BasePhase.execute_action + PhaseManager/TurnManager listeners;
+// web migration plan §2.3 rules 2, 5, 6).
+//
+// dispatch() MUTATES `state` in place (like Godot's GameState.state) and
+// returns the applied batches, the reverse ops (undo) and the events. Copy the
+// state first (cloneValue) for a non-destructive what-if.
+//
+// Differences from Godot, on purpose:
+//   * No phase-local Node state: whatever a handler keeps between actions lives
+//     in state.phase_state, written by diffs (plan rule 2.3.1).
+//   * Failed actions are not rolled back, as in Godot: a handler that applied
+//     mid-action batches and then failed leaves them applied (they are in the
+//     result's batches/reverse, so a caller can undo them).
+//   * The tutorial gate and the stratagem-window gate of BasePhase are phase
+//     handler concerns (validate()).
+
+import type { Change, DiffIssue, ReverseOp } from './diff.ts';
+import { applyReverse } from './diff.ts';
+import type { EngineEvent } from './events.ts';
+import { addActionToPhaseLog } from './history.ts';
+import { completePhase, enterPhase, runDeferredCompletions } from './phase-machine.ts';
+import { activePlayer, gameEndHandled } from './queries.ts';
+import type { Action, EngineContext, ProcessResult, State } from './registry.ts';
+import { onActionTaken } from './turn-order.ts';
+import { Tx } from './tx.ts';
+import type { AppliedBatch, TxObserver } from './tx.ts';
+
+export type DispatchFailure =
+  /** No handler is registered for meta.phase. */
+  | 'no_handler'
+  /** The phase handler has not ported this action type. */
+  | 'unported_action'
+  /** validate() rejected it. */
+  | 'invalid'
+  /** process() returned success: false. */
+  | 'failed';
+
+export interface DispatchResult {
+  success: boolean;
+  failure?: DispatchFailure;
+  error?: string;
+  errors?: string[];
+  /** meta.phase when the action was dispatched. */
+  phase: number;
+  /** The action as Godot records it (player filled in, _log_text attached). Only on success. */
+  action?: Action;
+  /** The phase handler's own result (dice, prompts, ...), minus `changes`. */
+  result?: Omit<ProcessResult, 'changes'>;
+  /** Every batch applied, in order, with its source. */
+  batches: AppliedBatch[];
+  /** All applied changes, flattened. */
+  changes: Change[];
+  /** Undo for everything this dispatch applied (see undo()). */
+  reverse: ReverseOp[];
+  events: EngineEvent[];
+  /** Diffs Godot would have rejected with push_error. */
+  issues: Array<DiffIssue & { source: string }>;
+}
+
+/** Read-only taps for tools (replayer, recorders). They must not modify state. */
+export type DispatchObserver = TxObserver;
+
+export interface DispatchOptions {
+  observer?: DispatchObserver;
+}
+
+function finish(tx: Tx, base: Omit<DispatchResult, 'batches' | 'changes' | 'reverse' | 'events' | 'issues'>): DispatchResult {
+  return { ...base, batches: tx.batches, changes: tx.allChanges(), reverse: tx.reverse, events: tx.events, issues: tx.issues };
+}
+
+/** Run one action through the current phase (BasePhase.execute_action and everything it triggers). */
+export function dispatch(ctx: EngineContext, state: State, action: Action, opts: DispatchOptions = {}): DispatchResult {
+  const tx = new Tx(state, opts.observer);
+  const phase = Number(state.meta.phase);
+  const type = String(action.type ?? '');
+  const handler = ctx.registry.get(phase);
+  if (handler === undefined) {
+    return finish(tx, { success: false, failure: 'no_handler', phase, error: `no handler for phase ${phase}` });
+  }
+  if (!handler.actionTypes.has(type)) {
+    return finish(tx, { success: false, failure: 'unported_action', phase, error: `action ${type} is not ported for phase ${phase}` });
+  }
+  const validation = handler.validate(ctx, state, action);
+  if (!validation.valid) {
+    const errors = validation.errors ?? [];
+    return finish(tx, { success: false, failure: 'invalid', phase, error: errors.length > 0 ? errors.join(', ') : validation.reason ?? 'Action not allowed', errors });
+  }
+
+  const result = handler.process(ctx, state, action, tx);
+  const { changes, ...rest } = result;
+  if (!result.success) {
+    return finish(tx, { success: false, failure: 'failed', phase, error: result.error, errors: result.errors, result: rest });
+  }
+  tx.apply('result', changes);
+  tx.apply('action_hook', ctx.hooks.onActionApplied?.(ctx, state, phase, tx) || null);
+
+  const recorded: Action = { ...action };
+  if (typeof result.log_text === 'string' && result.log_text !== '') recorded._log_text = result.log_text;
+  if (!Object.prototype.hasOwnProperty.call(recorded, 'player')) recorded.player = activePlayer(state);
+
+  // action_taken -> PhaseManager._on_phase_action_taken (skipped once the core ran the game end)
+  if (!gameEndHandled(state)) {
+    addActionToPhaseLog(state, tx, recorded);
+    tx.emit({ type: 'action_taken', actionType: type, player: Number(recorded.player), phase });
+    onActionTaken(ctx, state, tx, recorded);
+    tx.observer.actionTaken?.(state, recorded);
+  }
+
+  // Completion check, only if the action did not already move the game to another phase.
+  if (Number(state.meta.phase) === phase && handler.shouldComplete?.(ctx, state)) completePhase(ctx, state, tx);
+  runDeferredCompletions(ctx, state, tx);
+
+  return finish(tx, { success: true, phase, action: recorded, result: rest });
+}
+
+/** Start play in meta.phase (new game, or a loaded save): the phase is entered without an exit step. */
+export function startPhase(ctx: EngineContext, state: State, opts: DispatchOptions = {}): DispatchResult {
+  const tx = new Tx(state, opts.observer);
+  const phase = Number(state.meta.phase);
+  enterPhase(ctx, state, tx, phase);
+  runDeferredCompletions(ctx, state, tx);
+  return finish(tx, { success: true, phase });
+}
+
+/** Undo one dispatch (its reverse ops, back to front). Undo several by undoing the newest first. */
+export function undo(state: State, result: Pick<DispatchResult, 'reverse'>): void {
+  applyReverse(state, result.reverse);
+}
