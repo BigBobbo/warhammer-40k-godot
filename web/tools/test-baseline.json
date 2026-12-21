@@ -12,8 +12,8 @@
     "builder": {
       "cmd": "cd server && npm test",
       "runner": "node --test",
-      "tests": 52, "pass": 50, "fail": 0, "skipped": 2, "todo": 0,
-      "skipped_why": "codex-builder-parity: the 2 generate-armies.mjs comparisons skip when scripts/40kdc/node_modules is missing (CI does not install it). With `cd scripts/40kdc && npm ci` all 11 tests of that file pass (checked in S0)."
+      "tests": 52, "pass": 52, "fail": 0, "skipped": 0, "todo": 0,
+      "skipped_why": "codex-builder-parity: the 2 generate-armies.mjs comparisons skip when scripts/40kdc/node_modules is missing. S0 recorded 50 pass / 2 skipped without it; S1 raised this to 52 / 0 because web-ci.yml installs it (`cd scripts/40kdc && npm ci`), so a lost install now fails the guard instead of skipping quietly. Locally, run `cd scripts/40kdc && npm ci` first."
     },
     "parser": {
       "cmd": "cd server && npm run test:parser",
