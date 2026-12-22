@@ -153,7 +153,12 @@ export function slugOfName(enhName: string): string {
  * overrides the owner's detachments (one name or an array).
  */
 export function has(state: Dict, u: Dict, slug: string, det: unknown = ''): boolean {
-  if (!isDict(u) || Object.keys(u).length === 0 || !own(ENHANCEMENT_NAMES, slug)) return false;
+  if (!isDict(u)) return false;
+  // Perf (hot: conditionalLoneOperative per targeting check): no enhancement at all — the
+  // common case — answers false before the name folding below (same answer: enhNames is empty).
+  const list = dictOr(u.meta).enhancements;
+  if (list === undefined || list === null || (Array.isArray(list) && list.length === 0)) return false;
+  if (Object.keys(u).length === 0 || !own(ENHANCEMENT_NAMES, slug)) return false;
   if (!enhNames(u).includes(ENHANCEMENT_NAMES[slug])) return false;
   if (!hasKeyword(u, 'ORKS')) return false;
   let dets: string[];
@@ -796,7 +801,7 @@ export function sidOf(slug: string): string {
   return SID_PREFIX + slug;
 }
 
-const useKey = (slug: string): string => USE_PREFIX + slug;
+export const useKey = (slug: string): string => USE_PREFIX + slug;
 
 /** OrkEnhancements11e.window_offers(player, window_id, ctx): the 0-CP "Enhancement" cards. */
 export function windowOffers(env: HookEnv, player: number, windowId: string, ctx: Dict): Dict[] {
@@ -904,7 +909,7 @@ export function enhTargets(state: Dict, slug: string, player: number, windowId: 
   return [];
 }
 
-function runtMawCandidates(state: Dict, player: number, hitUnitIds: unknown): string[] {
+export function runtMawCandidates(state: Dict, player: number, hitUnitIds: unknown): string[] {
   const out: string[] = [];
   if (!Array.isArray(hitUnitIds)) return out;
   for (const tid of hitUnitIds) {
@@ -1019,7 +1024,7 @@ function applyUse(env: HookEnv, slug: string, player: number, uid: string, entry
   return { diffs: [], log: '' };
 }
 
-function runtMawApply(state: Dict, player: number, holderId: string, targetId: string): Dict {
+export function runtMawApply(state: Dict, player: number, holderId: string, targetId: string): Dict {
   const d: Change[] = [useDiff(state, holderId, useKey('enhanced_runt_maw'))];
   d.push(...setFlagDiffs(group(state, targetId), F_INFESTED, { player, set_turn_key: turnKey(state) }));
   return { diffs: d, log: `Enhanced Runt-maw — ${unitName(state, targetId)} is infested with Snotlings: -1 to leadership rolls until the start of your next turn` };
@@ -1105,7 +1110,7 @@ export function onTargetsConfirmed(env: HookEnv, shooterId: string, assignments:
  * the Attached unit's components (head first); FNP rolled with `rng` on the
  * first component only (Godot passes null afterwards).
  */
-function mortalWoundsToUnit(env: HookEnv, unitId: string, mortalWounds: number, rng: DiceRng): { diffs: Change[]; casualties: number; wounds_applied: number } {
+export function mortalWoundsToUnit(env: HookEnv, unitId: string, mortalWounds: number, rng: DiceRng): { diffs: Change[]; casualties: number; wounds_applied: number } {
   const out = { diffs: [] as Change[], casualties: 0, wounds_applied: 0 };
   if (mortalWounds <= 0) return out;
   let remaining = mortalWounds;
@@ -1138,10 +1143,20 @@ function mortalWoundsToUnit(env: HookEnv, unitId: string, mortalWounds: number, 
 export function afterUnitShot(env: HookEnv, shooterId: string, hitUnitIds: readonly unknown[]): Change[] {
   const all: Change[] = [];
   if (shooterId === '') return all;
-  const work = cloneValue(env.state);
-  const wenv: HookEnv = { ctx: env.ctx, state: work };
+  // Perf: the working copy is made at the first write (most shots write nothing); until then
+  // `work` is the live state, only read. Every write goes through apply().
+  let work: Dict = env.state;
+  let copied = false;
+  let wenv: HookEnv = { ctx: env.ctx, state: work };
   const apply = (d: Change[]): void => {
-    if (d.length > 0) applyChanges(work, d);
+    if (d.length > 0) {
+      if (!copied) {
+        work = cloneValue(env.state);
+        wenv = { ctx: env.ctx, state: work };
+        copied = true;
+      }
+      applyChanges(work, d);
+    }
     all.push(...d);
   };
   const player = gint(unit(work, shooterId).owner, 0);
