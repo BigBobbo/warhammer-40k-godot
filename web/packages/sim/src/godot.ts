@@ -11,6 +11,7 @@
 import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase, undo } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { phaseName } from '@w40k/engine/state';
+import * as replayApi from '@w40k/engine/replay';
 import { applyTokenLoadoutStamping, completeCurrentPhase, inferUnrecordedCompletion, segmentContext, stateHash } from '@w40k/engine/replay';
 import type { ReplaySource, ReplayStep } from '@w40k/engine/replay';
 import type { Choice } from './run.ts';
@@ -116,6 +117,26 @@ export function rebuildLeavingLocal(source: ReplaySource, e: number, ctxAt: (ent
   return Number(state.meta?.phase) === fromPhase && state.phase_state ? cloneValue(state.phase_state) : null;
 }
 
+type SharedRebuild = (source: ReplaySource, L: number, prevStep: number, afterL: State) => { phaseState: unknown | null };
+
+/**
+ * The engine's own leaving-phase rebuild when this tree has it (@w40k/engine/replay
+ * rebuildLeavingPhaseState, Z4 0fbf194f: phase_state taken at the last hash point, the one
+ * implementation the segment replay uses); undefined when the engine does not export it (then
+ * rebuildLeavingLocal below), null when it could not rebuild.
+ */
+function sharedLeavingPhaseState(source: ReplaySource, e: number): State['phase_state'] | null | undefined {
+  const shared = (replayApi as unknown as { rebuildLeavingPhaseState?: SharedRebuild }).rebuildLeavingPhaseState;
+  if (typeof shared !== 'function') return undefined;
+  const steps = source.steps;
+  let L = -1;
+  for (let k = e - 1; k >= 0; k--) if (steps[k].kind === 'phase') { L = k; break; }
+  if (L < 1 || L + 1 > e - 1) return null;
+  const afterL = cloneValue(source.initialState);
+  for (let k = 0; k <= L; k++) if (applyRecorded(afterL, steps[k]) > 0) return null;
+  return (shared(source, L, e - 1, afterL).phaseState ?? null) as State['phase_state'] | null;
+}
+
 /** Rebuild Godot's state before the phase entry at `point` and collect the recorded actions after it. */
 export function godotRootAt(source: ReplaySource, point: GodotPoint, until: 'phase' | 'turn' = 'turn'): GodotRoot {
   if (!source.hasRecordedDiffs) throw new Error(`${source.label}: needs recorded diffs (bundle v2) to rebuild Godot's state`);
@@ -196,7 +217,7 @@ export function godotRecordingScenario(source: ReplaySource, root: GodotRoot, o:
       const o = observer ? { observer } : {};
       // A cold rebuild has no leaving-phase members: rebuild them once (as the engine's segments do).
       if (root.point.enterStep > 0 && (state.phase_state === undefined || state.phase_state === null)) {
-        if (leaving === undefined) leaving = rebuildLeavingLocal(source, root.point.enterStep, (entry) => segmentContext(source, entry));
+        if (leaving === undefined) leaving = sharedLeavingPhaseState(source, root.point.enterStep) ?? rebuildLeavingLocal(source, root.point.enterStep, (entry) => segmentContext(source, entry));
         if (leaving !== null) state.phase_state = cloneValue(leaving);
       }
       if (root.point.enterStep === 0) {
