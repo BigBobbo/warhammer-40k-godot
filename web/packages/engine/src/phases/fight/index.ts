@@ -289,7 +289,8 @@ export function fightUnrecordedCompletion(_ctx: EngineContext, state: State, ste
   const moved: { [uid: string]: { [idx: string]: { x?: number; y?: number } } } = {};
   for (const c of step.changes) {
     const m = /^units\.([^.]+)\.models\.(\d+)\.position(?:\.(x|y))?$/.exec(String(c.path));
-    if (m === null || c.op !== 'set') continue;
+    // a null position is a unit leaving the battlefield (e.g. into strategic reserves), not a consolidation move
+    if (m === null || c.op !== 'set' || c.value === null || c.value === undefined) continue;
     const at = ((moved[m[1]] ??= {})[m[2]] ??= {});
     if (m[3] === undefined) {
       const v = (c.value ?? {}) as Dict;
