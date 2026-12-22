@@ -22,6 +22,7 @@
     "./weapons": "./src/weapons/index.ts",
     "./missions": "./src/missions/index.ts",
     "./missions/secondary": "./src/missions/secondary/index.ts",
+    "./missions/primary": "./src/missions/primary/index.ts",
     "./geometry": "./src/geometry/index.ts",
     "./damage": "./src/damage/index.ts",
     "./rules/movetypes": "./src/rules/movetypes/index.ts",

@@ -128,3 +128,15 @@ test('policyFromDriver: an ActionDriver (the AI4 shape) plays and gets dispatch 
   assert.equal(fed.length, r.actions);
   assert.ok(fed.every(Boolean));
 });
+
+test('runPlayoutState: replaying a trace with the same seed reproduces the game state exactly (turn picker / play this branch)', async () => {
+  const { runPlayoutState } = await import('../src/index.ts');
+  const { computeStateHash } = await import('@w40k/engine/state');
+  const full = runPlayoutState(mini, miniState(), null, 77, 0, 'random', { startPhase: true, trace: true });
+  const k = 30;
+  const head = runPlayoutState(mini, miniState(), null, 77, 0, 'random', { startPhase: true, maxActions: k });
+  const replay = runPlayoutState(mini, miniState(), { id: 'replay', actions: full.result.trace!.slice(0, k).map((t) => t.action) }, 77, 0, undefined, { startPhase: true, maxActions: k });
+  assert.equal(replay.result.stop, 'max_actions');
+  assert.equal(computeStateHash(replay.state), computeStateHash(head.state));
+  assert.deepEqual(replay.state.units, head.state.units);
+});
