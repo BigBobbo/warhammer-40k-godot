@@ -47,8 +47,8 @@ import { sanitizeForJson } from '../state/serializer.ts';
 import { EXTENDED_HASH_KEYS, HASH_META_EXCLUDE, EXTENDED_HASH_TS_ONLY } from '../state/hash.ts';
 import { Phase, phaseName } from '../state/schema.ts';
 import { engineContextFor } from './engine-context.ts';
-import { engineRegistry } from './registry.ts';
 import { primeSecondaryRng } from '../missions/secondary/recover.ts';
+import { engineRegistry } from './registry.ts';
 import { drive, extendedStateHash, newReport, stateHash } from './replayer.ts';
 import type { ReplayOptions, ReplayStop, StopReason } from './replayer.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
@@ -99,6 +99,8 @@ export interface SegmentReport {
   stop: ReplayStop | null;
   /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
   exitCheck?: ExitCheck;
+  /** SegmentOptions.assistUnportedEntry applied at this segment's entry (the paths taken: entryAssisted). */
+  assistedEntry?: boolean;
   /** assistUnportedEntry: hashed paths taken from Godot's entry transition (the unported previous phase's exit writes). */
   entryAssisted?: string[];
 }
@@ -255,11 +257,17 @@ export function entryDecisionCursor(source: ReplaySource, entry: SegmentEntry, p
   return c;
 }
 
-function defaultCtx(source: ReplaySource, entry: SegmentEntry): EngineContext {
+/**
+ * The context a segment runs with by default: Godot's seed counter at the
+ * entry, the recorded AI window decisions from the entry's cursor, the
+ * secondary deck stream primed. `parts` adds context parts (e.g. services) —
+ * a custom ctxFor should build on this rather than on engineContextFor.
+ */
+export function segmentContext(source: ReplaySource, entry: SegmentEntry, parts: Partial<Parameters<typeof engineContextFor>[1]> = {}): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: entry.rngCounter ?? source.rng.counter }) : new SeedSource();
   const phase = Number(source.steps[entry.enterStep].phase);
   const leaving = engineRegistry().get(entry.fromPhase) !== undefined;
-  const ctx = engineContextFor(source, { seeds }, { windowDecisionCursor: entryDecisionCursor(source, entry, phase, leaving) ?? 0 });
+  const ctx = engineContextFor(source, { seeds, ...parts }, { windowDecisionCursor: entryDecisionCursor(source, entry, phase, leaving) ?? 0 });
   // Godot never saves the secondary deck RNG: continue its stream from where the recording had it (bench: deck seed = test seed).
   if (source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, entry.enterStep, source.rng.testModeSeed);
   return ctx;
@@ -348,7 +356,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       continue;
     }
     const state = pre.state;
-    const ctx = (opts.ctxFor ?? defaultCtx)(source, entry);
+    const ctx = (opts.ctxFor ?? segmentContext)(source, entry);
     const report = newReport(source, 'engine');
     // The first phase of the game is entered with no phase running (startPhase), as replay() does.
     const entryKind = prevStep < 0 ? 'start' : 'complete';
@@ -371,6 +379,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
               taken.push(p);
             }
             rep.entryAssisted = taken;
+            rep.assistedEntry = true;
           }
           inner?.(s, st);
         },

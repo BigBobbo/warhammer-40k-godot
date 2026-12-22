@@ -2,7 +2,7 @@
 // Replay recorded Godot games through the engine and print a progress line per file.
 //
 //   node web/packages/engine/src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects]
-//        [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] FILE...
+//        [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] [--assist-entry] FILE...
 // --segments (engine mode): per-phase segment replay (segments.ts): every stretch
 // Godot spent in PHASE, each from Godot's own state at its entry; one line per segment.
 // --assist-entry (with --segments, diagnostics): when the phase a segment leaves has
@@ -55,8 +55,8 @@ function main(argv: string[]): number {
   let uiEffects = true;
   let assistFile = '';
   let assistPaths: string[] = [];
-  let segmentPhases: number[] = [];
   let assistEntry = false;
+  let segmentPhases: number[] = [];
   const files: string[] = [];
   for (const a of argv) {
     if (a.startsWith('--mode=')) mode = a.slice(7) as 'engine' | 'recorded';

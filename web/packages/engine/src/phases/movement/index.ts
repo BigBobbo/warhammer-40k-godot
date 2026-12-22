@@ -390,7 +390,8 @@ export const movementPhase: PhaseHandler = {
     flushDeferred(ctx, state, tx);
     return windowed.process(ctx, state, action, tx);
   },
-  unrecordedCompletion(_ctx: EngineContext, state: State, recorded: readonly Change[]): Action | null {
+  unrecordedCompletion(_ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[] }): Action | null {
+    const recorded = step.changes;
     const l = ml(state);
     if (l._awaiting_rapid_ingress) return { type: 'DECLINE_RAPID_INGRESS', player: Number(l._rapid_ingress_player) };
     const ri = gdStr(l._rapid_ingress_unit_id ?? '');

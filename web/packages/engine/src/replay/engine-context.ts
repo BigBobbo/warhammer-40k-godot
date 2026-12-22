@@ -2,12 +2,11 @@
 // phase registry, the real core listeners (mission objective control at phase
 // end / turn end), the recorded seats, Godot's test-seed RNG scheme when the
 // recording used it (plan §2.3 rule 3; the counter starts where Godot's did),
-// every ported codex module registered on ctx.codex (Godot calls all its
-// codex modules for every game; each one guards on its own faction), the
+// and every ported codex module registered on ctx.codex (Godot calls all its
+// codex modules for every game; each one guards on its own faction), and the
 // full ctx.data table set Godot has loaded (node-data.ts; parts.data overrides
-// individual tables), the live stratagem rules, and the AI window decisions
-// the bundle recorded (plan §10.2c: ScriptedWindowDecider, from
-// `windowDecisionCursor`).
+// individual tables), the live stratagem rules, and the AI window decisions the
+// bundle recorded (plan §10.2c: ScriptedWindowDecider, from `windowDecisionCursor`).
 
 import { registerCodexModules } from '../codex/register.ts';
 import { createContext, seatsFromState } from '../core/registry.ts';
@@ -36,7 +35,7 @@ export function scriptedWindowDecider(source: ReplaySource, cursor = 0): Scripte
 
 export function engineContextFor(source: ReplaySource, parts: Partial<Parameters<typeof createContext>[0]> = {}, opts: EngineContextOptions = {}): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: source.rng.counter }) : new SeedSource();
-  const { hooks, data, ...rest } = parts;
+  const { hooks, data, stratagemRules, ...rest } = parts;
   const ctx = createContext({
     registry: engineRegistry(),
     seats: seatsFromState(source.initialState),
@@ -47,6 +46,7 @@ export function engineContextFor(source: ReplaySource, parts: Partial<Parameters
     hooks: { ...missionCoreHooks(), ...(hooks ?? {}) },
     ...rest,
   });
-  if (parts.stratagemRules === undefined) ctx.stratagemRules = liveStratagemRules(ctx);
+  // Item 2.14: the rules queries the stratagem layer can get from ported modules (parts.stratagemRules overrides).
+  ctx.stratagemRules = { ...liveStratagemRules(ctx), ...(stratagemRules ?? {}) };
   return ctx;
 }
