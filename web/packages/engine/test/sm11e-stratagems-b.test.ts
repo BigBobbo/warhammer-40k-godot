@@ -9,10 +9,12 @@
 //
 // NOT PORTED (and why) — each Godot check that needs code no session has
 // ported yet; the equivalent dispatcher / hook check is ported where one exists:
-//   - the "real hook" phase drives: END_COMMAND (CommandPhase, 2.11),
+//   - the "real hook" phase drives (END_COMMAND opening command_phase_main /
+//     command_phase_opponent and BEGIN_NORMAL_MOVE opening UPSTOPPABLE ADVANCE
+//     ARE driven through the real phases, on a copy of the staged state):
 //     SELECT_FIGHTER / pile-in / _ork11e_fod_intercept (FightPhase, 2.15),
 //     SELECT_SHOOTER / SHOOT / ORK11E_REACTIVE_MOVE_* (ShootingPhase, 2.13),
-//     BEGIN_NORMAL_MOVE / reactive moves (MovementPhase, 2.12), the follow-up
+//     the reactive-move follow-ups (MovementPhase, 2.12), the follow-up
 //     execution (strategic reserves placement, HAIL OF VENGEANCE shot): the
 //     window offers and the follow-up dicts are asserted instead;
 //   - SUPPRESSION VOLLEYS / ADAMANTINE TERROR battle-shock rolls read
@@ -54,7 +56,8 @@ import { GodotRng } from '../src/rng/pcg32.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { canUseStratagem, getFactionStratagemsForPlayer, getStratagem, getWindowOffers, loadFactionStratagems, onPhaseEnd, onTurnStart, useStratagem } from '../src/stratagems/index.ts';
 import { DATA } from './support/stratagem-goldens.ts';
-import { env, flagsOf, loadFixture, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
+import { act, declineWindows, enterPhase, env, flagsOf, loadFixture, phaseCtx, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
+import { getPendingStratagemWindow } from '../src/engine/windows/state.ts';
 import type { Obj } from './support/sm11e.ts';
 
 const ACTIVE = 'sm11e_m3b_active';
@@ -324,7 +327,17 @@ test('B. FOR THE EMPEROR! (command_phase_main / command_phase_opponent): +1 OC, 
   const ai = unit('U_ASSAULT_INTERCESSOR_SQUAD_A');
   const ocModel = ai.models[0];
   const oc0 = modelOc(ai, ocModel, ctx, S);
-  // END_COMMAND opening command_phase_main is CommandPhase (2.11): NOT PORTED; the window use itself:
+  // The real END_COMMAND opens command_phase_main for P1 (on a copy: the window use below runs on S).
+  {
+    const T = cloneValue(S);
+    const pctx = phaseCtx({ logger });
+    enterPhase(pctx, T, PHASE_COMMAND);
+    const r = act(pctx, T, { type: 'END_COMMAND', player: 1 });
+    const pend = getPendingStratagemWindow(T) ?? {};
+    assert.ok(String(pend.window_id ?? '') === 'command_phase_main' && Number(pend.player ?? 0) === 1, `END_COMMAND opens command_phase_main for P1: ${r.error ?? ''} / ${pend.window_id}`);
+    assert.ok(offerIds(pend.offers ?? []).includes(fe), `…offering FOR THE EMPEROR!: ${offerIds(pend.offers ?? [])}`);
+  }
+  // The window use itself:
   const cp0 = cp(1);
   const u = use(1, fe, 'U_ASSAULT_INTERCESSOR_SQUAD_A', { window_id: 'command_phase_main', phase: 'command' });
   assert.ok(u.success && cp(1) === cp0 - 1, `USE FOR THE EMPEROR! succeeds, CP -1: ${u.error ?? ''}`);
@@ -350,6 +363,20 @@ test('B. FOR THE EMPEROR! (command_phase_main / command_phase_opponent): +1 OC, 
   // The window entry CommandPhase opens after END_COMMAND (SMCodexB.opponent_command_window_entries).
   const entries = ctx.codex.concat('opponent_command_window_entries', env(ctx, S), 1) as Obj[];
   assert.deepEqual(entries.map((e) => [e.player, e.window_id]), [[2, 'command_phase_opponent']], 'END_COMMAND (Orks): command_phase_opponent entry for P2');
+  {
+    // The real END_COMMAND (Orks active): decline until P2's command_phase_opponent (Godot _decline_until).
+    const T = cloneValue(S);
+    const pctx = phaseCtx({ logger });
+    enterPhase(pctx, T, PHASE_COMMAND);
+    act(pctx, T, { type: 'END_COMMAND', player: 1 });
+    for (let n = 0; n < 8; n++) {
+      const w = getPendingStratagemWindow(T) ?? {};
+      if (Object.keys(w).length === 0 || (Number(w.player) === 2 && w.window_id === 'command_phase_opponent')) break;
+      act(pctx, T, { type: 'DECLINE_WINDOW_STRATAGEM', player: Number(w.player), window_id: String(w.window_id) });
+    }
+    const pend = getPendingStratagemWindow(T) ?? {};
+    assert.ok(pend.window_id === 'command_phase_opponent' && Number(pend.player) === 2, `END_COMMAND (Orks) opens command_phase_opponent for P2: ${pend.window_id}`);
+  }
   const c2 = cp(2);
   const u2 = use(2, fe2, 'U_ASSAULT_INTERCESSOR_SQUAD_A', { window_id: 'command_phase_opponent', phase: 'command' });
   assert.ok(u2.success && cp(2) === c2 - 1, `USE in the opponent's Command phase succeeds, CP -1: ${u2.error ?? ''}`);
@@ -746,9 +773,18 @@ test('G. STAND UNYIELDING / UPSTOPPABLE ADVANCE / MASTERFUL TACTICS', () => {
   stage(REACTIVE);
   phase(PHASE_MOVEMENT);
   assert.equal(can(2, sid(2, CSV_STAND), 'U_ERADICATOR_SQUAD_WITH_MELTA_RIFLES_A', { window_id: 'movement_phase_end', secondary_id: 'obj_home_2' }).can_use, false, "STAND UNYIELDING refused in the opponent's Movement phase");
-  // UPSTOPPABLE ADVANCE (BEGIN_NORMAL_MOVE opening the window: MovementPhase 2.12, NOT PORTED).
+  // UPSTOPPABLE ADVANCE — the real BEGIN_NORMAL_MOVE opens unit_selected_to_move (on a copy).
   stage(ACTIVE);
   const ua = sid(1, CSV_UPSTOPPABLE);
+  {
+    const T = cloneValue(S);
+    const pctx = phaseCtx({ logger });
+    enterPhase(pctx, T, PHASE_MOVEMENT);
+    declineWindows(pctx, T, 6);
+    const r2 = act(pctx, T, { type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_BALLISTUS_DREADNOUGHT_A', player: 1 });
+    const pend = getPendingStratagemWindow(T) ?? {};
+    assert.ok(String(pend.window_id ?? '') === 'unit_selected_to_move' && offerIds(pend.offers ?? []).includes(ua), `BEGIN_NORMAL_MOVE Ballistus opens unit_selected_to_move with UPSTOPPABLE ADVANCE: ${r2.error ?? JSON.stringify(r2.errors ?? '')} / ${pend.window_id}`);
+  }
   phase(PHASE_MOVEMENT);
   const mctx0 = { phase: 'movement', unit_id: 'U_BALLISTUS_DREADNOUGHT_A', move_type: 'normal' };
   assert.ok(offerIds(offers(1, 'unit_selected_to_move', mctx0)).includes(ua), 'unit_selected_to_move offers UPSTOPPABLE ADVANCE on the Ballistus');
