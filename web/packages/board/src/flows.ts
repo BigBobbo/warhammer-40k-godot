@@ -541,6 +541,27 @@ export function snapToContact(ctx: EngineContext, state: Dict, unitId: string): 
   return out;
 }
 
+/**
+ * ChargePhase's Heroic Intervention move in progress (15.11: the defender's unit, after USE_HEROIC_INTERVENTION),
+ * or null: heroic_intervention_unit_id + heroic_intervention_pending_charge {targets, mode, distance}.
+ */
+export function heroicInterventionMove(state: Dict): { unitId: string; player: number; mode: string; distance: number; targets: string[] } | null {
+  if (Number(state.meta?.phase) !== Phase.CHARGE) return null;
+  const l = state.phase_state?.charge ?? {};
+  const unitId = String(l.heroic_intervention_unit_id ?? '');
+  const pend = l.heroic_intervention_pending_charge ?? {};
+  if (unitId === '' || !state.units?.[unitId] || Object.keys(pend).length === 0) return null;
+  return { unitId, player: Number(l.heroic_intervention_player ?? state.units[unitId].owner ?? 0), mode: String(pend.mode ?? ''), distance: Number(pend.distance ?? 0), targets: ((pend.targets ?? []) as unknown[]).map(String) };
+}
+
+/** APPLY_HEROIC_INTERVENTION_MOVE for the HI unit translated by (dx, dy) (ChargeController's HI drag + Confirm). */
+export function heroicInterventionMoveAction(state: Dict, unitId: string, dx: number, dy: number, only?: ModelFilter): Dict {
+  const hi = heroicInterventionMove(state);
+  const paths: Dict = {};
+  for (const m of alive(state.units?.[unitId])) if (pick(only, unitId, m)) paths[String(m.id)] = [[Number(m.position.x), Number(m.position.y)], [Number(m.position.x) + dx, Number(m.position.y) + dy]];
+  return { type: 'APPLY_HEROIC_INTERVENTION_MOVE', actor_unit_id: unitId, player: hi?.player ?? 0, payload: { per_model_paths: paths } };
+}
+
 // ------------------------------------------------------------------ FIGHT
 
 /** PILE_IN / CONSOLIDATE of the whole unit (+ attached characters) by (dx, dy): movements keyed index / charId:index. */
@@ -745,6 +766,17 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
     }
     out.push({ type: 'DECLINE_REACTIVE_STRATAGEM', player, description: 'No stratagem' });
     return out;
+  }
+  if (d.kind === 'heroic_intervention' && Array.isArray(d.data.eligible_units)) {
+    // HeroicInterventionDialog (15.11): per eligible unit, a button per mode (Leap to Defend / Into the Fray), and decline
+    const rows = d.data.eligible_units as Dict[];
+    return [
+      ...rows.flatMap((r) => [
+        { type: 'USE_HEROIC_INTERVENTION', unit_id: String(r.unit_id), player: d.player, mode: 'leap_to_defend', description: `Heroic Intervention: ${nameOf(r)} — Leap to Defend` },
+        { type: 'USE_HEROIC_INTERVENTION', unit_id: String(r.unit_id), player: d.player, mode: 'into_the_fray', description: `Heroic Intervention: ${nameOf(r)} — Into the Fray` },
+      ]),
+      { type: 'DECLINE_HEROIC_INTERVENTION', player: d.player, description: 'No Heroic Intervention' },
+    ];
   }
   if (d.kind === 'rapid_ingress' && Array.isArray(d.data.eligible_units)) {
     // Rapid Ingress (end of the opponent's Movement phase): one button per eligible reserve unit, and decline

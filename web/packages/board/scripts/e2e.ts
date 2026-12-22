@@ -880,6 +880,44 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p5-snap-contact${SFX}.png`), fullPage: true });
   }
 
+  // Phase 5: Heroic Intervention (15.11) on the board — the Godot fixture hi_pretrigger (R? P2 Orks' Charge phase ends):
+  // P1's prompt per unit and mode, then the HI unit's drag -> APPLY_HEROIC_INTERVENTION_MOVE
+  {
+    await page.goto(`${url}?save=hi_pretrigger&seed=42&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.locator('#panel button[data-action-type="END_CHARGE"]').first().click();
+    const fray = page.locator('#panel button[data-action-type="USE_HEROIC_INTERVENTION"]', { hasText: 'Telemon Heavy Dreadnought — Into the Fray' });
+    const offered = await page.locator('#panel button[data-action-type="USE_HEROIC_INTERVENTION"]').allTextContents();
+    check((await fray.count()) >= 1 && offered.every((t) => t.endsWith('Into the Fray')), `END_CHARGE: P1's Heroic Intervention prompt, per unit and usable mode — no charged enemy, so no Leap to Defend (${offered.join(' | ')})`);
+    await fray.first().click();
+    const hm = page.locator('#hi-move');
+    check((await hm.count()) === 1 && (await hm.getAttribute('data-unit')) === 'U_TELEMON_HEAVY_DREADNOUGHT_I' && (await hm.getAttribute('data-mode')) === 'into_the_fray' && Number(await hm.getAttribute('data-distance')) > 0, `Into the Fray used: the HI move banner (${await hm.getAttribute('data-distance')}")`);
+    await hm.locator('button[data-ui="select"]').click();
+    check((await page.locator('#drag-hint').getAttribute('data-kind')) === 'hi', 'the HI unit is draggable (Heroic Intervention move)');
+    const HU = 'U_TELEMON_HEAVY_DREADNOUGHT_I';
+    const hd = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      const st = session.state;
+      const m = st.units[u].models[0].position;
+      const t = st.units.U_WARBOSS_B.models[0].position;
+      const len = Math.hypot(t.x - m.x, t.y - m.y);
+      for (let f = 0.95; f > 0.05; f -= 0.05) {
+        const d = [Math.round(((t.x - m.x) / len) * len * f), Math.round(((t.y - m.y) / len) * len * f)];
+        if (session.trial([F.heroicInterventionMoveAction(st, u, d[0], d[1])]).valid) return d;
+      }
+      return null;
+    }, HU);
+    check(hd !== null, `a legal HI move toward Warboss B (${JSON.stringify(hd)})`);
+    if (hd) {
+      await drag(HU, hd[0], hd[1], async () => {
+        check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true', 'HI drag: green ghost');
+      });
+      const r = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { last: h.slice(-3).map((x: any) => x.action.type), hi: s.state.units[u].flags?.heroic_intervention, phase: s.state.meta.phase }; }, HU);
+      check(r.last.includes('APPLY_HEROIC_INTERVENTION_MOVE') && r.hi === true, `drop: APPLY_HEROIC_INTERVENTION_MOVE accepted (flags.heroic_intervention, phase ${r.phase})`);
+      await page.screenshot({ path: join(out, `board-p5-hi-move${SFX}.png`), fullPage: true });
+    }
+  }
+
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */
   const legal = (unit: string, kind: string, toward: string, radii: number[]): Promise<[number, number] | null> =>
     page.evaluate(

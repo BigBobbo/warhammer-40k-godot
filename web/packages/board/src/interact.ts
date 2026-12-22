@@ -87,7 +87,7 @@ export interface BoardUIOptions {
   autoActions?: boolean;
 }
 
-type DragKind = 'move' | 'charge' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
+type DragKind = 'move' | 'charge' | 'hi' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
 
 /** Model positions a board move proposes, px: `index` (or `charId:index`) -> position; disembark: model order. */
 export type BoardDraft = { [modelKey: string]: { x: number; y: number } };
@@ -1083,6 +1083,9 @@ export class BoardUI {
       return this.session.validate({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: unitId }).valid ? 'move' : null;
     }
     if (phase === F.Phase.CHARGE && acts.some((a) => a.type === 'APPLY_CHARGE_MOVE')) return 'charge';
+    // Heroic Intervention (15.11): the defender's unit moves (its owner's seat), APPLY_HEROIC_INTERVENTION_MOVE on the drop
+    const hi = phase === F.Phase.CHARGE ? F.heroicInterventionMove(st) : null;
+    if (hi && hi.unitId === unitId && (!this.session.seat || this.session.seat === hi.player)) return 'hi';
     if (phase === F.Phase.FIGHT) {
       if (acts.some((a) => a.type === 'PILE_IN')) return 'PILE_IN';
       if (acts.some((a) => a.type === 'CONSOLIDATE')) return 'CONSOLIDATE';
@@ -1093,6 +1096,7 @@ export class BoardUI {
   #dragActions(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Dict[] {
     const st = this.state;
     if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only);
+    if (kind === 'hi') return [F.heroicInterventionMoveAction(st, unitId, dx, dy, only)];
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
     return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
   }
@@ -1854,6 +1858,16 @@ export class BoardUI {
     if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
   }
 
+  /**
+   * Whether a decision answer is offered: the phase's validate, and for Heroic Intervention a trial dispatch too
+   * (a mode without a target — Leap to Defend with no charged enemy within 12" — is refused only when processed).
+   */
+  #answerCheck(a: Dict): { valid: boolean } {
+    const v = this.session.validate(a);
+    if (!v.valid || a.type !== 'USE_HEROIC_INTERVENTION' || !this.session.trial) return v;
+    return this.session.trial([a]);
+  }
+
   #button(a: Dict, label?: string): string {
     const idx = this.#buttons.push(a) - 1;
     return `<button data-ui="act" data-idx="${idx}" data-action-type="${esc(String(a.type))}" data-unit="${esc(actionUnit(a))}">${esc(label ?? describeAction(a))}</button>`;
@@ -1936,12 +1950,19 @@ export class BoardUI {
       out.push(`<div id="reactive-move" data-phase="7" data-unit="${esc(mrm.unitId)}" data-player="${mrm.player}" data-source="${esc(mrm.source)}" data-max="${mrm.maxInches}" data-mine="${mine}"><b>${esc(mrm.source)} — Player ${mrm.player}</b><div class="rm-header">${esc(mrm.source)} — ${esc(this.#name(mrm.unitId))}</div>${mine ? `<div class="rm-rule hint">Normal move of up to ${mrm.maxInches.toFixed(0)}"${left.length ? ` (${Math.min(...left).toFixed(1)}" left)` : ''}: drag the unit on the board — the move is confirmed on the drop. The phase returns to Player ${String(st.meta?.active_player ?? '?')} after it.</div> <button data-ui="select" data-unit="${esc(mrm.unitId)}">Select ${esc(this.#name(mrm.unitId))}</button>` : `<span class="na">Waiting for Player ${mrm.player} to finish the move.</span>`}</div>`);
     }
 
+    // Heroic Intervention move pending (ChargeController's HI movement tools): the unit, its roll and targets
+    const hiMove = F.heroicInterventionMove(st);
+    if (hiMove) {
+      const mine = !s.seat || s.seat === hiMove.player;
+      out.push(`<div id="hi-move" data-unit="${esc(hiMove.unitId)}" data-player="${hiMove.player}" data-mode="${esc(hiMove.mode)}" data-distance="${hiMove.distance}" data-mine="${mine}"><b>Heroic Intervention${hiMove.mode === 'into_the_fray' ? ' (Into the Fray)' : hiMove.mode === 'leap_to_defend' ? ' (Leap to Defend)' : ''} — Player ${hiMove.player}</b> <span class="hint">${mine ? `${esc(this.#name(hiMove.unitId))}: move up to ${hiMove.distance}" into engagement range of ${hiMove.targets.map((t) => esc(this.#name(t))).join(', ')} — drag the unit (the move is applied on the drop).` : `Waiting for Player ${hiMove.player}'s Heroic Intervention move.`}</span>${mine ? ` <button data-ui="select" data-unit="${esc(hiMove.unitId)}">Select ${esc(this.#name(hiMove.unitId))}</button>` : ''}</div>`);
+    }
+
     // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
     const room = prompts && s.openDecisions ? s.openDecisions() : [];
     for (const d of room) {
       const dd = { kind: d.kind, player: d.player, data: d.data, actingPlayer: d.actingPlayer };
       const ok = (a: Dict): boolean => d.responses.length === 0 || d.responses.includes(String(a.type));
-      let cands = F.decisionAnswers((a) => s.validate(a), av.actions, dd, st).filter(ok);
+      let cands = F.decisionAnswers((a) => this.#answerCheck(a), av.actions, dd, st).filter(ok);
       // the room routes its decisions and is the judge: when the local copy refuses every answer (a lagging state), offer them anyway
       if (cands.length === 0) cands = F.decisionAnswers(() => ({ valid: true }), av.actions, dd, st).filter(ok);
       out.push(`<div class="decision room" data-decision-id="${esc(d.id)}" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b> ${cands.map((a) => `<button data-ui="room-decide" data-decision="${esc(d.id)}" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}">${esc(String(a.description ?? a.type))}</button>`).join(' ') || '<span class="na">answer from the prompt panel</span>'}</div>`);
@@ -1950,7 +1971,7 @@ export class BoardUI {
     // decision_required prompts (command / ability re-rolls, overwatch, heroic intervention, saves, ...)
     const decided = new Set<string>();
     if (!w && prompts) {
-      const open = this.decisions.map((d) => ({ d, answers: F.decisionAnswers((a) => s.validate(a), av.actions, d, st) })).filter((x) => x.answers.length > 0);
+      const open = this.decisions.map((d) => ({ d, answers: F.decisionAnswers((a) => this.#answerCheck(a), av.actions, d, st) })).filter((x) => x.answers.length > 0);
       this.decisions = open.map((x) => x.d);
       for (const { d, answers } of open) {
         const who = d.data.unit_id ?? d.data.vehicle_unit_id;
@@ -1965,7 +1986,7 @@ export class BoardUI {
       const chars = F.attachedCharacters(st, this.selected);
       out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
       const kind = this.#dragKind(this.selected);
-      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'PILE_IN' ? 'pile in' : 'consolidate'} (validated live by the engine).</div>`);
+      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : 'consolidate'} (validated live by the engine).</div>`);
       // SHOOTING: targets of the active shooter
       if (av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.selected) {
         out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
