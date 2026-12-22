@@ -1,0 +1,336 @@
+// The what-if panel: state source + turn -> options (engine actions) -> run
+// (N play-outs per option in a worker pool, common random numbers) -> compare
+// -> play a branch. One mount per element; calc conventions (innerHTML
+// re-render, delegated data-* events). .llm/whatif-ui-design.md.
+
+import type { Action, State } from '@w40k/engine/core';
+import { computeStateHash } from '@w40k/engine/state';
+import { branch, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
+import type { BranchReport, Choice, Executor, JsonValue, Scenario, ScenarioRef } from '@w40k/sim';
+import { adaptReport, margins } from './adapt.ts';
+import { BASELINE, defaultLabel, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
+import { errorsHtml, histogramHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
+import type { BuilderView, PolicyPreset } from './render.ts';
+import { loadSession, saveSession } from './session.ts';
+import type { RunSettings, StorageLike, WhatIfSession } from './session.ts';
+import type { RootSource, TimelinePoint } from './sources.ts';
+
+export interface PolicyOption extends PolicyPreset {
+  spec: JsonValue;
+}
+
+export interface MountOptions {
+  /** Main-thread scenario: legal actions, option checks, "play this branch". */
+  scenario: Scenario;
+  /** The same scenario for the workers. */
+  scenarioRef: ScenarioRef;
+  sources: RootSource[];
+  /** A worker pool (createBrowserPool); created on the first run, closed on cancel. */
+  createExecutor: () => Executor;
+  policies?: PolicyOption[];
+  storage?: StorageLike | null;
+  /** "Play this branch": the state after the option. Default: download it as JSON. */
+  onPlayBranch?: (state: State, option: Choice) => void;
+  defaultN?: number;
+  /** Display-only clock for the run time (data-ms); never reaches the sim. */
+  now?: () => number;
+}
+
+export interface WhatIfHandle {
+  readonly session: WhatIfSession;
+  /** Resolves when the current run (if any) has finished or was cancelled. */
+  idle(): Promise<void>;
+  destroy(): void;
+}
+
+function download(name: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
+  const policies = o.policies ?? [{ id: 'default', label: 'AI', spec: null }];
+  const now = o.now ?? (() => performance.now());
+  const fresh = (): WhatIfSession => ({
+    format: 'w40k-whatif/1',
+    sourceId: o.sources[0].id,
+    point: null,
+    options: [structuredClone(BASELINE) as Choice],
+    baseline: BASELINE.id,
+    run: { n: o.defaultN ?? 200, seedBase: null, untilRound: null, policy: policies[0].id },
+  });
+  let s: WhatIfSession = (o.storage ? loadSession(o.storage) : null) ?? fresh();
+  if (!o.sources.some((x) => x.id === s.sourceId)) s = fresh();
+
+  let rootCache: { key: string; state: State; hash: number; timeline: TimelinePoint[] } | null = null;
+  let builder: (BuilderView & { after: State }) | null = null;
+  let running: { done: number; total: number; started: number; partial: BranchReport | null } | null = null;
+  let runPromise: Promise<void> = Promise.resolve();
+  let executor: Executor | null = null;
+  let selected: string | null = null;
+  let lastMs: number | null = null;
+  let message = '';
+
+  const persist = (): void => {
+    if (o.storage) saveSession(o.storage, s);
+  };
+  const source = (): RootSource => o.sources.find((x) => x.id === s.sourceId) as RootSource;
+  const root = (): { state: State; hash: number; timeline: TimelinePoint[] } => {
+    const key = `${s.sourceId}@${s.point}`;
+    if (rootCache?.key !== key) {
+      const src = source();
+      const timeline = src.timeline();
+      if (timeline.length && (s.point === null || !timeline.some((p) => p.index === s.point))) s.point = timeline[0].index;
+      const state = src.stateAt(timeline.length ? s.point : null);
+      rootCache = { key: `${s.sourceId}@${s.point}`, state, hash: computeStateHash(state), timeline };
+    }
+    return rootCache;
+  };
+  const seedBase = (): number => s.run.seedBase ?? toSeed(root().hash);
+  const draftSeed = (): number => resolveSeeds({ base: seedBase() }, 1)[0];
+
+  const refreshBuilder = (): void => {
+    if (!builder) return;
+    const r = stateAfter(o.scenario, root().state, builder.steps, draftSeed());
+    builder.after = r.state;
+    builder.error = r.ok ? undefined : r.error;
+    const legal = legalIn(o.scenario, r.state, draftSeed());
+    builder.legal = legal.actions;
+    builder.actor = legal.actor;
+    builder.where = legal.where;
+  };
+
+  const render = (): void => {
+    const r = root();
+    const report = running?.partial ?? s.report;
+    const fresh = report && (running?.partial || s.reportRoot === r.hash);
+    let results = '';
+    if (report && fresh) {
+      const view = adaptReport(report, r.state);
+      results = statsHtml(view, running ? { done: running.done, total: running.total } : null, selected);
+      results += histogramHtml(report.options.map((op) => ({ id: op.id, label: op.label ?? op.id, margins: margins(op.results, report.meta.perspective) })));
+      results += errorsHtml(report.options.flatMap((op) => op.summary.errors.map((e) => ({ option: op.label ?? op.id, message: e.message, count: e.count }))));
+      if (!running && lastMs !== null) results += `<div class="tiny muted" id="whatif-time" data-ms="${Math.round(lastMs)}">${report.options.length} options × ${report.meta.seeds.length} play-outs in ${(lastMs / 1000).toFixed(1)} s</div>`;
+    } else if (report) {
+      results = '<div class="tiny muted">The last results were for another start; run again.</div>';
+    }
+    el.innerHTML = `<div class="wi">
+<div class="section"><h2>What if… — start</h2><div class="card">${sourceHtml(o.sources, s.sourceId, r.timeline, s.point, whereOf(r.state))}</div></div>
+<div class="section"><h2>Options</h2><div class="card">${optionsHtml(s.options, s.baseline, builder, running !== null)}</div></div>
+<div class="section"><h2>Run</h2><div class="card">${runHtml(s.run, seedBase(), policies, running ? { done: running.done, total: running.total } : null)}
+${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
+<div id="whatif-results">${results}</div></div></div>
+<div id="whatif-trace-host"></div>
+</div>`;
+  };
+
+  const run = (): void => {
+    if (running) return;
+    const r = root();
+    const st: RunSettings = s.run;
+    executor ??= o.createExecutor();
+    const started = now();
+    running = { done: 0, total: 0, started, partial: null };
+    message = '';
+    render();
+    const ex = executor;
+    runPromise = branch(r.state, s.options, {
+      scenario: o.scenarioRef,
+      policy: (policies.find((p) => p.id === st.policy) ?? policies[0]).spec,
+      n: st.n,
+      seeds: { base: seedBase() },
+      untilRound: st.untilRound ?? undefined,
+      baseline: s.baseline,
+      executor: ex,
+      onPartial: (rep, done, total) => {
+        if (!running) return;
+        running.done = done;
+        running.total = total;
+        running.partial = rep;
+        render();
+      },
+    }).then(
+      (rep) => {
+        lastMs = now() - started;
+        s.report = rep;
+        s.reportRoot = r.hash;
+        running = null;
+        persist();
+        render();
+      },
+      (e: unknown) => {
+        if (running) message = `The run failed: ${e instanceof Error ? e.message : String(e)}`;
+        running = null;
+        render();
+      },
+    );
+  };
+
+  const cancel = (): void => {
+    if (!running) return;
+    running = null;
+    message = 'Run cancelled.';
+    const ex = executor;
+    executor = null;
+    void ex?.close();
+    render();
+  };
+
+  const playBranch = (id: string): void => {
+    const opt = s.options.find((x) => x.id === id);
+    if (!opt) return;
+    const after = stateAfter(o.scenario, root().state, opt.actions, draftSeed());
+    if (!after.ok) {
+      message = `Option "${opt.label ?? opt.id}" no longer applies here: ${after.error ?? ''}`;
+      render();
+      return;
+    }
+    if (o.onPlayBranch) o.onPlayBranch(after.state, opt);
+    else download(`whatif-${opt.id}.json`, JSON.stringify(after.state));
+    // Also show how the median play-out of this option went (same seed set).
+    const res = s.report?.options.find((x) => x.id === id)?.results;
+    const host = el.querySelector('#whatif-trace-host');
+    if (res && host && s.report) {
+      const ms = margins(res, s.report.meta.perspective);
+      const valid = res.filter((x) => x.stop === 'game_end' || x.stop === 'horizon');
+      const order = valid.map((x, i) => [ms[i], x.index] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const median = order[Math.floor(order.length / 2)];
+      if (median) {
+        const k = median[1];
+        const pol = (policies.find((p) => p.id === s.run.policy) ?? policies[0]).spec;
+        const one = runPlayout(o.scenario, root().state, opt, s.report.meta.seeds[k], k, pol, { trace: true, untilRound: s.run.untilRound ?? undefined });
+        host.innerHTML = `<details class="card" id="whatif-trace" open><summary>Median play-out of “${opt.label ?? opt.id}” (seed ${one.seed}): VP ${one.vp[0]}–${one.vp[1]}, ${one.actions} actions</summary><ol class="tiny">${(one.trace ?? []).map((t) => `<li>R${t.round} P${t.player}: ${String(t.action.type)}${t.choice ? ' (option)' : ''}</li>`).join('')}</ol></details>`;
+      }
+    }
+  };
+
+  const onClick = (ev: Event): void => {
+    const t = (ev.target as HTMLElement).closest('[data-wi]') as HTMLElement | null;
+    if (!t || !el.contains(t)) return;
+    const what = t.dataset.wi;
+    const id = t.dataset.id ?? '';
+    switch (what) {
+      case 'add':
+        builder = { label: '', steps: [], legal: [], where: '', actor: 0, editing: null, after: root().state };
+        refreshBuilder();
+        break;
+      case 'edit': {
+        const opt = s.options.find((x) => x.id === id);
+        if (!opt) return;
+        builder = { label: opt.label ?? '', steps: opt.actions.slice(), legal: [], where: '', actor: 0, editing: opt.id, after: root().state };
+        refreshBuilder();
+        break;
+      }
+      case 'step': {
+        if (!builder) return;
+        const a = builder.legal[Number(t.dataset.i)];
+        if (!a) return;
+        builder.steps.push(structuredClone(a) as Action);
+        refreshBuilder();
+        if (builder.error) {
+          builder.steps.pop();
+          refreshBuilder();
+          builder.error = `${String(a.type)} was rejected here; it was not added.`;
+        }
+        break;
+      }
+      case 'undo-step':
+        builder?.steps.pop();
+        refreshBuilder();
+        break;
+      case 'cancel-option':
+        builder = null;
+        break;
+      case 'save-option': {
+        if (!builder || builder.steps.length === 0) return;
+        const label = builder.label.trim() || defaultLabel(builder.steps);
+        if (builder.editing) {
+          const opt = s.options.find((x) => x.id === builder!.editing);
+          if (opt) Object.assign(opt, { label, actions: builder.steps });
+        } else s.options.push({ id: nextOptionId(s.options.map((x) => x.id)), label, actions: builder.steps });
+        builder = null;
+        persist();
+        break;
+      }
+      case 'delete':
+        s.options = s.options.filter((x) => x.id !== id || x.id === s.baseline);
+        persist();
+        break;
+      case 'baseline':
+        s.baseline = id;
+        persist();
+        break;
+      case 'run':
+        run();
+        return;
+      case 'cancel':
+        cancel();
+        return;
+      case 'play':
+        playBranch(id);
+        return;
+      case 'select':
+        selected = id;
+        break;
+      default:
+        return;
+    }
+    render();
+  };
+
+  const onInput = (ev: Event): void => {
+    const t = ev.target as HTMLInputElement | HTMLSelectElement;
+    const what = t.dataset?.wiInput;
+    if (!what) return;
+    switch (what) {
+      case 'source':
+        s.sourceId = t.value;
+        s.point = null;
+        builder = null;
+        break;
+      case 'turn':
+        s.point = Number(t.value);
+        builder = null;
+        break;
+      case 'label':
+        if (builder) builder.label = t.value;
+        return; // no re-render while typing
+      case 'n':
+        s.run.n = Math.max(1, Math.min(5000, Math.trunc(Number(t.value)) || 1));
+        break;
+      case 'seed':
+        s.run.seedBase = t.value === '' ? null : Math.max(0, Math.trunc(Number(t.value)));
+        break;
+      case 'horizon':
+        s.run.untilRound = t.value === '' ? null : Number(t.value);
+        break;
+      case 'policy':
+        s.run.policy = t.value;
+        break;
+      default:
+        return;
+    }
+    persist();
+    render();
+  };
+
+  el.addEventListener('click', onClick);
+  el.addEventListener('change', onInput);
+  render();
+
+  return {
+    get session() {
+      return s;
+    },
+    idle: () => runPromise,
+    destroy() {
+      el.removeEventListener('click', onClick);
+      el.removeEventListener('change', onInput);
+      void executor?.close();
+    },
+  };
+}
