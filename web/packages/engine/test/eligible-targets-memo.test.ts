@@ -82,7 +82,8 @@ test('bit-identical: at every cf SHOOTING hash point the memoised answers and st
         const pMemo = shootingFor(ctx, memo, null);
         for (const unitId of Object.keys(s.units ?? {})) {
           const a = pFresh.hasEligibleTargets(unitId);
-          const b = pMemo.hasEligibleTargets(unitId);
+          // The phase no longer memoises (0 hits in played games); the memo is filled here with its answer.
+          const b = memoHasEligibleTargets(memo, ctx, unitId, () => pMemo.hasEligibleTargets(unitId));
           let hit = 0;
           const c = memoHasEligibleTargets(memo, ctx, unitId, () => {
             hit++;

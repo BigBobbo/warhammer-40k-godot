@@ -13,16 +13,19 @@
 import type { EngineContext, State } from '../../core/registry.ts';
 import { dist, f, lerp, vec, ZERO, polyToPx } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
-import { baseRadiusPx, makeShape, shapeBounds } from '../../geometry/bases.ts';
+import { baseRadiusPx, makeShape, shapeBoundRadiusPx, shapeBounds } from '../../geometry/bases.ts';
 import type { GeomModel } from '../../geometry/bases.ts';
 import { canMoveThrough11e, movementTerrainPenalty } from '../../geometry/terrain.ts';
 import type { TerrainPiece } from '../../geometry/terrain.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { ENGAGEMENT_RANGE_VERTICAL_INCHES } from '../../geometry/measure.ts';
-import { modelDistancePxState } from '../../rules/state-geometry.ts';
+import { modelDistancePxCached, modelDistancePxState, pxModelCache } from '../../rules/state-geometry.ts';
+import type { PxOf } from '../../rules/state-geometry.ts';
 import { ER_INCHES } from '../../rules/engagement.ts';
 import { isSuperHeavyWalker } from '../../rules/unit-abilities.ts';
-import { checkUnitCoherency, geomModel, modelOverlapsAnyWall, modelsOverlapPx, pxToPoint, terrainFeatures } from '../setup/placement.ts';
+import { checkUnitCoherency, geomModel, modelsOverlapPx, prepStateModelPx, preppedModelsOverlapPx, pxToPoint } from '../setup/placement.ts';
+import type { PxModel } from '../../geometry/bases.ts';
+import { modelOverlapsAnyWallMemo, terrainFeaturesMemo } from '../../rules/wall-overlap.ts';
 import { unitSkipsCollision } from '../setup/queries.ts';
 import { currentPlayer, getUnit } from '../base.ts';
 import { activeMoves, ml } from './local.ts';
@@ -75,8 +78,8 @@ export function modelAt(model: Dict, pos: V): Dict {
 }
 
 /** Measurement.is_in_engagement_range_shape_aware(m1, m2, er) for state models (px). */
-export function inErShapeAware(m1: Dict, m2: Dict, erIn: number): boolean {
-  if (modelDistancePxState(m1, m2) > erIn * 40.0) return false;
+export function inErShapeAware(m1: Dict, m2: Dict, erIn: number, px?: PxOf): boolean {
+  if ((px === undefined ? modelDistancePxState(m1, m2) : modelDistancePxCached(px, m1, m2)) > erIn * 40.0) return false;
   return Math.abs(Number(m1.elevation ?? 0.0) - Number(m2.elevation ?? 0.0)) <= ENGAGEMENT_RANGE_VERTICAL_INCHES;
 }
 
@@ -95,9 +98,10 @@ export function checkPlayer(state: State): number {
 }
 
 /** MovementPhase._is_position_in_engagement_range(unit_id, model_id, pos). */
-export function isPositionInEngagementRange(state: State, unitId: string, modelId: string, pos: V): boolean {
+export function isPositionInEngagementRange(state: State, unitId: string, modelId: string, pos: V, pxIn?: PxOf): boolean {
   const model = getModelInUnit(state, unitId, modelId);
   const atPos = modelAt(model, pos);
+  const px = pxIn ?? pxModelCache();
   const cp = checkPlayer(state);
   const units = state.units ?? {};
   for (const eid of Object.keys(units)) {
@@ -107,7 +111,7 @@ export function isPositionInEngagementRange(state: State, unitId: string, modelI
       if (!alive(em)) continue;
       const ep = modelPos(em);
       if (isZeroV(ep)) continue;
-      if (inErShapeAware(atPos, em, effectiveEr())) return true;
+      if (inErShapeAware(atPos, em, effectiveEr(), px)) return true;
     }
   }
   return false;
@@ -115,10 +119,11 @@ export function isPositionInEngagementRange(state: State, unitId: string, modelI
 
 /** MovementPhase._is_unit_engaged(unit_id). */
 export function isUnitEngagedMp(state: State, unitId: string): boolean {
+  const px = pxModelCache();
   for (const m of (getUnit(state, unitId).models ?? []) as Dict[]) {
     if (!alive(m)) continue;
     const p = modelPos(m);
-    if (!isZeroV(p) && isPositionInEngagementRange(state, unitId, String(m.id ?? ''), p)) return true;
+    if (!isZeroV(p) && isPositionInEngagementRange(state, unitId, String(m.id ?? ''), p, px)) return true;
   }
   return false;
 }
@@ -197,7 +202,7 @@ export function checkDenseTerrainGate(ctx: EngineContext, state: State, unitId: 
     return { valid: true, errors: [] };
   }
   const kw = terrainRuleKeywords(state, unitId, moveData);
-  const trav = canMoveThrough11e(kw, pxToPoint(from), pxToPoint(dest), terrainFeatures(state), [], geomModel(model), 11);
+  const trav = canMoveThrough11e(kw, pxToPoint(from), pxToPoint(dest), terrainFeaturesMemo(state), [], geomModel(model), 11);
   if (!trav.allowed) {
     let msg = `Dense terrain blocks this model's path (rule 13.06): ${trav.blockers.join(', ')}`;
     if (keywordsOf(getUnit(state, unitId)).includes('FLY')) msg += " — tick 'Take to the skies' to fly over it";
@@ -208,8 +213,20 @@ export function checkDenseTerrainGate(ctx: EngineContext, state: State, unitId: 
 
 /** TerrainManager.get_terrain_at_position: the first feature whose polygon holds the point. */
 function terrainAt(pos: V, features: readonly TerrainPiece[]): TerrainPiece | null {
-  for (const t of features) if (isPointInPolygonPx(pos, polyToPx(t.polygon ?? []))) return t;
+  const polys = pxPolygons(features);
+  for (let i = 0; i < features.length; i++) if (isPointInPolygonPx(pos, polys[i])) return features[i];
   return null;
+}
+
+/** polyToPx of each feature's polygon, once per features array (terrainFeaturesMemo reuses the array). */
+const PX_POLYS = new WeakMap<readonly TerrainPiece[], V[][]>();
+function pxPolygons(features: readonly TerrainPiece[]): V[][] {
+  let hit = PX_POLYS.get(features);
+  if (hit === undefined) {
+    hit = features.map((t) => polyToPx(t.polygon ?? []));
+    PX_POLYS.set(features, hit);
+  }
+  return hit;
 }
 
 /** TerrainManager.get_height_inches(piece). */
@@ -232,7 +249,7 @@ function canUnitMoveThroughTerrain(keywords: readonly unknown[], piece: TerrainP
 
 /** MovementPhase._get_vertical_climb_cost (T-103). */
 export function verticalClimbCost(state: State, from: V, to: V, unitId = ''): number {
-  const features = terrainFeatures(state);
+  const features = terrainFeaturesMemo(state);
   const fromT = terrainAt(from, features);
   const toT = terrainAt(to, features);
   if (unitId !== '' && toT !== null) {
@@ -250,7 +267,7 @@ export function movementTerrainPenaltyMp(ctx: EngineContext, state: State, from:
   if (unitHasKustomShokkBox(state, unitId)) return 0.0;
   let penalty = 0.0;
   const kw = unitId !== '' ? keywordsOf(getUnit(state, unitId)).map(String) : [];
-  penalty += movementTerrainPenalty(pxToPoint(from), pxToPoint(to), false, kw, terrainFeatures(state));
+  penalty += movementTerrainPenalty(pxToPoint(from), pxToPoint(to), false, kw, terrainFeaturesMemo(state));
   if (!ctx.codex.any('ignores_vertical_distance', { ctx, state }, unitId)) penalty += verticalClimbCost(state, from, to, unitId);
   if (logIt && penalty > 0.0) ctx.logger.info(`[7][INFO]   Terrain penalty: ${penalty.toFixed(1)}" (incl vertical, FLY=false)`);
   return penalty;
@@ -265,6 +282,43 @@ function pathSamples(from: V, to: V): V[] {
   return out;
 }
 
+/**
+ * Perf (not in Godot): a pre-filter for the path-crossing scans below. They test the moving model at
+ * every path sample against other models with (prepped) modelsOverlapPx, which can only be true when the two
+ * centres are within both bounding radii (+ float32 slack). A model farther than both radii + 3 px
+ * from the whole segment from -> to (every sample lies on it, give or take the float32 lerp) can
+ * therefore never overlap at any sample and is skipped. Only for proper shapes and board-sized
+ * coordinates (|x|, |y| <= 1e5 px), where the float32 rounding of the exact tests stays far below that.
+ */
+interface PathCull { from: V; to: V; reach: number; ok: boolean }
+function pathCull(model: Dict, from: V, to: V): PathCull {
+  const s = makeShape(model as GeomModel);
+  const ok = properShapeOf(s) && boardSizedV(from) && boardSizedV(to);
+  return { from, to, reach: shapeBoundRadiusPx(s) + 3.0, ok };
+}
+function farFromPath(c: PathCull, other: Dict, otherPos: V): boolean {
+  if (!c.ok || !boardSizedV(otherPos)) return false;
+  const s = makeShape(other as GeomModel);
+  if (!properShapeOf(s)) return false;
+  const r = c.reach + shapeBoundRadiusPx(s);
+  return segmentPointDistance(otherPos, c.from, c.to) > r;
+}
+const boardSizedV = (p: V): boolean => Math.abs(p.x) <= 1e5 && Math.abs(p.y) <= 1e5;
+function properShapeOf(s: ReturnType<typeof makeShape>): boolean {
+  if (s.type === 'circular') return s.radius > 0;
+  if (s.type === 'oval') return s.a > 0 && s.b > 0;
+  return s.length > 0 && s.width > 0;
+}
+/** Distance (double) from p to the segment a-b. */
+function segmentPointDistance(p: V, a: V, b: V): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  let t = l2 > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
 /** MovementPhase._path_crosses_enemy_bases. */
 export function pathCrossesEnemyBases(ctx: EngineContext, state: State, from: V, to: V, unitId: string, model: Dict): boolean {
   if (cus11eMovesThroughAllModels(ctx, state, unitId)) return false;
@@ -272,18 +326,26 @@ export function pathCrossesEnemyBases(ctx: EngineContext, state: State, from: V,
   if (shwOnlyTitanic) ctx.logger.info(`[7][INFO]   24.35 SUPER-HEAVY WALKER — ${unitId} may move through enemy models except TITANIC ones`);
   const cp = checkPlayer(state);
   const units = state.units ?? {};
-  for (const sample of pathSamples(from, to)) {
-    const atPos = modelAt(model, sample);
-    for (const eid of Object.keys(units)) {
-      const eu = units[eid] as Dict;
-      if ((eu.owner ?? 0) == cp) continue;
-      if (shwOnlyTitanic && !unitIsTitanic(eu)) continue;
-      for (const em of (eu.models ?? []) as Dict[]) {
-        if (!alive(em)) continue;
-        if (isZeroV(modelPos(em))) continue;
-        if (modelsOverlapPx(atPos, em)) return true;
-      }
+  // The enemy models the path is tested against, prepared once (Godot's loop order: sample, then
+  // unit, then model; the filters do not depend on the sample, so the first hit is the same).
+  const enemies: PxModel[] = [];
+  const cull = pathCull(model, from, to); // models too far from the whole path are left out (pathCull)
+  for (const eid of Object.keys(units)) {
+    const eu = units[eid] as Dict;
+    if ((eu.owner ?? 0) == cp) continue;
+    if (shwOnlyTitanic && !unitIsTitanic(eu)) continue;
+    for (const em of (eu.models ?? []) as Dict[]) {
+      if (!alive(em)) continue;
+      const ep = modelPos(em);
+      if (isZeroV(ep)) continue;
+      if (farFromPath(cull, em, ep)) continue;
+      enemies.push(prepStateModelPx(em));
     }
+  }
+  if (enemies.length === 0) return false;
+  for (const sample of pathSamples(from, to)) {
+    const atPos = prepStateModelPx(modelAt(model, sample));
+    for (const e of enemies) if (preppedModelsOverlapPx(atPos, e)) return true;
   }
   return false;
 }
@@ -293,24 +355,33 @@ export function pathCrossesMonsterVehicleBases(ctx: EngineContext, state: State,
   if (cus11eMovesThroughAllModels(ctx, state, unitId)) return false;
   const shwOnlyTitanic = shwMovesThroughModels(state, unitId);
   const units = state.units ?? {};
+  // The MONSTER / VEHICLE models, prepared once (same loop order and first hit as Godot's).
+  const others: Array<{ cid: string; m: PxModel }> = [];
+  const cull = pathCull(model, from, to); // models too far from the whole path are left out (pathCull)
+  for (const cid of Object.keys(units)) {
+    if (cid === unitId) continue;
+    const cu = units[cid] as Dict;
+    if (shwOnlyTitanic && !unitIsTitanic(cu)) continue;
+    const mv = keywordsOf(cu).some((k) => {
+      const u = String(k).toUpperCase();
+      return u === 'MONSTER' || u === 'VEHICLE';
+    });
+    if (!mv) continue;
+    for (const cm of (cu.models ?? []) as Dict[]) {
+      if (!alive(cm)) continue;
+      const cp = modelPos(cm);
+      if (isZeroV(cp)) continue;
+      if (farFromPath(cull, cm, cp)) continue;
+      others.push({ cid, m: prepStateModelPx(cm) });
+    }
+  }
+  if (others.length === 0) return false;
   for (const sample of pathSamples(from, to)) {
-    const atPos = modelAt(model, sample);
-    for (const cid of Object.keys(units)) {
-      if (cid === unitId) continue;
-      const cu = units[cid] as Dict;
-      if (shwOnlyTitanic && !unitIsTitanic(cu)) continue;
-      const mv = keywordsOf(cu).some((k) => {
-        const u = String(k).toUpperCase();
-        return u === 'MONSTER' || u === 'VEHICLE';
-      });
-      if (!mv) continue;
-      for (const cm of (cu.models ?? []) as Dict[]) {
-        if (!alive(cm)) continue;
-        if (isZeroV(modelPos(cm))) continue;
-        if (modelsOverlapPx(atPos, cm)) {
-          ctx.logger.info(`[7][INFO]   Path crosses MONSTER/VEHICLE model base in unit ${cid}`);
-          return true;
-        }
+    const atPos = prepStateModelPx(modelAt(model, sample));
+    for (const o of others) {
+      if (preppedModelsOverlapPx(atPos, o.m)) {
+        ctx.logger.info(`[7][INFO]   Path crosses MONSTER/VEHICLE model base in unit ${o.cid}`);
+        return true;
       }
     }
   }
@@ -342,12 +413,39 @@ export function isTouchingWithinTolerance(a: Dict, b: Dict): boolean {
 }
 
 /** MovementPhase._position_overlaps_other_models (staged destinations of every live move count). */
+/**
+ * Perf (not in Godot; from AI3): the staged destination per (source unit, model id) that
+ * positionOverlapsOtherModels' per-model search finds, built once per call at its first use:
+ * owners in key order; within an owner only the first matching staged move counts (the search
+ * breaks there); an owner whose match has a null dest lets the search go on to the next owner.
+ * Nested maps, so distinct id pairs can never share a key.
+ */
+function stagedDestinations(moves: Dict): Map<string, Map<string, unknown>> {
+  const staged = new Map<string, Map<string, unknown>>();
+  for (const owner of Object.keys(moves)) {
+    const seen = new Map<string, Set<string>>();
+    for (const sm of (moves[owner].staged_moves ?? []) as Dict[]) {
+      const mid = String(sm.model_id ?? '');
+      const src = String(sm.model_source_unit_id ?? owner);
+      let seenSrc = seen.get(src);
+      if (seenSrc === undefined) seen.set(src, (seenSrc = new Set()));
+      if (seenSrc.has(mid)) continue;
+      seenSrc.add(mid);
+      let byModel = staged.get(src);
+      if (byModel === undefined) staged.set(src, (byModel = new Map()));
+      if (!byModel.has(mid) || byModel.get(mid) === null) byModel.set(mid, sm.dest);
+    }
+  }
+  return staged;
+}
+
 export function positionOverlapsOtherModels(ctx: EngineContext, state: State, unitId: string, modelId: string, pos: V, modelData: Dict = {}): boolean {
   const base = Object.keys(modelData).length > 0 ? modelData : getModelInUnit(state, unitId, modelId);
   const check = modelAt(base, pos);
   if (unitSkipsCollision(ctx, state, unitId)) return false;
   const units = state.units ?? {};
   const moves = activeMoves(state);
+  let staged: Map<string, Map<string, unknown>> | null = null;
   for (const cid of Object.keys(units)) {
     if (unitSkipsCollision(ctx, state, cid)) continue;
     const models = (units[cid].models ?? []) as Dict[];
@@ -356,16 +454,9 @@ export function positionOverlapsOtherModels(ctx: EngineContext, state: State, un
       const omId = String(om.id ?? `m${i + 1}`);
       if (cid === unitId && omId === modelId) continue;
       if (!alive(om)) continue;
-      let other: unknown = null;
-      for (const owner of Object.keys(moves)) {
-        for (const sm of (moves[owner].staged_moves ?? []) as Dict[]) {
-          if (String(sm.model_id ?? '') !== omId) continue;
-          if (String(sm.model_source_unit_id ?? owner) !== cid) continue;
-          other = sm.dest;
-          break;
-        }
-        if (other !== null) break;
-      }
+      staged ??= stagedDestinations(moves);
+      const byModel = staged.get(cid);
+      let other: unknown = byModel !== undefined && byModel.has(omId) ? byModel.get(omId) : null;
       if (other === null) other = posDict(modelPos(om));
       const otherCheck = { ...om, position: other };
       if (modelsOverlapPx(check, otherCheck)) {
@@ -418,7 +509,7 @@ export function positionOutsideBoardBounds(state: State, pos: V, model: Dict): b
 
 /** The end-of-move wall gate (Measurement.model_overlaps_any_wall with the 13.06 keywords). */
 export function overlapsWallAt(ctx: EngineContext, state: State, model: Dict, pos: V, keywords: readonly string[]): boolean {
-  return modelOverlapsAnyWall(ctx, state, model, pos, Number(model.rotation ?? 0.0), keywords);
+  return modelOverlapsAnyWallMemo(ctx, state, model, pos, Number(model.rotation ?? 0.0), keywords);
 }
 
 /** MovementPhase._check_models_coherency(final_models): 11e 03.03 via AttackSequence.check_unit_coherency. */
