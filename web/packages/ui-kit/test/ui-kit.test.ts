@@ -19,6 +19,7 @@ import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, NOT_DIALOGS, dialogById, dialogForAction } from '../src/dialogs.ts';
 import { mountHud } from '../src/hud.ts';
+import { unitCardView } from '../src/unit-card.ts';
 import type { Hud } from '../src/hud.ts';
 import { mountPrompt, pendingRequests, promptHtml, requestFromResult } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
@@ -236,6 +237,17 @@ test('unit card: stats, wounds and weapons of the selected unit; the datasheet t
   assert.ok(el.querySelector('.uk-datasheet'), 'datasheet open');
   for (const w of unit.meta.weapons ?? []) assert.match(el.textContent ?? '', new RegExp(String(w.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   snapshot('fight.unit', el.innerHTML);
+});
+
+test('unit card: melee carriers from get_unit_melee_weapons; rendering never writes to the state', () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'fight')!;
+  const before = JSON.stringify(sc.state);
+  const v = unitCardView(modelFor(sc), 'U_WAZDAKKA_GUTSMEK_A');
+  const melee = v.weapons.filter((w) => w.type === 'Melee');
+  assert.ok(melee.length >= 2);
+  for (const w of melee) assert.equal(w.carriers, 1, w.name);
+  for (const w of v.weapons.filter((x) => x.type === 'Ranged')) assert.equal(w.carriers, 1, w.name);
+  assert.equal(JSON.stringify(sc.state), before, 'state unchanged by the loadout queries');
 });
 
 test('phase bar + army strip: current phase, CP / VP per player, strip click selects the unit', () => {

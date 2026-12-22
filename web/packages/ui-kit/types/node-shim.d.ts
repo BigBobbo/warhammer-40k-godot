@@ -75,6 +75,7 @@ declare module 'node:assert/strict' {
 }
 declare const process: {
   argv: string[];
+  execPath: string;
   env: Record<string, string | undefined>;
   exit(code?: number): never;
   exitCode?: number;

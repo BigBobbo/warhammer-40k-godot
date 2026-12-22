@@ -19,7 +19,7 @@
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
-    "dev": "vite demo",
+    "dev": "vite --config demo/vite.config.ts",
     "demo:states": "node scripts/make-demo-states.ts",
     "test:e2e": "node scripts/e2e.ts"
   },

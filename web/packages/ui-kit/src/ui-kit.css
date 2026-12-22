@@ -49,14 +49,15 @@
 .uk-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .uk-name { font-weight: 700; font-size: 15px; }
 .uk-sub { color: var(--uk-muted); font-size: 12px; }
-.uk-stats { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin: 8px 0; }
-.uk-stat { background: var(--uk-panel-2); border-radius: 4px; text-align: center; padding: 3px 0; }
-.uk-stat b { display: block; font-size: 15px; }
-.uk-stat span { font-size: 10px; color: var(--uk-muted); }
+.uk-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(38px, 1fr)); gap: 3px; margin: 8px 0; }
+.uk-stat { background: var(--uk-panel-2); border-radius: 4px; text-align: center; padding: 3px 0; margin: 0; }
+.uk-stat dt { font-size: 10px; color: var(--uk-muted); }
+.uk-stat dd { margin: 0; font-size: 15px; font-weight: 700; }
 .uk-life { margin: 6px 0; }
 .uk-pips { display: flex; flex-wrap: wrap; gap: 2px; }
-.uk-pips > span { width: 9px; height: 9px; border-radius: 2px; background: var(--uk-line); }
-.uk-pips > span.uk-pip-fill { background: var(--uk-good); }
+.uk-pip { position: relative; width: 14px; height: 8px; border-radius: 2px; background: var(--uk-line); overflow: hidden; }
+.uk-pip-fill { position: absolute; inset: 0 auto 0 0; background: var(--uk-good); }
+.uk-pip.uk-dead { background: #3a2226; }
 .uk-models { font-size: 12px; color: var(--uk-muted); }
 .uk-weapons, .uk-abilities, .uk-keywords { margin-top: 6px; }
 .uk-abilities details { border-bottom: 1px solid var(--uk-line); padding: 3px 0; }
@@ -71,7 +72,8 @@
 .uk-log li { padding: 2px 0; display: flex; gap: 6px; }
 .uk-log-type { font-size: 10px; color: var(--uk-muted); min-width: 0; flex: none; }
 .uk-log-text { flex: 1; }
-.uk-dice-log { max-height: 320px; overflow-y: auto; }
+.uk-dice-log { max-height: 320px; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.uk-dice-entry { margin-bottom: 6px; }
 .uk-dice-block { background: var(--uk-panel-2); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
 .uk-dice-head { display: flex; justify-content: space-between; gap: 6px; }
 .uk-dice { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
@@ -83,13 +85,23 @@
 .uk-cpbadge { font-weight: 700; color: var(--uk-accent); }
 .uk-strat-group { margin-top: 6px; }
 .uk-strat-list { list-style: none; margin: 0; padding: 0; }
-.uk-strat-list li { display: flex; gap: 6px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--uk-line); }
-.uk-strat-main { flex: 1; min-width: 0; }
+.uk-strat { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'main btn' 'status btn' 'details details'; gap: 2px 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--uk-line); }
+.uk-strat-main { grid-area: main; min-width: 0; }
+.uk-strat-status { grid-area: status; font-size: 11px; color: var(--uk-muted); }
+.uk-strat-status.uk-good { color: var(--uk-good); }
+.uk-strat > details { grid-area: details; color: var(--uk-muted); }
+.uk-strat > details p { margin: 3px 0; }
+.uk-strat > .uk-btn { grid-area: btn; }
+.uk-strat:not(.uk-eligible) .uk-strat-name { color: var(--uk-muted); }
 .uk-strat-name { font-weight: 600; }
 
 /* secondaries */
 .uk-scores { display: flex; gap: 6px; }
-.uk-missions { list-style: none; margin: 0; padding: 0; }
+.uk-missions { list-style: none; margin: 4px 0 8px; padding: 0; }
+.uk-mission { padding: 3px 0; border-bottom: 1px solid var(--uk-line); }
+.uk-sec-player { margin-bottom: 6px; }
+.uk-sec-player.uk-p1 .uk-sec-name { color: var(--uk-p1); }
+.uk-sec-player.uk-p2 .uk-sec-name { color: var(--uk-p2); }
 .uk-sec-head { display: flex; justify-content: space-between; }
 .uk-sec-name { font-weight: 600; }
 
@@ -117,6 +129,8 @@
 .uk-strip-unit:hover { outline: 1px solid var(--uk-line); }
 .uk-strip-unit.uk-selected { outline: 1px solid var(--uk-accent); }
 .uk-strip-unit.uk-destroyed { opacity: .4; text-decoration: line-through; }
+.uk-card-head.uk-p1 .uk-name { color: var(--uk-p1); }
+.uk-card-head.uk-p2 .uk-name { color: var(--uk-p2); }
 .uk-strip-unit.uk-reserves, .uk-strip-unit.uk-embarked, .uk-strip-unit.uk-undeployed { opacity: .75; font-style: italic; }
 .uk-strip-unit.uk-character .uk-strip-name::before { content: '★ '; color: var(--uk-accent); }
 .uk-strip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -160,10 +174,14 @@
 .uk-hud:not(.uk-phone) .uk-hud-army-sheet { display: none; }
 
 /* Phone: board on top, a bottom sheet with one pane per tab. */
-.uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(200px, 1fr) minmax(0, 45%); grid-template-areas: 'top' 'board' 'side'; }
+.uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 46%); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'side'; }
 .uk-hud.uk-phone .uk-hud-left { display: none; }
 .uk-hud.uk-phone .uk-hud-pane { display: none; }
-.uk-hud.uk-phone .uk-hud-side { gap: 0; }
+.uk-hud.uk-phone .uk-hud-side { gap: 0; overflow: hidden; }
+.uk-hud.uk-phone .uk-hud-side .uk-tabs { flex-wrap: nowrap; overflow-x: auto; flex: none; scrollbar-width: none; }
+.uk-hud.uk-phone .uk-tab { flex: none; }
+.uk-hud.uk-phone .uk-hud-pane { overflow-y: auto; min-height: 0; flex: 1; }
+.uk-hud.uk-phone .uk-hud-pane > .uk-panel { border-top-left-radius: 0; }
 .uk-hud.uk-phone[data-uk-tab-active='controls'] [data-uk-tabpane='controls'],
 .uk-hud.uk-phone[data-uk-tab-active='unit'] [data-uk-tabpane='unit'].uk-hud-pane,
 .uk-hud.uk-phone[data-uk-tab-active='army'] [data-uk-tabpane='army'].uk-hud-pane,
@@ -173,6 +191,6 @@
 .uk-hud.uk-phone[data-uk-tab-active='dice'] [data-uk-tabpane='dice'] { display: block; }
 .uk-hud.uk-phone .uk-phase-bar { gap: 6px; font-size: 12px; }
 .uk-hud.uk-phone .uk-step { padding: 2px 5px; font-size: 11px; }
-.uk-hud.uk-phone .uk-hud-prompt { left: var(--uk-gap); right: var(--uk-gap); bottom: var(--uk-gap); }
+.uk-hud.uk-phone .uk-hud-prompt { left: 4px; right: 4px; bottom: 4px; }
 .uk-hud.uk-phone .uk-hud-prompt > .uk-panel { width: 100%; max-height: 55vh; }
 .uk-hud.uk-phone .uk-btn { min-height: 40px; }

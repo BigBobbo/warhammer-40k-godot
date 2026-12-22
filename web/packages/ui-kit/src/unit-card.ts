@@ -6,7 +6,9 @@
 // and engine queries; nothing is computed here that the engine decides.
 
 import { UNIT_STATUS_NAMES } from '@w40k/engine/state';
+import { cloneValue } from '@w40k/engine/core';
 import { generateWeaponId, getUnitWeapons } from '@w40k/engine/data';
+import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
 import type { LoadoutContext } from '@w40k/engine/data';
 import { isUnitEngaged } from '@w40k/engine/targeting';
 import { esc, isDict, mountPanel, num, unitLabel } from './model.ts';
@@ -93,9 +95,14 @@ function weaponName(w: Dict): string {
 /** The models carrying each weapon (by datasheet weapon name), from RulesEngine.get_unit_weapons. */
 function carriersByName(unitId: string, state: State, loadout: LoadoutContext | undefined, weapons: Dict[]): Map<string, number> | null {
   if (loadout === undefined) return null;
-  let per: { [modelId: string]: string[] };
+  // Both queries resolve the unit's loadout in place (RulesEngine._ensure_loadout_resolved):
+  // they get a copy of the unit, so rendering never writes to the host's state.
+  const board = (): State => ({ ...state, units: { ...state.units, [unitId]: cloneValue(state.units?.[unitId]) } });
+  let ranged: { [modelId: string]: string[] };
+  let melee: { [modelKey: string]: unknown[] };
   try {
-    per = getUnitWeapons(unitId, state, loadout);
+    ranged = getUnitWeapons(unitId, board(), loadout);
+    melee = getUnitMeleeWeapons(unitId, board(), loadout);
   } catch {
     return null;
   }
@@ -104,9 +111,14 @@ function carriersByName(unitId: string, state: State, loadout: LoadoutContext | 
   // RulesEngine._generate_weapon_id (with and without the type suffix, as get_weapon_profile matches).
   const idOf = (w: Dict): string[] => [generateWeaponId(weaponName(w), String(w.type ?? '')), generateWeaponId(weaponName(w))];
   for (const w of weapons) {
-    const ids = idOf(w);
     let n = 0;
-    for (const [mid, list] of Object.entries(per)) if (alive.has(mid) && list.some((x) => ids.includes(x.split('__fd')[0]))) n++;
+    if (String(w.type ?? '').toLowerCase() === 'melee') {
+      // get_unit_melee_weapons: "m<index>" -> weapon names, alive models only.
+      for (const list of Object.values(melee)) if (list.some((x) => String(x) === weaponName(w))) n++;
+    } else {
+      const ids = idOf(w);
+      for (const [mid, list] of Object.entries(ranged)) if (alive.has(mid) && list.some((x) => ids.includes(x.split('__fd')[0]))) n++;
+    }
     counts.set(weaponName(w) + '|' + String(w.type ?? ''), n);
   }
   return counts;
