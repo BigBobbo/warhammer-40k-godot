@@ -6,7 +6,9 @@
 //      FINAL SCORE, Battle Rounds, VP Progression chart, Return to Menu;
 //   3. settings (settings.ts / SettingsMenu.gd): tabs, Music Volume default, Mute / auto-allocate
 //      emitted, 74 key rows, a rebind with its conflict cleared (desktop), Esc / Close;
-//   4. no page errors; screenshots.
+//   4. Mathhammer (mathhammer.ts, the web Combat Calc adapter) on g28's state before the first shot:
+//      weapons, the 29 shooting-phase toggles, Run Simulation -> Damage Distribution from the calc, toggle clears;
+//   5. no page errors; screenshots.
 //
 //   npm run test:e2e:panels -w @w40k/ui-kit [-- --out DIR]
 // Output: web/test-results/ui-kit-panels/ (git-ignored) unless --out.
@@ -153,6 +155,23 @@ try {
       await set.locator('[data-uk-set-close]').click();
       check((await page.locator('.uk-settings').count()) === 0, 'phone settings: Close');
     }
+
+    // 4. Mathhammer (mathhammer.ts): the calc adapter on g28's recorded state before the first shot.
+    await page.goto(`${url}#mathhammer`);
+    await page.waitForFunction('window.__ukReady === true && window.__ukCalc === true');
+    await page.locator('#demo-mathhammer').click();
+    const mh = page.locator('.uk-mathhammer');
+    await mh.waitFor();
+    check(/🎲 Mathhammer Analysis/.test((await mh.textContent()) ?? '') && (await mh.locator('[data-uk-mh-weapon]').count()) >= 1, `${vp.name} mathhammer: panel with the attacker's ranged weapons`);
+    check((await mh.locator('[data-uk-mh-toggle]').count()) === 29, `${vp.name} mathhammer: the 29 rule toggles of the shooting phase (none is melee-only)`);
+    await mh.locator('[data-uk-mh-run]').click();
+    await mh.locator('[data-uk-mh-subtitle]').waitFor();
+    const sub = (await mh.locator('[data-uk-mh-subtitle]').textContent()) ?? '';
+    check(/^Mean: \d+\.\d wounds {2}\| {2}\d+ unique outcomes$/.test(sub) && (await mh.locator('[data-uk-mh-bar]').count()) >= 1, `${vp.name} mathhammer: Damage Distribution (${sub})`);
+    check(/5000 trials/.test((await mh.locator('[data-uk-mh-results]').textContent()) ?? ''), `${vp.name} mathhammer: summary from the calc (5000 trials)`);
+    await shot('mathhammer');
+    await mh.locator('[data-uk-mh-toggle="cover"]').click();
+    check((await mh.locator('[data-uk-mh-bar]').count()) === 0 && /Run a simulation to see results/.test((await mh.textContent()) ?? ''), `${vp.name} mathhammer: a toggle clears the results`);
 
     check(errors.length === 0, `${vp.name} no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
   }

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { scenarios } from '../test/scenarios.ts';
 import { codexScenarios } from '../test/codex-scenarios.ts';
 import { recordedPoints } from '../test/fixture.ts';
+import { G28, recordedStates } from '../test/codex-scenarios.ts';
 
 const dir = fileURLToPath(new URL('../demo/public/', import.meta.url));
 mkdirSync(dir, { recursive: true });
@@ -21,6 +22,13 @@ const out = [
     const { points } = recordedPoints();
     const last = points[points.length - 1];
     return { id: 'game_over', title: 'Game over — cf_g01 final state', step: last.step, viewer: 1, selectedUnitId: null, state: last.state, log: [] };
+  })(),
+  // Mathhammer (mathhammer.ts): g28's recorded state before the first SHOOT — attacker selected, its target in `target`.
+  ((): Record<string, unknown> => {
+    const { source, states } = recordedStates(G28);
+    const i = source.steps.findIndex((s) => s.kind === 'action' && s.action?.type === 'SHOOT' && Array.isArray((s.action as unknown as { payload?: { assignments?: unknown } }).payload?.assignments));
+    const a = source.steps[i].action as unknown as { actor_unit_id: string; player: number; payload: { assignments: Array<{ target_unit_id: string }> } };
+    return { id: 'mathhammer', title: 'Mathhammer — g28 first shot', step: i - 1, viewer: a.player, selectedUnitId: a.actor_unit_id, target: a.payload.assignments[0].target_unit_id, state: states[i - 1], log: [], game: 'g28' };
   })(),
   ...codexScenarios().scenarios.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g28' })),
 ];
