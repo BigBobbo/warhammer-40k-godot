@@ -102,7 +102,7 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
 
   const refreshBuilder = (): void => {
     if (!builder) return;
-    const r = stateAfter(o.scenario, root().state, builder.steps, draftSeed());
+    const r = stateAfter(o.scenario, root().state, builder.steps, draftSeed(), { startPhase: source().startPhase });
     builder.after = r.state;
     builder.error = r.ok ? undefined : r.error;
     const legal = legalIn(o.scenario, r.state, draftSeed());
@@ -180,6 +180,7 @@ ${luck}
     render();
     const ex = executor;
     runPromise = branch(r.state, choices, {
+      startPhase: source().startPhase,
       scenario: o.scenarioRef,
       policy: (policies.find((p) => p.id === st.policy) ?? policies[0]).spec,
       n: st.n,
@@ -229,7 +230,7 @@ ${luck}
   const playBranch = (id: string): void => {
     const opt = s.options.find((x) => x.id === id);
     if (!opt) return;
-    const after = stateAfter(o.scenario, root().state, opt.actions, draftSeed());
+    const after = stateAfter(o.scenario, root().state, opt.actions, draftSeed(), { startPhase: source().startPhase });
     if (!after.ok) {
       message = `Option "${opt.label ?? opt.id}" no longer applies here: ${after.error ?? ''}`;
       render();
@@ -248,7 +249,7 @@ ${luck}
       if (median) {
         const k = median[1];
         const pol = (policies.find((p) => p.id === s.run.policy) ?? policies[0]).spec;
-        const one = runPlayout(o.scenario, root().state, opt, s.report.meta.seeds[k], k, pol, { trace: true, untilRound: s.run.untilRound ?? undefined });
+        const one = runPlayout(o.scenario, root().state, opt, s.report.meta.seeds[k], k, pol, { trace: true, untilRound: s.run.untilRound ?? undefined, startPhase: source().startPhase });
         host.innerHTML = `<details class="card" id="whatif-trace" open><summary>Median play-out of “${esc(opt.label ?? opt.id)}” (seed ${one.seed}): VP ${one.vp[0]}–${one.vp[1]}, ${one.actions} actions</summary><ol class="tiny">${(one.trace ?? []).map((t) => `<li>R${t.round} P${t.player}: ${esc(String(t.action.type))}${t.choice ? ' (option)' : ''}</li>`).join('')}</ol></details>`;
       }
     }

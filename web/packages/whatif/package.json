@@ -11,6 +11,7 @@
     "./controller": "./src/controller.ts",
     "./sources": "./src/sources.ts",
     "./session": "./src/session.ts",
+    "./calc-table": "./src/calc-table.ts",
     "./whatif.css": "./src/whatif.css"
   },
   "scripts": {

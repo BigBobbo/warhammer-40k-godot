@@ -30,11 +30,15 @@ export interface RootSource {
    * the game was played with (its dice, via Choice.diceSeed).
    */
   turn?(index: number): { actions: Action[]; diceSeed: number; label: string };
+  /** The root has not entered its phase yet (a calc live table at the start of a turn): runs start it (startPhase). */
+  startPhase?: boolean;
 }
 
-/** A state as is (a loaded save, a live table, a fixture). */
-export function stateSource(id: string, label: string, state: State): RootSource {
-  return { id, label, timeline: () => [], stateAt: () => structuredClone(state) as State };
+/** A state as is (a loaded save, a fixture). `startPhase`: the state has not entered meta.phase yet. */
+export function stateSource(id: string, label: string, state: State, startPhase = false): RootSource {
+  const src: RootSource = { id, label, timeline: () => [], stateAt: () => structuredClone(state) as State };
+  if (startPhase) src.startPhase = true;
+  return src;
 }
 
 export interface RecordedGame {

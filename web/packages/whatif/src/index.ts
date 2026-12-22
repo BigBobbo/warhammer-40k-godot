@@ -13,3 +13,5 @@ export type { RootSource, TimelinePoint, RecordedGame } from './sources.ts';
 export { saveSession, loadSession, STORAGE_KEY, saveLoadedFile, loadLoadedFile, ROOT_KEY } from './session.ts';
 export type { WhatIfSession, RunSettings, StorageLike, LoadedFile } from './session.ts';
 export { esc, luckHtml, statsHtml, histogramHtml, optionsHtml, runHtml, sourceHtml, errorsHtml } from './render.ts';
+export { calcTableToState, calcTableSource, longAxisTurn } from './calc-table.ts';
+export type { CalcLiveTable, CalcLiveSide, CalcToken, CalcTokenModel, CalcTableDeps, CalcTableResult } from './calc-table.ts';
