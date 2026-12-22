@@ -53,9 +53,15 @@ test('validate_action layers 1-3: schema, authority (missing player = the seat),
   const fight = { ...room.state, meta: { ...room.state.meta, phase: Phase.FIGHT, active_player: 1 }, units: { F2: { owner: 2 } }, phase_state: { fight: { active_fighter_id: 'F2' } } };
   assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).valid, true);
   assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_SAVES', player: 2 }, 2).valid, true);
-  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_WOUNDS', player: 1 }, 1).valid, true, 'turn-valid as ever for the active player (the engine checks the stage)');
+  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_WOUNDS', player: 1 }, 1).reason, "Player 2's fighter", 'not even the active player resolves the other seat\'s fighter');
+  for (const t of ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE']) assert.equal(validateSeatAction(ctx, fight, { type: t, player: 1 }, 1).reason, "Player 2's fighter", t);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'ROLL_DICE', player: 2 }, 2).valid, true, 'the fighter\'s owner, exempt from the turn (Godot)');
+  assert.equal(validateSeatAction(ctx, fight, { type: 'ASSIGN_ATTACKS', unit_id: 'F2', player: 1 }, 1).reason, "Player 2's unit");
+  for (const t of ['SKIP_UNIT', 'SELECT_FIGHTER', 'PILE_IN', 'CONSOLIDATE']) assert.equal(validateSeatAction(ctx, fight, { type: t, unit_id: 'F2', player: 1 }, 1).reason, "Player 2's unit", `${t} of the other seat's unit`);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'SKIP_UNIT', unit_id: 'F2', player: 2 }, 2).valid, true);
+  assert.equal(validateSeatAction(ctx, { ...fight, phase_state: { fight: { active_fighter_id: '' } } }, { type: 'ROLL_DICE', player: 1 }, 1).valid, true, 'no active fighter: no owner check');
   const fight1 = { ...fight, units: { F1: { owner: 1 } }, phase_state: { fight: { active_fighter_id: 'F1' } } };
-  assert.equal(validateSeatAction(ctx, fight1, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).reason, 'Not your turn', 'not for the other seat');
+  assert.equal(validateSeatAction(ctx, fight1, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).reason, "Player 1's fighter", 'not for the other seat');
   const shooting = { ...fight, meta: { ...fight.meta, phase: Phase.SHOOTING } };
   assert.equal(validateSeatAction(ctx, shooting, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).reason, 'Not your turn', 'outside the Fight phase: the active player only');
 });

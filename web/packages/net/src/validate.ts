@@ -42,9 +42,17 @@ export const TURN_EXEMPT_ACTIONS: ReadonlySet<string> = new Set([
  */
 export const FIGHT_STAGED_ACTIONS: ReadonlySet<string> = new Set(['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'USE_FIGHT_REROLL']);
 
+/** Fight steps of one fighter's activation: only its owner sends them (checked in FIGHT, before the turn rule). */
+/** ... and those naming a unit (unit_id / actor_unit_id): only that unit's owner sends them. */
+export const UNIT_OWNED_FIGHT_ACTIONS: ReadonlySet<string> = new Set(['ASSIGN_ATTACKS', 'SELECT_FIGHTER', 'SELECT_MELEE_WEAPON', 'PILE_IN', 'CONSOLIDATE', 'SKIP_UNIT']);
+export const FIGHTER_OWNED_ACTIONS: ReadonlySet<string> = new Set(['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', ...FIGHT_STAGED_ACTIONS, ...UNIT_OWNED_FIGHT_ACTIONS]);
+
+function unitOwner(state: State, unitId: string): number {
+  return unitId === '' ? -1 : Math.trunc(Number((state.units as Dict | undefined)?.[unitId]?.owner ?? -1));
+}
+
 function activeFighterOwner(state: State): number {
-  const fid = String((state.phase_state as Dict | undefined)?.fight?.active_fighter_id ?? '');
-  return fid === '' ? -1 : Math.trunc(Number((state.units as Dict | undefined)?.[fid]?.owner ?? -1));
+  return unitOwner(state, String((state.phase_state as Dict | undefined)?.fight?.active_fighter_id ?? ''));
 }
 
 /**
@@ -73,6 +81,13 @@ export function validateSeatAction(ctx: EngineContext, state: State, action: Dic
   if (!('player' in a)) a.player = seat;
   const claimed = Math.trunc(Number(a.player ?? -1));
   if (claimed !== seat) return { valid: false, reason: `Player ID mismatch (claimed=${claimed}, expected=${seat})`, action: a };
+  // FIGHT: the active fighter's attack steps belong to its owner (Godot's exempt list lets either
+  // seat send them: fights alternate; the engine does not check who resolves whose attacks).
+  if (Number(state.meta?.phase) === Phase.FIGHT && FIGHTER_OWNED_ACTIONS.has(type)) {
+    const uid = String(a.unit_id ?? a.actor_unit_id ?? '');
+    const owner = UNIT_OWNED_FIGHT_ACTIONS.has(type) ? (uid === '' ? -1 : unitOwner(state, uid)) : activeFighterOwner(state);
+    if (owner > 0 && owner !== claimed) return { valid: false, reason: `Player ${owner}'s ${UNIT_OWNED_FIGHT_ACTIONS.has(type) ? 'unit' : 'fighter'}`, action: a };
+  }
   if (TURN_EXEMPT_ACTIONS.has(type) || o.skipTurn === true) return { valid: true, action: a };
   if (FIGHT_STAGED_ACTIONS.has(type) && Number(state.meta?.phase) === Phase.FIGHT && claimed === activeFighterOwner(state)) return { valid: true, action: a };
   const active = Math.trunc(Number(state.meta?.active_player ?? -1));

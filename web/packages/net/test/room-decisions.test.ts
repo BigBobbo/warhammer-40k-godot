@@ -216,8 +216,9 @@ test('an offer the engine drops (its phase flag cleared) closes the decision: th
   assert.deepEqual([d.kind, d.player], ['counter_offensive', 2]);
   assert.equal(room.waitingOn(), 2);
   a.client.submit({ type: 'ADD' });
+  assert.match(String(a.client.rejections.at(-1)?.reason), /waiting for P2 \(counter_offensive\)/, 'the game waits on P2: P1 does not act meanwhile');
   assert.equal(room.openDecisions().length, 1, 'still offered');
-  a.client.submit({ type: 'FIGHT_ON' });
+  room.submitSystem({ type: 'FIGHT_ON' }); // the engine drops the offer (here: a room action)
   assert.deepEqual(room.openDecisions(), []);
   assert.equal(room.waitingOn(), 1);
   assert.equal(b.client.decisions.size, 0, 'P2 told it closed');

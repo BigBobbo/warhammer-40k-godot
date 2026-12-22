@@ -140,6 +140,20 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     open: flagged('_awaiting_card_action'),
     timeout: decline('SKIP_CARD_ACTION'),
   },
+  // Fight sequence prompts (engine fight/flow.ts): closed by the fight locals as well as by an answer.
+  fight_selection: {
+    responses: () => [],
+    open: (state, d) => {
+      const f = ((state.phase_state ?? {}) as Dict).fight as Dict | undefined;
+      const sel = (f?._pending_fight_selection_data ?? {}) as Dict;
+      return Number(state.meta?.phase) === d.phase && Object.keys(sel).length > 0 && Number(sel.selecting_player) === d.player;
+    },
+  },
+  attack_assignment: {
+    responses: () => [],
+    open: (state, d) => Number(state.meta?.phase) === d.phase && String((((state.phase_state ?? {}) as Dict).fight as Dict | undefined)?.active_fighter_id ?? '') === String(d.data.unit_id ?? '') && String(d.data.unit_id ?? '') !== '',
+    key: (data) => String(data.unit_id ?? ''),
+  },
   saves: {
     // The defender rolls saves for an attack (shooting / Fire Overwatch snap shot:
     // ShootingPhase / MovementPhase saves_required; melee: FightPhase). ALLOCATE_SAVES
