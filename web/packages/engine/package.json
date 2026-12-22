@@ -43,7 +43,10 @@
     "./engine/windows": "./src/engine/windows/index.ts",
     "./rules/grenade-targets": "./src/rules/grenade-targets.ts",
     "./rules/state-geometry": "./src/rules/state-geometry.ts",
-    "./preview/shooting": "./src/preview/shooting.ts"
+    "./preview/shooting": "./src/preview/shooting.ts",
+    "./phases/movement": "./src/phases/movement/index.ts",
+    "./debug": "./src/debug/index.ts",
+    "./testing/scenarios": "./test/support/scenarios/index.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

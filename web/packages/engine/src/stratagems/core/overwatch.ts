@@ -13,6 +13,7 @@ import { stratagemRules, unitsInEngagementRange, unitWithinDistanceOfUnit } from
 import { env, get, gdInt, isDict, unitDisplayName } from '../registry.ts';
 import type { Dict, State } from '../registry.ts';
 import { canUseStratagem, fireOverwatchShooterReason11e } from '../validate.ts';
+import { createTargetingMemo } from '../../rules/visibility.ts';
 import { useStratagem } from '../use.ts';
 import type { UseResult } from '../use.ts';
 
@@ -42,17 +43,33 @@ export function fireOverwatchOfferTargets11e(ctx: EngineContext, live: State, pl
   const rules = stratagemRules(ctx);
   const rows: Dict[] = [];
   const units = state.units ?? {};
+  // pts_cache: the enemy units' snap model points, shared by every shooter of this call (StratagemManager.gd:4280).
+  const ptsCache = new Map<string, unknown>();
+  // One targeting memo for every shooter: the state does not change while the list is built.
+  const memo = createTargetingMemo();
   for (const unitId of Object.keys(units)) {
     if (gdInt(get(units[unitId], 'owner', 0)) !== player) continue;
-    if (fireOverwatchShooterReason11e(ctx, state, rules, player, unitId, true) !== '') continue;
+    const quickReason = fireOverwatchShooterReason11e(ctx, state, rules, player, unitId, true);
+    if (quickReason !== '') {
+      ctx.logger.info(`StratagemManager: FIRE OVERWATCH — ${unitId} cannot be targeted: ${quickReason}`);
+      continue;
+    }
     const options: Dict[] = [];
-    for (const t of rules.snap_shooting_targets_11e(unitId, state)) {
+    for (const t of rules.snap_shooting_targets_11e(unitId, state, memo, ptsCache)) {
       options.push({ id: gdStr(t.unit_id), label: format('%s (%.1f")', [gdStr(t.label), Number(t.distance_inches)]) });
     }
-    if (options.length === 0) continue;
-    if (fireOverwatchShooterReason11e(ctx, state, rules, player, unitId) !== '') continue;
+    if (options.length === 0) {
+      ctx.logger.info(`StratagemManager: FIRE OVERWATCH — ${unitId} has no visible eligible enemy unit within 24"`);
+      continue;
+    }
+    const reason = fireOverwatchShooterReason11e(ctx, state, rules, player, unitId);
+    if (reason !== '') {
+      ctx.logger.info(`StratagemManager: FIRE OVERWATCH — ${unitId} cannot be targeted: ${reason}`);
+      continue;
+    }
     rows.push({ unit_id: unitId, label: attachedUnitDisplayName(state, unitId), secondary: { kind: 'unit', prompt: FIRE_OVERWATCH_PROMPT, options } });
   }
+  ctx.logger.info(`StratagemManager: FIRE OVERWATCH offer rows for P${player}: [${rows.map((r) => `${gdStr(r.unit_id)}->[${(r.secondary.options as Dict[]).map((o) => gdStr(o.id)).join(', ')}]`).join(', ')}]`);
   return rows;
 }
 

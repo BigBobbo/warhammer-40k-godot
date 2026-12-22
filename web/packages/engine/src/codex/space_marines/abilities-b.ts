@@ -5,6 +5,7 @@
 // and the registration of every SMAbilitiesB hook implementation (sources
 // "SMAbilitiesB.<godot func>"). See abilities-b-core.ts for the layout.
 
+import { selfApplied } from './group-api.ts';
 import { cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyChanges } from '../../core/diff.ts';
@@ -650,11 +651,11 @@ export function registerSmAbilitiesB(codex: CodexHooks): CodexHooks {
   codex.register('on_phase_transition', forFaction(ADEPTUS_ASTARTES, (env, o: number, n: number) => onPhaseTransition(env, o, n)), `${S}.on_phase_transition`);
   codex.register('on_rapid_ingress_setup', (env, uid, positions) => onRapidIngressSetup(env, uid, positions), `${S}.on_rapid_ingress_setup`);
   codex.register('on_unit_has_shot', (env, uid) => onUnitHasShot(env, uid), `${S}.on_unit_has_shot`);
-  codex.register('phase_start_entries', (env, ph) => phaseStartEntries(env, ph), `${S}.phase_start_entries`);
+  codex.register('phase_start_entries', (env, ph, existing) => phaseStartEntries(env, ph, existing ?? []), `${S}.phase_start_entries`);
   codex.register('save_roll_bonus', (env, t) => saveRollBonus(env, t), `${S}.save_roll_bonus`);
   codex.register('transport_allows_shock_disembark', (env, t) => transportAllowsShockDisembark(env, t), `${S}.transport_allows_shock_disembark`);
   codex.register('transport_grants_assault_disembark', (env, t) => transportGrantsAssaultDisembark(env, t), `${S}.transport_grants_assault_disembark`);
-  codex.register('use', (env, player, sid, tid, ctx) => (handlesId(sid) ? use(env, player, sid, tid, ctx) : undefined), `${S}.use`);
+  codex.register('use', (env, player, sid, tid, ctx) => (handlesId(sid) ? selfApplied(use(env, player, sid, tid, ctx)) : undefined), `${S}.use`);
   codex.register('veil_of_time_active', (env, uid) => veilOfTimeActive(env, uid), `${S}.veil_of_time_active`);
   codex.register('window_offers', (env, player, windowId, ctx) => windowOffers(env, player, windowId, ctx), `${S}.window_offers`);
   return codex;

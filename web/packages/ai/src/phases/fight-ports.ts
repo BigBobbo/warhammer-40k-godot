@@ -11,10 +11,10 @@
 import type { HookEnv } from '@w40k/engine/codex';
 import { getMoveType, type MoveEnv } from '@w40k/engine/rules/movetypes';
 import { createTargetingMemo, engagementDeps } from '@w40k/engine/targeting';
-import { playerFactionStratagemIds } from '@w40k/engine/stratagems';
-import { evaluateProactiveFactionStratagems } from '../eval/stratagems.ts';
 import type { State } from '@w40k/engine/core';
+import { playerFactionStratagemIds } from '@w40k/engine/stratagems';
 import type { AiContext } from '../context.ts';
+import { evaluateProactiveFactionStratagems } from '../eval/stratagems.ts';
 import { get, has, type Dict } from '../gd.ts';
 
 export interface FightPorts {
@@ -71,10 +71,9 @@ export function defaultFightPorts(c: AiContext): FightPorts {
       const moveEnv: MoveEnv = { ...env, eng: engagementDeps({ memo: createTargetingMemo(), env }) };
       return tmpl.beforeMoving(moveEnv, head, board, null, {});
     },
-    // evaluate_proactive_faction_stratagems (:26321): the one copy, eval/stratagems.ts (AI4).
-    // It starts with `if strats.is_empty(): return {}`; with no faction stratagem ids at all the
-    // implemented list is empty without reading the stratagem tables (a codex-free engine
-    // context may not load them).
+    // AIDecisionMaker.evaluate_proactive_faction_stratagems: the one copy (eval/stratagems.ts). It starts with
+    // `if strats.is_empty(): return {}`; a player with no faction stratagem ids has none, so that answer needs
+    // no stratagem tables (a codex-free engine context may not load them).
     evaluateProactiveFactionStratagems: (snapshot, player, phaseName) =>
       playerFactionStratagemIds(c.gameState.state as State, player).length === 0 ? {} : evaluateProactiveFactionStratagems(c, snapshot, player, phaseName),
   };

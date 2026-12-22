@@ -281,11 +281,22 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
     for (const k of Object.keys(before)) if (!has(after, k)) out.push({ op: 'remove', path: `${path}.${k}` } as Change);
     for (const k of Object.keys(after)) {
       if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: cloneValue(after[k]) } as Change);
-      else diffValues(before[k], after[k], `${path}.${k}`, out);
+      else if (!diffsNothing(before[k], after[k])) diffValues(before[k], after[k], `${path}.${k}`, out);
     }
     return;
   }
   if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
+}
+
+/** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
+function diffsNothing(before: unknown, after: unknown): boolean {
+  if (isDict(before) && isDict(after)) {
+    const kb = Object.keys(before);
+    if (kb.length !== Object.keys(after).length) return false;
+    for (const k of kb) if (!has(after, k) || !diffsNothing(before[k], after[k])) return false;
+    return true;
+  }
+  return jsonEqual(before, after);
 }
 
 /** `JSON.stringify(a) === JSON.stringify(b)` without building the strings: core/json-text-equal.ts (AI2's, fuzzed there). */
@@ -304,7 +315,7 @@ export function inPlaceDiffs(state: Dict, mutate: (work: Dict) => void): Change[
   for (const uid of Object.keys(before)) if (!has(work.units, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
   for (const uid of Object.keys(work.units)) {
     if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(work.units[uid]) } as Change);
-    else diffValues(before[uid], work.units[uid], `units.${uid}`, out);
+    else if (!diffsNothing(before[uid], work.units[uid])) diffValues(before[uid], work.units[uid], `units.${uid}`, out);
   }
   return out;
 }

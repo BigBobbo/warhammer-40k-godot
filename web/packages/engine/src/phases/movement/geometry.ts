@@ -3,7 +3,9 @@
 // vertical climb, path crossing of enemy / MONSTER / VEHICLE / TITANIC bases,
 // model overlap (staged destinations included), board bounds, impassable
 // terrain. Statement order and Godot quirks kept:
-//   * `if pos:` on a Vector2 is false for (0, 0): such models are skipped;
+//   * GODOT DEFECT Y3-1: `if pos:` on a Vector2 is false for (0, 0): a model
+//     standing exactly at the board origin is skipped by the engagement /
+//     base-crossing checks (isZeroV callers);
 //   * path sampling: max(2, int(|from-to| / 10)) + 1 float32 lerp samples.
 // State positions are float32 px; the geometry kernels are src/geometry's
 // bit-exact ports (inch wrappers round-trip px exactly, placement.ts).
