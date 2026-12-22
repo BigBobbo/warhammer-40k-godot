@@ -10,6 +10,8 @@ export interface StopGroup {
   stop: string;
   at: string;
   reason: string;
+  /** Play-out seeds that stopped this way (the first few, to reproduce one). */
+  seeds: number[];
   count: number;
 }
 
@@ -20,8 +22,9 @@ export function stopGroups(results: readonly PlayoutResult[]): StopGroup[] {
     const reason = (r.error ?? '').split('\n')[0].slice(0, 160);
     const at = pointLabel(r.round, r.phase);
     const k = `${r.stop}|${at}|${reason}`;
-    const g = m.get(k) ?? { stop: r.stop, at, reason, count: 0 };
+    const g = m.get(k) ?? { stop: r.stop, at, reason, count: 0, seeds: [] };
     g.count += 1;
+    if (g.seeds.length < 5 && !g.seeds.includes(r.seed)) g.seeds.push(r.seed);
     m.set(k, g);
   }
   return [...m.values()].sort((a, b) => b.count - a.count || (a.at < b.at ? -1 : 1));
@@ -62,8 +65,8 @@ export function markdown(runs: readonly RootRun[], title: string): string {
         `| ${o.label ?? o.id} | ${o.summary.stops.game_end ?? 0}/${o.summary.n} | ${ok ? `${pct(v.win.p)} [${pct(v.win.ci95[0])}–${pct(v.win.ci95[1])}]` : '—'} | ${ok ? `${ci(v.vpMargin)} (${v.vpMargin.p10.toFixed(0)}–${v.vpMargin.p90.toFixed(0)})` : '—'} | ${ok ? `${ci(v.pointsLostFor, 0)} / ${ci(v.pointsLostAgainst, 0)}` : '—'} | ${vs && vs.n > 1 ? `${ci(vs.diff)} over ${vs.n} seeds both finished` : 'baseline'} |`,
       );
     }
-    lines.push('', '| where play-outs stopped | stop | count | reason |', '|---|---|---|---|');
-    for (const g of stopGroups(all)) lines.push(`| ${g.at} | ${g.stop} | ${g.count} | ${g.reason.replace(/\|/g, '\\|')} |`);
+    lines.push('', '| where play-outs stopped | stop | count | reason | seeds (first 5) |', '|---|---|---|---|---|');
+    for (const g of stopGroups(all)) lines.push(`| ${g.at} | ${g.stop} | ${g.count} | ${g.reason.replace(/\|/g, '\\|')} | ${g.seeds.join(', ')} |`);
     lines.push('');
   }
   return lines.join('\n');

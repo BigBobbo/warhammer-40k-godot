@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
 import { branch } from '@w40k/sim';
 import { EXIT_FIXTURES, exitRoot } from '../scripts/exit/roots.ts';
-import { actor, createScenario, legalActions, shootingPauseFilter, windowActions } from '../scripts/exit/scenario.ts';
+import { actor, createScenario, legalActions, rerollAnswers, shootingPauseFilter, windowActions } from '../scripts/exit/scenario.ts';
 import { furthest, pointKey, pointLabel, stopGroups } from '../scripts/exit/report.ts';
 
 const gen = (n: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`./generated/${n}`, import.meta.resolve('@w40k/engine/data'))), 'utf8'));
@@ -61,4 +61,16 @@ test('exit legal policy: a paused weapon sequence offers only continue/complete 
   assert.deepEqual(types(shootingPauseFilter(t('RESOLVE_SHOOTING', 'COMPLETE_SHOOTING_FOR_UNIT', 'SELECT_SHOOTER', 'END_SHOOTING'))), ['COMPLETE_SHOOTING_FOR_UNIT']);
   assert.deepEqual(types(shootingPauseFilter(t('RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE'))), ['CONTINUE_SEQUENCE']);
   assert.deepEqual(types(shootingPauseFilter(t('RESOLVE_SHOOTING', 'SKIP_UNIT'))), ['RESOLVE_SHOOTING', 'SKIP_UNIT']);
+});
+
+test('exit legal policy: a Command Re-roll pause the phase does not list (Movement advance) is answered: use or decline', () => {
+  const state = { meta: { phase: 7, active_player: 2, battle_round: 2 }, phase_state: { movement: { _awaiting_reroll_decision: true, _reroll_pending_unit_id: 'U_BIKES' } } } as never;
+  assert.deepEqual(rerollAnswers(state), [
+    { type: 'USE_COMMAND_REROLL', actor_unit_id: 'U_BIKES', player: 2 },
+    { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: 'U_BIKES', player: 2 },
+  ]);
+  // The phase lists nothing for it (a stub handler offering only other actions): the answers are the whole list.
+  const ctx = { registry: { get: () => ({ availableActions: () => [{ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_X' }] }) } } as never;
+  assert.deepEqual(legalActions(ctx, state).map((a) => a.type), ['USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL']);
+  assert.equal(rerollAnswers({ meta: { phase: 7, active_player: 1 }, phase_state: { movement: { _awaiting_reroll_decision: false } } } as never), null);
 });

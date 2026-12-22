@@ -23,6 +23,7 @@ import { loadConfigOverrides } from '@w40k/ai/params';
 import { setAiSeed } from '@w40k/ai/rng';
 import type { AbilityEffectsTable } from '@w40k/ai/eval/abilities';
 import { createGameScenario } from './game.ts';
+import { aiSeed } from './seeds.ts';
 import type { Scenario } from './scenario.ts';
 
 export interface DeciderOptions {
@@ -39,7 +40,7 @@ export interface DriverModules {
   AiWindowDecider: new (o: DeciderOptions) => NonNullable<EngineContext['windowDecider']>;
   AiDecider: new (o: DeciderOptions) => NonNullable<EngineContext['decider']>;
   /** @w40k/ai/driver/install (AI4 e89b51e): install the AI on a context at creation; absent = installed in drive(). */
-  installAi?: (engine: EngineContext, o: Omit<DeciderOptions, 'engine'>) => EngineContext;
+  installAi?: (engine: EngineContext, o: Omit<DeciderOptions, 'engine'> & { isAi?: (player: number) => boolean }) => EngineContext;
 }
 
 export interface AiGameOptions {
@@ -108,9 +109,12 @@ export function createAiGameScenarioFrom(o: AiGameInputs): Scenario {
       const engine = create(seeds, state);
       const mem = createAiMemory();
       loadConfigOverrides(mem, configLayers(data));
+      // A what-if option's actions run before drive(): seed their AI decisions from the play-out
+      // seed too (SIM cfaed43c; the same value drive() sets, so baselines are unchanged).
+      setAiSeed(mem, aiSeed(seeds.base, 0));
       memOf.set(engine, mem);
       const { engine: _e, ...rest } = deciderOptions(engine, mem);
-      install(engine, rest);
+      install(engine, { ...rest, isAi: () => true });
       return engine;
     };
   }

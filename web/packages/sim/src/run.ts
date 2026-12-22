@@ -202,9 +202,11 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
       return r;
     };
     // Policy mode: a rejected action is undone. Returns true when the action went through.
+    let lastRejection = '';
     const step = (action: Action, isChoice: boolean, policy: Policy | null): boolean => {
       const r = send(action, isChoice);
       if (!r.success) {
+        lastRejection = String(r.error ?? r.failure ?? '');
         undo(state, r);
         policy?.feedback?.(action, { success: false, error: r.error });
         return false;
@@ -300,7 +302,7 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
       else {
         streak += 1;
         attempt += 1;
-        if (streak >= maxRejections) { stop = 'stuck'; error = `player ${player} (${policy.id}): ${streak} rejected actions in a row (last ${String(action.type)})`; break; }
+        if (streak >= maxRejections) { stop = 'stuck'; error = `player ${player} (${policy.id}): ${streak} rejected actions in a row (last ${String(action.type)}: ${lastRejection})`; break; }
       }
     }
   } catch (e) {
