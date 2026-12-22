@@ -92,3 +92,4 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/src/`.
 
 - **AI4-1** `_evaluate_mission_achievability` while-active branch (AIDecisionMaker.gd:23177) counts enemy units with `status >= 3` as "DESTROYED or later", but UnitStatus 3 is MOVED (GameState.gd:17) and destroyed units keep their last status: units that moved / shot count as kills, dead ones never do. Copied in `src/eval/missions.ts`.
+- **AI4-2** `evaluate_epic_challenge` (AIDecisionMaker.gd:26773-26779) compares a unit Dictionary with the `{enemy_id, enemy_unit}` wrappers `_get_engaging_enemy_units` returns; they never compare equal, so the AI never uses EPIC CHALLENGE once the CP check passes. Copied in `src/reactive/evaluators.ts` (pinned by `test/reactive-evaluators.test.ts`).

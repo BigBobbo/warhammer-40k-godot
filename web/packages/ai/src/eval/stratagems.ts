@@ -14,6 +14,9 @@ import { addThinkingStep, recordChoice } from '../records.ts';
 import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
 import { getAliveModels, getClosestModelDistanceInches, getModelPosition, getUnitCentroid } from './damage.ts';
 import { getOcAtPosition, unitHasModelInControlRange } from './objectives.ts';
+import { battleShockFlipValue, bestBattleShockTarget } from './battleshock.ts';
+import { getParam } from '../params.ts';
+import { AI_CONSTS } from '../params.defaults.ts';
 import { PIXELS_PER_INCH, dn, getEnemyUnits, getObjectives, getUnitsForPlayer, isMeleeFocusedUnit } from '../util.ts';
 import { estimateUnitRangedStrength } from '../reactive/window.ts';
 import { getNearestEnemyForCharge } from '../decide.ts';
@@ -180,11 +183,59 @@ export function scoreFactionStratagemUse(c: AiContext, stratName: string, strat:
       }
       return {};
     }
-    case "SQUIG FLINGIN'":
-    case 'IMPENDING CRUNCH':
-      // Battle-shock denial helpers (_best_battle_shock_target / _battle_shock_flip_value, :26089-26240).
-      if ((stratName === "SQUIG FLINGIN'" && phaseName !== 'movement') || (stratName === 'IMPENDING CRUNCH' && phaseName !== 'charge')) return {};
-      throw new NotPortedError('U (codex / faction & unit abilities)', `_score_faction_stratagem_use ${stratName} (battle-shock denial helpers, AI4 follow-up)`);
+    case "SQUIG FLINGIN'": {
+      if (phaseName !== 'movement') return {};
+      if (getParam(c.mem, 'BATTLE_SHOCK_DENIAL_WEIGHT', AI_CONSTS.BATTLE_SHOCK_DENIAL_WEIGHT.value as number) <= 0.0) return {};
+      let sfBest: Dict = {};
+      let sfBestScore = 0.0;
+      for (const uid of Object.keys(friendly)) {
+        const flinger = friendly[uid] as Dict;
+        if (getAliveModels(flinger).length === 0) continue;
+        const fc = getUnitCentroid(flinger);
+        if (fc === null) continue;
+        const inRange = (_eid: string, enemy: Dict): boolean => {
+          const ec = getUnitCentroid(enemy);
+          return ec !== null && dist(fc, ec) <= 9.0 * PIXELS_PER_INCH;
+        };
+        const pick = bestBattleShockTarget(c, snapshot, player, -1, inRange);
+        if (pick === null) continue;
+        const sc = pick.eval.score;
+        if (sc > sfBestScore) {
+          sfBestScore = sc;
+          sfBest = { unit_id: uid, unit_name: dn(flinger, uid), score: sc,
+            reason: gdFormat("battle-shocks %s (%.0f%% fail vs Ld) — OC drops to '-' on %s", [pick.enemy_name, pick.eval.p_fail * 100.0, pick.eval.objectives.join(', ')]),
+            context: { enemy_unit_id: pick.enemy_id } };
+        }
+      }
+      return sfBest;
+    }
+    case 'IMPENDING CRUNCH': {
+      if (phaseName !== 'charge') return {};
+      if (getParam(c.mem, 'BATTLE_SHOCK_DENIAL_WEIGHT', AI_CONSTS.BATTLE_SHOCK_DENIAL_WEIGHT.value as number) <= 0.0) return {};
+      let icBest: Dict = {};
+      let icBestScore = 0.0;
+      for (const uid of Object.keys(friendly)) {
+        const charger = friendly[uid] as Dict;
+        if (getAliveModels(charger).length === 0) continue;
+        if (!truthy(get(flags(charger), 'charged_this_turn', false))) continue;
+        let total = 0.0;
+        const names: string[] = [];
+        for (const eid of Object.keys(enemies)) {
+          const enemy = enemies[eid] as Dict;
+          if (getClosestModelDistanceInches(charger, enemy) > ENGAGEMENT_RANGE_INCHES_11E) continue;
+          const v = battleShockFlipValue(c, enemy, eid, snapshot, player, -1);
+          if (v.score > 0.0) {
+            total += v.score;
+            names.push(gdFormat('%s (%.0f%%)', [dn(enemy, eid), v.p_fail * 100.0]));
+          }
+        }
+        if (total > icBestScore) {
+          icBestScore = total;
+          icBest = { unit_id: uid, unit_name: dn(charger, uid), score: total, reason: `battle-shocks ${names.join(', ')} — OC drops to '-' while they hold objectives`, context: {} };
+        }
+      }
+      return icBest;
+    }
     case 'GRAB AND BASH': {
       if (phaseName !== 'command') return {};
       let best: Dict = {};

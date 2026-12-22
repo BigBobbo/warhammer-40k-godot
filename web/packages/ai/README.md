@@ -59,3 +59,17 @@ export const shootingPlugin: PhasePlugin = {
 - No globals / timers / wall clock; AI noise only via `src/rng.ts` in Godot's draw order; engine rules via engine query APIs / `AiContext` ports; unported queries throw `NotPortedError` (src/context.ts) or `AiNotPortedError` (src/errors.ts).
 - Registration is lazy (`registerAll()` on first `decide()`), so plug-ins may import `decide.ts` helpers.
 - Unregistered phases throw `AiNotPortedError` naming the owner (`PHASE_OWNERS`).
+
+### AI4 modules (Phase 4.1)
+
+| Module | Godot source | Oracle |
+|---|---|---|
+| `phases/command.ts` | `_decide_command`, `_select_combat_doctrine`, `_evaluate_insane_bravery` | `test/command-decider.test.ts` (real state, CommandPhase-shaped offers); whole-game oracle once Y2 lands |
+| `phases/scoring.ts`, `eval/missions.ts` | `_decide_scoring`, `_evaluate_end_turn_redeploy`, `_evaluate_mission_achievability` + assessors, `_build_secondary_awareness`, `_build_primary_awareness` | `test/missions-scoring.test.ts` |
+| `eval/stratagems.ts` | `evaluate_proactive_faction_stratagems`, `_score_faction_stratagem_use` (+ 2D6 / CP helpers) | via command tests |
+| `reactive/window.ts`, `reactive/window-decider.ts`, `reactive/codex-ai.ts`, `reactive/codex/*` | `decide_window_stratagem` + FIRE OVERWATCH 11e scorer, defensive scorers; codex AI hooks (ka'tah `ai_pick`, Ork / Custodes rule `ai_decide`) | `test/window-oracle.test.ts`: every `ai_window_decisions` entry of the committed bundles (1,606 / 1,606 exact; Ork shooting group, Custodes Other / Shooting groups and ability cards ported, other codex groups throw NotPortedError) |
+| `reactive/evaluators.ts`, `eval/battleshock.ts` | `evaluate_*` reactive windows (overwatch, rapid ingress, counter-offensive, epic challenge, HI, tank shock, command re-rolls), battle-shock denial | `test/reactive-evaluators.test.ts` |
+| `reactive/secondaries.ts`, `reactive/decider.ts` | `AIPlayer._on_secondary_requires_interaction` (+ pickers) as the engine `ctx.decider` | — |
+| `ports/engine.ts` | RulesEngine / StratagemManager / TerrainManager / SecondaryMissionManager reads over engine APIs | through the above |
+| `driver/loop.ts` (+ `available`, `gates`, `movement`, `reactive`, `reinforcement-fallback`) | `AIPlayer.gd` as a synchronous loop: `_evaluate_and_act`, `_execute_next_action` (all failure branches, SOAK-2, max-actions escape), movement / scout staging, reactive handlers (call_deferred queue), AI-01 | `test/ai-replay.test.ts` / `npm run ai-replay -w @w40k/ai`: full AI-vs-AI game from each bundle's initial state vs Godot's action list + hashes |
+| `driver/replay-oracle.ts`, `scripts/ai-replay.ts`, `scripts/bench-games.ts` | — | `npm run bench:games -w @w40k/ai [-- --repeat=N]`: games/s/core (target >= 1) |

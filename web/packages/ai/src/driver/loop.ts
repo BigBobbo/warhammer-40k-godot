@@ -1,0 +1,541 @@
+// The AI driver (AI4): AIPlayer.gd rewritten as a SYNCHRONOUS loop
+// (plan §2.3 rule 4: no timers, frames or wall clock).
+//
+//   while (!gameOver) { drainDeferred(); evaluateAndAct() }
+//   evaluateAndAct = AIPlayer._evaluate_and_act -> _execute_next_action:
+//     actions = available(state); a = decide(phase, snapshot, actions, player); state = apply(a)
+//
+// Godot's frame-driven pieces map as follows:
+//   _request_evaluation / _process / watchdog -> the loop simply evaluates again;
+//   call_deferred reactive submits            -> `deferred` queue, drained (FIFO, including
+//                                                 items queued while draining) before the next
+//                                                 evaluation, like Godot's MessageQueue flush;
+//   phase signals (reroll / overwatch / ...)  -> `decision_required` events of each dispatch
+//                                                 (src/driver/reactive.ts), handled in emission order;
+//   phase_action_taken / phase_changed        -> `action_taken` / `phase_changed` events.
+// The AI's own RNG (src/rng.ts, c.mem.rng) is drawn only inside decide() and the
+// failed-deployment chain, in Godot's order.
+
+import { dispatch, startPhase, type Action, type DispatchObserver, type DispatchResult, type EngineContext, type State } from '@w40k/engine/core';
+import { queries } from '@w40k/engine/core';
+import { Phase, PHASE_NAMES } from '@w40k/engine/state';
+import type { LoadoutContext } from '@w40k/engine/data';
+import { createAiContext, type AiContext, type AiContextOptions } from '../context.ts';
+import type { AiData } from '../data.ts';
+import type { AbilityEffectsTable } from '../eval/abilities.ts';
+import type { AiLogger, AiMemory } from '../memory.ts';
+import { get, gdInt, isEmpty, type Dict } from '../gd.ts';
+import { decide } from '../decide.ts';
+import { enginePorts } from '../ports/engine.ts';
+import { phasePlugin } from '../phases/registry.ts';
+import { registerAll } from '../phases/register.ts';
+import { decideWindowStratagem } from '../reactive/window.ts';
+import { handleFailedDeployment } from './deploy-fallback.ts';
+import { handleFailedReinforcement } from './reinforcement-fallback.ts';
+import { availableActions } from './available.ts';
+import { fightSelectingPlayer, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import type { DriverHandle, SubmitResult } from './interfaces.ts';
+import { clearMovementIntent, executeAiMovement, executeAiScoutMovement, executePendingAdvanceMove, normalMoveCapRaised, type MovementDriver } from './movement.ts';
+import { reactiveHandlerFor } from './reactive.ts';
+
+/** AIPlayer.MAX_ACTIONS_PER_PHASE */
+export const MAX_ACTIONS_PER_PHASE = 200;
+
+export interface DriverOptions {
+  engine: EngineContext;
+  state: State;
+  mem: AiMemory;
+  data: AiData;
+  abilityEffects: AbilityEffectsTable;
+  loadout: LoadoutContext;
+  /** AIPlayer.is_ai_player(p). Default: the engine's seats (meta.game_config). */
+  isAi?: (player: number) => boolean;
+  log?: AiLogger;
+  debug?: AiLogger;
+  ports?: AiContextOptions['ports'];
+  /** Called after every submitted action (accepted or not), in submission order. */
+  onSubmit?: (action: Dict, result: SubmitResult) => void;
+  /** Called with the live state right before every submit (replay: Godot's UI token-loadout stamping, @w40k/engine/replay godot-ui-effects). */
+  beforeSubmit?: (state: State) => void;
+  /** Read-only taps passed to every dispatch (replay oracles hash at observer.actionTaken, Godot's hash point). */
+  observer?: DispatchObserver;
+  /** Safety bound on evaluateAndAct iterations of runGame (default 100000). */
+  maxSteps?: number;
+}
+
+export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
+
+export interface GameResult {
+  /** Why the loop stopped. */
+  stopped: 'game_over' | 'idle' | 'max_steps';
+  steps: number;
+  submitted: number;
+  accepted: number;
+  winner: number | null;
+}
+
+/** One queued call_deferred (a reactive submit or a pending-advance move). */
+type Deferred = () => void;
+
+export class AiDriver implements MovementDriver {
+  readonly o: DriverOptions;
+  readonly engine: EngineContext;
+  readonly state: State;
+  readonly isAi: (player: number) => boolean;
+  readonly deferred: Deferred[] = [];
+  submitted = 0;
+  accepted = 0;
+  #c: AiContext | null = null;
+
+  constructor(o: DriverOptions) {
+    this.o = o;
+    this.engine = o.engine;
+    this.state = o.state;
+    this.isAi = o.isAi ?? ((p) => this.engine.seats.isAi(p));
+    registerAll();
+  }
+
+  /** The AiContext over the live state (ports are cheap; rebuilt lazily). */
+  get c(): AiContext {
+    this.#c ??= createAiContext({ mem: this.o.mem, data: this.o.data, abilityEffects: this.o.abilityEffects, engine: this.engine, state: this.state,
+      log: this.o.log, debug: this.o.debug, ports: { ...enginePorts(this.engine, this.state, this.o.loadout), ...(this.o.ports ?? {}) } });
+    return this.#c;
+  }
+
+  get mem(): AiMemory {
+    return this.o.mem;
+  }
+
+  snapshot(): Dict {
+    return structuredClone(this.state) as Dict;
+  }
+
+  available(): Dict[] {
+    return availableActions(this.engine, this.state);
+  }
+
+  requestEvaluation(): void {}
+
+  bumpActions(): void {
+    this.mem.driver.currentPhaseActions += 1;
+  }
+
+  unitName(unitId: string): string {
+    const u = get(get(this.state, 'units', {}), unitId, {}) as Dict;
+    return String(get(get(u, 'meta', {}), 'name', unitId));
+  }
+
+  logThinking(player: number, text: string): void {
+    this.c.log(`AIPlayer: [P${player} thinking] ${text}`);
+  }
+
+  /** Start play in meta.phase (new game / loaded state): PhaseManager enters it. */
+  start(): void {
+    this.#handleEvents(startPhase(this.engine, this.state, { observer: this.o.observer }));
+  }
+
+  /** NetworkIntegration.route_action(action) through the engine pipeline. */
+  submit(action: Dict): SubmitResult {
+    const act = structuredClone(action) as Action;
+    this.o.beforeSubmit?.(this.state);
+    const r = dispatch(this.engine, this.state, act, { observer: this.o.observer });
+    this.submitted += 1;
+    const out: SubmitResult = { success: r.success, error: r.error, errors: r.errors, result: (r.result ?? {}) as Dict, dispatch: r };
+    if (r.success) this.accepted += 1;
+    this.o.onSubmit?.(action, out);
+    this.#handleEvents(r);
+    return out;
+  }
+
+  /** PhaseManager.phase_action_taken / phase_changed listeners, then the phase signals the AI listens to. */
+  #handleEvents(r: DispatchResult): void {
+    for (const ev of r.events) {
+      if (ev.type === 'action_taken') {
+        // SOAK-1: progress resets the consecutive-failure counter; AI-01 record cleared.
+        this.mem.driver.currentPhaseActions = 0;
+        this.mem.driver.ai01Answer = {};
+      } else if (ev.type === 'phase_changed') {
+        // _on_phase_changed
+        const d = this.mem.driver;
+        d.currentPhaseActions = 0;
+        d.failedDeployUnitIds.length = 0;
+        d.failedReinforcementUnitIds.length = 0;
+        d.failedTransportIds.length = 0;
+        this.mem.caches.failedDisembarkUnitIds.length = 0;
+      } else if (ev.type === 'decision_required') {
+        const h = reactiveHandlerFor(ev.kind, Number(this.state.meta?.phase));
+        if (h !== null) h(this, ev.player, ev.data as Dict);
+      } else if (ev.type === 'phase_signal' && ev.name === 'unit_move_begun') {
+        this.#onUnitMoveBegun(ev.data as Dict);
+      }
+    }
+  }
+
+  /** _on_unit_move_begun(unit_id, mode): a deferred BEGIN_* resumes once the move exists. */
+  #onUnitMoveBegun(data: Dict): void {
+    const unitId = String(get(data, 'unit_id', ''));
+    const pending = this.mem.driver.pendingAdvanceMoves;
+    if (!pending.has(unitId)) return;
+    const p = pending.get(unitId) as Dict;
+    pending.delete(unitId);
+    const player = gdInt(get(p, 'player', 0));
+    const decision = get(p, 'decision', {}) as Dict;
+    this.c.log(`AIPlayer: Advance roll resolved for ${unitId} — executing pending movement`);
+    this.defer(() => executePendingAdvanceMove(this, player, decision, unitId));
+  }
+
+  /** call_deferred */
+  defer(fn: Deferred): void {
+    this.deferred.push(fn);
+  }
+
+  /** _submit_reactive_action -> _execute_reactive_action_deferred */
+  submitReactive(player: number, decision: Dict): void {
+    this.defer(() => {
+      if (this.gameOver()) return;
+      this.c.log(`AIPlayer: Reactive stratagem — Player ${player} executing: ${String(get(decision, 'type', '?'))} (${String(get(decision, '_ai_description', get(decision, 'type', 'unknown')))})`);
+      this.bumpActions();
+      const res = this.submit(decision);
+      if (get(decision, '_ai01', false) === true) this.mem.driver.ai01Answer = { ...this.mem.driver.ai01Answer, inflight: false };
+      if (!res.success) this.c.log(`AIPlayer: Reactive action failed: ${String(get(decision, 'type', '?'))} - Error: ${String(res.error ?? res.errors ?? 'Unknown error')}`);
+    });
+  }
+
+  /** Flush call_deferred work (items queued while flushing run in the same flush). */
+  drainDeferred(): boolean {
+    let ran = false;
+    while (this.deferred.length > 0) {
+      const fn = this.deferred.shift()!;
+      fn();
+      ran = true;
+    }
+    return ran;
+  }
+
+  gameOver(): boolean {
+    return queries.gameEndHandled(this.state) || queries.isGameComplete(this.state);
+  }
+
+  /** AIPlayer._evaluate_and_act */
+  evaluateAndAct(): StepOutcome {
+    if (this.gameOver()) return 'game_over';
+    if (suppressedForRollOff(this.state, this.isAi)) return 'idle';
+    const active = queries.activePlayer(this.state);
+    // AI-01: an AI-owned pending stratagem window nothing answered (seat taken over).
+    if (this.#answerAiOwnedPendingWindow()) return 'acted';
+    let acting = active;
+    const fp = fightSelectingPlayer(this.engine, this.state);
+    if (fp > 0 && fp !== active && this.isAi(fp)) acting = fp;
+    const rp = pendingReactiveWindowPlayer(this.state);
+    if (rp > 0) {
+      if (!this.isAi(rp)) return 'idle';
+      if (rp !== acting) acting = rp;
+    }
+    if (!this.isAi(acting)) return 'idle';
+    if (this.mem.driver.currentPhaseActions >= MAX_ACTIONS_PER_PHASE) {
+      this.#maxActionsEscape();
+      return 'acted';
+    }
+    return this.#executeNextAction(acting);
+  }
+
+  /** AI-01 case 1: a pending BasePhase stratagem window owned by an AI seat. */
+  #answerAiOwnedPendingWindow(): boolean {
+    const decider = pendingWindowDecider(this.state);
+    if (decider <= 0 || !this.isAi(decider)) return false;
+    const w = (this.state.phase_state?.base?._window_pending ?? {}) as Dict;
+    const wid = String(get(w, 'window_id', ''));
+    const wctx = get(w, 'ctx', {}) as Dict;
+    const sig = `window:${decider}:${wid}:${String(get(wctx, 'unit_id', get(wctx, 'attacker_unit_id', '')))}`;
+    const a = this.mem.driver.ai01Answer as Dict;
+    let attempt = 0;
+    if (String(get(a, 'sig', '')) === sig) {
+      if (get(a, 'inflight', false) === true) return true;
+      const n = gdInt(get(a, 'attempts', 0));
+      if (n >= 2) return false;
+      attempt = n;
+    }
+    let action: Dict = { type: 'DECLINE_WINDOW_STRATAGEM', player: decider, window_id: wid, _ai_description: `AI (took over Player ${decider}) declines the ${wid} stratagem window` };
+    if (attempt === 0) {
+      const d = decideWindowStratagem(this.c, decider, wid, get(w, 'offers', []) as Dict[], wctx);
+      if (get(d, 'use', false) === true) {
+        action = { type: 'USE_WINDOW_STRATAGEM', player: decider, window_id: wid, stratagem_id: String(get(d, 'stratagem_id', '')), target_unit_id: String(get(d, 'target_unit_id', '')),
+          context: get(d, 'context', {}), _ai_description: `AI (took over Player ${decider}) uses ${String(get(d, 'stratagem_id', ''))} in ${wid}` };
+      }
+    }
+    const prev = String(get(a, 'sig', '')) === sig ? gdInt(get(a, 'attempts', 0)) : 0;
+    this.mem.driver.ai01Answer = { sig, inflight: true, attempts: prev + 1 };
+    action._ai01 = true;
+    this.submitReactive(decider, action);
+    return true;
+  }
+
+  /** The MAX_ACTIONS_PER_PHASE escape (SOAK-1 / SOAK-2 tiers), then a forced phase advance. */
+  #maxActionsEscape(): void {
+    this.c.log(`AIPlayer: Hit max actions (${MAX_ACTIONS_PER_PHASE}) without progress! Attempting to unstick the phase.`);
+    const fallback = this.available();
+    const handler = this.engine.registry.get(Number(this.state.meta?.phase));
+    for (const wanted of ['end', 'decline_skip', 'abort', 'any']) {
+      for (const fa of fallback) {
+        const ft = String(get(fa, 'type', ''));
+        const m = wanted === 'end' ? ft.startsWith('END_') || ft === 'GAME_OVER'
+          : wanted === 'decline_skip' ? ft.startsWith('DECLINE_') || ft.startsWith('SKIP_')
+            : wanted === 'abort' ? ft.startsWith('ABORT_') : true;
+        if (!m) continue;
+        if (handler !== undefined) {
+          const v = handler.validate(this.engine, this.state, fa as Action);
+          if (!v.valid) {
+            this.c.log(`AIPlayer: Max actions fallback — skipping ${ft} (would fail: ${JSON.stringify(v.errors ?? [])})`);
+            continue;
+          }
+        }
+        this.c.log(`AIPlayer: Max actions fallback — routing ${ft} to make progress`);
+        this.submit(fa);
+        return;
+      }
+    }
+    throw new Error(`AIPlayer: no valid fallback action in phase ${this.state.meta?.phase} — forcing phase advance (PhaseManager.advance_to_next_phase) is not wired in the TS driver`);
+  }
+
+  /** AIPlayer._execute_next_action(player) */
+  #executeNextAction(player: number): StepOutcome {
+    const d = this.mem.driver;
+    const phase = Number(this.state.meta?.phase);
+    const snapshot = this.snapshot();
+    let available = this.available();
+    if (d.failedDeployUnitIds.length > 0) {
+      available = available.filter((a) => {
+        const t = get(a, 'type', '');
+        if (t === 'DEPLOY_UNIT' || t === 'PLACE_IN_RESERVES') return !d.failedDeployUnitIds.includes(String(get(a, 'unit_id', '')));
+        if (t === 'CONFIRM_DISEMBARK') return !d.failedDeployUnitIds.includes(String(get(a, 'actor_unit_id', '')));
+        return true;
+      });
+    }
+    if (d.failedReinforcementUnitIds.length > 0) available = available.filter((a) => get(a, 'type', '') !== 'PLACE_REINFORCEMENT' || !d.failedReinforcementUnitIds.includes(String(get(a, 'unit_id', ''))));
+    if (d.failedTransportIds.length > 0) available = available.filter((a) => get(a, 'type', '') !== 'DECLARE_TRANSPORT_EMBARKATION' || !d.failedTransportIds.includes(String(get(a, 'transport_id', ''))));
+    if (available.length === 0) {
+      this.c.log(`AIPlayer: No available actions for player ${player} in phase ${phase}`);
+      return 'idle';
+    }
+    this.c.log(`AIPlayer: Player ${player} deciding in phase ${phase} with ${available.length} available actions`);
+    let decision = decide(this.c, phase, snapshot, available, player);
+    if (isEmpty(decision)) {
+      for (const fa of available) {
+        const ft = String(get(fa, 'type', ''));
+        if (ft.startsWith('DECLINE_') || ft.startsWith('CANCEL_')) {
+          decision = { type: ft, _ai_description: `AI declines unhandled window (${ft})` };
+          if (Object.hasOwn(fa, 'actor_unit_id')) decision.actor_unit_id = fa.actor_unit_id;
+          if (Object.hasOwn(fa, 'unit_id')) decision.unit_id = fa.unit_id;
+          this.c.log(`AIPlayer: SOAK-2 — no evaluator for this window, declining via ${ft}`);
+          break;
+        }
+      }
+      if (isEmpty(decision)) {
+        d.currentPhaseActions += 1;
+        return 'acted';
+      }
+    }
+    decision.player = player;
+    if (Object.hasOwn(decision, '_ai_player_override')) decision.player = gdInt(decision._ai_player_override);
+    // AIPlayer consumes the thinking / record payloads; they are not part of the routed action.
+    delete decision._ai_thinking_steps;
+    delete decision._ai_decision_records;
+    delete decision._ai_thinking_context;
+    this.c.log(`AIPlayer: Player ${player} executing: ${String(get(decision, 'type', '?'))} (${String(get(decision, '_ai_description', get(decision, 'type', 'unknown')))})`);
+    d.currentPhaseActions += 1;
+    const result = this.submit(decision);
+    if (!result.success) this.#onFailure(player, decision, result, snapshot);
+    else this.#onSuccess(player, decision, result);
+    return 'acted';
+  }
+
+  #onSuccess(player: number, decision: Dict, result: SubmitResult): void {
+    const d = this.mem.driver;
+    d.selectFighterRetryCount = 0;
+    const type = String(get(decision, 'type', ''));
+    if (type === 'DECLARE_TRANSPORT_EMBARKATION') {
+      const tid = String(get(decision, 'transport_id', ''));
+      if (tid !== '' && !d.failedTransportIds.includes(tid)) d.failedTransportIds.push(tid);
+    }
+    if (type === 'DEPLOY_UNIT' || type === 'PLACE_REINFORCEMENT') return;
+    if ((type === 'BEGIN_NORMAL_MOVE' || type === 'BEGIN_ADVANCE' || type === 'BEGIN_FALL_BACK') && Object.hasOwn(decision, '_ai_model_destinations')) {
+      const r = result.result ?? {};
+      const uid = String(get(decision, 'actor_unit_id', ''));
+      if (get(r, 'awaiting_reroll', false) === true || Object.hasOwn(r, 'stratagem_window_opened')) {
+        this.c.log(`AIPlayer: ${type} for ${uid} paused (${Object.hasOwn(r, 'stratagem_window_opened') ? 'stratagem window' : 'awaiting reroll'}) — deferring movement staging`);
+        d.pendingAdvanceMoves.set(uid, { decision, player });
+      } else if (type === 'BEGIN_NORMAL_MOVE' && normalMoveCapRaised(this, uid)) {
+        executePendingAdvanceMove(this, player, decision, uid);
+      } else {
+        executeAiMovement(this, player, decision);
+      }
+      return;
+    }
+    if (type === 'BEGIN_SCOUT_MOVE' && Object.hasOwn(decision, '_ai_scout_destinations')) {
+      executeAiScoutMovement(this, player, decision);
+      return;
+    }
+    const fu = phasePlugin(Number(result.dispatch?.phase ?? this.state.meta?.phase))?.followUps?.[type];
+    if (fu !== undefined) fu(this, player, decision, result);
+  }
+
+  /** The failure branch of _execute_next_action (AIPlayer.gd:2422-2643). */
+  #onFailure(player: number, decision: Dict, result: SubmitResult, snapshot: Dict): void {
+    const d = this.mem.driver;
+    const type = String(get(decision, 'type', ''));
+    const err = result.error ?? result.errors ?? 'Unknown error';
+    this.c.log(`AIPlayer: Action failed: ${type} - Error: ${String(err)}`);
+    const plugin = phasePlugin(Number(result.dispatch?.phase ?? this.state.meta?.phase));
+    const custom = plugin?.failures?.[type];
+    if (custom !== undefined) {
+      custom(this, player, decision, result);
+      return;
+    }
+    const name = (id: string): string => this.unitName(id);
+    switch (type) {
+      case 'SELECT_FIGHTER': {
+        d.selectFighterRetryCount += 1;
+        const stepOver = this.#fightStepOver();
+        if (!stepOver && !this.#fightPassAvailable(player)) return;
+        if (!stepOver && d.selectFighterRetryCount <= 3) return;
+        d.selectFighterRetryCount = 0;
+        d.currentPhaseActions += 1;
+        this.submit({ type: 'END_FIGHT', player, _ai_description: `End fight — ${name(String(get(decision, 'unit_id', '')))} could not be selected` });
+        return;
+      }
+      case 'DEPLOY_UNIT': {
+        const out = handleFailedDeployment(this.c, snapshot, player, decision, (a) => {
+          d.currentPhaseActions += 1;
+          const r = this.submit(a);
+          return { success: r.success, error: r.error };
+        });
+        void out;
+        return;
+      }
+      case 'APPLY_CHARGE_MOVE':
+      case 'APPLY_HEROIC_INTERVENTION_MOVE': {
+        const uid = String(get(decision, 'actor_unit_id', ''));
+        if (uid === '') return;
+        const isHi = type === 'APPLY_HEROIC_INTERVENTION_MOVE';
+        d.currentPhaseActions += 1;
+        this.submit({ type: isHi ? 'ABORT_HEROIC_INTERVENTION_MOVE' : 'SKIP_CHARGE', actor_unit_id: uid, player, payload: isHi ? { reason: 'move validation failed' } : {},
+          _ai_description: `${isHi ? 'Heroic Intervention failed' : 'Skipped charge'} for ${name(uid)} — move validation failed` });
+        return;
+      }
+      case 'PILE_IN': {
+        const uid = String(get(decision, 'unit_id', get(decision, 'actor_unit_id', '')));
+        if (uid === '') return;
+        if (d.pileInRetryUnits.includes(uid)) {
+          d.pileInRetryUnits.splice(d.pileInRetryUnits.indexOf(uid), 1);
+          d.currentPhaseActions += 1;
+          this.submit({ type: 'SKIP_UNIT', unit_id: uid, player, _ai_description: `Skip ${name(uid)} — pile-in double failure` });
+        } else {
+          d.pileInRetryUnits.push(uid);
+          d.currentPhaseActions += 1;
+          this.submit({ type: 'PILE_IN', unit_id: uid, actor_unit_id: uid, movements: {}, player, _ai_description: `Pile-in ${name(uid)} — no movement (validation failed)` });
+        }
+        return;
+      }
+      case 'CONSOLIDATE': {
+        const uid = String(get(decision, 'unit_id', get(decision, 'actor_unit_id', '')));
+        if (uid === '') return;
+        if (isEmpty(get(decision, 'movements', {}))) return;
+        d.currentPhaseActions += 1;
+        this.submit({ type: 'CONSOLIDATE', unit_id: uid, actor_unit_id: uid, movements: {}, player, _ai_description: `Consolidate ${name(uid)} — no movement (validation failed)` });
+        return;
+      }
+      case 'ASSIGN_ATTACKS': {
+        const uid = String(get(decision, 'unit_id', ''));
+        if (uid === '') return;
+        d.currentPhaseActions += 1;
+        this.submit({ type: 'SKIP_UNIT', unit_id: uid, player, _ai_description: `Skip ${name(uid)} — attack validation failed` });
+        return;
+      }
+      case 'SHOOT': {
+        const uid = String(get(decision, 'actor_unit_id', ''));
+        if (uid === '') return;
+        const errs = result.errors;
+        let reason = '';
+        if (Array.isArray(errs) && errs.length > 0) reason = [...new Set(errs)].join('; ');
+        else reason = String(err);
+        d.currentPhaseActions += 1;
+        this.submit({ type: 'SKIP_UNIT', actor_unit_id: uid, player, _ai_description: `Skipped ${name(uid)} — ${reason}` });
+        return;
+      }
+      case 'DECLARE_TRANSPORT_EMBARKATION': {
+        const tid = String(get(decision, 'transport_id', ''));
+        if (tid !== '') d.failedTransportIds.push(tid);
+        return;
+      }
+      case 'BEGIN_NORMAL_MOVE':
+      case 'BEGIN_ADVANCE':
+      case 'BEGIN_FALL_BACK': {
+        const uid = String(get(decision, 'actor_unit_id', ''));
+        if (uid === '') return;
+        clearMovementIntent(this, player, uid);
+        d.currentPhaseActions += 1;
+        this.submit({ type: 'REMAIN_STATIONARY', actor_unit_id: uid, player, _ai_description: `${name(uid)} remained stationary — movement failed` });
+        return;
+      }
+      case 'CONFIRM_DISEMBARK': {
+        const uid = String(get(decision, 'actor_unit_id', ''));
+        if (uid !== '' && !this.mem.caches.failedDisembarkUnitIds.includes(uid)) this.mem.caches.failedDisembarkUnitIds.push(uid);
+        return;
+      }
+      case 'USE_HEROIC_INTERVENTION':
+        d.currentPhaseActions += 1;
+        this.submit({ type: 'DECLINE_HEROIC_INTERVENTION', player, _ai_description: 'Declined Heroic Intervention (action failed)' });
+        return;
+      case 'PLACE_REINFORCEMENT':
+        handleFailedReinforcement(this, player, decision);
+        return;
+      default:
+        // SOAK-2: re-evaluate against fresh offers (the loop does).
+        return;
+    }
+  }
+
+  /** _fight_step_over (true when unreadable, as Godot's defensive default). */
+  #fightStepOver(): boolean {
+    const fp = this.state.phase_state?.fight;
+    if (fp === undefined || fp.sequencer_11e === null || fp.sequencer_11e === undefined) return true;
+    const plugin = phasePlugin(Phase.FIGHT)?.helpers?.fightStepOver as unknown as ((s: State) => boolean) | undefined;
+    if (plugin !== undefined) return plugin(this.state);
+    return true;
+  }
+
+  /** _fight_pass_available(player): FightPhase.get_end_fight_status (Y6). */
+  #fightPassAvailable(player: number): boolean {
+    const fn = phasePlugin(Phase.FIGHT)?.helpers?.fightPassAvailable as unknown as ((s: State, p: number) => boolean) | undefined;
+    return fn !== undefined ? fn(this.state, player) : false;
+  }
+
+  /** One frame: flush deferred calls, else evaluate once. */
+  step(): StepOutcome {
+    if (this.drainDeferred()) return 'deferred';
+    return this.evaluateAndAct();
+  }
+
+  /** while (!gameOver) step() */
+  runGame(): GameResult {
+    const max = this.o.maxSteps ?? 100000;
+    let steps = 0;
+    let idle = 0;
+    while (steps < max) {
+      const out = this.step();
+      steps += 1;
+      if (out === 'game_over') break;
+      if (out === 'idle') {
+        idle += 1;
+        if (idle >= 2) return { stopped: 'idle', steps, submitted: this.submitted, accepted: this.accepted, winner: null };
+      } else idle = 0;
+    }
+    const over = this.gameOver();
+    const winner = over ? Number(this.state.meta?.winner ?? this.state.meta?.game_winner ?? 0) : null;
+    return { stopped: over ? 'game_over' : 'max_steps', steps, submitted: this.submitted, accepted: this.accepted, winner };
+  }
+}
+
+export function phaseName(phase: number): string {
+  return PHASE_NAMES[phase] ?? String(phase);
+}

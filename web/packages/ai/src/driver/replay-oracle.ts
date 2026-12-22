@@ -1,0 +1,134 @@
+// AI-driven replay oracle (AI4): a full AI-vs-AI game played by the TS driver
+// from a recorded Godot game's initial state must reproduce Godot's whole
+// action list (every recorded action, same keys and values, positions as exact
+// float32) and its state hash after every action, then the final hash.
+// `replay` engine mode with the AI as the decider instead of the recorded
+// actions. Pure: the caller passes the parsed bundle and the engine pieces.
+
+import { cloneValue, type EngineContext, type State } from '@w40k/engine/core';
+import { fromBundle, stateHash, type ReplaySource } from '@w40k/engine/replay';
+import type { LoadoutContext } from '@w40k/engine/data';
+import type { AiData } from '../data.ts';
+import { configLayers } from '../data.ts';
+import type { AbilityEffectsTable } from '../eval/abilities.ts';
+import { createAiMemory, type AiMemory } from '../memory.ts';
+import { loadConfigOverrides } from '../params.ts';
+import { setAiSeed } from '../rng.ts';
+import type { Dict } from '../gd.ts';
+import { AiWindowDecider } from '../reactive/window-decider.ts';
+import { AiDriver, type GameResult } from './loop.ts';
+
+/** Keys Godot adds to an action after the AI hands it over, and AI payloads AIPlayer consumes. */
+const NOT_AI_KEYS = new Set(['timestamp', '_log_text', '_replay_diffs', '_ai_thinking_steps', '_ai_decision_records', '_ai_thinking_context']);
+
+function plain(v: unknown): unknown {
+  return JSON.parse(JSON.stringify(v));
+}
+
+/** '' when equal: same keys (minus driver/route keys), equal JSON values. */
+export function diffRecordedAction(mine: Dict, recorded: Dict): string {
+  const a = plain(mine) as Dict;
+  const b = plain(recorded) as Dict;
+  const ka = Object.keys(a).filter((k) => !NOT_AI_KEYS.has(k)).sort();
+  const kb = Object.keys(b).filter((k) => !NOT_AI_KEYS.has(k)).sort();
+  if (ka.join(',') !== kb.join(',')) return `keys differ: ts [${ka}] vs godot [${kb}]`;
+  for (const k of ka) {
+    const x = JSON.stringify(a[k]);
+    const y = JSON.stringify(b[k]);
+    if (x !== y) return `${k}: ts ${x.slice(0, 300)} vs godot ${y.slice(0, 300)}`;
+  }
+  return '';
+}
+
+export interface AiReplayStop {
+  /** Recorded action index reached (the next one Godot recorded). */
+  index: number;
+  phase: number;
+  reason: 'action_mismatch' | 'hash_mismatch' | 'extra_action' | 'not_ported' | 'error' | 'ended_early' | 'idle';
+  detail: string;
+}
+
+export interface AiReplayReport {
+  label: string;
+  totalActions: number;
+  /** Recorded actions reproduced exactly (action + hash). */
+  matched: number;
+  submitted: number;
+  stop: AiReplayStop | null;
+  finalHashMatch: boolean | null;
+  result: GameResult | null;
+  /** Diagnostics: a copy of the TS state where the run stopped on a hash mismatch. */
+  stateAtStop?: State;
+}
+
+export interface AiReplayOptions {
+  data: AiData;
+  abilityEffects: AbilityEffectsTable;
+  loadout: LoadoutContext;
+  /** Engine context for the source (e.g. @w40k/engine/replay engineContextFor with ctx.data loaded). */
+  engineFor: (source: ReplaySource) => EngineContext;
+  beforeSubmit?: (state: State) => void;
+  log?: (m: string) => void;
+  /** Seed delta for negative controls. */
+  seedDelta?: number;
+}
+
+class Stop extends Error {
+  readonly stop: AiReplayStop;
+  constructor(stop: AiReplayStop) {
+    super(stop.detail);
+    this.stop = stop;
+  }
+}
+
+export function runAiReplay(bundle: Dict, label: string, o: AiReplayOptions): AiReplayReport {
+  const source = fromBundle(bundle as never, label);
+  const engine = o.engineFor(source);
+  const state: State = cloneValue(source.initialState);
+  const mem: AiMemory = createAiMemory();
+  loadConfigOverrides(mem, configLayers(o.data));
+  setAiSeed(mem, Number((bundle.seed as Dict).ai_seed) + (o.seedDelta ?? 0));
+  engine.windowDecider = new AiWindowDecider({ mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, engine, log: o.log });
+  const recorded = (bundle.actions as Dict[]) ?? [];
+  const report: AiReplayReport = { label, totalActions: recorded.length, matched: 0, submitted: 0, stop: null, finalHashMatch: null, result: null };
+  let next = 0;
+  const driver = new AiDriver({
+    engine, state, mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, log: o.log, beforeSubmit: o.beforeSubmit,
+    observer: {
+      // Godot's bundles hash right after action_taken, before the completion cascade.
+      actionTaken: (st, action) => {
+        const rec = recorded[next];
+        const phase = Number(st.meta?.phase ?? -1);
+        if (rec === undefined) throw new Stop({ index: next, phase, reason: 'extra_action', detail: `TS recorded an action past Godot's ${recorded.length}: ${String(action.type)}` });
+        const diff = diffRecordedAction(action as Dict, rec.action as Dict);
+        if (diff !== '') throw new Stop({ index: next, phase, reason: 'action_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: ${diff}` });
+        const h = stateHash(st);
+        if (h !== Number(rec.state_hash_after)) {
+          report.stateAtStop = cloneValue(st);
+          throw new Stop({ index: next, phase, reason: 'hash_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: state hash ${h} vs Godot ${String(rec.state_hash_after)}` });
+        }
+        next += 1;
+        report.matched = next;
+      },
+    },
+  });
+  try {
+    driver.start();
+    report.result = driver.runGame();
+    report.submitted = driver.submitted;
+    if (report.result.stopped !== 'game_over') {
+      report.stop = { index: next, phase: Number(state.meta?.phase), reason: report.result.stopped === 'idle' ? 'idle' : 'error', detail: `driver stopped: ${report.result.stopped}` };
+    } else if (next < recorded.length) {
+      report.stop = { index: next, phase: Number(state.meta?.phase), reason: 'ended_early', detail: `game ended after ${next} of ${recorded.length} recorded actions` };
+    }
+    if (bundle.final_state_hash !== undefined) report.finalHashMatch = stateHash(state) === Number(bundle.final_state_hash);
+  } catch (e) {
+    if (e instanceof Stop) report.stop = e.stop;
+    else {
+      const err = e as Error;
+      const np = err.name === 'NotPortedError' || err.name === 'AiNotPortedError' || err.name === 'UnportedRuleError';
+      report.stop = { index: next, phase: Number(state.meta?.phase), reason: np ? 'not_ported' : 'error', detail: `${err.name}: ${err.message}` };
+    }
+  }
+  return report;
+}

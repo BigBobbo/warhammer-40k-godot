@@ -34,13 +34,21 @@
     "./ports/engine": "./src/ports/engine.ts",
     "./reactive/window": "./src/reactive/window.ts",
     "./reactive/window-decider": "./src/reactive/window-decider.ts",
-    "./reactive/codex-ai": "./src/reactive/codex-ai.ts"
+    "./reactive/codex-ai": "./src/reactive/codex-ai.ts",
+    "./driver/loop": "./src/driver/loop.ts",
+    "./driver/replay-oracle": "./src/driver/replay-oracle.ts",
+    "./driver/available": "./src/driver/available.ts",
+    "./eval/stratagems": "./src/eval/stratagems.ts",
+    "./phases/command": "./src/phases/command.ts",
+    "./phases/scoring": "./src/phases/scoring.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "gen:params": "node scripts/gen-params-defaults.ts",
-    "gen:data": "node scripts/build-data.ts"
+    "gen:data": "node scripts/build-data.ts",
+    "ai-replay": "node scripts/ai-replay.ts",
+    "bench:games": "node scripts/bench-games.ts"
   },
   "dependencies": {
     "@w40k/engine": "*"
