@@ -7,3 +7,5 @@ export * from './persistence.ts';
 export * from './room.ts';
 export * from './client.ts';
 export * from './in-process.ts';
+export * from './sqlite-store.ts';
+export * from './turn-timer.ts';

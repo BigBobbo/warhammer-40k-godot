@@ -2,7 +2,7 @@
   "name": "@w40k/net",
   "private": true,
   "type": "module",
-  "description": "Multiplayer core (plan Phase 6): Godot's host-authoritative protocol as pure TypeScript — a server-authoritative Room running the engine, clients that apply the room's diffs and check the state hash, rejoin from a snapshot, desync detection, a persistence interface. Transport-agnostic (no sockets, no timers, no wall clock).",
+  "description": "Multiplayer core (plan Phase 6): Godot's host-authoritative protocol as pure TypeScript \u2014 a server-authoritative Room running the engine, clients that apply the room's diffs and check the state hash, rejoin from a snapshot, desync detection, a persistence interface. Transport-agnostic (no sockets; timers driven by an injected clock; SQLite through an injected driver).",
   "exports": {
     ".": "./src/index.ts",
     "./protocol": "./src/protocol.ts",
@@ -11,7 +11,10 @@
     "./persistence": "./src/persistence.ts",
     "./validate": "./src/validate.ts",
     "./hash": "./src/hash.ts",
-    "./in-process": "./src/in-process.ts"
+    "./in-process": "./src/in-process.ts",
+    "./sqlite": "./src/sqlite-store.ts",
+    "./node-sqlite": "./src/node-sqlite.ts",
+    "./turn-timer": "./src/turn-timer.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

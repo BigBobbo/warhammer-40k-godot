@@ -10,7 +10,7 @@
 import { applyBatches } from './apply.ts';
 import { sameHashes, stateHashes } from './hash.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
-import type { ClientMessage, Dict, ResultMessage, ServerMessage, StateHashes } from './protocol.ts';
+import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage, StateHashes } from './protocol.ts';
 
 export interface ClientOptions {
   room: string;
@@ -18,6 +18,8 @@ export interface ClientOptions {
   token: string;
   /** Transport: deliver a message to the room. */
   send: (msg: ClientMessage) => void;
+  /** Connect as a read-only spectator (a `watch` hello; `player` and `token` are ignored). */
+  spectator?: { id: string; token?: string };
   /** The same peer-local effect the room runs before each action (Room option `localEffect`). */
   localEffect?: (state: Dict) => void;
   /** Called for every message after it was handled (UI hook). */
@@ -43,6 +45,10 @@ export class NetClient {
   /** Seats the room reported (dis)connected. */
   readonly presence = new Map<number, boolean>();
   errors: string[] = [];
+  /** The latest turn-timer notice (who is being waited on, until when). */
+  timer: Extract<ServerMessage, { t: 'timer' }> | null = null;
+  /** Set when the room ended the game (timeouts); the engine's own game end is in state.meta. */
+  gameOver: GameOver | null = null;
   private awaitingSnapshot = false;
 
   constructor(o: ClientOptions) {
@@ -51,6 +57,13 @@ export class NetClient {
 
   /** The hello for a (re)connection: with lastSeq when the client has a state to continue from. */
   hello(): ClientMessage {
+    const sp = this.o.spectator;
+    if (sp !== undefined) {
+      const w: Extract<ClientMessage, { t: 'watch' }> = { t: 'watch', v: PROTOCOL_VERSION, room: this.o.room, id: sp.id };
+      if (sp.token !== undefined) w.token = sp.token;
+      if (this.state !== null && this.seq >= 0) w.lastSeq = this.seq;
+      return w;
+    }
     const base = { t: 'hello' as const, v: PROTOCOL_VERSION, room: this.o.room, player: this.o.player, token: this.o.token };
     return this.state === null || this.seq < 0 ? base : { ...base, lastSeq: this.seq };
   }
@@ -80,6 +93,7 @@ export class NetClient {
         this.state = msg.state;
         this.seq = msg.seq;
         this.awaitingSnapshot = false;
+        if (msg.gameOver !== undefined) this.gameOver = msg.gameOver;
         if (!sameHashes(stateHashes(this.state), msg.hashes)) this.errors.push(`snapshot ${msg.seq} does not hash like the room's (transport corrupted the state?)`);
         break;
       case 'catch_up':
@@ -99,6 +113,12 @@ export class NetClient {
         break;
       case 'error':
         this.errors.push(msg.reason);
+        break;
+      case 'timer':
+        this.timer = msg;
+        break;
+      case 'game_over':
+        this.gameOver = { winner: msg.winner, reason: msg.reason };
         break;
     }
     this.o.onMessage?.(msg, this);

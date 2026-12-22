@@ -42,6 +42,8 @@ export interface StateHashes {
 export type ClientMessage =
   /** First message on a connection. `lastSeq` (rejoin): the last result the client applied; omitted = needs a snapshot. */
   | { t: 'hello'; v: number; room: string; player: number; token: string; lastSeq?: number }
+  /** A read-only spectator connection (no seat): `id` names it, `token` is the room's spectator token if it has one. */
+  | { t: 'watch'; v: number; room: string; id: string; token?: string; lastSeq?: number }
   /** Godot game_action / submit_action. `ref` echoes back in the rejection (client correlation). */
   | { t: 'action'; action: Dict; ref?: string }
   /** The client's hash disagreed with the room's (desync_detected): send me a snapshot. */
@@ -53,7 +55,8 @@ export type ClientMessage =
 
 export type ServerMessage =
   /** Godot initial_state / loaded_state: the full state at `seq` (join, rejoin past the kept log, resync). */
-  | { t: 'snapshot'; v: number; room: string; player: number; seq: number; state: Dict; hashes: StateHashes; reason: 'join' | 'rejoin' | 'resync' | 'restore' }
+  /** `player` 0 = a spectator; `gameOver` once the room ended the game outside the engine (timeouts). */
+  | { t: 'snapshot'; v: number; room: string; player: number; seq: number; state: Dict; hashes: StateHashes; reason: 'join' | 'rejoin' | 'resync' | 'restore'; gameOver?: GameOver }
   /** Rejoin within the kept log: the results the client missed, in order. */
   | { t: 'catch_up'; fromSeq: number; results: ResultMessage[] }
   /** Godot action_result. */
@@ -63,8 +66,18 @@ export type ServerMessage =
   /** A seat (dis)connected (Godot peer_connected / peer_disconnected, grace period is the app's). */
   | { t: 'presence'; player: number; connected: boolean }
   | { t: 'log_note'; player: number; text: string }
+  /** Turn timer (Godot T5-MP8 turn_timer_warning / phase_auto_ended): who is being waited on, until when (room clock, ms). */
+  | { t: 'timer'; player: number; deadline: number; warning?: number; autoEnded?: string }
+  /** Godot _broadcast_game_over: the room ended the game (e.g. reason 'turn_timeout'). */
+  | ({ t: 'game_over' } & GameOver)
   /** Protocol error (bad hello, unknown room, wrong token): the connection is closed after it. */
   | { t: 'error'; reason: string };
+
+export interface GameOver {
+  /** Winning player (0 = none). */
+  winner: number;
+  reason: string;
+}
 
 export interface ResultMessage {
   t: 'result';

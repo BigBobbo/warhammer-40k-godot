@@ -2,9 +2,10 @@
 // submit_action / _send_action_to_host -> validate_action -> GameManager.
 // apply_action -> _broadcast_result with _state_hash) moved to the server,
 // with BOTH players as clients. Pure and transport-agnostic: connections are
-// sinks (msg => void); no timers (turn timers / AFK auto-end are the host
-// app's: it calls submitSystem). Not thread-safe by design — one room, one
-// event loop.
+// sinks (msg => void); no timers or wall clock (the turn timer / AFK policy,
+// src/turn-timer.ts, is driven by the host app's clock through tick()). Not
+// thread-safe by design — one room, one event loop. Seats act; spectators
+// (option `spectators`) only receive.
 //
 // Lifecycle of an action (Room.receive 'action' / submit):
 //   1 layers 1-3 (validate.ts) for the submitting seat — skipped for system
@@ -31,7 +32,7 @@ import { godotHash } from '@w40k/engine/rng';
 import { applyBatches, diffStates, toWireBatches } from './apply.ts';
 import { stateHashes } from './hash.ts';
 import { PROTOCOL_VERSION, wire } from './protocol.ts';
-import type { ClientMessage, Dict, ResultMessage, ServerMessage } from './protocol.ts';
+import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
 import { validateSeatAction } from './validate.ts';
 
@@ -58,6 +59,12 @@ export interface RoomOptions {
   snapshotEvery?: number;
   /** Results kept in memory for catch-up on rejoin (default 200; older rejoins get a snapshot). */
   keepResults?: number;
+  /**
+   * Spectators (read-only connections: snapshot / catch-up / results / presence /
+   * notes, never actions). Absent = no spectators. `token`: required in `watch`
+   * when set. `max`: connection cap (default 32).
+   */
+  spectators?: { token?: string; max?: number };
   /** Restore only: the sequence number and private bookkeeping the state corresponds to. */
   seq?: number;
   roomState?: Dict;
@@ -86,6 +93,10 @@ export class Room {
   private readonly keepResults: number;
   private readonly log: ResultMessage[] = [];
   private readonly sinks = new Map<number, Sink>();
+  private readonly watchers = new Map<string, Sink>();
+  private readonly spectate: { token?: string; max: number } | null;
+  private readonly observers: Array<(r: ResultMessage) => void> = [];
+  private ended: GameOver | null;
   /** Results whose dispatch wrote outside the engine Tx (diagnostics; see step()). */
   readonly untrackedLog: Array<{ seq: number; actionType: string; paths: string[] }> = [];
   /** Results applied since the last stored snapshot. */
@@ -104,6 +115,8 @@ export class Room {
     this.keepResults = Math.max(0, o.keepResults ?? 200);
     this.seq = o.seq ?? 0;
     this.stampCounter = Number(o.roomState?.stampCounter ?? 0);
+    this.spectate = o.spectators === undefined ? null : { token: o.spectators.token, max: Math.max(0, o.spectators.max ?? 32) };
+    this.ended = (o.roomState?.gameOver as GameOver | undefined) ?? null;
     if (o.roomState?.seeds !== undefined) this.restoreSeeds(o.roomState.seeds as Dict);
   }
 
@@ -161,6 +174,67 @@ export class Room {
     return [...this.sinks.keys()].sort();
   }
 
+  spectatorIds(): string[] {
+    return [...this.watchers.keys()].sort();
+  }
+
+  /** Set when the room ended the game itself (turn timeout); the engine's own game end is in state.meta. */
+  get gameOver(): GameOver | null {
+    return this.ended;
+  }
+
+  /** Called after every result is stored and broadcast (room policies: turn timer, metrics). */
+  observe(fn: (r: ResultMessage) => void): void {
+    this.observers.push(fn);
+  }
+
+  /** Send a room notice to every seat and spectator (timer warnings, ...). */
+  notify(msg: Extract<ServerMessage, { t: 'timer' }>): void {
+    this.broadcast(msg);
+  }
+
+  /**
+   * End the game outside the engine (Godot _broadcast_game_over, e.g. two
+   * consecutive turn timeouts): broadcast, stored with the room bookkeeping,
+   * and every later action is refused. Game state is not touched.
+   */
+  endGame(winner: number, reason: string): void {
+    if (this.ended !== null) return;
+    this.ended = { winner, reason };
+    this.ctx.logger.info(`Room ${this.id}: game over — winner ${winner} (${reason})`);
+    if (this.store !== null) this.saveSnapshot();
+    this.broadcast({ t: 'game_over', winner, reason });
+  }
+
+  /**
+   * A spectator connects (read-only). Same catch-up / snapshot rule as a seat.
+   * Returns false (and sends an error) when spectating is off, the token is
+   * wrong, the cap is reached or the id is taken by a live connection.
+   */
+  watch(hello: Extract<ClientMessage, { t: 'watch' }>, sink: Sink): boolean {
+    if (hello.v !== PROTOCOL_VERSION) return this.refuse(sink, `protocol version ${hello.v} (room speaks ${PROTOCOL_VERSION})`);
+    if (hello.room !== this.id) return this.refuse(sink, `unknown room ${hello.room}`);
+    if (this.spectate === null) return this.refuse(sink, 'this room has no spectators');
+    if (this.spectate.token !== undefined && hello.token !== this.spectate.token) return this.refuse(sink, 'bad spectator token');
+    const id = String(hello.id);
+    if (!this.watchers.has(id) && this.watchers.size >= this.spectate.max) return this.refuse(sink, 'spectator limit reached');
+    this.watchers.set(id, sink);
+    sink(this.catchUpOrSnapshot(0, hello.lastSeq));
+    return true;
+  }
+
+  unwatch(id: string): void {
+    this.watchers.delete(id);
+  }
+
+  /** A message from a spectator: only `resync` is honoured; anything that would act is refused. */
+  receiveSpectator(id: string, msg: ClientMessage): void {
+    const sink = this.watchers.get(id);
+    if (sink === undefined) return;
+    if (msg.t === 'resync') sink(this.snapshotMessage(0, 'resync'));
+    else if (msg.t === 'action') sink(msg.ref === undefined ? { t: 'rejected', actionType: String(msg.action?.type ?? ''), reason: 'spectators cannot act' } : { t: 'rejected', actionType: String(msg.action?.type ?? ''), reason: 'spectators cannot act', ref: msg.ref });
+  }
+
   /**
    * A seat (re)connects. `hello.lastSeq` within the kept log -> catch_up with
    * the missed results; otherwise (first join, too old, ahead) -> a snapshot.
@@ -173,15 +247,16 @@ export class Room {
     if (!Object.hasOwn(this.tokens, String(player)) || this.tokens[String(player)] !== hello.token) return this.refuse(sink, `bad seat or token for player ${player}`);
     const wasConnected = this.sinks.has(player);
     this.sinks.set(player, sink);
-    const last = hello.lastSeq;
-    const oldest = this.log.length > 0 ? this.log[0].seq : this.seq + 1;
-    if (typeof last === 'number' && last <= this.seq && last >= oldest - 1) {
-      this.send(player, { t: 'catch_up', fromSeq: last + 1, results: this.log.filter((r) => r.seq > last) });
-    } else {
-      this.send(player, this.snapshotMessage(player, typeof last === 'number' ? 'rejoin' : 'join'));
-    }
+    this.send(player, this.catchUpOrSnapshot(player, hello.lastSeq));
     if (!wasConnected) this.broadcast({ t: 'presence', player, connected: true }, player);
     return true;
+  }
+
+  /** `last` within the kept log -> the results after it; otherwise a snapshot. */
+  private catchUpOrSnapshot(player: number, last: number | undefined): ServerMessage {
+    const oldest = this.log.length > 0 ? this.log[0].seq : this.seq + 1;
+    if (typeof last === 'number' && last <= this.seq && last >= oldest - 1) return { t: 'catch_up', fromSeq: last + 1, results: this.log.filter((r) => r.seq > last) };
+    return this.snapshotMessage(player, typeof last === 'number' ? 'rejoin' : 'join');
   }
 
   /** A seat's connection dropped (Godot peer_disconnected; the grace period / forfeit is the app's). */
@@ -204,6 +279,7 @@ export class Room {
         this.broadcast({ t: 'log_note', player, text: String(msg.text).slice(0, 2000) });
         return;
       case 'hello':
+      case 'watch':
         return; // a second hello on a live connection is ignored
     }
   }
@@ -230,6 +306,7 @@ export class Room {
   }
 
   private apply(action: Dict, by: number, ref?: string): SubmitOutcome {
+    if (this.ended !== null) return this.reject(by, String(action?.type ?? ''), `game over (${this.ended.reason})`, ref);
     if (this.rngSeeds === 'stamp') this.stampSeed(action);
     return this.step(action, by, () => dispatch(this.ctx, this.state, action as Action), ref);
   }
@@ -285,12 +362,15 @@ export class Room {
       if (this.sinceSnapshot >= this.snapshotEvery) this.saveSnapshot();
     }
     this.broadcast(result);
+    for (const fn of this.observers) fn(result);
     return { ok: true, seq: this.seq };
   }
 
   /** The room's private bookkeeping (stored with snapshots / results). */
   roomState(): Dict {
-    return { stampCounter: this.stampCounter, seeds: this.ctx.seeds.snapshot() };
+    const rs: Dict = { stampCounter: this.stampCounter, seeds: this.ctx.seeds.snapshot() };
+    if (this.ended !== null) rs.gameOver = { ...this.ended };
+    return rs;
   }
 
   private restoreSeeds(s: Dict): void {
@@ -321,7 +401,9 @@ export class Room {
   }
 
   private snapshotMessage(player: number, reason: 'join' | 'rejoin' | 'resync' | 'restore'): ServerMessage {
-    return { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: stateHashes(this.state), reason };
+    const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: stateHashes(this.state), reason };
+    if (this.ended !== null) m.gameOver = { ...this.ended };
+    return m;
   }
 
   private reject(seat: number, actionType: string, reason: string, ref?: string): SubmitOutcome {
@@ -340,5 +422,6 @@ export class Room {
 
   private broadcast(msg: ServerMessage, except?: number): void {
     for (const [p, sink] of this.sinks) if (p !== except) sink(msg);
+    for (const sink of this.watchers.values()) sink(msg);
   }
 }
