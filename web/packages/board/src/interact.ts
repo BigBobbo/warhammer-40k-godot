@@ -35,6 +35,8 @@ import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg,
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
 import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
+import { weaponRows } from '@w40k/engine/preview/shooting';
+import type { WeaponRow } from '@w40k/engine/preview/shooting';
 
 /** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
 const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
@@ -168,6 +170,11 @@ export class BoardUI {
   groupUnit = '';
   /** Touch: the next drag on empty board draws a selection box (desktop: Shift-drag). */
   boxArmed = false;
+  /** SHOOTING: the weapon picked in the weapon tree (its next target click assigns only it), '' = quick-assign every weapon. */
+  selectedWeapon = '';
+  #weaponFor = '';
+  /** SHOOTING: the weapon tree's last note ("... is already aimed at ...", "... can't fire on ..."). */
+  shootNote: { text: string; tone: string } | null = null;
   /** The last group drop's note ("Placed 3 of 5 models — ..."), '' when none. */
   groupNote = '';
   #box: { x0: number; y0: number; x1: number; y1: number } | null = null;
@@ -658,6 +665,15 @@ export class BoardUI {
     // SHOOTING: an eligible target of the active shooter -> quick-assign
     const shooter = F.activeShooter(st);
     if (phase === F.Phase.SHOOTING && shooter && clicked !== shooter && this.#targets().includes(clicked)) {
+      // a weapon picked in the weapon tree: only it (ShootingController._select_target_for_current_weapon)
+      if (this.selectedWeapon && this.#weaponFor === shooter) {
+        const row = weaponRows(this.session.ctx, st, shooter).find((r) => r.weapon_id === this.selectedWeapon);
+        const o = F.weaponAssign(this.session.ctx, st, shooter, this.selectedWeapon, clicked, { weapon: row?.name ?? this.selectedWeapon, target: this.#name(clicked) });
+        this.shootNote = o.message ? { text: o.message, tone: o.tone } : null;
+        if (o.action) this.run(o.action);
+        else this.render();
+        return;
+      }
       const acts = F.shootingAssignActions(this.session.ctx, st, shooter, clicked);
       if (acts.length === 0) this.#fail(`no weapon of ${shooter} can be assigned to ${clicked}`);
       else this.runAll(acts);
@@ -1264,6 +1280,18 @@ export class BoardUI {
     if (ui === 'undo') this.undo();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'box-select') this.armBoxSelect();
+    else if (ui === 'weapon') {
+      const w = String(t.dataset.weapon);
+      this.selectedWeapon = this.selectedWeapon === w ? '' : w;
+      this.shootNote = null;
+      this.render();
+    } else if (ui === 'clear-weapon') {
+      this.shootNote = null;
+      this.run({ type: 'CLEAR_ASSIGNMENT', actor_unit_id: F.activeShooter(st), payload: { weapon_id: String(t.dataset.weapon) } });
+    } else if (ui === 'clear-assignments') {
+      this.shootNote = null;
+      this.run({ type: 'CLEAR_ALL_ASSIGNMENTS' });
+    }
     else if (ui === 'shoot-all') this.shootAllRemaining();
     else if (ui === 'shoot-all-go') this.confirmShootAll();
     else if (ui === 'shoot-all-cancel') {
@@ -1663,6 +1691,43 @@ export class BoardUI {
     return out.join('');
   }
 
+  /**
+   * ShootingController._refresh_weapon_tree: one row per weapon (name ×count, keyword hints + stat line,
+   * "[Disabled - reason]"), its target ("→ name" / "(Click to Select)"), a per-weapon clear, and Clear for all.
+   * Clicking a row picks the weapon: the next target click aims only it. One usable weapon is picked by itself (T5-UX2).
+   */
+  #weaponTreeHtml(shooter: string, targets: string[], pend: Dict[]): string {
+    let rows: WeaponRow[] = [];
+    try {
+      rows = weaponRows(this.session.ctx, this.state, shooter);
+    } catch (err) {
+      console.warn('[board] weapon rows failed', err);
+      return '';
+    }
+    if (this.#weaponFor !== shooter) {
+      this.#weaponFor = shooter;
+      this.selectedWeapon = '';
+      this.shootNote = null;
+    }
+    const assigned = (w: string): string[] => [...new Set(pend.filter((p) => String(p.weapon_id) === w).map((p) => String(p.target_unit_id)))];
+    const usable = rows.filter((r) => !r.disabled);
+    if (this.selectedWeapon && !usable.some((r) => r.weapon_id === this.selectedWeapon)) this.selectedWeapon = '';
+    if (!this.selectedWeapon && usable.length === 1 && assigned(usable[0].weapon_id).length === 0 && targets.length > 0) this.selectedWeapon = usable[0].weapon_id;
+    const out: string[] = [`<div id="weapon-tree" data-shooter="${esc(shooter)}" data-selected="${esc(this.selectedWeapon)}"><b>Weapons</b> <span class="hint">pick one, then click a target (or click a target for every weapon)</span>`];
+    for (const r of rows) {
+      const range = r.is_melee || Number(r.range) === 0 ? 'Melee' : `${String(r.range)}"`;
+      const stat = `${r.bonus_hints.length ? `[${r.bonus_hints.join(', ')}] ` : ''}${range} A:${r.attacks_raw} ${r.is_melee ? 'WS' : 'BS'}:${String(r.skill)}+ S:${String(r.strength)} AP:${String(r.ap)} D:${r.damage_raw}`;
+      const tg = assigned(r.weapon_id);
+      const target = r.disabled ? esc(r.disable_reason) : tg.length ? `→ ${tg.map((t) => esc(this.#name(t))).join(', ')}` : targets.length ? '(Click to Select)' : '';
+      const sel = this.selectedWeapon === r.weapon_id;
+      out.push(`<div class="weapon-row${sel ? ' on' : ''}" data-weapon="${esc(r.weapon_id)}" data-disabled="${r.disabled}" data-assigned="${esc(tg.join(','))}"><button data-ui="weapon" data-weapon="${esc(r.weapon_id)}"${r.disabled ? ' disabled' : ''}${sel ? ' class="on"' : ''}>${esc(r.name)}  ×${r.count}</button> <span class="weapon-target">${target}</span>${tg.length ? ` <button data-ui="clear-weapon" data-weapon="${esc(r.weapon_id)}" title="Clear ${esc(r.name)}">✕</button>` : ''}<div class="weapon-stats hint">${esc(stat)}</div></div>`);
+    }
+    if (pend.length) out.push(`<button data-ui="clear-assignments" id="clear-assignments">Clear</button>`);
+    if (this.shootNote) out.push(`<div id="shoot-note" class="${this.shootNote.tone === 'warn' ? 'bad' : 'hint'}" data-tone="${esc(this.shootNote.tone)}">${esc(this.shootNote.text)}</div>`);
+    out.push('</div>');
+    return out.join('');
+  }
+
   /** The units the Ork player can plant the Waaagh! Banner with now: ringed (click one for its panel). */
   #bannerRings(): void {
     const svg = this.opts.board.querySelector('svg');
@@ -1779,6 +1844,7 @@ export class BoardUI {
         out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
         const pend = (st.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
         if (pend.length) out.push(`<ul id="assignments">${pend.map((p) => `<li>${esc(String(p.weapon_id))} × ${(p.model_ids ?? []).length} → ${esc(this.#name(String(p.target_unit_id)))}</li>`).join('')}</ul>`);
+        out.push(this.#weaponTreeHtml(this.selected, targets, pend));
       }
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {

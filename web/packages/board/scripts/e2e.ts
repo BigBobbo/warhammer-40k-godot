@@ -668,6 +668,52 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(!after.offered.includes('SKIP_CHARGE') && !after.offered.includes('DECLARE_CHARGE'), `the unit is done charging (offered now: ${after.offered.join(',') || 'nothing'})`);
   }
 
+  // Phase 5: the shooting weapon tree (ShootingController._refresh_weapon_tree / _select_target_for_current_weapon / Clear)
+  {
+    await live('live=shooting&auto=0');
+    const SH = 'U_DEFFKILLA_WARTRIKE_B';
+    const TG = 'U_CUSTODIAN_GUARD_B';
+    await clickUnit(SH);
+    await press('SELECT_SHOOTER', SH);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
+    const tree = page.locator('#weapon-tree');
+    const rows = tree.locator('.weapon-row');
+    const n = await rows.count();
+    const stats = await tree.locator('.weapon-stats').allTextContents();
+    check((await tree.getAttribute('data-shooter')) === SH && n >= 2 && stats.every((t) => /A:\S+ BS:\S+\+ S:\S+ AP:\S+ D:\S+/.test(t)), `weapon tree: ${n} rows with stat lines (${stats.join(' | ')})`);
+    const labels = await tree.locator('.weapon-row button[data-ui="weapon"]').allTextContents();
+    check(labels.every((l) => / ×\d+$/.test(l)), `rows read "name ×count" (${labels.join(', ')})`);
+    const pending = async (): Promise<Array<{ w: string; t: string; n: number }>> => page.evaluate(() => ((window as any).__board.session.state.phase_state.shooting.pending_assignments ?? []).map((p: any) => ({ w: p.weapon_id, t: p.target_unit_id, n: (p.model_ids ?? []).length })));
+    // pick one weapon, then the target: only that weapon is aimed
+    const first = await rows.first().getAttribute('data-weapon');
+    await rows.first().locator('button[data-ui="weapon"]').click();
+    check((await tree.getAttribute('data-selected')) === first, `weapon picked: ${first}`);
+    await page.locator(`#shoot-targets button[data-target="${TG}"]`).click();
+    let p = await pending();
+    check(p.length === 1 && p[0].w === first && p[0].t === TG && p[0].n > 0, `the target click aims only the picked weapon (${JSON.stringify(p)})`);
+    check(((await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] .weapon-target`).textContent()) ?? '').startsWith('→ ') && (await page.locator('#weapon-tree .weapon-row .weapon-target', { hasText: '(Click to Select)' }).count()) === n - 1, 'its row reads "→ target", the others "(Click to Select)"');
+    await page.screenshot({ path: join(out, `board-p5-weapon-tree${SFX}.png`), fullPage: true });
+    // the same weapon at the same target again: already aimed (info, nothing sent)
+    const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    check((await tree.getAttribute('data-selected')) === first, 'the weapon stays picked after its assignment');
+    await page.locator(`#shoot-targets button[data-target="${TG}"]`).click();
+    check((await page.locator('#shoot-note').getAttribute('data-tone')) === 'info' && ((await page.locator('#shoot-note').textContent()) ?? '').includes('is already aimed at') && (await page.evaluate(() => (window as any).__board.session.history.length)) === h0, `"${await page.locator('#shoot-note').textContent()}" — nothing sent`);
+    // the row's clear
+    await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] button[data-ui="clear-weapon"]`).click();
+    p = await pending();
+    check(p.length === 0, 'the row\'s ✕: CLEAR_ASSIGNMENT for that weapon');
+    // no weapon picked: the target click aims every weapon (quick-assign); Clear empties it
+    // clicking the picked weapon again unpicks it
+    if ((await tree.getAttribute('data-selected')) === first) await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] button[data-ui="weapon"]`).click();
+    check((await tree.getAttribute('data-selected')) === '', 'the weapon is unpicked');
+    await page.locator(`#shoot-targets button[data-target="${TG}"]`).click();
+    p = await pending();
+    check(p.length >= 2 && p.every((x) => x.t === TG), `no weapon picked: every weapon aimed (${p.map((x) => x.w).join(', ')})`);
+    await page.locator('#clear-assignments').click();
+    const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
+    check(last === 'CLEAR_ALL_ASSIGNMENTS' && (await pending()).length === 0, 'Clear: CLEAR_ALL_ASSIGNMENTS, nothing aimed');
+  }
+
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */
   const legal = (unit: string, kind: string, toward: string, radii: number[]): Promise<[number, number] | null> =>
     page.evaluate(

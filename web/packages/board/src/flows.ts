@@ -18,7 +18,7 @@ import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { shootingFor } from '@w40k/engine/phases/shooting';
 import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
-import { planBulkAssign, previewEnv, shootingAssignValidator } from '@w40k/engine/preview/shooting';
+import { planBulkAssign, previewEnv, shootingAssignValidator, splitFireOptions } from '@w40k/engine/preview/shooting';
 import { getEligibleTargets } from '@w40k/engine/targeting';
 import { currentPositions } from '@w40k/engine/rules/reactive-move';
 import { getUnitWeapons } from '@w40k/engine/data';
@@ -218,6 +218,26 @@ export function reactiveGroupUnits(rm: ReactiveMove): string[] {
 /** The active shooter (ShootingPhase.active_shooter_id), '' when none. */
 export function activeShooter(state: Dict): string {
   return String(state.phase_state?.shooting?.active_shooter_id ?? '');
+}
+
+/**
+ * ShootingController._select_target_for_current_weapon: the weapon picked in the weapon tree aimed at a target.
+ * The first assignment of a weapon commits every bearer that can fire at it now (range / LoS, not yet committed);
+ * no bearer left: "already aimed at" (info) or "can't fire on" (warning). action null = nothing to send.
+ */
+export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string, weaponId: string, targetId: string, names: { weapon: string; target: string }): { action: Dict | null; message: string; tone: 'info' | 'warn' | '' } {
+  const split = splitFireOptions(ctx, state, shooterId, weaponId, targetId);
+  if (split.eligible_remaining.length === 0) {
+    const here = split.already_allocated.filter((m) => split.committed_target_by_model[m] === targetId);
+    const blocked = Object.keys(split.reasons).filter((m) => !split.already_allocated.includes(m) && split.reasons[m] !== 'dead').length;
+    if (here.length > 0) {
+      const total = Math.max(split.bearers.length, here.length);
+      return { action: null, tone: 'info', message: `${names.weapon} is already aimed at ${names.target} (${here.length} of ${total})${blocked > 0 ? ` — the other ${blocked} can't reach it (range / line of sight)` : ''}` };
+    }
+    if (split.movable.length > 0) return { action: null, tone: 'warn', message: `${names.weapon}: every bearer that can reach ${names.target} is aimed elsewhere — clear that assignment first` };
+    return { action: null, tone: 'warn', message: `${names.weapon} can't fire on ${names.target} (range / line of sight)` };
+  }
+  return { action: { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { weapon_id: weaponId, target_unit_id: targetId, model_ids: [...split.eligible_remaining] } }, message: '', tone: '' };
 }
 
 /** One unit of "Shoot All Remaining": every ranged weapon in range at its nearest eligible target. */
