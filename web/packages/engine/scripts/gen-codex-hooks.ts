@@ -389,6 +389,8 @@ function baseName(module: string): string {
  */
 interface SpecOverride {
   params?: HookSpec['params'];
+  /** The TS result type, when the Godot return value is not what the hook carries. */
+  returns?: string;
   kind?: Kind;
   foldArg?: number;
   pipe?: { value: string; when: string };
@@ -437,6 +439,17 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
   // R5 (GODOT DEFECT, kept per site): ChargeMove11e.gd:48 consults only CustodesAbilities.blocks_charge,
   // RulesEngine.gd:12077-12081 and ChargePhase.gd:2016-2020 consult Custodes and SMAbilitiesC.
   // The kind stays `any`; a site that consults a subset uses CodexHooks.anyOf(name, scripts, ...).
+  // Returns the ids AND writes state: CustodesDetachments.creeping_dread_units (:819-869) flags
+  // every unit it returns (flags.cus11e_creeping_dread = phase stamp) straight into GameState
+  // (gs.apply_state_changes, :864-867) before returning the ids; battle_shock_roll_modifier (:872)
+  // reads that flag. A hook returns its writes, so the result is {ids, diffs} and the call site
+  // (CommandPhase.gd:430 _identify_units_needing_tests) applies `diffs`, then walks `ids`.
+  creeping_dread_units: {
+    kind: 'first',
+    returns: '{ ids: string[]; diffs: Dict[] }',
+    neutral: { ids: [], diffs: [] },
+    note: 'OVERRIDE kind first -> {ids, diffs}: CustodesDetachments.gd:864-867 writes the Creeping Dread flags into GameState before returning the ids; the site applies diffs',
+  },
   blocks_charge: { note: 'OVERRIDE note (GODOT DEFECT R5): ChargeMove11e.gd:48 consults CustodesAbilities only; RulesEngine.gd:12077-12081 / ChargePhase.gd:2016-2020 both. Sites keep their own subset (CodexHooks.anyOf)' },
 };
 
@@ -451,6 +464,7 @@ function applyOverrides(specs: HookSpec[]): HookSpec[] {
       s.pipe = o.pipe;
       s.returns = o.kind === 'fold' ? s.params[o.foldArg!]?.type ?? 'unknown' : o.kind === 'min_positive' ? 'number' : o.kind === 'pipe' ? 'Dict' : s.returns;
     }
+    if (o.returns !== undefined) s.returns = o.returns;
     if (Object.prototype.hasOwnProperty.call(o, 'neutral')) s.neutral = o.neutral;
     s.neutralFrom = `${s.neutralFrom}; ${o.note}`;
   }

@@ -355,7 +355,7 @@ export interface HookResult {
   corner_the_quarry_source: string;
   cp_cost_for: number;
   cp_discount_possible: boolean;
-  creeping_dread_units: unknown[];
+  creeping_dread_units: { ids: string[]; diffs: Dict[] };
   damage_minus: number;
   declared_disposition: string;
   decorate_alloc_model: void;
@@ -636,7 +636,7 @@ export interface HookKinds {
   corner_the_quarry_source: 'first';
   cp_cost_for: 'sum';
   cp_discount_possible: 'any';
-  creeping_dread_units: 'concat';
+  creeping_dread_units: 'first';
   damage_minus: 'sum';
   declared_disposition: 'first';
   decorate_alloc_model: 'each';
@@ -1560,9 +1560,9 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   creeping_dread_units: {
     section: "command",
-    kind: "concat",
-    neutral: [],
-    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:819 (Array, no constant return: neutral [] ASSUMED)",
+    kind: "first",
+    neutral: {"ids":[],"diffs":[]},
+    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:819 (Array, no constant return: neutral [] ASSUMED); OVERRIDE kind first -> {ids, diffs}: CustodesDetachments.gd:864-867 writes the Creeping Dread flags into GameState before returning the ids; the site applies diffs",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:819"],
     sites: [
       "phases/CommandPhase.gd:430 _identify_units_needing_tests -> CustodesDetachments",

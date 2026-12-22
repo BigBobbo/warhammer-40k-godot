@@ -239,6 +239,40 @@ export class CodexHooks {
     return false;
   }
 
+  /**
+   * `concat` over the implementations from the named Godot scripts only, in
+   * registration (= Godot) order: one hook name reached from several Godot
+   * call sites that each call a different subset of modules (window_offers:
+   * StratagemManager.get_window_offers calls the *Detachments modules,
+   * get_all_window_offers the *Abilities modules, BasePhase._window_offers_for
+   * CustodesKatah). `scripts` match the source tag's first segment.
+   */
+  concatOf<N extends HooksOfKind<'concat'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
+    const out: unknown[] = [];
+    for (const r of this.#list(name, 'concat')) {
+      if (!scripts.includes(r.source.split('.')[0])) continue;
+      const v = r.impl(env, ...(args as unknown[]));
+      if (Array.isArray(v)) out.push(...v);
+    }
+    return out as HookResult[N];
+  }
+
+  /** `first` over the implementations from the named Godot scripts only (a site that calls one module by name). */
+  firstOf<N extends HooksOfKind<'first'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] | undefined {
+    const neutral = HOOK_SPECS[name].neutral;
+    for (const r of this.#list(name, 'first')) {
+      if (!scripts.includes(r.source.split('.')[0])) continue;
+      const v = r.impl(env, ...(args as unknown[]));
+      if (v !== undefined && !deepEqual(v, neutral)) return v as HookResult[N];
+    }
+    return neutralCopy(neutral);
+  }
+
+  /** Whether any implementation from the named Godot scripts is registered. */
+  hasOf(name: HookName, scripts: readonly string[]): boolean {
+    return (this.#impls.get(name) ?? []).some((r) => scripts.includes(r.source.split('.')[0]));
+  }
+
   /** Call any hook by name with its own combination (tools and tests; ported sites use the typed methods). */
   call<N extends HookName>(name: N, env: HookEnv, ...args: HookArgs[N]): unknown {
     const kind = HOOK_SPECS[name].kind as HookKind;

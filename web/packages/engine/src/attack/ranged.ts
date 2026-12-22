@@ -306,7 +306,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
     totalAttacks += tdbA * modelIds.length;
   }
   // Not a Shell Wasted (codex)
-  const nswA = F.cus11eRangedAttacksPerModel(env, actor);
+  const nswA = F.cus11eRangedAttacksPerModel(env, actor, board);
   if (nswA > 0) {
     for (const mid of modelIds) {
       const bm = resolveBearerModel(actor, mid, board);

@@ -38,10 +38,26 @@ function flag(unit: Unit, name: string, dflt: unknown): any {
   return get(flagsOf(unit), name, dflt);
 }
 
-function defenceModsNow(env: EffectEnv, unit: Unit): Dict {
-  if (env === undefined || !env.ctx.codex.has('defence_mods_now')) return {};
-  const r = env.ctx.codex.first('defence_mods_now', env, unit);
-  return r !== null && typeof r === 'object' ? (r as Dict) : {};
+/**
+ * The codex defence_mods_now dicts in Godot's order: EffectPrimitives asks
+ * OrkAbilities11e, then CustodesAbilities, by name, and combines the fields
+ * (invuln: best in turn; ap_worsen / damage_minus: max), so both are read
+ * when both armies are in the game (one hook name, `first` would stop at Orks).
+ */
+function defenceModsList(env: EffectEnv, unit: Unit): Dict[] {
+  if (env === undefined || !env.ctx.codex.has('defence_mods_now')) return [];
+  const out: Dict[] = [];
+  for (const script of ['OrkAbilities11e', 'CustodesAbilities']) {
+    const r = env.ctx.codex.firstOf('defence_mods_now', [script], env, unit);
+    if (r !== null && typeof r === 'object') out.push(r as Dict);
+  }
+  return out;
+}
+
+function maxDefenceField(env: EffectEnv, unit: Unit, field: 'ap_worsen' | 'damage_minus'): number {
+  let best = 0;
+  for (const m of defenceModsList(env, unit)) best = Math.max(best, vInt(get(m, field, 0)));
+  return best;
 }
 
 function any(env: EffectEnv, name: Parameters<NonNullable<EffectEnv>['ctx']['codex']['any']>[0], ...args: any[]): boolean {
@@ -67,8 +83,10 @@ export function hasEffectInvuln(unit: Unit): boolean {
 export function getEffectInvuln(unit: Unit, env?: EffectEnv): number {
   let inv = vInt(flag(unit, V.FLAG_INVULN, 0));
   // WP-O6 Kustom Force Field (Orks), WP-C7 Moment Shackle (Custodes): codex hooks.
-  const codexInv = vInt(get(defenceModsNow(env, unit), 'invuln', 0));
-  if (codexInv > 0 && (inv === 0 || codexInv < inv)) inv = codexInv;
+  for (const m of defenceModsList(env, unit)) {
+    const codexInv = vInt(get(m, 'invuln', 0));
+    if (codexInv > 0 && (inv === 0 || codexInv < inv)) inv = codexInv;
+  }
   return inv;
 }
 
@@ -155,8 +173,7 @@ export function hasEffectWorsenAp(unit: Unit): boolean {
 }
 
 export function getEffectWorsenAp(unit: Unit, env?: EffectEnv): number {
-  const mods = defenceModsNow(env, unit);
-  return Math.max(vInt(flag(unit, V.FLAG_WORSEN_AP, 0)), vInt(get(mods, 'ap_worsen', 0)), vInt(sum(env, 'ap_worsen', unit)));
+  return Math.max(vInt(flag(unit, V.FLAG_WORSEN_AP, 0)), maxDefenceField(env, unit, 'ap_worsen'), vInt(sum(env, 'ap_worsen', unit)));
 }
 
 export function hasEffectImproveAp(unit: Unit): boolean {
@@ -196,8 +213,7 @@ export function hasEffectMinusDamage(unit: Unit): boolean {
 }
 
 export function getEffectMinusDamage(unit: Unit, env?: EffectEnv): number {
-  const mods = defenceModsNow(env, unit);
-  return Math.max(vInt(flag(unit, V.FLAG_MINUS_DAMAGE, 0)), vInt(get(mods, 'damage_minus', 0)), vInt(sum(env, 'damage_minus', unit)));
+  return Math.max(vInt(flag(unit, V.FLAG_MINUS_DAMAGE, 0)), maxDefenceField(env, unit, 'damage_minus'), vInt(sum(env, 'damage_minus', unit)));
 }
 
 export function hasEffectCritHitOn(unit: Unit): boolean {

@@ -94,10 +94,14 @@ export function getWindowOffers(ctx: EngineContext, state: State, player: number
       targets,
     });
   }
-  // Codex detachment-rule / enhancement offers, each prepended in Godot's order
-  // (Ork, Custodes, SW, SM A, SM B: one hook name, so the registered order).
-  const ruleOffers = ctx.codex.concat('window_offers', e, player, windowId, wctx) as Offer[];
-  if (ruleOffers.length > 0) offers = [...ruleOffers, ...offers];
+  // Codex detachment-rule / enhancement offers: StratagemManager.gd:1735-1743 PREPENDS
+  // each module's offers in turn (Ork, Custodes, SW, SM A, SM B), so the last
+  // module's come first. The window_offers hook name is shared with the ability
+  // and ka'tah sites: only the *Detachments modules answer here.
+  for (const script of DETACHMENT_OFFER_SCRIPTS) {
+    const ruleOffers = ctx.codex.concatOf('window_offers', [script], e, player, windowId, wctx) as Offer[];
+    if (ruleOffers.length > 0) offers = [...ruleOffers, ...offers];
+  }
   return offers;
 }
 
@@ -108,8 +112,18 @@ export function getWindowOffers(ctx: EngineContext, state: State, player: number
  * by the detachment, ability and ka'tah sites.
  */
 export function getAllWindowOffers(ctx: EngineContext, state: State, player: number, windowId: string, wctxIn: Dict = {}): Offer[] {
-  return getWindowOffers(ctx, state, player, windowId, wctxIn);
+  const offers = getWindowOffers(ctx, state, player, windowId, wctxIn);
+  const wctx: Dict = isDict(wctxIn) ? structuredClone(wctxIn) : {};
+  wctx.window_id = windowId;
+  // StratagemManager.gd:1757-1763: Ork, Custodes, SW, SM B, SM C, SM A datasheet abilities.
+  offers.push(...(ctx.codex.concatOf('window_offers', ABILITY_OFFER_SCRIPTS, env(ctx, state), player, windowId, wctx) as Offer[]));
+  return offers;
 }
+
+/** The Godot modules behind StratagemManager.get_window_offers' rule cards (in call order). */
+export const DETACHMENT_OFFER_SCRIPTS = ['OrkDetachments11e', 'CustodesDetachments', 'SWDetachments11e', 'SMDetachmentsA', 'SMDetachmentsB'] as const;
+/** The Godot modules behind get_all_window_offers' datasheet-ability cards (in call order). */
+export const ABILITY_OFFER_SCRIPTS = ['OrkAbilities11e', 'CustodesAbilities', 'SWAbilities11e', 'SMAbilitiesB', 'SMAbilitiesC', 'SMAbilitiesA'] as const;
 
 /** StratagemManager.get_available_stratagems_for_trigger(player, trigger, context). */
 export function getAvailableStratagemsForTrigger(ctx: EngineContext, state: State, player: number, trigger: string, context: Dict = {}): Dict[] {
@@ -172,7 +186,8 @@ export function getReactiveStratagemsForShooting(ctx: EngineContext, state: Stat
   swCtx.window_id = 'enemy_targets_unit_shooting';
   const offers = [
     ...getWindowOffers(ctx, state, defender, 'enemy_targets_unit_shooting', wctx),
-    ...(ctx.codex.concat('window_offers', env(ctx, state), defender, 'enemy_targets_unit_shooting', swCtx) as Offer[]),
+    // StratagemManager.gd:4643-4644: SWAbilities11e + SMAbilitiesA only.
+    ...(ctx.codex.concatOf('window_offers', ['SWAbilities11e', 'SMAbilitiesA'], env(ctx, state), defender, 'enemy_targets_unit_shooting', swCtx) as Offer[]),
   ];
   for (const offer of offers) {
     const units = get<Dict[]>(offer, 'targets', []).map((t) => gdStr(get(t, 'unit_id', '')));
