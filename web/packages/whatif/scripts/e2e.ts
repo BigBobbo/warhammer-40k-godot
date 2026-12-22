@@ -30,7 +30,8 @@ const { build, preview } = (await import('vite')) as unknown as {
   preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }>;
 };
 const root = resolve(here, '../demo');
-const config = { root, logLevel: 'warn', configFile: false, build: { outDir: join(web, '.build', 'whatif-demo'), emptyOutDir: true, target: 'es2022', minify: false }, worker: { format: 'es' } };
+const { demoDataPlugin } = await import('./demo-data-plugin.ts');
+const config = { root, logLevel: 'warn', configFile: false, plugins: [demoDataPlugin], build: { outDir: join(web, '.build', 'whatif-demo'), emptyOutDir: true, target: 'es2022', minify: false }, worker: { format: 'es' } };
 await build(config);
 const server = await preview({ ...config, preview: { port: 0, strictPort: false } });
 const url = server.resolvedUrls.local[0];
@@ -52,6 +53,8 @@ interface Loc {
 }
 interface Page {
   goto(u: string): Promise<unknown>;
+  evaluate<T>(f: string | ((a: unknown) => unknown), a?: unknown): Promise<T>;
+  mouse: { click(x: number, y: number): Promise<void> };
   locator(s: string): Loc;
   on(e: string, f: (x: { text(): string; type?(): string }) => void): void;
   screenshot(o: unknown): Promise<unknown>;
@@ -166,6 +169,89 @@ try {
   check(['dice', 'decisions', 'both', 'close'].includes(luckKind ?? '') && luckText.includes('dice this turn'), `luck vs decisions verdict (${luckKind}): ${luckText}`);
   check((await page.locator('#whatif-luck-stats tbody tr').count()) >= 3, 'luck table: its dice, fresh dice and the alternatives');
   await page.locator('#whatif-luck').screenshot({ path: join(out, 'whatif-luck.png') });
+
+  // ── The 40k engine (?scenario=40k): calc live table start, grouped picker, a move on the board, a run ──
+  const p40 = await (await browser.newContext({ viewport: { width: 1280, height: 1100 }, deviceScaleFactor: 2, acceptDownloads: true })).newPage();
+  p40.on('pageerror', (e) => failures.push(`40k page error: ${String(e)}`));
+  await p40.goto(`${url}?scenario=40k&fresh`);
+  await p40.waitForSelector('#whatif-options', { timeout: 60000 });
+  check((await p40.locator('#whatif-source').textContent())?.includes('Calc live table') ?? false, '40k: calc live tables listed as starts');
+  const boardMove = async (pg: Page): Promise<string> => {
+    // Try the actor's units in turn: select, then click 3" towards the middle of the board.
+    const n = await pg.locator('#whatif-board g.wi-unit.pick').count();
+    for (let i = 0; i < n; i++) {
+      await pg.locator('#whatif-board g.wi-unit.pick').nth(i).click();
+      const pt = await pg.evaluate<{ x: number; y: number } | null>(`(() => {
+        const svg = document.querySelector('#whatif-board'); const g = svg && svg.querySelector('g.wi-unit.sel'); if (!g) return null;
+        const cs = [...g.querySelectorAll('circle')]; const cx = cs.reduce((a, c) => a + Number(c.getAttribute('cx')), 0) / cs.length; const cy = cs.reduce((a, c) => a + Number(c.getAttribute('cy')), 0) / cs.length;
+        const p = new DOMPoint(cx, cy + (cy < 1200 ? 120 : -120)).matrixTransform(svg.getScreenCTM()); return { x: p.x, y: p.y };
+      })()`);
+      if (!pt) continue;
+      await pg.mouse.click(pt.x, pt.y);
+      const note = (await pg.locator('#whatif-board-note').textContent()) ?? '';
+      if (/moves \d/.test(note)) return note;
+      await pg.locator('[data-wi="board-clear"]').click();
+    }
+    return '';
+  };
+  await p40.locator('#whatif-add').click();
+  await p40.waitForSelector('#whatif-legal');
+  const groups = await p40.evaluate<string[]>(`[...document.querySelectorAll('#whatif-legal .wi-group')].map((g) => g.dataset.group)`);
+  check(groups.length > 0, `40k: legal actions grouped by kind (${groups.join(', ')})`);
+  await p40.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
+  check((await p40.locator('#whatif-builder').textContent())?.includes('MOVEMENT') ?? false, '40k: after End Command the option is in the Movement phase');
+  check((await p40.locator('#whatif-board g.wi-unit').count()) > 10, '40k: the mini board shows the armies');
+  const note = await boardMove(p40);
+  check(note !== '', `40k: a unit moved on the board, checked by the engine ("${note}")`);
+  check((await p40.locator('#whatif-board .wi-ghost').count()) > 0, '40k: the move is drawn (ghost at the start, trail)');
+  await p40.locator('#whatif-label').fill('Advance one unit 3"');
+  await p40.screenshot({ path: join(out, 'whatif-40k-builder.png'), fullPage: true });
+  await p40.locator('#whatif-save-option').click();
+  await p40.locator('#whatif-add').click();
+  await p40.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
+  await p40.locator('#whatif-label').fill('Straight to movement');
+  await p40.locator('#whatif-save-option').click();
+  check((await p40.locator('#whatif-options .wi-opt').count()) === 3, '40k: three options');
+  await p40.locator('#whatif-n').fill('20');
+  await p40.locator('#whatif-n').press('Tab');
+  await runAndWait(p40);
+  const r40 = await rows(p40);
+  const failed = (await p40.locator('#whatif-errors').count()) > 0;
+  check(r40.length === 3 || failed, `40k: 3 options x 20 play-outs ran (${r40.length} rows${failed ? '; play-outs that stopped are listed' : ''})`);
+  await p40.screenshot({ path: join(out, 'whatif-40k-run.png'), fullPage: true });
+  // A Godot replay bundle at action N as the start.
+  await p40.locator('#whatif-file').setInputFiles(resolve(web, 'packages/engine/test/fixtures/replay/g11_cvc_take_and_hold_mirror_2_4011.json.gz'));
+  await p40.waitForFunction("document.querySelector('#whatif-message')?.textContent.includes('replay bundle')", undefined, { timeout: 30000 });
+  await p40.locator('#whatif-action').fill('300');
+  await p40.locator('#whatif-action').press('Tab');
+  await p40.waitForFunction("document.querySelector('#whatif-action')?.value === '300'", undefined, { timeout: 10000 });
+  const w300 = (await p40.locator('#whatif-where').textContent()) ?? '';
+  check(/R\d · P\d/.test(w300), `bundle: the start is Godot's state before action 300 (${w300.trim()})`);
+  await p40.locator('#whatif-add').click();
+  check((await p40.locator('#whatif-board g.wi-unit').count()) > 5, 'bundle: the board shows the recorded game at that point');
+  await p40.screenshot({ path: join(out, 'whatif-bundle.png'), fullPage: true });
+
+  // ── Phone (390 x 844, touch): the mini compare and the 40k builder ──
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, acceptDownloads: true });
+  const pm = await phone.newPage();
+  pm.on('pageerror', (e) => failures.push(`phone page error: ${String(e)}`));
+  await pm.goto(`${url}?fresh`);
+  await pm.waitForSelector('#whatif-options');
+  await addOption(pm, 'Everyone onto the objective', ['MINI_MOVE to=objective unit_id=U1_0', 'MINI_MOVE to=objective unit_id=U1_1', 'MINI_MOVE to=objective unit_id=U1_2', 'END_MOVEMENT']);
+  await runAndWait(pm);
+  const pr = await rows(pm);
+  check(pr.length === 2 && pr.every((r) => r.valid === '200'), `phone: compare ran (${pr.map((r) => r.valid).join(', ')} play-outs)`);
+  const overflow = await pm.evaluate<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth');
+  check(overflow <= 1, `phone: no sideways page scroll (${overflow}px; the table scrolls inside its card)`);
+  await pm.screenshot({ path: join(out, 'whatif-phone-compare.png'), fullPage: true });
+  const pb = await phone.newPage();
+  await pb.goto(`${url}?scenario=40k&fresh`);
+  await pb.waitForSelector('#whatif-options', { timeout: 60000 });
+  await pb.locator('#whatif-add').click();
+  await pb.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
+  const pnote = await boardMove(pb);
+  check(pnote !== '', `phone: a board move by tap ("${pnote}")`);
+  await pb.screenshot({ path: join(out, 'whatif-phone-board.png'), fullPage: true });
 } finally {
   await browser.close();
   await server.close();
