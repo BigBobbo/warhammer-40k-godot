@@ -559,7 +559,7 @@ const NO_WOUND_RR = WoundModifier.REROLL_ONES | WoundModifier.REROLL_FAILED | Wo
 /** magna_pick_index: the codex picks the die; with no implementation the call site never gets here. */
 function magnaPickIndex(env: HookEnv, evals: DieEval[], key: string): number {
   if (!env.ctx.codex.has('magna_pick_index')) return unported('3 codex', 'CustodesDetachments.magna_pick_index', 'a single-die re-roll source is active but no pick implementation is registered');
-  return gdIntOf(env.ctx.codex.sum('magna_pick_index', env, evals, key));
+  return gdIntOf(env.ctx.codex.first('magna_pick_index', env, evals, key) ?? -1);
 }
 
 /**

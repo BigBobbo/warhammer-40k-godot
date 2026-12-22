@@ -568,8 +568,8 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
       ML.note(hitLedger, "Salvus (Ka'tah)", ML.KIND_HIT, ML.IGNORED, 'hit-roll penalties ignored');
       ML.markIgnored(hitLedger, ML.KIND_HIT, [ML.MINUS_ONE]);
     }
-    // _cus11e_codex().apply_hit_bits then _sm11e_codex().apply_hit_bits: one fold hook.
-    hitModifiers = gdIntOf(env.ctx.codex.fold('apply_hit_bits', env, hitModifiers, actor, target, false, hitLedger));
+    // _cus11e_codex().apply_hit_bits(…, board, ledger) then _sm11e_codex().apply_hit_bits (RulesEngine.gd:2822-2824).
+    hitModifiers = gdIntOf(env.ctx.codex.foldOf('apply_hit_bits', ['CustodesCodex11e', 'SMCodex11e'], env, hitModifiers, actor, target, false, hitLedger, board));
 
     hitRolls = rng.rollD6(totalAttacks);
     hitFailBand = 1;
@@ -754,10 +754,9 @@ export function smAttackGrants(env: AttackEnv, actor: Dict, target: Dict, isMele
   return (env.ctx.codex.first('attack_grants', env, actor, target, isMelee) as Dict | undefined) ?? { lethal: '', sustained: 0, strength: 0, sources: [] };
 }
 
-/** OrkEnhancements11e.anti_threshold: 6 when no implementation is registered (the hook's generated neutral 0 is wrong). */
+/** OrkEnhancements11e.anti_threshold: 6 when no implementation is registered (hook neutral 6). */
 export function ork11eAntiThreshold(env: AttackEnv, ork6: Dict, target: Dict): number {
-  if (!env.ctx.codex.has('anti_threshold')) return 6;
-  return gdIntOf(env.ctx.codex.sum('anti_threshold', env, ork6, target));
+  return gdIntOf(env.ctx.codex.first('anti_threshold', env, ork6, target) ?? 6);
 }
 
 // ── the wound stage ──────────────────────────────────────────────────────
@@ -966,8 +965,8 @@ export function resolveAssignmentWounds(env: AttackEnv, hc: Dict, board: Dict, r
   // auto: the filtered model_ids; staged: the assignment's model_ids.
   const cusIds = staged ? ((get(assignment, 'model_ids', []) ?? []) as unknown[]) : modelIds;
   wm = F.cus11eApplyWoundEffects(env, wm, wl, actor, target, false, strength, toughness, board, { model_ids: cusIds });
-  // _sw11e_codex().apply_wound_bits then _sm11e_codex().apply_wound_bits: one fold hook.
-  wm = gdIntOf(env.ctx.codex.fold('apply_wound_bits', env, wm, actor, target, false, wl));
+  // _sw11e_codex().apply_wound_bits then _sm11e_codex().apply_wound_bits (RulesEngine.gd:3328-3330; not Custodes).
+  wm = gdIntOf(env.ctx.codex.foldOf('apply_wound_bits', ['SWCodex11e', 'SMCodex11e'], env, wm, actor, target, false, wl));
   if (F.ork11eKustomDakkaWoundBonus(actor, target) > 0) {
     wm |= WoundModifier.PLUS_ONE;
     ML.note(wl, 'Kustom Dakka', ML.KIND_WOUND, ML.PLUS_ONE, 'target is not a MONSTER or VEHICLE');
