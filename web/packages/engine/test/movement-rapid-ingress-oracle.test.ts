@@ -20,7 +20,10 @@ import { movementPhase } from '../src/phases/movement/index.ts';
 import { Phase } from '../src/state/schema.ts';
 
 type Dict = { [k: string]: any };
-const DIRS = ['./fixtures/replay/', './fixtures/replay-astartes/'].map((d) => new URL(d, import.meta.url));
+// The 2.0.0 recordings: exporter 2.1.0 records PLACE_RAPID_INGRESS_REINFORCEMENT (phase_completing),
+// so only bundles from before it need this inference. replay-legacy-2.0/ holds the 2.0.0 copies of
+// every committed replay/ bundle and of the replay-astartes g25 / g26 / g28 / g30 pinned below.
+const DIRS = ['./fixtures/replay-legacy-2.0/'].map((d) => new URL(d, import.meta.url));
 const files = DIRS.flatMap((d) => readdirSync(fileURLToPath(d)).filter((f) => f.endsWith('.json.gz')).map((f) => new URL(f, d)));
 
 const near = (a: unknown, b: unknown): boolean => {
