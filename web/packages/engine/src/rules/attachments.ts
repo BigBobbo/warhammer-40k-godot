@@ -29,8 +29,9 @@ import { applyChanges, cloneValue } from '../core/diff.ts';
 import { truthy } from '../core/queries.ts';
 import { UnitStatus } from '../state/schema.ts';
 import { gdFormat, str } from '../compat/format.ts';
-import { toLower, toUpper } from '../data/godot-string.ts';
+import { toUpper } from '../data/godot-string.ts';
 import { LeaderPairings } from '../data/leaders/pairings.ts';
+import { hasDatasheetAbility } from './unit-abilities.ts';
 import type { LeaderPairingsData } from '../data/leaders/pairings.ts';
 import type { RulesEnv, Validity, WriteResult } from './transports.ts';
 
@@ -48,17 +49,8 @@ function getUnit(env: RulesEnv, unitId: string): Dict {
   return Object.hasOwn(us, unitId) && us[unitId] != null ? us[unitId] : {};
 }
 
-/** UnitAbilities.has_datasheet_ability: meta.abilities (String or {name}) by case-insensitive name. */
-export function hasDatasheetAbility(unit: Dict, abilityName: string): boolean {
-  const wanted = toLower(abilityName);
-  for (const ability of get(get(unit, 'meta', {}), 'abilities', []) as unknown[]) {
-    let n = '';
-    if (typeof ability === 'string') n = ability;
-    else if (ability !== null && typeof ability === 'object' && !Array.isArray(ability)) n = str(get(ability as Dict, 'name', ''));
-    if (toLower(n) === wanted) return true;
-  }
-  return false;
-}
+/** UnitAbilities.has_datasheet_ability (one copy: src/rules/unit-abilities.ts). Re-exported for this module's importers. */
+export { hasDatasheetAbility };
 
 /** The canonical pairings table from ctx.data.leaderPairings (LeaderPairings or its raw data), or null. */
 export function leaderPairingsOf(env: RulesEnv): LeaderPairings | null {
