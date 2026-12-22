@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { PRIMARY_CARDS, objectiveInEnemyTerritory11e } from '../src/missions/primary/index.ts';
 import { objectiveDesignation, objectiveIdsByDesignation } from '../src/missions/objectives.ts';
 import { Mgr, clearControl, findObjByZone, initialState, resetVp } from './support/primary-fixture.ts';
+import { GODOT_LOGS, comparableLogs } from './support/primary-fixture.ts';
 
 type O = { [k: string]: any };
 
@@ -362,6 +363,9 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   mgr.scorePrimaryEot11e(1);
   check('condemned unit leaving the battlefield scores 5 VP', pvp() >= 5, String(pvp()));
   delete gs.state.units.U_COND;
+
+  // Godot's log of the same run, line for line (every pick, marker, label and VP award)
+  assert.deepEqual(comparableLogs(mgr.logs), GODOT_LOGS.test_primary_missions_11e);
 
   const failed = results.filter((r) => !r.ok);
   assert.deepEqual(failed, [], failed.map((f) => `FAIL: ${f.label} -- ${f.detail}`).join('\n'));

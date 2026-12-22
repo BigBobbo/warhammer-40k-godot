@@ -167,3 +167,20 @@ export function spawnUnit(state: O, unitId: string, owner: number, at: { x: numb
     models: [{ id: 'm1', alive: true, wounds: 1, current_wounds: 1, base_mm: 32, base_type: 'circular', position: { x: at.x, y: at.y } }],
   };
 }
+
+/**
+ * The Godot oracle tests' own log lines (MissionManager 11e / P3-128 and
+ * PhaseManager [11e ACTIONS] prints after the test header), recorded from
+ * `godot --headless --path 40k --script res://tests/<test>.gd` on a clean
+ * tree. The ports compare the TS logger output line for line: every log line
+ * carries the values Godot computed (picks, markers, VP, labels), so equal
+ * logs mean equal intermediate results, not only equal asserted values.
+ */
+export const GODOT_LOGS = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/godot-primary-11e-test-logs.json.gz', import.meta.url))).toString('utf8')) as O;
+
+const LOG_LINE = /^(MissionManager: (11e|P3-128)|PhaseManager: \[11e ACTIONS\])/;
+
+/** The TS log lines comparable with GODOT_LOGS. */
+export function comparableLogs(lines: readonly string[]): string[] {
+  return lines.filter((l) => LOG_LINE.test(l));
+}
