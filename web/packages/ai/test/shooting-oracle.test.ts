@@ -15,7 +15,6 @@ import { loadAiData } from './support/setup-oracle.ts';
 
 const data = loadAiData();
 const traced = readdirSync(TRACE_DIR).filter((f) => f.endsWith('.json.gz') && f.startsWith('cf_')).sort();
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- decision records are untyped JSON
 
 // One run per (file, memory mode) for the whole file (each replays a game).
 const runs = new Map<string, TraceOracleResult>();
@@ -72,8 +71,9 @@ test('negative control: a different target-value weight changes Godot-matching d
 // exam's own assertion is evaluated on the TS decision records. The exams run
 // on codex fixtures (Custodes): their stratagem windows offer Custodes ka'tah
 // (codex, not ported: NotPortedError U), so only the decide rows are checked.
-function examRecords(r: TraceOracleResult): { [k: string]: any }[] {
-  return r.decisions.flatMap((d) => (d._ai_decision_records ?? []) as { [k: string]: any }[]);
+interface Rec { decision_type: string; chosen_index: number; candidates: { score: number; target_unit_id?: string }[] }
+function examRecords(r: TraceOracleResult): Rec[] {
+  return r.decisions.flatMap((d) => (d._ai_decision_records ?? []) as Rec[]);
 }
 
 test('exam sh02_shooting_weighs_alternatives: decisions match Godot and the exam passes on the TS records', () => {

@@ -33,7 +33,7 @@ export * as shooting from './phases/shooting.ts';
 export * as shootingEval from './eval/shooting.ts';
 export * as shootingStratagems from './eval/stratagems.ts';
 export * as windowStratagem from './reactive/window-stratagem.ts';
-export { engineRules, engineStratagems, engineHiddenTerrain } from './ports/engine-ports.ts';
+export { engineRules } from './ports/engine-ports.ts';
 export type * from './driver/interfaces.ts';
 export { registerPhasePlugin, phasePlugin, registeredPhases } from './phases/registry.ts';
 export { registerAll, PHASE_OWNERS } from './phases/register.ts';

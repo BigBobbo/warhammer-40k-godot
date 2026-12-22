@@ -37,10 +37,13 @@ import {
 import type { V } from '@w40k/engine/compat';
 import type { LoadoutContext } from '@w40k/engine/weapons';
 import { getUsedOncePerBattleAbilities } from '@w40k/engine/abilities';
-import { codexHandles } from '@w40k/engine/stratagems';
+import { codexHandles, grenadeEligibleUnits, registry } from '@w40k/engine/stratagems';
 import { codexHandlerFor } from './codex/stratagem-ai.ts';
 import { CUSTODES_ABILITY_PREFIX, custodesAbilityAiScore } from './codex/custodes-katah.ts';
-import { engineHiddenTerrain, engineRules, engineStratagems } from './ports/engine-ports.ts';
+import { engineRules } from './ports/engine-ports.ts';
+import { chargeTerrainPenalty, isPointInPolygonPx, legacyHeightInches, movementTerrainPenalty, type TerrainPiece } from '@w40k/engine/geometry';
+import { canUseStratagem, getImplementedFactionStratagemsForPlayer, getStratagem, playerCp } from '@w40k/engine/stratagems';
+import { createTargetingMemo, detectionRangeBaseInches, isModelHidden } from '@w40k/engine/targeting';
 import type { AiData } from './data.ts';
 import type { AbilityEffectsTable } from './eval/abilities.ts';
 import type { AiLogger, AiMemory, Dict } from './memory.ts';
@@ -145,14 +148,24 @@ export interface RulesPort {
   getGrenadeEligibleTargets(actorUnitId: string, board: Dict): Dict[];
 }
 
-/** TerrainManager movement/charge/hidden queries — R (movement) and O (hidden / detection). */
+/** TerrainManager movement/charge/hidden queries (positions are Godot px, float32). */
 export interface TerrainPort {
-  calculateMovementTerrainPenalty(from: Vec, to: Vec, keywords: readonly unknown[], unit: Dict): number;
+  /** TerrainManager.calculate_movement_terrain_penalty(from, to, has_fly, unit_keywords) -> inches */
+  calculateMovementTerrainPenalty(from: Vec, to: Vec, hasFly: boolean, keywords: readonly unknown[]): number;
+  /** TerrainManager.calculate_charge_terrain_penalty(from, to, has_fly, unit_keywords) -> inches */
   calculateChargeTerrainPenalty(from: Vec, to: Vec, hasFly: boolean, keywords: readonly unknown[]): number;
+  /** TerrainManager.get_terrain_at_position(pos): the first piece whose polygon contains pos, or null ({}). */
+  getTerrainAtPosition(pos: Vec): TerrainPiece | null;
+  /** TerrainManager.can_unit_move_through_terrain(keywords, piece) */
+  canUnitMoveThroughTerrain(keywords: readonly unknown[], piece: TerrainPiece): boolean;
+  /** TerrainManager.get_height_inches(piece): category only, default tall (6"). */
+  getHeightInches(piece: TerrainPiece): number;
+  /** TerrainManager.terrain_features (the board's pieces). */
+  terrainFeatures(): TerrainPiece[];
   canMoveThrough11e(...args: unknown[]): boolean;
-  /** TerrainManager.is_model_hidden(model, unit) (13.09; reads the live battle round / active player). */
+  /** TerrainManager.is_model_hidden(model, unit) (13.09, live state). */
   isModelHidden(model: Dict, unit: Dict): boolean;
-  /** TerrainManager.detection_range_base_inches(unit). */
+  /** TerrainManager.detection_range_base_inches(unit) */
   detectionRangeBaseInches(unit: Dict): number;
 }
 
@@ -282,27 +295,48 @@ function stubRules(): RulesPort {
   };
 }
 
-function stubTerrain(): TerrainPort {
+const pxToIn = (v: Vec): { x: number; y: number } => ({ x: v.x / 40, y: v.y / 40 });
+
+/** TerrainManager over the engine's terrain geometry and 13.09 visibility (bit-exact ports). */
+export function engineTerrain(engine: EngineContext, state: State): TerrainPort {
+  const features = () => stateTerrainPieces(state);
   const r = 'R (movement / terrain movement / engagement)' as const;
-  const o = 'O (LoS / targeting / RulesEngine)' as const;
   return {
-    calculateMovementTerrainPenalty: () => notPorted(r, 'TerrainManager.calculate_movement_terrain_penalty'),
-    calculateChargeTerrainPenalty: () => notPorted(r, 'TerrainManager.calculate_charge_terrain_penalty'),
+    calculateMovementTerrainPenalty: (from, to, hasFly, keywords) => movementTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
+    calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => chargeTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
+    getTerrainAtPosition: (pos) => {
+      for (const piece of features()) {
+        const poly = (piece.polygon ?? []).map((p) => ({ x: Math.fround(p.x * 40), y: Math.fround(p.y * 40) }));
+        if (isPointInPolygonPx(pos, poly)) return piece;
+      }
+      return null;
+    },
+    canUnitMoveThroughTerrain: (keywords, piece) => {
+      const cm = (piece.can_move_through ?? {}) as { [k: string]: unknown };
+      return keywords.some((k) => Object.prototype.hasOwnProperty.call(cm, String(k)) && !!cm[String(k)]);
+    },
+    getHeightInches: (piece) => legacyHeightInches(piece),
+    terrainFeatures: () => features(),
     canMoveThrough11e: () => notPorted(r, 'TerrainManager.can_move_through_11e'),
-    isModelHidden: () => notPorted(o, 'TerrainManager.is_model_hidden'),
-    detectionRangeBaseInches: () => notPorted(o, 'TerrainManager.detection_range_base_inches'),
+    isModelHidden: (model, unit) => isModelHidden(model, unit, state, { memo: createTargetingMemo(), env: { ctx: engine, state } }),
+    detectionRangeBaseInches: (unit) => detectionRangeBaseInches(unit),
   };
 }
 
-function stubStratagems(): StratagemPort {
-  const s = 'S (stratagems)' as const;
+/** StratagemManager over the engine's stratagem registry / validation. */
+export function engineStratagems(engine: EngineContext, state: State): StratagemPort {
   return {
-    getPlayerCp: () => notPorted(s, 'StratagemManager.get_player_cp'),
-    canUseStratagem: () => notPorted(s, 'StratagemManager.can_use_stratagem'),
-    getStratagem: () => notPorted(s, 'StratagemManager.get_stratagem'),
-    getImplementedFactionStratagemsForPlayer: () => notPorted(s, 'StratagemManager.get_implemented_faction_stratagems_for_player'),
-    getGrenadeEligibleUnits: () => notPorted(s, 'StratagemManager.get_grenade_eligible_units'),
-    stratagemCpCost: () => notPorted(s, 'StratagemManager.stratagems[id].cp_cost'),
+    getPlayerCp: (player) => playerCp(state, player),
+    canUseStratagem: (player, stratagemId, unitId = '') => canUseStratagem(engine, state, player, stratagemId, unitId) as unknown as Dict,
+    getStratagem: (stratagemId) => getStratagem(engine, state, stratagemId),
+    getImplementedFactionStratagemsForPlayer: (player) => getImplementedFactionStratagemsForPlayer(engine, state, player),
+    getGrenadeEligibleUnits: (player) => grenadeEligibleUnits(engine, state, player),
+    stratagemCpCost: (stratagemId, defaultCp) => {
+      const strats = registry(engine, state).stratagems as Dict;
+      if (!Object.hasOwn(strats, stratagemId)) return defaultCp;
+      const v = (strats[stratagemId] as Dict).cp_cost;
+      return v === undefined ? defaultCp : Math.trunc(Number(v));
+    },
   };
 }
 
@@ -360,15 +394,9 @@ export interface AiContextOptions {
 
 export function createAiContext(o: AiContextOptions): AiContext {
   const p = o.ports ?? {};
-  let rules: RulesPort = p.rules ?? stubRules();
-  let terrain: TerrainPort = p.terrain ?? stubTerrain();
-  let stratagems: StratagemPort = p.stratagems ?? stubStratagems();
-  if (o.loadout !== undefined) {
-    const er = engineRules(o.engine, o.state, o.loadout);
-    if (p.rules === undefined) rules = er;
-    if (p.terrain === undefined) terrain = engineHiddenTerrain(terrain, er, o.state);
-    if (p.stratagems === undefined) stratagems = engineStratagems(o.engine, o.state);
-  }
+  const rules: RulesPort = p.rules ?? (o.loadout !== undefined ? engineRules(o.engine, o.state, o.loadout) : stubRules());
+  const terrain: TerrainPort = p.terrain ?? engineTerrain(o.engine, o.state);
+  const stratagems: StratagemPort = p.stratagems ?? engineStratagems(o.engine, o.state);
   // UnitAbilityManager state lives in the engine state (src/abilities/unit.ts).
   // _codex_for_strat: a row a codex dispatcher owns (engine codexHandles) needs that codex's AI
   // handler (ai_kind / ai_score: Z sessions), not ported yet; a core row has none.

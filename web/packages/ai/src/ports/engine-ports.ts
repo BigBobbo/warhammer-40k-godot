@@ -1,6 +1,6 @@
-// Engine-backed AiContext ports for the shooting AI (session AI1, Phase 4.1):
-// RulesEngine targeting / weapon / snap-shooting queries, the 13.09 Hidden
-// queries of TerrainManager, and StratagemManager. Each method is a call into
+// Engine-backed RulesPort for the shooting AI (session AI1, Phase 4.1):
+// RulesEngine targeting / weapon / snap-shooting queries (TerrainManager and
+// StratagemManager are engineTerrain / engineStratagems in src/context.ts). Each method is a call into
 // the engine's query API for the Godot method named in RulesPort /
 // TerrainPort / StratagemPort (src/context.ts); no rule is re-implemented here.
 //
@@ -10,19 +10,11 @@
 
 import type { EngineContext, State } from '@w40k/engine/core';
 import { createAttackEnv, buildSnapAssignments11e, type AttackEnv } from '@w40k/engine/attack';
-import { checkTargetVisibility, getEligibleTargets, validateBlastTargeting, isModelHidden, detectionRangeBaseInches } from '@w40k/engine/targeting';
+import { checkTargetVisibility, getEligibleTargets, validateBlastTargeting } from '@w40k/engine/targeting';
 import * as W from '@w40k/engine/weapons';
 import type { LoadoutContext } from '@w40k/engine/weapons';
 import { getGrenadeEligibleTargets } from '@w40k/engine/rules/grenade-targets';
-import {
-  canUseStratagem,
-  getStratagem,
-  getImplementedFactionStratagemsForPlayer,
-  grenadeEligibleUnits,
-  playerCp,
-  registry,
-} from '@w40k/engine/stratagems';
-import type { RulesPort, StratagemPort, TerrainPort } from '../context.ts';
+import type { RulesPort } from '../context.ts';
 import type { Dict } from '../gd.ts';
 
 /** RulesPort over the engine (one AttackEnv per context: codex hooks from `engine`, loadout resolver `loadout`). */
@@ -46,32 +38,5 @@ export function engineRules(engine: EngineContext, state: State, loadout: Loadou
     isMonsterOrVehicle: (unit) => W.isMonsterOrVehicle(unit),
     weaponHasAbility: (weaponId, board, abilityId) => W.hasAbility(W.fromWeapon(W.getWeaponProfile(weaponId, board, tables) as Dict), abilityId),
     getGrenadeEligibleTargets: (actorUnitId, board) => getGrenadeEligibleTargets(actorUnitId, board) as unknown as Dict[],
-  };
-}
-
-/** TerrainPort with the 13.09 Hidden queries from the engine (session O's visibility port); the rest from `base`. */
-export function engineHiddenTerrain(base: TerrainPort, rules: { env: AttackEnv }, state: State): TerrainPort {
-  const vis = { memo: rules.env.targeting.memo, env: rules.env.targeting.env, log: rules.env.targeting.log };
-  return {
-    ...base,
-    isModelHidden: (model, unit) => isModelHidden(model, unit, state, vis),
-    detectionRangeBaseInches: (unit) => detectionRangeBaseInches(unit),
-  };
-}
-
-/** StratagemPort over src/stratagems (the live state). */
-export function engineStratagems(engine: EngineContext, state: State): StratagemPort {
-  return {
-    getPlayerCp: (player) => playerCp(state, player),
-    canUseStratagem: (player, stratagemId, unitId = '') => canUseStratagem(engine, state, player, stratagemId, unitId) as unknown as Dict,
-    getStratagem: (stratagemId) => getStratagem(engine, state, stratagemId),
-    getImplementedFactionStratagemsForPlayer: (player) => getImplementedFactionStratagemsForPlayer(engine, state, player),
-    getGrenadeEligibleUnits: (player) => grenadeEligibleUnits(engine, state, player),
-    stratagemCpCost: (stratagemId, defaultCp) => {
-      const strats = registry(engine, state).stratagems as Dict;
-      if (!Object.hasOwn(strats, stratagemId)) return defaultCp;
-      const v = (strats[stratagemId] as Dict).cp_cost;
-      return v === undefined ? defaultCp : Math.trunc(Number(v));
-    },
   };
 }
