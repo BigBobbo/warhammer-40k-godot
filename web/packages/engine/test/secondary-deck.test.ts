@@ -109,3 +109,18 @@ test('the working copy commits only changed keys as diffs on secondary_missions'
   setupTacticalDeck(w3, 2);
   assert.deepEqual(w2.ps(2).deck, w3.ps(2).deck);
 });
+
+// Deck RNG recovery (recover.ts): following each recorded game with the TS
+// deck ops at every COMMAND entry / REPLACE / New Orders reproduces Godot's
+// decks, hands and discards after every such step, all five rounds.
+import { secondaryRngTimeline } from '../src/missions/secondary/index.ts';
+import { toReplaySource } from '../src/replay/source.ts';
+
+test('secondary deck RNG recovery follows every recorded game to the end', () => {
+  for (const f of readdirSync(DIR).filter((x) => x.endsWith('.json.gz'))) {
+    const src = toReplaySource(JSON.parse(gunzipSync(readFileSync(new URL(f, DIR))).toString()), f);
+    const t = secondaryRngTimeline(src, src.rng!.testModeSeed);
+    assert.equal(t.length, src.steps.length + 1, f);
+    assert.equal(t.indexOf(null), -1, `${f}: deck stream lost at step ${t.indexOf(null) - 1}`);
+  }
+});
