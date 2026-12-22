@@ -36,7 +36,71 @@ export interface PxPiece {
 }
 
 export function prepPieces(features: readonly TerrainPiece[]): PxPiece[] {
+  const stable = stablePx.get(features);
+  if (stable !== undefined) return stable;
   return features.map((p) => ({ src: p, id: String(p.id ?? ''), poly: polyToPx(p.polygon ?? []) }));
+}
+
+/**
+ * Stable terrain: features arrays (and their px pieces / area-group map) that their owner
+ * promises never to change: rules/visibility.ts registers the terrain it prepared for a
+ * TRACKED state (core/epoch.ts), rebuilt on a new terrain array or terrainVersion. For a
+ * registered array prepPieces / buildAreaGroupMap return the registered conversion, and
+ * per-model piece flags (modelPieceFlags) are kept per (centre, radius). Any other array is
+ * converted per call, as before. The px pieces and the pieces arrays are frozen.
+ */
+const stablePx = new WeakMap<readonly TerrainPiece[], PxPiece[]>();
+const stableGroups = new WeakMap<readonly TerrainPiece[], Map<string, string>>();
+const stablePieces = new WeakSet<readonly PxPiece[]>();
+
+export function registerStableTerrain(features: readonly TerrainPiece[], px: PxPiece[], groupMap: Map<string, string>): void {
+  Object.freeze(features);
+  Object.freeze(px);
+  stablePx.set(features, px);
+  stableGroups.set(features, groupMap);
+  stablePieces.add(px);
+}
+
+interface PieceFlags {
+  /** isPointInPolygonPx(centre, poly) per piece (false for fewer than 3 vertices). */
+  centerIn: boolean[];
+  /** circleOverlapsPolygonPx(centre, radius, poly) per piece. */
+  overlap: boolean[];
+}
+const flagsMemo = new WeakMap<readonly PxPiece[], Map<string, PieceFlags>>();
+
+/**
+ * Per piece: is the centre inside, does the circle overlap. Pure functions of (centre,
+ * radius, polygon): kept per exact (x, y, radius) for stable pieces, computed for others.
+ */
+function modelPieceFlags(c: V, r: number, pieces: readonly PxPiece[]): PieceFlags {
+  let table: Map<string, PieceFlags> | undefined;
+  let key = '';
+  if (stablePieces.has(pieces)) {
+    table = flagsMemo.get(pieces);
+    if (table === undefined) {
+      table = new Map();
+      flagsMemo.set(pieces, table);
+    }
+    key = c.x + '|' + c.y + '|' + r;
+    const hit = table.get(key);
+    if (hit !== undefined) return hit;
+  }
+  const centerIn: boolean[] = [];
+  const overlap: boolean[] = [];
+  for (const p of pieces) {
+    if (p.poly.length < 3) {
+      centerIn.push(false);
+      overlap.push(false);
+      continue;
+    }
+    const inside = isPointInPolygonPx(c, p.poly);
+    centerIn.push(inside);
+    overlap.push(inside || circleOverlapsPolygonPx(c, r, p.poly));
+  }
+  const flags = { centerIn, overlap };
+  if (table !== undefined && table.size < 100000) table.set(key, flags);
+  return flags;
 }
 
 export const CATEGORY_EXPOSED = 'exposed';
@@ -111,6 +175,8 @@ export function isTerrainObscuring(piece: TerrainPiece): boolean {
 
 /** TerrainManager.build_area_group_map: piece id -> area group key ("lg:<link>" | "id:<area>"). */
 export function buildAreaGroupMap(features: readonly TerrainPiece[]): Map<string, string> {
+  const stable = stableGroups.get(features);
+  if (stable !== undefined) return stable;
   const byId = new Map<string, TerrainPiece>();
   for (const p of features) byId.set(String(p.id ?? ''), p);
   const map = new Map<string, string>();
@@ -166,7 +232,8 @@ export function piecesModelWithinPx(m: GeomModel, pieces: readonly PxPiece[]): P
   const c = modelVecPx(m);
   if (c === null) return [];
   const r = circleRadiusPx(m);
-  return pieces.filter((p) => circleOverlapsPolygonPx(c, r, p.poly));
+  const flags = modelPieceFlags(c, r, pieces);
+  return pieces.filter((_p, i) => flags.overlap[i]);
 }
 
 export function piecesModelWithin(m: GeomModel, features: readonly TerrainPiece[]): TerrainPiece[] {
@@ -187,12 +254,13 @@ export function visibilityExclusionsPx(a: GeomModel, b: GeomModel, pieces: reado
     const c = modelVecPx(m);
     if (c === null) continue;
     const r = circleRadiusPx(m);
-    for (const p of pieces) {
+    const flags = modelPieceFlags(c, r, pieces);
+    for (let i = 0; i < pieces.length; i++) {
+      const p = pieces[i];
       if (p.poly.length < 3) continue;
-      const centerIn = isPointInPolygonPx(c, p.poly);
-      if (centerIn || circleOverlapsPolygonPx(c, r, p.poly)) {
+      if (flags.overlap[i]) {
         groups.add(groupOf(groupMap, p.id));
-        if (centerIn) featureIds.add(p.id);
+        if (flags.centerIn[i]) featureIds.add(p.id);
       }
     }
   }
