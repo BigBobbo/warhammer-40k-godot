@@ -48,7 +48,7 @@
 // board, ...: in the snapshot via the bundle-v2 extended hash) and PhaseManager
 // members (_last_round_started: event only; game_ended: never set mid-game).
 
-import { applyStateChanges, applyStrictOps, cloneValue } from '../core/diff.ts';
+import { applyChanges, applyStrictOps, cloneValue } from '../core/diff.ts';
 import type { Change } from '../core/diff.ts';
 import type { EngineContext, State } from '../core/registry.ts';
 import { SeedSource } from '../rng/seeds.ts';
@@ -107,7 +107,11 @@ export interface SegmentReport {
   phaseChangesMatched: number;
   status: SegmentStatus;
   stop: ReplayStop | null;
-  /** Actions the engine sent that Godot never recorded (ReplayReport.inferredActions). */
+  /**
+   * Actions the engine sent that Godot never recorded (ReplayReport.inferredActions): the
+   * phase-completing actions inferred for bundles before exporter 2.1.0; 0 when the bundle
+   * records them.
+   */
   inferredActions?: number;
   /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
   exitCheck?: ExitCheck;
@@ -189,10 +193,24 @@ export function phaseSegments(source: ReplaySource, phase: number): Array<{ ente
   return out;
 }
 
-/** Apply one step's recorded writes (every batch, residual last). Returns how many changes did not modify the state. */
+/**
+ * Apply one step's recorded writes (every batch, residual last). Returns how many changes did
+ * not modify the state, except a plain `remove` of a key that is not there: Godot's
+ * GameState._remove_property returns silently on it, so it is a no-op there too (the AI
+ * reactive move, MovementPhase._ork11e_auto_reactive_move, removes move_cap_inches /
+ * movement_active flags no BEGIN_* set; SM/SW batch g29, g32). Rebuilt states are still
+ * checked against Godot's hashes where they are used.
+ */
 function applyRecorded(state: State, step: ReplayStep): number {
   let dropped = 0;
-  for (const b of step.batches ?? []) dropped += applyStateChanges(state, b.changes);
+  for (const b of step.batches ?? []) {
+    for (const c of b.changes) {
+      const r = applyChanges(state, [c]);
+      if (r.applied === 1) continue;
+      const godotSilentRemove = r.issues.length === 0 && c.op === 'remove' && (c as { index?: unknown }).index === undefined;
+      if (!godotSilentRemove) dropped++;
+    }
+  }
   if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
   return dropped;
 }
@@ -346,15 +364,7 @@ export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevSt
   const lEntry: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
   const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
   const wrep = newReport(source, 'engine');
-  // The phase_state at the last hash point replayed (Godot's node there, at action_taken): what a
-  // dispatch does after its hash point (afterAction: Shooting's kill scan and its
-  // _kill_reported_units ledger) is re-run by the segment's own entry (afterRecordedAction), so the
-  // ledger must not already hold it.
-  let atPoint: unknown = undefined;
-  const atHashPoint = (s: State, st: ReplayStep): void => {
-    opts.atHashPoint?.(s, st);
-    atPoint = s.phase_state ? cloneValue(s.phase_state) : null;
-  };
+  let cutLocal: State['phase_state'] | null = null;
   try {
     startPhase(wctx, warm);
     opts.atHashPoint?.(warm, steps[L]);
@@ -363,14 +373,31 @@ export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevSt
       wrep.status = 'stopped';
       wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'hash_mismatch', detail: `re-entering ${phaseName(fromPhase)} from Godot's state after its entry: ${counterOk ? 'state hash differs' : `RNG counter ${wctx.seeds.counter}, Godot ${steps[L].rngCounterAfter}`}` };
     } else if (L + 1 <= prevStep) {
-      drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: { beforeAction: opts.beforeAction, atHashPoint, checkExtendedHash: opts.checkExtendedHash }, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start' });
+      // The members as they were at prevStep's hash point (action_taken): Godot's snapshot is cut
+      // there too, and the segment entry re-runs the part of that action after its hash point
+      // (afterRecordedAction, e.g. the Shooting kill scan) from Godot's state; taking them after
+      // that part would see its writes twice (a kill already in _kill_reported_units).
+      const atHash = opts.atHashPoint;
+      const warmOpts: ReplayOptions = {
+        beforeAction: opts.beforeAction,
+        checkExtendedHash: opts.checkExtendedHash,
+        atHashPoint: (s: State, st: ReplayStep) => {
+          atHash?.(s, st);
+          if (st.step === prevStep) cutLocal = cloneValue(s.phase_state ?? null);
+        },
+      };
+      // Exporter 2.1.0: the action that completed the phase before it is recorded after its
+      // entry step (it belongs to that phase): applied from the recording, as on a 'start' entry.
+      const first = steps[L + 1];
+      const leadingCompletion = source.recordsPhaseCompletions === true && first?.kind === 'action' && first.phaseCompleting === true && first.processedInPhase !== fromPhase;
+      drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: warmOpts, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start', entryCompletionPending: leadingCompletion });
     }
   } catch (err) {
     wrep.status = 'stopped';
     wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'unported_rule', detail: String((err as Error).message ?? err) };
   }
-  const ps = atPoint !== undefined ? atPoint : warm.phase_state;
-  if (wrep.status === 'complete' && Number(warm.meta?.phase) === fromPhase && ps) return { phaseState: cloneValue(ps), stop: null };
+  const local = cutLocal ?? warm.phase_state;
+  if (wrep.status === 'complete' && Number(warm.meta?.phase) === fromPhase && local) return { phaseState: cloneValue(local), stop: null };
   return { phaseState: null, stop: wrep.stop };
 }
 
@@ -427,6 +454,21 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     if (after && entryAt.has(k) && !before.has(k)) before.set(k, problem === null ? { state: cloneValue(godot), problem: null } : { state: null, problem });
     if (exitSteps.has(k) && problem === null) afterExit.set(k, cloneValue(godot));
     if (exitSteps.has(k - 1) && steps[k].kind === 'action' && problem === null) afterExitNext.set(k - 1, cloneValue(godot));
+    // Exporter 2.1.0: when the phase was left by a recorded phase-completing action, the engine's
+    // exit is that dispatch, whose own writes land after the transition: compare the exit with
+    // Godot's state after that action (it follows the exit's phase step(s)).
+    if (steps[k].phaseCompleting === true && problem === null) {
+      // Among the phase steps just before it, the one that LEFT the phase the action ran in
+      // (the step before it was in that phase). A run can span several phases (SCOUT -> COMMAND
+      // auto-completions, then the completing action of COMMAND).
+      for (let r = k - 1; r >= 0 && steps[r].kind === 'phase'; r--) {
+        const leftPhase = r === 0 ? Number(source.initialState.meta?.phase ?? -1) : steps[r - 1].phase;
+        if (leftPhase === steps[k].processedInPhase && exitSteps.has(r)) {
+          afterExit.set(r, cloneValue(godot));
+          break;
+        }
+      }
+    }
   }
 
   const out = new Map<number, SegmentReport[]>();
@@ -496,7 +538,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       const paths = [...new Set(recordedPaths(steps[e]).filter((p) => hashedPath(p, ext)))];
       const inner = opts.atHashPoint;
       segOpts = {
-        ...opts,
+        ...segOpts,
         atHashPoint: (s: State, st: ReplayStep) => {
           if (st.step === e) {
             const taken: string[] = [];

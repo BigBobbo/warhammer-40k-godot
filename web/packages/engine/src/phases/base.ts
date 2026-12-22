@@ -194,11 +194,22 @@ export interface SetupPhaseSpec {
   validate(ctx: EngineContext, state: State, action: Action): Validation;
   process(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult;
   shouldComplete?(ctx: EngineContext, state: State): boolean;
+  /**
+   * The phase's get_available_actions (Godot parity; the AI driver / board duck-type `handler.availableActions`).
+   * Optional: the main-turn phases built on this builder (MOVEMENT, CHARGE, SCORING) set theirs on the
+   * exported object after withStratagemWindows (the wrapper does not forward extra fields).
+   */
+  availableActions?(ctx: EngineContext, state: State): Dict[];
 }
 
+/** A setup PhaseHandler: carries the phase's get_available_actions. */
+export type SetupPhaseHandler = PhaseHandler & { availableActions(ctx: EngineContext, state: State): Dict[] };
+
 /** A PhaseHandler with BasePhase's enter/exit/validate around the phase's own. */
+export function setupPhaseHandler(spec: SetupPhaseSpec & { availableActions(ctx: EngineContext, state: State): Dict[] }): SetupPhaseHandler;
+export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler;
 export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler {
-  return {
+  const handler: PhaseHandler & { availableActions?: SetupPhaseSpec['availableActions'] } = {
     phase: spec.phase,
     actionTypes: new Set(spec.actionTypes),
     enter(ctx, state, tx) {
@@ -217,6 +228,9 @@ export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler {
     process: spec.process,
     shouldComplete: spec.shouldComplete,
   };
+  // Only when the spec has one: an own `availableActions: undefined` would change the duck-type.
+  if (spec.availableActions) handler.availableActions = spec.availableActions;
+  return handler;
 }
 
 /** A handler-local `emit_signal("phase_completed")` inside process_action: complete now (nested), like Godot. */

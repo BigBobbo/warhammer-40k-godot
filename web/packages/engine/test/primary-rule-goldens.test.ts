@@ -14,7 +14,7 @@ import { createContext } from '../src/engine/index.ts';
 import { PhaseRegistry } from '../src/core/index.ts';
 import { Tx } from '../src/core/tx.ts';
 import * as P from '../src/missions/primary/index.ts';
-import { bundleUrl } from './support/bundle-path.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 
 type O = { [k: string]: any };
 
@@ -56,7 +56,7 @@ test('primary rule goldens: format', () => {
 
 for (const game of G.games as O[]) {
   test(`primary rule goldens: ${game.bundle}`, () => {
-    const url = bundleUrl(game.bundle);
+    const url = oracleBundleUrl(game.bundle); // goldens exported against the 2.0.0 bundle (snapshot indices)
     assert.ok(url !== null, `bundle ${game.bundle}`);
     const b = JSON.parse(gunzipSync(readFileSync(url!)).toString());
     const keys = Object.keys(b.snapshots).sort((x, y) => +x - +y);

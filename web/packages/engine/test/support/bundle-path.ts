@@ -17,3 +17,15 @@ export function bundleUrl(idOrFile: string): URL | null {
   }
   return null;
 }
+
+/**
+ * The bundle a Godot oracle was exported AGAINST (goldens that address a bundle's snapshots /
+ * actions by index: secondary-deck, stratagem-offer, window, targeting, movement-fight goldens).
+ * Exporter 2.1.0 re-recordings insert the phase-completing actions, which shifts those indices,
+ * so the 2.0.0 recording in test/fixtures/replay-legacy-2.0/ wins when it exists; else bundleUrl.
+ */
+export function oracleBundleUrl(idOrFile: string): URL | null {
+  const name = idOrFile.split('/').pop()!.replace(/(\.json\.gz)?$/, '.json.gz');
+  const legacy = new URL('replay-legacy-2.0/' + name, FIXTURES);
+  return existsSync(legacy) ? legacy : bundleUrl(idOrFile);
+}
