@@ -113,6 +113,8 @@ export interface RulesPort {
   getWeaponProfile(weaponId: string, state?: State): Dict;
   validateBlastTargeting(...args: unknown[]): Dict;
   buildSnapAssignments11e(...args: unknown[]): unknown[];
+  /** RulesEngine.is_torrent_weapon(weapon_id, board) */
+  isTorrentWeapon(weaponId: string, board?: State): boolean;
 }
 
 /** TerrainManager movement/charge/hidden queries — R (movement) and O (hidden / detection). */
@@ -218,6 +220,7 @@ function stubRules(): RulesPort {
     getWeaponProfile: () => notPorted(o, 'RulesEngine.get_weapon_profile'),
     validateBlastTargeting: () => notPorted(o, 'RulesEngine.validate_blast_targeting'),
     buildSnapAssignments11e: () => notPorted(o, 'RulesEngine.build_snap_assignments_11e'),
+    isTorrentWeapon: () => notPorted(o, 'RulesEngine.is_torrent_weapon'),
   };
 }
 

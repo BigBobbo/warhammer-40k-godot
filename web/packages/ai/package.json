@@ -29,7 +29,11 @@
     "./driver/interfaces": "./src/driver/interfaces.ts",
     "./phases/registry": "./src/phases/registry.ts",
     "./phases/register": "./src/phases/register.ts",
-    "./errors": "./src/errors.ts"
+    "./errors": "./src/errors.ts",
+    "./ports/engine": "./src/ports/engine.ts",
+    "./reactive/window": "./src/reactive/window.ts",
+    "./reactive/window-decider": "./src/reactive/window-decider.ts",
+    "./reactive/codex-ai": "./src/reactive/codex-ai.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
