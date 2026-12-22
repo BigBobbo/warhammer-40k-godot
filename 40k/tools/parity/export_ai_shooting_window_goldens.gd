@@ -4,7 +4,7 @@ extends SceneTree
 # detachment of both codexes (the recorded games only play Kult of Speed and
 # Lions of the Emperor):
 #
-#   window    DM.decide_window_stratagem(active, w, offers, ctx)
+#   window    AIDecisionMaker.decide_window_stratagem(active, w, offers, ctx)
 #             for w = unit_selected_to_shoot ({phase, unit_id}) and
 #             unit_has_shot ({phase, unit_id, hit_unit_ids, wounded_unit_ids,
 #             hit_by_weapon}), per own alive unit of the active player, and
@@ -13,7 +13,10 @@ extends SceneTree
 #             StratagemManager.get_all_window_offers' own offers (stratagems,
 #             detachment-rule cards, datasheet abilities); the whole list, then
 #             each offer alone when there are several.
-#   reactive  DM.evaluate_reactive_stratagem(defender, available,
+#   proactive AIDecisionMaker.evaluate_proactive_faction_stratagems(snapshot,
+#             active, "shooting") once per sample (the faction rows with no
+#             window: GILDED CHAMPION, HONOURED INTERRED).
+#   reactive  AIDecisionMaker.evaluate_reactive_stratagem(defender, available,
 #             [unit], snapshot): the enemy_targets_unit_shooting fold-in, with
 #             StratagemManager.get_reactive_stratagems_for_shooting(defender,
 #             [unit], {attacker_unit_id}) filtered as
@@ -232,6 +235,10 @@ func _sample(at: Dictionary, variant: String, saved: Dictionary, rot: int) -> Di
 	var active := int(_gs.state.meta.get("active_player", 1))
 	var defender := 2 if active == 1 else 1
 	var enemies := _units(active, false)
+	# Proactive faction stratagems of the Shooting phase (no window: GILDED CHAMPION, HONOURED INTERRED).
+	_reset_ai()
+	var pro: Dictionary = DM.evaluate_proactive_faction_stratagems(_gs.create_snapshot(false), active, "shooting")
+	s.calls.append({"kind": "proactive", "player": active, "phase_name": "shooting", "decision": _json_safe(pro)})
 	# Attacker windows.
 	for u in _units(active, true):
 		var ctx_sel := {"phase": "shooting", "unit_id": u}
