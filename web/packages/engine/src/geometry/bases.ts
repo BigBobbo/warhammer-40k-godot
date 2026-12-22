@@ -298,7 +298,25 @@ function rectsOverlapSat(c1: V[], c2: V[]): boolean {
   return true;
 }
 
+const saneCoords = (p: V): boolean => Math.abs(p.x) <= 1e6 && Math.abs(p.y) <= 1e6;
+
+/** Every size of the shape is > 0 (the bounding-circle early-out below is exact only then). */
+function properShape(s: Shape): boolean {
+  if (s.type === 'circular') return s.radius > 0;
+  if (s.type === 'oval') return s.a > 0 && s.b > 0;
+  return s.length > 0 && s.width > 0;
+}
+
 export function shapesOverlapPx(me: Shape, myPos: V, myRot: number, other: Shape, oPos: V, oRot: number): boolean {
+  // Perf (not in Godot): every test below (containment, rim / corner samples, closest points, SAT on
+  // proper rectangles) only finds points within each shape's circumscribed radius of its centre, give or
+  // take float32 error, so centres farther apart than both radii + 1 px can never overlap. The float32 error
+  // stays far below 1 px only for board-sized coordinates and bases (|x|, |y|, radii <= 1e6 px: ulp <= 0.0625 px); beyond
+  // that (geometry fuzz goldens at 1e20 in) Godot's rounding can make far shapes overlap, so no early-out.
+  if (saneCoords(myPos) && saneCoords(oPos)) {
+    const reach = baseExtentPx(me) + baseExtentPx(other);
+    if (reach <= 1e6 && dist(myPos, oPos) > reach + 1.0 && properShape(me) && properShape(other)) return false;
+  }
   if (me.type === 'circular') {
     if (other.type === 'circular') return dist(myPos, oPos) < me.radius + other.radius;
     if (shapeContainsPx(other, myPos, oPos, oRot)) return true;

@@ -73,12 +73,26 @@ export function deepCopy<T>(v: T): T {
   return v;
 }
 
+/** Perf (not in Godot): a memo for the pure name folds below (bounded; cleared when full). */
+function memoString(fn: (s: string) => string): (s: string) => string {
+  const m = new Map<string, string>();
+  return (s: string) => {
+    let r = m.get(s);
+    if (r === undefined) {
+      r = fn(s);
+      if (m.size >= 4096) m.clear();
+      m.set(s, r);
+    }
+    return r;
+  };
+}
+
 /**
  * The `fold` used by SWAbilities11e.gd:185, SMAbilitiesA.gd:252, SMAbilitiesB.gd:226:
  * strip, drop a "(...)" suffix (when "(" is not first), lower case, apostrophes
  * removed, every non [a-z0-9] a space, spaces collapsed, stripped.
  */
-export function foldSm(name: string): string {
+export const foldSm = memoString(function foldSmUncached(name: string): string {
   let s = stripEdges(name);
   const p = s.indexOf('(');
   if (p > 0) s = s.slice(0, p);
@@ -90,10 +104,10 @@ export function foldSm(name: string): string {
   }
   while (out.includes('  ')) out = out.replaceAll('  ', ' ');
   return stripEdges(out);
-}
+});
 
 /** OrkAbilities11e.gd:210 fold: like foldSm, also drops "`", "…" -> space, no stripEdges at the end. */
-export function foldOrk(name: string): string {
+export const foldOrk = memoString(function foldOrkUncached(name: string): string {
   let s = stripEdges(name);
   const p = s.indexOf('(');
   if (p > 0) s = s.slice(0, p);
@@ -111,21 +125,21 @@ export function foldOrk(name: string): string {
     }
   }
   return out;
-}
+});
 
 /** The enh_key / det_key / norm shared by the codex modules: curly quotes folded, stripped, lower case. */
-export function detKey(name: string): string {
+export const detKey = memoString(function detKeyUncached(name: string): string {
   return toLower(stripEdges(name.replaceAll('\u2019', "'").replaceAll('\u2018', "'")));
-}
+});
 
 /** enh_key (CustodesEnhancements.gd:202 and twins): detKey minus "(one per army)" / "(upgrade)". */
-export function enhKey(name: string): string {
+export const enhKey = memoString(function enhKeyUncached(name: string): string {
   let k = detKey(name);
   for (const suffix of [' (one per army)', ' (upgrade)']) {
     if (k.endsWith(suffix)) k = stripEdges(k.slice(0, k.length - suffix.length));
   }
   return k;
-}
+});
 
 /** SWCommon.has_keyword / OrkCodexCommon.has_keyword (case-insensitive). */
 export function hasKeyword(u: Obj, keyword: string): boolean {

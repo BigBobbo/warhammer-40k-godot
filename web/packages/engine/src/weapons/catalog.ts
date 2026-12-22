@@ -170,12 +170,28 @@ export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTa
       const weapon = w as Dict;
       const weaponName = get<string>(weapon, 'name', '');
       const wType = get<string>(weapon, 'type', '');
-      if (generateWeaponId(weaponName, wType) === weaponId || generateWeaponId(weaponName) === weaponId || weaponName === weaponId) {
+      const ids = weaponIdsOf(weapon, weaponName, wType);
+      if (ids.typed === weaponId || ids.bare === weaponId || weaponName === weaponId) {
         return profileFromWeapon(weapon);
       }
     }
   }
   return {};
+}
+
+/**
+ * Perf (not in Godot): a weapon dict's two generated ids, kept per dict and re-made whenever its
+ * name or type differs from the one they were made from (so an in-place rename is seen).
+ */
+interface WeaponIds { name: string; type: string; typed: string; bare: string }
+const weaponIdsMemo = new WeakMap<object, WeaponIds>();
+function weaponIdsOf(weapon: Dict, name: string, type: string): WeaponIds {
+  if (weapon === null || typeof weapon !== 'object') return { name, type, typed: generateWeaponId(name, type), bare: generateWeaponId(name) };
+  const hit = weaponIdsMemo.get(weapon);
+  if (hit !== undefined && hit.name === name && hit.type === type) return hit;
+  const ids = { name, type, typed: generateWeaponId(name, type), bare: generateWeaponId(name) };
+  weaponIdsMemo.set(weapon, ids);
+  return ids;
 }
 
 /** True for get_weapon_profile's "not found" result ({}). */
