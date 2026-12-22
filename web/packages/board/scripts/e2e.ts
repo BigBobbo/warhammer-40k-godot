@@ -361,6 +361,11 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await clickUnit(ADV);
   await press('BEGIN_ADVANCE', ADV);
   check(await has('#dice .roll[data-type="BEGIN_ADVANCE"] tr[data-context="advance"]'), 'advance: the roll is shown in the dice panel');
+  {
+    // MovementController 'Confirm Movement Mode' (Advance): BEGIN_ADVANCE then LOCK_MOVEMENT_MODE {mode} (the phase may refuse it while a prompt is pending)
+    const lk = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history.map((x: any) => x.action.type); return { tail: h.slice(-2), locked: !!s.state.phase_state?.movement?.active_moves?.[u]?.mode_locked }; }, ADV);
+    check(lk.tail.includes('BEGIN_ADVANCE') && (lk.tail[1] === 'LOCK_MOVEMENT_MODE') === lk.locked, `advance: BEGIN_ADVANCE ${lk.locked ? 'then LOCK_MOVEMENT_MODE (mode locked)' : '(lock refused by the phase while the re-roll prompt is up, as in Godot)'}: ${JSON.stringify(lk.tail)}`);
+  }
   if (await has('#decision[data-kind="command_reroll"]')) {
     check(await has('#decision button[data-action-type="USE_COMMAND_REROLL"]') && await has('#decision button[data-action-type="DECLINE_COMMAND_REROLL"]'), 'advance: decision_required prompt (Command Re-roll: use / decline)');
     await page.screenshot({ path: join(out, `board-55-decision-reroll${SFX}.png`), fullPage: true });
@@ -703,6 +708,40 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
       check(last === 'PLACE_REINFORCEMENT', `dispatched ${last}`);
       check((await page.locator(`#reserves button[data-unit="${RU}"]`).count()) === 0, 'no longer in the reserves tray');
+    }
+  }
+
+  // ================= Phase 5: Rapid Ingress (cf_g01 R4: P2 answers at the end of P1's movement, then sets the unit up) =================
+  {
+    await page.goto(`${url}?live=rapid-ingress`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.locator('#panel button[data-action-type="END_MOVEMENT"]').first().click();
+    const ri = page.locator('#panel button[data-action-type="USE_RAPID_INGRESS"]');
+    check((await ri.count()) === 2, `Rapid Ingress decision: one button per eligible reserve unit (${await ri.count()})`);
+    check(await has('#panel button[data-action-type="DECLINE_RAPID_INGRESS"]'), 'and a decline');
+    await page.screenshot({ path: join(out, `board-p5-rapid-ingress-decision${SFX}.png`), fullPage: true });
+    await page.locator('#panel button[data-action-type="USE_RAPID_INGRESS"]', { hasText: 'Warbikers Gamma' }).first().click();
+    check((await page.locator('#rapid-ingress').getAttribute('data-player')) === '2', 'the chosen unit waits to be set up by P2');
+    const RIU = (await page.locator('#rapid-ingress').getAttribute('data-unit')) ?? '';
+    await page.locator('#place-rapid-ingress').click();
+    const spot = await page.evaluate(() => {
+      const { ui } = (window as any).__board;
+      for (let y = 40; y < 2400; y += 40) for (const x of [40, 1720]) if (ui.placementVerdict(x, y).valid) return { x, y };
+      return null;
+    });
+    check(spot !== null, `a legal Rapid Ingress set-up (${JSON.stringify(spot)})`);
+    if (spot) {
+      const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
+      await page.mouse.move(sp.x, sp.y);
+      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      check((await page.locator('#board svg g.ghost.placement circle.exclusion').count()) > 0, 'Rapid Ingress: exclusion discs drawn');
+      await page.screenshot({ path: join(out, `board-p5-rapid-ingress-place${SFX}.png`), fullPage: true });
+      await page.mouse.down();
+      await page.mouse.up();
+      // (the phase then moves on to SHOOTING, where the controller's auto-select may follow)
+      const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return [...h].reverse().find((x: any) => x.action.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT')?.action ?? { type: 'none' }; });
+      check(last.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT' && last.unit_id === RIU && last.player === 2, `dispatched ${last.type} for ${last.unit_id} (P${last.player})`);
+      check(!(await has('#rapid-ingress')), 'Rapid Ingress done');
     }
   }
 

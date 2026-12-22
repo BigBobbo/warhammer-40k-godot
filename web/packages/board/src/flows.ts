@@ -148,6 +148,18 @@ export function shootingAutoAction(ctx: EngineContext, state: Dict, isHuman: (pl
   return null;
 }
 
+/**
+ * The Rapid Ingress unit waiting to be set up (MovementPhase._rapid_ingress_unit_id after
+ * USE_RAPID_INGRESS) and the player placing it; null when none. Godot opens its placement dialog
+ * from the phase's signal; the phase does not list PLACE_RAPID_INGRESS_REINFORCEMENT as available.
+ */
+export function rapidIngressPending(state: Dict): { unitId: string; player: number } | null {
+  const m = state.phase_state?.movement ?? {};
+  const u = String(m._rapid_ingress_unit_id ?? '');
+  if (u === '' || !state.units?.[u]) return null;
+  return { unitId: u, player: Number(m._rapid_ingress_player ?? state.units[u].owner ?? 0) };
+}
+
 // ------------------------------------------------------------------ CHARGE
 
 /** Enemy units the unit may declare a charge against (ChargePhase eligible targets). */
@@ -339,12 +351,22 @@ const ANSWERS: { [kind: string]: string[] } = {
  * lists one button per option), built before the generic ones.
  */
 function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
+  // the unit as the board names it (Godot's dialogs: display_name, e.g. 'Warbikers Gamma'), else the row's datasheet name
+  const nameOf = (r: Dict): string => String(state?.units?.[String(r.unit_id)]?.meta?.display_name ?? r.unit_name ?? r.unit_id);
   if (d.kind === 'counter_offensive') {
     // FightController Counter-Offensive dialog: one button per eligible unit (StratagemManager rows), and decline
     const rows = (d.data.eligible_units ?? []) as Dict[];
     return [
-      ...rows.map((r) => ({ type: 'USE_COUNTER_OFFENSIVE', unit_id: String(r.unit_id), player: d.player, description: `Counter-Offensive: ${String(r.unit_name ?? r.unit_id)}` })),
+      ...rows.map((r) => ({ type: 'USE_COUNTER_OFFENSIVE', unit_id: String(r.unit_id), player: d.player, description: `Counter-Offensive: ${nameOf(r)}` })),
       { type: 'DECLINE_COUNTER_OFFENSIVE', player: d.player, description: 'No Counter-Offensive' },
+    ];
+  }
+  if (d.kind === 'rapid_ingress' && Array.isArray(d.data.eligible_units)) {
+    // Rapid Ingress (end of the opponent's Movement phase): one button per eligible reserve unit, and decline
+    const rows = d.data.eligible_units as Dict[];
+    return [
+      ...rows.map((r) => ({ type: 'USE_RAPID_INGRESS', unit_id: String(r.unit_id), player: d.player, description: `Rapid Ingress: ${nameOf(r)}` })),
+      { type: 'DECLINE_RAPID_INGRESS', player: d.player, description: 'No Rapid Ingress' },
     ];
   }
   if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'a_tempting_target') {

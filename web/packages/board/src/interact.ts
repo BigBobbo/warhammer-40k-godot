@@ -291,7 +291,9 @@ export class BoardUI {
 
   /** The placed unit arrives from reserves (PLACE_REINFORCEMENT / PLACE_RAPID_INGRESS_REINFORCEMENT offered), else it deploys. */
   placingReinforcement(): boolean {
-    return this.placing !== '' && this.#unitActions(this.placing).some((a) => REINFORCE.has(String(a.type)));
+    if (this.placing === '') return false;
+    if (F.rapidIngressPending(this.state)?.unitId === this.placing) return true;
+    return this.#unitActions(this.placing).some((a) => REINFORCE.has(String(a.type)));
   }
 
   /** The action that sets the placed unit up with its formation centred at (x, y): DEPLOY_UNIT, or the reserves arrival (Y3's reinforcementPlacementPreview builds it). */
@@ -402,7 +404,7 @@ export class BoardUI {
     }
     this.#av = null;
     if (ok) {
-      const fresh = F.decisionsFrom(this.session.lastEvents);
+      const fresh = [...F.decisionsFrom(this.session.lastEvents), ...this.#beginDecisions];
       const key = (d: F.Decision) => `${d.kind}|${d.player}|${String(d.data.unit_id ?? d.data.vehicle_unit_id ?? '')}`;
       const keep = this.decisions.filter((d) => !fresh.some((f) => key(f) === key(d)));
       this.decisions = [...fresh, ...keep];
@@ -410,6 +412,47 @@ export class BoardUI {
     this.render();
     if (ok) this.opts.onChange?.();
     return ok;
+  }
+
+  /** A mode lock waiting for its move to begin (a stratagem window opened on the BEGIN_*): MovementController._ork11e_deferred_mode_lock. */
+  #deferredLock: { unitId: string; mode: string } | null = null;
+  /** The decisions a BEGIN_* raised before its LOCK_MOVEMENT_MODE was sent (kept for the prompt panel). */
+  #beginDecisions: F.Decision[] = [];
+
+  /**
+   * MovementController._on_confirm_mode_pressed: BEGIN_* then LOCK_MOVEMENT_MODE {mode}, one user step;
+   * while a stratagem window the BEGIN_* opened is pending, the lock waits until the move has begun.
+   */
+  #beginLocked(begin: Dict, mode: string): void {
+    const unitId = String(begin.actor_unit_id ?? begin.unit_id ?? '');
+    this.#step(() => {
+      const r = this.session.dispatch(stripUi(begin));
+      if (!r.success) {
+        this.error = `${String(begin.type)}: ${r.error ?? 'refused'}`;
+        return false;
+      }
+      this.#record(begin, (r.result ?? {}) as Dict);
+      const beginResult = this.lastResult;
+      const beginDecisions = F.decisionsFrom((r.events ?? this.session.lastEvents) as Dict[] | undefined);
+      if (F.pendingWindow(this.state)) this.#deferredLock = { unitId, mode };
+      else if (this.#lockMode(unitId, mode)) {
+        // the BEGIN_*'s own prompts (the advance roll's Command Re-roll) stay: the lock answers nothing
+        this.lastResult = beginResult;
+        this.lastAction = begin;
+        this.#beginDecisions = beginDecisions;
+      }
+      return true;
+    });
+    this.#beginDecisions = [];
+  }
+
+  /** LOCK_MOVEMENT_MODE when the phase accepts it now (Godot sends it and the phase may refuse it). */
+  #lockMode(unitId: string, mode: string): boolean {
+    const lock = { type: 'LOCK_MOVEMENT_MODE', actor_unit_id: unitId, payload: { mode } };
+    if (!this.session.validate(lock).valid) return false;
+    const r = this.session.dispatch(lock);
+    if (r.success) this.#record(lock, (r.result ?? {}) as Dict);
+    return r.success;
   }
 
   #autoBusy = false;
@@ -421,6 +464,12 @@ export class BoardUI {
     const isHuman = (p: number): boolean => (s.seat ? p === s.seat : !(s.ctx.seats?.isAi?.(p) ?? false));
     this.#autoBusy = true;
     try {
+      // MovementController._on_unit_move_begun: the deferred mode lock, once the window is answered and the move began
+      const dl = this.#deferredLock;
+      if (dl && !F.pendingWindow(this.state)) {
+        this.#deferredLock = null;
+        if (F.activeMove(this.state, dl.unitId)) this.#lockMode(dl.unitId, dl.mode);
+      }
       for (let i = 0; i < 4; i++) {
         const a = F.shootingAutoAction(s.ctx, this.state, isHuman);
         if (!a || !s.validate(a).valid) return;
@@ -762,7 +811,10 @@ export class BoardUI {
     }
     else if (ui === 'act') {
       const a = this.#buttons[Number(t.dataset.idx)];
-      if (a) this.run(a);
+      if (!a) return;
+      // BEGIN_ADVANCE is MovementController's "Confirm Movement Mode" (Advance): the move begins, then its mode is locked
+      if (a.type === 'BEGIN_ADVANCE') this.#beginLocked(a, 'ADVANCE');
+      else this.run(a);
     } else if (ui === 'shoot-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
@@ -1096,6 +1148,12 @@ export class BoardUI {
     }
     const offShown = tray ? off.filter((o) => !reserves.some(([id]) => id === o.id)) : off;
     if (offShown.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${offShown.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>`).join(' ')}</div>`);
+
+    // Rapid Ingress: the unit chosen with USE_RAPID_INGRESS is set up now (Godot's placement dialog)
+    const ri = F.rapidIngressPending(st);
+    if (ri && (!s.seat || s.seat === ri.player)) {
+      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}</div>`);
+    }
 
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt

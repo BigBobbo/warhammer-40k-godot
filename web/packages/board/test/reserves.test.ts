@@ -39,3 +39,33 @@ test('a placement next to an enemy is refused with the phase\'s reason; a legal 
   assert.ok(v.valid, v.reason);
   assert.notEqual(Number(s.state.units[U].status), 7, 'on the board');
 });
+
+test('Rapid Ingress: END_MOVEMENT -> P2 picks a unit (USE_RAPID_INGRESS per eligible unit) -> set up with PLACE_RAPID_INGRESS_REINFORCEMENT', async () => {
+  const F = await import('../src/flows.ts');
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'rapid-ingress'), { seats: 'human' });
+  assert.equal(s.phase, 7);
+  const end = availableActionsFor(s.ctx, s.state).actions.find((a) => a.type === 'END_MOVEMENT')!;
+  const { description: _d, ...clean } = end;
+  assert.ok(s.dispatch(clean).success);
+  const d = F.decisionsFrom(s.lastEvents).find((x) => x.kind === 'rapid_ingress');
+  assert.ok(d, 'the Rapid Ingress decision for P2');
+  const ans = F.decisionAnswers((a) => s.validate(a), [], d!, s.state);
+  assert.deepEqual(ans.map((a) => a.type), ['USE_RAPID_INGRESS', 'USE_RAPID_INGRESS', 'DECLINE_RAPID_INGRESS']);
+  const use = ans.find((a) => a.unit_id === 'U_WARBIKERS_C')!;
+  const { description: _u, ...useClean } = use;
+  assert.ok(s.dispatch(useClean).success);
+  const ri = F.rapidIngressPending(s.state);
+  assert.deepEqual(ri, { unitId: 'U_WARBIKERS_C', player: 2 });
+  let ok: ReturnType<typeof reinforcementPlacementPreview> | null = null;
+  for (let y = 40; y < 2400 && !ok; y += 40) for (const x of [40, 1720]) {
+    const p = reinforcementPlacementPreview(s.ctx, s.state as never, ri!.unitId, arrivalPositions(s.state, ri!.unitId, x, y), {});
+    if (p.valid) { ok = p; break; }
+  }
+  assert.ok(ok, 'a legal Rapid Ingress set-up');
+  assert.equal(ok!.action.type, 'PLACE_RAPID_INGRESS_REINFORCEMENT');
+  assert.equal(ok!.action.player, 2);
+  const v = s.dispatchAll([ok!.action as Dict]);
+  assert.ok(v.valid, v.reason);
+  assert.equal(F.rapidIngressPending(s.state), null);
+  assert.notEqual(Number(s.state.units[ri!.unitId].status), 7);
+});

@@ -88,6 +88,8 @@ export const ANCHORS: { [name: string]: (b: BundleLike) => number } = {
   /** cf_g01: Allarus Custodians shoot the Gretchin (Godot: 7 slain). */
   'shooting-kill': (b) => segmentStart(b, findAction(b, (a) => a.type === 'SHOOT' && a.actor_unit_id === 'U_ALLARUS_CUSTODIANS_A' && (a.payload?.assignments ?? []).some((x: Dict) => x.target_unit_id === 'U_GRETCHIN_A'))),
   charge: (b) => segmentStart(b, findAction(b, (a) => a.type === 'DECLARE_CHARGE')),
+  /** cf_g01 R4 P1: the END_MOVEMENT after which P2 takes Rapid Ingress (live from before it; recorded with exporter 2.1.0). */
+  'rapid-ingress': (b) => findAction(b, (a) => a.type === 'USE_RAPID_INGRESS') - 1,
   /** The first MOVEMENT with a reserves arrival (cf_g01: R2 P2, three Strategic Reserves units may arrive). */
   reserves: (b) => segmentStart(b, findAction(b, (a) => a.type === 'PLACE_REINFORCEMENT')),
   fight: (b) => segmentStart(b, findAction(b, (a) => a.type === 'PILE_IN')),
