@@ -154,19 +154,7 @@ export class SmmWork {
   readonly tx: Tx;
   /** The mutable working copy of the dump. */
   readonly d: SecondaryMissionsDump;
-  /**
-   * The dump as it was at entry. Perf: secondaryState's read view (a fresh top-level object over the
-   * state's own values), deep-copied only when an applyState batch could write under
-   * secondary_missions in place before the diff reads it. A commit only replaces its top-level keys.
-   */
-  private before: SecondaryMissionsDump;
-  private beforeOwned = false;
-  private ownBefore(): void {
-    if (!this.beforeOwned) {
-      this.before = clone(this.before);
-      this.beforeOwned = true;
-    }
-  }
+  private readonly before: SecondaryMissionsDump;
   private rngLive: GodotRng | null = null;
   private rngTouched = false;
 
@@ -174,7 +162,7 @@ export class SmmWork {
     this.ctx = ctx;
     this.state = state;
     this.tx = tx;
-    this.before = secondaryState(state);
+    this.before = clone(secondaryState(state));
     this.d = clone(this.before);
     for (const pk of Object.keys(this.d.player_state)) this.d.player_state[pk] = { ...defaultPlayerState(), ...this.d.player_state[pk] };
   }
@@ -227,7 +215,6 @@ export class SmmWork {
 
   /** PhaseManager.apply_state_changes / a direct GameState write: applied now. */
   applyState(changes: Change[], source = 'secondary_missions'): void {
-    if (changes.some((c) => typeof c.path === 'string' && (c.path === SM || c.path.startsWith(SM + '.')))) this.ownBefore();
     this.tx.apply(source, changes);
   }
 
