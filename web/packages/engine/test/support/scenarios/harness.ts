@@ -17,6 +17,7 @@ import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts'
 import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
 import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
 import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
+import { ShootingPhase } from '../../../src/phases/shooting/phase.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
 import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
@@ -173,8 +174,10 @@ export class ScenarioRun {
     if (aiFactory !== null) this.ai = aiFactory(this.ctx, state);
 
     // Main._ready (from_save): transition_to_phase(saved phase), no outgoing instance.
-    this.applyKatah(startPhase(this.ctx, state).events);
+    const entered = startPhase(this.ctx, state).events;
+    this.applyKatah(entered);
     this.endOfFrame();
+    this.shootingControllerFrame(entered);
     // 5) transition_to_phase(N)
     if (typeof scenario.transition_to_phase === 'number') this.transition(scenario.transition_to_phase);
     // 6) starting CP
@@ -189,6 +192,7 @@ export class ScenarioRun {
     runDeferredCompletions(this.ctx, this.state, tx);
     this.applyKatah(tx.events);
     this.endOfFrame();
+    this.shootingControllerFrame(tx.events);
   }
 
   /** ScenarioRunner._katah_policy_on_phase_changed: clear flags.cus11e_readied on every COMMAND entry unless "martial_katah": true. */
@@ -231,11 +235,78 @@ export class ScenarioRun {
     }
   }
 
+  /**
+   * ShootingController's own dispatches (a human seat, single player), which a
+   * scenario's steps never show (ScenarioRunner calls phase.execute_action; the
+   * controller reacts to the phase's signals and to Main's phase change):
+   * - set_phase -> _refresh_unit_list(auto_select = true) (ShootingController.gd:1177,
+   *   1303-1450): on SHOOTING entry, with no active shooter, no pending stratagem
+   *   window / follow-up decider and the active player not AI, SELECT_SHOOTER
+   *   {payload: {auto_selected: true}} for the first unit-list row (BasePhase
+   *   get_units_for_player order; attached characters fold into their bodyguard's
+   *   row; the default "Show all units" OFF filter) that has not shot and has
+   *   eligible targets. Routed through Main, which refreshes the list again
+   *   (update_after_shooting_action): the in-flight guard skips that re-entry.
+   * - weapon_order_required -> _activate_resolution_dock -> call_deferred
+   *   _dock_auto_start_single_weapon (ShootingController.gd:3303, 3397-3425): with ONE
+   *   weapon type, RESOLVE_WEAPON_SEQUENCE {payload: {weapon_order: assignments,
+   *   fast_roll: false}}; routed through Main, whose update_after_shooting_action
+   *   runs _refresh_unit_list(auto_select = true) afterwards.
+   * Not emulated: Shoot All Remaining (_auto_shoot_in_progress never set by a step),
+   * the controller's own active_shooter_id (read as the phase's), networked play.
+   */
+  private shootingControllerFrame(events: ReadonlyArray<{ type: string; phase?: number; name?: string; data?: unknown }>, depth = 0): void {
+    if (depth > 4 || Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return;
+    const player = Number(this.state.meta.active_player);
+    if (this.ctx.seats.isAi(player)) return;
+    const order = events.find((e) => e.type === 'phase_signal' && e.name === 'weapon_order_required');
+    if (order !== undefined) {
+      const assignments = ((order.data ?? {}) as Dict).assignments as Dict[] ?? [];
+      if (new Set(assignments.map((a) => String(a.weapon_id ?? ''))).size === 1) {
+        this.ctx.logger.info('[scenario harness] ShootingController._dock_auto_start_single_weapon: RESOLVE_WEAPON_SEQUENCE (one weapon type)');
+        this.controllerDispatch({ type: 'RESOLVE_WEAPON_SEQUENCE', payload: { weapon_order: structuredClone(assignments), fast_roll: false } }, depth, true);
+      }
+      return;
+    }
+    if (events.some((e) => e.type === 'phase_changed' && Number(e.phase) === Phase.SHOOTING)) this.shootingAutoSelect(depth);
+  }
+
+  /** ShootingController._refresh_unit_list(auto_select = true)'s auto-selection (see shootingControllerFrame). */
+  private shootingAutoSelect(depth: number): void {
+    const sp = new ShootingPhase(this.ctx, this.state, null);
+    if (String(sp.L.active_shooter_id ?? '') !== '') return;
+    if (hasPendingStratagemWindow(this.state) || sp.pendingStratagemWindowDecider() > 0) return;
+    const shot = (sp.L.units_that_shot ?? []) as string[];
+    for (const [id, unit] of sp.unitsForPlayer(sp.currentPlayer())) {
+      if (sp.shootingActorFor(id) !== id) continue;
+      if (!(sp.canUnitShoot(unit) || shot.includes(id))) continue;
+      if (!shot.includes(id) && !sp.unitHasShootingPhaseActivity(id)) continue;
+      if (shot.includes(id) || !sp.hasEligibleTargets(id)) continue;
+      this.ctx.logger.info(`[scenario harness] ShootingController._refresh_unit_list: auto-select ${id}`);
+      this.controllerDispatch({ type: 'SELECT_SHOOTER', actor_unit_id: id, payload: { auto_selected: true } }, depth, false);
+      return;
+    }
+  }
+
+  /** A controller action routed through Main (NetworkIntegration.route_action), then Main.update_after_shooting_action. */
+  private controllerDispatch(action: Dict, depth: number, refreshAfter: boolean): void {
+    const r = dispatch(this.ctx, this.state, action as Action);
+    this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+    this.endOfFrame();
+    if (!r.success) {
+      this.ctx.logger.info(`[scenario harness] ShootingController ${String(action.type)} rejected: ${r.error ?? ''}`);
+      return;
+    }
+    this.shootingControllerFrame(r.events, depth + 1);
+    if (refreshAfter && Number(this.state.meta.phase) === Phase.SHOOTING) this.shootingAutoSelect(depth + 1);
+  }
+
   /** phase.execute_action(action) -> the Godot-shaped result dict. */
   execute(action: Dict): Dict {
     const r = dispatch(this.ctx, this.state, structuredClone(action) as Action);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
+    if (r.success) this.shootingControllerFrame(r.events);
     const out: Dict = { ...(r.result ?? {}), success: r.success, changes: r.changes };
     if (!r.success) {
       if (r.failure === 'unported_action' || r.failure === 'no_handler') throw new UnsupportedScript(`engine: ${r.error}`);
