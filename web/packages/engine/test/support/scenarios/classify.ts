@@ -122,9 +122,6 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
   if (!sc.fixture) return out('out_of_scope', { reason: 'no fixture (Main.initialize_default_state game set-up)' });
   if (sc.builder_e2e) return out('out_of_scope', { reason: 'Army Builder browser end-to-end' });
   if (fixturePhase === null) return out('out_of_scope', { reason: `fixture ${sc.fixture} not found / not loadable` });
-  // A live AI seat (the fixture's game_config, not disabled by the scenario): Godot's AIPlayer acts
-  // between the steps (scenarios wait for it to play), which the engine harness has no equivalent of.
-  if (!sc.disable_ai && fixture!.aiSeats.length > 0) return out('needs_ai', { reason: `AIPlayer plays seat(s) ${fixture!.aiSeats.join(', ')} during the steps (AI1-4)` });
 
   const steps: ScenarioStep[] = [];
   const dropped: ConvertedScenario['dropped'] = [];
@@ -133,7 +130,10 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
   (sc.steps ?? []).some((s, index) => {
     const c = classifyStep(s);
     switch (c.cls) {
-      case 'neutral': return false;
+      case 'neutral':
+        // Waits are kept: they are the time AIPlayer seats act in (harness.ts); a no-op without them.
+        if (s.act !== 'screenshot') steps.push({ ...s, _i: index });
+        return false;
       case 'ui_read': dropped.push({ index, act: s.act, why: c.why ?? s.act }); return false;
       case 'mapped':
         if (c.map === 'noop') { dropped.push({ index, act: s.act, why: `${c.why}: no engine effect` }); return false; }
@@ -149,6 +149,11 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
     }
     return false;
   });
-  const status: ScenarioStatus = cut === undefined ? 'converted' : asserts > 0 ? 'prefix' : 'ui_only';
-  return out(status, { cut, keptSteps: steps.length, asserts, dropped, steps: status === 'ui_only' ? [] : steps });
+  let status: ScenarioStatus = cut === undefined ? 'converted' : asserts > 0 ? 'prefix' : 'ui_only';
+  // A live AI seat (the fixture's game_config, not disabled by the scenario): Godot's AIPlayer acts
+  // between the steps (scenarios wait for it to play). Run with the AI driver (ai.ts), not counted
+  // with the AI-free conversions.
+  const live = !sc.disable_ai && fixture!.aiSeats.length > 0;
+  if (live && status !== 'ui_only') status = 'needs_ai';
+  return out(status, { cut, keptSteps: steps.length, asserts, dropped, steps: status === 'ui_only' ? [] : steps, ...(live ? { reason: `AIPlayer plays seat(s) ${fixture!.aiSeats.join(', ')} during the steps` } : {}) });
 }

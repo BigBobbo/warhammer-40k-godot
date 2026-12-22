@@ -112,8 +112,24 @@ function freshSeedSource(): () => number {
   };
 }
 
+/**
+ * The AIPlayer seats of a scenario (test/support/scenarios/ai.ts wires AI4's
+ * driver). Godot's AIPlayer evaluates once per action delay (AIPlayer.gd
+ * _process / _get_effective_action_delay): `tick(n)` = n such evaluations.
+ */
+export interface ScenarioAi {
+  tick(evaluations: number): void;
+}
+export type ScenarioAiFactory = (ctx: EngineContext, state: State) => ScenarioAi;
+
+/** AIPlayer.AI_SPEED_DELAYS[NORMAL] (0.2 s) / SPECTATOR_ACTION_DELAY at 1.0x (0.5 s) when both seats are AI. */
+export function aiActionDelay(ctx: EngineContext): number {
+  return ctx.seats.isAi(1) && ctx.seats.isAi(2) ? 0.5 : 0.2;
+}
+
 export class ScenarioRun {
   readonly ctx: EngineContext;
+  ai: ScenarioAi | null = null;
   readonly state: State;
   lastResult: Dict | null = null;
   startCp: Dict = {};
@@ -121,7 +137,7 @@ export class ScenarioRun {
 
   readonly scenario: Scenario;
 
-  constructor(scenario: Scenario, primaryMissions: PrimaryMissionsMode = 'unported') {
+  constructor(scenario: Scenario, primaryMissions: PrimaryMissionsMode = 'unported', aiFactory: ScenarioAiFactory | null = null) {
     this.scenario = scenario;
     const fx = scenario.fixture ? fixturePath(scenario.fixture) : null;
     if (scenario.fixture && fx === null) throw new Error(`fixture not found: ${scenario.fixture}`);
@@ -156,6 +172,8 @@ export class ScenarioRun {
       ...(primaryMissions === 'noop' ? { services: { CommandMissions: PRIMARY_MISSIONS_NOOP } } : {}),
     });
     this.ctx.stratagemRules = liveStratagemRules(this.ctx);
+    // AIPlayer is configured before Main enters the saved phase (its window answers are synchronous).
+    if (aiFactory !== null) this.ai = aiFactory(this.ctx, state);
 
     // Main._ready (from_save): transition_to_phase(saved phase), no outgoing instance.
     this.applyKatah(startPhase(this.ctx, state).events);
@@ -356,8 +374,20 @@ export class ScenarioRun {
     };
     const settings: HostObject = {
       __host: 'SettingsService',
-      getMember: (n) => { throw new UnsupportedScript(`SettingsService.${n}`); },
+      getMember: (n) => {
+        if (n === 'disable_vehicle_collision') return run.ctx.settings.disableVehicleCollision;
+        throw new UnsupportedScript(`SettingsService.${n}`);
+      },
+      // The rules-relevant settings the engine has (ctx.settings); the rest are presentation.
+      setMember: (n, v) => {
+        if (n === 'disable_vehicle_collision') { (run.ctx.settings as Dict).disableVehicleCollision = !!v; return; }
+        throw new UnsupportedScript(`SettingsService.${n} = ...`);
+      },
       callMethod: (n, a) => {
+        if (n === 'set_disable_vehicle_collision') { (run.ctx.settings as Dict).disableVehicleCollision = !!a[0]; return null; }
+        if (n === 'get_disable_vehicle_collision') return run.ctx.settings.disableVehicleCollision;
+        // ShootingController's "show all units" list filter (ShootingController.gd:791): UI only.
+        if (n === 'set_shooting_show_all_units') return null;
         if (n === 'set' && String(a[0]) === 'auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!a[1]; return null; }
         if (n === 'set_auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!a[0]; return null; }
         if (n === 'get_auto_allocate_wounds') return run.ctx.settings.autoAllocateWounds;
@@ -401,7 +431,20 @@ export class ScenarioRun {
   step(s: ScenarioStep): StepOutcome {
     try {
       switch (s.act) {
-        case 'wait_seconds': case 'wait_frames': case 'wait_for_tweens': case 'screenshot':
+        case 'wait_seconds': case 'wait_frames': case 'wait_for_tweens': {
+          // The time the step waits is AIPlayer's: one evaluation per action delay.
+          if (this.ai !== null) {
+            // wait_for_tweens ends as soon as the board's tweens clear (well under one action delay).
+            const seconds = s.act === 'wait_seconds' ? Number(s.seconds ?? 0) : s.act === 'wait_frames' ? Number(s.frames ?? 1) / 60 : 0;
+            const n = Math.floor(seconds / aiActionDelay(this.ctx));
+            if (n > 0) {
+              this.ai.tick(n);
+              this.endOfFrame();
+            }
+          }
+          return { status: 'pass' };
+        }
+        case 'screenshot':
           return { status: 'pass' };
         case 'dispatch_action':
           this.execute(s.action ?? {});
