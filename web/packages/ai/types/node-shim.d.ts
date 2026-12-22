@@ -7,6 +7,7 @@ declare module 'node:fs' {
   export function writeFileSync(path: string, data: string | Uint8Array): void;
   export function readdirSync(path: string): string[];
   export function existsSync(path: string): boolean;
+  export function mkdirSync(path: string, opts?: { recursive?: boolean }): void;
 }
 declare module 'node:path' {
   export function join(...parts: string[]): string;
