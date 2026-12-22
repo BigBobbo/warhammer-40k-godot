@@ -87,3 +87,8 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 - `apply_hit_bits` / `apply_wound_bits` merge `_cus11e_codex()`, `_sw11e_codex()` and `_sm11e_codex()` implementations whose Godot signatures differ (Custodes melee wound bits also take strength / toughness, hit bits take `board`); the hook signature carries `[bits, attacker, target, is_melee, ledger]` only.
 - `allocated_damage` is `first`, but Godot applies Praesidium Shield (CustodesAbilities) and Refuse to Yield (SMAbilitiesB) one after the other (`_resolve_overwatch_assignment`, `_apply_saves_via_allocation_11e`): both can modify one attack.
 - `magna_pick_index` is `sum` (neutral 0); it returns a die index, so a registered implementation must return the index (the call sites read it only when a single-die re-roll source is active, and throw `UnportedRuleError` when none is registered).
+
+## From item 4.1 (AI command / scoring / reactive + driver, session AI4)
+Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/src/`.
+
+- **AI4-1** `_evaluate_mission_achievability` while-active branch (AIDecisionMaker.gd:23177) counts enemy units with `status >= 3` as "DESTROYED or later", but UnitStatus 3 is MOVED (GameState.gd:17) and destroyed units keep their last status: units that moved / shot count as kills, dead ones never do. Copied in `src/eval/missions.ts`.
