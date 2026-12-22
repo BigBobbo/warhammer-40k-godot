@@ -33,7 +33,9 @@
 //               new build, and the untouched page reloads itself into it.
 // Each time: the old w40k-<app>-<old> cache is deleted, another app's cache (seeded before) is kept, the
 // new w40k-<app>-<new> cache holds every file of the new SHELL; then offline, a reload opens the new
-// version from the cache (terrain: and its AR module loads from it too). No page errors.
+// version from the cache (terrain: and its AR module loads from it too; calc (S7d): the player's w40k_calc_*
+// localStorage and a photo in the w40k_calc_photos IndexedDB, seeded on the legacy release, are kept, and a list
+// shared to the app, /calc/?share_text=…, opens from the cache and is taken). No page errors.
 //
 // Output: one "ok"/"FAIL" line per check; exit 1 on any failure.
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -49,6 +51,70 @@ export const APPS = {
     ready: (page) => page.waitForFunction(() => window.__calc?.state, null, { timeout: 60000 }),
     shownVersion: (page) => page.evaluate(() => document.querySelector('#app-version-mini')?.textContent.trim().replace(/^v/, '') ?? null),
     banner: 'A new version of the app is ready.',
+    // (the moved-app test, design §7 S7d) before the takeover, on the legacy release: what the player has saved on this
+    // device. Every w40k_calc_* localStorage key (the app's own state, plus a probe value), and a photo in the
+    // w40k_calc_photos IndexedDB (photoview.mjs: database version 1, object store "photos", out-of-line keys).
+    seed: (page) => page.evaluate(async () => {
+      // the app's own saved state, as its persist() writes it (the legacy page saves it on a change, not on load):
+      // the two army lists on screen, the view, the phase
+      const st = window.__calc.state;
+      if (!localStorage.getItem('w40k_calc_v1')) {
+        localStorage.setItem('w40k_calc_v1', JSON.stringify({ view: st.view, texts: st.texts, side: st.side, phase: st.phase, setups: st.setups, attach: st.attach, charge: st.charge }));
+      }
+      localStorage.setItem('w40k_calc_upgrade_probe', 'kept across the upgrade');
+      await new Promise((res, rej) => {
+        const r = indexedDB.open('w40k_calc_photos', 1);
+        r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('photos')) r.result.createObjectStore('photos'); };
+        r.onerror = () => rej(r.error);
+        r.onsuccess = () => {
+          const t = r.result.transaction('photos', 'readwrite');
+          t.objectStore('photos').put({ probe: 'a photo kept across the upgrade' }, 'upgrade-probe');
+          t.oncomplete = () => { r.result.close(); res(); };
+          t.onerror = () => rej(t.error);
+        };
+      });
+      const keys = Object.keys(localStorage).filter(k => k.startsWith('w40k_calc_')).sort();
+      return { keys, texts: JSON.parse(localStorage.getItem('w40k_calc_v1')).texts };
+    }),
+    // offline, after the upgrade: the saved data is still there, and a list shared to the installed app
+    // (manifest share_target: /calc/?share_text=…) opens it from the cache and is taken by the page
+    offline: async (page, { base, seeded }) => {
+      const kept = await page.evaluate(async () => {
+        const keys = Object.keys(localStorage).filter(k => k.startsWith('w40k_calc_')).sort();
+        const photo = await new Promise((res) => {
+          const r = indexedDB.open('w40k_calc_photos', 1);
+          r.onerror = () => res(`open failed: ${r.error}`);
+          r.onsuccess = () => {
+            try {
+              const g = r.result.transaction('photos', 'readonly').objectStore('photos').get('upgrade-probe');
+              g.onsuccess = () => { r.result.close(); res(g.result?.probe ?? null); };
+              g.onerror = () => res(`get failed: ${g.error}`);
+            } catch (e) { res(`no photos store: ${e}`); }
+          };
+        });
+        let texts = null;
+        try { texts = JSON.parse(localStorage.getItem('w40k_calc_v1'))?.texts ?? null; } catch { /* checked below */ }
+        return { keys, probe: localStorage.getItem('w40k_calc_upgrade_probe'), photo, texts, onScreen: window.__calc.state.texts };
+      });
+      const lost = (seeded?.keys ?? []).filter(k => !kept.keys.includes(k));
+      const logs = [];
+      const onLog = (m) => logs.push(m.text());
+      page.on('console', onLog);
+      await page.goto(`${base}/calc/?share_text=${encodeURIComponent('upgrade share probe')}`);
+      await page.waitForFunction(() => window.__calc?.state, null, { timeout: 60000 });
+      const taken = await page.waitForFunction(() => location.search === '', null, { timeout: 15000 }).then(() => true, () => false);
+      const shared = await page.evaluate(() => ({ url: location.href, version: document.querySelector('#app-version-mini')?.textContent.trim() }));
+      page.off('console', onLog);
+      return [
+        { ok: lost.length === 0 && kept.probe === 'kept across the upgrade' && (seeded?.keys ?? []).includes('w40k_calc_v1'),
+          label: `the player's saved data is kept: every w40k_calc_* localStorage key (${(seeded?.keys ?? []).join(', ')})`, detail: JSON.stringify({ lost, keys: kept.keys, probe: kept.probe }) },
+        { ok: !!seeded?.texts?.A && JSON.stringify(kept.texts) === JSON.stringify(seeded.texts) && JSON.stringify(kept.onScreen) === JSON.stringify(seeded.texts),
+          label: 'the saved army lists (w40k_calc_v1) are the ones the new version opens', detail: JSON.stringify({ seeded: seeded?.texts && Object.keys(seeded.texts), kept: kept.texts && Object.keys(kept.texts) }) },
+        { ok: kept.photo === 'a photo kept across the upgrade', label: 'a photo in the w40k_calc_photos IndexedDB is kept', detail: String(kept.photo) },
+        { ok: taken && logs.some(l => l.includes('[calc] text shared to the app: 19 characters')),
+          label: 'a list shared to the app (/calc/?share_text=…) opens from the cache and is taken', detail: JSON.stringify({ taken, shared, logs: logs.filter(l => l.includes('shared')) }) },
+      ];
+    },
   },
   terrain: {
     ready: (page) => page.waitForFunction(() => window.__terrain?.S, null, { timeout: 60000 }),
@@ -303,6 +369,7 @@ async function runMovedUpgrade(app, cfg, args) {
       check(`${mode}: w40k-${app}-${oldV} holds every file of its SHELL (${oldShell.length})`, oldMissing.length === 0, `missing: ${oldMissing.join(' ')}`);
       // another app on this origin has an installed cache too: the upgrade must not touch it
       await page.evaluate((n) => caches.open(n).then(c => c.put(`/${n}-seed`, new Response('seed'))), otherCache);
+      const seeded = cfg.seed ? await cfg.seed(page) : null;
 
       // the build is deployed
       publish(over, next, app, newV, newV);
@@ -333,8 +400,8 @@ async function runMovedUpgrade(app, cfg, args) {
       await cfg.ready(page);
       check(`${mode}: offline, a reload opens ${newV} from the cache`, (await cfg.shownVersion(page)) === newV, String(await cfg.shownVersion(page)));
       if (cfg.offline) {
-        const r = await cfg.offline(page);
-        check(`${mode}: offline, ${r.label}`, r.ok, r.detail);
+        const rs = await cfg.offline(page, { base: server.base, seeded });
+        for (const r of [rs].flat()) check(`${mode}: offline, ${r.label}`, r.ok, r.detail);
       }
       await ctx.setOffline(false);
       await ctx.close();
