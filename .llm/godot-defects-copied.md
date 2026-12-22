@@ -228,3 +228,14 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
 - **C1-1** `AssaultShooting._sw11e_assault` (AssaultShooting.gd:54) consults only `SWArmyRules11e.ranged_attacks_have_assault`, while `EffectPrimitives.has_effect_advance_and_shoot` (:855-859) ORs OrkDetachments11e, SWArmyRules11e, SWAbilities11e and SMAbilitiesC. A unit whose [ASSAULT] comes from Wind Walker (SWAbilities11e) or For the Khan! / Spear of Chogoris (SMAbilitiesC) is not eligible for 10.05 Assault Shooting unless its weapons carry [ASSAULT]. Suspected defect, copied (session O's hook-site finding above, now resolved): the hook kind stays `any`; `src/rules/shootingtypes/assault.ts` `sw11eAssault` uses `CodexHooks.anyOf('ranged_attacks_have_assault', ['SWArmyRules11e'], …)`; OVERRIDES note in `scripts/gen-codex-hooks.ts`; test in `test/codex-framework.test.ts`.
 - **N17 (port-inventory §6) not fixed in Godot: it would invalidate every recording.** Normalising loadouts at load (running `RulesEngine._ensure_loadout_resolved` on every unit when the army is applied / a save is loaded) writes `_loadout_version` / `_loadout_checked` (and narrowed `ranged_loadout` / `melee_loadout`) into `units`, which `NetworkManager.compute_state_hash` covers. The recorded bundles carry no stamps at the initial state (cf_g01: 0/28 units) and gain them lazily (17/28 at snapshot 25, 26/28 final). Run 2026-12-22 in Godot 4.4.1 on cf_g01's `initial_snapshot`: the probe reproduces the recorded `initial_state_hash` 2827520552, and after normalising every unit the hash is 2461094287. So every recorded hash from the initial state on would change and the TS replayer would have to keep `src/replay/godot-ui-effects.ts` for the old bundles anyway. Left for the freeze (plan §10 decision 9: re-export every oracle from one clean Godot commit): fix Godot then, re-record, and delete `godot-ui-effects.ts`.
 
+## From item 3.8 (Space Wolves codex stratagems, session Y5b)
+
+- No Godot defect copied: SWCodex11e / SWCodexCombat / SWCodexMovement / SWCodexCommand
+  match the goldens (`test/sw11e-stratagem-goldens.test.ts`) and the recorded windows
+  of the replay-astartes bundles with no deviation kept on purpose.
+- TS-port note (not a Godot defect): `SWCodexMovement._mobile_helps` (FENRISIAN FEROCITY AI)
+  must read `TerrainManager.terrain_features` with their 13.06 fields; the mission-geometry
+  conversion (`missions/util.ts stateTerrainPieces`: id / class / polygon only) makes every
+  dense piece look non-solid, so the score was always 0. Fixed for SW (`terrainFeatures`,
+  as Movement / Charge read it). The same read is in `space_marines/codex-b-action.ts`
+  `mobileHelps` (UPSTOPPABLE ADVANCE AI): reported to its owner, not changed here.
