@@ -20,7 +20,10 @@
     "./rules-modifiers": "./src/rules/index-modifiers.ts",
     "./rules": "./src/rules/index.ts",
     "./weapons": "./src/weapons/index.ts",
-    "./missions": "./src/missions/index.ts"
+    "./missions": "./src/missions/index.ts",
+    "./stratagems": "./src/stratagems/index.ts",
+    "./abilities": "./src/abilities/index.ts",
+    "./engine/windows": "./src/engine/windows/index.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

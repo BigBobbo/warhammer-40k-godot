@@ -113,6 +113,9 @@ export function grenadeEligibleUnits(ctx: EngineContext, state: State, player: n
  * ("grenade" -> explosives), pay the 10e GRENADE entry's cp_cost, record the
  * use under the RESOLVED id (explosives), roll 6D6 (4+ = 1 MW), apply the
  * mortal wounds (2.4), mark has_shot.
+ * GODOT DEFECT (copied, #12): validated as EXPLOSIVES (and recorded under
+ * "explosives"), but paid with the retired 10e GRENADE entry's cp_cost and
+ * logged / tracked as "grenade" (same cost today).
  */
 export function executeGrenade(ctx: EngineContext, state: State, tx: Tx, player: number, grenadeUnitId: string, targetUnitId: string): Dict {
   const v = canUseStratagem(ctx, state, player, 'grenade', grenadeUnitId);

@@ -268,7 +268,7 @@ export function tankShockEligibleTargets(state: State, vehicleUnitId: string): D
  * ("tank_shock" -> crushing_impact), pay the 10e entry's cp_cost, record the
  * use under "tank_shock", log, then roll min(T, 6) D6 (5+ = 1 MW) and apply
  * the mortal wounds (2.4, through ctx.stratagemRules).
- * GODOT DEFECT (copied): validation is the 11e CRUSHING IMPACT but the use
+ * GODOT DEFECT (copied, #10): validation is the 11e CRUSHING IMPACT but the use
  * is recorded under the retired id "tank_shock" with the 10e cost, so the
  * 15.01 once-per-phase check never sees it (see .llm/godot-defects-copied.md).
  */

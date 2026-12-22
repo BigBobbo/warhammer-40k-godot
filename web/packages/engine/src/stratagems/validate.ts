@@ -283,6 +283,10 @@ export function canUseStratagem(ctx: EngineContext, state: State, player: number
     }
   }
 
+  // GODOT DEFECT (copied, .llm/godot-defects-copied.md #9): the INSANE BRAVERY
+  // exemptions below compare the literal 10e id "insane_bravery", but the id
+  // was already resolved to insane_bravery_11e, so at 11e INSANE BRAVERY can
+  // neither target nor be used by a battle-shocked unit.
   const handled = codexHandles(ctx, state, strat);
   const allowsShocked = handled && ctx.codex.any('allows_battle_shocked_target', e, strat, context);
   if (targetUnitId !== '' && stratagemId !== 'insane_bravery' && !allowsShocked) {

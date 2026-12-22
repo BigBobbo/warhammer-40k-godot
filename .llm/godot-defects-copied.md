@@ -13,3 +13,9 @@ Each entry is marked `GODOT DEFECT` in the TS source. Fix in both engines after 
 
 ## From the 11e attack goldens (session B)
 8. The 11e attack path never reads `effect_reroll_saves` or `effect_plus_damage`; the ranged path never reads `effect_crit_hit_on`.
+
+## From item 2.8 (stratagems / windows, session S)
+9. `StratagemManager.can_use_stratagem`: the INSANE BRAVERY battle-shock exemptions (target and P3-93 source unit) compare the literal 10e id `insane_bravery` after `_resolve_core_id` turned it into `insane_bravery_11e`, so at 11e INSANE BRAVERY cannot target (or be used by) a battle-shocked unit. Confirmed in Godot 4.4.1 at edition 11 (`can_use_stratagem(1, "insane_bravery", <battle-shocked unit>)` -> "Battle-shocked units cannot be targeted by Stratagems") (`validate.ts`).
+10. `execute_tank_shock`: validates `tank_shock` as the 11e CRUSHING IMPACT, but pays the retired 10e TANK SHOCK cost and records the use under `tank_shock`, so 15.01's once-per-phase check (keyed on `crushing_impact`) never sees it; `execute_grenade` was fixed for the same bug (records the resolved id) (`core/charge-fight.ts`). Traced in the code, not run.
+11. `_apply_stratagem_effects`: an 11e CRUSHING IMPACT whose T dice deal no mortal wounds (empty diffs) falls through to the 10e Bully Boyz sweep case `CRUSHING IMPACT` and rolls again (`resolve_krunchin_descent`). Routed to an unported continuation (2.4) in `apply.ts`; the defect must be kept when 2.4 lands. Traced, not run.
+12. `execute_grenade`: validated and recorded as EXPLOSIVES, but paid with the 10e GRENADE entry's `cp_cost` and logged / tracked (active effect, signal) as `grenade` (`core/shooting-command.ts`; same cost today). Traced, not run.
