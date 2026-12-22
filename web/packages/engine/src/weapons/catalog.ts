@@ -82,7 +82,64 @@ function averageOf(s: unknown): number {
   return Math.trunc(Math.ceil((parsed.min + parsed.max) / 2.0));
 }
 
+/**
+ * Perf (not in Godot): profileFromWeapon's answer per weapon dict, kept with the exact values the
+ * build read (every field, the structured abilities and the keywords as JSON), and reused only while
+ * they are all unchanged; each call still returns a fresh profile (abilities deep-copied, a fresh
+ * keywords array unless the weapon has its own, which the build returns as is). Not kept when the
+ * build appended to the weapon's own keywords (D-CAT-3): the next build reads them.
+ */
+interface ProfileMemo { sig: unknown[]; profile: WeaponProfile; ownKeywords: boolean }
+const PROFILE_MEMO = new WeakMap<object, ProfileMemo>();
+const PROFILE_FIELDS = ['name', 'type', 'range', 'attacks', 'ballistic_skill', 'weapon_skill', 'strength', 'ap', 'damage', 'special_rules'] as const;
+
+function profileSig(weapon: Dict): unknown[] {
+  const sig: unknown[] = [];
+  for (const f of PROFILE_FIELDS) sig.push(has(weapon, f) ? weapon[f] : undefined, has(weapon, f));
+  const ab = has(weapon, 'abilities') ? weapon.abilities : undefined;
+  sig.push(ab === undefined ? undefined : JSON.stringify(ab));
+  const kw = has(weapon, 'keywords') ? weapon.keywords : undefined;
+  sig.push(kw, kw === undefined ? undefined : JSON.stringify(kw));
+  return sig;
+}
+
+function sameSig(a: unknown[], b: unknown[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !(Number.isNaN(a[i]) && Number.isNaN(b[i]))) return false;
+  return true;
+}
+
+function copyAbilities(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(copyAbilities);
+  if (isDict(v)) {
+    const o: Dict = {};
+    for (const k of Object.keys(v)) o[k] = copyAbilities(v[k]);
+    return o;
+  }
+  return v;
+}
+
 function profileFromWeapon(weapon: Dict): WeaponProfile {
+  if (weapon === null || typeof weapon !== 'object') return profileFromWeaponUncached(weapon);
+  const sig = profileSig(weapon);
+  const hit = PROFILE_MEMO.get(weapon);
+  if (hit !== undefined && sameSig(hit.sig, sig)) {
+    const p = hit.profile;
+    return { ...p, keywords: hit.ownKeywords ? (weapon.keywords as unknown[]) : [...p.keywords], abilities: copyAbilities(p.abilities) as AbilityEntry[] };
+  }
+  const kwBefore = sig[sig.length - 1];
+  const profile = profileFromWeaponUncached(weapon);
+  const ownKeywords = has(weapon, 'keywords') && profile.keywords === weapon.keywords;
+  // The build appended to the weapon's own keywords: the next one reads them (no memo now).
+  if (ownKeywords && JSON.stringify(weapon.keywords) !== kwBefore) {
+    PROFILE_MEMO.delete(weapon);
+    return profile;
+  }
+  PROFILE_MEMO.set(weapon, { sig, profile: { ...profile, keywords: ownKeywords ? profile.keywords : [...profile.keywords], abilities: copyAbilities(profile.abilities) as AbilityEntry[] }, ownKeywords });
+  return profile;
+}
+
+function profileFromWeaponUncached(weapon: Dict): WeaponProfile {
   const weaponName = get<unknown>(weapon, 'name', '');
   const weaponRange = get<unknown>(weapon, 'range', '0');
   const rangeValue = weaponRange === 'Melee' ? 0 : intOr(weaponRange, 0);

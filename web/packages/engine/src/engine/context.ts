@@ -123,7 +123,29 @@ export interface EngineData extends EngineDataTables {
   readonly [table: string]: unknown;
 }
 
+/**
+ * A log line, or a thunk producing it (perf M5: deferred formatting). The
+ * text is the same either way; a thunk is formatted only when a logger keeps
+ * the line, so SILENT_LOGGER (the default) never builds it. Every line is still
+ * logged: only WHEN it is formatted changes. A thunk must read values that do
+ * not change before it runs (primitives, or objects formatted eagerly).
+ */
+export type LogMessage = string | (() => string);
+
+/** The text of a LogMessage. */
+export function logText(message: LogMessage): string {
+  return typeof message === 'function' ? message() : message;
+}
+
 export interface Logger {
+  debug(message: LogMessage, data?: unknown): void;
+  info(message: LogMessage, data?: unknown): void;
+  warn(message: LogMessage, data?: unknown): void;
+  error(message: LogMessage, data?: unknown): void;
+}
+
+/** What a logger implementation receives: always the formatted string (createContext wraps it with textLogger). */
+export interface TextLogger {
   debug(message: string, data?: unknown): void;
   info(message: string, data?: unknown): void;
   warn(message: string, data?: unknown): void;
@@ -132,6 +154,29 @@ export interface Logger {
 
 const noop = (): void => {};
 export const SILENT_LOGGER: Logger = Object.freeze({ debug: noop, info: noop, warn: noop, error: noop });
+
+const textLoggers = new WeakMap<object, Logger>();
+
+/**
+ * A Logger over an implementation that takes strings: thunks are formatted
+ * before the call, so the implementation sees exactly the text it saw before
+ * (createContext applies it to `parts.logger`). SILENT_LOGGER stays as is.
+ */
+export function textLogger(impl: TextLogger | Logger): Logger {
+  if (impl === SILENT_LOGGER) return SILENT_LOGGER;
+  const known = textLoggers.get(impl);
+  if (known !== undefined) return known;
+  const t = impl as TextLogger;
+  const out: Logger = {
+    debug: (m, d) => (d === undefined ? t.debug(logText(m)) : t.debug(logText(m), d)),
+    info: (m, d) => (d === undefined ? t.info(logText(m)) : t.info(logText(m), d)),
+    warn: (m, d) => (d === undefined ? t.warn(logText(m)) : t.warn(logText(m), d)),
+    error: (m, d) => (d === undefined ? t.error(logText(m)) : t.error(logText(m), d)),
+  };
+  textLoggers.set(impl, out);
+  textLoggers.set(out, out);
+  return out;
+}
 
 /**
  * A decision Godot takes inside an action without recording it (window
@@ -256,7 +301,7 @@ export function createContext(parts: ContextParts): EngineContext {
     settings: { ...DEFAULT_SETTINGS, ...(parts.settings ?? {}) },
     data: parts.data ?? {},
     seeds: parts.seeds ?? new SeedSource(),
-    logger: parts.logger ?? SILENT_LOGGER,
+    logger: parts.logger ? textLogger(parts.logger) : SILENT_LOGGER,
     decider: parts.decider ?? null,
     windowDecider: parts.windowDecider ?? null,
     stratagemRules: parts.stratagemRules ?? {},

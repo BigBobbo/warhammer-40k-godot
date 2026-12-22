@@ -117,6 +117,20 @@ export function modelsOverlapPx(m1: Dict, m2: Dict): boolean {
   return shapesOverlapPx(a.shape, a.pos, a.rot, b.shape, b.pos, b.rot);
 }
 
+/**
+ * A state model dict prepared once for repeated modelsOverlapPx tests (e.g. a
+ * path's samples against the same enemy models): preppedModelsOverlapPx(
+ * prepStateModelPx(a), prepStateModelPx(b)) === modelsOverlapPx(a, b).
+ */
+export function prepStateModelPx(m: Dict): PxModel {
+  return prepFromState(m);
+}
+
+/** modelsOverlapPx over two prepStateModelPx results. */
+export function preppedModelsOverlapPx(a: PxModel, b: PxModel): boolean {
+  return shapesOverlapPx(a.shape, a.pos, a.rot, b.shape, b.pos, b.rot);
+}
+
 /** prepModel(geomModel(m)) for a state model dict (position px), field for field. */
 function prepFromState(m: Dict): PxModel {
   const p = m.position;
