@@ -27,6 +27,8 @@ import { openSelectedToMoveWindows, unitMovement } from './moves.ts';
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
 const FLAG_ERE_WE_GO = 'ork11e_ere_we_go';
+/** advance_roll_bonus: each module's dice-log type at its Godot site (MovementPhase.gd:1503-1527). */
+const ADVANCE_BONUS_LABELS: { readonly [script: string]: string } = { CustodesDetachments: 'Auric Eagle', SWDetachments11e: 'Encircling Jaws', OrkAbilities11e: 'Fuel-mixa Grot' };
 
 const hasKw = (u: Dict, k: string): boolean => keywordsOf(u).some((x) => String(x).toUpperCase() === k.toUpperCase());
 
@@ -188,11 +190,16 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
     dice("'ERE WE GO", advanceRoll, ewg);
     advanceRoll += ewg;
   }
-  // advance_roll_bonus: Auric Eagle (CustodesDetachments), Encircling Jaws (SWDetachments11e), Fuel-mixa Grot (OrkAbilities11e) — one hook.
+  // advance_roll_bonus: Auric Eagle (CustodesDetachments), Encircling Jaws (SWDetachments11e), Fuel-mixa Grot
+  // (OrkAbilities11e) — one hook name, but Godot calls each module at its own site with its own dice-log
+  // type and phase line (MovementPhase.gd:1503-1527), in that (HOOK_SPECS impls) order.
   if (isRoll) {
-    const ab = gdInt(m.ctx.codex.sum('advance_roll_bonus', henv, unit));
-    if (ab !== 0) {
-      dice('advance_roll_bonus', advanceRoll, ab);
+    for (const r of m.ctx.codex.results('advance_roll_bonus', henv, unit)) {
+      const ab = gdInt(r.value);
+      if (ab === 0) continue;
+      const label = ADVANCE_BONUS_LABELS[r.source.split('.')[0]] ?? r.source;
+      logPhase(m, `${label}: ${unitId} advance roll ${advanceRoll} ${ab >= 0 ? '+' : ''}${ab} = ${advanceRoll + ab}`);
+      dice(label, advanceRoll, ab);
       advanceRoll += ab;
     }
     const fv = (m.ctx.codex.first('fervour_bonus', henv, unitId) ?? { bonus: 0 }) as Dict;

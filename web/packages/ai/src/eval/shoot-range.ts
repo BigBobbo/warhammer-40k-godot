@@ -153,6 +153,7 @@ export function getUnitHalfRangeData(_c: AiContext, unit: Dict): HalfRangeData {
 /** _find_best_half_range_position (:13765) */
 export function findBestHalfRangePosition(c: AiContext, centroid: V, enemies: Dict, halfRangeData: HalfRangeData,
   snapshot: Dict = {}, _shooterUnit: Dict = {}): V | null {
+  void snapshot; void _shooterUnit; // Godot parameters the body never reads
   if (!halfRangeData.has_bonus) return null;
   let bestTarget: V | null = null;
   let bestScore = 0.0;
