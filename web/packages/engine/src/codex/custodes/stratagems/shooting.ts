@@ -4,7 +4,7 @@
 // (:421-591).
 
 import type { Change } from '../../../core/diff.ts';
-import { inPlaceDiffs } from '../../common.ts';
+import { inPlaceDiffs, inPlaceDiffsOn } from '../../common.ts';
 import type { CodexStratagemGroup, CodexValidation } from '../../dispatcher.ts';
 import type { HookEnv } from '../../hooks.ts';
 import { canUseStratagem } from '../../../stratagems/validate.ts';
@@ -535,27 +535,43 @@ export function grantsRangedAssault(u: Dict): boolean {
 /** VIGIL UNENDING / IN AURAMITE CLAD waiting for this attacker end (diffs of Godot's in-place writes). */
 export function onUnitHasAttacked(env: HookEnv, attackerId: string): Change[] {
   if (attackerId === '') return [];
+  // Perf: only a unit holding one of the two markers can be written (copy + diff only those; none: nothing to do).
+  const touch = markerHolders(env.state);
+  if (touch.size === 0) return [];
+  return inPlaceDiffsOn(env.state, touch, (work) => onUnitHasAttackedInPlace(env, attackerId, work));
+}
+
+/** onUnitHasAttacked's in-place body (on a working copy of the units). */
+export function onUnitHasAttackedInPlace(env: HookEnv, attackerId: string, work: Dict): void {
   const attackers = attachedGroupIds(env.state, attackerId);
-  return inPlaceDiffs(env.state, (work) => {
-    const all = units(work);
-    for (const uid of Object.keys(all)) {
-      const flags = dictOr(dictOr(all[uid]).flags);
-      for (const fname of [FLAG_VIGIL, FLAG_AURAMITE]) {
-        const m = flags[fname];
-        if (!isDict(m)) continue;
-        let hit = false;
-        for (const a of arrOr(m.attackers)) if (attackers.includes(gstr(a))) hit = true;
-        if (!hit) continue;
-        if (fname === FLAG_VIGIL) {
-          endVigil(work, uid);
-          log(env, `VIGIL UNENDING on ${uid} ended — ${attackerId} has attacked`);
-        } else {
-          delete flags[FLAG_AURAMITE];
-          log(env, `IN AURAMITE CLAD on ${uid} ended — ${attackerId} has attacked`);
-        }
+  const all = units(work);
+  for (const uid of Object.keys(all)) {
+    const flags = dictOr(dictOr(all[uid]).flags);
+    for (const fname of [FLAG_VIGIL, FLAG_AURAMITE]) {
+      const m = flags[fname];
+      if (!isDict(m)) continue;
+      let hit = false;
+      for (const a of arrOr(m.attackers)) if (attackers.includes(gstr(a))) hit = true;
+      if (!hit) continue;
+      if (fname === FLAG_VIGIL) {
+        endVigil(work, uid);
+        log(env, `VIGIL UNENDING on ${uid} ended — ${attackerId} has attacked`);
+      } else {
+        delete flags[FLAG_AURAMITE];
+        log(env, `IN AURAMITE CLAD on ${uid} ended — ${attackerId} has attacked`);
       }
     }
-  });
+  }
+}
+
+export function markerHolders(state: Dict): Set<string> {
+  const out = new Set<string>();
+  const all = units(state);
+  for (const uid of Object.keys(all)) {
+    const flags = dictOr(dictOr(all[uid]).flags);
+    if (Object.hasOwn(flags, FLAG_VIGIL) || Object.hasOwn(flags, FLAG_AURAMITE)) out.add(uid);
+  }
+  return out;
 }
 
 export const custodesCodexShooting: CodexStratagemGroup = {

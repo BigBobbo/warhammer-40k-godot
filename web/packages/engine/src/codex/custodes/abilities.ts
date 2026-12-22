@@ -537,6 +537,36 @@ export const isSupremeCommander = (u: Dict): boolean => has(u, 'supreme_commande
 const PHASE_SCOPED = [F_MOMENT_SHACKLE, F_DETECTED, F_MUST_INGRESS];
 const END_OF_TURN = [F_NO_CHARGE, F_DROPSHIP];
 
+/**
+ * The units onPhaseTransitionInPlace can write (a superset; perf: the hook's
+ * copy + diff is limited to them, common.inPlaceDiffsOn): every unit with a
+ * Custodes ability flag (cus11e_*: the expiries, Infernus Firebombs, the
+ * fight-eligible stamp) and, for each Sweeping Advance holder, its group head
+ * (the stamp's target) and attached group. Exactness: custodes-transition-touchable.test.ts.
+ */
+export function transitionTouchable(state: Dict): Set<string> {
+  const out = new Set<string>();
+  const all = units(state);
+  for (const uid of Object.keys(all)) {
+    const u = dictOr(all[uid]);
+    const flags = u.flags;
+    if (isDict(flags)) {
+      for (const k of Object.keys(flags)) {
+        if (k.startsWith('cus11e')) {
+          out.add(uid);
+          break;
+        }
+      }
+    }
+    if (has(u, 'sweeping_advance')) {
+      out.add(uid);
+      out.add(headId(state, uid));
+      for (const gid of attachedGroupIds(state, uid)) out.add(gid);
+    }
+  }
+  return out;
+}
+
 /** In place on `work` (state with a private copy of units): flag expiry + Sweeping Advance eligibility at Fight entry. */
 export function onPhaseTransitionInPlace(env: HookEnv | null, work: Dict, oldPhase: number, newPhase: number): void {
   const all = units(work);
