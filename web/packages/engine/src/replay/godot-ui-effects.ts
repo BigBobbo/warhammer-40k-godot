@@ -18,7 +18,7 @@
 
 import type { LoadoutContext } from '../data/loadout/index.ts';
 import { nodeEngineData } from './node-data.ts';
-import { stampTokenLoadouts } from './token-stamping.ts';
+import { stampShootingPanel, stampTokenLoadouts } from './token-stamping.ts';
 import type { State } from '../core/registry.ts';
 
 /** The loadout resolver over src/data/generated (Node only): ctx.data.loadout of nodeEngineData(). */
@@ -33,4 +33,9 @@ export function nodeLoadoutContext(): LoadoutContext {
  */
 export function applyTokenLoadoutStamping(state: State, ctx: LoadoutContext = nodeLoadoutContext()): string[] {
   return stampTokenLoadouts(state, ctx);
+}
+
+/** The Select-Shooter list refresh over the Node loadout tables (stampShootingPanel, browser-safe in token-stamping.ts). */
+export function applyShootingPanelStamping(state: State): string[] {
+  return stampShootingPanel(state, nodeLoadoutContext());
 }

@@ -1,0 +1,142 @@
+// The Shooting phase handler (checklist 2.13): ShootingPhase.gd as a
+// PhaseHandler wrapped with the stratagem-window framework, plus Godot's
+// execute_action override (ShootingPhase.gd:280): after the action's changes
+// are applied, the kill scan runs on them (and on the window diffs the event
+// flush appended), then the event windows it raised open.
+
+import type { Change } from '../../core/diff.ts';
+import type { Action, EngineContext, PhaseHandler, ProcessResult, State } from '../../core/registry.ts';
+import type { Tx } from '../../core/tx.ts';
+import { Phase } from '../../state/schema.ts';
+import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows } from '../../engine/windows/index.ts';
+import { baseValidate } from '../base.ts';
+import { SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor } from './phase.ts';
+import { availableActions as queryAvailableActions } from './queries.ts';
+type Dict = { [key: string]: any };
+
+export { ShootingPhase, shootingFor, SHOOTING_ACTIONS, SAVE_LOCKED_ACTIONS, SHOOTING_WINDOW_SPEC, createResult, applySetDiffsToBoard } from './phase.ts';
+export { secondaryMissions, SECONDARY_MISSIONS, ownTerritoryRect, shootingStratagemRules, loadoutOf } from './ports.ts';
+export type { SecondaryMissionManagerPort } from './ports.ts';
+export * as interactive from './interactive.ts';
+export * as actions11e from './actions-11e.ts';
+export * as firingDeck from './firing-deck.ts';
+export * as shootingQueries from './queries.ts';
+export { availableActions, phaseShootingSummary, currentShootingState, hasUnitActedThisPhase, validateLoadedState } from './queries.ts';
+
+/** ShootingPhase.gd's own process_action / enter / exit, inside the window framework. */
+const core: PhaseHandler = {
+  phase: Phase.SHOOTING,
+  actionTypes: new Set(SHOOTING_ACTIONS),
+  enter(ctx, state, tx) {
+    shootingFor(ctx, state, tx).enter();
+  },
+  exit(ctx, state, tx) {
+    shootingFor(ctx, state, tx).exit();
+  },
+  validate(ctx, state, action) {
+    return baseValidate(action) ?? shootingFor(ctx, state, null).validate(action);
+  },
+  process(ctx, state, action, tx) {
+    const sp = shootingFor(ctx, state, tx);
+    const r = sp.process(action);
+    sp.flush();
+    return r;
+  },
+  shouldComplete(ctx, state) {
+    return shootingFor(ctx, state, null).shouldComplete();
+  },
+};
+
+const windowed = withStratagemWindows(core, SHOOTING_WINDOW_SPEC);
+
+/** The result changes of the action being dispatched (BasePhase applied them), for the kill scan. */
+const resultChanges = new WeakMap<Tx, Change[]>();
+
+/** BasePhase.execute_action's process / apply part (withStratagemWindows) + ShootingPhase._process_window_action. */
+function executeAction(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult {
+  const type = String(action.type ?? '');
+  const isWindowAction = WINDOW_ACTION_TYPES.includes(type);
+  const sp0 = shootingFor(ctx, state, tx);
+  const shotBefore = isWindowAction ? sp0.L.units_that_shot.length : 0;
+  const mark = tx.batches.length;
+  const result = windowed.process(ctx, state, action, tx);
+  if (!result.success) return result;
+  // The result's changes as BasePhase applied them (the wrapper applies them itself and hands the pipeline []).
+  const scan: Change[] = [];
+  for (let i = mark; i < tx.batches.length; i++) if (tx.batches[i].source === 'result') scan.push(...tx.batches[i].changes);
+  scan.push(...((result.window_sync_diffs ?? []) as Change[]));
+  if (isWindowAction && Number(state.meta?.phase) === Phase.SHOOTING) {
+    // ShootingPhase._process_window_action (ShootingPhase.gd:5483): a window answer can complete a held atomic SHOOT.
+    const sp = shootingFor(ctx, state, tx);
+    const post: ProcessResult = { success: true, changes: [] };
+    sp.ork11eQueuePostShot(type, shotBefore, post);
+    const after = sp.ork11eRunPostShotWindows(post);
+    const extra = (after.changes ?? []) as Change[];
+    if (extra.length > 0) {
+      tx.apply('result', extra);
+      scan.push(...extra);
+    }
+    sp.flush();
+  }
+  resultChanges.set(tx, scan);
+  return result;
+}
+
+/**
+ * ShootingPhase.execute_action (ShootingPhase.gd:280), after super.execute_action
+ * returned (action_taken and the completion check have run): the kill scan on
+ * the result's changes, then the event windows it raised.
+ */
+function afterAction(ctx: EngineContext, state: State, _action: Action, tx: Tx): void {
+  const scan = resultChanges.get(tx) ?? [];
+  resultChanges.delete(tx);
+  killScanAndFlush(ctx, state, scan, tx);
+}
+
+/**
+ * PhaseHandler.afterRecordedAction (replay only): a segment entered at a
+ * recorded Shooting action's hash point runs that action's kill scan
+ * (ShootingPhase.execute_action, after action_taken) over its recorded changes.
+ */
+function afterRecordedAction(ctx: EngineContext, state: State, step: { action: Action; changes: readonly Change[] }, tx: Tx): void {
+  killScanAndFlush(ctx, state, step.changes, tx);
+}
+
+function killScanAndFlush(ctx: EngineContext, state: State, scan: readonly unknown[], tx: Tx): void {
+  const sp = shootingFor(ctx, state, tx);
+  sp.checkKillDiffs(scan);
+  // Units destroyed / battle-shocked by Deadly Demise or emergency disembarks open their windows too.
+  // (The action may have completed the phase: Godot's old instance then flushes into a dead phase; the engine skips it.)
+  if (Number(state.meta?.phase) === Phase.SHOOTING) {
+    windowEventsFlush(windowCtx(ctx, state, tx, SHOOTING_WINDOW_SPEC), { success: true, changes: [] });
+    sp.flush();
+  }
+}
+
+/**
+ * PhaseHandler.unrecordedCompletion (replay only): the phase-completing action
+ * Godot could not record: the AI's END_SHOOTING, unless the last recorded action
+ * completed the phase itself (_should_complete_phase, read from has_shot flags).
+ */
+function shootingUnrecordedCompletion(ctx: EngineContext, state: State, _step: { phase: number; changes: readonly Change[] }): Action | null {
+  // Every unit that can shoot has shot / been skipped: the last action completed the phase itself (no END_SHOOTING).
+  if (shootingFor(ctx, state, null).shouldCompleteFromFlags()) return null;
+  return { type: 'END_SHOOTING', player: Number(state.meta?.active_player) };
+}
+
+/**
+ * ShootingPhase.get_available_actions on the registered handler: the AI driver
+ * (packages/ai driver/available.ts) duck-types `availableActions(ctx, state)`.
+ */
+export function shootingAvailableActions(ctx: EngineContext, state: State): Dict[] {
+  return queryAvailableActions(shootingFor(ctx, state, null));
+}
+
+export const shootingPhase: PhaseHandler & { availableActions: typeof shootingAvailableActions } = {
+  ...windowed,
+  availableActions: shootingAvailableActions,
+  process: executeAction,
+  afterAction,
+  afterRecordedAction,
+  unrecordedCompletion: shootingUnrecordedCompletion,
+};
