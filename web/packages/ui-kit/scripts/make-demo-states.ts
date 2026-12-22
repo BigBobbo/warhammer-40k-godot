@@ -2,14 +2,59 @@
 // typecheck never needs it): the cf_g01 scenarios of test/scenarios.ts
 // (engine states at recorded hash points + their game log), for the Vite demo
 // and the e2e screenshots. `npm run demo:states -w @w40k/ui-kit`.
+// Then the codex prompt scenarios of test/codex-scenarios.ts (g28, Space Wolves vs
+// Adeptus Custodes; `game: 'g28'`) and Sweeping Advance (g68) for scripts/e2e-codex.ts, and the Space Marines ones of
+// test/codex-astartes-scenarios.ts (g25 + the sm11e_m4c_formations save) for scripts/e2e-astartes.ts.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { scenarios } from '../test/scenarios.ts';
+import { codexScenarios, phaseEndScenario, sweepingAdvanceScenario } from '../test/codex-scenarios.ts';
+import { recordedPoints } from '../test/fixture.ts';
+import { G28, recordedStates } from '../test/codex-scenarios.ts';
+import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
+import { engineContextFor } from '@w40k/engine/replay';
+import { pendingRequests } from '../src/prompt.ts';
 
 const dir = fileURLToPath(new URL('../demo/public/', import.meta.url));
 mkdirSync(dir, { recursive: true });
 const { scenarios: list } = scenarios();
-const out = list.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log }));
+const out = [
+  ...list.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log })),
+  // Burden of Trust guards (missions.ts GuardDialog): the first recorded cf_g01 state whose first prompt it is.
+  ((): { id: string; title: string; step: number; viewer: number; selectedUnitId: null; state: unknown; log: unknown[] } => {
+    const { source, points } = recordedPoints();
+    const ctx = engineContextFor(source);
+    const p = points.find((x) => pendingRequests(ctx, x.state)[0]?.dialog === 'GuardDialog');
+    if (p === undefined) throw new Error('cf_g01: no recorded state with the Burden of Trust guard prompt first');
+    return { id: 'guards', title: 'Command — Burden of Trust guards', step: p.step, viewer: Number(p.state.meta.active_player), selectedUnitId: null, state: p.state, log: p.log };
+  })(),
+  // The recording's final state (meta.game_ended): the game-over dialog (game-over.ts, e2e-panels).
+  ((): { id: string; title: string; step: number; viewer: number; selectedUnitId: null; state: unknown; log: unknown[] } => {
+    const { points } = recordedPoints();
+    const last = points[points.length - 1];
+    return { id: 'game_over', title: 'Game over — cf_g01 final state', step: last.step, viewer: 1, selectedUnitId: null, state: last.state, log: [] };
+  })(),
+  // Mathhammer (mathhammer.ts): g28's recorded state before the first SHOOT — attacker selected, its target in `target`.
+  ((): Record<string, unknown> => {
+    const { source, states } = recordedStates(G28);
+    const i = source.steps.findIndex((s) => s.kind === 'action' && s.action?.type === 'SHOOT' && Array.isArray((s.action as unknown as { payload?: { assignments?: unknown } }).payload?.assignments));
+    const a = source.steps[i].action as unknown as { actor_unit_id: string; player: number; payload: { assignments: Array<{ target_unit_id: string }> } };
+    return { id: 'mathhammer', title: 'Mathhammer — g28 first shot', step: i - 1, viewer: a.player, selectedUnitId: a.actor_unit_id, target: a.payload.assignments[0].target_unit_id, state: states[i - 1], log: [], game: 'g28' };
+  })(),
+  ...codexScenarios().scenarios.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g28' })),
+  // Space Marines (Z5): g25 windows and the sm11e_m4c_formations save, for scripts/e2e-astartes.ts.
+  ...astartesScenarios().scenarios.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: s.id === 'sm_formations' ? 'sm11e_m4c_formations' : 'g25' })),
+  // The Custodes phase_end window (g68): END_SHOOTING held for a human seat on SUPERHUMAN FOCUS.
+  ((): Record<string, unknown> => {
+    const s = phaseEndScenario().scenario;
+    return { id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g68' };
+  })(),
+  // Sweeping Advance (Custodes vs Orks, R1's g68): the engine's FIGHT state at the offer point.
+  ((): Record<string, unknown> => {
+    const s = sweepingAdvanceScenario().scenario;
+    return { id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g68' };
+  })(),
+];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));
 process.stdout.write(`wrote ${out.length} scenarios to ${dir}states.json\n`);

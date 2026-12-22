@@ -15,17 +15,22 @@
 // Answers are engine actions handed to UiEvents.onAction.
 
 import type { Action, EngineContext } from '@w40k/engine/core';
+import { cloneValue, dispatch } from '@w40k/engine/core';
 import { base } from '@w40k/engine/engine/windows';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
-import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
+import { beaconRequest, cardActionRequest, missionRequests } from './missions.ts';
+import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
-import { attackAssignmentRequest, consolidateRequest, pileInRequest, weaponOrderRequest } from './forms.ts';
+import { shootingRequestFromResult, shootingRequests } from './shooting.ts';
+import { codexRequestFromResult, codexRequests } from './codex/index.ts';
+import { attackAssignmentRequest, consolidateRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
 import type { DiceBlockView } from './log.ts';
 import { phaseActions } from './phase-bar.ts';
+import { codexOfferOptions, codexPhaseRequests } from './codex/index.ts';
 import { ActionList, actionButton, esc, isDict, mountPanel, unitLabel } from './model.ts';
 import type { Dict, Panel, State, UiEvents, UiModel } from './model.ts';
 
@@ -54,17 +59,50 @@ export interface DecisionRequest {
   options: PromptOption[];
   decline?: PromptOption;
   dice?: DiceBlockView[];
+  /** Always show each option's group as its row label (a row per unit whose buttons share a label: CounterOffensiveDialog). */
+  grouped?: boolean;
   /** multi: pick between min and max of `options`; submit(ids) builds the answer. */
-  pick?: { min: number; max: number; submit(ids: readonly string[]): Action; /** the engine accepts this combination (e.g. a shared transport capacity) */ valid?(ids: readonly string[]): boolean };
+  pick?: {
+    min: number;
+    max: number;
+    submit(ids: readonly string[]): Action;
+    /** the engine accepts this combination (e.g. a shared transport capacity) */ valid?(ids: readonly string[]): boolean;
+    /** ids ticked when the prompt opens (Godot's current picks: Condemn, relic markers) */ selected?: readonly string[];
+    /** the confirm button's text (default "Confirm (min–max)") */ submitLabel?: string;
+    /** null, or the message shown instead of sending (Godot's status label; default: the min–max count) */ problem?(ids: readonly string[]): string | null;
+  };
   /** assign: rows each given one of `targets`; submit(map row -> target) builds the answer. */
-  assign?: { rows: Array<{ id: string; label: string }>; targets: Array<{ id: string; label: string }>; /** one action, or the sequence Godot sends (ASSIGN_ATTACKS per weapon, then CONFIRM) */ submit(map: { [row: string]: string }): Action | Action[] };
+  assign?: {
+    rows: Array<{ id: string; label: string }>;
+    targets: Array<{ id: string; label: string }>;
+    /** one action, or the sequence Godot sends (ASSIGN_ATTACKS per weapon, then CONFIRM) */ submit(map: { [row: string]: string }): Action | Action[];
+    /** per-row targets (default: `targets` for every row) */ rowTargets?: { [row: string]: Array<{ id: string; label: string }> };
+    /** the target each row starts on (Godot's pre-filled pickers) */ selected?: { [row: string]: string };
+    /** null, or the message shown instead of sending (Godot's status label) */ problem?(map: { [row: string]: string }): string | null;
+    submitLabel?: string;
+  };
 }
 
 type AvailableFn = (ctx: EngineContext, state: State) => Dict[];
 
 const titleCase = (s: string): string => s.toLowerCase().replace(/_/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
+/** StratagemDialog cost label (StratagemDialog.gd:549-557): KA'TAH for a ka'tah card, FREE for a rule choice, the ability's cost_text, else N CP. */
+export function offerCostText(offer: Dict): string {
+  if (String(offer.kind ?? '') === 'katah') return "KA'TAH";
+  if (offer.is_ability === true) return String(offer.cost_text ?? 'Ability');
+  if (offer.rule === true) return 'FREE';
+  return `${Number(offer.cp_cost ?? 1)} CP`;
+}
+
+
 // ── sources ──────────────────────────────────────────────────────────────
+
+/** StratagemDialog.variant_display_label (StratagemDialog.gd:114): a variant label without a leading "+1CP:" cost prefix. */
+export function variantDisplayLabel(label: string): string {
+  const out = label.replace(/^\s*\+\s*\d+\s*CP\s*:\s*/, '').trim();
+  return out !== '' ? out : label;
+}
 
 /** The open stratagem / event window as a StratagemDialog request (BasePhase._window_pending). */
 export function windowRequest(state: State): DecisionRequest | null {
@@ -76,22 +114,47 @@ export function windowRequest(state: State): DecisionRequest | null {
   for (const offer of (pend.offers ?? []) as Dict[]) {
     const sid = String(offer.stratagem_id ?? '');
     const name = String(offer.name ?? sid);
-    const cp = Number(offer.cp_cost ?? 0);
-    const group = `${name} · ${cp} CP`;
+    const group = `${name} · ${offerCostText(offer)}`;
     const all = ((offer.targets ?? []) as Dict[]).map((t) => String(t.unit_id ?? ''));
     for (const t of (offer.targets ?? []) as Dict[]) {
       const uid = String(t.unit_id ?? '');
       const variants = (t.variants ?? []) as Dict[];
-      const mk = (variant: string, label: string): PromptOption => ({
-        id: `${sid}|${uid}|${variant}`,
-        label,
-        detail: String(offer.effect_text ?? ''),
-        group,
-        highlight: uid ? [uid] : all,
-        action: { type: 'USE_WINDOW_STRATAGEM', player, window_id: windowId, stratagem_id: sid, target_unit_id: uid, ...(variant ? { context: { variant_id: variant } } : {}) },
-      });
-      if (variants.length > 0) for (const v of variants) options.push(mk(String(v.id ?? ''), String(v.label ?? v.id ?? '')));
-      else options.push(mk('', String(t.label ?? (uid ? unitLabel(state, uid) : name))));
+      // mk(…, sec): a secondary choice (Main._on_window_stratagem_selected, Main.gd:16420-16446) goes in
+      // context.secondary_id; the codex prompt files (./codex/) expand their cards' secondary picks.
+      const mk = (variant: string, label: string, sec?: Dict): PromptOption => {
+        const context: Dict = {};
+        if (variant) context.variant_id = variant;
+        if (sec !== undefined) context.secondary_id = String(sec.id ?? '');
+        const secUid = sec !== undefined && state.units?.[String(sec.id ?? '')] !== undefined ? [String(sec.id)] : [];
+        return {
+          id: `${sid}|${uid}|${variant}${sec !== undefined ? `|${String(sec.id ?? '')}` : ''}`,
+          label,
+          detail: sec !== undefined && t.secondary?.prompt ? String(t.secondary.prompt) : String(offer.effect_text ?? ''),
+          group,
+          highlight: [...(uid ? [uid] : all), ...secUid],
+          action: { type: 'USE_WINDOW_STRATAGEM', player, window_id: windowId, stratagem_id: sid, target_unit_id: uid, ...(Object.keys(context).length > 0 ? { context } : {}) },
+        };
+      };
+      const base = String(t.label ?? (uid ? unitLabel(state, uid) : name));
+      const codex = codexOfferOptions({ state, player, windowId, offer, target: t, group, base, make: mk });
+      if (codex !== null) options.push(...codex);
+      else {
+        // StratagemDialog.gd:601-640: a plain use unless the target requires a variant; beside a paid
+        // upgrade both buttons name their cost; variant labels as Godot words them.
+        const variantOnly = t.require_variant === true && variants.length > 0;
+        const hasUpgrade = !variantOnly && variants.length > 0;
+        const isKatah = String(offer.kind ?? '') === 'katah';
+        const free = offer.rule === true || offer.is_ability === true;
+        if (!variantOnly) options.push(mk('', hasUpgrade ? `${base} (${Number(offer.cp_cost ?? 1)} CP)` : base));
+        for (const v of variants) {
+          const vid = String(v.id ?? '');
+          if (vid === '') continue;
+          const cost = Number(v.cp_cost ?? offer.cp_cost ?? 1);
+          const text = variantDisplayLabel(String(v.label ?? vid));
+          const label = isKatah ? text : hasUpgrade ? (uid ? `Upgrade on ${base} (${cost} CP): ${text}` : `Upgrade (${cost} CP): ${text}`) : free ? text : `${text} (${cost} CP)`;
+          options.push(mk(vid, label));
+        }
+      }
     }
   }
   const spec = dialogById('StratagemDialog')!;
@@ -109,7 +172,10 @@ export function windowRequest(state: State): DecisionRequest | null {
 
 /** Group the phase handler's offers by the dialog their action types belong to (confirm / board-less UI dialogs excluded). */
 export function phaseRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
-  const offers = phaseActions(ctx, state, available);
+  const all = phaseActions(ctx, state, available);
+  // Codex-only phase actions (Combat Doctrines, Howling Onslaught, unit splits, …): the per-faction prompt files (./codex/).
+  const codex = codexPhaseRequests(ctx, state, all);
+  const offers = all.filter((a) => !codex.consumed.has(String(a.type ?? '')));
   const byDialog = new Map<string, { spec: DialogSpec; use: Dict[]; decline: Dict[] }>();
   const hasBattleShock = offers.some((a) => a.type === 'BATTLE_SHOCK_TEST');
   for (const a of offers) {
@@ -121,7 +187,7 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     (spec.decline.includes(t) ? g.decline : g.use).push(a);
     byDialog.set(spec.id, g);
   }
-  const out: DecisionRequest[] = [];
+  const out: DecisionRequest[] = [...codex.requests];
   // FightPhase offers the attack assignment as a template (ASSIGN_ATTACKS_UI {unit_id}): the
   // AttackAssignmentDialog's rows x targets, with CANCEL_FIGHTER_SELECTION as its way back.
   const ui = offers.find((a) => a.type === 'ASSIGN_ATTACKS_UI');
@@ -130,13 +196,43 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     const cancel = offers.find((a) => a.type === 'CANCEL_FIGHTER_SELECTION');
     if (r !== null) out.push(cancel ? { ...r, decline: { id: 'cancel', label: 'Choose another unit', tone: 'decline', action: { ...cancel, player: r.player } as Action } } : r);
   }
-  for (const { spec, use, decline } of byDialog.values()) {
+  for (const { spec, use, decline: declined } of byDialog.values()) {
+    let decline = declined;
+    // Only declines offered (e.g. ShootingPhase's SKIP_UNIT, shared with the fight dialog's table row): no decision to make.
+    if (use.length === 0) continue;
     const player = Number(use[0]?.player ?? decline[0]?.player ?? state.meta?.active_player ?? 0);
     let uses: Dict[] = use;
     // Godot's AI completes this template with a unit (AIDecisionMaker._decide_heroic_intervention):
     // the prompt offers each eligible unit (StratagemManager.get_heroic_intervention_eligible_units).
+    // TankShockDialog (ChargeController.gd:5075-5133): the engine offers the template without a target;
+    // the dialog picks the enemy unit — one option per enemy unit the phase's validate accepts.
+    if (spec.id === 'TankShockDialog') {
+      uses = use.flatMap((a) => {
+        if (String(((a.payload ?? {}) as Dict).target_unit_id ?? '') !== '') return [a];
+        const actor = String(a.actor_unit_id ?? '');
+        const owner = Number(state.units?.[actor]?.owner ?? a.player ?? 0);
+        return Object.keys(state.units ?? {})
+          .filter((uid) => Number(state.units[uid]?.owner) !== owner)
+          .map((uid) => ({ ...a, player: owner, payload: { ...((a.payload ?? {}) as Dict), target_unit_id: uid }, description: `Crushing Impact on ${unitLabel(state, uid)}` }))
+          .filter((x) => engineAccepts(ctx, state, x as unknown as Action));
+      });
+      decline = decline.map((d) => ({ ...d, player: Number(state.units?.[String(d.actor_unit_id ?? '')]?.owner ?? d.player ?? 0) }));
+    }
     if (spec.id === 'HeroicInterventionDialog') {
       uses = use.flatMap((a) => (String(a.unit_id ?? '') !== '' ? [a] : heroicInterventionEligibleUnits11e(ctx, state, Number(a.player)).map((e) => ({ ...a, unit_id: String(e.unit_id ?? e.id ?? ''), description: `Counter-charge with ${String(e.unit_name ?? e.name ?? unitLabel(state, String(e.unit_id ?? e.id ?? '')))}` }))));
+      const hi = heroicInterventionRequest(ctx, state, player, uses, decline[0]);
+      if (hi !== null) {
+        out.push(hi);
+        continue;
+      }
+    }
+    if (spec.id === 'CounterOffensiveDialog') {
+      const units = uses.map((a) => ({ unit_id: String(a.unit_id ?? ''), unit_name: String(a.description ?? '').replace(/^.*?:\s*/, '') }));
+      const co = counterOffensiveRequest(state, player, units, decline[0] === undefined ? undefined : ({ ...decline[0], player } as unknown as Action), ctx);
+      if (co !== null) {
+        out.push(co);
+        continue;
+      }
     }
     // Pile-in / consolidate: each offered unit as a board move (forms.ts; consolidation mode / objectives from the engine).
     if (spec.id === 'ConsolidateDialog' || spec.id === 'PileInDialog') {
@@ -169,6 +265,84 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
   return out;
 }
 
+/**
+ * HeroicInterventionDialog (11e, HeroicInterventionDialog.gd:86-190): the cost line "Cost: 1 CP (You
+ * have N CP)", then per eligible unit a "Leap to Defend (N CP)" and an "Into the Fray (N CP)" button
+ * (15.11 mode, sent as action.mode — ChargeController.gd:4961-4966). N is
+ * StratagemManager.preview_cp_cost(player, "heroic_intervention", unit): the codex discounts
+ * (Space Wolves Countercharge / Grimnar's Mark) per unit; the cost line says when some unit pays less.
+ * Only the modes the engine accepts are offered: Godot shows both buttons for every unit, and an
+ * Into the Fray with no enemy within 6" is refused after the dialog has closed (GODOT DEFECT, UI).
+ */
+function heroicInterventionRequest(ctx: EngineContext, state: State, player: number, uses: readonly Dict[], d: Dict | undefined): DecisionRequest | null {
+  if (uses.length === 0) return null;
+  const base = 1; // hi_cost at 11e (HeroicInterventionDialog.gd:89)
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  let cheaper = false;
+  const options: PromptOption[] = [];
+  for (const a of uses) {
+    const uid = String(a.unit_id ?? '');
+    const cost = previewCpCost(ctx, state, player, 'heroic_intervention', uid);
+    if (cost < base) cheaper = true;
+    for (const [mode, label] of [['leap_to_defend', 'Leap to Defend'], ['into_the_fray', 'Into the Fray']] as const) {
+      // Dry run on a copy: ChargePhase refuses an ineligible Into the Fray in process_action, not validate.
+      if (!engineAccepts(ctx, state, { ...a, mode } as unknown as Action) || !dispatch(ctx, cloneValue(state) as State, { ...a, mode } as unknown as Action).success) continue;
+      options.push({
+        id: `HeroicInterventionDialog:${uid}:${mode}`,
+        label: `${label} (${cost} CP)`,
+        detail: cost < 1 ? `Countercharge / Grimnar's Mark: this use costs ${cost} CP` : undefined,
+        action: { ...a, mode } as unknown as Action,
+        tone: 'primary',
+        highlight: uid ? [uid] : [],
+        group: unitLabel(state, uid),
+      });
+    }
+  }
+  if (options.length === 0) return null;
+  return {
+    key: `phase:HeroicInterventionDialog:${player}`,
+    dialog: 'HeroicInterventionDialog',
+    variant: 'choose',
+    player,
+    title: 'Heroic Intervention',
+    body: `Cost: ${base} CP (You have ${cp} CP)${cheaper ? ' — less for some units: see each button' : ''}`,
+    options,
+    decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: d as Action },
+  };
+}
+
+/**
+ * CounterOffensiveDialog (CounterOffensiveDialog.gd:36-160, FightController.gd:2197-2265): title
+ * "Counter-Offensive Available - Player N", "COUNTER-OFFENSIVE" / "Core Stratagem - 15.12", the cost line
+ * "Cost: 2 CP (You have N CP)", the effect text, then one row per eligible unit — its name and a
+ * "Fight Next (2 CP)" button sending USE_COUNTER_OFFENSIVE {unit_id, player} — and Decline
+ * (DECLINE_COUNTER_OFFENSIVE {player}). One row per Attached unit (19.01), addressed by the bodyguard's id
+ * (the engine's eligible list already folds it). Godot's dialog is skipped for an AI seat (T7-32); the
+ * host decides who answers. With an engine context, only units the phase's validate accepts are offered.
+ */
+export function counterOffensiveRequest(state: State, player: number, units: ReadonlyArray<{ unit_id: string; unit_name: string }>, decline: Action | undefined, ctx?: EngineContext): DecisionRequest | null {
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  const options: PromptOption[] = [];
+  for (const u of units) {
+    if (u.unit_id === '') continue;
+    const action = { type: 'USE_COUNTER_OFFENSIVE', unit_id: u.unit_id, player } as unknown as Action;
+    if (ctx !== undefined && !engineAccepts(ctx, state, action)) continue;
+    options.push({ id: `CounterOffensiveDialog:${u.unit_id}`, label: 'Fight Next (2 CP)', action, tone: 'primary', highlight: [u.unit_id], group: u.unit_name || unitLabel(state, u.unit_id) });
+  }
+  if (options.length === 0) return null;
+  return {
+    key: `counter_offensive:${player}`,
+    dialog: 'CounterOffensiveDialog',
+    variant: 'choose',
+    player,
+    title: `Counter-Offensive Available - Player ${player}`,
+    grouped: true,
+    body: `COUNTER-OFFENSIVE — Core Stratagem - 15.12\nCost: 2 CP (You have ${cp} CP)\nAn enemy unit has just resolved its attacks. Until the end of the phase, the unit you select has the Fights First ability and must be the next unit you select to fight.\nSelect a unit to fight next:`,
+    options,
+    decline: decline === undefined ? undefined : { id: 'decline', label: 'Decline', tone: 'decline', action: decline },
+  };
+}
+
 /** The dice a pending re-roll decision is about (the pending charge roll: ChargePhase pending_charges). */
 function pendingDice(_ctx: EngineContext, state: State): DiceBlockView[] | undefined {
   const ch = (state.phase_state?.charge ?? {}) as Dict;
@@ -199,6 +373,9 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
         if (valid(a)) options.push({ id, label: id.replace(/_/g, ' '), action: a, tone: 'primary' });
       }
       if (options.length) out.push({ key: `secondary:${p.mission_id}:${p.player}`, dialog: 'TemptingTargetDialog', variant: 'choose', player: p.responder, title: 'A Tempting Target', body: `Player ${p.responder}: choose an objective in No Man's Land for Player ${p.player}'s mission`, options });
+    } else if (p.mission_id === 'beacon') {
+      const r = beaconRequest(ctx, state, p.player);
+      if (r !== null) out.push(r);
     } else if (p.mission_id === 'marked_for_death') {
       const units = Object.keys(state.units ?? {}).filter((uid) => valid({ type: 'RESOLVE_MARKED_FOR_DEATH', player: p.player, alpha_targets: [uid], gamma_target: '' }));
       if (units.length === 0) continue;
@@ -224,7 +401,9 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
 /** Every decision the state waits on, the open window first. */
 export function pendingRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
   const w = windowRequest(state);
-  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...phaseRequests(ctx, state, available)];
+  // The Command-phase mission prompts (Condemn, relic markers, guards) last: Godot opens them once the
+  // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
+  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**
@@ -236,8 +415,20 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
  *   trigger_epic_challenge -> EpicChallengeDialog (FightPhase: epic_challenge_unit_id / _player): USE / DECLINE_EPIC_CHALLENGE {unit_id}
  *   sequential_pause      -> NextWeaponDialog (ShootingPhase: remaining_weapons, last_weapon_result): CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT
  */
-export function requestFromResult(state: State, action: Action, result: Dict | undefined): DecisionRequest | null {
+export function requestFromResult(state: State, action: Action, result: Dict | undefined, ctx?: EngineContext): DecisionRequest | null {
   if (!isDict(result)) return null;
+  // Shooting's own pauses (staged hits / wounds with the engine's re-roll gate, next weapon, saves).
+  if (ctx !== undefined) {
+    const codex = codexRequestFromResult(ctx, state, action, result);
+    if (codex !== null) return codex;
+    const shot = shootingRequestFromResult(ctx, state, result);
+    if (shot !== null) return shot;
+    // ScoringPhase.handle_end_turn holds the 11e primary card action open for a human (CardActionDialog).
+    if (result.trigger_card_action_prompt === true) {
+      const card = cardActionRequest(ctx, state);
+      if (card !== null) return card;
+    }
+  }
   if (result.weapon_order_required === true) return weaponOrderRequest(state, action, result);
   const player = Number(action.player ?? state.meta?.active_player ?? 0);
   const dice = Array.isArray(result.dice) ? (result.dice as Dict[]).map((d) => diceBlockView(state, d)) : undefined;
@@ -255,6 +446,12 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
       decline: { id: 'decline', label: 'Keep the roll', tone: 'decline', action: { type: 'DECLINE_COMMAND_REROLL', player, actor_unit_id: uid } },
       dice,
     };
+  }
+  if (result.trigger_counter_offensive === true) {
+    const p = Number(result.counter_offensive_player ?? 0);
+    const units = (Array.isArray(result.counter_offensive_eligible_units) ? result.counter_offensive_eligible_units : []) as Dict[];
+    const r = counterOffensiveRequest(state, p, units.map((u) => ({ unit_id: String(u.unit_id ?? ''), unit_name: String(u.unit_name ?? '') })), { type: 'DECLINE_COUNTER_OFFENSIVE', player: p } as unknown as Action, ctx);
+    if (r !== null) return r;
   }
   if (result.trigger_epic_challenge === true) {
     const uid = String(result.epic_challenge_unit_id ?? unitOf());
@@ -310,8 +507,9 @@ export function requestFromEvent(ctx: EngineContext, state: State, ev: Dict, ava
 function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]: readonly string[] }): string {
   let groups = new Map<string, PromptOption[]>();
   for (const o of req.options) groups.set(o.group ?? '', [...(groups.get(o.group ?? '') ?? []), o]);
-  // One option per group (one unit per answer): a flat list labelled by the option itself.
-  if ([...groups.values()].every((g) => g.length === 1)) groups = new Map([['', req.options]]);
+  // One option per group (one unit per answer): a flat list labelled by the option itself. Not for a
+  // stratagem window: StratagemDialog always shows each card's name and cost (StratagemDialog.gd:540-557).
+  if (req.variant !== 'stratagem' && req.grouped !== true && [...groups.values()].every((g) => g.length === 1)) groups = new Map([['', req.options]]);
   return [...groups.entries()]
     .map(([g, opts]) => {
       const btns = opts
@@ -337,11 +535,13 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
   let body = '';
   if (theirs) body = `<div class="uk-waiting">Waiting for Player ${req.player}…</div>`;
   else if (req.variant === 'multi' && req.pick) {
-    const boxes = req.options.map((o) => `<label class="uk-check"><input type="checkbox" value="${esc(o.id)}" data-uk-pick> ${esc(o.label)}</label>`).join('');
-    body = `<div class="uk-picks" data-uk-min="${req.pick.min}" data-uk-max="${req.pick.max}">${boxes}</div><button type="button" class="uk-btn uk-primary" data-uk-submit="pick">Confirm (${req.pick.min}–${req.pick.max})</button>`;
+    const on = new Set(req.pick.selected ?? []);
+    const boxes = req.options.map((o) => `<label class="uk-check"><input type="checkbox" value="${esc(o.id)}" data-uk-pick${on.has(o.id) ? ' checked' : ''}> ${esc(o.label)}</label>`).join('');
+    body = `<div class="uk-picks" data-uk-min="${req.pick.min}" data-uk-max="${req.pick.max}">${boxes}</div><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="pick">${esc(req.pick.submitLabel ?? `Confirm (${req.pick.min}–${req.pick.max})`)}</button>`;
   } else if (req.variant === 'assign' && req.assign) {
-    const sel = (row: string): string => `<select class="uk-sel" data-uk-assign="${esc(row)}">${req.assign!.targets.map((t) => `<option value="${esc(t.id)}">${esc(t.label)}</option>`).join('')}</select>`;
-    body = `<table class="uk-table">${req.assign.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td>${sel(r.id)}</td></tr>`).join('')}</table><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">Confirm</button>`;
+    const a = req.assign;
+    const sel = (row: string): string => `<select class="uk-sel" data-uk-assign="${esc(row)}">${(a.rowTargets?.[row] ?? a.targets).map((t) => `<option value="${esc(t.id)}"${a.selected?.[row] === t.id ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`;
+    body = `<table class="uk-table">${a.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td>${sel(r.id)}</td></tr>`).join('')}</table><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">${esc(a.submitLabel ?? 'Confirm')}</button>`;
   } else body = optionButtons(req, acts, hl);
   if (!theirs && req.options.some((o) => o.board)) {
     body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
@@ -406,7 +606,11 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     }
     if (t.getAttribute('data-uk-submit') === 'pick' && current.pick) {
       const ids = [...p.el.querySelectorAll('input[data-uk-pick]')].filter((x) => (x as HTMLInputElement).checked).map((x) => (x as HTMLInputElement).value);
-      if (ids.length < current.pick.min || ids.length > current.pick.max) return;
+      const slot = p.el.querySelector('[data-uk-problem]');
+      const count = ids.length < current.pick.min || ids.length > current.pick.max ? (current.pick.min === current.pick.max ? `Select exactly ${current.pick.min} (${ids.length} selected)` : `Select ${current.pick.min}–${current.pick.max} (${ids.length} selected)`) : null;
+      const problem = current.pick.problem?.(ids) ?? count;
+      if (slot) slot.textContent = problem ?? '';
+      if (problem !== null) return;
       if (current.pick.valid && !current.pick.valid(ids)) {
         p.el.setAttribute('data-uk-invalid', 'true');
         return;
@@ -416,6 +620,10 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     } else if (t.getAttribute('data-uk-submit') === 'assign' && current.assign) {
       const map: { [row: string]: string } = {};
       for (const s of p.el.querySelectorAll('select[data-uk-assign]')) map[(s as HTMLSelectElement).getAttribute('data-uk-assign') ?? ''] = (s as HTMLSelectElement).value;
+      const problem = current.assign.problem?.(map) ?? null;
+      const slot = p.el.querySelector('[data-uk-problem]');
+      if (slot) slot.textContent = problem ?? '';
+      if (problem !== null) return;
       const out = current.assign.submit(map);
       for (const a of Array.isArray(out) ? out : [out]) events.onAction?.(a);
     }

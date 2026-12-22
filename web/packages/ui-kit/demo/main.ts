@@ -10,10 +10,10 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
-import { DIALOGS, SCRIPT_DIALOGS, attackAssignmentRequest, characterAttachRequest, confirmRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
+import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, mountMathhammer, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 
-interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[] }
+interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string; target?: string }
 // Written by `npm run demo:states` into demo/public (fetched: the typecheck does not need the file).
 const SCENARIOS = (await (await fetch('./states.json')).json()) as DemoScenario[];
 
@@ -29,9 +29,15 @@ function contextFor(state: State): EngineContext {
   return engineContextFor({ initialState: state } as never, { windowDecider: null, seats: { isAi: () => false, networked: false }, seeds: new SeedSource({ testModeSeed: 4001, counter: 0 }) });
 }
 
+/** The host-raised FormationsDeclarationDialog (Main opens it in Declare Battle Formations): null outside it. */
+function formations(state: State): DecisionRequest | null {
+  return formationsRequest(ctx, state, model?.viewer ?? Number(state.meta?.active_player ?? 1));
+}
+
 let ctx: EngineContext;
 let model: UiModel;
 let hud: Hud | null = null;
+let gameOver: { destroy(): void } | null = null;
 let seq = 0;
 
 function boardPlot(state: State): string {
@@ -83,7 +89,7 @@ function onAction(a: Action): void {
   const entry: LogEntry = { seq: ++seq, round: Number(state.meta?.battle_round ?? 0), phase: r.phase, player: Number(a.player ?? 0), type: String(a.type), text: String((r.result as State | undefined)?.log_text ?? r.action?._log_text ?? a.type), dice: (r.result as State | undefined)?.dice };
   model = { ...model, state, log: [...(model.log ?? []), entry] };
   hud?.update(model);
-  hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined));
+  hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined, ctx) ?? formations(state));
   if (hud) hud.boardSlot.innerHTML = boardPlot(model.state);
 }
 
@@ -98,7 +104,13 @@ function load(id: string): void {
   hud.boardPanelSlot!.innerHTML = '<div class="uk-panel"><b>Board controls</b><div class="uk-muted uk-tiny">BoardUI opts.panel renders here (Controls tab).</div></div>';
   hud.el.dataset.scenario = sc.id;
   render();
-  status.textContent = `${sc.title} (cf_g01 step ${sc.step})`;
+  hud.prompt(formations(state));
+  // GameOverDialog when the state is a finished game (Main.gd:12517-12560: reason rounds_complete).
+  gameOver?.destroy();
+  gameOver = state.meta?.game_ended === true
+    ? mountGameOver(document.body, state, { reason: 'rounds_complete' }, { onReturnToMenu: () => { status.dataset.ok = 'true'; status.textContent = 'Return to Menu requested'; } })
+    : null;
+  status.textContent = `${sc.title} (${sc.game ?? 'cf_g01'} step ${sc.step})`;
   delete status.dataset.ok;
 }
 
@@ -177,6 +189,56 @@ function route(): void {
     load(id);
   }
 }
+// Keyboard shortcuts card (hotkeys.ts): Shift+/ or ? toggles, Esc closes; the header link for touch.
+const hotkeys = mountHotkeyHelp(document.body);
+$('#demo-shortcuts').onclick = (e) => {
+  e.preventDefault();
+  hotkeys.toggle();
+};
+
+// Settings (settings.ts): the header link opens it in-game; changes go to the status line (persistence is the host's).
+let settings: { destroy(): void } | null = null;
+$('#demo-settings').onclick = (e) => {
+  e.preventDefault();
+  settings?.destroy();
+  const close = (): void => {
+    settings?.destroy();
+    settings = null;
+  };
+  settings = mountSettings(document.body, { inGame: true }, {
+    onChange: (v, key) => { status.dataset.ok = 'true'; status.textContent = `setting ${String(key)} = ${String(v[key])}`; },
+    onBindingsChange: (_b, ids) => { status.dataset.ok = 'true'; status.textContent = `rebound ${ids.join(', ')}`; },
+    onClose: close,
+    onReturnToMenu: () => { status.textContent = 'Return to Main Menu requested'; },
+    onSaveLoad: () => { status.textContent = 'Save / Load requested'; },
+  });
+};
+
+// Mathhammer (mathhammer.ts): an adapter onto the web Combat Calc's attack math — the host injects the calc's
+// simulate (server/public/calc/engine.mjs; web/apps/calc after the app move). Attacker: the selected unit; defender:
+// the scenario's target, else the first enemy unit on the table.
+import('@w40k/calc-engine').then((calc) => {
+  let mh: { destroy(): void } | null = null;
+  $('#demo-mathhammer').onclick = (e) => {
+    e.preventDefault();
+    if (mh) {
+      mh.destroy();
+      mh = null;
+      return;
+    }
+    const sc = SCENARIOS.find((s) => s.id === pick.value);
+    const attackerId = model.selectedUnitId ?? Object.keys(model.state.units).find((id) => Number(model.state.units[id].owner) === model.viewer) ?? '';
+    const enemy = (id: string): boolean => Number(model.state.units[id].owner) !== Number(model.state.units[attackerId]?.owner) && Number(model.state.units[id].status ?? 0) !== 0;
+    const defenderId = sc?.target ?? Object.keys(model.state.units).find(enemy) ?? '';
+    const host = document.createElement('div');
+    host.className = 'demo-mh-host';
+    document.body.appendChild(host);
+    const panel = mountMathhammer(host, model, { attackerId, defenderId, phase: 'shooting', trials: 5000, seed: 1 }, { simulate: calc.simulate });
+    mh = { destroy: () => { panel.destroy(); host.remove(); } };
+  };
+  (window as unknown as { __ukCalc: boolean }).__ukCalc = true;
+});
+
 window.addEventListener('hashchange', route);
 route();
 (window as unknown as { __ukReady: boolean }).__ukReady = true;

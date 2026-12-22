@@ -141,7 +141,7 @@
 /* prompt */
 .uk-prompt-panel { border-color: var(--uk-accent); box-shadow: 0 8px 28px rgba(0, 0, 0, .5); }
 .uk-prompt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.uk-prompt-body { margin: 4px 0 8px; color: var(--uk-muted); }
+.uk-prompt-body { margin: 4px 0 8px; color: var(--uk-muted); white-space: pre-line; }
 .uk-opt-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .uk-opt-group { border: 1px solid var(--uk-line); border-radius: 6px; padding: 6px; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 6px; }
 .uk-opt-group legend { font-size: 11px; color: var(--uk-accent); padding: 0 4px; }
@@ -202,3 +202,82 @@
 .uk-board-status[data-uk-valid='true'] { color: var(--uk-good); }
 .uk-board-status[data-uk-valid='false'] { color: var(--uk-bad); }
 .uk-btn.uk-active { outline: 2px solid var(--uk-accent); }
+
+/* Keyboard shortcuts card (hotkeys.ts — HotkeyHelpOverlay.gd: gold-bordered card, tinted section heads, keycap chips) */
+.uk-hotkey-help { position: fixed; z-index: 2000; left: 50%; top: 32px; transform: translateX(-50%); max-width: calc(100vw - 64px); max-height: calc(100vh - 64px); overflow: auto; border: 2px solid var(--uk-accent); border-radius: 4px; background: #121009; padding: 0; }
+.uk-hotkey-help[hidden] { display: none; }
+.uk-hk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; background: #241c13; }
+.uk-hk-title { font-size: 20px; font-weight: 700; color: var(--uk-accent); flex: 1 1 auto; }
+.uk-hk-badge { border: 1px solid currentColor; border-radius: 3px; padding: 1px 6px; font-size: 12px; }
+.uk-hk-close-badge { color: #ffd94d; }
+.uk-hk-sub { flex-basis: 100%; }
+.uk-hk-cols { column-gap: 10px; padding: 8px 10px; }
+.uk-hk-section { break-inside: avoid; margin-bottom: 8px; }
+.uk-hk-sec-head { display: flex; justify-content: space-between; padding: 3px 8px; font-weight: 600; }
+.uk-hk-universal .uk-hk-sec-head { background: #29210e; } .uk-hk-camera .uk-hk-sec-head { background: #1c2233; }
+.uk-hk-board .uk-hk-sec-head { background: #1a271d; } .uk-hk-save .uk-hk-sec-head { background: #262117; }
+.uk-hk-phase .uk-hk-sec-head { background: #301a14; } .uk-hk-model .uk-hk-sec-head { background: #261c2e; }
+.uk-hk-panels .uk-hk-sec-head { background: #261f14; } .uk-hk-ai .uk-hk-sec-head { background: #17292b; }
+.uk-hk-debug .uk-hk-sec-head { background: #2e1a1a; } .uk-hk-replay .uk-hk-sec-head { background: #1f1f29; }
+.uk-hk-count { opacity: 0.55; color: var(--uk-accent); }
+.uk-hk-row { display: grid; grid-template-columns: minmax(7em, auto) 1fr; gap: 8px; padding: 2px 8px; align-items: center; }
+.uk-hk-row:nth-child(even) { background: #1a1712; } .uk-hk-row:nth-child(odd) { background: #211d16; }
+.uk-hk-key { justify-self: end; font: 12px/1.4 ui-monospace, monospace; border: 1px solid #6b5a3a; border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; background: #2c251a; white-space: nowrap; }
+.uk-hk-unbound { opacity: 0.6; font-style: italic; }
+.uk-hk-foot { padding: 6px 12px; background: #241c13; text-align: right; }
+
+/* Game over (game-over.ts — GameOverDialog.gd) */
+.uk-game-over { position: fixed; z-index: 1900; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; border: 2px solid var(--uk-accent); padding: 12px 16px; text-align: center; }
+.uk-go-title { font-size: 14px; color: var(--uk-muted); text-align: left; }
+.uk-go-banner { font-size: 32px; font-weight: 700; margin: 4px 0; }
+.uk-go-victory { color: var(--uk-accent); } .uk-go-defeat { color: var(--uk-bad); } .uk-go-draw { color: #e8dcc0; }
+.uk-go-p1 { color: var(--uk-p1); } .uk-go-p2 { color: var(--uk-p2); }
+.uk-go-reason { font-size: 18px; color: #b3b3bf; }
+.uk-go-sep { border: 0; border-top: 1px solid var(--uk-accent); opacity: 0.6; margin: 10px 0; }
+.uk-go-head { font-size: 20px; color: var(--uk-accent); }
+.uk-go-score { font-size: 19px; }
+.uk-go-rounds { font-size: 16px; color: #9999b3; }
+.uk-go-sub { font-size: 18px; color: #e8dcc0; }
+.uk-vp-chart { width: 100%; height: auto; }
+.uk-vp-grid { stroke: #4d402e; stroke-width: 1; } .uk-vp-axis { stroke: #80664d; stroke-width: 1; }
+.uk-vp-lbl { fill: #b3a68c; font-size: 10px; }
+/* The lines take the player colours of the legend: Godot draws them orange / cream (VPTimelineChart P1_COLOR / P2_COLOR)
+   under a P1_BORDER / P2_BORDER legend, so the legend did not match its lines (GODOT DEFECT, UI — not copied). */
+polyline.uk-vp-p1 { stroke: var(--uk-p1); stroke-width: 2; } circle.uk-vp-p1 { fill: var(--uk-p1); }
+polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { fill: var(--uk-p2); }
+.uk-go-legend { display: flex; gap: 20px; justify-content: center; } .uk-go-legend .uk-vp-p1 { color: var(--uk-p1); } .uk-go-legend .uk-vp-p2 { color: var(--uk-p2); }
+.uk-go-foot { margin-top: 12px; }
+
+/* Settings (settings.ts — SettingsMenu.gd) */
+.uk-settings { position: fixed; z-index: 1950; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(720px, calc(100vw - 16px)); height: min(640px, calc(100vh - 16px)); display: flex; flex-direction: column; border: 2px solid var(--uk-accent); padding: 10px 14px; }
+.uk-set-title { text-align: center; font-size: 22px; font-weight: 700; color: var(--uk-accent); }
+.uk-set-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid var(--uk-line); }
+.uk-set-body { flex: 1; overflow-y: auto; padding-right: 4px; }
+.uk-set-head { margin: 12px 0 4px; font-weight: 700; color: var(--uk-accent); border-bottom: 1px solid var(--uk-line); }
+.uk-set-row { display: grid; grid-template-columns: minmax(10em, 1fr) minmax(8em, 1.2fr) auto; gap: 8px; align-items: center; padding: 3px 0; }
+.uk-set-check { grid-template-columns: auto 1fr; }
+.uk-set-bind { grid-template-columns: 1fr auto auto; }
+.uk-set-val { min-width: 3.5em; text-align: right; }
+.uk-set-help { font-size: 12px; margin: 0 0 6px 4px; }
+.uk-set-capturing { color: var(--uk-accent); border-color: var(--uk-accent); }
+.uk-set-center { text-align: center; margin: 12px 0; }
+.uk-set-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--uk-line); }
+
+/* Mathhammer (mathhammer.ts — the calc adapter) */
+.uk-mathhammer { max-width: 560px; }
+.uk-mh-title { font-size: 16px; font-weight: 700; color: var(--uk-accent); }
+.uk-mh-head { margin: 10px 0 4px; font-weight: 700; border-bottom: 1px solid var(--uk-line); }
+.uk-mh-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.uk-mh-weapon { display: grid; grid-template-columns: 1fr 5.5em auto; gap: 6px; align-items: center; padding: 2px 0; }
+.uk-mh-weapon input, .uk-mh-row input { width: 5em; }
+.uk-mh-toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 2px 8px; }
+.uk-mh-live { color: var(--uk-info); margin-bottom: 4px; }
+.uk-mh-actions { display: flex; gap: 6px; margin: 8px 0; }
+.uk-mh-bar { display: grid; grid-template-columns: 2.5em 1fr 3.5em; gap: 6px; align-items: center; }
+.uk-mh-bar-v { display: block; height: 10px; border-radius: 2px; background: rgb(255 217 0); }
+.uk-mh-below .uk-mh-bar-v { background: rgb(77 128 217); } .uk-mh-above .uk-mh-bar-v { background: rgb(51 191 89); }
+.uk-mh-legend .uk-mh-below { color: rgb(77 140 217); } .uk-mh-legend .uk-mh-avg { color: rgb(255 217 0); } .uk-mh-legend .uk-mh-above { color: rgb(51 191 89); }
+.uk-mh-bar-p { text-align: right; font-size: 11px; }
+
+/* Godot's status label under a pick / assign (missions.ts: Relic setup count, Guards duplicates). */
+[data-uk-problem] { color: var(--uk-warn); min-height: 1em; }

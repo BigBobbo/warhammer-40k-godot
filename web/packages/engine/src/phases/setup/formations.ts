@@ -565,21 +565,6 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       }
       return createResult(true, changes);
     }
-    case 'SW11E_SPLIT_UNIT': {
-      // FormationsPhase._process_sw11e_split_unit (GameEventLog line kept as a logger line)
-      if (!ctx.codex.has('split_diffs')) return unported('Phase 3 codex (Space Wolves)', 'FormationsPhase._process_sw11e_split_unit (SWAbilities11e.split_diffs)');
-      const res = (ctx.codex.first('split_diffs', { ctx, state }, String(action.unit_id ?? '')) ?? {}) as Dict;
-      if (Object.prototype.hasOwnProperty.call(res, 'error')) return createResult(false, [], String(res.error));
-      ctx.logger.info(`FormationsPhase: ${String(res.log ?? '')}`);
-      return createResult(true, (res.diffs ?? []) as Change[]);
-    }
-    case 'SM11E_FORMATION_GRANT': {
-      // FormationsPhase._process_sm11e_formation_grant (GameEventLog line kept as a logger line)
-      if (!ctx.codex.has('formation_diffs')) return unported('Phase 3 codex (Space Marines)', 'FormationsPhase._process_sm11e_formation_grant (SMAbilitiesC.formation_diffs)');
-      const res = (ctx.codex.first('formation_diffs', { ctx, state }, String(action.holder_id ?? ''), String(action.slug ?? ''), String(action.unit_id ?? '')) ?? {}) as Dict;
-      ctx.logger.info(`FormationsPhase: ${String(res.log ?? '')}`);
-      return createResult(true, (res.diffs ?? []) as Change[]);
-    }
     case 'END_FORMATIONS':
       completePhase(ctx, state, tx);
       return createResult(true, []);
@@ -689,8 +674,6 @@ export function formationsAvailableActions(ctx: EngineContext, state: State): Di
   }
   for (const e of f.reserves ?? []) out.push({ type: 'UNDECLARE_RESERVES', unit_id: e.unit_id, player: cur, attached_character_ids: [...(e.attached_character_ids ?? [])], description: `Undo: ${nameOf(state, e.unit_id)} reserves` });
   const chars = warlordEligible(ctx, state, allCharacters(state, cur), cur);
-  // GODOT DEFECT Y2-5 (copied): offered for every non-Warlord CHARACTER even when a Supreme Commander
-  // must be the Warlord (_validate_designate_warlord then refuses them).
   if (chars.length > 1) for (const c of chars) if (!getUnit(state, c).meta?.is_warlord) out.push({ type: 'DESIGNATE_WARLORD', unit_id: c, player: cur, description: `Designate ${nameOf(state, c)} as Warlord` });
   out.push({ type: 'CONFIRM_FORMATIONS', player: cur, description: 'Confirm Battle Formations' });
   return out;
