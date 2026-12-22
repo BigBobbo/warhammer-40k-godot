@@ -12,12 +12,14 @@ import { BoardUI } from '../src/interact.ts';
 import type { BoardSession } from '../src/session.ts';
 import type { BoardMoveSpec } from '../src/interact.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
 export function mountKit(host: HTMLElement, session: BoardSession, caption: () => string): { ui: BoardUI; hud: Hud; setSession(s: BoardSession): void } {
   let s = session;
   const log: LogEntry[] = [];
   const available = (ctx: never, state: Dict) => availableActionsFor(ctx, state).actions;
+  // eslint-disable-next-line prefer-const -- model()/refresh read it (ui?.…) before mountHud returns and it is assigned
   let ui: BoardUI;
   const model = (): UiModel => ({ ctx: s.ctx, state: s.state, viewer: Number(s.state.meta?.active_player ?? 1), log, selectedUnitId: ui?.selected || null, available: available as never });
   const syncLog = (): void => {

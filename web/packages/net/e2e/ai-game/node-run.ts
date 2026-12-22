@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { cloneValue } from '@w40k/engine/core';
 import { engineDataFromJson, fromBundle, stampTokenLoadouts } from '@w40k/engine/engine-context';
-import { nodeEngineData } from '../../../engine/src/replay/node-data.ts';
+import { nodeEngineData } from '@w40k/engine/replay/node-data';
 import { computeStateHash } from '@w40k/engine/state';
 import { aiDataFrom } from '@w40k/ai';
 import { Room, stateHashes, WsClientLink } from '../../src/index.ts';
@@ -29,6 +29,7 @@ const source = fromBundle(bundle, 'cf_g01');
 const tables = nodeEngineData();
 void engineDataFromJson;
 const aiData = aiDataFrom(JSON.parse(readFileSync(join(web, 'packages/ai/src/data/generated/ai-data.json'), 'utf8')));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 const localEffect = (s: any): void => void stampTokenLoadouts(s, tables.loadout);
 const TOKENS = { '1': 'tok-p1', '2': 'tok-p2' };
 const t0 = Date.now();
@@ -54,6 +55,7 @@ const sends: { [p: number]: { n: number; last: string } } = { 1: { n: 0, last: '
 async function joinSeat(h: { link: WsClientLink; seat: AiSeat | null }, p: number): Promise<void> {
   await h.link.connect();
   const orig = h.link.client.submit.bind(h.link.client);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   h.link.client.submit = (a: any, ref?: string) => { sends[p].n += 1; sends[p].last = JSON.stringify(a).slice(0, 300); orig(a, ref); };
   h.seat = new AiSeat({ seat: p, client: h.link.client, tables, aiData, aiSeed: Number(bundle.seed?.ai_seed ?? 1) + p, localEffect, debug: true, inActionSeed: IN_ACTION.seed });
 }
@@ -82,7 +84,7 @@ const watchdog = { seq: -1, at: Date.now() };
 await new Promise<void>((done) => {
   const iv = setInterval(async () => {
     const seq = room.currentSeq;
-    if (seq !== watchdog.seq) watchdog.seq = seq, watchdog.at = Date.now();
+    if (seq !== watchdog.seq) { watchdog.seq = seq; watchdog.at = Date.now(); }
     if (Date.now() - watchdog.at > 20000) {
       log(`STALLED at seq ${seq}: phase ${room.state.meta.phase} active P${room.state.meta.active_player} R${room.state.meta.battle_round}; decisions ${JSON.stringify(room.openDecisions().map((d) => [d.kind, d.player]))}`);
       for (const p of [1, 2]) log(`  P${p} seat: steps ${seats[p].seat?.steps} last ${seats[p].seat?.lastOutcome} deferred ${seats[p].seat?.driver.deferred.length} ai01 ${JSON.stringify(seats[p].seat?.driver.mem.driver.ai01Answer)}\n    ${seats[p].seat?.ring.slice(-12).join('\n    ')}`);

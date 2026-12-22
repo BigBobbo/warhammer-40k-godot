@@ -42,6 +42,7 @@ const WAAAGH_TEXT_10E = 'Once per battle. All Ork units gain: Advance and Charge
 /** CommandController._setup_plant_waaagh_banner_subsection. */
 const BANNER_TEXT = 'Once per battle per unit. Grants Waaagh! effects, 4+ invuln, OC 5.';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 const SVGNS = 'http://www.w3.org/2000/svg';
 

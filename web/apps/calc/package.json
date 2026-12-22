@@ -1,0 +1,16 @@
+{
+  "name": "@w40k/app-calc",
+  "private": true,
+  "type": "module",
+  "description": "Combat Calc (/calc/): shooting and fight odds, the Board planner, missions and saved games from pasted 11th edition army lists. Vite root src/, public files public/, built into web/dist/calc (Phase 0 S7).",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@w40k/builder-core": "*",
+    "@w40k/data": "*",
+    "@w40k/geometry": "*",
+    "@w40k/three-calc": "*",
+    "@w40k/version": "*"
+  }
+}

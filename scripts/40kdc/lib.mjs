@@ -1,14 +1,14 @@
 // Shared helpers for the 40kdc -> game data converters.
 //
 // The pure dataset maths (faction-scoped resolution, name normalization,
-// points tiers) lives in server/public/js/lib/dckit.mjs so the browser army
+// points tiers) lives in web/packages/builder-core/src/dckit.mjs so the browser army
 // builder uses the exact same logic; this module re-exports it and adds the
 // Node-only file loading.
 
 import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { normName } from '../../server/public/js/lib/dckit.mjs';
+import { normName } from '../../web/packages/builder-core/src/dckit.mjs';
 
 export {
   factionScopedResolver,
@@ -16,7 +16,7 @@ export {
   normName,
   looseName,
   pointsFor,
-} from '../../server/public/js/lib/dckit.mjs';
+} from '../../web/packages/builder-core/src/dckit.mjs';
 
 export const DATA_DIR = join(
   dirname(fileURLToPath(import.meta.url)), '..', '..', '40k', 'data', '40kdc');

@@ -14,6 +14,7 @@ import { computeStateHash } from '@w40k/engine/state';
 import { stateBeforeAction } from './bundle.ts';
 import type { BundleLike } from './bundle.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 export type EngineTables = Parameters<typeof createEngineContext>[0];
 

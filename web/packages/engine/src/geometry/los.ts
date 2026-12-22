@@ -1,10 +1,10 @@
 // EnhancedLineOfSight.gd, 11e path: shape-aware sampling, per-line 13.10/13.11 test,
 // visibility verdict. Spec §4.8. (The 10e ruins/height path is not ported: web is 11e only.)
 
-import { isPointInPolygonPx, segmentIntersectsSegmentPx } from './godot2d.ts';
+import { isPointInPolygonPx, segmentIntersectsSegmentPx, segmentTruthyHitsPolygonEdgePx } from './godot2d.ts';
 import { baseRadiusPx, makeShape, rectWorldCorners, toWorld } from './bases.ts';
 import type { GeomModel, Shape } from './bases.ts';
-import { buildAreaGroupMap, categoryOf, prepPieces, visibilityExclusionsPx } from './terrain.ts';
+import { buildAreaGroupMap, categoryOf, pointInPiecePx, prepPieces, visibilityExclusionsPx } from './terrain.ts';
 import type { PxPiece, TerrainPiece } from './terrain.ts';
 import { add, dist, isZero, lerp, mulS, polyToPx, toIn, toPx, truthy, vec, ZERO } from './f32.ts';
 import type { Point, V } from './f32.ts';
@@ -104,10 +104,17 @@ export function buildPairContextPx(shooter: GeomModel, target: GeomModel, pieces
 /** EnhancedLineOfSight._segment_intersects_polygon: any edge hit (truthiness, §3.1) or either end inside. */
 export function segmentTouchesPolygonPx(a: V, b: V, poly: readonly V[]): boolean {
   if (poly.length === 0) return false;
-  for (let i = 0; i < poly.length; i++) {
-    if (truthy(segmentIntersectsSegmentPx(a, b, poly[i], poly[(i + 1) % poly.length]))) return true;
-  }
+  // = some edge i with truthy(segmentIntersectsSegmentPx(a, b, poly[i], poly[(i + 1) % n])), a-b hoisted.
+  if (segmentTruthyHitsPolygonEdgePx(a, b, poly)) return true;
   return isPointInPolygonPx(a, poly) || isPointInPolygonPx(b, poly);
+}
+
+/** = segmentTouchesPolygonPx(a, b, piece.poly), the end-point tests on the piece's prepared polygon. */
+export function segmentTouchesPiecePx(a: V, b: V, piece: PxPiece): boolean {
+  const poly = piece.poly;
+  if (poly.length === 0) return false;
+  if (segmentTruthyHitsPolygonEdgePx(a, b, poly)) return true;
+  return pointInPiecePx(a, piece) || pointInPiecePx(b, piece);
 }
 
 export function segmentTouchesPolygon(a: Point, b: Point, poly: readonly Point[]): boolean {
@@ -137,7 +144,7 @@ export interface LineResultPx {
 export function lineOfSight11ePx(from: V, to: V, pieces: readonly PxPiece[], ctx: PairContext11e, wantBlockPoint = false): LineResultPx {
   const blocking: string[] = [];
   for (const p of pieces) {
-    if (!segmentTouchesPolygonPx(from, to, p.poly)) continue;
+    if (!segmentTouchesPiecePx(from, to, p)) continue;
     const pid = p.id;
     const cat = categoryOf(p.src);
     const pclass = String(p.src.piece_class ?? '');
@@ -181,7 +188,7 @@ export function lineOfSight11ePx(from: V, to: V, pieces: readonly PxPiece[], ctx
  */
 export function lineClear11ePx(from: V, to: V, pieces: readonly PxPiece[], ctx: PairContext11e): boolean {
   for (const p of pieces) {
-    if (!segmentTouchesPolygonPx(from, to, p.poly)) continue;
+    if (!segmentTouchesPiecePx(from, to, p)) continue;
     const pid = p.id;
     const cat = categoryOf(p.src);
     const pclass = String(p.src.piece_class ?? '');

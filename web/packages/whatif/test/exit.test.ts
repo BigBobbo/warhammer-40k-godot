@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
 import { branch } from '@w40k/sim';
 import { EXIT_FIXTURES, exitRoot } from '../scripts/exit/roots.ts';
-import { actor, createScenario, legalActions, rerollAnswers, shootingPauseFilter, windowActions } from '../scripts/exit/scenario.ts';
+import { actor, createScenario, legalActions, rapidIngressAnswers, rerollAnswers, shootingPauseFilter, windowActions } from '../scripts/exit/scenario.ts';
 import { furthest, pointKey, pointLabel, stopGroups } from '../scripts/exit/report.ts';
 
 const gen = (n: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`./generated/${n}`, import.meta.resolve('@w40k/engine/data'))), 'utf8'));
@@ -73,4 +73,13 @@ test('exit legal policy: a Command Re-roll pause the phase does not list (Moveme
   const ctx = { registry: { get: () => ({ availableActions: () => [{ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_X' }] }) } } as never;
   assert.deepEqual(legalActions(ctx, state).map((a) => a.type), ['USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL']);
   assert.equal(rerollAnswers({ meta: { phase: 7, active_player: 1 }, phase_state: { movement: { _awaiting_reroll_decision: false } } } as never), null);
+});
+
+test('exit legal policy: Movement paused on the opponent\'s Rapid Ingress: that player acts and declines (Y6\'s loop)', () => {
+  const state = { meta: { phase: 7, active_player: 1, battle_round: 2 }, phase_state: { movement: { _awaiting_rapid_ingress: true, _rapid_ingress_player: 2 } } } as never;
+  assert.equal(actor({} as never, state), 2);
+  assert.deepEqual(rapidIngressAnswers(state), [{ type: 'DECLINE_RAPID_INGRESS', player: 2 }]);
+  const ctx = { registry: { get: () => ({ availableActions: () => [{ type: 'END_MOVEMENT' }] }) } } as never;
+  assert.deepEqual(legalActions(ctx, state), [{ type: 'DECLINE_RAPID_INGRESS', player: 2 }]);
+  assert.equal(rapidIngressAnswers({ meta: { phase: 7, active_player: 1 }, phase_state: { movement: { _awaiting_rapid_ingress: false } } } as never), null);
 });

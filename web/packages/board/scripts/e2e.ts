@@ -4,6 +4,7 @@
 // screenshot it.
 //   npm run test:e2e -w @w40k/board [-- --out DIR]
 // Output: web/test-results/board/ (git-ignored) unless --out.
+/* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

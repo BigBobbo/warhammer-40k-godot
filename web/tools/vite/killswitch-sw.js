@@ -4,6 +4,8 @@
 //
 // It replaces sw.js at the same URL. Installed pages pick it up on their next update check; it then deletes every
 // w40k-__W40K_APP__-* cache (never another app's), unregisters itself and reloads the open pages from the network.
+// A reloaded page registers ./sw.js again, i.e. this file once more: that one finds no cache left, so it only
+// unregisters and does NOT reload the page (reloading every time would loop forever: web/tools/e2e/killswitch.mjs).
 // The build it replaces, for the smoke check and for whoever reads this file in production:
 const REPLACES = '__W40K_CACHE__';
 
@@ -11,14 +13,20 @@ self.addEventListener('install', () => self.skipWaiting());
 
 self.addEventListener('activate', (ev) => {
   ev.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k.startsWith('w40k-__W40K_APP__-')).map(k => caches.delete(k)));
+    const mine = (await caches.keys()).filter(k => k.startsWith('w40k-__W40K_APP__-'));
+    await Promise.all(mine.map(k => caches.delete(k)));
+    if (!mine.length) {
+      // nothing installed any more (this is the re-registration from a page it already reloaded): no reload
+      await self.registration.unregister();
+      console.warn('[sw-killswitch] nothing to remove for', REPLACES, '- unregistered, no reload');
+      return;
+    }
     // claim first: WindowClient.navigate() works only on pages this worker controls
     await self.clients.claim();
     await self.registration.unregister();
     const pages = await self.clients.matchAll({ type: 'window' });
     await Promise.all(pages.map(c => c.navigate(c.url).catch(e => console.warn('[sw-killswitch] navigate failed', c.url, e))));
-    console.warn('[sw-killswitch] removed', REPLACES, 'and its caches; reloaded', pages.length, 'page(s)');
+    console.warn('[sw-killswitch] removed', REPLACES, 'and its caches', mine, '; reloaded', pages.length, 'page(s)');
   })());
 });
 

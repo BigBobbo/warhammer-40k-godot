@@ -15,10 +15,10 @@ import type { ArmyDataTables } from '@w40k/engine/data';
 import { newGameMissionHooks } from '@w40k/engine/missions';
 import { newGameState } from '@w40k/engine/phases/setup';
 import { SeedSource } from '@w40k/engine/rng';
-import { applyStateChanges } from '@w40k/engine/core';
 import { LiveSession } from './session.ts';
 import type { EngineTables, HistoryEntry, Prologue } from './session.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
 /** ctx.data for a new game: the engine tables + the army tables loadArmyList and the codex modules read (data/40kdc). */
