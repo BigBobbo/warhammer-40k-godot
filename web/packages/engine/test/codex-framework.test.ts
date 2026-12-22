@@ -42,6 +42,8 @@ import { abilitiesOnPhaseTransitionInPlace, detachmentsOnPhaseEnd, katahOnPhaseE
 import { fold as orkFold, has as orkHas, onPhaseTransitionInPlace, rileUpDiffs } from '../src/codex/orks/abilities.ts';
 import { orkOnPhaseEnd, reservesPointsValue, transportSpace } from '../src/codex/orks/index.ts';
 import { Phase, UnitStatus } from '../src/state/schema.ts';
+import { hasEffectAdvanceAndShoot } from '../src/effects/query.ts';
+import { sw11eAssault } from '../src/rules/shootingtypes/assault.ts';
 
 const GEN = new URL('../src/data/generated/', import.meta.url);
 const FACTION = JSON.parse(readFileSync(new URL('stratagems-faction.json', GEN), 'utf8')) as FactionStratagemData;
@@ -349,4 +351,13 @@ test('hook kinds: FNP = _better_fnp, allocated_damage = pipe, restrict_fight_can
   c.register('blocks_charge', () => false, 'CustodesAbilities.blocks_charge').register('blocks_charge', () => true, 'SMAbilitiesC.blocks_charge');
   assert.equal(c.any('blocks_charge', e, {}), true, 'RulesEngine.eligible_to_charge: both');
   assert.equal(c.anyOf('blocks_charge', ['CustodesAbilities'], e, {}), false, 'ChargeMove11e.gd:48: Custodes only (GODOT DEFECT R5)');
+});
+
+test('ranged_attacks_have_assault per site: EffectPrimitives ORs all four, AssaultShooting.gd:54 SWArmyRules11e only (GODOT DEFECT C1-1)', () => {
+  for (const [script, atAssaultSite] of [['OrkDetachments11e', false], ['SWArmyRules11e', true], ['SWAbilities11e', false], ['SMAbilitiesC', false]] as const) {
+    const e = env({ units: {} });
+    e.ctx.codex.register('ranged_attacks_have_assault', () => true, `${script}.ranged_attacks_have_assault`);
+    assert.equal(hasEffectAdvanceAndShoot({}, e as any), true, `EffectPrimitives.gd:855-859 has_effect_advance_and_shoot: ${script}`);
+    assert.equal(sw11eAssault({}, e as any), atAssaultSite, `AssaultShooting._sw11e_assault: ${script}`);
+  }
 });

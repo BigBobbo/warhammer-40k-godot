@@ -3229,7 +3229,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "rules",
     kind: "any",
     neutral: false,
-    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:719 (guard return)",
+    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:719 (guard return); OVERRIDE note (GODOT DEFECT C1-1): EffectPrimitives.gd:855-859 ORs all four; AssaultShooting.gd:54 consults SWArmyRules11e only (CodexHooks.anyOf at that site)",
     impls: ["scripts/codex/orks/OrkDetachments11e.gd:590","scripts/codex/space_wolves/SWArmyRules11e.gd:214","scripts/codex/space_wolves/SWAbilities11e.gd:717","scripts/codex/space_marines/SMAbilitiesC.gd:656"],
     sites: [
       "autoloads/EffectPrimitives.gd:855 has_effect_advance_and_shoot -> OrkDetachments11e",
