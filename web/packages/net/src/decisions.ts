@@ -60,6 +60,10 @@ const flagged = (...flags: string[]) => (state: Dict): boolean => {
   return false;
 };
 
+/** Any phase_state section satisfying `pred`. */
+const anySection = (state: Dict, pred: (sec: Dict) => boolean): boolean =>
+  Object.values((state.phase_state ?? {}) as Dict).some((sec) => sec !== null && typeof sec === 'object' && pred(sec as Dict));
+
 const fixed = (...types: string[]) => (): string[] => types;
 const decline = (type: string, ...keys: string[]) => (d: Decision): Dict => {
   const a: Dict = { type, player: d.actingPlayer, auto_timeout: true };
@@ -99,8 +103,10 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     timeout: decline('DECLINE_FIRE_OVERWATCH'),
   },
   rapid_ingress: {
-    responses: fixed('USE_RAPID_INGRESS', 'DECLINE_RAPID_INGRESS'),
-    open: flagged('_awaiting_rapid_ingress'),
+    // USE_RAPID_INGRESS picks the unit (_awaiting_rapid_ingress -> false, _rapid_ingress_unit_id set);
+    // the decision stays open until PLACE_RAPID_INGRESS_REINFORCEMENT places it (or a decline)
+    responses: fixed('USE_RAPID_INGRESS', 'DECLINE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT'),
+    open: (state) => flagged('_awaiting_rapid_ingress')(state) || anySection(state, (sec) => typeof sec._rapid_ingress_unit_id === 'string' && sec._rapid_ingress_unit_id !== ''),
     timeout: decline('DECLINE_RAPID_INGRESS'),
   },
   heroic_intervention: { responses: fixed('USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION'), timeout: decline('DECLINE_HEROIC_INTERVENTION') },

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { cloneValue, startPhase } from '@w40k/engine/core';
 import type { State } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
-import { diffPaths, InProcessLink, Replica, Room, stateHashes } from '../src/index.ts';
+import { diffPaths, InProcessLink, Replica, Room, stateHashes, syncHashes } from '../src/index.ts';
 import type { RngShare } from '../src/index.ts';
 import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
 
@@ -70,9 +70,15 @@ test('a replica resyncs on a hash mismatch, on a refused action, and keeps follo
   // P2 sends an action out of turn: the room refuses it -> P2 resyncs (its local dispatch is undone)
   const before = reps[2].resyncs;
   const local = reps[2].dispatch({ type: 'END_DEPLOYMENT', player: 2 });
-  assert.equal(reps[2].resyncs, before + 1, 'refused here (dirty partial writes) or by the room: resync either way');
-  if (local.success) assert.match(reps[2].mismatches.at(-1)!, /room refused our END_DEPLOYMENT/);
-  assert.equal(reps[2].hash, stateHashes(room.state).state);
+  if (local.success) {
+    assert.equal(reps[2].resyncs, before + 1, 'refused by the room: resync');
+    assert.match(reps[2].mismatches.at(-1)!, /room refused our END_DEPLOYMENT/);
+  } else if (local.failure === 'invalid' || local.failure === 'no_handler' || local.failure === 'unported_action') {
+    assert.equal(reps[2].resyncs, before, 'refused before the phase processed it: nothing written, no resync');
+  } else {
+    assert.equal(reps[2].resyncs, before + 1, 'failed inside process (partial writes possible): resync');
+  }
+  assert.equal(reps[2].syncHash, syncHashes(room.state).state, 'the protocol hash agrees (a refused local dispatch may have resolved loadout memos only)');
   for (let i = 6; i < s.length; i++) reps[Number(s[i].action.player ?? room.state.meta.active_player)].act(structuredClone(s[i].action));
   for (const p of [1, 2]) assert.equal(reps[p].hash, stateHashes(room.state).state, `P${p} at the end: ${JSON.stringify(reps[p].mismatches)} resyncs ${reps[p].resyncs} inflight ${reps[p].inFlight}`);
 });

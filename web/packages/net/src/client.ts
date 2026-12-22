@@ -52,6 +52,8 @@ export class NetClient {
   gameOver: GameOver | null = null;
   /** The room's seed source at `seq` (rooms with shareRng). */
   rng: RngShare | null = null;
+  /** The seat the room waits on at `seq` (0: unknown). */
+  waitingOn = 0;
   /** Decisions this seat must answer (by id). */
   readonly decisions = new Map<string, Decision>();
   /** Decisions another seat is making (by id). */
@@ -116,6 +118,7 @@ export class NetClient {
         this.awaitingSnapshot = false;
         if (msg.gameOver !== undefined) this.gameOver = msg.gameOver;
         if (msg.rng !== undefined) this.rng = msg.rng;
+        if (msg.waitingOn !== undefined) this.waitingOn = msg.waitingOn;
         if (!sameHashes(syncHashes(this.state), msg.hashes)) this.errors.push(`snapshot ${msg.seq} does not hash like the room's (transport corrupted the state?)`);
         break;
       case 'catch_up':
@@ -170,6 +173,7 @@ export class NetClient {
     applyBatches(this.state, r.batches);
     this.seq = r.seq;
     if (r.rng !== undefined) this.rng = r.rng;
+    if (r.waitingOn !== undefined) this.waitingOn = r.waitingOn;
     const local = syncHashes(this.state);
     if (!sameHashes(local, r.hashes)) {
       this.desyncs.push({ seq: r.seq, kind: 'hash', expected: r.hashes, actual: local });

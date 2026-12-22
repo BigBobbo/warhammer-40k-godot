@@ -111,6 +111,20 @@ extended, the engine's TS-only keys excluded) instead of one.
   even with snapshotMode 'clone'), so a replica's own action can hash differently from the room's
   (the replica resyncs; Godot's AI reads create_snapshot()).
 
+- Sync hashes (`syncHashes`, the protocol's): Godot's hashes minus the lazily-derived loadout
+  memo (units `_loadout_version` / `_loadout_checked`, models `ranged_loadout` / `melee_loadout`):
+  whichever query first needs a loadout writes them (Godot hashes them), e.g. get_available_actions
+  on the acting player's page only. Parity hashes (`stateHashes`, `client.hashes()`,
+  `replica.hash`) are unchanged for Godot comparisons.
+- Turn-taking: every result / snapshot carries `waitingOn` (Room.waitingOn = open decision's seat >
+  window decider > phase hook afkPlayer > active player; the turn timer uses the same). The AI
+  e2e seats act only when it is them (2 s no-progress fallback, counted).
+- Replica: a local refusal before the phase processed the action (invalid / no handler /
+  unported) writes nothing → no resync; only a failure inside process does.
+- Exit e2e after these (scratch: head + AI4 55293a3 + Z2 d5a351f): P1 0 resyncs; P2 3 = 1 action in
+  flight lost in the host restart (by design) + 2 refusals of the AI's END_CONSOLIDATION sent for
+  the other seat (AI4: per-seat drivers must not act for a seat they don't own).
+
 ## Tests
 
 - `room-cf-opening.test.ts` (cf_g01 codex-free opening, ~40 s): two in-process clients play

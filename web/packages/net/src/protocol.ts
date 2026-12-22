@@ -59,7 +59,7 @@ export type ClientMessage =
 export type ServerMessage =
   /** Godot initial_state / loaded_state: the full state at `seq` (join, rejoin past the kept log, resync). */
   /** `player` 0 = a spectator; `gameOver` once the room ended the game outside the engine (timeouts). */
-  | { t: 'snapshot'; v: number; room: string; player: number; seq: number; state: Dict; hashes: StateHashes; reason: 'join' | 'rejoin' | 'resync' | 'restore'; gameOver?: GameOver; rng?: RngShare }
+  | { t: 'snapshot'; v: number; room: string; player: number; seq: number; state: Dict; hashes: StateHashes; reason: 'join' | 'rejoin' | 'resync' | 'restore'; gameOver?: GameOver; rng?: RngShare; waitingOn?: number }
   /** Rejoin within the kept log: the results the client missed, in order. */
   | { t: 'catch_up'; fromSeq: number; results: ResultMessage[] }
   /** Godot action_result. */
@@ -117,6 +117,8 @@ export interface ResultMessage {
   events: unknown[];
   /** The room's seed source after the action (only with Room option `shareRng`). */
   rng?: RngShare;
+  /** The seat the game waits on after it (Room.waitingOn): clients act only when it is them. */
+  waitingOn?: number;
 }
 
 /** JSON round trip (what a real transport does); used by the in-process transport and tests. */

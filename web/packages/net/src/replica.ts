@@ -111,9 +111,10 @@ export class Replica {
     if (r.success) {
       this.sent.push(this.o.debug ? { type: String(action.type ?? ''), hash: this.syncHash, state: structuredClone(this.state) } : { type: String(action.type ?? ''), hash: this.syncHash });
       this.client.submit(sentCopy);
-    } else {
-      // A refused dispatch can keep mid-action writes (as Godot) and the local effect ran:
-      // not sent, so take the room's state back.
+    } else if (!(r.failure === 'invalid' || r.failure === 'no_handler' || r.failure === 'unported_action')) {
+      // A dispatch that failed INSIDE the phase's process can keep mid-action writes (as Godot):
+      // not sent, so take the room's state back. (A validation refusal writes nothing; the local
+      // effect it ran only touches the loadout memo the sync hash leaves out.)
       this.#needResync = true;
       if (this.sent.length === 0) this.resync();
     }

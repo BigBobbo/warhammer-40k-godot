@@ -124,16 +124,9 @@ export class TurnTimer {
     return this.deadlineAt;
   }
 
-  /** _afk_player_for_current_phase (an open room decision first: its deciding seat). */
+  /** _afk_player_for_current_phase (Room.waitingOn). */
   waitingOn(): number {
-    const open = this.room.openDecisions();
-    if (open.length > 0) return open[0].player;
-    const state = this.room.state;
-    const decider = getPendingStratagemWindowDecider(state);
-    if (decider > 0) return decider;
-    const hook = this.hooks().afkPlayer?.(this.room.ctx, state) ?? 0;
-    if (hook > 0) return hook;
-    return Math.trunc(Number(state.meta?.active_player ?? 0));
+    return this.room.waitingOn();
   }
 
   /** _get_timeout_for_current_phase (ms). */
