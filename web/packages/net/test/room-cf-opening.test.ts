@@ -254,11 +254,10 @@ test('seat checks: wrong token, wrong player claim, out of turn', () => {
   void startPhase;
 });
 
-test('the engine writes outside its Tx in this opening are caught and shipped (each one an engine defect)', () => {
+test('no engine write outside its Tx in this opening (Y4 fixed the loadout memo written by the overwatch offer queries)', () => {
   const { room } = newRoom();
   const ls = links(room);
   const cur = begin(room, ls);
   play(room, ls, 0, opening.script.length, cur);
-  // Known: the loadout memo (getSpecialWeaponModelIds: _loadout_version / _loadout_checked) written by a rules query.
-  for (const u of room.untrackedLog) for (const p of u.paths) assert.match(p, /^units\.[^.]+\._loadout_(version|checked)$/, `${u.actionType} seq ${u.seq}: ${p}`);
+  assert.deepEqual(room.untrackedLog, [], 'the safety net stayed silent');
 });

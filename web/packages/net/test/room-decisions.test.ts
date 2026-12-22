@@ -212,11 +212,14 @@ function playOpening(humanP2: boolean): { room: Room; a: InProcessLink; b: InPro
   const b = new InProcessLink(room, { player: 2, token: 'b', localEffect });
   assert.ok(a.connect() && b.connect());
   assert.ok(room.start().ok);
-  for (const e of opening.script) {
+  // up to P1's first END_MOVEMENT (it opens P2's FIRE OVERWATCH window; the script goes on into SHOOTING)
+  const end = opening.script.findIndex((e) => e.action.type === 'END_MOVEMENT');
+  assert.ok(end > 0);
+  for (const e of opening.script.slice(0, end + 1)) {
     const l = Math.trunc(Number(e.action.player ?? room.state.meta.active_player)) === 1 ? a : b;
     const seq = room.currentSeq;
     l.client.submit(e.action);
-    assert.equal(room.currentSeq, seq + 1, `${String(e.action.type)}: ${JSON.stringify(l.client.rejections.at(-1))}`);
+    assert.equal(room.currentSeq, seq + 1, `${String(e.action.type)} (P${l.client.o.player}${humanP2 ? ', P2 human' : ''}): ${JSON.stringify(l.client.rejections.at(-1))}`);
   }
   return { room, a, b };
 }
