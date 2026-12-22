@@ -118,7 +118,8 @@ test('availableActions: an injected source wins; a phase with no source answers 
   const state = cloneValue(source.initialState) as Obj;
   const api = createGameDebug({ ctx, state, availableActions: () => [{ type: 'X' }] });
   assert.deepEqual(api.availableActions(), [{ type: 'X' }]);
-  const bare = createGameDebug({ ctx, state: () => ({ ...state, meta: { ...state.meta, phase: 8 } }) });
+  // Every ported phase now has its own source (SHOOTING too, Y4); the 10e MORALE phase (12) has no handler.
+  const bare = createGameDebug({ ctx, state: () => ({ ...state, meta: { ...state.meta, phase: 12 } }) });
   const out = bare.availableActions();
-  assert.ok(!Array.isArray(out) && /SHOOTING/.test(out.error), JSON.stringify(out));
+  assert.ok(!Array.isArray(out) && /MORALE/.test(out.error), JSON.stringify(out));
 });
