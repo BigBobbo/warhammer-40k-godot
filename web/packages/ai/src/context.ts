@@ -35,15 +35,11 @@ import {
   stateTerrainPieces,
 } from '@w40k/engine/missions';
 import type { V } from '@w40k/engine/compat';
-import type { LoadoutContext } from '@w40k/engine/weapons';
-import { getUsedOncePerBattleAbilities } from '@w40k/engine/abilities';
-import { codexHandles, grenadeEligibleUnits, registry } from '@w40k/engine/stratagems';
-import { codexHandlerFor } from './codex/stratagem-ai.ts';
-import { CUSTODES_ABILITY_PREFIX, custodesAbilityAiScore } from './codex/custodes-katah.ts';
-import { engineRules } from './ports/engine-ports.ts';
 import { chargeTerrainPenalty, isPointInPolygonPx, legacyHeightInches, movementTerrainPenalty, type TerrainPiece } from '@w40k/engine/geometry';
-import { canUseStratagem, getImplementedFactionStratagemsForPlayer, getStratagem, playerCp } from '@w40k/engine/stratagems';
+import { findFactionStratagemByName } from '@w40k/engine/stratagems';
 import { createTargetingMemo, detectionRangeBaseInches, isModelHidden } from '@w40k/engine/targeting';
+import type { LoadoutContext } from '@w40k/engine/weapons';
+import { engineHiddenTerrain, engineRules, engineStratagems as engineStratagemsPorts } from './ports/engine-ports.ts';
 import type { AiData } from './data.ts';
 import type { AbilityEffectsTable } from './eval/abilities.ts';
 import type { AiLogger, AiMemory, Dict } from './memory.ts';
@@ -163,9 +159,9 @@ export interface TerrainPort {
   /** TerrainManager.terrain_features (the board's pieces). */
   terrainFeatures(): TerrainPiece[];
   canMoveThrough11e(...args: unknown[]): boolean;
-  /** TerrainManager.is_model_hidden(model, unit) (13.09, live state). */
+  /** TerrainManager.is_model_hidden(model, unit) (13.09; reads the live battle round / active player). */
   isModelHidden(model: Dict, unit: Dict): boolean;
-  /** TerrainManager.detection_range_base_inches(unit) */
+  /** TerrainManager.detection_range_base_inches(unit). */
   detectionRangeBaseInches(unit: Dict): number;
 }
 
@@ -175,6 +171,8 @@ export interface StratagemPort {
   canUseStratagem(player: number, stratagemId: string, unitId?: string): Dict;
   getStratagem(stratagemId: string): Dict;
   getImplementedFactionStratagemsForPlayer(player: number): unknown[];
+  /** StratagemManager.find_faction_stratagem_by_name(player, name) -> id or "" */
+  findFactionStratagemByName?(player: number, name: string): string;
   /** StratagemManager.get_grenade_eligible_units(player) -> [{unit_id, unit_name, ...}]. */
   getGrenadeEligibleUnits(player: number): Dict[];
   /** StratagemManager.stratagems.has(id) ? stratagems[id].cp_cost : default (AIDecisionMaker._get_stratagem_cp_cost). */
@@ -186,16 +184,17 @@ export interface CodexPort {
   waaaghMeleeBonusApplies(unit: Dict): boolean;
   waaaghEffectsSummary(): string;
   unitHasDetachmentChargeReroll(unitId: string): boolean;
-  /** UnitAbilityManager.get_used_once_per_battle_abilities(unit_id): spent abilities, oldest first. */
-  getUsedOncePerBattleAbilities(unitId: string): string[];
+  getUsedOncePerBattleAbilities(): Dict;
   /** FormationsPhase / detachment helpers the formations decider reaches through `load()` (Custodes / SM). */
   formationsHint(kind: string, ...args: unknown[]): unknown;
   /**
-   * decide_window_stratagem's free codex rule choices after the ka'tah pick, in Godot's order:
+   * decide_window_stratagem's free codex picks, in Godot's order: CustodesKatah.ai_pick,
    * OrkDetachments11e / CustodesDetachments / SWDetachments11e / SMDetachmentsA / B .ai_decide.
-   * {} = no pick, else {pick, kind ("Ork rule choice", ...), step_prefix ("Rule choice" | "Codex rule choice")}.
+   * {} (or {use: false}) = no pick.
    */
   windowRulePick(player: number, windowId: string, offers: readonly Dict[], ctx: Dict): Dict;
+  /** CustodesKatah.strip_katah_offers + `not OrkDetachments11e.is_rule_offer(o)`. */
+  stripRuleOffers(offers: readonly Dict[]): Dict[];
   /** AIDecisionMaker._codex_for_strat(strat): the codex handler of a stratagem row, or null for a core one. */
   codexForStrat(strat: Dict): CodexStratHandler | null;
   /** Datasheet ability offers (is_ability): CustodesAbilities / OrkAbilities11e / SW / SM ai_score. */
@@ -212,7 +211,12 @@ export interface CodexStratHandler {
 export interface SecondaryPort {
   getActiveMissions(player: number): unknown[];
   getDeckSize(player: number): number;
-  isInitialized(): boolean;
+  /** SecondaryMissionManager.is_initialized(player) (Godot takes the player; the arg is optional for old callers). */
+  isInitialized(player?: number): boolean;
+  /** SecondaryMissionManager.is_fixed_mode(player) */
+  isFixedMode?(player: number): boolean;
+  /** SecondaryMissionManager.get_pending_secondary_scores(player): [{mission_id, mission_name, vp, held}] */
+  getPendingSecondaryScores?(player: number): Dict[];
 }
 
 export interface AiContext {
@@ -326,23 +330,16 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
 /** StratagemManager over the engine's stratagem registry / validation. */
 export function engineStratagems(engine: EngineContext, state: State): StratagemPort {
   return {
-    getPlayerCp: (player) => playerCp(state, player),
-    canUseStratagem: (player, stratagemId, unitId = '') => canUseStratagem(engine, state, player, stratagemId, unitId) as unknown as Dict,
-    getStratagem: (stratagemId) => getStratagem(engine, state, stratagemId),
-    getImplementedFactionStratagemsForPlayer: (player) => getImplementedFactionStratagemsForPlayer(engine, state, player),
-    getGrenadeEligibleUnits: (player) => grenadeEligibleUnits(engine, state, player),
-    stratagemCpCost: (stratagemId, defaultCp) => {
-      const strats = registry(engine, state).stratagems as Dict;
-      if (!Object.hasOwn(strats, stratagemId)) return defaultCp;
-      const v = (strats[stratagemId] as Dict).cp_cost;
-      return v === undefined ? defaultCp : Math.trunc(Number(v));
-    },
+    ...engineStratagemsPorts(engine, state),
+    findFactionStratagemByName: (player, name) => findFactionStratagemByName(engine, state, player, name),
   };
 }
 
-/** A free codex rule-choice offer (ai_decide of the Ork / Custodes / SW / SM detachment modules). */
-export function isCodexRuleOffer(o: Dict): boolean {
-  return o.rule === true || /^(ork11e_rule_|cus11e_rule_|sw11e_rule_|sm11e_rule_)/.test(String(o.stratagem_id ?? ''));
+/** A window offer only codex code answers: ka'tah, a free rule choice, a datasheet ability, a codex-prefixed id. */
+export function isCodexWindowOffer(o: Dict): boolean {
+  const sid = String(o.stratagem_id ?? o.id ?? '');
+  if (o.katah_id !== undefined || o.rule === true || o.is_ability === true) return true;
+  return /^(cus11e_|ork11e_|sw11e_|sm11e_|faction_)/.test(sid);
 }
 
 function stubCodex(): CodexPort {
@@ -356,10 +353,11 @@ function stubCodex(): CodexPort {
     // Window hooks: a codex-free window carries only core offers, for which every
     // Godot codex hook answers "no pick" / keeps the offer; a codex offer stops here.
     windowRulePick: (_p, windowId, offers) => {
-      for (const o of offers) if (isCodexRuleOffer(o)) notPorted(u, `decide_window_stratagem codex rule choice ai_decide (${windowId}: ${String(o.stratagem_id ?? '')})`);
+      for (const o of offers) if (isCodexWindowOffer(o)) notPorted(u, `decide_window_stratagem codex rule / ka'tah pick (${windowId}: ${String(o.stratagem_id ?? '')})`);
       return {};
     },
-    codexForStrat: (strat) => notPorted(u, `AIDecisionMaker._codex_for_strat(${String(strat.id ?? '')}) without an engine context`),
+    stripRuleOffers: (offers) => offers.slice(),
+    codexForStrat: (strat) => (String(strat.id ?? '').startsWith('faction_') || isCodexWindowOffer(strat) ? notPorted(u, `AIDecisionMaker._codex_for_strat(${String(strat.id ?? '')})`) : null),
     abilityAiScore: (_p, sid) => notPorted(u, `codex ability offer ai_score (${sid})`),
   };
 }
@@ -394,25 +392,15 @@ export interface AiContextOptions {
 
 export function createAiContext(o: AiContextOptions): AiContext {
   const p = o.ports ?? {};
-  const rules: RulesPort = p.rules ?? (o.loadout !== undefined ? engineRules(o.engine, o.state, o.loadout) : stubRules());
-  const terrain: TerrainPort = p.terrain ?? engineTerrain(o.engine, o.state);
+  let rules: RulesPort = p.rules ?? stubRules();
+  let terrain: TerrainPort = p.terrain ?? engineTerrain(o.engine, o.state);
   const stratagems: StratagemPort = p.stratagems ?? engineStratagems(o.engine, o.state);
-  // UnitAbilityManager state lives in the engine state (src/abilities/unit.ts).
-  // _codex_for_strat: a row a codex dispatcher owns (engine codexHandles) needs that codex's AI
-  // handler (ai_kind / ai_score: Z sessions), not ported yet; a core row has none.
-  const codex: CodexPort = p.codex ?? {
-    ...stubCodex(),
-    getUsedOncePerBattleAbilities: (unitId) => getUsedOncePerBattleAbilities(o.state, unitId),
-    // decide_window_stratagem's ability offers: CustodesAbilities when it handles the id, else
-    // OrkAbilities11e; SW / SM ability modules override when they handle it.
-    abilityAiScore: (_p, sid, tid) => {
-      if (/^(sw11e_ab_|sm11e_ab_)/.test(sid) || sid.startsWith('sm11e_abc_')) notPorted('U (codex / faction & unit abilities)', `SW / SM ability offer ai_score (${sid})`);
-      if (sid.startsWith(CUSTODES_ABILITY_PREFIX)) return custodesAbilityAiScore(o.state, sid, tid);
-      return notPorted('U (codex / faction & unit abilities)', `OrkAbilities11e.ai_score (${sid})`);
-    },
-    codexForStrat: (strat) => (codexHandles(o.engine, o.state, strat) ? codexHandlerFor(ctxRef, strat) ?? notPorted('U (codex / faction & unit abilities)', `AIDecisionMaker._codex_for_strat(${String(strat.id ?? '')}): a codex row with no dispatcher`) : null),
-  };
-  const ctxRef: AiContext = {
+  if (o.loadout !== undefined) {
+    const er = engineRules(o.engine, o.state, o.loadout);
+    if (p.rules === undefined) rules = er;
+    if (p.terrain === undefined) terrain = engineHiddenTerrain(terrain, er, o.state);
+  }
+  return {
     mem: o.mem,
     log: o.log ?? noLog,
     debug: o.debug ?? noLog,
@@ -425,10 +413,9 @@ export function createAiContext(o: AiContextOptions): AiContext {
     rules,
     terrain,
     stratagems,
-    codex,
+    codex: p.codex ?? stubCodex(),
     secondaries: p.secondaries ?? stubSecondaries(),
   };
-  return ctxRef;
 }
 
 /** _debug_log_info / _plan_log style: print + DebugLogger.info. */

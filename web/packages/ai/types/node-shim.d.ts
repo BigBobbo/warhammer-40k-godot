@@ -50,3 +50,6 @@ declare const process: {
   exit(code?: number): never;
   exitCode?: number;
 };
+declare module 'node:perf_hooks' {
+  export const performance: { now(): number };
+}
