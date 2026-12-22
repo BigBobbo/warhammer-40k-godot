@@ -677,15 +677,14 @@ export function cus11eMeleeGrants(env: HookEnv, attacker: Dict, target: Dict, bo
 /** cus11e_melee_profile_bonus: the enhancement façade (enh) is absent codex-free -> {a:0, s:0, d:0, source:""}. */
 export function cus11eMeleeProfileBonus(env: HookEnv, attacker: Dict): Dict {
   const none = { a: 0, s: 0, d: 0, source: '' };
-  if (env.ctx.codex.has('enh')) return unported('3 codex', 'CustodesEnhancements.melee_profile_bonus', 'Custodes enhancement façade registered');
-  void attacker;
-  return none;
+  const e = env.ctx.codex.first('enh', env) as { melee_profile_bonus(a: Dict): Dict } | null | undefined;
+  return e ? e.melee_profile_bonus(attacker) : none;
 }
 
 /** cus11e_ranged_attacks_per_model (Not a Shell Wasted) */
-export function cus11eRangedAttacksPerModel(env: HookEnv, _actor: Dict): number {
-  if (env.ctx.codex.has('enh')) return unported('3 codex', 'CustodesEnhancements.ranged_attacks_bonus', 'Custodes enhancement façade registered');
-  return 0;
+export function cus11eRangedAttacksPerModel(env: HookEnv, actor: Dict, board: Dict = {}): number {
+  const e = env.ctx.codex.first('enh', env) as { ranged_attacks_bonus(a: Dict, b?: Dict): number } | null | undefined;
+  return e ? gdIntOf(e.ranged_attacks_bonus(actor, board)) : 0;
 }
 
 /** cus11e_invuln: CustodesDetachments.better_invuln */
