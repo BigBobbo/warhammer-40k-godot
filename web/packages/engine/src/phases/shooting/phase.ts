@@ -37,7 +37,7 @@ import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
 import { getEligibleTargets } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
-import { boardTargetingMemo, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
+import { boardTargetingMemo, memoHasEligibleTargets, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
 import { validateShoot } from '../../validate/shoot.ts';
 import { isAssaultWeapon, isMonsterOrVehicle, isPistolWeapon } from '../../weapons/keywords.ts';
 import { getWeaponProfile } from '../../weapons/catalog.ts';
@@ -164,6 +164,8 @@ export function createResult(success: boolean, changes: Change[] = [], error = '
 
 export class ShootingPhase {
   readonly ctx: EngineContext;
+  /** The context the phase was built with (before withShootingStratagemRules): the memo key of hasEligibleTargets. */
+  readonly baseCtx: EngineContext;
   readonly state: State;
   /** null: a read-only query (validate, should_complete, available actions) outside a dispatch. */
   readonly txOrNull: Tx | null;
@@ -172,6 +174,7 @@ export class ShootingPhase {
 
   constructor(ctx: EngineContext, state: State, tx: Tx | null) {
     this.ctx = withShootingStratagemRules(ctx, state);
+    this.baseCtx = ctx;
     this.state = state;
     this.txOrNull = tx;
   }
@@ -508,7 +511,8 @@ export class ShootingPhase {
 
   /** _has_eligible_targets (ShootingPhase.gd:4920). */
   hasEligibleTargets(unitId: string): boolean {
-    if (Object.keys(this.eligibleTargets(unitId, true)).length > 0) return true;
+    // Memoised per (tracked state, epoch, ctx, unit): rules/targeting-memo-cache.ts.
+    if (memoHasEligibleTargets(this.state, this.baseCtx, unitId, () => Object.keys(this.eligibleTargets(unitId, true)).length > 0)) return true;
     if (this.hasThroatSlittas(unitId) && this.throatSlittasTargets(unitId).length > 0) return true;
     return false;
   }
