@@ -158,6 +158,20 @@ try {
     check(st.ok === 'true' && /USE_HEROIC_INTERVENTION: ok/.test(st.text), `${vp.name} free Heroic Intervention used (${st.text})`);
     await shot('sw_hi_countercharge-answered');
 
+    // 5b. Sweeping Advance (SweepingAdvanceDialog.gd) for the Shield-Captain on Dawneagle Jetbike (g68, engine FIGHT state).
+    p = await open('cus_sweeping_advance');
+    check(p.dialog === 'SweepingAdvanceDialog', `${vp.name} cus_sweeping_advance: prompt ${p.dialog}`);
+    check(/SWEEPING ADVANCE · \[ ONCE PER BATTLE \]/.test(p.text) && /may make a Normal Move \(up to 12"\)/.test(p.text), `${vp.name} cus_sweeping_advance: header, badge and move line`);
+    check(JSON.stringify(p.buttons) === JSON.stringify(['Confirm Move', 'Decline']), `${vp.name} cus_sweeping_advance: buttons ${JSON.stringify(p.buttons)}`);
+    await shot('cus_sweeping_advance');
+    st = await answer('Decline');
+    check(st.ok === 'true' && /DECLINE_SWEEPING_ADVANCE: ok/.test(st.text), `${vp.name} Sweeping Advance declined (${st.text})`);
+    await page.goto('about:blank'); // same-hash navigation does not reload the demo
+    p = await open('cus_sweeping_advance');
+    st = await answer('Confirm Move');
+    check(st.ok === 'true' && /SWEEPING_ADVANCE: ok/.test(st.text), `${vp.name} Sweeping Advance confirmed (no models dragged: a 0" move) (${st.text})`);
+    await shot('cus_sweeping_advance-answered');
+
     // 6. Declare Battle Formations: UNIT SPLITS (SPACE WOLVES) first (FormationsDeclarationDialog.gd:102-108).
     p = await open('sw_formations');
     check(p.dialog === 'FormationsDeclarationDialog', `${vp.name} sw_formations: prompt ${p.dialog}`);
