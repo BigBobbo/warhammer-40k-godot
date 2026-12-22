@@ -78,7 +78,7 @@ Reading it:
 | lever | effect (estimate) | why it is a user decision |
 |---|---|---|
 | **Core count W** (budget is "W workers") | Wall time scales ~1/W (compute is 97% of worker time). W = 8: orks 166 → ~85 s now, ~46 s after the realistic levers ✓. Ironhands needs W ≈ 16 (realistic) or ≈ 10 (stretch). | It changes the machine the exit criterion is stated for. Browser W is `navigator.hardwareConcurrency`. |
-| **Horizon** (`--until-round N`, VP margin at round N) | Tree 5 ratios (not re-measured on tree 6): after 2 rounds = 0.59× (orks) / 0.47× (ironhands) of full-game time. With the realistic levers: orks ~55 s ✓, ironhands ~115 s. | It answers a different question (VP margin at round N, not final result). |
+| **Horizon** (`--until-round N`, VP margin at round N) | Measured on tree 6 (3x200, W = 4): after 1 round orks 38.4 s ✓ / ironhands 61.0 s; after 2 rounds orks 85.1 s / ironhands 204.6 s. With the realistic exact levers: after 2 rounds orks ~47 s ✓, ironhands ~104 s; after 1 round both pass (ironhands ~31 s). | It answers a different question (VP margin at round N, not final result). |
 | **Fewer play-outs** (3 × n with n < 200) | Linear in n: n = 100 halves time and widens the CIs ~1.4×. | It changes the statistical power of the what-if. |
 | **Cheaper rollout policy** (legal / random, or a lighter AI for future turns) | AI thinking is 24–34% of compute (L4a + L4b + the AI part of L4c). Games played by another policy are different games. | It changes the game outcomes being estimated. |
 | **Adaptive stopping** (stop a candidate once its CI separates) | Often 2–4× fewer play-outs for clear-cut decisions. | It changes the exit criterion's fixed 3×200 to a sequential test. |
@@ -87,7 +87,7 @@ Reading it:
 ## Not measured / caveats
 
 - **Ceilings are estimates.** None of these levers is implemented; a lever's owner should measure the real share removed with `bench-game` (A/B, same seeds) and `--check`.
-- The tree-6 horizons (after 1 and 2 rounds) were not re-run. The horizon row above uses tree-5 ratios.
+- Horizons were measured on tree 6 (README); the 'with levers' horizon figures assume the same speed-up as full games.
 - Shares come from one 8-game profile per root, sampled at ~1 ms. Small buckets (< 1%) carry ±0.3 pt sampling noise.
 - **Stale scenario pins (owner of `sim/test/scenarios-ai.test.ts` should re-pin):** `scenarios-ai.test.ts` has 2 tests that fail on trees 5 and 6, `custodian_charge_congested_ovals` and `horde_movement`.
   - Both expect `blocked` because SCORING / SHOOTING had no availableActions when they were pinned. On the integration tree they play on (`pass`).

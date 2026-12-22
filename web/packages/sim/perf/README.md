@@ -110,7 +110,7 @@ AI1 d2a85c76 (epoch contract) was also measured alone, as tree 5 + AI1:
 
 - Orks is mostly longer games: ms/action 2.06, vs about 2.0 on tree 5.
 - Ironhands is mostly costlier actions: 4.2 ms/action, up about 40%, from terrain LOS.
-- Horizons (after 1 or 2 rounds) were not re-run on tree 6.
+- Horizons, 3x200 on 4 workers (orks root starts R1, ironhands R2): orks after 1 round 38.4 s (tree 5: 37.2), after 2 rounds 85.1 s (82.6); ironhands after 1 round 61.0 s (53.6), after 2 rounds 204.6 s (174.4).
 
 Profiles: `tree-6/profile-<root>.md`. The new #1 self entry on both roots is `segmentIntersectsSegmentPx` (ironhands 10.3%, orks 7.0%), via `isPointInPolygonPx`, which has no bbox rejection.
 
