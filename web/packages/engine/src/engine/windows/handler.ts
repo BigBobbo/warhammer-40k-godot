@@ -28,6 +28,7 @@ import type { WindowPhaseSpec } from './state.ts';
 import { WINDOW_ACTION_TYPES, consumeWindowDiffs, openStratagemWindows, processWindowAction, validateWindowAction } from './queue.ts';
 import type { WindowEntry } from './state.ts';
 import { evSnapshot, windowEventsBegin, windowEventsEnd, windowEventsFlush } from './events.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 /** Actions that stay legal while a window is pending (BasePhase._window_exempt_action). */
 const exempt = (type: string): boolean => type.startsWith('DEBUG_');
@@ -87,7 +88,7 @@ export function withStratagemWindows(handler: PhaseHandler, spec: WindowPhaseSpe
       const sync = result.changes;
       if (sync.length > 0) result.window_sync_diffs = sync;
       result.changes = [];
-      if (hasPendingStratagemWindow(state)) result.stratagem_window_opened = structuredClone(getPendingStratagemWindow(state));
+      if (hasPendingStratagemWindow(state)) result.stratagem_window_opened = cloneStructured(getPendingStratagemWindow(state));
       return result;
     },
     shouldComplete: handler.shouldComplete,
