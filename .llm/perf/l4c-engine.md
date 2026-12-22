@@ -26,6 +26,8 @@ It does not apply to claude/w40k-ai4-driver itself: that branch lacks the tree-7
 
 - `bench-game --check` against `tree-7/perf7-*.json` (seeds 11-13): OK on both roots, normal and `W40K_OWNED_FREEZE=1`, after every step.
 - Engine tests matching movement / segment / charge / terrain / wall: 173/173.
+- Full engine suite: 3661 pass, 1 fail. The failure is `sw11e-hook-goldens.test.ts`, which also fails on the unpatched base (f4e799623), so it is not from this patch. On claude/w40k-ai4-driver it passes (the oracleBundleUrl fix).
+- Freeze mode (`W40K_OWNED_FREEZE=1`) `--check`: OK on both roots on the final patch.
 - New tests:
   - `wall-overlap-memo.test.ts`: writes outside board keep the memo; board writes, replaced pieces and writes inside the pipeline drop it.
   - `movement-terrain-memo.test.ts`: the memo gives the same answers as per-call computation over a grid, sees terrain writes, and keeps -0 apart from 0.
