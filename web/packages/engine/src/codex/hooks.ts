@@ -28,6 +28,11 @@
 //   concat  arrays concatenated (offers, diffs, candidates)
 //   first   the first implementation whose result is not the neutral value
 //           (or not undefined) wins
+//   min_positive  RulesEngine._better_fnp over the implementations: the lowest
+//           positive value, 0 when none (FNP thresholds)
+//   pipe    called in order; each returns a dict, and when its `pipe.when` field
+//           is non-empty its `pipe.value` field replaces args[foldArg] for the
+//           next one (allocated_damage: {damage, note})
 
 import { HOOK_SPECS } from './hook-sites.generated.ts';
 import type { HookArgs, HookKind, HookKinds, HookResult, HookSpec } from './hook-sites.generated.ts';
@@ -188,11 +193,58 @@ export class CodexHooks {
     return neutralCopy(neutral);
   }
 
+  /** RulesEngine._better_fnp over the implementations (lower positive wins; 0 = none). */
+  minPositive<N extends HooksOfKind<'min_positive'>>(name: N, env: HookEnv, ...args: HookArgs[N]): number {
+    let best = Number(HOOK_SPECS[name].neutral ?? 0);
+    for (const r of this.#list(name, 'min_positive')) {
+      const v = Math.trunc(Number(r.impl(env, ...(args as unknown[])) ?? 0));
+      if (best <= 0) best = v;
+      else if (v > 0) best = Math.min(best, v);
+    }
+    return best;
+  }
+
+  /**
+   * Sequential hooks: each implementation sees the previous one's value in
+   * args[foldArg]. Returns the final value and every implementation's result
+   * (with its source) in call order, for the call site's log.
+   */
+  pipe<N extends HooksOfKind<'pipe'>>(name: N, env: HookEnv, ...args: HookArgs[N]): { value: unknown; results: Array<{ source: string; result: { [key: string]: any } }> } {
+    const spec = HOOK_SPECS[name] as HookSpec;
+    const i = spec.foldArg ?? 0;
+    const field = spec.pipe?.value ?? 'value';
+    const when = spec.pipe?.when ?? '';
+    const a = (args as unknown as unknown[]).slice();
+    const results: Array<{ source: string; result: { [key: string]: any } }> = [];
+    for (const r of this.#list(name, 'pipe')) {
+      const res = r.impl(env, ...a) as { [key: string]: any } | undefined;
+      if (res === undefined || res === null) continue;
+      results.push({ source: r.source, result: res });
+      const gate = when === '' ? true : res[when] !== undefined && res[when] !== null && res[when] !== '' && res[when] !== false;
+      if (gate && res[field] !== undefined) a[i] = res[field];
+    }
+    return { value: a[i], results };
+  }
+
+  /**
+   * `any` over the implementations from the named Godot scripts only (a call
+   * site that consults a subset, e.g. ChargeMove11e.gd:48 -> CustodesAbilities
+   * only; GODOT DEFECT R5). `scripts` match the source tag's first segment.
+   */
+  anyOf<N extends HooksOfKind<'any'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): boolean {
+    for (const r of this.#list(name, 'any')) {
+      if (!scripts.includes(r.source.split('.')[0])) continue;
+      if (r.impl(env, ...(args as unknown[]))) return true;
+    }
+    return false;
+  }
+
   /** Call any hook by name with its own combination (tools and tests; ported sites use the typed methods). */
   call<N extends HookName>(name: N, env: HookEnv, ...args: HookArgs[N]): unknown {
     const kind = HOOK_SPECS[name].kind as HookKind;
-    const self = this as unknown as Record<HookKind, (n: HookName, e: HookEnv, ...a: unknown[]) => unknown>;
-    return self[kind].call(this, name, env, ...(args as unknown[]));
+    const method = kind === 'min_positive' ? 'minPositive' : kind;
+    const self = this as unknown as Record<string, (n: HookName, e: HookEnv, ...a: unknown[]) => unknown>;
+    return self[method].call(this, name, env, ...(args as unknown[]));
   }
 }
 

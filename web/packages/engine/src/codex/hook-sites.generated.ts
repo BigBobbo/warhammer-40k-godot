@@ -571,7 +571,7 @@ export interface HookResult {
   wound_effects: unknown[];
 }
 
-export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first';
+export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe';
 
 /** How the implementations of each hook combine. */
 export interface HookKinds {
@@ -585,7 +585,7 @@ export interface HookKinds {
   advance_roll_six: 'any';
   after_unit_shot: 'concat';
   ai_formation_pick: 'first';
-  allocated_damage: 'first';
+  allocated_damage: 'pipe';
   allowed_dispositions: 'concat';
   allows_battle_shocked_target: 'any';
   allows_first_round_ingress: 'any';
@@ -667,8 +667,8 @@ export interface HookKinds {
   filter_hit_stack: 'concat';
   fire_overwatch_reoffer: 'first';
   first_round_ingress_units: 'concat';
-  fnp_vs: 'sum';
-  fnp_vs_mortal: 'sum';
+  fnp_vs: 'min_positive';
+  fnp_vs_mortal: 'min_positive';
   fod_roll: 'first';
   fod_roll_modifier: 'first';
   fod_rule: 'first';
@@ -795,7 +795,7 @@ export interface HookKinds {
   reserves_points_value: 'sum';
   resolve_reactive_charge: 'first';
   resolve_superior_creation: 'first';
-  restrict_fight_candidates: 'concat';
+  restrict_fight_candidates: 'fold';
   roll_bonus: 'first';
   roll_charge_dice: 'concat';
   salvus_active: 'any';
@@ -831,7 +831,7 @@ export interface HookKinds {
   transport_space: 'fold';
   transport_space_per_model: 'sum';
   ug_on_targets_confirmed: 'first';
-  unit_fnp: 'sum';
+  unit_fnp: 'min_positive';
   unit_has_fought_entries: 'concat';
   unit_ranged_assault_11e: 'any';
   use: 'first';
@@ -856,6 +856,8 @@ export interface HookSpec {
   readonly section: string;
   readonly kind: HookKind;
   readonly foldArg?: number;
+  /** pipe: result[value] is threaded into args[foldArg] when result[when] is non-empty. */
+  readonly pipe?: { readonly value: string; readonly when: string };
   /** Absent when it could not be derived from the Godot source (see neutralFrom). */
   readonly neutral?: unknown;
   readonly neutralFrom: string;
@@ -972,8 +974,10 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   allocated_damage: {
     section: "rules",
-    kind: "first",
-    neutralFrom: "scripts/codex/custodes/CustodesAbilities.gd:587 (NOT DERIVED: first return \"out\"; the Phase 2 call site supplies the codex-free value)",
+    kind: "pipe",
+    foldArg: 0,
+    pipe: {"value":"damage","when":"note"},
+    neutralFrom: "scripts/codex/custodes/CustodesAbilities.gd:587 (NOT DERIVED: first return \"out\"; the Phase 2 call site supplies the codex-free value); OVERRIDE kind pipe(damage): RulesEngine.gd:3740-3747 / :2044-2051 apply CustodesAbilities:584 then SMAbilitiesB:750, threading result.damage when result.note != \"\"",
     impls: ["scripts/codex/custodes/CustodesAbilities.gd:584","scripts/codex/space_marines/SMAbilitiesB.gd:750"],
     sites: [
       "autoloads/RulesEngine.gd:2044 _resolve_overwatch_assignment -> CustodesAbilities",
@@ -1288,7 +1292,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "charge",
     kind: "any",
     neutral: false,
-    neutralFrom: "scripts/codex/space_marines/SMAbilitiesC.gd:689 (guard return)",
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesC.gd:689 (guard return); OVERRIDE note (GODOT DEFECT R5): ChargeMove11e.gd:48 consults CustodesAbilities only; RulesEngine.gd:12077-12081 / ChargePhase.gd:2016-2020 both. Sites keep their own subset (CodexHooks.anyOf)",
     impls: ["scripts/codex/custodes/CustodesAbilities.gd:650","scripts/codex/space_marines/SMAbilitiesC.gd:687"],
     sites: [
       "autoloads/RulesEngine.gd:12077 eligible_to_charge -> CustodesAbilities",
@@ -1898,9 +1902,9 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   fnp_vs: {
     section: "rules",
-    kind: "sum",
+    kind: "min_positive",
     neutral: 0,
-    neutralFrom: "scripts/codex/space_marines/SMAbilitiesA.gd:771 (guard return)",
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesA.gd:771 (guard return); OVERRIDE kind min_positive: combined with RulesEngine._better_fnp (RulesEngine.gd:16755, :16763, :16766)",
     impls: ["scripts/codex/custodes/CustodesKatah.gd:557","scripts/codex/space_marines/SMAbilitiesA.gd:769"],
     sites: [
       "autoloads/RulesEngine.gd:16755 _conditional_fnp -> CustodesKatah",
@@ -1909,9 +1913,9 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   fnp_vs_mortal: {
     section: "rules",
-    kind: "sum",
+    kind: "min_positive",
     neutral: 0,
-    neutralFrom: "scripts/codex/space_marines/SMCodex11e.gd:377 (guard return)",
+    neutralFrom: "scripts/codex/space_marines/SMCodex11e.gd:377 (guard return); OVERRIDE kind min_positive: combined with RulesEngine._better_fnp (RulesEngine.gd:16758, :16760, :16766)",
     impls: ["scripts/codex/space_wolves/SWCodex11e.gd:230","scripts/codex/space_marines/SMCodex11e.gd:375"],
     sites: [
       "autoloads/RulesEngine.gd:16758 _conditional_fnp -> SWCodex11e",
@@ -3346,9 +3350,9 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   restrict_fight_candidates: {
     section: "rules",
-    kind: "concat",
-    neutral: [],
-    neutralFrom: "scripts/codex/custodes/CustodesCodex11e.gd:404 (Array, no constant return: neutral [] ASSUMED)",
+    kind: "fold",
+    foldArg: 1,
+    neutralFrom: "scripts/codex/custodes/CustodesCodex11e.gd:404 (Array, no constant return: neutral [] ASSUMED); OVERRIDE kind fold(candidates): FightSequencer.gd:189-191 threads the candidates through CustodesCodex11e:404 then SMCodex11e:438",
     impls: ["scripts/codex/custodes/CustodesCodex11e.gd:404","scripts/codex/space_marines/SMCodex11e.gd:438"],
     sites: [
       "scripts/rules/FightSequencer.gd:189 selectable_units -> CustodesCodex11e",
@@ -3758,9 +3762,9 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   unit_fnp: {
     section: "rules",
-    kind: "sum",
+    kind: "min_positive",
     neutral: 0,
-    neutralFrom: "scripts/codex/space_marines/SMAbilitiesC.gd:751 (guard return)",
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesC.gd:751 (guard return); OVERRIDE kind min_positive: combined with RulesEngine._better_fnp (RulesEngine.gd:16715-16716, :16766)",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:645","scripts/codex/space_marines/SMAbilitiesC.gd:749"],
     sites: [
       "autoloads/RulesEngine.gd:16715 get_unit_fnp -> CustodesDetachments",

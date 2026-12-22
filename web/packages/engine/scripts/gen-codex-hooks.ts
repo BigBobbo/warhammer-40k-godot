@@ -291,7 +291,7 @@ function findAccessors(files: string[]): Map<string, Set<string>> {
 
 // ---------------------------------------------------------------- hook specs
 
-type Kind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first';
+type Kind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe';
 
 const TS_TYPE: Record<string, string> = {
   int: 'number',
@@ -345,6 +345,8 @@ interface HookSpec {
   kind: Kind;
   /** fold: index of the argument that is threaded through the implementations. */
   foldArg?: number;
+  /** pipe: the result field threaded into args[foldArg], and the field that must be non-empty for it to be. */
+  pipe?: { value: string; when: string };
   neutral: unknown;
   /** Where the neutral value comes from (file:line of the guard return), or why it is inferred. */
   neutralFrom: string;
@@ -387,6 +389,9 @@ function baseName(module: string): string {
  */
 interface SpecOverride {
   params?: HookSpec['params'];
+  kind?: Kind;
+  foldArg?: number;
+  pipe?: { value: string; when: string };
   neutral?: unknown;
   note: string;
 }
@@ -402,6 +407,37 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
     params: [{ name: 'phase', type: 'number | string', optional: false }],
     note: 'OVERRIDE params: int phase from BasePhase.exit_phase (CustodesDetachments.gd:1202), String phase name from Fight/ShootingPhase._on_phase_exit (OrkDetachments11e.gd:1320)',
   },
+  // A filter chain, not a list: FightSequencer.gd:189-191 passes eligible_units(...) through
+  // CustodesCodex11e.restrict_fight_candidates (:404, returns `candidates` unchanged unless
+  // INDOMITABLE GUARDIANS forces one) and its result through SMCodex11e.restrict_fight_candidates
+  // (:438, itself a chain over its consumers). Read as Array -> concat / [] (session R, R6).
+  restrict_fight_candidates: {
+    kind: 'fold',
+    foldArg: 1,
+    neutral: undefined,
+    note: 'OVERRIDE kind fold(candidates): FightSequencer.gd:189-191 threads the candidates through CustodesCodex11e:404 then SMCodex11e:438',
+  },
+  // Godot never adds FNP values: each codex value is combined with RulesEngine._better_fnp
+  // (RulesEngine.gd:16766: the lower positive value; 0 = none), e.g. :16715-16716 unit_fnp,
+  // :16755 / :16763 fnp_vs, :16758 / :16760 fnp_vs_mortal (session Q).
+  unit_fnp: { kind: 'min_positive', neutral: 0, note: 'OVERRIDE kind min_positive: combined with RulesEngine._better_fnp (RulesEngine.gd:16715-16716, :16766)' },
+  fnp_vs: { kind: 'min_positive', neutral: 0, note: 'OVERRIDE kind min_positive: combined with RulesEngine._better_fnp (RulesEngine.gd:16755, :16763, :16766)' },
+  fnp_vs_mortal: { kind: 'min_positive', neutral: 0, note: 'OVERRIDE kind min_positive: combined with RulesEngine._better_fnp (RulesEngine.gd:16758, :16760, :16766)' },
+  // Sequential, not first-wins: RulesEngine.gd:3740-3747 (and :2044-2051) calls
+  // CustodesAbilities.allocated_damage (:584, Praesidium Shield) and, with the damage it
+  // returned when its note is non-empty, SMAbilitiesB.allocated_damage (:750, Refuse to Yield).
+  // Each returns {damage, note}; neutral = {damage: <input>, note: ""} (session Q).
+  allocated_damage: {
+    kind: 'pipe',
+    foldArg: 0,
+    pipe: { value: 'damage', when: 'note' },
+    neutral: undefined,
+    note: 'OVERRIDE kind pipe(damage): RulesEngine.gd:3740-3747 / :2044-2051 apply CustodesAbilities:584 then SMAbilitiesB:750, threading result.damage when result.note != ""',
+  },
+  // R5 (GODOT DEFECT, kept per site): ChargeMove11e.gd:48 consults only CustodesAbilities.blocks_charge,
+  // RulesEngine.gd:12077-12081 and ChargePhase.gd:2016-2020 consult Custodes and SMAbilitiesC.
+  // The kind stays `any`; a site that consults a subset uses CodexHooks.anyOf(name, scripts, ...).
+  blocks_charge: { note: 'OVERRIDE note (GODOT DEFECT R5): ChargeMove11e.gd:48 consults CustodesAbilities only; RulesEngine.gd:12077-12081 / ChargePhase.gd:2016-2020 both. Sites keep their own subset (CodexHooks.anyOf)' },
 };
 
 function applyOverrides(specs: HookSpec[]): HookSpec[] {
@@ -409,6 +445,12 @@ function applyOverrides(specs: HookSpec[]): HookSpec[] {
     const o = OVERRIDES[s.name];
     if (o === undefined) continue;
     if (o.params !== undefined) s.params = o.params;
+    if (o.kind !== undefined) {
+      s.kind = o.kind;
+      s.foldArg = o.foldArg;
+      s.pipe = o.pipe;
+      s.returns = o.kind === 'fold' ? s.params[o.foldArg!]?.type ?? 'unknown' : o.kind === 'min_positive' ? 'number' : o.kind === 'pipe' ? 'Dict' : s.returns;
+    }
     if (Object.prototype.hasOwnProperty.call(o, 'neutral')) s.neutral = o.neutral;
     s.neutralFrom = `${s.neutralFrom}; ${o.note}`;
   }
@@ -563,7 +605,7 @@ function render(specs: HookSpec[], siteCount: number): string {
   for (const s of specs) out.push(`  ${s.name}: ${s.returns};`);
   out.push('}');
   out.push('');
-  out.push("export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first';");
+  out.push("export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe';");
   out.push('');
   out.push('/** How the implementations of each hook combine. */');
   out.push('export interface HookKinds {');
@@ -574,6 +616,8 @@ function render(specs: HookSpec[], siteCount: number): string {
   out.push('  readonly section: string;');
   out.push('  readonly kind: HookKind;');
   out.push('  readonly foldArg?: number;');
+  out.push('  /** pipe: result[value] is threaded into args[foldArg] when result[when] is non-empty. */');
+  out.push('  readonly pipe?: { readonly value: string; readonly when: string };');
   out.push('  /** Absent when it could not be derived from the Godot source (see neutralFrom). */');
   out.push('  readonly neutral?: unknown;');
   out.push('  readonly neutralFrom: string;');
@@ -587,6 +631,7 @@ function render(specs: HookSpec[], siteCount: number): string {
     out.push(`    section: ${JSON.stringify(s.section)},`);
     out.push(`    kind: ${JSON.stringify(s.kind)},`);
     if (s.foldArg !== undefined) out.push(`    foldArg: ${s.foldArg},`);
+    if (s.pipe !== undefined) out.push(`    pipe: ${JSON.stringify(s.pipe)},`);
     if (s.neutral !== undefined) out.push(`    neutral: ${JSON.stringify(s.neutral)},`);
     out.push(`    neutralFrom: ${JSON.stringify(s.neutralFrom)},`);
     out.push(`    impls: ${JSON.stringify(s.impls)},`);

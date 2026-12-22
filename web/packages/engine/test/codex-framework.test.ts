@@ -317,3 +317,36 @@ test('setup hooks are neutral for codex-free units (the cf_* bundles keep replay
   assert.equal(codex.first('warlord_block_reason', e, u, []), '');
   assert.deepEqual(codex.each('on_phase_exit', e, Phase.DEPLOYMENT), []);
 });
+
+// ---------------------------------------------------------------- registry kinds fixed from Godot evidence (OVERRIDES)
+
+test('hook kinds: FNP = _better_fnp, allocated_damage = pipe, restrict_fight_candidates = fold, blocks_charge per site', () => {
+  const e = env({ units: {} });
+  const c = new CodexHooks();
+  assert.equal(c.minPositive('unit_fnp', e, {}), 0, 'none registered: no FNP');
+  c.register('unit_fnp', () => 0, 'CustodesDetachments.unit_fnp').register('unit_fnp', () => 5, 'SMAbilitiesC.unit_fnp');
+  assert.equal(c.minPositive('unit_fnp', e, {}), 5, '0 = none');
+  c.register('unit_fnp', () => 4, 'X.unit_fnp').register('unit_fnp', () => 6, 'Y.unit_fnp');
+  assert.equal(c.minPositive('unit_fnp', e, {}), 4, 'lower positive wins (never a sum)');
+
+  // RulesEngine.gd:3740-3747: Praesidium Shield (-1, min 1) then Refuse to Yield on the result.
+  const minusOne = (label: string) => (_e: unknown, dmg: number) => (dmg > 1 ? { damage: Math.max(1, dmg - 1), note: `${label}: -1` } : { damage: dmg, note: '' });
+  c.register('allocated_damage', minusOne('PS'), 'CustodesAbilities.allocated_damage').register('allocated_damage', minusOne('RY'), 'SMAbilitiesB.allocated_damage');
+  const p3 = c.pipe('allocated_damage', e, 3, {}, {}, 0);
+  assert.equal(p3.value, 1);
+  assert.deepEqual(p3.results.map((r) => r.result.note), ['PS: -1', 'RY: -1']);
+  const p2 = c.pipe('allocated_damage', e, 2, {}, {}, 0);
+  assert.equal(p2.value, 1, 'the second sees 1 and does nothing');
+  assert.deepEqual(p2.results.map((r) => r.result.note), ['PS: -1', '']);
+  assert.equal(new CodexHooks().pipe('allocated_damage', e, 4, {}, {}, 0).value, 4, 'neutral: the input damage');
+
+  c.register('restrict_fight_candidates', (_e, _p, cands) => (cands.includes('B') ? ['B'] : cands), 'CustodesCodex11e.restrict_fight_candidates');
+  c.register('restrict_fight_candidates', (_e, _p, cands) => cands.filter((x) => x !== 'A'), 'SMCodex11e.restrict_fight_candidates');
+  assert.deepEqual(c.fold('restrict_fight_candidates', e, 1, ['A', 'B', 'C']), ['B']);
+  assert.deepEqual(c.fold('restrict_fight_candidates', e, 1, ['A', 'C']), ['C']);
+  assert.deepEqual(new CodexHooks().fold('restrict_fight_candidates', e, 1, ['A']), ['A'], 'neutral: the candidates unchanged');
+
+  c.register('blocks_charge', () => false, 'CustodesAbilities.blocks_charge').register('blocks_charge', () => true, 'SMAbilitiesC.blocks_charge');
+  assert.equal(c.any('blocks_charge', e, {}), true, 'RulesEngine.eligible_to_charge: both');
+  assert.equal(c.anyOf('blocks_charge', ['CustodesAbilities'], e, {}), false, 'ChargeMove11e.gd:48: Custodes only (GODOT DEFECT R5)');
+});

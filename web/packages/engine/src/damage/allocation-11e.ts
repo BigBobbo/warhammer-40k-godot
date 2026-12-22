@@ -33,6 +33,9 @@ import type { AllocGroup } from './allocation.ts';
 import { applyHalfDamage, betterFnp, conditionalFnp, getModelFnpVs, getUnitFnpVs, getUnitHalfDamage, rollFeelNoPain } from './fnp.ts';
 import { materializeAllocation11e } from './damage.ts';
 
+/** The dice-log source Godot writes for each allocated_damage implementation (RulesEngine.gd:3742, :3746). */
+const ALLOCATED_DAMAGE_LABEL: { readonly [script: string]: string } = { CustodesAbilities: 'Praesidium Shield', SMAbilitiesB: 'Refuse to Yield' };
+
 /** `result` as the attack resolvers carry it: Godot appends dice blocks and diffs in place. */
 export interface AttackResult {
   diffs: Change[];
@@ -176,10 +179,12 @@ export function applySavesViaAllocation11e(env: HookEnv, result: AttackResult, t
       let dmg = m.dmg;
       if (modelIndex >= 0 && modelIndex < models.length) {
         // WP-C7 Praesidium Shield (Custodes), WP-M4b Refuse to Yield (SM): per-model -1 D.
-        const res = env.ctx.codex.first('allocated_damage', env, dmg, targetUnit, models[modelIndex], m.minus) as Dict | undefined;
-        if (res !== undefined && isDict(res) && str(get(res, 'note', '')) !== '') {
+        // RulesEngine.gd:3740-3747: CustodesAbilities then SMAbilitiesB, each on the damage the previous returned (hook kind `pipe`).
+        const piped = env.ctx.codex.pipe('allocated_damage', env, dmg, targetUnit, models[modelIndex], m.minus);
+        for (const { source, result: res } of piped.results) {
+          if (!isDict(res) || str(get(res, 'note', '')) === '') continue;
           dmg = gdIntOf(res.damage);
-          result.dice.push({ context: 'damage_modifier', source: str(get(res, 'source', 'allocated_damage')), message: str(res.note) });
+          result.dice.push({ context: 'damage_modifier', source: ALLOCATED_DAMAGE_LABEL[source.split('.')[0]] ?? str(get(res, 'source', 'allocated_damage')), message: str(res.note) });
         }
       }
       let fnp = unitFnpValue;
