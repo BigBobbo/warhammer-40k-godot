@@ -315,7 +315,7 @@ const inner: PhaseHandler = {
    * GODOT DEFECT Y6-3: kill credits, secondary kill reports and Deadly Demise land after the
    * action was recorded, so a replay sees them in the NEXT step's hash.
    */
-  afterAction(ctx: EngineContext, state: State, tx: Tx): void {
+  afterAction(ctx: EngineContext, state: State, _action: Action, tx: Tx): void {
     const changes = pendingKillScan.get(tx);
     pendingKillScan.delete(tx);
     if (changes === undefined) return;
@@ -337,8 +337,8 @@ const inner: PhaseHandler = {
   unrecordedCompletion: () => ({ type: 'END_FIGHT' }),
 };
 
-/** The Fight phase handler (FightPhase + BasePhase windows). */
-export const fightPhase: PhaseHandler = withStratagemWindows(inner, SPEC);
+/** The Fight phase handler (FightPhase + BasePhase windows); the kill-scan tail runs outside the window wrapper. */
+export const fightPhase: PhaseHandler = { ...withStratagemWindows(inner, SPEC), afterAction: inner.afterAction };
 
 /** FightPhase.get_available_actions */
 export function fightAvailableActionsFor(ctx: EngineContext, state: State): Dict[] {

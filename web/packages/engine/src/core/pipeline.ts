@@ -115,8 +115,8 @@ export function dispatch(ctx: EngineContext, state: State, action: Action, opts:
 
   // Completion check, only if the action did not already move the game to another phase.
   if (Number(state.meta.phase) === phase && handler.shouldComplete?.(ctx, state)) completePhase(ctx, state, tx);
-  // The phase's execute_action tail after the hash point (kill scans).
-  handler.afterAction?.(ctx, state, tx);
+  // The phase's execute_action override, after BasePhase.execute_action returned (kill scan).
+  handler.afterAction?.(ctx, state, action, tx);
   runDeferredCompletions(ctx, state, tx);
 
   return finish(tx, { success: true, phase, action: recorded, result: rest });

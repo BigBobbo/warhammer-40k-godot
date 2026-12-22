@@ -73,14 +73,6 @@ export interface PhaseHandler {
    */
   completionHold?(ctx: EngineContext, state: State): string | null;
   /**
-   * The phase's own execute_action tail AFTER BasePhase.execute_action returned,
-   * i.e. after action_taken (the replay bundle's hash point for the action) and
-   * the completion check: FightPhase / ShootingPhase run their kill scan here
-   * (FightPhase.gd:372-382, ShootingPhase.gd:280-292). Runs even when the action
-   * already left the phase (Godot finishes the call on the old instance).
-   */
-  afterAction?(ctx: EngineContext, state: State, tx: Tx): void;
-  /**
    * Replay only (Godot oracle gap): an action that completed the phase inside
    * process_action is never recorded — PhaseManager disconnects the outgoing
    * phase's action_taken before BasePhase emits it — so a bundle shows the
@@ -91,6 +83,14 @@ export interface PhaseHandler {
    * diffs) and dispatches it. Null: none can be inferred.
    */
   unrecordedCompletion?(ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[] }): Action | null;
+  /**
+   * A phase's execute_action override that runs AFTER BasePhase.execute_action
+   * returned, i.e. after action_taken and the completion check (Shooting /
+   * Fight: the kill scan on the result's changes, ShootingPhase.gd:280). Called
+   * on the handler that processed the action, even if the action completed the
+   * phase (Godot runs the old instance's code). Not called on failure.
+   */
+  afterAction?(ctx: EngineContext, state: State, action: Action, tx: Tx): void;
 }
 
 export class PhaseRegistry {
