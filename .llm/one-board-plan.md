@@ -145,6 +145,9 @@ units 'in', pointer-events none):
 | `arriveLayer` | `arriveSvg` (reserves arrival: defs + layer) | identical, A (25 holes, closed zone) and B |
 | `trailsLayer` | `trailsSvg` (each unit's move this turn: dotted line + inches / Adv / FB, charge leg + roll needed) | identical (a 4" move on a turn step, `__calc.board().trailList`, label scale read from the calc) — S4b |
 | `startOutlineLayer` (+ `calcShapeSvg`) | the `data-start` group (bases where the unit started the turn, dashed) + `shapeSvg` | identical — S4b |
+| `measureLayer` (+ `fmtIn`) | `measureSvg` (table set-up: each area's corner nearest an edge, each objective) | identical (44 pieces, 5 objectives) — S4b |
+| `seeLayer` | `seeSvg` (👁 what the selected unit can see; sight.visibleCells in the page) | identical (882 squares) — S4b |
+| `heatLayer` | `heatSvg` (danger's 🔥 heat map: threatsAt recomputed in the page from sight / engine) | identical (1773 squares, 122k chars) — S4b |
 | `dangerLayer` (+ `cellRects`) | `dangerSvg` (shooting squares, Advance hatching, charge reach) | identical from B (Orks, 50 charge circles) and A; the geometry computed in the page from the calc's own sight.mjs (shotReachCells over the layout pieces, advanceMax, chargeReach 0.8 / 0.4), as the calc's e2e does — S4b |
 
 `layerModels(view, unitId | player)`: engine models (BoardView px) → layer models (inches, base
@@ -188,3 +191,9 @@ Z2's `./move-preview`) for Z2 to apply as owner; it rides the train with Z2. On 
 epic-bell's lint pass), calc oracle 28/28 identical (calc still in server/public there: the oracle
 finds the fixtures before or after the app move), BoardUI setLayers browser check 8/8.
 `whatif-board-swap.patch` stays here until Z2's board is on epic-bell, then lands on this branch.
+
+S4b update: measure, see and heat added to the Z2 patch (oracle 31/31 identical on Z2's c662eb50,
+board 43/43). Left: the 👁 Sight tool (its shade is a canvas PNG in the browser, rects without a
+canvas: needs a producer that takes a canvas, or a pixel-level oracle; its lines from
+sight.modelSees are draw-only and next), the table photo (photo transform), the charge leg in the
+oracle (unit-tested).
