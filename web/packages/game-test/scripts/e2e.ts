@@ -1,10 +1,12 @@
-// Ported Godot windowed scenarios against the browser engine game, through
-// window.__game and the Playwright driver (src/playwright.ts): every scenario
-// in scenarios/ on a desktop viewport and a phone (Pixel 7 emulation),
-// screenshots per scenario step, and verify_delivery at the end of each run
-// (no error lines, no console / page errors).
+// Ported Godot windowed scenarios in a browser game, through window.__game
+// and the Playwright driver (src/playwright.ts): every scenario in scenarios/
+// on a desktop viewport and a phone (Pixel 7 emulation), screenshots per
+// scenario step, and verify_delivery at the end of each run (no error lines,
+// no console / page errors). Target: the game-test host (default), or any
+// page given by --url that installs window.__game and loads ?scenario=<id>
+// (the board / web/apps/game once they adopt the adapter).
 //
-//   npm run test:e2e -w @w40k/game-test [-- --only <id>] [-- --out DIR]
+//   npm run test:e2e -w @w40k/game-test [-- --only <id>] [-- --out DIR] [-- --url http://host/game/]
 // Output: web/test-results/game-test/<viewport>/<id>/ (git-ignored) + report.json.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,7 +14,7 @@ import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
 import type { PageLike, ScenarioReport } from '../src/playwright.ts';
 import type { Scenario } from '../src/scenario.ts';
-import { SCENARIO_DIR, startPageServer, WEB } from './page-server.ts';
+import { SCENARIO_DIR, startHostServer, WEB } from './host-server.ts';
 
 const arg = (name: string, def: string): string => {
   const i = process.argv.indexOf(`--${name}`);
@@ -40,7 +42,8 @@ const VIEWPORTS: { [name: string]: Record<string, unknown> } = {
   phone: { ...pw.devices['Pixel 7'] },
 };
 
-const server = await startPageServer();
+const external = arg('url', '');
+const server = external !== '' ? { url: external, close: async () => {} } : await startHostServer();
 const reports: ScenarioReport[] = [];
 try {
   for (const sc of scenarios) {

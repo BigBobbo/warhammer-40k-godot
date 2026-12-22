@@ -1,9 +1,10 @@
-// Builds the engine game page (page/) with Vite and serves it with three
-// read-only mounts: /engine-data/<file> (the engine's src/data/generated
-// tables), /fixtures/<name>.w40ksave (40k/tests/saves, then 40k/saves: the
-// fixtures ScenarioRunner.gd loads) and /scenarios/<id>.json (this package's
-// ported scenarios). Used by scripts/e2e.ts; `node scripts/page-server.ts`
-// serves it for a manual look (prints the URL).
+// Builds the game-test host (host/: the engine-only TEST HOST, not a player
+// board) with Vite and serves it with three read-only mounts:
+// /engine-data/<file> (the engine's src/data/generated tables),
+// /fixtures/<name>.w40ksave (40k/tests/saves, then 40k/saves: the fixtures
+// ScenarioRunner.gd loads) and /scenarios/<id>.json (this package's ported
+// scenarios). Used by scripts/e2e.ts; `node scripts/host-server.ts` serves it
+// for a manual look (prints the URL).
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -48,12 +49,12 @@ function mount(req: Req, res: Res, next: () => void): void {
   res.end(readFileSync(file));
 }
 
-export interface PageServer {
+export interface HostServer {
   url: string;
   close(): Promise<void>;
 }
 
-export async function startPageServer(): Promise<PageServer> {
+export async function startHostServer(): Promise<HostServer> {
   const { build, preview } = (await import('vite')) as unknown as {
     build(c: unknown): Promise<unknown>;
     preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }>;
@@ -65,12 +66,12 @@ export async function startPageServer(): Promise<PageServer> {
     },
   };
   const config = {
-    root: resolve(PKG, 'page'),
+    root: resolve(PKG, 'host'),
     base: './',
     logLevel: 'warn',
     configFile: false,
     plugins: [plugin],
-    build: { outDir: join(WEB, '.build', 'game-test-page'), emptyOutDir: true, target: 'es2022', minify: false, chunkSizeWarningLimit: 20_000 },
+    build: { outDir: join(WEB, '.build', 'game-test-host'), emptyOutDir: true, target: 'es2022', minify: false, chunkSizeWarningLimit: 20_000 },
   };
   await build(config);
   const server = await preview({ ...config, preview: { port: 0, strictPort: false, host: '127.0.0.1' } });
@@ -78,6 +79,6 @@ export async function startPageServer(): Promise<PageServer> {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const s = await startPageServer();
-  process.stdout.write(`engine game page: ${s.url}?scenario=<id> | ?fixture=<save>&phase=<n>&seed=<n>\n`);
+  const s = await startHostServer();
+  process.stdout.write(`game-test host: ${s.url}?scenario=<id> | ?fixture=<save>&phase=<n>&seed=<n>\n`);
 }

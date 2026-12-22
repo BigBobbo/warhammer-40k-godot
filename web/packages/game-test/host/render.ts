@@ -1,6 +1,7 @@
-// The engine game page's view: the board (terrain, deployment zones,
-// objectives, model bases) as SVG and the HUD (phase bar, CP, selected unit,
-// offered actions, last result) as HTML, rendered from the engine state only.
+// game-test host view (minimal, test-only): the state as SVG (terrain,
+// deployment zones, objectives, model bases) and a HUD (phase bar, CP,
+// selected unit, offered actions, last result), so screenshots show what the
+// scenario did. No interaction beyond select + click an offer.
 
 import type { Dict } from '../src/api.ts';
 

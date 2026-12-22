@@ -4,9 +4,10 @@
 // phase entered, transition_to_phase, the Martial Ka'tah policy) and the pure
 // checks of the portable step types. The Playwright runner (./playwright.ts)
 // plays the steps through window.__game; the same set-up runs in the engine
-// game page (page/main.ts) and in Node (test/).
+// test host (host/main.ts) and in Node (test/).
 
 import { SeedSource } from '@w40k/engine/rng';
+import { sanitizeForJson } from '@w40k/engine/state';
 import { createEngineContext, stampTokenLoadouts } from '@w40k/engine/engine-context';
 import type { EngineData, Logger } from '@w40k/engine/engine';
 import type { EngineContext, State } from '@w40k/engine/core';
@@ -66,6 +67,7 @@ function freshSeedSource(): () => number {
 
 /** ScenarioRunner steps 3-3b and Main._recreate_unit_visuals on the loaded state (in place). */
 export function prepareLoadedState(state: State, scenario: Scenario, data: EngineData): void {
+  reloadTerrainLayout(state, data);
   // ScenarioRunner: tell Main._ready() to honour the loaded state.
   state.meta.from_save = true;
   // disable_ai: player types -> HUMAN in the loaded game_config.
@@ -77,6 +79,21 @@ export function prepareLoadedState(state: State, scenario: Scenario, data: Engin
   }
   // Main._recreate_unit_visuals: TokenVisual stamps the resolved loadout (port-inventory N17).
   if (data.loadout) stampTokenLoadouts(state, data.loadout);
+}
+
+/**
+ * GameState.load_from_snapshot's terrain step: a save naming board.terrain_layout has its
+ * terrain reloaded from the layout (TerrainManager.load_terrain_layout, which also mirrors it
+ * into board.terrain), and the live board.terrain_features is set to that copy; the saved
+ * features are not used (loadSave keeps them and notes terrainLayoutReload).
+ */
+export function reloadTerrainLayout(state: State, data: EngineData): void {
+  const board = (state.board ?? {}) as Dict;
+  const layout = String(board.terrain_layout ?? '');
+  if (layout === '' || !data.terrainLayouts) return;
+  const loaded = data.terrainLayouts.load(layout);
+  board.terrain = sanitizeForJson(loaded.terrain_features);
+  if (loaded.terrain_features.length > 0) board.terrain_features = sanitizeForJson(loaded.terrain_features);
 }
 
 /** The engine context ScenarioRunner's game runs with (test seed, hermetic settings: ability-card offers off unless opted in). */

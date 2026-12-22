@@ -2,7 +2,7 @@
   "name": "@w40k/game-test",
   "private": true,
   "type": "module",
-  "description": "Plan Phase 7 (the Godot MCP bridge, for the browser): the typed window.__game test API a browser game installs (installGameTestApi), a Playwright driver with verifyDelivery and a runner for the 40k/tests/scenarios JSON format, and an engine game page the ported scenarios run against.",
+  "description": "Plan Phase 7 (the Godot MCP bridge, for the browser): the typed window.__game test API a browser game installs (installGameTestApi), a Playwright driver with verifyDelivery and a runner for the 40k/tests/scenarios JSON format, and an engine-only test host (host/) the ported scenarios run against.",
   "exports": {
     ".": "./src/index.ts",
     "./api": "./src/api.ts",

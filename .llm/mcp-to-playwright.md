@@ -28,7 +28,7 @@ installGameTestApi({
 });
 ```
 
-- `@w40k/game-test/engine-host`: `createEngineHost(ctx, state, { onChange })` is a ready-made host over a plain `EngineContext`. The package's engine game page (`web/packages/game-test/page/`) uses it.
+- `@w40k/game-test/engine-host`: `createEngineHost(ctx, state, { onChange })` is a ready-made host over a plain `EngineContext`. The game-test host (`web/packages/game-test/host/`, an engine-only test host) uses it.
 - `@w40k/game-test/scenario`: `startScenarioGame(state, scenario, data)` repeats `ScenarioRunner.gd`'s set-up:
   - `from_save` and `disable_ai`;
   - token loadout stamping;
@@ -54,7 +54,7 @@ installGameTestApi({
 | `advance_phase` | `driver.dispatch({ type: 'END_<PHASE>' })` | Use the offered end action (`driver.available()`). |
 | `wait_frames`, `wait_seconds`, `wait_for_tweens` | `__game.waitForIdle(ms)` / `driver.idle()` | Waits until the host is not busy and 2 animation frames have passed. The engine has no timers, so a scenario's `wait_seconds` is capped at 2 s. |
 | `capture_screenshot` | `driver.screenshot(path, region?)` | A Playwright PNG of the full page, or one named region from `__game.regions()`. Animations are frozen via `prepareScreenshot()`. |
-| `simulate_click` (on a token / button) | `page.click(selector)` | The engine game page exposes `[data-unit]` on tokens and `#actions button.offer[data-type]` on the action list. |
+| `simulate_click` (on a token / button) | `page.click(selector)` | The game-test host exposes `[data-unit]` on tokens and `#actions button.offer[data-type]` on the action list. |
 | `simulate_drag`, `simulate_key_press`, joypad | `page.mouse.*`, `page.keyboard.*` | Plain Playwright input. Godot's joypad steps have no browser counterpart. |
 | `get_log_path`, `read_debug_log` | `__game.logs({ since, levels })`, `__game.errors(since)` / `driver.logs()` | Collects console error/warn/log, uncaught `error` events, `unhandledrejection` events, and the engine's `logger.warn`/`logger.error` (DebugLogger). Each line has a `seq`. |
 | `read_debug_log` with `since_marker` | `__game.mark(label)` returns a seq; pass it as `since` | Markers are log lines too. |
@@ -63,7 +63,7 @@ installGameTestApi({
 | `chain_verify` | Not ported | It is a review prompt, not a check. Answer its questions yourself against `driver.verify()` and the screenshots. |
 | `execute_script` | `page.evaluate(() => window.__game...)` | Arbitrary page JS. GDScript snippets have no equivalent. |
 | `get_scene_state`, `get_node_info`, `get_node_property`, `set_node_property`, `call_node_method` | Playwright locators (`page.locator('#unit-card')`, `getAttribute`, `textContent`) | The DOM is the scene tree. The engine page puts `data-*` attributes on the phase bar, unit card, tokens and offers. |
-| `get_project_info`, `read_script`, `write_script`, editor commands (`play_scene`, `reload_scripts`, ...) | Not applicable | Vite builds the page; `scripts/page-server.ts` serves it. |
+| `get_project_info`, `read_script`, `write_script`, editor commands (`play_scene`, `reload_scripts`, ...) | Not applicable | Vite builds the page; `scripts/host-server.ts` serves it. |
 
 ## Scenarios (`40k/tests/scenarios/*.json`)
 
@@ -93,4 +93,4 @@ Run them:
 
 ## Moving to the game app or the board
 
-The API is host-agnostic. When `web/apps/game` or `@w40k/board`'s BoardUI becomes the browser game, it installs `__game` over its own session (one `installGameTestApi` call). The same `scripts/e2e.ts` scenarios then point at that page's URL. They need `?scenario=<id>` fixture loading, or an equivalent the page supports.
+The API is host-agnostic. When `web/apps/game` or `@w40k/board`'s BoardUI becomes the browser game, it installs `__game` over its own session (one `installGameTestApi` call). The same `scripts/e2e.ts` scenarios then run unchanged against it: `npm run test:e2e -w @w40k/game-test -- --url <page>` (the page must install `__game` and load `?scenario=<id>`). The host stays for engine-level runs only.

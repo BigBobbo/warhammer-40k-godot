@@ -1,7 +1,11 @@
-// The engine game page: a scenario's fixture (?scenario=<id>, from scenarios/)
-// or a bare fixture (?fixture=<save name>&phase=<n>&seed=<n>) loaded through the
-// engine's loadSave, played through the engine pipeline, rendered as SVG, with
-// window.__game installed (src/api.ts).
+// game-test/host: the ENGINE-ONLY TEST HOST (plan Phase 7). Not a player board
+// and not to grow into one (the player board is @w40k/board / web/apps/game,
+// which install the same window.__game over their own session). It exists so
+// the scenario runner has a page with real engine states before those land,
+// and stays for engine-level runs afterwards: a scenario's fixture
+// (?scenario=<id>, from scenarios/) or a bare fixture
+// (?fixture=<save name>&phase=<n>&seed=<n>) loaded through the engine's
+// loadSave, played through the engine pipeline, drawn as a plain SVG + HUD.
 
 import { installGameTestApi } from '../src/api.ts';
 import type { Dict } from '../src/api.ts';

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadSave } from '@w40k/engine/state';
+import { loadSave, sanitizeForJson } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 import { installGameTestApi, readPath } from '../src/api.ts';
 import type { Dict, GameHost, GameTestApi } from '../src/api.ts';
@@ -178,4 +178,16 @@ test('diffStates: added / removed / changed leaf paths (diff_snapshot)', () => {
   assert.deepEqual(d.added.sort(), ['a.y.1', 'a.z']);
   assert.deepEqual(d.removed, []);
   assert.deepEqual(d.changed, [{ path: 'a.x', before: 1, after: 2 }]);
+});
+
+test("set-up reloads a save's terrain from board.terrain_layout (GameState.load_from_snapshot), mirrored into board.terrain", () => {
+  const sc: Scenario = { id: 't', fixture: 'audit_383_battleshock_shoot', rng_seed: 42, transition_to_phase: 8, steps: [] };
+  const saved = fixture('audit_383_battleshock_shoot');
+  assert.equal(saved.board.terrain_layout, 'layout_1');
+  const { api } = game(sc);
+  const board = api.getPath('board') as Dict;
+  const want = JSON.parse(JSON.stringify(sanitizeForJson(engineData().terrainLayouts!.load('layout_1').terrain_features)));
+  assert.ok(want.length > 0);
+  assert.deepEqual(board.terrain_features, want, 'the layout file, not the saved features');
+  assert.deepEqual(board.terrain, want, 'TerrainManager mirrors it into board.terrain');
 });
