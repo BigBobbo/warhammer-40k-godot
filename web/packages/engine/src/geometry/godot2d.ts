@@ -93,6 +93,7 @@ export function isPointInPolygonPx(p: V, poly: readonly V[]): boolean {
     oy = oy < q.y ? oy : q.y;
   }
   const further: V = { x: f(fx + f(f(fx - ox) * FAR_MUL.x)), y: f(fy + f(f(fy - oy) * FAR_MUL.y)) };
+  if (rayMissesBox(p, further, ox, oy, fx, fy)) return false;
   let n = 0;
   for (let i = 0; i < c; i++) {
     const res = segmentIntersectsSegmentPx(poly[i], poly[(i + 1) % c], p, further);
@@ -219,6 +220,38 @@ function pointInPrepared(p: V, pp: PreparedPolygon): boolean {
     if (eqApprox(f(ax + f(e[k + 2] * abPos)), px) && eqApprox(f(ay + f(e[k + 3] * abPos)), py)) return true;
   }
   return (n & 1) === 1;
+}
+
+/**
+ * Speed only (decision-neutral): true only when no polygon edge can report a hit for the
+ * ray p -> further, so is_point_in_polygon is false. A hit lies on an edge (inside the
+ * bbox [ox, fx] x [oy, fy]) and on the ray's line at a ray parameter in [-1, 2]: in [0, 1]
+ * when the ray's ends are on opposite sides of the edge's line, at most one ray length past
+ * an end when the 1e-5 side slack lets that end through. So when that extended ray misses
+ * the bbox grown by 1 px (the float32 errors are ~1e-3 px at board scale), there is no hit.
+ * Coordinates that are not finite or beyond +-1e5 px: no claim.
+ */
+const REJECT_LIMIT = 1.0e5;
+function rayMissesBox(p: V, further: V, ox: number, oy: number, fx: number, fy: number): boolean {
+  const px = p.x, py = p.y, qx = further.x, qy = further.y;
+  if (!(Math.abs(px) <= REJECT_LIMIT && Math.abs(py) <= REJECT_LIMIT && Math.abs(qx) <= REJECT_LIMIT && Math.abs(qy) <= REJECT_LIMIT
+    && Math.abs(ox) <= REJECT_LIMIT && Math.abs(oy) <= REJECT_LIMIT && Math.abs(fx) <= REJECT_LIMIT && Math.abs(fy) <= REJECT_LIMIT)) return false;
+  // Liang-Barsky: the segment p + s (further - p), s in [-1, 2], against the grown bbox.
+  const dx = qx - px;
+  const dy = qy - py;
+  let s0 = -1.0;
+  let s1 = 2.0;
+  const x0 = ox - 1.0, x1 = fx + 1.0, y0 = oy - 1.0, y1 = fy + 1.0;
+  // Each clip keeps the part with q * s <= r; an empty part is a miss.
+  let q = -dx, r = px - x0;
+  if (q === 0) { if (r < 0) return true; } else if (q < 0) { const t = r / q; if (t > s1) return true; if (t > s0) s0 = t; } else { const t = r / q; if (t < s0) return true; if (t < s1) s1 = t; }
+  q = dx; r = x1 - px;
+  if (q === 0) { if (r < 0) return true; } else if (q < 0) { const t = r / q; if (t > s1) return true; if (t > s0) s0 = t; } else { const t = r / q; if (t < s0) return true; if (t < s1) s1 = t; }
+  q = -dy; r = py - y0;
+  if (q === 0) { if (r < 0) return true; } else if (q < 0) { const t = r / q; if (t > s1) return true; if (t > s0) s0 = t; } else { const t = r / q; if (t < s0) return true; if (t < s1) s1 = t; }
+  q = dy; r = y1 - py;
+  if (q === 0) { if (r < 0) return true; } else if (q < 0) { const t = r / q; if (t > s1) return true; if (t > s0) s0 = t; } else { const t = r / q; if (t < s0) return true; if (t < s1) s1 = t; }
+  return s0 > s1;
 }
 
 /**
