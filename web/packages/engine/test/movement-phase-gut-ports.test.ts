@@ -696,3 +696,22 @@ test('BEGIN_ADVANCE awaiting a Command Re-roll: decision_required command_reroll
   }
   assert.ok(checked, 'some seed paused for the Command Re-roll');
 });
+
+// ───────────────────── GODOT DEFECT Y3-3: CONFIRM_UNIT_MOVE offered when it cannot validate ──
+
+test('GODOT DEFECT Y3-3: an incoherent staged move is still offered CONFIRM_UNIT_MOVE (validate refuses it); RESET_UNIT_MOVE is offered and recovers', () => {
+  const ctx = makeCtx();
+  const s = baseState(board040(6.0));
+  startPhase(ctx, s);
+  assert.ok(dispatch(ctx, s, { type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_ME', player: 1 }).success);
+  // m1 5" away from m0 (coherency is 2"): stageable, not confirmable.
+  const st = dispatch(ctx, s, { type: 'STAGE_MODEL_MOVE', actor_unit_id: 'U_ME', player: 1, payload: { model_id: 'm1', dest: [340, 500], rotation: 0 } });
+  assert.ok(st.success, st.error);
+  const offered = movementAvailableActions(ctx, s).filter((a) => a.actor_unit_id === 'U_ME').map((a) => a.type);
+  assert.ok(offered.includes('CONFIRM_UNIT_MOVE') && offered.includes('RESET_UNIT_MOVE'), offered.join(','));
+  const v = movementPhase.validate(ctx, s, { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: 'U_ME', player: 1 });
+  assert.equal(v.valid, false);
+  assert.match(String(v.errors?.[0] ?? ''), /coherency/i);
+  const r = dispatch(ctx, s, { type: 'RESET_UNIT_MOVE', actor_unit_id: 'U_ME', player: 1 });
+  assert.ok(r.success, r.error);
+});

@@ -116,6 +116,9 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
   }
 
   // Active moves: completion read from the synced flags.moved (T2-12).
+  // GODOT DEFECT Y3-3: CONFIRM_UNIT_MOVE is offered for every unfinished active move, even when
+  // _validate_confirm_unit_move will refuse it (broken coherency, a Fall Back ending in engagement
+  // range). Copied as-is; RESET_UNIT_MOVE (always offered beside it) is the way out.
   const am = activeMoves(state);
   for (const id of Object.keys(am)) {
     if ((getUnit(state, id).flags ?? {}).moved) continue;

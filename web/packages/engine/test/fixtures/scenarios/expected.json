@@ -104,11 +104,6 @@
    "outcome": "unsupported",
    "at": 8,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.show_terrain_scatter)"
-  },
-  "waaagh_advance_then_charge": {
-   "outcome": "unsupported",
-   "at": 38,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.get_eligible_charge_units)"
   }
  }
 }

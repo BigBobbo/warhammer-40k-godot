@@ -201,7 +201,8 @@ export function runTraceOracle(file: string, data: AiData = loadAiData(), opts: 
   const log = opts.log ?? (() => {});
   // A trace without a replay bundle (an exam run) carries every row's snapshot.
   const exam = name.startsWith('exam_');
-  const b: Obj = exam ? { actions: [], seed: { ai_seed: -1 } } : readOracleBundle(file); // the recording the trace was exported against (2.0.0)
+  // Traces were exported re-playing the 2.0.0 recordings (action indices): readOracleBundle.
+  const b: Obj = exam ? { actions: [], seed: { ai_seed: -1 } } : readOracleBundle(file);
   const firstSnap = (trace.rows as Obj[]).find((r) => r.snapshot !== undefined)?.snapshot;
   const source: ReplaySource = exam
     ? { label: name, format: 'exam-trace', initialState: firstSnap, steps: [] } as unknown as ReplaySource

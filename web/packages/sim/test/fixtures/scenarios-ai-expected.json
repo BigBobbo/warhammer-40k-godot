@@ -12,7 +12,7 @@
  "shooting_phase_summary_table": {
   "outcome": "unsupported",
   "at": 9,
-  "cause": "harness: the snippet reads a phase member with no engine equivalent (awaiting_reactive_stratagem, phase 8)"
+  "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase member 'awaiting_reactive_stratagem' has no engine equivalent (phase 8))"
  },
  "vehicle_collision_toggle": {
   "outcome": "unsupported",

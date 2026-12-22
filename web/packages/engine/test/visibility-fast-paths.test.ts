@@ -12,6 +12,7 @@ import { readdirSync } from 'node:fs';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readReplayFile } from '../src/replay/cli.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 import { toReplaySource } from '../src/replay/source.ts';
 import { engineContextFor } from '../src/replay/engine-context.ts';
 import { applyChanges, cloneValue } from '../src/core/diff.ts';
@@ -27,12 +28,11 @@ type O = { [k: string]: any };
 const DIR = fileURLToPath(new URL('./fixtures/replay/', import.meta.url));
 const CF = readdirSync(DIR).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
 /** The lists the code before the fast paths built (sha256 of the lines, first 16 hex). */
-// 549c0c90d93af716 before the cf bundles were re-recorded with exporter 2.1.0 (a19874a9d: phase-completing
-// actions are now steps, so the `#<step>` labels moved). Z5 checked at the epic-bell merge that the 40 lists
-// themselves are byte-identical to the pre-merge ones with the labels stripped.
-const FINGERPRINT = 'f8e3537b6cdadcd6';
+const FINGERPRINT = '549c0c90d93af716';
 const OFFERED = 37;
-const load = (f: string) => toReplaySource(readReplayFile(DIR + f) as O, basename(f));
+// FINGERPRINT keys each list by step index of the 2.0.0 recordings (oracleBundleUrl): the
+// 2.1.0 re-recordings insert the phase-completing actions, which shifts the indices.
+const load = (f: string) => toReplaySource(readReplayFile(fileURLToPath(oracleBundleUrl(f)!)) as O, basename(f));
 
 /** Deterministic pseudo-random stream (xorshift32). */
 function rng(seed: number): () => number {
