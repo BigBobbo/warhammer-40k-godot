@@ -7,7 +7,7 @@ It ends by checking the tree hash, so everyone's tree is byte-identical.
 
     git worktree add --detach ../perf-tree origin/claude/w40k-sim   # any clean checkout
     cp ../perf-tree/web/packages/sim/perf/perf-tree-6.sh /tmp/      # the script checks out the base: run a copy
-    cd ../perf-tree && bash /tmp/perf-tree-6.sh                     # -> "perf tree 6 OK: b286ce97…"
+    cd ../perf-tree && bash /tmp/perf-tree-6.sh                     # -> "perf tree 6 OK: 57c9dd65…"
 
 Measure there with `web/packages/whatif/scripts/bench-game.ts` (s/game, `--check` hashes)
 and `exit-harness.ts` (3 options x 200, `--root`, `--until-round`). These scripts are
@@ -21,7 +21,7 @@ not part of any package build or test.
 | 3 | 93d5bceae31043ea8094aae0c13034cca8751973 | claude/w40k-sim 4f424964 | tree 2 + AI4 00209271 + Y4 26523be1 + Z5 0aed9847 + AI4 33039910 + AI1 f83e0770 + AI2 d5eea32b + Z1 71e7a319 + Z3b 8fdcf2bd + Y6 409a2309 (both roots play full games) |
 | 4 | ff00ca2925072fc634218e143e70b43786477828 | claude/w40k-sim 4f424964 | tree 3 + AI2 79b7495c (with Y3 dad60b4f) + Z1 034b4d42 + Z5 64c2ff5c + Z4 0fbf194f; bit-identical to tree 3 |
 | 5 | f26edf4ebf4f495d1ecfafa2d4e090a439e514d5 | claude/w40k-sim 4f424964 | tree 4 + AI2 79b73e47 + AI3 128cbcad + Y4 d4a5f37d + Y3 594da59a; bit-identical to tree 4 |
-| 6 | b286ce97a5b936daebd5050a8ad68eee92005076 | claude/w40k-sim 4f424964 | tree 5 + AI1 d2a85c76 + AI3 90149c86 + AI2 2e83685a + Z5 80a63f37 + Y3 a2d26202 + Y6 87f2b955 + AI4 16eeaf29; **not** bit-identical to tree 5 (Y6 ad045ff8b reads terrain polygons: new baselines) |
+| 6 | 57c9dd65722d4b78aadfe12cabd1f7c7c56df434 | claude/w40k-sim 4f424964 | tree 5 + AI1 d2a85c76 + AI3 90149c86 + AI2 2e83685a + Z5 80a63f37 + Y3 6d61aac7 (one leaving-phase rebuild, Y6 8accde0d folded) + Y6 87f2b955 + AI4 16eeaf29; sim games identical to the first tree-6 build b286ce97 (Y3 a2d26202); **not** bit-identical to tree 5 (Y6 ad045ff8b reads terrain polygons: new baselines) |
 Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (6).
 
 ## Tree 2 measurements (4 cores, idle; policy ai)
@@ -87,6 +87,11 @@ loads inside the first play-out, i.e. in compute; aggregation after the pool 15-
 Built as tree 5 (the script builds and checks it first), then seven heads merged `-X ours`, then one patch.
 - The patch: Y3 a2d26202's segments.ts (the single leaving-phase rebuild, Y3 + Z4), the test/fixture side of Y6 / Z5 / AI4, the replayer `currentMismatch` re-declaration and sim game-setup `MAX = 120`.
 - Y6's g16/g24 "Movement members are rebuilt" test is kept and passes on the unified rebuild. `tsc -b` is clean.
+- Rebuilt with Y3 6d61aac7 instead of a2d26202, so Y6's counter fix is inside the single `rebuildLeavingPhaseState`.
+  - `bench-game --check` against the tree-6 baselines: OK on both roots.
+  - Engine `*segments*` tests 71/71. Sim tests: all pass except 2 stale scenario pins that also fail on tree 5 (lever-map.md).
+
+Lever map to the 60 s budget: `tree-6/lever-map.md`. Exact levers give ~1.8× (orks) / ~2.0× (ironhands) at realistic ceilings, against 2.77× / 7.97× needed.
 
 **Results differ from tree 5.** A bisect over the merge chain shows tree 5 + each head through Y3 is bit-identical; Y6 87f2b955 is where results change.
 - Reverting single Y6 commits on tree 6 shows the cause is **ad045ff8b** "rules: terrainPieceInches reads Godot-typed terrain polygons". With it reverted, the tree-5 hashes come back.
