@@ -217,9 +217,9 @@ test('codex ledgers live in phase_state.codex and are written by diffs', () => {
 
 test('registerCodexModules registers in Godot order per hook', () => {
   const codex = registerCodexModules(new CodexHooks());
-  assert.deepEqual(codex.sources('on_phase_transition'), ['OrkAbilities11e.on_phase_transition', 'CustodesAbilities.on_phase_transition']);
+  assert.deepEqual(codex.sources('on_phase_transition'), ['OrkAbilities11e.on_phase_transition', 'CustodesAbilities.on_phase_transition', 'SWAbilities11e.on_phase_transition']);
   assert.deepEqual(codex.sources('on_phase_end'), ['CustodesDetachments.on_phase_end', 'OrkDetachments11e.on_phase_end']);
-  assert.deepEqual(codex.sources('warlord_block_reason'), ['CustodesKatah.warlord_block_reason']);
+  assert.deepEqual(codex.sources('warlord_block_reason'), ['CustodesKatah.warlord_block_reason', 'SWAbilities11e.warlord_block_reason']);
 });
 
 // ---------------------------------------------------------------- Orks: setup-phase hooks

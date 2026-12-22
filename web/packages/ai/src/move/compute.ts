@@ -813,15 +813,65 @@ export function moveGateModel(_c: AiContext, unit: Dict, pos: V): Dict {
 export function pathBlockedByTerrain(_c: AiContext, from: V, to: V, unitKeywords: readonly unknown[], terrainFeatures: readonly unknown[]): boolean {
   for (const terrain of terrainFeatures) {
     if (unitCanPass(terrain, unitKeywords)) continue;
-    const packed = packedFrom(get(terrain, 'polygon', []));
+    const pp = packedPolygonOf(get(terrain, 'polygon', []));
+    const packed = pp.pts;
     if (packed.length < 3) continue;
-    if (isPointInPolygonPx(from, packed)) {
+    if (pp.pipFrom(from)) {
       if (isPointInPolygonPx(to, packed)) return true;
       continue;
     }
-    if (lineIntersectsPolygon(from, to, packed)) return true;
+    // lineIntersectsPolygon(from, to, packed) = some edge hit || to inside. Speed (decision-neutral):
+    // an edge hit needs the segment within (longest edge + 1 px) of the polygon's bbox — Geometry2D's
+    // 1e-5 near-collinear slack can place the hit at most one edge length past an edge's endpoint.
+    if (segmentNearBox(from, to, pp)) {
+      for (let i = 0; i < packed.length; i++) {
+        if (vTruthy(segmentIntersectsSegmentPx(from, to, packed[i], packed[(i + 1) % packed.length]))) return true;
+      }
+    }
+    if (isPointInPolygonPx(to, packed)) return true;
   }
   return false;
+}
+
+/** packedFrom(polygon) with its bbox and longest edge, cached per polygon object; pipFrom memoizes the last query point. */
+interface PackedPolygon { pts: V[]; minX: number; maxX: number; minY: number; maxY: number; pad: number; pipFrom: (p: V) => boolean }
+const packedPolygonCache = new WeakMap<object, PackedPolygon>();
+function packedPolygonOf(polygon: unknown): PackedPolygon {
+  const keyed = polygon !== null && typeof polygon === 'object';
+  if (keyed) {
+    const hit = packedPolygonCache.get(polygon);
+    if (hit !== undefined) return hit;
+  }
+  const pts = packedFrom(polygon);
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, longest = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    minX = Math.min(minX, a.x); maxX = Math.max(maxX, a.x); minY = Math.min(minY, a.y); maxY = Math.max(maxY, a.y);
+    longest = Math.max(longest, Math.hypot(b.x - a.x, b.y - a.y));
+  }
+  let lastX = NaN, lastY = NaN, last = false;
+  const pp: PackedPolygon = {
+    pts, minX, maxX, minY, maxY, pad: longest + 1.0,
+    pipFrom: (p) => {
+      if (!Object.is(p.x, lastX) || !Object.is(p.y, lastY)) {
+        last = isPointInPolygonPx(p, pts);
+        lastX = p.x;
+        lastY = p.y;
+      }
+      return last;
+    },
+  };
+  if (keyed) packedPolygonCache.set(polygon, pp);
+  return pp;
+}
+
+/** Whether segment from→to's bbox meets the polygon's bbox grown by pp.pad (non-finite input: always true). */
+function segmentNearBox(from: V, to: V, pp: PackedPolygon): boolean {
+  if (!(Number.isFinite(from.x) && Number.isFinite(from.y) && Number.isFinite(to.x) && Number.isFinite(to.y) && Number.isFinite(pp.pad))) return true;
+  if (Math.max(from.x, to.x) < pp.minX - pp.pad || Math.min(from.x, to.x) > pp.maxX + pp.pad) return false;
+  if (Math.max(from.y, to.y) < pp.minY - pp.pad || Math.min(from.y, to.y) > pp.maxY + pp.pad) return false;
+  return true;
 }
 
 /** _is_position_near_enemy: within engagement range + base radii (edge-to-edge) of an enemy model. */

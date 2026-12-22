@@ -11,6 +11,7 @@
 import type { EngineContext } from '../engine/context.ts';
 import type { LoadoutContext } from '../data/loadout/stamping.ts';
 import { getUnitWeapons } from '../data/loadout/stamping.ts';
+import { boardTargetingMemo } from '../rules/targeting-memo-cache.ts';
 import { getWeaponProfile } from '../weapons/catalog.ts';
 import { checkUnitsInEngagementRange, isTargetWithinRangeInches, isUnitEngaged } from '../rules/engagement.ts';
 import { createAttackEnv } from '../attack/env.ts';
@@ -47,7 +48,7 @@ export function loadoutOf(ctx: EngineContext): LoadoutContext {
  * it as the live state.
  */
 export function liveStratagemRules(ctx: EngineContext): StratagemRules {
-  const attackEnv = (board: Dict) => createAttackEnv(ctx, board, loadoutOf(ctx));
+  const attackEnv = (board: Dict) => createAttackEnv(ctx, board, loadoutOf(ctx), { memo: boardTargetingMemo(board) });
   const hook = (board: Dict) => ({ ctx, state: board });
   return {
     is_unit_engaged: (unitId: string, board: Dict): boolean => isUnitEngaged(unitId, board),

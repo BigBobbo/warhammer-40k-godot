@@ -95,6 +95,13 @@ export interface PhaseHandler {
    */
   afterAction?(ctx: EngineContext, state: State, action: Action, tx: Tx): void;
   /**
+   * Replay only (segment entry at a recorded action's hash point): the part of
+   * that action's dispatch that ran AFTER its action_taken hash point
+   * (afterAction), re-run from Godot's state there. `step` is the recorded
+   * action and its recorded changes (Shooting: the kill scan over them).
+   */
+  afterRecordedAction?(ctx: EngineContext, state: State, step: { action: Action; changes: readonly Change[] }, tx: Tx): void;
+  /**
    * Godot's call_deferred point: the work the phase queued with call_deferred
    * during an action (e.g. MissionManager.check_all_objectives(false) after a
    * move), which Godot runs at the end of the frame — after the action's
