@@ -1,5 +1,5 @@
 diff --git a/web/packages/whatif/package.json b/web/packages/whatif/package.json
-index 59eadfbaf..7295fae2b 100644
+index f9fff9250..709c805c0 100644
 --- a/web/packages/whatif/package.json
 +++ b/web/packages/whatif/package.json
 @@ -2,7 +2,7 @@
@@ -11,16 +11,16 @@ index 59eadfbaf..7295fae2b 100644
    "exports": {
      ".": "./src/index.ts",
      "./adapt": "./src/adapt.ts",
-@@ -13,7 +13,7 @@
-     "./session": "./src/session.ts",
+@@ -14,7 +14,7 @@
      "./calc-table": "./src/calc-table.ts",
+     "./testing/calc-engine-scenario": "./src/testing/calc-engine-scenario.ts",
      "./whatif.css": "./src/whatif.css",
 -    "./board": "./src/board.ts",
 +    "./legal": "./src/legal.ts",
      "./bundle": "./src/bundle.ts",
      "./files": "./src/files.ts"
    },
-@@ -26,6 +26,7 @@
+@@ -28,6 +28,7 @@
    },
    "dependencies": {
      "@w40k/engine": "*",
@@ -86,7 +86,7 @@ index 000000000..47d41bbbd
 +  return '';
 +}
 diff --git a/web/packages/whatif/scripts/e2e-ai.ts b/web/packages/whatif/scripts/e2e-ai.ts
-index 85f4e64a8..a8669084f 100644
+index 82cf8044f..1a5a62cf1 100644
 --- a/web/packages/whatif/scripts/e2e-ai.ts
 +++ b/web/packages/whatif/scripts/e2e-ai.ts
 @@ -16,6 +16,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -97,7 +97,7 @@ index 85f4e64a8..a8669084f 100644
  const here = fileURLToPath(new URL('.', import.meta.url));
  const web = resolve(here, '../../..');
  const arg = (name: string, def: string): string => {
-@@ -60,7 +61,8 @@ interface Page {
+@@ -62,7 +63,8 @@ interface Page {
    screenshot(o: unknown): Promise<unknown>;
    waitForSelector(s: string, o?: unknown): Promise<unknown>;
    evaluate<T>(f: string): Promise<T>;
@@ -107,7 +107,7 @@ index 85f4e64a8..a8669084f 100644
  }
  const { chromium } = (await import('playwright')) as unknown as {
    chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };
-@@ -74,36 +76,21 @@ const check = (ok: boolean, what: string): void => {
+@@ -76,36 +78,21 @@ const check = (ok: boolean, what: string): void => {
    if (!ok) failures.push(what);
  };
  
@@ -130,7 +130,7 @@ index 85f4e64a8..a8669084f 100644
 -}
 -
  async function setup(pg: Page): Promise<void> {
-   await pg.goto(`${url}?scenario=40k&ai&fresh&workers=${WORKERS}`);
+   await pg.goto(`${url}?scenario=40k&ai&fresh&workers=${WORKERS}${WARM ? '' : '&nowarm'}`);
    await pg.waitForSelector('#whatif-options', { timeout: 60000 });
    await pg.locator('#whatif-source').selectOption(SOURCE);
 +  // Options are played on the builder board (@w40k/board BoardUI).
@@ -734,7 +734,7 @@ index ded158d35..494438e25 100644
    const { state, warnings } = calcTableToState(table, deps);
    return { source: stateSource(id, label, state, true), warnings };
 diff --git a/web/packages/whatif/src/controller.ts b/web/packages/whatif/src/controller.ts
-index c60f2ab83..d0bb7bfb6 100644
+index 8709c369f..f6a495d12 100644
 --- a/web/packages/whatif/src/controller.ts
 +++ b/web/packages/whatif/src/controller.ts
 @@ -3,9 +3,12 @@
@@ -762,7 +762,7 @@ index c60f2ab83..d0bb7bfb6 100644
  import type { RootSource, TimelinePoint } from './sources.ts';
  
  export interface PolicyOption extends PolicyPreset {
-@@ -81,6 +83,9 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
+@@ -90,6 +92,9 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
  
    let rootCache: { key: string; state: State; hash: number; timeline: TimelinePoint[] } | null = null;
    let builder: (BuilderView & { after: State }) | null = null;
@@ -772,7 +772,7 @@ index c60f2ab83..d0bb7bfb6 100644
    let running: { kind: 'compare' | 'luck'; done: number; total: number; started: number; partial: BranchReport | null } | null = null;
    let runPromise: Promise<void> = Promise.resolve();
    let executor: Executor | null = null;
-@@ -115,6 +120,9 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
+@@ -127,6 +132,9 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
  
    const refreshBuilder = (): void => {
      if (!builder) return;
@@ -782,7 +782,7 @@ index c60f2ab83..d0bb7bfb6 100644
      const r = stateAfter(o.scenario, root().state, builder.steps, draftSeed(), { startPhase: source().startPhase });
      builder.after = r.state;
      builder.error = r.ok ? undefined : r.error;
-@@ -123,50 +131,66 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
+@@ -135,50 +143,66 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
      try {
        legal = legalIn(o.scenario, r.state, draftSeed());
      } catch (e) {
@@ -883,7 +883,7 @@ index c60f2ab83..d0bb7bfb6 100644
    };
  
    const render = (): void => {
-@@ -201,6 +225,7 @@ ${message ? `<div class="warnbox" id="whatif-message">${esc(message)}</div>` : '
+@@ -213,6 +237,7 @@ ${message ? `<div class="warnbox" id="whatif-message">${esc(message)}</div>` : '
  ${luck}
  <div id="whatif-trace-host"></div>
  </div>`;
@@ -891,7 +891,7 @@ index c60f2ab83..d0bb7bfb6 100644
    };
  
    let lastKind: 'compare' | 'luck' = 'compare';
-@@ -320,30 +345,13 @@ ${luck}
+@@ -374,30 +399,13 @@ ${luck}
      const what = t.dataset.wi;
      const id = t.dataset.id ?? '';
      switch (what) {
@@ -924,7 +924,7 @@ index c60f2ab83..d0bb7bfb6 100644
          break;
        }
        case 'step': {
-@@ -360,7 +368,7 @@ ${luck}
+@@ -414,7 +422,7 @@ ${luck}
          break;
        }
        case 'undo-step':
@@ -933,7 +933,7 @@ index c60f2ab83..d0bb7bfb6 100644
          // A board move is one undo: its BEGIN / STAGE / CONFIRM actions go together.
          if (builder.steps.length && String(builder.steps[builder.steps.length - 1].type) === 'CONFIRM_UNIT_MOVE') {
            const uid = builder.steps[builder.steps.length - 1].actor_unit_id;
-@@ -368,11 +376,11 @@ ${luck}
+@@ -422,11 +430,11 @@ ${luck}
            const last = builder.steps[builder.steps.length - 1];
            if (last && /^BEGIN_(NORMAL_MOVE|ADVANCE|FALL_BACK)$/.test(String(last.type)) && last.actor_unit_id === uid) builder.steps.pop();
          } else builder.steps.pop();
@@ -946,7 +946,7 @@ index c60f2ab83..d0bb7bfb6 100644
          break;
        case 'save-option': {
          if (!builder || builder.steps.length === 0) return;
-@@ -382,6 +390,7 @@ ${luck}
+@@ -436,6 +444,7 @@ ${luck}
            if (opt) Object.assign(opt, { label, actions: builder.steps });
          } else s.options.push({ id: nextOptionId(s.options.map((x) => x.id)), label, actions: builder.steps });
          builder = null;
@@ -954,7 +954,7 @@ index c60f2ab83..d0bb7bfb6 100644
          persist();
          break;
        }
-@@ -437,6 +446,7 @@ ${luck}
+@@ -491,6 +500,7 @@ ${luck}
      s.point = null;
      rootCache = null;
      builder = null;
@@ -962,7 +962,7 @@ index c60f2ab83..d0bb7bfb6 100644
      try {
        const l = legalIn(o.scenario, state, draftSeed());
        if (l.actions.length === 0) message += ' This scenario lists no actions in this state.';
-@@ -461,18 +471,17 @@ ${luck}
+@@ -515,18 +525,17 @@ ${luck}
          s.sourceId = t.value;
          s.point = null;
          builder = null;
@@ -1205,7 +1205,7 @@ index cfea1bec7..05bbc7153 100644
    .wi-opt .row > b { flex-basis: 100%; }
    .wi-run { gap: 8px; }
 diff --git a/web/packages/whatif/test/board-files.test.ts b/web/packages/whatif/test/board-files.test.ts
-index 391f5379e..4c19f8f7e 100644
+index 31da6860c..d1acb427d 100644
 --- a/web/packages/whatif/test/board-files.test.ts
 +++ b/web/packages/whatif/test/board-files.test.ts
 @@ -1,4 +1,5 @@
@@ -1368,17 +1368,6 @@ index 391f5379e..4c19f8f7e 100644
  });
  
  test('picker groups: kind of an action, actions that name a unit', () => {
-@@ -99,8 +148,8 @@ test('replay bundle as a start: Godot\'s recorded state before action N (state h
-   // Before action N+1 = after action N and the phase events that followed it: the hash Godot recorded last at that point.
-   let checked = 0;
-   for (const n of [0, 37, 105, 212, 400, 640]) {
--    const evs = b.phase_events.filter((e) => Number(e.after_action_index) === n);
--    const want = evs.length ? evs[evs.length - 1].state_hash : b.actions[n].state_hash_after;
-+    const evs: Array<{ state_hash?: unknown }> = b.phase_events.filter((e: { after_action_index?: unknown }) => Number(e.after_action_index) === n);
-+    const want: unknown = evs.length ? evs[evs.length - 1].state_hash : b.actions[n].state_hash_after;
-     assert.equal(computeStateHash(bundleStateAt(b, n + 1)), Number(want), `state before action ${n + 1}`);
-     checked += 1;
-   }
 diff --git a/web/packages/whatif/test/calc-table.test.ts b/web/packages/whatif/test/calc-table.test.ts
 index 929e31c67..0464a7613 100644
 --- a/web/packages/whatif/test/calc-table.test.ts

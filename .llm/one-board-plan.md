@@ -96,7 +96,7 @@ cd web && npm install && npx tsc -p packages/whatif/tsconfig.json --noEmit \
 
 ## S1 + S2 (Z4, 2026-12-22): done, waiting for wave 8 like the what-if swap
 
-`.llm/patches/board-one-board-s1-s2.patch` (against Z2's `384f3fd`, web/packages/board):
+(now in `.llm/patches/board-one-board-s1-s4.patch`, with S4 — see "Patches now" below):
 
 - **S1** `renderBoardSvg(…, { layers })`: `BoardLayer { id, slot, svg: string | (view) => string,
   scale? }`, slots `under-terrain | under-objectives | under-units | over-units | over-labels`
@@ -126,13 +126,13 @@ whatif e2e 34/34, board / whatif / ui-kit typecheck clean. setLayers in the brow
 Land after wave 8 (Z2 on epic-bell):
 ```
 git merge origin/claude/epic-bell-3vao45
-git apply .llm/patches/board-one-board-s1-s2.patch      # web/packages/board (Z2 review)
+git apply .llm/patches/board-one-board-s1-s4.patch      # web/packages/board (S1 + S2 + S4)
 git apply .llm/patches/whatif-board-swap.patch          # web/packages/whatif
 ```
 
 ## S4a (Z4, 2026-12-22): the calc's overlays as layer producers — first four, as a patch
 
-`.llm/patches/board-one-board-s4a-layers.patch` (applies after `board-one-board-s1-s2.patch`):
+(now in `.llm/patches/board-one-board-s1-s4.patch`):
 `@w40k/board/layers` — draw-only producers, geometry in inches in, the calc's own markup out
 (same elements, attributes, rounding as boardview.mjs), each a `BoardLayer` (slot under-units,
 units 'in', pointer-events none):
@@ -143,6 +143,8 @@ units 'in', pointer-events none):
 | `detectRingLayer` | the `detect` ring | not offered on the oracle's armies — unit test only |
 | `screenLayer` | `screenSvg` (army 🛡 8" screen) | identical |
 | `arriveLayer` | `arriveSvg` (reserves arrival: defs + layer) | identical, A (25 holes, closed zone) and B |
+| `trailsLayer` | `trailsSvg` (each unit's move this turn: dotted line + inches / Adv / FB, charge leg + roll needed) | identical (a 4" move on a turn step, `__calc.board().trailList`, label scale read from the calc) — S4b |
+| `startOutlineLayer` (+ `calcShapeSvg`) | the `data-start` group (bases where the unit started the turn, dashed) + `shapeSvg` | identical — S4b |
 | `dangerLayer` (+ `cellRects`) | `dangerSvg` (shooting squares, Advance hatching, charge reach) | identical from B (Orks, 50 charge circles) and A; the geometry computed in the page from the calc's own sight.mjs (shotReachCells over the layout pieces, advanceMax, chargeReach 0.8 / 0.4), as the calc's e2e does — S4b |
 
 `layerModels(view, unitId | player)`: engine models (BoardView px) → layer models (inches, base
@@ -157,3 +159,21 @@ rings and 8" screen on the engine board demo via `BoardUI.setLayers` + `layerMod
 Next overlays (same recipe): the movement-ring start outline, measure, heat (danger's `heat` kind),
 sight shade / `see`, trails, photo (needs the photo transform as a layer slot or `units`).
 The calc keeps drawing its own until C1 switches boardview.mjs to `renderBoardSvg` (S4 proper).
+
+## Patches now (Z4, 2026-12-22, after epic-bell e67878f70: app move, board package on epic-bell)
+
+Epic-bell's `web/packages/board` is not Z2's `384f3fd` (it has no `resolveAnchor` / `ANCHORS`), so
+the patches were rebased onto `claude/w40k-z4-custodes-stratagems` 5e9be853f (= epic-bell
+e67878f70 + Z4) with a 3-way apply; one conflict (whatif `board-files.test.ts`: epic-bell's lint
+typing kept). Two patches, both `git apply --check` clean on that head:
+
+- `board-one-board-s1-s4.patch` (web/packages/board): S1 layers (pointer-events, `units`, BoardUI
+  `layers` / `setLayers`), S2 `@w40k/board/calc`, S4 `@w40k/board/layers` (rings, detect, 8" screen,
+  arrive, danger, trails, start outline) + `scripts/calc-layers-oracle.ts` (now on `web/apps/calc`:
+  fixtures from `apps/calc/fixtures`, run after `node tools/e2e/ensure-built.mjs`).
+- `whatif-board-swap.patch` (web/packages/whatif).
+
+Gates on the rebased scratch: tsc -b clean, eslint (board, whatif) clean, boundaries ok, board 30/30,
+whatif 30/30, whatif e2e 34/34, calc oracle 27/27 identical (24 + trails + start outline + their
+count check) against the moved calc. Still to port: measure, heat, sight / see, photo, charge-leg
+trail in the oracle (the producer has it; unit-tested).
