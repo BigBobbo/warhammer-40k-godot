@@ -18,6 +18,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { REPLAY_DIR, bundlePath } from './support/setup-oracle.ts';
+// The AI driver is checked against the recording its Godot run produced in the 2.0.0 export
+// (replay-legacy-2.0/ for the codex-free games R1 re-recorded with exporter 2.1.0): the 2.1.0
+// re-recordings add the phase-completing actions (END_COMMAND ...) as recorded steps, which this
+// driver does not submit yet (it stops at cf_g01 #30 END_COMMAND on them).
 import { loadRecordedMissions, replayOne } from '../scripts/ai-replay.ts';
 import { Phase } from '@w40k/engine/state';
 import { engineRegistry } from '@w40k/engine/replay';

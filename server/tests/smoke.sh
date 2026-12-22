@@ -11,8 +11,11 @@
 # image or a wrong static root. See .llm/phase0-workspace-design.md §5.6.
 #
 # Prints one "ok"/"FAIL" line per check and exits 1 if any check failed.
-# Later Phase 0 steps add checks here (S6/S7: the generated service worker). S3 added the
-# checks for HEAD, the 404 for a missing asset and the builder fallback for a missing route.
+# S3 added the checks for HEAD, the 404 for a missing asset and the builder fallback for a missing
+# route. From S6 (terrain; S7 adds calc) a moved app's sw.js must be the GENERATED one (its SHELL
+# lists hashed './assets/' files; the hand-written legacy sw.js never does): proof that the server
+# serves web/dist and not a leftover server/public copy (A13). From S8 the builder page (/) must load
+# a hashed /assets/ entry script (the built Army Builder), and the legacy tree is gone.
 set -u
 
 BASE="${1:?usage: smoke.sh BASE_URL   (EXPECT_VERSION=x.y.z optional)}"
@@ -69,6 +72,10 @@ for p in / /calc/ /terrain/; do
   if [ "$p" = / ]; then
     if body_has 'href="/calc/"' && body_has 'href="/terrain/"'; then pass "/ links /calc/ and /terrain/"
     else fail "/ does not link both /calc/ and /terrain/"; fi
+    # Phase 0 S8: the Army Builder is built too; its page loads a hashed entry script from /assets/ (the legacy
+    # page imported /js/builder/main.js): proof that / is served from web/dist.
+    if body_has 'src="/assets/'; then pass "/ is the built Army Builder (hashed /assets/ entry script): served from web/dist"
+    else fail "/ loads no /assets/ script: not the built Army Builder (a stale image or static root?)"; fi
   fi
 done
 
@@ -91,9 +98,15 @@ for app in calc terrain; do
     else fail "/$app/sw.js cache is not w40k-$app-$EXPECT_VERSION (found: $(grep -o "w40k-$app-[0-9A-Za-z.+-]*'" "$tmp/body" | head -1))"; fi
   fi
 done
+# The moved apps (Phase 0: terrain from S6, calc from S7) serve the generated service worker.
+for app in terrain calc; do
+  fetch "/$app/sw.js"
+  if body_has "'./assets/"; then pass "/$app/sw.js is the generated one (SHELL lists ./assets/ files): served from web/dist"
+  else fail "/$app/sw.js lists no './assets/' file: not the generated service worker (a stale image or static root?)"; fi
+done
 
 # 5. Other files the apps need
-for p in /calc/manifest.webmanifest /js/parser.js; do
+for p in /calc/manifest.webmanifest /js/parser.js /js/vendor/three-LICENSE.txt; do
   fetch "$p"
   if [ "$CODE" = 200 ] && [ -s "$tmp/body" ]; then pass "$p 200"
   else fail "$p: HTTP $CODE"; fi

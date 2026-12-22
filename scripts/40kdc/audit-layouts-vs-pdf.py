@@ -13,7 +13,7 @@ cards on pages 9-53; v1.3 (October 2026) says "LAYOUTS UPDATED: None", so v1.2's
     /tmp/ecvenv/bin/python -I scripts/40kdc/audit-layouts-vs-pdf.py /tmp/ec.pdf \\
         --json scripts/40kdc/layout-pdf-audit.json --overlays /tmp/layout-overlays
 
-  Options: --data FILE (default server/public/calc/terrain-11e.mjs; a .json with the same LAYOUTS/DEPLOYMENTS/
+  Options: --data FILE (default web/packages/data/src/terrain-11e.mjs, @w40k/data/terrain-11e since Phase 0 S7; a .json with the same LAYOUTS/DEPLOYMENTS/
   MATCHUPS keys also works, e.g. a newer dataset converted to the app's format), --pages 9-53, --only LAYOUT_ID,
   --explain FILE (default server/tools/data/terrain-11e-pdf-layouts.json when auditing terrain-11e.mjs; 'none' to
   skip): after the 2026-12-05 rebuild, say for every remaining flag whether the rebuild documented it as the card
@@ -1708,7 +1708,7 @@ def main():
     repo = os.path.dirname(os.path.dirname(here))
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('pdf', help='Event Companion PDF (v1.2 or later), see the header for the URL')
-    ap.add_argument('--data', default=os.path.join(repo, 'server', 'public', 'calc', 'terrain-11e.mjs'))
+    ap.add_argument('--data', default=os.path.join(repo, 'web', 'packages', 'data', 'src', 'terrain-11e.mjs'))
     ap.add_argument('--json', default=None, help='write the machine-readable result here')
     ap.add_argument('--overlays', default=None, help='directory for <layoutId>.png overlays (150 dpi)')
     ap.add_argument('--pages', default='9-53')

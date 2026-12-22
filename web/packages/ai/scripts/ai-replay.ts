@@ -126,7 +126,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (!json) {
       const s = r.stop;
       console.log(`${r.label}: ${r.matched}/${r.totalActions} recorded actions reproduced` + (s ? ` — stopped at #${s.index} (phase ${s.phase}) ${s.reason}: ${s.detail.slice(0, 300)}` : ' — COMPLETE') +
-        (r.finalHashMatch === null ? '' : `, final hash ${r.finalHashMatch ? 'MATCH' : 'differs'}`));
+        (r.finalHashMatch === null ? '' : `, final hash ${r.finalHashMatch ? 'MATCH' : 'differs'}`) +
+        (r.unverifiedPhaseCompleting ? ` (${r.unverifiedPhaseCompleting} phase-completing actions not checked: engine without unroutedActionTaken)` : ''));
     }
   }
   if (json) console.log(JSON.stringify(reports, null, 2));

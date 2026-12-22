@@ -33,6 +33,23 @@ export interface Executor {
   /** results[option][seedIndex]. */
   run(spec: RunSpec, progress?: Progress): Promise<PlayoutResult[][]>;
   close(): Promise<void>;
+  /** Timing of the last finished run (worker pools; null before the first run). */
+  lastRunStats?(): RunStats | null;
+}
+
+/**
+ * Where a pool run's wall time went (ms). Per worker: `compute` (inside runShard), `wait` (a
+ * shard waiting for the run's scenario: module import + engine data on the worker's first run),
+ * the rest of the worker's time is idle / messaging (the pool posting load + shards, structured
+ * cloning of the root state and the results, the main thread placing them). `main`: time the
+ * pool's thread spent handling replies (placing results, progress callbacks).
+ */
+export interface RunStats {
+  workers: number;
+  shards: number;
+  wall: number;
+  main: number;
+  perWorker: Array<{ shards: number; compute: number; wait: number }>;
 }
 
 export interface Shard {

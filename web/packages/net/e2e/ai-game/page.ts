@@ -18,6 +18,7 @@ const seat = Number(q.get('seat') ?? '1');
 const files = await Promise.all(DATA.map(async (f) => [`${f}.json`, await (await fetch(new URL(`../../../engine/src/data/generated/${f}.json`, import.meta.url))).json()] as const));
 const tables = engineDataFromJson(Object.fromEntries(files) as never);
 const aiData = aiDataFrom(await (await fetch(new URL('../../../ai/src/data/generated/ai-data.json', import.meta.url))).json());
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 const localEffect = (s: any): void => void stampTokenLoadouts(s, tables.loadout);
 const lines: string[] = [];
 const log = (s: string): void => {
@@ -59,6 +60,7 @@ function render(): void {
   el.dataset.ended = String(ended);
   el.dataset.resyncs = String(ai?.replica.resyncs ?? 0);
   const other = seat === 1 ? 2 : 1;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   const p = (n: number): Record<string, any> => st?.players?.[String(n)] ?? {};
   el.innerHTML = `<b class="seat${seat}">Player ${seat}</b> (AI, in this browser) — ${link.connected ? 'online' : '<b>offline, reconnecting…</b>'}<br>`
     + `result <code>#${c.seq}</code> · state hash <code>${el.dataset.hash}</code> · desyncs <code>${c.desyncs.length}</code><br>`
