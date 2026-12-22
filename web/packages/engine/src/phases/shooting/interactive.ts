@@ -48,12 +48,13 @@ import { bigBoomsMortalWounds, bigBoomsOnAssignment } from '../../codex/orks/pha
 import { consumeWindowDiffs, openStratagemWindows } from '../../engine/windows/index.ts';
 import { applySetDiffsToBoard, createResult, unitsWorkBoard } from './phase.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOf = (v: unknown): Dict => (isDict(v) ? v : {});
 const arrOf = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
-const dup = <T>(v: T): T => structuredClone(v);
+const dup = <T>(v: T): T => cloneStructured(v);
 const hasKey = (o: unknown, k: string): boolean => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
 const gdInt = (v: unknown): number => {
   const n = Number(v);

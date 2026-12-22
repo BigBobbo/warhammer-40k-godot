@@ -85,6 +85,7 @@ import * as A11e from './actions-11e.ts';
 import * as FD from './firing-deck.ts';
 import { processUseStratagem as pUS, validateUseStratagem as vUS } from './stratagem.ts';
 import { loadoutOf, secondaryMissions, withShootingStratagemRules } from './ports.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 export type Dict = { [key: string]: any };
 
@@ -94,7 +95,7 @@ const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' &&
 const dictOf = (v: unknown): Dict => (isDict(v) ? v : {});
 const arrOf = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
-const dup = <T>(v: T): T => structuredClone(v);
+const dup = <T>(v: T): T => cloneStructured(v);
 const hasKey = (o: unknown, k: string): boolean => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
 const gdInt = (v: unknown): number => {
   const n = Number(v);
@@ -189,7 +190,7 @@ export class ShootingPhase {
     if (this.txOrNull !== null) return localsFor(this.state, this.txOrNull);
     if (this._roLocals === null) {
       const cur = this.state.phase_state?.[SECTION];
-      this._roLocals = (isDict(cur) ? { ...defaultLocals(), ...structuredClone(cur) } : defaultLocals()) as Locals;
+      this._roLocals = (isDict(cur) ? { ...defaultLocals(), ...cloneStructured(cur) } : defaultLocals()) as Locals;
     }
     return this._roLocals;
   }
@@ -1957,7 +1958,7 @@ export class ShootingPhase {
     const unitName = this.unitDisplayName(unitId);
     const targetName = this.unitDisplayName(targetId);
     // GameState.create_snapshot(): a deep copy (lazy loadout stamping stays off the live state).
-    const board = structuredClone(this.state) as Dict;
+    const board = cloneStructured(this.state) as Dict;
     const loadout = loadoutOf(this.ctx);
     const host: ForcedShootHost = {
       weaponsInRange: (uid, tid, b) => (dictOf(dictOf(getEligibleTargets(uid, b, this.targeting))[tid]).weapons_in_range ?? []) as string[],
@@ -2303,7 +2304,7 @@ export function detachWorkBoard(work: Dict): void {
   if (source === undefined) return;
   const units = dictOf(work.units);
   // Every unit still shares nested data with the live state (stamp-absorbing copies share it too).
-  for (const id of Object.keys(units)) units[id] = structuredClone(units[id]);
+  for (const id of Object.keys(units)) units[id] = cloneStructured(units[id]);
   WORK_UNITS_SOURCE.delete(work);
 }
 
