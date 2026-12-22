@@ -18,7 +18,9 @@
 
 import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
-import type { Tx } from '../../core/tx.ts';
+import { Tx } from '../../core/tx.ts';
+import { cloneValue } from '../../core/diff.ts';
+import { SILENT_LOGGER } from '../../engine/context.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { Phase, UnitStatus } from '../../state/schema.ts';
 import { withStratagemWindows } from '../../engine/windows/handler.ts';
@@ -388,6 +390,26 @@ const inner: PhaseHandler = setupPhaseHandler({
 const windowed = withStratagemWindows(inner, MOVEMENT_WINDOW_SPEC);
 
 /**
+ * The state the next action meets in Godot after a tactical disembark: call_deferred(
+ * "_initialize_movement_for_disembarked_unit") ran in the idle frame after CONFIRM_DISEMBARK,
+ * so the unit's NORMAL move is open when the next action is validated or offered (g71 action
+ * 56 / g72 action 59: CONFIRM_UNIT_MOVE of the disembarked unit). Callers that do not run
+ * endOfFrame (the replay, the AI driver) flush it only in process(), after validation: validate
+ * and availableActions see a copy with it done. Only while one is pending (rare); the deferred
+ * objective check does not change what is legal and stays with process / endOfFrame.
+ */
+function afterDeferredDisembark(ctx: EngineContext, state: State): State {
+  const init = (ml(state)._deferred_disembark_init ?? []) as string[];
+  if (init.length === 0) return state;
+  const s = cloneValue(state);
+  const tx = new Tx(s);
+  setMl(tx, '_deferred_disembark_init', []);
+  const m = mctx({ ...ctx, logger: SILENT_LOGGER }, s, tx);
+  for (const id of init) Tr.initializeMovementForDisembarkedUnit(m, id);
+  return s;
+}
+
+/**
  * The Movement phase handler: the window framework around the phase, with the
  * call_deferred work (objective recompute, tactical-disembark move set-up)
  * run at the end of the frame (endOfFrame) or, at the latest, before the next
@@ -397,7 +419,8 @@ const windowed = withStratagemWindows(inner, MOVEMENT_WINDOW_SPEC);
 export const movementPhase: PhaseHandler & { availableActions(ctx: EngineContext, state: State): Dict[] } = {
   ...windowed,
   /** MovementPhase.get_available_actions (the duck-typed PhaseHandler field the AI driver reads). */
-  availableActions: (ctx: EngineContext, state: State): Dict[] => movementAvailableActions(ctx, state),
+  availableActions: (ctx: EngineContext, state: State): Dict[] => movementAvailableActions(ctx, afterDeferredDisembark(ctx, state)),
+  validate: (ctx: EngineContext, state: State, action: Action): Validation => windowed.validate(ctx, afterDeferredDisembark(ctx, state), action),
   process(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult {
     flushDeferred(ctx, state, tx);
     return windowed.process(ctx, state, action, tx);
