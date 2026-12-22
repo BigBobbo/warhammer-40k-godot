@@ -13,7 +13,8 @@
 // their only CHARACTER as Warlord, _build_formation_changes (same result) then
 // re-writes every character's live is_warlord (still false), so the auto
 // designation is overwritten in the same batch (FormationsPhase.gd:798-812, 1240-1249).
-// Not ported: SW11E_SPLIT_UNIT and SM11E_FORMATION_GRANT (codex actions, Phase 3)
+// SW11E_SPLIT_UNIT goes to SWAbilities11e (split_block_reason / split_diffs, session Z3b).
+// Not ported: SM11E_FORMATION_GRANT (codex action, Phase 3)
 // and an AI seat's formation picks when a codex registers formation_choices
 // -> UnportedRuleError. CharacterAttachmentManager.attachment_role (2.5) comes
 // through ctx.services (default: src/rules/attachments.ts), reached only when two
@@ -372,8 +373,14 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
     }
     case 'DESIGNATE_WARLORD':
       return validateWarlord(ctx, state, action);
-    case 'SW11E_SPLIT_UNIT':
-      return unported('Phase 3 codex (Space Wolves)', 'FormationsPhase._validate_sw11e_split_unit (SWAbilities11e.split_block_reason)');
+    case 'SW11E_SPLIT_UNIT': {
+      // FormationsPhase._validate_sw11e_split_unit (FormationsPhase.gd:568-576): SWAbilities11e.split_block_reason.
+      if (isConfirmed(state, player)) return { valid: false, errors: ['Cannot modify formations after confirming'] };
+      if (!ctx.codex.has('split_block_reason')) return unported('Phase 3 codex (Space Wolves)', 'FormationsPhase._validate_sw11e_split_unit (SWAbilities11e.split_block_reason)');
+      const reason = String(ctx.codex.firstOf('split_block_reason', ['SWAbilities11e'], { ctx, state }, String(action.unit_id ?? ''), player, f.leader_attachments ?? {}) ?? '');
+      if (reason !== '') return { valid: false, errors: [reason] };
+      return { valid: true, errors: [] };
+    }
     case 'SM11E_FORMATION_GRANT':
       return unported('Phase 3 codex (Space Marines)', 'FormationsPhase._validate_sm11e_formation_grant (SMAbilitiesC.formation_block_reason)');
     case 'CONFIRM_FORMATIONS': {
@@ -497,6 +504,13 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       for (const c of allCharacters(state, player)) if (c !== id) changes.push({ op: 'set', path: `units.${c}.meta.is_warlord`, value: false });
       changes.push({ op: 'set', path: `units.${id}.meta.is_warlord`, value: true });
       return createResult(true, changes);
+    }
+    case 'SW11E_SPLIT_UNIT': {
+      // FormationsPhase._process_sw11e_split_unit (FormationsPhase.gd:578-587): SWAbilities11e.split_diffs.
+      const res = (ctx.codex.firstOf('split_diffs', ['SWAbilities11e'], { ctx, state }, String(action.unit_id ?? '')) ?? {}) as Dict;
+      if (Object.prototype.hasOwnProperty.call(res, 'error')) return createResult(false, [], String(res.error));
+      ctx.logger.info(`[${String(state.meta?.phase ?? Phase.FORMATIONS)}][INFO] ${String(res.log ?? '')}`); // log_phase_message
+      return createResult(true, (res.diffs ?? []) as Change[]);
     }
     case 'CONFIRM_FORMATIONS': {
       tx.apply('phase_local', [setLocal(S, `players_confirmed.${player}`, true)]);
