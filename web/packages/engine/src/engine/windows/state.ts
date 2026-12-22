@@ -5,6 +5,7 @@
 // a per-dispatch WindowRun keyed by the Tx (never serialised; they do not
 // outlive the action in Godot either — see README for _ev_baseline).
 
+import { owned } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { Tx } from '../../core/tx.ts';
 import type { EngineContext } from '../context.ts';
@@ -90,12 +91,12 @@ export function base(state: State): BasePhaseLocal {
 
 /** Write one BasePhase member (a diff, applied now). */
 export function setBase<K extends keyof BasePhaseLocal>(w: WindowCtx, field: K, value: BasePhaseLocal[K]): void {
-  w.tx.apply('window', [{ op: 'set', path: `${BASE}.${String(field)}`, value: cloneStructured(value) }]);
+  w.tx.apply('window', [{ op: 'set', path: `${BASE}.${String(field)}`, value: owned(cloneStructured(value)) }]);
 }
 
 /** Fresh BasePhase members for a phase being entered (a new Godot Node). */
 export function resetBaseDiffs(): Change[] {
-  return [{ op: 'set', path: BASE, value: cloneStructured(BASE_DEFAULT) }];
+  return [{ op: 'set', path: BASE, value: owned(cloneStructured(BASE_DEFAULT)) }];
 }
 
 export const queue = (s: State): WindowEntry[] => base(s)._window_queue as WindowEntry[];
