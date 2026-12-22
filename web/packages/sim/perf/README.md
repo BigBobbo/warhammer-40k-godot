@@ -6,8 +6,8 @@ perf heads merged in order (`-X ours`), then the hand resolutions (embedded patc
 It ends by checking the tree hash, so everyone's tree is byte-identical.
 
     git worktree add --detach ../perf-tree origin/claude/w40k-sim   # any clean checkout
-    cp ../perf-tree/web/packages/sim/perf/perf-tree-4.sh /tmp/      # the script checks out the base: run a copy
-    cd ../perf-tree && bash /tmp/perf-tree-4.sh                     # -> "perf tree 4 OK: ff00ca29…"
+    cp ../perf-tree/web/packages/sim/perf/perf-tree-5.sh /tmp/      # the script checks out the base: run a copy
+    cd ../perf-tree && bash /tmp/perf-tree-5.sh                     # -> "perf tree 5 OK: f26edf4e…"
 
 Measure there with `web/packages/whatif/scripts/bench-game.ts` (s/game, `--check` hashes)
 and `exit-harness.ts` (3 options x 200, `--root`, `--until-round`). These scripts are
@@ -20,7 +20,8 @@ not part of any package build or test.
 
 | 3 | 93d5bceae31043ea8094aae0c13034cca8751973 | claude/w40k-sim 4f424964 | tree 2 + AI4 00209271 + Y4 26523be1 + Z5 0aed9847 + AI4 33039910 + AI1 f83e0770 + AI2 d5eea32b + Z1 71e7a319 + Z3b 8fdcf2bd + Y6 409a2309 (both roots play full games) |
 | 4 | ff00ca2925072fc634218e143e70b43786477828 | claude/w40k-sim 4f424964 | tree 3 + AI2 79b7495c (with Y3 dad60b4f) + Z1 034b4d42 + Z5 64c2ff5c + Z4 0fbf194f; bit-identical to tree 3 |
-Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (4).
+| 5 | f26edf4ebf4f495d1ecfafa2d4e090a439e514d5 | claude/w40k-sim 4f424964 | tree 4 + AI2 79b73e47 + AI3 128cbcad + Y4 d4a5f37d + Y3 594da59a; bit-identical to tree 4 |
+Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (5).
 
 ## Tree 2 measurements (4 cores, idle; policy ai)
 
@@ -56,3 +57,26 @@ baselines `tree-4/perf4-<root>.json` (same hashes), profiles `tree-4/profile-<ro
 |---|---|---|---|---|
 | orks-vs-custodes | 0.82 s (tree 3: 1.15) | 145.6 s (tree 3: 163.4) | 38.0 s (48.5) | 78.9 s (111.2) |
 | ironhands-vs-wolves | 2.16 s (tree 3: 3.00) | 375.0 s (tree 3: 413.8) | 51.9 s (65.3) | 185.0 s (215.0) |
+
+## Tree 5 measurements (4 cores = all, idle; policy ai)
+
+Bit-identical to tree 4 (`bench-game --check` OK both roots). The 3x200 runs used the timing
+instrumentation of claude/w40k-sim ba3d501f (sim pool RunStats + exit-harness breakdown), overlaid
+on the tree for the run only (the tree hash is the engine/AI code measured).
+
+| root | single-core s/game | 3x200 full | after 1 round | after 2 rounds |
+|---|---|---|---|---|
+| orks-vs-custodes | 0.85 s (6 seeds, warm-up 2; tree 4: 0.82) | 141.0 s (tree 4: 145.6) | 37.2 s (38.0) | 82.6 s (78.9) |
+| ironhands-vs-wolves | 2.11 s (2.16) | 369.9 s (375.0) | 53.6 s (51.9) | 174.4 s (185.0) |
+
+Where the 3x200 wall time went (worker time = 4 x pool wall; scenario load ~0 ms: the engine data
+loads inside the first play-out, i.e. in compute; aggregation after the pool 15-28 ms):
+
+| run | wall s | compute | idle (start-up, messaging, tail) |
+|---|---|---|---|
+| orks full | 141.0 | 97.5% | 2.5% |
+| orks after 1 round | 37.2 | 95.9% | 4.1% |
+| orks after 2 rounds | 82.6 | 96.0% | 4.0% |
+| ironhands full | 369.9 | 97.1% | 2.9% |
+| ironhands after 1 round | 53.6 | 96.7% | 3.3% |
+| ironhands after 2 rounds | 174.4 | 97.6% | 2.4% |
