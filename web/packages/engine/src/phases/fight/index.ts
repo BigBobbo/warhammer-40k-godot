@@ -301,6 +301,8 @@ const inner: PhaseHandler = {
    * FightPhase.execute_action's tail, after super.execute_action returned (so
    * after action_taken, the bundle's hash point): the kill scan on the
    * action's changes, then the event windows it raised (outermost action).
+   * GODOT DEFECT Y6-3: kill credits, secondary kill reports and Deadly Demise land after the
+   * action was recorded, so a replay sees them in the NEXT step's hash.
    */
   afterAction(ctx: EngineContext, state: State, tx: Tx): void {
     const changes = pendingKillScan.get(tx);
@@ -317,7 +319,7 @@ const inner: PhaseHandler = {
   },
   shouldComplete: () => false,
   /**
-   * Replay (Godot oracle gap): the action that completes FIGHT is never recorded.
+   * Replay (Godot oracle gap, GODOT DEFECT Y6-4): the action that completes FIGHT is never recorded.
    * The AI ends every step with END_FIGHT (END_CONSOLIDATION is the same step end
    * while consolidating), so the completing action is END_FIGHT.
    */

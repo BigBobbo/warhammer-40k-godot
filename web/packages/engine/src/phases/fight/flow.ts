@@ -77,7 +77,7 @@ export function onPhaseEnter(rt: FightRt): void {
   rt.apply(clearFightEligibilityStamps(rt));
   uamPhaseStart(rt.ctx, rt.state, rt.tx, FIGHT);
   // WP-M4c FEARSOME ASSAULT (SMAbilitiesC.on_fight_phase_start): battle-shock rolls, codex.
-  // Its Godot body draws RulesEngine.make_rng() BEFORE any faction check (SMAbilitiesC.gd:979), so every
+  // GODOT DEFECT Y6-1: its Godot body draws RulesEngine.make_rng() BEFORE any faction check (SMAbilitiesC.gd:979), so every
   // game — codex-free too — consumes one test seed here. Without a registered body, draw it at the site.
   if (rt.ctx.codex.has('on_fight_phase_start')) rt.apply(rt.ctx.codex.concat('on_fight_phase_start', rt.env) as Change[]);
   else rt.makeRng();
@@ -288,7 +288,8 @@ function triggerFightSelection(rt: FightRt, result: Result, data: Dict, pending:
 
 /** SELECT_FIGHTER */
 export function processSelectFighter(rt: FightRt, action: Dict): Result {
-  // _validate_select_fighter called sequencer_11e.next_selection(), which advances picker / step.
+  // GODOT DEFECT Y6-2: _validate_select_fighter calls sequencer_11e.next_selection(), which advances
+  // picker / step — validation mutates phase state. A TS validator cannot write, so it is mirrored here.
   if (rt.L.sequencer_11e !== null) rt.L.sequencer_11e = nextSelection(rt.moveEnv, rt.L.sequencer_11e, rt.state).state;
   rt.L.active_fighter_id = String(action.unit_id);
   const fid = rt.L.active_fighter_id;

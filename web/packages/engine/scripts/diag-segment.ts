@@ -10,7 +10,8 @@ import { replaySegments, parsePhase, formatSegment } from '../src/replay/segment
 import { applyStateChanges, applyStrictOps, cloneValue } from '../src/core/diff.ts';
 import { sanitizeForJson } from '../src/state/serializer.ts';
 import type { ReplayStep } from '../src/replay/source.ts';
-import { fightSegmentCtx } from '../test/support/fight-segments.ts';
+import { fightSegmentOptions } from '../test/support/fight-segments.ts';
+import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 const EXT = process.argv.includes('--ext');
 
 const [phaseArg, file, segArg] = process.argv.slice(2).filter((a) => a !== '--ext');
@@ -44,10 +45,17 @@ function diff(a: any, b: any, path: string, out: string[]): void {
   out.push(`${path}: engine=${JSON.stringify(a)?.slice(0, 200)} godot=${JSON.stringify(b)?.slice(0, 200)}`);
 }
 let reported = false;
+// same options as test/replay-fight-segments.test.ts (UI loadout stamping + Heroic Intervention assist)
+const optsFor = () => {
+  const o = fightSegmentOptions(src, EXT);
+  return { o, beforeAction: (s: any) => { applyTokenLoadoutStamping(s); o.beforeAction!(s); } };
+};
+const o1 = optsFor();
 const reps = replaySegments(src, phase, {
-  ctxFor: fightSegmentCtx,
-  checkExtendedHash: EXT,
+  ...o1.o,
+  beforeAction: o1.beforeAction,
   atHashPoint: (s, exp) => {
+    o1.o.atHashPoint!(s, exp);
     if (reported) return;
     const g = godotAt.get(exp.step);
     const e = JSON.parse(JSON.stringify(sanitizeForJson(s)));
@@ -67,10 +75,12 @@ const target = reps.find((r) => (wantSeg < 0 ? r.status === 'stopped' : r.segmen
 if (target) {
   // re-run that one segment alone to capture its first divergence
   let first: any = null;
+  const o2 = optsFor();
   replaySegments(src, phase, {
-    ctxFor: fightSegmentCtx,
-    checkExtendedHash: EXT,
+    ...o2.o,
+    beforeAction: o2.beforeAction,
     atHashPoint: (s, exp) => {
+      o2.o.atHashPoint!(s, exp);
       if (first) return;
       if (exp.step < target.entry.enterStep || (target.exitStep !== null && exp.step > target.exitStep)) return;
       const g = godotAt.get(exp.step);
