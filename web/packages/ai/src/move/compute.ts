@@ -54,6 +54,7 @@
 
 import { add, dist, divS, dot, f, gdFormat, gdMin, intMod, length, maxf, minf, mulS, normalized, str, sub, truthy as vTruthy, vec, veq, type V } from '@w40k/engine/compat';
 import { canMoveThrough11e, isPointInPolygonPx, segmentIntersectsSegmentPx } from '@w40k/engine/geometry';
+import { isTrackedState, stateEpoch } from '@w40k/engine/core';
 import { geomModel } from '@w40k/engine/missions';
 import { NotPortedError, type AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stripEdges, truthy, type Dict } from '../gd.ts';
@@ -935,20 +936,46 @@ export function isPositionNearEnemy(c: AiContext, pos: V, enemies: Dict, ownUnit
   const ownModels = get(ownUnit, 'models', []) as Dict[];
   const ownBaseMm = ownModels.length > 0 ? gdFloat(get(ownModels[0], 'base_mm', 32)) : 32;
   const ownRadiusPx = (ownBaseMm / 2.0) * (PIXELS_PER_INCH / 25.4);
+  const er = engagementRangePx(c);
+  const finite = Number.isFinite(pos.x) && Number.isFinite(pos.y);
+  for (const e of enemyDiscs(c, enemies)) {
+    const minDist = ownRadiusPx + e.r + er;
+    // Speed (decision-neutral): an axis gap of minDist + 1 px or more keeps the float32 distance >= minDist.
+    if (finite && Number.isFinite(minDist) && (Math.abs(pos.x - e.pos.x) >= minDist + 1.0 || Math.abs(pos.y - e.pos.y) >= minDist + 1.0)) continue;
+    if (dist(pos, e.pos) < minDist) return true;
+  }
+  return false;
+}
+
+/**
+ * The alive, placed models of an `enemies` dict as (position, base radius px), in dict order
+ * (the loop above reads exactly these). Kept per dict object only while the context's state is a
+ * TRACKED state at the same epoch (core/epoch.ts: every write to it bumps the epoch); otherwise
+ * rebuilt on every call.
+ */
+interface EnemyDiscs { epoch: number; discs: { pos: V; r: number }[] }
+const enemyDiscCache = new WeakMap<object, EnemyDiscs>();
+function enemyDiscs(c: AiContext, enemies: Dict): { pos: V; r: number }[] {
+  const st = c.gameState.state as unknown;
+  const tracked = isTrackedState(st);
+  const epoch = tracked ? stateEpoch(st) : -1;
+  if (tracked) {
+    const hit = enemyDiscCache.get(enemies);
+    if (hit !== undefined && hit.epoch === epoch) return hit.discs;
+  }
+  const discs: { pos: V; r: number }[] = [];
   for (const enemyId of Object.keys(enemies)) {
     const enemy = enemies[enemyId] as Dict;
     for (const model of get(enemy, 'models', []) as Dict[]) {
       if (!truthy(get(model, 'alive', true))) continue;
       const enemyPos = getModelPosition(model);
       if (enemyPos === null) continue;
-      const d = dist(pos, enemyPos);
       const enemyBaseMm = gdFloat(get(model, 'base_mm', 32));
-      const enemyRadiusPx = (enemyBaseMm / 2.0) * (PIXELS_PER_INCH / 25.4);
-      const minDist = ownRadiusPx + enemyRadiusPx + engagementRangePx(c);
-      if (d < minDist) return true;
+      discs.push({ pos: enemyPos, r: (enemyBaseMm / 2.0) * (PIXELS_PER_INCH / 25.4) });
     }
   }
-  return false;
+  if (tracked) enemyDiscCache.set(enemies, { epoch, discs });
+  return discs;
 }
 
 /** _dest_overlaps_wall: Measurement.model_overlaps_any_wall for a base at dest. */
