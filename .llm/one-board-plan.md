@@ -148,6 +148,7 @@ units 'in', pointer-events none):
 | `measureLayer` (+ `fmtIn`) | `measureSvg` (table set-up: each area's corner nearest an edge, each objective) | identical (44 pieces, 5 objectives) — S4b |
 | `seeLayer` | `seeSvg` (👁 what the selected unit can see; sight.visibleCells in the page) | identical (882 squares) — S4b |
 | `sightLinesLayer` | `sightLinesSvg` (👁 Sight: lines to the enemy models a picked model sees, rings on the rest) | identical (3 picks, 2 lines of sight) — S4b |
+| `sightShadeLayer` (+ `shadeBody`) | `sightShadeSvg` / `shadeBody` (👁 Sight shading: a pixelated PNG through a canvas, rects without one) | identical byte for byte — the oracle bundles layers.ts (vite, in memory) into the calc page so the producer draws with the page's canvas; 3 picks, 28k–60k squares of 1/8" each |
 | `heatLayer` | `heatSvg` (danger's 🔥 heat map: threatsAt recomputed in the page from sight / engine) | identical (1773 squares, 122k chars) — S4b |
 | `dangerLayer` (+ `cellRects`) | `dangerSvg` (shooting squares, Advance hatching, charge reach) | identical from B (Orks, 50 charge circles) and A; the geometry computed in the page from the calc's own sight.mjs (shotReachCells over the layout pieces, advanceMax, chargeReach 0.8 / 0.4), as the calc's e2e does — S4b |
 
@@ -205,3 +206,7 @@ the oracle, the index export line; +256/-4), with `sightLinesLayer` too (the �
 sight.modelSees recomputed in the page; three picks, one with lines of sight after the unit is moved
 into the open middle as the calc's own Sight e2e does). On b7170f7c: board 45/45, oracle 34/34
 identical. The S1–S4 patch itself is applied (b7170f7c) and removed from .llm/patches.
+
+Sight shade added to the increment (board 46/46, oracle 37/37 identical on b7170f7c). The calc's
+overlays all have producers now except the table photo (its transform) — the charge leg of a trail
+is unit-tested only.

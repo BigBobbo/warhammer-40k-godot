@@ -1,5 +1,5 @@
 diff --git a/web/packages/board/scripts/calc-layers-oracle.ts b/web/packages/board/scripts/calc-layers-oracle.ts
-index 2bd6bfe2f..c5561a7cc 100644
+index 2bd6bfe2f..944884b3f 100644
 --- a/web/packages/board/scripts/calc-layers-oracle.ts
 +++ b/web/packages/board/scripts/calc-layers-oracle.ts
 @@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
@@ -11,7 +11,20 @@ index 2bd6bfe2f..c5561a7cc 100644
  import type { TrailRecord } from '../src/layers.ts';
  import type { LayerModel } from '../src/layers.ts';
  
-@@ -91,6 +91,29 @@ try {
+@@ -30,6 +30,12 @@ const check = (ok: boolean, what: string, detail = ''): void => {
+ const FIX = [join(repo, 'web/apps/calc/fixtures'), join(repo, 'server/tests/fixtures')].find((d) => existsSync(join(d, 'gw-orks-1000.txt')))!;
+ const fx = (n: string): string => readFileSync(join(FIX, n), 'utf8');
+ 
++// The layer producers as one browser script (vite library build, in memory): the shade's PNG is made by
++// the page's own canvas, so the producer runs there and its data URL is compared byte for byte.
++const { build } = (await import('vite')) as any;
++const built = await build({ configFile: false, logLevel: 'warn', build: { write: false, minify: false, lib: { entry: fileURLToPath(new URL('../src/layers.ts', import.meta.url)), formats: ['iife'], name: 'W40kLayers', fileName: 'w40k-layers' } } });
++const LAYERS_JS: string = (Array.isArray(built) ? built[0] : built).output[0].code;
++
+ const server = await startRelay({ dbPath: join(mkdtempSync(join(tmpdir(), 'w40k-layers-')), 'e2e.db') });
+ const browser = await chromium.launch(launchOptions());
+ try {
+@@ -91,6 +97,29 @@ try {
      await report(`${r.k} ring`, `[data-ring="${r.k}"]`, ours);
    }
  
@@ -41,7 +54,7 @@ index 2bd6bfe2f..c5561a7cc 100644
    // 2. the army-wide 8" screen (A)
    await page.tap('#board-screen-bar button[data-action="board-screen"][data-value="A"]');
    await page.waitForSelector('#board-svg #screen-layer');
-@@ -139,8 +162,110 @@ try {
+@@ -139,8 +168,128 @@ try {
      for (const s of ['#dz-blur', '#dz-board', '#dz-hatch', '#dz-hatch-adv', '#danger-layer']) await report(`danger from ${X} ${s} (${geo.units} units)`, s, ours);
      if (X === 'B') await page.locator('#board-svg').screenshot({ path: join(out, 'calc-danger-B.png') });
    }
@@ -143,6 +156,24 @@ index 2bd6bfe2f..c5561a7cc 100644
 +        };
 +      }, pick);
 +      await report(`👁 Sight lines from ${pick.tk} model ${pick.i + 1} (${geo.targets.filter((x: any) => x.sees.any).length} of ${geo.targets.length} enemy models seen)`, '#sight-layer', sightLinesLayer({ tk: pick.tk, i: pick.i, from: geo.from, targets: geo.targets, color: CALC_COLORS[pick.tk[0] as 'A' | 'B'] }).svg as string);
++      // the shading under it: the 1/8" edge (visibleCellsFine) swapped in a moment after the 1" squares
++      await page.waitForSelector('#board-svg #sight-shade[data-fine="1"]', { timeout: 30000 });
++      const shade = await page.evaluate(async ([pk, js]: [{ tk: string; i: number }, string]) => {
++        const w = window as any;
++        if (!w.W40kLayers) (0, eval)(js);
++        const S = await w.__calc.mod('sight');
++        const { LAYOUTS } = await w.__calc.mod('terrain-11e');
++        const d = w.__calc.board();
++        const u = d.units.find((x: any) => x.tk === pk.tk);
++        const one = { ...u, models: [u.models[pk.i]] };
++        const fine = S.visibleCellsFine(one, LAYOUTS.find((l: any) => l.id === d.layout).pieces, { rim: 8, levels: 3 });
++        const color = pk.tk[0] === 'A' ? '#2a78d6' : '#d95926';
++        const mine = w.W40kLayers.sightShadeLayer({ cells: { cols: fine.cols, rows: fine.rows, step: fine.step, cells: fine.cells }, color, fine: true, canvas: () => document.createElement('canvas') }).svg;
++        const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
++        host.innerHTML = mine;
++        return { calc: document.querySelector('#board-svg #sight-shade')!.outerHTML, mine: host.querySelector('#sight-shade')!.outerHTML, seen: Array.from(fine.cells as ArrayLike<number>).filter(Boolean).length, step: fine.step };
++      }, [pick, LAYERS_JS] as [{ tk: string; i: number }, string]);
++      check(shade.calc === shade.mine, `👁 Sight shade from ${pick.tk}: ${shade.seen} squares of ${shade.step}" — PNG data URL and attributes identical (${shade.calc.length} chars)`, `calc ${shade.calc.slice(0, 200)}\n        mine ${shade.mine.slice(0, 200)}`);
 +      await page.locator('#board-svg').screenshot({ path: join(out, `calc-sight-${tk.replace(':', '')}.png`) });
 +    } else check(false, `the 👁 Sight tool drew no lines after picking a model of ${tk}`);
 +    await page.evaluate(() => (document.getElementById('board-sight-chip') as HTMLElement | null)?.click());
@@ -153,7 +184,7 @@ index 2bd6bfe2f..c5561a7cc 100644
    await page.tap('button[data-action="board-step-add"]');
    const sel5 = (await board()).sel as string;
 diff --git a/web/packages/board/src/index.ts b/web/packages/board/src/index.ts
-index 28a43b132..ba3669027 100644
+index 28a43b132..a138c5b66 100644
 --- a/web/packages/board/src/index.ts
 +++ b/web/packages/board/src/index.ts
 @@ -5,8 +5,8 @@ export { renderBoardSvg, DEFAULT_COLORS, LAYER_SLOTS, n as svgNumber, esc as svg
@@ -162,16 +193,16 @@ index 28a43b132..ba3669027 100644
  export type { CalcLiveTable, CalcTableDeps, CalcTableResult } from './calc.ts';
 -export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
 -export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord } from './layers.ts';
-+export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, measureLayer, seeLayer, heatLayer, sightLinesLayer, fmtIn, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
-+export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord, LayoutPiece, SightTarget } from './layers.ts';
++export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, measureLayer, seeLayer, heatLayer, sightLinesLayer, sightShadeLayer, shadeBody, fmtIn, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
++export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord, LayoutPiece, SightTarget, ShadeCanvas } from './layers.ts';
  export type { SvgOptions } from './svg.ts';
  export { stateAtAction, actionCount, actionLabel, PHASE_NAMES } from './bundle.ts';
  export type { BundleLike } from './bundle.ts';
 diff --git a/web/packages/board/src/layers.ts b/web/packages/board/src/layers.ts
-index 23b0240ba..d6f6ca3eb 100644
+index 23b0240ba..1ff5a2cfe 100644
 --- a/web/packages/board/src/layers.ts
 +++ b/web/packages/board/src/layers.ts
-@@ -13,6 +13,13 @@
+@@ -13,6 +13,15 @@
  //   dangerLayer       dangerSvg: where an army can shoot (hatched 1" squares, Advance hatching) and charge next turn
  //   trailsLayer       trailsSvg: each unit's move this turn (dotted line + inches / Adv / FB) and its charge
  //   startOutlineLayer the selected unit's bases where it started the turn (dashed), with the movement rings
@@ -179,13 +210,15 @@ index 23b0240ba..d6f6ca3eb 100644
 +//                     an Advance its odds, a charge its odds), tinted to the most threatened square
 +//   sightLinesLayer   sightLinesSvg: the 👁 Sight tool — from one model, a line to each enemy model it sees
 +//                     (solid: all of it, dashed: part), a grey ring on each it does not; the model ringed
++//   sightShadeLayer   sightShadeSvg: the 👁 Sight tool's shading (where a 32 mm base would be visible to the
++//                     picked model): one pixel per square as a PNG through a canvas, else a rect per run
 +//   seeLayer          seeSvg: the 👁 ring — where a model on a 32 mm base would be visible to the unit
 +//   measureLayer      measureSvg: set-up measurements (each terrain area's corner nearest an edge, each objective)
 +import { esc } from './svg.ts';
  import type { BoardLayer, BoardLayerSlot } from './svg.ts';
  import type { BoardView, ModelView } from './view.ts';
  import { PX_PER_INCH } from './view.ts';
-@@ -249,6 +256,95 @@ export function trailsLayer(o: { trails: readonly TrailRecord[]; fontK?: number;
+@@ -249,6 +258,140 @@ export function trailsLayer(o: { trails: readonly TrailRecord[]; fontK?: number;
    return layer('trails', o.slot ?? 'over-units', out.join(''));
  }
  
@@ -228,6 +261,51 @@ index 23b0240ba..d6f6ca3eb 100644
 +  out.push(`<circle cx="${f2(o.from.x)}" cy="${f2(o.from.y)}" r="${f2(r + 0.85)}" fill="none" stroke="#fff" stroke-width="0.12"/>`);
 +  out.push('</g>');
 +  return layer('sight-lines', o.slot ?? 'over-units', out.join(''));
++}
++
++/** What sightShadeLayer needs of a canvas (an HTMLCanvasElement; none in Node). */
++export interface ShadeCanvas {
++  width: number;
++  height: number;
++  getContext(kind: '2d'): { createImageData(w: number, h: number): { data: Uint8ClampedArray }; putImageData(img: unknown, x: number, y: number): void } | null;
++  toDataURL(type: string): string;
++}
++
++/** boardview.mjs shadeBody: the squares seen as ONE picture (pixelated PNG) with a canvas, else a rect per run down each column. */
++export function shadeBody(c: CellGrid, hex: string, canvas?: () => ShadeCanvas | null): string {
++  const W = c.cols * c.step, H = c.rows * c.step;
++  const cv = canvas?.() ?? null;
++  const x2 = cv?.getContext?.('2d') ?? null;
++  if (!cv || !x2) {
++    const out: string[] = [];
++    for (let i = 0; i < c.cols; i++) for (let j = 0; j < c.rows;) {
++      if (!c.cells[i * c.rows + j]) { j++; continue; }
++      let k = j;
++      while (k < c.rows && c.cells[i * c.rows + k]) k++;
++      out.push(`<rect x="${f2(i * c.step)}" y="${f2(j * c.step)}" width="${c.step}" height="${f2((k - j) * c.step)}" fill="${hex}" fill-opacity="0.22"/>`);
++      j = k;
++    }
++    return out.join('');
++  }
++  cv.width = c.cols;
++  cv.height = c.rows;
++  const img = x2.createImageData(c.cols, c.rows), d = img.data;
++  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), bl = parseInt(hex.slice(5, 7), 16), al = Math.round(0.24 * 255);
++  for (let i = 0; i < c.cols; i++) for (let j = 0; j < c.rows; j++) if (c.cells[i * c.rows + j]) {
++    const o = (j * c.cols + i) * 4;
++    d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = al;
++  }
++  x2.putImageData(img, 0, 0);
++  return `<image data-sight-img="${c.cols}x${c.rows}" href="${cv.toDataURL('image/png')}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" style="image-rendering:pixelated"/>`;
++}
++
++/**
++ * The 👁 Sight tool's shading (under the bases): where a model on a 32 mm base would be visible to the
++ * picked model — the calc's sight.visibleCells (1") or, once worked out, visibleCellsFine (`fine`,
++ * 1/8" at the edges). `canvas`: makes the PNG picture (a browser's document.createElement('canvas')).
++ */
++export function sightShadeLayer(o: { cells: CellGrid; color: string; fine: boolean; canvas?: () => ShadeCanvas | null; slot?: BoardLayerSlot }): BoardLayer {
++  return layer('sight-shade', o.slot ?? 'under-units', `<g id="sight-shade" data-seen="${countCells(o.cells)}" data-fine="${o.fine ? 1 : 0}" data-step="${o.cells.step}" pointer-events="none">${shadeBody(o.cells, o.color, o.canvas)}</g>`);
 +}
 +
 +/** 👁 What the selected unit can see (the calc's sight.visibleCells grid), shaded in its colour. */
@@ -282,7 +360,7 @@ index 23b0240ba..d6f6ca3eb 100644
   * Engine models (a BoardView, board px) as layer models in inches, for the game and the what-if:
   * the alive models of `unitId`, or of every unit `owner` has when `unitId` is a player number.
 diff --git a/web/packages/board/test/layers.test.ts b/web/packages/board/test/layers.test.ts
-index 424fe980a..dca0b45e9 100644
+index 424fe980a..a58020212 100644
 --- a/web/packages/board/test/layers.test.ts
 +++ b/web/packages/board/test/layers.test.ts
 @@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
@@ -290,11 +368,11 @@ index 424fe980a..dca0b45e9 100644
  import { gunzipSync } from 'node:zlib';
  import { parseGodotJson } from '@w40k/engine/state';
 -import { arriveLayer, boardView, calcShapeSvg, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
-+import { arriveLayer, boardView, calcShapeSvg, fmtIn, heatLayer, measureLayer, seeLayer, sightLinesLayer, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
++import { arriveLayer, boardView, calcShapeSvg, fmtIn, heatLayer, measureLayer, seeLayer, sightLinesLayer, sightShadeLayer, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
  import type { BundleLike } from '../src/index.ts';
  
  const FIXTURE = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
-@@ -72,3 +72,34 @@ test('trailsLayer / startOutlineLayer: move label (inches, Adv past the Move, re
+@@ -72,3 +72,41 @@ test('trailsLayer / startOutlineLayer: move label (inches, Adv past the Move, re
    const start = startOutlineLayer({ unit: 'A:u1', at: { x: 10, y: 10 }, models: [{ dx: 0, dy: 0, fp: { shape: 'round', r: 0.63 } }], color: CALC_COLORS.A }).svg as string;
    assert.equal(start, '<g data-start="A:u1" transform="translate(10,10)" opacity="0.8" pointer-events="none"><circle cx="0" cy="0" r="0.63" fill="none" stroke="#2a78d6" stroke-width="0.14" stroke-dasharray="0.45 0.3"/></g>');
  });
@@ -328,4 +406,11 @@ index 424fe980a..dca0b45e9 100644
 +  assert.ok(svg.includes('<line data-sight="part" x1="10.5" y1="10.5" x2="19.5" y2="19.5" stroke="#2a78d6" stroke-width="0.1" stroke-opacity="0.75" stroke-dasharray="0.4 0.3"/>'));
 +  assert.ok(svg.includes('<circle data-sight="none" cx="30" cy="30" r="1.25" fill="none" stroke="#6b6b6b"'));
 +  assert.ok(svg.endsWith('<circle cx="10" cy="10" r="1.08" fill="none" stroke="#2a78d6" stroke-width="0.22"/><circle cx="10" cy="10" r="1.48" fill="none" stroke="#fff" stroke-width="0.12"/></g>'));
++});
++
++test('sightShadeLayer: without a canvas a rect per run (1/8" squares), the seen count, fine flag and step on the group', () => {
++  const cells = new Array(2 * 4).fill(0);
++  cells[1] = cells[2] = cells[4] = 1; // column 0 rows 1-2, column 1 row 0
++  const svg = sightShadeLayer({ cells: { cols: 2, rows: 4, step: 0.125, cells }, color: CALC_COLORS.B, fine: true }).svg as string;
++  assert.equal(svg, '<g id="sight-shade" data-seen="3" data-fine="1" data-step="0.125" pointer-events="none"><rect x="0" y="0.13" width="0.125" height="0.25" fill="#d95926" fill-opacity="0.22"/><rect x="0.13" y="0" width="0.125" height="0.13" fill="#d95926" fill-opacity="0.22"/></g>');
 +});
