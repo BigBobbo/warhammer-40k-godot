@@ -19,6 +19,10 @@
 //   coherencyPreview      MovementController._update_coherency_preview (lines + verdict)
 //   unitMovePreview       the unit panel's numbers (mode, cap, per-model spent / remaining)
 //   dragRuler             MovementController._refresh_drag_ruler (+ _format_drag_ruler_label)
+//   reinforcementExclusionBubbles  DeploymentController._placement_exclusion_bubbles (reinforcement mode)
+//   reinforcementPlacementPreview  MovementPhase PLACE_(RAPID_INGRESS_)REINFORCEMENT validation
+//   disembarkPreview      MovementPhase DISEMBARK_UNIT / CONFIRM_DISEMBARK validation
+//   pivotCostPreview      the active move's pivot (MovementController._check_and_apply_pivot_cost)
 //
 // All functions read the state only (no dispatch, no writes). Godot's
 // controller-held drag state (pickup point, waypoints, selected model) is
@@ -34,6 +38,7 @@ import type { DragBudget } from '../rules/movement.ts';
 import { checkUnitCoherency, geomModel } from '../phases/setup/placement.ts';
 import { activeMoves } from '../phases/movement/local.ts';
 import { movementTerrainPenaltyMp, overlapsWallAt, positionOutsideBoardBounds, positionOverlapsOtherModels, terrainRuleKeywords } from '../phases/movement/geometry.ts';
+import { enemyModelPositions, omniScramblerPositions } from '../phases/movement/reserves.ts';
 
 type Dict = { [key: string]: any };
 
@@ -392,4 +397,90 @@ export function dragRuler(ctx: EngineContext, state: State, unitId: string, mode
   const inches = usedBefore + moveCost(ctx, state, unitId, drag, cursor);
   const slot: ColorSlot = runs.length > 0 ? runs[runs.length - 1].color_slot : 'CONFIRMED_GREEN';
   return { runs, inches, slot, label: formatDragRulerLabel(inches, slot, runs.length === 0) };
+}
+
+// ── reserves / disembark / pivot (Phase 5: placement previews) ─────────────
+
+export interface ExclusionBubble {
+  /** centre, board px */
+  center: V;
+  /** the disc a placed model's CENTRE must stay out of: stand-off + both base radii, px */
+  radius_px: number;
+  kind: 'enemy' | 'omni_scramblers';
+  unit_name?: string;
+}
+
+/** MovementPhase's 20.04 stand-off from enemy models for a reserves arrival (11e: more than 8"). */
+export const REINFORCEMENT_ENEMY_STANDOFF_INCHES = 8.0;
+/** DeploymentController.OMNI_SCRAMBLER_STANDOFF_INCHES. */
+export const OMNI_SCRAMBLER_STANDOFF_INCHES = 12.0;
+
+/**
+ * DeploymentController._placement_exclusion_bubbles (reinforcement mode): for
+ * a model of `baseMm` arriving for `unitId`'s owner (the placing player, also
+ * under Rapid Ingress), one disc per enemy model (stand-off + both radii) and
+ * per enemy Omni-scramblers model (12"). The same edge-to-edge tests
+ * MovementPhase's placement validators run, as centre-distance discs.
+ */
+export function reinforcementExclusionBubbles(state: State, unitId: string, baseMm?: number): ExclusionBubble[] {
+  const unit = unitOf(state, unitId);
+  const player = Number(unit.owner ?? state.meta?.active_player ?? 0);
+  const mm = baseMm ?? Number(((unit.models ?? []) as Dict[])[0]?.base_mm ?? 32);
+  const myR = mm / 2.0 / 25.4;
+  const out: ExclusionBubble[] = [];
+  for (const e of enemyModelPositions(state, player)) {
+    out.push({ center: vec(e.x, e.y), radius_px: (REINFORCEMENT_ENEMY_STANDOFF_INCHES + myR + e.base_mm / 2.0 / 25.4) * 40.0, kind: 'enemy' });
+  }
+  for (const o of omniScramblerPositions(state, player)) {
+    out.push({ center: vec(o.x, o.y), radius_px: (OMNI_SCRAMBLER_STANDOFF_INCHES + myR + o.base_mm / 2.0 / 25.4) * 40.0, kind: 'omni_scramblers', unit_name: o.unit_name });
+  }
+  return out;
+}
+
+/**
+ * The placement the phase would accept for a reserves arrival: MovementPhase's
+ * own validator (PLACE_REINFORCEMENT, or PLACE_RAPID_INGRESS_REINFORCEMENT while
+ * this unit is the selected Rapid Ingress unit) on `positions` (px dicts, null
+ * = not placed yet) — Godot's errors, per model ("Model i: …"), coherency included.
+ */
+export function reinforcementPlacementPreview(ctx: EngineContext, state: State, unitId: string, positions: ReadonlyArray<{ x: number; y: number } | null>, opts: { rotations?: readonly (number | null)[]; placementType?: string } = {}): { valid: boolean; errors: string[]; action: Dict } {
+  const ri = String((state.phase_state?.movement ?? {})._rapid_ingress_unit_id ?? '') === unitId;
+  const action: Dict = { type: ri ? 'PLACE_RAPID_INGRESS_REINFORCEMENT' : 'PLACE_REINFORCEMENT', unit_id: unitId, model_positions: positions.map((p) => (p === null ? null : { x: p.x, y: p.y })) };
+  if (ri) action.player = Number(state.phase_state.movement._rapid_ingress_player);
+  else action.player = Number(state.meta?.active_player ?? 0);
+  if (opts.rotations) action.model_rotations = [...opts.rotations];
+  if (opts.placementType) action.placement_type = opts.placementType;
+  const h = ctx.registry.get(Number(state.meta?.phase));
+  if (h === undefined) return { valid: false, errors: ['No phase handler'], action };
+  const v = h.validate(ctx, state, action as never);
+  return { valid: !!v.valid, errors: [...(v.errors ?? [])].map(String), action };
+}
+
+/**
+ * Disembarking `unitId` from its transport: whether it may (MovementPhase
+ * DISEMBARK_UNIT validation: canDisembark) and, with `payload` (the
+ * CONFIRM_DISEMBARK payload: positions [+ group positions]), whether that set-up
+ * is accepted — Godot's errors.
+ */
+export function disembarkPreview(ctx: EngineContext, state: State, unitId: string, payload?: Dict): { can_disembark: boolean; valid: boolean; errors: string[] } {
+  const h = ctx.registry.get(Number(state.meta?.phase));
+  if (h === undefined) return { can_disembark: false, valid: false, errors: ['No phase handler'] };
+  const player = Number(state.meta?.active_player ?? 0);
+  const can = h.validate(ctx, state, { type: 'DISEMBARK_UNIT', actor_unit_id: unitId, player } as never);
+  // No payload: only whether it may disembark (`valid` is about a set-up, so false).
+  if (!can.valid || payload === undefined) return { can_disembark: !!can.valid, valid: false, errors: [...(can.errors ?? [])].map(String) };
+  const v = h.validate(ctx, state, { type: 'CONFIRM_DISEMBARK', actor_unit_id: unitId, player, payload } as never);
+  return { can_disembark: true, valid: !!v.valid, errors: [...(v.errors ?? [])].map(String) };
+}
+
+/**
+ * The pivot cost the unit's move pays (MovementController._check_and_apply_pivot_cost):
+ * the active move's pivot_value (0 at 11e: pivoting is free), whether it is paid,
+ * and what is left of the move after it.
+ */
+export function pivotCostPreview(state: State, unitId: string): { pivot_value: number; applied: boolean; cap_after_pivot: number | null } {
+  const md = moveDataOf(state, unitId);
+  const value = Number(md.pivot_value ?? 0);
+  const cap = isEmpty(md) ? null : Number(md.move_cap_inches ?? 0) - value;
+  return { pivot_value: value, applied: !!md.pivot_cost_applied, cap_after_pivot: cap };
 }

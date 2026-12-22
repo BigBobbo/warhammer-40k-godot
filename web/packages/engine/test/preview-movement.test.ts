@@ -150,3 +150,61 @@ test('dragRuler: the live-drag ruler counts what the model spent, and labels yel
   assert.ok(r.label.endsWith('out of reach'));
   assert.ok(r.inches >= 40 + modelMoveSpent(state, unitId, modelId) - 1e-6);
 });
+
+// ── placement previews (synthetic board) ──────────────────────────────────
+
+import { createContext, PhaseRegistry, startPhase } from '../src/core/index.ts';
+import { SeedSource } from '../src/rng/seeds.ts';
+import { registerCodexModules } from '../src/codex/register.ts';
+import { nodeEngineData } from '../src/replay/node-data.ts';
+import { liveStratagemRules } from '../src/stratagems/live-rules.ts';
+import { missionCoreHooks } from '../src/missions/index.ts';
+import { movementPhase } from '../src/phases/movement/index.ts';
+import { UnitStatus } from '../src/state/schema.ts';
+import { reinforcementExclusionBubbles, reinforcementPlacementPreview, pivotCostPreview, disembarkPreview } from '../src/preview/movement.ts';
+
+function reservesBoard(): { ctx: EngineContext; state: State } {
+  const ctx = createContext({ registry: new PhaseRegistry([movementPhase]), seeds: new SeedSource({ testModeSeed: 3 }), codex: registerCodexModules(), data: nodeEngineData(), hooks: missionCoreHooks() });
+  ctx.stratagemRules = liveStratagemRules(ctx);
+  const state = {
+    meta: { active_player: 1, turn_number: 2, battle_round: 2, phase: Phase.MOVEMENT },
+    units: {
+      U_DS: { id: 'U_DS', owner: 1, status: UnitStatus.IN_RESERVES, reserve_type: 'deep_strike', flags: {}, meta: { name: 'Droppers', keywords: ['INFANTRY'], abilities: ['Deep Strike'], stats: { move: 6 } },
+        models: [{ id: 'm0', alive: true, base_mm: 32, base_type: 'circular', position: null }] },
+      U_FOE: { id: 'U_FOE', owner: 2, status: UnitStatus.DEPLOYED, flags: {}, meta: { name: 'Foe', keywords: ['INFANTRY'], stats: { move: 6 } },
+        models: [{ id: 'e0', alive: true, base_mm: 32, base_type: 'circular', position: { x: 880, y: 1200 } }] },
+    },
+    board: { size: { width: 44, height: 60 }, deployment_zones: [], objectives: [], terrain: [], terrain_features: [] },
+    players: { '1': { cp: 3, vp: 0 }, '2': { cp: 3, vp: 0 } },
+    factions: {},
+    phase_log: [],
+    history: [],
+  } as unknown as State;
+  startPhase(ctx, state);
+  return { ctx, state };
+}
+
+test('reinforcementExclusionBubbles: one disc per enemy model, radius = 8" stand-off + both base radii; the phase agrees at the edge', () => {
+  const { ctx, state } = reservesBoard();
+  const b = reinforcementExclusionBubbles(state, 'U_DS');
+  assert.equal(b.length, 1);
+  assert.equal(b[0].kind, 'enemy');
+  const r = (8 + 2 * (16 / 25.4)) * 40;
+  assert.ok(Math.abs(b[0].radius_px - r) < 1e-9);
+  const inside = reinforcementPlacementPreview(ctx, state, 'U_DS', [{ x: 880 - (r - 2), y: 1200 }]);
+  assert.equal(inside.valid, false);
+  // Godot's arrival-move template check ("model at (x, y) is within 8\" of an enemy model") or the
+  // per-model stand-off ("Model 0: must be >8\" from enemy models …"), whichever rejects first.
+  assert.ok(inside.errors.some((e) => /within 8" of an enemy model|must be >8" from enemy models/.test(e)), inside.errors.join('; '));
+  const outside = reinforcementPlacementPreview(ctx, state, 'U_DS', [{ x: 880 - (r + 2), y: 1200 }]);
+  assert.equal(outside.valid, true, outside.errors.join('; '));
+  assert.equal(outside.action.type, 'PLACE_REINFORCEMENT');
+});
+
+test('pivotCostPreview / disembarkPreview: no active move -> no cap; a unit not embarked cannot disembark (Godot\'s error)', () => {
+  const { ctx, state } = reservesBoard();
+  assert.deepEqual(pivotCostPreview(state, 'U_FOE'), { pivot_value: 0, applied: false, cap_after_pivot: null });
+  const d = disembarkPreview(ctx, state, 'U_FOE');
+  assert.equal(d.can_disembark, false);
+  assert.deepEqual(d.errors, ['Unit is not embarked']);
+});
