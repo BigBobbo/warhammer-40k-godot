@@ -8,3 +8,4 @@ export * from './interactions.ts';
 export * from './vp.ts';
 export * from './events.ts';
 export * from './queries.ts';
+export * from './recover.ts';
