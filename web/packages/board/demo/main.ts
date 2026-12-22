@@ -123,8 +123,18 @@ async function runSave(name: string): Promise<void> {
   const entry = r.state;
   const phase = params.has('phase') ? Number(params.get('phase')) : null;
   if (phase !== null) entry.meta.phase = phase;
-  const session = liveSessionFromRecipe(await loadTables(), { entry, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: 0, windowCursor: 0, seats: 'human', prologue: phase !== null ? 'start' : 'reenter' });
-  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}`;
+  const tables = await loadTables();
+  const recipe = (e: typeof entry) => ({ entry: e, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: 0, windowCursor: 0, seats: 'human' as const, prologue: phase !== null ? ('start' as const) : ('reenter' as const) });
+  // &detachments=P:Name|Name — TEST SETUP (an army-list edit): P's list gains these detachments and their stratagems
+  // (flows.addDetachments), for a save whose recorded army lacks the card under test (e.g. 1:Dread Host)
+  const det = params.get('detachments');
+  if (det) {
+    const [p, names] = det.split(':');
+    const probe = liveSessionFromRecipe(tables, recipe(structuredClone(entry)));
+    flows.addDetachments(probe.ctx, entry, Number(p), names.split('|'));
+  }
+  const session = liveSessionFromRecipe(tables, recipe(entry));
+  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}`;
   $('label').textContent = label;
   const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0' });
   (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };

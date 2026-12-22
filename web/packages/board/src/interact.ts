@@ -26,7 +26,7 @@ import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
-import { windowRequest } from '@w40k/ui-kit';
+import { custodesStepRoute, windowRequest } from '@w40k/ui-kit';
 import type { PromptOption } from '@w40k/ui-kit';
 import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
@@ -783,7 +783,31 @@ export class BoardUI {
     return true;
   }
 
+  /**
+   * FightController._cus11e_route_step_unit (FightController.gd:2798, :2974): choosing a unit to pile in / consolidate
+   * first sends CUS11E_SELECT_PILE_IN_UNIT / _CONSOLIDATION_UNIT when its owner has a card for the
+   * unit_selected_to_pile_in / _consolidate window (Custodes LIGHTNING WRATH / EMPEROR'S DOMAIN, SM TACTICAL FOCUS) —
+   * ui-kit custodesStepRoute. Once per unit and step (FightPhase _cus11e_step_asked). true: a window is now open, so
+   * the move waits for it.
+   */
+  routeStepUnit(unitId: string): boolean {
+    if (this.session.phase !== F.Phase.FIGHT || this.#move) return false;
+    const kind = this.#dragKind(unitId);
+    if (kind !== 'PILE_IN' && kind !== 'CONSOLIDATE') return false;
+    const step = kind === 'PILE_IN' ? 'pile_in' : 'consolidate';
+    if (this.state.phase_state?.fight?._cus11e_step_asked?.[`${step}:${unitId}`]) return false;
+    const route = custodesStepRoute(this.session.ctx as never, this.state as never, step, unitId);
+    if (!route) return false;
+    const owner = Number(this.state.units?.[unitId]?.owner ?? 0);
+    if (this.session.seat && this.session.seat !== owner) return false;
+    // only where the phase takes it (the 11e Pile In / Consolidate step): otherwise the move starts at once
+    if (!this.session.validate(route as Dict).valid) return false;
+    if (!this.run(route as Dict)) return false;
+    return F.pendingWindow(this.state) !== null;
+  }
+
   select(unitId: string): void {
+    if (unitId && unitId !== this.selected) this.routeStepUnit(unitId);
     const changed = unitId !== this.selected;
     if (changed) {
       this.chosen.clear();
@@ -799,6 +823,12 @@ export class BoardUI {
 
   /** Move `unitId` by (dx, dy) board px as a drop would (also the e2e path). */
   dragUnit(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Verdict {
+    if (this.routeStepUnit(unitId)) {
+      const v = { valid: false, reason: 'a stratagem window opened for this unit first — answer it, then move', failedAt: -1 };
+      this.selected = unitId;
+      this.render();
+      return v;
+    }
     const kind = this.#dragKind(unitId);
     if (!kind) {
       const v = { valid: false, reason: 'the engine offers no move for this unit now', failedAt: -1 };
@@ -1368,6 +1398,14 @@ export class BoardUI {
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
+    // a Custodes / SM unit_selected_to_pile_in / _consolidate window opens before the move (routeStepUnit)
+    if (this.routeStepUnit(acting)) {
+      this.#down = null;
+      this.selected = acting;
+      this.render();
+      e.preventDefault();
+      return;
+    }
     const kind = this.#dragKind(acting);
     if (!kind) return;
     const mg = (e.target as Element).closest('g.model');

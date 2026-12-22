@@ -477,6 +477,54 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(last.type === 'SET_TAKE_TO_SKIES' && last.payload?.take_to_skies === false && (await page.locator('#move-info').getAttribute('data-skies')) === 'false' && Number(await page.locator('#move-info').getAttribute('data-cap')) === 12, `unticked during the move: SET_TAKE_TO_SKIES false, cap back to ${await page.locator('#move-info').getAttribute('data-cap')}"`);
   }
 
+  // Phase 5: Custodes U1 — choosing a unit to pile in routes CUS11E_SELECT_PILE_IN_UNIT first (FightController.
+  // _cus11e_route_step_unit), so LIGHTNING WRATH (Dread Host) opens. Godot save cus11e_c7_fight; TEST SETUP: P1's list
+  // gains Dread Host (&detachments, flows.addDetachments) — the recorded army has no unit_selected_to_pile_in card.
+  {
+    const declineStart = async (): Promise<void> => {
+      await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // setup: the phase_start window
+    };
+    const histTypes = (): Promise<string[]> => page.evaluate(() => (window as any).__board.session.history.map((h: any) => h.action.type));
+    // the recorded army: a click on Trajann routes nothing
+    await page.goto(`${url}?save=cus11e_c7_fight&phase=10&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await declineStart();
+    const n0 = (await histTypes()).length;
+    await clickUnit('U_TRAJANN_A');
+    check((await histTypes()).length === n0 && !(await has('#panel button[data-ui="use-window"]')), 'no unit_selected_to_pile_in card: selecting the unit sends nothing, the pile-in drag is free');
+    // with Dread Host
+    await page.goto(`${url}?save=cus11e_c7_fight&phase=10&seed=1&auto=0&detachments=1:Dread Host`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await declineStart();
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+    await clickUnit('U_TRAJANN_A');
+    const routed = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    const lw = page.locator('#panel button[data-ui="use-window"][data-stratagem*="lightning_wrath"]');
+    check(routed.type === 'CUS11E_SELECT_PILE_IN_UNIT' && routed.unit_id === 'U_TRAJANN_A' && (await lw.count()) > 0,
+      `a click on Trajann (to pile in) sends CUS11E_SELECT_PILE_IN_UNIT first; the Unit Selected To Pile In window offers LIGHTNING WRATH`);
+    await page.screenshot({ path: join(out, `board-p5-cus-lightning-wrath${SFX}.png`), fullPage: true });
+    await lw.first().click();
+    const used = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action, cp: Number(s.state.players['1'].cp), win: !!(window as any).__board.F.pendingWindow(s.state) }; });
+    check(used.last.type === 'USE_WINDOW_STRATAGEM' && /lightning_wrath/.test(String(used.last.stratagem_id)) && used.cp < cp0 && !used.win, `LIGHTNING WRATH used (CP ${cp0} -> ${used.cp}); the window closed`);
+    const n1 = (await histTypes()).length;
+    await clickUnit('U_TRAJANN_A');
+    check((await histTypes()).length === n1, 'asked once: selecting Trajann again routes nothing');
+    // a legal pile-in (the engine's own verdict, as the drag's ghost): the first direction that validates
+    const pd = await page.evaluate(() => {
+      const { session, F } = (window as any).__board;
+      for (const r of [20, 30, 40, 60, 80]) for (let a = 0; a < 16; a++) {
+        const dx = Math.round(r * Math.cos((a * Math.PI) / 8));
+        const dy = Math.round(r * Math.sin((a * Math.PI) / 8));
+        if (session.trial([F.fightMoveAction(session.state, 'PILE_IN', 'U_TRAJANN_A', dx, dy, null)]).valid) return [dx, dy];
+      }
+      return null;
+    });
+    check(pd !== null, `a legal pile-in for Trajann (${JSON.stringify(pd)})`);
+    if (pd) await drag('U_TRAJANN_A', pd[0], pd[1]);
+    const piled = await histTypes();
+    check(piled.slice(n1).includes('PILE_IN'), `then the pile-in drag goes through (${piled.slice(n1).join(', ')})`);
+  }
+
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
   {
     await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);

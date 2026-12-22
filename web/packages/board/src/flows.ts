@@ -26,7 +26,8 @@ import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
-import { isCommandRerollAvailable } from '@w40k/engine/stratagems';
+import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { applyChanges } from '@w40k/engine/core';
 import { isSuperHeavyWalker } from '@w40k/engine/rules';
 import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
@@ -288,6 +289,19 @@ export function shootingActionButtons(ctx: EngineContext, state: Dict, shooterId
   const burn = best(query('burnObjectiveOptions'), 'burn_vp');
   if (burn) out.burn = { label: `BURN ${String(burn.objective_id)} (${burn.zone === 'no_mans_land' ? 'NML' : 'Enemy DZ'}, +${Number(burn.burn_vp ?? 0)} VP)`, action: { type: 'BURN_OBJECTIVE', actor_unit_id: shooterId, objective_id: burn.objective_id, burn_vp: burn.burn_vp ?? 0 } };
   return out;
+}
+
+/**
+ * TEST SETUP (an army-list edit, not a rule): add detachments to `player`'s list and load their stratagems — the
+ * ui-kit / Godot tests' withDetachments / _set_detachment, for fixtures whose recorded army lacks a card.
+ */
+export function addDetachments(ctx: EngineContext, state: Dict, player: number, names: readonly string[]): Dict {
+  const f = state.factions?.[String(player)] as { detachment?: string; detachments?: string[] } | undefined;
+  if (!f) throw new Error(`no faction for P${player}`);
+  const own = Array.isArray(f.detachments) && f.detachments.length > 0 ? f.detachments : f.detachment ? [f.detachment] : [];
+  f.detachments = [...own, ...names.filter((d) => !own.includes(d))];
+  applyChanges(state as never, loadAllFactionStratagemsDiffs(ctx, state as never));
+  return state;
 }
 
 /** MovementController._unit_is_super_heavy_walker (ISS-073, 24.35): the MOBILE gamble toggle's unit, at 11e. */
