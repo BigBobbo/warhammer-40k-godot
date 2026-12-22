@@ -12,7 +12,8 @@
     "builder": {
       "cmd": "cd server && npm test",
       "runner": "node --test",
-      "tests": 52, "pass": 52, "fail": 0, "skipped": 0, "todo": 0,
+      "tests": 69, "pass": 69, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Raised from 52 in Phase 0 S7 (2026-12-22): tests/calc-advise.test.mjs and calc-advisepayload.test.mjs (17 tests) test the server side of the calc's 'Ask for a plan' (server/calc-advise.js) and stayed in server/tests when the calc moved, so they now run in this suite (npm test, CI 'builder') instead of the calc one.",
       "skipped_why": "codex-builder-parity: the 2 generate-armies.mjs comparisons skip when scripts/40kdc/node_modules is missing. S0 recorded 50 pass / 2 skipped without it; S1 raised this to 52 / 0 because web-ci.yml installs it (`cd scripts/40kdc && npm ci`), so a lost install now fails the guard instead of skipping quietly. Locally, run `cd scripts/40kdc && npm ci` first."
     },
     "parser": {
@@ -21,10 +22,10 @@
       "assertions": 99, "pass": 99, "fail": 0
     },
     "calc": {
-      "cmd": "cd server && npm run test:calc",
+      "cmd": "cd web && npm run test:calc",
       "runner": "node --test",
-      "tests": 613, "pass": 613, "fail": 0, "skipped": 0, "todo": 0,
-      "note": "Lowered from 620 in Phase 0 S6 (2026-12-22): the 7 tests of terrain-version.test.mjs, which the calc suite also ran, left with Terrain Setup (web/apps/terrain); no calc test was removed."
+      "tests": 599, "pass": 599, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Phase 0 S7 (2026-12-22): moved to web/apps/calc/tests (cd server && npm run test:calc forwards). 613 -> 599, no calc check removed: the 17 tests of calc-advise*.test.mjs (server code) stayed in server/tests and are counted in 'builder' (52 -> 69); calc-version.test.mjs (3 tests: version pin, sw.js cache name, module list) became dist-contract.test.mjs (6 source-level tests), its built-output checks now web/tools/check-dist.mjs assertions on every build (generated sw.js cache name and SHELL, version literal in the bundle). Earlier: lowered from 620 in S6 (2026-12-22): the 7 tests of terrain-version.test.mjs, which the calc suite also ran, left with Terrain Setup."
     },
     "terrain": {
       "cmd": "cd web && npm run test:terrain",
@@ -53,23 +54,23 @@
       "e2e-terrain.mjs": { "cmd": "cd web && npm run test:e2e:terrain (since S6: web/apps/terrain/e2e, served from web/dist)", "ok": 159, "fail": 0, "note": "all sections. arlive 'phone held still' made load-robust in S0 (>= 10 frames in >= 800 ms, <= 3 s); 3/3 passes with 4 busy loops on 4 cores" }
     },
     "calc": {
-      "e2e-calc.mjs": { "cmd": "npm run test:e2e:calc:fast", "via": "e2e-calc-parallel.mjs (E2E_SHARDS=4)", "ok": 956, "fail": 0, "shards": { "0/4": 244, "1/4": 254, "2/4": 237, "3/4": 221 } },
-      "e2e-calc-3d.mjs": { "cmd": "npm run test:e2e:calc:3d", "ok": 33, "fail": 0 },
-      "e2e-calc-advance.mjs": { "cmd": "npm run test:e2e:calc:advance", "ok": 32, "fail": 0 },
-      "e2e-calc-assume.mjs": { "cmd": "npm run test:e2e:calc:assume", "ok": 24, "fail": 0 },
-      "e2e-calc-branches.mjs": { "cmd": "npm run test:e2e:calc:branches", "ok": 15, "fail": 0 },
-      "e2e-calc-charge.mjs": { "cmd": "npm run test:e2e:calc:charge", "ok": 25, "fail": 0 },
-      "e2e-calc-default-list.mjs": { "cmd": "npm run test:e2e:calc:default-list", "ok": 0, "pass_marker": "e2e default list: PASS", "fail": 0, "note": "had no npm script before S0" },
-      "e2e-calc-deploylib.mjs": { "cmd": "npm run test:e2e:calc:deploylib", "ok": 34, "fail": 0 },
-      "e2e-calc-kitcopies.mjs": { "cmd": "npm run test:e2e:calc:kitcopies", "ok": 4, "fail": 0 },
-      "e2e-calc-notes.mjs": { "cmd": "npm run test:e2e:calc:notes", "ok": 20, "fail": 0 },
-      "e2e-calc-practice.mjs": { "cmd": "npm run test:e2e:calc:practice", "ok": 19, "fail": 0 },
-      "e2e-calc-review.mjs": { "cmd": "npm run test:e2e:calc:review", "ok": 40, "fail": 0 },
-      "e2e-calc-rings.mjs": { "cmd": "npm run test:e2e:calc:rings", "ok": 15, "fail": 0 },
-      "e2e-calc-rotate.mjs": { "cmd": "npm run test:e2e:calc:rotate", "ok": 13, "fail": 0 },
-      "e2e-calc-score.mjs": { "cmd": "npm run test:e2e:calc:score", "ok": 51, "fail": 0 },
-      "e2e-calc-unitnotes.mjs": { "cmd": "npm run test:e2e:calc:unitnotes", "ok": 21, "fail": 0 },
-      "e2e-calc-wahapedia.mjs": { "cmd": "npm run test:e2e:calc:wahapedia", "ok": 16, "fail": 0 }
+      "e2e-calc.mjs": { "cmd": "cd web && npm run test:e2e:calc:fast (since S7: web/apps/calc/e2e, served from web/dist)", "via": "e2e-calc-parallel.mjs (E2E_SHARDS=4)", "ok": 959, "fail": 0, "shards": { "0/4": 247, "1/4": 254, "2/4": 237, "3/4": 221 }, "note": "956 -> 959 in S7: the main flow checks one builder store with the calc's points (Termagants 55), and the release check (§4.4, now web/dist-next/calc) checks the fixture is 9.9.9 and that the new version is cached whole (SHELL length, was >= 50 files)" },
+      "e2e-calc-3d.mjs": { "cmd": "cd web && npm run test:e2e:calc:3d", "ok": 33, "fail": 0 },
+      "e2e-calc-advance.mjs": { "cmd": "cd web && npm run test:e2e:calc:advance", "ok": 32, "fail": 0 },
+      "e2e-calc-assume.mjs": { "cmd": "cd web && npm run test:e2e:calc:assume", "ok": 24, "fail": 0 },
+      "e2e-calc-branches.mjs": { "cmd": "cd web && npm run test:e2e:calc:branches", "ok": 15, "fail": 0 },
+      "e2e-calc-charge.mjs": { "cmd": "cd web && npm run test:e2e:calc:charge", "ok": 25, "fail": 0 },
+      "e2e-calc-default-list.mjs": { "cmd": "cd web && npm run test:e2e:calc:default-list", "ok": 0, "pass_marker": "e2e default list: PASS", "fail": 0, "note": "had no npm script before S0" },
+      "e2e-calc-deploylib.mjs": { "cmd": "cd web && npm run test:e2e:calc:deploylib", "ok": 34, "fail": 0 },
+      "e2e-calc-kitcopies.mjs": { "cmd": "cd web && npm run test:e2e:calc:kitcopies", "ok": 4, "fail": 0 },
+      "e2e-calc-notes.mjs": { "cmd": "cd web && npm run test:e2e:calc:notes", "ok": 20, "fail": 0 },
+      "e2e-calc-practice.mjs": { "cmd": "cd web && npm run test:e2e:calc:practice", "ok": 19, "fail": 0 },
+      "e2e-calc-review.mjs": { "cmd": "cd web && npm run test:e2e:calc:review", "ok": 40, "fail": 0 },
+      "e2e-calc-rings.mjs": { "cmd": "cd web && npm run test:e2e:calc:rings", "ok": 15, "fail": 0 },
+      "e2e-calc-rotate.mjs": { "cmd": "cd web && npm run test:e2e:calc:rotate", "ok": 13, "fail": 0 },
+      "e2e-calc-score.mjs": { "cmd": "cd web && npm run test:e2e:calc:score", "ok": 51, "fail": 0 },
+      "e2e-calc-unitnotes.mjs": { "cmd": "cd web && npm run test:e2e:calc:unitnotes", "ok": 21, "fail": 0 },
+      "e2e-calc-wahapedia.mjs": { "cmd": "cd web && npm run test:e2e:calc:wahapedia", "ok": 16, "fail": 0 }
     }
   },
   "perf": {

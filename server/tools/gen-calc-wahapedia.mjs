@@ -1,5 +1,5 @@
 // Check every datasheet's Wahapedia 11e link (📜 Rules crib sheet) against the live site and write the
-// exceptions to public/calc/wahapedia-data.mjs.
+// exceptions to web/apps/calc/src/data/wahapedia-data.mjs (Combat Calc; before Phase 0 S7 public/calc/wahapedia-data.mjs).
 //
 // Run: cd server && npm run gen:calc-wahapedia      (needs network access to wahapedia.ru; uses curl)
 //
@@ -19,9 +19,10 @@ import { fileURLToPath } from 'url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PUB = join(here, '..', 'public');
-const OUT = join(PUB, 'calc', 'wahapedia-data.mjs');
+const CALC = join(here, '..', '..', 'web', 'apps', 'calc', 'src');
+const OUT = join(CALC, 'data', 'wahapedia-data.mjs');
 const { dc: DC } = await import(join(PUB, 'js', 'builder', 'store.js'));
-const { wahapediaFactionSlug, wahapediaUnitSlug, WAHAPEDIA_BASE } = await import(join(PUB, 'calc', 'wahapedia.mjs'));
+const { wahapediaFactionSlug, wahapediaUnitSlug, WAHAPEDIA_BASE } = await import(join(CALC, 'wahapedia.mjs'));
 
 const curl = (url, out = '/dev/null') => {
   for (let i = 0; i < 4; i++) {

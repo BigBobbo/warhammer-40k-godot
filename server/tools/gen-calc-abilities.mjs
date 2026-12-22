@@ -8,7 +8,7 @@
 //   tools/data/wahapedia-11e-detachments.psv   Abilities.csv (army rules) + Detachment_abilities.csv + Enhancements.csv
 //   tools/data/wahapedia-11e-datasheets.psv    Datasheets_models.csv (stat lines) + Datasheets_keywords.csv + Damaged
 //   tools/data/wahapedia-11e-weapons.psv       Datasheets_wargear.csv (weapon profiles)
-// and writes public/calc/abilities-11e.mjs: per datasheet of the app, its core abilities and its datasheet / wargear
+// and writes web/apps/calc/src/data/abilities-11e.mjs (Combat Calc; before Phase 0 S7 public/calc/abilities-11e.mjs): per datasheet of the app, its core abilities and its datasheet / wargear
 // abilities; per detachment of the app, its rules and the text of its enhancements; per faction, its army rules.
 //
 //   cd server && node tools/gen-calc-abilities.mjs                      module from the snapshot
@@ -23,7 +23,7 @@ const SNAPSHOT = join(here, 'data', 'wahapedia-11e-abilities.psv');
 const SNAPSHOT_DET = join(here, 'data', 'wahapedia-11e-detachments.psv');
 const SNAPSHOT_DS = join(here, 'data', 'wahapedia-11e-datasheets.psv');
 const SNAPSHOT_W = join(here, 'data', 'wahapedia-11e-weapons.psv');
-const OUT = join(here, '..', 'public', 'calc', 'abilities-11e.mjs');
+const OUT = join(here, '..', '..', 'web', 'apps', 'calc', 'src', 'data', 'abilities-11e.mjs');
 const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
 const opt = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : null; };

@@ -1,7 +1,11 @@
 [
-  "packages/data/src/terrain-11e.mjs",
-  "packages/data/src/rulesnote.mjs",
-  "packages/geometry/src/board.mjs",
-  "packages/geometry/src/armath.mjs",
-  "packages/three-calc/index.mjs"
+  "packages/builder-core/src/store.js",
+  "packages/builder-core/src/importers.js",
+  "packages/builder-core/src/api.js",
+  "packages/builder-core/src/gameformat.mjs",
+  "packages/builder-core/src/dckit.mjs",
+  "packages/builder-core/src/data-patches.mjs",
+  "packages/builder-core/src/detachment-rules.mjs",
+  "packages/builder-core/src/enhancement-rules.mjs",
+  "packages/data/src/40kdc/40kdc-data.mjs"
 ]

@@ -15,10 +15,13 @@
 // STATIC_DIRS = <tmp>/first (created by the tests, missing at boot), then <tmp>/dist, then
 // server/public, and a STATIC_OVERRIDE_DIR of fixture files: one per extension for the MIME /
 // Cache-Control table, and sized ones for the gzip threshold. <tmp>/dist stands in for web/dist as
-// production has it since Phase 0 S6 (web/dist first, server/public for the apps not moved yet):
-// Terrain Setup only there, its public files copied byte for byte from web/apps/terrain/public (as
-// the build copies them: check-dist asserts it), its page the source index.html and its sw.js
-// rendered by the build's own service-worker generator. The unit tests do not need a Vite build. Requests are made with node:http so the exact path (traversal),
+// production has it since Phase 0 S6/S7 (web/dist first, server/public for the builder, not moved yet):
+// Terrain Setup and the Combat Calc only there, their public files copied byte for byte from
+// web/apps/<app>/public (as the build copies them: check-dist asserts it), their pages the source
+// index.html, their sw.js rendered by the build's own service-worker generator, and for the calc two
+// hashed files as the build names them (assets/app-<hash>.js: the calc's app.js; assets/src-<hash>.css:
+// calc.css), so the real-file checks (MIME, cache, gzip) run on real app code. The unit tests do not
+// need a Vite build. Requests are made with node:http so the exact path (traversal),
 // method and Accept-Encoding are under the test's control. The default root list is tested on a copy
 // of the relay in a temp tree (so web/dist can be missing at boot and created afterwards).
 //
@@ -40,10 +43,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(here, '..', 'public');
 const BUILDER_INDEX = readFileSync(join(PUBLIC, 'index.html'));
 const TERRAIN_APP = join(here, '..', '..', 'web', 'apps', 'terrain');
+const CALC_APP = join(here, '..', '..', 'web', 'apps', 'calc');
+// the calc's app module and stylesheet under the hashed names a build gives them (any 8+ char hash is immutable)
+const CALC_APP_JS = '/calc/assets/app-AbCdEf12.js', CALC_CSS = '/calc/assets/src-AbCdEf12.css';
 
 let relay, tmp, over, first, dist;
-/** The static root a real app file is served from: <tmp>/dist for the moved apps (terrain), else server/public. */
-const rootOf = (path) => (/^\/?terrain\//.test(path) ? dist : PUBLIC);
+/** The static root a real app file is served from: <tmp>/dist for the moved apps (terrain, calc), else server/public. */
+const rootOf = (path) => (/^\/?(terrain|calc)\//.test(path) ? dist : PUBLIC);
 
 before(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'w40k-static-test-'));
@@ -56,6 +62,16 @@ before(async () => {
   for (const f of ['manifest.webmanifest', 'icon-192.png', 'icon-512.png']) copyFileSync(join(TERRAIN_APP, 'public', f), join(dist, 'terrain', f));
   copyFileSync(join(TERRAIN_APP, 'src', 'index.html'), join(dist, 'terrain', 'index.html'));
   writeFileSync(join(dist, 'terrain', 'sw.js'), renderServiceWorker({ app: 'terrain', version: '0.0.0-static-test', shell: ['./', './index.html', './manifest.webmanifest'] }));
+  // ... and the Combat Calc (Phase 0 S7)
+  for (const f of ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'ar-test.html', 'events/everwinter-2026.json']) {
+    mkdirSync(dirname(join(dist, 'calc', f)), { recursive: true });
+    copyFileSync(join(CALC_APP, 'public', f), join(dist, 'calc', f));
+  }
+  copyFileSync(join(CALC_APP, 'src', 'index.html'), join(dist, 'calc', 'index.html'));
+  mkdirSync(join(dist, 'calc', 'assets'), { recursive: true });
+  copyFileSync(join(CALC_APP, 'src', 'app.js'), join(dist, CALC_APP_JS));
+  copyFileSync(join(CALC_APP, 'src', 'calc.css'), join(dist, CALC_CSS));
+  writeFileSync(join(dist, 'calc', 'sw.js'), renderServiceWorker({ app: 'calc', version: '0.0.0-static-test', shell: ['./', '.' + CALC_APP_JS.slice(5), '.' + CALC_CSS.slice(5), './index.html', './manifest.webmanifest'] }));
   relay = await startRelay({
     dbPath: join(tmp, 'static.db'),
     env: { STATIC_OVERRIDE_DIR: over, STATIC_DIRS: [first, dist, PUBLIC].join(delimiter) },
@@ -103,7 +119,7 @@ test('/calc/ and /terrain/ serve their own index.html', async () => {
     const r = await req(`/${app}/`);
     assert.equal(r.status, 200, app);
     assert.equal(r.headers['content-type'], 'text/html', app);
-    assert.ok(r.body.equals(readFileSync(join(rootOf(`${app}/`), app, 'index.html'))), `${app}/index.html byte for byte (${app === 'terrain' ? 'from the web/dist stand-in' : 'from server/public'})`);
+    assert.ok(r.body.equals(readFileSync(join(rootOf(`${app}/`), app, 'index.html'))), `${app}/index.html byte for byte (from the web/dist stand-in)`);
   }
 });
 
@@ -122,7 +138,7 @@ test('a query string is ignored when finding the file', async () => {
   const r = await req('/calc/sw.js?v=123');
   assert.equal(r.status, 200);
   assert.equal(r.headers['content-type'], 'application/javascript');
-  assert.ok(r.body.equals(readFileSync(join(PUBLIC, 'calc', 'sw.js'))));
+  assert.ok(r.body.equals(readFileSync(join(dist, 'calc', 'sw.js'))));
   const i = await req('/?share_text=hi');
   assert.ok(i.body.equals(BUILDER_INDEX));
 });
@@ -198,7 +214,7 @@ function rawExchange(requestText) {
 }
 
 test('HEAD sends no bytes after the headers on the wire (identity, gzip and 404)', async () => {
-  for (const [path, enc] of [['/', ''], ['/calc/app.js', 'Accept-Encoding: gzip\r\n'], ['/calc/app.js', ''], ['/nope.js', '']]) {
+  for (const [path, enc] of [['/', ''], [CALC_APP_JS, 'Accept-Encoding: gzip\r\n'], [CALC_APP_JS, ''], ['/nope.js', '']]) {
     const raw = await rawExchange(`HEAD ${path} HTTP/1.1\r\nHost: x\r\n${enc}Connection: close\r\n\r\n`);
     const end = raw.indexOf('\r\n\r\n');
     assert.ok(end > 0, `${path}: a header block`);
@@ -306,13 +322,14 @@ test('hashed /assets/ files are immutable; sw.js, pages and manifests are always
   }
 });
 
-test('the real app files: service workers, manifests, icons, parser.js, the event pack', async () => {
+test('the real app files: service workers, manifests, icons, parser.js, the event pack, built and builder modules', async () => {
   const want = {
     '/calc/sw.js': ['application/javascript', 'no-cache'],
     '/terrain/sw.js': ['application/javascript', 'no-cache'],
-    '/calc/app.js': ['application/javascript', 'no-cache'],
-    '/calc/engine.mjs': ['application/javascript', 'no-cache'],
-    '/calc/calc.css': ['text/css', 'no-cache'],
+    [CALC_APP_JS]: ['application/javascript', YEAR],
+    [CALC_CSS]: ['text/css', YEAR],
+    '/js/builder/store.js': ['application/javascript', 'no-cache'],
+    '/js/lib/dckit.mjs': ['application/javascript', 'no-cache'],
     '/calc/manifest.webmanifest': ['application/manifest+json', 'no-cache'],
     '/terrain/manifest.webmanifest': ['application/manifest+json', 'no-cache'],
     '/calc/icon-192.png': ['image/png', DAY],
@@ -369,10 +386,10 @@ test('gzip: not below 4096 bytes, not without Accept-Encoding: gzip, never for o
   }
 });
 
-test('gzip: a real app file (calc/app.js) is served gzipped and gunzips to the file', async () => {
-  const r = await req('/calc/app.js', { headers: { 'accept-encoding': 'gzip' } });
+test('gzip: a real app file (the calc\'s app.js, under its built name) is served gzipped and gunzips to the file', async () => {
+  const r = await req(CALC_APP_JS, { headers: { 'accept-encoding': 'gzip' } });
   assert.equal(r.headers['content-encoding'], 'gzip');
-  assert.ok(gunzipSync(r.body).equals(readFileSync(join(PUBLIC, 'calc', 'app.js'))));
+  assert.ok(gunzipSync(r.body).equals(readFileSync(join(CALC_APP, 'src', 'app.js'))));
 });
 
 test('gzip: a changed file is compressed again (the cache is keyed by mtime)', async () => {
@@ -457,7 +474,7 @@ test('a root missing at boot is served once it exists (checked per request, A1),
 
     // A file only the second root has is still served
     r = await req('/calc/sw.js');
-    assert.ok(r.body.equals(readFileSync(join(PUBLIC, 'calc', 'sw.js'))));
+    assert.ok(r.body.equals(readFileSync(join(dist, 'calc', 'sw.js'))));
   } finally { rmSync(first, { recursive: true, force: true }); }
 
   // Gone again: back to server/public, without a restart
@@ -471,7 +488,7 @@ test('a directory in an earlier root does not shadow a file in a later one', asy
   try {
     const r = await req('/calc/sw.js');
     assert.equal(r.status, 200);
-    assert.ok(r.body.equals(readFileSync(join(PUBLIC, 'calc', 'sw.js'))));
+    assert.ok(r.body.equals(readFileSync(join(dist, 'calc', 'sw.js'))));
   } finally { rmSync(first, { recursive: true, force: true }); }
 });
 
@@ -534,15 +551,20 @@ test('default roots: web/dist then server/public; a missing web/dist is warned a
 
 // ---- STATIC_OVERRIDE_DIR (tests only) --------------------------------------------------------------
 
-test('a file in STATIC_OVERRIDE_DIR is served instead of the one in server/public', async () => {
-  const p = put('calc/version.mjs', "export const CALC_VERSION = '9.9.9';\n");
+test('a file in STATIC_OVERRIDE_DIR is served instead of the one in the static roots', async () => {
+  const p = put('calc/sw.js', "const CACHE = 'w40k-calc-9.9.9';\n");
   try {
-    const r = await req('/calc/version.mjs');
+    const r = await req('/calc/sw.js');
     assert.equal(r.status, 200);
     assert.equal(r.headers['content-type'], 'application/javascript');
-    assert.equal(r.body.toString(), "export const CALC_VERSION = '9.9.9';\n");
+    assert.equal(r.body.toString(), "const CACHE = 'w40k-calc-9.9.9';\n");
   } finally { rmSync(p); }
-  assert.ok((await req('/calc/version.mjs')).body.equals(readFileSync(join(PUBLIC, 'calc', 'version.mjs'))), 'back to public/ once removed');
+  assert.ok((await req('/calc/sw.js')).body.equals(readFileSync(join(dist, 'calc', 'sw.js'))), 'back to the static root\'s once removed');
+  const j = put('js/parser.js', '// override');
+  try {
+    assert.equal((await req('/js/parser.js')).body.toString(), '// override', 'over server/public too');
+  } finally { rmSync(j); }
+  assert.ok((await req('/js/parser.js')).body.equals(readFileSync(join(PUBLIC, 'js', 'parser.js'))), 'back to public/ once removed');
 });
 
 test('a file only in STATIC_OVERRIDE_DIR is served too', async () => {
@@ -555,12 +577,12 @@ test('a file only in STATIC_OVERRIDE_DIR is served too', async () => {
   } finally { rmSync(p); }
 });
 
-test('a directory in STATIC_OVERRIDE_DIR does not shadow server/public', async () => {
+test('a directory in STATIC_OVERRIDE_DIR does not shadow the static roots', async () => {
   mkdirSync(join(over, 'calc', 'sw.js'), { recursive: true });
   try {
     const r = await req('/calc/sw.js');
     assert.equal(r.status, 200);
-    assert.ok(r.body.equals(readFileSync(join(PUBLIC, 'calc', 'sw.js'))));
+    assert.ok(r.body.equals(readFileSync(join(dist, 'calc', 'sw.js'))));
   } finally { rmSync(join(over, 'calc', 'sw.js'), { recursive: true }); }
 });
 

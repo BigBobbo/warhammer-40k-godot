@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.227.3",
+      "date": "2026-12-22",
+      "summary": "Combat Calc: faster updates; same app",
+      "changes": [
+        "The Combat Calc is now built into a few dozen files instead of loading each of its source files separately; the lists, the odds, the Board, Play, saved games and the 3D and AR views work exactly as before",
+        "The big rules data (the 40kdc dataset, abilities, stratagems, terrain layouts) is kept in files of its own, so a later update that changes only the app's code downloads far less",
+        "An installed Combat Calc (home screen app) takes this version over as usual: it reloads by itself, or shows \"A new version of the app is ready.\" if you were using it; your lists, plans, saved games and photos stay, and it still works offline afterwards",
+        "If a page left open across an update needs a file the new version replaced (the 3D board, AR), it now offers to reload instead of failing"
+      ]
+    },
+    {
       "version": "1.227.2",
       "date": "2026-12-22",
       "summary": "Terrain Setup: faster updates; same app",

@@ -4,6 +4,7 @@
   "references": [
     { "path": "./packages/version" },
     { "path": "./packages/ai" },
+    { "path": "./apps/calc" },
     { "path": "./apps/terrain" }
   ]
 }

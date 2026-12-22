@@ -1,7 +1,7 @@
 // End-to-end: import a GW app (v2.8) Space Wolves list through the builder's
 // Import dialog.
 //
-// The list (tests/fixtures/gw-space-wolves-2000.txt) is a legal 2000 pt
+// The list (web/apps/calc/fixtures/gw-space-wolves-2000.txt; shared with the Combat Calc's tests since Phase 0 S7) is a legal 2000 pt
 // Codex: Space Marines army: three 1 DP detachments on one line (Assault
 // Brethren, Saga of the Beastslayer, Stormlance Task Force), "Attached Unit"
 // blocks with "• Attached as: Leader (Character)" lines (padded with
@@ -21,7 +21,7 @@ import { startRelay, launchOptions } from '../../web/tools/e2e/harness.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SHOT_DIR = process.env.E2E_SHOT_DIR || '';
-const LIST = readFileSync(join(here, 'fixtures', 'gw-space-wolves-2000.txt'), 'utf8');
+const LIST = readFileSync(join(here, '..', '..', 'web', 'apps', 'calc', 'fixtures', 'gw-space-wolves-2000.txt'), 'utf8');
 
 let failures = 0;
 function check(label, cond, detail = '') {

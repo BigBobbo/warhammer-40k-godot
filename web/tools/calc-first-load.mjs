@@ -1,7 +1,8 @@
 // Combat Calc first-load time on the Pixel 7 profile (Phase 0 baseline, recorded in test-baseline.json `perf`).
 // Cold: a fresh browser context (no HTTP cache, no service worker). Warm: a reload in the same context once the
 // service worker controls the page. Ready = window.__calc.atkArmy() returns the default army.
-// Boots the relay (legacy server/public) on a random port with a temp DB. No CPU throttle; numbers are wall-clock on
+// Boots the relay on a random port with a temp DB: its default roots (web/dist, the build since Phase 0 S7, then
+// server/public), or STATIC_DIRS as set (e.g. a legacy release tree from `git archive` of web/tools/legacy-ref.txt). No CPU throttle; numbers are wall-clock on
 // the machine that runs it, so compare only runs on the same machine at similar load (report /proc/loadavg).
 // Run: node web/tools/calc-first-load.mjs [runs=5]   (needs `cd server && npm ci`; serialise with other e2e runs)
 import { spawn } from 'child_process';

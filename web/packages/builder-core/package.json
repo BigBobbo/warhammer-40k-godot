@@ -1,0 +1,16 @@
+{
+  "name": "@w40k/builder-core",
+  "private": true,
+  "type": "module",
+  "description": "The Army Builder's shared core (dataset store, importers, relay API, game format and data patches) that the Combat Calc uses too. Phase 0: strangler facades that forward into the Army Builder's legacy tree (its js/builder and js/lib modules) until the builder moves (S8), when the real modules replace them.",
+  "exports": {
+    "./store": "./src/store.js",
+    "./importers": "./src/importers.js",
+    "./api": "./src/api.js",
+    "./gameformat": "./src/gameformat.mjs",
+    "./dckit": "./src/dckit.mjs",
+    "./data-patches": "./src/data-patches.mjs",
+    "./detachment-rules": "./src/detachment-rules.mjs",
+    "./enhancement-rules": "./src/enhancement-rules.mjs"
+  }
+}
