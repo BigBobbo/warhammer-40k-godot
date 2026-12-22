@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { bundleUrl } from './support/bundle-path.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 import { modelDistanceToObjectivePx, modelGapToObjectiveRangePx, modelInObjectiveRange } from '../src/missions/objectiveRange.ts';
 import { stateTerrainPieces } from '../src/missions/util.ts';
 import type { Dict } from '../src/missions/index.ts';
@@ -28,7 +28,7 @@ test('golden: exported from Godot at edition 11, every bundle, both case kinds',
 const bundles = new Map<string, any>();
 function snapshot(file: string, key: string): Dict {
   if (!bundles.has(file)) {
-    const u = bundleUrl(file);
+    const u = oracleBundleUrl(file); // the 2.0.0 recording the Godot golden was exported against
     if (u === null) throw new Error(`bundle not found: ${file}`);
     bundles.set(file, gz(u));
   }

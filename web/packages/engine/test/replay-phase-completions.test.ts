@@ -2,8 +2,8 @@
 // (END_COMMAND, END_MOVEMENT, ... that complete their phase inside process_action,
 // so PhaseManager never passed them on) are recorded steps. The replayer dispatches
 // them at their real position and never infers them; 2.0.0 bundles keep the inference.
-// Twin: the committed 2.0.0 cf_g06 (replay/) and its 2.1.0 re-recording
-// (replay-extra/cf_g06_...records-completions.json.gz), same game, same Godot game code.
+// Twin: cf_g06 recorded with exporter 2.0.0 (replay-legacy-2.0/, kept for this inference
+// regression test) and with 2.1.0 (replay/, the default corpus): same game, same Godot game code.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,10 +18,10 @@ import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 type Obj = { [key: string]: any };
 const ID = 'cf_g06_cvc_priority_assets_vs_reconnaissance_1_4006';
 const load = (url: URL): Obj => parseGodotJson(gunzipSync(readFileSync(url)).toString('utf8')) as Obj;
-const OLD_B = load(new URL(`./fixtures/replay/${ID}.json.gz`, import.meta.url));
-const NEW_B = load(new URL(`./fixtures/replay-extra/${ID}.records-completions.json.gz`, import.meta.url));
-const OLD = fromBundle(OLD_B, ID);
-const NEW = fromBundle(NEW_B, `${ID}.records-completions`);
+const OLD_B = load(new URL(`./fixtures/replay-legacy-2.0/${ID}.json.gz`, import.meta.url));
+const NEW_B = load(new URL(`./fixtures/replay/${ID}.json.gz`, import.meta.url));
+const OLD = fromBundle(OLD_B, `${ID} (2.0.0)`);
+const NEW = fromBundle(NEW_B, `${ID} (2.1.0)`);
 const beforeAction = (s: Obj): void => void applyTokenLoadoutStamping(s);
 
 test('the 2.1.0 twin records the phase completions the 2.0.0 bundle lost', () => {
@@ -40,6 +40,9 @@ test('the 2.1.0 twin records the phase completions the 2.0.0 bundle lost', () =>
   }
   assert.deepEqual(NEW.unitOrder?.initial, Object.keys(NEW.initialState.units));
   assert.equal(NEW_B.final_snapshot.secondary_missions.rng.seed, String(NEW_B.seed.bench_seed));
+  // secondary_missions.rng is a snapshot annotation, not diffed state: out of initialState.
+  assert.equal(NEW.initialSecondaryRng?.seed, String(NEW_B.seed.bench_seed));
+  assert.equal('rng' in NEW.initialState.secondary_missions, false);
 });
 
 test('recorded mode replays the 2.1.0 twin hash-exact', () => {

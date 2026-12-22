@@ -334,9 +334,16 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     // exit is that dispatch, whose own writes land after the transition: compare the exit with
     // Godot's state after that action (it follows the exit's phase step(s)).
     if (steps[k].phaseCompleting === true && problem === null) {
-      let x = k - 1;
-      while (x - 1 >= 0 && steps[x - 1].kind === 'phase') x--;
-      if (x >= 0 && steps[x].kind === 'phase' && exitSteps.has(x)) afterExit.set(x, cloneValue(godot));
+      // Among the phase steps just before it, the one that LEFT the phase the action ran in
+      // (the step before it was in that phase). A run can span several phases (SCOUT -> COMMAND
+      // auto-completions, then the completing action of COMMAND).
+      for (let r = k - 1; r >= 0 && steps[r].kind === 'phase'; r--) {
+        const before = r === 0 ? Number(source.initialState.meta?.phase ?? -1) : steps[r - 1].phase;
+        if (before === steps[k].processedInPhase && exitSteps.has(r)) {
+          afterExit.set(r, cloneValue(godot));
+          break;
+        }
+      }
     }
   }
 
