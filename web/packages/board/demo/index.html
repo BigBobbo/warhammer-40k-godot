@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board (demo)</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #22252a; color: #eee; }
+  .wrap { display: flex; gap: 16px; padding: 12px; align-items: flex-start; }
+  #board { flex: 0 0 auto; width: 560px; }
+  #board svg { width: 100%; height: auto; display: block; border: 1px solid #555; }
+  .side { flex: 1 1 auto; min-width: 260px; }
+  .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  #action { flex: 1 1 auto; }
+  #label { font-weight: 600; margin: 6px 0; }
+  ul { padding-left: 18px; margin: 4px 0; }
+  .p1 { color: #8db6ff; } .p2 { color: #ff9a92; }
+  .hint { color: #aaa; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="board">loading…</div>
+  <div class="side">
+    <div class="hint">@w40k/board demo (plan Phase 5.1): a recorded game (cf_g01) rebuilt from its own diffs, drawn as SVG from the engine State. <code>?action=N</code> picks the action.</div>
+    <div class="bar"><button id="prev">◀</button><input id="action" type="range" min="0" max="0" value="0"><button id="next">▶</button><span id="n"></span></div>
+    <div id="label"></div>
+    <div><b>Off the board</b><ul id="offboard"></ul></div>
+  </div>
+</div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

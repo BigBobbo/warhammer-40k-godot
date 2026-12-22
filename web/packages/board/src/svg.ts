@@ -1,0 +1,134 @@
+// BoardView -> SVG markup (a string, so it renders the same in Node tests and
+// the browser). Deterministic: numbers are printed with at most 2 decimals and
+// elements come in state order, so the output is snapshot-testable.
+//
+// Layers (bottom to top): battlefield, deployment zones, terrain, objective
+// control ranges, objective markers, model bases, unit labels, HUD. Every
+// interactive element carries data-* ids (data-unit, data-model, data-objective,
+// data-terrain) for the Phase 5 controllers and the e2e tests.
+
+import { boardView } from './view.ts';
+import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
+
+type Dict = { [key: string]: any };
+
+export interface SvgOptions extends ViewOptions {
+  /** Unit name labels at each unit's centre. Default true. */
+  labels?: boolean;
+  /** A one-line caption (round / player / phase) in the top-left corner. Default true. */
+  hud?: boolean;
+  /** Extra caption text appended to the HUD (e.g. the action label). */
+  caption?: string;
+  /** Rendered width attribute (the viewBox stays in board px). Default: no width/height attributes (fills its box). */
+  width?: number;
+  /** Player colours. */
+  colors?: { [player: number]: { fill: string; stroke: string; zone: string } };
+}
+
+export const DEFAULT_COLORS: { [player: number]: { fill: string; stroke: string; zone: string } } = {
+  1: { fill: '#3d7bd9', stroke: '#16335f', zone: '#3d7bd9' },
+  2: { fill: '#d9483d', stroke: '#5f1a16', zone: '#d9483d' },
+};
+const NEUTRAL = { fill: '#9a9a9a', stroke: '#444444', zone: '#9a9a9a' };
+
+const TERRAIN_FILL: { [k: string]: string } = { ruins: '#8a8172', woods: '#5d7a4a', crater: '#7a6a55', barricade: '#6b6b6b', container: '#6f7c85', hill: '#8f9a6a' };
+const PHASES: { [p: number]: string } = { 0: 'Formations', 1: 'Deployment', 2: 'Redeployment', 3: 'Roll-off', 4: 'Scout', 5: 'Scout moves', 6: 'Command', 7: 'Movement', 8: 'Shooting', 9: 'Charge', 10: 'Fight', 11: 'Scoring', 12: 'Morale', 13: 'First-turn roll-off' };
+
+/** Number for SVG output: at most 2 decimals, no trailing zeros, no "-0". */
+export function n(v: number): string {
+  const r = Math.round(v * 100) / 100;
+  const s = (Object.is(r, -0) ? 0 : r).toFixed(2).replace(/\.?0+$/, '');
+  return s === '-0' ? '0' : s;
+}
+
+/** XML text / attribute escape. */
+export function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+const pts = (ps: Array<{ x: number; y: number }>): string => ps.map((p) => `${n(p.x)},${n(p.y)}`).join(' ');
+
+function baseShape(b: BaseView, attrs: string): string {
+  switch (b.type) {
+    case 'circular':
+      return `<circle r="${n(b.r)}" ${attrs}/>`;
+    case 'oval':
+      return `<ellipse rx="${n(b.rx)}" ry="${n(b.ry)}" ${attrs}/>`;
+    default:
+      return `<rect x="${n(-b.length / 2)}" y="${n(-b.width / 2)}" width="${n(b.length)}" height="${n(b.width)}" ${attrs}/>`;
+  }
+}
+
+function modelSvg(m: ModelView, col: { fill: string; stroke: string }): string {
+  const rot = m.rotationDeg !== 0 ? ` rotate(${n(m.rotationDeg)})` : '';
+  const cls = `model${m.alive ? '' : ' dead'}${m.wounded ? ' wounded' : ''}`;
+  const fill = m.alive ? col.fill : '#cccccc';
+  const shape = baseShape(m.base, `fill="${fill}" stroke="${col.stroke}" stroke-width="2"${m.alive ? '' : ' stroke-dasharray="4 3" fill-opacity="0.5"'}`);
+  // A short facing tick along the base's local +x (the engine's long axis for ovals / rectangles).
+  const reach = m.base.type === 'circular' ? m.base.r : m.base.type === 'oval' ? m.base.rx : m.base.length / 2;
+  const tick = m.base.type === 'circular' ? '' : `<line x1="0" y1="0" x2="${n(reach)}" y2="0" stroke="${col.stroke}" stroke-width="2"/>`;
+  const wound = m.wounded ? `<circle r="4" fill="#ffd23f" stroke="#000" stroke-width="1"/>` : '';
+  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}" transform="translate(${n(m.x)} ${n(m.y)})${rot}">${shape}${tick}${wound}</g>`;
+}
+
+/** SVG markup of an engine State (or a BoardView already built). */
+export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): string {
+  const v: BoardView = isView(input) ? input : boardView(input, opts);
+  const colors = opts.colors ?? DEFAULT_COLORS;
+  const col = (p: number) => colors[p] ?? NEUTRAL;
+  const out: string[] = [];
+  const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
+  out.push(`<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
+  // 1" grid every 6"
+  out.push('<g class="grid" stroke="#b5ae92" stroke-width="1">');
+  for (let x = 240; x < v.widthPx; x += 240) out.push(`<line x1="${n(x)}" y1="0" x2="${n(x)}" y2="${n(v.heightPx)}"/>`);
+  for (let y = 240; y < v.heightPx; y += 240) out.push(`<line x1="0" y1="${n(y)}" x2="${n(v.widthPx)}" y2="${n(y)}"/>`);
+  out.push('</g>');
+  out.push('<g class="zones">');
+  for (const z of v.zones) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
+  out.push('</g>');
+  out.push('<g class="terrain">');
+  for (const t of v.terrain) {
+    const fill = TERRAIN_FILL[t.type] ?? '#7d7466';
+    const op = t.category === 'dense' || t.heightCategory === 'tall' ? 0.75 : 0.5;
+    out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}" fill="${fill}" fill-opacity="${op}" stroke="#3b362d" stroke-width="2"/>`);
+  }
+  out.push('</g>');
+  out.push('<g class="objectives">');
+  for (const o of v.objectives) {
+    const c = o.controller > 0 ? col(o.controller).fill : '#ffffff';
+    out.push(`<circle class="objective-range" data-objective="${esc(o.id)}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.controlR)}" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="6 6"/>`);
+  }
+  for (const o of v.objectives) {
+    const c = o.controller > 0 ? col(o.controller).fill : '#f2e6b8';
+    out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.markerR)}" fill="${c}" stroke="#2b2b2b" stroke-width="3"/>`);
+  }
+  out.push('</g>');
+  out.push('<g class="units">');
+  for (const u of v.units) {
+    out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}">`);
+    for (const m of u.models) out.push(modelSvg(m, col(u.owner)));
+    out.push('</g>');
+  }
+  out.push('</g>');
+  if (opts.labels !== false) {
+    out.push('<g class="labels" font-family="sans-serif" font-size="22" text-anchor="middle" pointer-events="none">');
+    for (const u of v.units) {
+      if (!u.models.some((m) => m.alive)) continue;
+      out.push(`<text x="${n(u.cx)}" y="${n(u.cy - 30)}" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="${esc(u.id)}">${esc(u.name)}</text>`);
+    }
+    out.push('</g>');
+  }
+  if (opts.hud !== false) {
+    const phase = PHASES[v.meta.phase] ?? `phase ${v.meta.phase}`;
+    const text = `Round ${v.meta.round} · Player ${v.meta.activePlayer} · ${phase}${opts.caption ? ` · ${opts.caption}` : ''}`;
+    out.push(`<text class="hud" x="16" y="40" font-family="sans-serif" font-size="30" fill="#111" stroke="#fff" stroke-width="5" paint-order="stroke">${esc(text)}</text>`);
+  }
+  out.push('</svg>');
+  return out.join('\n');
+}
+
+function isView(x: Dict | BoardView): x is BoardView {
+  return typeof (x as BoardView).widthPx === 'number' && Array.isArray((x as BoardView).units);
+}
