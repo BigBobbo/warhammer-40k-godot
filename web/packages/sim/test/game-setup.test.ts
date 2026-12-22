@@ -3,13 +3,10 @@
 // the ported setup-phase AI. A play-out runs deployment and the first-turn
 // roll-off; CONFIRM_FIRST_TURN then enters COMMAND (ported, Y2) and runs its
 // start — secondary decks set up and drawn, the 11e primary turn start (2.10,
-// Y1). With the AI Command / Movement deciders in the tree the play-out goes on
-// through END_COMMAND and END_MOVEMENT and stops at SHOOTING, which has no
-// engine handler in this tree yet (Y4): the policy's END_SHOOTING is rejected
-// three times ('stuck'). One seed of the six draws a secondary that needs an AI
-// interaction (beacon, AIPlayer._on_secondary_requires_interaction: AI4) and
-// stops with that UnportedRuleError instead. (Was: stopped at the unported AI
-// Command decider; updated when Y3's AI deciders met epic-bell 51ec6b6.)
+// Y1) — so CONFIRM_FIRST_TURN is traced; the AI's Command-phase decider (AI4)
+// then plays COMMAND on its real available actions (END_COMMAND traced) and the
+// play-out stops entering MOVEMENT, where the policy hands over to AI4's driver
+// (driver mode): counted in summary.errors, as designed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Phase } from '@w40k/engine/state';
@@ -21,17 +18,18 @@ const FILE = 'cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz';
 const root = bundleInitialState(FILE);
 const scenario = createGameScenario({ createPolicies: (_spec, streams) => ({ 1: aiSetupPolicy(streams.aiSeed(1)), 2: aiSetupPolicy(streams.aiSeed(2)) }) });
 
-test('real game state: setup AI deploys both armies and rolls for the first turn, enters COMMAND (2.10 missions run), plays COMMAND and MOVEMENT, and stops at the unhandled SHOOTING phase', () => {
+test('real game state: setup AI deploys both armies and rolls for the first turn, then enters COMMAND (2.10 missions run), the AI Command decider ends it, and the policy stops at MOVEMENT', () => {
   assert.equal(root.meta.phase, Phase.DEPLOYMENT);
   const r = runPlayout(scenario, root, null, 4001, 0, undefined, { startPhase: true, trace: true, hash: true });
   const types = r.trace!.map((t) => t.action.type);
   assert.ok(types.filter((t) => t === 'DEPLOY_UNIT').length >= 20, `deployed ${types.filter((t) => t === 'DEPLOY_UNIT').length}`);
   assert.ok(types.includes('ROLL_OFF_FIRST_TURN'), types.join(' '));
-  assert.ok(types.includes('CONFIRM_FIRST_TURN') && types.includes('END_COMMAND'), 'CONFIRM_FIRST_TURN entered COMMAND without error (2.10 missions ran) and COMMAND ended');
-  const last = r.trace!.at(-1)!;
-  assert.equal(last.action.type, 'END_MOVEMENT');
-  assert.equal(r.stop, 'stuck');
-  assert.match(r.error!, /rejected actions in a row \(last END_SHOOTING\)/);
+  const [confirm, last] = r.trace!.slice(-2);
+  assert.equal(confirm.action.type, 'CONFIRM_FIRST_TURN', 'CONFIRM_FIRST_TURN entered COMMAND without error (2.10 missions ran)');
+  assert.equal(last.action.type, 'END_COMMAND', 'the AI Command decider (AI4) played COMMAND');
+  assert.equal(last.phase, Phase.COMMAND);
+  assert.equal(r.stop, 'error');
+  assert.match(r.error!, /ai-setup policy: MOVEMENT needs the AI driver/);
   assert.equal(r.losses[0] + r.losses[1], 0);
   // Reproducible: same seed, same play-out.
   assert.deepEqual(runPlayout(scenario, root, null, 4001, 0, undefined, { startPhase: true, trace: true, hash: true }), r);
@@ -39,9 +37,8 @@ test('real game state: setup AI deploys both armies and rolls for the first turn
 
 test('real game state: different play-out seeds give different deployments (AI noise and first-turn dice)', async () => {
   const rep = await playOut(root, { scenario, n: 6, seeds: { base: 2 }, startPhase: true, hash: true });
-  assert.equal((rep.summary.stops.stuck ?? 0) + (rep.summary.stops.error ?? 0), 6);
+  assert.equal(rep.summary.stops.error, 6);
   assert.equal(rep.summary.valid, 0);
-  for (const r of rep.results!) assert.match(String(r.error), r.stop === 'stuck' ? /last END_SHOOTING/ : /_on_secondary_requires_interaction/, `${r.stop}: ${r.error}`);
   assert.ok(new Set(rep.results!.map((r) => r.hash)).size > 1);
   for (const r of rep.results!) assert.ok(r.actions >= 25, `${r.actions} setup actions`);
 });

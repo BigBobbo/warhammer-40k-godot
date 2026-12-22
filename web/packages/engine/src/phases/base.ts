@@ -133,19 +133,22 @@ export function payloadRngSeed(action: Action): number {
  */
 export function baseEnter(ctx: EngineContext, state: State, tx: Tx, phase: number): void {
   const env = { ctx, state };
+  // SMDetachmentsB.on_phase_enter (Tactical Insight doctrine sync, BasePhase.gd:90): Godot runs it
+  // after the Custodes / SW / SMDetachmentsA entries (none reads doctrines) and before the SM
+  // modules' entries that may; here before all of them.
+  if (ctx.codex.has('on_phase_enter')) tx.apply('phase_enter', ctx.codex.each('on_phase_enter', env, phase));
   if (ctx.codex.has('phase_start_entries')) {
-    const entries = ctx.codex.concat('phase_start_entries', env, phase) as unknown[];
+    // BasePhase.gd:83-100: each module sees the entries queued so far (no player queued twice).
+    const deferred = state.phase_state?.base?._ev_deferred;
+    const entries = ctx.codex.accumulate('phase_start_entries', env, phase, Array.isArray(deferred) ? deferred : []) as unknown[];
     // Queued as event windows when the phase runs the window framework
     // (src/engine/windows/handler.ts resets phase_state.base before this and
     // flushes after the phase's own entry); otherwise nothing would open them.
     if (entries.length > 0) {
-      const deferred = state.phase_state?.base?._ev_deferred;
       if (!Array.isArray(deferred)) unported('2.8 event windows', 'BasePhase.enter_phase phase_start_entries', `${entries.length} start-of-phase window(s) for phase ${phase} (handler not wrapped by withStratagemWindows)`);
       tx.apply('phase_enter', [{ op: 'set', path: 'phase_state.base._ev_deferred', value: [...deferred, ...entries] }]);
     }
   }
-  // SMDetachmentsB.on_phase_enter (Tactical Insight doctrine sync): diffs.
-  if (ctx.codex.has('on_phase_enter')) tx.apply('phase_enter', ctx.codex.each('on_phase_enter', env, phase));
 }
 
 /** BasePhase.exit_phase (BasePhase.gd:112-123), after the phase's own _on_phase_exit. */
@@ -191,11 +194,22 @@ export interface SetupPhaseSpec {
   validate(ctx: EngineContext, state: State, action: Action): Validation;
   process(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult;
   shouldComplete?(ctx: EngineContext, state: State): boolean;
+  /**
+   * The phase's get_available_actions (Godot parity; the AI driver / board duck-type `handler.availableActions`).
+   * Optional: the main-turn phases built on this builder (MOVEMENT, CHARGE, SCORING) set theirs on the
+   * exported object after withStratagemWindows (the wrapper does not forward extra fields).
+   */
+  availableActions?(ctx: EngineContext, state: State): Dict[];
 }
 
+/** A setup PhaseHandler: carries the phase's get_available_actions. */
+export type SetupPhaseHandler = PhaseHandler & { availableActions(ctx: EngineContext, state: State): Dict[] };
+
 /** A PhaseHandler with BasePhase's enter/exit/validate around the phase's own. */
+export function setupPhaseHandler(spec: SetupPhaseSpec & { availableActions(ctx: EngineContext, state: State): Dict[] }): SetupPhaseHandler;
+export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler;
 export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler {
-  return {
+  const handler: PhaseHandler & { availableActions?: SetupPhaseSpec['availableActions'] } = {
     phase: spec.phase,
     actionTypes: new Set(spec.actionTypes),
     enter(ctx, state, tx) {
@@ -214,6 +228,9 @@ export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler {
     process: spec.process,
     shouldComplete: spec.shouldComplete,
   };
+  // Only when the spec has one: an own `availableActions: undefined` would change the duck-type.
+  if (spec.availableActions) handler.availableActions = spec.availableActions;
+  return handler;
 }
 
 /** A handler-local `emit_signal("phase_completed")` inside process_action: complete now (nested), like Godot. */

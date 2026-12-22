@@ -215,8 +215,17 @@ export function interactionResponder(interactionType: string, drawer: number): n
   return interactionType === 'drawer_selects_unit' ? drawer : opponent;
 }
 
-/** Default responder: an AI seat that must answer stops here (Phase 4); a human seat answers by action. */
+/**
+ * Default responder. With ctx.decider the draw already asked it
+ * (src/missions/secondary/deck.ts answerInteraction, inside the draw as
+ * Godot's signal handler): a card still pending means the AI found no
+ * candidate (AIPlayer._pick_* returned "" / no eligible units), and Godot
+ * leaves it pending and the game goes on — so nothing to do. Without a
+ * decider, an AI seat that must answer stops here (Phase 4); a human seat
+ * answers by action (RESOLVE_*).
+ */
 export const UNPORTED_INTERACTION_RESPONDER: SecondaryInteractionResponder = (ctx, _state, _tx, drawer, mission) => {
+  if (ctx.decider !== null) return;
   const type = String(mission.interaction_type ?? '');
   if (ctx.seats.isAi(interactionResponder(type, drawer))) unported('4 AI (session AI4)', 'AIPlayer._on_secondary_requires_interaction', `${String(mission.id ?? '?')} (${type}) drawn by P${drawer}`);
 };

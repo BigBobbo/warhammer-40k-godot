@@ -210,8 +210,20 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
       dice('Fervour of the Ancients', advanceRoll, gdInt(fv.bonus));
       advanceRoll += gdInt(fv.bonus);
     }
-    // roll_bonus: SPEAR OF CHOGORIS (SMAbilitiesC) and ANGEL'S WRATH (SMAbilitiesA) share the hook name (two Godot calls).
-    if (m.ctx.codex.has('roll_bonus')) unported('3 Codex: Space Marines (Z5)', 'MovementPhase._resolve_advance_roll roll_bonus (SMAbilitiesC + SMAbilitiesA: one hook name, two calls)');
+    // SPEAR OF CHOGORIS (SMAbilitiesC, MovementPhase.gd:1536-1543) then ANGEL'S WRATH (SMAbilitiesA, :1544-1551):
+    // two Godot calls, two hooks (gen-codex-hooks SPLITS), both added.
+    const smc = (m.ctx.codex.first('sm_ability_c_roll_bonus', henv, unitId) ?? { bonus: 0, source: '' }) as Dict;
+    if (gdInt(smc.bonus) !== 0) {
+      logPhase(m, `${gdStr(smc.source)}: ${unitId} advance roll ${advanceRoll} ${gdInt(smc.bonus) >= 0 ? '+' : ''}${gdInt(smc.bonus)} = ${advanceRoll + gdInt(smc.bonus)}`);
+      dice('Spear of Chogoris', advanceRoll, gdInt(smc.bonus));
+      advanceRoll += gdInt(smc.bonus);
+    }
+    const sma = (m.ctx.codex.first('sm_ability_a_roll_bonus', henv, unitId) ?? { bonus: 0, source: '' }) as Dict;
+    if (gdInt(sma.bonus) !== 0) {
+      logPhase(m, `${gdStr(sma.source)}: ${unitId} advance roll ${advanceRoll} ${gdInt(sma.bonus) >= 0 ? '+' : ''}${gdInt(sma.bonus)} = ${advanceRoll + gdInt(sma.bonus)}`);
+      dice(gdStr(sma.source), advanceRoll, gdInt(sma.bonus));
+      advanceRoll += gdInt(sma.bonus);
+    }
   }
   const totalMove = moveInches + advanceRoll;
   const pivot = pivotValueForUnit(unit);
