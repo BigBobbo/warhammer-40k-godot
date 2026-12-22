@@ -34,7 +34,7 @@ function segment0(charge: PhaseHandler): SegmentReport {
   const ctxFor: SegmentOptions['ctxFor'] = (src, entry) =>
     engineContextFor(src, {
       seeds: new SeedSource({ testModeSeed: src.rng!.testModeSeed, counter: entry.rngCounter }),
-      registry: new PhaseRegistry([...PORTED_PHASE_HANDLERS.filter((h) => h.phase !== Phase.CHARGE), charge, FIGHT_STUB]),
+      registry: new PhaseRegistry([...PORTED_PHASE_HANDLERS.filter((h) => h.phase !== Phase.CHARGE && h.phase !== Phase.FIGHT), charge, FIGHT_STUB]),
     });
   return replaySegments(source, Phase.CHARGE, { ctxFor, assistUnportedEntry: true })[0];
 }
