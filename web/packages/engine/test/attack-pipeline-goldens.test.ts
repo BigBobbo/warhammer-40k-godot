@@ -18,6 +18,7 @@ import { PhaseRegistry } from '../src/core/index.ts';
 import { cloneValue } from '../src/core/diff.ts';
 import { createAttackEnv } from '../src/attack/env.ts';
 import { resolveShoot } from '../src/attack/ranged.ts';
+import { resolveMeleeAttacks } from '../src/attack/melee.ts';
 import type { DiceRng } from '../src/rules/dice.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
 
@@ -103,4 +104,36 @@ test('11e attack goldens: the ranged pipeline (resolve_shoot, auto) reproduces e
   assert.deepEqual(failures.slice(0, 5), [], `${failures.length} of ${n} ranged cases differ`);
   assert.ok(n >= 300, `only ${n} ranged cases`);
   console.log(`ranged cases=${n} draws=${draws}`);
+});
+
+test('11e attack goldens: the melee pipeline (resolve_melee_attacks, auto) reproduces every case end to end', () => {
+  const failures: string[] = [];
+  let n = 0;
+  let draws = 0;
+  for (const c of CASES) {
+    if (c.input.action.type !== 'FIGHT') continue;
+    n++;
+    try {
+      const board = cloneValue(c.input.board) as O;
+      const env = caseEnv(c, board);
+      const before = cloneValue(board) as O;
+      delete before.board;
+      const rec = recording(new GodotRng(BigInt(c.seed)));
+      const res = resolveMeleeAttacks(env, cloneValue(c.input.action) as O, board, rec.rng);
+      assert.deepEqual(rec.calls, c.rng.calls, `${c.key}: draws`);
+      draws += rec.calls.length;
+      assert.equal(res.success, c.output.success, `${c.key}: success`);
+      assert.deepEqual(res.dice, c.output.dice, `${c.key}: dice`);
+      assert.deepEqual(res.diffs, c.output.diffs, `${c.key}: diffs`);
+      assert.equal(res.log_text, c.output.log_text, `${c.key}: log_text`);
+      const after = cloneValue(board) as O;
+      delete after.board;
+      assert.deepEqual(boardDelta(before, after), c.board_delta, `${c.key}: board_delta`);
+    } catch (e) {
+      failures.push(String((e as Error).message).split('\n').slice(0, 14).join('\n'));
+    }
+  }
+  assert.deepEqual(failures.slice(0, 4), [], `${failures.length} of ${n} melee cases differ`);
+  assert.equal(n, 126);
+  console.log(`melee cases=${n} draws=${draws}`);
 });

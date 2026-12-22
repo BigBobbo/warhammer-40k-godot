@@ -4,3 +4,4 @@ export * from './gather.ts';
 export * from './env.ts';
 export * from './ranged.ts';
 export * from './save-data.ts';
+export * from './melee.ts';
