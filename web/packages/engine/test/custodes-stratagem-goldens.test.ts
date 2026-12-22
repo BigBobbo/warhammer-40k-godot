@@ -25,7 +25,7 @@ import { SeedSource } from '../src/rng/seeds.ts';
 import type { HookEnv } from '../src/codex/hooks.ts';
 import { missionState } from '../src/missions/state.ts';
 import { uamLedgers, uamState } from '../src/abilities/unit.ts';
-import { headId, attachedGroupIds } from '../src/codex/common.ts';
+import { headId } from '../src/codex/common.ts';
 import { friendlyHeads } from '../src/codex/custodes/stratagems/common.ts';
 import * as Movement from '../src/codex/custodes/stratagems/movement.ts';
 import { DATA, makeCtx, readFixture, statesAt } from './support/stratagem-goldens.ts';
@@ -227,34 +227,45 @@ function checkHooks(env: HookEnv, s: Obj, h: Obj, label: string, seed: number): 
     applyStateChanges(s, cx.each('on_unit_has_attacked', env, oh.attacker) as unknown[]);
     same(flagChanges(before, s), oh.flags, `${label} has attacked ${oh.attacker}`);
   }
-  void attachedGroupIds;
 }
 
-test('Custodes stratagem goldens: every sample matches Godot', { skip: golden === null ? 'golden not exported' : false }, () => {
-  const g = golden as Obj;
-  const strats: Obj[] = g.strats;
-  const reasons: string[] = g.reasons;
-  const seed = Number(g.test_seed);
+const SOURCES: Array<[string, Obj[]]> = [];
+if (golden !== null) {
   const byFile = new Map<string, Obj[]>();
-  for (const sm of g.samples as Obj[]) byFile.set(sm.at.file, [...(byFile.get(sm.at.file) ?? []), sm]);
-  const t: Tally = { eligible: 0, validate: 0, ai: 0, applies: 0, hooks: 0, rng: 0 };
-  for (const [file, samples] of byFile) {
+  for (const sm of golden.samples as Obj[]) byFile.set(sm.at.file, [...(byFile.get(sm.at.file) ?? []), sm]);
+  SOURCES.push(...byFile);
+}
+
+for (const [file, samples] of SOURCES) {
+  test(`Custodes stratagem goldens: ${file} (${samples.length} samples) matches Godot`, () => {
+    const g = golden as Obj;
+    const strats: Obj[] = g.strats;
+    const reasons: string[] = g.reasons;
+    const seed = Number(g.test_seed);
+    const t: Tally = { eligible: 0, validate: 0, ai: 0, applies: 0, hooks: 0, rng: 0 };
     if (file.startsWith('save:')) {
       const r = loadSave(readFileSync(new URL(`tests/saves/${file.slice(5)}`, REPO_40K)), { codec: nodeGzipCodec });
       assert.ok(r.ok, `save ${file} loads`);
       for (const sm of samples) checkSample(sm, (r as Obj).state, strats, reasons, seed, t);
-      continue;
+    } else {
+      const url = bundleUrl(file);
+      assert.ok(url !== null, `bundle ${file} missing`);
+      const states = statesAt(readFixture(url), samples.map((sm) => ({ actions: sm.at.actions, events: sm.at.events })));
+      for (const sm of samples) checkSample(sm, states.get(`${sm.at.actions}:${sm.at.events}`)!, strats, reasons, seed, t);
     }
-    const url = bundleUrl(file);
-    assert.ok(url !== null, `bundle ${file} missing`);
-    const bundle = readFixture(url);
-    const states = statesAt(bundle, samples.map((sm) => ({ actions: sm.at.actions, events: sm.at.events })));
-    for (const sm of samples) checkSample(sm, states.get(`${sm.at.actions}:${sm.at.events}`)!, strats, reasons, seed, t);
-  }
-  assert.ok(t.applies > 0 && t.eligible > 0);
-  // Coverage: every Custodes row was applied at least once somewhere.
+    assert.ok(t.eligible > 0);
+    console.log(`${file}: ${samples.length} samples, ${t.eligible} eligible, ${t.validate} validate, ${t.ai} ai, ${t.applies} applies (${t.hooks} with hooks, ${t.rng} RNG checks)`);
+  });
+}
+
+test('Custodes stratagem goldens: coverage', { skip: golden === null ? 'golden not exported' : false }, () => {
+  const g = golden as Obj;
+  const strats: Obj[] = g.strats;
+  assert.equal(strats.length, 41, 'every Custodes codex row');
+  assert.deepEqual(strats.map((s) => s.csv_id).sort(), D.allRegisteredIds().sort());
   const applied = new Set<number>();
   for (const sm of g.samples as Obj[]) for (const pk of Object.keys(sm.players)) for (const ap of sm.players[pk].applies) applied.add(ap.s);
   const missing = strats.filter((_s, i) => !applied.has(i)).map((s) => s.csv_id);
-  console.log(`custodes stratagem goldens: ${g.samples.length} samples, ${t.eligible} eligible, ${t.validate} validate, ${t.ai} ai, ${t.applies} applies (${t.hooks} with hooks), never applied: ${missing.join(', ') || 'none'}`);
+  // INDOMITABLE GUARDIANS needs a live Fight phase ("eligible to fight"): not reachable by the exporter.
+  assert.deepEqual(missing, ['indomitable-guardians-shadowkeepers'], `never applied: ${missing.join(', ')}`);
 });

@@ -37,12 +37,17 @@ extends SceneTree
 # with the bundle's diff replay (test/support/stratagem-goldens.ts walkBundle)
 # and applies the same pokes.
 #
-# Usage (repo root; refuses a dirty 40k/ unless --allow-dirty):
-#   export PATH="$HOME/bin:$PATH"
+# Usage (repo root; refuses a dirty 40k/ unless --allow-dirty). The committed
+# golden = one run per source (in parallel), merged:
+#   export PATH="$HOME/bin:$PATH"; R=$PWD/web/packages/engine/test/fixtures/replay; S=$PWD/40k/tests/saves
 #   godot --headless --path 40k -s tools/parity/export_custodes_stratagem_goldens.gd -- \
-#       --bundles=$PWD/web/packages/engine/test/fixtures/replay/g11_....json.gz,... \
-#       --stride=5 --out=$PWD/web/packages/engine/test/fixtures/godot-custodes-stratagem-goldens.json
-#   gzip -9 -n -f web/packages/engine/test/fixtures/godot-custodes-stratagem-goldens.json
+#       --saves=$S/cus11e_c3_custodes_active.w40ksave,$S/cus11e_c5_active.w40ksave,...(the ten cus11e_*) --out=/tmp/c0.json
+#   godot ... -- --bundles=$R/g11_cvc_take_and_hold_mirror_2_4011.json.gz --stride=7 --out=/tmp/c1.json
+#   (same for g13_cvc_take_and_hold_vs_priority_assets_2_4013 -> c2, g03_cvo_disruption_vs_purge_the_foe_2_4003 -> c3)
+#   python3 40k/tools/parity/merge_custodes_stratagem_goldens.py /tmp/all.json /tmp/c0.json /tmp/c1.json /tmp/c2.json /tmp/c3.json
+#   gzip -9 -n -c /tmp/all.json > web/packages/engine/test/fixtures/godot-custodes-stratagem-goldens.json.gz
+# --stride must be coprime with 6 (a battle round is 6 phase events), or every
+# sample lands in the same phase.
 #
 # Pure tooling: changes no game behaviour, writes nothing into res://.
 
