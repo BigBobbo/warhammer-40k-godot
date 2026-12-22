@@ -18,7 +18,3 @@ export * as swAbilityCards from './space_wolves/abilities-cards.ts';
 export * as smAbilityCardsA from './space_marines/abilities-a-cards.ts';
 export * as smAbilityCardsB from './space_marines/abilities-b-cards.ts';
 export * as smAbilitiesC from './space_marines/abilities-c.ts';
-// Detachment rule-offer AI pickers the AI's window decider delegates to (AIDecisionMaker.gd:26969-26985).
-export * as swDetachments from './space_wolves/detachments.ts';
-export * as smDetachmentsA from './space_marines/detachments-a.ts';
-export * as smDetachmentsB from './space_marines/detachments-b.ts';
