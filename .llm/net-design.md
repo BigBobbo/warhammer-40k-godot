@@ -44,8 +44,21 @@ extended, the engine's TS-only keys excluded) instead of one.
   writes `units.*._loadout_version` / `_loadout_checked` memo fields in place, outside the Tx.
   The cf_g01 test pins that this is the ONLY untracked write; fix belongs to the loadout /
   targeting owner, then the safety net should stay silent.
-- Persistence: `RoomStore` interface + `MemoryRoomStore` (JSON copies). SQLite adapter = same
-  interface, later.
+- Persistence: `RoomStore` interface; `MemoryRoomStore` (JSON copies) and `SqliteRoomStore`
+  (`src/sqlite-store.ts`, driver injected: node:sqlite `DatabaseSync` or better-sqlite3 —
+  same sync API; `src/node-sqlite.ts` opens node:sqlite, kept out of the index; tables
+  `net_rooms`, `net_snapshots` (latest `keepSnapshots`), `net_results`).
+- Spectators (`spectators: {token?, max?}`): `watch` hello, same catch-up/snapshot rule,
+  receive every broadcast, `resync` allowed, actions refused (`spectators cannot act`), no log notes.
+- Room game over (`endGame(winner, reason)`): outside the engine (timeouts, concede), stored in
+  the room bookkeeping and snapshots, sent as `game_over` and in later snapshots; actions refused.
+- Turn timer / AFK (`src/turn-timer.ts`, Godot T5-MP8 / P2-42): pure policy over a Room with an
+  injected clock (`tick()`); 90 s, deployment 120 s + 15 s/unit ≤ 300 s, warnings, waited-on
+  player (window decider → phase hook `afkPlayer` → active), timeout → auto reserves
+  (deployment) / decline window / END_<PHASE> / re-arm; 2 consecutive → `endGame(other,
+  'turn_timeout')`. GODOT DEFECTS not copied (policy only): Godot's own auto action resets the
+  consecutive count (option `resetCountOn: 'any-action'` keeps it); its warning loop
+  re-announces larger thresholds.
 
 ## Tests
 
@@ -55,15 +68,21 @@ extended, the engine's TS-only keys excluded) instead of one.
   recording's, both clients equal the room; kill/rejoin (catch_up and snapshot paths), rejoin
   older than the kept log, corrupted client → desync → resync, server restart via
   `Room.restore` mid-game then continue to the end, seat checks, untracked-write pin.
+- `room-policy.test.ts`: SQLite store contract = memory store, snapshot pruning, restart from a
+  database file; spectators (off/token/cap, read-only, catch-up/snapshot/resync); turn timer
+  (warnings, auto-end, game over + restore, count reset modes, window decline, phase hooks,
+  deployment auto-reserves and timeout length).
+- cf_g01 test also: a spectator equals the room at the end; the restart test runs on both stores
+  (SQLite: file closed and reopened).
 - `room-unit.test.ts`: toy phase — rejection restores state + seeds, seed stamping, duplicate /
   gap handling, store snapshot/trim/restore.
 
 ## Not done
 
-- Transport: relay / WebSocket wiring (server/ is S10's area) — `InProcessLink` shows the shape (JSON wire).
+- Transport: relay / WebSocket wiring (server/ is S10's area) — plan in `.llm/net-relay-wiring.md`; `InProcessLink` shows the shape (JSON wire).
 - Optimistic client prediction (clients wait for the server result).
-- Turn timers / AFK, spectators, drag_preview.
+- drag_preview; hidden-information redaction (see relay plan §7).
 - Cross-turn actions decided by a handler (Godot `allows_cross_turn_action`, e.g. reactive
   moves): honoured via `allowsCrossTurnAction` + optional duck-typed handler hook; no codex
   coverage beyond cf_g01 tested.
-- SQLite adapter; snapshot cost is a full `structuredClone` per action (fine for now).
+- Snapshot cost is a full `structuredClone` per action (fine for now).
