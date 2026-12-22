@@ -16,7 +16,8 @@
 import type { Change } from '../../core/diff.ts';
 import type { HookEnv } from '../../codex/hooks.ts';
 import type { EngagementDeps } from '../deps.ts';
-import { modelDistancePxState } from '../state-geometry.ts';
+import { modelDistancePxCached, modelDistancePxState } from '../state-geometry.ts';
+import type { PxOf } from '../state-geometry.ts';
 import { truthy } from '../../core/queries.ts';
 import { str } from '../../compat/format.ts';
 import { attachedUnitComponentIds } from '../attached.ts';
@@ -112,8 +113,8 @@ export function anyAlive(unit: Dict): boolean {
 export const distPx = modelDistancePxState;
 
 /** Measurement.model_to_model_distance_inches. */
-export function distIn(m1: Dict, m2: Dict): number {
-  return modelDistancePxState(m1, m2) / PX_PER_INCH;
+export function distIn(m1: Dict, m2: Dict, px?: PxOf): number {
+  return (px === undefined ? modelDistancePxState(m1, m2) : modelDistancePxCached(px, m1, m2)) / PX_PER_INCH;
 }
 
 /** Measurement.model_vertical_distance_inches (`elevation`, default 0.0). */
@@ -125,9 +126,9 @@ export function verticalIn(m1: Dict, m2: Dict): number {
 export const ENGAGEMENT_RANGE_INCHES = 2.0;
 
 /** Measurement.is_in_engagement_range_shape_aware(m1, m2, er) (er < 0: 2"). No horizontal tolerance. */
-export function inEngagementRange(m1: Dict, m2: Dict, erIn = -1.0): boolean {
+export function inEngagementRange(m1: Dict, m2: Dict, erIn = -1.0, px?: PxOf): boolean {
   const er = erIn < 0.0 ? ENGAGEMENT_RANGE_INCHES : erIn;
-  if (modelDistancePxState(m1, m2) > er * PX_PER_INCH) return false;
+  if ((px === undefined ? modelDistancePxState(m1, m2) : modelDistancePxCached(px, m1, m2)) > er * PX_PER_INCH) return false;
   return verticalIn(m1, m2) <= 5.0;
 }
 

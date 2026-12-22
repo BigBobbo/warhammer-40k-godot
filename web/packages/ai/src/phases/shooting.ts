@@ -20,7 +20,7 @@ import { addDecisionRecord, addThinkingStep } from '../records.ts';
 import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
 import { dn } from '../util.ts';
 import { takeRolloutOverride } from '../rollout.ts';
-import { estimateWeaponDamage, getClosestModelDistanceInches } from '../eval/damage.ts';
+import { estimateWeaponDamage, getClosestModelDistanceInches, withCoverMemo } from '../eval/damage.ts';
 import {
   buildFocusFirePlan,
   buildUnitAssignmentsFallback,
@@ -54,6 +54,11 @@ const actorOf = (a: Dict): string => str(get(a, 'actor_unit_id', get(a, 'unit_id
 
 /** _decide_shooting(snapshot, available_actions, player) */
 export function decideShooting(c: AiContext, snapshot: Dict, available: readonly Dict[], player: number): Dict {
+  // One decision: cover answers are shared across its damage estimates (eval/damage.ts withCoverMemo).
+  return withCoverMemo(() => decideShootingImpl(c, snapshot, available, player));
+}
+
+function decideShootingImpl(c: AiContext, snapshot: Dict, available: readonly Dict[], player: number): Dict {
   const m = c.mem;
   const caches = m.caches;
   const at = groupActionTypes(available);
