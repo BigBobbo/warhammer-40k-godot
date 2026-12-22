@@ -12,7 +12,23 @@ import type { Dict } from '../common.ts';
 import { hasId, onPhaseTransitionInPlace, orkUnported } from './abilities.ts';
 import { detachmentsOf, registerOrkEnhancements } from './enhancements.ts';
 
-import { registerOrkArmyRules } from './army-rules.ts';
+import { canUsePsychic, recordPsychicUse, registerOrkArmyRules, reportPsychicBlock, useWarCry, warCryOffers } from './army-rules.ts';
+import { registerOrkDetachments, setOrkDetachmentsDeps } from './detachments.ts';
+import { onTargetsConfirmed as enhOnTargetsConfirmed, psykerLevel as enhPsykerLevel } from './enhancements.ts';
+
+export { onPhaseEnd as orkOnPhaseEnd, reservesPointsValue } from './detachments.ts';
+export * as orkDetachments from './detachments.ts';
+
+// OrkDetachments11e's calls into OrkArmyRules11e / OrkEnhancements11e (Godot preloads).
+// CommandPhase._get_effective_leadership (Roar of Mork) is the Command phase port's (2.11): not set here.
+setOrkDetachmentsDeps({
+  canUsePsychic: (env, unitId, ability) => canUsePsychic(env.state, unitId, ability, (u) => enhPsykerLevel(env.state, u)),
+  recordPsychicUse: (env, unitId, ability) => recordPsychicUse(env, env.state, unitId, ability, (u) => enhPsykerLevel(env.state, u)),
+  reportPsychicBlock: (env, unitId, ability, reason) => reportPsychicBlock(env, unitId, ability, reason),
+  warCryOffers: (env, player, windowId, ctx) => warCryOffers(env, player, windowId, ctx),
+  useWarCry: (env, player) => useWarCry(env, player),
+  enhOnTargetsConfirmed: (env, shooterId, assignments) => enhOnTargetsConfirmed(env, shooterId, assignments),
+});
 
 export * as orkAbilities from './abilities.ts';
 export * as orkArmyRules from './army-rules.ts';
@@ -21,14 +37,6 @@ export * as orkEnhancements from './enhancements.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
-
-/** OrkDetachments11e.reserves_points_value (Skyborne Loons: Flyboyz ORKS AIRCRAFT count 0). Every unit, any faction. */
-export function reservesPointsValue(state: Dict, u: Dict): number {
-  const pts = gint(dictOr(u.meta).points, 0);
-  const has = (kw: string): boolean => (dictOr(u.meta).keywords ?? []).some((k: unknown) => gstr(k).toUpperCase() === kw);
-  if (detachmentsOf(state, gint(u.owner, 0)).includes('flyboyz') && has('ORKS') && has('AIRCRAFT')) return 0;
-  return pts;
-}
 
 /** OrkAbilities11e.transport_space(unit_id, alive_models): Downtrodden Gretchin take half a space each. */
 export function transportSpace(state: Dict, unitId: string, aliveModels: number): number {
@@ -49,36 +57,13 @@ export function transportGrantsAssaultDisembark(transport: Dict): boolean {
   return gbool(dictOr(transport.flags).ork11e_readied_brawlers ?? false);
 }
 
-/**
- * OrkDetachments11e.on_phase_end(phase_name): called by ShootingPhase /
- * FightPhase._on_phase_exit with "shooting" / "fight" (a String), never by
- * BasePhase.exit_phase (which passes the int phase to the Custodes hook that
- * shares the name). An int phase is ignored here.
- */
-export function orkOnPhaseEnd(state: Dict, phase: unknown): Change[] {
-  if (typeof phase !== 'string') return [];
-  const out: Change[] = [];
-  for (const uid of Object.keys(units(state))) {
-    const flags = dictOr(dictOr(units(state)[uid]).flags);
-    if (Object.prototype.hasOwnProperty.call(flags, 'ork11e_tdb')) out.push({ op: 'remove', path: `units.${uid}.flags.ork11e_tdb` } as Change);
-    if (phase === 'shooting' && Object.prototype.hasOwnProperty.call(flags, 'ork11e_ug')) orkUnported('OrkDetachments11e._finish_ug', `${uid}: end of the Shooting phase`);
-    if (phase === 'fight' && gbool(flags.ork11e_visions_ff ?? false)) {
-      out.push({ op: 'remove', path: `units.${uid}.flags.ork11e_visions_ff` } as Change);
-      if (!gbool(flags.charged_this_turn ?? false)) out.push({ op: 'remove', path: `units.${uid}.flags.fights_first` } as Change);
-    }
-    if (phase === 'fight' && gstr(flags.ork11e_fod_source ?? '') === "'Ard as Nails") out.push({ op: 'remove', path: `units.${uid}.flags.ork11e_fod_source` } as Change);
-  }
-  return out;
-}
-
 /** Register the Ork implementations (source tags = the Godot function). */
 export function registerOrks(codex: CodexHooks): CodexHooks {
   codex.register('on_phase_transition', (env, oldPhase, newPhase) => inPlaceDiffs(env.state, (w) => onPhaseTransitionInPlace(w, oldPhase, newPhase)), 'OrkAbilities11e.on_phase_transition');
-  codex.register('on_phase_end', (env, phase) => orkOnPhaseEnd(env.state, phase), 'OrkDetachments11e.on_phase_end');
-  codex.register('reserves_points_value', (env, u) => reservesPointsValue(env.state, u), 'OrkDetachments11e.reserves_points_value');
   codex.register('transport_space', (env, unitId, alive) => transportSpace(env.state, unitId, alive), 'OrkAbilities11e.transport_space');
   codex.register('transport_grants_assault_disembark', (_env, t) => transportGrantsAssaultDisembark(t), 'OrkCodexMovement.transport_grants_assault_disembark');
   registerOrkEnhancements(codex);
+  registerOrkDetachments(codex);
   registerOrkArmyRules(codex);
   return codex;
 }
