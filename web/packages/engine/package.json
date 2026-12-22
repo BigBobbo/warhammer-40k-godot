@@ -15,6 +15,7 @@
     "./phases/setup": "./src/phases/setup/index.ts",
     "./phases/command": "./src/phases/command/index.ts",
     "./replay": "./src/replay/index.ts",
+    "./engine-context": "./src/replay/context.ts",
     "./data": "./src/data/index.ts",
     "./effects": "./src/effects/index.ts",
     "./attack": "./src/attack/index.ts",
