@@ -75,6 +75,7 @@ import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
 import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, saveRng } from '../base.ts';
 import { unported } from '../unported.ts';
+import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { coercePos, modelOverlapsAnyWall } from '../setup/placement.ts';
 import { defaultLocals, dropLocals, flushLocals, localsFor, resetLocals, SECTION } from './locals.ts';
 import type { Locals } from './locals.ts';
@@ -639,7 +640,7 @@ export class ShootingPhase {
     // The cascade applies its writes to the state it is given and reads them
     // back (Godot: PhaseManager.apply_state_changes mid-scan): run it on a
     // scratch copy, then apply the same writes, in order, through the tx.
-    const scratch = structuredClone(this.state);
+    const scratch = snapshotSharingStatic(this.state); // history / board shared: the cascade never writes them (core/shared-snapshot.ts, AI2)
     const res = checkKillDiffs({ ctx: this.ctx, state: scratch }, changes, {
       reported: this.L._kill_reported_units as { [id: string]: boolean },
       forgetRevived: true,

@@ -25,7 +25,11 @@ import { useStratagem } from '../../stratagems/use.ts';
 import { setOutOfPhaseActive } from '../../stratagems/effects.ts';
 import { createAttackEnv } from '../../attack/env.ts';
 import { buildSnapAssignments11e, snapShootingTargets11e } from '../../attack/overwatch.ts';
-import { resolveShoot } from '../../attack/ranged.ts';
+import { resolveShoot, resolveShootUntilWounds } from '../../attack/ranged.ts';
+import { hazardGameLogLine, resolveHazardousCheck } from '../../damage/hazardous.ts';
+import { normalizeAllocation11eDice } from '../../damage/allocation-11e.ts';
+import { checkBodyguardDestroyed } from '../../rules/attachments.ts';
+import { executeCommandReroll } from '../../stratagems/core/shooting-command.ts';
 import { getWeaponProfile } from '../../weapons/catalog.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId } from '../../rules/attached.ts';
 import { getShootingType } from '../../rules/shootingtypes/index.ts';
@@ -288,9 +292,34 @@ export function resolveSnapShootingFollowup(m: MCtx, player: number, followup: D
   setOutOfPhaseActive(m.state, m.tx, true, player, shooterId);
   const shootAction = { type: 'SHOOT', actor_unit_id: headId, payload: { assignments, overwatch: true, shooting_type: 'snap' } };
   if (snapDefenderAllocates(m, defender)) {
-    setMl(m.tx, '_snap_saves', snap);
+    // 05.03 SAVE ROLLS: "The opposing player resolves the following sequence" (create groups,
+    // allocation order, save rolls) — the same interactive 11e allocation the Shooting phase
+    // uses. Roll the hits and wounds now; the defender allocates each wound batch (APPLY_SAVES).
+    const uw = resolveShootUntilWounds(env, shootAction, board, m.ctx.seeds.make()) as Dict;
     setOutOfPhaseActive(m.state, m.tx, false);
-    return unported('2.13 shooting (Y4) / 2.4 ALLOCATE_SAVES', 'MovementPhase._resolve_snap_shooting_followup human defender (resolve_shoot_until_wounds + APPLY_SAVES)', `P${defender} allocates the FIRE OVERWATCH wounds`);
+    const pre = structuredClone((uw.one_shot_diffs ?? []) as Change[]);
+    if (pre.length > 0) {
+      m.tx.apply('window_followup', pre);
+      m.w.run.syncDiffs.push(...pre);
+    }
+    snap.dice = structuredClone((uw.dice ?? []) as Dict[]);
+    snap.diffs = pre;
+    snap.hazardous_weapons = structuredClone((uw.hazardous_weapons ?? []) as Dict[]);
+    snap.log_text = gdStr(uw.log_text ?? '');
+    const batches = structuredClone((uw.save_data_list ?? []) as Dict[]);
+    snap.batches = batches;
+    setMl(m.tx, '_snap_saves', snap);
+    if (batches.length === 0) {
+      logPhase(m, `[11e 15.09] ${source}: no wounds — nothing for Player ${defender} to allocate`);
+      snapFinish(m);
+      return false;
+    }
+    setMl(m.tx, 'pending_save_data', [structuredClone(batches[0])]);
+    m.w.run.resultExtra.save_data_list = [structuredClone(batches[0])];
+    m.w.run.resultExtra.fire_overwatch_awaiting_saves = true;
+    logPhase(m, `[11e 05.03] ${source}: ${batches.length} wound batch(es) — Player ${defender} allocates the wounds`);
+    m.tx.emit({ type: 'phase_signal', name: 'saves_required', data: { save_data_list: [structuredClone(batches[0])], decider: defender } });
+    return true;
   }
   const res = resolveShoot(env, shootAction, board, m.ctx.seeds.make());
   setOutOfPhaseActive(m.state, m.tx, false);
@@ -317,7 +346,13 @@ export function snapFinish(m: MCtx): Change[] {
   setMl(m.tx, 'pending_save_data', []);
   const out: Change[] = [];
   const dice = structuredClone((st.dice ?? []) as Dict[]);
-  if (((st.hazardous_weapons ?? []) as unknown[]).length > 0) unported('2.4 damage', 'MovementPhase._snap_finish post-save [HAZARDOUS] (interactive path only)');
+  // [HAZARDOUS] after the saves (the interactive path stops before them; resolve_shoot already
+  // rolled it on the automatic path): on GameState.create_snapshot(), make_rng() per weapon.
+  for (const hw of (st.hazardous_weapons ?? []) as Dict[]) {
+    const haz = resolveHazardousCheck({ ctx: m.ctx, state: m.state }, gdStr(st.head_id ?? ''), gdStr(hw.weapon_id ?? ''), gdInt(hw.models_that_fired ?? 0), snapshotBoard(m.state), m.ctx.seeds.make(), { legacy: loadoutOf(m.ctx).legacy });
+    if (haz.hazardous_triggered) out.push(...(haz.diffs as Change[]));
+    dice.push(...(haz.dice as Dict[]));
+  }
   const after = mlGet(m.state, '_snap_after_shooting_units') as string[];
   const snapType = getShootingType('snap')!;
   for (const gid of (st.components ?? []) as string[]) {
@@ -330,6 +365,8 @@ export function snapFinish(m: MCtx): Change[] {
   const allDiffs = [...((st.diffs ?? []) as Change[]), ...out];
   const shooterId = gdStr(st.shooter_id ?? '');
   const targetId = gdStr(st.target_id ?? '');
+  // Through the recorder: every line also rides the result to the network client's Game Log (_snap_game_log).
+  logOverwatchResultsToGameLog((text) => snapGameLog(m, text), dice, allDiffs, (st.components ?? []) as string[]);
   const summary = snapShootingSummary(gdStr(st.source ?? 'FIRE OVERWATCH'), gdStr(st.shooter_name ?? ''), gdStr(st.target_name ?? ''), dice, allDiffs, targetId, (st.components ?? []) as string[]);
   logPhase(m, summary);
   const log = mlGet(m.state, 'dice_log');
@@ -348,6 +385,55 @@ export function snapFinish(m: MCtx): Change[] {
   }
   m.tx.emit({ type: 'phase_signal', name: 'overwatch_result', data: { shooter_unit_id: shooterId, target_unit_id: targetId } });
   return out;
+}
+
+/**
+ * MovementPhase._log_overwatch_results_to_game_log: the snap shot's hit / wound / save rolls,
+ * the shooter's own [HAZARDOUS] rolls and the outcome, one Game Log line each. own_unit_ids: the
+ * shooting unit's components — their models lost to their own [HAZARDOUS] check are not casualties.
+ */
+function logOverwatchResultsToGameLog(add: (text: string) => void, dice: readonly Dict[], diffs: readonly Change[], ownUnitIds: readonly string[]): void {
+  let totalHits = 0;
+  let totalWounds = 0;
+  let totalFailedSaves = 0;
+  for (const db of dice) {
+    const context = gdStr(db.context ?? '');
+    const weaponName = gdStr(db.weapon_name ?? '');
+    const rollsStr = ((db.rolls_raw ?? []) as unknown[]).map((r) => gdStr(r)).join(', ');
+    const threshold = db.threshold ?? '';
+    const successes = gdInt(db.successes ?? 0);
+    if (context === 'overwatch_to_hit' || context === 'to_hit') {
+      totalHits += successes;
+      add(`  ${weaponName} - Hit rolls: [${rollsStr}] vs ${gdStr(threshold)} (${successes} hit${successes === 1 ? '' : 's'})`);
+    } else if (context === 'to_wound') {
+      totalWounds += successes;
+      add(`  ${weaponName} - Wound rolls: [${rollsStr}] vs ${gdStr(threshold)} (${successes} wound${successes === 1 ? '' : 's'})`);
+    } else if (context === 'save' || context === 'save_roll') {
+      // 10e blocks carry "fails"; the 11e allocation batch (normalize_allocation_11e_dice) "failed".
+      const fails = gdInt(db.fails ?? db.failed ?? 0);
+      const sv = gdStr(threshold) !== '' ? gdStr(threshold) : gdStr(db.sv ?? '');
+      totalFailedSaves += fails;
+      add(`  Save roll: [${rollsStr}] vs ${sv} (${fails > 0 ? 'failed!' : 'saved'})`);
+    }
+  }
+  // LV2-G1: the overwatching unit's own [HAZARDOUS] roll(s), same wording as the Shooting phase.
+  for (let hi = 0; hi < dice.length; hi++) {
+    if (gdStr(dice[hi].context ?? '') !== 'hazardous_check') continue;
+    const line = hazardGameLogLine(dice.slice(hi, hi + 2));
+    if (line !== '') add('  ' + line);
+  }
+  let totalCasualties = 0;
+  for (const d of diffs) {
+    const path = gdStr(d.path ?? '');
+    if (!(path.endsWith('.alive') && (d as Dict).value === false)) continue;
+    if (ownUnitIds.length > 0 && path.startsWith('units.') && ownUnitIds.includes(path.split('.')[1] ?? '')) continue;
+    totalCasualties += 1;
+  }
+  if (totalCasualties > 0) add(`  >>> ${totalCasualties} model${totalCasualties === 1 ? '' : 's'} destroyed! <<<`);
+  else if (totalFailedSaves > 0) add(`  Result: ${totalFailedSaves} failed save${totalFailedSaves === 1 ? '' : 's'} — damage dealt, no models destroyed`);
+  else if (totalWounds > 0) add('  Result: All wounds saved - no casualties');
+  else if (totalHits > 0) add('  Result: Hits failed to wound');
+  else add('  Result: No hits (only unmodified 6s hit)');
 }
 
 /** MovementPhase._snap_shooting_summary. */
@@ -385,9 +471,63 @@ export function validateSnapApplySaves(m: MCtx, action: Action): Dict {
   return { valid: true, errors: [] };
 }
 
-/** MovementPhase._process_snap_apply_saves: the human defender's allocation (needs ALLOCATE_SAVES, 2.4/2.13). */
-export function processSnapApplySaves(_m: MCtx, _action: Action): ProcessResult {
-  return unported('2.13 shooting (Y4) / 2.4 ALLOCATE_SAVES', 'MovementPhase._process_snap_apply_saves (human defender FIRE OVERWATCH saves)');
+/**
+ * MovementPhase._process_snap_apply_saves: one defender APPLY_SAVES for the snap shot — apply
+ * the allocation-group summary's idempotent set-diffs, pay a save Command Re-roll, record the
+ * save dice; then hand over the next batch or finish the shot and resume the window queue / phase.
+ */
+export function processSnapApplySaves(m: MCtx, action: Action): ProcessResult {
+  const summary = ((action.payload as Dict).save_results_list as Dict[])[0];
+  const snap = mlGet(m.state, '_snap_saves');
+  const batches = (snap.batches ?? []) as Dict[];
+  const idx = gdInt(snap.index);
+  const saveData = batches[idx];
+  const diffs = structuredClone((summary.diffs ?? []) as Change[]);
+  diffs.push(...snapSaveCommandReroll(m, summary, saveData));
+  if (diffs.length > 0) m.tx.apply('mid_action', diffs);
+  const targetId = gdStr(saveData.target_unit_id ?? snap.target_id ?? '');
+  if (gdInt(summary.casualties ?? 0) > 0 && targetId !== '') {
+    const bg = checkBodyguardDestroyed({ ctx: m.ctx, state: m.state }, targetId).diffs;
+    if (bg.length > 0) m.tx.apply('mid_action', bg);
+  }
+  const saveBlocks = normalizeAllocation11eDice(summary, { target_unit_name: saveData.target_unit_name ?? targetId, weapon_name: saveData.weapon_name ?? '' });
+  snap.dice = [...((snap.dice ?? []) as Dict[]), ...saveBlocks];
+  snap.diffs = [...((snap.diffs ?? []) as Change[]), ...diffs];
+  snap.index = idx + 1;
+  setMl(m.tx, '_snap_saves', snap);
+  const cas = gdInt(summary.casualties ?? 0);
+  logPhase(m, `[11e 05.03] FIRE OVERWATCH saves (batch ${idx + 1}/${batches.length}): ${gdInt(summary.saves_passed ?? 0)} saved, ${gdInt(summary.saves_failed ?? 0)} failed, ${cas} casualt${cas === 1 ? 'y' : 'ies'} (order ${gdStr(summary.order_used ?? [])})`);
+  if (idx + 1 < batches.length) {
+    const next = batches[idx + 1];
+    setMl(m.tx, 'pending_save_data', [structuredClone(next)]);
+    m.tx.emit({ type: 'phase_signal', name: 'saves_required', data: { save_data_list: [structuredClone(next)], decider: gdInt(snap.defender) } });
+    const cont = result(true, diffs);
+    cont.save_data_list = [structuredClone(next)];
+    cont.dice = saveBlocks;
+    return cont;
+  }
+  snapFinish(m);
+  const done = finishWindowFollowup(m.w, diffs);
+  const extra = consumeWindowResultExtra(m.w);
+  for (const k of Object.keys(extra)) if (!Object.prototype.hasOwnProperty.call(done, k)) done[k] = extra[k];
+  return done;
+}
+
+/** MovementPhase._snap_save_command_reroll: a defender-side save Command Re-roll from the overlay (15.02). */
+function snapSaveCommandReroll(m: MCtx, summary: Dict, saveData: Dict): Change[] {
+  const cr = (summary.command_reroll ?? {}) as Dict;
+  if (cr === null || typeof cr !== 'object' || !truthy(cr.used ?? false)) return [];
+  const targetUnitId = gdStr(saveData.target_unit_id ?? summary.target_unit_id ?? '');
+  const r = executeCommandReroll(m.ctx, m.state, m.tx, gdInt(cr.player ?? 0), targetUnitId, {
+    roll_type: 'save_roll',
+    original_rolls: [gdInt(cr.original ?? 0)],
+    unit_name: gdStr(getUnit(m.state, targetUnitId).meta?.name ?? targetUnitId),
+  });
+  if (!truthy(r.success ?? false)) {
+    logPhase(m, `⚠ FIRE OVERWATCH save Command Re-roll by player ${gdInt(cr.player ?? 0)} could not be paid (${gdStr(r.error ?? '')})`);
+    return [];
+  }
+  return (r.diffs ?? []) as Change[];
 }
 
 // ── RAPID INGRESS (15.07) ──────────────────────────────────────────────
