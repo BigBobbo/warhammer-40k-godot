@@ -85,7 +85,7 @@ export function registerSmAbilitiesA(codex: CodexHooks): CodexHooks {
   codex.register('sm_ability_a_record_cp_discount', (env, player, target) => C.recordCpDiscount(env, player, target), `${S}.record_cp_discount`);
   // Godot dispatches to SMAbilitiesA.record_stratagem_override only for its own override (sm11e_m4a: true).
   codex.register('record_stratagem_override', (env, ov) => (Boolean((ov as Dict).sm11e_m4a) ? C.recordStratagemOverride(env, ov) : []), `${S}.record_stratagem_override`);
-  codex.register('roll_bonus', (env, unitId) => C.rollBonus(env.state, unitId), `${S}.roll_bonus`);
+  codex.register('sm_ability_a_roll_bonus', (env, unitId) => C.rollBonus(env.state, unitId), `${S}.roll_bonus`);
   codex.register('snap_hit_threshold', (env, actor) => C.snapHitThreshold(env.state, actor), `${S}.snap_hit_threshold`);
   // StratagemManager.gd:117 / :1028 / :1375: its own hook (gen-codex-hooks SPLITS).
   codex.register('sm_ability_a_cp_discount', (env, player, sid, target) => C.stratagemCpDiscount(env.state, player, sid, target), `${S}.stratagem_cp_discount`);

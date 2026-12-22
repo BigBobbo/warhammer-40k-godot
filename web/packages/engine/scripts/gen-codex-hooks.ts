@@ -460,6 +460,8 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
     neutral: [],
     note: 'OVERRIDE kind accumulate(existing): BasePhase.gd:83-100 passes the entries queued so far to each module',
   },
+  // SMAbilitiesC.gd:664 `var none := {"bonus": 0, "source": ""}` (the reader saw `return none`).
+  sm_ability_c_roll_bonus: { neutral: { bonus: 0, source: '' }, note: 'OVERRIDE neutral {bonus: 0, source: ""}: SMAbilitiesC.gd:664-666 returns `none`' },
   // SMDetachmentsB.gd:309 `return ""` after the MASTERY loop (the reader took the in-loop return).
   doctrine_extra_source: { neutral: '', note: 'OVERRIDE neutral "": SMDetachmentsB.gd:309 returns "" when no Mastery detachment applies' },
   // {} is "not this move's business" (SMCodexAMovement.gd:689 `return {}`; FightPhase.gd:564-566
@@ -468,6 +470,69 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
   // Fight-phase action for a codex-free army. Session Z5-E.
   fight_move_gate: { neutral: {}, note: 'OVERRIDE neutral {}: SMCodexAMovement.gd:689 returns {} when the action is not the move\'s business; FightPhase.gd:564-566 uses the gate only when non-empty' },
   blocks_charge: { note: 'OVERRIDE note (GODOT DEFECT R5): ChargeMove11e.gd:48 consults CustodesAbilities only; RulesEngine.gd:12077-12081 / ChargePhase.gd:2016-2020 both. Sites keep their own subset (CodexHooks.anyOf)' },
+  // Session Z1 (session X's findings, Godot evidence):
+  // OrkEnhancements11e.anti_threshold (:744) starts at `best := 6` and the call sites
+  // (RulesEngine.gd:1805 / :3194 / :5295) take mini(threshold, it): a codex-free army gets 6,
+  // never 0. One implementation; `first` with neutral 6 returns it unchanged.
+  anti_threshold: { kind: 'first', neutral: 6, note: 'OVERRIDE kind first, neutral 6: OrkEnhancements11e.gd:744 best := 6; RulesEngine.gd:3194 mini(critical_wound_threshold, anti_threshold(...))' },
+  // The three implementations differ: CustodesCodex11e.apply_hit_bits(bits, a, t, is_melee, board, ledger) (:217),
+  // SMCodex11e / SWCodex11e.apply_hit_bits(bits, a, t, is_melee, ledger) (:302, :196). The hook takes the SM/SW order
+  // plus a trailing `board` (Custodes' extra argument). Each site consults its own subset (CodexHooks.foldOf):
+  // ranged RulesEngine.gd:2822-2824 / :5009-5011 Custodes then SM; melee :14537-14541 Custodes, SW, SM.
+  apply_hit_bits: {
+    params: [
+      { name: 'bits', type: 'number', optional: false },
+      { name: 'attacker_unit', type: 'Dict', optional: false },
+      { name: 'target_unit', type: 'Dict', optional: false },
+      { name: 'is_melee', type: 'boolean', optional: false },
+      { name: 'ledger', type: 'unknown[]', optional: false },
+      { name: 'board', type: 'Dict', optional: true },
+    ],
+    note: 'OVERRIDE params: SM/SW order (SMCodex11e.gd:302) + trailing board for CustodesCodex11e.gd:217 (bits, a, t, is_melee, board, ledger); sites consult their own subset: ranged RulesEngine.gd:2822-2824 Custodes+SM, melee :14537-14541 Custodes+SW+SM (CodexHooks.foldOf)',
+  },
+  // CustodesCodex11e.apply_wound_bits(bits, a, t, is_melee, strength, toughness, ledger) (:241) vs SM / SW
+  // (bits, a, t, is_melee, ledger) (:315, :209). Ranged RulesEngine.gd:3328-3330 / :5424-5426 consult SW then SM
+  // only (Custodes' ranged wound effects are cus11e_apply_wound_effects); melee :14843-14847 Custodes, SW, SM.
+  apply_wound_bits: {
+    params: [
+      { name: 'bits', type: 'number', optional: false },
+      { name: 'attacker_unit', type: 'Dict', optional: false },
+      { name: 'target_unit', type: 'Dict', optional: false },
+      { name: 'is_melee', type: 'boolean', optional: false },
+      { name: 'ledger', type: 'unknown[]', optional: false },
+      { name: 'strength', type: 'number', optional: true },
+      { name: 'toughness', type: 'number', optional: true },
+    ],
+    note: 'OVERRIDE params: SM/SW order (SMCodex11e.gd:315) + trailing strength, toughness for CustodesCodex11e.gd:241; ranged RulesEngine.gd:3328-3330 SW+SM only, melee :14843-14847 Custodes+SW+SM (CodexHooks.foldOf)',
+  },
+  // CustodesDetachments.magna_pick_index (:597-605) returns an INDEX (-1 = no die to re-roll); the call sites
+  // (RulesEngine.gd:10312 / :10349 / :10383 / :10413) test `i < 0`. Never summed.
+  magna_pick_index: { kind: 'first', neutral: -1, note: 'OVERRIDE kind first, neutral -1: CustodesDetachments.gd:597-605 returns an index or -1; RulesEngine.gd:10312 `if i < 0: return`' },
+  // OrkEnhancements11e.apply_list_build(unit_id, unit, detachment) (:369) takes a third argument that
+  // ArmyListManager.gd:301 / :794 pass (ArmyDetachments11e.names_from_army(army_data)); the first-seen
+  // implementation (SWAbilities11e.gd:959) has two. Optional trailing parameter; the other codexes ignore it.
+  apply_list_build: {
+    params: [
+      { name: 'unit_id', type: 'string', optional: false },
+      { name: 'unit', type: 'Dict', optional: false },
+      { name: 'detachment', type: 'unknown', optional: true },
+    ],
+    note: 'OVERRIDE params: + optional detachment, OrkEnhancements11e.gd:369 apply_list_build(unit_id, unit, detachment) as ArmyListManager.gd:301 / :794 call it',
+  },
+  // Not one answer: each ArmyListManager site asks ONE codex and merges its dict (ArmyListManager.gd:1829-1837:
+  // EnhancementRules11e's warnings + errors, then OrkEnhancements11e's warnings when it owns the army;
+  // :1862-1863 the two SW modules). Kind stays `first`; a site consults its script with CodexHooks.firstOf.
+  validate_army: { note: 'OVERRIDE note: per-script sites (ArmyListManager.gd:1829 EnhancementRules11e, :1837 OrkEnhancements11e, :1862-1863 SW): use CodexHooks.firstOf(name, [script]) and merge as the site does' },
+  // RulesEngine.gd:2341 / :4545 take maxi(weapon rapid fire, OrkEnhancements11e.rapid_fire_grant(...)) (:809,
+  // 0 = none); one implementation, so `sum` (neutral 0) returns it unchanged; the site applies the maxi.
+  rapid_fire_grant: { note: 'OVERRIDE note: the sites take maxi(weapon value, hook) (RulesEngine.gd:2341, :4545); one implementation, sum = its value' },
+  // Per-codex sites (session Z1, OrkAbilities11e port). Each Godot site calls ONE module with its own
+  // argument shape and log line; a site ports with CodexHooks.results / firstOf / concatOf, never the whole sum.
+  advance_roll_bonus: { note: 'OVERRIDE note: one site per module (MovementPhase.gd:1505 Custodes, :1513 SW, :1521 OrkAbilities11e(unit_id) only when is_roll); the Ork impl accepts a unit id or dict' },
+  charge_roll_bonus: { note: 'OVERRIDE note: one site per module (ChargePhase.gd:809 Custodes, :814 SW, :819 SMDetachmentsB, :826 OrkAbilities11e(unit_id) -> {bonus, sources}, logged); the registered Ork impl returns the bonus, codex/orks chargeRollBonus gives the sources' },
+  stratagem_cp_discount: { note: 'OVERRIDE note: per-module sites with different shapes (StratagemManager.gd:1010 OrkAbilities11e(strat_name, target_unit_id) -> int; :1013 SWAbilities11e(player, target); :1024-1028 SM modules); the Ork impl takes (strat_name, target_unit_id), as :1010, and answers undefined when no discount' },
+  window_offers: { note: 'OVERRIDE note: one name, three sites: StratagemManager.gd:1734-1743 get_window_offers PREPENDS each detachment module (Ork, Custodes, SW, SM A, SM B); :1756-1768 get_all_window_offers APPENDS the ability modules (Ork, Custodes, SW, SM B, SM C, SM A); CustodesKatah separately. Sites use CodexHooks.concatOf (src/stratagems/offers.ts)' },
+  defence_mods_now: { note: 'OVERRIDE note: EffectPrimitives.gd:619-623 / 749-750 / 799-800 read the Ork and Custodes answers field by field (lowest positive invuln, maxi of ap_worsen / damage_minus): src/effects/query.ts combines CodexHooks.results' },
 };
 
 /**
@@ -508,6 +573,11 @@ export const SPLITS: ReadonlyArray<{ from: string; to: string; modules: readonly
   { from: 'record_cp_discount', to: 'sm_ability_a_record_cp_discount', modules: ['scripts/codex/space_marines/SMAbilitiesA.gd'], note: 'StratagemManager.gd:1377' },
   { from: 'record_cp_discount', to: 'sw_detachment_record_cp_discount', modules: ['scripts/codex/space_wolves/SWDetachments11e.gd'], note: 'StratagemManager.gd:1399' },
   { from: 'record_cp_discount', to: 'sm_detachment_record_cp_discount', modules: ['scripts/codex/space_marines/SMDetachmentsB.gd'], note: 'StratagemManager.gd:1405' },
+  // MovementPhase.gd:1537-1551 (advance) and ChargePhase.gd:838-847 (charge) call SMAbilitiesC.roll_bonus
+  // (SPEAR OF CHOGORIS) and SMAbilitiesA.roll_bonus (ANGEL'S WRATH) one after the other and ADD both;
+  // one `first` hook could not. Session Z5.
+  { from: 'roll_bonus', to: 'sm_ability_c_roll_bonus', modules: ['scripts/codex/space_marines/SMAbilitiesC.gd'], note: 'SPEAR OF CHOGORIS, MovementPhase.gd:1537 / ChargePhase.gd:838' },
+  { from: 'roll_bonus', to: 'sm_ability_a_roll_bonus', modules: ['scripts/codex/space_marines/SMAbilitiesA.gd'], note: "ANGEL'S WRATH, MovementPhase.gd:1545 / ChargePhase.gd:843" },
 ];
 
 function applySplits(funcs: CodexFunc[], sites: Site[]): { funcs: CodexFunc[]; sites: Site[] } {

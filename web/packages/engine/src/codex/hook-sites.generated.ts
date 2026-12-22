@@ -6,7 +6,7 @@
 //            from the codex function's guard return (neutralFrom)
 //   impls    the Godot codex functions (file:line) a Phase 3 port registers
 //   sites    the Godot call sites (file:line caller) a Phase 2 port calls the hook from
-// 286 hooks, 682 call sites.
+// 287 hooks, 682 call sites.
 
 import type { V } from '../compat/f32.ts';
 
@@ -33,10 +33,10 @@ export interface HookArgs {
   any_consolidation_mode: [unit_id: string];
   ap_worsen: [target_unit: Dict];
   apply: [strat: Dict, target_unit_id: string, ctx: Dict];
-  apply_hit_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[]];
+  apply_hit_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[], board?: Dict];
   apply_keyword_grants: [player: number];
-  apply_list_build: [unit_id: string, unit: Dict];
-  apply_wound_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[]];
+  apply_list_build: [unit_id: string, unit: Dict, detachment?: unknown];
+  apply_wound_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[], strength?: number, toughness?: number];
   arae_shrike_violation: [arriving_unit_id: string, pos: V, base_radius_px: number];
   ard_as_nails_applies: [u: Dict];
   ard_as_nails_roll_modifier: [u: Dict];
@@ -238,7 +238,6 @@ export interface HookArgs {
   resolve_reactive_charge: [player: number, followup: Dict];
   resolve_superior_creation: [rng?: unknown];
   restrict_fight_candidates: [player: number, candidates: unknown[]];
-  roll_bonus: [unit_id: string];
   roll_charge_dice: [];
   salvus_active: [u: Dict];
   salvus_filter_stack: [u: Dict, stack: unknown];
@@ -253,7 +252,9 @@ export interface HookArgs {
   skip_doctrine_diffs: [player: number];
   sm_ability_a_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
   sm_ability_a_record_cp_discount: [player: number, target_unit_id: string];
+  sm_ability_a_roll_bonus: [unit_id: string];
   sm_ability_c_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  sm_ability_c_roll_bonus: [unit_id: string];
   sm_detachment_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
   sm_detachment_record_cp_discount: [disc: Dict];
   smoky_gubbinz_cover: [target_unit: Dict, attacker_model: Dict];
@@ -528,7 +529,6 @@ export interface HookResult {
   resolve_reactive_charge: Dict;
   resolve_superior_creation: Dict;
   restrict_fight_candidates: unknown[];
-  roll_bonus: Dict;
   roll_charge_dice: unknown[];
   salvus_active: boolean;
   salvus_filter_stack: unknown[];
@@ -543,7 +543,9 @@ export interface HookResult {
   skip_doctrine_diffs: Dict;
   sm_ability_a_cp_discount: number;
   sm_ability_a_record_cp_discount: void;
+  sm_ability_a_roll_bonus: Dict;
   sm_ability_c_cp_discount: number;
+  sm_ability_c_roll_bonus: Dict;
   sm_detachment_cp_discount: Dict;
   sm_detachment_record_cp_discount: unknown[];
   smoky_gubbinz_cover: boolean;
@@ -611,7 +613,7 @@ export interface HookKinds {
   allowed_dispositions: 'concat';
   allows_battle_shocked_target: 'any';
   allows_first_round_ingress: 'any';
-  anti_threshold: 'sum';
+  anti_threshold: 'first';
   any_consolidation_mode: 'any';
   ap_worsen: 'sum';
   apply: 'first';
@@ -747,7 +749,7 @@ export interface HookKinds {
   machine_spirit_consume: 'each';
   magna_imperator_available: 'any';
   magna_imperator_consume: 'each';
-  magna_pick_index: 'sum';
+  magna_pick_index: 'first';
   may_select_advanced_unit_to_shoot: 'any';
   melee_cleave: 'sum';
   melee_hit_effects: 'first';
@@ -820,7 +822,6 @@ export interface HookKinds {
   resolve_reactive_charge: 'first';
   resolve_superior_creation: 'first';
   restrict_fight_candidates: 'fold';
-  roll_bonus: 'first';
   roll_charge_dice: 'concat';
   salvus_active: 'any';
   salvus_filter_stack: 'concat';
@@ -835,7 +836,9 @@ export interface HookKinds {
   skip_doctrine_diffs: 'first';
   sm_ability_a_cp_discount: 'sum';
   sm_ability_a_record_cp_discount: 'each';
+  sm_ability_a_roll_bonus: 'first';
   sm_ability_c_cp_discount: 'sum';
+  sm_ability_c_roll_bonus: 'first';
   sm_detachment_cp_discount: 'first';
   sm_detachment_record_cp_discount: 'concat';
   smoky_gubbinz_cover: 'any';
@@ -958,7 +961,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "movement",
     kind: "sum",
     neutral: 0,
-    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:707 (int, no constant return: neutral 0 ASSUMED)",
+    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:707 (int, no constant return: neutral 0 ASSUMED); OVERRIDE note: one site per module (MovementPhase.gd:1505 Custodes, :1513 SW, :1521 OrkAbilities11e(unit_id) only when is_roll); the Ork impl accepts a unit id or dict",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:707","scripts/codex/space_wolves/SWDetachments11e.gd:193","scripts/codex/orks/OrkAbilities11e.gd:953"],
     sites: [
       "phases/MovementPhase.gd:1505 _resolve_advance_roll -> CustodesDetachments",
@@ -1053,9 +1056,9 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   anti_threshold: {
     section: "rules",
-    kind: "sum",
-    neutral: 0,
-    neutralFrom: "scripts/codex/orks/OrkEnhancements11e.gd:744 (int, no constant return: neutral 0 ASSUMED)",
+    kind: "first",
+    neutral: 6,
+    neutralFrom: "scripts/codex/orks/OrkEnhancements11e.gd:744 (int, no constant return: neutral 0 ASSUMED); OVERRIDE kind first, neutral 6: OrkEnhancements11e.gd:744 best := 6; RulesEngine.gd:3194 mini(critical_wound_threshold, anti_threshold(...))",
     impls: ["scripts/codex/orks/OrkEnhancements11e.gd:744"],
     sites: [
       "autoloads/RulesEngine.gd:1805 _resolve_overwatch_assignment -> OrkEnhancements11e",
@@ -1096,7 +1099,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "rules",
     kind: "fold",
     foldArg: 0,
-    neutralFrom: "scripts/codex/space_marines/SMCodex11e.gd:302 (returns argument \"bits\" unchanged when no rule applies)",
+    neutralFrom: "scripts/codex/space_marines/SMCodex11e.gd:302 (returns argument \"bits\" unchanged when no rule applies); OVERRIDE params: SM/SW order (SMCodex11e.gd:302) + trailing board for CustodesCodex11e.gd:217 (bits, a, t, is_melee, board, ledger); sites consult their own subset: ranged RulesEngine.gd:2822-2824 Custodes+SM, melee :14537-14541 Custodes+SW+SM (CodexHooks.foldOf)",
     impls: ["scripts/codex/custodes/CustodesCodex11e.gd:217","scripts/codex/space_marines/SMCodex11e.gd:302","scripts/codex/space_wolves/SWCodex11e.gd:196"],
     sites: [
       "autoloads/RulesEngine.gd:2822 _resolve_assignment_hits -> CustodesCodex11e",
@@ -1124,7 +1127,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "army",
     kind: "each",
     neutral: null,
-    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:959 (void)",
+    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:959 (void); OVERRIDE params: + optional detachment, OrkEnhancements11e.gd:369 apply_list_build(unit_id, unit, detachment) as ArmyListManager.gd:301 / :794 call it",
     impls: ["scripts/codex/space_wolves/SWAbilities11e.gd:959","scripts/codex/space_marines/SMAbilitiesB.gd:917","scripts/codex/space_marines/SMAbilitiesA.gd:1265","scripts/codex/orks/OrkEnhancements11e.gd:369","scripts/codex/custodes/CustodesEnhancements.gd:350","scripts/codex/space_wolves/SWEnhancements11e.gd:163","scripts/codex/space_marines/SMDetachmentsA.gd:347"],
     sites: [
       "autoloads/ArmyListManager.gd:276 load_army_list -> SWAbilities11e",
@@ -1144,7 +1147,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "rules",
     kind: "fold",
     foldArg: 0,
-    neutralFrom: "scripts/codex/space_wolves/SWCodex11e.gd:209 (returns argument \"bits\" unchanged when no rule applies)",
+    neutralFrom: "scripts/codex/space_wolves/SWCodex11e.gd:209 (returns argument \"bits\" unchanged when no rule applies); OVERRIDE params: SM/SW order (SMCodex11e.gd:315) + trailing strength, toughness for CustodesCodex11e.gd:241; ranged RulesEngine.gd:3328-3330 SW+SM only, melee :14843-14847 Custodes+SW+SM (CodexHooks.foldOf)",
     impls: ["scripts/codex/space_wolves/SWCodex11e.gd:209","scripts/codex/space_marines/SMCodex11e.gd:315","scripts/codex/custodes/CustodesCodex11e.gd:241"],
     sites: [
       "autoloads/RulesEngine.gd:3328 _resolve_assignment_wounds -> SWCodex11e",
@@ -1457,7 +1460,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "charge",
     kind: "sum",
     neutral: 0,
-    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:317 (guard return)",
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:317 (guard return); OVERRIDE note: one site per module (ChargePhase.gd:809 Custodes, :814 SW, :819 SMDetachmentsB, :826 OrkAbilities11e(unit_id) -> {bonus, sources}, logged); the registered Ork impl returns the bonus, codex/orks chargeRollBonus gives the sources",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:711","scripts/codex/space_wolves/SWDetachments11e.gd:200","scripts/codex/space_marines/SMDetachmentsB.gd:315","scripts/codex/orks/OrkAbilities11e.gd:932"],
     sites: [
       "phases/ChargePhase.gd:809 _resolve_charge_roll -> CustodesDetachments",
@@ -1637,7 +1640,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   defence_mods_now: {
     section: "rules",
     kind: "first",
-    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:882 (NOT DERIVED: first return \"defence_mods(target_unit, _phase() == PH_FIGHT)\"; the Phase 2 call site supplies the codex-free value)",
+    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:882 (NOT DERIVED: first return \"defence_mods(target_unit, _phase() == PH_FIGHT)\"; the Phase 2 call site supplies the codex-free value); OVERRIDE note: EffectPrimitives.gd:619-623 / 749-750 / 799-800 read the Ork and Custodes answers field by field (lowest positive invuln, maxi of ap_worsen / damage_minus): src/effects/query.ts combines CodexHooks.results",
     impls: ["scripts/codex/orks/OrkAbilities11e.gd:881","scripts/codex/custodes/CustodesAbilities.gd:553"],
     sites: [
       "autoloads/EffectPrimitives.gd:619 get_effect_invuln -> OrkAbilities11e",
@@ -2579,9 +2582,9 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   magna_pick_index: {
     section: "rules",
-    kind: "sum",
-    neutral: 0,
-    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:597 (int, no constant return: neutral 0 ASSUMED)",
+    kind: "first",
+    neutral: -1,
+    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:597 (int, no constant return: neutral 0 ASSUMED); OVERRIDE kind first, neutral -1: CustodesDetachments.gd:597-605 returns an index or -1; RulesEngine.gd:10312 `if i < 0: return`",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:597"],
     sites: [
       "autoloads/RulesEngine.gd:10312 cus11e_magna_reroll_hit -> CustodesDetachments",
@@ -3267,7 +3270,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "rules",
     kind: "sum",
     neutral: 0,
-    neutralFrom: "scripts/codex/orks/OrkEnhancements11e.gd:811 (guard return)",
+    neutralFrom: "scripts/codex/orks/OrkEnhancements11e.gd:811 (guard return); OVERRIDE note: the sites take maxi(weapon value, hook) (RulesEngine.gd:2341, :4545); one implementation, sum = its value",
     impls: ["scripts/codex/orks/OrkEnhancements11e.gd:809"],
     sites: [
       "autoloads/RulesEngine.gd:2341 _resolve_assignment_hits -> OrkEnhancements11e",
@@ -3410,19 +3413,6 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     sites: [
       "scripts/rules/FightSequencer.gd:189 selectable_units -> CustodesCodex11e",
       "scripts/rules/FightSequencer.gd:191 selectable_units -> SMCodex11e",
-    ],
-  },
-  roll_bonus: {
-    section: "charge",
-    kind: "first",
-    neutral: {"bonus":0,"source":""},
-    neutralFrom: "scripts/codex/space_marines/SMAbilitiesA.gd:795 (guard return)",
-    impls: ["scripts/codex/space_marines/SMAbilitiesC.gd:663","scripts/codex/space_marines/SMAbilitiesA.gd:793"],
-    sites: [
-      "phases/ChargePhase.gd:838 _resolve_charge_roll -> SMAbilitiesC",
-      "phases/ChargePhase.gd:843 _resolve_charge_roll -> SMAbilitiesA",
-      "phases/MovementPhase.gd:1537 _resolve_advance_roll -> SMAbilitiesC",
-      "phases/MovementPhase.gd:1545 _resolve_advance_roll -> SMAbilitiesA",
     ],
   },
   roll_charge_dice: {
@@ -3590,6 +3580,18 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     ],
     godotName: "record_cp_discount",
   },
+  sm_ability_a_roll_bonus: {
+    section: "charge",
+    kind: "first",
+    neutral: {"bonus":0,"source":""},
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesA.gd:795 (guard return)",
+    impls: ["scripts/codex/space_marines/SMAbilitiesA.gd:793"],
+    sites: [
+      "phases/ChargePhase.gd:843 _resolve_charge_roll -> SMAbilitiesA",
+      "phases/MovementPhase.gd:1545 _resolve_advance_roll -> SMAbilitiesA",
+    ],
+    godotName: "roll_bonus",
+  },
   sm_ability_c_cp_discount: {
     section: "stratagems",
     kind: "sum",
@@ -3602,6 +3604,18 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
       "autoloads/StratagemManager.gd:1408 use_stratagem -> SMAbilitiesC",
     ],
     godotName: "stratagem_cp_discount",
+  },
+  sm_ability_c_roll_bonus: {
+    section: "charge",
+    kind: "first",
+    neutral: {"bonus":0,"source":""},
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesC.gd:666 (NOT DERIVED: first return \"none\"; the Phase 2 call site supplies the codex-free value); OVERRIDE neutral {bonus: 0, source: \"\"}: SMAbilitiesC.gd:664-666 returns `none`",
+    impls: ["scripts/codex/space_marines/SMAbilitiesC.gd:663"],
+    sites: [
+      "phases/ChargePhase.gd:838 _resolve_charge_roll -> SMAbilitiesC",
+      "phases/MovementPhase.gd:1537 _resolve_advance_roll -> SMAbilitiesC",
+    ],
+    godotName: "roll_bonus",
   },
   sm_detachment_cp_discount: {
     section: "stratagems",
@@ -3716,7 +3730,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "stratagems",
     kind: "sum",
     neutral: 0,
-    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:1063 (guard return)",
+    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:1063 (guard return); OVERRIDE note: per-module sites with different shapes (StratagemManager.gd:1010 OrkAbilities11e(strat_name, target_unit_id) -> int; :1013 SWAbilities11e(player, target); :1024-1028 SM modules); the Ork impl takes (strat_name, target_unit_id), as :1010, and answers undefined when no discount",
     impls: ["scripts/codex/orks/OrkAbilities11e.gd:1061"],
     sites: [
       "autoloads/StratagemManager.gd:1010 can_use_stratagem -> OrkAbilities11e",
@@ -4007,7 +4021,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   validate_army: {
     section: "army",
     kind: "first",
-    neutralFrom: "scripts/codex/EnhancementRules11e.gd:292 (NOT DERIVED: first return \"out\"; the Phase 2 call site supplies the codex-free value)",
+    neutralFrom: "scripts/codex/EnhancementRules11e.gd:292 (NOT DERIVED: first return \"out\"; the Phase 2 call site supplies the codex-free value); OVERRIDE note: per-script sites (ArmyListManager.gd:1829 EnhancementRules11e, :1837 OrkEnhancements11e, :1862-1863 SW): use CodexHooks.firstOf(name, [script]) and merge as the site does",
     impls: ["scripts/codex/EnhancementRules11e.gd:288","scripts/codex/orks/OrkEnhancements11e.gd:544","scripts/codex/space_wolves/SWArmyRules11e.gd:558","scripts/codex/space_wolves/SWDetachments11e.gd:405"],
     sites: [
       "autoloads/ArmyListManager.gd:1829 validate_army_construction_11e -> EnhancementRules11e",
@@ -4098,7 +4112,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "stratagems",
     kind: "concat",
     neutral: [],
-    neutralFrom: "scripts/codex/orks/OrkDetachments11e.gd:1196 (guard return)",
+    neutralFrom: "scripts/codex/orks/OrkDetachments11e.gd:1196 (guard return); OVERRIDE note: one name, three sites: StratagemManager.gd:1734-1743 get_window_offers PREPENDS each detachment module (Ork, Custodes, SW, SM A, SM B); :1756-1768 get_all_window_offers APPENDS the ability modules (Ork, Custodes, SW, SM B, SM C, SM A); CustodesKatah separately. Sites use CodexHooks.concatOf (src/stratagems/offers.ts)",
     impls: ["scripts/codex/orks/OrkDetachments11e.gd:1194","scripts/codex/custodes/CustodesDetachments.gd:891","scripts/codex/space_wolves/SWDetachments11e.gd:377","scripts/codex/space_marines/SMDetachmentsA.gd:667","scripts/codex/space_marines/SMDetachmentsB.gd:618","scripts/codex/orks/OrkAbilities11e.gd:1461","scripts/codex/custodes/CustodesAbilities.gd:867","scripts/codex/space_wolves/SWAbilities11e.gd:1288","scripts/codex/space_marines/SMAbilitiesB.gd:1303","scripts/codex/space_marines/SMAbilitiesC.gd:1190","scripts/codex/space_marines/SMAbilitiesA.gd:1500","scripts/codex/custodes/CustodesKatah.gd:331"],
     sites: [
       "autoloads/StratagemManager.gd:1735 get_window_offers -> OrkDetachments11e",

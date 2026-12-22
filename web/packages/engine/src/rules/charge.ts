@@ -23,9 +23,13 @@
 // Vector2 points, so validate_charge_paths' distance check measures 0" for a
 // path of arrays (every network / AI / replay payload). Here an {x, y} dict
 // stands for a Vector2 and an [x, y] array for an Array, copied as-is.
-// The live Charge phase validates with its own copy
-// (ChargePhase._validate_charge_movement_constraints, item 2.14) and shares only
-// validate_base_to_base_possible_rules with this file.
+// The live Charge phase validator (ChargePhase._validate_charge_movement_constraints,
+// item 2.14) lives here too, below validateChargePaths: it resolves composite
+// path keys ("<char_unit>:<model>" for attached characters), checks overlaps,
+// wall endpoints and the 13.06 solid-terrain sweep, and shares
+// validate_base_to_base_possible_rules with RulesEngine. Its distance check
+// calls the same Measurement.distance_polyline_inches, so GODOT DEFECT R2
+// applies to it as well (AI / network payloads are [x, y] arrays: 0").
 
 import { truthy } from '../core/queries.ts';
 import { gdFormat, str } from '../compat/format.ts';
@@ -36,6 +40,10 @@ import { chargeTerrainPenalty } from '../geometry/terrain.ts';
 import { shapesOverlapPx } from '../geometry/bases.ts';
 import { modelOverlapsAnyWall, pxToPoint, terrainFeatures } from '../phases/setup/placement.ts';
 import { checkUnitCoherency } from './coherency.ts';
+import { canMoveThrough11e } from '../geometry/terrain.ts';
+import { geomModel, modelsOverlapPx } from '../phases/setup/placement.ts';
+import { unitSkipsCollision } from '../phases/setup/queries.ts';
+import { attachedCharacterIds } from './attached.ts';
 import { pxModelFromState } from './state-geometry.ts';
 import { UnitStatus } from '../state/schema.ts';
 import { alive, distIn, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, unitsOf, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from './movetypes/common.ts';
@@ -532,3 +540,426 @@ export function validateChargePaths(env: MoveEnv, unitId: string, targets: reado
   return { valid: errors.length === 0, reasons: errors, auto_fix_suggestions: fixes };
 }
 
+
+// ── The live Charge-phase validator (ChargePhase.gd:2233-2767, 2971-3098) ──
+
+/** ChargePhase.MOVEMENT_CAP_EPSILON: < 1 px tolerance on the distance cap. */
+export const MOVEMENT_CAP_EPSILON = 0.02;
+
+/** ChargePhase failure categories (FAIL_*). */
+export const FAIL = Object.freeze({
+  INSUFFICIENT_ROLL: 'INSUFFICIENT_ROLL',
+  DISTANCE: 'DISTANCE',
+  ENGAGEMENT: 'ENGAGEMENT',
+  NON_TARGET_ER: 'NON_TARGET_ER',
+  COHERENCY: 'COHERENCY',
+  OVERLAP: 'OVERLAP',
+  BASE_CONTACT: 'BASE_CONTACT',
+  DIRECTION: 'DIRECTION',
+  MUST_END_CLOSER: 'MUST_END_CLOSER',
+  WALL: 'WALL',
+  TERRAIN: 'TERRAIN',
+});
+
+/** One resolved per_model_paths key: the model's own unit, its id and its dict. */
+export interface ChargePathRef {
+  unit_id: string;
+  model_id: string;
+  model: Dict;
+}
+
+/** ChargePhase._get_model_position: {x, y} / Vector2 -> float32 vector; null -> ZERO. */
+export const chargeModelPos = posOf;
+
+/** ChargePhase._get_model_index: the index of the model with `id == model_id` (-1). */
+export function chargeModelIndex(board: Dict, unitId: string, modelId: string): number {
+  const models = modelsOf(unitAt(board, unitId));
+  for (let i = 0; i < models.length; i++) if (get(models[i], 'id', '') === modelId) return i;
+  return -1;
+}
+
+/**
+ * ChargePhase._resolve_charge_path_ref: a bare key is a model of the charging
+ * unit; "<unit>:<model>" a model of one of its attached characters. null when
+ * the key does not resolve (including a prefixed unit that is not attached).
+ */
+export function resolveChargePathRef(board: Dict, unitId: string, pathKey: string): ChargePathRef | null {
+  const sep = pathKey.indexOf(':');
+  if (sep === -1) {
+    const model = modelInUnit(unitAt(board, unitId), pathKey);
+    return isEmpty(model) ? null : { unit_id: unitId, model_id: pathKey, model };
+  }
+  const src = pathKey.substring(0, sep);
+  const modelId = pathKey.substring(sep + 1);
+  if (!attachedCharacterIds(unitId, board).some((cid) => str(cid) === src)) return null;
+  const model = modelInUnit(unitAt(board, src), modelId);
+  return isEmpty(model) ? null : { unit_id: src, model_id: modelId, model };
+}
+
+/** ChargePhase._charge_path_key_for: bare id for the charging unit, composite for an attached character. */
+export function chargePathKeyFor(chargingUnitId: string, ownerUnitId: string, modelId: string): string {
+  return ownerUnitId === chargingUnitId ? modelId : `${ownerUnitId}:${modelId}`;
+}
+
+const pathOk = (p: unknown, min = 1): p is PathPoint[] => Array.isArray(p) && p.length >= min;
+/** `Vector2(path[-1][0], path[-1][1])` */
+export const pathEnd = (p: readonly PathPoint[]): V => ptVec(p[p.length - 1]);
+export const pathStart = (p: readonly PathPoint[]): V => ptVec(p[0]);
+
+/**
+ * ChargePhase._charge_bodyguard_delta: (end - start) of the first moved model
+ * of the unit in model order (start = path[0] when the path has 2+ points,
+ * else the model's position); null when no model has a usable path.
+ */
+export function chargeBodyguardDelta(board: Dict, unitId: string, paths: Dict): V | null {
+  for (const model of modelsOf(unitAt(board, unitId))) {
+    const mid = get(model, 'id', '');
+    if (!Object.hasOwn(paths, mid)) continue;
+    const path = paths[mid];
+    if (!pathOk(path)) continue;
+    const end = pathEnd(path);
+    let start: V;
+    if (path.length >= 2) start = pathStart(path);
+    else {
+      if (get(model, 'position', null) === null) return null;
+      start = posOf(model);
+    }
+    return sub(end, start);
+  }
+  return null;
+}
+
+/** ChargePhase._charge_terrain_keywords: datasheet keywords + MOBILE under STOMPING JUGGERNAUT (flags.ork11e_mobile). */
+export function chargeTerrainKeywords(board: Dict, unitId: string): unknown[] {
+  const unit = unitAt(board, unitId);
+  const kws = keywordsOf(unit);
+  if (truthy(get(get(unit, 'flags', {}), 'ork11e_mobile', false)) && !kws.includes('MOBILE')) return [...kws, 'MOBILE'];
+  return kws;
+}
+
+export interface CategorizedError {
+  category: string;
+  detail: string;
+}
+
+export interface ChargeMoveValidation {
+  valid: boolean;
+  errors: string[];
+  categorized_errors: CategorizedError[];
+}
+
+/** The charge being validated: `charge_data.distance` (the roll) and `charge_data.targets`. */
+export interface ChargeData {
+  distance?: number;
+  targets?: unknown[];
+  [key: string]: unknown;
+}
+
+/** ChargePhase._validate_charge_direction_constraint (T3-8), with composite path keys. */
+function phaseDirectionConstraint(env: MoveEnv, board: Dict, unitId: string, paths: Dict, targetIds: readonly unknown[]): Validation {
+  const errors: string[] = [];
+  for (const key of Object.keys(paths)) {
+    const path = paths[key];
+    if (!pathOk(path)) continue;
+    const ref = resolveChargePathRef(board, unitId, key);
+    if (ref === null) continue;
+    const start = posOf(ref.model);
+    if (start.x === 0 && start.y === 0) continue;
+    const fin = pathEnd(path);
+    let closer = false;
+    for (const tid of targetIds) {
+      const target = unitAt(board, str(tid));
+      if (isEmpty(target)) continue;
+      for (const tm of modelsOf(target)) {
+        if (!alive(tm)) continue;
+        const tp = posOf(tm);
+        if (dist(fin, tp) < dist(start, tp)) {
+          closer = true;
+          break;
+        }
+      }
+      if (closer) break;
+    }
+    if (!closer) {
+      const err = `Model ${key} must end its charge move closer to at least one charge target`;
+      errors.push(err);
+      env.ctx.logger.info(`ChargePhase: Direction constraint - ${err}`);
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/** ChargePhase._validate_no_model_overlaps: every path endpoint against every other alive model (moved group models at their endpoints). */
+function phaseNoModelOverlaps(env: MoveEnv, board: Dict, unitId: string, paths: Dict): Validation {
+  const errors: string[] = [];
+  const units = unitsOf(board);
+  for (const key of Object.keys(paths)) {
+    const path = paths[key];
+    if (!pathOk(path)) continue;
+    const ref = resolveChargePathRef(board, unitId, key);
+    if (ref === null) continue;
+    const check = { ...ref.model, position: pathEnd(path) };
+    if (unitSkipsCollision(env.ctx, board, ref.unit_id)) continue;
+    for (const checkUnitId of Object.keys(units)) {
+      if (unitSkipsCollision(env.ctx, board, checkUnitId)) continue;
+      const models = modelsOf(units[checkUnitId]);
+      for (let i = 0; i < models.length; i++) {
+        const other = models[i];
+        const otherId = str(get(other, 'id', `m${i + 1}`));
+        if (checkUnitId === ref.unit_id && otherId === ref.model_id) continue;
+        if (!alive(other)) continue;
+        let otherPos = posOf(other);
+        const otherKey = chargePathKeyFor(unitId, checkUnitId, otherId);
+        if (Object.hasOwn(paths, otherKey)) {
+          const op = paths[otherKey];
+          if (pathOk(op)) otherPos = pathEnd(op);
+        }
+        if (modelsOverlapPx(check, { ...other, position: otherPos })) errors.push(`Model ${key} would overlap with ${checkUnitId}/${otherId}`);
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/** Keywords of a model's own unit, + MOBILE under STOMPING JUGGERNAUT (ChargePhase.gd:3058-3061, 3087-3089). */
+function ownUnitKeywords(board: Dict, unitId: string, base: unknown[]): unknown[] {
+  if (truthy(get(get(unitAt(board, unitId), 'flags', {}), 'ork11e_mobile', false))) return [...base, 'MOBILE'];
+  return base;
+}
+
+/** ChargePhase._validate_no_wall_overlaps: no endpoint on a wall (keyword-aware, the model's own unit keywords). */
+function phaseNoWallOverlaps(env: MoveEnv, board: Dict, unitId: string, paths: Dict): Validation {
+  const errors: string[] = [];
+  for (const key of Object.keys(paths)) {
+    const path = paths[key];
+    if (!pathOk(path)) continue;
+    const ref = resolveChargePathRef(board, unitId, key);
+    if (ref === null) continue;
+    const fin = pathEnd(path);
+    const kws = ownUnitKeywords(board, ref.unit_id, keywordsOf(unitAt(board, ref.unit_id)));
+    if (modelOverlapsAnyWall(env.ctx, env.state as never, ref.model, fin, Number(get(ref.model, 'rotation', 0.0)), kws)) {
+      errors.push(`Model ${key} would end its charge overlapping a wall`);
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/** ChargePhase._validate_no_solid_terrain_on_paths (ISS-054, 13.06): each segment's base swept against solid dense features. */
+function phaseNoSolidTerrainOnPaths(env: MoveEnv, board: Dict, unitId: string, paths: Dict, unitKeywords: unknown[]): Validation {
+  const errors: string[] = [];
+  const features = terrainFeatures(env.state as never);
+  for (const key of Object.keys(paths)) {
+    const path = paths[key];
+    if (!pathOk(path, 2)) continue;
+    const ref = resolveChargePathRef(board, unitId, key);
+    if (ref === null) continue;
+    const kws = ownUnitKeywords(board, ref.unit_id, ref.unit_id === unitId ? unitKeywords : keywordsOf(unitAt(board, ref.unit_id)));
+    for (let i = 0; i < path.length - 1; i++) {
+      const trav = canMoveThrough11e(kws.map(String), pxToPoint(ptVec(path[i])), pxToPoint(ptVec(path[i + 1])), features, [], geomModel(ref.model));
+      if (!trav.allowed) {
+        errors.push(`Model ${key} charge path is blocked by solid terrain (rule 13.06): ${trav.blockers.join(', ')}`);
+        break;
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * ChargePhase._validate_engagement_range_constraints: some model ends within
+ * 2" of every target; no model ends within 2" of a non-target enemy that is on
+ * the board ("friendly" is relative to the CHARGING unit's owner, so a Heroic
+ * Intervention by the defender works).
+ */
+function phaseEngagementRangeConstraints(board: Dict, unitId: string, paths: Dict, targetIds: readonly unknown[], activePlayer: number): Validation {
+  const errors: string[] = [];
+  const unit = unitAt(board, unitId);
+  const chargingOwner = Math.trunc(Number(get(unit, 'owner', activePlayer)));
+  const units = unitsOf(board);
+  const finals: Dict[] = [];
+  for (const key of Object.keys(paths)) {
+    const path = paths[key];
+    if (!pathOk(path)) continue;
+    const ref = resolveChargePathRef(board, unitId, key);
+    finals.push({ ...(ref?.model ?? {}), position: pathEnd(path) });
+  }
+  for (const tid of targetIds) {
+    const target = get(units, str(tid), {}) as Dict;
+    if (isEmpty(target)) continue;
+    let inEr = false;
+    for (const m of finals) {
+      for (const tm of modelsOf(target)) {
+        if (!alive(tm)) continue;
+        if (inEngagementRange(m, tm, ENGAGEMENT_RANGE_INCHES)) {
+          inEr = true;
+          break;
+        }
+      }
+      if (inEr) break;
+    }
+    if (!inEr) errors.push('Must end within engagement range of all targets: ' + str(get(get(target, 'meta', {}), 'name', tid)));
+  }
+  for (const enemyId of Object.keys(units)) {
+    const enemy = units[enemyId];
+    if (Math.trunc(Number(get(enemy, 'owner', 0))) === chargingOwner) continue;
+    if (targetIds.includes(enemyId)) continue;
+    if (!unitOnBoard(enemy)) continue;
+    for (const m of finals) {
+      for (const em of modelsOf(enemy)) {
+        if (!alive(em)) continue;
+        if (inEngagementRange(m, em, ENGAGEMENT_RANGE_INCHES)) {
+          errors.push('Cannot end within engagement range of non-target unit: ' + str(get(get(enemy, 'meta', {}), 'name', enemyId)));
+          break;
+        }
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/** ChargePhase._is_unit_on_board (Issue #320): not in reserves / undeployed, first model positioned. */
+export function unitOnBoard(unit: Dict): boolean {
+  const status = get(unit, 'status', 0);
+  if (status === UnitStatus.IN_RESERVES || status === UnitStatus.UNDEPLOYED) return false;
+  const models = modelsOf(unit);
+  if (models.length === 0) return false;
+  return get(models[0], 'position', null) !== null;
+}
+
+/**
+ * ChargePhase._validate_unit_coherency_for_charge: moved models at their
+ * endpoints + every unmoved alive model of the Attached unit (attached
+ * characters at their projected position: current + bodyguard delta), 03.03.
+ */
+function phaseUnitCoherency(board: Dict, unitId: string, paths: Dict): Validation {
+  const finals: Dict[] = [];
+  const moved = new Set<string>();
+  for (const key of Object.keys(paths)) {
+    const path = paths[key];
+    if (!pathOk(path)) continue;
+    const ref = resolveChargePathRef(board, unitId, key);
+    if (ref === null) continue;
+    moved.add(key);
+    finals.push({ ...ref.model, position: pathEnd(path) });
+  }
+  const delta = chargeBodyguardDelta(board, unitId, paths);
+  for (const gid of groupIds(unitId, board)) {
+    for (const model of modelsOf(unitAt(board, gid))) {
+      if (!alive(model)) continue;
+      if (get(model, 'position', null) === null) continue;
+      if (moved.has(chargePathKeyFor(unitId, gid, str(get(model, 'id', ''))))) continue;
+      let pos = posOf(model);
+      if (gid !== unitId && delta !== null) pos = vec(pos.x + delta.x, pos.y + delta.y);
+      finals.push({ ...model, position: pos });
+    }
+  }
+  if (finals.length < 2) return { valid: true, errors: [] };
+  const res = checkUnitCoherency({ models: finals });
+  if (res.coherent) return { valid: true, errors: [] };
+  return {
+    valid: false,
+    errors: [`Unit coherency broken: ${res.offenders.length} model(s) out of coherency — every model must be within 2" of a mate AND within 9" of every other model in the unit`],
+  };
+}
+
+/** ChargePhase._validate_must_end_closer: each moved (>= 0.5 px) model ends closer (edge to edge) to some declared target. */
+function phaseMustEndCloser(env: MoveEnv, board: Dict, unitId: string, paths: Dict, targetIds: readonly unknown[]): Validation {
+  const errors: string[] = [];
+  const units = unitsOf(board);
+  for (const key of Object.keys(paths)) {
+    const path = paths[key];
+    if (!pathOk(path, 2)) continue;
+    const start = pathStart(path);
+    const fin = pathEnd(path);
+    if (dist(start, fin) < 0.5) continue;
+    const ref = resolveChargePathRef(board, unitId, key);
+    if (ref === null) continue;
+    const atStart = { ...ref.model, position: start };
+    const atEnd = { ...ref.model, position: fin };
+    let closer = false;
+    for (const tid of targetIds) {
+      const target = get(units, str(tid), {}) as Dict;
+      if (isEmpty(target)) continue;
+      let minStart = Infinity;
+      let minEnd = Infinity;
+      for (const tm of modelsOf(target)) {
+        if (!alive(tm)) continue;
+        minStart = Math.min(minStart, distIn(atStart, tm));
+        minEnd = Math.min(minEnd, distIn(atEnd, tm));
+      }
+      if (minEnd < minStart) {
+        closer = true;
+        break;
+      }
+    }
+    if (!closer) {
+      errors.push(`Model ${key} did not end closer to any declared charge target`);
+      env.ctx.logger.info(`ChargePhase: Must-end-closer violation - model ${key} is not closer to any target after move`);
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * ChargePhase._validate_charge_movement_constraints(unit_id, per_model_paths,
+ * charge_data): the LIVE charge-move validator (APPLY_CHARGE_MOVE, Heroic
+ * Intervention, SELFLESS SERVICE). Order and messages as Godot:
+ * 0 path keys resolve; 1 distance + terrain penalty (GODOT DEFECT R2: array
+ * points measure 0"); 2 direction; 3 overlaps; 3b walls; 3c solid terrain
+ * (not FLY); 5 engagement; 6 coherency; 7 the 11.04 close obligation;
+ * must end closer. `board` is the live state (BasePhase.game_state_snapshot).
+ */
+export function validateChargeMovementConstraints(env: MoveEnv, unitId: string, paths: Dict, chargeData: ChargeData, activePlayer: number): ChargeMoveValidation {
+  const board = env.state as Dict;
+  const errors: string[] = [];
+  const cat: CategorizedError[] = [];
+  const rolled = Number(chargeData.distance);
+  const targetIds = (chargeData.targets ?? []) as unknown[];
+  const unitKeywords = chargeTerrainKeywords(board, unitId);
+  const hasFly = unitKeywords.includes('FLY');
+
+  for (const key of Object.keys(paths)) {
+    if (resolveChargePathRef(board, unitId, key) === null) {
+      const err = `Charge path key ${key} does not resolve to a model of ${unitId} or its attached characters`;
+      errors.push(err);
+      cat.push({ category: 'UNKNOWN', detail: err });
+    }
+  }
+  if (errors.length > 0) return { valid: false, errors, categorized_errors: cat };
+
+  for (const key of Object.keys(paths)) {
+    const path = paths[key];
+    if (!pathOk(path, 2)) continue;
+    // GODOT DEFECT R2: [x, y] array points are not summed (0").
+    const pathDistance = polylineInchesGodot(path);
+    const penalty = chargePathTerrainPenalty(env, path, hasFly, unitKeywords);
+    const effective = pathDistance + penalty;
+    if (penalty > 0.0) env.ctx.logger.info(gdFormat('ChargePhase: Model %s terrain penalty: %.1f" (FLY=%s), effective distance: %.1f"', [key, penalty, str(hasFly), effective]));
+    if (effective > rolled + MOVEMENT_CAP_EPSILON) {
+      const err =
+        penalty > 0.0
+          ? gdFormat('Model %s path (%.1f") + terrain penalty (%.1f") = %.1f" exceeds charge distance %d"', [key, pathDistance, penalty, effective, rolled])
+          : gdFormat('Model %s path exceeds charge distance: %.1f" > %d"', [key, pathDistance, rolled]);
+      errors.push(err);
+      cat.push({ category: FAIL.DISTANCE, detail: err });
+    }
+  }
+  const add = (v: Validation, category: string): void => {
+    if (v.valid) return;
+    errors.push(...v.errors);
+    for (const e of v.errors) cat.push({ category, detail: e });
+  };
+  add(phaseDirectionConstraint(env, board, unitId, paths, targetIds), FAIL.DIRECTION);
+  add(phaseNoModelOverlaps(env, board, unitId, paths), FAIL.OVERLAP);
+  add(phaseNoWallOverlaps(env, board, unitId, paths), FAIL.WALL);
+  if (!hasFly) add(phaseNoSolidTerrainOnPaths(env, board, unitId, paths, unitKeywords), FAIL.TERRAIN);
+  const er = phaseEngagementRangeConstraints(board, unitId, paths, targetIds, activePlayer);
+  if (!er.valid) {
+    errors.push(...er.errors);
+    for (const e of er.errors) cat.push({ category: e.toLowerCase().includes('non-target') ? FAIL.NON_TARGET_ER : FAIL.ENGAGEMENT, detail: e });
+  }
+  add(phaseUnitCoherency(board, unitId, paths), FAIL.COHERENCY);
+  add(validateBaseToBasePossible(env, unitId, paths, targetIds, board, rolled), FAIL.BASE_CONTACT);
+  add(phaseMustEndCloser(env, board, unitId, paths, targetIds), FAIL.MUST_END_CLOSER);
+  return { valid: errors.length === 0, errors, categorized_errors: cat };
+}

@@ -1903,7 +1903,7 @@ export function registerSmAbilitiesC(codex: CodexHooks): CodexHooks {
   codex.register('incoming_minus_one_wound', (env, t) => incomingMinusOneWound(env, t), `${S}.incoming_minus_one_wound`);
   codex.register('advance_allows_charge', (env, u) => advanceAllowsCharge(env, u), `${S}.advance_allows_charge`);
   codex.register('ranged_attacks_have_assault', (env, u) => rangedAttacksHaveAssault(env, u), `${S}.ranged_attacks_have_assault`);
-  codex.register('roll_bonus', (env, id) => rollBonus(env, id), `${S}.roll_bonus`);
+  codex.register('sm_ability_c_roll_bonus', (env, id) => rollBonus(env, id), `${S}.roll_bonus`);
   codex.register('charge_reroll_source', (env, u) => chargeRerollSource(env, u), `${S}.charge_reroll_source`);
   codex.register('blocks_charge', (env, u) => blocksCharge(env, u), `${S}.blocks_charge`);
   codex.register('grants_stealth', (env, u) => grantsStealth(env, u), `${S}.grants_stealth`);
