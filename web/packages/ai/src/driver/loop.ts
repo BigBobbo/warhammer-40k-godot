@@ -34,7 +34,7 @@ import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
 import { fightSelectingPlayer, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
-import type { DriverHandle, SubmitResult } from './interfaces.ts';
+import type { SubmitResult } from './interfaces.ts';
 import { clearMovementIntent, executeAiMovement, executeAiScoutMovement, executePendingAdvanceMove, normalMoveCapRaised, type MovementDriver } from './movement.ts';
 import { reactiveHandlerFor } from './reactive.ts';
 

@@ -827,6 +827,7 @@ export function evaluateCommandRerollCharge(c: AiContext, player: number, rolled
 
 /** evaluate_command_reroll_battleshock(player, roll, leadership, snapshot) */
 export function evaluateCommandRerollBattleshock(c: AiContext, _player: number, roll: number, leadership: number, _snapshot: Dict): boolean {
+  void _snapshot;
   if (roll >= leadership) return false;
   const passChance = chargeSuccessProbability(leadership);
   if (passChance >= 0.4) {
@@ -1235,6 +1236,7 @@ export function isValidReinforcementPosition(c: AiContext, pos: V, baseMmIn: num
 
 /** _get_reinforcement_zone_bounds: the whole board inside BASE_MARGIN_PX (both reserve types). */
 export function getReinforcementZoneBounds(_reserveType: string, _player: number, _snapshot: Dict, _battleRound: number): ZoneBounds {
+  void _reserveType; void _player; void _snapshot; void _battleRound;
   return { min_x: BASE_MARGIN_PX, max_x: BOARD_WIDTH_PX - BASE_MARGIN_PX, min_y: BASE_MARGIN_PX, max_y: BOARD_HEIGHT_PX - BASE_MARGIN_PX };
 }
 

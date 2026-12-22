@@ -27,6 +27,7 @@ const roundOf = (snapshot: Dict): number => get(get(snapshot, 'meta', {}), 'batt
 
 /** _evaluate_insane_bravery(snapshot, use_strat_actions, player) */
 export function evaluateInsaneBravery(c: AiContext, snapshot: Dict, actions: readonly Dict[], _player: number): Dict {
+  void _player;
   let bestAction: Dict = {};
   let bestScore = 0.0;
   const battleRound = roundOf(snapshot);

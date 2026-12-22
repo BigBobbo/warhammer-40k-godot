@@ -13,6 +13,7 @@ import { runAiReplay, type AiReplayReport } from '../src/driver/replay-oracle.ts
 const here = dirname(fileURLToPath(import.meta.url));
 const REPLAY_DIR = join(here, '..', '..', 'engine', 'test', 'fixtures', 'replay');
 const GEN = join(here, '..', '..', 'engine', 'src', 'data', 'generated');
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- generated JSON
 const readJson = (p: string): any => JSON.parse(readFileSync(p, 'utf8'));
 
 export function engineData(): { [k: string]: unknown } {
@@ -22,6 +23,7 @@ export function engineData(): { [k: string]: unknown } {
   };
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- bundles are untyped JSON
 export function loadBundle(path: string): any {
   return JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(path))));
 }

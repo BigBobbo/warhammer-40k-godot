@@ -21,6 +21,7 @@ import { AiWindowDecider } from '../src/reactive/window-decider.ts';
 import { bundlePaths, engineData, loadBundle } from './ai-replay.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- generated JSON
 const readJson = (p: string): any => JSON.parse(readFileSync(p, 'utf8'));
 
 interface Run { label: string; ms: number; actions: number; complete: boolean; stop: string; round: number }
@@ -31,6 +32,7 @@ const json = args.includes('--json');
 const files = bundlePaths(args.filter((a) => !a.startsWith('--')));
 const data = aiDataFrom(readJson(join(here, '..', 'src', 'data', 'generated', 'ai-data.json')));
 const tables = engineData();
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- generated JSON
 const abilityEffects = (tables.abilityTables as any).ABILITY_EFFECTS;
 const loadout = nodeLoadoutContext();
 
