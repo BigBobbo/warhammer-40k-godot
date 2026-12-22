@@ -18,6 +18,7 @@ import type { V } from '../../compat/f32.ts';
 import { canMoveThrough11e } from '../../geometry/terrain.ts';
 import { modelGapToObjectiveRangePx } from '../../missions/objectiveRange.ts';
 import { stateTerrainPieces } from '../../missions/util.ts';
+import { terrainFeatures } from '../../phases/setup/placement.ts';
 import type { HookEnv } from '../hooks.ts';
 import type { CodexStratagemGroup } from '../dispatcher.ts';
 import { PX_PER_INCH, activePlayer, attachedGroupIds, battleRound, codexRollDice, gbool, gint, gstr, groupLabel, groupTargetEntry, headId, inPlaceDiffs, setFlagDiffs, unit } from '../common.ts';
@@ -200,7 +201,9 @@ export function mobileHelps(state: Dict, unitId: string, destUnitId: string): bo
   const b = centroid(state, headId(state, dest));
   if (a === null || b === null) return false;
   const kws: string[] = (dictOr(unit(state, unitId).meta).keywords ?? []).map((k: unknown) => gstr(k));
-  const features = stateTerrainPieces(state);
+  // TerrainManager.terrain_features with every field 13.06 reads (category, height): the
+  // mission-geometry conversion (stateTerrainPieces) keeps only id / class / polygon.
+  const features = terrainFeatures(state);
   const ain = { x: a.x / PX_PER_INCH, y: a.y / PX_PER_INCH };
   const bin = { x: b.x / PX_PER_INCH, y: b.y / PX_PER_INCH };
   if (canMoveThrough11e(kws, ain, bin, features).allowed) return false;
