@@ -4,13 +4,8 @@
 // Deadly Demise / transport destruction sections: damage-destruction.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
-import { GodotRng } from '../src/rng/index.ts';
-import { createContext } from '../src/engine/index.ts';
-import { PhaseRegistry } from '../src/core/index.ts';
+import { AD, ctxFor, recording } from './support/allocation-goldens.ts';
 import { cloneValue } from '../src/core/diff.ts';
-import type { DiceRng } from '../src/rules/dice.ts';
 import { buildGroups } from '../src/damage/allocation.ts';
 import { computePreferredTargets, groupOrderFor } from '../src/damage/casualty-preference.ts';
 import { getModelFnp, getModelFnpVs, getUnitFnp, getUnitFnpVs, getUnitHalfDamage, rollFeelNoPain } from '../src/damage/fnp.ts';
@@ -19,23 +14,6 @@ import { resolveHazardousCheck } from '../src/damage/hazardous.ts';
 import { resolveAllocationBatch11e } from '../src/damage/allocation-11e.ts';
 
 type O = { [k: string]: any };
-export const AD = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/godot-allocation-damage-goldens.json.gz', import.meta.url))).toString('utf8')) as O;
-
-export function recording(seed: number): { rng: DiceRng; calls: unknown[][] } {
-  const g = new GodotRng(BigInt(seed));
-  const calls: unknown[][] = [];
-  return {
-    calls,
-    rng: {
-      rollD6(n: number) { const r = g.rollD6(n); calls.push(['roll_d6', n, r]); return r; },
-      randiRange(a: number, b: number) { const r = g.randiRange(a, b); calls.push(['randi_range', a, b, r]); return r; },
-      randi() { const r = g.randi(); calls.push(['randi', r]); return r; },
-      randf() { const r = g.randf(); calls.push(['randf', r]); return r; },
-      randfRange(a: number, b: number) { const r = g.randfRange(a, b); calls.push(['randf_range', a, b, r]); return r; },
-    },
-  };
-}
-export const ctxFor = (context: string) => createContext({ registry: new PhaseRegistry([]), seats: { isAi: () => context === 'ai', networked: false } });
 
 test('header: 11e, clean Godot commit, every RNG log complete', () => {
   assert.equal(AD.header.format, 'w40k-allocation-damage-goldens');
