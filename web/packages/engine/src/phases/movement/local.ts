@@ -14,7 +14,9 @@
 // phase is left (index.ts flushDeferred). _deferred_disembark_init likewise
 // holds call_deferred("_initialize_movement_for_disembarked_unit").
 
+import { owned } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
+import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';
 import type { State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { MOVEMENT_DEFAULT } from '../state.generated.ts';
@@ -31,7 +33,7 @@ export interface MovementSection extends MovementLocal {
 }
 
 export function movementDefaults(): MovementSection {
-  return { ...(structuredClone(MOVEMENT_DEFAULT) as MovementLocal), _deferred_objective_check: false, _deferred_disembark_init: [] };
+  return { ...(cloneStructured(MOVEMENT_DEFAULT) as MovementLocal), _deferred_objective_check: false, _deferred_disembark_init: [] };
 }
 
 /** The live section (read-only view). */
@@ -42,12 +44,12 @@ export function ml(state: State): MovementSection {
 /** A deep copy of one member (mutate freely, then setMl). */
 export function mlGet<K extends keyof MovementSection>(state: State, field: K): MovementSection[K] {
   const v = ml(state)[field];
-  return (v === undefined ? structuredClone(movementDefaults()[field]) : structuredClone(v)) as MovementSection[K];
+  return (v === undefined ? cloneStructured(movementDefaults()[field]) : cloneStructured(v)) as MovementSection[K];
 }
 
-/** Write one member (applied now, batch "phase_local"). */
+/** Write one member (applied now, batch "phase_local"): one copy, handed to the applier as owned (core/diff.ts). */
 export function setMl<K extends keyof MovementSection>(tx: Tx, field: K, value: MovementSection[K]): void {
-  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.${String(field)}`, value: structuredClone(value) } as Change]);
+  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.${String(field)}`, value: owned(cloneForState(value)) } as Change]);
 }
 
 // ── active_moves ───────────────────────────────────────────────────────
@@ -63,12 +65,12 @@ export function hasMove(state: State, unitId: string): boolean {
 /** active_moves[unit_id] as a deep copy ({} when absent). */
 export function getMove(state: State, unitId: string): Dict {
   const m = activeMoves(state)[unitId];
-  return m === undefined ? {} : (structuredClone(m) as Dict);
+  return m === undefined ? {} : (cloneStructured(m) as Dict);
 }
 
 /** active_moves[unit_id] = move_data. */
 export function putMove(tx: Tx, unitId: string, moveData: Dict): void {
-  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.active_moves.${unitId}`, value: structuredClone(moveData) }]);
+  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.active_moves.${unitId}`, value: owned(cloneForState(moveData)) }]);
 }
 
 /** active_moves.erase(unit_id). */
