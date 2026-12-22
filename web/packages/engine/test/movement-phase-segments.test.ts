@@ -27,6 +27,7 @@ import type { ReplaySource, SegmentOptions, SegmentReport } from '../src/replay/
 import { readReplayFile } from '../src/replay/cli.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { recordedMissions } from './support/recorded-missions.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 
 type Obj = { [key: string]: any };
 
@@ -73,14 +74,19 @@ test('with no stand-in at all (real 2.10 missions, no ctx.services), every MOVEM
 });
 
 test('the unrecorded phase-ending actions and the movement_phase_end AI decisions are replayed', () => {
-  const source = load(CF[0]);
-  const reps = replaySegments(source, Phase.MOVEMENT, recordedMissions(source).options(UI));
-  // FIRE OVERWATCH (15.08) was used at the end of these movement phases (bundle ai_window_decisions).
-  const used = (source.aiWindowDecisions ?? []).filter((d) => d.window_id === 'movement_phase_end' && d.decision?.use);
-  assert.ok(used.length > 0, 'the game used FIRE OVERWATCH');
-  // Every segment ends with the unrecorded END_MOVEMENT (or rapid-ingress step) the engine infers, and enters SHOOTING exactly.
-  for (const r of reps) {
-    assert.equal(r.status, 'exact', formatSegment(r));
-    assert.ok((r.inferredActions ?? 0) >= 1, formatSegment(r));
+  // Exporter 2.0.0 (cf_g01's legacy recording): the completion is unrecorded and inferred.
+  // Exporter 2.1.0 (the default corpus): it is recorded and dispatched, nothing inferred.
+  const legacy = fromBundle(readReplayFile(fileURLToPath(oracleBundleUrl(CF[0])!)) as Obj, `${CF[0]} (2.0.0)`);
+  for (const source of [legacy, load(CF[0])]) {
+    const reps = replaySegments(source, Phase.MOVEMENT, recordedMissions(source).options(UI));
+    // FIRE OVERWATCH (15.08) was used at the end of these movement phases (bundle ai_window_decisions).
+    const used = (source.aiWindowDecisions ?? []).filter((d) => d.window_id === 'movement_phase_end' && d.decision?.use);
+    assert.ok(used.length > 0, 'the game used FIRE OVERWATCH');
+    // Every segment ends with END_MOVEMENT (or a rapid-ingress step), inferred (2.0.0) or recorded (2.1.0), and enters SHOOTING exactly.
+    for (const r of reps) {
+      assert.equal(r.status, 'exact', formatSegment(r));
+      if (source.recordsPhaseCompletions) assert.equal(r.inferredActions ?? 0, 0, formatSegment(r));
+      else assert.ok((r.inferredActions ?? 0) >= 1, formatSegment(r));
+    }
   }
 });

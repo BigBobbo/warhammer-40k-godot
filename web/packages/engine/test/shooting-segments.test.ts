@@ -65,8 +65,10 @@ for (const file of CF) {
   });
 }
 
-test('with MOVEMENT completed by the engine, 33 of 40 SHOOTING segments are exact end to end', () => {
-  assert.equal(completeExact, 33);
+// Exporter 2.1.0 records the END_MOVEMENT that completed MOVEMENT (2.0.0 bundles left it to an
+// inference, wrong in 7 segments: 33 of 40); with the recorded completion every segment is exact.
+test('with MOVEMENT completed by the engine, all 40 SHOOTING segments are exact end to end', () => {
+  assert.equal(completeExact, 40);
 });
 
 test('the registered SHOOTING handler exposes availableActions, and every offered action validates (cf games, every SHOOTING hash point)', () => {
