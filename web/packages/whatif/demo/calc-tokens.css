@@ -1,0 +1,157 @@
+/* Copied (read-only) from the calc's calc.css for the standalone demo page: tokens, base, .card/.btn/.chip/.sel, table.dist(.tm-stats), .chart, .warnbox. The calc itself provides these when it mounts the panel. */
+:root {
+  color-scheme: dark;
+  --bg: #121211;
+  --surface-1: #1a1a19;
+  --surface-2: #242422;
+  --surface-3: #2e2e2b;
+  --line: #383835;
+  --text-primary: #f0efec;
+  --text-secondary: #c3c2b7;
+  --text-muted: #9a9991;    /* 4.5:1 or better on every surface (was #8f8e86: 4.1 on surface-3) */
+  --accent: #3987e5;
+  --accent-fill: #2470cc;   /* behind white text (primary button, the tab that is open): 4.9:1 */
+  --accent-ink: #ffffff;
+  --series-1: #3987e5;
+  --series-1-wash: rgba(57, 135, 229, 0.16);
+  --warn: #fab219;
+  --warn-ink: #fab219;      /* warning TEXT: darker on the light theme so it stays readable */
+  --critical: #d03b3b;
+  --radius: 12px;
+  --tap: 44px;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f4f3f0;
+    --surface-1: #fcfcfb;
+    --surface-2: #f0efec;
+    --surface-3: #e6e5e1;
+    --line: #dddcd7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #66655f;  /* 4.6:1 or better on every surface (was #77766f: 3.6 to 4.4) */
+    --accent: #2a78d6;
+    --series-1: #2a78d6;
+    --series-1-wash: rgba(42, 120, 214, 0.12);
+    --warn-ink: #8a5a00;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text-primary);
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+button, select, textarea, input { font: inherit; color: inherit; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 12px; }
+
+/* ---- header / tabs */
+.top {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  padding-top: env(safe-area-inset-top);
+}
+.top .wrap { display: flex; align-items: center; gap: 8px; min-height: 52px; }
+.brand { font-weight: 700; font-size: 17px; flex: 1; white-space: nowrap; }
+.badge {
+  font-size: 11px; color: var(--text-muted); border: 1px solid var(--line);
+  border-radius: 999px; padding: 2px 8px; white-space: nowrap;
+}
+/* the tabs never push the page wider than the screen: on a very narrow phone they scroll inside the bar */
+.tabs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs .tab { flex: 0 0 auto; }
+.tab {
+  min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line);
+  background: transparent; color: var(--text-secondary);
+}
+.tab.on { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-ink); }
+
+/* ---- generic blocks */
+.section { margin: 14px 0; }
+.section > h2, .section h2.sub {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--text-muted); margin: 0 0 6px 2px; font-weight: 600;
+}
+.card {
+  background: var(--surface-1); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 12px;
+}
+.card + .card { margin-top: 10px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row.wrap-row { flex-wrap: wrap; }
+.grow { flex: 1; min-width: 0; }
+.muted { color: var(--text-muted); }
+.small { font-size: 13px; }
+.tiny { font-size: 12px; }
+.title { font-weight: 650; }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hint { color: var(--text-muted); font-size: 13px; margin: 6px 2px; }
+
+.btn {
+  min-height: var(--tap); padding: 0 16px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface-2); cursor: pointer;
+}
+.btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-ink); font-weight: 600; }
+.btn.block { width: 100%; }
+.btn.ghost { background: transparent; }
+.icon-btn {
+  min-width: var(--tap); min-height: var(--tap); border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; font-size: 18px;
+}
+select.sel, input.sel {
+  min-height: var(--tap); border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface-2); padding: 0 10px; width: 100%;
+}
+textarea.list {
+  width: 100%; min-height: 150px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface-2); padding: 10px; font-size: 13px; font-family: ui-monospace, Menlo, monospace;
+}
+
+/* segmented control */
+.seg { display: flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
+.seg button {
+  flex: 1; min-height: 38px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--text-secondary); cursor: pointer; padding: 0 8px; white-space: nowrap;
+}
+.seg button.on { background: var(--surface-3); color: var(--text-primary); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
+/* (flex-basis auto + no shrink: a button is never narrower than its words; min-width alone would let it be) */
+.seg.compact button { flex: 1 0 auto; min-height: 38px; min-width: 36px; font-size: 13px; }
+
+table.dist { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.dist th, table.dist td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.dist th:first-child, table.dist td:first-child { text-align: left; }
+table.dist th { color: var(--text-muted); font-weight: 600; font-size: 12px; }
+.chart { position: relative; margin-top: 4px; }
+.readout { margin-top: 10px; min-height: 22px; font-size: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.readout b { color: var(--text-primary); }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+table.dist.tm-stats { margin-top: 6px; font-size: 12px; table-layout: fixed; }
+table.dist.tm-stats th, table.dist.tm-stats td { padding: 4px 3px; vertical-align: top; }
+table.dist.tm-stats th:first-child, table.dist.tm-stats td:first-child { width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.dist.tm-stats tr.on td { background: var(--series-1-wash); }
+table.dist.tm-stats tr.on td:first-child { font-weight: 700; }
+table.dist.tm-stats tr.gone { opacity: 0.45; }
+.tm-stats .d { display: block; font-size: 10px; color: var(--text-muted); font-weight: 400; }
+.tm-stats td:first-child .d { display: inline; }
+.tm-stats .d.up { color: #2e9e5b; }
+.tm-stats .d.down { color: var(--critical); }
+.tstat { margin: 2px 0 0 34px; color: var(--text-muted); }
+/* a game under review (1.226.0): what happened, "As played" forecast from the same moment, the alternatives */
+table.dist.tm-stats tr.rv-head td { font-size: 11px; font-weight: 600; color: var(--text-muted); padding-top: 8px; }
+table.dist.tm-stats tr.rv-real td { font-style: italic; }
+.warnbox { border-left: 3px solid var(--warn); padding: 6px 10px; background: var(--surface-2); border-radius: 6px; font-size: 13px; margin-top: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text-secondary); cursor: pointer; font-size: 13px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.chip.on { background: var(--series-1-wash); border-color: var(--accent); color: var(--text-primary); }
+.chip.on::before { content: "✓"; font-weight: 700; }
+.chip.dim { opacity: .5; }

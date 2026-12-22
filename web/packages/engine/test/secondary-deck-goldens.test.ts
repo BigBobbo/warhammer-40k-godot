@@ -5,6 +5,7 @@
 // seeding modes, three boards: after each op both players' player_state, the
 // destroyed-unit records, the deck RNG state, the unit marker flags and CP must
 // equal Godot's.
+import { MISSION_CARDS } from './support/mission-cards.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -51,7 +52,7 @@ for (const c of goldens.cases) {
     delete state.secondary_missions;
     if (c.mode === 'game_seed') state.meta.game_seed = c.seed;
     else delete state.meta.game_seed;
-    const ctx = createContext({ registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: c.seed }) });
+    const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: c.seed }) });
     for (const [i, rec] of c.ops.entries()) {
       const [op, p, a, b] = rec.op;
       const tx = new Tx(state);
