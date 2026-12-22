@@ -87,3 +87,8 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 - `apply_hit_bits` / `apply_wound_bits` merge `_cus11e_codex()`, `_sw11e_codex()` and `_sm11e_codex()` implementations whose Godot signatures differ (Custodes melee wound bits also take strength / toughness, hit bits take `board`); the hook signature carries `[bits, attacker, target, is_melee, ledger]` only.
 - `allocated_damage` is `first`, but Godot applies Praesidium Shield (CustodesAbilities) and Refuse to Yield (SMAbilitiesB) one after the other (`_resolve_overwatch_assignment`, `_apply_saves_via_allocation_11e`): both can modify one attack.
 - `magna_pick_index` is `sum` (neutral 0); it returns a die index, so a registered implementation must return the index (the call sites read it only when a single-die re-roll source is active, and throw `UnportedRuleError` when none is registered).
+
+## From Phase 4.1 AI charge + fight (session AI2; ids as in the TS source, web/packages/ai)
+- AI2-1 `evaluate_epic_challenge` (AIDecisionMaker.gd:26771) looks the engaging enemy's id up with `enemies[eid] == enemy`, but `enemy` is the `{enemy_id, enemy_unit}` entry `_get_engaging_enemy_units` returns, never a unit dict: no attached character is ever found and the AI never uses EPIC CHALLENGE (only the "no CP" thinking step can fire). `src/reactive/charge-fight.ts`.
+- AI2-F1 `_compute_sweeping_advance_action` Normal Move reads objective positions from top-level `x`/`y`, so every objective reads (0, 0) and the move heads for the board corner. `src/phases/fight.ts`.
+- AI2-F2 consolidation wrap angles: the "far side" angle (approach + PI, measured from the enemy) is the near side. `src/move/consolidate.ts`.

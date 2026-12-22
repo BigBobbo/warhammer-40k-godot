@@ -18,6 +18,7 @@ import { scoringPlugin } from './scoring.ts';
 
 // --- AI2 (charge, fight) import slot
 import { chargePlugin } from './charge.ts';
+import { fightPlugin } from './fight.ts';
 
 let done = false;
 
@@ -34,6 +35,7 @@ export function registerAll(): void {
 
   // --- AI2 (charge, fight) call slot
   registerPhasePlugin(chargePlugin);
+  registerPhasePlugin(fightPlugin);
 }
 
 export const PHASE_OWNERS: ReadonlyMap<number, string> = new Map([
