@@ -530,7 +530,7 @@ test('test_enemy_swing_staged_11e: the AI swing-back stages while the human defe
   assert.ok(g.ctx.seats.isAi(2) && !g.ctx.seats.isAi(1), 'player 2 is AI, player 1 human');
   g.live((rt) => {
     rt.L.active_fighter_id = 'U_ENEMY';
-    rt.L.sequencer_11e = selectToFight(rt.moveEnv, rt.L.sequencer_11e, 'U_ENEMY', rt.state).state;
+    rt.L.sequencer_11e = selectToFight(rt.moveEnv, rt.L.sequencer_11e!, 'U_ENEMY', rt.state).state;
     rt.L.pending_attacks = [{ attacker: 'U_ENEMY', target: 'U_MINE', weapon: 'test_spear_melee', models: ['0', '1', '2'] }];
   });
   // the gate
@@ -576,4 +576,159 @@ test('test_enemy_swing_staged_11e: the AI swing-back stages while the human defe
   assert.ok(shouldStageFight(h.rt(), {}, true), 'a HUMAN attacker still stages (unchanged behaviour)');
   assert.ok(fightRerollAvailable(h.rt()), 'Command Re-roll is still offered to a human attacker');
   assert.ok(shouldStageFight(h.rt(), {}, false) && fightActivationWillStage(h.ctx, h.state), 'a HUMAN attacker stages even against an AI defender');
+});
+
+// ── tests/unit/test_epic_challenge.gd ──────────────────────────────────
+
+import { isEpicChallengeAvailable } from '../src/stratagems/core/charge-fight.ts';
+import { getActiveEffectsForUnit, hasActiveEffect, onPhaseEnd as stratOnPhaseEnd } from '../src/stratagems/effects.ts';
+import { hasPrecision } from '../src/weapons/keywords.ts';
+import { hasEffectPrecisionMelee } from '../src/effects/query.ts';
+import { resolveMeleeAttacks } from '../src/attack/melee.ts';
+import { createAttackEnv } from '../src/attack/env.ts';
+import { nodeLoadoutContext } from '../src/replay/godot-ui-effects.ts';
+
+const POWER_SWORD = { name: 'Power Sword', type: 'Melee', range: 'Melee', attacks: '5', weapon_skill: '2', strength: '5', ap: '-3', damage: '2', special_rules: '' };
+
+function ecScenario(): ReturnType<typeof fightGame> {
+  const ch = coUnit('U_CHARACTER', 1, 1, ['INFANTRY', 'CHARACTER'], 2, 5, 6);
+  ch.meta.weapons = [POWER_SWORD];
+  const units: Obj = {
+    U_CHARACTER: ch,
+    U_INFANTRY: coUnit('U_INFANTRY', 5, 1, ['INFANTRY'], 3, 4, 1),
+    U_DEFENDER: coUnit('U_DEFENDER', 5, 2, ['INFANTRY'], 4, 4, 1),
+    U_DEFENDER_CHAR: coUnit('U_DEFENDER_CHAR', 3, 2, ['INFANTRY', 'CHARACTER'], 3, 4, 3),
+  };
+  return fightGame(units, { activePlayer: 1, battleRound: 2, cp: [5, 5] });
+}
+
+function precisionBoard(weapons: Obj[], flags: Obj = {}, attackerKw = ['INFANTRY', 'CHARACTER'], targetKw = ['INFANTRY', 'CHARACTER']): Obj {
+  return {
+    units: {
+      attacker_unit: { owner: 1, models: [{ alive: true, current_wounds: 6, wounds: 6, position: { x: 100, y: 100 } }], meta: { name: 'Test Character', stats: { toughness: 5, save: 2, wounds: 6 }, weapons, keywords: attackerKw }, flags },
+      target_unit: {
+        owner: 2,
+        models: [
+          { alive: true, current_wounds: 3, wounds: 3, position: { x: 130, y: 100 } },
+          { alive: true, current_wounds: 1, wounds: 1, position: { x: 150, y: 100 } },
+          { alive: true, current_wounds: 1, wounds: 1, position: { x: 170, y: 100 } },
+        ],
+        meta: { name: 'Target Unit', stats: { toughness: 4, save: 4, wounds: 1 }, keywords: targetKw },
+      },
+    },
+  };
+}
+
+function meleeOn(g: ReturnType<typeof fightGame>, board: Obj, target: string, weapon: string): Obj {
+  const env = createAttackEnv(g.ctx, board, nodeLoadoutContext());
+  return resolveMeleeAttacks(env, { actor_unit_id: 'attacker_unit', payload: { assignments: [{ attacker: 'attacker_unit', target, weapon }] } }, board, g.ctx.seeds.newRng(-1));
+}
+
+test('test_epic_challenge: definition, validation (CHARACTER, CP, once per phase, battle-shock, missing unit)', () => {
+  let g = ecScenario();
+  const s = getStratagem(g.ctx, g.state, 'epic_challenge');
+  assert.ok(Object.keys(s).length > 0);
+  assert.equal(s.name, 'EPIC CHALLENGE');
+  assert.equal(s.cp_cost, 1);
+  assert.equal(s.timing.turn, 'either');
+  assert.equal(s.timing.phase, 'fight');
+  assert.equal(s.timing.trigger, 'fighter_selected');
+  assert.equal(s.effects.length, 1);
+  assert.equal(s.effects[0].type, 'grant_keyword');
+  assert.equal(s.effects[0].keyword, 'PRECISION');
+  assert.equal(s.effects[0].scope, 'melee');
+  assert.equal(s.restrictions.once_per, 'phase');
+  const ok = isEpicChallengeAvailable(g.ctx, g.state, 1, 'U_CHARACTER');
+  assert.ok(ok.available, ok.reason);
+  const inf = isEpicChallengeAvailable(g.ctx, g.state, 1, 'U_INFANTRY');
+  assert.ok(!inf.available && inf.reason.includes('CHARACTER'));
+  assert.ok(!isEpicChallengeAvailable(g.ctx, g.state, 1, 'NONEXISTENT').available);
+  g.state.players['1'].cp = 0;
+  assert.ok(!isEpicChallengeAvailable(g.ctx, g.state, 1, 'U_CHARACTER').available, '0 CP');
+  g = ecScenario();
+  assert.ok(useStratagem(g.ctx, g.state, new TxC(g.state), 1, 'epic_challenge', 'U_CHARACTER').success);
+  assert.ok(!isEpicChallengeAvailable(g.ctx, g.state, 1, 'U_CHARACTER').available, 'once per phase');
+  g = ecScenario();
+  g.state.units.U_CHARACTER.flags.battle_shocked = true;
+  assert.ok(!isEpicChallengeAvailable(g.ctx, g.state, 1, 'U_CHARACTER').available, 'battle-shocked');
+});
+
+test('test_epic_challenge: effect flag, CP, active effect (11e id + grant_weapon_ability), cleared at phase end', () => {
+  const g = ecScenario();
+  assert.ok(useStratagem(g.ctx, g.state, new TxC(g.state), 1, 'epic_challenge', 'U_CHARACTER').success);
+  const unit = g.state.units.U_CHARACTER;
+  assert.equal(unit.flags.effect_precision_melee, true);
+  assert.ok(hasEffectPrecisionMelee(unit));
+  assert.equal(g.state.players['1'].cp, 4);
+  const eff = getActiveEffectsForUnit(g.state, 'U_CHARACTER');
+  assert.equal(eff.length, 1);
+  assert.equal(eff[0].stratagem_id, 'epic_challenge_11e');
+  assert.ok(hasActiveEffect(g.state, 'U_CHARACTER', 'grant_weapon_ability'));
+  stratOnPhaseEnd(g.ctx, g.state, new TxC(g.state), 10);
+  assert.ok(!get(g.state.units.U_CHARACTER.flags, 'effect_precision_melee', false), 'cleared after phase end');
+});
+
+function get(o: Obj, k: string, d: unknown): unknown {
+  return o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : d;
+}
+
+test('test_epic_challenge: RulesEngine PRECISION detection and melee resolution', () => {
+  const g = ecScenario();
+  assert.ok(hasPrecision('vaultswords_behemor', { units: { test_unit: { meta: { weapons: [{ name: 'Vaultswords Behemor', type: 'Melee', special_rules: 'precision' }] } } } }));
+  assert.ok(!hasPrecision('power_sword', { units: { test_unit: { meta: { weapons: [{ name: 'Power Sword', type: 'Melee', special_rules: 'lethal hits' }] } } } }));
+  assert.ok(hasEffectPrecisionMelee({ flags: { effect_precision_melee: true } }));
+  assert.ok(!hasEffectPrecisionMelee({ flags: {} }));
+  assert.ok(!hasEffectPrecisionMelee({}));
+  const precisionIn = (r: Obj): boolean => ((r.dice ?? []) as Obj[]).some((d) => d.precision_weapon === true);
+  const sword1 = [{ ...POWER_SWORD, damage: '1' }];
+  let r = meleeOn(g, precisionBoard(sword1, { effect_precision_melee: true }), 'target_unit', 'power_sword');
+  assert.ok(r.success && precisionIn(r), 'stratagem flag -> precision_weapon');
+  r = meleeOn(g, precisionBoard([{ name: 'Vaultswords Behemor', type: 'Melee', attacks: '6', weapon_skill: '2', strength: '7', ap: '-2', damage: '2', special_rules: 'precision' }]), 'target_unit', 'vaultswords_behemor');
+  assert.ok(r.success && precisionIn(r), "weapon's own precision");
+  r = meleeOn(g, precisionBoard(sword1, { effect_precision_melee: true }, ['INFANTRY', 'CHARACTER'], ['INFANTRY']), 'target_unit', 'power_sword');
+  assert.ok(r.success, 'no CHARACTER in target still resolves');
+  // P3-100: bodyguard with an attached CHARACTER leader
+  const board = {
+    units: {
+      attacker_unit: { owner: 1, models: [{ alive: true, current_wounds: 6, wounds: 6, position: { x: 100, y: 100 } }], meta: { name: 'Shield-Captain', stats: { toughness: 5, save: 2, wounds: 6 }, weapons: [POWER_SWORD], keywords: ['INFANTRY', 'CHARACTER'] }, flags: { effect_precision_melee: true } },
+      bg_boyz: {
+        id: 'bg_boyz', owner: 2,
+        models: [130, 150, 170].map((x) => ({ alive: true, current_wounds: 1, wounds: 1, position: { x, y: 100 } })),
+        meta: { name: 'Boyz', stats: { toughness: 4, save: 5, wounds: 1 }, keywords: ['INFANTRY', 'ORK'] },
+        attachment_data: { attached_characters: ['warboss_1'] },
+      },
+      warboss_1: { id: 'warboss_1', owner: 2, models: [{ alive: true, current_wounds: 6, wounds: 6, position: { x: 140, y: 100 } }], meta: { name: 'Warboss', stats: { toughness: 5, save: 4, wounds: 6 }, keywords: ['INFANTRY', 'CHARACTER', 'ORK'], leader_data: { can_lead: ['BOYZ'] } }, attached_to: 'bg_boyz' },
+    },
+  };
+  r = meleeOn(g, board, 'bg_boyz', 'power_sword');
+  assert.ok(r.success && precisionIn(r), 'PRECISION detected from the Epic Challenge flag');
+  const wb = ((r.diffs ?? []) as Obj[]).some((d) => String(d.path).startsWith('units.warboss_1.models.'));
+  console.log(`P3-100 test: warboss_wounded=${wb}, total diffs=${((r.diffs ?? []) as unknown[]).length}`);
+  // Not ported: _find_character_model_indices / _apply_damage_to_character_models / _find_attached_character_info /
+  // _apply_damage_to_attached_characters (RulesEngine.gd:9636-9705, 16596) are only reached from the 10e damage path
+  // (RulesEngine.gd:15344); 11e PRECISION allocates through precisionGroup11e (src/damage/allocation-11e.ts, attack owner).
+});
+
+test('test_epic_challenge (FightPhase): selecting a CHARACTER offers EPIC CHALLENGE; USE_EPIC_CHALLENGE spends 1 CP and grants [PRECISION]', () => {
+  const ch = infantry('U_CH', 1, 400, 400, {}, { keywords: ['INFANTRY', 'CHARACTER'], weapons: [POWER_SWORD] });
+  const en = infantry('U_EN', 2, 400 + 40, 400);
+  const g = fightGame({ U_CH: ch, U_EN: en }, { activePlayer: 1, battleRound: 2, cp: [5, 5] });
+  // drive to the fight selection (pile-in step first, if any)
+  for (let i = 0; i < 4 && !g.available().some((a) => a.type === 'SELECT_FIGHTER'); i++) {
+    const end = g.available().find((a) => a.type === 'END_PILE_IN' || a.type === 'PASS_PILE_IN');
+    if (!end) break;
+    assert.ok(g.exec({ ...end, type: String(end.type), player: Number(end.player ?? 1) }).success);
+  }
+  const sel = g.available().find((a) => a.type === 'SELECT_FIGHTER' && (a.unit_id === 'U_CH' || get(a.payload ?? {}, 'unit_id', '') === 'U_CH'));
+  assert.ok(sel, JSON.stringify(g.available()));
+  const r = g.exec({ ...sel!, type: String(sel!.type), player: g.fp().current_selecting_player });
+  assert.ok(r.success, String(r.error));
+  assert.equal(r.trigger_epic_challenge, true, 'Epic Challenge offered for a CHARACTER fighter');
+  assert.ok(g.last!.events.some((e) => e.type === 'decision_required' && (e as Obj).kind === 'epic_challenge'));
+  assert.ok(!V.validateUseEpicChallenge(g.rt(), { unit_id: '', player: 1 }).valid);
+  const u = g.exec({ type: 'USE_EPIC_CHALLENGE', unit_id: 'U_CH', player: 1 });
+  assert.ok(u.success, String(u.error));
+  assert.equal(g.state.players['1'].cp, 4);
+  assert.equal(g.state.units.U_CH.flags.effect_precision_melee, true);
+  assert.ok(!isEpicChallengeAvailable(g.ctx, g.state, 1, 'U_CH').available, 'once per phase');
 });

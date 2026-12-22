@@ -25,7 +25,7 @@ import { fightSegmentOptions } from './support/fight-segments.ts';
 type Obj = { [key: string]: any };
 
 const DIR = new URL('./fixtures/replay/', import.meta.url);
-const CF = readdirSync(DIR).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
+const CF = readdirSync(fileURLToPath(DIR)).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
 const load = (f: string): ReplaySource => fromBundle(readReplayFile(fileURLToPath(new URL(f, DIR))) as Obj, f);
 
 const ALLOWED_ASSIST = /^(players\.[12]\.cp|stratagem_manager\.usage_history|rng counter \d+ -> \d+|units\.[^.]+\.flags\.(charged_this_turn|heroic_intervention|fights_first)|units\.[^.]+\.models\.\d+\.(position|rotation))$/;
