@@ -48,6 +48,9 @@ const gen = (f: string) => JSON.parse(readFileSync(join(generated, f), 'utf8'));
 const deps = { zones: new DeploymentZones(gen('zones-deployment.json')), layouts: new TerrainLayouts(gen('terrain-layouts.json')) };
 const fixture = (name: string): CalcLiveTable => JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(here, '..', 'test', 'fixtures', `calc-live-${name}.json.gz`)))));
 
+// The random legal policy never repeats a rejected action (randomPolicy): allow it to work
+// through a phase list's refusals; 'stuck' then means every listed action was rejected.
+const MAX_REJECTIONS = 50;
 const scenario = await createScenario({ policy });
 // --root <id>: run one root only (default: every EXIT_FIXTURES root).
 const only = has('root') ? arg('root', '') : '';
@@ -63,7 +66,7 @@ if (runNode) {
   try {
     for (const root of roots) {
       const t0 = performance.now();
-      const report = await branch(root.state, root.options, { scenario: scenarioRef, n, seeds: { base: 1 }, startPhase: true, executor: pool });
+      const report = await branch(root.state, root.options, { scenario: scenarioRef, n, seeds: { base: 1 }, startPhase: true, executor: pool, maxRejections: MAX_REJECTIONS });
       runs.push({ root: root.id, where: root.where, report, seconds: (performance.now() - t0) / 1000, workers });
     }
   } finally {
@@ -122,6 +125,7 @@ if (runBrowser) {
       workers,
       policy,
       dataUrl: '/engine-data/',
+      maxRejections: MAX_REJECTIONS,
     });
     sections.push(markdown(runs, `Chromium, ${workers} Web Workers, policy ${policy}`));
     summary.browser = runs.map((r) => ({ root: r.root, seconds: r.seconds, furthest: furthest(r.report.options.flatMap((o) => o.results ?? [])) }));

@@ -38,7 +38,7 @@ const root = exitRoot(rootId, table, deps, scenario);
 const choice = root.options.find((o) => o.id === optionId);
 if (choice === undefined) throw new Error(`--option must be one of ${root.options.map((o) => o.id).join(', ')}`);
 
-const { result, state } = runPlayoutState(scenario, root.state, choice, seed, 0, undefined, { startPhase: true, trace: true });
+const { result, state } = runPlayoutState(scenario, root.state, choice, seed, 0, undefined, { startPhase: true, trace: true, maxRejections: 50 /* as exit-harness MAX_REJECTIONS */ });
 console.log(JSON.stringify({ root: rootId, option: optionId, seed, policy, stop: result.stop, error: result.error, round: result.round, phase: result.phase, actions: result.actions, rejected: result.rejected }, null, 2));
 for (const t of (result.trace ?? []).slice(-8)) console.log(`  R${t.round} P${t.player} phase ${t.phase}: ${JSON.stringify(t.action).slice(0, 200)}`);
 if (out !== null) {
