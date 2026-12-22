@@ -100,3 +100,6 @@ declare module 'node:fs' {
   export function mkdtempSync(prefix: string): string;
   export function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void;
 }
+declare module 'node:module' {
+  export function createRequire(from: string | URL): (id: string) => unknown;
+}

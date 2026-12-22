@@ -4,156 +4,19 @@
 // a fake clock.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createContext, PhaseRegistry } from '@w40k/engine/core';
-import type { Action, EngineContext, PhaseHandler, State } from '@w40k/engine/core';
-import { SeedSource } from '@w40k/engine/rng';
 import { Phase, UnitStatus } from '@w40k/engine/state';
-import { InProcessLink, MemoryRoomStore, Room, SqliteRoomStore, TurnTimer, stateHashes, DEPLOYMENT_MAX_TIMEOUT_MS } from '../src/index.ts';
-import type { RoomStore, StoredResult } from '../src/index.ts';
+import type { PhaseHandler } from '@w40k/engine/core';
+import { InProcessLink, Room, TurnTimer, stateHashes, DEPLOYMENT_MAX_TIMEOUT_MS, MemoryRoomStore } from '../src/index.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
+import { ctxFor, makeRoom, playSome, seats, toyPhase, toyState } from './support/toy.ts';
+import type { Dict } from './support/toy.ts';
+import { contractEqualsMemory, restartFromFile, snapshotPruning } from './support/store-contract.ts';
 
-type Dict = { [key: string]: any };
+// ── SQLite store (node:sqlite; scripts/check-sqlite-driver.ts runs the same on better-sqlite3) ──
 
-function toyPhase(phase: number, extra: Partial<PhaseHandler> = {}): PhaseHandler {
-  return {
-    phase,
-    actionTypes: new Set(['ADD', 'END_TURN', 'END_MOVEMENT', 'END_DEPLOYMENT', 'DECLINE_WINDOW_STRATAGEM', 'PLACE_IN_RESERVES']),
-    validate: () => ({ valid: true }),
-    process: (_ctx, state, a: Action) => {
-      const p = String(a.player);
-      switch (a.type) {
-        case 'ADD':
-          return { success: true, changes: [{ op: 'set', path: `players.${p}.vp`, value: Number(state.players[p].vp) + Number(a.n ?? 1) }] };
-        case 'END_TURN':
-          return { success: true, changes: [{ op: 'set', path: 'meta.active_player', value: state.meta.active_player === 1 ? 2 : 1 }] };
-        case 'END_MOVEMENT':
-          return { success: true, changes: [{ op: 'set', path: 'meta.ended', value: Number(state.meta.ended ?? 0) + 1 }] };
-        case 'DECLINE_WINDOW_STRATAGEM':
-          return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: {} }, { op: 'set', path: 'meta.declined', value: a.window_id }] };
-        case 'PLACE_IN_RESERVES':
-          return { success: true, changes: [{ op: 'set', path: `units.${String(a.unit_id)}.status`, value: UnitStatus.IN_RESERVES }] };
-        default:
-          return { success: true, changes: [] };
-      }
-    },
-    ...extra,
-  };
-}
-
-function toyState(phase: number = Phase.MOVEMENT, units: Dict = {}): State {
-  return { meta: { phase, active_player: 1, battle_round: 1 }, players: { '1': { vp: 0 }, '2': { vp: 0 } }, units, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
-}
-
-const ctxFor = (handler: PhaseHandler = toyPhase(Phase.MOVEMENT)): EngineContext => createContext({ registry: new PhaseRegistry([handler]), seeds: new SeedSource({ freshSeed: () => 1 }) });
-
-function makeRoom(o: { store?: RoomStore; handler?: PhaseHandler; state?: State; spectators?: { token?: string; max?: number }; room?: string } = {}): Room {
-  return Room.create({ room: o.room ?? 'toy', ctx: ctxFor(o.handler), state: o.state ?? toyState(), tokens: { '1': 'a', '2': 'b' }, store: o.store, rngSeeds: 'none', snapshotEvery: 3, keepResults: 2, spectators: o.spectators });
-}
-
-function seats(room: Room): [InProcessLink, InProcessLink] {
-  const a = new InProcessLink(room, { player: 1, token: 'a' });
-  const b = new InProcessLink(room, { player: 2, token: 'b' });
-  assert.ok(a.connect() && b.connect());
-  return [a, b];
-}
-
-/** P1 adds, ends its turn, P2 adds, ends — `n` times. */
-function playSome(a: InProcessLink, b: InProcessLink, n: number): void {
-  for (let i = 0; i < n; i++) {
-    a.client.submit({ type: 'ADD', n: i + 1 });
-    a.client.submit({ type: 'END_TURN' });
-    b.client.submit({ type: 'ADD', n: 2 });
-    b.client.submit({ type: 'END_TURN' });
-  }
-  assert.deepEqual([...a.client.rejections, ...b.client.rejections], []);
-}
-
-// ── SQLite store ────────────────────────────────────────────────────────
-
-test('SqliteRoomStore keeps the RoomStore contract of the memory store', () => {
-  const stores: RoomStore[] = [new MemoryRoomStore(), openNodeSqliteStore(':memory:')];
-  const outs = stores.map((store) => {
-    const room = makeRoom({ store });
-    const [a, b] = seats(room);
-    playSome(a, b, 2); // 8 results, snapshots at 3 and 6
-    const snap = store.latestSnapshot('toy')!;
-    const after = store.resultsAfter('toy', 0).map((e: StoredResult) => e.result.seq);
-    assert.throws(() => store.createRoom({ room: 'toy', tokens: {}, config: {}, createdSeq: 0 }), /exists/);
-    assert.throws(() => store.appendResult('toy', { result: { ...room.lastResult(), seq: 42 }, roomState: {} }), /out of order/);
-    assert.equal(store.loadRoom('nope'), null);
-    assert.equal(store.latestSnapshot('nope'), null);
-    return { snapSeq: snap.seq, snapState: snap.state, roomState: snap.roomState, after, rec: store.loadRoom('toy'), all: store.resultsAfter('toy', 6) };
-  });
-  assert.equal(outs[0].snapSeq, 6);
-  assert.deepEqual(outs[0].after, [7, 8], 'trimmed at the snapshot');
-  assert.deepEqual(outs[1], outs[0], 'SQLite returns exactly what the memory store does');
-  (stores[1] as SqliteRoomStore).close();
-});
-
-test('SqliteRoomStore keeps only the latest snapshot(s) per room, rooms are independent', () => {
-  const store = openNodeSqliteStore(':memory:', { keepSnapshots: 2 });
-  const r1 = makeRoom({ store, room: 'r1' });
-  const r2 = makeRoom({ store, room: 'r2' });
-  const [a, b] = seats(r1);
-  playSome(a, b, 3); // 12 results: snapshots 0,3,6,9,12
-  const count = (room: string): number => Number((store.db.prepare('SELECT COUNT(*) AS n FROM net_snapshots WHERE room = ?').get(room) as Dict).n);
-  assert.equal(count('r1'), 2);
-  assert.equal(store.latestSnapshot('r1')!.seq, 12);
-  assert.equal(count('r2'), 1);
-  assert.equal(store.latestSnapshot('r2')!.seq, 0);
-  assert.equal(r2.currentSeq, 0);
-  store.close();
-});
-
-test('server restart on SQLite: the database file is reopened, the room restored and play continues equal to an uninterrupted room', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'w40k-net-'));
-  try {
-    const file = join(dir, 'rooms.db');
-    const store = openNodeSqliteStore(file);
-    const room = makeRoom({ store });
-    const [a, b] = seats(room);
-    playSome(a, b, 2);
-    a.client.submit({ type: 'ADD', n: 9 }); // seq 9: one result after the seq-9 snapshot? (3,6,9) -> none after
-    a.client.submit({ type: 'END_TURN' }); // seq 10: one stored result after the snapshot
-    const seq = room.currentSeq;
-    store.close(); // the process dies
-    const store2 = openNodeSqliteStore(file);
-    assert.equal(store2.resultsAfter('toy', store2.latestSnapshot('toy')!.seq).length, 1);
-    const back = Room.restore(store2, 'toy', () => ctxFor(), { rngSeeds: 'none', snapshotEvery: 3, keepResults: 2 });
-    assert.equal(back.currentSeq, seq);
-    assert.deepEqual(back.state, JSON.parse(JSON.stringify(room.state)));
-    // clients reconnect with their last seq and play on; a reference room that never died plays the same
-    const ref = makeRoom();
-    const [ra, rb] = seats(ref);
-    playSome(ra, rb, 2);
-    ra.client.submit({ type: 'ADD', n: 9 });
-    ra.client.submit({ type: 'END_TURN' });
-    const a2 = new InProcessLink(back, { player: 1, token: 'a' });
-    const b2 = new InProcessLink(back, { player: 2, token: 'b' });
-    a2.client.state = a.client.state;
-    a2.client.seq = a.client.seq;
-    b2.client.state = b.client.state;
-    b2.client.seq = b.client.seq;
-    assert.ok(a2.connect() && b2.connect());
-    assert.equal(a2.received[0].t, 'catch_up');
-    for (const [x, y] of [[b2, rb], [a2, ra]] as const) {
-      y.client.submit({ type: 'ADD', n: 4 });
-      y.client.submit({ type: 'END_TURN' });
-      x.client.submit({ type: 'ADD', n: 4 });
-      x.client.submit({ type: 'END_TURN' });
-    }
-    assert.deepEqual(stateHashes(back.state), stateHashes(ref.state));
-    assert.deepEqual(a2.client.hashes(), stateHashes(back.state));
-    assert.deepEqual(b2.client.desyncs, []);
-    store2.close();
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
+test('SqliteRoomStore keeps the RoomStore contract of the memory store', () => contractEqualsMemory(openNodeSqliteStore));
+test('SqliteRoomStore keeps only the latest snapshot(s) per room, rooms are independent', () => snapshotPruning(openNodeSqliteStore));
+test('server restart on SQLite: the database file is reopened, the room restored and play continues equal to an uninterrupted room', () => restartFromFile(openNodeSqliteStore));
 // ── spectators ──────────────────────────────────────────────────────────
 
 test('spectators: off by default, token and cap checked; they get the snapshot, every result, presence and notes', () => {
