@@ -15,3 +15,5 @@ Also here: `g25`, `g26`, `g28`, `g30` (Space Marines / Space Wolves) as recorded
 re-recordings; `godot-sw-stratagem-goldens.json.gz` was exported against these copies
 (`sw11e-stratagem-goldens.test.ts`, via `oracleBundleUrl`).
 
+Also `g27` and `g29` (exporter 2.0.0, sha256 as at 6061877): the Space Marines hook goldens
+(`godot-sm11e-hook-goldens.json.gz`, `sm11e-hook-goldens.test.ts`) address their 2.0.0 snapshots.
