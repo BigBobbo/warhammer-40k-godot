@@ -100,19 +100,17 @@ function afterAction(ctx: EngineContext, state: State, _action: Action, tx: Tx):
 
 /** The registered Shooting phase. */
 /**
- * Y5's replayer hook (PhaseHandler.unrecordedCompletion, landing in epic-bell):
- * the phase-completing action Godot could not record. For Shooting it is
- * always the AI's END_SHOOTING (the phase never auto-completes on entry).
- * Equivalent to `endAction` below; keep whichever mechanism the merge keeps.
+ * PhaseHandler.unrecordedCompletion (replay only): the phase-completing action
+ * Godot could not record. For Shooting it is always the AI's END_SHOOTING (the
+ * phase never auto-completes on entry).
  */
 function shootingUnrecordedCompletion(_ctx: EngineContext, state: State, _step: { phase: number; changes: readonly Change[] }): Action | null {
   return { type: 'END_SHOOTING', player: Number(state.meta?.active_player) };
 }
 
-export const shootingPhase: PhaseHandler & { unrecordedCompletion: typeof shootingUnrecordedCompletion } = {
+export const shootingPhase: PhaseHandler = {
   ...windowed,
   process: executeAction,
   afterAction,
-  endAction: 'END_SHOOTING',
   unrecordedCompletion: shootingUnrecordedCompletion,
 };

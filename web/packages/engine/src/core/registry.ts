@@ -73,12 +73,16 @@ export interface PhaseHandler {
    */
   completionHold?(ctx: EngineContext, state: State): string | null;
   /**
-   * The action that ends the phase on request (END_SHOOTING, ...): it emits
-   * phase_completed inside process_action, so Godot's recordings never contain
-   * it (action_taken is disconnected by then). A replay that sees Godot leave
-   * the phase with no recorded action dispatches it.
+   * Replay only (Godot oracle gap): an action that completed the phase inside
+   * process_action is never recorded — PhaseManager disconnects the outgoing
+   * phase's action_taken before BasePhase emits it — so a bundle shows the
+   * phase change after the PREVIOUS action. The replayer asks the handler for
+   * that action (inferred from the phase state and Godot's recorded writes of
+   * the phase step: `step.changes`, the source of an AI decision the action
+   * carried, e.g. a set-up's positions; empty when the recording has no
+   * diffs) and dispatches it. Null: none can be inferred.
    */
-  readonly endAction?: string;
+  unrecordedCompletion?(ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[] }): Action | null;
   /**
    * A phase's execute_action override that runs AFTER BasePhase.execute_action
    * returned, i.e. after action_taken and the completion check (Shooting /

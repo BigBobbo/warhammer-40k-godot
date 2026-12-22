@@ -2,9 +2,12 @@
 // Replay recorded Godot games through the engine and print a progress line per file.
 //
 //   node web/packages/engine/src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects]
-//        [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] FILE...
+//        [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] [--assist-entry] FILE...
 // --segments (engine mode): per-phase segment replay (segments.ts): every stretch
 // Godot spent in PHASE, each from Godot's own state at its entry; one line per segment.
+// --assist-entry (with --segments, diagnostics): when the phase a segment leaves has
+// no handler, take its exit writes from Godot's entry transition (segments.ts
+// assistUnportedEntry); the segment line says how many paths were taken.
 // --assist-residuals (engine mode, diagnostics): apply the hidden writes Godot
 // recorded in the diff goldens of the SAME game (codex hooks not ported yet) at
 // their hash points, and print each one (assist.ts). Not a parity result.
@@ -52,6 +55,7 @@ function main(argv: string[]): number {
   let uiEffects = true;
   let assistFile = '';
   let assistPaths: string[] = [];
+  let assistEntry = false;
   let segmentPhases: number[] = [];
   let entryFrom: 'complete' | 'after' = 'complete';
   let entryDraws = 0;
@@ -65,6 +69,7 @@ function main(argv: string[]): number {
     else if (a.startsWith('--max-actions=')) maxActions = Number(a.slice(14));
     else if (a.startsWith('--segment-entry=')) entryFrom = a.slice('--segment-entry='.length) === 'after' ? 'after' : 'complete';
     else if (a.startsWith('--entry-draws=')) entryDraws = Number(a.slice('--entry-draws='.length));
+    else if (a === '--assist-entry') assistEntry = true;
     else if (a.startsWith('--segments=')) {
       try {
         segmentPhases = segmentPhases.concat(a.slice('--segments='.length).split(',').filter((x) => x !== '').map(parsePhase));
@@ -74,7 +79,7 @@ function main(argv: string[]): number {
       }
     }
     else if (a === '--help' || a === '-h') {
-      process.stdout.write('usage: node src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects] [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] [--segment-entry=complete|after] [--entry-draws=N] FILE...\n');
+      process.stdout.write('usage: node src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects] [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] [--segment-entry=complete|after] [--entry-draws=N] [--assist-entry] FILE...\n');
       return 0;
     } else files.push(a);
   }
@@ -82,7 +87,7 @@ function main(argv: string[]): number {
     process.stderr.write(`unknown mode ${mode}\n`);
     return 2;
   }
-  if (segmentPhases.length > 0) return segmentsMain(files, segmentPhases, json, uiEffects, entryFrom, entryDraws);
+  if (segmentPhases.length > 0) return segmentsMain(files, segmentPhases, json, uiEffects, assistEntry, entryFrom, entryDraws);
   const reports: ReplayReport[] = [];
   let code = 0;
   for (const f of files) {
@@ -127,14 +132,14 @@ function main(argv: string[]): number {
   return code;
 }
 
-function segmentsMain(files: string[], phases: number[], json: boolean, uiEffects: boolean, entryFrom: 'complete' | 'after' = 'complete', entryDraws = 0): number {
+function segmentsMain(files: string[], phases: number[], json: boolean, uiEffects: boolean, assistUnportedEntry = false, entryFrom: 'complete' | 'after' = 'complete', entryDraws = 0): number {
   const all: SegmentReport[] = [];
   let code = 0;
   for (const f of files) {
     try {
       const source = toReplaySource(readReplayFile(f) as { [key: string]: unknown }, basename(f));
       const beforeAction = uiEffects ? (s: { [k: string]: any }) => void applyTokenLoadoutStamping(s) : undefined;
-      const byPhase = replayPhaseSegments(source, phases, { beforeAction, entryFrom, entryDraws });
+      const byPhase = replayPhaseSegments(source, phases, { beforeAction, assistUnportedEntry, entryFrom, entryDraws });
       for (const p of phases) {
         const rs = byPhase.get(p) ?? [];
         all.push(...rs);

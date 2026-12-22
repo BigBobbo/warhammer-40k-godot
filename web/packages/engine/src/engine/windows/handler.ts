@@ -78,6 +78,7 @@ export function withStratagemWindows(handler: PhaseHandler, spec: WindowPhaseSpe
       return result;
     },
     shouldComplete: handler.shouldComplete,
+    unrecordedCompletion: handler.unrecordedCompletion,
     completionHold(ctx: EngineContext, state: State) {
       if (windowBlocksPhaseCompletion(state)) return 'stratagem_window';
       return handler.completionHold?.(ctx, state) ?? null;

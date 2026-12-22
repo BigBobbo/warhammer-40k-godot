@@ -48,6 +48,7 @@ import { EXTENDED_HASH_KEYS, HASH_META_EXCLUDE, EXTENDED_HASH_TS_ONLY } from '..
 import { Phase, phaseName } from '../state/schema.ts';
 import { engineContextFor } from './engine-context.ts';
 import { primeSecondaryRng } from '../missions/secondary/recover.ts';
+import { engineRegistry } from './registry.ts';
 import { drive, extendedStateHash, newReport, stateHash } from './replayer.ts';
 import type { ReplayOptions, ReplayStop, StopReason } from './replayer.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
@@ -98,6 +99,10 @@ export interface SegmentReport {
   stop: ReplayStop | null;
   /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
   exitCheck?: ExitCheck;
+  /** SegmentOptions.assistUnportedEntry applied at this segment's entry (the paths taken: entryAssisted). */
+  assistedEntry?: boolean;
+  /** assistUnportedEntry: hashed paths taken from Godot's entry transition (the unported previous phase's exit writes). */
+  entryAssisted?: string[];
 }
 
 export interface ExitCheck {
@@ -111,6 +116,15 @@ export interface ExitCheck {
 }
 
 export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash'> {
+  /**
+   * Diagnostics: when the phase being left has NO handler (its exit cannot
+   * run), take the hashed paths Godot wrote in the entry transition that the
+   * engine left different from Godot's value — the unported exit's writes,
+   * e.g. COMMAND's end-of-phase scoring before MOVEMENT — from the recording,
+   * at the entry's hash point. Counted in SegmentReport.entryAssisted; not a
+   * parity result for the entry itself.
+   */
+  assistUnportedEntry?: boolean;
   /**
    * The context a segment runs with. Default: engineContextFor(source) with a
    * SeedSource at entry.rngCounter (test-seed recordings). A custom one must do
@@ -173,6 +187,21 @@ function valueAt(state: State, path: string): unknown {
   return cur;
 }
 
+/** Set (or, for undefined, delete) the value at a dot path, creating dicts on the way. */
+function putValue(state: State, path: string, value: unknown): void {
+  const segs = path.split('.');
+  let cur: any = state;
+  for (const seg of segs.slice(0, -1)) {
+    const k = Array.isArray(cur) ? Number(seg) : seg;
+    if (cur[k] === undefined || cur[k] === null || typeof cur[k] !== 'object') cur[k] = {};
+    cur = cur[k];
+  }
+  const last = segs[segs.length - 1];
+  const k = Array.isArray(cur) ? Number(last) : last;
+  if (value === undefined) delete cur[k];
+  else cur[k] = value;
+}
+
 function sameJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -185,6 +214,19 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 const same = (a: unknown, b: unknown): boolean => sameJson(sanitizeForJson(a), sanitizeForJson(b));
+
+/** Drop wall-clock `timestamp` keys (outside the extended hash: state/hash.ts stripTimestamps). */
+function noTimestamps(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(noTimestamps);
+  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v as object).filter(([k]) => k !== 'timestamp').map(([k, x]) => [k, noTimestamps(x)]));
+  return v;
+}
+
+/** Equal as the hashes see the path (usage_history timestamps are not hashed). */
+function sameHashed(path: string, a: unknown, b: unknown): boolean {
+  if (path.startsWith('stratagem_manager.usage_history')) return same(noTimestamps(sanitizeForJson(a)), noTimestamps(sanitizeForJson(b)));
+  return same(a, b);
+}
 
 /** Is a path inside what the hashes cover (stateHashView, plus extendedStateHashView when checked)? history / phase_log are not. */
 function hashedPath(path: string, extended: boolean): boolean {
@@ -201,10 +243,10 @@ function exitCheck(engine: State, godot: State, step: ReplayStep, engineChanges:
   const missing: string[] = [];
   let reproduced = 0;
   for (const p of recorded) {
-    if (same(valueAt(engine, p), valueAt(godot, p))) reproduced++;
+    if (sameHashed(p, valueAt(engine, p), valueAt(godot, p))) reproduced++;
     else if (!written.has(p)) missing.push(p);
   }
-  const wrong = [...written].filter((p) => !same(valueAt(engine, p), valueAt(godot, p)));
+  const wrong = [...written].filter((p) => !sameHashed(p, valueAt(engine, p), valueAt(godot, p)));
   return { toPhase: step.phase, reproduced, missing, wrong };
 }
 
@@ -214,9 +256,33 @@ function decisionCursor(source: ReplaySource, prevStep: number): number | undefi
   return prevStep < 0 ? 0 : source.steps[prevStep].aiWindowDecisionsAt;
 }
 
-function defaultCtx(source: ReplaySource, entry: SegmentEntry): EngineContext {
+/**
+ * The first AI window decision the engine answers when the phase being LEFT
+ * has no handler: the windows Godot answered in the transition for that phase
+ * (e.g. command_phase_main as COMMAND ended; next_action_index points past
+ * them) are skipped, since nothing will open them. With a handler the leaving
+ * phase's unrecorded completion runs and answers them (entry.aiWindowDecisionCursor).
+ */
+export function entryDecisionCursor(source: ReplaySource, entry: SegmentEntry, phase: number, leavingHasHandler: boolean): number | undefined {
+  const cur = entry.aiWindowDecisionCursor;
+  if (leavingHasHandler || cur === undefined || source.aiWindowDecisions === undefined) return cur;
+  const upTo = source.steps[entry.enterStep].aiWindowDecisionsAt ?? cur;
+  let c = cur;
+  while (c < upTo && Number(source.aiWindowDecisions[c]?.phase_type) !== phase) c++;
+  return c;
+}
+
+/**
+ * The context a segment runs with by default: Godot's seed counter at the
+ * entry, the recorded AI window decisions from the entry's cursor, the
+ * secondary deck stream primed. `parts` adds context parts (e.g. services) —
+ * a custom ctxFor should build on this rather than on engineContextFor.
+ */
+export function segmentContext(source: ReplaySource, entry: SegmentEntry, parts: Partial<Parameters<typeof engineContextFor>[1]> = {}): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: entry.rngCounter ?? source.rng.counter }) : new SeedSource();
-  const ctx = engineContextFor(source, { seeds });
+  const phase = Number(source.steps[entry.enterStep].phase);
+  const leaving = engineRegistry().get(entry.fromPhase) !== undefined;
+  const ctx = engineContextFor(source, { seeds, ...parts }, { windowDecisionCursor: entryDecisionCursor(source, entry, phase, leaving) ?? 0 });
   // Godot never saves the secondary deck RNG: continue its stream from where the recording had it (bench: deck seed = test seed).
   if (source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, entry.enterStep, source.rng.testModeSeed);
   return ctx;
@@ -307,11 +373,36 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       continue;
     }
     const state = pre.state;
-    const ctx = (opts.ctxFor ?? defaultCtx)(source, entry);
+    const ctx = (opts.ctxFor ?? segmentContext)(source, entry);
     const report = newReport(source, 'engine');
     // The first phase of the game is entered with no phase running (startPhase), as replay() does.
     const entryKind = after || prevStep < 0 ? 'start' : 'complete';
-    const res = drive({ source, ctx, mode: 'engine', playback: null, opts, report, state, start: e, end, entry: entryKind });
+    let segOpts: SegmentOptions = opts;
+    if (opts.assistUnportedEntry && entryKind === 'complete' && ctx.registry.get(fromPhase) === undefined) {
+      const godotAfterEntry = cloneValue(state);
+      applyRecorded(godotAfterEntry, steps[e]);
+      const ext = opts.checkExtendedHash ?? true;
+      const paths = [...new Set(recordedPaths(steps[e]).filter((p) => hashedPath(p, ext)))];
+      const inner = opts.atHashPoint;
+      segOpts = {
+        ...opts,
+        atHashPoint: (s: State, st: ReplayStep) => {
+          if (st.step === e) {
+            const taken: string[] = [];
+            for (const p of paths) {
+              const want = valueAt(godotAfterEntry, p);
+              if (sameHashed(p, valueAt(s, p), want)) continue;
+              putValue(s, p, cloneValue(want));
+              taken.push(p);
+            }
+            rep.entryAssisted = taken;
+            rep.assistedEntry = true;
+          }
+          inner?.(s, st);
+        },
+      };
+    }
+    const res = drive({ source, ctx, mode: 'engine', playback: null, opts: segOpts, report, state, start: e, end, entry: entryKind });
     rep.actionsReplayed = report.actionsReplayed;
     rep.phaseChangesMatched = report.phaseChangesMatched;
     rep.stop = report.stop;
@@ -357,10 +448,11 @@ export function parsePhase(text: string): number {
 export function formatSegment(r: SegmentReport): string {
   const exit = r.exitPhase === null ? 'game end' : phaseName(r.exitPhase);
   const head = `${r.label} ${r.phaseName}#${r.segment} [steps ${r.entry.enterStep}..${r.exitStep ?? 'end'}, R${r.battleRound ?? '?'} P${r.activePlayer ?? '?'}, rng ${r.entry.rngCounter ?? '-'}, -> ${exit}]: ${r.actionsReplayed}/${r.actions} actions, ${r.phaseChangesMatched} phase changes`;
+  const ea = r.entryAssisted && r.entryAssisted.length > 0 ? ` [entry assisted: ${r.entryAssisted.length} path(s) of the unported ${phaseName(r.entry.fromPhase)} exit]` : '';
   const xc = r.exitCheck ? ` (exit writes: ${r.exitCheck.reproduced} reproduced, ${r.exitCheck.missing.length} missing, ${r.exitCheck.wrong.length} wrong${r.exitCheck.wrong.length ? ': ' + r.exitCheck.wrong.slice(0, 5).join(', ') : ''})` : '';
-  if (r.status === 'exact') return `${head} — EXACT`;
-  if (r.status === 'exact_to_exit') return `${head} — EXACT up to the exit: no handler for ${exit}${xc}`;
+  if (r.status === 'exact') return `${head} — EXACT${ea}`;
+  if (r.status === 'exact_to_exit') return `${head} — EXACT up to the exit${ea}: no handler for ${exit}${xc}`;
   const s = r.stop!;
   const hashes = s.expectedHash !== undefined ? ` (expected hash ${s.expectedHash}, got ${s.actualHash})` : '';
-  return `${head} — ${r.status.toUpperCase()} at action ${s.index} ${s.actionType ?? '-'} in ${s.phaseName}: ${s.reason}: ${s.detail}${hashes}${xc}`;
+  return `${head} — ${r.status.toUpperCase()}${ea} at action ${s.index} ${s.actionType ?? '-'} in ${s.phaseName}: ${s.reason}: ${s.detail}${hashes}${xc}`;
 }
