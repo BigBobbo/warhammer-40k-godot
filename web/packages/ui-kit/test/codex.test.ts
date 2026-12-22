@@ -10,13 +10,13 @@ import { Window } from 'happy-dom';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action } from '@w40k/engine/core';
 import { astartesDoctrines } from '@w40k/engine/codex';
-import { CODEX_PROMPTS, codexFormationOptions } from '../src/codex/index.ts';
+import { CODEX_PROMPTS, codexFormationOptions, custodesStepRoute } from '../src/codex/index.ts';
 import { SPLIT_GROUP } from '../src/codex/space-wolves.ts';
 import { formationsRequest } from '../src/forms.ts';
 import { mountPrompt, offerCostText, pendingRequests } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
-import type { State, UiModel } from '../src/model.ts';
-import { codexScenarios } from './codex-scenarios.ts';
+import type { Dict, State, UiModel } from '../src/model.ts';
+import { G28, G11, codexScenarios, humanContext, recordedStates } from './codex-scenarios.ts';
 import type { Scenario } from './scenarios.ts';
 
 function scenario(id: string): Scenario {
@@ -151,4 +151,68 @@ test('sw_formations: the UNIT SPLITS (SPACE WOLVES) rows come first (FormationsD
   // Rows no codex claims keep the core's shape and order.
   const core = req.options.filter((o) => o.group !== SPLIT_GROUP);
   assert.deepEqual(codexFormationOptions(sc.state, core), core);
+});
+
+// ── Custodes step routing (Main.gd:3097-3112, FightController.gd:2984-2992) ──
+// Recorded states before a Custodes PILE_IN / CONSOLIDATE (g28) and PLACE_REINFORCEMENT
+// (g11, Custodes mirror). The detachments in these games have no unit_selected_to_* stratagem, and the
+// Custodes stratagem module (Z4, CustodesCodex11e.player_has_window_stratagem) is not on
+// this branch yet: the positive cases register a STUB player_has_window_stratagem under
+// the script name Godot asks (labelled below), the negative ones use the real registry.
+
+function before(path: string, pred: (a: Dict, st: State) => boolean): { st: State; action: Dict } {
+  const { source, states } = recordedStates(path);
+  for (let i = 1; i < source.steps.length; i++) {
+    const a = source.steps[i].action as Dict | undefined;
+    if (source.steps[i].kind === 'action' && a && pred(a, states[i - 1])) return { st: cloneValue(states[i - 1]) as State, action: a };
+  }
+  throw new Error(`${path}: no such recorded action`);
+}
+const custodesUnit = (st: State, uid: unknown): boolean => /CUSTOD/.test(JSON.stringify(st.units?.[String(uid)]?.meta?.keywords ?? []));
+
+function stubbed(source: Parameters<typeof humanContext>[0], script: string, windows: readonly string[]): ReturnType<typeof humanContext> {
+  const ctx = humanContext(source);
+  // STUB (not Godot data): `script`'s player_has_window_stratagem says yes for `windows`.
+  ctx.codex.register('player_has_window_stratagem', (_e, _p, w) => windows.includes(String(w)), `${script}.player_has_window_stratagem`);
+  return ctx;
+}
+
+test('custodesStepRoute: no unit_selected_to_* stratagem in the army -> no routing (the move starts at once)', () => {
+  const { source } = recordedStates(G28);
+  const ctx = humanContext(source);
+  const pile = before(G28, (a, st) => a.type === 'PILE_IN' && custodesUnit(st, a.unit_id ?? a.actor_unit_id));
+  const cons = before(G28, (a, st) => a.type === 'CONSOLIDATE' && custodesUnit(st, a.unit_id ?? a.actor_unit_id));
+  assert.equal(custodesStepRoute(ctx, pile.st, 'pile_in', String(pile.action.unit_id ?? pile.action.actor_unit_id)), null);
+  assert.equal(custodesStepRoute(ctx, cons.st, 'consolidate', String(cons.action.unit_id ?? cons.action.actor_unit_id)), null);
+});
+
+test('custodesStepRoute: pile-in / consolidation route CUS11E_SELECT_* for the owner when Custodes or SM has the window (stub hook)', () => {
+  const { source } = recordedStates(G28);
+  const pile = before(G28, (a, st) => a.type === 'PILE_IN' && custodesUnit(st, a.unit_id ?? a.actor_unit_id));
+  const uid = String(pile.action.unit_id ?? pile.action.actor_unit_id);
+  const owner = Number(pile.st.units[uid].owner);
+  const cus = stubbed(source, 'CustodesCodex11e', ['unit_selected_to_pile_in', 'unit_selected_to_consolidate']);
+  assert.deepEqual(custodesStepRoute(cus, pile.st, 'pile_in', uid), { type: 'CUS11E_SELECT_PILE_IN_UNIT', unit_id: uid, player: owner });
+  assert.deepEqual(custodesStepRoute(cus, pile.st, 'consolidate', uid), { type: 'CUS11E_SELECT_CONSOLIDATION_UNIT', unit_id: uid, player: owner });
+  // SMCodex11e also opens them (FightController.gd:2986-2988: TACTICAL FOCUS).
+  const sm = stubbed(source, 'SMCodex11e', ['unit_selected_to_consolidate']);
+  assert.equal(custodesStepRoute(sm, pile.st, 'pile_in', uid), null);
+  assert.equal(custodesStepRoute(sm, pile.st, 'consolidate', uid)?.type, 'CUS11E_SELECT_CONSOLIDATION_UNIT');
+});
+
+test('custodesStepRoute: ingress routes once per unit (MovementPhase._cus11e_ingress_asked), Custodes only; the engine accepts it', () => {
+  const { source } = recordedStates(G11);
+  const ing = before(G11, (a, st) => a.type === 'PLACE_REINFORCEMENT' && custodesUnit(st, a.unit_id));
+  const uid = String(ing.action.unit_id);
+  assert.equal(custodesStepRoute(humanContext(source), ing.st, 'ingress', uid), null, 'real registry: no ingress stratagem');
+  assert.equal(custodesStepRoute(stubbed(source, 'SMCodex11e', ['unit_selected_to_ingress']), ing.st, 'ingress', uid), null, 'Main.gd:3104 asks CustodesCodex11e only');
+  const ctx = stubbed(source, 'CustodesCodex11e', ['unit_selected_to_ingress']);
+  const a = custodesStepRoute(ctx, ing.st, 'ingress', uid);
+  assert.equal(a?.type, 'CUS11E_SELECT_INGRESS_UNIT');
+  const st = cloneValue(ing.st) as State;
+  const r = dispatch(ctx, st, a!);
+  assert.equal(r.success, true, `${r.error ?? ''}`);
+  // No card is offered (no stratagem data behind the stub): the engine answers ready at once, and marks the unit asked.
+  assert.equal((r.result as Dict | undefined)?.cus11e_ingress_unit_ready, uid);
+  assert.equal(custodesStepRoute(ctx, st, 'ingress', uid), null, 'asked once per unit');
 });

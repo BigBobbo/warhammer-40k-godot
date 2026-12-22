@@ -94,7 +94,8 @@ export function codexPhaseRequests(ctx: EngineContext, state: State, offers: rea
   return { requests, consumed };
 }
 
-export { CUSTODES_PROMPTS } from './custodes.ts';
+export { CUSTODES_PROMPTS, STEP_ROUTES, custodesStepRoute } from './custodes.ts';
+export type { CustodesStep } from './custodes.ts';
 export { SPACE_WOLVES_PROMPTS } from './space-wolves.ts';
 
 // ── dynamic registry (Y5): modules registered at run time (hosts, tests, factions without a static
