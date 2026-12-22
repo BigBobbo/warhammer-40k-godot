@@ -10,7 +10,7 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
-import { DIALOGS, confirmRequest, mountHud, mountPrompt, pendingRequests, requestFromResult } from '../src/index.ts';
+import { DIALOGS, SCRIPT_DIALOGS, attackAssignmentRequest, characterAttachRequest, confirmRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 import raw from './generated/states.json';
 
@@ -122,29 +122,30 @@ function gallery(): void {
     return { req, sc };
   };
   const fight = byId('fight');
-  const enemies = (Object.values(fight.state.units) as State[]).filter((u: State) => u.owner === 2 && (u.models ?? []).some((m: State) => m.alive)).slice(0, 3) as State[];
-  const me = fight.state.units[fight.selectedUnitId!] as State;
+  const deploy = byId('deployment');
+  const fctx = contextFor(fight.state);
+  const dctx = contextFor(deploy.state);
+  const enemies = Object.values(fight.state.units).filter((u) => (u as State).owner === 2).slice(0, 3) as State[];
+  const real2 = (sc: DemoScenario, req: DecisionRequest | null, what: string): { req: DecisionRequest; sc: DemoScenario } => {
+    if (req === null) throw new Error(`no ${what} request on ${sc.id}`);
+    return { req, sc };
+  };
   const cards: Array<{ name: string; req: DecisionRequest; sc: DemoScenario }> = [
     { name: 'stratagem — StratagemDialog (cf_g01 movement_phase_end window)', ...real('movement_window', 'StratagemDialog') },
     { name: 'dice — CommandRerollDialog (cf_g01 charge roll)', ...real('charge_reroll', 'CommandRerollDialog') },
     { name: 'choose — HeroicInterventionDialog (cf_g01)', ...real('charge_hi', 'HeroicInterventionDialog') },
     { name: 'dice — BattleShockSequenceDialog (cf_g01)', ...real('command', 'BattleShockSequenceDialog') },
     { name: 'choose — SecondaryMissionReviewDialog (cf_g01)', ...real('command', 'SecondaryMissionReviewDialog') },
+    { name: 'multi — CharacterAttachDialog (cf_g01 deployment)', ...real2(deploy, characterAttachRequest(dctx, deploy.state, 'U_CUSTODIAN_GUARD_A'), 'attach') },
+    { name: 'multi — TransportEmbarkDialog (cf_g01 Stompa)', ...real2(deploy, transportEmbarkRequest(dctx, deploy.state, 'U_STOMPA_A'), 'embark') },
+    { name: 'assign — AttackAssignmentDialog (cf_g01 fight)', ...real2(fight, attackAssignmentRequest(fctx, fight.state, fight.selectedUnitId!), 'attacks') },
+    { name: 'board — PileInDialog (cf_g01 fight)', ...real2(fight, pileInRequest(fight.state, fight.selectedUnitId!), 'pile in') },
     { name: 'confirm — EndFightConfirmationDialog', sc: fight, req: confirmRequest('EndFightConfirmationDialog', 1, { type: 'END_FIGHT', player: 1 }, 'Units can still fight. End the Fight phase?') },
     {
-      name: 'multi — MarkedForDeathDialog (pick 2)',
+      // Marked for Death is retired from the 11e deck: no state reaches it; the request is hand-built.
+      name: 'multi — MarkedForDeathDialog (hand-built: card retired in 11e)',
       sc: fight,
-      req: { key: 'g:mfd', dialog: 'MarkedForDeathDialog', variant: 'multi', player: 1, title: 'Marked for Death', body: 'Pick the Alpha target, then the Gamma target', options: enemies.map((u) => ({ id: u.id, label: String(u.meta?.name), action: { type: 'X' } })), pick: { min: 2, max: 2, submit: (ids) => ({ type: 'RESOLVE_MARKED_FOR_DEATH', player: 2, alpha_targets: ids.slice(0, 1), gamma_target: ids[1] }) } },
-    },
-    {
-      name: 'assign — AttackAssignmentDialog (weapons → targets)',
-      sc: fight,
-      req: { key: 'g:aa', dialog: 'AttackAssignmentDialog', variant: 'assign', player: 1, title: `Assign attacks — ${me.meta?.name}`, options: [], assign: { rows: (me.meta?.weapons ?? []).filter((w: State) => w.type === 'Melee').map((w: State) => ({ id: String(w.name), label: String(w.name) })), targets: enemies.map((u) => ({ id: u.id, label: String(u.meta?.name) })), submit: (map) => ({ type: 'ASSIGN_ATTACKS', player: 1, unit_id: me.id, assignments: map }) } },
-    },
-    {
-      name: 'board — PileInDialog',
-      sc: fight,
-      req: { key: 'g:pi', dialog: 'PileInDialog', variant: 'board', player: 1, title: `Pile in — ${me.meta?.name}`, body: 'Drag models up to 3" towards the closest enemy on the board, then confirm.', options: [{ id: 'ok', label: 'Confirm pile-in', tone: 'primary', action: { type: 'PILE_IN', player: 1, unit_id: me.id, movements: {} } }], decline: { id: 'skip', label: 'Skip', tone: 'decline', action: { type: 'SKIP_PILE_IN', player: 1, unit_id: me.id } } },
+      req: { key: 'g:mfd', dialog: 'MarkedForDeathDialog', variant: 'multi', player: 1, title: 'Marked for Death', body: 'Pick the Alpha target, then the Gamma target', options: enemies.map((u) => ({ id: String(u.id), label: String(u.meta?.name), action: { type: 'X' } })), pick: { min: 2, max: 2, submit: (ids) => ({ type: 'RESOLVE_MARKED_FOR_DEATH', player: 2, alpha_targets: ids.slice(0, 1), gamma_target: ids[1] }) } },
     },
   ];
   for (const c of cards) {
@@ -159,6 +160,10 @@ function gallery(): void {
   table.className = 'uk-panel demo-dialogs';
   table.innerHTML = `<h3>Godot's 33 dialogs → prompt variants</h3><table class="uk-table"><thead><tr><th>Dialog</th><th>Variant</th><th>Answers</th></tr></thead><tbody>${DIALOGS.map((d) => `<tr data-dialog="${d.id}"><td>${d.id}</td><td>${d.variant}</td><td class="uk-tiny">${[...d.use, ...d.decline].join(', ') || '—'}</td></tr>`).join('')}</tbody></table>`;
   host.appendChild(table);
+  const t2 = document.createElement('div');
+  t2.className = 'uk-panel demo-dialogs demo-script-dialogs';
+  t2.innerHTML = `<h3>40k/scripts dialogs → builders</h3><table class="uk-table"><thead><tr><th>Dialog</th><th>Variant</th><th>Builder</th><th>Notes</th></tr></thead><tbody>${SCRIPT_DIALOGS.map((d) => `<tr data-dialog="${d.id}"><td>${d.id}</td><td>${d.variant}</td><td>${d.builder ?? '—'}</td><td class="uk-tiny">${d.note}</td></tr>`).join('')}</tbody></table>`;
+  host.appendChild(t2);
 }
 
 function route(): void {

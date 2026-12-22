@@ -89,6 +89,7 @@ export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenari
     if (s === undefined) throw new Error(`no engine state captured at cf_g01 step ${step}`);
     return cloneValue(s) as State;
   };
+  list.push(mk('deployment', 'Deployment — Player 1 to deploy (recorded start)', 0, cloneValue(source.initialState) as State, 'U_CUSTODIAN_GUARD_A', 1));
   list.push(mk('command', 'Round 2 Command — battle-shock tests and the secondary card review', 238, need(238), null));
   {
     const s = need(218);

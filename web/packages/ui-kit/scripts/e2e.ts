@@ -81,6 +81,7 @@ const EXPECT: { [id: string]: string | null } = {
   charge_reroll: 'CommandRerollDialog',
   charge_hi: 'HeroicInterventionDialog',
   fight: null,
+  deployment: null,
 };
 
 try {
@@ -164,7 +165,9 @@ try {
     const cards = page.locator('.demo-card');
     for (let i = 0; i < (await cards.count()); i++) variants.add((await cards.nth(i).getAttribute('data-variant')) ?? '');
     check(['stratagem', 'dice', 'choose', 'confirm', 'multi', 'assign', 'board'].every((v) => variants.has(v)), `${vp.name} gallery covers the 7 variants (${[...variants].join(',')})`);
-    check((await page.locator('.demo-dialogs tbody tr').count()) === 33, `${vp.name} gallery lists 33 dialogs`);
+    check((await page.locator('.demo-dialogs:not(.demo-script-dialogs) tbody tr').count()) === 33, `${vp.name} gallery lists 33 dialogs`);
+    check((await page.locator('.demo-script-dialogs tbody tr').count()) === 10, `${vp.name} gallery lists the 10 script dialogs`);
+    for (const d of ['CharacterAttachDialog', 'TransportEmbarkDialog', 'AttackAssignmentDialog', 'PileInDialog']) check((await page.locator(`.demo-card [data-uk-dialog="${d}"]`).count()) === 1, `${vp.name} gallery: ${d} from a cf_g01 state`);
     await shot('gallery');
 
     check(errors.length === 0, `${vp.name} no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
