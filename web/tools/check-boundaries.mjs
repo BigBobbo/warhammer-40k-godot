@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+// Import-boundary rules for web/apps and web/packages (Phase 0, .llm/phase0-workspace-design.md §2.5, A14).
+// Part of `npm run lint`. A regex over import specifiers (static and dynamic import, export … from, require):
+//
+//   1. a relative import that leaves its app or package root (web/apps/<a>/, web/packages/<p>/);
+//   2. an absolute '/js/' or '/calc/' module specifier in a JS/TS module (the builder's index.html keeps its
+//      root-absolute imports: they resolve inside its own Vite root);
+//   3. a package importing from an app (a path into web/apps/, or @w40k/app-*);
+//   4. an app importing another app (a path into another web/apps/<b>/, or @w40k/app-<b>);
+//   5. the string "server/public" in the code that ships (web/apps, web/packages, web/tools/vite), except in the
+//      files listed in web/tools/strangler-facades.json. Once server/public is gone (Phase 0 S8) that list must
+//      be [] and this check fails otherwise;
+//   6. a relative import of a builder-core module (packages/builder-core, or the legacy
+//      server/public/js/{builder/{store,importers,api}.js, lib/{gameformat,dckit,data-patches,detachment-rules,
+//      enhancement-rules}.mjs}) from outside builder-core: a page must load store.js through exactly ONE
+//      specifier, @w40k/builder-core/<name> (D1: one module instance per app).
+// Rule 1 allows, besides its own root:
+//   - 40k/data/version_history.json, the one version source @w40k/version imports as JSON (D5);
+//   - web/tools/** from files that do not ship (anything outside the app's or package's src/: vite.config.mjs
+//     imports tools/vite/app-preset.mjs, e2e scripts import tools/e2e/harness.mjs).
+// (A14) The facade files forward into server/public with a relative import that leaves their package: the
+// allow-list exempts them from rules 1, 5 and 6.
+//
+//   node tools/check-boundaries.mjs [--root DIR]     (DIR: the web/ directory to check; default this web/)
+// Exit 0 = no violation; 1 = violations (each printed as "BOUNDARY rule <n> file:line 'spec': why").
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { join, relative, resolve, dirname, sep, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'dist-next', 'dist.tmp', 'dist.old', 'test-results', 'screenshots', '.build']);
+const CODE = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts']);
+const TEXT = new Set([...CODE, '.html', '.json', '.css', '.webmanifest']);
+const BUILDER_CORE_LEGACY = /server[\\/]public[\\/]js[\\/](builder[\\/](store|importers|api)\.js|lib[\\/](gameformat|dckit|data-patches|detachment-rules|enhancement-rules)\.mjs)$/;
+
+function files(dir, out = []) {
+  if (!existsSync(dir)) return out;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) files(join(dir, e.name), out); }
+    else if (TEXT.has(extname(e.name))) out.push(join(dir, e.name));
+  }
+  return out;
+}
+
+/** Block comments and whole-line // comments blanked (newlines kept, so line numbers stay right). */
+function stripComments(text) {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+    .replace(/^[ \t]*\/\/.*$/gm, (m) => ' '.repeat(m.length));
+}
+
+/** [{ spec, line }] of the import specifiers in a module or HTML file. */
+export function specifiers(text) {
+  const t = stripComments(text);
+  const out = [];
+  const lineAt = (i) => t.slice(0, i).split('\n').length;
+  const res = [
+    /\b(?:import|export)\s+(?:type\s+)?(?:[\w$*{}\s,]*?\s+from\s*)?(['"])([^'"\n]+)\1/g,
+    /\bimport\(\s*(['"])([^'"\n]+)\1\s*[,)]/g,
+    /\brequire\(\s*(['"])([^'"\n]+)\1\s*\)/g,
+  ];
+  for (const re of res) for (const m of t.matchAll(re)) out.push({ spec: m[2], line: lineAt(m.index) });
+  return out;
+}
+
+export function checkBoundaries({ web = fileURLToPath(new URL('..', import.meta.url)), repo = resolve(web, '..') } = {}) {
+  const violations = [];
+  const facadesFile = join(web, 'tools', 'strangler-facades.json');
+  let facades = [];
+  if (existsSync(facadesFile)) {
+    try { facades = JSON.parse(readFileSync(facadesFile, 'utf8')); } catch (e) { violations.push({ rule: 5, at: 'tools/strangler-facades.json', why: `not JSON: ${e.message}` }); }
+  }
+  if (!Array.isArray(facades)) { violations.push({ rule: 5, at: 'tools/strangler-facades.json', why: 'must be a JSON array of paths relative to web/' }); facades = []; }
+  const facadeSet = new Set(facades.map(f => resolve(web, f)));
+  for (const f of facades) if (!existsSync(resolve(web, f))) violations.push({ rule: 5, at: 'tools/strangler-facades.json', why: `lists ${f}, which does not exist` });
+  if (!existsSync(join(repo, 'server', 'public')) && facades.length) {
+    violations.push({ rule: 5, at: 'tools/strangler-facades.json', why: `server/public is gone, so the facade list must be [] (it lists ${facades.length})` });
+  }
+
+  const appsDir = join(web, 'apps'), pkgDir = join(web, 'packages');
+  const ownerOf = (p) => {
+    for (const [kind, dir] of [['app', appsDir], ['package', pkgDir]]) {
+      const rel = relative(dir, p);
+      if (rel && !rel.startsWith('..') && !rel.startsWith(sep) && rel.split(sep).length >= 1) {
+        const name = rel.split(sep)[0];
+        return { kind, name, root: join(dir, name) };
+      }
+    }
+    return null;
+  };
+  const inside = (p, root) => p === root || p.startsWith(root + sep);
+
+  const scanned = [...files(appsDir), ...files(pkgDir), ...files(join(web, 'tools', 'vite'))];
+  for (const file of scanned) {
+    const rel = relative(web, file).split(sep).join('/');
+    const isFacade = facadeSet.has(file);
+    const text = readFileSync(file, 'utf8');
+    const owner = ownerOf(file);
+    const add = (rule, line, spec, why) => violations.push({ rule, at: `${rel}:${line}`, spec, why });
+
+    // rule 5: the string anywhere in shipping code
+    if (!isFacade && text.includes('server/public')) {
+      const line = text.slice(0, text.indexOf('server/public')).split('\n').length;
+      add(5, line, 'server/public', 'names the legacy tree; only the files in tools/strangler-facades.json may (until Phase 0 S8)');
+    }
+    if (!owner || !(CODE.has(extname(file)) || extname(file) === '.html')) continue;
+
+    for (const { spec, line } of specifiers(text)) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(spec)) continue; // node:, http:, data:
+      const isRel = spec.startsWith('./') || spec.startsWith('../');
+      if (spec.startsWith('/')) {
+        if (CODE.has(extname(file)) && /^\/(js|calc)\//.test(spec)) add(2, line, spec, 'absolute /js/ or /calc/ module URL: import a @w40k/* package (or a relative path inside the app)');
+        continue;
+      }
+      const bare = spec.match(/^@w40k\/app-([\w-]+)/);
+      if (bare) {
+        if (owner.kind === 'package') add(3, line, spec, 'a package must not import an app');
+        else if (bare[1] !== owner.name) add(4, line, spec, `app ${owner.name} must not import app ${bare[1]}`);
+        continue;
+      }
+      if (!isRel) continue;
+      const target = resolve(dirname(file), spec);
+      const ships = inside(file, join(owner.root, 'src'));
+      const allowedOutside = target === join(repo, '40k', 'data', 'version_history.json') || (!ships && inside(target, join(web, 'tools')));
+      if (!isFacade && !allowedOutside && !inside(target, owner.root)) {
+        add(1, line, spec, `leaves ${owner.kind} ${owner.name} (resolves to ${relative(repo, target)}); use a @w40k/* package`);
+      }
+      if (owner.kind === 'package' && inside(target, appsDir)) add(3, line, spec, 'a package must not import an app');
+      if (owner.kind === 'app' && inside(target, appsDir) && !inside(target, owner.root)) add(4, line, spec, `app ${owner.name} must not import another app`);
+      const intoCore = inside(target, join(pkgDir, 'builder-core')) || BUILDER_CORE_LEGACY.test(target);
+      if (!isFacade && intoCore && !(owner.kind === 'package' && owner.name === 'builder-core')) {
+        add(6, line, spec, 'relative import of a builder-core module: use @w40k/builder-core/<name> (one store.js instance per page)');
+      }
+    }
+  }
+  return { violations, scanned: scanned.length, facades };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const i = process.argv.indexOf('--root');
+  const web = i > 0 ? resolve(process.argv[i + 1]) : undefined;
+  const { violations, scanned, facades } = checkBoundaries(web ? { web } : {});
+  for (const v of violations) console.log(`BOUNDARY rule ${v.rule} ${v.at}${v.spec ? ` '${v.spec}'` : ''}: ${v.why}`);
+  console.log(violations.length
+    ? `check-boundaries: ${violations.length} violation(s) in ${scanned} files`
+    : `check-boundaries: ok (${scanned} files under apps/, packages/, tools/vite/; ${facades.length} strangler facade(s))`);
+  process.exitCode = violations.length ? 1 : 0;
+}

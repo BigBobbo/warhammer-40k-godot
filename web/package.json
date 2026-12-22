@@ -2,15 +2,43 @@
   "name": "w40k-web",
   "private": true,
   "type": "module",
-  "description": "Web workspace for the Godot-to-web migration (see .llm/web-migration-plan.md). Phase 0: spikes.",
+  "description": "Web workspace for the Godot-to-web migration (see .llm/web-migration-plan.md): the engine and spikes, and (Phase 0) the builder, Combat Calc and Terrain Setup apps built with Vite into dist/.",
   "workspaces": [
     "packages/*",
+    "apps/*",
     "spikes/*"
   ],
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
-    "test": "npm test --workspaces --if-present"
+    "build": "node tools/build-all.mjs",
+    "build:release-fixture": "node tools/build-release-fixture.mjs",
+    "dev:builder": "vite -c apps/builder/vite.config.mjs",
+    "dev:calc": "vite -c apps/calc/vite.config.mjs",
+    "dev:terrain": "vite -c apps/terrain/vite.config.mjs",
+    "typecheck": "tsc -b",
+    "lint": "eslint . && node tools/check-boundaries.mjs",
+    "test": "npm test --workspaces --if-present",
+    "test:tools": "node --test \"tools/test/*.test.mjs\"",
+    "test:builder": "node --test \"apps/builder/tests/**/*.test.mjs\"",
+    "test:calc": "node --test \"apps/calc/tests/**/*.test.mjs\"",
+    "test:terrain": "node --test \"apps/terrain/tests/**/*.test.mjs\"",
+    "test:unit": "node --test \"apps/*/tests/**/*.test.mjs\"",
+    "test:e2e": "node tools/e2e/ensure-built.mjs && node tools/run-e2e.mjs",
+    "test:e2e:terrain": "node tools/e2e/ensure-built.mjs && node apps/terrain/e2e/e2e-terrain.mjs",
+    "test:e2e:calc": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc.mjs",
+    "test:e2e:calc:fast": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-parallel.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.1",
+    "pixelmatch": "^6.0.0",
+    "playwright": "1.61.1",
+    "pngjs": "^7.0.0",
+    "typescript": "~5.9",
+    "typescript-eslint": "^8.77.0",
+    "vite": "8.4.5"
   }
 }

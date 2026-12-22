@@ -77,6 +77,8 @@ bench_data/**
 
 # Combat calc e2e screenshots (server/tests/e2e-calc.mjs)
 server/tests/screenshots/
+# web/ build output (cd web && npm run build); web/.gitignore lists the rest
+web/dist/
 
 # Python bytecode (scripts/40kdc audit helpers)
 __pycache__/

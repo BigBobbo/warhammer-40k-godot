@@ -1,0 +1,9 @@
+# build output (npm run build, npm run build:release-fixture)
+dist/
+dist-next/
+dist.tmp/
+dist.old/
+# build stamp, lock, precache lists, tsc build info
+.build/
+# e2e logs and screenshots (tools/run-e2e.mjs)
+test-results/
