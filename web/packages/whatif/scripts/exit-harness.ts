@@ -49,7 +49,10 @@ const deps = { zones: new DeploymentZones(gen('zones-deployment.json')), layouts
 const fixture = (name: string): CalcLiveTable => JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(here, '..', 'test', 'fixtures', `calc-live-${name}.json.gz`)))));
 
 const scenario = await createScenario({ policy });
-const roots: ExitRoot[] = EXIT_FIXTURES.map((f) => exitRoot(f, fixture(f), deps, scenario));
+// --root <id>: run one root only (default: every EXIT_FIXTURES root).
+const only = has('root') ? arg('root', '') : '';
+if (only !== '' && !(EXIT_FIXTURES as readonly string[]).includes(only)) throw new Error(`--root must be one of ${EXIT_FIXTURES.join(', ')}`);
+const roots: ExitRoot[] = EXIT_FIXTURES.filter((f) => only === '' || f === only).map((f) => exitRoot(f, fixture(f), deps, scenario));
 const scenarioRef = { module: new URL('./exit/scenario.ts', import.meta.url).href, options: { policy } };
 const sections: string[] = [];
 const summary: Record<string, unknown> = { n, policy, workers, cores: availableParallelism() };
