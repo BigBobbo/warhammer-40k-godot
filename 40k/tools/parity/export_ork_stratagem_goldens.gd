@@ -51,7 +51,7 @@ const FORMAT_VERSION := 1
 const TEST_SEED := 31337
 
 const DEFAULT_FIXTURES := ["ork11e_orks_active", "ork11e_orks_reactive", "ork11e_ab_fight", "ork11e_ab_enemy_move", "ork11e_ab_charge", "mirror_orks_2000_postdeploy"]
-const VARIANTS := ["plain", "kw_a", "kw_b", "casualties"]
+const VARIANTS := ["plain", "kw_a", "kw_b", "casualties", "transport_mob"]
 
 const KW_A := ["ORKS", "INFANTRY", "BOYZ", "MEGANOBZ", "TRANSPORT", "WAGON", "BEAST SNAGGA", "MEK GUNZ",
 	"SPEED FREEKS", "DEFFKOPTAS", "RUKKATRUKK SQUIGBUGGIES", "BREAKA BOYZ", "FLASH GITZ", "KOMMANDOS",
@@ -256,6 +256,8 @@ func _variant_pokes(variant: String) -> Array:
 	var pokes: Array = []
 	if variant == "plain":
 		return pokes
+	if variant == "transport_mob":
+		return _transport_mob_pokes()
 	var i := 0
 	for uid in _unit_ids():
 		var u: Dictionary = _gs.state.units[uid]
@@ -306,6 +308,49 @@ func _variant_pokes(variant: String) -> Array:
 				if w > 1:
 					pokes.append({"op": "set", "path": "units.%s.models.0.current_wounds" % uid, "value": w - 1})
 		i += 1
+	return pokes
+
+## Per player: the first on-battlefield unit becomes an ORKS WAGON TRANSPORT
+## with a Firing Deck carrying the second unit (DRIVE-BY BUSTIN', READIED
+## BRAWLERS, KEEP IT RUNNIN'); the third becomes a 13+ model ORKS INFANTRY unit
+## (MOB MENTALITY); every unit gets KW_A / KW_B alternately.
+func _transport_mob_pokes() -> Array:
+	var pokes: Array = []
+	var i := 0
+	for uid in _unit_ids():
+		var u: Dictionary = _gs.state.units[uid]
+		var kws: Array = u.get("meta", {}).get("keywords", []).duplicate()
+		for k in (KW_A if i % 2 == 0 else KW_B):
+			if not k in kws:
+				kws.append(k)
+		pokes.append({"op": "set", "path": "units.%s.meta.keywords" % uid, "value": kws})
+		i += 1
+	for player in [1, 2]:
+		var on_field: Array = []
+		for uid in _owned(player):
+			var u: Dictionary = _gs.state.units[uid]
+			if OrkCodex.Common.is_on_battlefield(u) and str(u.get("attached_to", "")) in ["", "<null>"] and u.get("attached_to", null) == null:
+				on_field.append(uid)
+		if on_field.size() < 3:
+			continue
+		var t: String = on_field[0]
+		var e: String = on_field[1]
+		var b: String = on_field[2]
+		var td: Dictionary = _gs.state.units[t].get("transport_data", {}).duplicate(true)
+		td["capacity"] = 30
+		td["firing_deck"] = 2
+		td["embarked_units"] = [e]
+		pokes.append({"op": "set", "path": "units.%s.transport_data" % t, "value": td})
+		pokes.append({"op": "set", "path": "units.%s.embarked_in" % e, "value": t})
+		var models: Array = _gs.state.units[b].get("models", []).duplicate(true)
+		var k := 0
+		while models.size() < 14:
+			var m: Dictionary = models[k % maxi(1, models.size())].duplicate(true)
+			m["id"] = "%s_x%d" % [str(m.get("id", "m")), k]
+			m["alive"] = true
+			models.append(m)
+			k += 1
+		pokes.append({"op": "set", "path": "units.%s.models" % b, "value": models})
 	return pokes
 
 func _mm_pokes(variant: String) -> void:
