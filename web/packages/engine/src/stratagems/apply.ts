@@ -77,7 +77,7 @@ export function applyStratagemEffects(ctx: EngineContext, state: State, stratage
   const e = env(ctx, state);
   let followup: Dict = {};
   if (codexHandles(ctx, state, strat)) {
-    const r = ctx.codex.concat('apply', e, strat, targetUnitId, isDict(context) ? context : {}) as unknown;
+    const r = ctx.codex.first('apply', e, strat, targetUnitId, isDict(context) ? context : {}) as unknown;
     // Godot: a Dictionary result carries {diffs, followup}; an Array is the diffs.
     if (isDict(r)) return { diffs: get<Change[]>(r, 'diffs', []), followup: get<Dict>(r, 'followup', {}) };
     return { diffs: Array.isArray(r) ? (r as Change[]) : [], followup: {} };

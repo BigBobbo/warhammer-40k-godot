@@ -28,7 +28,7 @@ import {
   resolveCoreId,
 } from './registry.ts';
 import type { Dict, State, UsageRecord } from './registry.ts';
-import { baseCpCost, canUseStratagem, codexHandles, codexStratagemOverride, lordOfDeceitCpIncrease, swCpDiscount } from './validate.ts';
+import { baseCpCost, canUseStratagem, codexHandles, codexStratagemOverride, lordOfDeceitCpIncrease, orkCpDiscount, smHonourOrDeathDiscount, smLaurelsDiscount, smTeleportHomerDiscount, swAbilityCpDiscount, swCpDiscount } from './validate.ts';
 
 export interface UseResult {
   success: boolean;
@@ -92,23 +92,20 @@ export function useStratagem(ctx: EngineContext, state: State, tx: Tx, player: n
     cost = Math.max(cost - 1, 0);
     tx.apply('mid_action', ctx.codex.each('swift_ruin_record', e, player));
   }
-  const discount = (...args: [number, string, string]): number => {
-    const r = ctx.codex.first('stratagem_cp_discount', e, ...args) as unknown;
-    return typeof r === 'number' ? r : isDict(r) ? Number(get(r, 'discount', 0)) : 0;
-  };
+  // The per-target codex discounts, each module at its own Godot site (StratagemManager.gd:1364-1410).
   if (targetUnitId !== '' && cost > 0) {
-    const d = discount(player, gdStr(get(strat, 'name', '')), targetUnitId); // Ork TRAMPLASQUIG CHARGE
+    const d = orkCpDiscount(ctx, state, gdStr(get(strat, 'name', '')), targetUnitId); // Ork TRAMPLASQUIG CHARGE :1366
     if (d > 0) cost = Math.max(cost - d, 0);
   }
-  if (targetUnitId !== '' && cost > 0 && discount(player, '', targetUnitId) > 0) {
-    // SW ANCIENT TACTICIAN
+  if (targetUnitId !== '' && cost > 0 && swAbilityCpDiscount(ctx, state, player, targetUnitId) > 0) {
+    // SW ANCIENT TACTICIAN :1371-1373
     cost = Math.max(cost - 1, 0);
-    tx.apply('mid_action', ctx.codex.each('record_cp_discount', e, player, targetUnitId, gdStr(get(strat, 'name', stratagemId))));
+    tx.apply('mid_action', ctx.codex.each('sw_ability_record_cp_discount', e, player, targetUnitId, gdStr(get(strat, 'name', stratagemId))));
   }
-  if (targetUnitId !== '' && cost > 0 && discount(player, stratagemId, targetUnitId) > 0) {
-    // SM TELEPORT HOMER
+  if (targetUnitId !== '' && cost > 0 && smTeleportHomerDiscount(ctx, state, player, stratagemId, targetUnitId) > 0) {
+    // SM TELEPORT HOMER :1375-1377 (Godot applied the record itself)
     cost = Math.max(cost - 1, 0);
-    tx.apply('mid_action', ctx.codex.each('record_cp_discount', e, player, targetUnitId, ''));
+    tx.apply('mid_action', ctx.codex.each('sm_ability_a_record_cp_discount', e, player, targetUnitId));
   }
   if (targetUnitId !== '') cost += lordOfDeceitCpIncrease(state, player, targetUnitId);
   const ov = codexStratagemOverride(ctx, state, player, stratagemId, targetUnitId);
@@ -118,16 +115,17 @@ export function useStratagem(ctx: EngineContext, state: State, tx: Tx, player: n
   }
   const sw = swCpDiscount(ctx, state, player, stratagemId, targetUnitId);
   if (Object.keys(sw).length > 0 && cost > 0) {
+    // SW Countercharge :1396-1399
     cost = Math.max(0, cost - Number(get(sw, 'discount', 0)));
-    diffs.push(...ctx.codex.each('record_cp_discount', e, player, targetUnitId, '')); // SWDetachments11e.record_cp_discount -> diffs
+    diffs.push(...(ctx.codex.concat('sw_detachment_record_cp_discount', e, sw) as Change[]));
   }
-  const smB = discount(player, stratagemId, targetUnitId);
-  if (smB > 0 && cost > 0) {
-    // SM Laurels of Vigilance
-    cost = Math.max(0, cost - smB);
-    diffs.push(...ctx.codex.each('record_cp_discount', e, player, targetUnitId, '')); // SMDetachmentsB.record_cp_discount -> diffs
+  const smB = smLaurelsDiscount(ctx, state, player, stratagemId, targetUnitId);
+  if (Object.keys(smB).length > 0 && cost > 0) {
+    // SM Laurels of Vigilance :1401-1405
+    cost = Math.max(0, cost - Number(get(smB, 'discount', 0)));
+    diffs.push(...(ctx.codex.concat('sm_detachment_record_cp_discount', e, smB) as Change[]));
   }
-  if (cost > 0 && discount(player, stratagemId, targetUnitId) > 0) cost = Math.max(0, cost - 1); // SM Honour or Death
+  if (cost > 0 && smHonourOrDeathDiscount(ctx, state, player, stratagemId, targetUnitId) > 0) cost = Math.max(0, cost - 1); // SM Honour or Death :1407-1409
 
   const current = playerCp(state, player);
   const newCp = current - cost;

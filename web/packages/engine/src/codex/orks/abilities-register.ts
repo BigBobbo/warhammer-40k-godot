@@ -76,10 +76,8 @@ export function registerOrkAbilities(codex: CodexHooks): CodexHooks {
   codex.register('blocks_fire_overwatch', (env, uid) => blocksFireOverwatch(env.state, uid), T('blocks_fire_overwatch'));
   codex.register(
     'stratagem_cp_discount',
-    (env, _player, stratName, target) => {
-      const d = stratagemCpDiscount(env.state, gstr(stratName), gstr(target));
-      return d > 0 ? (d as never) : undefined;
-    },
+    // epic-bell cf8fb7a split this hook per module: (strat_name, target_unit_id) -> sum.
+    (env, stratName, target) => stratagemCpDiscount(env.state, gstr(stratName), gstr(target)),
     T('stratagem_cp_discount'),
   );
   codex.register('engaged_can_start_action', (env, uid) => engagedCanStartAction(env.state, uid), T('engaged_can_start_action'));

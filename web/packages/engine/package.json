@@ -32,6 +32,7 @@
     "./rules/reactive-move": "./src/rules/reactive-move.ts",
     "./rules/battleshock": "./src/rules/battleshock.ts",
     "./rules/coherency": "./src/rules/coherency.ts",
+    "./rules/transports": "./src/rules/transports.ts",
     "./targeting": "./src/rules/index-targeting.ts",
     "./stratagems": "./src/stratagems/index.ts",
     "./abilities": "./src/abilities/index.ts",
