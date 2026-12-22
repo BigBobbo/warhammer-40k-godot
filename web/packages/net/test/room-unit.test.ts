@@ -1,5 +1,6 @@
 // Room / client / store behaviour on a toy phase (fast; no recorded game).
 import { test } from 'node:test';
+import { Phase } from '@w40k/engine/state';
 import assert from 'node:assert/strict';
 import { createContext, PhaseRegistry } from '@w40k/engine/core';
 import type { Action, EngineContext, PhaseHandler, State } from '@w40k/engine/core';
@@ -48,6 +49,25 @@ test('validate_action layers 1-3: schema, authority (missing player = the seat),
   assert.equal(validateSeatAction(ctx, room.state, { type: 'ADD', player: 2 }, 2).reason, 'Not your turn');
   assert.ok(TURN_EXEMPT_ACTIONS.has('APPLY_SAVES'));
   assert.equal(validateSeatAction(ctx, room.state, { type: 'APPLY_SAVES', player: 2 }, 2).valid, true);
+  // FIGHT staged steps (a TS addition Godot's list cannot name): the active fighter's owner only, in its opponent's turn too
+  const fight = { ...room.state, meta: { ...room.state.meta, phase: Phase.FIGHT, active_player: 1 }, units: { F2: { owner: 2 } }, phase_state: { fight: { active_fighter_id: 'F2' } } };
+  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).valid, true);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_SAVES', player: 2 }, 2).valid, true);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'CONTINUE_TO_WOUNDS', player: 1 }, 1).reason, "Player 2's fighter", 'not even the active player resolves the other seat\'s fighter');
+  for (const t of ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE']) assert.equal(validateSeatAction(ctx, fight, { type: t, player: 1 }, 1).reason, "Player 2's fighter", t);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'ROLL_DICE', player: 2 }, 2).valid, true, 'the fighter\'s owner, exempt from the turn (Godot)');
+  assert.equal(validateSeatAction(ctx, fight, { type: 'ASSIGN_ATTACKS', unit_id: 'F2', player: 1 }, 1).reason, "Player 2's unit");
+  for (const t of ['SKIP_UNIT', 'SELECT_FIGHTER', 'PILE_IN', 'CONSOLIDATE']) assert.equal(validateSeatAction(ctx, fight, { type: t, unit_id: 'F2', player: 1 }, 1).reason, "Player 2's unit", `${t} of the other seat's unit`);
+  assert.equal(validateSeatAction(ctx, fight, { type: 'SKIP_UNIT', unit_id: 'F2', player: 2 }, 2).valid, true);
+  // AI-owned units: Godot's AIPlayer acts for either AI seat — no owner check (AI-vs-AI games replay as Godot plays them)
+  const aiCtx = { ...ctx, seats: { isAi: (p: number) => p === 2, networked: true } } as EngineContext;
+  assert.equal(validateSeatAction(aiCtx, fight, { type: 'PILE_IN', unit_id: 'F2', player: 1 }, 1).valid, true);
+  assert.equal(validateSeatAction(aiCtx, fight, { type: 'ROLL_DICE', player: 1 }, 1).valid, true);
+  assert.equal(validateSeatAction(ctx, { ...fight, phase_state: { fight: { active_fighter_id: '' } } }, { type: 'ROLL_DICE', player: 1 }, 1).valid, true, 'no active fighter: no owner check');
+  const fight1 = { ...fight, units: { F1: { owner: 1 } }, phase_state: { fight: { active_fighter_id: 'F1' } } };
+  assert.equal(validateSeatAction(ctx, fight1, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).reason, "Player 1's fighter", 'not for the other seat');
+  const shooting = { ...fight, meta: { ...fight.meta, phase: Phase.SHOOTING } };
+  assert.equal(validateSeatAction(ctx, shooting, { type: 'CONTINUE_TO_WOUNDS', player: 2 }, 2).reason, 'Not your turn', 'outside the Fight phase: the active player only');
 });
 
 test('results are broadcast to both seats; refusals go to the submitter only; a thrown dispatch rolls back', () => {
@@ -138,4 +158,31 @@ test('system actions skip the seat checks (timeouts); presence and log notes are
   assert.ok(late.connect());
   assert.equal(late.client.presence.get(1), true);
   assert.equal(a.client.presence.get(2), true);
+});
+
+test('sync hashes leave out the lazily-derived loadout memo fields; Godot-parity hashes keep them; a client that stamped them locally is not a desync', async () => {
+  const { syncHashes, syncView, SYNC_HASH_EXCLUDED } = await import('../src/hash.ts');
+  const base = { meta: { phase: PHASE, active_player: 1 }, players: {}, factions: {}, units: { U: { owner: 1, models: [{ id: 'm1', alive: true }, { id: 'm2', alive: true }] } } };
+  const stamped = structuredClone(base) as any;
+  stamped.units.U._loadout_version = 3;
+  stamped.units.U._loadout_checked = true;
+  stamped.units.U.models[0].ranged_loadout = ['bolt rifle'];
+  stamped.units.U.models[1].melee_loadout = ['close combat weapon'];
+  assert.notEqual(stateHashes(stamped).state, stateHashes(base).state, 'Godot hashes them');
+  assert.deepEqual(syncHashes(stamped), syncHashes(base));
+  assert.deepEqual(syncView(stamped), base);
+  assert.deepEqual(SYNC_HASH_EXCLUDED, { unit: ['_loadout_version', '_loadout_checked'], model: ['ranged_loadout', 'melee_loadout'] });
+  assert.equal(stamped.units.U._loadout_version, 3, 'the projection does not touch the state');
+  const other = structuredClone(base) as any;
+  other.units.U.models[0].alive = false;
+  assert.notDeepEqual(syncHashes(other), syncHashes(base), 'everything else still counts');
+  // a client whose copy carries stamps the room never made: results still check out
+  const room = makeRoom();
+  const [a, b] = pair(room);
+  b.client.state!.units = { U: stamped.units.U };
+  room.state.units = { U: structuredClone(base.units.U) };
+  a.client.state!.units = { U: structuredClone(base.units.U) };
+  a.client.submit({ type: 'ADD', n: 1 });
+  assert.deepEqual(b.client.desyncs, []);
+  assert.deepEqual(a.client.desyncs, []);
 });

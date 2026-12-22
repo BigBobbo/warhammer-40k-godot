@@ -30,12 +30,13 @@ import type { DispatchResult } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { godotHash } from '@w40k/engine/rng';
 import { applyBatches, diffStates, toWireBatches } from './apply.ts';
-import { stateHashes } from './hash.ts';
+import { syncHashes } from './hash.ts';
 import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
 import { validateSeatAction } from './validate.ts';
-import { decisionFromEvent, decisionKey, stillOpen } from './decisions.ts';
+import { asDecisionEvent, decisionFromEvent, decisionKey, kindSpec, stillOpen } from './decisions.ts';
+import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
 import type { Decision } from './decisions.ts';
 
 export type Sink = (msg: ServerMessage) => void;
@@ -192,6 +193,23 @@ export class Room {
     return this.ended;
   }
 
+  /**
+   * The seat the game is waiting on (Godot NetworkManager._afk_player_for_current_phase):
+   * an open decision's seat, else the pending stratagem window's decider, else the
+   * phase's own rule (duck-typed handler hook afkPlayer — the Fight phase's selecting /
+   * pile-in / consolidating player), else the active player. Sent with every result
+   * and snapshot (`waitingOn`): clients may act only when it is them (turn-taking).
+   */
+  waitingOn(): number {
+    if (this.decisions.length > 0) return this.decisions[0].player;
+    const decider = getPendingStratagemWindowDecider(this.state);
+    if (decider > 0) return decider;
+    const h = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { afkPlayer?: (ctx: unknown, state: State) => number } | undefined;
+    const hook = h?.afkPlayer?.(this.ctx, this.state) ?? 0;
+    if (hook > 0) return hook;
+    return Math.trunc(Number(this.state.meta?.active_player ?? 0));
+  }
+
   /** Decisions waiting for an answer, oldest first. */
   openDecisions(): Decision[] {
     return structuredClone(this.decisions);
@@ -241,6 +259,13 @@ export class Room {
     this.ctx.logger.info(`Room ${this.id}: game over — winner ${winner} (${reason})`);
     if (this.store !== null) this.saveSnapshot();
     this.broadcast({ t: 'game_over', winner, reason });
+  }
+
+  /** A seat surrenders: the other seat wins (`game_over` reason 'concede'). Ignored after the game ended. */
+  concede(player: number): void {
+    if (this.ended !== null || this.state.meta?.game_ended === true) return;
+    this.ctx.logger.info(`Room ${this.id}: P${player} concedes`);
+    this.endGame(player === 1 ? 2 : 1, 'concede');
   }
 
   /**
@@ -322,6 +347,9 @@ export class Room {
       case 'log_note':
         this.broadcast({ t: 'log_note', player, text: String(msg.text).slice(0, 2000) });
         return;
+      case 'concede':
+        this.concede(player);
+        return;
       case 'hello':
       case 'watch':
         return; // a second hello on a live connection is ignored
@@ -333,7 +361,19 @@ export class Room {
     // An answer to the seat's own open decision may come out of turn (Rapid Ingress, overwatch,
     // heroic intervention, ...: Godot's phase overrides of allows_cross_turn_action).
     const type = String(action?.type ?? '');
-    const answering = type !== '' && this.decisions.some((d) => d.player === seat && d.actingPlayer === seat && d.responses.includes(type));
+    // (a kind with no fixed response types is answered by any action of its seat: the fight prompts)
+    const answering = type !== '' && this.decisions.some((d) => d.player === seat && d.actingPlayer === seat && (d.responses.length === 0 || d.responses.includes(type)));
+    // ... and only that seat may answer it: the attacker may not roll the defender's saves, nor
+    // the drawer pick the objective its opponent chooses (Godot: the dialog opens on the decider's screen).
+    // (decisions of a HUMAN seat only: Godot's single AIPlayer acts for either AI seat, AI-vs-AI games keep that)
+    const human = (p: number): boolean => !this.ctx.seats.isAi(p);
+    const owned = type === '' || answering ? undefined : this.decisions.find((d) => d.player !== seat && human(d.player) && d.responses.includes(type));
+    if (owned !== undefined) return this.reject(seat, type, `decision ${owned.id} (${owned.kind}) is P${owned.player}'s to answer`, ref);
+    // ... and while the engine holds another seat's offer (a decision with a state predicate: Counter-Offensive,
+    // Rapid Ingress, saves, a stratagem window, ...) the game waits on that seat: nobody else acts meanwhile
+    // (Godot: the dialog is modal on the decider's screen; the other client waits for its answer).
+    const waitingFor = answering ? undefined : this.decisions.find((d) => d.player !== seat && human(d.player) && kindSpec(d.kind).open !== undefined);
+    if (waitingFor !== undefined) return this.reject(seat, type, `waiting for P${waitingFor.player} (${waitingFor.kind})`, ref);
     const v = validateSeatAction(this.ctx, this.state, action, seat, answering ? { skipTurn: true } : undefined);
     if (!v.valid) return this.reject(seat, String(action?.type ?? ''), v.reason ?? 'invalid', ref);
     return this.apply(v.action, seat, ref);
@@ -397,12 +437,14 @@ export class Room {
       action: wire(res.action ?? action),
       by,
       batches,
-      hashes: stateHashes(this.state),
+      hashes: syncHashes(this.state),
       phase: Number(this.state.meta?.phase ?? -1),
       events: wire(res.events ?? []),
     };
+    if (res.result !== undefined) result.result = wire(res.result) as Dict;
     if (this.shareRng) result.rng = this.ctx.seeds.snapshot();
     const changes = this.updateDecisions(result);
+    result.waitingOn = this.waitingOn();
     this.log.push(result);
     while (this.log.length > this.keepResults) this.log.shift();
     if (this.store !== null) {
@@ -436,8 +478,9 @@ export class Room {
     });
     const opened: Decision[] = [];
     let n = 0;
-    for (const ev of r.events as Dict[]) {
-      if (ev?.type !== 'decision_required') continue;
+    for (const raw of r.events as Dict[]) {
+      const ev = asDecisionEvent(raw);
+      if (ev === null) continue;
       const base = decisionFromEvent(ev, r.phase, r.seq);
       const key = decisionKey(base);
       if (this.decisions.some((d) => decisionKey(d) === key)) continue;
@@ -486,9 +529,10 @@ export class Room {
   }
 
   private snapshotMessage(player: number, reason: 'join' | 'rejoin' | 'resync' | 'restore'): ServerMessage {
-    const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: stateHashes(this.state), reason };
+    const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: syncHashes(this.state), reason };
     if (this.ended !== null) m.gameOver = { ...this.ended };
     if (this.shareRng) m.rng = this.ctx.seeds.snapshot();
+    m.waitingOn = this.waitingOn();
     return m;
   }
 

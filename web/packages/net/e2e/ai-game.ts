@@ -151,8 +151,10 @@ try {
   }
   const ext = await Promise.all([1, 2].map((s) => pages[s].evaluate(() => JSON.stringify((window as any).__seat.link.client.hashes()))));
   check(ext[0] === ext[1] && ext[0] === JSON.stringify(stateHashes(room.state)), `state + extended hashes equal on both pages and the room (${ext[0]})`);
-  const resyncs = await Promise.all([1, 2].map((s) => attr(s, 'data-resyncs')));
-  say(`replica resyncs (speculation corrected by the room): P1 ${resyncs[0]}, P2 ${resyncs[1]}`);
+  for (const s of [1, 2]) {
+    const why = await pages[s].evaluate(() => JSON.stringify({ resyncs: (window as any).__seat.ai.replica.resyncs, fallbacks: (window as any).__seat.ai.fallbacks, mismatches: (window as any).__seat.ai.replica.mismatches }));
+    say(`page ${s} replica: ${why}`);
+  }
   await new Promise((r) => setTimeout(r, 600));
   await shot('3-final');
   finalCheck = true;

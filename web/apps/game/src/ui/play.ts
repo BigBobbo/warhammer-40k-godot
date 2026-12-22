@@ -1,0 +1,362 @@
+// The game screen: one game (hot-seat, vs AI, host, guest), the board + HUD for the seat
+// on this screen, and the overlays — turn timer, disconnect dialog, hot-seat handoff,
+// surrender confirmation, game over, the host's invite panel. Every mode runs a Room
+// (src/core/online.ts); this file only wires clients to the board and draws overlays.
+import { createEngineContext } from '@w40k/engine/engine-context';
+import { SeedSource } from '@w40k/engine/rng';
+import { PHASE_NAMES, computeStateHash } from '@w40k/engine/state';
+import { NetBoardSession } from '@w40k/board/net-session';
+import type { SetupTables } from '@w40k/board/setup';
+import { KvRoomStore } from '@w40k/net';
+import type { NetClient, ServerMessage } from '@w40k/net';
+import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
+import type { ContextFor } from '../core/online.ts';
+import { NO_DISCONNECT, SURRENDER_CONFIRM, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, timerView } from '../core/hud.ts';
+import type { DisconnectState, HandoffState, TimerMsg } from '../core/hud.ts';
+import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
+import type { OnlineGame } from '../core/lobby.ts';
+import type { Settings } from '../core/settings.ts';
+import { AiSeat, lockstepContext } from './ai-seat.ts';
+import { loadAiData, localEffectFor } from './data.ts';
+import { mountBoard } from './mount.ts';
+import type { Mounted } from './mount.ts';
+
+type Dict = { [key: string]: any };
+const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** What a game needs to run / resume. Stored in the room record's config. */
+export interface GameConfig {
+  mode: 'hotseat' | 'vs_ai' | 'host' | 'join';
+  label: string;
+  /** RulesEngine test seed of the game (every die). */
+  seed: number;
+  aiSeed?: number;
+  inActionSeed?: number;
+}
+
+export interface PlayDeps {
+  root: HTMLElement;
+  tables: SetupTables;
+  settings: Settings;
+  relayUrl: string;
+  kv: Storage;
+  log: (line: string) => void;
+  /** Back to the main menu. */
+  exit: () => void;
+}
+
+const HUMAN_SEATS = { hotseat: [1, 2], vs_ai: [1], host: [1, 2], join: [1, 2] } as const;
+
+/** The Room's engine context for a mode (the AI's in-action deciders only where a seat is AI). */
+async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string): Promise<ContextFor> {
+  const ai = cfg.mode === 'vs_ai' ? await loadAiData() : null;
+  return (config: Dict) => {
+    const c = { ...cfg, ...config } as GameConfig;
+    // the stored game's state (resume) or the new game's (create passes it in config.__state)
+    const state = (config.__state as Dict | undefined) ?? new KvRoomStore(kv).latestSnapshot(roomId)?.state ?? {};
+    const rng = { testModeSeed: String(c.seed), counter: 0 };
+    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed }, [1]);
+    return createEngineContext(tables as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(c.seed), counter: 0 }), seats: { isAi: () => false, networked: c.mode === 'host' || c.mode === 'join' } });
+  };
+}
+
+export class PlayScreen {
+  readonly d: PlayDeps;
+  readonly cfg: GameConfig;
+  readonly roomId: string;
+  private local: LocalGame | null = null;
+  private hosted: HostedGame | null = null;
+  private guest: GuestGame | null = null;
+  private ai: AiSeat | null = null;
+  private sessions: { [seat: number]: NetBoardSession } = {};
+  private mounted: Mounted | null = null;
+  private handoff: HandoffState = { showing: 1, pending: 0 };
+  private disc: DisconnectState = NO_DISCONNECT;
+  private confirmSurrender = false;
+  private code = '';
+  private inviteHash = '';
+  private ticker = 0;
+  private record: OnlineGame | null = null;
+  private pendingMessages: Array<[number, ServerMessage]> = [];
+
+  constructor(d: PlayDeps, cfg: GameConfig, roomId: string) {
+    this.d = d;
+    this.cfg = cfg;
+    this.roomId = roomId;
+  }
+
+  /** The seat this screen shows (hot-seat: whoever holds the device). */
+  get seat(): number {
+    if (this.cfg.mode === 'hotseat') return this.handoff.showing;
+    if (this.cfg.mode === 'join') return this.record?.seat ?? 2;
+    return 1;
+  }
+
+  client(seat = this.seat): NetClient | null {
+    if (this.local) return this.local.client(seat);
+    if (this.hosted) return this.hosted.client;
+    if (this.guest) return this.guest.client;
+    return null;
+  }
+
+  // ── starting ─────────────────────────────────────────────────────────
+
+  /** A new local game (hot-seat / vs AI) or a hosted one, from the menu's initial state. */
+  async startNew(state: Dict, host?: { tokens: { 1: string; 2: string } }): Promise<void> {
+    const ctxFor = await contextFor(this.d.tables, this.cfg, this.d.kv, this.roomId);
+    const config = { ...this.cfg };
+    const withState = (c: Dict): Dict => ({ ...c, __state: state });
+    const localEffect = localEffectFor(this.d.tables);
+    if (this.cfg.mode === 'host') {
+      this.hosted = HostedGame.create({ roomId: this.roomId, tokens: host!.tokens, relayUrl: this.d.relayUrl, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, turnTimerS: this.d.settings.turnTimerS, logger: this.logger(), onMessage: (m) => this.onMessage(1, m) }, state as never, config);
+      this.record = { roomId: this.roomId, role: 'host', seat: 1, token: host!.tokens[1], guestToken: host!.tokens[2], code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
+      saveLobby(this.d.kv, this.record);
+      await this.openRelay();
+    } else {
+      this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: [...HUMAN_SEATS[this.cfg.mode]], onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() }, state as never, config);
+      this.record = { roomId: this.roomId, role: 'host', seat: 1, token: 'local-1', code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
+      saveLobby(this.d.kv, this.record);
+      this.local.connect();
+      await this.attachAi();
+      this.local.startIfNew();
+    }
+    this.mount();
+  }
+
+  /** A game this browser hosted or played locally before (resume after a reload). */
+  async resume(rec: OnlineGame): Promise<boolean> {
+    this.record = rec;
+    const ctxFor = await contextFor(this.d.tables, this.cfg, this.d.kv, this.roomId);
+    const localEffect = localEffectFor(this.d.tables);
+    if (this.cfg.mode === 'host') {
+      this.hosted = HostedGame.resume({ roomId: this.roomId, tokens: { 1: rec.token, 2: rec.guestToken ?? '' }, relayUrl: this.d.relayUrl, kv: this.d.kv, ctxFor, localEffect, turnTimerS: this.d.settings.turnTimerS, logger: this.logger(), onMessage: (m) => this.onMessage(1, m) });
+      if (this.hosted === null) return false;
+      this.mount();
+      await this.openRelay();
+      return true;
+    }
+    this.local = LocalGame.resume({ roomId: this.roomId, kv: this.d.kv, ctxFor, localEffect, humanSeats: [...HUMAN_SEATS[this.cfg.mode]], onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() });
+    if (this.local === null) return false;
+    this.local.connect();
+    await this.attachAi();
+    this.mount();
+    return true;
+  }
+
+  /** Join a hosted game with an invite (code + room + token). */
+  async join(code: string, rec: OnlineGame): Promise<void> {
+    this.record = rec;
+    this.code = code;
+    this.guest = new GuestGame({ roomId: this.roomId, seat: rec.seat, token: rec.token, relayUrl: this.d.relayUrl, localEffect: localEffectFor(this.d.tables), onMessage: (m) => this.onMessage(rec.seat, m), onHostGone: () => this.render() });
+    await this.guest.join(code);
+    saveLobby(this.d.kv, { ...rec, code, updatedAt: Date.now() });
+    this.mount();
+  }
+
+  private async attachAi(): Promise<void> {
+    if (this.cfg.mode !== 'vs_ai' || this.local === null) return;
+    const aiData = await loadAiData();
+    this.ai = new AiSeat({ seat: 2, client: this.local.client(2), tables: this.d.tables as never, aiData, aiSeed: this.cfg.aiSeed ?? this.cfg.seed + 1, inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed, humanSeats: [1], started: this.local.room.currentSeq > 0, localEffect: localEffectFor(this.d.tables) as never, log: (l) => this.d.log(`[ai] ${l}`) });
+    void this.ai.run();
+  }
+
+  private async openRelay(): Promise<void> {
+    if (!this.hosted) return;
+    try {
+      this.code = await this.hosted.open();
+      this.inviteHash = inviteToHash({ code: this.code, roomId: this.roomId, token: this.record?.guestToken ?? '' });
+      if (this.record) saveLobby(this.d.kv, { ...this.record, code: this.code, updatedAt: Date.now() });
+      this.d.log(`relay code ${this.code}`);
+    } catch (e) {
+      this.d.log(`relay: ${String(e)}`);
+      this.code = '';
+    }
+    this.render();
+  }
+
+  private logger(): { info(m: string): void; warn(m: string): void } {
+    return { info: (m) => this.d.log(m), warn: (m) => this.d.log(`WARN ${m}`) };
+  }
+
+  // ── messages ─────────────────────────────────────────────────────────
+
+  private onMessage(seat: number, m: ServerMessage): void {
+    if (seat === 2 && this.ai) this.ai.onMessage(m);
+    if (this.mounted === null) {
+      this.pendingMessages.push([seat, m]);
+      return;
+    }
+    this.sessions[seat]?.received(m as never);
+    if (m.t === 'presence') this.disc = onPresence(this.disc, this.seat, m.player, m.connected, Date.now());
+    if (m.t === 'result' && this.cfg.mode === 'hotseat' && this.local) {
+      this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.d.settings.hotseatHandoff);
+    }
+    if (m.t === 'result' && this.record && seat === this.seat) {
+      this.record = { ...this.record, lastSeq: m.seq, updatedAt: Date.now() };
+    }
+    if (seat === this.seat || this.cfg.mode !== 'hotseat') {
+      this.mounted.refresh();
+      this.render();
+    }
+  }
+
+  // ── drawing ──────────────────────────────────────────────────────────
+
+  private mount(): void {
+    const root = this.d.root;
+    root.innerHTML = `<div id="game" data-mode="${this.cfg.mode}">
+      <header id="topbar">
+        <button id="btn-menu" title="Main menu">☰</button>
+        <span id="game-label">${esc(this.cfg.label)}</span>
+        <span id="turn-info"></span>
+        <span id="timer" hidden></span>
+        <span id="presence"></span>
+        <button id="btn-surrender">Surrender</button>
+      </header>
+      <div id="board-host"></div>
+      <div id="net-strip"></div>
+      <div id="overlay"></div>
+    </div>`;
+    for (const p of [1, 2]) {
+      const c = this.client(p);
+      if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p);
+    }
+    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption());
+    for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
+    if (this.cfg.mode === 'hotseat' && this.local) this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), () => true, this.d.settings.hotseatHandoff);
+    root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
+    root.querySelector('#btn-surrender')!.addEventListener('click', () => {
+      this.confirmSurrender = true;
+      this.render();
+    });
+    root.querySelector('#overlay')!.addEventListener('click', (e) => this.onOverlayClick(e));
+    this.ticker = window.setInterval(() => this.tick(), 500);
+    this.mounted.refresh();
+    this.render();
+    document.body.dataset.screen = 'game';
+  }
+
+  private caption(): string {
+    const st = this.client()?.state;
+    return st ? `${this.cfg.label} · round ${st.meta?.battle_round ?? '?'}` : this.cfg.label;
+  }
+
+  private tick(): void {
+    this.hosted?.tick();
+    if (graceExpired(this.disc, Date.now()) && this.hosted) {
+      // DisconnectDialog: the grace ran out -> auto-claim victory
+      this.disc = { ...this.disc, resolved: 'claim_victory' };
+      this.hosted.claimVictory();
+    }
+    this.renderTimer();
+    if (disconnectView(this.disc, Date.now()).open) this.render();
+  }
+
+  private renderTimer(): void {
+    const c = this.client();
+    const el = this.d.root.querySelector('#timer') as HTMLElement | null;
+    if (!el || !c) return;
+    const t = (c as unknown as { timer: TimerMsg | null }).timer ?? null;
+    const v = timerView(t, this.seat, Date.now());
+    el.hidden = !v.visible;
+    el.className = `timer ${v.level}${v.mine ? ' mine' : ''}`;
+    el.textContent = v.visible ? `⏱ ${v.who} ${v.text}` : '';
+    el.dataset.seconds = String(v.secondsLeft);
+  }
+
+  private render(): void {
+    const root = this.d.root;
+    const c = this.client();
+    if (!c || !root.querySelector('#game')) return;
+    const st = c.state;
+    const waiting = this.local ? this.local.waitingOn() : c.waitingOn;
+    const ended = c.gameOver ?? (st?.meta?.game_ended === true ? { winner: Number(st.meta.winner ?? 0), reason: String(st.meta.end_reason ?? 'vp') } : null);
+    (root.querySelector('#turn-info') as HTMLElement).innerHTML = st ? `<b class="seat${this.seat}">You: P${this.seat}</b> · R${esc(st.meta?.battle_round ?? '?')} · ${esc(phaseName(Number(st.meta?.phase)))} · ${waiting === this.seat ? '<b class="your-turn">your move</b>' : `waiting for P${waiting}`}` : 'connecting…';
+    const other = this.seat === 1 ? 2 : 1;
+    const online = this.hosted !== null || this.guest !== null;
+    (root.querySelector('#presence') as HTMLElement).textContent = online ? (this.guest?.link.hostGone ? 'host left — waiting for a new code' : c.presence.get(other) === true ? `P${other} online` : `P${other} offline`) : this.cfg.mode === 'vs_ai' ? 'vs AI' : 'hot-seat';
+    this.renderTimer();
+    const strip = root.querySelector('#net-strip') as HTMLElement;
+    strip.dataset.mode = this.cfg.mode;
+    strip.dataset.seat = String(this.seat);
+    strip.dataset.seq = String(c.seq);
+    strip.dataset.waiting = String(waiting);
+    strip.dataset.ended = String(ended !== null);
+    strip.dataset.code = this.code;
+    strip.dataset.desyncs = String(c.desyncs.length);
+    strip.hidden = !this.d.settings.showNetDebug;
+    if (!strip.hidden && st) strip.textContent = `#${c.seq} · hash ${computeStateHash(st as never)} · desyncs ${c.desyncs.length}${this.ai ? ` · AI resyncs ${this.ai.replica.resyncs}` : ''}`;
+    // overlays, most important first
+    const ov = root.querySelector('#overlay') as HTMLElement;
+    let html = '';
+    if (ended) {
+      const t = gameOverText(ended.winner, ended.reason, this.cfg.mode === 'hotseat' ? 0 : this.seat);
+      html = `<div class="dialog" id="game-over"><h2>${esc(t.title)}</h2><p>${esc(t.detail)}</p><button data-act="menu">Main menu</button></div>`;
+      if (this.record && !this.record.ended) {
+        this.record = { ...this.record, ended, updatedAt: Date.now() };
+        saveLobby(this.d.kv, this.record);
+      }
+    } else if (this.confirmSurrender) {
+      html = `<div class="dialog" id="surrender-dialog"><h2>Surrender</h2><p>${esc(SURRENDER_CONFIRM).replace('\n', '<br>')}</p><button data-act="surrender-yes" class="danger">Surrender</button> <button data-act="surrender-no">Cancel</button></div>`;
+    } else if (disconnectView(this.disc, Date.now()).open) {
+      const v = disconnectView(this.disc, Date.now());
+      html = `<div class="dialog" id="disconnect-dialog"><h2 class="warn">${esc(v.header)}</h2><p>${esc(v.status)}</p><p class="countdown" data-seconds="${v.secondsLeft}">${esc(v.countdown)}</p>
+        <button data-act="dc-save">Save game state</button>
+        <button data-act="dc-ai" disabled title="Not ported yet: the room would need an AI seat for the opponent (NotPortedError: P2-41 continue in single-player)">Continue in single-player</button>
+        ${this.hosted ? '<button data-act="dc-claim" class="gold">Claim victory (opponent forfeit)</button>' : ''} <button data-act="dc-wait">Keep waiting</button></div>`;
+    } else if (this.handoff.pending !== 0) {
+      html = `<div class="dialog cover" id="handoff"><h2>Pass the device</h2><p>Player ${this.handoff.pending}'s move.</p><button data-act="handoff" class="seat${this.handoff.pending}">I'm Player ${this.handoff.pending}</button></div>`;
+    } else if (this.hosted && (c.presence.get(2) !== true)) {
+      const link = `${location.origin}${location.pathname}${this.inviteHash}`;
+      html = `<div class="panel" id="lobby-panel"><b>Waiting for your opponent</b><br>${this.code ? `Code <code id="lobby-code">${esc(formatCode(this.code))}</code> · invite link <input id="invite-link" readonly value="${esc(link)}"> <button data-act="copy-invite">Copy</button>` : '<span class="warn">The relay could not be reached.</span> <button data-act="reopen">Retry</button>'}</div>`;
+    } else if (this.guest?.link.hostGone) {
+      html = '<div class="panel" id="host-gone">The host left the relay. Ask them for the new code, then <button data-act="menu">Join again</button>.</div>';
+    }
+    ov.innerHTML = html;
+    ov.dataset.open = html ? '1' : '';
+  }
+
+  private onOverlayClick(e: Event): void {
+    const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'menu') this.leave();
+    else if (act === 'surrender-yes') {
+      this.confirmSurrender = false;
+      this.d.log(`P${this.seat} surrenders`);
+      if (this.local) this.local.concede(this.seat);
+      else (this.hosted ?? this.guest)?.concede();
+    } else if (act === 'surrender-no') this.confirmSurrender = false;
+    else if (act === 'handoff') {
+      this.handoff = handoffTaken(this.handoff);
+      this.mounted?.setSession(this.sessions[this.seat], this.seat);
+    } else if (act === 'dc-save') {
+      // the room is in localStorage already (host / local); a guest keeps its invite to rejoin
+      this.disc = { ...this.disc, resolved: 'save' };
+      this.leave();
+      return;
+    } else if (act === 'dc-claim') {
+      this.disc = { ...this.disc, resolved: 'claim_victory' };
+      this.hosted?.claimVictory();
+    } else if (act === 'dc-wait') this.disc = { ...this.disc, since: Date.now() };
+    else if (act === 'copy-invite') void navigator.clipboard?.writeText((this.d.root.querySelector('#invite-link') as HTMLInputElement).value).catch(() => undefined);
+    else if (act === 'reopen') void this.openRelay();
+    this.render();
+  }
+
+  private leave(): void {
+    window.clearInterval(this.ticker);
+    this.ai?.stop();
+    if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
+    this.local?.close();
+    void this.hosted?.close();
+    void this.guest?.close();
+    this.d.exit();
+  }
+}
+
+/** "SCOUT_MOVES" -> "Scout moves" (engine PHASE_NAMES, Godot's Phase enum). */
+function phaseName(p: number): string {
+  const n = PHASE_NAMES[p] as string | undefined;
+  return n === undefined ? `phase ${p}` : n.charAt(0) + n.slice(1).toLowerCase().replace(/_/g, ' ');
+}

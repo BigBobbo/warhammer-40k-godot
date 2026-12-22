@@ -11,6 +11,7 @@
 
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { allowsCrossTurnAction } from '@w40k/engine/engine/windows';
+import { Phase } from '@w40k/engine/state';
 import type { Dict } from './protocol.ts';
 
 /** validate_action's exempt_actions (:2784-2877): turn validation skipped, authority still enforced. */
@@ -32,6 +33,27 @@ export const TURN_EXEMPT_ACTIONS: ReadonlySet<string> = new Set([
   'REMOVE_MODEL_FOR_COHERENCY', 'ACROBATIC_ESCAPE_VANISH', 'DECLINE_ACROBATIC_ESCAPE_VANISH',
   'END_TURN_REDEPLOY', 'DECLINE_END_TURN_REDEPLOY',
 ]);
+
+/**
+ * The Fight phase's staged attack steps (engine fight/staged.ts — a TS addition: Godot's
+ * FightPhase has no CONTINUE_* actions, so its exempt list cannot name them). Fights
+ * alternate, so the fighter's owner is often not the active player: they are allowed from
+ * the owner of the active fighter only (stricter than an exemption).
+ */
+export const FIGHT_STAGED_ACTIONS: ReadonlySet<string> = new Set(['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'USE_FIGHT_REROLL']);
+
+/** Fight steps of one fighter's activation: only its owner sends them (checked in FIGHT, before the turn rule). */
+/** ... and those naming a unit (unit_id / actor_unit_id): only that unit's owner sends them. */
+export const UNIT_OWNED_FIGHT_ACTIONS: ReadonlySet<string> = new Set(['ASSIGN_ATTACKS', 'SELECT_FIGHTER', 'SELECT_MELEE_WEAPON', 'PILE_IN', 'CONSOLIDATE', 'SKIP_UNIT']);
+export const FIGHTER_OWNED_ACTIONS: ReadonlySet<string> = new Set(['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', ...FIGHT_STAGED_ACTIONS, ...UNIT_OWNED_FIGHT_ACTIONS]);
+
+function unitOwner(state: State, unitId: string): number {
+  return unitId === '' ? -1 : Math.trunc(Number((state.units as Dict | undefined)?.[unitId]?.owner ?? -1));
+}
+
+function activeFighterOwner(state: State): number {
+  return unitOwner(state, String((state.phase_state as Dict | undefined)?.fight?.active_fighter_id ?? ''));
+}
 
 /**
  * A phase handler may vouch for an out-of-turn action beyond the window rule
@@ -59,7 +81,17 @@ export function validateSeatAction(ctx: EngineContext, state: State, action: Dic
   if (!('player' in a)) a.player = seat;
   const claimed = Math.trunc(Number(a.player ?? -1));
   if (claimed !== seat) return { valid: false, reason: `Player ID mismatch (claimed=${claimed}, expected=${seat})`, action: a };
+  // FIGHT: the active fighter's attack steps and actions naming a unit belong to that unit's owner when
+  // the owner is a HUMAN seat (Godot's exempt list lets either seat send them — fights alternate, the
+  // engine does not check who resolves whose attacks — and its single AIPlayer acts for either AI seat:
+  // kept for AI-owned units, so AI-vs-AI games replay as Godot plays them).
+  if (Number(state.meta?.phase) === Phase.FIGHT && FIGHTER_OWNED_ACTIONS.has(type)) {
+    const uid = String(a.unit_id ?? a.actor_unit_id ?? '');
+    const owner = UNIT_OWNED_FIGHT_ACTIONS.has(type) ? (uid === '' ? -1 : unitOwner(state, uid)) : activeFighterOwner(state);
+    if (owner > 0 && owner !== claimed && !ctx.seats.isAi(owner)) return { valid: false, reason: `Player ${owner}'s ${UNIT_OWNED_FIGHT_ACTIONS.has(type) ? 'unit' : 'fighter'}`, action: a };
+  }
   if (TURN_EXEMPT_ACTIONS.has(type) || o.skipTurn === true) return { valid: true, action: a };
+  if (FIGHT_STAGED_ACTIONS.has(type) && Number(state.meta?.phase) === Phase.FIGHT && claimed === activeFighterOwner(state)) return { valid: true, action: a };
   const active = Math.trunc(Number(state.meta?.active_player ?? -1));
   if (claimed !== active) {
     const handler = ctx.registry.get(Number(state.meta?.phase)) as (CrossTurnHandler & object) | undefined;

@@ -1,0 +1,230 @@
+// Online play over the existing relay (host-authoritative, as Godot): the HOST's page
+// runs the Room (persisted in localStorage through KvRoomStore, so a reload resumes it)
+// and plays its seat through an InProcessLink; the guest joins with the relay code
+// (RelayClientLink). The turn timer runs in the host page. Engine contexts come from
+// `ctxFor` (the app builds them from its data tables), so this module needs no tables.
+
+import type { EngineContext, State } from '@w40k/engine/core';
+import { InProcessLink, KvRoomStore, RelayClientLink, RelayRoomHost, Room, TurnTimer } from '@w40k/net';
+import type { NetClient, RoomRecord, RoomStore, ServerMessage, SyncKv, WebSocketCtor } from '@w40k/net';
+
+type Dict = { [key: string]: any };
+type Logger = { info(msg: string): void; warn(msg: string): void };
+
+/** How the host rebuilds its engine context (new game and resume). */
+export type ContextFor = (config: Dict) => EngineContext;
+
+export interface HostOptions {
+  roomId: string;
+  /** Seat tokens; the host plays `hostSeat`, the guest the other. */
+  tokens: { 1: string; 2: string };
+  hostSeat?: number;
+  relayUrl: string;
+  kv: SyncKv;
+  ctxFor: ContextFor;
+  /** Peer-local writes both sides make (TokenVisual loadout stamping). */
+  localEffect?: (s: State) => void;
+  /** Turn timer seconds (0: off). */
+  turnTimerS?: number;
+  clock?: () => number;
+  WebSocket?: WebSocketCtor;
+  logger?: Logger;
+  /** Every message the host seat's client applied (the board session follows it). */
+  onMessage?: (msg: ServerMessage) => void;
+}
+
+export class HostedGame {
+  readonly room: Room;
+  readonly relay: RelayRoomHost;
+  readonly me: InProcessLink;
+  readonly timer: TurnTimer | null;
+  readonly store: RoomStore;
+  readonly seat: number;
+  readonly guestSeat: number;
+  private readonly o: HostOptions;
+
+  private constructor(o: HostOptions, room: Room, store: RoomStore) {
+    this.o = o;
+    this.room = room;
+    this.store = store;
+    this.seat = o.hostSeat ?? 1;
+    this.guestSeat = this.seat === 1 ? 2 : 1;
+    this.relay = new RelayRoomHost({ url: o.relayUrl, room, guestSeat: this.guestSeat, WebSocket: o.WebSocket, logger: o.logger });
+    this.me = new InProcessLink(room, { player: this.seat, token: o.tokens[this.seat as 1 | 2], localEffect: o.localEffect, onMessage: o.onMessage });
+    this.timer = (o.turnTimerS ?? 0) > 0 ? new TurnTimer(room, { turnTimeoutMs: o.turnTimerS! * 1000, clock: o.clock }) : null;
+  }
+
+  /** A new game: the Room over the initial state, stored, the host seat connected, the game started. */
+  static create(o: HostOptions, state: State, config: Dict): HostedGame {
+    const store = new KvRoomStore(o.kv);
+    const room = Room.create({ room: o.roomId, ctx: o.ctxFor(config), state, tokens: { '1': o.tokens[1], '2': o.tokens[2] }, store, config, rngSeeds: 'none', localEffect: o.localEffect, snapshotEvery: 25, keepResults: 400 });
+    const g = new HostedGame(o, room, store);
+    if (!g.me.connect()) throw new Error('host seat refused');
+    const st = room.start();
+    if (!st.ok) throw new Error(`the game did not start: ${JSON.stringify(st)}`);
+    g.timer?.start();
+    o.logger?.info(`HostedGame ${o.roomId}: created (P${g.seat} hosts, P${g.guestSeat} joins over the relay)`);
+    return g;
+  }
+
+  /** The room this page hosted before a reload (null: none stored). */
+  static resume(o: HostOptions): HostedGame | null {
+    const store = new KvRoomStore(o.kv);
+    if (store.loadRoom(o.roomId) === null) return null;
+    const room = Room.restore(store, o.roomId, (rec: RoomRecord) => o.ctxFor(rec.config), { rngSeeds: 'none', localEffect: o.localEffect, snapshotEvery: 25, keepResults: 400 });
+    const g = new HostedGame(o, room, store);
+    if (!g.me.connect()) throw new Error('host seat refused');
+    g.timer?.start();
+    o.logger?.info(`HostedGame ${o.roomId}: resumed at seq ${room.currentSeq}`);
+    return g;
+  }
+
+  get client(): NetClient {
+    return this.me.client;
+  }
+
+  /** Open the relay link: resolves with the code to give the guest (a new one after each re-open). */
+  open(): Promise<string> {
+    return this.relay.open();
+  }
+
+  /** One timer step (the app calls it every second). */
+  tick(): void {
+    this.timer?.tick();
+  }
+
+  concede(): void {
+    this.me.client.concede();
+  }
+
+  /** P2-41 "Claim victory" after the opponent's grace ran out. */
+  claimVictory(): void {
+    this.room.endGame(this.seat, 'disconnect');
+  }
+
+  async close(): Promise<void> {
+    this.timer?.stop();
+    this.me.kill();
+    await this.relay.close();
+  }
+}
+
+export interface GuestOptions {
+  roomId: string;
+  seat: number;
+  token: string;
+  relayUrl: string;
+  localEffect?: (s: State) => void;
+  WebSocket?: WebSocketCtor;
+  onHostGone?: () => void;
+  onMessage?: (msg: ServerMessage) => void;
+}
+
+/** The guest: a NetClient over the relay. `join(code)` again after the host re-opened (catch-up). */
+export class GuestGame {
+  readonly link: RelayClientLink;
+  constructor(o: GuestOptions) {
+    this.link = new RelayClientLink(o.relayUrl, { room: o.roomId, player: o.seat, token: o.token, localEffect: o.localEffect, WebSocket: o.WebSocket, onHostGone: o.onHostGone, onMessage: o.onMessage });
+  }
+  get client(): NetClient {
+    return this.link.client;
+  }
+  join(code: string): Promise<void> {
+    return this.link.connect(code);
+  }
+  concede(): void {
+    this.link.client.concede();
+  }
+  close(): Promise<void> {
+    return this.link.close();
+  }
+}
+
+export interface LocalOptions {
+  roomId: string;
+  kv: SyncKv;
+  ctxFor: ContextFor;
+  localEffect?: (s: State) => void;
+  /** The seats a human plays on this device (hot-seat: [1, 2]; vs AI: [1]). */
+  humanSeats: number[];
+  /** Every message a seat's client applied. */
+  onMessage?: (seat: number, msg: ServerMessage) => void;
+  logger?: Logger;
+}
+
+/**
+ * A game on this device (hot-seat, vs AI): the same Room, stored in localStorage (resume),
+ * one InProcessLink per seat. An AI seat is driven by the app (an AiSeat on its link's
+ * client: a lockstep replica, hence shareRng).
+ */
+export class LocalGame {
+  readonly room: Room;
+  readonly links: { [seat: number]: InProcessLink } = {};
+  readonly o: LocalOptions;
+
+  private constructor(o: LocalOptions, room: Room) {
+    this.o = o;
+    this.room = room;
+    for (const p of [1, 2]) {
+      this.links[p] = new InProcessLink(room, { player: p, token: `local-${p}`, localEffect: o.localEffect, onMessage: (m) => o.onMessage?.(p, m) });
+    }
+  }
+
+  static readonly ROOM_OPTS = { rngSeeds: 'none' as const, shareRng: true, snapshotEvery: 25, keepResults: 400 };
+
+  /** A new game (not connected yet: attach AI seats to its clients, then begin()). */
+  static create(o: LocalOptions, state: State, config: Dict): LocalGame {
+    const room = Room.create({ room: o.roomId, ctx: o.ctxFor(config), state, tokens: { '1': 'local-1', '2': 'local-2' }, store: new KvRoomStore(o.kv), config, localEffect: o.localEffect, ...LocalGame.ROOM_OPTS });
+    const g = new LocalGame(o, room);
+    g.fresh = true;
+    o.logger?.info(`LocalGame ${o.roomId}: created (humans: ${o.humanSeats.join(', ')})`);
+    return g;
+  }
+
+  /** The game stored before a reload (null: none); not connected yet (see create). */
+  static resume(o: LocalOptions): LocalGame | null {
+    const store = new KvRoomStore(o.kv);
+    if (store.loadRoom(o.roomId) === null) return null;
+    const room = Room.restore(store, o.roomId, (rec: RoomRecord) => o.ctxFor(rec.config), { localEffect: o.localEffect, ...LocalGame.ROOM_OPTS });
+    o.logger?.info(`LocalGame ${o.roomId}: resumed at seq ${room.currentSeq}`);
+    return new LocalGame(o, room);
+  }
+
+  private fresh = false;
+
+  /** Connect both seats (each gets its snapshot): an AI seat's replica is built after this. */
+  connect(): void {
+    for (const p of [1, 2]) if (!this.links[p].connected && !this.links[p].connect()) throw new Error(`seat ${p} refused`);
+  }
+
+  /** A new game: START_GAME (nothing for a resumed one). */
+  startIfNew(): void {
+    if (!this.fresh) return;
+    this.fresh = false;
+    const st = this.room.start();
+    if (!st.ok) throw new Error(`the game did not start: ${JSON.stringify(st)}`);
+  }
+
+  /** connect() then startIfNew(). */
+  begin(): void {
+    this.connect();
+    this.startIfNew();
+  }
+
+  client(seat: number): NetClient {
+    return this.links[seat].client;
+  }
+
+  /** The seat the game waits on (open decision > window decider > phase hook > active player). */
+  waitingOn(): number {
+    return this.room.waitingOn();
+  }
+
+  concede(seat: number): void {
+    this.links[seat].client.concede();
+  }
+
+  close(): void {
+    for (const p of [1, 2]) this.links[p].kill();
+  }
+}

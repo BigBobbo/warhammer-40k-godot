@@ -111,6 +111,41 @@ extended, the engine's TS-only keys excluded) instead of one.
   even with snapshotMode 'clone'), so a replica's own action can hash differently from the room's
   (the replica resyncs; Godot's AI reads create_snapshot()).
 
+- Sync hashes (`syncHashes`, the protocol's): Godot's hashes minus the lazily-derived loadout
+  memo (units `_loadout_version` / `_loadout_checked`, models `ranged_loadout` / `melee_loadout`):
+  whichever query first needs a loadout writes them (Godot hashes them), e.g. get_available_actions
+  on the acting player's page only. Parity hashes (`stateHashes`, `client.hashes()`,
+  `replica.hash`) are unchanged for Godot comparisons.
+- Turn-taking: every result / snapshot carries `waitingOn` (Room.waitingOn = open decision's seat >
+  window decider > phase hook afkPlayer > active player; the turn timer uses the same). The AI
+  e2e seats act only when it is them (2 s no-progress fallback, counted).
+- Replica: a local refusal before the phase processed the action (invalid / no handler /
+  unported) writes nothing → no resync; only a failure inside process does.
+- Exit e2e after these (scratch: head + AI4 55293a3 + Z2 d5a351f): P1 0 resyncs; P2 3 = 1 action in
+  flight lost in the host restart (by design) + 2 refusals of the AI's END_CONSOLIDATION sent for
+  the other seat (AI4: per-seat drivers must not act for a seat they don't own).
+
+- Decisions, round 3 (human-seat exit): `saves` (shooting / Fire Overwatch `saves_required`
+  phase signals, fight decision_required; open while save batches are pending; timeout =
+  ALLOCATE_SAVES); counter_offensive / epic_challenge / heroic_intervention / tank_shock /
+  fight_selection / attack_assignment close with the engine's own flags (fight prompts also on
+  their seat's answer: `closesOnAnswer`). A response type is refused from a seat that is not the
+  open decision's decider; while an engine-backed decision of another seat is open, the room
+  waits on it (other seats' actions refused); a kind without fixed responses is answered by any
+  action of its seat (out of turn too).
+- Seat checks beyond Godot: in FIGHT, steps of the active fighter (CONFIRM_AND_RESOLVE_ATTACKS,
+  ROLL_DICE, CONTINUE_TO_WOUNDS / _SAVES, USE_FIGHT_REROLL) and actions naming a unit
+  (ASSIGN_ATTACKS, SELECT_FIGHTER, PILE_IN, CONSOLIDATE, SKIP_UNIT, ...) only from that unit's
+  owner when the owner is a HUMAN seat (AI seats keep Godot's behaviour: one AIPlayer acts for
+  either). The staged steps (a TS addition) are allowed out of turn for the fighter's owner.
+- Results carry `result` (the handler's result data minus changes: dice, log_text,
+  attack_targets, save_data_list) for UIs. `concede` (client message) ends the game for the
+  other seat. `KvRoomStore`: RoomStore over localStorage's API (a host page resumes its room).
+- Host-authoritative over the existing relay (`src/relay.ts`, plan `.llm/net-relay-wiring.md`
+  §1b): the host page runs the Room; the guest is a `RelayClientLink`.
+- The game app (`apps/game`) uses all of it: hot-seat / vs AI rooms in the page, online
+  host/guest over the relay.
+
 ## Tests
 
 - `room-cf-opening.test.ts` (cf_g01 codex-free opening, ~40 s): two in-process clients play
@@ -131,6 +166,10 @@ extended, the engine's TS-only keys excluded) instead of one.
   bad token (4001) and unknown room refused.
 - `room-decisions.test.ts`: routing, decide checks (seat, response type, spectators), Tempting
   Target (opponent decides), predicate-less kinds, rejoin + restore, timer; real cf_g01 overwatch.
+- `relay-cf-opening.test.ts`: the legacy relay protocol (test/support/legacy-relay.ts, transcribed
+  from relay-server.js; RELAY_URL for a real one): host-in-page Room + guest over relay frames,
+  cf_g01 opening hash-exact through a guest drop and a host relay loss (new code, catch-up).
+- e2e `human-game.ts`: the human-seat exit variant (see e2e/README.md).
 - `room-unit.test.ts`: toy phase — rejection restores state + seeds, seed stamping, duplicate /
   gap handling, store snapshot/trim/restore.
 
