@@ -1,0 +1,60 @@
+// Phase 4 exit harness: the 40k scenario the play-outs run (Node workers, and
+// browser workers through the node-shims of browser/). Two policies:
+//   'legal'  random legal actions from the engine phases' own available-actions
+//            queries (a handler's availableActions, else the phase sessions'
+//            exported functions); a phase without one ends the play-out with
+//            "no available-actions source for <PHASE>";
+//   'ai'     the AI4 AiDriver in driver mode (@w40k/sim/ai-game), once AI4 is
+//            merged; until then the factory throws "AI driver not merged".
+import type { Action, EngineContext, State } from '@w40k/engine/core';
+import { commandAvailableActions } from '@w40k/engine/phases/command';
+import { chargeAvailableActions } from '@w40k/engine/phases/charge';
+import { deploymentAvailableActions, firstTurnAvailableActions, formationsAvailableActions, rollOffAvailableActions } from '@w40k/engine/phases/setup';
+import { Phase, phaseName } from '@w40k/engine/state';
+import { randomPolicy } from '@w40k/sim';
+import type { Scenario } from '@w40k/sim';
+import { createGameScenario } from '@w40k/sim/game';
+
+type Fn = (ctx: EngineContext, state: State) => unknown[];
+const EXPORTED: ReadonlyMap<number, Fn> = new Map<number, Fn>([
+  [Phase.FORMATIONS, (c, s) => formationsAvailableActions(c, s)],
+  [Phase.DEPLOYMENT, (_c, s) => deploymentAvailableActions(s)],
+  [Phase.ROLL_OFF, (_c, s) => rollOffAvailableActions(s)],
+  [Phase.FIRST_TURN_ROLLOFF, (_c, s) => firstTurnAvailableActions(s)],
+  [Phase.COMMAND, (c, s) => commandAvailableActions(c, s)],
+  [Phase.CHARGE, (c, s) => chargeAvailableActions(c, s)],
+]);
+
+/** The engine's legal actions for the phase (throws when no phase session provides them yet). */
+export function legalActions(ctx: EngineContext, state: State): Action[] {
+  const phase = Number(state.meta.phase);
+  const h = ctx.registry.get(phase) as unknown as { availableActions?: Fn } | undefined;
+  if (h === undefined) throw new Error(`no phase handler for ${phaseName(phase) ?? phase}`);
+  const fn: Fn | undefined = typeof h.availableActions === 'function' ? (c, s) => h.availableActions!(c, s) : EXPORTED.get(phase);
+  if (fn === undefined) throw new Error(`no available-actions source for ${phaseName(phase) ?? phase}`);
+  return fn(ctx, state) as Action[];
+}
+
+export interface ExitScenarioOptions {
+  policy?: 'legal' | 'ai';
+}
+
+export async function createScenario(options?: unknown): Promise<Scenario> {
+  const o = (options ?? {}) as ExitScenarioOptions;
+  if (o.policy === 'ai') {
+    const spec = '@w40k/sim/ai-game'; // present once AI4 is merged
+    let mod: { createAiGameScenario(): Scenario };
+    try {
+      mod = (await import(/* @vite-ignore */ spec)) as typeof mod;
+    } catch {
+      throw new Error('AI driver not merged (@w40k/sim/ai-game is missing): use policy "legal"');
+    }
+    return mod.createAiGameScenario();
+  }
+  return createGameScenario({
+    id: 'exit-legal',
+    contextParts: () => ({ seats: { isAi: () => true, networked: false } }),
+    legalActions: (ctx, state) => legalActions(ctx, state),
+    createPolicies: () => ({ 1: randomPolicy(), 2: randomPolicy() }),
+  });
+}

@@ -99,6 +99,8 @@ export interface PlayoutResult {
   destroyed: string[];
   /** meta.battle_round at the end. */
   round: number;
+  /** meta.phase at the end (where an unfinished play-out stopped). */
+  phase: number;
   /** Successful dispatches (choice actions included). */
   actions: number;
   /** Rejected dispatches (undone). */
@@ -321,6 +323,7 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
     pointsLost: [before.points[0] - after.points[0], before.points[1] - after.points[1]],
     destroyed: before.alive.filter((id) => !afterAlive.has(id)),
     round: queries.battleRound(state),
+    phase: queries.currentPhase(state),
     actions,
     rejected,
   };
