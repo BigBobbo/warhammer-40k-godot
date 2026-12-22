@@ -2,7 +2,7 @@
   "name": "@w40k/sim",
   "private": true,
   "type": "module",
-  "description": "What-if simulator (plan §4 Phase 4.2): seeded play-outs and branch comparison with common random numbers over the engine pipeline; in-process, worker_threads (Node) and Web Worker (browser) executors with deterministic sharding. No DOM access outside src/browser*.ts, no timers, no wall clock in results.",
+  "description": "What-if simulator (plan \u00a74 Phase 4.2): seeded play-outs and branch comparison with common random numbers over the engine pipeline; in-process, worker_threads (Node) and Web Worker (browser) executors with deterministic sharding. No DOM access outside src/browser*.ts, no timers, no wall clock in results.",
   "exports": {
     ".": "./src/index.ts",
     "./seeds": "./src/seeds.ts",
@@ -19,7 +19,8 @@
     "./browser-worker": "./src/browser-worker.ts",
     "./worker-core": "./src/worker-core.ts",
     "./testing/mini": "./src/testing/mini.ts",
-    "./testing/mini-scenario": "./src/testing/mini-scenario.ts"
+    "./testing/mini-scenario": "./src/testing/mini-scenario.ts",
+    "./actor": "./src/actor.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

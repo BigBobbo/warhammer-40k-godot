@@ -13,6 +13,7 @@ import type { DecisionView, Policy } from './policy.ts';
 import type { JsonValue } from './json.ts';
 import type { DriveEnv, Scenario } from './scenario.ts';
 import { ENTRY_ORDINAL, KeyedSeedSource, aiSeed, policyRng } from './seeds.ts';
+import { decidingPlayer } from './actor.ts';
 import type { StreamKey } from './seeds.ts';
 
 /** One option of a branch: engine actions applied to the root state before the play-out. */
@@ -281,7 +282,9 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
     while (!scenario.drive && stop === 'game_end' && !ended(state)) {
       if (opts.untilRound !== undefined && queries.battleRound(state) > opts.untilRound) { stop = 'horizon'; break; }
       if (actions >= maxActions) { stop = 'max_actions'; break; }
-      const player = scenario.actor ? scenario.actor(ctx, state) : queries.activePlayer(state);
+      // Who must act: the scenario's own rule, else decidingPlayer (a pending window's owner, a phase
+      // paused on another player's decision, else the active player).
+      const player = scenario.actor ? scenario.actor(ctx, state) : decidingPlayer(state);
       const policy = policies[player];
       if (policy === undefined) throw new Error(`no policy for player ${player}`);
       const key = nextKey();

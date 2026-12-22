@@ -22,3 +22,4 @@ export { serializeReport, parseReport, stripResults } from './serialize.ts';
 export type { Report } from './serialize.ts';
 export type { JsonValue } from './json.ts';
 // The real-game scenario: '@w40k/sim/game' (browser-safe, data injected) and '@w40k/sim/game-node' (Node: data from disk).
+export { decidingPlayer, pausedOnPlayer } from './actor.ts';

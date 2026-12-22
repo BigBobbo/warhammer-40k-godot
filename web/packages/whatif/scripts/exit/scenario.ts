@@ -15,9 +15,9 @@ import { commandAvailableActions } from '@w40k/engine/phases/command';
 import { chargeAvailableActions } from '@w40k/engine/phases/charge';
 import { deploymentAvailableActions, firstTurnAvailableActions, formationsAvailableActions, rollOffAvailableActions } from '@w40k/engine/phases/setup';
 import { queries } from '@w40k/engine/core';
-import { getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow, validateWindowAction } from '@w40k/engine/engine/windows';
+import { getPendingStratagemWindow, hasPendingStratagemWindow, validateWindowAction } from '@w40k/engine/engine/windows';
 import { Phase, phaseName } from '@w40k/engine/state';
-import { randomPolicy } from '@w40k/sim';
+import { decidingPlayer, randomPolicy } from '@w40k/sim';
 import type { Scenario } from '@w40k/sim';
 import { createGameScenario, loadEngineData } from '@w40k/sim/game';
 import type { EngineData } from '@w40k/engine/engine';
@@ -59,9 +59,9 @@ export function windowActions(state: State): Action[] | null {
   return out.filter((a) => validateWindowAction(state as Dict, a).valid);
 }
 
-/** Who acts next: a pending window's decider (possibly the inactive player), else the active player. */
+/** Who acts next: the sim's decidingPlayer (a pending window's owner, a phase paused on another player's decision, else the active player). */
 export function actor(_ctx: EngineContext, state: State): number {
-  return getPendingStratagemWindowDecider(state) || queries.activePlayer(state);
+  return decidingPlayer(state);
 }
 
 /**
