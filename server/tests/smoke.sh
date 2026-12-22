@@ -11,8 +11,10 @@
 # image or a wrong static root. See .llm/phase0-workspace-design.md §5.6.
 #
 # Prints one "ok"/"FAIL" line per check and exits 1 if any check failed.
-# Later Phase 0 steps add checks here (S6/S7: the generated service worker). S3 added the
-# checks for HEAD, the 404 for a missing asset and the builder fallback for a missing route.
+# S3 added the checks for HEAD, the 404 for a missing asset and the builder fallback for a missing
+# route. From S6 (terrain; S7 adds calc) a moved app's sw.js must be the GENERATED one (its SHELL
+# lists hashed './assets/' files; the hand-written legacy sw.js never does): proof that the server
+# serves web/dist and not a leftover server/public copy (A13).
 set -u
 
 BASE="${1:?usage: smoke.sh BASE_URL   (EXPECT_VERSION=x.y.z optional)}"
@@ -90,6 +92,12 @@ for app in calc terrain; do
     if body_has "w40k-$app-$EXPECT_VERSION'"; then pass "/$app/sw.js cache is w40k-$app-$EXPECT_VERSION"
     else fail "/$app/sw.js cache is not w40k-$app-$EXPECT_VERSION (found: $(grep -o "w40k-$app-[0-9A-Za-z.+-]*'" "$tmp/body" | head -1))"; fi
   fi
+done
+# The moved apps (Phase 0: terrain from S6) serve the generated service worker.
+for app in terrain; do
+  fetch "/$app/sw.js"
+  if body_has "'./assets/"; then pass "/$app/sw.js is the generated one (SHELL lists ./assets/ files): served from web/dist"
+  else fail "/$app/sw.js lists no './assets/' file: not the generated service worker (a stale image or static root?)"; fi
 done
 
 # 5. Other files the apps need
