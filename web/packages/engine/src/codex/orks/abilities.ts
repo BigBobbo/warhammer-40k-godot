@@ -33,7 +33,7 @@ import {
 } from '../common.ts';
 import type { Dict } from '../common.ts';
 import type { HookEnv } from '../hooks.ts';
-import { ABILITY_NAMES } from './names.ts';
+import { ABILITY_NAMES, ENHANCEMENT_NAMES } from './names.ts';
 import { bossBoomerGrants, enhancementsOnPhaseTransition } from './enhancements.ts';
 
 // --- flags (OrkAbilities11e.gd:172-192) ------------------------------------
@@ -387,6 +387,56 @@ function clearEngineGrants(flags: Dict): void {
   if (!isDict(e)) return;
   for (const f of e.set ?? []) delete flags[gstr(f)];
 }
+
+/**
+ * The units onPhaseTransitionInPlace can write (a superset; perf: the hook's
+ * copy + diff is limited to them, common.inPlaceDiffsOn): every unit with an
+ * Ork flag (ork11e_*: the expiries, riled up, engine grants, Fight On Death,
+ * the enhancements' markers), and every component of the attached group of a
+ * unit carrying Crude Surgery (heal + use), Waaagh! Effigy / Super Runts
+ * (riled up), One Last Kill (Fight On Death) or the Mekwaaagh! Mastermind /
+ * Surly as a Squiggoth enhancement (by printed name, whatever the
+ * detachment). Exactness: ork-transition-touchable.test.ts.
+ */
+export function transitionTouchable(state: Dict): Set<string> {
+  const out = new Set<string>();
+  const all = units(state);
+  for (const uid of Object.keys(all)) {
+    const u = dictOr(all[uid]);
+    const flags = u.flags;
+    if (isDict(flags)) {
+      for (const k of Object.keys(flags)) {
+        if (k.startsWith('ork11e')) {
+          out.add(uid);
+          break;
+        }
+      }
+    }
+    let holder = false;
+    for (const ab of dictOr(u.meta).abilities ?? []) {
+      if (TOUCH_ABILITIES.has(fold(abilityName(ab)))) {
+        holder = true;
+        break;
+      }
+    }
+    if (!holder) {
+      for (const e of dictOr(u.meta).enhancements ?? []) {
+        const n = typeof e === 'string' ? e : isDict(e) ? gstr(e.name ?? '') : '';
+        if (n !== '' && TOUCH_ENHANCEMENTS.has(fold(n))) {
+          holder = true;
+          break;
+        }
+      }
+    }
+    if (holder) {
+      out.add(uid);
+      for (const gid of attachedGroupIds(state, uid)) out.add(gid);
+    }
+  }
+  return out;
+}
+const TOUCH_ABILITIES = new Set(['crude_surgery', 'waaagh_effigy', 'super_runts', 'one_last_kill'].map((s) => ABILITY_NAMES[s]).filter((n) => n !== undefined && n !== ''));
+const TOUCH_ENHANCEMENTS = new Set(['mekwaaagh_mastermind', 'surly_as_a_squiggoth'].map((s) => ENHANCEMENT_NAMES[s]).filter((n) => n !== undefined && n !== ''));
 
 /**
  * OrkAbilities11e.on_phase_transition(old_phase, new_phase), in place on

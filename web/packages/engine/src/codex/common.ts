@@ -316,6 +316,28 @@ export interface FactionId {
 }
 
 /**
+ * inPlaceDiffs for a hook that can only write the units in `ids`: those are
+ * deep-copied, every other unit is handed over as the live object (the hook
+ * must only READ it), and only `ids` are diffed — plus any unit the hook
+ * adds, removes or replaces. Same diffs as inPlaceDiffs when the hook writes
+ * nothing outside `ids` (each caller's exactness test checks that, and that
+ * the live state is left untouched).
+ */
+export function inPlaceDiffsOn(state: Dict, ids: ReadonlySet<string>, mutate: (work: Dict) => void): Change[] {
+  const before = units(state);
+  const wu: Dict = {};
+  for (const uid of Object.keys(before)) wu[uid] = ids.has(uid) ? cloneValue(before[uid]) : before[uid];
+  mutate({ ...state, units: wu });
+  const out: Change[] = [];
+  for (const uid of Object.keys(before)) if (!has(wu, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
+  for (const uid of Object.keys(wu)) {
+    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(wu[uid]) } as Change);
+    else if (ids.has(uid) || wu[uid] !== before[uid]) diffValues(before[uid], wu[uid], `units.${uid}`, out);
+  }
+  return out;
+}
+
+/**
  * True when the faction has a unit in the game (any status, destroyed
  * included): a unit with its keyword, or a unit of a player whose army is that
  * faction (units without the faction keyword, e.g. Anathema Psykana in a
