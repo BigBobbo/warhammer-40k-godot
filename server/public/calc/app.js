@@ -3918,5 +3918,31 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   }
 }
 
+// Test / debugging access to the calc's own modules: `await window.__calc.mod('sight')` is the module the page itself
+// runs (here the same instance as import('/calc/sight.mjs')). Tests use this instead of importing /calc/*.mjs by URL,
+// so they keep working when the app is bundled and those URLs are gone (Phase 0, .llm/phase0-workspace-design.md §5.4).
+// Explicit map: a bundler only keeps modules it can see imported.
+const MODS = {
+  adapter: () => import('./adapter.mjs'),
+  backup: () => import('./backup.mjs'),
+  board: () => import('./board.mjs'),
+  boardview: () => import('./boardview.mjs'),
+  choose: () => import('./choose.mjs'),
+  coach: () => import('./coach.mjs'),
+  engine: () => import('./engine.mjs'),
+  forecast: () => import('./forecast.mjs'),
+  missionview: () => import('./missionview.mjs'),
+  nextturn: () => import('./nextturn.mjs'),
+  photo: () => import('./photo.mjs'),
+  planeval: () => import('./planeval.mjs'),
+  sight: () => import('./sight.mjs'),
+  'terrain-11e': () => import('./terrain-11e.mjs'),
+};
+function calcMod(name) {
+  const load = MODS[name];
+  if (!load) return Promise.reject(new Error(`__calc.mod: no module "${name}" (known: ${Object.keys(MODS).join(', ')})`));
+  return load();
+}
+
 // test / debugging hook
-window.__calc = { state, gameParts, scenario, runCalc, defaultScenario, atkArmy, defArmy, board: _boardDebug, mission: _missionDebug, event: _eventDebug, losses: (side, key, round) => lossesOf(side, key, round) };
+window.__calc = { state, gameParts, scenario, runCalc, defaultScenario, atkArmy, defArmy, board: _boardDebug, mission: _missionDebug, event: _eventDebug, losses: (side, key, round) => lossesOf(side, key, round), mod: calcMod };

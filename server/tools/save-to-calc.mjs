@@ -57,7 +57,7 @@ try {
     attach[sideOf(pl)] = a;
   }
   // (loading a list resets its attachments, so they are set on the armies as read)
-  const merged = await p.evaluate(async (attach) => { const A = await import('/calc/adapter.mjs'), st = window.__calc.state; const out = {};
+  const merged = await p.evaluate(async (attach) => { const A = await window.__calc.mod('adapter'), st = window.__calc.state; const out = {};
     for (const X of ['A', 'B']) { A.setAttachments(st.armies[X], attach[X]); st.attach[X] = st.armies[X].attachments; out[X] = st.armies[X].units.filter(u => u.members.length > 1).map(u => u.name); }
     return out; }, attach);
   report.attached = merged;
@@ -100,13 +100,13 @@ try {
   // A's zone must be the zone of the save's player P: compare the centres
   const cen = (poly) => [poly.reduce((a, q) => a + (q.x ?? q[0]), 0) / poly.length, poly.reduce((a, q) => a + (q.y ?? q[1]), 0) / poly.length];
   const want = cen(save.board.deployment_zones.find(z => Number(z.player) === P).poly);
-  const zones = await p.evaluate(async () => { const B = await import('/calc/boardview.mjs'); const bc = B.boardContext(); return { a: bc.zoneA, zs: bc.deployment.zones.map(z => ({ player: z.player, poly: z.poly })) }; });
+  const zones = await p.evaluate(async () => { const B = await window.__calc.mod('boardview'); const bc = B.boardContext(); return { a: bc.zoneA, zs: bc.deployment.zones.map(z => ({ player: z.player, poly: z.poly })) }; });
   const d2 = (z) => { const c = cen(z.poly); return Math.hypot(c[0] - want[0], c[1] - want[1]); };
   const nearest = [...zones.zs].sort((x, y) => d2(x) - d2(y))[0];
   if (nearest.player !== zones.a) {
     await p.evaluate(() => { const s = window.__calc.state.board.settings; s.swapZones = !s.swapZones; });
     await p.tap('button[data-action="view"][data-value="attack"]'); await p.tap('button[data-action="view"][data-value="board"]');
-    const now = await p.evaluate(async () => (await import('/calc/boardview.mjs')).boardContext().zoneA);
+    const now = await p.evaluate(async () => (await window.__calc.mod('boardview')).boardContext().zoneA);
     if (now !== nearest.player) report.issues.push(`zones: A should be in zone ${nearest.player}, the calc has it in ${now}`);
   }
   await p.tap('#board-live');

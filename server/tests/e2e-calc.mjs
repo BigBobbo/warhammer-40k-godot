@@ -715,8 +715,8 @@ try {
   // must land at (30, 45)
   const PC = [[330, 140], [1080, 150], [1340, 930], [70, 915]]; // table corners in the 1400x1000 photo
   const photoB64 = await page.evaluate(async (pc) => {
-    const { boardSvg } = await import('/calc/boardview.mjs');
-    const P = await import('/calc/photo.mjs');
+    const { boardSvg } = await window.__calc.mod('boardview');
+    const P = await window.__calc.mod('photo');
     const svgText = boardSvg({ forExport: true }).replace(/viewBox="[^"]*"/, 'viewBox="0 0 44 60"');
     const img = new Image();
     img.src = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
@@ -816,8 +816,8 @@ try {
   const mnTk = (await tokens()).find(t => t.tk.startsWith('B:') && t.tk !== bBoyz.tk).tk;
   // find one spot where the Meganobz are hidden from the Grey Hunters behind terrain, and one in plain sight
   const spots = await page.evaluate(async ({ gh, mn }) => {
-    const S = await import('/calc/sight.mjs');
-    const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+    const S = await window.__calc.mod('sight');
+    const { LAYOUTS } = await window.__calc.mod('terrain-11e');
     const d = window.__calc.board();
     const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
     const U = Object.fromEntries(d.units.map(u => [u.tk, u]));
@@ -865,8 +865,8 @@ try {
   check('…and the note says it follows line of sight after a move', /normal move .*then sees the square/.test(await page.textContent('#board-danger-note')));
   // 1.160.0: shooting danger = move, then sight + range from where the unit got to (not sight from where it stands)
   const dzMove = await page.evaluate(async () => {
-    const S = await import('/calc/sight.mjs');
-    const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+    const S = await window.__calc.mod('sight');
+    const { LAYOUTS } = await window.__calc.mod('terrain-11e');
     const d = window.__calc.board();
     const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
     const B = d.units.filter(u => u.tk.startsWith('B:') && u.ranges.length);
@@ -903,8 +903,8 @@ try {
   // 1.160.0: from the Space Wolves - their Assault weapons (Grey Hunters 24") after an Advance (M + 6") reach more
   await page.tap('button[data-action="board-danger"][data-value="A"]');
   const dzAdv = await page.evaluate(async () => {
-    const S = await import('/calc/sight.mjs');
-    const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+    const S = await window.__calc.mod('sight');
+    const { LAYOUTS } = await window.__calc.mod('terrain-11e');
     const d = window.__calc.board();
     const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
     const A = d.units.filter(u => u.tk.startsWith('A:') && u.ranges.length);
@@ -1414,8 +1414,8 @@ try {
   check('Copy plan adds an "Aggressive" plan', (await page.locator('#board-variants .chip', { hasText: 'Aggressive' }).count()) === 1);
   // find a spot where the whole unit (every base) fits inside B's zone, and put it there in every step
   const into = await page.evaluate(async (gh) => {
-    const { boardContext, boardPlans } = await import('/calc/boardview.mjs');
-    const { baseWhollyWithin } = await import('/calc/planeval.mjs');
+    const { boardContext, boardPlans } = await window.__calc.mod('boardview');
+    const { baseWhollyWithin } = await window.__calc.mod('planeval');
     const bc = boardContext();
     const z = bc.deployment.zones.find(q => q.player === bc.zoneB).poly;
     const p = window.__calc.board().plan;
@@ -1432,7 +1432,7 @@ try {
   }, bGh.tk);
   // the board shows who controls each objective in this step (OC of units in range)
   const centreObj = await page.evaluate(async (gh) => {
-    const { boardContext } = await import('/calc/boardview.mjs');
+    const { boardContext } = await window.__calc.mod('boardview');
     const o = boardContext().layout.objectives.find(x => x.role === 'central');
     const p = window.__calc.board().plan;
     const keep = { ...p.steps[p.cur].tokens[gh] };
@@ -1859,7 +1859,7 @@ try {
       await dp.fill('textarea[data-side="B"]', TYR(60));
       await dp.tap('button[data-action="parse"][data-side="B"]');
       check('the points check uses the refreshed points (Termagants: 55 for ten, 60 before the refresh)', /Termagants 60 \(data 55\)/.test(await txt('#points-B')), await txt('#points-B'));
-      const refresh = await dp.evaluate(async () => { const A = await import('/calc/adapter.mjs'); return A.ERRATA_RESULT; });
+      const refresh = await dp.evaluate(async () => { const A = await window.__calc.mod('adapter'); return A.ERRATA_RESULT; });
       check('the refresh was applied in the browser: every entry, none skipped', refresh.from === '1.5.1' && refresh.points > 150 && refresh.weapons > 90 && refresh.skipped.length === 0, JSON.stringify({ ...refresh, skipped: refresh.skipped.length }));
       await intoView(dp.locator('#data-B'));
       await dp.screenshot({ path: join(SHOTS, 'calc_59_rules_data_refresh.png') });
@@ -1902,7 +1902,7 @@ try {
     await mp.waitForFunction(() => /✓ Points/.test(document.querySelector('#points-A')?.textContent ?? ''), null, { timeout: 10000 }).catch(() => {});
     check('MFM points: the list fixed to the new points (2 Allarus at 2, 3 Prosecutors, 2 Witchseekers) costs exactly what the data says',
       /✓ Points: all \d+ datasheets cost what the rules data says\./.test(await mtxt('#points-A')), await mtxt('#points-A'));
-    const now = await mp.evaluate(async () => { const A = await import('/calc/adapter.mjs'); const r = A.listPointsNow(window.__calc.state.armies.A); return { now: r.now, over: r.over, mfm: A.MFM_RESULT.version, date: A.MFM_RESULT.date, units: A.MFM_RESULT.units }; });
+    const now = await mp.evaluate(async () => { const A = await window.__calc.mod('adapter'); const r = A.listPointsNow(window.__calc.state.armies.A); return { now: r.now, over: r.over, mfm: A.MFM_RESULT.version, date: A.MFM_RESULT.date, units: A.MFM_RESULT.units }; });
     check('MFM points: applied in the browser (v1.7, 9 Dec 2026, 900+ datasheets); the fixed list is 2000 of 2000',
       now.mfm === 'v1.7' && now.date === '2026-12-09' && now.units > 900 && now.now === 2000 && now.over === false, JSON.stringify(now));
     await intoView(mp.locator('#data-A'));
@@ -2043,8 +2043,8 @@ try {
     const gh = (await bTokens()).find(t => t.tk.startsWith('A:'));
     // 14.02: the OC of the models within range. Find a spot where only part of the ten Grey Hunters reach an objective
     const spot = await bp.evaluate(async (tk) => {
-      const E = await import('/calc/planeval.mjs');
-      const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+      const E = await window.__calc.mod('planeval');
+      const { LAYOUTS } = await window.__calc.mod('terrain-11e');
       const d = window.__calc.board();
       const l = LAYOUTS.find(x => x.id === d.layout);
       const u = d.units.find(x => x.tk === tk);
@@ -2077,8 +2077,8 @@ try {
     await bp.locator('button[data-action="board-place"][data-side="A"]', { hasText: 'Scout Squad (1)' }).tap();
     const sc1 = (await bTokens()).find(t => t.tk.startsWith('A:') && t.tk !== gh.tk);
     const hide = await bp.evaluate(async (tk) => {
-      const S = await import('/calc/sight.mjs');
-      const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+      const S = await window.__calc.mod('sight');
+      const { LAYOUTS } = await window.__calc.mod('terrain-11e');
       const d = window.__calc.board();
       const l = LAYOUTS.find(x => x.id === d.layout);
       const u = d.units.find(x => x.tk === tk);
@@ -2089,7 +2089,7 @@ try {
       for (const a of l.pieces.filter(p => p.cls === 'area')) {
         const cx = a.poly.reduce((s, q) => s + q[0], 0) / a.poly.length, cy = a.poly.reduce((s, q) => s + q[1], 0) / a.poly.length;
         for (const per of [5, 3, 2, 1]) {
-          const B = await import('/calc/board.mjs');
+          const B = await window.__calc.mod('board');
           const members = [{ count: u.models.length, fp: u.models[0].fp }];
           const cand = { x: cx, y: cy, keywords: u.keywords, models: B.coherentFormation(members, { perRow: per, keepRows: true }) };
           if (!S.canHide(cand, l.pieces)) continue;
@@ -2133,7 +2133,7 @@ try {
     check('Scouts and the Terminators (Deep Strike) are placed only in Turn 2: they arrive from reserves', !!scoutTk && !!loganTk, JSON.stringify(names));
     // both in the middle of the board, far from any edge and from the enemy
     const mid = await bp.evaluate(async () => {
-      const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+      const { LAYOUTS } = await window.__calc.mod('terrain-11e');
       const d = window.__calc.board();
       const en = d.tokens.filter(t => t.tk.startsWith('B:'));
       const ok = (x, y) => en.every(e => Math.hypot(e.x - x, e.y - y) > 16);
@@ -2416,8 +2416,8 @@ try {
     // the matchup grid makes the same choice (in the worker)
     await wp.tap('button[data-action="phase"][data-value="fight"]');
     const cell = await wp.evaluate(async () => {
-      const { simulate } = await import('/calc/engine.mjs');
-      const { resolveScenario } = await import('/calc/choose.mjs');
+      const { simulate } = await window.__calc.mod('engine');
+      const { resolveScenario } = await window.__calc.mod('choose');
       const st = window.__calc.state;
       const wulfen = st.armies.A.units.find(u => /Wulfen/.test(u.name)), boyz = st.armies.B.units.find(u => /Boyz/.test(u.name));
       const sc = window.__calc.defaultScenario(wulfen, boyz);
@@ -2582,7 +2582,7 @@ try {
     check('the note names the rules and the units still in reserves, Deep Strike marked', /Battle round 2 \(the first round reserves can arrive\)/.test(note) && /wholly within 6" of an edge/.test(note) && /not in B's deployment zone before round 3 \(20\.04\)/.test(note) && /anywhere for a Deep Strike unit \(24\.09\)/.test(note) && /Not on the board in this step: .*Logan Grimnar.*\(Deep Strike\)/.test(note), note);
     // the drawing agrees with the rule: next to an Ork model nothing arrives; far from them a Deep Strike unit does
     const probe = await op.evaluate(async () => {
-      const E = await import('/calc/planeval.mjs');
+      const E = await window.__calc.mod('planeval');
       const d = window.__calc.board();
       const ork = d.units.find(u => u.tk.startsWith('B:'));
       const m = ork.models[0], r = 0.63;
@@ -2610,9 +2610,9 @@ try {
     check('Off removes the overlay', (await op.locator('#board-arrive-note').count()) === 0);
     // from how far a unit that can be Hidden is seen: the Scouts in a terrain area with a light or dense feature
     const hide = await op.evaluate(async (tk) => {
-      const S = await import('/calc/sight.mjs');
-      const B = await import('/calc/board.mjs');
-      const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+      const S = await window.__calc.mod('sight');
+      const B = await window.__calc.mod('board');
+      const { LAYOUTS } = await window.__calc.mod('terrain-11e');
       const d = window.__calc.board();
       const l = LAYOUTS.find(x => x.id === d.layout);
       const u = d.units.find(x => x.tk === tk);
@@ -2642,7 +2642,7 @@ try {
     await oPlace(ghTk, 22, 30);
     await oSelect(ghTk);
     await op.waitForSelector('#board-panel');
-    const canHideGh = await op.evaluate(async (tk) => { const S = await import('/calc/sight.mjs'); const { LAYOUTS } = await import('/calc/terrain-11e.mjs'); const d = window.__calc.board(); const u = d.units.find(x => x.tk === tk); return S.canHide(u, LAYOUTS.find(x => x.id === d.layout).pieces); }, ghTk);
+    const canHideGh = await op.evaluate(async (tk) => { const S = await window.__calc.mod('sight'); const { LAYOUTS } = await window.__calc.mod('terrain-11e'); const d = window.__calc.board(); const u = d.units.find(x => x.tk === tk); return S.canHide(u, LAYOUTS.find(x => x.id === d.layout).pieces); }, ghTk);
     check('a unit that cannot be Hidden where it stands has no detection ring', canHideGh || (await op.locator('#board-panel button[data-action="board-ring"][data-k="detect"]').count()) === 0, `canHide=${canHideGh}`);
     await octx.close();
   }
@@ -3105,7 +3105,7 @@ Aggressor Squad (95 points)
     check('with nothing loaded and a saved game, the app opens on the Game step', (await gp.locator('button.tab.on[data-value="game"]').count()) === 1);
     await gp.screenshot({ path: join(SHOTS, 'calc_88b_game_step.png') });
     // a backup carries the saved games
-    const bk = await gp.evaluate(async () => { const B = await import('/calc/backup.mjs'); return B.describeBackup(B.makeBackup(localStorage)).summary; });
+    const bk = await gp.evaluate(async () => { const B = await window.__calc.mod('backup'); return B.describeBackup(B.makeBackup(localStorage)).summary; });
     check('a backup (and a transfer code) carries the saved games', /1 saved game/.test(bk), bk);
     await gctx.close();
   }
@@ -3956,8 +3956,8 @@ Aggressor Squad (95 points)
     await ap.tap('button[data-action="board-danger-kind"][data-k="charge"]');
     await ap.waitForSelector('#board-svg [data-dz="shoot-advance"]');
     const adv = await ap.evaluate(async () => {
-      const S = await import('/calc/sight.mjs');
-      const { LAYOUTS } = await import('/calc/terrain-11e.mjs');
+      const S = await window.__calc.mod('sight');
+      const { LAYOUTS } = await window.__calc.mod('terrain-11e');
       const d = window.__calc.board(), u = d.units.find(x => x.tk.startsWith('A:'));
       const pieces = LAYOUTS.find(l => l.id === d.layout).pieces;
       const n = S.shotReachCells(u, pieces, { move: u.move, range: Math.max(...u.ranges) }).cells;
@@ -4397,7 +4397,7 @@ Aggressor Squad (95 points)
     const truth = Math.hypot(Bb.x - A.x, Bb.y - A.y) - (A.mm + Bb.mm) / 25.4 / 2;
     const PC = [[620, 260], [1780, 270], [2330, 1640], [80, 1620]]; // table corners in the 2400x1700 photo
     const b64 = await mp.evaluate(async ([pc, a, b]) => {
-      const P = await import('/calc/photo.mjs');
+      const P = await window.__calc.mod('photo');
       const K = 40; // px per inch on the flat table image
       const bc = document.createElement('canvas'); bc.width = 44 * K; bc.height = 60 * K;
       const g = bc.getContext('2d');
@@ -5220,7 +5220,7 @@ Aggressor Squad (95 points)
           mvs.n >= 1 && mvs.best.every(x => x.dVp >= 2) && mvs.kept.moves.every(x => mvs.best.some(y => y.key === x.key)) && (await lp.getAttribute('#board-my-moves', 'data-kept')) === String(mvs.kept.moves.length)
           && (mvs.kept.moves.length ? /you win \d+% of games instead of \d+%/ : /none of the \d+ moves? tried beats standing still by 2 VP/).test(await lp.textContent('#board-my-moves')), JSON.stringify(mvs).slice(0, 600));
         // the live table counts for the round in progress only: not the frozen-table forecast
-        const frozen = await lp.evaluate(async () => { const M = await import('/calc/missionview.mjs'), F = await import('/calc/forecast.mjs'), B = await import('/calc/boardview.mjs'); const plan = B.boardPlans().find(x => x.name === 'Live table');
+        const frozen = await lp.evaluate(async () => { const M = await window.__calc.mod('missionview'), F = await window.__calc.mod('forecast'), B = await window.__calc.mod('boardview'); const plan = B.boardPlans().find(x => x.name === 'Live table');
           const vp = (o) => { const r = F.forecast(M.forecastParams({ boardSteps: plan, trials: 1500, ...o })); return r.A.mean + r.B.mean; }; return { frozen: vp({}), round: vp({ boardUntil: M.liveUntil() }), until: M.liveUntil(), now: M.missionState().game.round }; });
         check('the forecast counts the table for this battle round and the next (1.147.0), not for the whole game: far more VP are scored in the rest of the game than with every unit frozen where it stands; the card says so', frozen.until === Math.min(5, frozen.now + 1) && frozen.round > frozen.frozen + 20 && /count for the battle round in progress and the one after it/.test(await lp.textContent('#board-my-how')), JSON.stringify(frozen));
         await moveTo(gh, 22, 28);     // back on the centre for the checks below
@@ -5738,7 +5738,7 @@ Aggressor Squad (95 points)
     check('Plan shows a plan, with ▶ Start the game from this plan', !(await flow()).live && /Start the game/.test(await fp.textContent('#board-live')) && (await fp.getAttribute('#board-live', 'aria-label')) === 'Start the game from this plan');
     await fp.screenshot({ path: join(SHOTS, 'calc_160b_plan_start_game.png') });
     // (1.200.0) Play never starts a game by itself: before ▶ Start the game it is the tracker, which says how to start one
-    const nLive = () => fp.evaluate(async () => (await import('/calc/boardview.mjs')).boardPlans().filter(x => x.name === 'Live table').length);
+    const nLive = () => fp.evaluate(async () => (await window.__calc.mod('boardview')).boardPlans().filter(x => x.name === 'Live table').length);
     await fp.tap('button[data-action="view"][data-value="play"]');
     await fp.waitForSelector('#play-no-table');
     check('(1.200.0) Play before ▶ Start the game: no live table is made from the plan on screen; Play says to pick a plan and Start', (await nLive()) === 0 && (await flow()).view === 'mission' && /pick a plan on Plan and tap ▶ Start the game/.test(await fp.textContent('#play-no-table')));
@@ -5957,7 +5957,7 @@ Aggressor Squad (95 points)
     // (1.177.0) where the plan in hand ends its moves: the gap of every mover to their units (09.05, 09.06: more than engagement
     // range), and the units of mine a mover would end on (bases as circles, as the planner has them)
     const planEnds = () => cp.evaluate(async () => {
-      const N = await import('/calc/nextturn.mjs');
+      const N = await window.__calc.mod('nextturn');
       const c = window.__calc.board().coach, inp = c.input(), plan = c.plan;
       const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
       const at = (m) => ({ ...inp.mine.find(x => x.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y });
@@ -5966,7 +5966,7 @@ Aggressor Squad (95 points)
       const over = (a, b) => a.models.some(p => b.models.some(q => Math.hypot(a.x + p.dx - b.x - q.dx, a.y + p.dy - b.y - q.dy) < ext(p.fp) + ext(q.fp) - 1e-6));
       const pairs = (pl) => { const e = pl.moves.map(m => ({ ...inp.mine.find(x => x.key === m.unit), x: m.mx ?? m.x, y: m.my ?? m.y })), out = []; for (let i = 0; i < e.length; i++) for (let j = i + 1; j < e.length; j++) if (over(e[i], e[j])) out.push([e[i].key, e[j].key]); return out; };
       // (the same table planned without the rule that sets units apart: what it would have stacked)
-      const CO = await import('/calc/coach.mjs'), loose = CO.plainPlan(CO.coachPlan(inp, { apart: 0 }));
+      const CO = await window.__calc.mod('coach'), loose = CO.plainPlan(CO.coachPlan(inp, { apart: 0 }));
       const stacked = pairs(plan), crowd = plan.moves.filter(m => m.crowd).map(m => m.unit), apart = plan.moves.filter(m => m.apart).map(m => m.unit);
       return { movers: movers.length, engagement: N.ENGAGEMENT, minGap: Math.min(99, ...foe.map(f => f.gap)), near: foe.filter(f => f.gap <= N.ENGAGEMENT), stacked, stackedLoose: pairs(loose), apart, crowd,
         // a pair of units left on each other has a unit whose row says it has no room there (so a unit set apart
@@ -6107,7 +6107,7 @@ Aggressor Squad (95 points)
       let cA = c0, made = null;
       if (!advOf(c0).length) {
         made = await cp.evaluate(async () => {
-          const N = await import('/calc/nextturn.mjs'), CO = await import('/calc/coach.mjs');
+          const N = await window.__calc.mod('nextturn'), CO = await window.__calc.mod('coach');
           const b = window.__calc.board(), inp = b.coach.input();
           const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
           const onTable = (u) => u.models.every(m => { const r = ext(m.fp), X = u.x + m.dx, Y = u.y + m.dy; return X - r >= 0.5 && Y - r >= 0.5 && X + r <= 43.5 && Y + r <= 59.5; });
@@ -6280,7 +6280,7 @@ Aggressor Squad (95 points)
       {
         // (1.176.0) Smokescreen (1 CP): a SMOKE unit of mine set down in the open, in the sights of one of their guns
         const sk = await cp.evaluate(async () => {
-          const N = await import('/calc/nextturn.mjs'), S = await import('/calc/sight.mjs');
+          const N = await window.__calc.mod('nextturn'), S = await window.__calc.mod('sight');
           const b = window.__calc.board(), c = b.coach.input(), pieces = c.geo?.pieces ?? [];
           const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
           const onTable = (u) => u.models.every(m => { const r = ext(m.fp), X = u.x + m.dx, Y = u.y + m.dy; return X - r >= 0.5 && Y - r >= 0.5 && X + r <= 43.5 && Y + r <= 59.5; });
@@ -6395,7 +6395,7 @@ Aggressor Squad (95 points)
           // (1.176.0) Explosives (1 CP), my Shooting phase: a unit of theirs set down about 5" from an EXPLOSIVES / GRENADES unit of mine
           // (in the open, in its sight, engaged with nothing), and that unit of mine told to stay where it is
           const ex = await cp.evaluate(async () => {
-            const N = await import('/calc/nextturn.mjs'), S = await import('/calc/sight.mjs');
+            const N = await window.__calc.mod('nextturn'), S = await window.__calc.mod('sight');
             const b = window.__calc.board(), c = b.coach.input(), pieces = c.geo?.pieces ?? [];
             const ext = (fp) => fp?.r ?? Math.max(fp?.rx ?? 0, fp?.hw ?? 0, fp?.ry ?? 0, fp?.hh ?? 0);
             const onTable = (u) => u.models.every(m => { const r = ext(m.fp), X = u.x + m.dx, Y = u.y + m.dy; return X - r >= 0.5 && Y - r >= 0.5 && X + r <= 43.5 && Y + r <= 59.5; });
@@ -6416,7 +6416,7 @@ Aggressor Squad (95 points)
             await cp.locator(`#board-coach .coach-sec[data-sec="movement"] .coach-row[data-unit="${ex.g}"] .coach-tick`).tap();
             await cp.waitForFunction((k) => { const c = window.__calc.board().coach; return c.fresh && c.done?.moved?.[k] != null && document.querySelector('#board-coach')?.dataset.state === 'ready'; }, ex.g, { timeout: 120000 });
             const c9 = await coach(), tr = c9.plan.tricks ?? [];
-            const far = tr.length ? await cp.evaluate(async ([u, on]) => { const N = await import('/calc/nextturn.mjs'); const c = window.__calc.board().coach, i = c.input(), m = c.plan.moves.find(x => x.unit === u), a = i.mine.find(x => x.key === u), t = i.theirs.find(x => x.key === on);
+            const far = tr.length ? await cp.evaluate(async ([u, on]) => { const N = await window.__calc.mod('nextturn'); const c = window.__calc.board().coach, i = c.input(), m = c.plan.moves.find(x => x.unit === u), a = i.mine.find(x => x.key === u), t = i.theirs.find(x => x.key === on);
               return { gap: N.unitGap({ ...a, x: m.mx ?? m.x, y: m.my ?? m.y }, t), adv: !!m.adv, engaged: N.engagedWith(t, i.mine).length }; }, [tr[0].unit, tr[0].on]) : null;
             const dom = await cp.evaluate(() => { const e = document.querySelector('#board-coach .coach-answers[data-who="mine"]'); return e ? { when: e.dataset.when, sec: e.closest('.coach-sec')?.dataset.sec ?? null, lab: e.querySelector('.coach-lab').textContent, rows: [...e.querySelectorAll('.coach-answer')].map(r => ({ kind: r.dataset.answer, head: r.querySelector('b')?.textContent ?? '', text: r.textContent.replace(/\s+/g, ' ').trim() })) } : null; });
             const cpNow = await cp.evaluate(() => window.__calc.mission().game.A.cp);
