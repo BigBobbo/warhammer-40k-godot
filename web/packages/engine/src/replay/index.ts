@@ -9,6 +9,6 @@ export { createEngineContext, scriptedWindowDecider, engineDataFromJson, ENGINE_
 export type { EngineContextOptions, EngineContextSource, EngineDataFile } from './context.ts';
 export { recordedPathAssist, residualAssist } from './assist.ts';
 export type { Assist, AssistLogEntry } from './assist.ts';
-export { replaySegments, replayPhaseSegments, phaseSegments, formatSegment, parsePhase, SEGMENT_PHASE_ORDER } from './segments.ts';
+export { replaySegments, replayPhaseSegments, phaseSegments, formatSegment, parsePhase, SEGMENT_PHASE_ORDER, segmentContext, rebuildLeavingPhaseState } from './segments.ts';
 export type { SegmentEntry, SegmentOptions, SegmentReport, SegmentStatus, ExitCheck } from './segments.ts';
 export { nodeLoadoutContext, applyTokenLoadoutStamping } from './godot-ui-effects.ts';
