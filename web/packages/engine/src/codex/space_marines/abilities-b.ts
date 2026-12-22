@@ -385,6 +385,12 @@ export function veilOfTimeActive(env: HookEnv, unitId: string): boolean {
  */
 export function onMovementPhaseEnd(env: HookEnv, player: number): Change[] {
   const out: Change[] = [];
+  // Without a Raise the Banner unit of `player` only the control recompute runs (pure): no state copy then (perf).
+  const bannerPossible = Object.keys(units(env.state)).some((uid) => {
+    const u = unit(env.state, uid);
+    return gint(u.owner, 0) === player && has(env, u, 'raise_the_banner');
+  });
+  if (!bannerPossible) return [...checkAllObjectives(env.state as Dict, env.ctx, { phaseEnd: true }).changes];
   const work = cloneValue(env.state) as Dict;
   const cr = checkAllObjectives(work, env.ctx, { phaseEnd: true });
   if (cr.changes.length > 0) {

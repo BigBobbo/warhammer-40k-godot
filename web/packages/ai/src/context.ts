@@ -36,6 +36,8 @@ import {
   stateTerrainPieces,
 } from '@w40k/engine/missions';
 import type { V } from '@w40k/engine/compat';
+import { polyToPx, toPx } from '@w40k/engine/compat';
+import { chargePenaltyCandidates, pxBoxOf, type PxBox } from './eval/terrain-reject.ts';
 import { chargeTerrainPenalty, isPointInPolygonPx, legacyHeightInches, movementTerrainPenalty, type TerrainPiece } from '@w40k/engine/geometry';
 import { findFactionStratagemByName } from '@w40k/engine/stratagems';
 import { orks } from '@w40k/engine/codex';
@@ -365,10 +367,24 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
   // can_move_through): the rules' converter, not missions' objective-area one.
   const memo = createTargetingMemo();
   const features = () => terrainOf(state, memo);
+  // Per context: each piece's px polygon bbox, from the polygon the penalty converts (polyToPx).
+  const chargeBoxes = new WeakMap<object, PxBox>();
+  const chargeBoxOf = (piece: TerrainPiece): PxBox => {
+    let box = chargeBoxes.get(piece);
+    if (box === undefined) chargeBoxes.set(piece, (box = pxBoxOf(polyToPx(piece.polygon ?? []))));
+    return box;
+  };
   const r = 'R (movement / terrain movement / engagement)' as const;
   return {
     calculateMovementTerrainPenalty: (from, to, hasFly, keywords) => movementTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
-    calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => chargeTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
+    calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => {
+      // Perf (not in Godot): drop the pieces the path provably does not touch (eval/terrain-reject.ts),
+      // tested on the same px points / polygons the penalty uses; result and logs unchanged.
+      const fromIn = pxToIn(from);
+      const toIn = pxToIn(to);
+      const pieces = chargePenaltyCandidates(toPx(fromIn), toPx(toIn), features(), chargeBoxOf);
+      return chargeTerrainPenalty(fromIn, toIn, hasFly, keywords.map(String), pieces);
+    },
     getTerrainAtPosition: (pos) => {
       for (const piece of features()) {
         const poly = (piece.polygon ?? []).map((p) => ({ x: Math.fround(p.x * 40), y: Math.fround(p.y * 40) }));
