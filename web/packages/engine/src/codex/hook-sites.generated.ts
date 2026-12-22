@@ -6,7 +6,7 @@
 //            from the codex function's guard return (neutralFrom)
 //   impls    the Godot codex functions (file:line) a Phase 3 port registers
 //   sites    the Godot call sites (file:line caller) a Phase 2 port calls the hook from
-// 275 hooks, 679 call sites.
+// 277 hooks, 682 call sites.
 
 import type { V } from '../compat/f32.ts';
 
@@ -87,6 +87,8 @@ export interface HookArgs {
   disembark_range_ok: [unit_id: string, range_result: Dict, setup_range_inches: number];
   disembark_setup_errors: [unit_id: string, positions: unknown];
   display: [slug: string];
+  doctrine_extra_selections: [player: number, doctrine: string];
+  doctrine_extra_source: [player: number, doctrine: string];
   drop_pod_landed: [unit_id: string];
   eligible_targets: [strat: Dict, player: number, window_id: string, ctx: Dict];
   embark_block_reason: [transport_id: string];
@@ -366,6 +368,8 @@ export interface HookResult {
   disembark_range_ok: boolean;
   disembark_setup_errors: unknown[];
   display: string;
+  doctrine_extra_selections: number;
+  doctrine_extra_source: string;
   drop_pod_landed: Dict;
   eligible_targets: unknown[];
   embark_block_reason: string;
@@ -592,7 +596,7 @@ export interface HookKinds {
   anti_threshold: 'sum';
   any_consolidation_mode: 'any';
   ap_worsen: 'sum';
-  apply: 'concat';
+  apply: 'first';
   apply_hit_bits: 'fold';
   apply_keyword_grants: 'concat';
   apply_list_build: 'each';
@@ -647,6 +651,8 @@ export interface HookKinds {
   disembark_range_ok: 'any';
   disembark_setup_errors: 'concat';
   display: 'first';
+  doctrine_extra_selections: 'sum';
+  doctrine_extra_source: 'first';
   drop_pod_landed: 'first';
   eligible_targets: 'concat';
   embark_block_reason: 'first';
@@ -1050,9 +1056,8 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   apply: {
     section: "stratagems",
-    kind: "concat",
-    neutral: [],
-    neutralFrom: "scripts/codex/custodes/CustodesCodex11e.gd:129 (first return; no negative guard found)",
+    kind: "first",
+    neutralFrom: "scripts/codex/custodes/CustodesCodex11e.gd:129 (first return; no negative guard found); OVERRIDE kind first: StratagemManager.gd:1898 codex_for(strat).apply returns Array | {diffs, followup} from the one owning dispatcher (SMCodex11e.gd:197-203)",
     impls: ["scripts/codex/custodes/CustodesCodex11e.gd:124","scripts/codex/space_marines/SMCodex11e.gd:198","scripts/codex/space_wolves/SWCodex11e.gd:119","scripts/stratagems/ork_codex/OrkCodex11e.gd:116"],
     sites: [
       "autoloads/StratagemManager.gd:1898 _apply_stratagem_effects -> CustodesCodex11e|SMCodex11e|SWCodex11e|OrkCodex11e",
@@ -1682,6 +1687,27 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     sites: [
       "phases/FormationsPhase.gd:1371 get_available_actions -> SWAbilities11e",
       "phases/FormationsPhase.gd:1380 get_available_actions -> SMAbilitiesC",
+    ],
+  },
+  doctrine_extra_selections: {
+    section: "other",
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:297 (int, no constant return: neutral 0 ASSUMED)",
+    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:297"],
+    sites: [
+      "scripts/codex/space_wolves/SWArmyRules11e.gd:133 doctrine_limit -> SMDetachmentsB",
+      "scripts/codex/space_wolves/SWArmyRules11e.gd:138 doctrine_limit -> SMDetachmentsB",
+    ],
+  },
+  doctrine_extra_source: {
+    section: "other",
+    kind: "first",
+    neutral: "",
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:308 (NOT DERIVED: first return \"str(RULE_NAMES[det])\"; the Phase 2 call site supplies the codex-free value); OVERRIDE neutral \"\": SMDetachmentsB.gd:309 returns \"\" when no Mastery detachment applies",
+    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:305"],
+    sites: [
+      "scripts/codex/space_wolves/SWArmyRules11e.gd:407 build_command_ui -> SMDetachmentsB",
     ],
   },
   drop_pod_landed: {

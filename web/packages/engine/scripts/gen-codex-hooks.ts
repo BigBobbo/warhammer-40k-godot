@@ -437,8 +437,34 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
   // R5 (GODOT DEFECT, kept per site): ChargeMove11e.gd:48 consults only CustodesAbilities.blocks_charge,
   // RulesEngine.gd:12077-12081 and ChargePhase.gd:2016-2020 consult Custodes and SMAbilitiesC.
   // The kind stays `any`; a site that consults a subset uses CodexHooks.anyOf(name, scripts, ...).
+  // One owner, not a list: StratagemManager.gd:1898 calls codex_for(strat).apply(...) on the
+  // single dispatcher whose marker the row carries, and its result is an Array of diffs OR a
+  // Dictionary {diffs, followup} (SMCodex11e.gd:197-203, SMCodexAMovement / SMCodexB follow-ups).
+  // Read as concat, a {diffs, followup} result was dropped. Each implementation answers only
+  // for its own rows (undefined otherwise); session Z5.
+  apply: {
+    kind: 'first',
+    neutral: undefined,
+    note: 'OVERRIDE kind first: StratagemManager.gd:1898 codex_for(strat).apply returns Array | {diffs, followup} from the one owning dispatcher (SMCodex11e.gd:197-203)',
+  },
+  // SMDetachmentsB.gd:309 `return ""` after the MASTERY loop (the reader took the in-loop return).
+  doctrine_extra_source: { neutral: '', note: 'OVERRIDE neutral "": SMDetachmentsB.gd:309 returns "" when no Mastery detachment applies' },
   blocks_charge: { note: 'OVERRIDE note (GODOT DEFECT R5): ChargeMove11e.gd:48 consults CustodesAbilities only; RulesEngine.gd:12077-12081 / ChargePhase.gd:2016-2020 both. Sites keep their own subset (CodexHooks.anyOf)' },
 };
+
+/**
+ * Codex -> codex calls that cross a module boundary the ports keep apart (a
+ * preload cycle in Godot's dependency graph): each becomes a hook so the
+ * caller never imports the callee. Hand-listed, because the scanner reads
+ * only engine files. port-inventory §3 / C6: `astartes/doctrines` <->
+ * `space-marines/detachments-b` (SWArmyRules11e.gd:132 / :407 load
+ * SMDetachmentsB at run time) — the doctrineExtraSource hook pair.
+ */
+export const INTERNAL_SITES: readonly Site[] = [
+  { module: 'scripts/codex/space_marines/SMDetachmentsB.gd', method: 'doctrine_extra_selections', file: 'scripts/codex/space_wolves/SWArmyRules11e.gd', line: 133, caller: 'doctrine_limit' },
+  { module: 'scripts/codex/space_marines/SMDetachmentsB.gd', method: 'doctrine_extra_selections', file: 'scripts/codex/space_wolves/SWArmyRules11e.gd', line: 138, caller: 'doctrine_limit' },
+  { module: 'scripts/codex/space_marines/SMDetachmentsB.gd', method: 'doctrine_extra_source', file: 'scripts/codex/space_wolves/SWArmyRules11e.gd', line: 407, caller: 'build_command_ui' },
+];
 
 function applyOverrides(specs: HookSpec[]): HookSpec[] {
   for (const s of specs) {
@@ -649,7 +675,7 @@ const codexFiles = CODEX_DIRS.flatMap(walk);
 const engineFiles = ENGINE_DIRS.flatMap(walk).filter((f) => !ENGINE_SKIP.has(f));
 const funcs = codexFiles.flatMap(parseCodexFile);
 const accessors = findAccessors(engineFiles);
-const sites = scanEngine(engineFiles, accessors);
+const sites = [...scanEngine(engineFiles, accessors), ...INTERNAL_SITES];
 const specs = applyOverrides(buildSpecs(funcs, sites));
 const used = specs.reduce((n, s) => n + s.sites.length, 0);
 const text = render(specs, used);
