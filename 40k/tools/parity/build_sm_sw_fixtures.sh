@@ -47,4 +47,8 @@ build orks_sw_2000_predeploy      --p1=recon_stomps --p2=$SW
 build custodes_sm_2000_predeploy  --p1=custodes_lions --p2=$SM
 build mirror_sm_2000_predeploy    --mirror=$SM
 build mirror_sw_2000_predeploy    --mirror=$SW
+
+# g46-g49 (Sweeping Advance oracle): the Custodes list with the Shield-Captain on Dawneagle Jetbike.
+build custodes_gott_orks_2000_predeploy --p1=adeptus_custodes --p2=recon_stomps
+build custodes_gott_sw_2000_predeploy   --p1=adeptus_custodes --p2=$SW
 echo "fixtures written to $HERE/fixtures/"
