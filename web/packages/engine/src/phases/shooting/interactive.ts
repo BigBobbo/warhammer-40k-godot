@@ -436,6 +436,14 @@ export function processResolveShooting(sp: ShootingPhase, action: Dict): Process
         if (!hasKey(rs, 'completed_weapons')) rs.completed_weapons = [];
         rs.completed_weapons.push({ weapon_id: wid, target_unit_id: tid, target_unit_name: tm.display_name ?? tm.name ?? tid, wounds: 0, casualties: 0, hits, total_attacks: total, saves_failed: 0, dice_rolls: diceData, hit_data: mh, wound_data: mw });
       }
+      // GODOT DEFECT (fixed here, Y4-14): Godot never sets resolution_state.phase =
+      // "awaiting_confirmation" (the only reader is get_available_actions' "safety net for AI"
+      // offer of COMPLETE_SHOOTING_FOR_UNIT, ShootingPhase.gd:6306), so at this pause nothing but
+      // RESOLVE_SHOOTING (Y4-13) is offered and a driver without Godot's UI re-sends it, re-rolling.
+      // Godot's UI leaves the pause through next_weapon_confirmation_required's dialog, whose
+      // "Complete Shooting" dispatches COMPLETE_SHOOTING_FOR_UNIT (ShootingController.gd:3999):
+      // marking the pause makes the engine offer exactly that. Not hashed (phase_state).
+      rs.phase = 'awaiting_confirmation';
       sp.emit('next_weapon_confirmation_required', { remaining_weapons: [], current_index: 0, last_weapon_result: last });
       return createResult(true, [...hazOnMiss, ...oneShot], 'Single weapon missed - awaiting confirmation', {
         sequential_pause: true,
