@@ -8,14 +8,14 @@
 // units its printed restriction allows (enhancement-rules.mjs, the JS twin of
 // 40k/scripts/codex/EnhancementRules11e.gd), Upgrades on non-CHARACTER units.
 //
-// Run: node --test server/tests/custodes-codex-builder.test.mjs
+// Run: node --test web/apps/builder/tests/custodes-codex-builder.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const S = await import(new URL('../public/js/builder/store.js', import.meta.url).href);
+const S = await import('@w40k/builder-core/store');
 const { applyDataPatches, CUSTODES_CODEX_DETACHMENTS, CUSTODES_CODEX_ENHANCEMENTS } =
-  await import(new URL('../public/js/lib/data-patches.mjs', import.meta.url).href);
-const R = await import(new URL('../public/js/lib/enhancement-rules.mjs', import.meta.url).href);
+  await import('@w40k/builder-core/data-patches');
+const R = await import('@w40k/builder-core/enhancement-rules');
 
 const CODEX = [
   'Aquilan Shield', 'Auric Champions', 'Dread Host', 'Emissaries Imperatus', 'Emperor’s Chosen',

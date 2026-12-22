@@ -9,13 +9,13 @@
 // (enhancement-rules.mjs) then offer each one only to the units its printed
 // restriction allows — Upgrades on CHARACTER or non-CHARACTER units.
 //
-// Run: node --test server/tests/orks-codex-builder.test.mjs
+// Run: node --test web/apps/builder/tests/orks-codex-builder.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const S = await import(new URL('../public/js/builder/store.js', import.meta.url).href);
+const S = await import('@w40k/builder-core/store');
 const { ORKS_CODEX_DETACHMENTS, ORKS_CODEX_ENHANCEMENTS } =
-  await import(new URL('../public/js/lib/data-patches.mjs', import.meta.url).href);
+  await import('@w40k/builder-core/data-patches');
 
 const CODEX = ['Blitz Brigade', 'Brute Bosses', 'Bully Boyz', 'Da Big Hunt', 'Dread Mob', 'Flyboyz', 'Green Tide',
   'Kult of Speed', 'Madcap Meks', 'Runt Swarm', 'Shoota Boyz', 'Taktikal Brigade', 'War Horde', 'Wreckas', 'Wurrband'];

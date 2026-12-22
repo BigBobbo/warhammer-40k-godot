@@ -14,8 +14,8 @@
 //
 // <dir> is searched recursively for:
 //   tap-<suite>-<k>.txt                 node --test TAP output of one unit shard (suite = a key of
-//                                       baseline.unit: builder, calc, terrain)
-//   parser.log                          output of `node public/js/parser.test.js`
+//                                       baseline.unit: builder, server, calc, terrain, static)
+//   parser.log                          output of `node web/apps/builder/tests/parser.test.mjs` (npm run test:parser)
 //   <script>.log                        output of one e2e script, e.g. e2e-terrain.log
 //   <script>.shard-<k>-of-<n>.log       one shard of a sharded e2e script (E2E_SHARD), e.g.
 //                                       e2e-calc.shard-1-of-6.log; the shards' counts are summed
@@ -99,11 +99,11 @@ function checkUnit() {
     compare(`unit ${suite}`, 'todo', sum.todo, base.todo ?? 0, '<=');
   }
 
-  // parser.test.js: a plain script that prints "Results: X passed, Y failed".
+  // parser.test.mjs (since Phase 0 S8; was public/js/parser.test.js): a plain script that prints "Results: X passed, Y failed".
   const base = baseline.unit.parser;
   const path = byName.get('parser.log');
   if (!base) return;
-  if (!path) { fail('unit parser: no parser.log (node public/js/parser.test.js did not run, or its log was not uploaded)'); return; }
+  if (!path) { fail('unit parser: no parser.log (node web/apps/builder/tests/parser.test.mjs did not run, or its log was not uploaded)'); return; }
   const m = /Results: (\d+) passed, (\d+) failed/.exec(readFileSync(path, 'utf8'));
   if (!m) { fail('unit parser: parser.log has no "Results: X passed, Y failed" line'); return; }
   compare('unit parser', 'pass', Number(m[1]), base.pass, '>=');

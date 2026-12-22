@@ -153,7 +153,13 @@ const pick = (key) => { const l = official.get(key); return l ? [...l].sort((a, 
 
 // ---------------------------------------------------------------------------
 // 3. the app's datasheets
-const { dc, conv } = await import('../public/js/builder/store.js');
+// The Army Builder's store (web/packages/builder-core since Phase 0 S8) imports the shared data packages by name
+// (@w40k/data/*), which resolve through web/node_modules.
+if (!existsSync(join(here, '..', '..', 'web', 'node_modules', '@w40k', 'data'))) {
+  console.error('gen-calc-abilities: web/node_modules/@w40k is missing: run `cd web && npm ci` first (the builder store lives in web/packages/builder-core since Phase 0 S8)');
+  process.exit(1);
+}
+const { dc, conv } = await import(new URL('../../web/packages/builder-core/src/store.js', import.meta.url).href);
 const units = dc.RAW_DATA.units ?? [];
 const texts = [];
 const textIndex = new Map();

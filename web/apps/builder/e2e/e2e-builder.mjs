@@ -5,7 +5,7 @@
 // path: pick faction -> add units -> edit -> save to cloud -> re-open from
 // the cloud -> import pasted GW text.
 //
-// Run: cd server && npm run test:e2e
+// Run: cd web && npm run test:e2e:builder-main   (cd server && npm run test:e2e forwards to it)
 // (uses the preinstalled browser at /opt/pw-browsers/chromium when present)
 
 import { mkdtempSync, rmSync } from 'fs';
@@ -13,7 +13,7 @@ import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { chromium } from 'playwright';
-import { startRelay, launchOptions } from '../../web/tools/e2e/harness.mjs';
+import { startRelay, launchOptions } from '../../../tools/e2e/harness.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dbDir = mkdtempSync(join(tmpdir(), 'w40k-e2e-'));

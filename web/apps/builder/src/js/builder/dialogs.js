@@ -1,9 +1,9 @@
 // Modal dialogs: text/file import, cloud list management, export/save.
 
-import * as S from './store.js';
+import * as S from '@w40k/builder-core/store';
 import { h, select, showModal, closeModal, downloadFile } from './ui.js';
-import { importText, importJsonText, importGameObject } from './importers.js';
-import * as API from './api.js';
+import { importText, importJsonText, importGameObject } from '@w40k/builder-core/importers';
+import * as API from '@w40k/builder-core/api';
 
 // ---------------------------------------------------------------------------
 // Import

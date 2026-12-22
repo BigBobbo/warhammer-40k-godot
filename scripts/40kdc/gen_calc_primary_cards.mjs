@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Combat Calc: the primary mission cards (when each part scores and what for), for the calculator's score sheet.
 //
-// The cards' scoring is in the vendored 40kdc bundle (server/public/js/vendor/40kdc-data.mjs, RAW_DATA.missionCards:
+// The cards' scoring is in the vendored 40kdc bundle (web/packages/data/src/40kdc/40kdc-data.mjs, RAW_DATA.missionCards:
 // card_type "primary", each award a trigger (timing, phase, battle rounds) and a condition). The calculator does not
 // load that 11 MB bundle, so this writes the primary cards alone to web/apps/calc/src/data/primary-cards-data.mjs (before Phase 0 S7
 // server/public/calc/).
@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..');
-const MOD = await import(pathToFileURL(join(root, 'server/public/js/vendor/40kdc-data.mjs')).href);
+const MOD = await import(pathToFileURL(join(root, 'web/packages/data/src/40kdc/40kdc-data.mjs')).href);
 const RAW = typeof MOD.RAW_DATA === 'string' ? JSON.parse(MOD.RAW_DATA) : MOD.RAW_DATA;
 const cards = (RAW.missionCards ?? []).filter(c => c.card_type === 'primary')
   .map(c => ({ id: c.id, name: c.name, awards: c.awards, text: c.text }))

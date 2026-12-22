@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 // Build the browser artifacts for the army builder web app:
 //
-//  1. server/public/js/vendor/40kdc-data.js — the @alpaca-software/40kdc-data
+//  1. web/packages/data/src/40kdc/40kdc-data.mjs (@w40k/data/40kdc; before Phase 0 S8
+//     the builder's js/vendor/40kdc-data.mjs) — the @alpaca-software/40kdc-data
 //     package (dataset + roster/loadout/import engine) bundled as a single
 //     minified ES module, plus the package's RAW_DATA (the raw authored
 //     collections, needed for faction-scoped weapon resolution — the public
 //     Dataset API dedups shared ids first-wins).
 //
-//  2. server/public/js/lib/canon.mjs — the game-name canonicalization table
+//  2. web/packages/data/src/canon.mjs (@w40k/data/canon) — the game-name canonicalization table
 //     extracted from the game's .gd dispatch tables (exact-name ability /
 //     enhancement dispatch), so the browser emits the game's spellings.
 //
-//  3. server/public/js/lib/codex-11e-datasheets.mjs — the codex datasheet
+//  3. web/packages/data/src/codex/codex-11e-datasheets.mjs — the codex datasheet
 //     overlay (gen_codex_builder_patch.mjs), a diff of the game's data against
 //     the bundle written in step 1.
 //
@@ -34,8 +35,9 @@ const pkgJson = JSON.parse(readFileSync(
   join(dirname(pkgEntry), '..', 'package.json'), 'utf8'));
 const rawBundlePath = join(dirname(pkgEntry), 'data', 'bundle.generated.js');
 
-const outVendor = join(here, '..', '..', 'server', 'public', 'js', 'vendor', '40kdc-data.mjs');
-const outCanon = join(here, '..', '..', 'server', 'public', 'js', 'lib', 'canon.mjs');
+const DATA_SRC = join(here, '..', '..', 'web', 'packages', 'data', 'src');
+const outVendor = join(DATA_SRC, '40kdc', '40kdc-data.mjs');
+const outCanon = join(DATA_SRC, 'canon.mjs');
 
 // ---------------------------------------------------------------------------
 // 1. Vendor bundle
@@ -90,7 +92,7 @@ writeFileSync(outCanon, canonSrc);
 console.log(`WROTE ${outCanon} (${entries.length} entries)`);
 
 // ---------------------------------------------------------------------------
-// 3. Codex datasheet overlay (server/public/js/lib/codex-11e-datasheets.mjs):
+// 3. Codex datasheet overlay (web/packages/data/src/codex/codex-11e-datasheets.mjs):
 // the records the game's 40k/data/40kdc has differently from the bundle just
 // written (Wahapedia codex import, local patches). It is a diff against THIS
 // bundle, so refresh it whenever the bundle changes (WP-W3).

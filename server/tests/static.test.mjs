@@ -2,7 +2,8 @@
 //
 // Written in Phase 0 S2 as a characterisation of the serving as it was, then edited in S3 where S3
 // deliberately changed it (each change is an assertion here):
-//   - ordered static roots (STATIC_DIRS; default web/dist, then server/public), first match wins,
+//   - ordered static roots (STATIC_DIRS; default web/dist, then server/public until Phase 0 S8, web/dist
+//     alone since), first match wins,
 //     whether a root exists checked on every request (A1), traversal guard per root;
 //   - a missing asset-like URL (last segment has an extension other than .html) answers 404
 //     text/plain instead of 200 with the builder's index.html;
@@ -12,16 +13,18 @@
 // Everything else (301s, gzip, the override dir, the API) is pinned unchanged.
 //
 // One relay is started for the whole file (through web/tools/e2e/harness.mjs, never E2E_BASE) with
-// STATIC_DIRS = <tmp>/first (created by the tests, missing at boot), then <tmp>/dist, then
-// server/public, and a STATIC_OVERRIDE_DIR of fixture files: one per extension for the MIME /
-// Cache-Control table, and sized ones for the gzip threshold. <tmp>/dist stands in for web/dist as
-// production has it since Phase 0 S6/S7 (web/dist first, server/public for the builder, not moved yet):
-// Terrain Setup and the Combat Calc only there, their public files copied byte for byte from
-// web/apps/<app>/public (as the build copies them: check-dist asserts it), their pages the source
-// index.html, their sw.js rendered by the build's own service-worker generator, and for the calc two
-// hashed files as the build names them (assets/app-<hash>.js: the calc's app.js; assets/src-<hash>.css:
-// calc.css), so the real-file checks (MIME, cache, gzip) run on real app code. The unit tests do not
-// need a Vite build. Requests are made with node:http so the exact path (traversal),
+// STATIC_DIRS = <tmp>/first (created by the tests, missing at boot), then <tmp>/dist, then <tmp>/later
+// (one file, no index.html: a later root still serves what the earlier ones lack), and a
+// STATIC_OVERRIDE_DIR of fixture files: one per extension for the MIME / Cache-Control table, and sized
+// ones for the gzip threshold. <tmp>/dist stands in for web/dist as production has it since Phase 0 S8
+// (every app built there; server/public is gone): the Army Builder at its root, Terrain Setup and the
+// Combat Calc under terrain/ and calc/. Their public files are copied byte for byte from
+// web/apps/<app>/public (as the build copies them: check-dist asserts it), their pages are the source
+// index.html, their sw.js is rendered by the build's own service-worker generator, and a few hashed files
+// carry real app code under the names a build gives them (assets/app-<hash>.js: the calc's app.js;
+// assets/src-<hash>.css: calc.css; assets/main-<hash>.js: the builder's main.js; assets/index-<hash>.css:
+// the builder's style.css), so the real-file checks (MIME, cache, gzip) run on real app code. The unit
+// tests do not need a Vite build. Requests are made with node:http so the exact path (traversal),
 // method and Accept-Encoding are under the test's control. The default root list is tested on a copy
 // of the relay in a temp tree (so web/dist can be missing at boot and created afterwards).
 //
@@ -40,24 +43,33 @@ import { startRelay } from '../../web/tools/e2e/harness.mjs';
 import { renderServiceWorker } from '../../web/tools/vite/sw-plugin.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const PUBLIC = join(here, '..', 'public');
-const BUILDER_INDEX = readFileSync(join(PUBLIC, 'index.html'));
+const BUILDER_APP = join(here, '..', '..', 'web', 'apps', 'builder');
+const BUILDER_INDEX = readFileSync(join(BUILDER_APP, 'src', 'index.html'));
 const TERRAIN_APP = join(here, '..', '..', 'web', 'apps', 'terrain');
 const CALC_APP = join(here, '..', '..', 'web', 'apps', 'calc');
 // the calc's app module and stylesheet under the hashed names a build gives them (any 8+ char hash is immutable)
 const CALC_APP_JS = '/calc/assets/app-AbCdEf12.js', CALC_CSS = '/calc/assets/src-AbCdEf12.css';
+// ... and the builder's (Phase 0 S8)
+const BUILDER_MAIN_JS = '/assets/main-AbCdEf12.js', BUILDER_CSS = '/assets/index-AbCdEf12.css';
 
-let relay, tmp, over, first, dist;
-/** The static root a real app file is served from: <tmp>/dist for the moved apps (terrain, calc), else server/public. */
-const rootOf = (path) => (/^\/?(terrain|calc)\//.test(path) ? dist : PUBLIC);
+let relay, tmp, over, first, dist, later;
 
 before(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'w40k-static-test-'));
   over = join(tmp, 'override');
   first = join(tmp, 'first'); // the first static root: missing at boot, created and removed by the tests
   mkdirSync(join(over, 'fx'), { recursive: true });
-  // the web/dist stand-in: Terrain Setup as the build lays it out (see the header)
+  // the web/dist stand-in: the Army Builder (Phase 0 S8) as the build lays it out (see the header) ...
   dist = join(tmp, 'dist');
+  for (const f of ['js/parser.js', 'js/vendor/three-LICENSE.txt']) {
+    mkdirSync(dirname(join(dist, f)), { recursive: true });
+    copyFileSync(join(BUILDER_APP, 'public', f), join(dist, f));
+  }
+  copyFileSync(join(BUILDER_APP, 'src', 'index.html'), join(dist, 'index.html'));
+  mkdirSync(join(dist, 'assets'), { recursive: true });
+  copyFileSync(join(BUILDER_APP, 'src', 'js', 'builder', 'main.js'), join(dist, BUILDER_MAIN_JS));
+  copyFileSync(join(BUILDER_APP, 'src', 'css', 'style.css'), join(dist, BUILDER_CSS));
+  // ... Terrain Setup (Phase 0 S6)
   mkdirSync(join(dist, 'terrain'), { recursive: true });
   for (const f of ['manifest.webmanifest', 'icon-192.png', 'icon-512.png']) copyFileSync(join(TERRAIN_APP, 'public', f), join(dist, 'terrain', f));
   copyFileSync(join(TERRAIN_APP, 'src', 'index.html'), join(dist, 'terrain', 'index.html'));
@@ -72,9 +84,13 @@ before(async () => {
   copyFileSync(join(CALC_APP, 'src', 'app.js'), join(dist, CALC_APP_JS));
   copyFileSync(join(CALC_APP, 'src', 'calc.css'), join(dist, CALC_CSS));
   writeFileSync(join(dist, 'calc', 'sw.js'), renderServiceWorker({ app: 'calc', version: '0.0.0-static-test', shell: ['./', '.' + CALC_APP_JS.slice(5), '.' + CALC_CSS.slice(5), './index.html', './manifest.webmanifest'] }));
+  // a later root: no index.html, one file of its own
+  later = join(tmp, 'later');
+  mkdirSync(join(later, 'late'), { recursive: true });
+  writeFileSync(join(later, 'late', 'only-later.txt'), 'later-only');
   relay = await startRelay({
     dbPath: join(tmp, 'static.db'),
-    env: { STATIC_OVERRIDE_DIR: over, STATIC_DIRS: [first, dist, PUBLIC].join(delimiter) },
+    env: { STATIC_OVERRIDE_DIR: over, STATIC_DIRS: [first, dist, later].join(delimiter) },
     external: false,
   });
 });
@@ -96,7 +112,7 @@ function req(path, { method = 'GET', headers = {}, port = relay.port } = {}) {
   });
 }
 
-/** Write a file into the override dir (served in place of / on top of server/public). */
+/** Write a file into the override dir (served in place of / on top of the static roots). */
 function put(rel, content, dir = over) {
   const p = join(dir, rel);
   mkdirSync(dirname(p), { recursive: true });
@@ -111,7 +127,7 @@ test('/ serves the builder index.html (200 text/html, no-cache)', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.headers['content-type'], 'text/html');
   assert.equal(r.headers['cache-control'], 'no-cache');
-  assert.ok(r.body.equals(BUILDER_INDEX), 'body is server/public/index.html byte for byte');
+  assert.ok(r.body.equals(BUILDER_INDEX), 'body is the builder index.html byte for byte (from the web/dist stand-in)');
 });
 
 test('/calc/ and /terrain/ serve their own index.html', async () => {
@@ -119,7 +135,7 @@ test('/calc/ and /terrain/ serve their own index.html', async () => {
     const r = await req(`/${app}/`);
     assert.equal(r.status, 200, app);
     assert.equal(r.headers['content-type'], 'text/html', app);
-    assert.ok(r.body.equals(readFileSync(join(rootOf(`${app}/`), app, 'index.html'))), `${app}/index.html byte for byte (from the web/dist stand-in)`);
+    assert.ok(r.body.equals(readFileSync(join(dist, app, 'index.html'))), `${app}/index.html byte for byte (from the web/dist stand-in)`);
   }
 });
 
@@ -178,7 +194,7 @@ test('the fallback is the static roots\' index.html even when the override dir h
   const p = put('index.html', '<!doctype html><title>override index</title>');
   try {
     assert.equal((await req('/')).body.toString(), '<!doctype html><title>override index</title>', '/ takes the override');
-    assert.ok((await req('/no-such-route')).body.equals(BUILDER_INDEX), 'a miss (a route; an asset-like miss is a 404 since S3) still gets public/index.html');
+    assert.ok((await req('/no-such-route')).body.equals(BUILDER_INDEX), 'a miss (a route; an asset-like miss is a 404 since S3) still gets the static roots\' index.html (the builder\'s)');
   } finally { rmSync(p); }
 });
 
@@ -322,14 +338,14 @@ test('hashed /assets/ files are immutable; sw.js, pages and manifests are always
   }
 });
 
-test('the real app files: service workers, manifests, icons, parser.js, the event pack, built and builder modules', async () => {
+test('the real app files: service workers, manifests, icons, parser.js, the three.js licence, the event pack, built modules', async () => {
   const want = {
     '/calc/sw.js': ['application/javascript', 'no-cache'],
     '/terrain/sw.js': ['application/javascript', 'no-cache'],
     [CALC_APP_JS]: ['application/javascript', YEAR],
     [CALC_CSS]: ['text/css', YEAR],
-    '/js/builder/store.js': ['application/javascript', 'no-cache'],
-    '/js/lib/dckit.mjs': ['application/javascript', 'no-cache'],
+    [BUILDER_MAIN_JS]: ['application/javascript', YEAR],
+    [BUILDER_CSS]: ['text/css', YEAR],
     '/calc/manifest.webmanifest': ['application/manifest+json', 'no-cache'],
     '/terrain/manifest.webmanifest': ['application/manifest+json', 'no-cache'],
     '/calc/icon-192.png': ['image/png', DAY],
@@ -337,14 +353,14 @@ test('the real app files: service workers, manifests, icons, parser.js, the even
     '/calc/ar-test.html': ['text/html', 'no-cache'],
     '/calc/events/everwinter-2026.json': ['application/json', DAY],
     '/js/parser.js': ['application/javascript', 'no-cache'],
-    '/css/style.css': ['text/css', 'no-cache'],
+    '/js/vendor/three-LICENSE.txt': ['text/plain', DAY],
   };
   for (const [path, [type, cache]] of Object.entries(want)) {
     const r = await req(path);
     assert.equal(r.status, 200, path);
     assert.equal(r.headers['content-type'], type, path);
     assert.equal(r.headers['cache-control'], cache, path);
-    assert.ok(r.body.equals(readFileSync(join(rootOf(path), path))), `${path} byte for byte (no Accept-Encoding)`);
+    assert.ok(r.body.equals(readFileSync(join(dist, path))), `${path} byte for byte (no Accept-Encoding)`);
   }
 });
 
@@ -403,7 +419,7 @@ test('gzip: a changed file is compressed again (the cache is keyed by mtime)', a
 
 // ---- directory traversal ---------------------------------------------------------------------------
 
-test('a path that normalizes outside server/public answers 403 {"error":"Forbidden"}', async () => {
+test('a path that normalizes outside the static roots answers 403 {"error":"Forbidden"}', async () => {
   for (const path of ['/../relay-server.js', '/../../package.json', '/calc/../../relay-server.js', '/js/../../tests/static.test.mjs']) {
     const r = await req(path);
     assert.equal(r.status, 403, path);
@@ -412,10 +428,10 @@ test('a path that normalizes outside server/public answers 403 {"error":"Forbidd
   }
 });
 
-test('a path with .. that stays inside server/public is served', async () => {
+test('a path with .. that stays inside the static root is served', async () => {
   const r = await req('/calc/../js/parser.js');
   assert.equal(r.status, 200);
-  assert.ok(r.body.equals(readFileSync(join(PUBLIC, 'js', 'parser.js'))));
+  assert.ok(r.body.equals(readFileSync(join(dist, 'js', 'parser.js'))));
 });
 
 test('percent-encoded dots are not decoded: no escape, just a miss (404 for a file, builder index.html for a route)', async () => {
@@ -443,8 +459,8 @@ test('boot log: each root in order, a missing one flagged, with the mtime of eac
   const log = relay.log();
   assert.match(log, /\[static\] roots \(first match wins, from STATIC_DIRS\):/);
   const i1 = log.indexOf(`1. ${first}  [MISSING (checked again on every request)]`);
-  const i2 = log.indexOf(`2. ${dist}  [no index.html]`);
-  const i3 = log.indexOf(`3. ${PUBLIC}  [index.html mtime `);
+  const i2 = log.indexOf(`2. ${dist}  [index.html mtime `);
+  const i3 = log.indexOf(`3. ${later}  [no index.html]`);
   assert.ok(i1 >= 0 && i2 > i1 && i3 > i2, `roots listed in order:\n${log}`);
   assert.ok(log.includes(`[static] WARNING: static root ${first} does not exist`), 'missing root warned');
   assert.ok(log.includes(`[static] override dir (first priority, tests only): ${over}`), 'override dir logged');
@@ -464,7 +480,7 @@ test('a root missing at boot is served once it exists (checked per request, A1),
     r = await req('/js/parser.js');
     assert.equal(r.body.toString(), '// first root');
 
-    // No index.html in the first root yet: the fallback takes server/public's
+    // No index.html in the first root yet: the fallback takes the next root's (the web/dist stand-in)
     assert.ok((await req('/some/route')).body.equals(BUILDER_INDEX), 'fallback: the next root with an index.html');
 
     // With one, / and the fallback both take it
@@ -472,14 +488,17 @@ test('a root missing at boot is served once it exists (checked per request, A1),
     assert.equal((await req('/')).body.toString(), '<!doctype html><title>first root</title>');
     assert.equal((await req('/some/route')).body.toString(), '<!doctype html><title>first root</title>');
 
-    // A file only the second root has is still served
+    // A file only the second root has is still served, and one only the third root has
     r = await req('/calc/sw.js');
     assert.ok(r.body.equals(readFileSync(join(dist, 'calc', 'sw.js'))));
+    r = await req('/late/only-later.txt');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.toString(), 'later-only');
   } finally { rmSync(first, { recursive: true, force: true }); }
 
-  // Gone again: back to server/public, without a restart
+  // Gone again: back to the web/dist stand-in, without a restart
   assert.ok((await req('/')).body.equals(BUILDER_INDEX));
-  assert.ok((await req('/js/parser.js')).body.equals(readFileSync(join(PUBLIC, 'js', 'parser.js'))));
+  assert.ok((await req('/js/parser.js')).body.equals(readFileSync(join(dist, 'js', 'parser.js'))));
   assert.equal((await req('/late/only-first.js')).status, 404);
 });
 
@@ -492,9 +511,11 @@ test('a directory in an earlier root does not shadow a file in a later one', asy
   } finally { rmSync(first, { recursive: true, force: true }); }
 });
 
-// The default list (no STATIC_DIRS): <repo>/web/dist, then <repo>/server/public, relative to the relay
-// file. Run on a copy of the relay in a temp tree, so web/dist can be missing at boot and built later.
-test('default roots: web/dist then server/public; a missing web/dist is warned about and picked up once built', async () => {
+// The default list (no STATIC_DIRS): <repo>/web/dist alone since Phase 0 S8 (it was web/dist, then
+// <repo>/server/public), relative to the relay file. Run on a copy of the relay in a temp tree, so web/dist can
+// be missing at boot and built later. The copy's tree has a server/public with an index.html, as a checkout
+// that still had the legacy tree would: the relay must not serve it.
+test('default roots: web/dist alone (no server/public since S8); a missing web/dist is warned about and picked up once built', async () => {
   const root = mkdtempSync(join(tmpdir(), 'w40k-static-default-'));
   const srv = join(root, 'server');
   const dist = join(root, 'web', 'dist');
@@ -516,20 +537,25 @@ test('default roots: web/dist then server/public; a missing web/dist is warned a
   child.stderr.on('data', (d) => { out += d; });
   try {
     const t0 = Date.now();
-    while (!out.includes('[static]   2.')) {
+    while (!out.includes(`Relay server started on port ${port}`)) {
       assert.ok(child.exitCode === null, `relay exited:\n${out}`);
-      assert.ok(Date.now() - t0 < 15000, `relay did not log its roots:\n${out}`);
+      assert.ok(Date.now() - t0 < 15000, `relay did not start:\n${out}`);
       await new Promise(r => setTimeout(r, 50));
     }
     assert.match(out, /\[static\] roots \(first match wins, default\):/);
-    const i1 = out.indexOf(`1. ${dist}  [MISSING`);
-    const i2 = out.indexOf(`2. ${join(srv, 'public')}  [index.html mtime `);
-    assert.ok(i1 >= 0 && i2 > i1, `default roots in order:\n${out}`);
+    assert.ok(out.includes(`[static]   1. ${dist}  [MISSING`), `web/dist is the first root:\n${out}`);
+    assert.ok(!out.includes('[static]   2.'), `web/dist is the only default root:\n${out}`);
+    assert.ok(!out.includes(join(srv, 'public')), `server/public is not a root:\n${out}`);
     assert.ok(out.includes(`[static] WARNING: ${dist} does not exist`) && out.includes('cd web && npm run build'),
       `the missing web/dist warning names the build command:\n${out}`);
 
-    assert.equal((await req('/', { port })).body.toString(), '<!doctype html><title>legacy</title>');
+    // Nothing built yet: no page (the relay's own JSON status answers /), asset misses 404, server/public unused
+    const before = await req('/', { port });
+    assert.equal(before.status, 200);
+    assert.equal(before.headers['content-type'], 'application/json');
+    assert.equal(JSON.parse(before.body).service, 'w40k-relay-server');
     assert.equal((await req('/app.js', { port })).status, 404);
+    assert.equal((await req('/legacy.js', { port })).status, 404, 'server/public is not served');
 
     // "npm run build" after the relay started
     mkdirSync(join(dist, 'assets'), { recursive: true });
@@ -541,7 +567,7 @@ test('default roots: web/dist then server/public; a missing web/dist is warned a
     assert.equal(a.status, 200);
     assert.equal(a.body.toString(), '// built');
     assert.equal(a.headers['cache-control'], YEAR);
-    assert.equal((await req('/legacy.js', { port })).body.toString(), '// legacy', 'the legacy root still serves what dist lacks');
+    assert.equal((await req('/legacy.js', { port })).status, 404, 'server/public is still not served');
   } finally {
     child.kill();
     await new Promise(r => (child.exitCode !== null || child.signalCode !== null) ? r() : child.once('exit', r));
@@ -562,9 +588,9 @@ test('a file in STATIC_OVERRIDE_DIR is served instead of the one in the static r
   assert.ok((await req('/calc/sw.js')).body.equals(readFileSync(join(dist, 'calc', 'sw.js'))), 'back to the static root\'s once removed');
   const j = put('js/parser.js', '// override');
   try {
-    assert.equal((await req('/js/parser.js')).body.toString(), '// override', 'over server/public too');
+    assert.equal((await req('/js/parser.js')).body.toString(), '// override', 'over the builder\'s files too');
   } finally { rmSync(j); }
-  assert.ok((await req('/js/parser.js')).body.equals(readFileSync(join(PUBLIC, 'js', 'parser.js'))), 'back to public/ once removed');
+  assert.ok((await req('/js/parser.js')).body.equals(readFileSync(join(dist, 'js', 'parser.js'))), 'back to the static root\'s once removed');
 });
 
 test('a file only in STATIC_OVERRIDE_DIR is served too', async () => {

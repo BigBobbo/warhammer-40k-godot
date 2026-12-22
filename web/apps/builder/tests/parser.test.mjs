@@ -1,10 +1,23 @@
 /**
- * parser.test.js — Tests for ArmyParser
+ * parser.test.mjs — Tests for ArmyParser (the classic script web/apps/builder/public/js/parser.js,
+ * served verbatim at /js/parser.js).
  *
- * Run with: node server/public/js/parser.test.js
+ * Run with: node web/apps/builder/tests/parser.test.mjs   (or cd web && npm run test:parser)
+ * A plain script that counts its assertions and exits 1 on a failure. The builder's node --test glob
+ * also runs it (as one test: the file).
+ *
+ * Moved from the legacy tree (js/parser.test.js, served next to parser.js) in Phase 0 S8 (.llm/phase0-workspace-design.md §5.4).
+ * Under "type": "module" a require() of parser.js would load it as ESM (no exports), so the classic
+ * script is evaluated as the browser does, and the global it sets is read: parser.js assigns
+ * globalThis.ArmyParser explicitly.
  */
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
-const ArmyParser = require('./parser.js');
+const PARSER = new URL('../public/js/parser.js', import.meta.url);
+vm.runInThisContext(readFileSync(PARSER, 'utf8'), { filename: PARSER.pathname });
+const ArmyParser = globalThis.ArmyParser;
+if (!ArmyParser || typeof ArmyParser.parse !== 'function') throw new Error(`${PARSER.pathname} did not set globalThis.ArmyParser`);
 
 let passed = 0;
 let failed = 0;

@@ -1,11 +1,29 @@
 // Army builder — main view. Renders the whole app from store state; every
 // mutation goes through store.js which re-notifies.
 
-import * as S from './store.js';
+import * as S from '@w40k/builder-core/store';
 import * as UI from './ui.js';
 import { h, clear, select, stepper } from './ui.js';
 import { openImportDialog, openCloudDialog, openExportDialog } from './dialogs.js';
-import { initPlayerId } from './api.js';
+import { initPlayerId } from '@w40k/builder-core/api';
+
+// A module of this version is gone from the server (a page left open across a deploy lazily imports a chunk the
+// new release replaced): the bundler's import fails with vite:preloadError. Reload once to get the new version (the
+// draft list is saved in localStorage, so nothing is lost). Guarded by sessionStorage: a second failure within
+// 30 s of that reload is not reloaded again (no reload loop if the chunk is really missing); the error then takes
+// the normal path (console, and the boot overlay's message if it was the boot import).
+window.addEventListener('vite:preloadError', (ev) => {
+  const KEY = 'w40k_builder_preload_reload_at';
+  const last = Number(sessionStorage.getItem(KEY)) || 0;
+  if (Date.now() - last < 30000) {
+    console.warn('[builder] a module of this version could not load again right after a reload; not reloading', ev.payload);
+    return;
+  }
+  ev.preventDefault();
+  sessionStorage.setItem(KEY, String(Date.now()));
+  console.warn('[builder] a module of this version could not load (a newer release replaced it): reloading once', ev.payload);
+  location.reload();
+});
 
 const app = document.getElementById('app');
 let unitQuery = '';
@@ -507,6 +525,6 @@ async function boot() {
 
 // Importers are loaded lazily by dialogs.js, but the unresolved-unit editor
 // wants candidatesFor synchronously — stash the module once loaded.
-import('./importers.js').then(m => { window.__builderImporters = m; });
+import('@w40k/builder-core/importers').then(m => { window.__builderImporters = m; });
 
 boot();

@@ -6,7 +6,8 @@
 // is taken over cleanly by the bundled one.
 //
 // What it does, for one app (calc or terrain):
-//   1. A relay serves the OLD set (--legacy DIR: a server/public tree; default server/public) through
+//   1. A relay serves the OLD set (--legacy DIR: a server/public tree of an unbundled release; default: the
+//      release in web/tools/legacy-ref.txt, from `git archive`, since the working tree has none after S8) through
 //      STATIC_OVERRIDE_DIR, which the relay reads on every request, so the "server" can be changed
 //      under a running page.
 //   2. A phone opens /<app>/; the service worker installs, takes control and has every file of its
@@ -42,7 +43,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, ex
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { DIST, LEGACY_PUBLIC, REPO_ROOT, launchOptions, startRelay } from '../harness.mjs';
+import { DIST, REPO_ROOT, launchOptions, startRelay } from '../harness.mjs';
 import { ensureBuilt } from '../build-stamp.mjs';
 import { loadPlaywright } from '../playwright.mjs';
 
@@ -180,7 +181,8 @@ export async function runUpgrade(app, argv = process.argv.slice(2)) {
   if (!cfg) throw new Error(`unknown app ${app}`);
   const args = parseArgs(argv);
   if (moved(app)) return runMovedUpgrade(app, cfg, args);
-  const legacy = args.legacy ?? LEGACY_PUBLIC;
+  // (no working-tree server/public since Phase 0 S8: the default legacy set is the legacy-ref release)
+  const legacy = args.legacy ?? legacyFromRef(mkdtempSync(join(tmpdir(), `w40k-upgrade-${app}-legacy-`))).root;
   if (!existsSync(join(legacy, app, 'sw.js'))) throw new Error(`${legacy} has no ${app}/sw.js (not a server/public tree)`);
   const oldV = versionOf(legacy, app);
   const r1Root = args.next ?? legacy;

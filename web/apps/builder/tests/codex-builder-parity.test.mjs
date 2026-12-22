@@ -12,25 +12,25 @@
 // 3. The exported file is run through the real generate-armies.mjs (when
 //    scripts/40kdc/node_modules is installed) and diffed unit by unit.
 //
-// Run: node --test server/tests/codex-builder-parity.test.mjs
+// Run: node --test web/apps/builder/tests/codex-builder-parity.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync, existsSync, rmSync } from 'fs';
-import { dirname, join } from 'path';
+import { join } from 'path';
 import { tmpdir } from 'os';
 import { execFileSync } from 'child_process';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { pathToFileURL } from 'url';
+import { REPO_ROOT } from '../../../tools/e2e/harness.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(here, '..', '..');
+const ROOT = REPO_ROOT;
 const DATA = join(ROOT, '40k', 'data', '40kdc');
 const SCRIPTS = join(ROOT, 'scripts', '40kdc');
 
-const S = await import(new URL('../public/js/builder/store.js', import.meta.url).href);
+const S = await import('@w40k/builder-core/store');
 const { DEFAULT_DATA_SOURCE, UNIT_ALIASES, bareEnhancementName } =
-  await import(new URL('../public/js/lib/gameformat.mjs', import.meta.url).href);
-const { normName, looseName } = await import(new URL('../public/js/lib/dckit.mjs', import.meta.url).href);
-const P = await import(new URL('../public/js/lib/data-patches.mjs', import.meta.url).href);
+  await import('@w40k/builder-core/gameformat');
+const { normName, looseName } = await import('@w40k/builder-core/dckit');
+const P = await import('@w40k/builder-core/data-patches');
 
 const game = name => JSON.parse(readFileSync(join(DATA, `${name}.json`), 'utf8'));
 const G = {
@@ -464,7 +464,7 @@ test('a game army with a codex Upgrade and a Praesidium Shield line round-trips 
 });
 
 test('a pasted pre-codex list moves a renamed datasheet onto the codex one', async () => {
-  const { importText } = await import(new URL('../public/js/builder/importers.js', import.meta.url).href);
+  const { importText } = await import('@w40k/builder-core/importers');
   const text = [
     'Old Guard (480 Points)', '', 'Adeptus Custodes', 'Guardians of the Throne', 'Strike Force (2000 Points)', '',
     'BATTLELINE', '', 'Custodian Guard (215 Points)', '  • 5x Custodian Guard', '    ◦ 5x Guardian Spear', '',

@@ -2,13 +2,13 @@
 // ("Contemptor‑Galatus Dreadnought", "Caladius Annihilator Grav‑Tank"), which
 // left those units unresolved in the Army Builder and the Combat Calc.
 //
-// Run: node --test server/tests/import-normalize.test.mjs
+// Run: node --test web/apps/builder/tests/import-normalize.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 
-const I = await import(new URL('../public/js/builder/importers.js', import.meta.url).href);
-const list = readFileSync(new URL('../../web/apps/calc/fixtures/gw-custodes-nbhyphen.txt', import.meta.url), 'utf8');
+const I = await import('@w40k/builder-core/importers');
+const list = readFileSync(new URL('../fixtures/gw-custodes-nbhyphen.txt', import.meta.url), 'utf8');
 
 test('fixture really contains non-breaking hyphens', () => {
   assert.ok(list.includes('‑'));

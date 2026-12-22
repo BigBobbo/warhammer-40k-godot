@@ -12,14 +12,14 @@
 // enhancement resolves, exports with its cost, and is priced in the builder
 // total — is pinned on a detachment the data has (War Horde).
 //
-// Run: node --test server/tests/speedwaaagh-enhancements.test.mjs
+// Run: node --test web/apps/builder/tests/speedwaaagh-enhancements.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const S = await import(new URL('../public/js/builder/store.js', import.meta.url).href);
-const { importText } = await import(new URL('../public/js/builder/importers.js', import.meta.url).href);
+const S = await import('@w40k/builder-core/store');
+const { importText } = await import('@w40k/builder-core/importers');
 const { applyDataPatches, SPEEDWAAAGH_ENHANCEMENTS } =
-  await import(new URL('../public/js/lib/data-patches.mjs', import.meta.url).href);
+  await import('@w40k/builder-core/data-patches');
 
 const ENH_ID = 'headwoppas-killchoppa-war-horde';
 const enhRecord = () => S.dc.RAW_DATA.enhancements.find(e => e.id === ENH_ID);

@@ -2,7 +2,7 @@
 // Combat Calc: points and weapon profiles from a newer 40kdc release, for the
 // calculator only.
 //
-// The vendored browser bundle (server/public/js/vendor/40kdc-data.mjs) is shared
+// The vendored browser bundle (web/packages/data/src/40kdc/40kdc-data.mjs) is shared
 // with the Army Builder, and the builder's codex overlay is a diff against that
 // bundle that mirrors the game's 40k/data/40kdc. Moving the bundle to a newer
 // release is a job for the game's whole data pipeline (a newer release re-keys
@@ -32,12 +32,12 @@ const root = resolve(here, '..', '..');
 const pkgDir = process.argv[2] ? resolve(process.argv[2]) : null;
 if (!pkgDir) { console.error('usage: gen_calc_errata.mjs <unpacked @alpaca-software/40kdc-data package dir>'); process.exit(2); }
 
-const OLDMOD = await import(pathToFileURL(join(root, 'server/public/js/vendor/40kdc-data.mjs')).href);
+const OLDMOD = await import(pathToFileURL(join(root, 'web/packages/data/src/40kdc/40kdc-data.mjs')).href);
 const OLD = OLDMOD.RAW_DATA, BASE = OLDMOD.DATASET_VERSION;
 const newMod = await import(pathToFileURL(join(pkgDir, 'dist/data/bundle.generated.js')).href);
 const NEW = typeof newMod.RAW_DATA === 'string' ? JSON.parse(newMod.RAW_DATA) : newMod.RAW_DATA;
 const FROM = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')).version;
-const { CODEX_OVERLAY_FACTIONS } = await import(pathToFileURL(join(root, 'server/public/js/lib/codex-11e-datasheets.mjs')).href);
+const { CODEX_OVERLAY_FACTIONS } = await import(pathToFileURL(join(root, 'web/packages/data/src/codex/codex-11e-datasheets.mjs')).href);
 const SKIP = new Set(Object.keys(CODEX_OVERLAY_FACTIONS));
 
 // same stable form and hash as calc/adapter.mjs (errataHash)

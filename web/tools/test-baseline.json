@@ -10,15 +10,21 @@
   },
   "unit": {
     "builder": {
-      "cmd": "cd server && npm test",
+      "cmd": "cd web && npm run test:builder",
       "runner": "node --test",
-      "tests": 69, "pass": 69, "fail": 0, "skipped": 0, "todo": 0,
-      "note": "Raised from 52 in Phase 0 S7 (2026-12-22): tests/calc-advise.test.mjs and calc-advisepayload.test.mjs (17 tests) test the server side of the calc's 'Ask for a plan' (server/calc-advise.js) and stayed in server/tests when the calc moved, so they now run in this suite (npm test, CI 'builder') instead of the calc one.",
+      "tests": 53, "pass": 53, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Phase 0 S8 (2026-12-22): the Army Builder moved to web/apps/builder; its 6 unit test files moved to web/apps/builder/tests (cd server && npm run test:builder forwards). 69 -> 53, no builder check removed: the 17 tests of calc-advise*.test.mjs test server code (server/calc-advise.js), stay in server/tests and are now the 'server' suite (17); parser.test.js became web/apps/builder/tests/parser.test.mjs, which this glob now also runs (+1: node --test counts the plain script as one test; its 99 assertions are still counted by 'parser'). Before S8: raised from 52 in Phase 0 S7 when calc-advise*.test.mjs joined this suite.",
       "skipped_why": "codex-builder-parity: the 2 generate-armies.mjs comparisons skip when scripts/40kdc/node_modules is missing. S0 recorded 50 pass / 2 skipped without it; S1 raised this to 52 / 0 because web-ci.yml installs it (`cd scripts/40kdc && npm ci`), so a lost install now fails the guard instead of skipping quietly. Locally, run `cd scripts/40kdc && npm ci` first."
     },
+    "server": {
+      "cmd": "cd server && node --test \"tests/!(static).test.mjs\"  (npm test runs these and static.test.mjs)",
+      "runner": "node --test",
+      "tests": 17, "pass": 17, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Phase 0 S8 (2026-12-22): server/calc-advise.js's tests (calc-advise.test.mjs, calc-advisepayload.test.mjs), counted in 'builder' from S7 until the builder's tests left server/tests."
+    },
     "parser": {
-      "cmd": "cd server && npm run test:parser",
-      "runner": "plain node script (counts assertions, exits 1 on a failure)",
+      "cmd": "cd web && npm run test:parser",
+      "runner": "plain node script (counts assertions, exits 1 on a failure); web/apps/builder/tests/parser.test.mjs since Phase 0 S8 (was js/parser.test.js in the legacy tree)",
       "assertions": 99, "pass": 99, "fail": 0
     },
     "calc": {
@@ -43,12 +49,12 @@
   "e2e": {
     "_comment": "ok = lines matching /^\\s*ok\\b/ in the script's output; every script exited 0. e2e-calc-default-list prints no ok lines: its pass marker is the final 'e2e default list: PASS'. e2e-calc-parallel runs e2e-calc.mjs in 4 shards; its count is the summary line '956 checks ok'.",
     "builder": {
-      "e2e-builder.mjs": { "cmd": "npm run test:e2e", "ok": 20, "fail": 0 },
-      "e2e-custodes-codex.mjs": { "cmd": "npm run test:e2e:custodes", "ok": 23, "fail": 0 },
-      "e2e-orks-codex.mjs": { "cmd": "npm run test:e2e:orks", "ok": 28, "fail": 0 },
-      "e2e-codex-datasheets.mjs": { "cmd": "npm run test:e2e:codex", "ok": 33, "fail": 0, "note": "flaky when run in parallel with other builder e2e: run builder e2e serially" },
-      "e2e-multi-detachment.mjs": { "cmd": "npm run test:e2e:multidet", "ok": 27, "fail": 0 },
-      "e2e-gw-import-space-wolves.mjs": { "cmd": "npm run test:e2e:gw-import", "ok": 22, "fail": 0 }
+      "e2e-builder.mjs": { "cmd": "cd web && npm run test:e2e:builder-main (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 20, "fail": 0 },
+      "e2e-custodes-codex.mjs": { "cmd": "cd web && npm run test:e2e:custodes (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 23, "fail": 0 },
+      "e2e-orks-codex.mjs": { "cmd": "cd web && npm run test:e2e:orks (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 28, "fail": 0 },
+      "e2e-codex-datasheets.mjs": { "cmd": "cd web && npm run test:e2e:codex (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 33, "fail": 0, "note": "flaky when run in parallel with other builder e2e: run builder e2e serially" },
+      "e2e-multi-detachment.mjs": { "cmd": "cd web && npm run test:e2e:multidet (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 27, "fail": 0 },
+      "e2e-gw-import-space-wolves.mjs": { "cmd": "cd web && npm run test:e2e:gw-import (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 22, "fail": 0 }
     },
     "terrain": {
       "e2e-terrain.mjs": { "cmd": "cd web && npm run test:e2e:terrain (since S6: web/apps/terrain/e2e, served from web/dist)", "ok": 159, "fail": 0, "note": "all sections. arlive 'phone held still' made load-robust in S0 (>= 10 frames in >= 800 ms, <= 3 s); 3/3 passes with 4 busy loops on 4 cores" }

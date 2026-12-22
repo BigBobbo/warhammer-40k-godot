@@ -1,21 +1,20 @@
 // Unit tests for the shared 40kdc <-> game-format converter and the builder's
 // roster engine, run against the committed vendor bundle (no npm install
-// needed): node --test server/tests/
+// needed): node --test web/apps/builder/tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
+import { REPO_ROOT } from '../../../tools/e2e/harness.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(here, '..', '..');
+const ROOT = REPO_ROOT;
 const ARMIES = join(ROOT, '40k', 'armies');
 
-const V = await import(new URL('../public/js/vendor/40kdc-data.mjs', import.meta.url).href);
-const { createConverter, DEFAULT_DATA_SOURCE } = await import(new URL('../public/js/lib/gameformat.mjs', import.meta.url).href);
-const { GAME_NAME_CANON_ENTRIES } = await import(new URL('../public/js/lib/canon.mjs', import.meta.url).href);
-const { applyDataPatches } = await import(new URL('../public/js/lib/data-patches.mjs', import.meta.url).href);
-const { pointsFor, looseName } = await import(new URL('../public/js/lib/dckit.mjs', import.meta.url).href);
+const V = await import('@w40k/data/40kdc');
+const { createConverter, DEFAULT_DATA_SOURCE } = await import('@w40k/builder-core/gameformat');
+const { GAME_NAME_CANON_ENTRIES } = await import('@w40k/data/canon');
+const { applyDataPatches } = await import('@w40k/builder-core/data-patches');
+const { pointsFor, looseName } = await import('@w40k/builder-core/dckit');
 
 // The browser builder patches the vendored dataset before use (store.js) —
 // the Wahapedia codex overlay (WP-W3), codex detachments/enhancements. Test
@@ -224,8 +223,8 @@ test('package legality checker accepts the fresh roster shape', () => {
 
 test('GW-format text imports, snaps sizes, and normalizes loadouts', async () => {
   // The builder store carries module state; import it fresh here.
-  const S = await import(new URL('../public/js/builder/store.js', import.meta.url).href);
-  const I = await import(new URL('../public/js/builder/importers.js', import.meta.url).href);
+  const S = await import('@w40k/builder-core/store');
+  const I = await import('@w40k/builder-core/importers');
   const text = `Waaagh Test (600 Points)
 
 Orks

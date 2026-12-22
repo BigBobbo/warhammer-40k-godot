@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.227.4",
+      "date": "2026-12-22",
+      "summary": "Army Builder: faster loading; same app",
+      "changes": [
+        "The Army Builder is now built into a few files instead of loading each of its source files separately; building, importing, exporting and saving lists to the cloud work exactly as before",
+        "The big rules data (the 40kdc dataset and the codex updates) is kept in files of its own that your browser keeps, so later visits and updates that change only the app download far less",
+        "If a page left open across an update needs a file the new version replaced, it reloads once by itself (your draft list is kept) instead of failing"
+      ]
+    },
+    {
       "version": "1.227.3",
       "date": "2026-12-22",
       "summary": "Combat Calc: faster updates; same app",
