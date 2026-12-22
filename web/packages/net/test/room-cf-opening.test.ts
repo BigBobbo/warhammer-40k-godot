@@ -122,6 +122,14 @@ test('two clients play the cf_g01 opening through a Room: every hash equals the 
   assert.deepEqual(watcher.client.state, JSON.parse(JSON.stringify(room.state)), "the spectator's state equals the room's");
   assert.deepEqual(watcher.client.desyncs, []);
   assert.ok(room.currentSeq >= 90);
+  // results carry the handler's result data for the UI (Godot's action result: dice, log text, ...), never `changes`
+  const results = ls[2].received.filter((m) => m.t === 'result') as Array<{ action: { type: string }; result?: { [k: string]: unknown } }>;
+  assert.ok(results.length >= 90);
+  for (const r of results.filter((x) => x.action.type !== 'START_GAME')) {
+    assert.equal(typeof r.result, 'object', `${r.action.type} carries its result`);
+    assert.equal('changes' in r.result!, false);
+  }
+  assert.ok(results.some((r) => Array.isArray(r.result?.dice) && (r.result!.dice as unknown[]).length > 0), 'some result carries dice');
 });
 
 /** First script index where the active player acts alone for a while (P1's COMMAND/MOVEMENT). */

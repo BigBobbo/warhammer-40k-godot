@@ -433,6 +433,7 @@ export class Room {
       phase: Number(this.state.meta?.phase ?? -1),
       events: wire(res.events ?? []),
     };
+    if (res.result !== undefined) result.result = wire(res.result) as Dict;
     if (this.shareRng) result.rng = this.ctx.seeds.snapshot();
     const changes = this.updateDecisions(result);
     result.waitingOn = this.waitingOn();

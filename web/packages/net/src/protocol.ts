@@ -117,6 +117,12 @@ export interface ResultMessage {
   phase: number;
   /** Engine events (decision prompts, VP, phase changes) for the UI. */
   events: unknown[];
+  /**
+   * The phase handler's own result minus its changes (Godot's action result data the
+   * host sends with the diffs: dice, log_text, attack_targets, save_data_list, prompts).
+   * UI only: clients never apply it (state comes from `batches`).
+   */
+  result?: Dict;
   /** The room's seed source after the action (only with Room option `shareRng`). */
   rng?: RngShare;
   /** The seat the game waits on after it (Room.waitingOn): clients act only when it is them. */
