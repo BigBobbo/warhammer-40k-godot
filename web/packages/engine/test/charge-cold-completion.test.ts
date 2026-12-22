@@ -26,18 +26,18 @@ import { segmentContext } from '../src/replay/segments.ts';
 import type { ReplaySource, SegmentOptions } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
-import { oracleBundleUrl } from './support/bundle-path.ts';
 import { stateHashView, extendedStateHashView } from '../src/state/hash.ts';
 import { sanitizeForJson } from '../src/state/serializer.ts';
 import { canonicalizeNumbers } from '../src/state/canonical.ts';
 
 type Obj = { [key: string]: any };
 
-const load = (file: string): ReplaySource => fromBundle(readReplayFile(fileURLToPath(new URL(`./fixtures/replay/${file}`, import.meta.url))) as Obj, file);
-// These cold starts test the INFERRED completion (exporter 2.0.0 bundles do not record it): cf_g01's
-// 2.0.0 recording (replay-legacy-2.0/). Its 2.1.0 re-recording dispatches the recorded completion,
-// with the members rebuilt the same way (replay-phase-completions twin, FIGHT segment oracle).
-const G01 = fromBundle(readReplayFile(fileURLToPath(oracleBundleUrl('cf_g01_cvo_disruption_vs_disruption_1_4001')!)) as Obj, 'cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz (2.0.0)');
+const load = (file: string, dir = 'replay'): ReplaySource => fromBundle(readReplayFile(fileURLToPath(new URL(`./fixtures/${dir}/${file}`, import.meta.url))) as Obj, file);
+// The exporter 2.0.0 recording (test/fixtures/replay-legacy-2.0/, byte-identical to the bundle
+// these segments were pinned on): the completions this file is about are unrecorded there.
+// test/fixtures/replay/ now holds the 2.1.0 re-recording, which records them (phaseCompleting):
+// nothing is inferred there (test/replay-phase-completions.test.ts).
+const G01 = load('cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', 'replay-legacy-2.0');
 const G11 = load('g11_cvc_take_and_hold_mirror_2_4011.json.gz');
 
 // FightPhase builds one RNGService on entry; nothing else of its entry is reproduced here.
