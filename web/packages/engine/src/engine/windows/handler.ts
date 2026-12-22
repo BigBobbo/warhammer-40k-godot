@@ -28,12 +28,15 @@ import type { WindowPhaseSpec } from './state.ts';
 import { WINDOW_ACTION_TYPES, consumeWindowDiffs, openStratagemWindows, processWindowAction, validateWindowAction } from './queue.ts';
 import type { WindowEntry } from './state.ts';
 import { evSnapshot, windowEventsBegin, windowEventsEnd, windowEventsFlush } from './events.ts';
+import { PHASE_END_RESUME, cus11eOpenPhaseEndWindow, cus11eResumeAfterPhaseEnd } from './phase-end.ts';
 
 /** Actions that stay legal while a window is pending (BasePhase._window_exempt_action). */
 const exempt = (type: string): boolean => type.startsWith('DEBUG_');
 
 /** Wrap a phase handler with the stratagem-window framework. */
-export function withStratagemWindows(handler: PhaseHandler, spec: WindowPhaseSpec): PhaseHandler {
+export function withStratagemWindows(handler: PhaseHandler, phaseSpec: WindowPhaseSpec): PhaseHandler {
+  // BasePhase's own resume methods every phase inherits (the Custodes phase_end window, phase-end.ts).
+  const spec: WindowPhaseSpec = { ...phaseSpec, resume: { [PHASE_END_RESUME]: (w) => cus11eResumeAfterPhaseEnd(w), ...(phaseSpec.resume ?? {}) } };
   const types = new Set(handler.actionTypes);
   for (const t of WINDOW_ACTION_TYPES) types.add(t);
   return {
@@ -93,9 +96,13 @@ export function withStratagemWindows(handler: PhaseHandler, spec: WindowPhaseSpe
     shouldComplete: handler.shouldComplete,
     unrecordedCompletion: handler.unrecordedCompletion,
     endOfFrame: handler.endOfFrame,
-    completionHold(ctx: EngineContext, state: State) {
+    completionHold(ctx: EngineContext, state: State, tx?: Tx) {
       if (windowBlocksPhaseCompletion(state)) return 'stratagem_window';
-      return handler.completionHold?.(ctx, state) ?? null;
+      const own = handler.completionHold?.(ctx, state, tx) ?? null;
+      if (own !== null) return own;
+      // PhaseManager._on_phase_completed -> BasePhase.cus11e_open_phase_end_window (PhaseManager.gd:440-452)
+      if (tx !== undefined && cus11eOpenPhaseEndWindow(windowCtx(ctx, state, tx, spec))) return 'phase_end_window';
+      return null;
     },
   };
 }
