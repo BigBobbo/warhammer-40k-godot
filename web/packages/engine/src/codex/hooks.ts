@@ -38,6 +38,7 @@ import { HOOK_SPECS } from './hook-sites.generated.ts';
 import type { HookArgs, HookKind, HookKinds, HookResult, HookSpec } from './hook-sites.generated.ts';
 import type { Change } from '../core/diff.ts';
 import type { EngineContext } from '../engine/context.ts';
+import type { Tx } from '../core/tx.ts';
 
 export { HOOK_SPECS };
 export type { Dict, HookArgs, HookKind, HookKinds, HookResult, HookSpec } from './hook-sites.generated.ts';
@@ -51,6 +52,14 @@ export type HooksOfKind<K extends HookKind> = { [N in HookName]: HookKinds[N] ex
 export interface HookEnv {
   readonly ctx: EngineContext;
   readonly state: { [key: string]: any };
+  /**
+   * The dispatch's transaction, when the call site has one: for the few codex
+   * functions that write GameState in place inside a query (e.g.
+   * OrkArmyRules11e.war_cry_available -> FactionAbilityManager
+   * .detect_faction_abilities' cache). Such an implementation applies those
+   * writes as a 'mid_action' batch and throws UnportedRuleError without a tx.
+   */
+  readonly tx?: Tx;
 }
 
 /** One implementation's return value. */
