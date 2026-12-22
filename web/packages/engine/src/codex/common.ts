@@ -286,6 +286,59 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
   if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
 }
 
+/**
+ * `JSON.stringify(a) === JSON.stringify(b)` without building the strings
+ * (perf: the in-place hooks diff every unit). Plain JSON data takes the
+ * structural walk — key ORDER counts, as in the serialised text; anything
+ * else (undefined, non-finite numbers, non-plain objects) falls back to the
+ * text comparison, so the answer is always the JSON one.
+ */
+export function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b && (typeof a !== 'number' || Number.isFinite(a))) return true;
+  const ta = typeof a;
+  if (ta !== typeof b) return JSON.stringify(a) === JSON.stringify(b);
+  if (ta === 'string' || ta === 'boolean') return false;
+  if (ta === 'number') {
+    if (Number.isFinite(a as number) && Number.isFinite(b as number)) return false;
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  if (a === null || b === null || ta !== 'object') return JSON.stringify(a) === JSON.stringify(b);
+  const aArr = Array.isArray(a);
+  if (aArr !== Array.isArray(b)) return false;
+  if (aArr) {
+    const x = a as unknown[];
+    const y = b as unknown[];
+    if (x.length !== y.length) return false;
+    // An array element JSON drops from a dict (undefined / function / symbol) is written as null.
+    for (let i = 0; i < x.length; i++) if (!jsonEqual(jsonSkips(x[i]) ? null : x[i], jsonSkips(y[i]) ? null : y[i])) return false;
+    return true;
+  }
+  const pa = Object.getPrototypeOf(a);
+  const pb = Object.getPrototypeOf(b);
+  if ((pa !== Object.prototype && pa !== null) || (pb !== Object.prototype && pb !== null)) return JSON.stringify(a) === JSON.stringify(b);
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  // A plain object with its own toJSON serialises as toJSON's answer.
+  if (typeof x.toJSON === 'function' || typeof y.toJSON === 'function') return JSON.stringify(a) === JSON.stringify(b);
+  // The serialised keys, in order, without allocating filtered lists: JSON drops undefined / function / symbol values.
+  const kx = Object.keys(x);
+  const ky = Object.keys(y);
+  let i = 0;
+  let j = 0;
+  for (;;) {
+    while (i < kx.length && jsonSkips(x[kx[i]])) i++;
+    while (j < ky.length && jsonSkips(y[ky[j]])) j++;
+    if (i >= kx.length || j >= ky.length) return i >= kx.length && j >= ky.length;
+    if (kx[i] !== ky[j] || !jsonEqual(x[kx[i]], y[ky[j]])) return false;
+    i++;
+    j++;
+  }
+}
+
+function jsonSkips(v: unknown): boolean {
+  return v === undefined || typeof v === 'function' || typeof v === 'symbol';
+}
+
 /** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
 function diffsNothing(before: unknown, after: unknown): boolean {
   if (isDict(before) && isDict(after)) {
@@ -295,41 +348,6 @@ function diffsNothing(before: unknown, after: unknown): boolean {
     return true;
   }
   return jsonEqual(before, after);
-}
-
-/** A value JSON.stringify drops from a dict and writes as null in an array. */
-const jsonSkipped = (v: unknown): boolean => v === undefined || typeof v === 'function' || typeof v === 'symbol';
-
-/**
- * `JSON.stringify(a) === JSON.stringify(b)`, without building the strings (perf, not in
- * Godot): the same own-key order, the same skipped / nulled values, NaN and ±Infinity as
- * null, -0 as 0. Values with a toJSON method, and mixed kinds, take the string path.
- */
-export function jsonEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a === 'number' && typeof b === 'number') return Number.isFinite(a) ? a === b : !Number.isFinite(b);
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return JSON.stringify(a) === JSON.stringify(b);
-  if (typeof (a as Dict).toJSON === 'function' || typeof (b as Dict).toJSON === 'function') return JSON.stringify(a) === JSON.stringify(b);
-  const arrA = Array.isArray(a);
-  if (arrA !== Array.isArray(b)) return false;
-  if (arrA) {
-    const xa = a as unknown[];
-    const xb = b as unknown[];
-    if (xa.length !== xb.length) return false;
-    for (let i = 0; i < xa.length; i++) {
-      const va = jsonSkipped(xa[i]) ? null : xa[i];
-      const vb = jsonSkipped(xb[i]) ? null : xb[i];
-      if (!jsonEqual(va, vb)) return false;
-    }
-    return true;
-  }
-  const ka = Object.keys(a as Dict).filter((k) => !jsonSkipped((a as Dict)[k]));
-  const kb = Object.keys(b as Dict).filter((k) => !jsonSkipped((b as Dict)[k]));
-  if (ka.length !== kb.length) return false;
-  for (let i = 0; i < ka.length; i++) {
-    if (ka[i] !== kb[i] || !jsonEqual((a as Dict)[ka[i]], (b as Dict)[kb[i]])) return false;
-  }
-  return true;
 }
 
 /**
