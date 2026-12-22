@@ -1,0 +1,241 @@
+// Deployment-zone and unit helpers shared by primary and secondary missions
+// (SecondaryMissionManager.gd:2864-3155). MissionManager reached into the
+// private `_get_deployment_zone_polygon` six times; extracting it here breaks
+// the MM <-> SMM cycle (port-inventory missions.md R5).
+//
+// Positions are Godot px; every model position becomes a float32 Vector2 as in
+// Godot (`Vector2(pos.x, pos.y)`), and Geometry2D.is_point_in_polygon /
+// Vector2.distance_to are the bit-exact float32 ports.
+
+import { isPointInPolygonPx } from '../geometry/godot2d.ts';
+import { baseRadiusPx } from '../geometry/bases.ts';
+import { dist, vec } from '../compat/f32.ts';
+import type { V } from '../compat/f32.ts';
+import { UnitStatus } from '../state/schema.ts';
+import { arrOf, dictOf, gdIntOf, get, hasAliveModel, isAlive, posPx, truthy } from './util.ts';
+import type { Dict } from './util.ts';
+import { stateObjectives } from './objectives.ts';
+
+function units(state: Dict): Dict {
+  return dictOf(get(state, 'units', {}));
+}
+
+function opponentOf(player: number): number {
+  return player === 1 ? 2 : 1;
+}
+
+function isUndeployed(unit: Dict): boolean {
+  return get(unit, 'status', UnitStatus.UNDEPLOYED) === UnitStatus.UNDEPLOYED;
+}
+
+/** String.to_upper for keyword compares (ASCII keywords; JS toUpperCase is a superset). */
+function upper(v: unknown): string {
+  return String(v).toUpperCase();
+}
+
+/** SMM._get_deployment_zone_polygon(player): board.deployment_zones[player].poly (inches) as px, [] when absent. */
+export function deploymentZonePolygonPx(state: Dict, player: number): V[] {
+  for (const z of arrOf(get(dictOf(get(state, 'board', {})), 'deployment_zones', []))) {
+    const zone = dictOf(z);
+    if (get(zone, 'player', 0) === player) {
+      return arrOf(get(zone, 'poly', [])).map((pt) => vec(Number(get(pt, 'x', 0)) * 40, Number(get(pt, 'y', 0)) * 40));
+    }
+  }
+  return [];
+}
+
+/** SMM._unit_has_excluded_keyword: keyword-only exclusion ("Battle-shocked" entries skipped). */
+export function unitHasExcludedKeyword(unit: Dict, exclusions: readonly unknown[]): boolean {
+  const keywords = arrOf(get(dictOf(get(unit, 'meta', {})), 'keywords', []));
+  for (const excl of exclusions) {
+    if (excl === 'Battle-shocked') continue;
+    for (const kw of keywords) if (upper(kw) === upper(excl)) return true;
+  }
+  return false;
+}
+
+/** SMM._is_unit_excluded: excluded keyword or battle-shock entry, undeployed, or no alive model. */
+export function isUnitExcluded(unit: Dict, exclusions: readonly unknown[]): boolean {
+  const keywords = arrOf(get(dictOf(get(unit, 'meta', {})), 'keywords', []));
+  const flags = dictOf(get(unit, 'flags', {}));
+  for (const excl of exclusions) {
+    if (excl === 'Battle-shocked' && truthy(get(flags, 'battle_shocked', false))) return true;
+    for (const kw of keywords) if (upper(kw) === upper(excl)) return true;
+  }
+  if (isUndeployed(unit)) return true;
+  if (!hasAliveModel(unit)) return true;
+  return false;
+}
+
+/** SMM._is_unit_wholly_in_zone: every alive model's CENTRE inside the polygon (false for an empty polygon or a null position). */
+export function isUnitWhollyInZone(unit: Dict, zonePx: readonly V[]): boolean {
+  if (zonePx.length === 0) return false;
+  for (const m of arrOf(get(unit, 'models', []))) {
+    if (!isAlive(m)) continue;
+    const raw = get<unknown>(m, 'position', null);
+    if (raw === null) return false;
+    const p = posPx(raw);
+    if (p === null || !isPointInPolygonPx(p, zonePx)) return false;
+  }
+  return true;
+}
+
+/** SMM._is_unit_wholly_in_rect: every alive model's centre within [min, max] (inclusive). */
+export function isUnitWhollyInRect(unit: Dict, rectMin: V, rectMax: V): boolean {
+  for (const m of arrOf(get(unit, 'models', []))) {
+    if (!isAlive(m)) continue;
+    const raw = get<unknown>(m, 'position', null);
+    if (raw === null) return false;
+    const p = posPx(raw);
+    if (p === null) return false;
+    if (p.x < rectMin.x || p.x > rectMax.x || p.y < rectMin.y || p.y > rectMax.y) return false;
+  }
+  return true;
+}
+
+function edgeDist(model: Dict, p: V, point: V): number {
+  const r = baseRadiusPx(gdIntOf(get(model, 'base_mm', 32)));
+  return Math.max(0.0, dist(p, point) - r);
+}
+
+/** SMM._is_unit_far_from_point: every alive model's base edge (circle approximation) farther than `minDistancePx`. */
+export function isUnitFarFromPoint(unit: Dict, pointPx: V, minDistancePx: number): boolean {
+  for (const m of arrOf(get(unit, 'models', []))) {
+    if (!isAlive(m)) continue;
+    const raw = get<unknown>(m, 'position', null);
+    if (raw === null) return false;
+    const p = posPx(raw);
+    if (p === null) return false;
+    if (edgeDist(dictOf(m), p, pointPx) <= minDistancePx) return false;
+  }
+  return true;
+}
+
+/** SMM._has_model_within_range: any alive model's base edge (circle approximation) within `maxRangePx`. */
+export function hasModelWithinRange(unit: Dict, pointPx: V, maxRangePx: number): boolean {
+  for (const m of arrOf(get(unit, 'models', []))) {
+    if (!isAlive(m)) continue;
+    const p = posPx(get(m, 'position', null));
+    if (p === null) continue;
+    if (edgeDist(dictOf(m), p, pointPx) <= maxRangePx) return true;
+  }
+  return false;
+}
+
+/** SMM._count_units_wholly_in_nml(player, exclude): units with no alive-model centre in either deployment zone. */
+export function countUnitsWhollyInNml(state: Dict, player: number, exclude: readonly unknown[] = []): number {
+  const p1 = deploymentZonePolygonPx(state, 1);
+  const p2 = deploymentZonePolygonPx(state, 2);
+  let count = 0;
+  const us = units(state);
+  for (const unitId of Object.keys(us)) {
+    const unit = dictOf(us[unitId]);
+    if (get(unit, 'owner', 0) !== player) continue;
+    if (isUnitExcluded(unit, exclude)) continue;
+    let inP1 = false;
+    let inP2 = false;
+    let valid = true;
+    for (const m of arrOf(get(unit, 'models', []))) {
+      if (!isAlive(m)) continue;
+      const raw = get<unknown>(m, 'position', null);
+      const p = raw === null ? null : posPx(raw);
+      if (p === null) {
+        valid = false;
+        break;
+      }
+      if (p1.length > 0 && isPointInPolygonPx(p, p1)) inP1 = true;
+      if (p2.length > 0 && isPointInPolygonPx(p, p2)) inP2 = true;
+    }
+    if (valid && !inP1 && !inP2) count += 1;
+  }
+  return count;
+}
+
+/** SMM._has_enemy_infantry_13_plus: an enemy INFANTRY unit whose model list has 13+ entries (starting strength). */
+export function hasEnemyInfantry13Plus(state: Dict, player: number): boolean {
+  const opp = opponentOf(player);
+  const us = units(state);
+  for (const unitId of Object.keys(us)) {
+    const unit = dictOf(us[unitId]);
+    if (get(unit, 'owner', 0) !== opp) continue;
+    const keywords = arrOf(get(dictOf(get(unit, 'meta', {})), 'keywords', []));
+    if (!keywords.some((kw) => upper(kw) === 'INFANTRY')) continue;
+    if (arrOf(get(unit, 'models', [])).length >= 13) return true;
+  }
+  return false;
+}
+
+/** SMM._has_enemy_model_with_wounds (Bring it Down): a deployed enemy unit with an alive model of W >= minWounds. */
+export function hasEnemyModelWithWounds(state: Dict, player: number, minWounds: number): boolean {
+  const opp = opponentOf(player);
+  const us = units(state);
+  for (const unitId of Object.keys(us)) {
+    const unit = dictOf(us[unitId]);
+    if (get(unit, 'owner', 0) !== opp) continue;
+    if (isUndeployed(unit)) continue;
+    for (const m of arrOf(get(unit, 'models', []))) if (isAlive(m) && gdIntOf(get(m, 'wounds', 1)) >= minWounds) return true;
+  }
+  return false;
+}
+
+/** SMM._has_enemy_unit_with_models (A Grievous Blow): a deployed enemy unit of starting strength >= minModels with an alive model. */
+export function hasEnemyUnitWithModels(state: Dict, player: number, minModels: number): boolean {
+  const opp = opponentOf(player);
+  const us = units(state);
+  for (const unitId of Object.keys(us)) {
+    const unit = dictOf(us[unitId]);
+    if (get(unit, 'owner', 0) !== opp) continue;
+    if (isUndeployed(unit)) continue;
+    if (arrOf(get(unit, 'models', [])).length < minModels) continue;
+    if (hasAliveModel(unit)) return true;
+  }
+  return false;
+}
+
+/** SMM._has_enemy_monster_or_vehicle: a deployed enemy MONSTER or VEHICLE unit (alive or not). */
+export function hasEnemyMonsterOrVehicle(state: Dict, player: number): boolean {
+  const opp = opponentOf(player);
+  const us = units(state);
+  for (const unitId of Object.keys(us)) {
+    const unit = dictOf(us[unitId]);
+    if (get(unit, 'owner', 0) !== opp) continue;
+    if (isUndeployed(unit)) continue;
+    for (const kw of arrOf(get(dictOf(get(unit, 'meta', {})), 'keywords', []))) {
+      const u = upper(kw);
+      if (u === 'MONSTER' || u === 'VEHICLE') return true;
+    }
+  }
+  return false;
+}
+
+/** SMM._count_player_units_on_battlefield: deployed units of `player` with an alive model. */
+export function countPlayerUnitsOnBattlefield(state: Dict, player: number): number {
+  let n = 0;
+  const us = units(state);
+  for (const unitId of Object.keys(us)) {
+    const unit = dictOf(us[unitId]);
+    if (get(unit, 'owner', 0) !== player) continue;
+    if (isUndeployed(unit)) continue;
+    if (hasAliveModel(unit)) n += 1;
+  }
+  return n;
+}
+
+/** SMM._get_opponent_units_on_battlefield: ids of the opponent's deployed units with an alive model (state order). */
+export function opponentUnitsOnBattlefield(state: Dict, player: number): string[] {
+  const opp = opponentOf(player);
+  const out: string[] = [];
+  const us = units(state);
+  for (const unitId of Object.keys(us)) {
+    const unit = dictOf(us[unitId]);
+    if (get(unit, 'owner', 0) !== opp) continue;
+    if (isUndeployed(unit)) continue;
+    if (hasAliveModel(unit)) out.push(unitId);
+  }
+  return out;
+}
+
+/** SMM._get_no_mans_land_objectives: the objective dicts in zone "no_mans_land". */
+export function noMansLandObjectives(state: Dict): Dict[] {
+  return stateObjectives(state).filter((o) => get<unknown>(o, 'zone', '') === 'no_mans_land');
+}
