@@ -399,4 +399,26 @@ export const scoutPhase = setupPhaseHandler({
   validate,
   process,
   shouldComplete: (_ctx, state) => pendingCount(state, 1) + pendingCount(state, 2) === 0 && Object.keys(L(state).active_scout_moves ?? {}).length === 0,
+  availableActions: (ctx, state) => scoutAvailableActions(ctx, state),
 });
+
+/** ScoutPhase.get_available_actions (no "player" field, as Godot). */
+export function scoutAvailableActions(ctx: EngineContext, state: State): Dict[] {
+  const out: Dict[] = [];
+  const l = L(state);
+  const cur = currentPlayer(state);
+  const name = (id: string): string => String(getUnit(state, id).meta?.name ?? id);
+  for (const id of listOf(l.scout_units_pending, cur)) {
+    if (!hasKey(l.active_scout_moves, id)) out.push({ type: 'BEGIN_SCOUT_MOVE', unit_id: id, description: `Scout move ${name(id)} (${Math.trunc(scoutDistance(ctx, state, id))}")` });
+    out.push({ type: 'SKIP_SCOUT_MOVE', unit_id: id, description: `Skip Scout move for ${name(id)}` });
+  }
+  // ISS-067 (11e 24.31): reserve Scout units may deploy into their DZ.
+  for (const id of listOf(l.scout_reserve_units_pending, cur)) {
+    if ((l.scout_units_completed ?? []).includes(id)) continue;
+    out.push({ type: 'SCOUT_RESERVES_DEPLOY', unit_id: id, description: `Deploy ${name(id)} into your deployment zone (Scout reserves)` });
+    out.push({ type: 'SKIP_SCOUT_MOVE', unit_id: id, description: `Keep ${name(id)} in reserves` });
+  }
+  for (const id of Object.keys(l.active_scout_moves ?? {})) out.push({ type: 'CONFIRM_SCOUT_MOVE', unit_id: id, description: `Confirm Scout move for ${name(id)}` });
+  if (pendingCount(state, 1) + pendingCount(state, 2) === 0 && Object.keys(l.active_scout_moves ?? {}).length === 0) out.push({ type: 'END_SCOUT_PHASE', description: 'End Scout Phase' });
+  return out;
+}

@@ -9,6 +9,8 @@
 // Fixture: cf_g01 CHARGE#0 (R1 P1): six SKIP_CHARGE, then an unrecorded
 // END_CHARGE (no Heroic Intervention window) enters FIGHT with only meta.phase
 // written. A stub FIGHT handler (enter writes nothing, draws FightPhase's entry RNG) makes that entry a hash point.
+// With SHOOTING (2.13) ported the segment itself is entered by completing SHOOTING#0 with its
+// own inferred, hash-verified END_SHOOTING (no entry assist), so every count below includes that one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -51,15 +53,18 @@ test('the inferred END_CHARGE completes the phase and every hash point matches; 
   const r = segment0(CHARGE_PHASE_HANDLER);
   assert.equal(r.status, 'exact', formatSegment(r));
   assert.equal(r.actionsReplayed, 6);
-  assert.equal(r.inferredActions, 1);
-  assert.match(formatSegment(r), /6\/6 actions, 1 inferred/);
+  // the entry's END_SHOOTING + the END_CHARGE
+  assert.equal(r.inferredActions, 2);
+  assert.equal(r.entryAssisted, undefined);
+  assert.match(formatSegment(r), /6\/6 actions, 2 inferred/);
 });
 
 test('no inference (null): the missing phase change stops the replay', () => {
   const r = segment0(withInference(() => null));
   assert.equal(r.status, 'stopped');
   assert.equal(r.stop?.reason, 'phase_mismatch', formatSegment(r));
-  assert.equal(r.inferredActions, 0);
+  // only the entry's END_SHOOTING
+  assert.equal(r.inferredActions, 1);
 });
 
 test('without the hook at all the replay stops the same way (opt-in per phase)', () => {
@@ -72,7 +77,8 @@ test('an inferred action that does not complete the phase fails loudly', () => {
   const r = segment0(withInference(() => ({ type: 'END_SHOOTING' }) as Action));
   assert.equal(r.status, 'stopped', formatSegment(r));
   assert.ok(r.stop!.reason === 'hash_mismatch' || r.stop!.reason === 'phase_mismatch', formatSegment(r));
-  assert.equal(r.inferredActions, 0);
+  // only the entry's END_SHOOTING: the wrong END_CHARGE-slot inference is not counted
+  assert.equal(r.inferredActions, 1);
 });
 
 test('an inferred action the phase rejects fails loudly', () => {

@@ -105,6 +105,13 @@ export interface PhaseHandler {
    * is pending.
    */
   endOfFrame?(ctx: EngineContext, state: State, tx: Tx): void;
+  /**
+   * Replay only (segment entry at a recorded action's hash point): the part of
+   * that action's dispatch that ran AFTER its action_taken hash point
+   * (afterAction), re-run from Godot's state there. `step` is the recorded
+   * action and its recorded changes (Shooting: the kill scan over them).
+   */
+  afterRecordedAction?(ctx: EngineContext, state: State, step: { action: Action; changes: readonly Change[] }, tx: Tx): void;
 }
 
 export class PhaseRegistry {
