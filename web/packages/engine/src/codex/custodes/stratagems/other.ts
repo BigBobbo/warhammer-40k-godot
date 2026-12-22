@@ -558,6 +558,9 @@ export const custodesCodexOther: CodexStratagemGroup = {
   name: 'CustodesCodexOther',
   ids: IDS,
   implemented: IMPLEMENTED,
+  // Every row this group's rule functions answer (all of Godot's IMPLEMENTED; the stratagem goldens cover each).
+  // Written out, not IDS: a row added to IDS later is unported until it is listed here (dispatcher guard).
+  ported: ["fury-of-the-emperor-lions-of-the-emperor", "unleash-the-lions-lions-of-the-emperor", "gravimetric-grenade-solar-watch", "selfless-service-emissaries-imperatus", "superhuman-focus-guardians-of-the-throne", "superhuman-focus-emperors-chosen", "victory-before-death-grav-assault-force", "gilded-champion-auric-champions"],
   aiKind: AI_KIND,
   eligibleTargets,
   validate,
