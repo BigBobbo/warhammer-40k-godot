@@ -17,6 +17,7 @@ The flow:
 3. **Run.**
    - Settings: N play-outs per option, a seed base (derived from the root's state hash by default), a horizon (end of game or end of round R), and a policy preset.
    - Runs in the `@w40k/sim` worker pool: the same seeds for every option (common random numbers), provisional results per shard, cancellable.
+   - The pool warms itself when the page is idle (`warmUp`, default on; demo `?nowarm` turns it off): one discarded round-1 baseline play-out per worker, so the workers' cold JIT is outside the measured run; a Run pressed during it waits for it before its clock starts. Results are unchanged (`test/warm.test.ts`: a warmed node pool = a cold in-process run, AI game). Browser, 3 x 50, 4 workers: full game 55.4 s warm vs 57.5 s cold (2 runs each), round 1 16.7 vs 16.8 s (3 each, within the noise).
 4. **Compare.**
    - The table shows Option · Win (95% CI) · VP ± · You lose · They lose (points) · VP-margin range.
    - Small figures are the paired difference from the baseline. They are shown only when the 95% interval excludes 0; otherwise "≈".
@@ -41,7 +42,7 @@ The loaded file is kept in localStorage. The session is persisted in localStorag
 
 | File | What |
 |---|---|
-| `src/controller.ts` | `mount(el, { scenario, scenarioRef, sources, createExecutor, policies, storage, onPlayBranch })` |
+| `src/controller.ts` | `mount(el, { scenario, scenarioRef, sources, createExecutor, policies, storage, onPlayBranch, warmUp })` |
 | `src/adapt.ts` | `adaptReport(report, root)`: the view model (rows, diffs, risk, verdict) |
 | `src/options.ts` | `legalIn`, `stateAfter`, `describeAction`, option ids and labels |
 | `src/sources.ts` | `stateSource`, `recordedSource` (timeline), `recordGame` |
