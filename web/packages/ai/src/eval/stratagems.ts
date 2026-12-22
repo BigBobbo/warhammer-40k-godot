@@ -11,7 +11,7 @@
 
 import { dist, gdFormat, str, isValidFloat, isValidInt, toFloat, toInt, type V } from '@w40k/engine/compat';
 import type { AiContext } from '../context.ts';
-import { NotPortedError } from '../context.ts';
+import { getUsedOncePerBattleAbilities } from '@w40k/engine/abilities';
 import { addThinkingStep, recordChoice } from '../records.ts';
 import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
 import { getAliveModels, getClosestModelDistanceInches, getModelPosition, getUnitCentroid } from './damage.ts';
@@ -348,8 +348,11 @@ export function scoreFactionStratagemUse(c: AiContext, stratName: string, strat:
         const unit = friendly[uid] as Dict;
         if (getAliveModels(unit).length === 0) continue;
         if (!kws(unit).includes('CHARACTER')) continue;
-        // uam.get_used_once_per_battle_abilities(uid) — the UnitAbilityManager ledger is not ported yet.
-        throw new NotPortedError('U (codex / faction & unit abilities)', 'UnitAbilityManager.get_used_once_per_battle_abilities (GILDED CHAMPION)');
+        // UnitAbilityManager.get_used_once_per_battle_abilities(uid): the ledger lives in the engine state (src/abilities/unit.ts).
+        const spent = getUsedOncePerBattleAbilities(c.gameState.state, uid);
+        if (spent.length === 0) continue;
+        if (!usable(c, player, strat, uid)) continue;
+        return { unit_id: uid, unit_name: dn(unit, uid), score: battleRound <= 3 ? 2.4 : 2.0, reason: `restores spent '${str(spent[0])}' for one more use` };
       }
       return {};
     }

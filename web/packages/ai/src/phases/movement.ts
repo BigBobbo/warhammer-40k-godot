@@ -6,7 +6,7 @@
 //   _move_order_reason      :7729  moveOrderReason
 // plus the ROLLOUT helpers it calls (_take_rollout_override :402,
 // _objective_pos_by_id :415), evaluate_proactive_faction_stratagems' gate
-// (:26321; the scoring body is another session's — see proactiveFactionStratagems)
+// (:26321, src/eval/stratagems.ts)
 // and _get_alive_models_with_positions (:24462).
 //
 // The per-unit work is in sibling modules: eval/assignment (the battle plan),
@@ -14,8 +14,8 @@
 // phases/reserves, phases/disembark, eval/turn-plan (phase plan + intents).
 
 import { add, dist, gdFormat, gdMin, mulS, normalized, snapped, str, sub, vec, veq, type V } from '@w40k/engine/compat';
+import { evaluateProactiveFactionStratagems } from '../eval/stratagems.ts';
 import type { AiContext } from '../context.ts';
-import { NotPortedError } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
@@ -96,17 +96,9 @@ export function objectivePosById(_c: AiContext, snapshot: Dict, objectiveId: str
   return null;
 }
 
-/**
- * evaluate_proactive_faction_stratagems (:26321). The early return (no
- * implemented faction stratagem for the player: every codex-free game) is
- * ported; the scoring body (_score_faction_stratagem_use :26415, 339 lines,
- * shared by command / shooting / fight) belongs to the session porting the
- * proactive stratagem evaluator and throws until it lands.
- */
-export function proactiveFactionStratagems(c: AiContext, _snapshot: Dict, player: number, phaseName: string): Dict {
-  const strats = c.stratagems.getImplementedFactionStratagemsForPlayer(player);
-  if (strats.length === 0) return {};
-  throw new NotPortedError('S (stratagems)', `evaluate_proactive_faction_stratagems body (_score_faction_stratagem_use), phase ${phaseName}: AI4/AI1 port`);
+/** evaluate_proactive_faction_stratagems (:26321): the one port in src/eval/stratagems.ts (AI4). */
+export function proactiveFactionStratagems(c: AiContext, snapshot: Dict, player: number, phaseName: string): Dict {
+  return evaluateProactiveFactionStratagems(c, snapshot, player, phaseName);
 }
 
 /** _decide_movement */
