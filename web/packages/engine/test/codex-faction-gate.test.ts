@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { CodexHooks } from '../src/codex/hooks.ts';
 import { CODEX_MODULES, registerCodexModules } from '../src/codex/register.ts';
 import { registerSpaceMarines } from '../src/codex/space_marines/index.ts';
-import { ADEPTUS_ASTARTES, ADEPTUS_CUSTODES, ORKS, UNGATED, factionInGame } from '../src/codex/common.ts';
+import { ADEPTUS_ASTARTES, ADEPTUS_CUSTODES, ORKS, SPACE_WOLVES, UNGATED, factionInGame } from '../src/codex/common.ts';
 import type { FactionId } from '../src/codex/common.ts';
 import { cloneValue } from '../src/core/diff.ts';
 import { loadSave } from '../src/state/serializer.ts';
@@ -35,9 +35,9 @@ test('forFaction gates are exact: a skipped on_phase_transition hook would have 
   };
   // Space Marines is registered by the merged CODEX_MODULES on the integration heads; here explicitly.
   registerCodexModules(codex, CODEX_MODULES.includes(registerSpaceMarines) ? CODEX_MODULES : [...CODEX_MODULES, registerSpaceMarines]);
-  assert.ok(gated.length >= 6, `gated transition hooks: ${gated.map((g) => g.source).join(', ')}`);
+  assert.ok(gated.length >= 7 && gated.some((g) => g.source === 'SWAbilities11e.on_phase_transition'), `gated transition hooks: ${gated.map((g) => g.source).join(', ')}`);
   const ctx = makeCtx({ codex, data: { ...DATA, loadout: loadoutCtx() } });
-  const factionOfHook = (src: string): FactionId => (src.startsWith('Ork') ? ORKS : src.startsWith('Custodes') ? ADEPTUS_CUSTODES : ADEPTUS_ASTARTES);
+  const factionOfHook = (src: string): FactionId => (src.startsWith('Ork') ? ORKS : src.startsWith('Custodes') ? ADEPTUS_CUSTODES : src.startsWith('SWAbilities11e') ? SPACE_WOLVES : ADEPTUS_ASTARTES);
   const tally = { boards: 0, skipped: 0, ran: 0, ranNonEmpty: 0 };
   for (const f of readdirSync(SAVES).filter((x) => x.endsWith('.w40ksave'))) {
     let base: O;
