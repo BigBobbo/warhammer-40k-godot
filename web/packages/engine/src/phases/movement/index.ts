@@ -417,3 +417,4 @@ export const movementPhase: PhaseHandler = {
 };
 
 export { computeEngagementSnapshot as _computeEngagementSnapshot };
+export { movementAvailableActions } from './available.ts';
