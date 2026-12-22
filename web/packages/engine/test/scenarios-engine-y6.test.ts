@@ -56,5 +56,5 @@ test(`the converted setup / Shooting / Fight / Scoring scenarios (${inScope.leng
       if (r.outcome === 'pass') pass++;
     });
   }
-  assert.ok(pass >= 259, `${pass} scenarios pass`);
+  assert.ok(pass >= 266, `${pass} scenarios pass`);
 });

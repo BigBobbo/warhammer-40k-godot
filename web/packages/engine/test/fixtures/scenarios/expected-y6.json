@@ -15,41 +15,6 @@
    "at": 8,
    "cause": "Godot scenario defect (listed in 40k/tests/scenarios/_known_failures.txt; Y4 re-ran run_scenarios.sh: Godot fails identically, 'step 8/22 expect_action_result FAIL'): in the audit_370_bgnt_shoot fixture U_KOMMANDOS_H is embarked in U_BATTLEWAGON_G, U_BOYZ_K is engaged with a friendly unit and Boyz E/F are out of the flamer's 12\" (attached Painboss I / Warboss C do not count: visibility uses the bodyguard's models, both engines), so SELECT_SHOOTER U_WITCHSEEKERS_D is refused 'Unit has no eligible targets to shoot'; owner: scenario author"
   },
-  "sm11e_ab_a_fight_cards": {
-   "outcome": "fail",
-   "at": 5,
-   "cause": "Z5: Space Marines datasheet-ability cards (SMAbilitiesA window offers) not registered on epic-bell yet — the fight_phase_* window has no ability card, so the snippet reads window_id of {} (same class as the 11 SM/SW card scenarios in 6/7/9)"
-  },
-  "sm11e_ab_a_shooting_cards": {
-   "outcome": "fail",
-   "at": 5,
-   "cause": "Z5: the start-of-phase / unit_selected_to_shoot ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
-  },
-  "sm11e_ab_b_selected_to_shoot": {
-   "outcome": "fail",
-   "at": 3,
-   "cause": "Z5: the start-of-phase / unit_selected_to_shoot ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
-  },
-  "sm11e_ab_b_shooting_cards": {
-   "outcome": "fail",
-   "at": 3,
-   "cause": "Z5: the start-of-phase / unit_selected_to_shoot ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
-  },
-  "sm11e_ab_c_shooting_cards": {
-   "outcome": "fail",
-   "at": 4,
-   "cause": "Z5: the start-of-phase / unit_selected_to_shoot ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
-  },
-  "sw11e_ab_shooting_cards": {
-   "outcome": "fail",
-   "at": 3,
-   "cause": "Z3b: the Space Wolves ability-card window never opens: the Space Wolves codex module (registerSpaceWolves, claude/w40k-z3b-space-wolves) is not in CODEX_MODULES on epic-bell yet; the step reads .window_id of the empty pending window"
-  },
-  "sw11e_enh_howlmaw": {
-   "outcome": "fail",
-   "at": 4,
-   "cause": "Z3b: Space Wolves enhancement HOWLMAW (SWEnhancements11e fight_phase_start window offer) not on epic-bell yet — no fight_phase_start window opens"
-  },
   "tier1_visual_polish": {
    "outcome": "unsupported",
    "at": 4,
