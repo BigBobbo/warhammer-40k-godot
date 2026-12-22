@@ -248,6 +248,32 @@ export class CodexHooks {
     return false;
   }
 
+  /**
+   * `first` over the implementations from the named Godot scripts only (a
+   * call site that asks one codex by name, e.g. FightPhase.gd:3128-3138
+   * `_cus11e_codex().fod_roll(...)` once that codex's is_fod_mode matched).
+   */
+  firstOf<N extends HooksOfKind<'first'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] | undefined {
+    const neutral = HOOK_SPECS[name].neutral;
+    for (const r of this.#list(name, 'first')) {
+      if (!scripts.includes(r.source.split('.')[0])) continue;
+      const v = r.impl(env, ...(args as unknown[]));
+      if (v !== undefined && !deepEqual(v, neutral)) return v as HookResult[N];
+    }
+    return neutralCopy(neutral);
+  }
+
+  /** `concat` over the implementations from the named Godot scripts only (a call site that calls one codex's function by name). */
+  concatOf<N extends HooksOfKind<'concat'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
+    const out: unknown[] = [];
+    for (const r of this.#list(name, 'concat')) {
+      if (!scripts.includes(r.source.split('.')[0])) continue;
+      const v = r.impl(env, ...(args as unknown[]));
+      if (Array.isArray(v)) out.push(...v);
+    }
+    return out as HookResult[N];
+  }
+
   /** Call any hook by name with its own combination (tools and tests; ported sites use the typed methods). */
   call<N extends HookName>(name: N, env: HookEnv, ...args: HookArgs[N]): unknown {
     const kind = HOOK_SPECS[name].kind as HookKind;

@@ -12,7 +12,11 @@ import type { Dict } from '../common.ts';
 import { hasId, onPhaseTransitionInPlace, orkUnported } from './abilities.ts';
 import { grantsDeepStrike, grantsInfiltrators, grantsStealth, leaderExtras, scoutsDistance, detachmentsOf } from './enhancements.ts';
 
+import { registerOrkArmyRules } from './army-rules.ts';
+
 export * as orkAbilities from './abilities.ts';
+export * as orkArmyRules from './army-rules.ts';
+export * from './phases/index.ts';
 export * as orkEnhancements from './enhancements.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -79,5 +83,6 @@ export function registerOrks(codex: CodexHooks): CodexHooks {
   codex.register('reserves_points_value', (env, u) => reservesPointsValue(env.state, u), 'OrkDetachments11e.reserves_points_value');
   codex.register('transport_space', (env, unitId, alive) => transportSpace(env.state, unitId, alive), 'OrkAbilities11e.transport_space');
   codex.register('transport_grants_assault_disembark', (_env, t) => transportGrantsAssaultDisembark(t), 'OrkCodexMovement.transport_grants_assault_disembark');
+  registerOrkArmyRules(codex);
   return codex;
 }
