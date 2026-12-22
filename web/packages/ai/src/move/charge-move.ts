@@ -34,6 +34,8 @@ interface CmCtx {
   non_target_models: Dict[];
   obstacles: Dict[];
   placed: Dict[];
+  /** Perf (not in Godot): terrain penalties already computed in this move (fly / keywords are fixed per move). */
+  pen_memo: Map<string, number>;
 }
 
 interface Candidate { pos?: V; edge_in?: number; kind?: string }
@@ -82,7 +84,15 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
   const movePx = dist(start, end);
   if (movePx < 1.0) return res;
   const moveIn = movePx / PIXELS_PER_INCH;
-  const pen = c.terrain.calculateChargeTerrainPenalty(start, end, ctx.has_fly, ctx.keywords);
+  // Perf (not in Godot): the terrain penalty is >= 0, so an endpoint the straight-line move alone puts
+  // past the roll fails this check whatever the penalty; skip the (costly) penalty query for it.
+  if (moveIn > ctx.roll_in - 0.005) return res;
+  const penKey = `${start.x},${start.y},${end.x},${end.y}`;
+  let pen = ctx.pen_memo.get(penKey);
+  if (pen === undefined) {
+    pen = c.terrain.calculateChargeTerrainPenalty(start, end, ctx.has_fly, ctx.keywords);
+    ctx.pen_memo.set(penKey, pen);
+  }
   if (moveIn + pen > ctx.roll_in - 0.005) return res;
   const meEnd = withPos(model, end);
   const meStart = withPos(model, start);
@@ -316,6 +326,7 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
     non_target_models: [],
     obstacles: [],
     placed: [],
+    pen_memo: new Map(),
   };
   for (const uid of Object.keys(units)) {
     if (uid === unitId) continue;

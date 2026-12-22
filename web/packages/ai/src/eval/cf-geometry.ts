@@ -16,8 +16,8 @@
 
 import { vec, type V } from '@w40k/engine/compat';
 import type { EngineContext, State } from '@w40k/engine/core';
-import { chargeTerrainPenalty, engagementRangeForPositions, makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
-import { placement } from '@w40k/engine/phases/setup';
+import { chargeTerrainPenalty, engagementRangeForPositions, makeShape, overlapsAnyWall, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
+import { placement, setupQueries } from '@w40k/engine/phases/setup';
 import { distIn, inEngagementRange, verticalIn } from '@w40k/engine/rules/movetypes';
 import type { Dict } from '../gd.ts';
 
@@ -52,8 +52,10 @@ export function engineCfGeometry(engine: EngineContext, state: State): CfGeometr
       if (distIn(a, b) > 2.0 + DISTANCE_TOLERANCE_INCHES) return false;
       return verticalIn(a, b) <= 5.0 + DISTANCE_TOLERANCE_INCHES;
     },
+    // placement.modelOverlapsAnyWall, with this geometry's cached terrain features (it rebuilds them per call).
     overlapsAnyWall: (model, keywords = []) =>
-      placement.modelOverlapsAnyWall(engine, state, model, posOrZero(model), Number(model.rotation ?? 0.0), keywords),
+      !setupQueries.keywordsSkipCollision(engine, keywords)
+      && overlapsAnyWall(placement.geomModel(model, posOrZero(model), Number(model.rotation ?? 0.0)), keywords.map(String), features(), {}, 11),
     engagementRangeForPositions: (a, b) => engagementRangeForPositions(placement.pxToPoint(a), placement.pxToPoint(b), features(), 11),
     chargeTerrainPenalty: (from, to, hasFly, keywords) =>
       chargeTerrainPenalty(placement.pxToPoint(from), placement.pxToPoint(to), hasFly, keywords.map(String), features(), 11),
