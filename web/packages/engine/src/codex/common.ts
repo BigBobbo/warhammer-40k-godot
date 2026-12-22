@@ -279,11 +279,57 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
     for (const k of Object.keys(before)) if (!has(after, k)) out.push({ op: 'remove', path: `${path}.${k}` } as Change);
     for (const k of Object.keys(after)) {
       if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: cloneValue(after[k]) } as Change);
-      else diffValues(before[k], after[k], `${path}.${k}`, out);
+      else if (!diffsNothing(before[k], after[k])) diffValues(before[k], after[k], `${path}.${k}`, out);
     }
     return;
   }
-  if (JSON.stringify(before) !== JSON.stringify(after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
+  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
+}
+
+/** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
+function diffsNothing(before: unknown, after: unknown): boolean {
+  if (isDict(before) && isDict(after)) {
+    const kb = Object.keys(before);
+    if (kb.length !== Object.keys(after).length) return false;
+    for (const k of kb) if (!has(after, k) || !diffsNothing(before[k], after[k])) return false;
+    return true;
+  }
+  return jsonEqual(before, after);
+}
+
+/** A value JSON.stringify drops from a dict and writes as null in an array. */
+const jsonSkipped = (v: unknown): boolean => v === undefined || typeof v === 'function' || typeof v === 'symbol';
+
+/**
+ * `JSON.stringify(a) === JSON.stringify(b)`, without building the strings (perf, not in
+ * Godot): the same own-key order, the same skipped / nulled values, NaN and ±Infinity as
+ * null, -0 as 0. Values with a toJSON method, and mixed kinds, take the string path.
+ */
+export function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a === 'number' && typeof b === 'number') return Number.isFinite(a) ? a === b : !Number.isFinite(b);
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return JSON.stringify(a) === JSON.stringify(b);
+  if (typeof (a as Dict).toJSON === 'function' || typeof (b as Dict).toJSON === 'function') return JSON.stringify(a) === JSON.stringify(b);
+  const arrA = Array.isArray(a);
+  if (arrA !== Array.isArray(b)) return false;
+  if (arrA) {
+    const xa = a as unknown[];
+    const xb = b as unknown[];
+    if (xa.length !== xb.length) return false;
+    for (let i = 0; i < xa.length; i++) {
+      const va = jsonSkipped(xa[i]) ? null : xa[i];
+      const vb = jsonSkipped(xb[i]) ? null : xb[i];
+      if (!jsonEqual(va, vb)) return false;
+    }
+    return true;
+  }
+  const ka = Object.keys(a as Dict).filter((k) => !jsonSkipped((a as Dict)[k]));
+  const kb = Object.keys(b as Dict).filter((k) => !jsonSkipped((b as Dict)[k]));
+  if (ka.length !== kb.length) return false;
+  for (let i = 0; i < ka.length; i++) {
+    if (ka[i] !== kb[i] || !jsonEqual((a as Dict)[ka[i]], (b as Dict)[kb[i]])) return false;
+  }
+  return true;
 }
 
 /**
@@ -299,7 +345,7 @@ export function inPlaceDiffs(state: Dict, mutate: (work: Dict) => void): Change[
   for (const uid of Object.keys(before)) if (!has(work.units, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
   for (const uid of Object.keys(work.units)) {
     if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(work.units[uid]) } as Change);
-    else diffValues(before[uid], work.units[uid], `units.${uid}`, out);
+    else if (!diffsNothing(before[uid], work.units[uid])) diffValues(before[uid], work.units[uid], `units.${uid}`, out);
   }
   return out;
 }
