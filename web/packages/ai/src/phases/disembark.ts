@@ -85,6 +85,7 @@ export function decideTransportDisembark(c: AiContext, snapshot: Dict, player: n
 /** _score_disembark_benefit: < 0.5 means stay embarked. */
 export function scoreDisembarkBenefit(c: AiContext, unit: Dict, unitId: string, transport: Dict, _transportId: string, objectives: readonly V[], enemies: Dict,
   _allUnits: Dict, battleRound: number, _player: number): number {
+  void _player;
   const m = c.mem;
   let score = 0.0;
   const transportPos = getUnitCentroid(transport);

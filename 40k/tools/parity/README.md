@@ -115,6 +115,23 @@ are obsolete: re-export them.
   includes a `.`, so int and float stay distinct in the text. Dictionary keys
   are sorted as strings.
 
+### Exporter 2.1.0: phase-completing actions, unit order, secondary-deck RNG
+
+Same format version 2; a reader tells the bundles apart by these top-level keys
+(absent = exporter 2.0.0):
+
+| key | content |
+|---|---|
+| `records_phase_completions: true` | actions that complete their phase INSIDE `process_action` are recorded. Before 2.1.0 they were lost: `PhaseManager.transition_to_phase` disconnects the outgoing instance's `action_taken` before `BasePhase.execute_action` emits it, and `_on_phase_action_taken` drops actions once `game_ended` is set. Measured on a Custodes mirror: every END_COMMAND / END_MOVEMENT / END_SHOOTING / END_CHARGE / END_FIGHT that the AI dispatches is such an action (10 in round 1). The exporter also listens on each phase instance's own `action_taken` and records exactly the actions PhaseManager did not pass on. Order is Godot's real order: the phase events the completion caused come FIRST (the transition ran inside `process_action`, before BasePhase applied the action's diffs), then the action, whose `_replay_diffs` / `unrecorded_diffs` / hashes are the state after those diffs. Such an entry carries `phase_completing: true` and `processed_in_phase` (the phase it was processed in; `phase` = the phase current when recorded). `stats.phase_completing_actions` counts them. In a 2.0.0 bundle their diffs show up in the next action's `unrecorded_diffs` (or the final diffs). |
+| `unit_order: {initial, final}` | insertion order of `GameState.state.units` (Godot iterates it; the JSON writer sorts keys) |
+| `secondary_rng_in_snapshots: true` | `SecondaryMissionManager._rng` as `secondary_missions.rng = {seed, state}` (decimal strings, int64 as Godot prints them) in `initial_snapshot`, every sampled snapshot and `final_snapshot`. NOT in the hashes, diffs or phase events (the TS extended hash drops it: `EXTENDED_HASH_TS_ONLY`). |
+
+`compare_phase_completions.py OLD NEW` checks a 2.1.0 re-recording against a
+2.0.0 bundle of the same game: with the phase-completing actions taken out,
+every other action, hash, RNG counter, phase event and AI window decision must
+be equal (indices remapped), and the only other difference allowed is that the
+inserted actions' diffs move out of the following step's residual diffs.
+
 ### Hash algorithm (mirrored in `web/packages/engine/src/state/`)
 
 1. view = `{units, players, factions, meta − [created_at, game_id, version]}`
@@ -243,6 +260,55 @@ They are always committed; to stay under 12 MB, `g02`, `g06` and `g08` (whose
 maps their cf twins cover) moved to manifest-only, so the replay fixture dir
 now holds 14 codex + 4 codex-free bundles (11.6 MB) and `MANIFEST.json` lists
 all 28.
+
+### Space Marines / Space Wolves games (g25–g45, session R1, Phase 3 oracle)
+
+Phase 3's exit needs bundles for all four armies on all 15 maps. The first 28
+games are Custodes / Orks only and use 24 of the 45 layouts (all 15 matchups).
+Rows g25–g45 of `batch-matrix.json` add 21 games with a Space Marines or Space
+Wolves army, one on each of the 21 layouts not used before, so the 49 games
+cover all 45 layouts and the SM/SW games alone cover all 15 matchups and all 6
+deployments. 8 pairings: SM v SW, SW v SM, SM v Orks, SW v Custodes, Orks v SW,
+Custodes v SM, SM mirror, SW mirror (seeds 4025–4045; `milestone: sm_sw_1` =
+g25–g32, one per pairing).
+
+- **Armies.** SW: `40k/armies/sw11e_gw_import_2000.json` (GW app import,
+  Assault Brethren + Saga of the Beastslayer + Stormlance Task Force). SM: no
+  shipped 2000-pt list exists, so `make_sm_army_list.py` picks units verbatim
+  from `sm11e_codex_test.json` into `fixtures/armies/sm11e_gladius_2000.json`
+  (Gladius Task Force, 3 DP, 18 units, 1,980 pts, Adept of the Codex on the
+  warlord Captain). Orks / Custodes: the current `recon_stomps` /
+  `custodes_lions` lists (not the older bench armies inside
+  `asym_2000_predeploy`, which no list reproduces).
+- **Fixtures.** `build_sm_sw_fixtures.sh` builds the 8 `*_2000_predeploy`
+  saves in `fixtures/` through `tests/make_2000pt_fixture.gd --predeploy`
+  (real loader, every model undeployed). Not byte-reproducible (created_at,
+  game_id): the committed saves are the inputs of record.
+- **Recording.** `run_batch.sh` from a clean commit, `--jobs=2` for the first
+  export and, concurrently, `--jobs=2 --suffix=.rerun` for the determinism
+  re-export (4 Godot processes on 4 vCPU, ~6–14 min per game). Run a long
+  batch from a separate worktree (`git worktree add ~/rec <commit>`, then
+  `godot --headless --import` there once): the exporter reads the commit again
+  when it writes the bundle, so editing `40k/` in the tree a running game
+  belongs to marks that bundle `-dirty`.
+- **Web fixtures.** `web/packages/engine/test/fixtures/replay-astartes/` with
+  its own `MANIFEST.json` (12 MB budget, like `replay/`), selected and written
+  by `make_astartes_manifest.py --dir=<batch dir> --copy` (one bundle per
+  pairing first, then coverage per byte; the rest manifest-only with sha256).
+  `replay-batch.test.ts` (diff-only replay, hashes, names, manifest sha256) and
+  `replay-recorded-batch.test.ts` (recorded mode, hash-exact) scan it too.
+- **Recorded mode and Scout.** These are the first games with Scout moves.
+  ScoutPhase sets `meta.active_player` itself, which recorded mode used to
+  strip as a core write; `src/replay/recorded.ts` now keeps active-player
+  writes recorded in the Scout phase (`PHASE_OWNED_ACTIVE_PLAYER`).
+- **Godot no-op removes.** `MovementPhase._ork11e_auto_reactive_move` (the AI
+  reactive move, inside the opponent's CONFIRM_UNIT_MOVE) calls
+  `_process_confirm_unit_move`, which removes `flags.move_cap_inches` /
+  `flags.movement_active` that no BEGIN_* set. Godot's erase ignores absent
+  keys; the diff-only test allows exactly that pair as a no-op in
+  `replay-astartes/` (g29, g32) and still requires every hash.
+- Results, per-game table and coverage: `batch-report-sm-sw.md` (summary in
+  `batch-report.md`).
 
 ### Non-JSON values in the state (inputs for the engine state schema)
 

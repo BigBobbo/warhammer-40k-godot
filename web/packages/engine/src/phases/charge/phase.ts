@@ -1475,10 +1475,19 @@ const BASE_HANDLER: PhaseHandler = setupPhaseHandler({
   shouldComplete,
 });
 
+/** Godot's end of frame: the deferred objective check a charge move queued (also run before the next action). */
+function chargeEndOfFrame(ctx: EngineContext, state: State, tx: Tx): void {
+  if (!hasOwn(state.phase_state, S) || !chargeLocal(state)._deferred_objective_check) return;
+  const r = begin(ctx, state, tx);
+  runDeferred(r);
+  commit(r);
+}
+
 /** The Charge phase (11e) with the stratagem-window framework. */
 export const CHARGE_PHASE_HANDLER: PhaseHandler & { unrecordedCompletion: typeof chargeUnrecordedCompletion } = {
   ...withStratagemWindows(BASE_HANDLER, CHARGE_WINDOW_SPEC),
   unrecordedCompletion: chargeUnrecordedCompletion,
+  endOfFrame: chargeEndOfFrame,
 };
 
 // Re-exported for tests and the preview layer.

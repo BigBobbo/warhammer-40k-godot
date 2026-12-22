@@ -111,6 +111,9 @@ export function dispatch(ctx: EngineContext, state: State, action: Action, opts:
     tx.emit({ type: 'action_taken', actionType: type, player: Number(recorded.player), phase });
     onActionTaken(ctx, state, tx, recorded);
     tx.observer.actionTaken?.(state, recorded);
+  } else {
+    // BasePhase still emits action_taken; only an observer on the phase instance hears it.
+    tx.observer.unroutedActionTaken?.(state, recorded);
   }
 
   // Completion check, only if the action did not already move the game to another phase.
@@ -118,6 +121,21 @@ export function dispatch(ctx: EngineContext, state: State, action: Action, opts:
   runDeferredCompletions(ctx, state, tx);
 
   return finish(tx, { success: true, phase, action: recorded, result: rest });
+}
+
+/**
+ * The end of the frame after an action (Godot's call_deferred point): the
+ * current phase's deferred work (PhaseHandler.endOfFrame). Never part of
+ * dispatch — Godot records an action's hash before its deferred work runs,
+ * and the phases also run it at the start of their next action — so only a
+ * host with frames calls this (the scenario harness after every step).
+ */
+export function endOfFrame(ctx: EngineContext, state: State, opts: DispatchOptions = {}): DispatchResult {
+  const tx = new Tx(state, opts.observer);
+  const phase = Number(state.meta.phase);
+  ctx.registry.get(phase)?.endOfFrame?.(ctx, state, tx);
+  runDeferredCompletions(ctx, state, tx);
+  return finish(tx, { success: true, phase });
 }
 
 /** Start play in meta.phase (new game, or a loaded save): the phase is entered without an exit step. */
