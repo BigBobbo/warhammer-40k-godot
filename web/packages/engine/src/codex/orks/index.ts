@@ -34,6 +34,7 @@ setOrkDetachmentsDeps({
 });
 
 export * as orkAbilities from './abilities.ts';
+export * as orkAbilitiesActivated from './abilities-activated.ts';
 export * as orkArmyRules from './army-rules.ts';
 export * from './phases/index.ts';
 export * as orkEnhancements from './enhancements.ts';
