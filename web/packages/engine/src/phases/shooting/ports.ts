@@ -1,11 +1,9 @@
 // What the Shooting phase reaches outside its own checklist item, injected:
 //
-//   * SecondaryMissionManager (checklist 2.10, session Y1: src/missions/secondary*):
+//   * SecondaryMissionManager (checklist 2.10, session Y1: src/missions/secondary):
 //     check_and_report_unit_destroyed (kill scan), on_action_completed
 //     (PERFORM_SECONDARY_ACTION) and the geometry helpers the action-location
-//     code calls. `ctx.services.SecondaryMissionManager` when given; the
-//     defaults throw UnportedRuleError naming 2.10, so a replay stops with a
-//     clear reason instead of guessing at secondary-mission state.
+//     code calls; `ctx.services.SecondaryMissionManager` entries override.
 //   * StratagemManager's rules queries (src/stratagems/deps.ts StratagemRules):
 //     the ones the shooting stratagems need, built from the ported modules
 //     (make_rng = the shared test-seed counter, apply_mortal_wounds = 2.4,
@@ -21,18 +19,26 @@ import type { DiceRng } from '../../rules/dice.ts';
 import type { StratagemRng, StratagemRules } from '../../stratagems/deps.ts';
 import { applyMortalWounds, resolveExplosives11e } from '../../damage/mortal-wounds.ts';
 import { checkUnitsInEngagementRange, isTargetWithinRangeInches, isUnitEngaged } from '../../rules/engagement.ts';
-import { unported } from '../unported.ts';
+import { Tx } from '../../core/tx.ts';
+import { SmmWork } from '../../missions/secondary/state.ts';
+import { checkAndReportUnitDestroyed, onActionCompletedTx } from '../../missions/secondary/events.ts';
+import { unitInObjectiveRange } from '../../missions/secondary/interactions.ts';
+import { deploymentZonePolygonPx, hasModelWithinRange, isUnitWhollyInZone } from '../../missions/zones.ts';
+import { stateTerrainPieces } from '../../missions/util.ts';
+import { vec } from '../../compat/f32.ts';
 
 type Dict = { [key: string]: any };
 
-const SMM = '2.10 secondary missions (SecondaryMissionManager)';
-
-/** SecondaryMissionManager.gd: what ShootingPhase.gd calls. Every method takes the live state first. */
+/**
+ * SecondaryMissionManager.gd: what ShootingPhase.gd calls. Every method takes
+ * the live state first; writes go through `tx` (Godot: the manager's own
+ * state and GameState writes, applied at once).
+ */
 export interface SecondaryMissionManagerPort {
-  /** check_and_report_unit_destroyed(unit_id): returns the writes (secondary_missions.*, players.*.vp). */
-  check_and_report_unit_destroyed(ctx: EngineContext, state: State, unitId: string): Change[];
-  /** on_action_completed(player, action_data): returns the writes. */
-  on_action_completed(ctx: EngineContext, state: State, player: number, actionData: Dict): Change[];
+  /** check_and_report_unit_destroyed(unit_id) on `state` (a working board); returns its writes in order (applied to `state` already). */
+  check_and_report_unit_destroyed(ctx: EngineContext, state: State, unitId: string): { changes: Change[]; events: unknown[] };
+  /** on_action_completed(player, action_data). */
+  on_action_completed(ctx: EngineContext, state: State, tx: Tx, player: number, actionData: Dict): void;
   /** _unit_in_objective_range(unit, obj). */
   _unit_in_objective_range(ctx: EngineContext, state: State, unit: Dict, obj: Dict): boolean;
   /** _get_deployment_zone_polygon(player): px points ([] when none). */
@@ -45,26 +51,60 @@ export interface SecondaryMissionManagerPort {
   _get_own_territory_rect(ctx: EngineContext, state: State, player: number): Dict;
 }
 
-export const UNPORTED_SECONDARY_MISSIONS: SecondaryMissionManagerPort = Object.freeze({
-  check_and_report_unit_destroyed: (_c: EngineContext, _s: State, unitId: string) => unported(SMM, 'SecondaryMissionManager.check_and_report_unit_destroyed', unitId),
-  on_action_completed: (_c: EngineContext, _s: State, player: number, d: Dict) => unported(SMM, 'SecondaryMissionManager.on_action_completed', `P${player} ${String(d.action_name ?? '')}`),
-  _unit_in_objective_range: () => unported(SMM, 'SecondaryMissionManager._unit_in_objective_range'),
-  _get_deployment_zone_polygon: () => unported(SMM, 'SecondaryMissionManager._get_deployment_zone_polygon'),
-  _is_unit_wholly_in_zone: () => unported(SMM, 'SecondaryMissionManager._is_unit_wholly_in_zone'),
-  _has_model_within_range: () => unported(SMM, 'SecondaryMissionManager._has_model_within_range'),
-  _get_own_territory_rect: () => unported(SMM, 'SecondaryMissionManager._get_own_territory_rect'),
+/** The ported SecondaryMissionManager (src/missions/secondary, session Y1). */
+export const SECONDARY_MISSIONS: SecondaryMissionManagerPort = Object.freeze({
+  check_and_report_unit_destroyed(ctx: EngineContext, state: State, unitId: string) {
+    const t = new Tx(state);
+    const w = new SmmWork(ctx, state, t);
+    checkAndReportUnitDestroyed(w, unitId);
+    t.apply('secondary_missions', w.diffs());
+    return { changes: t.allChanges(), events: t.events };
+  },
+  on_action_completed(ctx: EngineContext, state: State, tx: Tx, player: number, actionData: Dict): void {
+    onActionCompletedTx(ctx, state, tx, player, actionData);
+  },
+  _unit_in_objective_range: (_c: EngineContext, state: State, unit: Dict, obj: Dict) => unitInObjectiveRange(unit, obj, stateTerrainPieces(state)),
+  _get_deployment_zone_polygon: (_c: EngineContext, state: State, player: number) => deploymentZonePolygonPx(state, player),
+  _is_unit_wholly_in_zone: (_c: EngineContext, _s: State, unit: Dict, zone: Array<{ x: number; y: number }>) => isUnitWhollyInZone(unit, zone as never),
+  _has_model_within_range: (_c: EngineContext, _s: State, unit: Dict, point: { x: number; y: number }, maxRangePx: number) => hasModelWithinRange(unit, vec(point.x, point.y), maxRangePx),
+  _get_own_territory_rect: (_c: EngineContext, state: State, player: number) => ownTerritoryRect(state, player),
 });
 
-/** ctx.services.SecondaryMissionManager over the defaults. */
-export function secondaryMissions(ctx: EngineContext): SecondaryMissionManagerPort {
-  const s = (ctx.services as Dict).SecondaryMissionManager as Partial<SecondaryMissionManagerPort> | undefined;
-  return { ...UNPORTED_SECONDARY_MISSIONS, ...(s ?? {}) };
+/**
+ * SMM._get_own_territory_rect (SecondaryMissionManager.gd:1845): the board half
+ * on the deployment zone's side (centroid of the zone polygon vs the board
+ * centre, the larger axis offset decides). Vector2 maths in float32.
+ */
+export function ownTerritoryRect(state: State, player: number): Dict {
+  const zone = deploymentZonePolygonPx(state, player);
+  if (zone.length === 0) return {};
+  const size = (state.board?.size ?? {}) as Dict;
+  const f = Math.fround;
+  const boardW = f(Number(size.width ?? 44) * 40.0);
+  const boardH = f(Number(size.height ?? 60) * 40.0);
+  let cx = 0;
+  let cy = 0;
+  for (const p of zone) {
+    cx = f(cx + p.x);
+    cy = f(cy + p.y);
+  }
+  cx = f(cx / zone.length);
+  cy = f(cy / zone.length);
+  const center = { x: f(boardW / 2.0), y: f(boardH / 2.0) };
+  const dx = f(cx - center.x);
+  const dy = f(cy - center.y);
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    if (dx <= 0) return { min: { x: 0, y: 0 }, max: { x: center.x, y: boardH } };
+    return { min: { x: center.x, y: 0 }, max: { x: boardW, y: boardH } };
+  }
+  if (dy <= 0) return { min: { x: 0, y: 0 }, max: { x: boardW, y: center.y } };
+  return { min: { x: 0, y: center.y }, max: { x: boardW, y: boardH } };
 }
 
-/** True when a real secondary-mission manager is injected (the kill scan reports to it). */
-export function hasSecondaryMissions(ctx: EngineContext): boolean {
+/** ctx.services.SecondaryMissionManager over the ported manager. */
+export function secondaryMissions(ctx: EngineContext): SecondaryMissionManagerPort {
   const s = (ctx.services as Dict).SecondaryMissionManager as Partial<SecondaryMissionManagerPort> | undefined;
-  return s !== undefined && typeof s.check_and_report_unit_destroyed === 'function';
+  return { ...SECONDARY_MISSIONS, ...(s ?? {}) };
 }
 
 /** The loadout resolver (RulesEngine's global loadout tables). */

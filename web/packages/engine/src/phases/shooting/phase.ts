@@ -66,7 +66,7 @@ import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, save
 import { unported } from '../unported.ts';
 import { defaultLocals, dropLocals, flushLocals, localsFor, resetLocals, SECTION } from './locals.ts';
 import type { Locals } from './locals.ts';
-import { hasSecondaryMissions, loadoutOf, secondaryMissions, withShootingStratagemRules } from './ports.ts';
+import { loadoutOf, secondaryMissions, withShootingStratagemRules } from './ports.ts';
 
 export type Dict = { [key: string]: any };
 
@@ -601,7 +601,13 @@ export class ShootingPhase {
   checkKillDiffs(changes: readonly unknown[]): void {
     if (killedUnitIds(changes).length === 0) return;
     const w = this.w;
-    const reportSecondary = hasSecondaryMissions(this.ctx) ? (unitId: string, state: Dict) => secondaryMissions(this.ctx).check_and_report_unit_destroyed(this.ctx, state, unitId) : null;
+    const smm = secondaryMissions(this.ctx);
+    const smmEvents: unknown[] = [];
+    const reportSecondary = (unitId: string, state: Dict): Change[] => {
+      const r = smm.check_and_report_unit_destroyed(this.ctx, state, unitId);
+      smmEvents.push(...r.events);
+      return r.changes;
+    };
     // The cascade applies its writes to the state it is given and reads them
     // back (Godot: PhaseManager.apply_state_changes mid-scan): run it on a
     // scratch copy, then apply the same writes, in order, through the tx.
@@ -617,11 +623,7 @@ export class ShootingPhase {
     this.applyNow(res.diffs, 'kill_scan');
     for (const line of res.log) this.log(line);
     for (const e of res.events) this.tx.emit({ type: 'phase_signal', name: e.kind, data: e });
-    // No secondary-mission manager injected: a destroyed unit must be reported (2.10).
-    for (const uid of res.secondary_reports) {
-      const u = this.getUnit(uid);
-      if (Object.keys(u).length > 0 && isUnitDestroyedCheck(u)) secondaryMissions(this.ctx).check_and_report_unit_destroyed(this.ctx, this.state, uid);
-    }
+    for (const e of smmEvents) this.tx.emit(e as never);
   }
 
   /** _resolve_deadly_demise_if_applicable for a unit_destroyed window that closed (the scan's own path otherwise). */
@@ -1718,7 +1720,7 @@ export class ShootingPhase {
         break;
       }
     }
-    this.applyNow(secondaryMissions(this.ctx).on_action_completed(this.ctx, this.state, player, data));
+    secondaryMissions(this.ctx).on_action_completed(this.ctx, this.state, this.tx, player, data);
     this.log(`${unitName} performs ${name} (gives up shooting)`);
     changes.push(...this.mirrorActionToAttachedGroup(unitId, changes));
     return createResult(true, changes);

@@ -13,7 +13,7 @@ import { baseValidate } from '../base.ts';
 import { SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor } from './phase.ts';
 
 export { ShootingPhase, shootingFor, SHOOTING_ACTIONS, SAVE_LOCKED_ACTIONS, SHOOTING_WINDOW_SPEC, createResult, applySetDiffsToBoard } from './phase.ts';
-export { secondaryMissions, UNPORTED_SECONDARY_MISSIONS, shootingStratagemRules, loadoutOf } from './ports.ts';
+export { secondaryMissions, SECONDARY_MISSIONS, ownTerritoryRect, shootingStratagemRules, loadoutOf } from './ports.ts';
 export type { SecondaryMissionManagerPort } from './ports.ts';
 
 /** ShootingPhase.gd's own process_action / enter / exit, inside the window framework. */
@@ -42,7 +42,10 @@ const core: PhaseHandler = {
 
 const windowed = withStratagemWindows(core, SHOOTING_WINDOW_SPEC);
 
-/** ShootingPhase.execute_action (ShootingPhase.gd:280) around BasePhase.execute_action. */
+/** The result changes of the action being dispatched (BasePhase applied them), for the kill scan. */
+const resultChanges = new WeakMap<Tx, Change[]>();
+
+/** BasePhase.execute_action's process / apply part (withStratagemWindows) + ShootingPhase._process_window_action. */
 function executeAction(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult {
   const type = String(action.type ?? '');
   const isWindowAction = WINDOW_ACTION_TYPES.includes(type);
@@ -55,10 +58,9 @@ function executeAction(ctx: EngineContext, state: State, action: Action, tx: Tx)
   const scan: Change[] = [];
   for (let i = mark; i < tx.batches.length; i++) if (tx.batches[i].source === 'result') scan.push(...tx.batches[i].changes);
   scan.push(...((result.window_sync_diffs ?? []) as Change[]));
-  if (Number(state.meta?.phase) !== Phase.SHOOTING) return result;
-  const sp = shootingFor(ctx, state, tx);
-  if (isWindowAction) {
+  if (isWindowAction && Number(state.meta?.phase) === Phase.SHOOTING) {
     // ShootingPhase._process_window_action (ShootingPhase.gd:5483): a window answer can complete a held atomic SHOOT.
+    const sp = shootingFor(ctx, state, tx);
     const post: ProcessResult = { success: true, changes: [] };
     sp.ork11eQueuePostShot(type, shotBefore, post);
     const after = sp.ork11eRunPostShotWindows(post);
@@ -67,21 +69,34 @@ function executeAction(ctx: EngineContext, state: State, action: Action, tx: Tx)
       tx.apply('result', extra);
       scan.push(...extra);
     }
+    sp.flush();
   }
+  resultChanges.set(tx, scan);
+  return result;
+}
+
+/**
+ * ShootingPhase.execute_action (ShootingPhase.gd:280), after super.execute_action
+ * returned (action_taken and the completion check have run): the kill scan on
+ * the result's changes, then the event windows it raised.
+ */
+function afterAction(ctx: EngineContext, state: State, _action: Action, tx: Tx): void {
+  const scan = resultChanges.get(tx) ?? [];
+  resultChanges.delete(tx);
+  const sp = shootingFor(ctx, state, tx);
   sp.checkKillDiffs(scan);
   // Units destroyed / battle-shocked by Deadly Demise or emergency disembarks open their windows too.
-  const flushRes: ProcessResult = { success: true, changes: [] };
-  windowEventsFlush(windowCtx(ctx, state, tx, SHOOTING_WINDOW_SPEC), flushRes);
-  const sync = (flushRes.changes ?? []) as Change[];
-  if (sync.length > 0) result.window_sync_diffs = [...((result.window_sync_diffs ?? []) as Change[]), ...sync];
-  if (flushRes.stratagem_window_opened) result.stratagem_window_opened = flushRes.stratagem_window_opened;
-  sp.flush();
-  return result;
+  // (The action may have completed the phase: Godot's old instance then flushes into a dead phase; the engine skips it.)
+  if (Number(state.meta?.phase) === Phase.SHOOTING) {
+    windowEventsFlush(windowCtx(ctx, state, tx, SHOOTING_WINDOW_SPEC), { success: true, changes: [] });
+    sp.flush();
+  }
 }
 
 /** The registered Shooting phase. */
 export const shootingPhase: PhaseHandler = {
   ...windowed,
   process: executeAction,
+  afterAction,
   endAction: 'END_SHOOTING',
 };

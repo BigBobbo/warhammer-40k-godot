@@ -79,6 +79,14 @@ export interface PhaseHandler {
    * the phase with no recorded action dispatches it.
    */
   readonly endAction?: string;
+  /**
+   * A phase's execute_action override that runs AFTER BasePhase.execute_action
+   * returned, i.e. after action_taken and the completion check (Shooting /
+   * Fight: the kill scan on the result's changes, ShootingPhase.gd:280). Called
+   * on the handler that processed the action, even if the action completed the
+   * phase (Godot runs the old instance's code). Not called on failure.
+   */
+  afterAction?(ctx: EngineContext, state: State, action: Action, tx: Tx): void;
 }
 
 export class PhaseRegistry {
