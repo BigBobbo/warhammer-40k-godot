@@ -275,7 +275,7 @@ function weaponRecord(wid: string, board: Obj, tables: W.WeaponTables, targets: 
       const r: Obj = {};
       for (const [name, f] of Object.entries(TARGET_PREDICATES)) r[name] = f(wid, board, t, tables);
       r.can_target = W.weaponProfileCanTarget(wid, t, board, tables);
-      r.crit_wound = R.getCriticalWoundThreshold(wid, t, board, tables);
+      r.crit_wound = R.getCriticalWoundThreshold(wid, t, board, R.defaultRulesDeps(tables));
       r.blast_bonus = W.calculateBlastBonus(wid, t, board, tables);
       r.blast_minimum = [W.calculateBlastMinimum(wid, 1, t, board, tables), W.calculateBlastMinimum(wid, 4, t, board, tables)];
       vs[tid] = r;
@@ -353,10 +353,10 @@ for (const [ai, armyP] of (P.armies as Obj[]).entries()) {
       r.attached_unit_models = R.attachedUnitModels(uid, board).map((m) => String(m.id ?? ''));
       r.cam_attached_unit_keywords = R.attachedUnitKeywords(uid, board);
       r.unit_highest_toughness = R.unitHighestToughness(u);
-      r.attached_unit_toughness = R.attachedUnitToughness(u, board);
+      r.attached_unit_toughness = R.getAttachedUnitToughness(u, board);
       r.is_damaged_profile_active = R.isDamagedProfileActive(u);
       codexAnswer.set(u, (rec.codex_grants_stealth as boolean[]).some(Boolean));
-      r.has_stealth_ability = R.hasStealthAbility(env, u);
+      r.has_stealth_ability = R.hasStealthAbility(u, R.defaultRulesDeps(), env);
       r.codex_grants_stealth = rec.codex_grants_stealth; // recorded input, not recomputed
       r.is_super_heavy_walker = R.isSuperHeavyWalker(u);
       r.unit_abilities = Object.fromEntries(Object.keys(rec.unit_abilities).map((n) => [n, [R.unitHas(u, n), R.hasDatasheetAbility(u, n)]]));

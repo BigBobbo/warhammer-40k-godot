@@ -151,7 +151,14 @@ export function parseConversionFromString(text: string): number {
 
 /** RulesEngine.get_conversion_threshold: X of [CONVERSION X+], else 0. */
 export function getConversionThreshold(weaponId: string, board: Dict, tables: WeaponTables = {}): number {
-  const p = getWeaponProfile(weaponId, board, tables);
+  return conversionThresholdOfProfile(getWeaponProfile(weaponId, board, tables));
+}
+
+/**
+ * The body of get_conversion_threshold on a resolved profile (special_rules,
+ * then each keyword). rules/thresholds.ts calls it with a deps-resolved profile.
+ */
+export function conversionThresholdOfProfile(p: AnyWeaponProfile): number {
   if (isEmptyProfile(p)) return 0;
   const r = parseConversionFromString(specialRulesLower(p));
   if (r > 0) return r;

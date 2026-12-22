@@ -1146,7 +1146,7 @@ describe('unit/test_devastating_wounds.gd', () => {
 // ============================================================================
 describe('unit/test_stealth_ability.gd', () => {
   const env = (): HookEnv => ({ ctx: createContext({ registry: new PhaseRegistry() }), state: {} });
-  const stealth = (unit: Obj): boolean => R.hasStealthAbility(env(), unit);
+  const stealth = (unit: Obj): boolean => R.hasStealthAbility(unit, R.defaultRulesDeps(), env());
 
   test('has_stealth_ability', () => {
     assert.equal(stealth({ meta: { abilities: ['Stealth'] } }), true); // unit/test_stealth_ability.gd:42

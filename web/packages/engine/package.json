@@ -17,7 +17,6 @@
     "./data": "./src/data/index.ts",
     "./effects": "./src/effects/index.ts",
     "./attack": "./src/attack/index.ts",
-    "./rules-modifiers": "./src/rules/index-modifiers.ts",
     "./rules": "./src/rules/index.ts",
     "./weapons": "./src/weapons/index.ts",
     "./missions": "./src/missions/index.ts",
