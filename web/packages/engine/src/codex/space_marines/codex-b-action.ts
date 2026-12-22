@@ -31,10 +31,9 @@ import { secureObjective } from '../../missions/secured.ts';
 import { missionState } from '../../missions/state.ts';
 import { stateTerrainPieces } from '../../missions/util.ts';
 import { unported } from '../../phases/unported.ts';
-import { defaultRulesDeps } from '../../rules/default-deps.ts';
+import { createAttackEnv } from '../../attack/env.ts';
 import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import { getEligibleTargets } from '../../rules/targeting.ts';
-import { createTargetingDeps } from '../../rules/targeting-deps.ts';
 import type { HookEnv } from '../hooks.ts';
 import { PX_PER_INCH, activePlayer, attachedGroupIds, battleRound, codexRollDice, gbool, gint, gstr, groupLabel, groupTargetEntry, headId, inPlaceDiffs, isAlive, isBattleShocked, setFlagDiffs, unit, unitName } from '../common.ts';
 import type { Dict } from '../common.ts';
@@ -213,9 +212,7 @@ function pickHit(state: Dict, player: number, ctx: Dict): string {
 /** SMCodexBAction._weapons_in_range (:743): RulesEngine.get_eligible_targets(shooter)[target].weapons_in_range. */
 function weaponsInRange(env: HookEnv, shooterId: string, targetId: string): string[] {
   if (targetId === '') return [];
-  const loadout = loadoutOf(env);
-  const rd = defaultRulesDeps(loadout);
-  const deps = createTargetingDeps({ weapons: rd, units: rd, tables: { legacy: loadout.legacy }, env });
+  const deps = createAttackEnv(env.ctx, env.state, loadoutOf(env)).targeting;
   const elig = getEligibleTargets(shooterId, env.state, deps);
   return Object.hasOwn(elig, targetId) ? elig[targetId].weapons_in_range : [];
 }
