@@ -25,7 +25,8 @@ const bundles = readdirSync(REPLAY_DIR).filter((f) => f.endsWith('.json.gz')).so
 
 for (const file of bundles) {
   test(`AI driver reproduces Godot's game: ${file}`, () => {
-    const r = replayOne(join(REPLAY_DIR, file));
+    // 'check' snapshots: any AI write into a snapshot, or a stale read, fails the run (test/snapshot-guard.test.ts).
+    const r = replayOne(join(REPLAY_DIR, file), false, false, 'check');
     const s = r.stop;
     assert.ok(s === null || s.reason === 'not_ported', `${file}: ${s?.reason} at #${s?.index}: ${s?.detail}`);
     // Setup (deployment through the first-turn roll-off) is always reproduced.
@@ -38,7 +39,7 @@ for (const file of bundles) {
   test(`AI driver + recorded-missions stand-in: ${file}`, async () => {
     await loadRecordedMissions();
     const base = replayOne(join(REPLAY_DIR, file)).matched;
-    const r = replayOne(join(REPLAY_DIR, file), false, true);
+    const r = replayOne(join(REPLAY_DIR, file), false, true, 'check');
     const s = r.stop;
     assert.ok(s === null || s.reason === 'not_ported', `${file}: ${s?.reason} at #${s?.index}: ${s?.detail}`);
     assert.ok(r.matched >= base, `${file}: ${r.matched} < ${base} without the stand-in`);
