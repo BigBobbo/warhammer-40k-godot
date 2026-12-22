@@ -1,28 +1,30 @@
-// NODE-ONLY for now: engineContextFor (src/replay/engine-context.ts) loads the
-// full ctx.data table set with node:fs (replay/node-data.ts), so this module is
-// kept out of the '@w40k/sim' index (browser bundles stay clean). A browser
-// what-if needs an engine-side browser-safe context builder (registry + codex
-// + mission hooks with injected data); see .llm/whatif-ui-design.md D1.
+// The real-game scenario, BROWSER-SAFE: the engine context exactly as the
+// replayer builds it in engine mode (C1's createEngineContext: the registry of
+// every ported phase handler, every codex module, the mission core hooks, the
+// core turn-ending hooks, live stratagem rules, seats from meta.game_config)
+// over the ctx.data tables the HOST passes, with the play-out's
+// KeyedSeedSource as ctx.seeds. Phases register themselves in engineRegistry
+// (src/replay/registry.ts) as they land, so this scenario plays whatever is
+// ported.
 //
-// The real-game scenario: the engine context exactly as the replayer builds it
-// in engine mode (engineContextFor: the registry of every ported phase
-// handler, every codex module, the mission core hooks, seats from
-// meta.game_config) with the play-out's KeyedSeedSource as ctx.seeds.
-// Phases register themselves in engineRegistry (src/replay/registry.ts) as
-// they land (Y2-Y6), so this scenario plays whatever is ported.
+// Data: Node hosts use @w40k/sim/game-node (createNodeGameScenario, the
+// generated files read from disk); browser hosts load them with
+// loadEngineData(url) (fetch) and pass `data`.
 //
-// The policies are injected: the AI4 driver (policyFromDriver) once it lands.
-// A phase without a handler leaves the game in that phase; the policy then
-// has nothing it can do, and the play-out ends with stop "stuck" or "error"
+// The policies are injected (pull-style createPolicies, or driver mode: the
+// AI4 AiDriver through `drive`). A phase without a handler leaves the game in
+// that phase and the play-out ends with stop "stuck" or "error"
 // (AiNotPortedError / UnportedRuleError), reported in summary.errors.
 
 import type { Action, EngineContext, State } from '@w40k/engine/core';
-import type { ContextParts } from '@w40k/engine/engine';
-import { engineContextFor } from '@w40k/engine/replay';
-import type { ReplaySource } from '@w40k/engine/replay';
+import type { ContextParts, EngineData } from '@w40k/engine/engine';
+import { ENGINE_DATA_FILES, createEngineContext, engineDataFromJson } from '@w40k/engine/engine-context';
+import type { EngineDataFile } from '@w40k/engine/engine-context';
 import type { Scenario } from './scenario.ts';
 
 export interface GameScenarioOptions {
+  /** The ctx.data tables (engineDataFromJson over the generated files). */
+  data: EngineData;
   id?: string;
   /** Pull-style policies, or: */
   createPolicies?: Scenario['createPolicies'];
@@ -31,7 +33,8 @@ export interface GameScenarioOptions {
   legalActions?: (ctx: EngineContext, state: State, player: number) => Action[];
   actor?: Scenario['actor'];
   prepare?: Scenario['prepare'];
-  /** Extra context parts per play-out (decider, windowDecider, data tables, logger, ...). `seeds` is always the sim's. */
+  beforeDispatch?: Scenario['beforeDispatch'];
+  /** Extra context parts per play-out (decider, windowDecider, seats, logger, ...). `seeds` is always the sim's. */
   contextParts?: (state: State) => Partial<Omit<ContextParts, 'seeds' | 'registry'>>;
 }
 
@@ -39,8 +42,7 @@ export function createGameScenario(o: GameScenarioOptions): Scenario {
   const sc: Scenario = {
     id: o.id ?? 'w40k',
     createContext(seeds, state) {
-      const source = { initialState: state } as unknown as ReplaySource;
-      return engineContextFor(source, { ...(o.contextParts?.(state) ?? {}), seeds });
+      return createEngineContext(o.data, { initialState: state }, { ...(o.contextParts?.(state) ?? {}), seeds });
     },
   };
   if (o.createPolicies) sc.createPolicies = o.createPolicies;
@@ -49,5 +51,20 @@ export function createGameScenario(o: GameScenarioOptions): Scenario {
   if (o.legalActions) sc.legalActions = o.legalActions;
   if (o.actor) sc.actor = o.actor;
   if (o.prepare) sc.prepare = o.prepare;
+  if (o.beforeDispatch) sc.beforeDispatch = o.beforeDispatch;
   return sc;
 }
+
+/** The engine's ctx.data tables from a URL that serves the generated files (browser hosts: `${base}${file}`). */
+export async function loadEngineData(base: string, fetchFn: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> = (u) => fetch(u)): Promise<EngineData> {
+  const files = await Promise.all(
+    ENGINE_DATA_FILES.map(async (f) => {
+      const r = await fetchFn(`${base}${f}`);
+      if (!r.ok) throw new Error(`loadEngineData: ${base}${f} -> ${r.status}`);
+      return [f, await r.json()] as const;
+    }),
+  );
+  return engineDataFromJson(Object.fromEntries(files) as { [F in EngineDataFile]: unknown });
+}
+
+export { ENGINE_DATA_FILES };

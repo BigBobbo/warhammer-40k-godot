@@ -32,7 +32,6 @@ import { gdFormat, str } from '../compat/format.ts';
 import { toUpper } from '../data/godot-string.ts';
 import { LeaderPairings } from '../data/leaders/pairings.ts';
 import { hasDatasheetAbility } from './unit-abilities.ts';
-import type { LeaderPairingsData } from '../data/leaders/pairings.ts';
 import type { RulesEnv, Validity, WriteResult } from './transports.ts';
 
 type Dict = { [key: string]: any };
@@ -54,10 +53,10 @@ export { hasDatasheetAbility };
 
 /** The canonical pairings table from ctx.data.leaderPairings (LeaderPairings or its raw data), or null. */
 export function leaderPairingsOf(env: RulesEnv): LeaderPairings | null {
-  const lp = (env.ctx.data as Dict).leaderPairings;
+  const lp = env.ctx.data.leaderPairings;
   if (lp === undefined || lp === null) return null;
   if (lp instanceof LeaderPairings) return lp;
-  return new LeaderPairings(lp as LeaderPairingsData);
+  return new LeaderPairings(lp);
 }
 
 /** get_enhancement_can_lead_extras (:22): enhancement "LEADER: <unit>" lines (Kill Kommanda, Kaptin's Hat, Wolf-Touched). */

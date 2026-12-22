@@ -21,3 +21,8 @@ export { splitKind as swSplitKind, DISPLAY as SW_DISPLAY } from './space_wolves/
 export { aiDecide as smDetachmentsAAiDecide } from './space_marines/detachments-a.ts';
 export { aiDecide as smDetachmentsBAiDecide } from './space_marines/detachments-b.ts';
 export { aiDecide as swDetachmentsAiDecide } from './space_wolves/detachments.ts';
+// Datasheet ability-card AI scores the AI's window decider delegates to (AIDecisionMaker.gd:27032-27048).
+export * as swAbilityCards from './space_wolves/abilities-cards.ts';
+export * as smAbilityCardsA from './space_marines/abilities-a-cards.ts';
+export * as smAbilityCardsB from './space_marines/abilities-b-cards.ts';
+export * as smAbilitiesC from './space_marines/abilities-c.ts';

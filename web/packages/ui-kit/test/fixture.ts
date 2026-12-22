@@ -13,7 +13,8 @@ import { parseGodotJson } from '@w40k/engine/state';
 import { logEntryFromRecorded } from '../src/log.ts';
 import type { LogEntry, State } from '../src/model.ts';
 
-export const CF_G01 = fileURLToPath(new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url));
+// The 2.0.0 recording the ui-kit's step-indexed checks and snapshots were made from (R1's 2.1.0 re-recording adds the phase-completing actions).
+export const CF_G01 = fileURLToPath(new URL('../../engine/test/fixtures/replay-legacy-2.0/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url));
 
 export interface RecordedPoint {
   step: number;
