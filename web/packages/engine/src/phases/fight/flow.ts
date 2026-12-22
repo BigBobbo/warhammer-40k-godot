@@ -120,16 +120,19 @@ export function ork11eResumeAfterFightStart(rt: FightRt): Result {
 export function initializeFightSequence(rt: FightRt): void {
   rt.log(() => `Checking ${Object.keys(rt.units()).length} units for combat eligibility`);
   rt.L.current_selecting_player = other(rt.activePlayer());
-  const begun = sequencerBegin(rt.moveEnv, rt.state, rt.activePlayer());
-  const ns = nextSelection(rt.moveEnv, begun, rt.state);
-  rt.L.sequencer_11e = ns.state;
-  if (!ns.selection.done) rt.L.current_selecting_player = ns.selection.player;
-  rt.log(() => `[11e] FightSequencer: ${ns.selection.step} step, Player ${ns.selection.player} picks from ${gdArr(ns.selection.candidates)}`);
-  stampFightEligibility(rt);
-  rt.log('=== FIGHT PHASE INITIALIZATION ===');
-  rt.log(() => `Active Player: ${rt.activePlayer()}`);
-  rt.log(() => `Selecting Player (starts first): ${rt.L.current_selecting_player}`);
-  setEngagementFlags(rt);
+  // Perf scope: up to setEngagementFlags only phase_state.fight and unit flags are written.
+  rt.engagementScope(() => {
+    const begun = sequencerBegin(rt.moveEnv, rt.state, rt.activePlayer());
+    const ns = nextSelection(rt.moveEnv, begun, rt.state);
+    rt.L.sequencer_11e = ns.state;
+    if (!ns.selection.done) rt.L.current_selecting_player = ns.selection.player;
+    rt.log(() => `[11e] FightSequencer: ${ns.selection.step} step, Player ${ns.selection.player} picks from ${gdArr(ns.selection.candidates)}`);
+    stampFightEligibility(rt);
+    rt.log('=== FIGHT PHASE INITIALIZATION ===');
+    rt.log(() => `Active Player: ${rt.activePlayer()}`);
+    rt.log(() => `Selecting Player (starts first): ${rt.L.current_selecting_player}`);
+    setEngagementFlags(rt);
+  });
   startFightPhaseAfterStartRules(rt);
 }
 
@@ -163,6 +166,10 @@ function checkForCombats(rt: FightRt): void {
 
 /** _combatants_11e: still-eligible first, then already-fought (attached characters folded). */
 export function combatants(rt: FightRt): string[] {
+  return rt.engagementScope(() => combatantsIn(rt));
+}
+
+function combatantsIn(rt: FightRt): string[] {
   const out: string[] = [];
   const seq = seqOf(rt);
   if (seq === null) return out;
@@ -246,14 +253,21 @@ function dialogData(rt: FightRt, eligible: Dict): Dict {
 
 /** _build_fight_selection_dialog_data_internal (no player switch) */
 export function buildFightSelectionDialogDataInternal(rt: FightRt): Dict {
-  rt.log('=== REQUESTING FIGHT SELECTION ===');
-  const eligible = eligibleUnitsForSelection(rt);
-  rt.log(() => `Eligible Units: ${Object.keys(eligible).length}`);
-  return dialogData(rt, eligible);
+  return rt.engagementScope(() => {
+    rt.log('=== REQUESTING FIGHT SELECTION ===');
+    const eligible = eligibleUnitsForSelection(rt);
+    rt.log(() => `Eligible Units: ${Object.keys(eligible).length}`);
+    return dialogData(rt, eligible);
+  });
 }
 
 /** _build_fight_selection_dialog_data: switches to the opponent when the picker has nothing; {} when the Fight step is over. */
 export function buildFightSelectionDialogData(rt: FightRt): Dict {
+  // Perf scope: reads, phase_state.fight members and the lazy loadout stamps only.
+  return rt.engagementScope(() => buildFightSelectionDialogDataIn(rt));
+}
+
+function buildFightSelectionDialogDataIn(rt: FightRt): Dict {
   rt.log('=== REQUESTING FIGHT SELECTION ===');
   rt.log(() => `Current Subphase: ${subphaseString(rt)}`);
   rt.log(() => `Selecting Player: ${rt.L.current_selecting_player}`);
@@ -285,8 +299,10 @@ function emitFightSelectionRequired(rt: FightRt): void {
 export function switchSelectingPlayer(rt: FightRt): void {
   const seq = seqOf(rt);
   if (seq === null) return;
-  const s1 = afterFightResolved(rt.moveEnv, seq, rt.state);
-  const ns = nextSelection(rt.moveEnv, s1, rt.state);
+  const { s1, ns } = rt.engagementScope(() => {
+    const s1 = afterFightResolved(rt.moveEnv, seq, rt.state);
+    return { s1, ns: nextSelection(rt.moveEnv, s1, rt.state) };
+  });
   rt.L.sequencer_11e = ns.state;
   if (!ns.selection.done) {
     rt.L.current_selecting_player = ns.selection.player;
@@ -471,6 +487,11 @@ export function beginPileInStep(rt: FightRt): Result {
 
 /** _advance_pile_in_step_11e */
 export function advancePileInStep(rt: FightRt, result: Result): Result {
+  // Perf scope: reads, decisions, phase_state.fight members and unit flags only.
+  return rt.engagementScope(() => advancePileInStepIn(rt, result));
+}
+
+function advancePileInStepIn(rt: FightRt, result: Result): Result {
   for (;;) {
     const p = rt.L.piling_in_player_11e;
     const eligible = pileInEligibleUnits(rt, p);
@@ -1149,20 +1170,23 @@ export function beginConsolidationStep(rt: FightRt): Result {
   rt.L.consolidation_step_11e = STEP_ACTIVE;
   rt.L.consolidation_done_players_11e = {};
   rt.L.units_that_consolidated_11e = {};
-  stampFightEligibility(rt);
   const passed: Change[] = [];
-  let seq = seqOf(rt);
-  if (seq !== null) {
-    for (const uid of Object.keys(rt.units())) {
-      if (eligibleToFight(rt.moveEnv, seq, uid, rt.state)) {
-        rt.log(() => `[11e 12.07] ${uid} did not fight (its player passed, p.74)`);
-        seq = markFought(seq, uid);
-        rt.L.sequencer_11e = seq;
-        passed.push(...fightDoneChanges(rt, uid, false));
+  // Perf scope: the stamps write unit flags only; `passed` is applied after the scope.
+  rt.engagementScope(() => {
+    stampFightEligibility(rt);
+    let seq = seqOf(rt);
+    if (seq !== null) {
+      for (const uid of Object.keys(rt.units())) {
+        if (eligibleToFight(rt.moveEnv, seq, uid, rt.state)) {
+          rt.log(() => `[11e 12.07] ${uid} did not fight (its player passed, p.74)`);
+          seq = markFought(seq, uid);
+          rt.L.sequencer_11e = seq;
+          passed.push(...fightDoneChanges(rt, uid, false));
+        }
       }
+      rt.L.sequencer_11e = { ...seq, passed: {} };
     }
-    rt.L.sequencer_11e = { ...seq, passed: {} };
-  }
+  });
   if (passed.length > 0) rt.apply(passed);
   rt.L.consolidating_player_11e = rt.activePlayer();
   rt.log(() => `[11e 12.07] CONSOLIDATE step begins — Player ${rt.L.consolidating_player_11e} (active) first`);
@@ -1339,6 +1363,10 @@ export function processEndConsolidation(rt: FightRt): Result {
 
 /** get_end_fight_status */
 export function endFightStatus(rt: FightRt): Dict {
+  return rt.engagementScope(() => endFightStatusIn(rt));
+}
+
+function endFightStatusIn(rt: FightRt): Dict {
   const status: Dict = { step_over: true, selecting_player: 0, can_pass: false, owed_units: [] };
   const seq = seqOf(rt);
   if (seq === null || rt.L.pile_in_step_11e === STEP_ACTIVE || rt.L.consolidation_step_11e !== STEP_NOT_STARTED) return status;
@@ -1354,6 +1382,10 @@ export function endFightStatus(rt: FightRt): Dict {
 
 /** get_unfought_eligible_units */
 export function unfoughtEligibleUnits(rt: FightRt, onlyPlayer = -1): Dict[] {
+  return rt.engagementScope(() => unfoughtEligibleUnitsIn(rt, onlyPlayer));
+}
+
+function unfoughtEligibleUnitsIn(rt: FightRt, onlyPlayer: number): Dict[] {
   const out: Dict[] = [];
   const seq = seqOf(rt);
   if (seq === null) return out;
