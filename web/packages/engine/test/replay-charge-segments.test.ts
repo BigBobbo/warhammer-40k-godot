@@ -42,17 +42,69 @@ test('the four codex-free games are in the corpus', () => {
 });
 
 const ok = (r: SegmentReport): boolean => r.status === 'exact' || r.status === 'exact_to_exit';
+const getIn = (o: unknown, path: string): any => path.split('.').reduce((v: any, k) => (v === null || v === undefined ? undefined : v[k]), o);
+
+// Since FIGHT (2.15, session Y6) is registered, the exit is no longer an
+// exit check (only wrong writes failed it) but Godot's FIGHT entry hash, both
+// views. Measured 2026-12-22 (Y6 merge of e19768e): 28 of 40 CHARGE segments
+// are exact through it. The other 12 all end with an AI Heroic Intervention
+// that Godot took in UNRECORDED actions (no USE_HEROIC_INTERVENTION step):
+// chargeUnrecordedCompletion answers the pending offer with
+// DECLINE_HEROIC_INTERVENTION, so at the FIGHT entry the engine has not spent
+// the CP and has no heroic_intervention_11e use. Asserted exactly (those two
+// paths and nothing else) so the gap is visible and any other drift fails.
+const HI_GAP_PER_GAME: { [file: string]: number } = {
+  'cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz': 3,
+  'cf_g02_ovo_disruption_vs_priority_assets_3_4002.json.gz': 2,
+  'cf_g06_cvc_priority_assets_vs_reconnaissance_1_4006.json.gz': 1,
+  'cf_g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008.json.gz': 6,
+};
+
+function pathDiff(a: unknown, b: unknown, path: string, out: string[]): void {
+  if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)) {
+    for (const k of new Set([...Object.keys(a as Obj), ...Object.keys(b as Obj)])) pathDiff((a as Obj)[k], (b as Obj)[k], path ? `${path}.${k}` : k, out);
+    return;
+  }
+  if (JSON.stringify(a) !== JSON.stringify(b)) out.push(path);
+}
 
 for (const file of CF) {
-  test(`CHARGE segments are exact through the exit in ${file} (assisted SHOOTING exit)`, () => {
+  test(`CHARGE segments are exact through the exit in ${file} (assisted SHOOTING exit; FIGHT entry hash checked)`, () => {
     const source = load(file);
-    const reps = replaySegments(source, Phase.CHARGE, { ...UI, assistUnportedEntry: true });
+    const snaps = new Map<number, Obj>();
+    const reps = replaySegments(source, Phase.CHARGE, { ...UI, assistUnportedEntry: true, atHashPoint: (s, st) => void snaps.set(st.step, cloneValue(s)) });
     assert.equal(reps.length, 10, 'ten Charge phases');
+    const norm = (v: unknown): unknown => JSON.parse(JSON.stringify(canonicalizeNumbers(sanitizeForJson(v) as Obj)));
+    let hiGap = 0;
     for (const r of reps) {
-      assert.ok(ok(r), formatSegment(r));
       assert.equal(r.actionsReplayed, r.actions, formatSegment(r));
       if (r.exitCheck) assert.deepEqual(r.exitCheck.wrong, [], formatSegment(r));
+      if (ok(r)) continue;
+      // the unrecorded Heroic Intervention gap, at the FIGHT entry and nowhere else
+      assert.equal(r.stop?.step, r.exitStep, `stops only at the FIGHT entry: ${formatSegment(r)}`);
+      assert.equal(r.stop?.reason, 'hash_mismatch', formatSegment(r));
+      const godot = cloneValue(source.initialState);
+      for (let i = 0; i <= r.exitStep!; i++) {
+        const st = source.steps[i];
+        for (const b of st.batches ?? []) applyStateChanges(godot, b.changes);
+        if (st.residual?.length) applyStrictOps(godot, st.residual);
+      }
+      const eng = snaps.get(r.exitStep!)!;
+      const out: string[] = [];
+      pathDiff(norm(stateHashView(eng)), norm(stateHashView(godot)), '', out);
+      pathDiff(norm(extendedStateHashView(eng)), norm(extendedStateHashView(godot)), 'X', out);
+      assert.equal(out.length, 2, `${formatSegment(r)}: ${out.join(', ')}`);
+      const cp = out.find((p) => /^players\.[12]\.cp$/.test(p));
+      const use = out.find((p) => /^X\.stratagem_manager\.usage_history\.[12]\.\d+$/.test(p));
+      assert.ok(cp !== undefined && use !== undefined, `${formatSegment(r)}: ${out.join(', ')}`);
+      const player = cp.split('.')[1];
+      assert.equal(use.split('.')[3], player, 'the same player');
+      assert.equal(Number(getIn(eng, cp)), Number(getIn(godot, cp)) + 1, 'the engine did not spend the 1 CP');
+      assert.equal(String(getIn(godot, use.slice(2))?.stratagem_id), 'heroic_intervention_11e');
+      assert.equal(getIn(eng, use.slice(2)), undefined);
+      hiGap++;
     }
+    assert.equal(hiGap, HI_GAP_PER_GAME[file], 'segments with the unrecorded Heroic Intervention gap');
   });
 
   test(`CHARGE without assistance: only the unported SHOOTING exit differs at the entry in ${file}`, () => {
