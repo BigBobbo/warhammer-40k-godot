@@ -148,3 +148,16 @@ are deprecated phases (PhaseManager ISS-034) that a normal game never enters.
 | g06 | IDENTICAL | 819 actions; every action, state + extended hash, RNG counter, diff, phase event, AI window decision and snapshot equal; final hash 4202687971 |
 | g08 | IDENTICAL | 929 actions; every action, state + extended hash, RNG counter, diff, phase event, AI window decision and snapshot equal; final hash 3488118904 |
 
+## Codex-free games (added 2026-12-22, recorded from 90691d7)
+
+| id | P1 vs P2 | map (layout) | seed | status | actions | AI windows | codex hits (actions / snapshots / log) | gz KB | committed |
+|---|---|---|---|---|---|---|---|---|---|
+| cf_g01 | Custodes vs Orks (codex-free) | disruption_vs_disruption_1 | 4001 | completed | 859 | 9 | 0 / 0 / 0 | 622 | yes |
+| cf_g02 | Orks vs Orks (codex-free) | disruption_vs_priority_assets_3 | 4002 | completed | 894 | 9 | 0 / 0 / 0 | 643 | yes |
+| cf_g06 | Custodes vs Custodes (codex-free) | priority_assets_vs_reconnaissance_1 | 4006 | completed | 794 | 8 | 0 / 0 / 0 | 459 | yes |
+| cf_g08 | Orks vs Custodes (codex-free) | purge_the_foe_vs_purge_the_foe_1 | 4008 | completed | 845 | 8 | 0 / 0 / 0 | 619 | yes |
+
+Codex hits from `check_codex_free.py <bundle> <godot log>`. Committing them moved
+g02, g06 and g08 to manifest-only (the "committed" column of the main table
+above predates this; `web/packages/engine/test/fixtures/replay/MANIFEST.json`
+is authoritative).
