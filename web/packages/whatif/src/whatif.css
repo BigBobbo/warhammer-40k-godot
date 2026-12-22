@@ -1,0 +1,31 @@
+/* What-if panel. Uses the calc's tokens and classes (calc.css: .card, .btn,
+   .chip, .sel, table.dist.tm-stats, .d.up/.d.down, .chart); only what is new
+   is defined here. The demo page includes demo/calc-tokens.css for the rest. */
+.wi-opts { list-style: none; margin: 0 0 8px; padding: 0; }
+.wi-opt { padding: 6px 0; border-top: 1px solid var(--line); }
+.wi-opt:first-child { border-top: 0; }
+.wi-opt .btn.small { min-height: 32px; padding: 0 10px; font-size: 13px; }
+.wi-opt .icon-btn { min-width: 32px; min-height: 32px; font-size: 14px; }
+.wi-acts { margin-top: 2px; }
+.wi-builder { margin-top: 8px; display: grid; gap: 8px; }
+.wi-legal { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow: auto; }
+.wi-step { display: inline-block; margin-right: 8px; }
+.wi-run { align-items: flex-end; }
+.wi-run label { display: grid; gap: 2px; }
+.wi-run input.sel { width: 110px; }
+.wi-prog { flex: 1; min-width: 160px; height: 10px; border-radius: 5px; background: var(--surface-3); overflow: hidden; }
+.wi-prog div { height: 100%; background: var(--accent); }
+#whatif-results { margin-top: 10px; }
+#whatif-stats tbody tr { cursor: pointer; }
+.wi-rcell { width: 22%; }
+.wi-range { display: block; width: 100%; height: 16px; }
+#whatif-stats th:last-child { white-space: normal; }
+.wi-range .bar { fill: var(--series-1); opacity: .55; }
+.wi-range .dot { fill: var(--text-primary); }
+.wi-range .axis { stroke: var(--text-muted); stroke-width: 1; }
+.wi-verdict { margin: 8px 0 4px; font-weight: 600; }
+#whatif-risk { margin-top: 4px; }
+#whatif-hist { margin-top: 8px; }
+.wi-key { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
+.wi-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+#whatif-trace ol { max-height: 240px; overflow: auto; }
