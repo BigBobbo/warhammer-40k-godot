@@ -20,7 +20,7 @@ import type { ReplayReport } from '../src/replay/index.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { CodexHooks, HOOK_SPECS } from '../src/codex/hooks.ts';
 import type { HookName, HookSpec } from '../src/codex/hooks.ts';
-import { FACTION_GATED_MODULES, registerCodexModules } from '../src/codex/register.ts';
+import { FACTION_GATED_MODULES, FACTION_GATE_ALLOW, registerCodexModules } from '../src/codex/register.ts';
 import { ADEPTUS_ASTARTES, ADEPTUS_CUSTODES, GATED_FACTION, ORKS, UNGATED, factionInGame, jsonEqual } from '../src/codex/common.ts';
 import type { FactionId } from '../src/codex/common.ts';
 
@@ -191,6 +191,8 @@ for (const dir of DIRS) {
 }
 
 test('faction gates: the corpus exercised the skips of every faction', () => {
-  console.log(`skipped calls: ${JSON.stringify(Object.fromEntries(total.skipped))} over ${total.byHook.size} hooks: ${[...total.byHook].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+  console.log(`skipped calls: ${JSON.stringify(Object.fromEntries(total.skipped))} over ${total.byHook.size} hooks: ${[...total.byHook].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(' ')}`);
   for (const f of FACTIONS) assert.ok((total.skipped.get(f.keyword) ?? 0) > 1000, `${f.keyword}: ${total.skipped.get(f.keyword) ?? 0}`);
+  // Every allow-listed Orks / Custodes hook is proven on at least 100 skipped calls.
+  for (const [kw, names] of FACTION_GATE_ALLOW) for (const n of names) assert.ok((total.byHook.get(`${kw}:${n}`) ?? 0) >= 100, `${kw}:${n} skipped only ${total.byHook.get(`${kw}:${n}`) ?? 0} times in the corpus`);
 });

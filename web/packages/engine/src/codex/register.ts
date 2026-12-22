@@ -27,7 +27,8 @@ class Recorder {
   faction: FactionId | null = null;
   register(name: HookName, impl: (...a: any[]) => any, source = ''): this {
     const f = this.faction;
-    this.regs.push({ name, impl: f === null || UNGATED.has(impl) || NEVER_GATED.has(name) || NEVER_GATED_SOURCES.has(source) ? impl : factionGated(name, f, impl), source });
+    const allowed = f !== null && (FACTION_GATE_ALLOW.get(f.keyword)?.has(name) ?? true);
+    this.regs.push({ name, impl: !allowed || UNGATED.has(impl) || NEVER_GATED.has(name) || NEVER_GATED_SOURCES.has(source) ? impl : factionGated(name, f!, impl), source });
     return this;
   }
 }
@@ -43,11 +44,56 @@ class Recorder {
 const NEVER_GATED: ReadonlySet<HookName> = new Set(['on_fight_phase_start', 'melee_hit_unit_ids'] as HookName[]);
 
 /**
+ * The Orks / Adeptus Custodes hooks that ARE gated (every other hook of those modules runs
+ * in every game): the per-query and per-phase hooks that run often in games without the
+ * faction, each one skipped at least 100 times — and each skip proven exact — in
+ * codex-faction-gate-replay.test.ts (which fails if one falls below that). Some hooks of
+ * these modules are shared machinery every faction goes through (see NEVER_GATED_SOURCES);
+ * the list keeps the gate to the proven ones. The Space Marines / Space Wolves modules
+ * have no list: every hook is gated.
+ */
+export const FACTION_GATE_ALLOW: ReadonlyMap<string, ReadonlySet<HookName>> = new Map([
+  [
+    ORKS.keyword,
+    new Set([
+      'cannot_be_hidden', 'detection_range_bonus', 'range_bonus_inches', 'range_bonus', 'window_offers', 'handles',
+      'conditional_lone_operative', 'handles_id', 'stratagem_cp_discount', 'shokk_boosta_active', 'cp_cost_for',
+      'blocks_fire_overwatch', 'defence_mods_now', 'move_modifier', 'allows_battle_shocked_target', 'eligible_targets',
+      'scouts_distance', 'grants_infiltrators', 'move_keeps_action_eligibility', 'on_phase_end', 'target_invuln',
+      'grants_stealth', 'smoky_gubbinz_cover', 'advance_roll_bonus', 'attacks_bonus_per_model', 'advance_roll_override',
+      'free_advance_reroll_source', 'incoming_wound_penalty', 'owns_name', 'attack_ap_bonus', 'rapid_fire_grant',
+      'hit_plus_one_source', 'hit_reroll_ones_source', 'target_toughness', 'anti_threshold', 'ranged_attacks_have_assault',
+      'ard_as_nails_applies',
+    ] as HookName[]),
+  ],
+  [
+    ADEPTUS_CUSTODES.keyword,
+    new Set([
+      'oc_bonus', 'range_bonus_inches', 'window_offers', 'has_fights_first', 'detection_range_bonus', 'handles',
+      'moves_through_all_models', 'handles_id', 'swift_ruin_applies', 'stratagem_override', 'cp_cost_for',
+      'allows_battle_shocked_target', 'validate', 'move_bonus_inches', 'move_modifier', 'restrict_fight_candidates',
+      'eligible_targets', 'salvus_active', 'blocks_snap_shooting_at', 'blocks_snap_shooting', 'unit_fnp',
+      'magna_imperator_available', 'move_keeps_action_eligibility', 'merge_attack_mods', 'on_phase_end',
+      'phase_start_entries', 'better_invuln', 'on_phase_exit', 'bonus_attacks_per_model', 'allocated_damage', 'hit_effects',
+      'apply_hit_bits', 'grants', 'advance_roll_bonus', 'is_katah_offer_id', 'incoming_wound_penalty', 'wound_effects',
+      'fnp_vs', 'note_ranged_hits', 'charge_reroll_source', 'modify_ap', 'fight_move_cap', 'salvus_filter_stack',
+      'filter_hit_stack', 'may_select_advanced_unit_to_shoot', 'ignores_bs_worsening', 'ranged_strength_bonus',
+      'on_unit_has_attacked', 'advance_allows_charge',
+    ] as HookName[]),
+  ],
+]);
+
+/**
  * Implementations (source tags) left ungated in the Orks / Custodes modules, found by
  * codex-faction-gate-replay.test.ts in games without the faction:
  *  - OrkAbilities11e.after_unit_shot draws from the shared seed counter in every game;
  *  - OrkArmyRules11e.war_cry_window_entries runs FactionAbilityManager detection (a
  *    state write through env.tx) for the non-active player in every game;
+ *  - CustodesCodex11e.charge_roll_modifier is a `sum` hook answering the bonus it is
+ *    handed (charge/phase.ts:640), not an addend: a skipped 0 would drop the bonus
+ *    (found by the SM detachment tests' boards, not by the recorded corpus);
+ *  - CustodesDetachments.magna_pick_index is the shared single-die re-roll picker
+ *    (attack/faction.ts:610) every faction's re-roll source goes through;
  *  - the others answer a value the call site reads (a result dict, a reroll record, a
  *    points total, an empty source string) where a skipped call would answer nothing.
  */
@@ -64,7 +110,9 @@ const NEVER_GATED_SOURCES: ReadonlySet<string> = new Set([
   'CustodesCodex11e.auto_single_reroll_hit',
   'CustodesCodex11e.auto_single_reroll_wound',
   'CustodesCodex11e.auto_single_reroll_damage',
+  'CustodesCodex11e.charge_roll_modifier',
   'CustodesDetachments.enh',
+  'CustodesDetachments.magna_pick_index',
   'CustodesDetachments.melee_weapon_grants',
   'CustodesEnhancements.resolve_superior_creation',
   'CustodesKatah.melee_hit_effects',
