@@ -60,6 +60,9 @@ test('legacy relay: the host runs the Room and seat 1, the guest plays seat 2 ov
   const me = new InProcessLink(room, { player: 1, token: TOKENS['1'], localEffect });
   const guest = new RelayClientLink(url, { room: 'cf_g01', player: 2, token: TOKENS['2'], localEffect });
   const raws: WebSocket[] = [];
+  /** Refused links: their sockets stay open on a real relay (it never closes them) until we do. */
+  const links: RelayClientLink[] = [];
+  let thiefClose = (): Promise<void> => Promise.resolve();
   try {
     assert.ok(me.connect());
     let code = await host.open();
@@ -77,12 +80,14 @@ test('legacy relay: the host runs the Room and seat 1, the guest plays seat 2 ov
     assert.ok(logs.some((l) => l.includes('dropped a relay frame')), 'the host logs the dropped frame');
     // a second guest on the same code: the relay refuses it
     const third = new RelayClientLink(url, { room: 'cf_g01', player: 2, token: TOKENS['2'], localEffect });
+    links.push(third);
     await assert.rejects(third.connect(code), /Game is full/);
     godotPeer.ws.close();
     await host.until(() => host.events.includes('opponent_disconnected'), 5000, 'the relay frees the guest slot');
 
     // a bad token: the room refuses the hello, the guest leaves, the slot is free again
     const thief = new RelayClientLink(url, { room: 'cf_g01', player: 2, token: 'nope', localEffect });
+    thiefClose = () => thief.close();
     await assert.rejects(thief.connect(code), /bad seat or token for player 2/);
     assert.equal(host.guestBound, false);
     await thief.close();
@@ -164,7 +169,9 @@ test('legacy relay: the host runs the Room and seat 1, the guest plays seat 2 ov
     assert.notEqual(code, old, 'a new code');
     const seen2 = guest.client.seq;
     await play(k + 10, k + 12); // the host may act while the guest is away
-    await assert.rejects(new RelayClientLink(url, { room: 'cf_g01', player: 2, token: TOKENS['2'], localEffect }).connect(old), /Game not found/);
+    const stale = new RelayClientLink(url, { room: 'cf_g01', player: 2, token: TOKENS['2'], localEffect });
+    links.push(stale);
+    await assert.rejects(stale.connect(old), /Game not found/);
     await guest.connect(code);
     const cu2 = guest.received.findLast((m) => m.t === 'snapshot' || m.t === 'catch_up')!;
     assert.equal(cu2.t, 'catch_up');
@@ -178,6 +185,8 @@ test('legacy relay: the host runs the Room and seat 1, the guest plays seat 2 ov
     assert.deepEqual(logs.filter((l) => l.startsWith('WARN') && !l.includes('dropped a relay frame')), []);
   } finally {
     for (const w of raws) w.close();
+    for (const l of links) await l.close();
+    await thiefClose();
     await guest.close();
     await host.close();
     await relay?.close();

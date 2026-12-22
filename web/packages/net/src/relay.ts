@@ -130,6 +130,7 @@ export class RelayRoomHost {
 
   /** Connect to the relay and `create` a game; resolves with the code to give the guest. */
   open(): Promise<string> {
+    this.dropSocket();
     return new Promise((resolve, reject) => {
       const ws = new this.Ctor(this.o.url);
       this.ws = ws;
@@ -180,6 +181,17 @@ export class RelayRoomHost {
         }
       };
     });
+  }
+
+  /** Close a previous relay socket without reporting it (a re-open replaces it). */
+  private dropSocket(): void {
+    const prev = this.ws;
+    if (prev === null) return;
+    this.ws = null;
+    prev.onclose = null;
+    prev.onmessage = null;
+    prev.close(1000, 'reopen');
+    this.unbindGuest('relay socket replaced');
   }
 
   /** After the relay link was lost: a new socket and a new code (the relay deleted the old one). */
@@ -320,6 +332,14 @@ export class RelayClientLink {
     this.hostGone = false;
     this.joined = false;
     const before = this.received.length;
+    // a previous socket (the host left: the relay keeps the socket, not the code) is closed first
+    const prev = this.ws;
+    this.ws = null;
+    if (prev !== null) {
+      prev.onclose = null;
+      prev.onmessage = null;
+      prev.close(1000, 'rejoin');
+    }
     return new Promise((resolve, reject) => {
       const ws = new this.Ctor(this.url);
       this.ws = ws;
