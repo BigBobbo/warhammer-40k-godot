@@ -36,10 +36,14 @@ declare module 'node:url' {
   export function pathToFileURL(path: string): URL;
 }
 declare module 'node:fs' {
+  export function readFileSync(path: string): Uint8Array;
   export function readFileSync(path: string, enc: 'utf8'): string;
   export function writeFileSync(path: string, data: string): void;
   export function existsSync(path: string): boolean;
   export function mkdirSync(path: string, opts?: { recursive?: boolean }): void;
+}
+declare module 'node:zlib' {
+  export function gunzipSync(buf: Uint8Array): Uint8Array;
 }
 declare module 'node:path' {
   export function join(...parts: string[]): string;

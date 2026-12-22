@@ -32,6 +32,7 @@ report.options[1].vsBaseline.vpMargin;    // paired (per-seed) difference vs the
 | `src/executor.ts`, `src/pool.ts` | `inProcessExecutor`, `createPool` (any endpoint), `planShards` |
 | `src/node.ts`, `src/node-worker.ts` | `createNodePool({ size, setup })` over `worker_threads` |
 | `src/browser.ts`, `src/browser-worker.ts` | `createBrowserPool({ createWorker })`, `startBrowserWorker()` (see the file header for the app wiring) |
+| `src/game.ts` | `createGameScenario({ createPolicies, … })`: the engine context as the replayer builds it (`engineContextFor`: every registered phase handler, codex modules, mission hooks) with the sim seeds. `test/game-setup.test.ts` plays a recorded Godot game's initial state (cf_g01) through deployment and the first-turn roll-off with the ported setup AI (temporary adapter in `test/support/ai-setup-policy.ts`); it stops at COMMAND with `AiNotPortedError: _decide_command` (~170 ms per play-out) |
 | `src/serialize.ts` | `serializeReport` / `parseReport` (format `w40k-sim/1`), `stripResults` |
 | `src/testing/mini.ts` | A synthetic mini game on the real pipeline: the engine's setup handlers + COMMAND…SCORING stand-ins (move to objective/cover, shoot with keyed dice, score, 5 rounds, engine game end) |
 | `scripts/bench.ts` | `npm run bench -w @w40k/sim -- --n 200 --options 3 --workers 0,1,2,4` |
