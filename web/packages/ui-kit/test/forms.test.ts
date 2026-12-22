@@ -28,6 +28,7 @@ import {
   transportEmbarkRequest,
 } from '../src/forms.ts';
 import { mountPrompt, pendingRequests, requestFromResult } from '../src/prompt.ts';
+import { endPhaseRequest } from '../src/endphase.ts';
 import type { State } from '../src/model.ts';
 import { loadSource, recordedPoints } from './fixture.ts';
 
@@ -319,4 +320,24 @@ test('board moves: an Objective Consolidation option carries its objective into 
   const sent = opt.board!.action(a.movements);
   assert.equal(sent.chosen_objective, a.chosen_objective);
   ok(ctx, cloneValue(s) as State, { ...sent, player: a.player });
+});
+
+// ── scoring (end of turn): discard / end ────────────────────────────────
+
+test('Scoring: the end-of-turn discard prompt offers each active card the engine lets go; every answer dispatches; END_SCORING goes out without a question while cards are held', () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.SCORING, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  let seen = 0;
+  for (const s of caps.values()) {
+    if (Number(s.meta.phase) !== Phase.SCORING) continue;
+    const req = pendingRequests(human, s).find((r) => r.dialog === 'MissionDiscardDialog');
+    if (req === undefined) continue;
+    seen++;
+    assert.ok(req.options.length >= 1);
+    for (const o of req.options) ok(human, cloneValue(s) as State, o.action);
+    const end = { type: 'END_SCORING', player: s.meta.active_player };
+    assert.equal(endPhaseRequest(human, s, end), null, 'active cards: the discard prompt is the question');
+    ok(human, cloneValue(s) as State, end);
+  }
+  assert.ok(seen > 0, 'a Scoring state with cards to discard');
 });

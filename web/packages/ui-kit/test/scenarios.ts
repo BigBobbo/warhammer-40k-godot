@@ -55,7 +55,7 @@ export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenari
   const source = loadSource();
   const { points } = recordedPoints();
   const caps = new Map<number, State>();
-  for (const ph of [Phase.COMMAND, Phase.MOVEMENT, Phase.SHOOTING, Phase.CHARGE]) {
+  for (const ph of [Phase.COMMAND, Phase.MOVEMENT, Phase.SHOOTING, Phase.CHARGE, Phase.SCORING]) {
     replaySegments(source, ph, { assistUnportedEntry: true, atHashPoint: (s, step) => caps.set(step.step, cloneValue(s) as State) });
   }
   // Dice: the recorded dice actions, re-dispatched from the engine state before them at the recorded RNG counter.
@@ -124,6 +124,10 @@ export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenari
     if (found === null) throw new Error('cf_g01: no movement_phase_end window with 2+ targets');
     const pend = (found[1].phase_state?.base?._window_pending ?? {}) as { player?: number };
     list.push(mk('movement_window', 'End of Movement — stratagem window (human seat)', found[0], found[1], null, Number(pend.player ?? 1)));
+  }
+  {
+    const k = first('an end-of-turn discard', (x) => inPhase(x, Phase.SCORING) && pending(x).includes('MissionDiscardDialog'));
+    list.push(mk('scoring', 'End of turn — discard a secondary card', k, need(k), null));
   }
   {
     // A human shooter with two weapon types after CONFIRM_TARGETS (the weapon-order prompt; then the

@@ -84,6 +84,7 @@ const EXPECT: { [id: string]: string | null } = {
   fight: null,
   deployment: null,
   shooting: 'WeaponOrderDialog',
+  scoring: 'MissionDiscardDialog',
 };
 
 try {
