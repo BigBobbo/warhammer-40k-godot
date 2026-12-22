@@ -352,8 +352,11 @@ export class AiDriver implements ScoutDriver {
     // the fight-phase step or owes a defender decision (saves, a reactive window); their UI
     // resolves it. Never true in AI-vs-AI.
     const gameAi = this.o.aiSeats ?? this.isAi;
-    if (humanFightTurnPending(this.engine, this.state, gameAi) > 0) return 'idle';
-    if (humanDefenderWindowPending(this.state, gameAi) > 0) return 'idle';
+    // Each human gate answers only a seat that is not an AI: with both seats AI they are all 0 /
+    // false, so an AI-vs-AI game skips their walks (fight selection, defender windows, cards).
+    const humanSeat = !(gameAi(1) && gameAi(2));
+    if (humanSeat && humanFightTurnPending(this.engine, this.state, gameAi) > 0) return 'idle';
+    if (humanSeat && humanDefenderWindowPending(this.state, gameAi) > 0) return 'idle';
     const rp = pendingReactiveWindowPlayer(this.state);
     if (rp > 0) {
       if (!this.isAi(rp)) return 'idle';
@@ -361,7 +364,7 @@ export class AiDriver implements ScoutDriver {
     }
     if (!this.isAi(acting)) return 'idle';
     // a when-drawn secondary interaction waits on a human's choice
-    if (humanSecondaryInteractionPending(this.state, gameAi)) return 'idle';
+    if (humanSeat && humanSecondaryInteractionPending(this.state, gameAi)) return 'idle';
     if (this.mem.driver.currentPhaseActions >= MAX_ACTIONS_PER_PHASE) {
       this.#maxActionsEscape();
       return 'acted';
