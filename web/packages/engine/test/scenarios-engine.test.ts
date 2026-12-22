@@ -14,19 +14,17 @@
 // no-op primary half, pinned the same way in `provisional_primary_noop`.
 //
 // Regenerate after editing scenarios / the converter:
-//   node scripts/scenarios-convert.ts --run --phases=6,7 --write-expected
+//   node scripts/scenarios-convert.ts --run --phases=6,7,9 --write-expected
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { convertScenario } from './support/scenarios/classify.ts';
-import type { ConvertedScenario } from './support/scenarios/classify.ts';
-import { fixturePath } from './support/scenarios/harness.ts';
+import type { ConvertedScenario, FixtureInfo } from './support/scenarios/classify.ts';
+import { readFixtureInfo } from './support/scenarios/harness.ts';
 import type { Scenario } from './support/scenarios/harness.ts';
 import { runConverted } from './support/scenarios/run.ts';
 import type { RunResult } from './support/scenarios/run.ts';
-import { loadSave } from '../src/state/serializer.ts';
-import { nodeGzipCodec } from '../src/state/node-codec.ts';
 import { Phase } from '../src/state/schema.ts';
 
 type Entry = { outcome: string; at: number | null; cause: string };
@@ -35,26 +33,18 @@ const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.m
 const converted = JSON.parse(readFileSync(DIR + 'converted.json', 'utf8')) as ConvertedScenario[];
 const expected = JSON.parse(readFileSync(DIR + 'expected.json', 'utf8')) as { strict: Record<string, Entry>; provisional_primary_noop: Record<string, Entry> };
 
-/** The phases this suite runs (Y3b scope so far: Command and Movement). */
-const PHASES = [Phase.COMMAND, Phase.MOVEMENT];
+/** The phases this suite runs (Y3b scope so far: Command, Movement, Charge). */
+const PHASES = [Phase.COMMAND, Phase.MOVEMENT, Phase.CHARGE];
 const inScope = converted.filter((c) => (c.status === 'converted' || c.status === 'prefix') && c.phase !== null && PHASES.includes(c.phase));
 
 test('converted.json is up to date with the scenarios on disk', () => {
-  const phaseOf = new Map<string, number | null>();
+  const info = new Map<string, FixtureInfo | null>();
   const fresh = readdirSync(SP).filter((f) => f.endsWith('.json')).sort().map((file) => {
     const sc = JSON.parse(readFileSync(SP + file, 'utf8')) as Scenario;
-    let ph: number | null = null;
-    if (sc.fixture) {
-      if (!phaseOf.has(sc.fixture)) {
-        const p = fixturePath(sc.fixture);
-        const r = p === null ? null : loadSave(readFileSync(p), { codec: nodeGzipCodec });
-        phaseOf.set(sc.fixture, r && r.ok ? Number((r.state as { meta: { phase: number } }).meta.phase) : null);
-      }
-      ph = phaseOf.get(sc.fixture)!;
-    }
-    return convertScenario(sc, file, ph);
+    if (sc.fixture && !info.has(sc.fixture)) info.set(sc.fixture, readFixtureInfo(sc.fixture));
+    return convertScenario(sc, file, sc.fixture ? info.get(sc.fixture)! : null);
   });
-  assert.deepEqual(JSON.parse(JSON.stringify(fresh)), converted, 'run: node scripts/scenarios-convert.ts --run --phases=6,7 --write-expected');
+  assert.deepEqual(JSON.parse(JSON.stringify(fresh)), converted, 'run: node scripts/scenarios-convert.ts --run --phases=6,7,9 --write-expected');
 });
 
 test('every expectation entry names a scenario in scope and a hand-triaged cause', () => {
@@ -77,7 +67,7 @@ function check(r: RunResult, e: Entry | undefined): void {
   assert.equal(r.failedAt ?? null, e.at, `${detail}\n  expected ${e.outcome} at ${e.at}: ${e.cause}`);
 }
 
-test(`the converted Command / Movement scenarios (${inScope.length})`, async (t) => {
+test(`the converted Command / Movement / Charge scenarios (${inScope.length})`, async (t) => {
   let pass = 0;
   for (const c of inScope) {
     await t.test(c.id, () => {

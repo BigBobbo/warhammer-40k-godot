@@ -13,7 +13,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createContext, dispatch, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
+import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
 import type { EngineContext, State } from '../../../src/core/index.ts';
 import { runDeferredCompletions } from '../../../src/core/phase-machine.ts';
 import { SeedSource } from '../../../src/rng/seeds.ts';
@@ -30,7 +30,7 @@ import { applyStateChanges } from '../../../src/core/index.ts';
 import { scoutReserveUnitsForPlayer, unitHasInfiltrators, unitHasScout, unitMustStartInReserves } from '../../../src/phases/setup/queries.ts';
 import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
-import { flushDeferred as movementFlushDeferred, movementAvailableActions } from '../../../src/phases/movement/index.ts';
+import { movementAvailableActions } from '../../../src/phases/movement/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
 import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
@@ -87,6 +87,17 @@ export function fixturePath(name: string): string | null {
   const file = name.endsWith('.w40ksave') ? name : name + '.w40ksave';
   for (const d of FIXTURE_DIRS) if (existsSync(d + file)) return d + file;
   return null;
+}
+
+/** The fixture's saved phase and the seats its game_config makes AI (null: not found / not loadable). */
+export function readFixtureInfo(name: string): { phase: number; aiSeats: number[] } | null {
+  const p = fixturePath(name);
+  if (p === null) return null;
+  const r = loadSave(readFileSync(p), { codec: nodeGzipCodec });
+  if (!r.ok) return null;
+  const meta = (r.state as Dict).meta ?? {};
+  const gc = (meta.game_config ?? {}) as Dict;
+  return { phase: Number(meta.phase), aiSeats: [1, 2].filter((s) => String(gc[`player${s}_type`] ?? '').toUpperCase() === 'AI') };
 }
 
 /** Section of phase_state a phase keeps its Godot members in. */
@@ -175,12 +186,10 @@ export class ScenarioRun {
    * The end of the frame after an action: ScenarioRunner awaits a process_frame after every
    * dispatch, so the call_deferred work the action queued has run before the next step reads the
    * state (the engine otherwise runs it at the start of the next action, the replay hash point).
-   * Movement: the deferred objective recompute and the tactical-disembark move set-up.
+   * (PhaseHandler.endOfFrame: Movement's objective recompute / tactical-disembark set-up, Charge's objective recheck).
    */
   endOfFrame(): void {
-    if (Number(this.state.meta.phase) !== Phase.MOVEMENT) return;
-    const tx = new Tx(this.state);
-    movementFlushDeferred(this.ctx, this.state, tx);
+    endOfFrame(this.ctx, this.state);
   }
 
   /** phase.execute_action(action) -> the Godot-shaped result dict. */

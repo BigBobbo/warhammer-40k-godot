@@ -83,7 +83,7 @@ function scriptUi(s: ScenarioStep, why: string, parsed: ParsedScript | null, mem
   return { index: -1, cls: 'cut', why: `UI script (${why})${!hasExpectation(s) ? ', no expectation (side effect)' : parsed === null ? ', not parseable' : ', mutates'}` };
 }
 
-export type ScenarioStatus = 'converted' | 'prefix' | 'ui_only' | 'out_of_scope';
+export type ScenarioStatus = 'converted' | 'prefix' | 'ui_only' | 'needs_ai' | 'out_of_scope';
 
 export interface ConvertedScenario {
   id: string;
@@ -107,7 +107,11 @@ export interface ConvertedScenario {
 
 const OPTION_KEYS = ['fixture', 'rng_seed', 'transition_to_phase', 'disable_ai', 'martial_katah', 'custodes_abilities', 'sw_abilities', 'sm_abilities_a', 'sm_abilities_b', 'sm_abilities_c', 'edition'];
 
-export function convertScenario(sc: Scenario, file: string, fixturePhase: number | null): ConvertedScenario {
+/** What the converter reads from the fixture: its saved phase and the seats meta.game_config makes AI. */
+export interface FixtureInfo { phase: number; aiSeats: number[] }
+
+export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo | null): ConvertedScenario {
+  const fixturePhase = fixture === null ? null : fixture.phase;
   const options: ConvertedScenario['options'] = {};
   for (const k of OPTION_KEYS) if (Object.prototype.hasOwnProperty.call(sc, k)) options[k] = sc[k];
   const base = { id: String(sc.id ?? file), file, fixture: sc.fixture ?? null, totalSteps: (sc.steps ?? []).length, options };
@@ -118,6 +122,9 @@ export function convertScenario(sc: Scenario, file: string, fixturePhase: number
   if (!sc.fixture) return out('out_of_scope', { reason: 'no fixture (Main.initialize_default_state game set-up)' });
   if (sc.builder_e2e) return out('out_of_scope', { reason: 'Army Builder browser end-to-end' });
   if (fixturePhase === null) return out('out_of_scope', { reason: `fixture ${sc.fixture} not found / not loadable` });
+  // A live AI seat (the fixture's game_config, not disabled by the scenario): Godot's AIPlayer acts
+  // between the steps (scenarios wait for it to play), which the engine harness has no equivalent of.
+  if (!sc.disable_ai && fixture!.aiSeats.length > 0) return out('needs_ai', { reason: `AIPlayer plays seat(s) ${fixture!.aiSeats.join(', ')} during the steps (AI1-4)` });
 
   const steps: ScenarioStep[] = [];
   const dropped: ConvertedScenario['dropped'] = [];

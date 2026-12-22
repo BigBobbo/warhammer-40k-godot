@@ -12,13 +12,11 @@
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { loadSave } from '../src/state/serializer.ts';
-import { nodeGzipCodec } from '../src/state/node-codec.ts';
 import { engineRegistry } from '../src/replay/registry.ts';
 import { phaseName } from '../src/state/schema.ts';
 import { convertScenario } from '../test/support/scenarios/classify.ts';
-import type { ConvertedScenario } from '../test/support/scenarios/classify.ts';
-import { fixturePath } from '../test/support/scenarios/harness.ts';
+import type { ConvertedScenario, FixtureInfo } from '../test/support/scenarios/classify.ts';
+import { readFixtureInfo } from '../test/support/scenarios/harness.ts';
 import type { Scenario } from '../test/support/scenarios/harness.ts';
 import { runConverted } from '../test/support/scenarios/run.ts';
 import type { RunResult } from '../test/support/scenarios/run.ts';
@@ -33,24 +31,16 @@ const reg = engineRegistry();
 const phasesArg = args.find((a) => a.startsWith('--phases='));
 const phases = phasesArg ? phasesArg.slice(9).split(',').map(Number) : reg.phases();
 
-const fixturePhase = new Map<string, number | null>();
-function phaseOfFixture(name: string): number | null {
-  if (!fixturePhase.has(name)) {
-    const p = fixturePath(name);
-    let ph: number | null = null;
-    if (p !== null) {
-      const r = loadSave(readFileSync(p), { codec: nodeGzipCodec });
-      if (r.ok) ph = Number((r.state as { meta: { phase: number } }).meta.phase);
-    }
-    fixturePhase.set(name, ph);
-  }
-  return fixturePhase.get(name)!;
+const fixtureInfo = new Map<string, FixtureInfo | null>();
+function infoOfFixture(name: string): FixtureInfo | null {
+  if (!fixtureInfo.has(name)) fixtureInfo.set(name, readFixtureInfo(name));
+  return fixtureInfo.get(name)!;
 }
 
 const converted: ConvertedScenario[] = [];
 for (const file of readdirSync(SP).filter((f) => f.endsWith('.json')).sort()) {
   const sc = JSON.parse(readFileSync(SP + file, 'utf8')) as Scenario;
-  converted.push(convertScenario(sc, file, sc.fixture ? phaseOfFixture(sc.fixture) : null));
+  converted.push(convertScenario(sc, file, sc.fixture ? infoOfFixture(sc.fixture) : null));
 }
 writeFileSync(OUT + 'converted.json', JSON.stringify(converted, null, 1) + '\n');
 
@@ -77,6 +67,7 @@ if (run) {
     converted: 'every step is engine-portable (UI reads / waits dropped)',
     prefix: 'engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion)',
     ui_only: 'the first state-changing UI step comes before any engine assertion',
+    needs_ai: 'a live AI seat plays during the steps (Godot AIPlayer; AI1-4)',
     out_of_scope: '10e, multi-peer, no fixture, Army Builder e2e',
   };
   for (const [k, v] of Object.entries(by((c) => c.status))) lines.push(`| ${k} | ${v} | ${meaning[k] ?? ''} |`);

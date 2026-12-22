@@ -381,8 +381,10 @@ const windowed = withStratagemWindows(inner, MOVEMENT_WINDOW_SPEC);
 
 /**
  * The Movement phase handler: the window framework around the phase, with the
- * deferred objective recompute flushed before each action, and the action
- * Godot completed the phase with but never recorded (replay).
+ * call_deferred work (objective recompute, tactical-disembark move set-up)
+ * run at the end of the frame (endOfFrame) or, at the latest, before the next
+ * action, and the action Godot completed the phase with but never recorded
+ * (replay).
  */
 export const movementPhase: PhaseHandler = {
   ...windowed,
@@ -390,6 +392,7 @@ export const movementPhase: PhaseHandler = {
     flushDeferred(ctx, state, tx);
     return windowed.process(ctx, state, action, tx);
   },
+  endOfFrame: flushDeferred,
   unrecordedCompletion(_ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[] }): Action | null {
     const recorded = step.changes;
     const l = ml(state);
