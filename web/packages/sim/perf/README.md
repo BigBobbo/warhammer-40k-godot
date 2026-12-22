@@ -6,8 +6,8 @@ perf heads merged in order (`-X ours`), then the hand resolutions (embedded patc
 It ends by checking the tree hash, so everyone's tree is byte-identical.
 
     git worktree add --detach ../perf-tree origin/claude/w40k-sim   # any clean checkout
-    cp ../perf-tree/web/packages/sim/perf/perf-tree-6.sh /tmp/      # the script checks out the base: run a copy
-    cd ../perf-tree && bash /tmp/perf-tree-6.sh                     # -> "perf tree 6 OK: 57c9dd65…"
+    cp ../perf-tree/web/packages/sim/perf/perf-tree-7.sh /tmp/      # the script checks out the base: run a copy
+    cd ../perf-tree && bash /tmp/perf-tree-7.sh                     # -> "perf tree 7 OK: 37487c97…"
 
 Measure there with `web/packages/whatif/scripts/bench-game.ts` (s/game, `--check` hashes)
 and `exit-harness.ts` (3 options x 200, `--root`, `--until-round`). These scripts are
@@ -22,7 +22,8 @@ not part of any package build or test.
 | 4 | ff00ca2925072fc634218e143e70b43786477828 | claude/w40k-sim 4f424964 | tree 3 + AI2 79b7495c (with Y3 dad60b4f) + Z1 034b4d42 + Z5 64c2ff5c + Z4 0fbf194f; bit-identical to tree 3 |
 | 5 | f26edf4ebf4f495d1ecfafa2d4e090a439e514d5 | claude/w40k-sim 4f424964 | tree 4 + AI2 79b73e47 + AI3 128cbcad + Y4 d4a5f37d + Y3 594da59a; bit-identical to tree 4 |
 | 6 | 57c9dd65722d4b78aadfe12cabd1f7c7c56df434 | claude/w40k-sim 4f424964 | tree 5 + AI1 d2a85c76 + AI3 90149c86 + AI2 2e83685a + Z5 80a63f37 + Y3 6d61aac7 (one leaving-phase rebuild, Y6 8accde0d folded) + Y6 87f2b955 + AI4 16eeaf29; sim games identical to the first tree-6 build b286ce97 (Y3 a2d26202); **not** bit-identical to tree 5 (Y6 ad045ff8b reads terrain polygons: new baselines) |
-Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (6).
+| 7 | 37487c97254795a25d555c81a5cf424f12effd27 | C1 3759df668 (cp3 9e6965f2) | + claude/w40k-sim 30dec74f + the tree-6 heads not in cp3 (-X ours) + Y3 6f6fdd78 + AI1 2c143e836 + Y5 21643b2b + AI2 d3b23ad7 + Z3 9e5a44e55 + Z5 c02938c2; games identical to tree 6 |
+Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (7).
 
 ## Tree 2 measurements (4 cores, idle; policy ai)
 
@@ -117,3 +118,25 @@ Profiles: `tree-6/profile-<root>.md`. The new #1 self entry on both roots is `se
 availableActions breakdown by phase and by callee (ironhands, orks for comparison): `tree-6/availableActions.md`.
 - Shooting is 61% of it, almost all `hasEligibleTargets` → LOS.
 - Its `memoHasEligibleTargets` never hits: 0 hits in 1959 calls, because each call comes after a write and so in a new epoch.
+
+## Tree 7 measurements (4 cores = all, idle; policy ai)
+
+**Build:** base C1 3759df668 (cp3 + C1's perf APIs) and claude/w40k-sim 30dec74f.
+- The tree-6 heads cp3 lacks are merged `-X ours`; the six perf heads are merged and their conflicts resolved by hand (`perf-tree-7.sh` header).
+- `tsc -b` is clean once AI4's new `e2e/**` include is dropped from `ai/tsconfig.json`: with it, `tsc -b` ran for more than 30 minutes on the ai project, against 8 s without it.
+
+**Exactness:** games identical to tree 6 (`bench --check` vs `tree-6/perf6-*.json`, both roots), after every merge step. `tree-7/perf7-*.json` holds the same hashes.
+
+| root | single-core s/game (A/B vs tree 6, mean of 2 runs) | 3x200 full | after 1 round | after 2 rounds |
+|---|---|---|---|---|
+| orks-vs-custodes | 1.20 (tree 6: 1.09) [*] | 149.2 s (A/B mean 152.8 / 145.7; tree 6 A/B 163.9 / 162.7; a third tree-7 run 165.9) | 37.8 s (38.4) | 87.6 s (85.1) |
+| ironhands-vs-wolves | 2.88 (3.32) | 429.5 s (478.0) | **51.5 s** (61.0) | 182.5 s (204.6) |
+
+[*] The first single-core A/B pair. The per-step table in `tree-7/lever-map.md` (2 passes) gives orks 1.04 vs 1.09, and the 8-game profiles 0.94 vs 1.08 s/game.
+- Single-process orks timings vary by ±10% here; the back-to-back 3x200 A/B (−9%) is the most reliable orks figure.
+
+Pool idle (Z5 guided shards): 0.4–0.7% on full games, 2–2.5% after 1 round.
+
+Gates on tree 7: sim 74/74 (the two stale scenarios-ai pins pass with cp3's version), whatif 28/28, engine `*segments*` + `charge*` 120/120.
+
+Profiles: `tree-7/profile-<root>.md`. Lever map, per-step attribution and what tree 7 bought: `tree-7/lever-map.md`.
