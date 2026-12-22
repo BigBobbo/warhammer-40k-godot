@@ -296,6 +296,23 @@ export function drive(spec: DriveSpec): DriveResult {
    */
   const missingPhaseChange = (after: string, changes: Change[]): DriveResult | null => {
     if (cursor > end || cursor >= steps.length || steps[cursor].kind !== 'phase') return null;
+    // Godot never records the action that completes its phase: send the one its driver sent (engine mode).
+    const implied = mode === 'engine' ? ctx.registry.get(Number(state.meta.phase))?.impliedCompletingAction?.(ctx, state) ?? null : null;
+    if (implied !== null && steps[cursor].phase !== Number(state.meta.phase)) {
+      const phaseBefore = Number(state.meta.phase);
+      let res: DispatchResult;
+      try {
+        res = dispatch(ctx, state, implied, { observer });
+      } catch (e) {
+        if (e instanceof UnportedRuleError) return stopAt(steps[cursor], 'unported_rule', e.message);
+        throw e;
+      }
+      if (playbackProblem() || mismatch) return stopAt(mismatch!.step, mismatch!.reason, mismatch!.detail, mismatch!.extra);
+      if (!res.success) return stopAt(steps[cursor], 'rejected', `implied ${implied.type} (unrecorded, it completed ${phaseName(phaseBefore)} in Godot): ${res.error ?? res.failure}`);
+      changes = [...changes, ...res.changes];
+      after = `${after}, then the unrecorded ${implied.type}`;
+      if (cursor > end || cursor >= steps.length || steps[cursor].kind !== 'phase') return null;
+    }
     const missing = steps[cursor].phase;
     if (ctx.registry.get(missing) === undefined) {
       result.noHandlerAt = { step: steps[cursor], changes };

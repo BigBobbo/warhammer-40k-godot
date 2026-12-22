@@ -72,6 +72,22 @@ export interface PhaseHandler {
    * window, PhaseManager.gd:432-441): a reason to hold completion, or null.
    */
   completionHold?(ctx: EngineContext, state: State): string | null;
+  /**
+   * The phase's own execute_action tail AFTER BasePhase.execute_action returned,
+   * i.e. after action_taken (the replay bundle's hash point for the action) and
+   * the completion check: FightPhase / ShootingPhase run their kill scan here
+   * (FightPhase.gd:372-382, ShootingPhase.gd:280-292). Runs even when the action
+   * already left the phase (Godot finishes the call on the old instance).
+   */
+  afterAction?(ctx: EngineContext, state: State, tx: Tx): void;
+  /**
+   * Replay only: the action Godot's driver sent to END this phase when a
+   * recording shows the next phase change with no recorded action before it.
+   * Godot never records an action that completes its own phase (PhaseManager
+   * disconnects action_taken on exit), e.g. the AI's final END_FIGHT. null:
+   * nothing to send.
+   */
+  impliedCompletingAction?(ctx: EngineContext, state: State): Action | null;
 }
 
 export class PhaseRegistry {
