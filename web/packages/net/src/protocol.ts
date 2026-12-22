@@ -59,7 +59,7 @@ export type ClientMessage =
 export type ServerMessage =
   /** Godot initial_state / loaded_state: the full state at `seq` (join, rejoin past the kept log, resync). */
   /** `player` 0 = a spectator; `gameOver` once the room ended the game outside the engine (timeouts). */
-  | { t: 'snapshot'; v: number; room: string; player: number; seq: number; state: Dict; hashes: StateHashes; reason: 'join' | 'rejoin' | 'resync' | 'restore'; gameOver?: GameOver }
+  | { t: 'snapshot'; v: number; room: string; player: number; seq: number; state: Dict; hashes: StateHashes; reason: 'join' | 'rejoin' | 'resync' | 'restore'; gameOver?: GameOver; rng?: RngShare }
   /** Rejoin within the kept log: the results the client missed, in order. */
   | { t: 'catch_up'; fromSeq: number; results: ResultMessage[] }
   /** Godot action_result. */
@@ -81,6 +81,17 @@ export type ServerMessage =
   | ({ t: 'game_over' } & GameOver)
   /** Protocol error (bad hello, unknown room, wrong token): the connection is closed after it. */
   | { t: 'error'; reason: string };
+
+/**
+ * The room's seed source after a result (Room option `shareRng`): what a
+ * client needs to run the engine in lockstep (src/replica.ts) — test-mode
+ * seed + shared counter (the engine's phase-transition rolls). Sharing it
+ * lets clients predict dice: for trusted / test rooms only.
+ */
+export interface RngShare {
+  testModeSeed: string | null;
+  counter: number;
+}
 
 export interface GameOver {
   /** Winning player (0 = none). */
@@ -104,6 +115,8 @@ export interface ResultMessage {
   phase: number;
   /** Engine events (decision prompts, VP, phase changes) for the UI. */
   events: unknown[];
+  /** The room's seed source after the action (only with Room option `shareRng`). */
+  rng?: RngShare;
 }
 
 /** JSON round trip (what a real transport does); used by the in-process transport and tests. */

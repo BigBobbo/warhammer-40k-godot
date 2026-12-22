@@ -10,7 +10,7 @@
 import { applyBatches } from './apply.ts';
 import { sameHashes, stateHashes } from './hash.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
-import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage, StateHashes } from './protocol.ts';
+import type { ClientMessage, Dict, GameOver, ResultMessage, RngShare, ServerMessage, StateHashes } from './protocol.ts';
 import type { Decision } from './decisions.ts';
 
 export interface ClientOptions {
@@ -50,6 +50,8 @@ export class NetClient {
   timer: Extract<ServerMessage, { t: 'timer' }> | null = null;
   /** Set when the room ended the game (timeouts); the engine's own game end is in state.meta. */
   gameOver: GameOver | null = null;
+  /** The room's seed source at `seq` (rooms with shareRng). */
+  rng: RngShare | null = null;
   /** Decisions this seat must answer (by id). */
   readonly decisions = new Map<string, Decision>();
   /** Decisions another seat is making (by id). */
@@ -107,6 +109,7 @@ export class NetClient {
         this.seq = msg.seq;
         this.awaitingSnapshot = false;
         if (msg.gameOver !== undefined) this.gameOver = msg.gameOver;
+        if (msg.rng !== undefined) this.rng = msg.rng;
         if (!sameHashes(stateHashes(this.state), msg.hashes)) this.errors.push(`snapshot ${msg.seq} does not hash like the room's (transport corrupted the state?)`);
         break;
       case 'catch_up':
@@ -160,6 +163,7 @@ export class NetClient {
     this.o.localEffect?.(this.state);
     applyBatches(this.state, r.batches);
     this.seq = r.seq;
+    if (r.rng !== undefined) this.rng = r.rng;
     const local = stateHashes(this.state);
     if (!sameHashes(local, r.hashes)) {
       this.desyncs.push({ seq: r.seq, kind: 'hash', expected: r.hashes, actual: local });

@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { PhaseRegistry } from '@w40k/engine/core';
+import { SeedSource } from '@w40k/engine/rng';
 import type { Action, EngineContext, PhaseHandler, State } from '@w40k/engine/core';
 import { engineContextFor, fromBundle, replay } from '@w40k/engine/replay';
 import type { ReplayReport, ReplaySource } from '@w40k/engine/replay';
@@ -65,6 +66,6 @@ export function loadOpening(): Opening {
   return { source, report, script };
 }
 
-export function freshContext(source: ReplaySource): EngineContext {
-  return engineContextFor(source);
+export function freshContext(source: ReplaySource, seeds?: SeedSource): EngineContext {
+  return seeds === undefined ? engineContextFor(source) : engineContextFor(source, { seeds });
 }

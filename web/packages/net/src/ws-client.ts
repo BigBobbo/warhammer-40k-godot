@@ -22,6 +22,8 @@ export type WebSocketCtor = new (url: string) => WebSocketLike;
 export interface WsClientOptions extends Omit<ClientOptions, 'send'> {
   /** WebSocket constructor (default: globalThis.WebSocket). */
   WebSocket?: WebSocketCtor;
+  /** The socket closed (any reason; reconnect policy is the caller's). */
+  onClose?: (ev: { code: number; reason: string }) => void;
 }
 
 const OPEN = 1;
@@ -34,6 +36,7 @@ export class WsClientLink {
   /** Close codes of the sockets this link had (4002 = replaced, ...). */
   readonly closes: Array<{ code: number; reason: string }> = [];
   private ws: WebSocketLike | null = null;
+  private readonly onClose?: (ev: { code: number; reason: string }) => void;
   private readonly Ctor: WebSocketCtor;
   private waiters: Array<{ pred: () => boolean; resolve: () => void }> = [];
 
@@ -43,7 +46,8 @@ export class WsClientLink {
     const Ctor = o.WebSocket ?? g;
     if (Ctor === undefined) throw new Error('WsClientLink: no WebSocket implementation');
     this.Ctor = Ctor;
-    const { WebSocket: _ws, ...co } = o;
+    const { WebSocket: _ws, onClose, ...co } = o;
+    this.onClose = onClose;
     this.client = new NetClient({
       ...co,
       send: (msg) => {
@@ -82,6 +86,7 @@ export class WsClientLink {
       ws.onclose = (ev) => {
         this.closes.push({ code: ev.code, reason: ev.reason });
         if (this.ws === ws) this.ws = null;
+        this.onClose?.({ code: ev.code, reason: ev.reason });
         if (!settled) {
           settled = true;
           reject(new Error(`closed ${ev.code} ${ev.reason}`));

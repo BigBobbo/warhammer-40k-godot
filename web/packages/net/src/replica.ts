@@ -1,0 +1,196 @@
+// A lockstep replica of the room's game on a client: the client's own engine
+// over its own copy of the state, for code that needs SYNCHRONOUS dispatch
+// results (an AI driver's move chains, a UI's instant feedback). The room
+// stays the authority:
+//   * act(action): dispatch locally (speculative) AND send to the room; the
+//     room's result for it must hash the same (else: resync);
+//   * every other result (the other seat's actions, the room's own — START_GAME,
+//     timeouts) is replayed on the replica in sequence order and must hash
+//     like the room's (else: resync);
+//   * a refusal of a sent action, an interleaved foreign result while ours are
+//     in flight, or a hash mismatch -> resync: the replica takes the client's
+//     authoritative copy (NetClient.state) and the room's seed counter once
+//     nothing of ours is in flight.
+// Needs a room with `shareRng` (the engine's phase-transition rolls come from
+// the room's shared test-mode counter; actions are seeded by it too unless
+// they carry payload.rng_seed). The NetClient keeps doing its own hash check
+// (desyncs); replica mismatches are counted separately (`mismatches`).
+
+import { dispatch } from '@w40k/engine/core';
+import type { Action, DispatchResult, EngineContext, State } from '@w40k/engine/core';
+import { computeStateHash } from '@w40k/engine/state';
+import type { NetClient } from './client.ts';
+import type { Dict, ResultMessage, RngShare, ServerMessage } from './protocol.ts';
+
+export interface ReplicaOptions {
+  seat: number;
+  /** The engine context for a state at the room's seed source (built again on every resync). */
+  ctxFor: (state: State, rng: RngShare | null) => EngineContext;
+  /** The same peer-local effect the room runs before each action. */
+  localEffect?: (state: State) => void;
+}
+
+export interface ReplicaHooks {
+  /** Replay an action the room applied that is not ours (default: dispatch on the replica). An AI driver passes driver.submit so its event handlers run. */
+  replay?: (action: Dict) => void;
+  /** The room's START_GAME (default: startPhase on the replica). */
+  start?: () => void;
+  /** After a resync (the state object is the same, its contents replaced). */
+  resynced?: () => void;
+}
+
+interface Sent {
+  type: string;
+  hash: number;
+}
+
+export class Replica {
+  readonly o: ReplicaOptions;
+  readonly client: NetClient;
+  readonly state: State;
+  ctx: EngineContext;
+  hooks: ReplicaHooks = {};
+  /** Our actions dispatched locally and sent, waiting for the room's result. */
+  readonly sent: Sent[] = [];
+  /** Why the replica had to resync (diagnostics; 0 = pure lockstep). */
+  readonly mismatches: string[] = [];
+  resyncs = 0;
+  /** Results replayed / own results confirmed. */
+  replayed = 0;
+  confirmed = 0;
+  #replaying = false;
+  #needResync = false;
+  #seq = -1;
+
+  constructor(client: NetClient, o: ReplicaOptions) {
+    if (client.state === null) throw new Error('Replica: the client has no state yet (connect first)');
+    this.client = client;
+    this.o = o;
+    this.state = structuredClone(client.state) as State;
+    this.ctx = o.ctxFor(this.state, client.rng);
+    this.#seq = client.seq;
+  }
+
+  /** The room seq the replica's state corresponds to (excluding our in-flight actions). */
+  get seq(): number {
+    return this.#seq;
+  }
+
+  get inFlight(): number {
+    return this.sent.length;
+  }
+
+  get hash(): number {
+    return computeStateHash(this.state as never);
+  }
+
+  /**
+   * The dispatch to give local code: our own action -> act() (local + sent),
+   * or, while a room result is being replayed through a hook, a plain local
+   * dispatch.
+   */
+  dispatch(action: Dict): DispatchResult {
+    return this.#replaying ? this.#local(action) : this.act(action);
+  }
+
+  /** Dispatch our action locally and send it to the room (only if the engine accepted it here). */
+  act(action: Dict): DispatchResult {
+    const sentCopy = structuredClone(action);
+    const r = this.#local(action);
+    if (r.success) {
+      this.sent.push({ type: String(action.type ?? ''), hash: this.hash });
+      this.client.submit(sentCopy);
+    } else {
+      // A refused dispatch can keep mid-action writes (as Godot) and the local effect ran:
+      // not sent, so take the room's state back.
+      this.#needResync = true;
+      if (this.sent.length === 0) this.resync();
+    }
+    return r;
+  }
+
+  /** Feed every message the client handled (NetClient onMessage), in order. */
+  onMessage(msg: ServerMessage): void {
+    switch (msg.t) {
+      case 'result':
+        this.#onResult(msg);
+        break;
+      case 'catch_up':
+        for (const r of msg.results) if (r.seq > this.#seq) this.#onResult(r);
+        break;
+      case 'snapshot':
+        this.sent.length = 0;
+        this.#needResync = true;
+        break;
+      case 'rejected':
+        if (this.sent.length > 0) {
+          const s = this.sent.shift()!;
+          this.#mismatch(`room refused our ${s.type}: ${msg.reason}`);
+        }
+        break;
+      default:
+        return;
+    }
+    if (this.#needResync && this.sent.length === 0) this.resync();
+  }
+
+  /** Take the client's authoritative state and the room's seed source. */
+  resync(): void {
+    const src = this.client.state;
+    if (src === null) return;
+    for (const k of Object.keys(this.state)) delete (this.state as Dict)[k];
+    Object.assign(this.state, structuredClone(src));
+    const fresh = this.o.ctxFor(this.state, this.client.rng);
+    this.ctx.seeds = fresh.seeds;
+    this.#seq = this.client.seq;
+    this.#needResync = false;
+    this.resyncs += 1;
+    this.hooks.resynced?.();
+  }
+
+  #local(action: Dict): DispatchResult {
+    this.o.localEffect?.(this.state);
+    return dispatch(this.ctx, this.state, action as Action);
+  }
+
+  #onResult(r: ResultMessage): void {
+    if (r.seq <= this.#seq) return;
+    this.#seq = r.seq;
+    if (this.#needResync) return; // the resync will take the client's state
+    if (this.sent.length > 0) {
+      if (r.by !== this.o.seat) {
+        this.#mismatch(`result ${r.seq} (${String(r.action?.type)} by ${r.by}) arrived while ${this.sent.length} of ours were in flight`);
+        return;
+      }
+      const s = this.sent.shift()!;
+      this.confirmed += 1;
+      if (s.type !== String(r.action?.type ?? '') || s.hash !== r.hashes.state) this.#mismatch(`our ${s.type} -> room's ${String(r.action?.type)} at ${r.seq}: hash ${s.hash} vs ${r.hashes.state}`);
+      return;
+    }
+    // (ours but not dispatched here — sent before a reload or from another tab — is replayed too)
+    this.#replaying = true;
+    try {
+      if (r.by === 0 && r.action?.type === 'START_GAME') {
+        this.o.localEffect?.(this.state);
+        if (this.hooks.start) this.hooks.start();
+        else throw new Error('Replica: START_GAME needs hooks.start (startPhase on the replica)');
+      } else if (this.hooks.replay) {
+        this.hooks.replay(structuredClone(r.action));
+      } else {
+        const res = this.#local(structuredClone(r.action));
+        if (!res.success) this.#mismatch(`replaying ${String(r.action?.type)} (seq ${r.seq}) failed here: ${res.error}`);
+      }
+    } catch (e) {
+      this.#mismatch(`replaying ${String(r.action?.type)} (seq ${r.seq}) threw: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      this.#replaying = false;
+    }
+    this.replayed += 1;
+    if (!this.#needResync && this.hash !== r.hashes.state) this.#mismatch(`after replaying ${String(r.action?.type)} (seq ${r.seq}): hash ${this.hash} vs room ${r.hashes.state}`);
+  }
+
+  #mismatch(why: string): void {
+    this.mismatches.push(why);
+    this.#needResync = true;
+  }
+}

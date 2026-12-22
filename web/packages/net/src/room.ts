@@ -67,6 +67,8 @@ export interface RoomOptions {
    * when set. `max`: connection cap (default 32).
    */
   spectators?: { token?: string; max?: number };
+  /** Send the seed source with snapshots and results (lockstep clients, src/replica.ts). Lets clients predict dice: trusted / test rooms only. */
+  shareRng?: boolean;
   /** Restore only: the sequence number and private bookkeeping the state corresponds to. */
   seq?: number;
   roomState?: Dict;
@@ -97,6 +99,7 @@ export class Room {
   private readonly sinks = new Map<number, Sink>();
   private readonly watchers = new Map<string, Sink>();
   private readonly spectate: { token?: string; max: number } | null;
+  private readonly shareRng: boolean;
   private readonly observers: Array<(r: ResultMessage) => void> = [];
   private ended: GameOver | null;
   /** Open decisions, oldest first (see decisions.ts). */
@@ -119,6 +122,7 @@ export class Room {
     this.keepResults = Math.max(0, o.keepResults ?? 200);
     this.seq = o.seq ?? 0;
     this.stampCounter = Number(o.roomState?.stampCounter ?? 0);
+    this.shareRng = o.shareRng === true;
     this.spectate = o.spectators === undefined ? null : { token: o.spectators.token, max: Math.max(0, o.spectators.max ?? 32) };
     this.ended = (o.roomState?.gameOver as GameOver | undefined) ?? null;
     this.decisions = Array.isArray(o.roomState?.decisions) ? (structuredClone(o.roomState.decisions) as Decision[]) : [];
@@ -393,6 +397,7 @@ export class Room {
       phase: Number(this.state.meta?.phase ?? -1),
       events: wire(res.events ?? []),
     };
+    if (this.shareRng) result.rng = this.ctx.seeds.snapshot();
     const changes = this.updateDecisions(result);
     this.log.push(result);
     while (this.log.length > this.keepResults) this.log.shift();
@@ -479,6 +484,7 @@ export class Room {
   private snapshotMessage(player: number, reason: 'join' | 'rejoin' | 'resync' | 'restore'): ServerMessage {
     const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: stateHashes(this.state), reason };
     if (this.ended !== null) m.gameOver = { ...this.ended };
+    if (this.shareRng) m.rng = this.ctx.seeds.snapshot();
     return m;
   }
 
