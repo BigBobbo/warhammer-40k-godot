@@ -11,10 +11,15 @@ import type { EngineContext } from '../core/registry.ts';
 import { missionCoreHooks } from '../missions/hooks.ts';
 import { SeedSource } from '../rng/seeds.ts';
 import { engineRegistry } from './registry.ts';
+import { engineDataTables } from './engine-data.ts';
+import { liveStratagemRules } from '../stratagems/live-rules.ts';
 import type { ReplaySource } from './source.ts';
 
 export function engineContextFor(source: ReplaySource, parts: Partial<Parameters<typeof createContext>[0]> = {}): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: source.rng.counter }) : new SeedSource();
-  const { hooks, ...rest } = parts;
-  return createContext({ registry: engineRegistry(), seats: seatsFromState(source.initialState), seeds, codex: registerCodexModules(), hooks: { ...missionCoreHooks(), ...(hooks ?? {}) }, ...rest });
+  const { hooks, data, stratagemRules, ...rest } = parts;
+  // Item 2.14: the stratagem / ability tables and the rules queries the stratagem layer can get from ported modules.
+  const ctx = createContext({ registry: engineRegistry(), seats: seatsFromState(source.initialState), seeds, codex: registerCodexModules(), hooks: { ...missionCoreHooks(), ...(hooks ?? {}) }, data: { ...engineDataTables(), ...(data ?? {}) }, ...rest });
+  ctx.stratagemRules = { ...liveStratagemRules(ctx), ...(stratagemRules ?? {}) };
+  return ctx;
 }
