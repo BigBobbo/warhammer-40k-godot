@@ -129,3 +129,15 @@ Codes as in the TS source comments (`GODOT DEFECT Z3-<n>` / notes in `web/packag
 - **Z3-2** `CustodesDetachments._magna_used` / `CustodesEnhancements._orb_hits` are static ledgers the attack resolvers write mid-resolution (Magna Imperator consume, Auriferous Orb hit tally), outside any result and both hashes; the TS attack sites call `magna_imperator_consume` / `note_ranged_hits` with `each` and drop the returned diffs. The Custodes hook applies the ledger write to `env.state` at once (and returns it), matching Godot's immediate static write. Better long-term: the attack pipeline applies the ledger diffs (owner: attack pipeline).
 - **Z3-3** `CustodesEnhancements.enh_key` / `CustodesDetachments.det_key` start with `replace(" ", " ")` — a plain-space no-op, so NBSP in a detachment / enhancement name is not normalised. The engine uses the data layer's one copy (`data/army/godot.ts` `detKey` / `enhKey`), which behaves the same. Latent.
 - Site findings (not Godot defects, fixed at the TS sites with the Godot evidence): `window_offers` is one hook name for three Godot sites — `StratagemManager.get_window_offers` (*Detachments modules, each module's offers PREPENDED in turn, StratagemManager.gd:1735-1743), `get_all_window_offers` (+ *Abilities modules, :1757-1763), `BasePhase._window_offers_for` / `_queue_katah_reopen` (CustodesKatah, BasePhase.gd:661-675); the sites now call `CodexHooks.concatOf` with their own modules. `EffectPrimitives.get_effect_invuln / worsen_ap / minus_damage` read `defence_mods_now` from OrkAbilities11e AND CustodesAbilities (best / max, EffectPrimitives.gd:615-627, 745-751, 795-801); `first` stopped at the Ork module — the site now asks each module (`firstOf`). The codex `use` / `use_rule_offer` / `use_katah` bodies apply their own diffs in Godot; the TS sites (`stratagems/use.ts`, `engine/windows/queue.ts`) now apply the returned diffs once.
+
+## From item 3.8 (Space Wolves codex stratagems, session Y5b)
+
+- No Godot defect copied: SWCodex11e / SWCodexCombat / SWCodexMovement / SWCodexCommand
+  match the goldens (`test/sw11e-stratagem-goldens.test.ts`) and the recorded windows
+  of the replay-astartes bundles with no deviation kept on purpose.
+- TS-port note (not a Godot defect): `SWCodexMovement._mobile_helps` (FENRISIAN FEROCITY AI)
+  must read `TerrainManager.terrain_features` with their 13.06 fields; the mission-geometry
+  conversion (`missions/util.ts stateTerrainPieces`: id / class / polygon only) makes every
+  dense piece look non-solid, so the score was always 0. Fixed for SW (`terrainFeatures`,
+  as Movement / Charge read it). The same read is in `space_marines/codex-b-action.ts`
+  `mobileHelps` (UPSTOPPABLE ADVANCE AI): reported to its owner, not changed here.
