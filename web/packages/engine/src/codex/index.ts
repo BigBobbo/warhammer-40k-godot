@@ -16,3 +16,4 @@ export { hasSwCommandAction, swAiCommandAction } from './space_wolves/ai.ts';
 export { aiDecide as smDetachmentsAAiDecide } from './space_marines/detachments-a.ts';
 export { aiDecide as smDetachmentsBAiDecide } from './space_marines/detachments-b.ts';
 export { aiDecide as swDetachmentsAiDecide } from './space_wolves/detachments.ts';
+export * as smAbilitiesC from './space_marines/abilities-c.ts';
