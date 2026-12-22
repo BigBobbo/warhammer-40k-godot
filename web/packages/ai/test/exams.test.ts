@@ -26,6 +26,7 @@ const godot = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url
 
 /** Decision rows that diverge for a known, named reason outside the AI (the owner fixes it). */
 const KNOWN_DIVERGENCE: { [id: string]: { seqs: number[]; why: string } } = {
+  // (sec02 #0, UNLEASH THE LIONS: matches since Z4 dispatches the Custodes stratagem rows.)
 };
 
 /**
@@ -34,6 +35,7 @@ const KNOWN_DIVERGENCE: { [id: string]: { seqs: number[]; why: string } } = {
  * When the owner ports it the rows must match outright: remove the entry then.
  */
 const KNOWN_NOT_PORTED: { [id: string]: RegExp } = {
+  // (sc02: the Ork Kult of Speed movement group AI (OrkCodexMovement.ai_score) is ported now (Z2); the rows match.)
 };
 
 /**

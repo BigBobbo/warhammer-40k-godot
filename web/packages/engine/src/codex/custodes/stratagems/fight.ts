@@ -664,6 +664,9 @@ export const custodesCodexFight: CodexStratagemGroup = {
   name: 'CustodesCodexFight',
   ids: IDS,
   implemented: IMPLEMENTED,
+  // Every row this group's rule functions answer (all of Godot's IMPLEMENTED; the stratagem goldens cover each).
+  // Written out, not IDS: a row added to IDS later is unported until it is listed here (dispatcher guard).
+  ported: ["anathema-blademastery-null-maiden-vigil", "duty-unto-death-auric-champions", "grim-responsibility-shadowkeepers", "shield-of-honour-guardians-of-the-throne", "avenge-the-fallen-honoured-companions", "emperors-domain-honoured-companions", "bearers-of-his-light-emissaries-imperatus", "slayers-of-nightmares-emissaries-imperatus", "indomitable-guardians-shadowkeepers", "lightning-wrath-dread-host", "honoured-interred-might-of-the-moritoi"],
   aiKind: AI_KIND,
   eligibleTargets,
   validate,

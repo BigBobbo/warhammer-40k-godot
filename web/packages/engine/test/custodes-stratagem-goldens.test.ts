@@ -274,3 +274,30 @@ test('Custodes stratagem goldens: coverage', { skip: golden === null ? 'golden n
   // INDOMITABLE GUARDIANS needs a live Fight phase ("eligible to fight"): not reachable by the exporter.
   assert.deepEqual(missing, ['indomitable-guardians-shadowkeepers'], `never applied: ${missing.join(', ')}`);
 });
+
+test('Custodes groups declare `ported` (dispatcher guard): every group lists its whole IDS, together exactly the golden rows', { skip: golden === null ? 'golden not exported' : false }, () => {
+  const g = golden as Obj;
+  const groups = D.groups;
+  assert.deepEqual(groups.map((x) => x.name), ['CustodesCodexFight', 'CustodesCodexShooting', 'CustodesCodexMovement', 'CustodesCodexOther']);
+  for (const grp of groups) {
+    assert.ok(grp.ported !== undefined, `${grp.name} declares ported`);
+    assert.deepEqual([...grp.ported!], [...grp.ids], `${grp.name}: ported = its IDS, in order`);
+    for (const id of grp.ported!) assert.equal(grp.implemented[id], true, `${grp.name}: ${id} is implemented in Godot`);
+  }
+  const declared = groups.flatMap((x) => [...x.ported!]).sort();
+  assert.equal(new Set(declared).size, declared.length, 'no row declared twice');
+  assert.deepEqual(declared, (g.strats as Obj[]).map((s) => String(s.csv_id)).sort(), 'the declared rows are the golden rows');
+});
+
+test('Custodes dispatcher guard: FURY OF THE EMPEROR withheld from `ported` raises at its unit_declares_charge offer instead of offering nothing', { skip: golden === null ? 'golden not exported' : false }, () => {
+  const fury = (golden as Obj).strats.find((s: Obj) => s.csv_id === 'fury-of-the-emperor-lions-of-the-emperor');
+  assert.ok(fury, 'FURY row in the goldens');
+  const grp = D.groups.find((x) => x.name === 'CustodesCodexOther')! as { ported?: readonly string[] };
+  const saved = grp.ported;
+  try {
+    grp.ported = saved!.filter((id) => id !== fury.csv_id);
+    assert.throws(() => D.eligibleTargets({} as HookEnv, fury, 1, 'unit_declares_charge', {}), (e: unknown) => e instanceof Error && e.name === 'UnportedRuleError' && /FURY OF THE EMPEROR/.test(e.message) && /fury-of-the-emperor-lions-of-the-emperor/.test(e.message));
+  } finally {
+    grp.ported = saved;
+  }
+});
