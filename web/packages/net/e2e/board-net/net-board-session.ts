@@ -10,6 +10,7 @@ import { LiveSession } from '@w40k/board';
 import type { ContextFactory, Verdict } from '@w40k/board';
 import type { WsClientLink } from '@w40k/net/ws-client';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
 export class NetBoardSession extends LiveSession {

@@ -253,6 +253,34 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
   as Movement / Charge read it). The same read is in `space_marines/codex-b-action.ts`
   `mobileHelps` (UPSTOPPABLE ADVANCE AI): reported to its owner, not changed here.
 
+## From R1 (Godot recordings: SM/SW batch, exporter 2.1.0, session R1)
+
+- **R1-1** (recording, not copied into the engine) `PhaseManager.transition_to_phase`
+  disconnects the outgoing instance's `action_taken` (PhaseManager.gd "Sever signals
+  BEFORE queue_free") before `BasePhase.execute_action` emits it, and
+  `_on_phase_action_taken` drops actions once `game_ended`: every action that completes
+  its phase inside `process_action` (END_COMMAND / END_MOVEMENT / END_SHOOTING /
+  END_CHARGE / END_FIGHT, heroic-intervention steps, CONSOLIDATE, rapid-ingress
+  declines, ~50 per game) never reaches `phase_log` or a PhaseManager listener, and
+  Godot applies its diffs AFTER the transition it caused. The engine pipeline mirrors
+  this (no action_taken / TurnManager / phase_log entry when the action left its phase;
+  TxObserver.unroutedActionTaken is the 2.1.0 hash point). Exporter 2.1.0 records these
+  actions (`records_phase_completions`); 2.0.0 bundles lack them (the replayer infers).
+- **R1-2** `MovementPhase._ork11e_auto_reactive_move` (the AI reactive move, inside the
+  opponent's CONFIRM_UNIT_MOVE) calls `_process_confirm_unit_move` for a move no BEGIN_*
+  started, which always emits `remove flags.move_cap_inches` / `remove
+  flags.movement_active` for keys that do not exist; `GameState._remove_property` ignores
+  them silently. Recorded as-is (SM/SW g29 step 604, g32 step 149); the diff applier
+  counts them as no-ops (segments.ts applyRecorded and the replay-astartes diff-only test
+  accept exactly that).
+- **R1-3** (not a defect, a recording rule) `ScoutPhase` sets `meta.active_player` itself
+  (on entry when the first player has no scouts, and when one player's scouts are done);
+  TurnManager only writes it when SCOUT completes. Recorded mode keeps active-player writes
+  of steps recorded in SCOUT (recorded.ts PHASE_OWNED_ACTIVE_PLAYER).
+- **R1-4** (recording) `secondary_missions.rng` exists only in 2.1.0 snapshots (Godot never
+  saves SecondaryMissionManager._rng and no diff updates it): `fromBundle` keeps it out of
+  `initialState` (`initialSecondaryRng`), or a rebuilt state would carry a stale deck RNG.
+
 ## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
 Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
 - **Z5-A1** Thunderhawk Assault Gunship mortal wounds (`SMAbilitiesA`): only the bodyguard component gets a dice roller, so attached characters get no Feel No Pain; the overflow to the characters is wounds applied minus the bodyguard's remaining wounds, not the wounds actually left over (`abilities-a-cards.ts`).
