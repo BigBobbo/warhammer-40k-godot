@@ -267,6 +267,8 @@ export class ConsolidationMove extends PileInMove {
         }
         break;
       case 'objective': {
+        // GODOT DEFECT R4: with no objective selected Godot raises a script error inside
+        // MissionManager (objective.position on {}) and reads false; here: false, no error.
         const obj = objectiveById(board, str(get(context, 'objective', '')));
         const features = stateTerrainPieces(env.state);
         let inRange = false;

@@ -13,7 +13,8 @@
 // (each implementation narrows the candidate list it is handed); the hook
 // registry types it "concat" with neutral [] — which would empty the list — so
 // it is consulted only when an implementation is registered, and then each
-// implementation must return the full narrowed list. Flagged to the codex owner.
+// implementation must return the full narrowed list. Flagged to the codex owner. GODOT DEFECT R6
+// (hook registry, not a rule defect): .llm/godot-defects-copied.md.
 
 import { str } from '../compat/format.ts';
 import { truthy } from '../core/queries.ts';
