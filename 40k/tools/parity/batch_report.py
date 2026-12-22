@@ -104,6 +104,13 @@ def summarize(path, B):
         "snapshots": len(B["snapshots"]), "gz_bytes": os.path.getsize(path),
         "game_seconds": B["stats"].get("game_seconds"), "final_hash": B["final_state_hash"],
         "git_commit": B.get("git_commit"),
+        "version": B.get("version"),
+        "windows": B["stats"].get("ai_window_decisions", 0),
+        "windows_used": B["stats"].get("ai_window_decisions_used", 0),
+        "unrecorded": B["stats"].get("actions_with_unrecorded_diffs", 0),
+        "selfcheck": B["stats"].get("diff_selfcheck_failures", []),
+        "big_booms": sum(1 for e in B["actions"] if e["action"].get("type") == "ASSIGN_TARGET"
+                         and "supa-kannon" in str(e["action"].get("payload", {}).get("weapon_id", "")).lower()),
     }
 
 
@@ -113,6 +120,10 @@ def main():
     firsts = [f for f in files if re.match(r"^g\d\d_[a-z]+_.+_\d+\.json\.gz$", os.path.basename(f))]
     reruns = [f for f in files if f not in firsts]
     committed = set(os.listdir(a["committed"])) if os.path.isdir(a["committed"]) else set()
+    manifest = {}
+    mpath = os.path.join(a["committed"], "MANIFEST.json")
+    if os.path.exists(mpath):
+        manifest = {e["file"]: e for e in json.load(open(mpath, encoding="utf-8")).get("bundles", [])}
     rows = []
     for f in firsts:
         B = load(f)
@@ -153,25 +164,35 @@ def main():
     w("")
     w("## Per bundle")
     w("")
-    w("| id | P1 vs P2 | map (layout) | deployment | primaries P1 / P2 | seed | status | rounds | actions | types | VP P1-P2 | rng ctr | gz KB | committed |")
-    w("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    commits = sorted(set(r["git_commit"] for r in rows))
+    w("Bundle format: %s. Godot commit: %s." % (", ".join(sorted(set("v%s" % r["version"] for r in rows))) or "?",
+                                                ", ".join("`%s`" % c for c in commits) or "?"))
+    w("")
+    w("| id | P1 vs P2 | map (layout) | deployment | primaries P1 / P2 | seed | status | rounds | actions | types | VP P1-P2 | rng ctr | AI windows (used) | actions w/ unrecorded diffs | gz KB | committed |")
+    w("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     tot_gz = 0
     tot_committed = 0
     for r in rows:
         name = os.path.basename(r["path"])
-        com = name in committed
+        com = "yes" if name in committed else ("manifest only" if name in manifest else "no")
         tot_gz += r["gz_bytes"]
-        if com:
+        if com == "yes":
             tot_committed += r["gz_bytes"]
-        w("| %s | %s vs %s | %s | %s | %s / %s | %d | %s | %d | %d | %d | %s-%s | %d | %d | %s |" % (
+        w("| %s | %s vs %s | %s | %s | %s / %s | %d | %s | %d | %d | %d | %s-%s | %d | %d (%d) | %d | %d | %s |" % (
             r["id"][:3], r["p1"], r["p2"], r["layout"], r["deployment"],
             r["primaries"].get("1", "?"), r["primaries"].get("2", "?"), r["seed"], r["status"], r["rounds"],
-            r["actions"], len(r["types"]), r["vp"][0], r["vp"][1], r["rng_end"], r["gz_bytes"] // 1024,
-            "yes" if com else "no"))
+            r["actions"], len(r["types"]), r["vp"][0], r["vp"][1], r["rng_end"], r["windows"], r["windows_used"],
+            r["unrecorded"], r["gz_bytes"] // 1024, com))
     w("")
-    w("Total: %d bundles, %d actions, %.1f MB gzip; committed %d bundles, %.2f MB." % (
+    w("Total: %d bundles, %d actions, %.1f MB gzip; committed %d bundles, %.2f MB; %d more generated only (sha256 in MANIFEST.json)." % (
         len(rows), sum(r["actions"] for r in rows), tot_gz / 1e6,
-        sum(1 for r in rows if os.path.basename(r["path"]) in committed), tot_committed / 1e6))
+        sum(1 for r in rows if os.path.basename(r["path"]) in committed), tot_committed / 1e6,
+        sum(1 for r in rows if not manifest.get(os.path.basename(r["path"]), {}).get("committed", True))))
+    w("")
+    w("AI stratagem-window decisions recorded: %d (%d used a stratagem). Diff self-check failures: %d. "
+      "Big Booms (supa-kannon ASSIGN_TARGET) actions: %d." % (
+        sum(r["windows"] for r in rows), sum(r["windows_used"] for r in rows),
+        sum(len(r["selfcheck"]) for r in rows), sum(r["big_booms"] for r in rows)))
     w("")
     w("### Phases reached, stratagems used, secondary cards seen")
     w("")
@@ -240,7 +261,7 @@ def main():
                 continue
             r = compare(load(base), load(f))
             if r["identical"]:
-                w("| %s | IDENTICAL | %d actions, all hashes, counters, phase events and snapshots equal; final hash %s |" % (
+                w("| %s | IDENTICAL | %d actions; every action, state + extended hash, RNG counter, diff, phase event, AI window decision and snapshot equal; final hash %s |" % (
                     os.path.basename(base)[:3], r["actions"][0], r["final_state_hash"]))
             else:
                 w("| %s | DIVERGED | %s |" % (os.path.basename(base)[:3], json.dumps(r["first_divergence"], default=str)[:600].replace("|", "/")))
