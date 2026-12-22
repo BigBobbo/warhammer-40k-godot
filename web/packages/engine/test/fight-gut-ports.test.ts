@@ -348,3 +348,155 @@ test('test_consolidate_objective_choice_11e: the player picks the objective of a
   assert.ok(scoredT.length > 0 && scoredT[0] === 'obj_center', JSON.stringify(scoredT));
   assert.ok(scoredT.includes('obj_nml_9'), JSON.stringify(scoredT));
 });
+
+// ── tests/unit/test_counter_offensive.gd ───────────────────────────────
+
+import { getStratagem, activeEffects } from '../src/stratagems/registry.ts';
+import { canUseStratagem } from '../src/stratagems/validate.ts';
+import { useStratagem } from '../src/stratagems/use.ts';
+import { counterOffensiveEligibleUnits, isCounterOffensiveAvailable } from '../src/stratagems/core/charge-fight.ts';
+import { FIGHT_DEFAULT } from '../src/phases/state.generated.ts';
+
+function coUnit(id: string, n: number, owner: number, keywords: string[] = ['INFANTRY'], save = 3, toughness = 4, wounds = 1): Obj {
+  const models: Obj[] = [];
+  for (let i = 0; i < n; i++) models.push({ id: `m${i + 1}`, wounds, current_wounds: wounds, base_mm: 32, position: { x: 100 + i * 20 + (owner - 1) * 5, y: 100 }, alive: true, status_effects: [] });
+  return { id, squad_id: id, owner, status: 2, meta: { name: `Test Unit ${id}`, keywords, stats: { move: 6, toughness, save, wounds, leadership: 7, objective_control: 1 }, weapons: [], abilities: [] }, models, flags: {} };
+}
+
+function coScenario(activePlayer = 2): ReturnType<typeof fightGame> {
+  const units: Obj = {};
+  const a1 = coUnit('U_P1_A', 5, 1);
+  a1.models.forEach((m: Obj, i: number) => (m.position = { x: 100 + i * 20, y: 100 }));
+  const b1 = coUnit('U_P1_B', 3, 1);
+  b1.models.forEach((m: Obj, i: number) => (m.position = { x: 300 + i * 20, y: 100 }));
+  const a2 = coUnit('U_P2_A', 5, 2);
+  a2.models.forEach((m: Obj, i: number) => (m.position = { x: 105 + i * 20, y: 100 }));
+  const b2 = coUnit('U_P2_B', 3, 2);
+  b2.models.forEach((m: Obj, i: number) => (m.position = { x: 305 + i * 20, y: 100 }));
+  Object.assign(units, { U_P1_A: a1, U_P1_B: b1, U_P2_A: a2, U_P2_B: b2 });
+  return fightGame(units, { activePlayer, battleRound: 2, cp: [5, 5] });
+}
+
+function coAttached(): ReturnType<typeof fightGame> {
+  const g = coScenario();
+  const ch = coUnit('U_P1_CHAR', 1, 1, ['INFANTRY', 'CHARACTER'], 2, 6, 6);
+  ch.models[0].position = { x: 110, y: 100 };
+  ch.meta.name = 'Blade Champion';
+  g.state.units.U_P1_CHAR = ch;
+  g.state.units.U_P1_A.meta.name = 'Custodian Guard';
+  g.state.units.U_P1_CHAR.attached_to = 'U_P1_A';
+  g.state.units.U_P1_A.attachment_data = { attached_characters: ['U_P1_CHAR'] };
+  return g;
+}
+
+const ids = (rows: Obj[]): string[] => rows.map((r) => String(r.unit_id));
+
+test('test_counter_offensive: definition, CP, once per phase, 11e opponent-turn-only', () => {
+  const g = coScenario();
+  const s = getStratagem(g.ctx, g.state, 'counter_offensive');
+  assert.ok(Object.keys(s).length > 0, 'Counter-Offensive should be loaded');
+  assert.equal(s.name, 'COUNTER-OFFENSIVE');
+  assert.equal(s.cp_cost, 2);
+  assert.equal(s.timing.turn, 'either');
+  assert.equal(s.timing.phase, 'fight');
+  assert.equal(s.timing.trigger, 'after_enemy_fought');
+  assert.equal(s.effects.length, 1);
+  assert.equal(s.effects[0].type, 'fight_next');
+  assert.equal(s.restrictions.once_per, 'phase');
+  assert.ok(isCounterOffensiveAvailable(g.ctx, g.state, 1).available, 'available with sufficient CP');
+  for (const cp of [0, 1]) {
+    const h = coScenario();
+    h.state.players['1'].cp = cp;
+    assert.ok(!isCounterOffensiveAvailable(h.ctx, h.state, 1).available, `not available with ${cp} CP`);
+  }
+  const h = coScenario();
+  assert.ok(useStratagem(h.ctx, h.state, new TxC(h.state), 1, 'counter_offensive', 'U_P1_A').success);
+  assert.ok(!isCounterOffensiveAvailable(h.ctx, h.state, 1).available, 'not available after use (once per phase)');
+  assert.ok(!canUseStratagem(h.ctx, h.state, 1, 'counter_offensive').can_use);
+});
+
+test('test_counter_offensive: eligible units (engagement, fought, battle-shock, owner, CP, dead, attached units, 12.04 list)', () => {
+  let g = coScenario();
+  let e = counterOffensiveEligibleUnits(g.ctx, g.state, 1, []);
+  assert.ok(e.length > 0 && ids(e).includes('U_P1_A'));
+  assert.ok(!ids(counterOffensiveEligibleUnits(g.ctx, g.state, 1, ['U_P1_A'])).includes('U_P1_A'), 'fought unit excluded');
+  g.state.units.U_P1_A.flags.battle_shocked = true;
+  assert.ok(!ids(counterOffensiveEligibleUnits(g.ctx, g.state, 1, [])).includes('U_P1_A'), 'battle-shocked excluded');
+  g = coScenario();
+  g.state.units.U_P1_B.models.forEach((m: Obj, i: number) => (m.position = { x: 9000 + i * 20, y: 9000 }));
+  assert.ok(!ids(counterOffensiveEligibleUnits(g.ctx, g.state, 1, [])).includes('U_P1_B'), 'not in engagement range excluded');
+  g = coScenario();
+  for (const r of counterOffensiveEligibleUnits(g.ctx, g.state, 1, [])) assert.equal(g.state.units[r.unit_id].owner, 1);
+  g.state.players['1'].cp = 0;
+  assert.equal(counterOffensiveEligibleUnits(g.ctx, g.state, 1, []).length, 0, 'no rows with 0 CP');
+  g = coScenario();
+  assert.equal(counterOffensiveEligibleUnits(g.ctx, g.state, 1, ['U_P1_A', 'U_P1_B']).length, 0, 'none when all fought');
+  for (const m of g.state.units.U_P1_A.models) m.alive = false;
+  assert.ok(!ids(counterOffensiveEligibleUnits(g.ctx, g.state, 1, [])).includes('U_P1_A'), 'dead unit excluded');
+
+  g = coAttached();
+  e = counterOffensiveEligibleUnits(g.ctx, g.state, 1, []);
+  assert.ok(ids(e).includes('U_P1_A') && !ids(e).includes('U_P1_CHAR'), '19.01: no row for the attached character');
+  assert.equal(e.find((r) => r.unit_id === 'U_P1_A')!.unit_name, 'Custodian Guard + Blade Champion');
+  assert.ok(!ids(counterOffensiveEligibleUnits(g.ctx, g.state, 1, ['U_P1_CHAR'])).includes('U_P1_A'), 'the Attached unit fights once');
+  g.state.units.U_P1_CHAR.flags.battle_shocked = true;
+  assert.ok(!ids(counterOffensiveEligibleUnits(g.ctx, g.state, 1, [])).includes('U_P1_A'), 'battle-shocked component blocks the unit');
+  g = coAttached();
+  for (const m of g.state.units.U_P1_A.models) m.alive = false;
+  e = counterOffensiveEligibleUnits(g.ctx, g.state, 1, []);
+  assert.ok(ids(e).includes('U_P1_CHAR') && !ids(e).includes('U_P1_A'), '19.05: the character stands alone');
+  g = coAttached();
+  e = counterOffensiveEligibleUnits(g.ctx, g.state, 1, [], ['U_P1_B']);
+  assert.ok(ids(e).includes('U_P1_B') && !ids(e).includes('U_P1_A'), '15.12 TARGET is the 12.04 list');
+  e = counterOffensiveEligibleUnits(g.ctx, g.state, 1, [], ['U_P1_CHAR']);
+  assert.ok(ids(e).includes('U_P1_A') && !ids(e).includes('U_P1_CHAR'), 'eligible when ANY component is');
+});
+
+test('test_counter_offensive: CP deduction, usage, active effect; 11e own-turn block; FightPhase state + validation', () => {
+  let g = coScenario();
+  const cp0 = g.state.players['1'].cp;
+  const r = useStratagem(g.ctx, g.state, new TxC(g.state), 1, 'counter_offensive', 'U_P1_A');
+  assert.ok(r.success);
+  assert.equal(g.state.players['1'].cp, cp0 - 2);
+  assert.ok(!Object.prototype.hasOwnProperty.call(g.state.units.U_P1_A.flags, 'stratagem_counter_offensive'));
+  const last = activeEffects(g.state).at(-1)!;
+  assert.equal(last.stratagem_id, 'counteroffensive_11e');
+  assert.equal(last.player, 1);
+  assert.equal(last.target_unit_id, 'U_P1_A');
+  assert.equal(last.expires, 'end_of_phase');
+  g = coScenario();
+  g.state.players['1'].cp = 2;
+  assert.ok(isCounterOffensiveAvailable(g.ctx, g.state, 1).available);
+  assert.ok(useStratagem(g.ctx, g.state, new TxC(g.state), 1, 'counter_offensive', 'U_P1_A').success);
+  assert.equal(g.state.players['1'].cp, 0);
+  // 11e 15.12: the active player cannot
+  g = coScenario(2);
+  const own = isCounterOffensiveAvailable(g.ctx, g.state, 2);
+  assert.ok(!own.available && own.reason.includes("opponent's turn"), own.reason);
+  assert.equal(counterOffensiveEligibleUnits(g.ctx, g.state, 2, []).length, 0);
+  assert.ok(isCounterOffensiveAvailable(g.ctx, g.state, 1).available);
+  // full flow in P1's phase: P2 counter-offensives
+  g = coScenario(1);
+  assert.ok(isCounterOffensiveAvailable(g.ctx, g.state, 2).available);
+  const el = counterOffensiveEligibleUnits(g.ctx, g.state, 2, []);
+  assert.ok(el.length > 0);
+  const cp2 = g.state.players['2'].cp;
+  assert.ok(useStratagem(g.ctx, g.state, new TxC(g.state), 2, 'counter_offensive', el[0].unit_id).success);
+  assert.equal(g.state.players['2'].cp, cp2 - 2);
+  assert.ok(!isCounterOffensiveAvailable(g.ctx, g.state, 2).available);
+  // FightPhase members start cleared; USE_COUNTER_OFFENSIVE needs the offer and a unit
+  assert.equal(FIGHT_DEFAULT.awaiting_counter_offensive, false);
+  assert.equal(FIGHT_DEFAULT.counter_offensive_player, 0);
+  assert.equal(FIGHT_DEFAULT.counter_offensive_unit_id, '');
+  g = coScenario();
+  g.setFp((L) => (L.awaiting_counter_offensive = false));
+  assert.ok(!V.validateUseCounterOffensive(g.rt(), { unit_id: 'U_P1_A', player: 1 }).valid);
+  g.setFp((L) => {
+    L.awaiting_counter_offensive = true;
+    L.counter_offensive_player = 1;
+  });
+  assert.ok(!V.validateUseCounterOffensive(g.rt(), { unit_id: '', player: 1 }).valid);
+  // Not ported: test_counter_offensive_both_players_can_use_separately (a 10e-only regression, plan §10.1).
+});
+
+import { Tx as TxC } from '../src/core/tx.ts';
