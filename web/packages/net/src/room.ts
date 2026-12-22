@@ -365,12 +365,14 @@ export class Room {
     const answering = type !== '' && this.decisions.some((d) => d.player === seat && d.actingPlayer === seat && (d.responses.length === 0 || d.responses.includes(type)));
     // ... and only that seat may answer it: the attacker may not roll the defender's saves, nor
     // the drawer pick the objective its opponent chooses (Godot: the dialog opens on the decider's screen).
-    const owned = type === '' || answering ? undefined : this.decisions.find((d) => d.player !== seat && d.responses.includes(type));
+    // (decisions of a HUMAN seat only: Godot's single AIPlayer acts for either AI seat, AI-vs-AI games keep that)
+    const human = (p: number): boolean => !this.ctx.seats.isAi(p);
+    const owned = type === '' || answering ? undefined : this.decisions.find((d) => d.player !== seat && human(d.player) && d.responses.includes(type));
     if (owned !== undefined) return this.reject(seat, type, `decision ${owned.id} (${owned.kind}) is P${owned.player}'s to answer`, ref);
     // ... and while the engine holds another seat's offer (a decision with a state predicate: Counter-Offensive,
     // Rapid Ingress, saves, a stratagem window, ...) the game waits on that seat: nobody else acts meanwhile
     // (Godot: the dialog is modal on the decider's screen; the other client waits for its answer).
-    const waitingFor = answering ? undefined : this.decisions.find((d) => d.player !== seat && kindSpec(d.kind).open !== undefined);
+    const waitingFor = answering ? undefined : this.decisions.find((d) => d.player !== seat && human(d.player) && kindSpec(d.kind).open !== undefined);
     if (waitingFor !== undefined) return this.reject(seat, type, `waiting for P${waitingFor.player} (${waitingFor.kind})`, ref);
     const v = validateSeatAction(this.ctx, this.state, action, seat, answering ? { skipTurn: true } : undefined);
     if (!v.valid) return this.reject(seat, String(action?.type ?? ''), v.reason ?? 'invalid', ref);

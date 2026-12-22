@@ -80,8 +80,8 @@ const toy: PhaseHandler = {
   },
 };
 
-function makeRoom(store?: RoomStore): Room {
-  const ctx = createContext({ registry: new PhaseRegistry([toy]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+function makeRoom(store?: RoomStore, aiSeats: number[] = []): Room {
+  const ctx = createContext({ registry: new PhaseRegistry([toy]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: (p: number) => aiSeats.includes(p), networked: true } });
   const state: State = { meta: { phase: Phase.COMMAND, active_player: 1, battle_round: 1 }, players: { '1': { vp: 0 }, '2': { vp: 0 } }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
   return Room.create({ room: 'toy', ctx, state, tokens: { '1': 'a', '2': 'b' }, store, rngSeeds: 'none', spectators: {} });
 }
@@ -225,6 +225,17 @@ test('an offer the engine drops (its phase flag cleared) closes the decision: th
   assert.deepEqual(room.openDecisions(), []);
   assert.equal(room.waitingOn(), 1);
   assert.equal(b.client.decisions.size, 0, 'P2 told it closed');
+});
+
+test('an AI seat\'s open offer does not hold the other seat (Godot\'s single AIPlayer acts for either AI seat)', () => {
+  const room = makeRoom(undefined, [2]);
+  const { a } = join(room);
+  a.client.submit({ type: 'CO_OFFER' });
+  assert.equal(room.openDecisions().length, 1);
+  a.client.submit({ type: 'ADD' });
+  assert.deepEqual(a.client.rejections, [], 'P1 acts while the AI seat\'s offer is open');
+  a.client.submit({ type: 'ANSWER' });
+  assert.deepEqual(a.client.rejections, []);
 });
 
 test('a fight prompt closes on its seat\'s answer although the fight locals still describe it; that answer may come out of turn', () => {
