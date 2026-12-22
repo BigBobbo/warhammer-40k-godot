@@ -56,7 +56,7 @@ test('real sockets: two players and a spectator play the cf_g01 opening; drops, 
     };
     const cur = new GodotCursor();
     const godot = (where: string, last: boolean): void => {
-      if (last && opening.report.stop?.reason === 'no_handler') return;
+      if (last && opening.lastEntersUnportedPhase) return;
       const st = opening.source.steps[cur.at];
       const h = stateHashes(room.state);
       assert.equal(h.state, st.hashAfter, `${where}: state hash vs Godot step ${cur.at}`);

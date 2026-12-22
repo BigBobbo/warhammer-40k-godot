@@ -10,4 +10,5 @@ export * from './in-process.ts';
 export * from './sqlite-store.ts';
 export * from './turn-timer.ts';
 export * from './decisions.ts';
+export * from './replica.ts';
 export * from './ws-client.ts';

@@ -139,3 +139,30 @@ test('system actions skip the seat checks (timeouts); presence and log notes are
   assert.equal(late.client.presence.get(1), true);
   assert.equal(a.client.presence.get(2), true);
 });
+
+test('sync hashes leave out the lazily-derived loadout memo fields; Godot-parity hashes keep them; a client that stamped them locally is not a desync', async () => {
+  const { syncHashes, syncView, SYNC_HASH_EXCLUDED } = await import('../src/hash.ts');
+  const base = { meta: { phase: PHASE, active_player: 1 }, players: {}, factions: {}, units: { U: { owner: 1, models: [{ id: 'm1', alive: true }, { id: 'm2', alive: true }] } } };
+  const stamped = structuredClone(base) as any;
+  stamped.units.U._loadout_version = 3;
+  stamped.units.U._loadout_checked = true;
+  stamped.units.U.models[0].ranged_loadout = ['bolt rifle'];
+  stamped.units.U.models[1].melee_loadout = ['close combat weapon'];
+  assert.notEqual(stateHashes(stamped).state, stateHashes(base).state, 'Godot hashes them');
+  assert.deepEqual(syncHashes(stamped), syncHashes(base));
+  assert.deepEqual(syncView(stamped), base);
+  assert.deepEqual(SYNC_HASH_EXCLUDED, { unit: ['_loadout_version', '_loadout_checked'], model: ['ranged_loadout', 'melee_loadout'] });
+  assert.equal(stamped.units.U._loadout_version, 3, 'the projection does not touch the state');
+  const other = structuredClone(base) as any;
+  other.units.U.models[0].alive = false;
+  assert.notDeepEqual(syncHashes(other), syncHashes(base), 'everything else still counts');
+  // a client whose copy carries stamps the room never made: results still check out
+  const room = makeRoom();
+  const [a, b] = pair(room);
+  b.client.state!.units = { U: stamped.units.U };
+  room.state.units = { U: structuredClone(base.units.U) };
+  a.client.state!.units = { U: structuredClone(base.units.U) };
+  a.client.submit({ type: 'ADD', n: 1 });
+  assert.deepEqual(b.client.desyncs, []);
+  assert.deepEqual(a.client.desyncs, []);
+});

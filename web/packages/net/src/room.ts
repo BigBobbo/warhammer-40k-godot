@@ -30,12 +30,13 @@ import type { DispatchResult } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { godotHash } from '@w40k/engine/rng';
 import { applyBatches, diffStates, toWireBatches } from './apply.ts';
-import { stateHashes } from './hash.ts';
+import { syncHashes } from './hash.ts';
 import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
 import { validateSeatAction } from './validate.ts';
 import { decisionFromEvent, decisionKey, stillOpen } from './decisions.ts';
+import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
 import type { Decision } from './decisions.ts';
 
 export type Sink = (msg: ServerMessage) => void;
@@ -67,6 +68,8 @@ export interface RoomOptions {
    * when set. `max`: connection cap (default 32).
    */
   spectators?: { token?: string; max?: number };
+  /** Send the seed source with snapshots and results (lockstep clients, src/replica.ts). Lets clients predict dice: trusted / test rooms only. */
+  shareRng?: boolean;
   /** Restore only: the sequence number and private bookkeeping the state corresponds to. */
   seq?: number;
   roomState?: Dict;
@@ -97,6 +100,7 @@ export class Room {
   private readonly sinks = new Map<number, Sink>();
   private readonly watchers = new Map<string, Sink>();
   private readonly spectate: { token?: string; max: number } | null;
+  private readonly shareRng: boolean;
   private readonly observers: Array<(r: ResultMessage) => void> = [];
   private ended: GameOver | null;
   /** Open decisions, oldest first (see decisions.ts). */
@@ -119,6 +123,7 @@ export class Room {
     this.keepResults = Math.max(0, o.keepResults ?? 200);
     this.seq = o.seq ?? 0;
     this.stampCounter = Number(o.roomState?.stampCounter ?? 0);
+    this.shareRng = o.shareRng === true;
     this.spectate = o.spectators === undefined ? null : { token: o.spectators.token, max: Math.max(0, o.spectators.max ?? 32) };
     this.ended = (o.roomState?.gameOver as GameOver | undefined) ?? null;
     this.decisions = Array.isArray(o.roomState?.decisions) ? (structuredClone(o.roomState.decisions) as Decision[]) : [];
@@ -186,6 +191,23 @@ export class Room {
   /** Set when the room ended the game itself (turn timeout); the engine's own game end is in state.meta. */
   get gameOver(): GameOver | null {
     return this.ended;
+  }
+
+  /**
+   * The seat the game is waiting on (Godot NetworkManager._afk_player_for_current_phase):
+   * an open decision's seat, else the pending stratagem window's decider, else the
+   * phase's own rule (duck-typed handler hook afkPlayer — the Fight phase's selecting /
+   * pile-in / consolidating player), else the active player. Sent with every result
+   * and snapshot (`waitingOn`): clients may act only when it is them (turn-taking).
+   */
+  waitingOn(): number {
+    if (this.decisions.length > 0) return this.decisions[0].player;
+    const decider = getPendingStratagemWindowDecider(this.state);
+    if (decider > 0) return decider;
+    const h = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { afkPlayer?: (ctx: unknown, state: State) => number } | undefined;
+    const hook = h?.afkPlayer?.(this.ctx, this.state) ?? 0;
+    if (hook > 0) return hook;
+    return Math.trunc(Number(this.state.meta?.active_player ?? 0));
   }
 
   /** Decisions waiting for an answer, oldest first. */
@@ -326,7 +348,11 @@ export class Room {
 
   /** Submit an action as `seat` (layers 1-3, then the engine). */
   submit(seat: number, action: Dict, ref?: string): SubmitOutcome {
-    const v = validateSeatAction(this.ctx, this.state, action, seat);
+    // An answer to the seat's own open decision may come out of turn (Rapid Ingress, overwatch,
+    // heroic intervention, ...: Godot's phase overrides of allows_cross_turn_action).
+    const type = String(action?.type ?? '');
+    const answering = type !== '' && this.decisions.some((d) => d.player === seat && d.actingPlayer === seat && d.responses.includes(type));
+    const v = validateSeatAction(this.ctx, this.state, action, seat, answering ? { skipTurn: true } : undefined);
     if (!v.valid) return this.reject(seat, String(action?.type ?? ''), v.reason ?? 'invalid', ref);
     return this.apply(v.action, seat, ref);
   }
@@ -389,11 +415,13 @@ export class Room {
       action: wire(res.action ?? action),
       by,
       batches,
-      hashes: stateHashes(this.state),
+      hashes: syncHashes(this.state),
       phase: Number(this.state.meta?.phase ?? -1),
       events: wire(res.events ?? []),
     };
+    if (this.shareRng) result.rng = this.ctx.seeds.snapshot();
     const changes = this.updateDecisions(result);
+    result.waitingOn = this.waitingOn();
     this.log.push(result);
     while (this.log.length > this.keepResults) this.log.shift();
     if (this.store !== null) {
@@ -477,8 +505,10 @@ export class Room {
   }
 
   private snapshotMessage(player: number, reason: 'join' | 'rejoin' | 'resync' | 'restore'): ServerMessage {
-    const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: stateHashes(this.state), reason };
+    const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: syncHashes(this.state), reason };
     if (this.ended !== null) m.gameOver = { ...this.ended };
+    if (this.shareRng) m.rng = this.ctx.seeds.snapshot();
+    m.waitingOn = this.waitingOn();
     return m;
   }
 

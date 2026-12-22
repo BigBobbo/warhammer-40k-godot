@@ -88,6 +88,43 @@ extended, the engine's TS-only keys excluded) instead of one.
   hashes equal; page 2 out-of-turn move refused; page 2 drops mid-turn, P1 moves, page 2
   reconnects → catch-up → equal. Run in a workspace with `@w40k/board` (see `e2e/README.md`).
 
+- Lockstep replica (`src/replica.ts`): a client-side engine for code that needs synchronous
+  dispatch results (an AI driver's move chains, instant UI feedback). Own actions are dispatched
+  locally and sent; other results are replayed in seq order; each is hash-checked against the
+  room's. A refusal, an interleaved foreign result, a dirty local failure (the engine keeps
+  mid-action writes on failure, as Godot) or an action lost in a reconnect makes it resync to the
+  client's authoritative copy. Needs Room option `shareRng` (snapshots/results carry the seed
+  source: the engine's phase-transition rolls use the shared test-mode counter; trusted/test rooms
+  only — it lets clients predict dice).
+- Out-of-turn answers: a seat may submit a response type of its OWN open decision out of turn
+  (Godot's phase overrides of allows_cross_turn_action: Rapid Ingress, overwatch, heroic
+  intervention ...), besides `decide`.
+- PHASE 6 EXIT (`e2e/ai-game.ts`, scratch merge with AI4's driver + phase heads + board): two
+  Chromium pages, each seat played by AI4's AiDriver in the browser over a Replica, the room in
+  Node with SQLite; page 2 reloaded at seq 253 (rejoin by token), room host restarted from SQLite
+  at seq 503; game end (R5, P1 wins, 809 results), final state + extended hash identical on both
+  pages and the room, 0 desyncs. In-action choices (windows, when-drawn cards, saves) are made by
+  AI deciders that run identically in the room and the replicas (AI seats in the engine): with
+  human seats the engine still lacks human save allocation for Fire Overwatch
+  (`UnportedRuleError` 2.13/2.4 in MovementPhase._resolve_snap_shooting_followup).
+  Finding for AI4: the AI's engine ports query the LIVE state (loadout memos stamped in place,
+  even with snapshotMode 'clone'), so a replica's own action can hash differently from the room's
+  (the replica resyncs; Godot's AI reads create_snapshot()).
+
+- Sync hashes (`syncHashes`, the protocol's): Godot's hashes minus the lazily-derived loadout
+  memo (units `_loadout_version` / `_loadout_checked`, models `ranged_loadout` / `melee_loadout`):
+  whichever query first needs a loadout writes them (Godot hashes them), e.g. get_available_actions
+  on the acting player's page only. Parity hashes (`stateHashes`, `client.hashes()`,
+  `replica.hash`) are unchanged for Godot comparisons.
+- Turn-taking: every result / snapshot carries `waitingOn` (Room.waitingOn = open decision's seat >
+  window decider > phase hook afkPlayer > active player; the turn timer uses the same). The AI
+  e2e seats act only when it is them (2 s no-progress fallback, counted).
+- Replica: a local refusal before the phase processed the action (invalid / no handler /
+  unported) writes nothing → no resync; only a failure inside process does.
+- Exit e2e after these (scratch: head + AI4 55293a3 + Z2 d5a351f): P1 0 resyncs; P2 3 = 1 action in
+  flight lost in the host restart (by design) + 2 refusals of the AI's END_CONSOLIDATION sent for
+  the other seat (AI4: per-seat drivers must not act for a seat they don't own).
+
 ## Tests
 
 - `room-cf-opening.test.ts` (cf_g01 codex-free opening, ~40 s): two in-process clients play

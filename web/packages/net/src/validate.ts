@@ -50,7 +50,7 @@ export interface SeatValidation {
 }
 
 /** Layers 1-3 for an action submitted by `seat`. */
-export function validateSeatAction(ctx: EngineContext, state: State, action: Dict, seat: number): SeatValidation {
+export function validateSeatAction(ctx: EngineContext, state: State, action: Dict, seat: number, o: { skipTurn?: boolean } = {}): SeatValidation {
   if (action === null || typeof action !== 'object' || Array.isArray(action) || !('type' in action)) {
     return { valid: false, reason: 'Invalid action schema - missing type', action: {} };
   }
@@ -59,7 +59,7 @@ export function validateSeatAction(ctx: EngineContext, state: State, action: Dic
   if (!('player' in a)) a.player = seat;
   const claimed = Math.trunc(Number(a.player ?? -1));
   if (claimed !== seat) return { valid: false, reason: `Player ID mismatch (claimed=${claimed}, expected=${seat})`, action: a };
-  if (TURN_EXEMPT_ACTIONS.has(type)) return { valid: true, action: a };
+  if (TURN_EXEMPT_ACTIONS.has(type) || o.skipTurn === true) return { valid: true, action: a };
   const active = Math.trunc(Number(state.meta?.active_player ?? -1));
   if (claimed !== active) {
     const handler = ctx.registry.get(Number(state.meta?.phase)) as (CrossTurnHandler & object) | undefined;

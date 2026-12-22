@@ -26,13 +26,15 @@ type Dict = { [key: string]: any };
 const opening = loadOpening();
 const TOKENS = { '1': 'tok-p1', '2': 'tok-p2' };
 
-test('the opening script: the engine replays cf_g01 through COMMAND and MOVEMENT into SHOOTING', () => {
-  const r = opening.report;
-  assert.equal(r.stop?.reason, 'no_handler', JSON.stringify(r.stop));
-  assert.ok(r.actionsReplayed >= 90, `${r.actionsReplayed} actions`);
-  const inferred = opening.script.filter((e) => e.step === undefined).length;
-  assert.ok(inferred >= 2, `${inferred} unrecorded phase-ending actions (END_COMMAND, END_MOVEMENT)`);
-  assert.equal(opening.script.length - inferred, r.actionsReplayed);
+test('the opening script: battle round 1 of cf_g01 as the engine replays it (recorded + inferred phase-ending actions)', () => {
+  const s = opening.script;
+  assert.ok(s.length >= 90, `${s.length} actions`);
+  assert.ok(s.every((e) => e.round === 1));
+  const inferred = s.filter((e) => e.step === undefined).length;
+  assert.ok(inferred >= 2, `${inferred} unrecorded phase-ending actions (END_COMMAND, END_MOVEMENT, ...)`);
+  // the recorded ones are Godot's actions in order
+  const steps = s.filter((e) => e.step !== undefined).map((e) => e.step!);
+  assert.deepEqual(steps, [...steps].sort((a, b) => a - b));
 });
 
 function newRoom(store: RoomStore = new MemoryRoomStore()): { room: Room; store: RoomStore } {
@@ -77,7 +79,7 @@ class GodotCursor {
 function checkGodot(room: Room, cur: GodotCursor, e: { step?: number } | null, last: boolean, where: string): void {
   const res = room.lastResult();
   const at = cur.advance(e, res.events);
-  if (last && opening.report.stop?.reason === 'no_handler') return; // the final dispatch enters an unported phase
+  if (last && opening.lastEntersUnportedPhase) return; // the final dispatch enters an unported phase
   const st = opening.source.steps[at];
   const h = stateHashes(room.state);
   assert.equal(h.state, st.hashAfter, `${where}: room state hash vs Godot step ${at}`);
@@ -254,11 +256,10 @@ test('seat checks: wrong token, wrong player claim, out of turn', () => {
   void startPhase;
 });
 
-test('the engine writes outside its Tx in this opening are caught and shipped (each one an engine defect)', () => {
+test('no engine write outside its Tx in this opening (Y4 fixed the loadout memo written by the overwatch offer queries)', () => {
   const { room } = newRoom();
   const ls = links(room);
   const cur = begin(room, ls);
   play(room, ls, 0, opening.script.length, cur);
-  // Known: the loadout memo (getSpecialWeaponModelIds: _loadout_version / _loadout_checked) written by a rules query.
-  for (const u of room.untrackedLog) for (const p of u.paths) assert.match(p, /^units\.[^.]+\._loadout_(version|checked)$/, `${u.actionType} seq ${u.seq}: ${p}`);
+  assert.deepEqual(room.untrackedLog, [], 'the safety net stayed silent');
 });
