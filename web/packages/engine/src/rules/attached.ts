@@ -16,13 +16,22 @@ import { attachedCharacterIds, attachedUnitComponentIds } from '../data/loadout/
 
 export { attachedCharacterIds, attachedUnitComponentIds };
 
+// Allocation-free reads (perf, not in Godot): for...in with an own-key filter visits exactly
+// Object.keys' keys in the same order (nothing writes the dict during the scan), and the frozen
+// EMPTY / EMPTY_ARR defaults stand in for per-call `{}` / `[]` literals that are only read.
+const EMPTY: Dict = Object.freeze({}) as Dict;
+const EMPTY_ARR: readonly unknown[] = Object.freeze([]);
+function hasOwnKey(d: object): boolean {
+  for (const k in d) if (Object.prototype.hasOwnProperty.call(d, k)) return true;
+  return false;
+}
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
 const unitsOf = (board: Dict): Dict => dictOr(get(board, 'units', {}));
 const attachedChars = (unit: Dict): unknown[] => get<unknown[]>(dictOr(get(unit, 'attachment_data', {})), 'attached_characters', []);
 
 /** RulesEngine._unit_has_alive_model */
 export function unitHasAliveModel(unit: Dict): boolean {
-  for (const m of get<unknown[]>(unit, 'models', [])) if (bool(get(m, 'alive', true))) return true;
+  for (const m of get<readonly unknown[]>(unit, 'models', EMPTY_ARR)) if (bool(get(m, 'alive', true))) return true;
   return false;
 }
 
@@ -32,13 +41,13 @@ export function unitHasAliveModel(unit: Dict): boolean {
  * bodyguard still has a model; else `unitId` itself (19.05).
  */
 export function attachedUnitTargetId(unitId: string, board: Dict): string {
-  const units = unitsOf(board);
-  const unit = dictOr(get(units, unitId, {}));
-  if (Object.keys(unit).length === 0) return unitId;
+  const units = dictOr(get(board, 'units', EMPTY));
+  const unit = dictOr(get(units, unitId, EMPTY));
+  if (!hasOwnKey(unit)) return unitId;
   const back = get<unknown>(unit, 'attached_to', null);
-  if (back !== null && back !== undefined && gdStr(back) !== '' && unitHasAliveModel(dictOr(get(units, gdStr(back), {})))) return gdStr(back);
-  for (const otherId of Object.keys(units)) {
-    if (otherId === unitId) continue;
+  if (back !== null && back !== undefined && gdStr(back) !== '' && unitHasAliveModel(dictOr(get(units, gdStr(back), EMPTY)))) return gdStr(back);
+  for (const otherId in units) {
+    if (!Object.prototype.hasOwnProperty.call(units, otherId) || otherId === unitId) continue;
     // = attachedChars(dictOr(units[otherId])).includes(unitId), without the default {} / [] per unit
     // (perf, not in Godot): a unit with no own attachment_data dict / attached_characters key has [].
     const other = units[otherId];
