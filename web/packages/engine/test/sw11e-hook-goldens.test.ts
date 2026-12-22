@@ -23,6 +23,7 @@ import type { EngineContext } from '../src/engine/context.ts';
 import { PhaseRegistry } from '../src/core/registry.ts';
 import { nodeLoadoutContext } from '../src/replay/godot-ui-effects.ts';
 import { DATA, readFixture } from './support/stratagem-goldens.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 import { loadFixture } from './support/sm11e.ts';
 import type { Obj } from './support/sm11e.ts';
 
@@ -150,7 +151,8 @@ for (const fx of GOLD.fixtures as Obj[]) {
 
 for (const bs of (GOLD.bundle_states ?? []) as Obj[]) {
   test(`SW hook goldens on recorded game states: ${bs.bundle} @${bs.snapshot}`, (t) => {
-    const b = readFixture(new URL(`./fixtures/replay-astartes/${bs.bundle}`, import.meta.url));
+    // Exported against the exporter 2.0.0 milestone-1 bundles (snapshot indices): replay-legacy-2.0/ when kept there.
+    const b = readFixture(oracleBundleUrl(bs.bundle) ?? new URL(`./fixtures/replay-astartes/${bs.bundle}`, import.meta.url));
     const state: Obj = structuredClone(bs.snapshot === 'final' ? b.final_snapshot : b.snapshots[bs.snapshot]);
     const { bad, rows } = check(state, bs);
     t.diagnostic(`${rows} rows`);
