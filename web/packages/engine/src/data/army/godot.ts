@@ -79,6 +79,20 @@ export function deepCopy<T>(v: T): T {
  * removed, every non [a-z0-9] a space, spaces collapsed, stripped.
  */
 export function foldSm(name: string): string {
+  // A pure function of `name`, called per model by the codex OC / ability hooks: memoised.
+  let hit = FOLD_SM_MEMO.get(name);
+  if (hit === undefined) {
+    hit = foldSmUncached(name);
+    if (FOLD_SM_MEMO.size >= MEMO_CAP) FOLD_SM_MEMO.clear();
+    FOLD_SM_MEMO.set(name, hit);
+  }
+  return hit;
+}
+
+const MEMO_CAP = 10000;
+const FOLD_SM_MEMO = new Map<string, string>();
+
+function foldSmUncached(name: string): string {
   let s = stripEdges(name);
   const p = s.indexOf('(');
   if (p > 0) s = s.slice(0, p);
