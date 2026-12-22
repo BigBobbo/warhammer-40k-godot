@@ -20,7 +20,9 @@ import { movementPhase } from '../src/phases/movement/index.ts';
 import { Phase } from '../src/state/schema.ts';
 
 type Dict = { [k: string]: any };
-const DIRS = ['./fixtures/replay/', './fixtures/replay-astartes/'].map((d) => new URL(d, import.meta.url));
+// replay-legacy-2.0: the 2.0.0 recordings of g25 / g26 / g28 / g30 (and the cf games) the pins below were
+// found in (replay-astartes / replay now hold their 2.1.0 re-recordings, where the same set-ups sit at other steps).
+const DIRS = ['./fixtures/replay/', './fixtures/replay-astartes/', './fixtures/replay-legacy-2.0/'].map((d) => new URL(d, import.meta.url));
 const files = DIRS.flatMap((d) => readdirSync(fileURLToPath(d)).filter((f) => f.endsWith('.json.gz')).map((f) => new URL(f, d)));
 
 const near = (a: unknown, b: unknown): boolean => {
