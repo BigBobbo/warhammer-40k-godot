@@ -1,1 +1,7 @@
-[]
+[
+  "packages/data/src/terrain-11e.mjs",
+  "packages/data/src/rulesnote.mjs",
+  "packages/geometry/src/board.mjs",
+  "packages/geometry/src/armath.mjs",
+  "packages/three-calc/index.mjs"
+]

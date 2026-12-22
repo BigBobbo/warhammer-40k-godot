@@ -1,0 +1,10 @@
+{
+  "name": "@w40k/data",
+  "private": true,
+  "type": "module",
+  "description": "Game data shared by the web apps, one subpath per module (no barrel). Phase 0: terrain-11e and rulesnote are strangler facades that forward into the Combat Calc's files until the calc moves (S7); the 40kdc bundle, canon and the codex overlays arrive with the builder (S8).",
+  "exports": {
+    "./terrain-11e": "./src/terrain-11e.mjs",
+    "./rulesnote": "./src/rulesnote.mjs"
+  }
+}

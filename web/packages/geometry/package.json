@@ -1,0 +1,10 @@
+{
+  "name": "@w40k/geometry",
+  "private": true,
+  "type": "module",
+  "description": "Board geometry shared by the Combat Calc and Terrain Setup: ./board (layouts, deployment zones, polygons) and ./armath (AR maths). Phase 0: strangler facades that forward into the Combat Calc's files until the calc moves (S7).",
+  "exports": {
+    "./board": "./src/board.mjs",
+    "./armath": "./src/armath.mjs"
+  }
+}
