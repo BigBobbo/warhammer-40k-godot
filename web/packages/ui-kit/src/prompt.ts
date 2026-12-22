@@ -20,7 +20,8 @@ import { pendingInteractions } from '@w40k/engine/missions/secondary';
 import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
-import { attackAssignmentRequest, consolidateRequest, weaponOrderRequest } from './forms.ts';
+import { attackAssignmentRequest, consolidateRequest, pileInRequest, weaponOrderRequest } from './forms.ts';
+import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
 import type { DiceBlockView } from './log.ts';
@@ -38,6 +39,8 @@ export interface PromptOption {
   group?: string;
   /** Units the board should highlight while this option is hovered. */
   highlight?: readonly string[];
+  /** 'board' variant: the move the board drafts (forms.ts BoardMove); Confirm sends board.action(draft). */
+  board?: BoardMove;
 }
 
 export interface DecisionRequest {
@@ -135,9 +138,10 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     if (spec.id === 'HeroicInterventionDialog') {
       uses = use.flatMap((a) => (String(a.unit_id ?? '') !== '' ? [a] : heroicInterventionEligibleUnits11e(ctx, state, Number(a.player)).map((e) => ({ ...a, unit_id: String(e.unit_id ?? e.id ?? ''), description: `Counter-charge with ${String(e.unit_name ?? e.name ?? unitLabel(state, String(e.unit_id ?? e.id ?? '')))}` }))));
     }
-    // ConsolidateDialog: each offered unit's consolidation mode / objectives from the engine (forms.ts).
-    if (spec.id === 'ConsolidateDialog') {
-      const opts = uses.flatMap((a) => consolidateRequest(state, String(a.unit_id ?? ''), ctx)?.options ?? []);
+    // Pile-in / consolidate: each offered unit as a board move (forms.ts; consolidation mode / objectives from the engine).
+    if (spec.id === 'ConsolidateDialog' || spec.id === 'PileInDialog') {
+      const build = spec.id === 'PileInDialog' ? pileInRequest : consolidateRequest;
+      const opts = uses.flatMap((a) => build(state, String(a.unit_id ?? ''), ctx)?.options ?? []);
       if (opts.length > 0) uses = [];
       const d = decline[0];
       if (opts.length > 0) {
@@ -313,6 +317,7 @@ function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]
       const btns = opts
         .map((o) => {
           if (o.highlight?.length) hl[o.id] = o.highlight;
+          if (o.board) return `<button type="button" class="uk-btn uk-primary" data-uk-board="${req.options.indexOf(o)}"${o.highlight?.length ? ` data-uk-highlight="${esc(o.id)}"` : ''}>${esc(o.label)}</button>`;
           return actionButton(acts.push(o.action), o.label, { cls: o.tone === 'decline' ? 'uk-ghost' : 'uk-primary', title: o.detail, highlight: o.highlight?.length ? o.id : undefined });
         })
         .join('');
@@ -338,6 +343,9 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
     const sel = (row: string): string => `<select class="uk-sel" data-uk-assign="${esc(row)}">${req.assign!.targets.map((t) => `<option value="${esc(t.id)}">${esc(t.label)}</option>`).join('')}</select>`;
     body = `<table class="uk-table">${req.assign.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th><td>${sel(r.id)}</td></tr>`).join('')}</table><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">Confirm</button>`;
   } else body = optionButtons(req, acts, hl);
+  if (!theirs && req.options.some((o) => o.board)) {
+    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
+  }
   const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
   const html = `<div class="uk-prompt uk-v-${req.variant}${theirs ? ' uk-theirs' : ''}" role="dialog" aria-label="${esc(req.title)}" data-uk-dialog="${esc(req.dialog)}" data-uk-variant="${req.variant}">
 <header class="uk-prompt-head"><h3>${esc(req.title)}</h3><span class="uk-chip uk-info">Player ${req.player}</span></header>${req.body ? `<p class="uk-prompt-body">${esc(req.body)}</p>` : ''}${dice}${body}${decline}</div>`;
@@ -349,8 +357,10 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
  * the state). The multi / assign variants build their answer with the
  * request's submit() and hand it to onAction.
  */
-export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents = {}, req?: DecisionRequest | null): Panel & { request(): DecisionRequest | null } {
+export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents = {}, req?: DecisionRequest | null): Panel & { request(): DecisionRequest | null; setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null; boardMove(): BoardMove | null } {
   let current: DecisionRequest | null = null;
+  let active: BoardMove | null = null;
+  let draft: BoardDraft | null = null;
   const pick = (m: UiModel): DecisionRequest | null => (req !== undefined ? req : (pendingRequests(m.ctx, m.state, m.available)[0] ?? null));
   const p = mountPanel(
     host,
@@ -360,9 +370,40 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     model,
     events,
   );
+  const status = (v: { valid: boolean; errors: string[] } | null): void => {
+    const st = p.el.querySelector('[data-uk-board-status]');
+    const ok = p.el.querySelector('[data-uk-submit="board"]');
+    const notes = p.el.querySelector('[data-uk-board-notes]');
+    if (notes) notes.textContent = active ? active.notes.join(' · ') : '';
+    if (st) {
+      st.textContent = v === null ? (active ? 'Drag the models on the board.' : 'Pick a move, then drag the models on the board.') : v.valid ? 'Move is legal.' : v.errors.join(' · ');
+      st.setAttribute('data-uk-valid', v === null ? '' : String(v.valid));
+    }
+    if (ok) {
+      if (v?.valid) ok.removeAttribute('disabled');
+      else ok.setAttribute('disabled', '');
+    }
+  };
+  const activate = (m: BoardMove | null): void => {
+    active = m;
+    draft = null;
+    for (const b of p.el.querySelectorAll('[data-uk-board]')) b.classList.toggle('uk-active', current?.options[Number(b.getAttribute('data-uk-board'))]?.board === m && m !== null);
+    events.onBoardMove?.(m);
+    status(null);
+  };
   p.el.addEventListener('click', (e) => {
+    const bb = (e.target as HTMLElement | null)?.closest?.('[data-uk-board]') as HTMLElement | null;
+    if (bb !== null && current !== null) {
+      activate(current.options[Number(bb.getAttribute('data-uk-board'))]?.board ?? null);
+      return;
+    }
     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-submit]') as HTMLElement | null;
     if (t === null || current === null) return;
+    if (t.getAttribute('data-uk-submit') === 'board') {
+      if (active === null || draft === null || !active.validate(draft).valid) return;
+      events.onAction?.(active.action(draft));
+      return;
+    }
     if (t.getAttribute('data-uk-submit') === 'pick' && current.pick) {
       const ids = [...p.el.querySelectorAll('input[data-uk-pick]')].filter((x) => (x as HTMLInputElement).checked).map((x) => (x as HTMLInputElement).value);
       if (ids.length < current.pick.min || ids.length > current.pick.max) return;
@@ -380,14 +421,28 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     }
   });
   p.el.hidden = current === null;
+  // One board move: it is active from the start (the board can begin dragging at once).
+  const boards = (current as DecisionRequest | null)?.options.filter((o) => o.board) ?? [];
+  if (boards.length === 1 && current !== null && (current as DecisionRequest).player === model.viewer) activate(boards[0].board!);
   return {
     el: p.el,
     update(m) {
       p.update(m);
       p.el.hidden = current === null;
+      status(draft && active ? active.validate(draft) : null);
     },
-    destroy: p.destroy,
+    destroy() {
+      if (active !== null) events.onBoardMove?.(null);
+      p.destroy();
+    },
     request: () => current,
+    boardMove: () => active,
+    setDraft(d) {
+      draft = d;
+      const v = d && active ? active.validate(d) : null;
+      status(v);
+      return v;
+    },
   };
 }
 

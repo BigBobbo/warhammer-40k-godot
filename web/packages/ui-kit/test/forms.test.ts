@@ -229,3 +229,60 @@ test('FIGHT through the engine: the pending prompt at each recorded pile-in / at
   });
   assert.deepEqual(seen, { PILE_IN: 29, ASSIGN_ATTACKS: 20, CONSOLIDATE: 13 });
 });
+
+// ── the board-move contract (agreed with @w40k/board) ────────────────────
+
+test('board moves: the pile-in prompt hands the board a BoardMove; drafts are judged by the engine; Confirm sends the move', () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const i = source.steps.findIndex((st, k) => st.action?.type === 'PILE_IN' && caps.has(k - 1));
+  const a = source.steps[i].action as Action & { movements: { [k: string]: { x: number; y: number } } };
+  const s = caps.get(i - 1)!;
+  const moves: unknown[] = [];
+  const sent: Action[] = [];
+  const req = pendingRequests(ctx, s).find((r) => r.dialog === 'PileInDialog')!;
+  const only = { ...req, options: req.options.filter((o) => o.action.unit_id === a.unit_id) };
+  const p = mountPrompt(docHost(), { ctx, state: s, viewer: Number(a.player) }, { onAction: (x) => sent.push(x), onBoardMove: (m) => moves.push(m) }, only);
+  // One board move: active at once, handed to the board.
+  assert.equal(moves.length, 1);
+  const move = p.boardMove()!;
+  assert.equal(move.kind, 'pile_in');
+  assert.equal(move.unitId, a.unit_id);
+  const confirm = p.el.querySelector('[data-uk-submit="board"]') as unknown as HTMLElement;
+  assert.ok(confirm.hasAttribute('disabled'));
+  // A model dragged 20" away: the engine refuses it; Confirm stays off and nothing is sent.
+  const [idx, pos] = Object.entries(a.movements)[0];
+  const far = p.setDraft({ [idx]: { x: pos.x + 800, y: pos.y } })!;
+  assert.equal(far.valid, false);
+  assert.ok(far.errors.length > 0);
+  assert.equal(p.el.querySelector('[data-uk-board-status]')?.getAttribute('data-uk-valid'), 'false');
+  assert.ok(confirm.hasAttribute('disabled'));
+  confirm.click();
+  assert.equal(sent.length, 0);
+  // Godot's own movements: legal; Confirm sends the PILE_IN with them, and the engine applies it.
+  assert.equal(p.setDraft(a.movements)?.valid, true);
+  assert.ok(!confirm.hasAttribute('disabled'));
+  confirm.click();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].type, 'PILE_IN');
+  assert.deepEqual(sent[0].movements, a.movements);
+  ok(ctx, cloneValue(s) as State, sent[0]);
+  p.destroy();
+  assert.equal(moves[moves.length - 1], null, 'destroy ends the board move');
+});
+
+test('board moves: an Objective Consolidation option carries its objective into the move', () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const i = source.steps.findIndex((st, k) => st.action?.type === 'CONSOLIDATE' && st.action.chosen_objective && caps.has(k - 1));
+  assert.ok(i > 0, 'a recorded objective consolidation');
+  const a = source.steps[i].action as Action & { movements: State; chosen_objective: string };
+  const s = caps.get(i - 1)!;
+  const req = pendingRequests(ctx, s).find((r) => r.dialog === 'ConsolidateDialog')!;
+  const opt = req.options.find((o) => o.board?.objective === a.chosen_objective && o.action.unit_id === a.unit_id)!;
+  assert.ok(opt, `objective ${a.chosen_objective} offered as a board move`);
+  assert.equal(opt.board!.validate(a.movements).valid, true);
+  const sent = opt.board!.action(a.movements);
+  assert.equal(sent.chosen_objective, a.chosen_objective);
+  ok(ctx, cloneValue(s) as State, { ...sent, player: a.player });
+});

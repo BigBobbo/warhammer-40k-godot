@@ -42,6 +42,40 @@ export function engineAccepts(ctx: EngineContext, state: State, a: Action): bool
   }
 }
 
+/** The current phase handler's validate of `a`, with its errors (Godot's messages). */
+export function engineValidate(ctx: EngineContext, state: State, a: Action): { valid: boolean; errors: string[] } {
+  const h = ctx.registry?.get(Number(state.meta?.phase));
+  if (h === undefined || !h.actionTypes.has(String(a.type))) return { valid: false, errors: [`${String(a.type)} is not available in this phase`] };
+  try {
+    const v = h.validate(ctx, state, a) as { valid: boolean; errors?: unknown[]; error?: unknown };
+    return { valid: v.valid === true, errors: (v.errors ?? (v.error ? [v.error] : [])).map(String) };
+  } catch (e) {
+    return { valid: false, errors: [String(e)] };
+  }
+}
+
+/** A model placement the board drafts: model index -> {x, y} in px (PILE_IN / CONSOLIDATE `movements`). */
+export type BoardDraft = { [modelIndex: string]: { x: number; y: number } };
+
+/**
+ * The board-move contract (agreed with @w40k/board): a 'board' prompt option
+ * carries one. The board drags the unit's models and hands each draft to
+ * hud.setDraft(draft); ui-kit runs validate(draft) — the engine handler's own
+ * validate of the full action — shows the errors and sends action(draft) on
+ * Confirm. The board may call validate itself to colour models.
+ */
+export interface BoardMove {
+  kind: 'pile_in' | 'consolidate' | 'disembark';
+  unitId: string;
+  player: number;
+  maxInches: number;
+  /** The engine's constraints in words (12.08 mode / objective, disembark range). */
+  notes: string[];
+  objective?: string;
+  validate(draft: BoardDraft): { valid: boolean; errors: string[] };
+  action(draft: BoardDraft): Action;
+}
+
 const units = (state: State): Dict[] => Object.values((state.units ?? {}) as Dict) as Dict[];
 const kw = (u: Dict): string[] => ((u.meta?.keywords ?? []) as unknown[]).map(String);
 
@@ -123,6 +157,28 @@ export function disembarkRequest(ctx: EngineContext, state: State, unitId: strin
     body: `Set the unit up wholly within 3" of ${unitLabel(state, String(u.embarked_in))}.`,
     options: [{ id: 'disembark', label: 'Disembark', tone: 'primary', action: a, highlight: [unitId] }],
     decline: { id: 'cancel', label: 'Stay embarked', tone: 'decline', action: { type: '__UI_CANCEL__' } },
+  };
+}
+
+/**
+ * DisembarkDialog's second half (MovementController placement after
+ * DISEMBARK_UNIT): the board sets the unit up; CONFIRM_DISEMBARK with the
+ * positions, validated by the engine's MovementPhase (wholly within 3" of the
+ * transport, not in engagement range...).
+ */
+export function disembarkPlacementRequest(ctx: EngineContext, state: State, unitId: string): DecisionRequest | null {
+  const u = state.units?.[unitId] as Dict | undefined;
+  if (!isDict(u) || (u.embarked_in ?? null) === null) return null;
+  const player = Number(u.owner ?? 0);
+  const base: Action = { type: 'CONFIRM_DISEMBARK', player, actor_unit_id: unitId, payload: { positions: [] } };
+  const board = boardMove(ctx, state, 'disembark', unitId, player, base, [`Set up wholly within 3" of ${unitLabel(state, String(u.embarked_in))}`, 'Not within Engagement Range of enemy models']);
+  return {
+    key: `disembark-place:${unitId}`,
+    dialog: 'DisembarkDialog',
+    variant: 'board',
+    player,
+    title: `Place ${unitLabel(state, unitId)}`,
+    options: [{ id: 'confirm', label: 'Confirm disembark', tone: 'primary', highlight: [unitId], action: base, board }],
   };
 }
 
@@ -262,11 +318,12 @@ export function attackAssignmentRequest(ctx: EngineContext, state: State, unitId
   };
 }
 
-function moveStep(kind: 'PILE_IN' | 'CONSOLIDATE', state: State, unitId: string, allowed: boolean): DecisionRequest | null {
+function moveStep(kind: 'PILE_IN' | 'CONSOLIDATE', state: State, unitId: string, allowed: boolean, ctx?: EngineContext): DecisionRequest | null {
   const u = state.units?.[unitId] as Dict | undefined;
   if (!isDict(u) || !allowed) return null;
   const player = Number(u.owner ?? 0);
   const word = kind === 'PILE_IN' ? 'Pile in' : 'Consolidate';
+  const action: Action = { type: kind, player, unit_id: unitId, actor_unit_id: unitId, movements: {} };
   return {
     key: `${kind}:${unitId}`,
     dialog: kind === 'PILE_IN' ? 'PileInDialog' : 'ConsolidateDialog',
@@ -274,14 +331,26 @@ function moveStep(kind: 'PILE_IN' | 'CONSOLIDATE', state: State, unitId: string,
     player,
     title: `${word} — ${unitLabel(state, unitId)}`,
     body: `Move models up to 3" towards the closest enemy on the board, then confirm.`,
-    // The board fills `movements` ({model_index: {x, y}}) before dispatching.
-    options: [{ id: 'confirm', label: `Confirm ${word.toLowerCase()}`, tone: 'primary', highlight: [unitId], action: { type: kind, player, unit_id: unitId, actor_unit_id: unitId, movements: {} } }],
+    options: [{ id: 'confirm', label: `Confirm ${word.toLowerCase()}`, tone: 'primary', highlight: [unitId], action, board: ctx ? boardMove(ctx, state, kind === 'PILE_IN' ? 'pile_in' : 'consolidate', unitId, player, action, ['Up to 3" each; end closer to the closest enemy model']) : undefined }],
     decline: { id: 'skip', label: 'Skip', tone: 'decline', action: { type: `SKIP_${kind}`, player, unit_id: unitId } },
   };
 }
 
+/** A BoardMove whose drafts become `movements` (pile-in / consolidate) or `payload.positions` (disembark) of `base`. */
+function boardMove(ctx: EngineContext, state: State, kind: BoardMove['kind'], unitId: string, player: number, base: Action, notes: string[], objective?: string): BoardMove {
+  const action = (draft: BoardDraft): Action => {
+    if (kind === 'disembark') {
+      const models = (state.units?.[unitId]?.models ?? []) as unknown[];
+      const positions = models.map((_m, i) => draft[String(i)] ?? null).filter((p) => p !== null);
+      return { ...base, payload: { ...((base.payload as Dict | undefined) ?? {}), positions } };
+    }
+    return { ...base, movements: { ...draft } };
+  };
+  return { kind, unitId, player, maxInches: 3, notes, objective, action, validate: (draft) => engineValidate(ctx, state, action(draft)) };
+}
+
 /** PileInDialog (FightController): the unit may pile in (rules/fight canUnitPileIn). */
-export const pileInRequest = (state: State, unitId: string): DecisionRequest | null => moveStep('PILE_IN', state, unitId, canUnitPileIn(unitId, state));
+export const pileInRequest = (state: State, unitId: string, ctx?: EngineContext): DecisionRequest | null => moveStep('PILE_IN', state, unitId, canUnitPileIn(unitId, state), ctx);
 /**
  * ConsolidateDialog (FightController): the unit may consolidate (rules/fight
  * canUnitConsolidate). With `ctx`, the 12.08 mode from the engine
@@ -289,7 +358,7 @@ export const pileInRequest = (state: State, unitId: string): DecisionRequest | n
  * objective it may end on (chosen_objective, as the dialog's Confirm sends).
  */
 export function consolidateRequest(state: State, unitId: string, ctx?: EngineContext): DecisionRequest | null {
-  const req = moveStep('CONSOLIDATE', state, unitId, canUnitConsolidate(unitId, state));
+  const req = moveStep('CONSOLIDATE', state, unitId, canUnitConsolidate(unitId, state), ctx);
   if (req === null || ctx === undefined) return req;
   let c: Dict;
   try {
@@ -297,9 +366,12 @@ export function consolidateRequest(state: State, unitId: string, ctx?: EngineCon
   } catch {
     return req;
   }
-  if (String(c.mode ?? '') !== 'objective') return { ...req, body: `${req.body} Mode: ${String(c.mode || 'engagement')}.` };
+  if (String(c.mode ?? '') !== 'objective') return { ...req, body: `${req.body} Mode: ${String(c.mode || 'engagement')}.`, options: req.options.map((o) => (o.board ? { ...o, board: { ...o.board, notes: [...o.board.notes, `12.08 mode: ${String(c.mode || 'engagement')}`] } } : o)) };
   const base = req.options[0];
-  const opts = ((c.objective_options ?? []) as Dict[]).map((o) => ({ ...base, id: `obj:${String(o.id)}`, label: `Onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action: { ...base.action, chosen_objective: String(o.id) } }));
+  const opts = ((c.objective_options ?? []) as Dict[]).map((o) => {
+    const action = { ...base.action, chosen_objective: String(o.id) };
+    return { ...base, id: `obj:${String(o.id)}`, label: `Onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action, board: boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`Objective Consolidation (12.08): end within range of ${String(o.label ?? o.id)}`], String(o.id)) };
+  });
   return opts.length === 0 ? req : { ...req, body: 'Objective Consolidation: end within range of the chosen objective (12.08).', options: opts };
 }
 

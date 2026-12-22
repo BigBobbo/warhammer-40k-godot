@@ -12,10 +12,10 @@ import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
 import { DIALOGS, SCRIPT_DIALOGS, attackAssignmentRequest, characterAttachRequest, confirmRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
-import raw from './generated/states.json';
 
 interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[] }
-const SCENARIOS = raw as unknown as DemoScenario[];
+// Written by `npm run demo:states` into demo/public (fetched: the typecheck does not need the file).
+const SCENARIOS = (await (await fetch('./states.json')).json()) as DemoScenario[];
 
 const $ = <T extends HTMLElement>(sel: string): T => document.querySelector(sel) as T;
 const status = $('#demo-status');

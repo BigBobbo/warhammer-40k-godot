@@ -48,6 +48,8 @@ export interface UiEvents {
   onHover?(unitId: string | null): void;
   /** Units the board should highlight (e.g. a stratagem's eligible targets); null clears (BoardUI.setHighlights). */
   onHighlight?(unitIds: readonly string[] | null): void;
+  /** A 'board' prompt option became active (forms.ts BoardMove): the board enters drag mode for it; null ends it. */
+  onBoardMove?(move: import('./forms.ts').BoardMove | null): void;
 }
 
 export interface Panel {
