@@ -34,6 +34,7 @@ import type { MCtx } from './context.ts';
 import { alive, checkModelsCoherency, effectiveEr, inErShapeAware, isUnitEngagedMp, positionOutsideBoardBounds, posDict, toV } from './geometry.ts';
 import { appendDiceLog, getMove, ml, mlGet, putMove, setMl } from './local.ts';
 import type { Dict } from './local.ts';
+import { afterAssaultDisembark } from './assault-disembark.ts';
 import { CODEX_ORKS, lazyRng, moveEnv, openSelectedToMoveWindows, unitMovement, withEnemyEndedMove } from './moves.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
 
@@ -98,7 +99,7 @@ function groupPositions(action: Action): Map<string, unknown[]> {
 const vecOf = (pos: unknown): V => (Array.isArray(pos) ? vec(Number(pos[0]), Number(pos[1])) : toV(pos));
 
 /** MovementPhase._model_in_engagement_range(model_data, owner). */
-function modelInEngagementRange(m: MCtx, modelData: Dict, owner: number): boolean {
+export function modelInEngagementRange(m: MCtx, modelData: Dict, owner: number): boolean {
   const enemy = 3 - owner;
   const units = (m.state.units ?? {}) as Dict;
   for (const eid of Object.keys(units)) {
@@ -335,9 +336,8 @@ export function processConfirmDisembark(m: MCtx, actionIn: Action): ProcessResul
     logPhase(m, () => `[11e] Tactical disembark — ${unitId} cannot move (transport moved this turn)`);
   }
   if (mode === 'assault') logPhase(m, () => `[11e] Assault disembark (18.06) — ${unitId} set up within 3" of the transport; still eligible to charge`);
-  const ad = ml(m.state)._ork11e_assault_disembark ?? {};
-  if (Object.keys(ad).length > 0 && ((ad.remaining ?? []) as unknown[]).includes(unitId)) return unported(CODEX_ORKS, 'MovementPhase._ork11e_after_assault_disembark (READIED BRAWLERS)', unitId);
-  const disResult = result(true, disChanges);
+  // Codex: Orks (11e) READIED BRAWLERS: continue / finish the follow-up (./assault-disembark.ts).
+  const disResult = afterAssaultDisembark(m, unitId, disChanges);
   if (mode !== 'assault' && !(m.w.state.phase_state?.base?._window_followup_pending ?? false)) {
     setMl(m.tx, '_ork11e_eem_pending', { unit_id: unitId, move_type: 'disembark' });
     setMl(m.tx, '_ork11e_pending_move_changes', []);
