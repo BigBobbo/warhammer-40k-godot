@@ -1,6 +1,11 @@
 // Builds src/data/generated/ai-data.json from the shipped Godot AI data:
 //   40k/data/ai_config.json, 40k/data/ai_profiles/*.json, 40k/data/ai_plans/*.json
-// (the res:// files Godot reads; user:// overrides are runtime input, not shipped).
+// (the res:// files Godot reads; user:// overrides are runtime input, not shipped),
+// plus what PlanValidator / PlanManager read from disk besides the plans:
+//   planEnv.zones      res://deployment_zones/<id>.json (PlanValidator.zone_json)
+//   planEnv.layoutIds  res://terrain_layouts/<id>.json names (PlanValidator.layout_exists)
+//   planEnv.armies     res://armies/<keys.army_file>.json of every shipped plan
+//                      (PlanManager._army_json: faction for matching, units for the badge)
 // The JSON values are copied verbatim (parsed and re-serialised, key order kept).
 //
 //   node scripts/build-data.ts          write
@@ -11,7 +16,8 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG = join(HERE, '..');
-const DATA = join(PKG, '..', '..', '..', '40k', 'data');
+const GODOT = join(PKG, '..', '..', '..', '40k');
+const DATA = join(GODOT, 'data');
 export const OUT = join(PKG, 'src', 'data', 'generated', 'ai-data.json');
 
 function readDir(dir: string): Record<string, unknown> {
@@ -23,12 +29,32 @@ function readDir(dir: string): Record<string, unknown> {
   return out;
 }
 
+function planEnv(plans: Record<string, unknown>): unknown {
+  const zones: Record<string, unknown> = {};
+  for (const [f, v] of Object.entries(readDir(join(GODOT, 'deployment_zones')))) zones[f.replace(/\.json$/, '')] = v;
+  const layoutIds = readdirSync(join(GODOT, 'terrain_layouts')).filter((n) => n.endsWith('.json')).map((n) => n.replace(/\.json$/, '')).sort();
+  const armies: Record<string, unknown> = {};
+  for (const plan of Object.values(plans)) {
+    const file = String(((plan as { keys?: { army_file?: unknown } }).keys ?? {}).army_file ?? '');
+    if (file === '' || file in armies) continue;
+    try {
+      const j = JSON.parse(readFileSync(join(GODOT, 'armies', `${file}.json`), 'utf8')) as { faction?: unknown; units?: unknown };
+      armies[file] = { faction: j.faction ?? {}, units: j.units ?? {} };
+    } catch {
+      armies[file] = {};
+    }
+  }
+  return { zones, layoutIds, armies: Object.fromEntries(Object.entries(armies).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) };
+}
+
 export function build(): string {
+  const plans = readDir(join(DATA, 'ai_plans'));
   const data = {
-    source: '40k/data (ai_config.json, ai_profiles/, ai_plans/)',
+    source: '40k/data (ai_config.json, ai_profiles/, ai_plans/), 40k/deployment_zones, 40k/terrain_layouts (names), 40k/armies (plan armies)',
     config: JSON.parse(readFileSync(join(DATA, 'ai_config.json'), 'utf8')),
     profiles: readDir(join(DATA, 'ai_profiles')),
-    plans: readDir(join(DATA, 'ai_plans')),
+    plans,
+    planEnv: planEnv(plans),
   };
   return JSON.stringify(data, null, 1) + '\n';
 }

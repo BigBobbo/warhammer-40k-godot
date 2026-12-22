@@ -1,5 +1,5 @@
 {
- "source": "40k/data (ai_config.json, ai_profiles/, ai_plans/)",
+ "source": "40k/data (ai_config.json, ai_profiles/, ai_plans/), 40k/deployment_zones, 40k/terrain_layouts (names), 40k/armies (plan armies)",
  "config": {
   "_readme": [
    "Hand-editable AI tuning file — ships with the game and is read at startup.",
@@ -1550,6 +1550,4355 @@
    },
    "name": "Orks — Recon Stomps on Hammer and Anvil",
    "version": 1
+  }
+ },
+ "planEnv": {
+  "zones": {
+   "crucible_of_battle": {
+    "id": "crucible_of_battle",
+    "name": "Crucible of Battle",
+    "description": "Crucible of Battle — official geometry from the 40kdc 11e dataset (rotated to the game's 44x60 portrait board).",
+    "zones": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 0,
+        "y": 30
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 44,
+        "y": 30
+       },
+       {
+        "x": 44,
+        "y": 60
+       }
+      ]
+     }
+    ],
+    "objectives": [
+     {
+      "id": "obj_center",
+      "position": [
+       22,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_1",
+      "position": [
+       12,
+       14
+      ],
+      "radius_mm": 40,
+      "zone": "player1"
+     },
+     {
+      "id": "obj_nml_1",
+      "position": [
+       36,
+       20
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_nml_2",
+      "position": [
+       8,
+       40
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_2",
+      "position": [
+       32,
+       46
+      ],
+      "radius_mm": 40,
+      "zone": "player2"
+     }
+    ],
+    "territories": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 15
+       },
+       {
+        "x": 0,
+        "y": 45
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 44,
+        "y": 15
+       },
+       {
+        "x": 44,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 45
+       }
+      ]
+     }
+    ]
+   },
+   "crucible_of_battle_new": {
+    "id": "crucible_of_battle",
+    "name": "Crucible of Battle",
+    "description": "Stepped zones along short edges",
+    "zones": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 0,
+        "y": 30
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 44,
+        "y": 33
+       },
+       {
+        "x": 44,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 60
+       }
+      ]
+     }
+    ],
+    "objectives": [
+     {
+      "id": "obj_center",
+      "position": [
+       22,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_nml_1",
+      "position": [
+       8,
+       40
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_nml_2",
+      "position": [
+       36,
+       20
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_1",
+      "position": [
+       14,
+       10
+      ],
+      "radius_mm": 40,
+      "zone": "player1"
+     },
+     {
+      "id": "obj_home_2",
+      "position": [
+       30,
+       50
+      ],
+      "radius_mm": 40,
+      "zone": "player2"
+     }
+    ]
+   },
+   "dawn_of_war": {
+    "id": "dawn_of_war",
+    "name": "Dawn of War",
+    "description": "Dawn of War — official geometry from the 40kdc 11e dataset (rotated to the game's 44x60 portrait board).",
+    "zones": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 60
+       },
+       {
+        "x": 32,
+        "y": 60
+       },
+       {
+        "x": 32,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 12,
+        "y": 0
+       },
+       {
+        "x": 12,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ]
+     }
+    ],
+    "objectives": [
+     {
+      "id": "obj_center",
+      "position": [
+       22,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_1",
+      "position": [
+       6,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "player2"
+     },
+     {
+      "id": "obj_nml_1",
+      "position": [
+       22,
+       10
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_2",
+      "position": [
+       38,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "player1"
+     },
+     {
+      "id": "obj_nml_2",
+      "position": [
+       22,
+       50
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     }
+    ],
+    "territories": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 60
+       },
+       {
+        "x": 22,
+        "y": 60
+       },
+       {
+        "x": 22,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 22,
+        "y": 0
+       },
+       {
+        "x": 22,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ]
+     }
+    ]
+   },
+   "hammer_anvil": {
+    "id": "hammer_anvil",
+    "name": "Hammer and Anvil",
+    "description": "Hammer and Anvil — official geometry from the 40kdc 11e dataset (rotated to the game's 44x60 portrait board).",
+    "zones": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 18
+       },
+       {
+        "x": 0,
+        "y": 18
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 44,
+        "y": 42
+       },
+       {
+        "x": 44,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 42
+       }
+      ]
+     }
+    ],
+    "objectives": [
+     {
+      "id": "obj_center",
+      "position": [
+       22,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_1",
+      "position": [
+       22,
+       10
+      ],
+      "radius_mm": 40,
+      "zone": "player1"
+     },
+     {
+      "id": "obj_nml_1",
+      "position": [
+       38,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_nml_2",
+      "position": [
+       6,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_2",
+      "position": [
+       22,
+       50
+      ],
+      "radius_mm": 40,
+      "zone": "player2"
+     }
+    ],
+    "territories": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 30
+       },
+       {
+        "x": 0,
+        "y": 30
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 44,
+        "y": 30
+       },
+       {
+        "x": 44,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 30
+       }
+      ]
+     }
+    ]
+   },
+   "search_and_destroy": {
+    "id": "search_and_destroy",
+    "name": "Search and Destroy",
+    "description": "Search and Destroy — official geometry from the 40kdc 11e dataset (rotated to the game's 44x60 portrait board).",
+    "zones": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 22,
+        "y": 0
+       },
+       {
+        "x": 22,
+        "y": 21
+       },
+       {
+        "x": 21.41,
+        "y": 21.02
+       },
+       {
+        "x": 20.83,
+        "y": 21.08
+       },
+       {
+        "x": 20.24,
+        "y": 21.17
+       },
+       {
+        "x": 19.67,
+        "y": 21.31
+       },
+       {
+        "x": 19.11,
+        "y": 21.48
+       },
+       {
+        "x": 18.56,
+        "y": 21.69
+       },
+       {
+        "x": 18.02,
+        "y": 21.93
+       },
+       {
+        "x": 17.5,
+        "y": 22.21
+       },
+       {
+        "x": 17,
+        "y": 22.52
+       },
+       {
+        "x": 16.52,
+        "y": 22.86
+       },
+       {
+        "x": 16.07,
+        "y": 23.23
+       },
+       {
+        "x": 15.64,
+        "y": 23.64
+       },
+       {
+        "x": 15.23,
+        "y": 24.07
+       },
+       {
+        "x": 14.86,
+        "y": 24.52
+       },
+       {
+        "x": 14.52,
+        "y": 25
+       },
+       {
+        "x": 14.21,
+        "y": 25.5
+       },
+       {
+        "x": 13.93,
+        "y": 26.02
+       },
+       {
+        "x": 13.69,
+        "y": 26.56
+       },
+       {
+        "x": 13.48,
+        "y": 27.11
+       },
+       {
+        "x": 13.31,
+        "y": 27.67
+       },
+       {
+        "x": 13.17,
+        "y": 28.24
+       },
+       {
+        "x": 13.08,
+        "y": 28.83
+       },
+       {
+        "x": 13.02,
+        "y": 29.41
+       },
+       {
+        "x": 13,
+        "y": 30
+       },
+       {
+        "x": 0,
+        "y": 30
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 22,
+        "y": 60
+       },
+       {
+        "x": 22,
+        "y": 39
+       },
+       {
+        "x": 22.59,
+        "y": 38.98
+       },
+       {
+        "x": 23.17,
+        "y": 38.92
+       },
+       {
+        "x": 23.76,
+        "y": 38.83
+       },
+       {
+        "x": 24.33,
+        "y": 38.69
+       },
+       {
+        "x": 24.89,
+        "y": 38.52
+       },
+       {
+        "x": 25.44,
+        "y": 38.31
+       },
+       {
+        "x": 25.98,
+        "y": 38.07
+       },
+       {
+        "x": 26.5,
+        "y": 37.79
+       },
+       {
+        "x": 27,
+        "y": 37.48
+       },
+       {
+        "x": 27.48,
+        "y": 37.14
+       },
+       {
+        "x": 27.93,
+        "y": 36.77
+       },
+       {
+        "x": 28.36,
+        "y": 36.36
+       },
+       {
+        "x": 28.77,
+        "y": 35.93
+       },
+       {
+        "x": 29.14,
+        "y": 35.48
+       },
+       {
+        "x": 29.48,
+        "y": 35
+       },
+       {
+        "x": 29.79,
+        "y": 34.5
+       },
+       {
+        "x": 30.07,
+        "y": 33.98
+       },
+       {
+        "x": 30.31,
+        "y": 33.44
+       },
+       {
+        "x": 30.52,
+        "y": 32.89
+       },
+       {
+        "x": 30.69,
+        "y": 32.33
+       },
+       {
+        "x": 30.83,
+        "y": 31.76
+       },
+       {
+        "x": 30.92,
+        "y": 31.17
+       },
+       {
+        "x": 30.98,
+        "y": 30.59
+       },
+       {
+        "x": 31,
+        "y": 30
+       },
+       {
+        "x": 44,
+        "y": 30
+       },
+       {
+        "x": 44,
+        "y": 60
+       }
+      ]
+     }
+    ],
+    "objectives": [
+     {
+      "id": "obj_center",
+      "position": [
+       22,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_1",
+      "position": [
+       12,
+       14
+      ],
+      "radius_mm": 40,
+      "zone": "player1"
+     },
+     {
+      "id": "obj_nml_1",
+      "position": [
+       34,
+       14
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_nml_2",
+      "position": [
+       10,
+       46
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_2",
+      "position": [
+       32,
+       46
+      ],
+      "radius_mm": 40,
+      "zone": "player2"
+     }
+    ],
+    "territories": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 0,
+        "y": 60
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 60
+       }
+      ]
+     }
+    ]
+   },
+   "sweeping_engagement": {
+    "id": "sweeping_engagement",
+    "name": "Sweeping Engagement",
+    "description": "Sweeping Engagement — official geometry from the 40kdc 11e dataset (rotated to the game's 44x60 portrait board).",
+    "zones": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 60
+       },
+       {
+        "x": 30,
+        "y": 60
+       },
+       {
+        "x": 30,
+        "y": 30
+       },
+       {
+        "x": 36,
+        "y": 30
+       },
+       {
+        "x": 36,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 8,
+        "y": 60
+       },
+       {
+        "x": 8,
+        "y": 30
+       },
+       {
+        "x": 14,
+        "y": 30
+       },
+       {
+        "x": 14,
+        "y": 0
+       }
+      ]
+     }
+    ],
+    "objectives": [
+     {
+      "id": "obj_center",
+      "position": [
+       22,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_1",
+      "position": [
+       6,
+       18
+      ],
+      "radius_mm": 40,
+      "zone": "player2"
+     },
+     {
+      "id": "obj_nml_1",
+      "position": [
+       26,
+       10
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_2",
+      "position": [
+       38,
+       42
+      ],
+      "radius_mm": 40,
+      "zone": "player1"
+     },
+     {
+      "id": "obj_nml_2",
+      "position": [
+       18,
+       50
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     }
+    ],
+    "territories": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 60
+       },
+       {
+        "x": 19,
+        "y": 60
+       },
+       {
+        "x": 19,
+        "y": 30
+       },
+       {
+        "x": 25,
+        "y": 30
+       },
+       {
+        "x": 25,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 25,
+        "y": 0
+       },
+       {
+        "x": 25,
+        "y": 30
+       },
+       {
+        "x": 19,
+        "y": 30
+       },
+       {
+        "x": 19,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ]
+     }
+    ]
+   },
+   "tipping_point": {
+    "id": "tipping_point",
+    "name": "Tipping Point",
+    "description": "Tipping Point — official geometry from the 40kdc 11e dataset (rotated to the game's 44x60 portrait board).",
+    "zones": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 12
+       },
+       {
+        "x": 22,
+        "y": 12
+       },
+       {
+        "x": 22,
+        "y": 20
+       },
+       {
+        "x": 0,
+        "y": 20
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 48
+       },
+       {
+        "x": 22,
+        "y": 48
+       },
+       {
+        "x": 22,
+        "y": 40
+       },
+       {
+        "x": 44,
+        "y": 40
+       },
+       {
+        "x": 44,
+        "y": 60
+       }
+      ]
+     }
+    ],
+    "objectives": [
+     {
+      "id": "obj_center",
+      "position": [
+       22,
+       30
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_nml_1",
+      "position": [
+       36,
+       22
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_1",
+      "position": [
+       10,
+       14
+      ],
+      "radius_mm": 40,
+      "zone": "player1"
+     },
+     {
+      "id": "obj_nml_2",
+      "position": [
+       8,
+       38
+      ],
+      "radius_mm": 40,
+      "zone": "no_mans_land"
+     },
+     {
+      "id": "obj_home_2",
+      "position": [
+       34,
+       46
+      ],
+      "radius_mm": 40,
+      "zone": "player2"
+     }
+    ],
+    "territories": [
+     {
+      "player": 1,
+      "poly": [
+       {
+        "x": 44,
+        "y": 0
+       },
+       {
+        "x": 44,
+        "y": 26
+       },
+       {
+        "x": 22,
+        "y": 26
+       },
+       {
+        "x": 22,
+        "y": 34
+       },
+       {
+        "x": 0,
+        "y": 34
+       },
+       {
+        "x": 0,
+        "y": 0
+       }
+      ]
+     },
+     {
+      "player": 2,
+      "poly": [
+       {
+        "x": 44,
+        "y": 26
+       },
+       {
+        "x": 44,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 0,
+        "y": 34
+       },
+       {
+        "x": 22,
+        "y": 34
+       },
+       {
+        "x": 22,
+        "y": 26
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "layoutIds": [
+   "disruption_vs_disruption_1",
+   "disruption_vs_disruption_2",
+   "disruption_vs_disruption_3",
+   "disruption_vs_priority_assets_1",
+   "disruption_vs_priority_assets_2",
+   "disruption_vs_priority_assets_3",
+   "disruption_vs_purge_the_foe_1",
+   "disruption_vs_purge_the_foe_2",
+   "disruption_vs_purge_the_foe_3",
+   "disruption_vs_reconnaissance_1",
+   "disruption_vs_reconnaissance_2",
+   "disruption_vs_reconnaissance_3",
+   "index_11e",
+   "legacy_fallback_mirror_1",
+   "priority_assets_vs_priority_assets_1",
+   "priority_assets_vs_priority_assets_2",
+   "priority_assets_vs_priority_assets_3",
+   "priority_assets_vs_reconnaissance_1",
+   "priority_assets_vs_reconnaissance_2",
+   "priority_assets_vs_reconnaissance_3",
+   "purge_the_foe_vs_priority_assets_1",
+   "purge_the_foe_vs_priority_assets_2",
+   "purge_the_foe_vs_priority_assets_3",
+   "purge_the_foe_vs_purge_the_foe_1",
+   "purge_the_foe_vs_purge_the_foe_2",
+   "purge_the_foe_vs_purge_the_foe_3",
+   "purge_the_foe_vs_reconnaissance_1",
+   "purge_the_foe_vs_reconnaissance_2",
+   "purge_the_foe_vs_reconnaissance_3",
+   "reconnaissance_vs_reconnaissance_1",
+   "reconnaissance_vs_reconnaissance_2",
+   "reconnaissance_vs_reconnaissance_3",
+   "take_and_hold_mirror_1",
+   "take_and_hold_mirror_2",
+   "take_and_hold_mirror_3",
+   "take_and_hold_vs_disruption_1",
+   "take_and_hold_vs_disruption_2",
+   "take_and_hold_vs_disruption_3",
+   "take_and_hold_vs_priority_assets_1",
+   "take_and_hold_vs_priority_assets_2",
+   "take_and_hold_vs_priority_assets_3",
+   "take_and_hold_vs_purge_the_foe_1",
+   "take_and_hold_vs_purge_the_foe_2",
+   "take_and_hold_vs_purge_the_foe_3",
+   "take_and_hold_vs_reconnaissance_1",
+   "take_and_hold_vs_reconnaissance_2",
+   "take_and_hold_vs_reconnaissance_3",
+   "test_open_field"
+  ],
+  "armies": {
+   "recon_stomps": {
+    "faction": {
+     "name": "Orks",
+     "points": 2000,
+     "detachment": "Kult of Speed",
+     "player_name": "",
+     "team_name": "",
+     "created_date": "2026-07-10",
+     "schema": 2,
+     "edition": 11,
+     "data_source": "40kdc-data 1.4.5 (11th edition) + Wahapedia 11e codex import 2026-10-16 (Codex: Orks, Codex: Adeptus Custodes) + Wahapedia 11e codex import 2026-10-21 (Codex: Space Marines, Space Wolves)"
+    },
+    "units": {
+     "U_DEFFKILLA_WARTRIKE_A": {
+      "id": "U_DEFFKILLA_WARTRIKE_A",
+      "squad_id": "U_DEFFKILLA_WARTRIKE_A",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Deffkilla Wartrike",
+       "keywords": [
+        "CHARACTER",
+        "DEFFKILLA WARTRIKE",
+        "MOUNTED",
+        "ORKS",
+        "SPEED FREEKS",
+        "WARBOSS"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 6,
+        "save": 4,
+        "wounds": 9,
+        "leadership": 6,
+        "objective_control": 3,
+        "invuln": 5
+       },
+       "points": 90,
+       "is_warlord": false,
+       "enhancements": [
+        "Smoky Gubbinz"
+       ],
+       "wargear": [
+        "1x Boomstikks",
+        "1x Killa jet",
+        "1x Snagga klaw"
+       ],
+       "weapons": [
+        {
+         "name": "Boomstikks",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "6",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "assault, lethal hits",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Snagga Klaw – Ranged",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "5",
+         "strength": "7",
+         "ap": "-2",
+         "damage": "2",
+         "special_rules": "assault, precision",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "precision"
+          }
+         ]
+        },
+        {
+         "name": "Killa Jet – Burna",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1",
+         "special_rules": "cleave 1, extra attacks",
+         "abilities": [
+          {
+           "id": "cleave",
+           "x": 1
+          },
+          {
+           "id": "extra_attacks"
+          }
+         ]
+        },
+        {
+         "name": "Killa Jet – Cutta",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "1",
+         "weapon_skill": "3",
+         "strength": "10",
+         "ap": "-3",
+         "damage": "D6+2",
+         "special_rules": "extra attacks",
+         "abilities": [
+          {
+           "id": "extra_attacks"
+          }
+         ]
+        },
+        {
+         "name": "Snagga Klaw – Melee",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "5",
+         "weapon_skill": "2",
+         "strength": "7",
+         "ap": "-2",
+         "damage": "2",
+         "special_rules": "cleave 2",
+         "abilities": [
+          {
+           "id": "cleave",
+           "x": 2
+          }
+         ]
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Deadly Demise 1",
+         "type": "Core",
+         "description": "Before this model is removed from play:\n  -> Roll one D6: on a 6+, each enemy unit within 6\" suffers 1 mortal wound."
+        },
+        {
+         "name": "Leader",
+         "type": "Core",
+         "description": "The unit gains the Leader ability."
+        },
+        {
+         "name": "Da Boss",
+         "type": "Faction",
+         "description": "At the start of the battle round, if a model with this ability is your WARLORD, gain 1CP."
+        },
+        {
+         "name": "Get Back in da Race!",
+         "type": "Datasheet",
+         "description": "In your Movement phase, at the start or end of this unit's move, you can select one friendly Speed Freeks unit within 6\" of this unit. That unit (and any units embarked within that unit):\n• Is no longer battle-shocked.\n• Is riled up until the start of your next turn."
+        },
+        {
+         "name": "Fuel-mixa Grot",
+         "type": "Datasheet",
+         "description": "This unit has +1 to advance rolls."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "1 Deffkilla Wartrike",
+         "line": 1
+        }
+       ],
+       "leader_data": {
+        "can_lead": [
+         "WARBIKERS"
+        ]
+       }
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 9,
+        "current_wounds": 9,
+        "base_mm": 150,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 95,
+         "width": 150
+        }
+       }
+      ]
+     },
+     "U_DEFFKILLA_WARTRIKE_B": {
+      "id": "U_DEFFKILLA_WARTRIKE_B",
+      "squad_id": "U_DEFFKILLA_WARTRIKE_B",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Deffkilla Wartrike",
+       "keywords": [
+        "CHARACTER",
+        "DEFFKILLA WARTRIKE",
+        "MOUNTED",
+        "ORKS",
+        "SPEED FREEKS",
+        "WARBOSS"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 6,
+        "save": 4,
+        "wounds": 9,
+        "leadership": 6,
+        "objective_control": 3,
+        "invuln": 5
+       },
+       "points": 95,
+       "is_warlord": false,
+       "enhancements": [
+        "Competitive Streak"
+       ],
+       "wargear": [
+        "1x Boomstikks",
+        "1x Killa jet",
+        "1x Snagga klaw"
+       ],
+       "weapons": [
+        {
+         "name": "Boomstikks",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "6",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "assault, lethal hits",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Snagga Klaw – Ranged",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "5",
+         "strength": "7",
+         "ap": "-2",
+         "damage": "2",
+         "special_rules": "assault, precision",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "precision"
+          }
+         ]
+        },
+        {
+         "name": "Killa Jet – Burna",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1",
+         "special_rules": "cleave 1, extra attacks",
+         "abilities": [
+          {
+           "id": "cleave",
+           "x": 1
+          },
+          {
+           "id": "extra_attacks"
+          }
+         ]
+        },
+        {
+         "name": "Killa Jet – Cutta",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "1",
+         "weapon_skill": "3",
+         "strength": "10",
+         "ap": "-3",
+         "damage": "D6+2",
+         "special_rules": "extra attacks",
+         "abilities": [
+          {
+           "id": "extra_attacks"
+          }
+         ]
+        },
+        {
+         "name": "Snagga Klaw – Melee",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "5",
+         "weapon_skill": "2",
+         "strength": "7",
+         "ap": "-2",
+         "damage": "2",
+         "special_rules": "cleave 2",
+         "abilities": [
+          {
+           "id": "cleave",
+           "x": 2
+          }
+         ]
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Deadly Demise 1",
+         "type": "Core",
+         "description": "Before this model is removed from play:\n  -> Roll one D6: on a 6+, each enemy unit within 6\" suffers 1 mortal wound."
+        },
+        {
+         "name": "Leader",
+         "type": "Core",
+         "description": "The unit gains the Leader ability."
+        },
+        {
+         "name": "Da Boss",
+         "type": "Faction",
+         "description": "At the start of the battle round, if a model with this ability is your WARLORD, gain 1CP."
+        },
+        {
+         "name": "Get Back in da Race!",
+         "type": "Datasheet",
+         "description": "In your Movement phase, at the start or end of this unit's move, you can select one friendly Speed Freeks unit within 6\" of this unit. That unit (and any units embarked within that unit):\n• Is no longer battle-shocked.\n• Is riled up until the start of your next turn."
+        },
+        {
+         "name": "Fuel-mixa Grot",
+         "type": "Datasheet",
+         "description": "This unit has +1 to advance rolls."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "1 Deffkilla Wartrike",
+         "line": 1
+        }
+       ],
+       "leader_data": {
+        "can_lead": [
+         "WARBIKERS"
+        ]
+       }
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 9,
+        "current_wounds": 9,
+        "base_mm": 150,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 95,
+         "width": 150
+        }
+       }
+      ]
+     },
+     "U_MEK_A": {
+      "id": "U_MEK_A",
+      "squad_id": "U_MEK_A",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Mek",
+       "keywords": [
+        "CHARACTER",
+        "INFANTRY",
+        "MEK",
+        "ORKS"
+       ],
+       "stats": {
+        "move": 6,
+        "toughness": 5,
+        "save": 5,
+        "wounds": 4,
+        "leadership": 7,
+        "objective_control": 1
+       },
+       "points": 55,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "1x Kustom Mega-Slugga",
+        "1x Mek's Toolz"
+       ],
+       "weapons": [
+        {
+         "name": "Kustom Mega-Slugga",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "3",
+         "ballistic_skill": "4",
+         "strength": "8",
+         "ap": "-2",
+         "damage": "3",
+         "special_rules": "close quarters, hazardous",
+         "abilities": [
+          {
+           "id": "close_quarters"
+          },
+          {
+           "id": "hazardous"
+          }
+         ]
+        },
+        {
+         "name": "Mek's Toolz",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Support",
+         "type": "Core",
+         "description": "SUPPORT24.34\nMighty heroes fight at the forefront of battle.\nBefore the battle, in the Muster Armies step, for each leader and support unit in your army, you can select one friendly bodyguard unit that unit can lead. That unit will then lead that bodyguard unit for the battle and form an attached unit with it.\nUnless otherwise stated, each bodyguard unit can only have one leader unit and one support unit attached to it."
+        },
+        {
+         "name": "Kustom Dakka",
+         "type": "Datasheet",
+         "description": "This unit's ranged attacks have [Ignores Cover]."
+        },
+        {
+         "name": "Clever Know-wotz",
+         "type": "Datasheet",
+         "description": "In your Movement phase, at the start or end of this unit's move, you can select one friendly Orks Vehicle model (excluding AIRCRAFT/TITANIC models) within 3\" of this model:\n• That VEHICLE model heals D3 wounds.\n• That VEHICLE model's attacks have +1 to hit rolls until the start of your next Movement phase."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "1 Mek",
+         "line": 1
+        }
+       ],
+       "leader_data": {
+        "can_lead": [
+         "BOYZ",
+         "FLASH GITZ",
+         "MEK GUNZ",
+         "NOBZ",
+         "TANKBUSTAS"
+        ]
+       }
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       }
+      ]
+     },
+     "U_WAZDAKKA_GUTSMEK_A": {
+      "id": "U_WAZDAKKA_GUTSMEK_A",
+      "squad_id": "U_WAZDAKKA_GUTSMEK_A",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Wazdakka Gutsmek",
+       "keywords": [
+        "CHARACTER",
+        "EPIC HERO",
+        "MOUNTED",
+        "ORKS",
+        "SMOKE",
+        "SPEED FREEKS",
+        "VEHICLE",
+        "WAZDAKKA GUTSMEK"
+       ],
+       "stats": {
+        "move": 14,
+        "toughness": 8,
+        "save": 3,
+        "wounds": 10,
+        "leadership": 6,
+        "objective_control": 3,
+        "invuln": 4
+       },
+       "points": 200,
+       "is_warlord": true,
+       "enhancements": [],
+       "wargear": [
+        "1x Fixit's wrench",
+        "1x Grabba dragga",
+        "1x Psyko‑gatler",
+        "1x Speeding bulk and flaming exhaust"
+       ],
+       "weapons": [
+        {
+         "name": "Grabba dragga – ranged",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "2",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "3",
+         "special_rules": "assault, precision",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "precision"
+          }
+         ]
+        },
+        {
+         "name": "Psyko‑gatler",
+         "type": "Ranged",
+         "range": "24",
+         "attacks": "12",
+         "ballistic_skill": "4",
+         "strength": "6",
+         "ap": "-2",
+         "damage": "2",
+         "special_rules": "assault, lethal hits, sustained hits 1",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          },
+          {
+           "id": "sustained_hits",
+           "x": 1
+          }
+         ]
+        },
+        {
+         "name": "Fixit's wrench",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "1",
+         "weapon_skill": "4",
+         "strength": "3",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "extra attacks",
+         "abilities": [
+          {
+           "id": "extra_attacks"
+          }
+         ]
+        },
+        {
+         "name": "Grabba dragga – melee",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "6",
+         "weapon_skill": "2",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "3",
+         "special_rules": "cleave 2, lance",
+         "abilities": [
+          {
+           "id": "cleave",
+           "x": 2
+          },
+          {
+           "id": "lance"
+          }
+         ]
+        },
+        {
+         "name": "Speeding bulk and flaming exhaust",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "2",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1",
+         "special_rules": "cleave 1, extra attacks",
+         "abilities": [
+          {
+           "id": "cleave",
+           "x": 1
+          },
+          {
+           "id": "extra_attacks"
+          }
+         ]
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Deadly Demise D3",
+         "type": "Core",
+         "description": "Before this model is removed from play:\n  -> Roll one D6: on a 6+, each enemy unit within 6\" suffers D3 mortal wounds."
+        },
+        {
+         "name": "Deep Strike",
+         "type": "Core",
+         "description": "The unit has the Deep Strike ability."
+        },
+        {
+         "name": "Lone Operative",
+         "type": "Core",
+         "description": "This model can only be selected as the target of ranged attacks if the attacking unit is within 12\"."
+        },
+        {
+         "name": "Full Throttle",
+         "type": "Datasheet",
+         "description": "In your Command phase, select one Throttlerokkit Shokka Engine ability (see above). This unit has that ability until the start of your next Command phase."
+        },
+        {
+         "name": "Turbo Engine",
+         "type": "Datasheet",
+         "description": "When this unit is selected to make an advance/fall-back move, that move does not prevent this unit from being eligible to declare a charge."
+        },
+        {
+         "name": "Shokk Attack Engine",
+         "type": "Datasheet",
+         "description": "In your Command phase, if this unit is unengaged, you can place this unit in strategic reserves."
+        },
+        {
+         "name": "Pulse Jet",
+         "type": "Datasheet",
+         "description": "In your Movement phase, when this unit is selected to move, if this unit is unengaged, this unit can make a pulse jet move."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "1 Wazdakka Gutsmek",
+         "line": 1
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 10,
+        "current_wounds": 10,
+        "base_mm": 120,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 92,
+         "width": 120
+        }
+       }
+      ]
+     },
+     "U_STORMBOYZ_A": {
+      "id": "U_STORMBOYZ_A",
+      "squad_id": "U_STORMBOYZ_A",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Stormboyz",
+       "keywords": [
+        "FLY",
+        "GRENADES",
+        "INFANTRY",
+        "JUMP PACK",
+        "ORKS",
+        "STORMBOYZ"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 5,
+        "save": 5,
+        "wounds": 1,
+        "leadership": 7,
+        "objective_control": 1
+       },
+       "points": 70,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "1x Power klaw",
+        "4x Choppa",
+        "4x Slugga"
+       ],
+       "weapons": [
+        {
+         "name": "Slugga",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "5",
+         "strength": "4",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "close quarters, lethal hits",
+         "abilities": [
+          {
+           "id": "close_quarters"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Choppas",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1"
+        },
+        {
+         "name": "Kustom Choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "4",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-2",
+         "damage": "2"
+        },
+        {
+         "name": "Power Klaw",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "2"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Deep Strike",
+         "type": "Core",
+         "description": "The unit has the Deep Strike ability."
+        },
+        {
+         "name": "Rokkit Charge",
+         "type": "Datasheet",
+         "description": "When this unit is selected to fight, if this unit made a charge move this turn, you can use this ability. If you do, this unit's melee attacks have:\n• +1 A and S.\n• [Hazardous]."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "4-9 Stormboy",
+         "line": 1
+        },
+        {
+         "description": "1 nob",
+         "line": 2
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m2",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m3",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m4",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m5",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       }
+      ]
+     },
+     "U_STORMBOYZ_B": {
+      "id": "U_STORMBOYZ_B",
+      "squad_id": "U_STORMBOYZ_B",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Stormboyz",
+       "keywords": [
+        "FLY",
+        "GRENADES",
+        "INFANTRY",
+        "JUMP PACK",
+        "ORKS",
+        "STORMBOYZ"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 5,
+        "save": 5,
+        "wounds": 1,
+        "leadership": 7,
+        "objective_control": 1
+       },
+       "points": 70,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "1x Power klaw",
+        "4x Choppa",
+        "4x Slugga"
+       ],
+       "weapons": [
+        {
+         "name": "Slugga",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "5",
+         "strength": "4",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "close quarters, lethal hits",
+         "abilities": [
+          {
+           "id": "close_quarters"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Choppas",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1"
+        },
+        {
+         "name": "Kustom Choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "4",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-2",
+         "damage": "2"
+        },
+        {
+         "name": "Power Klaw",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "2"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Deep Strike",
+         "type": "Core",
+         "description": "The unit has the Deep Strike ability."
+        },
+        {
+         "name": "Rokkit Charge",
+         "type": "Datasheet",
+         "description": "When this unit is selected to fight, if this unit made a charge move this turn, you can use this ability. If you do, this unit's melee attacks have:\n• +1 A and S.\n• [Hazardous]."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "4-9 Stormboy",
+         "line": 1
+        },
+        {
+         "description": "1 nob",
+         "line": 2
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m2",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m3",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m4",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m5",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       }
+      ]
+     },
+     "U_STORMBOYZ_C": {
+      "id": "U_STORMBOYZ_C",
+      "squad_id": "U_STORMBOYZ_C",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Stormboyz",
+       "keywords": [
+        "FLY",
+        "GRENADES",
+        "INFANTRY",
+        "JUMP PACK",
+        "ORKS",
+        "STORMBOYZ"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 5,
+        "save": 5,
+        "wounds": 1,
+        "leadership": 7,
+        "objective_control": 1
+       },
+       "points": 70,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "5x Choppa",
+        "5x Slugga"
+       ],
+       "weapons": [
+        {
+         "name": "Slugga",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "5",
+         "strength": "4",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "close quarters, lethal hits",
+         "abilities": [
+          {
+           "id": "close_quarters"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Choppas",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1"
+        },
+        {
+         "name": "Kustom Choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "4",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-2",
+         "damage": "2"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Deep Strike",
+         "type": "Core",
+         "description": "The unit has the Deep Strike ability."
+        },
+        {
+         "name": "Rokkit Charge",
+         "type": "Datasheet",
+         "description": "When this unit is selected to fight, if this unit made a charge move this turn, you can use this ability. If you do, this unit's melee attacks have:\n• +1 A and S.\n• [Hazardous]."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "4-9 Stormboy",
+         "line": 1
+        },
+        {
+         "description": "1 nob",
+         "line": 2
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m2",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m3",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m4",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m5",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       }
+      ]
+     },
+     "U_STORMBOYZ_D": {
+      "id": "U_STORMBOYZ_D",
+      "squad_id": "U_STORMBOYZ_D",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Stormboyz",
+       "keywords": [
+        "FLY",
+        "GRENADES",
+        "INFANTRY",
+        "JUMP PACK",
+        "ORKS",
+        "STORMBOYZ"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 5,
+        "save": 5,
+        "wounds": 1,
+        "leadership": 7,
+        "objective_control": 1
+       },
+       "points": 70,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "1x Power klaw",
+        "4x Choppa",
+        "4x Slugga"
+       ],
+       "weapons": [
+        {
+         "name": "Slugga",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "5",
+         "strength": "4",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "close quarters, lethal hits",
+         "abilities": [
+          {
+           "id": "close_quarters"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Choppas",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1"
+        },
+        {
+         "name": "Kustom Choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "4",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-2",
+         "damage": "2"
+        },
+        {
+         "name": "Power Klaw",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "2"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Deep Strike",
+         "type": "Core",
+         "description": "The unit has the Deep Strike ability."
+        },
+        {
+         "name": "Rokkit Charge",
+         "type": "Datasheet",
+         "description": "When this unit is selected to fight, if this unit made a charge move this turn, you can use this ability. If you do, this unit's melee attacks have:\n• +1 A and S.\n• [Hazardous]."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "4-9 Stormboy",
+         "line": 1
+        },
+        {
+         "description": "1 nob",
+         "line": 2
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m2",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m3",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m4",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m5",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 32,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       }
+      ]
+     },
+     "U_WARBIKERS_A": {
+      "id": "U_WARBIKERS_A",
+      "squad_id": "U_WARBIKERS_A",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Warbikers",
+       "keywords": [
+        "GRENADES",
+        "MOUNTED",
+        "ORKS",
+        "SPEED FREEKS",
+        "WARBIKERS"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 6,
+        "save": 4,
+        "wounds": 3,
+        "leadership": 7,
+        "objective_control": 2,
+        "invuln": 6
+       },
+       "points": 75,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "1x Kustom Choppa",
+        "1x Dual Kombi-rokkit",
+        "2x Choppas",
+        "2x Dual Dakkagun"
+       ],
+       "weapons": [
+        {
+         "name": "Dual Dakkagun",
+         "type": "Ranged",
+         "range": "18",
+         "attacks": "6",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "assault, lethal hits",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Dual Kombi-rokkit – Busta Rokkit",
+         "type": "Ranged",
+         "range": "24",
+         "attacks": "2",
+         "ballistic_skill": "5",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "3",
+         "special_rules": "assault",
+         "abilities": [
+          {
+           "id": "assault"
+          }
+         ]
+        },
+        {
+         "name": "Dual Kombi-rokkit – Dakkagun",
+         "type": "Ranged",
+         "range": "18",
+         "attacks": "6",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "assault, lethal hits",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Choppas",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1"
+        },
+        {
+         "name": "Kustom Choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "4",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-2",
+         "damage": "2"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "High-speed Carnage",
+         "type": "Datasheet",
+         "description": "If this unit made a charge move this turn, this unit's melee attacks have:\n• +1 S and D."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "1 Biker Nob",
+         "line": 1
+        },
+        {
+         "description": "2-5 Warbiker",
+         "line": 2
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m2",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m3",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       }
+      ]
+     },
+     "U_WARBIKERS_B": {
+      "id": "U_WARBIKERS_B",
+      "squad_id": "U_WARBIKERS_B",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Warbikers",
+       "keywords": [
+        "GRENADES",
+        "MOUNTED",
+        "ORKS",
+        "SPEED FREEKS",
+        "WARBIKERS"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 6,
+        "save": 4,
+        "wounds": 3,
+        "leadership": 7,
+        "objective_control": 2,
+        "invuln": 6
+       },
+       "points": 75,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "1x Kustom Choppa",
+        "1x Dual Kombi-rokkit",
+        "2x Choppas",
+        "2x Dual Dakkagun"
+       ],
+       "weapons": [
+        {
+         "name": "Dual Dakkagun",
+         "type": "Ranged",
+         "range": "18",
+         "attacks": "6",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "assault, lethal hits",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Dual Kombi-rokkit – Busta Rokkit",
+         "type": "Ranged",
+         "range": "24",
+         "attacks": "2",
+         "ballistic_skill": "5",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "3",
+         "special_rules": "assault",
+         "abilities": [
+          {
+           "id": "assault"
+          }
+         ]
+        },
+        {
+         "name": "Dual Kombi-rokkit – Dakkagun",
+         "type": "Ranged",
+         "range": "18",
+         "attacks": "6",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "assault, lethal hits",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Choppas",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1"
+        },
+        {
+         "name": "Kustom Choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "4",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-2",
+         "damage": "2"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "High-speed Carnage",
+         "type": "Datasheet",
+         "description": "If this unit made a charge move this turn, this unit's melee attacks have:\n• +1 S and D."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "1 Biker Nob",
+         "line": 1
+        },
+        {
+         "description": "2-5 Warbiker",
+         "line": 2
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m2",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m3",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       }
+      ]
+     },
+     "U_WARBIKERS_C": {
+      "id": "U_WARBIKERS_C",
+      "squad_id": "U_WARBIKERS_C",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Warbikers",
+       "keywords": [
+        "GRENADES",
+        "MOUNTED",
+        "ORKS",
+        "SPEED FREEKS",
+        "WARBIKERS"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 6,
+        "save": 4,
+        "wounds": 3,
+        "leadership": 7,
+        "objective_control": 2,
+        "invuln": 6
+       },
+       "points": 140,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "1x Kustom Choppa",
+        "1x Dual Kombi-rokkit",
+        "5x Choppas",
+        "5x Dual Dakkagun"
+       ],
+       "weapons": [
+        {
+         "name": "Dual Dakkagun",
+         "type": "Ranged",
+         "range": "18",
+         "attacks": "6",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "assault, lethal hits",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Dual Kombi-rokkit – Busta Rokkit",
+         "type": "Ranged",
+         "range": "24",
+         "attacks": "2",
+         "ballistic_skill": "5",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "3",
+         "special_rules": "assault",
+         "abilities": [
+          {
+           "id": "assault"
+          }
+         ]
+        },
+        {
+         "name": "Dual Kombi-rokkit – Dakkagun",
+         "type": "Ranged",
+         "range": "18",
+         "attacks": "6",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "assault, lethal hits",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Choppas",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1"
+        },
+        {
+         "name": "Kustom Choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "4",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-2",
+         "damage": "2"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "High-speed Carnage",
+         "type": "Datasheet",
+         "description": "If this unit made a charge move this turn, this unit's melee attacks have:\n• +1 S and D."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "1 Biker Nob",
+         "line": 1
+        },
+        {
+         "description": "2-5 Warbiker",
+         "line": 2
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m2",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m3",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m4",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m5",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m6",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       }
+      ]
+     },
+     "U_WARBIKERS_D": {
+      "id": "U_WARBIKERS_D",
+      "squad_id": "U_WARBIKERS_D",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Warbikers",
+       "keywords": [
+        "GRENADES",
+        "MOUNTED",
+        "ORKS",
+        "SPEED FREEKS",
+        "WARBIKERS"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 6,
+        "save": 4,
+        "wounds": 3,
+        "leadership": 7,
+        "objective_control": 2,
+        "invuln": 6
+       },
+       "points": 140,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "1x Kustom Choppa",
+        "1x Dual Kombi-rokkit",
+        "5x Choppas",
+        "5x Dual Dakkagun"
+       ],
+       "weapons": [
+        {
+         "name": "Dual Dakkagun",
+         "type": "Ranged",
+         "range": "18",
+         "attacks": "6",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "assault, lethal hits",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Dual Kombi-rokkit – Busta Rokkit",
+         "type": "Ranged",
+         "range": "24",
+         "attacks": "2",
+         "ballistic_skill": "5",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "3",
+         "special_rules": "assault",
+         "abilities": [
+          {
+           "id": "assault"
+          }
+         ]
+        },
+        {
+         "name": "Dual Kombi-rokkit – Dakkagun",
+         "type": "Ranged",
+         "range": "18",
+         "attacks": "6",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "assault, lethal hits",
+         "abilities": [
+          {
+           "id": "assault"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Choppas",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1"
+        },
+        {
+         "name": "Kustom Choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "4",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-2",
+         "damage": "2"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "High-speed Carnage",
+         "type": "Datasheet",
+         "description": "If this unit made a charge move this turn, this unit's melee attacks have:\n• +1 S and D."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "1 Biker Nob",
+         "line": 1
+        },
+        {
+         "description": "2-5 Warbiker",
+         "line": 2
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m2",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m3",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m4",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m5",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m6",
+        "wounds": 3,
+        "current_wounds": 3,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       }
+      ]
+     },
+     "U_DEFFKOPTAS_A": {
+      "id": "U_DEFFKOPTAS_A",
+      "squad_id": "U_DEFFKOPTAS_A",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Deffkoptas",
+       "keywords": [
+        "DEFFKOPTAS",
+        "FLY",
+        "GRENADES",
+        "MOUNTED",
+        "ORKS",
+        "SPEED FREEKS"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 6,
+        "save": 4,
+        "wounds": 4,
+        "leadership": 7,
+        "objective_control": 2,
+        "invuln": 6
+       },
+       "points": 170,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "6x Choppa",
+        "6x Rokkit Launcha",
+        "6x Slugga",
+        "6x Spinnin' blades"
+       ],
+       "weapons": [
+        {
+         "name": "Rokkit Launcha – Blasta",
+         "type": "Ranged",
+         "range": "24",
+         "attacks": "2",
+         "ballistic_skill": "5",
+         "strength": "4",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "blast",
+         "abilities": [
+          {
+           "id": "blast"
+          }
+         ]
+        },
+        {
+         "name": "Rokkit Launcha – Busta",
+         "type": "Ranged",
+         "range": "24",
+         "attacks": "2",
+         "ballistic_skill": "5",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "3",
+         "special_rules": "lethal hits",
+         "abilities": [
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Slugga",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "5",
+         "strength": "4",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "close quarters, lethal hits",
+         "abilities": [
+          {
+           "id": "close_quarters"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "4",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1"
+        },
+        {
+         "name": "Spinnin' blades",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "4",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1",
+         "special_rules": "cleave 1, hazardous",
+         "abilities": [
+          {
+           "id": "cleave",
+           "x": 1
+          },
+          {
+           "id": "hazardous"
+          }
+         ]
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Deep Strike",
+         "type": "Core",
+         "description": "The unit has the Deep Strike ability."
+        },
+        {
+         "name": "Deff from Above",
+         "type": "Datasheet",
+         "description": "In your Shooting phase, if this unit made an ingress move this turn, this unit's ranged attacks have +1 to hit rolls."
+        },
+        {
+         "name": "Aerial Manoover",
+         "type": "Datasheet",
+         "description": "At the end of your opponent's Fight phase, if this unit is unengaged, you can place this unit in strategic reserves."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "3-6 Deffkopta",
+         "line": 1
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m2",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m3",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m4",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m5",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m6",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       }
+      ]
+     },
+     "U_DEFFKOPTAS_B": {
+      "id": "U_DEFFKOPTAS_B",
+      "squad_id": "U_DEFFKOPTAS_B",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Deffkoptas",
+       "keywords": [
+        "DEFFKOPTAS",
+        "FLY",
+        "GRENADES",
+        "MOUNTED",
+        "ORKS",
+        "SPEED FREEKS"
+       ],
+       "stats": {
+        "move": 12,
+        "toughness": 6,
+        "save": 4,
+        "wounds": 4,
+        "leadership": 7,
+        "objective_control": 2,
+        "invuln": 6
+       },
+       "points": 170,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "6x Choppa",
+        "6x Rokkit Launcha",
+        "6x Slugga",
+        "6x Spinnin' blades"
+       ],
+       "weapons": [
+        {
+         "name": "Rokkit Launcha – Blasta",
+         "type": "Ranged",
+         "range": "24",
+         "attacks": "2",
+         "ballistic_skill": "5",
+         "strength": "4",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "blast",
+         "abilities": [
+          {
+           "id": "blast"
+          }
+         ]
+        },
+        {
+         "name": "Rokkit Launcha – Busta",
+         "type": "Ranged",
+         "range": "24",
+         "attacks": "2",
+         "ballistic_skill": "5",
+         "strength": "10",
+         "ap": "-2",
+         "damage": "3",
+         "special_rules": "lethal hits",
+         "abilities": [
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Slugga",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "5",
+         "strength": "4",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "close quarters, lethal hits",
+         "abilities": [
+          {
+           "id": "close_quarters"
+          },
+          {
+           "id": "lethal_hits"
+          }
+         ]
+        },
+        {
+         "name": "Choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "3",
+         "weapon_skill": "4",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1"
+        },
+        {
+         "name": "Spinnin' blades",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "4",
+         "weapon_skill": "3",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1",
+         "special_rules": "cleave 1, hazardous",
+         "abilities": [
+          {
+           "id": "cleave",
+           "x": 1
+          },
+          {
+           "id": "hazardous"
+          }
+         ]
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Deep Strike",
+         "type": "Core",
+         "description": "The unit has the Deep Strike ability."
+        },
+        {
+         "name": "Deff from Above",
+         "type": "Datasheet",
+         "description": "In your Shooting phase, if this unit made an ingress move this turn, this unit's ranged attacks have +1 to hit rolls."
+        },
+        {
+         "name": "Aerial Manoover",
+         "type": "Datasheet",
+         "description": "At the end of your opponent's Fight phase, if this unit is unengaged, you can place this unit in strategic reserves."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "3-6 Deffkopta",
+         "line": 1
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m2",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m3",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m4",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m5",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       },
+       {
+        "id": "m6",
+        "wounds": 4,
+        "current_wounds": 4,
+        "base_mm": 75,
+        "position": null,
+        "alive": true,
+        "status_effects": [],
+        "base_type": "oval",
+        "base_dimensions": {
+         "length": 42,
+         "width": 75
+        }
+       }
+      ]
+     },
+     "U_GRETCHIN_A": {
+      "id": "U_GRETCHIN_A",
+      "squad_id": "U_GRETCHIN_A",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Gretchin",
+       "keywords": [
+        "GRETCHIN",
+        "GROTS",
+        "INFANTRY",
+        "ORKS"
+       ],
+       "stats": {
+        "move": 6,
+        "toughness": 2,
+        "save": 6,
+        "wounds": 1,
+        "leadership": 8,
+        "objective_control": 1
+       },
+       "points": 45,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "10x Grot Blasta",
+        "10x Scavenged Shivs"
+       ],
+       "weapons": [
+        {
+         "name": "Grot Blasta",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "4",
+         "strength": "3",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "close quarters",
+         "abilities": [
+          {
+           "id": "close_quarters"
+          }
+         ]
+        },
+        {
+         "name": "Scavenged Shivs",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "1",
+         "weapon_skill": "5",
+         "strength": "2",
+         "ap": "0",
+         "damage": "1"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Downtrodden",
+         "type": "Datasheet",
+         "description": "For the purposes of transport capacity, each 2 Gretchin models (rounding up) take up the space of 1 model."
+        },
+        {
+         "name": "Thievin' Scavengers",
+         "type": "Datasheet",
+         "description": "At the end of your Movement phase, if this unit is controlling an objective, that objective is secured."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "10-20 Gretchin",
+         "line": 1
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m2",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m3",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m4",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m5",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m6",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m7",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m8",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m9",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m10",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       }
+      ]
+     },
+     "U_GRETCHIN_B": {
+      "id": "U_GRETCHIN_B",
+      "squad_id": "U_GRETCHIN_B",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Gretchin",
+       "keywords": [
+        "GRETCHIN",
+        "GROTS",
+        "INFANTRY",
+        "ORKS"
+       ],
+       "stats": {
+        "move": 6,
+        "toughness": 2,
+        "save": 6,
+        "wounds": 1,
+        "leadership": 8,
+        "objective_control": 1
+       },
+       "points": 45,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "10x Grot Blasta",
+        "10x Scavenged Shivs"
+       ],
+       "weapons": [
+        {
+         "name": "Grot Blasta",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "1",
+         "ballistic_skill": "4",
+         "strength": "3",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "close quarters",
+         "abilities": [
+          {
+           "id": "close_quarters"
+          }
+         ]
+        },
+        {
+         "name": "Scavenged Shivs",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "1",
+         "weapon_skill": "5",
+         "strength": "2",
+         "ap": "0",
+         "damage": "1"
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Downtrodden",
+         "type": "Datasheet",
+         "description": "For the purposes of transport capacity, each 2 Gretchin models (rounding up) take up the space of 1 model."
+        },
+        {
+         "name": "Thievin' Scavengers",
+         "type": "Datasheet",
+         "description": "At the end of your Movement phase, if this unit is controlling an objective, that objective is secured."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "10-20 Gretchin",
+         "line": 1
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m2",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m3",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m4",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m5",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m6",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m7",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m8",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m9",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       },
+       {
+        "id": "m10",
+        "wounds": 1,
+        "current_wounds": 1,
+        "base_mm": 25,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       }
+      ]
+     },
+     "U_STOMPA_A": {
+      "id": "U_STOMPA_A",
+      "squad_id": "U_STOMPA_A",
+      "owner": 1,
+      "status": "UNDEPLOYED",
+      "meta": {
+       "name": "Stompa",
+       "keywords": [
+        "ORKS",
+        "STOMPA",
+        "TITANIC",
+        "TOWERING",
+        "TRANSPORT",
+        "VEHICLE",
+        "WALKER"
+       ],
+       "stats": {
+        "move": 10,
+        "toughness": 14,
+        "save": 2,
+        "wounds": 30,
+        "leadership": 6,
+        "objective_control": 12,
+        "invuln": 5
+       },
+       "points": 700,
+       "is_warlord": false,
+       "enhancements": [],
+       "wargear": [
+        "1x Big shoota",
+        "1x Big shoota",
+        "1x Big shoota",
+        "1x Big shoota",
+        "1x Big shoota",
+        "1x Deffkannon and Supa-rokkits",
+        "1x Mega-choppa",
+        "1x Skorcha",
+        "1x Supa-gatler"
+       ],
+       "weapons": [
+        {
+         "name": "Big shoota",
+         "type": "Ranged",
+         "range": "36",
+         "attacks": "3",
+         "ballistic_skill": "5",
+         "strength": "5",
+         "ap": "0",
+         "damage": "1",
+         "special_rules": "lethal hits, rapid fire 2",
+         "abilities": [
+          {
+           "id": "lethal_hits"
+          },
+          {
+           "id": "rapid_fire",
+           "x": 2
+          }
+         ]
+        },
+        {
+         "name": "Deffkannon and Supa-rokkits",
+         "type": "Ranged",
+         "range": "72",
+         "attacks": "12",
+         "ballistic_skill": "5",
+         "strength": "14",
+         "ap": "-3",
+         "damage": "D6+2",
+         "special_rules": "blast",
+         "abilities": [
+          {
+           "id": "blast"
+          }
+         ]
+        },
+        {
+         "name": "Skorcha",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "3",
+         "ballistic_skill": "N/A",
+         "strength": "5",
+         "ap": "-1",
+         "damage": "1",
+         "special_rules": "blast, torrent",
+         "abilities": [
+          {
+           "id": "blast"
+          },
+          {
+           "id": "torrent"
+          }
+         ]
+        },
+        {
+         "name": "Supa-gatler – Aimed",
+         "type": "Ranged",
+         "range": "24",
+         "attacks": "30",
+         "ballistic_skill": "5",
+         "strength": "7",
+         "ap": "-2",
+         "damage": "2",
+         "special_rules": "lethal hits, sustained hits 1",
+         "abilities": [
+          {
+           "id": "lethal_hits"
+          },
+          {
+           "id": "sustained_hits",
+           "x": 1
+          }
+         ]
+        },
+        {
+         "name": "Supa-gatler – Point Blank",
+         "type": "Ranged",
+         "range": "12",
+         "attacks": "3D6+3",
+         "ballistic_skill": "N/A",
+         "strength": "7",
+         "ap": "-2",
+         "damage": "2",
+         "special_rules": "torrent",
+         "abilities": [
+          {
+           "id": "torrent"
+          }
+         ]
+        },
+        {
+         "name": "Mega-choppa",
+         "type": "Melee",
+         "range": "Melee",
+         "attacks": "6",
+         "weapon_skill": "3",
+         "strength": "24",
+         "ap": "-4",
+         "damage": "10",
+         "special_rules": "cleave 4",
+         "abilities": [
+          {
+           "id": "cleave",
+           "x": 4
+          }
+         ]
+        }
+       ],
+       "abilities": [
+        {
+         "name": "Waaagh!",
+         "type": "Faction",
+         "description": "Friendly ORKS units with this ability can:\n• Re-roll advance rolls.\n• Become riled up, as stated in other rules.\nWhile a unit is riled up:\n• That unit has 5+ InSv.\n• That unit's ranged attacks have [ASSAULT].\n• When that unit is selected to make an advance move, that advance move does not prevent that unit from being eligible to declare a charge.\nWar Cry (Once per battle, per army): At the start of the Command phase, you can use this ability. If you do, friendly ORKS units with the Waaagh! ability are riled up until the end of the next turn."
+        },
+        {
+         "name": "Damaged: 1-10 Wounds Remaining",
+         "type": "Core",
+         "description": "DAMAGED24.39\nThis ability always takes the form Damaged X. While a model's remaining wounds are equal to or less than X, that model is damaged: while damaged, that model's attacks have -1 to hit rolls."
+        },
+        {
+         "name": "Deadly Demise 2D6",
+         "type": "Core",
+         "description": "Before this model is removed from play:\n  -> Roll one D6: on a 6+, each enemy unit within 6\" suffers 2D6 mortal wounds."
+        },
+        {
+         "name": "Super-heavy Walker",
+         "type": "Datasheet",
+         "description": "Until the end of the turn, this model can move over terrain features 4\" or lower (up to 4\" high) as though they were not there (excluding Titanic models), during its Normal, Advance and Fall Back moves."
+        },
+        {
+         "name": "Idol of Belligerence",
+         "type": "Datasheet",
+         "description": "In your Movement phase, when a unit embarked within this unit is selected to make a disembark move, that unit is riled up until the start of your next turn."
+        },
+        {
+         "name": "Waaagh! Effigy",
+         "type": "Datasheet",
+         "description": "This unit is riled up."
+        },
+        {
+         "name": "TRANSPORT",
+         "type": "Core",
+         "description": "This model has a transport capacity of 22 ORKS INFANTRY models. Each MEGA ARMOUR model takes up the space of 2 models. Each JUMP PACK model takes up the space of 2 models. Each GHAZGHKULL THRAKA model takes up the space of 4 models."
+        }
+       ],
+       "unit_composition": [
+        {
+         "description": "1 Stompa",
+         "line": 1
+        }
+       ]
+      },
+      "models": [
+       {
+        "id": "m1",
+        "wounds": 30,
+        "current_wounds": 30,
+        "base_mm": 180,
+        "position": null,
+        "alive": true,
+        "status_effects": []
+       }
+      ]
+     }
+    }
+   }
   }
  }
 }
