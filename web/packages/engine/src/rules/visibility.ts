@@ -117,6 +117,9 @@ function prepared(board: Dict, memo: TargetingMemo): PreparedTerrain {
     const pieces = (raw as Dict[]).map(terrainPieceInches);
     const px = prepPieces(pieces);
     hit = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes: px.map(pieceBox) };
+    // Built here and owned by the memo (never written): stable terrain for geometry too, so
+    // callers handed `pieces` (terrainOf: the AI's terrain port) reuse these px pieces.
+    registerStableTerrain(hit.pieces, hit.px, hit.groupMap);
     memo.terrain.set(raw, hit);
   }
   return hit;
