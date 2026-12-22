@@ -21,6 +21,13 @@
 //                                       e2e-calc.shard-1-of-6.log; the shards' counts are summed
 // Every e2e log must end with the line "e2e-exit: <code>" written by the CI step (0 = passed).
 //
+// Per-shard checks: a check every run of a script prints once, whatever part of the suite it ran
+// (e2e-calc.mjs's final "no console errors"), would make the ok count depend on the shard count
+// (1 per shard: unsharded, 4 and 6 shards differ by 3 and 5). A baseline entry lists those labels in
+// "per_shard_ok": they are not counted in "ok" (which is then the exact content count, the same for any
+// sharding), and every log (each shard, or the one unsharded log) must print each of them as a passing
+// "ok <label>" line exactly once.
+//
 // --unit-shards N   require tap-<suite>-1..N for every unit suite (CI passes the matrix size).
 // --only unit|e2e   check one half only (for local runs).
 // Exit 0 = all counts at or above the baseline; 1 = a problem (each is printed as "GUARD FAIL").
@@ -111,8 +118,8 @@ function checkUnit() {
 }
 
 // ---- e2e: hand-written Playwright scripts ---------------------------------------------------------
-// ok = lines matching /^\s*ok\b/ (the baseline's definition); pass_marker = a line the script prints
-// on success when it prints no ok lines (e2e-calc-default-list).
+// ok = lines matching /^\s*ok\b/ (the baseline's definition), minus the per_shard_ok labels (counted per log, see
+// the header); pass_marker = a line the script prints on success when it prints no ok lines (e2e-calc-default-list).
 function checkE2e() {
   const expected = new Map(); // script basename (no .mjs) -> baseline entry
   for (const group of Object.values(baseline.e2e)) {
@@ -141,18 +148,31 @@ function checkE2e() {
       for (let k = 1; k <= n; k++) if (!have.has(k)) fail(`e2e ${script}.mjs: shard ${k} of ${n} missing`);
     } else if (parts.length > 1) fail(`e2e ${script}.mjs: ${parts.length} logs`);
 
-    let ok = 0, marker = false;
+    const perShard = base.per_shard_ok ?? [];
+    let ok = 0, perShardOk = 0, marker = false;
     for (const { path, k, n } of parts) {
       const text = readFileSync(path, 'utf8');
-      const c = text.split('\n').filter(l => /^\s*ok\b/.test(l)).length;
+      const where = `e2e ${script}.mjs${n ? ` shard ${k}/${n}` : ''}`;
+      const okLabels = text.split('\n').filter(l => /^\s*ok\b/.test(l)).map(l => l.replace(/^\s*ok\b/, '').trim());
+      const seen = new Map(perShard.map(l => [l, 0]));
+      let c = 0;
+      for (const label of okLabels) if (seen.has(label)) seen.set(label, seen.get(label) + 1); else c++;
+      for (const [label, times] of seen) {
+        perShardOk += times;
+        if (times !== 1) fail(`${where}: per-shard check "ok ${label}" printed ${times} times, needs exactly 1 per log`);
+      }
       ok += c;
       if (base.pass_marker && text.includes(base.pass_marker)) marker = true;
       const exit = /^e2e-exit: (\d+)\s*$/m.exec(text);
-      if (!exit) fail(`e2e ${script}.mjs${n ? ` shard ${k}/${n}` : ''}: log has no "e2e-exit: <code>" footer (cut off?)`);
-      else if (exit[1] !== '0') fail(`e2e ${script}.mjs${n ? ` shard ${k}/${n}` : ''}: exited ${exit[1]}`);
-      info(`e2e ${script}.mjs${n ? ` shard ${k}/${n}` : ''}: ${c} ok${exit ? `, exit ${exit[1]}` : ''}`);
+      if (!exit) fail(`${where}: log has no "e2e-exit: <code>" footer (cut off?)`);
+      else if (exit[1] !== '0') fail(`${where}: exited ${exit[1]}`);
+      info(`${where}: ${c} ok${perShard.length ? ` + ${okLabels.length - c} per-shard` : ''}${exit ? `, exit ${exit[1]}` : ''}`);
     }
     compare(`e2e ${script}.mjs`, 'ok', ok, base.ok ?? 0, '>=');
+    if (perShard.length) {
+      const want = perShard.length * parts.length;
+      rows.push([`e2e ${script}.mjs`, `per-shard ok (${perShard.join(', ')})`, perShardOk, `= ${want} (${parts.length} log${parts.length > 1 ? 's' : ''})`, perShardOk === want ? 'ok' : 'FAIL']);
+    }
     if (base.pass_marker) {
       rows.push([`e2e ${script}.mjs`, 'pass marker', marker ? 'found' : 'missing', base.pass_marker, marker ? 'ok' : 'FAIL']);
       if (!marker) fail(`e2e ${script}.mjs: pass marker "${base.pass_marker}" not printed`);
