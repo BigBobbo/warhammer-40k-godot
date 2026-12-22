@@ -42,6 +42,8 @@ import { canUseStratagem } from '../../stratagems/validate.ts';
 import { findFactionStratagemByName, usageCount } from '../../stratagems/registry.ts';
 import { loadRng, saveRng } from '../base.ts';
 import { unported } from '../unported.ts';
+import { bigBoomsMortalWounds, bigBoomsOnAssignment } from '../../codex/orks/phases/shooting.ts';
+import { consumeWindowDiffs, openStratagemWindows } from '../../engine/windows/index.ts';
 import { applySetDiffsToBoard, createResult } from './phase.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
 
@@ -164,9 +166,10 @@ export function processAssignTarget(sp: ShootingPhase, action: Action): ProcessR
   }
   sp.log(`Assigned ${weaponId} × ${filtered.length} to target ${targetUnitId}`);
   // Issue #386 Big Booms (Ork supa-kannon): Ork one-off.
-  if (weaponId.toLowerCase().includes('supa-kannon') && L.active_shooter_id !== '') {
-    if (sp.ctx.codex.has('after_unit_shot')) unported('3 codex Orks', 'UnitAbilityManager.roll_big_booms_concussive_wave (Big Booms)', L.active_shooter_id);
-  }
+  // UnitAbilityManager.roll_big_booms_concussive_wave (ShootingPhase.gd:1553-1574): codex/orks/phases/shooting.ts.
+  const bb = bigBoomsOnAssignment({ ctx: sp.ctx, state: sp.state }, action as Dict, L.active_shooter_id, weaponId, targetUnitId);
+  for (const l of bb.log) sp.log(l);
+  if (bb.pending !== null) L._big_booms_pending.push(bb.pending);
   return createResult(true, []);
 }
 
@@ -216,8 +219,15 @@ export function processConfirmTargets(sp: ShootingPhase, action: Action): Proces
   // Codex: Orks (11e) Unpredictable Genius (WP-O34): hook; Hop Splat pauses for a pick.
   const ug = sp.ork11eUgOnTargetsConfirmed(L.active_shooter_id, gdInt(payloadOf(action).rng_seed ?? -1), false);
   if (ug.applied) L._wo_lock_reason = 'Unpredictable Genius has already been rolled against these targets';
-  if (arrOf(ug.hop_splat_options).length > 0) unported('3 codex Orks', 'ShootingPhase._process_confirm_targets Hop Splat window (OrkDetachments11e.hop_splat_window_entry)');
-  return sp.mergeFront(ug.diffs as Change[], confirmTargetsTail(sp));
+  const ugDiffs = [...(ug.diffs as Change[])];
+  if (arrOf(ug.hop_splat_options).length > 0) {
+    // OrkDetachments11e.hop_splat_window_entry (ShootingPhase.gd:1665-1669): pause for the pick; resume _ork11e_resume_after_hop_splat.
+    const entry = sp.ctx.codex.first('hop_splat_window_entry', { ctx: sp.ctx, state: sp.state }, L.active_shooter_id, gdStr(ug.target ?? ''), arrOf(ug.hop_splat_options)) as Dict;
+    const w = sp.w;
+    if (openStratagemWindows(w, [entry as never], '_ork11e_resume_after_hop_splat', (entry.ctx ?? {}) as Dict)) return createResult(true, [...ugDiffs, ...consumeWindowDiffs(w)]);
+    ugDiffs.push(...consumeWindowDiffs(w));
+  }
+  return sp.mergeFront(ugDiffs, confirmTargetsTail(sp));
 }
 
 /** _confirm_targets_tail (ShootingPhase.gd:1690). */
@@ -1308,7 +1318,13 @@ export function processCompleteShootingForUnit(sp: ShootingPhase, action: Action
   const unitId = gdStr(action.actor_unit_id ?? '');
   sp.clearFiringDeckLoan(unitId);
   const changes: Change[] = [{ op: 'set', path: `units.${unitId}.flags.has_shot`, value: true }, sp.hiddenShotStamp(unitId)];
-  if (L._big_booms_pending.length > 0) unported('3 codex Orks', 'ShootingPhase._process_complete_shooting_for_unit Big Booms mortal wounds');
+  // Issue #386 Big Booms (ShootingPhase.gd:6747-6759): D3 mortal wounds per struck unit.
+  if (L._big_booms_pending.length > 0) {
+    const bb = bigBoomsMortalWounds({ ctx: sp.ctx, state: sp.state }, action as Dict, L._big_booms_pending as Dict[]);
+    changes.push(...bb.diffs);
+    for (const l of bb.log) sp.log(l);
+    L._big_booms_pending = [];
+  }
   L.units_that_shot.push(unitId);
   const targeted: string[] = [];
   for (const ca of L.confirmed_assignments as Dict[]) {
