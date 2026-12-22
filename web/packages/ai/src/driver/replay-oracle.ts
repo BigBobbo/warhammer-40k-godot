@@ -5,7 +5,7 @@
 // `replay` engine mode with the AI as the decider instead of the recorded
 // actions. Pure: the caller passes the parsed bundle and the engine pieces.
 
-import { cloneValue, type EngineContext, type State } from '@w40k/engine/core';
+import { cloneValue, type DispatchObserver, type EngineContext, type State } from '@w40k/engine/core';
 import { fromBundle, stateHash, type ReplaySource } from '@w40k/engine/replay';
 import type { LoadoutContext } from '@w40k/engine/data';
 import type { AiData } from '../data.ts';
@@ -14,10 +14,10 @@ import type { AbilityEffectsTable } from '../eval/abilities.ts';
 import { createAiMemory, type AiMemory } from '../memory.ts';
 import { loadConfigOverrides } from '../params.ts';
 import { setAiSeed } from '../rng.ts';
-import type { Dict } from '../gd.ts';
+import { get, type Dict } from '../gd.ts';
 import { AiWindowDecider } from '../reactive/window-decider.ts';
 import { AiDriver, type GameResult } from './loop.ts';
-import type { SnapshotMode } from './snapshot.ts';
+import { guardDecider, type SnapshotMode } from './snapshot.ts';
 
 /** Keys Godot adds to an action after the AI hands it over, and AI payloads AIPlayer consumes. */
 const NOT_AI_KEYS = new Set(['timestamp', '_log_text', '_replay_diffs', '_ai_thinking_steps', '_ai_decision_records', '_ai_thinking_context']);
@@ -69,6 +69,8 @@ export interface AiReplayReport {
   stop: AiReplayStop | null;
   finalHashMatch: boolean | null;
   result: GameResult | null;
+  /** 2.1.0 phase-completing actions skipped because the engine has no unrouted action_taken hook. */
+  unverifiedPhaseCompleting?: number;
   /** Diagnostics: a copy of the TS state where the run stopped on a hash mismatch. */
   stateAtStop?: State;
 }
@@ -87,6 +89,8 @@ export interface AiReplayOptions {
   onActionMatched?: (state: State, actionIndex: number) => void;
   /** Driver snapshot mode (src/driver/snapshot.ts); default the driver's ('view'). */
   snapshotMode?: SnapshotMode;
+  /** Test mode: AI decisions (driver + window decider + in-action decider) must not write the live state. */
+  writeCheck?: boolean;
 }
 
 class Stop extends Error {
@@ -105,29 +109,48 @@ export function runAiReplay(bundle: Dict, label: string, o: AiReplayOptions): Ai
   loadConfigOverrides(mem, configLayers(o.data));
   setAiSeed(mem, Number((bundle.seed as Dict).ai_seed) + (o.seedDelta ?? 0));
   engine.windowDecider = new AiWindowDecider({ mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, engine, log: o.log });
+  if (o.writeCheck === true) guardDecider(engine.windowDecider, 'window decider', (_w: never, _o: never, st: State) => st);
   const recorded = (bundle.actions as Dict[]) ?? [];
   const report: AiReplayReport = { label, totalActions: recorded.length, matched: 0, submitted: 0, stop: null, finalHashMatch: null, result: null };
   let next = 0;
-  const driver = new AiDriver({
-    engine, state, mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, log: o.log, beforeSubmit: o.beforeSubmit, snapshotMode: o.snapshotMode,
-    observer: {
-      // Godot's bundles hash right after action_taken, before the completion cascade.
-      actionTaken: (st, action) => {
-        const rec = recorded[next];
-        const phase = Number(st.meta?.phase ?? -1);
-        if (rec === undefined) throw new Stop({ index: next, phase, reason: 'extra_action', detail: `TS recorded an action past Godot's ${recorded.length}: ${String(action.type)}` });
-        const diff = diffRecordedAction(action as Dict, rec.action as Dict);
-        if (diff !== '') throw new Stop({ index: next, phase, reason: 'action_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: ${diff}` });
-        const h = stateHash(st);
-        if (h !== Number(rec.state_hash_after)) {
-          report.stateAtStop = cloneValue(st);
-          throw new Stop({ index: next, phase, reason: 'hash_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: state hash ${h} vs Godot ${String(rec.state_hash_after)}` });
-        }
-        o.onActionMatched?.(st, next);
+  /** Compare the TS action and its hash point with Godot's next recorded action. */
+  const match = (st: State, action: Dict): void => {
+    const rec = recorded[next];
+    const phase = Number(st.meta?.phase ?? -1);
+    if (rec === undefined) throw new Stop({ index: next, phase, reason: 'extra_action', detail: `TS recorded an action past Godot's ${recorded.length}: ${String(action.type)}` });
+    const diff = diffRecordedAction(action, rec.action as Dict);
+    if (diff !== '') throw new Stop({ index: next, phase, reason: 'action_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: ${diff}` });
+    const h = stateHash(st);
+    if (h !== Number(rec.state_hash_after)) {
+      report.stateAtStop = cloneValue(st);
+      throw new Stop({ index: next, phase, reason: 'hash_mismatch', detail: `#${next} ${String((rec.action as Dict).type)}: state hash ${h} vs Godot ${String(rec.state_hash_after)}` });
+    }
+    o.onActionMatched?.(st, next);
+    next += 1;
+    report.matched = next;
+  };
+  /** Exporter 2.1.0 (records_phase_completions): the action that completed its phase inside process_action. */
+  const isPhaseCompleting = (i: number): boolean => get(recorded[i] ?? {}, 'phase_completing', false) === true;
+  const observer: DispatchObserver & { unroutedActionTaken?: (st: State, action: Dict) => void } = {
+    // Godot's bundles hash right after action_taken, before the completion cascade.
+    actionTaken: (st, action) => {
+      // An engine without the unrouted hook cannot show a recorded phase-completing action:
+      // skip it (counted) instead of comparing it with the next routed one.
+      while (isPhaseCompleting(next)) {
+        report.unverifiedPhaseCompleting = (report.unverifiedPhaseCompleting ?? 0) + 1;
         next += 1;
-        report.matched = next;
-      },
+      }
+      match(st, action as Dict);
     },
+    // Where BasePhase emits action_taken but PhaseManager no longer listens (the action completed
+    // its phase): 2.1.0 bundles record it; older ones do not (nothing to compare).
+    unroutedActionTaken: (st, action) => {
+      if (isPhaseCompleting(next)) match(st, action);
+    },
+  };
+  const driver = new AiDriver({
+    engine, state, mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, log: o.log, beforeSubmit: o.beforeSubmit, snapshotMode: o.snapshotMode, writeCheck: o.writeCheck,
+    observer,
   });
   try {
     driver.start();

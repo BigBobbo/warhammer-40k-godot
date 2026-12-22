@@ -33,8 +33,10 @@ const FULL_GAMES = BATTLE_PHASES.every((p) => typeof (registry.get(p) as { avail
 
 for (const file of bundles) {
   test(`AI driver reproduces Godot's game: ${file}`, () => {
-    // 'check' snapshots: any AI write into a snapshot, or a stale read, fails the run (test/snapshot-guard.test.ts).
-    const r = replayOne(join(REPLAY_DIR, file), false, false, 'check');
+    // 'check' snapshots: any AI write into a snapshot, or a stale read, fails the run (test/snapshot-guard.test.ts);
+    // writeCheck: AI decisions (decide, reactive handlers, window / in-action deciders) perform zero
+    // writes to the live state (LiveStateWrite names the path) — networked replicas rely on it.
+    const r = replayOne(join(REPLAY_DIR, file), false, false, 'check', true);
     const s = r.stop;
     assert.ok(s === null || s.reason === 'not_ported', `${file}: ${s?.reason} at #${s?.index}: ${s?.detail}`);
     if (FULL_GAMES) {

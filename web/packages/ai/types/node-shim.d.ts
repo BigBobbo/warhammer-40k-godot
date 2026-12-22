@@ -26,6 +26,7 @@ declare module 'node:zlib' {
 declare module 'node:test' {
   type Fn = (t: { name: string }) => void | Promise<void>;
   export function test(name: string, fn: Fn): Promise<void>;
+  export function test(name: string, opts: { timeout?: number; skip?: boolean | string }, fn: Fn): Promise<void>;
   export function describe(name: string, fn: () => void): void;
   export function it(name: string, fn: Fn): void;
   export default test;
@@ -54,3 +55,4 @@ declare const process: {
 declare module 'node:perf_hooks' {
   export const performance: { now(): number };
 }
+declare function setImmediate(fn: () => void): unknown;

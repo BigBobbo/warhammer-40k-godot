@@ -9,6 +9,12 @@ export { CODEX_MODULES, registerCodexModules } from './register.ts';
 export { registerOrks } from './orks/index.ts';
 export * as orks from './orks/index.ts';
 export { registerCustodes } from './custodes/index.ts';
+export * as custodes from './custodes/index.ts';
 export { registerAstartes } from './astartes/index.ts';
 export { registerSpaceMarines } from './space_marines/index.ts';
 export { hasSwCommandAction, swAiCommandAction } from './space_wolves/ai.ts';
+// Datasheet ability-card AI scores the AI's window decider delegates to (AIDecisionMaker.gd:27032-27048).
+export * as swAbilityCards from './space_wolves/abilities-cards.ts';
+export * as smAbilityCardsA from './space_marines/abilities-a-cards.ts';
+export * as smAbilityCardsB from './space_marines/abilities-b-cards.ts';
+export * as smAbilitiesC from './space_marines/abilities-c.ts';

@@ -33,14 +33,14 @@ import { decideWindowStratagem } from '../reactive/window.ts';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
-import { fightSelectingPlayer, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import { fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
 import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
-import { AiDecider } from '../reactive/decider.ts';
-import { guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
+import { installAi } from './install.ts';
+import { assertNoWrites, guardDecider, guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
 export const MAX_ACTIONS_PER_PHASE = 200;
@@ -75,8 +75,9 @@ export interface DriverOptions {
   /**
    * Install the AI's in-action Decider (src/reactive/decider.ts, e.g. the
    * SecondaryMissionManager when-drawn interaction that drawMissionsToHand asks
-   * inside the draw) as engine.decider when the engine has none. Default true;
-   * false leaves engine.decider untouched.
+   * inside the draw) as engine.decider when the engine has none, and a Command-phase
+   * SecondaryInteractionResponder backed by it when none is set. Default true;
+   * false leaves both untouched.
    */
   installDecider?: boolean;
   /**
@@ -85,6 +86,18 @@ export interface DriverOptions {
    * write or stale read (test/snapshot-guard.test.ts runs the recorded games with it).
    */
   snapshotMode?: SnapshotMode;
+  /**
+   * Which seats of the GAME are AI (default: `isAi`). Differs from `isAi` (the seats this
+   * driver plays) when each seat runs its own driver (networked AI-vs-AI): the roll-off gate
+   * (AIPlayer: suppressed while any seat is human) asks this.
+   */
+  aiSeats?: (player: number) => boolean;
+  /**
+   * Test mode: every AI decision region (decide(), the reactive handlers and the installed
+   * in-action decider; not the engine's available actions) must leave the live state untouched; the first
+   * changed path throws LiveStateWrite (src/driver/snapshot.ts). Costs a state copy per region.
+   */
+  writeCheck?: boolean;
 }
 
 export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
@@ -118,9 +131,12 @@ export class AiDriver implements ScoutDriver {
     this.isAi = o.isAi ?? ((p) => this.engine.seats.isAi(p));
     // AIPlayer._on_secondary_requires_interaction & co.: Godot's AI answers these inside the
     // action; the engine asks ctx.decider (one per engine context, sharing this driver's memory).
-    if (o.installDecider !== false && (this.engine.decider === null || this.engine.decider === undefined)) {
-      this.engine.decider = new AiDecider({ mem: o.mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, engine: this.engine, isAi: this.isAi, log: o.log });
+    // The in-action decider + the Command phase's pending-card responder (src/driver/install.ts),
+    // where the context has none; the window decider is the host's (replay: scripted or AiWindowDecider).
+    if (o.installDecider !== false) {
+      installAi(this.engine, { mem: o.mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, isAi: this.isAi, log: o.log, windowDecider: false });
     }
+    if (o.writeCheck === true && this.engine.decider) guardDecider(this.engine.decider, 'in-action decider', (st: State) => st);
     registerAll();
   }
 
@@ -129,6 +145,18 @@ export class AiDriver implements ScoutDriver {
     this.#c ??= createAiContext({ mem: this.o.mem, data: this.o.data, abilityEffects: this.o.abilityEffects, engine: this.engine, state: this.state,
       log: this.o.log, debug: this.o.debug, ports: { ...enginePorts(this.engine, this.state, this.o.loadout), ...(this.o.ports ?? {}) } });
     return this.#c;
+  }
+
+  /** writeCheck: run an AI decision region and assert it wrote nothing into the live state. */
+  #noWrites<T>(label: string, fn: () => T): T {
+    return this.o.writeCheck === true ? assertNoWrites(this.state, label, fn) : fn();
+  }
+
+  /** An AiContext whose state and engine ports are the given snapshot copy ('clone' decisions). */
+  #snapshotContext(snapshot: Dict): AiContext {
+    const st = snapshot as State;
+    return createAiContext({ mem: this.o.mem, data: this.o.data, abilityEffects: this.o.abilityEffects, engine: this.engine, state: st,
+      log: this.o.log, debug: this.o.debug, ports: { ...enginePorts(this.engine, st, this.o.loadout), ...(this.o.ports ?? {}) } });
   }
 
   get mem(): AiMemory {
@@ -204,6 +232,17 @@ export class AiDriver implements ScoutDriver {
     return out;
   }
 
+  /**
+   * Hear the events of an action another component dispatched on this driver's
+   * state (a local game's human seat, a host applying another seat's action):
+   * the same listeners submit() runs, so reactive prompts for this driver's
+   * seats are answered.
+   */
+  observe(r: DispatchResult): void {
+    this.#epoch += 1;
+    this.#handleEvents(r);
+  }
+
   /** PhaseManager.phase_action_taken / phase_changed listeners, then the phase signals the AI listens to. */
   #handleEvents(r: DispatchResult): void {
     for (const ev of r.events) {
@@ -218,7 +257,7 @@ export class AiDriver implements ScoutDriver {
         const h = reactiveHandlerFor(ev.kind, Number(this.state.meta?.phase));
         // Godot's signals pass the player as an argument; most engine events carry it only on the
         // event (data has no `player`), so the handlers read it from data with the event's as default.
-        if (h !== null) h(this, ev.player, { player: ev.player, ...(ev.data as Dict) });
+        if (h !== null) this.#noWrites(`reactive ${String(ev.kind)}`, () => h(this, ev.player, { player: ev.player, ...(ev.data as Dict) }));
       } else if (ev.type === 'phase_signal' && ev.name === 'unit_move_begun') {
         this.#onUnitMoveBegun(ev.data as Dict);
       }
@@ -267,19 +306,33 @@ export class AiDriver implements ScoutDriver {
   /** AIPlayer._evaluate_and_act */
   evaluateAndAct(): StepOutcome {
     if (this.gameOver()) return 'game_over';
-    if (suppressedForRollOff(this.state, this.isAi)) return 'idle';
+    if (suppressedForRollOff(this.state, this.o.aiSeats ?? this.isAi)) return 'idle';
     const active = queries.activePlayer(this.state);
     // AI-01: an AI-owned pending stratagem window nothing answered (seat taken over).
     if (this.#answerAiOwnedPendingWindow()) return 'acted';
     let acting = active;
     const fp = fightSelectingPlayer(this.engine, this.state);
-    if (fp > 0 && fp !== active && this.isAi(fp)) acting = fp;
+    if (fp > 0 && fp !== active) {
+      if (this.isAi(fp)) acting = fp;
+      // Per-seat drivers (aiSeats): the selecting / consolidating seat is another AI's driver —
+      // it acts; this one must not answer for the active player meanwhile (Godot's single
+      // AIPlayer never meets this case: it plays both seats).
+      else if (this.o.aiSeats !== undefined && this.o.aiSeats(fp)) return 'idle';
+    }
+    // Human seats (AIPlayer.is_ai_player over the GAME's seats): the AI idles while a human owns
+    // the fight-phase step or owes a defender decision (saves, a reactive window); their UI
+    // resolves it. Never true in AI-vs-AI.
+    const gameAi = this.o.aiSeats ?? this.isAi;
+    if (humanFightTurnPending(this.engine, this.state, gameAi) > 0) return 'idle';
+    if (humanDefenderWindowPending(this.state, gameAi) > 0) return 'idle';
     const rp = pendingReactiveWindowPlayer(this.state);
     if (rp > 0) {
       if (!this.isAi(rp)) return 'idle';
       if (rp !== acting) acting = rp;
     }
     if (!this.isAi(acting)) return 'idle';
+    // a when-drawn secondary interaction waits on a human's choice
+    if (humanSecondaryInteractionPending(this.state, gameAi)) return 'idle';
     if (this.mem.driver.currentPhaseActions >= MAX_ACTIONS_PER_PHASE) {
       this.#maxActionsEscape();
       return 'acted';
@@ -350,6 +403,9 @@ export class AiDriver implements ScoutDriver {
     const d = this.mem.driver;
     const phase = Number(this.state.meta?.phase);
     const snapshot = this.snapshot();
+    // Not write-checked: the engine's get_available_actions stamps lazily resolved loadouts into the
+    // live state as Godot's does (part of Godot's hashed state; an AI-driven replay with a no-write
+    // available-actions diverges at the first SHOOTING action of every recorded game).
     let available = this.available();
     if (d.failedDeployUnitIds.length > 0) {
       available = available.filter((a) => {
@@ -366,7 +422,13 @@ export class AiDriver implements ScoutDriver {
       return 'idle';
     }
     this.c.log(`AIPlayer: Player ${player} deciding in phase ${phase} with ${available.length} available actions`);
-    let decision = decide(this.c, phase, snapshot, available, player);
+    // 'clone': Godot's AI queries its create_snapshot() copy; lazily resolved data (e.g. the
+    // RulesEngine's in-place loadout stamping) must land in that copy, not in the live state
+    // (a networked replica would otherwise diverge from the room). The decision's context and
+    // ports are bound to the snapshot then; 'view' / 'check' read the live state (proven
+    // write-free by the check guard).
+    const dc = (this.o.snapshotMode ?? 'view') === 'clone' ? this.#snapshotContext(snapshot) : this.c;
+    let decision = this.#noWrites(`decide (phase ${phase}, P${player})`, () => decide(dc, phase, snapshot, available, player));
     if (isEmpty(decision)) {
       for (const fa of available) {
         const ft = String(get(fa, 'type', ''));

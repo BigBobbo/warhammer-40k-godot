@@ -49,3 +49,12 @@ test('guard view: structuredClone / unwrap see the raw values', () => {
   assert.equal(s.units.U.models[0].position.x, 1);
   assert.deepEqual(unwrap({ a: v.meta, b: [v.units.U.flags] }), { a: { phase: 7 }, b: [{}] });
 });
+
+test('write check: assertNoWrites names the first changed path; firstDiff is exact', async () => {
+  const { assertNoWrites, firstDiff, LiveStateWrite } = await import('../src/driver/snapshot.ts');
+  const s: any = { units: { U: { flags: {}, models: [{ id: 'm1' }] } } };
+  assert.equal(assertNoWrites(s, 'read', () => s.units.U.models.length), 1);
+  assert.throws(() => assertNoWrites(s, 'decide', () => { s.units.U._loadout_version = 3; }), (e: unknown) => e instanceof LiveStateWrite && /decide wrote the live state — state\.units\.U\._loadout_version: added 3/.test((e as Error).message));
+  assert.equal(firstDiff({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] }), '');
+  assert.match(firstDiff({ a: [1, { b: 2 }] }, { a: [1, { b: 3 }] }), /^state\.a\.1\.b: 2 -> 3/);
+});

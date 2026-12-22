@@ -41,6 +41,7 @@ import { gdFormat, str } from '../../compat/format.ts';
 import { Phase } from '../../state/schema.ts';
 import { CHARGE_DEFAULT } from '../state.generated.ts';
 import type { ChargeLocal } from '../state.generated.ts';
+import { SeedSource } from '../../rng/seeds.ts';
 import { clone, currentPlayer, getUnit, isEmpty, local, payloadRngSeed, setLocal, setupPhaseHandler, unitsForPlayer } from '../base.ts';
 import type { Dict } from '../base.ts';
 import { unported } from '../unported.ts';
@@ -598,7 +599,7 @@ function checkCommandRerollOrResolve(r: Run, unitId: string): ProcessResult {
     r.l.reroll_pending_unit_id = unitId;
     const ctxDict = rollContext(r, unitId);
     info(r, `ChargePhase: Command Re-roll available for ${name} — pausing for player decision`);
-    r.tx.emit({ type: 'decision_required', kind: 'command_reroll', player, data: { unit_id: unitId, roll_context: ctxDict } });
+    r.tx.emit({ type: 'decision_required', kind: 'command_reroll', player, data: { unit_id: unitId, player, roll_context: ctxDict } });
     return result(true, [], '', { dice: [{ context: 'charge_roll', unit_id: unitId, unit_name: name, rolls: charge.dice_rolls, total: charge.distance, targets: charge.targets }], awaiting_reroll: true });
   }
   return resolveChargeRoll(r, unitId);
@@ -1300,6 +1301,53 @@ function finish(r: Run, res: ProcessResult): ProcessResult {
   return res;
 }
 
+/**
+ * ChargePhase._cus11e_begin_selfless_service (ChargePhase.gd:1921-1960, Z4):
+ * SELFLESS SERVICE's charge through the Heroic Intervention machinery — 2D6
+ * (CustodesCodex11e.roll_charge_dice: one make_rng) + the unit's charge-roll
+ * modifier, capped at 6, the closest enemy unit within 6" as the target.
+ * Returns true when the charge move pauses the phase (the drag / the AI's
+ * APPLY_HEROIC_INTERVENTION_MOVE; its end continues via _cus11e_hi_result).
+ */
+function cus11eBeginSelflessService(r: Run, player: number, followup: Dict): boolean {
+  const unitId = str(followup.unit_id ?? '');
+  const unit = (r.state.units ?? {})[unitId] ?? {};
+  const name = str(unit.meta?.name ?? unitId);
+  const target = closestHiTarget11e(r.state, unitId, player, 6.0, false);
+  if (isEmpty(unit) || target === '') {
+    logPhase(r, `SELFLESS SERVICE: ${name} has no enemy unit within 6" — no charge`);
+    return false;
+  }
+  const e = env(r);
+  const rolls = (r.ctx.codex.concat('roll_charge_dice', e) as unknown[]).map((x) => Math.trunc(Number(x)));
+  const raw = rolls[0] + rolls[1];
+  let total = Math.max(0, raw + Math.trunc(r.ctx.codex.sum('charge_roll_modifier', e, unit, 0)));
+  if (total > 6) {
+    logPhase(r, `SELFLESS SERVICE: charge roll ${total} changed to 6`);
+    total = 6;
+  }
+  r.l.heroic_intervention_unit_id = unitId;
+  r.l.heroic_intervention_player = player;
+  r.l.heroic_intervention_charging_unit_id = '';
+  r.l.heroic_intervention_pending_charge = { targets: [target], mode: 'cus11e_selfless_service', declared_at: nextSeq(r), distance: total, dice_rolls: rolls };
+  const sufficient = isHeroicInterventionRollSufficient(e, unitId, total, [target]);
+  const targetName = str((r.state.units ?? {})[target]?.meta?.name ?? target);
+  logPhase(r, `SELFLESS SERVICE charge roll: 2D6 = ${raw} (${rolls[0]} + ${rolls[1]}) → ${total}" vs ${targetName} — ${sufficient ? 'SUCCESS' : 'FAILED'}`);
+  const dice: Dict = { context: 'charge_roll', unit_id: unitId, unit_name: name, rolls, total, targets: [target], charge_failed: !sufficient, source: 'SELFLESS SERVICE' };
+  r.l.dice_log.push(clone(dice));
+  r.tx.emit({ type: 'dice_rolled', phase: PHASE, dice: clone(dice) });
+  if (!sufficient) {
+    r.l.heroic_intervention_unit_id = '';
+    r.l.heroic_intervention_pending_charge = {};
+    r.l.heroic_intervention_player = 0;
+    r.tx.emit({ type: 'charge_resolved', unitId, success: false, result: { reason: 'charge roll too low', heroic_intervention: true } });
+    return false;
+  }
+  r.l._cus11e_selfless_pending = true;
+  r.tx.emit({ type: 'phase_signal', name: 'charge_path_tools_enabled', data: { unit_id: unitId, rolled_distance: total } });
+  return true;
+}
+
 export const CHARGE_WINDOW_SPEC: WindowPhaseSpec = {
   phaseType: PHASE,
   resume: {
@@ -1320,7 +1368,10 @@ export const CHARGE_WINDOW_SPEC: WindowPhaseSpec = {
   },
   executeFollowup(w, player, windowId, followup) {
     if (str(followup.type ?? '') === 'cus11e_selfless_service') {
-      unported('3 Codex: Adeptus Custodes (Z3/Z4)', 'ChargePhase._cus11e_begin_selfless_service (SELFLESS SERVICE charge: CustodesCodex11e.roll_charge_dice / charge_roll_modifier)', `P${player} ${str(followup.unit_id ?? '')}`);
+      const r = begin(w.ctx, w.state, w.tx, w);
+      const paused = cus11eBeginSelflessService(r, player, followup);
+      commit(r);
+      return paused;
     }
     windowError(w, `unsupported followup '${str(followup.type ?? '?')}' from window ${windowId} (P${player}) in phase ${PHASE} — no executor; effect skipped`);
     return false;
@@ -1438,26 +1489,179 @@ export function eligibleChargeUnits(ctx: EngineContext, state: State): string[] 
  * APPLY (when Godot's step moved the unit) or ABORT; an open HI decision ->
  * DECLINE; otherwise END_CHARGE.
  */
-export function chargeUnrecordedCompletion(_ctx: EngineContext, state: State, step: { changes: readonly Change[] }): Action | null {
-  const l = chargeLocal(state);
+/**
+ * AIDecisionMaker._decide_heroic_intervention's 11e mode: LEAP TO DEFEND when a charged enemy is
+ * in reach, else INTO THE FRAY when an enemy is within 6", else LEAP (its FIX_HI_CHARGE_ODDS
+ * override is not reproduced; the RNG counter and the next hash point verify the outcome).
+ */
+function hiMode(state: State, unitId: string, player: number): string {
+  if (closestHiTarget11e(state, unitId, player, 12.0, true) !== '') return 'leap_to_defend';
+  return closestHiTarget11e(state, unitId, player, 6.0, false) !== '' ? 'into_the_fray' : 'leap_to_defend';
+}
+
+/**
+ * A HEROIC INTERVENTION `player` used in this Charge phase whose move has not been made: the
+ * last heroic_intervention row of usage_history (this battle round, Charge phase) whose unit has
+ * no heroic_intervention flag yet ('' = none).
+ */
+function heroicInterventionUsedThisPhase(state: State, player: number): string {
+  const rows = ((state.stratagem_manager?.usage_history?.[String(player)] ?? []) as Dict[]).filter((e) => str(e?.stratagem_id ?? '').startsWith('heroic_intervention'));
+  const last = rows[rows.length - 1];
+  if (last === undefined) return '';
+  if (Math.trunc(Number(last.phase ?? -1)) !== PHASE || Math.trunc(Number(last.turn ?? -1)) !== Math.trunc(Number(state.meta?.battle_round ?? 0))) return '';
+  if (Math.trunc(Number(last.active_player ?? 0)) !== Math.trunc(Number(state.meta?.active_player ?? 0))) return '';
+  const uid = str(last.target_unit_id ?? '');
+  const u = getUnit(state, uid);
+  if (isEmpty(u) || u.flags?.heroic_intervention === true) return '';
+  return uid;
+}
+
+/** The HI unit's model moves Godot wrote in `changes` ({model_id: [from, to]}), whole or per-component position sets. */
+function hiMovedPaths(state: State, uid: string, changes: readonly Change[]): Dict {
+  const models = (getUnit(state, uid).models ?? []) as Dict[];
+  const to = new Map<number, { x: number; y: number }>();
+  for (const c of changes) {
+    if (c.op !== 'set') continue;
+    const m = /^units\.([^.]+)\.models\.(\d+)\.position(?:\.(x|y))?$/.exec(String(c.path));
+    if (m === null || m[1] !== uid) continue;
+    const i = Number(m[2]);
+    const cur = to.get(i) ?? { ...chargeModelPos(models[i] ?? {}) };
+    if (m[3] === undefined) {
+      const v = (c.value ?? {}) as Dict;
+      cur.x = Number(v.x);
+      cur.y = Number(v.y);
+    } else cur[m[3] as 'x' | 'y'] = Number(c.value);
+    to.set(i, cur);
+  }
+  const moved: Dict = {};
+  for (const [i, p] of to) {
+    const model = models[i] ?? {};
+    const from = chargeModelPos(model);
+    moved[str(model.id ?? '')] = [[from.x, from.y], [p.x, p.y]];
+  }
+  return moved;
+}
+
+/**
+ * The unit a recorded step shows `player` spending HEROIC INTERVENTION on: a heroic_intervention
+ * row of stratagem_manager.usage_history.<player> that the state does not have yet ('' = none).
+ */
+function recordedHeroicInterventionUse(state: State, player: number, changes: readonly Change[]): string {
+  const isHi = (e: unknown): boolean => str((e as Dict)?.stratagem_id ?? '').startsWith('heroic_intervention');
+  const have = ((state.stratagem_manager?.usage_history?.[String(player)] ?? []) as unknown[]).filter(isHi).length;
+  let rows: unknown[] | null = null;
+  for (const c of changes) {
+    if (c.op === 'set' && String(c.path) === `stratagem_manager.usage_history.${player}` && Array.isArray(c.value)) rows = c.value as unknown[];
+  }
+  if (rows === null) return '';
+  const hi = rows.filter(isHi);
+  return hi.length > have ? str((hi[hi.length - 1] as Dict).target_unit_id ?? '') : '';
+}
+
+export function chargeUnrecordedCompletion(ctx: EngineContext, state: State, step: { changes: readonly Change[]; laterChanges?: readonly Change[] }): Action | null {
   const player = Math.trunc(Number(state.meta?.active_player ?? 0));
+  // A cold start (segment replay from Godot's recorded state): ChargePhase's members are not in
+  // the recorded state, so phase_state.charge is absent. Godot records END_CHARGE only when it did
+  // NOT complete the phase, i.e. when it left the 11e end-of-phase Heroic Intervention offer open
+  // (processEndCharge); an END_CHARGE that completes the phase is never recorded. So with an HI
+  // offer for the defender here, END_CHARGE is behind us and the offer is what is pending: rebuild
+  // the members END_CHARGE left and answer the offer. Without one, END_CHARGE itself is unrecorded.
+  if (!hasOwn(state.phase_state, S)) {
+    const defender = player === 1 ? 2 : 1;
+    const hiUnit = heroicInterventionUsedThisPhase(state, defender);
+    if (hiUnit !== '') {
+      // USE_HEROIC_INTERVENTION is behind us too (recorded: its roll succeeded, so it did not
+      // complete the phase) and its move is pending: rebuild the pending charge it left (target,
+      // mode, 2D6) and replay the move Godot made (laterChanges).
+      // The mode (AIDecisionMaker's, odds override included) picks the target deterministically
+      // (_closest_hi_target_11e): keep the first mode, heuristic first, whose target makes the
+      // move Godot made (laterChanges) valid.
+      const first = hiMode(state, hiUnit, defender);
+      // The 2D6: USE_HEROIC_INTERVENTION built the last test-mode generator (nothing draws between
+      // it and the AI's move), i.e. the one at counter - 1 -> counter. Outside test mode: unknown,
+      // the mode's maximum.
+      const seeds = ctx.seeds;
+      const rolls: number[] = seeds.testModeSeed !== null && seeds.counter > 0 ? new SeedSource({ testModeSeed: seeds.testModeSeed, counter: seeds.counter - 1 }).newRng().rollD6(2) : [];
+      const pendingFor = (m: string): Dict => {
+        const t = closestHiTarget11e(state, hiUnit, defender, m === 'into_the_fray' ? 6.0 : 12.0, m !== 'into_the_fray');
+        const total = rolls.length === 2 ? rolls[0] + rolls[1] : 12;
+        return { targets: t === '' ? [] : [t], mode: m, declared_at: 0, distance: m === 'into_the_fray' ? Math.min(total, 6) : total, dice_rolls: rolls, reconstructed: true };
+      };
+      const moves = hiMovedPaths(state, hiUnit, step.laterChanges ?? []);
+      let pending = pendingFor(first);
+      if (Object.keys(moves).length > 0) {
+        for (const m of [first, first === 'into_the_fray' ? 'leap_to_defend' : 'into_the_fray']) {
+          const cand = pendingFor(m);
+          if (validateChargeMovementConstraints(chargeEnv(ctx, state), hiUnit, moves, cand, player).valid) {
+            pending = cand;
+            break;
+          }
+        }
+      }
+      const mode = str(pending.mode);
+      const target = str((pending.targets as string[])[0] ?? '');
+      state.phase_state = {
+        ...(state.phase_state ?? {}),
+        [S]: {
+          ...clone(CHARGE_DEFAULT),
+          _declaration_seq: 0,
+          _deferred_objective_check: false,
+          _cus11e_charge_end_done: true,
+          _hi_end_phase_offered: true,
+          awaiting_heroic_intervention: false,
+          heroic_intervention_player: defender,
+          heroic_intervention_unit_id: hiUnit,
+          heroic_intervention_charging_unit_id: '',
+          heroic_intervention_pending_charge: pending,
+          _hi_pending_phase_complete: true,
+        },
+      };
+      ctx.logger.info(`ChargePhase: cold start after a recorded USE_HEROIC_INTERVENTION — rebuilt ${hiUnit}'s pending Heroic Intervention move (${mode}, target ${target})`);
+    }
+  }
+  if (!hasOwn(state.phase_state, S)) {
+    const defender = player === 1 ? 2 : 1;
+    const check = isHeroicInterventionAvailable(ctx, state, defender);
+    const offered = check.available && heroicInterventionEligibleUnits11e(ctx, state, defender).length > 0;
+    if (!offered) return { type: 'END_CHARGE', player };
+    state.phase_state = {
+      ...(state.phase_state ?? {}),
+      [S]: {
+        ...clone(CHARGE_DEFAULT),
+        _declaration_seq: 0,
+        _deferred_objective_check: false,
+        _cus11e_charge_end_done: true,
+        _hi_end_phase_offered: true,
+        awaiting_heroic_intervention: true,
+        heroic_intervention_player: defender,
+        heroic_intervention_charging_unit_id: '',
+        _hi_pending_phase_complete: true,
+      },
+    };
+    ctx.logger.info(`ChargePhase: cold start after a recorded END_CHARGE — rebuilt the open end-of-phase Heroic Intervention offer for Player ${defender}`);
+  }
+  const l = chargeLocal(state);
   if (l.heroic_intervention_unit_id !== '' && !isEmpty(l.heroic_intervention_pending_charge)) {
     const uid = l.heroic_intervention_unit_id;
-    const unit = getUnit(state, uid);
-    const moved: Dict = {};
-    const models = (unit.models ?? []) as Dict[];
-    for (const c of step.changes) {
-      const m = /^units\.([^.]+)\.models\.(\d+)\.position$/.exec(String(c.path));
-      if (m === null || c.op !== 'set' || m[1] !== uid) continue;
-      const model = models[Number(m[2])] ?? {};
-      const from = chargeModelPos(model);
-      const to = (c.value ?? {}) as Dict;
-      moved[str(model.id ?? '')] = [[from.x, from.y], [Number(to.x), Number(to.y)]];
-    }
+    // ChargePhase._process_apply_heroic_intervention_move completes the phase BEFORE its move
+    // diffs are applied, so a completing move's positions are not in the phase step: they land
+    // after the FIGHT entry, in the next action's unrecorded diffs (position or position.x/.y).
+    let moved = hiMovedPaths(state, uid, step.changes);
+    if (Object.keys(moved).length === 0) moved = hiMovedPaths(state, uid, step.laterChanges ?? []);
     if (Object.keys(moved).length > 0) return { type: 'APPLY_HEROIC_INTERVENTION_MOVE', actor_unit_id: uid, payload: { per_model_paths: moved }, player: l.heroic_intervention_player };
     return { type: 'ABORT_HEROIC_INTERVENTION_MOVE', actor_unit_id: uid, player: l.heroic_intervention_player };
   }
-  if (l.awaiting_heroic_intervention) return { type: 'DECLINE_HEROIC_INTERVENTION', player: l.heroic_intervention_player };
+  if (l.awaiting_heroic_intervention) {
+    const used = recordedHeroicInterventionUse(state, l.heroic_intervention_player, step.changes);
+    if (used !== '') {
+      // AIDecisionMaker._decide_heroic_intervention's mode (its FIX_HI_CHARGE_ODDS override is not
+      // reproduced; the RNG counter and the next hash point verify the roll it led to).
+      const hp = l.heroic_intervention_player;
+      const mode = hiMode(state, used, hp);
+      return { type: 'USE_HEROIC_INTERVENTION', player: hp, unit_id: used, mode };
+    }
+    return { type: 'DECLINE_HEROIC_INTERVENTION', player: l.heroic_intervention_player };
+  }
   return { type: 'END_CHARGE', player };
 }
 
@@ -1476,9 +1680,11 @@ const BASE_HANDLER: PhaseHandler = setupPhaseHandler({
 });
 
 /** The Charge phase (11e) with the stratagem-window framework. */
-export const CHARGE_PHASE_HANDLER: PhaseHandler & { unrecordedCompletion: typeof chargeUnrecordedCompletion } = {
+export const CHARGE_PHASE_HANDLER: PhaseHandler & { unrecordedCompletion: typeof chargeUnrecordedCompletion; availableActions: typeof chargeAvailableActions } = {
   ...withStratagemWindows(BASE_HANDLER, CHARGE_WINDOW_SPEC),
   unrecordedCompletion: chargeUnrecordedCompletion,
+  // ChargePhase.get_available_actions (the AI driver's duck-typed source of legal actions).
+  availableActions: chargeAvailableActions,
 };
 
 // Re-exported for tests and the preview layer.
