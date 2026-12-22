@@ -18,7 +18,7 @@
 // GameManager._end_phase_via_phase (no TS GameManager).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createContext, dispatch, PhaseRegistry, startPhase, Tx } from '../src/core/index.ts';
 import type { Action, EngineContext, State } from '../src/core/index.ts';
@@ -40,6 +40,7 @@ import { getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPending
 import { movementAvailableActions, movementPhase } from '../src/phases/movement/index.ts';
 import { engineRegistry } from '../src/replay/registry.ts';
 import { fromBundle } from '../src/replay/index.ts';
+import { engineContextFor } from '../src/replay/engine-context.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
 import { applyStateChanges, applyStrictOps } from '../src/core/index.ts';
 import { activeMoves } from '../src/phases/movement/local.ts';
@@ -595,4 +596,37 @@ test('engineRegistry().get(MOVEMENT).availableActions is MovementPhase.get_avail
     assert.deepEqual(viaHandler, movementAvailableActions(ctx, s));
     assert.ok(viaHandler.length > 0);
   }
+});
+
+test('every action MovementPhase.get_available_actions offers validates (Godot states of the four codex-free games)', () => {
+  // The actions an AI / player can send as offered (no payload to choose): BEGIN_* moves,
+  // REMAIN_STATIONARY, CONFIRM / RESET / UNDO of an active move, DISEMBARK_UNIT, END_MOVEMENT.
+  // PLACE_REINFORCEMENT and BEGIN_SURGE_MOVE need a chosen set-up / distance; DISEMBARK_BLOCKED is a display row.
+  const needsChoice = new Set(['PLACE_REINFORCEMENT', 'BEGIN_SURGE_MOVE', 'DISEMBARK_BLOCKED']);
+  const dir = new URL('./fixtures/replay/', import.meta.url);
+  const files = readdirSync(fileURLToPath(dir)).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
+  assert.equal(files.length, 4);
+  let states = 0;
+  let checked = 0;
+  for (const f of files) {
+    const source = fromBundle(readReplayFile(fileURLToPath(new URL(f, dir))) as Dict, f);
+    const ctx = engineContextFor(source);
+    const st = structuredClone(source.initialState) as State;
+    for (const step of source.steps) {
+      // Godot's state before each recorded Movement action (no window pending: the offer list is the phase's).
+      if (step.kind === 'action' && Number(step.phase) === Phase.MOVEMENT && Number(st.meta.phase) === Phase.MOVEMENT && !hasPendingStratagemWindow(st)) {
+        states++;
+        for (const a of movementAvailableActions(ctx, st)) {
+          if (needsChoice.has(String(a.type))) continue;
+          const action = { ...a, player: Number(st.meta.active_player) };
+          const v = movementPhase.validate(ctx, st, action) as Dict;
+          assert.ok(v.valid, `${f} step ${step.step}: offered ${a.type} ${a.actor_unit_id ?? ''} is invalid: ${JSON.stringify(v.errors ?? v.reason)}`);
+          checked++;
+        }
+      }
+      for (const b of step.batches ?? []) applyStateChanges(st, b.changes);
+      if (step.residual && step.residual.length > 0) applyStrictOps(st, step.residual);
+    }
+  }
+  assert.ok(states > 300 && checked > 1000, `${states} states, ${checked} offered actions validated`);
 });
