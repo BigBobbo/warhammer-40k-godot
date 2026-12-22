@@ -60,3 +60,61 @@ test('memoized detachment keys follow in-place edits of state.factions', () => {
   assert.deepEqual(playerDetachmentKeys(2, factions), []);
   assert.equal(detKey('  Da \u2019Big\u2018 Hunt '), "da 'big' hunt");
 });
+
+// The pre-perf inPlaceDiffs (deep copy of every unit), kept as the reference.
+import { cloneValue } from '../src/core/diff.ts';
+import { diffValues, inPlaceDiffs } from '../src/codex/common.ts';
+import type { Change } from '../src/core/diff.ts';
+function eagerInPlaceDiffs(state: Record<string, any>, mutate: (work: Record<string, any>) => void): Change[] {
+  const before = state.units ?? {};
+  const work: Record<string, any> = { ...state, units: cloneValue(before) };
+  mutate(work);
+  const out: Change[] = [];
+  const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+  for (const uid of Object.keys(before)) if (!own(work.units, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
+  for (const uid of Object.keys(work.units)) {
+    if (!own(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(work.units[uid]) } as Change);
+    else diffValues(before[uid], work.units[uid], `units.${uid}`, out);
+  }
+  return out;
+}
+
+test('inPlaceDiffs (copy on access) gives the eager deep-copy diffs (seeded random hooks)', () => {
+  let seed = 777;
+  const rand = (n: number): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed % n;
+  };
+  for (let round = 0; round < 3000; round++) {
+    const units: Record<string, any> = {};
+    for (let i = 0; i < 6; i++) units[`U${i}`] = { owner: 1 + (i % 2), flags: { a: i, keep: [i, { x: i }] }, models: [{ alive: true, current_wounds: 2 }, { alive: i % 3 !== 0 }] };
+    const state = { meta: { phase: 8 }, units };
+    const snapshot = JSON.stringify(state);
+    const ops: number[] = Array.from({ length: 1 + rand(5) }, () => rand(9));
+    const pick = Array.from({ length: ops.length }, () => `U${rand(7)}`);
+    const hook = (w: Record<string, any>): void => {
+      ops.forEach((op, i) => {
+        const uid = pick[i];
+        const u = w.units[uid];
+        switch (op) {
+          case 0: if (u) u.flags.a = 99; break;
+          case 1: if (u) delete u.flags.keep; break;
+          case 2: if (u?.models) u.models[0].alive = false; break;
+          case 3: delete w.units[uid]; break;
+          case 4: w.units[uid] = { owner: 3, flags: {} }; break;
+          case 5: for (const k of Object.keys(w.units)) if (w.units[k].owner === 2) w.units[k].flags.seen = true; break;
+          case 6: void Object.values(w.units).length; break;
+          case 7: if (u) u.flags = { ...u.flags }; break;
+          default: if (u) u.flags.keep = [1, { x: 1 }]; break;
+        }
+      });
+    };
+    const lazy = inPlaceDiffs(JSON.parse(snapshot), hook);
+    const eager = eagerInPlaceDiffs(JSON.parse(snapshot), hook);
+    assert.deepEqual(lazy, eager, `round ${round}: ops ${ops.join(',')} on ${pick.join(',')}`);
+    // The input state is never written.
+    const st = JSON.parse(snapshot);
+    inPlaceDiffs(st, hook);
+    assert.equal(JSON.stringify(st), snapshot, `round ${round}: input untouched`);
+  }
+});

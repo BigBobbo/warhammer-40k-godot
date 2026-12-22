@@ -334,15 +334,48 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
  */
 export function inPlaceDiffs(state: Dict, mutate: (work: Dict) => void): Change[] {
   const before = units(state);
-  const work: Dict = { ...state, units: cloneValue(before) };
+  const work: Dict = { ...state, units: lazyUnitsCopy(before) };
   mutate(work);
   const out: Change[] = [];
-  for (const uid of Object.keys(before)) if (!has(work.units, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
-  for (const uid of Object.keys(work.units)) {
-    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(work.units[uid]) } as Change);
-    else diffValues(before[uid], work.units[uid], `units.${uid}`, out);
+  const wu = work.units as Dict;
+  for (const uid of Object.keys(before)) if (!has(wu, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
+  for (const uid of Object.keys(wu)) {
+    if (!has(before, uid)) {
+      out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(wu[uid]) } as Change);
+      continue;
+    }
+    const d = Object.getOwnPropertyDescriptor(wu, uid);
+    // Never read: still the original unit, untouched (a deep copy of it would diff to nothing).
+    if (d !== undefined && d.get !== undefined) continue;
+    diffValues(before[uid], d?.value, `units.${uid}`, out);
   }
   return out;
+}
+
+/**
+ * The working copy of `units` for inPlaceDiffs, copied on access (perf: a hook
+ * touches a few units, the deep copy of all of them dominated). Same keys in
+ * the same order; each unit is an accessor until first read or written, then
+ * a plain data property holding a deep copy (or the written value). Deletes
+ * and new keys behave as on a plain dict.
+ */
+function lazyUnitsCopy(before: Dict): Dict {
+  const copy: Dict = {};
+  for (const uid of Object.keys(before)) {
+    Object.defineProperty(copy, uid, {
+      configurable: true,
+      enumerable: true,
+      get(): unknown {
+        const v = cloneValue(before[uid]);
+        Object.defineProperty(copy, uid, { value: v, writable: true, enumerable: true, configurable: true });
+        return v;
+      },
+      set(v: unknown): void {
+        Object.defineProperty(copy, uid, { value: v, writable: true, enumerable: true, configurable: true });
+      },
+    });
+  }
+  return copy;
 }
 
 /** `u["flags"]`, created when missing (Godot `if not u.has("flags"): u["flags"] = {}`). */
