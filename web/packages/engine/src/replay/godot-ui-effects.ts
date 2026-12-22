@@ -16,10 +16,9 @@
 // Fix on the Godot side (plan §10.2 / N17): normalise loadouts at load in
 // both engines, then regenerate the bundles; this module goes away then.
 
-import { getSpecialWeaponModelIds } from '../data/loadout/index.ts';
 import type { LoadoutContext } from '../data/loadout/index.ts';
 import { nodeEngineData } from './node-data.ts';
-import { UnitStatus } from '../state/schema.ts';
+import { stampTokenLoadouts } from './token-stamping.ts';
 import type { State } from '../core/registry.ts';
 
 /** The loadout resolver over src/data/generated (Node only): ctx.data.loadout of nodeEngineData(). */
@@ -27,28 +26,11 @@ export function nodeLoadoutContext(): LoadoutContext {
   return nodeEngineData().loadout;
 }
 
-/** Units whose board tokens exist: set up on the battlefield (not undeployed/in reserves, not embarked). */
-function hasTokens(u: { [k: string]: any }): boolean {
-  const st = Number(u.status ?? 0);
-  if (st === UnitStatus.UNDEPLOYED || st === UnitStatus.IN_RESERVES) return false;
-  if (u.embarked_in !== null && u.embarked_in !== undefined) return false;
-  return (u.models ?? []).some((m: { [k: string]: any }) => m.position !== null && m.position !== undefined);
-}
-
 /**
- * Run the token refresh Godot does before the next action: stamp every
- * drawn multi-model unit (idempotent: _ensure_loadout_resolved returns at
- * once for a stamped unit). Returns the ids it stamped for the first time.
+ * Run the token refresh Godot does before the next action (stampTokenLoadouts,
+ * browser-safe in token-stamping.ts), over the Node loadout tables by default.
+ * Returns the ids it stamped for the first time.
  */
 export function applyTokenLoadoutStamping(state: State, ctx: LoadoutContext = nodeLoadoutContext()): string[] {
-  const out: string[] = [];
-  const units = state.units ?? {};
-  for (const id of Object.keys(units)) {
-    const u = units[id];
-    if (!hasTokens(u) || (u.models ?? []).length < 2) continue;
-    const before = u._loadout_version;
-    getSpecialWeaponModelIds(u, ctx);
-    if (u._loadout_version !== before) out.push(id);
-  }
-  return out;
+  return stampTokenLoadouts(state, ctx);
 }
