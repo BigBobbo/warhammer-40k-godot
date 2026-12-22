@@ -37,6 +37,7 @@ import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
 import { getEligibleTargets } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
+import { boardTargetingMemo, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
 import { validateShoot } from '../../validate/shoot.ts';
 import { isAssaultWeapon, isMonsterOrVehicle, isPistolWeapon } from '../../weapons/keywords.ts';
 import { getWeaponProfile } from '../../weapons/catalog.ts';
@@ -200,7 +201,7 @@ export class ShootingPhase {
 
   /** The attack pipeline's context (RulesEngine statics with their injected tables). */
   get env(): AttackEnv {
-    if (this._env === null) this._env = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx));
+    if (this._env === null) this._env = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx), { memo: boardTargetingMemo(this.state) });
     return this._env;
   }
 
@@ -242,6 +243,8 @@ export class ShootingPhase {
 
   /** PhaseManager: Node.new() (field initializers) then enter_phase -> _on_phase_enter. */
   enter(): void {
+    // A fresh line-of-sight memo for this board (rules/targeting-memo-cache.ts).
+    resetBoardTargetingMemo(this.state);
     const l = defaultLocals();
     // var _rng = RulesEngine.make_rng() (ShootingPhase.gd:62): drawn when the Node is created.
     l._rng = saveRng(this.ctx.seeds.make());
