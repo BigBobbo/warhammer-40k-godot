@@ -26,6 +26,10 @@ import type { ReplaySource, SegmentOptions } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { recordedMissions } from './support/recorded-missions.ts';
+import { cloneValue } from '../src/core/diff.ts';
+import type { EngineContext, PhaseHandler } from '../src/core/registry.ts';
+import { shootingFor } from '../src/phases/shooting/phase.ts';
+import { availableActions } from '../src/phases/shooting/queries.ts';
 
 type Obj = { [key: string]: any };
 
@@ -63,4 +67,35 @@ for (const file of CF) {
 
 test('with MOVEMENT completed by the engine, 33 of 40 SHOOTING segments are exact end to end', () => {
   assert.equal(completeExact, 33);
+});
+
+test('the registered SHOOTING handler exposes availableActions, and every offered action validates (cf games, every SHOOTING hash point)', () => {
+  type Avail = { availableActions?: (c: EngineContext, s: Obj) => Obj[] };
+  let points = 0;
+  const types = new Map<string, number>();
+  for (const file of CF) {
+    const source = load(file);
+    let ctx: EngineContext | null = null;
+    const opts = recordedMissions(source).options({
+      ...UI,
+      atHashPoint: (s: Obj) => {
+        if (ctx === null || Number(s.meta?.phase) !== Phase.SHOOTING) return;
+        const h = ctx.registry.get(Phase.SHOOTING) as unknown as PhaseHandler & Avail;
+        assert.equal(typeof h.availableActions, 'function');
+        const st = cloneValue(s);
+        const offered = h.availableActions!(ctx, st);
+        assert.deepEqual(offered, availableActions(shootingFor(ctx, st, null)), `${file}: handler = ShootingPhase.get_available_actions`);
+        for (const a of offered) {
+          const v = h.validate(ctx, st, a as never);
+          assert.equal(v.valid, true, `${file}: offered ${JSON.stringify(a)} does not validate: ${v.errors.join('; ')}`);
+          types.set(String(a.type), (types.get(String(a.type)) ?? 0) + 1);
+        }
+        points++;
+      },
+    });
+    const ctxFor = opts.ctxFor!;
+    replaySegments(source, Phase.SHOOTING, { ...opts, ctxFor: (src, entry) => (ctx = ctxFor(src, entry)) });
+  }
+  assert.ok(points > 100, `${points} hash points`);
+  for (const t of ['SELECT_SHOOTER', 'SKIP_UNIT', 'END_SHOOTING']) assert.ok((types.get(t) ?? 0) > 0, `${t} offered: ${JSON.stringify([...types])}`);
 });

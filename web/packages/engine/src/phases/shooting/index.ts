@@ -11,6 +11,8 @@ import { Phase } from '../../state/schema.ts';
 import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows } from '../../engine/windows/index.ts';
 import { baseValidate } from '../base.ts';
 import { SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor } from './phase.ts';
+import { availableActions as queryAvailableActions } from './queries.ts';
+type Dict = { [key: string]: any };
 
 export { ShootingPhase, shootingFor, SHOOTING_ACTIONS, SAVE_LOCKED_ACTIONS, SHOOTING_WINDOW_SPEC, createResult, applySetDiffsToBoard } from './phase.ts';
 export { secondaryMissions, SECONDARY_MISSIONS, ownTerritoryRect, shootingStratagemRules, loadoutOf } from './ports.ts';
@@ -111,7 +113,6 @@ function killScanAndFlush(ctx: EngineContext, state: State, scan: readonly unkno
   }
 }
 
-/** The registered Shooting phase. */
 /**
  * PhaseHandler.unrecordedCompletion (replay only): the phase-completing action
  * Godot could not record: the AI's END_SHOOTING, unless the last recorded action
@@ -123,8 +124,17 @@ function shootingUnrecordedCompletion(ctx: EngineContext, state: State, _step: {
   return { type: 'END_SHOOTING', player: Number(state.meta?.active_player) };
 }
 
-export const shootingPhase: PhaseHandler = {
+/**
+ * ShootingPhase.get_available_actions on the registered handler: the AI driver
+ * (packages/ai driver/available.ts) duck-types `availableActions(ctx, state)`.
+ */
+export function shootingAvailableActions(ctx: EngineContext, state: State): Dict[] {
+  return queryAvailableActions(shootingFor(ctx, state, null));
+}
+
+export const shootingPhase: PhaseHandler & { availableActions: typeof shootingAvailableActions } = {
   ...windowed,
+  availableActions: shootingAvailableActions,
   process: executeAction,
   afterAction,
   afterRecordedAction,
