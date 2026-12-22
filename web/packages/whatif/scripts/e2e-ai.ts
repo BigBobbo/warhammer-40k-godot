@@ -135,7 +135,8 @@ try {
   const paired = await page.evaluate<Array<{ kind: string; text: string }>>(`[...document.querySelectorAll('#whatif-stats tbody td.wi-pv')].map((td) => ({ kind: td.dataset.paired, text: td.textContent.trim() }))`);
   check(paired.length === 3 && paired[0].kind === 'baseline' && paired.slice(1).every((p) => /^(better|worse|mixed|within the dice): [+-]\d+\.\d VP \([+-]\d+\.\d…[+-]\d+\.\d\)/.test(p.text)), `per-option paired verdict vs the baseline: ${JSON.stringify(paired)}`);
   const vpCells = await page.evaluate<string[]>(`[...document.querySelectorAll('#whatif-stats tbody tr td:nth-child(3)')].map((td) => td.textContent)`);
-  check(vpCells.every((t) => /[+-]\d+\.\d[+-]\d+\.\d…[+-]\d+\.\d/.test(t ?? '')), `per-option VP margin with its 95% CI: ${JSON.stringify(vpCells)}`);
+  // The table prints signs with the typographic minus (U+2212).
+  check(vpCells.every((t) => /[+\u2212-]?\d+\.\d[+\u2212-]\d+\.\d…[+\u2212-]\d+\.\d/.test(t ?? '')), `per-option VP margin with its 95% CI: ${JSON.stringify(vpCells)}`);
   const rateLine = (await page.locator('#whatif-rate').textContent()) ?? '';
   check(/last run \d+\.\d play-outs\/s \((full game|to round \d)\) · this run ≈ \d+ s/.test(rateLine), `speed + estimate under the Run row: "${rateLine}"`);
   summary = { n: N, workers: WORKERS, horizon: HORIZON === '' ? 'full' : Number(HORIZON), paired, source: SOURCE, seconds: ms / 1000, playouts: total, playoutsPerSecond: rate, perWorker: rate / WORKERS, rows, stops };
