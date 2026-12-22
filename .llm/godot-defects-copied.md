@@ -140,7 +140,6 @@ Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/sr
 - **AI3-4** `_finalize_movement_decision`: the intent `dest` can be Vector2.INF for a unit without a positioned model (distance_to then INF); unreachable from the decider today. `eval/turn-plan.ts`.
 - Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
 
-
 ## From item 3.2 stratagems (Codex: Orks stratagems, session Z2)
 Port: `web/packages/engine/src/codex/orks/stratagems/` (the five `ork_codex` group scripts). Oracle: `40k/tools/parity/export_ork_stratagem_goldens.gd` -> `test/ork-stratagem-goldens.test.ts` (every stratagem's targets / validate / AI score / apply + RNG / clear, exact) and the Ork codex rows of S's offer goldens (`test/ork-stratagem-offers.test.ts`).
 - Copied defects: none beyond **U1** (`OrkCodexMovement._reactive_move_apply`, `OrkCodexMovement.gd:731`, falls back to the unseeded `randi_range` without a RulesEngine; not copyable, the engine always has `ctx.seeds`).
@@ -264,3 +263,4 @@ Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/sp
 - **Z5-C2** `SMAbilitiesC.seeker_active` calls `_model_in_objective_range(m, obj, [])` with no host areas: open-ground distance even for a terrain-hosted objective (`abilities-c.ts`).
 
 Hook-registry corrections (session Z5, not Godot defects; `scripts/gen-codex-hooks.ts`): `apply` is `first` (one owning dispatcher, Array | {diffs, followup}); `fight_move_gate` neutral `{}`; `doctrine_extra_source` neutral `''`; SPLITS give `SWArmyRules11e.oc_bonus` its own `oc_bonus_ungated` (MissionManager.gd:685, outside the OC > 0 gate) and every module's `stratagem_cp_discount` / `record_cp_discount` its own hook (StratagemManager.gd calls each at its own site); INTERNAL_SITES add the codex-internal `doctrine_extra_selections` / `doctrine_extra_source` pair. (`magna_pick_index`: a `first` hook, neutral -1, implemented by CustodesDetachments; the SM single-die re-rolls rely on it for every game since the Custodes module is always registered.)
+

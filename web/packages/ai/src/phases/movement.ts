@@ -6,7 +6,7 @@
 //   _move_order_reason      :7729  moveOrderReason
 // plus the ROLLOUT helpers it calls (_take_rollout_override :402,
 // _objective_pos_by_id :415), evaluate_proactive_faction_stratagems' gate
-// (:26321; the scoring body is another session's — see proactiveFactionStratagems)
+// (:26321, src/eval/stratagems.ts)
 // and _get_alive_models_with_positions (:24462).
 //
 // The per-unit work is in sibling modules: eval/assignment (the battle plan),
@@ -96,7 +96,7 @@ export function objectivePosById(_c: AiContext, snapshot: Dict, objectiveId: str
   return null;
 }
 
-/** evaluate_proactive_faction_stratagems (:26321), eval/stratagems.ts. */
+/** evaluate_proactive_faction_stratagems (:26321): the one port in src/eval/stratagems.ts (AI4). */
 export function proactiveFactionStratagems(c: AiContext, snapshot: Dict, player: number, phaseName: string): Dict {
   return evaluateProactiveFactionStratagems(c, snapshot, player, phaseName);
 }

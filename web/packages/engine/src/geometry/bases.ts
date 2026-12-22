@@ -250,6 +250,37 @@ export function edgePointPx(s: Shape, from: V, to: V, pos: V, rot: number): V {
 
 // ── overlaps_with (asymmetric for mixed shapes, spec §3.6) ───────────────
 
+/**
+ * Radius of the circle about the centre that holds the whole base: |radius|, the
+ * larger |half axis|, the half diagonal. NaN for a NaN dimension.
+ */
+export function shapeBoundRadiusPx(s: Shape): number {
+  switch (s.type) {
+    case 'circular':
+      return Math.abs(s.radius);
+    case 'oval':
+      return Math.max(Math.abs(s.a), Math.abs(s.b));
+    default:
+      return Math.hypot(s.length / 2, s.width / 2);
+  }
+}
+
+/**
+ * Slack of the bounding rejects below (px), far above the float32 rounding of the
+ * exact tests. The rejects are speed-ups only: every exact test needs a point of one
+ * base (or of the segment) within the other base's bounding circle, so a pair farther
+ * apart than the two bounding radii plus this slack cannot be true. A NaN anywhere
+ * fails every comparison and falls through to the exact test. Only on board-sized
+ * coordinates (BOUND_REJECT_LIMIT_PX): far out, float32 rounding of the exact tests
+ * exceeds any slack (Godot's fuzz goldens: two bases 227 px apart at x = 1e20 overlap).
+ */
+const BOUND_SLACK_PX = 1.0;
+const BOUND_REJECT_LIMIT_PX = 1.0e5;
+
+function boundable(p: V): boolean {
+  return Math.abs(p.x) <= BOUND_REJECT_LIMIT_PX && Math.abs(p.y) <= BOUND_REJECT_LIMIT_PX;
+}
+
 export function rectWorldCorners(s: { length: number; width: number }, pos: V, rot: number): V[] {
   const hl = s.length / 2;
   const hw = s.width / 2;
@@ -299,6 +330,10 @@ function rectsOverlapSat(c1: V[], c2: V[]): boolean {
 }
 
 export function shapesOverlapPx(me: Shape, myPos: V, myRot: number, other: Shape, oPos: V, oRot: number): boolean {
+  const reach = shapeBoundRadiusPx(me) + shapeBoundRadiusPx(other) + BOUND_SLACK_PX;
+  const ddx = myPos.x - oPos.x;
+  const ddy = myPos.y - oPos.y;
+  if (boundable(myPos) && boundable(oPos) && reach <= BOUND_REJECT_LIMIT_PX && ddx * ddx + ddy * ddy > reach * reach) return false;
   if (me.type === 'circular') {
     if (other.type === 'circular') return dist(myPos, oPos) < me.radius + other.radius;
     if (shapeContainsPx(other, myPos, oPos, oRot)) return true;
@@ -370,6 +405,8 @@ export function shapesOverlapPx(me: Shape, myPos: V, myRot: number, other: Shape
 // ── overlaps_with_segment ────────────────────────────────────────────────
 
 export function shapeHitsSegmentPx(s: Shape, pos: V, rot: number, a: V, b: V): boolean {
+  const reach = shapeBoundRadiusPx(s) + BOUND_SLACK_PX;
+  if (boundable(pos) && boundable(a) && boundable(b) && reach <= BOUND_REJECT_LIMIT_PX && (pos.x + reach < Math.min(a.x, b.x) || pos.x - reach > Math.max(a.x, b.x) || pos.y + reach < Math.min(a.y, b.y) || pos.y - reach > Math.max(a.y, b.y))) return false;
   switch (s.type) {
     case 'circular': {
       const seg = sub(b, a);
