@@ -748,6 +748,10 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
 }
 
 /** SMAbilitiesA._mortal_wounds (:2052): the bodyguard first, spilling to the characters; FNP via apply_mortal_wounds. */
+// GODOT DEFECT Z5-A1 (copied): only the first component gets an RNG (FNP vs mortal wounds is
+// skipped for the attached characters: apply_mortal_wounds skips FNP with a null rng), and the
+// spill is `wounds_applied - pool` (post-FNP wounds minus the component's remaining wounds),
+// not the wounds actually left over by the allocation.
 function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change[]; casualties: number } {
   const state = env.state;
   const out = { diffs: [] as Change[], casualties: 0 };

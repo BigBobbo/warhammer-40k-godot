@@ -477,6 +477,10 @@ export function psychicLevelsUsed(state: Dict, u: Dict): number {
 }
 
 /** SMAbilitiesA.psychic_budget_check (:487): {ok, reason, level, used, cost}. */
+// GODOT DEFECT Z5-A2 (copied): the once-per-phase list holds SMAbilitiesA SLUGS
+// ("thunderous_force") while SWCommon.librarius_use_diffs (shared budget flags) stores power
+// keys ("thunderous force"), so a power recorded by one module is not recognised as "already
+// used this phase" by the other (the per-round level budget is shared correctly).
 export function psychicBudgetCheck(state: Dict, unitId: string, slug: string): Dict {
   const u = unit(state, unitId);
   const cost = psychicLevel(slug);
