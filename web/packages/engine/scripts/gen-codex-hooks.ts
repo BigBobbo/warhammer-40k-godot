@@ -451,6 +451,11 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
   },
   // SMDetachmentsB.gd:309 `return ""` after the MASTERY loop (the reader took the in-loop return).
   doctrine_extra_source: { neutral: '', note: 'OVERRIDE neutral "": SMDetachmentsB.gd:309 returns "" when no Mastery detachment applies' },
+  // {} is "not this move's business" (SMCodexAMovement.gd:689 `return {}`; FightPhase.gd:564-566
+  // returns the gate only when it is non-empty). The reader took the in-move guard at :680
+  // ({valid: false, "No move is in progress"}) as the neutral, which would refuse every
+  // Fight-phase action for a codex-free army. Session Z5-E.
+  fight_move_gate: { neutral: {}, note: 'OVERRIDE neutral {}: SMCodexAMovement.gd:689 returns {} when the action is not the move\'s business; FightPhase.gd:564-566 uses the gate only when non-empty' },
   blocks_charge: { note: 'OVERRIDE note (GODOT DEFECT R5): ChargeMove11e.gd:48 consults CustodesAbilities only; RulesEngine.gd:12077-12081 / ChargePhase.gd:2016-2020 both. Sites keep their own subset (CodexHooks.anyOf)' },
 };
 
