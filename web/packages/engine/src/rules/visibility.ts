@@ -232,12 +232,60 @@ export function enhancedHasLos(shooterModel: Dict, targetModel: Dict, pt: Prepar
 
 function hookAny(env: HookEnv | undefined, name: 'cannot_be_hidden', unit: Dict): boolean {
   if (env === undefined) return false;
-  return env.ctx.codex.any(name, env, unit);
+  const cache = hookCacheFor(env, unit);
+  if (cache === null) return env.ctx.codex.any(name, env, unit);
+  let v = cache.cannotBeHidden.get(unit);
+  if (v === undefined) {
+    v = env.ctx.codex.any(name, env, unit);
+    cache.cannotBeHidden.set(unit, v);
+  }
+  return v;
 }
 
 function hookSum(env: HookEnv | undefined, name: 'detection_range_bonus', unit: Dict): number {
   if (env === undefined) return 0;
-  return env.ctx.codex.sum(name, env, unit);
+  const cache = hookCacheFor(env, unit);
+  if (cache === null) return env.ctx.codex.sum(name, env, unit);
+  let v = cache.detectionBonus.get(unit);
+  if (v === undefined) {
+    v = env.ctx.codex.sum(name, env, unit);
+    cache.detectionBonus.set(unit, v);
+  }
+  return v;
+}
+
+/**
+ * The hidden-test codex hooks (cannot_be_hidden: any; detection_range_bonus: sum, over every
+ * faction's implementation), kept per (state the hooks read, its epoch, codex context, unit dict)
+ * for TRACKED states only (core/epoch.ts: outside the pipeline; any applied batch or pipeline exit
+ * starts a new epoch). Every implementation is a pure read of that state and the unit (flags,
+ * group flags, factions; no log, no write), so within an epoch the answer is fixed. Only the live
+ * state's own unit dicts are cached: a unit of a derived board (a work copy, a snapshot view) may
+ * be changed without an epoch of env.state, so it is always computed.
+ */
+interface HookEpochCache {
+  epoch: number;
+  byCtx: Map<unknown, { cannotBeHidden: WeakMap<Dict, boolean>; detectionBonus: WeakMap<Dict, number> }>;
+}
+const hookEpochCaches = new WeakMap<object, HookEpochCache>();
+
+function hookCacheFor(env: HookEnv, unit: Dict): { cannotBeHidden: WeakMap<Dict, boolean>; detectionBonus: WeakMap<Dict, number> } | null {
+  const state = env.state as Dict;
+  if (!isTrackedState(state)) return null;
+  const id = get(unit, 'id', null);
+  if (typeof id !== 'string' || (state.units as Dict | undefined)?.[id] !== unit) return null;
+  const epoch = stateEpoch(state);
+  let c = hookEpochCaches.get(state);
+  if (c === undefined || c.epoch !== epoch) {
+    c = { epoch, byCtx: new Map() };
+    hookEpochCaches.set(state, c);
+  }
+  let byUnit = c.byCtx.get(env.ctx);
+  if (byUnit === undefined) {
+    byUnit = { cannotBeHidden: new WeakMap(), detectionBonus: new WeakMap() };
+    c.byCtx.set(env.ctx, byUnit);
+  }
+  return byUnit;
 }
 
 // ── 13.09 HIDDEN (TerrainManager) ───────────────────────────────────────
