@@ -182,6 +182,7 @@ Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/sr
 - **AI3-4** `_finalize_movement_decision`: the intent `dest` can be Vector2.INF for a unit without a positioned model (distance_to then INF); unreachable from the decider today. `eval/turn-plan.ts`.
 - Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
 
+
 ## From item 3.2 stratagems (Codex: Orks stratagems, session Z2)
 Port: `web/packages/engine/src/codex/orks/stratagems/` (the five `ork_codex` group scripts). Oracle: `40k/tools/parity/export_ork_stratagem_goldens.gd` -> `test/ork-stratagem-goldens.test.ts` (every stratagem's targets / validate / AI score / apply + RNG / clear, exact) and the Ork codex rows of S's offer goldens (`test/ork-stratagem-offers.test.ts`).
 - Copied defects: none beyond **U1** (`OrkCodexMovement._reactive_move_apply`, `OrkCodexMovement.gd:731`, falls back to the unseeded `randi_range` without a RulesEngine; not copyable, the engine always has `ctx.seeds`).

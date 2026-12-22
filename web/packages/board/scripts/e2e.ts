@@ -1,10 +1,10 @@
-// Board demo e2e (plan Phase 5.1): build the demo with Vite, open it in
+// Board demo e2e (plan Phase 5.1-5.3): build the demo with Vite, open it in
 // headless Chromium at a few actions of cf_g01, check the SVG is drawn from
 // the state (units, ovals, objectives, terrain, the slider moves the board),
 // screenshot it.
 //   npm run test:e2e -w @w40k/board [-- --out DIR]
 // Output: web/test-results/board/ (git-ignored) unless --out.
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,18 +28,34 @@ const server = await preview({ ...config, preview: { port: 0, strictPort: false 
 const url = server.resolvedUrls.local[0];
 
 interface Loc {
+  first(): Loc;
+  setInputFiles(f: string): Promise<void>;
+  selectOption(v: string): Promise<unknown>;
   count(): Promise<number>;
   getAttribute(n: string): Promise<string | null>;
   textContent(): Promise<string | null>;
   click(): Promise<void>;
+}
+interface Keyboard {
+  down(k: string): Promise<void>;
+  up(k: string): Promise<void>;
 }
 interface Mouse {
   move(x: number, y: number, o?: unknown): Promise<void>;
   down(): Promise<void>;
   up(): Promise<void>;
 }
+interface Download {
+  path(): Promise<string | null>;
+  suggestedFilename(): string;
+}
 interface Page {
+  locator(s: string, o?: { hasText?: string }): Loc;
   mouse: Mouse;
+  reload(): Promise<unknown>;
+  waitForEvent(e: string, o?: unknown): Promise<Download>;
+  setInputFiles?(sel: string, f: string): Promise<void>;
+  keyboard: Keyboard;
   evaluate<T>(f: string | ((a: any) => T), a?: unknown): Promise<T>;
   waitForFunction(f: string | ((a: any) => unknown), a?: unknown, o?: unknown): Promise<unknown>;
   goto(u: string): Promise<unknown>;
@@ -53,6 +69,7 @@ const { chromium } = (await import('playwright')) as unknown as {
 };
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+const ONLY = arg('only', '');
 
 const failures: string[] = [];
 const check = (ok: boolean, what: string): void => {
@@ -61,13 +78,24 @@ const check = (ok: boolean, what: string): void => {
 };
 
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 });
+  const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
+  const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
+  const which = arg('device', 'both');
+  if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
+  if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
+} finally {
+  await browser.close();
+  await server.close();
+}
+async function suite(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device, acceptDownloads: true });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
   page.on('console', (m) => {
     if (m.type?.() === 'error') failures.push(`console error: ${m.text()}`);
   });
 
+  if (ONLY !== 'setup') {
   await page.goto(`${url}?action=30`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 30000 });
   check((await page.locator('#board').getAttribute('data-action')) === '30', '?action=30 selects action 30');
@@ -80,14 +108,14 @@ try {
   check((await page.locator('#board svg polygon.terrain-piece').count()) > 0, 'terrain drawn');
   check((await page.locator('#board svg polygon.zone').count()) === 2, 'two deployment zones');
   check((await page.locator('#offboard li').count()) > 0, 'reserves listed off the board');
-  await page.screenshot({ path: join(out, 'board-cf_g01-action30.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-cf_g01-action30${SFX}.png`), fullPage: true });
 
   await page.goto(`${url}?action=720`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 30000 });
   const before = await page.locator('#board svg g.model').count();
   check(((await page.locator('#label').textContent()) ?? '').includes('END_FIGHT'), 'action 720 is END_FIGHT');
   check(before > 0, `models at action 720 (${before})`);
-  await page.screenshot({ path: join(out, 'board-cf_g01-action720.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-cf_g01-action720${SFX}.png`), fullPage: true });
 
   await page.locator('#next').click();
   check((await page.locator('#board').getAttribute('data-action')) === '721', 'the ▶ button steps one action');
@@ -96,6 +124,12 @@ try {
   await page.goto(`${url}?live=movement`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
   check(((await page.locator('#where').textContent()) ?? '').includes('MOVEMENT'), 'live engine: R1 P1 MOVEMENT');
+  check((await page.locator('#hud .hud-player').count()) === 2, 'score HUD shown');
+  if (PHONE) {
+    const geo = await page.evaluate(() => { const b = document.querySelector('#board svg')!.getBoundingClientRect(); const p = document.querySelector('#panel')!.getBoundingClientRect(); return { bw: b.width, vw: window.innerWidth, bBottom: b.bottom + window.scrollY, pTop: p.top + window.scrollY }; });
+    check(geo.bw <= geo.vw && geo.bw > geo.vw * 0.9, `phone: board fills the width (${Math.round(geo.bw)} of ${geo.vw}px)`);
+    check(geo.pTop >= geo.bBottom - 1, 'phone: panel below the board');
+  }
   check(((await page.locator('#label').textContent()) ?? '').includes('#31'), 'live from before action #31 (first MOVEMENT action)');
   const entryHash = await page.locator('#board').getAttribute('data-hash');
 
@@ -103,7 +137,7 @@ try {
   const screenOf = (unit: string, dx = 0, dy = 0): Promise<{ x: number; y: number }> =>
     page.evaluate(
       ([u, ddx, ddy]: [string, number, number]) => {
-        const svg = document.querySelector('#board svg') as SVGSVGElement;
+        document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement;
         const m = (window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false);
         const p = new DOMPoint(m.position.x + ddx, m.position.y + ddy).matrixTransform(svg.getScreenCTM()!);
         return { x: p.x, y: p.y };
@@ -148,7 +182,7 @@ try {
   if (delta) {
     await drag(LEGAL, delta[0], delta[1], async () => {
       check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true', 'legal drag: green ghost (engine trial valid)');
-      await page.screenshot({ path: join(out, 'board-live-legal-drag.png'), fullPage: true });
+      await page.screenshot({ path: join(out, `board-live-legal-drag${SFX}.png`), fullPage: true });
     });
     check((await page.locator('#move-result').getAttribute('data-dispatched')) === 'true', 'drop dispatched the move');
     const h1 = await page.locator('#board').getAttribute('data-hash');
@@ -160,7 +194,7 @@ try {
       return Math.abs(s.state.units[u].models[0].position.x - (e + dx)) < 0.05;
     }, [LEGAL, delta[0]]);
     check(moved, 'models moved by the drag delta in the engine state');
-    await page.screenshot({ path: join(out, 'board-live-legal-moved.png'), fullPage: true });
+    await page.screenshot({ path: join(out, `board-live-legal-moved${SFX}.png`), fullPage: true });
   }
 
   // an illegal drag: far beyond the movement cap
@@ -170,18 +204,561 @@ try {
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'false', 'illegal drag: red ghost while dragging');
   });
   check((await page.locator('#move-result').getAttribute('data-valid')) === 'false', 'illegal drop rejected');
-  const reason = (await page.locator('#board svg g.ghost text.ghost-reason').textContent()) ?? '';
+  const reason = (await page.locator('#board svg g.ghost text.ghost-reason').getAttribute('data-reason')) ?? '';
   check(reason.length > 5, `engine reason on the ghost: "${reason}"`);
   check(((await page.locator('#move-result').textContent()) ?? '').includes(reason), 'reason in the panel');
   check((await page.locator('#board').getAttribute('data-hash')) === hBefore, 'state unchanged by the illegal move');
-  await page.screenshot({ path: join(out, 'board-live-illegal.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `board-live-illegal${SFX}.png`), fullPage: true });
 
   // undo = rebuild from history
   await page.locator('#undo').click();
   check((await page.locator('#board').getAttribute('data-hash')) === entryHash, 'Undo rebuilds back to the entry hash');
-} finally {
-  await browser.close();
-  await server.close();
+
+  // ================= Phase 5.3 flows (live engine, human seats) =================
+  const live = async (q: string): Promise<void> => {
+    await page.goto(`${url}?${q}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  };
+  const clickUnit = async (unit: string): Promise<void> => {
+    const p = await screenOf(unit);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.up();
+  };
+  const press = async (type: string, unit = ''): Promise<void> => {
+    await page.locator(unit ? `#panel button[data-action-type="${type}"][data-unit="${unit}"]` : `#panel button[data-action-type="${type}"]`).first().click();
+  };
+  const has = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
+  /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */
+  const legal = (unit: string, kind: string, toward: string, radii: number[]): Promise<[number, number] | null> =>
+    page.evaluate(
+      ([u, k, t, rs]: [string, string, string, number[]]) => {
+        const { session, F } = (window as any).__board;
+        const st = session.state;
+        const c = (id: string) => { const ms = st.units[id].models.filter((m: any) => m.alive !== false); return [ms.reduce((a: number, m: any) => a + m.position.x, 0) / ms.length, ms.reduce((a: number, m: any) => a + m.position.y, 0) / ms.length]; };
+        const enemy = () => {
+          const me = c(u);
+          let best = '', bd = Infinity;
+          for (const [id, x] of Object.entries(st.units) as any) {
+            if (x.owner === st.units[u].owner || !(x.models ?? []).some((m: any) => m.alive !== false && m.position)) continue;
+            const p = c(id); const d = Math.hypot(p[0] - me[0], p[1] - me[1]);
+            if (d < bd) { bd = d; best = id; }
+          }
+          return best;
+        };
+        const tt = t === '*enemy' ? enemy() : t;
+        const base = tt ? Math.atan2(c(tt)[1] - c(u)[1], c(tt)[0] - c(u)[0]) : Math.PI / 2;
+        const acts = (dx: number, dy: number) => k === 'charge' ? F.chargeMoveActions(st, u, dx, dy) : k === 'pile' ? [F.fightMoveAction(st, 'PILE_IN', u, dx, dy)] : k === 'consolidate' ? [F.fightMoveAction(st, 'CONSOLIDATE', u, dx, dy)] : F.unitMoveActions(st, u, dx, dy, F.activeMove(st, u) ? null : 'BEGIN_NORMAL_MOVE');
+        for (const r of rs) for (let a = 0; a < 24; a++) {
+          const ang = base + (a % 2 ? 1 : -1) * Math.ceil(a / 2) * (Math.PI / 12);
+          const dx = Math.round(r * Math.cos(ang)), dy = Math.round(r * Math.sin(ang));
+          if (session.trial(acts(dx, dy)).valid) return [dx, dy];
+        }
+        return null;
+      },
+      [unit, kind, toward, radii],
+    );
+  const alive = (unit: string): Promise<number> => page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.filter((m: any) => m.alive !== false).length, unit);
+  const flag = (unit: string, f: string): Promise<unknown> => page.evaluate(([u, k]: [string, string]) => (window as any).__board.session.state.units[u].flags?.[k], [unit, f]);
+
+  // ---- HUD: VP / CP / objectives follow the engine state (cf_g01 #720, after three rounds)
+  await live('live=720');
+  const hv = await page.evaluate(() => { const st = (window as any).__board.session.state; return [1, 2].map((p) => ({ vp: st.players[String(p)].vp, cp: st.players[String(p)].cp })); });
+  for (const p of [1, 2]) {
+    const el = page.locator(`#hud .hud-player[data-player="${p}"]`);
+    check((await el.getAttribute('data-vp')) === String(hv[p - 1].vp) && (await el.getAttribute('data-cp')) === String(hv[p - 1].cp), `HUD P${p}: ${hv[p - 1].vp} VP, ${hv[p - 1].cp} CP (engine state)`);
+  }
+  check(Number(hv[0].vp) + Number(hv[1].vp) > 0, 'VP scored by #720');
+  await page.screenshot({ path: join(out, `board-55-hud${SFX}.png`), fullPage: true });
+
+  // ---- MOVEMENT: advance (dice + re-roll prompt) then drag
+  await live('live=movement');
+  const ADV = 'U_CUSTODIAN_GUARD_B';
+  await clickUnit(ADV);
+  await press('BEGIN_ADVANCE', ADV);
+  check(await has('#dice .roll[data-type="BEGIN_ADVANCE"] tr[data-context="advance"]'), 'advance: the roll is shown in the dice panel');
+  if (await has('#decision[data-kind="command_reroll"]')) {
+    check(await has('#decision button[data-action-type="USE_COMMAND_REROLL"]') && await has('#decision button[data-action-type="DECLINE_COMMAND_REROLL"]'), 'advance: decision_required prompt (Command Re-roll: use / decline)');
+    await page.screenshot({ path: join(out, `board-55-decision-reroll${SFX}.png`), fullPage: true });
+    await page.locator('#decision button[data-action-type="DECLINE_COMMAND_REROLL"]').click();
+    check(!(await has('#decision[data-kind="command_reroll"]')), 'decision answered: prompt gone');
+  } else check(false, 'advance: no decision_required prompt for the Command Re-roll');
+  const hint = ((await page.locator('#drag-hint').textContent()) ?? '').toLowerCase();
+  check(hint.includes('advance') || hint.includes('in progress'), `advance in progress: drag hint ("${hint.slice(0, 60)}")`);
+  const ad = await legal(ADV, 'move', '', [240, 200, 160, 120]);
+  check(ad !== null, `advance: a legal drag (${JSON.stringify(ad)})`);
+  if (ad) {
+    await drag(ADV, ad[0], ad[1]);
+    check((await flag(ADV, 'advanced')) === true, 'advance move dispatched (flags.advanced)');
+    await page.screenshot({ path: join(out, `board-53-advance${SFX}.png`), fullPage: true });
+  }
+
+  // ---- MOVEMENT: fall back (first engaged unit: cf_g01 #323, Wazdakka Gutsmek)
+  await live('live=323');
+  const FB = 'U_WAZDAKKA_GUTSMEK_A';
+  await clickUnit(FB);
+  check(await has(`#actions button[data-action-type="BEGIN_FALL_BACK"]`), 'fall back offered for the engaged unit');
+  await press('BEGIN_FALL_BACK', FB);
+  const fd = await legal(FB, 'move', '', [240, 320, 280, 200]);
+  check(fd !== null, `fall back: a legal drag (${JSON.stringify(fd)})`);
+  if (fd) {
+    await drag(FB, fd[0], fd[1]);
+    check((await flag(FB, 'fell_back')) === true, 'fall back dispatched (flags.fell_back)');
+    await page.screenshot({ path: join(out, `board-53-fall-back${SFX}.png`), fullPage: true });
+  }
+
+  // ---- MOVEMENT: attached character drags with its bodyguard (scenario attachment)
+  await live('live=movement&attach=U_BLADE_CHAMPION_A:U_CUSTODIAN_GUARD_A');
+  const CH = 'U_BLADE_CHAMPION_A', BG = 'U_CUSTODIAN_GUARD_A';
+  await clickUnit(CH);
+  check((await page.locator('#sel').getAttribute('data-unit')) === BG, 'clicking the character selects its bodyguard');
+  const atd = await legal(BG, 'move', '', [120, 80, 160]);
+  check(atd !== null, `attached: a legal drag (${JSON.stringify(atd)})`);
+  if (atd) {
+    const ch0 = await page.evaluate((c: string) => ({ ...(window as any).__board.session.state.units[c].models[0].position }), CH);
+    await drag(CH, atd[0], atd[1], async () => {
+      check((await page.locator('#board svg g.ghost .ghost-model').count()) === 6, 'ghost shows bodyguard + character (6 models)');
+      await page.screenshot({ path: join(out, `board-53-attached-drag${SFX}.png`), fullPage: true });
+    });
+    const ch1 = await page.evaluate((c: string) => (window as any).__board.session.state.units[c].models[0].position, CH);
+    check(Math.abs(ch1.x - (ch0.x + atd[0])) < 0.1 && Math.abs(ch1.y - (ch0.y + atd[1])) < 0.1, 'the character moved with its bodyguard');
+  }
+
+  // ---- SHOOTING (cf_g01's first shooting with shots: #208): select -> targets -> assign -> resolve -> saves -> casualties
+  await live('live=208');
+  check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'live SHOOTING');
+  const SHOOTER = await page.evaluate(() => {
+    const { ui, session, F } = (window as any).__board;
+    const a = ui.available().actions.find((x: any) => x.type === 'SELECT_SHOOTER' && F.shootingTargets(session.ctx, session.state, String(x.actor_unit_id)).length > 0);
+    return a ? String(a.actor_unit_id) : '';
+  });
+  check(SHOOTER !== '', `a shooter with eligible targets (${SHOOTER})`);
+  await clickUnit(SHOOTER);
+  await press('SELECT_SHOOTER', SHOOTER);
+  const tcount = Number(await page.locator('#shoot-targets').getAttribute('data-count'));
+  check(tcount > 0, `eligible targets listed (${tcount})`);
+  const tgts = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
+  check((await page.locator('#board svg g.unit.target').count()) === tgts.length && tgts.length > 0, `targets highlighted on the board (${tgts.join(', ')})`);
+  await page.screenshot({ path: join(out, `board-53-shoot-targets${SFX}.png`), fullPage: true });
+  const TGT = tgts[0];
+  const aliveBefore = await alive(TGT);
+  await clickUnit(TGT);
+  check(await has('#assignments li'), 'weapons assigned (ASSIGN_TARGET from the engine quick-assign plan)');
+  await press('CONFIRM_TARGETS');
+  await press('RESOLVE_SHOOTING', SHOOTER);
+  check(await has('#dice tr[data-context="to_hit"]'), 'hit rolls in the dice panel');
+  for (let i = 0; i < 6 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) {
+    await press('ALLOCATE_SAVES');
+    if (await has('#panel button[data-action-type="CONTINUE_SEQUENCE"]')) await press('CONTINUE_SEQUENCE');
+  }
+  if (await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]')) await press('COMPLETE_SHOOTING_FOR_UNIT');
+  check((await flag(SHOOTER, 'has_shot')) === true, 'shooter done (flags.has_shot)');
+  check(await has('#dice tr[data-context*="wound"]'), 'wound rolls in the dice panel');
+  check((await alive(TGT)) <= aliveBefore, `results applied to ${TGT}`);
+  await page.screenshot({ path: join(out, `board-53-shoot-208${SFX}.png`), fullPage: true });
+
+  // casualties removed: #279, Allarus Custodians -> Gretchin (Godot: 7 slain; same dice here)
+  await live('live=279');
+  await clickUnit('U_ALLARUS_CUSTODIANS_A');
+  await press('SELECT_SHOOTER', 'U_ALLARUS_CUSTODIANS_A');
+  const g0 = await alive('U_GRETCHIN_A');
+  await clickUnit('U_GRETCHIN_A');
+  await press('CONFIRM_TARGETS');
+  await press('RESOLVE_SHOOTING', 'U_ALLARUS_CUSTODIANS_A');
+  await press('ALLOCATE_SAVES');
+  check(await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]'), 'sequence dialog: Complete shooting');
+  await press('COMPLETE_SHOOTING_FOR_UNIT');
+  const g1 = await alive('U_GRETCHIN_A');
+  check(g0 === 11 && g1 === 4, `casualties applied: Gretchin ${g0} -> ${g1} (7 slain, as Godot recorded)`);
+  check((await page.locator('#board svg g.unit[data-unit="U_GRETCHIN_A"] g.model').count()) === g1, 'dead models removed from the board');
+  await page.screenshot({ path: join(out, `board-53-shoot-resolved${SFX}.png`), fullPage: true });
+
+  // ---- CHARGE (#286): declare (click targets) -> roll -> re-roll -> illegal / legal charge drag
+  await live('live=286');
+  const CU = 'U_CUSTODIAN_GUARD_C';
+  await clickUnit(CU);
+  check(Number(await page.locator('#charge-targets').getAttribute('data-count')) >= 2, 'charge targets from the engine');
+  await clickUnit('U_WAZDAKKA_GUTSMEK_A');
+  await clickUnit('U_STORMBOYZ_C');
+  check((await page.locator('#board svg g.unit.chosen').count()) === 2, 'two targets chosen on the board');
+  await page.locator('#declare-charge').click();
+  await press('CHARGE_ROLL', CU);
+  check(await has('#dice tr[data-context="charge_roll"]'), 'charge roll shown');
+  if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
+  await drag(CU, 0, -40, async () => {
+    check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'false', 'charge drag away: red ghost');
+  });
+  const creason = (await page.locator('#board svg g.ghost text.ghost-reason').getAttribute('data-reason')) ?? '';
+  check(/engagement|1"/.test(creason), `charge refused with the engine reason: "${creason.slice(0, 90)}"`);
+  await page.screenshot({ path: join(out, `board-53-charge-illegal${SFX}.png`), fullPage: true });
+  const cd = await legal(CU, 'charge', 'U_WAZDAKKA_GUTSMEK_A', [240, 220, 260, 200, 280]);
+  check(cd !== null, `charge: a legal drag (${JSON.stringify(cd)})`);
+  if (cd) {
+    await drag(CU, cd[0], cd[1]);
+    check((await flag(CU, 'charged_this_turn')) === true, 'charge move dispatched (charged_this_turn)');
+    await page.screenshot({ path: join(out, `board-53-charge-moved${SFX}.png`), fullPage: true });
+  }
+
+  // ---- FIGHT (#302, first fight): pile in (drag) -> select fighter -> target -> weapon -> dice -> saves
+  await live('live=302');
+  check(((await page.locator('#where').textContent()) ?? '').includes('FIGHT'), 'live FIGHT');
+  const pileUnit = await page.evaluate(() => { const { ui } = (window as any).__board; const a = ui.available().actions.find((x: any) => x.type === 'PILE_IN'); return a ? String(a.unit_id) : ''; });
+  check(pileUnit !== '', `pile-in offered (${pileUnit})`);
+  const pd = pileUnit ? await legal(pileUnit, 'pile', '', [20, 30, 40, 60]) : null;
+  if (pileUnit && pd) {
+    await drag(pileUnit, pd[0], pd[1]);
+    check((await page.locator('#move-result').getAttribute('data-dispatched')) === 'true', `pile-in drag dispatched (${JSON.stringify(pd)})`);
+  } else if (pileUnit) {
+    await clickUnit(pileUnit);
+    await press('PILE_IN', pileUnit);
+  }
+  for (let i = 0; i < 6; i++) {
+    const nxt = await page.evaluate(() => { const { ui } = (window as any).__board; const a = ui.available().actions.find((x: any) => x.type === 'PILE_IN' || x.type === 'END_PILE_IN'); return a ? [a.type, String(a.unit_id ?? '')] : null; });
+    if (!nxt) break;
+    if (nxt[0] === 'PILE_IN') { await clickUnit(nxt[1]); await press('PILE_IN', nxt[1]); } else await press('END_PILE_IN');
+  }
+  const fighter = await page.evaluate(() => { const { ui } = (window as any).__board; const a = ui.available().actions.find((x: any) => x.type === 'SELECT_FIGHTER'); return a ? String(a.unit_id) : ''; });
+  check(fighter !== '', `fighter selectable (${fighter})`);
+  if (fighter) {
+    await clickUnit(fighter);
+    await press('SELECT_FIGHTER', fighter);
+    const ft = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
+    check(ft.length > 0, `attack targets highlighted (${ft.join(', ')})`);
+    await clickUnit(ft[0]);
+    check(await has('#weapons button[data-ui="attack"]'), 'melee weapons the engine accepts');
+    await page.locator('#weapons button[data-ui="attack"]').first().click();
+    await press('CONFIRM_AND_RESOLVE_ATTACKS');
+    for (let i = 0; i < 6; i++) {
+      const t = await page.evaluate(() => { const b = document.querySelector('#panel button[data-action-type="ROLL_DICE"], #panel button[data-action-type="CONTINUE_TO_WOUNDS"], #panel button[data-action-type="CONTINUE_TO_SAVES"], #panel button[data-action-type="ALLOCATE_SAVES"]'); return b ? b.getAttribute('data-action-type') : null; });
+      if (!t) break;
+      await press(t);
+      if (t === 'CONTINUE_TO_SAVES') await page.screenshot({ path: join(out, `board-53-fight-dice${SFX}.png`), fullPage: true });
+    }
+    check(await has('#dice tr[data-context^="hit_roll"], #dice tr[data-context*="hit"]'), 'melee hit dice shown');
+    check(await has('#dice tr[data-context*="wound"]'), 'melee wound dice shown');
+    await page.screenshot({ path: join(out, `board-53-fight-resolved${SFX}.png`), fullPage: true });
+  }
+
+  // ... keep fighting through the panel (Epic Challenge prompts, every fighter, END_FIGHT) until a CONSOLIDATE is offered
+  let consolidator = '';
+  for (let i = 0; i < 60 && !consolidator; i++) {
+    const step = await page.evaluate(() => {
+      const { ui } = (window as any).__board;
+      const acts = ui.available().actions;
+      const c = acts.find((x: any) => x.type === 'CONSOLIDATE');
+      if (c) return { kind: 'consolidate', unit: String(c.unit_id) };
+      const btn = (t: string) => document.querySelector(`#panel button[data-action-type="${t}"]`);
+      for (const t of ['DECLINE_EPIC_CHALLENGE', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'CONFIRM_AND_RESOLVE_ATTACKS']) if (btn(t)) return { kind: 'press', type: t };
+      if (document.querySelector('#weapons button[data-ui="attack"]')) return { kind: 'weapon' };
+      const fa = ui.activeFight(); if (fa && fa.targets.length && !fa.target) return { kind: 'target', unit: fa.targets[0] };
+      const sel = acts.find((x: any) => x.type === 'SELECT_FIGHTER');
+      if (sel) return { kind: 'select', unit: String(sel.unit_id) };
+      const p = acts.find((x: any) => x.type === 'PILE_IN');
+      if (p) return { kind: 'pile', unit: String(p.unit_id) };
+      if (btn('END_PILE_IN')) return { kind: 'press', type: 'END_PILE_IN' };
+      if (btn('END_FIGHT')) return { kind: 'press', type: 'END_FIGHT' };
+      return { kind: 'stuck', acts: acts.map((x: any) => x.type).join(',') };
+    });
+    if (step.kind === 'consolidate') consolidator = String(step.unit);
+    else if (step.kind === 'press') await press(String(step.type));
+    else if (step.kind === 'weapon') await page.locator('#weapons button[data-ui="attack"]').first().click();
+    else if (step.kind === 'target') await clickUnit(String(step.unit));
+    else if (step.kind === 'select' || step.kind === 'pile') { await clickUnit(String(step.unit)); await press(step.kind === 'select' ? 'SELECT_FIGHTER' : 'PILE_IN', String(step.unit)); }
+    else { check(false, `fight driver stuck (${step.acts})`); break; }
+  }
+  check(consolidator !== '', `fight steps done: CONSOLIDATE offered (${consolidator})`);
+  if (consolidator) {
+    // whole unit first; models in base contact cannot consolidate (12.08), so else Shift-drag one free model
+    const one = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      const st = session.state;
+      const ms = st.units[u].models.filter((m: any) => m.alive !== false);
+      const enemies = Object.entries(st.units).filter(([, x]: any) => x.owner !== st.units[u].owner).flatMap(([, x]: any) => (x.models ?? []).filter((m: any) => m.alive !== false && m.position));
+      for (const only of [null, ...ms.map((m: any) => new Set([`${u}/${m.id}`]))]) {
+        const pivot = only ? ms.find((m: any) => only.has(`${u}/${m.id}`)) : ms[0];
+        let best: any = null, bd = Infinity;
+        for (const e of enemies) { const d = Math.hypot(e.position.x - pivot.position.x, e.position.y - pivot.position.y); if (d < bd) { bd = d; best = e; } }
+        const base = Math.atan2(best.position.y - pivot.position.y, best.position.x - pivot.position.x);
+        for (const r of [40, 20, 60, 80, 30, 10, 100]) for (let a = 0; a < 24; a++) {
+          const ang = base + (a % 2 ? 1 : -1) * Math.ceil(a / 2) * (Math.PI / 12);
+          const dx = Math.round(r * Math.cos(ang)), dy = Math.round(r * Math.sin(ang));
+          if (session.trial([F.fightMoveAction(st, 'CONSOLIDATE', u, dx, dy, only)]).valid) return { model: only ? String(pivot.id) : '', dx, dy, x: pivot.position.x, y: pivot.position.y };
+        }
+      }
+      return null;
+    }, consolidator);
+    if (one) {
+      const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
+      const a = await toScreen(one.x, one.y);
+      const b = await toScreen(one.x + one.dx, one.y + one.dy);
+      if (one.model) await page.keyboard.down('Shift');
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(b.x, b.y, { steps: 10 });
+      await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
+      if (one.model) check((await page.locator('#board svg g.ghost .ghost-model').count()) === 1, 'Shift-drag: the ghost is the one grabbed model');
+      await page.screenshot({ path: join(out, `board-53-fight-consolidate-drag${SFX}.png`), fullPage: true });
+      await page.mouse.up();
+      if (one.model) await page.keyboard.up('Shift');
+      check((await page.locator('#move-result').getAttribute('data-dispatched')) === 'true', `consolidate drag dispatched (${one.model ? `model ${one.model}` : 'whole unit'} by ${one.dx}, ${one.dy})`);
+    } else {
+      const why = await page.evaluate((u: string) => { const { session, F } = (window as any).__board; return session.trial([F.fightMoveAction(session.state, 'CONSOLIDATE', u, 0, 40)]).reason.slice(0, 160); }, consolidator);
+      check(false, `no legal consolidate drag (engine: ${why})`);
+    }
+    await page.screenshot({ path: join(out, `board-53-fight-consolidate${SFX}.png`), fullPage: true });
+  }
+
+  // ---- Stratagem window: END_MOVEMENT after the recorded movement -> FIRE OVERWATCH prompt for Player 2
+  await live('live=movement&upto=92');
+  await press('END_MOVEMENT');
+  check(await has('#window[data-window="movement_phase_end"]'), 'stratagem window prompt opened');
+  check(!(await has('#phase-actions button')), 'no other action offered while the window waits');
+  check((await page.locator('#window').getAttribute('data-player')) === '2', 'prompt is for the other player (P2)');
+  check(await has('#window .offer[data-stratagem="fire_overwatch_11e"] button[data-ui="use-window"]'), 'FIRE OVERWATCH offered with its targets');
+  await page.screenshot({ path: join(out, `board-53-window-prompt${SFX}.png`), fullPage: true });
+  const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp));
+  await page.locator('#window button[data-ui="use-window"]').first().click();
+  check(!(await has('#window')), 'window closed after the decision');
+  check((await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp))) === cp0 - 1, 'FIRE OVERWATCH used (P2 spent 1 CP)');
+  check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the phase moved on to SHOOTING');
+
+  // ================= Phase 5.5: host-requested board moves (ui-kit 'board' prompts: beginMove / onDraft) =================
+  {
+    await page.goto(`${url}?live=302`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // a 'board' request as the ui-kit makes it: validate = the engine handler's verdict on the full PILE_IN
+    const unit = await page.evaluate(() => {
+      const { ui, session } = (window as any).__board;
+      const p = ui.available().actions.find((a: any) => a.type === 'PILE_IN');
+      if (!p) return '';
+      const u = String(p.unit_id);
+      const action = (d: any) => ({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: d });
+      (window as any).__drafts = [];
+      ui.opts.onDraft = (d: any) => (window as any).__drafts.push(d);
+      ui.beginMove({ kind: 'pile_in', unitId: u, player: 1, maxInches: 3, notes: [], validate: (d: any) => { const v = session.validate(action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; }, action });
+      (window as any).__spec = { action };
+      return u;
+    });
+    check(unit !== '' && (await page.locator('#board').getAttribute('data-move')) === 'pile_in', `beginMove: the board drafts a pile-in for ${unit}`);
+    const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    // illegal draft: 10" away
+    await drag(unit, 0, -400, async () => {
+      check((await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) === 'false', 'draft too far: red (engine validate)');
+    });
+    const r1 = (await page.locator('#board svg g.ghost.draft text.ghost-reason').getAttribute('data-reason')) ?? '';
+    check(r1.length > 5, `draft refused with the engine reason ("${r1.slice(0, 70)}")`);
+    await page.screenshot({ path: join(out, `board-55-draft-illegal${SFX}.png`), fullPage: true });
+    // a legal draft (search from the original positions)
+    await page.evaluate(() => (window as any).__board.ui.beginMove(null));
+    const dd = await legal(unit, 'pile', '', [20, 30, 40, 60]);
+    await page.evaluate((u: string) => { const { ui, session } = (window as any).__board; const action = (window as any).__spec.action; ui.beginMove({ kind: 'pile_in', unitId: u, player: 1, maxInches: 3, notes: [], validate: (d: any) => { const v = session.validate(action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; }, action }); }, unit);
+    check(dd !== null, `a legal pile-in delta (${JSON.stringify(dd)})`);
+    if (dd) {
+      await drag(unit, dd[0], dd[1]);
+      check((await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) === 'true', 'legal draft: green');
+      const n = await page.evaluate(() => (window as any).__drafts.filter((d: any) => d && Object.keys(d).length > 0).length);
+      check(n >= 1, `onDraft reported the draft (${n}x)`);
+      check((await page.evaluate(() => (window as any).__board.session.history.length)) === h0, 'nothing dispatched while drafting');
+      await page.screenshot({ path: join(out, `board-55-draft-legal${SFX}.png`), fullPage: true });
+      // the host's Confirm: dispatch spec.action(draft)
+      await page.evaluate(() => { const { ui } = (window as any).__board; ui.run((window as any).__spec.action(ui.draft())); });
+      check((await page.evaluate(() => (window as any).__board.session.history.length)) === h0 + 1, 'confirm dispatched the drafted PILE_IN');
+      check((await page.locator('#board').getAttribute('data-move')) === '', 'the move ended (onDraft null)');
+    }
+  }
+
+  }
+
+  // ================= Phase 5.5: the board inside @w40k/ui-kit's HUD =================
+  {
+    await page.goto(`${url}?live=movement&kit`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const hasK = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
+    check(await hasK('.uk-hud .uk-board-slot svg.w40k-board'), 'kit: the board draws into hud.boardSlot');
+    check(await hasK('.uk-hud [data-uk-tabpane="controls"] #where'), "kit: the board's controls sit in the Controls tab");
+    check(!(await hasK('.uk-hud #hud')), "kit: the board's own HUD is off (ui-kit's phase bar / missions instead)");
+    // board -> panels: a click on a unit shows it on the ui-kit unit card
+    const UNIT = 'U_CUSTODIAN_GUARD_B';
+    const pt = await page.evaluate((u: string) => { document.querySelector('.uk-board-slot')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('.uk-board-slot svg') as SVGSVGElement; const m = (window as any).__board.session.state.units[u].models[0]; const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, UNIT);
+    await page.mouse.move(pt.x, pt.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    check((await page.evaluate(() => (window as any).__board.ui.selected)) === UNIT, 'kit: board click selects the unit');
+    await page.evaluate(() => (window as any).__board.hud.tab('unit'));
+    const card = (await page.locator('.uk-hud [data-uk-tabpane="unit"]').textContent()) ?? '';
+    check(/Custodian Guard/.test(card), 'kit: the ui-kit unit card follows the board selection');
+    // a ui-kit panel action runs on the board session: advance -> decision_required -> ui-kit prompt -> answer
+    await page.evaluate(() => (window as any).__board.hud.tab('controls'));
+    await page.locator('.uk-hud [data-uk-tabpane="controls"] button[data-action-type="BEGIN_ADVANCE"][data-unit="U_CUSTODIAN_GUARD_B"]').click();
+    await page.waitForSelector('.uk-hud .uk-hud-prompt button', { timeout: 10000 });
+    const ptxt = (await page.locator('.uk-hud .uk-hud-prompt').textContent()) ?? '';
+    check(/Re-roll/i.test(ptxt), `kit: decision_required (command re-roll) shown by the ui-kit prompt ("${ptxt.replace(/\s+/g, ' ').slice(0, 60)}")`);
+    await page.screenshot({ path: join(out, `board-55-kit-prompt${SFX}.png`), fullPage: true });
+    const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    await page.locator('.uk-hud .uk-hud-prompt button', { hasText: 'Keep' }).first().click();
+    const h1 = await page.evaluate(() => (window as any).__board.session.history.length);
+    check(h1 === h0 + 1, 'kit: the prompt answer ran on the board session (history +1)');
+    check((await page.locator('.uk-hud .uk-hud-prompt button').count()) === 0, 'kit: prompt closed');
+    // panels -> board: highlights
+    await page.evaluate(() => (window as any).__board.ui.setHighlights(['U_STOMPA_A']));
+    check((await page.locator('.uk-board-slot g.unit.highlight[data-unit="U_STOMPA_A"]').count()) === 1, 'kit: onHighlight -> board highlight');
+    await page.screenshot({ path: join(out, `board-55-kit${SFX}.png`), fullPage: true });
+  }
+
+  // ================= ui-kit 'board' prompts drive the board's draft mode (pile in, FIGHT #302) =================
+  {
+    await page.goto(`${url}?live=302&kit`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // the ui-kit raises the pile-in prompt (pendingRequests); pick a unit's board option if it is not active yet
+    await page.waitForSelector('.uk-hud .uk-hud-prompt button', { timeout: 10000 });
+    if ((await page.evaluate(() => (document.querySelector('.uk-board-slot') as HTMLElement).dataset.move ?? '')) === '') {
+      check((await page.locator('.uk-hud .uk-hud-prompt [data-uk-board]').count()) >= 1, 'kit: the ui-kit offers the pile-in board options');
+      await page.locator('.uk-hud .uk-hud-prompt [data-uk-board]').first().click();
+    }
+    const mv = await page.evaluate(() => { const b = document.querySelector('.uk-board-slot') as HTMLElement; return b.dataset.move ?? ''; });
+    check(mv === 'pile_in', `kit: the ui-kit's pile-in prompt put the board in draft mode (${mv})`);
+    const u = await page.evaluate(() => (window as any).__board.ui.selected);
+    const dd = await page.evaluate((unit: string) => {
+      const { session, F } = (window as any).__board;
+      for (const r of [20, 30, 40]) for (let a = 0; a < 24; a++) { const dx = Math.round(r * Math.cos(a * Math.PI / 12)), dy = Math.round(r * Math.sin(a * Math.PI / 12)); if (session.trial([F.fightMoveAction(session.state, 'PILE_IN', unit, dx, dy)]).valid) return [dx, dy]; }
+      return null;
+    }, u);
+    check(dd !== null, `kit: a legal pile-in for ${u} (${JSON.stringify(dd)})`);
+    if (dd) {
+      const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+      const pts = await page.evaluate(([unit, dx, dy]: [string, number, number]) => { const svg = document.querySelector('.uk-board-slot svg') as SVGSVGElement; const m = (window as any).__board.session.state.units[unit].models.find((q: any) => q.alive !== false); const a = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!); const b = new DOMPoint(m.position.x + dx, m.position.y + dy).matrixTransform(svg.getScreenCTM()!); return [a.x, a.y, b.x, b.y]; }, [u, dd[0], dd[1]]);
+      await page.mouse.move(pts[0], pts[1]);
+      await page.mouse.down();
+      await page.mouse.move(pts[2], pts[3], { steps: 8 });
+      await page.mouse.up();
+      check((await page.locator('.uk-board-slot svg g.ghost.draft').getAttribute('data-valid')) === 'true', 'kit: drafted pile-in is green');
+      await page.screenshot({ path: join(out, `board-55-kit-board-prompt${SFX}.png`), fullPage: true });
+      const confirm = page.locator('.uk-hud .uk-hud-prompt [data-uk-submit="board"]').first();
+      check((await confirm.count()) === 1 && (await confirm.getAttribute('disabled')) === null, 'kit: the ui-kit enables Confirm move for the valid draft (hud.setDraft)');
+      await confirm.click();
+      check((await page.evaluate(() => (window as any).__board.session.history.length)) === h0 + 1, 'kit: Confirm dispatched the drafted PILE_IN on the board session');
+    }
+  }
+
+  // ================= Phase 5.4: game setup + save / load =================
+  {
+    const go = async (q: string): Promise<void> => {
+      await page.goto(`${url}?${q}`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    };
+    const hasS = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
+    const pressS = async (type: string): Promise<void> => page.locator(`#panel button[data-action-type="${type}"]`).first().click();
+    const where = async (): Promise<string> => (await page.locator('#where').textContent()) ?? '';
+    await go('setup');
+    check((await page.locator('#p1-army option').count()) >= 10, `army lists from 40k/armies (${await page.locator('#p1-army option').count()})`);
+    check((await page.locator('#p1-disp option').count()) === 5, 'five Force Dispositions');
+    check((await page.locator('#layout option').count()) >= 3, 'terrain layouts for the disposition pairing');
+    await page.screenshot({ path: join(out, `board-54-setup-form${SFX}.png`), fullPage: true });
+    await page.locator('#start').click();
+    await page.waitForSelector('body[data-game="1"]', { timeout: 30000 });
+    check((await where()).includes('FORMATIONS'), `game started in FORMATIONS (${await where()})`);
+    check((await page.locator('#board svg circle.objective').count()) === 5, 'objectives placed for the deployment (initialize_mission)');
+    check(await hasS('#offboard-units button'), 'units (off the board) listed with their formation actions');
+
+    // FORMATIONS: P1 confirms; P2 must make Ghazghkull its Warlord first (the engine says so)
+    let warlordRefusal = '';
+    for (let i = 0; i < 6 && (await where()).includes('FORMATIONS'); i++) {
+      await pressS('CONFIRM_FORMATIONS');
+      const err = (await hasS('#error')) ? ((await page.locator('#error').textContent()) ?? '') : '';
+      if (err) {
+        warlordRefusal = err;
+        const unit = await page.evaluate(() => { const { ui, session } = (window as any).__board; const w = ui.available().actions.filter((a: any) => a.type === 'DESIGNATE_WARLORD'); const c = ui.available().actions.find((a: any) => a.type === 'CONFIRM_FORMATIONS'); const ok = w.find((a: any) => session.trial([a, c]).valid); return ok ? String(ok.unit_id) : ''; });
+        await page.locator(`#offboard-units button[data-unit="${unit}"]`).click();
+        await page.locator(`#panel button[data-action-type="DESIGNATE_WARLORD"][data-unit="${unit}"]`).click();
+      }
+    }
+    check(/Warlord/.test(warlordRefusal), `CONFIRM_FORMATIONS refused with the engine reason ("${warlordRefusal.slice(0, 80)}"), fixed via DESIGNATE_WARLORD`);
+    // roll-off for deployment
+    for (let i = 0; i < 6 && (await hasS('#panel button[data-action-type="ROLL_OFF_DEPLOYMENT"]')); i++) await pressS('ROLL_OFF_DEPLOYMENT');
+    check(await hasS('#dice .roll[data-type="ROLL_OFF_DEPLOYMENT"]'), 'deployment roll-off shown');
+    if (await hasS('#panel button[data-action-type="CHOOSE_DEPLOYMENT"]')) await pressS('CHOOSE_DEPLOYMENT');
+    check((await where()).includes('DEPLOYMENT'), `DEPLOYMENT (${await where()})`);
+
+    // deployment by pointer placement (engine-validated), reserves when nothing fits
+    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
+    let deployed = 0, reserved = 0, shotIllegal = false;
+    for (let i = 0; i < 80 && (await where()).includes('DEPLOYMENT'); i++) {
+      const next = await page.evaluate(() => { const { ui } = (window as any).__board; const a = ui.available().actions; const d = a.find((x: any) => x.type === 'DEPLOY_UNIT'); return d ? String(d.unit_id) : ''; });
+      if (!next) {
+        const t = await page.evaluate(() => { const b = document.querySelector('#phase-actions button'); return b ? b.getAttribute('data-action-type') : null; });
+        if (!t) { check(false, 'deployment stuck'); break; }
+        await pressS(t);
+        continue;
+      }
+      await page.locator(`#offboard-units button[data-unit="${next}"]`).click();
+      const spot = await page.evaluate((u: string) => {
+        const { ui, session } = (window as any).__board;
+        const st = session.state;
+        const poly = st.board.deployment_zones.find((z: any) => z.player === st.units[u].owner).poly;
+        const inside = (x: number, y: number) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c; } return c; };
+        ui.startPlacing(u);
+        for (let y = 2; y < 58; y += 1.5) for (let x = 2; x < 42; x += 1.5) if (inside(x, y) && ui.placementVerdict(x * 40, y * 40).valid) return { x: x * 40, y: y * 40 };
+        return null;
+      }, next);
+      if (!spot) {
+        await page.locator('#deploy button[data-action-type="PLACE_IN_RESERVES"]').first().click();
+        reserved++;
+        continue;
+      }
+      if (!shotIllegal) {
+        const bad = await toScreen(880, 1200);
+        await page.mouse.move(bad.x, bad.y, { steps: 4 });
+        await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'false', undefined, { timeout: 10000 });
+        const r = (await page.locator('#board svg g.ghost.placement text.ghost-reason').getAttribute('data-reason')) ?? '';
+        check(r.length > 5, `placement outside the zone: red formation + engine reason ("${r.slice(0, 70)}")`);
+        await page.screenshot({ path: join(out, `board-54-deploy-illegal${SFX}.png`), fullPage: true });
+      }
+      const p = await toScreen(spot.x, spot.y);
+      await page.mouse.move(p.x, p.y, { steps: 4 });
+      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      if (!shotIllegal) { await page.screenshot({ path: join(out, `board-54-deploy-legal${SFX}.png`), fullPage: true }); shotIllegal = true; }
+      await page.mouse.down();
+      await page.mouse.up();
+      const st = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].status, next);
+      if (st === 2) deployed++;
+      else { check(false, `deploy click did not deploy ${next} (status ${st})`); break; }
+    }
+    check(deployed > 10, `units deployed by placement (${deployed}; ${reserved} to reserves)`);
+    // first-turn roll-off .. COMMAND
+    for (let i = 0; i < 12 && !(await where()).includes('COMMAND'); i++) {
+      const t = await page.evaluate(() => { for (const k of ['ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN', 'END_SCOUT_PHASE', 'END_DEPLOYMENT']) if (document.querySelector(`#panel button[data-action-type="${k}"]`)) return k; const b = document.querySelector('#phase-actions button'); return b ? b.getAttribute('data-action-type') : null; });
+      if (!t) break;
+      await pressS(t);
+    }
+    check((await where()).includes('COMMAND'), `reached the first COMMAND (${await where()})`);
+    check(await hasS('#dice .roll[data-type="ROLL_OFF_FIRST_TURN"]'), 'first-turn roll-off shown');
+    await page.screenshot({ path: join(out, `board-54-first-command${SFX}.png`), fullPage: true });
+    const hash = await page.locator('#board').getAttribute('data-hash');
+    const actions = await page.evaluate(() => (window as any).__board.session.history.length);
+
+    // save: download + browser storage
+    const dl = page.waitForEvent('download', { timeout: 15000 });
+    await page.locator('#save-file').click();
+    const d = await dl;
+    const file = (await d.path()) ?? '';
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    check(saved.format === 'w40k-board-save' && String(saved.hash) === hash && saved.history.length === actions, `download: ${d.suggestedFilename()} (${saved.history.length} actions, hash ${saved.hash})`);
+    await page.locator('#save-idb').click();
+    await page.waitForFunction(() => (document.querySelector('#save-status')?.textContent ?? '').includes('saved in the browser'), undefined, { timeout: 10000 });
+    // load from the browser after a reload
+    await go('setup');
+    check((await page.locator('#idb-list option').count()) >= 1, 'the browser keeps the save');
+    await page.locator('#load-idb').click();
+    await page.waitForSelector('body[data-game="1"]', { timeout: 30000 });
+    check((await page.locator('#board').getAttribute('data-hash')) === hash, `loaded from the browser: same state hash (${hash})`);
+    check((await where()).includes('COMMAND'), 'loaded game is at COMMAND');
+    // load the downloaded file
+    await go('setup');
+    await page.locator('#load-file').setInputFiles(file);
+    await page.waitForSelector('body[data-game="1"]', { timeout: 30000 });
+    check((await page.locator('#board').getAttribute('data-hash')) === hash, 'loaded the downloaded file: same state hash');
+    await page.screenshot({ path: join(out, `board-54-loaded${SFX}.png`), fullPage: true });
+  }
 }
 process.stdout.write(`screenshots: ${out}\n`);
 if (failures.length) {

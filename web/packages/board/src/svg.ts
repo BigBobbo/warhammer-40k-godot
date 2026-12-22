@@ -48,7 +48,8 @@ export function esc(s: string): string {
 
 const pts = (ps: Array<{ x: number; y: number }>): string => ps.map((p) => `${n(p.x)},${n(p.y)}`).join(' ');
 
-function baseShape(b: BaseView, attrs: string): string {
+/** SVG markup of one base centred on the origin (local axes). */
+export function baseShape(b: BaseView, attrs: string): string {
   switch (b.type) {
     case 'circular':
       return `<circle r="${n(b.r)}" ${attrs}/>`;

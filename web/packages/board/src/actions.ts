@@ -37,11 +37,22 @@ export interface AvailableActions {
 export function availableActionsFor(ctx: EngineContext, state: Dict): AvailableActions {
   const phase = Number(state.meta?.phase ?? -1);
   const phaseName = PHASE_NAMES[phase] ?? `phase ${phase}`;
-  const h = ctx.registry.get(phase) as unknown as { availableActions?: Lister } | undefined;
+  const h = ctx.registry.get(phase) as unknown as { availableActions?: Lister; actionTypes: ReadonlySet<string> } | undefined;
   if (h && typeof h.availableActions === 'function') return { phase, phaseName, available: true, via: 'handler', actions: h.availableActions(ctx, state) };
   const f = BY_PHASE[phase];
   if (f) return { phase, phaseName, available: true, via: 'engine', actions: f(ctx, state) };
-  return { phase, phaseName, available: false, via: 'none', actions: [] };
+  // No list for this phase in the engine (e.g. SCOUT: ScoutPhase.get_available_actions is not ported):
+  // at least the phase's END_* actions the handler accepts now, so a game can move on.
+  const ends = h ? [...h.actionTypes].filter((t) => /^END_/.test(t)).map((t) => ({ type: t, description: `${t} (fallback: the engine lists no actions for ${phaseName})` })).filter((a) => validNow(ctx, state, a)) : [];
+  return { phase, phaseName, available: false, via: 'none', actions: ends };
+}
+
+function validNow(ctx: EngineContext, state: Dict, a: Dict): boolean {
+  try {
+    return (ctx.registry.get(Number(state.meta?.phase ?? -1)) as unknown as { validate(c: EngineContext, s: Dict, x: Dict): { valid: boolean } }).validate(ctx, state, a).valid;
+  } catch {
+    return false;
+  }
 }
 
 /** The unit an available action is about (unit_id / actor_unit_id / payload.unit_id), or ''. */

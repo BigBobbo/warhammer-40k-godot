@@ -1,62 +1,146 @@
-// Interaction layer over the SVG board (plan Phase 5.2), DOM only, framework-free:
-//   * click a unit -> highlight + the engine's available actions for it in the
-//     current phase (or "not available" when the engine has none yet);
-//   * drag a unit (MOVEMENT, active player's unit) -> a ghost follows the
-//     pointer, validated live by the engine (a trial of BEGIN_NORMAL_MOVE +
-//     STAGE_MODEL_MOVE x models + CONFIRM_UNIT_MOVE on a scratch copy):
-//     green = legal, red = illegal with the engine's reason;
-//   * drop -> dispatch for real (history + state hash), or keep the red ghost;
-//   * undo -> LiveSession.undo (rebuild from the entry + history).
+// Interaction layer over the SVG board (plan Phase 5.2 / 5.3), DOM only,
+// framework-free. Everything a player can do comes from the engine:
+//   * the panel lists the engine's available actions (selected unit's +
+//     the phase's own) as buttons, plus what a result asks for next
+//     (re-roll prompt, the shooting sequence) — APPLY_SAVES / APPLY_MELEE_SAVES
+//     become an engine ALLOCATE_SAVES ("Roll saves");
+//   * click a unit -> select (an attached character selects its bodyguard);
+//     units that can act are marked; eligible targets are highlighted:
+//       SHOOTING  active shooter -> get_eligible_targets; click one = quick-assign
+//       CHARGE    a unit that can declare -> eligible charge targets; click to
+//                 toggle, then "Declare charge"
+//       FIGHT     the selected fighter's attack targets; pick one, then a weapon
+//   * drag a unit -> ghost validated live by an engine trial (green / red +
+//     reason), dispatched on drop:
+//       MOVEMENT  BEGIN_NORMAL_MOVE (unless a move is in progress: advance /
+//                 fall back begun from the panel) + STAGE_MODEL_MOVE (bodyguard +
+//                 attached characters) + CONFIRM_UNIT_MOVE
+//       CHARGE    APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE (after the roll)
+//       FIGHT     PILE_IN / CONSOLIDATE when the engine asks for it
+//   * a pending stratagem window -> prompt: use an offer on a target / decline;
+//   * dice / results panel from the dispatch results; Undo = rebuild.
 // Every outcome is mirrored in data-* attributes for tests.
 
-import { actionsForUnit, availableActionsFor, describeAction } from './actions.ts';
-import { unitMoveActions } from './move.ts';
+import { actionUnit, availableActionsFor, describeAction } from './actions.ts';
+import type { AvailableActions } from './actions.ts';
+import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
-import { esc, renderBoardSvg } from './svg.ts';
+import { baseShape, esc, renderBoardSvg } from './svg.ts';
+import { baseView, boardView } from './view.ts';
+import { deployAction, deploymentExtras, formationPositions } from './setup.ts';
+import { scoreHtml, scoreView } from './hud.ts';
 
 type Dict = { [key: string]: any };
-const MOVEMENT = 7;
 const SVGNS = 'http://www.w3.org/2000/svg';
 
 export interface BoardUIOptions {
   board: HTMLElement;
   panel: HTMLElement;
-  /** LiveSession, or any BoardSession (e.g. a networked adapter). */
+  /** LiveSession, or any BoardSession (e.g. a networked adapter: pending, no undo). */
   session: BoardSession;
   /** Extra HUD caption. */
   caption?: () => string;
   /** Called after every state change (dispatch / undo). */
   onChange?: () => void;
+  /** Board -> host: the selection changed (ui-kit panels follow it). */
+  onSelect?: (unitId: string | null) => void;
+  /** Show the score / VP HUD at the top of the panel (default true). */
+  hud?: boolean;
+  /** beginMove: every change of the draft (null when the move ends) — the host forwards it to hud.setDraft. */
+  onDraft?: (draft: BoardDraft | null) => void;
+  /**
+   * Show the board's own prompts: stratagem window, decision_required, result
+   * follow-ups (default true). false when the host shows them elsewhere
+   * (@w40k/ui-kit's prompt panel: windowRequest / requestFromEvent / requestFromResult).
+   */
+  prompts?: boolean;
 }
+
+type DragKind = 'move' | 'charge' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
+
+/** Model positions a board move proposes, px: `index` (or `charId:index`) -> position; disembark: model order. */
+export type BoardDraft = { [modelKey: string]: { x: number; y: number } };
+
+/**
+ * A move the HOST asks the board for (ui-kit 'board' DecisionRequest.board,
+ * agreed with Y5): the board only drafts positions; `validate` is the engine
+ * handler's own verdict on the full action, `action(draft)` the action the host
+ * dispatches on its Confirm.
+ */
+export interface BoardMoveSpec {
+  kind: 'pile_in' | 'consolidate' | 'disembark';
+  unitId: string;
+  player: number;
+  maxInches?: number;
+  notes?: string[];
+  objective?: string;
+  validate(draft: BoardDraft): { valid: boolean; errors: string[] };
+  action(draft: BoardDraft): Dict;
+}
+
+/** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
+const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT']);
+const DEPLOYMENT = 1;
 
 interface Drag {
   unitId: string;
+  kind: DragKind;
+  /** Shift-drag: only the grabbed model (`${unitId}/${modelId}`). */
+  only: ReadonlySet<string> | null;
   x0: number;
   y0: number;
   dx: number;
   dy: number;
   moved: boolean;
   verdict: Verdict | null;
-  pending: boolean;
+}
+
+interface DiceEntry {
+  type: string;
+  log: string;
+  rows: F.DiceRow[];
 }
 
 export class BoardUI {
   readonly opts: BoardUIOptions;
   selected = '';
+  /** CHARGE: targets toggled for the selected unit's declaration. */
+  chosen = new Set<string>();
+  /** FIGHT: the selected fighter's attack targets (SELECT_FIGHTER result) and the one picked. */
+  fight: { fighter: string; targets: string[]; target: string } | null = null;
+  /** Last dispatch result + its actor (follow-ups) and the action that produced it. */
+  lastResult: Dict | null = null;
+  lastAction: Dict | null = null;
+  lastActor = '';
+  /** Recent dice / results, newest first. */
+  dice: DiceEntry[] = [];
+  /** Last drag outcome. */
+  last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null } | null = null;
+  /** Last refusal of a button / click (the engine's reason). */
+  error = '';
+  /** DEPLOYMENT: the unit being placed (its formation follows the pointer; a click deploys it). */
+  placing = '';
+  /** Extra highlights from the host (e.g. a ui-kit stratagem's targets). */
+  highlights: string[] = [];
+  /** decision_required prompts raised by the last steps, while the engine still accepts an answer. */
+  decisions: F.Decision[] = [];
+  #placeAt: { x: number; y: number; verdict: Verdict | null } | null = null;
+  /** beginMove: the requested move, its committed draft and the draft under the pointer. */
+  #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
   #drag: Drag | null = null;
+  #down: { unitId: string; x: number; y: number } | null = null;
   #raf = 0;
-  /** Last move outcome for the panel. */
-  last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean } | null = null;
+  #buttons: Dict[] = [];
+  /** History lengths before each user step (one Undo = one step). */
+  #steps: number[] = [];
+  #av: AvailableActions | null = null;
 
   constructor(opts: BoardUIOptions) {
     this.opts = opts;
-    opts.board.addEventListener('pointerdown', (e) => this.#down(e));
-    opts.board.addEventListener('pointermove', (e) => this.#move(e));
-    opts.board.addEventListener('pointerup', (e) => this.#up(e));
-    opts.panel.addEventListener('click', (e) => {
-      const t = (e.target as HTMLElement).closest('[data-ui]') as HTMLElement | null;
-      if (t?.dataset.ui === 'undo') this.undo();
-    });
+    opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
+    opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
+    opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
+    opts.panel.addEventListener('click', (e) => this.#panelClick(e));
     this.render();
   }
 
@@ -64,56 +148,382 @@ export class BoardUI {
     return this.opts.session;
   }
 
-  /** Redraw board + panel from the session state. */
-  render(): void {
-    const { board } = this.opts;
-    board.innerHTML = renderBoardSvg(this.session.state, { caption: this.opts.caption?.() });
-    board.dataset.hash = String(this.session.hash);
-    board.dataset.phase = String(this.session.phase);
-    board.dataset.history = String(this.session.history.length);
-    board.dataset.pending = String(this.session.pending === true);
-    this.#highlight();
-    if (this.last && !this.last.dispatched && this.last.unitId === this.selected) this.#ghost(this.last.unitId, this.last.dx, this.last.dy, this.last.verdict);
-    this.#panel();
+  /** Swap the session (new game, loaded save) and reset the UI state. */
+  setSession(session: BoardSession): void {
+    this.opts.session = session;
+    this.selected = '';
+    this.chosen.clear();
+    this.fight = null;
+    this.lastResult = null;
+    this.dice = [];
+    this.last = null;
+    this.error = '';
+    this.placing = '';
+    this.#placeAt = null;
+    this.#move = null;
+    this.#steps = [];
+    this.decisions = [];
+    this.render();
   }
 
-  select(unitId: string): void {
-    this.selected = unitId;
+  /** Host -> board: extra highlights (null / [] clears). */
+  setHighlights(unitIds: readonly string[] | null): void {
+    this.highlights = [...(unitIds ?? [])];
     this.render();
+  }
+
+  // ------------------------------------------------------------------ host-requested moves (ui-kit 'board' prompts)
+
+  /** Start (spec) or end (null) a host-requested move: drags / placement then only draft positions (onDraft), nothing is dispatched. */
+  beginMove(spec: BoardMoveSpec | null): void {
+    this.#move = spec ? { spec, draft: {}, live: null } : null;
+    if (spec) this.selected = spec.unitId;
+    this.placing = '';
+    this.render();
+    this.opts.onDraft?.(spec ? {} : null);
+  }
+
+  /** The current draft of a host-requested move (null when none). */
+  draft(): BoardDraft | null {
+    return this.#move ? { ...this.#move.draft } : null;
+  }
+
+  /** Draft a move by (dx, dy) of the unit (or `only` its models) — the drag path, also for tests. */
+  draftMove(dx: number, dy: number, only: ReadonlySet<string> | null = null): { valid: boolean; errors: string[] } {
+    const m = this.#move;
+    if (!m) return { valid: false, errors: ['no board move requested'] };
+    m.draft = this.#draftWith(dx, dy, only);
+    m.live = null;
+    this.render();
+    this.opts.onDraft?.({ ...m.draft });
+    return m.spec.validate(m.draft);
+  }
+
+  /** Disembark: place the formation centred at (x, y). */
+  draftPlace(x: number, y: number): { valid: boolean; errors: string[] } {
+    const m = this.#move;
+    if (!m) return { valid: false, errors: ['no board move requested'] };
+    m.draft = this.#placeDraft(x, y);
+    m.live = null;
+    this.render();
+    this.opts.onDraft?.({ ...m.draft });
+    return m.spec.validate(m.draft);
+  }
+
+  #draftWith(dx: number, dy: number, only: ReadonlySet<string> | null): BoardDraft {
+    const m = this.#move!;
+    const type = m.spec.kind === 'consolidate' ? 'CONSOLIDATE' : 'PILE_IN';
+    const moved = F.fightMoveAction(this.state, type, m.spec.unitId, dx, dy, only).movements as BoardDraft;
+    const out: BoardDraft = { ...m.draft };
+    for (const k of Object.keys(moved)) out[k] = m.draft[k] ? { x: m.draft[k].x + dx, y: m.draft[k].y + dy } : moved[k];
+    return out;
+  }
+
+  #placeDraft(x: number, y: number): BoardDraft {
+    const pos = formationPositions(this.state, this.#move!.spec.unitId, x, y);
+    return Object.fromEntries(pos.map((p, i) => [String(i), p]));
+  }
+
+  /** The drafted models as a ghost (green / red with the spec's errors). */
+  #draftGhost(): void {
+    const m = this.#move;
+    const svg = this.opts.board.querySelector('svg');
+    if (!m || !svg) return;
+    svg.querySelector('g.ghost.draft')?.remove();
+    const draft = m.live ?? m.draft;
+    const keys = Object.keys(draft);
+    if (keys.length === 0) return;
+    const v = m.spec.validate(draft);
+    const colour = v.valid ? '#1ea84a' : '#e01e1e';
+    const parts: string[] = [];
+    for (const k of keys) {
+      const sep = k.indexOf(':');
+      const uid = sep < 0 ? m.spec.unitId : k.slice(0, sep);
+      const idx = Number(sep < 0 ? k : k.slice(sep + 1));
+      const model = this.state.units?.[uid]?.models?.[idx];
+      if (!model) continue;
+      parts.push(`<g class="ghost-model" data-key="${esc(k)}" transform="translate(${draft[k].x} ${draft[k].y})">${baseShape(baseView(model), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
+    }
+    if (!v.valid && v.errors.length) {
+      const first = draft[keys[0]];
+      const reason = v.errors.join(', ');
+      parts.push(`<text class="ghost-reason" data-reason="${esc(reason)}" x="${first.x}" y="${first.y - 50}" font-family="sans-serif" font-size="26" font-weight="700" fill="#e01e1e" stroke="#fff" stroke-width="5" paint-order="stroke">${esc(reason.length > 90 ? `${reason.slice(0, 88)}…` : reason)}</text>`);
+    }
+    const g = document.createElementNS(SVGNS, 'g');
+    g.setAttribute('class', `ghost draft ${v.valid ? 'legal' : 'illegal'}`);
+    g.setAttribute('data-unit', m.spec.unitId);
+    g.setAttribute('data-valid', String(v.valid));
+    g.setAttribute('pointer-events', 'none');
+    g.innerHTML = parts.join('');
+    svg.appendChild(g);
+  }
+
+  // ------------------------------------------------------------------ deployment
+
+  /** Start placing an undeployed unit (its formation follows the pointer). */
+  startPlacing(unitId: string): void {
+    this.placing = unitId;
+    this.selected = unitId;
+    this.#placeAt = null;
+    this.error = '';
+    this.render();
+  }
+
+  /** The verdict for deploying the placed unit's formation centred at (x, y) board px. */
+  placementVerdict(x: number, y: number): Verdict {
+    return this.placing ? this.session.trial([deployAction(this.state, this.placing, x, y)]) : { valid: false, reason: 'no unit being placed', failedAt: -1 };
+  }
+
+  /** Deploy the placed unit at (x, y) board px (a click on the board; also the e2e path). */
+  placeAt(x: number, y: number): Verdict {
+    const unit = this.placing;
+    if (!unit) return { valid: false, reason: 'no unit being placed', failedAt: -1 };
+    const v = this.placementVerdict(x, y);
+    if (!v.valid) {
+      this.#placeAt = { x, y, verdict: v };
+      this.error = v.reason;
+      this.render();
+      return v;
+    }
+    this.placing = '';
+    this.#placeAt = null;
+    const out = this.runAll([deployAction(this.state, unit, x, y)]);
+    this.last = out.valid ? null : { unitId: unit, dx: 0, dy: 0, verdict: out, dispatched: false };
+    this.selected = '';
+    this.render();
+    return out;
+  }
+
+  get state(): Dict {
+    return this.session.state;
+  }
+
+  /** The fight attack choice, while its fighter is the engine's active fighter (null otherwise). */
+  activeFight(): { fighter: string; targets: string[]; target: string } | null {
+    const f = this.fight;
+    return f && this.session.phase === F.Phase.FIGHT && String(this.state.phase_state?.fight?.active_fighter_id ?? '') === f.fighter ? f : null;
+  }
+
+  /** The engine's available actions now (cached per render). */
+  available(): AvailableActions {
+    return (this.#av ??= availableActionsFor(this.session.ctx, this.state));
+  }
+
+  // ------------------------------------------------------------------ steps
+
+  /** Dispatch one action as a user step; records dice and the result. */
+  run(action: Dict): boolean {
+    return this.#step(() => {
+      const r = this.session.dispatch(stripUi(action));
+      if (!r.success) {
+        this.error = `${String(action.type)}: ${r.error ?? 'refused'}`;
+        return false;
+      }
+      this.#record(action, (r.result ?? {}) as Dict);
+      return true;
+    });
+  }
+
+  /** Dispatch a sequence as one user step (all or nothing). */
+  runAll(actions: Dict[]): Verdict {
+    let v: Verdict = { valid: false, reason: 'nothing to do', failedAt: -1 };
+    this.#step(() => {
+      const before = this.session.history.length;
+      v = this.session.dispatchAll(actions.map(stripUi));
+      if (!v.valid) {
+        this.error = v.reason;
+        return false;
+      }
+      return this.session.history.length > before;
+    });
+    return v;
+  }
+
+  #step(fn: () => boolean): boolean {
+    const n = this.session.history.length;
+    this.error = '';
+    const ok = fn();
+    if (ok && this.session.history.length > n) this.#steps.push(n);
+    if (ok && this.#move) {
+      this.#move = null;
+      this.opts.onDraft?.(null);
+    }
+    this.#av = null;
+    if (ok) {
+      const fresh = F.decisionsFrom(this.session.lastEvents);
+      const key = (d: F.Decision) => `${d.kind}|${d.player}|${String(d.data.unit_id ?? d.data.vehicle_unit_id ?? '')}`;
+      const keep = this.decisions.filter((d) => !fresh.some((f) => key(f) === key(d)));
+      this.decisions = [...fresh, ...keep];
+    }
+    this.render();
+    if (ok) this.opts.onChange?.();
+    return ok;
+  }
+
+  #record(action: Dict, result: Dict): void {
+    this.lastResult = result;
+    this.lastAction = action;
+    this.lastActor = actionUnit(action) || String(action.unit_id ?? '') || F.activeShooter(this.state) || this.lastActor;
+    const rows = F.diceRows(result);
+    const log = String(result.log_text ?? action._log_text ?? '');
+    if (rows.length > 0 || log !== '') this.dice.unshift({ type: String(action.type), log, rows });
+    this.dice = this.dice.slice(0, 8);
+    if (result.attack_targets) {
+      // SELECT_FIGHTER (or the Epic Challenge decision after it): the fighter's attack targets
+      this.fight = { fighter: String(result.attack_unit_id ?? action.unit_id ?? ''), targets: Object.keys(result.attack_targets), target: '' };
+      this.selected = this.fight.fighter;
+    }
+    if (action.type === 'DECLARE_CHARGE') this.chosen.clear();
   }
 
   undo(): void {
     if (this.session.history.length === 0 || this.session.canUndo === false) return;
-    // A unit move is BEGIN + STAGE x n + CONFIRM: undo back to before its BEGIN.
-    const h = this.session.history;
-    let j = h.length - 1;
-    if (h[j].action.type === 'CONFIRM_UNIT_MOVE') {
-      const u = h[j].action.actor_unit_id;
-      while (j > 0 && h[j].action.type !== 'BEGIN_NORMAL_MOVE' && h[j - 1].action.actor_unit_id === u) j--;
-    }
-    const n = h.length - j;
-    this.session.undo(n);
+    const to = this.#steps.length ? this.#steps.pop()! : this.session.history.length - 1;
+    this.session.undo(this.session.history.length - to);
     this.last = null;
+    this.lastResult = null;
+    this.fight = null;
+    this.error = '';
+    this.#av = null;
     this.render();
     this.opts.onChange?.();
   }
 
-  /** Move `unitId` by (dx, dy) board px as a drop would (also the e2e / keyboard path). */
-  moveUnit(unitId: string, dx: number, dy: number): Verdict {
-    const v = this.#trial(unitId, dx, dy);
-    let dispatched = false;
-    if (v.valid) {
-      const r = this.session.dispatchAll(this.#actions(unitId, dx, dy));
-      dispatched = r.valid;
-      this.last = { unitId, dx, dy, verdict: r, dispatched };
-    } else this.last = { unitId, dx, dy, verdict: v, dispatched };
-    this.selected = unitId;
-    this.render();
-    if (dispatched) this.opts.onChange?.();
-    return this.last.verdict;
+  // ------------------------------------------------------------------ board clicks
+
+  /** A click on a unit (also the e2e path). */
+  clickUnit(clicked: string): void {
+    const st = this.state;
+    const phase = this.session.phase;
+    // SHOOTING: an eligible target of the active shooter -> quick-assign
+    const shooter = F.activeShooter(st);
+    if (phase === F.Phase.SHOOTING && shooter && clicked !== shooter && this.#targets().includes(clicked)) {
+      const acts = F.shootingAssignActions(this.session.ctx, st, shooter, clicked);
+      if (acts.length === 0) this.#fail(`no weapon of ${shooter} can be assigned to ${clicked}`);
+      else this.runAll(acts);
+      return;
+    }
+    // CHARGE: toggle a target of the selected unit
+    if (phase === F.Phase.CHARGE && this.selected && this.#canDeclare(this.selected) && this.#targets().includes(clicked)) {
+      if (this.chosen.has(clicked)) this.chosen.delete(clicked);
+      else this.chosen.add(clicked);
+      this.render();
+      return;
+    }
+    // FIGHT: pick the attack target
+    const fight = this.activeFight();
+    if (fight && fight.targets.includes(clicked)) {
+      fight.target = clicked;
+      this.render();
+      return;
+    }
+    this.select(F.actingUnit(st, clicked));
   }
 
-  // ---------------------------------------------------------------- pointer
+  select(unitId: string): void {
+    const changed = unitId !== this.selected;
+    if (changed) {
+      this.chosen.clear();
+      this.last = null;
+      if (this.placing && this.placing !== unitId) this.placing = '';
+    }
+    this.selected = unitId;
+    this.error = '';
+    this.render();
+    if (changed) this.opts.onSelect?.(unitId || null);
+  }
+
+  /** Move `unitId` by (dx, dy) board px as a drop would (also the e2e path). */
+  dragUnit(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Verdict {
+    const kind = this.#dragKind(unitId);
+    if (!kind) {
+      const v = { valid: false, reason: 'the engine offers no move for this unit now', failedAt: -1 };
+      this.last = { unitId, dx, dy, verdict: v, dispatched: false };
+      this.render();
+      return v;
+    }
+    const v = this.#trial(kind, unitId, dx, dy, only);
+    let dispatched = false;
+    let out = v;
+    if (v.valid) {
+      out = this.runAll(this.#dragActions(kind, unitId, dx, dy, only));
+      dispatched = out.valid;
+    }
+    this.last = { unitId, dx, dy, verdict: out, dispatched, only };
+    this.selected = unitId;
+    this.render();
+    return out;
+  }
+
+  /** Back-compat (5.2): a MOVEMENT drag. */
+  moveUnit(unitId: string, dx: number, dy: number): Verdict {
+    return this.dragUnit(unitId, dx, dy);
+  }
+
+  #fail(msg: string): void {
+    this.error = msg;
+    this.render();
+  }
+
+  // ------------------------------------------------------------------ engine queries
+
+  #unitActions(unitId: string): Dict[] {
+    return this.available().actions.filter((a) => actionUnit(a) === unitId);
+  }
+
+  #canDeclare(unitId: string): boolean {
+    return this.#unitActions(unitId).some((a) => a.type === 'DECLARE_CHARGE');
+  }
+
+  /** The units to highlight as targets now. */
+  #targets(): string[] {
+    const st = this.state;
+    const phase = this.session.phase;
+    try {
+      if (phase === F.Phase.SHOOTING) {
+        const sh = F.activeShooter(st);
+        return sh ? F.shootingTargets(this.session.ctx, st, sh) : [];
+      }
+      if (phase === F.Phase.CHARGE && this.selected && this.#canDeclare(this.selected)) return F.chargeTargets(this.session.ctx, st, this.selected);
+      if (phase === F.Phase.FIGHT) return this.activeFight()?.targets ?? [];
+    } catch (e) {
+      this.error = `target query failed: ${String(e)}`;
+    }
+    return [];
+  }
+
+  #dragKind(unitId: string): DragKind | null {
+    const st = this.state;
+    const u = st.units?.[unitId];
+    if (!u) return null;
+    if (this.#move) return this.#move.spec.kind !== 'disembark' && this.#move.spec.unitId === unitId ? 'draft' : null;
+    const phase = this.session.phase;
+    const acts = this.#unitActions(unitId);
+    if (phase === F.Phase.MOVEMENT) {
+      if (Number(u.owner) !== Number(st.meta?.active_player)) return null;
+      if (F.activeMove(st, unitId)) return 'move';
+      return this.session.validate({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: unitId }).valid ? 'move' : null;
+    }
+    if (phase === F.Phase.CHARGE && acts.some((a) => a.type === 'APPLY_CHARGE_MOVE')) return 'charge';
+    if (phase === F.Phase.FIGHT) {
+      if (acts.some((a) => a.type === 'PILE_IN')) return 'PILE_IN';
+      if (acts.some((a) => a.type === 'CONSOLIDATE')) return 'CONSOLIDATE';
+    }
+    return null;
+  }
+
+  #dragActions(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Dict[] {
+    const st = this.state;
+    if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only);
+    if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
+    return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only);
+  }
+
+  #trial(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Verdict {
+    return this.session.trial(this.#dragActions(kind, unitId, dx, dy, only));
+  }
+
+  // ------------------------------------------------------------------ pointer
 
   #point(e: PointerEvent): { x: number; y: number } | null {
     const svg = this.opts.board.querySelector('svg') as SVGSVGElement | null;
@@ -123,30 +533,59 @@ export class BoardUI {
     return { x: p.x, y: p.y };
   }
 
-  #down(e: PointerEvent): void {
+  #pointerDown(e: PointerEvent): void {
     const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
-    const unitId = g?.getAttribute('data-unit') ?? '';
-    if (unitId === '') {
-      this.selected = '';
-      this.last = null;
-      this.render();
-      return;
-    }
-    if (unitId !== this.selected || this.last) {
-      this.selected = unitId;
-      this.last = null;
-      this.render();
-    }
-    if (!this.#draggable(unitId)) return;
     const p = this.#point(e);
     if (!p) return;
-    this.#drag = { unitId, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, pending: false };
+    const clicked = g?.getAttribute('data-unit') ?? '';
+    this.#down = { unitId: clicked, x: p.x, y: p.y };
+    if (clicked === '') return;
+    const acting = F.actingUnit(this.state, clicked);
+    const kind = this.#dragKind(acting);
+    if (!kind) return;
+    const mg = (e.target as Element).closest('g.model');
+    const only = e.shiftKey && mg ? new Set([`${clicked}/${mg.getAttribute('data-model') ?? ''}`]) : null;
+    this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null };
     this.opts.board.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   }
 
-  #move(e: PointerEvent): void {
+  #pointerMove(e: PointerEvent): void {
     const d = this.#drag;
+    if (!d && this.#move?.spec.kind === 'disembark') {
+      const p = this.#point(e);
+      if (!p) return;
+      this.#move.live = this.#placeDraft(p.x, p.y);
+      this.#draftGhost();
+      return;
+    }
+    if (d?.kind === 'draft') {
+      const p = this.#point(e);
+      if (!p || !this.#move) return;
+      d.dx = p.x - d.x0;
+      d.dy = p.y - d.y0;
+      if (!d.moved && Math.hypot(d.dx, d.dy) < 4) return;
+      d.moved = true;
+      this.#move.live = this.#draftWith(d.dx, d.dy, d.only);
+      this.#draftGhost();
+      return;
+    }
+    if (!d && this.placing) {
+      const p = this.#point(e);
+      if (!p) return;
+      this.#placeAt = { x: p.x, y: p.y, verdict: this.#placeAt?.verdict ?? null };
+      this.#placementGhost();
+      if (!this.#raf) {
+        this.#raf = requestAnimationFrame(() => {
+          this.#raf = 0;
+          const at = this.#placeAt;
+          if (!at || !this.placing) return;
+          at.verdict = this.placementVerdict(at.x, at.y);
+          this.#placementGhost();
+        });
+      }
+      return;
+    }
     if (!d) return;
     const p = this.#point(e);
     if (!p) return;
@@ -154,70 +593,150 @@ export class BoardUI {
     d.dy = p.y - d.y0;
     if (!d.moved && Math.hypot(d.dx, d.dy) < 4) return;
     d.moved = true;
-    this.#ghost(d.unitId, d.dx, d.dy, d.verdict);
+    this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only);
     if (!this.#raf) {
       this.#raf = requestAnimationFrame(() => {
         this.#raf = 0;
         const cur = this.#drag;
         if (!cur) return;
-        cur.verdict = this.#trial(cur.unitId, cur.dx, cur.dy);
-        this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict);
+        cur.verdict = this.#trial(cur.kind, cur.unitId, cur.dx, cur.dy, cur.only);
+        this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only);
       });
     }
   }
 
-  #up(e: PointerEvent): void {
+  #pointerUp(e: PointerEvent): void {
     const d = this.#drag;
+    const down = this.#down;
     this.#drag = null;
+    this.#down = null;
     if (this.#raf) {
       cancelAnimationFrame(this.#raf);
       this.#raf = 0;
     }
     this.opts.board.releasePointerCapture?.(e.pointerId);
-    if (!d || !d.moved) return;
     const p = this.#point(e);
-    if (p) {
-      d.dx = p.x - d.x0;
-      d.dy = p.y - d.y0;
+    if (d?.kind === 'draft') {
+      if (d.moved && p) this.draftMove(Math.round((p.x - d.x0) * 100) / 100, Math.round((p.y - d.y0) * 100) / 100, d.only);
+      return;
     }
-    this.moveUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100);
+    if (this.#move?.spec.kind === 'disembark' && p && !d) {
+      this.draftPlace(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
+      return;
+    }
+    if (d && d.moved) {
+      if (p) {
+        d.dx = p.x - d.x0;
+        d.dy = p.y - d.y0;
+      }
+      this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
+      return;
+    }
+    if (!down) return;
+    if (this.placing && p) {
+      this.placeAt(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
+      return;
+    }
+    if (down.unitId === '') {
+      this.selected = '';
+      this.last = null;
+      this.chosen.clear();
+      this.render();
+      return;
+    }
+    this.clickUnit(down.unitId);
   }
 
-  // ---------------------------------------------------------------- engine
+  // ------------------------------------------------------------------ panel
 
-  #draggable(unitId: string): boolean {
-    const u = this.session.state.units?.[unitId];
-    return this.session.phase === MOVEMENT && !!u && Number(u.owner) === Number(this.session.state.meta?.active_player);
+  #panelClick(e: Event): void {
+    const t = (e.target as HTMLElement).closest('[data-ui]') as HTMLElement | null;
+    if (!t || (t as HTMLButtonElement).disabled) return;
+    const ui = t.dataset.ui;
+    const st = this.state;
+    if (ui === 'undo') this.undo();
+    else if (ui === 'select') this.select(String(t.dataset.unit));
+    else if (ui === 'room-decide') {
+      const a = this.#buttons[Number(t.dataset.idx)];
+      if (a && this.session.decide) {
+        const { description: _d, ...clean } = a;
+        this.session.decide(String(t.dataset.decision), clean);
+        this.render();
+        this.opts.onChange?.();
+      }
+    }
+    else if (ui === 'place') this.startPlacing(String(t.dataset.unit));
+    else if (ui === 'cancel-place') {
+      this.placing = '';
+      this.#placeAt = null;
+      this.render();
+    }
+    else if (ui === 'act') {
+      const a = this.#buttons[Number(t.dataset.idx)];
+      if (a) this.run(a);
+    } else if (ui === 'shoot-target') this.clickUnit(String(t.dataset.target));
+    else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target));
+    else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
+    else if (ui === 'fight-target') this.clickUnit(String(t.dataset.target));
+    else if (ui === 'attack' && this.activeFight()) this.run({ type: 'ASSIGN_ATTACKS', unit_id: this.activeFight()!.fighter, target_id: this.activeFight()!.target, weapon_id: String(t.dataset.weapon) });
+    else if (ui === 'use-window' || ui === 'decline-window') {
+      const w = F.pendingWindow(st);
+      if (!w) return;
+      this.run(ui === 'decline-window' ? F.declineWindowAction(w) : F.useWindowAction(w, String(t.dataset.stratagem), String(t.dataset.target)));
+    }
   }
 
-  /** BEGIN_NORMAL_MOVE first unless the unit already has a move in progress (the engine says which). */
-  #actions(unitId: string, dx: number, dy: number): Dict[] {
-    const begin = this.session.validate({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: unitId });
-    if (begin.valid) return unitMoveActions(this.session.state, unitId, dx, dy, true);
-    const without = unitMoveActions(this.session.state, unitId, dx, dy, false);
-    return this.session.trial(without.slice(0, 1)).valid ? without : unitMoveActions(this.session.state, unitId, dx, dy, true);
+  // ------------------------------------------------------------------ drawing
+
+  /** Redraw board + panel from the session state. */
+  render(): void {
+    const { board } = this.opts;
+    this.#av = null;
+    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.() });
+    board.dataset.hash = String(this.session.hash);
+    board.dataset.phase = String(this.session.phase);
+    board.dataset.history = String(this.session.history.length);
+    board.dataset.pending = String(this.session.pending === true);
+    const targets = this.#targets();
+    board.dataset.targets = targets.join(',');
+    this.#mark(targets);
+    if (this.placing && this.#placeAt) this.#placementGhost();
+    if (this.#move) this.#draftGhost();
+    board.dataset.move = this.#move ? this.#move.spec.kind : '';
+    board.dataset.placing = this.placing;
+    if (this.last && !this.last.dispatched) this.#ghost(this.last.unitId, this.last.dx, this.last.dy, this.last.verdict, this.last.only ?? null);
+    this.#panel(targets);
   }
 
-  #trial(unitId: string, dx: number, dy: number): Verdict {
-    if (!this.#draggable(unitId)) return { valid: false, reason: 'only the active player\'s units move, in the MOVEMENT phase', failedAt: -1 };
-    return this.session.trial(this.#actions(unitId, dx, dy));
+  #unitGroup(svg: Element, unitId: string): Element | null {
+    return svg.querySelector(`g.unit[data-unit="${cssEsc(unitId)}"]`);
   }
 
-  // ---------------------------------------------------------------- drawing
-
-  #highlight(): void {
-    if (!this.selected) return;
+  #mark(targets: string[]): void {
     const svg = this.opts.board.querySelector('svg');
-    const g = svg?.querySelector(`g.unit[data-unit="${cssEsc(this.selected)}"]`);
-    g?.classList.add('selected');
+    if (!svg) return;
+    const actors = new Set(this.available().actions.map(actionUnit).filter((u) => u !== ''));
+    for (const g of Array.from(svg.querySelectorAll('g.unit'))) {
+      const id = g.getAttribute('data-unit') ?? '';
+      if (actors.has(id)) g.classList.add('can-act');
+    }
+    if (this.selected) {
+      this.#unitGroup(svg, this.selected)?.classList.add('selected');
+      for (const c of F.attachedCharacters(this.state, this.selected)) this.#unitGroup(svg, c)?.classList.add('selected');
+    }
+    for (const t of targets) this.#unitGroup(svg, t)?.classList.add('target');
+    for (const h of this.highlights) this.#unitGroup(svg, h)?.classList.add('highlight');
+    for (const c of this.chosen) this.#unitGroup(svg, c)?.classList.add('chosen');
+    const fight = this.activeFight();
+    if (fight?.target) this.#unitGroup(svg, fight.target)?.classList.add('chosen');
   }
 
-  #ghost(unitId: string, dx: number, dy: number, v: Verdict | null): void {
+  #ghost(unitId: string, dx: number, dy: number, v: Verdict | null, only: ReadonlySet<string> | null = null): void {
     const svg = this.opts.board.querySelector('svg');
     if (!svg) return;
     svg.querySelector('g.ghost')?.remove();
-    const src = svg.querySelector(`g.unit[data-unit="${cssEsc(unitId)}"]`);
-    if (!src) return;
+    const srcs = [unitId, ...F.attachedCharacters(this.state, unitId)].map((id) => this.#unitGroup(svg, id)).filter((x): x is Element => x !== null);
+    if (srcs.length === 0) return;
     const g = document.createElementNS(SVGNS, 'g');
     const state = v === null ? 'pending' : v.valid ? 'legal' : 'illegal';
     g.setAttribute('class', `ghost ${state}`);
@@ -226,28 +745,28 @@ export class BoardUI {
     g.setAttribute('transform', `translate(${dx} ${dy})`);
     g.setAttribute('pointer-events', 'none');
     const colour = state === 'illegal' ? '#e01e1e' : state === 'legal' ? '#1ea84a' : '#888';
-    for (const m of Array.from(src.querySelectorAll('g.model'))) {
-      const c = m.cloneNode(true) as SVGGElement;
-      c.removeAttribute('data-model');
-      c.setAttribute('class', 'ghost-model');
-      for (const s of Array.from(c.querySelectorAll('circle,ellipse,rect'))) {
-        s.setAttribute('fill', colour);
-        s.setAttribute('fill-opacity', '0.45');
-        s.setAttribute('stroke', colour);
-        s.setAttribute('stroke-width', '3');
-        s.removeAttribute('stroke-dasharray');
+    for (const src of srcs)
+      for (const m of Array.from(src.querySelectorAll('g.model'))) {
+        if (only && !only.has(`${src.getAttribute('data-unit') ?? ''}/${m.getAttribute('data-model') ?? ''}`)) continue;
+        const c = m.cloneNode(true) as SVGGElement;
+        c.removeAttribute('data-model');
+        c.setAttribute('class', 'ghost-model');
+        for (const s of Array.from(c.querySelectorAll('circle,ellipse,rect'))) {
+          s.setAttribute('fill', colour);
+          s.setAttribute('fill-opacity', '0.45');
+          s.setAttribute('stroke', colour);
+          s.setAttribute('stroke-width', '3');
+          s.removeAttribute('stroke-dasharray');
+        }
+        g.appendChild(c);
       }
-      g.appendChild(c);
-    }
     if (v && !v.valid) {
-      const first = src.querySelector('g.model') as SVGGElement | null;
+      const first = srcs[0].querySelector('g.model') as SVGGElement | null;
       const t = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(first?.getAttribute('transform') ?? '');
-      const x = t ? Number(t[1]) : 0;
-      const y = t ? Number(t[2]) - 40 : 0;
       const text = document.createElementNS(SVGNS, 'text');
       text.setAttribute('class', 'ghost-reason');
-      text.setAttribute('x', String(x));
-      text.setAttribute('y', String(y));
+      text.setAttribute('x', String(t ? Number(t[1]) : 0));
+      text.setAttribute('y', String(t ? Number(t[2]) - 40 : 0));
       text.setAttribute('font-family', 'sans-serif');
       text.setAttribute('font-size', '26');
       text.setAttribute('font-weight', '700');
@@ -255,43 +774,173 @@ export class BoardUI {
       text.setAttribute('stroke', '#fff');
       text.setAttribute('stroke-width', '5');
       text.setAttribute('paint-order', 'stroke');
-      text.textContent = v.reason;
+      text.textContent = v.reason.length > 90 ? `${v.reason.slice(0, 88)}…` : v.reason;
+      text.setAttribute('data-reason', v.reason);
       g.appendChild(text);
     }
     svg.appendChild(g);
   }
 
-  #panel(): void {
+  /** The placed unit's formation at the pointer: green / red (+ the engine's reason). */
+  #placementGhost(): void {
+    const svg = this.opts.board.querySelector('svg');
+    const at = this.#placeAt;
+    if (!svg || !at || !this.placing) return;
+    svg.querySelector('g.ghost')?.remove();
+    const unit = this.state.units?.[this.placing];
+    if (!unit) return;
+    const v = at.verdict;
+    const st = v === null ? 'pending' : v.valid ? 'legal' : 'illegal';
+    const colour = st === 'illegal' ? '#e01e1e' : st === 'legal' ? '#1ea84a' : '#888';
+    const pos = deployAction(this.state, this.placing, at.x, at.y).model_positions as Array<{ x: number; y: number }>;
+    const parts: string[] = [];
+    (unit.models as Dict[]).forEach((m, i) => {
+      if (m.alive === false || !pos[i]) return;
+      parts.push(`<g class="ghost-model" transform="translate(${pos[i].x} ${pos[i].y})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
+    });
+    if (v && !v.valid) {
+      const reason = v.reason.length > 90 ? `${v.reason.slice(0, 88)}…` : v.reason;
+      parts.push(`<text class="ghost-reason" data-reason="${esc(v.reason)}" x="${at.x}" y="${at.y - 60}" font-family="sans-serif" font-size="26" font-weight="700" fill="#e01e1e" stroke="#fff" stroke-width="5" paint-order="stroke" text-anchor="middle">${esc(reason)}</text>`);
+    }
+    const g = document.createElementNS(SVGNS, 'g');
+    g.setAttribute('class', `ghost placement ${st}`);
+    g.setAttribute('data-unit', this.placing);
+    g.setAttribute('data-valid', v === null ? '' : String(v.valid));
+    g.setAttribute('pointer-events', 'none');
+    g.innerHTML = parts.join('');
+    svg.appendChild(g);
+  }
+
+  #button(a: Dict, label?: string): string {
+    const idx = this.#buttons.push(a) - 1;
+    return `<button data-ui="act" data-idx="${idx}" data-action-type="${esc(String(a.type))}" data-unit="${esc(actionUnit(a))}">${esc(label ?? describeAction(a))}</button>`;
+  }
+
+  #name(unitId: string): string {
+    const u = this.state.units?.[unitId];
+    return String(u?.meta?.display_name ?? u?.meta?.name ?? unitId);
+  }
+
+  #panel(targets: string[]): void {
     const s = this.session;
     const st = s.state;
-    const av = availableActionsFor(s.ctx, st);
+    const av = this.available();
+    this.#buttons = [];
     const out: string[] = [];
-    out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)}</div>`);
+    if (this.opts.hud !== false) out.push(scoreHtml(scoreView(st)));
+    out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
-    if (this.selected) {
-      const u = st.units?.[this.selected];
-      const name = String(u?.meta?.display_name ?? u?.meta?.name ?? this.selected);
-      out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(name)} <small>(${esc(this.selected)}, P${esc(String(u?.owner ?? '?'))})</small></h3>`);
-      if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
-      else {
-        const mine = actionsForUnit(av.actions, this.selected);
-        out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Available actions (${esc(av.phaseName)}):</b>`);
-        out.push(mine.length ? `<ul>${mine.map((a) => `<li>${esc(describeAction(a))}</li>`).join('')}</ul>` : '<div class="na">none for this unit</div>');
-        out.push(`<div class="hint">${av.actions.length} action(s) in the phase</div></div>`);
+    if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
+
+    // stratagem window prompt
+    const prompts = this.opts.prompts !== false;
+    const w = F.pendingWindow(st);
+    if (w && prompts) {
+      out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"><b>Stratagem window — Player ${w.player}</b> <small>${esc(w.windowId)}</small>`);
+      for (const o of w.offers) {
+        out.push(`<div class="offer" data-stratagem="${esc(o.stratagemId)}"><b>${esc(o.name)}</b> (${o.cp} CP) <div class="hint">${esc(o.text)}</div>`);
+        for (const t of o.targets) out.push(`<button data-ui="use-window" data-stratagem="${esc(o.stratagemId)}" data-target="${esc(t)}">Use on ${esc(this.#name(t))}</button>`);
+        out.push('</div>');
       }
-      if (this.#draggable(this.selected)) out.push('<div class="hint">Drag the unit to move it (validated live by the engine).</div>');
-    } else out.push('<div class="hint">Click a unit.</div>');
+      out.push(`<button data-ui="decline-window" id="decline-window">Decline</button></div>`);
+    }
+
+    // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
+    const room = prompts && s.openDecisions ? s.openDecisions() : [];
+    for (const d of room) {
+      const cands = F.decisionAnswers((a) => s.validate(a), av.actions, { kind: d.kind, player: d.player, data: d.data }).filter((a) => d.responses.length === 0 || d.responses.includes(String(a.type)));
+      out.push(`<div class="decision room" data-decision-id="${esc(d.id)}" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b> ${cands.map((a) => `<button data-ui="room-decide" data-decision="${esc(d.id)}" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}">${esc(String(a.description ?? a.type))}</button>`).join(' ') || '<span class="na">answer from the prompt panel</span>'}</div>`);
+    }
+
+    // decision_required prompts (command / ability re-rolls, overwatch, heroic intervention, saves, ...)
+    const decided = new Set<string>();
+    if (!w && prompts) {
+      const open = this.decisions.map((d) => ({ d, answers: F.decisionAnswers((a) => s.validate(a), av.actions, d) })).filter((x) => x.answers.length > 0);
+      this.decisions = open.map((x) => x.d);
+      for (const { d, answers } of open) {
+        const who = d.data.unit_id ?? d.data.vehicle_unit_id;
+        for (const a of answers) decided.add(String(a.type));
+        out.push(`<div class="decision" id="decision" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b>${who ? ` <small>${esc(this.#name(String(who)))}</small>` : ''} ${answers.map((a) => this.#button(a, String(a.description))).join(' ')}</div>`);
+      }
+    }
+
+    // selected unit
+    if (this.selected && st.units?.[this.selected]) {
+      const u = st.units[this.selected];
+      const chars = F.attachedCharacters(st, this.selected);
+      out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
+      const kind = this.#dragKind(this.selected);
+      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'PILE_IN' ? 'pile in' : 'consolidate'} (validated live by the engine).</div>`);
+      // SHOOTING: targets of the active shooter
+      if (av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.selected) {
+        out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
+        const pend = (st.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
+        if (pend.length) out.push(`<ul id="assignments">${pend.map((p) => `<li>${esc(String(p.weapon_id))} × ${(p.model_ids ?? []).length} → ${esc(this.#name(String(p.target_unit_id)))}</li>`).join('')}</ul>`);
+      }
+      // CHARGE: declare with the toggled targets
+      if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {
+        out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none in range</span>'}`);
+        out.push(` <button data-ui="declare-charge" id="declare-charge"${this.chosen.size ? '' : ' disabled'}>Declare charge (${this.chosen.size})</button></div>`);
+      }
+      // FIGHT: attack target + weapon
+      const fight = this.activeFight();
+      if (av.phase === F.Phase.FIGHT && fight && fight.fighter === this.selected) {
+        out.push(`<div id="fight-targets"><b>Attack</b>: ${fight.targets.map((t) => `<button data-ui="fight-target" data-target="${esc(t)}" class="${fight.target === t ? 'on' : ''}">${esc(this.#name(t))}</button>`).join(' ')}`);
+        if (fight.target) {
+          const ws = F.meleeWeaponIds(s.ctx, st, this.selected).filter((x) => s.validate({ type: 'ASSIGN_ATTACKS', unit_id: this.selected, target_id: fight.target, weapon_id: x.id }).valid);
+          out.push(`<div id="weapons">${ws.map((x) => `<button data-ui="attack" data-weapon="${esc(x.id)}">${esc(x.name)}</button>`).join(' ') || '<span class="na">no melee weapon can attack it</span>'}</div>`);
+        }
+        out.push('</div>');
+      }
+      // DEPLOYMENT: place the unit (pointer placement) or put it in reserves
+      if (av.phase === DEPLOYMENT && this.#unitActions(this.selected).some((a) => a.type === 'DEPLOY_UNIT')) {
+        const extras = deploymentExtras(s, st, this.selected);
+        out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? `<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
+      }
+      // the unit's own actions
+      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)));
+      if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
+      else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
+    } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
+
+    // units off the board that can act (FORMATIONS, DEPLOYMENT, reserves): the board cannot be clicked for them
+    const offActors = new Set(av.actions.map(actionUnit).filter((u) => u !== ''));
+    const off = boardView(st).offBoard.filter((o) => offActors.has(o.id));
+    if (off.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${off.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>`).join(' ')}</div>`);
+
+    // phase-level actions + what the last result asks for
+    // while a window waits for its decision every other action is refused (BasePhase): only the prompt
+    const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
+    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)));
+    if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
+
+    // dice / results
     if (this.last) {
       const v = this.last.verdict;
-      out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal move: ${esc(v.reason)}`}</div>`);
+      out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal: ${esc(v.reason)}`}</div>`);
+    }
+    if (this.dice.length) {
+      out.push('<div id="dice"><b>Dice &amp; results</b>');
+      for (const d of this.dice.slice(0, 4)) {
+        out.push(`<div class="roll" data-type="${esc(d.type)}"><div class="rt">${esc(d.type)}${d.log ? ` — ${esc(d.log)}` : ''}</div>`);
+        if (d.rows.length) out.push(`<table>${d.rows.map((r) => `<tr data-context="${esc(r.context)}"><td>${esc(r.context)}</td><td>${r.rolls.map((x) => `<span class="die">${x}</span>`).join('')}</td><td>${esc(r.detail)}</td></tr>`).join('')}</table>`);
+        out.push('</div>');
+      }
+      out.push('</div>');
     }
     if (s.history.length) {
-      out.push('<details open><summary>History</summary><ol id="history">');
-      for (const h of s.history.slice(-12)) out.push(`<li data-hash="${h.hash}">${esc(String(h.action.type))} ${esc(String(h.action.actor_unit_id ?? ''))} ${esc(String(h.action.payload?.model_id ?? ''))} → <code>${h.hash}</code></li>`);
+      out.push('<details><summary>History</summary><ol id="history">');
+      for (const h of s.history.slice(-12)) out.push(`<li data-hash="${h.hash}">${esc(String(h.action.type))} ${esc(String(h.action.actor_unit_id ?? h.action.unit_id ?? ''))} ${esc(String(h.action.payload?.model_id ?? ''))} → <code>${h.hash}</code></li>`);
       out.push('</ol></details>');
     }
     this.opts.panel.innerHTML = out.join('');
   }
+}
+
+/** Panel-only fields (description, label) are not part of the engine action. */
+function stripUi(a: Dict): Dict {
+  const { description: _d, label: _l, ...rest } = a;
+  return rest;
 }
 
 function cssEsc(s: string): string {
