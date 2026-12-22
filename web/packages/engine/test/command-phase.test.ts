@@ -42,17 +42,17 @@ const UI = { beforeAction: (s: Obj) => void applyTokenLoadoutStamping(s) };
 // ── the exit oracle ──────────────────────────────────────────────────────
 
 for (const file of CF) {
-  test(`every COMMAND segment is exact up to the exit into MOVEMENT in ${file}`, () => {
+  test(`every COMMAND segment is exact, through its exit into MOVEMENT, in ${file}`, () => {
     const source = load(file);
     const rm = recordedMissions(source);
     const reps = replaySegments(source, Phase.COMMAND, rm.options(UI));
     assert.equal(reps.length, 10, 'five rounds, two player turns each');
     for (const r of reps) {
-      assert.equal(r.status, 'exact_to_exit', formatSegment(r));
+      // MOVEMENT (2.12) is registered: the exit transition itself is now checked against Godot's hashes.
+      assert.equal(r.status, 'exact', formatSegment(r));
       assert.equal(r.actionsReplayed, r.actions, formatSegment(r));
       assert.equal(r.exitPhase, Phase.MOVEMENT);
-      assert.deepEqual(r.exitCheck?.wrong, [], formatSegment(r));
-      assert.equal(r.phaseChangesMatched, 1, 'the COMMAND entry (MOVEMENT has no handler)');
+      assert.equal(r.phaseChangesMatched, 2, 'the COMMAND entry and the exit into MOVEMENT');
     }
     // The real secondary deck ran: Y1's port drew every card; only the primary half and AI answers were recorded.
     assert.ok(!rm.calls.includes('draw_missions_to_hand') && !rm.calls.includes('setup_tactical_deck'));
@@ -83,7 +83,7 @@ test('an AI seat that must answer a when-drawn card stops at the Phase 4 respond
       return { ...ctx, services: { ...ctx.services, SecondaryInteractionResponder: undefined } };
     },
   });
-  const stopped = reps.filter((r) => r.status !== 'exact_to_exit');
+  const stopped = reps.filter((r) => r.status !== 'exact' && r.status !== 'exact_to_exit');
   assert.ok(stopped.length >= 1);
   for (const r of stopped) {
     assert.equal(r.stop?.reason, 'unported_rule', formatSegment(r));
@@ -91,16 +91,18 @@ test('an AI seat that must answer a when-drawn card stops at the Phase 4 respond
   }
 });
 
-test('engine-mode full replay goes past COMMAND into MOVEMENT', () => {
+test('engine-mode full replay goes past COMMAND and MOVEMENT into SHOOTING', () => {
   for (const file of CF) {
     const source = load(file);
     const rm = recordedMissions(source);
     const r = replay(source, rm.replayOptions(UI));
-    // Through FORMATIONS..SCOUT, the first COMMAND (entry, its actions, the unrecorded END_COMMAND), into MOVEMENT.
+    // FORMATIONS..SCOUT, the first COMMAND (entry, its actions, the unrecorded END_COMMAND),
+    // the whole first MOVEMENT (2.12, ending with its unrecorded END_MOVEMENT), into SHOOTING (2.13, not registered).
     assert.equal(r.stop?.reason, 'no_handler', formatReport(r));
-    assert.equal(r.stop?.phase, Phase.MOVEMENT, formatReport(r));
-    assert.match(r.stop!.detail, /no handler to enter MOVEMENT \(Godot entered it after END_COMMAND \(unrecorded\)\)|no handler to enter MOVEMENT/);
-    assert.ok(r.phaseChangesMatched >= 5, formatReport(r));
+    assert.equal(r.stop?.phase, Phase.SHOOTING, formatReport(r));
+    assert.match(r.stop!.detail, /no handler to enter SHOOTING \(Godot entered it after .*unrecorded END_MOVEMENT\)/);
+    assert.ok(r.phaseChangesMatched >= 6, formatReport(r));
+    assert.ok(r.actionsReplayed >= 90, formatReport(r));
   }
 });
 
@@ -413,7 +415,7 @@ test('test_secondary_swap_draw_11e: the 1CP REPLACE_SECONDARY_MISSION and the Ne
 
 // ── codex games: the Ork Waaagh! through the phase (Z1's src/codex/orks/phases/command.ts) ──
 
-test('every COMMAND segment with a CALL_WAAAGH is exact to the exit (Ork codex games)', () => {
+test('every COMMAND segment with a CALL_WAAAGH is exact through the exit into MOVEMENT (Ork codex games)', () => {
   const files = readdirSync(fileURLToPath(DIR)).filter((f) => /^g\d+_ov/.test(f)).sort();
   let seen = 0;
   for (const file of files) {
@@ -423,9 +425,34 @@ test('every COMMAND segment with a CALL_WAAAGH is exact to the exit (Ork codex g
       const steps = source.steps.slice(r.entry.enterStep, (r.exitStep ?? source.steps.length - 1) + 1);
       if (!steps.some((s) => s.action?.type === 'CALL_WAAAGH')) continue;
       seen += 1;
-      assert.equal(r.status, 'exact_to_exit', formatSegment(r));
-      assert.deepEqual(r.exitCheck?.wrong, [], formatSegment(r));
+      assert.equal(r.status, 'exact', formatSegment(r));
     }
   }
   assert.ok(seen >= 10, `CALL_WAAAGH segments: ${seen}`);
+});
+
+// ── ctx.services.CommandPhase (CommandPhase statics other modules call) ───
+
+test('engineContextFor binds ctx.services.CommandPhase: effective Leadership and battle-shock immunity', async () => {
+  const { engineContextFor } = await import('../src/replay/engine-context.ts');
+  const { commandPhaseQueries } = await import('../src/codex/custodes/common.ts');
+  const source = load(CF[0]);
+  const ctx = engineContextFor(source);
+  const q = commandPhaseQueries({ ctx, state: source.initialState });
+  assert.equal(q, ctx.services.CommandPhase, 'the Custodes codex reads the injected service');
+  const bg = unit('U_BG', 1, 5, 5, { attachment_data: { attached_characters: ['U_CAP'] } });
+  bg.meta.stats.leadership = 7;
+  const cap = unit('U_CAP', 1, 1, 1, { attached_to: 'U_BG' });
+  cap.meta.stats.leadership = 6;
+  const state = { units: { U_BG: bg, U_CAP: cap } };
+  // Issue #369: the Attached unit uses the highest Ld value (7 vs 6 here), then effect_improve_leadership lowers it.
+  assert.equal(q._get_effective_leadership(state, 'U_BG'), 7);
+  bg.flags.effect_improve_leadership = 1;
+  assert.equal(q._get_effective_leadership(state, 'U_BG'), 6);
+  assert.equal(q._has_battle_shock_immunity(['INFANTRY', 'Fearless'], []), true, 'keyword, case-insensitive');
+  assert.equal(q._has_battle_shock_immunity([], [{ name: 'And They Shall Know No Fear' }]), true, 'ability');
+  assert.equal(q._has_battle_shock_immunity(['INFANTRY'], [{ name: 'Deep Strike' }]), false);
+  // An injected service wins.
+  const mine = { _get_effective_leadership: () => 99, _has_battle_shock_immunity: () => false };
+  assert.equal(engineContextFor(source, { services: { CommandPhase: mine } }).services.CommandPhase, mine);
 });

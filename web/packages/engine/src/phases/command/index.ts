@@ -5,6 +5,8 @@ export { getBattleShockQueue, getUntestedBattleShockUnits } from './battle-shock
 export { commandMissionsOf, UNPORTED_COMMAND_MISSIONS, MISSIONS_ITEM } from './missions-port.ts';
 export type { CommandMissionsPort } from './missions-port.ts';
 export * as commandQueries from './queries.ts';
+export { commandPhaseService, withCommandPhaseService } from './services.ts';
+export type { CommandPhaseService } from './services.ts';
 
 // OrkDetachments11e (Roar of Mork) reads CommandPhase._get_effective_leadership.
 import { setOrkDetachmentsDeps } from '../../codex/orks/detachments.ts';

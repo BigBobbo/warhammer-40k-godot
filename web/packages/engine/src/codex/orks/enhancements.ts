@@ -1442,6 +1442,10 @@ export function registerOrkEnhancements(codex: CodexHooks): CodexHooks {
   codex.register('anti_threshold', (env, mods, target) => antiThreshold(env.state, mods, target), S + 'anti_threshold');
   // Godot's 3rd parameter (the army's detachment names, ArmyListManager.gd:301/794) is not in the generated params.
   codex.register('apply_list_build', (env, unitId, u, ...rest: unknown[]) => {
+    // OrkEnhancements11e.gd:377-379: has() (no data tables) gates every slug; it is false
+    // without the ORKS keyword, so another army's unit applies nothing and Godot never
+    // reads the data records for it. Require ctx.data.armyTables only for Ork units.
+    if (!isDict(u) || !hasKeyword(u, 'ORKS')) return [];
     applyListBuild(armyTables(env), unitId, u, rest[0] ?? '');
     return [];
   }, S + 'apply_list_build');

@@ -55,7 +55,7 @@ import * as SWC from '../src/codex/astartes/common.ts';
 import { nodeLoadoutContext } from '../src/replay/godot-ui-effects.ts';
 import type { EngineContext } from '../src/engine/context.ts';
 import type { HookEnv } from '../src/codex/hooks.ts';
-import { loadFixture, smCtx, smOnlyCodex } from './support/sm11e.ts';
+import { loadFixture, smCtx } from './support/sm11e.ts';
 import type { Obj } from './support/sm11e.ts';
 
 const FIXTURE = 'cus11e_c5_active';
@@ -964,8 +964,8 @@ test('22. AI scores and get_all_window_offers', () => {
 // Hook plumbing: neutral answers for other modules' ids / non-SM armies.
 test('hooks: neutral for other ids and armies', () => {
   W.fresh(P_CMD);
-  // (the Ork module, registered with every codex module as in Godot, answers its own ids: ask the SM modules alone)
-  assert.equal(smOnlyCodex().first('use', W.env, 1, 'ork11e_ab_something', 'U_X', {}), undefined, 'use(): not this module');
+  // Scoped to the SM modules: since 3.2 the Ork module (OrkAbilities11e.use) answers ork11e_ab_* ids itself.
+  assert.equal(W.ctx.codex.firstOf('use', ['SMAbilitiesA', 'SMAbilitiesB', 'SMAbilitiesC'], W.env, 1, 'ork11e_ab_something', 'U_X', {}), undefined, 'use(): not this module');
   assert.ok(!W.ctx.codex.any('handles_id', W.env, 'cus11e_x'), 'handles_id: not this module');
   assert.deepEqual(B.phaseStartEntries(W.env, P_CMD, [{ player: 1, window_id: 'phase_start' }, { player: 2, window_id: 'phase_start' }]), [], 'phase_start_entries: a player already queued is not queued again');
   W.place('U_CAPTAIN_IN_GRAVIS_ARMOUR_A', 10, 50);

@@ -36,16 +36,8 @@ export function recordingLogger(): Logger & { lines: string[] } {
 }
 
 /** The engine context of the SM test ports. */
-/** The 40kdc army tables (data/40kdc enhancements + detachments): Godot has them loaded in every game; the Ork list-build hook reads them. */
-const ARMY_TABLES = JSON.parse(readFileSync(new URL('../../src/data/generated/army-40kdc.json', import.meta.url), 'utf8'));
-
 export function smCtx(parts: Partial<ContextParts> = {}): EngineContext {
-  return createContext({ registry: new PhaseRegistry(), data: { ...DATA, loadout: nodeLoadoutContext(), armyTables: ARMY_TABLES }, codex: smCodex(), ...parts });
-}
-
-/** The Space Marines modules alone (a check that another module's id gets no answer from them). */
-export function smOnlyCodex(): CodexHooks {
-  return registerCodexModules(new CodexHooks(), [registerSpaceMarines]);
+  return createContext({ registry: new PhaseRegistry(), data: { ...DATA, loadout: nodeLoadoutContext() }, codex: smCodex(), ...parts });
 }
 
 export function env(ctx: EngineContext, state: Obj): HookEnv {

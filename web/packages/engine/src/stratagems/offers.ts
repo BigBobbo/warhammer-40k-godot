@@ -186,7 +186,8 @@ export function getReactiveStratagemsForShooting(ctx: EngineContext, state: Stat
   swCtx.window_id = 'enemy_targets_unit_shooting';
   const offers = [
     ...getWindowOffers(ctx, state, defender, 'enemy_targets_unit_shooting', wctx),
-    ...(ctx.codex.concat('window_offers', env(ctx, state), defender, 'enemy_targets_unit_shooting', swCtx) as Offer[]),
+    // StratagemManager.gd:4643-4644: SWAbilities11e + SMAbilitiesA only (the shared window_offers name).
+    ...(ctx.codex.concatOf('window_offers', ['SWAbilities11e', 'SMAbilitiesA'], env(ctx, state), defender, 'enemy_targets_unit_shooting', swCtx) as Offer[]),
   ];
   for (const offer of offers) {
     const units = get<Dict[]>(offer, 'targets', []).map((t) => gdStr(get(t, 'unit_id', '')));
