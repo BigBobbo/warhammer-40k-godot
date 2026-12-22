@@ -200,7 +200,7 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       tx.apply('phase_local', markComplete(state, unitId));
       const player = Number(unit.owner ?? 0);
       const fam = servicesOf(ctx).FactionAbilityManager;
-      if (!unitHasRedeploy(state, unitId) && fam.has_razgit_magik_map(ctx, state, player)) fam.mark_razgit_redeploy_used(ctx, state, player);
+      if (!unitHasRedeploy(state, unitId) && fam.has_razgit_magik_map(ctx, state, player)) tx.apply('mid_action', fam.mark_razgit_redeploy_used(ctx, state, player));
       tx.apply('phase_local', [{ op: 'remove', path: `phase_state.${S}.active_redeploy.${unitId}` }]);
       checkProgression(state, tx);
       return createResult(true, changes);
@@ -217,7 +217,7 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       const changes: Change[] = [{ op: 'set', path: `units.${unitId}.status`, value: UnitStatus.UNDEPLOYED }];
       ((unit.models ?? []) as Dict[]).forEach((_m, i) => changes.push({ op: 'set', path: `units.${unitId}.models.${i}.position`, value: null }));
       midApply(tx, changes);
-      servicesOf(ctx).FactionAbilityManager.mark_razgit_redeploy_used(ctx, state, player);
+      tx.apply('mid_action', servicesOf(ctx).FactionAbilityManager.mark_razgit_redeploy_used(ctx, state, player));
       tx.apply('phase_local', markComplete(state, unitId));
       checkProgression(state, tx);
       return createResult(true, changes);

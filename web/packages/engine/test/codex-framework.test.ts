@@ -276,9 +276,9 @@ test('rile_up_diffs keeps a better invuln and a permanent marker; reserves value
   assert.deepEqual(marker.value, { player: 1, until: 'permanent', source: 'Test', set: ['x', 'waaagh_active', 'ork11e_riled_up', 'effect_advance_and_charge', 'effect_advance_and_shoot'], set_turn_key: '2:1' });
 
   const flyboyz = { factions: { '1': { detachment: 'Flyboyz' } } };
-  assert.equal(reservesPointsValue(flyboyz, { owner: 1, meta: { points: 120, keywords: ['ORKS', 'AIRCRAFT'] } }), 0, 'Skyborne Loons');
-  assert.equal(reservesPointsValue(flyboyz, { owner: 1, meta: { points: 120, keywords: ['ORKS'] } }), 120);
-  assert.equal(reservesPointsValue({ factions: {} }, { owner: 2, meta: { points: 95 } }), 95, 'any faction: its points');
+  assert.equal(reservesPointsValue(env(flyboyz), { owner: 1, meta: { points: 120, keywords: ['ORKS', 'AIRCRAFT'] } }), 0, 'Skyborne Loons');
+  assert.equal(reservesPointsValue(env(flyboyz), { owner: 1, meta: { points: 120, keywords: ['ORKS'] } }), 120);
+  assert.equal(reservesPointsValue(env({ factions: {} }), { owner: 2, meta: { points: 95 } }), 95, 'any faction: its points');
   const grots = { units: { G: { meta: { abilities: ['Downtrodden'] }, models: [{ alive: true, name: 'Gretchin' }, { alive: true, name: 'Gretchin' }, { alive: true, name: 'Gretchin' }, { alive: true, name: 'Runtherd' }, { alive: false }] } } };
   assert.equal(transportSpace(grots, 'G', 5), 3, 'ceil(3 / 2) + 1 runtherd');
   assert.equal(transportSpace({ units: { X: { meta: {}, models: [] } } }, 'X', 7), 7);
@@ -286,8 +286,8 @@ test('rile_up_diffs keeps a better invuln and a permanent marker; reserves value
 
 test("OrkDetachments11e.on_phase_end takes the phase NAME; the int call (BasePhase) is the Custodes one", () => {
   const s: Dict = { units: { U: { flags: { ork11e_tdb: {}, ork11e_visions_ff: true, fights_first: true } } } };
-  assert.deepEqual(orkOnPhaseEnd(s, Phase.FIGHT), []);
-  assert.deepEqual(orkOnPhaseEnd(s, 'fight').map((d) => d.path), ['units.U.flags.ork11e_tdb', 'units.U.flags.ork11e_visions_ff', 'units.U.flags.fights_first']);
+  assert.deepEqual(orkOnPhaseEnd(env(s), Phase.FIGHT), []);
+  assert.deepEqual(orkOnPhaseEnd(env(s), 'fight').map((d) => d.path), ['units.U.flags.ork11e_tdb', 'units.U.flags.ork11e_visions_ff', 'units.U.flags.fights_first']);
   assert.deepEqual(detachmentsOnPhaseEnd({ units: { U: { flags: { cus11e_martial_mastery: 1 } } } }, 'fight'), []);
 });
 
