@@ -122,7 +122,8 @@ export function selectableUnits(env: MoveEnv, seq: FightSequencerState, board: D
   if (truthy(get(seq.passed, String(player), false))) return [];
   const cands = eligibleUnits(env, seq, board, player, onlyFightsFirst);
   if (!env.ctx.codex.has('restrict_fight_candidates')) return cands;
-  return (env.ctx.codex.concat('restrict_fight_candidates', env, player, cands) as unknown[]).map((x) => str(x));
+  // A filter chain (FightSequencer.gd:189-191: Custodes, then SM): hook kind `fold` over the candidates.
+  return (env.ctx.codex.fold('restrict_fight_candidates', env, player, cands) as unknown[]).map((x) => str(x));
 }
 
 /** FightSequencer.within_distance_of_enemy: any model of the Attached unit within `inches` of an alive, positioned enemy model. */

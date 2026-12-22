@@ -86,7 +86,7 @@ function dummyArgs(name: HookName): unknown[] {
   const spec = HOOK_SPECS[name];
   const params = /\[(.*)\]/.exec(readFileSync(new URL('../src/codex/hook-sites.generated.ts', import.meta.url), 'utf8').split('\n').find((l) => l.startsWith(`  ${name}: [`)) ?? '')?.[1] ?? '';
   const types = params === '' ? [] : params.split(/,\s*(?=\w+\??:)/).map((p) => p.split(':').slice(1).join(':').trim());
-  return types.map((t, i) => (spec.kind === 'fold' && i === spec.foldArg ? { folded: name } : t === 'number' ? 7 : t === 'string' ? 'U_X' : t === 'boolean' ? false : t.endsWith('[]') ? [] : {}));
+  return types.map((t, i) => ((spec.kind === 'fold' || spec.kind === 'pipe') && i === spec.foldArg ? { folded: name } : t === 'number' ? 7 : t === 'string' ? 'U_X' : t === 'boolean' ? false : t.endsWith('[]') ? [] : {}));
 }
 
 test('no hooks registered: every codex hook is a no-op returning its neutral value', () => {
@@ -107,6 +107,12 @@ test('no hooks registered: every codex hook is a no-op returning its neutral val
       case 'fold':
         assert.deepEqual(got, { folded: name }, `${name} returns its argument ${spec.foldArg}`);
         break;
+      case 'pipe':
+        assert.deepEqual(got, { value: { folded: name }, results: [] }, `${name} returns its argument ${spec.foldArg}`);
+        break;
+      case 'min_positive':
+        assert.equal(got, 0, name);
+        break;
       case 'any':
       case 'all':
       case 'sum':
@@ -118,7 +124,7 @@ test('no hooks registered: every codex hook is a no-op returning its neutral val
     }
   }
   assert.equal(codex.registeredCount, 0);
-  for (const k of ['each', 'any', 'fold', 'sum', 'concat', 'first']) assert.ok((kinds.get(k) ?? 0) > 0, `no ${k} hooks`);
+  for (const k of ['each', 'any', 'fold', 'sum', 'concat', 'first', 'min_positive', 'pipe']) assert.ok((kinds.get(k) ?? 0) > 0, `no ${k} hooks`);
 });
 
 test('codex hooks combine in registration order (fold, any, sum, concat, first, each)', () => {

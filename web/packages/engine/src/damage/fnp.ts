@@ -52,7 +52,7 @@ export function getUnitFnp(unit: Dict, env: HookEnv): number {
   const named = getNamedFnp(unit);
   if (named > 0 && (gdIntOf(baseFnp) <= 0 || named < gdIntOf(baseFnp))) baseFnp = named;
   let effectFnp = getEffectFnp(unit);
-  effectFnp = betterFnp(effectFnp, gdIntOf(env.ctx.codex.sum('unit_fnp', env, unit)));
+  effectFnp = betterFnp(effectFnp, env.ctx.codex.minPositive('unit_fnp', env, unit));
   if (baseFnp > 0 && effectFnp > 0) return Math.min(baseFnp, effectFnp);
   if (effectFnp > 0) return effectFnp;
   if (baseFnp > 0) return baseFnp;
@@ -63,10 +63,10 @@ export function getUnitFnp(unit: Dict, env: HookEnv): number {
 export function conditionalFnp(unit: Dict, isPsychic: boolean, isMortal: boolean, env: HookEnv): number {
   if (!isPsychic && !isMortal) return 0;
   let best = gdIntOf(getEffectFnpPsychicMortal(unit));
-  // CustodesKatah.fnp_vs (:16755) and SMAbilitiesA.fnp_vs (:16763) share the hook `fnp_vs`.
-  const fnpVs = gdIntOf(env.ctx.codex.sum('fnp_vs', env, unit, isPsychic, isMortal));
+  // CustodesKatah.fnp_vs (:16755) and SMAbilitiesA.fnp_vs (:16763) share the hook `fnp_vs` (kind min_positive = _better_fnp).
+  const fnpVs = env.ctx.codex.minPositive('fnp_vs', env, unit, isPsychic, isMortal);
   best = betterFnp(best, fnpVs);
-  if (isMortal) best = betterFnp(best, gdIntOf(env.ctx.codex.sum('fnp_vs_mortal', env, unit)));
+  if (isMortal) best = betterFnp(best, env.ctx.codex.minPositive('fnp_vs_mortal', env, unit));
   best = betterFnp(best, gdIntOf(env.ctx.codex.sum('conditional_fnp', env, unit, isPsychic, isMortal)));
   return best;
 }

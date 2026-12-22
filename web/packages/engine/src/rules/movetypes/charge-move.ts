@@ -87,7 +87,8 @@ export class ChargeMove extends BaseMoveType {
     if (truthy(flag(unit, 'ork11e_grab_it_no_charge', false))) return { eligible: false, reasons: ['GRAB IT: not eligible to declare a charge this turn'] };
     // GODOT DEFECT R5 (not copied): Godot asks CustodesAbilities only; the merged hook also
     // carries SMAbilitiesC PURGATION RUN, so an SM implementation would block here too.
-    if (env.ctx.codex.any('blocks_charge', env, unit)) return { eligible: false, reasons: ['Mobile Hunter: not eligible to declare a charge this turn'] };
+    // GODOT DEFECT R5 kept per site: ChargeMove11e.gd:48 consults CustodesAbilities only (not SMAbilitiesC).
+    if (env.ctx.codex.anyOf('blocks_charge', ['CustodesAbilities'], env, unit)) return { eligible: false, reasons: ['Mobile Hunter: not eligible to declare a charge this turn'] };
     // Adrenaline Junkies: false at 11e (FactionAbilityManager.gd:965).
     const afterAdvance = hasEffectAdvanceAndCharge(unit, env);
     const afterFallBack = hasEffectFallBackAndCharge(unit, env);
