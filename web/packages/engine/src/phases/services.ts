@@ -8,12 +8,12 @@
 // The defaults below delegate to the ported modules (CharacterAttachmentManager
 // and TransportManager: src/rules/attachments.ts, src/rules/transports.ts,
 // checked against Godot by test/transports-attachments.test.ts), or throw
-// UnportedRuleError (FactionAbilityManager, 2.8): a game that actually needs
+// FactionAbilityManager redeploy slice: the codex hooks + Godot's table (3.2, session Z1); a game that actually needs
 // the rule stops with a clear reason instead of a guess.
 
 import type { Dict } from './state-types.ts';
 import type { EngineContext } from '../engine/context.ts';
-import { unported } from './unported.ts';
+import type { Change } from '../core/diff.ts';
 import { attachmentRole, canAttach, enhancementCanLeadExtras } from '../rules/attachments.ts';
 import { getAttachedUnitGroup, hasRequiredKeywords, unitCapacityCost } from '../rules/transports.ts';
 import type { CommandMissionsPort, SecondaryInteractionResponder } from './command/missions-port.ts';
@@ -47,8 +47,8 @@ export interface FactionAbilityManagerPort {
   get_redeploy_enhancement_name(ctx: EngineContext, state: State, player: number): string;
   get_razgit_redeploys_remaining(ctx: EngineContext, state: State, player: number): number;
   is_razgit_redeploy_available(ctx: EngineContext, state: State, player: number): boolean;
-  /** Godot mutates the manager in place; a port returns the diffs to apply (none today). */
-  mark_razgit_redeploy_used(ctx: EngineContext, state: State, player: number): void;
+  /** Godot mutates the manager in place; the port returns that write (faction_ability_manager.razgit_redeploys_used) for the caller to apply. */
+  mark_razgit_redeploy_used(ctx: EngineContext, state: State, player: number): Change[];
 }
 
 export interface RulesServices {
@@ -61,39 +61,92 @@ export interface RulesServices {
   SecondaryInteractionResponder?: SecondaryInteractionResponder;
 }
 
-const FAM = '2.8 FactionAbilityManager';
 
-/** FactionAbilityManager.REDEPLOY_ENHANCEMENTS names (FactionAbilityManager.gd:2004). */
-const REDEPLOY_ENHANCEMENT_NAMES = ["Razgit's Magik Map", "Castellan's Mark"];
+/** FactionAbilityManager.REDEPLOY_ENHANCEMENTS (FactionAbilityManager.gd:2004-2007). */
+const REDEPLOY_ENHANCEMENTS: ReadonlyArray<Dict> = [
+  { name: "Razgit's Magik Map", keywords: ['ORKS', 'INFANTRY'], exclude_bearer: true },
+  { name: "Castellan's Mark", keywords: ['ADEPTUS CUSTODES'] },
+];
 
-function hasEnhancementNamed(state: State, player: number, name: string): boolean {
+const isObj = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * FactionAbilityManager._find_enhancement_bearer(player, name): the first
+ * unit (insertion order) of `player` carrying the enhancement (apostrophes
+ * folded, String or {name}) with an alive model; {} when none.
+ */
+function findEnhancementBearer(state: State, player: number, name: string): Dict {
   const target = name.replaceAll('\u2019', "'");
   const units = state.units ?? {};
   for (const id of Object.keys(units)) {
     const u = units[id];
     if (u?.owner != player) continue;
+    let hasIt = false;
     for (const enh of u?.meta?.enhancements ?? []) {
-      const n = typeof enh === 'string' ? enh : typeof enh === 'object' && enh !== null ? String(enh.name ?? '') : '';
-      if (n.replaceAll('\u2019', "'") === target) return true;
+      const n = typeof enh === 'string' ? enh : isObj(enh) ? String(enh.name ?? '') : '';
+      if (n.replaceAll('\u2019', "'") === target) {
+        hasIt = true;
+        break;
+      }
     }
+    if (!hasIt) continue;
+    if (!(u.models ?? []).some((m: Dict) => (m?.alive ?? true) !== false)) continue;
+    return { bearer_id: id, bearer_name: String(u?.meta?.name ?? id) };
   }
-  return false;
+  return {};
 }
 
 /**
- * FactionAbilityManager.get_redeploy_enhancement(player) as far as it can be
- * decided without the manager: no codex redeploy hook registered and no
- * REDEPLOY_ENHANCEMENTS bearer in the army -> {} (the codex-free answer);
- * anything else needs the unported manager.
+ * FactionAbilityManager.get_redeploy_enhancement(player) (:2009-2031): the
+ * codex hooks in Godot's order (OrkEnhancements11e Kaptin's Hat, then
+ * SWEnhancements11e, SMDetachmentsB — one `first` hook in that order — then
+ * SMAbilitiesC.redeploy_entry), then the REDEPLOY_ENHANCEMENTS table.
  */
-function redeployEnhancementOrUnported(ctx: EngineContext, state: State, player: number): null {
-  for (const hook of ['redeploy_enhancement', 'redeploy_entry'] as const) {
-    if (ctx.codex.has(hook)) unported(FAM, `FactionAbilityManager.get_redeploy_enhancement(${player})`, `codex hook ${hook} registered`);
+export function getRedeployEnhancement(ctx: EngineContext, state: State, player: number): Dict {
+  const env = { ctx, state };
+  const codexEntry = ctx.codex.first('redeploy_enhancement', env, player) as Dict | undefined;
+  if (isObj(codexEntry) && Object.keys(codexEntry).length > 0) return codexEntry;
+  const smc = ctx.codex.first('redeploy_entry', env, player) as Dict | undefined;
+  if (isObj(smc) && Object.keys(smc).length > 0) return smc;
+  for (const entry of REDEPLOY_ENHANCEMENTS) if (Object.keys(findEnhancementBearer(state, player, String(entry.name))).length > 0) return entry;
+  return {};
+}
+
+/** FactionAbilityManager._status_is_deployed: "DEPLOYED" or the int enum (2). */
+function statusIsDeployed(status: unknown): boolean {
+  if (typeof status === 'string') return status === 'DEPLOYED';
+  return Math.trunc(Number(status ?? 0)) === 2;
+}
+
+function unitHasKeywordUpper(u: Dict, kw: string): boolean {
+  const want = kw.toUpperCase();
+  return (u?.meta?.keywords ?? []).some((k: unknown) => String(k).toUpperCase() === want);
+}
+
+/** FactionAbilityManager.get_razgit_eligible_units(player) (:2042-2104). */
+export function getRazgitEligibleUnits(ctx: EngineContext, state: State, player: number): Array<{ unit_id: string; unit_name: string }> {
+  const entry = getRedeployEnhancement(ctx, state, player);
+  if (Object.keys(entry).length === 0) return [];
+  let bearer = findEnhancementBearer(state, player, String(entry.name ?? ''));
+  if (Object.keys(bearer).length === 0 && Object.prototype.hasOwnProperty.call(entry, 'bearer_id')) bearer = { bearer_id: String(entry.bearer_id) };
+  if (Object.keys(bearer).length === 0) return [];
+  const out: Array<{ unit_id: string; unit_name: string }> = [];
+  const units = state.units ?? {};
+  for (const id of Object.keys(units)) {
+    const u = units[id];
+    if (u?.owner != player) continue;
+    if (id === bearer.bearer_id && entry.exclude_bearer) continue;
+    if (!statusIsDeployed(u.status ?? 0)) continue;
+    if (!((entry.keywords ?? []) as unknown[]).every((kw) => unitHasKeywordUpper(u, String(kw)))) continue;
+    if (Object.prototype.hasOwnProperty.call(entry, 'any_keywords') && !((entry.any_keywords ?? []) as unknown[]).some((kw) => unitHasKeywordUpper(u, String(kw)))) continue;
+    if (!(u.models ?? []).some((m: Dict) => (m?.alive ?? true) !== false)) continue;
+    out.push({ unit_id: id, unit_name: String(u?.meta?.name ?? id) });
   }
-  for (const n of REDEPLOY_ENHANCEMENT_NAMES) {
-    if (hasEnhancementNamed(state, player, n)) unported(FAM, `FactionAbilityManager.get_redeploy_enhancement(${player})`, `army has ${n}`);
-  }
-  return null;
+  return out;
+}
+
+function razgitUsed(state: State, player: number): number {
+  return Math.trunc(Number(state.faction_ability_manager?.razgit_redeploys_used?.[String(player)] ?? 0));
 }
 
 export const DEFAULT_SERVICES: RulesServices = Object.freeze({
@@ -122,26 +175,24 @@ export const DEFAULT_SERVICES: RulesServices = Object.freeze({
   }),
   FactionAbilityManager: Object.freeze({
     has_razgit_magik_map(ctx: EngineContext, state: State, player: number): boolean {
-      redeployEnhancementOrUnported(ctx, state, player);
-      return false;
+      return Object.keys(getRedeployEnhancement(ctx, state, player)).length > 0;
     },
     get_razgit_eligible_units(ctx: EngineContext, state: State, player: number): Array<{ unit_id: string; unit_name: string }> {
-      redeployEnhancementOrUnported(ctx, state, player);
-      return [];
+      return getRazgitEligibleUnits(ctx, state, player);
     },
     get_redeploy_enhancement_name(ctx: EngineContext, state: State, player: number): string {
-      redeployEnhancementOrUnported(ctx, state, player);
-      return '';
+      return String(getRedeployEnhancement(ctx, state, player).name ?? '');
     },
-    get_razgit_redeploys_remaining(_ctx: EngineContext, _state: State, player: number): number {
-      return unported(FAM, `FactionAbilityManager.get_razgit_redeploys_remaining(${player})`, '_razgit_redeploys_used is manager state');
+    get_razgit_redeploys_remaining(_ctx: EngineContext, state: State, player: number): number {
+      return 3 - razgitUsed(state, player);
     },
     is_razgit_redeploy_available(ctx: EngineContext, state: State, player: number): boolean {
-      redeployEnhancementOrUnported(ctx, state, player);
-      return false;
+      return Object.keys(getRedeployEnhancement(ctx, state, player)).length > 0 && 3 - razgitUsed(state, player) > 0;
     },
-    mark_razgit_redeploy_used(_ctx: EngineContext, _state: State, player: number): void {
-      unported(FAM, `FactionAbilityManager.mark_razgit_redeploy_used(${player})`, '_razgit_redeploys_used is manager state');
+    mark_razgit_redeploy_used(ctx: EngineContext, state: State, player: number): Change[] {
+      const used = razgitUsed(state, player) + 1;
+      ctx.logger.info(`FactionAbilityManager: ${String(getRedeployEnhancement(ctx, state, player).name ?? '')} — player ${player} used redeploy ${used}/3`);
+      return [{ op: 'set', path: `faction_ability_manager.razgit_redeploys_used.${player}`, value: used }];
     },
   }),
 });
