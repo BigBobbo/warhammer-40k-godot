@@ -133,3 +133,20 @@ test('dragBudgetForUnit / computeDragSegments: a unit not moving is costed as a 
   assert.ok(Math.abs(runs[0].distance_inches - b.move) < 1e-3);
   assert.equal(dragBudgetForUnit(ctx, state, 'NO_SUCH_UNIT'), null);
 });
+
+test('dragRuler: the live-drag ruler counts what the model spent, and labels yellow as Advance / red as out of reach', async () => {
+  const { dragRuler, formatDragRulerLabel } = await import('../src/preview/movement.ts');
+  assert.equal(formatDragRulerLabel(4.04, 'CONFIRMED_GREEN', false), '4.0"');
+  assert.equal(formatDragRulerLabel(7.25, 'MARGINAL_YELLOW', false), '7.3" Advance');
+  assert.equal(formatDragRulerLabel(13, 'INVALID_RED', false), '13.0" out of reach');
+  assert.equal(formatDragRulerLabel(13, 'INVALID_RED', true), '');
+  const { ctx, state, action } = stageCases()[0];
+  const unitId = String(action.actor_unit_id);
+  const modelId = String((action.payload as Dict).model_id);
+  const model = ((state.units[unitId].models ?? []) as Dict[]).find((m) => String(m.id) === modelId) as Dict;
+  const pickup = vec(Number(model.position.x), Number(model.position.y));
+  const r = dragRuler(ctx, state, unitId, modelId, { pickup }, vec(pickup.x + 40 * 40, pickup.y));
+  assert.equal(r.slot, 'INVALID_RED', '40" is out of reach');
+  assert.ok(r.label.endsWith('out of reach'));
+  assert.ok(r.inches >= 40 + modelMoveSpent(state, unitId, modelId) - 1e-6);
+});

@@ -18,6 +18,7 @@
 //   moveRejection         MovementController._compute_move_rejection
 //   coherencyPreview      MovementController._update_coherency_preview (lines + verdict)
 //   unitMovePreview       the unit panel's numbers (mode, cap, per-model spent / remaining)
+//   dragRuler             MovementController._refresh_drag_ruler (+ _format_drag_ruler_label)
 //
 // All functions read the state only (no dispatch, no writes). Godot's
 // controller-held drag state (pickup point, waypoints, selected model) is
@@ -199,7 +200,13 @@ export function effectiveMoveCap(state: State, unitId: string): number | null {
   return md.pivot_cost_applied ? cap - Number(md.pivot_value ?? 0) : cap;
 }
 
-/** The controller's drag in progress: where the model was picked up and the T03 waypoints dropped since. */
+/**
+ * The controller's drag in progress: `pickup` = where THIS drag picked the
+ * model up (its last staged destination, else its position: drag_start_pos),
+ * `waypoints` = the T03 waypoints dropped during this drag (drag_waypoints),
+ * not earlier staged moves (those are already in the active move's
+ * model_distances, which every query reads).
+ */
 export interface DragPath {
   pickup: V;
   waypoints?: readonly V[];
@@ -358,4 +365,31 @@ export function unitMovePreview(ctx: EngineContext, state: State, unitId: string
     budget: dragBudgetForUnit(ctx, state, unitId),
     models,
   };
+}
+
+/** MovementController._format_drag_ruler_label. */
+export function formatDragRulerLabel(inches: number, slot: ColorSlot, noPath: boolean): string {
+  if (noPath) return '';
+  let text = `${inches.toFixed(1)}"`;
+  if (slot === 'MARGINAL_YELLOW') text += ' Advance';
+  else if (slot === 'INVALID_RED') text += ' out of reach';
+  return text;
+}
+
+/**
+ * MovementController._refresh_drag_ruler: the ruler of a drag in progress —
+ * [pickup, waypoints..., cursor] split by the unit's drag budget, terrain-aware,
+ * counting what the model already spent plus a paid pivot; the total inches and
+ * the label the ruler shows (its colour is the last run's slot).
+ */
+export function dragRuler(ctx: EngineContext, state: State, unitId: string, modelId: string, drag: DragPath, cursor: V, sourceUnitId = ''): { runs: DragRun[]; inches: number; slot: ColorSlot; label: string } {
+  const md = moveDataOf(state, unitId);
+  const pivot = md.pivot_cost_applied ? Number(md.pivot_value ?? 0) : 0;
+  const usedBefore = modelMoveSpent(state, unitId, modelId, sourceUnitId) + pivot;
+  const budget = dragBudgetForUnit(ctx, state, unitId);
+  const points = [drag.pickup, ...(drag.waypoints ?? []), cursor];
+  const runs = budget === null ? [] : splitPathByBudget(points, usedBefore, budget, (a, b) => legCostInches(ctx, state, unitId, a, b, true));
+  const inches = usedBefore + moveCost(ctx, state, unitId, drag, cursor);
+  const slot: ColorSlot = runs.length > 0 ? runs[runs.length - 1].color_slot : 'CONFIRMED_GREEN';
+  return { runs, inches, slot, label: formatDragRulerLabel(inches, slot, runs.length === 0) };
 }
