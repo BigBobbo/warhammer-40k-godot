@@ -203,6 +203,20 @@ test('saves: a shooting saves_required phase signal opens P2\'s saves decision (
   assert.equal(t.waitingOn(), 1);
 });
 
+test('concede: a seat surrenders over the protocol, the other seat wins; spectators cannot; later actions are refused', () => {
+  const room = makeRoom();
+  const { a, b, w } = join(room);
+  w.client.o.send({ t: 'concede' });
+  assert.equal(room.gameOver, null, 'a spectator cannot concede');
+  b.client.concede();
+  assert.deepEqual(room.gameOver, { winner: 1, reason: 'concede' });
+  for (const l of [a, b, w]) assert.deepEqual(l.received.filter((m) => m.t === 'game_over'), [{ t: 'game_over', winner: 1, reason: 'concede' }]);
+  a.client.submit({ type: 'ADD' });
+  assert.match(String(a.client.rejections.at(-1)?.reason), /game over \(concede\)/);
+  a.client.concede();
+  assert.deepEqual(room.gameOver, { winner: 1, reason: 'concede' }, 'once over, stays over');
+});
+
 test('open decisions are re-sent on rejoin (seat: decision, spectator: waiting) and survive a server restart', () => {
   const store = new MemoryRoomStore();
   const room = makeRoom(store);

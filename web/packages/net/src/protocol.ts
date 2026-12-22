@@ -52,7 +52,9 @@ export type ClientMessage =
   /** The client's hash disagreed with the room's (desync_detected): send me a snapshot. */
   | { t: 'resync'; reason: string }
   /** Godot log_note (shared game log text). */
-  | { t: 'log_note'; text: string };
+  | { t: 'log_note'; text: string }
+  /** The seat surrenders (Godot's in-game Surrender): the room ends the game, the other seat wins. */
+  | { t: 'concede' };
 
 // ── room -> client ──────────────────────────────────────────────────────
 

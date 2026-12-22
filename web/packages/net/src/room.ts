@@ -261,6 +261,13 @@ export class Room {
     this.broadcast({ t: 'game_over', winner, reason });
   }
 
+  /** A seat surrenders: the other seat wins (`game_over` reason 'concede'). Ignored after the game ended. */
+  concede(player: number): void {
+    if (this.ended !== null || this.state.meta?.game_ended === true) return;
+    this.ctx.logger.info(`Room ${this.id}: P${player} concedes`);
+    this.endGame(player === 1 ? 2 : 1, 'concede');
+  }
+
   /**
    * A spectator connects (read-only). Same catch-up / snapshot rule as a seat.
    * Returns false (and sends an error) when spectating is off, the token is
@@ -339,6 +346,9 @@ export class Room {
         return;
       case 'log_note':
         this.broadcast({ t: 'log_note', player, text: String(msg.text).slice(0, 2000) });
+        return;
+      case 'concede':
+        this.concede(player);
         return;
       case 'hello':
       case 'watch':

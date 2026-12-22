@@ -16,7 +16,7 @@ import { cloneValue } from '@w40k/engine/core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { InProcessLink, MemoryRoomStore, Room, stateHashes } from '../src/index.ts';
+import { InProcessLink, KvRoomStore, MemoryRoomStore, Room, stateHashes } from '../src/index.ts';
 import type { RoomRecord, RoomStore } from '../src/index.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
 import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
@@ -198,11 +198,26 @@ test('a corrupted client detects the desync on the next result and resyncs from 
   play(room, ls, 6, 20, cur);
 });
 
-for (const kind of ['memory', 'sqlite'] as const) test(`server restart (${kind} store): the room is rebuilt from the store (snapshot + stored results) and play continues hash-exact`, () => {
+/** localStorage's API over a Map (what a host page's KvRoomStore writes to). */
+class MapKv {
+  readonly m = new Map<string, string>();
+  getItem(k: string): string | null {
+    return this.m.get(k) ?? null;
+  }
+  setItem(k: string, v: string): void {
+    this.m.set(k, String(v));
+  }
+  removeItem(k: string): void {
+    this.m.delete(k);
+  }
+}
+
+for (const kind of ['memory', 'sqlite', 'kv'] as const) test(`server restart (${kind} store): the room is rebuilt from the store (snapshot + stored results) and play continues hash-exact`, () => {
   const dir = kind === 'sqlite' ? mkdtempSync(join(tmpdir(), 'w40k-net-cf-')) : '';
   try {
   const file = join(dir, 'rooms.db');
-  const { room, store: first } = newRoom(kind === 'sqlite' ? openNodeSqliteStore(file) : new MemoryRoomStore());
+  const kv = new MapKv();
+  const { room, store: first } = newRoom(kind === 'sqlite' ? openNodeSqliteStore(file) : kind === 'kv' ? new KvRoomStore(kv) : new MemoryRoomStore());
   const ls = links(room);
   const cur = begin(room, ls);
   // Up to the end of the first COMMAND (before any AI window decision of the bundle is consumed).
@@ -213,7 +228,8 @@ for (const kind of ['memory', 'sqlite'] as const) test(`server restart (${kind} 
   const hashes = stateHashes(room.state);
   // The process dies. A new room comes back from the store with a fresh engine context.
   if (kind === 'sqlite') (first as ReturnType<typeof openNodeSqliteStore>).close();
-  const store = kind === 'sqlite' ? openNodeSqliteStore(file) : first;
+  // (kv: the page reloads — a new store object over the same localStorage)
+  const store = kind === 'sqlite' ? openNodeSqliteStore(file) : kind === 'kv' ? new KvRoomStore(kv) : first;
   const room2 = Room.restore(store, 'cf_g01', (rec: RoomRecord) => {
     assert.equal(rec.config.bundle, 'cf_g01');
     return freshContext(opening.source);
