@@ -4,12 +4,13 @@
 //    the stratagem windows of that phase), from Godot's state and memory at the
 //    call (test/support/ai-trace-oracle.ts over the exam traces), must give
 //    Godot's answer.
-// 2. Node exam: the exam's phase played by the TS driver on the engine from
-//    Godot's position, graded by the hand-translated assertions
-//    (test/support/exam-harness.ts); verdict and every assertion value must
-//    equal Godot's (test/fixtures/godot-exam-results.json). A phase whose
-//    engine handler has no get_available_actions yet (Y2 command, Y3 movement,
-//    Y4 shooting, Y5 charge) cannot be played: the test checks it stops there
+// 2. Node exam: played by the TS driver on the engine from Godot's position up to
+//    where Godot GRADED (godot-exam-results.json godot_stop: Godot's exam runner
+//    grades after the AI has played on past the exam phase, so the TS run makes
+//    the same number of AI decide calls), graded by the hand-translated
+//    assertions (test/support/exam-harness.ts); verdict and every assertion value
+//    must equal Godot's. A phase on the way whose engine handler has no
+//    get_available_actions yet cannot be played: the test checks it stops there
 //    with the owner's NotPortedError and reports it (t.diagnostic).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,10 +26,6 @@ const godot = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url
 
 /** Decision rows that diverge for a known, named reason outside the AI (the owner fixes it). */
 const KNOWN_DIVERGENCE: { [id: string]: { seqs: number[]; why: string } } = {
-  // The engine's canUseStratagem refuses Custodes UNLEASH THE LIONS ("cannot be used now"):
-  // the Custodes codex stratagem rows are not dispatched yet (Z4), so AI4's command decider
-  // falls through to the secondary-card replacement.
-  sec02_command_phase_scores_held_objectives: { seqs: [0], why: 'Z4 Custodes stratagem validation (UNLEASH THE LIONS) not ported in the engine' },
 };
 
 /**
@@ -37,9 +34,18 @@ const KNOWN_DIVERGENCE: { [id: string]: { seqs: number[]; why: string } } = {
  * When the owner ports it the rows must match outright: remove the entry then.
  */
 const KNOWN_NOT_PORTED: { [id: string]: RegExp } = {
-  // Movement decisions run the proactive faction stratagem pass, which scores the Ork
-  // Kult of Speed movement group (OrkCodexMovement.ai_score): owner U.
-  sc02_screen_covers_the_gap: /threw: NOT-PORTED \(U \(codex \/ faction & unit abilities\)\): OrkCodex11e group AI for delicious-eating-squigs-kult-of-speed/,
+};
+
+/**
+ * Node runs that reach Godot's grading point but grade differently for a named reason outside
+ * the AI (the owner fixes it): the test checks the verdict still differs, so the entry must go
+ * once it is fixed.
+ */
+const KNOWN_GRADE_DIVERGENCE: { [id: string]: string } = {
+  // The exam's state has no 11e primary missions (mission_manager.player_primary_missions = {}),
+  // so Godot's MissionManager.score_primary_objectives scores the 10e current_mission (5 VP);
+  // the engine's port returns there ("the 10e dispatch is not ported", plan 10.1): Y1.
+  sec02_command_phase_scores_held_objectives: '10e primary scoring (MissionManager.score_primary_objectives, current_mission) not ported in the engine (Y1)',
 };
 
 for (const path of EXAM_IDS) {
@@ -72,6 +78,12 @@ for (const path of EXAM_IDS) {
 
   test(`exam ${id}: Node run graded like Godot`, (t) => {
     if (trace === null) return;
+    if (godot[id] === undefined) {
+      // sc02 (Orks, slow list): Godot's run hits the exam's 120 s wall-clock cap here; no RESULT.
+      t.diagnostic(`no Godot result for ${id}`);
+      assert.equal(id, 'sc02_screen_covers_the_gap');
+      return;
+    }
     const run = runExam(path, data);
     if (run.stopped !== '') {
       assert.match(run.stopped, /NotPortedError: .*get_available_actions for \w+: Y\d/, run.stopped);
@@ -80,6 +92,11 @@ for (const path of EXAM_IDS) {
     }
     const g = grade(id, run);
     const ref = godot[id];
+    if (KNOWN_GRADE_DIVERGENCE[id] !== undefined) {
+      assert.notEqual(g.every((x) => x.ok) ? 'PASS' : 'FAIL', ref.verdict, `${id} now grades like Godot: remove it from KNOWN_GRADE_DIVERGENCE`);
+      t.diagnostic(`known divergence: ${KNOWN_GRADE_DIVERGENCE[id]}`);
+      return;
+    }
     assert.equal(g.every((x) => x.ok) ? 'PASS' : 'FAIL', ref.verdict);
     // Godot prints the value with str(float) (14 significant digits).
     g.forEach((x, i) => {
