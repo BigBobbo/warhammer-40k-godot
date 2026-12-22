@@ -116,3 +116,27 @@ test('onPartial: provisional reports while running, every option advancing evenl
   await playOut(root(), { ...opts, executor: inProcessExecutor({ chunk: 4 }), onPartial: (r) => { pp += 1; assert.ok(r.summary.n < 20); } });
   assert.equal(pp, 4);
 });
+
+test('Choice.diceSeed: an option replays a recorded game segment with its exact dice; the continuation uses each play-out seed', async () => {
+  const { runPlayoutState } = await import('../src/index.ts');
+  const recSeed = 777;
+  const rec = runPlayoutState(scenario, root(), null, recSeed, 0, 'greedy', { trace: true, untilRound: 1 });
+  // Player 1's first turn of the recording: movement + shooting actions.
+  const seg = rec.result.trace!.filter((t) => t.round === 1 && t.player === 1 && t.phase !== Phase.SCORING);
+  const actual: Choice = { id: 'actual', actions: seg.map((t) => t.action), diceSeed: recSeed };
+  const fresh: Choice = { id: 'fresh', actions: seg.map((t) => t.action) };
+  for (const s of [1, 2, 3]) {
+    const a = runPlayout(scenario, root(), actual, s, 0, 'greedy', { trace: true, untilRound: 1 });
+    const recDice = seg.filter((t) => t.dice).map((t) => JSON.stringify(t.dice));
+    const gotDice = a.trace!.filter((t) => t.choice && t.dice).map((t) => JSON.stringify(t.dice));
+    assert.deepEqual(gotDice, recDice, `seed ${s}: the recorded rolls`);
+    const f = runPlayout(scenario, root(), fresh, s, 0, 'greedy', { trace: true, untilRound: 1 });
+    assert.notDeepEqual(f.trace!.filter((t) => t.choice && t.dice).map((t) => JSON.stringify(t.dice)), recDice);
+    // After the option both continue with the play-out seed: player 2's first shot uses the same dice stream.
+    const p2 = (r: typeof a) => (r.trace!.find((t) => t.player === 2 && t.action.type === 'MINI_SHOOT')?.dice as Array<{ rolls: number[] }> | undefined)?.[0].rolls ?? [];
+    const k = Math.min(p2(a).length, p2(f).length);
+    assert.deepEqual(p2(a).slice(0, k), p2(f).slice(0, k));
+  }
+  const rep = await branch(root(), [fresh, actual], { scenario, n: 40, seeds: { base: 4 }, policy: 'greedy' });
+  assert.equal(rep.options[1].summary.valid, 40);
+});

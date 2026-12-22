@@ -95,8 +95,17 @@ export function distanceToObjective(m: GeomModel, obj: Objective, features: read
 }
 
 /**
+ * MissionManager.model_distance_to_objective_px itself, in px (no /40 then *40
+ * round trip, which is off by an ulp on some inputs).
+ */
+export function distanceToObjectivePxOf(m: GeomModel, obj: Objective, features: readonly TerrainPiece[], edition: Edition = 11): number {
+  return distanceToObjectivePx(m, obj, objectiveHostAreas(obj, features, edition));
+}
+
+/**
  * MissionManager.model_gap_to_objective_range_px itself, in px (no /40 then *40
- * round trip, which is off by an ulp on some inputs). Added for the AI port.
+ * round trip, which is off by an ulp on some inputs; golden
+ * test/objective-gap-goldens.test.ts).
  */
 export function gapToObjectiveRangePx(m: GeomModel, obj: Objective, features: readonly TerrainPiece[], edition: Edition = 11): number {
   const hosts = objectiveHostAreas(obj, features, edition);

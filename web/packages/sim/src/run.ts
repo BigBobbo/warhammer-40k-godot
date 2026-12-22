@@ -4,7 +4,7 @@
 // options): the same inputs give the same result, bit for bit, in any thread.
 
 import { dispatch, queries, startPhase, undo } from '@w40k/engine/core';
-import type { DispatchResult } from '@w40k/engine/core';
+import type { DispatchObserver, DispatchResult } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { computeStateHash } from '@w40k/engine/state';
 import type { GodotRng } from '@w40k/engine/rng';
@@ -21,6 +21,22 @@ export interface Choice {
   label?: string;
   /** Dispatched in order, as the active player(s) recorded in each action (or the active player). */
   actions: Action[];
+  /**
+   * Dice seed for THIS option's own actions (default: the play-out seed).
+   * Dice are keyed by game position, so the seed a recorded game was played
+   * with reproduces that game's exact rolls for these actions ("as played,
+   * actual dice"); the continuation still uses each play-out's seed. Used by
+   * luck vs decisions.
+   */
+  diceSeed?: number;
+  /**
+   * Godot's counter-scheme dice for this option's own actions AND the phase
+   * entry (opts.startPhase): a Godot recording's seed and its RulesEngine
+   * test-seed counter at the root. Replays a recorded turn with the rolls
+   * Godot made (where the engine's ported phases match Godot's). Takes
+   * precedence over diceSeed.
+   */
+  diceCounter?: { testModeSeed: number; counter: number };
 }
 
 export interface PlayoutOptions {
@@ -36,6 +52,8 @@ export interface PlayoutOptions {
   trace?: boolean;
   /** Include the final state hash (reproducibility checks). */
   hash?: boolean;
+  /** IN-PROCESS ONLY: read-only taps passed to every dispatch (and the scenario's start). Replay checks hash at observer.actionTaken. */
+  observer?: DispatchObserver;
   /**
    * IN-PROCESS ONLY (a function does not cross a worker boundary): called
    * after every successful dispatch with the live state (read-only) and the
@@ -81,6 +99,8 @@ export interface PlayoutResult {
   destroyed: string[];
   /** meta.battle_round at the end. */
   round: number;
+  /** meta.phase at the end (where an unfinished play-out stopped). */
+  phase: number;
   /** Successful dispatches (choice actions included). */
   actions: number;
   /** Rejected dispatches (undone). */
@@ -163,7 +183,8 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
       const slot = slotOf(state);
       const player = action.player !== undefined ? Number(action.player) : queries.activePlayer(state);
       seeds.setCursor(cursorOf(state, ordinals.get(slot) ?? 0));
-      const r = dispatch(ctx, state, action);
+      scenario.beforeDispatch?.(state);
+      const r = dispatch(ctx, state, action, opts.observer ? { observer: opts.observer } : {});
       if (!r.success) {
         rejected += 1;
         return r;
@@ -181,9 +202,11 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
       return r;
     };
     // Policy mode: a rejected action is undone. Returns true when the action went through.
+    let lastRejection = '';
     const step = (action: Action, isChoice: boolean, policy: Policy | null): boolean => {
       const r = send(action, isChoice);
       if (!r.success) {
+        lastRejection = String(r.error ?? r.failure ?? '');
         undo(state, r);
         policy?.feedback?.(action, { success: false, error: r.error });
         return false;
@@ -193,12 +216,20 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
     };
 
     // Driver mode: the driver enters the phase itself (env.startPhase), so it sees the entry events.
-    const driverStarts = opts.startPhase === true && scenario.drive !== undefined;
-    if (driverStarts && choice) throw new Error('a choice needs an entered state (startPhase with a choice is not supported in driver mode)');
+    // An option with no actions and no dice of its own is the plain play-out.
+    if (choice && choice.actions.length === 0 && choice.diceSeed === undefined && choice.diceCounter === undefined) choice = null;
+    // Driver mode: the driver enters the phase itself (env.startPhase), so it sees the entry events —
+    // unless an option's actions come first: then the sim enters the phase (scenario.start / startPhase).
+    const driverStarts = opts.startPhase === true && scenario.drive !== undefined && choice === null;
     seeds.setCursor(cursorOf(state, ENTRY_ORDINAL));
-    if (opts.startPhase && !driverStarts) startPhase(ctx, state);
+    if (choice?.diceCounter) seeds.useGodotScheme(choice.diceCounter.testModeSeed, choice.diceCounter.counter);
+    if (opts.startPhase && !driverStarts) {
+      if (scenario.start) scenario.start(ctx, state, opts.observer);
+      else startPhase(ctx, state, opts.observer ? { observer: opts.observer } : {});
+    }
 
     if (choice) {
+      if (choice.diceSeed !== undefined && !choice.diceCounter) seeds.setBase(choice.diceSeed);
       for (const a of choice.actions) {
         const action = structuredClone(a) as Action;
         if (!step(action, true, null)) {
@@ -207,7 +238,9 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
           break;
         }
       }
+      seeds.setBase(seed);
     }
+    seeds.useKeyed();
 
     if (stop === 'game_end' && scenario.drive) {
       // Driver mode: the scenario's driver (the AI4 AiDriver) owns dispatch and submits through env.dispatch.
@@ -264,12 +297,12 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
         legal: () => (legal ??= scenario.legalActions ? scenario.legalActions(ctx, state, player) : []),
       };
       const action = policy.decide(view);
-      if (action === null) { stop = 'stuck'; error = `player ${player} (${policy.id}) had no action in phase ${queries.currentPhase(state)}`; break; }
+      if (action === null) { stop = 'stuck'; error = `player ${player} (${policy.id}) had no action in phase ${queries.currentPhase(state)}${streak > 0 ? ` (every legal action rejected; last: ${lastRejection})` : ''}`; break; }
       if (step(action, false, policy)) { streak = 0; attempt = 0; }
       else {
         streak += 1;
         attempt += 1;
-        if (streak >= maxRejections) { stop = 'stuck'; error = `player ${player} (${policy.id}): ${streak} rejected actions in a row (last ${String(action.type)})`; break; }
+        if (streak >= maxRejections) { stop = 'stuck'; error = `player ${player} (${policy.id}): ${streak} rejected actions in a row (last ${String(action.type)}: ${lastRejection})`; break; }
       }
     }
   } catch (e) {
@@ -295,6 +328,7 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
     pointsLost: [before.points[0] - after.points[0], before.points[1] - after.points[1]],
     destroyed: before.alive.filter((id) => !afterAlive.has(id)),
     round: queries.battleRound(state),
+    phase: queries.currentPhase(state),
     actions,
     rejected,
   };
