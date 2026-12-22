@@ -38,7 +38,7 @@ import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
 import { getEligibleTargets } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
-import { boardTargetingMemo, memoHasEligibleTargets, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
+import { boardTargetingMemo, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
 import { validateShoot } from '../../validate/shoot.ts';
 import { isAssaultWeapon, isMonsterOrVehicle, isPistolWeapon } from '../../weapons/keywords.ts';
 import { getWeaponProfile } from '../../weapons/catalog.ts';
@@ -518,8 +518,9 @@ export class ShootingPhase {
 
   /** _has_eligible_targets (ShootingPhase.gd:4920). */
   hasEligibleTargets(unitId: string): boolean {
-    // Memoised per (tracked state, epoch, ctx, unit): rules/targeting-memo-cache.ts.
-    if (memoHasEligibleTargets(this.state, this.baseCtx, unitId, () => Object.keys(this.eligibleTargets(unitId, true)).length > 0)) return true;
+    // Not memoised (rules/targeting-memo-cache.ts memoHasEligibleTargets): every get_available_actions
+    // of a played game follows a write (a fresh epoch), so the memo never hit (perf tree 6: 0 of 1959).
+    if (Object.keys(this.eligibleTargets(unitId, true)).length > 0) return true;
     if (this.hasThroatSlittas(unitId) && this.throatSlittasTargets(unitId).length > 0) return true;
     return false;
   }
