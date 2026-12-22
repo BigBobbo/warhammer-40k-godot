@@ -65,6 +65,7 @@ import { movementDefaults } from '../../../src/phases/movement/local.ts';
 import { Phase } from '../../../src/state/schema.ts';
 import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
+import { cloneValue } from '../../../src/core/diff.ts';
 
 type Dict = { [k: string]: any };
 
@@ -725,6 +726,12 @@ export class ScenarioRun {
         case 'execute_script':
         case 'wait_for_script': {
           const multiline = s.act === 'wait_for_script' ? true : !!s.multiline;
+          // A script's setup privileges poke phase members in place (Godot's phase instance fields).
+          // The engine may store a section as an owned (shared) value (core/diff.ts owned): give the
+          // script a fresh copy of each section first (same values), so its pokes never reach a
+          // stored change record (and pass the W40K_OWNED_FREEZE gate).
+          const ps = this.state.phase_state as Dict | undefined;
+          if (ps) for (const k of Object.keys(ps)) if (ps[k] !== null && typeof ps[k] === 'object') ps[k] = cloneValue(ps[k]);
           const actual = this.interp.run(parseScript(String(s.script ?? ''), multiline));
           const probe = s.act === 'wait_for_script' && !hasExpectation(s) ? { ...s, equals: true } : s;
           if (!hasExpectation(probe)) return { status: 'pass' };

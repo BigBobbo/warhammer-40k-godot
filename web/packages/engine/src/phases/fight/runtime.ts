@@ -32,6 +32,9 @@ import { FIGHT_DEFAULT } from '../state.generated.ts';
 import type { FightLocal } from '../state.generated.ts';
 import { unported } from '../unported.ts';
 import { withEngagementMemo } from '../../rules/fight-sequencer.ts';
+import { owned } from '../../core/diff.ts';
+import { logText } from '../../engine/context.ts';
+import type { LogMessage } from '../../engine/context.ts';
 
 /** FIGHT_DEFAULT is JSON data: parsing its string is the cheap deep copy (same value as structuredClone). */
 const FIGHT_DEFAULT_JSON = JSON.stringify(FIGHT_DEFAULT);
@@ -93,7 +96,7 @@ export class FightRt {
     const now = JSON.stringify(this.L);
     if (now === this.#saved) return;
     // The members are JSON data: the string just built is the deep copy (structuredClone was a fight hot spot).
-    this.tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}`, value: JSON.parse(now) }]);
+    this.tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}`, value: owned(JSON.parse(now)) }]);
     this.#saved = now;
   }
 
@@ -145,11 +148,12 @@ export class FightRt {
   }
 
   /** log_phase_message: `[<phase int>][INFO] msg` (DebugLogger). */
-  log(msg: string, level = 'INFO'): void {
-    this.ctx.logger.info(`[${FIGHT}][${level}] ${msg}`);
+  /** A phase log line; a thunk is formatted only when the logger keeps the line (the text is the same). */
+  log(msg: LogMessage, level = 'INFO'): void {
+    this.ctx.logger.info(() => `[${FIGHT}][${level}] ${logText(msg)}`);
   }
 
-  debug(msg: string): void {
+  debug(msg: LogMessage): void {
     this.ctx.logger.debug(msg);
   }
 

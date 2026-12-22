@@ -69,7 +69,7 @@ export function consolidationContext(ctx: EngineContext, state: State, unitId: s
     c.objective_position = consolidationObjectivePosition(state, String(get(c, 'objective', '')));
     c.objective_options = consolidationObjectiveOptions(state, c);
   }
-  rt.log(`[11e 12.08] Consolidation mode for ${unitId}: ${mode}`);
+  rt.log(() => `[11e 12.08] Consolidation mode for ${unitId}: ${mode}`);
   return c;
 }
 
