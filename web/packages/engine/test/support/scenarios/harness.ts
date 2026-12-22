@@ -11,6 +11,9 @@
 // UI steps never reach this file: the converter (convert.ts) cuts a scenario
 // at its first state-changing UI step.
 
+import { eligibleToFight, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
+import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
+import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage } from '../../../src/phases/fight/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
@@ -86,7 +89,7 @@ export function readFixtureInfo(name: string): { phase: number; aiSeats: number[
 }
 
 /** Section of phase_state a phase keeps its Godot members in. */
-const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.CHARGE]: 'charge' };
+const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.CHARGE]: 'charge', [Phase.FIGHT]: 'fight' };
 
 /** A deterministic fresh-seed source for scenarios without rng_seed (Godot randomize()s; any value is legal). */
 function freshSeedSource(): () => number {
@@ -237,11 +240,40 @@ export class ScenarioRun {
     const phase = Number(this.state.meta.phase);
     const ps = (this.state.phase_state ?? {}) as Dict;
     const section = PHASE_SECTION[phase];
+    // FightPhase.sequencer_11e (a FightSequencer object in Godot): its fields read live, its queries run the TS reducer.
+    if (phase === Phase.FIGHT && name === 'sequencer_11e') return this.fightSequencer();
     if (section && ps[section] && Object.prototype.hasOwnProperty.call(ps[section], name)) return ps[section][name];
     if (phase === Phase.MOVEMENT && Object.prototype.hasOwnProperty.call(movementDefaults(), name)) return (movementDefaults() as Dict)[name];
+    // FightPhase.PileInStep11e / ConsolidationStep11e (FightPhase.gd:137, :150): the same ints as phase_state.fight.
+    if (phase === Phase.FIGHT && (name === 'PileInStep11e' || name === 'ConsolidationStep11e')) return { NOT_STARTED: 0, ACTIVE: 1, DONE: 2 };
     const b = windowBase(this.state) as Dict;
     if (Object.prototype.hasOwnProperty.call(b, name)) return b[name];
     throw new UnsupportedScript(`phase member '${name}' has no engine equivalent (phase ${phase})`);
+  }
+
+  /** FightPhase.sequencer_11e as a host object over phase_state.fight.sequencer_11e (null when unset). */
+  private fightSequencer(): HostObject | null {
+    const run = this;
+    const L = () => ((run.state.phase_state ?? {}) as Dict).fight as Dict;
+    if (L()?.sequencer_11e == null) return null;
+    const seq = () => L().sequencer_11e as FightSequencerState;
+    return {
+      __host: 'FightSequencer',
+      getMember: (n) => {
+        if (!Object.prototype.hasOwnProperty.call(seq(), n)) throw new UnsupportedScript(`FightSequencer.${n}`);
+        return (seq() as unknown as Dict)[n];
+      },
+      callMethod: (n, a) => {
+        const env = fightMoveEnv(run.ctx, run.state);
+        const board = (a[a.length - 1] ?? run.state) as Dict;
+        switch (n) {
+          case 'eligible_to_fight': return eligibleToFight(env, seq(), String(a[0]), board);
+          case 'peek_selection': return { ...peekSelection(env, seq(), board) };
+          case 'mark_fought': L().sequencer_11e = markFought(seq(), String(a[0]), board); return null;
+        }
+        throw new UnsupportedScript(`FightSequencer.${n}()`);
+      },
+    };
   }
 
   private globals(): Record<string, unknown> {
@@ -272,9 +304,26 @@ export class ScenarioRun {
             const ph = Number(run.state.meta.phase);
             if (ph === Phase.MOVEMENT) return movementAvailableActions(run.ctx, run.state);
             if (ph === Phase.COMMAND) return commandAvailableActions(run.ctx, run.state);
+            if (ph === Phase.FIGHT) return fightAvailableActionsFor(run.ctx, run.state);
             throw new UnsupportedScript(`get_available_actions for phase ${ph} is not ported`);
           }
           case 'get_unit': return run.state.units[String(a[0])] ?? {};
+        }
+        // FightPhase queries (src/phases/fight/preview.ts)
+        if (Number(run.state.meta.phase) === Phase.FIGHT) {
+          switch (n) {
+            case 'get_end_fight_status': return fightEndStatus(run.ctx, run.state);
+            case 'get_fight_step_11e': return fightStep(run.state);
+            case 'get_unfought_eligible_units': return fightUnfoughtEligibleUnits(run.ctx, run.state, a.length > 0 ? Number(a[0]) : -1);
+            case 'get_current_fight_state': return currentFightState(run.ctx, run.state);
+            case 'get_eligible_melee_targets':
+            case '_get_eligible_melee_targets': return fightEligibleMeleeTargets(run.ctx, run.state, String(a[0]));
+            case 'fight_activation_will_stage': return fightActivationWillStage(run.ctx, run.state);
+            case '_subphase_string_11e': {
+              const seq = ((run.state.phase_state ?? {}) as Dict).fight?.sequencer_11e as Dict | null | undefined;
+              return seq && String(seq.step ?? '') === 'fights_first' ? 'FIGHTS_FIRST' : 'REMAINING_COMBATS';
+            }
+          }
         }
         throw new UnsupportedScript(`phase.${n}() has no engine equivalent`);
       },
