@@ -14,13 +14,16 @@
     "./in-process": "./src/in-process.ts",
     "./sqlite": "./src/sqlite-store.ts",
     "./node-sqlite": "./src/node-sqlite.ts",
-    "./turn-timer": "./src/turn-timer.ts"
+    "./turn-timer": "./src/turn-timer.ts",
+    "./ws-host": "./src/ws-host.ts",
+    "./ws-client": "./src/ws-client.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@w40k/engine": "*"
+    "@w40k/engine": "*",
+    "ws": "^8.16.0"
   }
 }
