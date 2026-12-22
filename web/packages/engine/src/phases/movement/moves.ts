@@ -24,6 +24,7 @@ import { isUnitEngaged, isUnitUnengaged, checkUnitsInEngagementRange, isTargetWi
 import { nearestFreeSpot } from '../../geometry/measure.ts';
 import { toIn, toPx } from '../../compat/f32.ts';
 import { openStratagemWindow, openStratagemWindows, finishWindowFollowup } from '../../engine/windows/queue.ts';
+import { confirmOrk11eReactiveMove, resetKeepsReactiveMove } from './reactive-normal.ts';
 import { getPendingStratagemWindowDecider, hasPendingStratagemWindow, base as windowBase } from '../../engine/windows/state.ts';
 import { applyMortalWounds11e } from '../../damage/allocation.ts';
 import type { DiceRng } from '../../rules/dice.ts';
@@ -770,8 +771,8 @@ export function processResetUnitMove(m: MCtx, action: Action): ProcessResult {
   if (md.mode === 'ADVANCE') changes.push({ op: 'remove', path: `units.${unitId}.flags.advanced` });
   eraseMove(m.state, m.tx, unitId);
   m.tx.emit({ type: 'phase_signal', name: 'unit_move_reset', data: { unit_id: unitId } });
-  const rm = ml(m.state)._ork11e_reactive_move ?? {};
-  if (gdStr(rm.unit_id ?? '') === unitId) unported(CODEX_ORKS, 'MovementPhase._process_reset_unit_move -> _ork11e_setup_reactive_active_move', `reactive follow-up move of ${unitId} reset`);
+  // Codex: Orks (11e): resetting a reactive follow-up move keeps that move available (same cap).
+  resetKeepsReactiveMove(m, unitId);
   return result(true, changes);
 }
 
@@ -1026,8 +1027,11 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
   return postMovePrompts(m, unitId, md, changes, additionalDice);
 }
 
-/** The Krump and Run / Scatter! / Codex: Orks (11e) reactive-move tail of CONFIRM_UNIT_MOVE (codex: Z1). */
-function confirmReactiveMove(_m: MCtx, unitId: string, md: Dict, _changes: Change[]): ProcessResult {
+/** The Krump and Run / Scatter! / Codex: Orks (11e) reactive-move tail of CONFIRM_UNIT_MOVE. */
+function confirmReactiveMove(m: MCtx, unitId: string, md: Dict, changes: Change[]): ProcessResult {
+  // The shared reactive_normal_move follow-up (./reactive-normal.ts, Z4).
+  if (gdStr(md.reactive_source ?? '') === 'ork11e') return confirmOrk11eReactiveMove(m, unitId, md, changes);
+  // OA-8 Krump and Run / OA-42 Scatter!: 10e flows (their USE_* actions are unported).
   return unported(CODEX_ORKS, `MovementPhase._process_confirm_unit_move reactive tail (${gdStr(md.reactive_source ?? '')})`, `reactive move of ${unitId}`);
 }
 
