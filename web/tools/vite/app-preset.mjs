@@ -27,9 +27,16 @@ export const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 export const DATA = /(40kdc-data|codex-11e-datasheets|sm-codex-11e-data|orks-codex-11e-data|custodes-codex-11e-data|abilities-11e|stratagems-11e|terrain-11e|mfm-points-data|errata-data|primary-cards-data)\.mjs$/;
 export const THREE = /three-calc[\\/]index\.mjs$|three-calc\.mjs$/;
 
-/** The rolldown codeSplitting groups: one chunk per big data module, one for three. */
+// (Phase 0 S10) The 40kdc bundle loads its RAW_DATA from JSON chunks through #40kdc-raw (load-raw.browser.mjs, a
+// top-level await). This group pins the loader into the bundle's own chunk. Rolldown 1.5.1 puts it there anyway (a
+// build without the group gives the same chunk hash), but if a later version moved it into the entry chunk, the data
+// chunk would import back from a chunk that imports it: a chunk cycle across a top-level await.
+export const RAW40KDC = /[\\/]40kdc[\\/]load-raw\.browser\.mjs$/;
+
+/** The rolldown codeSplitting groups: one chunk per big data module (the 40kdc one with its JSON loader), one for three. */
 export const chunkGroups = () => [
   { name: (id) => 'data-' + id.match(DATA)[1], debugName: 'data', test: DATA, priority: 30 },
+  { name: 'data-40kdc-data', debugName: 'data', test: RAW40KDC, priority: 30 },
   { name: 'three', debugName: 'three', test: THREE, priority: 20 },
 ];
 

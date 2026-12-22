@@ -30,6 +30,8 @@
 //   - dist/sw.js does not exist (no service worker at '/'); dist/js/parser.js is byte-identical (builder public).
 //   - the '[calc] ' and '[builder] ' debug-log strings are present (CLAUDE.md: never drop debug logs).
 //   - "Powered by 40kdc-data" is in the builder index.html and the calc bundle.
+//   - (S10) an app with a data-40kdc-data chunk ships the 40kdc RAW_DATA as the JSON chunks listed in
+//     packages/data/src/40kdc/chunks/_meta.json, each once and reached from index.html, and that chunk is under 4 MiB.
 //   - (A5) no non-.map file is over 15 MiB.
 //   - no '/js/vendor/…' or '/calc/<module>.mjs' URL literal in any bundle (those URLs disappear with the moves).
 // A size table goes to stdout and, in CI, to $GITHUB_STEP_SUMMARY.
@@ -47,6 +49,9 @@ const WEB = fileURLToPath(new URL('..', import.meta.url));
 const MAX_BYTES = 15 * 1024 * 1024;
 // (in a JS string literal the quotes may be escaped: href=\"…\")
 const ATTRIBUTION = /Powered by <a href=\\?["']https:\/\/40kdc\.alpacasoft\.dev\\?["'][^>]*>40kdc-data<\/a>/;
+// (S10) the 40kdc RAW_DATA chunks (web/tools/data/split-40kdc.mjs) and the size its JS chunk must stay under
+const META_40KDC = join(WEB, 'packages', 'data', 'src', '40kdc', 'chunks', '_meta.json');
+const RAW40KDC_MAX = 4 * 1024 * 1024;
 const LEGACY_URL = /(["'`=])(\/js\/vendor\/[\w.-]*|\/calc\/[\w-]+\.mjs)/;
 
 export function parseShell(swText) {
@@ -231,6 +236,22 @@ export function checkDist({ dist = join(WEB, 'dist'), version = changelogHead(),
     if (logTag && !allJs.includes(logTag)) fail(`${id}: the '${logTag}' debug-log string is missing from the bundle (never drop debug logs)`);
     if (id === 'builder' && !ATTRIBUTION.test(readFileSync(join(appDir, 'index.html'), 'utf8'))) fail('builder: index.html lost the "Powered by 40kdc-data" attribution');
     if (id === 'calc' && !ATTRIBUTION.test(allJs)) fail('calc: the bundle lost the "Powered by 40kdc-data" attribution');
+
+    // (S10) an app that ships the 40kdc bundle ships its RAW_DATA as the JSON chunks of _meta.json: each emitted once
+    // as assets/<name>-<hash>.json and reached from index.html (so it is in SHELL); the bundle's chunk embeds none.
+    const dc40k = js.filter(([f]) => /^\.\/assets\/data-40kdc-data-[^/]+\.js$/.test(f));
+    if (dc40k.length && existsSync(META_40KDC)) {
+      const names = JSON.parse(readFileSync(META_40KDC, 'utf8')).chunks.map(c => c.name);
+      const bad = [];
+      for (const n of names) {
+        const hits = appFiles.filter(f => f.startsWith(`./assets/${n}-`) && /^[\w-]{8,}\.json$/.test(f.slice(`./assets/${n}-`.length)));
+        if (hits.length !== 1) bad.push(`${n}: ${hits.length} assets/${n}-<hash>.json files`);
+        else if (!reached.has(hits[0])) bad.push(`${hits[0]} is not reached from index.html`);
+      }
+      bad.forEach(b => fail(`${id}: 40kdc RAW_DATA chunk ${b}`));
+      for (const [f, t] of dc40k) if (t.length > RAW40KDC_MAX) fail(`${id}: ${f} is ${fmt(t.length)}: it embeds RAW_DATA again (the split keeps it under ${fmt(RAW40KDC_MAX)})`);
+      if (!bad.length) ok(`${id}: 40kdc RAW_DATA ships as ${names.length} JSON chunks, all reached from index.html`);
+    }
 
     if (id === 'builder' && existsSync(join(appsRoot, 'builder', 'public', 'js', 'parser.js'))) {
       if (!existsSync(join(dist, 'js', 'parser.js'))) fail('builder: dist/js/parser.js missing (classic script, URL /js/parser.js)');
