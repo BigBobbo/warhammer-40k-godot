@@ -33,6 +33,7 @@ import { applyMortalWounds } from '../damage/mortal-wounds.ts';
 import { unported } from '../phases/unported.ts';
 import { log, applyDiffToBoard } from './env.ts';
 import { cloneValue } from '../core/diff.ts';
+import { applyStateChanges } from '../core/index.ts';
 
 const FAM = '2.8 FactionAbilityManager';
 
@@ -561,6 +562,17 @@ function magnaPickIndex(env: HookEnv, evals: DieEval[], key: string): number {
   return gdIntOf(env.ctx.codex.sum('magna_pick_index', env, evals, key));
 }
 
+/**
+ * A single-die re-roll ledger write (magna_imperator / machine_spirit /
+ * reroll_one _consume): Godot wrote a static Dictionary at once, read by the
+ * next attack of the same action. Here the ledger is state.phase_state.codex
+ * (outside the hashed view): the hook's diffs go into env.state immediately
+ * (they were dropped before; session Z5).
+ */
+function consume(env: HookEnv, diffs: unknown[]): void {
+  if (diffs.length > 0) applyStateChanges(env.state, diffs);
+}
+
 /** cus11e_magna_reroll_hit (MAGNA IMPERATOR / POWER OF THE MACHINE SPIRIT) */
 export function cus11eMagnaRerollHit(env: HookEnv, actor: Dict, hitEvals: DieEval[], modifiedRolls: number[], rerollData: Dict[], bsPerAttack: number[], bs: number, mods: number, crit: number, rng: DiceRng, failBand: number, ledger: unknown[], ranged = true): { hit: number; crit: number } {
   const out = { hit: 0, crit: 0 };
@@ -570,8 +582,8 @@ export function cus11eMagnaRerollHit(env: HookEnv, actor: Dict, hitEvals: DieEva
   if (src === '') return out;
   const i = magnaPickIndex(env, hitEvals, 'is_hit');
   if (i < 0) return out;
-  if (src === 'Magna Imperator') env.ctx.codex.each('magna_imperator_consume', env, actor, 'hit');
-  else env.ctx.codex.each('machine_spirit_consume', env, actor, 'hit');
+  if (src === 'Magna Imperator') consume(env, env.ctx.codex.each('magna_imperator_consume', env, actor, 'hit'));
+  else consume(env, env.ctx.codex.each('machine_spirit_consume', env, actor, 'hit'));
   const newRaw = rng.rollD6(1)[0];
   const attackBs = i < bsPerAttack.length ? gdIntOf(bsPerAttack[i]) : bs;
   const ev = evaluateHitRoll(newRaw, attackBs, mods & ~NO_HIT_RR, crit, rng, failBand);
@@ -596,8 +608,8 @@ export function cus11eMagnaRerollWound(env: HookEnv, actor: Dict, woundEvals: Di
   if (src === '') return out;
   const i = magnaPickIndex(env, woundEvals, 'is_wound');
   if (i < 0) return out;
-  if (src === 'Magna Imperator') env.ctx.codex.each('magna_imperator_consume', env, actor, 'wound');
-  else env.ctx.codex.each('machine_spirit_consume', env, actor, 'wound');
+  if (src === 'Magna Imperator') consume(env, env.ctx.codex.each('magna_imperator_consume', env, actor, 'wound'));
+  else consume(env, env.ctx.codex.each('machine_spirit_consume', env, actor, 'wound'));
   const newRaw = rng.rollD6(1)[0];
   const ev = evaluateWoundRoll(newRaw, mods & ~NO_WOUND_RR, threshold, crit, rng);
   const oldRaw = get(woundEvals[i], 'raw', 0);
@@ -619,7 +631,7 @@ export function sm11eRerollOneHit(env: HookEnv, actor: Dict, isMelee: boolean, h
   if (src === '') return out;
   const i = magnaPickIndex(env, hitEvals, 'is_hit');
   if (i < 0) return out;
-  env.ctx.codex.each('reroll_one_consume', env, actor, 'hit', src);
+  consume(env, env.ctx.codex.each('reroll_one_consume', env, actor, 'hit', src));
   const newRaw = rng.rollD6(1)[0];
   const attackBs = i < bsPerAttack.length ? gdIntOf(bsPerAttack[i]) : bs;
   const ev = evaluateHitRoll(newRaw, attackBs, mods & ~NO_HIT_RR, crit, rng, failBand);
@@ -642,7 +654,7 @@ export function sm11eRerollOneWound(env: HookEnv, actor: Dict, isMelee: boolean,
   if (src === '') return out;
   const i = magnaPickIndex(env, woundEvals, 'is_wound');
   if (i < 0) return out;
-  env.ctx.codex.each('reroll_one_consume', env, actor, 'wound', src);
+  consume(env, env.ctx.codex.each('reroll_one_consume', env, actor, 'wound', src));
   const newRaw = rng.rollD6(1)[0];
   const ev = evaluateWoundRoll(newRaw, mods & ~NO_WOUND_RR, threshold, crit, rng);
   const oldRaw = get(woundEvals[i], 'raw', 0);
