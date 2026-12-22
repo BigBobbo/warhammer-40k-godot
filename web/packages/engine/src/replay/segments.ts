@@ -117,7 +117,7 @@ export interface ExitCheck {
   wrong: string[];
 }
 
-export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash' | 'assistUnportedCompletion'> {
+export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash'> {
   /**
    * Diagnostics: when the phase being left has NO handler (its exit cannot
    * run), take the hashed paths Godot wrote in the entry transition that the
@@ -330,6 +330,14 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       if (usedAfter.has(k) && steps[k].kind !== 'tail') check(`step ${k}`, steps[k].hashAfter, steps[k].extendedHashAfter);
     }
     if (exitSteps.has(k) && problem === null) afterExit.set(k, cloneValue(godot));
+    // Exporter 2.1.0: when the phase was left by a recorded phase-completing action, the engine's
+    // exit is that dispatch, whose own writes land after the transition: compare the exit with
+    // Godot's state after that action (it follows the exit's phase step(s)).
+    if (steps[k].phaseCompleting === true && problem === null) {
+      let x = k - 1;
+      while (x - 1 >= 0 && steps[x - 1].kind === 'phase') x--;
+      if (x >= 0 && steps[x].kind === 'phase' && exitSteps.has(x)) afterExit.set(x, cloneValue(godot));
+    }
   }
 
   const out = new Map<number, SegmentReport[]>();
@@ -376,7 +384,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     const report = newReport(source, 'engine');
     // The first phase of the game is entered with no phase running (startPhase), as replay() does.
     const entryKind = prevStep < 0 ? 'start' : 'complete';
-    let segOpts: SegmentOptions = opts.assistUnportedEntry ? { ...opts, assistUnportedCompletion: true } : opts;
+    let segOpts: SegmentOptions = opts;
     if (opts.assistUnportedEntry && entryKind === 'complete' && ctx.registry.get(fromPhase) === undefined) {
       const godotAfterEntry = cloneValue(state);
       applyRecorded(godotAfterEntry, steps[e]);
