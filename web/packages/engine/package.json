@@ -25,6 +25,8 @@
     "./rules/movetypes": "./src/rules/movetypes/index.ts",
     "./rules/movement": "./src/rules/movement.ts",
     "./rules/charge": "./src/rules/charge.ts",
+    "./phases/charge": "./src/phases/charge/index.ts",
+    "./preview/charge": "./src/preview/charge.ts",
     "./rules/fight": "./src/rules/fight.ts",
     "./rules/fight-sequencer": "./src/rules/fight-sequencer.ts",
     "./rules/reactive-move": "./src/rules/reactive-move.ts",
