@@ -22,7 +22,7 @@ import { fileURLToPath } from 'url';
 const here = dirname(fileURLToPath(import.meta.url));
 const SRC = join(here, '..', '..', '40k', 'data', 'Stratagems.csv');
 const SNAPSHOT = join(here, 'data', 'wahapedia-11e-stratagems.psv');
-const OUT = join(here, '..', 'public', 'calc', 'stratagems-11e.mjs');
+const OUT = join(here, '..', '..', 'web', 'apps', 'calc', 'src', 'data', 'stratagems-11e.mjs');
 
 // A record is one line with "|" between the fields - but a long text can hold line breaks (Wahapedia's export), and
 // a file can leave its last columns out (the game's import): a line starts a new record when it has the fields up to

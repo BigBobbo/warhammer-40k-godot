@@ -9,6 +9,7 @@
 //      catch-up -> in sync.
 // Screenshots of both pages at each stage.
 //   node packages/net/e2e/board-net.ts [--out DIR]     (needs @w40k/board in the workspace)
+/* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
