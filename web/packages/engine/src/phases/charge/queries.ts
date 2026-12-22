@@ -22,7 +22,6 @@ import { engagementDeps } from '../../rules/targeting-deps.ts';
 import { createTargetingMemo } from '../../rules/visibility.ts';
 import { boundedPx, chargeMinDistanceToTarget, chargeModelPos, chargePathTerrainPenalty, chargeTerrainKeywords, chargeUnitModels, inEngagementRangeBounded, unitOnBoard, MOVEMENT_CAP_EPSILON } from '../../rules/charge.ts';
 import type { BoundedPx } from '../../rules/charge.ts';
-import { SILENT_LOGGER } from '../../engine/context.ts';
 import { alive, distIn, distPx, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, positioned, unitsOf, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from '../../rules/movetypes/common.ts';
 import type { Dict, MoveEnv } from '../../rules/movetypes/common.ts';
 import { UnitStatus } from '../../state/schema.ts';
@@ -88,11 +87,11 @@ export function canUnitCharge(env: MoveEnv, unit: Dict, currentPlayer: number): 
     // Adrenaline Junkies: FactionAbilityManager.unit_has_adrenaline_junkies is false at 11e.
     if (truthy(get(flags, 'advanced', false)) && hasEffectAdvanceAndCharge(unit, env)) {
       canOverride = true;
-      env.ctx.logger.info(`ChargePhase: Unit ${str(get(unit, 'id', 'unknown'))} advanced but has advance_and_charge effect — overriding cannot_charge`);
+      env.ctx.logger.info(() => `ChargePhase: Unit ${str(get(unit, 'id', 'unknown'))} advanced but has advance_and_charge effect — overriding cannot_charge`);
     }
     if (truthy(get(flags, 'fell_back', false)) && hasEffectFallBackAndCharge(unit, env)) {
       canOverride = true;
-      env.ctx.logger.info(`ChargePhase: Unit ${str(get(unit, 'id', 'unknown'))} fell back but has fall_back_and_charge effect — overriding cannot_charge`);
+      env.ctx.logger.info(() => `ChargePhase: Unit ${str(get(unit, 'id', 'unknown'))} fell back but has fall_back_and_charge effect — overriding cannot_charge`);
     }
     if (!canOverride) return false;
   }
@@ -101,11 +100,11 @@ export function canUnitCharge(env: MoveEnv, unit: Dict, currentPlayer: number): 
   if (truthy(get(flags, 'performed_terraform', false))) return false;
   if (truthy(get(flags, 'advanced', false))) {
     if (!hasEffectAdvanceAndCharge(unit, env)) return false;
-    env.ctx.logger.info(`ChargePhase: Unit ${str(get(unit, 'id', 'unknown'))} advanced but has advance_and_charge effect — eligible to charge`);
+    env.ctx.logger.info(() => `ChargePhase: Unit ${str(get(unit, 'id', 'unknown'))} advanced but has advance_and_charge effect — eligible to charge`);
   }
   if (truthy(get(flags, 'fell_back', false))) {
     if (!hasEffectFallBackAndCharge(unit, env)) return false;
-    env.ctx.logger.info(`ChargePhase: Unit ${str(get(unit, 'id', 'unknown'))} fell back but has fall_back_and_charge effect — eligible to charge`);
+    env.ctx.logger.info(() => `ChargePhase: Unit ${str(get(unit, 'id', 'unknown'))} fell back but has fall_back_and_charge effect — eligible to charge`);
   }
   if (truthy(get(flags, 'charged_this_turn', false))) return false;
   if (get(unit, 'embarked_in', null) !== null) return false;
@@ -128,8 +127,7 @@ export function isTargetWithinChargeRange(env: MoveEnv, unitId: string, targetId
 function chargeRangeCheck(env: MoveEnv, unitId: string, targetId: string): { ok: boolean; d: number } {
   const d = chargeMinDistanceToTarget(unitId, targetId, env.state);
   const ok = !isEmpty(unitAt(env.state, unitId)) && !isEmpty(unitAt(env.state, targetId)) && d <= CHARGE_RANGE_INCHES;
-  // The line is formatted only for a logger that keeps it (SILENT_LOGGER drops every line: the sim's default).
-  if (env.ctx.logger !== SILENT_LOGGER) env.ctx.logger.info(gdFormat('[ChargePhase] _is_target_within_charge_range: %s -> %s, min_dist=%.2f", range=%.1f", eligible=%s', [unitId, targetId, d, CHARGE_RANGE_INCHES, str(ok)]));
+  env.ctx.logger.info(() => gdFormat('[ChargePhase] _is_target_within_charge_range: %s -> %s, min_dist=%.2f", range=%.1f", eligible=%s', [unitId, targetId, d, CHARGE_RANGE_INCHES, str(ok)]));
   return { ok, d };
 }
 
@@ -249,7 +247,7 @@ export function isChargeRollSufficient(env: MoveEnv, unitId: string, rolled: num
     if (tried >= 4) break;
     tried++;
     const around = detourChargeCost(env, cand.model, cand.target_model, hasFly, kws, rolled);
-    env.ctx.logger.info(gdFormat('ChargePhase: charge feasibility detour cost %.2f" (roll %d", required %.2f")', [around, rolled, cand.required]));
+    env.ctx.logger.info(() => gdFormat('ChargePhase: charge feasibility detour cost %.2f" (roll %d", required %.2f")', [around, rolled, cand.required]));
     if (around <= rolled + MOVEMENT_CAP_EPSILON) return true;
   }
   return false;
@@ -348,7 +346,7 @@ export function isHeroicInterventionRollSufficient(env: MoveEnv, unitId: string,
     }
   }
   if (nearest > rolled + MOVEMENT_CAP_EPSILON) {
-    env.ctx.logger.info(gdFormat('ChargePhase: HI target %.2f" away is beyond the %d" roll — not within the maximum distance (15.11 / 11.04)', [nearest, rolled]));
+    env.ctx.logger.info(() => gdFormat('ChargePhase: HI target %.2f" away is beyond the %d" roll — not within the maximum distance (15.11 / 11.04)', [nearest, rolled]));
     return false;
   }
   const kws = chargeTerrainKeywords(state, unitId);
@@ -365,7 +363,7 @@ export function isHeroicInterventionRollSufficient(env: MoveEnv, unitId: string,
         const toClose = d - ENGAGEMENT_RANGE_INCHES;
         const penalty = chargePathTerrainPenalty(env, [mp, chargeModelPos(tm)], hasFly, kws);
         const effective = toClose + penalty;
-        if (penalty > 0.0) env.ctx.logger.info(gdFormat('ChargePhase: HI model terrain penalty: %.1f" (FLY=%s), effective distance: %.1f"', [penalty, str(hasFly), effective]));
+        if (penalty > 0.0) env.ctx.logger.info(() => gdFormat('ChargePhase: HI model terrain penalty: %.1f" (FLY=%s), effective distance: %.1f"', [penalty, str(hasFly), effective]));
         if (effective <= rolled) return true;
       }
     }
