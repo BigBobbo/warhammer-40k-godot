@@ -291,7 +291,7 @@ function findAccessors(files: string[]): Map<string, Set<string>> {
 
 // ---------------------------------------------------------------- hook specs
 
-type Kind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe';
+type Kind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe' | 'accumulate';
 
 const TS_TYPE: Record<string, string> = {
   int: 'number',
@@ -449,8 +449,26 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
     neutral: undefined,
     note: 'OVERRIDE kind first: StratagemManager.gd:1898 codex_for(strat).apply returns Array | {diffs, followup} from the one owning dispatcher (SMCodex11e.gd:197-203)',
   },
+  // A list built module by module: BasePhase.gd:83-100 appends each module's phase_start_entries to
+  // _ev_deferred and passes the list so far (`existing`) to every module after Custodes
+  // (SWAbilities11e / SMDetachmentsA / SMDetachmentsB / SMAbilitiesB / SMAbilitiesC / SMAbilitiesA
+  // `phase_start_entries(phase, existing)`), which skip a player already queued. Session Z5.
+  phase_start_entries: {
+    params: [{ name: 'phase', type: 'number', optional: false }, { name: 'existing', type: 'unknown[]', optional: true }],
+    kind: 'accumulate',
+    foldArg: 1,
+    neutral: [],
+    note: 'OVERRIDE kind accumulate(existing): BasePhase.gd:83-100 passes the entries queued so far to each module',
+  },
+  // SMAbilitiesC.gd:664 `var none := {"bonus": 0, "source": ""}` (the reader saw `return none`).
+  sm_ability_c_roll_bonus: { neutral: { bonus: 0, source: '' }, note: 'OVERRIDE neutral {bonus: 0, source: ""}: SMAbilitiesC.gd:664-666 returns `none`' },
   // SMDetachmentsB.gd:309 `return ""` after the MASTERY loop (the reader took the in-loop return).
   doctrine_extra_source: { neutral: '', note: 'OVERRIDE neutral "": SMDetachmentsB.gd:309 returns "" when no Mastery detachment applies' },
+  // {} is "not this move's business" (SMCodexAMovement.gd:689 `return {}`; FightPhase.gd:564-566
+  // returns the gate only when it is non-empty). The reader took the in-move guard at :680
+  // ({valid: false, "No move is in progress"}) as the neutral, which would refuse every
+  // Fight-phase action for a codex-free army. Session Z5-E.
+  fight_move_gate: { neutral: {}, note: 'OVERRIDE neutral {}: SMCodexAMovement.gd:689 returns {} when the action is not the move\'s business; FightPhase.gd:564-566 uses the gate only when non-empty' },
   blocks_charge: { note: 'OVERRIDE note (GODOT DEFECT R5): ChargeMove11e.gd:48 consults CustodesAbilities only; RulesEngine.gd:12077-12081 / ChargePhase.gd:2016-2020 both. Sites keep their own subset (CodexHooks.anyOf)' },
   // Session Z1 (session X's findings, Godot evidence):
   // OrkEnhancements11e.anti_threshold (:744) starts at `best := 6` and the call sites
@@ -559,6 +577,11 @@ export const SPLITS: ReadonlyArray<{ from: string; to: string; modules: readonly
   { from: 'record_cp_discount', to: 'sm_ability_a_record_cp_discount', modules: ['scripts/codex/space_marines/SMAbilitiesA.gd'], note: 'StratagemManager.gd:1377' },
   { from: 'record_cp_discount', to: 'sw_detachment_record_cp_discount', modules: ['scripts/codex/space_wolves/SWDetachments11e.gd'], note: 'StratagemManager.gd:1399' },
   { from: 'record_cp_discount', to: 'sm_detachment_record_cp_discount', modules: ['scripts/codex/space_marines/SMDetachmentsB.gd'], note: 'StratagemManager.gd:1405' },
+  // MovementPhase.gd:1537-1551 (advance) and ChargePhase.gd:838-847 (charge) call SMAbilitiesC.roll_bonus
+  // (SPEAR OF CHOGORIS) and SMAbilitiesA.roll_bonus (ANGEL'S WRATH) one after the other and ADD both;
+  // one `first` hook could not. Session Z5.
+  { from: 'roll_bonus', to: 'sm_ability_c_roll_bonus', modules: ['scripts/codex/space_marines/SMAbilitiesC.gd'], note: 'SPEAR OF CHOGORIS, MovementPhase.gd:1537 / ChargePhase.gd:838' },
+  { from: 'roll_bonus', to: 'sm_ability_a_roll_bonus', modules: ['scripts/codex/space_marines/SMAbilitiesA.gd'], note: "ANGEL'S WRATH, MovementPhase.gd:1545 / ChargePhase.gd:843" },
 ];
 
 function applySplits(funcs: CodexFunc[], sites: Site[]): { funcs: CodexFunc[]; sites: Site[] } {
@@ -740,7 +763,7 @@ function render(specs: HookSpec[], siteCount: number): string {
   for (const s of specs) out.push(`  ${s.name}: ${s.returns};`);
   out.push('}');
   out.push('');
-  out.push("export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe';");
+  out.push("export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe' | 'accumulate';");
   out.push('');
   out.push('/** How the implementations of each hook combine. */');
   out.push('export interface HookKinds {');

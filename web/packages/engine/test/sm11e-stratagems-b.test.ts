@@ -9,16 +9,19 @@
 //
 // NOT PORTED (and why) — each Godot check that needs code no session has
 // ported yet; the equivalent dispatcher / hook check is ported where one exists:
-//   - the "real hook" phase drives: END_COMMAND (CommandPhase, 2.11),
+//   - the "real hook" phase drives (END_COMMAND opening command_phase_main /
+//     command_phase_opponent and BEGIN_NORMAL_MOVE opening UPSTOPPABLE ADVANCE
+//     ARE driven through the real phases, on a copy of the staged state):
 //     SELECT_FIGHTER / pile-in / _ork11e_fod_intercept (FightPhase, 2.15),
 //     SELECT_SHOOTER / SHOOT / ORK11E_REACTIVE_MOVE_* (ShootingPhase, 2.13),
-//     BEGIN_NORMAL_MOVE / reactive moves (MovementPhase, 2.12), the follow-up
+//     the reactive-move follow-ups (MovementPhase, 2.12), the follow-up
 //     execution (strategic reserves placement, HAIL OF VENGEANCE shot): the
 //     window offers and the follow-up dicts are asserted instead;
-//   - SUPPRESSION VOLLEYS / ADAMANTINE TERROR battle-shock rolls:
-//     FactionAbilityManager.force_battle_shock_test needs
-//     CommandPhase._get_effective_leadership / _has_battle_shock_immunity
-//     (2.11): asserted to raise UnportedRuleError naming them;
+//   - SUPPRESSION VOLLEYS / ADAMANTINE TERROR battle-shock rolls read
+//     CommandPhase._get_effective_leadership / _has_battle_shock_immunity as
+//     ctx.services.CommandPhase (2.11, src/phases/command/services.ts):
+//     without the service they raise UnportedRuleError naming it; with
+//     commandPhaseService(ctx) injected the rolls are asserted;
 //   - the GameEventLog (UI) line counts: the logger lines are asserted;
 //   - section I (AIDecisionMaker.decide_window_stratagem, AIPlayer): Phase 4.
 
@@ -28,12 +31,14 @@ import { codexDispatcherFor } from '../src/codex/dispatcher.ts';
 import { codexDispatchers } from '../src/codex/stratagem-dispatchers.ts';
 import { SM_DISPATCHER, validate as dispatcherValidate } from '../src/codex/space_marines/codex.ts';
 import * as B from '../src/codex/space_marines/codex-b.ts';
-import { smCodexBAction, suppressedActive } from '../src/codex/space_marines/codex-b-action.ts';
+import { mobileHelps, smCodexBAction, suppressedActive } from '../src/codex/space_marines/codex-b-action.ts';
 import { fodRoll, smCodexBCombat } from '../src/codex/space_marines/codex-b-combat.ts';
 import { objectiveSecuredBy, groupDistanceInches } from '../src/codex/astartes/common.ts';
 import { Tx } from '../src/core/tx.ts';
 import { cloneValue } from '../src/core/diff.ts';
 import { ork11eAbMods } from '../src/attack/faction.ts';
+import { forceBattleShockTest } from '../src/abilities/faction.ts';
+import { commandPhaseService } from '../src/phases/command/services.ts';
 import { createAttackEnv } from '../src/attack/env.ts';
 import { resolveMeleeAttacks } from '../src/attack/melee.ts';
 import { resolveShoot } from '../src/attack/ranged.ts';
@@ -51,7 +56,8 @@ import { GodotRng } from '../src/rng/pcg32.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { canUseStratagem, getFactionStratagemsForPlayer, getStratagem, getWindowOffers, loadFactionStratagems, onPhaseEnd, onTurnStart, useStratagem } from '../src/stratagems/index.ts';
 import { DATA } from './support/stratagem-goldens.ts';
-import { env, flagsOf, loadFixture, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
+import { act, declineWindows, enterPhase, env, flagsOf, loadFixture, phaseCtx, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
+import { getPendingStratagemWindow } from '../src/engine/windows/state.ts';
 import type { Obj } from './support/sm11e.ts';
 
 const ACTIVE = 'sm11e_m3b_active';
@@ -192,6 +198,20 @@ const phaseEnd = (p: number): void => {
   onPhaseEnd(ctx, S, new Tx(S), p);
 };
 const mods = (actor: Obj, target: Obj, melee: boolean, weapon: Obj = {}): Obj => ork11eAbMods({ ctx, state: S }, actor, target, weapon, melee, S);
+/** Run `fn` with ctx.services.CommandPhase injected (and the seed set: RE.set_test_seed). */
+function withCommandPhase<T>(seed: number, fn: () => T): T {
+  const saved = ctx.services;
+  const savedSeeds = ctx.seeds;
+  ctx.services = { ...saved, CommandPhase: commandPhaseService(ctx) };
+  ctx.seeds = new SeedSource({ testModeSeed: seed });
+  try {
+    return fn();
+  } finally {
+    ctx.services = saved;
+    ctx.seeds = savedSeeds;
+  }
+}
+
 const logCount = (fragment: string): number => logger.lines.filter((l) => l.includes(fragment)).length;
 
 function translate(uid: string, dxIn: number, dyIn: number): void {
@@ -307,7 +327,17 @@ test('B. FOR THE EMPEROR! (command_phase_main / command_phase_opponent): +1 OC, 
   const ai = unit('U_ASSAULT_INTERCESSOR_SQUAD_A');
   const ocModel = ai.models[0];
   const oc0 = modelOc(ai, ocModel, ctx, S);
-  // END_COMMAND opening command_phase_main is CommandPhase (2.11): NOT PORTED; the window use itself:
+  // The real END_COMMAND opens command_phase_main for P1 (on a copy: the window use below runs on S).
+  {
+    const T = cloneValue(S);
+    const pctx = phaseCtx({ logger });
+    enterPhase(pctx, T, PHASE_COMMAND);
+    const r = act(pctx, T, { type: 'END_COMMAND', player: 1 });
+    const pend = getPendingStratagemWindow(T) ?? {};
+    assert.ok(String(pend.window_id ?? '') === 'command_phase_main' && Number(pend.player ?? 0) === 1, `END_COMMAND opens command_phase_main for P1: ${r.error ?? ''} / ${pend.window_id}`);
+    assert.ok(offerIds(pend.offers ?? []).includes(fe), `…offering FOR THE EMPEROR!: ${offerIds(pend.offers ?? [])}`);
+  }
+  // The window use itself:
   const cp0 = cp(1);
   const u = use(1, fe, 'U_ASSAULT_INTERCESSOR_SQUAD_A', { window_id: 'command_phase_main', phase: 'command' });
   assert.ok(u.success && cp(1) === cp0 - 1, `USE FOR THE EMPEROR! succeeds, CP -1: ${u.error ?? ''}`);
@@ -333,6 +363,20 @@ test('B. FOR THE EMPEROR! (command_phase_main / command_phase_opponent): +1 OC, 
   // The window entry CommandPhase opens after END_COMMAND (SMCodexB.opponent_command_window_entries).
   const entries = ctx.codex.concat('opponent_command_window_entries', env(ctx, S), 1) as Obj[];
   assert.deepEqual(entries.map((e) => [e.player, e.window_id]), [[2, 'command_phase_opponent']], 'END_COMMAND (Orks): command_phase_opponent entry for P2');
+  {
+    // The real END_COMMAND (Orks active): decline until P2's command_phase_opponent (Godot _decline_until).
+    const T = cloneValue(S);
+    const pctx = phaseCtx({ logger });
+    enterPhase(pctx, T, PHASE_COMMAND);
+    act(pctx, T, { type: 'END_COMMAND', player: 1 });
+    for (let n = 0; n < 8; n++) {
+      const w = getPendingStratagemWindow(T) ?? {};
+      if (Object.keys(w).length === 0 || (Number(w.player) === 2 && w.window_id === 'command_phase_opponent')) break;
+      act(pctx, T, { type: 'DECLINE_WINDOW_STRATAGEM', player: Number(w.player), window_id: String(w.window_id) });
+    }
+    const pend = getPendingStratagemWindow(T) ?? {};
+    assert.ok(pend.window_id === 'command_phase_opponent' && Number(pend.player) === 2, `END_COMMAND (Orks) opens command_phase_opponent for P2: ${pend.window_id}`);
+  }
   const c2 = cp(2);
   const u2 = use(2, fe2, 'U_ASSAULT_INTERCESSOR_SQUAD_A', { window_id: 'command_phase_opponent', phase: 'command' });
   assert.ok(u2.success && cp(2) === c2 - 1, `USE in the opponent's Command phase succeeds, CP -1: ${u2.error ?? ''}`);
@@ -631,6 +675,46 @@ test('F. PURGATION PUSH / SUPPRESSION VOLLEYS / DOMINATION FIRE (unit_has_shot) 
     (e: unknown) => e instanceof UnportedRuleError && /CommandPhase/.test(String((e as Error).message)),
     'SUPPRESSION VOLLEYS: UnportedRuleError naming the Command phase battle-shock dependency',
   );
+  // r_sv: with the Command phase service.
+  {
+    resetUsage();
+    delete flags('U_FLASH_GITZ_A').battle_shocked;
+    const cpSv = cp(1);
+    const r = withCommandPhase(77, () => use(1, sv, 'U_ERADICATOR_SQUAD_WITH_HEAVY_BOLTERS_A', { window_id: w, unit_id: 'U_ERADICATOR_SQUAD_WITH_HEAVY_BOLTERS_A', hit_unit_ids: ['U_FLASH_GITZ_A'], secondary_id: 'U_FLASH_GITZ_A' }));
+    assert.ok(r.success && cp(1) === cpSv - 1, `USE SUPPRESSION VOLLEYS succeeds, CP -1: ${r.error ?? ''}`);
+    assert.ok(logCount('SUPPRESSION VOLLEYS: ') >= 1 && logCount('battle-shock roll') >= 1, 'Game Log: a battle-shock roll at -1');
+    const line = logger.lines.filter((l) => l.includes('SUPPRESSION VOLLEYS: ') && l.includes('makes a battle-shock roll')).at(-1) ?? '';
+    const m = /makes a battle-shock roll: \[(\d), (\d)\] -1 = (-?\d+) vs Ld (\d+) — (passed|FAILED, battle-shocked)/.exec(line);
+    assert.ok(m !== null, `the roll line: ${line}`);
+    const [d1, d2, total, ld] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+    assert.equal(total, d1 + d2 - 1, '2D6 -1');
+    assert.equal(flags('U_FLASH_GITZ_A').battle_shocked === true, total < ld, 'battle-shocked exactly when the roll fails');
+    // -1 applied: over seeds the failure rate is higher than an unmodified test.
+    let failsMod = 0;
+    let failsPlain = 0;
+    const gitz = unit('U_FLASH_GITZ_A');
+    for (let sd = 500; sd < 560; sd++) {
+      for (const mod of [-1, 0]) {
+        delete flags('U_FLASH_GITZ_A').battle_shocked;
+        const seeds = new SeedSource({ testModeSeed: sd });
+        let g: ReturnType<typeof seeds.make> | null = null;
+        const rng = { randi_range: (a: number, b: number): number => (g ??= seeds.make()).randiRange(a, b) };
+        const fr = forceBattleShockTest(ctx, S, new Tx(S), 'U_FLASH_GITZ_A', commandPhaseService(ctx)._get_effective_leadership(S, 'U_FLASH_GITZ_A'), rng, mod, 't');
+        if (!fr.passed) mod === -1 ? failsMod++ : failsPlain++;
+      }
+    }
+    delete flags('U_FLASH_GITZ_A').battle_shocked;
+    assert.ok(failsMod >= failsPlain && failsMod > 0, `the -1 makes battle-shock more likely (${failsMod} vs ${failsPlain} fails / 60)`);
+    // Immune (FEARLESS / AND THEY SHALL KNOW NO FEAR, CommandPhase.gd:437): no roll, no change.
+    resetUsage();
+    const kw = gitz.meta.keywords;
+    gitz.meta.keywords = [...(kw ?? []), 'FEARLESS'];
+    const before = cloneValue(S.units['U_FLASH_GITZ_A']);
+    const ri = withCommandPhase(77, () => use(1, sv, 'U_ERADICATOR_SQUAD_WITH_HEAVY_BOLTERS_A', { window_id: w, unit_id: 'U_ERADICATOR_SQUAD_WITH_HEAVY_BOLTERS_A', hit_unit_ids: ['U_FLASH_GITZ_A'], secondary_id: 'U_FLASH_GITZ_A' }));
+    assert.ok(ri.success && logCount('is immune to battle-shock — no roll') >= 1, `immune: SUPPRESSION VOLLEYS still used, no roll: ${ri.error ?? ''}`);
+    assert.deepEqual(S.units['U_FLASH_GITZ_A'], before, 'immune: the unit is unchanged');
+    gitz.meta.keywords = kw;
+  }
   // DOMINATION FIRE.
   stage(ACTIVE);
   phase(PHASE_SHOOTING);
@@ -689,9 +773,18 @@ test('G. STAND UNYIELDING / UPSTOPPABLE ADVANCE / MASTERFUL TACTICS', () => {
   stage(REACTIVE);
   phase(PHASE_MOVEMENT);
   assert.equal(can(2, sid(2, CSV_STAND), 'U_ERADICATOR_SQUAD_WITH_MELTA_RIFLES_A', { window_id: 'movement_phase_end', secondary_id: 'obj_home_2' }).can_use, false, "STAND UNYIELDING refused in the opponent's Movement phase");
-  // UPSTOPPABLE ADVANCE (BEGIN_NORMAL_MOVE opening the window: MovementPhase 2.12, NOT PORTED).
+  // UPSTOPPABLE ADVANCE — the real BEGIN_NORMAL_MOVE opens unit_selected_to_move (on a copy).
   stage(ACTIVE);
   const ua = sid(1, CSV_UPSTOPPABLE);
+  {
+    const T = cloneValue(S);
+    const pctx = phaseCtx({ logger });
+    enterPhase(pctx, T, PHASE_MOVEMENT);
+    declineWindows(pctx, T, 6);
+    const r2 = act(pctx, T, { type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_BALLISTUS_DREADNOUGHT_A', player: 1 });
+    const pend = getPendingStratagemWindow(T) ?? {};
+    assert.ok(String(pend.window_id ?? '') === 'unit_selected_to_move' && offerIds(pend.offers ?? []).includes(ua), `BEGIN_NORMAL_MOVE Ballistus opens unit_selected_to_move with UPSTOPPABLE ADVANCE: ${r2.error ?? JSON.stringify(r2.errors ?? '')} / ${pend.window_id}`);
+  }
   phase(PHASE_MOVEMENT);
   const mctx0 = { phase: 'movement', unit_id: 'U_BALLISTUS_DREADNOUGHT_A', move_type: 'normal' };
   assert.ok(offerIds(offers(1, 'unit_selected_to_move', mctx0)).includes(ua), 'unit_selected_to_move offers UPSTOPPABLE ADVANCE on the Ballistus');
@@ -754,6 +847,18 @@ test('H. ARMOURED IMPACT / ADAMANTINE TERROR / GUNSHIP EXTRACTION', () => {
     (err: unknown) => err instanceof UnportedRuleError && /CommandPhase/.test(String((err as Error).message)),
     'ADAMANTINE TERROR: the battle-shock roll raises UnportedRuleError (Command phase, 2.11)',
   );
+  {
+    resetUsage();
+    delete flags('U_MEGANOBZ_A').battle_shocked;
+    const n = logCount('ADAMANTINE TERROR: ');
+    const r2 = withCommandPhase(77, () => use(1, at, 'U_REDEMPTOR_DREADNOUGHT_A', { window_id: 'fight_phase_start' }));
+    assert.ok(r2.success, `USE ADAMANTINE TERROR succeeds: ${r2.error ?? ''}`);
+    assert.ok(logCount('ADAMANTINE TERROR: ') > n && logCount('Meganobz') >= 1, 'the Meganobz made a battle-shock roll at -1 (Game Log)');
+    const line = logger.lines.filter((l) => l.includes('ADAMANTINE TERROR: ') && l.includes('battle-shock roll')).at(-1) ?? '';
+    const m = /\[(\d), (\d)\] -1 = (-?\d+) vs Ld (\d+)/.exec(line);
+    assert.ok(m !== null, `the roll line: ${line}`);
+    assert.equal(flags('U_MEGANOBZ_A').battle_shocked === true, Number(m[3]) < Number(m[4]), 'battle-shocked exactly when the roll fails');
+  }
   stage(REACTIVE);
   phase(PHASE_FIGHT);
   assert.ok(offerTargets(offers(2, 'fight_phase_start', { phase: 'fight' }), sid(2, CSV_ADAMANTINE)).includes('U_REDEMPTOR_DREADNOUGHT_A'), "ADAMANTINE TERROR also in the opponent's Fight phase");
@@ -772,4 +877,38 @@ test('H. ARMOURED IMPACT / ADAMANTINE TERROR / GUNSHIP EXTRACTION', () => {
   stage(ACTIVE);
   phase(PHASE_FIGHT);
   assert.equal(can(1, sid(1, CSV_GUNSHIP), 'U_TERMINATOR_ASSAULT_SQUAD_A', { window_id: 'fight_phase_end' }).can_use, false, 'GUNSHIP EXTRACTION refused at the end of your own Fight phase');
+});
+
+// ---------------------------------------------------------------------------
+// UPSTOPPABLE ADVANCE AI score: SMCodexBAction._mobile_helps (:792) reads
+// TerrainManager.terrain_features (height / dense) — a dense blocker between
+// the unit and its destination that MOBILE passes.
+// ---------------------------------------------------------------------------
+
+test('UPSTOPPABLE ADVANCE: _mobile_helps sees a dense blocker (TerrainManager.can_move_through_11e)', () => {
+  stage(ACTIVE);
+  const uid = 'U_BALLISTUS_DREADNOUGHT_A';
+  const dest = 'U_FLASH_GITZ_A';
+  const centre = (id: string): { x: number; y: number } => {
+    const ms = (unit(id).models as Obj[]).filter((m) => m.alive !== false && m.position);
+    return { x: ms.reduce((a, m) => a + Number(m.position.x), 0) / ms.length, y: ms.reduce((a, m) => a + Number(m.position.y), 0) / ms.length };
+  };
+  const a = centre(uid);
+  const b = centre(dest);
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const ruin = (height: string): Obj => ({
+    id: 'z5_ruin', type: 'ruins', height_category: height, piece_class: 'obstacle',
+    polygon: [{ x: mid.x - 20, y: mid.y - 20 }, { x: mid.x + 20, y: mid.y - 20 }, { x: mid.x + 20, y: mid.y + 20 }, { x: mid.x - 20, y: mid.y + 20 }],
+  });
+  S.board = S.board ?? {};
+  const kws = (unit(uid).meta.keywords ?? []).map((k: unknown) => String(k).toUpperCase());
+  assert.ok(!kws.includes('INFANTRY') && !kws.includes('MOBILE'), `the Ballistus does not already pass dense terrain: ${kws}`);
+  S.board.terrain_features = [];
+  assert.equal(mobileHelps(S, uid, dest), false, 'open ground: MOBILE does not help');
+  S.board.terrain_features = [ruin('tall')];
+  assert.equal(mobileHelps(S, uid, dest), true, 'a tall dense ruin across the line: blocked without MOBILE, passable with it');
+  const score = smCodexBAction.aiScore!(env(ctx, S), getStratagem(ctx, S, sid(1, CSV_UPSTOPPABLE)), 1, uid, 'unit_selected_to_move', { target_unit_ids: [dest] });
+  assert.equal(score, 2.2, 'UPSTOPPABLE ADVANCE AI score 2.2 with the blocker');
+  S.board.terrain_features = [ruin('low')];
+  assert.equal(mobileHelps(S, uid, dest), false, 'a low (1.5") ruin is not a solid blocker');
 });
