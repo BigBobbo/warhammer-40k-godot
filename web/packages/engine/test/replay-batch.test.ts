@@ -47,7 +47,7 @@ test('the replay batch has bundles', () => {
 });
 
 test('the Space Marines / Space Wolves batch has bundles, each in its MANIFEST with that sha256', () => {
-  assert.ok(ASTARTES_FILES.length >= 7, `only ${ASTARTES_FILES.length} bundles in test/fixtures/replay-astartes/`);
+  assert.ok(ASTARTES_FILES.length >= 12, `only ${ASTARTES_FILES.length} bundles in test/fixtures/replay-astartes/`);
   const M = JSON.parse(readFileSync(new URL('MANIFEST.json', ASTARTES), 'utf8')) as Obj;
   const byFile = new Map<string, Obj>((M.bundles as Obj[]).map((b) => [b.file as string, b]));
   for (const f of ASTARTES_FILES) {
