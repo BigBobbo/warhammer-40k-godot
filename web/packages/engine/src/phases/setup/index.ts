@@ -15,3 +15,8 @@ import { scoutPhase } from './scout.ts';
 import { formationsPhase } from './formations.ts';
 
 export const SETUP_PHASE_HANDLERS: readonly PhaseHandler[] = [formationsPhase, rollOffPhase, deploymentPhase, redeploymentPhase, firstTurnRollOffPhase, scoutPhase];
+export { newGameState, defaultState, LAYOUT_SOURCE, CARD_DATA_VERSION } from './new-game.ts';
+export type { NewGameOptions } from './new-game.ts';
+export { UnportedRuleError } from '../unported.ts';
+export { servicesOf, DEFAULT_SERVICES } from '../services.ts';
+export type { RulesServices, CharacterAttachmentManagerPort, TransportManagerPort, FactionAbilityManagerPort } from '../services.ts';
