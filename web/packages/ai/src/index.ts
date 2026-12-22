@@ -40,3 +40,4 @@ export { registerAll, PHASE_OWNERS } from './phases/register.ts';
 export { enginePorts, stateSecondaries } from './ports/engine.ts';
 export * as reactiveWindow from './reactive/window.ts';
 export { AiWindowDecider } from './reactive/window-decider.ts';
+export { AiDecider } from './reactive/decider.ts';

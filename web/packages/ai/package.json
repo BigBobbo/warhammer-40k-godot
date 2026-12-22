@@ -45,9 +45,10 @@
     "./driver/loop": "./src/driver/loop.ts",
     "./driver/replay-oracle": "./src/driver/replay-oracle.ts",
     "./driver/available": "./src/driver/available.ts",
-    "./eval/stratagems": "./src/eval/stratagems.ts",
     "./phases/command": "./src/phases/command.ts",
-    "./phases/scoring": "./src/phases/scoring.ts"
+    "./phases/scoring": "./src/phases/scoring.ts",
+    "./reactive/decider": "./src/reactive/decider.ts",
+    "./reactive/secondaries": "./src/reactive/secondaries.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
