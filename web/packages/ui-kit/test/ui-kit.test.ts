@@ -22,6 +22,7 @@ import * as forms from '../src/forms.ts';
 import * as prompt from '../src/prompt.ts';
 import { mountHud } from '../src/hud.ts';
 import { unitCardView } from '../src/unit-card.ts';
+import { stratagemListView } from '../src/stratagems.ts';
 import { endPhaseRequest } from '../src/endphase.ts';
 import type { Hud } from '../src/hud.ts';
 import { mountPrompt, pendingRequests, promptHtml, requestFromResult, windowRequest } from '../src/prompt.ts';
@@ -432,4 +433,16 @@ test('window card labels follow StratagemDialog.gd:601-640 (hand-built offers: a
     `${name} (1 CP)`, `Upgrade on ${name} (2 CP): also gains [LANCE]`,
     'Option A',
   ]);
+});
+
+test('stratagem list: no row twice — the 10e core rows retired at 11e (edition_max) are left out; each listed name is unique per group', () => {
+  for (const sc of scenarios().scenarios) {
+    const v = stratagemListView(modelFor(sc));
+    for (const g of v.groups) {
+      const names = g.rows.map((r) => r.name);
+      assert.equal(new Set(names).size, names.length, `${sc.id} ${g.name}: ${names.join(', ')}`);
+    }
+    const all = v.groups.flatMap((g) => g.rows.map((r) => r.id));
+    for (const id of ['command_re_roll', 'insane_bravery', 'heroic_intervention']) assert.ok(!all.includes(id) || !all.includes(`${id}_11e`), `${sc.id}: ${id} and ${id}_11e both listed`);
+  }
 });
