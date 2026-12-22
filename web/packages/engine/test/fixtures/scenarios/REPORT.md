@@ -32,8 +32,8 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 6, 7, 9): 419 run
 
-- pass: 387
-- fail: 13
+- pass: 390
+- fail: 10
 - blocked (UnportedRuleError of another item): 0
 - unsupported (reached a Godot member / call with no engine equivalent): 19
 - harness error: 0
@@ -52,9 +52,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | sm11e_ab_c_combat_embarkation | 10 execute_script | script error: invalid access to property or key 'window_id' |
 | sm11e_ab_c_command_cards | 5 execute_script | script error: invalid access to property or key 'window_id' |
 | sm11e_ab_c_movement_cards | 4 execute_script | script error: invalid access to property or key 'window_id' |
-| sw11e_ab_command_cards | 5 execute_script | script error: invalid access to property or key 'window_id' |
-| sw11e_ab_movement_cards | 4 execute_script | script error: invalid access to property or key 'window_id' |
-| sw11e_ab_slayers_oath | 4 execute_script | script error: invalid access to property or key 'window_id' |
 
 ### unsupported
 

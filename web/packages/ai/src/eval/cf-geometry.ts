@@ -12,16 +12,13 @@
 //   TerrainManager.get_engagement_range_for_positions  geometry engagementRangeForPositions
 //   TerrainManager.calculate_charge_terrain_penalty    geometry chargeTerrainPenalty
 //
-// Also `engineTerrainPort`: a TerrainPort (context.ts) whose charge / movement
-// terrain penalties are the engine's; the hidden / detection queries stay the
-// owner's stubs (pass the result through createAiContext's `ports.terrain`).
+// The TerrainPort is context.ts `engineTerrain` (createAiContext's default).
 
 import { vec, type V } from '@w40k/engine/compat';
 import type { EngineContext, State } from '@w40k/engine/core';
-import { chargeTerrainPenalty, engagementRangeForPositions, makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
-import { placement } from '@w40k/engine/phases/setup';
+import { chargeTerrainPenalty, engagementRangeForPositions, makeShape, overlapsAnyWall, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
+import { placement, setupQueries } from '@w40k/engine/phases/setup';
 import { distIn, inEngagementRange, verticalIn } from '@w40k/engine/rules/movetypes';
-import { type TerrainPort, engineTerrain } from '../context.ts';
 import type { Dict } from '../gd.ts';
 
 /** Measurement DISTANCE_TOLERANCE_INCHES */
@@ -55,21 +52,12 @@ export function engineCfGeometry(engine: EngineContext, state: State): CfGeometr
       if (distIn(a, b) > 2.0 + DISTANCE_TOLERANCE_INCHES) return false;
       return verticalIn(a, b) <= 5.0 + DISTANCE_TOLERANCE_INCHES;
     },
+    // placement.modelOverlapsAnyWall, with this geometry's cached terrain features (it rebuilds them per call).
     overlapsAnyWall: (model, keywords = []) =>
-      placement.modelOverlapsAnyWall(engine, state, model, posOrZero(model), Number(model.rotation ?? 0.0), keywords),
+      !setupQueries.keywordsSkipCollision(engine, keywords)
+      && overlapsAnyWall(placement.geomModel(model, posOrZero(model), Number(model.rotation ?? 0.0)), keywords.map(String), features(), {}, 11),
     engagementRangeForPositions: (a, b) => engagementRangeForPositions(placement.pxToPoint(a), placement.pxToPoint(b), features(), 11),
     chargeTerrainPenalty: (from, to, hasFly, keywords) =>
       chargeTerrainPenalty(placement.pxToPoint(from), placement.pxToPoint(to), hasFly, keywords.map(String), features(), 11),
   };
-}
-
-/**
- * A TerrainPort with the engine's charge terrain penalty. Movement penalty,
- * can_move_through, hidden and detection range are not needed by the charge /
- * fight deciders and stay NotPortedError (owners R / O).
- */
-export function engineTerrainPort(engine: EngineContext, state: State): TerrainPort {
-  const g = engineCfGeometry(engine, state);
-  // (AI4 merge) the rest of the port is the context's engine-backed TerrainManager (AI3).
-  return { ...engineTerrain(engine, state), calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => g.chargeTerrainPenalty(from, to, hasFly, keywords) };
 }

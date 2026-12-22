@@ -140,21 +140,6 @@
    "at": 8,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.get_unit_movement() has no engine equivalent)"
   },
-  "sw11e_ab_command_cards": {
-   "outcome": "fail",
-   "at": 5,
-   "cause": "Z3b: the Space Wolves ability-card window never opens: the Space Wolves codex module (registerSpaceWolves, claude/w40k-z3b-space-wolves) is not in CODEX_MODULES on epic-bell yet; the step reads .window_id of the empty pending window"
-  },
-  "sw11e_ab_movement_cards": {
-   "outcome": "fail",
-   "at": 4,
-   "cause": "Z3b: the Space Wolves ability-card window never opens: the Space Wolves codex module (registerSpaceWolves, claude/w40k-z3b-space-wolves) is not in CODEX_MODULES on epic-bell yet; the step reads .window_id of the empty pending window"
-  },
-  "sw11e_ab_slayers_oath": {
-   "outcome": "fail",
-   "at": 4,
-   "cause": "Z3b: the Space Wolves ability-card window never opens: the Space Wolves codex module (registerSpaceWolves, claude/w40k-z3b-space-wolves) is not in CODEX_MODULES on epic-bell yet; the step reads .window_id of the empty pending window"
-  },
   "terrain_scatter_toggle": {
    "outcome": "unsupported",
    "at": 8,

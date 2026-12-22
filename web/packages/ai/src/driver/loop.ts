@@ -40,6 +40,7 @@ import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
 import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
 import { AiDecider } from '../reactive/decider.ts';
+import { guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
 export const MAX_ACTIONS_PER_PHASE = 200;
@@ -78,6 +79,12 @@ export interface DriverOptions {
    * false leaves engine.decider untouched.
    */
   installDecider?: boolean;
+  /**
+   * GameState.create_snapshot() (src/driver/snapshot.ts): 'view' (default) hands deciders the
+   * live state, 'clone' a structuredClone as Godot does, 'check' a guard view that throws on any
+   * write or stale read (test/snapshot-guard.test.ts runs the recorded games with it).
+   */
+  snapshotMode?: SnapshotMode;
 }
 
 export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
@@ -128,8 +135,15 @@ export class AiDriver implements ScoutDriver {
     return this.o.mem;
   }
 
+  /** Bumped whenever the live state may change (every dispatch, phase start): snapshot staleness. */
+  #epoch = 0;
+
   snapshot(): Dict {
-    return structuredClone(this.state) as Dict;
+    const mode = this.o.snapshotMode ?? 'view';
+    if (mode === 'view') return this.state as Dict;
+    if (mode === 'clone') return structuredClone(this.state) as Dict;
+    patchStructuredCloneForGuards();
+    return guardedView(this.state, () => this.#epoch, this.#epoch) as Dict;
   }
 
   available(): Dict[] {
@@ -171,6 +185,7 @@ export class AiDriver implements ScoutDriver {
 
   /** Start play in meta.phase (new game / loaded state): PhaseManager enters it. */
   start(): void {
+    this.#epoch += 1;
     this.#handleEvents(startPhase(this.engine, this.state, { observer: this.o.observer }));
   }
 
@@ -180,6 +195,8 @@ export class AiDriver implements ScoutDriver {
     this.o.beforeSubmit?.(this.state);
     const r = this.o.dispatch !== undefined ? this.o.dispatch(act) : dispatch(this.engine, this.state, act, { observer: this.o.observer });
     this.submitted += 1;
+    // The state may have changed unless the action was refused before the phase processed it.
+    if (r.success || !(r.failure === 'invalid' || r.failure === 'no_handler' || r.failure === 'unported_action')) this.#epoch += 1;
     const out: SubmitResult = { success: r.success, error: r.error, errors: r.errors, result: (r.result ?? {}) as Dict, dispatch: r };
     if (r.success) this.accepted += 1;
     this.o.onSubmit?.(action, out);
