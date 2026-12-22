@@ -70,6 +70,7 @@ test('with MOVEMENT completed by the engine, 36 of 40 SHOOTING segments are exac
 test('the registered SHOOTING handler exposes availableActions, and every offered action validates (cf games, every SHOOTING hash point)', () => {
   type Avail = { availableActions?: (c: EngineContext, s: Obj) => Obj[] };
   let points = 0;
+  let stamped = 0;
   const types = new Map<string, number>();
   for (const file of CF) {
     const source = load(file);
@@ -81,8 +82,13 @@ test('the registered SHOOTING handler exposes availableActions, and every offere
         const h = ctx.registry.get(Phase.SHOOTING) as unknown as PhaseHandler & Avail;
         assert.equal(typeof h.availableActions, 'function');
         const st = cloneValue(s);
+        const direct = cloneValue(s);
         const offered = h.availableActions!(ctx, st);
-        assert.deepEqual(offered, availableActions(shootingFor(ctx, st, null)), `${file}: handler = ShootingPhase.get_available_actions`);
+        assert.deepEqual(offered, availableActions(shootingFor(ctx, direct, null)), `${file}: handler = ShootingPhase.get_available_actions`);
+        // Godot's get_available_actions runs on the live GameState and its queries stamp lazily
+        // resolved loadouts into it (hashed): the handler must leave exactly the same writes.
+        assert.deepEqual(st, direct, `${file}: availableActions writes the caller's state as Godot's get_available_actions does`);
+        if (JSON.stringify(st) !== JSON.stringify(s)) stamped++;
         for (const a of offered) {
           const v = h.validate(ctx, st, a as never);
           assert.equal(v.valid, true, `${file}: offered ${JSON.stringify(a)} does not validate: ${(v.errors ?? []).join('; ')}`);
@@ -95,5 +101,6 @@ test('the registered SHOOTING handler exposes availableActions, and every offere
     replaySegments(source, Phase.SHOOTING, { ...opts, ctxFor: (src, entry) => (ctx = ctxFor(src, entry)) });
   }
   assert.ok(points > 100, `${points} hash points`);
+  assert.ok(stamped > 0, 'some hash point had loadouts left to stamp (the live-state write is exercised)');
   for (const t of ['SELECT_SHOOTER', 'SKIP_UNIT', 'END_SHOOTING']) assert.ok((types.get(t) ?? 0) > 0, `${t} offered: ${JSON.stringify([...types])}`);
 });

@@ -12,7 +12,6 @@ import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows
 import { baseValidate } from '../base.ts';
 import { SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor } from './phase.ts';
 import { availableActions as queryAvailableActions } from './queries.ts';
-import { stampSafeView } from '../../data/loadout/view.ts';
 type Dict = { [key: string]: any };
 
 export { ShootingPhase, shootingFor, SHOOTING_ACTIONS, SAVE_LOCKED_ACTIONS, SHOOTING_WINDOW_SPEC, createResult, applySetDiffsToBoard } from './phase.ts';
@@ -130,8 +129,10 @@ function shootingUnrecordedCompletion(ctx: EngineContext, state: State, _step: {
  * (packages/ai driver/available.ts) duck-types `availableActions(ctx, state)`.
  */
 export function shootingAvailableActions(ctx: EngineContext, state: State): Dict[] {
-  // A query: run on a stamp-safe view so the lazy loadout stamping never writes the caller's state.
-  return queryAvailableActions(shootingFor(ctx, stampSafeView(state), null));
+  // On the caller's (live) state, as Godot's AI calls ShootingPhase.get_available_actions on
+  // GameState: its queries stamp lazily resolved loadouts (_loadout_version / _loadout_checked /
+  // per-model loadouts) into the live units, and Godot's recorded hashes include those writes.
+  return queryAvailableActions(shootingFor(ctx, state, null));
 }
 
 export const shootingPhase: PhaseHandler & { availableActions: typeof shootingAvailableActions } = {
