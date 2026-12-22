@@ -12,16 +12,19 @@
 //   TerrainManager.get_engagement_range_for_positions  geometry engagementRangeForPositions
 //   TerrainManager.calculate_charge_terrain_penalty    geometry chargeTerrainPenalty
 //
-// Also `engineTerrainPort`: a TerrainPort (context.ts) whose charge / movement
-// terrain penalties are the engine's; the hidden / detection queries stay the
-// owner's stubs (pass the result through createAiContext's `ports.terrain`).
+// Also `engineTerrainPort`: context.ts `engineTerrain` (createAiContext's
+// default) with the charge terrain penalty taken from engineCfGeometry, which
+// converts px -> inches the way Godot does (Vector2 / 40 in float32,
+// placement.pxToPoint / terrainFeatures). engineTerrain's own
+// calculateChargeTerrainPenalty divides in double (pxToIn) and misses Godot on
+// recorded charge moves (charge-move oracle g12; cf decision oracle).
 
 import { vec, type V } from '@w40k/engine/compat';
 import type { EngineContext, State } from '@w40k/engine/core';
 import { chargeTerrainPenalty, engagementRangeForPositions, makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
 import { placement } from '@w40k/engine/phases/setup';
 import { distIn, inEngagementRange, verticalIn } from '@w40k/engine/rules/movetypes';
-import { NotPortedError, type TerrainPort } from '../context.ts';
+import { engineTerrain, type TerrainPort } from '../context.ts';
 import type { Dict } from '../gd.ts';
 
 /** Measurement DISTANCE_TOLERANCE_INCHES */
@@ -63,20 +66,8 @@ export function engineCfGeometry(engine: EngineContext, state: State): CfGeometr
   };
 }
 
-/**
- * A TerrainPort with the engine's charge terrain penalty. Movement penalty,
- * can_move_through, hidden and detection range are not needed by the charge /
- * fight deciders and stay NotPortedError (owners R / O).
- */
+/** engineTerrain with Godot's charge terrain penalty (see the header). Pass it as createAiContext's `ports.terrain`. */
 export function engineTerrainPort(engine: EngineContext, state: State): TerrainPort {
   const g = engineCfGeometry(engine, state);
-  const r = 'R (movement / terrain movement / engagement)' as const;
-  const o = 'O (LoS / targeting / RulesEngine)' as const;
-  return {
-    calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => g.chargeTerrainPenalty(from, to, hasFly, keywords),
-    calculateMovementTerrainPenalty: () => { throw new NotPortedError(r, 'TerrainManager.calculate_movement_terrain_penalty'); },
-    canMoveThrough11e: () => { throw new NotPortedError(r, 'TerrainManager.can_move_through_11e'); },
-    isModelHidden: () => { throw new NotPortedError(o, 'TerrainManager.is_model_hidden'); },
-    detectionRangeBaseInches: () => { throw new NotPortedError(o, 'TerrainManager.detection_range_base_inches'); },
-  };
+  return { ...engineTerrain(engine, state), calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => g.chargeTerrainPenalty(from, to, hasFly, keywords) };
 }
