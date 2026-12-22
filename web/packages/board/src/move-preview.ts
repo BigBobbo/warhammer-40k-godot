@@ -86,6 +86,20 @@ export interface MovePreview {
   coherency: { lines: CoherencyLine[]; coherent: boolean; status: string } | null;
   /** Engagement-range rings around the enemy models (shown while the move is under way). */
   erRings: EngagementRing[];
+  /** MovementController._update_board_edge_warning (T-094): the destination's centre is within 1.5" of a board edge. */
+  nearEdge: boolean;
+}
+
+/** MovementController.BOARD_EDGE_WARNING_INCHES. */
+export const BOARD_EDGE_WARNING_INCHES = 1.5;
+
+/** MovementController._update_board_edge_warning: `p` (board px) is within 1.5" of an edge of `state`'s board. */
+export function nearBoardEdge(state: Dict, p: P): boolean {
+  const size = (state.board && typeof state.board === 'object' && state.board.size) || {};
+  const w = (typeof size.width === 'number' ? size.width : 44) * PX_PER_INCH;
+  const h = (typeof size.height === 'number' ? size.height : 60) * PX_PER_INCH;
+  const m = BOARD_EDGE_WARNING_INCHES * PX_PER_INCH;
+  return p.x < m || p.x > w - m || p.y < m || p.y > h - m;
 }
 
 /** MovementController._show_er_overlay: one ring per alive enemy model, at its base radius + engagement range (base edge to base edge). */
@@ -150,6 +164,7 @@ export function movePreview(i: MovePreviewInput): MovePreview {
     rejection,
     coherency,
     erRings: engagementRings(state, unitId),
+    nearEdge: nearBoardEdge(state, dest),
   };
 }
 
@@ -157,7 +172,7 @@ const f1 = (x: number): string => x.toFixed(1);
 
 /** The overlay markup (board px): range circle, ruler runs, coherency lines, readout label. Drawn without pointer events. */
 export function movePreviewSvg(p: MovePreview): string {
-  const out: string[] = [`<g class="move-preview" data-unit="${esc(p.unitId)}" data-model="${esc(p.modelId)}" data-clamped="${p.clamped}" data-cost="${f1(p.costInches)}" data-left="${p.leftAfterInches === null ? '' : f1(p.leftAfterInches)}" data-penalty="${f1(p.terrainPenaltyInches)}" data-rejection="${esc(p.rejection)}" data-ruler="${esc(p.rulerLabel)}" pointer-events="none">`];
+  const out: string[] = [`<g class="move-preview" data-unit="${esc(p.unitId)}" data-model="${esc(p.modelId)}" data-clamped="${p.clamped}" data-cost="${f1(p.costInches)}" data-left="${p.leftAfterInches === null ? '' : f1(p.leftAfterInches)}" data-penalty="${f1(p.terrainPenaltyInches)}" data-rejection="${esc(p.rejection)}" data-ruler="${esc(p.rulerLabel)}" data-near-edge="${p.nearEdge}" pointer-events="none">`];
   out.push(engagementRingsSvg(p.erRings));
   if (p.leftBeforeInches !== null && p.leftBeforeInches > 0) {
     out.push(`<circle class="range-circle" data-inches="${f1(p.leftBeforeInches)}" cx="${n(p.from.x)}" cy="${n(p.from.y)}" r="${n(p.leftBeforeInches * PX_PER_INCH)}" fill="#1ea84a" fill-opacity="0.06" stroke="#1ea84a" stroke-opacity="0.7" stroke-width="3" stroke-dasharray="10 8"/>`);
@@ -179,12 +194,13 @@ export function movePreviewSvg(p: MovePreview): string {
   if (p.terrainPenaltyInches > 0.05) lines.push(`+${f1(p.terrainPenaltyInches)}" terrain`);
   if (p.clamped) lines.push('clamped to the move');
   if (p.coherency) lines.push(p.coherency.status);
+  if (p.nearEdge) lines.push('[Near Edge!]');
   // below-right of the measured model: the ghost's own engine reason is drawn above it
   const x = p.dest.x + 30;
   let y = p.dest.y + 56;
   out.push(`<g class="move-readout" font-family="sans-serif" font-size="24" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="5">`);
   for (const t of lines) {
-    const fill = t === 'Out of coherency' || t.endsWith('out of reach') ? '#e01e1e' : t.startsWith('+') ? '#8a5a00' : '#1a1a1a';
+    const fill = t === 'Out of coherency' || t.endsWith('out of reach') ? '#e01e1e' : t === '[Near Edge!]' ? '#ff6633' : t.startsWith('+') ? '#8a5a00' : '#1a1a1a';
     out.push(`<text x="${n(x)}" y="${n(y)}" fill="${fill}">${esc(t)}</text>`);
     y += 28;
   }

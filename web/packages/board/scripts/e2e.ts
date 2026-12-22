@@ -36,7 +36,7 @@ interface Loc {
   getAttribute(n: string): Promise<string | null>;
   textContent(): Promise<string | null>;
   click(): Promise<void>;
-  locator(s: string): Loc;
+  locator(s: string, o?: { hasText?: string }): Loc;
   allTextContents(): Promise<string[]>;
 }
 interface Keyboard {
@@ -254,6 +254,39 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.mouse.up();
     await page.keyboard.up('Shift');
     check((await page.locator('#board').getAttribute('data-hash')) === hBefore, 'cancelled: state unchanged');
+  }
+
+  // board-edge warning (MovementController._update_board_edge_warning, T-094): the measured model within 1.5" of an edge
+  {
+    const off = await page.evaluate((u: string) => {
+      const st = (window as any).__board.session.state;
+      const W = st.board.size.width * 40, H = st.board.size.height * 40;
+      const m = st.units[u].models.find((q: any) => q.alive !== false);
+      const { x, y } = m.position;
+      const d = [[x, -1, 0], [W - x, 1, 0], [y, 0, -1], [H - y, 0, 1]].sort((a, b) => a[0] - b[0])[0];
+      const go = d[0] - 40; // to 1" from that edge
+      return { dx: d[1] * go, dy: d[2] * go, away: { dx: -d[1] * 80, dy: -d[2] * 80 }, edgeIn: d[0] / 40 };
+    }, ILLEGAL);
+    const a = await screenOf(ILLEGAL);
+    await page.mouse.move(a.x, a.y);
+    await page.keyboard.down('Shift');
+    await page.mouse.down();
+    const c = await screenOf(ILLEGAL, off.away.dx, off.away.dy);
+    await page.mouse.move(c.x, c.y, { steps: 8 });
+    await page.waitForFunction(() => !!document.querySelector('#board svg g.move-preview'), undefined, { timeout: 10000 });
+    const mp = page.locator('#board svg g.move-preview');
+    check((await mp.getAttribute('data-near-edge')) === 'false' && !((await mp.locator('text').allTextContents()).join(' ')).includes('Near Edge'), `edge warning: none dragged 2" back from the edge (model ${off.edgeIn.toFixed(1)}" from the edge)`);
+    const b = await screenOf(ILLEGAL, off.dx, off.dy);
+    await page.mouse.move(b.x, b.y, { steps: 8 });
+    await page.waitForFunction(() => document.querySelector('#board svg g.move-preview')?.getAttribute('data-near-edge') === 'true', undefined, { timeout: 10000 }).catch(() => undefined);
+    check((await mp.getAttribute('data-near-edge')) === 'true', 'edge warning: the ghost 1" from the board edge is near it');
+    const warn = mp.locator('text', { hasText: '[Near Edge!]' });
+    check((await warn.count()) === 1 && (await warn.getAttribute('fill')) === '#ff6633', 'edge warning: "[Near Edge!]" in orange in the readout');
+    await page.screenshot({ path: join(out, `board-p5-near-edge${SFX}.png`), fullPage: true });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    check((await page.locator('#board').getAttribute('data-hash')) === hBefore, 'edge warning drag cancelled: state unchanged');
   }
 
   // an illegal drop inside the move: a delta the engine refuses (overlap / wall / engagement)

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
 import type { LiveSession } from '../src/index.ts';
-import { movePreview, movePreviewSvg, PX_PER_INCH } from '../src/move-preview.ts';
+import { movePreview, movePreviewSvg, nearBoardEdge, PX_PER_INCH } from '../src/move-preview.ts';
 import { B, engineTables } from './support/cf-g01.ts';
 
 type Dict = { [key: string]: any };
@@ -98,4 +98,23 @@ test('confirmed paths: after a confirmed move, original -> final position per mo
   for (const p of paths) assert.ok(Math.abs(p.to.x - p.from.x - -55) < 0.01 && Math.abs(p.to.y - p.from.y - 23) < 0.01, JSON.stringify(p));
   assert.match(confirmedPathsSvg(paths, '#3d7bd9'), new RegExp(`class="move-trails" data-count="${before.length}"`));
   assert.deepEqual(confirmedPaths(s.state, 'U_CUSTODIAN_GUARD_A'), [], 'no move, no trails');
+});
+
+test('board-edge warning (MovementController._update_board_edge_warning, T-094): within 1.5" of an edge', () => {
+  const { ms, m } = setup();
+  const w = Number(ms.state.board.size.width) * PX_PER_INCH;
+  const h = Number(ms.state.board.size.height) * PX_PER_INCH;
+  assert.equal(nearBoardEdge(ms.state, { x: w / 2, y: h / 2 }), false, 'centre');
+  assert.equal(nearBoardEdge(ms.state, { x: 1.4 * PX_PER_INCH, y: h / 2 }), true, 'left 1.4"');
+  assert.equal(nearBoardEdge(ms.state, { x: 1.6 * PX_PER_INCH, y: h / 2 }), false, 'left 1.6"');
+  assert.equal(nearBoardEdge(ms.state, { x: w / 2, y: h - 1 * PX_PER_INCH }), true, 'bottom 1"');
+  assert.equal(nearBoardEdge(ms.state, { x: w - 0.5 * PX_PER_INCH, y: h / 2 }), true, 'right 0.5"');
+  const from = { x: Number(m.position.x), y: Number(m.position.y) };
+  const far = movePreview({ ...ms, unitId: U, sourceUnitId: U, modelId: String(m.id), from, cursor: from });
+  assert.equal(far.nearEdge, nearBoardEdge(ms.state, from));
+  const edge = movePreview({ ...ms, unitId: U, sourceUnitId: U, modelId: String(m.id), from, cursor: { x: PX_PER_INCH, y: from.y }, clamp: false });
+  assert.equal(edge.nearEdge, true);
+  const svg = movePreviewSvg(edge);
+  assert.match(svg, /data-near-edge="true"/);
+  assert.match(svg, /fill="#ff6633">\[Near Edge!\]<\/text>/);
 });
