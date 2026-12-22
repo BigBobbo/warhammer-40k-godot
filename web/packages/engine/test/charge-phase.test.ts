@@ -600,3 +600,18 @@ test('preview: chargeTargetsFromMoves / chargeModelDrop / chargeRequirement', as
   const back = chargeModelDrop(ctx, state, 'U_CHG', 'm1', [{ x: b0[0], y: b0[1] }, { x: b0[0] - 2 * PX, y: b0[1] }], ['U_TGT']);
   assert.ok(!back.ok && back.errors.some((e) => e.category === 'DIRECTION'), JSON.stringify(back.errors));
 });
+
+test('CHARGE_PHASE_HANDLER.availableActions is ChargePhase.get_available_actions (the AI driver duck-type), every offer validates', () => {
+  assert.equal(CHARGE_PHASE_HANDLER.availableActions, chargeAvailableActions);
+  const { ctx, state } = enter(pair(8.0));
+  const acts = CHARGE_PHASE_HANDLER.availableActions(ctx, state);
+  const types = acts.map((a) => a.type);
+  assert.ok(types.includes('DECLARE_CHARGE') && types.includes('SKIP_CHARGE') && types.includes('END_CHARGE'), JSON.stringify(acts));
+  assert.equal(acts.find((a) => a.type === 'DECLARE_CHARGE')!.actor_unit_id, 'U_CHG', "the active player's unit within 12\" of an enemy");
+  assert.ok(acts.every((a) => a.actor_unit_id === undefined || a.actor_unit_id === 'U_CHG'), 'never the enemy unit');
+  for (const a of acts) assert.equal(CHARGE_PHASE_HANDLER.validate(ctx, state, a as Action).valid, true, `${a.type} validates`);
+  // Out of range (13"): no DECLARE_CHARGE, still SKIP / END.
+  const far = enter(pair(13.0));
+  const farTypes = CHARGE_PHASE_HANDLER.availableActions(far.ctx, far.state).map((a) => a.type);
+  assert.ok(!farTypes.includes('DECLARE_CHARGE') && farTypes.includes('END_CHARGE'), JSON.stringify(farTypes));
+});

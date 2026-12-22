@@ -80,9 +80,12 @@ export interface PhaseHandler {
    * that action (inferred from the phase state and Godot's recorded writes of
    * the phase step: `step.changes`, the source of an AI decision the action
    * carried, e.g. a set-up's positions; empty when the recording has no
-   * diffs) and dispatches it. Null: none can be inferred.
+   * diffs) and dispatches it. Null: none can be inferred. `laterChanges`: the recorded changes
+   * (replay + unrecorded diffs) of the action step right after the phase change, where Godot's
+   * writes made AFTER the transition inside the completing action land (e.g. ChargePhase's
+   * APPLY_HEROIC_INTERVENTION_MOVE completes the phase before its move diffs are applied).
    */
-  unrecordedCompletion?(ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[] }): Action | null;
+  unrecordedCompletion?(ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[]; laterChanges?: readonly Change[] }): Action | null;
 }
 
 export class PhaseRegistry {

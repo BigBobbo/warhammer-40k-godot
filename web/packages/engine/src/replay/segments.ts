@@ -115,6 +115,12 @@ export interface ExitCheck {
   missing: string[];
   /** Paths the engine wrote whose value differs from Godot's after the transition. Only hashed paths are compared. */
   wrong: string[];
+  /**
+   * Engine writes Godot made AFTER the transition's hash point, inside the completing action
+   * (e.g. ChargePhase's HI move, applied after phase_completed: .llm/godot-defects-copied.md Y5-5):
+   * found, with the engine's value, in the next action's unrecorded_diffs. Not wrong.
+   */
+  deferred?: string[];
 }
 
 export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash'> {
@@ -223,7 +229,7 @@ function hashedPath(path: string, extended: boolean): boolean {
   return top === 'units' || top === 'players' || top === 'factions' || (extended && EXTENDED_HASH_KEYS.includes(top));
 }
 
-function exitCheck(engine: State, godot: State, step: ReplayStep, engineChanges: Change[], extended: boolean): ExitCheck {
+function exitCheck(engine: State, godot: State, step: ReplayStep, engineChanges: Change[], extended: boolean, later?: { state: State; step: ReplayStep }): ExitCheck {
   const hashed = (p: unknown): p is string => typeof p === 'string' && hashedPath(p, extended);
   const written = new Set(engineChanges.map((c) => c.path).filter(hashed));
   const recorded = [...new Set(recordedPaths(step).filter(hashed))];
@@ -233,8 +239,14 @@ function exitCheck(engine: State, godot: State, step: ReplayStep, engineChanges:
     if (sameHashed(p, valueAt(engine, p), valueAt(godot, p))) reproduced++;
     else if (!written.has(p)) missing.push(p);
   }
-  const wrong = [...written].filter((p) => !sameHashed(p, valueAt(engine, p), valueAt(godot, p)));
-  return { toPhase: step.phase, reproduced, missing, wrong };
+  const differs = [...written].filter((p) => !sameHashed(p, valueAt(engine, p), valueAt(godot, p)));
+  // Godot's writes after the hash point land in the next action's unrecorded_diffs (whole value or per component).
+  const laterPaths = later === undefined ? [] : (later.step.batches ?? []).filter((b) => b.src === 'unrecorded_diffs').flatMap((b) => b.changes.map((c) => String(c.path)));
+  const isDeferred = (p: string): boolean =>
+    later !== undefined && laterPaths.some((q) => q === p || q.startsWith(p + '.') || p.startsWith(q + '.')) && sameHashed(p, valueAt(engine, p), valueAt(later.state, p));
+  const deferred = differs.filter(isDeferred);
+  const wrong = differs.filter((p) => !isDeferred(p));
+  return deferred.length > 0 ? { toPhase: step.phase, reproduced, missing, wrong, deferred } : { toPhase: step.phase, reproduced, missing, wrong };
 }
 
 /** Decisions recorded before a step's hash point (see source.ts aiWindowDecisionsAt). */
@@ -297,6 +309,8 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
   // One pass: Godot's state before each entry (and after each exit, for the exit check).
   const before = new Map<number, { state: State | null; problem: string | null }>();
   const afterExit = new Map<number, State>();
+  // ...and after the action step following an exit (Godot's writes after the exit's hash point).
+  const afterExitNext = new Map<number, State>();
   const godot = cloneValue(source.initialState);
   let problem: string | null = null;
   const check = (where: string, hash: number | undefined, ext: number | undefined): void => {
@@ -316,6 +330,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       if (usedAfter.has(k) && steps[k].kind !== 'tail') check(`step ${k}`, steps[k].hashAfter, steps[k].extendedHashAfter);
     }
     if (exitSteps.has(k) && problem === null) afterExit.set(k, cloneValue(godot));
+    if (exitSteps.has(k - 1) && steps[k].kind === 'action' && problem === null) afterExitNext.set(k - 1, cloneValue(godot));
   }
 
   const out = new Map<number, SegmentReport[]>();
@@ -397,7 +412,9 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     if (report.stop?.reason === 'no_handler' && res.noHandlerAt !== null && res.noHandlerAt.step.step === plan.exitStep) {
       const godotAfter = afterExit.get(plan.exitStep);
       if (godotAfter !== undefined) {
-        rep.exitCheck = exitCheck(state, godotAfter, res.noHandlerAt.step, res.noHandlerAt.changes, opts.checkExtendedHash ?? true);
+        const next = afterExitNext.get(plan.exitStep);
+        const later = next !== undefined ? { state: next, step: steps[plan.exitStep + 1] } : undefined;
+        rep.exitCheck = exitCheck(state, godotAfter, res.noHandlerAt.step, res.noHandlerAt.changes, opts.checkExtendedHash ?? true, later);
         if (rep.exitCheck.wrong.length === 0) rep.status = 'exact_to_exit';
       }
     }
@@ -436,7 +453,8 @@ export function formatSegment(r: SegmentReport): string {
   const inf = r.inferredActions ? `, ${r.inferredActions} inferred` : '';
   const head = `${r.label} ${r.phaseName}#${r.segment} [steps ${r.entry.enterStep}..${r.exitStep ?? 'end'}, R${r.battleRound ?? '?'} P${r.activePlayer ?? '?'}, rng ${r.entry.rngCounter ?? '-'}, -> ${exit}]: ${r.actionsReplayed}/${r.actions} actions${inf}, ${r.phaseChangesMatched} phase changes`;
   const ea = r.entryAssisted && r.entryAssisted.length > 0 ? ` [entry assisted: ${r.entryAssisted.length} path(s) of the unported ${phaseName(r.entry.fromPhase)} exit]` : '';
-  const xc = r.exitCheck ? ` (exit writes: ${r.exitCheck.reproduced} reproduced, ${r.exitCheck.missing.length} missing, ${r.exitCheck.wrong.length} wrong${r.exitCheck.wrong.length ? ': ' + r.exitCheck.wrong.slice(0, 5).join(', ') : ''})` : '';
+  const dfr = r.exitCheck?.deferred?.length ? `, ${r.exitCheck.deferred.length} after the hash point (next action)` : '';
+  const xc = r.exitCheck ? ` (exit writes: ${r.exitCheck.reproduced} reproduced, ${r.exitCheck.missing.length} missing, ${r.exitCheck.wrong.length} wrong${r.exitCheck.wrong.length ? ': ' + r.exitCheck.wrong.slice(0, 5).join(', ') : ''}${dfr})` : '';
   if (r.status === 'exact') return `${head} — EXACT${ea}`;
   if (r.status === 'exact_to_exit') return `${head} — EXACT up to the exit${ea}: no handler for ${exit}${xc}`;
   const s = r.stop!;
