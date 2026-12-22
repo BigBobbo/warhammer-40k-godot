@@ -8,7 +8,7 @@
 // run engine queries over `state` for previews).
 
 import { applyBatches } from './apply.ts';
-import { sameHashes, stateHashes } from './hash.ts';
+import { sameHashes, stateHashes, syncHashes } from './hash.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, RngShare, ServerMessage, StateHashes } from './protocol.ts';
 import type { Decision } from './decisions.ts';
@@ -52,6 +52,8 @@ export class NetClient {
   gameOver: GameOver | null = null;
   /** The room's seed source at `seq` (rooms with shareRng). */
   rng: RngShare | null = null;
+  /** The seat the room waits on at `seq` (0: unknown). */
+  waitingOn = 0;
   /** Decisions this seat must answer (by id). */
   readonly decisions = new Map<string, Decision>();
   /** Decisions another seat is making (by id). */
@@ -89,8 +91,14 @@ export class NetClient {
     this.o.send({ t: 'log_note', text });
   }
 
+  /** Godot-parity hashes of the local copy (tests, recordings). */
   hashes(): StateHashes | null {
     return this.state === null ? null : stateHashes(this.state);
+  }
+
+  /** The protocol's hashes of the local copy (what the room's results carry). */
+  syncHashes(): StateHashes | null {
+    return this.state === null ? null : syncHashes(this.state);
   }
 
   /** Forget the local state (simulates a client that lost it, e.g. a fresh browser tab). */
@@ -110,7 +118,8 @@ export class NetClient {
         this.awaitingSnapshot = false;
         if (msg.gameOver !== undefined) this.gameOver = msg.gameOver;
         if (msg.rng !== undefined) this.rng = msg.rng;
-        if (!sameHashes(stateHashes(this.state), msg.hashes)) this.errors.push(`snapshot ${msg.seq} does not hash like the room's (transport corrupted the state?)`);
+        if (msg.waitingOn !== undefined) this.waitingOn = msg.waitingOn;
+        if (!sameHashes(syncHashes(this.state), msg.hashes)) this.errors.push(`snapshot ${msg.seq} does not hash like the room's (transport corrupted the state?)`);
         break;
       case 'catch_up':
         this.decisions.clear();
@@ -164,7 +173,8 @@ export class NetClient {
     applyBatches(this.state, r.batches);
     this.seq = r.seq;
     if (r.rng !== undefined) this.rng = r.rng;
-    const local = stateHashes(this.state);
+    if (r.waitingOn !== undefined) this.waitingOn = r.waitingOn;
+    const local = syncHashes(this.state);
     if (!sameHashes(local, r.hashes)) {
       this.desyncs.push({ seq: r.seq, kind: 'hash', expected: r.hashes, actual: local });
       this.requestResync(`hash mismatch after ${String(r.action?.type ?? '?')} (seq ${r.seq})`);

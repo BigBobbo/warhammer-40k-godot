@@ -143,7 +143,7 @@ for (const fx of GOLD.fixtures as Obj[]) {
 // SM / SW games (test/fixtures/replay-astartes, session R1), as the bundle holds them.
 for (const bs of (GOLD.bundle_states ?? []) as Obj[]) {
   test(`SM hook goldens on recorded game states: ${bs.bundle} @${bs.snapshot}`, () => {
-    const b = readFixture(oracleBundleUrl(bs.bundle)!) // the 2.0.0 recording the goldens' action indices address (replay-legacy-2.0 wins);
+    const b = readFixture(oracleBundleUrl(bs.bundle)!); // the 2.0.0 recording the golden was exported against
     const state: Obj = structuredClone(bs.snapshot === 'final' ? b.final_snapshot : b.snapshots[bs.snapshot]);
     const registries = new Map<string, CodexHooks>();
     const queries = new Map<string, string>();

@@ -13,7 +13,7 @@ import type { Change } from '../../core/diff.ts';
 import { ledgerClearDiffs } from '../ledgers.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import type { V } from '../../compat/f32.ts';
-import { ADEPTUS_CUSTODES, forFaction, inPlaceDiffs, removeFlagDiffs, units } from '../common.ts';
+import { ADEPTUS_CUSTODES, forFaction, inPlaceDiffsOn, removeFlagDiffs, units } from '../common.ts';
 import type { Dict } from '../common.ts';
 import * as A from './abilities.ts';
 import * as D from './detachments.ts';
@@ -167,7 +167,7 @@ export function registerCustodes(codex: CodexHooks): CodexHooks {
   codex.register('record_stratagem_override', (env: HookEnv, ov: Dict) => E.recordStratagemOverride(env, ov), 'CustodesEnhancements.record_stratagem_override');
 
   // CustodesAbilities (datasheet + wargear abilities)
-  codex.register('on_phase_transition', forFaction(ADEPTUS_CUSTODES, (env: HookEnv, oldPhase: number, newPhase: number) => inPlaceDiffs(env.state, (w) => A.onPhaseTransitionInPlace(env, w, oldPhase, newPhase))), 'CustodesAbilities.on_phase_transition');
+  codex.register('on_phase_transition', forFaction(ADEPTUS_CUSTODES, (env: HookEnv, oldPhase: number, newPhase: number) => inPlaceDiffsOn(env.state, A.transitionTouchable(env.state), (w) => A.onPhaseTransitionInPlace(env, w, oldPhase, newPhase))), 'CustodesAbilities.on_phase_transition');
   codex.register('merge_attack_mods', (env: HookEnv, m: Dict, a: Dict, t: Dict, wp: Dict, mel: boolean) => void A.mergeAttackMods(env.state, m, a, t, wp, mel), 'CustodesAbilities.merge_attack_mods');
   codex.register('defence_mods_now', (env: HookEnv, t: Dict) => A.defenceModsNow(env.state, t), 'CustodesAbilities.defence_mods_now');
   codex.register('incoming_wound_penalty', (env: HookEnv, t: Dict, s: number, tt: number) => A.incomingWoundPenalty(env.state, t, s, tt), 'CustodesAbilities.incoming_wound_penalty');

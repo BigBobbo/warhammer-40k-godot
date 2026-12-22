@@ -95,19 +95,20 @@ test('an AI seat that must answer a when-drawn card stops at the Phase 4 respond
   }
 });
 
-test('engine-mode full replay goes past every phase: the four codex-free games complete', () => {
+test('engine-mode full replay goes past every phase: all four codex-free games complete', () => {
   for (const file of CF) {
     const source = load(file);
     const rm = recordedMissions(source);
     const r = replay(source, rm.replayOptions(UI));
     // With SHOOTING (2.13), CHARGE (2.14), FIGHT (2.15) and SCORING ported, every phase of every
-    // round has a handler: FORMATIONS..SCOUT, then five battle rounds of COMMAND, MOVEMENT,
-    // SHOOTING, CHARGE, FIGHT and SCORING (their completing actions unrecorded in 2.0.0 bundles,
-    // recorded in 2.1.0 ones), every action and phase change hash-exact (both hashes) to the game end.
-    // cf_g08 used to stop at P1's END_SCORING of round 3 on the extended hash
-    // (mission_manager.kills_per_round._3_counted in another order: the bundle's sorted unit keys
-    // vs the fixture save's insertion order); the initial units in Godot's insertion order
-    // (source.ts withGodotUnitOrder) replay it to the end too.
+    // round has a handler: FORMATIONS..SCOUT, then five battle rounds of COMMAND (unrecorded
+    // END_COMMAND), MOVEMENT (unrecorded END_MOVEMENT), SHOOTING, CHARGE (unrecorded END_CHARGE),
+    // FIGHT and SCORING, every action and phase change hash-exact (both hashes) to the game end.
+    // cf_g08 (Orks P1 vs Custodes P2) used to stop at P1's END_SCORING of round 3 (action 608):
+    // mission_manager.kills_per_round._3_counted held the same 7 units in another order, because
+    // MissionManager.count_destroyed_units_this_round walks GameState.state.units in the save's
+    // insertion order and the bundle's state had sorted keys. C1 1f44982f7 (the replay's initial
+    // units in Godot's insertion order) closes it: 845/845, 64 phase changes, like the other three.
     assert.equal(r.status, 'complete', formatReport(r));
     assert.equal(r.actionsReplayed, r.totalActions, formatReport(r));
     assert.equal(r.phaseChangesMatched, 64, formatReport(r));
@@ -493,3 +494,49 @@ for (const file of ['g04_ovo_disruption_vs_reconnaissance_2_4004.json.gz', 'g21_
     }
   });
 }
+
+test('the registered COMMAND handler exposes availableActions (CommandPhase.get_available_actions) for the AI driver', () => {
+  const ctx = ctxWith();
+  const h = ctx.registry.get(Phase.COMMAND) as unknown as { availableActions?: (c: EngineContext, s: Obj) => Obj[] };
+  assert.equal(typeof h.availableActions, 'function');
+  const s = commandState({ U_T: unit('U_T', 1, 10, 4) }, { cp: [3, 3] });
+  enter(ctx, s);
+  const viaHandler = h.availableActions!(ctx, s);
+  assert.deepEqual(viaHandler, commandAvailableActions(ctx, s));
+  assert.deepEqual(viaHandler.map((a) => a.type), ['BATTLE_SHOCK_TEST', 'USE_STRATAGEM', 'REPLACE_SECONDARY_MISSION', 'REPLACE_SECONDARY_MISSION', 'END_COMMAND']);
+  assert.equal(viaHandler[1].stratagem_id, 'insane_bravery');
+  // every offered action validates
+  for (const a of viaHandler) assert.equal(commandPhase.validate(ctx, s, a as never).valid, true, `${a.type} ${a.description}`);
+});
+
+// ── a when-drawn card the AI finds no candidate for ───────────────────────
+
+test('AI seats, a decider with no candidate: the drawn card stays pending and the Command phase goes on (as Godot)', () => {
+  // The card data and when-drawn rule of A Tempting Target (opponent_selects_objective; an NML objective exists).
+  const deckWith = (s: Obj): void => {
+    const ps = s.secondary_missions.player_state['1'];
+    Object.assign(ps, { initialized: true, mode: 'tactical', deck: ['a_tempting_target', 'behind_enemy_lines', 'engage_on_all_fronts'], active: [], discard: [] });
+    const p2 = s.secondary_missions.player_state['2'];
+    Object.assign(p2, { initialized: true, mode: 'tactical', deck: ['behind_enemy_lines', 'engage_on_all_fronts'], active: [], discard: [] });
+  };
+  const asked: Obj[] = [];
+  const decider = { decide: (_s: Obj, req: Obj) => { asked.push(req); return { kind: 'none' }; } };
+  const seats = { isAi: () => true, networked: false };
+  const ctx = ctxWith({ seats, decider });
+  const s = commandState({ U_T: unit('U_T', 1, 10, 10), U_E: unit('U_E', 2, 10, 10) }, { round: 2 });
+  deckWith(s);
+  const r = enter(ctx, s);
+  const tt = getActiveMissions(s, 1).find((m) => m.id === 'a_tempting_target');
+  assert.ok(tt !== undefined, 'drawn');
+  assert.equal(tt!.pending_interaction, true, 'left pending: the AI found no candidate');
+  assert.equal(asked.filter((q) => q.kind === 'secondary_interaction' && (q.data as Obj).mission_id === 'a_tempting_target').length, 1, 'the decider was asked once, inside the draw');
+  assert.equal(r.events.filter((e) => e.type === 'decision_required' && (e as Obj).kind === 'secondary_interaction').length, 1, 'one decision_required');
+  // ... and the phase ends normally (the END_COMMAND auto-resolve picks the first NML objective, as Godot).
+  const end = act(ctx, s, { type: 'END_COMMAND' });
+  assert.equal(end.success, true, end.error);
+  assert.equal(getActiveMissions(s, 1).find((m) => m.id === 'a_tempting_target')!.pending_interaction, false);
+  // Without a decider an AI seat that must answer still stops (AIPlayer is Phase 4).
+  const s2 = commandState({ U_T: unit('U_T', 1, 10, 10), U_E: unit('U_E', 2, 10, 10) }, { round: 2 });
+  deckWith(s2);
+  assert.throws(() => enter(ctxWith({ seats }), s2), /4 AI \(session AI4\)\): AIPlayer\._on_secondary_requires_interaction/);
+});

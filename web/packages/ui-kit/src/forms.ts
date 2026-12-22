@@ -178,7 +178,7 @@ export function disembarkPlacementRequest(ctx: EngineContext, state: State, unit
     variant: 'board',
     player,
     title: `Place ${unitLabel(state, unitId)}`,
-    options: [{ id: 'confirm', label: 'Confirm disembark', tone: 'primary', highlight: [unitId], action: base, board }],
+    options: [{ id: 'confirm', label: `Disembark: ${unitLabel(state, unitId)}`, tone: 'primary', highlight: [unitId], action: base, board }],
   };
 }
 
@@ -331,7 +331,7 @@ function moveStep(kind: 'PILE_IN' | 'CONSOLIDATE', state: State, unitId: string,
     player,
     title: `${word} — ${unitLabel(state, unitId)}`,
     body: `Move models up to 3" towards the closest enemy on the board, then confirm.`,
-    options: [{ id: 'confirm', label: `Confirm ${word.toLowerCase()}`, tone: 'primary', highlight: [unitId], action, board: ctx ? boardMove(ctx, state, kind === 'PILE_IN' ? 'pile_in' : 'consolidate', unitId, player, action, ['Up to 3" each; end closer to the closest enemy model']) : undefined }],
+    options: [{ id: 'confirm', label: `${word}: ${unitLabel(state, unitId)}`, tone: 'primary', highlight: [unitId], action, board: ctx ? boardMove(ctx, state, kind === 'PILE_IN' ? 'pile_in' : 'consolidate', unitId, player, action, ['Up to 3" each; end closer to the closest enemy model']) : undefined }],
     decline: { id: 'skip', label: 'Skip', tone: 'decline', action: { type: `SKIP_${kind}`, player, unit_id: unitId } },
   };
 }
@@ -370,7 +370,7 @@ export function consolidateRequest(state: State, unitId: string, ctx?: EngineCon
   const base = req.options[0];
   const opts = ((c.objective_options ?? []) as Dict[]).map((o) => {
     const action = { ...base.action, chosen_objective: String(o.id) };
-    return { ...base, id: `obj:${String(o.id)}`, label: `Onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action, board: boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`Objective Consolidation (12.08): end within range of ${String(o.label ?? o.id)}`], String(o.id)) };
+    return { ...base, id: `obj:${String(o.id)}`, label: `Consolidate: ${unitLabel(state, unitId)} onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action, board: boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`Objective Consolidation (12.08): end within range of ${String(o.label ?? o.id)}`], String(o.id)) };
   });
   return opts.length === 0 ? req : { ...req, body: 'Objective Consolidation: end within range of the chosen objective (12.08).', options: opts };
 }

@@ -23,3 +23,4 @@ export {
   getUnitWeapons,
 } from './stamping.ts';
 export type { LegacyWeaponTables, LoadoutContext } from './stamping.ts';
+export { stampSafeView, unitNeedsLoadoutStamp } from './view.ts';

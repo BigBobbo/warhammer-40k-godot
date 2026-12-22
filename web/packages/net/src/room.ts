@@ -30,12 +30,13 @@ import type { DispatchResult } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { godotHash } from '@w40k/engine/rng';
 import { applyBatches, diffStates, toWireBatches } from './apply.ts';
-import { stateHashes } from './hash.ts';
+import { syncHashes } from './hash.ts';
 import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
 import { validateSeatAction } from './validate.ts';
 import { decisionFromEvent, decisionKey, stillOpen } from './decisions.ts';
+import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
 import type { Decision } from './decisions.ts';
 
 export type Sink = (msg: ServerMessage) => void;
@@ -190,6 +191,23 @@ export class Room {
   /** Set when the room ended the game itself (turn timeout); the engine's own game end is in state.meta. */
   get gameOver(): GameOver | null {
     return this.ended;
+  }
+
+  /**
+   * The seat the game is waiting on (Godot NetworkManager._afk_player_for_current_phase):
+   * an open decision's seat, else the pending stratagem window's decider, else the
+   * phase's own rule (duck-typed handler hook afkPlayer — the Fight phase's selecting /
+   * pile-in / consolidating player), else the active player. Sent with every result
+   * and snapshot (`waitingOn`): clients may act only when it is them (turn-taking).
+   */
+  waitingOn(): number {
+    if (this.decisions.length > 0) return this.decisions[0].player;
+    const decider = getPendingStratagemWindowDecider(this.state);
+    if (decider > 0) return decider;
+    const h = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { afkPlayer?: (ctx: unknown, state: State) => number } | undefined;
+    const hook = h?.afkPlayer?.(this.ctx, this.state) ?? 0;
+    if (hook > 0) return hook;
+    return Math.trunc(Number(this.state.meta?.active_player ?? 0));
   }
 
   /** Decisions waiting for an answer, oldest first. */
@@ -397,12 +415,13 @@ export class Room {
       action: wire(res.action ?? action),
       by,
       batches,
-      hashes: stateHashes(this.state),
+      hashes: syncHashes(this.state),
       phase: Number(this.state.meta?.phase ?? -1),
       events: wire(res.events ?? []),
     };
     if (this.shareRng) result.rng = this.ctx.seeds.snapshot();
     const changes = this.updateDecisions(result);
+    result.waitingOn = this.waitingOn();
     this.log.push(result);
     while (this.log.length > this.keepResults) this.log.shift();
     if (this.store !== null) {
@@ -486,9 +505,10 @@ export class Room {
   }
 
   private snapshotMessage(player: number, reason: 'join' | 'rejoin' | 'resync' | 'restore'): ServerMessage {
-    const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: stateHashes(this.state), reason };
+    const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: syncHashes(this.state), reason };
     if (this.ended !== null) m.gameOver = { ...this.ended };
     if (this.shareRng) m.rng = this.ctx.seeds.snapshot();
+    m.waitingOn = this.waitingOn();
     return m;
   }
 
