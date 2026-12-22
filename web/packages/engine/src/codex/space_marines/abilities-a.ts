@@ -10,6 +10,7 @@
 // record_stratagem_override, ...) answer only for SMAbilitiesA's own ids /
 // arguments, and return undefined (a `first` hook's "not mine") otherwise.
 
+import { selfApplied } from './group-api.ts';
 import { inPlaceDiffs } from '../common.ts';
 import type { Dict } from '../common.ts';
 import type { CodexHooks } from '../hooks.ts';
@@ -78,7 +79,7 @@ export function registerSmAbilitiesA(codex: CodexHooks): CodexHooks {
   codex.register('omni_scramblers_denial_retired', (env, u) => C.omniScramblersDenialRetired(env.state, u), `${S}.omni_scramblers_denial_retired`);
   codex.register('on_phase_transition', (env, oldPhase, newPhase) => inPlaceDiffs(env.state, (w) => C.onPhaseTransitionInPlace(env, w, oldPhase, newPhase)), `${S}.on_phase_transition`);
   codex.register('on_reinforcement_set_up', (env, unitId) => C.onReinforcementSetUp(env, unitId), `${S}.on_reinforcement_set_up`);
-  codex.register('phase_start_entries', (env, phase) => K.phaseStartEntries(env, phase), `${S}.phase_start_entries`);
+  codex.register('phase_start_entries', (env, phase, existing) => K.phaseStartEntries(env, phase, (existing ?? []) as never), `${S}.phase_start_entries`);
   codex.register('range_bonus_inches', (env, actor, wp) => C.rangeBonusInches(env.state, actor, wp ?? {}), `${S}.range_bonus_inches`);
   // StratagemManager.gd:1377 (TELEPORT HOMER branch): its own hook (gen-codex-hooks SPLITS).
   codex.register('sm_ability_a_record_cp_discount', (env, player, target) => C.recordCpDiscount(env, player, target), `${S}.record_cp_discount`);
@@ -90,7 +91,7 @@ export function registerSmAbilitiesA(codex: CodexHooks): CodexHooks {
   codex.register('sm_ability_a_cp_discount', (env, player, sid, target) => C.stratagemCpDiscount(env.state, player, sid, target), `${S}.stratagem_cp_discount`);
   codex.register('stratagem_override', (env, player, sid, target) => C.stratagemOverride(env.state, player, sid, target), `${S}.stratagem_override`);
   codex.register('transport_grants_assault_disembark', (env, t) => C.transportGrantsAssaultDisembark(env.state, t), `${S}.transport_grants_assault_disembark`);
-  codex.register('use', (env, player, sid, target, context) => (K.handlesId(sid) ? K.use(env, player, sid, target, context) : undefined), `${S}.use`);
+  codex.register('use', (env, player, sid, target, context) => (K.handlesId(sid) ? selfApplied(K.use(env, player, sid, target, context)) : undefined), `${S}.use`);
   codex.register('window_offers', (env, player, windowId, ctx) => K.windowOffers(env, player, windowId, ctx), `${S}.window_offers`);
   return codex;
 }

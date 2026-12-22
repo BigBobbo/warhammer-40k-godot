@@ -291,7 +291,7 @@ function findAccessors(files: string[]): Map<string, Set<string>> {
 
 // ---------------------------------------------------------------- hook specs
 
-type Kind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe';
+type Kind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe' | 'accumulate';
 
 const TS_TYPE: Record<string, string> = {
   int: 'number',
@@ -448,6 +448,17 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
     kind: 'first',
     neutral: undefined,
     note: 'OVERRIDE kind first: StratagemManager.gd:1898 codex_for(strat).apply returns Array | {diffs, followup} from the one owning dispatcher (SMCodex11e.gd:197-203)',
+  },
+  // A list built module by module: BasePhase.gd:83-100 appends each module's phase_start_entries to
+  // _ev_deferred and passes the list so far (`existing`) to every module after Custodes
+  // (SWAbilities11e / SMDetachmentsA / SMDetachmentsB / SMAbilitiesB / SMAbilitiesC / SMAbilitiesA
+  // `phase_start_entries(phase, existing)`), which skip a player already queued. Session Z5.
+  phase_start_entries: {
+    params: [{ name: 'phase', type: 'number', optional: false }, { name: 'existing', type: 'unknown[]', optional: true }],
+    kind: 'accumulate',
+    foldArg: 1,
+    neutral: [],
+    note: 'OVERRIDE kind accumulate(existing): BasePhase.gd:83-100 passes the entries queued so far to each module',
   },
   // SMDetachmentsB.gd:309 `return ""` after the MASTERY loop (the reader took the in-loop return).
   doctrine_extra_source: { neutral: '', note: 'OVERRIDE neutral "": SMDetachmentsB.gd:309 returns "" when no Mastery detachment applies' },
@@ -678,7 +689,7 @@ function render(specs: HookSpec[], siteCount: number): string {
   for (const s of specs) out.push(`  ${s.name}: ${s.returns};`);
   out.push('}');
   out.push('');
-  out.push("export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe';");
+  out.push("export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe' | 'accumulate';");
   out.push('');
   out.push('/** How the implementations of each hook combine. */');
   out.push('export interface HookKinds {');

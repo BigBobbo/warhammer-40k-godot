@@ -55,20 +55,28 @@ export function expiryFor(strat: Dict): string {
   return expires;
 }
 
-function codexResult(r: unknown): UseResult {
+/**
+ * A codex use() / use_rule_offer() result. A module whose Godot function wrote
+ * its diffs to GameState itself marks the result `self_applied` (codex
+ * space_marines group-api selfApplied): they are applied through the Tx now,
+ * as Godot did, and still returned (like the core path's diffs).
+ */
+function codexResult(r: unknown, tx: Tx): UseResult {
   const d = isDict(r) ? r : {};
-  return { ...d, success: !!get(d, 'success', false), diffs: get<Change[]>(d, 'diffs', []) } as UseResult;
+  const out = { ...d, success: !!get(d, 'success', false), diffs: get<Change[]>(d, 'diffs', []) } as UseResult;
+  if (out.success && get(d, 'self_applied', false) && out.diffs.length > 0) tx.apply('mid_action', out.diffs);
+  return out;
 }
 
 /** StratagemManager.use_stratagem(player, id, target, context). */
 export function useStratagem(ctx: EngineContext, state: State, tx: Tx, player: number, stratagemIdIn: string, targetUnitId = '', context: Dict = {}): UseResult {
   const e = env(ctx, state);
   // Datasheet-ability cards (Ork / Custodes / SW / SM B / SM C / SM A) — 0 CP, the module's own use().
-  if (ctx.codex.any('handles_id', e, stratagemIdIn)) return codexResult(ctx.codex.first('use', e, player, stratagemIdIn, targetUnitId, context));
+  if (ctx.codex.any('handles_id', e, stratagemIdIn)) return codexResult(ctx.codex.first('use', e, player, stratagemIdIn, targetUnitId, context), tx);
   const stratagemId = resolveCoreId(ctx, state, stratagemIdIn);
   // Detachment-rule / enhancement offers (Ork, Custodes, SW, SM B; SM A by prefix) — free.
   if (ctx.codex.any('is_rule_offer_id', e, stratagemId) || stratagemId.startsWith('sm11e_rule_')) {
-    return codexResult(ctx.codex.first('use_rule_offer', e, player, stratagemId, targetUnitId, context));
+    return codexResult(ctx.codex.first('use_rule_offer', e, player, stratagemId, targetUnitId, context), tx);
   }
   const v = canUseStratagem(ctx, state, player, stratagemId, targetUnitId, context);
   if (!v.can_use) return { success: false, error: v.reason, diffs: [] };

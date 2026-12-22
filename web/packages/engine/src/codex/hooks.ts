@@ -30,6 +30,10 @@
 //           (or not undefined) wins
 //   min_positive  RulesEngine._better_fnp over the implementations: the lowest
 //           positive value, 0 when none (FNP thresholds)
+//   accumulate  a list built module by module: each implementation receives in
+//           args[foldArg] the list so far (the caller's initial list plus the
+//           earlier implementations' items) and returns its own new items;
+//           the result is the new items in call order (phase_start_entries)
 //   pipe    called in order; each returns a dict, and when its `pipe.when` field
 //           is non-empty its `pipe.value` field replaces args[foldArg] for the
 //           next one (allocated_damage: {damage, note})
@@ -224,6 +228,20 @@ export class CodexHooks {
       if (gate && res[field] !== undefined) a[i] = res[field];
     }
     return { value: a[i], results };
+  }
+
+  /** List hooks built module by module (see the header): the items the implementations added. */
+  accumulate<N extends HooksOfKind<'accumulate'>>(name: N, env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
+    const i = HOOK_SPECS[name].foldArg ?? 0;
+    const a = (args as unknown as unknown[]).slice();
+    const base = Array.isArray(a[i]) ? (a[i] as unknown[]) : [];
+    const added: unknown[] = [];
+    for (const r of this.#list(name, 'accumulate')) {
+      a[i] = [...base, ...added];
+      const v = r.impl(env, ...a);
+      if (Array.isArray(v)) added.push(...v);
+    }
+    return added as HookResult[N];
   }
 
   /**

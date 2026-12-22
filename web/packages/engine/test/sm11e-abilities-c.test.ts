@@ -187,14 +187,18 @@ const offerUnits = (o: Obj): string[] => (o.targets ?? []).map((t: Obj) => Strin
 const target = (o: Obj, uid: string): Obj => (o.targets ?? []).find((t: Obj) => t.unit_id === uid) ?? {};
 const secondaryIds = (o: Obj, uid: string): string[] => (target(o, uid).secondary?.options ?? []).map((x: Obj) => String(x.id ?? ''));
 
-/** StratagemManager.use_stratagem; the codex ability's diffs applied as Godot's module did. */
+/** StratagemManager.use_stratagem: the module's use() diffs are applied by use_stratagem (self_applied, as Godot's module did). */
 function use(player: number, slug: string, uid: string, windowId: string, c: Obj = {}, secondary = '', variant = ''): Obj {
   const cc = structuredClone(c);
   cc.window_id = windowId;
   if (secondary !== '') cc.secondary_id = secondary;
   if (variant !== '') cc.variant_id = variant;
+  const before = JSON.stringify(S);
   const r = useStratagem(ctx, S, new Tx(S), player, sid(slug), uid, cc) as Obj;
-  if (r.success) applyStateChanges(S, r.diffs ?? []);
+  if (r.success) {
+    assert.equal(r.self_applied, true, `${slug}: SMAbilitiesC.use applies its own diffs`);
+    if ((r.diffs ?? []).length > 0) assert.notEqual(JSON.stringify(S), before, `${slug}: the state changed inside use_stratagem`);
+  }
   return r;
 }
 

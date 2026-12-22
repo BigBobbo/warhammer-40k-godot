@@ -215,7 +215,7 @@ export interface HookArgs {
   owns_army_validation: [army_data: Dict];
   owns_name: [u: Dict, enh_name: string];
   pending_forced_ingress: [player: number];
-  phase_start_entries: [phase: number];
+  phase_start_entries: [phase: number, existing?: unknown[]];
   pile_in_inches: [unit_id: string];
   player_detachments: [player: number, board?: Dict];
   player_has_window_stratagem: [player: number, window_id: string];
@@ -593,7 +593,7 @@ export interface HookResult {
   wound_effects: unknown[];
 }
 
-export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe';
+export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe' | 'accumulate';
 
 /** How the implementations of each hook combine. */
 export interface HookKinds {
@@ -797,7 +797,7 @@ export interface HookKinds {
   owns_army_validation: 'any';
   owns_name: 'any';
   pending_forced_ingress: 'concat';
-  phase_start_entries: 'concat';
+  phase_start_entries: 'accumulate';
   pile_in_inches: 'sum';
   player_detachments: 'concat';
   player_has_window_stratagem: 'any';
@@ -3154,9 +3154,10 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   phase_start_entries: {
     section: "windows",
-    kind: "concat",
+    kind: "accumulate",
+    foldArg: 1,
     neutral: [],
-    neutralFrom: "scripts/codex/custodes/CustodesAbilities.gd:893 (Array, no constant return: neutral [] ASSUMED)",
+    neutralFrom: "scripts/codex/custodes/CustodesAbilities.gd:893 (Array, no constant return: neutral [] ASSUMED); OVERRIDE kind accumulate(existing): BasePhase.gd:83-100 passes the entries queued so far to each module",
     impls: ["scripts/codex/custodes/CustodesAbilities.gd:893","scripts/codex/space_wolves/SWAbilities11e.gd:1313","scripts/codex/space_marines/SMDetachmentsA.gd:689","scripts/codex/space_marines/SMDetachmentsB.gd:631","scripts/codex/space_marines/SMAbilitiesB.gd:1328","scripts/codex/space_marines/SMAbilitiesC.gd:1213","scripts/codex/space_marines/SMAbilitiesA.gd:1524"],
     sites: [
       "phases/BasePhase.gd:83 enter_phase -> CustodesAbilities",
