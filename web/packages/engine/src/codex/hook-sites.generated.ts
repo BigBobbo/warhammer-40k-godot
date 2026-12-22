@@ -923,7 +923,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "movement",
     kind: "sum",
     neutral: 0,
-    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:707 (int, no constant return: neutral 0 ASSUMED)",
+    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:707 (int, no constant return: neutral 0 ASSUMED); OVERRIDE note: one site per module (MovementPhase.gd:1505 Custodes, :1513 SW, :1521 OrkAbilities11e(unit_id) only when is_roll); the Ork impl accepts a unit id or dict",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:707","scripts/codex/space_wolves/SWDetachments11e.gd:193","scripts/codex/orks/OrkAbilities11e.gd:953"],
     sites: [
       "phases/MovementPhase.gd:1505 _resolve_advance_roll -> CustodesDetachments",
@@ -1423,7 +1423,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "charge",
     kind: "sum",
     neutral: 0,
-    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:317 (guard return)",
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:317 (guard return); OVERRIDE note: one site per module (ChargePhase.gd:809 Custodes, :814 SW, :819 SMDetachmentsB, :826 OrkAbilities11e(unit_id) -> {bonus, sources}, logged); the registered Ork impl returns the bonus, codex/orks chargeRollBonus gives the sources",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:711","scripts/codex/space_wolves/SWDetachments11e.gd:200","scripts/codex/space_marines/SMDetachmentsB.gd:315","scripts/codex/orks/OrkAbilities11e.gd:932"],
     sites: [
       "phases/ChargePhase.gd:809 _resolve_charge_roll -> CustodesDetachments",
@@ -1603,7 +1603,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   defence_mods_now: {
     section: "rules",
     kind: "first",
-    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:882 (NOT DERIVED: first return \"defence_mods(target_unit, _phase() == PH_FIGHT)\"; the Phase 2 call site supplies the codex-free value)",
+    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:882 (NOT DERIVED: first return \"defence_mods(target_unit, _phase() == PH_FIGHT)\"; the Phase 2 call site supplies the codex-free value); OVERRIDE note: EffectPrimitives.gd:619-623 / 749-750 / 799-800 read the Ork and Custodes answers field by field (lowest positive invuln, maxi of ap_worsen / damage_minus): src/effects/query.ts combines CodexHooks.results",
     impls: ["scripts/codex/orks/OrkAbilities11e.gd:881","scripts/codex/custodes/CustodesAbilities.gd:553"],
     sites: [
       "autoloads/EffectPrimitives.gd:619 get_effect_invuln -> OrkAbilities11e",
@@ -3602,7 +3602,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "stratagems",
     kind: "first",
     neutral: {},
-    neutralFrom: "scripts/codex/space_wolves/SWDetachments11e.gd:135 (guard return)",
+    neutralFrom: "scripts/codex/space_wolves/SWDetachments11e.gd:135 (guard return); OVERRIDE note: per-module sites with different shapes (StratagemManager.gd:1010 OrkAbilities11e(strat_name, target_unit_id) -> int; :1013 SWAbilities11e(player, target); :1024-1028 SM modules); the Ork impl is registered as (player, strat_name, target) and answers undefined when no discount",
     impls: ["scripts/codex/space_wolves/SWDetachments11e.gd:133","scripts/codex/space_marines/SMDetachmentsB.gd:489","scripts/codex/space_marines/SMAbilitiesC.gd:848","scripts/codex/space_marines/SMAbilitiesA.gd:954","scripts/codex/orks/OrkAbilities11e.gd:1061","scripts/codex/space_wolves/SWAbilities11e.gd:846"],
     sites: [
       "autoloads/StratagemManager.gd:104 _sw11e_cp_discount -> SWDetachments11e",
@@ -3951,7 +3951,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "stratagems",
     kind: "concat",
     neutral: [],
-    neutralFrom: "scripts/codex/orks/OrkDetachments11e.gd:1196 (guard return)",
+    neutralFrom: "scripts/codex/orks/OrkDetachments11e.gd:1196 (guard return); OVERRIDE note: one name, three sites: StratagemManager.gd:1734-1743 get_window_offers PREPENDS each detachment module (Ork, Custodes, SW, SM A, SM B); :1756-1768 get_all_window_offers APPENDS the ability modules (Ork, Custodes, SW, SM B, SM C, SM A); CustodesKatah separately. Sites use CodexHooks.concatOf (src/stratagems/offers.ts)",
     impls: ["scripts/codex/orks/OrkDetachments11e.gd:1194","scripts/codex/custodes/CustodesDetachments.gd:891","scripts/codex/space_wolves/SWDetachments11e.gd:377","scripts/codex/space_marines/SMDetachmentsA.gd:667","scripts/codex/space_marines/SMDetachmentsB.gd:618","scripts/codex/orks/OrkAbilities11e.gd:1461","scripts/codex/custodes/CustodesAbilities.gd:867","scripts/codex/space_wolves/SWAbilities11e.gd:1288","scripts/codex/space_marines/SMAbilitiesB.gd:1303","scripts/codex/space_marines/SMAbilitiesC.gd:1190","scripts/codex/space_marines/SMAbilitiesA.gd:1500","scripts/codex/custodes/CustodesKatah.gd:331"],
     sites: [
       "autoloads/StratagemManager.gd:1735 get_window_offers -> OrkDetachments11e",
