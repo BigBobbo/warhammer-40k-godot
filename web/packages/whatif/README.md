@@ -76,3 +76,11 @@ The loaded file is kept in localStorage. The session is persisted in localStorag
 - Not built yet, from the design:
   - a real game-app handoff route (§7, Phase 5).
 - Luck vs decisions works for recorded games played by the sim. For a Godot recording, its turns would need replaying through the engine's recorded replay (Node-only today) to rebuild the root, plus Godot's dice per action (its counter scheme, not position keys).
+
+## Follow-ups
+
+- **One board (plan §4 Phase 5: "merge with the calc board; do not build a second one").** Replace `src/board.ts` with Z2's `@w40k/board` once both are on epic-bell. Z2's renderer is on `claude/w40k-z2-ork-stratagems` f203903: SVG, a live session, and drag-move with engine validation. The option builder needs three things from it:
+  - render a draft state with a selected unit and the option's moves (ghost + trail);
+  - a click / drag on a unit;
+  - a target point. The engine actions the move produces (BEGIN_* / STAGE_MODEL_MOVE / CONFIRM_UNIT_MOVE) stay the builder's.
+- **AI policy in the browser.** `?scenario=40k&ai` runs the play-outs with AI4's AiDriver in Web Workers (`@w40k/sim/ai-game-browser`); `npm run test:e2e:ai -w @w40k/whatif` measures play-outs/s. Options that end a phase early (e.g. End Command) can leave a secondary-card interaction the AI driver did not answer; those play-outs stop with the unported AI interaction named.
