@@ -91,6 +91,7 @@ The orks horizon runs (37.8 s, 87.6 s) are single runs. Full-game orks runs on t
 |---|---|---|---|
 | L1 targeting + LOS | 9.0% / 21.4% | **AI1** (kernels, content-keyed LOS cache), **Y4** (consumer; removes the never-hitting `memoHasEligibleTargets`) | kernels in tree 7 (AI1 2c143e836); the (shooter, target) content cache is open |
 | L2 objective control | 7.5% / 7.8% | **Y1 (done)**: 5d058a3d1, model OC only for units with a model in range | tree 7 + 5d058a3d1: L2 7.5% → 1.5% (orks), 7.8% → 0.9% (ironhands); `--check` vs tree-7 baselines OK both roots; 8-game profile −7.3% / −2.7% |
+| L2b objective-control epoch caches | — | **C1** patch 1995eb8ab (.llm/patches/objective-control-epoch-caches.patch), applied by AI1 | without Y1: ironhands checkAllObjectives 7.85% → 5.55% (C1). **On top of Y1 5d058a3d1: no measurable gain** (SIM, tree 7 + Y1 + patch, 8 games): checkAllObjectives 1.46% → 1.52% (orks), 0.95% → 1.13% (ironhands); total self +3.5% / +2.1% (noise level); `--check` OK; guard test 7/7 |
 | L3 stratagem window offers (other than overwatch targeting) | 4.5% / 3.4% | **AI2** (21:32; patches to C1 windows / Z* codex offers) | open |
 | L4a AI thinking: movement | 11.8% / 11.8% | **AI3** | open |
 | L4b AI thinking: other | 12.7% / 9.4% | **AI2** (charge-move, decideCharge internals), AI1 (shooting), AI4 (driver) | AI2 17117d29 obstacle discs (tree 8) |
@@ -108,4 +109,4 @@ The orks horizon runs (37.8 s, 87.6 s) are single runs. Full-game orks runs on t
 | worker / runner idle | 0.4–0.7% of wall | **Z5** guided shards (c02938c2f, in tree 7) | done |
 | canonical leaving-phase rebuild | — (correctness) | **Y3** 7b82f2a4 | tree 8 |
 
-Tree-8 queue (heads named so far): Y3 7b82f2a4; AI2 head (cf7c30f1, 5c0b668e, 17117d29, 8bd4ed81); Z5 d3619514c; Y1 5d058a3d1 (merging it into tree 7: one hunk in missions/oc.ts `unitOcInRange`, take Y1's; it brings Y1's apps/game move too).
+Tree-8 queue (heads named so far): Y3 7b82f2a4; AI2 head (cf7c30f1, 5c0b668e, 17117d29, 8bd4ed81); Z5 d3619514c; C1 1995eb8ab + AI1's applying commit (queued; redundant with Y1 for objective control, see L2b); Y1 5d058a3d1 (merging it into tree 7: one hunk in missions/oc.ts `unitOcInRange`, take Y1's; it brings Y1's apps/game move too).
