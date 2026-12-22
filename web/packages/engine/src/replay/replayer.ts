@@ -11,6 +11,7 @@
 //   playback          recorded mode only: the recording could not be followed
 //   rng_counter_mismatch  engine mode: the test-seed RNG counter differs from the
 //                     one Godot recorded at that hash point (earliest dice divergence, §6 N1)
+//   segment_setup     segment replay only: Godot's state before the segment could not be rebuilt
 //   unported_rule     a handler reached a rule of an unported checklist item
 //                     (UnportedRuleError: attachments/transports 2.5, windows 2.8, ...)
 //
@@ -22,7 +23,11 @@
 //             what gets checked. Needs diffs: diff goldens or bundle v2.
 
 import { cloneValue } from '../core/diff.ts';
+import type { Change } from '../core/diff.ts';
 import { dispatch, startPhase } from '../core/pipeline.ts';
+import type { DispatchOptions } from '../core/pipeline.ts';
+import { completePhase, runDeferredCompletions } from '../core/phase-machine.ts';
+import { Tx } from '../core/tx.ts';
 import type { DispatchResult } from '../core/pipeline.ts';
 import type { EngineContext, State } from '../core/registry.ts';
 import { computeExtendedStateHash, computeStateHash } from '../state/hash.ts';
@@ -33,7 +38,7 @@ import type { RecordedPlayback } from './recorded.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
 import { UnportedRuleError } from '../phases/unported.ts';
 
-export type StopReason = 'no_handler' | 'unported_action' | 'unported_rule' | 'rng_counter_mismatch' | 'rejected' | 'hash_mismatch' | 'phase_mismatch' | 'playback' | 'initial_hash_mismatch';
+export type StopReason = 'no_handler' | 'unported_action' | 'unported_rule' | 'rng_counter_mismatch' | 'rejected' | 'hash_mismatch' | 'phase_mismatch' | 'playback' | 'initial_hash_mismatch' | 'segment_setup';
 
 export interface ReplayStop {
   /** Action index (-1 before the first action). */
@@ -118,10 +123,23 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
     if (opts.ctx === undefined) throw new Error('engine mode needs a ctx');
     ctx = opts.ctx;
   }
+  const report = newReport(source, mode);
+  const state = cloneValue(source.initialState);
 
+  const h0 = stateHash(state);
+  if (h0 !== source.initialHash) return stopReport(report, state, undefined, -1, 'initial_hash_mismatch', 'initial state does not hash like Godot', { expectedHash: source.initialHash, actualHash: h0 });
+  const x0 = extendedMismatch(state, source.initialExtendedHash, opts.checkExtendedHash ?? true);
+  if (x0) return stopReport(report, state, undefined, -1, 'initial_hash_mismatch', 'initial state: extended hash (board, managers) differs from Godot', { expectedHash: x0[0], actualHash: x0[1] });
+
+  drive({ source, ctx, mode, playback, opts, report, state, start: 0, end: source.steps.length - 1, entry: 'start' });
+  return report;
+}
+
+/** An empty report for a source (nothing replayed yet). */
+export function newReport(source: ReplaySource, mode: 'engine' | 'recorded'): ReplayReport {
   const actionTypes: { [type: string]: number } = {};
   for (const s of source.steps) if (s.action) actionTypes[s.action.type] = (actionTypes[s.action.type] ?? 0) + 1;
-  const report: ReplayReport = {
+  return {
     label: source.label,
     mode,
     format: source.format,
@@ -133,41 +151,91 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
     stop: null,
     actionTypes,
   };
+}
 
-  const state = cloneValue(source.initialState);
-  const steps = source.steps;
-  let lastAction = -1;
-  const stopAt = (step: ReplayStep | undefined, reason: StopReason, detail: string, extra: Partial<ReplayStop> = {}): ReplayReport => {
-    const phase = Number(state.meta?.phase ?? -1);
-    report.status = 'stopped';
-    report.stop = {
-      index: step?.actionIndex ?? lastAction,
-      step: step?.step ?? -1,
-      actionType: step?.action?.type ?? null,
-      phase,
-      phaseName: phaseName(phase) ?? String(phase),
-      reason,
-      detail,
-      ...extra,
-    };
-    return report;
+function stopReport(report: ReplayReport, state: State, step: ReplayStep | undefined, lastAction: number, reason: StopReason, detail: string, extra: Partial<ReplayStop> = {}): ReplayReport {
+  const phase = Number(state.meta?.phase ?? -1);
+  report.status = 'stopped';
+  report.stop = {
+    index: step?.actionIndex ?? lastAction,
+    step: step?.step ?? -1,
+    actionType: step?.action?.type ?? null,
+    phase,
+    phaseName: phaseName(phase) ?? String(phase),
+    reason,
+    detail,
+    ...extra,
   };
+  return report;
+}
 
+/** What drive() follows: a stretch of source.steps, from a state that hashes like Godot's just before `start`. */
+export interface DriveSpec {
+  source: ReplaySource;
+  ctx: EngineContext;
+  mode: 'engine' | 'recorded';
+  playback: RecordedPlayback | null;
+  opts: ReplayOptions;
+  /** Filled in place (actionsReplayed, phaseChangesMatched, status, stop). */
+  report: ReplayReport;
+  /** Mutated: the engine's state. */
+  state: State;
+  /** First step to follow. */
+  start: number;
+  /** Last step to follow (inclusive). Past it the engine keeps running the cascade it is in, unobserved. */
+  end: number;
+  /**
+   * How the engine reaches steps[start] when it is a phase step:
+   *   start     no phase is running (new game / loaded save): startPhase
+   *   complete  the phase in meta.phase completes (PhaseManager._on_phase_completed,
+   *             as after the action_taken hash point of an action that completed it,
+   *             or a deferred completion on entry)
+   */
+  entry: 'start' | 'complete';
+}
+
+/** What drive() leaves behind for the caller. */
+export interface DriveResult {
+  /**
+   * When the run stopped because the engine has no handler for a phase Godot
+   * entered at a step inside the spec: that phase step, and the changes the
+   * engine made in the cascade that should have entered it (exit, hooks,
+   * meta.phase, ...).
+   */
+  noHandlerAt: { step: ReplayStep; changes: Change[] } | null;
+}
+
+/**
+ * Follow steps[start..end] through the engine, checking every hash point.
+ * The core of replay() and of segment replay (segments.ts).
+ */
+export function drive(spec: DriveSpec): DriveResult {
+  const { source, ctx, mode, playback, opts, report, state, start, end } = spec;
+  const steps = source.steps;
+  const result: DriveResult = { noHandlerAt: null };
+  let lastAction = -1;
+  for (let i = start - 1; i >= 0; i--) {
+    if (steps[i].kind === 'action') {
+      lastAction = steps[i].actionIndex ?? -1;
+      break;
+    }
+  }
+  const stopAt = (step: ReplayStep | undefined, reason: StopReason, detail: string, extra: Partial<ReplayStop> = {}): DriveResult => {
+    stopReport(report, state, step, lastAction, reason, detail, extra);
+    return result;
+  };
   const h0 = stateHash(state);
-  if (h0 !== source.initialHash) return stopAt(undefined, 'initial_hash_mismatch', 'initial state does not hash like Godot', { expectedHash: source.initialHash, actualHash: h0 });
-  const x0 = extendedMismatch(state, source.initialExtendedHash, opts.checkExtendedHash ?? true);
-  if (x0) return stopAt(undefined, 'initial_hash_mismatch', 'initial state: extended hash (board, managers) differs from Godot', { expectedHash: x0[0], actualHash: x0[1] });
 
   // Godot's test-seed counter at a hash point (engine mode, test-seed recordings only).
   const counterMismatch = (exp: ReplayStep): boolean =>
     mode === 'engine' && source.rng !== undefined && ctx.seeds.testMode && exp.rngCounterAfter !== undefined && ctx.seeds.counter !== exp.rngCounterAfter;
 
   // Expected phase steps are consumed by the phaseChanged observer, in order.
-  let cursor = 0;
+  let cursor = start;
   let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {
-      if (mismatch) return;
+      if (mismatch || cursor > end) return;
       const exp = steps[cursor];
       if (exp === undefined || exp.kind !== 'phase') {
         mismatch = { step: exp, reason: 'phase_mismatch', detail: `entered ${phaseName(phase)} (${phase}) where Godot recorded no phase change` };
@@ -196,7 +264,7 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
       cursor++;
     },
     actionTaken: (s: State): void => {
-      if (mismatch) return;
+      if (mismatch || cursor > end) return;
       const exp = steps[cursor];
       if (mode === 'engine' && exp !== undefined) opts.atHashPoint?.(s, exp);
       const h = stateHash(s);
@@ -222,28 +290,50 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
     }
     return mismatch !== null;
   };
+  /**
+   * After a cascade (entry or dispatch): every phase change Godot recorded next
+   * must have happened in it. `after` names what ran, for the detail.
+   */
+  const missingPhaseChange = (after: string, changes: Change[]): DriveResult | null => {
+    if (cursor > end || cursor >= steps.length || steps[cursor].kind !== 'phase') return null;
+    const missing = steps[cursor].phase;
+    if (ctx.registry.get(missing) === undefined) {
+      result.noHandlerAt = { step: steps[cursor], changes };
+      if (cursor === end) return stopAt(steps[cursor], 'no_handler', `no handler to enter ${phaseName(missing)} (Godot entered it ${after})`);
+      // The engine cannot enter that phase: report it at the first action Godot took there.
+      const nextAction = steps.slice(cursor, end + 1).find((x) => x.kind === 'action');
+      return stopAt(nextAction ?? steps[cursor], 'no_handler', `no handler to enter ${phaseName(missing)} (Godot entered it ${after})`);
+    }
+    return stopAt(steps[cursor], 'phase_mismatch', `Godot entered ${phaseName(missing)} ${after}; the engine did not`);
+  };
 
-  // Phase entries before the first action (the harness entering the start phase).
-  if (cursor < steps.length && steps[cursor].kind === 'phase') {
-    if (ctx.registry.get(Number(state.meta.phase)) === undefined) {
+  if (cursor <= end && cursor < steps.length && steps[cursor].kind === 'phase') {
+    if (spec.entry === 'start' && ctx.registry.get(Number(state.meta.phase)) === undefined) {
       // Nothing can enter the phase; the leading entries must not have changed the hashed state.
-      while (cursor < steps.length && steps[cursor].kind === 'phase') {
+      while (cursor <= end && cursor < steps.length && steps[cursor].kind === 'phase') {
         if (steps[cursor].hashAfter !== h0) return stopAt(steps[cursor], 'no_handler', `no handler to enter ${phaseName(Number(state.meta.phase))}`);
         report.phaseChangesMatched++;
         cursor++;
       }
     } else {
+      let entered: DispatchResult;
+      const from = phaseName(Number(state.meta.phase));
       try {
-        startPhase(ctx, state, { observer });
+        entered = spec.entry === 'start' ? startPhase(ctx, state, { observer }) : completeCurrentPhase(ctx, state, { observer });
       } catch (e) {
-        if (e instanceof UnportedRuleError) return stopAt(steps[cursor], 'unported_rule', e.message);
+        // Past `end` the cascade runs unobserved: what it hits there is outside the spec.
+        if (e instanceof UnportedRuleError) return cursor > end ? result : stopAt(steps[cursor], 'unported_rule', e.message);
         throw e;
       }
       if (playbackProblem() || mismatch) return stopAt(mismatch!.step, mismatch!.reason, mismatch!.detail, mismatch!.extra);
+      if (spec.entry === 'complete') {
+        const r = missingPhaseChange(`when ${from} completed`, entered.changes);
+        if (r) return r;
+      }
     }
   }
 
-  while (cursor < steps.length) {
+  while (cursor <= end && cursor < steps.length) {
     const step = steps[cursor];
     if (step.kind === 'tail') {
       // Writes after the last recorded hash point: checked against the final hash below.
@@ -259,7 +349,7 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
     try {
       res = dispatch(ctx, state, action, { observer });
     } catch (e) {
-      if (e instanceof UnportedRuleError) return stopAt(step, 'unported_rule', e.message);
+      if (e instanceof UnportedRuleError) return cursor > end ? result : stopAt(step, 'unported_rule', e.message);
       throw e;
     }
     if (!res.success) {
@@ -270,24 +360,31 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
     lastAction = step.actionIndex ?? lastAction;
     report.actionsReplayed++;
     // Every phase change Godot recorded after this action must have happened in this dispatch.
-    if (cursor < steps.length && steps[cursor].kind === 'phase') {
-      const missing = steps[cursor].phase;
-      if (ctx.registry.get(missing) === undefined) {
-        // The engine cannot enter that phase: report it at the first action Godot took there.
-        const nextAction = steps.slice(cursor).find((x) => x.kind === 'action');
-        return stopAt(nextAction ?? steps[cursor], 'no_handler', `no handler to enter ${phaseName(missing)} (Godot entered it after action ${step.actionIndex} ${step.action?.type})`);
-      }
-      return stopAt(steps[cursor], 'phase_mismatch', `Godot entered ${phaseName(missing)} after action ${step.actionIndex} (${step.action?.type}); the engine did not`);
-    }
+    const r = missingPhaseChange(`after action ${step.actionIndex} (${step.action?.type})`, res.changes);
+    if (r) return r;
   }
 
-  if (report.status === 'complete' && source.finalHash !== undefined && !(opts.maxActions && report.actionsReplayed >= opts.maxActions)) {
+  if (end === steps.length - 1 && cursor > end && report.status === 'complete' && source.finalHash !== undefined && !(opts.maxActions && report.actionsReplayed >= opts.maxActions)) {
     const h = stateHash(state);
     if (h !== source.finalHash) return stopAt(undefined, 'hash_mismatch', 'final state (after the end-of-game writes)', { expectedHash: source.finalHash, actualHash: h });
     const x = extendedMismatch(state, source.finalExtendedHash);
     if (x) return stopAt(undefined, 'hash_mismatch', 'final state: extended hash (board, managers)', { expectedHash: x[0], actualHash: x[1] });
   }
-  return report;
+  return result;
+}
+
+/**
+ * The phase in meta.phase completes now (PhaseManager._on_phase_completed and the
+ * deferred completions it leads to): the rest of a dispatch after its
+ * action_taken hash point, or a call_deferred completion requested on entry.
+ * Segment replay enters a phase this way from Godot's state at the previous hash point.
+ */
+export function completeCurrentPhase(ctx: EngineContext, state: State, opts: DispatchOptions = {}): DispatchResult {
+  const tx = new Tx(state, opts.observer);
+  const phase = Number(state.meta.phase);
+  completePhase(ctx, state, tx);
+  runDeferredCompletions(ctx, state, tx);
+  return { success: true, phase, batches: tx.batches, changes: tx.allChanges(), reverse: tx.reverse, events: tx.events, issues: tx.issues };
 }
 
 /** One line per report, for the CLI and test diagnostics. */
