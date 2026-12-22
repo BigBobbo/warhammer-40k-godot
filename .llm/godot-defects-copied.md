@@ -141,6 +141,7 @@ Marked `GODOT DEFECT (copied, Y4-<n>)` in `web/packages/engine/src/phases/shooti
 - **Y4-12** `ShootingController._show_range_indicators` / `_highlight_enemies_by_range` (preview `rangeBands`): a range-only verdict — no LoS, no codex Range bonus, no Lone Operative / Psychic Veil, no attached-unit grouping; the minimum distance is taken only over the shooter models scanned before the first one in range (`src/preview/shooting.ts`).
 - **Y4 note (Ork / Custodes / Space Wolves window follow-ups in SHOOTING)**: `_execute_window_followup` reactive_normal_move / surge_move / shoot, the `ORK11E_REACTIVE_MOVE_*` actions and their gate are ported (`phase.ts`, over Z1's `startReactiveMove` / `forcedShootAssignments` and `rules/reactive-move.ts`). ShootingPhase moves units with ReactiveMove11e (rigid solve, surge roll / riled-up re-roll), not MovementPhase's `_ork11e_auto_reactive_move` (Z4's `movement/reactive-normal.ts`), so the Movement executor is deliberately not reused. Goldens: `40k/tools/parity/export_shooting_followup_goldens.gd` -> `test/fixtures/godot-shooting-followups.json.gz` (134 cases, 336 human steps, exact). No copied defect.
 - **Y4-13** `get_available_actions` offers RESOLVE_SHOOTING whenever `confirmed_assignments` is non-empty, and `_validate_resolve_shooting` only checks that. Sequential resolution keeps `confirmed_assignments` through its pauses, including the final-weapon `sequential_pause` (`remaining_weapons: []`, awaiting CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT). So RESOLVE_SHOOTING is offered and accepted there, and re-rolls the whole confirmed attack (the same class as the APPLY_SAVES lock fixed in Godot on 2026-08-03). Copied as-is; pinned by `shooting-gut-ports.test.ts` ("GODOT DEFECT Y4-13"). An AI driver must take CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT in that state, as Godot's AIPlayer does on `next_weapon_confirmation_required`.
+- **Y4-14 (fixed, not copied)** Godot never sets `resolution_state.phase = "awaiting_confirmation"`; the only reader is `get_available_actions`' "safety net for AI" offer of COMPLETE_SHOOTING_FOR_UNIT (ShootingPhase.gd:6306), so it is dead code. At the single-weapon miss pause ("Single weapon missed - awaiting confirmation") nothing but RESOLVE_SHOOTING (Y4-13) is offered, and a driver without Godot's UI loops re-rolling. Godot's UI leaves the pause through the next_weapon_confirmation_required dialog's "Complete Shooting" (COMPLETE_SHOOTING_FOR_UNIT, ShootingController.gd:3999). The port sets the phase at that pause (`interactive.ts` processResolveShooting), so the engine offers exactly that action. phase_state only: not hashed, and Godot's recorded games never reach it (their AI uses the atomic SHOOT).
 - **Y4 note (not a defect — an engine fix outside 2.13, found by the SHOOTING entry hash)**: `StratagemManager.get_fire_overwatch_offer_targets_11e` and the FIRE OVERWATCH branch of `can_use_stratagem` run on `GameState.create_snapshot()` (a deep copy), so the queries' lazy `_ensure_loadout_resolved` stamping never reaches the live state. The engine ran them on the live state (`stratagems/core/overwatch.ts`, `stratagems/validate.ts`) and stamped the overwatch shooter's `_loadout_version` / `_loadout_checked`; both now run on a `structuredClone`, as Godot does.
 
 ## From item 3.2 stratagems (Codex: Orks stratagems, session Z2)
@@ -221,6 +222,11 @@ Codes as in the TS source comments (`GODOT DEFECT Z3-<n>` / notes in `web/packag
 - **Z3-3** `CustodesEnhancements.enh_key` / `CustodesDetachments.det_key` start with `replace(" ", " ")` — a plain-space no-op, so NBSP in a detachment / enhancement name is not normalised. The engine uses the data layer's one copy (`data/army/godot.ts` `detKey` / `enhKey`), which behaves the same. Latent.
 - Site findings (not Godot defects, fixed at the TS sites with the Godot evidence): `window_offers` is one hook name for three Godot sites — `StratagemManager.get_window_offers` (*Detachments modules, each module's offers PREPENDED in turn, StratagemManager.gd:1735-1743), `get_all_window_offers` (+ *Abilities modules, :1757-1763), `BasePhase._window_offers_for` / `_queue_katah_reopen` (CustodesKatah, BasePhase.gd:661-675); the sites now call `CodexHooks.concatOf` with their own modules. `EffectPrimitives.get_effect_invuln / worsen_ap / minus_damage` read `defence_mods_now` from OrkAbilities11e AND CustodesAbilities (best / max, EffectPrimitives.gd:615-627, 745-751, 795-801); `first` stopped at the Ork module — the site now asks each module (`firstOf`). The codex `use` / `use_rule_offer` / `use_katah` bodies apply their own diffs in Godot; the TS sites (`stratagems/use.ts`, `engine/windows/queue.ts`) now apply the returned diffs once.
 
+## From item 3.7 (Space Wolves non-stratagem codex, session Z3b)
+No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities11e). Notes:
+- `record_cp_discount` / `record_stratagem_override` (Countercharge, Grimnar's Mark) write their flag to GameState themselves inside `use_stratagem`; the TS records return the diffs and `stratagems/use.ts` folds them into the use's diffs (nothing reads them in between).
+- Site finding (fixed at the TS site with the Godot evidence): MovementPhase._resolve_advance_roll calls each advance-roll-bonus module at its own site with its own dice-log type and phase line — Auric Eagle / Encircling Jaws / Fuel-mixa Grot (MovementPhase.gd:1503-1527); the TS site summed the `advance_roll_bonus` hook under one `advance_roll_bonus` dice-log entry. `phases/movement/advance.ts` now walks `codex.results` in Godot order with the Godot labels.
+- Exporter finding: `SWCommon.group_in_objective_range` -> `MissionManager.model_in_objective_range` reads the live `TerrainManager.terrain_features` (terrain-hosted objectives), not the state; a parity exporter that only sets `GameState.state` to a recorded snapshot must also load its terrain / mission state (`export_sw11e_hook_goldens.gd` `_setup`, as `export_ai_setup_goldens.gd`).
 ## From item 3.3 (Custodes codex stratagems, session Z4)
 Codes as in the TS source comments (`GODOT DEFECT Z4-<n>`), `web/packages/engine/src/codex/custodes/stratagems/`.
 - **Z4-1** PRIME TARGET's automatic re-roll (`CustodesCodexShooting.take_single_reroll`, used by `CustodesCodex11e.auto_single_reroll_hit/_wound/_damage`) marks the stage spent IN PLACE on the attacker dict and, when that dict is the live unit (`is_same`), on every component of the live Attached unit — no diff, so undo / the network peer / the action's recorded changes miss it. When the attack resolves on a board copy, the spend is lost after the action. Copied (`shooting.ts` `takeSingleReroll`).
@@ -238,6 +244,7 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
 - **Y6-3** `FightPhase.execute_action` runs `_check_kill_diffs` (kill credits, `SecondaryMissionManager.check_and_report_unit_destroyed`, Deadly Demise) AFTER `super.execute_action` emitted `action_taken`, so those writes are outside the recorded action and appear in the next step's hash. Copied via the new `PhaseHandler.afterAction` hook (core pipeline: after the completion check, before deferred completions). Session Y4 (shooting) has the same shape in ShootingPhase.
 - **Y6-4** The action that completes FIGHT is never recorded (the phase completes inside `execute_action` while `action_taken` is disconnected), the same oracle gap Y5 found for CHARGE. Uses Y5's `PhaseHandler.unrecordedCompletion` (FIGHT returns `END_FIGHT`).
 - **Y6-5** `FightPhase.get_available_actions` offers END_FIGHT whenever the Fight step is over (FightPhase.gd:4609), including while an Engaging Consolidation's forced fights (12.08) are pending, which `_validate_end_fight` refuses (:5310): an offered action that cannot be taken. Copied (`actions.ts`); the availableActions test in `test/replay-fight-segments.test.ts` counts it (cf_g01 step 918).
+- **Y6-6** FightPhase's rules layer accepts out-of-order and other-seat actions: `_validate_select_fighter` checks only the sequencer's next picker, so SELECT_FIGHTER passes while a COUNTER-OFFENSIVE offer is open (FightPhase.gd:708); nothing gates ASSIGN_ATTACKS on an open EPIC CHALLENGE offer; `_validate_assign_attacks` / `_validate_confirm_and_resolve_attacks` / `_validate_roll_dice` / the staged steps check no owner (:776, :893, :1382, :2085); NetworkManager exempts every fight action from its turn check (authority = claimed player is the sending peer, NetworkManager.gd:2787). Only the client stops them (modal CounterOffensiveDialog / Epic Challenge prompt, FightController's attack panel for the fighter's owner). Godot's own AI relies on it: AIPlayer acts for `current_selecting_player`, which after SELECT_FIGHTER is already the next picker, so it sends the other seat's activation's attack steps (30 in the codex-free recordings). Copied (validate unchanged); `fightSeatGate` (`src/phases/fight/preview.ts`) is the client's gate for hosts with seats; `test/fight-seat-gate.test.ts`.
 - Not a FIGHT defect, but it shapes FIGHT entry: an AI Heroic Intervention (unrecorded `USE_HEROIC_INTERVENTION` / `APPLY_HEROIC_INTERVENTION_MOVE`) completes CHARGE inside its own processing; its CP / stratagem usage / 2D6 seed land before the FIGHT entry hash and its move / flags after. Replayed by Y5c's CHARGE unrecordedCompletion (laterChanges); the FIGHT oracle no longer needs an assist.
 - X6 (swing-back flags written without diffs) is reproduced through `resolveMeleeAttacks`; no separate copy here.
 
@@ -252,6 +259,34 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
   dense piece look non-solid, so the score was always 0. Fixed for SW (`terrainFeatures`,
   as Movement / Charge read it). The same read is in `space_marines/codex-b-action.ts`
   `mobileHelps` (UPSTOPPABLE ADVANCE AI): reported to its owner, not changed here.
+
+## From R1 (Godot recordings: SM/SW batch, exporter 2.1.0, session R1)
+
+- **R1-1** (recording, not copied into the engine) `PhaseManager.transition_to_phase`
+  disconnects the outgoing instance's `action_taken` (PhaseManager.gd "Sever signals
+  BEFORE queue_free") before `BasePhase.execute_action` emits it, and
+  `_on_phase_action_taken` drops actions once `game_ended`: every action that completes
+  its phase inside `process_action` (END_COMMAND / END_MOVEMENT / END_SHOOTING /
+  END_CHARGE / END_FIGHT, heroic-intervention steps, CONSOLIDATE, rapid-ingress
+  declines, ~50 per game) never reaches `phase_log` or a PhaseManager listener, and
+  Godot applies its diffs AFTER the transition it caused. The engine pipeline mirrors
+  this (no action_taken / TurnManager / phase_log entry when the action left its phase;
+  TxObserver.unroutedActionTaken is the 2.1.0 hash point). Exporter 2.1.0 records these
+  actions (`records_phase_completions`); 2.0.0 bundles lack them (the replayer infers).
+- **R1-2** `MovementPhase._ork11e_auto_reactive_move` (the AI reactive move, inside the
+  opponent's CONFIRM_UNIT_MOVE) calls `_process_confirm_unit_move` for a move no BEGIN_*
+  started, which always emits `remove flags.move_cap_inches` / `remove
+  flags.movement_active` for keys that do not exist; `GameState._remove_property` ignores
+  them silently. Recorded as-is (SM/SW g29 step 604, g32 step 149); the diff applier
+  counts them as no-ops (segments.ts applyRecorded and the replay-astartes diff-only test
+  accept exactly that).
+- **R1-3** (not a defect, a recording rule) `ScoutPhase` sets `meta.active_player` itself
+  (on entry when the first player has no scouts, and when one player's scouts are done);
+  TurnManager only writes it when SCOUT completes. Recorded mode keeps active-player writes
+  of steps recorded in SCOUT (recorded.ts PHASE_OWNED_ACTIVE_PLAYER).
+- **R1-4** (recording) `secondary_missions.rng` exists only in 2.1.0 snapshots (Godot never
+  saves SecondaryMissionManager._rng and no diff updates it): `fromBundle` keeps it out of
+  `initialState` (`initialSecondaryRng`), or a rebuilt state would carry a stale deck RNG.
 
 ## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
 Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.

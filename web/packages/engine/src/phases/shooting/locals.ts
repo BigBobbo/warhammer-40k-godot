@@ -12,6 +12,8 @@ import type { Tx } from '../../core/tx.ts';
 import type { State } from '../../core/registry.ts';
 import { SHOOTING_DEFAULT } from '../state.generated.ts';
 import type { ShootingLocal } from '../state.generated.ts';
+import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';
+import { owned } from '../../core/diff.ts';
 
 export const SECTION = 'shooting';
 
@@ -22,7 +24,7 @@ const working = new WeakMap<Tx, Locals>();
 
 /** A fresh Node's members (field initializers; _rng is set by the caller). */
 export function defaultLocals(): Locals {
-  return structuredClone(SHOOTING_DEFAULT) as Locals;
+  return cloneStructured(SHOOTING_DEFAULT) as Locals;
 }
 
 /** The working copy for this dispatch (created from state on first use). */
@@ -31,7 +33,7 @@ export function localsFor(state: State, tx: Tx): Locals {
   if (l === undefined) {
     const cur = state.phase_state?.[SECTION];
     // A section written by an older build (or a hand-made state) lacks newer members: defaults first.
-    l = (cur && typeof cur === 'object' ? { ...defaultLocals(), ...structuredClone(cur) } : defaultLocals()) as Locals;
+    l = (cur && typeof cur === 'object' ? { ...defaultLocals(), ...cloneStructured(cur) } : defaultLocals()) as Locals;
     working.set(tx, l);
   }
   return l;
@@ -48,7 +50,7 @@ export function flushLocals(state: State, tx: Tx): void {
   if (l === undefined) return;
   const cur = state.phase_state?.[SECTION];
   if (cur !== undefined && JSON.stringify(cur) === JSON.stringify(l)) return;
-  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}`, value: structuredClone(l) }]);
+  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}`, value: owned(cloneForState(l)) }]);
 }
 
 /** Forget the working copy (phase exit: the Node is freed). */

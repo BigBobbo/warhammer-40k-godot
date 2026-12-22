@@ -11,11 +11,14 @@
 // UI steps never reach this file: the converter (convert.ts) cuts a scenario
 // at its first state-changing UI step.
 
+import { bumpStateEpoch, enterPipeline, exitPipeline } from '../../../src/core/epoch.ts';
 import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
+import { declaredReservesCount, declaredReservesPoints, setupQueries } from '../../../src/phases/setup/index.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } from '../../../src/rules/attached.ts';
 import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts';
 import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
 import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
+import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting/phase.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
 import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
@@ -48,6 +51,13 @@ import { commandAvailableActions } from '../../../src/phases/command/actions.ts'
 import { movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
 import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
+import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets } from '../../../src/rules/targeting.ts';
+import type { TargetingDeps } from '../../../src/rules/targeting.ts';
+import { createAttackEnv } from '../../../src/attack/env.ts';
+import { prepareSaveResolution } from '../../../src/attack/save-data.ts';
+import { precisionEligibleGroups11e } from '../../../src/damage/allocation-11e.ts';
+import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
+import { loadoutOf } from '../../../src/phases/fight/runtime.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
 import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
 import { missionCoreHooks } from '../../../src/missions/index.ts';
@@ -56,6 +66,7 @@ import { movementDefaults } from '../../../src/phases/movement/local.ts';
 import { Phase } from '../../../src/state/schema.ts';
 import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
+import { cloneValue } from '../../../src/core/diff.ts';
 
 type Dict = { [k: string]: any };
 
@@ -152,6 +163,17 @@ export class ScenarioRun {
       gc.player2_type = 'HUMAN';
       state.meta.game_config = gc;
     }
+    // GameState.load_from_snapshot (GameState.gd:1729-1760): a save naming board.terrain_layout reloads
+    // the terrain from that layout file (TerrainManager.load_terrain_layout, which mirrors it into
+    // board.terrain) and mirrors TerrainManager's features back into board.terrain_features; the
+    // saved terrain_features are used only when no layout is named.
+    const layout = String(((state.board ?? {}) as Dict).terrain_layout ?? '');
+    if (layout !== '') {
+      const layouts = (nodeEngineData() as Dict).terrainLayouts as { load(name: string): { terrain_features: Dict[] } };
+      const loaded = layouts.load(layout);
+      (state.board as Dict).terrain = structuredClone(loaded.terrain_features);
+      if (loaded.terrain_features.length > 0) (state.board as Dict).terrain_features = loaded.terrain_features;
+    }
     // Main._recreate_unit_visuals: TokenVisual stamps the resolved loadout (port-inventory N17).
     applyTokenLoadoutStamping(state);
     this.state = state;
@@ -173,8 +195,10 @@ export class ScenarioRun {
     if (aiFactory !== null) this.ai = aiFactory(this.ctx, state);
 
     // Main._ready (from_save): transition_to_phase(saved phase), no outgoing instance.
-    this.applyKatah(startPhase(this.ctx, state).events);
+    const entered = startPhase(this.ctx, state).events;
+    this.applyKatah(entered);
     this.endOfFrame();
+    this.shootingControllerFrame(entered);
     // 5) transition_to_phase(N)
     if (typeof scenario.transition_to_phase === 'number') this.transition(scenario.transition_to_phase);
     // 6) starting CP
@@ -189,6 +213,7 @@ export class ScenarioRun {
     runDeferredCompletions(this.ctx, this.state, tx);
     this.applyKatah(tx.events);
     this.endOfFrame();
+    this.shootingControllerFrame(tx.events);
   }
 
   /** ScenarioRunner._katah_policy_on_phase_changed: clear flags.cus11e_readied on every COMMAND entry unless "martial_katah": true. */
@@ -231,11 +256,105 @@ export class ScenarioRun {
     }
   }
 
+  /**
+   * ShootingController's own dispatches (a human seat, single player), which a
+   * scenario's steps never show (ScenarioRunner calls phase.execute_action; the
+   * controller reacts to the phase's signals and to Main's phase change):
+   * - set_phase -> _refresh_unit_list(auto_select = true) (ShootingController.gd:1177,
+   *   1303-1450): on SHOOTING entry, with no active shooter, no pending stratagem
+   *   window / follow-up decider and the active player not AI, SELECT_SHOOTER
+   *   {payload: {auto_selected: true}} for the first unit-list row (BasePhase
+   *   get_units_for_player order; attached characters fold into their bodyguard's
+   *   row; the default "Show all units" OFF filter) that has not shot and has
+   *   eligible targets. Routed through Main, which refreshes the list again
+   *   (update_after_shooting_action): the in-flight guard skips that re-entry.
+   * - weapon_order_required -> _activate_resolution_dock -> call_deferred
+   *   _dock_auto_start_single_weapon (ShootingController.gd:3303, 3397-3425): with ONE
+   *   weapon type, RESOLVE_WEAPON_SEQUENCE {payload: {weapon_order: assignments,
+   *   fast_roll: false}}; routed through Main, whose update_after_shooting_action
+   *   runs _refresh_unit_list(auto_select = true) afterwards.
+   * Not emulated: Shoot All Remaining (_auto_shoot_in_progress never set by a step),
+   * the controller's own active_shooter_id (read as the phase's), networked play.
+   */
+  private shootingControllerFrame(events: ReadonlyArray<{ type: string; phase?: number; name?: string; data?: unknown }>, depth = 0): void {
+    if (depth > 16 || Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return;
+    const player = Number(this.state.meta.active_player);
+    if (this.ctx.seats.isAi(player)) return;
+    // ResolutionDockBase._on_stage_paused (ResolutionDockBase.gd:377-400): a staged hit / wound pause the
+    // pause policy does not stop at (_pause_should_stop: "never" never; "decisions" only with a usable
+    // Command Re-roll and a failed die) is continued (call_deferred _auto_continue_stage).
+    const paused = events.find((e) => e.type === 'phase_signal' && e.name === 'shooting_stage_paused');
+    if (paused !== undefined) {
+      const info = (paused.data ?? {}) as Dict;
+      const stage = String(info.stage ?? '');
+      if ((stage === 'hits' || stage === 'wounds') && !this.pauseShouldStop(info)) {
+        this.ctx.logger.info(`[scenario harness] ResolutionDock auto-continue (${this.pausePolicy}) at ${stage}`);
+        this.controllerDispatch({ type: stage === 'hits' ? 'CONTINUE_TO_WOUNDS' : 'CONTINUE_TO_SAVES' }, depth, true);
+      }
+      return;
+    }
+    const order = events.find((e) => e.type === 'phase_signal' && e.name === 'weapon_order_required');
+    if (order !== undefined) {
+      const assignments = ((order.data ?? {}) as Dict).assignments as Dict[] ?? [];
+      if (new Set(assignments.map((a) => String(a.weapon_id ?? ''))).size === 1) {
+        this.ctx.logger.info('[scenario harness] ShootingController._dock_auto_start_single_weapon: RESOLVE_WEAPON_SEQUENCE (one weapon type)');
+        this.controllerDispatch({ type: 'RESOLVE_WEAPON_SEQUENCE', payload: { weapon_order: structuredClone(assignments), fast_roll: false } }, depth, true);
+      }
+      return;
+    }
+    if (events.some((e) => e.type === 'phase_changed' && Number(e.phase) === Phase.SHOOTING)) this.shootingAutoSelect(depth);
+  }
+
+  /** ResolutionDockBase._pause_should_stop (no fast-finish in a scenario). */
+  private pauseShouldStop(info: Dict): boolean {
+    if (this.pausePolicy === 'never') return false;
+    if (this.pausePolicy === 'decisions') {
+      if (info.reroll_available !== true) return false;
+      const rolls = (info.hit_rolls ?? info.wound_rolls ?? []) as unknown[];
+      return Number(info.hits ?? info.wounds ?? 0) < rolls.length;
+    }
+    return true;
+  }
+
+  /** ShootingController._refresh_unit_list(auto_select = true)'s auto-selection (see shootingControllerFrame). */
+  private shootingAutoSelect(depth: number): void {
+    const sp = new ShootingPhase(this.ctx, this.state, null);
+    if (String(sp.L.active_shooter_id ?? '') !== '') return;
+    if (hasPendingStratagemWindow(this.state) || sp.pendingStratagemWindowDecider() > 0) return;
+    const shot = (sp.L.units_that_shot ?? []) as string[];
+    for (const [id, unit] of sp.unitsForPlayer(sp.currentPlayer())) {
+      if (sp.shootingActorFor(id) !== id) continue;
+      if (!(sp.canUnitShoot(unit) || shot.includes(id))) continue;
+      if (!shot.includes(id) && !sp.unitHasShootingPhaseActivity(id)) continue;
+      if (shot.includes(id) || !sp.hasEligibleTargets(id)) continue;
+      this.ctx.logger.info(`[scenario harness] ShootingController._refresh_unit_list: auto-select ${id}`);
+      this.controllerDispatch({ type: 'SELECT_SHOOTER', actor_unit_id: id, payload: { auto_selected: true } }, depth, false);
+      return;
+    }
+  }
+
+  /** A controller action routed through Main (NetworkIntegration.route_action), then Main.update_after_shooting_action. */
+  private controllerDispatch(action: Dict, depth: number, refreshAfter: boolean): void {
+    const r = dispatch(this.ctx, this.state, action as Action);
+    this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+    this.endOfFrame();
+    if (!r.success) {
+      this.ctx.logger.info(`[scenario harness] ShootingController ${String(action.type)} rejected: ${r.error ?? ''}`);
+      return;
+    }
+    this.shootingControllerFrame(r.events, depth + 1);
+    if (refreshAfter && Number(this.state.meta.phase) === Phase.SHOOTING) this.shootingAutoSelect(depth + 1);
+  }
+
+  /** SettingsService.shooting_pause_policy (fresh-install default "every_step"). */
+  pausePolicy = 'every_step';
+
   /** phase.execute_action(action) -> the Godot-shaped result dict. */
   execute(action: Dict): Dict {
     const r = dispatch(this.ctx, this.state, structuredClone(action) as Action);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
+    if (r.success) this.shootingControllerFrame(r.events);
     const out: Dict = { ...(r.result ?? {}), success: r.success, changes: r.changes };
     if (!r.success) {
       if (r.failure === 'unported_action' || r.failure === 'no_handler') throw new UnsupportedScript(`engine: ${r.error}`);
@@ -256,6 +375,8 @@ export class ScenarioRun {
     if (phase === Phase.MOVEMENT && Object.prototype.hasOwnProperty.call(movementDefaults(), name)) return (movementDefaults() as Dict)[name];
     // FightPhase.PileInStep11e / ConsolidationStep11e (FightPhase.gd:137, :150): the same ints as phase_state.fight.
     if (phase === Phase.FIGHT && (name === 'PileInStep11e' || name === 'ConsolidationStep11e')) return { NOT_STARTED: 0, ACTIVE: 1, DONE: 2 };
+    // ShootingPhase._SAVE_LOCKED_ACTIONS (ShootingPhase.gd:523): the engine's SAVE_LOCKED_ACTIONS.
+    if (phase === Phase.SHOOTING && name === '_SAVE_LOCKED_ACTIONS') return [...SAVE_LOCKED_ACTIONS];
     const b = windowBase(this.state) as Dict;
     if (Object.prototype.hasOwnProperty.call(b, name)) return b[name];
     throw new UnsupportedScript(`phase member '${name}' has no engine equivalent (phase ${phase})`);
@@ -327,8 +448,9 @@ export class ScenarioRun {
         }
         // DeploymentPhase.get_undeployed_unit_names (Y2, src/phases/setup/deployment.ts)
         if (n === 'get_undeployed_unit_names') return deploymentUndeployedUnitNames(run.state, a.length > 0 ? Number(a[0]) : 0);
-        // ChargePhase.get_eligible_charge_units (Y5, src/phases/charge/phase.ts)
-        if (Number(run.state.meta.phase) === Phase.CHARGE && n === 'get_eligible_charge_units') return eligibleChargeUnits(run.ctx, run.state);
+        // FormationsPhase._get_declared_reserves_points / _count (Y2, src/phases/setup/formations.ts)
+        if (Number(run.state.meta.phase) === Phase.FORMATIONS && n === '_get_declared_reserves_points') return declaredReservesPoints(run.ctx, run.state, Number(a[0]));
+        if (Number(run.state.meta.phase) === Phase.FORMATIONS && n === '_get_declared_reserves_count') return declaredReservesCount(run.state, Number(a[0]));
         // ScoringPhase._get_incoherent_human_units (Y1, src/phases/scoring/scoring.ts)
         if (Number(run.state.meta.phase) === Phase.SCORING && n === '_get_incoherent_human_units') return incoherentHumanUnits(run.ctx, run.state);
         // FightPhase queries (src/phases/fight/preview.ts)
@@ -383,6 +505,11 @@ export class ScenarioRun {
           case 'unit_is_aircraft': return ((run.state.units[String(a[0])]?.meta?.keywords ?? []) as unknown[]).some((k) => String(k).toUpperCase() === 'AIRCRAFT');
           case 'unit_has_scout': return unitHasScout(run.ctx, run.state, String(a[0]));
           case 'unit_has_deep_strike': return unitHasDeepStrike(run.ctx, run.state, String(a[0]));
+          // GameState reserves / army totals (Y2, src/phases/setup/queries.ts)
+          case 'get_reserves_points': return setupQueries.reservesPoints(run.ctx, run.state, Number(a[0]));
+          case 'get_total_unit_count': return setupQueries.totalUnitCount(run.state, Number(a[0]));
+          case 'get_reserves_unit_count': return setupQueries.reservesUnitCount(run.state, Number(a[0]));
+          case 'get_total_army_points': return setupQueries.totalArmyPoints(run.state, Number(a[0]));
           case 'unit_has_infiltrators': return unitHasInfiltrators(run.ctx, run.state, String(a[0]));
           case 'is_at_half_strength_combined': return isAtHalfStrengthCombined(run.state, String(a[0]));
           case 'create_snapshot': return structuredClone(run.state);
@@ -408,6 +535,8 @@ export class ScenarioRun {
           case 'get_current_phase': return Number(run.state.meta.phase);
           case 'transition_to_phase': run.transition(Number(a[0])); return null;
           case 'apply_state_changes': applyStateChanges(run.state, structuredClone(a[0]) as never); return null;
+          // PhaseManager.get_available_actions: the current phase instance's.
+          case 'get_available_actions': return phaseObj.callMethod!('get_available_actions', []);
         }
         throw new UnsupportedScript(`PhaseManager.${n}()`);
       },
@@ -423,6 +552,8 @@ export class ScenarioRun {
         throw new UnsupportedScript(`GameConstants.${n} = ${gdStr(v)} (11e only)`);
       },
     };
+    /** The engine's TargetingDeps (the attack env's, as ShootingPhase uses) over `board`. */
+    const targetingDeps = (board: Dict): TargetingDeps => createAttackEnv(run.ctx, board, loadoutOf(run.ctx)).targeting;
     const rules: HostObject = {
       __host: 'RulesEngine',
       getMember: (n) => { throw new UnsupportedScript(`RulesEngine.${n}`); },
@@ -436,6 +567,25 @@ export class ScenarioRun {
         }
         if (n === 'check_units_in_engagement_range') return checkUnitsInEngagementRange(a[0] as Dict, a[1] as Dict, (a[2] ?? run.state) as Dict);
         if (n === 'count_alive_models') return countAliveModels(a[0] as Dict);
+        // RulesEngine targeting / loadout queries (src/rules/targeting.ts, src/data/loadout/stamping.ts), over the
+        // board the snippet passes (GameState.state, a snapshot, or the phase's game_state_snapshot).
+        if (n === 'get_eligible_targets') {
+          const board = (a[1] ?? run.state) as Dict;
+          const only = a[3] && typeof a[3] === 'object' ? Object.keys(a[3] as Dict) : null;
+          return getEligibleTargets(String(a[0]), board, targetingDeps(board), a[2] === true, only);
+        }
+        // RulesEngine.prepare_save_resolution(wounds, target, shooter, profile, board, dev, melta, precision) and
+        // precision_eligible_groups_11e(save_data, board) (24.28 visibility: the default LoS check).
+        if (n === 'prepare_save_resolution') {
+          const board = (a[4] ?? run.state) as Dict;
+          return prepareSaveResolution(createAttackEnv(run.ctx, board, loadoutOf(run.ctx)), Number(a[0]), String(a[1]), String(a[2]), a[3] as Dict, board, (a[5] ?? {}) as Dict, (a[6] ?? {}) as Dict, (a[7] ?? {}) as Dict);
+        }
+        if (n === 'precision_eligible_groups_11e') return precisionEligibleGroups11e({ ctx: run.ctx, state: run.state }, a[0] as never, (a[1] ?? run.state) as Dict, null);
+        if (n === 'get_target_ineligibility_reason') return explainTargetIneligibility(String(a[0]), String(a[1]), a[2] as Dict, targetingDeps(a[2] as Dict)).reason;
+        if (n === 'explain_target_ineligibility') return explainTargetIneligibility(String(a[0]), String(a[1]), a[2] as Dict, targetingDeps(a[2] as Dict));
+        if (n === '_check_target_visibility') return checkTargetVisibility(String(a[0]), String(a[1]), String(a[2]), a[3] as Dict, targetingDeps(a[3] as Dict));
+        if (n === 'get_eligible_shooter_models') return getEligibleShooterModels(String(a[0]), String(a[1]), String(a[2]), a[3] as Dict, targetingDeps(a[3] as Dict));
+        if (n === 'get_unit_weapons') return getUnitWeapons(String(a[0]), (a[1] && Object.keys(a[1] as Dict).length > 0 ? a[1] : run.state) as Dict, loadoutOf(run.ctx));
         if (n === 'get_surge_move_inches') return surgeMoveInches(a[0] as Dict);
         if (n === 'set_test_seed') {
           const s = Number(a[0]);
@@ -446,17 +596,27 @@ export class ScenarioRun {
         throw new UnsupportedScript(`RulesEngine.${n}() (rules queries are checked by the engine's own tests)`);
       },
     };
+    /**
+     * SettingsService.shooting_pause_policy (ResolutionDockBase._pause_policy): the staged resolution
+     * docks' auto-continue (emulated for the shooting dock in shootingControllerFrame).
+     */
+    const pausePolicy = (v: unknown): void => {
+      if (!['every_step', 'decisions', 'never'].includes(String(v))) throw new UnsupportedScript(`SettingsService.shooting_pause_policy = ${String(v)}`);
+      run.pausePolicy = String(v);
+    };
     const settings: HostObject = {
       __host: 'SettingsService',
       getMember: (n) => {
         if (n === 'disable_vehicle_collision') return run.ctx.settings.disableVehicleCollision;
         if (n === 'auto_allocate_wounds') return run.ctx.settings.autoAllocateWounds;
+        if (n === 'shooting_pause_policy') return run.pausePolicy;
         throw new UnsupportedScript(`SettingsService.${n}`);
       },
       // The rules-relevant settings the engine has (ctx.settings); the rest are presentation.
       setMember: (n, v) => {
         if (n === 'disable_vehicle_collision') { (run.ctx.settings as Dict).disableVehicleCollision = !!v; return; }
         if (n === 'auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!v; return; }
+        if (n === 'shooting_pause_policy') { pausePolicy(v); return; }
         throw new UnsupportedScript(`SettingsService.${n} = ...`);
       },
       callMethod: (n, a) => {
@@ -469,6 +629,8 @@ export class ScenarioRun {
         if (n === 'set' && String(a[0]) === 'auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!a[1]; return null; }
         if (n === 'set_auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!a[0]; return null; }
         if (n === 'get_auto_allocate_wounds') return run.ctx.settings.autoAllocateWounds;
+        if (n === 'set_shooting_pause_policy') { pausePolicy(a[0]); return null; }
+        if (n === 'get_shooting_pause_policy') return run.pausePolicy;
         throw new UnsupportedScript(`SettingsService.${n}()`);
       },
     };
@@ -515,6 +677,10 @@ export class ScenarioRun {
 
   /** Run one step. */
   step(s: ScenarioStep): StepOutcome {
+    // The harness and Godot test snippets write the live state directly (outside the pipeline,
+    // no applier). Every step therefore starts a new state epoch, so no epoch-keyed cache
+    // (core/epoch.ts) answers from before such a write; a bump only drops cached answers.
+    bumpStateEpoch(this.state);
     try {
       switch (s.act) {
         case 'wait_seconds': case 'wait_frames': case 'wait_for_tweens': {
@@ -565,7 +731,23 @@ export class ScenarioRun {
         case 'execute_script':
         case 'wait_for_script': {
           const multiline = s.act === 'wait_for_script' ? true : !!s.multiline;
-          const actual = this.interp.run(parseScript(String(s.script ?? ''), multiline));
+          // A script's setup privileges poke phase members in place (Godot's phase instance fields).
+          // The engine may store a section as an owned (shared) value (core/diff.ts owned): give the
+          // script a fresh copy of each section first (same values), so its pokes never reach a
+          // stored change record (and pass the W40K_OWNED_FREEZE gate).
+          const ps = this.state.phase_state as Dict | undefined;
+          if (ps) for (const k of Object.keys(ps)) if (ps[k] !== null && typeof ps[k] === 'object') ps[k] = cloneValue(ps[k]);
+          // A snippet runs like a handler (core/epoch.ts): it may write the state directly and read it
+          // back in the same snippet, so no epoch cache is read or filled while it runs, and leaving
+          // bumps the epoch (nothing cached before the snippet is read after it).
+          const script = parseScript(String(s.script ?? ''), multiline);
+          let actual: unknown;
+          enterPipeline(this.state);
+          try {
+            actual = this.interp.run(script);
+          } finally {
+            exitPipeline(this.state);
+          }
           const probe = s.act === 'wait_for_script' && !hasExpectation(s) ? { ...s, equals: true } : s;
           if (!hasExpectation(probe)) return { status: 'pass' };
           // wait_for_script polls; the engine has no frames: the state cannot change while waiting.

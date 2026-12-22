@@ -45,8 +45,10 @@ import { geomModel, modelsOverlapPx } from '../phases/setup/placement.ts';
 import { unitSkipsCollision } from '../phases/setup/queries.ts';
 import { attachedCharacterIds } from './attached.ts';
 import { pxModelFromState } from './state-geometry.ts';
+import { modelDistancePxPrepared } from '../geometry/measure.ts';
+import type { PxModel, Shape } from '../geometry/bases.ts';
 import { UnitStatus } from '../state/schema.ts';
-import { alive, distIn, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, unitsOf, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from './movetypes/common.ts';
+import { alive, distIn, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, unitsOf, verticalIn, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from './movetypes/common.ts';
 import type { Dict, MoveEnv } from './movetypes/common.ts';
 
 /** RulesEngine CHARGE_RANGE_INCHES */
@@ -90,20 +92,68 @@ export function modelInUnit(unit: Dict, modelId: string): Dict {
   return {};
 }
 
+// ── Exact pruning for the all-pairs base-to-base loops (perf, SIM tree 6) ──
+// Measurement.model_to_model_distance_px (modelDistancePxPrepared) returns the distance between two
+// points closestEdgePointPx put on the bases' outlines, and every such point lies within the base's
+// circumradius of its centre (circle: radius; oval: max(a, b); rectangle: half its diagonal). So
+// |centre_a - centre_b| - r_a - r_b is a lower bound on the measured distance: a pair whose bound is
+// already past what the loop needs (the running minimum, the 2" engagement range) cannot change the
+// answer and is not measured. PRUNE_MARGIN_PX keeps the f32 rounding of the measured distance out of
+// the comparison, so every result is bit-identical to measuring all pairs.
+const PRUNE_MARGIN_PX = 0.05;
+
+/** A state model's px geometry, prepared once per loop, with its base's circumradius. */
+export interface BoundedPx {
+  px: PxModel;
+  r: number;
+}
+
+function circumradiusPx(s: Shape): number {
+  switch (s.type) {
+    case 'circular':
+      return s.radius;
+    case 'oval':
+      return Math.max(s.a, s.b);
+    default:
+      return Math.hypot(s.length / 2, s.width / 2);
+  }
+}
+
+export function boundedPx(m: Dict): BoundedPx {
+  const px = pxModelFromState(m);
+  return { px, r: circumradiusPx(px.shape) };
+}
+
+/** True when modelDistancePxPrepared(a.px, b.px) is certainly greater than `thresholdPx` (no measuring). */
+export function surelyFartherPx(a: BoundedPx, b: BoundedPx, thresholdPx: number): boolean {
+  return Math.hypot(a.px.pos.x - b.px.pos.x, a.px.pos.y - b.px.pos.y) - a.r - b.r > thresholdPx + PRUNE_MARGIN_PX;
+}
+
+/**
+ * Measurement.is_in_engagement_range_shape_aware(model, em, 2") with prepared models: the same test as
+ * inEngagementRange (edge distance <= er, then vertical <= 5"), with the exact far-pair skip.
+ */
+export function inEngagementRangeBounded(model: Dict, a: BoundedPx, em: Dict, b: BoundedPx, erIn = ENGAGEMENT_RANGE_INCHES): boolean {
+  const erPx = erIn * PX_PER_INCH;
+  if (surelyFartherPx(a, b, erPx)) return false;
+  if (modelDistancePxPrepared(a.px, b.px) > erPx) return false;
+  return verticalIn(model, em) <= 5.0;
+}
+
 /** RulesEngine._is_unit_in_engagement_range_charge: any alive model within 2" of an alive enemy model (null positions measure at (0,0)). */
 export function unitInEngagementRangeForCharge(unit: Dict, board: Dict): boolean {
   const owner = ownerRaw(unit);
   const all = unitsOf(board);
+  const enemies: Array<[Dict, BoundedPx]> = [];
+  for (const enemyId of Object.keys(all)) {
+    const enemy = all[enemyId];
+    if (ownerRaw(enemy) === owner) continue;
+    for (const em of modelsOf(enemy)) if (alive(em)) enemies.push([em, boundedPx(em)]);
+  }
   for (const model of modelsOf(unit)) {
     if (!alive(model)) continue;
-    for (const enemyId of Object.keys(all)) {
-      const enemy = all[enemyId];
-      if (ownerRaw(enemy) === owner) continue;
-      for (const em of modelsOf(enemy)) {
-        if (!alive(em)) continue;
-        if (inEngagementRange(model, em, ENGAGEMENT_RANGE_INCHES)) return true;
-      }
-    }
+    const a = boundedPx(model);
+    for (const [em, b] of enemies) if (inEngagementRangeBounded(model, a, em, b)) return true;
   }
   return false;
 }
@@ -143,12 +193,32 @@ export function chargeUnitModels(unitId: string, board: Dict): Dict[] {
 /** RulesEngine._charge_min_distance_to_target_rules (INF when nothing to measure). */
 export function chargeMinDistanceToTarget(unitId: string, targetId: string, board: Dict): number {
   const target = unitAt(board, targetId);
-  let min = Infinity;
-  for (const model of chargeUnitModels(unitId, board)) {
-    if (!alive(model)) continue;
-    for (const tm of modelsOf(target)) {
-      if (!alive(tm)) continue;
-      min = Math.min(min, distIn(model, tm));
+  const tms: BoundedPx[] = [];
+  for (const tm of modelsOf(target)) if (alive(tm)) tms.push(boundedPx(tm));
+  const ums: BoundedPx[] = [];
+  for (const model of chargeUnitModels(unitId, board)) if (alive(model)) ums.push(boundedPx(model));
+  // distIn(model, tm) = modelDistancePxPrepared / PX_PER_INCH. The minimum is order-free, so the pair with
+  // the smallest lower bound is measured first; then every pair surely past the running minimum is skipped.
+  let best = -1;
+  let bestLb = Infinity;
+  for (let i = 0; i < ums.length; i++) {
+    for (let j = 0; j < tms.length; j++) {
+      const lb = Math.hypot(ums[i].px.pos.x - tms[j].px.pos.x, ums[i].px.pos.y - tms[j].px.pos.y) - ums[i].r - tms[j].r;
+      if (lb < bestLb) {
+        bestLb = lb;
+        best = i * tms.length + j;
+      }
+    }
+  }
+  if (ums.length === 0 || tms.length === 0) return Infinity;
+  if (best < 0) best = 0; // NaN bounds (no comparison held): measure from the first pair, as before
+  const bi = Math.floor(best / tms.length);
+  const bj = best % tms.length;
+  let min = modelDistancePxPrepared(ums[bi].px, tms[bj].px) / PX_PER_INCH;
+  for (let i = 0; i < ums.length; i++) {
+    for (let j = 0; j < tms.length; j++) {
+      if ((i === bi && j === bj) || surelyFartherPx(ums[i], tms[j], min * PX_PER_INCH)) continue;
+      min = Math.min(min, modelDistancePxPrepared(ums[i].px, tms[j].px) / PX_PER_INCH);
     }
   }
   return min;
@@ -320,7 +390,7 @@ export function validateChargeDirectionConstraint(env: MoveEnv | null, unitId: s
     if (!closer) {
       const err = `Model ${modelId} must end its charge move closer to at least one charge target`;
       errors.push(err);
-      env?.ctx.logger.info(`RulesEngine: Direction constraint - ${err}`);
+      env?.ctx.logger.info(() => `RulesEngine: Direction constraint - ${err}`);
     }
   }
   return { valid: errors.length === 0, errors };
@@ -484,7 +554,7 @@ export function validateBaseToBasePossible(env: MoveEnv, unitId: string, paths: 
       }
       if (!allCovered) continue;
       errors.push(`Model ${modelId} could end within 1" of a charge target and must do so (11.04)`);
-      env.ctx.logger.info(`RulesEngine: charge close-distance enforcement - ${errors[errors.length - 1]}`);
+      env.ctx.logger.info(() => `RulesEngine: charge close-distance enforcement - ${errors[errors.length - 1]}`);
       break;
     }
   }
@@ -683,7 +753,7 @@ function phaseDirectionConstraint(env: MoveEnv, board: Dict, unitId: string, pat
     if (!closer) {
       const err = `Model ${key} must end its charge move closer to at least one charge target`;
       errors.push(err);
-      env.ctx.logger.info(`ChargePhase: Direction constraint - ${err}`);
+      env.ctx.logger.info(() => `ChargePhase: Direction constraint - ${err}`);
     }
   }
   return { valid: errors.length === 0, errors };
@@ -894,7 +964,7 @@ function phaseMustEndCloser(env: MoveEnv, board: Dict, unitId: string, paths: Di
     }
     if (!closer) {
       errors.push(`Model ${key} did not end closer to any declared charge target`);
-      env.ctx.logger.info(`ChargePhase: Must-end-closer violation - model ${key} is not closer to any target after move`);
+      env.ctx.logger.info(() => `ChargePhase: Must-end-closer violation - model ${key} is not closer to any target after move`);
     }
   }
   return { valid: errors.length === 0, errors };
@@ -934,7 +1004,7 @@ export function validateChargeMovementConstraints(env: MoveEnv, unitId: string, 
     const pathDistance = polylineInchesGodot(path);
     const penalty = chargePathTerrainPenalty(env, path, hasFly, unitKeywords);
     const effective = pathDistance + penalty;
-    if (penalty > 0.0) env.ctx.logger.info(gdFormat('ChargePhase: Model %s terrain penalty: %.1f" (FLY=%s), effective distance: %.1f"', [key, penalty, str(hasFly), effective]));
+    if (penalty > 0.0) env.ctx.logger.info(() => gdFormat('ChargePhase: Model %s terrain penalty: %.1f" (FLY=%s), effective distance: %.1f"', [key, penalty, str(hasFly), effective]));
     if (effective > rolled + MOVEMENT_CAP_EPSILON) {
       const err =
         penalty > 0.0

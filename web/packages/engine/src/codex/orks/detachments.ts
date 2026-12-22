@@ -1352,7 +1352,9 @@ export function onUnitHasFought(env: HookEnv, unitId: string): Change[] {
  */
 export function onPhaseEnd(env: HookEnv, phase: unknown): Change[] {
   if (typeof phase !== 'string') return [];
-  const work = cloneValue(env.state);
+  // Only finishUg writes into `work` (applyChanges): copy the state only when it can run (perf; reads are the same either way).
+  const mayWrite = phase === 'shooting' && Object.keys(dictOr(env.state.units)).some((uid) => Object.prototype.hasOwnProperty.call(dictOr(dictOr(dictOr(env.state.units)[uid]).flags), F_UG));
+  const work = mayWrite ? cloneValue(env.state) : env.state;
   const wenv: HookEnv = { ctx: env.ctx, state: work };
   const diffs: Change[] = [];
   const all = dictOr(work.units);

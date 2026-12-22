@@ -48,12 +48,14 @@ interface Loc {
   textContent(): Promise<string | null>;
   isVisible(): Promise<boolean>;
   selectOption(v: string): Promise<unknown>;
+  inputValue(): Promise<string>;
+  evaluateAll<R>(fn: (els: Element[]) => R): Promise<R>;
   waitFor(o?: unknown): Promise<void>;
   locator(s: string): Loc;
 }
 interface Page {
   goto(u: string): Promise<unknown>;
-  locator(s: string): Loc;
+  locator(s: string, o?: { hasText?: string }): Loc;
   on(e: string, f: (x: { message?: string; text?(): string; type?(): string }) => void): void;
   screenshot(o: unknown): Promise<unknown>;
   waitForFunction(f: string, a?: unknown, o?: unknown): Promise<unknown>;
@@ -83,6 +85,10 @@ const EXPECT: { [id: string]: string | null } = {
   charge_hi: 'HeroicInterventionDialog',
   fight: null,
   deployment: null,
+  shooting: 'WeaponOrderDialog',
+  scoring: 'MissionDiscardDialog',
+  guards: 'GuardDialog',
+  formations: 'FormationsDeclarationDialog',
 };
 
 try {
@@ -109,11 +115,50 @@ try {
       await shot(id);
     }
 
+    let st: { ok: string | null; text: string };
+    // formations (g70 start): Godot's sections; every unit into reserves is refused in place; the default form confirms.
+    await page.goto(`${url}#formations`);
+    await page.waitForFunction('window.__ukReady === true');
+    const heads = await page.locator('.uk-hud-prompt .uk-assign-section th').evaluateAll((hs: Element[]) => hs.map((h) => h.textContent ?? ''));
+    check(['LEADER ATTACHMENTS', 'TRANSPORT EMBARKATION', 'STRATEGIC RESERVES / DEEP STRIKE'].every((h) => heads.includes(h)), `${vp.name} formations: sections ${heads.join(' | ')}`);
+    const fsel = page.locator('.uk-hud-prompt select[data-uk-assign^="reserve:"]');
+    const nres = await fsel.count();
+    for (let i = 0; i < nres; i++) {
+      const v = await fsel.nth(i).locator('option').evaluateAll((os: Element[]) => os.map((o) => (o as HTMLOptionElement).value).filter((x) => x !== ''));
+      await fsel.nth(i).selectOption(v[0]);
+    }
+    await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click();
+    const why = (await page.locator('.uk-hud-prompt [data-uk-problem]').textContent()) ?? '';
+    check(why !== '', `${vp.name} formations: all ${nres} reserves refused in place (${why.slice(0, 80)})`);
+    await shot('formations-refused');
+    for (let i = 0; i < nres; i++) await fsel.nth(i).selectOption('');
+    await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click();
+    st = await status();
+    check(st.ok === 'true' && /CONFIRM_FORMATIONS: ok/.test(st.text), `${vp.name} formations confirmed (${st.text})`);
+
+    // guards (Burden of Trust): a unit on two objectives is refused in place; the pre-filled picks confirm.
+    await page.goto(`${url}#guards`);
+    await page.waitForFunction('window.__ukReady === true');
+    const sels = page.locator('.uk-hud-prompt select[data-uk-assign]');
+    check((await sels.count()) >= 2, `${vp.name} guards: one picker per objective (${await sels.count()})`);
+    const before = [await sels.nth(0).inputValue(), await sels.nth(1).inputValue()];
+    const opts = await sels.nth(0).locator('option').evaluateAll((os: Element[]) => os.map((o) => (o as HTMLOptionElement).value).filter((v) => v !== ''));
+    await sels.nth(0).selectOption(opts[0]);
+    await sels.nth(1).selectOption(opts[0]);
+    await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click();
+    check(((await page.locator('.uk-hud-prompt [data-uk-problem]').textContent()) ?? '') === 'Each unit can guard only one objective.', `${vp.name} guards: duplicate refused with Godot's line`);
+    await shot('guards-duplicate');
+    await sels.nth(0).selectOption(before[0]);
+    await sels.nth(1).selectOption(before[1]);
+    await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click();
+    st = await status();
+    check(st.ok === 'true' && /RESOLVE_GUARDS: ok/.test(st.text), `${vp.name} guards confirmed (${st.text})`);
+
     // charge_reroll: decline the re-roll in the page -> engine accepts, the prompt goes away.
     await page.goto(`${url}#charge_reroll`);
     await page.waitForFunction('window.__ukReady === true');
     await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').click();
-    let st = await status();
+    st = await status();
     check(st.ok === 'true' && /DECLINE_COMMAND_REROLL: ok/.test(st.text), `${vp.name} decline re-roll dispatched (${st.text})`);
     check((await page.locator('.uk-hud-prompt .uk-prompt').count()) === 0, `${vp.name} prompt closed after the answer`);
     await shot('charge_reroll-answered');
@@ -133,6 +178,36 @@ try {
     st = await status();
     check(st.ok === 'true' && /USE_HEROIC_INTERVENTION: ok/.test(st.text), `${vp.name} heroic intervention used (${st.text})`);
     await shot('charge_hi-answered');
+
+    // End Phase: Godot's question first (command: untested battle-shock units); Keep playing closes it.
+    await page.goto(`${url}#command`);
+    await page.waitForFunction('window.__ukReady === true');
+    await page.locator('.uk-phase-bar .uk-end').click();
+    check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 1, `${vp.name} End Phase asks about untested battle-shock units`);
+    await shot('end-phase-confirm');
+    await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').click();
+    check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 0, `${vp.name} Keep playing closes the question`);
+
+    // shooting: weapon order -> the resolution dock (staged dice, Command Re-roll), through the live engine.
+    await page.goto(`${url}#shooting`);
+    await page.waitForFunction('window.__ukReady === true');
+    await page.locator('.uk-hud-prompt [data-uk-action]').first().click(); // resolve weapon by weapon
+    st = await status();
+    check(st.ok === 'true' && /RESOLVE_WEAPON_SEQUENCE: ok/.test(st.text), `${vp.name} weapon order dispatched (${st.text})`);
+    const dock = page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="ShootingResolutionDock"]');
+    check((await dock.count()) === 1, `${vp.name} resolution dock open`);
+    check((await page.locator('.uk-hud-prompt .uk-die').count()) > 0, `${vp.name} dock shows the hit dice`);
+    const rr = page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Re-roll die' });
+    if ((await rr.count()) > 0) {
+      await shot('shooting-dock');
+      await rr.first().click();
+      st = await status();
+      check(st.ok === 'true' && /USE_SHOOTING_REROLL: ok/.test(st.text), `${vp.name} Command Re-roll from the dock (${st.text})`);
+    } else check(false, `${vp.name} dock offers a Command Re-roll`);
+    await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Roll to wound' }).first().click();
+    st = await status();
+    check(st.ok === 'true' && /CONTINUE_TO_WOUNDS: ok/.test(st.text), `${vp.name} continue to wounds (${st.text})`);
+    await shot('shooting-after-hits');
 
     // fight: army strip selects a unit; the unit card shows it; datasheet opens.
     await page.goto(`${url}#fight`);

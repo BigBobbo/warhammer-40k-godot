@@ -5,10 +5,11 @@ import { arrOf, dictOf, gdIntOf, get } from '../util.ts';
 import type { Dict } from '../util.ts';
 import { playerSecondaryState } from './state.ts';
 import type { ActiveMission } from './state.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 /** get_active_missions (deep copies). */
 export function getActiveMissions(state: Dict, player: number): ActiveMission[] {
-  return structuredClone(playerSecondaryState(state, player).active ?? []);
+  return cloneStructured(playerSecondaryState(state, player).active ?? []);
 }
 export const getSecondaryVp = (state: Dict, player: number): number => gdIntOf(playerSecondaryState(state, player).secondary_vp);
 export const getDeckSize = (state: Dict, player: number): number => arrOf(playerSecondaryState(state, player).deck).length;

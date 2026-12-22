@@ -22,7 +22,21 @@ export function unitNeedsLoadoutStamp(unit: unknown): boolean {
 }
 
 /**
- * `state` with its not-yet-stamped units deep-copied (the rest shared): a
+ * A copy of `unit` that absorbs every write a stamp makes (RulesEngine._ensure_loadout_resolved
+ * writes the unit's _loadout_version / _loadout_checked and its models' ranged_loadout /
+ * melee_loadout, assigning new arrays): the unit and each model shallow-copied, everything nested
+ * shared. Also absorbs any other top-level unit / model field set (e.g. a save allocation's
+ * units.<id>.models.<i>.<field> sets).
+ */
+export function stampAbsorbingCopy(unit: unknown): unknown {
+  if (!isDict(unit)) return unit;
+  const out: Dict = { ...unit };
+  if (Array.isArray(unit.models)) out.models = unit.models.map((m: unknown) => (isDict(m) ? { ...m } : m));
+  return out;
+}
+
+/**
+ * `state` with its not-yet-stamped units copied (stampAbsorbingCopy; the rest shared): a
  * query run on it leaves the live state untouched. Returns `state` itself
  * when every unit is already stamped.
  */
@@ -33,7 +47,7 @@ export function stampSafeView<T extends Dict>(state: T): T {
   for (const id of Object.keys(units)) {
     if (!unitNeedsLoadoutStamp(units[id])) continue;
     copy ??= { ...units };
-    copy[id] = structuredClone(units[id]);
+    copy[id] = stampAbsorbingCopy(units[id]);
   }
   return copy === null ? state : ({ ...state, units: copy } as T);
 }
