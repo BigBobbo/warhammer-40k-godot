@@ -62,17 +62,23 @@ any engine path draws in a different order. The parity check is therefore distri
 
 ## Speed (target ≥ 1 full game / s / core)
 
-The goal cannot be measured yet because no game completes. Partial numbers:
-167 actions/s single core over 18 games. A full game has about 800–900 actions
-(`cf_*` bundles), so that rate is about 0.2 game/s. Profile from `node --cpu-prof scripts/bench-games.ts`,
-counting self time:
+**Measured:** no game completes yet, so games/s/core cannot be measured. All 18 games stop in round 1.
 
-| % | Hot path | Lever |
-|---|---|---|
-| 23 + 8 GC | `driver/loop.ts:122 snapshot()`: `structuredClone` of the whole state on every action | Pass a frozen/read-only view, or clone only on a hand-off. The decision functions are pure, so they need no copy. This alone gives about 1.4×. |
-| 6 | `loadBundle` (gunzip + JSON): benchmark set-up | Move it outside the timed region. |
-| 4.5 + 3.5 + 2 + 2 | deployment placement: `positionCollidesWithDeployed`, `placement.ts`, oval rim and overlap | Use a spatial grid of deployed bases, and cache oval rims per base. |
-| 3 | `codex/common.ts diffValues` | Diff the touched keys only. |
+Scratch merge of Y1 26e30120 + Y4 7cf21d0 + Y6 87ebf08 + AI4 d5f7da4 (2026-12-22): Y1 gets past
+`on_turn_start_11e`, and the games then stop at:
+- Y3 movement `get_available_actions`: 4 cf games;
+- AI4 `_on_secondary_requires_interaction` (beacon / tempting target): 8 games;
+- 3.3 Custodes UNLEASH THE LIONS `aiScore`: 3 games;
+- 3.2 Ork army rules in-place write without `env.tx`: 3 games.
 
-Profile again once the game runs past deployment. Shooting and movement
-geometry are expected to dominate after that.
+Partial numbers (`bench-games.ts --repeat=5`, single core): 213–218 actions/s before the
+deployment-geometry work, 234–248 after, about +13%. A game has about 800–900 actions
+(`cf_*` bundles), so that rate is ≈0.3 game/s. Profile from `node --cpu-prof scripts/bench-games.ts`:
+
+| Hot path | Status |
+|---|---|
+| `driver/loop.ts:122 snapshot()`: `structuredClone` of the whole state on every action, 20–30 % + GC | AI4: pass a read-only view, clone on hand-off only |
+| Deployment collisions: engine `validateModelPosition` → `shapesOverlapPx`, walls → `shapeHitsSegmentPx`; AI `resolveFormationCollisions` → `positionCollidesWithDeployed` | **Done** (bit-identical): a bounding-circle reject for shape pairs and segments, on board-sized coordinates only; an AI obstacle grid (`obstacleGrid`, fuzz-tested against the full scan). 12.2 % → 3.5 % for engine validation. |
+| `setup/placement.ts terrainFeatures`: terrain re-converted on every wall check, ≈6 % | Open. Caching by array identity fails because every AI snapshot is a new clone, and validating the cache costs as much as the conversion. Fix together with the snapshot (one conversion per snapshot, held by the AI context). |
+| `missions/control.ts checkAllObjectives` ≈5 % | Open (Y1) |
+| `loadBundle` | Already outside the timed region: it only appears in whole-process profiles. |
