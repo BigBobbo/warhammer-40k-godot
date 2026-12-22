@@ -555,6 +555,10 @@ test('Command Re-roll: offered with CP, costs 1 CP, the re-rolled dice resolve t
   const { ctx, state } = enter(pair(7.5), 3);
   const { roll } = declareAndRoll(ctx, state, ['U_TGT'], 7);
   assert.equal(roll.awaiting_reroll, true);
+  // command_reroll_opportunity(unit_id, player, roll_context), as MOVEMENT / COMMAND emit it.
+  const ev = (roll.events as Dict[]).find((e) => e.type === 'decision_required' && e.kind === 'command_reroll');
+  assert.deepEqual(Object.keys(ev?.data ?? {}).sort(), ['player', 'roll_context', 'unit_id']);
+  assert.ok(ev!.data.unit_id === 'U_CHG' && ev!.data.player === 2 && ev!.player === 2, JSON.stringify(ev));
   const re = act(ctx, state, { type: 'USE_COMMAND_REROLL', actor_unit_id: 'U_CHG', payload: { rng_seed: SEED_BY_TOTAL[9] } });
   assert.ok(re.success);
   assert.equal(state.players['2'].cp, 2);
@@ -599,4 +603,19 @@ test('preview: chargeTargetsFromMoves / chargeModelDrop / chargeRequirement', as
   assert.ok(!tooFar.ok && tooFar.errors.some((e) => e.category === 'DISTANCE'), JSON.stringify(tooFar.errors));
   const back = chargeModelDrop(ctx, state, 'U_CHG', 'm1', [{ x: b0[0], y: b0[1] }, { x: b0[0] - 2 * PX, y: b0[1] }], ['U_TGT']);
   assert.ok(!back.ok && back.errors.some((e) => e.category === 'DIRECTION'), JSON.stringify(back.errors));
+});
+
+test('CHARGE_PHASE_HANDLER.availableActions is ChargePhase.get_available_actions (the AI driver duck-type), every offer validates', () => {
+  assert.equal(CHARGE_PHASE_HANDLER.availableActions, chargeAvailableActions);
+  const { ctx, state } = enter(pair(8.0));
+  const acts = CHARGE_PHASE_HANDLER.availableActions(ctx, state);
+  const types = acts.map((a) => a.type);
+  assert.ok(types.includes('DECLARE_CHARGE') && types.includes('SKIP_CHARGE') && types.includes('END_CHARGE'), JSON.stringify(acts));
+  assert.equal(acts.find((a) => a.type === 'DECLARE_CHARGE')!.actor_unit_id, 'U_CHG', "the active player's unit within 12\" of an enemy");
+  assert.ok(acts.every((a) => a.actor_unit_id === undefined || a.actor_unit_id === 'U_CHG'), 'never the enemy unit');
+  for (const a of acts) assert.equal(CHARGE_PHASE_HANDLER.validate(ctx, state, a as Action).valid, true, `${a.type} validates`);
+  // Out of range (13"): no DECLARE_CHARGE, still SKIP / END.
+  const far = enter(pair(13.0));
+  const farTypes = CHARGE_PHASE_HANDLER.availableActions(far.ctx, far.state).map((a) => a.type);
+  assert.ok(!farTypes.includes('DECLARE_CHARGE') && farTypes.includes('END_CHARGE'), JSON.stringify(farTypes));
 });
