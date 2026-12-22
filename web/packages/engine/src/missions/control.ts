@@ -12,6 +12,11 @@
 //   mission_manager.objective_control_state.<id>     set  (control or contested flag changed)
 // plus an `objective_control_changed` event per changed objective.
 //
+// Godot rules defects copied as-is (plan §10 decision 3; tools/ai_lab/rules_audit_11e.json):
+//   OC-12  the mid-phase refresh (phaseEnd = false, after every move / charge)
+//          still rewrites objective_control_state; 14.02.01 changes control
+//          only at the end of a phase or turn (only the lock break is gated).
+//
 // Dropped (no rules effect): the OBJ-CACHE signature cache and perf counters
 // (MissionManager.gd:311-392; port-inventory §6 N20), visual refresh, logging.
 
