@@ -50,6 +50,9 @@ function reorderUnits(st: any, order: string[]): void {
 const files = [...readdirSync(new URL('replay/', FIX)).filter((f) => f.endsWith('.json.gz')).map((f) => new URL(`replay/${f}`, FIX)), new URL('replay-bundle-asym-1001.json.gz', FIX)];
 
 let total = 0;
+let offeredTotal = 0;
+let recordedOffered = 0;
+let scoringActions = 0;
 for (const url of files) {
   const name = url.pathname.split('/').pop()!;
   test(`SCORING actions reproduce Godot exactly: ${name}`, () => {
@@ -77,6 +80,20 @@ for (const url of files) {
       for (let j = k + 1; j < src.steps.length && src.steps[j].kind === 'action'; j++) {
         const st = src.steps[j];
         for (const b of st.batches ?? []) applyStateChanges(godot, b.changes);
+        // The registered handler's availableActions (ScoringPhase.get_available_actions, the AI
+        // driver's duck-type): every action it offers here validates.
+        if (eng.meta.phase === Phase.SCORING) {
+          const h = ctx.registry.get(Phase.SCORING) as unknown as { availableActions: (c: unknown, s: unknown) => any[]; validate: (c: unknown, s: unknown, a: unknown) => { valid: boolean; errors?: string[] } };
+          const offered = h.availableActions(ctx, eng);
+          assert.ok(offered.length > 0, `${name} step ${j}: nothing offered`);
+          for (const a of offered) {
+            const v = h.validate(ctx, eng, a);
+            assert.ok(v.valid, `${name} step ${j}: offered ${a.type} does not validate: ${JSON.stringify(v.errors)}`);
+          }
+          offeredTotal += offered.length;
+          if (offered.some((a) => a.type === st.action!.type)) recordedOffered++;
+          scoringActions++;
+        }
         let seen = false;
         const r = dispatch(ctx, eng, cloneValue(st.action!), {
           observer: {
@@ -99,4 +116,7 @@ for (const url of files) {
 
 test('every recorded game was measured', () => {
   assert.ok(total >= 190, `${total} segments`);
+  console.log(`[scoring-segments] availableActions: ${offeredTotal} offered actions validated over ${scoringActions} SCORING states; recorded action type offered at ${recordedOffered}`);
+  assert.ok(offeredTotal >= scoringActions);
+  assert.equal(recordedOffered, scoringActions, 'the action Godot took is among the offered types at every SCORING state');
 });
