@@ -89,7 +89,7 @@ export function readFixtureInfo(name: string): { phase: number; aiSeats: number[
 }
 
 /** Section of phase_state a phase keeps its Godot members in. */
-const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.CHARGE]: 'charge', [Phase.FIGHT]: 'fight' };
+const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.SHOOTING]: 'shooting', [Phase.CHARGE]: 'charge', [Phase.FIGHT]: 'fight' };
 
 /** A deterministic fresh-seed source for scenarios without rng_seed (Godot randomize()s; any value is legal). */
 function freshSeedSource(): () => number {
@@ -305,6 +305,9 @@ export class ScenarioRun {
             if (ph === Phase.MOVEMENT) return movementAvailableActions(run.ctx, run.state);
             if (ph === Phase.COMMAND) return commandAvailableActions(run.ctx, run.state);
             if (ph === Phase.FIGHT) return fightAvailableActionsFor(run.ctx, run.state);
+            // Any other handler exposing the AI driver's duck-type (PhaseHandler.availableActions).
+            const ah = run.ctx.registry.get(ph) as { availableActions?: (c: EngineContext, s: State) => unknown } | undefined;
+            if (ah?.availableActions) return ah.availableActions(run.ctx, run.state);
             throw new UnsupportedScript(`get_available_actions for phase ${ph} is not ported`);
           }
           case 'get_unit': return run.state.units[String(a[0])] ?? {};
@@ -413,11 +416,13 @@ export class ScenarioRun {
       __host: 'SettingsService',
       getMember: (n) => {
         if (n === 'disable_vehicle_collision') return run.ctx.settings.disableVehicleCollision;
+        if (n === 'auto_allocate_wounds') return run.ctx.settings.autoAllocateWounds;
         throw new UnsupportedScript(`SettingsService.${n}`);
       },
       // The rules-relevant settings the engine has (ctx.settings); the rest are presentation.
       setMember: (n, v) => {
         if (n === 'disable_vehicle_collision') { (run.ctx.settings as Dict).disableVehicleCollision = !!v; return; }
+        if (n === 'auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!v; return; }
         throw new UnsupportedScript(`SettingsService.${n} = ...`);
       },
       callMethod: (n, a) => {
