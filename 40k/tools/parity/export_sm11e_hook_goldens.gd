@@ -20,6 +20,7 @@ extends SceneTree
 
 const Lib = preload("res://tools/parity/data_goldens_lib.gd")
 const SWC = preload("res://scripts/codex/space_wolves/SWCommon.gd")
+const SMC = preload("res://scripts/codex/space_marines/SMCodex11e.gd")
 
 ## [script, Godot function, argument kind ("unit" dict | "unit_id")].
 const QUERIES := [
@@ -161,9 +162,35 @@ func _run() -> int:
 			var u: Dictionary = units[uid]
 			per_unit[str(uid)] = {"active_doctrines": SWC.active_doctrines(u), "has_combat_doctrines": SWC.has_combat_doctrines(u),
 				"librarius_psyker_level": SWC.librarius_psyker_level(u), "librarius_levels_used": SWC.librarius_levels_used(u)}
-		out.fixtures.append({"fixture": fx, "players": players, "units": per_unit, "rows": rows})
-		print("[SM11eHookGoldens] %s: %d units, %d rows" % [fx, ids.size(), rows.size()])
+		var strats: Array = _strat_rows(ids)
+		out.fixtures.append({"fixture": fx, "players": players, "units": per_unit, "rows": rows, "strats": strats})
+		print("[SM11eHookGoldens] %s: %d units, %d rows, %d stratagem rows" % [fx, ids.size(), rows.size(), strats.size()])
 	if not Lib.write_text(_out_path, Lib.to_json(out)):
 		return 2
 	print("[SM11eHookGoldens] wrote %s" % _out_path)
 	return 0
+
+## The SMCodex11e dispatcher on every custom:sm11e row each player has loaded
+## (StratagemManager.get_faction_stratagems_for_player, csv_id order): for each
+## of its windows, eligible_targets(strat, p, window, {}) and, for every own
+## unit, validate(strat, p, unit, {"window_id": window}); plus cp_cost_for and
+## is_implemented. Read-only queries.
+func _strat_rows(ids: Array) -> Array:
+	var sm = root.get_node("StratagemManager")
+	var units: Dictionary = root.get_node("GameState").state.get("units", {})
+	var out: Array = []
+	for p in [1, 2]:
+		var rows: Array = sm.get_faction_stratagems_for_player(p).filter(func(x): return SMC.handles(x))
+		rows.sort_custom(func(a, b): return str(a.get("csv_id", "")) < str(b.get("csv_id", "")))
+		for st in rows:
+			var windows: Array = st.get("timing", {}).get("windows", []).duplicate()
+			if windows.is_empty():
+				windows = [""]
+			for w in windows:
+				var vals := {}
+				for uid in ids:
+					if int(units[uid].get("owner", 0)) == p:
+						vals[str(uid)] = SMC.validate(st, p, str(uid), {"window_id": str(w)})
+				out.append({"player": p, "csv_id": str(st.get("csv_id", "")), "window": str(w), "implemented": SMC.is_implemented(st),
+					"cp_cost": SMC.cp_cost_for(st, {}), "targets": SMC.eligible_targets(st, p, str(w), {}), "validate": vals})
+	return out
