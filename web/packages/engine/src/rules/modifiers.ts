@@ -87,6 +87,10 @@ export function applyWoundModifiers(roll: number, modifiers: number, woundThresh
   if (modifiers & WoundModifier.REROLL_ONES && roll === 1) {
     rerollInto(result, rng);
   } else if (modifiers & WoundModifier.REROLL_FAILED && roll < woundThreshold) {
+    // GODOT DEFECT (copied for parity, fix after the Phase 4 freeze): "failed"
+    // is judged on the RAW roll, ignoring the ±1 the hit side accounts for
+    // (r5:F6/F9 in apply_hit_modifiers): with +1 to wound a raw 2 vs 3+ is
+    // re-rolled although it wounds, and with -1 a raw 3 vs 3+ is kept although it fails.
     rerollInto(result, rng);
   } else if (modifiers & WoundModifier.REROLL_ONES_TWOS && roll <= 2 && roll < woundThreshold) {
     rerollInto(result, rng);

@@ -50,7 +50,13 @@ export function parseWeaponStats(weaponData: Dict): ParsedWeaponStats {
   };
 }
 
-/** RulesEngine._parse_dice_notation */
+/**
+ * RulesEngine._parse_dice_notation.
+ * GODOT DEFECTS (copied; low priority: parse_weapon_stats / get_unit_parsed_weapons
+ * have no game callers): "2D6+2" -> 2..12 (the +2 is dropped); "D3+1" -> 31 (falls
+ * to String.to_int, which joins every digit). _parse_damage likewise gives
+ * "2D6" -> 26 and "2D6+2" -> 262.
+ */
 export function parseDiceNotation(notation: string): DiceRange {
   if (notation === 'D3') return { min: 1, max: 3, dice: 'D3' };
   if (notation === 'D6') return { min: 1, max: 6, dice: 'D6' };
@@ -122,6 +128,8 @@ function stripEdges(s: string): string {
 /**
  * RulesEngine.roll_variable_characteristic: "D3" (one d6: (d6-1)/2+1), "D6",
  * "2D6", "ND6", "D6+N", "D3+N", or a plain number. Each die is one roll_d6 draw.
+ * GODOT DEFECT (copied; fix after the Phase 4 freeze): an unknown notation falls
+ * back to String.to_int, which joins every digit: "XD6" -> 6 and "D4" -> 4, not rolled.
  */
 export function rollVariableCharacteristic(valueStr: string, rng: D6Roller): VariableRoll {
   if (valueStr === '') return { value: 1, rolled: false, notation: '', roll: 0 };

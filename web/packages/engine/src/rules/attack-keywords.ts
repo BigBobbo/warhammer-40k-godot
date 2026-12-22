@@ -25,7 +25,12 @@ function profileHas(weaponId: string, board: Dict, deps: ProfileDeps, needle: st
   return false;
 }
 
-/** RulesEngine.is_blast_weapon: "blast" in special_rules (any case) or a BLAST keyword. */
+/**
+ * RulesEngine.is_blast_weapon: "blast" in special_rules (any case) or a BLAST keyword.
+ * GODOT DEFECT (copied; fix after the Phase 4 freeze): a SUBSTRING test, so any
+ * rules text containing "blast" ("blasting", a "Blastajet" name) counts; the same
+ * holds for "torrent" (is_torrent_weapon) and "ignores cover" (has_ignores_cover).
+ */
 export function isBlastWeapon(weaponId: string, board: Dict, deps: ProfileDeps): boolean {
   return profileHas(weaponId, board, deps, 'blast', (kw) => kw.toUpperCase() === 'BLAST');
 }
@@ -43,7 +48,13 @@ export function calculateBlastBonus(weaponId: string, targetUnit: Dict, board: D
   return intDiv(countAliveModels(targetUnit), 5);
 }
 
-/** RulesEngine.calculate_blast_minimum: at least 3 attacks against 6+ models. */
+/**
+ * RulesEngine.calculate_blast_minimum: at least 3 attacks against 6+ models.
+ * GODOT DEFECT (suspected; copied for parity, fix after the Phase 4 freeze):
+ * the "minimum 3 attacks vs 6+ models" is the 9th-edition [BLAST] rule; 10e/11e
+ * [BLAST] only adds +1 attack per 5 models. Godot still applies it in the live
+ * ranged paths (RulesEngine.gd:2279, 4485).
+ */
 export function calculateBlastMinimum(weaponId: string, baseAttacks: number, targetUnit: Dict, board: Dict, deps: ProfileDeps): number {
   if (!isBlastWeapon(weaponId, board, deps)) return baseAttacks;
   if (countAliveModels(targetUnit) >= 6 && baseAttacks < 3) return 3;

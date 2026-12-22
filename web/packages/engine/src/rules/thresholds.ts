@@ -190,6 +190,9 @@ function stripEdges(s: string): string {
  * applicable [ANTI-KEYWORD X+] (ISS-059 / 19.03: matched against the Attached
  * unit's keyword union too; Godot consults that union only when the
  * CharacterAttachmentManager node exists, `deps.attachedUnitKeywords` -> null).
+ * GODOT DEFECT (known, port-inventory rules-engine §2.1): that node gate makes
+ * headless and live results differ; the manager also reads the LIVE GameState,
+ * not the passed board.
  */
 export function getCriticalWoundThreshold(weaponId: string, targetUnit: Dict, board: Dict, deps: Pick<WeaponDeps, 'getAntiKeywordData'> & Pick<UnitDeps, 'unitHasKeyword' | 'attachedUnitKeywords'>): number {
   const antiData = deps.getAntiKeywordData(weaponId, board);
@@ -271,6 +274,9 @@ export function getMinDistanceToTarget(actorUnit: Dict, targetUnit: Dict, modelI
 /**
  * RulesEngine.get_critical_hit_threshold: 6; Conversion X+ when the closest
  * attacking model is 12"+ away; BLITZA FIRE (effect_blitza_fire) 5+ within 9".
+ * GODOT DEFECT (suspected; copied, fix after the Phase 4 freeze): one threshold
+ * for every attack of the batch, from the CLOSEST model's distance; Conversion is
+ * judged per attack (per attacking model).
  */
 export function getCriticalHitThreshold(
   weaponId: string,
