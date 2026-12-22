@@ -14,6 +14,7 @@
     "./phases/state": "./src/phases/state.ts",
     "./phases/setup": "./src/phases/setup/index.ts",
     "./phases/command": "./src/phases/command/index.ts",
+    "./phases/movement": "./src/phases/movement/index.ts",
     "./replay": "./src/replay/index.ts",
     "./data": "./src/data/index.ts",
     "./effects": "./src/effects/index.ts",
@@ -39,7 +40,10 @@
     "./targeting": "./src/rules/index-targeting.ts",
     "./stratagems": "./src/stratagems/index.ts",
     "./abilities": "./src/abilities/index.ts",
-    "./engine/windows": "./src/engine/windows/index.ts"
+    "./engine/windows": "./src/engine/windows/index.ts",
+    "./rules/grenade-targets": "./src/rules/grenade-targets.ts",
+    "./rules/state-geometry": "./src/rules/state-geometry.ts",
+    "./testing/scenarios": "./test/support/scenarios/index.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

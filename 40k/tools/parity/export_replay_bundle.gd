@@ -43,10 +43,31 @@ extends SceneTree
 #     (BasePhase._ai_decide_window via PhaseManager.ai_window_decision);
 #   * `extended_state_hash` (board + manager dumps) next to every state hash;
 #   * provenance: exporter_version, command, clean-tree refusal, controllers.
+#
+# Exporter 2.1.0 (same format version 2; old bundles stay valid; flags at the
+# top level say which of these a bundle has):
+#   * records_phase_completions: an action whose process_action completes the
+#     phase synchronously (END_MOVEMENT, END_CHARGE without a window, a heroic
+#     intervention ending the charge phase, ...) used to be LOST: PhaseManager.
+#     transition_to_phase disconnects the old instance's action_taken
+#     (PhaseManager.gd "Sever signals BEFORE queue_free") before BasePhase
+#     emits it, and _on_phase_action_taken also drops actions once game_ended
+#     is set. The exporter now also listens on every phase instance's own
+#     action_taken and records exactly the actions PhaseManager did not pass
+#     on, in Godot's real order: AFTER the phase events their completion
+#     caused (the transition ran inside process_action, before BasePhase
+#     applied the action's diffs). Such an entry has phase_completing: true and
+#     processed_in_phase (the phase the action was processed in; `phase` is the
+#     phase current when it was recorded).
+#   * unit_order: the insertion order of GameState.state.units (Godot iterates
+#     that order; the JSON writer sorts keys) at the initial snapshot and at the end.
+#   * secondary_rng_in_snapshots: SecondaryMissionManager._rng as
+#     secondary_missions.rng = {seed, state} (decimal strings) in the initial,
+#     sampled and final snapshots only; outside both hashes and the diffs.
 
 const FORMAT := "w40k-replay-bundle"
 const FORMAT_VERSION := 2
-const EXPORTER_VERSION := "2.0.0"
+const EXPORTER_VERSION := "2.1.0"
 # Snapshot keys covered by the second ("extended") hash: everything the
 # gameplay snapshot carries outside compute_state_hash's view, except
 # unit_visuals (view state) and the emptied history/phase_log.
@@ -91,6 +112,9 @@ var _prev_canon: Dictionary = {}
 var _window_decisions: Array = []
 var _diff_selfcheck_failures: Array = []
 var _diff_ms := 0
+var _hooked_instances: Dictionary = {}   # phase instance id -> true (own action_taken hooked)
+var _phase_completing_actions := 0
+var _initial_unit_order: Array = []
 
 func _initialize() -> void:
 	_t0_ms = Time.get_ticks_msec()
@@ -147,12 +171,59 @@ func _try_hook() -> void:
 		return
 	pm.phase_action_taken.connect(_on_action)
 	pm.phase_changed.connect(_on_phase_changed)
+	_hook_instance(pm)
 	if pm.has_signal("ai_window_decision"):
 		pm.ai_window_decision.connect(_on_ai_window_decision)
 	else:
 		push_error("[ParityExport] PhaseManager has no ai_window_decision signal: AI window decisions will not be recorded")
 	_hooked = true
 	print("[ParityExport] hooked PhaseManager signals")
+
+## 2.1.0: listen on the phase instance itself, so an action PhaseManager drops
+## (instance swapped out by a completion inside process_action, or game ended)
+## is still recorded. PhaseManager connects first, so in the normal case its
+## phase_action_taken reaches _on_action before this handler, which then skips.
+func _hook_instance(pm) -> void:
+	var inst = pm.current_phase_instance
+	if inst == null or _hooked_instances.has(inst.get_instance_id()) or not inst.has_signal("action_taken"):
+		return
+	_hooked_instances[inst.get_instance_id()] = true
+	inst.action_taken.connect(_on_instance_action.bind(inst))
+
+func _on_instance_action(action: Dictionary, inst) -> void:
+	if _done:
+		return
+	var pm = root.get_node_or_null("PhaseManager")
+	if pm == null:
+		return
+	var passed_on: bool = pm.current_phase_instance == inst and not pm.game_ended \
+		and inst.action_taken.is_connected(pm._on_phase_action_taken)
+	if passed_on:
+		return
+	_phase_completing_actions += 1
+	print("[ParityExport] recording phase-completing action %s (processed in phase %d, PhaseManager did not pass it on)" % [
+		str(action.get("type", "")), int(inst.phase_type)])
+	_on_action(action, {"phase_completing": true, "processed_in_phase": int(inst.phase_type)})
+
+func _secondary_rng() -> Dictionary:
+	var smm = root.get_node_or_null("SecondaryMissionManager")
+	if smm == null:
+		return {}
+	var r = smm.get("_rng")
+	if r == null:
+		return {}
+	return {"seed": str(r.seed), "state": str(r.state)}
+
+## A snapshot copy for the bundle with secondary_missions.rng added (outside the hashes).
+func _with_secondary_rng(snap: Dictionary) -> Dictionary:
+	var rng := _secondary_rng()
+	if rng.is_empty() or not snap.get("secondary_missions", null) is Dictionary:
+		return snap
+	var out := snap.duplicate()
+	var sm: Dictionary = snap.secondary_missions.duplicate()
+	sm["rng"] = rng
+	out["secondary_missions"] = sm
+	return out
 
 func _rng_counter() -> int:
 	return int(RulesEngineScript.RNGService._test_seed_counter)
@@ -170,6 +241,9 @@ func _state_hash() -> int:
 func _on_phase_changed(new_phase) -> void:
 	if _done:
 		return
+	var pm_now = root.get_node_or_null("PhaseManager")
+	if pm_now != null:
+		_hook_instance(pm_now)
 	var gs = _gs()
 	var round_now := int(gs.get_battle_round())
 	if _initial_snapshot.is_empty():
@@ -177,11 +251,13 @@ func _on_phase_changed(new_phase) -> void:
 		# PhaseManager has entered the fixture's starting phase; no action
 		# has been taken yet.
 		_initial_snapshot = gs.create_snapshot(false)
+		_initial_unit_order = gs.state.get("units", {}).keys()
 		_initial_hash = _state_hash()
 		_initial_rng_counter = _rng_counter()
 		_rng_counter_prev = _initial_rng_counter
 		_prev_canon = _canon(_initial_snapshot)
 		_initial_ext_hash = _ext_hash(_prev_canon)
+		_initial_snapshot = _with_secondary_rng(_initial_snapshot)
 		_game_t0_ms = Time.get_ticks_msec()
 		print("[ParityExport] initial snapshot at phase %d round %d hash %d" % [int(new_phase), round_now, _initial_hash])
 		return
@@ -206,7 +282,7 @@ func _on_phase_changed(new_phase) -> void:
 	if _stop_round > 0 and round_now > _stop_round:
 		_finish("stopped", "stop round %d reached (round %d began)" % [_stop_round, round_now])
 
-func _on_action(action: Dictionary) -> void:
+func _on_action(action: Dictionary, extra: Dictionary = {}) -> void:
 	if _done:
 		return
 	if _initial_snapshot.is_empty():
@@ -239,6 +315,8 @@ func _on_action(action: Dictionary) -> void:
 		"rng_test_counter_after": counter,
 		"state_hash_after": _state_hash(),
 	}
+	for k in extra:
+		entry[k] = extra[k]
 	_rng_counter_prev = counter
 	_last_snapshot = gs.create_snapshot(false)
 	# v2: diff-only replay support. unrecorded = what apply(prev, _replay_diffs)
@@ -253,6 +331,7 @@ func _on_action(action: Dictionary) -> void:
 	_selfcheck(replayed, unrecorded, canon, "action %d" % idx)
 	_prev_canon = canon
 	_diff_ms += Time.get_ticks_msec() - t_diff
+	_last_snapshot = _with_secondary_rng(_last_snapshot)
 	entry["unrecorded_diffs"] = unrecorded
 	entry["extended_state_hash_after"] = _ext_hash(canon)
 	entry["ai_window_decisions_before"] = _window_decisions.size()
@@ -273,6 +352,7 @@ func _finish(status: String, note: String) -> void:
 	var final_raw: Dictionary = gs.create_snapshot(false)
 	var final_hash := _state_hash()
 	var final_canon: Dictionary = _canon(final_raw)
+	var final_unit_order: Array = gs.state.get("units", {}).keys()
 	var final_diffs: Array = []
 	_diff(_prev_canon, final_canon, "", final_diffs)
 	var nm = _nm()
@@ -315,6 +395,7 @@ func _finish(status: String, note: String) -> void:
 			"unrecorded_diff_ops": _actions.reduce(func(acc, e): return acc + e.unrecorded_diffs.size(), 0),
 			"phase_event_diff_ops": _phase_events.reduce(func(acc, e): return acc + e.state_diffs.size(), 0),
 			"diff_selfcheck_failures": _diff_selfcheck_failures,
+			"phase_completing_actions": _phase_completing_actions,
 			"diff_seconds": _diff_ms / 1000.0,
 			"snapshot_every": _snapshot_every,
 			"snapshot_indices": _snapshots.keys(),
@@ -338,7 +419,10 @@ func _finish(status: String, note: String) -> void:
 		"final_state_hash": final_hash,
 		"final_extended_state_hash": _ext_hash(final_canon),
 		"final_state_diffs": final_diffs,
-		"final_snapshot": nm._sanitize_for_json(final_raw),
+		"final_snapshot": nm._sanitize_for_json(_with_secondary_rng(final_raw)),
+		"records_phase_completions": true,
+		"secondary_rng_in_snapshots": not _secondary_rng().is_empty(),
+		"unit_order": {"initial": _initial_unit_order, "final": final_unit_order},
 	}
 	var dir := _out_path.get_base_dir()
 	if dir != "":

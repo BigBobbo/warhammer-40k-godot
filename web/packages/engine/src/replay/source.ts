@@ -63,6 +63,13 @@ export interface ReplayStep {
   rngCounterAfter?: number;
   /** Bundle v2: AI window decisions Godot had recorded by the step's hash point (the next one's seq). */
   aiWindowDecisionsAt?: number;
+  /**
+   * Exporter 2.1.0 (records_phase_completions): an action that completed its phase inside
+   * process_action. It follows the phase step(s) its completion entered (Godot's order);
+   * `phase` is the phase current when it was recorded, `processedInPhase` the one it ran in.
+   */
+  phaseCompleting?: boolean;
+  processedInPhase?: number;
 }
 
 export interface ReplaySource {
@@ -85,6 +92,13 @@ export interface ReplaySource {
   finalExtendedHash?: number;
   /** Bundle v2: ai_window_decisions (every synchronous AI stratagem-window decision, in seq order), raw. */
   aiWindowDecisions?: Obj[];
+  /**
+   * Exporter 2.1.0: every action that completed its phase inside process_action is a recorded
+   * step (phaseCompleting). The replayer dispatches it instead of inferring it.
+   */
+  recordsPhaseCompletions?: boolean;
+  /** Exporter 2.1.0: insertion order of GameState.state.units at the initial snapshot and at the end. */
+  unitOrder?: { initial: string[]; final: string[] };
 }
 
 type Obj = { [key: string]: any };
@@ -145,6 +159,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
       extendedHashAfter: v2 ? num(a.extended_state_hash_after) : undefined,
       // A decision taken while action i runs has next_action_index i; one taken after its hash point, i + 1.
       aiWindowDecisionsAt: Array.isArray(b.ai_window_decisions) ? (b.ai_window_decisions as Obj[]).filter((d) => Number(d.next_action_index) <= i).length : undefined,
+      ...(a.phase_completing === true ? { phaseCompleting: true, processedInPhase: Number(a.processed_in_phase) } : {}),
       batches: v2
         ? [
             { src: 'replay_diffs', changes: restoreComplexTypes(_replay_diffs ?? []) as Change[] },
@@ -173,6 +188,10 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     rng: bundleRng(b),
     finalExtendedHash: v2 ? num(b.final_extended_state_hash) : undefined,
     aiWindowDecisions: Array.isArray(b.ai_window_decisions) ? (b.ai_window_decisions as Obj[]) : undefined,
+    ...(b.records_phase_completions === true ? { recordsPhaseCompletions: true } : {}),
+    ...(b.unit_order && Array.isArray(b.unit_order.initial)
+      ? { unitOrder: { initial: (b.unit_order.initial as unknown[]).map(String), final: ((b.unit_order.final ?? []) as unknown[]).map(String) } }
+      : {}),
   };
 }
 

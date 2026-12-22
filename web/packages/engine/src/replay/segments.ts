@@ -29,6 +29,15 @@
 //      them is wrong. (Net diffs have no call order, so what is missing cannot
 //      be split between the outgoing exit and the unported enter.)
 //
+// The phase being LEFT is the exception: when the engine completes it with an
+// action Godot never recorded (END_COMMAND, ...), that action reads the leaving
+// phase's members (CommandPhase._bss_window_opened, the tested units, its
+// persistent _rng), which Godot's snapshot does not carry. They are rebuilt
+// first: the leaving phase is re-entered from Godot's state after its entry
+// step (Godot's own mid-phase load path), that hash point and RNG counter are
+// checked, its recorded actions replayed; on success its phase_state is carried
+// into the entry state (SegmentReport.leavingLocal).
+//
 // Why entering at phase start is enough (PhaseManager.gd:102-222): Godot
 // creates a NEW phase instance (Node.new + set_script) on every transition and
 // queue_frees the old one, so no phase member state crosses a phase boundary;
@@ -39,7 +48,7 @@
 // board, ...: in the snapshot via the bundle-v2 extended hash) and PhaseManager
 // members (_last_round_started: event only; game_ended: never set mid-game).
 
-import { applyStateChanges, applyStrictOps, cloneValue } from '../core/diff.ts';
+import { applyChanges, applyStrictOps, cloneValue } from '../core/diff.ts';
 import type { Change } from '../core/diff.ts';
 import type { EngineContext, State } from '../core/registry.ts';
 import { SeedSource } from '../rng/seeds.ts';
@@ -50,6 +59,7 @@ import { engineContextFor } from './engine-context.ts';
 import { primeSecondaryRng } from '../missions/secondary/recover.ts';
 import { engineRegistry } from './registry.ts';
 import { drive, extendedStateHash, newReport, stateHash } from './replayer.ts';
+import { startPhase } from '../core/pipeline.ts';
 import type { ReplayOptions, ReplayStop, StopReason } from './replayer.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
 
@@ -95,16 +105,26 @@ export interface SegmentReport {
   actionsReplayed: number;
   /** Phase steps matched (the entry, the exit, and any auto-skipped phase in between). */
   phaseChangesMatched: number;
+  /** Phase-completing actions the replayer inferred (bundles before exporter 2.1.0; 0 when the bundle records them). */
+  inferredActions?: number;
   status: SegmentStatus;
   stop: ReplayStop | null;
   /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
   exitCheck?: ExitCheck;
+  /**
+   * The phase being left had no engine-built phase-local state (Godot's
+   * snapshot has none): 'rebuilt' = its own stretch was replayed through the
+   * engine first, exact at every hash point, and its phase_state carried into
+   * this entry (its unrecorded completion then sees the members Godot's node
+   * had, e.g. CommandPhase._bss_window_opened); 'unavailable' = that replay
+   * stopped (detail in leavingLocalStop), so the completion runs on fresh members.
+   */
+  leavingLocal?: 'rebuilt' | 'unavailable';
+  leavingLocalStop?: ReplayStop | null;
   /** SegmentOptions.assistUnportedEntry applied at this segment's entry (the paths taken: entryAssisted). */
   assistedEntry?: boolean;
   /** assistUnportedEntry: hashed paths taken from Godot's entry transition (the unported previous phase's exit writes). */
   entryAssisted?: string[];
-  /** Phase-completing actions Godot took unrecorded, inferred and dispatched in this segment (ReplayReport.inferredActions). */
-  inferredActions?: number;
 }
 
 export interface ExitCheck {
@@ -123,7 +143,7 @@ export interface ExitCheck {
   deferred?: string[];
 }
 
-export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash'> {
+export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash' | 'assistUnportedCompletion'> {
   /**
    * Diagnostics: when the phase being left has NO handler (its exit cannot
    * run), take the hashed paths Godot wrote in the entry transition that the
@@ -154,10 +174,24 @@ export function phaseSegments(source: ReplaySource, phase: number): Array<{ ente
   return out;
 }
 
-/** Apply one step's recorded writes (every batch, residual last). Returns how many changes did not modify the state. */
+/**
+ * Apply one step's recorded writes (every batch, residual last). Returns how many changes did
+ * not modify the state, except a plain `remove` of a key that is not there: Godot's
+ * GameState._remove_property returns silently on it, so it is a no-op there too (the AI
+ * reactive move, MovementPhase._ork11e_auto_reactive_move, removes move_cap_inches /
+ * movement_active flags no BEGIN_* set; SM/SW batch g29, g32). Rebuilt states are still
+ * checked against Godot's hashes where they are used.
+ */
 function applyRecorded(state: State, step: ReplayStep): number {
   let dropped = 0;
-  for (const b of step.batches ?? []) dropped += applyStateChanges(state, b.changes);
+  for (const b of step.batches ?? []) {
+    for (const c of b.changes) {
+      const r = applyChanges(state, [c]);
+      if (r.applied === 1) continue;
+      const godotSilentRemove = r.issues.length === 0 && c.op === 'remove' && (c as { index?: unknown }).index === undefined;
+      if (!godotSilentRemove) dropped++;
+    }
+  }
   if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
   return dropped;
 }
@@ -296,6 +330,13 @@ export function replaySegments(source: ReplaySource, phase: number, opts: Segmen
   return replayPhaseSegments(source, [phase], opts).get(phase) ?? [];
 }
 
+let registryMemo: EngineContext['registry'] | null = null;
+/** The engine registry (only `get` is used: which phases have a handler). */
+function ctx0(): { registry: EngineContext['registry'] } {
+  registryMemo ??= engineRegistry();
+  return { registry: registryMemo };
+}
+
 /** replaySegments for several phases with ONE pass over the recorded diffs. */
 export function replayPhaseSegments(source: ReplaySource, phases: readonly number[], opts: SegmentOptions = {}): Map<number, SegmentReport[]> {
   if (!source.hasRecordedDiffs) throw new Error(`${source.label}: segment replay needs recorded diffs (bundle v2 or diff goldens) to rebuild Godot's state`);
@@ -305,6 +346,15 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
   const entryAt = new Map<number, (typeof plans)[number][]>();
   for (const p of plans) entryAt.set(p.enterStep, [...(entryAt.get(p.enterStep) ?? []), p]);
   const exitSteps = new Set(plans.map((p) => p.exitStep).filter((x): x is number => x !== null));
+  // The phase step that entered the phase each segment leaves (its stretch is rebuilt first, see leavingLocal).
+  const leaveEnter = new Map<number, number>();
+  for (const p of plans) {
+    let k = p.enterStep - 1;
+    while (k >= 0 && steps[k].kind !== 'phase') k--;
+    if (k >= 1 && steps[k].kind === 'phase') leaveEnter.set(p.enterStep, k);
+  }
+  // Godot's state after each such entry step (before the next step) is kept too.
+  for (const k of leaveEnter.values()) if (!entryAt.has(k + 1)) entryAt.set(k + 1, []);
 
   // One pass: Godot's state before each entry (and after each exit, for the exit check).
   const before = new Map<number, { state: State | null; problem: string | null }>();
@@ -373,11 +423,43 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       continue;
     }
     const state = pre.state;
+    // The leaving phase's members (phase_state) are not in Godot's snapshot. When the engine has
+    // that phase, rebuild them: re-enter it from Godot's state after its entry step (as Godot does
+    // for a save loaded mid-phase), check that hash point, then replay its actions up to here.
+    const L = leaveEnter.get(e);
+    if (prevStep >= 0 && L !== undefined && steps[L].phase === fromPhase && ctx0().registry.get(fromPhase) !== undefined && (state.phase_state === undefined || state.phase_state === null)) {
+      const postL = before.get(L + 1)?.state;
+      rep.leavingLocal = 'unavailable';
+      if (postL) {
+        const warm = cloneValue(postL);
+        const lEntry: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
+        const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
+        const wrep = newReport(source, 'engine');
+        try {
+          startPhase(wctx, warm);
+          opts.atHashPoint?.(warm, steps[L]);
+          const counterOk = steps[L].rngCounterAfter === undefined || !wctx.seeds.testMode || wctx.seeds.counter === steps[L].rngCounterAfter;
+          if (stateHash(warm) !== steps[L].hashAfter || !counterOk) {
+            wrep.status = 'stopped';
+            wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'hash_mismatch', detail: `re-entering ${phaseName(fromPhase)} from Godot's state after its entry: ${counterOk ? 'state hash differs' : `RNG counter ${wctx.seeds.counter}, Godot ${steps[L].rngCounterAfter}`}` };
+          } else if (L + 1 <= prevStep) {
+            drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: { beforeAction: opts.beforeAction, atHashPoint: opts.atHashPoint, checkExtendedHash: opts.checkExtendedHash }, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start' });
+          }
+        } catch (err) {
+          wrep.status = 'stopped';
+          wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'unported_rule', detail: String((err as Error).message ?? err) };
+        }
+        if (wrep.status === 'complete' && Number(warm.meta?.phase) === fromPhase && warm.phase_state) {
+          state.phase_state = cloneValue(warm.phase_state);
+          rep.leavingLocal = 'rebuilt';
+        } else rep.leavingLocalStop = wrep.stop;
+      }
+    }
     const ctx = (opts.ctxFor ?? segmentContext)(source, entry);
     const report = newReport(source, 'engine');
     // The first phase of the game is entered with no phase running (startPhase), as replay() does.
     const entryKind = prevStep < 0 ? 'start' : 'complete';
-    let segOpts: SegmentOptions = opts;
+    let segOpts: SegmentOptions = opts.assistUnportedEntry ? { ...opts, assistUnportedCompletion: true } : opts;
     if (opts.assistUnportedEntry && entryKind === 'complete' && ctx.registry.get(fromPhase) === undefined) {
       const godotAfterEntry = cloneValue(state);
       applyRecorded(godotAfterEntry, steps[e]);
@@ -385,7 +467,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       const paths = [...new Set(recordedPaths(steps[e]).filter((p) => hashedPath(p, ext)))];
       const inner = opts.atHashPoint;
       segOpts = {
-        ...opts,
+        ...segOpts,
         atHashPoint: (s: State, st: ReplayStep) => {
           if (st.step === e) {
             const taken: string[] = [];
@@ -405,6 +487,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     const res = drive({ source, ctx, mode: 'engine', playback: null, opts: segOpts, report, state, start: e, end, entry: entryKind });
     rep.actionsReplayed = report.actionsReplayed;
     rep.phaseChangesMatched = report.phaseChangesMatched;
+    if (report.inferredActions !== undefined) rep.inferredActions = report.inferredActions;
     rep.stop = report.stop;
     rep.inferredActions = report.inferredActions ?? 0;
     if (report.status === 'complete') continue;
