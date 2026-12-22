@@ -1,0 +1,127 @@
+// Wire protocol (plan Phase 6). Godot's multiplayer is HOST-authoritative
+// (autoloads/NetworkManager.gd): a client submits an action, the host
+// validates it (validate_action layers 1-4, :2766), applies it
+// (GameManager.apply_action), and broadcasts the result — its diffs, the
+// manager state it mutated outside the diffs (_attach_manager_sync) and the
+// post-action state hash (_state_hash, ISS-015) — which clients apply
+// (apply_result) and hash-check (desync_detected). Joining sends the full
+// snapshot (_send_initial_state / initial_state). The web relay carries the
+// same payloads under `msg_type`: game_action / action_result /
+// action_rejected / initial_state / loaded_state(_ack) / log_note.
+//
+// Here the authority is a server-side Room (src/room.ts) running the engine,
+// and BOTH players are clients. Differences from Godot, on purpose:
+//   * no manager-sync side channel: every engine write (managers included) is
+//     a diff, so `batches` alone reproduce the room's state exactly;
+//   * every result has a sequence number; a rejoining client sends the last
+//     one it applied and gets the missed results (or a snapshot);
+//   * results carry the extended hash (board + manager dumps) as well;
+//   * optimistic client prediction is not part of the core (a UI may add it
+//     on top: apply locally, then reconcile with the room's result).
+// Messages are plain JSON values (the transport stringifies them).
+
+import type { Change, StrictOp } from '@w40k/engine/core';
+import type { Decision } from './decisions.ts';
+
+export const PROTOCOL_VERSION = 1;
+
+export type Dict = { [key: string]: any };
+
+/** One write batch, in the room's application order (engine Tx batches: diffs, or strict key/index ops). */
+export type WireBatch = { source: string; changes: Change[] } | { source: string; strict: StrictOp[] };
+
+/** The state hashes both sides compute (NetworkManager.compute_state_hash + the bundle-v2 extended hash). */
+export interface StateHashes {
+  /** compute_state_hash over {units, players, factions, meta} (uint32). */
+  state: number;
+  /** extended hash over board + manager dumps (uint32). */
+  extended: number;
+}
+
+// ── client -> room ──────────────────────────────────────────────────────
+
+export type ClientMessage =
+  /** First message on a connection. `lastSeq` (rejoin): the last result the client applied; omitted = needs a snapshot. */
+  | { t: 'hello'; v: number; room: string; player: number; token: string; lastSeq?: number }
+  /** A read-only spectator connection (no seat): `id` names it, `token` is the room's spectator token if it has one. */
+  | { t: 'watch'; v: number; room: string; id: string; token?: string; lastSeq?: number }
+  /** Godot game_action / submit_action. `ref` echoes back in the rejection (client correlation). */
+  | { t: 'action'; action: Dict; ref?: string }
+  /** Answer an open decision (Room `decision`): `action` is one of its response types; the room sets action.player. */
+  | { t: 'decide'; id: string; action: Dict; ref?: string }
+  /** The client's hash disagreed with the room's (desync_detected): send me a snapshot. */
+  | { t: 'resync'; reason: string }
+  /** Godot log_note (shared game log text). */
+  | { t: 'log_note'; text: string };
+
+// ── room -> client ──────────────────────────────────────────────────────
+
+export type ServerMessage =
+  /** Godot initial_state / loaded_state: the full state at `seq` (join, rejoin past the kept log, resync). */
+  /** `player` 0 = a spectator; `gameOver` once the room ended the game outside the engine (timeouts). */
+  | { t: 'snapshot'; v: number; room: string; player: number; seq: number; state: Dict; hashes: StateHashes; reason: 'join' | 'rejoin' | 'resync' | 'restore'; gameOver?: GameOver; rng?: RngShare; waitingOn?: number }
+  /** Rejoin within the kept log: the results the client missed, in order. */
+  | { t: 'catch_up'; fromSeq: number; results: ResultMessage[] }
+  /** Godot action_result. */
+  | ResultMessage
+  /** Godot action_rejected (sent to the submitter only). */
+  | { t: 'rejected'; actionType: string; reason: string; ref?: string }
+  /** A seat (dis)connected (Godot peer_connected / peer_disconnected, grace period is the app's). */
+  | { t: 'presence'; player: number; connected: boolean }
+  | { t: 'log_note'; player: number; text: string }
+  /** A decision this seat must answer (engine decision_required: window, re-roll, when-drawn choice, ...). */
+  | { t: 'decision'; decision: Decision }
+  /** Another seat is deciding (sent to the other seat and spectators). */
+  | { t: 'waiting'; id: string; kind: string; player: number }
+  /** A decision is resolved (answered, auto-resolved, or the phase moved on). */
+  | { t: 'decision_closed'; id: string }
+  /** Turn timer (Godot T5-MP8 turn_timer_warning / phase_auto_ended): who is being waited on, until when (room clock, ms). */
+  | { t: 'timer'; player: number; deadline: number; warning?: number; autoEnded?: string }
+  /** Godot _broadcast_game_over: the room ended the game (e.g. reason 'turn_timeout'). */
+  | ({ t: 'game_over' } & GameOver)
+  /** Protocol error (bad hello, unknown room, wrong token): the connection is closed after it. */
+  | { t: 'error'; reason: string };
+
+/**
+ * The room's seed source after a result (Room option `shareRng`): what a
+ * client needs to run the engine in lockstep (src/replica.ts) — test-mode
+ * seed + shared counter (the engine's phase-transition rolls). Sharing it
+ * lets clients predict dice: for trusted / test rooms only.
+ */
+export interface RngShare {
+  testModeSeed: string | null;
+  counter: number;
+}
+
+export interface GameOver {
+  /** Winning player (0 = none). */
+  winner: number;
+  reason: string;
+}
+
+export interface ResultMessage {
+  t: 'result';
+  /** 1-based result number in the room (the room's state after it = state at `seq`). */
+  seq: number;
+  /** The action as the room applied it (player filled in, rng_seed stamped when the room stamps). */
+  action: Dict;
+  /** The submitting seat (0 = the room itself, e.g. a timeout auto-end). */
+  by: number;
+  /** Every write of the dispatch, in order (local UI effects first, see Room `localEffect`). */
+  batches: WireBatch[];
+  /** The room's hashes after the dispatch (the client must match them). */
+  hashes: StateHashes;
+  /** Phase after the dispatch (meta.phase), for clients that only render. */
+  phase: number;
+  /** Engine events (decision prompts, VP, phase changes) for the UI. */
+  events: unknown[];
+  /** The room's seed source after the action (only with Room option `shareRng`). */
+  rng?: RngShare;
+  /** The seat the game waits on after it (Room.waitingOn): clients act only when it is them. */
+  waitingOn?: number;
+}
+
+/** JSON round trip (what a real transport does); used by the in-process transport and tests. */
+export function wire<T>(msg: T): T {
+  return JSON.parse(JSON.stringify(msg)) as T;
+}

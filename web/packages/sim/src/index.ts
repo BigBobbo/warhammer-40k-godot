@@ -21,4 +21,4 @@ export type { ForceCount } from './metrics.ts';
 export { serializeReport, parseReport, stripResults } from './serialize.ts';
 export type { Report } from './serialize.ts';
 export type { JsonValue } from './json.ts';
-// createGameScenario is at '@w40k/sim/game' (Node-only for now: engineContextFor loads ctx.data with node:fs).
+// The real-game scenario: '@w40k/sim/game' (browser-safe, data injected) and '@w40k/sim/game-node' (Node: data from disk).
