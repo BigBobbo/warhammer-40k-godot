@@ -48,6 +48,7 @@
 // change yields one ReverseOp that restores the exact previous value, key
 // order included, using strict key/index segments instead of dot-paths.
 
+import { bumpStateEpoch } from './epoch.ts';
 import { GodotPackedVector2Array, GodotVector2, GodotVector3 } from '../state/schema.ts';
 import { godotIsValidInt, godotToInt, hasOwn, isDict, setOwn, splitPath } from './paths.ts';
 
@@ -107,6 +108,7 @@ export function cloneValue<T>(value: T): T {
 
 /** Apply a batch in order, mutating `state` (GameState.apply_state_changes). */
 export function applyChanges(state: Dict, changes: ReadonlyArray<unknown>): ApplyResult {
+  if (changes.length > 0) bumpStateEpoch(state);
   const res: ApplyResult = { reverse: [], issues: [], applied: 0 };
   for (let i = 0; i < changes.length; i++) {
     const change = changes[i];
@@ -272,6 +274,7 @@ function typeName(v: unknown): string {
 
 /** Undo: apply reverse ops back to front (the last applied change is undone first). */
 export function applyReverse(state: Dict, reverse: ReadonlyArray<ReverseOp>): void {
+  if (reverse.length > 0) bumpStateEpoch(state);
   for (let i = reverse.length - 1; i >= 0; i--) applyReverseOp(state, reverse[i]);
 }
 
@@ -340,6 +343,7 @@ export type StrictOp = { op: 'put'; segs: Segment[]; value: unknown } | { op: 'u
 
 /** Apply strict ops in order (values deep-copied); returns their reverse ops. Throws if a parent is missing. */
 export function applyStrictOps(state: Dict, ops: ReadonlyArray<StrictOp>): ReverseOp[] {
+  if (ops.length > 0) bumpStateEpoch(state);
   const out: ReverseOp[] = [];
   for (const op of ops) {
     const segs = op.segs;

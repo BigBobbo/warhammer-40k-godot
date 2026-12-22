@@ -41,6 +41,18 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 PROJECT = os.path.join(REPO, "40k")
+# Phase 7: AI_LAB_RUNNER=node plays each game with the Node runner
+# (web/tools/ai-lab/bench-game.ts: same --bench-* flags, same result/record files
+# in the same user-data dir) instead of booting Godot. Default: godot.
+AI_LAB_RUNNER = os.environ.get("AI_LAB_RUNNER", "godot")
+NODE_BENCH = os.path.join(REPO, "web", "tools", "ai-lab", "bench-game.ts")
+
+
+def bench_prefix() -> list:
+    """The command that plays one benchmark game, up to (not including) --ai-benchmark."""
+    if AI_LAB_RUNNER == "node":
+        return ["node", NODE_BENCH]
+    return ["godot", "--headless", "--path", PROJECT, "--"]
 
 _print_lock = threading.Lock()
 
@@ -51,6 +63,8 @@ def say(msg: str) -> None:
 
 
 def userdata_dir() -> str:
+    if os.environ.get("AI_LAB_USERDATA"):  # Phase 7: the Node runner's override, honoured on both sides
+        return os.environ["AI_LAB_USERDATA"]
     if platform.system() == "Darwin":
         return os.path.expanduser("~/Library/Application Support/Godot/app_userdata/40k")
     return os.path.expanduser("~/.local/share/godot/app_userdata/40k")
@@ -123,7 +137,7 @@ def run_one(seed: int, args, stamp: str, ud: str, season: str, sha: str) -> dict
         except OSError:
             pass
 
-    cmd = ["godot", "--headless", "--path", PROJECT, "--", "--ai-benchmark",
+    cmd = bench_prefix() + ["--ai-benchmark",
            "--bench-fixture=%s" % args.fixture, "--bench-seed=%d" % seed,
            "--bench-out=%s" % out_rel, "--bench-difficulty=%d" % args.difficulty,
            "--bench-time-scale=%g" % args.time_scale,

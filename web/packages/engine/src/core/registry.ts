@@ -87,17 +87,6 @@ export interface PhaseHandler {
    */
   unrecordedCompletion?(ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[]; laterChanges?: readonly Change[] }): Action | null;
   /**
-   * Godot's call_deferred point: the work the phase queued with call_deferred
-   * during an action (e.g. MissionManager.check_all_objectives(false) after a
-   * move), which Godot runs at the end of the frame — after the action's
-   * recorded hash point. Handlers that have such work also run it at the start
-   * of their next action (so replay stays exact: dispatch never calls this).
-   * A host with frames — the scenario harness, a UI — calls it after each
-   * dispatch through the pipeline's `endOfFrame`. Must be a no-op when nothing
-   * is pending.
-   */
-  endOfFrame?(ctx: EngineContext, state: State, tx: Tx): void;
-  /**
    * A phase's execute_action override that runs AFTER BasePhase.execute_action
    * returned, i.e. after action_taken and the completion check (Shooting /
    * Fight: the kill scan on the result's changes, ShootingPhase.gd:280). Called
@@ -112,6 +101,17 @@ export interface PhaseHandler {
    * action and its recorded changes (Shooting: the kill scan over them).
    */
   afterRecordedAction?(ctx: EngineContext, state: State, step: { action: Action; changes: readonly Change[] }, tx: Tx): void;
+  /**
+   * Godot's call_deferred point: the work the phase queued with call_deferred
+   * during an action (e.g. MissionManager.check_all_objectives(false) after a
+   * move), which Godot runs at the end of the frame — after the action's
+   * recorded hash point. Handlers that have such work also run it at the start
+   * of their next action (so replay stays exact: dispatch never calls this).
+   * A host with frames — the scenario harness, a UI — calls it after each
+   * dispatch through the pipeline's `endOfFrame`. Must be a no-op when nothing
+   * is pending.
+   */
+  endOfFrame?(ctx: EngineContext, state: State, tx: Tx): void;
 }
 
 export class PhaseRegistry {
