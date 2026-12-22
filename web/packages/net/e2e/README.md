@@ -51,17 +51,13 @@ Target —, stratagem windows, phase buttons, unit actions, the fight panel). Pa
 seq > 150, the room host restarted from SQLite at seq > 350. Checks: game end, final hashes equal on
 both pages and the room, 0 desyncs, every human action a click (0 assisted).
 
-Last run (scratch integration tree: this branch + AI4 + Z2 + Y4 de0e14f): **10/10 PASS** — round 5,
-winner P1, 387 results, 104 clicks (55 phase, 28 room decisions, 4 windows, 8 unit, 9 fight), page 1
-replica resyncs 4 (the AI seat trying to act for P2's fighter, refused by the room). It needed five
-patches OUTSIDE this package (scratch only, reported to their owners):
-1. MovementPhase: `ALLOCATE_SAVES` for FIRE OVERWATCH snap-shot saves (only a client-built `APPLY_SAVES` exists).
-2. ShootingPhase: a single-weapon miss ("awaiting confirmation") never sets `resolution_state.phase =
-   'awaiting_confirmation'`, so `COMPLETE_SHOOTING_FOR_UNIT` is never offered and the AI re-sends
-   `RESOLVE_SHOOTING` (re-rolling) forever.
-3. BoardUI: the fight panel's targets come from the dispatch result (`attack_targets`), which a
-   `NetBoardSession` never has — derived from the fight locals / the room's `attack_assignment` decision.
-4. Board decision answers: `counter_offensive` (USE / DECLINE with a unit of `eligible_units`).
-5. Board decision answers: A Tempting Target (`RESOLVE_TEMPTING_TARGET` for a No Man's Land objective).
+Last run, **with no patches** (scratch merge of this branch 38f0f4e7e + Z2 290e43b28 + Y4 3e99ecfea +
+AI4 heads, 2026-12-22): **10/10 PASS** — round 5, winner P1, 405 results, 133 clicks (75 phase, 31 room
+decisions, 4 windows, 13 unit, 10 fight), 0 assisted, page 2 reloaded at seq 151, host restarted from
+SQLite at seq 351, 0 desyncs, 0 resyncs. The five scratch patches the first run needed (overwatch
+saves, single-weapon miss confirmation, fight-panel targets, Counter-Offensive and Tempting Target
+answers) and the later seat-filter gaps (reactive Smokescreen answers; the staged reveal's
+defender, read from the assignment's `target`; the active fighter's steps to its owner) all landed
+with their owners (Y4, Z2).
 
-Screenshots (committed, half size): `web/test-results/net/human-p{1,2}-*.png`.
+Screenshots: `web/test-results/net/human-p{1,2}-*.png` (gitignored run output, not committed).
