@@ -119,3 +119,13 @@ test('auto shooter pick: with no shooter selected, the first unit the phase offe
   assert.equal(dispatch(human, s, a).success, true);
   assert.equal(shootingAutoAction(human, s), null, 'a shooter is selected: nothing automatic');
 });
+
+test('no decline-only prompt: in Shooting, the phase\'s SKIP_UNIT never raises the fight AttackAssignmentDialog', () => {
+  for (const s of caps.values()) {
+    if (Number(s.meta?.phase) !== Phase.SHOOTING) continue;
+    for (const r of pendingRequests(human, s)) {
+      assert.notEqual(r.dialog, 'AttackAssignmentDialog');
+      assert.ok(r.options.length > 0 || r.pick || r.assign, `${r.dialog} has something to choose`);
+    }
+  }
+});

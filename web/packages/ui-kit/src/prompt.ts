@@ -132,6 +132,8 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     if (r !== null) out.push(cancel ? { ...r, decline: { id: 'cancel', label: 'Choose another unit', tone: 'decline', action: { ...cancel, player: r.player } as Action } } : r);
   }
   for (const { spec, use, decline } of byDialog.values()) {
+    // Only declines offered (e.g. ShootingPhase's SKIP_UNIT, shared with the fight dialog's table row): no decision to make.
+    if (use.length === 0) continue;
     const player = Number(use[0]?.player ?? decline[0]?.player ?? state.meta?.active_player ?? 0);
     let uses: Dict[] = use;
     // Godot's AI completes this template with a unit (AIDecisionMaker._decide_heroic_intervention):
