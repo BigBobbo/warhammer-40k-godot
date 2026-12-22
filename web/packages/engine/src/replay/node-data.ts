@@ -4,36 +4,27 @@
 // reading ctx.data (stratagems, abilities, attachments, objectives, codex
 // weapon queries) see the same tables as Godot did. Loaded once, shared
 // read-only (ctx.data never holds game state).
+//
+// The one place in the engine outside src/data that reads the generated JSON
+// at run time; the tables themselves are built by engineDataFromJson
+// (src/engine/engine-data.ts), which a browser host calls on imported JSON.
+// Modules never read data files themselves: they read ctx.data.<table>
+// (web/README.md "Static data in the engine"; test/ctx-data-convention.test.ts).
 
 import { readFileSync } from 'node:fs';
 import { GENERATED_DIR } from '../data/build.ts';
-import { LeaderPairings } from '../data/leaders/pairings.ts';
-import type { LeaderPairingsData } from '../data/leaders/pairings.ts';
-import { TerrainLayouts } from '../data/terrain/index.ts';
-import type { TerrainLayoutFiles } from '../data/terrain/index.ts';
-import { DeploymentZones } from '../data/zones/index.ts';
-import type { DeploymentZoneFiles } from '../data/zones/index.ts';
-import type { CoreStratagemData, FactionStratagemData } from '../data/stratagems/index.ts';
-import type { AbilityTablesData } from '../data/abilities/tables.ts';
-import type { MissionCardsData } from '../data/missions/missions.ts';
-import type { EngineData } from '../engine/context.ts';
-import { nodeLoadoutContext } from './godot-ui-effects.ts';
+import { ENGINE_DATA_FILES, engineDataFromJson } from '../engine/engine-data.ts';
+import type { EngineDataFile } from '../engine/engine-data.ts';
+import type { EngineDataTables } from '../engine/context.ts';
 
-let cached: EngineData | null = null;
+let cached: Readonly<Required<EngineDataTables>> | null = null;
 
-/** Every generated data table as ctx.data (cached; read-only). */
-export function nodeEngineData(): EngineData {
+/** Every EngineDataTables table as ctx.data (cached per process; read-only). */
+export function nodeEngineData(): Readonly<Required<EngineDataTables>> {
   if (cached === null) {
-    const read = (n: string): unknown => JSON.parse(readFileSync(GENERATED_DIR + n, 'utf8'));
-    cached = Object.freeze({
-      leaderPairings: new LeaderPairings(read('leaders-pairings.json') as LeaderPairingsData),
-      terrainLayouts: new TerrainLayouts(read('terrain-layouts.json') as TerrainLayoutFiles),
-      deploymentZones: new DeploymentZones(read('zones-deployment.json') as DeploymentZoneFiles),
-      stratagems: { faction: read('stratagems-faction.json') as FactionStratagemData, core: read('stratagems-core.json') as CoreStratagemData },
-      abilityTables: read('abilities-tables.json') as AbilityTablesData,
-      missionCards: read('missions-cards.json') as MissionCardsData,
-      loadout: nodeLoadoutContext(),
-    });
+    const files = {} as { [F in EngineDataFile]: unknown };
+    for (const f of ENGINE_DATA_FILES) files[f] = JSON.parse(readFileSync(GENERATED_DIR + f, 'utf8'));
+    cached = engineDataFromJson(files);
   }
   return cached;
 }

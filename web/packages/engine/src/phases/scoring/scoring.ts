@@ -607,6 +607,7 @@ function handleEndTurnRedeploy(ctx: EngineContext, state: State, action: Action,
 const base = setupPhaseHandler({
   phase: Phase.SCORING,
   section: SECTION,
+  availableActions: scoringAvailableActions,
   defaults: () => structuredClone(SCORING_DEFAULT) as unknown as Dict,
   actionTypes: SCORING_ACTIONS,
   onEnter: (ctx, state, tx) => onEnter(ctx, state, tx),
@@ -616,5 +617,12 @@ const base = setupPhaseHandler({
   shouldComplete: (_ctx, state) => !!sl(state)._turn_ended,
 });
 
-/** The SCORING phase handler (BasePhase event windows included). */
-export const scoringPhase: PhaseHandler = withStratagemWindows(base, { phaseType: Phase.SCORING });
+/**
+ * The SCORING phase handler (BasePhase event windows included). `availableActions` is
+ * ScoringPhase.get_available_actions; the AI driver (packages/ai driver/available.ts)
+ * duck-types it on the registered handler.
+ */
+export const scoringPhase: PhaseHandler & { availableActions: typeof scoringAvailableActions } = {
+  ...withStratagemWindows(base, { phaseType: Phase.SCORING }),
+  availableActions: scoringAvailableActions,
+};

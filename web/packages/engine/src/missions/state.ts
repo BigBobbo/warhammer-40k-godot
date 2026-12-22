@@ -179,12 +179,10 @@ export function mmSetKey(state: Dict, key: keyof MissionManagerState, sub: strin
  * (_get_controlled_objectives: Triangulate / Consecrate auto-picks) must use
  * this order. Keys not on the board follow in their own order.
  */
-export function objectiveControlKeysInGodotOrder(state: Dict, map: Dict): string[] {
-  const keys = Object.keys(map);
-  const board: string[] = [];
-  for (const o of arrOf(get(dictOf(get(state, 'board', {})), 'objectives', []))) {
-    const id = String(get(o, 'id', ''));
-    if (Object.hasOwn(map, id) && !board.includes(id)) board.push(id);
-  }
-  return [...board, ...keys.filter((k) => !board.includes(k))];
+export function objectiveControlKeysInGodotOrder(_state: Dict, map: Dict): string[] {
+  // The map's own key order IS Godot's live dict order: setupObjectivesChanges inserts in
+  // board.objectives order (MissionManager._setup_objectives_for_deployment), every other write
+  // sets one existing key, and replay sources restore the recorded game's order
+  // (replay/source.ts withGodotObjectiveOrder: board order after --bench-layout, else the save's).
+  return Object.keys(map);
 }

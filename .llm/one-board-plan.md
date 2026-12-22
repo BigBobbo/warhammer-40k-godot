@@ -1,0 +1,95 @@
+# One board for the calc, the game and the what-if (Phase 5 exit)
+
+Session Z4, 2026-12-22. Owners: @w40k/board = Z2, calc (server/public/calc → web/apps/calc
+after the app move) = C1, @w40k/whatif = Z4.
+
+## Where we are
+
+| Surface | Board today | Model | Interaction |
+|---|---|---|---|
+| Game (board demo, ui-kit HUD) | `@w40k/board` `renderBoardSvg` + `BoardUI` | engine State, board px (40/in), Godot base shapes | `BoardUI` over a `BoardSession` (`LiveSession` local, `NetBoardSession` networked): engine-validated drags (trial), targets, windows, decisions, Undo |
+| What-if option builder | **`@w40k/board` (since this change)**: `BoardUI` on a `LiveSession` from the root state (the scenario's own context, the sim's keyed dice); the option = `session.history`, re-checked through the sim (`stateAfter`) | engine State | as the game |
+| Combat Calc board planner | its own `boardview.mjs` (≈7.5k lines) + `board.mjs` geometry, SVG in **inches** | calc tokens (`adapter.mjs boardUnit`), layouts from `terrain-11e.mjs` | free drags (planner), pan / pinch-zoom (viewBox), ruler, range rings, sight shading, danger / arrive / screen zones, trails, photo overlay, plan tree, export |
+
+The what-if swap is DONE but NOT YET LANDED (see "Landing the what-if swap"): `whatif/src/board.ts`
+(the what-if's mini board) is deleted; the legal-action picker helpers live in
+`whatif/src/legal.ts` (still used for states without a 40k board, e.g. the mini scenario).
+
+The bridge from calc tokens to an engine State already exists: `whatif/src/calc-table.ts`
+`calcTableToState` (inches → px, the calc ↔ engine +90° long-axis turn `longAxisTurn`,
+deployment zones / layouts from the engine tables). The what-if's calc live-table starts use it.
+
+## Target
+
+1. **One renderer**: `@w40k/board/svg` draws a `BoardView` (primitives). The engine path
+   (`boardView(state)`) stays; the calc gets an adapter `calcBoardView(calcState)` that builds the
+   same primitives from its tokens and layout (zones, terrain, objectives, model bases at real size).
+   One coordinate system: board px (40/in); the calc converts at the boundary (×40).
+2. **Overlay layers**: `renderBoardSvg(view, { layers })` with named slots (under-units,
+   over-units, labels, HUD). The calc's rings / measure / sight / danger / arrive / screen /
+   trails / photo become layer producers over a `BoardView`; the game and the what-if can use
+   the same ones (range rings of the selected unit, charge reach).
+3. **One controller**: `BoardUI` over any `BoardSession`. Add a `PlannerSession` for the calc
+   planner (free placement: `trial` checks only geometry the calc already enforces — coherency,
+   overlap, board edges — from `board.mjs`), and move the calc's pan / pinch-zoom into `BoardUI`
+   (phones need it in the game and the what-if too).
+4. **One engine bridge**: move `calcTableToState` into `@w40k/board` (e.g. `@w40k/board/calc`;
+   `@w40k/whatif/calc-table` re-exports it) so the calc's live game and the what-if use the same
+   conversion without the calc importing the what-if.
+5. **What-if in the calc**: `mount(el, opts)` is framework-free already; the calc hosts it in a
+   tab with `calcDeps`; "Play this branch" hands the engine state to the calc's live game on the
+   same `BoardUI` session type.
+
+## Steps (owner · gate)
+
+| # | Step | Owner | Gate |
+|---|---|---|---|
+| S1 | `renderBoardSvg` layers + scale option (no visual change) | Z2 | board SVG snapshots byte-equal; `npm test -w @w40k/board` |
+| S2 | `calcTableToState` → `@w40k/board/calc` (whatif re-exports) | Z4 | whatif `board-files` + calc fixtures; whatif e2e 34/34 |
+| S3 | `calcBoardView` adapter (calc tokens + layout → BoardView) | C1 + Z2 | per layout: zones / terrain / objective geometry equal to today's `boardview.mjs` SVG ×40; `npm run test:calc` |
+| S4 | calc board draws via `renderBoardSvg`; overlays ported one by one as layers (rings, measure, sight, danger, arrive, screen, trails, photo) | C1 | `test:calc` + `test:e2e:calc` per overlay, desktop + phone screenshots |
+| S5 | `BoardUI` pan / zoom + `PlannerSession`; calc planner drags through `BoardUI` | Z2 (+C1) | board e2e (desktop + phone), calc e2e drag flows |
+| S6 | calc live game + what-if tab on `LiveSession` / `BoardUI`; play-branch hand-over | C1 + Z4 | e2e: calc → what-if → play branch → calc live game |
+| Exit | one renderer (`@w40k/board/svg`) + one controller (`BoardUI`) for calc, game, what-if; `boardview.mjs`'s own SVG and interaction code removed | all | every e2e green, desktop + phone |
+
+## Risks
+
+- The calc board is large and feature-rich; S4 must go overlay by overlay with screenshots,
+  never a big-bang swap.
+- Orientation: the calc ↔ engine +90° long-axis rule applies only when calc tokens become engine
+  models (`longAxisTurn`), never when drawing engine state (see `@w40k/board` README).
+- The calc is a server/ web app (its own test gate, CLAUDE.md "Web-app-only changes"); after the
+  app move it lives in web/apps/calc — S3–S6 wait for that move (C1).
+- Drag performance: the calc re-renders per pointer frame; `BoardUI` batches with rAF and
+  validates by `trial` (engine) — the planner session must stay cheap (geometry only).
+
+## Landing the what-if swap (Z4)
+
+`.llm/patches/whatif-board-swap.patch` (whatif only + one line of @w40k/board's setup test).
+It needs `@w40k/board` on the branch, which arrives with Z2 (last in the wave-7 train) together
+with `@w40k/ui-kit` (Y5d), Y1's `newGameMissionHooks` and R1's 2.1.0 SM/SW corpus. Landing it
+earlier was tried both ways and rejected:
+
+- full merge of `claude/w40k-z2-ork-stratagems` (384f3fd): 57 engine failures, all SM/SW
+  snapshot-indexed goldens (sm11e / sw11e hook goldens, SW stratagem goldens and window oracle,
+  scenarios-engine) against R1's re-recorded `replay-astartes` bundles — owners Z5 / Z3b / Y5b,
+  fixed when the corpus lands (legacy 2.0 copies + `oracleBundleUrl`, as for the cf games);
+- vendoring `web/packages/board` (+ ui-kit, Y1 b690d7f09, 3 engine subpath exports): whatif
+  green, but board 1 / ui-kit 2 tests red until Y3 / Y4b / Y6b land, and 9 ui-kit demo boundary
+  violations.
+
+Validated on the Z2-merged tree (2026-12-22): whatif unit 25/25 (board-files: the builder's
+LiveSession + `unitMoveActions` drag accepted at 3", rejected at 25", the history replayed by the
+sim to the same move); `scripts/e2e.ts` 34/34 (desktop + phone: End Command from the board panel,
+a 3" drag dispatched by the engine, the option's steps = the board history, a 40k run, a bundle
+start, the phone board fits the width); `scripts/e2e-ai.ts` all checks (End Command + a 4" drag on
+the board, three options run by the AI). @w40k/board's own tests 25/25 with one fix in its setup
+test (SCOUT now lists BEGIN_ / SKIP_SCOUT_MOVE per unit: the driver skips them).
+
+To land after Z2 is on epic-bell:
+```
+git merge origin/claude/epic-bell-3vao45      # with Z2
+git apply .llm/patches/whatif-board-swap.patch
+cd web && npm install && npx tsc -p packages/whatif/tsconfig.json --noEmit \
+  && (cd packages/whatif && node --test "test/**/*.test.ts" && node scripts/e2e.ts && node scripts/e2e-ai.ts --n 20)
+```

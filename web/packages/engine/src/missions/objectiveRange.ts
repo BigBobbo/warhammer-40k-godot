@@ -7,7 +7,7 @@
 // module adapts Godot's px dicts to it and hoists the host-area lookup the way
 // Godot does (once per objective, not per model).
 
-import { OBJECTIVE_CONTROL_RADIUS_INCHES, distanceToObjective, gapToObjectiveRange, objectiveHostAreas, withinOfObjective } from '../geometry/objectives.ts';
+import { OBJECTIVE_CONTROL_RADIUS_INCHES, distanceToObjectivePxOf, gapToObjectiveRangePx, objectiveHostAreas, withinOfObjective } from '../geometry/objectives.ts';
 import type { Objective } from '../geometry/objectives.ts';
 import type { TerrainPiece } from '../geometry/terrain.ts';
 import { edgeToPointDistancePx } from '../geometry/measure.ts';
@@ -73,14 +73,18 @@ export function modelWithinInchesOfObjective(model: Dict, objective: Dict, inche
   return withinOfObjective(geomModel(model), geomObjective(objective), inches, features, 11);
 }
 
+// Both computed in px end to end, as Godot does: the earlier inches * 40 (a /40
+// then *40 round trip) was an ulp off Godot on ~11% of bundle pairs
+// (test/objective-gap-goldens.test.ts, 40k/tools/parity/export_objective_gap_goldens.gd).
+
 /** MissionManager.model_distance_to_objective_px (11e). */
 export function modelDistanceToObjectivePx(model: Dict, objective: Dict, features: readonly TerrainPiece[]): number {
-  return distanceToObjective(geomModel(model), geomObjective(objective), features, 11) * 40;
+  return distanceToObjectivePxOf(geomModel(model), geomObjective(objective), features, 11);
 }
 
 /** MissionManager.model_gap_to_objective_range_px (11e). */
 export function modelGapToObjectiveRangePx(model: Dict, objective: Dict, features: readonly TerrainPiece[]): number {
-  return gapToObjectiveRange(geomModel(model), geomObjective(objective), features, 11) * 40;
+  return gapToObjectiveRangePx(geomModel(model), geomObjective(objective), features, 11);
 }
 
 /** Measurement.model_edge_to_point_distance_px for a state model and a px point. */
