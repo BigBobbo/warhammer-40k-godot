@@ -15,3 +15,10 @@ Also here: `g25`, `g26`, `g28`, `g30` (Space Marines / Space Wolves) as recorded
 re-recordings; `godot-sw-stratagem-goldens.json.gz` was exported against these copies
 (`sw11e-stratagem-goldens.test.ts`, via `oracleBundleUrl`).
 
+And the 14 codex bundles `test/fixtures/replay/` committed before the whole corpus was
+re-recorded with exporter 2.1.0 (2026-12-22, from a08ded1): `replay/` holds their 2.1.0
+versions (g20 is manifest-only there now: 12 MB budget), these are the 2.0.0 recordings
+(git_commit b6275de), byte-identical to the sha256 that `replay/MANIFEST.json` lists
+under `legacy_2_0`. Godot goldens exported against them by snapshot / action index
+resolve them through `oracleBundleUrl`.
+

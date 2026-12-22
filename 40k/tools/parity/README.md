@@ -126,7 +126,12 @@ Same format version 2; a reader tells the bundles apart by these top-level keys
 | `unit_order: {initial, final}` | insertion order of `GameState.state.units` (Godot iterates it; the JSON writer sorts keys) |
 | `secondary_rng_in_snapshots: true` | `SecondaryMissionManager._rng` as `secondary_missions.rng = {seed, state}` (decimal strings, int64 as Godot prints them) in `initial_snapshot`, every sampled snapshot and `final_snapshot`. NOT in the hashes, diffs or phase events (the TS extended hash drops it: `EXTENDED_HASH_TS_ONLY`). |
 
-**Web corpus (2026-12-22).** `test/fixtures/replay/cf_*.json.gz` are the 2.1.0
+**Web corpus (2026-12-22).** The whole batch (g01–g24, the 4 cf games, g25–g45) is
+re-recorded with exporter 2.1.0 from a08ded1, each game twice (all IDENTICAL); every
+game that also had a 2.0.0 recording here differs from it only by its inserted
+phase-completing actions (48–50 per game). `test/fixtures/replay/` holds 13 codex + 4
+cf 2.1.0 bundles (11.52 MB; g20 moved to manifest-only for the budget: its matchup is
+covered by g09 and it adds no unique action type or stratagem). `test/fixtures/replay/cf_*.json.gz` are the 2.1.0
 re-recordings (from a08ded1; each re-exported twice, IDENTICAL; vs 2.0.0 only the
 50 phase-completing actions per game differ). The 2.0.0 recordings moved to
 `test/fixtures/replay-legacy-2.0/` for the inference regression test
