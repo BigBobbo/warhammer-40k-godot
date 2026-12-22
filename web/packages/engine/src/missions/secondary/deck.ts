@@ -96,7 +96,7 @@ export function setupTacticalDeckTx(ctx: EngineContext, state: State, tx: Tx, pl
 export function setupFixedMissions(w: SmmWork, player: number, missionIds: string[]): { success: boolean; error?: string } {
   const eligible = secondaryCards(w.ctx).getFixedEligible11e();
   for (const mid of missionIds) {
-    if (!eligible.includes(String(mid))) return { success: false, error: `${String(mid)} is not fixed-eligible in 11e (choose from ${JSON.stringify(eligible)})` };
+    if (!eligible.includes(String(mid))) return { success: false, error: `${String(mid)} is not fixed-eligible in 11e (choose from [${eligible.map((e) => `"${e}"`).join(", ")}])` };
   }
   if (missionIds.length !== 2) return { success: false, error: `Must select exactly 2 fixed missions (got ${missionIds.length})` };
   for (const mid of missionIds) if (Object.keys(missionById(w.ctx, mid)).length === 0) return { success: false, error: `Unknown mission ID: ${mid}` };

@@ -1,0 +1,11 @@
+{
+  "//": "Strict typecheck of packages/ui-kit (npm run typecheck -w @w40k/ui-kit). Engine modules reached through @w40k/engine/* are checked too, because the engine ships .ts sources.",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "../../.build/tsc/ui-kit.tsbuildinfo",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["types/*.d.ts", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "demo/**/*.ts"]
+}

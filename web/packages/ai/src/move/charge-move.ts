@@ -114,7 +114,6 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
     endMin = Math.min(endMin, cmEdgeIn(ctx.g, meEnd, te.model));
   }
   if (!closerCenter || endMin >= startMin) return res;
-  if (ctx.g.overlapsAnyWall(meEnd)) return res;
   for (const ob of ctx.obstacles) if (cmOverlaps(ctx.g, meEnd, ob)) return res;
   for (const pl of ctx.placed) if (cmOverlaps(ctx.g, meEnd, pl)) return res;
   for (const nt of ctx.non_target_models) if (cmInEr(ctx, meEnd, nt)) return res;
@@ -128,6 +127,9 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
     }
     if (!coherent) return res;
   }
+  // Perf (Godot checks walls before the model overlaps): every check here only rejects, with the
+  // same result, so the (costly) wall test runs last.
+  if (ctx.g.overlapsAnyWall(meEnd)) return res;
   return { ok: true, edge_in: endMin, move_in: moveIn };
 }
 

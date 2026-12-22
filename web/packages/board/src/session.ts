@@ -1,0 +1,288 @@
+// A live game on the engine in the browser (or Node): createEngineContext from
+// @w40k/engine/engine-context (browser-safe; tables from engineDataFromJson),
+// dispatch through the real pipeline, validate with the phase handler, trial
+// a sequence on a scratch copy (drag preview), undo = rebuild from the entry
+// state + the action history (deterministic: same seeds, same decisions).
+
+import { dispatch, Tx } from '@w40k/engine/core';
+import type { DispatchResult } from '@w40k/engine/core';
+import type { EngineContext } from '@w40k/engine/engine';
+import { createEngineContext, fromBundle } from '@w40k/engine/engine-context';
+import { primeSecondaryRng } from '@w40k/engine/missions/secondary';
+import { SeedSource } from '@w40k/engine/rng';
+import { computeStateHash } from '@w40k/engine/state';
+import { stateBeforeAction } from './bundle.ts';
+import type { BundleLike } from './bundle.ts';
+
+type Dict = { [key: string]: any };
+export type EngineTables = Parameters<typeof createEngineContext>[0];
+
+/** Work run on the entry state with the fresh context, before any action. */
+export type Prologue = (ctx: EngineContext, state: Dict) => void;
+
+export interface LiveSessionOptions {
+  /**
+   * 'recorded' (default): the bundle's seats (AI seats answer stratagem windows
+   * with the recorded decisions, as segment replay); 'human': nobody is an AI —
+   * windows pause the phase for USE_ / DECLINE_WINDOW_STRATAGEM (the UI's prompts).
+   */
+  seats?: 'recorded' | 'human';
+  /**
+   * Re-run the phase handler's enter() on Godot's entry state (RNG counter and
+   * decision cursor restored) when action k is the first of its phase: it rebuilds
+   * the TS-only phase locals (phase_state.fight, charge, ...) the recording cannot
+   * carry; Godot-visible writes are idempotent there (the state hash is unchanged).
+   * Default true.
+   */
+  reenterPhase?: boolean;
+  /** Scenario edit of Godot's entry state before anything runs (tests / demos: e.g. attach a character). Breaks hash parity with the recording. */
+  editEntry?: (state: Dict) => void;
+  /**
+   * Dispatch the recorded actions k .. replayTo - 1 after the entry (into the
+   * history, so Undo can go back past them): a session "at" a mid-phase action
+   * whose phase locals only the engine can build (MOVEMENT active moves, ...).
+   * Stops quietly at the first refused action.
+   */
+  replayTo?: number;
+}
+
+/** How to build the context at the session's entry, or at a later RNG counter / decision cursor (trials). */
+export type ContextFactory = (at?: { counter: number; cursor: number; prime: boolean }) => EngineContext;
+
+export interface HistoryEntry {
+  /** The action as dispatched. */
+  action: Dict;
+  /** The action as the engine recorded it (player, _log_text). */
+  recorded: Dict;
+  /** computeStateHash after it. */
+  hash: number;
+}
+
+export interface Verdict {
+  valid: boolean;
+  /** The engine's reason (validate errors / failure), '' when valid. */
+  reason: string;
+  /** Index in the sequence of the action that failed (trial), -1 when valid. */
+  failedAt: number;
+}
+
+const clone = <T>(v: T): T => structuredClone(v);
+
+/** What a dispatch reports back: a networked session may only know it was sent (success, no result yet). */
+export interface DispatchOutcome {
+  success: boolean;
+  error?: string;
+  result?: Dict;
+  /** Engine events of the dispatch (decision_required, dice_rolled, ...), when known. */
+  events?: readonly Dict[];
+}
+
+/**
+ * What BoardUI drives: LiveSession (in-process engine) or an adapter over a
+ * networked game (@w40k/net: the room applies the actions; `pending` while
+ * results are in flight, no undo). The UI re-renders on every change it makes
+ * and when the host calls BoardUI.render() (e.g. on each room result).
+ */
+export interface BoardSession {
+  readonly state: Dict;
+  /** The engine context the UI queries with (available actions, targets, validate / trial); a networked session's scratch context. */
+  readonly ctx: EngineContext;
+  readonly hash: number;
+  readonly phase: number;
+  readonly history: readonly HistoryEntry[];
+  validate(action: Dict): Verdict;
+  trial(actions: Dict[]): Verdict;
+  dispatch(action: Dict): DispatchOutcome;
+  /** valid = applied (local) or sent (networked: the state changes when the results arrive). */
+  dispatchAll(actions: Dict[]): Verdict;
+  undo(n?: number): void;
+  /** false: no undo (networked); default true. */
+  readonly canUndo?: boolean;
+  /** true while sent actions have not come back. */
+  readonly pending?: boolean;
+  /** Engine events of the last dispatch / dispatchAll (decision_required prompts come from here). */
+  readonly lastEvents?: readonly Dict[];
+  /** Decisions a room asks THIS seat for (networked); answered with decide(). */
+  openDecisions?(): ReadonlyArray<RoomDecision>;
+  decide?(id: string, action: Dict): void;
+}
+
+/** A decision a networked room waits on (@w40k/net Decision). */
+export interface RoomDecision {
+  id: string;
+  kind: string;
+  /** The seat that decides. */
+  player: number;
+  /** The action's `player` (differs when the opponent decides for the drawer: A Tempting Target / Marked for Death). */
+  actingPlayer?: number;
+  phase?: number;
+  data: Dict;
+  /** Action types that answer it ([] = any). */
+  responses: string[];
+}
+
+export class LiveSession implements BoardSession {
+  readonly canUndo = true;
+  readonly pending = false;
+  /** Events of the last dispatch / dispatchAll. */
+  lastEvents: Dict[] = [];
+  #collect = false;
+  readonly entry: Dict;
+  readonly entryHash: number;
+  state: Dict;
+  ctx: EngineContext;
+  history: HistoryEntry[] = [];
+  readonly #make: ContextFactory;
+  readonly #prologue: Prologue | undefined;
+
+  /** `prologue` runs on every (re)build, after the context is made and before the history (e.g. rebuilding phase locals). */
+  constructor(entry: Dict, make: ContextFactory, prologue?: Prologue) {
+    this.entry = clone(entry);
+    this.#make = make;
+    this.#prologue = prologue;
+    this.state = clone(entry);
+    this.ctx = make();
+    prologue?.(this.ctx, this.state);
+    this.entryHash = computeStateHash(this.state as never);
+  }
+
+  get phase(): number {
+    return Number(this.state.meta?.phase ?? -1);
+  }
+
+  get hash(): number {
+    return computeStateHash(this.state as never);
+  }
+
+  /** The phase handler's verdict on `action` in the current state (no state change). */
+  validate(action: Dict): Verdict {
+    return verdict(this.ctx, this.state, action);
+  }
+
+  /** Dispatch for real; recorded in the history on success. */
+  dispatch(action: Dict): DispatchResult {
+    const r = dispatch(this.ctx, this.state as never, action as never);
+    if (this.#collect) this.lastEvents.push(...(r.events as unknown as Dict[]));
+    else this.lastEvents = [...(r.events as unknown as Dict[])];
+    if (r.success) this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash });
+    return r;
+  }
+
+  /** Dispatch a sequence; stops at (and rolls back to before) the first failure. */
+  dispatchAll(actions: Dict[]): Verdict {
+    const t = this.trial(actions);
+    if (!t.valid) return t;
+    const n = this.history.length;
+    this.lastEvents = [];
+    this.#collect = true;
+    try {
+      for (let i = 0; i < actions.length; i++) {
+        const r = this.dispatch(actions[i]);
+        if (!r.success) {
+          this.#rebuild(n);
+          return { valid: false, reason: r.error ?? 'failed', failedAt: i };
+        }
+      }
+    } finally {
+      this.#collect = false;
+    }
+    return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  /** Run `actions` on a scratch copy (fresh context at the current RNG counter / decision cursor): would they all go through? */
+  trial(actions: Dict[]): Verdict {
+    const state = clone(this.state);
+    const ctx = this.#make({ counter: this.ctx.seeds.counter, cursor: cursorOf(this.ctx), prime: false });
+    for (let i = 0; i < actions.length; i++) {
+      const v = verdict(ctx, state, actions[i]);
+      if (!v.valid) return { ...v, failedAt: i };
+      const r = dispatch(ctx, state as never, actions[i] as never);
+      if (!r.success) return { valid: false, reason: r.error ?? 'failed', failedAt: i };
+    }
+    return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  /** Undo the last `n` actions: rebuild from the entry state and the rest of the history. */
+  undo(n = 1): void {
+    this.#rebuild(Math.max(0, this.history.length - n));
+  }
+
+  #rebuild(keep: number): void {
+    const replay = this.history.slice(0, keep);
+    this.state = clone(this.entry);
+    this.ctx = this.#make();
+    this.#prologue?.(this.ctx, this.state);
+    this.history = [];
+    for (const h of replay) {
+      const r = this.dispatch(h.action);
+      if (!r.success) throw new Error(`undo: rebuilding ${String(h.action.type)} failed: ${r.error}`);
+    }
+  }
+}
+
+function cursorOf(ctx: EngineContext): number {
+  const d = (ctx as unknown as { windowDecider?: { next?: number } | null }).windowDecider;
+  return typeof d?.next === 'number' ? d.next : 0;
+}
+
+/** The phase handler's verdict on `action` (no state change): unknown phase / unported type / validate errors. */
+export function engineVerdict(ctx: EngineContext, state: Dict, action: Dict): Verdict {
+  return verdict(ctx, state, action);
+}
+
+function verdict(ctx: EngineContext, state: Dict, action: Dict): Verdict {
+  const phase = Number(state.meta?.phase ?? -1);
+  const h = ctx.registry.get(phase);
+  if (!h) return { valid: false, reason: `no engine handler for phase ${phase}`, failedAt: -1 };
+  const type = String(action.type ?? '');
+  if (!h.actionTypes.has(type)) return { valid: false, reason: `${type} is not ported for this phase`, failedAt: -1 };
+  const v = h.validate(ctx, state as never, action as never);
+  if (v.valid) return { valid: true, reason: '', failedAt: -1 };
+  const errs = (v.errors ?? []) as string[];
+  return { valid: false, reason: errs.length > 0 ? errs.join(', ') : String(v.reason ?? 'not allowed'), failedAt: -1 };
+}
+
+/**
+ * A live session continuing a recorded game just before action `k` (1-based):
+ * Godot's state there (recorded diffs), its test-seed RNG counter, AI window
+ * decision cursor and secondary-deck RNG — what segment replay uses, so
+ * re-dispatching the recorded actions reproduces Godot's hashes.
+ */
+export function liveSessionFromBundle(bundle: BundleLike & Dict, data: EngineTables, k: number, opts: LiveSessionOptions = {}): LiveSession {
+  const source = fromBundle(bundle, 'board');
+  const step = source.steps.findIndex((s) => s.kind === 'action' && s.actionIndex === k - 1);
+  if (step < 0) throw new Error(`no action ${k} in the bundle`);
+  const prev = step > 0 ? source.steps[step - 1] : undefined;
+  const counter0 = prev?.rngCounterAfter ?? source.rng?.counter ?? 0;
+  const cursor0 = prev?.aiWindowDecisionsAt ?? 0;
+  const entry = stateBeforeAction(bundle, k);
+  opts.editEntry?.(entry);
+  const make: ContextFactory = (at) => {
+    const counter = at?.counter ?? counter0;
+    const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter }) : new SeedSource();
+    const parts = opts.seats === 'human' ? { seeds, seats: { isAi: () => false, networked: false } } : { seeds };
+    const ctx = createEngineContext(data, { ...source, initialState: entry }, parts, { windowDecisionCursor: at?.cursor ?? cursor0 });
+    if ((at?.prime ?? true) && source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, step - 1, source.rng.testModeSeed);
+    return ctx;
+  };
+  const firstOfPhase = k === 1 || Number(bundle.actions[k - 2]?.phase) !== Number(bundle.actions[k - 1]?.phase);
+  const prologue: Prologue | undefined = (opts.reenterPhase ?? true) && firstOfPhase
+    ? (ctx, state) => {
+        const h = ctx.registry.get(Number(state.meta?.phase ?? -1));
+        if (!h?.enter) return;
+        const counter = ctx.seeds.counter;
+        const cursor = cursorOf(ctx);
+        h.enter(ctx, state as never, new Tx(state as never));
+        ctx.seeds.counter = counter;
+        const d = (ctx as unknown as { windowDecider?: { next?: number } | null }).windowDecider;
+        if (d && typeof d.next === 'number') d.next = cursor;
+      }
+    : undefined;
+  const session = new LiveSession(entry, make, prologue);
+  for (let i = k - 1; i < Math.min(opts.replayTo ?? 0, bundle.actions.length + 1) - 1; i++) {
+    const a: Dict = { ...(bundle.actions[i].action ?? {}) };
+    delete a._replay_diffs;
+    if (!session.dispatch(a).success) break;
+  }
+  return session;
+}

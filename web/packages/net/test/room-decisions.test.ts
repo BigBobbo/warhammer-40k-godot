@@ -1,0 +1,261 @@
+// Human mid-action decisions through a Room (src/decisions.ts): routing to
+// the deciding seat, `waiting` for the others, answering with `decide`
+// (only that seat, only a response type, action.player set by the room),
+// closing on the state, re-sending on rejoin, surviving a restart, and the
+// turn timer's answer. Toy phase first; then the real engine: cf_g01 with
+// P2 as a human seat — the FIRE OVERWATCH window Godot's AI answered inside
+// END_MOVEMENT is answered over the protocol and lands on the same hashes.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cloneValue, createContext, PhaseRegistry } from '@w40k/engine/core';
+import type { Action, PhaseHandler, State } from '@w40k/engine/core';
+import { SeedSource } from '@w40k/engine/rng';
+import { Phase } from '@w40k/engine/state';
+import { InProcessLink, MemoryRoomStore, Room, TurnTimer, stateHashes } from '../src/index.ts';
+import type { RoomStore } from '../src/index.ts';
+import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
+
+type Dict = { [key: string]: any };
+
+const MISSION = 'a_tempting_target';
+/** A toy phase whose actions raise and answer decisions the way the engine does (flags in state + a decision_required event). */
+const toy: PhaseHandler = {
+  phase: Phase.COMMAND,
+  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND']),
+  validate: (_c, state, a: Action) => {
+    if (a.type === 'RESOLVE_TEMPTING_TARGET' && state.secondary_missions?.player_state?.[String(a.player)]?.active?.[0]?.pending_interaction !== true) return { valid: false, errors: [`No pending A Tempting Target interaction for player ${String(a.player)}`] };
+    return { valid: true };
+  },
+  process: (_ctx, state, a: Action, tx) => {
+    const p = Number(a.player);
+    switch (a.type) {
+      case 'OPEN_WINDOW':
+        tx.emit({ type: 'decision_required', kind: 'stratagem_window', player: 2, data: { window_id: 'w_test', offers: [{ stratagem_id: 'x' }] } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: { player: 2, window_id: 'w_test' } }] };
+      case 'USE_WINDOW_STRATAGEM':
+      case 'DECLINE_WINDOW_STRATAGEM':
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: {} }, { op: 'set', path: 'meta.window_answer', value: `${String(a.type)} by P${p}` }] };
+      case 'DRAW': // P1 draws A Tempting Target: the OPPONENT picks the objective (engine event: player = the drawer)
+        tx.emit({ type: 'decision_required', kind: 'secondary_interaction', player: p, data: { mission_id: MISSION, interaction_type: 'opponent_selects_objective', details: {} } });
+        return { success: true, changes: [{ op: 'set', path: 'secondary_missions', value: { player_state: { [String(p)]: { active: [{ id: MISSION, pending_interaction: true }] } } } }] };
+      case 'RESOLVE_TEMPTING_TARGET':
+        return { success: true, changes: [{ op: 'set', path: `secondary_missions.player_state.${p}.active.0.pending_interaction`, value: false }, { op: 'set', path: 'meta.tempting', value: a.objective_id }] };
+      case 'RI_OFFER': // the defender (P2) may bring a unit in from reserves now, in P1's turn
+        tx.emit({ type: 'decision_required', kind: 'rapid_ingress', player: 2, data: { eligible_units: ['U9'] } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.movement', value: { _awaiting_rapid_ingress: true } }] };
+      case 'USE_RAPID_INGRESS':
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.movement._awaiting_rapid_ingress', value: false }, { op: 'set', path: 'phase_state.movement._rapid_ingress_unit_id', value: String(a.unit_id) }, { op: 'set', path: 'meta.ingress', value: p }] };
+      case 'PLACE_RAPID_INGRESS_REINFORCEMENT':
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.movement._rapid_ingress_unit_id', value: '' }, { op: 'set', path: 'meta.placed', value: a.unit_id }] };
+      case 'ASK': // a kind with no state predicate (closes on its seat's answer or a phase change)
+        tx.emit({ type: 'decision_required', kind: 'sweeping_advance', player: 2, data: { unit_id: 'U1' } });
+        return { success: true, changes: [] };
+      case 'ANSWER':
+        return { success: true, changes: [{ op: 'set', path: 'meta.answered', value: p }] };
+      case 'ADD':
+        return { success: true, changes: [{ op: 'set', path: `players.${p}.vp`, value: Number(state.players[String(p)].vp) + 1 }] };
+      case 'NEXT_PHASE':
+        return { success: true, changes: [{ op: 'set', path: 'meta.phase', value: Phase.MOVEMENT }] };
+      case 'END_COMMAND':
+        return { success: true, changes: [{ op: 'set', path: `secondary_missions.player_state.1.active`, value: [] }, { op: 'set', path: 'meta.ended', value: true }] };
+      default:
+        return { success: true, changes: [] };
+    }
+  },
+};
+
+function makeRoom(store?: RoomStore): Room {
+  const ctx = createContext({ registry: new PhaseRegistry([toy]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+  const state: State = { meta: { phase: Phase.COMMAND, active_player: 1, battle_round: 1 }, players: { '1': { vp: 0 }, '2': { vp: 0 } }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
+  return Room.create({ room: 'toy', ctx, state, tokens: { '1': 'a', '2': 'b' }, store, rngSeeds: 'none', spectators: {} });
+}
+
+function join(room: Room): { a: InProcessLink; b: InProcessLink; w: InProcessLink } {
+  const a = new InProcessLink(room, { player: 1, token: 'a' });
+  const b = new InProcessLink(room, { player: 2, token: 'b' });
+  const w = new InProcessLink(room, { player: 0, token: '', spectator: { id: 'tv' } });
+  assert.ok(a.connect() && b.connect() && w.connect());
+  return { a, b, w };
+}
+
+test('a stratagem window in P1\'s turn: P2 gets the decision, P1 and spectators get `waiting`; only P2 may answer, with a response type', () => {
+  const room = makeRoom();
+  const { a, b, w } = join(room);
+  a.client.submit({ type: 'OPEN_WINDOW' });
+  const [d] = room.openDecisions();
+  assert.deepEqual({ kind: d.kind, player: d.player, actingPlayer: d.actingPlayer, responses: d.responses }, { kind: 'stratagem_window', player: 2, actingPlayer: 2, responses: ['USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM'] });
+  assert.deepEqual([...b.client.decisions.keys()], [d.id]);
+  assert.deepEqual(b.client.decisions.get(d.id)!.data.offers, [{ stratagem_id: 'x' }]);
+  assert.deepEqual([...a.client.decisions.keys()], []);
+  assert.deepEqual(a.client.waiting.get(d.id), { kind: 'stratagem_window', player: 2 });
+  assert.deepEqual(w.client.waiting.get(d.id), { kind: 'stratagem_window', player: 2 });
+  a.client.decide(d.id, { type: 'DECLINE_WINDOW_STRATAGEM' }, 'r1');
+  assert.deepEqual(a.client.rejections.at(-1), { actionType: 'DECLINE_WINDOW_STRATAGEM', reason: `decision ${d.id} is Player 2's`, ref: 'r1' });
+  b.client.decide(d.id, { type: 'ADD' });
+  assert.match(b.client.rejections.at(-1)!.reason, /ADD does not answer stratagem_window/);
+  b.client.decide('d999.1', { type: 'DECLINE_WINDOW_STRATAGEM' });
+  assert.match(b.client.rejections.at(-1)!.reason, /no open decision d999.1/);
+  w.client.decide(d.id, { type: 'DECLINE_WINDOW_STRATAGEM' });
+  assert.equal(w.client.rejections.at(-1)!.reason, 'spectators cannot act');
+  const seq = room.currentSeq;
+  b.client.decide(d.id, { type: 'DECLINE_WINDOW_STRATAGEM', player: 1 });
+  assert.equal(room.currentSeq, seq + 1);
+  assert.equal(room.state.meta.window_answer, 'DECLINE_WINDOW_STRATAGEM by P2', 'the room sets action.player to the acting player');
+  assert.deepEqual(room.openDecisions(), []);
+  for (const l of [a, b, w]) assert.equal(l.client.decisions.size + l.client.waiting.size, 0, 'decision_closed reached everyone');
+});
+
+test('A Tempting Target drawn by P1: the opponent (P2) decides, the RESOLVE action is P1\'s — the seat checks alone could not route it', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  a.client.submit({ type: 'DRAW' });
+  const [d] = room.openDecisions();
+  assert.deepEqual({ kind: d.kind, player: d.player, actingPlayer: d.actingPlayer, responses: d.responses }, { kind: 'secondary_interaction', player: 2, actingPlayer: 1, responses: ['RESOLVE_TEMPTING_TARGET'] });
+  // as a plain action P2 cannot submit it (authority: the action is P1's)
+  b.client.submit({ type: 'RESOLVE_TEMPTING_TARGET', player: 1, objective_id: 'obj_nml' });
+  assert.match(b.client.rejections.at(-1)!.reason, /Player ID mismatch/);
+  a.client.decide(d.id, { type: 'RESOLVE_TEMPTING_TARGET', objective_id: 'obj_nml' });
+  assert.match(a.client.rejections.at(-1)!.reason, /is Player 2's/);
+  b.client.decide(d.id, { type: 'RESOLVE_TEMPTING_TARGET', objective_id: 'obj_nml' });
+  assert.equal(room.state.meta.tempting, 'obj_nml');
+  assert.equal(room.lastResult().action.player, 1);
+  assert.equal(room.lastResult().by, 2);
+  assert.deepEqual(room.openDecisions(), [], 'closed: the card is no longer pending');
+});
+
+test('the deciding seat may answer its own decision as a plain action out of turn (Godot allows_cross_turn_action overrides); other actions stay refused', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  b.client.submit({ type: 'USE_RAPID_INGRESS', unit_id: 'U9' });
+  assert.equal(b.client.rejections.at(-1)!.reason, 'Not your turn', 'no open decision: refused');
+  a.client.submit({ type: 'RI_OFFER' });
+  b.client.submit({ type: 'ADD' });
+  assert.equal(b.client.rejections.at(-1)!.reason, 'Not your turn', 'not a response type: refused');
+  b.client.submit({ type: 'USE_RAPID_INGRESS', unit_id: 'U9' });
+  assert.equal(room.state.meta.ingress, 2, JSON.stringify(b.client.rejections.at(-1)) + JSON.stringify(room.openDecisions()));
+  assert.equal(room.openDecisions().length, 1, 'still open until the unit is placed');
+  b.client.submit({ type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', unit_id: 'U9' });
+  assert.equal(room.state.meta.placed, 'U9', JSON.stringify(b.client.rejections.at(-1)));
+  assert.deepEqual(room.openDecisions(), []);
+});
+
+test('a kind without a state predicate closes on its seat\'s answer or a phase change; unrelated actions keep it open', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  a.client.submit({ type: 'ASK' });
+  const [d] = room.openDecisions();
+  assert.deepEqual(d.responses, []);
+  a.client.submit({ type: 'ADD' });
+  assert.equal(room.openDecisions().length, 1, 'P1 acting does not answer P2\'s decision');
+  b.client.decide(d.id, { type: 'ANSWER' });
+  assert.equal(room.state.meta.answered, 2);
+  assert.deepEqual(room.openDecisions(), []);
+  a.client.submit({ type: 'ASK' });
+  assert.equal(room.openDecisions().length, 1);
+  a.client.submit({ type: 'NEXT_PHASE' });
+  assert.deepEqual(room.openDecisions(), [], 'a phase change closes it');
+});
+
+test('open decisions are re-sent on rejoin (seat: decision, spectator: waiting) and survive a server restart', () => {
+  const store = new MemoryRoomStore();
+  const room = makeRoom(store);
+  const { a, b, w } = join(room);
+  b.kill();
+  w.kill();
+  a.client.submit({ type: 'OPEN_WINDOW' });
+  const id = room.openDecisions()[0].id;
+  assert.equal(b.client.decisions.size, 0, 'P2 was away');
+  assert.ok(b.connect());
+  assert.deepEqual([...b.client.decisions.keys()], [id]);
+  assert.ok(w.connect());
+  assert.deepEqual([...w.client.waiting.keys()], [id]);
+  // restart
+  const back = Room.restore(store, 'toy', () => createContext({ registry: new PhaseRegistry([toy]), seeds: new SeedSource({ freshSeed: () => 1 }) }), { rngSeeds: 'none', spectators: {} });
+  assert.deepEqual(back.openDecisions().map((d) => d.id), [id]);
+  const b2 = new InProcessLink(back, { player: 2, token: 'b' });
+  b2.client.state = b.client.state;
+  b2.client.seq = b.client.seq;
+  assert.ok(b2.connect());
+  assert.deepEqual([...b2.client.decisions.keys()], [id]);
+  b2.client.decide(id, { type: 'USE_WINDOW_STRATAGEM', stratagem_id: 'x' });
+  assert.equal(back.state.meta.window_answer, 'USE_WINDOW_STRATAGEM by P2');
+  assert.deepEqual(back.openDecisions(), []);
+});
+
+test('turn timer: the deciding seat is the one waited on; a timeout declines the window for it; a card with no timeout answer falls back to the phase end', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  const c = { now: 0 };
+  const t = new TurnTimer(room, { clock: () => c.now });
+  t.start();
+  a.client.submit({ type: 'OPEN_WINDOW' });
+  assert.equal(t.waitingOn(), 2);
+  assert.equal(b.client.timer!.player, 2);
+  c.now = t.deadline;
+  const r = t.tick()!;
+  assert.deepEqual({ player: r.player, outcome: r.outcome, actions: r.actions }, { player: 2, outcome: 'answered_decision', actions: ['DECLINE_WINDOW_STRATAGEM'] });
+  assert.deepEqual(room.lastResult().action, { type: 'DECLINE_WINDOW_STRATAGEM', player: 2, auto_timeout: true, window_id: 'w_test' });
+  assert.deepEqual(room.openDecisions(), []);
+  a.client.submit({ type: 'DRAW' });
+  assert.equal(t.waitingOn(), 2);
+  c.now = t.deadline;
+  const r2 = t.tick()!;
+  assert.deepEqual({ outcome: r2.outcome, actions: r2.actions }, { outcome: 'auto_end', actions: ['END_COMMAND'] }, 'END_COMMAND auto-resolves the card (Godot _auto_resolve_pending_interaction)');
+  assert.deepEqual(room.openDecisions(), []);
+});
+
+// ── the real engine ─────────────────────────────────────────────────────
+
+const opening = loadOpening();
+
+function playOpening(humanP2: boolean): { room: Room; a: InProcessLink; b: InProcessLink } {
+  const ctx = freshContext(opening.source);
+  // the seats only (meta.game_config is hashed state and stays as recorded)
+  if (humanP2) ctx.seats = { isAi: (p: number) => p === 1, networked: false };
+  const room = Room.create({ room: 'cf_g01', ctx, state: cloneValue(opening.source.initialState), tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', localEffect });
+  const a = new InProcessLink(room, { player: 1, token: 'a', localEffect });
+  const b = new InProcessLink(room, { player: 2, token: 'b', localEffect });
+  assert.ok(a.connect() && b.connect());
+  assert.ok(room.start().ok);
+  // up to P1's first END_MOVEMENT (it opens P2's FIRE OVERWATCH window; the script goes on into SHOOTING)
+  const end = opening.script.findIndex((e) => e.action.type === 'END_MOVEMENT');
+  assert.ok(end > 0);
+  for (const e of opening.script.slice(0, end + 1)) {
+    const l = Math.trunc(Number(e.action.player ?? room.state.meta.active_player)) === 1 ? a : b;
+    const seq = room.currentSeq;
+    l.client.submit(e.action);
+    assert.equal(room.currentSeq, seq + 1, `${String(e.action.type)} (P${l.client.o.player}${humanP2 ? ', P2 human' : ''}): ${JSON.stringify(l.client.rejections.at(-1))}`);
+  }
+  return { room, a, b };
+}
+
+test('cf_g01 with P2 human: the end-of-movement FIRE OVERWATCH window becomes P2\'s decision; answered over the protocol with Godot\'s choice, both hashes equal the AI-decided game', () => {
+  const ai = playOpening(false);
+  const h = playOpening(true);
+  const open = h.room.openDecisions();
+  assert.equal(open.length, 1);
+  const d = open[0];
+  assert.deepEqual({ kind: d.kind, player: d.player, window: d.data.window_id }, { kind: 'stratagem_window', player: 2, window: 'movement_phase_end' });
+  assert.deepEqual([...h.b.client.decisions.keys()], [d.id]);
+  assert.deepEqual([...h.a.client.waiting.keys()], [d.id]);
+  assert.notDeepEqual(stateHashes(h.room.state), stateHashes(ai.room.state), 'paused before the answer');
+  // Godot's AI answer for this window (the bundle's ai_window_decisions[0])
+  const rec = (opening.source.aiWindowDecisions as Dict[])[0];
+  assert.deepEqual({ player: rec.player, window: rec.window_id }, { player: 2, window: 'movement_phase_end' });
+  const ans = rec.decision as Dict;
+  h.b.client.decide(d.id, { type: 'USE_WINDOW_STRATAGEM', window_id: d.data.window_id, stratagem_id: ans.stratagem_id, target_unit_id: ans.target_unit_id, context: ans.context });
+  assert.deepEqual(h.b.client.rejections, []);
+  assert.deepEqual(h.room.openDecisions(), []);
+  assert.deepEqual(stateHashes(h.room.state), stateHashes(ai.room.state), 'state + extended hash equal the AI-decided game');
+  for (const l of [h.a, h.b]) {
+    assert.deepEqual(l.client.hashes(), stateHashes(h.room.state));
+    assert.equal(l.client.decisions.size + l.client.waiting.size, 0);
+  }
+  // only the (unhashed) action history differs: the END_MOVEMENT that paused for the window is logged too
+  // (the phase did not end inside it), and the stratagem after it instead of inside it
+  const { history: hh, ...hRest } = JSON.parse(JSON.stringify(h.room.state));
+  const { history: ah, ...aRest } = JSON.parse(JSON.stringify(ai.room.state));
+  assert.deepEqual(hRest, aRest);
+  const entries = (x: Dict[]): string[] => x.flatMap((t) => (t.actions as Dict[]).map((e) => JSON.stringify(e))).sort();
+  assert.deepEqual(entries(hh), [...entries(ah), JSON.stringify({ type: 'END_MOVEMENT', player: 1 })].sort());
+});

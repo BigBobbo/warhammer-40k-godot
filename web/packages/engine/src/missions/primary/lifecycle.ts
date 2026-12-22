@@ -204,7 +204,15 @@ export function onTurnStart11e(ctx: EngineContext, state: State, tx: Tx, player:
  */
 export function scorePrimaryObjectives11e(ctx: EngineContext, state: State, tx: Tx): void {
   withMm(ctx, state, tx, (w) => {
-    if (Object.keys(dictOf(w.d.player_primary_missions)).length === 0) return; // the 10e dispatch is not ported (plan §10.1)
+    if (Object.keys(dictOf(w.d.player_primary_missions)).length === 0) {
+      // KNOWN DIVERGENCE (plan §10.1, 11e only): with no 11e disposition cards Godot falls back to
+      // the 10e current_mission dispatch (MissionManager.gd:1152-1185: hold_objectives /
+      // hold_and_kill / supply_drop / purge_the_foe / sites_of_power / hold_and_burn / ritual /
+      // terraform + _process_round_start_events) and scores e.g. 5 VP per held objective; the
+      // engine scores nothing. States built by initializeMission always have the 11e cards.
+      ctx.logger.warn(`MissionManager: no 11e primary missions in the state — Godot's 10e '${String(dictOf(get(state, 'mission_manager', {})).current_mission?.scoring_type ?? 'hold_objectives')}' scoring is not ported (plan §10.1): no primary VP`);
+      return;
+    }
     const br = battleRound(state);
     if (br >= 5) {
       w.log('11e R5 \u2014 Command-phase primary scoring deferred to end of turn');

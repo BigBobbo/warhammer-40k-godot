@@ -14,8 +14,8 @@ import { registerOrks } from './orks/index.ts';
 import { registerOrkStratagems } from './orks/stratagems/index.ts';
 import { registerAstartes } from './astartes/index.ts';
 import { registerSpaceMarines } from './space_marines/index.ts';
-import { registerSpaceWolves } from './space_wolves/index.ts';
 import { registerSwStratagems } from './space_wolves/codex.ts';
+import { registerSpaceWolves } from './space_wolves/index.ts';
 
 type Registration = { name: HookName; impl: (...a: any[]) => any; source: string };
 
