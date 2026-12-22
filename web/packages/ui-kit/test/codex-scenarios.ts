@@ -7,6 +7,7 @@
 //   sw_doctrines    P1 Command phase: the COMBAT DOCTRINES block (SWArmyRules11e)
 //   sw_high_king    P1 END_COMMAND -> Movement phase_start: HIGH KING OF FENRIS,
 //                   whose secondary pick is the unit in strategic reserves
+//   cus_unleash     P2's recorded USE_UNLEASH_THE_LIONS (Lions of the Emperor): the UNLEASH THE LIONS prompt
 //   cus_conservai   P2 END_COMMAND -> command_phase_main: the CONSERVAI ka'tah card
 //   sw_formations   Formations (the initial state, unconfirmed): the UNIT SPLITS rows (SW11E_SPLIT_UNIT)
 //   cus_calistus    P2's recorded BEGIN_* move -> unit_selected_to_move: the CALISTUS ka'tah card
@@ -29,7 +30,8 @@
 //                   decision is applied as recorded instead of stopping.
 // Scenarios are FOUND by what the engine offers, not pinned to step numbers.
 
-import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import { applyChanges, applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import type { EngineContext } from '@w40k/engine/core';
 import { engineContextFor, replaySegments, segmentContext } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
@@ -90,6 +92,20 @@ export function fightStatesKatahAssist(source: ReplaySource): { states: Map<numb
     },
   });
   return { states, assisted };
+}
+
+/**
+ * ARMY-LIST EDIT (labelled; tests only): `player`'s army also takes the `detachments` (with its own kept), and its
+ * faction stratagems are reloaded as StratagemManager.load_all_faction_stratagems does at game start — for rules
+ * no recorded army fields (e.g. the Dread Host / Honoured Companions unit_selected_to_* stratagems).
+ */
+export function withDetachments(ctx: EngineContext, st: State, player: number, detachments: readonly string[]): State {
+  const f = st.factions?.[String(player)] as { detachment?: string; detachments?: string[] } | undefined;
+  if (f === undefined) throw new Error(`no faction for P${player}`);
+  const own = Array.isArray(f.detachments) && f.detachments.length > 0 ? f.detachments : f.detachment ? [f.detachment] : [];
+  f.detachments = [...own, ...detachments.filter((d) => !own.includes(d))];
+  applyChanges(st as never, loadAllFactionStratagemsDiffs(ctx, st as never));
+  return st;
 }
 
 let sweeping: { source: ReplaySource; human: EngineContext; scenario: Scenario; assisted: string[] } | null = null;
@@ -163,6 +179,14 @@ export function codexScenarios(): CodexScenarios {
     const f = endCommand(1, /^sw11e_ab_high_king_of_fenris$/);
     if (f === null) throw new Error('g28: no Movement phase_start window with HIGH KING OF FENRIS');
     list.push(mk('sw_high_king', 'Space Wolves — High King of Fenris (Movement phase start)', f[0], f[1], 1));
+  }
+  {
+    // UNLEASH THE LIONS (Lions of the Emperor, Z4): the recorded state before P2's USE_UNLEASH_THE_LIONS.
+    const i = source.steps.findIndex((s) => s.kind === 'action' && s.action?.type === 'USE_UNLEASH_THE_LIONS');
+    if (i < 1) throw new Error('g28: no recorded USE_UNLEASH_THE_LIONS');
+    const st = at(i - 1);
+    if (!pendingRequests(human, st).some((r) => r.dialog === 'UnleashTheLions')) throw new Error('g28: no UNLEASH THE LIONS prompt before its recorded use');
+    list.push(mk('cus_unleash', 'Adeptus Custodes — Unleash the Lions (Command phase)', i - 1, st, 2));
   }
   {
     const f = endCommand(2, /^cus11e_katah_/);

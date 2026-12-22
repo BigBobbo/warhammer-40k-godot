@@ -125,6 +125,16 @@ try {
     check(st.ok === 'true' && /USE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} High King of Fenris used with the reserve unit (${st.text})`);
     await shot('sw_high_king-answered');
 
+    // 2b. Custodes Command phase: UNLEASH THE LIONS (Lions of the Emperor; g28's recorded state before P2's use).
+    p = await open('cus_unleash');
+    check(p.dialog === 'UnleashTheLions', `${vp.name} cus_unleash: prompt ${p.dialog}`);
+    check(/UNLEASH THE LIONS/.test(p.text) && /split an Allarus \/ Aquilon unit into single-model units/.test(p.text), `${vp.name} cus_unleash: title and rule text`);
+    check(p.buttons.includes('Unleash the Lions: split Allarus Custodians into 3 single-model units (1 CP)'), `${vp.name} cus_unleash: the Allarus row (${p.buttons.join(' | ')})`);
+    await shot('cus_unleash');
+    st = await answer('Unleash the Lions: split Allarus Custodians into 3 single-model units (1 CP)');
+    check(st.ok === 'true' && /USE_UNLEASH_THE_LIONS: ok/.test(st.text), `${vp.name} Unleash the Lions used (${st.text})`);
+    await shot('cus_unleash-answered');
+
     // 3. Custodes Command phase: the CONSERVAI ka'tah card (StratagemDialog.gd:549-551).
     p = await open('cus_conservai');
     check(p.dialog === 'StratagemDialog', `${vp.name} cus_conservai: prompt ${p.dialog}`);

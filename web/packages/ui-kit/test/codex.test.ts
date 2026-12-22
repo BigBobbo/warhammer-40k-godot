@@ -13,10 +13,10 @@ import { astartesDoctrines } from '@w40k/engine/codex';
 import { CODEX_PROMPTS, codexFormationOptions, custodesStepRoute } from '../src/codex/index.ts';
 import { SPLIT_GROUP } from '../src/codex/space-wolves.ts';
 import { formationsRequest } from '../src/forms.ts';
-import { mountPrompt, offerCostText, pendingRequests } from '../src/prompt.ts';
+import { mountPrompt, offerCostText, pendingRequests, windowRequest } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { Dict, State, UiModel } from '../src/model.ts';
-import { G28, G11, codexScenarios, humanContext, recordedStates, sweepingAdvanceScenario } from './codex-scenarios.ts';
+import { G28, G11, codexScenarios, fightStatesKatahAssist, humanContext, recordedStates, sweepingAdvanceScenario, withDetachments } from './codex-scenarios.ts';
 import { stateHash } from '@w40k/engine/replay';
 import type { Scenario } from './scenarios.ts';
 
@@ -156,10 +156,13 @@ test('sw_formations: the UNIT SPLITS (SPACE WOLVES) rows come first (FormationsD
 
 // ── Custodes step routing (Main.gd:3097-3112, FightController.gd:2984-2992) ──
 // Recorded states before a Custodes PILE_IN / CONSOLIDATE (g28) and PLACE_REINFORCEMENT
-// (g11, Custodes mirror). The detachments in these games have no unit_selected_to_* stratagem, and the
-// Custodes stratagem module (Z4, CustodesCodex11e.player_has_window_stratagem) is not on
-// this branch yet: the positive cases register a STUB player_has_window_stratagem under
-// the script name Godot asks (labelled below), the negative ones use the real registry.
+// (g11, Custodes mirror), with the REAL CustodesCodex11e.player_has_window_stratagem (Z4).
+// The recorded armies (Lions of the Emperor) have no unit_selected_to_* stratagem, so the
+// positive cases make a labelled ARMY-LIST EDIT (withDetachments): Dread Host (LIGHTNING
+// WRATH, pile-in; GOLDEN LIGHT OF THE MOIRAIDES, ingress) / Honoured Companions (EMPEROR'S
+// DOMAIN, consolidation). Pile-in / consolidation dispatch on the ENGINE's FIGHT state (the
+// fight sequencer is phase-local), from the FIGHT segment replay with the ka'tah assist.
+// The SMCodex11e case keeps a labelled STUB (no Space Marines army in these games).
 
 function before(path: string, pred: (a: Dict, st: State) => boolean): { st: State; action: Dict } {
   const { source, states } = recordedStates(path);
@@ -178,7 +181,7 @@ function stubbed(source: Parameters<typeof humanContext>[0], script: string, win
   return ctx;
 }
 
-test('custodesStepRoute: no unit_selected_to_* stratagem in the army -> no routing (the move starts at once)', () => {
+test('custodesStepRoute: no unit_selected_to_* stratagem in the recorded army -> no routing (the move starts at once)', () => {
   const { source } = recordedStates(G28);
   const ctx = humanContext(source);
   const pile = before(G28, (a, st) => a.type === 'PILE_IN' && custodesUnit(st, a.unit_id ?? a.actor_unit_id));
@@ -187,35 +190,81 @@ test('custodesStepRoute: no unit_selected_to_* stratagem in the army -> no routi
   assert.equal(custodesStepRoute(ctx, cons.st, 'consolidate', String(cons.action.unit_id ?? cons.action.actor_unit_id)), null);
 });
 
-test('custodesStepRoute: pile-in / consolidation route CUS11E_SELECT_* for the owner when Custodes or SM has the window (stub hook)', () => {
+test("custodesStepRoute: pile-in / consolidation route CUS11E_SELECT_* with the real CustodesCodex11e hook (Dread Host / Honoured Companions: army-list edit); pile-in opens LIGHTNING WRATH, consolidation (no eligible unit) answers ready", () => {
   const { source } = recordedStates(G28);
+  const human = humanContext(source);
+  const { states: fight } = fightStatesKatahAssist(source);
+  const found: Dict = {};
+  for (const [k, base] of [...fight].sort((x, y) => x[0] - y[0])) {
+    const a = source.steps[k + 1]?.action as Dict | undefined;
+    if (source.steps[k + 1]?.kind !== 'action' || a === undefined || !(a.type === 'PILE_IN' || a.type === 'CONSOLIDATE')) continue;
+    const step = a.type === 'PILE_IN' ? 'pile_in' : 'consolidate';
+    if (found[step] !== undefined || !custodesUnit(base, a.unit_id ?? a.actor_unit_id)) continue;
+    const uid = String(a.unit_id ?? a.actor_unit_id);
+    const owner = Number(base.units[uid].owner);
+    const recorded = cloneValue(base) as State;
+    assert.equal(custodesStepRoute(human, recorded, step, uid), null, `${step}: the recorded army has no card`);
+    const st = withDetachments(human, cloneValue(base) as State, owner, [step === 'pile_in' ? 'Dread Host' : 'Honoured Companions']);
+    const route = custodesStepRoute(human, st, step, uid);
+    assert.deepEqual(route, { type: step === 'pile_in' ? 'CUS11E_SELECT_PILE_IN_UNIT' : 'CUS11E_SELECT_CONSOLIDATION_UNIT', unit_id: uid, player: owner });
+    if (Number(st.players[String(owner)].cp) < 1) continue;
+    const r = dispatch(human, st, route!);
+    assert.equal(r.success, true, `${step}: ${r.error ?? ''}`);
+    const w = windowRequest(st);
+    if (step === 'pile_in') {
+      assert.ok(w !== null && /Unit Selected To Pile In/.test(w.title) && w.options.some((o) => String(o.action.stratagem_id ?? '').includes('lightning_wrath')), `pile_in: the window offers LIGHTNING WRATH (${w?.title ?? 'no window'})`);
+    } else {
+      // EMPEROR'S DOMAIN needs a TRUSTED SENTINEL unit with an objective within 3": not this one, so (as in
+      // Godot, which routes without checking eligibility) no window opens and the unit is ready to consolidate.
+      assert.equal(w, null, 'consolidate: no card for this unit, no window');
+      assert.deepEqual((r.result as Dict | undefined)?.cus11e_step_unit_ready, { kind: 'consolidate', unit_id: uid, max_inches: 3 });
+    }
+    found[step] = k;
+  }
+  assert.deepEqual(Object.keys(found).sort(), ['consolidate', 'pile_in'], 'both steps found on engine FIGHT states');
+  // SMCodex11e also opens them (FightController.gd:2986-2988: TACTICAL FOCUS) — STUB, no SM army here.
   const pile = before(G28, (a, st) => a.type === 'PILE_IN' && custodesUnit(st, a.unit_id ?? a.actor_unit_id));
   const uid = String(pile.action.unit_id ?? pile.action.actor_unit_id);
-  const owner = Number(pile.st.units[uid].owner);
-  const cus = stubbed(source, 'CustodesCodex11e', ['unit_selected_to_pile_in', 'unit_selected_to_consolidate']);
-  assert.deepEqual(custodesStepRoute(cus, pile.st, 'pile_in', uid), { type: 'CUS11E_SELECT_PILE_IN_UNIT', unit_id: uid, player: owner });
-  assert.deepEqual(custodesStepRoute(cus, pile.st, 'consolidate', uid), { type: 'CUS11E_SELECT_CONSOLIDATION_UNIT', unit_id: uid, player: owner });
-  // SMCodex11e also opens them (FightController.gd:2986-2988: TACTICAL FOCUS).
   const sm = stubbed(source, 'SMCodex11e', ['unit_selected_to_consolidate']);
   assert.equal(custodesStepRoute(sm, pile.st, 'pile_in', uid), null);
   assert.equal(custodesStepRoute(sm, pile.st, 'consolidate', uid)?.type, 'CUS11E_SELECT_CONSOLIDATION_UNIT');
 });
 
-test('custodesStepRoute: ingress routes once per unit (MovementPhase._cus11e_ingress_asked), Custodes only; the engine accepts it', () => {
+test('custodesStepRoute: ingress routes once per unit (MovementPhase._cus11e_ingress_asked) with the real CustodesCodex11e hook (Dread Host: army-list edit); the GOLDEN LIGHT window opens', () => {
   const { source } = recordedStates(G11);
   const ing = before(G11, (a, st) => a.type === 'PLACE_REINFORCEMENT' && custodesUnit(st, a.unit_id));
   const uid = String(ing.action.unit_id);
-  assert.equal(custodesStepRoute(humanContext(source), ing.st, 'ingress', uid), null, 'real registry: no ingress stratagem');
-  assert.equal(custodesStepRoute(stubbed(source, 'SMCodex11e', ['unit_selected_to_ingress']), ing.st, 'ingress', uid), null, 'Main.gd:3104 asks CustodesCodex11e only');
-  const ctx = stubbed(source, 'CustodesCodex11e', ['unit_selected_to_ingress']);
-  const a = custodesStepRoute(ctx, ing.st, 'ingress', uid);
-  assert.equal(a?.type, 'CUS11E_SELECT_INGRESS_UNIT');
-  const st = cloneValue(ing.st) as State;
-  const r = dispatch(ctx, st, a!);
+  const owner = Number(ing.st.units[uid].owner);
+  const human = humanContext(source);
+  assert.equal(custodesStepRoute(human, ing.st, 'ingress', uid), null, 'recorded army: no ingress stratagem');
+  assert.equal(custodesStepRoute(stubbed(source, 'SMCodex11e', ['unit_selected_to_ingress']), ing.st, 'ingress', uid), null, 'Main.gd:3104 asks CustodesCodex11e only (SM stub)');
+  const st = withDetachments(human, cloneValue(ing.st) as State, owner, ['Dread Host']);
+  const a = custodesStepRoute(human, st, 'ingress', uid);
+  assert.deepEqual(a, { type: 'CUS11E_SELECT_INGRESS_UNIT', unit_id: uid, player: owner });
+  st.players[String(owner)].cp = Math.max(2, Number(st.players[String(owner)].cp)); // the recorded player had 0 CP: GOLDEN LIGHT costs 2 CP
+  const r = dispatch(human, st, a!);
   assert.equal(r.success, true, `${r.error ?? ''}`);
-  // No card is offered (no stratagem data behind the stub): the engine answers ready at once, and marks the unit asked.
-  assert.equal((r.result as Dict | undefined)?.cus11e_ingress_unit_ready, uid);
-  assert.equal(custodesStepRoute(ctx, st, 'ingress', uid), null, 'asked once per unit');
+  const w = windowRequest(st);
+  assert.ok(w !== null && /Unit Selected To Ingress/.test(w.title) && w.options.some((o) => String(o.action.stratagem_id ?? '').includes('golden_light_of_the_moiraides')), `GOLDEN LIGHT window (${w?.title})`);
+  assert.equal(custodesStepRoute(human, st, 'ingress', uid), null, 'asked once per unit');
+});
+
+test("cus_unleash (g28 recorded state before P2's USE_UNLEASH_THE_LIONS, human seat): the UNLEASH THE LIONS prompt; the recorded use splits the unit for 1 CP", () => {
+  const sc = scenario('cus_unleash');
+  const { el, req, actions } = mounted(sc);
+  assert.equal(req.dialog, 'UnleashTheLions');
+  assert.equal(req.player, 2);
+  assert.equal(req.title, 'UNLEASH THE LIONS');
+  assert.deepEqual(req.options.map((o) => o.label), ['Unleash the Lions: split Allarus Custodians into 3 single-model units (1 CP)']);
+  assert.match(el.textContent ?? '', /UNLEASH THE LIONS/);
+  buttons(el)[0].click();
+  assert.equal(actions[0]?.type, 'USE_UNLEASH_THE_LIONS');
+  const cp = Number(sc.state.players['2'].cp);
+  const before0 = Object.keys(sc.state.units).length;
+  const after = accepted(sc, actions[0]);
+  assert.equal(Number(after.players['2'].cp), cp - 1, '1 CP');
+  assert.equal(Object.keys(after.units).length, before0 + 2, 'Allarus Custodians: 3 single-model units');
+  assert.ok(!pendingRequests(codexScenarios().human, after).some((r) => r.dialog === 'UnleashTheLions' && r.options.some((o) => o.action.unit_id === 'U_ALLARUS_CUSTODIANS_A')), 'no second offer for that unit');
 });
 
 for (const [id, card, window, title] of [
