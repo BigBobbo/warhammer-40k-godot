@@ -390,6 +390,22 @@ function stateBefore(source: ReplaySource, L: number): State | null {
   return st;
 }
 
+/** The outermost lists (by path) the entry step's writes go into, index by index. */
+function entryArrayRoots(step: ReplayStep, beforeL: State, afterL: State): string[] {
+  const roots = new Set<string>();
+  for (const p of entryWritePaths(step)) {
+    const segs = p.split('.');
+    for (let k = 1; k < segs.length; k++) {
+      const prefix = segs.slice(0, k).join('.');
+      if (Array.isArray(valueAt(afterL, prefix)) || Array.isArray(valueAt(beforeL, prefix))) {
+        roots.add(prefix);
+        break;
+      }
+    }
+  }
+  return [...roots];
+}
+
 /** `afterL` with every entry-step write (entryWritePaths) put back to `beforeL`'s value. */
 function revertEntryWrites(afterL: State, beforeL: State, step: ReplayStep): State {
   const out = cloneValue(afterL);
@@ -451,6 +467,22 @@ export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevSt
     const p = probeEntry(cloneValue(base));
     // Without a probe (the entry throws) the reverted writes are restored: the real run reports it.
     for (const path of entryWritePaths(steps[L])) if (p === null || !sameHashed(path, valueAt(p.state, path), valueAt(afterL, path))) putValue(warm, path, cloneValue(valueAt(afterL, path)));
+    // A list the step both shortened and the entry appended to is recorded index by index (a net
+    // diff): g68 step 478, stratagem_manager.active_effects — the CHARGE Command Re-roll expired
+    // at the transition, then FIGHT's entry window added SHIELD OF HONOUR at [0]. Restoring the
+    // recorded leaves would leave the entry to append its element a second time: the list starts
+    // as recorded minus what the entry appends (Z3).
+    if (p !== null) for (const root of entryArrayRoots(steps[L], pre, afterL)) {
+      const b = valueAt(pre, root);
+      const a = valueAt(afterL, root);
+      const e = valueAt(p.state, root);
+      if (!Array.isArray(a) || !Array.isArray(b) || !Array.isArray(e) || sameHashed(root, e, a) || e.length <= b.length) continue;
+      if (!b.every((x, i) => sameHashed(root, x, e[i]))) continue;
+      const added = e.slice(b.length);
+      const keep = a.length - added.length;
+      if (keep < 0 || !added.every((x, i) => sameHashed(root, x, a[keep + i]))) continue;
+      putValue(warm, root, cloneValue(a.slice(0, keep)));
+    }
   }
   const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
   const wrep = newReport(source, 'engine');
