@@ -13,6 +13,13 @@ static var trace: Array = []
 static var action_count: int = 0      # PhaseManager.phase_action_taken seen so far (set by the exporter)
 static var phase_event_count: int = 0 # phase_changed seen so far (set by the exporter)
 static var state_hash_fn: Callable = Callable()
+# Hash of the state at the last point the replay bundle records (an action or
+# a phase change; set by the exporter). A row whose state differs from it
+# (phase-enter writes, the board tokens' loadout stamping, a window opened
+# mid-action) carries the snapshot itself, for the phases in snapshot_phases
+# (decide rows) and for every window / reactive row.
+static var last_point_hash: int = 0
+static var snapshot_phases: Array = [8]
 
 # The exporter cannot assign a script's static vars from outside (GDScript
 # resource), so it calls these.
@@ -22,6 +29,11 @@ static func set_state_hash_fn(c: Callable) -> void:
 static func set_counts(actions: int, phase_events: int) -> void:
 	action_count = actions
 	phase_event_count = phase_events
+	if state_hash_fn.is_valid():
+		last_point_hash = int(state_hash_fn.call())
+
+static func set_snapshot_phases(phases: Array) -> void:
+	snapshot_phases = phases
 
 static func get_trace() -> Array:
 	return trace
@@ -136,6 +148,9 @@ static func _row(kind: String, args: Dictionary) -> Dictionary:
 		"args": args,
 		"mem_before": _mem(),
 	}
+	var want := kind != "decide" or int(args.get("phase", -1)) in snapshot_phases
+	if want and int(row["state_hash"]) != last_point_hash:
+		row["snapshot"] = _canon(gs.create_snapshot(false))
 	return row
 
 static func _done(row: Dictionary, result) -> void:

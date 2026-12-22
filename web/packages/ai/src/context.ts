@@ -105,14 +105,38 @@ export interface MissionPort {
   getObjectiveIdsByDesignation(designation: string): unknown[];
 }
 
-/** RulesEngine (targeting, weapon profiles, LoS) — session O. */
+/**
+ * RulesEngine (targeting, weapon profiles, LoS, snap shooting). Godot calls
+ * these on the AI's snapshot (`board`); src/ports/engine-ports.ts backs them
+ * with the engine's query API (src/rules/targeting.ts, src/weapons,
+ * src/attack/overwatch.ts).
+ */
 export interface RulesPort {
-  getEligibleTargets(unitId: string, state: State): Dict;
-  checkTargetVisibility(shooterId: string, targetId: string, state: State): Dict;
-  getUnitWeapons(unitId: string, state?: State): Dict;
-  getWeaponProfile(weaponId: string, state?: State): Dict;
-  validateBlastTargeting(...args: unknown[]): Dict;
-  buildSnapAssignments11e(...args: unknown[]): unknown[];
+  /** RulesEngine.get_eligible_targets(unit_id, board): target id -> {weapons_in_range, ...}, board order. */
+  getEligibleTargets(unitId: string, board: Dict): Dict;
+  /** RulesEngine._check_target_visibility(shooter, target, weapon_id, board) -> {visible, reason}. */
+  checkTargetVisibility(shooterId: string, targetId: string, weaponId: string, board: Dict): Dict;
+  /** RulesEngine.get_unit_weapons(unit_id, board): model id -> weapon ids. */
+  getUnitWeapons(unitId: string, board: Dict): { [modelId: string]: string[] };
+  /** RulesEngine.get_weapon_profile(weapon_id, board) ({} when unknown). */
+  getWeaponProfile(weaponId: string, board: Dict): Dict;
+  /** RulesEngine.validate_blast_targeting(unit_id, target_id, weapon_id, board) -> {valid, errors}. */
+  validateBlastTargeting(unitId: string, targetId: string, weaponId: string, board: Dict): Dict;
+  /** RulesEngine.build_snap_assignments_11e(shooter_id, target_id, board). */
+  buildSnapAssignments11e(shooterId: string, targetId: string, board: Dict): Dict[];
+  /** RulesEngine.weapon_profile_can_target(weapon_id, target_unit, board) (Hunter profiles, 04.01.03). */
+  weaponProfileCanTarget(weaponId: string, targetUnit: Dict, board: Dict): boolean;
+  /** RulesEngine.is_one_shot_weapon / has_fired_one_shot. */
+  isOneShotWeapon(weaponId: string, board: Dict): boolean;
+  hasFiredOneShot(unit: Dict, modelId: string, weaponId: string): boolean;
+  /** RulesEngine.is_pistol_weapon / is_torrent_weapon / is_monster_or_vehicle. */
+  isPistolWeapon(weaponId: string, board: Dict): boolean;
+  isTorrentWeapon(weaponId: string, board: Dict): boolean;
+  isMonsterOrVehicle(unit: Dict): boolean;
+  /** AbilityRegistry.has_ability(AbilityRegistry.from_weapon(get_weapon_profile(weapon_id, board)), ability_id). */
+  weaponHasAbility(weaponId: string, board: Dict, abilityId: string): boolean;
+  /** RulesEngine.get_grenade_eligible_targets(actor_unit_id, board) -> [{unit_id, unit_name, model_count}]. */
+  getGrenadeEligibleTargets(actorUnitId: string, board: Dict): Dict[];
 }
 
 /** TerrainManager movement/charge/hidden queries — R (movement) and O (hidden / detection). */
@@ -120,16 +144,22 @@ export interface TerrainPort {
   calculateMovementTerrainPenalty(from: Vec, to: Vec, keywords: readonly unknown[], unit: Dict): number;
   calculateChargeTerrainPenalty(from: Vec, to: Vec, hasFly: boolean, keywords: readonly unknown[]): number;
   canMoveThrough11e(...args: unknown[]): boolean;
-  isModelHidden(...args: unknown[]): boolean;
-  detectionRangeBaseInches(...args: unknown[]): number;
+  /** TerrainManager.is_model_hidden(model, unit) (13.09; reads the live battle round / active player). */
+  isModelHidden(model: Dict, unit: Dict): boolean;
+  /** TerrainManager.detection_range_base_inches(unit). */
+  detectionRangeBaseInches(unit: Dict): number;
 }
 
-/** StratagemManager — session S. */
+/** StratagemManager — session S (src/stratagems). */
 export interface StratagemPort {
   getPlayerCp(player: number): number;
   canUseStratagem(player: number, stratagemId: string, unitId?: string): Dict;
   getStratagem(stratagemId: string): Dict;
   getImplementedFactionStratagemsForPlayer(player: number): unknown[];
+  /** StratagemManager.get_grenade_eligible_units(player) -> [{unit_id, unit_name, ...}]. */
+  getGrenadeEligibleUnits(player: number): Dict[];
+  /** StratagemManager.stratagems.has(id) ? stratagems[id].cp_cost : default (AIDecisionMaker._get_stratagem_cp_cost). */
+  stratagemCpCost(stratagemId: string, defaultCp: number): number;
 }
 
 /** FactionAbilityManager / UnitAbilityManager / codex modules — session U. */
@@ -218,6 +248,14 @@ function stubRules(): RulesPort {
     getWeaponProfile: () => notPorted(o, 'RulesEngine.get_weapon_profile'),
     validateBlastTargeting: () => notPorted(o, 'RulesEngine.validate_blast_targeting'),
     buildSnapAssignments11e: () => notPorted(o, 'RulesEngine.build_snap_assignments_11e'),
+    weaponProfileCanTarget: () => notPorted(o, 'RulesEngine.weapon_profile_can_target'),
+    isOneShotWeapon: () => notPorted(o, 'RulesEngine.is_one_shot_weapon'),
+    hasFiredOneShot: () => notPorted(o, 'RulesEngine.has_fired_one_shot'),
+    isPistolWeapon: () => notPorted(o, 'RulesEngine.is_pistol_weapon'),
+    isTorrentWeapon: () => notPorted(o, 'RulesEngine.is_torrent_weapon'),
+    isMonsterOrVehicle: () => notPorted(o, 'RulesEngine.is_monster_or_vehicle'),
+    weaponHasAbility: () => notPorted(o, 'AbilityRegistry.has_ability(from_weapon(...))'),
+    getGrenadeEligibleTargets: () => notPorted(o, 'RulesEngine.get_grenade_eligible_targets'),
   };
 }
 
@@ -240,6 +278,8 @@ function stubStratagems(): StratagemPort {
     canUseStratagem: () => notPorted(s, 'StratagemManager.can_use_stratagem'),
     getStratagem: () => notPorted(s, 'StratagemManager.get_stratagem'),
     getImplementedFactionStratagemsForPlayer: () => notPorted(s, 'StratagemManager.get_implemented_faction_stratagems_for_player'),
+    getGrenadeEligibleUnits: () => notPorted(s, 'StratagemManager.get_grenade_eligible_units'),
+    stratagemCpCost: () => notPorted(s, 'StratagemManager.stratagems[id].cp_cost'),
   };
 }
 

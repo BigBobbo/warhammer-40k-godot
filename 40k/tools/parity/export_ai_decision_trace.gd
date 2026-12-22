@@ -19,7 +19,9 @@ extends SceneTree
 #
 # Usage (repo root; godot shim on PATH; clean 40k/ tree):
 #   godot --headless --path 40k -s tools/parity/export_ai_decision_trace.gd -- \
-#       <the bundle's --ai-benchmark --bench-* flags> --trace-out=/abs/trace.json
+#       <the bundle's --ai-benchmark --bench-* flags> --trace-out=/abs/trace.json \
+#       [--trace-snapshot-phases=8]   (decide rows that carry a snapshot when the
+#                                      state is not the bundle's last recorded one)
 # Exit 0 = written; 2 = could not write; 3 = dirty tree (override --allow-dirty).
 
 const FORMAT := "w40k-ai-decision-trace"
@@ -36,6 +38,7 @@ var _done := false
 var _t0 := 0
 var _actions := 0
 var _phases := 0
+var _snap_phases: Array = [8]
 
 func _initialize() -> void:
 	_t0 = Time.get_ticks_msec()
@@ -45,6 +48,11 @@ func _initialize() -> void:
 			_out = s.split("=", true, 1)[1]
 		elif s.begins_with("--trace-max-seconds="):
 			_max_seconds = float(s.split("=", true, 1)[1])
+		elif s.begins_with("--trace-snapshot-phases="):
+			_snap_phases = []
+			for ph in s.split("=", true, 1)[1].split(","):
+				if ph.strip_edges() != "":
+					_snap_phases.append(int(ph))
 		elif s == "--allow-dirty":
 			_allow_dirty = true
 		if s.begins_with("--bench") or s == "--ai-benchmark":
@@ -80,6 +88,8 @@ func _try_hook() -> void:
 	pm.phase_action_taken.connect(_on_action)
 	pm.phase_changed.connect(_on_phase)
 	_dm.set_state_hash_fn(Callable(nm, "compute_state_hash"))
+	_dm.set_snapshot_phases(_snap_phases)
+	_dm.set_counts(0, 0)
 	for seat in [1, 2]:
 		if not ai.set_seat_decision_maker(seat, DM_PATH):
 			printerr("[AITrace] could not install the recording decision maker")
@@ -110,7 +120,7 @@ func _finish(status: String) -> void:
 		"command": "godot --headless --path . -s tools/parity/export_ai_decision_trace.gd -- " + " ".join(OS.get_cmdline_user_args()),
 		"bench_args": _bench_args,
 		"actions": _actions,
-		"note": "rows[i]: one call into the seat decision maker, in call order. action_index = recorded actions before the call (the bundle action the decision becomes, when accepted); phase_events_before = phase changes before it; state_hash = NetworkManager.compute_state_hash() at the call; mem_before = AIDecisionMaker statics before the call (dicts with non-String keys as {__dict__, __key_types__}; RNG seed/state as decimal strings). Dicts keep Godot insertion order.",
+		"note": "rows[i]: one call into the seat decision maker, in call order. action_index = recorded actions before the call (the bundle action the decision becomes, when accepted); phase_events_before = phase changes before it; state_hash = NetworkManager.compute_state_hash() at the call; snapshot (only when state_hash differs from the hash at the last action / phase change, for decide rows of --trace-snapshot-phases (default 8 = SHOOTING) and every window / reactive row) = GameState.create_snapshot(false) at the call; mem_before = AIDecisionMaker statics before the call (dicts with non-String keys as {__dict__, __key_types__}; RNG seed/state as decimal strings). Dicts keep Godot insertion order.",
 		"rows": _dm.get_trace(),
 	}
 	var dir := _out.get_base_dir()
