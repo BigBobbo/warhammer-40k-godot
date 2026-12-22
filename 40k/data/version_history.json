@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.227.5",
+      "date": "2026-12-22",
+      "summary": "Combat Calc and Terrain Setup: updates download only what changed",
+      "changes": [
+        "When the installed Combat Calc or Terrain Setup takes a new version, it keeps the parts it already has that did not change (such as the big rules data) and downloads only the changed files, so updates are much smaller and quicker on a phone",
+        "Nothing else changes: the new version still takes over as a whole (it reloads by itself, or shows the \"new version\" bar if you were using it), and it still works offline afterwards"
+      ]
+    },
+    {
       "version": "1.227.4",
       "date": "2026-12-22",
       "summary": "Army Builder: faster loading; same app",

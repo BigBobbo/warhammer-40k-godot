@@ -569,7 +569,9 @@ try {
   // the new set is downloaded, and an untouched page reloads into it. The release is web/dist-next/calc, the calc built
   // as 9.9.9 (npm run build:release-fixture; ensure-built builds it with web/dist). Two phases (design §4.4):
   //   A. every file of the release except sw.js is on the server: the page still runs its own complete set;
-  //   B. sw.js too (the release is complete): the new version is downloaded whole.
+  //   B. sw.js too (the release is complete): the new version is installed whole. Only the files that changed are
+  //      downloaded: the ./assets/ chunks whose hashed names the old version already has (the data-* chunks) are
+  //      copied from its cache (S9, design §4.1).
   check('header shows the app version (under the icon on a phone)', (await page.textContent('#app-version-mini')).trim() === `v${CALC_VERSION}` && await page.isVisible('#app-version-mini'));
   // ("the server" here is this run's override directory: the real files stay as they are for the other shards)
   const NEXT = join(REPO_ROOT, 'web', 'dist-next', 'calc');
@@ -585,6 +587,11 @@ try {
     await page.waitForTimeout(1500);
     check('a page never mixes in a file of another version', (await page.textContent('#app-version-mini')).trim() === `v${CALC_VERSION}`, await page.textContent('#app-version-mini'));
     // B: the release is complete: sw.js names the new version
+    // (the service worker's own network requests while 9.9.9 installs: Chromium reports them on the context, with
+    // request.serviceWorker() set; the page's requests the worker answers from its cache never reach the network)
+    const swFetched = [];
+    const onSwRequest = (r) => { if (r.serviceWorker()) swFetched.push(new URL(r.url()).pathname); };
+    ctx.on('request', onSwRequest);
     copyFileSync(join(NEXT, 'sw.js'), join(overCalc, 'sw.js'));
     await page.reload();
     check('a new version is downloaded whole and an untouched page reloads into it', await shown('9.9.9'), await page.textContent('#app-version-mini'));
@@ -594,6 +601,21 @@ try {
     const SHELL9 = parseShell(readFileSync(join(NEXT, 'sw.js'), 'utf8'));
     const cached9 = await page.evaluate(async () => (await (await caches.open('w40k-calc-9.9.9')).keys()).length);
     check('the new version is saved whole for offline use', cached9 === SHELL9.length, `${cached9} files cached, SHELL ${SHELL9.length}`);
+    ctx.off('request', onSwRequest);
+    // S9: a release downloads only changed code. The old version's ./assets/ files are content-hashed, so a name in
+    // both SHELLs is the same bytes and is copied from the old cache; only the names new in 9.9.9 are fetched.
+    const assetsOf = (shell) => shell.filter(u => u.startsWith('./assets/'));
+    const oldAssets = new Set(assetsOf(SHELL));
+    const newAssets = assetsOf(SHELL9);
+    const changed = newAssets.filter(u => !oldAssets.has(u)).map(u => '/calc/' + u.slice(2)).sort();
+    const fetchedAssets = [...new Set(swFetched.filter(p => p.startsWith('/calc/assets/')))].sort();
+    const dataChunks = newAssets.filter(u => u.startsWith('./assets/data-'));
+    console.log(`  release 9.9.9 install: ${newAssets.length} ./assets/ files, ${changed.length} new names, fetched ${fetchedAssets.length}: ${fetchedAssets.map(p => basename(p)).join(' ')}`);
+    check('a release downloads no data-* chunk again (unchanged hashed chunks are copied from the old version\'s cache)',
+      dataChunks.length > 0 && dataChunks.every(u => oldAssets.has(u)) && !fetchedAssets.some(p => p.startsWith('/calc/assets/data-')),
+      `${dataChunks.length} data chunks; fetched ${fetchedAssets.join(' ')}`);
+    check('a release downloads exactly the ./assets/ files whose names changed', changed.length > 0 && JSON.stringify(fetchedAssets) === JSON.stringify(changed),
+      `changed ${changed.join(' ')} | fetched ${fetchedAssets.join(' ')}`);
     // a page in use is not reloaded under the player's hands: it offers to
     await page.keyboard.press('Shift');
     rmSync(overCalc, { recursive: true, force: true });
