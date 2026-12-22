@@ -53,6 +53,7 @@ import {
   logInfo,
   nearestEnemyInches,
   flagHolders,
+  detectionMemo,
 } from '../astartes/common.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -1079,7 +1080,8 @@ export function registerSmDetachmentsA(codex: CodexHooks): CodexHooks {
   codex.register('charge_reroll_source', (env, u) => chargeRerollSource(env.state, u), `${S}.charge_reroll_source`);
   codex.register('snap_block_reason', (env, t) => snapBlockReason(env.state, t), `${S}.snap_block_reason`);
   codex.register('scouts_distance', (env, u) => scoutsDistance(env.state, u), `${S}.scouts_distance`);
-  codex.register('detection_range_bonus', (env, u) => detectionRangeBonus(env.state, u), `${S}.detection_range_bonus`);
+  // Cached per (tracked state, epoch, unit): asked for every (model, observer) pair of the hidden test (perf).
+  codex.register('detection_range_bonus', (env, u) => detectionMemo(env.state, 'smda:detection', u, () => detectionRangeBonus(env.state, u)), `${S}.detection_range_bonus`);
   codex.register('on_phase_transition', forFaction(ADEPTUS_ASTARTES, (env, from: number, to: number) => onPhaseTransition(env, from, to)), `${S}.on_phase_transition`);
   codex.register('on_command_phase_end', (env, player) => onCommandPhaseEnd(env, player), `${S}.on_command_phase_end`);
   codex.register('on_movement_phase_end', (env, player) => onMovementPhaseEnd(env, player), `${S}.on_movement_phase_end`);

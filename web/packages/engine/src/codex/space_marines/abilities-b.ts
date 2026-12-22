@@ -18,7 +18,7 @@ import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffsOn, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, flagHolders, holderIds, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
+import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, detectionMemo, flagHolders, holderIds, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
 import {
   CHAMELEOLINE_DETECTION_IN,
   F_ACUMEN,
@@ -320,12 +320,20 @@ export function modelOc(env: HookEnv, u: Dict, _model: Dict, oc: number): number
   if (!isDict(u) || noKeys(u) || oc <= 0) return oc;
   const uid = uidOf(u);
   const owner = gint(u.owner, 0);
-  // Only the Adrax units can apply (has() first: every check here is a pure read; holderIds caches them per state epoch).
-  for (const aid of holderIds(env.state, 'smb:lord_of_the_pyroclasts', (a) => has(env, a, 'lord_of_the_pyroclasts'))) {
+  // Every check here is a pure read, so their order does not matter: on a tracked state only the
+  // Adrax units (holderIds, cached per state epoch); otherwise the owner first, has() last.
+  const lowers = (aid: string, known: boolean): boolean => {
     const a = unit(env.state, aid);
     const ao = gint(a.owner, 0);
-    if (ao === owner || ao === 0 || !isOnBattlefield(a)) continue;
-    if (groupEngagedWith(env.state, aid, uid)) return Math.max(0, oc - 1);
+    if (ao === owner || ao === 0 || (!known && !has(env, a, 'lord_of_the_pyroclasts')) || !isOnBattlefield(a)) return false;
+    return groupEngagedWith(env.state, aid, uid);
+  };
+  const cached = holderIds(env.state, 'smb:lord_of_the_pyroclasts', (a) => has(env, a, 'lord_of_the_pyroclasts'));
+  if (cached !== null) {
+    for (const aid of cached) if (lowers(aid, true)) return Math.max(0, oc - 1);
+  } else {
+    const all = units(env.state);
+    for (const aid in all) if (Object.hasOwn(all, aid) && lowers(aid, false)) return Math.max(0, oc - 1);
   }
   return oc;
 }
@@ -386,7 +394,13 @@ export function veilOfTimeActive(env: HookEnv, unitId: string): boolean {
 export function onMovementPhaseEnd(env: HookEnv, player: number): Change[] {
   const out: Change[] = [];
   // Without a Raise the Banner unit of `player` only the control recompute runs (pure): no state copy then (perf; AI3 44608c09).
-  const bannerPossible = holderIds(env.state, 'smb:raise_the_banner', (u) => has(env, u, 'raise_the_banner')).some((uid) => gint(unit(env.state, uid).owner, 0) === player);
+  const banners = holderIds(env.state, 'smb:raise_the_banner', (u) => has(env, u, 'raise_the_banner'));
+  const bannerPossible = banners !== null
+    ? banners.some((uid) => gint(unit(env.state, uid).owner, 0) === player)
+    : Object.keys(units(env.state)).some((uid) => {
+        const u = unit(env.state, uid);
+        return gint(u.owner, 0) === player && has(env, u, 'raise_the_banner');
+      });
   if (!bannerPossible) return [...checkAllObjectives(env.state as Dict, env.ctx, { phaseEnd: true }).changes];
   const work = cloneSharingStatic(env.state);
   const cr = checkAllObjectives(work, env.ctx, { phaseEnd: true });
@@ -657,7 +671,8 @@ export function registerSmAbilitiesB(codex: CodexHooks): CodexHooks {
   codex.register('apply_list_build', (env, uid, u) => applyListBuild(env, uid, u), `${S}.apply_list_build`);
   codex.register('can_use', (env, player, sid, tid, ctx) => (handlesId(sid) ? canUse(env, player, sid, tid, ctx) : undefined), `${S}.can_use`);
   codex.register('conditional_fnp', (env, u, psy, mortal) => conditionalFnp(env, u, psy, mortal), `${S}.conditional_fnp`);
-  codex.register('detection_range_bonus', (env, u) => detectionRangeBonus(env, u), `${S}.detection_range_bonus`);
+  // Cached per (tracked state, epoch, unit): asked for every (model, observer) pair of the hidden test (perf).
+  codex.register('detection_range_bonus', (env, u) => detectionMemo(env.state, 'smb:detection', u, () => detectionRangeBonus(env, u)), `${S}.detection_range_bonus`);
   codex.register('handles_id', (_env, sid) => handlesId(sid), `${S}.handles_id`);
   codex.register('hazard_roll_modifier', (env, a, w) => hazardRollModifier(env, a, w), `${S}.hazard_roll_modifier`);
   codex.register('homer_setup_ok', (env, uid, positions, models) => homerSetupOk(env, uid, positions, models ?? []), `${S}.homer_setup_ok`);

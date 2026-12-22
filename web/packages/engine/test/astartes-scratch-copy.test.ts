@@ -35,7 +35,7 @@ test('cloneSharingStatic: a cloneValue copy except history / board, which are sh
   assert.equal(state.units.U1.flags.x, true);
 });
 
-test('holderIds: units-order list of has() holders, cached per tracked state epoch, rebuilt on any change', () => {
+test('holderIds: units-order list of has() holders, cached per tracked state epoch, rebuilt on any change; null untracked', () => {
   const state: Record<string, unknown> = { units: { A: { owner: 1, k: true }, B: { owner: 2, k: false }, C: { owner: 2, k: true } } };
   const units = state.units as Record<string, { owner: number; k: boolean }>;
   let calls = 0;
@@ -43,10 +43,9 @@ test('holderIds: units-order list of has() holders, cached per tracked state epo
     calls++;
     return u.k === true;
   };
-  // Untracked: never cached.
-  assert.deepEqual(holderIds(state, 't', has), ['A', 'C']);
-  assert.deepEqual(holderIds(state, 't', has), ['A', 'C']);
-  assert.equal(calls, 6);
+  // Untracked: no cache can be trusted -> null (the caller loops itself), has() never called.
+  assert.equal(holderIds(state, 't', has), null);
+  assert.equal(calls, 0);
   trackState(state);
   calls = 0;
   assert.deepEqual(holderIds(state, 't', has), ['A', 'C']);

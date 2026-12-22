@@ -52,6 +52,7 @@ export const KW_AA = 'ADEPTUS ASTARTES';
 
 /** The M4b datasheets, folded (:69-75; the list-build port holds the same list). */
 export const DATASHEETS: readonly string[] = DATASHEETS_DATA;
+const DATASHEET_SET: ReadonlySet<string> = new Set(DATASHEETS);
 
 /** slug -> FOLDED printed name (:78-129). */
 export const NAMES: { readonly [slug: string]: string } = {
@@ -206,7 +207,7 @@ export function abilityName(ab: unknown): string {
 /** SMAbilitiesB.is_m4b_unit (:255): an M4b datasheet in a Space Marine army. */
 export function isM4bUnit(env: HookEnv, u: Dict): boolean {
   if (!isDict(u) || noKeys(u)) return false;
-  if (!DATASHEETS.includes(fold(gstr(dictOr(u.meta).name ?? '')))) return false;
+  if (!DATASHEET_SET.has(fold(gstr(dictOr(u.meta).name ?? '')))) return false;
   return isSmArmy(env.state, gint(u.owner, 0));
 }
 

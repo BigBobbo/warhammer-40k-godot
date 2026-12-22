@@ -309,6 +309,39 @@ export function cloneSharingStatic(state: Dict): Dict {
   return out;
 }
 
+type UnitEpochMemo = { epoch: number; byKey: Map<string, WeakMap<object, unknown>> };
+const UNIT_EPOCH = new WeakMap<object, UnitEpochMemo>();
+
+/**
+ * `compute()` for (state, key, unit object), cached per (tracked state, epoch) (core/epoch.ts):
+ * perf, not in Godot. For answers that are a pure function of the state, which on a tracked
+ * state changes only through the appliers (the same assumption as rules/visibility.ts
+ * pairScanFor); a unit replaced in place is a new key. Untracked states: computed every call.
+ */
+export function unitEpochMemo<T>(state: Dict, key: string, unit: object, compute: () => T): T {
+  if (!isTrackedState(state)) return compute();
+  const epoch = stateEpoch(state);
+  let m = UNIT_EPOCH.get(state);
+  if (m === undefined || m.epoch !== epoch) {
+    m = { epoch, byKey: new Map() };
+    UNIT_EPOCH.set(state, m);
+  }
+  let byUnit = m.byKey.get(key);
+  if (byUnit === undefined) {
+    byUnit = new WeakMap();
+    m.byKey.set(key, byUnit);
+  }
+  if (byUnit.has(unit)) return byUnit.get(unit) as T;
+  const v = compute();
+  byUnit.set(unit, v);
+  return v;
+}
+
+/** unitEpochMemo for a hook whose unit argument may be missing (a non-object is never cached). */
+export function detectionMemo(state: Dict, key: string, unit: unknown, compute: () => number): number {
+  return unit !== null && typeof unit === 'object' ? unitEpochMemo(state, key, unit, compute) : compute();
+}
+
 type HolderMemo = { epoch: number; units: object; count: number; lists: Map<string, string[]> };
 const HOLDERS = new WeakMap<object, HolderMemo>();
 
@@ -317,27 +350,26 @@ const HOLDERS = new WeakMap<object, HolderMemo>();
  * `key` per (tracked state, epoch) (core/epoch.ts), and only while `units` is the same object
  * with the same number of units, so a unit added or dropped in place (outside the appliers) is
  * seen. `has` must read only datasheet / wargear / faction data (an ability's "has" test, not its
- * live conditions): those change only through the appliers. Untracked states: no cache.
+ * live conditions): those change only through the appliers. Untracked states (AI clones, scratch
+ * copies): null — no cache can be trusted there, so the caller runs its own loop (cheap checks
+ * such as the owner first, has() last).
  */
-export function holderIds(state: Dict, key: string, has: (u: Dict) => boolean): string[] {
+export function holderIds(state: Dict, key: string, has: (u: Dict) => boolean): string[] | null {
+  if (!isTrackedState(state)) return null;
   const all = units(state);
   let count = 0;
   for (const uid in all) if (Object.hasOwn(all, uid)) count++;
-  const tracked = isTrackedState(state);
-  let memo: HolderMemo | undefined;
-  if (tracked) {
-    const epoch = stateEpoch(state);
-    memo = HOLDERS.get(state);
-    if (memo === undefined || memo.epoch !== epoch || memo.units !== all || memo.count !== count) {
-      memo = { epoch, units: all, count, lists: new Map() };
-      HOLDERS.set(state, memo);
-    }
-    const hit = memo.lists.get(key);
-    if (hit !== undefined) return hit;
+  const epoch = stateEpoch(state);
+  let memo = HOLDERS.get(state);
+  if (memo === undefined || memo.epoch !== epoch || memo.units !== all || memo.count !== count) {
+    memo = { epoch, units: all, count, lists: new Map() };
+    HOLDERS.set(state, memo);
   }
+  const hit = memo.lists.get(key);
+  if (hit !== undefined) return hit;
   const out: string[] = [];
   for (const uid in all) if (Object.hasOwn(all, uid) && has(dictOr(all[uid]))) out.push(uid);
-  memo?.lists.set(key, out);
+  memo.lists.set(key, out);
   return out;
 }
 

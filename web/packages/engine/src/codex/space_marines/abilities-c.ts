@@ -848,12 +848,19 @@ export function modelOc(env: HookEnv, u: Dict, model: Dict, oc: number): number 
 export function terrorTroopsSource(env: HookEnv, u: Dict, model: Dict): string {
   const owner = gint(u.owner, 0);
   const all = units(env.state);
-  // Only the Terror Troops units can apply (has() first: every check here is a pure read; holderIds caches them per state epoch).
-  for (const rid of C.holderIds(env.state, 'smc:terror_troops', (r) => has(env, r, 'terror_troops'))) {
+  // Every check here is a pure read, so their order does not matter: on a tracked state only the
+  // Terror Troops units (holderIds, cached per state epoch); otherwise the owner first, has() last.
+  const inRange = (rid: string, known: boolean): boolean => {
     const r = dictOr(all[rid]);
     const ro = gint(r.owner, 0);
-    if (ro === owner || ro === 0 || !C.isOnBattlefield(r)) continue;
-    if (unitDistanceInches({ models: [model] }, r) <= TERROR_RANGE_IN + 0.001) return rid;
+    if (ro === owner || ro === 0 || (!known && !has(env, r, 'terror_troops')) || !C.isOnBattlefield(r)) return false;
+    return unitDistanceInches({ models: [model] }, r) <= TERROR_RANGE_IN + 0.001;
+  };
+  const cached = C.holderIds(env.state, 'smc:terror_troops', (r) => has(env, r, 'terror_troops'));
+  if (cached !== null) {
+    for (const rid of cached) if (inRange(rid, true)) return rid;
+  } else {
+    for (const rid in all) if (Object.hasOwn(all, rid) && inRange(rid, false)) return rid;
   }
   return '';
 }
@@ -1943,7 +1950,8 @@ export function registerSmAbilitiesC(codex: CodexHooks): CodexHooks {
   codex.register('charge_reroll_source', (env, u) => chargeRerollSource(env, u), `${S}.charge_reroll_source`);
   codex.register('blocks_charge', (env, u) => blocksCharge(env, u), `${S}.blocks_charge`);
   codex.register('grants_stealth', (env, u) => grantsStealth(env, u), `${S}.grants_stealth`);
-  codex.register('detection_range_bonus', (env, u) => detectionRangeBonus(env, u), `${S}.detection_range_bonus`);
+  // Cached per (tracked state, epoch, unit): asked for every (model, observer) pair of the hidden test (perf).
+  codex.register('detection_range_bonus', (env, u) => C.detectionMemo(env.state, 'smc:detection', u, () => detectionRangeBonus(env, u)), `${S}.detection_range_bonus`);
   codex.register('moves_through_models', (env, id) => movesThroughModels(env, id), `${S}.moves_through_models`);
   codex.register('ignores_vertical_distance', (env, id) => ignoresVerticalDistance(env, id), `${S}.ignores_vertical_distance`);
   codex.register('grants_deep_strike', (env, u) => grantsDeepStrike(env, u), `${S}.grants_deep_strike`);
