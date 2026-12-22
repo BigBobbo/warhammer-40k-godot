@@ -72,6 +72,46 @@ export interface PhaseHandler {
    * window, PhaseManager.gd:432-441): a reason to hold completion, or null.
    */
   completionHold?(ctx: EngineContext, state: State): string | null;
+  /**
+   * Replay only (Godot oracle gap): an action that completed the phase inside
+   * process_action is never recorded — PhaseManager disconnects the outgoing
+   * phase's action_taken before BasePhase emits it — so a bundle shows the
+   * phase change after the PREVIOUS action. The replayer asks the handler for
+   * that action (inferred from the phase state and Godot's recorded writes of
+   * the phase step: `step.changes`, the source of an AI decision the action
+   * carried, e.g. a set-up's positions; empty when the recording has no
+   * diffs) and dispatches it. Null: none can be inferred. `laterChanges`: the recorded changes
+   * (replay + unrecorded diffs) of the action step right after the phase change, where Godot's
+   * writes made AFTER the transition inside the completing action land (e.g. ChargePhase's
+   * APPLY_HEROIC_INTERVENTION_MOVE completes the phase before its move diffs are applied).
+   */
+  unrecordedCompletion?(ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[]; laterChanges?: readonly Change[] }): Action | null;
+  /**
+   * A phase's execute_action override that runs AFTER BasePhase.execute_action
+   * returned, i.e. after action_taken and the completion check (Shooting /
+   * Fight: the kill scan on the result's changes, ShootingPhase.gd:280). Called
+   * on the handler that processed the action, even if the action completed the
+   * phase (Godot runs the old instance's code). Not called on failure.
+   */
+  afterAction?(ctx: EngineContext, state: State, action: Action, tx: Tx): void;
+  /**
+   * Replay only (segment entry at a recorded action's hash point): the part of
+   * that action's dispatch that ran AFTER its action_taken hash point
+   * (afterAction), re-run from Godot's state there. `step` is the recorded
+   * action and its recorded changes (Shooting: the kill scan over them).
+   */
+  afterRecordedAction?(ctx: EngineContext, state: State, step: { action: Action; changes: readonly Change[] }, tx: Tx): void;
+  /**
+   * Godot's call_deferred point: the work the phase queued with call_deferred
+   * during an action (e.g. MissionManager.check_all_objectives(false) after a
+   * move), which Godot runs at the end of the frame — after the action's
+   * recorded hash point. Handlers that have such work also run it at the start
+   * of their next action (so replay stays exact: dispatch never calls this).
+   * A host with frames — the scenario harness, a UI — calls it after each
+   * dispatch through the pipeline's `endOfFrame`. Must be a no-op when nothing
+   * is pending.
+   */
+  endOfFrame?(ctx: EngineContext, state: State, tx: Tx): void;
 }
 
 export class PhaseRegistry {

@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { applyStateChanges } from '../../src/core/index.ts';
 import { parseGodotJson } from '../../src/state/index.ts';
-import { bundleUrl } from './bundle-path.ts';
+import { oracleBundleUrl } from './bundle-path.ts';
 import { createContext } from '../../src/engine/context.ts';
 import type { ContextParts, EngineContext } from '../../src/engine/context.ts';
 import { PhaseRegistry } from '../../src/core/registry.ts';
@@ -22,6 +22,7 @@ const readJson = (name: string): any => JSON.parse(readFileSync(new URL(name, GE
 export const DATA = {
   stratagems: { faction: readJson('stratagems-faction.json') as FactionStratagemData, core: readJson('stratagems-core.json') as CoreStratagemData },
   abilityTables: readJson('abilities-tables.json') as AbilityTablesData,
+  missionCards: readJson('missions-cards.json'),
 };
 
 /** Read a (gzipped) JSON fixture with Godot number semantics. */
@@ -33,7 +34,7 @@ export function readFixture(url: URL): Obj {
 
 /** The first existing fixture among the candidate directories. */
 export function findFixture(file: string): URL | null {
-  const u = bundleUrl(file);
+  const u = oracleBundleUrl(file); // the bundle the goldens were exported against
   if (u !== null) return u;
   const top = new URL(`../fixtures/${file}`, import.meta.url);
   return existsSync(top) ? top : null;

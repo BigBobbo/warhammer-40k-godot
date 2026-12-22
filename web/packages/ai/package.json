@@ -17,6 +17,7 @@
     "./decide": "./src/decide.ts",
     "./util": "./src/util.ts",
     "./eval/objectives": "./src/eval/objectives.ts",
+    "./eval/missions": "./src/eval/missions.ts",
     "./eval/strategy": "./src/eval/strategy.ts",
     "./plans/validate": "./src/plans/validate.ts",
     "./plans/match": "./src/plans/match.ts",
@@ -25,13 +26,38 @@
     "./phases/formations": "./src/phases/formations.ts",
     "./phases/scout": "./src/phases/scout.ts",
     "./phases/rolloff": "./src/phases/rolloff.ts",
-    "./driver/deploy-fallback": "./src/driver/deploy-fallback.ts"
+    "./driver/deploy-fallback": "./src/driver/deploy-fallback.ts",
+    "./phases/shooting": "./src/phases/shooting.ts",
+    "./phases/shooting-actions": "./src/phases/shooting-actions.ts",
+    "./eval/shooting": "./src/eval/shooting.ts",
+    "./eval/stratagems": "./src/eval/stratagems.ts",
+    "./reactive/window-stratagem": "./src/reactive/window-stratagem.ts",
+    "./ports/engine-ports": "./src/ports/engine-ports.ts",
+    "./rollout": "./src/rollout.ts",
+    "./driver/interfaces": "./src/driver/interfaces.ts",
+    "./phases/registry": "./src/phases/registry.ts",
+    "./phases/register": "./src/phases/register.ts",
+    "./errors": "./src/errors.ts",
+    "./ports/engine": "./src/ports/engine.ts",
+    "./reactive/window": "./src/reactive/window.ts",
+    "./reactive/window-decider": "./src/reactive/window-decider.ts",
+    "./reactive/codex-ai": "./src/reactive/codex-ai.ts",
+    "./driver/loop": "./src/driver/loop.ts",
+    "./driver/replay-oracle": "./src/driver/replay-oracle.ts",
+    "./driver/available": "./src/driver/available.ts",
+    "./phases/command": "./src/phases/command.ts",
+    "./phases/scoring": "./src/phases/scoring.ts",
+    "./reactive/decider": "./src/reactive/decider.ts",
+    "./reactive/secondaries": "./src/reactive/secondaries.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "gen:params": "node scripts/gen-params-defaults.ts",
-    "gen:data": "node scripts/build-data.ts"
+    "gen:data": "node scripts/build-data.ts",
+    "ai-replay": "node scripts/ai-replay.ts",
+    "bench:games": "node scripts/bench-games.ts",
+    "slim:trace": "node scripts/slim-ai-trace.ts"
   },
   "dependencies": {
     "@w40k/engine": "*"

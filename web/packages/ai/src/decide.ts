@@ -4,13 +4,15 @@
 // on the phase argument), the phase dispatch, and the hand-off of thinking
 // steps / decision records / board-link context on the result.
 //
-// Ported deciders so far: FORMATIONS, DEPLOYMENT, REDEPLOYMENT, SCOUT,
-// ROLL_OFF, FIRST_TURN_ROLLOFF. Any other phase throws AiNotPortedError (the
-// next slices in ai.md §6's port order).
+// Built-in deciders: FORMATIONS, DEPLOYMENT, REDEPLOYMENT, SCOUT, ROLL_OFF,
+// FIRST_TURN_ROLLOFF. COMMAND..SCORING (MOVEMENT: phases/movement.ts, AI3) go through the per-phase plug-in
+// registry (src/phases/registry.ts, src/driver/interfaces.ts); a phase with
+// no registered plug-in throws AiNotPortedError naming its owner.
 
 import { dist, gdFormat, str, vec } from '@w40k/engine/compat';
 import { Phase } from '@w40k/engine/state';
 import type { AiContext } from './context.ts';
+import type { AiMemory } from './memory.ts';
 import { evaluateRules, type RuleContext } from './params.ts';
 import { gdFloat, gdInt, get, has, isEmpty, type Dict } from './gd.ts';
 import { getRoundStrategyModifiers, getArmyStrategyModifiers } from './eval/strategy.ts';
@@ -21,16 +23,11 @@ import { decideFirstTurnRollOff, decideRollOff } from './phases/rolloff.ts';
 import { decideScout } from './phases/scout.ts';
 import { decideFormations } from './phases/formations.ts';
 import { PIXELS_PER_INCH, getEnemyUnits, getObjectives, isMeleeFocusedUnit } from './util.ts';
+import { phasePlugin } from './phases/registry.ts';
+import { PHASE_OWNERS, registerAll } from './phases/register.ts';
+import { AiNotPortedError } from './errors.ts';
 
-/** A phase whose AI decider is not ported yet (ai.md §6 port order). */
-export class AiNotPortedError extends Error {
-  readonly phase: number;
-  constructor(phase: number, what: string) {
-    super(`AI decider not ported yet: ${what} (phase ${phase})`);
-    this.name = 'AiNotPortedError';
-    this.phase = phase;
-  }
-}
+export { AiNotPortedError };
 
 const PHASE_RULE_NAMES = new Map<number, string>([
   [Phase.FORMATIONS, 'FORMATIONS'],
@@ -123,6 +120,67 @@ export function attachMoveWaypoints(c: AiContext, result: Dict): void {
   if (Object.keys(wps).length > 0) result._ai_model_waypoints = wps;
 }
 
+/**
+ * The phase-keyed cache invalidation decide() runs before dispatching
+ * (AIDecisionMaker.gd:3362-3431). Exported because Godot runs it on EVERY
+ * decide() call, including phases whose deciders other sessions port: a
+ * harness that only decides some phases calls this at every phase entry so
+ * the per-phase / per-round caches age exactly as in Godot.
+ */
+export function invalidatePhaseCaches(m: AiMemory, phase: number, snapshot: Dict, player: number): void {
+  const caches = m.caches;
+  const currentRound = get(get(snapshot, 'meta', {}), 'battle_round', get(snapshot, 'battle_round', 1)) as number;
+  if (phase !== Phase.SHOOTING) {
+    if (caches.focusFirePlanBuilt) {
+      caches.focusFirePlanBuilt = false;
+      caches.focusFirePlan.clear();
+    }
+    caches.grenadeEvaluated = false;
+    caches.focusFirePlanLogged = false;
+  }
+  if (phase !== Phase.FIGHT) {
+    if (caches.fightOrderPlanBuilt.size > 0) {
+      caches.fightOrderPlanBuilt.clear();
+      caches.fightOrderPlan.clear();
+    }
+    caches.fightOrderLogged = false;
+    caches.fightAttackRetryCount.clear();
+  }
+  if (phase === Phase.CHARGE) {
+    if (caches.chargeCoordinationRound !== currentRound) {
+      caches.chargeCoordination.clear();
+      caches.chargeCoordinationRound = currentRound;
+    }
+  } else if (caches.chargeCoordination.size > 0) {
+    caches.chargeCoordination.clear();
+  }
+  if (phase !== Phase.MOVEMENT) {
+    caches.movementPlanLogged = false;
+    if (caches.turnMovementPlan.size > 0) caches.turnMovementPlan.clear();
+  }
+  if (caches.phasePlanRound !== currentRound) {
+    caches.phasePlan.clear();
+    caches.phasePlanBuilt.clear();
+    caches.phasePlanRound = currentRound;
+    caches.movementIntents.clear();
+    caches.movementRecordedUnits.clear();
+    caches.turnMovementPlan.clear();
+  }
+  if (player === 1) {
+    if (caches.secondaryAwarenessRoundP1 !== currentRound) {
+      caches.secondaryAwarenessP1 = {};
+      caches.secondaryAwarenessRoundP1 = currentRound;
+    }
+    if (caches.primaryAwarenessRoundP1 !== currentRound) caches.primaryAwarenessP1 = {};
+  } else {
+    if (caches.secondaryAwarenessRoundP2 !== currentRound) {
+      caches.secondaryAwarenessP2 = {};
+      caches.secondaryAwarenessRoundP2 = currentRound;
+    }
+    if (caches.primaryAwarenessRoundP2 !== currentRound) caches.primaryAwarenessP2 = {};
+  }
+}
+
 /** decide(phase, snapshot, available_actions, player) */
 export function decide(c: AiContext, phase: number, snapshot: Dict, available: readonly Dict[], player: number): Dict {
   const m = c.mem;
@@ -181,55 +239,7 @@ export function decide(c: AiContext, phase: number, snapshot: Dict, available: r
   c.log(gdFormat('AIDecisionMaker: Deciding for phase %d, player %d, %d available actions (round=%d, strategy=%s, archetype=%s)', [phase, player, available.length, currentRound, strategy.label, army.label]));
   for (const a of available) c.log(`  Available: ${str(get(a, 'type', '?'))}`);
 
-  if (phase !== Phase.SHOOTING) {
-    if (caches.focusFirePlanBuilt) {
-      caches.focusFirePlanBuilt = false;
-      caches.focusFirePlan.clear();
-    }
-    caches.grenadeEvaluated = false;
-    caches.focusFirePlanLogged = false;
-  }
-  if (phase !== Phase.FIGHT) {
-    if (caches.fightOrderPlanBuilt.size > 0) {
-      caches.fightOrderPlanBuilt.clear();
-      caches.fightOrderPlan.clear();
-    }
-    caches.fightOrderLogged = false;
-    caches.fightAttackRetryCount.clear();
-  }
-  if (phase === Phase.CHARGE) {
-    if (caches.chargeCoordinationRound !== currentRound) {
-      caches.chargeCoordination.clear();
-      caches.chargeCoordinationRound = currentRound;
-    }
-  } else if (caches.chargeCoordination.size > 0) {
-    caches.chargeCoordination.clear();
-  }
-  if (phase !== Phase.MOVEMENT) {
-    caches.movementPlanLogged = false;
-    if (caches.turnMovementPlan.size > 0) caches.turnMovementPlan.clear();
-  }
-  if (caches.phasePlanRound !== currentRound) {
-    caches.phasePlan.clear();
-    caches.phasePlanBuilt.clear();
-    caches.phasePlanRound = currentRound;
-    caches.movementIntents.clear();
-    caches.movementRecordedUnits.clear();
-    caches.turnMovementPlan.clear();
-  }
-  if (player === 1) {
-    if (caches.secondaryAwarenessRoundP1 !== currentRound) {
-      caches.secondaryAwarenessP1 = {};
-      caches.secondaryAwarenessRoundP1 = currentRound;
-    }
-    if (caches.primaryAwarenessRoundP1 !== currentRound) caches.primaryAwarenessP1 = {};
-  } else {
-    if (caches.secondaryAwarenessRoundP2 !== currentRound) {
-      caches.secondaryAwarenessP2 = {};
-      caches.secondaryAwarenessRoundP2 = currentRound;
-    }
-    if (caches.primaryAwarenessRoundP2 !== currentRound) caches.primaryAwarenessP2 = {};
-  }
+  invalidatePhaseCaches(m, phase, snapshot, player);
 
   let result: Dict = {};
   switch (phase) {
@@ -239,12 +249,19 @@ export function decide(c: AiContext, phase: number, snapshot: Dict, available: r
     case Phase.SCOUT: result = decideScout(c, snapshot, available, player); break;
     case Phase.ROLL_OFF: result = decideRollOff(available); break;
     case Phase.FIRST_TURN_ROLLOFF: result = decideFirstTurnRollOff(available); break;
-    case Phase.COMMAND: throw new AiNotPortedError(phase, '_decide_command');
-    case Phase.MOVEMENT: throw new AiNotPortedError(phase, '_decide_movement');
-    case Phase.SHOOTING: throw new AiNotPortedError(phase, '_decide_shooting');
-    case Phase.CHARGE: throw new AiNotPortedError(phase, '_decide_charge');
-    case Phase.FIGHT: throw new AiNotPortedError(phase, '_decide_fight');
-    case Phase.SCORING: throw new AiNotPortedError(phase, '_decide_scoring');
+    case Phase.COMMAND:
+    case Phase.MOVEMENT:
+    case Phase.SHOOTING:
+    case Phase.CHARGE:
+    case Phase.FIGHT:
+    case Phase.SCORING: {
+      // Per-phase plug-ins (src/driver/interfaces.ts, registered in src/phases/register.ts).
+      registerAll();
+      const plugin = phasePlugin(phase);
+      if (plugin === undefined) throw new AiNotPortedError(phase, `_decide_${PHASE_RULE_NAMES.get(phase)!.toLowerCase()} (owner ${PHASE_OWNERS.get(phase) ?? '?'})`);
+      result = plugin.decide(c, snapshot, available, player);
+      break;
+    }
     default:
       for (const a of available) {
         const t = str(get(a, 'type', ''));

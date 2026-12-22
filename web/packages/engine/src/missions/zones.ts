@@ -9,7 +9,7 @@
 
 import { isPointInPolygonPx } from '../geometry/godot2d.ts';
 import { baseRadiusPx } from '../geometry/bases.ts';
-import { dist, vec } from '../compat/f32.ts';
+import { add, dist, divS, sub, vec } from '../compat/f32.ts';
 import type { V } from '../compat/f32.ts';
 import { UnitStatus } from '../state/schema.ts';
 import { arrOf, dictOf, gdIntOf, get, hasAliveModel, isAlive, posPx, truthy } from './util.ts';
@@ -238,4 +238,90 @@ export function opponentUnitsOnBattlefield(state: Dict, player: number): string[
 /** SMM._get_no_mans_land_objectives: the objective dicts in zone "no_mans_land". */
 export function noMansLandObjectives(state: Dict): Dict[] {
   return stateObjectives(state).filter((o) => get<unknown>(o, 'zone', '') === 'no_mans_land');
+}
+
+/**
+ * SMM._check_table_quarter_presence(player, params) (SecondaryMissionManager.gd:1080-1121),
+ * shared with MissionManager's 11e primary evaluator (MissionManager.gd:2724):
+ * the number of table quarters holding a friendly, non-excluded unit wholly
+ * within the quarter and with every model's base farther than
+ * `min_distance_from_center` (6") from the centre, compared with `count`.
+ */
+export function checkTableQuarterPresence(state: Dict, player: number, params: Dict): boolean {
+  const required = Number(get(params, 'count', 1));
+  const minDist = Number(get(params, 'min_distance_from_center', 6.0));
+  const exclude = arrOf(get(params, 'exclude', []));
+  const size = dictOf(get(dictOf(get(state, 'board', {})), 'size', {}));
+  const bw = Number(get(size, 'width', 44));
+  const bh = Number(get(size, 'height', 60));
+  const cx = bw / 2.0;
+  const cy = bh / 2.0;
+  const quarters = [
+    { min_x: 0, max_x: cx, min_y: 0, max_y: cy },
+    { min_x: cx, max_x: bw, min_y: 0, max_y: cy },
+    { min_x: 0, max_x: cx, min_y: cy, max_y: bh },
+    { min_x: cx, max_x: bw, min_y: cy, max_y: bh },
+  ];
+  const all = units(state);
+  const minDistPx = minDist * 40.0;
+  const centre = vec(cx * 40.0, cy * 40.0);
+  let withPresence = 0;
+  for (const q of quarters) {
+    const qMin = vec(q.min_x * 40.0, q.min_y * 40.0);
+    const qMax = vec(q.max_x * 40.0, q.max_y * 40.0);
+    let has = false;
+    for (const unitId of Object.keys(all)) {
+      if (has) break;
+      const unit = dictOf(all[unitId]);
+      if (get(unit, 'owner', 0) !== player) continue;
+      if (isUnitExcluded(unit, exclude)) continue;
+      if (isUnitWhollyInRect(unit, qMin, qMax) && isUnitFarFromPoint(unit, centre, minDistPx)) has = true;
+    }
+    if (has) withPresence += 1;
+  }
+  return withPresence >= required;
+}
+
+/** A `{min, max}` rect (px, float32 Vector2 corners) as SMM._get_own_territory_rect returns it; null = Godot's {}. */
+export interface PxRect {
+  min: V;
+  max: V;
+}
+
+/**
+ * SMM._get_own_territory_rect (SecondaryMissionManager.gd:1838-1859), also read
+ * by ShootingPhase (Plunder, ShootingPhase.gd:2685): "your territory"
+ * approximated as the board half holding the player's deployment zone, split
+ * along the axis where the zone centroid (float32 Vector2 sum / point count)
+ * deviates most from the board centre. null when the player has no zone.
+ */
+export function ownTerritoryRect(state: Dict, player: number): PxRect | null {
+  const zone = deploymentZonePolygonPx(state, player);
+  if (zone.length === 0) return null;
+  const size = dictOf(get(dictOf(get(state, 'board', {})), 'size', {}));
+  const boardW = Number(get(size, 'width', 44)) * 40.0;
+  const boardH = Number(get(size, 'height', 60)) * 40.0;
+  let centroid: V = vec(0, 0);
+  for (const p of zone) centroid = add(centroid, p);
+  centroid = divS(centroid, zone.length);
+  const center = vec(boardW / 2.0, boardH / 2.0);
+  const d = sub(centroid, center);
+  if (Math.abs(d.x) >= Math.abs(d.y)) {
+    if (d.x <= 0) return { min: vec(0, 0), max: vec(center.x, boardH) };
+    return { min: vec(center.x, 0), max: vec(boardW, boardH) };
+  }
+  if (d.y <= 0) return { min: vec(0, 0), max: vec(boardW, center.y) };
+  return { min: vec(0, center.y), max: vec(boardW, boardH) };
+}
+
+/** SMM._is_unit_partly_in_rect: any alive positioned model's centre (float32) inside the rect (inclusive); false for null. */
+export function isUnitPartlyInRect(unit: Dict, rect: PxRect | null): boolean {
+  if (rect === null) return false;
+  for (const m of arrOf(get(unit, 'models', []))) {
+    if (!isAlive(m)) continue;
+    const p = posPx(get(m, 'position', null));
+    if (p === null) continue;
+    if (p.x >= rect.min.x && p.x <= rect.max.x && p.y >= rect.min.y && p.y <= rect.max.y) return true;
+  }
+  return false;
 }

@@ -61,12 +61,13 @@ test('hook manifest: every codex hook, every call site cites a Godot line that c
       const m = /^(\S+):(\d+) (\w*) -> (\S+)$/.exec(site);
       assert.ok(m, `bad site "${site}"`);
       const line = godotLine(m[1], Number(m[2]));
-      assert.ok(new RegExp(`\\b${name}\\b`).test(line), `${name}: ${m[1]}:${m[2]} does not mention it: ${line.trim()}`);
+      const godot = spec.godotName ?? name; // a SPLITS hook keeps its Godot function name
+      assert.ok(new RegExp(`\\b${godot}\\b`).test(line), `${name}: ${m[1]}:${m[2]} does not mention ${godot}: ${line.trim()}`);
       sites++;
     }
     for (const impl of spec.impls) {
       const m = /^(\S+):(\d+)$/.exec(impl)!;
-      assert.match(godotLine(m[1], Number(m[2])), new RegExp(`func\\s+${name}\\s*\\(`), `${name} impl ${impl}`);
+      assert.match(godotLine(m[1], Number(m[2])), new RegExp(`func\\s+${spec.godotName ?? name}\\s*\\(`), `${name} impl ${impl}`);
     }
   }
   assert.ok(sites >= 650, `${sites} sites`);
@@ -102,6 +103,7 @@ test('no hooks registered: every codex hook is a no-op returning its neutral val
     switch (spec.kind) {
       case 'each':
       case 'concat':
+      case 'accumulate':
         assert.deepEqual(got, [], name);
         break;
       case 'fold':
@@ -124,7 +126,22 @@ test('no hooks registered: every codex hook is a no-op returning its neutral val
     }
   }
   assert.equal(codex.registeredCount, 0);
-  for (const k of ['each', 'any', 'fold', 'sum', 'concat', 'first', 'min_positive', 'pipe']) assert.ok((kinds.get(k) ?? 0) > 0, `no ${k} hooks`);
+  for (const k of ['each', 'any', 'fold', 'sum', 'concat', 'first', 'min_positive', 'pipe', 'accumulate']) assert.ok((kinds.get(k) ?? 0) > 0, `no ${k} hooks`);
+});
+
+test('accumulate: each implementation sees the caller list plus the earlier items (BasePhase.gd:83-100)', () => {
+  const codex = new CodexHooks();
+  const ctx = createContext({ registry: registry(), codex });
+  const env: HookEnv = { ctx, state: baseState(Phase.COMMAND) };
+  const seen: unknown[][] = [];
+  const queue = (src: string) => (_e: HookEnv, _phase: number, existing?: unknown[]) => {
+    seen.push([...(existing ?? [])]);
+    return (existing ?? []).some((x) => (x as { player: number }).player === 1) ? [] : [{ player: 1, src }];
+  };
+  codex.register('phase_start_entries', queue('A'), 'A').register('phase_start_entries', queue('B'), 'B');
+  const pre = [{ player: 2, src: 'pre' }];
+  assert.deepEqual(codex.accumulate('phase_start_entries', env, Phase.COMMAND, pre), [{ player: 1, src: 'A' }], 'B skips the player A queued');
+  assert.deepEqual(seen, [pre, [...pre, { player: 1, src: 'A' }]]);
 });
 
 test('codex hooks combine in registration order (fold, any, sum, concat, first, each)', () => {

@@ -19,10 +19,12 @@ import { Phase } from '../src/state/schema.ts';
 import { PhaseRegistry, createContext, seatsFromState } from '../src/core/index.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { SETUP_PHASE_HANDLERS } from '../src/phases/setup/index.ts';
-import { engineRegistry, formatSegment, fromBundle, phaseSegments, replayPhaseSegments, replaySegments, SEGMENT_PHASE_ORDER } from '../src/replay/index.ts';
+import { engineRegistry, formatSegment, fromBundle, phaseSegments, PORTED_PHASE_HANDLERS, replayPhaseSegments, replaySegments, SEGMENT_PHASE_ORDER } from '../src/replay/index.ts';
+import { segmentContext } from '../src/replay/segments.ts';
 import type { ReplaySource, ReplayStep, SegmentOptions, SegmentReport } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
+import { recordedMissions } from './support/recorded-missions.ts';
 
 type Obj = { [key: string]: any };
 
@@ -64,14 +66,17 @@ for (const file of CF) {
     assert.equal(ftr.actionsReplayed, ftr.actions);
     assert.equal(ftr.exitPhase, Phase.SCOUT);
 
-    // SCOUT: auto-completes into COMMAND (no handler); every exit write the engine made is Godot's.
+    // SCOUT: auto-completes into COMMAND (2.11). COMMAND's entry runs Y1's real 2.10 ports (secondary deck,
+    // 11e primary turn start) with no stand-in: the COMMAND entry hits Godot's hash point exactly.
     const scout = one(plain, Phase.SCOUT);
-    assert.equal(scout.status, 'exact_to_exit', formatSegment(scout));
-    assert.equal(scout.stop?.reason, 'no_handler');
+    assert.equal(scout.status, 'exact', formatSegment(scout));
+    assert.equal(scout.phaseChangesMatched, 2, 'the SCOUT entry and the COMMAND entry');
     assert.equal(scout.exitPhase, Phase.COMMAND);
-    assert.deepEqual(scout.exitCheck?.wrong, []);
-    assert.ok(scout.exitCheck!.reproduced > 0, 'meta.phase at least');
     assert.ok(scout.entry.rngCounter! >= 1, 'after the first-turn roll-off');
+    const scoutRm = recordedMissions(source);
+    const scoutWith = replaySegments(source, Phase.SCOUT, scoutRm.options(UI));
+    assert.equal(scoutWith.length, 1);
+    assert.equal(scoutWith[0].status, 'exact', formatSegment(scoutWith[0]));
 
     // DEPLOYMENT / REDEPLOYMENT: the engine misses only MissionManager's objective-control refresh on REDEPLOYMENT entry.
     for (const p of [Phase.DEPLOYMENT, Phase.REDEPLOYMENT]) {
@@ -128,14 +133,17 @@ test('the entry continues Godot: RNG counter and AI window-decision cursor of th
 test('an unported phase stops with no_handler at its first segment', () => {
   const source = load(CF[0]);
   const reg = engineRegistry();
+  // With SHOOTING (2.13) and FIGHT (2.15) merged every phase of the recording has a ported handler.
   const unported = SEGMENT_PHASE_ORDER.filter((p) => reg.get(p) === undefined && phaseSegments(source, p).length > 0);
-  assert.ok(unported.length > 0, 'some phase is still unported');
-  for (const p of unported) {
-    const [first] = replaySegments(source, p, UI);
-    assert.equal(first.status, 'stopped', formatSegment(first));
-    assert.equal(first.stop?.reason, 'no_handler', formatSegment(first));
-    assert.equal(first.actionsReplayed, 0);
-  }
+  assert.deepEqual(unported, [], 'every phase with segments is ported');
+  // The no_handler stop itself: a registry without FIGHT stops the first FIGHT segment on entry, nothing replayed.
+  const withoutFight: SegmentOptions['ctxFor'] = (src, entry) =>
+    segmentContext(src, entry, { registry: new PhaseRegistry(PORTED_PHASE_HANDLERS.filter((h) => h.phase !== Phase.FIGHT)) });
+  const [first] = replaySegments(source, Phase.FIGHT, { ...UI, ctxFor: withoutFight });
+  assert.equal(first.status, 'stopped', formatSegment(first));
+  assert.equal(first.stop?.reason, 'no_handler', formatSegment(first));
+  assert.match(first.stop!.detail, /no handler to enter FIGHT/, formatSegment(first));
+  assert.equal(first.actionsReplayed, 0);
   // Deterministic: a registry without SCOUT stops the SCOUT segment on entry, and FIRST_TURN_ROLLOFF on its exit.
   const ctxFor: SegmentOptions['ctxFor'] = (src, entry) =>
     createContext({
@@ -174,16 +182,18 @@ test('CLI --segments and replay:coverage --by-phase', () => {
   const f = path(CF[0]);
   const out = execFileSync(process.execPath, ['src/replay/cli.ts', '--segments=FIRST_TURN_ROLLOFF,scout', f], { cwd: ENGINE, encoding: 'utf8' });
   assert.match(out, /FIRST_TURN_ROLLOFF#0 .* — EXACT\n/);
-  assert.match(out, /SCOUT#0 .* — EXACT up to the exit: no handler for COMMAND/);
+  assert.match(out, /SCOUT#0 .* — EXACT\n/);
   assert.match(out, /FIRST_TURN_ROLLOFF: 1\/1 segments exact/);
   const json = JSON.parse(execFileSync(process.execPath, ['src/replay/cli.ts', '--json', '--segments=SCOUT', f], { cwd: ENGINE, encoding: 'utf8' }));
   assert.equal(json.length, 1);
-  assert.equal(json[0].status, 'exact_to_exit');
+  assert.equal(json[0].status, 'exact');
   const matrix = execFileSync(process.execPath, ['src/replay/coverage.ts', '--by-phase', f], { cwd: ENGINE, encoding: 'utf8' });
   assert.match(matrix, /^game\s+DEPLOYMENT\s+REDEPLOYMENT\s+FIRST_TURN_ROLLOFF\s+SCOUT\s+COMMAND\s+MOVEMENT/);
   assert.match(matrix, /TOTAL \(1 games\)/);
   assert.match(matrix, /first stop per game and phase:/);
   const rows = JSON.parse(execFileSync(process.execPath, ['src/replay/coverage.ts', '--by-phase', '--json', f], { cwd: ENGINE, encoding: 'utf8' }));
   assert.deepEqual({ exact: rows[0].phases.FIRST_TURN_ROLLOFF.exact, total: rows[0].phases.FIRST_TURN_ROLLOFF.total }, { exact: 1, total: 1 });
-  assert.equal(rows[0].phases.SCOUT.exactToExit, 1);
+  assert.deepEqual({ exact: rows[0].phases.SCOUT.exact, total: rows[0].phases.SCOUT.total }, { exact: 1, total: 1 });
+  // COMMAND runs the real 2.10 missions; its first stop is the Phase 4 AI answer to a when-drawn card.
+  assert.match(rows[0].phases.COMMAND.firstStop, /unported_rule .*4 AI \(session AI4\)\): AIPlayer\._on_secondary_requires_interaction/);
 });

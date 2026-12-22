@@ -1,0 +1,281 @@
+// CustodesCommon.gd helpers that src/codex/common.ts does not cover (checklist
+// 3.3): engagement (RulesEngine.check_units_in_engagement_range /
+// is_unit_engaged, src/rules/engagement.ts), group distances, the enemy /
+// friendly "heads", objective range (MissionManager.model_in_objective_range),
+// line of sight (RulesEngine._has_los_to_target_unit) and the scratch-state
+// runner Godot's "apply the diffs, then keep reading GameState" code needs.
+//
+// Every helper reads the state it is given (Godot: GameState.state through
+// CustodesCommon.state()); nothing is global.
+
+import { applyChanges, cloneValue } from '../../core/diff.ts';
+import type { Change } from '../../core/diff.ts';
+import { Tx } from '../../core/tx.ts';
+import type { HookEnv } from '../hooks.ts';
+import { unported } from '../../phases/unported.ts';
+import { modelInObjectiveRange } from '../../missions/objectiveRange.ts';
+import { stateTerrainPieces } from '../../missions/util.ts';
+import { checkUnitsInEngagementRange, isUnitEngaged } from '../../rules/engagement.ts';
+import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.ts';
+import { gdFormat, str as gdStr } from '../../compat/format.ts';
+import { attachedGroupIds, gbool, gint, gstr, hasKeyword, headId, isAlive, isOnBattlefieldPlaced, unit, unitDistanceInches, units } from '../common.ts';
+import type { Dict } from '../common.ts';
+
+export const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
+export const arrOr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+export const hasKey = (o: unknown, k: string): boolean => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
+export const flagsOfUnit = (u: unknown): Dict => dictOr(dictOr(u).flags);
+
+/** CustodesCommon.log_info / game_log: both to the injected logger (Godot: DebugLogger / GameEventLog). */
+export function logInfo(env: HookEnv, msg: string): void {
+  env.ctx.logger.info(msg);
+}
+
+export function logError(env: HookEnv, msg: string): void {
+  env.ctx.logger.error(msg);
+}
+
+/** Godot `"%.1f" % x` and friends. */
+export { gdFormat, gdStr };
+
+// --- engagement (CustodesCommon.gd:175-205, 272-291) ---------------------------------
+
+/** CustodesCommon.is_engaged(unit_id) = RulesEngine.is_unit_engaged. */
+export function isEngaged(state: Dict, unitId: string): boolean {
+  return isUnitEngaged(unitId, state);
+}
+
+/** CustodesCommon.engaged_enemy_ids: enemy unit ids engaged with any component of `unitId`'s Attached unit (board order). */
+export function engagedEnemyIds(state: Dict, unitId: string): string[] {
+  const out: string[] = [];
+  const all = units(state);
+  const owner = gint(unit(state, unitId).owner, 0);
+  for (const gid of attachedGroupIds(state, unitId)) {
+    const gu = dictOr(all[gid]);
+    if (Object.keys(gu).length === 0 || !isAlive(gu)) continue;
+    for (const eid of Object.keys(all)) {
+      const eu = dictOr(all[eid]);
+      if (gint(eu.owner, 0) === owner || !isOnBattlefieldPlaced(eu) || out.includes(eid)) continue;
+      if (checkUnitsInEngagementRange(gu, eu, state)) out.push(eid);
+    }
+  }
+  return out;
+}
+
+/** CustodesCommon.group_engaged_with: any component of `aId` engaged with any component of `bId`. */
+export function groupEngagedWith(state: Dict, aId: string, bId: string): boolean {
+  for (const ga of attachedGroupIds(state, aId)) {
+    const ua = unit(state, ga);
+    if (Object.keys(ua).length === 0 || !isAlive(ua)) continue;
+    for (const gb of attachedGroupIds(state, bId)) {
+      const ub = unit(state, gb);
+      if (Object.keys(ub).length === 0 || !isAlive(ub)) continue;
+      if (checkUnitsInEngagementRange(ua, ub, state)) return true;
+    }
+  }
+  return false;
+}
+
+// --- distances / groups (CustodesCommon.gd:236-276) --------------------------------
+
+/** CustodesCommon.nearest_enemy_inches(u): Infinity when no enemy unit is on the battlefield. */
+export function nearestEnemyInches(state: Dict, u: Dict): number {
+  const owner = gint(u.owner, 0);
+  let best = Infinity;
+  const all = units(state);
+  for (const eid of Object.keys(all)) {
+    const eu = dictOr(all[eid]);
+    if (gint(eu.owner, 0) === owner || !isOnBattlefieldPlaced(eu)) continue;
+    best = Math.min(best, unitDistanceInches(u, eu));
+  }
+  return best;
+}
+
+/**
+ * `nearestEnemyInches(state, u) <= inches` with an early exit: true at the first enemy unit on the
+ * battlefield whose unitDistanceInches is <= inches (the same per-unit distances, so the same answer).
+ */
+export function anyEnemyWithinInches(state: Dict, u: Dict, inches: number): boolean {
+  const owner = gint(u.owner, 0);
+  const all = units(state);
+  for (const eid of Object.keys(all)) {
+    const eu = dictOr(all[eid]);
+    if (gint(eu.owner, 0) === owner || !isOnBattlefieldPlaced(eu)) continue;
+    const d = unitDistanceInches(u, eu);
+    // NaN: Math.min would make the nearest distance NaN, and `NaN > inches` is false — in range.
+    if (d <= inches || Number.isNaN(d)) return true;
+  }
+  return false;
+}
+
+/** CustodesCommon.group_has_keyword. */
+export function groupHasKeyword(state: Dict, unitId: string, keyword: string): boolean {
+  for (const gid of attachedGroupIds(state, unitId)) {
+    const gu = unit(state, gid);
+    if (Object.keys(gu).length > 0 && hasKeyword(gu, keyword)) return true;
+  }
+  return false;
+}
+
+/** CustodesCommon.group_union: every component's models merged ({owner, models, id = head}). */
+export function groupUnion(state: Dict, unitId: string): Dict {
+  const models: unknown[] = [];
+  const owner = gint(unit(state, unitId).owner, 0);
+  for (const gid of attachedGroupIds(state, unitId)) for (const m of arrOr(unit(state, gid).models)) models.push(m);
+  return { owner, models, id: headId(state, unitId) };
+}
+
+/** CustodesKatah._group_union (no id field). */
+export function katahGroupUnion(state: Dict, head: string): Dict {
+  const models: unknown[] = [];
+  const owner = gint(unit(state, head).owner, 0);
+  for (const gid of attachedGroupIds(state, head)) for (const m of arrOr(unit(state, gid).models)) models.push(m);
+  return { owner, models };
+}
+
+/** CustodesCommon.group_distance_inches. */
+export function groupDistanceInches(state: Dict, aId: string, bId: string): number {
+  return unitDistanceInches(groupUnion(state, aId), groupUnion(state, bId));
+}
+
+/** CustodesCommon.friendly_heads(player): one id per (Attached) unit on the battlefield, board order. */
+export function friendlyHeads(state: Dict, player: number): string[] {
+  const out: string[] = [];
+  for (const uid of Object.keys(units(state))) {
+    const head = headId(state, uid);
+    if (out.includes(head)) continue;
+    const hu = unit(state, head);
+    if (gint(hu.owner, 0) !== player || !isOnBattlefieldPlaced(hu)) continue;
+    out.push(head);
+  }
+  return out;
+}
+
+/** CustodesCommon.enemy_heads(player). */
+export function enemyHeads(state: Dict, player: number): string[] {
+  const out: string[] = [];
+  for (const uid of Object.keys(units(state))) {
+    const head = headId(state, uid);
+    if (out.includes(head)) continue;
+    const hu = unit(state, head);
+    const o = gint(hu.owner, 0);
+    if (o === player || o === 0 || !isOnBattlefieldPlaced(hu)) continue;
+    out.push(head);
+  }
+  return out;
+}
+
+/** CustodesCommon.group_label (re-exported shape: "Guard + Blade Champion"). */
+export { groupLabel, groupTargetEntry as targetEntry } from '../common.ts';
+
+/** `u.attached_to != null and str(u.attached_to) != ""`. */
+export function isAttachedTo(u: Dict): boolean {
+  const a = u.attached_to;
+  return a !== null && a !== undefined && gstr(a) !== '';
+}
+
+// --- objectives (CustodesCommon.gd:378-412) ------------------------------------------
+
+export function objectives(state: Dict): Dict[] {
+  return arrOr(dictOr(state.board).objectives) as Dict[];
+}
+
+/** MissionManager.model_in_objective_range(m, obj) (terrain-aware, the live terrain). */
+export function modelInObjRange(state: Dict, m: Dict, obj: Dict): boolean {
+  return modelInObjectiveRange(m, obj, stateTerrainPieces(state));
+}
+
+/** CustodesCommon.group_in_objective_range(unit_id, obj, include_dead). */
+export function groupInObjectiveRange(state: Dict, unitId: string, obj: Dict, includeDead = false): boolean {
+  for (const gid of attachedGroupIds(state, unitId)) {
+    for (const m0 of arrOr(unit(state, gid).models)) {
+      const m = dictOr(m0);
+      if (m.position === null || m.position === undefined) continue;
+      if (!includeDead && !gbool(m.alive ?? true)) continue;
+      let probe = m;
+      if (!gbool(m.alive ?? true)) probe = { ...cloneValue(m), alive: true };
+      if (modelInObjRange(state, probe, obj)) return true;
+    }
+  }
+  return false;
+}
+
+export function groupInRangeOfAnyObjective(state: Dict, unitId: string): boolean {
+  for (const obj of objectives(state)) if (groupInObjectiveRange(state, unitId, obj)) return true;
+  return false;
+}
+
+// --- line of sight -------------------------------------------------------------------
+
+/** RulesEngine._has_los_to_target_unit(from, to, state) with the codex hooks (hidden gate). */
+export function hasLos(env: HookEnv, state: Dict, fromId: string, toId: string): boolean {
+  return hasLosToTargetUnit(fromId, toId, state, { memo: createTargetingMemo(), env: { ctx: env.ctx, state } });
+}
+
+// --- scratch state: Godot code that applies diffs and keeps reading ---------------------
+
+/**
+ * Run `fn` against a deep copy of `state` with a Tx over it: whatever `fn`
+ * applies (tx.apply / scratch.apply) is visible to its later reads, as in
+ * Godot where the codex applied its diffs to GameState mid-function. Returns
+ * every applied change in order (the hook returns them; its caller applies
+ * them to the real state once).
+ */
+export function withScratch<T>(state: Dict, fn: (scratch: Scratch) => T): { result: T; diffs: Change[] } {
+  const s = new Scratch(state);
+  const result = fn(s);
+  return { result, diffs: s.collected() };
+}
+
+export class Scratch {
+  readonly state: Dict;
+  readonly tx: Tx;
+  readonly #own: Change[][] = [];
+  readonly #order: Array<{ kind: 'own'; i: number } | { kind: 'tx'; i: number }> = [];
+  #txSeen = 0;
+
+  constructor(state: Dict) {
+    this.state = cloneValue(state);
+    this.tx = new Tx(this.state);
+  }
+
+  /** Apply changes to the copy (Common.apply_diffs). */
+  apply(changes: Change[]): void {
+    this.#syncTx();
+    if (changes.length === 0) return;
+    applyChanges(this.state, changes);
+    this.#own.push(changes.slice());
+    this.#order.push({ kind: 'own', i: this.#own.length - 1 });
+  }
+
+  #syncTx(): void {
+    while (this.#txSeen < this.tx.batches.length) this.#order.push({ kind: 'tx', i: this.#txSeen++ });
+  }
+
+  collected(): Change[] {
+    this.#syncTx();
+    const out: Change[] = [];
+    for (const o of this.#order) out.push(...(o.kind === 'own' ? this.#own[o.i] : this.tx.batches[o.i].changes));
+    return out;
+  }
+}
+
+// --- CommandPhase statics the codex calls (checklist 2.11, session Y2) -------------------
+
+/**
+ * CommandPhase._get_effective_leadership / _has_battle_shock_immunity, which
+ * the Custodes forced battle-shock rolls read (Huntress' Eye, Shadowkeepers
+ * Kaptaris). The Command phase (2.11) owns them: they are injected as
+ * `ctx.services.CommandPhase`; without them the roll throws UnportedRuleError.
+ */
+export interface CommandPhaseQueries {
+  _get_effective_leadership(state: Dict, unitId: string): number;
+  _has_battle_shock_immunity(keywords: unknown[], abilities: unknown[]): boolean;
+}
+
+export function commandPhaseQueries(env: HookEnv): CommandPhaseQueries {
+  const q = (env.ctx.services as { CommandPhase?: CommandPhaseQueries }).CommandPhase;
+  if (q === undefined) return unported('2.11 Command phase (session Y2)', 'CommandPhase._get_effective_leadership / _has_battle_shock_immunity', 'inject ctx.services.CommandPhase');
+  return q;
+}

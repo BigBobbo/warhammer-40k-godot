@@ -25,7 +25,8 @@ import type { Action, EngineContext, PhaseHandler, ProcessResult, State } from '
 import type { Tx } from '../../core/tx.ts';
 import { getPendingStratagemWindow, hasPendingStratagemWindow, resetBaseDiffs, windowBlocksPhaseCompletion, windowCtx } from './state.ts';
 import type { WindowPhaseSpec } from './state.ts';
-import { WINDOW_ACTION_TYPES, consumeWindowDiffs, processWindowAction, validateWindowAction } from './queue.ts';
+import { WINDOW_ACTION_TYPES, consumeWindowDiffs, openStratagemWindows, processWindowAction, validateWindowAction } from './queue.ts';
+import type { WindowEntry } from './state.ts';
 import { evSnapshot, windowEventsBegin, windowEventsEnd, windowEventsFlush } from './events.ts';
 
 /** Actions that stay legal while a window is pending (BasePhase._window_exempt_action). */
@@ -44,6 +45,18 @@ export function withStratagemWindows(handler: PhaseHandler, spec: WindowPhaseSpe
       w.run.evBaseline = evSnapshot(state);
       const r = handler.enter?.(ctx, state, tx);
       windowEventsFlush(w, null);
+      // BasePhase._cus11e_open_phase_start_window (BasePhase.gd:107-110, 589-597): Codex: Adeptus
+      // Custodes "at the start of any phase" enhancements, a rule-only window opened only when
+      // someone has an offer, and only if this phase is still current (an entry that ended the
+      // phase skips it).
+      if (Number(state.meta.phase) === handler.phase && ctx.codex.has('enh')) {
+        const enh = ctx.codex.first('enh', { ctx, state }) as { phase_start_window_entries?: () => WindowEntry[] } | null;
+        const entries = enh?.phase_start_window_entries?.() ?? [];
+        if (entries.length > 0) {
+          ctx.logger.info(`[StratagemWindow] start of phase ${handler.phase} — Codex: Adeptus Custodes enhancement window(s) for ${JSON.stringify(entries.map((e) => e.player))}`);
+          openStratagemWindows(w, entries, '', {});
+        }
+      }
       consumeWindowDiffs(w);
       return r;
     },
@@ -78,6 +91,8 @@ export function withStratagemWindows(handler: PhaseHandler, spec: WindowPhaseSpe
       return result;
     },
     shouldComplete: handler.shouldComplete,
+    unrecordedCompletion: handler.unrecordedCompletion,
+    endOfFrame: handler.endOfFrame,
     completionHold(ctx: EngineContext, state: State) {
       if (windowBlocksPhaseCompletion(state)) return 'stratagem_window';
       return handler.completionHold?.(ctx, state) ?? null;

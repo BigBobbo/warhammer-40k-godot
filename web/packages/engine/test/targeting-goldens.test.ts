@@ -18,7 +18,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bundleUrl } from './support/bundle-path.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 import { gunzipSync } from 'node:zlib';
 import { parseGolden, plain } from './support/godot-golden.ts';
 import { targetingDeps } from './support/targeting-deps.ts';
@@ -259,7 +259,7 @@ for (const c of G.generated as Obj[]) {
 
 for (const [bundleId, cases] of Object.entries(G.replay as Obj)) {
   test(`replay ${bundleId}`, async (t) => {
-    const url = bundleUrl(bundleId);
+    const url = oracleBundleUrl(bundleId);
     assert.ok(url, `bundle ${bundleId} missing`);
     const B = parseGodotJson(gunzipSync(readFileSync(url)).toString('utf8')) as Obj;
     const byIndex = new Map<number, Obj>();

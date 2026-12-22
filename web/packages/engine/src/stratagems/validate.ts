@@ -5,10 +5,10 @@
 //
 // Codex call sites go through ctx.codex hooks (src/codex/hooks.ts) under their
 // Godot names; with nothing registered each returns its neutral value (the
-// codex-free army). Hook names shared by several codex modules (e.g.
-// stratagem_cp_discount, stratagem_override) are called once per Godot site
-// with that site's arguments: a Phase 3 implementation must answer only for
-// its own module's calls.
+// codex-free army). The per-module CP discounts are one hook per Godot module
+// (gen-codex-hooks SPLITS: stratagem_cp_discount = Orks, sw_ability_ /
+// sw_detachment_ / sm_detachment_ / sm_ability_c_ / sm_ability_a_cp_discount);
+// stratagem_override is one first-applies chain.
 
 import type { EngineContext } from '../engine/context.ts';
 import { str as gdStr } from '../compat/format.ts';
@@ -81,16 +81,32 @@ export function codexStratagemOverride(ctx: EngineContext, state: State, player:
 /** {discount, source, …} of StratagemManager._sw11e_cp_discount (SWDetachments11e Countercharge), {} when none. */
 export function swCpDiscount(ctx: EngineContext, state: State, player: number, stratagemId: string, targetUnitId: string): Dict {
   if (targetUnitId === '') return {};
-  const d = ctx.codex.first('stratagem_cp_discount', env(ctx, state), player, stratagemId, targetUnitId) as Dict | undefined;
+  const d = ctx.codex.first('sw_detachment_cp_discount', env(ctx, state), player, stratagemId, targetUnitId) as Dict | undefined;
   return isDict(d) ? d : {};
 }
 
-/** A per-target numeric discount hook (Ork TRAMPLASQUIG, SW ANCIENT TACTICIAN, SM Honour or Death / Teleport Homer): 0 neutral. */
-function numericDiscount(ctx: EngineContext, state: State, ...args: [number, string, string]): number {
-  const v = ctx.codex.first('stratagem_cp_discount', env(ctx, state), ...args) as unknown;
-  if (typeof v === 'number') return v;
-  if (isDict(v)) return gdInt(get(v, 'discount', 0));
-  return 0;
+/** {discount, source, player, target} of SMDetachmentsB.stratagem_cp_discount (Laurels of Vigilance), {} when none. */
+export function smLaurelsDiscount(ctx: EngineContext, state: State, player: number, stratagemId: string, targetUnitId: string): Dict {
+  const d = ctx.codex.first('sm_detachment_cp_discount', env(ctx, state), player, stratagemId, targetUnitId) as Dict | undefined;
+  return isDict(d) ? d : {};
+}
+
+/**
+ * The per-module numeric discounts, each its own hook (gen-codex-hooks SPLITS; Godot calls
+ * each module at its own site): Ork TRAMPLASQUIG (name, target), SW ANCIENT TACTICIAN
+ * (player, target), SM Honour or Death / Teleport Homer (player, id, target). 0 = none.
+ */
+export function orkCpDiscount(ctx: EngineContext, state: State, stratName: string, targetUnitId: string): number {
+  return gdInt(ctx.codex.sum('stratagem_cp_discount', env(ctx, state), stratName, targetUnitId));
+}
+export function swAbilityCpDiscount(ctx: EngineContext, state: State, player: number, targetUnitId: string): number {
+  return gdInt(ctx.codex.sum('sw_ability_cp_discount', env(ctx, state), player, targetUnitId));
+}
+export function smHonourOrDeathDiscount(ctx: EngineContext, state: State, player: number, stratagemId: string, targetUnitId: string): number {
+  return gdInt(ctx.codex.sum('sm_ability_c_cp_discount', env(ctx, state), player, stratagemId, targetUnitId));
+}
+export function smTeleportHomerDiscount(ctx: EngineContext, state: State, player: number, stratagemId: string, targetUnitId: string): number {
+  return gdInt(ctx.codex.sum('sm_ability_a_cp_discount', env(ctx, state), player, stratagemId, targetUnitId));
 }
 
 /** StratagemManager.get_lord_of_deceit_cp_increase: +1 if the target is within 12" of an enemy unit with "Lord of Deceit". */
@@ -141,15 +157,15 @@ export function effectiveCost(ctx: EngineContext, state: State, player: number, 
   let cost = baseCpCost(ctx, state, strat, context);
   const swiftRuin = ctx.codex.any('swift_ruin_applies', e, player, strat, targetUnitId);
   if (swiftRuin && cost > 0) cost = Math.max(cost - 1, 0);
-  if (targetUnitId !== '' && cost > 0) cost = Math.max(cost - numericDiscount(ctx, state, player, gdStr(get(strat, 'name', '')), targetUnitId), 0); // OrkAbilities (name, target)
-  if (targetUnitId !== '' && cost > 0) cost = Math.max(cost - numericDiscount(ctx, state, player, '', targetUnitId), 0); // SWAbilities (player, target)
+  if (targetUnitId !== '' && cost > 0) cost = Math.max(cost - orkCpDiscount(ctx, state, gdStr(get(strat, 'name', '')), targetUnitId), 0); // OrkAbilities (name, target) :1010
+  if (targetUnitId !== '' && cost > 0) cost = Math.max(cost - swAbilityCpDiscount(ctx, state, player, targetUnitId), 0); // SWAbilities (player, target) :1013
   if (targetUnitId !== '') cost += lordOfDeceitCpIncrease(state, player, targetUnitId);
   const override = codexStratagemOverride(ctx, state, player, stratagemId, targetUnitId);
   cost = Math.max(0, cost + gdInt(get(override, 'cost_delta', 0)));
   cost = Math.max(0, cost - gdInt(get(swCpDiscount(ctx, state, player, stratagemId, targetUnitId), 'discount', 0)));
-  cost = Math.max(0, cost - numericDiscount(ctx, state, player, stratagemId, targetUnitId)); // SMDetachmentsB Laurels of Vigilance
-  cost = Math.max(0, cost - numericDiscount(ctx, state, player, stratagemId, targetUnitId)); // SMAbilitiesC Honour or Death
-  cost = Math.max(0, cost - numericDiscount(ctx, state, player, stratagemId, targetUnitId)); // SMAbilitiesA Teleport Homer
+  cost = Math.max(0, cost - gdInt(get(smLaurelsDiscount(ctx, state, player, stratagemId, targetUnitId), 'discount', 0))); // SMDetachmentsB Laurels of Vigilance :1024
+  cost = Math.max(0, cost - smHonourOrDeathDiscount(ctx, state, player, stratagemId, targetUnitId)); // SMAbilitiesC Honour or Death :1026
+  cost = Math.max(0, cost - smTeleportHomerDiscount(ctx, state, player, stratagemId, targetUnitId)); // SMAbilitiesA Teleport Homer :1028
   return { cost, swiftRuin, override };
 }
 
@@ -161,9 +177,9 @@ export function previewCpCost(ctx: EngineContext, state: State, player: number, 
   let cost = baseCpCost(ctx, state, strat, {});
   cost = Math.max(0, cost + gdInt(get(codexStratagemOverride(ctx, state, player, sid, targetUnitId), 'cost_delta', 0)));
   cost = Math.max(0, cost - gdInt(get(swCpDiscount(ctx, state, player, sid, targetUnitId), 'discount', 0)));
-  cost = Math.max(0, cost - numericDiscount(ctx, state, player, sid, targetUnitId));
-  cost = Math.max(0, cost - numericDiscount(ctx, state, player, sid, targetUnitId));
-  cost = Math.max(0, cost - numericDiscount(ctx, state, player, sid, targetUnitId));
+  cost = Math.max(0, cost - gdInt(get(smLaurelsDiscount(ctx, state, player, sid, targetUnitId), 'discount', 0))); // :115 Laurels of Vigilance
+  cost = Math.max(0, cost - smHonourOrDeathDiscount(ctx, state, player, sid, targetUnitId)); // :116 Honour or Death
+  cost = Math.max(0, cost - smTeleportHomerDiscount(ctx, state, player, sid, targetUnitId)); // :117 Teleport Homer
   return cost;
 }
 
@@ -301,11 +317,14 @@ export function canUseStratagem(ctx: EngineContext, state: State, player: number
 
   if (stratagemId === 'fire_overwatch_11e' && targetUnitId !== '') {
     const rules = stratagemRules(ctx);
-    const reason = fireOverwatchShooterReason11e(ctx, state, rules, player, targetUnitId);
+    // StratagemManager.can_use_stratagem: `fo_board = GameState.create_snapshot()` (a deep copy):
+    // the queries' lazy loadout stamping (RulesEngine._ensure_loadout_resolved) stays off the live state.
+    const foBoard = structuredClone(state);
+    const reason = fireOverwatchShooterReason11e(ctx, foBoard, rules, player, targetUnitId);
     if (reason !== '') return no(`FIRE OVERWATCH: ${reason}`);
     const secondary = isDict(context) ? gdStr(get(context, 'secondary_id', '')) : '';
     if (secondary !== '') {
-      const legal = rules.snap_shooting_targets_11e(targetUnitId, state).some((t) => gdStr(t.unit_id) === secondary);
+      const legal = rules.snap_shooting_targets_11e(targetUnitId, foBoard).some((t) => gdStr(t.unit_id) === secondary);
       if (!legal) return no(`FIRE OVERWATCH: ${secondary} is not a legal snap-shooting target for ${targetUnitId} (15.09: one visible enemy unit within 24" that is an eligible target)`);
     }
   }

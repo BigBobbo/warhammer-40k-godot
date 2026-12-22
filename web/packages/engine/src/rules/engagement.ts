@@ -78,10 +78,34 @@ function erModels(unit: Dict): ErModel[] {
   for (const m of get(unit, 'models', []) as Dict[]) {
     if (!truthy(get(m, 'alive', true))) continue;
     if (isZero(modelPosPx(m))) continue;
-    const pm = pxModelFromState(m);
-    out.push({ pm, ext: baseExtentPx(pm.shape), elev: Number(get(m, 'elevation', 0.0)) });
+    out.push(erModelOf(m));
   }
   return out;
+}
+
+/**
+ * Perf (not in Godot): a model's prepared ErModel, kept per model dict and re-made whenever any
+ * field it is built from differs (position x / y, rotation, base type / size / dimensions,
+ * elevation; compared with Object.is). ErModels never leave this module and are never written.
+ */
+interface ErModelMemo { key: unknown[]; em: ErModel }
+const erModelMemo = new WeakMap<object, ErModelMemo>();
+function erModelKey(m: Dict): unknown[] {
+  const p = Object.hasOwn(m, 'position') ? m.position : null;
+  const d = m.base_dimensions;
+  return [
+    p === null || p === undefined, p?.x, p?.y, Object.hasOwn(m, 'rotation'), m.rotation,
+    m.base_type, m.base_mm, d === null || d === undefined, d?.length, d?.width, get(m, 'elevation', 0.0),
+  ];
+}
+function erModelOf(m: Dict): ErModel {
+  const key = erModelKey(m);
+  const hit = erModelMemo.get(m);
+  if (hit !== undefined && hit.key.length === key.length && hit.key.every((v, i) => Object.is(v, key[i]))) return hit.em;
+  const pm = pxModelFromState(m);
+  const em = { pm, ext: baseExtentPx(pm.shape), elev: Number(get(m, 'elevation', 0.0)) };
+  erModelMemo.set(m, { key, em });
+  return em;
 }
 
 /** Measurement.is_in_engagement_range_shape_aware on prepared models (er in inches). */

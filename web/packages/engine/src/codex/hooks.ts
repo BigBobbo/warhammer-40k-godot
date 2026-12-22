@@ -30,6 +30,10 @@
 //           (or not undefined) wins
 //   min_positive  RulesEngine._better_fnp over the implementations: the lowest
 //           positive value, 0 when none (FNP thresholds)
+//   accumulate  a list built module by module: each implementation receives in
+//           args[foldArg] the list so far (the caller's initial list plus the
+//           earlier implementations' items) and returns its own new items;
+//           the result is the new items in call order (phase_start_entries)
 //   pipe    called in order; each returns a dict, and when its `pipe.when` field
 //           is non-empty its `pipe.value` field replaces args[foldArg] for the
 //           next one (allocated_damage: {damage, note})
@@ -38,6 +42,7 @@ import { HOOK_SPECS } from './hook-sites.generated.ts';
 import type { HookArgs, HookKind, HookKinds, HookResult, HookSpec } from './hook-sites.generated.ts';
 import type { Change } from '../core/diff.ts';
 import type { EngineContext } from '../engine/context.ts';
+import type { Tx } from '../core/tx.ts';
 
 export { HOOK_SPECS };
 export type { Dict, HookArgs, HookKind, HookKinds, HookResult, HookSpec } from './hook-sites.generated.ts';
@@ -51,6 +56,14 @@ export type HooksOfKind<K extends HookKind> = { [N in HookName]: HookKinds[N] ex
 export interface HookEnv {
   readonly ctx: EngineContext;
   readonly state: { [key: string]: any };
+  /**
+   * The dispatch's transaction, when the call site has one: for the few codex
+   * functions that write GameState in place inside a query (e.g.
+   * OrkArmyRules11e.war_cry_available -> FactionAbilityManager
+   * .detect_faction_abilities' cache). Such an implementation applies those
+   * writes as a 'mid_action' batch and throws UnportedRuleError without a tx.
+   */
+  readonly tx?: Tx;
 }
 
 /** One implementation's return value. */
@@ -180,6 +193,25 @@ export class CodexHooks {
   }
 
   /**
+   * List hooks whose Godot implementations each apply their diffs before
+   * returning them (CommandPhase entry: OrkArmyRules11e / CustodesKatah /
+   * SWArmyRules11e .on_battle_round_start, the four on_command_phase_start):
+   * every implementation's diffs go to `apply` before the next one runs, so it
+   * reads them, as in Godot. Returns the concatenation.
+   */
+  concatApplied<N extends HooksOfKind<'concat'>>(name: N, env: HookEnv, apply: (changes: Change[]) => void, ...args: HookArgs[N]): HookResult[N] {
+    const out: unknown[] = [];
+    for (const r of this.#list(name, 'concat')) {
+      const v = r.impl(env, ...(args as unknown[]));
+      if (Array.isArray(v) && v.length > 0) {
+        apply(v as Change[]);
+        out.push(...v);
+      }
+    }
+    return out as HookResult[N];
+  }
+
+  /**
    * Single-answer hooks: the first implementation whose result is defined and
    * differs from the neutral value; else the neutral value (undefined when it
    * could not be derived from Godot: then the call site supplies it).
@@ -226,6 +258,20 @@ export class CodexHooks {
     return { value: a[i], results };
   }
 
+  /** List hooks built module by module (see the header): the items the implementations added. */
+  accumulate<N extends HooksOfKind<'accumulate'>>(name: N, env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
+    const i = HOOK_SPECS[name].foldArg ?? 0;
+    const a = (args as unknown as unknown[]).slice();
+    const base = Array.isArray(a[i]) ? (a[i] as unknown[]) : [];
+    const added: unknown[] = [];
+    for (const r of this.#list(name, 'accumulate')) {
+      a[i] = [...base, ...added];
+      const v = r.impl(env, ...a);
+      if (Array.isArray(v)) added.push(...v);
+    }
+    return added as HookResult[N];
+  }
+
   /**
    * `any` over the implementations from the named Godot scripts only (a call
    * site that consults a subset, e.g. ChargeMove11e.gd:48 -> CustodesAbilities
@@ -237,6 +283,58 @@ export class CodexHooks {
       if (r.impl(env, ...(args as unknown[]))) return true;
     }
     return false;
+  }
+
+  /**
+   * `first` over the implementations from the named Godot scripts only (a
+   * call site that asks one codex by name, e.g. FightPhase.gd:3128-3138
+   * `_cus11e_codex().fod_roll(...)` once that codex's is_fod_mode matched).
+   */
+  firstOf<N extends HooksOfKind<'first'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] | undefined {
+    const neutral = HOOK_SPECS[name].neutral;
+    for (const r of this.#list(name, 'first')) {
+      if (!scripts.includes(r.source.split('.')[0])) continue;
+      const v = r.impl(env, ...(args as unknown[]));
+      if (v !== undefined && !deepEqual(v, neutral)) return v as HookResult[N];
+    }
+    return neutralCopy(neutral);
+  }
+
+  /** `concat` over the implementations from the named Godot scripts only (a call site that calls one codex's function by name). */
+  concatOf<N extends HooksOfKind<'concat'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
+    const out: unknown[] = [];
+    for (const r of this.#list(name, 'concat')) {
+      if (!scripts.includes(r.source.split('.')[0])) continue;
+      const v = r.impl(env, ...(args as unknown[]));
+      if (Array.isArray(v)) out.push(...v);
+    }
+    return out as HookResult[N];
+  }
+
+  /**
+   * `fold` over the implementations from the named Godot scripts only, in
+   * registration (Godot) order: a site that threads a value through a subset
+   * of the codex functions (RulesEngine.gd:2822-2824 apply_hit_bits: Custodes
+   * then SM; :3328-3330 apply_wound_bits: SW then SM).
+   */
+  foldOf<N extends HooksOfKind<'fold'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
+    const list = this.#list(name, 'fold');
+    const i = HOOK_SPECS[name].foldArg ?? 0;
+    const a = (args as unknown as unknown[]).slice();
+    for (const r of list) if (scripts.includes(r.source.split('.')[0])) a[i] = r.impl(env, ...a);
+    return a[i] as HookResult[N];
+  }
+
+  /**
+   * Every implementation's raw result, in call order, whatever the hook's
+   * kind: for a site that combines the codex answers itself (EffectPrimitives
+   * get_effect_invuln takes the lowest positive invuln over the Ork and
+   * Custodes defence_mods_now, get_effect_minus_damage the maxi of each module).
+   */
+  results<N extends HookName>(name: N, env: HookEnv, ...args: HookArgs[N]): Array<{ source: string; value: unknown }> {
+    const spec = HOOK_SPECS[name] as HookSpec;
+    if (spec === undefined) throw new Error(`unknown codex hook "${String(name)}"`);
+    return (this.#impls.get(name) ?? []).map((r) => ({ source: r.source, value: r.impl(env, ...(args as unknown[])) }));
   }
 
   /** Call any hook by name with its own combination (tools and tests; ported sites use the typed methods). */

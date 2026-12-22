@@ -31,8 +31,10 @@ import { evaluateHitRoll, evaluateWoundRoll } from './sequence.ts';
 import type { DiceRng } from '../rules/dice.ts';
 import { applyMortalWounds } from '../damage/mortal-wounds.ts';
 import { unported } from '../phases/unported.ts';
+import { playerHasDetachment } from '../abilities/faction.ts';
 import { log, applyDiffToBoard } from './env.ts';
 import { cloneValue } from '../core/diff.ts';
+import { applyStateChanges } from '../core/index.ts';
 
 const FAM = '2.8 FactionAbilityManager';
 
@@ -178,11 +180,53 @@ export function getDedGlowyAmmoToughnessPenalty(env: HookEnv, target: Dict, boar
   return 0;
 }
 
-/** unit_has_waaagh_banner_lethal_hits (RulesEngine.gd:6407): ORKS + Waaagh! active first, then the aura scan. */
-export function unitHasWaaaghBannerLethalHits(attacker: Dict, _board: Dict): boolean {
+/** RulesEngine._unit_has_waaagh_banner: the exact ability name "Ghazghkull's Waaagh! Banner (Aura)". */
+function unitHasWaaaghBanner(unit: Dict): boolean {
+  for (const a of (get(metaOf(unit), 'abilities', []) ?? []) as unknown[]) {
+    const n = typeof a === 'string' ? a : isDict(a) ? get(a, 'name', '') : '';
+    if (n === "Ghazghkull's Waaagh! Banner (Aura)") return true;
+  }
+  return false;
+}
+
+/**
+ * unit_has_waaagh_banner_lethal_hits (RulesEngine.gd:6410-6476): an ORKS
+ * attacker with the Waaagh! active, within 12" edge-to-edge of a friendly,
+ * alive, not embarked unit with Ghazghkull's Waaagh! Banner (Aura) (its own
+ * unit always counts), scanning `board.units` in order.
+ */
+export function unitHasWaaaghBannerLethalHits(attacker: Dict, board: Dict, env?: HookEnv): boolean {
   if (!unitHasKeyword(attacker, 'ORKS')) return false;
   if (!isWaaaghActiveForUnit(attacker)) return false;
-  return unported(FAM, 'RulesEngine.unit_has_waaagh_banner_lethal_hits', "Ghazghkull's Waaagh! Banner aura scan (Orks, Phase 3)");
+  const owner = get(attacker, 'owner', 0);
+  const units = get(board, 'units', {}) as Dict;
+  for (const sid of Object.keys(units)) {
+    const src = units[sid] as Dict;
+    if (get(src, 'owner', 0) != owner) continue;
+    if (!((get(src, 'models', []) ?? []) as Dict[]).some((m) => truthy(get(m, 'alive', true)))) continue;
+    const emb = get(src, 'embarked_in', '');
+    if (emb !== null && emb !== '') continue;
+    if (!unitHasWaaaghBanner(src)) continue;
+    const aid = get(attacker, 'id', '');
+    if (aid !== '' && aid === get(src, 'id', '')) {
+      if (env) log(env, `RulesEngine: WAAAGH! BANNER — ${str(aid)} is source unit, LETHAL HITS granted (self-aura)`);
+      return true;
+    }
+    let min = Infinity;
+    for (const sm of (get(src, 'models', []) ?? []) as Dict[]) {
+      if (!truthy(get(sm, 'alive', true)) || get(sm, 'position', null) === null) continue;
+      for (const tm of (get(attacker, 'models', []) ?? []) as Dict[]) {
+        if (!truthy(get(tm, 'alive', true)) || get(tm, 'position', null) === null) continue;
+        const d = modelDistanceInches(sm, tm);
+        if (d < min) min = d;
+      }
+    }
+    if (min <= 12.0) {
+      if (env) log(env, `RulesEngine: WAAAGH! BANNER — attacker within 12" of Ghazghkull/Makari (${min.toFixed(1)}"), LETHAL HITS granted`);
+      return true;
+    }
+  }
+  return false;
 }
 
 // ── FactionAbilityManager static queries ──
@@ -232,19 +276,24 @@ function unitOrAttachedHasEnhancement(unit: Dict, name: string, units: Dict): bo
   return false;
 }
 
-/** FactionAbilityManager.targetin_gizmos_sustained: 0 without the enhancement (reads the live GameState units). */
+/** FactionAbilityManager.targetin_gizmos_sustained (:2292-2303): the 10e Rollin' Deff enhancement, 1 while the Waaagh! is active (reads the live GameState units). */
 export function targetinGizmosSustained(env: HookEnv, actor: Dict): number {
   if (!unitOrAttachedHasEnhancement(actor, "Targetin' Gizmos", get(env.state, 'units', {}) as Dict)) return 0;
-  return unported(FAM, 'FactionAbilityManager.targetin_gizmos_sustained', "Targetin' Gizmos (Orks, Phase 3)");
+  // WP-O5: in a Codex: Orks army whose detachments list it, the codex Targetin' Gizmos applies instead (FactionAbilityManager.gd:2301).
+  if (env.ctx.codex.anyOf('owns_name', ['OrkEnhancements11e'], env, actor, "Targetin' Gizmos")) return 0;
+  return isWaaaghActiveForUnit(actor) ? 1 : 0;
 }
 
-/** FactionAbilityManager.unit_has_more_dakka_waaagh_sustained: needs the player's detachments only for an ORKS INFANTRY/WALKER unit with the Waaagh! active. */
-export function unitHasMoreDakkaWaaaghSustained(unit: Dict): boolean {
+/**
+ * FactionAbilityManager.unit_has_more_dakka_waaagh_sustained (:973-981, not
+ * edition-gated): an ORKS INFANTRY/WALKER unit of a More Dakka! player with
+ * the Waaagh! active (player_has_detachment over the live state).
+ */
+export function unitHasMoreDakkaWaaaghSustained(env: HookEnv, unit: Dict): boolean {
   const owner = gdIntOf(get(unit, 'owner', 0));
-  if (owner <= 0) return false;
+  if (owner <= 0 || !playerHasDetachment(env.state, owner, 'More Dakka!')) return false;
   if (!(unitHasKeyword(unit, 'ORKS') && (unitHasKeyword(unit, 'INFANTRY') || unitHasKeyword(unit, 'WALKER')))) return false;
-  if (!isWaaaghActiveForUnit(unit)) return false;
-  return unported(FAM, 'FactionAbilityManager.unit_has_more_dakka_waaagh_sustained', 'player_has_detachment("More Dakka!") is manager state');
+  return isWaaaghActiveForUnit(unit);
 }
 
 /** get_s_gt_t_wound_penalty: WoundModifier.MINUS_ONE or NONE. */
@@ -558,7 +607,18 @@ const NO_WOUND_RR = WoundModifier.REROLL_ONES | WoundModifier.REROLL_FAILED | Wo
 /** magna_pick_index: the codex picks the die; with no implementation the call site never gets here. */
 function magnaPickIndex(env: HookEnv, evals: DieEval[], key: string): number {
   if (!env.ctx.codex.has('magna_pick_index')) return unported('3 codex', 'CustodesDetachments.magna_pick_index', 'a single-die re-roll source is active but no pick implementation is registered');
-  return gdIntOf(env.ctx.codex.sum('magna_pick_index', env, evals, key));
+  return gdIntOf(env.ctx.codex.first('magna_pick_index', env, evals, key) ?? -1);
+}
+
+/**
+ * A single-die re-roll ledger write (magna_imperator / machine_spirit /
+ * reroll_one _consume): Godot wrote a static Dictionary at once, read by the
+ * next attack of the same action. Here the ledger is state.phase_state.codex
+ * (outside the hashed view): the hook's diffs go into env.state immediately
+ * (they were dropped before; session Z5).
+ */
+function consume(env: HookEnv, diffs: unknown[]): void {
+  if (diffs.length > 0) applyStateChanges(env.state, diffs);
 }
 
 /** cus11e_magna_reroll_hit (MAGNA IMPERATOR / POWER OF THE MACHINE SPIRIT) */
@@ -570,8 +630,8 @@ export function cus11eMagnaRerollHit(env: HookEnv, actor: Dict, hitEvals: DieEva
   if (src === '') return out;
   const i = magnaPickIndex(env, hitEvals, 'is_hit');
   if (i < 0) return out;
-  if (src === 'Magna Imperator') env.ctx.codex.each('magna_imperator_consume', env, actor, 'hit');
-  else env.ctx.codex.each('machine_spirit_consume', env, actor, 'hit');
+  if (src === 'Magna Imperator') consume(env, env.ctx.codex.each('magna_imperator_consume', env, actor, 'hit'));
+  else consume(env, env.ctx.codex.each('machine_spirit_consume', env, actor, 'hit'));
   const newRaw = rng.rollD6(1)[0];
   const attackBs = i < bsPerAttack.length ? gdIntOf(bsPerAttack[i]) : bs;
   const ev = evaluateHitRoll(newRaw, attackBs, mods & ~NO_HIT_RR, crit, rng, failBand);
@@ -596,8 +656,8 @@ export function cus11eMagnaRerollWound(env: HookEnv, actor: Dict, woundEvals: Di
   if (src === '') return out;
   const i = magnaPickIndex(env, woundEvals, 'is_wound');
   if (i < 0) return out;
-  if (src === 'Magna Imperator') env.ctx.codex.each('magna_imperator_consume', env, actor, 'wound');
-  else env.ctx.codex.each('machine_spirit_consume', env, actor, 'wound');
+  if (src === 'Magna Imperator') consume(env, env.ctx.codex.each('magna_imperator_consume', env, actor, 'wound'));
+  else consume(env, env.ctx.codex.each('machine_spirit_consume', env, actor, 'wound'));
   const newRaw = rng.rollD6(1)[0];
   const ev = evaluateWoundRoll(newRaw, mods & ~NO_WOUND_RR, threshold, crit, rng);
   const oldRaw = get(woundEvals[i], 'raw', 0);
@@ -619,7 +679,7 @@ export function sm11eRerollOneHit(env: HookEnv, actor: Dict, isMelee: boolean, h
   if (src === '') return out;
   const i = magnaPickIndex(env, hitEvals, 'is_hit');
   if (i < 0) return out;
-  env.ctx.codex.each('reroll_one_consume', env, actor, 'hit', src);
+  consume(env, env.ctx.codex.each('reroll_one_consume', env, actor, 'hit', src));
   const newRaw = rng.rollD6(1)[0];
   const attackBs = i < bsPerAttack.length ? gdIntOf(bsPerAttack[i]) : bs;
   const ev = evaluateHitRoll(newRaw, attackBs, mods & ~NO_HIT_RR, crit, rng, failBand);
@@ -642,7 +702,7 @@ export function sm11eRerollOneWound(env: HookEnv, actor: Dict, isMelee: boolean,
   if (src === '') return out;
   const i = magnaPickIndex(env, woundEvals, 'is_wound');
   if (i < 0) return out;
-  env.ctx.codex.each('reroll_one_consume', env, actor, 'wound', src);
+  consume(env, env.ctx.codex.each('reroll_one_consume', env, actor, 'wound', src));
   const newRaw = rng.rollD6(1)[0];
   const ev = evaluateWoundRoll(newRaw, mods & ~NO_WOUND_RR, threshold, crit, rng);
   const oldRaw = get(woundEvals[i], 'raw', 0);
@@ -665,15 +725,14 @@ export function cus11eMeleeGrants(env: HookEnv, attacker: Dict, target: Dict, bo
 /** cus11e_melee_profile_bonus: the enhancement façade (enh) is absent codex-free -> {a:0, s:0, d:0, source:""}. */
 export function cus11eMeleeProfileBonus(env: HookEnv, attacker: Dict): Dict {
   const none = { a: 0, s: 0, d: 0, source: '' };
-  if (env.ctx.codex.has('enh')) return unported('3 codex', 'CustodesEnhancements.melee_profile_bonus', 'Custodes enhancement façade registered');
-  void attacker;
-  return none;
+  const e = env.ctx.codex.first('enh', env) as { melee_profile_bonus(a: Dict): Dict } | null | undefined;
+  return e ? e.melee_profile_bonus(attacker) : none;
 }
 
 /** cus11e_ranged_attacks_per_model (Not a Shell Wasted) */
-export function cus11eRangedAttacksPerModel(env: HookEnv, _actor: Dict): number {
-  if (env.ctx.codex.has('enh')) return unported('3 codex', 'CustodesEnhancements.ranged_attacks_bonus', 'Custodes enhancement façade registered');
-  return 0;
+export function cus11eRangedAttacksPerModel(env: HookEnv, actor: Dict, board: Dict = {}): number {
+  const e = env.ctx.codex.first('enh', env) as { ranged_attacks_bonus(a: Dict, b?: Dict): number } | null | undefined;
+  return e ? gdIntOf(e.ranged_attacks_bonus(actor, board)) : 0;
 }
 
 /** cus11e_invuln: CustodesDetachments.better_invuln */
