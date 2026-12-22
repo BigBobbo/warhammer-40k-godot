@@ -23,7 +23,6 @@ import type { EngineContext } from '../src/engine/context.ts';
 import { PhaseRegistry } from '../src/core/registry.ts';
 import { nodeLoadoutContext } from '../src/replay/godot-ui-effects.ts';
 import { DATA, readFixture } from './support/stratagem-goldens.ts';
-import { oracleBundleUrl } from './support/bundle-path.ts';
 import { loadFixture } from './support/sm11e.ts';
 import type { Obj } from './support/sm11e.ts';
 import { oracleBundleUrl } from './support/bundle-path.ts';
