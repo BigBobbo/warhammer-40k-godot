@@ -18,6 +18,7 @@ import { dn } from '../util.ts';
 import { getAliveModels, getTargetInvulnerableSave, parseAverageDamage } from '../eval/damage.ts';
 import { damageCtx } from '../eval/shooting.ts';
 import { estimateUnitRangedStrength, getPlayerCpFromSnapshot } from '../eval/stratagems.ts';
+import { katahAiPick, stripKatahOffers } from '../codex/custodes-katah.ts';
 import { isValidFloat, isValidInt, toFloat, toInt } from '@w40k/engine/compat';
 import { saveProbability, woundProbability } from '@w40k/engine/attack';
 
@@ -186,20 +187,26 @@ export function scoreDefensiveStratagemTarget(unit: Dict, stratagem: Dict | stri
 export function decideWindowStratagem(c: AiContext, player: number, windowId: string, offersIn: readonly Dict[], ctx: Dict): Dict {
   const m = c.mem;
   const decline: Dict = { use: false };
-  const rulePick = c.codex.windowRulePick(player, windowId, offersIn, ctx);
-  if (truthy(get(rulePick, 'use', false))) {
-    addThinkingStep(m, `Rule choice in ${windowId}: ${str(get(rulePick, 'name', ''))} on ${str(get(rulePick, 'target_unit_id', ''))}`);
-    const why = str(get(rulePick, 'reason', ''));
-    const label = why !== '' ? why : str(get(rulePick, 'name', get(rulePick, 'stratagem_id', 'rule')));
-    recordChoice(m, 'window_rule', str(get(rulePick, 'target_unit_id', '')), windowId.split('_').join(' '), [
-      { description: label, score: 1.0, key: 'take' },
-      { description: 'Skip it', score: 0.0, key: 'skip' }], 'take',
-    { window: windowId, source: `${str(get(rulePick, 'source', 'codex rule choice'))} (free, taken before any paid stratagem)` });
-    return rulePick;
+  // Codex: Adeptus Custodes ka'tah first (free; the window is re-offered afterwards).
+  const katah = katahAiPick(c, player, windowId, offersIn, ctx);
+  if (truthy(get(katah, 'use', false))) {
+    addThinkingStep(m, `Ka'tah in ${windowId}: ${str(get(katah, 'reason', ''))}`);
+    recordWindowRulePick(c, windowId, katah, "Ka'tah stance");
+    return katah;
   }
-  const offers = c.codex.stripRuleOffers(offersIn);
+  let offers = stripKatahOffers(offersIn);
+  if (offers.length === 0) return decline;
+  // Free codex rule choices (Orks, Custodes, Space Wolves, Space Marines A / B ai_decide), in Godot's order.
+  const rulePick = c.codex.windowRulePick(player, windowId, offers, ctx);
+  if (!isEmpty(get(rulePick, 'pick', {}))) {
+    const pick = rulePick.pick as Dict;
+    addThinkingStep(m, `${str(rulePick.step_prefix)} in ${windowId}: ${str(get(pick, 'name', ''))} on ${str(get(pick, 'target_unit_id', ''))}`);
+    recordWindowRulePick(c, windowId, pick, str(rulePick.kind));
+    return pick;
+  }
+  offers = offers.filter((o) => !isOrkRuleOffer(o));
   if (offers.length === 0) {
-    if (offersIn.length > 0) addThinkingStep(m, `Window ${windowId}: declining its rule choice(s)`);
+    addThinkingStep(m, `Window ${windowId}: declining its rule choice(s)`);
     return decline;
   }
   const cp = c.stratagems.getPlayerCp(player);
@@ -285,6 +292,21 @@ export function decideWindowStratagem(c: AiContext, player: number, windowId: st
   }
   addThinkingStep(m, gdFormat('Stratagem window %s: using %s on %s (score %.1f)', [windowId, best.name, best.target_unit_id, bestScore]));
   return best;
+}
+
+/** OrkDetachments11e.is_rule_offer: a free rule choice ("rule": true or an ork11e_rule_ id). */
+export function isOrkRuleOffer(o: Dict): boolean {
+  return truthy(get(o, 'rule', false)) || str(get(o, 'stratagem_id', '')).startsWith('ork11e_rule_');
+}
+
+/** _record_window_rule_pick: a free choice recorded as take / skip. */
+function recordWindowRulePick(c: AiContext, windowId: string, pick: Dict, kind: string): void {
+  const why = str(get(pick, 'reason', ''));
+  const label = why !== '' ? why : str(get(pick, 'name', get(pick, 'stratagem_id', kind)));
+  recordChoice(c.mem, 'window_rule', str(get(pick, 'target_unit_id', '')), windowId.split('_').join(' '), [
+    { description: label, score: 1.0, key: 'take' },
+    { description: 'Skip it', score: 0.0, key: 'skip' }], 'take',
+  { window: windowId, source: `${kind} (free, taken before any paid stratagem)` });
 }
 
 /** _decline_fire_overwatch */

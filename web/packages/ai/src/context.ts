@@ -38,6 +38,8 @@ import type { V } from '@w40k/engine/compat';
 import type { LoadoutContext } from '@w40k/engine/weapons';
 import { getUsedOncePerBattleAbilities } from '@w40k/engine/abilities';
 import { codexHandles } from '@w40k/engine/stratagems';
+import { codexHandlerFor } from './codex/stratagem-ai.ts';
+import { CUSTODES_ABILITY_PREFIX, custodesAbilityAiScore } from './codex/custodes-katah.ts';
 import { engineHiddenTerrain, engineRules, engineStratagems } from './ports/engine-ports.ts';
 import type { AiData } from './data.ts';
 import type { AbilityEffectsTable } from './eval/abilities.ts';
@@ -176,13 +178,11 @@ export interface CodexPort {
   /** FormationsPhase / detachment helpers the formations decider reaches through `load()` (Custodes / SM). */
   formationsHint(kind: string, ...args: unknown[]): unknown;
   /**
-   * decide_window_stratagem's free codex picks, in Godot's order: CustodesKatah.ai_pick,
+   * decide_window_stratagem's free codex rule choices after the ka'tah pick, in Godot's order:
    * OrkDetachments11e / CustodesDetachments / SWDetachments11e / SMDetachmentsA / B .ai_decide.
-   * {} (or {use: false}) = no pick.
+   * {} = no pick, else {pick, kind ("Ork rule choice", ...), step_prefix ("Rule choice" | "Codex rule choice")}.
    */
   windowRulePick(player: number, windowId: string, offers: readonly Dict[], ctx: Dict): Dict;
-  /** CustodesKatah.strip_katah_offers + `not OrkDetachments11e.is_rule_offer(o)`. */
-  stripRuleOffers(offers: readonly Dict[]): Dict[];
   /** AIDecisionMaker._codex_for_strat(strat): the codex handler of a stratagem row, or null for a core one. */
   codexForStrat(strat: Dict): CodexStratHandler | null;
   /** Datasheet ability offers (is_ability): CustodesAbilities / OrkAbilities11e / SW / SM ai_score. */
@@ -306,11 +306,9 @@ function stubStratagems(): StratagemPort {
   };
 }
 
-/** A window offer only codex code answers: ka'tah, a free rule choice, a datasheet ability, a codex-prefixed id. */
-export function isCodexWindowOffer(o: Dict): boolean {
-  const sid = String(o.stratagem_id ?? o.id ?? '');
-  if (o.katah_id !== undefined || o.rule === true || o.is_ability === true) return true;
-  return /^(cus11e_|ork11e_|sw11e_|sm11e_|faction_)/.test(sid);
+/** A free codex rule-choice offer (ai_decide of the Ork / Custodes / SW / SM detachment modules). */
+export function isCodexRuleOffer(o: Dict): boolean {
+  return o.rule === true || /^(ork11e_rule_|cus11e_rule_|sw11e_rule_|sm11e_rule_)/.test(String(o.stratagem_id ?? ''));
 }
 
 function stubCodex(): CodexPort {
@@ -324,11 +322,10 @@ function stubCodex(): CodexPort {
     // Window hooks: a codex-free window carries only core offers, for which every
     // Godot codex hook answers "no pick" / keeps the offer; a codex offer stops here.
     windowRulePick: (_p, windowId, offers) => {
-      for (const o of offers) if (isCodexWindowOffer(o)) notPorted(u, `decide_window_stratagem codex rule / ka'tah pick (${windowId}: ${String(o.stratagem_id ?? '')})`);
+      for (const o of offers) if (isCodexRuleOffer(o)) notPorted(u, `decide_window_stratagem codex rule choice ai_decide (${windowId}: ${String(o.stratagem_id ?? '')})`);
       return {};
     },
-    stripRuleOffers: (offers) => offers.slice(),
-    codexForStrat: (strat) => (String(strat.id ?? '').startsWith('faction_') || isCodexWindowOffer(strat) ? notPorted(u, `AIDecisionMaker._codex_for_strat(${String(strat.id ?? '')})`) : null),
+    codexForStrat: (strat) => notPorted(u, `AIDecisionMaker._codex_for_strat(${String(strat.id ?? '')}) without an engine context`),
     abilityAiScore: (_p, sid) => notPorted(u, `codex ability offer ai_score (${sid})`),
   };
 }
@@ -378,9 +375,16 @@ export function createAiContext(o: AiContextOptions): AiContext {
   const codex: CodexPort = p.codex ?? {
     ...stubCodex(),
     getUsedOncePerBattleAbilities: (unitId) => getUsedOncePerBattleAbilities(o.state, unitId),
-    codexForStrat: (strat) => (codexHandles(o.engine, o.state, strat) ? notPorted('U (codex / faction & unit abilities)', `AIDecisionMaker._codex_for_strat(${String(strat.id ?? '')}): codex ai_kind / ai_score`) : null),
+    // decide_window_stratagem's ability offers: CustodesAbilities when it handles the id, else
+    // OrkAbilities11e; SW / SM ability modules override when they handle it.
+    abilityAiScore: (_p, sid, tid) => {
+      if (/^(sw11e_ab_|sm11e_ab_)/.test(sid) || sid.startsWith('sm11e_abc_')) notPorted('U (codex / faction & unit abilities)', `SW / SM ability offer ai_score (${sid})`);
+      if (sid.startsWith(CUSTODES_ABILITY_PREFIX)) return custodesAbilityAiScore(o.state, sid, tid);
+      return notPorted('U (codex / faction & unit abilities)', `OrkAbilities11e.ai_score (${sid})`);
+    },
+    codexForStrat: (strat) => (codexHandles(o.engine, o.state, strat) ? codexHandlerFor(ctxRef, strat) ?? notPorted('U (codex / faction & unit abilities)', `AIDecisionMaker._codex_for_strat(${String(strat.id ?? '')}): a codex row with no dispatcher`) : null),
   };
-  return {
+  const ctxRef: AiContext = {
     mem: o.mem,
     log: o.log ?? noLog,
     debug: o.debug ?? noLog,
@@ -396,6 +400,7 @@ export function createAiContext(o: AiContextOptions): AiContext {
     codex,
     secondaries: p.secondaries ?? stubSecondaries(),
   };
+  return ctxRef;
 }
 
 /** _debug_log_info / _plan_log style: print + DebugLogger.info. */

@@ -14,7 +14,7 @@ import { TRACE_DIR, runTraceOracle, type TraceOracleResult } from './support/ai-
 import { loadAiData } from './support/setup-oracle.ts';
 
 const data = loadAiData();
-const traced = readdirSync(TRACE_DIR).filter((f) => f.endsWith('.json.gz') && !f.startsWith('exam_')).sort();
+const traced = readdirSync(TRACE_DIR).filter((f) => f.endsWith('.json.gz') && f.startsWith('cf_')).sort();
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- decision records are untyped JSON
 
 const fmt = (r: TraceOracleResult) => r.checks.filter((c) => !c.ok).map((c) => `#${c.seq} ${c.kind} a${c.actionIndex} ${c.type}: ${c.detail}`);
@@ -89,3 +89,21 @@ test('exam sh01_finish_the_wounded_target (aspirational): decisions match Godot;
     && rec.candidates[rec.chosen_index]?.target_unit_id === 'U_BLADE_CHAMPION_A_P2').length;
   assert.ok(n >= 1, `got ${n}`);
 });
+
+// Codex games (Orks / Custodes): the same traces. Every SHOOTING decision must
+// match; a stratagem window either matches or stops at a codex AI scorer not
+// ported yet (NotPortedError naming it — ka'tah, the Ork shooting stratagems
+// and the Custodes abilities ARE ported) — never a different answer.
+const codexTraced = readdirSync(TRACE_DIR).filter((f) => /^g\d/.test(f)).sort();
+for (const file of codexTraced) {
+  test(`codex game: shooting decisions match Godot, windows match or stop NOT-PORTED: ${file}`, () => {
+    const r = runTraceOracle(file, data, { memory: 'row' });
+    assert.equal(r.stopped, null, r.stopped ?? '');
+    assert.deepEqual(r.skipped, []);
+    const dec = r.checks.filter((c) => c.kind === 'decide');
+    assert.ok(dec.length >= 30, `only ${dec.length} shooting decisions`);
+    assert.deepEqual(dec.filter((c) => !c.ok).map((c) => `#${c.seq} ${c.type}: ${c.detail}`), []);
+    assert.deepEqual(r.checks.filter((c) => !c.ok && !c.detail.startsWith('threw: NOT-PORTED')).map((c) => `#${c.seq} ${c.window}: ${c.detail}`), []);
+    assert.deepEqual(r.checks.filter((c) => !c.ok && c.window === 'unit_selected_to_shoot').map((c) => `#${c.seq}: ${c.detail}`), []);
+  });
+}
