@@ -35,7 +35,7 @@ import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
 import { validateSeatAction } from './validate.ts';
-import { decisionFromEvent, decisionKey, stillOpen } from './decisions.ts';
+import { asDecisionEvent, decisionFromEvent, decisionKey, stillOpen } from './decisions.ts';
 import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
 import type { Decision } from './decisions.ts';
 
@@ -352,6 +352,10 @@ export class Room {
     // heroic intervention, ...: Godot's phase overrides of allows_cross_turn_action).
     const type = String(action?.type ?? '');
     const answering = type !== '' && this.decisions.some((d) => d.player === seat && d.actingPlayer === seat && d.responses.includes(type));
+    // ... and only that seat may answer it: the attacker may not roll the defender's saves, nor
+    // the drawer pick the objective its opponent chooses (Godot: the dialog opens on the decider's screen).
+    const owned = type === '' || answering ? undefined : this.decisions.find((d) => d.player !== seat && d.responses.includes(type));
+    if (owned !== undefined) return this.reject(seat, type, `decision ${owned.id} (${owned.kind}) is P${owned.player}'s to answer`, ref);
     const v = validateSeatAction(this.ctx, this.state, action, seat, answering ? { skipTurn: true } : undefined);
     if (!v.valid) return this.reject(seat, String(action?.type ?? ''), v.reason ?? 'invalid', ref);
     return this.apply(v.action, seat, ref);
@@ -455,8 +459,9 @@ export class Room {
     });
     const opened: Decision[] = [];
     let n = 0;
-    for (const ev of r.events as Dict[]) {
-      if (ev?.type !== 'decision_required') continue;
+    for (const raw of r.events as Dict[]) {
+      const ev = asDecisionEvent(raw);
+      if (ev === null) continue;
       const base = decisionFromEvent(ev, r.phase, r.seq);
       const key = decisionKey(base);
       if (this.decisions.some((d) => decisionKey(d) === key)) continue;

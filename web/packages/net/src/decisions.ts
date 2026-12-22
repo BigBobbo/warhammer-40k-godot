@@ -134,6 +134,20 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     open: flagged('_awaiting_card_action'),
     timeout: decline('SKIP_CARD_ACTION'),
   },
+  saves: {
+    // The defender rolls saves for an attack (shooting / Fire Overwatch snap shot:
+    // ShootingPhase / MovementPhase saves_required; melee: FightPhase). ALLOCATE_SAVES
+    // is the engine-side allocation form of APPLY_SAVES / APPLY_MELEE_SAVES (the board's
+    // "Roll saves"). Open while the phase holds unresolved save batches — one decision
+    // spans every batch of the attack (each re-emits saves_required).
+    responses: fixed('ALLOCATE_SAVES', 'APPLY_SAVES', 'APPLY_MELEE_SAVES'),
+    decider: (p, data) => (data.decider === undefined ? p : Math.trunc(Number(data.decider))),
+    acting: (p, data) => (data.decider === undefined ? p : Math.trunc(Number(data.decider))),
+    open: (state, d) =>
+      Number((state.meta as Dict | undefined)?.phase) === d.phase &&
+      (flagged('awaiting_melee_saves')(state) || anySection(state, (sec) => Array.isArray(sec.pending_save_data) && sec.pending_save_data.length > 0)),
+    timeout: (d) => ({ type: 'ALLOCATE_SAVES', player: d.actingPlayer, payload: {}, auto_timeout: true }),
+  },
   secondary_interaction: {
     responses: (data) => (INTERACTION_ACTION[String(data.interaction_type ?? '')] === undefined ? [] : [INTERACTION_ACTION[String(data.interaction_type)]]),
     decider: (p, data) => (String(data.interaction_type ?? '') === 'drawer_selects_unit' ? drawerOf(p, data) : other(drawerOf(p, data))),
@@ -148,6 +162,22 @@ const GENERIC: KindSpec = { responses: () => [] };
 
 export function kindSpec(kind: string): KindSpec {
   return DECISION_KINDS[kind] ?? GENERIC;
+}
+
+/**
+ * The engine event as a `decision_required` one, or null. Shooting and the
+ * Fire Overwatch snap shot announce saves with the phase signal
+ * `saves_required` (decider in data) where the fight phase emits a
+ * decision_required of kind `saves`; both open the same decision.
+ */
+export function asDecisionEvent(ev: Dict | null | undefined): Dict | null {
+  if (ev === null || typeof ev !== 'object') return null;
+  if (ev.type === 'decision_required') return ev;
+  if (ev.type === 'phase_signal' && ev.name === 'saves_required') {
+    const data = (ev.data ?? {}) as Dict;
+    return { type: 'decision_required', kind: 'saves', player: Math.trunc(Number(data.decider ?? 0)), data };
+  }
+  return null;
 }
 
 /** The decision a `decision_required` engine event opens (not yet given an id). */

@@ -21,7 +21,7 @@ const MISSION = 'a_tempting_target';
 /** A toy phase whose actions raise and answer decisions the way the engine does (flags in state + a decision_required event). */
 const toy: PhaseHandler = {
   phase: Phase.COMMAND,
-  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND']),
+  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES']),
   validate: (_c, state, a: Action) => {
     if (a.type === 'RESOLVE_TEMPTING_TARGET' && state.secondary_missions?.player_state?.[String(a.player)]?.active?.[0]?.pending_interaction !== true) return { valid: false, errors: [`No pending A Tempting Target interaction for player ${String(a.player)}`] };
     return { valid: true };
@@ -47,6 +47,14 @@ const toy: PhaseHandler = {
         return { success: true, changes: [{ op: 'set', path: 'phase_state.movement._awaiting_rapid_ingress', value: false }, { op: 'set', path: 'phase_state.movement._rapid_ingress_unit_id', value: String(a.unit_id) }, { op: 'set', path: 'meta.ingress', value: p }] };
       case 'PLACE_RAPID_INGRESS_REINFORCEMENT':
         return { success: true, changes: [{ op: 'set', path: 'phase_state.movement._rapid_ingress_unit_id', value: '' }, { op: 'set', path: 'meta.placed', value: a.unit_id }] };
+      case 'SHOOT': // P1 shoots P2's unit: two save batches; shooting announces them with the phase signal (decider in data)
+        tx.emit({ type: 'phase_signal', name: 'saves_required', data: { save_data_list: [{ target_unit_id: 'U2', batch: 1 }], decider: 2 } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.shooting', value: { pending_save_data: [{ batch: 1 }, { batch: 2 }] } }] };
+      case 'ALLOCATE_SAVES': {
+        const left = (state.phase_state.shooting.pending_save_data as unknown[]).slice(1);
+        if (left.length > 0) tx.emit({ type: 'phase_signal', name: 'saves_required', data: { save_data_list: [{ target_unit_id: 'U2', batch: 2 }], decider: 2 } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.shooting.pending_save_data', value: left }, { op: 'set', path: 'meta.saves_by', value: `${String(state.meta.saves_by ?? '')}P${p}${a.auto_timeout === true ? '(timeout)' : ''};` }] };
+      }
       case 'ASK': // a kind with no state predicate (closes on its seat's answer or a phase change)
         tx.emit({ type: 'decision_required', kind: 'sweeping_advance', player: 2, data: { unit_id: 'U1' } });
         return { success: true, changes: [] };
@@ -154,6 +162,45 @@ test('a kind without a state predicate closes on its seat\'s answer or a phase c
   assert.equal(room.openDecisions().length, 1);
   a.client.submit({ type: 'NEXT_PHASE' });
   assert.deepEqual(room.openDecisions(), [], 'a phase change closes it');
+});
+
+test('saves: a shooting saves_required phase signal opens P2\'s saves decision (decider from data); it stays open across the attack\'s batches, the room waits on P2, and a timeout rolls them', () => {
+  const room = makeRoom();
+  const { a, b, w } = join(room);
+  a.client.submit({ type: 'SHOOT' });
+  const [d] = room.openDecisions();
+  assert.deepEqual({ kind: d.kind, player: d.player, acting: d.actingPlayer, responses: d.responses }, { kind: 'saves', player: 2, acting: 2, responses: ['ALLOCATE_SAVES', 'APPLY_SAVES', 'APPLY_MELEE_SAVES'] });
+  assert.deepEqual([...b.client.decisions.keys()], [d.id]);
+  assert.deepEqual([...a.client.waiting.keys()], [d.id]);
+  assert.deepEqual([...w.client.waiting.keys()], [d.id]);
+  assert.equal(room.waitingOn(), 2, 'the attacker\'s turn waits on the defender');
+  assert.equal(a.client.waitingOn, 2);
+  // P1 may not roll P2's saves; P2 answers out of turn
+  a.client.submit({ type: 'ALLOCATE_SAVES', payload: {} });
+  assert.equal(room.state.meta.saves_by, undefined);
+  b.client.decide(d.id, { type: 'ALLOCATE_SAVES', payload: {} });
+  assert.deepEqual(b.client.rejections, []);
+  assert.deepEqual(room.openDecisions().map((x) => x.id), [d.id], 'the second batch keeps the same decision (deduped re-emit)');
+  b.client.submit({ type: 'ALLOCATE_SAVES', payload: {} });
+  assert.deepEqual(b.client.rejections, []);
+  assert.equal(room.state.meta.saves_by, 'P2;P2;');
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(room.waitingOn(), 1);
+  assert.equal(b.client.decisions.size + a.client.waiting.size, 0);
+  // the turn timer rolls them for the defender
+  const c = { now: 0 };
+  const t = new TurnTimer(room, { clock: () => c.now, maxConsecutiveTimeouts: 3 }); // two timeouts in a row; Godot's 2 would end the game
+  t.start();
+  a.client.submit({ type: 'SHOOT' });
+  for (let i = 0; i < 2; i++) {
+    assert.equal(t.waitingOn(), 2);
+    c.now = t.deadline;
+    const r = t.tick()!;
+    assert.deepEqual({ player: r.player, outcome: r.outcome, actions: r.actions }, { player: 2, outcome: 'answered_decision', actions: ['ALLOCATE_SAVES'] });
+  }
+  assert.equal(room.state.meta.saves_by, 'P2;P2;P2(timeout);P2(timeout);');
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(t.waitingOn(), 1);
 });
 
 test('open decisions are re-sent on rejoin (seat: decision, spectator: waiting) and survive a server restart', () => {
