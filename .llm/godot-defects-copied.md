@@ -87,3 +87,13 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 - `apply_hit_bits` / `apply_wound_bits` merge `_cus11e_codex()`, `_sw11e_codex()` and `_sm11e_codex()` implementations whose Godot signatures differ (Custodes melee wound bits also take strength / toughness, hit bits take `board`); the hook signature carries `[bits, attacker, target, is_melee, ledger]` only.
 - `allocated_damage` is `first`, but Godot applies Praesidium Shield (CustodesAbilities) and Refuse to Yield (SMAbilitiesB) one after the other (`_resolve_overwatch_assignment`, `_apply_saves_via_allocation_11e`): both can modify one attack.
 - `magna_pick_index` is `sum` (neutral 0); it returns a die index, so a registered implementation must return the index (the call sites read it only when a single-die re-roll source is active, and throw `UnportedRuleError` when none is registered).
+
+## From items 2.10 / 2.16 (missions, secondaries, scoring; session Y1, ids Y1-n in the TS source)
+- Y1-1 `ScoringPhase._destroy_remaining_reserves` reports each reserves unit to `SecondaryMissionManager.check_and_report_unit_destroyed` before its alive=false diffs are applied (they ride in the END_SCORING result), so SMM sees live models and records nothing: kill-based secondaries never count reserves destroyed at the end of Round 3 (`src/phases/scoring/turn-end.ts`).
+- Y1-2 SMM.gd:1296 `_check_enemy_unit_destroyed_this_turn` counts every unit destroyed this turn, own units included (no owner filter). Not on the 11e deck (`src/missions/secondary/conditions.ts`).
+- Y1-3 SMM.gd:1300 `_check_infantry_horde_destroyed` has no owner filter. Not on the 11e deck.
+- Y1-4 SMM.gd:1309 `_check_monster_vehicle_destroyed` has no owner filter. Not on the 11e deck.
+- Y1-5 SMM.gd:1345 `_check_overwhelming_force` has no owner filter (the 11e card scores through the counter instead).
+- Y1-6 SMM.gd:1688 Outflank (suspected): every alive model's CENTRE must be within 6" of an edge; the card means any part of the base. The own-territory test (SMM.gd:1865) is centre-based too.
+- Y1-7 SMM.gd:1767 Beacon 3 VP (suspected): tests model centres against the deployment zone and never reads the unit's status ("on the battlefield").
+- Y1-8 SMM.gd:1801 Beacon 5 VP (suspected): model centres, not bases.
