@@ -32,8 +32,11 @@ static func set_counts(actions: int, phase_events: int) -> void:
 	if state_hash_fn.is_valid():
 		last_point_hash = int(state_hash_fn.call())
 
-static func set_snapshot_phases(phases: Array) -> void:
+static var snapshot_always: bool = false
+
+static func set_snapshot_phases(phases: Array, always: bool = false) -> void:
 	snapshot_phases = phases
+	snapshot_always = always
 
 static func get_trace() -> Array:
 	return trace
@@ -149,7 +152,7 @@ static func _row(kind: String, args: Dictionary) -> Dictionary:
 		"mem_before": _mem(),
 	}
 	var want := kind != "decide" or int(args.get("phase", -1)) in snapshot_phases
-	if want and int(row["state_hash"]) != last_point_hash:
+	if want and (snapshot_always or int(row["state_hash"]) != last_point_hash):
 		row["snapshot"] = _canon(gs.create_snapshot(false))
 	return row
 

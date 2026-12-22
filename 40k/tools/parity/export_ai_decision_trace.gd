@@ -22,6 +22,9 @@ extends SceneTree
 #       <the bundle's --ai-benchmark --bench-* flags> --trace-out=/abs/trace.json \
 #       [--trace-snapshot-phases=8]   (decide rows that carry a snapshot when the
 #                                      state is not the bundle's last recorded one)
+#       [--trace-snapshot-always]     (every kept row carries its snapshot: runs with
+#                                      no replay bundle, e.g. an exam:
+#                                      --ai-benchmark --exam=res://tests/exams/<id>.json)
 # Exit 0 = written; 2 = could not write; 3 = dirty tree (override --allow-dirty).
 
 const FORMAT := "w40k-ai-decision-trace"
@@ -39,6 +42,7 @@ var _t0 := 0
 var _actions := 0
 var _phases := 0
 var _snap_phases: Array = [8]
+var _snap_always := false
 
 func _initialize() -> void:
 	_t0 = Time.get_ticks_msec()
@@ -53,6 +57,8 @@ func _initialize() -> void:
 			for ph in s.split("=", true, 1)[1].split(","):
 				if ph.strip_edges() != "":
 					_snap_phases.append(int(ph))
+		elif s == "--trace-snapshot-always":
+			_snap_always = true
 		elif s == "--allow-dirty":
 			_allow_dirty = true
 		if s.begins_with("--bench") or s == "--ai-benchmark":
@@ -88,7 +94,7 @@ func _try_hook() -> void:
 	pm.phase_action_taken.connect(_on_action)
 	pm.phase_changed.connect(_on_phase)
 	_dm.set_state_hash_fn(Callable(nm, "compute_state_hash"))
-	_dm.set_snapshot_phases(_snap_phases)
+	_dm.set_snapshot_phases(_snap_phases, _snap_always)
 	_dm.set_counts(0, 0)
 	for seat in [1, 2]:
 		if not ai.set_seat_decision_maker(seat, DM_PATH):
@@ -97,6 +103,12 @@ func _try_hook() -> void:
 			return
 	_hooked = true
 	print("[AITrace] hooked: recording seat decision maker on P1 and P2")
+
+# A run that quits on its own (an exam: AIBenchmarkRunner --exam=... quits after
+# its phase) still writes the trace.
+func _finalize() -> void:
+	if not _done and _hooked:
+		_finish("quit")
 
 func _on_action(_action: Dictionary) -> void:
 	_actions += 1
@@ -137,7 +149,8 @@ func _finish(status: String) -> void:
 	fh.close()
 	print("[AITrace] %s: %d rows, %d actions, wrote %s in %.0fs" % [status, _dm.get_trace().size(), _actions, _out, (Time.get_ticks_msec() - _t0) / 1000.0])
 	print("[AITrace] DONE")
-	quit(0)
+	if status != "quit":
+		quit(0)
 
 func _git_commit() -> String:
 	var out: Array = []
