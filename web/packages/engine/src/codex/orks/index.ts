@@ -10,7 +10,7 @@ import type { CodexHooks } from '../hooks.ts';
 import { gbool, gint, gstr, inPlaceDiffs, unit, units } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { hasId, onPhaseTransitionInPlace, orkUnported } from './abilities.ts';
-import { grantsDeepStrike, grantsInfiltrators, grantsStealth, leaderExtras, scoutsDistance, detachmentsOf } from './enhancements.ts';
+import { detachmentsOf, registerOrkEnhancements } from './enhancements.ts';
 
 import { registerOrkArmyRules } from './army-rules.ts';
 
@@ -75,14 +75,10 @@ export function orkOnPhaseEnd(state: Dict, phase: unknown): Change[] {
 export function registerOrks(codex: CodexHooks): CodexHooks {
   codex.register('on_phase_transition', (env, oldPhase, newPhase) => inPlaceDiffs(env.state, (w) => onPhaseTransitionInPlace(w, oldPhase, newPhase)), 'OrkAbilities11e.on_phase_transition');
   codex.register('on_phase_end', (env, phase) => orkOnPhaseEnd(env.state, phase), 'OrkDetachments11e.on_phase_end');
-  codex.register('grants_deep_strike', (env, u) => grantsDeepStrike(env.state, u), 'OrkEnhancements11e.grants_deep_strike');
-  codex.register('grants_infiltrators', (env, u) => grantsInfiltrators(env.state, u), 'OrkEnhancements11e.grants_infiltrators');
-  codex.register('grants_stealth', (env, u) => grantsStealth(env.state, u), 'OrkEnhancements11e.grants_stealth');
-  codex.register('leader_extras', (env, c) => leaderExtras(env.state, c), 'OrkEnhancements11e.leader_extras');
-  codex.register('scouts_distance', (env, u) => scoutsDistance(env.state, u), 'OrkEnhancements11e.scouts_distance');
   codex.register('reserves_points_value', (env, u) => reservesPointsValue(env.state, u), 'OrkDetachments11e.reserves_points_value');
   codex.register('transport_space', (env, unitId, alive) => transportSpace(env.state, unitId, alive), 'OrkAbilities11e.transport_space');
   codex.register('transport_grants_assault_disembark', (_env, t) => transportGrantsAssaultDisembark(t), 'OrkCodexMovement.transport_grants_assault_disembark');
+  registerOrkEnhancements(codex);
   registerOrkArmyRules(codex);
   return codex;
 }

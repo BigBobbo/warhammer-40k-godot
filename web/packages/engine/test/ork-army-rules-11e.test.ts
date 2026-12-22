@@ -44,7 +44,7 @@ const ctx = createContext({ registry: new PhaseRegistry([]), codex });
 /** The fixture, as `_reload` leaves it: loaded, FAM.load_state({}). */
 function reload(): Dict {
   const r = loadSave(readFileSync(FIXTURE), { codec: nodeGzipCodec });
-  assert.ok(r.ok, 'fixture loads');
+  if (!r.ok) throw new Error('fixture does not load');
   const s = r.state as unknown as Dict;
   s.faction_ability_manager = {
     active_effects: { 1: {}, 2: {} },
