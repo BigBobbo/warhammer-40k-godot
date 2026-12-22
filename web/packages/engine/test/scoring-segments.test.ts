@@ -69,7 +69,9 @@ for (const url of files) {
       segments++;
       const eng: any = cloneValue(g);
       reorderUnits(eng, order);
-      const ctx = engineContextFor(src, { seeds: new SeedSource({ testModeSeed: src.rng!.testModeSeed, counter: s.rngCounterAfter }) });
+      // After END_SCORING the engine goes on into COMMAND (ported, Y2), past the hash point checked here:
+      // an AI when-drawn answer there (Phase 4) is out of scope, so a no-op responder leaves it pending.
+      const ctx = engineContextFor(src, { seeds: new SeedSource({ testModeSeed: src.rng!.testModeSeed, counter: s.rngCounterAfter }), services: { SecondaryInteractionResponder: () => {} } });
       primeSecondaryRng(ctx, src, k + 1, src.rng!.testModeSeed);
       const godot = cloneValue(g);
       for (let j = k + 1; j < src.steps.length && src.steps[j].kind === 'action'; j++) {
