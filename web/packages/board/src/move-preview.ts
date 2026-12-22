@@ -191,3 +191,41 @@ export function movePreviewSvg(p: MovePreview): string {
   out.push('</g></g>');
   return out.join('');
 }
+
+/**
+ * MovementController._show_confirmed_movement_paths (P3-125): the unit that just moved, from each
+ * model's original position to its final destination (the move's model_moves, then staged_moves;
+ * last one wins per "<source unit>:<model>"), paths shorter than 5px dropped.
+ */
+export function confirmedPaths(state: Dict, unitId: string): Array<{ from: P; to: P; key: string }> {
+  const md = (state.phase_state?.movement?.active_moves ?? {})[unitId] as Dict | undefined;
+  if (!md) return [];
+  const finals = new Map<string, P>();
+  for (const mv of [...((md.model_moves ?? []) as Dict[]), ...((md.staged_moves ?? []) as Dict[])]) {
+    const id = String(mv.model_id ?? '');
+    if (id === '') continue;
+    const d = mv.dest ?? {};
+    finals.set(`${String(mv.model_source_unit_id ?? unitId)}:${id}`, { x: Number(d.x ?? 0), y: Number(d.y ?? 0) });
+  }
+  const out: Array<{ from: P; to: P; key: string }> = [];
+  for (const [key, to] of finals) {
+    const f = (md.original_positions ?? {})[key];
+    if (!f) continue;
+    const from = { x: Number(f.x), y: Number(f.y) };
+    if (Math.hypot(to.x - from.x, to.y - from.y) > 5) out.push({ from, to, key });
+  }
+  return out;
+}
+
+/** HumanMovementPathVisual.show_confirmed_paths: the trails in the player's colour, held then faded (SVG animation). */
+export function confirmedPathsSvg(paths: ReadonlyArray<{ from: P; to: P; key: string }>, colour: string): string {
+  if (paths.length === 0) return '';
+  const lines = paths
+    .map((p) => {
+      const a = Math.atan2(p.to.y - p.from.y, p.to.x - p.from.x);
+      const h = (d: number) => `${n(p.to.x - 18 * Math.cos(a + d))},${n(p.to.y - 18 * Math.sin(a + d))}`;
+      return `<line class="trail" data-key="${esc(p.key)}" x1="${n(p.from.x)}" y1="${n(p.from.y)}" x2="${n(p.to.x)}" y2="${n(p.to.y)}" stroke="${colour}" stroke-width="5" stroke-linecap="round" stroke-dasharray="14 8"/><polygon points="${n(p.to.x)},${n(p.to.y)} ${h(0.45)} ${h(-0.45)}" fill="${colour}"/>`;
+    })
+    .join('');
+  return `<g class="move-trails" data-count="${paths.length}" pointer-events="none" opacity="0.9">${lines}<animate attributeName="opacity" values="0.9;0.9;0" keyTimes="0;0.6;1" dur="2.5s" fill="freeze"/></g>`;
+}

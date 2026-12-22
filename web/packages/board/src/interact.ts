@@ -25,13 +25,13 @@ import { actionUnit, availableActionsFor, describeAction } from './actions.ts';
 import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
-import { baseShape, esc, renderBoardSvg } from './svg.ts';
+import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
 import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
 import { scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
-import { engagementRings, engagementRingsSvg, movePreview, movePreviewSvg } from './move-preview.ts';
+import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
 import type { MovePreview } from './move-preview.ts';
 
@@ -854,6 +854,7 @@ export class BoardUI {
     board.dataset.targets = targets.join(',');
     this.#mark(targets);
     this.#erOverlay();
+    this.#trails();
     if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
@@ -947,6 +948,25 @@ export class BoardUI {
     const units = svg.querySelector('g.units');
     if (units) units.before(g);
     else svg.appendChild(g);
+  }
+
+  /** MovementController._show_confirmed_movement_paths: the unit whose move the last user step confirmed, original -> final positions, fading out. */
+  #trails(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg || this.session.phase !== F.Phase.MOVEMENT) return;
+    const from = this.#steps.length ? this.#steps[this.#steps.length - 1] : -1;
+    if (from < 0) return;
+    const confirmed = this.session.history.slice(from).map((h) => h.action).filter((a) => a.type === 'CONFIRM_UNIT_MOVE');
+    const unit = String(confirmed[confirmed.length - 1]?.actor_unit_id ?? '');
+    if (unit === '') return;
+    const owner = Number(this.state.units?.[unit]?.owner ?? 0);
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = confirmedPathsSvg(confirmedPaths(this.state, unit), (DEFAULT_COLORS as Dict)[owner]?.fill ?? '#ffd24a');
+    const g = holder.firstElementChild;
+    if (g) {
+      g.setAttribute('data-unit', unit);
+      svg.appendChild(g);
+    }
   }
 
   /** The ruler / range circle / coherency / readout overlay (one at a time). */

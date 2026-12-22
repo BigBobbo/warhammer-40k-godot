@@ -190,6 +190,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await page.screenshot({ path: join(out, `board-live-legal-drag${SFX}.png`), fullPage: true });
     });
     check((await page.locator('#move-result').getAttribute('data-dispatched')) === 'true', 'drop dispatched the move');
+    const trails = page.locator(`#board svg g.move-trails[data-unit="${LEGAL}"]`);
+    check((await trails.count()) === 1 && Number(await trails.getAttribute('data-count')) > 0, `confirmed move: trails from the original positions (${await trails.getAttribute('data-count')} models)`);
     const h1 = await page.locator('#board').getAttribute('data-hash');
     check(!!h1 && h1 !== entryHash, `state hash changed ${entryHash} -> ${h1}`);
     check(((await page.locator('#history li').count()) ?? 0) >= 3, 'history lists BEGIN / STAGE / CONFIRM with hashes');

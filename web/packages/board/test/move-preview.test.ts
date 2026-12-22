@@ -85,3 +85,17 @@ test('engagement-range rings: one per alive enemy model, base radius + 2" (11e)'
   const m = enemies[0];
   assert.ok(Math.abs(rings[0].r - ((Number(m.base_mm) / 2 / 25.4) * 40 + 80)) < 1e-6, `${rings[0].r}`);
 });
+
+test('confirmed paths: after a confirmed move, original -> final position per model (> 5px)', async () => {
+  const { confirmedPaths, confirmedPathsSvg } = await import('../src/move-preview.ts');
+  const { unitMoveActions } = await import('../src/index.ts');
+  const { s } = setup();
+  const P = 'U_PROSECUTORS_A';
+  const before = (s.state.units[P].models as Dict[]).filter((m) => m.alive !== false).map((m) => ({ ...m.position }));
+  assert.ok(s.dispatchAll(unitMoveActions(s.state, P, -55, 23, true)).valid);
+  const paths = confirmedPaths(s.state, P);
+  assert.equal(paths.length, before.length);
+  for (const p of paths) assert.ok(Math.abs(p.to.x - p.from.x - -55) < 0.01 && Math.abs(p.to.y - p.from.y - 23) < 0.01, JSON.stringify(p));
+  assert.match(confirmedPathsSvg(paths, '#3d7bd9'), new RegExp(`class="move-trails" data-count="${before.length}"`));
+  assert.deepEqual(confirmedPaths(s.state, 'U_CUSTODIAN_GUARD_A'), [], 'no move, no trails');
+});
