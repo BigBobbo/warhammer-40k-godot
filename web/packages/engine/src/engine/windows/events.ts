@@ -75,6 +75,16 @@ export function windowEventsEnd(w: WindowCtx): boolean {
   return w.run.evDepth === 0;
 }
 
+/**
+ * No event to raise (perf fast path of windowEventsDetect): every unit alive at the baseline is
+ * still alive (or gone from state.units), and every battle-shocked unit already was.
+ */
+function noEvents(baseline: { alive: { [id: string]: true }; shocked: { [id: string]: true } }, now: { alive: { [id: string]: true }; shocked: { [id: string]: true } }, units: Dict): boolean {
+  for (const uid of Object.keys(baseline.alive)) if (!now.alive[uid] && Object.prototype.hasOwnProperty.call(units, uid)) return false;
+  for (const uid of Object.keys(now.shocked)) if (!baseline.shocked[uid]) return false;
+  return true;
+}
+
 /** BasePhase._window_events_detect: compare with the baseline and queue the event windows. */
 export function windowEventsDetect(w: WindowCtx): void {
   if (w.run.evBaseline === null) {
@@ -84,6 +94,13 @@ export function windowEventsDetect(w: WindowCtx): void {
   const now = evSnapshot(w.state);
   const units = w.state.units ?? {};
   const b = base(w.state);
+  if (noEvents(w.run.evBaseline, now, units) && Object.keys(b._ev_attacks).length === 0) {
+    // Nothing raised and no attacks pending: the copies below would equal the base members, so
+    // no setBase would fire. Only the baseline moves on (and the destroyed-by map is cleared).
+    w.run.evBaseline = now;
+    if (Object.keys(b._ev_destroyed_by).length > 0) setBase(w, '_ev_destroyed_by', {});
+    return;
+  }
   const attacker = b._ev_action_attacker !== '' ? b._ev_action_attacker : attackingUnit(w);
   const attackerOwner = attacker !== '' ? Math.trunc(Number(units[attacker]?.owner ?? 0)) : 0;
   const deferred = [...(b._ev_deferred as WindowEntry[])];
