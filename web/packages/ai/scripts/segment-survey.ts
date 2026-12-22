@@ -129,7 +129,7 @@ const flag = (name: string): boolean => process.argv.includes(name);
  * transport in an earlier segment and is still unstamped is not in the stamper's `tokenless` (it never saw
  * the unit embarked) and its token refresh would stamp it ahead of Godot (g72 SHOOTING#1, U_BURNA_BOYZ_A).
  * At a Godot hash point every unit with a token is stamped, so an on-board multi-model unit without
- * _loadout_version has no token yet: it starts token-less.
+ * _loadout_version has no token yet: it starts token-less. (R1 added this as TokenStamper.seed, 1fb244c0d.)
  */
 function seedTokenless(stamper: { tokenless: ReadonlySet<string> }, state: any): void {
   for (const [id, u] of Object.entries<any>(state.units ?? {})) {
@@ -152,7 +152,9 @@ function runGame(rel: string): GameResult {
   const ensureSeed = (s: any): void => {
     if (seeded || stamper === null) return;
     seeded = true;
-    seedTokenless(stamper, s);
+    // R1's TokenStamper.seed (1fb244c0d) where the engine has it; the same rule here otherwise.
+    if (typeof stamper.seed === 'function') stamper.seed(s);
+    else seedTokenless(stamper, s);
   };
   const ctxFor = (src: ReplaySource, entry: SegmentEntry) => {
     const ctx = replayApi.segmentContext(src, entry);
