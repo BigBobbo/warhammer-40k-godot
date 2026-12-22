@@ -24,6 +24,7 @@ import { createAttackEnv } from '../../../src/attack/env.ts';
 import { getEligibleTargets } from '../../../src/rules/targeting.ts';
 import { getPendingStratagemWindow, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
 import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
+import { applyKeywordGrants as orkApplyKeywordGrants } from '../../../src/codex/orks/detachments.ts';
 import { UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
 
@@ -448,12 +449,27 @@ export const HELPERS: { readonly [file: string]: HelperSpec } = {
   'sm11e_m2b_scen.gd': spec(sm11eM2b, ['setup', 'move_to', 'shoot']),
 };
 
+/** Codex scripts the setup scripts load for one static call (Y2 batch 3): path -> methods ported. */
+const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; make(run: HelperRun): HostObject } } = {
+  // OrkDetachments11e.apply_keyword_grants(player): Godot writes the BATTLELINE grants in place; here the diffs are applied.
+  'res://scripts/codex/orks/OrkDetachments11e.gd': {
+    methods: new Set(['apply_keyword_grants']),
+    make: (run) => hostOf('OrkDetachments11e.gd', {
+      apply_keyword_grants: (player: number) => {
+        const d = orkApplyKeywordGrants({ ctx: run.ctx, state: run.state }, Math.trunc(Number(player)));
+        applyStateChanges(run.state, d as never);
+        return d;
+      },
+    }),
+  },
+};
+
 /** The `load` global: a ported helper script as a host object, anything else unsupported. */
 export function helperLoader(run: HelperRun): (path: unknown) => HostObject {
   const cache = new Map<string, HostObject>();
   return (path: unknown) => {
     const p = String(path);
-    const spec = p.startsWith(HELPER_ROOT) ? HELPERS[p.slice(HELPER_ROOT.length)] : undefined;
+    const spec = p.startsWith(HELPER_ROOT) ? HELPERS[p.slice(HELPER_ROOT.length)] : CODEX_LOADS[p];
     if (!spec) throw new UnsupportedScript(`load("${p}")`);
     let h = cache.get(p);
     if (!h) cache.set(p, (h = spec.make(run)));
@@ -461,16 +477,55 @@ export function helperLoader(run: HelperRun): (path: unknown) => HostObject {
   };
 }
 
-/** `tree` in a scenario script: only `tree.current_scene` (Main), itself unusable here. */
-export const TREE_HOST: HostObject = {
-  __host: 'SceneTree',
-  getMember: (n) => {
-    if (n === 'current_scene') return { __host: 'Main', getMember: (m: string) => { throw new UnsupportedScript(`main.${m} (UI)`); }, callMethod: (m: string) => { throw new UnsupportedScript(`main.${m}() (UI)`); } } as HostObject;
-    throw new UnsupportedScript(`tree.${n}`);
-  },
-};
+/**
+ * `tree` in a scenario script: tree.current_scene / tree.root.get_node("Main") give Main, whose only
+ * engine-relevant call is _recreate_unit_visuals() (TokenVisual stamps each unit's resolved loadout).
+ */
+export function treeHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
+  const main: HostObject = {
+    __host: 'Main',
+    getMember: (m: string) => { throw new UnsupportedScript(`main.${m} (UI)`); },
+    callMethod: (m: string) => {
+      if (m === '_recreate_unit_visuals') {
+        applyTokenLoadoutStamping(run.state, run.ctx.data.loadout as LoadoutContext | undefined);
+        return null;
+      }
+      throw new UnsupportedScript(`main.${m}() (UI)`);
+    },
+  };
+  const root: HostObject = {
+    __host: 'Window(root)',
+    getMember: (n: string) => { throw new UnsupportedScript(`tree.root.${n} (UI)`); },
+    callMethod: (n: string, a: unknown[]) => {
+      if (n === 'get_node' && ['Main', '/root/Main'].includes(String(a[0]))) return main;
+      throw new UnsupportedScript(`tree.root.${n}() (UI)`);
+    },
+  };
+  return {
+    __host: 'SceneTree',
+    getMember: (n) => {
+      if (n === 'current_scene') return main;
+      if (n === 'root') return root;
+      throw new UnsupportedScript(`tree.${n}`);
+    },
+  };
+}
+
+/** The Main redraw calls a game-state script may carry (they only re-stamp loadouts). */
+const REDRAWS = [/\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g];
+
+/**
+ * True when a script's only `tree` / `main` uses are the Main header (`var main = tree.current_scene`)
+ * and the redraw calls: then the rest decides (the classifier's ENGINE_GLOBALS / helper rules).
+ */
+export function onlyRedrawTreeUses(src: string): boolean {
+  let rest = src.replace(MAIN_HEADER, '');
+  for (const r of REDRAWS) rest = rest.replace(r, '');
+  return !/\btree\b/.test(rest) && !/\bmain\b/.test(rest);
+}
 
 const MAIN_HEADER = /^[ \t]*var[ \t]+main[ \t]*(?::=|=)[ \t]*tree\.current_scene[ \t]*$/m;
+
 
 /**
  * How a script using `load` / `tree` classifies: 'engine' (every load is a ported helper, only its
@@ -478,9 +533,9 @@ const MAIN_HEADER = /^[ \t]*var[ \t]+main[ \t]*(?::=|=)[ \t]*tree\.current_scene
  * also calls a UI-read helper method), or null (not a helper script: the classifier's UI rules apply).
  */
 export function portableHelperScript(src: string): 'engine' | 'ui_read' | null {
-  let rest = src;
-  if (MAIN_HEADER.test(rest)) rest = rest.replace(MAIN_HEADER, '');
-  if (/\btree\b/.test(rest) || /\bmain\b/.test(rest)) return null;
+  if (!onlyRedrawTreeUses(src)) return null;
+  let rest = src.replace(MAIN_HEADER, '');
+  for (const r of REDRAWS) rest = rest.replace(r, '');
   const loads = [...rest.matchAll(/\bload\(\s*"([^"]*)"\s*\)/g)];
   if (loads.length === 0) return null;
   if ((rest.match(/\bload\s*\(/g) ?? []).length !== loads.length) return null;
@@ -488,7 +543,8 @@ export function portableHelperScript(src: string): 'engine' | 'ui_read' | null {
   let mutating = false;
   for (const m of loads) {
     const p = m[1];
-    const spec = p.startsWith(HELPER_ROOT) ? HELPERS[p.slice(HELPER_ROOT.length)] : undefined;
+    const codex = CODEX_LOADS[p];
+    const spec: Pick<HelperSpec, 'engine' | 'uiRead'> | undefined = p.startsWith(HELPER_ROOT) ? HELPERS[p.slice(HELPER_ROOT.length)] : codex ? { engine: codex.methods, uiRead: new Set() } : undefined;
     if (!spec) return null;
     const called = new Set<string>();
     // load("…").m(…) and VAR = load("…") … VAR.m(…)

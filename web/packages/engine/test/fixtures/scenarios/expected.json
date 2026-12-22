@@ -1,5 +1,10 @@
 {
  "strict": {
+  "attached_char_untargetable_11e": {
+   "outcome": "fail",
+   "at": 11,
+   "cause": "engine (Custodes abilities, Z4): the scenario does not opt in to ability cards, but SHOOTING entry opens phase_start for Player 1 with cus11e_ab_moment_shackle — CustodesAbilities.window_offers returns [] when offers_suppressed (CustodesAbilities.gd:869); src/codex/custodes/abilities.ts ignores ctx.settings.offersSuppressed (same root cause as cus11e_psy_chaff_volley). Reached now that CharacterAttachmentManager.attach_character is bound (Y2 batch 3)."
+  },
   "board_grass_texture_loads": {
    "outcome": "unsupported",
    "at": 1,

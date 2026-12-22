@@ -43,7 +43,7 @@ import { isLastTurnOfRound } from '../../../src/phases/scoring/scoring.ts';
 import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
 import { loadAllFactionStratagemsDiffs } from '../../../src/stratagems/registry.ts';
 import { applyStateChanges } from '../../../src/core/index.ts';
-import { scoutReserveUnitsForPlayer, unitHasInfiltrators, unitHasScout, unitMustStartInReserves } from '../../../src/phases/setup/queries.ts';
+import { scoutReserveUnitsForPlayer, scoutUnitsForPlayer, unitHasInfiltrators, unitHasScout, unitMustStartInReserves } from '../../../src/phases/setup/queries.ts';
 import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
 import { withCommandPhaseService } from '../../../src/phases/command/services.ts';
@@ -58,7 +58,10 @@ import { movementDefaults } from '../../../src/phases/movement/local.ts';
 import { Phase } from '../../../src/state/schema.ts';
 import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
-import { helperLoader, TREE_HOST } from './helpers.ts';
+import { helperLoader, treeHost } from './helpers.ts';
+import { detectPlayerDetachment, getPlayerDetachment, getPlayerDetachments } from '../../../src/abilities/faction.ts';
+import { attachCharacter, attachmentRole, canAttach, detachCharacter } from '../../../src/rules/attachments.ts';
+import { isBossWatchinWaaaghAvailable, isWaaaghActive, isWaaaghAvailable, waaaghMeleeBonusApplies } from '../../../src/codex/orks/army-rules.ts';
 
 type Dict = { [k: string]: any };
 
@@ -555,6 +558,7 @@ export class ScenarioRun {
           case 'is_below_half_strength_combined': return isBelowHalfStrengthCombined(run.state, String(a[0]));
           case 'unit_must_start_in_reserves': return unitMustStartInReserves(run.state, String(a[0]));
           case 'get_scout_reserve_units_for_player': return scoutReserveUnitsForPlayer(run.ctx, run.state, Number(a[0]));
+          case 'get_scout_units_for_player': return scoutUnitsForPlayer(run.ctx, run.state, Number(a[0]));
           case 'is_unit_destroyed': return ((run.state.units[String(a[0])]?.models ?? []) as Dict[]).every((m) => m.alive === false);
         }
         throw new UnsupportedScript(`GameState.${n}() has no engine equivalent here`);
@@ -674,10 +678,41 @@ export class ScenarioRun {
         return run.execute(action);
       },
     };
+    // FactionAbilityManager (src/abilities/faction.ts) and CharacterAttachmentManager (src/rules/attachments.ts): the
+    // calls the windowed scenarios' setup scripts make (Y2 batch 3); anything else stays unsupported.
+    const fam: HostObject = {
+      __host: 'FactionAbilityManager',
+      getMember: (n) => { throw new UnsupportedScript(`FactionAbilityManager.${n}`); },
+      callMethod: (n, a) => {
+        switch (n) {
+          case 'detect_player_detachment': return detectPlayerDetachment(run.state, new Tx(run.state), Number(a[0]));
+          case 'get_player_detachment': return getPlayerDetachment(run.state, Number(a[0]));
+          case 'get_player_detachments': return getPlayerDetachments(run.state, Number(a[0]));
+          // The Waaagh! queries (src/codex/orks/army-rules.ts).
+          case 'is_waaagh_available': return isWaaaghAvailable(run.state, Number(a[0]));
+          case 'is_waaagh_active': return isWaaaghActive(run.state, Number(a[0]));
+          case 'is_boss_watchin_waaagh_available': return isBossWatchinWaaaghAvailable(run.state, Number(a[0]));
+          case 'waaagh_melee_bonus_applies': return waaaghMeleeBonusApplies(a[0] as Dict);
+        }
+        throw new UnsupportedScript(`FactionAbilityManager.${n}()`);
+      },
+    };
+    const cam: HostObject = {
+      __host: 'CharacterAttachmentManager',
+      getMember: (n) => { throw new UnsupportedScript(`CharacterAttachmentManager.${n}`); },
+      callMethod: (n, a) => {
+        const env = { ctx: run.ctx, state: run.state };
+        if (n === 'attach_character') { applyStateChanges(run.state, attachCharacter(env, String(a[0]), String(a[1])).diffs as never); return null; }
+        if (n === 'detach_character') { applyStateChanges(run.state, detachCharacter(env, String(a[0])).diffs as never); return null; }
+        if (n === 'can_attach') { const v = canAttach(env, String(a[0]), String(a[1])) as Dict; return { valid: !!v.valid, reason: String(v.reason ?? '') }; }
+        if (n === 'attachment_role') return attachmentRole(env, a[0] as Dict);
+        throw new UnsupportedScript(`CharacterAttachmentManager.${n}()`);
+      },
+    };
     // load("res://tests/helpers/<x>_scen.gd"): the ported scenario helpers (helpers.ts); `tree` only for
     // the `var main = tree.current_scene` header those scripts carry.
     const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj });
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: TREE_HOST };
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam };
   }
 
   /** Run one step. */
@@ -722,6 +757,15 @@ export class ScenarioRun {
           const owner = Number(((this.state.units ?? {}) as Dict)[uid]?.owner ?? this.state.meta.active_player);
           return this.windowDispatch({ type: 'SELECT_FIGHTER', unit_id: uid, player: owner }, `Fight_${uid}`);
         }
+        case 'ai_all_human':
+          // AIPlayer.configure({1: HUMAN, 2: HUMAN}) / enabled = false: is_ai_player() is false for every seat.
+          this.ai = null;
+          this.ctx.seats = { ...this.ctx.seats, isAi: () => false };
+          return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+        case 'ai_speed_preset':
+          // Pacing of AIPlayer's actions: no effect while no seat is played by the AI here.
+          if (this.ai !== null) throw new UnsupportedScript('AIPlayer.set_ai_speed_preset with a live AI seat (the harness paces the AI by aiActionDelay)');
+          return { status: 'pass' };
         case 'recreate_unit_visuals':
           // Main._recreate_unit_visuals: TokenVisual stamps each unit's resolved loadout again.
           applyTokenLoadoutStamping(this.state, this.ctx.data.loadout as never);

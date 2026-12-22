@@ -15,6 +15,16 @@
 // `UnsupportedScript` (the classifier turns that into "UI / not portable").
 
 export class UnsupportedScript extends Error {}
+
+/** `x is T` for the builtin Variant types (JSON numbers are float unless integral, as the harness reads them). */
+const IS_TYPES: { readonly [t: string]: (v: unknown) => boolean } = {
+  Dictionary: (v) => v !== null && typeof v === 'object' && !Array.isArray(v),
+  Array: (v) => Array.isArray(v),
+  String: (v) => typeof v === 'string',
+  bool: (v) => typeof v === 'boolean',
+  int: (v) => typeof v === 'number' && Number.isInteger(v),
+  float: (v) => typeof v === 'number',
+};
 export class ScriptRuntimeError extends Error {}
 
 type Tok = { t: 'num' | 'str' | 'id' | 'op' | 'nl' | 'indent' | 'dedent' | 'eof'; v: string; line: number };
@@ -282,7 +292,12 @@ class Parser {
       if (t.t === 'op' && ['==', '!=', '<', '>', '<=', '>='].includes(t.v)) { this.next(); a = { k: 'bin', op: t.v, a, b: this.sum() }; continue; }
       if (t.t === 'id' && t.v === 'in') { this.next(); a = { k: 'bin', op: 'in', a, b: this.sum() }; continue; }
       if (t.t === 'id' && t.v === 'not' && this.peek(1).t === 'id' && this.peek(1).v === 'in') { this.next(); this.next(); a = { k: 'un', op: 'not', a: { k: 'bin', op: 'in', a, b: this.sum() } }; continue; }
-      if (t.t === 'id' && t.v === 'is') throw new UnsupportedScript("'is' is not supported");
+      // `x is <builtin type>` (Y2): the Variant types a state dictionary holds; any other class (Window, Button, ...) stays outside the subset.
+      if (t.t === 'id' && t.v === 'is') {
+        const ty = this.peek(1);
+        if (ty.t === 'id' && Object.prototype.hasOwnProperty.call(IS_TYPES, ty.v)) { this.next(); this.next(); a = { k: 'bin', op: 'is', a, b: { k: 'lit', v: ty.v } }; continue; }
+        throw new UnsupportedScript("'is' is not supported");
+      }
       return a;
     }
   }
@@ -670,6 +685,7 @@ export class Interpreter {
       case '>': return (a as number) > (b as number);
       case '<=': return (a as number) <= (b as number);
       case '>=': return (a as number) >= (b as number);
+      case 'is': return IS_TYPES[String(b)](a);
       case 'in':
         if (Array.isArray(b)) return b.some((x) => gdEquals(x, a));
         if (isDict(b)) return Object.prototype.hasOwnProperty.call(b, this.key(a));
@@ -719,6 +735,7 @@ export class Interpreter {
         case 'append': case 'push_back': o.push(args[0]); return null;
         case 'append_array': o.push(...(args[0] as unknown[])); return null;
         case 'erase': { const i = o.findIndex((x) => gdEquals(x, args[0])); if (i >= 0) o.splice(i, 1); return null; }
+        case 'remove_at': { const i = Math.trunc(Number(args[0])); if (i < 0 || i >= o.length) throw new ScriptRuntimeError(`remove_at(${i}) out of bounds (size ${o.length})`); o.splice(i, 1); return null; }
         case 'clear': o.length = 0; return null;
         case 'duplicate': return args[0] ? deepCopy(o) : [...o];
         case 'filter': return o.filter((x) => truthy(call(args[0], x)));

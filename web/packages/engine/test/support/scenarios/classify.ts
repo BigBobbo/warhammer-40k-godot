@@ -19,10 +19,22 @@
 import { assignsNonLocal, BUILTIN_NAMES, freeNames, parseScript, UnsupportedScript } from './gdscript.ts';
 import type { ParsedScript } from './gdscript.ts';
 import { hasExpectation } from './harness.ts';
-import { portableHelperScript } from './helpers.ts';
+import { onlyRedrawTreeUses, portableHelperScript } from './helpers.ts';
 import type { Scenario, ScenarioStep } from './harness.ts';
 
 export const ENGINE_GLOBALS: ReadonlySet<string> = new Set(['NetworkIntegration', 'GameState', 'PhaseManager', 'GameConstants', 'RulesEngine', 'SettingsService', 'StratagemManager']);
+
+/**
+ * Manager autoloads the harness binds only partly (Y2 batch 3): a script reaching one counts as an
+ * engine script only when every method it calls on it is bound (harness.ts globals); otherwise the
+ * UI rules below apply, as before.
+ */
+export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
+  FactionAbilityManager: new Set(['detect_player_detachment', 'get_player_detachment', 'get_player_detachments', 'is_waaagh_available', 'is_waaagh_active', 'is_boss_watchin_waaagh_available', 'waaagh_melee_bonus_applies']),
+  CharacterAttachmentManager: new Set(['attach_character', 'detach_character', 'can_attach', 'attachment_role']),
+};
+const partlyBoundOk = (name: string, src: string): boolean =>
+  Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
 const NEUTRAL = new Set(['wait_seconds', 'wait_frames', 'wait_for_tweens', 'screenshot']);
 const ENGINE_ACTS = new Set(['dispatch_action', 'expect_state', 'expect_cp', 'expect_action_result', 'expect_phase', 'expect_phase_property']);
 const UI_READ_ACTS = new Set(['expect_node_visible', 'expect_node_property', 'expect_token_visible', 'hover_unit', 'hover_board_at', 'hover_node', 'pixel_diff']);
@@ -86,6 +98,13 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (u) return { what: `StratagemDialog Decline unless ${u[1]} is offered`, map: 'decline_pending_window', args: { unless_card: u[1], returns: true } };
   // Main._recreate_unit_visuals: the board's tokens are rebuilt and stamp their resolved loadout (TokenVisual).
   if (/^(main|tree\.current_scene)\._recreate_unit_visuals\(\)$/.test(src.trim())) return { what: 'Main._recreate_unit_visuals (loadout stamping)', map: 'recreate_unit_visuals' };
+  // AIPlayer.configure with every seat HUMAN / AIPlayer.enabled = false: no seat is played by the AI from here on.
+  if (/^AIPlayer\.configure\(\{1: "HUMAN", 2: "HUMAN"\}\)$/.test(src.trim()) || src.trim() === 'AIPlayer.enabled = false\nreturn true') {
+    return { what: 'AIPlayer: every seat HUMAN', map: 'ai_all_human', args: { returns: src.includes('return true') ? true : null } };
+  }
+  // AIPlayer.set_ai_speed_preset(n): the AI's pacing (no effect while no seat is AI).
+  const sp = /^AIPlayer\.set_ai_speed_preset\((\d+)\)$/.exec(src.trim());
+  if (sp) return { what: 'AIPlayer speed preset', map: 'ai_speed_preset', args: { preset: Number(sp[1]) } };
   // Hides every popup Window (setup privilege before a screenshot): no game effect.
   if (src === CLOSE_POPUPS) return { what: 'close every popup window', map: 'noop' };
   // EpicChallengeDialog._on_decline_pressed -> FightController._on_epic_challenge_declined: DECLINE_EPIC_CHALLENGE.
@@ -126,9 +145,12 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
       throw e;
     }
     const { names, members } = freeNames(parsed);
-    const foreign = [...names].filter((n) => !ENGINE_GLOBALS.has(n) && !BUILTIN_NAMES.has(n));
+    const src = String(s.script ?? '');
+    const foreign = [...names].filter((n) => !ENGINE_GLOBALS.has(n) && !BUILTIN_NAMES.has(n) && !partlyBoundOk(n, src));
     if (foreign.length === 0) return r('engine');
     // A ported scenario helper (helpers.ts): load("res://tests/helpers/<x>_scen.gd") with only its game methods.
+    // A game-state script that redraws the board (tree.current_scene._recreate_unit_visuals()): only loadout stamping.
+    if (foreign.every((n) => n === 'tree') && onlyRedrawTreeUses(String(s.script ?? ''))) return r('engine');
     if (foreign.every((n) => n === 'load' || n === 'tree')) {
       const h = portableHelperScript(String(s.script ?? ''));
       if (h === 'engine') return r('engine');
