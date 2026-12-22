@@ -17,6 +17,7 @@
 import type { EngineContext } from '../engine/context.ts';
 import type { HookEnv } from '../codex/hooks.ts';
 import { attachedUnitComponentIds } from '../data/loadout/stamping.ts';
+import { getModelEffectiveStats } from '../rules/model-stats.ts';
 import { UnitStatus } from '../state/schema.ts';
 import { arrOf, dictOf, gdIntOf, get, gdStr, hasAliveModel, isAlive, truthy } from './util.ts';
 import type { Dict } from './util.ts';
@@ -40,26 +41,14 @@ function env(ctx: MissionCtx, state: Dict): HookEnv {
 }
 
 /**
- * The model's OC characteristic from its profile — the NARROW LOCAL ACCESSOR
- * for RulesEngine.get_model_effective_stats(unit, model).objective_control
- * (RulesEngine.gd:7578-7594: meta.model_profiles[model_type].stats_override
- * merged over meta.stats). MissionManager.model_oc reads meta.stats directly
- * when the model has no model_type (MissionManager.gd:663-664). To be replaced
- * by src/rules/model-stats.ts at merge (another session ports it).
+ * The model's OC characteristic (MissionManager.gd:663-666): meta.stats when
+ * the model has no model_type, else RulesEngine.get_model_effective_stats
+ * (src/rules/model-stats.ts: the model profile's stats_override merged over
+ * meta.stats).
  */
 export function getModelOC(unit: Dict, model: Dict): number {
-  const meta = dictOf(get(unit, 'meta', {}));
-  const stats = dictOf(get(meta, 'stats', {}));
-  const modelType = get<unknown>(model, 'model_type', '');
-  if (gdStr(modelType) === '') return gdIntOf(get(stats, 'objective_control', 0));
-  // get_model_effective_stats: no profile / empty override -> base stats.
-  if (modelType === '' || modelType === null) return gdIntOf(get(stats, 'objective_control', 0));
-  const profiles = dictOf(get(meta, 'model_profiles', {}));
-  const key = gdStr(modelType);
-  if (!Object.hasOwn(profiles, key)) return gdIntOf(get(stats, 'objective_control', 0));
-  const override = dictOf(get(dictOf(profiles[key]), 'stats_override', {}));
-  if (Object.hasOwn(override, 'objective_control')) return gdIntOf(override.objective_control);
-  return gdIntOf(get(stats, 'objective_control', 0));
+  if (gdStr(get<unknown>(model, 'model_type', '')) === '') return gdIntOf(get(dictOf(get(dictOf(get(unit, 'meta', {})), 'stats', {})), 'objective_control', 0));
+  return gdIntOf(get(getModelEffectiveStats(unit, model), 'objective_control', 0));
 }
 
 /** MissionManager.model_oc(unit, model): one model's OC (>= 0). `model` = {} gives the statline value. */

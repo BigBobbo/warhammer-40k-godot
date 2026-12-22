@@ -11,8 +11,8 @@
 //     transition runs before the (empty) result and the action is not recorded;
 //   * DeploymentController / placement sessions (UI) are not part of the engine
 //     (port-inventory §5.2 "Leaked into UI").
-// Not ported (stubs throw UnportedRuleError): CharacterAttachmentManager.attachment_role
-// for ATTACH_CHARACTER_DEPLOYMENT (2.5).
+// CharacterAttachmentManager.attachment_role for ATTACH_CHARACTER_DEPLOYMENT comes
+// through ctx.services (default: src/rules/attachments.ts).
 
 import type { Change } from '../../core/diff.ts';
 import { completePhase } from '../../core/phase-machine.ts';

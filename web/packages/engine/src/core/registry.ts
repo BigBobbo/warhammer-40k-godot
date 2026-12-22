@@ -115,6 +115,18 @@ export interface CoreHooks {
   onGameEnd?(ctx: EngineContext, state: State, tx: Tx): Change[] | void;
   /** PhaseManager._determine_vp_winner (MissionManager VP summary). Default: compare players.*.vp. */
   determineWinner?(ctx: EngineContext, state: State): number;
+  /**
+   * The PhaseManager.phase_completed listeners that write game state, after
+   * TurnManager's (autoload connection order = call order: TurnManager, then
+   * MissionManager._on_phase_completed_11e -> check_all_objectives). Runs on
+   * every completion, including the game-end SCORING emit (PhaseManager.gd:490).
+   */
+  onPhaseCompleted?(ctx: EngineContext, state: State, phase: number, tx: Tx): Change[] | void;
+  /**
+   * PhaseManager.turn_ending listeners (MissionManager._on_turn_ending_11e ->
+   * check_all_objectives), emitted after the End-of-Turn hooks.
+   */
+  onTurnEnding?(ctx: EngineContext, state: State, player: number, tx: Tx): Change[] | void;
 }
 
 /** PhaseManager End-of-Turn hooks (ISS-038): non-mission rules first, then registration order. */
