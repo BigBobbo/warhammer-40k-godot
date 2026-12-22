@@ -81,6 +81,11 @@ export function whollyWithin(center: Point, m: GeomModel, rotation: number, poly
 export function pmOverlapsPolygonPx(pm: PxModel, poly: readonly V[]): boolean {
   if (poly.length < 3) return false;
   if (isPointInPolygonPx(pm.pos, poly)) return true;
+  return pmHitsPolygonEdgesPx(pm, poly);
+}
+
+/** pmOverlapsPolygonPx's edge part: the base hits some edge (edge order). */
+export function pmHitsPolygonEdgesPx(pm: PxModel, poly: readonly V[]): boolean {
   for (let i = 0; i < poly.length; i++) {
     if (shapeHitsSegmentPx(pm.shape, pm.pos, pm.rot, poly[i], poly[(i + 1) % poly.length])) return true;
   }
