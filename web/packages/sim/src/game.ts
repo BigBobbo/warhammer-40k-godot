@@ -1,3 +1,9 @@
+// NODE-ONLY for now: engineContextFor (src/replay/engine-context.ts) loads the
+// full ctx.data table set with node:fs (replay/node-data.ts), so this module is
+// kept out of the '@w40k/sim' index (browser bundles stay clean). A browser
+// what-if needs an engine-side browser-safe context builder (registry + codex
+// + mission hooks with injected data); see .llm/whatif-ui-design.md D1.
+//
 // The real-game scenario: the engine context exactly as the replayer builds it
 // in engine mode (engineContextFor: the registry of every ported phase
 // handler, every codex module, the mission core hooks, seats from
