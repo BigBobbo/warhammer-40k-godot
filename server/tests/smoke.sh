@@ -93,8 +93,8 @@ for app in calc terrain; do
     else fail "/$app/sw.js cache is not w40k-$app-$EXPECT_VERSION (found: $(grep -o "w40k-$app-[0-9A-Za-z.+-]*'" "$tmp/body" | head -1))"; fi
   fi
 done
-# The moved apps (Phase 0: terrain from S6) serve the generated service worker.
-for app in terrain; do
+# The moved apps (Phase 0: terrain from S6, calc from S7) serve the generated service worker.
+for app in terrain calc; do
   fetch "/$app/sw.js"
   if body_has "'./assets/"; then pass "/$app/sw.js is the generated one (SHELL lists ./assets/ files): served from web/dist"
   else fail "/$app/sw.js lists no './assets/' file: not the generated service worker (a stale image or static root?)"; fi

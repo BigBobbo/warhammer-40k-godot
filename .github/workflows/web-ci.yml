@@ -128,14 +128,18 @@ jobs:
               "$@" || { echo "::error::unit $suite shard $SHARD/4 failed"; status=1; }
             echo "::endgroup::"
           }
-          run_suite builder "tests/!(calc-|terrain-|static)*.test.mjs"
-          run_suite calc "tests/calc-*.test.mjs"
+          # S7: calc-advise*.test.mjs test server code (server/calc-advise.js) and stay here, in the
+          # builder/server suite (as server's npm test); the calc's own tests moved to web/apps/calc.
+          run_suite builder "tests/!(calc-|terrain-|static)*.test.mjs" "tests/calc-advise*.test.mjs"
           # S2: characterisation of the relay's static serving (one file: shard 1 runs it, the others
           # report 0 tests, which the guard sums).
           run_suite static tests/static.test.mjs
           # S6: Terrain Setup moved to web/apps/terrain (terrain-version.test.mjs became its
           # dist-contract.test.mjs; the calc suite no longer runs it).
+          # S7: the Combat Calc moved to web/apps/calc (calc-version.test.mjs became its
+          # dist-contract.test.mjs). calc-backup.test.mjs starts the relay (server deps above).
           cd ../web
+          run_suite calc "apps/calc/tests/**/*.test.mjs"
           run_suite terrain "apps/terrain/tests/**/*.test.mjs"
           exit $status
 
@@ -379,10 +383,12 @@ jobs:
               run_one e2e-terrain node ../web/apps/terrain/e2e/e2e-terrain.mjs ;;
             calc-[1-6])
               k="${ENTRY#calc-}"
+              # S7: moved to web/apps/calc/e2e; served from web/dist/calc. The release check publishes
+              # web/dist-next/calc (the 9.9.9 fixture from the build job's artifact).
               # e2e-calc.mjs numbers its shards from 0 (E2E_SHARD=k/n); the log names count from 1.
-              run_one "e2e-calc.shard-$k-of-6" env E2E_SHARD="$((k - 1))/6" node tests/e2e-calc.mjs ;;
+              run_one "e2e-calc.shard-$k-of-6" env E2E_SHARD="$((k - 1))/6" node ../web/apps/calc/e2e/e2e-calc.mjs ;;
             calc-extras)
-              for f in tests/e2e-calc-*.mjs; do
+              for f in ../web/apps/calc/e2e/e2e-calc-*.mjs; do
                 s="$(basename "$f" .mjs)"
                 # e2e-calc-parallel.mjs only re-runs e2e-calc.mjs in shards (the calc-k entries do that).
                 [ "$s" = e2e-calc-parallel ] && continue
@@ -480,7 +486,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      SCREENS: terrain
+      # S6: terrain; S7: calc moved too (the builder joins in S8).
+      SCREENS: terrain,calc
     steps:
       - name: Checkout
         uses: actions/checkout@v4
