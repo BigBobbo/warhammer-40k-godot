@@ -13,7 +13,8 @@
 
 import type { Action, ProcessResult } from '../../core/registry.ts';
 import { str as gdStr } from '../../compat/format.ts';
-import { unported } from '../../phases/unported.ts';
+import type { Change } from '../../core/diff.ts';
+import { resolveDeadlyDemise } from '../../damage/deadly-demise.ts';
 import { attachedUnitTargetId } from '../../rules/attached.ts';
 import { getAllWindowOffers } from '../../stratagems/offers.ts';
 import { phaseToString } from '../../stratagems/registry.ts';
@@ -215,9 +216,10 @@ function unitHasDeadlyDemiseOnBoard(w: WindowCtx, unitId: string): boolean {
 }
 
 /**
- * BasePhase._resolve_deadly_demise_if_applicable (generic version; Shooting /
- * Fight override it): RulesEngine.resolve_deadly_demise is checklist 2.5's
- * damage half, not ported — a unit with Deadly Demise stops here.
+ * BasePhase._resolve_deadly_demise_if_applicable (BasePhase.gd:1298; Shooting /
+ * Fight override it): RulesEngine.resolve_deadly_demise (damage/deadly-demise.ts)
+ * on the live board with RulesEngine.make_rng(), its diffs applied at once, then
+ * the units its mortal wounds destroyed raise their own windows (and Deadly Demise).
  */
 export function resolveDeadlyDemiseIfApplicable(w: WindowCtx, unitId: string): void {
   if (w.phase.resolveDeadlyDemise) {
@@ -226,8 +228,29 @@ export function resolveDeadlyDemiseIfApplicable(w: WindowCtx, unitId: string): v
   }
   if (windowHoldDeadlyDemise(w, unitId)) return;
   if (!hasDeadlyDemise(w.state, unitId)) return;
-  if (getDeadlyDemiseValue(w.state, unitId) === '') return;
-  unported('2.5 deadly demise (damage)', 'RulesEngine.resolve_deadly_demise', unitId);
+  const ddValue = getDeadlyDemiseValue(w.state, unitId);
+  if (ddValue === '') return;
+  const meta = (w.state.units?.[unitId]?.meta ?? {}) as Dict;
+  const unitName = gdStr(meta.display_name ?? meta.name ?? unitId);
+  w.ctx.logger.info(`${phaseToString(w.phase.phaseType)}: Deadly Demise detected on destroyed unit ${unitName} (${unitId}) — value: ${ddValue}`);
+  w.ctx.logger.info(`Deadly Demise ${ddValue} triggered for ${unitName}!`);
+  // RulesEngine.resolve_deadly_demise(id, value, GameState.state): its CAREEN! re-positioning writes the
+  // live board in place; here on a copy, those writes then go through the Tx ahead of the diffs.
+  const board = structuredClone(w.state) as Dict;
+  const careen: Change[] = [];
+  const res = resolveDeadlyDemise({ ctx: w.ctx, state: board }, unitId, ddValue, board, w.ctx.seeds.make(), careen);
+  if (careen.length > 0) w.tx.apply('deadly_demise', careen);
+  if (res.triggered) {
+    const diffs = (res.diffs ?? []) as Change[];
+    if (diffs.length > 0) {
+      w.tx.apply('deadly_demise', diffs);
+      w.ctx.logger.info(`Deadly Demise ${ddValue}: ${Math.trunc(Number(res.total_mortal_wounds ?? 0))} mortal wound(s) dealt to ${(res.per_target ?? []).length} unit(s)`);
+      windowEventsDetect(w);
+      windowEventsPullDeferred(w);
+    }
+  } else {
+    w.ctx.logger.info(`Deadly Demise ${ddValue}: roll of ${Math.trunc(Number(res.trigger_roll ?? 0))} — did not trigger (needed 6)`);
+  }
 }
 
 /**

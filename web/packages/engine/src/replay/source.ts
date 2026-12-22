@@ -22,6 +22,7 @@
 import { restoreComplexTypes } from '../state/serializer.ts';
 import type { Change, StrictOp } from '../core/diff.ts';
 import type { Action, State } from '../core/registry.ts';
+import { FIXTURE_UNIT_ORDER } from './fixture-unit-order.generated.ts';
 
 /** One recorded GameState write: a GameState.apply_state_changes call, or a direct setter as an equivalent diff. */
 export interface RecordedBatch {
@@ -109,6 +110,32 @@ export interface ReplaySource {
 }
 
 type Obj = { [key: string]: any };
+
+/**
+ * `units` re-keyed in `order` (ids it lists first, in that order; any other id
+ * keeps its relative place after them). Godot iterates GameState.state.units in
+ * insertion order, i.e. the fixture save's order; bundles store the units sorted.
+ */
+export function orderUnits(units: Obj, order: readonly string[]): Obj {
+  const out: Obj = {};
+  for (const id of order) if (Object.hasOwn(units, id)) out[id] = units[id];
+  for (const id of Object.keys(units)) if (!Object.hasOwn(out, id)) out[id] = units[id];
+  return out;
+}
+
+/** Exporter 2.1.0 `unit_order: {initial, final}` (GameState.state.units keys in Godot's insertion order), or undefined (older bundles). The one reader. */
+export function recordedUnitOrder(b: Obj): { initial: string[]; final: string[] } | undefined {
+  const u = b.unit_order;
+  if (u === null || typeof u !== 'object' || !Array.isArray(u.initial)) return undefined;
+  return { initial: (u.initial as unknown[]).map(String), final: ((u.final ?? []) as unknown[]).map(String) };
+}
+
+/** The initial state with units in Godot's insertion order: the recorded `unit_order.initial` (exporter 2.1.0), else the fixture save's (FIXTURE_UNIT_ORDER). */
+function withGodotUnitOrder(state: State, b: Obj): State {
+  const order: readonly string[] | undefined = recordedUnitOrder(b)?.initial ?? (typeof b.fixture === 'string' ? FIXTURE_UNIT_ORDER[b.fixture] : undefined);
+  if (order === undefined || state.units === null || typeof state.units !== 'object') return state;
+  return { ...state, units: orderUnits(state.units, order) };
+}
 
 const num = (v: unknown): number | undefined => (v === undefined || v === null ? undefined : Number(v));
 
@@ -205,7 +232,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     format: b.format,
     version: b.version,
     status: b.status,
-    initialState: withoutSecondaryRng(restoreComplexTypes(b.initial_snapshot) as State),
+    initialState: withGodotUnitOrder(withoutSecondaryRng(restoreComplexTypes(b.initial_snapshot) as State), b),
     initialHash: Number(b.initial_state_hash),
     initialExtendedHash: v2 ? num(b.initial_extended_state_hash) : undefined,
     steps,
@@ -216,9 +243,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     aiWindowDecisions: Array.isArray(b.ai_window_decisions) ? (b.ai_window_decisions as Obj[]) : undefined,
     ...(b.records_phase_completions === true ? { recordsPhaseCompletions: true } : {}),
     ...(b.initial_snapshot?.secondary_missions?.rng ? { initialSecondaryRng: { seed: String(b.initial_snapshot.secondary_missions.rng.seed), state: String(b.initial_snapshot.secondary_missions.rng.state) } } : {}),
-    ...(b.unit_order && Array.isArray(b.unit_order.initial)
-      ? { unitOrder: { initial: (b.unit_order.initial as unknown[]).map(String), final: ((b.unit_order.final ?? []) as unknown[]).map(String) } }
-      : {}),
+    ...(recordedUnitOrder(b) !== undefined ? { unitOrder: recordedUnitOrder(b) } : {}),
   };
 }
 
@@ -243,7 +268,7 @@ export function fromDiffGoldens(d: Obj, label = 'diff-goldens'): ReplaySource {
     format: d.format,
     version: d.version,
     status: d.status,
-    initialState: restoreComplexTypes(d.initial_state) as State,
+    initialState: withGodotUnitOrder(restoreComplexTypes(d.initial_state) as State, d),
     initialHash: Number(d.initial_hash),
     steps,
     hasRecordedDiffs: true,

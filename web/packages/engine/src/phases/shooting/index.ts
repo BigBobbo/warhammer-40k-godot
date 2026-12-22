@@ -12,6 +12,7 @@ import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows
 import { baseValidate } from '../base.ts';
 import { SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor } from './phase.ts';
 import { availableActions as queryAvailableActions } from './queries.ts';
+import { stampSafeView } from '../../data/loadout/view.ts';
 type Dict = { [key: string]: any };
 
 export { ShootingPhase, shootingFor, SHOOTING_ACTIONS, SAVE_LOCKED_ACTIONS, SHOOTING_WINDOW_SPEC, createResult, applySetDiffsToBoard } from './phase.ts';
@@ -129,7 +130,8 @@ function shootingUnrecordedCompletion(ctx: EngineContext, state: State, _step: {
  * (packages/ai driver/available.ts) duck-types `availableActions(ctx, state)`.
  */
 export function shootingAvailableActions(ctx: EngineContext, state: State): Dict[] {
-  return queryAvailableActions(shootingFor(ctx, state, null));
+  // A query: run on a stamp-safe view so the lazy loadout stamping never writes the caller's state.
+  return queryAvailableActions(shootingFor(ctx, stampSafeView(state), null));
 }
 
 export const shootingPhase: PhaseHandler & { availableActions: typeof shootingAvailableActions } = {
