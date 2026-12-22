@@ -211,7 +211,8 @@ export function executeAiMovement(c: AiContext, player: number, decision: Dict, 
   let result = tryStageAndConfirm(c, player, unitId, destinations, description, origin, unitName, get(decision, '_ai_model_waypoints', {}) as Dict, io);
   if (result === 'success') return true;
 
-  const unitFresh = get(get(io.snapshot(), 'units', {}), unitId, {}) as Dict;
+  // Held across the re-begin submits below (Godot reads its snapshot copy): copy the unit (driver snapshots may be live views).
+  const unitFresh = structuredClone(get(get(io.snapshot(), 'units', {}), unitId, {})) as Dict;
   const moveStat = gdFloat(get(get(get(unitFresh, 'meta', {}), 'stats', {}), 'move', 6));
   for (const scale of [0.75, 0.5, 0.25]) {
     drv.currentPhaseActions += 1;

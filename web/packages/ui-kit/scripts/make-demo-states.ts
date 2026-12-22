@@ -3,7 +3,8 @@
 // (engine states at recorded hash points + their game log), for the Vite demo
 // and the e2e screenshots. `npm run demo:states -w @w40k/ui-kit`.
 // Then the codex prompt scenarios of test/codex-scenarios.ts (g28, Space Wolves vs
-// Adeptus Custodes; `game: 'g28'`) for scripts/e2e-codex.ts.
+// Adeptus Custodes; `game: 'g28'`) for scripts/e2e-codex.ts, and the Space Marines ones of
+// test/codex-astartes-scenarios.ts (g25 + the sm11e_m4c_formations save) for scripts/e2e-astartes.ts.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,7 @@ import { scenarios } from '../test/scenarios.ts';
 import { codexScenarios } from '../test/codex-scenarios.ts';
 import { recordedPoints } from '../test/fixture.ts';
 import { G28, recordedStates } from '../test/codex-scenarios.ts';
+import { astartesScenarios } from '../test/codex-astartes-scenarios.ts';
 
 const dir = fileURLToPath(new URL('../demo/public/', import.meta.url));
 mkdirSync(dir, { recursive: true });
@@ -31,6 +33,8 @@ const out = [
     return { id: 'mathhammer', title: 'Mathhammer — g28 first shot', step: i - 1, viewer: a.player, selectedUnitId: a.actor_unit_id, target: a.payload.assignments[0].target_unit_id, state: states[i - 1], log: [], game: 'g28' };
   })(),
   ...codexScenarios().scenarios.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: 'g28' })),
+  // Space Marines (Z5): g25 windows and the sm11e_m4c_formations save, for scripts/e2e-astartes.ts.
+  ...astartesScenarios().scenarios.map((s) => ({ id: s.id, title: s.title, step: s.step, viewer: s.viewer, selectedUnitId: s.selectedUnitId, state: s.state, log: s.log, game: s.id === 'sm_formations' ? 'sm11e_m4c_formations' : 'g25' })),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));
 process.stdout.write(`wrote ${out.length} scenarios to ${dir}states.json\n`);

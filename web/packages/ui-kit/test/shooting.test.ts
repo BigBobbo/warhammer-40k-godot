@@ -150,3 +150,22 @@ test('defender reactive stratagem: the AI\'s SHOOT at Wazdakka (SMOKE) with P2 h
   assert.deepEqual(req.decline?.action, { type: 'DECLINE_REACTIVE_STRATAGEM', player: 2 });
   assert.match(req.options[0].group ?? '', /SMOKESCREEN · 1 CP/);
 });
+
+test('auto shooter pick follows Godot\'s list rule: never a unit that has shot; nothing while a stratagem window is pending', () => {
+  let checked = 0;
+  for (const s of caps.values()) {
+    if (Number(s.meta?.phase) !== Phase.SHOOTING) continue;
+    const shot = (s.phase_state?.shooting?.units_that_shot ?? []) as string[];
+    if (shot.length === 0 || s.phase_state?.shooting?.active_shooter_id) continue;
+    const a = shootingAutoAction(human, s);
+    if (a === null) continue;
+    checked++;
+    assert.ok(!shot.includes(String(a.actor_unit_id)), `${a.actor_unit_id} has not shot`);
+    assert.equal(s.units[String(a.actor_unit_id)].owner, s.meta.active_player);
+    assert.equal(dispatch(human, cloneValue(s) as State, a).success, true);
+    const withWindow = cloneValue(s) as State;
+    withWindow.phase_state.base = { ...(withWindow.phase_state.base ?? {}), _window_pending: { player: s.meta.active_player, window_id: 'x', offers: [] } };
+    assert.equal(shootingAutoAction(human, withWindow), null, 'a pending window: no auto pick');
+  }
+  assert.ok(checked > 0, 'some Shooting state after a unit shot');
+});

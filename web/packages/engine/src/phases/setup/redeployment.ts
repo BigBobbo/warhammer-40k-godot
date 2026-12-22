@@ -257,4 +257,32 @@ export const redeploymentPhase = setupPhaseHandler({
   validate,
   process,
   shouldComplete: (_ctx, state) => totalPending(state) === 0 && Object.keys(L(state).active_redeploy ?? {}).length === 0,
+  availableActions: (ctx, state) => redeploymentAvailableActions(ctx, state),
 });
+
+/** RedeploymentPhase.get_available_actions (OA-2 Razgit's Magik Map slots via FactionAbilityManager). */
+export function redeploymentAvailableActions(ctx: EngineContext, state: State): Dict[] {
+  const out: Dict[] = [];
+  const l = L(state);
+  const cur = currentPlayer(state);
+  const fam = servicesOf(ctx).FactionAbilityManager;
+  const razgitRemaining = fam.get_razgit_redeploys_remaining(ctx, state, cur);
+  const name = (id: string): string => String(getUnit(state, id).meta?.name ?? id);
+  const active = l.active_redeploy ?? {};
+  for (const id of pendingOf(state, cur)) {
+    const isRazgit = !unitHasRedeploy(state, id);
+    if (isRazgit && razgitRemaining <= 0) continue;
+    // GODOT DEFECT Y2-4 (copied): a Razgit's Magik Map unit is offered BEGIN_REDEPLOY, but
+    // _validate_begin_redeploy refuses every unit without a redeploy ability.
+    if (!Object.prototype.hasOwnProperty.call(active, id)) {
+      out.push({ type: 'BEGIN_REDEPLOY', unit_id: id, description: `Redeploy ${name(id)}` });
+      if (isRazgit && fam.has_razgit_magik_map(ctx, state, cur)) {
+        out.push({ type: 'SEND_TO_STRATEGIC_RESERVES', unit_id: id, description: `${fam.get_redeploy_enhancement_name(ctx, state, cur)}: Send ${name(id)} to Strategic Reserves` });
+      }
+    }
+    out.push({ type: 'SKIP_REDEPLOY', unit_id: id, description: `Skip redeployment for ${name(id)}` });
+  }
+  for (const id of Object.keys(active)) out.push({ type: 'CONFIRM_REDEPLOY', unit_id: id, description: `Confirm redeployment for ${name(id)}` });
+  if (totalPending(state) === 0 && Object.keys(active).length === 0) out.push({ type: 'END_REDEPLOYMENT_PHASE', description: 'End Redeployment Phase' });
+  return out;
+}

@@ -141,7 +141,7 @@
 /* prompt */
 .uk-prompt-panel { border-color: var(--uk-accent); box-shadow: 0 8px 28px rgba(0, 0, 0, .5); }
 .uk-prompt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.uk-prompt-body { margin: 4px 0 8px; color: var(--uk-muted); }
+.uk-prompt-body { margin: 4px 0 8px; color: var(--uk-muted); white-space: pre-line; }
 .uk-opt-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .uk-opt-group { border: 1px solid var(--uk-line); border-radius: 6px; padding: 6px; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 6px; }
 .uk-opt-group legend { font-size: 11px; color: var(--uk-accent); padding: 0 4px; }

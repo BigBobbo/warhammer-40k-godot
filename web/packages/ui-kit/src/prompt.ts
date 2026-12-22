@@ -58,6 +58,8 @@ export interface DecisionRequest {
   options: PromptOption[];
   decline?: PromptOption;
   dice?: DiceBlockView[];
+  /** Always show each option's group as its row label (a row per unit whose buttons share a label: CounterOffensiveDialog). */
+  grouped?: boolean;
   /** multi: pick between min and max of `options`; submit(ids) builds the answer. */
   pick?: { min: number; max: number; submit(ids: readonly string[]): Action; /** the engine accepts this combination (e.g. a shared transport capacity) */ valid?(ids: readonly string[]): boolean };
   /** assign: rows each given one of `targets`; submit(map row -> target) builds the answer. */
@@ -78,6 +80,12 @@ export function offerCostText(offer: Dict): string {
 
 
 // ── sources ──────────────────────────────────────────────────────────────
+
+/** StratagemDialog.variant_display_label (StratagemDialog.gd:114): a variant label without a leading "+1CP:" cost prefix. */
+export function variantDisplayLabel(label: string): string {
+  const out = label.replace(/^\s*\+\s*\d+\s*CP\s*:\s*/, '').trim();
+  return out !== '' ? out : label;
+}
 
 /** The open stratagem / event window as a StratagemDialog request (BasePhase._window_pending). */
 export function windowRequest(state: State): DecisionRequest | null {
@@ -113,8 +121,23 @@ export function windowRequest(state: State): DecisionRequest | null {
       const base = String(t.label ?? (uid ? unitLabel(state, uid) : name));
       const codex = codexOfferOptions({ state, player, windowId, offer, target: t, group, base, make: mk });
       if (codex !== null) options.push(...codex);
-      else if (variants.length > 0) for (const v of variants) options.push(mk(String(v.id ?? ''), String(v.label ?? v.id ?? '')));
-      else options.push(mk('', base));
+      else {
+        // StratagemDialog.gd:601-640: a plain use unless the target requires a variant; beside a paid
+        // upgrade both buttons name their cost; variant labels as Godot words them.
+        const variantOnly = t.require_variant === true && variants.length > 0;
+        const hasUpgrade = !variantOnly && variants.length > 0;
+        const isKatah = String(offer.kind ?? '') === 'katah';
+        const free = offer.rule === true || offer.is_ability === true;
+        if (!variantOnly) options.push(mk('', hasUpgrade ? `${base} (${Number(offer.cp_cost ?? 1)} CP)` : base));
+        for (const v of variants) {
+          const vid = String(v.id ?? '');
+          if (vid === '') continue;
+          const cost = Number(v.cp_cost ?? offer.cp_cost ?? 1);
+          const text = variantDisplayLabel(String(v.label ?? vid));
+          const label = isKatah ? text : hasUpgrade ? (uid ? `Upgrade on ${base} (${cost} CP): ${text}` : `Upgrade (${cost} CP): ${text}`) : free ? text : `${text} (${cost} CP)`;
+          options.push(mk(vid, label));
+        }
+      }
     }
   }
   const spec = dialogById('StratagemDialog')!;
@@ -156,18 +179,41 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     const cancel = offers.find((a) => a.type === 'CANCEL_FIGHTER_SELECTION');
     if (r !== null) out.push(cancel ? { ...r, decline: { id: 'cancel', label: 'Choose another unit', tone: 'decline', action: { ...cancel, player: r.player } as Action } } : r);
   }
-  for (const { spec, use, decline } of byDialog.values()) {
+  for (const { spec, use, decline: declined } of byDialog.values()) {
+    let decline = declined;
     // Only declines offered (e.g. ShootingPhase's SKIP_UNIT, shared with the fight dialog's table row): no decision to make.
     if (use.length === 0) continue;
     const player = Number(use[0]?.player ?? decline[0]?.player ?? state.meta?.active_player ?? 0);
     let uses: Dict[] = use;
     // Godot's AI completes this template with a unit (AIDecisionMaker._decide_heroic_intervention):
     // the prompt offers each eligible unit (StratagemManager.get_heroic_intervention_eligible_units).
+    // TankShockDialog (ChargeController.gd:5075-5133): the engine offers the template without a target;
+    // the dialog picks the enemy unit — one option per enemy unit the phase's validate accepts.
+    if (spec.id === 'TankShockDialog') {
+      uses = use.flatMap((a) => {
+        if (String(((a.payload ?? {}) as Dict).target_unit_id ?? '') !== '') return [a];
+        const actor = String(a.actor_unit_id ?? '');
+        const owner = Number(state.units?.[actor]?.owner ?? a.player ?? 0);
+        return Object.keys(state.units ?? {})
+          .filter((uid) => Number(state.units[uid]?.owner) !== owner)
+          .map((uid) => ({ ...a, player: owner, payload: { ...((a.payload ?? {}) as Dict), target_unit_id: uid }, description: `Crushing Impact on ${unitLabel(state, uid)}` }))
+          .filter((x) => engineAccepts(ctx, state, x as unknown as Action));
+      });
+      decline = decline.map((d) => ({ ...d, player: Number(state.units?.[String(d.actor_unit_id ?? '')]?.owner ?? d.player ?? 0) }));
+    }
     if (spec.id === 'HeroicInterventionDialog') {
       uses = use.flatMap((a) => (String(a.unit_id ?? '') !== '' ? [a] : heroicInterventionEligibleUnits11e(ctx, state, Number(a.player)).map((e) => ({ ...a, unit_id: String(e.unit_id ?? e.id ?? ''), description: `Counter-charge with ${String(e.unit_name ?? e.name ?? unitLabel(state, String(e.unit_id ?? e.id ?? '')))}` }))));
       const hi = heroicInterventionRequest(ctx, state, player, uses, decline[0]);
       if (hi !== null) {
         out.push(hi);
+        continue;
+      }
+    }
+    if (spec.id === 'CounterOffensiveDialog') {
+      const units = uses.map((a) => ({ unit_id: String(a.unit_id ?? ''), unit_name: String(a.description ?? '').replace(/^.*?:\s*/, '') }));
+      const co = counterOffensiveRequest(state, player, units, decline[0] === undefined ? undefined : ({ ...decline[0], player } as unknown as Action), ctx);
+      if (co !== null) {
+        out.push(co);
         continue;
       }
     }
@@ -245,6 +291,38 @@ function heroicInterventionRequest(ctx: EngineContext, state: State, player: num
     body: `Cost: ${base} CP (You have ${cp} CP)${cheaper ? ' — less for some units: see each button' : ''}`,
     options,
     decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: d as Action },
+  };
+}
+
+/**
+ * CounterOffensiveDialog (CounterOffensiveDialog.gd:36-160, FightController.gd:2197-2265): title
+ * "Counter-Offensive Available - Player N", "COUNTER-OFFENSIVE" / "Core Stratagem - 15.12", the cost line
+ * "Cost: 2 CP (You have N CP)", the effect text, then one row per eligible unit — its name and a
+ * "Fight Next (2 CP)" button sending USE_COUNTER_OFFENSIVE {unit_id, player} — and Decline
+ * (DECLINE_COUNTER_OFFENSIVE {player}). One row per Attached unit (19.01), addressed by the bodyguard's id
+ * (the engine's eligible list already folds it). Godot's dialog is skipped for an AI seat (T7-32); the
+ * host decides who answers. With an engine context, only units the phase's validate accepts are offered.
+ */
+export function counterOffensiveRequest(state: State, player: number, units: ReadonlyArray<{ unit_id: string; unit_name: string }>, decline: Action | undefined, ctx?: EngineContext): DecisionRequest | null {
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  const options: PromptOption[] = [];
+  for (const u of units) {
+    if (u.unit_id === '') continue;
+    const action = { type: 'USE_COUNTER_OFFENSIVE', unit_id: u.unit_id, player } as unknown as Action;
+    if (ctx !== undefined && !engineAccepts(ctx, state, action)) continue;
+    options.push({ id: `CounterOffensiveDialog:${u.unit_id}`, label: 'Fight Next (2 CP)', action, tone: 'primary', highlight: [u.unit_id], group: u.unit_name || unitLabel(state, u.unit_id) });
+  }
+  if (options.length === 0) return null;
+  return {
+    key: `counter_offensive:${player}`,
+    dialog: 'CounterOffensiveDialog',
+    variant: 'choose',
+    player,
+    title: `Counter-Offensive Available - Player ${player}`,
+    grouped: true,
+    body: `COUNTER-OFFENSIVE — Core Stratagem - 15.12\nCost: 2 CP (You have ${cp} CP)\nAn enemy unit has just resolved its attacks. Until the end of the phase, the unit you select has the Fights First ability and must be the next unit you select to fight.\nSelect a unit to fight next:`,
+    options,
+    decline: decline === undefined ? undefined : { id: 'decline', label: 'Decline', tone: 'decline', action: decline },
   };
 }
 
@@ -342,6 +420,12 @@ export function requestFromResult(state: State, action: Action, result: Dict | u
       dice,
     };
   }
+  if (result.trigger_counter_offensive === true) {
+    const p = Number(result.counter_offensive_player ?? 0);
+    const units = (Array.isArray(result.counter_offensive_eligible_units) ? result.counter_offensive_eligible_units : []) as Dict[];
+    const r = counterOffensiveRequest(state, p, units.map((u) => ({ unit_id: String(u.unit_id ?? ''), unit_name: String(u.unit_name ?? '') })), { type: 'DECLINE_COUNTER_OFFENSIVE', player: p } as unknown as Action, ctx);
+    if (r !== null) return r;
+  }
   if (result.trigger_epic_challenge === true) {
     const uid = String(result.epic_challenge_unit_id ?? unitOf());
     const p = Number(result.epic_challenge_player ?? player);
@@ -398,7 +482,7 @@ function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]
   for (const o of req.options) groups.set(o.group ?? '', [...(groups.get(o.group ?? '') ?? []), o]);
   // One option per group (one unit per answer): a flat list labelled by the option itself. Not for a
   // stratagem window: StratagemDialog always shows each card's name and cost (StratagemDialog.gd:540-557).
-  if (req.variant !== 'stratagem' && [...groups.values()].every((g) => g.length === 1)) groups = new Map([['', req.options]]);
+  if (req.variant !== 'stratagem' && req.grouped !== true && [...groups.values()].every((g) => g.length === 1)) groups = new Map([['', req.options]]);
   return [...groups.entries()]
     .map(([g, opts]) => {
       const btns = opts

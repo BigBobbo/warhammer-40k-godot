@@ -15,9 +15,11 @@
 
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { Phase } from '@w40k/engine/state';
+import { cloneValue } from '@w40k/engine/core';
+import { hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
+import { shootingFor } from '@w40k/engine/phases/shooting';
 import { engineAccepts, weaponOrderRequest } from './forms.ts';
 import { diceBlockView } from './log.ts';
-import { phaseActions } from './phase-bar.ts';
 import { isDict, unitLabel } from './model.ts';
 import type { Dict, State } from './model.ts';
 import type { DecisionRequest, PromptOption } from './prompt.ts';
@@ -179,7 +181,8 @@ export function shootingRequestFromResult(ctx: EngineContext, state: State, resu
 }
 
 /**
- * Godot ShootingController's automatic dispatches, for a host to send itself:
+ * Godot ShootingController's automatic dispatches, for a host to send itself (a HUMAN active seat in
+ * non-networked play; Godot runs them on Shooting entry and after each controller / window action):
  *   * one weapon type confirmed -> RESOLVE_WEAPON_SEQUENCE {fast_roll: false} (no order to choose;
  *     ShootingController.gd:3404-3424 _dock_auto_start_single_weapon);
  *   * no shooter selected yet   -> SELECT_SHOOTER {payload: {auto_selected: true}} for the first unit
@@ -198,9 +201,31 @@ export function shootingAutoAction(ctx: EngineContext, state: State, last?: { ac
     }
     return null;
   }
-  if (String(L.active_shooter_id ?? '') === '') {
-    const offer = phaseActions(ctx, state).find((o) => o.type === 'SELECT_SHOOTER' && String(o.actor_unit_id ?? o.unit_id ?? '') !== '');
-    if (offer !== undefined) return selectShooterAction(ctx, state, String(offer.actor_unit_id ?? offer.unit_id), true);
+  // Auto-select (ShootingController.set_phase -> _refresh_unit_list(auto_select=true), :1177, 1303-1450):
+  // no active shooter, no stratagem window pending or pending its decider (ork11e follow-up included);
+  // walk the player's units in Godot's order (BasePhase.get_units_for_player), skip a row whose shooting
+  // actor is another unit (an attached character shoots in its bodyguard's row), keep units that can
+  // shoot or have shot, hide (with "Show all units" off) rows that have not shot and have no
+  // shooting-phase activity, and pick the first not yet shot with an eligible target.
+  if (String(L.active_shooter_id ?? '') === '' && !hasPendingStratagemWindow(state as never)) {
+    const sp = shootingFor(ctx, cloneValue(state) as never, null) as unknown as {
+      pendingStratagemWindowDecider(): number;
+      unitsForPlayer(p: number): Array<[string, Dict]>;
+      shootingActorFor(id: string): string;
+      canUnitShoot(u: Dict): boolean;
+      hasEligibleTargets(id: string): boolean;
+      unitHasShootingPhaseActivity(id: string): boolean;
+    };
+    if (sp.pendingStratagemWindowDecider() > 0) return null;
+    const player = Number(state.meta?.active_player ?? 0);
+    const shot = new Set((L.units_that_shot ?? []) as string[]);
+    for (const [id, unit] of sp.unitsForPlayer(player)) {
+      if (sp.shootingActorFor(id) !== id) continue;
+      if (!sp.canUnitShoot(unit) && !shot.has(id)) continue;
+      if (!shot.has(id) && !sp.unitHasShootingPhaseActivity(id)) continue;
+      if (shot.has(id) || !sp.hasEligibleTargets(id)) continue;
+      return selectShooterAction(ctx, state, id, true);
+    }
   }
   return null;
 }

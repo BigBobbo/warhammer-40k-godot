@@ -22,9 +22,10 @@ import * as forms from '../src/forms.ts';
 import * as prompt from '../src/prompt.ts';
 import { mountHud } from '../src/hud.ts';
 import { unitCardView } from '../src/unit-card.ts';
+import { stratagemListView } from '../src/stratagems.ts';
 import { endPhaseRequest } from '../src/endphase.ts';
 import type { Hud } from '../src/hud.ts';
-import { mountPrompt, pendingRequests, promptHtml, requestFromResult } from '../src/prompt.ts';
+import { mountPrompt, pendingRequests, promptHtml, requestFromResult, windowRequest } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { State, UiEvents, UiModel } from '../src/model.ts';
 import { redispatch, scenarios } from './scenarios.ts';
@@ -32,8 +33,9 @@ import { recordedPoints } from './fixture.ts';
 import { phaseBarView } from '../src/phase-bar.ts';
 import type { Scenario } from './scenarios.ts';
 
-// Snapshots are keyed by the recording they render (its final hash): a re-recorded cf_g01 gets its own set.
-const SNAP_DIR = fileURLToPath(new URL(`./__snapshots__/${scenarios().source.finalHash ?? 'unhashed'}/`, import.meta.url));
+// Snapshots are keyed by the recording they render (final hash + step count: a re-export of the same
+// game, e.g. exporter 2.1.0 recording phase-completing actions, renumbers the log): its own set.
+const SNAP_DIR = fileURLToPath(new URL(`./__snapshots__/${scenarios().source.finalHash ?? 'unhashed'}-${scenarios().source.steps.length}/`, import.meta.url));
 const DIALOG_DIR = fileURLToPath(new URL('../../../../40k/dialogs/', import.meta.url));
 
 function snapshot(name: string, html: string): void {
@@ -413,4 +415,34 @@ test('End Phase gate per phase: no question at the roll-offs; the deployment sum
   assert.equal(endPhaseRequest(ctx, { ...fightPile.state, meta: { ...fightPile.state.meta, phase: Phase.ROLL_OFF } }, { type: 'END_X' }), null);
   // The deployment start: Godot's deployment summary.
   assert.equal(endPhaseRequest(ctx, points[0].state, { type: 'END_DEPLOYMENT', player: 1 })?.dialog, 'DeploymentSummaryDialog');
+});
+
+test('window card labels follow StratagemDialog.gd:601-640 (hand-built offers: a pure text rule; ADAPTIVE STRATEGY itself needs Z5\'s SM ports)', () => {
+  const s = cloneValue(scenarios().scenarios[0].state) as State;
+  const uid = Object.keys(s.units)[0];
+  const name = unitCardView(modelFor(scenarios().scenarios[0]), uid).name;
+  const offers = [
+    { stratagem_id: 'adaptive', name: 'ADAPTIVE STRATEGY', cp_cost: 1, targets: [{ unit_id: uid, require_variant: true, variants: [{ id: 'assault', label: 'Assault Doctrine' }, { id: 'tactical', label: '+1CP: Tactical Doctrine', cp_cost: 2 }] }] },
+    { stratagem_id: 'hulking', name: 'HULKING BRUTES', cp_cost: 1, targets: [{ unit_id: uid, variants: [{ id: 'up', label: '+1CP: also gains [LANCE]', cp_cost: 2 }] }] },
+    { stratagem_id: 'rule', name: 'RULE', rule: true, targets: [{ unit_id: uid, require_variant: true, variants: [{ id: 'a', label: 'Option A' }] }] },
+  ];
+  s.phase_state = { ...(s.phase_state ?? {}), base: { ...(s.phase_state?.base ?? {}), _window_pending: { player: 1, window_id: 'w', offers } } };
+  const labels = windowRequest(s)!.options.map((o) => o.label);
+  assert.deepEqual(labels, [
+    'Assault Doctrine (1 CP)', 'Tactical Doctrine (2 CP)',
+    `${name} (1 CP)`, `Upgrade on ${name} (2 CP): also gains [LANCE]`,
+    'Option A',
+  ]);
+});
+
+test('stratagem list: no row twice — the 10e core rows retired at 11e (edition_max) are left out; each listed name is unique per group', () => {
+  for (const sc of scenarios().scenarios) {
+    const v = stratagemListView(modelFor(sc));
+    for (const g of v.groups) {
+      const names = g.rows.map((r) => r.name);
+      assert.equal(new Set(names).size, names.length, `${sc.id} ${g.name}: ${names.join(', ')}`);
+    }
+    const all = v.groups.flatMap((g) => g.rows.map((r) => r.id));
+    for (const id of ['command_re_roll', 'insane_bravery', 'heroic_intervention']) assert.ok(!all.includes(id) || !all.includes(`${id}_11e`), `${sc.id}: ${id} and ${id}_11e both listed`);
+  }
 });

@@ -13,6 +13,7 @@ import type { DecisionRequest, PromptOption } from '../prompt.ts';
 import type { Dict, State } from '../model.ts';
 import { CUSTODES_PROMPTS } from './custodes.ts';
 import { SPACE_WOLVES_PROMPTS } from './space-wolves.ts';
+import { SPACE_MARINES_PROMPTS } from './astartes.ts';
 
 export interface OfferArgs {
   state: State;
@@ -37,7 +38,7 @@ export interface CodexPrompts {
   formationOption?(state: State, option: PromptOption): PromptOption | null;
 }
 
-export const CODEX_PROMPTS: readonly CodexPrompts[] = [CUSTODES_PROMPTS, SPACE_WOLVES_PROMPTS];
+export const CODEX_PROMPTS: readonly CodexPrompts[] = [CUSTODES_PROMPTS, SPACE_WOLVES_PROMPTS, SPACE_MARINES_PROMPTS];
 
 /**
  * A card target's secondary pick (Main._on_window_stratagem_selected, Main.gd:16420-16446: the second
@@ -97,6 +98,7 @@ export function codexPhaseRequests(ctx: EngineContext, state: State, offers: rea
 export { CUSTODES_PROMPTS, STEP_ROUTES, custodesStepRoute } from './custodes.ts';
 export type { CustodesStep } from './custodes.ts';
 export { SPACE_WOLVES_PROMPTS } from './space-wolves.ts';
+export { SPACE_MARINES_PROMPTS } from './astartes.ts';
 
 // ── dynamic registry (Y5): modules registered at run time (hosts, tests, factions without a static
 // entry in CODEX_PROMPTS). requests(ctx, state) are shown after the stratagem window and secondary

@@ -697,7 +697,9 @@ export function processUndoLastModelMove(m: MCtx, action: Action): ProcessResult
     }
     if ((md.staged_moves as Dict[]).length === 0) md.pivot_cost_applied = false;
     putMove(m.tx, unitId, md);
-    // `if original_pos:` — a Vector2 (0, 0) is falsy.
+    // GODOT DEFECT Y3-2: when the model has an original position Godot returns NO
+    // changes (`create_result(true, [])`), discarding the rotation-restore diff built
+    // above; it is returned only when `if original_pos:` is false (none, or (0, 0)).
     if (original !== undefined && original !== null && !(Number(original.x) === 0 && Number(original.y) === 0)) return result(true, []);
     return result(true, changes);
   }

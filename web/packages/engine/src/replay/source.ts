@@ -63,6 +63,13 @@ export interface ReplayStep {
   rngCounterAfter?: number;
   /** Bundle v2: AI window decisions Godot had recorded by the step's hash point (the next one's seq). */
   aiWindowDecisionsAt?: number;
+  /**
+   * Exporter 2.1.0 (records_phase_completions): an action that completed its phase inside
+   * process_action. It follows the phase step(s) its completion entered (Godot's order);
+   * `phase` is the phase current when it was recorded, `processedInPhase` the one it ran in.
+   */
+  phaseCompleting?: boolean;
+  processedInPhase?: number;
 }
 
 export interface ReplaySource {
@@ -85,6 +92,20 @@ export interface ReplaySource {
   finalExtendedHash?: number;
   /** Bundle v2: ai_window_decisions (every synchronous AI stratagem-window decision, in seq order), raw. */
   aiWindowDecisions?: Obj[];
+  /**
+   * Exporter 2.1.0: every action that completed its phase inside process_action is a recorded
+   * step (phaseCompleting). The replayer dispatches it instead of inferring it.
+   */
+  recordsPhaseCompletions?: boolean;
+  /** Exporter 2.1.0: insertion order of GameState.state.units at the initial snapshot and at the end. */
+  unitOrder?: { initial: string[]; final: string[] };
+  /**
+   * Exporter 2.1.0 (secondary_rng_in_snapshots): SecondaryMissionManager._rng {seed, state} at the
+   * initial snapshot. Taken OUT of initialState: no diff ever updates secondary_missions.rng, so a
+   * state rebuilt from initialState + diffs would carry the initial value forever, and the engine
+   * prefers a present secondary_missions.rng over the recovered stream (missions/secondary/recover.ts).
+   */
+  initialSecondaryRng?: { seed: string; state: string };
 }
 
 type Obj = { [key: string]: any };
@@ -101,6 +122,25 @@ function bundleRng(b: Obj): { testModeSeed: number; counter: number } | undefine
   const sd = b.seed;
   if (sd === null || typeof sd !== 'object' || sd.rng_mode !== 'test_mode_seed') return undefined;
   return { testModeSeed: Number(sd.rules_engine_test_mode_seed), counter: Number(sd.initial_rng_test_counter ?? 0) };
+}
+
+/**
+ * The phase a step belongs to when walking a bundle phase by phase: for an action, the phase
+ * it RAN in. An exporter 2.1.0 phase-completing action is recorded after the phase step(s) its
+ * completion entered (its `phase` is the new one), but it belongs to the phase it completed
+ * (`processedInPhase`): a walker that collects "the actions of phase X" after X's entry step
+ * must apply such a step as part of X's entry state, not as an action of X.
+ */
+export function actionPhase(step: ReplayStep): number {
+  return step.kind === 'action' && step.phaseCompleting === true && step.processedInPhase !== undefined ? step.processedInPhase : step.phase;
+}
+
+/** initial_snapshot without secondary_missions.rng (exporter 2.1.0 adds it; see ReplaySource.initialSecondaryRng). */
+function withoutSecondaryRng(s: State): State {
+  const sm = s.secondary_missions;
+  if (sm === null || typeof sm !== 'object' || !('rng' in sm)) return s;
+  const { rng: _rng, ...rest } = sm as Obj;
+  return { ...s, secondary_missions: rest };
 }
 
 /** A "w40k-replay-bundle" (v1, or v2 with recorded diffs). */
@@ -145,6 +185,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
       extendedHashAfter: v2 ? num(a.extended_state_hash_after) : undefined,
       // A decision taken while action i runs has next_action_index i; one taken after its hash point, i + 1.
       aiWindowDecisionsAt: Array.isArray(b.ai_window_decisions) ? (b.ai_window_decisions as Obj[]).filter((d) => Number(d.next_action_index) <= i).length : undefined,
+      ...(a.phase_completing === true ? { phaseCompleting: true, processedInPhase: Number(a.processed_in_phase) } : {}),
       batches: v2
         ? [
             { src: 'replay_diffs', changes: restoreComplexTypes(_replay_diffs ?? []) as Change[] },
@@ -164,7 +205,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     format: b.format,
     version: b.version,
     status: b.status,
-    initialState: restoreComplexTypes(b.initial_snapshot) as State,
+    initialState: withoutSecondaryRng(restoreComplexTypes(b.initial_snapshot) as State),
     initialHash: Number(b.initial_state_hash),
     initialExtendedHash: v2 ? num(b.initial_extended_state_hash) : undefined,
     steps,
@@ -173,6 +214,11 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     rng: bundleRng(b),
     finalExtendedHash: v2 ? num(b.final_extended_state_hash) : undefined,
     aiWindowDecisions: Array.isArray(b.ai_window_decisions) ? (b.ai_window_decisions as Obj[]) : undefined,
+    ...(b.records_phase_completions === true ? { recordsPhaseCompletions: true } : {}),
+    ...(b.initial_snapshot?.secondary_missions?.rng ? { initialSecondaryRng: { seed: String(b.initial_snapshot.secondary_missions.rng.seed), state: String(b.initial_snapshot.secondary_missions.rng.state) } } : {}),
+    ...(b.unit_order && Array.isArray(b.unit_order.initial)
+      ? { unitOrder: { initial: (b.unit_order.initial as unknown[]).map(String), final: ((b.unit_order.final ?? []) as unknown[]).map(String) } }
+      : {}),
   };
 }
 

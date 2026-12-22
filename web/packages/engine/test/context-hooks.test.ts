@@ -103,6 +103,7 @@ test('no hooks registered: every codex hook is a no-op returning its neutral val
     switch (spec.kind) {
       case 'each':
       case 'concat':
+      case 'accumulate':
         assert.deepEqual(got, [], name);
         break;
       case 'fold':
@@ -125,7 +126,22 @@ test('no hooks registered: every codex hook is a no-op returning its neutral val
     }
   }
   assert.equal(codex.registeredCount, 0);
-  for (const k of ['each', 'any', 'fold', 'sum', 'concat', 'first', 'min_positive', 'pipe']) assert.ok((kinds.get(k) ?? 0) > 0, `no ${k} hooks`);
+  for (const k of ['each', 'any', 'fold', 'sum', 'concat', 'first', 'min_positive', 'pipe', 'accumulate']) assert.ok((kinds.get(k) ?? 0) > 0, `no ${k} hooks`);
+});
+
+test('accumulate: each implementation sees the caller list plus the earlier items (BasePhase.gd:83-100)', () => {
+  const codex = new CodexHooks();
+  const ctx = createContext({ registry: registry(), codex });
+  const env: HookEnv = { ctx, state: baseState(Phase.COMMAND) };
+  const seen: unknown[][] = [];
+  const queue = (src: string) => (_e: HookEnv, _phase: number, existing?: unknown[]) => {
+    seen.push([...(existing ?? [])]);
+    return (existing ?? []).some((x) => (x as { player: number }).player === 1) ? [] : [{ player: 1, src }];
+  };
+  codex.register('phase_start_entries', queue('A'), 'A').register('phase_start_entries', queue('B'), 'B');
+  const pre = [{ player: 2, src: 'pre' }];
+  assert.deepEqual(codex.accumulate('phase_start_entries', env, Phase.COMMAND, pre), [{ player: 1, src: 'A' }], 'B skips the player A queued');
+  assert.deepEqual(seen, [pre, [...pre, { player: 1, src: 'A' }]]);
 });
 
 test('codex hooks combine in registration order (fold, any, sum, concat, first, each)', () => {

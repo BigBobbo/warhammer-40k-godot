@@ -1,0 +1,14 @@
+// The Godot scenario harness (Y3b), shared with packages that drive scenarios
+// with more than the engine (packages/sim: live AI seats played by @w40k/ai).
+// Exported as @w40k/engine/testing/scenarios. Node only (reads the fixtures).
+import { fileURLToPath } from 'node:url';
+
+export { ScenarioRun, aiActionDelay, compare, fixturePath, hasExpectation, readFixtureInfo, walk } from './harness.ts';
+export type { Scenario, ScenarioAi, ScenarioAiFactory, ScenarioStep, StepOutcome } from './harness.ts';
+export { convertScenario } from './classify.ts';
+export type { ConvertedScenario, FixtureInfo, ScenarioStatus } from './classify.ts';
+export { runConverted } from './run.ts';
+export type { RunResult } from './run.ts';
+
+/** test/fixtures/scenarios/: converted.json (every Godot scenario, classified), expected.json, REPORT.md. */
+export const SCENARIO_FIXTURES_DIR = fileURLToPath(new URL('../../fixtures/scenarios/', import.meta.url));
