@@ -311,7 +311,17 @@ export function fightUnrecordedCompletion(_ctx: EngineContext, state: State, ste
       movements[uid === head ? idx : `${uid}:${idx}`] = { x: p.x ?? Number(cur.x), y: p.y ?? Number(cur.y) };
     }
   }
-  return { type: 'CONSOLIDATE', unit_id: head, movements, player: Number(get(units[head] ?? {}, 'owner', 0)) };
+  const action: Action = { type: 'CONSOLIDATE', unit_id: head, movements, player: Number(get(units[head] ?? {}, 'owner', 0)) };
+  // An Objective Consolidation (12.08) carries the AI's chosen objective; it only steers validation and
+  // the log line, so the first choice (none, then each objective on the board) the moves satisfy is taken.
+  const view = new FightRt(_ctx, state, null as unknown as Tx, SPEC);
+  view.dead = true;
+  if (validateFightAction(view, action).valid) return action;
+  for (const o of (((state.board ?? {}) as Dict).objectives ?? []) as Dict[]) {
+    const withObj = { ...action, chosen_objective: String(get(o, 'id', '')) };
+    if (validateFightAction(view, withObj).valid) return withObj;
+  }
+  return action;
 }
 
 const inner: PhaseHandler = {
