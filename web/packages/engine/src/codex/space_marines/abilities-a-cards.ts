@@ -170,15 +170,16 @@ export function sidOf(slug: string): string {
 }
 
 /**
- * SMAbilitiesA.offers_suppressed (:1501): the ScenarioRunner "sm_abilities_a"
- * policy switch, never set outside a Godot scenario run. Always false here.
+ * SMAbilitiesA.offers_suppressed (:1498): the ScenarioRunner "sm_abilities_a" policy switch.
+ * The engine reads it from ctx.settings.offersSuppressed (as SMAbilitiesC); this constant
+ * is its default, kept for the existing export.
  */
 export const OFFERS_SUPPRESSED = false;
 
 /** SMAbilitiesA.window_offers (:1503). */
 export function windowOffers(env: HookEnv, player: number, windowId: string, ctx: Dict): Dict[] {
   const offers: Dict[] = [];
-  if (OFFERS_SUPPRESSED || !isSmArmy(env.state, player)) return offers;
+  if (env.ctx.settings.offersSuppressed || !isSmArmy(env.state, player)) return offers;
   for (const slug of WINDOW_ABILITIES[windowId] ?? []) {
     const targets = targetsFor(env, slug, player, windowId, ctx);
     if (targets.length === 0) continue;
@@ -200,7 +201,7 @@ export function windowOffers(env: HookEnv, player: number, windowId: string, ctx
 /** SMAbilitiesA.phase_start_entries (:1526). Godot skips networked games (no network in the engine). */
 export function phaseStartEntries(env: HookEnv, phase: number, existing: unknown[] = []): Dict[] {
   const out: Dict[] = [];
-  if (OFFERS_SUPPRESSED || ![PH_COMMAND, PH_MOVEMENT, PH_SHOOTING, PH_CHARGE, PH_FIGHT].includes(phase)) return out;
+  if (env.ctx.settings.offersSuppressed || ![PH_COMMAND, PH_MOVEMENT, PH_SHOOTING, PH_CHARGE, PH_FIGHT].includes(phase)) return out;
   const active = gint(dictOr(env.state.meta).active_player, 1);
   const phaseName = ({ [PH_COMMAND]: 'command', [PH_MOVEMENT]: 'movement', [PH_SHOOTING]: 'shooting', [PH_CHARGE]: 'charge', [PH_FIGHT]: 'fight' } as { [k: number]: string })[phase];
   for (const p of [active, active === 1 ? 2 : 1]) {

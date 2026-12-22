@@ -146,13 +146,12 @@ export function sidOf(slug: string): string {
 }
 
 /**
- * SMAbilitiesB.window_offers (:1314). Godot's `offers_suppressed` static (set
- * only by ScenarioRunner for scenarios that never answer the cards) is a test
- * harness switch, not ported.
+ * SMAbilitiesB.window_offers (:1303). Godot's `offers_suppressed` static (the ScenarioRunner
+ * switch for scenarios that never answer the cards) is ctx.settings.offersSuppressed.
  */
 export function windowOffers(env: HookEnv, player: number, windowId: string, ctx: Dict): Dict[] {
   const offers: Dict[] = [];
-  if (!isSmArmy(env.state, player)) return offers;
+  if (env.ctx.settings.offersSuppressed || !isSmArmy(env.state, player)) return offers;
   for (const slug of WINDOW_ABILITIES[windowId] ?? []) {
     const targets = targetsFor(env, slug, player, windowId, dictOr(ctx));
     if (targets.length === 0) continue;

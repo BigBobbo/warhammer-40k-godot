@@ -17,6 +17,9 @@ import { sanitizeForJson } from '../src/state/index.ts';
 import { nodeGzipCodec } from '../src/state/node-codec.ts';
 import type { HookEnv } from '../src/codex/hooks.ts';
 import { SM_DISPATCHER } from '../src/codex/space_marines/codex.ts';
+import * as SMA from '../src/codex/space_marines/abilities-a-cards.ts';
+import * as SMB from '../src/codex/space_marines/abilities-b-cards.ts';
+import * as SMC from '../src/codex/space_marines/abilities-c.ts';
 import { loadFactionStratagems } from '../src/stratagems/registry.ts';
 import { readFixture, statesAt } from './support/stratagem-goldens.ts';
 import { phaseCtx } from './support/sm11e.ts';
@@ -25,6 +28,12 @@ import { REPO_40K } from './support/save-roundtrip.ts';
 
 const GOLDEN = new URL('./fixtures/godot-sm11e-ai-score-goldens.json.gz', import.meta.url);
 const D = SM_DISPATCHER;
+/** SMAbilitiesA / B / C: window_offers + ai_score (the datasheet ability cards). */
+const AB: { [m: string]: { windowOffers(env: HookEnv, p: number, w: string, ctx: Obj): Obj[]; aiScore(env: HookEnv, p: number, sid: string, tid: string, w: string, ctx: Obj): number } } = {
+  A: SMA,
+  B: SMB,
+  C: SMC,
+};
 const golden: Obj | null = existsSync(GOLDEN) ? readFixture(GOLDEN) : null;
 
 /** JSON-normalised (Godot 3.0 == JS 3; key order ignored for objects). */
@@ -47,6 +56,8 @@ interface Tally {
   ai: number;
   panel: number;
   nonzero: number;
+  abilityOffers: number;
+  abilityScores: number;
 }
 
 function checkSample(sample: Obj, base: Obj, strats: Obj[], t: Tally, bad: string[]): void {
@@ -79,6 +90,30 @@ function checkSample(sample: Obj, base: Obj, strats: Obj[], t: Tally, bad: strin
       if (Number(a.score) !== 0) t.nonzero++;
       t.ai++;
     }
+    // Ability cards: each module's offers per window ctx (in order), then each target's score.
+    const recAb = new Map<string, Obj[]>();
+    for (const ab of (rec.abilities ?? []) as Obj[]) recAb.set(`${ab.m}:${ab.ctx}`, [...(recAb.get(`${ab.m}:${ab.ctx}`) ?? []), ab]);
+    for (const [key, abs] of recAb) {
+      const [m, ci] = key.split(':');
+      const c = ctxs[Number(ci)];
+      const wctx = { ...cloneValue(c.ctx), window_id: c.w };
+      const got = AB[m].windowOffers(env, p, c.w, cloneValue(wctx));
+      if (JSON.stringify(norm(got)) !== JSON.stringify(norm(abs.map((a) => a.offer)))) {
+        bad.push(`${where} P${p} SMAbilities${m} offers @ ${c.w} ${JSON.stringify(c.ctx).slice(0, 100)}: TS ${JSON.stringify(got).slice(0, 300)} != Godot ${JSON.stringify(abs.map((a) => a.offer)).slice(0, 300)}`);
+        continue;
+      }
+      // Godot's offers_suppressed (ScenarioRunner) = ctx.settings.offersSuppressed: no cards at all.
+      const suppressed: HookEnv = { ctx: { ...ctx, settings: { ...ctx.settings, offersSuppressed: true } }, state };
+      if (AB[m].windowOffers(suppressed, p, c.w, cloneValue(wctx)).length !== 0) bad.push(`${where} P${p} SMAbilities${m} @ ${c.w}: offers while offersSuppressed`);
+      for (const ab of abs) {
+        t.abilityOffers++;
+        (ab.targets as string[]).forEach((tid, i) => {
+          const sc = Number(AB[m].aiScore(env, p, ab.sid, tid, c.w, cloneValue(wctx)));
+          if (!close(sc, Number(ab.scores[i]))) bad.push(`${where} P${p} SMAbilities${m} ${ab.sid} -> ${tid} @ ${c.w}: TS ${sc} != Godot ${ab.scores[i]}`);
+          t.abilityScores++;
+        });
+      }
+    }
     for (const row of rec.panel as Obj[]) {
       const st = strats[row.s];
       if (D.aiKind(st) !== row.kind) bad.push(`${where} P${p} ${st.csv_id} kind: TS ${D.aiKind(st)} != Godot ${row.kind}`);
@@ -104,7 +139,7 @@ for (const [file, samples] of SOURCES) {
   test(`SM stratagem AI goldens: ${file} (${samples.length} samples) matches Godot`, () => {
     const g = golden as Obj;
     const strats: Obj[] = g.strats;
-    const t: Tally = { eligible: 0, ai: 0, panel: 0, nonzero: 0 };
+    const t: Tally = { eligible: 0, ai: 0, panel: 0, nonzero: 0, abilityOffers: 0, abilityScores: 0 };
     const bad: string[] = [];
     if (file.startsWith('save:')) {
       const r = loadSave(readFileSync(new URL(`tests/saves/${file.slice(5)}`, REPO_40K)), { codec: nodeGzipCodec });
@@ -119,7 +154,7 @@ for (const [file, samples] of SOURCES) {
       for (const sm of samples) checkSample(sm, states.get(`${sm.at.actions}:${sm.at.events}`)!, strats, t, bad);
     }
     assert.deepEqual(bad.slice(0, 12), [], `${bad.length} of ${t.ai + t.panel} scores differ`);
-    console.log(`${file}: ${samples.length} samples, ${t.eligible} eligible, ${t.ai} window scores, ${t.panel} panel scores (${t.nonzero} non-zero)`);
+    console.log(`${file}: ${samples.length} samples, ${t.eligible} eligible, ${t.ai} window scores, ${t.panel} panel scores (${t.nonzero} non-zero), ${t.abilityOffers} ability offers / ${t.abilityScores} scores`);
   });
 }
 
@@ -150,6 +185,13 @@ test('SM stratagem AI goldens: every registered SM row is scored, through real o
     ai += sm.players[pk].ai.length;
     for (const row of sm.players[pk].panel) panel += row.scores.length;
   }
-  assert.ok(ai > 30000 && panel > 100000, `${ai} window scores, ${panel} panel scores`);
+  let abOffers = 0;
+  const abModules = new Set<string>();
+  for (const sm of g.samples as Obj[]) for (const pk of Object.keys(sm.players)) for (const ab of sm.players[pk].abilities ?? []) {
+    abOffers++;
+    abModules.add(ab.m);
+  }
+  assert.ok(ai > 30000 && panel > 100000 && abOffers > 300, `${ai} window scores, ${panel} panel scores, ${abOffers} ability offers`);
+  assert.deepEqual([...abModules].sort(), ['A', 'B', 'C'], 'ability offers from SMAbilitiesA, B and C');
   assert.ok(offered.size >= 43 && scored.size >= 46, `offered ${offered.size} of ${strats.length}: never ${neverOffered.join(', ')}`);
 });
