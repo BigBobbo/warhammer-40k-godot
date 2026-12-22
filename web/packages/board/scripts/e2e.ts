@@ -4,6 +4,7 @@
 // screenshot it.
 //   npm run test:e2e -w @w40k/board [-- --out DIR]
 // Output: web/test-results/board/ (git-ignored) unless --out.
+/* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -725,8 +726,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
     check(deployed > 10, `units deployed by placement (${deployed}; ${reserved} to reserves)`);
     // first-turn roll-off .. COMMAND
-    for (let i = 0; i < 12 && !(await where()).includes('COMMAND'); i++) {
-      const t = await page.evaluate(() => { for (const k of ['ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN', 'END_SCOUT_PHASE', 'END_DEPLOYMENT']) if (document.querySelector(`#panel button[data-action-type="${k}"]`)) return k; const b = document.querySelector('#phase-actions button'); return b ? b.getAttribute('data-action-type') : null; });
+    // (SCOUT offers SKIP_SCOUT_MOVE per Scouts unit before the phase can end)
+    for (let i = 0; i < 30 && !(await where()).includes('COMMAND'); i++) {
+      const t = await page.evaluate(() => { for (const k of ['ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN', 'SKIP_SCOUT_MOVE', 'END_SCOUT_PHASE', 'END_DEPLOYMENT']) if (document.querySelector(`#panel button[data-action-type="${k}"]`)) return k; const b = document.querySelector('#phase-actions button'); return b ? b.getAttribute('data-action-type') : null; });
       if (!t) break;
       await pressS(t);
     }

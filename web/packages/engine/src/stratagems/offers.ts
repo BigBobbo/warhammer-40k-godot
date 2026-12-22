@@ -28,13 +28,14 @@ import {
 } from './registry.ts';
 import type { Dict, State } from './registry.ts';
 import { canUseStratagem, codexHandles } from './validate.ts';
+import { cloneStructured } from '../core/structured-clone.ts';
 
 /** One window offer ({stratagem_id, name, cp_cost, effect_text, type, targets}). */
 export type Offer = Dict;
 
 /** Godot's `ctx.duplicate(true)` + window_id. */
 function windowCtx(ctx: Dict, windowId: string): Dict {
-  const w: Dict = isDict(ctx) ? structuredClone(ctx) : {};
+  const w: Dict = isDict(ctx) ? cloneStructured(ctx) : {};
   w.window_id = windowId;
   return w;
 }
@@ -80,7 +81,7 @@ export function getWindowOffers(ctx: EngineContext, state: State, player: number
       if (!isDict(cand)) continue;
       const tid = gdStr(get(cand, 'unit_id', ''));
       if (!canUseStratagem(ctx, state, player, sid, tid, wctx).can_use) continue;
-      const entry: Dict = structuredClone(cand);
+      const entry: Dict = cloneStructured(cand);
       if (has(entry, 'variants')) entry.variants = get<Dict[]>(entry, 'variants', []).filter((v) => cp >= gdInt(get(v, 'cp_cost', get(strat, 'cp_cost', 1))));
       targets.push(entry);
     }
@@ -179,10 +180,10 @@ export function getReactiveStratagemsForShooting(ctx: EngineContext, state: Stat
   });
   if (smoke.length > 0 && canUseStratagem(ctx, state, defender, 'smokescreen').can_use) out.push({ stratagem: reg[resolveCoreId(ctx, state, 'smokescreen')], eligible_units: smoke });
   out.push(...getFactionReactiveStratagems(ctx, state, defender, targetUnitIds, 'after_target_selected', 'shooting'));
-  const wctx: Dict = isDict(windowCtxIn) ? structuredClone(windowCtxIn) : {};
+  const wctx: Dict = isDict(windowCtxIn) ? cloneStructured(windowCtxIn) : {};
   wctx.phase = 'shooting';
   wctx.target_unit_ids = targetUnitIds.slice();
-  const swCtx: Dict = structuredClone(wctx);
+  const swCtx: Dict = cloneStructured(wctx);
   swCtx.window_id = 'enemy_targets_unit_shooting';
   const offers = [
     ...getWindowOffers(ctx, state, defender, 'enemy_targets_unit_shooting', wctx),

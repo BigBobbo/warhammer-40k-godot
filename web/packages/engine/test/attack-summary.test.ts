@@ -36,7 +36,7 @@ const ledger = (l: unknown): unknown => Array.isArray(l) ? l.map((e: O) => ({ so
 const pick = (b: O | undefined, keys: string[]): O => Object.fromEntries(keys.filter((k) => b !== undefined && k in b).map((k) => [k, k === 'modifier_ledger' ? ledger(b![k]) : b![k]]));
 const block = (dice: O[], re: RegExp): O | undefined => dice.find((d) => re.test(String(d.context ?? '')));
 
-type Counts = { cases: number; hit: number; wound: number; save: number; none?: number };
+type Counts = { cases: number; hit: number; wound: number; save: number; none?: number; torrent?: number };
 
 /** The summary `s` against the dice blocks `gd` the pipeline wrote for the same attack (throws on the first difference). */
 function checkBlocks(s: AttackSummary, gd: O[], key: string, melee: boolean, n: Counts): void {
@@ -171,7 +171,13 @@ test('attackSummaryFor equals the modifiers the engine applied for every recorde
             // the first weapon's blocks: its to_hit (weapon_id), the to_wound after it, its save roll (weapon_name;
             // the AI path rolls saves after every weapon's hits and wounds)
             const hi = dice.findIndex((d) => d.context === 'to_hit' && d.weapon_id === g.weapon_id);
-            if (hi < 0) {
+            if (hi < 0 && sum.ok && sum.hit.torrent) {
+              // TORRENT (auto-hit, e.g. g68's flamers): the pipeline rolls no hit dice; the summary says torrent,
+              // shows no hit roll, and the engine did roll the wounds
+              assert.equal(block(sum.dice, /^(to_hit|hit_roll_melee)$/), undefined, `${key}: torrent, no hit roll in the summary`);
+              assert.ok(dice.some((d) => d.context === 'to_wound'), `${key}: torrent, the engine rolled wounds`);
+              n.torrent = (n.torrent ?? 0) + 1;
+            } else if (hi < 0) {
               // the pipeline resolved nothing for it (no eligible model); neither may the summary
               assert.ok(!sum.ok, `${key}: no hit block, no summary`);
               n.none = (n.none ?? 0) + 1;

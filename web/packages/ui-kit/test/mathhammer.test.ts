@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Window } from 'happy-dom';
 import { cloneValue } from '@w40k/engine/core';
@@ -15,7 +15,8 @@ import type { Simulate } from '../src/mathhammer.ts';
 import type { Dict, State, UiModel } from '../src/model.ts';
 import { G28, humanContext, recordedStates } from './codex-scenarios.ts';
 
-const CALC = fileURLToPath(new URL('../../../../server/public/calc/engine.mjs', import.meta.url));
+// The Combat Calc moved to web/apps/calc (Phase 0 S7, 6526a09f); server/public/calc on a tree from before it.
+const CALC = [new URL('../../../apps/calc/src/engine.mjs', import.meta.url), new URL('../../../../server/public/calc/engine.mjs', import.meta.url)].map((u) => fileURLToPath(u)).find((p) => existsSync(p))!;
 const calc = (await import(CALC)) as { simulate: Simulate };
 const UI = readFileSync(fileURLToPath(new URL('../../../../40k/scripts/MathhammerUI.gd', import.meta.url)), 'utf8');
 

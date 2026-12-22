@@ -19,6 +19,7 @@ import { computeStateHash } from '@w40k/engine/state';
 import { engineVerdict } from './session.ts';
 import type { BoardSession, DispatchOutcome, EngineTables, HistoryEntry, RoomDecision, Verdict } from './session.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
 /** What the session needs from @w40k/net's NetClient. */
