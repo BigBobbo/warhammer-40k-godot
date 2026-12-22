@@ -124,6 +124,15 @@ export class SeatFloor {
     return this.holder === null && !this.#pending && this.#candidates().length === 0;
   }
 
+  /**
+   * The game waits on the HUMAN: quiescent with every AI seat live. A paused or
+   * errored AI seat also leaves the floor quiescent, but then the offered
+   * actions may be that seat's own (its turn): the UI must not offer them.
+   */
+  get awaitingHuman(): boolean {
+    return this.game.started && this.game.state.meta?.game_ended !== true && this.quiescent && this.slots.every((x) => !x.s.blocked());
+  }
+
   /** Called whenever the floor becomes quiescent. Returns the unsubscribe. */
   onQuiescent(fn: () => void): () => void {
     this.#quiet.add(fn);

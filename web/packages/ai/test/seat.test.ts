@@ -58,14 +58,15 @@ function inProcessWorker(env: SeatEnv) {
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 const UNPORTED = /NOT-PORTED|NotPorted|Unported|unported rule/;
 
-/** Run until the game ends or nothing moves; `act` is called whenever the floor is quiescent. */
-async function play(game: LocalGame, busy: () => boolean, act: () => void, limitMs: number): Promise<void> {
+/** Run until the game ends or nothing moves; `act` is called whenever the game waits on the human, `tick` every turn. */
+async function play(game: LocalGame, busy: () => boolean, act: () => void, limitMs: number, tick?: () => void): Promise<void> {
   const t0 = Date.now();
   let lastSeq = -1;
   let still = 0;
   while (game.state.meta?.game_ended !== true && Date.now() - t0 < limitMs) {
     await settle();
-    if (!busy() && game.floor.quiescent) act();
+    tick?.();
+    if (!busy() && game.floor.awaitingHuman) act();
     if (game.seq === lastSeq && !busy()) still += 1;
     else still = 0;
     lastSeq = game.seq;
@@ -102,7 +103,7 @@ test('AI vs AI: two worker seats play a local game in lockstep (floor: one AI st
   }
 });
 
-test('human vs AI: the AI seat plays, the human acts when the floor is quiescent; cancel + resume', { timeout: 900_000 }, async () => {
+test('human vs AI: the AI seat plays, the human acts when the game awaits them; cancel + resume', { timeout: 900_000 }, async () => {
   const { bundle, source, env, rng } = setup();
   const game = new LocalGame(env, { state: cloneValue(source.initialState), rng, aiSeats: (p) => p === 2, inActionSeed: 777 });
   const w = inProcessWorker(env);
@@ -133,23 +134,13 @@ test('human vs AI: the AI seat plays, the human acts when the floor is quiescent
   let humanActions = 0;
   let cancelledAt = -1;
   let resumed = false;
+  let pausedOffersHuman: boolean | null = null;
   let humanError: string | null = null;
   await play(
     game,
     () => w.inflight.n > 0,
     () => {
       if (humanError !== null) return;
-      // Once the AI has played a while: pause it, let the human try once, then resume it.
-      if (cancelledAt < 0 && host.info.applied >= 10) {
-        cancelledAt = game.seq;
-        host.cancel();
-        return;
-      }
-      if (cancelledAt >= 0 && !resumed) {
-        resumed = true;
-        host.resume();
-        return;
-      }
       const before = game.seq;
       try {
         human.step();
@@ -168,8 +159,21 @@ test('human vs AI: the AI seat plays, the human acts when the floor is quiescent
       if (game.seq > before) humanActions += 1;
     },
     840_000,
+    () => {
+      // Once the AI has played a while: pause it while it thinks, check the human is not offered
+      // its decisions meanwhile, then resume it.
+      if (cancelledAt < 0 && host.info.applied >= 10 && host.status === 'thinking') {
+        cancelledAt = game.seq;
+        host.cancel();
+      } else if (cancelledAt >= 0 && !resumed && host.status === 'paused' && w.inflight.n === 0) {
+        pausedOffersHuman = game.floor.awaitingHuman;
+        resumed = true;
+        host.resume();
+      }
+    },
   );
   const where = `round ${String(game.state.meta?.battle_round)}, phase ${String(game.state.meta?.phase)}, seq ${game.seq}`;
+  assert.equal(pausedOffersHuman, false, 'a paused AI seat: the game does not wait on the human');
   assert.deepEqual(host.resyncReasons.filter((r) => !r.startsWith('cancelled with')), [], `lockstep (${where})`);
   assert.equal(w.worker.hostSeq, game.seq);
   assert.ok(resumed && host.info.applied > 10, 'the AI was paused, resumed and kept playing');

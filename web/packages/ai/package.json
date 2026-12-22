@@ -61,7 +61,8 @@
     "gen:data": "node scripts/build-data.ts",
     "ai-replay": "node scripts/ai-replay.ts",
     "bench:games": "node scripts/bench-games.ts",
-    "slim:trace": "node scripts/slim-ai-trace.ts"
+    "slim:trace": "node scripts/slim-ai-trace.ts",
+    "test:e2e:seat": "node e2e/human-vs-ai.ts"
   },
   "dependencies": {
     "@w40k/engine": "*"
