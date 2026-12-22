@@ -37,6 +37,7 @@ import {
 import type { V } from '@w40k/engine/compat';
 import { chargeTerrainPenalty, isPointInPolygonPx, legacyHeightInches, movementTerrainPenalty, type TerrainPiece } from '@w40k/engine/geometry';
 import { findFactionStratagemByName } from '@w40k/engine/stratagems';
+import { orks } from '@w40k/engine/codex';
 import { createTargetingMemo, detectionRangeBaseInches, isModelHidden, terrainOf } from '@w40k/engine/targeting';
 import type { LoadoutContext } from '@w40k/engine/weapons';
 import { engineHiddenTerrain, engineRules, engineStratagems as engineStratagemsPorts } from './ports/engine-ports.ts';
@@ -348,8 +349,9 @@ export function isCodexWindowOffer(o: Dict): boolean {
 function stubCodex(): CodexPort {
   const u = 'U (codex / faction & unit abilities)' as const;
   return {
-    waaaghMeleeBonusApplies: () => notPorted(u, 'FactionAbilityManager.waaagh_melee_bonus_applies'),
-    waaaghEffectsSummary: () => notPorted(u, 'FactionAbilityManager.waaagh_effects_summary'),
+    // FactionAbilityManager's Waaagh! queries: the engine ports (codex/orks/army-rules.ts, session Z1).
+    waaaghMeleeBonusApplies: (unit) => orks.orkArmyRules.waaaghMeleeBonusApplies(unit),
+    waaaghEffectsSummary: () => orks.orkArmyRules.waaaghEffectsSummary(),
     unitHasDetachmentChargeReroll: () => notPorted(u, 'FactionAbilityManager.unit_has_detachment_charge_reroll'),
     getUsedOncePerBattleAbilities: () => notPorted(u, 'UnitAbilityManager.get_used_once_per_battle_abilities'),
     formationsHint: (kind) => notPorted(u, `formations codex hook ${kind}`),

@@ -32,7 +32,8 @@ import type { MoveEnv } from '../../../rules/movetypes/common.ts';
 import { getWeaponProfile } from '../../../weapons/catalog.ts';
 import { isPistolWeapon, isMonsterOrVehicle } from '../../../weapons/keywords.ts';
 import { fromWeapon, hasAbility as registryHas } from '../../../weapons/ability-registry.ts';
-import { gbool, gint, gstr, units } from '../../common.ts';
+import { gbool, gint, gstr, unitDistanceInches, units } from '../../common.ts';
+import { applyMortalWounds } from '../../../damage/mortal-wounds.ts';
 import type { Dict } from '../../common.ts';
 
 /** ShootingPhase._ORK11E_NOT_SHOOTING_ACTIONS: actions that add the unit to units_that_shot without it having shot. */
@@ -383,4 +384,92 @@ export function forcedShootAssignments(host: ForcedShootHost, unitId: string, ta
     }
   }
   return [...modelsFor].map(([wid, ids]) => ({ weapon_id: wid, target_unit_id: targetId, model_ids: ids }));
+}
+
+// --- BIG BOOMS (Stompa supa-kannon; UnitAbilityManager.gd:3746-3851, ShootingPhase.gd:1553-1575, 6747-6759) ---
+
+/** RNG.randi_range as the Big Booms code draws it (RulesEngine.RNGService / GodotRng). */
+export interface RangeRng {
+  randiRange(from: number, to: number): number;
+}
+
+/**
+ * UnitAbilityManager.roll_big_booms_concussive_wave(actor, target, rng):
+ * [{unit_id, roll, struck}] for the target and every other unit with an
+ * alive model within 3" of it (actor excluded), on a 5+ struck.
+ *
+ * GODOT DEFECT Z1-P1 (copied): the ability check reads the unit's TOP-LEVEL
+ * `abilities` (actor.get("abilities")), but abilities live in meta.abilities,
+ * so for every army file the check fails and no wave is ever rolled (no draw).
+ */
+export function rollBigBoomsConcussiveWave(state: Dict, actorId: string, targetId: string, rng: RangeRng): Dict[] {
+  const all = units(state);
+  const actor = dictOr(all[actorId]);
+  if (Object.keys(actor).length === 0) return [];
+  let hasAbility = false;
+  for (const ab of (actor.abilities ?? []) as unknown[]) {
+    const n = isDict(ab) ? gstr(ab.name ?? '') : typeof ab === 'string' ? ab : '';
+    if (n === 'Big Booms') {
+      hasAbility = true;
+      break;
+    }
+  }
+  if (!hasAbility) return [];
+  const wname = (w: unknown): string => (isDict(w) ? gstr(w.name ?? '') : typeof w === 'string' ? w : '');
+  let supa = ((dictOr(actor.meta).weapons ?? []) as unknown[]).some((w) => wname(w).toLowerCase().includes('supa-kannon'));
+  if (!supa) for (const m of (actor.models ?? []) as Dict[]) if (((m.weapons ?? []) as unknown[]).some((w) => wname(w).toLowerCase().includes('supa-kannon'))) supa = true;
+  if (!supa) return [];
+  const target = dictOr(all[targetId]);
+  if (Object.keys(target).length === 0) return [];
+  const candidates: string[] = [targetId];
+  for (const uid of Object.keys(all)) {
+    if (uid === targetId || uid === actorId) continue;
+    const u = dictOr(all[uid]);
+    if (!aliveCount(u)) continue;
+    if (unitDistanceInches(target, u) <= 3.0) candidates.push(uid);
+  }
+  return candidates.map((uid) => {
+    const roll = rng.randiRange(1, 6);
+    return { unit_id: uid, roll, struck: roll >= 5 };
+  });
+}
+
+/**
+ * The supa-kannon target-assignment step (ShootingPhase.gd:1553-1575): a
+ * supa-kannon weapon assigned by the active shooter makes the action's RNG
+ * (RulesEngine.rng_for_action: it ticks the test-seed counter even though the
+ * wave is never rolled, Z1-P1) and rolls the wave. `pending` is the entry for
+ * _big_booms_pending (null: nothing struck / not a supa-kannon).
+ */
+export function bigBoomsOnAssignment(env: HookEnv, action: Dict, activeShooterId: string, weaponId: string, targetId: string): { pending: Dict | null; log: string[] } {
+  if (!weaponId.toLowerCase().includes('supa-kannon') || activeShooterId === '') return { pending: null, log: [] };
+  const rng = env.ctx.seeds.forAction(action as never);
+  const rolls = rollBigBoomsConcussiveWave(env.state, activeShooterId, targetId, rng);
+  if (rolls.length === 0) return { pending: null, log: [] };
+  const struck = rolls.filter((r) => r.struck).map((r) => gstr(r.unit_id));
+  if (struck.length === 0) return { pending: null, log: [`Big Booms concussive wave: no units struck (rolls=${JSON.stringify(rolls)})`] };
+  return { pending: { target_unit_id: targetId, struck_unit_ids: struck, rolls }, log: [`Big Booms concussive wave: ${struck.length} unit(s) struck (rolls=${JSON.stringify(rolls)})`] };
+}
+
+/**
+ * The end of the shooter's activation (ShootingPhase.gd:6747-6759): with
+ * entries pending, one action RNG (rng_for_action), then per struck unit a
+ * D3 (randi_range(1, 3)) and RulesEngine.apply_mortal_wounds on a snapshot of
+ * the state. Returns the diffs (the phase appends them to the action's) and
+ * clears nothing itself (the phase empties _big_booms_pending).
+ */
+export function bigBoomsMortalWounds(env: HookEnv, action: Dict, pending: readonly Dict[]): { diffs: Change[]; log: string[] } {
+  const out = { diffs: [] as Change[], log: [] as string[] };
+  if (pending.length === 0) return out;
+  const board = JSON.parse(JSON.stringify(env.state)) as Dict;
+  const rng = env.ctx.seeds.forAction(action as never);
+  for (const entry of pending) {
+    for (const struck of (entry.struck_unit_ids ?? []) as unknown[]) {
+      const d3 = rng.randiRange(1, 3);
+      const r = applyMortalWounds(env, gstr(struck), d3, board, rng);
+      out.diffs.push(...(r.diffs as Change[]));
+      out.log.push(`Big Booms: ${gstr(struck)} suffers ${d3} mortal wound(s)`);
+    }
+  }
+  return out;
 }
