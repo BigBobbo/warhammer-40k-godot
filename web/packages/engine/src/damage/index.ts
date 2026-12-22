@@ -10,3 +10,4 @@ export * from './hazardous.ts';
 export * from './allocate-saves.ts';
 export * from './deadly-demise.ts';
 export * from './transport-destruction.ts';
+export * from './destruction.ts';

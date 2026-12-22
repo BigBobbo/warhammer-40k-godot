@@ -9,8 +9,11 @@
 // and the targets' models through apply_mortal_wounds (pool, D-DMG-1). The
 // writes to the targets come back as diffs; the CAREEN! move does NOT (Godot
 // moves the models of the passed board only — on the phase path that board is
-// GameState.state itself, so the move lands in state without a diff: see
-// `careen_writes` below, which reports them so a caller can turn them into diffs).
+// GameState.state itself, so the move lands in state without a diff).
+// GODOT DEFECT (D-DMG-3): the CAREEN! move and the cleared CAREEN! flags reach
+// the host's state with no diff (undo, replays and the network peer miss
+// them). `careenWrites` receives them as diffs (positions `set`, flags
+// `remove`) so the TS action result carries what the host state holds.
 
 import { arrOf, dictOf, get, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
@@ -163,6 +166,7 @@ export function resolveDeadlyDemise(env: HookEnv, destroyedUnitId: string, ddVal
     }
     delete flags[FLAG_CAREEN_PENDING_MOVE];
     delete flags.careen_destination;
+    careenWrites?.push({ op: 'remove', path: `units.${destroyedUnitId}.flags.${FLAG_CAREEN_PENDING_MOVE}` }, { op: 'remove', path: `units.${destroyedUnitId}.flags.careen_destination` });
   }
   const targets = findUnitsWithinRangeOfUnit(destroyedUnitId, 6.0, board);
   const allDiffs: Change[] = [];
