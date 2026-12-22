@@ -244,6 +244,55 @@ maps their cf twins cover) moved to manifest-only, so the replay fixture dir
 now holds 14 codex + 4 codex-free bundles (11.6 MB) and `MANIFEST.json` lists
 all 28.
 
+### Space Marines / Space Wolves games (g25–g45, session R1, Phase 3 oracle)
+
+Phase 3's exit needs bundles for all four armies on all 15 maps. The first 28
+games are Custodes / Orks only and use 24 of the 45 layouts (all 15 matchups).
+Rows g25–g45 of `batch-matrix.json` add 21 games with a Space Marines or Space
+Wolves army, one on each of the 21 layouts not used before, so the 49 games
+cover all 45 layouts and the SM/SW games alone cover all 15 matchups and all 6
+deployments. 8 pairings: SM v SW, SW v SM, SM v Orks, SW v Custodes, Orks v SW,
+Custodes v SM, SM mirror, SW mirror (seeds 4025–4045; `milestone: sm_sw_1` =
+g25–g32, one per pairing).
+
+- **Armies.** SW: `40k/armies/sw11e_gw_import_2000.json` (GW app import,
+  Assault Brethren + Saga of the Beastslayer + Stormlance Task Force). SM: no
+  shipped 2000-pt list exists, so `make_sm_army_list.py` picks units verbatim
+  from `sm11e_codex_test.json` into `fixtures/armies/sm11e_gladius_2000.json`
+  (Gladius Task Force, 3 DP, 18 units, 1,980 pts, Adept of the Codex on the
+  warlord Captain). Orks / Custodes: the current `recon_stomps` /
+  `custodes_lions` lists (not the older bench armies inside
+  `asym_2000_predeploy`, which no list reproduces).
+- **Fixtures.** `build_sm_sw_fixtures.sh` builds the 8 `*_2000_predeploy`
+  saves in `fixtures/` through `tests/make_2000pt_fixture.gd --predeploy`
+  (real loader, every model undeployed). Not byte-reproducible (created_at,
+  game_id): the committed saves are the inputs of record.
+- **Recording.** `run_batch.sh` from a clean commit, `--jobs=2` for the first
+  export and, concurrently, `--jobs=2 --suffix=.rerun` for the determinism
+  re-export (4 Godot processes on 4 vCPU, ~6–14 min per game). Run a long
+  batch from a separate worktree (`git worktree add ~/rec <commit>`, then
+  `godot --headless --import` there once): the exporter reads the commit again
+  when it writes the bundle, so editing `40k/` in the tree a running game
+  belongs to marks that bundle `-dirty`.
+- **Web fixtures.** `web/packages/engine/test/fixtures/replay-astartes/` with
+  its own `MANIFEST.json` (12 MB budget, like `replay/`), selected and written
+  by `make_astartes_manifest.py --dir=<batch dir> --copy` (one bundle per
+  pairing first, then coverage per byte; the rest manifest-only with sha256).
+  `replay-batch.test.ts` (diff-only replay, hashes, names, manifest sha256) and
+  `replay-recorded-batch.test.ts` (recorded mode, hash-exact) scan it too.
+- **Recorded mode and Scout.** These are the first games with Scout moves.
+  ScoutPhase sets `meta.active_player` itself, which recorded mode used to
+  strip as a core write; `src/replay/recorded.ts` now keeps active-player
+  writes recorded in the Scout phase (`PHASE_OWNED_ACTIVE_PLAYER`).
+- **Godot no-op removes.** `MovementPhase._ork11e_auto_reactive_move` (the AI
+  reactive move, inside the opponent's CONFIRM_UNIT_MOVE) calls
+  `_process_confirm_unit_move`, which removes `flags.move_cap_inches` /
+  `flags.movement_active` that no BEGIN_* set. Godot's erase ignores absent
+  keys; the diff-only test allows exactly that pair as a no-op in
+  `replay-astartes/` (g29, g32) and still requires every hash.
+- Results, per-game table and coverage: `batch-report-sm-sw.md` (summary in
+  `batch-report.md`).
+
 ### Non-JSON values in the state (inputs for the engine state schema)
 
 - `Vector2`: `board.objectives[].position`, `board.terrain[]/terrain_features[].position|size`,

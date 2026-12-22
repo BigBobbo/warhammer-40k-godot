@@ -20,7 +20,6 @@
 //      RulesEngine._ensure_loadout_resolved / _get_model_weapon_ids, the loadout
 //      resolver of src/data); the SMAbilitiesA part (Relic / Storm / Combat
 //      Shield wounds + invuln, default kit stamping, idempotence) is ported.
-//   7. MovementPhase._resolve_advance_roll live (phase 2.12 not ported here).
 //   8. the FIRE OVERWATCH StratagemManager integration (usage history,
 //      get_window_offers, use_stratagem) and the snap-shooting A/B (overwatch
 //      resolver path): the module's override / threshold are checked directly.
@@ -33,6 +32,8 @@
 //      ScenarioRunner policy switch, constant false here).
 //  22. AIDecisionMaker.decide_window_stratagem (Phase 4): ai_score is checked.
 
+import { resolveAdvanceRoll } from '../src/phases/movement/advance.ts';
+import { mctx } from '../src/phases/movement/context.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -56,7 +57,8 @@ import { disembarkSelectMode } from '../src/rules/disembark-move.ts';
 import { GodotRng } from '../src/rng/pcg32.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { nodeLoadoutContext } from '../src/replay/godot-ui-effects.ts';
-import { applyDiffs, env, loadFixture, smCtx } from './support/sm11e.ts';
+import { applyDiffs, env, loadFixture, phaseCtx, smCtx } from './support/sm11e.ts';
+import { Tx } from '../src/core/tx.ts';
 import type { Obj } from './support/sm11e.ts';
 
 const PX = 40.0;
@@ -720,6 +722,14 @@ test("7. Angel's Wrath / Unstoppable Valour", () => {
   assert.equal(SMA.rollBonus(S, 'U_ASSAULT_INTERCESSORS_WITH_JUMP_PACKS_A').bonus, 0, 'the Intercessors alone — none');
   attach('U_CAPTAIN_WITH_JUMP_PACK_A', 'U_ASSAULT_INTERCESSORS_WITH_JUMP_PACKS_A');
   assert.equal(SMA.rollBonus(S, 'U_ASSAULT_INTERCESSORS_WITH_JUMP_PACKS_A').bonus, 1, 'led — the whole Attached unit +1');
+  {
+    // The live MovementPhase._resolve_advance_roll (a fresh phase instance in Godot: the movement section starts empty).
+    const pctx = phaseCtx();
+    delete S.phase_state;
+    resolveAdvanceRoll(mctx(pctx, S, new Tx(S)), 'U_ASSAULT_INTERCESSORS_WITH_JUMP_PACKS_A', 3, true);
+    const adv = Number(S.phase_state?.movement?.active_moves?.U_ASSAULT_INTERCESSORS_WITH_JUMP_PACKS_A?.advance_roll ?? -1);
+    assert.equal(adv, 4, `Angel's Wrath live: advance roll 3 +1 = 4 (MovementPhase hook) advance_roll=${adv}`);
+  }
   assert.ok(hasEffectRerollCharge(u('U_CAPTAIN_IN_TERMINATOR_ARMOUR_A'), E()), 'Unstoppable Valour: re-roll charge rolls');
   place('U_TERMINATOR_SQUAD_A', 30, 40);
   assert.ok(!hasEffectRerollCharge(u('U_TERMINATOR_SQUAD_A'), E()), 'other units cannot');

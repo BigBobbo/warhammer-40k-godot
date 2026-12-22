@@ -14,7 +14,7 @@ import { UnitStatus } from '../../state/schema.ts';
 import { baseRadiusPx } from '../../geometry/bases.ts';
 import { getMoveType } from '../../rules/movetypes/registry.ts';
 import type { IngressMove } from '../../rules/movetypes/arrival-moves.ts';
-import { openStratagemWindow } from '../../engine/windows/queue.ts';
+import { consumeWindowDiffs, openStratagemWindow } from '../../engine/windows/queue.ts';
 import { currentPlayer, deploymentZoneForPlayer, getUnit, isEmpty } from '../base.ts';
 import { modelOutsideBoard, modelsOverlapPx, zonePolyPx, shapeWhollyInPolygon } from '../setup/placement.ts';
 import { unitHasDeepStrike } from '../setup/queries.ts';
@@ -366,7 +366,41 @@ function processPlaceReinforcementTail(m: MCtx, action: Action): ProcessResult {
     m.tx.apply('mid_action', homer);
     changes.push(...homer);
   }
-  if (m.ctx.codex.has('drop_pod_landed')) unported('3 Codex: Space Marines (Z5)', 'MovementPhase._sm11e_drop_pod_window (DROP POD ASSAULT)', unitId);
+  // WP-M4a DROP POD ASSAULT: the embarked units disembark as the Drop Pod lands (MovementPhase.gd:4840-4844).
+  const dp = sm11eDropPodWindow(m, unitId, changes);
+  if (dp !== null) return dp;
+  return sm11eReinforcementTail(m, unitId, changes);
+}
+
+/**
+ * MovementPhase._sm11e_drop_pod_window (:4868-4885): a Drop Pod with embarked
+ * units was just set up (SMAbilitiesA.drop_pod_landed) — open its owner's
+ * sm11e_drop_pod_landed window; null = nothing to do (the caller continues
+ * with its own tail).
+ */
+function sm11eDropPodWindow(m: MCtx, unitId: string, changes: Change[]): ProcessResult | null {
+  const dp = m.ctx.codex.first('drop_pod_landed', { ctx: m.ctx, state: m.state }, unitId) as Dict | undefined;
+  if (dp === undefined || dp === null || Object.keys(dp).length === 0) return null;
+  const diffs = (dp.diffs ?? []) as Change[];
+  m.tx.apply('mid_action', diffs);
+  changes.push(...diffs);
+  if (((dp.units ?? []) as unknown[]).length === 0) return null;
+  const owner = Math.trunc(Number(getUnit(m.state, unitId).owner ?? currentPlayer(m.state)));
+  if (openStratagemWindow(m.w, owner, 'sm11e_drop_pod_landed', { phase: 'movement', unit_id: unitId }, '_sm11e_resume_after_drop_pod_window')) {
+    logPhase(m, `Drop Pod Assault: waiting for Player ${owner} to disembark the units in ${unitId}`);
+    return result(true, [...changes, ...consumeWindowDiffs(m.w)]);
+  }
+  changes.push(...consumeWindowDiffs(m.w));
+  return sm11eReinforcementTail(m, unitId, changes);
+}
+
+/** MovementPhase._sm11e_resume_after_drop_pod_window (:4889-4890): the rest of the set-up. */
+export function sm11eResumeAfterDropPodWindow(m: MCtx, rctx: Dict): ProcessResult {
+  return sm11eReinforcementTail(m, gdStr(rctx.unit_id ?? ''), []);
+}
+
+/** MovementPhase._sm11e_reinforcement_tail (:4911-4920): the tail of _process_place_reinforcement. */
+function sm11eReinforcementTail(m: MCtx, unitId: string, changes: Change[]): ProcessResult {
   setMl(m.tx, '_ork11e_eem_pending', { unit_id: unitId, move_type: 'ingress' });
   setMl(m.tx, '_ork11e_pending_move_changes', []);
   checkFireOverwatchOpportunity(m, unitId, 'reinforcement set up');

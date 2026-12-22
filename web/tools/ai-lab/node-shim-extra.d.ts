@@ -1,0 +1,15 @@
+// The Node APIs the AI-lab runner uses beyond @w40k/ai's minimal shim (packages/ai/types/node-shim.d.ts).
+declare module 'node:fs' {
+  export function mkdirSync(path: string, opts?: { recursive?: boolean }): void;
+}
+declare module 'node:path' {
+  export function extname(p: string): string;
+  export function isAbsolute(p: string): boolean;
+}
+declare module 'node:os' {
+  export function homedir(): string;
+  export function platform(): string;
+}
+declare module 'node:crypto' {
+  export function createHash(alg: string): { update(data: string | Uint8Array): { digest(enc: 'hex'): string } };
+}
