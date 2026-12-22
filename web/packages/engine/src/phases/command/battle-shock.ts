@@ -38,7 +38,7 @@ import {
 type Dict = { [key: string]: any };
 
 const unitName = (unit: Dict, unitId: string): string => gdStr(get(dictOf(get(unit, 'meta', {})), 'name', unitId));
-const env = (ctx: EngineContext, state: State) => ({ ctx, state });
+const env = (ctx: EngineContext, state: State, tx?: Tx) => ({ ctx, state, tx });
 
 /** "[%s][INFO] %s" — BasePhase.log_phase_message. */
 export function logPhase(ctx: EngineContext, state: State, message: string): void {
@@ -73,7 +73,7 @@ export function identifyUnitsNeedingTests(ctx: EngineContext, state: State, tx: 
     }
   }
   // Codex: Adeptus Custodes (11e) Null Maiden Vigil — CREEPING DREAD (WP-C46).
-  for (const cdRaw of ctx.codex.concat('creeping_dread_units', env(ctx, state), player)) {
+  for (const cdRaw of ctx.codex.concat('creeping_dread_units', env(ctx, state, tx), player)) {
     const cdUid = gdStr(cdRaw);
     const cdUnit = dictOf(get(units, cdUid, {}));
     const meta = dictOf(get(cdUnit, 'meta', {}));
@@ -120,7 +120,7 @@ export function handleBattleShockTest(ctx: EngineContext, state: State, tx: Tx, 
   else logPhase(ctx, state, `Battle-shock test for ${name}: 2D6 = ${rollTotal} (${die1} + ${die2}) vs Ld ${leadership}`);
 
   // WP-M2b Tempered in Battle (Codex: Space Marines 11e): a free re-roll of a failed roll.
-  const tbSrc = passed ? '' : gdStr(ctx.codex.first('battle_shock_reroll_source', env(ctx, state), unitId) ?? '');
+  const tbSrc = passed ? '' : gdStr(ctx.codex.first('battle_shock_reroll_source', env(ctx, state, tx), unitId) ?? '');
   if (tbSrc !== '') {
     const old = rollTotal;
     die1 = r.randiRange(1, 6);
