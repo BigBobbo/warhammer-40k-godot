@@ -132,6 +132,11 @@ export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' 
       return isDict(st) && st.condemn_prompt_pending ? { pending: true } : {};
     },
     get_pending_relic_setup_11e: () => ({}),
+    dismiss_condemn_prompt_11e: (ctx, state, tx) => {
+      calls.push('dismiss_condemn_prompt_11e');
+      copy(state, tx, false);
+      return {};
+    },
   };
   const secondary: Partial<CommandMissionsPort> = {
     is_initialized: (_c, state, p) => !!ps(state, p).initialized,
