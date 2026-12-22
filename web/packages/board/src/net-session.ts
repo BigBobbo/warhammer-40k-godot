@@ -1,0 +1,141 @@
+// A BoardSession over a networked game (plan Phase 6 meets 5; transport by
+// @w40k/net, session Y1): the room is the authority, this side only renders
+// and proposes. Duck-typed on the client so @w40k/board does not depend on
+// @w40k/net (the host wires a NetClient / WsClientLink in):
+//   * state = the client's copy of the room's state; the host calls
+//     received(msg) for every server message (after the client applied it),
+//     then BoardUI.render();
+//   * ctx = a scratch engine context over that state (validate / trial /
+//     available actions; rebuilt when the state changes);
+//   * dispatch / dispatchAll SEND (client.submit) and report "sent"; pending
+//     while this seat's actions have neither a result nor a refusal;
+//   * no undo; room decisions for this seat -> openDecisions / decide().
+
+import { dispatch } from '@w40k/engine/core';
+import type { EngineContext } from '@w40k/engine/engine';
+import { createEngineContext } from '@w40k/engine/engine-context';
+import { SeedSource } from '@w40k/engine/rng';
+import { computeStateHash } from '@w40k/engine/state';
+import { engineVerdict } from './session.ts';
+import type { BoardSession, DispatchOutcome, EngineTables, HistoryEntry, RoomDecision, Verdict } from './session.ts';
+
+type Dict = { [key: string]: any };
+
+/** What the session needs from @w40k/net's NetClient. */
+export interface NetClientLike {
+  state: Dict | null;
+  readonly decisions: ReadonlyMap<string, RoomDecision>;
+  submit(action: Dict, ref?: string): void;
+  decide(id: string, action: Dict, ref?: string): void;
+}
+
+/** The server messages the session reacts to (@w40k/net protocol, structurally). */
+export type NetMessage =
+  | { t: 'result'; seq: number; action: Dict; by: number; events?: unknown[] }
+  | { t: 'rejected'; actionType: string; reason: string; ref?: string }
+  | { t: 'snapshot' | 'catch_up' | string; [k: string]: unknown };
+
+export class NetBoardSession implements BoardSession {
+  readonly canUndo = false;
+  readonly client: NetClientLike;
+  readonly player: number;
+  readonly tables: EngineTables;
+  history: HistoryEntry[] = [];
+  lastEvents: Dict[] = [];
+  /** The room's last refusal of this seat's action. */
+  lastRejection: { actionType: string; reason: string } | null = null;
+  #inFlight = 0;
+  #ctx: EngineContext | null = null;
+  #ctxFor: Dict | null = null;
+  #ref = 0;
+
+  constructor(client: NetClientLike, tables: EngineTables, player: number) {
+    this.client = client;
+    this.tables = tables;
+    this.player = player;
+  }
+
+  get state(): Dict {
+    return this.client.state ?? { meta: {}, units: {}, board: {} };
+  }
+
+  get ctx(): EngineContext {
+    const st = this.state;
+    if (this.#ctx === null || this.#ctxFor !== st) {
+      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource() });
+      this.#ctxFor = st;
+    }
+    return this.#ctx;
+  }
+
+  get hash(): number {
+    return computeStateHash(this.state as never);
+  }
+
+  get phase(): number {
+    return Number(this.state.meta?.phase ?? -1);
+  }
+
+  get pending(): boolean {
+    return this.#inFlight > 0;
+  }
+
+  /** Call for every server message, after the client applied it. */
+  received(msg: NetMessage): void {
+    this.#ctx = null; // the state may have changed in place
+    if (msg.t === 'result') {
+      const r = msg as Extract<NetMessage, { t: 'result' }>;
+      this.history.push({ action: r.action, recorded: r.action, hash: this.hash });
+      this.lastEvents = (r.events ?? []) as Dict[];
+      if (r.by === this.player && this.#inFlight > 0) this.#inFlight--;
+    } else if (msg.t === 'rejected') {
+      const r = msg as Extract<NetMessage, { t: 'rejected' }>;
+      this.lastRejection = { actionType: r.actionType, reason: r.reason };
+      if (this.#inFlight > 0) this.#inFlight--;
+    } else if (msg.t === 'snapshot') {
+      this.#inFlight = 0;
+    }
+  }
+
+  validate(action: Dict): Verdict {
+    return engineVerdict(this.ctx, this.state, action);
+  }
+
+  /** The actions on a scratch copy (local preview; the room decides). */
+  trial(actions: Dict[]): Verdict {
+    const state = structuredClone(this.state);
+    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource() });
+    for (let i = 0; i < actions.length; i++) {
+      const v = engineVerdict(ctx, state, actions[i]);
+      if (!v.valid) return { ...v, failedAt: i };
+      const r = dispatch(ctx, state as never, actions[i] as never);
+      if (!r.success) return { valid: false, reason: r.error ?? 'failed', failedAt: i };
+    }
+    return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  dispatch(action: Dict): DispatchOutcome {
+    this.lastRejection = null;
+    this.#inFlight++;
+    this.client.submit(action, `ui${++this.#ref}`);
+    return { success: true };
+  }
+
+  dispatchAll(actions: Dict[]): Verdict {
+    const t = this.trial(actions);
+    if (!t.valid) return t;
+    for (const a of actions) this.dispatch(a);
+    return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  undo(): void {}
+
+  openDecisions(): RoomDecision[] {
+    return [...this.client.decisions.values()].filter((d) => d.player === this.player);
+  }
+
+  decide(id: string, action: Dict): void {
+    this.#inFlight++;
+    this.client.decide(id, action, `ui${++this.#ref}`);
+  }
+}

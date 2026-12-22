@@ -1,0 +1,137 @@
+// The game HUD: every panel mounted in one responsive layout around a board
+// slot the host (@w40k/board) fills. Desktop: phase bar on top, army strip on
+// the left, board in the middle, a side column (unit card, stratagems,
+// secondaries, log / dice tabs) on the right, the prompt floating over the
+// board. Phone (container narrower than 760px): phase bar on top, board, then
+// a bottom sheet with tabs (Unit, Army, Stratagems, Missions, Log, Dice); the
+// prompt docks at the bottom over the sheet. One update(model) re-renders all.
+
+import { mountDiceLog, mountGameLog } from './log.ts';
+import type { Panel, UiEvents, UiModel } from './model.ts';
+import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
+import { mountPrompt } from './prompt.ts';
+import type { DecisionRequest } from './prompt.ts';
+import type { BoardDraft } from './forms.ts';
+import { mountSecondaries } from './secondaries.ts';
+import { mountStratagems } from './stratagems.ts';
+import { mountUnitCard } from './unit-card.ts';
+
+export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice'] as const;
+export type HudTab = (typeof HUD_TABS)[number];
+
+export interface Hud {
+  readonly el: HTMLElement;
+  /** Where the host mounts the board canvas. */
+  readonly boardSlot: HTMLElement;
+  /** With opts.boardPanel: where the host mounts the board's own control panel (BoardUI opts.panel), the "Controls" tab. */
+  readonly boardPanelSlot: HTMLElement | null;
+  readonly panels: {
+    phaseBar: Panel;
+    army: Panel;
+    unit: Panel;
+    stratagems: Panel;
+    secondaries: Panel;
+    log: Panel;
+    dice: Panel;
+    prompt: ReturnType<typeof mountPrompt>;
+  };
+  update(model: UiModel): void;
+  /** Show a specific request (host-raised confirmations); null returns to the state's own pending requests. */
+  prompt(req: DecisionRequest | null | undefined): void;
+  tab(name: HudTab): void;
+  /** The board's current draft for the active board move (null resets); returns the engine's verdict. */
+  setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null;
+  destroy(): void;
+}
+
+const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice' };
+
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab } = {}): Hud {
+  const doc = host.ownerDocument;
+  const root = doc.createElement('div');
+  root.className = 'uk-hud';
+  root.setAttribute('data-uk-tab-active', opts.tab ?? 'unit');
+  root.innerHTML = `<div class="uk-hud-top"></div>
+<aside class="uk-hud-left" data-uk-tabpane="army"></aside>
+<main class="uk-hud-board"></main>
+<aside class="uk-hud-side">
+  <nav class="uk-tabs" role="tablist">${HUD_TABS.filter((t) => t !== 'controls' || opts.boardPanel).map((t) => `<button type="button" role="tab" class="uk-tab" data-uk-hud-tab="${t}">${TAB_LABELS[t]}</button>`).join('')}</nav>
+  ${opts.boardPanel ? '<div class="uk-hud-pane uk-hud-controls" data-uk-tabpane="controls"></div>' : ''}
+  <div class="uk-hud-pane" data-uk-tabpane="unit"></div>
+  <div class="uk-hud-pane uk-hud-army-sheet" data-uk-tabpane="army"></div>
+  <div class="uk-hud-pane" data-uk-tabpane="stratagems"></div>
+  <div class="uk-hud-pane" data-uk-tabpane="missions"></div>
+  <div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="log"></div>
+  <div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="dice"></div>
+</aside>
+<div class="uk-hud-prompt"></div>`;
+  host.appendChild(root);
+  const q = (sel: string): HTMLElement => root.querySelector(sel) as HTMLElement;
+  const boardMain = q('.uk-hud-board');
+  const boardSlot = opts.boardSlot ?? doc.createElement('div');
+  boardSlot.classList.add('uk-board-slot');
+  boardMain.appendChild(boardSlot);
+
+  let current = model;
+  // The army strip lives in the left column on desktop and in the sheet on
+  // phones: one panel, moved by CSS (the sheet copy shares its element).
+  const panels = {
+    phaseBar: mountPhaseBar(q('.uk-hud-top'), model, events),
+    army: mountArmyStrip(q('.uk-hud-left'), model, events),
+    unit: mountUnitCard(q('[data-uk-tabpane="unit"].uk-hud-pane'), model, events),
+    stratagems: mountStratagems(q('[data-uk-tabpane="stratagems"]'), model, events),
+    secondaries: mountSecondaries(q('[data-uk-tabpane="missions"]'), model, events),
+    log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
+    dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
+    prompt: mountPrompt(q('.uk-hud-prompt'), model, events),
+  };
+  let promptReq: DecisionRequest | null | undefined;
+  const sheetArmy = q('.uk-hud-army-sheet');
+  const placeArmy = (): void => {
+    const phone = (root.getBoundingClientRect().width || doc.defaultView?.innerWidth || 1024) < 760;
+    root.classList.toggle('uk-phone', phone);
+    const want = phone ? sheetArmy : q('.uk-hud-left');
+    if (panels.army.el.parentElement !== want) want.appendChild(panels.army.el);
+  };
+  const onTab = (e: Event): void => {
+    const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-hud-tab]') as HTMLElement | null;
+    if (t !== null) hud.tab(t.getAttribute('data-uk-hud-tab') as HudTab);
+  };
+  root.addEventListener('click', onTab);
+  const win = doc.defaultView;
+  const onResize = (): void => placeArmy();
+  win?.addEventListener('resize', onResize);
+  placeArmy();
+
+  const hud: Hud = {
+    el: root,
+    boardSlot,
+    boardPanelSlot: opts.boardPanel ? q('.uk-hud-controls') : null,
+    panels,
+    update(m) {
+      current = m;
+      for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
+      hud.prompt(promptReq);
+    },
+    prompt(req) {
+      promptReq = req;
+      panels.prompt.destroy();
+      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, events, req ?? undefined);
+      root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
+    },
+    setDraft: (d) => panels.prompt.setDraft(d),
+    tab(name) {
+      root.setAttribute('data-uk-tab-active', name);
+      for (const b of root.querySelectorAll('[data-uk-hud-tab]')) b.setAttribute('aria-selected', String(b.getAttribute('data-uk-hud-tab') === name));
+    },
+    destroy() {
+      win?.removeEventListener('resize', onResize);
+      root.removeEventListener('click', onTab);
+      for (const p of Object.values(panels)) p.destroy();
+      root.remove();
+    },
+  };
+  hud.tab(opts.tab ?? 'unit');
+  root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
+  return hud;
+}

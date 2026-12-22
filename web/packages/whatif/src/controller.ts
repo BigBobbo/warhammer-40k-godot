@@ -7,12 +7,18 @@ import type { Action, State } from '@w40k/engine/core';
 import { computeStateHash } from '@w40k/engine/state';
 import { branch, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
 import type { BranchReport, Choice, Executor, JsonValue, Scenario, ScenarioRef } from '@w40k/sim';
-import { adaptReport, margins } from './adapt.ts';
+import { adaptReport, luckSummary, margins } from './adapt.ts';
+import { loadStartFile } from './files.ts';
+import { isBundleSource } from './bundle.ts';
+import type { CalcTableDeps } from './calc-table.ts';
 import { BASELINE, defaultLabel, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
-import { errorsHtml, histogramHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
+import { effectiveHorizon, errorsHtml, esc, histogramHtml, luckHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
 import type { BuilderView, PolicyPreset } from './render.ts';
-import { loadSession, saveSession } from './session.ts';
+import { loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
 import type { RunSettings, StorageLike, WhatIfSession } from './session.ts';
+import { stateSource } from './sources.ts';
+import { boardHtml, moveActions, movedInches, ownPlacedUnits, placedModels, svgPoint } from './board.ts';
+import type { MoveMode } from './board.ts';
 import type { RootSource, TimelinePoint } from './sources.ts';
 
 export interface PolicyOption extends PolicyPreset {
@@ -32,6 +38,8 @@ export interface MountOptions {
   /** "Play this branch": the state after the option. Default: download it as JSON. */
   onPlayBranch?: (state: State, option: Choice) => void;
   defaultN?: number;
+  /** Loading a Combat Calc live table: the deployment-zone / terrain-layout tables (engine data). */
+  calcDeps?: () => Promise<CalcTableDeps>;
   /** Display-only clock for the run time (data-ms); never reaches the sim. */
   now?: () => number;
 }
@@ -63,28 +71,40 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
     baseline: BASELINE.id,
     run: { n: o.defaultN ?? 200, seedBase: null, untilRound: null, policy: policies[0].id },
   });
+  const FILE_ID = 'file';
+  let fileSource: RootSource | null = null;
+  const saved = o.storage ? loadLoadedFile(o.storage) : null;
+  if (saved) fileSource = stateSource(FILE_ID, `File: ${saved.name}`, saved.state as State, saved.startPhase === true);
+  const sources = (): RootSource[] => (fileSource ? [...o.sources, fileSource] : o.sources);
   let s: WhatIfSession = (o.storage ? loadSession(o.storage) : null) ?? fresh();
-  if (!o.sources.some((x) => x.id === s.sourceId)) s = fresh();
+  if (!sources().some((x) => x.id === s.sourceId)) s = fresh();
 
   let rootCache: { key: string; state: State; hash: number; timeline: TimelinePoint[] } | null = null;
   let builder: (BuilderView & { after: State }) | null = null;
-  let running: { done: number; total: number; started: number; partial: BranchReport | null } | null = null;
+  let running: { kind: 'compare' | 'luck'; done: number; total: number; started: number; partial: BranchReport | null } | null = null;
   let runPromise: Promise<void> = Promise.resolve();
   let executor: Executor | null = null;
   let selected: string | null = null;
   let lastMs: number | null = null;
+  // The last compare run's speed and horizon (the Run row's time estimate).
+  let lastRate: { perSecond: number; untilRound: number | null } | null = null;
+  // The start's battle round: horizons before it would stop at once (effectiveHorizon).
+  const startRound = (): number => Math.max(1, Number(root().state.meta?.battle_round) || 1);
+  const horizon = (): number | null => effectiveHorizon(s.run.untilRound, startRound());
   let message = '';
 
   const persist = (): void => {
     if (o.storage) saveSession(o.storage, s);
   };
-  const source = (): RootSource => o.sources.find((x) => x.id === s.sourceId) as RootSource;
+  const source = (): RootSource => sources().find((x) => x.id === s.sourceId) as RootSource;
   const root = (): { state: State; hash: number; timeline: TimelinePoint[] } => {
     const key = `${s.sourceId}@${s.point}`;
     if (rootCache?.key !== key) {
       const src = source();
       const timeline = src.timeline();
-      if (timeline.length && (s.point === null || !timeline.some((p) => p.index === s.point))) s.point = timeline[0].index;
+      // A recorded game accepts any action index 0..N; other sources only their timeline points.
+      const okPoint = (p: number | null): boolean => p !== null && (isBundleSource(src) ? p >= 0 && p <= src.actionCount : timeline.some((x) => x.index === p));
+      if (timeline.length && !okPoint(s.point)) s.point = timeline[0].index;
       const state = src.stateAt(timeline.length ? s.point : null);
       rootCache = { key: `${s.sourceId}@${s.point}`, state, hash: computeStateHash(state), timeline };
     }
@@ -95,56 +115,136 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
 
   const refreshBuilder = (): void => {
     if (!builder) return;
-    const r = stateAfter(o.scenario, root().state, builder.steps, draftSeed());
+    const r = stateAfter(o.scenario, root().state, builder.steps, draftSeed(), { startPhase: source().startPhase });
     builder.after = r.state;
     builder.error = r.ok ? undefined : r.error;
-    const legal = legalIn(o.scenario, r.state, draftSeed());
+    let legal: { actions: Action[]; actor: number; where: string };
+    builder.notice = undefined;
+    try {
+      legal = legalIn(o.scenario, r.state, draftSeed());
+    } catch (e) {
+      // A phase the scenario cannot list actions for yet (no available-actions source): the board still moves units.
+      legal = { actions: [], actor: Number(r.state.meta?.active_player), where: whereOf(r.state) };
+      builder.notice = `The scenario lists no actions here (${e instanceof Error ? e.message : String(e)}). Units can still be moved on the board.`;
+    }
     builder.legal = legal.actions;
     builder.actor = legal.actor;
     builder.where = legal.where;
+    builder.phase = Number(r.state.meta?.phase);
+    const placed = Object.keys(r.state.units ?? {}).some((uid) => placedModels(r.state, uid).length > 0);
+    if (builder.unit && placedModels(r.state, builder.unit).length === 0) builder.unit = undefined;
+    const u = builder.unit ? (r.state.units?.[builder.unit] ?? {}) : null;
+    builder.unitName = u ? String(u.meta?.display_name ?? u.meta?.name ?? builder.unit) : undefined;
+    builder.board = placed ? boardHtml(r.state, { selected: builder.unit ?? null, before: root().state, pickable: ownPlacedUnits(r.state, legal.actor) }) : undefined;
+  };
+
+  /** A board click with a unit selected: move it there (BEGIN_*, STAGE_MODEL_MOVE per model, CONFIRM), checked by dispatch. */
+  const boardMove = (ev: Event): void => {
+    if (!builder) return;
+    if (!builder.unit) {
+      builder.boardNote = 'Select one of your units first.';
+      return;
+    }
+    const svg = (ev.target as Element).closest('svg') as SVGSVGElement | null;
+    const me = ev as MouseEvent;
+    const pt = svg ? svgPoint(svg, me.clientX, me.clientY) : null;
+    if (!pt) return;
+    const uid = builder.unit;
+    const before = builder.after;
+    const acts = moveActions(before, uid, pt, (builder.moveMode ?? 'NORMAL') as MoveMode, builder.actor);
+    if (!acts) {
+      builder.boardNote = `Moves are made in the Movement phase (now: ${builder.where}). Add the steps that get there first (e.g. the end of the Command phase).`;
+      return;
+    }
+    const n = builder.steps.length;
+    builder.steps.push(...acts);
+    refreshBuilder();
+    if (builder.error) {
+      const why = builder.error;
+      builder.steps.length = n;
+      refreshBuilder();
+      builder.boardNote = `The engine rejected this move: ${why}`;
+      return;
+    }
+    builder.boardNote = `${builder.unitName ?? uid} moves ${movedInches(before, builder.after, uid).toFixed(1)}" (${acts.length} actions, checked by the engine).`;
   };
 
   const render = (): void => {
     const r = root();
-    const report = running?.partial ?? s.report;
-    const fresh = report && (running?.partial || s.reportRoot === r.hash);
+    const report = running?.kind === 'compare' ? running.partial : s.report;
+    const fresh = report && (running?.kind === 'compare' || s.reportRoot === r.hash);
     let results = '';
     if (report && fresh) {
       const view = adaptReport(report, r.state);
-      results = statsHtml(view, running ? { done: running.done, total: running.total } : null, selected);
+      results = statsHtml(view, running?.kind === 'compare' ? { done: running.done, total: running.total } : null, selected);
       results += histogramHtml(report.options.map((op) => ({ id: op.id, label: op.label ?? op.id, margins: margins(op.results, report.meta.perspective) })));
       results += errorsHtml(report.options.flatMap((op) => op.summary.errors.map((e) => ({ option: op.label ?? op.id, message: e.message, count: e.count }))));
-      if (!running && lastMs !== null) results += `<div class="tiny muted" id="whatif-time" data-ms="${Math.round(lastMs)}">${report.options.length} options × ${report.meta.seeds.length} play-outs in ${(lastMs / 1000).toFixed(1)} s</div>`;
+      if (!running && lastMs !== null && lastKind === 'compare') results += `<div class="tiny muted" id="whatif-time" data-ms="${Math.round(lastMs)}">${report.options.length} options × ${report.meta.seeds.length} play-outs in ${(lastMs / 1000).toFixed(1)} s (${((report.options.length * report.meta.seeds.length) / (lastMs / 1000)).toFixed(2)} play-outs/s)</div>`;
     } else if (report) {
       results = '<div class="tiny muted">The last results were for another start; run again.</div>';
     }
+    let luck = '';
+    const luckRun = running?.kind === 'luck' ? running : null;
+    const lr = luckRun ? luckRun.partial : s.luck && s.luck.reportRoot === r.hash ? s.luck.report : null;
+    if (lr) {
+      const ids = luckRun || !s.luck ? luckIds : { fresh: s.luck.fresh, actual: s.luck.actual };
+      const prov = luckRun ? { done: luckRun.done, total: luckRun.total } : null;
+      const sum = luckSummary(lr, ids);
+      luck = luckHtml(sum.text, sum.kind, prov, statsHtml(adaptReport(lr, r.state), prov, null, 'whatif-luck', false));
+    }
     el.innerHTML = `<div class="wi">
-<div class="section"><h2>What if… — start</h2><div class="card">${sourceHtml(o.sources, s.sourceId, r.timeline, s.point, whereOf(r.state))}</div></div>
+<div class="section"><h2>What if… — start</h2><div class="card">${sourceHtml(sources(), s.sourceId, r.timeline, s.point, whereOf(r.state), source().turn !== undefined && s.point !== null, running !== null, (() => { const src = source(); return isBundleSource(src) ? src.actionCount : undefined; })())}</div></div>
 <div class="section"><h2>Options</h2><div class="card">${optionsHtml(s.options, s.baseline, builder, running !== null)}</div></div>
-<div class="section"><h2>Run</h2><div class="card">${runHtml(s.run, seedBase(), policies, running ? { done: running.done, total: running.total } : null)}
-${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
+<div class="section"><h2>Run</h2><div class="card">${runHtml(s.run, seedBase(), policies, running ? { done: running.done, total: running.total } : null, 5, startRound(), lastRate ? { ...lastRate, options: s.options.length } : null)}
+${message ? `<div class="warnbox" id="whatif-message">${esc(message)}</div>` : ''}
 <div id="whatif-results">${results}</div></div></div>
+${luck}
 <div id="whatif-trace-host"></div>
 </div>`;
   };
 
-  const run = (): void => {
+  let lastKind: 'compare' | 'luck' = 'compare';
+  let luckIds = { fresh: 'played', actual: 'played-dice' };
+
+  const run = (kind: 'compare' | 'luck' = 'compare'): void => {
     if (running) return;
     const r = root();
     const st: RunSettings = s.run;
+    let choices: Choice[] = s.options;
+    let baseline = s.baseline;
+    if (kind === 'luck') {
+      const src = source();
+      if (!src.turn || s.point === null) return;
+      const t = src.turn(s.point);
+      const taken = new Set(s.options.map((x) => x.id));
+      const id = (want: string): string => {
+        let k = want;
+        for (let i = 2; taken.has(k); i++) k = `${want}${i}`;
+        taken.add(k);
+        return k;
+      };
+      luckIds = { fresh: id('played'), actual: id('played-dice') };
+      choices = [
+        { id: luckIds.fresh, label: `${t.label}, fresh dice`, actions: t.actions },
+        { id: luckIds.actual, label: `${t.label}, its dice`, actions: t.actions, diceSeed: t.diceSeed },
+        ...s.options,
+      ];
+      baseline = luckIds.fresh;
+    }
     executor ??= o.createExecutor();
     const started = now();
-    running = { done: 0, total: 0, started, partial: null };
+    running = { kind, done: 0, total: 0, started, partial: null };
     message = '';
     render();
     const ex = executor;
-    runPromise = branch(r.state, s.options, {
+    runPromise = branch(r.state, choices, {
+      startPhase: source().startPhase,
       scenario: o.scenarioRef,
       policy: (policies.find((p) => p.id === st.policy) ?? policies[0]).spec,
       n: st.n,
       seeds: { base: seedBase() },
-      untilRound: st.untilRound ?? undefined,
-      baseline: s.baseline,
+      untilRound: horizon() ?? undefined,
+      baseline,
       executor: ex,
       onPartial: (rep, done, total) => {
         if (!running) return;
@@ -155,9 +255,15 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
       },
     }).then(
       (rep) => {
+        if (running === null) return; // cancelled
         lastMs = now() - started;
-        s.report = rep;
-        s.reportRoot = r.hash;
+        lastKind = kind;
+        if (kind === 'compare' && lastMs > 0) lastRate = { perSecond: (choices.length * rep.meta.seeds.length) / (lastMs / 1000), untilRound: horizon() };
+        if (kind === 'luck') s.luck = { report: rep, reportRoot: r.hash, fresh: luckIds.fresh, actual: luckIds.actual };
+        else {
+          s.report = rep;
+          s.reportRoot = r.hash;
+        }
         running = null;
         persist();
         render();
@@ -183,7 +289,7 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
   const playBranch = (id: string): void => {
     const opt = s.options.find((x) => x.id === id);
     if (!opt) return;
-    const after = stateAfter(o.scenario, root().state, opt.actions, draftSeed());
+    const after = stateAfter(o.scenario, root().state, opt.actions, draftSeed(), { startPhase: source().startPhase });
     if (!after.ok) {
       message = `Option "${opt.label ?? opt.id}" no longer applies here: ${after.error ?? ''}`;
       render();
@@ -202,8 +308,8 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
       if (median) {
         const k = median[1];
         const pol = (policies.find((p) => p.id === s.run.policy) ?? policies[0]).spec;
-        const one = runPlayout(o.scenario, root().state, opt, s.report.meta.seeds[k], k, pol, { trace: true, untilRound: s.run.untilRound ?? undefined });
-        host.innerHTML = `<details class="card" id="whatif-trace" open><summary>Median play-out of “${opt.label ?? opt.id}” (seed ${one.seed}): VP ${one.vp[0]}–${one.vp[1]}, ${one.actions} actions</summary><ol class="tiny">${(one.trace ?? []).map((t) => `<li>R${t.round} P${t.player}: ${String(t.action.type)}${t.choice ? ' (option)' : ''}</li>`).join('')}</ol></details>`;
+        const one = runPlayout(o.scenario, root().state, opt, s.report.meta.seeds[k], k, pol, { trace: true, untilRound: horizon() ?? undefined, startPhase: source().startPhase });
+        host.innerHTML = `<details class="card" id="whatif-trace" open><summary>Median play-out of “${esc(opt.label ?? opt.id)}” (seed ${one.seed}): VP ${one.vp[0]}–${one.vp[1]}, ${one.actions} actions</summary><ol class="tiny">${(one.trace ?? []).map((t) => `<li>R${t.round} P${t.player}: ${esc(String(t.action.type))}${t.choice ? ' (option)' : ''}</li>`).join('')}</ol></details>`;
       }
     }
   };
@@ -214,14 +320,29 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
     const what = t.dataset.wi;
     const id = t.dataset.id ?? '';
     switch (what) {
+      case 'board-unit':
+        if (!builder) return;
+        builder.unit = builder.unit === id ? undefined : id;
+        builder.boardNote = undefined;
+        refreshBuilder();
+        break;
+      case 'board-clear':
+        if (!builder) return;
+        builder.unit = undefined;
+        refreshBuilder();
+        break;
+      case 'board-point':
+        if (!builder) return;
+        boardMove(ev);
+        break;
       case 'add':
-        builder = { label: '', steps: [], legal: [], where: '', actor: 0, editing: null, after: root().state };
+        builder = { label: '', steps: [], legal: [], where: '', actor: 0, editing: null, after: root().state, moveMode: 'NORMAL' };
         refreshBuilder();
         break;
       case 'edit': {
         const opt = s.options.find((x) => x.id === id);
         if (!opt) return;
-        builder = { label: opt.label ?? '', steps: opt.actions.slice(), legal: [], where: '', actor: 0, editing: opt.id, after: root().state };
+        builder = { label: opt.label ?? '', steps: opt.actions.slice(), legal: [], where: '', actor: 0, editing: opt.id, after: root().state, moveMode: 'NORMAL' };
         refreshBuilder();
         break;
       }
@@ -239,7 +360,15 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
         break;
       }
       case 'undo-step':
-        builder?.steps.pop();
+        if (!builder) return;
+        // A board move is one undo: its BEGIN / STAGE / CONFIRM actions go together.
+        if (builder.steps.length && String(builder.steps[builder.steps.length - 1].type) === 'CONFIRM_UNIT_MOVE') {
+          const uid = builder.steps[builder.steps.length - 1].actor_unit_id;
+          while (builder.steps.length && ['CONFIRM_UNIT_MOVE', 'STAGE_MODEL_MOVE'].includes(String(builder.steps[builder.steps.length - 1].type)) && builder.steps[builder.steps.length - 1].actor_unit_id === uid) builder.steps.pop();
+          const last = builder.steps[builder.steps.length - 1];
+          if (last && /^BEGIN_(NORMAL_MOVE|ADVANCE|FALL_BACK)$/.test(String(last.type)) && last.actor_unit_id === uid) builder.steps.pop();
+        } else builder.steps.pop();
+        builder.boardNote = undefined;
         refreshBuilder();
         break;
       case 'cancel-option':
@@ -265,7 +394,10 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
         persist();
         break;
       case 'run':
-        run();
+        run('compare');
+        return;
+      case 'luck':
+        run('luck');
         return;
       case 'cancel':
         cancel();
@@ -282,23 +414,65 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
     render();
   };
 
+  const loadFile = async (file: File): Promise<void> => {
+    const res = await loadStartFile(new Uint8Array(await file.arrayBuffer()), file.name, { calcDeps: o.calcDeps });
+    if (!res.ok) {
+      message = `Could not load ${file.name}: ${res.error}`;
+      render();
+      return;
+    }
+    let state: State;
+    if (res.kind === 'bundle') {
+      fileSource = res.source;
+      state = res.source.stateAt(res.source.timeline()[0]?.index ?? 0);
+      message = `Loaded ${file.name} (${res.note}). Pick a point of the game, or any action number. A recorded game is not kept after a reload.`;
+    } else {
+      state = res.state;
+      fileSource = stateSource(FILE_ID, `File: ${file.name}`, res.state, res.startPhase);
+      if (o.storage) saveLoadedFile(o.storage, { name: file.name, note: res.note, state: res.state, startPhase: res.startPhase });
+      message = `Loaded ${file.name} (${res.note}).`;
+      if (res.kind === 'calc' && res.warnings?.length) message += ` ${res.warnings.slice(0, 3).join(' ')}`;
+    }
+    s.sourceId = FILE_ID;
+    s.point = null;
+    rootCache = null;
+    builder = null;
+    try {
+      const l = legalIn(o.scenario, state, draftSeed());
+      if (l.actions.length === 0) message += ' This scenario lists no actions in this state.';
+    } catch (e) {
+      message += ` This scenario cannot play it: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    persist();
+    render();
+  };
+
   const onInput = (ev: Event): void => {
     const t = ev.target as HTMLInputElement | HTMLSelectElement;
     const what = t.dataset?.wiInput;
     if (!what) return;
     switch (what) {
+      case 'file': {
+        const file = (t as HTMLInputElement).files?.[0];
+        if (file) void loadFile(file);
+        return;
+      }
       case 'source':
         s.sourceId = t.value;
         s.point = null;
         builder = null;
         break;
       case 'turn':
-        s.point = Number(t.value);
+      case 'action':
+        s.point = Math.max(0, Math.trunc(Number(t.value)) || 0);
         builder = null;
         break;
       case 'label':
         if (builder) builder.label = t.value;
         return; // no re-render while typing
+      case 'move-mode':
+        if (builder) builder.moveMode = t.value;
+        return;
       case 'n':
         s.run.n = Math.max(1, Math.min(5000, Math.trunc(Number(t.value)) || 1));
         break;

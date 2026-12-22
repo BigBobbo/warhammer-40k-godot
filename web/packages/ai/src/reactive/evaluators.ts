@@ -31,12 +31,11 @@
 export { evaluateEpicChallenge, evaluateFireOverwatch, evaluateTankShock, evaluateCounterOffensive, evaluateHeroicIntervention, evaluateCommandRerollCharge, areUnitsClose, hiTargetForUnit11e, hiEnemyValueMult, hiModeOdds11e } from './charge-fight.ts';
 import { add, clamp, dist, gdFormat, gdMax, gdRound, isValidFloat, isValidInt, maxf, minf, mulS, str, toFloat, vec, type V } from '@w40k/engine/compat';
 import type { HookEnv } from '@w40k/engine/codex';
-import { attachedGroupIds } from '@w40k/engine/codex';
+import { attachedGroupIds, smAbilityCardsA, swAbilityCards } from '@w40k/engine/codex';
 import { isPointInPolygonPx, engagementRangeInches } from '@w40k/engine/geometry';
 import { UnitStatus } from '@w40k/engine/state';
 import { CHARGE_WITHIN_TOLERANCE_INCHES } from '@w40k/engine/rules/movetypes';
 import type { AiContext } from '../context.ts';
-import { NotPortedError } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, stripEdges, truthy, type Dict } from '../gd.ts';
 import { getParam, getParamInt } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
@@ -53,11 +52,6 @@ import { defaultWindowCodexAi, type WindowCodexAi } from './codex-ai.ts';
 import { scoreDefensiveStratagemTarget } from './window.ts';
 
 const BASE_MARGIN_PX = AI_CONSTS.BASE_MARGIN_PX.value as number;
-const U = 'U (codex / faction & unit abilities)' as const;
-/** SWAbilities11e.SID_PREFIX (SWAbilities11e.gd:154) — handles_id (:1273). */
-const SW_ABILITY_PREFIX = 'sw11e_ab_';
-/** SMAbilitiesA.SID_PREFIX (SMAbilitiesA.gd:208) — handles_id (:1488). */
-const SM_A_ABILITY_PREFIX = 'sm11e_ab_a_';
 /** CustodesEnhancements.ARAE_SHRIKE (CustodesEnhancements.gd:69) */
 const ARAE_SHRIKE = 'arae-shrike';
 
@@ -103,12 +97,12 @@ export function evaluateReactiveStratagem(c: AiContext, defendingPlayer: number,
 
       let score: number;
       const hasWindow = has(stratEntry, 'window_id');
-      if (hasWindow && str(stratId).startsWith(SW_ABILITY_PREFIX)) {
-        // WP-S4: a Space Wolves ability card folded into the reactive dialog (Storm Caller).
-        throw new NotPortedError(U, `SWAbilities11e.ai_score (${str(stratId)} in ${str(get(stratEntry, 'window_id', ''))})`);
-      } else if (hasWindow && str(stratId).startsWith(SM_A_ABILITY_PREFIX)) {
-        // WP-M4a: a Codex: Space Marines ability card folded into the reactive dialog (Shrouding).
-        throw new NotPortedError(U, `SMAbilitiesA.ai_score (${str(stratId)} in ${str(get(stratEntry, 'window_id', ''))})`);
+      if (hasWindow && swAbilityCards.handlesId(str(stratId))) {
+        // WP-S4: a Space Wolves ability card folded into the reactive dialog (Storm Caller): SWAbilities11e.ai_score (engine port).
+        score = gdFloat(swAbilityCards.aiScore(defendingPlayer, str(stratId), str(unitId), str(get(stratEntry, 'window_id', '')), get(stratEntry, 'window_ctx', {}) as Dict));
+      } else if (hasWindow && smAbilityCardsA.handlesId(str(stratId))) {
+        // WP-M4a: a Codex: Space Marines ability card folded into the reactive dialog (Shrouding): SMAbilitiesA.ai_score (engine port).
+        score = gdFloat(smAbilityCardsA.aiScore(hookEnv(c), defendingPlayer, str(stratId), str(unitId), str(get(stratEntry, 'window_id', '')), get(stratEntry, 'window_ctx', {}) as Dict));
       } else if (hasWindow && codexAi.codexForStrat(strat) !== null) {
         // Window offer folded into the shooting reactive dialog: the codex handler scores it.
         score = gdFloat(codexAi.codexForStrat(strat)!.aiScore(c, strat, defendingPlayer, str(unitId),

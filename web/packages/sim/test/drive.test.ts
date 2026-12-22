@@ -63,3 +63,13 @@ test('driver mode in branch(): choices first, then the driver; CRN holds', async
   for (const o of rep.options) assert.equal(o.summary.valid, 20);
   assert.deepEqual(rep.options[1].results, rep.options[2].results);
 });
+
+test('driver mode with startPhase: an empty option is the plain play-out; an option with actions is played after the sim enters the phase', () => {
+  const plain = runPlayout(driven, miniState(), null, 5, 0, undefined, { startPhase: true, hash: true });
+  const empty = runPlayout(driven, miniState(), { id: 'x', actions: [] }, 5, 0, undefined, { startPhase: true, hash: true });
+  assert.deepEqual(empty, plain);
+  // From a fresh game the first action is the deployment roll-off.
+  const withAction = runPlayout(driven, miniState(), { id: 'roll', actions: [{ type: 'ROLL_OFF_DEPLOYMENT' }] }, 5, 0, undefined, { startPhase: true, hash: true });
+  assert.equal(withAction.stop, 'game_end', withAction.error);
+  assert.deepEqual(withAction.hash, plain.hash, 'the driver would have rolled the same way first');
+});

@@ -25,6 +25,7 @@ import { nodeLoadoutContext } from '../src/replay/godot-ui-effects.ts';
 import { DATA, readFixture } from './support/stratagem-goldens.ts';
 import { loadFixture, smCtx } from './support/sm11e.ts';
 import type { Obj } from './support/sm11e.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 
 const GOLD = readFixture(new URL('./fixtures/godot-sm11e-hook-goldens.json.gz', import.meta.url));
 
@@ -142,7 +143,7 @@ for (const fx of GOLD.fixtures as Obj[]) {
 // SM / SW games (test/fixtures/replay-astartes, session R1), as the bundle holds them.
 for (const bs of (GOLD.bundle_states ?? []) as Obj[]) {
   test(`SM hook goldens on recorded game states: ${bs.bundle} @${bs.snapshot}`, () => {
-    const b = readFixture(new URL(`./fixtures/replay-astartes/${bs.bundle}`, import.meta.url));
+    const b = readFixture(oracleBundleUrl(bs.bundle)!); // the 2.0.0 recording the golden was exported against
     const state: Obj = structuredClone(bs.snapshot === 'final' ? b.final_snapshot : b.snapshots[bs.snapshot]);
     const registries = new Map<string, CodexHooks>();
     const queries = new Map<string, string>();
