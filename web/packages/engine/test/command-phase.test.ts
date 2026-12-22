@@ -485,3 +485,17 @@ for (const file of ['g04_ovo_disruption_vs_reconnaissance_2_4004.json.gz', 'g21_
     }
   });
 }
+
+test('the registered COMMAND handler exposes availableActions (CommandPhase.get_available_actions) for the AI driver', () => {
+  const ctx = ctxWith();
+  const h = ctx.registry.get(Phase.COMMAND) as unknown as { availableActions?: (c: EngineContext, s: Obj) => Obj[] };
+  assert.equal(typeof h.availableActions, 'function');
+  const s = commandState({ U_T: unit('U_T', 1, 10, 4) }, { cp: [3, 3] });
+  enter(ctx, s);
+  const viaHandler = h.availableActions!(ctx, s);
+  assert.deepEqual(viaHandler, commandAvailableActions(ctx, s));
+  assert.deepEqual(viaHandler.map((a) => a.type), ['BATTLE_SHOCK_TEST', 'USE_STRATAGEM', 'REPLACE_SECONDARY_MISSION', 'REPLACE_SECONDARY_MISSION', 'END_COMMAND']);
+  assert.equal(viaHandler[1].stratagem_id, 'insane_bravery');
+  // every offered action validates
+  for (const a of viaHandler) assert.equal(commandPhase.validate(ctx, s, a as never).valid, true, `${a.type} ${a.description}`);
+});
