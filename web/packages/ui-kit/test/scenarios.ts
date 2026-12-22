@@ -72,12 +72,10 @@ export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenari
   }
   const logAt = (step: number): LogEntry[] => {
     const out: LogEntry[] = [];
-    let i = 0;
     for (const p of points.slice(0, step + 1)) {
       if (p.stepInfo.kind !== 'action') continue;
       const rec = p.log[p.log.length - 1];
       out.push(dice.get(p.step) ?? rec);
-      i++;
     }
     return out;
   };

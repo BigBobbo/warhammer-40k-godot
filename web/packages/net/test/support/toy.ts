@@ -7,6 +7,7 @@ import { Phase, UnitStatus } from '@w40k/engine/state';
 import { InProcessLink, Room } from '../../src/index.ts';
 import type { RoomStore } from '../../src/index.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 export type Dict = { [key: string]: any };
 
 export function toyPhase(phase: number, extra: Partial<PhaseHandler> = {}): PhaseHandler {

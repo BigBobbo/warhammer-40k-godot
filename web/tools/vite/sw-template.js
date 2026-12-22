@@ -8,15 +8,49 @@
 // the whole set, takes over, and the page reloads into it (at once if it has not been touched yet, else a "new
 // version" bar). Only this app's caches are tidied (w40k-__W40K_APP__-*): the other apps on this origin keep theirs.
 //
+// A release downloads only what changed (design §4.1, S9): a file under ./assets/ has the hash of its content in its
+// name, so the same URL is the same bytes in every version. Install copies each ./assets/ file the previous
+// version already has (any w40k-__W40K_APP__-* cache) into this version's cache and fetches only the rest. The big
+// data chunks keep their names across releases, so a code-only release does not download them again.
+//
 // SHELL lists every file the build wrote for this app (hashed chunks under ./assets/, the worker, the manifest
 // and icons, the public files), except sw.js and source maps. web/tools/check-dist.mjs checks that everything the
 // pages load is in it.
 const CACHE = '__W40K_CACHE__';
 const SHELL = ['__W40K_SHELL__'];
 
-self.addEventListener('install', (ev) => {
+// Fill this version's cache: ./assets/ files (content-hashed names) another w40k-__W40K_APP__-* cache already holds are
+// copied from it; every other SHELL entry comes from the server.
+async function fillCache() {
+  const scope = new URL('./', self.location.href);
+  const assets = new URL('./assets/', scope).pathname;
+  const cache = await caches.open(CACHE);
+  const mine = (await caches.keys()).filter(k => k.startsWith('w40k-__W40K_APP__-'));
+  // (this version's own cache counts too: a reinstall of the same version, a code change shipped without a changelog
+  // bump, already holds the unchanged chunks)
+  const others = await Promise.all(mine.filter(k => k !== CACHE).map(k => caches.open(k)));
+  const fetchList = [];
+  let reused = 0;
+  for (const u of SHELL) {
+    const url = new URL(u, scope);
+    if (url.pathname.startsWith(assets) && !url.search) {
+      if (await cache.match(url.href)) { reused++; continue; }
+      let hit = null;
+      for (const c of others) {
+        const r = await c.match(url.href);
+        if (r && r.ok && r.status === 200) { hit = r; break; }
+      }
+      if (hit) { await cache.put(url.href, hit); reused++; continue; }
+    }
+    fetchList.push(u);
+  }
   // (cache: 'reload': from the server, never the browser's HTTP cache - the set must be this version's)
-  ev.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  await cache.addAll(fetchList.map(u => new Request(u, { cache: 'reload' })));
+  console.log(`[w40k-sw] __W40K_APP__ install ${CACHE}: ${reused} unchanged ./assets/ files reused, ${fetchList.length} fetched`);
+}
+
+self.addEventListener('install', (ev) => {
+  ev.waitUntil(fillCache().then(() => self.skipWaiting()));
 });
 
 // A code change shipped without a changelog bump changes SHELL (new chunk hashes), so this file changes and a new
