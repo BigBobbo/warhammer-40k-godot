@@ -18,7 +18,7 @@ import { afterMovementBegin, type MoveDriverIo, type RouteResult } from '../driv
 import { handleFailedReinforcement } from '../driver/reinforcement-fallback.ts';
 import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { gdFloat, get, type Dict } from '../gd.ts';
-import { dn } from '../util.ts';
+import { str } from '@w40k/engine/compat';
 import { decideMovement } from './movement.ts';
 
 /** route_action's answer as driver/movement.ts reads it. */
@@ -44,11 +44,17 @@ const moveFollowUp = (drv: DriverHandle, player: number, decision: Dict, result:
   afterMovementBegin(drv.c, player, decision, routeResult(result), moveIo(drv), moveCapOf(drv));
 };
 
-const moveFailure = (drv: DriverHandle, player: number, decision: Dict): void => {
+/** AIPlayer._get_unit_name (AIPlayer.gd:3739): meta.name, else the id (not the Alpha/Beta display name). */
+function aiPlayerUnitName(state: Dict, unitId: string): string {
+  if (unitId === '') return 'Unknown';
+  return str(get(get(get(get(state, 'units', {}), unitId, {}), 'meta', {}), 'name', unitId));
+}
+
+const moveFailure = (drv: DriverHandle, player: number, decision: Dict, result: SubmitResult): void => {
   const uid = String(get(decision, 'actor_unit_id', ''));
   if (uid === '') return;
-  const name = dn(get(get(drv.state, 'units', {}), uid, {}), uid);
-  drv.c.log(`AIPlayer: Movement failed for ${uid}, using REMAIN_STATIONARY instead`);
+  const name = aiPlayerUnitName(drv.state, uid);
+  drv.c.log(`AIPlayer: Movement failed for ${uid} (${str(result.error ?? '')}), using REMAIN_STATIONARY instead`);
   clearMovementIntent(drv.c, player, uid);
   drv.c.mem.driver.currentPhaseActions += 1;
   drv.submit({ type: 'REMAIN_STATIONARY', actor_unit_id: uid, player, _ai_description: `${name} remained stationary — movement failed` });

@@ -15,7 +15,6 @@ import { unported } from '../phases/unported.ts';
 import { modelDistancePxState } from '../rules/state-geometry.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId } from '../rules/attached.ts';
 import type { EngineContext } from '../engine/context.ts';
-import type { TargetingMemo } from '../rules/visibility.ts';
 
 export type Dict = { [key: string]: any };
 
@@ -47,12 +46,11 @@ export interface StratagemRules {
   is_target_within_range_inches(actor: Dict, target: Dict, inches: number): boolean;
   /**
    * RulesEngine.snap_shooting_targets_11e(shooter_unit_id, board, pts_cache) (2.2 targeting, 15.09).
-   * memo (TS-only): a targeting memo to share across calls on the same, unchanged board
-   * (e.g. every shooter of one FIRE OVERWATCH offer list); results are identical.
    * `ptsCache`: the caller's per-board target-point cache, shared across shooters as Godot's
-   * get_fire_overwatch_offer_targets_11e shares pts_cache (opaque to the caller).
+   * get_fire_overwatch_offer_targets_11e shares pts_cache (opaque to the caller). The targeting
+   * memo is the per-board one (rules/targeting-memo-cache.ts), not a parameter.
    */
-  snap_shooting_targets_11e(shooterUnitId: string, board: Dict, memo?: TargetingMemo, ptsCache?: Map<string, unknown>): SnapTarget[];
+  snap_shooting_targets_11e(shooterUnitId: string, board: Dict, ptsCache?: Map<string, unknown>): SnapTarget[];
   /**
    * "Has at least one non-melee weapon": the loop over RulesEngine.get_unit_weapons /
    * get_weapon_profile in StratagemManager.fire_overwatch_shooter_reason_11e

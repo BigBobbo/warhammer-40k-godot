@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 import { loadSave, sanitizeForJson } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 import { CODEX_MODULES, CodexHooks, registerCodexModules } from '@w40k/engine/codex';
@@ -20,11 +21,11 @@ import type { AiContext } from '../src/context.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Obj = { [k: string]: any };
-const GOLD = JSON.parse(gunzipSync(readFileSync(new URL('../../engine/test/fixtures/godot-sm11e-ai-decide-goldens.json.gz', import.meta.url))).toString('utf8'));
+const GOLD = JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(fileURLToPath(new URL('../../engine/test/fixtures/godot-sm11e-ai-decide-goldens.json.gz', import.meta.url))))));
 
 /** 40k/tests/saves/<name>.w40ksave (the Godot test fixture), in the engine's canonical (sanitized) form. */
 function loadFixture(name: string): Obj {
-  const r = loadSave(readFileSync(new URL(`../../../../40k/tests/saves/${name}.w40ksave`, import.meta.url)), { codec: nodeGzipCodec });
+  const r = loadSave(readFileSync(fileURLToPath(new URL(`../../../../40k/tests/saves/${name}.w40ksave`, import.meta.url))), { codec: nodeGzipCodec });
   if (!r.ok) throw new Error(`fixture ${name}: ${JSON.stringify(r)}`);
   return sanitizeForJson(r.state) as Obj;
 }

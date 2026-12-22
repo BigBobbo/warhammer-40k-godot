@@ -46,7 +46,8 @@
     "./preview/shooting": "./src/preview/shooting.ts",
     "./phases/movement": "./src/phases/movement/index.ts",
     "./debug": "./src/debug/index.ts",
-    "./testing/scenarios": "./test/support/scenarios/index.ts"
+    "./testing/scenarios": "./test/support/scenarios/index.ts",
+    "./rules/wall-overlap": "./src/rules/wall-overlap.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

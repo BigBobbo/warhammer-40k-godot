@@ -62,17 +62,24 @@ test('equivalence: from every recorded Godot benchmark kick-off, the Node runner
     const recorded = bundle.actions ?? [];
     let next = 0;
     const mismatches = [];
+    const check = (st, action) => {
+      const rec = recorded[next];
+      if (rec === undefined) mismatches.push(`#${next}: an action past Godot's ${recorded.length}: ${action.type}`);
+      else {
+        const diff = diffRecordedAction(action, rec.action);
+        if (diff !== '') mismatches.push(`#${next} ${rec.action.type}: ${diff}`);
+        const h = stateHash(st);
+        if (h !== Number(rec.state_hash_after)) mismatches.push(`#${next} ${rec.action.type}: state hash ${h} vs Godot ${rec.state_hash_after}`);
+      }
+      next += 1;
+    };
     const observer = {
-      actionTaken: (st, action) => {
-        const rec = recorded[next];
-        if (rec === undefined) mismatches.push(`#${next}: an action past Godot's ${recorded.length}: ${action.type}`);
-        else {
-          const diff = diffRecordedAction(action, rec.action);
-          if (diff !== '') mismatches.push(`#${next} ${rec.action.type}: ${diff}`);
-          const h = stateHash(st);
-          if (h !== Number(rec.state_hash_after)) mismatches.push(`#${next} ${rec.action.type}: state hash ${h} vs Godot ${rec.state_hash_after}`);
-        }
-        next += 1;
+      actionTaken: check,
+      // Exporter 2.1.0 (records_phase_completions): an action that completed its phase inside
+      // process_action (END_COMMAND, ...) is recorded with phase_completing, hashed at its
+      // unrouted action_taken (as the replayer's unroutedActionTaken). Older bundles recorded nothing there.
+      unroutedActionTaken: (st, action) => {
+        if (recorded[next]?.phase_completing === true) check(st, action);
       },
     };
     const args = parseBenchArgs([`--bench-fixture=bundle:${path}`, '--bench-out=test_results/bench/eq.json']);

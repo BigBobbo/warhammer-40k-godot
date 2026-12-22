@@ -29,6 +29,7 @@ export interface Visit {
  * `after` (optional) sees each action again with the state right after its own batches (before any following phase event).
  */
 export function walkBundle(file: string, visit: (v: Visit) => boolean | void, after?: (v: Visit) => void): { bundle: Obj; source: ReplaySource; engine: EngineContext } {
+  // The charge / fight goldens address the 2.0.0 recordings' action indices (readOracleBundle).
   const bundle = readOracleBundle(file);
   const source = fromBundle(bundle, file);
   const engine = engineContextFor(source);

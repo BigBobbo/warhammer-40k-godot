@@ -386,6 +386,7 @@ const KEYWORD_SCAN = new WeakMap<object, Map<string, { n: number; v: boolean }>>
 export const ORKS: FactionId = { keyword: 'ORKS', names: ['Orks'] };
 export const ADEPTUS_CUSTODES: FactionId = { keyword: 'ADEPTUS CUSTODES', names: ['Adeptus Custodes'] };
 export const ADEPTUS_ASTARTES: FactionId = { keyword: 'ADEPTUS ASTARTES', names: ['Space Marines', 'Space Wolves'] };
+export const SPACE_WOLVES: FactionId = { keyword: 'SPACE WOLVES', names: ['Space Wolves'] };
 
 /**
  * A codex module's phase-transition hook that only expires / re-asserts its
