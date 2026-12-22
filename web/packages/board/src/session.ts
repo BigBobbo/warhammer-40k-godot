@@ -102,6 +102,23 @@ export interface BoardSession {
   readonly pending?: boolean;
   /** Engine events of the last dispatch / dispatchAll (decision_required prompts come from here). */
   readonly lastEvents?: readonly Dict[];
+  /** Decisions a room asks THIS seat for (networked); answered with decide(). */
+  openDecisions?(): ReadonlyArray<RoomDecision>;
+  decide?(id: string, action: Dict): void;
+}
+
+/** A decision a networked room waits on (@w40k/net Decision). */
+export interface RoomDecision {
+  id: string;
+  kind: string;
+  /** The seat that decides. */
+  player: number;
+  /** The action's `player` (differs when the opponent decides for the drawer: A Tempting Target / Marked for Death). */
+  actingPlayer?: number;
+  phase?: number;
+  data: Dict;
+  /** Action types that answer it ([] = any). */
+  responses: string[];
 }
 
 export class LiveSession implements BoardSession {
@@ -206,6 +223,11 @@ export class LiveSession implements BoardSession {
 function cursorOf(ctx: EngineContext): number {
   const d = (ctx as unknown as { windowDecider?: { next?: number } | null }).windowDecider;
   return typeof d?.next === 'number' ? d.next : 0;
+}
+
+/** The phase handler's verdict on `action` (no state change): unknown phase / unported type / validate errors. */
+export function engineVerdict(ctx: EngineContext, state: Dict, action: Dict): Verdict {
+  return verdict(ctx, state, action);
 }
 
 function verdict(ctx: EngineContext, state: Dict, action: Dict): Verdict {

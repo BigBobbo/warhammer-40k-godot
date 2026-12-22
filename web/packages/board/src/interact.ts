@@ -514,6 +514,15 @@ export class BoardUI {
     const st = this.state;
     if (ui === 'undo') this.undo();
     else if (ui === 'select') this.select(String(t.dataset.unit));
+    else if (ui === 'room-decide') {
+      const a = this.#buttons[Number(t.dataset.idx)];
+      if (a && this.session.decide) {
+        const { description: _d, ...clean } = a;
+        this.session.decide(String(t.dataset.decision), clean);
+        this.render();
+        this.opts.onChange?.();
+      }
+    }
     else if (ui === 'place') this.startPlacing(String(t.dataset.unit));
     else if (ui === 'cancel-place') {
       this.placing = '';
@@ -690,6 +699,13 @@ export class BoardUI {
         out.push('</div>');
       }
       out.push(`<button data-ui="decline-window" id="decline-window">Decline</button></div>`);
+    }
+
+    // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
+    const room = prompts && s.openDecisions ? s.openDecisions() : [];
+    for (const d of room) {
+      const cands = F.decisionAnswers((a) => s.validate(a), av.actions, { kind: d.kind, player: d.player, data: d.data }).filter((a) => d.responses.length === 0 || d.responses.includes(String(a.type)));
+      out.push(`<div class="decision room" data-decision-id="${esc(d.id)}" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b> ${cands.map((a) => `<button data-ui="room-decide" data-decision="${esc(d.id)}" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}">${esc(String(a.description ?? a.type))}</button>`).join(' ') || '<span class="na">answer from the prompt panel</span>'}</div>`);
     }
 
     // decision_required prompts (command / ability re-rolls, overwatch, heroic intervention, saves, ...)

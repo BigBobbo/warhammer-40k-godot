@@ -15,7 +15,8 @@
     "./flows": "./src/flows.ts",
     "./setup": "./src/setup.ts",
     "./storage": "./src/storage.ts",
-    "./scenario": "./src/scenario.ts"
+    "./scenario": "./src/scenario.ts",
+    "./net-session": "./src/net-session.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
