@@ -68,6 +68,8 @@ export interface ReplayReport {
   stop: ReplayStop | null;
   /** Action types in the source with the count of each (what still needs porting). */
   actionTypes: { [type: string]: number };
+  /** Phase-completing actions Godot could not record, inferred and dispatched (PhaseHandler.unrecordedCompletion). */
+  unrecordedActions?: number;
 }
 
 export interface ReplayOptions {
@@ -296,6 +298,26 @@ export function drive(spec: DriveSpec): DriveResult {
    */
   const missingPhaseChange = (after: string, changes: Change[]): DriveResult | null => {
     if (cursor > end || cursor >= steps.length || steps[cursor].kind !== 'phase') return null;
+    // Godot oracle gap (PhaseHandler.unrecordedCompletion): the action that completed
+    // the phase inside process_action was not recorded; dispatch the inferred one.
+    const current = ctx.registry.get(Number(state.meta.phase));
+    if (mode === 'engine' && current?.unrecordedCompletion && Number(state.meta.phase) !== steps[cursor].phase) {
+      const exp = steps[cursor];
+      const implicit = current.unrecordedCompletion(ctx, state, { phase: exp.phase, changes: (exp.batches ?? []).flatMap((b) => b.changes) });
+      if (implicit !== null) {
+        let res: DispatchResult;
+        try {
+          res = dispatch(ctx, state, implicit, { observer });
+        } catch (e) {
+          if (e instanceof UnportedRuleError) return stopAt(exp, 'unported_rule', e.message);
+          throw e;
+        }
+        if (!res.success) return stopAt(exp, 'rejected', `unrecorded ${implicit.type} (inferred, ${after}): ${res.error ?? res.failure}`);
+        if (playbackProblem() || mismatch) return stopAt(mismatch!.step ?? exp, mismatch!.reason, mismatch!.detail, mismatch!.extra);
+        report.unrecordedActions = (report.unrecordedActions ?? 0) + 1;
+        return missingPhaseChange(`${after}, then the unrecorded ${implicit.type}`, res.changes);
+      }
+    }
     const missing = steps[cursor].phase;
     if (ctx.registry.get(missing) === undefined) {
       result.noHandlerAt = { step: steps[cursor], changes };
