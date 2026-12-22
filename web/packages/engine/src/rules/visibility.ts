@@ -302,6 +302,48 @@ export function detectionRangeInchesFor(model: Dict, unit: Dict, observerModel: 
   return Math.max(r, DETECTION_RANGE_FLOOR_INCHES);
 }
 
+/**
+ * hiddenModelVisibleTo's target-side inputs, for one read of an unchanged state: isModelHidden
+ * per target model, and the target unit's detection base and codex bonus. Each is a pure read
+ * (keywords / flags / meta / terrain / codex flag lookups; no log, no write) that does not depend
+ * on the observer, so the pair loops of one visibility query (or one PairScan, within its epoch)
+ * compute them once instead of once per model pair.
+ */
+interface TargetHiddenCache {
+  hidden: Map<Dict, boolean>;
+  known: boolean;
+  base: number;
+  bonus: number;
+}
+const newHiddenCache = (): TargetHiddenCache => ({ hidden: new Map(), known: false, base: 0, bonus: 0 });
+
+/** = hiddenModelVisibleTo(model, unit, observerModel, board, deps), the target-side inputs from `hc`. */
+function hiddenModelVisibleToCached(model: Dict, unit: Dict, observerModel: Dict, board: Dict, deps: VisibilityDeps, hc: TargetHiddenCache): boolean {
+  let hidden = hc.hidden.get(model);
+  if (hidden === undefined) {
+    hidden = isModelHidden(model, unit, board, deps);
+    hc.hidden.set(model, hidden);
+  }
+  if (!hidden) return true;
+  const d = modelDistancePxState(observerModel, model);
+  if (!hc.known) {
+    hc.base = detectionRangeBaseInches(unit);
+    hc.bonus = hookSum(deps.env, 'detection_range_bonus', unit);
+    hc.known = true;
+  }
+  const base = hc.base;
+  const bonus = hc.bonus;
+  const far = Math.max(base + bonus, DETECTION_RANGE_FLOOR_INCHES) * 40;
+  if (d > far) return false;
+  const near = Math.max(base - GONE_TO_GROUND_PENALTY_INCHES + bonus, DETECTION_RANGE_FLOOR_INCHES) * 40;
+  if (d <= near) return true;
+  // = detectionRangeInchesFor(model, unit, observerModel, board, deps): base, -3" Gone to Ground, + bonus, floor.
+  let r = base;
+  if (obscuredByDense11e(geomModel(observerModel), geomModel(model), terrainOf(board, deps.memo))) r -= GONE_TO_GROUND_PENALTY_INCHES;
+  r += bonus;
+  return d <= Math.max(r, DETECTION_RANGE_FLOOR_INCHES) * 40;
+}
+
 /** TerrainManager.hidden_model_visible_to: a hidden model is visible only within the detection range. */
 export function hiddenModelVisibleTo(model: Dict, unit: Dict, observerModel: Dict, board: Dict, deps: VisibilityDeps): boolean {
   if (!isModelHidden(model, unit, board, deps)) return true;
@@ -474,6 +516,8 @@ interface PairScan {
   next: number;
   /** Distance of the nearest pair that passed, if found. */
   found: number | null;
+  /** The target's hidden inputs (same epoch, same target dict). */
+  hc: TargetHiddenCache;
 }
 interface VisibilityEpochMemo {
   epoch: number;
@@ -516,7 +560,7 @@ function pairScanFor(board: Dict, actor: Dict, target: Dict, deps: VisibilityDep
       }
     }
     pairs.sort((x, y) => x.d - y.d);
-    scan = { pairs, next: 0, found: null };
+    scan = { pairs, next: 0, found: null, hc: newHiddenCache() };
     byTarget.set(target, scan);
   }
   return scan;
@@ -526,7 +570,7 @@ function scanVisible(scan: PairScan, rangePx: number, target: Dict, board: Dict,
   if (scan.found !== null) return scan.found <= rangePx;
   while (scan.next < scan.pairs.length && scan.pairs[scan.next].d <= rangePx) {
     const { am, tm, d } = scan.pairs[scan.next];
-    if (hiddenModelVisibleTo(tm, target, am, board, deps) && checkLineOfSight(am, tm, board, deps)) {
+    if (hiddenModelVisibleToCached(tm, target, am, board, deps, scan.hc) && checkLineOfSight(am, tm, board, deps)) {
       scan.found = d;
       return true;
     }
@@ -543,6 +587,7 @@ export function checkTargetVisibilityCore(actor: Dict, target: Dict, rangeIn: nu
 
 function checkTargetVisibilityUncached(actor: Dict, target: Dict, rangeIn: number, isIndirect: boolean, weaponName: unknown, board: Dict, deps: VisibilityDeps): VisibilityVerdict {
   const rangePx = rangeIn * 40;
+  const hc = newHiddenCache();
   for (const am of get(actor, 'models', []) as Dict[]) {
     if (!truthy(get(am, 'alive', true))) continue;
     if (isZero(modelPosPx(am))) continue;
@@ -554,7 +599,7 @@ function checkTargetVisibilityUncached(actor: Dict, target: Dict, rangeIn: numbe
           deps.log?.(gdFormat("RulesEngine: [INDIRECT FIRE] Weapon '%s' targeting without LoS", [weaponName]));
           return { visible: true, reason: '' };
         }
-        if (!hiddenModelVisibleTo(tm, target, am, board, deps)) continue;
+        if (!hiddenModelVisibleToCached(tm, target, am, board, deps, hc)) continue;
         if (checkLineOfSight(am, tm, board, deps)) return { visible: true, reason: '' };
       }
     }
