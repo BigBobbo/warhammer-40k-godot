@@ -81,12 +81,14 @@ export function validateSeatAction(ctx: EngineContext, state: State, action: Dic
   if (!('player' in a)) a.player = seat;
   const claimed = Math.trunc(Number(a.player ?? -1));
   if (claimed !== seat) return { valid: false, reason: `Player ID mismatch (claimed=${claimed}, expected=${seat})`, action: a };
-  // FIGHT: the active fighter's attack steps belong to its owner (Godot's exempt list lets either
-  // seat send them: fights alternate; the engine does not check who resolves whose attacks).
+  // FIGHT: the active fighter's attack steps and actions naming a unit belong to that unit's owner when
+  // the owner is a HUMAN seat (Godot's exempt list lets either seat send them — fights alternate, the
+  // engine does not check who resolves whose attacks — and its single AIPlayer acts for either AI seat:
+  // kept for AI-owned units, so AI-vs-AI games replay as Godot plays them).
   if (Number(state.meta?.phase) === Phase.FIGHT && FIGHTER_OWNED_ACTIONS.has(type)) {
     const uid = String(a.unit_id ?? a.actor_unit_id ?? '');
     const owner = UNIT_OWNED_FIGHT_ACTIONS.has(type) ? (uid === '' ? -1 : unitOwner(state, uid)) : activeFighterOwner(state);
-    if (owner > 0 && owner !== claimed) return { valid: false, reason: `Player ${owner}'s ${UNIT_OWNED_FIGHT_ACTIONS.has(type) ? 'unit' : 'fighter'}`, action: a };
+    if (owner > 0 && owner !== claimed && !ctx.seats.isAi(owner)) return { valid: false, reason: `Player ${owner}'s ${UNIT_OWNED_FIGHT_ACTIONS.has(type) ? 'unit' : 'fighter'}`, action: a };
   }
   if (TURN_EXEMPT_ACTIONS.has(type) || o.skipTurn === true) return { valid: true, action: a };
   if (FIGHT_STAGED_ACTIONS.has(type) && Number(state.meta?.phase) === Phase.FIGHT && claimed === activeFighterOwner(state)) return { valid: true, action: a };
