@@ -59,6 +59,8 @@ export function fightAvailableActions(ctx: EngineContext, state: State, spec: Co
   if (L.confirmed_attacks.length > 0 && L.pending_attacks.length === 0) out.push({ type: 'ROLL_DICE', description: 'Roll dice' });
   const st = endFightStatus(rt);
   if (L.active_fighter_id === '' && !L.awaiting_sweeping_advance && !L.awaiting_acrobatic_escape) {
+    // GODOT DEFECT Y6-5: offered while an Engaging Consolidation's forced fights (12.08) are pending,
+    // which _validate_end_fight refuses (FightPhase.gd:4609 vs :5310). Copied.
     if (st.step_over) out.push({ type: 'END_FIGHT', description: 'End Fight Phase' });
     else if (st.can_pass) out.push({ type: 'END_FIGHT', player: st.selecting_player, pass: true, description: 'Pass — every eligible unit is more than 5" from all enemy units' });
   }

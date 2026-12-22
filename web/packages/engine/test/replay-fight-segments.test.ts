@@ -110,3 +110,56 @@ test('chained CHARGE -> FIGHT replay without the Heroic Intervention assist: 23 
   assert.equal(total, 40);
   assert.equal(exact, 23, notExact.join('\n'));
 });
+
+// AI driver duck-type: the registered FIGHT handler exposes availableActions
+// (FightPhase.get_available_actions), and every action it offers validates —
+// checked at every FIGHT hash point of one codex-free game.
+import { fightSegmentCtx } from './support/fight-segments.ts';
+import type { EngineContext } from '../src/core/registry.ts';
+
+test('the registered FIGHT handler exposes availableActions; every offered action validates at every FIGHT hash point (cf_g01)', () => {
+  const source = load(CF[0]);
+  const o = fightSegmentOptions(source, true);
+  let ctx: EngineContext | null = null;
+  let points = 0;
+  let offered = 0;
+  let uiCues = 0;
+  let y65 = 0;
+  const bad: string[] = [];
+  const reps = replaySegments(source, Phase.FIGHT, {
+    ...o,
+    ctxFor: (src, entry) => (ctx = o.ctxFor!(src, entry)),
+    beforeAction: (s) => {
+      applyTokenLoadoutStamping(s);
+      o.beforeAction!(s);
+    },
+    atHashPoint: (s, st) => {
+      o.atHashPoint!(s, st);
+      if (ctx === null || Number(s.meta.phase) !== Phase.FIGHT) return;
+      const h = ctx.registry.get(Phase.FIGHT) as unknown as { availableActions?: (c: EngineContext, st: Obj) => Obj[]; validate: (c: EngineContext, st: Obj, a: Obj) => { valid: boolean; errors?: string[] } };
+      assert.equal(typeof h.availableActions, 'function');
+      points++;
+      for (const a of h.availableActions!(ctx, s)) {
+        offered++;
+        // FightPhase.gd:4570: a UI cue (the attack-assignment panel / AIDecisionMaker builds ASSIGN_ATTACKS from it), never dispatched.
+        if (a.type === 'ASSIGN_ATTACKS_UI') {
+          uiCues++;
+          continue;
+        }
+        const v = h.validate(ctx, s, a);
+        if (v.valid) continue;
+        // GODOT DEFECT Y6-5 (copied): END_FIGHT offered during an Engaging Consolidation's forced fights, refused by validation.
+        if (a.type === 'END_FIGHT' && (v.errors ?? []).join().includes('(12.08)')) {
+          y65++;
+          continue;
+        }
+        bad.push(`step ${st.step}: ${JSON.stringify(a).slice(0, 160)} -> ${(v.errors ?? []).join('; ')}`);
+      }
+    },
+  });
+  assert.ok(reps.every((r) => r.status === 'exact' || r.status === 'exact_to_exit'));
+  assert.ok(points > 50 && offered > points, `${points} hash points, ${offered} offered actions`);
+  assert.deepEqual(bad, []);
+  assert.ok(uiCues > 0);
+  assert.equal(y65, 1, 'the one Engaging Consolidation of cf_g01 (step 918)');
+});

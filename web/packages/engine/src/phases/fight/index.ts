@@ -381,8 +381,15 @@ const inner: PhaseHandler = {
   unrecordedCompletion: fightUnrecordedCompletion,
 };
 
-/** The Fight phase handler (FightPhase + BasePhase windows); the kill-scan tail runs outside the window wrapper. */
-export const fightPhase: PhaseHandler = { ...withStratagemWindows(inner, SPEC), afterAction: inner.afterAction };
+/**
+ * The Fight phase handler (FightPhase + BasePhase windows); the kill-scan tail runs outside the window
+ * wrapper. `availableActions` is FightPhase.get_available_actions (the AI driver's duck-type).
+ */
+export const fightPhase: PhaseHandler & { availableActions: typeof fightAvailableActionsFor } = {
+  ...withStratagemWindows(inner, SPEC),
+  afterAction: inner.afterAction,
+  availableActions: fightAvailableActionsFor,
+};
 
 /** FightPhase.get_available_actions */
 export function fightAvailableActionsFor(ctx: EngineContext, state: State): Dict[] {
