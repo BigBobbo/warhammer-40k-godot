@@ -17,7 +17,7 @@ export type {
   Validation,
 } from './registry.ts';
 export { Tx } from './tx.ts';
-export { stateEpoch, bumpStateEpoch, trackState, isTrackedState } from './epoch.ts';
+export { stateEpoch, bumpStateEpoch, trackState, isTrackedState, terrainVersion } from './epoch.ts';
 export type { AppliedBatch, BatchSource, TxObserver } from './tx.ts';
 export * as queries from './queries.ts';
 export { addActionToPhaseLog, commitPhaseLogToHistory } from './history.ts';
