@@ -27,6 +27,7 @@ import { lockstepContext } from './ai-game/seat.ts';
 
 declare const process: { argv: string[]; env: { [k: string]: string | undefined }; stdout: { write(s: string): void }; exitCode: number; exit(n: number): never };
 
+type Dict = { [key: string]: any };
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
 const arg = (name: string, def: string): string => {
@@ -131,6 +132,12 @@ async function choose(bad: string[]): Promise<{ sel: string; label: string; kind
     if (dec.length) { const b = prefer(dec, passive); if (b) return mark(b, 'prompt'); }
     const phase = all('#phase-actions button');
     if (phase.length) { const b = prefer(phase, passive); if (b) return mark(b, 'phase action'); }
+    // attacks assigned: resolve them before assigning again
+    const commit = all('#actions button').filter(ok).find((b) => /^(CONFIRM_AND_RESOLVE_ATTACKS|ROLL_DICE)$/.test(b.dataset.actionType ?? ''));
+    if (commit) return mark(commit, 'unit action');
+    // a reactive offer of the engine (Epic Challenge, ...) is answered before attacking
+    const reactive = all('#actions button').filter(ok).filter((b) => /^(USE|DECLINE)_/.test(b.dataset.actionType ?? ''));
+    if (reactive.length) return mark(reactive.find((b) => /^DECLINE_/.test(b.dataset.actionType ?? '')) ?? reactive[0], 'unit action');
     const ft = all('#fight-targets button[data-ui="fight-target"]').filter(ok);
     const atk = all('#weapons button[data-ui="attack"]').filter(ok);
     if (atk.length) return mark(atk[0], 'fight: attack');
@@ -142,23 +149,25 @@ async function choose(bad: string[]): Promise<{ sel: string; label: string; kind
 }
 
 /** No button fits: select each own unit until the board offers something (the panel lists the selected unit's actions). */
-async function selectOwnUnits(): Promise<boolean> {
-  return pages[2].evaluate(() => {
+async function selectOwnUnits(bad: string[] = []): Promise<boolean> {
+  return pages[2].evaluate((badTypes: string[]) => {
+    // a unit's own offers (its #actions and the fight panel), not the phase buttons shown for every unit
+    const offers = (): boolean => [...document.querySelectorAll('#actions button:not([disabled]), #fight-targets button:not([disabled]), #weapons button:not([disabled])')].some((b) => !badTypes.includes((b as HTMLElement).dataset.actionType ?? (b as HTMLElement).dataset.ui ?? '') && !/^(CANCEL_|UNDO|RESET_|UNDECLARE_|DESELECT)/.test((b as HTMLElement).dataset.actionType ?? ''));
     const h = (window as any).__human;
     const st = h.session.state;
     // the engine's active fighter first (its attack panel: targets, then weapons)
     const fid = String(st.phase_state?.fight?.active_fighter_id ?? '');
     if (fid !== '' && Number(st.units?.[fid]?.owner) === h.seat) {
       h.ui.select(fid);
-      if (document.querySelector('#fight-targets button:not([disabled]), #weapons button:not([disabled])')) return true;
+      if (offers()) return true;
     }
     for (const [id, u] of Object.entries(st.units ?? {}) as Array<[string, any]>) {
       if (Number(u.owner) !== h.seat || !u.models?.some((m: any) => m.alive !== false)) continue;
       h.ui.select(id);
-      if (document.querySelector('#actions button:not([disabled]), #phase-actions button:not([disabled])')) return true;
+      if (offers()) return true;
     }
     return false;
-  });
+  }, bad);
 }
 
 try {
@@ -183,7 +192,7 @@ try {
     if (room.state.meta?.game_ended === true || room.gameOver !== null) break;
     const seq = room.currentSeq;
     if (seq !== last.seq) {
-      if (Math.floor(seq / 100) !== Math.floor(last.seq / 100)) say(`progress: seq ${seq}, R${room.state.meta?.battle_round} phase ${room.state.meta?.phase}, active P${room.state.meta?.active_player}, human clicks ${stats.clicks}; last: ${stats.trace.slice(-8).join(' | ')}`);
+      if (Math.floor(seq / 100) !== Math.floor(last.seq / 100)) say(`progress: seq ${seq}, R${room.state.meta?.battle_round} phase ${room.state.meta?.phase}, active P${room.state.meta?.active_player}, human clicks ${stats.clicks}; last: ${stats.trace.slice(-8).join(' | ')}; room: ${(room as unknown as { log: Array<{ by: number; action: { type: string; actor_unit_id?: string; unit_id?: string } }> }).log.slice(-8).map((r) => `P${r.by} ${r.action.type}${r.action.actor_unit_id ?? r.action.unit_id ? ` ${r.action.actor_unit_id ?? r.action.unit_id}` : ''}`).join(', ')}; waitingOn P${room.waitingOn()}, decisions ${JSON.stringify(room.openDecisions().map((d) => [d.kind, d.player]))}, last result ${JSON.stringify(seq > 0 ? ((room.lastResult() as unknown as { result?: { message?: string } }).result?.message ?? '') : '').slice(0, 200)}`);
       last = { seq, at: Date.now() };
     }
     if (Date.now() - last.at > 45000) {
@@ -191,6 +200,17 @@ try {
       say(`AI page at stall: ${ring}`);
       const hp = await pages[2].evaluate(() => JSON.stringify({ net: { ...document.getElementById('net')!.dataset }, buttons: [...document.querySelectorAll('button')].filter((b) => !(b as HTMLButtonElement).disabled && (b as HTMLElement).offsetParent !== null).map((b) => `${(b as HTMLElement).dataset.ui ?? ''}/${(b as HTMLElement).dataset.actionType ?? ''}: ${b.textContent?.trim().slice(0, 40)}`), rej: (window as any).__human.link.client.rejections.slice(-3) })).catch((e: unknown) => String(e));
       say(`human page at stall: ${hp}`);
+      const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => unknown } | undefined;
+      let av: unknown = 'n/a';
+      try {
+        av = h?.availableActions?.(room.ctx, structuredClone(room.state));
+      } catch (e) {
+        av = String(e);
+      }
+      say(`room decisions: ${JSON.stringify(room.openDecisions()).slice(0, 1500)}; engine offers: ${String(JSON.stringify(av)).slice(0, 1500)}`);
+      const tail = (room as unknown as { log: Array<{ seq: number; by: number; action: Dict; result?: Dict }> }).log.slice(-10);
+      say(`last results:\n${tail.map((r) => `  #${r.seq} P${r.by} ${JSON.stringify({ ...r.action, _ai_assignment: undefined, _ai_model_destinations: undefined }).slice(0, 260)} -> ${JSON.stringify(r.result ? { message: r.result.message, trigger_counter_offensive: r.result.trigger_counter_offensive, staged: r.result.staged_pause ?? r.result.stage } : null).slice(0, 200)}`).join('\n')}`);
+      say(`fight locals: ${JSON.stringify(Object.fromEntries(Object.entries((room.state.phase_state?.fight ?? {}) as Dict).filter(([k]) => /awaiting|staged|active_fighter|counter|selecting/.test(k)))).slice(0, 1200)}`);
       failures.push(`stalled at seq ${seq} (phase ${room.state.meta.phase}, R${room.state.meta.battle_round}, active P${room.state.meta.active_player}, waiting on P${room.waitingOn()}, decisions ${JSON.stringify(room.openDecisions().map((d) => [d.kind, d.player]))})`);
       break;
     }
@@ -224,8 +244,8 @@ try {
       bad.types = [];
     }
     let pick = await choose(bad.types);
-    if (pick === null && (await selectOwnUnits())) pick = await choose(bad.types);
-    if (pick !== null && /^(CANCEL_|UNDO|RESET_|UNDECLARE_|DESELECT)/.test(pick.label) && (await selectOwnUnits())) {
+    if (pick === null && (await selectOwnUnits(bad.types))) pick = await choose(bad.types);
+    if (pick !== null && /^(CANCEL_|UNDO|RESET_|UNDECLARE_|DESELECT)/.test(pick.label) && (await selectOwnUnits(bad.types))) {
       const fwd = await choose(bad.types);
       if (fwd !== null && !/^(CANCEL_|UNDO|RESET_|UNDECLARE_|DESELECT)/.test(fwd.label)) pick = fwd;
     }
@@ -251,12 +271,19 @@ try {
       const flow = await pages[2].evaluate(() => JSON.stringify({ fight: (window as any).__human.session.state.phase_state?.fight ? Object.fromEntries(Object.entries((window as any).__human.session.state.phase_state.fight).filter(([k, v]) => /select|active|pile|stage|pending|awaiting|current/i.test(k) && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0))) : null })).catch((e: unknown) => String(e));
       say(`fight state: ${flow.slice(0, 1500)}`);
     }
+    if (pick.kind === 'fight: attack' && stats.trace.filter((t) => t.includes('fight: attack')).length === 2 && !stats.trace.includes('DUMP2')) {
+      stats.trace.push('DUMP2');
+      const dump = await pages[2].evaluate(() => JSON.stringify([...document.querySelectorAll('button')].filter((b) => (b as HTMLElement).offsetParent !== null).map((b) => `${(b as HTMLElement).closest('[id]')?.id ?? ''}>${(b as HTMLElement).dataset.ui ?? ''}/${(b as HTMLElement).dataset.actionType ?? ''}${(b as HTMLButtonElement).disabled ? '(disabled)' : ''}: ${b.textContent?.trim().slice(0, 40)}`))).catch((e: unknown) => String(e));
+      const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => unknown } | undefined;
+      say(`repeat attack at seq ${room.currentSeq}: controls ${dump}; engine offers ${JSON.stringify(h?.availableActions?.(room.ctx, structuredClone(room.state))).slice(0, 1200)}; fight ${JSON.stringify(room.state.phase_state?.fight?.confirmed_attacks ?? null).slice(0, 300)} pending ${JSON.stringify(room.state.phase_state?.fight?.pending_attacks ?? null).slice(0, 300)}`);
+    }
     if (!promptShot && pick.kind === 'room decision') {
       promptShot = true;
       await shot('1-human-prompt', [2]);
     }
     const before = { seq: room.currentSeq, rej: Number(await attr(2, 'data-rejections')) };
-    await pages[2].click(pick.sel);
+    // the board re-renders on every message: a marked button can be gone before the click (pick again)
+    if (!(await pages[2].click(pick.sel, { timeout: 2000 }).then(() => true, () => false))) continue;
     stats.clicks += 1;
     stats.trace.push(`#${room.currentSeq} ${pick.kind} ${pick.label}`);
     if (stats.trace.length > 40) stats.trace.shift();
