@@ -21,6 +21,7 @@
 // Messages are plain JSON values (the transport stringifies them).
 
 import type { Change, StrictOp } from '@w40k/engine/core';
+import type { Decision } from './decisions.ts';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -46,6 +47,8 @@ export type ClientMessage =
   | { t: 'watch'; v: number; room: string; id: string; token?: string; lastSeq?: number }
   /** Godot game_action / submit_action. `ref` echoes back in the rejection (client correlation). */
   | { t: 'action'; action: Dict; ref?: string }
+  /** Answer an open decision (Room `decision`): `action` is one of its response types; the room sets action.player. */
+  | { t: 'decide'; id: string; action: Dict; ref?: string }
   /** The client's hash disagreed with the room's (desync_detected): send me a snapshot. */
   | { t: 'resync'; reason: string }
   /** Godot log_note (shared game log text). */
@@ -66,6 +69,12 @@ export type ServerMessage =
   /** A seat (dis)connected (Godot peer_connected / peer_disconnected, grace period is the app's). */
   | { t: 'presence'; player: number; connected: boolean }
   | { t: 'log_note'; player: number; text: string }
+  /** A decision this seat must answer (engine decision_required: window, re-roll, when-drawn choice, ...). */
+  | { t: 'decision'; decision: Decision }
+  /** Another seat is deciding (sent to the other seat and spectators). */
+  | { t: 'waiting'; id: string; kind: string; player: number }
+  /** A decision is resolved (answered, auto-resolved, or the phase moved on). */
+  | { t: 'decision_closed'; id: string }
   /** Turn timer (Godot T5-MP8 turn_timer_warning / phase_auto_ended): who is being waited on, until when (room clock, ms). */
   | { t: 'timer'; player: number; deadline: number; warning?: number; autoEnded?: string }
   /** Godot _broadcast_game_over: the room ended the game (e.g. reason 'turn_timeout'). */

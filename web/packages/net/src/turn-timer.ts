@@ -11,8 +11,11 @@
 //     note below), capped at 300 s;
 //   * warnings at 30/15/10/5 s left (DEPLOYMENT 60/30/15/10/5), each once;
 //   * the timer restarts on every phase change and every action;
-//   * on timeout, the player waited on (the pending window's decider, else a
-//     phase hook, else the active player) is charged one consecutive timeout;
+//   * on timeout, the player waited on (an open room decision's seat — see
+//     decisions.ts —, else the pending window's decider, else a phase hook,
+//     else the active player) is charged one consecutive timeout; an open
+//     decision with a timeout answer (decline) gets it first (Godot declines
+//     only stratagem windows; the other prompts it re-arms on);
 //     DEPLOYMENT: that player's UNDEPLOYED units (not embarked / attached) go
 //     to Strategic Reserves; otherwise at MAX_CONSECUTIVE_TIMEOUTS (2) the
 //     other player wins ('turn_timeout'); otherwise the phase is auto-ended:
@@ -39,6 +42,7 @@ import { getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPending
 import { PHASE_NAMES, Phase, UnitStatus } from '@w40k/engine/state';
 import type { Dict, ResultMessage } from './protocol.ts';
 import type { Room } from './room.ts';
+import { timeoutAnswer } from './decisions.ts';
 
 export const TURN_TIMEOUT_MS = 90_000;
 export const MAX_CONSECUTIVE_TIMEOUTS = 2;
@@ -75,7 +79,7 @@ export interface TimeoutRecord {
   player: number;
   phase: number;
   consecutive: number;
-  outcome: 'auto_deploy' | 'auto_end' | 'declined_window' | 'rearm' | 'game_over';
+  outcome: 'auto_deploy' | 'auto_end' | 'declined_window' | 'answered_decision' | 'rearm' | 'game_over';
   actions: string[];
 }
 
@@ -120,8 +124,10 @@ export class TurnTimer {
     return this.deadlineAt;
   }
 
-  /** _afk_player_for_current_phase. */
+  /** _afk_player_for_current_phase (an open room decision first: its deciding seat). */
   waitingOn(): number {
+    const open = this.room.openDecisions();
+    if (open.length > 0) return open[0].player;
     const state = this.room.state;
     const decider = getPendingStratagemWindowDecider(state);
     if (decider > 0) return decider;
@@ -211,6 +217,8 @@ export class TurnTimer {
       } else if (this.consecutive >= this.maxConsecutive) {
         rec.outcome = 'game_over';
         this.room.endGame(3 - player, 'turn_timeout');
+      } else if (this.answerDecision(rec)) {
+        rec.outcome = 'answered_decision';
       } else if (hasPendingStratagemWindow(state)) {
         rec.outcome = 'declined_window';
         const pw = getPendingStratagemWindow(state);
@@ -236,6 +244,19 @@ export class TurnTimer {
       if (rec.outcome === 'auto_end' || rec.outcome === 'auto_deploy') this.room.notify({ t: 'timer', player: this.waitingOn(), deadline: this.deadlineAt, autoEnded: name });
     }
     return rec;
+  }
+
+  /** The oldest open decision with a timeout answer gets it (Room.decideSystem). */
+  private answerDecision(rec: TimeoutRecord): boolean {
+    for (const d of this.room.openDecisions()) {
+      const a = timeoutAnswer(d);
+      if (a === null) continue;
+      const out = this.room.decideSystem(d.id, a);
+      rec.actions.push(`${String(a.type)}${out.ok ? '' : ` (refused: ${out.reason})`}`);
+      if (!out.ok) this.room.ctx.logger.info(`TurnTimer ${this.room.id}: timeout answer ${String(a.type)} to ${d.kind} refused (${out.reason})`);
+      return out.ok;
+    }
+    return false;
   }
 
   private submit(rec: TimeoutRecord, action: Dict): void {

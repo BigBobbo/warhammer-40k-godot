@@ -11,6 +11,7 @@ import { applyBatches } from './apply.ts';
 import { sameHashes, stateHashes } from './hash.ts';
 import { PROTOCOL_VERSION } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage, StateHashes } from './protocol.ts';
+import type { Decision } from './decisions.ts';
 
 export interface ClientOptions {
   room: string;
@@ -49,6 +50,10 @@ export class NetClient {
   timer: Extract<ServerMessage, { t: 'timer' }> | null = null;
   /** Set when the room ended the game (timeouts); the engine's own game end is in state.meta. */
   gameOver: GameOver | null = null;
+  /** Decisions this seat must answer (by id). */
+  readonly decisions = new Map<string, Decision>();
+  /** Decisions another seat is making (by id). */
+  readonly waiting = new Map<string, { kind: string; player: number }>();
   private awaitingSnapshot = false;
 
   constructor(o: ClientOptions) {
@@ -73,6 +78,11 @@ export class NetClient {
     this.o.send(ref === undefined ? { t: 'action', action } : { t: 'action', action, ref });
   }
 
+  /** Answer an open decision (Room.decide): the room fills in action.player. */
+  decide(id: string, action: Dict, ref?: string): void {
+    this.o.send(ref === undefined ? { t: 'decide', id, action } : { t: 'decide', id, action, ref });
+  }
+
   note(text: string): void {
     this.o.send({ t: 'log_note', text });
   }
@@ -90,6 +100,9 @@ export class NetClient {
   receive(msg: ServerMessage): void {
     switch (msg.t) {
       case 'snapshot':
+        // the room re-sends every open decision right after a snapshot / catch-up
+        this.decisions.clear();
+        this.waiting.clear();
         this.state = msg.state;
         this.seq = msg.seq;
         this.awaitingSnapshot = false;
@@ -97,6 +110,8 @@ export class NetClient {
         if (!sameHashes(stateHashes(this.state), msg.hashes)) this.errors.push(`snapshot ${msg.seq} does not hash like the room's (transport corrupted the state?)`);
         break;
       case 'catch_up':
+        this.decisions.clear();
+        this.waiting.clear();
         for (const r of msg.results) this.applyResult(r);
         break;
       case 'result':
@@ -119,6 +134,16 @@ export class NetClient {
         break;
       case 'game_over':
         this.gameOver = { winner: msg.winner, reason: msg.reason };
+        break;
+      case 'decision':
+        this.decisions.set(msg.decision.id, msg.decision);
+        break;
+      case 'waiting':
+        this.waiting.set(msg.id, { kind: msg.kind, player: msg.player });
+        break;
+      case 'decision_closed':
+        this.decisions.delete(msg.id);
+        this.waiting.delete(msg.id);
         break;
     }
     this.o.onMessage?.(msg, this);

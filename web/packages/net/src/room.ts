@@ -35,6 +35,8 @@ import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
 import { validateSeatAction } from './validate.ts';
+import { decisionFromEvent, decisionKey, stillOpen } from './decisions.ts';
+import type { Decision } from './decisions.ts';
 
 export type Sink = (msg: ServerMessage) => void;
 
@@ -97,6 +99,8 @@ export class Room {
   private readonly spectate: { token?: string; max: number } | null;
   private readonly observers: Array<(r: ResultMessage) => void> = [];
   private ended: GameOver | null;
+  /** Open decisions, oldest first (see decisions.ts). */
+  private decisions: Decision[];
   /** Results whose dispatch wrote outside the engine Tx (diagnostics; see step()). */
   readonly untrackedLog: Array<{ seq: number; actionType: string; paths: string[] }> = [];
   /** Results applied since the last stored snapshot. */
@@ -117,6 +121,7 @@ export class Room {
     this.stampCounter = Number(o.roomState?.stampCounter ?? 0);
     this.spectate = o.spectators === undefined ? null : { token: o.spectators.token, max: Math.max(0, o.spectators.max ?? 32) };
     this.ended = (o.roomState?.gameOver as GameOver | undefined) ?? null;
+    this.decisions = Array.isArray(o.roomState?.decisions) ? (structuredClone(o.roomState.decisions) as Decision[]) : [];
     if (o.roomState?.seeds !== undefined) this.restoreSeeds(o.roomState.seeds as Dict);
   }
 
@@ -183,6 +188,34 @@ export class Room {
     return this.ended;
   }
 
+  /** Decisions waiting for an answer, oldest first. */
+  openDecisions(): Decision[] {
+    return structuredClone(this.decisions);
+  }
+
+  /**
+   * A seat answers an open decision. Only the deciding seat may; the action
+   * must be one of the decision's response types; its `player` is set to the
+   * decision's acting player (which may be the other player's, see
+   * decisions.ts). Then the engine validates and applies it like any action.
+   */
+  decide(seat: number, id: string, action: Dict, ref?: string): SubmitOutcome {
+    const type = String(action?.type ?? '');
+    const d = this.decisions.find((x) => x.id === id);
+    if (d === undefined) return this.reject(seat, type, `no open decision ${id}`, ref);
+    if (d.player !== seat) return this.reject(seat, type, `decision ${id} is Player ${d.player}'s`, ref);
+    if (type === '') return this.reject(seat, type, 'Invalid action schema - missing type', ref);
+    if (d.responses.length > 0 && !d.responses.includes(type)) return this.reject(seat, type, `${type} does not answer ${d.kind} (expected ${d.responses.join(' / ')})`, ref);
+    return this.apply({ ...action, player: d.actingPlayer }, seat, ref);
+  }
+
+  /** The room answers a decision itself (turn timeout): no seat check. */
+  decideSystem(id: string, action: Dict): SubmitOutcome {
+    const d = this.decisions.find((x) => x.id === id);
+    if (d === undefined) return { ok: false, reason: `no open decision ${id}` };
+    return this.apply({ ...action, player: d.actingPlayer }, 0);
+  }
+
   /** Called after every result is stored and broadcast (room policies: turn timer, metrics). */
   observe(fn: (r: ResultMessage) => void): void {
     this.observers.push(fn);
@@ -220,6 +253,7 @@ export class Room {
     if (!this.watchers.has(id) && this.watchers.size >= this.spectate.max) return this.refuse(sink, 'spectator limit reached');
     this.watchers.set(id, sink);
     sink(this.catchUpOrSnapshot(0, hello.lastSeq));
+    for (const d of this.decisions) sink({ t: 'waiting', id: d.id, kind: d.kind, player: d.player });
     return true;
   }
 
@@ -232,7 +266,7 @@ export class Room {
     const sink = this.watchers.get(id);
     if (sink === undefined) return;
     if (msg.t === 'resync') sink(this.snapshotMessage(0, 'resync'));
-    else if (msg.t === 'action') sink(msg.ref === undefined ? { t: 'rejected', actionType: String(msg.action?.type ?? ''), reason: 'spectators cannot act' } : { t: 'rejected', actionType: String(msg.action?.type ?? ''), reason: 'spectators cannot act', ref: msg.ref });
+    else if (msg.t === 'action' || msg.t === 'decide') sink(msg.ref === undefined ? { t: 'rejected', actionType: String(msg.action?.type ?? ''), reason: 'spectators cannot act' } : { t: 'rejected', actionType: String(msg.action?.type ?? ''), reason: 'spectators cannot act', ref: msg.ref });
   }
 
   /**
@@ -248,6 +282,7 @@ export class Room {
     const wasConnected = this.sinks.has(player);
     this.sinks.set(player, sink);
     this.send(player, this.catchUpOrSnapshot(player, hello.lastSeq));
+    for (const d of this.decisions) this.send(player, d.player === player ? { t: 'decision', decision: structuredClone(d) } : { t: 'waiting', id: d.id, kind: d.kind, player: d.player });
     if (!wasConnected) this.broadcast({ t: 'presence', player, connected: true }, player);
     return true;
   }
@@ -271,6 +306,9 @@ export class Room {
     switch (msg.t) {
       case 'action':
         this.submit(player, msg.action, msg.ref);
+        return;
+      case 'decide':
+        this.decide(player, String(msg.id), msg.action, msg.ref);
         return;
       case 'resync':
         this.send(player, this.snapshotMessage(player, 'resync'));
@@ -353,6 +391,7 @@ export class Room {
       phase: Number(this.state.meta?.phase ?? -1),
       events: wire(res.events ?? []),
     };
+    const changes = this.updateDecisions(result);
     this.log.push(result);
     while (this.log.length > this.keepResults) this.log.shift();
     if (this.store !== null) {
@@ -362,6 +401,7 @@ export class Room {
       if (this.sinceSnapshot >= this.snapshotEvery) this.saveSnapshot();
     }
     this.broadcast(result);
+    this.announceDecisions(changes);
     for (const fn of this.observers) fn(result);
     return { ok: true, seq: this.seq };
   }
@@ -370,7 +410,41 @@ export class Room {
   roomState(): Dict {
     const rs: Dict = { stampCounter: this.stampCounter, seeds: this.ctx.seeds.snapshot() };
     if (this.ended !== null) rs.gameOver = { ...this.ended };
+    if (this.decisions.length > 0) rs.decisions = structuredClone(this.decisions);
     return rs;
+  }
+
+  /** Close the decisions the result resolved, open the ones its events ask for. */
+  private updateDecisions(r: ResultMessage): { closed: string[]; opened: Decision[] } {
+    const applied = { type: String(r.action?.type ?? ''), by: r.by };
+    const closed: string[] = [];
+    this.decisions = this.decisions.filter((d) => {
+      if (stillOpen(d, this.state, applied)) return true;
+      closed.push(d.id);
+      return false;
+    });
+    const opened: Decision[] = [];
+    let n = 0;
+    for (const ev of r.events as Dict[]) {
+      if (ev?.type !== 'decision_required') continue;
+      const base = decisionFromEvent(ev, r.phase, r.seq);
+      const key = decisionKey(base);
+      if (this.decisions.some((d) => decisionKey(d) === key)) continue;
+      const d: Decision = { id: `d${r.seq}.${++n}`, ...base };
+      if (!stillOpen(d, this.state, null)) continue; // answered inside the same action (an AI seat)
+      this.decisions.push(d);
+      opened.push(d);
+      this.ctx.logger.info(`Room ${this.id}: decision ${d.id} ${d.kind} for P${d.player} (acting P${d.actingPlayer})`);
+    }
+    return { closed, opened };
+  }
+
+  private announceDecisions(c: { closed: string[]; opened: Decision[] }): void {
+    for (const id of c.closed) this.broadcast({ t: 'decision_closed', id });
+    for (const d of c.opened) {
+      this.send(d.player, { t: 'decision', decision: structuredClone(d) });
+      this.broadcast({ t: 'waiting', id: d.id, kind: d.kind, player: d.player }, d.player);
+    }
   }
 
   private restoreSeeds(s: Dict): void {

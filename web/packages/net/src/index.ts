@@ -9,4 +9,5 @@ export * from './client.ts';
 export * from './in-process.ts';
 export * from './sqlite-store.ts';
 export * from './turn-timer.ts';
+export * from './decisions.ts';
 export * from './ws-client.ts';

@@ -16,7 +16,8 @@
     "./node-sqlite": "./src/node-sqlite.ts",
     "./turn-timer": "./src/turn-timer.ts",
     "./ws-host": "./src/ws-host.ts",
-    "./ws-client": "./src/ws-client.ts"
+    "./ws-client": "./src/ws-client.ts",
+    "./decisions": "./src/decisions.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
