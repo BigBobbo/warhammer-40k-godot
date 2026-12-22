@@ -111,6 +111,9 @@ export function dispatch(ctx: EngineContext, state: State, action: Action, opts:
     tx.emit({ type: 'action_taken', actionType: type, player: Number(recorded.player), phase });
     onActionTaken(ctx, state, tx, recorded);
     tx.observer.actionTaken?.(state, recorded);
+  } else {
+    // BasePhase still emits action_taken; only an observer on the phase instance hears it.
+    tx.observer.unroutedActionTaken?.(state, recorded);
   }
 
   // Completion check, only if the action did not already move the game to another phase.

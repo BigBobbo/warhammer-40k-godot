@@ -187,6 +187,10 @@ test('bundle v2: the core regenerates the stripped writes (meta.phase, meta.acti
   assert.equal(machineOwnedNet({ op: 'set', path: 'meta.winner', value: 1 }, false), false);
   assert.equal(machineOwnedNet({ op: 'set', path: 'meta.winner', value: 1 }, true), true);
   assert.equal(machineOwnedNet({ op: 'set', path: 'meta.battle_round', value: 2 }, false), false);
+  // ScoutPhase sets meta.active_player itself; the core never does during SCOUT (only when it completes).
+  assert.equal(machineOwnedNet({ op: 'set', path: 'meta.active_player', value: 1 }, false, Phase.SCOUT), false);
+  assert.equal(machineOwnedNet({ op: 'set', path: 'meta.phase', value: 4 }, false, Phase.SCOUT), true);
+  assert.equal(machineOwnedNet({ op: 'set', path: 'meta.active_player', value: 1 }, false, Phase.COMMAND), true);
 
   // Garbage in every stripped write changes nothing: the core wrote the real values.
   const g = structuredClone(BUNDLE);
