@@ -27,7 +27,7 @@ import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, esc, renderBoardSvg } from './svg.ts';
 import { baseView, boardView } from './view.ts';
-import { deployAction, deploymentExtras } from './setup.ts';
+import { deployAction, deploymentExtras, formationPositions } from './setup.ts';
 import { scoreHtml, scoreView } from './hud.ts';
 
 type Dict = { [key: string]: any };
@@ -46,6 +46,8 @@ export interface BoardUIOptions {
   onSelect?: (unitId: string | null) => void;
   /** Show the score / VP HUD at the top of the panel (default true). */
   hud?: boolean;
+  /** beginMove: every change of the draft (null when the move ends) — the host forwards it to hud.setDraft. */
+  onDraft?: (draft: BoardDraft | null) => void;
   /**
    * Show the board's own prompts: stratagem window, decision_required, result
    * follow-ups (default true). false when the host shows them elsewhere
@@ -54,7 +56,27 @@ export interface BoardUIOptions {
   prompts?: boolean;
 }
 
-type DragKind = 'move' | 'charge' | 'PILE_IN' | 'CONSOLIDATE';
+type DragKind = 'move' | 'charge' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
+
+/** Model positions a board move proposes, px: `index` (or `charId:index`) -> position; disembark: model order. */
+export type BoardDraft = { [modelKey: string]: { x: number; y: number } };
+
+/**
+ * A move the HOST asks the board for (ui-kit 'board' DecisionRequest.board,
+ * agreed with Y5): the board only drafts positions; `validate` is the engine
+ * handler's own verdict on the full action, `action(draft)` the action the host
+ * dispatches on its Confirm.
+ */
+export interface BoardMoveSpec {
+  kind: 'pile_in' | 'consolidate' | 'disembark';
+  unitId: string;
+  player: number;
+  maxInches?: number;
+  notes?: string[];
+  objective?: string;
+  validate(draft: BoardDraft): { valid: boolean; errors: string[] };
+  action(draft: BoardDraft): Dict;
+}
 
 /** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
 const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT']);
@@ -103,6 +125,8 @@ export class BoardUI {
   /** decision_required prompts raised by the last steps, while the engine still accepts an answer. */
   decisions: F.Decision[] = [];
   #placeAt: { x: number; y: number; verdict: Verdict | null } | null = null;
+  /** beginMove: the requested move, its committed draft and the draft under the pointer. */
+  #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
   #drag: Drag | null = null;
   #down: { unitId: string; x: number; y: number } | null = null;
   #raf = 0;
@@ -136,6 +160,7 @@ export class BoardUI {
     this.error = '';
     this.placing = '';
     this.#placeAt = null;
+    this.#move = null;
     this.#steps = [];
     this.decisions = [];
     this.render();
@@ -145,6 +170,92 @@ export class BoardUI {
   setHighlights(unitIds: readonly string[] | null): void {
     this.highlights = [...(unitIds ?? [])];
     this.render();
+  }
+
+  // ------------------------------------------------------------------ host-requested moves (ui-kit 'board' prompts)
+
+  /** Start (spec) or end (null) a host-requested move: drags / placement then only draft positions (onDraft), nothing is dispatched. */
+  beginMove(spec: BoardMoveSpec | null): void {
+    this.#move = spec ? { spec, draft: {}, live: null } : null;
+    if (spec) this.selected = spec.unitId;
+    this.placing = '';
+    this.render();
+    this.opts.onDraft?.(spec ? {} : null);
+  }
+
+  /** The current draft of a host-requested move (null when none). */
+  draft(): BoardDraft | null {
+    return this.#move ? { ...this.#move.draft } : null;
+  }
+
+  /** Draft a move by (dx, dy) of the unit (or `only` its models) — the drag path, also for tests. */
+  draftMove(dx: number, dy: number, only: ReadonlySet<string> | null = null): { valid: boolean; errors: string[] } {
+    const m = this.#move;
+    if (!m) return { valid: false, errors: ['no board move requested'] };
+    m.draft = this.#draftWith(dx, dy, only);
+    m.live = null;
+    this.render();
+    this.opts.onDraft?.({ ...m.draft });
+    return m.spec.validate(m.draft);
+  }
+
+  /** Disembark: place the formation centred at (x, y). */
+  draftPlace(x: number, y: number): { valid: boolean; errors: string[] } {
+    const m = this.#move;
+    if (!m) return { valid: false, errors: ['no board move requested'] };
+    m.draft = this.#placeDraft(x, y);
+    m.live = null;
+    this.render();
+    this.opts.onDraft?.({ ...m.draft });
+    return m.spec.validate(m.draft);
+  }
+
+  #draftWith(dx: number, dy: number, only: ReadonlySet<string> | null): BoardDraft {
+    const m = this.#move!;
+    const type = m.spec.kind === 'consolidate' ? 'CONSOLIDATE' : 'PILE_IN';
+    const moved = F.fightMoveAction(this.state, type, m.spec.unitId, dx, dy, only).movements as BoardDraft;
+    const out: BoardDraft = { ...m.draft };
+    for (const k of Object.keys(moved)) out[k] = m.draft[k] ? { x: m.draft[k].x + dx, y: m.draft[k].y + dy } : moved[k];
+    return out;
+  }
+
+  #placeDraft(x: number, y: number): BoardDraft {
+    const pos = formationPositions(this.state, this.#move!.spec.unitId, x, y);
+    return Object.fromEntries(pos.map((p, i) => [String(i), p]));
+  }
+
+  /** The drafted models as a ghost (green / red with the spec's errors). */
+  #draftGhost(): void {
+    const m = this.#move;
+    const svg = this.opts.board.querySelector('svg');
+    if (!m || !svg) return;
+    svg.querySelector('g.ghost.draft')?.remove();
+    const draft = m.live ?? m.draft;
+    const keys = Object.keys(draft);
+    if (keys.length === 0) return;
+    const v = m.spec.validate(draft);
+    const colour = v.valid ? '#1ea84a' : '#e01e1e';
+    const parts: string[] = [];
+    for (const k of keys) {
+      const sep = k.indexOf(':');
+      const uid = sep < 0 ? m.spec.unitId : k.slice(0, sep);
+      const idx = Number(sep < 0 ? k : k.slice(sep + 1));
+      const model = this.state.units?.[uid]?.models?.[idx];
+      if (!model) continue;
+      parts.push(`<g class="ghost-model" data-key="${esc(k)}" transform="translate(${draft[k].x} ${draft[k].y})">${baseShape(baseView(model), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
+    }
+    if (!v.valid && v.errors.length) {
+      const first = draft[keys[0]];
+      const reason = v.errors.join(', ');
+      parts.push(`<text class="ghost-reason" data-reason="${esc(reason)}" x="${first.x}" y="${first.y - 50}" font-family="sans-serif" font-size="26" font-weight="700" fill="#e01e1e" stroke="#fff" stroke-width="5" paint-order="stroke">${esc(reason.length > 90 ? `${reason.slice(0, 88)}…` : reason)}</text>`);
+    }
+    const g = document.createElementNS(SVGNS, 'g');
+    g.setAttribute('class', `ghost draft ${v.valid ? 'legal' : 'illegal'}`);
+    g.setAttribute('data-unit', m.spec.unitId);
+    g.setAttribute('data-valid', String(v.valid));
+    g.setAttribute('pointer-events', 'none');
+    g.innerHTML = parts.join('');
+    svg.appendChild(g);
   }
 
   // ------------------------------------------------------------------ deployment
@@ -233,6 +344,10 @@ export class BoardUI {
     this.error = '';
     const ok = fn();
     if (ok && this.session.history.length > n) this.#steps.push(n);
+    if (ok && this.#move) {
+      this.#move = null;
+      this.opts.onDraft?.(null);
+    }
     this.#av = null;
     if (ok) {
       const fresh = F.decisionsFrom(this.session.lastEvents);
@@ -381,6 +496,7 @@ export class BoardUI {
     const st = this.state;
     const u = st.units?.[unitId];
     if (!u) return null;
+    if (this.#move) return this.#move.spec.kind !== 'disembark' && this.#move.spec.unitId === unitId ? 'draft' : null;
     const phase = this.session.phase;
     const acts = this.#unitActions(unitId);
     if (phase === F.Phase.MOVEMENT) {
@@ -436,6 +552,24 @@ export class BoardUI {
 
   #pointerMove(e: PointerEvent): void {
     const d = this.#drag;
+    if (!d && this.#move?.spec.kind === 'disembark') {
+      const p = this.#point(e);
+      if (!p) return;
+      this.#move.live = this.#placeDraft(p.x, p.y);
+      this.#draftGhost();
+      return;
+    }
+    if (d?.kind === 'draft') {
+      const p = this.#point(e);
+      if (!p || !this.#move) return;
+      d.dx = p.x - d.x0;
+      d.dy = p.y - d.y0;
+      if (!d.moved && Math.hypot(d.dx, d.dy) < 4) return;
+      d.moved = true;
+      this.#move.live = this.#draftWith(d.dx, d.dy, d.only);
+      this.#draftGhost();
+      return;
+    }
     if (!d && this.placing) {
       const p = this.#point(e);
       if (!p) return;
@@ -482,6 +616,14 @@ export class BoardUI {
     }
     this.opts.board.releasePointerCapture?.(e.pointerId);
     const p = this.#point(e);
+    if (d?.kind === 'draft') {
+      if (d.moved && p) this.draftMove(Math.round((p.x - d.x0) * 100) / 100, Math.round((p.y - d.y0) * 100) / 100, d.only);
+      return;
+    }
+    if (this.#move?.spec.kind === 'disembark' && p && !d) {
+      this.draftPlace(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
+      return;
+    }
     if (d && d.moved) {
       if (p) {
         d.dx = p.x - d.x0;
@@ -559,6 +701,8 @@ export class BoardUI {
     board.dataset.targets = targets.join(',');
     this.#mark(targets);
     if (this.placing && this.#placeAt) this.#placementGhost();
+    if (this.#move) this.#draftGhost();
+    board.dataset.move = this.#move ? this.#move.spec.kind : '';
     board.dataset.placing = this.placing;
     if (this.last && !this.last.dispatched) this.#ghost(this.last.unitId, this.last.dx, this.last.dy, this.last.verdict, this.last.only ?? null);
     this.#panel(targets);

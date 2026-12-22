@@ -17,3 +17,4 @@ export type { SaveFile, SessionRecipe, NewGameConfig, SetupTables } from './setu
 export { NetBoardSession } from './net-session.ts';
 export type { NetClientLike, NetMessage } from './net-session.ts';
 export type { RoomDecision } from './session.ts';
+export type { BoardDraft, BoardMoveSpec } from './interact.ts';

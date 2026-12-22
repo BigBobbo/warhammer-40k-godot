@@ -521,6 +521,52 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   check(!(await has('#window')), 'window closed after the decision');
   check((await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp))) === cp0 - 1, 'FIRE OVERWATCH used (P2 spent 1 CP)');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the phase moved on to SHOOTING');
+
+  // ================= Phase 5.5: host-requested board moves (ui-kit 'board' prompts: beginMove / onDraft) =================
+  {
+    await page.goto(`${url}?live=302`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // a 'board' request as the ui-kit makes it: validate = the engine handler's verdict on the full PILE_IN
+    const unit = await page.evaluate(() => {
+      const { ui, session } = (window as any).__board;
+      const p = ui.available().actions.find((a: any) => a.type === 'PILE_IN');
+      if (!p) return '';
+      const u = String(p.unit_id);
+      const action = (d: any) => ({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: d });
+      (window as any).__drafts = [];
+      ui.opts.onDraft = (d: any) => (window as any).__drafts.push(d);
+      ui.beginMove({ kind: 'pile_in', unitId: u, player: 1, maxInches: 3, notes: [], validate: (d: any) => { const v = session.validate(action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; }, action });
+      (window as any).__spec = { action };
+      return u;
+    });
+    check(unit !== '' && (await page.locator('#board').getAttribute('data-move')) === 'pile_in', `beginMove: the board drafts a pile-in for ${unit}`);
+    const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    // illegal draft: 10" away
+    await drag(unit, 0, -400, async () => {
+      check((await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) === 'false', 'draft too far: red (engine validate)');
+    });
+    const r1 = (await page.locator('#board svg g.ghost.draft text.ghost-reason').getAttribute('data-reason')) ?? '';
+    check(r1.length > 5, `draft refused with the engine reason ("${r1.slice(0, 70)}")`);
+    await page.screenshot({ path: join(out, `board-55-draft-illegal${SFX}.png`), fullPage: true });
+    // a legal draft (search from the original positions)
+    await page.evaluate(() => (window as any).__board.ui.beginMove(null));
+    const dd = await legal(unit, 'pile', '', [20, 30, 40, 60]);
+    await page.evaluate((u: string) => { const { ui, session } = (window as any).__board; const action = (window as any).__spec.action; ui.beginMove({ kind: 'pile_in', unitId: u, player: 1, maxInches: 3, notes: [], validate: (d: any) => { const v = session.validate(action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; }, action }); }, unit);
+    check(dd !== null, `a legal pile-in delta (${JSON.stringify(dd)})`);
+    if (dd) {
+      await drag(unit, dd[0], dd[1]);
+      check((await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) === 'true', 'legal draft: green');
+      const n = await page.evaluate(() => (window as any).__drafts.filter((d: any) => d && Object.keys(d).length > 0).length);
+      check(n >= 1, `onDraft reported the draft (${n}x)`);
+      check((await page.evaluate(() => (window as any).__board.session.history.length)) === h0, 'nothing dispatched while drafting');
+      await page.screenshot({ path: join(out, `board-55-draft-legal${SFX}.png`), fullPage: true });
+      // the host's Confirm: dispatch spec.action(draft)
+      await page.evaluate(() => { const { ui } = (window as any).__board; ui.run((window as any).__spec.action(ui.draft())); });
+      check((await page.evaluate(() => (window as any).__board.session.history.length)) === h0 + 1, 'confirm dispatched the drafted PILE_IN');
+      check((await page.locator('#board').getAttribute('data-move')) === '', 'the move ended (onDraft null)');
+    }
+  }
+
   }
 
   // ================= Phase 5.5: the board inside @w40k/ui-kit's HUD =================
