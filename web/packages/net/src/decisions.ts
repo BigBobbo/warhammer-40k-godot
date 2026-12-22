@@ -1,0 +1,193 @@
+// Human mid-action decisions (stratagem windows, re-roll prompts, secondary
+// when-drawn choices, scoring prompts, ...). The engine pauses and emits a
+// `decision_required` event (Godot: the phase's *_opportunity / *_required
+// signal that opens a dialog); the answer is an ordinary action. The Room
+// turns those events into DECISIONS: each one is sent to the seat that must
+// answer (others get `waiting`), stays open until the state says it is
+// resolved, is re-sent on (re)join, survives a restart, and can be answered
+// by that seat with `decide` even when the action belongs to the other
+// player (A Tempting Target / Marked for Death: the OPPONENT picks, the
+// RESOLVE_* action is the drawer's — Godot's dialog runs on one screen; in
+// Godot multiplayer the drawer's client would have had to submit it).
+//
+// Per kind: the response action types, the seat whose action it is, when it
+// is still open (a state predicate; kinds without one close on the deciding
+// seat's next answer or a phase change), and the answer a turn timeout
+// gives (null: none — the timer falls back to its phase rules).
+
+import { getPendingStratagemWindow, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
+import { getActiveMissions } from '@w40k/engine/missions/secondary';
+import type { Dict } from './protocol.ts';
+
+export interface Decision {
+  /** Room-unique id ("d<seq>.<n>"). */
+  id: string;
+  kind: string;
+  /** The seat that must answer. */
+  player: number;
+  /** The `player` the answering action carries (the drawer for secondary interactions). */
+  actingPlayer: number;
+  /** meta.phase when it opened. */
+  phase: number;
+  /** The engine event's payload (window offers, roll context, eligible units, ...). */
+  data: Dict;
+  /** Action types that answer it ([] = any). */
+  responses: string[];
+  /** The result that opened it. */
+  openedSeq: number;
+}
+
+interface KindSpec {
+  responses: (data: Dict) => string[];
+  /** The seat that answers, from the event's player and data. */
+  decider?: (eventPlayer: number, data: Dict) => number;
+  /** The action's `player`. */
+  acting?: (eventPlayer: number, data: Dict) => number;
+  /** Still open? (undefined: no state predicate — see header). */
+  open?: (state: Dict, d: Decision) => boolean;
+  /** A key that identifies the same decision re-emitted (dedupe). */
+  key?: (data: Dict) => string;
+  /** The timeout answer (null: none). */
+  timeout?: (d: Decision) => Dict | null;
+}
+
+/** Any phase_state section (base, command, movement, charge, ...) with one of these flags set. */
+const flagged = (...flags: string[]) => (state: Dict): boolean => {
+  for (const sec of Object.values((state.phase_state ?? {}) as Dict)) {
+    if (sec === null || typeof sec !== 'object') continue;
+    for (const f of flags) if ((sec as Dict)[f] === true) return true;
+  }
+  return false;
+};
+
+/** Any phase_state section satisfying `pred`. */
+const anySection = (state: Dict, pred: (sec: Dict) => boolean): boolean =>
+  Object.values((state.phase_state ?? {}) as Dict).some((sec) => sec !== null && typeof sec === 'object' && pred(sec as Dict));
+
+const fixed = (...types: string[]) => (): string[] => types;
+const decline = (type: string, ...keys: string[]) => (d: Decision): Dict => {
+  const a: Dict = { type, player: d.actingPlayer, auto_timeout: true };
+  for (const k of keys) if (d.data[k] !== undefined) a[k] = d.data[k];
+  return a;
+};
+
+/** CommandController._on_when_drawn_requires_interaction: the opponent picks units / an objective, the drawer a Beacon unit. */
+const INTERACTION_ACTION: { [interactionType: string]: string } = {
+  opponent_selects_units: 'RESOLVE_MARKED_FOR_DEATH',
+  opponent_selects_objective: 'RESOLVE_TEMPTING_TARGET',
+  drawer_selects_unit: 'RESOLVE_BEACON_UNIT',
+};
+const drawerOf = (eventPlayer: number, data: Dict): number => Math.trunc(Number(data.drawer ?? eventPlayer));
+const other = (p: number): number => (p === 1 ? 2 : 1);
+
+export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
+  stratagem_window: {
+    responses: fixed('USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM'),
+    open: (state, d) => hasPendingStratagemWindow(state) && String(getPendingStratagemWindow(state)?.window_id ?? '') === String(d.data.window_id ?? ''),
+    key: (data) => String(data.window_id ?? ''),
+    timeout: decline('DECLINE_WINDOW_STRATAGEM', 'window_id'),
+  },
+  command_reroll: {
+    responses: fixed('USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL'),
+    open: flagged('_awaiting_reroll_decision', 'awaiting_reroll_decision'),
+    timeout: decline('DECLINE_COMMAND_REROLL'),
+  },
+  ability_reroll: {
+    responses: fixed('USE_ABILITY_REROLL', 'DECLINE_ABILITY_REROLL'),
+    open: flagged('awaiting_ability_reroll'),
+    timeout: decline('DECLINE_ABILITY_REROLL'),
+  },
+  fire_overwatch: {
+    responses: fixed('USE_FIRE_OVERWATCH', 'DECLINE_FIRE_OVERWATCH'),
+    open: flagged('_awaiting_fire_overwatch', '_awaiting_overwatch_decision'),
+    timeout: decline('DECLINE_FIRE_OVERWATCH'),
+  },
+  rapid_ingress: {
+    // USE_RAPID_INGRESS picks the unit (_awaiting_rapid_ingress -> false, _rapid_ingress_unit_id set);
+    // the decision stays open until PLACE_RAPID_INGRESS_REINFORCEMENT places it (or a decline)
+    responses: fixed('USE_RAPID_INGRESS', 'DECLINE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT'),
+    open: (state) => flagged('_awaiting_rapid_ingress')(state) || anySection(state, (sec) => typeof sec._rapid_ingress_unit_id === 'string' && sec._rapid_ingress_unit_id !== ''),
+    timeout: decline('DECLINE_RAPID_INGRESS'),
+  },
+  heroic_intervention: { responses: fixed('USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION'), timeout: decline('DECLINE_HEROIC_INTERVENTION') },
+  tank_shock: { responses: fixed('USE_TANK_SHOCK', 'DECLINE_TANK_SHOCK'), timeout: decline('DECLINE_TANK_SHOCK') },
+  epic_challenge: { responses: fixed('USE_EPIC_CHALLENGE', 'DECLINE_EPIC_CHALLENGE'), timeout: decline('DECLINE_EPIC_CHALLENGE') },
+  counter_offensive: { responses: fixed('USE_COUNTER_OFFENSIVE', 'DECLINE_COUNTER_OFFENSIVE'), timeout: decline('DECLINE_COUNTER_OFFENSIVE') },
+  reactive_stratagem: { responses: fixed('USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM'), timeout: decline('DECLINE_REACTIVE_STRATAGEM') },
+  coherency_removal: {
+    responses: fixed('REMOVE_MODEL_FOR_COHERENCY'),
+    open: flagged('_awaiting_coherency_removal'),
+    timeout: () => null, // 03.03 removals have no generic answer
+  },
+  acrobatic_escape: {
+    responses: fixed('ACROBATIC_ESCAPE_VANISH', 'DECLINE_ACROBATIC_ESCAPE_VANISH'),
+    key: (data) => String(data.unit_id ?? ''),
+    timeout: decline('DECLINE_ACROBATIC_ESCAPE_VANISH', 'unit_id'),
+  },
+  end_turn_redeploy: {
+    responses: fixed('END_TURN_REDEPLOY', 'DECLINE_END_TURN_REDEPLOY'),
+    key: (data) => String(data.unit_id ?? ''),
+    timeout: decline('DECLINE_END_TURN_REDEPLOY', 'unit_id'),
+  },
+  card_action: {
+    responses: fixed('RESOLVE_CARD_ACTION', 'SKIP_CARD_ACTION'),
+    open: flagged('_awaiting_card_action'),
+    timeout: decline('SKIP_CARD_ACTION'),
+  },
+  secondary_interaction: {
+    responses: (data) => (INTERACTION_ACTION[String(data.interaction_type ?? '')] === undefined ? [] : [INTERACTION_ACTION[String(data.interaction_type)]]),
+    decider: (p, data) => (String(data.interaction_type ?? '') === 'drawer_selects_unit' ? drawerOf(p, data) : other(drawerOf(p, data))),
+    acting: drawerOf,
+    open: (state, d) => getActiveMissions(state, d.actingPlayer).some((m) => String((m as Dict).id ?? '') === String(d.data.mission_id ?? '') && (m as Dict).pending_interaction === true),
+    key: (data) => String(data.mission_id ?? ''),
+    timeout: () => null, // END_COMMAND auto-resolves it (CommandPhase._auto_resolve_pending_interaction)
+  },
+};
+
+const GENERIC: KindSpec = { responses: () => [] };
+
+export function kindSpec(kind: string): KindSpec {
+  return DECISION_KINDS[kind] ?? GENERIC;
+}
+
+/** The decision a `decision_required` engine event opens (not yet given an id). */
+export function decisionFromEvent(ev: Dict, phase: number, seq: number): Omit<Decision, 'id'> {
+  const spec = kindSpec(String(ev.kind));
+  const p = Math.trunc(Number(ev.player ?? 0));
+  const data = (ev.data ?? {}) as Dict;
+  return {
+    kind: String(ev.kind),
+    player: spec.decider ? spec.decider(p, data) : p,
+    actingPlayer: spec.acting ? spec.acting(p, data) : p,
+    phase,
+    data,
+    responses: spec.responses(data),
+    openedSeq: seq,
+  };
+}
+
+export function decisionKey(d: Pick<Decision, 'kind' | 'actingPlayer' | 'data'>): string {
+  const k = kindSpec(d.kind).key;
+  return `${d.kind}|${d.actingPlayer}|${k ? k(d.data) : ''}`;
+}
+
+/**
+ * Is `d` still open after a result? A kind with a state predicate asks the
+ * state; one without closes when an answering action was applied (one of its
+ * response types, or — any-response kinds — an action by the deciding seat)
+ * or the phase changed.
+ */
+export function stillOpen(d: Decision, state: Dict, applied: { type: string; by: number } | null): boolean {
+  const spec = kindSpec(d.kind);
+  if (spec.open) return spec.open(state, d);
+  if (Number(state.meta?.phase) !== d.phase) return false;
+  if (applied === null) return true;
+  if (d.responses.length > 0) return !d.responses.includes(applied.type);
+  return applied.by !== d.player;
+}
+
+/** The answer a timeout gives (null: none). */
+export function timeoutAnswer(d: Decision): Dict | null {
+  const t = kindSpec(d.kind).timeout;
+  return t ? t(d) : null;
+}

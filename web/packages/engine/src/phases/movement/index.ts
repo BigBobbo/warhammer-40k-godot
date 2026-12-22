@@ -375,6 +375,7 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
 const inner: PhaseHandler = setupPhaseHandler({
   phase: Phase.MOVEMENT,
   section: SECTION,
+  availableActions: (ctx, state) => movementAvailableActions(ctx, state),
   defaults: () => movementDefaults() as unknown as Dict,
   actionTypes: MOVEMENT_ACTIONS,
   onEnter,

@@ -1,0 +1,1107 @@
+diff --git a/web/packages/whatif/package.json b/web/packages/whatif/package.json
+index 59eadfbaf..7295fae2b 100644
+--- a/web/packages/whatif/package.json
++++ b/web/packages/whatif/package.json
+@@ -2,7 +2,7 @@
+   "name": "@w40k/whatif",
+   "private": true,
+   "type": "module",
+-  "description": "What-if UI (plan \u00a74 Phase 4.3, .llm/whatif-ui-design.md): pick a state and a turn, define options as engine actions, run N play-outs per option with @w40k/sim (Web Worker pool, common random numbers), compare win %/VP/kills/losses with ranges, hand a branch over. Framework-free, the calc's view conventions; mounted by the calc after the app move.",
++  "description": "What-if UI (plan \u00a74 Phase 4.3, .llm/whatif-ui-design.md): pick a state and a turn, define options as engine actions, run N play-outs per option with @w40k/sim (Web Worker pool, common random numbers), compare win %/VP/kills/losses with ranges, hand a branch over. Options are played on @w40k/board (BoardUI). Framework-free, the calc's view conventions; mounted by the calc after the app move.",
+   "exports": {
+     ".": "./src/index.ts",
+     "./adapt": "./src/adapt.ts",
+@@ -13,7 +13,7 @@
+     "./session": "./src/session.ts",
+     "./calc-table": "./src/calc-table.ts",
+     "./whatif.css": "./src/whatif.css",
+-    "./board": "./src/board.ts",
++    "./legal": "./src/legal.ts",
+     "./bundle": "./src/bundle.ts",
+     "./files": "./src/files.ts"
+   },
+@@ -26,6 +26,7 @@
+   },
+   "dependencies": {
+     "@w40k/engine": "*",
+-    "@w40k/sim": "*"
++    "@w40k/sim": "*",
++    "@w40k/board": "*"
+   }
+ }
+diff --git a/web/packages/whatif/scripts/board-drive.ts b/web/packages/whatif/scripts/board-drive.ts
+new file mode 100644
+index 000000000..47d41bbbd
+--- /dev/null
++++ b/web/packages/whatif/scripts/board-drive.ts
+@@ -0,0 +1,50 @@
++// Shared e2e steps for the what-if option builder's board (@w40k/board BoardUI): click a
++// phase action in its panel; drag one of the actor's units a few inches towards the middle.
++// The board has no test hooks of its own beyond BoardUI's data-* mirrors.
++
++export interface DragPage {
++  evaluate<T>(f: string): Promise<T>;
++  waitForFunction(f: string, arg?: unknown, o?: { timeout?: number }): Promise<unknown>;
++  mouse: { move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
++  locator(sel: string): { click(o?: unknown): Promise<void>; count(): Promise<number>; first(): { click(o?: unknown): Promise<void> } };
++}
++
++/** Click the board panel's button for an action type (e.g. END_COMMAND); false when it is not offered. */
++export async function boardAction(pg: DragPage, type: string): Promise<boolean> {
++  const sel = `#whatif-board-panel button[data-action-type="${type}"]`;
++  if ((await pg.locator(sel).count()) === 0) return false;
++  const before = await pg.evaluate<string>(`document.querySelector('#whatif-board')?.dataset.history ?? ''`);
++  await pg.locator(sel).first().click();
++  await pg.waitForFunction(`document.querySelector('#whatif-board')?.dataset.history !== ${JSON.stringify(before)}`, undefined, { timeout: 15000 });
++  return true;
++}
++
++/**
++ * Drag a unit the actor can act with `inches` towards the board's middle row; returns the unit id
++ * once the engine accepted and the board dispatched the move ('' when no unit could).
++ */
++export async function boardDrag(pg: DragPage, inches = 3): Promise<string> {
++  const ids = await pg.evaluate<string[]>(`[...document.querySelectorAll('#whatif-board svg g.unit.can-act')].map((g) => g.getAttribute('data-unit'))`);
++  for (const id of ids) {
++    const pts = await pg.evaluate<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(`(() => {
++      const svg = document.querySelector('#whatif-board svg'); const g = svg && svg.querySelector('g.unit[data-unit="${id}"] .model');
++      if (!g) return null;
++      g.scrollIntoView({ block: 'center' });
++      const r = g.getBoundingClientRect(); const ctm = svg.getScreenCTM(); const inv = ctm.inverse();
++      const a = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
++      const boardY = new DOMPoint(a.x, a.y).matrixTransform(inv).y; const dir = boardY < 1200 ? 1 : -1;
++      const to = new DOMPoint(a.x, a.y).matrixTransform(inv); const b = new DOMPoint(to.x, to.y + dir * ${inches} * 40).matrixTransform(ctm);
++      return { a, b: { x: b.x, y: b.y } };
++    })()`);
++    if (!pts) continue;
++    const before = await pg.evaluate<string>(`document.querySelector('#whatif-board')?.dataset.history ?? ''`);
++    await pg.mouse.move(pts.a.x, pts.a.y);
++    await pg.mouse.down();
++    await pg.mouse.move(pts.b.x, pts.b.y, { steps: 12 });
++    await pg.waitForFunction(`(() => { const g = document.querySelector('#whatif-board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== null && g.getAttribute('data-valid') !== ''; })()`, undefined, { timeout: 15000 }).catch(() => undefined);
++    await pg.mouse.up();
++    const ok = await pg.evaluate<boolean>(`document.querySelector('#whatif-board')?.dataset.history !== ${JSON.stringify(before)}`);
++    if (ok) return id;
++  }
++  return '';
++}
+diff --git a/web/packages/whatif/scripts/e2e-ai.ts b/web/packages/whatif/scripts/e2e-ai.ts
+index 85f4e64a8..a8669084f 100644
+--- a/web/packages/whatif/scripts/e2e-ai.ts
++++ b/web/packages/whatif/scripts/e2e-ai.ts
+@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+ import { join, resolve } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ 
++import { boardAction, boardDrag } from './board-drive.ts';
+ const here = fileURLToPath(new URL('.', import.meta.url));
+ const web = resolve(here, '../../..');
+ const arg = (name: string, def: string): string => {
+@@ -60,7 +61,8 @@ interface Page {
+   screenshot(o: unknown): Promise<unknown>;
+   waitForSelector(s: string, o?: unknown): Promise<unknown>;
+   evaluate<T>(f: string): Promise<T>;
+-  mouse: { click(x: number, y: number): Promise<void> };
++  waitForFunction(f: string, a?: unknown, o?: { timeout?: number }): Promise<unknown>;
++  mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
+ }
+ const { chromium } = (await import('playwright')) as unknown as {
+   chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };
+@@ -74,36 +76,21 @@ const check = (ok: boolean, what: string): void => {
+   if (!ok) failures.push(what);
+ };
+ 
+-async function boardMove(pg: Page): Promise<string> {
+-  const n = await pg.locator('#whatif-board g.wi-unit.pick').count();
+-  for (let i = 0; i < n; i++) {
+-    await pg.locator('#whatif-board g.wi-unit.pick').nth(i).click();
+-    const pt = await pg.evaluate<{ x: number; y: number } | null>(`(() => {
+-      const svg = document.querySelector('#whatif-board'); const g = svg && svg.querySelector('g.wi-unit.sel'); if (!g) return null;
+-      const cs = [...g.querySelectorAll('circle')]; const cx = cs.reduce((a, c) => a + Number(c.getAttribute('cx')), 0) / cs.length; const cy = cs.reduce((a, c) => a + Number(c.getAttribute('cy')), 0) / cs.length;
+-      const p = new DOMPoint(cx, cy + (cy < 1200 ? 160 : -160)).matrixTransform(svg.getScreenCTM()); return { x: p.x, y: p.y };
+-    })()`);
+-    if (!pt) continue;
+-    await pg.mouse.click(pt.x, pt.y);
+-    const note = (await pg.locator('#whatif-board-note').textContent()) ?? '';
+-    if (/moves \d/.test(note)) return note;
+-    await pg.locator('[data-wi="board-clear"]').click();
+-  }
+-  return '';
+-}
+-
+ async function setup(pg: Page): Promise<void> {
+   await pg.goto(`${url}?scenario=40k&ai&fresh&workers=${WORKERS}`);
+   await pg.waitForSelector('#whatif-options', { timeout: 60000 });
+   await pg.locator('#whatif-source').selectOption(SOURCE);
++  // Options are played on the builder board (@w40k/board BoardUI).
+   await pg.locator('#whatif-add').click();
+-  await pg.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
++  await pg.waitForSelector('#whatif-board svg', { timeout: 60000 });
++  check(await boardAction(pg, 'END_COMMAND'), 'End Command from the board panel');
+   await pg.locator('#whatif-label').fill('Straight to movement');
+   await pg.locator('#whatif-save-option').click();
+   await pg.locator('#whatif-add').click();
+-  await pg.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
+-  const note = await boardMove(pg);
+-  check(note !== '', `board move for the third option ("${note}")`);
++  await pg.waitForSelector('#whatif-board svg', { timeout: 60000 });
++  await boardAction(pg, 'END_COMMAND');
++  const moved = await boardDrag(pg, 4);
++  check(moved !== '', `board drag of 4" for the third option, checked by the engine (${moved})`);
+   await pg.locator('#whatif-label').fill('Push one unit 4" forward');
+   await pg.locator('#whatif-save-option').click();
+ }
+diff --git a/web/packages/whatif/scripts/e2e.ts b/web/packages/whatif/scripts/e2e.ts
+index 85c726a59..e24ef1c08 100644
+--- a/web/packages/whatif/scripts/e2e.ts
++++ b/web/packages/whatif/scripts/e2e.ts
+@@ -14,7 +14,7 @@
+ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+ import { join, resolve } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+-
++import { boardAction, boardDrag } from './board-drive.ts';
+ const here = fileURLToPath(new URL('.', import.meta.url));
+ const web = resolve(here, '../../..');
+ const arg = (name: string, def: string): string => {
+@@ -54,7 +54,7 @@ interface Loc {
+ interface Page {
+   goto(u: string): Promise<unknown>;
+   evaluate<T>(f: string | ((a: unknown) => unknown), a?: unknown): Promise<T>;
+-  mouse: { click(x: number, y: number): Promise<void> };
++  mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
+   locator(s: string): Loc;
+   on(e: string, f: (x: { text(): string; type?(): string }) => void): void;
+   screenshot(o: unknown): Promise<unknown>;
+@@ -176,39 +176,24 @@ try {
+   await p40.goto(`${url}?scenario=40k&fresh`);
+   await p40.waitForSelector('#whatif-options', { timeout: 60000 });
+   check((await p40.locator('#whatif-source').textContent())?.includes('Calc live table') ?? false, '40k: calc live tables listed as starts');
+-  const boardMove = async (pg: Page): Promise<string> => {
+-    // Try the actor's units in turn: select, then click 3" towards the middle of the board.
+-    const n = await pg.locator('#whatif-board g.wi-unit.pick').count();
+-    for (let i = 0; i < n; i++) {
+-      await pg.locator('#whatif-board g.wi-unit.pick').nth(i).click();
+-      const pt = await pg.evaluate<{ x: number; y: number } | null>(`(() => {
+-        const svg = document.querySelector('#whatif-board'); const g = svg && svg.querySelector('g.wi-unit.sel'); if (!g) return null;
+-        const cs = [...g.querySelectorAll('circle')]; const cx = cs.reduce((a, c) => a + Number(c.getAttribute('cx')), 0) / cs.length; const cy = cs.reduce((a, c) => a + Number(c.getAttribute('cy')), 0) / cs.length;
+-        const p = new DOMPoint(cx, cy + (cy < 1200 ? 120 : -120)).matrixTransform(svg.getScreenCTM()); return { x: p.x, y: p.y };
+-      })()`);
+-      if (!pt) continue;
+-      await pg.mouse.click(pt.x, pt.y);
+-      const note = (await pg.locator('#whatif-board-note').textContent()) ?? '';
+-      if (/moves \d/.test(note)) return note;
+-      await pg.locator('[data-wi="board-clear"]').click();
+-    }
+-    return '';
+-  };
+   await p40.locator('#whatif-add').click();
+-  await p40.waitForSelector('#whatif-legal');
+-  const groups = await p40.evaluate<string[]>(`[...document.querySelectorAll('#whatif-legal .wi-group')].map((g) => g.dataset.group)`);
+-  check(groups.length > 0, `40k: legal actions grouped by kind (${groups.join(', ')})`);
+-  await p40.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
++  await p40.waitForSelector('#whatif-board svg');
++  // The option builder is @w40k/board (BoardUI on a LiveSession from the start): one board for calc, game, what-if.
++  check((await p40.locator('#whatif-board svg g.unit').count()) > 10, '40k: the builder board (@w40k/board) shows the armies');
++  check((await p40.locator('#whatif-board-panel #where').textContent())?.includes('COMMAND') ?? false, '40k: the board panel shows the phase (COMMAND)');
++  check(await boardAction(p40, 'END_COMMAND'), '40k: End Command from the board panel');
+   check((await p40.locator('#whatif-builder').textContent())?.includes('MOVEMENT') ?? false, '40k: after End Command the option is in the Movement phase');
+-  check((await p40.locator('#whatif-board g.wi-unit').count()) > 10, '40k: the mini board shows the armies');
+-  const note = await boardMove(p40);
+-  check(note !== '', `40k: a unit moved on the board, checked by the engine ("${note}")`);
+-  check((await p40.locator('#whatif-board .wi-ghost').count()) > 0, '40k: the move is drawn (ghost at the start, trail)');
++  const moved = await boardDrag(p40, 3);
++  check(moved !== '', `40k: a unit dragged 3" on the board, checked and dispatched by the engine (${moved})`);
++  const stepsText = (await p40.locator('#whatif-steps').textContent()) ?? '';
++  check(/END_COMMAND|End Command/i.test(stepsText) && /CONFIRM_UNIT_MOVE|Confirm/i.test(stepsText), `40k: the option's steps are the board's history (${stepsText.slice(0, 120)}…)`);
++  check((await p40.locator('#whatif-builder-error').count()) === 0, '40k: the sim replays the board steps (no builder error)');
+   await p40.locator('#whatif-label').fill('Advance one unit 3"');
+   await p40.screenshot({ path: join(out, 'whatif-40k-builder.png'), fullPage: true });
+   await p40.locator('#whatif-save-option').click();
+   await p40.locator('#whatif-add').click();
+-  await p40.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
++  await p40.waitForSelector('#whatif-board svg');
++  await boardAction(p40, 'END_COMMAND');
+   await p40.locator('#whatif-label').fill('Straight to movement');
+   await p40.locator('#whatif-save-option').click();
+   check((await p40.locator('#whatif-options .wi-opt').count()) === 3, '40k: three options');
+@@ -228,7 +213,8 @@ try {
+   const w300 = (await p40.locator('#whatif-where').textContent()) ?? '';
+   check(/R\d · P\d/.test(w300), `bundle: the start is Godot's state before action 300 (${w300.trim()})`);
+   await p40.locator('#whatif-add').click();
+-  check((await p40.locator('#whatif-board g.wi-unit').count()) > 5, 'bundle: the board shows the recorded game at that point');
++  await p40.waitForSelector('#whatif-board svg');
++  check((await p40.locator('#whatif-board svg g.unit').count()) > 5, 'bundle: the board shows the recorded game at that point');
+   await p40.screenshot({ path: join(out, 'whatif-bundle.png'), fullPage: true });
+ 
+   // ── Phone (390 x 844, touch): the mini compare and the 40k builder ──
+@@ -248,9 +234,12 @@ try {
+   await pb.goto(`${url}?scenario=40k&fresh`);
+   await pb.waitForSelector('#whatif-options', { timeout: 60000 });
+   await pb.locator('#whatif-add').click();
+-  await pb.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
+-  const pnote = await boardMove(pb);
+-  check(pnote !== '', `phone: a board move by tap ("${pnote}")`);
++  await pb.waitForSelector('#whatif-board svg');
++  await boardAction(pb, 'END_COMMAND');
++  const pmoved = await boardDrag(pb, 3);
++  check(pmoved !== '', `phone: a board drag by touch, checked by the engine (${pmoved})`);
++  const pgeo = await pb.evaluate<{ bw: number; vw: number }>(`(() => { const b = document.querySelector('#whatif-board svg').getBoundingClientRect(); return { bw: b.width, vw: window.innerWidth }; })()`);
++  check(pgeo.bw <= pgeo.vw && pgeo.bw > pgeo.vw * 0.75, `phone: the board fits the width (${Math.round(pgeo.bw)} of ${pgeo.vw}px)`);
+   await pb.screenshot({ path: join(out, 'whatif-phone-board.png'), fullPage: true });
+ } finally {
+   await browser.close();
+diff --git a/web/packages/whatif/src/board.ts b/web/packages/whatif/src/board.ts
+deleted file mode 100644
+index 430967635..000000000
+--- a/web/packages/whatif/src/board.ts
++++ /dev/null
+@@ -1,212 +0,0 @@
+-// The option builder's mini board (.llm/whatif-ui-design.md §3: "moves via a
+-// mini board"): an SVG of the draft state — deployment zones, terrain,
+-// objectives, every alive model (a circle of its base, the owner's colour),
+-// the moves the option has made so far (a ghost at the start position and a
+-// line to the new one) and the selected unit. Clicking a unit selects it
+-// (the legal actions that name it come first); clicking the board moves the
+-// selected unit there: bespoke engine actions (BEGIN_*_MOVE, one
+-// STAGE_MODEL_MOVE per model, CONFIRM_UNIT_MOVE) that the builder checks by a
+-// real dispatch like any other step. No @w40k/board package exists yet; this
+-// is deliberately small (the calc's board is the full renderer).
+-//
+-// Units: state positions are px (40 px per inch); deployment zones inches.
+-
+-import type { Action, State } from '@w40k/engine/core';
+-import { Phase } from '@w40k/engine/state';
+-import { esc } from './render.ts';
+-
+-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- engine state / recordings are untyped JSON
+-type Dict = { [k: string]: any };
+-const PX = 40;
+-
+-export interface Pt {
+-  x: number;
+-  y: number;
+-}
+-
+-export interface BoardOptions {
+-  /** The unit the next board click moves (outlined). */
+-  selected?: string | null;
+-  /** The option's start (the root): models that moved since get a ghost and a line. */
+-  before?: State | null;
+-  /** Units the current actor may move (clickable). Default: every unit. */
+-  pickable?: ReadonlySet<string> | null;
+-}
+-
+-const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
+-const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+-
+-export function boardSize(state: State): { w: number; h: number } {
+-  const s = isDict(state.board) && isDict(state.board.size) ? state.board.size : {};
+-  return { w: num(s.width, 44) * PX, h: num(s.height, 60) * PX };
+-}
+-
+-/** Base radius in px (circular bases; an oval is drawn as a circle of its long axis). */
+-export function baseRadius(m: Dict): number {
+-  const dims = isDict(m.base_dimensions) ? m.base_dimensions : null;
+-  const mm = dims ? Math.max(num(dims.length), num(dims.width)) : num(m.base_mm, 32);
+-  return ((mm || 32) / 25.4) * PX * 0.5;
+-}
+-
+-const posOf = (m: Dict): Pt | null => (isDict(m.position) ? { x: num(m.position.x), y: num(m.position.y) } : null);
+-
+-/** The alive, placed models of a unit. */
+-export function placedModels(state: State, uid: string): Array<{ id: string; pos: Pt; r: number }> {
+-  const u = isDict(state.units) ? state.units[uid] : null;
+-  if (!isDict(u)) return [];
+-  const out: Array<{ id: string; pos: Pt; r: number }> = [];
+-  for (const m of (u.models ?? []) as Dict[]) {
+-    if (m.alive === false) continue;
+-    const p = posOf(m);
+-    if (p) out.push({ id: String(m.id ?? ''), pos: p, r: baseRadius(m) });
+-  }
+-  return out;
+-}
+-
+-export function centroid(pts: readonly Pt[]): Pt | null {
+-  if (pts.length === 0) return null;
+-  let x = 0, y = 0;
+-  for (const p of pts) {
+-    x += p.x;
+-    y += p.y;
+-  }
+-  return { x: x / pts.length, y: y / pts.length };
+-}
+-
+-function unitName(u: Dict, uid: string): string {
+-  const meta = isDict(u.meta) ? u.meta : {};
+-  return String(meta.display_name ?? meta.name ?? uid);
+-}
+-
+-export function boardHtml(state: State, o: BoardOptions = {}): string {
+-  const { w, h } = boardSize(state);
+-  const b: Dict = isDict(state.board) ? state.board : {};
+-  const zones = ((b.deployment_zones ?? []) as Dict[])
+-    .map((z) => {
+-      const poly = ((z.poly ?? []) as Dict[]).map((p) => `${num(p.x) * PX},${num(p.y) * PX}`).join(' ');
+-      return poly ? `<polygon class="wi-zone p${num(z.player)}" points="${poly}"/>` : '';
+-    })
+-    .join('');
+-  const terrain = ((b.terrain_features ?? []) as Dict[])
+-    .map((t) => {
+-      const pts = isDict(t.polygon) && Array.isArray(t.polygon.data) ? (t.polygon.data as Dict[]) : Array.isArray(t.polygon) ? (t.polygon as Dict[]) : [];
+-      return pts.length ? `<polygon class="wi-terrain" points="${pts.map((p) => `${num(p.x)},${num(p.y)}`).join(' ')}"><title>${esc(t.id ?? t.type ?? 'terrain')}</title></polygon>` : '';
+-    })
+-    .join('');
+-  const objectives = ((b.objectives ?? []) as Dict[])
+-    .map((ob) => {
+-      const p = posOf(ob);
+-      return p ? `<g class="wi-obj"><circle cx="${p.x}" cy="${p.y}" r="${3 * PX}" class="range"/><circle cx="${p.x}" cy="${p.y}" r="${(40 / 25.4) * PX * 0.5}" class="marker"/></g>` : '';
+-    })
+-    .join('');
+-  const units = isDict(state.units) ? state.units : {};
+-  const before = o.before && isDict(o.before.units) ? o.before.units : null;
+-  let ghosts = '';
+-  let tokens = '';
+-  for (const uid of Object.keys(units).sort()) {
+-    const u = units[uid] as Dict;
+-    const models = placedModels(state, uid);
+-    if (models.length === 0) continue;
+-    const owner = num(u.owner);
+-    const sel = o.selected === uid;
+-    const pick = !o.pickable || o.pickable.has(uid);
+-    if (before && isDict(before[uid])) {
+-      const prev = new Map(placedModels(o.before as State, uid).map((m) => [m.id, m.pos] as const));
+-      for (const m of models) {
+-        const p = prev.get(m.id);
+-        if (p && (Math.abs(p.x - m.pos.x) > 0.5 || Math.abs(p.y - m.pos.y) > 0.5)) {
+-          ghosts += `<circle class="wi-ghost p${owner}" cx="${p.x}" cy="${p.y}" r="${m.r}"/><line class="wi-trail" x1="${p.x}" y1="${p.y}" x2="${m.pos.x}" y2="${m.pos.y}"/>`;
+-        }
+-      }
+-    }
+-    const circles = models.map((m) => `<circle cx="${m.pos.x.toFixed(1)}" cy="${m.pos.y.toFixed(1)}" r="${m.r.toFixed(1)}"/>`).join('');
+-    tokens += `<g class="wi-unit p${owner}${sel ? ' sel' : ''}${pick ? ' pick' : ''}" data-unit="${esc(uid)}"${pick ? ` data-wi="board-unit" data-id="${esc(uid)}"` : ''}><title>${esc(unitName(u, uid))} (P${owner})</title>${circles}</g>`;
+-  }
+-  return `<svg class="wi-board" id="whatif-board" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Board: click a unit to select it, then a point to move it there">
+-<rect class="wi-board-bg" data-wi="board-point" x="0" y="0" width="${w}" height="${h}"/>${zones}${terrain}${objectives}${ghosts}${tokens}</svg>`;
+-}
+-
+-/** The SVG point of a pointer event on the board (viewBox units = px). */
+-export function svgPoint(svg: SVGSVGElement, clientX: number, clientY: number): Pt | null {
+-  const ctm = svg.getScreenCTM();
+-  if (!ctm) return null;
+-  const p = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+-  return { x: p.x, y: p.y };
+-}
+-
+-export type MoveMode = 'NORMAL' | 'ADVANCE' | 'FALL_BACK';
+-const BEGIN: Record<MoveMode, string> = { NORMAL: 'BEGIN_NORMAL_MOVE', ADVANCE: 'BEGIN_ADVANCE', FALL_BACK: 'BEGIN_FALL_BACK' };
+-
+-/** Has the Movement phase an active (not yet confirmed) move for the unit in `state`? */
+-export function hasActiveMove(state: State, uid: string): boolean {
+-  const mv = isDict(state.phase_state) && isDict(state.phase_state.movement) ? state.phase_state.movement : null;
+-  const am = mv && isDict(mv.active_moves) ? mv.active_moves[uid] : null;
+-  return isDict(am) && am.completed !== true;
+-}
+-
+-/**
+- * The engine actions that move `uid` rigidly so its centroid lands on `to`:
+- * BEGIN_<mode> (unless a move is already open), one STAGE_MODEL_MOVE per
+- * alive model, CONFIRM_UNIT_MOVE. Only in the Movement phase; null otherwise.
+- */
+-export function moveActions(state: State, uid: string, to: Pt, mode: MoveMode, player: number): Action[] | null {
+-  if (Number(state.meta?.phase) !== Phase.MOVEMENT) return null;
+-  const models = placedModels(state, uid);
+-  const c = centroid(models.map((m) => m.pos));
+-  if (!c) return null;
+-  const dx = to.x - c.x, dy = to.y - c.y;
+-  const out: Action[] = [];
+-  if (!hasActiveMove(state, uid)) out.push({ type: BEGIN[mode], actor_unit_id: uid, player });
+-  for (const m of models) {
+-    out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: uid, player, payload: { model_id: m.id, dest: [Math.round((m.pos.x + dx) * 10) / 10, Math.round((m.pos.y + dy) * 10) / 10] } });
+-  }
+-  out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, player, payload: {} });
+-  return out;
+-}
+-
+-/** The longest distance (inches) any model of `uid` is from where it was in `before`. */
+-export function movedInches(before: State, after: State, uid: string): number {
+-  const prev = new Map(placedModels(before, uid).map((m) => [m.id, m.pos] as const));
+-  let best = 0;
+-  for (const m of placedModels(after, uid)) {
+-    const p = prev.get(m.id);
+-    if (p) best = Math.max(best, Math.hypot(m.pos.x - p.x, m.pos.y - p.y) / PX);
+-  }
+-  return best;
+-}
+-
+-export type ActionKind = 'move' | 'shoot' | 'charge' | 'fight' | 'stratagem' | 'end' | 'other';
+-export const KIND_LABEL: Record<ActionKind, string> = { move: 'Move', shoot: 'Shoot', charge: 'Charge or not', fight: 'Fight', stratagem: 'Stratagems & abilities', end: 'End / pass', other: 'Other' };
+-export const KIND_ORDER: readonly ActionKind[] = ['move', 'shoot', 'charge', 'fight', 'stratagem', 'other', 'end'];
+-
+-/** Which group of the picker an engine action belongs to. */
+-export function actionKind(a: Action, phase = -1): ActionKind {
+-  const t = String(a.type ?? '');
+-  if (t.startsWith('END_') || t.startsWith('SKIP_') || t.startsWith('DECLINE_') || t === 'PASS') return t.includes('CHARGE') ? 'charge' : 'end';
+-  if (t.includes('STRATAGEM') || t.startsWith('USE_') || t.includes('ABILITY') || t.includes('KATAH') || t.includes('WINDOW')) return 'stratagem';
+-  if (t.includes('CHARGE') || t.includes('HEROIC')) return 'charge';
+-  if (phase === Phase.FIGHT && (t.includes('ATTACK') || t.includes('ROLL') || t.includes('SELECT'))) return 'fight';
+-  if (t.includes('SHOOT') || t.includes('TARGET') || t.includes('ATTACK')) return 'shoot';
+-  if (t.includes('FIGHT') || t.includes('PILE_IN') || t.includes('CONSOLIDATE')) return 'fight';
+-  if (t.includes('MOVE') || t.includes('ADVANCE') || t.includes('FALL_BACK') || t.includes('STATIONARY') || t.includes('EMBARK') || t.includes('DEPLOY') || t.includes('REINFORCEMENT')) return 'move';
+-  return 'other';
+-}
+-
+-/** Does the action name the unit (any field, the payload included)? */
+-export function mentionsUnit(a: Action, uid: string): boolean {
+-  const seen = (v: unknown): boolean => {
+-    if (v === uid) return true;
+-    if (Array.isArray(v)) return v.some(seen);
+-    if (isDict(v)) return Object.values(v).some(seen);
+-    return false;
+-  };
+-  return Object.entries(a).some(([k, v]) => k !== 'description' && seen(v));
+-}
+-
+-/** The actor's units that are placed (the units a board click may select). */
+-export function ownPlacedUnits(state: State, player: number): Set<string> {
+-  const out = new Set<string>();
+-  const units = isDict(state.units) ? state.units : {};
+-  for (const uid of Object.keys(units)) if (num((units[uid] as Dict).owner) === player && placedModels(state, uid).length > 0) out.add(uid);
+-  return out;
+-}
+diff --git a/web/packages/whatif/src/controller.ts b/web/packages/whatif/src/controller.ts
+index c60f2ab83..d0bb7bfb6 100644
+--- a/web/packages/whatif/src/controller.ts
++++ b/web/packages/whatif/src/controller.ts
+@@ -3,9 +3,12 @@
+ // -> play a branch. One mount per element; calc conventions (innerHTML
+ // re-render, delegated data-* events). .llm/whatif-ui-design.md.
+ 
+-import type { Action, State } from '@w40k/engine/core';
++import { startPhase } from '@w40k/engine/core';
++import type { Action, EngineContext, State } from '@w40k/engine/core';
+ import { computeStateHash } from '@w40k/engine/state';
+-import { branch, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
++import { BoardUI } from '@w40k/board/interact';
++import { LiveSession } from '@w40k/board/session';
++import { branch, KeyedSeedSource, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
+ import type { BranchReport, Choice, Executor, JsonValue, Scenario, ScenarioRef } from '@w40k/sim';
+ import { adaptReport, luckSummary, margins } from './adapt.ts';
+ import { loadStartFile } from './files.ts';
+@@ -17,8 +20,7 @@ import type { BuilderView, PolicyPreset } from './render.ts';
+ import { loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
+ import type { RunSettings, StorageLike, WhatIfSession } from './session.ts';
+ import { stateSource } from './sources.ts';
+-import { boardHtml, moveActions, movedInches, ownPlacedUnits, placedModels, svgPoint } from './board.ts';
+-import type { MoveMode } from './board.ts';
++import { hasBoardUnits } from './legal.ts';
+ import type { RootSource, TimelinePoint } from './sources.ts';
+ 
+ export interface PolicyOption extends PolicyPreset {
+@@ -81,6 +83,9 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
+ 
+   let rootCache: { key: string; state: State; hash: number; timeline: TimelinePoint[] } | null = null;
+   let builder: (BuilderView & { after: State }) | null = null;
++  // The option builder's board: @w40k/board's BoardUI on a LiveSession from the root (one board
++  // for the calc, the game and the what-if). Its elements live across re-renders (re-attached).
++  let board: { session: LiveSession; ui: BoardUI; boardEl: HTMLElement; panelEl: HTMLElement } | null = null;
+   let running: { kind: 'compare' | 'luck'; done: number; total: number; started: number; partial: BranchReport | null } | null = null;
+   let runPromise: Promise<void> = Promise.resolve();
+   let executor: Executor | null = null;
+@@ -115,6 +120,9 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
+ 
+   const refreshBuilder = (): void => {
+     if (!builder) return;
++    // With the board, the option is the board session's history (every drag, button and prompt answer).
++    if (board) builder.steps = board.session.history.map((h) => structuredClone(h.action) as Action);
++    // The same check the play-outs make: the option's actions from the root, through the sim.
+     const r = stateAfter(o.scenario, root().state, builder.steps, draftSeed(), { startPhase: source().startPhase });
+     builder.after = r.state;
+     builder.error = r.ok ? undefined : r.error;
+@@ -123,50 +131,66 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
+     try {
+       legal = legalIn(o.scenario, r.state, draftSeed());
+     } catch (e) {
+-      // A phase the scenario cannot list actions for yet (no available-actions source): the board still moves units.
++      // A phase the scenario cannot list actions for yet (no available-actions source).
+       legal = { actions: [], actor: Number(r.state.meta?.active_player), where: whereOf(r.state) };
+-      builder.notice = `The scenario lists no actions here (${e instanceof Error ? e.message : String(e)}). Units can still be moved on the board.`;
++      builder.notice = `The scenario lists no actions here (${e instanceof Error ? e.message : String(e)}).${board ? ' The board still offers what the engine accepts.' : ''}`;
+     }
+     builder.legal = legal.actions;
+     builder.actor = legal.actor;
+     builder.where = legal.where;
+     builder.phase = Number(r.state.meta?.phase);
+-    const placed = Object.keys(r.state.units ?? {}).some((uid) => placedModels(r.state, uid).length > 0);
+-    if (builder.unit && placedModels(r.state, builder.unit).length === 0) builder.unit = undefined;
+-    const u = builder.unit ? (r.state.units?.[builder.unit] ?? {}) : null;
+-    builder.unitName = u ? String(u.meta?.display_name ?? u.meta?.name ?? builder.unit) : undefined;
+-    builder.board = placed ? boardHtml(r.state, { selected: builder.unit ?? null, before: root().state, pickable: ownPlacedUnits(r.state, legal.actor) }) : undefined;
++    builder.board = board !== null;
+   };
+ 
+-  /** A board click with a unit selected: move it there (BEGIN_*, STAGE_MODEL_MOVE per model, CONFIRM), checked by dispatch. */
+-  const boardMove = (ev: Event): void => {
+-    if (!builder) return;
+-    if (!builder.unit) {
+-      builder.boardNote = 'Select one of your units first.';
+-      return;
+-    }
+-    const svg = (ev.target as Element).closest('svg') as SVGSVGElement | null;
+-    const me = ev as MouseEvent;
+-    const pt = svg ? svgPoint(svg, me.clientX, me.clientY) : null;
+-    if (!pt) return;
+-    const uid = builder.unit;
+-    const before = builder.after;
+-    const acts = moveActions(before, uid, pt, (builder.moveMode ?? 'NORMAL') as MoveMode, builder.actor);
+-    if (!acts) {
+-      builder.boardNote = `Moves are made in the Movement phase (now: ${builder.where}). Add the steps that get there first (e.g. the end of the Command phase).`;
+-      return;
++  /** Open the builder (new option or editing one); a state with placed units gets the board. */
++  const openBuilder = (steps: Action[], label: string, editing: string | null): void => {
++    const r = root();
++    builder = { label, steps: steps.slice(), legal: [], where: '', actor: 0, editing, after: r.state };
++    board = null;
++    if (hasBoardUnits(r.state) && typeof document !== 'undefined') {
++      const seed = draftSeed();
++      const entry = r.state;
++      // The scenario's own context (as the option checks and play-outs), the sim's keyed dice.
++      const make = (): EngineContext => o.scenario.createContext(new KeyedSeedSource(seed), structuredClone(entry) as State);
++      // A start that enters its phase first (calc tables, "start of the phase" points): as runPlayout's startPhase.
++      const enter = source().startPhase
++        ? (ctx: EngineContext, st: State): void => {
++            if (o.scenario.start) o.scenario.start(ctx, st);
++            else startPhase(ctx, st);
++          }
++        : undefined;
++      const session = new LiveSession(entry, make, enter as never);
++      if (steps.length) {
++        const v = session.dispatchAll(steps as never);
++        if (!v.valid) builder.error = `The saved actions no longer replay on the board at step ${v.failedAt + 1}: ${v.reason}`;
++      }
++      const boardEl = document.createElement('div');
++      boardEl.id = 'whatif-board';
++      boardEl.className = 'wi-board';
++      const panelEl = document.createElement('div');
++      panelEl.id = 'whatif-board-panel';
++      panelEl.className = 'wi-board-panel';
++      const ui = new BoardUI({
++        board: boardEl,
++        panel: panelEl,
++        session,
++        hud: false,
++        caption: () => 'what-if option',
++        onChange: () => {
++          refreshBuilder();
++          render();
++        },
++      });
++      board = { session, ui, boardEl, panelEl };
+     }
+-    const n = builder.steps.length;
+-    builder.steps.push(...acts);
+     refreshBuilder();
+-    if (builder.error) {
+-      const why = builder.error;
+-      builder.steps.length = n;
+-      refreshBuilder();
+-      builder.boardNote = `The engine rejected this move: ${why}`;
+-      return;
+-    }
+-    builder.boardNote = `${builder.unitName ?? uid} moves ${movedInches(before, builder.after, uid).toFixed(1)}" (${acts.length} actions, checked by the engine).`;
++  };
++
++  /** Put the board's persistent elements back into the freshly rendered builder. */
++  const attachBoard = (): void => {
++    if (!board || !builder) return;
++    el.querySelector('#whatif-board-host')?.replaceChildren(board.boardEl);
++    el.querySelector('#whatif-board-panel-host')?.replaceChildren(board.panelEl);
+   };
+ 
+   const render = (): void => {
+@@ -201,6 +225,7 @@ ${message ? `<div class="warnbox" id="whatif-message">${esc(message)}</div>` : '
+ ${luck}
+ <div id="whatif-trace-host"></div>
+ </div>`;
++    attachBoard();
+   };
+ 
+   let lastKind: 'compare' | 'luck' = 'compare';
+@@ -320,30 +345,13 @@ ${luck}
+     const what = t.dataset.wi;
+     const id = t.dataset.id ?? '';
+     switch (what) {
+-      case 'board-unit':
+-        if (!builder) return;
+-        builder.unit = builder.unit === id ? undefined : id;
+-        builder.boardNote = undefined;
+-        refreshBuilder();
+-        break;
+-      case 'board-clear':
+-        if (!builder) return;
+-        builder.unit = undefined;
+-        refreshBuilder();
+-        break;
+-      case 'board-point':
+-        if (!builder) return;
+-        boardMove(ev);
+-        break;
+       case 'add':
+-        builder = { label: '', steps: [], legal: [], where: '', actor: 0, editing: null, after: root().state, moveMode: 'NORMAL' };
+-        refreshBuilder();
++        openBuilder([], '', null);
+         break;
+       case 'edit': {
+         const opt = s.options.find((x) => x.id === id);
+         if (!opt) return;
+-        builder = { label: opt.label ?? '', steps: opt.actions.slice(), legal: [], where: '', actor: 0, editing: opt.id, after: root().state, moveMode: 'NORMAL' };
+-        refreshBuilder();
++        openBuilder(opt.actions, opt.label ?? '', opt.id);
+         break;
+       }
+       case 'step': {
+@@ -360,7 +368,7 @@ ${luck}
+         break;
+       }
+       case 'undo-step':
+-        if (!builder) return;
++        if (!builder || board) return; // the board has its own Undo (one board step)
+         // A board move is one undo: its BEGIN / STAGE / CONFIRM actions go together.
+         if (builder.steps.length && String(builder.steps[builder.steps.length - 1].type) === 'CONFIRM_UNIT_MOVE') {
+           const uid = builder.steps[builder.steps.length - 1].actor_unit_id;
+@@ -368,11 +376,11 @@ ${luck}
+           const last = builder.steps[builder.steps.length - 1];
+           if (last && /^BEGIN_(NORMAL_MOVE|ADVANCE|FALL_BACK)$/.test(String(last.type)) && last.actor_unit_id === uid) builder.steps.pop();
+         } else builder.steps.pop();
+-        builder.boardNote = undefined;
+         refreshBuilder();
+         break;
+       case 'cancel-option':
+         builder = null;
++        board = null;
+         break;
+       case 'save-option': {
+         if (!builder || builder.steps.length === 0) return;
+@@ -382,6 +390,7 @@ ${luck}
+           if (opt) Object.assign(opt, { label, actions: builder.steps });
+         } else s.options.push({ id: nextOptionId(s.options.map((x) => x.id)), label, actions: builder.steps });
+         builder = null;
++        board = null;
+         persist();
+         break;
+       }
+@@ -437,6 +446,7 @@ ${luck}
+     s.point = null;
+     rootCache = null;
+     builder = null;
++    board = null;
+     try {
+       const l = legalIn(o.scenario, state, draftSeed());
+       if (l.actions.length === 0) message += ' This scenario lists no actions in this state.';
+@@ -461,18 +471,17 @@ ${luck}
+         s.sourceId = t.value;
+         s.point = null;
+         builder = null;
++        board = null;
+         break;
+       case 'turn':
+       case 'action':
+         s.point = Math.max(0, Math.trunc(Number(t.value)) || 0);
+         builder = null;
++        board = null;
+         break;
+       case 'label':
+         if (builder) builder.label = t.value;
+         return; // no re-render while typing
+-      case 'move-mode':
+-        if (builder) builder.moveMode = t.value;
+-        return;
+       case 'n':
+         s.run.n = Math.max(1, Math.min(5000, Math.trunc(Number(t.value)) || 1));
+         break;
+diff --git a/web/packages/whatif/src/index.ts b/web/packages/whatif/src/index.ts
+index 7fc9e57e2..f18162b4a 100644
+--- a/web/packages/whatif/src/index.ts
++++ b/web/packages/whatif/src/index.ts
+@@ -15,8 +15,8 @@ export type { WhatIfSession, RunSettings, StorageLike, LoadedFile } from './sess
+ export { esc, luckHtml, statsHtml, histogramHtml, optionsHtml, runHtml, sourceHtml, errorsHtml } from './render.ts';
+ export { calcTableToState, calcTableSource, longAxisTurn } from './calc-table.ts';
+ export type { CalcLiveTable, CalcLiveSide, CalcToken, CalcTokenModel, CalcTableDeps, CalcTableResult } from './calc-table.ts';
+-export { boardHtml, moveActions, movedInches, actionKind, mentionsUnit, ownPlacedUnits, placedModels, KIND_LABEL, KIND_ORDER } from './board.ts';
+-export type { BoardOptions, MoveMode, ActionKind, Pt } from './board.ts';
++export { actionKind, hasBoardUnits, mentionsUnit, KIND_LABEL, KIND_ORDER } from './legal.ts';
++export type { ActionKind } from './legal.ts';
+ export { bundleSource, bundleStateAt, bundleTimeline, isReplayBundle, isBundleSource } from './bundle.ts';
+ export type { BundleSource, ReplayBundle } from './bundle.ts';
+ export { loadStartFile, isCalcLiveTable } from './files.ts';
+diff --git a/web/packages/whatif/src/legal.ts b/web/packages/whatif/src/legal.ts
+new file mode 100644
+index 000000000..c0e6e3dfd
+--- /dev/null
++++ b/web/packages/whatif/src/legal.ts
+@@ -0,0 +1,52 @@
++// The option builder's legal-action picker: engine actions grouped by kind
++// (move / shoot / charge / fight / stratagems / end), the selected unit's first.
++// The board itself is @w40k/board (BoardUI on a LiveSession, controller.ts).
++
++import type { Action, State } from '@w40k/engine/core';
++import { Phase } from '@w40k/engine/state';
++
++// eslint-disable-next-line @typescript-eslint/no-explicit-any -- engine state / recordings are untyped JSON
++type Dict = { [k: string]: any };
++const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
++
++export type ActionKind = 'move' | 'shoot' | 'charge' | 'fight' | 'stratagem' | 'end' | 'other';
++export const KIND_LABEL: Record<ActionKind, string> = { move: 'Move', shoot: 'Shoot', charge: 'Charge or not', fight: 'Fight', stratagem: 'Stratagems & abilities', end: 'End / pass', other: 'Other' };
++export const KIND_ORDER: readonly ActionKind[] = ['move', 'shoot', 'charge', 'fight', 'stratagem', 'other', 'end'];
++
++/** Which group of the picker an engine action belongs to. */
++export function actionKind(a: Action, phase = -1): ActionKind {
++  const t = String(a.type ?? '');
++  if (t.startsWith('END_') || t.startsWith('SKIP_') || t.startsWith('DECLINE_') || t === 'PASS') return t.includes('CHARGE') ? 'charge' : 'end';
++  if (t.includes('STRATAGEM') || t.startsWith('USE_') || t.includes('ABILITY') || t.includes('KATAH') || t.includes('WINDOW')) return 'stratagem';
++  if (t.includes('CHARGE') || t.includes('HEROIC')) return 'charge';
++  if (phase === Phase.FIGHT && (t.includes('ATTACK') || t.includes('ROLL') || t.includes('SELECT'))) return 'fight';
++  if (t.includes('SHOOT') || t.includes('TARGET') || t.includes('ATTACK')) return 'shoot';
++  if (t.includes('FIGHT') || t.includes('PILE_IN') || t.includes('CONSOLIDATE')) return 'fight';
++  if (t.includes('MOVE') || t.includes('ADVANCE') || t.includes('FALL_BACK') || t.includes('STATIONARY') || t.includes('EMBARK') || t.includes('DEPLOY') || t.includes('REINFORCEMENT')) return 'move';
++  return 'other';
++}
++
++/** Does the action name the unit (any field, the payload included)? */
++export function mentionsUnit(a: Action, uid: string): boolean {
++  const seen = (v: unknown): boolean => {
++    if (v === uid) return true;
++    if (Array.isArray(v)) return v.some(seen);
++    if (isDict(v)) return Object.values(v).some(seen);
++    return false;
++  };
++  return Object.entries(a).some(([k, v]) => k !== 'description' && seen(v));
++}
++
++/**
++ * Is this a 40k board the builder can play on (@w40k/board): deployment zones (every 40k game has
++ * them; the synthetic mini scenario has none) and alive models placed on it?
++ */
++export function hasBoardUnits(state: State): boolean {
++  const zones = isDict(state.board) ? state.board.deployment_zones : null;
++  if (!Array.isArray(zones) || zones.length === 0) return false;
++  const units = isDict(state.units) ? state.units : {};
++  for (const uid of Object.keys(units)) {
++    for (const m of ((units[uid] as Dict).models ?? []) as Dict[]) if (m.alive !== false && isDict(m.position)) return true;
++  }
++  return false;
++}
+diff --git a/web/packages/whatif/src/render.ts b/web/packages/whatif/src/render.ts
+index 3e22d0c94..36a31d2f1 100644
+--- a/web/packages/whatif/src/render.ts
++++ b/web/packages/whatif/src/render.ts
+@@ -6,8 +6,8 @@ import type { Action } from '@w40k/engine/core';
+ import type { Choice } from '@w40k/sim';
+ import type { Diff, OptionRow, WhatIfView } from './adapt.ts';
+ import { describeAction } from './options.ts';
+-import { actionKind, KIND_LABEL, KIND_ORDER, mentionsUnit } from './board.ts';
+-import type { ActionKind } from './board.ts';
++import { actionKind, KIND_LABEL, KIND_ORDER, mentionsUnit } from './legal.ts';
++import type { ActionKind } from './legal.ts';
+ import type { RunSettings } from './session.ts';
+ import type { RootSource, TimelinePoint } from './sources.ts';
+ 
+@@ -53,16 +53,16 @@ export interface BuilderView {
+   actor: number;
+   error?: string;
+   editing: string | null;
+-  /** The mini board of the draft state (boardHtml), when the state has placed units. */
+-  board?: string;
+-  /** The unit selected on the board ("" / undefined: none). */
++  /**
++   * The builder plays the option on @w40k/board (BoardUI: drags, targets, prompts); its board and
++   * panel are mounted by the controller into #whatif-board-host / #whatif-board-panel-host.
++   */
++  board?: boolean;
++  /** The unit the legal list puts first (its actions). */
+   unit?: string;
+   unitName?: string;
+-  moveMode?: string;
+   /** Phase of the draft state (groups the legal actions). */
+   phase?: number;
+-  /** One line about the last board move (distance, or why it could not be made). */
+-  boardNote?: string;
+   /** Why the scenario lists no actions in the draft state (not an error of the option). */
+   notice?: string;
+ }
+@@ -82,7 +82,7 @@ export function optionsHtml(options: readonly Choice[], baseline: string, builde
+ }
+ 
+ function legalGroupsHtml(b: BuilderView): string {
+-  if (!b.legal.length) return '<span class="muted tiny">No legal actions listed here. On the board, a selected unit can still be moved in the Movement phase.</span>';
++  if (!b.legal.length) return '<span class="muted tiny">No legal actions listed here.</span>';
+   const groups = new Map<ActionKind, string[]>();
+   const mine: string[] = [];
+   b.legal.forEach((a, i) => {
+@@ -104,14 +104,9 @@ function legalGroupsHtml(b: BuilderView): string {
+ 
+ function boardPanelHtml(b: BuilderView): string {
+   if (!b.board) return '';
+-  const modes = [['NORMAL', 'Normal move'], ['ADVANCE', 'Advance'], ['FALL_BACK', 'Fall back']]
+-    .map(([v, l]) => `<option value="${v}"${b.moveMode === v ? ' selected' : ''}>${l}</option>`)
+-    .join('');
+-  const head = b.unit
+-    ? `Selected: <b id="whatif-board-unit">${esc(b.unitName ?? b.unit)}</b> — click the board to move it there (its models keep their formation).`
+-    : 'Click one of your units to select it, then a point to move it.';
+-  return `<div class="wi-board-wrap"><div class="row wrap-row tiny"><span class="grow" id="whatif-board-help">${head}</span><label class="tiny">Move <select class="sel" data-wi-input="move-mode" id="whatif-move-mode">${modes}</select></label>${b.unit ? '<button class="btn ghost small" data-wi="board-clear">Deselect</button>' : ''}</div>
+-${b.board}${b.boardNote ? `<div class="tiny" id="whatif-board-note">${esc(b.boardNote)}</div>` : ''}</div>`;
++  // Mount points of the BoardUI elements (they outlive this markup's re-renders).
++  return `<div class="wi-board-wrap"><div class="tiny muted" id="whatif-board-help">Play the option on the board: select a unit, drag it to move (Shift: one model), use the buttons for shooting, charges, fights and stratagems. Each step is checked by the engine.</div>
++<div id="whatif-board-host"></div></div><div class="wi-board-side" id="whatif-board-panel-host"></div>`;
+ }
+ 
+ function builderHtml(b: BuilderView): string {
+@@ -121,9 +116,9 @@ function builderHtml(b: BuilderView): string {
+   <div class="tiny muted">Now: ${esc(b.where)} — player ${b.actor} acts</div>
+   ${b.error ? `<div class="warnbox" id="whatif-builder-error">${esc(b.error)}</div>` : ''}
+   ${b.notice ? `<div class="tiny muted" id="whatif-builder-notice">${esc(b.notice)}</div>` : ''}
+-  <div class="wi-build-grid">${boardPanelHtml(b)}<div class="wi-legal" id="whatif-legal">${legalGroupsHtml(b)}</div></div>
+-  <div class="row wrap-row"><button class="btn primary" data-wi="save-option" id="whatif-save-option"${b.steps.length ? '' : ' disabled'}>${b.editing ? 'Save option' : 'Add option'}</button>
+-  <button class="btn ghost" data-wi="undo-step"${b.steps.length ? '' : ' disabled'}>Undo step</button><button class="btn ghost" data-wi="cancel-option">Cancel</button></div>
++  <div class="wi-build-grid${b.board ? ' wi-has-board' : ''}">${b.board ? boardPanelHtml(b) : `<div class="wi-legal" id="whatif-legal">${legalGroupsHtml(b)}</div>`}</div>
++  <div class="row wrap-row"><button class="btn primary" data-wi="save-option" id="whatif-save-option"${b.steps.length && !b.error ? '' : ' disabled'}>${b.editing ? 'Save option' : 'Add option'}</button>
++  ${b.board ? '' : `<button class="btn ghost" data-wi="undo-step"${b.steps.length ? '' : ' disabled'}>Undo step</button>`}<button class="btn ghost" data-wi="cancel-option">Cancel</button></div>
+ </div>`;
+ }
+ 
+diff --git a/web/packages/whatif/src/whatif.css b/web/packages/whatif/src/whatif.css
+index cfea1bec7..05bbc7153 100644
+--- a/web/packages/whatif/src/whatif.css
++++ b/web/packages/whatif/src/whatif.css
+@@ -30,39 +30,43 @@
+ .wi-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+ #whatif-trace ol { max-height: 240px; overflow: auto; }
+ 
+-/* Option builder: the mini board (board.ts) next to the grouped legal actions. */
++/* Option builder: @w40k/board (BoardUI) — the board next to its action panel — or, for a
++   state with no board (mini scenario), the grouped legal actions. */
+ .wi-build-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+-#whatif-board-help { flex: 1 1 100%; }
+ .wi-build-grid > .wi-legal:only-child { grid-column: 1 / -1; }
+ .wi-legal { display: grid; gap: 8px; max-height: 420px; overflow: auto; align-content: start; }
+ .wi-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+ .wi-group .title { font-weight: 600; margin-bottom: 4px; }
+ .wi-group[data-group="unit"] { padding: 6px; border-radius: 8px; background: var(--surface-3); }
+ .wi-board-wrap { display: grid; gap: 6px; }
+-.wi-board { display: block; width: 100%; height: auto; max-height: 520px; border-radius: 8px; background: #e9e6dc; touch-action: manipulation; }
+-.wi-board-bg { fill: transparent; cursor: crosshair; }
+-.wi-zone { opacity: .16; pointer-events: none; }
+-.wi-zone.p1 { fill: var(--series-1, #3987e5); }
+-.wi-zone.p2 { fill: #d03b3b; }
+-.wi-terrain { fill: #8a8478; opacity: .45; stroke: #5c574d; stroke-width: 3; pointer-events: none; }
+-.wi-obj .range { fill: none; stroke: #b8962e; stroke-width: 4; stroke-dasharray: 12 10; pointer-events: none; }
+-.wi-obj .marker { fill: #b8962e; pointer-events: none; }
+-.wi-unit circle { stroke: #fff; stroke-width: 3; }
+-.wi-unit.p1 circle { fill: var(--series-1, #3987e5); }
+-.wi-unit.p2 circle { fill: #d03b3b; }
+-.wi-unit:not(.pick) { opacity: .75; }
+-.wi-unit.pick { cursor: pointer; }
+-.wi-unit.pick:hover circle { stroke: var(--text-primary); }
+-.wi-unit.sel circle { stroke: #ffcf33; stroke-width: 8; }
+-.wi-ghost { fill: none; stroke-width: 4; stroke-dasharray: 8 6; pointer-events: none; }
+-.wi-ghost.p1 { stroke: var(--series-1, #3987e5); }
+-.wi-ghost.p2 { stroke: #d03b3b; }
+-.wi-trail { stroke: var(--text-muted); stroke-width: 3; stroke-dasharray: 6 6; pointer-events: none; }
++.wi-board svg { display: block; width: 100%; height: auto; max-height: 640px; border-radius: 8px; touch-action: none; }
++.wi-board svg g.unit { cursor: pointer; }
++.wi-board svg g.unit.can-act .model > :first-child { stroke: #fff; stroke-width: 4; }
++.wi-board svg g.unit.selected .model > :first-child { stroke: #ffcf33; stroke-width: 7; }
++.wi-board svg g.unit.target .model > :first-child { stroke: #d03b3b; stroke-width: 6; stroke-dasharray: 10 5; }
++.wi-board svg g.unit.chosen .model > :first-child { stroke: #d03b3b; stroke-width: 8; stroke-dasharray: none; }
++.wi-board svg g.unit.highlight .model > :first-child { stroke: #a35ee5; stroke-width: 6; }
++/* BoardUI's panel (its own markup: where / hash + Undo / actions / window / decisions / dice). */
++.wi-board-side { display: grid; gap: 6px; font-size: 13px; max-height: 640px; overflow: auto; align-content: start; }
++.wi-board-panel .where { font-weight: 600; }
++.wi-board-panel .hash code { font-size: 11px; color: var(--text-muted); }
++.wi-board-panel .cp { color: var(--text-muted); font-weight: 400; margin-left: 6px; }
++.wi-board-panel button { font: inherit; margin: 2px 2px; padding: 4px 9px; border-radius: 7px; border: 1px solid var(--border, #d6d3c9); background: var(--surface-2, #fff); cursor: pointer; }
++.wi-board-panel button:hover { background: var(--surface-3, #eeebe2); }
++.wi-board-panel button.on { background: #ffcf33; }
++.wi-board-panel button:disabled { opacity: .5; cursor: default; }
++.wi-board-panel .hint { color: var(--text-muted); font-size: 12px; }
++.wi-board-panel .na { color: #b5651d; }
++.wi-board-panel #error { padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, #d03b3b 14%, transparent); }
++.wi-board-panel #window { padding: 8px; border: 2px solid #ffcf33; border-radius: 8px; }
++.wi-board-panel .decision { padding: 8px; border: 2px solid var(--series-1, #3987e5); border-radius: 8px; }
++.wi-board-panel ul { padding-left: 18px; margin: 4px 0; }
+ 
+ /* Phone: one column, the table scrolls sideways, touch-sized controls. */
+ @media (max-width: 640px) {
+   .wi-build-grid { grid-template-columns: 1fr; }
+-  .wi-board { max-height: 60vh; }
++  .wi-board svg { max-height: 70vh; }
++  .wi-board-side { max-height: none; }
+   .wi-opt .row { flex-wrap: wrap; row-gap: 6px; }
+   .wi-opt .row > b { flex-basis: 100%; }
+   .wi-run { gap: 8px; }
+diff --git a/web/packages/whatif/test/board-files.test.ts b/web/packages/whatif/test/board-files.test.ts
+index 391f5379e..2d22e095e 100644
+--- a/web/packages/whatif/test/board-files.test.ts
++++ b/web/packages/whatif/test/board-files.test.ts
+@@ -1,4 +1,5 @@
+-// The what-if UI's mini board (src/board.ts), Godot replay bundles as starts
++// The what-if UI's board (@w40k/board: renderBoardSvg, a LiveSession as the option builder
++// makes it, unitMoveActions drags), the legal-action picker groups (src/legal.ts), Godot replay bundles as starts
+ // (src/bundle.ts) and the unified file loader (src/files.ts), on the real 40k
+ // scenario of the exit harness (engine phases, random legal play) and the
+ // committed Godot recordings.
+@@ -7,10 +8,15 @@ import assert from 'node:assert/strict';
+ import { readFileSync } from 'node:fs';
+ import { gunzipSync } from 'node:zlib';
+ import { fileURLToPath } from 'node:url';
+-import type { State } from '@w40k/engine/core';
++import { startPhase } from '@w40k/engine/core';
++import type { EngineContext, State } from '@w40k/engine/core';
+ import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
+ import { computeStateHash, Phase } from '@w40k/engine/state';
+-import { actionKind, boardHtml, mentionsUnit, moveActions, movedInches, ownPlacedUnits, placedModels, centroid } from '../src/board.ts';
++import { renderBoardSvg } from '@w40k/board/svg';
++import { LiveSession } from '@w40k/board/session';
++import { unitMoveActions } from '@w40k/board/move';
++import { KeyedSeedSource } from '@w40k/sim';
++import { actionKind, hasBoardUnits, mentionsUnit } from '../src/legal.ts';
+ import { bundleSource, bundleStateAt, bundleTimeline, isReplayBundle } from '../src/bundle.ts';
+ import { calcTableToState } from '../src/calc-table.ts';
+ import { loadStartFile } from '../src/files.ts';
+@@ -24,56 +30,75 @@ const calcRoot = (name: string): State => calcTableToState(JSON.parse(gunzipSync
+ const BUNDLE = fileURLToPath(new URL('../../engine/test/fixtures/replay/g11_cvc_take_and_hold_mirror_2_4011.json.gz', import.meta.url));
+ const nodeGunzip = async (b: Uint8Array): Promise<Uint8Array> => new Uint8Array(gunzipSync(b));
+ 
+-test('board: zones, terrain, one token group per placed unit, the selection, the pickable units', () => {
++// eslint-disable-next-line @typescript-eslint/no-explicit-any -- engine state is untyped JSON
++type Dict = { [k: string]: any };
++const placedUnits = (s: State, owner?: number): string[] =>
++  Object.keys(s.units).filter((u) => (owner === undefined || Number(s.units[u].owner) === owner) && (s.units[u].models as Dict[]).some((m) => m.alive !== false && m.position));
++const centre = (s: State, uid: string): { x: number; y: number } => {
++  const ms = (s.units[uid].models as Dict[]).filter((m) => m.alive !== false && m.position);
++  return { x: ms.reduce((a, m) => a + Number(m.position.x), 0) / ms.length, y: ms.reduce((a, m) => a + Number(m.position.y), 0) / ms.length };
++};
++const movedInchesOf = (a: State, b: State, uid: string): number => {
++  const p = centre(a, uid);
++  const q = centre(b, uid);
++  return Math.hypot(q.x - p.x, q.y - p.y) / 40;
++};
++
++test('board (@w40k/board renderBoardSvg) of a calc start: zones, terrain, one unit group per placed unit, 44" x 60" in board px', () => {
+   const s = calcRoot('orks-vs-custodes');
+-  const placed = Object.keys(s.units).filter((u) => placedModels(s, u).length > 0);
+-  const mine = ownPlacedUnits(s, 1);
+-  const html = boardHtml(s, { selected: [...mine][0], pickable: mine });
+-  assert.equal((html.match(/<g class="wi-unit /g) ?? []).length, placed.length);
+-  assert.equal((html.match(/data-wi="board-unit"/g) ?? []).length, mine.size, 'only the actor\'s units are clickable');
+-  assert.equal((html.match(/class="wi-unit p\d sel/g) ?? []).length, 1);
+-  assert.ok(html.includes('class="wi-zone p1"') && html.includes('class="wi-zone p2"'));
+-  assert.ok((html.match(/class="wi-terrain"/g) ?? []).length > 10);
+-  assert.ok(html.includes('viewBox="0 0 1760 2400"'), '44" x 60" at 40 px per inch');
++  assert.ok(hasBoardUnits(s), 'the builder shows the board for this state');
++  const svg = renderBoardSvg(s);
++  assert.equal((svg.match(/<g class="unit[ "]/g) ?? []).length, placedUnits(s).length);
++  assert.ok(svg.includes('class="zone" data-player="1"') && svg.includes('class="zone" data-player="2"'), 'both deployment zones');
++  assert.ok((svg.match(/class="terrain-piece"/g) ?? []).length > 10);
++  assert.ok(svg.includes('viewBox="0 0 1760 2400"'), '44" x 60" at 40 px per inch');
+ });
+ 
+-test('board move on the 40k engine: END_COMMAND, then a 3" normal move (BEGIN, STAGE per model, CONFIRM) the engine accepts; a 25" move it rejects', async () => {
++test('option builder board on the 40k engine (LiveSession as the controller makes it): END_COMMAND, a 3" drag the engine accepts and the sim replays, a 25" one it rejects', async () => {
+   const scenario = await createScenario({ policy: 'legal' });
+   const root = calcRoot('orks-vs-custodes');
+   const seed = 11;
+-  const entered = stateAfter(scenario, root, [], seed, { startPhase: true });
+-  assert.ok(entered.ok, entered.error);
+-  assert.equal(Number(entered.state.meta.phase), Phase.COMMAND);
+-  const l = legalIn(scenario, entered.state, seed);
+-  const end = l.actions.find((a) => a.type === 'END_COMMAND');
+-  assert.ok(end, `END_COMMAND listed (${l.actions.map((a) => a.type).join(', ')})`);
+-  const inMove = stateAfter(scenario, root, [end!], seed, { startPhase: true });
+-  assert.ok(inMove.ok, inMove.error);
+-  assert.equal(Number(inMove.state.meta.phase), Phase.MOVEMENT);
+-  assert.equal(moveActions(entered.state, 'x', { x: 0, y: 0 }, 'NORMAL', 1), null, 'no board move outside the Movement phase');
+-  const actor = Number(inMove.state.meta.active_player);
+-  // A unit of the actor that moves 3" towards the board centre (away from its own edge) legally.
++  // controller.ts openBuilder: the scenario's context with the sim's keyed dice; the start enters its phase.
++  const make = (): EngineContext => scenario.createContext(new KeyedSeedSource(seed), structuredClone(root) as State);
++  const enter = (ctx: EngineContext, st: State): void => {
++    if (scenario.start) scenario.start(ctx, st);
++    else startPhase(ctx, st);
++  };
++  const session = new LiveSession(root, make, enter as never);
++  assert.equal(session.phase, Phase.COMMAND);
++  const end = legalIn(scenario, session.state as State, seed).actions.find((a) => a.type === 'END_COMMAND');
++  assert.ok(end, 'END_COMMAND listed');
++  assert.ok(session.dispatch(end as Dict).success);
++  assert.equal(session.phase, Phase.MOVEMENT);
++  const actor = Number(session.state.meta.active_player);
++  const before = structuredClone(session.state) as State;
+   let moved: { uid: string; d: number } | null = null;
+   const rejected: string[] = [];
+-  for (const uid of [...ownPlacedUnits(inMove.state, actor)].sort()) {
+-    const c = centroid(placedModels(inMove.state, uid).map((m) => m.pos))!;
++  for (const uid of placedUnits(before, actor).sort()) {
++    const c = centre(before, uid);
+     const dir = Math.sign(1200 - c.y) || 1;
+-    const acts = moveActions(inMove.state, uid, { x: c.x, y: c.y + dir * 3 * 40 }, 'NORMAL', actor)!;
++    const acts = unitMoveActions(session.state, uid, 0, dir * 3 * 40, 'BEGIN_NORMAL_MOVE');
+     assert.equal(acts[0].type, 'BEGIN_NORMAL_MOVE');
+     assert.equal(acts.at(-1)!.type, 'CONFIRM_UNIT_MOVE');
+-    assert.equal(acts.filter((a) => a.type === 'STAGE_MODEL_MOVE').length, placedModels(inMove.state, uid).length);
+-    const r = stateAfter(scenario, root, [end!, ...acts], seed, { startPhase: true });
+-    if (r.ok) {
+-      moved = { uid, d: movedInches(inMove.state, r.state, uid) };
+-      const far = moveActions(inMove.state, uid, { x: c.x, y: c.y + dir * 25 * 40 }, 'NORMAL', actor)!;
+-      const r2 = stateAfter(scenario, root, [end!, ...far], seed, { startPhase: true });
+-      assert.equal(r2.ok, false, 'a 25" normal move is rejected by the engine');
+-      break;
++    const v = session.trial(acts);
++    if (!v.valid) {
++      rejected.push(`${uid}: ${v.reason}`);
++      continue;
+     }
+-    rejected.push(`${uid}: ${r.error}`);
++    const far = unitMoveActions(session.state, uid, 0, dir * 25 * 40, 'BEGIN_NORMAL_MOVE');
++    assert.equal(session.trial(far).valid, false, 'a 25" normal move is rejected by the engine');
++    assert.ok(session.dispatchAll(acts).valid);
++    moved = { uid, d: movedInchesOf(before, session.state as State, uid) };
++    break;
+   }
+   assert.ok(moved, `some unit could move 3": ${rejected.join(' | ')}`);
+   assert.ok(Math.abs(moved!.d - 3) < 0.05, `moved ${moved!.d}"`);
++  // The option = the session's history; the sim (play-outs, the builder's check) replays it to the same state.
++  const steps = session.history.map((h) => h.action);
++  assert.equal(steps[0].type, 'END_COMMAND');
++  const r = stateAfter(scenario, root, steps as never, seed, { startPhase: true });
++  assert.ok(r.ok, r.error);
++  assert.ok(Math.abs(movedInchesOf(before, r.state, moved!.uid) - 3) < 0.05, 'the sim replays the same move');
+ });
+ 
+ test('picker groups: kind of an action, actions that name a unit', () => {
+@@ -99,8 +124,8 @@ test('replay bundle as a start: Godot\'s recorded state before action N (state h
+   // Before action N+1 = after action N and the phase events that followed it: the hash Godot recorded last at that point.
+   let checked = 0;
+   for (const n of [0, 37, 105, 212, 400, 640]) {
+-    const evs = b.phase_events.filter((e) => Number(e.after_action_index) === n);
+-    const want = evs.length ? evs[evs.length - 1].state_hash : b.actions[n].state_hash_after;
++    const evs: Array<{ state_hash?: unknown }> = b.phase_events.filter((e: { after_action_index?: unknown }) => Number(e.after_action_index) === n);
++    const want: unknown = evs.length ? evs[evs.length - 1].state_hash : b.actions[n].state_hash_after;
+     assert.equal(computeStateHash(bundleStateAt(b, n + 1)), Number(want), `state before action ${n + 1}`);
+     checked += 1;
+   }
+diff --git a/web/packages/board/test/setup.test.ts b/web/packages/board/test/setup.test.ts
+index 1c56628a6..cf5b585fa 100644
+--- a/web/packages/board/test/setup.test.ts
++++ b/web/packages/board/test/setup.test.ts
+@@ -50,7 +50,8 @@ function drive(s: LiveSession): string[] {
+   for (let i = 0; i < 120 && s.phase !== 6; i++) {
+     const av = availableActionsFor(s.ctx, s.state).actions;
+     const dep = av.find((a) => a.type === 'DEPLOY_UNIT');
+-    let act: Dict | undefined = dep ? deployOrReserve(s, String(dep.unit_id)) : av.find((a) => /CONFIRM|ROLL|CHOOSE|END_/.test(a.type));
++    // SKIP_: SCOUT lists BEGIN_SCOUT_MOVE / SKIP_SCOUT_MOVE per Scout unit (Y3's ScoutPhase.get_available_actions): skip them.
++    let act: Dict | undefined = dep ? deployOrReserve(s, String(dep.unit_id)) : av.find((a) => /CONFIRM|ROLL|CHOOSE|END_|SKIP_/.test(a.type));
+     if (act?.type === 'CONFIRM_FORMATIONS' && !s.trial([act]).valid) act = av.filter((a) => a.type === 'DESIGNATE_WARLORD').find((w) => s.trial([w, act!]).valid) ?? act;
+     assert.ok(act, `stuck in phase ${s.phase}: ${av.map((a) => a.type).join()}`);
+     const { description: _d, ...clean } = act!;

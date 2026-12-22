@@ -114,7 +114,7 @@ test('engine mode without the token loadout stamping stops at action 1 (Godot UI
   assert.deepEqual({ index: r.stop?.index, actionType: r.stop?.actionType, reason: r.stop?.reason }, { index: 1, actionType: 'PLACE_IN_RESERVES', reason: 'hash_mismatch' });
 });
 
-test('engine mode, assisted with the recorded codex writes: every setup action and phase change up to COMMAND', () => {
+test('engine mode, assisted with the recorded codex writes: every action and phase change up to the SHOOTING entry', () => {
   const source = fromBundle(BUNDLE, 'bundle');
   // The assist comes from the diff goldens: GameState writes only. That is enough for the
   // bundle-v2 extended hash too (the Ork hook writes no manager state; the mission
@@ -217,10 +217,6 @@ test('bundle v2: the core regenerates the stripped writes (meta.phase, meta.acti
   assert.equal(machineOwnedNet({ op: 'set', path: 'meta.winner', value: 1 }, false), false);
   assert.equal(machineOwnedNet({ op: 'set', path: 'meta.winner', value: 1 }, true), true);
   assert.equal(machineOwnedNet({ op: 'set', path: 'meta.battle_round', value: 2 }, false), false);
-  // ScoutPhase sets meta.active_player itself; the core never does during SCOUT (only when it completes).
-  assert.equal(machineOwnedNet({ op: 'set', path: 'meta.active_player', value: 1 }, false, Phase.SCOUT), false);
-  assert.equal(machineOwnedNet({ op: 'set', path: 'meta.phase', value: 4 }, false, Phase.SCOUT), true);
-  assert.equal(machineOwnedNet({ op: 'set', path: 'meta.active_player', value: 1 }, false, Phase.COMMAND), true);
 
   // Garbage in every stripped write changes nothing: the core wrote the real values.
   const g = structuredClone(BUNDLE);

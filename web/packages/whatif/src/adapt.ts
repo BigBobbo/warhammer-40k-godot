@@ -12,6 +12,9 @@ export interface Range {
   p90: number;
   min: number;
   max: number;
+  /** Normal-approximation 95% interval of the mean (the sim's Dist.ci95). */
+  lo: number;
+  hi: number;
 }
 
 /** A paired difference vs the baseline (same seeds). `significant`: the 95% interval excludes 0. */
@@ -48,6 +51,23 @@ export interface OptionRow {
   unitsLostThem: number;
   /** Absent on the baseline. win = score (win 1, draw ½) in percentage points. */
   diff?: { win: Diff; margin: Diff; lostMe: Diff; lostThem: Diff };
+  /** This option against the baseline in the same games (VP margin, then wins). */
+  paired: PairedVerdict;
+}
+
+/**
+ * One option's paired verdict vs the baseline: better / worse when the VP margin or the
+ * win score is beyond the dice (95%) and the other does not point the other way;
+ * mixed when they disagree; close when neither is beyond the dice.
+ */
+export interface PairedVerdict {
+  kind: 'baseline' | 'better' | 'worse' | 'mixed' | 'close' | 'none';
+  /** The whole verdict in one line, e.g. "better: +1.6 VP (+0.4…+2.8)". */
+  text: string;
+  /** The table cell's parts: the word ("better"), the VP margin difference and its 95% interval. */
+  label: string;
+  vp?: string;
+  ci?: string;
 }
 
 export interface UnitRisk {
@@ -68,7 +88,23 @@ export interface WhatIfView {
 }
 
 function range(d: Dist): Range {
-  return { mean: d.mean, p10: d.p10, p50: d.p50, p90: d.p90, min: d.min, max: d.max };
+  return { mean: d.mean, p10: d.p10, p50: d.p50, p90: d.p90, min: d.min, max: d.max, lo: d.ci95[0], hi: d.ci95[1] };
+}
+
+/** The row's verdict against the baseline (see PairedVerdict). */
+export function pairedVerdict(row: Pick<OptionRow, 'baseline' | 'valid' | 'diff'>): PairedVerdict {
+  if (row.baseline) return { kind: 'baseline', text: 'baseline', label: 'baseline' };
+  if (row.valid === 0 || !row.diff) return { kind: 'none', text: '—', label: '—' };
+  const m = row.diff.margin;
+  const w = row.diff.win;
+  const parts = { vp: `${signed(m.mean)} VP`, ci: `${signed(m.lo)}…${signed(m.hi)}` };
+  const vp = `${parts.vp} (${parts.ci})`;
+  const up = m.tone === 1 || w.tone === 1;
+  const down = m.tone === -1 || w.tone === -1;
+  if (up && down) return { kind: 'mixed', text: `mixed: ${vp}, ${signed(w.mean, 0)}% wins`, label: 'mixed', ...parts };
+  if (up) return { kind: 'better', text: `better: ${vp}`, label: 'better', ...parts };
+  if (down) return { kind: 'worse', text: `worse: ${vp}`, label: 'worse', ...parts };
+  return { kind: 'close', text: `within the dice: ${vp}`, label: 'within the dice', ...parts };
 }
 
 function diff(p: PairedDiff, higherIsBetter: boolean, scale = 1): Diff {
@@ -108,7 +144,7 @@ function verdict(rows: OptionRow[], baseline: OptionRow): WhatIfView['verdict'] 
     const best = better.reduce((a, b) => (b.diff!.margin.mean > a.diff!.margin.mean ? b : a));
     const d = best.diff!;
     return {
-      text: `${best.label} is better than ${baseline.label}: ${signed(d.margin.mean)} VP (95% CI ${signed(d.margin.lo)}…${signed(d.margin.hi)}), ${d.win.mean >= 0 ? 'wins' : 'loses'} ${Math.abs(d.win.mean).toFixed(0)}% ${d.win.mean >= 0 ? 'more' : 'less'} of the same games.`,
+      text: `${best.label} is better than ${baseline.label}: ${signed(d.margin.mean)} VP (95% CI ${signed(d.margin.lo)}…${signed(d.margin.hi)})${Math.abs(d.win.mean) >= 0.5 ? `, ${d.win.mean >= 0 ? 'wins' : 'loses'} ${Math.abs(d.win.mean).toFixed(0)}% ${d.win.mean >= 0 ? 'more' : 'less'} of the same games` : ', the same wins'}.`,
       best: best.id,
       kind: 'better',
     };
@@ -140,6 +176,7 @@ export function adaptReport(report: BranchReport, root: State): WhatIfView {
       lostThem: range(v.pointsLostAgainst),
       unitsLostMe: v.losses.mean,
       unitsLostThem: v.kills.mean,
+      paired: { kind: 'none', text: '—', label: '—' },
     };
     const vb = o.vsBaseline;
     if (vb) {
@@ -150,6 +187,7 @@ export function adaptReport(report: BranchReport, root: State): WhatIfView {
         lostThem: diff(vb.pointsKilled, true),
       };
     }
+    row.paired = pairedVerdict(row);
     return row;
   });
   const base = rows.find((r) => r.baseline) ?? rows[0];
@@ -170,3 +208,38 @@ export function margins(results: readonly PlayoutResult[] | undefined, me: 1 | 2
 }
 
 export { pct, signed };
+
+/**
+ * Exact luck vs decisions for one turn of a recorded game (.llm/whatif-ui-design.md
+ * §6), from one branch run whose options are:
+ *   `fresh`  the turn as played, fresh dice (the baseline),
+ *   `actual` the turn as played with the game's own dice (Choice.diceSeed),
+ *   others   alternatives (the AI's play, the user's options).
+ * All paired over the same continuation seeds.
+ */
+export interface LuckSummary {
+  /** What the actual dice were worth against average dice (VP margin, win score in %). */
+  dice: { margin: Diff; win: Diff };
+  /** The best tested alternative against the move as played (fresh dice), or null when none was tested. */
+  decision: { id: string; label: string; margin: Diff; win: Diff } | null;
+  kind: 'dice' | 'decisions' | 'both' | 'close' | 'invalid';
+  text: string;
+}
+
+export function luckSummary(report: BranchReport, ids: { fresh: string; actual: string }): LuckSummary {
+  const by = new Map(report.options.map((o) => [o.id, o]));
+  const fresh = by.get(ids.fresh);
+  const actual = by.get(ids.actual);
+  if (!fresh || !actual || report.meta.baseline !== ids.fresh || !actual.vsBaseline) throw new Error('luckSummary: the run needs the fresh option as baseline and the actual-dice option');
+  const dice = { margin: diff(actual.vsBaseline.vpMargin, true), win: diff(actual.vsBaseline.score, true, 100) };
+  const alts = report.options.filter((o) => o.id !== ids.fresh && o.id !== ids.actual && o.vsBaseline);
+  const best = alts.length ? alts.reduce((a, b) => (b.vsBaseline!.vpMargin.diff.mean > a.vsBaseline!.vpMargin.diff.mean ? b : a)) : null;
+  const decision = best ? { id: best.id, label: best.label ?? best.id, margin: diff(best.vsBaseline!.vpMargin, true), win: diff(best.vsBaseline!.score, true, 100) } : null;
+  if (fresh.summary.valid === 0 || actual.summary.valid === 0) return { dice, decision, kind: 'invalid', text: 'No verdict: the play-outs did not finish (see the errors).' };
+  const luckOn = dice.margin.significant;
+  const decOn = decision !== null && decision.margin.tone === 1;
+  const diceText = luckOn ? `Your dice this turn were ${dice.margin.mean >= 0 ? 'better' : 'worse'} than average: ${signed(dice.margin.mean)} VP (95% CI ${signed(dice.margin.lo)}…${signed(dice.margin.hi)}).` : 'Your dice this turn were about average.';
+  const decText = decision === null ? 'No alternative was tested.' : decOn ? `${decision.label} would have done better: ${signed(decision.margin.mean)} VP (95% CI ${signed(decision.margin.lo)}…${signed(decision.margin.hi)}) with the same dice.` : 'None of the tested alternatives beats the move played.';
+  const kind: LuckSummary['kind'] = luckOn && decOn ? 'both' : luckOn ? 'dice' : decOn ? 'decisions' : 'close';
+  return { dice, decision, kind, text: `${diceText} ${decText}` };
+}
