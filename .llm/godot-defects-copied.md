@@ -116,6 +116,7 @@ Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/sr
 
 - **AI4-1** `_evaluate_mission_achievability` while-active branch (AIDecisionMaker.gd:23177) counts enemy units with `status >= 3` as "DESTROYED or later", but UnitStatus 3 is MOVED (GameState.gd:17) and destroyed units keep their last status: units that moved / shot count as kills, dead ones never do. Copied in `src/eval/missions.ts`.
 - **AI4-2** = AI2-1 (EPIC CHALLENGE never fires); the one copy is AI2's `src/reactive/charge-fight.ts`.
+- **AI4-SUPREME (FIXED, not copied — coordinator request, a game-blocker)** `_choose_warlord` (AIDecisionMaker.gd:4306) scores warlord candidates by wounds + attached bonus and skips when any warlord is designated, ignoring Supreme Commander ("This model must be your Warlord", FormationsPhase._validate_designate_warlord / CONFIRM_FORMATIONS :540, :993): an AI army with Ghazghkull Thraka / Trajann Valoris whose scores favour another character, or with another warlord preset, can never confirm formations. `src/phases/formations.ts chooseWarlord` designates the Supreme Commander (engine `findSupremeCommanderUnit`) whenever its DESIGNATE_WARLORD is offered. Recorded games unaffected (ai tests). Test: `test/formations-supreme-commander.test.ts`.
 
 ## From Phase 4.1 movement AI (session AI3)
 Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/src`.
