@@ -16,6 +16,7 @@
 //   * The tutorial gate and the stratagem-window gate of BasePhase are phase
 //     handler concerns (validate()).
 
+import { trackState } from './epoch.ts';
 import type { Change, DiffIssue, ReverseOp } from './diff.ts';
 import { applyReverse } from './diff.ts';
 import type { EngineEvent } from './events.ts';
@@ -72,6 +73,7 @@ function finish(tx: Tx, base: Omit<DispatchResult, 'batches' | 'changes' | 'reve
 
 /** Run one action through the current phase (BasePhase.execute_action and everything it triggers). */
 export function dispatch(ctx: EngineContext, state: State, action: Action, opts: DispatchOptions = {}): DispatchResult {
+  trackState(state);
   const tx = new Tx(state, opts.observer);
   const phase = Number(state.meta.phase);
   const type = String(action.type ?? '');
@@ -122,6 +124,7 @@ export function dispatch(ctx: EngineContext, state: State, action: Action, opts:
 
 /** Start play in meta.phase (new game, or a loaded save): the phase is entered without an exit step. */
 export function startPhase(ctx: EngineContext, state: State, opts: DispatchOptions = {}): DispatchResult {
+  trackState(state);
   const tx = new Tx(state, opts.observer);
   const phase = Number(state.meta.phase);
   enterPhase(ctx, state, tx, phase);

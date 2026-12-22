@@ -25,6 +25,7 @@
 //            _parse_ap_value ("2" -> -2).
 //   D-CAT-6  get_unit_melee_weapons keys models as "m<index>", not by model id.
 
+import { isTrackedState, stateEpoch } from '../core/epoch.ts';
 import { str as gdStr } from '../compat/format.ts';
 import { isValidInt, toInt } from '../compat/strings.ts';
 import { stripEdges, toLower, toUpper } from '../data/godot-string.ts';
@@ -163,8 +164,34 @@ export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTa
     if (!has(profile, 'abilities')) profile.abilities = fromWeapon(profile);
     return profile;
   }
+  const found = boardWeaponFor(weaponId, board);
+  return found === null ? {} : profileFromWeapon(found);
+}
+
+/**
+ * The first datasheet weapon on the board whose id / name matches (D-CAT-2), or null.
+ * Kept per weapon id for TRACKED states and their epoch (core/epoch.ts): the scan reads
+ * only the units' meta.weapons, and any applied batch starts afresh. The profile is still
+ * built per call (a fresh dict, as before).
+ */
+const boardWeaponMemo = new WeakMap<object, { epoch: number; byId: Map<string, Dict | null> }>();
+
+function boardWeaponFor(weaponId: string, board: Dict): Dict | null {
+  let byId: Map<string, Dict | null> | null = null;
+  if (isTrackedState(board)) {
+    const epoch = stateEpoch(board);
+    let m = boardWeaponMemo.get(board);
+    if (m === undefined || m.epoch !== epoch) {
+      m = { epoch, byId: new Map() };
+      boardWeaponMemo.set(board, m);
+    }
+    byId = m.byId;
+    const hit = byId.get(weaponId);
+    if (hit !== undefined) return hit;
+  }
+  let found: Dict | null = null;
   const units = unitsOf(board);
-  for (const unitId of Object.keys(units)) {
+  scan: for (const unitId of Object.keys(units)) {
     const weapons = get<unknown[]>(dictOr(get(units[unitId], 'meta', {})), 'weapons', []);
     for (const w of weapons) {
       const weapon = w as Dict;
@@ -172,11 +199,13 @@ export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTa
       const wType = get<string>(weapon, 'type', '');
       const ids = weaponIdsOf(weapon, weaponName, wType);
       if (ids.typed === weaponId || ids.bare === weaponId || weaponName === weaponId) {
-        return profileFromWeapon(weapon);
+        found = weapon;
+        break scan;
       }
     }
   }
-  return {};
+  if (byId !== null) byId.set(weaponId, found);
+  return found;
 }
 
 /**

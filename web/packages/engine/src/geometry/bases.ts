@@ -250,6 +250,37 @@ export function edgePointPx(s: Shape, from: V, to: V, pos: V, rot: number): V {
 
 // ── overlaps_with (asymmetric for mixed shapes, spec §3.6) ───────────────
 
+/**
+ * Radius of the circle about the centre that holds the whole base: |radius|, the
+ * larger |half axis|, the half diagonal. NaN for a NaN dimension.
+ */
+export function shapeBoundRadiusPx(s: Shape): number {
+  switch (s.type) {
+    case 'circular':
+      return Math.abs(s.radius);
+    case 'oval':
+      return Math.max(Math.abs(s.a), Math.abs(s.b));
+    default:
+      return Math.hypot(s.length / 2, s.width / 2);
+  }
+}
+
+/**
+ * Slack of the bounding rejects below (px), far above the float32 rounding of the
+ * exact tests. The rejects are speed-ups only: every exact test needs a point of one
+ * base (or of the segment) within the other base's bounding circle, so a pair farther
+ * apart than the two bounding radii plus this slack cannot be true. A NaN anywhere
+ * fails every comparison and falls through to the exact test. Only on board-sized
+ * coordinates (BOUND_REJECT_LIMIT_PX): far out, float32 rounding of the exact tests
+ * exceeds any slack (Godot's fuzz goldens: two bases 227 px apart at x = 1e20 overlap).
+ */
+const BOUND_SLACK_PX = 1.0;
+const BOUND_REJECT_LIMIT_PX = 1.0e5;
+
+function boundable(p: V): boolean {
+  return Math.abs(p.x) <= BOUND_REJECT_LIMIT_PX && Math.abs(p.y) <= BOUND_REJECT_LIMIT_PX;
+}
+
 export function rectWorldCorners(s: { length: number; width: number }, pos: V, rot: number): V[] {
   const hl = s.length / 2;
   const hw = s.width / 2;
@@ -298,9 +329,8 @@ function rectsOverlapSat(c1: V[], c2: V[]): boolean {
   return true;
 }
 
-const saneCoords = (p: V): boolean => Math.abs(p.x) <= 1e6 && Math.abs(p.y) <= 1e6;
-
-/** Every size of the shape is > 0 (the bounding-circle early-out below is exact only then). */
+/** Every size of the shape is > 0 (the bounding-circle early-out below is exact only then: SAT over
+ * zero-width rectangles can report far collinear segments as overlapping). */
 function properShape(s: Shape): boolean {
   if (s.type === 'circular') return s.radius > 0;
   if (s.type === 'oval') return s.a > 0 && s.b > 0;
@@ -308,15 +338,10 @@ function properShape(s: Shape): boolean {
 }
 
 export function shapesOverlapPx(me: Shape, myPos: V, myRot: number, other: Shape, oPos: V, oRot: number): boolean {
-  // Perf (not in Godot): every test below (containment, rim / corner samples, closest points, SAT on
-  // proper rectangles) only finds points within each shape's circumscribed radius of its centre, give or
-  // take float32 error, so centres farther apart than both radii + 1 px can never overlap. The float32 error
-  // stays far below 1 px only for board-sized coordinates and bases (|x|, |y|, radii <= 1e6 px: ulp <= 0.0625 px); beyond
-  // that (geometry fuzz goldens at 1e20 in) Godot's rounding can make far shapes overlap, so no early-out.
-  if (saneCoords(myPos) && saneCoords(oPos)) {
-    const reach = baseExtentPx(me) + baseExtentPx(other);
-    if (reach <= 1e6 && dist(myPos, oPos) > reach + 1.0 && properShape(me) && properShape(other)) return false;
-  }
+  const reach = shapeBoundRadiusPx(me) + shapeBoundRadiusPx(other) + BOUND_SLACK_PX;
+  const ddx = myPos.x - oPos.x;
+  const ddy = myPos.y - oPos.y;
+  if (boundable(myPos) && boundable(oPos) && reach <= BOUND_REJECT_LIMIT_PX && ddx * ddx + ddy * ddy > reach * reach && properShape(me) && properShape(other)) return false;
   if (me.type === 'circular') {
     if (other.type === 'circular') return dist(myPos, oPos) < me.radius + other.radius;
     if (shapeContainsPx(other, myPos, oPos, oRot)) return true;
@@ -388,6 +413,8 @@ export function shapesOverlapPx(me: Shape, myPos: V, myRot: number, other: Shape
 // ── overlaps_with_segment ────────────────────────────────────────────────
 
 export function shapeHitsSegmentPx(s: Shape, pos: V, rot: number, a: V, b: V): boolean {
+  const reach = shapeBoundRadiusPx(s) + BOUND_SLACK_PX;
+  if (boundable(pos) && boundable(a) && boundable(b) && reach <= BOUND_REJECT_LIMIT_PX && (pos.x + reach < Math.min(a.x, b.x) || pos.x - reach > Math.max(a.x, b.x) || pos.y + reach < Math.min(a.y, b.y) || pos.y - reach > Math.max(a.y, b.y))) return false;
   switch (s.type) {
     case 'circular': {
       const seg = sub(b, a);
