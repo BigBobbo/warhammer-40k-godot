@@ -47,7 +47,7 @@ Grafted from clean target:
 | D10 | **Docker builds from the repo root, multi-stage** (`node:22-alpine` web stage; runtime still `node:20-alpine`, then bumped to 22 in its own step). Root `.dockerignore` is an allow-list. Deploy is gated on CI, with a post-deploy smoke and an automatic image rollback. | This matches plan item 4 ("Dockerfile builds `web/` first"). Today's context (`server/`, 179 MB) cannot see `web/`. Node 20 has been EOL since 2026-04. |
 | D11 | **Data: stable, separately hashed data chunks from the first move** (`output.codeSplitting.groups`, no source change), plus SW reuse of unchanged hashed chunks (S9). The 40kdc JSON split (5a, S10) is optional and parity-gated. **Per-faction on-demand loading (5b) moves to Phase 1/2.** | A release stops re-downloading about 18 MB raw (about 2.6 MB gzip). 5b changes APIs and apply-once caches (`ERRATA_DONE`, `PRINTED_DONE`, `MFM_DONE`, `PHASE_MAP`, `conv`, `ds`) and MFM fallback pricing. **Deviation: Q1.** |
 | D12 | **Packages created in Phase 0: only what removes cross-app imports**: `data`, `geometry`, `builder-core`, `three-calc`, `version`, plus `engine` (existing). No `model`, `ui-kit`, `ai`, `sim` yet. calc `engine.mjs` keeps its name. Generators stay in `server/tools` with new output paths. | Smallest change that meets the exit criterion. `model` extraction belongs with Phase 1/2, when `engine` exists to reconcile with. |
-| D13 | **Build transforms off for the first release of each app**: `target:'esnext'`, `minify:false`, `cssMinify:false`, `modulePreload.polyfill:false`, `worker.format:'es'`, `strictExecutionOrder:true`. | Code runs as written. `[calc]`/`[builder]` debug logs and names are kept (CLAUDE.md: never drop logs). Side-effect order of store → adapter is kept across chunks. Minify is turned on later in its own commit. |
+| D13 | **Build transforms off for the first release of each app**: `target:'esnext'`, `minify:false`, `cssMinify:false`, `modulePreload.polyfill:false`, `worker.format:'es'`, `strictExecutionOrder:false` (was `true`; turned off in S7 by the §2.2 fallback, because it wrapped every module, the 11 MB 40kdc data one included, in a lazy init and made the calc's cold first load 1.15x legacy). | Code runs as written. `[calc]`/`[builder]` debug logs and names are kept (CLAUDE.md: never drop logs). Side-effect order of store → adapter is kept across chunks by Rolldown's normal ES order, asserted by the calc e2e's `[calc]` boot-log order check and the termagant-55 single-store check. Minify is turned on later in its own commit. |
 | D14 | **TypeScript `allowJs`, `checkJs:false`, includes only `.ts` and configs.** ESLint flat config for `.ts`/`tools/**` only, excluding `packages/engine` unless its owners opt in. A regex boundary checker (`tools/check-boundaries.mjs`) enforces the import rules. | tsc never parses the 11 MB vendor file. Plan item 1 (TS + ESLint) is met without linting legacy JS. |
 
 ---
@@ -814,7 +814,8 @@ After a move, run `cd web && npm run build && npm run test:unit && npm run test:
 1. **Server:** asset-like misses return 404, not builder HTML with 200 (S3). HEAD returns 200 (was 405). Hashed `/assets/` files are `immutable`. `.webmanifest` is `no-cache` (was 1 day). New MIME types. `STATIC_DIRS` precedence.
 2. **URLs that disappear:**
    - `/terrain/*.mjs` (S6) and `/calc/*.mjs` (S7);
-   - `/js/builder/*`, `/js/lib/*`, `/js/vendor/40kdc-data.mjs`, `/js/vendor/three-calc.mjs` and `/js/parser.test.js` (S8).
+   - `/js/vendor/three-calc.mjs` (S7: step 7a `git mv`s it into `@w40k/three-calc`; nothing in `server/public` loads it, and `/js/vendor/three-LICENSE.txt` stays);
+   - `/js/builder/*`, `/js/lib/*`, `/js/vendor/40kdc-data.mjs` and `/js/parser.test.js` (S8).
 
    Only tests used them; `__calc.mod` replaces those uses. **URLs kept:** `/`, `/calc/`, `/terrain/`, the 301s, `/js/parser.js`, `/js/vendor/three-LICENSE.txt`, `/css/style.css`, manifests, icons, `/calc/ar-test.html`, `/calc/events/*.json`, `/calc/sw.js`, `/terrain/sw.js`. `/css/style.css` becomes a hashed asset referenced from the HTML; the old URL is not requested any more.
 3. **Service workers:**
@@ -830,7 +831,7 @@ After a move, run `cd web && npm run build && npm run test:unit && npm run test:
    - bundled into a few chunks; Vite adds `modulepreload` links and `crossorigin`;
    - the inline boot script becomes an entry chunk; `#boot` removal and the import-failure message are unchanged, but the message cannot show if that entry chunk itself fails to load;
    - stack traces name chunks;
-   - order is kept by `strictExecutionOrder` and asserted through the `[calc]` log order and the termagant check.
+   - order is kept by normal ES module order (`strictExecutionOrder` is off from S7, see D13) and asserted through the `[calc]` log order and the termagant check.
 6. **Worker:** 12 call sites → 1 hashed ES worker chunk.
 7. **CSS:** one extracted hashed file, not minified. `@media print`/`@page` untouched; the print e2e checks the PDF.
 8. **Size:** shared code is duplicated per app; the builder and calc each have a 40kdc chunk at a different URL, so a user of both downloads it twice, once. `minify:false` re-prints data literals (+10–15% gzip).
