@@ -375,7 +375,7 @@ export interface PendingRelicSetup {
 }
 
 /**
- * get_pending_relic_setup_11e body. GODOT DEFECT (copied): the "query" has a
+ * get_pending_relic_setup_11e body. GODOT DEFECT PM2 (copied): the "query" has a
  * side effect — when a Sensor Sweep already consumed a marker it clears
  * `_relic_setup_prompt_pending` (MissionManager.gd:2507-2510). Here the write
  * lands on the working copy `w` when one is given and is dropped for a pure
@@ -388,6 +388,7 @@ function pendingRelicSetup(v: MmRead, player: number, w: MmWork | null): Pending
   if (eligibleIds.length === 0) return {};
   const required = Math.min(5, eligibleIds.length);
   if (arrOf(v.d.relic_markers_11e).length < required) {
+    // GODOT DEFECT PM2: a getter that closes the window
     if (w !== null) w.d.relic_setup_prompt_pending = false;
     return {};
   }

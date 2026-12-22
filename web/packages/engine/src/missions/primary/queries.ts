@@ -71,6 +71,7 @@ export function getObjectiveControlSummary(state: State): ObjectiveControlSummar
     if (removed.includes(objId) || burned.includes(objId)) continue;
     const controller = ms.objective_control_state[objId];
     summary.objectives[objId] = controller;
+    // GODOT DEFECT PM3: every uncontrolled objective (0) counts as "contested", stand-off or empty
     if (controller === 1) summary.player1_controlled += 1;
     else if (controller === 2) summary.player2_controlled += 1;
     else summary.contested += 1;

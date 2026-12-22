@@ -16,8 +16,8 @@
 // when the registry is EMPTY at the first query. In a game,
 // initialize_dispositions_11e runs at game start, before any query, so
 // hold_position exists exactly when neither card registers a mission action.
-// GODOT DEFECT (copied): a game whose cards register a mission action has no
-// Hold Position action (the generic 16.01 action disappears) — the derived
+// GODOT DEFECT PM1 (copied): a game whose cards register a mission action has
+// no Hold Position action (the generic 16.01 action disappears) — the derived
 // registry reproduces that (definitionsFor below).
 //
 // `_use_counts` ("<player>|<action_id>|<turn>" -> int, the once-per-turn
@@ -165,6 +165,7 @@ export function missionActionDefinitions(state: State): ActionDef[] {
  * empty (_ensure_defaults).
  */
 export function definitionsFor(state: State, registry: ActionRegistry = EMPTY_ACTION_REGISTRY): [string, ActionDef][] {
+  // GODOT DEFECT PM1: hold_position only when nothing else is defined (_ensure_defaults on an empty registry)
   const out = new Map<string, ActionDef>();
   for (const [id, def] of registry.entries()) if (!id.startsWith('mission_')) out.set(id, def);
   for (const def of missionActionDefinitions(state)) out.set(str(def.id), def);
