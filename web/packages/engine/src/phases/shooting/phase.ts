@@ -67,6 +67,9 @@ import { unported } from '../unported.ts';
 import { defaultLocals, dropLocals, flushLocals, localsFor, resetLocals, SECTION } from './locals.ts';
 import type { Locals } from './locals.ts';
 import * as I from './interactive.ts';
+import * as A11e from './actions-11e.ts';
+import * as FD from './firing-deck.ts';
+import { processUseStratagem as pUS, validateUseStratagem as vUS } from './stratagem.ts';
 import { loadoutOf, secondaryMissions, withShootingStratagemRules } from './ports.ts';
 
 export type Dict = { [key: string]: any };
@@ -105,7 +108,7 @@ export const SHOOTING_ACTIONS: readonly string[] = [
   'FAST_FINISH_SHOOTING', 'COMPLETE_SHOOTING_FOR_UNIT', 'USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM',
   'USE_GRENADE_STRATAGEM', 'USE_STRATAGEM', 'USE_THROAT_SLITTAS', 'DECLINE_THROAT_SLITTAS',
   'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE', 'PERFORM_RITUAL_ACTION', 'PERFORM_TERRAFORM_ACTION',
-  'USE_SWIFT_AS_THE_EAGLE', 'DECLINE_SWIFT_AS_THE_EAGLE', 'END_MOVEMENT',
+  'USE_SWIFT_AS_THE_EAGLE', 'DECLINE_SWIFT_AS_THE_EAGLE', 'END_MOVEMENT', 'FIRING_DECK_SELECT',
 ];
 
 const instances = new WeakMap<Tx, ShootingPhase>();
@@ -461,7 +464,7 @@ export class ShootingPhase {
   canUnitPerformAction(unit: Dict): boolean {
     if (this.canUnitShoot(unit)) return true;
     const flags = dictOf(unit.flags);
-    if (truthy(flags.advanced) && !truthy(flags.fell_back) && this.ctx.codex.any('move_keeps_action_eligibility', { ctx: this.ctx, state: this.state }, unit as never)) {
+    if (truthy(flags.advanced) && !truthy(flags.fell_back) && this.ctx.codex.anyOf('move_keeps_action_eligibility', ['CustodesDetachments'], { ctx: this.ctx, state: this.state }, unit as never)) {
       if (isUnitDestroyedCheck(unit)) return false;
       if (unit.embarked_in !== null && unit.embarked_in !== undefined) return false;
       const status = unit.status ?? 0;
@@ -692,6 +695,8 @@ export class ShootingPhase {
       case 'DECLINE_SWIFT_AS_THE_EAGLE':
         return L.awaiting_swift_as_eagle ? { valid: true, errors: [] } : { valid: false, errors: ['Not awaiting Swift as the Eagle decision'] };
       case 'END_MOVEMENT': return { valid: true };
+      // The FiringDeckDialog's choice as an action (unreachable in Godot: the plan is always 'auto').
+      case 'FIRING_DECK_SELECT': return FD.validateFiringDeckSelect(this, action);
       default: return { valid: false, errors: ['Unknown action type: ' + type] };
     }
   }
@@ -830,6 +835,8 @@ export class ShootingPhase {
         return unported(CODEX + ' Custodes / Orks', `ShootingPhase._process_${type.toLowerCase()} (Swift as the Eagle / Go Get 'Em!)`);
       case 'END_MOVEMENT':
         return createResult(true, [], '');
+      case 'FIRING_DECK_SELECT':
+        return FD.firingDeckModelsSelected(this, gdStr(action.actor_unit_id ?? ''), arrOf(payloadOf(action).selected_weapons) as never);
       default:
         return createResult(false, [], 'Unknown action type: ' + type);
     }
@@ -888,7 +895,7 @@ export class ShootingPhase {
         const plan = this.computeFiringDeckPlan(unitId, eligibleEmbarked);
         if (gdStr(plan.mode ?? 'dialog') === 'dialog') {
           // call_deferred("_show_firing_deck_dialog"): the UI's prompt.
-          this.emit('firing_deck_selection_required', { transport_id: unitId, eligible_embarked: eligibleEmbarked });
+          this.emit('firing_deck_selection_required', { transport_id: unitId, eligible_embarked: eligibleEmbarked, dialog: FD.firingDeckDialogSetup(this, unitId) });
           this.log(`Selected transport ${gdStr(dictOf(unit.meta).name ?? unitId)} - choosing firing deck models`);
           return createResult(true, [], '', { firing_deck_selection_required: true, transport_id: unitId });
         }
@@ -1904,24 +1911,28 @@ export class ShootingPhase {
   processCompleteShootingForUnit(a: Action): ProcessResult { return I.processCompleteShootingForUnit(this, a); }
   beginAiInteractiveSaves(u: string, s: number, r: Dict, d: Dict[]): ProcessResult { return I.beginAiInteractiveSaves(this, u, s, r, d); }
 
+  secondaryActionOptions(id: string): Dict[] { return A11e.secondaryActionOptions(this, id) as Dict[]; }
+  burnObjectiveOptions(id: string): Dict[] { return A11e.burnObjectiveOptions(this, id) as Dict[]; }
+  ritualActionOptions(id: string): Dict[] { return A11e.ritualActionOptions(this, id) as Dict[]; }
+  terraformActionOptions(id: string): Dict[] { return A11e.terraformActionOptions(this, id) as Dict[]; }
+  startable11eActions(id: string): Dict[] { return A11e.startable11eActions(this, id) as Dict[]; }
+  unitHasShootingPhaseActivity(id: string): boolean { return A11e.unitHasShootingPhaseActivity(this, id); }
+
   // ── not yet ported here (other modules of this folder) ───────────────
-  validateUseStratagem(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_use_stratagem'); }
-  validateStartAction(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_start_action'); }
-  validateBurnObjective(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_burn_objective'); }
-  validatePerformRitualAction(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_perform_ritual_action'); }
-  validatePerformTerraformAction(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_perform_terraform_action'); }
-  processUseStratagem(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_use_stratagem'); }
-  processStartAction(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_start_action'); }
-  processBurnObjective(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_burn_objective'); }
-  processPerformRitualAction(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_perform_ritual_action'); }
-  processPerformTerraformAction(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_perform_terraform_action'); }
-  computeFiringDeckPlan(_t: string, _e: string[]): Dict { return unported('2.13 shooting', 'ShootingPhase._compute_firing_deck_plan'); }
-  applyFiringDeckLoan(_t: string, _l: unknown[]): void { unported('2.13 shooting', 'ShootingPhase._apply_firing_deck_loan'); }
+  validateUseStratagem(a: Action): Validation { return vUS(this, a); }
+  validateStartAction(a: Action): Validation { return A11e.validateStartAction(this, a); }
+  validateBurnObjective(a: Action): Validation { return A11e.validateBurnObjective(this, a); }
+  validatePerformRitualAction(a: Action): Validation { return A11e.validatePerformRitualAction(this, a); }
+  validatePerformTerraformAction(a: Action): Validation { return A11e.validatePerformTerraformAction(this, a); }
+  processUseStratagem(a: Action): ProcessResult { return pUS(this, a); }
+  processStartAction(a: Action): ProcessResult { return A11e.processStartAction(this, a); }
+  processBurnObjective(a: Action): ProcessResult { return A11e.processBurnObjective(this, a); }
+  processPerformRitualAction(a: Action): ProcessResult { return A11e.processPerformRitualAction(this, a); }
+  processPerformTerraformAction(a: Action): ProcessResult { return A11e.processPerformTerraformAction(this, a); }
+  computeFiringDeckPlan(t: string, e: string[]): Dict { return FD.computeFiringDeckPlan(this, t, e) as unknown as Dict; }
+  applyFiringDeckLoan(t: string, l: unknown[]): void { FD.applyFiringDeckLoan(this, t, l as never); }
   /** _clear_firing_deck_loan (ShootingPhase.gd:6665). */
-  clearFiringDeckLoan(transportId: string): void {
-    const f = dictOf(this.getUnit(transportId).flags);
-    if (hasKey(f, 'firing_deck_weapons')) unported('2.13 shooting', 'ShootingPhase._clear_firing_deck_loan', transportId);
-  }
+  clearFiringDeckLoan(transportId: string): void { FD.clearFiringDeckLoan(this, transportId); }
 }
 
 /** _apply_set_diffs_to_board (ShootingPhase.gd:3809): units.<id>.models.<i>.<field> sets on a board copy. */

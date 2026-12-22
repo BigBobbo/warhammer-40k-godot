@@ -15,6 +15,11 @@ import { SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor } from './phase.ts'
 export { ShootingPhase, shootingFor, SHOOTING_ACTIONS, SAVE_LOCKED_ACTIONS, SHOOTING_WINDOW_SPEC, createResult, applySetDiffsToBoard } from './phase.ts';
 export { secondaryMissions, SECONDARY_MISSIONS, ownTerritoryRect, shootingStratagemRules, loadoutOf } from './ports.ts';
 export type { SecondaryMissionManagerPort } from './ports.ts';
+export * as interactive from './interactive.ts';
+export * as actions11e from './actions-11e.ts';
+export * as firingDeck from './firing-deck.ts';
+export * as shootingQueries from './queries.ts';
+export { availableActions, phaseShootingSummary, currentShootingState, hasUnitActedThisPhase, validateLoadedState } from './queries.ts';
 
 /** ShootingPhase.gd's own process_action / enter / exit, inside the window framework. */
 const core: PhaseHandler = {
