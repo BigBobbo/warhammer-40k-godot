@@ -25,6 +25,33 @@ function dedupe(raw: unknown[]): string[] {
 
 /** names_from_faction (:46). */
 export function namesFromFaction(faction: Obj): string[] {
+  return memoFor(faction).names.slice();
+}
+
+// names_from_faction is a pure function of faction.detachment / faction.detachments, called
+// per model by the codex OC hooks (Custodes detachment checks): memoised (names and their
+// det_keys) when both are plain strings.
+const NAMES_MEMO = new Map<string, { names: string[]; keys: string[] }>();
+
+function memoFor(faction: Obj): { names: string[]; keys: string[] } {
+  const d = get(faction, 'detachment', '');
+  const ds = get(faction, 'detachments', []);
+  const build = (): { names: string[]; keys: string[] } => {
+    const names = namesFromFactionUncached(faction);
+    return { names, keys: names.map((n) => detKey(n)) };
+  };
+  if (typeof d !== 'string' || !isArr(ds) || !ds.every((x) => typeof x === 'string')) return build();
+  const sig = d + '\u0001' + (ds as string[]).join('\u0002');
+  let hit = NAMES_MEMO.get(sig);
+  if (hit === undefined) {
+    hit = build();
+    if (NAMES_MEMO.size >= 1000) NAMES_MEMO.clear();
+    NAMES_MEMO.set(sig, hit);
+  }
+  return hit;
+}
+
+function namesFromFactionUncached(faction: Obj): string[] {
   const primary = stripEdges(gdStr(get(faction, 'detachment', '')));
   const raw: unknown[] = [primary];
   const fd = get(faction, 'detachments', []);
@@ -59,7 +86,7 @@ export function playerDetachments(player: number, factions: Obj): string[] {
 
 /** player_detachment_keys (:91). */
 export function playerDetachmentKeys(player: number, factions: Obj): string[] {
-  return playerDetachments(player, factions).map((n) => detKey(n));
+  return player <= 0 ? [] : memoFor(factionOf(player, factions)).keys.slice();
 }
 
 /** player_has (:99). */
