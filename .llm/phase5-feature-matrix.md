@@ -40,10 +40,10 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Terrain layout, mission, deployment map, Force Disposition | MainMenu.tscn:115-139 | — | board: setup.ts | D P | mission + deployment-map choice UI parity → **Z2** |
 | Secondary mode Tactical/Fixed + Fixed mission picker | MainMenu.gd:810-860,1155-1199; FixedMissionSelectionDialog | SELECT_FIXED_MISSIONS | kit: dialogs.ts table row | U | picker UI + e2e → **Y5** |
 | AI plan picker, AI speed, plan editor/browser/simulator | MainMenu.gd:643,770,1884-1958 | — | — | — | → **Y1** (app shell) |
-| Settings (audio/visual/gameplay/controls/pad), colorblind, auto-allocate wounds, keybinding | SettingsMenu.gd:184-850 | — | — | — | settings panel → **Y5**; persistence → **Y1** |
+| Settings (audio/visual/gameplay/controls/pad), colorblind, auto-allocate wounds, keybinding | SettingsMenu.gd:184-850 | — | — | — | settings panel DONE z3c c8c37800 (settings.ts: web-build SettingsMenu tabs, SettingsService defaults, key rebinding; tests re-read the .gd texts; e2e D/P) — controller tab deferred (gamepad); persistence → **Y1** |
 | Version display / What's New | MainMenu.gd:358, VersionInfo.gd | — | — | — | → **Y1** |
 | Tutorial (7 lessons, overlay, touch lessons) | scripts/tutorial/*, TutorialManager.gd | phase actions | — | — | → **Y5** (overlay) + **Y1** (shell) |
-| Game over + VP timeline; Surrender | Main.gd:12533 GameOverDialog; Main.gd:2489-2527 | — / surrender via NetworkManager | kit: forms.ts gameOverRequest (`__UI_RETURN_TO_MENU__`) | U | e2e D/P + surrender → **Y5** (dialog) / **Y1** (surrender) |
+| Game over + VP timeline; Surrender | Main.gd:12533 GameOverDialog; Main.gd:2489-2527 | — / surrender via NetworkManager | kit: forms.ts gameOverRequest (`__UI_RETURN_TO_MENU__`) | U | dialog + VP timeline DONE z3c 7526cac4 (game-over.ts on cf_g01/g28 final states, e2e D/P); surrender → **Y1** |
 | Save / load (local, slots, quick keys, autosave), cloud | Main.gd:5614,11296-12161; SaveLoadDialog.gd | — | kit: forms.ts mountSaveLoad; board: storage.ts (download, file, IndexedDB, hash check) | D P (board: download / IDB / file "same state hash"); U (kit) | slots / autosave / quick keys → **Z2**; cloud → **Y1** |
 | Replays (menu list, playback) | MainMenu.gd:2116-2257, ReplayUI.gd | — | board: replay viewer (`?action=N`, ▶ step) | D P | replay list in app shell → **Y1** |
 
@@ -120,7 +120,7 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Ability re-roll / Command Re-roll | ChargeController.gd:4695-4737 | USE_/DECLINE_ABILITY_REROLL, USE_/DECLINE_COMMAND_REROLL | kit: prompt.ts; board: decisions | D P (kit "decline re-roll dispatched"; board decision-reroll) | — |
 | Heroic Intervention (+ move) | ChargeController.gd:4928-5041 | USE_/DECLINE_HEROIC_INTERVENTION, APPLY_HEROIC_INTERVENTION_MOVE | kit: prompt.ts charge_hi | D P (kit "heroic intervention used") | HI move drag on board → **Z2** |
 | Tank Shock (+ result) | ChargeController.gd:5075-5133 | USE_/DECLINE_TANK_SHOCK | kit: dialogs.ts (result ack-only); board: decisions | U | → **Y5** |
-| **[SW]** Countercharge / Grimnar's Mark discounted HI | (CP shown in StratagemDialog) | USE_HEROIC_INTERVENTION (previewCpCost) | kit: stratagems.ts previewCpCost | — | CP shown in HI prompt + e2e → **Z3b** |
+| **[SW]** Countercharge / Grimnar's Mark discounted HI | (CP shown in StratagemDialog) | USE_HEROIC_INTERVENTION (previewCpCost) | kit: stratagems.ts previewCpCost | — | DONE z3c e405e3f7: HeroicInterventionDialog 11e (per-unit Leap to Defend / Into the Fray, codex CP) on g28 + e2e D/P |
 
 ## 7. Fight
 
@@ -155,6 +155,17 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Examine Board toggle on a reactive prompt | ReactiveDecisionUI.gd | — | — | — | → **Y5** |
 | Stratagem panel (S) | StratagemPanel; Main.gd:15968-16282 (calls use_stratagem directly — not an action in Godot) | USE_STRATAGEM (web) | kit: stratagems.ts (viewer list, CP, USE_STRATAGEM) | U, P (kit phone Stratagems tab) | desktop e2e of a use → **Y5** |
 
+### Mathhammer adapter gaps (owner **calc** unless noted; `MATHHAMMER_GAPS` in ui-kit/src/mathhammer.ts)
+
+| Godot capability | Status in the adapter | Owner |
+|---|---|---|
+| "Waaagh! Active" rule (auto-detected for ORKS) | no calc modifier set for Waaagh! | **calc** |
+| "Compare Weapons" | one combined run per selection | **calc** (side-by-side runs) |
+| "Compare Targets" / "Select Multiple Defenders" | one defender per scenario | **calc** |
+| "Custom Defender Stats" overrides | the adapter reads the live defender | **calc** (override groups) |
+| Several attacking units in one run | one unit (+ attached characters); the calc itself accepts several | **calc** / host |
+| Codex attack modifiers applied through codex hooks (ka'tah stances, detachment / datasheet rules) | only the generic EffectPrimitives flags reach the calc | **engine** (an attack-summary API) |
+
 ## 10. Codex prompts (Custodes / Space Wolves — this session's)
 
 | Feature | Godot surface | Engine actions | Web | e2e | Gap → owner |
@@ -179,7 +190,7 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Phase strip, End Phase + confirm, CP/VP, round, banners | Main.gd:4130,12867,6590 | kit: phase-bar.ts; board: hud.ts (interim) | U (kit), D P (board) | end-phase confirm → **Y5** |
 | Unit card / datasheet / army strip / roster | KeybindingManager.gd:107-130 | kit: unit-card.ts, phase-bar.ts army strip | D P (kit "datasheet opens", phone tabs) | — |
 | Game log (notes, filters, dice tab, step replay) | GameLogPanel.gd | kit: log.ts (log + dice) | U, P (dice tab) | notes / filters / step replay → **Y5** |
-| Hotkey help overlay; Mathhammer | Main.gd:13,6189 | — | — | **Y5** |
+| Hotkey help overlay; Mathhammer | Main.gd:13,6189 | — | — | hotkeys DONE z3c 0f6fece9 (hotkeys.ts: 74 KeybindingManager bindings, matches_action, HotkeyHelpOverlay card; e2e D/P); Mathhammer DONE z3c e31a4838 as a Combat Calc adapter (mathhammer.ts; gaps below) |
 | AI suggestion (K), AI speed, step-continue, turn summary | Main.gd:1932-2689 | — | — | **Y5** (panel) + AI owner |
 | Input: gamepad (70 scenarios), touch (4 + 2 tutorial) | Pad*.gd, VirtualCursor.gd, TouchInputAdapter.gd | phone = hasTouch contexts in kit/board e2e | P (taps only; no drag-gesture / long-press tests) | touch drag / long-press rotate e2e → **Z2**; gamepad: **deferred (gamepad)** — out of Phase 5 (user decision, 2026-12-22); the 70 `pad_*` Godot scenarios are deferred rows |
 | LAN / online lobby (codes), resume, disconnect dialog, turn timer HUD, hotseat handoff | MultiplayerLobby.gd, WebLobby.gd, Main.gd:12592-12649,2386; HandoffManager.gd | net: protocol (timer, presence) ; board: net-session.ts; e2e pages are harnesses | D only (board-net, ai-game) | lobby UI, disconnect dialog (kit row `use: []`), timer HUD, phone net e2e, PWA manifest / install / offline → **Y1** |
