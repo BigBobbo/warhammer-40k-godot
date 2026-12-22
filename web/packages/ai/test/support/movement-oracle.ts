@@ -44,7 +44,7 @@ import { handleFailedReinforcement } from '../../src/driver/reinforcement-fallba
 import { buildPrimaryAwareness, buildSecondaryAwareness } from '../../src/eval/awareness.ts';
 import type { Dict } from '../../src/gd.ts';
 import { vec } from '@w40k/engine/compat';
-import { afterMovementBegin, onUnitMoveBegun, type MoveDriverIo } from '../../src/driver/movement.ts';
+import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from '../../src/driver/movement.ts';
 import { ABILITY_EFFECTS, REPLAY_DIR, loadAiData } from './setup-oracle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- bundles are untyped JSON
@@ -366,6 +366,7 @@ function walk(b: Obj, source: ReturnType<typeof fromBundle>, recCtx: EngineConte
     const phaseKey = `${round}:${player}:${phase}`;
     if (phaseKey !== lastPhaseKey) {
       lastPhaseKey = phaseKey;
+      onPhaseChangedResets(mem);
       invalidatePhaseCaches(mem, phase, st, player);
     }
     if (!opts.noCommandAwareness && phase === Phase.COMMAND && !COMMAND_EARLY.has(String(recorded.type)) && !String(recorded.stratagem_id ?? '').startsWith('insane_bravery')) {
@@ -556,7 +557,8 @@ function checkStaging(c: AiContext, player: number, decision: Obj, state: State,
     block.shift();
   }
   let cursor = 0;
-  let mismatch = '';
+  const mismatch = '';
+  const rejected: string[] = [];
   const snap = cloneValue(state) as Obj;
   const io: MoveDriverIo = {
     submit: (a) => {
@@ -570,7 +572,10 @@ function checkStaging(c: AiContext, player: number, decision: Obj, state: State,
         }
         return { success: true };
       }
-      if (mismatch === '' && a.type !== 'STAGE_MODEL_MOVE') mismatch = `driver submitted ${JSON.stringify(a).slice(0, 300)} where godot recorded ${JSON.stringify(r ?? null).slice(0, 300)}`;
+      // Not the next recorded action: Godot's phase rejected it (a rejected
+      // STAGE or CONFIRM is not recorded). A wrong driver path shows up as
+      // recorded follow-ups left unconsumed at the end.
+      rejected.push(`${a.type}${a.type === 'STAGE_MODEL_MOVE' ? ' ' + String((a.payload as Obj).model_id) : ''}`);
       return { success: false, error: 'not in the recording' };
     },
     snapshot: () => snap,
@@ -580,7 +585,11 @@ function checkStaging(c: AiContext, player: number, decision: Obj, state: State,
   afterMovementBegin(c, player, dec, { success: true, awaiting_reroll: awaiting }, io, () => cap ?? 0);
   if (awaiting) onUnitMoveBegun(c, unitId, io, () => cap ?? 0);
   if (mismatch !== '') return mismatch;
-  if (cursor !== block.length) return `driver stopped after ${cursor}/${block.length} recorded follow-ups; next godot: ${JSON.stringify(block[cursor]).slice(0, 300)}`;
+  if (cursor !== block.length) {
+    const next = { ...block[cursor] };
+    delete next._replay_diffs;
+    return `driver stopped after ${cursor}/${block.length} recorded follow-ups (rejected: ${rejected.join(', ')}); next godot: ${JSON.stringify(next).slice(0, 300)}`;
+  }
   return '';
 }
 
