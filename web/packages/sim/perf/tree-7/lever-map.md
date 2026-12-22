@@ -84,3 +84,28 @@ Pool idle with Z5's guided shards: 0.4–0.7% of worker time on full games (tree
 | Cheaper rollout policy / adaptive stopping / per-root budget | — | — | They change the estimate or the criterion (see `tree-6/lever-map.md`). |
 
 The orks horizon runs (37.8 s, 87.6 s) are single runs. Full-game orks runs on the same tree vary by ±7% (145.7–165.9 s), so treat single-run deltas under ~10% as noise.
+
+## Who owns which lever (registry; updated 2026-12-22 21:30, newest claims from the coordinator and owners)
+
+| lever | tree-7 share (orks / ironhands) | owner(s) | status / commits |
+|---|---|---|---|
+| L1 targeting + LOS | 9.0% / 21.4% | **AI1** (kernels, content-keyed LOS cache), **Y4** (consumer; removes the never-hitting `memoHasEligibleTargets`) | kernels in tree 7 (AI1 2c143e836); the (shooter, target) content cache is open |
+| L2 objective control | 7.5% / 7.8% | **AI2** offered (21:25); patches go to the file owners Y1 (missions/oc.ts, control.ts), Z5 / Z3b / Z4 (oc hooks), Y3 (`flushDeferred` call site) | open: per-unit hoist of `oc_bonus` sums, skip impossible `model_oc` hooks, content-keyed per-unit OC |
+| L3 stratagem window offers (other than overwatch targeting) | 4.5% / 3.4% | **unowned** (C1 windows; Z* codex offers) | open |
+| L4a AI thinking: movement | 11.8% / 11.8% | **AI3** | open |
+| L4b AI thinking: other | 12.7% / 9.4% | **AI2** (charge-move, decideCharge internals), AI1 (shooting), AI4 (driver) | AI2 17117d29 obstacle discs (tree 8) |
+| L4c AI movement driver staging + confirm | 7.6% / 8.4% | **unowned** (AI4 driver + Y3 movement validate) | open |
+| L5 availableActions: charge / movement / fight / command | 4.5% / 5.8% | **Y5** charge, **Y3** movement, **Y6** fight | Y5 21643b2b and Y3 6f6fdd78 in tree 7; fight open |
+| L6 clone family | 4.7% / 5.4% | **C1** APIs (`cloneStructured` / `cloneForState` / `owned`, 3759df668 in tree 7); every owner swaps their sites | swaps open |
+| L7 GC | 5.3% / 5.2% | follows L6 + allocation-free geometry | — |
+| L8 geometry kernels (rest) / L9 engagement | 2.1% + 1.5% / 1.4% + 2.0% | **AI1** geometry; **AI2** ErSet cache | AI2 5c0b668e + cf7c30f1 (+ 8bd4ed81 harness) for tree 8 |
+| L10 codex per-query helpers | 6.4% / 4.2% | **Z5** SM `detection_range_bonus` (d3619514c, tree 8); **Z3** Custodes Scratch (9e5a44e55, in tree 7); others open | partly |
+| L11 per-query lookups | 2.3% / 2.8% | **AI2** (`attachedUnitTargetId` allocation-free, in tree 7) | rest open |
+| L12 fight runtime flush / reload | 2.3% / 0.9% | **Y6** | open |
+| L13 formatting | 0.4% / 0.3% | **Y5** (`chargeRangeCheck` gated on `SILENT_LOGGER`, in tree 7) | done for charge |
+| L14 JSON equality | 0.2% / 1.2% | **unowned** (C1 / Y1) | open |
+| L16 engine tail | 16.2% / 8.1% | phase owners; the cp3 regression `missions/secondary/state.ts json` is **Y1** | flagged |
+| worker / runner idle | 0.4–0.7% of wall | **Z5** guided shards (c02938c2f, in tree 7) | done |
+| canonical leaving-phase rebuild | — (correctness) | **Y3** 7b82f2a4 | tree 8 |
+
+Tree-8 queue (heads named so far): Y3 7b82f2a4; AI2 head (cf7c30f1, 5c0b668e, 17117d29, 8bd4ed81); Z5 d3619514c.
