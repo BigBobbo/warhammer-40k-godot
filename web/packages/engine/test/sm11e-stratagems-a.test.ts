@@ -72,6 +72,7 @@ import {
 import * as C from '../src/codex/astartes/common.ts';
 import { HIT_MINUS_ONE, SM_DISPATCHER, WOUND_MINUS_ONE, groupAIds, validate as smValidate } from '../src/codex/space_marines/codex.ts';
 import { smCodexACombat, unitIsHidden } from '../src/codex/space_marines/codex-a-combat.ts';
+import { UnportedRuleError } from '../src/phases/unported.ts';
 import { aiDoctrine, smCodexACommand, snaredObjectives } from '../src/codex/space_marines/codex-a-command.ts';
 import { fightMoveRecord, smCodexAMovement } from '../src/codex/space_marines/codex-a-movement.ts';
 import type { SmFightMovePhase } from '../src/codex/space_marines/codex-a-movement.ts';
@@ -447,6 +448,25 @@ test('B. ADAPTIVE STRATEGY + MIGHT OF THE MACHINE SPIRIT (command_phase_main)', 
 });
 
 // ===========================================================================
+test('unported-offer guard: a Godot-implemented SM row with no TS rule raises when its window opens (not a silent "no offer")', () => {
+  stage(ACTIVE);
+  phase(PHASE_SHOOTING);
+  const w = 'unit_selected_to_shoot';
+  const c = { phase: 'shooting', unit_id: 'U_HELLBLASTER_SQUAD_A' };
+  const st = sid(1, CSV_STORM);
+  assert.ok(offerIds(offers(1, w, c)).includes(st), 'every SM row ported: STORM OF DEVASTATION offered');
+  const g = smCodexACombat as unknown as { ported: string[] };
+  const saved = g.ported;
+  g.ported = saved.filter((id) => id !== CSV_STORM);
+  try {
+    assert.throws(() => offers(1, w, c), (e: unknown) => e instanceof UnportedRuleError && /STORM OF DEVASTATION/.test(String((e as Error).message)) && /SMCodex11e/.test(String((e as Error).message)),
+      'the window raises UnportedRuleError naming STORM OF DEVASTATION');
+  } finally {
+    g.ported = saved;
+  }
+  assert.ok(offerIds(offers(1, w, c)).includes(st), 'restored: offered again');
+});
+
 test('C. STORM OF DEVASTATION / HEADHUNTER / RELENTLESS ASSAULT / STRIKE FROM THE SHADOWS', () => {
   stage(ACTIVE);
   const st = sid(1, CSV_STORM);
