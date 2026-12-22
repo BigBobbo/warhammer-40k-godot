@@ -44,6 +44,7 @@ declare module 'node:fs' {
 }
 declare module 'node:zlib' {
   export function gunzipSync(buf: Uint8Array): Uint8Array;
+  export function gzipSync(buf: Uint8Array): Uint8Array;
 }
 declare module 'node:path' {
   export function join(...parts: string[]): string;

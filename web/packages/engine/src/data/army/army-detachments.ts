@@ -59,8 +59,20 @@ export function playerDetachments(player: number, factions: Obj): string[] {
 
 /** player_detachment_keys (:91). */
 export function playerDetachmentKeys(player: number, factions: Obj): string[] {
-  return playerDetachments(player, factions).map((n) => detKey(n));
+  if (player <= 0) return [];
+  // Memoized on the faction block's detachment fields (the only inputs of names_from_faction);
+  // not on object identity, as diffs mutate state.factions in place. A fresh array per call.
+  const f = factionOf(player, factions);
+  const fp = JSON.stringify([get(f, 'detachment', ''), get(f, 'detachments', [])]) ?? '';
+  let keys = DET_KEY_LISTS.get(fp);
+  if (keys === undefined) {
+    keys = playerDetachments(player, factions).map((n) => detKey(n));
+    if (DET_KEY_LISTS.size >= 1024) DET_KEY_LISTS.clear();
+    DET_KEY_LISTS.set(fp, keys);
+  }
+  return keys.slice();
 }
+const DET_KEY_LISTS = new Map<string, string[]>();
 
 /** player_has (:99). */
 export function playerHas(player: number, detName: string, factions: Obj): boolean {

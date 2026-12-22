@@ -27,6 +27,8 @@ import { openSelectedToMoveWindows, unitMovement } from './moves.ts';
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
 const FLAG_ERE_WE_GO = 'ork11e_ere_we_go';
+/** advance_roll_bonus: each module's dice-log type at its Godot site (MovementPhase.gd:1503-1527). */
+const ADVANCE_BONUS_LABELS: { readonly [script: string]: string } = { CustodesDetachments: 'Auric Eagle', SWDetachments11e: 'Encircling Jaws', OrkAbilities11e: 'Fuel-mixa Grot' };
 
 const hasKw = (u: Dict, k: string): boolean => keywordsOf(u).some((x) => String(x).toUpperCase() === k.toUpperCase());
 
@@ -146,7 +148,10 @@ export function processBeginAdvanceAfterWindows(m: MCtx, action: Action): Proces
     const bonus = twOverride === 0 ? gdInt(unit.flags?.[FLAG_ERE_WE_GO] ?? 0) : 0;
     let text = `Advance roll: ${roll} (M ${Math.trunc(moveInches)}" + ${roll}" = ${Math.trunc(moveInches + roll)}" total)`;
     if (bonus !== 0) text = `Advance roll: ${roll} ${bonus >= 0 ? '+' : ''}${bonus} (M ${Math.trunc(moveInches)}" + ${roll + bonus}" = ${Math.trunc(moveInches + roll + bonus)}" total)`;
-    m.tx.emit({ type: 'decision_required', kind: 'command_reroll', player, data: { unit_id: unitId, roll_type: 'advance_roll', original_rolls: [roll], total: roll, unit_name: unitName, context_text: text, free_ability_name: freeSource } });
+    // emit_signal("command_reroll_opportunity", unit_id, current_player, roll_context): the same
+    // shape as CommandPhase's (battle-shock.ts) — {unit_id, player, roll_context}.
+    const rollContext = { roll_type: 'advance_roll', original_rolls: [roll], total: roll, unit_id: unitId, unit_name: unitName, context_text: text, free_ability_name: freeSource };
+    m.tx.emit({ type: 'decision_required', kind: 'command_reroll', player, data: { unit_id: unitId, player, roll_context: rollContext } });
     m.ctx.logger.info(`MovementPhase: Command Re-roll available for ${unitName} advance — pausing for decision`);
     return result(true, [], '', { dice: [{ context: 'advance', n: 1, rolls: [roll] }], awaiting_reroll: true });
   }
@@ -188,11 +193,16 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
     dice("'ERE WE GO", advanceRoll, ewg);
     advanceRoll += ewg;
   }
-  // advance_roll_bonus: Auric Eagle (CustodesDetachments), Encircling Jaws (SWDetachments11e), Fuel-mixa Grot (OrkAbilities11e) — one hook.
+  // advance_roll_bonus: Auric Eagle (CustodesDetachments), Encircling Jaws (SWDetachments11e), Fuel-mixa Grot
+  // (OrkAbilities11e) — one hook name, but Godot calls each module at its own site with its own dice-log
+  // type and phase line (MovementPhase.gd:1503-1527), in that (HOOK_SPECS impls) order.
   if (isRoll) {
-    const ab = gdInt(m.ctx.codex.sum('advance_roll_bonus', henv, unit));
-    if (ab !== 0) {
-      dice('advance_roll_bonus', advanceRoll, ab);
+    for (const r of m.ctx.codex.results('advance_roll_bonus', henv, unit)) {
+      const ab = gdInt(r.value);
+      if (ab === 0) continue;
+      const label = ADVANCE_BONUS_LABELS[r.source.split('.')[0]] ?? r.source;
+      logPhase(m, `${label}: ${unitId} advance roll ${advanceRoll} ${ab >= 0 ? '+' : ''}${ab} = ${advanceRoll + ab}`);
+      dice(label, advanceRoll, ab);
       advanceRoll += ab;
     }
     const fv = (m.ctx.codex.first('fervour_bonus', henv, unitId) ?? { bonus: 0 }) as Dict;
@@ -200,8 +210,20 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
       dice('Fervour of the Ancients', advanceRoll, gdInt(fv.bonus));
       advanceRoll += gdInt(fv.bonus);
     }
-    // roll_bonus: SPEAR OF CHOGORIS (SMAbilitiesC) and ANGEL'S WRATH (SMAbilitiesA) share the hook name (two Godot calls).
-    if (m.ctx.codex.has('roll_bonus')) unported('3 Codex: Space Marines (Z5)', 'MovementPhase._resolve_advance_roll roll_bonus (SMAbilitiesC + SMAbilitiesA: one hook name, two calls)');
+    // SPEAR OF CHOGORIS (SMAbilitiesC, MovementPhase.gd:1536-1543) then ANGEL'S WRATH (SMAbilitiesA, :1544-1551):
+    // two Godot calls, two hooks (gen-codex-hooks SPLITS), both added.
+    const smc = (m.ctx.codex.first('sm_ability_c_roll_bonus', henv, unitId) ?? { bonus: 0, source: '' }) as Dict;
+    if (gdInt(smc.bonus) !== 0) {
+      logPhase(m, `${gdStr(smc.source)}: ${unitId} advance roll ${advanceRoll} ${gdInt(smc.bonus) >= 0 ? '+' : ''}${gdInt(smc.bonus)} = ${advanceRoll + gdInt(smc.bonus)}`);
+      dice('Spear of Chogoris', advanceRoll, gdInt(smc.bonus));
+      advanceRoll += gdInt(smc.bonus);
+    }
+    const sma = (m.ctx.codex.first('sm_ability_a_roll_bonus', henv, unitId) ?? { bonus: 0, source: '' }) as Dict;
+    if (gdInt(sma.bonus) !== 0) {
+      logPhase(m, `${gdStr(sma.source)}: ${unitId} advance roll ${advanceRoll} ${gdInt(sma.bonus) >= 0 ? '+' : ''}${gdInt(sma.bonus)} = ${advanceRoll + gdInt(sma.bonus)}`);
+      dice(gdStr(sma.source), advanceRoll, gdInt(sma.bonus));
+      advanceRoll += gdInt(sma.bonus);
+    }
   }
   const totalMove = moveInches + advanceRoll;
   const pivot = pivotValueForUnit(unit);

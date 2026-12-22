@@ -154,6 +154,46 @@ test('scripted decider: a window the bundle did not record next is a divergence'
   assert.throws(() => dispatch(ctx, game(), { type: 'END_TEST', player: 2 }), WindowDecisionDivergence);
 });
 
+// Strict scripted decider (Z5's harness gap): a recorded decision the engine's
+// offers cannot honour throws instead of silently replaying a different game.
+{
+  const req = { player: 2, window_id: 'after_enemy_shooting', phase_type: 8, ctx: {} };
+  const fo = { stratagem_id: 'fire_overwatch_11e', name: 'FIRE OVERWATCH', cp_cost: 1, targets: [{ unit_id: 'U_A', label: 'A' }] };
+  const codex = { stratagem_id: 'dakkastorm', name: 'DAKKASTORM', cp_cost: 1, targets: [{ unit_id: 'U_B', label: 'B' }] };
+  const use = (sid: string, tid: string) => ({ use: true, stratagem_id: sid, target_unit_id: tid });
+  const rec = (decision: Obj, offers?: Obj[]) => ({ seq: 7, player: 2, window_id: 'after_enemy_shooting', decision, ...(offers === undefined ? {} : { offers }) });
+  const divergence = (frag: string) => (e: unknown) => e instanceof WindowDecisionDivergence && e.message.includes(frag);
+
+  test('scripted decider: Godot used a stratagem the engine did not offer -> divergence naming both offer lists', () => {
+    const d = new ScriptedWindowDecider([rec(use('dakkastorm', 'U_B'), [fo, codex])]);
+    assert.throws(() => d.decide(req, [fo], {} as never), (e: unknown) => divergence('did not offer')(e)
+      && (e as Error).message.includes('engine offers: fire_overwatch_11e[U_A]')
+      && (e as Error).message.includes('recorded offers: fire_overwatch_11e[U_A]; dakkastorm[U_B]'));
+    // also without recorded offers, and in non-strict mode
+    assert.throws(() => new ScriptedWindowDecider([rec(use('dakkastorm', 'U_B'))]).decide(req, [fo], {} as never), divergence('(not recorded)'));
+    assert.throws(() => new ScriptedWindowDecider([rec(use('dakkastorm', 'U_B'), [fo, codex])], { strict: false }).decide(req, [fo], {} as never), divergence('did not offer'));
+  });
+
+  test('scripted decider: a recorded target missing from the engine offer -> divergence', () => {
+    const d = new ScriptedWindowDecider([rec(use('fire_overwatch_11e', 'U_Z'))]);
+    assert.throws(() => d.decide(req, [fo], {} as never), divergence('not a target of the engine'));
+  });
+
+  test('scripted decider: a different offer set -> divergence (strict) / recorded only (strict: false)', () => {
+    assert.throws(() => new ScriptedWindowDecider([rec({ use: false }, [fo, codex])]).decide(req, [fo], {} as never), divergence('offers differ'));
+    const lax = new ScriptedWindowDecider([rec({ use: false }, [fo, codex])], { strict: false });
+    assert.deepEqual(lax.decide(req, [fo], {} as never), { use: false });
+    assert.equal(lax.offerMismatches.length, 1);
+  });
+
+  test('scripted decider: matching offers and an offered choice are answered', () => {
+    const d = new ScriptedWindowDecider([rec(use('fire_overwatch_11e', 'U_A'), [fo])]);
+    assert.deepEqual(d.decide(req, [structuredClone(fo)], {} as never), use('fire_overwatch_11e', 'U_A'));
+    assert.ok(d.done);
+    assert.deepEqual(d.offerMismatches, []);
+  });
+}
+
 test('an AI seat with no decider stops at the unported AI decision', () => {
   const ctx = ctxFor(() => true, null);
   assert.throws(() => dispatch(ctx, game(), { type: 'END_TEST', player: 2 }), (e: unknown) => e instanceof UnportedRuleError && e.item.startsWith('4'));
