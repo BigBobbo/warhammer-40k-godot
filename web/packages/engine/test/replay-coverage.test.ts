@@ -20,7 +20,7 @@ test('replay:coverage prints one row per corpus game and a total', () => {
   let reached = 0;
   let total = 0;
   for (const r of rows) {
-    const m = /\s(\d+)\/(\d+)\s+[\d.]+%\s+\d+\s+(COMPLETE|(no_handler|unported_action|rejected|hash_mismatch|phase_mismatch|initial_hash_mismatch) at #-?\d+ \S+ in \S+)/.exec(r);
+    const m = /\s(\d+)\/(\d+)\s+[\d.]+%\s+\d+\s+(COMPLETE|(no_handler|unported_action|unported_rule|rng_counter_mismatch|rejected|hash_mismatch|phase_mismatch|initial_hash_mismatch) at #-?\d+ \S+ in \S+)/.exec(r);
     assert.ok(m, `row: ${r}`);
     assert.ok(Number(m[1]) <= Number(m[2]));
     reached += Number(m[1]);

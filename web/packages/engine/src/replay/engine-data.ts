@@ -1,18 +1,9 @@
-// The data tables a replayed game reads from ctx.data (Godot loaded them at
-// start-up): the stratagem tables and UnitAbilityManager's ability tables,
-// read once from src/data/generated.
-import { readFileSync } from 'node:fs';
+// Kept for imports from item 2.14 (session Y5): the replay data tables are
+// node-data.ts's full ctx.data set (a superset of the stratagem + ability
+// tables this file used to load).
+import type { EngineData } from '../engine/context.ts';
+import { nodeEngineData } from './node-data.ts';
 
-const GEN = new URL('../data/generated/', import.meta.url);
-let cache: { [key: string]: unknown } | null = null;
-
-export function engineDataTables(): { [key: string]: unknown } {
-  if (cache === null) {
-    const read = (name: string): unknown => JSON.parse(readFileSync(new URL(name, GEN), 'utf8'));
-    cache = {
-      stratagems: { faction: read('stratagems-faction.json'), core: read('stratagems-core.json') },
-      abilityTables: read('abilities-tables.json'),
-    };
-  }
-  return cache;
+export function engineDataTables(): EngineData {
+  return nodeEngineData();
 }

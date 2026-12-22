@@ -3,11 +3,11 @@
 //
 //   node web/packages/engine/src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects]
 //        [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] [--segments=PHASE[,PHASE...]] [--assist-entry] FILE...
-// --assist-entry (with --segments, diagnostics): when the phase a segment's entry
-// completes is unported, its exit is Godot's recorded writes of the entry step
-// (segments.ts assistUnportedEntry). Not a parity result.
 // --segments (engine mode): per-phase segment replay (segments.ts): every stretch
 // Godot spent in PHASE, each from Godot's own state at its entry; one line per segment.
+// --assist-entry (with --segments, diagnostics): when the phase a segment leaves has
+// no handler, take its exit writes from Godot's entry transition (segments.ts
+// assistUnportedEntry); the segment line says how many paths were taken.
 // --assist-residuals (engine mode, diagnostics): apply the hidden writes Godot
 // recorded in the diff goldens of the SAME game (codex hooks not ported yet) at
 // their hash points, and print each one (assist.ts). Not a parity result.

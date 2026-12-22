@@ -6,7 +6,7 @@
 //            from the codex function's guard return (neutralFrom)
 //   impls    the Godot codex functions (file:line) a Phase 3 port registers
 //   sites    the Godot call sites (file:line caller) a Phase 2 port calls the hook from
-// 275 hooks, 679 call sites.
+// 286 hooks, 682 call sites.
 
 import type { V } from '../compat/f32.ts';
 
@@ -33,10 +33,10 @@ export interface HookArgs {
   any_consolidation_mode: [unit_id: string];
   ap_worsen: [target_unit: Dict];
   apply: [strat: Dict, target_unit_id: string, ctx: Dict];
-  apply_hit_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[]];
+  apply_hit_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[], board?: Dict];
   apply_keyword_grants: [player: number];
-  apply_list_build: [unit_id: string, unit: Dict];
-  apply_wound_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[]];
+  apply_list_build: [unit_id: string, unit: Dict, detachment?: unknown];
+  apply_wound_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[], strength?: number, toughness?: number];
   arae_shrike_violation: [arriving_unit_id: string, pos: V, base_radius_px: number];
   ard_as_nails_applies: [u: Dict];
   ard_as_nails_roll_modifier: [u: Dict];
@@ -87,6 +87,8 @@ export interface HookArgs {
   disembark_range_ok: [unit_id: string, range_result: Dict, setup_range_inches: number];
   disembark_setup_errors: [unit_id: string, positions: unknown];
   display: [slug: string];
+  doctrine_extra_selections: [player: number, doctrine: string];
+  doctrine_extra_source: [player: number, doctrine: string];
   drop_pod_landed: [unit_id: string];
   eligible_targets: [strat: Dict, player: number, window_id: string, ctx: Dict];
   embark_block_reason: [transport_id: string];
@@ -185,6 +187,7 @@ export interface HookArgs {
   names_from_faction: [faction: Dict];
   note_ranged_hits: [actor: Dict, weapon_id: string, target_unit_id: string, hits: number];
   oc_bonus: [u: Dict];
+  oc_bonus_ungated: [u: Dict];
   omni_scramblers_denial_retired: [unit: Dict];
   on_action_applied: [phase_name: string];
   on_action_begin: [action_type: string];
@@ -222,7 +225,6 @@ export interface HookArgs {
   ranged_damage_bonus: [shooter: Dict, weapon_profile: Dict];
   ranged_strength_bonus: [attacker_unit: Dict, target_unit: Dict, board?: Dict];
   rapid_fire_grant: [actor_unit: Dict, weapon_profile: Dict];
-  record_cp_discount: [player: number, target_unit_id: string, strat_name: string];
   record_stratagem_override: [ov: Dict];
   redeploy_enhancement: [player: number];
   redeploy_entry: [player: number];
@@ -249,6 +251,11 @@ export interface HookArgs {
   single_reroll_available: [attacker_unit: Dict, stage: string, is_melee?: boolean];
   single_reroll_spend_diffs: [attacker_unit_id: string, stage: string];
   skip_doctrine_diffs: [player: number];
+  sm_ability_a_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  sm_ability_a_record_cp_discount: [player: number, target_unit_id: string];
+  sm_ability_c_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  sm_detachment_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  sm_detachment_record_cp_discount: [disc: Dict];
   smoky_gubbinz_cover: [target_unit: Dict, attacker_model: Dict];
   snap_block_reason: [target: Dict];
   snap_hit_threshold: [actor_unit: Dict];
@@ -257,9 +264,13 @@ export interface HookArgs {
   split_diffs: [unit_id: string];
   split_kind: [unit_id: string];
   splittable_units: [player: number];
-  stratagem_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  stratagem_cp_discount: [strat_name: string, target_unit_id: string];
   stratagem_override: [player: number, stratagem_id: string, target_unit_id: string];
   strength_bonus: [attacker: Dict, weapon_id: string, board?: Dict];
+  sw_ability_cp_discount: [player: number, target_unit_id: string];
+  sw_ability_record_cp_discount: [player: number, target_unit_id: string, strat_name: string];
+  sw_detachment_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  sw_detachment_record_cp_discount: [disc: Dict];
   sweeping_advance_candidates: [units_that_fought: unknown[]];
   swift_ruin_applies: [player: number, strat: Dict, target_unit_id: string];
   swift_ruin_record: [player: number];
@@ -366,6 +377,8 @@ export interface HookResult {
   disembark_range_ok: boolean;
   disembark_setup_errors: unknown[];
   display: string;
+  doctrine_extra_selections: number;
+  doctrine_extra_source: string;
   drop_pod_landed: Dict;
   eligible_targets: unknown[];
   embark_block_reason: string;
@@ -464,6 +477,7 @@ export interface HookResult {
   names_from_faction: unknown[];
   note_ranged_hits: void;
   oc_bonus: number;
+  oc_bonus_ungated: number;
   omni_scramblers_denial_retired: boolean;
   on_action_applied: unknown[];
   on_action_begin: void;
@@ -501,7 +515,6 @@ export interface HookResult {
   ranged_damage_bonus: number;
   ranged_strength_bonus: number;
   rapid_fire_grant: number;
-  record_cp_discount: void;
   record_stratagem_override: unknown[];
   redeploy_enhancement: Dict;
   redeploy_entry: Dict;
@@ -528,6 +541,11 @@ export interface HookResult {
   single_reroll_available: boolean;
   single_reroll_spend_diffs: unknown[];
   skip_doctrine_diffs: Dict;
+  sm_ability_a_cp_discount: number;
+  sm_ability_a_record_cp_discount: void;
+  sm_ability_c_cp_discount: number;
+  sm_detachment_cp_discount: Dict;
+  sm_detachment_record_cp_discount: unknown[];
   smoky_gubbinz_cover: boolean;
   snap_block_reason: string;
   snap_hit_threshold: number;
@@ -536,9 +554,13 @@ export interface HookResult {
   split_diffs: Dict;
   split_kind: string;
   splittable_units: unknown[];
-  stratagem_cp_discount: Dict;
+  stratagem_cp_discount: number;
   stratagem_override: Dict;
   strength_bonus: Dict;
+  sw_ability_cp_discount: number;
+  sw_ability_record_cp_discount: void;
+  sw_detachment_cp_discount: Dict;
+  sw_detachment_record_cp_discount: unknown[];
   sweeping_advance_candidates: unknown[];
   swift_ruin_applies: boolean;
   swift_ruin_record: void;
@@ -589,10 +611,10 @@ export interface HookKinds {
   allowed_dispositions: 'concat';
   allows_battle_shocked_target: 'any';
   allows_first_round_ingress: 'any';
-  anti_threshold: 'sum';
+  anti_threshold: 'first';
   any_consolidation_mode: 'any';
   ap_worsen: 'sum';
-  apply: 'concat';
+  apply: 'first';
   apply_hit_bits: 'fold';
   apply_keyword_grants: 'concat';
   apply_list_build: 'each';
@@ -647,6 +669,8 @@ export interface HookKinds {
   disembark_range_ok: 'any';
   disembark_setup_errors: 'concat';
   display: 'first';
+  doctrine_extra_selections: 'sum';
+  doctrine_extra_source: 'first';
   drop_pod_landed: 'first';
   eligible_targets: 'concat';
   embark_block_reason: 'first';
@@ -723,7 +747,7 @@ export interface HookKinds {
   machine_spirit_consume: 'each';
   magna_imperator_available: 'any';
   magna_imperator_consume: 'each';
-  magna_pick_index: 'sum';
+  magna_pick_index: 'first';
   may_select_advanced_unit_to_shoot: 'any';
   melee_cleave: 'sum';
   melee_hit_effects: 'first';
@@ -745,6 +769,7 @@ export interface HookKinds {
   names_from_faction: 'concat';
   note_ranged_hits: 'each';
   oc_bonus: 'sum';
+  oc_bonus_ungated: 'sum';
   omni_scramblers_denial_retired: 'any';
   on_action_applied: 'concat';
   on_action_begin: 'each';
@@ -782,7 +807,6 @@ export interface HookKinds {
   ranged_damage_bonus: 'sum';
   ranged_strength_bonus: 'sum';
   rapid_fire_grant: 'sum';
-  record_cp_discount: 'each';
   record_stratagem_override: 'concat';
   redeploy_enhancement: 'first';
   redeploy_entry: 'first';
@@ -809,6 +833,11 @@ export interface HookKinds {
   single_reroll_available: 'any';
   single_reroll_spend_diffs: 'concat';
   skip_doctrine_diffs: 'first';
+  sm_ability_a_cp_discount: 'sum';
+  sm_ability_a_record_cp_discount: 'each';
+  sm_ability_c_cp_discount: 'sum';
+  sm_detachment_cp_discount: 'first';
+  sm_detachment_record_cp_discount: 'concat';
   smoky_gubbinz_cover: 'any';
   snap_block_reason: 'first';
   snap_hit_threshold: 'sum';
@@ -817,9 +846,13 @@ export interface HookKinds {
   split_diffs: 'first';
   split_kind: 'first';
   splittable_units: 'concat';
-  stratagem_cp_discount: 'first';
+  stratagem_cp_discount: 'sum';
   stratagem_override: 'first';
   strength_bonus: 'first';
+  sw_ability_cp_discount: 'sum';
+  sw_ability_record_cp_discount: 'each';
+  sw_detachment_cp_discount: 'first';
+  sw_detachment_record_cp_discount: 'concat';
   sweeping_advance_candidates: 'concat';
   swift_ruin_applies: 'any';
   swift_ruin_record: 'each';
@@ -863,6 +896,8 @@ export interface HookSpec {
   readonly neutralFrom: string;
   readonly impls: readonly string[];
   readonly sites: readonly string[];
+  /** The Godot function name when it differs from the hook name (gen-codex-hooks SPLITS). */
+  readonly godotName?: string;
 }
 
 export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly kind: HookKinds[K] } } = {
@@ -923,7 +958,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "movement",
     kind: "sum",
     neutral: 0,
-    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:707 (int, no constant return: neutral 0 ASSUMED)",
+    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:707 (int, no constant return: neutral 0 ASSUMED); OVERRIDE note: one site per module (MovementPhase.gd:1505 Custodes, :1513 SW, :1521 OrkAbilities11e(unit_id) only when is_roll); the Ork impl accepts a unit id or dict",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:707","scripts/codex/space_wolves/SWDetachments11e.gd:193","scripts/codex/orks/OrkAbilities11e.gd:953"],
     sites: [
       "phases/MovementPhase.gd:1505 _resolve_advance_roll -> CustodesDetachments",
@@ -1018,9 +1053,9 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   anti_threshold: {
     section: "rules",
-    kind: "sum",
-    neutral: 0,
-    neutralFrom: "scripts/codex/orks/OrkEnhancements11e.gd:744 (int, no constant return: neutral 0 ASSUMED)",
+    kind: "first",
+    neutral: 6,
+    neutralFrom: "scripts/codex/orks/OrkEnhancements11e.gd:744 (int, no constant return: neutral 0 ASSUMED); OVERRIDE kind first, neutral 6: OrkEnhancements11e.gd:744 best := 6; RulesEngine.gd:3194 mini(critical_wound_threshold, anti_threshold(...))",
     impls: ["scripts/codex/orks/OrkEnhancements11e.gd:744"],
     sites: [
       "autoloads/RulesEngine.gd:1805 _resolve_overwatch_assignment -> OrkEnhancements11e",
@@ -1050,9 +1085,8 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   apply: {
     section: "stratagems",
-    kind: "concat",
-    neutral: [],
-    neutralFrom: "scripts/codex/custodes/CustodesCodex11e.gd:129 (first return; no negative guard found)",
+    kind: "first",
+    neutralFrom: "scripts/codex/custodes/CustodesCodex11e.gd:129 (first return; no negative guard found); OVERRIDE kind first: StratagemManager.gd:1898 codex_for(strat).apply returns Array | {diffs, followup} from the one owning dispatcher (SMCodex11e.gd:197-203)",
     impls: ["scripts/codex/custodes/CustodesCodex11e.gd:124","scripts/codex/space_marines/SMCodex11e.gd:198","scripts/codex/space_wolves/SWCodex11e.gd:119","scripts/stratagems/ork_codex/OrkCodex11e.gd:116"],
     sites: [
       "autoloads/StratagemManager.gd:1898 _apply_stratagem_effects -> CustodesCodex11e|SMCodex11e|SWCodex11e|OrkCodex11e",
@@ -1062,7 +1096,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "rules",
     kind: "fold",
     foldArg: 0,
-    neutralFrom: "scripts/codex/space_marines/SMCodex11e.gd:302 (returns argument \"bits\" unchanged when no rule applies)",
+    neutralFrom: "scripts/codex/space_marines/SMCodex11e.gd:302 (returns argument \"bits\" unchanged when no rule applies); OVERRIDE params: SM/SW order (SMCodex11e.gd:302) + trailing board for CustodesCodex11e.gd:217 (bits, a, t, is_melee, board, ledger); sites consult their own subset: ranged RulesEngine.gd:2822-2824 Custodes+SM, melee :14537-14541 Custodes+SW+SM (CodexHooks.foldOf)",
     impls: ["scripts/codex/custodes/CustodesCodex11e.gd:217","scripts/codex/space_marines/SMCodex11e.gd:302","scripts/codex/space_wolves/SWCodex11e.gd:196"],
     sites: [
       "autoloads/RulesEngine.gd:2822 _resolve_assignment_hits -> CustodesCodex11e",
@@ -1090,7 +1124,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "army",
     kind: "each",
     neutral: null,
-    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:959 (void)",
+    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:959 (void); OVERRIDE params: + optional detachment, OrkEnhancements11e.gd:369 apply_list_build(unit_id, unit, detachment) as ArmyListManager.gd:301 / :794 call it",
     impls: ["scripts/codex/space_wolves/SWAbilities11e.gd:959","scripts/codex/space_marines/SMAbilitiesB.gd:917","scripts/codex/space_marines/SMAbilitiesA.gd:1265","scripts/codex/orks/OrkEnhancements11e.gd:369","scripts/codex/custodes/CustodesEnhancements.gd:350","scripts/codex/space_wolves/SWEnhancements11e.gd:163","scripts/codex/space_marines/SMDetachmentsA.gd:347"],
     sites: [
       "autoloads/ArmyListManager.gd:276 load_army_list -> SWAbilities11e",
@@ -1110,7 +1144,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "rules",
     kind: "fold",
     foldArg: 0,
-    neutralFrom: "scripts/codex/space_wolves/SWCodex11e.gd:209 (returns argument \"bits\" unchanged when no rule applies)",
+    neutralFrom: "scripts/codex/space_wolves/SWCodex11e.gd:209 (returns argument \"bits\" unchanged when no rule applies); OVERRIDE params: SM/SW order (SMCodex11e.gd:315) + trailing strength, toughness for CustodesCodex11e.gd:241; ranged RulesEngine.gd:3328-3330 SW+SM only, melee :14843-14847 Custodes+SW+SM (CodexHooks.foldOf)",
     impls: ["scripts/codex/space_wolves/SWCodex11e.gd:209","scripts/codex/space_marines/SMCodex11e.gd:315","scripts/codex/custodes/CustodesCodex11e.gd:241"],
     sites: [
       "autoloads/RulesEngine.gd:3328 _resolve_assignment_wounds -> SWCodex11e",
@@ -1423,7 +1457,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "charge",
     kind: "sum",
     neutral: 0,
-    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:317 (guard return)",
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:317 (guard return); OVERRIDE note: one site per module (ChargePhase.gd:809 Custodes, :814 SW, :819 SMDetachmentsB, :826 OrkAbilities11e(unit_id) -> {bonus, sources}, logged); the registered Ork impl returns the bonus, codex/orks chargeRollBonus gives the sources",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:711","scripts/codex/space_wolves/SWDetachments11e.gd:200","scripts/codex/space_marines/SMDetachmentsB.gd:315","scripts/codex/orks/OrkAbilities11e.gd:932"],
     sites: [
       "phases/ChargePhase.gd:809 _resolve_charge_roll -> CustodesDetachments",
@@ -1603,7 +1637,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   defence_mods_now: {
     section: "rules",
     kind: "first",
-    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:882 (NOT DERIVED: first return \"defence_mods(target_unit, _phase() == PH_FIGHT)\"; the Phase 2 call site supplies the codex-free value)",
+    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:882 (NOT DERIVED: first return \"defence_mods(target_unit, _phase() == PH_FIGHT)\"; the Phase 2 call site supplies the codex-free value); OVERRIDE note: EffectPrimitives.gd:619-623 / 749-750 / 799-800 read the Ork and Custodes answers field by field (lowest positive invuln, maxi of ap_worsen / damage_minus): src/effects/query.ts combines CodexHooks.results",
     impls: ["scripts/codex/orks/OrkAbilities11e.gd:881","scripts/codex/custodes/CustodesAbilities.gd:553"],
     sites: [
       "autoloads/EffectPrimitives.gd:619 get_effect_invuln -> OrkAbilities11e",
@@ -1682,6 +1716,27 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     sites: [
       "phases/FormationsPhase.gd:1371 get_available_actions -> SWAbilities11e",
       "phases/FormationsPhase.gd:1380 get_available_actions -> SMAbilitiesC",
+    ],
+  },
+  doctrine_extra_selections: {
+    section: "other",
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:297 (int, no constant return: neutral 0 ASSUMED)",
+    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:297"],
+    sites: [
+      "scripts/codex/space_wolves/SWArmyRules11e.gd:133 doctrine_limit -> SMDetachmentsB",
+      "scripts/codex/space_wolves/SWArmyRules11e.gd:138 doctrine_limit -> SMDetachmentsB",
+    ],
+  },
+  doctrine_extra_source: {
+    section: "other",
+    kind: "first",
+    neutral: "",
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:308 (NOT DERIVED: first return \"str(RULE_NAMES[det])\"; the Phase 2 call site supplies the codex-free value); OVERRIDE neutral \"\": SMDetachmentsB.gd:309 returns \"\" when no Mastery detachment applies",
+    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:305"],
+    sites: [
+      "scripts/codex/space_wolves/SWArmyRules11e.gd:407 build_command_ui -> SMDetachmentsB",
     ],
   },
   drop_pod_landed: {
@@ -2524,9 +2579,9 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   magna_pick_index: {
     section: "rules",
-    kind: "sum",
-    neutral: 0,
-    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:597 (int, no constant return: neutral 0 ASSUMED)",
+    kind: "first",
+    neutral: -1,
+    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:597 (int, no constant return: neutral 0 ASSUMED); OVERRIDE kind first, neutral -1: CustodesDetachments.gd:597-605 returns an index or -1; RulesEngine.gd:10312 `if i < 0: return`",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:597"],
     sites: [
       "autoloads/RulesEngine.gd:10312 cus11e_magna_reroll_hit -> CustodesDetachments",
@@ -2778,13 +2833,23 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     kind: "sum",
     neutral: 0,
     neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:463 (guard return)",
-    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:461","scripts/codex/space_marines/SMCodexB.gd:232","scripts/codex/space_wolves/SWArmyRules11e.gd:481","scripts/codex/custodes/CustodesDetachments.gd:660"],
+    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:461","scripts/codex/space_marines/SMCodexB.gd:232","scripts/codex/custodes/CustodesDetachments.gd:660"],
     sites: [
       "autoloads/MissionManager.gd:676 model_oc -> SMDetachmentsB",
       "autoloads/MissionManager.gd:678 model_oc -> SMCodexB",
-      "autoloads/MissionManager.gd:685 model_oc -> SWArmyRules11e",
       "autoloads/MissionManager.gd:701 _custodes_11e_oc_bonus -> CustodesDetachments",
     ],
+  },
+  oc_bonus_ungated: {
+    section: "missions",
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/space_wolves/SWArmyRules11e.gd:483 (guard return)",
+    impls: ["scripts/codex/space_wolves/SWArmyRules11e.gd:481"],
+    sites: [
+      "autoloads/MissionManager.gd:685 model_oc -> SWArmyRules11e",
+    ],
+    godotName: "oc_bonus",
   },
   omni_scramblers_denial_retired: {
     section: "state",
@@ -3201,24 +3266,11 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "rules",
     kind: "sum",
     neutral: 0,
-    neutralFrom: "scripts/codex/orks/OrkEnhancements11e.gd:811 (guard return)",
+    neutralFrom: "scripts/codex/orks/OrkEnhancements11e.gd:811 (guard return); OVERRIDE note: the sites take maxi(weapon value, hook) (RulesEngine.gd:2341, :4545); one implementation, sum = its value",
     impls: ["scripts/codex/orks/OrkEnhancements11e.gd:809"],
     sites: [
       "autoloads/RulesEngine.gd:2341 _resolve_assignment_hits -> OrkEnhancements11e",
       "autoloads/RulesEngine.gd:4545 _resolve_assignment -> OrkEnhancements11e",
-    ],
-  },
-  record_cp_discount: {
-    section: "stratagems",
-    kind: "each",
-    neutral: null,
-    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:855 (void)",
-    impls: ["scripts/codex/space_wolves/SWAbilities11e.gd:855","scripts/codex/space_marines/SMAbilitiesA.gd:963","scripts/codex/space_wolves/SWDetachments11e.gd:149","scripts/codex/space_marines/SMDetachmentsB.gd:521"],
-    sites: [
-      "autoloads/StratagemManager.gd:1373 use_stratagem -> SWAbilities11e",
-      "autoloads/StratagemManager.gd:1377 use_stratagem -> SMAbilitiesA",
-      "autoloads/StratagemManager.gd:1399 use_stratagem -> SWDetachments11e",
-      "autoloads/StratagemManager.gd:1405 use_stratagem -> SMDetachmentsB",
     ],
   },
   record_stratagem_override: {
@@ -3513,6 +3565,67 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
       "phases/CommandPhase.gd:1672 _handle_sw11e_doctrine -> SWArmyRules11e",
     ],
   },
+  sm_ability_a_cp_discount: {
+    section: "stratagems",
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesA.gd:956 (guard return)",
+    impls: ["scripts/codex/space_marines/SMAbilitiesA.gd:954"],
+    sites: [
+      "autoloads/StratagemManager.gd:117 preview_cp_cost -> SMAbilitiesA",
+      "autoloads/StratagemManager.gd:1028 can_use_stratagem -> SMAbilitiesA",
+      "autoloads/StratagemManager.gd:1375 use_stratagem -> SMAbilitiesA",
+    ],
+    godotName: "stratagem_cp_discount",
+  },
+  sm_ability_a_record_cp_discount: {
+    section: "stratagems",
+    kind: "each",
+    neutral: null,
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesA.gd:963 (void)",
+    impls: ["scripts/codex/space_marines/SMAbilitiesA.gd:963"],
+    sites: [
+      "autoloads/StratagemManager.gd:1377 use_stratagem -> SMAbilitiesA",
+    ],
+    godotName: "record_cp_discount",
+  },
+  sm_ability_c_cp_discount: {
+    section: "stratagems",
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesC.gd:850 (guard return)",
+    impls: ["scripts/codex/space_marines/SMAbilitiesC.gd:848"],
+    sites: [
+      "autoloads/StratagemManager.gd:116 preview_cp_cost -> SMAbilitiesC",
+      "autoloads/StratagemManager.gd:1026 can_use_stratagem -> SMAbilitiesC",
+      "autoloads/StratagemManager.gd:1408 use_stratagem -> SMAbilitiesC",
+    ],
+    godotName: "stratagem_cp_discount",
+  },
+  sm_detachment_cp_discount: {
+    section: "stratagems",
+    kind: "first",
+    neutral: {},
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:491 (guard return)",
+    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:489"],
+    sites: [
+      "autoloads/StratagemManager.gd:115 preview_cp_cost -> SMDetachmentsB",
+      "autoloads/StratagemManager.gd:1024 can_use_stratagem -> SMDetachmentsB",
+      "autoloads/StratagemManager.gd:1402 use_stratagem -> SMDetachmentsB",
+    ],
+    godotName: "stratagem_cp_discount",
+  },
+  sm_detachment_record_cp_discount: {
+    section: "stratagems",
+    kind: "concat",
+    neutral: [],
+    neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:523 (guard return)",
+    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:521"],
+    sites: [
+      "autoloads/StratagemManager.gd:1405 use_stratagem -> SMDetachmentsB",
+    ],
+    godotName: "record_cp_discount",
+  },
   smoky_gubbinz_cover: {
     section: "missions",
     kind: "any",
@@ -3600,25 +3713,13 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   stratagem_cp_discount: {
     section: "stratagems",
-    kind: "first",
-    neutral: {},
-    neutralFrom: "scripts/codex/space_wolves/SWDetachments11e.gd:135 (guard return)",
-    impls: ["scripts/codex/space_wolves/SWDetachments11e.gd:133","scripts/codex/space_marines/SMDetachmentsB.gd:489","scripts/codex/space_marines/SMAbilitiesC.gd:848","scripts/codex/space_marines/SMAbilitiesA.gd:954","scripts/codex/orks/OrkAbilities11e.gd:1061","scripts/codex/space_wolves/SWAbilities11e.gd:846"],
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/orks/OrkAbilities11e.gd:1063 (guard return); OVERRIDE note: per-module sites with different shapes (StratagemManager.gd:1010 OrkAbilities11e(strat_name, target_unit_id) -> int; :1013 SWAbilities11e(player, target); :1024-1028 SM modules); the Ork impl takes (strat_name, target_unit_id), as :1010, and answers undefined when no discount",
+    impls: ["scripts/codex/orks/OrkAbilities11e.gd:1061"],
     sites: [
-      "autoloads/StratagemManager.gd:104 _sw11e_cp_discount -> SWDetachments11e",
-      "autoloads/StratagemManager.gd:115 preview_cp_cost -> SMDetachmentsB",
-      "autoloads/StratagemManager.gd:116 preview_cp_cost -> SMAbilitiesC",
-      "autoloads/StratagemManager.gd:117 preview_cp_cost -> SMAbilitiesA",
       "autoloads/StratagemManager.gd:1010 can_use_stratagem -> OrkAbilities11e",
-      "autoloads/StratagemManager.gd:1013 can_use_stratagem -> SWAbilities11e",
-      "autoloads/StratagemManager.gd:1024 can_use_stratagem -> SMDetachmentsB",
-      "autoloads/StratagemManager.gd:1026 can_use_stratagem -> SMAbilitiesC",
-      "autoloads/StratagemManager.gd:1028 can_use_stratagem -> SMAbilitiesA",
       "autoloads/StratagemManager.gd:1366 use_stratagem -> OrkAbilities11e",
-      "autoloads/StratagemManager.gd:1371 use_stratagem -> SWAbilities11e",
-      "autoloads/StratagemManager.gd:1375 use_stratagem -> SMAbilitiesA",
-      "autoloads/StratagemManager.gd:1402 use_stratagem -> SMDetachmentsB",
-      "autoloads/StratagemManager.gd:1408 use_stratagem -> SMAbilitiesC",
     ],
   },
   stratagem_override: {
@@ -3641,6 +3742,51 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     sites: [
       "autoloads/RulesEngine.gd:10212 ork11e_det_strength_bonus -> OrkDetachments11e",
     ],
+  },
+  sw_ability_cp_discount: {
+    section: "stratagems",
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:848 (guard return)",
+    impls: ["scripts/codex/space_wolves/SWAbilities11e.gd:846"],
+    sites: [
+      "autoloads/StratagemManager.gd:1013 can_use_stratagem -> SWAbilities11e",
+      "autoloads/StratagemManager.gd:1371 use_stratagem -> SWAbilities11e",
+    ],
+    godotName: "stratagem_cp_discount",
+  },
+  sw_ability_record_cp_discount: {
+    section: "stratagems",
+    kind: "each",
+    neutral: null,
+    neutralFrom: "scripts/codex/space_wolves/SWAbilities11e.gd:855 (void)",
+    impls: ["scripts/codex/space_wolves/SWAbilities11e.gd:855"],
+    sites: [
+      "autoloads/StratagemManager.gd:1373 use_stratagem -> SWAbilities11e",
+    ],
+    godotName: "record_cp_discount",
+  },
+  sw_detachment_cp_discount: {
+    section: "stratagems",
+    kind: "first",
+    neutral: {},
+    neutralFrom: "scripts/codex/space_wolves/SWDetachments11e.gd:135 (guard return)",
+    impls: ["scripts/codex/space_wolves/SWDetachments11e.gd:133"],
+    sites: [
+      "autoloads/StratagemManager.gd:104 _sw11e_cp_discount -> SWDetachments11e",
+    ],
+    godotName: "stratagem_cp_discount",
+  },
+  sw_detachment_record_cp_discount: {
+    section: "stratagems",
+    kind: "concat",
+    neutral: [],
+    neutralFrom: "scripts/codex/space_wolves/SWDetachments11e.gd:151 (guard return)",
+    impls: ["scripts/codex/space_wolves/SWDetachments11e.gd:149"],
+    sites: [
+      "autoloads/StratagemManager.gd:1399 use_stratagem -> SWDetachments11e",
+    ],
+    godotName: "record_cp_discount",
   },
   sweeping_advance_candidates: {
     section: "fight",
@@ -3860,7 +4006,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   validate_army: {
     section: "army",
     kind: "first",
-    neutralFrom: "scripts/codex/EnhancementRules11e.gd:292 (NOT DERIVED: first return \"out\"; the Phase 2 call site supplies the codex-free value)",
+    neutralFrom: "scripts/codex/EnhancementRules11e.gd:292 (NOT DERIVED: first return \"out\"; the Phase 2 call site supplies the codex-free value); OVERRIDE note: per-script sites (ArmyListManager.gd:1829 EnhancementRules11e, :1837 OrkEnhancements11e, :1862-1863 SW): use CodexHooks.firstOf(name, [script]) and merge as the site does",
     impls: ["scripts/codex/EnhancementRules11e.gd:288","scripts/codex/orks/OrkEnhancements11e.gd:544","scripts/codex/space_wolves/SWArmyRules11e.gd:558","scripts/codex/space_wolves/SWDetachments11e.gd:405"],
     sites: [
       "autoloads/ArmyListManager.gd:1829 validate_army_construction_11e -> EnhancementRules11e",
@@ -3951,7 +4097,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "stratagems",
     kind: "concat",
     neutral: [],
-    neutralFrom: "scripts/codex/orks/OrkDetachments11e.gd:1196 (guard return)",
+    neutralFrom: "scripts/codex/orks/OrkDetachments11e.gd:1196 (guard return); OVERRIDE note: one name, three sites: StratagemManager.gd:1734-1743 get_window_offers PREPENDS each detachment module (Ork, Custodes, SW, SM A, SM B); :1756-1768 get_all_window_offers APPENDS the ability modules (Ork, Custodes, SW, SM B, SM C, SM A); CustodesKatah separately. Sites use CodexHooks.concatOf (src/stratagems/offers.ts)",
     impls: ["scripts/codex/orks/OrkDetachments11e.gd:1194","scripts/codex/custodes/CustodesDetachments.gd:891","scripts/codex/space_wolves/SWDetachments11e.gd:377","scripts/codex/space_marines/SMDetachmentsA.gd:667","scripts/codex/space_marines/SMDetachmentsB.gd:618","scripts/codex/orks/OrkAbilities11e.gd:1461","scripts/codex/custodes/CustodesAbilities.gd:867","scripts/codex/space_wolves/SWAbilities11e.gd:1288","scripts/codex/space_marines/SMAbilitiesB.gd:1303","scripts/codex/space_marines/SMAbilitiesC.gd:1190","scripts/codex/space_marines/SMAbilitiesA.gd:1500","scripts/codex/custodes/CustodesKatah.gd:331"],
     sites: [
       "autoloads/StratagemManager.gd:1735 get_window_offers -> OrkDetachments11e",

@@ -354,6 +354,8 @@ interface HookSpec {
   returns: string;
   impls: string[];
   sites: string[];
+  /** The Godot function name when it differs from the hook name (SPLITS). */
+  godotName?: string;
 }
 
 function sectionOf(sites: Site[]): string {
@@ -437,8 +439,135 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
   // R5 (GODOT DEFECT, kept per site): ChargeMove11e.gd:48 consults only CustodesAbilities.blocks_charge,
   // RulesEngine.gd:12077-12081 and ChargePhase.gd:2016-2020 consult Custodes and SMAbilitiesC.
   // The kind stays `any`; a site that consults a subset uses CodexHooks.anyOf(name, scripts, ...).
+  // One owner, not a list: StratagemManager.gd:1898 calls codex_for(strat).apply(...) on the
+  // single dispatcher whose marker the row carries, and its result is an Array of diffs OR a
+  // Dictionary {diffs, followup} (SMCodex11e.gd:197-203, SMCodexAMovement / SMCodexB follow-ups).
+  // Read as concat, a {diffs, followup} result was dropped. Each implementation answers only
+  // for its own rows (undefined otherwise); session Z5.
+  apply: {
+    kind: 'first',
+    neutral: undefined,
+    note: 'OVERRIDE kind first: StratagemManager.gd:1898 codex_for(strat).apply returns Array | {diffs, followup} from the one owning dispatcher (SMCodex11e.gd:197-203)',
+  },
+  // SMDetachmentsB.gd:309 `return ""` after the MASTERY loop (the reader took the in-loop return).
+  doctrine_extra_source: { neutral: '', note: 'OVERRIDE neutral "": SMDetachmentsB.gd:309 returns "" when no Mastery detachment applies' },
   blocks_charge: { note: 'OVERRIDE note (GODOT DEFECT R5): ChargeMove11e.gd:48 consults CustodesAbilities only; RulesEngine.gd:12077-12081 / ChargePhase.gd:2016-2020 both. Sites keep their own subset (CodexHooks.anyOf)' },
+  // Session Z1 (session X's findings, Godot evidence):
+  // OrkEnhancements11e.anti_threshold (:744) starts at `best := 6` and the call sites
+  // (RulesEngine.gd:1805 / :3194 / :5295) take mini(threshold, it): a codex-free army gets 6,
+  // never 0. One implementation; `first` with neutral 6 returns it unchanged.
+  anti_threshold: { kind: 'first', neutral: 6, note: 'OVERRIDE kind first, neutral 6: OrkEnhancements11e.gd:744 best := 6; RulesEngine.gd:3194 mini(critical_wound_threshold, anti_threshold(...))' },
+  // The three implementations differ: CustodesCodex11e.apply_hit_bits(bits, a, t, is_melee, board, ledger) (:217),
+  // SMCodex11e / SWCodex11e.apply_hit_bits(bits, a, t, is_melee, ledger) (:302, :196). The hook takes the SM/SW order
+  // plus a trailing `board` (Custodes' extra argument). Each site consults its own subset (CodexHooks.foldOf):
+  // ranged RulesEngine.gd:2822-2824 / :5009-5011 Custodes then SM; melee :14537-14541 Custodes, SW, SM.
+  apply_hit_bits: {
+    params: [
+      { name: 'bits', type: 'number', optional: false },
+      { name: 'attacker_unit', type: 'Dict', optional: false },
+      { name: 'target_unit', type: 'Dict', optional: false },
+      { name: 'is_melee', type: 'boolean', optional: false },
+      { name: 'ledger', type: 'unknown[]', optional: false },
+      { name: 'board', type: 'Dict', optional: true },
+    ],
+    note: 'OVERRIDE params: SM/SW order (SMCodex11e.gd:302) + trailing board for CustodesCodex11e.gd:217 (bits, a, t, is_melee, board, ledger); sites consult their own subset: ranged RulesEngine.gd:2822-2824 Custodes+SM, melee :14537-14541 Custodes+SW+SM (CodexHooks.foldOf)',
+  },
+  // CustodesCodex11e.apply_wound_bits(bits, a, t, is_melee, strength, toughness, ledger) (:241) vs SM / SW
+  // (bits, a, t, is_melee, ledger) (:315, :209). Ranged RulesEngine.gd:3328-3330 / :5424-5426 consult SW then SM
+  // only (Custodes' ranged wound effects are cus11e_apply_wound_effects); melee :14843-14847 Custodes, SW, SM.
+  apply_wound_bits: {
+    params: [
+      { name: 'bits', type: 'number', optional: false },
+      { name: 'attacker_unit', type: 'Dict', optional: false },
+      { name: 'target_unit', type: 'Dict', optional: false },
+      { name: 'is_melee', type: 'boolean', optional: false },
+      { name: 'ledger', type: 'unknown[]', optional: false },
+      { name: 'strength', type: 'number', optional: true },
+      { name: 'toughness', type: 'number', optional: true },
+    ],
+    note: 'OVERRIDE params: SM/SW order (SMCodex11e.gd:315) + trailing strength, toughness for CustodesCodex11e.gd:241; ranged RulesEngine.gd:3328-3330 SW+SM only, melee :14843-14847 Custodes+SW+SM (CodexHooks.foldOf)',
+  },
+  // CustodesDetachments.magna_pick_index (:597-605) returns an INDEX (-1 = no die to re-roll); the call sites
+  // (RulesEngine.gd:10312 / :10349 / :10383 / :10413) test `i < 0`. Never summed.
+  magna_pick_index: { kind: 'first', neutral: -1, note: 'OVERRIDE kind first, neutral -1: CustodesDetachments.gd:597-605 returns an index or -1; RulesEngine.gd:10312 `if i < 0: return`' },
+  // OrkEnhancements11e.apply_list_build(unit_id, unit, detachment) (:369) takes a third argument that
+  // ArmyListManager.gd:301 / :794 pass (ArmyDetachments11e.names_from_army(army_data)); the first-seen
+  // implementation (SWAbilities11e.gd:959) has two. Optional trailing parameter; the other codexes ignore it.
+  apply_list_build: {
+    params: [
+      { name: 'unit_id', type: 'string', optional: false },
+      { name: 'unit', type: 'Dict', optional: false },
+      { name: 'detachment', type: 'unknown', optional: true },
+    ],
+    note: 'OVERRIDE params: + optional detachment, OrkEnhancements11e.gd:369 apply_list_build(unit_id, unit, detachment) as ArmyListManager.gd:301 / :794 call it',
+  },
+  // Not one answer: each ArmyListManager site asks ONE codex and merges its dict (ArmyListManager.gd:1829-1837:
+  // EnhancementRules11e's warnings + errors, then OrkEnhancements11e's warnings when it owns the army;
+  // :1862-1863 the two SW modules). Kind stays `first`; a site consults its script with CodexHooks.firstOf.
+  validate_army: { note: 'OVERRIDE note: per-script sites (ArmyListManager.gd:1829 EnhancementRules11e, :1837 OrkEnhancements11e, :1862-1863 SW): use CodexHooks.firstOf(name, [script]) and merge as the site does' },
+  // RulesEngine.gd:2341 / :4545 take maxi(weapon rapid fire, OrkEnhancements11e.rapid_fire_grant(...)) (:809,
+  // 0 = none); one implementation, so `sum` (neutral 0) returns it unchanged; the site applies the maxi.
+  rapid_fire_grant: { note: 'OVERRIDE note: the sites take maxi(weapon value, hook) (RulesEngine.gd:2341, :4545); one implementation, sum = its value' },
+  // Per-codex sites (session Z1, OrkAbilities11e port). Each Godot site calls ONE module with its own
+  // argument shape and log line; a site ports with CodexHooks.results / firstOf / concatOf, never the whole sum.
+  advance_roll_bonus: { note: 'OVERRIDE note: one site per module (MovementPhase.gd:1505 Custodes, :1513 SW, :1521 OrkAbilities11e(unit_id) only when is_roll); the Ork impl accepts a unit id or dict' },
+  charge_roll_bonus: { note: 'OVERRIDE note: one site per module (ChargePhase.gd:809 Custodes, :814 SW, :819 SMDetachmentsB, :826 OrkAbilities11e(unit_id) -> {bonus, sources}, logged); the registered Ork impl returns the bonus, codex/orks chargeRollBonus gives the sources' },
+  stratagem_cp_discount: { note: 'OVERRIDE note: per-module sites with different shapes (StratagemManager.gd:1010 OrkAbilities11e(strat_name, target_unit_id) -> int; :1013 SWAbilities11e(player, target); :1024-1028 SM modules); the Ork impl takes (strat_name, target_unit_id), as :1010, and answers undefined when no discount' },
+  window_offers: { note: 'OVERRIDE note: one name, three sites: StratagemManager.gd:1734-1743 get_window_offers PREPENDS each detachment module (Ork, Custodes, SW, SM A, SM B); :1756-1768 get_all_window_offers APPENDS the ability modules (Ork, Custodes, SW, SM B, SM C, SM A); CustodesKatah separately. Sites use CodexHooks.concatOf (src/stratagems/offers.ts)' },
+  defence_mods_now: { note: 'OVERRIDE note: EffectPrimitives.gd:619-623 / 749-750 / 799-800 read the Ork and Custodes answers field by field (lowest positive invuln, maxi of ap_worsen / damage_minus): src/effects/query.ts combines CodexHooks.results' },
 };
+
+/**
+ * Codex -> codex calls that cross a module boundary the ports keep apart (a
+ * preload cycle in Godot's dependency graph): each becomes a hook so the
+ * caller never imports the callee. Hand-listed, because the scanner reads
+ * only engine files. port-inventory §3 / C6: `astartes/doctrines` <->
+ * `space-marines/detachments-b` (SWArmyRules11e.gd:132 / :407 load
+ * SMDetachmentsB at run time) — the doctrineExtraSource hook pair.
+ */
+export const INTERNAL_SITES: readonly Site[] = [
+  { module: 'scripts/codex/space_marines/SMDetachmentsB.gd', method: 'doctrine_extra_selections', file: 'scripts/codex/space_wolves/SWArmyRules11e.gd', line: 133, caller: 'doctrine_limit' },
+  { module: 'scripts/codex/space_marines/SMDetachmentsB.gd', method: 'doctrine_extra_selections', file: 'scripts/codex/space_wolves/SWArmyRules11e.gd', line: 138, caller: 'doctrine_limit' },
+  { module: 'scripts/codex/space_marines/SMDetachmentsB.gd', method: 'doctrine_extra_source', file: 'scripts/codex/space_wolves/SWArmyRules11e.gd', line: 407, caller: 'build_command_ui' },
+];
+
+/**
+ * One Godot function name, two hooks: the listed modules' implementation (and
+ * every call of it) becomes hook `to`, because the engine calls it at a
+ * different place than the other modules' (evidence per entry).
+ */
+export const SPLITS: ReadonlyArray<{ from: string; to: string; modules: readonly string[]; note: string }> = [
+  // MissionManager.gd:670-678 add CustodesDetachments / SMDetachmentsB / SMCodexB oc_bonus inside
+  // `if oc > 0:`; :685 adds SWArmyRules11e.oc_bonus (Curse of the Wulfen) OUTSIDE that gate and only
+  // when effect_oc_override == 0 (the Wulfen print OC 0). missions/oc.ts OC_BONUS_NOTE; session Z5.
+  { from: 'oc_bonus', to: 'oc_bonus_ungated', modules: ['scripts/codex/space_wolves/SWArmyRules11e.gd'], note: 'MissionManager.gd:685 (outside the oc > 0 gate of :667)' },
+  // StratagemManager.gd calls each module's stratagem_cp_discount / record_cp_discount at its OWN
+  // site (can_use_stratagem :1010-1028, use_stratagem :1366-1408, preview_cp_cost :115-117,
+  // _sw11e_cp_discount :104), each with its own signature, result shape and effect on the cost;
+  // one `first` hook could not tell them apart (stratagems/README "Notes for Phase 3"). Orks keep
+  // the base name (OrkAbilities11e.gd:1061). Session Z5.
+  { from: 'stratagem_cp_discount', to: 'sw_ability_cp_discount', modules: ['scripts/codex/space_wolves/SWAbilities11e.gd'], note: 'ANCIENT TACTICIAN, StratagemManager.gd:1013 / :1371' },
+  { from: 'stratagem_cp_discount', to: 'sw_detachment_cp_discount', modules: ['scripts/codex/space_wolves/SWDetachments11e.gd'], note: 'Countercharge, StratagemManager.gd:104 _sw11e_cp_discount' },
+  { from: 'stratagem_cp_discount', to: 'sm_detachment_cp_discount', modules: ['scripts/codex/space_marines/SMDetachmentsB.gd'], note: 'Laurels of Vigilance, StratagemManager.gd:115 / :1024 / :1402' },
+  { from: 'stratagem_cp_discount', to: 'sm_ability_c_cp_discount', modules: ['scripts/codex/space_marines/SMAbilitiesC.gd'], note: 'Honour or Death, StratagemManager.gd:116 / :1026 / :1408' },
+  { from: 'stratagem_cp_discount', to: 'sm_ability_a_cp_discount', modules: ['scripts/codex/space_marines/SMAbilitiesA.gd'], note: 'Teleport Homer, StratagemManager.gd:117 / :1028 / :1375' },
+  { from: 'record_cp_discount', to: 'sw_ability_record_cp_discount', modules: ['scripts/codex/space_wolves/SWAbilities11e.gd'], note: 'StratagemManager.gd:1373' },
+  { from: 'record_cp_discount', to: 'sm_ability_a_record_cp_discount', modules: ['scripts/codex/space_marines/SMAbilitiesA.gd'], note: 'StratagemManager.gd:1377' },
+  { from: 'record_cp_discount', to: 'sw_detachment_record_cp_discount', modules: ['scripts/codex/space_wolves/SWDetachments11e.gd'], note: 'StratagemManager.gd:1399' },
+  { from: 'record_cp_discount', to: 'sm_detachment_record_cp_discount', modules: ['scripts/codex/space_marines/SMDetachmentsB.gd'], note: 'StratagemManager.gd:1405' },
+];
+
+function applySplits(funcs: CodexFunc[], sites: Site[]): { funcs: CodexFunc[]; sites: Site[] } {
+  const f2 = funcs.map((f) => {
+    const sp = SPLITS.find((x) => x.from === f.name && x.modules.includes(f.module));
+    return sp ? { ...f, name: sp.to } : f;
+  });
+  const s2 = sites.map((s) => {
+    const sp = SPLITS.find((x) => x.from === s.method && s.module.split('|').every((m) => x.modules.includes(m)));
+    return sp ? { ...s, method: sp.to } : s;
+  });
+  return { funcs: f2, sites: s2 };
+}
 
 function applyOverrides(specs: HookSpec[]): HookSpec[] {
   for (const s of specs) {
@@ -473,6 +602,7 @@ function buildSpecs(funcs: CodexFunc[], sites: Site[]): HookSpec[] {
   }
   const specs: HookSpec[] = [];
   for (const method of [...byMethod.keys()].sort()) {
+    const split = SPLITS.find((x) => x.to === method);
     const ss = byMethod.get(method)!;
     // modules in the order Godot first calls them (registration order for Phase 3)
     const order: string[] = [];
@@ -559,6 +689,7 @@ function buildSpecs(funcs: CodexFunc[], sites: Site[]): HookSpec[] {
       returns: kind === 'each' ? 'void' : kind === 'fold' ? params[foldArg!]?.type ?? 'unknown' : tsType(ret) !== 'unknown' ? tsType(ret) : jsTypeOf(neutral),
       impls: defs.map((f) => `${f.module}:${f.line}`),
       sites: ss.map((s) => `${s.file}:${s.line} ${s.caller} -> ${s.module.split('|').map(baseName).join('|')}`),
+      ...(split ? { godotName: split.from } : {}),
     });
   }
   return specs;
@@ -623,6 +754,8 @@ function render(specs: HookSpec[], siteCount: number): string {
   out.push('  readonly neutralFrom: string;');
   out.push('  readonly impls: readonly string[];');
   out.push('  readonly sites: readonly string[];');
+  out.push('  /** The Godot function name when it differs from the hook name (gen-codex-hooks SPLITS). */');
+  out.push('  readonly godotName?: string;');
   out.push('}');
   out.push('');
   out.push('export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly kind: HookKinds[K] } } = {');
@@ -638,6 +771,7 @@ function render(specs: HookSpec[], siteCount: number): string {
     out.push(`    sites: [`);
     for (const site of s.sites) out.push(`      ${JSON.stringify(site)},`);
     out.push('    ],');
+    if (s.godotName !== undefined) out.push(`    godotName: ${JSON.stringify(s.godotName)},`);
     out.push('  },');
   }
   out.push('};');
@@ -649,12 +783,13 @@ const codexFiles = CODEX_DIRS.flatMap(walk);
 const engineFiles = ENGINE_DIRS.flatMap(walk).filter((f) => !ENGINE_SKIP.has(f));
 const funcs = codexFiles.flatMap(parseCodexFile);
 const accessors = findAccessors(engineFiles);
-const sites = scanEngine(engineFiles, accessors);
-const specs = applyOverrides(buildSpecs(funcs, sites));
+const sites = [...scanEngine(engineFiles, accessors), ...INTERNAL_SITES];
+const split = applySplits(funcs, sites);
+const specs = applyOverrides(buildSpecs(split.funcs, split.sites));
 const used = specs.reduce((n, s) => n + s.sites.length, 0);
 const text = render(specs, used);
 
-const unresolved = sites.filter((s) => !specs.some((h) => h.name === s.method));
+const unresolved = split.sites.filter((s) => !specs.some((h) => h.name === s.method));
 if (process.argv.includes('--check')) {
   const cur = readFileSync(OUT, 'utf8');
   if (cur !== text) {

@@ -51,15 +51,15 @@ test('the inferred END_CHARGE completes the phase and every hash point matches; 
   const r = segment0(CHARGE_PHASE_HANDLER);
   assert.equal(r.status, 'exact', formatSegment(r));
   assert.equal(r.actionsReplayed, 6);
-  assert.equal(r.inferredCompletions, 1);
-  assert.match(formatSegment(r), /1 inferred completions/);
+  assert.equal(r.inferredActions, 1);
+  assert.match(formatSegment(r), /6\/6 actions, 1 inferred/);
 });
 
 test('no inference (null): the missing phase change stops the replay', () => {
   const r = segment0(withInference(() => null));
   assert.equal(r.status, 'stopped');
   assert.equal(r.stop?.reason, 'phase_mismatch', formatSegment(r));
-  assert.equal(r.inferredCompletions, 0);
+  assert.equal(r.inferredActions, 0);
 });
 
 test('without the hook at all the replay stops the same way (opt-in per phase)', () => {
@@ -72,13 +72,13 @@ test('an inferred action that does not complete the phase fails loudly', () => {
   const r = segment0(withInference(() => ({ type: 'END_SHOOTING' }) as Action));
   assert.equal(r.status, 'stopped', formatSegment(r));
   assert.ok(r.stop!.reason === 'hash_mismatch' || r.stop!.reason === 'phase_mismatch', formatSegment(r));
-  assert.equal(r.inferredCompletions, 0);
+  assert.equal(r.inferredActions, 0);
 });
 
 test('an inferred action the phase rejects fails loudly', () => {
   const r = segment0(withInference(() => ({ type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: 'U_NOT_CHARGING' }) as Action));
   assert.equal(r.stop?.reason, 'rejected', formatSegment(r));
-  assert.match(r.stop!.detail, /unrecorded COMPLETE_UNIT_CHARGE \(inferred/);
+  assert.match(r.stop!.detail, /unrecorded COMPLETE_UNIT_CHARGE inferred after action \d+ \(SKIP_CHARGE\) was refused/);
 });
 
 test('a wrong inference that completes the phase is caught by the phase-entry hash point', () => {
