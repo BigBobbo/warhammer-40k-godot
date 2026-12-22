@@ -239,3 +239,45 @@ export function opponentUnitsOnBattlefield(state: Dict, player: number): string[
 export function noMansLandObjectives(state: Dict): Dict[] {
   return stateObjectives(state).filter((o) => get<unknown>(o, 'zone', '') === 'no_mans_land');
 }
+
+/**
+ * SMM._check_table_quarter_presence(player, params) (SecondaryMissionManager.gd:1080-1121),
+ * shared with MissionManager's 11e primary evaluator (MissionManager.gd:2724):
+ * the number of table quarters holding a friendly, non-excluded unit wholly
+ * within the quarter and with every model's base farther than
+ * `min_distance_from_center` (6") from the centre, compared with `count`.
+ */
+export function checkTableQuarterPresence(state: Dict, player: number, params: Dict): boolean {
+  const required = Number(get(params, 'count', 1));
+  const minDist = Number(get(params, 'min_distance_from_center', 6.0));
+  const exclude = arrOf(get(params, 'exclude', []));
+  const size = dictOf(get(dictOf(get(state, 'board', {})), 'size', {}));
+  const bw = Number(get(size, 'width', 44));
+  const bh = Number(get(size, 'height', 60));
+  const cx = bw / 2.0;
+  const cy = bh / 2.0;
+  const quarters = [
+    { min_x: 0, max_x: cx, min_y: 0, max_y: cy },
+    { min_x: cx, max_x: bw, min_y: 0, max_y: cy },
+    { min_x: 0, max_x: cx, min_y: cy, max_y: bh },
+    { min_x: cx, max_x: bw, min_y: cy, max_y: bh },
+  ];
+  const all = units(state);
+  const minDistPx = minDist * 40.0;
+  const centre = vec(cx * 40.0, cy * 40.0);
+  let withPresence = 0;
+  for (const q of quarters) {
+    const qMin = vec(q.min_x * 40.0, q.min_y * 40.0);
+    const qMax = vec(q.max_x * 40.0, q.max_y * 40.0);
+    let has = false;
+    for (const unitId of Object.keys(all)) {
+      if (has) break;
+      const unit = dictOf(all[unitId]);
+      if (get(unit, 'owner', 0) !== player) continue;
+      if (isUnitExcluded(unit, exclude)) continue;
+      if (isUnitWhollyInRect(unit, qMin, qMax) && isUnitFarFromPoint(unit, centre, minDistPx)) has = true;
+    }
+    if (has) withPresence += 1;
+  }
+  return withPresence >= required;
+}
