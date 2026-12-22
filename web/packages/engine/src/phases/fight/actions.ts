@@ -7,7 +7,7 @@ import { isCommandRerollAvailable } from '../../stratagems/core/shooting-command
 import { peekSelection } from '../../rules/fight-sequencer.ts';
 import { FightRt, STEP_ACTIVE, get, gdInt, isEmpty } from './runtime.ts';
 import type { Dict } from './runtime.ts';
-import { consolidationEligibleUnits, endFightStatus, fightAttackerIsAi, forcedFightsPending, pileInEligibleUnits } from './flow.ts';
+import { EPIC_PENDING, consolidationEligibleUnits, endFightStatus, fightAttackerIsAi, forcedFightsPending, pileInEligibleUnits } from './flow.ts';
 
 function rerollAvailable(rt: FightRt): boolean {
   if (fightAttackerIsAi(rt)) return false;
@@ -22,6 +22,16 @@ export function fightAvailableActions(ctx: EngineContext, state: State, spec: Co
   const out: Dict[] = [];
   const L = rt.L;
   if (L.awaiting_melee_saves) return [{ type: 'APPLY_MELEE_SAVES', description: 'Apply melee saves (interactive wound allocation)' }];
+  // The open EPIC CHALLENGE offer (engine stand-in for Godot's epic_challenge_opportunity signal; see flow.ts EPIC_PENDING).
+  const epic = (L as unknown as Dict)[EPIC_PENDING] as Dict | undefined;
+  if (epic !== undefined && String(get(epic, 'unit_id', '')) === L.active_fighter_id) {
+    const unitId = String(epic.unit_id);
+    const player = gdInt(get(epic, 'player', 0));
+    return [
+      { type: 'USE_EPIC_CHALLENGE', unit_id: unitId, player, description: `EPIC CHALLENGE (1 CP): ${unitId}'s melee attacks gain [PRECISION]` },
+      { type: 'DECLINE_EPIC_CHALLENGE', unit_id: unitId, player, description: 'Decline EPIC CHALLENGE' },
+    ];
+  }
   const stage = String(get(L.staged_fight_state, 'stage', ''));
   if (stage === 'hits_pending') {
     out.push({ type: 'CONTINUE_TO_WOUNDS', description: 'Roll to wound for the paused weapon' });
