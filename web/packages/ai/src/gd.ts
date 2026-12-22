@@ -3,7 +3,7 @@
 // parsing come from @w40k/engine/compat; this file only adds the Variant
 // conversions GDScript applies implicitly.
 
-import { toFloat, toInt } from '@w40k/engine/compat';
+import { godotSortCustom, toFloat, toInt } from '@w40k/engine/compat';
 
 export type Dict = { [k: string]: unknown };
 
@@ -81,11 +81,23 @@ export function gdLt(a: unknown, b: unknown): boolean {
 }
 
 /**
- * StableSort.sort (scripts/util/StableSort.gd): ties broken by input index, i.e.
- * a stable sort with Godot's `less` comparator. JS Array.prototype.sort is stable.
+ * StableSort.sort (scripts/util/StableSort.gd): Godot's sort_custom (introsort,
+ * @w40k/engine/compat godotSortCustom) over [element, input index] pairs, ties
+ * broken by the index. For a strict weak order that equals any stable sort; for
+ * an INTRANSITIVE comparator (e.g. the movement order's "more than 80 px apart"
+ * test) only the introsort reproduces Godot's order, so this runs exactly it.
  */
 export function stableSort<T>(arr: T[], less: (a: T, b: T) => boolean): T[] {
-  return arr.sort((a, b) => (less(a, b) ? -1 : less(b, a) ? 1 : 0));
+  const n = arr.length;
+  if (n < 2) return arr;
+  const dec: [T, number][] = arr.map((v, i) => [v, i]);
+  godotSortCustom(dec, (x, y) => {
+    if (less(x[0], y[0])) return true;
+    if (less(y[0], x[0])) return false;
+    return x[1] < y[1];
+  });
+  for (let i = 0; i < n; i++) arr[i] = dec[i][0];
+  return arr;
 }
 
 /** `sub in s` / s.contains(sub): Godot's String::find returns -1 for an empty needle, so "" is never contained. */
