@@ -17,6 +17,7 @@ declare module 'node:path' {
 }
 declare module 'node:url' {
   export function fileURLToPath(url: string | URL): string;
+  export function pathToFileURL(path: string): URL;
 }
 declare module 'node:zlib' {
   export function gunzipSync(buf: Uint8Array): Uint8Array;
@@ -50,3 +51,6 @@ declare const process: {
   exit(code?: number): never;
   exitCode?: number;
 };
+declare module 'node:perf_hooks' {
+  export const performance: { now(): number };
+}

@@ -81,4 +81,17 @@ export interface PhasePlugin {
   failures?: { [decisionType: string]: PhaseFailure };
   /** The phase's get_available_actions, if the engine package does not expose one the driver knows. */
   available?: AvailableActionsFn;
+  /**
+   * Decider internals the DRIVER calls (AIPlayer reaches into AIDecisionMaker for
+   * these). Names the driver uses today (MOVEMENT plug-in, AI3):
+   *   computeMovementTowardTarget(c, unit, unitId, targetPos, moveInches, snapshot, enemies, minAdvance=0, extraObstacles=[], objectives)
+   *     = AIDecisionMaker._compute_movement_toward_target -> {model_id: [x, y]} ({} = none)
+   *   getEnemyModelPositionsFromSnapshot(snapshot, player), getReinforcementZoneBounds(c, reserveType, player, snapshot, round),
+   *   isValidReinforcementPosition(c, pos, baseMm, enemyPositions, reserveType, bounds, snapshot, player, round),
+   *   checkFormationCoherency(positions, baseMm), formationReallyOverlaps(c, positions, baseMm, baseType, baseDims, deployed)
+   *     = the reserves helpers AIPlayer._handle_failed_reinforcement calls.
+   * FIGHT plug-in (AI2): fightStepOver(state) = FightSequencer.step_over; fightPassAvailable(state, player) =
+   *   FightPhase.get_end_fight_status (not step_over and can_pass and selecting_player == player).
+   */
+  helpers?: { [name: string]: (...args: never[]) => unknown };
 }
