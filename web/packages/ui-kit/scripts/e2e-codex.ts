@@ -3,7 +3,7 @@
 // test/codex-scenarios.ts, written by scripts/make-demo-states.ts), then in
 // headless Chromium at a desktop and a phone viewport, for each scenario:
 //   1. the HUD mounts with the codex prompt (doctrines, High King, Conservai, Calistus / Salvus /
-//      Rendax ka'tah, unit splits) (dialog, headings, buttons as Godot shows them);
+//      Rendax ka'tah, Countercharge HI, unit splits) (dialog, headings, buttons as Godot shows them);
 //   2. clicking an answer dispatches it through the engine in the page (status ok);
 //   3. the prompt that follows reflects the new state (block closed, split section gone);
 //   4. no page errors; a screenshot before and after each answer.
@@ -147,7 +147,18 @@ try {
       await shot(`${id}-answered`);
     }
 
-    // 5. Declare Battle Formations: UNIT SPLITS (SPACE WOLVES) first (FormationsDeclarationDialog.gd:102-108).
+    // 5. Heroic Intervention with the Space Wolves Countercharge discount (HeroicInterventionDialog.gd:157-190).
+    p = await open('sw_hi_countercharge');
+    check(p.dialog === 'HeroicInterventionDialog', `${vp.name} sw_hi_countercharge: prompt ${p.dialog}`);
+    check(/less for some units: see each button/.test(p.text), `${vp.name} sw_hi_countercharge: the cost line notes the discount`);
+    const free = p.buttons.find((b) => / \(0 CP\)$/.test(b));
+    check(free !== undefined && p.buttons.some((b) => / \(1 CP\)$/.test(b)), `${vp.name} sw_hi_countercharge: 0 CP and 1 CP buttons (${p.buttons.slice(0, 4).join(' | ')})`);
+    await shot('sw_hi_countercharge');
+    st = await answer(free ?? 'Leap to Defend (0 CP)');
+    check(st.ok === 'true' && /USE_HEROIC_INTERVENTION: ok/.test(st.text), `${vp.name} free Heroic Intervention used (${st.text})`);
+    await shot('sw_hi_countercharge-answered');
+
+    // 6. Declare Battle Formations: UNIT SPLITS (SPACE WOLVES) first (FormationsDeclarationDialog.gd:102-108).
     p = await open('sw_formations');
     check(p.dialog === 'FormationsDeclarationDialog', `${vp.name} sw_formations: prompt ${p.dialog}`);
     check(/UNIT SPLITS \(SPACE WOLVES\)/.test(p.text), `${vp.name} sw_formations: the split section`);

@@ -15,14 +15,15 @@
 // Answers are engine actions handed to UiEvents.onAction.
 
 import type { Action, EngineContext } from '@w40k/engine/core';
+import { cloneValue, dispatch } from '@w40k/engine/core';
 import { base } from '@w40k/engine/engine/windows';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
-import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
+import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
 import { shootingRequestFromResult, shootingRequests } from './shooting.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
-import { attackAssignmentRequest, consolidateRequest, pileInRequest, weaponOrderRequest } from './forms.ts';
+import { attackAssignmentRequest, consolidateRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
@@ -164,6 +165,11 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     // the prompt offers each eligible unit (StratagemManager.get_heroic_intervention_eligible_units).
     if (spec.id === 'HeroicInterventionDialog') {
       uses = use.flatMap((a) => (String(a.unit_id ?? '') !== '' ? [a] : heroicInterventionEligibleUnits11e(ctx, state, Number(a.player)).map((e) => ({ ...a, unit_id: String(e.unit_id ?? e.id ?? ''), description: `Counter-charge with ${String(e.unit_name ?? e.name ?? unitLabel(state, String(e.unit_id ?? e.id ?? '')))}` }))));
+      const hi = heroicInterventionRequest(ctx, state, player, uses, decline[0]);
+      if (hi !== null) {
+        out.push(hi);
+        continue;
+      }
     }
     // Pile-in / consolidate: each offered unit as a board move (forms.ts; consolidation mode / objectives from the engine).
     if (spec.id === 'ConsolidateDialog' || spec.id === 'PileInDialog') {
@@ -194,6 +200,52 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     });
   }
   return out;
+}
+
+/**
+ * HeroicInterventionDialog (11e, HeroicInterventionDialog.gd:86-190): the cost line "Cost: 1 CP (You
+ * have N CP)", then per eligible unit a "Leap to Defend (N CP)" and an "Into the Fray (N CP)" button
+ * (15.11 mode, sent as action.mode — ChargeController.gd:4961-4966). N is
+ * StratagemManager.preview_cp_cost(player, "heroic_intervention", unit): the codex discounts
+ * (Space Wolves Countercharge / Grimnar's Mark) per unit; the cost line says when some unit pays less.
+ * Only the modes the engine accepts are offered: Godot shows both buttons for every unit, and an
+ * Into the Fray with no enemy within 6" is refused after the dialog has closed (GODOT DEFECT, UI).
+ */
+function heroicInterventionRequest(ctx: EngineContext, state: State, player: number, uses: readonly Dict[], d: Dict | undefined): DecisionRequest | null {
+  if (uses.length === 0) return null;
+  const base = 1; // hi_cost at 11e (HeroicInterventionDialog.gd:89)
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  let cheaper = false;
+  const options: PromptOption[] = [];
+  for (const a of uses) {
+    const uid = String(a.unit_id ?? '');
+    const cost = previewCpCost(ctx, state, player, 'heroic_intervention', uid);
+    if (cost < base) cheaper = true;
+    for (const [mode, label] of [['leap_to_defend', 'Leap to Defend'], ['into_the_fray', 'Into the Fray']] as const) {
+      // Dry run on a copy: ChargePhase refuses an ineligible Into the Fray in process_action, not validate.
+      if (!engineAccepts(ctx, state, { ...a, mode } as unknown as Action) || !dispatch(ctx, cloneValue(state) as State, { ...a, mode } as unknown as Action).success) continue;
+      options.push({
+        id: `HeroicInterventionDialog:${uid}:${mode}`,
+        label: `${label} (${cost} CP)`,
+        detail: cost < 1 ? `Countercharge / Grimnar's Mark: this use costs ${cost} CP` : undefined,
+        action: { ...a, mode } as unknown as Action,
+        tone: 'primary',
+        highlight: uid ? [uid] : [],
+        group: unitLabel(state, uid),
+      });
+    }
+  }
+  if (options.length === 0) return null;
+  return {
+    key: `phase:HeroicInterventionDialog:${player}`,
+    dialog: 'HeroicInterventionDialog',
+    variant: 'choose',
+    player,
+    title: 'Heroic Intervention',
+    body: `Cost: ${base} CP (You have ${cp} CP)${cheaper ? ' — less for some units: see each button' : ''}`,
+    options,
+    decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: d as Action },
+  };
 }
 
 /** The dice a pending re-roll decision is about (the pending charge roll: ChargePhase pending_charges). */

@@ -14,6 +14,11 @@
 //   cus_rendax      P2's recorded SELECT_FIGHTER -> unit_selected_to_fight: the RENDAX ka'tah card;
 //                   the fight sequencer is phase-local (not in Godot's state), so this state is the
 //                   ENGINE's at the recorded hash point (FIGHT segment replay), as test/scenarios.ts does
+//   sw_hi_countercharge  P1's Heroic Intervention offer at the end of a Charge phase (engine state at a
+//                   CHARGE hash point) with a CHARACTER among the eligible units. ARMY-LIST EDIT (labelled):
+//                   g28's Space Wolves list gains the Champions of Fenris detachment, whose Countercharge
+//                   makes Heroic Intervention on an ADEPTUS ASTARTES CHARACTER unit 1 CP cheaper; no
+//                   recorded SW list takes it, and no engine action changes an army list.
 // Scenarios are FOUND by what the engine offers, not pinned to step numbers.
 
 import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
@@ -132,6 +137,24 @@ export function codexScenarios(): CodexScenarios {
   const fight = new Map<number, State>();
   replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (s, step) => fight.set(step.step, cloneValue(s) as State) });
   reopened('cus_rendax', "Adeptus Custodes — RENDAX ka'tah (unit selected to fight)", /^SELECT_FIGHTER$/, /^cus11e_katah_rendax$/, new Map([...fight].sort((x, y) => x[0] - y[0])));
+  {
+    const charge = new Map<number, State>();
+    replaySegments(source, Phase.CHARGE, { assistUnportedEntry: true, atHashPoint: (s, step) => charge.set(step.step, cloneValue(s) as State) });
+    let found: [number, State] | null = null;
+    for (const [k, base] of [...charge].sort((x, y) => x[0] - y[0])) {
+      const st = cloneValue(base) as State;
+      const f = st.factions?.['1'];
+      if (!Array.isArray(f?.detachments)) continue;
+      f.detachments.push('Champions of Fenris'); // ARMY-LIST EDIT (see the header)
+      const hi = pendingRequests(human, st).find((r) => r.dialog === 'HeroicInterventionDialog' && r.player === 1);
+      if (hi?.options.some((o) => / \(0 CP\)$/.test(o.label))) {
+        found = [k, st];
+        break;
+      }
+    }
+    if (found === null) throw new Error('g28: no Space Wolves Heroic Intervention offer with a Countercharge discount');
+    list.push(mk('sw_hi_countercharge', 'Space Wolves — Heroic Intervention with Countercharge (Champions of Fenris)', found[0], found[1], 1));
+  }
   cache = { source, human, scenarios: list };
   return cache;
 }
