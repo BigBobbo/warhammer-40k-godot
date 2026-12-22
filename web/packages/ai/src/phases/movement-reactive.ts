@@ -134,7 +134,7 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
           mp = resolveFormationCollisions(c, mp, baseMm, deployed, bounds, baseType, baseDims);
           let valid = true;
           for (const p of mp) {
-            // GODOT DEFECT: the alternates are validated with the unit's own reserve_type, not the type being tried.
+            // GODOT DEFECT AI3-1: the alternates are validated with the unit's own reserve_type, not the type being tried.
             if (!isValidReinforcementPosition(c, p, baseMm, enemyModelPositions, reserveType, bounds, snapshot, defendingPlayer, battleRound)) {
               valid = false;
               break;
@@ -160,7 +160,7 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
         } else full.push(null);
       }
       const rotations = models.map(() => 0.0);
-      // GODOT DEFECT (log only): "centroid" is candidate 0 even when an alternate placement was used.
+      // GODOT DEFECT AI3-2 (log only): "centroid" is candidate 0 even when an alternate placement was used.
       best = { full_positions: full, rotations, placement_type: tryType, centroid: positions[0] };
       break;
     }

@@ -31,6 +31,7 @@ const PHASE_PLAN_RANGED_STRENGTH_DANGEROUS = AI_CONSTS.PHASE_PLAN_RANGED_STRENGT
 
 /** _engagement_range_px: GameConstants.engagement_range_inches() * 40 (11e: 2"). */
 export function engagementRangePx(_c: AiContext): number {
+  void _c;
   return engagementRangeInches(11) * PIXELS_PER_INCH;
 }
 
@@ -272,7 +273,7 @@ export function finalizeMovementDecision(c: AiContext, decision: Dict, snapshot:
     let bestObjDist = Infinity;
     for (let i = 0; i < objectives.length; i++) {
       const objPos = objectives[i];
-      // GODOT DEFECT (latent): dest can be Vector2.INF when the unit has no positioned model;
+      // GODOT DEFECT AI3-4 (latent): dest can be Vector2.INF when the unit has no positioned model;
       // Godot's distance_to then yields INF. The caller never reaches here without a centroid.
       const dDest = dest === null ? Infinity : dist(dest, objPos);
       if (dDest < bestObjDist) {

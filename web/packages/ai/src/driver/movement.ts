@@ -30,6 +30,20 @@ import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { nearestObjectivePos } from '../eval/shoot-range.ts';
 import { computeMovementTowardTarget } from '../move/compute.ts';
 
+/**
+ * The counter / skip-list resets of AIPlayer._on_phase_changed (:1074-1088):
+ * the phase action counter and the failed deploy / reinforcement / transport /
+ * disembark lists start empty in every phase. (The thinking / signal wiring of
+ * that handler is UI and driver-loop plumbing.)
+ */
+export function onPhaseChangedResets(m: AiContext['mem']): void {
+  m.driver.currentPhaseActions = 0;
+  m.driver.failedDeployUnitIds.length = 0;
+  m.driver.failedReinforcementUnitIds.length = 0;
+  m.driver.failedTransportIds.length = 0;
+  m.caches.failedDisembarkUnitIds.length = 0;
+}
+
 /** NetworkIntegration.route_action result as the driver reads it. */
 export interface RouteResult {
   success: boolean;
