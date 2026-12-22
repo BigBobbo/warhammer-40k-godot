@@ -124,3 +124,14 @@ test('secondary deck RNG recovery follows every recorded game to the end', () =>
     assert.equal(t.indexOf(null), -1, `${f}: deck stream lost at step ${t.indexOf(null) - 1}`);
   }
 });
+
+import { loadDeckRng } from '../src/missions/secondary/index.ts';
+import { GodotRng } from '../src/rng/pcg32.ts';
+
+test('a Godot-recorded deck RNG ({seed, state} as signed int64 strings) continues the same stream', () => {
+  const g = new GodotRng(4001n);
+  for (let i = 0; i < 37; i++) g.randiRange(0, 17);
+  const rec = { seed: BigInt.asIntN(64, g.seed).toString(), state: BigInt.asIntN(64, g.state).toString() };
+  const r = loadDeckRng(rec);
+  for (let i = 0; i < 20; i++) assert.equal(r.randiRange(0, 17), g.randiRange(0, 17));
+});
