@@ -214,8 +214,11 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
     };
 
     // Driver mode: the driver enters the phase itself (env.startPhase), so it sees the entry events.
-    const driverStarts = opts.startPhase === true && scenario.drive !== undefined;
-    if (driverStarts && choice) throw new Error('a choice needs an entered state (startPhase with a choice is not supported in driver mode)');
+    // An option with no actions and no dice of its own is the plain play-out.
+    if (choice && choice.actions.length === 0 && choice.diceSeed === undefined && choice.diceCounter === undefined) choice = null;
+    // Driver mode: the driver enters the phase itself (env.startPhase), so it sees the entry events —
+    // unless an option's actions come first: then the sim enters the phase (scenario.start / startPhase).
+    const driverStarts = opts.startPhase === true && scenario.drive !== undefined && choice === null;
     seeds.setCursor(cursorOf(state, ENTRY_ORDINAL));
     if (choice?.diceCounter) seeds.useGodotScheme(choice.diceCounter.testModeSeed, choice.diceCounter.counter);
     if (opts.startPhase && !driverStarts) {
