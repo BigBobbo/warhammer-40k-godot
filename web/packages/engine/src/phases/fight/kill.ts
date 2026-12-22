@@ -56,7 +56,7 @@ export function secondaryReporter(rt: FightRt): SecondaryReporter {
 export function checkKillDiffs(rt: FightRt, changes: readonly unknown[]): KillScanResult {
   rt.flush();
   const reported = rt.L._kill_reported_units as { [id: string]: boolean };
-  const res = killScan(rt.env, changes, {
+  const res = killScan(rt.flushedEnv, changes, {
     reported,
     forgetRevived: false,
     currentPlayer: rt.currentPlayer(),
@@ -99,7 +99,7 @@ function foldPhaseDiffs(rt: FightRt, diffs: readonly Change[]): void {
 export function fodIntercept(rt: FightRt, changes: Change[]): void {
   if (changes.length === 0) return;
   rt.flush();
-  const res = orkFight.fodIntercept(rt.env, changes, (uid) => groupIds(rt, uid), () => rt.makeRng());
+  const res = orkFight.fodIntercept(rt.flushedEnv, changes, (uid) => groupIds(rt, uid), () => rt.makeRng());
   changes.length = 0;
   changes.push(...res.changes);
   foldPhaseDiffs(rt, res.phase_diffs);

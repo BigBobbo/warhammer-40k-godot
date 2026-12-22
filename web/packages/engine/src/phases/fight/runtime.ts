@@ -31,6 +31,7 @@ import { Phase } from '../../state/schema.ts';
 import { FIGHT_DEFAULT } from '../state.generated.ts';
 import type { FightLocal } from '../state.generated.ts';
 import { unported } from '../unported.ts';
+import { withEngagementMemo } from '../../rules/fight-sequencer.ts';
 
 /** FIGHT_DEFAULT is JSON data: parsing its string is the cheap deep copy (same value as structuredClone). */
 const FIGHT_DEFAULT_JSON = JSON.stringify(FIGHT_DEFAULT);
@@ -104,6 +105,14 @@ export class FightRt {
     this.L = { ...(JSON.parse(FIGHT_DEFAULT_JSON) as FightLocal), ...(cur && typeof cur === 'object' ? JSON.parse(this.#saved) : {}) } as FightLocal;
   }
 
+  /**
+   * The codex hook env right after an explicit flush() with no member write in between (perf:
+   * `env` would stringify the members a second time to find them unchanged).
+   */
+  get flushedEnv(): HookEnv {
+    return { ctx: this.ctx, state: this.state };
+  }
+
   /** The codex hook env: the working copy is flushed first, so hooks read current phase members (phase_state.fight). */
   get env(): HookEnv {
     this.flush();
@@ -119,6 +128,8 @@ export class FightRt {
     if (this.#moveEnv === null) {
       const eng = engagementDeps({ memo: createTargetingMemo(), env: this.env, log: (l: string) => this.ctx.logger.debug(l) });
       this.#moveEnv = { ctx: this.ctx, state: this.state, eng };
+      // A read-only runtime (no Tx: get_available_actions, previews, gates) never writes the board.
+      if ((this.tx as Tx | null) === null) this.#moveEnv = withEngagementMemo(this.#moveEnv);
     }
     return this.#moveEnv;
   }
