@@ -92,6 +92,36 @@ export interface ApplyResult {
 
 type Dict = { [key: string]: unknown };
 
+/**
+ * Values a producer hands over: a fresh copy that nobody else holds and nobody writes in place
+ * afterwards (design .llm/perf-structural-sharing.md, M3). setValue / addToArray store a marked value
+ * without copying it again. The mark is used once.
+ */
+const OWNED = new WeakSet<object>();
+export function owned<T>(v: T): T {
+  if (v !== null && typeof v === 'object') OWNED.add(v as object);
+  return v;
+}
+/**
+ * The gate for owned values (invariant 3 of the design): with W40K_OWNED_FREEZE=1 every owned value
+ * stored is deep-frozen, so an in-place write into it anywhere (applier path or direct) throws at the
+ * writer instead of silently changing the change record that still holds it.
+ */
+const FREEZE_OWNED = typeof process !== 'undefined' && process.env?.W40K_OWNED_FREEZE === '1';
+function deepFreeze(v: unknown): void {
+  if (v === null || typeof v !== 'object' || Object.isFrozen(v)) return;
+  Object.freeze(v);
+  for (const k of Object.keys(v as object)) deepFreeze((v as Dict)[k]);
+}
+function take(v: unknown): unknown {
+  if (v !== null && typeof v === 'object' && OWNED.has(v as object)) {
+    OWNED.delete(v as object);
+    if (FREEZE_OWNED) deepFreeze(v);
+    return v;
+  }
+  return cloneValue(v);
+}
+
 /** Deep copy for state values: plain objects and arrays are copied; Vector2/3 are immutable; packed arrays are copied. */
 export function cloneValue<T>(value: T): T {
   if (value === null || typeof value !== 'object') return value;
@@ -204,12 +234,12 @@ function setValue(state: Dict, path: string, value: unknown): ReverseOp | string
     rev = existed
       ? { kind: 'restore', segs: [...segs, finalKey], existed: true, value: current[finalKey], pos: Object.keys(current).indexOf(finalKey) }
       : { kind: 'restore', segs: [...segs, finalKey], existed: false };
-    setOwn(current, finalKey, cloneValue(value));
+    setOwn(current, finalKey, take(value));
   } else if (godotIsValidInt(finalKey)) {
     const index = godotToInt(finalKey);
     if (Array.isArray(current) && index >= 0 && index < current.length) {
       rev = { kind: 'restore', segs: [...segs, index], existed: true, value: current[index], pos: index };
-      current[index] = cloneValue(value);
+      current[index] = take(value);
     } else {
       // Godot leaves the dictionaries it created on the way.
       return `diff path '${path}' final array index out of range — change DROPPED`;
@@ -243,7 +273,7 @@ function addToArray(state: Dict, path: string, value: unknown): ReverseOp | null
   const segs: Segment[] = [];
   const w = walkArrayFirst(state, splitPath(path), segs);
   if (!w.ok || !Array.isArray(w.value)) return null;
-  w.value.push(cloneValue(value));
+  w.value.push(take(value));
   return { kind: 'pop', segs };
 }
 
