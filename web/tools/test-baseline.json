@@ -42,8 +42,8 @@
     "static": {
       "cmd": "cd server && npm run test:static",
       "runner": "node --test",
-      "tests": 24, "pass": 24, "fail": 0, "skipped": 0, "todo": 0,
-      "note": "Added in S2 (2026-12-22): characterisation of the relay's static serving as it is before S3. S3 flips 2 of its assertions (miss .js -> 404, HEAD -> 200) in the same commit."
+      "tests": 32, "pass": 32, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Added in S2 (2026-12-22): characterisation of the relay's static serving as it is before S3. S3 flips 2 of its assertions (miss .js -> 404, HEAD -> 200) in the same commit. 24 -> 32 (2026-12-22, Phase 0 final audit): the S3/S7/S8 static tests had raised the suite to 32 (the S8 commit meant to record it and did not); measured with `cd server && npm run test:static` (# tests 32, # pass 32). web/tools/test/test-baseline.test.mjs keeps this number equal to the file's top-level test() calls."
     }
   },
   "e2e": {
