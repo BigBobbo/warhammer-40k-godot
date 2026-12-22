@@ -315,13 +315,16 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
     return JSON.stringify(a) === JSON.stringify(b);
   }
   if (a === null || b === null || ta !== 'object') return JSON.stringify(a) === JSON.stringify(b);
+  // A toJSON method replaces the value in the text (the string path).
+  if (typeof (a as Dict).toJSON === 'function' || typeof (b as Dict).toJSON === 'function') return JSON.stringify(a) === JSON.stringify(b);
   const aArr = Array.isArray(a);
   if (aArr !== Array.isArray(b)) return false;
   if (aArr) {
     const x = a as unknown[];
     const y = b as unknown[];
     if (x.length !== y.length) return false;
-    for (let i = 0; i < x.length; i++) if (!jsonEqual(x[i] === undefined ? null : x[i], y[i] === undefined ? null : y[i])) return false;
+    // JSON writes undefined / function / symbol array elements as null.
+    for (let i = 0; i < x.length; i++) if (!jsonEqual(jsonSkips(x[i]) ? null : x[i], jsonSkips(y[i]) ? null : y[i])) return false;
     return true;
   }
   const pa = Object.getPrototypeOf(a);
