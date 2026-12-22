@@ -6,8 +6,8 @@ perf heads merged in order (`-X ours`), then the hand resolutions (embedded patc
 It ends by checking the tree hash, so everyone's tree is byte-identical.
 
     git worktree add --detach ../perf-tree origin/claude/w40k-sim   # any clean checkout
-    cp ../perf-tree/web/packages/sim/perf/perf-tree-5.sh /tmp/      # the script checks out the base: run a copy
-    cd ../perf-tree && bash /tmp/perf-tree-5.sh                     # -> "perf tree 5 OK: f26edf4e…"
+    cp ../perf-tree/web/packages/sim/perf/perf-tree-6.sh /tmp/      # the script checks out the base: run a copy
+    cd ../perf-tree && bash /tmp/perf-tree-6.sh                     # -> "perf tree 6 OK: b286ce97…"
 
 Measure there with `web/packages/whatif/scripts/bench-game.ts` (s/game, `--check` hashes)
 and `exit-harness.ts` (3 options x 200, `--root`, `--until-round`). These scripts are
@@ -21,7 +21,8 @@ not part of any package build or test.
 | 3 | 93d5bceae31043ea8094aae0c13034cca8751973 | claude/w40k-sim 4f424964 | tree 2 + AI4 00209271 + Y4 26523be1 + Z5 0aed9847 + AI4 33039910 + AI1 f83e0770 + AI2 d5eea32b + Z1 71e7a319 + Z3b 8fdcf2bd + Y6 409a2309 (both roots play full games) |
 | 4 | ff00ca2925072fc634218e143e70b43786477828 | claude/w40k-sim 4f424964 | tree 3 + AI2 79b7495c (with Y3 dad60b4f) + Z1 034b4d42 + Z5 64c2ff5c + Z4 0fbf194f; bit-identical to tree 3 |
 | 5 | f26edf4ebf4f495d1ecfafa2d4e090a439e514d5 | claude/w40k-sim 4f424964 | tree 4 + AI2 79b73e47 + AI3 128cbcad + Y4 d4a5f37d + Y3 594da59a; bit-identical to tree 4 |
-Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (5).
+| 6 | b286ce97a5b936daebd5050a8ad68eee92005076 | claude/w40k-sim 4f424964 | tree 5 + AI1 d2a85c76 + AI3 90149c86 + AI2 2e83685a + Z5 80a63f37 + Y3 a2d26202 + Y6 87f2b955 + AI4 16eeaf29; **not** bit-identical to tree 5 (Y6 ad045ff8b reads terrain polygons: new baselines) |
+Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (6).
 
 ## Tree 2 measurements (4 cores, idle; policy ai)
 
@@ -80,3 +81,34 @@ loads inside the first play-out, i.e. in compute; aggregation after the pool 15-
 | ironhands full | 369.9 | 97.1% | 2.9% |
 | ironhands after 1 round | 53.6 | 96.7% | 3.3% |
 | ironhands after 2 rounds | 174.4 | 97.6% | 2.4% |
+
+## Tree 6 measurements (4 cores = all, idle; policy ai)
+
+Built as tree 5 (the script builds and checks it first), then seven heads merged `-X ours`, then one patch.
+- The patch: Y3 a2d26202's segments.ts (the single leaving-phase rebuild, Y3 + Z4), the test/fixture side of Y6 / Z5 / AI4, the replayer `currentMismatch` re-declaration and sim game-setup `MAX = 120`.
+- Y6's g16/g24 "Movement members are rebuilt" test is kept and passes on the unified rebuild. `tsc -b` is clean.
+
+**Results differ from tree 5.** A bisect over the merge chain shows tree 5 + each head through Y3 is bit-identical; Y6 87f2b955 is where results change.
+- Reverting single Y6 commits on tree 6 shows the cause is **ad045ff8b** "rules: terrainPieceInches reads Godot-typed terrain polygons". With it reverted, the tree-5 hashes come back.
+- cb6bde67 and 2585b80f change nothing. Terrain was previously misread, so it now blocks LOS and movement: orks seed 11 goes from 368 to 445 actions.
+- New baselines: `tree-6/perf6-<root>.json`.
+
+AI1 d2a85c76 (epoch contract) was also measured alone, as tree 5 + AI1:
+- bit-identical to tree 5;
+- orks 3x200 145.2 s vs 141.0 s;
+- single-core A/B within noise.
+
+| root | single-core s/game | 3x200 full | actions/game (seeds 11-13) |
+|---|---|---|---|
+| orks-vs-custodes | 1.03 s (6 seeds, warm-up 2; tree 5: 0.85) | 166.0 s (tree 5: 141.0) | 489 (tree 5: 431) |
+| ironhands-vs-wolves | 2.95 s (tree 5: 2.11) | 478.0 s (tree 5: 369.9) | 715 (tree 5: 687) |
+
+- Orks is mostly longer games: ms/action 2.06, vs about 2.0 on tree 5.
+- Ironhands is mostly costlier actions: 4.2 ms/action, up about 40%, from terrain LOS.
+- Horizons (after 1 or 2 rounds) were not re-run on tree 6.
+
+Profiles: `tree-6/profile-<root>.md`. The new #1 self entry on both roots is `segmentIntersectsSegmentPx` (ironhands 10.3%, orks 7.0%), via `isPointInPolygonPx`, which has no bbox rejection.
+
+availableActions breakdown by phase and by callee (ironhands, orks for comparison): `tree-6/availableActions.md`.
+- Shooting is 61% of it, almost all `hasEligibleTargets` → LOS.
+- Its `memoHasEligibleTargets` never hits: 0 hits in 1959 calls, because each call comes after a write and so in a new epoch.
