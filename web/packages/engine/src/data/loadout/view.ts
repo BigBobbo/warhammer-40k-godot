@@ -9,6 +9,7 @@
 // at unit level). Results are identical to a full copy.
 
 import { LOADOUT_RESOLVER_VERSION } from './stamping.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 type Dict = { [key: string]: any };
 
@@ -33,7 +34,7 @@ export function stampSafeView<T extends Dict>(state: T): T {
   for (const id of Object.keys(units)) {
     if (!unitNeedsLoadoutStamp(units[id])) continue;
     copy ??= { ...units };
-    copy[id] = structuredClone(units[id]);
+    copy[id] = cloneStructured(units[id]); // structuredClone's result, without its serialisation
   }
   return copy === null ? state : ({ ...state, units: copy } as T);
 }

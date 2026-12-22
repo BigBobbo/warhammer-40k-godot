@@ -8,6 +8,9 @@
 // and together those are about 60% of a late-game state. snapshotSharingStatic copies every
 // other top-level key in ONE structuredClone (aliasing between them kept), shares those two by
 // reference, and keeps the key order, so the copy reads exactly like structuredClone(state).
+// The copy is cloneStructured (structuredClone's result without its serialisation; perf).
+
+import { cloneStructured } from './structured-clone.ts';
 
 const SHARED_KEYS: ReadonlySet<string> = new Set(['history', 'board']);
 
@@ -15,7 +18,7 @@ export function snapshotSharingStatic<T extends object>(state: T): T {
   const src = state as { [k: string]: unknown };
   const rest: { [k: string]: unknown } = {};
   for (const k of Object.keys(src)) if (!SHARED_KEYS.has(k)) rest[k] = src[k];
-  const copy = structuredClone(rest);
+  const copy = cloneStructured(rest);
   const out: { [k: string]: unknown } = {};
   for (const k of Object.keys(src)) out[k] = SHARED_KEYS.has(k) ? src[k] : copy[k];
   return out as T;
