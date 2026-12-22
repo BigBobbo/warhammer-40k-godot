@@ -1322,11 +1322,6 @@
    "at": 8,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._identify_units_needing_tests() has no engine equivalent)"
   },
-  "ork11e_autoselect_first_shooter": {
-   "outcome": "blocked",
-   "at": 4,
-   "cause": "blocked: unported rule (3.2 Orks): OrkArmyRules11e (in-place FactionAbilityManager write) \u2014 call site passed no env.tx for faction_ability_manager.player_abilities.2"
-  },
   "ork11e_dread_power": {
    "outcome": "unsupported",
    "at": 3,
@@ -1423,9 +1418,9 @@
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.set_show_terrain_scatter())"
   },
   "waaagh_advance_then_charge": {
-   "outcome": "blocked",
-   "at": 4,
-   "cause": "blocked: unported rule (3 Codex: Orks (Z1) FactionAbilityManager Waaagh!): CommandPhase.validate_action CALL_WAAAGH"
+   "outcome": "unsupported",
+   "at": 33,
+   "cause": "the scenario moves on to a phase with no engine handler in this tree (engine: no handler for phase 8): Y4 SHOOTING / Y6 FIGHT / scoring"
   }
  }
 }

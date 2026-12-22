@@ -113,6 +113,7 @@ if (run) {
 function autoCause(r: RunResult): string {
   if (r.outcome === 'blocked' && /2\.10/.test(r.blockedBy ?? '')) return 'Y1 (2.10): MissionManager 11e primary half not ported (UnportedRuleError at Command-phase entry)';
   if (r.outcome === 'blocked') return `blocked: ${r.error}`;
+  if (r.outcome === 'unsupported' && /^engine: no handler for phase/.test(r.error ?? '')) return `the scenario moves on to a phase with no engine handler in this tree (${r.error}): Y4 SHOOTING / Y6 FIGHT / scoring`;
   if (r.outcome === 'unsupported') return `harness: the snippet reaches a Godot member / call with no engine binding (${r.error})`;
   return `UNTRIAGED: ${r.error}`;
 }

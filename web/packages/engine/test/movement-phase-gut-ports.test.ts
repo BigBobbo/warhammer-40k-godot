@@ -38,6 +38,10 @@ import { liveStratagemRules } from '../src/stratagems/live-rules.ts';
 import { missionCoreHooks } from '../src/missions/index.ts';
 import { getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../src/engine/windows/state.ts';
 import { movementAvailableActions, movementPhase } from '../src/phases/movement/index.ts';
+import { engineRegistry } from '../src/replay/registry.ts';
+import { fromBundle } from '../src/replay/index.ts';
+import { readReplayFile } from '../src/replay/cli.ts';
+import { applyStateChanges, applyStrictOps } from '../src/core/index.ts';
 import { activeMoves } from '../src/phases/movement/local.ts';
 import { getMoveType, takeToSkiesModifier } from '../src/rules/movetypes/index.ts';
 import type { IngressMove, MoveEnv } from '../src/rules/movetypes/index.ts';
@@ -566,4 +570,29 @@ test('fire overwatch (h) / unit/test_rapid_ingress: RAPID INGRESS prompt at END_
   movement(ctx, s);
   const r1 = dispatch(ctx, s, { type: 'END_MOVEMENT', player: 1 }) as unknown as Dict;
   assert.ok(!extra(r1).trigger_rapid_ingress, 'battle round 1: no RAPID INGRESS offer');
+});
+
+// ─────────────────────── the handler's available actions (AI driver duck type) ──
+
+test('engineRegistry().get(MOVEMENT).availableActions is MovementPhase.get_available_actions (cf game state)', () => {
+  const handler = engineRegistry().get(Phase.MOVEMENT) as unknown as { availableActions?: (ctx: EngineContext, state: State) => Dict[] };
+  assert.equal(typeof handler.availableActions, 'function');
+  // A codex-free recorded game: Godot's state before its first Movement action, rebuilt from the bundle's recorded writes.
+  const source = fromBundle(readReplayFile(fileURLToPath(new URL('./fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url))) as Dict, 'cf_g01');
+  const cf = structuredClone(source.initialState) as State;
+  let reached = false;
+  for (const step of source.steps) {
+    if (step.kind === 'action' && Number(step.phase) === Phase.MOVEMENT) { reached = true; break; }
+    for (const b of step.batches ?? []) applyStateChanges(cf, b.changes);
+    if (step.residual && step.residual.length > 0) applyStrictOps(cf, step.residual);
+  }
+  assert.ok(reached && Number(cf.meta.phase) === Phase.MOVEMENT, 'rebuilt the state at the first Movement action');
+  const ctx = makeCtx();
+  const states = [baseState(board040(6.0)), baseState(board040(0.5)), cf];
+  for (const s of states) {
+    s.meta.phase = Phase.MOVEMENT;
+    const viaHandler = handler.availableActions!(ctx, s);
+    assert.deepEqual(viaHandler, movementAvailableActions(ctx, s));
+    assert.ok(viaHandler.length > 0);
+  }
 });

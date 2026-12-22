@@ -43,6 +43,7 @@ import * as End from './end.ts';
 import * as Res from './reserves.ts';
 import * as Tr from './transports.ts';
 import { MOVEMENT_WINDOW_SPEC } from './spec.ts';
+import { movementAvailableActions } from './available.ts';
 
 export const MOVEMENT_ACTIONS: readonly string[] = [
   'BEGIN_NORMAL_MOVE',
@@ -386,8 +387,10 @@ const windowed = withStratagemWindows(inner, MOVEMENT_WINDOW_SPEC);
  * action, and the action Godot completed the phase with but never recorded
  * (replay).
  */
-export const movementPhase: PhaseHandler = {
+export const movementPhase: PhaseHandler & { availableActions(ctx: EngineContext, state: State): Dict[] } = {
   ...windowed,
+  /** MovementPhase.get_available_actions (the duck-typed PhaseHandler field the AI driver reads). */
+  availableActions: (ctx: EngineContext, state: State): Dict[] => movementAvailableActions(ctx, state),
   process(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult {
     flushDeferred(ctx, state, tx);
     return windowed.process(ctx, state, action, tx);
@@ -421,4 +424,4 @@ export const movementPhase: PhaseHandler = {
 };
 
 export { computeEngagementSnapshot as _computeEngagementSnapshot };
-export { movementAvailableActions } from './available.ts';
+export { movementAvailableActions };

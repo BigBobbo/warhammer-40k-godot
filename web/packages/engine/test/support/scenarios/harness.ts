@@ -159,6 +159,7 @@ export class ScenarioRun {
 
     // Main._ready (from_save): transition_to_phase(saved phase), no outgoing instance.
     this.applyKatah(startPhase(this.ctx, state).events);
+    this.endOfFrame();
     // 5) transition_to_phase(N)
     if (typeof scenario.transition_to_phase === 'number') this.transition(scenario.transition_to_phase);
     // 6) starting CP
@@ -190,6 +191,29 @@ export class ScenarioRun {
    */
   endOfFrame(): void {
     endOfFrame(this.ctx, this.state);
+    this.mainWindowPolicy();
+  }
+
+  /**
+   * Main._on_stratagem_window_opened (Main.gd:16342-16367), the UI's answer to a
+   * window opened for a human seat: the "Skip Overwatch" HUD toggle (ON by
+   * default, never touched by the portable steps) drops FIRE OVERWATCH from the
+   * offers and, when nothing else is offered, declines the window for the player
+   * (call_deferred: before the next step). Windows of AI seats are AIPlayer's.
+   */
+  private mainWindowPolicy(): void {
+    for (let guard = 0; guard < 8 && hasPendingStratagemWindow(this.state); guard++) {
+      const w = getPendingStratagemWindow(this.state);
+      const player = Number(w.player);
+      if (this.ctx.seats.isAi(player)) return;
+      const offers = (w.offers ?? []) as Dict[];
+      if (offers.length === 0 || offers.some((o) => String(o.stratagem_id ?? '') !== 'fire_overwatch_11e')) return;
+      this.ctx.logger.info(`[scenario harness] Skip Overwatch (default ON): FIRE OVERWATCH-only window ${w.window_id} declined for Player ${player}`);
+      const r = dispatch(this.ctx, this.state, { type: 'DECLINE_WINDOW_STRATAGEM', player, window_id: String(w.window_id) });
+      this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+      endOfFrame(this.ctx, this.state);
+      if (!r.success) return;
+    }
   }
 
   /** phase.execute_action(action) -> the Godot-shaped result dict. */

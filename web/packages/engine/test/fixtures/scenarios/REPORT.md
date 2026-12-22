@@ -46,14 +46,13 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ### provisional: the 245 scenarios blocked by 2.10, re-run with a no-op MissionManager 11e primary half (NOT passes)
 
-pass 221, fail 11, blocked 2, unsupported 11, error 0
+pass 222, fail 11, blocked 0, unsupported 12, error 0
 
 | scenario | outcome | step | detail |
 |---|---|---|---|
 | command_battleshock_ui_renders | unsupported | 5 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
 | first_turn_p2_no_reserves_turn_one | unsupported | 6 execute_script | GameState.is_last_turn_of_round() has no engine equivalent here |
 | iss065_at_half_battleshock_11e | unsupported | 8 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
-| ork11e_autoselect_first_shooter | blocked | 4 dispatch_action | unported rule (3.2 Orks): OrkArmyRules11e (in-place FactionAbilityManager write) — call site passed no env.tx for faction_ability_manager.player_abilities.2 |
 | ork11e_dread_power | unsupported | 3 execute_script | StratagemManager.get_stratagem() |
 | ork11e_mind_mostly_on_the_mission | unsupported | 3 execute_script | StratagemManager.get_stratagem() |
 | ork11e_no_stale_boot_stratagems | unsupported | 4 execute_script | StratagemManager.stratagems |
@@ -73,7 +72,7 @@ pass 221, fail 11, blocked 2, unsupported 11, error 0
 | sw11e_ab_movement_cards | fail | 4 execute_script | script error: invalid access to property or key 'window_id' |
 | sw11e_ab_slayers_oath | fail | 4 execute_script | script error: invalid access to property or key 'window_id' |
 | terrain_scatter_toggle | unsupported | 1 execute_script | SettingsService.set_show_terrain_scatter() |
-| waaagh_advance_then_charge | blocked | 4 dispatch_action | unported rule (3 Codex: Orks (Z1) FactionAbilityManager Waaagh!): CommandPhase.validate_action CALL_WAAAGH |
+| waaagh_advance_then_charge | unsupported | 33 dispatch_action | engine: no handler for phase 8 |
 
 ### fail
 

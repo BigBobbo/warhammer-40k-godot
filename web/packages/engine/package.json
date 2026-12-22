@@ -14,6 +14,7 @@
     "./phases/state": "./src/phases/state.ts",
     "./phases/setup": "./src/phases/setup/index.ts",
     "./phases/command": "./src/phases/command/index.ts",
+    "./phases/movement": "./src/phases/movement/index.ts",
     "./replay": "./src/replay/index.ts",
     "./data": "./src/data/index.ts",
     "./effects": "./src/effects/index.ts",
