@@ -74,23 +74,6 @@ pass 222, fail 11, blocked 0, unsupported 12, error 0
 | terrain_scatter_toggle | unsupported | 1 execute_script | SettingsService.set_show_terrain_scatter() |
 | waaagh_advance_then_charge | unsupported | 33 dispatch_action | engine: no handler for phase 8 |
 
-### live AI seats: 22 scenarios played with AI4's driver (test/support/scenarios/ai.ts; one AIPlayer evaluation per action delay of each wait step)
-
-pass 12, fail 0, blocked 6, unsupported 4, error 0
-
-| scenario | outcome | step | detail |
-|---|---|---|---|
-| 370_bgnt_vehicle_shoots_in_engagement | unsupported | 5 dispatch_action | engine: no handler for phase 8 |
-| 382_cp_grant_both_players | blocked |   | set-up: unported rule (2.10 secondary / primary missions (session Y1)): MissionManager.on_turn_start_11e |
-| 383_battleshock_can_shoot | unsupported | 5 dispatch_action | engine: no handler for phase 8 |
-| auto_save_phase_start | blocked |   | set-up: unported rule (2.10 secondary / primary missions (session Y1)): MissionManager.on_turn_start_11e |
-| charge_congestion | blocked | 3 wait_seconds | NOT-PORTED (phases (phase_state)): get_available_actions for FIGHT: Y6 (FightPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)) |
-| custodian_charge_congested_ovals | blocked | 4 wait_seconds | NOT-PORTED (phases (phase_state)): get_available_actions for FIGHT: Y6 (FightPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)) |
-| fight_self_targeting | blocked | 2 wait_seconds | NOT-PORTED (phases (phase_state)): get_available_actions for FIGHT: Y6 (FightPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)) |
-| horde_movement | blocked | 1 wait_seconds | NOT-PORTED (phases (phase_state)): get_available_actions for SHOOTING: Y4 (ShootingPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)) |
-| shooting_phase_summary_table | unsupported | 3 dispatch_action | engine: no handler for phase 8 |
-| vehicle_collision_toggle | unsupported | 4 execute_script | phase._position_overlaps_other_models() has no engine equivalent |
-
 ### fail
 
 | scenario | step | detail |

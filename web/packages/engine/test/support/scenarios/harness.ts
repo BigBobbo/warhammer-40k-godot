@@ -14,7 +14,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
-import type { EngineContext, State } from '../../../src/core/index.ts';
+import type { Action, EngineContext, State } from '../../../src/core/index.ts';
 import { runDeferredCompletions } from '../../../src/core/phase-machine.ts';
 import { SeedSource } from '../../../src/rng/seeds.ts';
 import { loadSave } from '../../../src/state/serializer.ts';
@@ -236,7 +236,7 @@ export class ScenarioRun {
 
   /** phase.execute_action(action) -> the Godot-shaped result dict. */
   execute(action: Dict): Dict {
-    const r = dispatch(this.ctx, this.state, structuredClone(action));
+    const r = dispatch(this.ctx, this.state, structuredClone(action) as Action);
     this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
     this.endOfFrame();
     const out: Dict = { ...(r.result ?? {}), success: r.success, changes: r.changes };
@@ -281,7 +281,7 @@ export class ScenarioRun {
           case 'validate_action': {
             const h = run.ctx.registry.get(Number(run.state.meta.phase));
             if (!h) throw new UnsupportedScript('no engine handler for the current phase');
-            return h.validate(run.ctx, run.state, a[0] as Dict);
+            return h.validate(run.ctx, run.state, a[0] as Action);
           }
           case 'get_current_player': return Number(run.state.meta.active_player);
           case 'get_available_actions': {
