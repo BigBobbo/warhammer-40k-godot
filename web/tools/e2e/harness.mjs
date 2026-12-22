@@ -132,8 +132,12 @@ export async function startRelay({ port, dbPath, env = {}, timeoutMs = 15000, ex
     if (exited === null) child.kill();
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
   };
-  // A script that crashes before its own `finally` must not leave its relay running.
+  // A script that crashes before its own `finally`, or is stopped (Ctrl-C, `timeout`, `kill`), must
+  // not leave its relay running. (A signal skips 'exit' handlers, so the signals are handled too.)
   process.once('exit', kill);
+  for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+    process.once(sig, () => { kill(); process.exit(code); });
+  }
 
   // Ready = this child said it is listening on this port (so a healthy *other* server on the same
   // port cannot pass for it) and /api/health answers.
