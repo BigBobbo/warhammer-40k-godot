@@ -72,3 +72,41 @@ test('segments without a preceding Heroic Intervention need no assist', () => {
   }
   assert.equal(unassisted, 22, `${unassisted} unassisted segments (of 40; 18 follow a Heroic Intervention)`);
 });
+
+// Chained CHARGE -> FIGHT, no Heroic Intervention assist: each FIGHT segment is
+// followed from the entry of the CHARGE segment before it, so session Y5's
+// CHARGE handler replays the charge phase and infers the unrecorded completing
+// action from its own phase_state (PhaseHandler.unrecordedCompletion). Measured
+// 2026-12-22 on e19768e: 23 of 40 reach the FIGHT exit exact. The 17 others all
+// follow an AI Heroic Intervention (each one is assisted above), and stop at the
+// FIGHT entry hash or at FIGHT's first actions:
+//   * an unrecorded USE_HEROIC_INTERVENTION: chargeUnrecordedCompletion answers
+//     the pending offer with DECLINE_HEROIC_INTERVENTION (the recorded phase step
+//     shows the heroic_intervention_11e use and its CP), so the engine enters
+//     FIGHT with 1 CP more and without the HI move;
+//   * the HI move's writes Godot applies after the FIGHT transition (BasePhase
+//     applies result.changes after process_action completed the phase) — the
+//     engine applies them before the FIGHT entry hash.
+// Both are CHARGE / AI-driver behaviour (Y5), reported; the number is asserted
+// so a change either way is noticed.
+import { chainedFightSegments } from './support/fight-segments.ts';
+
+test('chained CHARGE -> FIGHT replay without the Heroic Intervention assist: 23 of 40 FIGHT segments exact to the exit', () => {
+  let exact = 0;
+  let total = 0;
+  const notExact: string[] = [];
+  for (const file of CF) {
+    const source = load(file);
+    const hi = fightSegmentOptions(source, true).hi;
+    for (const r of chainedFightSegments(source, { checkExtendedHash: true, beforeAction: (s) => void applyTokenLoadoutStamping(s) })) {
+      total++;
+      if (r.exact) exact++;
+      else {
+        notExact.push(`${r.label} FIGHT#${r.segment}: ${r.stop?.reason} at step ${r.stop?.step}`);
+        assert.ok(hi.planned.has(r.fightEnterStep), `${r.label} FIGHT#${r.segment} does not follow a Heroic Intervention but is not exact: ${r.stop?.reason} ${r.stop?.detail}`);
+      }
+    }
+  }
+  assert.equal(total, 40);
+  assert.equal(exact, 23, notExact.join('\n'));
+});

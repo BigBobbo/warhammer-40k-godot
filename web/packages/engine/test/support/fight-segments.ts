@@ -1,50 +1,40 @@
 // Segment-replay context for the FIGHT oracle (test/replay-fight-segments.test.ts,
-// scripts/diag-segment.ts): the real engine context, plus two stand-ins for
-// checklist items other sessions own, used ONLY while those are not merged:
-//   * CHARGE exit (Y5, 2.14): segment replay enters FIGHT by completing CHARGE;
-//     ChargePhase._on_phase_exit is UnitAbilityManager.on_phase_end(CHARGE) and
-//     StratagemManager.on_phase_end(CHARGE) (ChargePhase.gd:163-174). When the
-//     real CHARGE handler is in engineRegistry, it is used instead.
-//   * the Heroic Intervention assist below (logged; CHARGE / AI driver work).
+// scripts/diag-fight-segment.ts), plus the Heroic Intervention assist below
+// (logged; CHARGE / AI driver work).
+//
+// Entry from Godot's snapshot: the rebuilt state has no phase_state.charge
+// (Godot's snapshot never has phase locals), so the CHARGE handler's
+// unrecordedCompletion cannot see what Godot's unrecorded completing action
+// was (it reads heroic_intervention_* / awaiting_heroic_intervention from
+// phase_state.charge and would send END_CHARGE, which re-offers Heroic
+// Intervention). The segment ctx therefore enters FIGHT through the plain
+// transition (CHARGE exit + FIGHT enter, PhaseManager._on_phase_completed);
+// chainedFightSegments replays CHARGE first to use the real inference.
 import { createContext } from '../../src/engine/context.ts';
 import type { EngineContext, PhaseHandler } from '../../src/core/registry.ts';
 import { PhaseRegistry } from '../../src/core/registry.ts';
 import { PORTED_PHASE_HANDLERS } from '../../src/replay/registry.ts';
-import { engineContextFor } from '../../src/replay/engine-context.ts';
-import { SeedSource } from '../../src/rng/seeds.ts';
 import { Phase } from '../../src/state/schema.ts';
-import { onPhaseEnd as uamPhaseEnd } from '../../src/abilities/unit.ts';
-import { onPhaseEnd as stratPhaseEnd } from '../../src/stratagems/effects.ts';
 import type { ReplaySource } from '../../src/replay/source.ts';
+import { phaseSegments, segmentContext } from '../../src/replay/segments.ts';
 import type { SegmentEntry, SegmentOptions } from '../../src/replay/segments.ts';
-import { primeSecondaryRng } from '../../src/missions/secondary/recover.ts';
+import { drive, newReport } from '../../src/replay/replayer.ts';
+import type { ReplayStop } from '../../src/replay/replayer.ts';
 
-/** ChargePhase._on_phase_exit only (no actions): lets FIGHT be entered the way Godot entered it. */
-export const CHARGE_EXIT_STUB: PhaseHandler = {
-  phase: Phase.CHARGE,
-  actionTypes: new Set(),
-  exit(ctx, state, tx) {
-    uamPhaseEnd(ctx, state, tx, Phase.CHARGE);
-    stratPhaseEnd(ctx, state, tx, Phase.CHARGE);
-  },
-  validate: () => ({ valid: false, errors: ['CHARGE exit stub'] }),
-  process: () => ({ success: false, error: 'CHARGE exit stub' }),
-};
-
+/** The ported handlers, CHARGE without unrecordedCompletion (snapshot entry, see above). */
 export function fightRegistry(): PhaseRegistry {
-  const hs = [...PORTED_PHASE_HANDLERS];
-  if (!hs.some((h) => h.phase === Phase.CHARGE)) hs.push(CHARGE_EXIT_STUB);
+  const hs: PhaseHandler[] = PORTED_PHASE_HANDLERS.map((h) => {
+    if (h.phase !== Phase.CHARGE) return h;
+    const { unrecordedCompletion: _drop, ...rest } = h;
+    return rest as PhaseHandler;
+  });
   return new PhaseRegistry(hs);
 }
 
-/** The segment ctx: engineContextFor with the FIGHT registry and the RNG counter at the entry. */
+/** The segment ctx: segments.ts segmentContext (RNG counter, recorded window decisions, secondary deck stream) with fightRegistry. */
 export function fightSegmentCtx(source: ReplaySource, entry: SegmentEntry): EngineContext {
-  const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: entry.rngCounter ?? source.rng.counter }) : new SeedSource();
-  const base = engineContextFor(source, { seeds });
-  const ctx = createContext({ ...base, registry: fightRegistry() });
-  // as segments.ts defaultCtx: continue Godot's secondary deck stream (Y1)
-  if (source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, entry.enterStep, source.rng.testModeSeed);
-  return ctx;
+  const base = segmentContext(source, entry);
+  return createContext({ ...base, registry: fightRegistry() });
 }
 
 // ---------------------------------------------------------------------------
@@ -76,6 +66,8 @@ export interface HiAssist {
   log: HiAssistLog[];
   /** enter steps of the FIGHT segments that needed the assist */
   segments: Set<number>;
+  /** enter steps of every FIGHT segment that follows a Heroic Intervention (known before any replay) */
+  planned: Set<number>;
 }
 
 const HI_FLAG_KEYS = new Set(['charged_this_turn', 'heroic_intervention', 'fights_first']);
@@ -142,6 +134,7 @@ export function heroicInterventionAssist(source: ReplaySource, ctxNow: () => Eng
   return {
     log,
     segments,
+    planned: new Set(plans.keys()),
     atHashPoint(state, step) {
       const plan = plans.get(step.step);
       if (plan === undefined || step.kind !== 'phase') return;
@@ -196,4 +189,91 @@ export function fightSegmentOptions(source: ReplaySource, checkExtendedHash = tr
     atHashPoint: hi.atHashPoint,
     beforeAction: hi.beforeAction,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Chained CHARGE -> FIGHT replay (no Heroic Intervention assist): each FIGHT
+// segment is followed from the entry of the CHARGE segment before it, so the
+// CHARGE handler (Y5) replays the charge phase and infers its unrecorded
+// completing action from its own phase_state. CHARGE is entered from the
+// unported SHOOTING phase: at the CHARGE entry hash point the entry step's
+// recorded writes are copied (as segments.ts assistUnportedEntry does).
+
+export interface ChainedFightReport {
+  label: string;
+  segment: number;
+  chargeEnterStep: number;
+  fightEnterStep: number;
+  fightExitStep: number | null;
+  /** Every hash point from the CHARGE entry through the FIGHT exit step matched (the exit stops at the unported SCORING). */
+  exact: boolean;
+  stop: ReplayStop | null;
+}
+
+function getPath(o: unknown, path: string): unknown {
+  let v: any = o;
+  for (const k of path.split('.')) v = v === null || v === undefined ? undefined : v[k];
+  return v;
+}
+
+function putPath(o: any, path: string, v: unknown): void {
+  const ks = path.split('.');
+  let t = o;
+  for (const k of ks.slice(0, -1)) {
+    if (t[k] === null || typeof t[k] !== 'object') t[k] = {};
+    t = t[k];
+  }
+  if (v === undefined) delete t[ks[ks.length - 1]];
+  else t[ks[ks.length - 1]] = v;
+}
+
+export function chainedFightSegments(source: ReplaySource, opts: Pick<SegmentOptions, 'beforeAction' | 'checkExtendedHash'> = {}): ChainedFightReport[] {
+  const steps = source.steps;
+  const charges = phaseSegments(source, Phase.CHARGE);
+  const out: ChainedFightReport[] = [];
+  for (const [i, fs] of phaseSegments(source, Phase.FIGHT).entries()) {
+    const cs = charges.find((c) => c.exitStep === fs.enterStep);
+    if (cs === undefined) throw new Error(`${source.label} FIGHT#${i}: not entered from CHARGE`);
+    const godot = cloneValue(source.initialState) as State;
+    for (let k = 0; k < cs.enterStep; k++) {
+      for (const b of steps[k].batches ?? []) applyStateChanges(godot, b.changes);
+      if (steps[k].residual && steps[k].residual!.length > 0) applyStrictOps(godot, steps[k].residual!);
+    }
+    const prev = cs.enterStep - 1;
+    const entry: SegmentEntry = {
+      enterStep: cs.enterStep,
+      prevStep: prev,
+      fromPhase: Number(godot.meta.phase),
+      rngCounter: steps[prev].rngCounterAfter,
+      aiWindowDecisionCursor: source.aiWindowDecisions === undefined ? undefined : steps[prev].aiWindowDecisionsAt,
+    };
+    const ctx = segmentContext(source, entry);
+    const afterEntry = cloneValue(godot);
+    const es = steps[cs.enterStep];
+    for (const b of es.batches ?? []) applyStateChanges(afterEntry, b.changes);
+    if (es.residual && es.residual.length > 0) applyStrictOps(afterEntry, es.residual);
+    const paths = [...new Set((es.batches ?? []).flatMap((b) => b.changes.map((c) => String(c.path))))];
+    const report = newReport(source, 'engine');
+    drive({
+      source,
+      ctx,
+      mode: 'engine',
+      playback: null,
+      opts: {
+        ...opts,
+        atHashPoint: (s: State, st: ReplayStep) => {
+          if (st.step === cs.enterStep) for (const p of paths) putPath(s, p, cloneValue(getPath(afterEntry, p)));
+        },
+      },
+      report,
+      state: godot,
+      start: cs.enterStep,
+      end: fs.exitStep ?? steps.length - 1,
+      entry: 'complete',
+    });
+    const st = report.stop;
+    const exact = report.status === 'complete' || (st !== null && st.reason === 'no_handler' && st.step === fs.exitStep);
+    out.push({ label: source.label, segment: i, chargeEnterStep: cs.enterStep, fightEnterStep: fs.enterStep, fightExitStep: fs.exitStep, exact, stop: exact ? null : st });
+  }
+  return out;
 }

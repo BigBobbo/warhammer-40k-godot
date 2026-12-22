@@ -14,10 +14,12 @@
 //   actions.ts   get_available_actions
 //
 // Codex parts are ctx.codex hook sites (Ork Fight On Death / Wurrband,
-// Custodes step windows and fight-move caps, SM / SW fought windows); the
-// Space Marines WIND-SWIFT EVASION move actions (ORK11E_REACTIVE_MOVE_*) and
-// the window follow-ups (embark / strategic_reserves / sm11e_fight_move) are
-// codex (Phase 3) and stop with UnportedRuleError.
+// Custodes step windows and fight-move caps, SM / SW fought windows). Fight On
+// Death and the embark / strategic_reserves follow-ups run Z1's bodies
+// (codex/orks/phases/fight.ts); the Space Marines WIND-SWIFT EVASION move
+// (ORK11E_REACTIVE_MOVE_* actions, sm11e_fight_move follow-up) calls the
+// fight_move_* hooks with FightPhase as `phase` (codex-sites.ts) and stops with
+// UnportedRuleError while no module registers them.
 
 import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
@@ -27,6 +29,8 @@ import { windowCtx } from '../../engine/windows/state.ts';
 import type { WindowCtx, WindowPhaseSpec } from '../../engine/windows/state.ts';
 import { windowEventsFlush } from '../../engine/windows/events.ts';
 import { executeGenericWindowFollowup } from '../../engine/windows/followups.ts';
+import { windowError } from '../../engine/windows/queue.ts';
+import { executeFightFollowup, fightMoveAction, fightMoveGate } from './codex-sites.ts';
 import { onPhaseEnd as uamPhaseEnd } from '../../abilities/unit.ts';
 import { onPhaseEnd as stratPhaseEnd } from '../../stratagems/effects.ts';
 import { useStratagem } from '../../stratagems/use.ts';
@@ -49,6 +53,8 @@ export const FIGHT_ACTIONS: readonly string[] = [
   'END_CONSOLIDATION', 'END_PILE_IN', 'CUS11E_SELECT_PILE_IN_UNIT', 'CUS11E_SELECT_CONSOLIDATION_UNIT', 'SWEEPING_ADVANCE', 'DECLINE_SWEEPING_ADVANCE',
   'ACROBATIC_ESCAPE', 'DECLINE_ACROBATIC_ESCAPE', 'BATCH_FIGHT_ACTIONS', 'APPLY_MELEE_SAVES', 'ALLOCATE_SAVES', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES',
   'USE_FIGHT_REROLL', 'USE_STRATAGEM', 'END_CHARGE',
+  // Codex: Space Marines (11e) WIND-SWIFT EVASION move (SMCodexAMovement.fight_move_action)
+  'ORK11E_REACTIVE_MOVE_STAGE', 'ORK11E_REACTIVE_MOVE_AUTO', 'ORK11E_REACTIVE_MOVE_RESET', 'ORK11E_REACTIVE_MOVE_CONFIRM', 'ORK11E_REACTIVE_MOVE_SKIP',
 ];
 
 /** The action's changes, kept for the kill scan that runs after its hash point (FightPhase.execute_action). */
@@ -77,11 +83,15 @@ export const SPEC: WindowPhaseSpec = {
     resolveDeadlyDemiseIfApplicable(rt, unitId);
     rt.flush();
   },
+  /** FightPhase._execute_window_followup: embark / sm11e_fight_move / strategic_reserves, else BasePhase's. */
   executeFollowup: (w: WindowCtx, player: number, windowId: string, followup: Dict, ctx: Dict) => {
-    const t = String(get(followup, 'type', ''));
-    if (t === 'embark' || t === 'strategic_reserves' || t === 'sm11e_fight_move') unported('3 codex', `FightPhase._execute_window_followup ${t}`, windowId);
-    const r = executeGenericWindowFollowup(w, player, windowId, followup, ctx);
-    if (r.diffs.length > 0) w.tx.apply('window', r.diffs);
+    const rt = rtOf(w);
+    const own = executeFightFollowup(rt, w, player, windowId, followup);
+    rt.flush();
+    if (own !== null) return own;
+    // BasePhase._execute_window_followup: the generic follow-ups apply their own diffs.
+    if (executeGenericWindowFollowup(w, player, windowId, followup, ctx).handled) return false;
+    windowError(w, `unsupported followup '${String(get(followup, 'type', '?'))}' from window ${windowId} (P${player}) in phase ${FIGHT} — no executor; effect skipped`);
     return false;
   },
   resume: {
@@ -100,9 +110,9 @@ export const SPEC: WindowPhaseSpec = {
 /** FightPhase.validate_action */
 export function validateFightAction(rt: FightRt, action: Dict): Validation {
   const t = String(get(action, 'type', ''));
-  if (t.startsWith('ORK11E_REACTIVE_MOVE_') || !isEmpty(rt.L.sm11e_fight_move)) {
-    if (rt.ctx.codex.has('fight_move_gate')) unported('3 Codex: Space Marines', 'SMCodexAMovement.fight_move_gate', t);
-  }
+  // Codex: Space Marines (11e) WIND-SWIFT EVASION move: its own actions, and nothing else while it is in progress.
+  const smGate = fightMoveGate(rt, action);
+  if (!isEmpty(smGate)) return smGate as unknown as Validation;
   switch (t) {
     case 'SELECT_FIGHTER': return V.validateSelectFighter(rt, action);
     case 'CANCEL_FIGHTER_SELECTION': return V.validateCancelFighterSelection(rt, action);
@@ -148,7 +158,8 @@ export function processFightAction(rt: FightRt, action: Dict): F.Result {
 
 function processFightActionInner(rt: FightRt, action: Dict): F.Result {
   const t = String(get(action, 'type', ''));
-  if (t.startsWith('ORK11E_REACTIVE_MOVE_')) unported('3 Codex: Space Marines', 'SMCodexAMovement.fight_move_action', t);
+  // Codex: Space Marines (11e) WIND-SWIFT EVASION move: the reactive-move panel's actions.
+  if (t.startsWith('ORK11E_REACTIVE_MOVE_')) return fightMoveAction(rt, action) as F.Result;
   switch (t) {
     case 'SELECT_FIGHTER': return F.processSelectFighter(rt, action);
     case 'CANCEL_FIGHTER_SELECTION': return F.processCancelFighterSelection(rt, action);

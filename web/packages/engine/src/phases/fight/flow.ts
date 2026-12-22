@@ -887,11 +887,8 @@ export function fightDoneChanges(rt: FightRt, unitId: string, group = true): Cha
 
 /** First-site codex concat for a hook name two Godot modules share (each site names its module). */
 function concatFrom(rt: FightRt, name: 'on_unit_has_fought', script: string, ...args: [string]): Change[] {
-  if (!rt.ctx.codex.has(name)) return [];
-  const srcs = rt.ctx.codex.sources(name);
-  if (srcs.every((s) => s.includes(script))) return rt.ctx.codex.concat(name, rt.env, ...args) as Change[];
-  if (srcs.some((s) => s.includes(script))) throw new Error(`codex hook ${name}: implementations of several modules registered (${srcs.join(', ')}); FightPhase calls ${script}'s alone here — split the hook`);
-  return [];
+  // Godot calls one module's on_unit_has_fought at each site (OrkDetachments11e / SMAbilitiesC).
+  return rt.ctx.codex.concatOf(name, [script], rt.env, ...args) as Change[];
 }
 
 /** _finish_fight_activation_11e */

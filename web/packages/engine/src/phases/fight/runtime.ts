@@ -99,7 +99,9 @@ export class FightRt {
     this.#saved = JSON.stringify(cur ?? null);
   }
 
+  /** The codex hook env: the working copy is flushed first, so hooks read current phase members (phase_state.fight). */
   get env(): HookEnv {
+    this.flush();
     return { ctx: this.ctx, state: this.state };
   }
 
