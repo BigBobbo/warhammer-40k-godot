@@ -250,7 +250,7 @@ func _bundle_rows(gs) -> Array:
 			picks.append([str(keys[i]), b.snapshots[keys[i]]])
 		picks.append(["final", b.final_snapshot])
 		for pk in picks:
-			gs.state = (pk[1] as Dictionary).duplicate(true)
+			_setup(gs, pk[1])
 			var entry := _rows(gs)
 			entry["bundle"] = f
 			entry["snapshot"] = pk[0]
@@ -258,3 +258,22 @@ func _bundle_rows(gs) -> Array:
 			print("[SW11eHookGoldens] %s @%s: %d unit rows, %d pair rows" % [f, pk[0], entry.units.size(), entry.pairs.size()])
 	gs.state = saved
 	return out
+
+## Put a snapshot into GameState / TerrainManager / MissionManager (fresh deep
+## copies), as export_ai_setup_goldens does: objective range reads the live
+## TerrainManager areas (MissionManager._objective_host_areas) and control the
+## MissionManager state, both of which the save loader would restore.
+func _setup(gs, src: Dictionary) -> void:
+	var st: Dictionary = src.duplicate(true)
+	var feats = gs._restore_terrain_types(st.get("board", {}).get("terrain_features", []))
+	st.board["terrain_features"] = feats
+	gs.state = st
+	var tm = root.get_node_or_null("TerrainManager")
+	if tm:
+		tm.terrain_features = feats.duplicate(true)
+	var mm = root.get_node_or_null("MissionManager")
+	if mm:
+		var dump = st.get("mission_manager", {})
+		mm.load_state((dump if dump is Dictionary else {}).duplicate(true))
+		mm.objective_contested_state = {}
+		mm.invalidate_control_cache()
