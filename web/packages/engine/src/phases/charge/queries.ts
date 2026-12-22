@@ -22,6 +22,7 @@ import { engagementDeps } from '../../rules/targeting-deps.ts';
 import { createTargetingMemo } from '../../rules/visibility.ts';
 import { boundedPx, chargeMinDistanceToTarget, chargeModelPos, chargePathTerrainPenalty, chargeTerrainKeywords, chargeUnitModels, inEngagementRangeBounded, unitOnBoard, MOVEMENT_CAP_EPSILON } from '../../rules/charge.ts';
 import type { BoundedPx } from '../../rules/charge.ts';
+import { SILENT_LOGGER } from '../../engine/context.ts';
 import { alive, distIn, distPx, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, positioned, unitsOf, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from '../../rules/movetypes/common.ts';
 import type { Dict, MoveEnv } from '../../rules/movetypes/common.ts';
 import { UnitStatus } from '../../state/schema.ts';
@@ -127,7 +128,8 @@ export function isTargetWithinChargeRange(env: MoveEnv, unitId: string, targetId
 function chargeRangeCheck(env: MoveEnv, unitId: string, targetId: string): { ok: boolean; d: number } {
   const d = chargeMinDistanceToTarget(unitId, targetId, env.state);
   const ok = !isEmpty(unitAt(env.state, unitId)) && !isEmpty(unitAt(env.state, targetId)) && d <= CHARGE_RANGE_INCHES;
-  env.ctx.logger.info(() => gdFormat('[ChargePhase] _is_target_within_charge_range: %s -> %s, min_dist=%.2f", range=%.1f", eligible=%s', [unitId, targetId, d, CHARGE_RANGE_INCHES, str(ok)]));
+  // The line is formatted only for a logger that keeps it (SILENT_LOGGER drops every line: the sim's default).
+  if (env.ctx.logger !== SILENT_LOGGER) env.ctx.logger.info(gdFormat('[ChargePhase] _is_target_within_charge_range: %s -> %s, min_dist=%.2f", range=%.1f", eligible=%s', [unitId, targetId, d, CHARGE_RANGE_INCHES, str(ok)]));
   return { ok, d };
 }
 

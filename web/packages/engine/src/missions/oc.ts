@@ -67,15 +67,25 @@ export function modelOc(unit: Dict, model: Dict, ctx: MissionCtx, state: Dict): 
   return Math.max(oc, 0);
 }
 
+const OC_EMPTY: Dict = Object.freeze({}) as Dict;
+const OC_EMPTY_ARR: readonly unknown[] = Object.freeze([]);
+function ocHasOwnKey(d: object): boolean {
+  for (const k in d) if (Object.prototype.hasOwnProperty.call(d, k)) return true;
+  return false;
+}
+
 /** RulesEngine.attached_unit_target_id: the bodyguard heading the Attached unit `unitId` belongs to (itself when none). */
 export function attachedUnitTargetId(unitId: string, units: Dict): string {
-  const unit = dictOf(get(units, unitId, {}));
-  if (Object.keys(unit).length === 0) return unitId;
+  // Allocation-free reads (perf, not in Godot): the loop is only reached when `units` is a dict
+  // (else `unit` is {} and we returned), where for...in + own filter = Object.keys order; the
+  // frozen OC_EMPTY / OC_EMPTY_ARR defaults replace per-call `{}` / `[]` literals that are only read.
+  const unit = dictOf(get(units, unitId, OC_EMPTY));
+  if (!ocHasOwnKey(unit)) return unitId;
   const back = get<unknown>(unit, 'attached_to', null);
-  if (back !== null && back !== undefined && gdStr(back) !== '' && hasAliveModel(get(units, gdStr(back), {}))) return gdStr(back);
-  for (const otherId of Object.keys(units)) {
-    if (otherId === unitId) continue;
-    const chars = arrOf(get(dictOf(get(dictOf(units[otherId]), 'attachment_data', {})), 'attached_characters', []));
+  if (back !== null && back !== undefined && gdStr(back) !== '' && hasAliveModel(get(units, gdStr(back), OC_EMPTY))) return gdStr(back);
+  for (const otherId in units) {
+    if (!Object.prototype.hasOwnProperty.call(units, otherId) || otherId === unitId) continue;
+    const chars = arrOf(get(dictOf(get(dictOf(units[otherId]), 'attachment_data', OC_EMPTY)), 'attached_characters', OC_EMPTY_ARR));
     if (chars.includes(unitId) && hasAliveModel(units[otherId])) return otherId;
   }
   return unitId;
