@@ -212,19 +212,35 @@ interface RangeVerdicts {
   hiddenAt: number;
 }
 
-function visibleWithMemo(actorUnitId: string, targetUnitId: string, weaponId: string, board: Dict, deps: TargetingDeps, memo: RangeVerdicts): boolean {
+/**
+ * Perf (not in Godot): one weapon's target-independent inputs to visibleWithMemo, kept for one
+ * getEligibleTargets call (same actor, same board): the profile's emptiness and name, its range
+ * with the codex Range bonus (range_bonus_inches / range_bonus hooks: pure, they read the actor
+ * and the profile only) and the [INDIRECT FIRE] test.
+ */
+interface WeaponVisInputs { empty: boolean; name: unknown; rangeIn: number; indirect: boolean }
+
+function visibleWithMemo(actorUnitId: string, targetUnitId: string, weaponId: string, board: Dict, deps: TargetingDeps, memo: RangeVerdicts, weaponInputs?: Map<string, WeaponVisInputs>): boolean {
   const units = unitsOf(board);
   const actor = get(units, actorUnitId, {}) as Dict;
   const target = get(units, targetUnitId, {}) as Dict;
-  const profile = deps.getWeaponProfile(weaponId, board);
-  if (isEmptyDict(actor) || isEmptyDict(target) || isEmptyDict(profile)) return false;
-  const rangeIn = rangeOf(profile, 12, actor, deps.env);
-  const indirect = hasIndirectFire(weaponId, board, deps);
+  let wi = weaponInputs?.get(weaponId);
+  if (wi === undefined) {
+    const profile = deps.getWeaponProfile(weaponId, board);
+    const empty = isEmptyDict(profile);
+    wi = empty || isEmptyDict(actor)
+      ? { empty: true, name: '', rangeIn: 0, indirect: false }
+      : { empty: false, name: get(profile, 'name', weaponId), rangeIn: rangeOf(profile, 12, actor, deps.env), indirect: hasIndirectFire(weaponId, board, deps) };
+    if (!isEmptyDict(actor)) weaponInputs?.set(weaponId, wi);
+  }
+  if (isEmptyDict(actor) || isEmptyDict(target) || wi.empty) return false;
+  const rangeIn = wi.rangeIn;
+  const indirect = wi.indirect;
   if (!indirect && Number.isFinite(rangeIn)) {
     if (rangeIn >= memo.visibleAt) return true;
     if (rangeIn <= memo.hiddenAt) return false;
   }
-  const visible = checkTargetVisibilityCore(actor, target, rangeIn, indirect, get(profile, 'name', weaponId), board, deps).visible;
+  const visible = checkTargetVisibilityCore(actor, target, rangeIn, indirect, wi.name, board, deps).visible;
   if (!indirect && Number.isFinite(rangeIn)) {
     if (visible) memo.visibleAt = Math.min(memo.visibleAt, rangeIn);
     else memo.hiddenAt = Math.max(memo.hiddenAt, rangeIn);
@@ -295,6 +311,7 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
   const actorIsMV = isMonsterOrVehicle(actor);
   const unitWeapons = deps.getUnitWeapons(actorUnitId, board);
   const only = onlyTargetIds !== null && onlyTargetIds.length > 0 ? new Set(onlyTargetIds) : null;
+  const weaponInputs = new Map<string, WeaponVisInputs>();
 
   for (const targetUnitId of Object.keys(units)) {
     if (only !== null && !only.has(targetUnitId)) continue;
@@ -337,7 +354,7 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
             if (!targetInEr) continue;
           } else if (!actorIsMV) continue;
         }
-        if (visibleWithMemo(actorUnitId, targetUnitId, weaponId, visBoard, deps, rangeMemo)) {
+        if (visibleWithMemo(actorUnitId, targetUnitId, weaponId, visBoard, deps, rangeMemo, weaponInputs)) {
           weaponsInRange.push(weaponId);
           if (firstMatchOnly || keysOnly) break;
         }
