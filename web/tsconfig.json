@@ -5,6 +5,7 @@
     { "path": "./packages/version" },
     { "path": "./packages/ai" },
     { "path": "./packages/sim" },
-    { "path": "./packages/net" }
+    { "path": "./packages/net" },
+    { "path": "./packages/whatif" }
   ]
 }

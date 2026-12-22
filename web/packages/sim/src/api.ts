@@ -74,6 +74,7 @@ function playoutOpts(o: RunOptions): PlayoutOptions {
   if (o.startPhase !== undefined) out.startPhase = o.startPhase;
   if (o.trace !== undefined) out.trace = o.trace;
   if (o.hash !== undefined) out.hash = o.hash;
+  // onAction is in-process only and never part of a run's options.
   return out;
 }
 
@@ -156,7 +157,7 @@ export async function branch(state: State, choices: readonly Choice[], o: Branch
   const perspective: 1 | 2 = o.perspective ?? (ap === 2 ? 2 : 1);
   const seeds = resolveSeeds(o.seeds ?? { base: 0 }, o.n);
   const meta = { ...metaOf(state, o, seeds), perspective, baseline: baselineId };
-  const metrics: PairedMetric[] = ['score', 'vpMargin', 'kills', 'losses', 'pointsMargin'];
+  const metrics: PairedMetric[] = ['score', 'vpMargin', 'kills', 'losses', 'pointsMargin', 'pointsLost', 'pointsKilled'];
   const build = (all: PlayoutResult[][]): BranchReport => {
     const options: OptionReport[] = choices.map((c, i) => {
       const summary = summarize(all[i]);
