@@ -23,6 +23,7 @@ import { base, hasPendingStratagemWindow, setBase } from './state.ts';
 import type { Dict, WindowCtx, WindowEntry } from './state.ts';
 import { consumeWindowDiffs, openStratagemWindows } from './queue.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
+import { jsonTextEqual } from '../../core/json-text-equal.ts'; // JSON.stringify(a) === JSON.stringify(b), without the strings
 
 const isDestroyed = (u: Dict): boolean => {
   const models = (u.models ?? []) as Dict[];
@@ -152,10 +153,10 @@ export function windowEventsDetect(w: WindowCtx): void {
     for (const p of order) deferred.push({ player: Number(p), window_id: 'enemy_unit_has_attacked', ctx: { attacker_unit_id: atk, destroyed_unit_ids: byOwner[p] } });
     delete attacks[atk];
   }
-  if (JSON.stringify(deferred) !== JSON.stringify(b._ev_deferred)) setBase(w, '_ev_deferred', deferred);
-  if (JSON.stringify(destroyedOpen) !== JSON.stringify(b._ev_destroyed_open)) setBase(w, '_ev_destroyed_open', destroyedOpen as never);
-  if (JSON.stringify(ddHeld) !== JSON.stringify(b._ev_dd_held)) setBase(w, '_ev_dd_held', ddHeld as never);
-  if (JSON.stringify(attacks) !== JSON.stringify(b._ev_attacks)) setBase(w, '_ev_attacks', attacks);
+  if (!jsonTextEqual(deferred, b._ev_deferred)) setBase(w, '_ev_deferred', deferred);
+  if (!jsonTextEqual(destroyedOpen, b._ev_destroyed_open)) setBase(w, '_ev_destroyed_open', destroyedOpen as never);
+  if (!jsonTextEqual(ddHeld, b._ev_dd_held)) setBase(w, '_ev_dd_held', ddHeld as never);
+  if (!jsonTextEqual(attacks, b._ev_attacks)) setBase(w, '_ev_attacks', attacks);
   if (Object.keys(b._ev_destroyed_by).length > 0) setBase(w, '_ev_destroyed_by', {});
 }
 
