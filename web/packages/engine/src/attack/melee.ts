@@ -406,8 +406,8 @@ export function resolveMeleeAssignmentHits(env: AttackEnv, assignment: Dict, act
       mods |= HitModifier.MINUS_ONE;
       ML.note(ledger, "Kaptaris (Ka'tah)", ML.KIND_HIT, ML.MINUS_ONE, "defender's ka'tah");
     }
-    // _cus11e_codex / _sw11e_codex / _sm11e_codex apply_hit_bits: one fold hook.
-    mods = gdIntOf(env.ctx.codex.fold('apply_hit_bits', env, mods, attacker, target, true, ledger));
+    // _cus11e_codex (…, board, ledger) / _sw11e_codex / _sm11e_codex apply_hit_bits (RulesEngine.gd:14537-14541).
+    mods = gdIntOf(env.ctx.codex.foldOf('apply_hit_bits', ['CustodesCodex11e', 'SWCodex11e', 'SMCodex11e'], env, mods, attacker, target, true, ledger, board));
     if (isPsychicWeapon(env, weaponId, board) || truthy(get(ork6, 'psychic', false))) {
       mods &= ~HitModifier.MINUS_ONE;
       ML.note(ledger, '[PSYCHIC]', ML.KIND_HIT, ML.IGNORED, 'psychic weapons ignore hit-roll penalties');
@@ -622,8 +622,8 @@ export function resolveMeleeAssignmentWounds(env: AttackEnv, hc: Dict, board: Di
     ML.note(wl, 'IMPERVIOUS', ML.KIND_WOUND, ML.MINUS_ONE, "attack's Strength exceeds the target's Toughness");
   }
   wm = F.cus11eApplyWoundEffects(env, wm, wl, attacker, target, true, strength, toughness, board);
-  // _cus11e_codex / _sw11e_codex / _sm11e_codex apply_wound_bits: one fold hook.
-  wm = gdIntOf(env.ctx.codex.fold('apply_wound_bits', env, wm, attacker, target, true, wl, strength, toughness));
+  // _cus11e_codex (…, strength, toughness, ledger) / _sw11e_codex / _sm11e_codex apply_wound_bits (RulesEngine.gd:14843-14847).
+  wm = gdIntOf(env.ctx.codex.foldOf('apply_wound_bits', ['CustodesCodex11e', 'SWCodex11e', 'SMCodex11e'], env, wm, attacker, target, true, wl, strength, toughness));
   wm = F.sw11eIgnoreWoundPenalties(env, wm, wl, ork6);
   let net = 0;
   if (wm & WoundModifier.PLUS_ONE) net += 1;
