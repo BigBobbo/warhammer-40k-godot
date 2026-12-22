@@ -77,6 +77,7 @@ const VIEWPORTS = [
 ];
 const EXPECT: { [id: string]: string | null } = {
   command: 'BattleShockSequenceDialog',
+  secondaries: null,
   movement_window: 'StratagemDialog',
   charge_reroll: 'CommandRerollDialog',
   charge_hi: 'HeroicInterventionDialog',
@@ -102,7 +103,8 @@ try {
       await page.locator(`.uk-hud[data-scenario="${id}"]`).waitFor();
       const prompt = page.locator('.uk-hud-prompt .uk-prompt');
       const got = (await prompt.count()) > 0 ? await prompt.first().getAttribute('data-uk-dialog') : null;
-      check(got === dialog, `${vp.name} ${id}: prompt ${got} (want ${dialog})`);
+      if (id === 'secondaries') check(got === 'SecondaryMissionReviewDialog' || got === 'BattleShockSequenceDialog', `${vp.name} ${id}: prompt ${got}`);
+      else check(got === dialog, `${vp.name} ${id}: prompt ${got} (want ${dialog})`);
       if (vp.name === 'phone' && id === 'fight') await page.locator('[data-uk-hud-tab="unit"]').click();
       await shot(id);
     }

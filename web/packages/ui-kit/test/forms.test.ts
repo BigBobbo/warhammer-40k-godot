@@ -93,9 +93,11 @@ test('TransportEmbarkDialog: the units the engine lets start in the Stompa; a co
 test('WeaponOrderDialog: the Wartrike\'s two weapons after CONFIRM_TARGETS; the chosen order resolves through the engine', () => {
   const caps = new Map<number, State>();
   replaySegments(source, Phase.SHOOTING, { atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
-  const s = caps.get(219)!;
-  assert.ok(s, 'engine state before cf_g01 step 220');
-  const shoot = source.steps[220].action as Action & { payload: { assignments: State[] } };
+  // The first recorded SHOOT with two weapon types (Godot's dialog asks for an order then).
+  const k = source.steps.findIndex((st, i) => st.action?.type === 'SHOOT' && caps.has(i - 1) && new Set(((st.action.payload as State)?.assignments ?? []).map((a: State) => a.weapon_id)).size >= 2);
+  assert.ok(k > 0, 'a two-weapon SHOOT');
+  const s = caps.get(k - 1)!;
+  const shoot = source.steps[k].action as Action & { payload: { assignments: State[] } };
   assert.equal(shoot.type, 'SHOOT');
   const who = { player: shoot.player, actor_unit_id: shoot.actor_unit_id };
   ok(human, s, { type: 'SELECT_SHOOTER', ...who });
@@ -105,7 +107,8 @@ test('WeaponOrderDialog: the Wartrike\'s two weapons after CONFIRM_TARGETS; the 
   assert.equal(r.success, true);
   const req = requestFromResult(s, r.action ?? confirm, r.result as State)!;
   assert.equal(req.dialog, 'WeaponOrderDialog');
-  assert.match(req.body ?? '', /1\. boomstikks_ranged .*2\. killa_jet___burna_ranged/);
+  const order = [...new Set(shoot.payload.assignments.map((a) => String(a.weapon_id)))];
+  assert.ok(order.every((w, i) => (req.body ?? '').includes(`${i + 1}. ${w}`)), `${req.body} lists ${order}`);
   for (const o of req.options) ok(human, cloneValue(s) as State, o.action);
   ok(human, cloneValue(s) as State, req.decline!.action);
   // The Stompa has no Firing Deck: the engine's firing-deck setup offers nothing, so no dialog.
@@ -117,17 +120,32 @@ test('WeaponOrderDialog: the Wartrike\'s two weapons after CONFIRM_TARGETS; the 
 test('DisembarkDialog: an embarked unit the engine lets disembark (state edited: cf_g01 never embarks)', () => {
   const caps = new Map<number, State>();
   replaySegments(source, Phase.MOVEMENT, { atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
-  const s = [...caps.values()].find((st) => st.meta.active_player === 2 && st.units.U_STOMPA_A.models.some((m: State) => m.position))!;
-  assert.ok(s);
-  // EDITED STATE (flagged): Gretchin Alpha put inside the Stompa, as EMBARK would leave it.
-  const g = s.units.U_GRETCHIN_A;
-  g.embarked_in = 'U_STOMPA_A';
-  for (const m of g.models) m.position = null;
-  s.units.U_STOMPA_A.transport_data.embarked_units = ['U_GRETCHIN_A'];
-  const req = disembarkRequest(ctx, s, 'U_GRETCHIN_A')!;
+  // EDITED STATE (flagged): a unit of the Stompa's owner put inside it, as EMBARK would leave it; the first
+  // Movement state / unit the engine then lets disembark (it decides: not moved yet, transport not advanced...).
+  let found: { s: State; id: string } | null = null;
+  for (const st of caps.values()) {
+    const t = st.units.U_STOMPA_A;
+    if (st.meta.active_player !== t.owner || !t.models.some((m: State) => m.alive !== false && m.position)) continue;
+    for (const [id, u] of Object.entries(st.units as { [k: string]: State })) {
+      if (u.owner !== t.owner || id === 'U_STOMPA_A' || (u.meta?.keywords ?? []).includes('CHARACTER') || !u.models.some((m: State) => m.alive !== false && m.position)) continue;
+      const s = cloneValue(st) as State;
+      s.units[id].embarked_in = 'U_STOMPA_A';
+      for (const m of s.units[id].models) m.position = null;
+      s.units.U_STOMPA_A.transport_data.embarked_units = [id];
+      if (disembarkRequest(ctx, s, id) !== null) {
+        found = { s, id };
+        break;
+      }
+    }
+    if (found) break;
+  }
+  assert.ok(found, 'some unit the engine lets disembark from the Stompa');
+  const { s } = found;
+  const req = disembarkRequest(ctx, s, found.id)!;
   assert.equal(req.dialog, 'DisembarkDialog');
   ok(ctx, cloneValue(s) as State, req.options[0].action);
-  assert.equal(disembarkRequest(ctx, s, 'U_STORMBOYZ_A'), null, 'not embarked: no dialog');
+  const outside = Object.keys(s.units).find((id) => id !== found!.id && s.units[id].owner === s.units.U_STOMPA_A.owner && !s.units[id].embarked_in)!;
+  assert.equal(disembarkRequest(ctx, s, outside), null, 'not embarked: no dialog');
 });
 
 // ── fight from Godot's recorded states (the request offers the recorded action) ──
@@ -151,7 +169,8 @@ test('AttackAssignmentDialog: every recorded ASSIGN_ATTACKS in cf_g01 is one of 
     assert.equal(out[out.length - 1].type, 'CONFIRM_AND_RESOLVE_ATTACKS');
     n++;
   });
-  assert.equal(n, 20);
+  assert.equal(n, source.steps.filter((st) => st.action?.type === 'ASSIGN_ATTACKS').length);
+  assert.ok(n > 0);
 });
 
 test('PileInDialog / ConsolidateDialog: offered before every recorded PILE_IN / CONSOLIDATE in cf_g01', () => {
@@ -166,7 +185,9 @@ test('PileInDialog / ConsolidateDialog: offered before every recorded PILE_IN / 
     assert.equal(req.options[0].action.unit_id, a.unit_id);
     seen[a.type as 'PILE_IN' | 'CONSOLIDATE']++;
   });
-  assert.deepEqual(seen, { PILE_IN: 29, CONSOLIDATE: 13 });
+  const count = (t: string): number => source.steps.filter((st) => st.action?.type === t).length;
+  assert.deepEqual(seen, { PILE_IN: count('PILE_IN'), CONSOLIDATE: count('CONSOLIDATE') });
+  assert.ok(seen.PILE_IN > 0 && seen.CONSOLIDATE > 0);
 });
 
 // ── formations / game over / save-load ──────────────────────────────────
@@ -227,7 +248,10 @@ test('FIGHT through the engine: the pending prompt at each recorded pile-in / at
     }
     seen[a.type as keyof typeof seen]++;
   });
-  assert.deepEqual(seen, { PILE_IN: 29, ASSIGN_ATTACKS: 20, CONSOLIDATE: 13 });
+  // Every recorded fight move / attack the segment replay reached (all segments are exact: all of them).
+  const count = (t: string): number => source.steps.filter((st, k) => st.action?.type === t && caps.has(k - 1)).length;
+  assert.deepEqual(seen, { PILE_IN: count('PILE_IN'), ASSIGN_ATTACKS: count('ASSIGN_ATTACKS'), CONSOLIDATE: count('CONSOLIDATE') });
+  assert.ok(seen.PILE_IN > 0 && seen.ASSIGN_ATTACKS > 0 && seen.CONSOLIDATE > 0);
 });
 
 // ── the board-move contract (agreed with @w40k/board) ────────────────────

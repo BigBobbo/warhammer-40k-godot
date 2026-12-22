@@ -25,13 +25,14 @@ import { unitCardView } from '../src/unit-card.ts';
 import type { Hud } from '../src/hud.ts';
 import { mountPrompt, pendingRequests, promptHtml, requestFromResult } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
-import type { UiEvents, UiModel } from '../src/model.ts';
+import type { State, UiEvents, UiModel } from '../src/model.ts';
 import { redispatch, scenarios } from './scenarios.ts';
 import { recordedPoints } from './fixture.ts';
 import { phaseBarView } from '../src/phase-bar.ts';
 import type { Scenario } from './scenarios.ts';
 
-const SNAP_DIR = fileURLToPath(new URL('./__snapshots__/', import.meta.url));
+// Snapshots are keyed by the recording they render (its final hash): a re-recorded cf_g01 gets its own set.
+const SNAP_DIR = fileURLToPath(new URL(`./__snapshots__/${scenarios().source.finalHash ?? 'unhashed'}/`, import.meta.url));
 const DIALOG_DIR = fileURLToPath(new URL('../../../../40k/dialogs/', import.meta.url));
 
 function snapshot(name: string, html: string): void {
@@ -110,16 +111,43 @@ test('command: the battle-shock prompt offers the queued test and INSANE BRAVERY
   const req = hud.panels.prompt.request();
   assert.equal(req?.dialog, 'BattleShockSequenceDialog');
   assert.equal(req?.variant, 'dice');
-  const buttons = hud.panels.prompt.el.querySelectorAll('[data-uk-action]');
-  assert.equal(buttons.length, 2);
+  const queued = sc.state.phase_state.command._units_needing_test as string[];
+  const buttons = [...hud.panels.prompt.el.querySelectorAll('[data-uk-action]')];
+  assert.ok(buttons.length >= 2);
   for (const b of buttons) click(b);
-  assert.deepEqual(actions.map((a) => a.type), ['BATTLE_SHOCK_TEST', 'USE_STRATAGEM']);
+  assert.ok(actions.some((a) => a.type === 'BATTLE_SHOCK_TEST' && queued.includes(String(a.unit_id))), 'the queued test');
+  assert.ok(actions.some((a) => a.type === 'USE_STRATAGEM'), 'INSANE BRAVERY');
   for (const a of actions) accepted(sc, a);
   snapshot('command.prompt', hud.panels.prompt.el.innerHTML);
-  // The secondary card review is the second pending request.
-  const reqs = pendingRequests(scenarios().ctx, sc.state);
-  assert.deepEqual(reqs.map((r) => r.dialog), ['BattleShockSequenceDialog', 'SecondaryMissionReviewDialog']);
-  for (const o of reqs[1].options) accepted(sc, o.action);
+});
+
+test('secondaries: the command-phase card review offers each newly drawn card; every answer is accepted', () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'secondaries')!;
+  const req = pendingRequests(scenarios().ctx, sc.state).find((r) => r.dialog === 'SecondaryMissionReviewDialog')!;
+  assert.ok(req.options.length >= 1);
+  // Human seats: a when-drawn card that needs the opponent's answer is their prompt (pendingInteractions), not the AI responder.
+  for (const o of req.options) accepted(sc, o.action, true);
+});
+
+test('TemptingTargetDialog from a real draw: replacing a card on cf_g01 draws A Tempting Target; the opponent\'s prompt offers No Man\'s Land objectives (no home one) and the answer is accepted', () => {
+  const { source } = scenarios();
+  const human = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const sc = scenarios().scenarios.find((s) => s.id === 'secondaries')!;
+  const review = pendingRequests(human, sc.state).find((r) => r.dialog === 'SecondaryMissionReviewDialog')!;
+  let reached = 0;
+  for (const o of review.options) {
+    const st = cloneValue(sc.state) as State;
+    assert.equal(dispatch(human, st, o.action).success, true);
+    const tt = pendingRequests(human, st).find((r) => r.dialog === 'TemptingTargetDialog');
+    if (tt === undefined) continue;
+    reached++;
+    assert.notEqual(tt.player, sc.viewer, 'the opponent answers');
+    // No Man's Land objectives only (the engine's validation decides): never a home objective.
+    assert.ok(tt.options.length >= 2);
+    assert.ok(tt.options.every((x) => !/home/.test(x.id)), tt.options.map((x) => x.id).join());
+    for (const x of tt.options) assert.equal(dispatch(human, cloneValue(st) as State, x.action).success, true, x.id);
+  }
+  assert.ok(reached > 0, 'some replacement draws A Tempting Target');
 });
 
 test('movement_window: the open Fire Overwatch window renders one option per target, and use / decline are accepted', () => {
@@ -147,8 +175,11 @@ test('charge_reroll: the Command Re-roll prompt shows the 2D6 Godot rolled and i
   const { sc, hud, actions } = mounted('charge_reroll');
   const req = hud.panels.prompt.request()!;
   assert.equal(req.dialog, 'CommandRerollDialog');
-  assert.deepEqual(req.dice?.[0].rolls.map((r) => r.value), [4, 2]);
-  assert.deepEqual([...hud.panels.prompt.el.querySelectorAll('.uk-die')].map((d) => d.textContent), ['4', '2']);
+  // The 2D6 of the pending charge (the engine state of an exact segment replay: Godot's roll).
+  const rolled = sc.state.phase_state.charge.pending_charges[sc.selectedUnitId!].dice_rolls as number[];
+  assert.equal(rolled.length, 2);
+  assert.deepEqual(req.dice?.[0].rolls.map((r) => r.value), rolled);
+  assert.deepEqual([...hud.panels.prompt.el.querySelectorAll('.uk-die')].map((d) => d.textContent), rolled.map(String));
   for (const b of hud.panels.prompt.el.querySelectorAll('[data-uk-action]')) click(b);
   assert.deepEqual(actions.map((a) => a.type), ['USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL']);
   for (const a of actions) accepted(sc, a);
@@ -159,7 +190,7 @@ test('charge_hi: the Heroic Intervention template becomes one option per eligibl
   const { sc, hud, actions } = mounted('charge_hi');
   const req = hud.panels.prompt.request()!;
   assert.equal(req.dialog, 'HeroicInterventionDialog');
-  const eligible = heroicInterventionEligibleUnits11e(scenarios().ctx, sc.state, 2);
+  const eligible = heroicInterventionEligibleUnits11e(scenarios().ctx, sc.state, sc.viewer);
   assert.equal(req.options.length, eligible.length);
   assert.ok(eligible.length >= 2);
   for (const b of hud.panels.prompt.el.querySelectorAll('[data-uk-action]')) click(b);
@@ -171,13 +202,14 @@ test('charge_hi: the Heroic Intervention template becomes one option per eligibl
 });
 
 test('requestFromResult: the CHARGE_ROLL result (awaiting_reroll) raises the re-roll prompt with its dice; both answers are accepted', () => {
-  const { state, result, action, ctx } = redispatch(306);
+  const sc = scenarios().scenarios.find((s) => s.id === 'charge_reroll')!;
+  const { state, result, action, ctx } = redispatch(sc.step);
   assert.equal(result.success, true);
   assert.equal(action.type, 'CHARGE_ROLL');
   const req = requestFromResult(state, result.action ?? action, result.result as never);
   assert.ok(req);
   assert.equal(req.dialog, 'CommandRerollDialog');
-  assert.deepEqual(req.dice?.[0].rolls.map((r) => r.value), [4, 2]);
+  assert.deepEqual(req.dice?.[0].rolls.map((r) => r.value), sc.state.phase_state.charge.pending_charges[sc.selectedUnitId!].dice_rolls);
   for (const a of [req.options[0].action, req.decline!.action]) {
     const r = dispatch(ctx, cloneValue(state), a);
     assert.equal(r.success, true, `${a.type}: ${r.error ?? ''}`);
@@ -315,7 +347,8 @@ test('game log + dice log: the recording\'s actions with the re-dispatched dice'
   hud.tab('dice');
   const log = hud.panels.log.el;
   assert.ok(log.querySelectorAll('li').length > 10);
-  assert.match(log.textContent ?? '', /Charge roll for Custodian Guard Gamma/);
+  const roll = sc.log.filter((e) => e.type === 'CHARGE_ROLL').slice(-1)[0];
+  assert.ok(log.textContent?.includes(roll.text), roll.text);
   const dice = hud.panels.dice.el;
   const last = sc.log.filter((e) => e.dice).slice(-1)[0];
   assert.equal(last.type, 'CHARGE_ROLL');

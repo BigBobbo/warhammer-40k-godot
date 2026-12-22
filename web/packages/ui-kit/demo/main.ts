@@ -135,7 +135,7 @@ function gallery(): void {
     { name: 'dice — CommandRerollDialog (cf_g01 charge roll)', ...real('charge_reroll', 'CommandRerollDialog') },
     { name: 'choose — HeroicInterventionDialog (cf_g01)', ...real('charge_hi', 'HeroicInterventionDialog') },
     { name: 'dice — BattleShockSequenceDialog (cf_g01)', ...real('command', 'BattleShockSequenceDialog') },
-    { name: 'choose — SecondaryMissionReviewDialog (cf_g01)', ...real('command', 'SecondaryMissionReviewDialog') },
+    { name: 'choose — SecondaryMissionReviewDialog (cf_g01)', ...real('secondaries', 'SecondaryMissionReviewDialog') },
     { name: 'multi — CharacterAttachDialog (cf_g01 deployment)', ...real2(deploy, characterAttachRequest(dctx, deploy.state, 'U_CUSTODIAN_GUARD_A'), 'attach') },
     { name: 'multi — TransportEmbarkDialog (cf_g01 Stompa)', ...real2(deploy, transportEmbarkRequest(dctx, deploy.state, 'U_STOMPA_A'), 'embark') },
     { name: 'assign — AttackAssignmentDialog (cf_g01 fight)', ...real2(fight, attackAssignmentRequest(fctx, fight.state, fight.selectedUnitId!), 'attacks') },
