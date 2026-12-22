@@ -44,8 +44,12 @@ export interface StratagemRules {
   check_units_in_engagement_range(unit1: Dict, unit2: Dict, board: Dict): boolean;
   /** RulesEngine.is_target_within_range_inches(actor_unit, target_unit, inches). */
   is_target_within_range_inches(actor: Dict, target: Dict, inches: number): boolean;
-  /** RulesEngine.snap_shooting_targets_11e(shooter_unit_id, board) (2.2 targeting, 15.09). */
-  snap_shooting_targets_11e(shooterUnitId: string, board: Dict): SnapTarget[];
+  /**
+   * RulesEngine.snap_shooting_targets_11e(shooter_unit_id, board, pts_cache) (2.2 targeting, 15.09).
+   * `ptsCache`: the caller's per-board target-point cache, shared across shooters as Godot's
+   * get_fire_overwatch_offer_targets_11e shares pts_cache (opaque to the caller).
+   */
+  snap_shooting_targets_11e(shooterUnitId: string, board: Dict, ptsCache?: Map<string, unknown>): SnapTarget[];
   /**
    * "Has at least one non-melee weapon": the loop over RulesEngine.get_unit_weapons /
    * get_weapon_profile in StratagemManager.fire_overwatch_shooter_reason_11e

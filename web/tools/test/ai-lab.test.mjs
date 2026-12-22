@@ -1,0 +1,226 @@
+// Tests of the Node AI-lab runner (web/tools/ai-lab, Phase 7): the drop-in for
+// 40k/autoloads/AIBenchmarkRunner.gd + 40k/tests/run_ai_benchmark.sh.
+//
+// Equivalence with Godot, the parts that can be checked today:
+//   1. EXACT PREFIX: from a recorded Godot benchmark game's kick-off (every replay
+//      bundle under engine/test/fixtures/replay*, written by AIBenchmarkRunner with
+//      --bench-seed), the Node runner submits Godot's actions in order with Godot's
+//      state hash after each one, for as long as the engine plays (today: up to the
+//      first unported rule); when a game completes, the final state hash and the
+//      result's winner / VP / battle round equal Godot's (the check turns into a
+//      full-game equivalence as the remaining phases land).
+//   2. SCHEMA: the result has every AIBenchmarkRunner._collect_result key; the record
+//      passes AIGameRecord.validate; decision batches have AIPlayer's shape.
+//   3. CONSUMERS: run_ai_benchmark.sh's own Python aggregation and the Node port write
+//      the same report JSON / MD from the same result files; tools/ai_lab/build_index.py
+//      indexes a Node-made season.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { stateHash } from '@w40k/engine/replay';
+import { diffRecordedAction } from '@w40k/ai/driver/replay-oracle';
+import { REPO, parseBenchArgs, playBenchGame, validateRecord, writeBenchGame, vpSummary } from '../ai-lab/bench.ts';
+import { buildSummary, summaryMarkdown, writeReport } from '../ai-lab/report.ts';
+
+const ENGINE_FIX = join(REPO, 'web', 'packages', 'engine', 'test', 'fixtures');
+const BUNDLES = ['replay', 'replay-astartes'].flatMap((d) => {
+  const dir = join(ENGINE_FIX, d);
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json.gz')).sort().map((f) => join(dir, f)) : [];
+});
+const readBundle = (p) => JSON.parse(gunzipSync(readFileSync(p)).toString('utf8'));
+const tmp = () => mkdtempSync(join(tmpdir(), 'ai-lab-'));
+
+/** AIBenchmarkRunner._collect_result's keys (40k/autoloads/AIBenchmarkRunner.gd:663-690). */
+const GODOT_RESULT_KEYS = ['status', 'note', 'rules', 'dispositions', 'fixture', 'seed', 'p1_profile', 'p2_profile', 'p1_plan', 'p2_plan',
+  'p1_plan_name', 'p2_plan_name', 'winner', 'vp', 'vp_diff_p2_minus_p1', 'battle_round', 'actions_taken', 'wall_seconds', 'time_scale',
+  'perf_seconds', 'vp_start', 'material_start', 'material_end', 'start_round', 'rollout_overrides', 'secondary_events'];
+
+test('parseBenchArgs: the Godot flags and defaults (AIBenchmarkRunner._ready)', () => {
+  const d = parseBenchArgs([]);
+  assert.equal(d.fixture, 'mirror_custodes_2000_postdeploy');
+  assert.equal(d.seed, -1);
+  assert.equal(d.out, 'test_results/bench/result.json');
+  assert.equal(d.recordOut, 'test_results/bench/result.record.json', 'the record defaults alongside the result');
+  assert.equal(d.maxSeconds, 600);
+  assert.equal(d.timeScale, 3);
+  const a = parseBenchArgs(['--ai-benchmark', '--bench-fixture=asym_2000_postdeploy', '--bench-seed=4242', '--bench-out=test_results/bench/x_game_1.json',
+    '--bench-p1-profile=p1.json', '--bench-p2-plan=plan.json', '--bench-arm=candidate', '--bench-11e', '--bench-dispositions=a,b', '--bench-difficulty=2', '--bench-stop-round=3']);
+  assert.deepEqual([a.fixture, a.seed, a.recordOut, a.p1Profile, a.p2Plan, a.arm, a.bench11e, a.dispositions, a.stopRound],
+    ['asym_2000_postdeploy', 4242, 'test_results/bench/x_game_1.record.json', 'p1.json', 'plan.json', 'candidate', true, 'a,b', 3]);
+  assert.deepEqual(a.ignored, ['--bench-difficulty=2'], '--bench-difficulty is accepted and ignored, as in Godot');
+});
+
+test('equivalence: from every recorded Godot benchmark kick-off, the Node runner plays Godot\'s actions with Godot\'s state hashes', () => {
+  assert.ok(BUNDLES.length >= 10, `replay bundles found: ${BUNDLES.length}`);
+  let totalMatched = 0;
+  for (const path of BUNDLES) {
+    const bundle = readBundle(path);
+    const recorded = bundle.actions ?? [];
+    let next = 0;
+    const mismatches = [];
+    const observer = {
+      actionTaken: (st, action) => {
+        const rec = recorded[next];
+        if (rec === undefined) mismatches.push(`#${next}: an action past Godot's ${recorded.length}: ${action.type}`);
+        else {
+          const diff = diffRecordedAction(action, rec.action);
+          if (diff !== '') mismatches.push(`#${next} ${rec.action.type}: ${diff}`);
+          const h = stateHash(st);
+          if (h !== Number(rec.state_hash_after)) mismatches.push(`#${next} ${rec.action.type}: state hash ${h} vs Godot ${rec.state_hash_after}`);
+        }
+        next += 1;
+      },
+    };
+    const args = parseBenchArgs([`--bench-fixture=bundle:${path}`, '--bench-out=test_results/bench/eq.json']);
+    const game = playBenchGame(args, { observer });
+    const label = path.split('/').pop();
+    assert.deepEqual(mismatches.slice(0, 3), [], `${label}: Node vs Godot`);
+    assert.ok(next >= 10, `${label}: ${next} actions played before the engine stopped (${game.result.note})`);
+    assert.equal(game.result.seed, Number(bundle.seed.bench_seed), `${label}: the recorded seed`);
+    if (game.result.status === 'completed') {
+      assert.equal(stateHash(game.state), Number(bundle.final_state_hash), `${label}: final state hash`);
+      const g = vpSummary(bundle.final_snapshot);
+      assert.deepEqual(game.result.vp, g, `${label}: VP`);
+      assert.equal(game.result.battle_round, Number(bundle.final_snapshot.meta.battle_round), `${label}: battle round`);
+      assert.equal(next, recorded.length, `${label}: every recorded action`);
+    } else {
+      // Not completed: only an unported rule may stop it (never a stall or a refused AI action).
+      assert.equal(game.result.status, 'error', `${label}: ${game.result.status} ${game.result.note}`);
+      assert.match(game.result.note, /^(UnportedRuleError|NotPortedError): /, `${label}: stopped by an unported rule`);
+    }
+    totalMatched += next;
+  }
+  assert.ok(totalMatched > 0);
+});
+
+test('schema: the result has every _collect_result key, the record passes AIGameRecord.validate, decision batches have AIPlayer\'s shape', () => {
+  const path = BUNDLES[0];
+  const ud = tmp();
+  process.env.AI_LAB_USERDATA = ud;
+  try {
+    const args = parseBenchArgs([`--bench-fixture=bundle:${path}`, '--bench-out=test_results/bench/s_game_1.json', '--bench-arm=baseline', '--bench-git-sha=abc1234']);
+    const game = playBenchGame(args);
+    for (const k of GODOT_RESULT_KEYS) assert.ok(Object.hasOwn(game.result, k), `result.${k}`);
+    assert.deepEqual(Object.keys(game.result.vp), ['player1', 'player2']);
+    assert.deepEqual(Object.keys(game.result.vp.player1), ['total', 'primary', 'secondary'], 'MissionManager.get_vp_summary shape');
+    assert.deepEqual(validateRecord(game.record), []);
+    assert.equal(game.record.schema, 'wh40k_ai_game_record');
+    assert.equal(game.record.schema_version, 1);
+    assert.equal(game.record.game_id, 's_game_1');
+    assert.equal(game.record.outcome, game.result, 'outcome = the result verbatim');
+    assert.equal(game.record.provenance.arm, 'baseline');
+    assert.equal(game.record.provenance.git_sha, 'abc1234');
+    assert.match(game.record.provenance.fixture_sha256, /^[0-9a-f]{64}$/);
+    assert.ok(game.record.decisions.length > 0, 'decision batches recorded');
+    for (const b of game.record.decisions) {
+      assert.deepEqual(Object.keys(b), ['round', 'phase_name', 'player', 'records', 'thinking_steps', 'actions'], 'AIPlayer.gd:2353 batch keys');
+      assert.ok(b.records.length > 0);
+      for (const r of b.records) assert.ok(Object.hasOwn(r, 'decision_type') && Object.hasOwn(r, 'candidates') && Object.hasOwn(r, 'chosen_index'));
+    }
+    assert.equal(game.record.decision_batches_total, game.record.decisions.length);
+    assert.equal(game.record.decision_batches_dropped, 0);
+    assert.equal(game.result.actions_taken, game.record.action_log.length, 'actions_taken = _action_log.size()');
+    for (const e of game.record.action_log) assert.deepEqual(Object.keys(e), ['phase', 'action_type', 'description', 'player']);
+    const { resultPath, recordPath } = writeBenchGame(args, game);
+    assert.equal(resultPath, join(ud, 'test_results', 'bench', 's_game_1.json'), 'user:// = the user-data dir');
+    assert.equal(recordPath, join(ud, 'test_results', 'bench', 's_game_1.record.json'));
+    assert.deepEqual(JSON.parse(readFileSync(resultPath, 'utf8')), JSON.parse(JSON.stringify(game.result)));
+  } finally {
+    delete process.env.AI_LAB_USERDATA;
+  }
+});
+
+test('set-up errors are fatal and named (AIBenchmarkRunner._finish_with_error)', () => {
+  const play = (...flags) => playBenchGame(parseBenchArgs(['--bench-out=test_results/bench/e.json', ...flags]));
+  let g = play('--bench-fixture=no_such_fixture', '--bench-seed=1');
+  assert.deepEqual([g.result.status, g.exitCode], ['error', 2]);
+  assert.match(g.result.note, /fixture load failed: no_such_fixture/);
+  assert.deepEqual(Object.keys(g.result), ['status', 'note', 'fixture', 'seed'], 'the minimal error dict');
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-11e');
+  assert.match(g.result.note, /unported kick-off .*--bench-11e/);
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-p1-profile=missing/profile.json');
+  assert.match(g.result.note, /profile for P1 could not be resolved/);
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy');
+  assert.match(g.result.note, /needs --bench-seed/);
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-override=/tmp/o.json');
+  assert.match(g.result.note, /not supported by the Node runner yet: --bench-override=/, 'rollout overrides asked for and not honoured: fatal');
+  assert.deepEqual(validateRecord(g.record), [], 'an errored game still writes a valid record');
+});
+
+test('a save fixture plays from its loaded state (both seats AI, profiles inline in the record)', () => {
+  const dir = tmp();
+  const prof = join(dir, 'p1.json');
+  writeFileSync(prof, JSON.stringify({ format: 'wh40k_ai_profile', version: 1, name: 't', parameters: { WEIGHT_CONTESTED_OBJ: 9.0 }, rules: [] }));
+  // The pre-deployment fixture: the AI deploys its own army (a post-deployment one starts at
+  // round 1 Command, where today's engine stops at once on the unported 11e primary missions).
+  const g = playBenchGame(parseBenchArgs(['--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=1001', '--bench-out=test_results/bench/f.json', `--bench-p1-profile=${prof}`]));
+  assert.ok(['completed', 'error'].includes(g.result.status), `${g.result.status}: ${g.result.note}`);
+  if (g.result.status !== 'completed') assert.match(g.result.note, /^(UnportedRuleError|NotPortedError): /, `only an unported rule stops it: ${g.result.note}`);
+  assert.ok(g.result.actions_taken > 0, `actions: ${g.result.actions_taken} (${g.result.note})`);
+  assert.ok(g.record.decisions.length > 0, 'deployment decision batches');
+  assert.equal(g.record.provenance.p1_profile.inline.parameters.WEIGHT_CONTESTED_OBJ, 9.0, 'the profile inline in the provenance');
+  assert.equal(g.record.provenance.fixture, 'mirror_custodes_2000_predeploy');
+  assert.ok(g.record.provenance.fixture_path.endsWith('mirror_custodes_2000_predeploy.w40ksave'));
+});
+
+/** run_ai_benchmark.sh's embedded aggregation (its python3 heredoc), run as written. */
+function godotAggregator() {
+  const sh = readFileSync(join(REPO, '40k', 'tests', 'run_ai_benchmark.sh'), 'utf8');
+  const m = /<<'PYEOF'\n([\s\S]*?)\nPYEOF/.exec(sh);
+  assert.ok(m !== null, 'the Python aggregation in run_ai_benchmark.sh');
+  return m[1];
+}
+
+const hasPython = spawnSync('python3', ['--version']).status === 0;
+
+test('report: the Node aggregation writes the same JSON and MD as run_ai_benchmark.sh\'s Python', { skip: !hasPython && 'python3 not installed' }, () => {
+  const dir = tmp();
+  const games = [
+    { status: 'completed', winner: 1, vp: { player1: { total: 45 }, player2: { total: 30 } }, vp_diff_p2_minus_p1: -15, seed: 1001, battle_round: 5, actions_taken: 812, wall_seconds: 41.27, note: '' },
+    { status: 'completed', winner: 2, vp: { player1: { total: 20 }, player2: { total: 33 } }, vp_diff_p2_minus_p1: 13, seed: 1002, battle_round: 5, actions_taken: 790, wall_seconds: 39.95, note: '' },
+    { status: 'stalled', winner: 0, vp: { player1: { total: 5 }, player2: { total: 5 } }, vp_diff_p2_minus_p1: 0, seed: 1003, battle_round: 2, actions_taken: 120, wall_seconds: 12.0, note: 'no progress' },
+    { status: 'completed', winner: 0, vp: { player1: { total: 10 }, player2: { total: 10 } }, vp_diff_p2_minus_p1: 0, seed: 1004, battle_round: 5, actions_taken: 701, wall_seconds: 30.05, note: '' },
+  ];
+  const paths = games.map((g, i) => { const p = join(dir, `g${i}.json`); writeFileSync(p, JSON.stringify(g, null, 2)); return p; });
+  paths.push(join(dir, 'missing.json'));
+  const py = join(dir, 'agg.py');
+  writeFileSync(py, godotAggregator());
+  execFileSync('python3', [py, join(dir, 'godot_report'), ...paths], { stdio: 'pipe' });
+  writeReport(join(dir, 'node_report'), paths);
+  const gj = JSON.parse(readFileSync(join(dir, 'godot_report.json'), 'utf8'));
+  const nj = JSON.parse(readFileSync(join(dir, 'node_report.json'), 'utf8'));
+  // The missing file's note is the Python / Node exception text: compare it by kind.
+  gj.per_game.at(-1).note = nj.per_game.at(-1).note = '<io error>';
+  assert.deepEqual(nj, gj);
+  const strip = (s) => s.split('\n').filter((l) => !l.startsWith('| None | missing'));
+  assert.deepEqual(strip(readFileSync(join(dir, 'node_report.md'), 'utf8')), strip(readFileSync(join(dir, 'godot_report.md'), 'utf8')), 'the MD report, line for line');
+  // And the JSON text itself (Python floats keep their '.0').
+  const raw = (p) => readFileSync(p, 'utf8').replace(/"note": "[^"]*No such file[^"]*"|"note": "ENOENT[^"]*"/g, '"note": "<io error>"');
+  assert.equal(raw(join(dir, 'node_report.json')), raw(join(dir, 'godot_report.json')));
+  assert.deepEqual(summaryMarkdown(buildSummary(games)).slice(0, 5), strip(readFileSync(join(dir, 'godot_report.md'), 'utf8')).slice(0, 5).map((l) => l.replace('Games: 5 (completed 3, stalled/error 2)', 'Games: 4 (completed 3, stalled/error 1)')));
+});
+
+test('consumers: tools/ai_lab/build_index.py indexes a Node-made season', { skip: !hasPython && 'python3 not installed' }, () => {
+  const season = tmp();
+  const ud = tmp();
+  process.env.AI_LAB_USERDATA = ud;
+  try {
+    for (const [i, path] of BUNDLES.slice(0, 2).entries()) {
+      const args = parseBenchArgs([`--bench-fixture=bundle:${path}`, `--bench-out=test_results/bench/n_game_${i + 1}.json`, '--bench-arm=baseline']);
+      const g = playBenchGame(args);
+      writeFileSync(join(season, `n_game_${i + 1}.record.json.gz`), gzipSync(JSON.stringify(g.record)));
+    }
+  } finally {
+    delete process.env.AI_LAB_USERDATA;
+  }
+  mkdirSync(join(season, '_index'), { recursive: true });
+  const out = execFileSync('python3', [join(REPO, 'tools', 'ai_lab', 'build_index.py'), season], { encoding: 'utf8' });
+  assert.match(out, /records found: 2\s+skipped: 0/, out);
+  assert.match(out, /games\s+2 rows/, out);
+  const m = /decisions\s+(\d+) rows/.exec(out);
+  assert.ok(m !== null && Number(m[1]) > 0, out);
+});

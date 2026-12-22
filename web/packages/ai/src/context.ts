@@ -264,7 +264,19 @@ export function engineGameState(engine: EngineContext, state: State): GameStateP
 }
 
 export function engineMissions(engine: EngineContext, state: State): MissionPort {
-  const features = () => stateTerrainPieces(state);
+  // stateTerrainPieces converts every piece (px -> in) on each call; the objective queries ask
+  // it per model. Memoized per terrain array (the board's terrain is never edited in place:
+  // a change replaces state.board.terrain_features), so the pieces are the same values.
+  let memoRaw: unknown = undefined;
+  let memoPieces: ReturnType<typeof stateTerrainPieces> = [];
+  const features = () => {
+    const raw = (state.board as { terrain_features?: unknown } | undefined)?.terrain_features;
+    if (raw === undefined || raw !== memoRaw) {
+      memoRaw = raw;
+      memoPieces = stateTerrainPieces(state);
+    }
+    return memoPieces;
+  };
   return {
     modelInObjectiveRange: (model, objective) => modelInObjectiveRange(model, objective, features()),
     // Not missions.modelGapToObjectiveRangePx: that one returns inches * 40, an ulp off Godot's px on some inputs.

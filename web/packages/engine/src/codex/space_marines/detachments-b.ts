@@ -17,6 +17,7 @@
 //   - Common.roll_dice (Narthecis Gauntlet D3) uses RulesEngine.make_rng() =
 //     ctx.stratagemRules.make_rng() (the shared test-seed counter).
 
+import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
 import { playerDetachmentKeys } from '../../data/army/army-detachments.ts';
 import { detKey as armyDetKey } from '../../data/army/godot.ts';
@@ -696,7 +697,7 @@ export function registerSmDetachmentsB(codex: CodexHooks): CodexHooks {
   codex.register('on_phase_enter', (env, phase) => onPhaseEnter(env, phase), `${S}.on_phase_enter`);
   codex.register('is_rule_offer_id', (_env, sid) => isRuleOfferId(sid), `${S}.is_rule_offer_id`);
   codex.register('window_offers', (env, player, windowId, ctx) => windowOffers(env.state, player, windowId, ctx), `${S}.window_offers`);
-  codex.register('phase_start_entries', (env, phase) => phaseStartEntries(env, phase), `${S}.phase_start_entries`);
-  codex.register('use_rule_offer', (env, player, sid, target, ctx) => (isRuleOfferId(sid) ? useRuleOffer(env, player, sid, target, ctx) : undefined), `${S}.use_rule_offer`);
+  codex.register('phase_start_entries', (env, phase, existing) => phaseStartEntries(env, phase, (existing ?? []) as never), `${S}.phase_start_entries`);
+  codex.register('use_rule_offer', (env, player, sid, target, ctx) => (isRuleOfferId(sid) ? selfApplied(useRuleOffer(env, player, sid, target, ctx)) : undefined), `${S}.use_rule_offer`);
   return codex;
 }
