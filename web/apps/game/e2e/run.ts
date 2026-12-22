@@ -5,7 +5,7 @@
 //   2 settings persist (relay URL, turn timer) across a reload
 //   3 hot-seat game: board + HUD mounted, handoff cover between seats, a reload resumes
 //     it from the Resume list at the same result, surrender -> confirm -> game over
-//   4 vs AI: the AI seat plays in the page (results by P2 arrive)
+//   4 vs AI: the AI seat plays in a Web Worker (results by P2 arrive); topbar status + Pause/Resume AI
 //   5 online: desktop hosts (code + invite link), a PHONE joins from the invite link; the
 //     turn timer HUD counts; the phone closes -> the host gets the disconnect dialog with the
 //     60 s grace; the phone resumes from its menu -> the dialog closes; the phone
@@ -161,6 +161,29 @@ try {
     await d.waitForTimeout(250);
   }
   check(aiActed, 'vs AI: the AI seat (P2) acts in the page');
+  // the AI thinks in a Web Worker (ai-worker.ts); the topbar shows its status and pauses it
+  const aiStatus = async (): Promise<{ status: string; text: string }> => d.evaluate(() => {
+    const el = document.querySelector('#ai-status') as HTMLElement | null;
+    return { status: el?.dataset.status ?? '', text: el?.textContent ?? '' };
+  });
+  const st0 = await aiStatus();
+  check(/^AI (thinking|waiting|paused|: game over)/.test(st0.text), `vs AI: the topbar shows the AI's status (${st0.text})`);
+  check(await d.evaluate(() => (window as any).__game?.['play']?.['ai']?.worker instanceof Worker), 'vs AI: the AI seat runs in a Web Worker');
+  await d.click('#btn-ai-pause');
+  let paused = false;
+  for (let i = 0; i < 40 && !paused; i++) {
+    paused = (await aiStatus()).status === 'paused';
+    if (!paused) await d.waitForTimeout(250);
+  }
+  check(paused && (await d.locator('#btn-ai-pause').textContent()) === 'Resume AI', `vs AI: Pause AI pauses the seat (${(await aiStatus()).text})`);
+  await shot(d, 'desktop-6-vs-ai-paused');
+  await d.click('#btn-ai-pause');
+  let resumed = false;
+  for (let i = 0; i < 40 && !resumed; i++) {
+    resumed = (await aiStatus()).status !== 'paused';
+    if (!resumed) await d.waitForTimeout(250);
+  }
+  check(resumed && (await d.locator('#btn-ai-pause').textContent()) === 'Pause AI', `vs AI: Resume AI resumes it (${(await aiStatus()).text})`);
   await shot(d, 'desktop-6-vs-ai');
   await d.click('#btn-menu');
 
