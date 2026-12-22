@@ -51,4 +51,13 @@ build mirror_sw_2000_predeploy    --mirror=$SW
 # g46-g49 (Sweeping Advance oracle): the Custodes list with the Shield-Captain on Dawneagle Jetbike.
 build custodes_gott_orks_2000_predeploy --p1=adeptus_custodes --p2=recon_stomps
 build custodes_gott_sw_2000_predeploy   --p1=adeptus_custodes --p2=$SW
+
+# g70-g73 (Y5 coverage): Orks Blitz Brigade with three Battlewagons (Firing Deck 11, 40k/armies/
+# battlewagons.json) vs Custodes, and their FORMATIONS-start variants (meta.phase 0, no
+# formations / roll-off declared yet: make_formations_fixture.py), so the recording plays
+# FORMATIONS (leader attachments, transport embarkations, reserves) and ROLL_OFF.
+build orks_bw_custodes_2000_predeploy --p1=battlewagons --p2=custodes_lions
+build custodes_orks_bw_2000_predeploy --p1=custodes_lions --p2=battlewagons
+python3 "$HERE/make_formations_fixture.py" orks_bw_custodes_2000_predeploy orks_bw_custodes_2000_preformations
+python3 "$HERE/make_formations_fixture.py" custodes_orks_bw_2000_predeploy custodes_orks_bw_2000_preformations
 echo "fixtures written to $HERE/fixtures/"

@@ -12,7 +12,8 @@
   "asym_orks_custodes_2000_predeploy": "40k/tools/parity/fixtures/ (built by make_swapped_fixture.py); the others are in 40k/tests/saves/",
   "codexfree_*": "40k/tools/parity/fixtures/ (built by make_codex_free_fixture.py): the same armies with every codex hook off (rows marked codex_free: true; codex_twin = the codex game with the same seed, map and dispositions)",
   "sm_sw_2000_predeploy etc.": "40k/tools/parity/fixtures/ (built by build_sm_sw_fixtures.sh from 40k/armies/sw11e_gw_import_2000, recon_stomps, custodes_lions and fixtures/armies/sm11e_gladius_2000 = make_sm_army_list.py)",
-  "custodes_gott_*_2000_predeploy": "40k/tools/parity/fixtures/ (build_sm_sw_fixtures.sh): 40k/armies/adeptus_custodes.json vs recon_stomps / sw11e_gw_import_2000"
+  "custodes_gott_*_2000_predeploy": "40k/tools/parity/fixtures/ (build_sm_sw_fixtures.sh): 40k/armies/adeptus_custodes.json vs recon_stomps / sw11e_gw_import_2000",
+  "*_bw_*_2000_pre{deploy,formations}": "40k/tools/parity/fixtures/ (build_sm_sw_fixtures.sh): 40k/armies/battlewagons.json (3 Battlewagons, Firing Deck 11) vs custodes_lions; *_preformations = make_formations_fixture.py (starts at FORMATIONS, no roll-off)"
  },
  "rerun_for_determinism": [
   "g01_cvo_disruption_vs_disruption_1_4001",
@@ -1241,7 +1242,144 @@
     "take_and_hold"
    ],
    "milestone": "jetbike_sweeping_advance"
+  },
+  {
+   "id": "g70_ovc_take_and_hold_vs_purge_the_foe_1_4070",
+   "pairing": "orks_bw_vs_custodes",
+   "fixture": "orks_bw_custodes_2000_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4070,
+   "layout": "take_and_hold_vs_purge_the_foe_1",
+   "matchup": "take-and-hold-vs-purge-the-foe",
+   "variant": 1,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "purge_the_foe",
+    "take_and_hold"
+   ],
+   "milestone": "y5_formations_firing_deck"
+  },
+  {
+   "id": "g71_cvo_disruption_vs_reconnaissance_2_4071",
+   "pairing": "custodes_vs_orks_bw",
+   "fixture": "custodes_orks_bw_2000_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4071,
+   "layout": "disruption_vs_reconnaissance_2",
+   "matchup": "disruption-vs-reconnaissance",
+   "variant": 2,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "reconnaissance",
+    "disruption"
+   ],
+   "milestone": "y5_formations_firing_deck"
+  },
+  {
+   "id": "g72_ovc_priority_assets_vs_priority_assets_1_4072",
+   "pairing": "orks_bw_vs_custodes",
+   "fixture": "orks_bw_custodes_2000_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4072,
+   "layout": "priority_assets_vs_priority_assets_1",
+   "matchup": "priority-assets-vs-priority-assets",
+   "variant": 1,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "priority_assets",
+    "priority_assets"
+   ],
+   "milestone": "y5_formations_firing_deck"
+  },
+  {
+   "id": "g73_cvo_take_and_hold_vs_priority_assets_2_4073",
+   "pairing": "custodes_vs_orks_bw",
+   "fixture": "custodes_orks_bw_2000_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4073,
+   "layout": "take_and_hold_vs_priority_assets_2",
+   "matchup": "take-and-hold-vs-priority-assets",
+   "variant": 2,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "take_and_hold",
+    "priority_assets"
+   ],
+   "milestone": "y5_formations_firing_deck"
+  },
+  {
+   "id": "g74_ovc_take_and_hold_mirror_1_4074",
+   "pairing": "orks_vs_custodes",
+   "fixture": "asym_orks_custodes_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4074,
+   "layout": "take_and_hold_mirror_1",
+   "matchup": "take-and-hold-vs-take-and-hold",
+   "variant": 1,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "take_and_hold",
+    "take_and_hold"
+   ],
+   "milestone": "ovc_whatif"
+  },
+  {
+   "id": "g75_cvo_purge_the_foe_vs_reconnaissance_1_4075",
+   "pairing": "custodes_vs_orks",
+   "fixture": "asym_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4075,
+   "layout": "purge_the_foe_vs_reconnaissance_1",
+   "matchup": "purge-the-foe-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "purge_the_foe",
+    "reconnaissance"
+   ],
+   "milestone": "ovc_whatif"
+  },
+  {
+   "id": "g76_ovc_disruption_vs_priority_assets_1_4076",
+   "pairing": "orks_vs_custodes",
+   "fixture": "asym_orks_custodes_2000_predeploy",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 4076,
+   "layout": "disruption_vs_priority_assets_1",
+   "matchup": "disruption-vs-priority-assets",
+   "variant": 1,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "disruption",
+    "priority_assets"
+   ],
+   "milestone": "ovc_whatif"
+  },
+  {
+   "id": "g77_cvo_reconnaissance_vs_reconnaissance_1_4077",
+   "pairing": "custodes_vs_orks",
+   "fixture": "asym_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4077,
+   "layout": "reconnaissance_vs_reconnaissance_1",
+   "matchup": "reconnaissance-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "reconnaissance",
+    "reconnaissance"
+   ],
+   "milestone": "ovc_whatif"
   }
  ],
- "rerun_for_determinism_sm_sw": "every g25-g45 row is re-exported with --suffix=.rerun and compared with compare_bundles.py"
+ "rerun_for_determinism_sm_sw": "every g25-g45 row is re-exported with --suffix=.rerun and compared with compare_bundles.py",
+ "rerun_for_determinism_y5": "every g70-g77 row is re-exported with --suffix=.rerun and compared with compare_bundles.py"
 }
