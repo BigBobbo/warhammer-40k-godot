@@ -36,7 +36,7 @@ export interface HookArgs {
   apply_hit_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[]];
   apply_keyword_grants: [player: number];
   apply_list_build: [unit_id: string, unit: Dict];
-  apply_wound_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[]];
+  apply_wound_bits: [bits: number, attacker_unit: Dict, target_unit: Dict, is_melee: boolean, ledger: unknown[], strength?: number, toughness?: number];
   arae_shrike_violation: [arriving_unit_id: string, pos: V, base_radius_px: number];
   ard_as_nails_applies: [u: Dict];
   ard_as_nails_roll_modifier: [u: Dict];
@@ -1110,7 +1110,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "rules",
     kind: "fold",
     foldArg: 0,
-    neutralFrom: "scripts/codex/space_wolves/SWCodex11e.gd:209 (returns argument \"bits\" unchanged when no rule applies)",
+    neutralFrom: "scripts/codex/space_wolves/SWCodex11e.gd:209 (returns argument \"bits\" unchanged when no rule applies); OVERRIDE params: CustodesCodex11e.gd:241 takes (bits, attacker, target, is_melee, strength, toughness, ledger), SW/SM (bits, attacker, target, is_melee, ledger); strength/toughness are optional trailing params (RulesEngine.gd:14843)",
     impls: ["scripts/codex/space_wolves/SWCodex11e.gd:209","scripts/codex/space_marines/SMCodex11e.gd:315","scripts/codex/custodes/CustodesCodex11e.gd:241"],
     sites: [
       "autoloads/RulesEngine.gd:3328 _resolve_assignment_wounds -> SWCodex11e",

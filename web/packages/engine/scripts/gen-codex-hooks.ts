@@ -434,6 +434,22 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
     neutral: undefined,
     note: 'OVERRIDE kind pipe(damage): RulesEngine.gd:3740-3747 / :2044-2051 apply CustodesAbilities:584 then SMAbilitiesB:750, threading result.damage when result.note != ""',
   },
+  // Two signatures, one hook: RulesEngine.gd:14843 calls CustodesCodex11e.apply_wound_bits(bits, attacker,
+  // target, is_melee, strength, toughness, ledger) (:241, SLAYERS OF NIGHTMARES reads the target's T), then
+  // SWCodex11e / SMCodex11e.apply_wound_bits(bits, attacker, target, is_melee, ledger). The SW/SM order of the
+  // first five is kept and the Custodes-only strength / toughness ride as optional trailing params (session Z4).
+  apply_wound_bits: {
+    params: [
+      { name: 'bits', type: 'number', optional: false },
+      { name: 'attacker_unit', type: 'Dict', optional: false },
+      { name: 'target_unit', type: 'Dict', optional: false },
+      { name: 'is_melee', type: 'boolean', optional: false },
+      { name: 'ledger', type: 'unknown[]', optional: false },
+      { name: 'strength', type: 'number', optional: true },
+      { name: 'toughness', type: 'number', optional: true },
+    ],
+    note: 'OVERRIDE params: CustodesCodex11e.gd:241 takes (bits, attacker, target, is_melee, strength, toughness, ledger), SW/SM (bits, attacker, target, is_melee, ledger); strength/toughness are optional trailing params (RulesEngine.gd:14843)',
+  },
   // R5 (GODOT DEFECT, kept per site): ChargeMove11e.gd:48 consults only CustodesAbilities.blocks_charge,
   // RulesEngine.gd:12077-12081 and ChargePhase.gd:2016-2020 consult Custodes and SMAbilitiesC.
   // The kind stays `any`; a site that consults a subset uses CodexHooks.anyOf(name, scripts, ...).

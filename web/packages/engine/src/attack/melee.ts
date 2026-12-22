@@ -623,7 +623,7 @@ export function resolveMeleeAssignmentWounds(env: AttackEnv, hc: Dict, board: Di
   }
   wm = F.cus11eApplyWoundEffects(env, wm, wl, attacker, target, true, strength, toughness, board);
   // _cus11e_codex / _sw11e_codex / _sm11e_codex apply_wound_bits: one fold hook.
-  wm = gdIntOf(env.ctx.codex.fold('apply_wound_bits', env, wm, attacker, target, true, wl));
+  wm = gdIntOf(env.ctx.codex.fold('apply_wound_bits', env, wm, attacker, target, true, wl, strength, toughness));
   wm = F.sw11eIgnoreWoundPenalties(env, wm, wl, ork6);
   let net = 0;
   if (wm & WoundModifier.PLUS_ONE) net += 1;
