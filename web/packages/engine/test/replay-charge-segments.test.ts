@@ -55,6 +55,17 @@ for (const file of CF) {
     }
   });
 
+  test(`CHARGE segments are exact without assistance in ${file} (ShootingPhase exit ported)`, () => {
+    const reps = replaySegments(load(file), Phase.CHARGE, UI);
+    assert.equal(reps.length, 10, 'ten Charge phases');
+    for (const r of reps) {
+      assert.ok(ok(r), formatSegment(r));
+      assert.equal(r.assistedEntry ?? false, false, formatSegment(r));
+      assert.equal(r.actionsReplayed, r.actions, formatSegment(r));
+      if (r.exitCheck) assert.deepEqual(r.exitCheck.wrong, [], formatSegment(r));
+    }
+  });
+
   test(`CHARGE without assistance: only the unported SHOOTING exit differs at the entry in ${file}`, () => {
     const source = load(file);
     const snaps = new Map<number, Obj>();
