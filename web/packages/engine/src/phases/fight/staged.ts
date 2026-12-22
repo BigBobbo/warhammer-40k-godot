@@ -98,7 +98,7 @@ function targetDestroyed(rt: FightRt, tid: string): boolean {
 }
 
 /** _fight_reroll_available: the attacker's once-per-phase Command Re-roll (never on an AI attacker's dice). */
-function fightRerollAvailable(rt: FightRt): boolean {
+export function fightRerollAvailable(rt: FightRt): boolean {
   if (fightAttackerIsAi(rt)) return false;
   const owner = gdInt(get(rt.unit(rt.L.active_fighter_id), 'owner', rt.currentPlayer()));
   return isCommandRerollAvailable(rt.ctx, rt.state, owner, rt.L.active_fighter_id).available;

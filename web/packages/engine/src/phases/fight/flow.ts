@@ -827,11 +827,18 @@ export function fightAttackerIsAi(rt: FightRt): boolean {
 }
 
 /** _should_stage_fight */
-function shouldStageFight(rt: FightRt, action: Dict, interactiveSaves: boolean): boolean {
+export function shouldStageFight(rt: FightRt, action: Dict, interactiveSaves: boolean): boolean {
   if (truthy(get(get(action, 'payload', {}), 'fast_roll', false))) return false;
   if (rt.ctx.seats.networked) return false;
   if (!fightAttackerIsAi(rt)) return true;
   return interactiveSaves;
+}
+
+/** fight_activation_will_stage: FightController's question once CONFIRM has moved pending_attacks into confirmed_attacks. */
+export function fightActivationWillStage(rt: FightRt): boolean {
+  let autoAlloc = rt.ctx.settings.autoAllocateWounds;
+  if (rt.ctx.seats.networked) autoAlloc = false;
+  return shouldStageFight(rt, {}, isDefenderHumanPlayer(rt) && !autoAlloc);
 }
 
 /** ROLL_DICE */

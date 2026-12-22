@@ -16,7 +16,7 @@ import { coercePos } from '../setup/placement.ts';
 import { FightRt, STEP_ACTIVE, get, isEmpty, modelsOf } from './runtime.ts';
 import type { Dict } from './runtime.ts';
 import { foldedBoard, modelIndexForKey, splitMoveKey, eligibleMeleeTargets, meleeTargetsForComponent, reachableMeleeTargetFor } from './helpers.ts';
-import { buildConsolidationStepData, combatants, consolidationObjectiveLabel, endFightStatus, unfoughtEligibleUnits } from './flow.ts';
+import { buildConsolidationStepData, combatants, fightActivationWillStage as willStage, consolidationObjectiveLabel, endFightStatus, unfoughtEligibleUnits } from './flow.ts';
 import { fightAvailableActions } from './actions.ts';
 import { SPEC } from './index.ts';
 
@@ -143,4 +143,9 @@ export function currentFightState(ctx: EngineContext, state: State): Dict {
 /** get_available_actions */
 export function fightAvailableActionsOf(ctx: EngineContext, state: State): Dict[] {
   return fightAvailableActions(ctx, state, SPEC);
+}
+
+/** FightPhase.fight_activation_will_stage(): will the confirmed activation roll out through the staged dock? */
+export function fightActivationWillStage(ctx: EngineContext, state: State): boolean {
+  return willStage(view(ctx, state));
 }

@@ -500,3 +500,80 @@ test('test_counter_offensive: CP deduction, usage, active effect; 11e own-turn b
 });
 
 import { Tx as TxC } from '../src/core/tx.ts';
+
+// ── tests/test_enemy_swing_staged_11e.gd ───────────────────────────────
+
+import { shouldStageFight, processConfirmAndResolveAttacks } from '../src/phases/fight/flow.ts';
+import { fightRerollAvailable } from '../src/phases/fight/staged.ts';
+import { fightActivationWillStage } from '../src/phases/fight/index.ts';
+import { selectToFight } from '../src/rules/fight-sequencer.ts';
+
+function swingUnits(): Obj {
+  const enemy: Obj[] = [];
+  for (let i = 0; i < 3; i++) enemy.push({ id: `me${i}`, position: { x: 0, y: i * 35 }, base_mm: 32, base_type: 'circular', alive: true, wounds: 2, current_wounds: 2 });
+  const mine: Obj[] = [];
+  for (let i = 0; i < 6; i++) mine.push({ id: `mm${i}`, position: { x: 40, y: i * 35 }, base_mm: 32, base_type: 'circular', alive: true, wounds: 1, current_wounds: 1, stats: { toughness: 4, save: 5 } });
+  return {
+    U_ENEMY: {
+      id: 'U_ENEMY', owner: 2, flags: {},
+      meta: { name: 'Custodian Guard', keywords: ['INFANTRY'], stats: { toughness: 6, save: 2, wounds: 2 },
+        weapons: [{ name: 'Test Spear', type: 'Melee', range: 'Melee', attacks: '3', weapon_skill: '2', strength: '7', ap: '-2', damage: '1', special_rules: '' }] },
+      models: enemy,
+    },
+    U_MINE: { id: 'U_MINE', owner: 1, flags: {}, meta: { name: 'Boyz', keywords: ['INFANTRY'], stats: { toughness: 4, save: 5, wounds: 1 } }, models: mine },
+  };
+}
+
+test('test_enemy_swing_staged_11e: the AI swing-back stages while the human defender rolls their saves', () => {
+  // Player 2 (the AI) swings at player 1's mob; auto_allocate_wounds off.
+  const g = fightGame(swingUnits(), { activePlayer: 1, battleRound: 2, cp: [3, 3], ai: [2], autoAllocateWounds: false });
+  assert.ok(g.ctx.seats.isAi(2) && !g.ctx.seats.isAi(1), 'player 2 is AI, player 1 human');
+  g.live((rt) => {
+    rt.L.active_fighter_id = 'U_ENEMY';
+    rt.L.sequencer_11e = selectToFight(rt.moveEnv, rt.L.sequencer_11e, 'U_ENEMY', rt.state).state;
+    rt.L.pending_attacks = [{ attacker: 'U_ENEMY', target: 'U_MINE', weapon: 'test_spear_melee', models: ['0', '1', '2'] }];
+  });
+  // the gate
+  assert.ok(shouldStageFight(g.rt(), {}, true), 'AI attacker stages while the human defender rolls their own saves');
+  assert.ok(!shouldStageFight(g.rt(), {}, false), 'AI attacker does NOT stage when saves are auto-allocated');
+  assert.ok(!shouldStageFight(g.rt(), { payload: { fast_roll: true } }, true), 'explicit fast_roll still bypasses staging');
+  assert.ok(!fightRerollAvailable(g.rt()), "no Command Re-roll offered on the AI's own dice");
+  // the staged sequence (Godot calls process_action directly for CONFIRM)
+  const confirm = g.live((rt) => processConfirmAndResolveAttacks(rt));
+  assert.ok(confirm.success, JSON.stringify(confirm));
+  assert.ok(fightActivationWillStage(g.ctx, g.state), 'fight_activation_will_stage() agrees (defender is human)');
+
+  const roll = g.exec({ type: 'ROLL_DICE', player: 2 });
+  assert.ok(roll.success, String(roll.error));
+  assert.equal(roll.staged_pause, 'hits', "the enemy's hit roll PAUSES instead of resolving through to saves");
+  assert.ok((roll.hit_rolls as unknown[]).length > 0, 'hits pause carries the rolls');
+  assert.equal(roll.reroll_available, false, "hits pause withholds Command Re-roll (not the player's dice)");
+  // AIPlayer._staged_melee_reveal_defender / _human_defender_window_pending: AIPlayer (AI* sessions) — not ported here.
+
+  const wounds = g.exec({ type: 'CONTINUE_TO_WOUNDS', player: 1 });
+  assert.ok(wounds.success, String(wounds.error));
+  console.log('swing-back wound stage:', wounds.staged_pause);
+  if (wounds.staged_pause === 'wounds') {
+    assert.equal(wounds.reroll_available, false, 'wounds pause withholds Command Re-roll');
+    const saves = g.exec({ type: 'CONTINUE_TO_SAVES', player: 1 });
+    assert.ok(saves.success, String(saves.error));
+    const batch = g.last!.events.filter((e) => e.type === 'decision_required' && (e as Obj).kind === 'saves');
+    assert.ok(saves.awaiting_melee_saves && batch.length > 0, 'the defender is asked for their saves (overlay batch emitted)');
+    assert.equal((batch[0] as Obj).player, 1);
+  } else {
+    // every attack missed or failed to wound — the sequence auto-advanced (nothing to save against)
+    assert.ok(!g.fp().awaiting_melee_saves && g.fp().staged_fight_state && Object.keys(g.fp().staged_fight_state).length === 0);
+  }
+
+  // a human attacker is untouched
+  g.state.units.U_MINE.owner = 2;
+  g.state.units.U_ENEMY.owner = 1;
+  const h = fightGame(g.state.units, { activePlayer: 1, battleRound: 2, cp: [3, 3], ai: [2], autoAllocateWounds: false });
+  h.live((rt) => {
+    rt.L.active_fighter_id = 'U_ENEMY';
+    rt.L.confirmed_attacks = [{ attacker: 'U_ENEMY', target: 'U_MINE', weapon: 'test_spear_melee' }];
+  });
+  assert.ok(shouldStageFight(h.rt(), {}, true), 'a HUMAN attacker still stages (unchanged behaviour)');
+  assert.ok(fightRerollAvailable(h.rt()), 'Command Re-roll is still offered to a human attacker');
+  assert.ok(shouldStageFight(h.rt(), {}, false) && fightActivationWillStage(h.ctx, h.state), 'a HUMAN attacker stages even against an AI defender');
+});
