@@ -93,6 +93,11 @@ export function dispatch(ctx: EngineContext, state: State, action: Action, opts:
   if (!result.success) {
     return finish(tx, { success: false, failure: 'failed', phase, error: result.error, errors: result.errors, result: rest });
   }
+  // A handler that emitted phase_completed inside process_action (END_DEPLOYMENT,
+  // END_SCOUT_PHASE, ...) already ran the transition: Godot disconnected the
+  // outgoing phase's action_taken on exit, so the action is applied but never
+  // recorded (no phase_log entry, no TurnManager, no bundle hash point).
+  const leftPhase = Number(state.meta.phase) !== phase;
   tx.apply('result', changes);
   tx.apply('action_hook', ctx.hooks.onActionApplied?.(ctx, state, phase, tx) || null);
 
@@ -101,7 +106,7 @@ export function dispatch(ctx: EngineContext, state: State, action: Action, opts:
   if (!Object.prototype.hasOwnProperty.call(recorded, 'player')) recorded.player = activePlayer(state);
 
   // action_taken -> PhaseManager._on_phase_action_taken (skipped once the core ran the game end)
-  if (!gameEndHandled(state)) {
+  if (!gameEndHandled(state) && !leftPhase) {
     addActionToPhaseLog(state, tx, recorded);
     tx.emit({ type: 'action_taken', actionType: type, player: Number(recorded.player), phase });
     onActionTaken(ctx, state, tx, recorded);

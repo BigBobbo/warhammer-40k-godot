@@ -42,6 +42,8 @@ export interface ReplayStep {
   batches?: RecordedBatch[];
   /** Writes that bypassed GameState (diff goldens only). */
   residual?: StrictOp[];
+  /** RulesEngine test-seed counter Godot recorded at the step's hash point (bundles; §6 N1). */
+  rngCounterAfter?: number;
 }
 
 export interface ReplaySource {
@@ -56,6 +58,8 @@ export interface ReplaySource {
   hasRecordedDiffs: boolean;
   /** Final hash Godot recorded (after end-of-game diffs), if any. */
   finalHash?: number;
+  /** RulesEngine.set_test_seed of the recorded game and the counter at its start (test-seed mode), if known. */
+  rng?: { testModeSeed: number; counter: number };
 }
 
 type Obj = { [key: string]: any };
@@ -88,6 +92,13 @@ function toBatches(v: unknown): RecordedBatch[] | undefined {
   return [{ src: 'apply_state_changes', changes: restoreComplexTypes(v) as Change[] }];
 }
 
+/** The test-seed mode of a bundle (seed.rng_mode "test_mode_seed"). */
+function bundleRng(b: Obj): { testModeSeed: number; counter: number } | undefined {
+  const sd = b.seed;
+  if (sd === null || typeof sd !== 'object' || sd.rng_mode !== 'test_mode_seed') return undefined;
+  return { testModeSeed: Number(sd.rules_engine_test_mode_seed), counter: Number(sd.initial_rng_test_counter ?? 0) };
+}
+
 /** A "w40k-replay-bundle" (v1, or the provisional v2). */
 export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
   if (b.format !== 'w40k-replay-bundle') throw new Error(`${label}: not a replay bundle (format ${b.format})`);
@@ -109,6 +120,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
         hashAfter: Number(e.state_hash),
         batches,
         residual: e.residual,
+        rngCounterAfter: e.rng_test_counter === undefined ? undefined : Number(e.rng_test_counter),
       });
     }
   };
@@ -127,6 +139,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
       hashAfter: Number(a.state_hash_after),
       batches,
       residual: a.residual,
+      rngCounterAfter: a.rng_test_counter_after === undefined ? undefined : Number(a.rng_test_counter_after),
     });
     pushEvents(i);
   });
@@ -140,6 +153,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     steps,
     hasRecordedDiffs: withDiffs,
     finalHash: b.final_state_hash,
+    rng: bundleRng(b),
   };
 }
 
@@ -169,6 +183,8 @@ export function fromDiffGoldens(d: Obj, label = 'diff-goldens'): ReplaySource {
     steps,
     hasRecordedDiffs: true,
     finalHash: last?.hashAfter,
+    // AIBenchmarkRunner seeds RulesEngine.set_test_seed(--bench-seed); the counter starts at 0 (as the bundles record).
+    rng: typeof d.seed === 'number' && Array.isArray(d.bench_args) && d.bench_args.includes('--ai-benchmark') ? { testModeSeed: d.seed, counter: 0 } : undefined,
   };
 }
 
