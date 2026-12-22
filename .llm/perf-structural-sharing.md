@@ -102,6 +102,9 @@ Loggers accept a message *thunk*, or a format string + args, and format only whe
 - captureShootingAlternatives / sanitize (AI1) can use read views.
 - Expected: −50% of P5.
 
+### Where a copy remains: cheaper copies (C1)
+C1's core/structured-clone.ts `cloneStructured(v)` gives exactly structuredClone's result. It copies plain dicts, dense arrays and primitives in JS, and falls back to structuredClone for anything else. It's about 3× faster on window-entry-sized values. It is the layer under M1, M2 and M4 wherever a copy stays, and its result can be marked owned (M3) so the applier doesn't copy it again. C1 has applied it to the window layer and the SMM/MM working copies (local, next checkpoint).
+
 ### Not done (and why)
 - **One global persistent (HAMT / immutable) state.** Every engine and codex module reads plain dicts directly, and many write in place inside the pipeline. That would be a full rewrite with a slower read path, and against the Godot-port structure.
 - **Proxy-based copy-on-write.** Z1 measured lazy proxies slower on the codex hooks (they read every unit), and Proxies break structuredClone and the JSON paths.
