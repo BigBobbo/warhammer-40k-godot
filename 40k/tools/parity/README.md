@@ -237,7 +237,8 @@ fixtures from `make_codex_free_fixture.py`) were recorded 2026-12-22 from
 between). All 4 completed (859 / 894 / 794 / 845 actions, 8–9 AI window
 decisions each, no diff self-check failure), and `check_codex_free.py` finds 0
 codex hits in actions, snapshots and the Godot log of each. They replay
-through the diff applier with both hashes matching, like the codex games.
+through the diff applier with both hashes matching, like the codex games. A
+`.rerun` of each (from `7231ef1`) is IDENTICAL under `compare_bundles.py`.
 They are always committed; to stay under 12 MB, `g02`, `g06` and `g08` (whose
 maps their cf twins cover) moved to manifest-only, so the replay fixture dir
 now holds 14 codex + 4 codex-free bundles (11.6 MB) and `MANIFEST.json` lists
