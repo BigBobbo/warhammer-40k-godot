@@ -12,6 +12,8 @@
 //        END_SHOOTING when nothing is left.
 
 import { gdFormat, str } from '@w40k/engine/compat';
+import { Phase } from '@w40k/engine/state';
+import type { PhasePlugin } from '../driver/interfaces.ts';
 import type { AiContext } from '../context.ts';
 import { getParam } from '../params.ts';
 import { addDecisionRecord, addThinkingStep } from '../records.ts';
@@ -477,3 +479,6 @@ export function buildShootOrder(c: AiContext, snapshot: Dict, shooters: readonly
   else reason = 'no unit has a planned target, so the AI takes the first unit in the army list';
   return { order: entries, first_reason: reason, focused: false, first_label: 'Shooting first', verb: 'shoot with' };
 }
+
+/** The SHOOTING plug-in (src/phases/register.ts, AI1 slot). */
+export const shootingPlugin: PhasePlugin = { phase: Phase.SHOOTING, owner: 'AI1', decide: decideShooting };

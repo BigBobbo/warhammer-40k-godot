@@ -4,9 +4,10 @@
 // on the phase argument), the phase dispatch, and the hand-off of thinking
 // steps / decision records / board-link context on the result.
 //
-// Ported deciders so far: FORMATIONS, DEPLOYMENT, REDEPLOYMENT, SCOUT,
-// ROLL_OFF, FIRST_TURN_ROLLOFF, SHOOTING (session AI1). Any other phase throws AiNotPortedError (the
-// next slices in ai.md §6's port order).
+// Built-in deciders: FORMATIONS, DEPLOYMENT, REDEPLOYMENT, SCOUT, ROLL_OFF,
+// FIRST_TURN_ROLLOFF. COMMAND..SCORING go through the per-phase plug-in
+// registry (src/phases/registry.ts, src/driver/interfaces.ts); a phase with
+// no registered plug-in throws AiNotPortedError naming its owner.
 
 import { dist, gdFormat, str, vec } from '@w40k/engine/compat';
 import { Phase } from '@w40k/engine/state';
@@ -20,18 +21,12 @@ import { decideDeployment, decideRedeployment } from './phases/deployment.ts';
 import { decideFirstTurnRollOff, decideRollOff } from './phases/rolloff.ts';
 import { decideScout } from './phases/scout.ts';
 import { decideFormations } from './phases/formations.ts';
-import { decideShooting } from './phases/shooting.ts';
 import { PIXELS_PER_INCH, getEnemyUnits, getObjectives, isMeleeFocusedUnit } from './util.ts';
+import { phasePlugin } from './phases/registry.ts';
+import { PHASE_OWNERS, registerAll } from './phases/register.ts';
+import { AiNotPortedError } from './errors.ts';
 
-/** A phase whose AI decider is not ported yet (ai.md §6 port order). */
-export class AiNotPortedError extends Error {
-  readonly phase: number;
-  constructor(phase: number, what: string) {
-    super(`AI decider not ported yet: ${what} (phase ${phase})`);
-    this.name = 'AiNotPortedError';
-    this.phase = phase;
-  }
-}
+export { AiNotPortedError };
 
 const PHASE_RULE_NAMES = new Map<number, string>([
   [Phase.FORMATIONS, 'FORMATIONS'],
@@ -240,12 +235,19 @@ export function decide(c: AiContext, phase: number, snapshot: Dict, available: r
     case Phase.SCOUT: result = decideScout(c, snapshot, available, player); break;
     case Phase.ROLL_OFF: result = decideRollOff(available); break;
     case Phase.FIRST_TURN_ROLLOFF: result = decideFirstTurnRollOff(available); break;
-    case Phase.COMMAND: throw new AiNotPortedError(phase, '_decide_command');
-    case Phase.MOVEMENT: throw new AiNotPortedError(phase, '_decide_movement');
-    case Phase.SHOOTING: result = decideShooting(c, snapshot, available, player); break;
-    case Phase.CHARGE: throw new AiNotPortedError(phase, '_decide_charge');
-    case Phase.FIGHT: throw new AiNotPortedError(phase, '_decide_fight');
-    case Phase.SCORING: throw new AiNotPortedError(phase, '_decide_scoring');
+    case Phase.COMMAND:
+    case Phase.MOVEMENT:
+    case Phase.SHOOTING:
+    case Phase.CHARGE:
+    case Phase.FIGHT:
+    case Phase.SCORING: {
+      // Per-phase plug-ins (src/driver/interfaces.ts, registered in src/phases/register.ts).
+      registerAll();
+      const plugin = phasePlugin(phase);
+      if (plugin === undefined) throw new AiNotPortedError(phase, `_decide_${PHASE_RULE_NAMES.get(phase)!.toLowerCase()} (owner ${PHASE_OWNERS.get(phase) ?? '?'})`);
+      result = plugin.decide(c, snapshot, available, player);
+      break;
+    }
     default:
       for (const a of available) {
         const t = str(get(a, 'type', ''));

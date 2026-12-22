@@ -32,7 +32,11 @@
     "./eval/stratagems": "./src/eval/stratagems.ts",
     "./reactive/window-stratagem": "./src/reactive/window-stratagem.ts",
     "./ports/engine-ports": "./src/ports/engine-ports.ts",
-    "./rollout": "./src/rollout.ts"
+    "./rollout": "./src/rollout.ts",
+    "./driver/interfaces": "./src/driver/interfaces.ts",
+    "./phases/registry": "./src/phases/registry.ts",
+    "./phases/register": "./src/phases/register.ts",
+    "./errors": "./src/errors.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

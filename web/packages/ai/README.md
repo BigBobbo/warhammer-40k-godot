@@ -54,3 +54,22 @@ gzip -9 -n -c /abs/godot-ai-damage.json > web/packages/ai/test/fixtures/godot-ai
 ```
 
 Known divergence: double `cos`/`sin` (oval/rectangular base radii) come from glibc in Godot, which picks an FMA variant on FMA CPUs; V8 differs in the last bit on ~3% of inputs. The damage goldens accept that (<= 4e-15") for closest-model distances only, list every case and cap them at 5 (1 today).
+
+## Per-phase AI plug-ins and the driver (Phase 4.1, AI4)
+
+Interface: `src/driver/interfaces.ts`. Each phase session ships a `PhasePlugin` and registers it in its slot in `src/phases/register.ts` (import slot + call slot, nothing else):
+
+```ts
+export const shootingPlugin: PhasePlugin = {
+  phase: Phase.SHOOTING, owner: 'AI1',
+  decide: decideShooting,                       // = AIDecisionMaker._decide_shooting(snapshot, available, player)
+  followUps: { /* decision.type -> AIPlayer success branch (e.g. staging) */ },
+  failures:  { SHOOT: skipUnitOnFailedShoot },  // = AIPlayer._execute_next_action failure branch for that type
+  available: shootingAvailableActions,          // PhaseManager.get_available_actions, if the engine has no export the driver knows
+};
+```
+
+- `decide(c, snapshot, available, player)` receives the snapshot and the filtered actions exactly as `_decide_<phase>` does. `decide()` (src/decide.ts) already runs Godot's shared prologue/epilogue (profile rules, buffer resets, phase-keyed cache invalidation, waypoints, thinking steps, decision records): plug-ins must not repeat it.
+- No globals / timers / wall clock; AI noise only via `src/rng.ts` in Godot's draw order; engine rules via engine query APIs / `AiContext` ports; unported queries throw `NotPortedError` (src/context.ts) or `AiNotPortedError` (src/errors.ts).
+- Registration is lazy (`registerAll()` on first `decide()`), so plug-ins may import `decide.ts` helpers.
+- Unregistered phases throw `AiNotPortedError` naming the owner (`PHASE_OWNERS`).
