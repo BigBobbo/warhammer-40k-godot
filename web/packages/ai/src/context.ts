@@ -37,7 +37,7 @@ import {
 import type { V } from '@w40k/engine/compat';
 import { chargeTerrainPenalty, isPointInPolygonPx, legacyHeightInches, movementTerrainPenalty, type TerrainPiece } from '@w40k/engine/geometry';
 import { canUseStratagem, getImplementedFactionStratagemsForPlayer, getStratagem, playerCp } from '@w40k/engine/stratagems';
-import { createTargetingMemo, detectionRangeBaseInches, isModelHidden } from '@w40k/engine/targeting';
+import { createTargetingMemo, detectionRangeBaseInches, isModelHidden, terrainOf } from '@w40k/engine/targeting';
 import type { AiData } from './data.ts';
 import type { AbilityEffectsTable } from './eval/abilities.ts';
 import type { AiLogger, AiMemory, Dict } from './memory.ts';
@@ -240,7 +240,10 @@ const pxToIn = (v: Vec): { x: number; y: number } => ({ x: v.x / 40, y: v.y / 40
 
 /** TerrainManager over the engine's terrain geometry and 13.09 visibility (bit-exact ports). */
 export function engineTerrain(engine: EngineContext, state: State): TerrainPort {
-  const features = () => stateTerrainPieces(state);
+  // TerrainManager.terrain_features with every field (category, heights, traits,
+  // can_move_through): the rules' converter, not missions' objective-area one.
+  const memo = createTargetingMemo();
+  const features = () => terrainOf(state, memo);
   const r = 'R (movement / terrain movement / engagement)' as const;
   return {
     calculateMovementTerrainPenalty: (from, to, hasFly, keywords) => movementTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
@@ -259,7 +262,7 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
     getHeightInches: (piece) => legacyHeightInches(piece),
     terrainFeatures: () => features(),
     canMoveThrough11e: () => notPorted(r, 'TerrainManager.can_move_through_11e'),
-    isModelHidden: (model, unit) => isModelHidden(model, unit, state, { memo: createTargetingMemo(), env: { ctx: engine, state } }),
+    isModelHidden: (model, unit) => isModelHidden(model, unit, state, { memo, env: { ctx: engine, state } }),
     detectionRangeBaseInches: (unit) => detectionRangeBaseInches(unit),
   };
 }

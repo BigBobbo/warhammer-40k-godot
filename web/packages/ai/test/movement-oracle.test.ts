@@ -16,7 +16,7 @@ const data = loadAiData();
 const cf = readdirSync(REPLAY_DIR).filter((f) => f.startsWith('cf_') && f.endsWith('.json.gz')).sort();
 
 /** Floors (counts over the 4 codex-free games). */
-const FLOOR = { decisions: 415, type: 353, dests: 264, full: 238, staging: 177 };
+const FLOOR = { decisions: 415, type: 408, dests: 408, full: 408, staging: 257 };
 
 test('movement decisions of the codex-free games: agreement floors (ratchet)', () => {
   const all: MoveCheck[] = [];

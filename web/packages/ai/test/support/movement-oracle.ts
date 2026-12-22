@@ -170,6 +170,7 @@ export function movementAvailableActions(engCtx: EngineContext, state: State): O
   for (const uid of Object.keys(units)) {
     const u = units[uid];
     if (Number(u.owner) !== player) continue;
+    if (unitDestroyed(u)) continue; // BasePhase.get_units_for_player skips destroyed units
     const embarked = u.embarked_in !== null && u.embarked_in !== undefined;
     if (Number(u.status) !== DEPLOYED_STATUS && !embarked) continue;
     if (u.attached_to !== null && u.attached_to !== undefined) continue;
@@ -186,7 +187,7 @@ export function movementAvailableActions(engCtx: EngineContext, state: State): O
   let incomplete = false;
   for (const uid of Object.keys(units)) {
     const u = units[uid];
-    if (Number(u.owner) !== player) continue;
+    if (Number(u.owner) !== player || unitDestroyed(u)) continue;
     if (u.flags?.movement_active && !u.flags?.moved) {
       incomplete = true;
       actions.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid }, { type: 'RESET_UNIT_MOVE', actor_unit_id: uid });
@@ -213,6 +214,13 @@ export function movementAvailableActions(engCtx: EngineContext, state: State): O
   return filtered;
 }
 
+/** BasePhase._is_unit_destroyed_check: no models, or every model dead. */
+function unitDestroyed(u: Obj): boolean {
+  const models = (u.models ?? []) as Obj[];
+  if (models.length === 0) return true;
+  return !models.some((m) => m.alive ?? true);
+}
+
 const DEPLOYED_STATUS = 2;
 const GEN = join(REPLAY_DIR, '..', '..', '..', 'src', 'data', 'generated');
 /** ctx.data.stratagems (StratagemManager's tables) for the engine context the AI queries. */
@@ -231,6 +239,10 @@ export interface MovementOracleOptions {
   rounds?: readonly number[];
   /** Skip the command-phase awareness stand-in (awareness then comes from the movement fallback build). */
   noCommandAwareness?: boolean;
+  /** Diagnostics: called with the state the command-phase awareness was built from. */
+  onCommandAwareness?: (st: State, round: number, player: number) => void;
+  /** Diagnostics: called right before each movement decide(). */
+  beforeDecide?: (c: AiContext, index: number, player: number) => void;
   /** Diagnostics: called after each movement decide() with the context it used. */
   inspect?: (c: AiContext, check: MoveCheck, recorded: Obj) => void;
   /** Keep each TS decision on its check (diagnostics). */
@@ -297,13 +309,14 @@ const COMMAND_EARLY = new Set(['USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL', '
  * the early returns — the decision that becomes the first non-early command
  * action, or END_COMMAND (a phase step in the bundle, hence the exit hook).
  */
-function commandAwareness(mem: AiMemory, data: AiData, engCtx: EngineContext, st: State, built: Set<string>): void {
+function commandAwareness(mem: AiMemory, data: AiData, engCtx: EngineContext, st: State, built: Set<string>, opts: MovementOracleOptions): void {
   const s = st as Obj;
   const player = Number(s.meta.active_player);
   const round = Number(s.meta.battle_round ?? 1);
   const key = `${round}:${player}`;
   if (built.has(key)) return;
   built.add(key);
+  opts.onCommandAwareness?.(st, round, player);
   invalidatePhaseCaches(mem, Phase.COMMAND, s, player);
   const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine: engCtx, state: st });
   const snap = cloneValue(st) as Obj;
@@ -337,7 +350,7 @@ function walk(b: Obj, source: ReturnType<typeof fromBundle>, recCtx: EngineConte
     if (h !== undefined) {
       const origExit = h.exit;
       h.exit = (ctx: EngineContext, st: State, tx: unknown) => {
-        commandAwareness(mem, data, engCtx, st, built);
+        commandAwareness(mem, data, engCtx, st, built, opts);
         return origExit(ctx, st, tx);
       };
     }
@@ -356,7 +369,7 @@ function walk(b: Obj, source: ReturnType<typeof fromBundle>, recCtx: EngineConte
       invalidatePhaseCaches(mem, phase, st, player);
     }
     if (!opts.noCommandAwareness && phase === Phase.COMMAND && !COMMAND_EARLY.has(String(recorded.type)) && !String(recorded.stratagem_id ?? '').startsWith('insane_bravery')) {
-      commandAwareness(mem, data, engCtx, state, built);
+      commandAwareness(mem, data, engCtx, state, built, opts);
     }
     if (phase === Phase.MOVEMENT && recorded.type === 'USE_RAPID_INGRESS' && (opts.rounds === undefined || opts.rounds.includes(round))) {
       result.checks.push(checkRapidIngress(mem, data, engCtx, state, round, step.actionIndex!, recorded, opts));
@@ -380,6 +393,7 @@ function checkOne(mem: AiMemory, data: AiData, engCtx: EngineContext, state: Sta
   opts.ports?.(c);
   const base: MoveCheck = { index, round, player, type: String(recorded.type), unit: String(recorded.actor_unit_id ?? recorded.unit_id ?? ''), typeOk: false, destsOk: false, fullOk: false, stagingOk: null, stagingDetail: '', detail: '', error: null };
   let decision: Obj;
+  opts.beforeDecide?.(c, index, player);
   try {
     decision = decideWithReinforcementFailures(c, engCtx, state, player, recorded);
   } catch (e) {
