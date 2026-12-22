@@ -17,6 +17,7 @@ import type { Change } from '../core/diff.ts';
 import { attachmentRole, canAttach, enhancementCanLeadExtras } from '../rules/attachments.ts';
 import { getAttachedUnitGroup, hasRequiredKeywords, unitCapacityCost } from '../rules/transports.ts';
 import type { CommandMissionsPort, SecondaryInteractionResponder } from './command/missions-port.ts';
+import type { CommandPhaseService } from './command/services.ts';
 
 type State = { [key: string]: any };
 
@@ -59,6 +60,8 @@ export interface RulesServices {
   CommandMissions?: Partial<CommandMissionsPort>;
   /** AIPlayer's synchronous answer to a when-drawn secondary interaction (src/phases/command/missions-port.ts); default: unported for AI seats. */
   SecondaryInteractionResponder?: SecondaryInteractionResponder;
+  /** CommandPhase._get_effective_leadership / _has_battle_shock_immunity for other modules (src/phases/command/services.ts). */
+  CommandPhase?: CommandPhaseService;
 }
 
 

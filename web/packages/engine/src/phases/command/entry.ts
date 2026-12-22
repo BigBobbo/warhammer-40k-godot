@@ -51,7 +51,7 @@ function resetBonusCpTracking(state: State, tx: Tx): void {
 
 /** CommandPhase._on_phase_enter. */
 export function commandOnEnter(ctx: EngineContext, state: State, tx: Tx): void {
-  const env = { ctx, state };
+  const env = { ctx, state, tx };
   const missions = commandMissionsOf(ctx);
   const player = currentPlayer(state);
   const round = battleRoundOf(state);
