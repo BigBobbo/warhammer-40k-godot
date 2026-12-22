@@ -488,7 +488,7 @@ func _ctxs(p: int) -> Array:
 	for e in enemies:
 		out.append({"w": "enemy_ended_move", "ctx": {"enemy_unit_id": e, "move_type": "normal"}})
 	for w in PLAIN_WINDOWS:
-		out.append({"w": w, "ctx": {"phase": str(_gs.state.meta.phase)}})
+		out.append({"w": w, "ctx": {"phase": str(int(_gs.state.meta.phase))}})
 	return out
 
 func _counter() -> int:
