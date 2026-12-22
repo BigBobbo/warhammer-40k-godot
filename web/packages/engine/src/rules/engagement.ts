@@ -19,6 +19,7 @@
 // centre distance - both circumscribed radii (+1 px float slack); pairs farther
 // than that can never be in range and skip the iterative edge search.
 
+import { isTrackedState, stateEpoch } from '../core/epoch.ts';
 import { dist, vec, isZero } from '../compat/f32.ts';
 import type { V } from '../compat/f32.ts';
 import { segmentIntersectsSegmentPx } from '../geometry/godot2d.ts';
@@ -85,6 +86,30 @@ function erModels(unit: Dict): ErModel[] {
 
 /** A unit's ER models and the box holding every base (position +/- circumscribed radius), in double. */
 interface ErSet { ms: ErModel[]; minX: number; maxX: number; minY: number; maxY: number }
+/**
+ * Perf (not in Godot): a unit's ErSet kept per TRACKED board and its epoch (core/epoch.ts), keyed on
+ * the unit dict (only the board's own units[id] dict), and handed out shared (ErSets never leave this module and are never written).
+ * It is read and filled only where isTrackedState(board) holds: outside the pipeline, or inside a
+ * declared read-only region (withEpochCaches), where every write bumps the epoch and the epoch
+ * audit checks that nothing else changes the state. Elsewhere every call builds it afresh.
+ */
+const erSetMemo = new WeakMap<object, { epoch: number; byUnit: WeakMap<object, ErSet> }>();
+function erSetOn(board: Dict, unit: Dict): ErSet {
+  if (unit === null || typeof unit !== 'object' || !isTrackedState(board)) return erSet(unit);
+  // Only the board's own unit dicts (writes to a scratch or copied unit would not move the epoch).
+  const units = get(board, 'units', null);
+  if (units === null || typeof units !== 'object' || units[String(unit.id ?? '')] !== unit) return erSet(unit);
+  const epoch = stateEpoch(board);
+  let m = erSetMemo.get(board);
+  if (m === undefined || m.epoch !== epoch) {
+    m = { epoch, byUnit: new WeakMap() };
+    erSetMemo.set(board, m);
+  }
+  let e = m.byUnit.get(unit);
+  if (e === undefined) m.byUnit.set(unit, (e = erSet(unit)));
+  return e;
+}
+
 function erSet(unit: Dict): ErSet {
   const ms = erModels(unit);
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -139,9 +164,9 @@ function pairInEr(a: ErModel, b: ErModel, erIn: number): boolean {
  * (Godot's "invalid position"). Pure in (unit1, unit2, board terrain).
  */
 export function checkUnitsInEngagementRange(unit1: Dict, unit2: Dict, board: Dict, log?: RulesLog): boolean {
-  const as = erModels(unit1);
+  const as = erSetOn(board, unit1).ms;
   if (as.length === 0) return false;
-  const bs = erModels(unit2);
+  const bs = erSetOn(board, unit2).ms;
   if (bs.length === 0) return false;
   return erModelsInRange(as, bs, board, log);
 }
@@ -232,8 +257,8 @@ export function isTargetInFriendlyEngagement(targetUnitId: string, actorUnitId: 
     if (get(u, 'owner', 0) !== actorOwner) continue;
     if (uid === actorUnitId) continue;
     if (!hasAlive(u)) continue;
-    targetSet ??= erSet(target); // the target's prepared models once, not per friendly unit
-    if (erSetsInRange(erSet(u), targetSet, board)) return true;
+    targetSet ??= erSetOn(board, target); // the target's prepared models once, not per friendly unit
+    if (erSetsInRange(erSetOn(board, u), targetSet, board)) return true;
   }
   return false;
 }
@@ -244,13 +269,13 @@ export function isUnitEngaged(unitId: string, board: Dict): boolean {
   const unit = get(units, unitId, {}) as Dict;
   if (isEmptyDict(unit)) return false;
   const owner = vInt(get(unit, 'owner', 0));
-  const mine = erSet(unit); // the unit's prepared models once, not per enemy unit
+  const mine = erSetOn(board, unit); // the unit's prepared models once, not per enemy unit
   if (mine.ms.length === 0) return false;
   for (const otherId of Object.keys(units)) {
     if (otherId === unitId) continue;
     const other = units[otherId] as Dict;
     if (vInt(get(other, 'owner', 0)) === owner) continue;
-    if (erSetsInRange(mine, erSet(other), board)) return true;
+    if (erSetsInRange(mine, erSetOn(board, other), board)) return true;
   }
   return false;
 }
