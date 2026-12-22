@@ -10,7 +10,7 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
-import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
+import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 
 interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string }
@@ -37,6 +37,7 @@ function formations(state: State): DecisionRequest | null {
 let ctx: EngineContext;
 let model: UiModel;
 let hud: Hud | null = null;
+let gameOver: { destroy(): void } | null = null;
 let seq = 0;
 
 function boardPlot(state: State): string {
@@ -104,6 +105,11 @@ function load(id: string): void {
   hud.el.dataset.scenario = sc.id;
   render();
   hud.prompt(formations(state));
+  // GameOverDialog when the state is a finished game (Main.gd:12517-12560: reason rounds_complete).
+  gameOver?.destroy();
+  gameOver = state.meta?.game_ended === true
+    ? mountGameOver(document.body, state, { reason: 'rounds_complete' }, { onReturnToMenu: () => { status.dataset.ok = 'true'; status.textContent = 'Return to Menu requested'; } })
+    : null;
   status.textContent = `${sc.title} (${sc.game ?? 'cf_g01'} step ${sc.step})`;
   delete status.dataset.ok;
 }

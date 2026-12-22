@@ -225,3 +225,25 @@
 .uk-hk-key { justify-self: end; font: 12px/1.4 ui-monospace, monospace; border: 1px solid #6b5a3a; border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; background: #2c251a; white-space: nowrap; }
 .uk-hk-unbound { opacity: 0.6; font-style: italic; }
 .uk-hk-foot { padding: 6px 12px; background: #241c13; text-align: right; }
+
+/* Game over (game-over.ts — GameOverDialog.gd) */
+.uk-game-over { position: fixed; z-index: 1900; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; border: 2px solid var(--uk-accent); padding: 12px 16px; text-align: center; }
+.uk-go-title { font-size: 14px; color: var(--uk-muted); text-align: left; }
+.uk-go-banner { font-size: 32px; font-weight: 700; margin: 4px 0; }
+.uk-go-victory { color: var(--uk-accent); } .uk-go-defeat { color: var(--uk-bad); } .uk-go-draw { color: #e8dcc0; }
+.uk-go-p1 { color: var(--uk-p1); } .uk-go-p2 { color: var(--uk-p2); }
+.uk-go-reason { font-size: 18px; color: #b3b3bf; }
+.uk-go-sep { border: 0; border-top: 1px solid var(--uk-accent); opacity: 0.6; margin: 10px 0; }
+.uk-go-head { font-size: 20px; color: var(--uk-accent); }
+.uk-go-score { font-size: 19px; }
+.uk-go-rounds { font-size: 16px; color: #9999b3; }
+.uk-go-sub { font-size: 18px; color: #e8dcc0; }
+.uk-vp-chart { width: 100%; height: auto; }
+.uk-vp-grid { stroke: #4d402e; stroke-width: 1; } .uk-vp-axis { stroke: #80664d; stroke-width: 1; }
+.uk-vp-lbl { fill: #b3a68c; font-size: 10px; }
+/* The lines take the player colours of the legend: Godot draws them orange / cream (VPTimelineChart P1_COLOR / P2_COLOR)
+   under a P1_BORDER / P2_BORDER legend, so the legend did not match its lines (GODOT DEFECT, UI — not copied). */
+polyline.uk-vp-p1 { stroke: var(--uk-p1); stroke-width: 2; } circle.uk-vp-p1 { fill: var(--uk-p1); }
+polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { fill: var(--uk-p2); }
+.uk-go-legend { display: flex; gap: 20px; justify-content: center; } .uk-go-legend .uk-vp-p1 { color: var(--uk-p1); } .uk-go-legend .uk-vp-p2 { color: var(--uk-p2); }
+.uk-go-foot { margin-top: 12px; }
