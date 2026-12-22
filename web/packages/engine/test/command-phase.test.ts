@@ -3,11 +3,11 @@
 //   * EXIT ORACLE: every COMMAND segment of the 4 codex-free games, replayed
 //     from Godot's own state at its entry, is exact up to its exit into the
 //     unported MOVEMENT (both hashes + RNG counter at every hash point, no wrong
-//     exit write). The secondary deck is Y1's real port (src/missions/secondary);
-//     two things the engine does not have yet come from the recording
-//     (test/support/recorded-missions.ts): MissionManager's 11e primary half
-//     (item 2.10, not shipped) and the AI's when-drawn answers (Phase 4).
-//   * Without them the entry stops at the first unported call, naming its owner.
+//     exit write). Both mission halves are Y1's real ports (src/missions/secondary,
+//     src/missions/primary, wired as the default CommandMissions port); only the
+//     AI's when-drawn answers (Phase 4) come from the recording
+//     (test/support/recorded-missions.ts `responder`).
+//   * With no ctx.services at all, the segments that need no AI answer are exact.
 //   * Engine-mode full replay goes past COMMAND into MOVEMENT.
 //   * Ports of the Godot tests of the 2.11 row: test_command_phase_start_once,
 //     test_cp_grant_382, test_iss065_at_half_battleshock, unit/test_battle_shock
@@ -54,19 +54,23 @@ for (const file of CF) {
       assert.equal(r.exitPhase, Phase.MOVEMENT);
       assert.equal(r.phaseChangesMatched, 2, 'the COMMAND entry and the exit into MOVEMENT');
     }
-    // The real secondary deck ran: Y1's port drew every card; only the primary half and AI answers were recorded.
-    assert.ok(!rm.calls.includes('draw_missions_to_hand') && !rm.calls.includes('setup_tactical_deck'));
-    assert.ok(rm.calls.includes('on_turn_start_11e') && rm.calls.includes('score_primary_objectives'));
+    // Only the AI's when-drawn answers came from the recording: every 2.10 call (deck, draws, 11e primary) ran the real port.
+    assert.deepEqual(rm.calls.filter((c) => !c.startsWith('respond:')), []);
   });
 }
 
-test('without the 2.10 primary half the COMMAND entry stops there, naming the item', () => {
-  const source = load(CF[0]);
-  const reps = replaySegments(source, Phase.COMMAND, UI);
-  assert.equal(reps.length, 10);
-  for (const r of reps) {
-    assert.equal(r.stop?.reason, 'unported_rule', formatSegment(r));
-    assert.match(r.stop!.detail, /2\.10 secondary \/ primary missions \(session Y1\)\): MissionManager\.on_turn_start_11e/);
+test('with no stand-in at all, every COMMAND segment that needs no AI when-drawn answer is exact (real 2.10 primary + secondary)', () => {
+  for (const file of CF) {
+    const source = load(file);
+    const reps = replaySegments(source, Phase.COMMAND, UI);
+    assert.equal(reps.length, 10);
+    for (const r of reps) {
+      if (r.status === 'exact') continue;
+      // the only thing the engine still lacks here is the Phase 4 AI answer to a when-drawn card
+      assert.equal(r.stop?.reason, 'unported_rule', formatSegment(r));
+      assert.match(r.stop!.detail, /4 AI \(session AI4\)\): AIPlayer\._on_secondary_requires_interaction/, formatSegment(r));
+    }
+    assert.ok(reps.filter((r) => r.status === 'exact').length >= 4, `${file}: ${reps.map(formatSegment).join('\n')}`);
   }
 });
 
@@ -108,7 +112,7 @@ test('engine-mode full replay goes past COMMAND and MOVEMENT into SHOOTING', () 
 
 // ── unit-level set-up ─────────────────────────────────────────────────────
 
-/** MissionManager's 11e primary half is not ported (2.10): these tests do not exercise it. */
+/** These unit tests do not exercise MissionManager's 11e primary half (its own tests: test/primary-*.test.ts). */
 const PRIMARY_NOOP: Partial<CommandMissionsPort> = {
   on_turn_start_11e: () => {},
   score_primary_objectives: () => {},

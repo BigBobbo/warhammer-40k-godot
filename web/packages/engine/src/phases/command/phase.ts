@@ -129,7 +129,8 @@ function startBattleShockStep(w: WindowCtx, deferred: Dict): StepStart {
   const env = { ctx, state, tx };
   const entries: WindowEntry[] = [{ player, window_id: 'command_phase_main', ctx: { phase: 'command' } }];
   entries.push(...(ctx.codex.concat('opponent_command_window_entries', env, player) as WindowEntry[]));
-  entries.push(...(ctx.codex.concat('war_cry_window_entries', env, player) as WindowEntry[]));
+  // OrkArmyRules11e.war_cry_available refreshes FactionAbilityManager's ability cache in place (detect_faction_abilities): it writes through env.tx.
+  entries.push(...(ctx.codex.concat('war_cry_window_entries', { ...env, tx }, player) as WindowEntry[]));
   entries.push({ player, window_id: 'battle_shock_step_start', ctx: bssCtx });
   if (openStratagemWindows(w, entries, '_resume_after_battle_shock_step_window', bssCtx)) {
     ctx.logger.info(`CommandPhase: Battle-shock step starts — waiting for Player ${player}'s battle_shock_step_start stratagem decision (then ${gdStr(deferred.type ?? 'the roll call')})`);
@@ -251,7 +252,7 @@ function finishEndCommand(w: WindowCtx, autoChanges: Change[], autoResolved: Dic
     missions.dismiss_condemn_prompt_11e(ctx, state, tx, player);
     ctx.logger.info('CommandPhase: Condemn prompt unresolved at END_COMMAND — keeping auto picks');
   }
-  if (Object.keys(missions.get_pending_relic_setup_11e(ctx, state, player)).length > 0) {
+  if (Object.keys(missions.get_pending_relic_setup_11e(ctx, state, player, tx)).length > 0) {
     missions.dismiss_relic_setup_11e(ctx, state, tx, player);
     ctx.logger.info('CommandPhase: relic-marker setup unresolved at END_COMMAND — keeping auto picks');
   }
