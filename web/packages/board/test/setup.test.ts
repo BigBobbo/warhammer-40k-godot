@@ -7,6 +7,7 @@ import type { LiveSession } from '../src/index.ts';
 import * as S from '../src/setup.ts';
 import { armyText, setupTables } from './support/tables.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [k: string]: any };
 
 function newGame(seed = 4242) {
@@ -77,11 +78,13 @@ test('new game -> FORMATIONS -> roll-off -> deployment (engine-validated) -> fir
   assert.equal(s.phase, 0, 'FORMATIONS entered');
   assert.equal(s.state.board.objectives.length, 5);
   assert.deepEqual(s.state.meta.dispositions_11e, { '1': 'take_and_hold', '2': 'disruption' });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   assert.ok(Object.values(s.state.units).every((u: any) => u.status === 0), 'every unit undeployed');
   // an illegal deployment: outside the zone
   const seen = drive(s);
   assert.equal(s.phase, 6, 'reached the first COMMAND');
   for (const t of ['CONFIRM_FORMATIONS', 'ROLL_OFF_DEPLOYMENT', 'CHOOSE_DEPLOYMENT', 'DEPLOY_UNIT', 'SKIP_SCOUT_MOVE', 'ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN']) assert.ok(seen.includes(t), `${t} in ${seen.join()}`);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   assert.ok(Object.values(s.state.units).every((u: any) => [2, 7].includes(u.status)), 'deployed or in reserves');
 
   const save = JSON.parse(JSON.stringify(S.saveGame(s, 'test')));

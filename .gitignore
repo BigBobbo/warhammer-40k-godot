@@ -75,10 +75,10 @@ bench_data/**
 !bench_data/**/accepted_*.json
 .claude/worktrees/
 
-# Combat calc e2e screenshots (server/tests/e2e-calc.mjs)
-server/tests/screenshots/
-# web/ build output (cd web && npm run build); web/.gitignore lists the rest
+# web/ build output (cd web && npm run build) and the e2e screenshots (web/test-results/: every e2e script's
+# default screenshot folder since Phase 0 S8); web/.gitignore lists the rest
 web/dist/
+web/test-results/
 
 # Python bytecode (scripts/40kdc audit helpers)
 __pycache__/
