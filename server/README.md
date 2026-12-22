@@ -99,7 +99,7 @@ npm run test:e2e  # boots the server on a temp DB and drives the real page
 ## Combat Calc "Ask Claude for a plan" (off by default)
 
 The Board's Your turn card can send what it computed, plus both armies' stratagem and ability text, to Claude
-and show a short plan (`calc-advise.js`, `public/calc/advise.mjs`). It is **off unless the server has an API key**:
+and show a short plan (`calc-advise.js`, `web/apps/calc/src/advise.mjs`). It is **off unless the server has an API key**:
 
 ```bash
 fly secrets set ANTHROPIC_API_KEY=sk-ant-... -a warhammer-40k-godot
@@ -169,8 +169,12 @@ contributors). Public deployments must keep the visible **"Powered by
 
 ## Combat Calc: tests, and the game records players choose to send
 
-- `npm run test:calc`: the unit tests.
-- `npm run test:e2e:calc:fast`: the browser tests in four parallel parts, about 4 minutes (`E2E_SHARDS=n` to change the number). `npm run test:e2e:calc` runs the same checks in one process.
-- `STATIC_OVERRIDE_DIR` (tests only): a file in that directory is served in place of the one in `public/`.
-- `POST /api/calc-log`: a finished game's prediction record (`public/calc/gamelog.mjs`), sent only when the player has switched "Send finished games" on. Stored in the `calc_logs` table as JSON, at most 200,000 characters each. `GET /api/calc-log` returns the number stored.
+The Combat Calc lives in `web/apps/calc` since Phase 0 S7 (built into `web/dist/calc`, which this server serves
+first); see `web/README.md`. The commands here forward to `web/`:
+
+- `npm run test:calc`: the unit tests (`cd web && npm run test:calc`). `npm test` here keeps `tests/calc-advise*.test.mjs`, the server side of "Ask for a plan".
+- `npm run test:e2e:calc:fast`: the browser tests in four parallel parts, about 4 minutes (`E2E_SHARDS=n` to change the number). `npm run test:e2e:calc` runs the same checks in one process. Both build `web/dist` first when it is stale.
+- The calc's data generators (`npm run gen:calc-terrain`, `gen:calc-stratagems`, `gen:calc-abilities`, `gen:calc-wahapedia`, `tools/gen-event-pack.mjs`) write into `web/apps/calc` and `web/packages/data`, and need `cd web && npm ci` first (they import the calc's modules through its `@w40k/*` packages).
+- `STATIC_OVERRIDE_DIR` (tests only): a file in that directory is served in place of the one in the static roots (`web/dist`, then `public/`).
+- `POST /api/calc-log`: a finished game's prediction record (`web/apps/calc/src/gamelog.mjs`), sent only when the player has switched "Send finished games" on. Stored in the `calc_logs` table as JSON, at most 200,000 characters each. `GET /api/calc-log` returns the number stored.
   To read them: `sqlite3 "$DB_PATH" "select data from calc_logs order by id desc limit 5"`.
