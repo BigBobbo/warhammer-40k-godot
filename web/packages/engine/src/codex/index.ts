@@ -12,6 +12,7 @@ export { registerCustodes } from './custodes/index.ts';
 export * as custodes from './custodes/index.ts';
 export { registerAstartes } from './astartes/index.ts';
 export { registerSpaceMarines } from './space_marines/index.ts';
+export * as smAbilitiesC from './space_marines/abilities-c.ts';
 export { hasSwCommandAction, swAiCommandAction } from './space_wolves/ai.ts';
 export * as astartesDoctrines from './astartes/doctrines.ts';
 export * as astartesCommon from './astartes/common.ts';
