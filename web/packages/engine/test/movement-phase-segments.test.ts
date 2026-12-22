@@ -8,15 +8,14 @@
 //
 // The entry: Godot enters MOVEMENT by completing COMMAND. The Command phase
 // (2.11, session Y2) is ported, so the engine runs that completion itself (the
-// unrecorded END_COMMAND, end-of-Command scoring, stratagem expiry); its
-// MissionManager primary half (2.10, session Y1) is not, so these tests wire
-// the diagnostic stand-in test/support/recorded-missions.ts (Godot's recorded
-// manager state, never units or RNG). No entry writes are taken from the
-// recording (assistUnportedEntry is not used).
+// unrecorded END_COMMAND, end-of-Command scoring with the real 11e primary half
+// (2.10, session Y1), stratagem expiry). No entry writes are taken from the
+// recording (assistUnportedEntry is not used); recorded-missions.ts only
+// supplies the Phase 4 AI when-drawn answers.
 //
-// The exit: SHOOTING (2.13) has no handler, so the segment ends `exact_to_exit`;
-// every engine write must equal Godot's and the only Godot writes the engine
-// may miss are SHOOTING's own entry writes (flags.in_engagement).
+// The exit: SHOOTING (2.13, session Y4) has a handler, so the engine enters it
+// and the segment's exit step (the SHOOTING entry, with its own writes such as
+// flags.in_engagement) is checked hash for hash: every segment is `exact`.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,17 +35,12 @@ const CF = readdirSync(DIR).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
 const load = (f: string): ReplaySource => fromBundle(readReplayFile(fileURLToPath(new URL(f, DIR))) as Obj, f);
 const UI: SegmentOptions = { beforeAction: (s) => void applyTokenLoadoutStamping(s) };
 
-/** SHOOTING's entry writes (unported 2.13): the only Godot exit writes the engine may not make. */
-const shootingEnterWrite = (p: string): boolean => /^units\.[^.]+\.flags\.in_engagement$/.test(p);
-
 function assertExactToExit(r: SegmentReport): void {
   const line = formatSegment(r);
-  assert.equal(r.status, 'exact_to_exit', line);
+  assert.equal(r.status, 'exact', line);
   assert.equal(r.actionsReplayed, r.actions, line);
   assert.equal(r.exitPhase, Phase.SHOOTING, line);
-  assert.deepEqual(r.exitCheck!.wrong, [], line);
-  assert.deepEqual(r.exitCheck!.missing.filter((p) => !shootingEnterWrite(p)), [], line);
-  assert.ok(r.exitCheck!.reproduced > 0, line);
+  assert.ok(r.phaseChangesMatched > 0, line);
 }
 
 test('the codex-free games are in the corpus', () => {
@@ -69,14 +63,12 @@ for (const file of CF) {
   });
 }
 
-test('without the 2.10 stand-in, every MOVEMENT entry stops in the COMMAND completion, naming item 2.10', () => {
+test('with no stand-in at all (real 2.10 missions, no ctx.services), every MOVEMENT segment is exact up to SHOOTING', () => {
   for (const file of CF) {
-    for (const r of replaySegments(load(file), Phase.MOVEMENT, { ...UI, assistUnportedEntry: true })) {
-      // COMMAND has a handler, so the entry assist does not apply: the engine completes COMMAND itself.
-      assert.equal(r.stop?.reason, 'unported_rule', formatSegment(r));
-      assert.match(r.stop!.detail, /2\.10 secondary \/ primary missions \(session Y1\)\): MissionManager\./, formatSegment(r));
-      assert.equal(r.actionsReplayed, 0);
-    }
+    const reps = replaySegments(load(file), Phase.MOVEMENT, { ...UI, assistUnportedEntry: true });
+    assert.equal(reps.length, 10);
+    // COMMAND has a handler, so the entry assist does not apply: the engine completes COMMAND itself.
+    for (const r of reps) assertExactToExit(r);
   }
 });
 
@@ -86,5 +78,9 @@ test('the unrecorded phase-ending actions and the movement_phase_end AI decision
   // FIRE OVERWATCH (15.08) was used at the end of these movement phases (bundle ai_window_decisions).
   const used = (source.aiWindowDecisions ?? []).filter((d) => d.window_id === 'movement_phase_end' && d.decision?.use);
   assert.ok(used.length > 0, 'the game used FIRE OVERWATCH');
-  for (const r of reps) assert.match(r.stop!.detail, /unrecorded (END_MOVEMENT|PLACE_RAPID_INGRESS_REINFORCEMENT|DECLINE_RAPID_INGRESS)/, formatSegment(r));
+  // Every segment ends with the unrecorded END_MOVEMENT (or rapid-ingress step) the engine infers, and enters SHOOTING exactly.
+  for (const r of reps) {
+    assert.equal(r.status, 'exact', formatSegment(r));
+    assert.ok((r.inferredActions ?? 0) >= 1, formatSegment(r));
+  }
 });

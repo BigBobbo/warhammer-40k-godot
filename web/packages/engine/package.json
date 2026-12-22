@@ -22,6 +22,7 @@
     "./weapons": "./src/weapons/index.ts",
     "./missions": "./src/missions/index.ts",
     "./missions/secondary": "./src/missions/secondary/index.ts",
+    "./missions/primary": "./src/missions/primary/index.ts",
     "./geometry": "./src/geometry/index.ts",
     "./damage": "./src/damage/index.ts",
     "./rules/movetypes": "./src/rules/movetypes/index.ts",
@@ -38,7 +39,10 @@
     "./targeting": "./src/rules/index-targeting.ts",
     "./stratagems": "./src/stratagems/index.ts",
     "./abilities": "./src/abilities/index.ts",
-    "./engine/windows": "./src/engine/windows/index.ts"
+    "./engine/windows": "./src/engine/windows/index.ts",
+    "./rules/grenade-targets": "./src/rules/grenade-targets.ts",
+    "./rules/state-geometry": "./src/rules/state-geometry.ts",
+    "./preview/shooting": "./src/preview/shooting.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

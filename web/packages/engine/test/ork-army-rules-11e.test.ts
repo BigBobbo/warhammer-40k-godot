@@ -125,6 +125,8 @@ test('B. War Cry expiry: until the end of the next turn', () => {
   commandStart(s, 1);
   assert.ok(!AR.isWaaaghActive(s, 1) && !flags(s, 'U_BOYZ_B').waaagh_active, 'ends once the next turn is over (start of turn #4)');
   assert.ok(!('effect_invuln' in flags(s, 'U_BOYZ_B')) && !flags(s, 'U_BOYZ_B').effect_advance_and_shoot, 'invuln / assault cleared with it');
+  assert.ok(!(AR.P_WAR_CRY_UNTIL in s.players['1']), 'the expiry key is erased (Godot live.erase; a remove diff with a numeric segment would be dropped)');
+  assert.ok(s.players['1'].cp !== undefined, 'the rest of the player dict is kept');
 
   s = reload();
   setTurn(s, 2, 2, PHASE_COMMAND);
@@ -149,6 +151,22 @@ test('B. War Cry expiry: until the end of the next turn', () => {
   setTurn(s, 3, 1, PHASE_COMMAND);
   commandStart(s, 1);
   assert.ok(!AR.isWaaaghActive(s, 1), "legacy (no expiry key): ends at its owner's next Command phase");
+});
+
+test('B. expiry diffs survive the ported applier (players.<n> numeric segment)', () => {
+  const s = reload();
+  setTurn(s, 2, 1, PHASE_COMMAND);
+  detect(s, 1);
+  activate(s, 1);
+  const before = JSON.parse(JSON.stringify(s.players['1']));
+  setTurn(s, 3, 1, PHASE_COMMAND);
+  const d = AR.expireWarCryIfDue({ ctx, state: s });
+  assert.ok(!d.some((c) => c.op === 'remove' && c.path.startsWith('players.')), 'no remove under players.<n>');
+  apply(s, d);
+  const expected = { ...before };
+  delete expected[AR.P_WAR_CRY_UNTIL];
+  assert.deepEqual(s.players['1'], expected, 'player 1 = before minus the expiry key');
+  assert.equal(s.faction_ability_manager.waaagh_active['1'], false);
 });
 
 test("C. War Cry in the opponent's Command phase (entries / offers / use)", () => {

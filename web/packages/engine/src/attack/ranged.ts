@@ -628,7 +628,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
     if (kos > gdIntOf(sustainedData.value)) sustainedData = { value: kos, is_dice: false };
     const tg = F.targetinGizmosSustained(env, actor);
     if (tg > gdIntOf(sustainedData.value)) sustainedData = { value: tg, is_dice: false };
-    if (gdIntOf(sustainedData.value) === 0 && F.unitHasMoreDakkaWaaaghSustained(actor)) sustainedData = { value: 1, is_dice: false };
+    if (gdIntOf(sustainedData.value) === 0 && F.unitHasMoreDakkaWaaaghSustained(env, actor)) sustainedData = { value: 1, is_dice: false };
     if (gdIntOf(sustainedData.value) === 0 && truthy(get(flagsOf(actor), 'effect_try_dat_sustained_ranged', false))) sustainedData = { value: 1, is_dice: false };
     const o11 = F.ork11eRangedSustainedHits(actor);
     if (gdIntOf(sustainedData.value) === 0 && o11 > 0) sustainedData = { value: o11, is_dice: false };
