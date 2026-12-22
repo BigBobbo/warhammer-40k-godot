@@ -10,6 +10,7 @@
 import { boardView } from './view.ts';
 import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
 export interface SvgOptions extends ViewOptions {

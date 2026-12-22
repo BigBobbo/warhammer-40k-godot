@@ -1,0 +1,15 @@
+{
+  "name": "@w40k/app-terrain",
+  "private": true,
+  "type": "module",
+  "description": "Terrain Setup (/terrain/): where every terrain piece goes for an 11th edition matchup and layout. Vite root src/, public files public/, built into web/dist/terrain (Phase 0 S6).",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@w40k/data": "*",
+    "@w40k/geometry": "*",
+    "@w40k/three-calc": "*",
+    "@w40k/version": "*"
+  }
+}

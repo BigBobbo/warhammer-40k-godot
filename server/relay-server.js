@@ -8,15 +8,16 @@ const PORT = parseInt(process.env.PORT || '9080', 10);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'persistence.db');
 const MAX_BODY_SIZE = 2 * 1024 * 1024; // 2MB
 // Static roots (Phase 0 S3, .llm/phase0-workspace-design.md §3.1): an ordered list, the first root
-// holding the requested file wins. STATIC_DIRS is a path.delimiter-separated list (":" on Linux/macOS);
-// by default the Vite build output web/dist comes first, then the legacy server/public.
+// holding the requested file wins. STATIC_DIRS is a path.delimiter-separated list (":" on Linux/macOS).
+// By default it is the Vite build output web/dist alone: since Phase 0 S8 every web app (the Army Builder
+// at /, the Combat Calc at /calc/, Terrain Setup at /terrain/) is built there (`cd web && npm run build`),
+// and the unbundled legacy tree (server/public) is gone.
 // Whether a root exists is checked on every request, not once at boot (A1): a web/dist built after
 // the relay started (run_scenarios.sh, `npm start` then `npm run build`) is served without a restart.
 const WEB_DIST_DIR = path.resolve(__dirname, '..', 'web', 'dist');
-const LEGACY_PUBLIC_DIR = path.join(__dirname, 'public');
 const STATIC_DIRS = process.env.STATIC_DIRS
   ? process.env.STATIC_DIRS.split(path.delimiter).filter(Boolean).map(d => path.resolve(d))
-  : [WEB_DIST_DIR, LEGACY_PUBLIC_DIR];
+  : [WEB_DIST_DIR];
 const STATIC_OVERRIDE_DIR = process.env.STATIC_OVERRIDE_DIR ? path.resolve(process.env.STATIC_OVERRIDE_DIR) : null;
 
 // ============================================================================
@@ -607,7 +608,7 @@ async function handleCalcAdvise(req, res) {
   return sendJSON(res, 200, { text: r.text, model: r.model, ms: r.ms, left: r.left, truncated: !!r.truncated });
 }
 
-// Combat Calc game records (public/calc/gamelog.mjs uploadBody): a finished game's positions, scores and the
+// Combat Calc game records (web/apps/calc/src/gamelog.mjs uploadBody): a finished game's positions, scores and the
 // app's predictions, sent only when the player has switched sending on. Stored as it comes, never logged.
 //   GET  /api/calc-log  -> { enabled, games }
 //   POST /api/calc-log  { format: 'combat-calc-gamelog', v: 1, turns: [...], final: { A, B }, ... } -> 201 { ok }
