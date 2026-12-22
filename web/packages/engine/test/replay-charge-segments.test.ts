@@ -6,9 +6,9 @@
 // (item 2.13) the engine has no ShootingPhase._on_phase_exit, which removes
 // has_shot / performed_action and the Shooting kill bookkeeping, so the
 // unassisted entry differs from Godot ONLY on those paths (asserted below). The
-// ASSISTED run stands in for that exit with Godot's recorded writes of the entry
-// phase step (a registry entry for the outgoing phase whose exit applies them);
-// CHARGE's own enter then runs as usual. With it every CHARGE segment of the
+// ASSISTED run (SegmentOptions.assistUnportedEntry, CLI --assist-entry) stands in
+// for that exit with Godot's recorded writes of the entry phase step; CHARGE's
+// own enter then runs as usual. With it every CHARGE segment of the
 // four games is exact through every action and the exit into FIGHT (no wrong
 // exit write; FIGHT's entry is item 2.15).
 //
@@ -21,10 +21,7 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Phase } from '../src/state/schema.ts';
-import { PhaseRegistry } from '../src/core/index.ts';
-import type { PhaseHandler } from '../src/core/index.ts';
-import { SeedSource } from '../src/rng/seeds.ts';
-import { PORTED_PHASE_HANDLERS, engineContextFor, formatSegment, fromBundle, replaySegments } from '../src/replay/index.ts';
+import { formatSegment, fromBundle, replaySegments } from '../src/replay/index.ts';
 import type { ReplaySource, SegmentOptions, SegmentReport } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
@@ -40,24 +37,6 @@ const CF = readdirSync(DIR).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
 const load = (f: string): ReplaySource => fromBundle(readReplayFile(fileURLToPath(new URL(f, DIR))) as Obj, f);
 const UI: SegmentOptions = { beforeAction: (s) => void applyTokenLoadoutStamping(s) };
 
-/** The outgoing phase's exit, when the engine has no handler for it: Godot's recorded writes of the entry step. */
-const assistedEntry: SegmentOptions['ctxFor'] = (src, entry) => {
-  const step = src.steps[entry.enterStep];
-  const handlers: PhaseHandler[] = [...PORTED_PHASE_HANDLERS];
-  if (!handlers.some((h) => h.phase === entry.fromPhase)) {
-    handlers.push({
-      phase: entry.fromPhase,
-      actionTypes: new Set(),
-      validate: () => ({ valid: false }),
-      process: () => ({ success: false }),
-      exit: (_ctx, _state, tx) => {
-        for (const b of step.batches ?? []) tx.apply('assisted_exit', b.changes.filter((c) => c.path !== 'meta.phase'));
-      },
-    });
-  }
-  return engineContextFor(src, { seeds: new SeedSource({ testModeSeed: src.rng!.testModeSeed, counter: entry.rngCounter }), registry: new PhaseRegistry(handlers) });
-};
-
 test('the four codex-free games are in the corpus', () => {
   assert.equal(CF.length, 4, CF.join());
 });
@@ -67,7 +46,7 @@ const ok = (r: SegmentReport): boolean => r.status === 'exact' || r.status === '
 for (const file of CF) {
   test(`CHARGE segments are exact through the exit in ${file} (assisted SHOOTING exit)`, () => {
     const source = load(file);
-    const reps = replaySegments(source, Phase.CHARGE, { ...UI, ctxFor: assistedEntry });
+    const reps = replaySegments(source, Phase.CHARGE, { ...UI, assistUnportedEntry: true });
     assert.equal(reps.length, 10, 'ten Charge phases');
     for (const r of reps) {
       assert.ok(ok(r), formatSegment(r));
