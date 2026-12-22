@@ -14,6 +14,7 @@ import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import {
   attackAssignmentRequest,
+  engineAccepts,
   characterAttachRequest,
   consolidateRequest,
   disembarkRequest,
@@ -24,7 +25,7 @@ import {
   pileInRequest,
   transportEmbarkRequest,
 } from '../src/forms.ts';
-import { mountPrompt, requestFromResult } from '../src/prompt.ts';
+import { mountPrompt, pendingRequests, requestFromResult } from '../src/prompt.ts';
 import type { State } from '../src/model.ts';
 import { loadSource, recordedPoints } from './fixture.ts';
 
@@ -129,7 +130,7 @@ test('DisembarkDialog: an embarked unit the engine lets disembark (state edited:
   assert.equal(disembarkRequest(ctx, s, 'U_STORMBOYZ_A'), null, 'not embarked: no dialog');
 });
 
-// ── fight (no engine handler yet: Godot's recorded state + recorded action) ──
+// ── fight from Godot's recorded states (the request offers the recorded action) ──
 
 const { points } = recordedPoints();
 const before = (step: number): State => points[step - 1].state;
@@ -189,4 +190,42 @@ test('SaveLoadDialog: host callbacks for save / load / delete; no engine action'
   form.dispatchEvent(new (form.ownerDocument.defaultView as unknown as { Event: typeof Event }).Event('submit', { cancelable: true, bubbles: true }));
   assert.deepEqual(calls, ['load:a', 'delete:a', `save:Round ${s.meta.battle_round ?? ''}`.trim()]);
   assert.equal(UnitStatus.UNDEPLOYED, s.units.U_STOMPA_A.status, 'state untouched');
+});
+
+// ── fight, through the engine (FightPhase ported: Y6) ────────────────────
+
+test('FIGHT through the engine: the pending prompt at each recorded pile-in / attack / consolidate offers Godot\'s choice, and it dispatches', () => {
+  const caps = new Map<number, State>();
+  const reps = replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  assert.ok(reps.every((r) => r.status === 'exact' || r.status === 'exact_to_exit'), 'cf_g01 FIGHT segments exact');
+  const seen = { PILE_IN: 0, ASSIGN_ATTACKS: 0, CONSOLIDATE: 0 };
+  source.steps.forEach((st, i) => {
+    const a = st.action;
+    if (a === undefined || !(a.type in seen)) return;
+    const s = caps.get(i - 1);
+    if (s === undefined) return;
+    const reqs = pendingRequests(ctx, s);
+    if (a.type === 'ASSIGN_ATTACKS') {
+      const req = reqs.find((r) => r.dialog === 'AttackAssignmentDialog');
+      assert.ok(req, `step ${i}: attack prompt (${reqs.map((r) => r.dialog)})`);
+      const row = req.assign!.rows.find((r) => r.id === a.weapon_id || r.id === `${a.weapon_id}_melee`)!;
+      assert.ok(row, `step ${i}: ${a.weapon_id}`);
+      const seq = req.assign!.submit({ [row.id]: String(a.target_id) }) as Action[];
+      const mine = seq.find((x) => x.weapon_id === row.id)!;
+      const after = ok(ctx, cloneValue(s) as State, mine);
+      ok(ctx, after, seq[seq.length - 1]); // CONFIRM_AND_RESOLVE_ATTACKS
+    } else {
+      const req = reqs.find((r) => r.dialog === (a.type === 'PILE_IN' ? 'PileInDialog' : 'ConsolidateDialog'));
+      assert.ok(req, `step ${i}: ${a.type} prompt (${reqs.map((r) => r.dialog)})`);
+      const mine = req.options.filter((o) => o.action.unit_id === a.unit_id);
+      assert.ok(mine.length > 0, `step ${i}: ${a.unit_id} offered`);
+      if (a.chosen_objective) assert.ok(mine.some((o) => o.action.chosen_objective === a.chosen_objective), `step ${i}: objective ${a.chosen_objective} offered`);
+      // The board supplies the movements (Godot's recorded ones here); the option is the one Godot took
+      // (its objective), else the first the engine accepts with those movements.
+      const opt = mine.find((o) => o.action.chosen_objective === a.chosen_objective) ?? mine.find((o) => engineAccepts(ctx, s, { ...o.action, player: a.player, movements: a.movements })) ?? mine[0];
+      ok(ctx, cloneValue(s) as State, { ...opt.action, player: a.player, movements: a.movements });
+    }
+    seen[a.type as keyof typeof seen]++;
+  });
+  assert.deepEqual(seen, { PILE_IN: 29, ASSIGN_ATTACKS: 20, CONSOLIDATE: 13 });
 });

@@ -21,6 +21,7 @@
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { generateWeaponId } from '@w40k/engine/data';
 import { firingDeck, shootingFor } from '@w40k/engine/phases/shooting';
+import { consolidationContext } from '@w40k/engine/phases/fight';
 import { canUnitConsolidate, canUnitPileIn, fightTargetsInEngagement } from '@w40k/engine/rules/fight';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
@@ -281,8 +282,26 @@ function moveStep(kind: 'PILE_IN' | 'CONSOLIDATE', state: State, unitId: string,
 
 /** PileInDialog (FightController): the unit may pile in (rules/fight canUnitPileIn). */
 export const pileInRequest = (state: State, unitId: string): DecisionRequest | null => moveStep('PILE_IN', state, unitId, canUnitPileIn(unitId, state));
-/** ConsolidateDialog (FightController): the unit may consolidate (rules/fight canUnitConsolidate). */
-export const consolidateRequest = (state: State, unitId: string): DecisionRequest | null => moveStep('CONSOLIDATE', state, unitId, canUnitConsolidate(unitId, state));
+/**
+ * ConsolidateDialog (FightController): the unit may consolidate (rules/fight
+ * canUnitConsolidate). With `ctx`, the 12.08 mode from the engine
+ * (consolidationContext): an Objective Consolidation offers one option per
+ * objective it may end on (chosen_objective, as the dialog's Confirm sends).
+ */
+export function consolidateRequest(state: State, unitId: string, ctx?: EngineContext): DecisionRequest | null {
+  const req = moveStep('CONSOLIDATE', state, unitId, canUnitConsolidate(unitId, state));
+  if (req === null || ctx === undefined) return req;
+  let c: Dict;
+  try {
+    c = consolidationContext(ctx, state, unitId);
+  } catch {
+    return req;
+  }
+  if (String(c.mode ?? '') !== 'objective') return { ...req, body: `${req.body} Mode: ${String(c.mode || 'engagement')}.` };
+  const base = req.options[0];
+  const opts = ((c.objective_options ?? []) as Dict[]).map((o) => ({ ...base, id: `obj:${String(o.id)}`, label: `Onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action: { ...base.action, chosen_objective: String(o.id) } }));
+  return opts.length === 0 ? req : { ...req, body: 'Objective Consolidation: end within range of the chosen objective (12.08).', options: opts };
+}
 
 // ── save / load (host storage) ───────────────────────────────────────────
 

@@ -20,7 +20,7 @@ import { pendingInteractions } from '@w40k/engine/missions/secondary';
 import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
-import { weaponOrderRequest } from './forms.ts';
+import { attackAssignmentRequest, consolidateRequest, weaponOrderRequest } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
 import type { DiceBlockView } from './log.ts';
@@ -119,6 +119,14 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     byDialog.set(spec.id, g);
   }
   const out: DecisionRequest[] = [];
+  // FightPhase offers the attack assignment as a template (ASSIGN_ATTACKS_UI {unit_id}): the
+  // AttackAssignmentDialog's rows x targets, with CANCEL_FIGHTER_SELECTION as its way back.
+  const ui = offers.find((a) => a.type === 'ASSIGN_ATTACKS_UI');
+  if (ui !== undefined) {
+    const r = attackAssignmentRequest(ctx, state, String(ui.unit_id ?? ''));
+    const cancel = offers.find((a) => a.type === 'CANCEL_FIGHTER_SELECTION');
+    if (r !== null) out.push(cancel ? { ...r, decline: { id: 'cancel', label: 'Choose another unit', tone: 'decline', action: { ...cancel, player: r.player } as Action } } : r);
+  }
   for (const { spec, use, decline } of byDialog.values()) {
     const player = Number(use[0]?.player ?? decline[0]?.player ?? state.meta?.active_player ?? 0);
     let uses: Dict[] = use;
@@ -126,6 +134,16 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     // the prompt offers each eligible unit (StratagemManager.get_heroic_intervention_eligible_units).
     if (spec.id === 'HeroicInterventionDialog') {
       uses = use.flatMap((a) => (String(a.unit_id ?? '') !== '' ? [a] : heroicInterventionEligibleUnits11e(ctx, state, Number(a.player)).map((e) => ({ ...a, unit_id: String(e.unit_id ?? e.id ?? ''), description: `Counter-charge with ${String(e.unit_name ?? e.name ?? unitLabel(state, String(e.unit_id ?? e.id ?? '')))}` }))));
+    }
+    // ConsolidateDialog: each offered unit's consolidation mode / objectives from the engine (forms.ts).
+    if (spec.id === 'ConsolidateDialog') {
+      const opts = uses.flatMap((a) => consolidateRequest(state, String(a.unit_id ?? ''), ctx)?.options ?? []);
+      if (opts.length > 0) uses = [];
+      const d = decline[0];
+      if (opts.length > 0) {
+        out.push({ key: `phase:${spec.id}:${player}`, dialog: spec.id, variant: spec.variant, player, title: spec.title, options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: d as Action } });
+        continue;
+      }
     }
     const options: PromptOption[] = uses.map((a, i) => {
       const uid = String(a.unit_id ?? a.actor_unit_id ?? a.target_unit_id ?? '');
