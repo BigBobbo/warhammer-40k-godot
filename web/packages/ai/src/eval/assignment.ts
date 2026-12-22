@@ -25,17 +25,19 @@
 //
 // Vector2.INF is `null` (e.g. the "none" fallback assignment's objective_pos).
 //
-// Codex reach-ins: _rile_pending_on_selection reads OrkAbilities11e (codex,
-// session U). It answers "" exactly when no unit of the attached group has an
-// ORKS / BEAST SNAGGA / SPEED FREEKS keyword (every pair needs one of them via
-// group_has_keyword); otherwise it throws NotPortedError.
+// Codex reach-ins: _rile_pending_on_selection reads OrkAbilities11e through
+// the engine's Ork codex port (session Z1: groupHolder / groupHasKeyword /
+// armyUsedThisRound).
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- 1:1 port over untyped Godot dictionaries */
 
 import { add, dist, dot, gdFormat, gdMax, gdMin, isEqualApprox, mulS, normalized, gdRound, str, sub, veq, vec, type V } from '@w40k/engine/compat';
 import { hasEffectAdvanceAndCharge } from '@w40k/engine/effects';
 import { UnitStatus } from '@w40k/engine/state';
-import { NotPortedError, type AiContext } from '../context.ts';
+import type { AiContext } from '../context.ts';
+import { orks } from '@w40k/engine/codex';
+
+const orkAbilities = orks.orkAbilities;
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { getParam, getParamInt } from '../params.ts';
 import { tAdd, tMul } from '../records.ts';
@@ -465,26 +467,14 @@ export function loneTripFragile(_c: AiContext, unit: Dict): boolean {
 
 // ---------------------------------------------------------------- melee chase gate
 
-const ORK_RILE_KEYWORDS = ['BEAST SNAGGA', 'ORKS', 'SPEED FREEKS'];
 
-/** _rile_pending_on_selection(unit_id, player): OrkAbilities11e rile slug pending on selection, or "". */
+/** _rile_pending_on_selection(unit_id, player): OrkAbilities11e rile slug pending on selection, or "" (11e). */
 export function rilePendingOnSelection(c: AiContext, unitId: string, player: number): string {
-  // 11e only (this port is 11e only).
-  // Each pair needs group_holder(...) != "" AND group_has_keyword(unit, KW) with KW in
-  // ORK_RILE_KEYWORDS. A group without any of those keywords answers "" for every pair.
-  const units = get(c.gameState.state, 'units', {}) as Dict;
-  const u = get(units, unitId, {}) as Dict;
-  const group: Dict[] = [u];
-  for (const ch of arr(get(get(u, 'attachment_data', {}), 'attached_characters', []))) group.push(get(units, str(ch), {}) as Dict);
-  const to = get(u, 'attached_to', null);
-  if (to !== null && str(to) !== '') {
-    const leader = get(units, str(to), {}) as Dict;
-    group.push(leader);
-    for (const ch of arr(get(get(leader, 'attachment_data', {}), 'attached_characters', []))) group.push(get(units, str(ch), {}) as Dict);
+  const st = c.gameState.state as Dict;
+  for (const [slug, kw] of [['keep_huntin', 'BEAST SNAGGA'], ['intimidating_motivation', 'ORKS'], ['get_back_in_da_race', 'SPEED FREEKS']] as const) {
+    if (orkAbilities.groupHolder(st, unitId, slug) !== '' && orkAbilities.groupHasKeyword(st, unitId, kw) && !orkAbilities.armyUsedThisRound(st, player, slug)) return slug;
   }
-  const anyOrk = group.some((g) => arr(get(get(g, 'meta', {}), 'keywords', [])).some((k) => ORK_RILE_KEYWORDS.includes(str(k).toUpperCase())));
-  if (!anyOrk) return '';
-  throw new NotPortedError('U (codex / faction & unit abilities)', `AIDecisionMaker._rile_pending_on_selection -> OrkAbilities11e.group_holder/army_used_this_round (${unitId}, P${player})`);
+  return '';
 }
 
 /**
