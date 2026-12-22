@@ -11,7 +11,7 @@
 // UI steps never reach this file: the converter (convert.ts) cuts a scenario
 // at its first state-changing UI step.
 
-import { bumpStateEpoch } from '../../../src/core/epoch.ts';
+import { bumpStateEpoch, enterPipeline, exitPipeline } from '../../../src/core/epoch.ts';
 import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } from '../../../src/rules/attached.ts';
 import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts';
@@ -570,8 +570,17 @@ export class ScenarioRun {
         case 'execute_script':
         case 'wait_for_script': {
           const multiline = s.act === 'wait_for_script' ? true : !!s.multiline;
-          const actual = this.interp.run(parseScript(String(s.script ?? ''), multiline));
-          bumpStateEpoch(this.state); // the snippet may have written the state directly
+          // A snippet runs like a handler (core/epoch.ts): it may write the state directly and read it
+          // back in the same snippet, so no epoch cache is read or filled while it runs, and leaving
+          // bumps the epoch (nothing cached before the snippet is read after it).
+          const script = parseScript(String(s.script ?? ''), multiline);
+          let actual: unknown;
+          enterPipeline(this.state);
+          try {
+            actual = this.interp.run(script);
+          } finally {
+            exitPipeline(this.state);
+          }
           const probe = s.act === 'wait_for_script' && !hasExpectation(s) ? { ...s, equals: true } : s;
           if (!hasExpectation(probe)) return { status: 'pass' };
           // wait_for_script polls; the engine has no frames: the state cannot change while waiting.
