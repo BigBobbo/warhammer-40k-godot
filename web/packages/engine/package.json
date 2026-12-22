@@ -15,6 +15,7 @@
     "./phases/setup": "./src/phases/setup/index.ts",
     "./phases/command": "./src/phases/command/index.ts",
     "./replay": "./src/replay/index.ts",
+    "./engine-context": "./src/replay/context.ts",
     "./data": "./src/data/index.ts",
     "./effects": "./src/effects/index.ts",
     "./attack": "./src/attack/index.ts",
@@ -22,6 +23,7 @@
     "./weapons": "./src/weapons/index.ts",
     "./missions": "./src/missions/index.ts",
     "./missions/secondary": "./src/missions/secondary/index.ts",
+    "./missions/primary": "./src/missions/primary/index.ts",
     "./geometry": "./src/geometry/index.ts",
     "./damage": "./src/damage/index.ts",
     "./rules/movetypes": "./src/rules/movetypes/index.ts",
@@ -44,6 +46,7 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "replay": "node src/replay/cli.ts",
     "replay:coverage": "node src/replay/coverage.ts",
-    "build:data": "node src/data/build.ts"
+    "build:data": "node src/data/build.ts",
+    "test:browser": "node scripts/browser-context-check.ts"
   }
 }
