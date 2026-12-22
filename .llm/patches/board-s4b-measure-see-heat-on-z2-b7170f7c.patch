@@ -1,0 +1,238 @@
+diff --git a/web/packages/board/scripts/calc-layers-oracle.ts b/web/packages/board/scripts/calc-layers-oracle.ts
+index 2bd6bfe2f..6a9b9d03a 100644
+--- a/web/packages/board/scripts/calc-layers-oracle.ts
++++ b/web/packages/board/scripts/calc-layers-oracle.ts
+@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
+ import { tmpdir } from 'node:os';
+ import { join, resolve } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+-import { arriveLayer, CALC_COLORS, dangerLayer, detectRingLayer, rangeRingsLayer, screenLayer, startOutlineLayer, trailsLayer } from '../src/layers.ts';
++import { arriveLayer, CALC_COLORS, dangerLayer, detectRingLayer, heatLayer, measureLayer, seeLayer, rangeRingsLayer, screenLayer, startOutlineLayer, trailsLayer } from '../src/layers.ts';
+ import type { TrailRecord } from '../src/layers.ts';
+ import type { LayerModel } from '../src/layers.ts';
+ 
+@@ -91,6 +91,29 @@ try {
+     await report(`${r.k} ring`, `[data-ring="${r.k}"]`, ours);
+   }
+ 
++  // 1b. 👁 what the selected unit can see (sight.visibleCells over the layout's pieces, in the page)
++  {
++    const b = page.locator('button[data-action="board-ring"][data-k="see"]');
++    // the chip sits in the unit's panel (folded on a phone): the calc's delegated data-action handler takes a click
++    const toggleSee = () => page.evaluate(() => (document.querySelector('button[data-action="board-ring"][data-k="see"]') as HTMLElement).click());
++    if (await b.count()) {
++      await toggleSee();
++      await page.waitForSelector('#board-svg #see-layer', { timeout: 30000 });
++      const geo = await page.evaluate(async (tk: string) => {
++        const w = window as any;
++        const S = await w.__calc.mod('sight');
++        const { LAYOUTS } = await w.__calc.mod('terrain-11e');
++        const d = w.__calc.board();
++        const u = d.units.find((x: any) => x.tk === tk);
++        const v = S.visibleCells({ tk: u.tk, x: u.x, y: u.y, models: u.models, keywords: u.keywords }, LAYOUTS.find((l: any) => l.id === d.layout).pieces);
++        return { cols: v.cols, rows: v.rows, step: v.step, cells: Array.from(v.cells as ArrayLike<number>) };
++      }, String(st.sel));
++      await report(`👁 what it can see (${geo.cells.filter(Boolean).length} squares)`, '#see-layer', seeLayer({ cells: geo, color: CALC_COLORS[side] }).svg as string);
++      await page.locator('#board-svg').screenshot({ path: join(out, 'calc-see.png') });
++      await toggleSee();
++    } else check(false, 'no 👁 ring offered for the selected unit');
++  }
++
+   // 2. the army-wide 8" screen (A)
+   await page.tap('#board-screen-bar button[data-action="board-screen"][data-value="A"]');
+   await page.waitForSelector('#board-svg #screen-layer');
+@@ -139,8 +162,65 @@ try {
+     for (const s of ['#dz-blur', '#dz-board', '#dz-hatch', '#dz-hatch-adv', '#danger-layer']) await report(`danger from ${X} ${s} (${geo.units} units)`, s, ours);
+     if (X === 'B') await page.locator('#board-svg').screenshot({ path: join(out, 'calc-danger-B.png') });
+   }
++  // 4b. danger's 🔥 heat map from B: per 1" square the threats that reach it (boardview threatsAt, recomputed
++  // here from the calc's sight / engine modules: every unit counted as melee, as the Orks and Custodes are)
++  {
++    await page.tap('button[data-action="board-danger"][data-value="B"]');
++    const chip = page.locator('#board-heat-chip');
++    if (await chip.count()) {
++      await chip.first().tap();
++      await page.waitForSelector('#board-svg #heat-layer');
++      const h = await page.evaluate(async (side: string) => {
++        const w = window as any;
++        const S = await w.__calc.mod('sight');
++        const E = await w.__calc.mod('engine');
++        const toks = w.__calc.board().units.filter((u: any) => u.tk.startsWith(`${side}:`));
++        const cells: Array<{ x: number; y: number; s: number }> = [];
++        let max = 0;
++        for (let y = 0; y < 60; y++) for (let x = 0; x < 44; x++) {
++          const px = x + 0.5, py = y + 0.5;
++          let sc = 0;
++          for (const t of toks) {
++            const maxR = t.ranges.length ? Math.max(...t.ranges) : 0;
++            let dmin = Infinity;
++            for (const m of t.models) dmin = Math.min(dmin, Math.hypot(px - (t.x + m.dx), py - (t.y + m.dy)) - Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0));
++            const shoot = maxR > 0 && dmin <= t.move + maxR;
++            const aR = t.assaultRanges?.length ? Math.max(...t.assaultRanges) : 0;
++            const advance = !shoot && aR > 0 ? S.advanceOdds(dmin - t.move - aR, t.advance) : 0;
++            const charge = E.chargeOdds(E.chargeRollNeeded(Math.max(0, dmin - t.move)));
++            if (shoot || advance > 0.005 || charge > 0.005) sc += (shoot ? 1 : advance) + charge;
++          }
++          if (sc > 0) { cells.push({ x, y, s: sc }); max = Math.max(max, sc); }
++        }
++        return { cells, max };
++      }, 'B');
++      await report(`🔥 heat map from B (${h.cells.length} squares, max ${h.max.toFixed(2)})`, '#heat-layer', heatLayer({ side: 'B', cells: h.cells, max: h.max }).svg as string);
++      await page.locator('#board-svg').screenshot({ path: join(out, 'calc-heat-B.png') });
++      await chip.first().tap();
++    } else check(false, 'no 🔥 heat map chip with danger on');
++  }
+   await page.tap('button[data-action="board-danger"][data-value="off"]').catch(() => undefined);
+ 
++  // 6. table set-up measurements (the layout's terrain areas and objectives, from the calc's own module)
++  {
++    const chip = page.locator('#board-measure-chip');
++    if (await chip.count()) {
++      await chip.first().tap();
++      await page.waitForSelector('#board-svg #board-measure');
++      const lay = await page.evaluate(async () => {
++        const w = window as any;
++        const { LAYOUTS } = await w.__calc.mod('terrain-11e');
++        const d = w.__calc.board();
++        return { pieces: LAYOUTS.find((l: any) => l.id === d.layout).pieces, objectives: d.objectives };
++      });
++      const fs = Number(await page.locator('#board-svg #board-measure text').first().getAttribute('font-size'));
++      const fontK = Math.round((fs / 0.85) * 1e6) / 1e6;
++      await report(`set-up measurements (${lay.pieces.length} pieces, ${lay.objectives.length} objectives, fontK ${fontK})`, '#board-measure', measureLayer({ pieces: lay.pieces, objectives: lay.objectives, fontK }).svg as string);
++      await page.locator('#board-svg').screenshot({ path: join(out, 'calc-measure.png') });
++      await chip.first().tap();
++    } else check(false, 'no "Table set-up measurements" chip on this view');
++  }
++
+   // 5. a turn step: the selected unit moved 4" — its move trail and where it started (dashed, with the move ring)
+   await page.tap('button[data-action="board-step-add"]');
+   const sel5 = (await board()).sel as string;
+diff --git a/web/packages/board/src/index.ts b/web/packages/board/src/index.ts
+index 28a43b132..3ba493c2d 100644
+--- a/web/packages/board/src/index.ts
++++ b/web/packages/board/src/index.ts
+@@ -5,8 +5,8 @@ export { renderBoardSvg, DEFAULT_COLORS, LAYER_SLOTS, n as svgNumber, esc as svg
+ export type { BoardLayer, BoardLayerSlot } from './svg.ts';
+ export { calcBoardView, calcTableToState, longAxisTurn } from './calc.ts';
+ export type { CalcLiveTable, CalcTableDeps, CalcTableResult } from './calc.ts';
+-export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
+-export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord } from './layers.ts';
++export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, measureLayer, seeLayer, heatLayer, fmtIn, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
++export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord, LayoutPiece } from './layers.ts';
+ export type { SvgOptions } from './svg.ts';
+ export { stateAtAction, actionCount, actionLabel, PHASE_NAMES } from './bundle.ts';
+ export type { BundleLike } from './bundle.ts';
+diff --git a/web/packages/board/src/layers.ts b/web/packages/board/src/layers.ts
+index 23b0240ba..e891b9705 100644
+--- a/web/packages/board/src/layers.ts
++++ b/web/packages/board/src/layers.ts
+@@ -13,6 +13,11 @@
+ //   dangerLayer       dangerSvg: where an army can shoot (hatched 1" squares, Advance hatching) and charge next turn
+ //   trailsLayer       trailsSvg: each unit's move this turn (dotted line + inches / Adv / FB) and its charge
+ //   startOutlineLayer the selected unit's bases where it started the turn (dashed), with the movement rings
++//   heatLayer         heatSvg: danger's 🔥 heat map — per 1" square, how many threats reach it (shoot 1,
++//                     an Advance its odds, a charge its odds), tinted to the most threatened square
++//   seeLayer          seeSvg: the 👁 ring — where a model on a 32 mm base would be visible to the unit
++//   measureLayer      measureSvg: set-up measurements (each terrain area's corner nearest an edge, each objective)
++import { esc } from './svg.ts';
+ import type { BoardLayer, BoardLayerSlot } from './svg.ts';
+ import type { BoardView, ModelView } from './view.ts';
+ import { PX_PER_INCH } from './view.ts';
+@@ -249,6 +254,65 @@ export function trailsLayer(o: { trails: readonly TrailRecord[]; fontK?: number;
+   return layer('trails', o.slot ?? 'over-units', out.join(''));
+ }
+ 
++/**
++ * 🔥 Heat map of the threats from army `side`: `cells` the scored 1" squares (x, y = the square's
++ * corner, s = its threat score), `max` the highest score; `at`: the square the player tapped (ringed).
++ */
++export function heatLayer(o: { side: string; cells: ReadonlyArray<{ x: number; y: number; s: number }>; max: number; at?: { x: number; y: number } | null; slot?: BoardLayerSlot }): BoardLayer {
++  if (!o.cells.length) return layer('heat', o.slot ?? 'under-units', '');
++  const svg = `<g id="heat-layer" data-from="${o.side}" data-max="${o.max.toFixed(2)}" pointer-events="none" fill="#c0392b">${o.cells.map((c) => `<rect x="${c.x}" y="${c.y}" width="1" height="1" fill-opacity="${(0.05 + (0.6 * c.s) / o.max).toFixed(3)}"/>`).join('')}</g>`
++    + (o.at ? `<circle id="heat-at" cx="${f2(o.at.x)}" cy="${f2(o.at.y)}" r="0.6" fill="none" stroke="#111" stroke-width="0.2" pointer-events="none"/>` : '');
++  return layer('heat', o.slot ?? 'under-units', svg);
++}
++
++/** 👁 What the selected unit can see (the calc's sight.visibleCells grid), shaded in its colour. */
++export function seeLayer(o: { cells: CellGrid; color: string; slot?: BoardLayerSlot }): BoardLayer {
++  return layer('see', o.slot ?? 'under-units', `<g id="see-layer" data-seen="${countCells(o.cells)}" fill="${o.color}" fill-opacity="0.22" pointer-events="none">${cellRects(o.cells)}</g>`);
++}
++
++/** boardview.mjs fmtIn: inches to the nearest quarter, with ¼ ½ ¾. */
++export const fmtIn = (v: number): string => `${Math.round(v * 4) / 4}"`.replace('.25"', '¼"').replace('.5"', '½"').replace('.75"', '¾"');
++
++/** A terrain piece as the calc's layouts give it (terrain-11e LAYOUTS[].pieces). */
++export interface LayoutPiece {
++  id: string;
++  poly?: ReadonlyArray<readonly [number, number] | readonly number[]>;
++  parent?: unknown;
++  cls?: string;
++}
++
++/**
++ * Table set-up measurements: for each terrain area the corner nearest a board edge (↔ from the
++ * nearer side edge, ↕ from the nearer end; labels kept 2.2" apart), and every objective. `fontK`:
++ * the label scale (the calc's zoom: 1 at the full board).
++ */
++export function measureLayer(o: { pieces: readonly LayoutPiece[]; objectives: ReadonlyArray<{ id: string; x: number; y: number }>; fontK?: number; board?: { w: number; h: number }; slot?: BoardLayerSlot }): BoardLayer {
++  const k = o.fontK ?? 1;
++  const { w: BW, h: BH } = o.board ?? CALC_BOARD;
++  const edge = (x: number, y: number) => ({ dx: Math.min(x, BW - x), dy: Math.min(y, BH - y) });
++  const out = ['<g id="board-measure" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
++  const label = (x: number, y: number, txt: string, col: string): string => {
++    const w = (txt.length * 0.52 + 0.6) * k, h = 1.25 * k, ox = x < BW / 2 ? 0.4 * k : -w - 0.4 * k, oy = y < BH / 2 ? 0.4 * k : -h - 0.4 * k;
++    return `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(0.28 * k)}" fill="${col}"/><rect class="lbl" x="${f2(x + ox)}" y="${f2(y + oy)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.25 * k)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="${f2(0.08 * k)}"/>`
++      + `<text x="${f2(x + ox + w / 2)}" y="${f2(y + oy + h * 0.72)}" font-size="${f2(0.85 * k)}" text-anchor="middle" fill="#222">${txt}</text>`;
++  };
++  const placedAt: Array<{ x: number; y: number }> = [];
++  const free = (x: number, y: number): boolean => !placedAt.some((q) => Math.hypot(q.x - x, q.y - y) < 2.2);
++  for (const p of o.pieces) {
++    if (!p.poly?.length || p.parent || (p.cls && p.cls !== 'area')) continue;
++    const v = p.poly.map(([x, y]) => ({ x: Number(x), y: Number(y), m: edge(Number(x), Number(y)) })).sort((a, b) => (a.m.dx + a.m.dy) - (b.m.dx + b.m.dy)).find((c) => free(c.x, c.y));
++    if (!v) continue;
++    placedAt.push(v);
++    out.push(`<g data-measure="${esc(String(p.id))}">${label(v.x, v.y, `↔${fmtIn(v.m.dx)} ↕${fmtIn(v.m.dy)}`, '#1f5fa8')}</g>`);
++  }
++  for (const ob of o.objectives) {
++    const m = edge(ob.x, ob.y);
++    out.push(`<g data-measure-obj="${esc(String(ob.id))}">${label(ob.x, ob.y, `↔${fmtIn(m.dx)} ↕${fmtIn(m.dy)}`, '#a36a00')}</g>`);
++  }
++  out.push('</g>');
++  return layer('measure', o.slot ?? 'over-labels', out.join(''));
++}
++
+ /**
+  * Engine models (a BoardView, board px) as layer models in inches, for the game and the what-if:
+  * the alive models of `unitId`, or of every unit `owner` has when `unitId` is a player number.
+diff --git a/web/packages/board/test/layers.test.ts b/web/packages/board/test/layers.test.ts
+index 424fe980a..2e2f366fd 100644
+--- a/web/packages/board/test/layers.test.ts
++++ b/web/packages/board/test/layers.test.ts
+@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
+ import { readFileSync } from 'node:fs';
+ import { gunzipSync } from 'node:zlib';
+ import { parseGodotJson } from '@w40k/engine/state';
+-import { arriveLayer, boardView, calcShapeSvg, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
++import { arriveLayer, boardView, calcShapeSvg, fmtIn, heatLayer, measureLayer, seeLayer, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
+ import type { BundleLike } from '../src/index.ts';
+ 
+ const FIXTURE = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
+@@ -72,3 +72,18 @@ test('trailsLayer / startOutlineLayer: move label (inches, Adv past the Move, re
+   const start = startOutlineLayer({ unit: 'A:u1', at: { x: 10, y: 10 }, models: [{ dx: 0, dy: 0, fp: { shape: 'round', r: 0.63 } }], color: CALC_COLORS.A }).svg as string;
+   assert.equal(start, '<g data-start="A:u1" transform="translate(10,10)" opacity="0.8" pointer-events="none"><circle cx="0" cy="0" r="0.63" fill="none" stroke="#2a78d6" stroke-width="0.14" stroke-dasharray="0.45 0.3"/></g>');
+ });
++
++test('measureLayer / seeLayer / heatLayer: corner nearest an edge per area (labels 2.2" apart), quarter inches, seen squares, heat tint to the maximum', () => {
++  assert.deepEqual([fmtIn(3), fmtIn(3.26), fmtIn(7.5), fmtIn(0.74)], ['3"', '3¼"', '7½"', '0¾"'], 'as the calc prints them (0¾" under an inch)');
++  const m = measureLayer({ pieces: [{ id: 'a1', cls: 'area', poly: [[10, 10], [14, 10], [14, 14], [10, 14]] }, { id: 'w1', cls: 'wall', poly: [[1, 1], [2, 2]] }, { id: 'f1', parent: 'a1', poly: [[11, 11]] }], objectives: [{ id: 'o1', x: 22, y: 30 }] }).svg as string;
++  assert.ok(m.includes('<g data-measure="a1">') && m.includes('↔10" ↕10"'), 'the area corner nearest an edge: (10, 10)');
++  assert.ok(!m.includes('data-measure="w1"') && !m.includes('data-measure="f1"'), 'walls and pieces on an area are not measured');
++  assert.ok(m.includes('<g data-measure-obj="o1">') && m.includes('↔22" ↕30"'));
++  const cells = new Array(12).fill(0);
++  cells[0] = cells[1] = 1;
++  assert.equal(seeLayer({ cells: { cols: 3, rows: 4, step: 1, cells }, color: CALC_COLORS.A }).svg, '<g id="see-layer" data-seen="2" fill="#2a78d6" fill-opacity="0.22" pointer-events="none"><rect x="0" y="0" width="1" height="2"/></g>');
++  const h = heatLayer({ side: 'B', cells: [{ x: 1, y: 2, s: 2 }, { x: 3, y: 4, s: 0.5 }], max: 2, at: { x: 1.5, y: 2.5 } }).svg as string;
++  assert.ok(h.startsWith('<g id="heat-layer" data-from="B" data-max="2.00" pointer-events="none" fill="#c0392b"><rect x="1" y="2" width="1" height="1" fill-opacity="0.650"/><rect x="3" y="4" width="1" height="1" fill-opacity="0.200"/></g>'));
++  assert.ok(h.endsWith('<circle id="heat-at" cx="1.5" cy="2.5" r="0.6" fill="none" stroke="#111" stroke-width="0.2" pointer-events="none"/>'));
++  assert.equal(heatLayer({ side: 'B', cells: [], max: 0 }).svg, '');
++});

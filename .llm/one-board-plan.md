@@ -197,3 +197,7 @@ board 43/43). Left: the 👁 Sight tool (its shade is a canvas PNG in the browse
 canvas: needs a producer that takes a canvas, or a pixel-level oracle; its lines from
 sight.modelSees are draw-only and next), the table photo (photo transform), the charge leg in the
 oracle (unit-tested).
+
+Z2 applied the S1–S4 patch as b7170f7c (claude/w40k-z2-ork-stratagems), the version before measure /
+see / heat. Those come as an increment: `.llm/patches/board-s4b-measure-see-heat-on-z2-b7170f7c.patch`
+(4 files, +163/-4; on b7170f7c: board 44/44, oracle 31/31 identical).
