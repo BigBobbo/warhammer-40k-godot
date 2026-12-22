@@ -156,3 +156,15 @@ export function missionStateForSave(state: Dict): Dict {
 export function mmPath(...segs: string[]): string {
   return [MM, ...segs].join('.');
 }
+
+/**
+ * A diff setting `mission_manager.<key>.<sub>` = value. When the dump has no
+ * `<key>` map yet, Godot's map is load_state's default (e.g. {"1": 0, "2": 0}),
+ * so the whole default map with the new entry is written instead of a lone key.
+ */
+export function mmSetKey(state: Dict, key: keyof MissionManagerState, sub: string, value: unknown): { op: 'set'; path: string; value: unknown } {
+  const dump = get<unknown>(state, MM, {});
+  if (isDict(dump) && isDict(dump[key])) return { op: 'set', path: mmPath(key, sub), value };
+  const base = missionStateDefaults()[key];
+  return { op: 'set', path: mmPath(key), value: { ...(isDict(base) ? base : {}), [sub]: value } };
+}

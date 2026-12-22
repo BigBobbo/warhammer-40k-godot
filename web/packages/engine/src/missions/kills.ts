@@ -12,7 +12,7 @@
 import type { Change } from '../core/diff.ts';
 import { arrOf, dictOf, gdIntOf, get, gdStr, hasAliveModel } from './util.ts';
 import type { Dict } from './util.ts';
-import { missionState, mmPath } from './state.ts';
+import { missionState, mmPath, mmSetKey } from './state.ts';
 
 /** GameState.get_battle_round() as the round key ("1" when meta has none). */
 export function roundKey(state: Dict): string {
@@ -41,7 +41,7 @@ export function recordUnitDestroyed(state: Dict, destroyedByPlayer: number): Cha
   const counts = roundCounts(ms.kills_per_round, br);
   counts[pk] = gdIntOf(get(counts, pk, 0)) + 1;
   return [
-    { op: 'set', path: mmPath('kills_this_round', pk), value: gdIntOf(get(ms.kills_this_round, pk, 0)) + 1 },
+    mmSetKey(state, 'kills_this_round', pk, gdIntOf(get(ms.kills_this_round, pk, 0)) + 1),
     { op: 'set', path: mmPath('kills_per_round', br), value: counts },
   ];
 }

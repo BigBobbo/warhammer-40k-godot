@@ -8,7 +8,7 @@ import type { Change } from '../core/diff.ts';
 import type { EngineEvent } from '../engine/events.ts';
 import { dictOf, gdIntOf, get } from './util.ts';
 import type { Dict } from './util.ts';
-import { missionState, mmPath } from './state.ts';
+import { missionState, mmSetKey } from './state.ts';
 
 /** PrimaryMissionData11e.MAX_PRIMARY_VP_11E (checked against src/data/generated/missions-cards.json by the tests). */
 export const MAX_PRIMARY_VP_11E = 45;
@@ -47,7 +47,7 @@ export function awardPrimaryVp11e(state: Dict, player: number, vpEarned: number,
   const totalRoom = MAX_PRIMARY_VP_11E - primary;
   if (vp > totalRoom) vp = Math.max(0, totalRoom);
   if (vp <= 0) return { awarded: 0, changes, events: [] };
-  if (timing !== 'eog') changes.push({ op: 'set', path: mmPath('primary_vp_this_turn', pk), value: gdIntOf(get(turn, pk, 0)) + vp });
+  if (timing !== 'eog') changes.push(mmSetKey(state, 'primary_vp_this_turn', pk, gdIntOf(get(turn, pk, 0)) + vp));
   changes.push({ op: 'set', path: `players.${pk}.primary_vp`, value: primary + vp });
   changes.push({ op: 'set', path: `players.${pk}.vp`, value: gdIntOf(get(p, 'vp', 0)) + vp });
   return { awarded: vp, changes, events: [{ type: 'victory_points_scored', player, points: vp, reason }] };
