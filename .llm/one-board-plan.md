@@ -210,3 +210,6 @@ identical. The S1–S4 patch itself is applied (b7170f7c) and removed from .llm/
 Sight shade added to the increment (board 46/46, oracle 37/37 identical on b7170f7c). The calc's
 overlays all have producers now except the table photo (its transform) — the charge leg of a trail
 is unit-tested only.
+
+Z2 applied the increment (without the Sight shade) as 70682847; the shade comes as
+`.llm/patches/board-sight-shade-on-z2-70682847.patch` (+81/-3, applies cleanly there).
