@@ -9,6 +9,7 @@
 import { gdFormat } from '@w40k/engine/compat';
 import { woundProbability, saveProbability } from '@w40k/engine/attack';
 import { isValidInt, toInt } from '@w40k/engine/compat';
+import { stampSafeView } from '@w40k/engine/data';
 import type { AiContext } from '../context.ts';
 import { addThinkingStep, recordChoice } from '../records.ts';
 import { gdFloat, gdInt, get, has, isEmpty, truthy, type Dict } from '../gd.ts';
@@ -152,7 +153,13 @@ export function snapExpectedDamage11e(c: AiContext, shooterId: string, targetId:
 
 interface FoOut { use: boolean; score: number; target_unit_id: string; secondary_id: string; considered: string[] }
 
-/** _decide_fire_overwatch_window_11e(offer, cp) — reads the live board (gs.create_snapshot()). */
+/**
+ * _decide_fire_overwatch_window_11e(offer, cp). Godot reads gs.create_snapshot() (a deep
+ * copy): the snap-shot queries resolve loadouts lazily and stamp them into the unit they
+ * read, which lands in that copy, never in GameState. stampSafeView gives the same
+ * board with the not-yet-stamped units copied, so the live state is left untouched
+ * (test/fire-overwatch-window-readonly.test.ts).
+ */
 export function decideFireOverwatchWindow11e(c: AiContext, offer: Dict, cp: number): FoOut {
   const out: FoOut = { use: false, score: 0.0, target_unit_id: '', secondary_id: '', considered: [] };
   const name = String(get(offer, 'name', 'FIRE OVERWATCH'));
@@ -160,7 +167,7 @@ export function decideFireOverwatchWindow11e(c: AiContext, offer: Dict, cp: numb
     out.considered.push(gdFormat('%s: skip (CP %d < 2 — snap shots hit only on unmodified 6s; keeping the CP)', [name, cp]));
     return out;
   }
-  const board = c.gameState.state as Dict;
+  const board = stampSafeView(c.gameState.state as Dict);
   const units = get(board, 'units', {}) as Dict;
   for (const t of get(offer, 'targets', []) as Dict[]) {
     const shooterId = String(get(t, 'unit_id', ''));
