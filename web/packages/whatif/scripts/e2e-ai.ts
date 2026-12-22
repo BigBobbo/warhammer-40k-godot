@@ -132,7 +132,7 @@ try {
   const rows = await page.evaluate<Array<{ id: string; valid: string; win: string; margin: string }>>(`[...document.querySelectorAll('#whatif-stats tbody tr')].map((r) => ({ id: r.dataset.option, valid: r.dataset.valid, win: r.dataset.win, margin: r.dataset.margin }))`);
   const stops = await page.evaluate<string[]>(`[...document.querySelectorAll('#whatif-errors li')].map((li) => li.textContent)`);
   const rate = total / (ms / 1000);
-  const paired = await page.evaluate<Array<{ kind: string; text: string }>>(`[...document.querySelectorAll('#whatif-stats tbody td.wi-pv')].map((td) => ({ kind: td.dataset.paired, text: td.textContent.trim() }))`);
+  const paired = await page.evaluate<Array<{ kind: string; text: string }>>(`[...document.querySelectorAll('#whatif-stats tbody td.wi-pv')].map((td) => ({ kind: td.dataset.paired, text: td.dataset.text }))`);
   check(paired.length === 3 && paired[0].kind === 'baseline' && paired.slice(1).every((p) => /^(better|worse|mixed|within the dice): [+-]\d+\.\d VP \([+-]\d+\.\d…[+-]\d+\.\d\)/.test(p.text)), `per-option paired verdict vs the baseline: ${JSON.stringify(paired)}`);
   const vpCells = await page.evaluate<string[]>(`[...document.querySelectorAll('#whatif-stats tbody tr td:nth-child(3)')].map((td) => td.textContent)`);
   // The table prints signs with the typographic minus (U+2212).

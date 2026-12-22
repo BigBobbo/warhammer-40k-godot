@@ -79,8 +79,8 @@ test('adapt: report -> table rows, paired differences only when beyond the dice,
   assert.match(v.rows[1].paired.text, /^better: \+\d\.\d VP \(\+\d\.\d…\+\d\.\d\)$/);
   assert.equal(v.rows[1].paired.text, v.rows[2].paired.text, 'identical options, identical verdicts (CRN)');
   assert.match(html, /<th[^>]*>vs baseline<\/th>/);
-  assert.match(html, /data-paired="baseline"><span class="wi-pv-baseline">baseline<\/span>/);
-  assert.match(html, /data-paired="better"><span class="wi-pv-better">better: \+/);
+  assert.match(html, /data-paired="baseline" data-text="baseline"[^>]*><span class="wi-pv-k wi-pv-baseline">baseline<\/span><\/td>/);
+  assert.match(html, /data-paired="better" data-text="better: \+[^"]*"[^>]*><span class="wi-pv-k wi-pv-better">better<\/span><span class="d">\+\d\.\d VP<\/span><span class="d">\+\d\.\d…\+\d\.\d<\/span><\/td>/);
   assert.equal((html.match(/class="wi-pv"/g) ?? []).length, 4);
   assert.match(histogramHtml(rep.options.map((o) => ({ id: o.id, label: o.label ?? o.id, margins: margins(o.results, 1) }))), /<rect class="hbar"/);
 });
@@ -116,13 +116,13 @@ test('render: escapes user text', () => {
 test('paired verdict: better / worse / mixed / within the dice / none, from the paired diffs', () => {
   const d = (tone: -1 | 0 | 1, mean: number, lo: number, hi: number) => ({ mean, lo, hi, significant: tone !== 0, better: 0, worse: 0, tone });
   const row = (m: ReturnType<typeof d>, w: ReturnType<typeof d>) => ({ baseline: false, valid: 10, diff: { margin: m, win: w, lostMe: d(0, 0, 0, 0), lostThem: d(0, 0, 0, 0) } });
-  assert.deepEqual(pairedVerdict({ baseline: true, valid: 10, diff: undefined }), { kind: 'baseline', text: 'baseline' });
-  assert.deepEqual(pairedVerdict({ baseline: false, valid: 0, diff: undefined }), { kind: 'none', text: '—' });
-  assert.deepEqual(pairedVerdict(row(d(1, 1.6, 0.4, 2.8), d(0, 2, -1, 5))), { kind: 'better', text: 'better: +1.6 VP (+0.4…+2.8)' });
-  assert.deepEqual(pairedVerdict(row(d(0, 0.3, -0.2, 0.8), d(1, 4, 1, 7))), { kind: 'better', text: 'better: +0.3 VP (-0.2…+0.8)' });
-  assert.deepEqual(pairedVerdict(row(d(-1, -2, -3, -1), d(0, -1, -3, 1))), { kind: 'worse', text: 'worse: -2.0 VP (-3.0…-1.0)' });
-  assert.deepEqual(pairedVerdict(row(d(1, 1, 0.5, 1.5), d(-1, -4, -7, -1))), { kind: 'mixed', text: 'mixed: +1.0 VP (+0.5…+1.5), -4% wins' });
-  assert.deepEqual(pairedVerdict(row(d(0, 0.1, -0.5, 0.7), d(0, 0, -2, 2))), { kind: 'close', text: 'within the dice: +0.1 VP (-0.5…+0.7)' });
+  assert.deepEqual(pairedVerdict({ baseline: true, valid: 10, diff: undefined }), { kind: 'baseline', text: 'baseline', label: 'baseline' });
+  assert.deepEqual(pairedVerdict({ baseline: false, valid: 0, diff: undefined }), { kind: 'none', text: '—', label: '—' });
+  assert.deepEqual(pairedVerdict(row(d(1, 1.6, 0.4, 2.8), d(0, 2, -1, 5))), { kind: 'better', text: 'better: +1.6 VP (+0.4…+2.8)', label: 'better', vp: '+1.6 VP', ci: '+0.4…+2.8' });
+  assert.deepEqual(pairedVerdict(row(d(0, 0.3, -0.2, 0.8), d(1, 4, 1, 7))), { kind: 'better', text: 'better: +0.3 VP (-0.2…+0.8)', label: 'better', vp: '+0.3 VP', ci: '-0.2…+0.8' });
+  assert.deepEqual(pairedVerdict(row(d(-1, -2, -3, -1), d(0, -1, -3, 1))), { kind: 'worse', text: 'worse: -2.0 VP (-3.0…-1.0)', label: 'worse', vp: '-2.0 VP', ci: '-3.0…-1.0' });
+  assert.deepEqual(pairedVerdict(row(d(1, 1, 0.5, 1.5), d(-1, -4, -7, -1))), { kind: 'mixed', text: 'mixed: +1.0 VP (+0.5…+1.5), -4% wins', label: 'mixed', vp: '+1.0 VP', ci: '+0.5…+1.5' });
+  assert.deepEqual(pairedVerdict(row(d(0, 0.1, -0.5, 0.7), d(0, 0, -2, 2))), { kind: 'close', text: 'within the dice: +0.1 VP (-0.5…+0.7)', label: 'within the dice', vp: '+0.1 VP', ci: '-0.5…+0.7' });
 });
 
 test('run row: horizon from the start\'s round (fastest first) to the full game, a stale earlier round means the start\'s, last-run speed + estimate', () => {

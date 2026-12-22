@@ -62,8 +62,12 @@ export interface OptionRow {
  */
 export interface PairedVerdict {
   kind: 'baseline' | 'better' | 'worse' | 'mixed' | 'close' | 'none';
-  /** Short text for the table cell, e.g. "+1.6 VP (+0.4…+2.8)". */
+  /** The whole verdict in one line, e.g. "better: +1.6 VP (+0.4…+2.8)". */
   text: string;
+  /** The table cell's parts: the word ("better"), the VP margin difference and its 95% interval. */
+  label: string;
+  vp?: string;
+  ci?: string;
 }
 
 export interface UnitRisk {
@@ -89,17 +93,18 @@ function range(d: Dist): Range {
 
 /** The row's verdict against the baseline (see PairedVerdict). */
 export function pairedVerdict(row: Pick<OptionRow, 'baseline' | 'valid' | 'diff'>): PairedVerdict {
-  if (row.baseline) return { kind: 'baseline', text: 'baseline' };
-  if (row.valid === 0 || !row.diff) return { kind: 'none', text: '—' };
+  if (row.baseline) return { kind: 'baseline', text: 'baseline', label: 'baseline' };
+  if (row.valid === 0 || !row.diff) return { kind: 'none', text: '—', label: '—' };
   const m = row.diff.margin;
   const w = row.diff.win;
-  const vp = `${signed(m.mean)} VP (${signed(m.lo)}…${signed(m.hi)})`;
+  const parts = { vp: `${signed(m.mean)} VP`, ci: `${signed(m.lo)}…${signed(m.hi)}` };
+  const vp = `${parts.vp} (${parts.ci})`;
   const up = m.tone === 1 || w.tone === 1;
   const down = m.tone === -1 || w.tone === -1;
-  if (up && down) return { kind: 'mixed', text: `mixed: ${vp}, ${signed(w.mean, 0)}% wins` };
-  if (up) return { kind: 'better', text: `better: ${vp}` };
-  if (down) return { kind: 'worse', text: `worse: ${vp}` };
-  return { kind: 'close', text: `within the dice: ${vp}` };
+  if (up && down) return { kind: 'mixed', text: `mixed: ${vp}, ${signed(w.mean, 0)}% wins`, label: 'mixed', ...parts };
+  if (up) return { kind: 'better', text: `better: ${vp}`, label: 'better', ...parts };
+  if (down) return { kind: 'worse', text: `worse: ${vp}`, label: 'worse', ...parts };
+  return { kind: 'close', text: `within the dice: ${vp}`, label: 'within the dice', ...parts };
 }
 
 function diff(p: PairedDiff, higherIsBetter: boolean, scale = 1): Diff {
@@ -171,7 +176,7 @@ export function adaptReport(report: BranchReport, root: State): WhatIfView {
       lostThem: range(v.pointsLostAgainst),
       unitsLostMe: v.losses.mean,
       unitsLostThem: v.kills.mean,
-      paired: { kind: 'none', text: '—' },
+      paired: { kind: 'none', text: '—', label: '—' },
     };
     const vb = o.vsBaseline;
     if (vb) {

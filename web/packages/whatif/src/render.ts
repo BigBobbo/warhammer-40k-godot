@@ -184,7 +184,7 @@ export function statsHtml(v: WhatIfView, provisional: { done: number; total: num
       if (r.valid === 0) {
         // No finished play-out: no figures (a 0% / +0.0 row would read as a result).
         return `<tr class="${r.baseline ? 'ref' : ''}${r.id === selected ? ' on' : ''} wi-none" data-option="${esc(r.id)}" data-win="" data-margin="" data-valid="0" data-wi="select" data-id="${esc(r.id)}">
-<td title="${esc(r.label)}">${esc(r.label)}${r.errors ? ` <span class="d down" title="play-outs that failed">${r.errors} failed</span>` : ''}</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="wi-pv" data-paired="none">—</td><td class="wi-rcell tiny muted">no finished play-out</td></tr>`;
+<td title="${esc(r.label)}">${esc(r.label)}${r.errors ? ` <span class="d down" title="play-outs that failed">${r.errors} failed</span>` : ''}</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="wi-pv" data-paired="none" data-text="—">—</td><td class="wi-rcell tiny muted">no finished play-out</td></tr>`;
       }
       return `<tr class="${r.baseline ? 'ref' : ''}${r.id === selected ? ' on' : ''}" data-option="${esc(r.id)}" data-win="${r.win.p.toFixed(4)}" data-margin="${r.margin.mean.toFixed(4)}" data-valid="${r.valid}" data-wi="select" data-id="${esc(r.id)}">
 <td title="${esc(r.label)}">${esc(r.label)}${r.errors ? ` <span class="d down" title="play-outs that failed">${r.errors} failed</span>` : ''}</td>
@@ -192,7 +192,7 @@ export function statsHtml(v: WhatIfView, provisional: { done: number; total: num
 <td title="VP ${n1(r.vpFor)} – ${n1(r.vpAgainst)}; mean 95% CI ${sgn(r.margin.lo)}…${sgn(r.margin.hi)}; 8 games in 10: ${n1(r.margin.p10)} to ${n1(r.margin.p90)}">${sgn(r.margin.mean)}<span class="d">${sgn(r.margin.lo)}…${sgn(r.margin.hi)}</span>${dHtml(d?.margin, n1)}</td>
 <td title="8 games in 10: ${n0(r.lostMe.p10)}–${n0(r.lostMe.p90)} pts; ${n1(r.unitsLostMe)} units">${n0(r.lostMe.mean)}${dHtml(d?.lostMe, n0)}</td>
 <td title="8 games in 10: ${n0(r.lostThem.p10)}–${n0(r.lostThem.p90)} pts; ${n1(r.unitsLostThem)} units">${n0(r.lostThem.mean)}${dHtml(d?.lostThem, n0)}</td>
-<td class="wi-pv" data-paired="${r.paired.kind}"><span class="wi-pv-${r.paired.kind}">${esc(r.paired.text)}</span></td>
+<td class="wi-pv" data-paired="${r.paired.kind}" data-text="${esc(r.paired.text)}" title="${esc(r.paired.text === 'baseline' ? 'the reference the other options are compared with, in the same games' : `${r.paired.text}: the VP margin difference vs the baseline in the same games and its 95% interval`)}"><span class="wi-pv-k wi-pv-${r.paired.kind}">${esc(r.paired.label)}</span>${r.paired.vp ? `<span class="d">${esc(r.paired.vp)}</span><span class="d">${esc(r.paired.ci ?? '')}</span>` : ''}</td>
 <td class="wi-rcell">${rangeSvg(r, lo, hi)}</td></tr>`;
     })
     .join('');

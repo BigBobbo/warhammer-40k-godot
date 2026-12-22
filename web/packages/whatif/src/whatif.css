@@ -76,9 +76,10 @@
 }
 .wi-src .wi-action { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .wi-src .wi-action input.sel { width: 96px; }
-/* Per-option paired verdict vs the baseline (same dice). */
-.wi-pv { font-size: 12px; white-space: nowrap; }
-.wi-pv span { display: inline-block; padding: 1px 6px; border-radius: 9px; }
+/* Per-option paired verdict vs the baseline (same dice): the word as a chip, then the VP
+   difference and its 95% interval as small lines (like the other cells' .d figures). */
+.wi-pv { width: 15%; }
+.wi-pv .wi-pv-k { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 12px; line-height: 1.25; white-space: normal; }
 .wi-pv-better { background: color-mix(in srgb, var(--good, #2e9e5b) 16%, transparent); color: var(--good, #2e9e5b); }
 .wi-pv-worse { background: color-mix(in srgb, var(--critical, #d03b3b) 14%, transparent); color: var(--critical, #d03b3b); }
 .wi-pv-mixed { background: color-mix(in srgb, #e5873a 16%, transparent); color: #b5651d; }
