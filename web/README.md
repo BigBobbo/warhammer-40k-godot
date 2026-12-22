@@ -1,6 +1,6 @@
 # web/ — Godot-to-web migration workspace
 
-Plan: [`.llm/web-migration-plan.md`](../.llm/web-migration-plan.md). Phase 0 (app move: [`.llm/phase0-workspace-design.md`](../.llm/phase0-workspace-design.md)) brings the Army Builder (`/`), Combat Calc (`/calc/`) and Terrain Setup (`/terrain/`) into `apps/`, built with Vite into `dist/`, which the relay serves. Until each app has moved (terrain → calc → builder), it is still served from `server/public`.
+Plan: [`.llm/web-migration-plan.md`](../.llm/web-migration-plan.md). Phase 0 (app move: [`.llm/phase0-workspace-design.md`](../.llm/phase0-workspace-design.md)) brings the Army Builder (`/`), Combat Calc (`/calc/`) and Terrain Setup (`/terrain/`) into `apps/`, built with Vite into `dist/`, which the relay serves. Until each app has moved (terrain → calc → builder), it is still served from `server/public`. **Moved so far: Terrain Setup (`apps/terrain`, S6).**
 
 Requirements: Node ≥ 22.18 (runs `.ts` directly via type stripping — use erasable TypeScript only: no `enum`, no parameter properties, no `namespace`; import with explicit `.ts` extensions).
 
@@ -12,6 +12,10 @@ npm run typecheck         # tsc -b over the projects in tsconfig.json
 npm run test:tools        # tests of the build tooling below
 npm run build             # one Vite build per app into dist/, then check-dist
 npm run test:e2e          # build if stale, then every apps/*/e2e script (tools/run-e2e.mjs)
+npm run test:terrain      # Terrain Setup's unit tests (apps/terrain/tests); cd server && npm run test:terrain forwards here
+npm run test:e2e:terrain  # build if stale, then Terrain Setup's Playwright script against a relay serving dist/
+node tools/e2e/upgrade/terrain-upgrade.mjs   # an installed legacy Terrain PWA (legacy-ref.txt) is taken over by dist/
+node tools/e2e/killswitch.mjs                # PWA_KILLSWITCH=<app> clears an installed app (moved apps)
 ```
 
 ## Apps, build and dev workflow (Phase 0)
@@ -32,6 +36,10 @@ npm run test:e2e          # build if stale, then every apps/*/e2e script (tools/
 | `tools/e2e/ensure-built.mjs`, `build-stamp.mjs` | Rebuild `dist/` when a content hash of its inputs changed (lock file against concurrent builds); `W40K_VERSION_OVERRIDE` is ignored (`dist/` always carries the changelog head) |
 | `tools/run-e2e.mjs` | Runs `apps/*/e2e/*.mjs` with fixed ports (`E2E_PORT = 20000 + 10·i`), builder scripts serially, logs in `test-results/e2e/` |
 | `packages/version/` | `@w40k/version`: `APP_VERSION` from the changelog |
+| `apps/terrain/` | Terrain Setup (`/terrain/`, S6): `src/` (Vite root: the app's modules, `index.html`, `terrain.css`; `version.mjs` re-exports `@w40k/version`), `public/` (manifest, icons), `tests/` (unit + `dist-contract.test.mjs`), `e2e/e2e-terrain.mjs`. Its service worker is generated (`dist/terrain/sw.js`) |
+| `packages/data/`, `packages/geometry/`, `packages/three-calc/` | `@w40k/data/{terrain-11e,rulesnote}`, `@w40k/geometry/{board,armath}`, `@w40k/three-calc`: until the calc moves (S7) **strangler facades** (`export *` from the calc's files; listed in `tools/strangler-facades.json`), so importers use the final specifiers from the first move on |
+| `tools/e2e/upgrade/*-upgrade.mjs` | Installed-user upgrade test: the last unbundled release (`git archive` of `tools/legacy-ref.txt`, or `--legacy DIR`) → this build, by `reg.update()` on a page in use (banner) and by a plain reload (A28); old cache gone, other apps' caches kept, new cache full, offline (terrain: AR) works |
+| `tools/e2e/killswitch.mjs` | Builds `PWA_KILLSWITCH=<app>` into a temp dir and proves it on an installed app: caches cleared, unregistered, one reload, no reload loop |
 
 **S5 prototype checks (design §2.2, §7 S5; 2026-12-22, Vite 8.4.5 / rolldown 1.5.1).** Method: a scratch copy of today's `server/public` as the Vite root (so the calc's `../js/…` and `/js/…` imports resolve as they do now), input `calc/index.html`, built with the real `appConfig()` (`sw: false`, base `/`); `calc/version.mjs` replaced by the S7 form `export { APP_VERSION as CALC_VERSION } from '@w40k/version'`; manifest and icons moved to `public/calc/`. The legacy tree and the build were each served from a static server (service workers blocked, `/api/*` 404) and the console was recorded in Chromium until `window.__calc.atkArmy()` returned the default army.
 

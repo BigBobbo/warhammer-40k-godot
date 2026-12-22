@@ -165,14 +165,42 @@ A feature is **not** considered verified until a **windowed scenario** drives th
 
 ### Web-app-only changes do not need the Godot checks
 
-A change that touches only the web app (files under `server/`, e.g. the Combat
-Calc at `/calc/`, plus its changelog entry in `40k/data/version_history.json`)
-is validated by the web app's own tests, not by the Godot gate above:
+A change that touches only the web apps and their server (files under `web/`
+or `server/`, e.g. the Combat Calc at `/calc/`, Terrain Setup at `/terrain/`,
+the Army Builder at `/`, the relay server, plus its changelog entry in
+`40k/data/version_history.json`) is validated by the web's own tests, not by
+the Godot gate above.
 
-- `cd server && npm run test:calc` (unit) and `npm run test:e2e:calc`
-  (Playwright against the running relay server, with a screenshot of the
-  feature's effect).
-- The Terrain Setup app at `/terrain/` (`server/public/terrain/`) is validated by `npm run test:terrain` and `npm run test:e2e:terrain`.
+Where the apps live (Phase 0 app move, `.llm/phase0-workspace-design.md`):
+each app moves from `server/public/` into `web/apps/<app>/` (Vite root `src/`,
+public files `public/`, tests `tests/`, Playwright scripts `e2e/`), is built
+into `web/dist/` by `cd web && npm run build`, and the relay serves `web/dist`
+first and `server/public` for what has not moved yet. Terrain Setup has moved
+(`web/apps/terrain/`); the Combat Calc (`server/public/calc/`) and the Army
+Builder (`server/public/`) follow. A moved app reads its version from the
+changelog (`@w40k/version`); until the calc moves, a release also bumps the
+calc's pins (`server/public/calc/version.mjs` and the cache name in
+`server/public/calc/sw.js`; `cd server && npm run test:calc` checks them).
+
+- Run `cd web && npm ci` once (and `cd server && npm ci` for the relay).
+- Unit tests: `cd web && npm run test:terrain` (and, once moved,
+  `test:calc`, `test:builder`; `npm run test:unit` runs every moved app's).
+  The calc and builder tests still run from `server/`:
+  `cd server && npm run test:calc`, `npm test`.
+- E2E (Playwright against a relay, with a screenshot of the feature's effect):
+  `cd web && npm run test:e2e:terrain` (builds `web/dist` first when stale;
+  `npm run test:e2e` runs every moved app's scripts). The calc and builder
+  ones: `cd server && npm run test:e2e:calc` (or `test:e2e:calc:fast`) and
+  `npm run test:e2e:<name>`.
+- The old commands keep working as forwarders: `cd server && npm run
+  test:terrain` / `test:e2e:terrain` run the `web/` scripts above (and each
+  later move adds the same forwarders for its app).
+- `cd web && npm run build` must pass (it ends with `tools/check-dist.mjs`:
+  the generated service workers, every file the pages load, the version);
+  `npm run lint` checks the import boundaries between apps and packages.
+- The engine and AI ports (`web/packages/engine`, `web/packages/ai`) are
+  validated by their own suites (`cd web && npm test -w packages`), which
+  compare against Godot goldens.
 - Do **not** wait for the Godot checks (windowed scenarios, MCP bridge
   `verify_delivery`, Godot CI jobs) to pass before committing, opening or
   updating a pull request for such a change.
