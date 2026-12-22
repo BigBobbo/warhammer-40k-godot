@@ -19,6 +19,8 @@
 //     unrecorded set-up was not made). On 2.1.0 the rebuilt MOVEMENT stretch
 //     starts with COMMAND's recorded END_COMMAND (recorded after the MOVEMENT
 //     entry step), applied from the recording (drive entryCompletionPending).
+//     The rebuild and the inferred unrecorded Rapid Ingress set-up are Y3 47da358 /
+//     03437cd.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';

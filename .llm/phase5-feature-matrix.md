@@ -181,7 +181,7 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Game log (notes, filters, dice tab, step replay) | GameLogPanel.gd | kit: log.ts (log + dice) | U, P (dice tab) | notes / filters / step replay → **Y5** |
 | Hotkey help overlay; Mathhammer | Main.gd:13,6189 | — | — | **Y5** |
 | AI suggestion (K), AI speed, step-continue, turn summary | Main.gd:1932-2689 | — | — | **Y5** (panel) + AI owner |
-| Input: gamepad (70 scenarios), touch (4 + 2 tutorial) | Pad*.gd, VirtualCursor.gd, TouchInputAdapter.gd | phone = hasTouch contexts in kit/board e2e | P (taps only; no drag-gesture / long-press tests) | touch drag / long-press rotate e2e → **Z2**; gamepad → out of scope? (decide) |
+| Input: gamepad (70 scenarios), touch (4 + 2 tutorial) | Pad*.gd, VirtualCursor.gd, TouchInputAdapter.gd | phone = hasTouch contexts in kit/board e2e | P (taps only; no drag-gesture / long-press tests) | touch drag / long-press rotate e2e → **Z2**; gamepad: **deferred (gamepad)** — out of Phase 5 (user decision, 2026-12-22); the 70 `pad_*` Godot scenarios are deferred rows |
 | LAN / online lobby (codes), resume, disconnect dialog, turn timer HUD, hotseat handoff | MultiplayerLobby.gd, WebLobby.gd, Main.gd:12592-12649,2386; HandoffManager.gd | net: protocol (timer, presence) ; board: net-session.ts; e2e pages are harnesses | D only (board-net, ai-game) | lobby UI, disconnect dialog (kit row `use: []`), timer HUD, phone net e2e, PWA manifest / install / offline → **Y1** |
 
 ## Gaps by owner (summary sent to the coordinator)
@@ -214,7 +214,7 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 - **Z3b (Custodes / Space Wolves prompts — this session)**: rows in section 10 plus SW/Custodes rows in 2, 3, 5-7 (ka'tah cards, Custodes rule / ability cards, Sweeping Advance, CUS11E_SELECT_*, doctrines, Howling Onslaught, Unleash the Lions e2e, SW split unit, SW ability cards with secondary unit pick, Howlmaw, Countercharge / Grimnar's Mark CP in the HI prompt).
 - **Z1/Z2-orks**: Waaagh! / Da Boss / Plant Banner / Taktiks / Da Kaptin / Loot command buttons; reactive move panel; Krump and Run / Scatter / Throat Slittas dialogs.
 - **Z5**: SM formation grant dialog row; SM ability / detachment cards.
-- **Decision needed (coordinator)**: gamepad input (70 Godot scenarios) — in or out of Phase 5 scope.
+- **Decided (coordinator, 2026-12-22)**: gamepad input is OUT of Phase 5 — the 70 `pad_*` scenarios are "deferred (gamepad)". Codex prompts live in ui-kit as per-faction files `web/packages/ui-kit/src/codex/<faction>.ts` (+ tests / e2e), exported via one codex index; Y5 owns the core, each codex owner its file. The game app will be `web/apps/game` (Phase 0 app move lands on epic-bell after wave 7).
 
 ## Godot-side notes relevant to the port
 - Not engine actions in Godot (won't appear in logs / replicate): stratagem panel S → `StratagemManager.use_stratagem` directly (Main.gd:15968+); combat-squad split → `GameState.split_unit_at_deployment` (DeploymentController.gd:563).

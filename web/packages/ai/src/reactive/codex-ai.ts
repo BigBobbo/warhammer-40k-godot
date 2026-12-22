@@ -14,6 +14,7 @@ import { NotPortedError } from '../context.ts';
 import type { AiContext } from '../context.ts';
 import { get, type Dict } from '../gd.ts';
 import { CUSTODES_DISPATCHER, ORK_DISPATCHER, custodes, orks, smAbilitiesC, smAbilityCardsA, smAbilityCardsB, swAbilityCards } from '@w40k/engine/codex';
+import { smRuleAiDecideA, smRuleAiDecideB, swRuleAiDecide } from './codex/astartes.ts';
 
 /** The codex dispatcher a stratagem belongs to (by its marker effect), with its AI API. */
 export interface CodexStratAi {
@@ -178,6 +179,9 @@ export const KATAH_AI: { pick: ((c: AiContext, player: number, windowId: string,
 export const RULE_AI = new Map<string, (c: AiContext, player: number, windowId: string, offers: readonly Dict[], ctx: Dict) => Dict>([
   ['OrkDetachments11e', orkRuleAiDecide],
   ['CustodesDetachments', custodesRuleAiDecide],
+  ['SWDetachments11e', swRuleAiDecide],
+  ['SMDetachmentsA', smRuleAiDecideA],
+  ['SMDetachmentsB', smRuleAiDecideB],
 ]);
 
 /** The default codex AI: ported modules where registered, guards elsewhere. */

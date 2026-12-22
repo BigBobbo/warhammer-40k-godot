@@ -80,12 +80,10 @@ test('the unrecorded phase-ending actions and the movement_phase_end AI decision
   // FIRE OVERWATCH (15.08) was used at the end of these movement phases (bundle ai_window_decisions).
   const used = (source.aiWindowDecisions ?? []).filter((d) => d.window_id === 'movement_phase_end' && d.decision?.use);
   assert.ok(used.length > 0, 'the game used FIRE OVERWATCH');
-  // Every segment ends with the phase-completing END_MOVEMENT (or rapid-ingress step) and enters SHOOTING
-  // exactly: dispatched from the recording (exporter 2.1.0 bundles), inferred by the engine for older ones.
+  // Every segment ends with the unrecorded END_MOVEMENT (or rapid-ingress step) the engine infers, and enters SHOOTING exactly.
   for (const r of reps) {
     assert.equal(r.status, 'exact', formatSegment(r));
-    if (source.recordsPhaseCompletions) assert.equal(r.inferredActions ?? 0, 0, formatSegment(r));
-    else assert.ok((r.inferredActions ?? 0) >= 1, formatSegment(r));
+    assert.ok((r.inferredActions ?? 0) >= 1, formatSegment(r));
   }
 });
 
@@ -102,6 +100,7 @@ test('exporter 2.1.0: the recorded phase-ending actions and the movement_phase_e
     assert.ok(source.steps.slice(r.entry.enterStep, (r.exitStep ?? source.steps.length - 1) + 2).some((st) => st.phaseCompleting === true && st.processedInPhase === Phase.MOVEMENT), formatSegment(r));
   }
 });
+
 // g16 SHOOTING#2 / g24 SHOOTING#3: a recorded END_MOVEMENT whose movement_phase_end FIRE OVERWATCH
 // Godot answered after its hash point. The Movement members must be rebuilt (re-entering MOVEMENT
 // from Godot's state after its entry step, with the COMMAND-exit window decisions skipped: they

@@ -195,8 +195,20 @@ export const HONOUR_OF_ULTRAMAR_PASS = 2;
 // Names / membership (SMAbilitiesC.gd:200-387)
 // ===========================================================================
 
+/** fold is pure: memoised per name (perf; the datasheet / ability / wargear names are a small set). */
+const FOLDED = new Map<string, string>();
+
 /** SMAbilitiesC.fold (:203): lower case, apostrophes removed, "(…)" dropped, non-alphanumerics -> one space. */
 export function fold(name: string): string {
+  let hit = FOLDED.get(name);
+  if (hit === undefined) {
+    hit = foldUncached(name);
+    if (FOLDED.size < 20000) FOLDED.set(name, hit);
+  }
+  return hit;
+}
+
+function foldUncached(name: string): string {
   let s = name.trim();
   const p = s.indexOf('(');
   if (p > 0) s = s.slice(0, p);

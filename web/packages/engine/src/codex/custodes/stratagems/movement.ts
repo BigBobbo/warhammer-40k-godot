@@ -646,6 +646,9 @@ export const custodesCodexMovement: CodexStratagemGroup = {
   name: 'CustodesCodexMovement',
   ids: IDS,
   implemented: IMPLEMENTED,
+  // Every row this group's rule functions answer (all of Godot's IMPLEMENTED; the stratagem goldens cover each).
+  // Written out, not IDS: a row added to IDS later is unported until it is listed here (dispatcher guard).
+  ported: ["unstoppable-momentum-might-of-the-moritoi", "unceasing-onslaught-might-of-the-moritoi", "unlimited-endurance-guardians-of-the-throne", "preternatural-rapidity-dread-host", "swift-as-the-eagle-guardians-of-the-throne", "swift-as-the-eagle-honoured-companions", "at-spears-length-solar-watch", "manoeuvre-and-fire-aquilan-shield", "inexorable-solar-watch", "impenetrable-bastion-emperors-chosen", "no-escape-shadowkeepers", "rapid-reactions-aquilan-shield", "golden-light-of-the-moiraides-dread-host"],
   aiKind: AI_KIND,
   eligibleTargets,
   validate,
