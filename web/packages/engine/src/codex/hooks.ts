@@ -288,6 +288,18 @@ export class CodexHooks {
     return a[i] as HookResult[N];
   }
 
+  /**
+   * Every implementation's raw result, in call order, whatever the hook's
+   * kind: for a site that combines the codex answers itself (EffectPrimitives
+   * get_effect_invuln takes the lowest positive invuln over the Ork and
+   * Custodes defence_mods_now, get_effect_minus_damage the maxi of each module).
+   */
+  results<N extends HookName>(name: N, env: HookEnv, ...args: HookArgs[N]): Array<{ source: string; value: unknown }> {
+    const spec = HOOK_SPECS[name] as HookSpec;
+    if (spec === undefined) throw new Error(`unknown codex hook "${String(name)}"`);
+    return (this.#impls.get(name) ?? []).map((r) => ({ source: r.source, value: r.impl(env, ...(args as unknown[])) }));
+  }
+
   /** Call any hook by name with its own combination (tools and tests; ported sites use the typed methods). */
   call<N extends HookName>(name: N, env: HookEnv, ...args: HookArgs[N]): unknown {
     const kind = HOOK_SPECS[name].kind as HookKind;
