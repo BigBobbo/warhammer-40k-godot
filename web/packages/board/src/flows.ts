@@ -25,6 +25,8 @@ import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
+import { buildAttachedAllocationUnit11e, startAllocation } from '@w40k/engine/damage';
+import { GodotRng } from '@w40k/engine/rng';
 import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -280,6 +282,54 @@ export function shootingActionButtons(ctx: EngineContext, state: Dict, shooterId
   const burn = best(query('burnObjectiveOptions'), 'burn_vp');
   if (burn) out.burn = { label: `BURN ${String(burn.objective_id)} (${burn.zone === 'no_mans_land' ? 'NML' : 'Enemy DZ'}, +${Number(burn.burn_vp ?? 0)} VP)`, action: { type: 'BURN_OBJECTIVE', actor_unit_id: shooterId, objective_id: burn.objective_id, burn_vp: burn.burn_vp ?? 0 } };
   return out;
+}
+
+/** The defender's first pending shooting save batch, rolled ahead with `seed` (the ALLOCATE_SAVES rng_seed it will be sent with). */
+export interface SavesPreview {
+  seed: number;
+  targetId: string;
+  defender: number;
+  rolls: number[];
+  failed: number;
+  casualties: number;
+  /** 'pick': the defender picks casualties (AllocationGroupOverlay's pick step); 'done': nothing to choose */
+  step: string;
+  /** group id -> casualties to pick there / its locked (pre-wounded) models / its members (virtual model indices) */
+  required: { [gid: string]: number };
+  locked: { [gid: string]: number[] };
+  members: { [gid: string]: number[] };
+  candidates: number[];
+  /** virtual model index -> the real model (RulesEngine._build_attached_allocation_unit_11e sources) */
+  models: { [vi: number]: { unitId: string; modelId: string; label: string; wounds: number } };
+}
+
+/**
+ * AllocationGroupOverlay's manual allocation, previewed: the save dice and the pick requirements of the first
+ * pending shooting batch exactly as ALLOCATE_SAVES {rng_seed: seed} will roll them (src/damage/allocate-saves.ts
+ * startAllocation on a copy, the same seed); the defender's picks then go in its casualty_picks. null: no batch.
+ */
+export function savesPreview(ctx: EngineContext, state: Dict, seed: number): SavesPreview | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return null;
+  const sd = (state.phase_state?.shooting?.pending_save_data ?? [])[0] as Dict | undefined;
+  if (!sd) return null;
+  const work = structuredClone(state);
+  const targetId = String(sd.target_unit_id ?? '');
+  const defender = Number(work.units?.[targetId]?.owner ?? 0);
+  const env = { ctx, state: work } as never;
+  const st = startAllocation(env, sd as never, defender, {}, work, new GodotRng(BigInt(seed)), {});
+  if (!st.session || !st.batch) return null;
+  const virt = buildAttachedAllocationUnit11e(env, targetId, work);
+  const models: SavesPreview['models'] = {};
+  virt.sources.forEach((src, vi) => {
+    const m = (work.units?.[src.unit_id]?.models ?? [])[src.model_index] ?? {};
+    const name = String(work.units?.[src.unit_id]?.meta?.display_name ?? work.units?.[src.unit_id]?.meta?.name ?? src.unit_id);
+    models[vi] = { unitId: src.unit_id, modelId: String(m.id ?? src.model_index), label: `${name} ${String(m.id ?? src.model_index)}`, wounds: Number(m.current_wounds ?? m.wounds ?? 0) };
+  });
+  const pick = st.session.pick;
+  return {
+    seed, targetId, defender, rolls: [...st.session.current_rolls], failed: Number(st.batch.saves_failed ?? 0), casualties: Number(st.batch.casualties ?? 0), step: st.session.step,
+    required: pick?.required ?? {}, locked: pick?.locked ?? {}, members: pick?.members ?? {}, candidates: pick?.candidates ?? [], models,
+  };
 }
 
 /** One unit of "Shoot All Remaining": every ranged weapon in range at its nearest eligible target. */

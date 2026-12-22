@@ -30,6 +30,7 @@ const url = server.resolvedUrls.local[0];
 
 interface Loc {
   first(): Loc;
+  last(): Loc;
   isChecked(): Promise<boolean>;
   isDisabled(): Promise<boolean>;
   evaluateAll<T>(fn: (els: Element[]) => T): Promise<T>;
@@ -916,6 +917,66 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       check(r.last.includes('APPLY_HEROIC_INTERVENTION_MOVE') && r.hi === true, `drop: APPLY_HEROIC_INTERVENTION_MOVE accepted (flags.heroic_intervention, phase ${r.phase})`);
       await page.screenshot({ path: join(out, `board-p5-hi-move${SFX}.png`), fullPage: true });
     }
+  }
+
+  // Phase 5: manual wound allocation (AllocationGroupOverlay's pick step) — Allarus Custodians shoot Gretchin Alpha
+  {
+    await live('live=shooting-kill&auto=0');
+    // setup, not under test: the SHOOT (the quick-assign payloads), other windows declined
+    const shot = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const decl = () => { for (let i = 0; i < 4; i++) { const w = F.pendingWindow(s.state); if (!w) break; ui.run(F.declineWindowAction(w)); } };
+      ui.run({ type: 'SELECT_SHOOTER', actor_unit_id: 'U_ALLARUS_CUSTODIANS_A' });
+      decl();
+      const assigns = F.shootingAssignActions(s.ctx, s.state, 'U_ALLARUS_CUSTODIANS_A', 'U_GRETCHIN_A').map((a: any) => a.payload);
+      const ok = ui.run({ type: 'SHOOT', actor_unit_id: 'U_ALLARUS_CUSTODIANS_A', payload: { assignments: assigns } });
+      decl();
+      return { ok, pending: (s.state.phase_state.shooting.pending_save_data ?? []).length };
+    });
+    check(shot.ok && shot.pending > 0, `setup: Allarus shoot Gretchin Alpha, saves pending (${JSON.stringify(shot)})`);
+    const am = page.locator('#allocate-manually');
+    check((await am.count()) === 1, 'the defender may allocate wounds manually');
+    await page.evaluate(() => { (window as any).__board.ui.nextSavesSeed = 1; });
+    await am.click();
+    const ms = page.locator('#manual-saves');
+    check((await ms.getAttribute('data-step')) === 'pick' && (await ms.locator('.die').count()) > 0, `the saves are rolled first (${(await ms.locator('.die').allTextContents()).join(' ')}), then the pick step`);
+    const grp = ms.locator('.save-group').first();
+    const need = Number(await grp.getAttribute('data-need'));
+    check(need > 0 && (await page.locator('#board svg g.save-picks').count()) === 1 && (await page.locator('#confirm-removal').isDisabled()), `pick ${need} casualties: candidates ringed on the board, Confirm removal disabled`);
+    await page.screenshot({ path: join(out, `board-p5-manual-saves${SFX}.png`), fullPage: true });
+    // the first pick on the board (a click on a candidate model), the rest from the panel
+    // pick from the END of the list (not the order Auto-pick would take), to prove the choice is honoured
+    const firstVi = Number(await grp.locator('button[data-ui="save-pick"]').last().getAttribute('data-vi'));
+    const spared = Number(await grp.locator('button[data-ui="save-pick"]').first().getAttribute('data-vi'));
+    const firstAt = await page.evaluate((vi: number) => {
+      const { ui, F } = (window as any).__board;
+      const p = F.savesPreview(ui.session.ctx, ui.session.state, 1);
+      const m = p.models[vi];
+      const pos = ui.session.state.units[m.unitId].models.find((q: any) => String(q.id) === m.modelId).position;
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const q = new DOMPoint(pos.x, pos.y).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      return { x: q.x, y: q.y };
+    }, firstVi);
+    await page.mouse.move(firstAt.x, firstAt.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    check((await page.locator(`#manual-saves button[data-vi="${firstVi}"]`).getAttribute('class')) === 'on', 'a click on a candidate model on the board picks it');
+    for (let i = 1; i < need; i++) await page.locator('#manual-saves .save-group button[data-ui="save-pick"]:not(.on)').last().click();
+    check(!(await page.locator('#confirm-removal').isDisabled()), `${need} picked: Confirm removal enabled`);
+    const picked = await page.locator('#manual-saves button[data-ui="save-pick"].on').evaluateAll((els: Element[]) => els.map((e) => Number(e.getAttribute('data-vi'))));
+    const realPicked = await page.evaluate((vis: number[]) => { const { ui, F } = (window as any).__board; const p = F.savesPreview(ui.session.ctx, ui.session.state, 1); return vis.map((v) => p.models[v]); }, [...picked, spared]);
+    const sparedModel = realPicked.pop();
+    await page.locator('#confirm-removal').click();
+    const after = await page.evaluate((ms: any[]) => {
+      const s = (window as any).__board.session;
+      const h = s.history;
+      const a = h.slice().reverse().find((x: any) => x.action.type === 'ALLOCATE_SAVES').action;
+      return { payload: a.payload, dead: ms.map((m: any) => s.state.units[m.unitId].models.find((q: any) => String(q.id) === m.modelId).alive === false) };
+    }, [...realPicked, sparedModel]);
+    check(!picked.includes(spared), 'the first candidate is not picked');
+    check(after.payload.rng_seed === 1 && JSON.stringify(after.payload.casualty_picks) === JSON.stringify([...picked].sort((a, b) => a - b)), `ALLOCATE_SAVES {rng_seed: 1, casualty_picks: ${JSON.stringify(after.payload.casualty_picks)}}`);
+    check(after.dead.slice(0, -1).every(Boolean) && after.dead[after.dead.length - 1] === false, `exactly the picked models are removed (${realPicked.map((m: any) => m.label).join(', ')}); ${sparedModel.label}, not picked, survives`);
   }
 
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */
