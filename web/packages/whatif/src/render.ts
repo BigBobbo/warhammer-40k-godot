@@ -1,0 +1,160 @@
+// HTML templates in the calc's conventions (template strings for innerHTML,
+// data-* hooks, table.dist.tm-stats, .d.up/.d.down differences, p10–p90
+// ranges as "8 games in 10"). Pure: (view model) -> string.
+
+import type { Action } from '@w40k/engine/core';
+import type { Choice } from '@w40k/sim';
+import type { Diff, OptionRow, WhatIfView } from './adapt.ts';
+import { describeAction } from './options.ts';
+import type { RunSettings } from './session.ts';
+import type { RootSource, TimelinePoint } from './sources.ts';
+
+export function esc(s: unknown): string {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+}
+
+const n0 = (x: number) => Math.round(x).toLocaleString('en-GB');
+const n1 = (x: number) => (Math.round(x * 10) / 10).toFixed(1);
+const sgn = (x: number, f: (x: number) => string = n1) => `${x >= 0 ? '+' : '−'}${f(Math.abs(x))}`;
+
+/** The small difference figure under a cell: shown only when the paired 95% interval excludes 0. */
+function dHtml(d: Diff | undefined, f: (x: number) => string, unit = ''): string {
+  if (!d) return '';
+  const title = `vs baseline, same dice: ${sgn(d.mean, f)}${unit} (95% CI ${sgn(d.lo, f)}…${sgn(d.hi, f)}); better in ${Math.round(d.better * 100)}% of the same games, worse in ${Math.round(d.worse * 100)}%`;
+  if (!d.significant) return `<span class="d" title="${esc(title)}">≈</span>`;
+  return `<span class="d ${d.tone > 0 ? 'up' : 'down'}" title="${esc(title)}">${d.mean >= 0 ? '▲' : '▼'}${f(Math.abs(d.mean))}${unit}</span>`;
+}
+
+export function sourceHtml(sources: readonly RootSource[], sourceId: string, timeline: readonly TimelinePoint[], point: number | null, where: string): string {
+  const opts = sources.map((s) => `<option value="${esc(s.id)}"${s.id === sourceId ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+  const pts = timeline.length
+    ? `<select class="sel" id="whatif-turn" data-wi-input="turn">${timeline.map((p) => `<option value="${p.index}"${p.index === point ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</select>`
+    : '';
+  return `<div class="row wrap-row wi-src"><select class="sel grow" id="whatif-source" data-wi-input="source">${opts}</select>${pts}</div>
+<div class="tiny muted" id="whatif-where">Start: <b>${esc(where)}</b></div>`;
+}
+
+function actionLines(actions: readonly Action[]): string {
+  if (actions.length === 0) return '<span class="muted">no actions: the AI plays from here</span>';
+  return actions.map((a) => esc(describeAction(a))).join(' → ');
+}
+
+export interface BuilderView {
+  label: string;
+  steps: Action[];
+  legal: Action[];
+  where: string;
+  actor: number;
+  error?: string;
+  editing: string | null;
+}
+
+export function optionsHtml(options: readonly Choice[], baseline: string, builder: BuilderView | null, running: boolean): string {
+  const items = options
+    .map((o) => {
+      const base = o.id === baseline;
+      return `<li class="wi-opt" data-option="${esc(o.id)}">
+  <div class="row"><b class="grow ellipsis">${esc(o.label ?? o.id)}</b>${base ? '<span class="badge">baseline</span>' : `<button class="btn ghost small" data-wi="baseline" data-id="${esc(o.id)}"${running ? ' disabled' : ''}>Make baseline</button>`}
+  <button class="btn ghost small" data-wi="play" data-id="${esc(o.id)}" title="Open the state after this option">▶ Play this branch</button>
+  ${o.actions.length && !running ? `<button class="btn ghost small" data-wi="edit" data-id="${esc(o.id)}">Edit</button><button class="icon-btn" data-wi="delete" data-id="${esc(o.id)}" title="Delete option">✕</button>` : ''}</div>
+  <div class="tiny muted wi-acts">${actionLines(o.actions)}</div></li>`;
+    })
+    .join('');
+  return `<ul class="wi-opts" id="whatif-options">${items}</ul>${builder ? builderHtml(builder) : `<button class="btn" id="whatif-add" data-wi="add"${running ? ' disabled' : ''}>＋ Option</button>`}`;
+}
+
+function builderHtml(b: BuilderView): string {
+  const legal = b.legal.length
+    ? b.legal.map((a, i) => `<button class="chip" data-wi="step" data-i="${i}">${esc(describeAction(a))}</button>`).join('')
+    : '<span class="muted tiny">No legal actions here (the scenario lists none).</span>';
+  return `<div class="card wi-builder" id="whatif-builder">
+  <div class="row"><input class="sel grow" id="whatif-label" data-wi-input="label" value="${esc(b.label)}" placeholder="Option name"></div>
+  <div class="tiny" id="whatif-steps">${b.steps.length ? b.steps.map((a, i) => `<span class="wi-step">${i + 1}. ${esc(describeAction(a))}</span>`).join(' ') : '<span class="muted">Pick the actions of this option, in order.</span>'}</div>
+  <div class="tiny muted">Now: ${esc(b.where)} — player ${b.actor} acts</div>
+  ${b.error ? `<div class="warnbox" id="whatif-builder-error">${esc(b.error)}</div>` : ''}
+  <div class="wi-legal" id="whatif-legal">${legal}</div>
+  <div class="row"><button class="btn primary" data-wi="save-option" id="whatif-save-option"${b.steps.length ? '' : ' disabled'}>${b.editing ? 'Save option' : 'Add option'}</button>
+  <button class="btn ghost" data-wi="undo-step"${b.steps.length ? '' : ' disabled'}>Undo step</button><button class="btn ghost" data-wi="cancel-option">Cancel</button></div>
+</div>`;
+}
+
+export interface PolicyPreset {
+  id: string;
+  label: string;
+}
+
+export function runHtml(s: RunSettings, derivedSeed: number, policies: readonly PolicyPreset[], running: { done: number; total: number } | null, maxRound = 5): string {
+  const rounds = ['<option value="">to the end of the game</option>', ...Array.from({ length: maxRound }, (_, i) => `<option value="${i + 1}"${s.untilRound === i + 1 ? ' selected' : ''}>to the end of round ${i + 1}</option>`)].join('');
+  const pol = policies.length > 1 ? `<label class="tiny">Play <select class="sel" data-wi-input="policy" id="whatif-policy">${policies.map((p) => `<option value="${esc(p.id)}"${p.id === s.policy ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label>` : '';
+  const prog = running
+    ? `<div class="wi-prog" id="whatif-progress" data-done="${running.done}" data-total="${running.total}"><div style="width:${running.total ? (100 * running.done) / running.total : 0}%"></div></div><button class="btn" data-wi="cancel" id="whatif-cancel">Cancel</button>`
+    : `<button class="btn primary" data-wi="run" id="whatif-run">Run</button>`;
+  return `<div class="row wrap-row wi-run">
+  <label class="tiny">Play-outs per option <input class="sel" type="number" min="10" max="5000" step="10" id="whatif-n" data-wi-input="n" value="${s.n}"></label>
+  <label class="tiny">Seeds <input class="sel" type="number" min="0" id="whatif-seed" data-wi-input="seed" value="${s.seedBase ?? derivedSeed}"></label>
+  <label class="tiny">Horizon <select class="sel" id="whatif-horizon" data-wi-input="horizon">${rounds}</select></label>
+  ${pol}
+  ${prog}
+</div>`;
+}
+
+function rangeSvg(r: OptionRow, lo: number, hi: number): string {
+  const W = 120, H = 16;
+  const x = (v: number) => (hi === lo ? W / 2 : ((v - lo) / (hi - lo)) * W);
+  const zero = lo <= 0 && hi >= 0 ? `<line class="axis" x1="${x(0)}" x2="${x(0)}" y1="0" y2="${H}"/>` : '';
+  return `<svg class="wi-range" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="VP margin 8 games in 10: ${n1(r.margin.p10)} to ${n1(r.margin.p90)}, median ${n1(r.margin.p50)}">${zero}<rect class="bar" x="${x(r.margin.p10)}" y="5" width="${Math.max(1, x(r.margin.p90) - x(r.margin.p10))}" height="6" rx="3"/><circle class="dot" cx="${x(r.margin.p50)}" cy="8" r="3.5"/></svg>`;
+}
+
+export function statsHtml(v: WhatIfView, provisional: { done: number; total: number } | null, selected: string | null): string {
+  const lo = Math.min(...v.rows.map((r) => r.margin.p10), 0);
+  const hi = Math.max(...v.rows.map((r) => r.margin.p90), 0);
+  const body = v.rows
+    .map((r) => {
+      const d = r.diff;
+      return `<tr class="${r.baseline ? 'ref' : ''}${r.id === selected ? ' on' : ''}" data-option="${esc(r.id)}" data-win="${r.win.p.toFixed(4)}" data-margin="${r.margin.mean.toFixed(4)}" data-valid="${r.valid}" data-wi="select" data-id="${esc(r.id)}">
+<td title="${esc(r.label)}">${esc(r.label)}${r.errors ? ` <span class="d down" title="play-outs that failed">${r.errors} failed</span>` : ''}</td>
+<td title="95% CI ${Math.round(r.win.lo * 100)}–${Math.round(r.win.hi * 100)}%; draw ${Math.round(r.draw * 100)}%">${Math.round(r.win.p * 100)}%<span class="d">${Math.round(r.win.lo * 100)}–${Math.round(r.win.hi * 100)}</span>${dHtml(d?.win, (x) => x.toFixed(0), '%')}</td>
+<td title="VP ${n1(r.vpFor)} – ${n1(r.vpAgainst)}; 8 games in 10: ${n1(r.margin.p10)} to ${n1(r.margin.p90)}">${sgn(r.margin.mean)}${dHtml(d?.margin, n1)}</td>
+<td title="8 games in 10: ${n0(r.lostMe.p10)}–${n0(r.lostMe.p90)} pts; ${n1(r.unitsLostMe)} units">${n0(r.lostMe.mean)}${dHtml(d?.lostMe, n0)}</td>
+<td title="8 games in 10: ${n0(r.lostThem.p10)}–${n0(r.lostThem.p90)} pts; ${n1(r.unitsLostThem)} units">${n0(r.lostThem.mean)}${dHtml(d?.lostThem, n0)}</td>
+<td class="wi-rcell">${rangeSvg(r, lo, hi)}</td></tr>`;
+    })
+    .join('');
+  const sel = v.rows.find((r) => r.id === selected) ?? v.rows.find((r) => r.id === v.verdict.best) ?? v.rows[0];
+  const rk = v.risk[sel.id];
+  const list = (xs: { name: string; p: number }[]) => (xs.length ? xs.map((u) => `${esc(u.name)} ${Math.round(u.p * 100)}%`).join(', ') : 'none likely');
+  return `<table class="dist tm-stats" id="whatif-stats"${provisional ? ' data-provisional="1"' : ''}><thead><tr><th>Option</th><th>Win</th><th>VP ±</th><th>You lose</th><th>They lose</th><th>VP margin, 8 in 10</th></tr></thead><tbody>${body}</tbody></table>
+<div class="tiny" id="whatif-risk"><b>${esc(sel.label)}</b>: you lose ~${n0(sel.lostMe.mean)} pts (8 games in 10: ${n0(sel.lostMe.p10)}–${n0(sel.lostMe.p90)}), they lose ~${n0(sel.lostThem.mean)} pts. Most likely destroyed: <span id="whatif-risk-me">yours ${list(rk.mine)}</span> · <span id="whatif-risk-them">theirs ${list(rk.theirs)}</span></div>
+<div class="${provisional ? 'muted' : ''} wi-verdict" id="whatif-verdict" data-kind="${provisional ? 'provisional' : v.verdict.kind}">${provisional ? `Provisional · ${provisional.done}/${provisional.total} shards` : esc(v.verdict.text)}</div>
+<div class="tiny muted" id="whatif-note">Exact play-outs from this state, player ${v.perspective}'s side, ${v.n} per option, the same dice for every option. Small figures: the difference from the baseline in the same games, shown when it is beyond the dice (95%).</div>`;
+}
+
+const SERIES = ['#3987e5', '#e5873a', '#2e9e5b', '#a35ee5', '#d03b3b', '#8a8a80'];
+
+/** Distribution of the VP margin per option (grouped bars per integer margin). */
+export function histogramHtml(rows: readonly { id: string; label: string; margins: number[] }[]): string {
+  const all = rows.flatMap((r) => r.margins);
+  if (all.length === 0) return '';
+  const lo = Math.min(...all), hi = Math.max(...all);
+  const bins = hi - lo + 1;
+  const counts = rows.map((r) => {
+    const c = new Array<number>(bins).fill(0);
+    for (const m of r.margins) c[m - lo] += 1;
+    return c.map((x) => (r.margins.length ? x / r.margins.length : 0));
+  });
+  const max = Math.max(...counts.flat(), 0.01);
+  const W = 600, H = 120, pad = 18;
+  const bw = (W - 2 * pad) / bins;
+  const gw = bw / rows.length;
+  const bars = counts
+    .map((c, k) => c.map((p, i) => (p > 0 ? `<rect class="hbar" fill="${SERIES[k % SERIES.length]}" x="${(pad + i * bw + k * gw).toFixed(1)}" y="${(H - pad - (p / max) * (H - 2 * pad)).toFixed(1)}" width="${Math.max(0.5, gw - 0.5).toFixed(1)}" height="${((p / max) * (H - 2 * pad)).toFixed(1)}"><title>${esc(rows[k].label)}: margin ${lo + i}: ${Math.round(p * 100)}%</title></rect>` : '')).join(''))
+    .join('');
+  const ticks = [lo, 0, hi].filter((t, i, a) => t >= lo && t <= hi && a.indexOf(t) === i).map((t) => `<text class="tick" x="${(pad + (t - lo + 0.5) * bw).toFixed(1)}" y="${H - 4}" text-anchor="middle">${t > 0 ? '+' : ''}${t}</text>`).join('');
+  const legend = rows.map((r, k) => `<span class="wi-key"><i style="background:${SERIES[k % SERIES.length]}"></i>${esc(r.label)}</span>`).join('');
+  return `<div class="chart" id="whatif-hist"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Distribution of the VP margin per option"><line class="axis" x1="${pad}" x2="${W - pad}" y1="${H - pad}" y2="${H - pad}"/>${bars}${ticks}</svg><div class="tiny muted">${legend} · VP margin at the end, share of play-outs</div></div>`;
+}
+
+export function errorsHtml(errors: readonly { option: string; message: string; count: number }[]): string {
+  if (errors.length === 0) return '';
+  return `<div class="warnbox" id="whatif-errors"><b>Play-outs that did not finish</b> (left out of the figures):<ul>${errors.map((e) => `<li>${esc(e.option)}: ${esc(e.message)} ×${e.count}</li>`).join('')}</ul></div>`;
+}
