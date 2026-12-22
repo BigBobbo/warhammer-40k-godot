@@ -19,6 +19,7 @@
 import { dispatch } from '@w40k/engine/core';
 import type { Action, DispatchResult, EngineContext, State } from '@w40k/engine/core';
 import { computeStateHash } from '@w40k/engine/state';
+import { syncHashes } from './hash.ts';
 import type { NetClient } from './client.ts';
 import type { Dict, ResultMessage, RngShare, ServerMessage } from './protocol.ts';
 
@@ -84,8 +85,14 @@ export class Replica {
     return this.sent.length;
   }
 
+  /** Godot-parity state hash of the replica. */
   get hash(): number {
     return computeStateHash(this.state as never);
+  }
+
+  /** The protocol's state hash (loadout memo fields left out): what is compared with the room's results. */
+  get syncHash(): number {
+    return syncHashes(this.state).state;
   }
 
   /**
@@ -102,7 +109,7 @@ export class Replica {
     const sentCopy = structuredClone(action);
     const r = this.#local(action);
     if (r.success) {
-      this.sent.push(this.o.debug ? { type: String(action.type ?? ''), hash: this.hash, state: structuredClone(this.state) } : { type: String(action.type ?? ''), hash: this.hash });
+      this.sent.push(this.o.debug ? { type: String(action.type ?? ''), hash: this.syncHash, state: structuredClone(this.state) } : { type: String(action.type ?? ''), hash: this.syncHash });
       this.client.submit(sentCopy);
     } else {
       // A refused dispatch can keep mid-action writes (as Godot) and the local effect ran:
@@ -200,7 +207,7 @@ export class Replica {
       this.#replaying = false;
     }
     this.replayed += 1;
-    if (!this.#needResync && this.hash !== r.hashes.state) this.#mismatch(`after replaying ${String(r.action?.type)} (seq ${r.seq}): hash ${this.hash} vs room ${r.hashes.state}`);
+    if (!this.#needResync && this.syncHash !== r.hashes.state) this.#mismatch(`after replaying ${String(r.action?.type)} (seq ${r.seq}): hash ${this.syncHash} vs room ${r.hashes.state}`);
   }
 
   #mismatch(why: string): void {

@@ -30,7 +30,7 @@ import type { DispatchResult } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { godotHash } from '@w40k/engine/rng';
 import { applyBatches, diffStates, toWireBatches } from './apply.ts';
-import { stateHashes } from './hash.ts';
+import { syncHashes } from './hash.ts';
 import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
@@ -397,7 +397,7 @@ export class Room {
       action: wire(res.action ?? action),
       by,
       batches,
-      hashes: stateHashes(this.state),
+      hashes: syncHashes(this.state),
       phase: Number(this.state.meta?.phase ?? -1),
       events: wire(res.events ?? []),
     };
@@ -486,7 +486,7 @@ export class Room {
   }
 
   private snapshotMessage(player: number, reason: 'join' | 'rejoin' | 'resync' | 'restore'): ServerMessage {
-    const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: stateHashes(this.state), reason };
+    const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: syncHashes(this.state), reason };
     if (this.ended !== null) m.gameOver = { ...this.ended };
     if (this.shareRng) m.rng = this.ctx.seeds.snapshot();
     return m;
