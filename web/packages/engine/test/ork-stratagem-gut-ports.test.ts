@@ -295,3 +295,161 @@ test('GUT test_ork_codex_movement L: DREAD POWER (S panel): phase gate, targets,
   const g = flags(state, 'U_DEFF_DREAD_A');
   assert.ok(!g.ork11e_riled_up && !Object.hasOwn(g, 'effect_invuln') && !g.waaagh_active, `cleared at the start of your next turn: ${JSON.stringify(g)}`);
 });
+
+test('GUT test_ork_codex_shooting B: offers + gates for the 8 unit_selected_to_shoot stratagems', () => {
+  const { ctx, state } = setup('ork11e_orks_active');
+  const W = 'unit_selected_to_shoot';
+  const DET: Obj = {
+    'close-range-dakka-war-horde': 'War Horde', 'vindictive-artillerists-madcap-meks': 'Madcap Meks', 'drive-by-bustin-wreckas': 'Wreckas', 'kustom-dakka-shoota-boyz': 'Shoota Boyz',
+    'glowin-dakka-shoota-boyz': 'Shoota Boyz', 'never-enough-dakka-shoota-boyz': 'Shoota Boyz', 'long-uncontrolled-bursts-flyboyz': 'Flyboyz', 'dakkastorm-kult-of-speed': 'Kult of Speed',
+  };
+  const GATES: { [csv: string]: [string[], string[]] } = {
+    'close-range-dakka-war-horde': [['U_TANKBUSTAS_A', 'U_BATTLEWAGON_A', 'U_GRETCHIN_C'], []],
+    'vindictive-artillerists-madcap-meks': [['U_MEK_GUNZ_A'], ['U_TANKBUSTAS_A', 'U_KILLA_KANS_A']],
+    'drive-by-bustin-wreckas': [['U_TRUKK_A'], ['U_DEFF_DREAD_A', 'U_RUKKATRUKK_SQUIGBUGGIES_A', 'U_TANKBUSTAS_A']],
+    'kustom-dakka-shoota-boyz': [['U_TANKBUSTAS_A', 'U_FLASH_GITZ_A', 'U_STORMBOYZ_A'], ['U_DEFF_DREAD_A', 'U_MEK_GUNZ_A', 'U_WARBIKERS_A']],
+    'glowin-dakka-shoota-boyz': [['U_TANKBUSTAS_A', 'U_KOMMANDOS_A'], ['U_KILLA_KANS_A', 'U_DAKKAJET_A']],
+    'never-enough-dakka-shoota-boyz': [['U_FLASH_GITZ_A', 'U_GRETCHIN_D'], ['U_BATTLEWAGON_A', 'U_DEFFKOPTAS_A']],
+    'long-uncontrolled-bursts-flyboyz': [['U_DAKKAJET_A', 'U_DEFFKOPTAS_A'], ['U_STORMBOYZ_A', 'U_WARBIKERS_A', 'U_TRUKK_A']],
+    'dakkastorm-kult-of-speed': [['U_WARBIKERS_A', 'U_DEFFKOPTAS_A', 'U_DAKKAJET_A', 'U_TRUKK_A'], ['U_TANKBUSTAS_A', 'U_BATTLEWAGON_A']],
+  };
+  state.meta.phase = 8;
+  state.stratagem_manager = { ...(state.stratagem_manager ?? {}), usage_history: { '1': [], '2': [] }, active_effects: [] };
+  state.players['1'].cp = 6;
+  state.players['2'].cp = 6;
+  assert.equal(Number(state.meta.active_player), 1, 'P1 active');
+  const offersFor = (uid: string, p = 1): Obj[] => getWindowOffers(ctx, state, p, W, { phase: 'shooting', unit_id: uid }) as Obj[];
+  for (const csv of Object.keys(GATES)) {
+    setDetachment(ctx, state, 1, DET[csv]);
+    const id = sid(ctx, state, 1, csv);
+    assert.ok(id !== '', `${csv} loaded`);
+    const saved: Obj = {};
+    if (csv === 'drive-by-bustin-wreckas') {
+      for (const tid of GATES[csv][0]) {
+        const td = (state.units[tid].transport_data ??= {});
+        saved[tid] = structuredClone(td.embarked_units ?? []);
+        td.embarked_units = ['U_KOMMANDOS_A'];
+      }
+    }
+    for (const uid of GATES[csv][0]) {
+      const hit = offersFor(uid).some((o) => o.stratagem_id === id && o.targets.length === 1 && o.targets[0].unit_id === uid);
+      assert.ok(hit, `${csv} offered when ${uid} is selected`);
+    }
+    for (const tid of Object.keys(saved)) state.units[tid].transport_data.embarked_units = saved[tid];
+    if (csv === 'drive-by-bustin-wreckas') {
+      const bwTd = (state.units.U_BATTLEWAGON_A.transport_data ??= {});
+      const bwSaved = structuredClone(bwTd.embarked_units ?? []);
+      bwTd.embarked_units = ['U_KOMMANDOS_A'];
+      assert.ok(!offersFor('U_BATTLEWAGON_A').some((o) => o.stratagem_id === id) && Number(bwTd.firing_deck ?? 0) === 0, `${csv} NOT offered for the 'Ard Case Battlewagon`);
+      bwTd.embarked_units = bwSaved;
+    }
+    for (const uid of GATES[csv][1]) {
+      const why = canUseStratagem(ctx, state, 1, id, uid, { window_id: W, unit_id: uid });
+      assert.ok(!offersFor(uid).some((o) => o.stratagem_id === id) && !why.can_use, `${csv} NOT offered for ${uid} (${why.reason})`);
+    }
+    const pos = GATES[csv][0][0];
+    let r = canUseStratagem(ctx, state, 1, id, pos);
+    assert.ok(!r.can_use && String(r.reason).includes('Offered automatically when one of your units is selected to shoot'), `${csv} outside a window: ${r.reason}`);
+    r = canUseStratagem(ctx, state, 1, id, pos, { window_id: 'unit_selected_to_fight', unit_id: pos });
+    assert.ok(!r.can_use, `${csv} in another window refused`);
+    r = canUseStratagem(ctx, state, 1, id, 'U_CUSTODIAN_GUARD_C', { window_id: W, unit_id: 'U_CUSTODIAN_GUARD_C' });
+    assert.ok(!r.can_use, `${csv} refuses an enemy unit`);
+    const other = GATES[csv][0].length > 1 ? GATES[csv][0][1] : 'U_KOMMANDOS_A';
+    r = canUseStratagem(ctx, state, 1, id, other, { window_id: W, unit_id: pos });
+    assert.ok(!r.can_use, `${csv} must target the unit selected to shoot`);
+    assert.deepEqual(offersFor(pos, 2), [], `${csv}: no offers for P2`);
+    state.players['1'].cp = 0;
+    assert.deepEqual(offersFor(pos), [], `${csv}: no offers with 0 CP`);
+    state.players['1'].cp = 6;
+    state.meta.active_player = 2;
+    r = canUseStratagem(ctx, state, 1, id, pos, { window_id: W, unit_id: pos });
+    assert.ok(!r.can_use && String(r.reason).includes('your turn'), `${csv} refused on the opponent's turn: ${r.reason}`);
+    state.meta.active_player = 1;
+  }
+  setDetachment(ctx, state, 1, 'War Horde');
+  const crd = sid(ctx, state, 1, 'close-range-dakka-war-horde');
+  state.meta.phase = 10;
+  const rf = canUseStratagem(ctx, state, 1, crd, 'U_TANKBUSTAS_A', { window_id: W, unit_id: 'U_TANKBUSTAS_A' });
+  assert.ok(!rf.can_use && String(rf.reason).toLowerCase().includes('shooting phase'), `CLOSE-RANGE DAKKA refused outside the Shooting phase: ${rf.reason}`);
+  state.meta.phase = 8;
+  flags(state, 'U_TANKBUSTAS_A').battle_shocked = true;
+  const bs = canUseStratagem(ctx, state, 1, crd, 'U_TANKBUSTAS_A', { window_id: W, unit_id: 'U_TANKBUSTAS_A' });
+  assert.ok(!bs.can_use && String(bs.reason).includes('Battle-shocked'), `battle-shocked Tankbustas refused: ${bs.reason}`);
+});
+
+test('GUT test_ork_codex_other B: MOB MENTALITY 13+ models, secondary pick (range / test needed), use, flags, expiry', () => {
+  const { ctx, state } = setup('ork11e_orks_active');
+  const PX = 40.0;
+  const unitOf = (uid: string): Obj => state.units[uid];
+  const kill = (uid: string, n: number): void => {
+    let k = 0;
+    for (const m of unitOf(uid).models as Obj[]) {
+      if (k >= n) break;
+      if (m.alive ?? true) {
+        m.alive = false;
+        m.current_wounds = 0;
+        k++;
+      }
+    }
+  };
+  const addModels = (uid: string, n: number, dyIn = -1.5): void => {
+    const models: Obj[] = unitOf(uid).models;
+    const last = models[models.length - 1];
+    for (let i = 0; i < n; i++) {
+      const m = structuredClone(last);
+      m.id = `m${models.length + 1}`;
+      m.alive = true;
+      m.current_wounds = m.wounds ?? 1;
+      const p = last.position;
+      m.position = { x: Number(p.x) - (i - n / 2.0) * 1.3 * PX, y: Number(p.y) + dyIn * PX };
+      models.push(m);
+    }
+  };
+  const translate = (uid: string, dx: number, dy: number): void => {
+    for (const m of unitOf(uid).models as Obj[]) if (m.position) m.position = { x: Number(m.position.x) + dx * PX, y: Number(m.position.y) + dy * PX };
+  };
+  setDetachment(ctx, state, 1, 'Green Tide');
+  const id = sid(ctx, state, 1, 'mob-mentality-green-tide');
+  assert.ok(id !== '', 'MOB MENTALITY loaded for P1 (Green Tide)');
+  state.stratagem_manager = { ...(state.stratagem_manager ?? {}), usage_history: { '1': [], '2': [] }, active_effects: [] };
+  state.meta.phase = 6;
+  state.meta.active_player = 1;
+  kill('U_BEAST_SNAGGA_BOYZ_A', 6);
+  const W = 'battle_shock_step_start';
+  let r = canUseStratagem(ctx, state, 1, id, 'U_BOYZ_B', { window_id: W, units_needing_test: ['U_BEAST_SNAGGA_BOYZ_A'] });
+  assert.ok(!r.can_use && String(r.reason).includes('13+'), `validate: 11 models refused with the 13+ reason: ${r.reason}`);
+  addModels('U_BOYZ_B', 2);
+  kill('U_TANKBUSTAS_A', 4);
+  translate('U_TANKBUSTAS_A', 26.0, -8.0);
+  flags(state, 'U_BEAST_SNAGGA_BOYZ_A').battle_shocked = true;
+  const needing = ['U_BEAST_SNAGGA_BOYZ_A', 'U_TANKBUSTAS_A'];
+  const offers = getWindowOffers(ctx, state, 1, W, { phase: 'command', units_needing_test: needing }) as Obj[];
+  assert.deepEqual(offerTargets(offers, id), ['U_BOYZ_B'], 'MOB MENTALITY offered on Boyz B');
+  const t = (offers.find((o) => o.stratagem_id === id)?.targets ?? []).find((x: Obj) => x.unit_id === 'U_BOYZ_B');
+  const opts: string[] = (t?.secondary?.options ?? []).map((o: Obj) => String(o.id));
+  assert.ok(opts.includes('U_BEAST_SNAGGA_BOYZ_A'), `secondary lists the Beast Snagga Boyz (must test, within 12", visible): ${opts}`);
+  assert.ok(!opts.includes('U_TANKBUSTAS_A'), 'secondary excludes the out-of-range Tankbustas');
+  assert.ok(!opts.includes('U_NOBZ_A') && !opts.includes('U_KOMMANDOS_A'), 'secondary excludes units that need no test');
+  assert.deepEqual(getWindowOffers(ctx, state, 2, W, { units_needing_test: ['U_CUSTODIAN_GUARD_A'] }), [], 'no window offers for P2 (Custodes)');
+  assert.ok(!offerIds(getWindowOffers(ctx, state, 1, 'unit_battle_shocked', { unit_id: 'U_BOYZ_B' }) as Obj[]).includes(id), 'MOB MENTALITY not offered in another window');
+  r = canUseStratagem(ctx, state, 1, id, 'U_BOYZ_B');
+  assert.ok(!r.can_use && String(r.reason).includes('battle-shock step'), `outside its window: ${r.reason}`);
+  const wctx = { window_id: W, phase: 'command', units_needing_test: needing };
+  const noSec = use(ctx, state, 1, id, 'U_BOYZ_B', { ...wctx });
+  // Godot's USE_WINDOW_STRATAGEM without a pick is refused by the phase; the stratagem itself applies nothing (ERROR logged).
+  if (noSec.success) assert.ok(!flags(state, 'U_BEAST_SNAGGA_BOYZ_A').ork11e_mob_mentality, 'no pick -> no effect');
+  state.stratagem_manager.usage_history = { '1': [], '2': [] };
+  state.stratagem_manager.active_effects = [];
+  assert.ok(!canUseStratagem(ctx, state, 1, id, 'U_BOYZ_B', { ...wctx, secondary_id: 'U_TANKBUSTAS_A' }).can_use, 'USE selecting an out-of-range unit refused');
+  const cp0 = cp(state, 1);
+  const res = use(ctx, state, 1, id, 'U_BOYZ_B', { ...wctx, secondary_id: 'U_BEAST_SNAGGA_BOYZ_A' });
+  assert.ok(res.success, `USE (select Beast Snagga Boyz) succeeds: ${res.error}`);
+  assert.equal(cp(state, 1), cp0 - 1, 'CP -1');
+  assert.equal(flags(state, 'U_BEAST_SNAGGA_BOYZ_A').ork11e_mob_mentality, true, 'auto-pass flag on the selected unit');
+  assert.ok(!flags(state, 'U_BOYZ_B').ork11e_mob_mentality, 'no auto-pass flag on the 13+ unit itself');
+  const eff = (state.stratagem_manager.active_effects as Obj[]).filter((e) => String(e.stratagem_id) === id);
+  assert.ok(eff.length === 1 && String(eff[0].expires) === 'end_of_phase', 'active effect expires end_of_phase');
+  onPhaseEnd(ctx, state, new Tx(state), 6);
+  assert.ok(!Object.hasOwn(flags(state, 'U_BEAST_SNAGGA_BOYZ_A'), 'ork11e_mob_mentality'), 'flag cleared when the Command phase ends');
+  assert.ok(!Object.hasOwn(flags(state, 'U_BOYZ_B'), 'ork11e_mob_mentality_selected'), 'selection record cleared');
+});
