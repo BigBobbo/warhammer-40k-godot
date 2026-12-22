@@ -6,8 +6,8 @@ perf heads merged in order (`-X ours`), then the hand resolutions (embedded patc
 It ends by checking the tree hash, so everyone's tree is byte-identical.
 
     git worktree add --detach ../perf-tree origin/claude/w40k-sim   # any clean checkout
-    cp ../perf-tree/web/packages/sim/perf/perf-tree-3.sh /tmp/      # the script checks out the base: run a copy
-    cd ../perf-tree && bash /tmp/perf-tree-3.sh                     # -> "perf tree 3 OK: 93d5bcea…"
+    cp ../perf-tree/web/packages/sim/perf/perf-tree-4.sh /tmp/      # the script checks out the base: run a copy
+    cd ../perf-tree && bash /tmp/perf-tree-4.sh                     # -> "perf tree 4 OK: ff00ca29…"
 
 Measure there with `web/packages/whatif/scripts/bench-game.ts` (s/game, `--check` hashes)
 and `exit-harness.ts` (3 options x 200, `--root`, `--until-round`). These scripts are
@@ -19,7 +19,8 @@ not part of any package build or test.
 | 2 | 522b448c55706a1191ab132edf8ee210743ee0ee | claude/w40k-sim 4f424964 | tree 1 + Y1 e151af7f (ScoringPhase availableActions: tree 1 stops every game at R1 SCORING) + Y2 24c01a3c |
 
 | 3 | 93d5bceae31043ea8094aae0c13034cca8751973 | claude/w40k-sim 4f424964 | tree 2 + AI4 00209271 + Y4 26523be1 + Z5 0aed9847 + AI4 33039910 + AI1 f83e0770 + AI2 d5eea32b + Z1 71e7a319 + Z3b 8fdcf2bd + Y6 409a2309 (both roots play full games) |
-Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use tree 3.
+| 4 | ff00ca2925072fc634218e143e70b43786477828 | claude/w40k-sim 4f424964 | tree 3 + AI2 79b7495c (with Y3 dad60b4f) + Z1 034b4d42 + Z5 64c2ff5c + Z4 0fbf194f; bit-identical to tree 3 |
+Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (4).
 
 ## Tree 2 measurements (4 cores, idle; policy ai)
 
@@ -45,3 +46,13 @@ Baselines `tree-3/perf3-<root>.json` (seeds 11-13, `bench-game.ts --check`); pro
 
 `--until-round N` is an absolute battle round: a root in round 2 needs N = 2 for "after one round".
 orks full on the pre-perf scratch: 247.6 s (1.52x); its results are identical on trees 2 and 3.
+
+## Tree 4 measurements (4 cores, idle; policy ai)
+
+Bit-identical to tree 3 (`bench-game --check` against tree-3/perf3-*.json: OK on both roots);
+baselines `tree-4/perf4-<root>.json` (same hashes), profiles `tree-4/profile-<root>.md`.
+
+| root | single-core s/game (seeds 11-13) | 3x200 full | 3x200 after 1 round | 3x200 after 2 rounds |
+|---|---|---|---|---|
+| orks-vs-custodes | 0.82 s (tree 3: 1.15) | 145.6 s (tree 3: 163.4) | 38.0 s (48.5) | 78.9 s (111.2) |
+| ironhands-vs-wolves | 2.16 s (tree 3: 3.00) | 375.0 s (tree 3: 413.8) | 51.9 s (65.3) | 185.0 s (215.0) |
