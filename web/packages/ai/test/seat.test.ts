@@ -14,6 +14,9 @@ import type { ReplaySource } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { AiDriver } from '../src/driver/loop.ts';
 import { availableActions } from '../src/driver/available.ts';
+import { humanDefenderWindowPending } from '../src/driver/gates.ts';
+import { decideSecondaryInteraction } from '../src/reactive/secondaries.ts';
+import { pendingInteractions } from '@w40k/engine/missions/secondary';
 import { AiSeatHost, AiSeatWorker, LocalGame, seededAiMemory } from '../src/seat/index.ts';
 import type { HostMessage, RngShare, SeatEnv, SeatInfo, WorkerMessage } from '../src/seat/index.ts';
 import { ABILITY_EFFECTS, loadAiData, readBundle } from './support/setup-oracle.ts';
@@ -53,6 +56,34 @@ function inProcessWorker(env: SeatEnv) {
   const worker = new AiSeatWorker({ env, post: (m: WorkerMessage) => deliver((x) => host?.receive(x), m) });
   const port = { postMessage: (m: HostMessage) => deliver((x) => worker.receive(x), m) };
   return { worker, port, inflight, bind: (h: AiSeatHost) => (host = h) };
+}
+
+/**
+ * The human seat's when-drawn secondary dialogs (CommandController: Beacon, A Tempting Target,
+ * Marked for Death). The UI pops them up in the Command phase and the player clicks a choice
+ * (RESOLVE_* through CommandPhase); Godot's AI answers its own inside the draw, and an AI seat
+ * waits while one is owed by the human (AIPlayer._human_secondary_interaction_pending) — an
+ * unanswered Beacon designation stalls the AI's whole next turn. The "human" clicks what the
+ * AI would pick (decideSecondaryInteraction with every seat treated as its own).
+ */
+function answerHumanSecondaryDialogs(game: LocalGame, human: AiDriver, humanSeat: number): boolean {
+  if (Number(game.state.meta?.phase) !== Phase.COMMAND) return false;
+  let acted = false;
+  for (const p of pendingInteractions(game.state as Record<string, unknown>)) {
+    const owes = p.responder === humanSeat || (p.interaction_type === 'opponent_selects_units' && p.player === humanSeat);
+    if (!owes) continue;
+    const ps = (game.state.secondary_missions as { player_state?: Record<string, { active?: Array<Record<string, unknown>> }> } | undefined)?.player_state?.[String(p.player)];
+    const mission = (ps?.active ?? []).find((m) => m.id === p.mission_id && m.pending_interaction === true);
+    const details = (mission?.interaction_details ?? {}) as Record<string, unknown>;
+    const ans = decideSecondaryInteraction(human.c, () => true, p.player, p.mission_id, p.interaction_type, details);
+    const action =
+      ans.kind === 'beacon' ? { type: 'RESOLVE_BEACON_UNIT', player: p.player, unit_id: ans.unit_id }
+        : ans.kind === 'tempting_target' ? { type: 'RESOLVE_TEMPTING_TARGET', player: p.player, objective_id: ans.objective_id }
+          : ans.kind === 'marked_for_death' ? { type: 'RESOLVE_MARKED_FOR_DEATH', player: p.player, alpha_targets: ans.alpha_targets, gamma_target: ans.gamma_target }
+            : null;
+    if (action !== null && game.submit(action, 'human').success) acted = true;
+  }
+  return acted;
 }
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -143,13 +174,19 @@ test('human vs AI: the AI seat plays, the human acts when the game awaits them; 
       if (humanError !== null) return;
       const before = game.seq;
       try {
+        if (answerHumanSecondaryDialogs(game, human, 1)) {
+          humanActions += 1;
+          return;
+        }
         human.step();
         // Human-only prompts an AI seat never gets (AI saves resolve inline): the save dialog's
         // Done = ALLOCATE_SAVES with the default allocation; anything else: click the first
         // offered action the game accepts, as a player would.
         if (game.seq === before && human.deferred.length === 0) {
           const offered = availableActions(game.ctx, game.state);
-          const saves = offered.some((x) => x.type === 'APPLY_SAVES' || x.type === 'APPLY_MELEE_SAVES');
+          // The save dialog also opens on saves no phase lists as an action (a Movement-phase
+          // Fire Overwatch / Snap Shots at the human's unit): the defender gate the AI seat waits on.
+          const saves = offered.some((x) => x.type === 'APPLY_SAVES' || x.type === 'APPLY_MELEE_SAVES') || humanDefenderWindowPending(game.state, (p) => p !== 1) === 1;
           const tries = saves ? [{ type: 'ALLOCATE_SAVES', payload: {} }, ...offered] : offered;
           for (const x of tries) if (game.submit(x, 'human').success) break;
         }
