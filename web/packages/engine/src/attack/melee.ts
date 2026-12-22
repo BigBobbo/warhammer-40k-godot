@@ -186,7 +186,7 @@ export function resolveMeleeAssignmentHits(env: AttackEnv, assignment: Dict, act
     let bonus = EP.getEffectPlusAttacks(attacker);
     const belowHalf = gdIntOf(get(flagsOf(attacker), V.FLAG_PLUS_ATTACKS_BELOW_HALF, 0));
     if (belowHalf > 0) {
-      // GODOT DEFECT (copied): reads the LIVE GameState (env.state), not the board it resolves on.
+      // GODOT DEFECT X4 (copied): reads the LIVE GameState (env.state), not the board it resolves on.
       const uid = str(get(attacker, 'id', actorUnitId));
       if (isBelowHalfStrengthCombined(env, uid)) bonus = belowHalf;
     }
@@ -837,7 +837,7 @@ export function resolveMeleeAssignment(env: AttackEnv, assignment: Dict, actorUn
  * not fought swing back (DEFIANT TO THE LAST / TOO ARROGANT TO DIE roll a D6
  * each first, randi_range(1, 6)). The dying models are revived in the board in
  * place for the swing, then set dead again with flags.fought_this_phase = true
- * (Godot writes these in place, without diffs: H8).
+ * (Godot writes these in place, without diffs: H8). GODOT DEFECT X6 (copied).
  */
 export function resolveSwingBackBeforeRemove(env: AttackEnv, targetUnitId: string, originalAttackerId: string, preAlive: readonly boolean[], board: Dict, rng: DiceRng, mode: string | boolean = 'always'): Dict {
   if (typeof mode === 'boolean') mode = mode ? 'defiant' : 'always';

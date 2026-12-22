@@ -10,7 +10,7 @@
 //    from the pipeline (hits compared to a raw threshold, no evaluate_hit_roll;
 //    Pyromaniaks re-rolls inline; 10e per-wound saves), so merging it would
 //    change the RNG order: it is ported as is, sharing the helpers. Its Godot
-//    defects are listed in .llm/godot-defects-copied.md (X2-X4).
+//    defects are listed in .llm/godot-defects-copied.md (X2, X3).
 
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';

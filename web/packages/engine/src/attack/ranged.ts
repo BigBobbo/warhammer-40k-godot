@@ -1195,8 +1195,8 @@ export function resolveAssignment(env: AttackEnv, assignment: Dict, actorUnitId:
   if (w.wound_reroll_data.length > 0) wd += gdFormat(' (%d rerolled)', [w.wound_reroll_data.length]);
   parts.push(wd);
   if (dev && w.critical_wound_count > 0) parts.push(gdFormat('%d DEVASTATING (unsaveable)', [w.critical_wound_count]));
-  // auto: ar_melta_wounds_remaining is never decremented at 11e (the allocation
-  // path keeps its own budget), so this is "melta applies to some wounds".
+  // GODOT DEFECT X7 (cosmetic, copied): ar_melta_wounds_remaining is never decremented at 11e
+  // (the allocation path keeps its own budget), so this is "melta applies to some wounds".
   if (meltaValue > 0 && meltaWounds < woundsCaused) parts.push(gdFormat('MELTA +%d damage', [meltaValue]));
   if (fnpValue > 0) parts.push(gdFormat('FNP %d+', [fnpValue]));
   parts.push(casualties > 0 ? gdFormat('%d slain', [casualties]) : 'all saved');

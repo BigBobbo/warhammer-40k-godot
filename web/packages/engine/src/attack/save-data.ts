@@ -61,7 +61,10 @@ function pointInPolygon(pt: V, poly: unknown): boolean {
 const COVER_WITHIN_AND_BEHIND = ['ruins', 'obstacle', 'barricade'];
 const COVER_WITHIN_ONLY = ['woods', 'crater', 'area_terrain', 'forest'];
 
-/** check_benefit_of_cover (RulesEngine.gd:6983): reads board.terrain_features (the passed board, not TerrainManager). */
+/**
+ * check_benefit_of_cover (RulesEngine.gd:6983): reads board.terrain_features (the passed board, not TerrainManager).
+ * GODOT DEFECT X5 (suspected, copied): game states keep terrain under board.board, so this is false in a game.
+ */
 export function checkBenefitOfCover(targetPos: V, shooterPos: V, board: Dict): boolean {
   for (const piece of (get(board, 'terrain_features', []) ?? []) as Dict[]) {
     const type = str(get(piece, 'type', ''));
