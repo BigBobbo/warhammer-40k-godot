@@ -668,3 +668,31 @@ test('unrecordedCompletion: the rapid-ingress placement when the members were no
   s3.stratagem_manager.usage_history['1'][0].turn = 2;
   assert.equal((movementPhase.unrecordedCompletion!(ctx, s3 as State, { phase: Phase.SHOOTING, changes: recorded as never }) as Dict).type, 'END_MOVEMENT');
 });
+
+// ───────────────────── pending advance Command Re-roll: event, not an offered action ──
+
+test('BEGIN_ADVANCE awaiting a Command Re-roll: decision_required command_reroll event; availableActions offers no re-roll rows (MovementPhase.gd:7796 has none)', () => {
+  let checked = false;
+  for (let seed = 1; seed <= 40 && !checked; seed++) {
+    const ctx = makeCtx(seed);
+    const s = baseState(board040(6.0));
+    s.players['1'].cp = 3;
+    startPhase(ctx, s);
+    const r = dispatch(ctx, s, { type: 'BEGIN_ADVANCE', actor_unit_id: 'U_ME', player: 1 });
+    assert.ok(r.success, r.error);
+    const ev = r.events.find((e) => e.type === 'decision_required' && (e as Dict).kind === 'command_reroll') as Dict | undefined;
+    if (ev === undefined) continue; // rolled a 6: nothing to re-roll
+    checked = true;
+    assert.equal(ev.player, 1);
+    assert.equal(ev.data.unit_id, 'U_ME');
+    assert.equal(ev.data.roll_context.roll_type, 'advance_roll');
+    assert.equal(ev.data.roll_context.original_rolls.length, 1);
+    const types = movementAvailableActions(ctx, s).map((a) => a.type);
+    assert.ok(!types.includes('USE_COMMAND_REROLL') && !types.includes('DECLINE_COMMAND_REROLL'), `no re-roll rows offered: ${types.join(',')}`);
+    // The answer the event asks for is accepted.
+    const d = dispatch(ctx, s, { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: 'U_ME', player: 1 });
+    assert.ok(d.success, d.error);
+    assert.ok(activeMoves(s).U_ME, 'the advance move exists once the roll is kept');
+  }
+  assert.ok(checked, 'some seed paused for the Command Re-roll');
+});
