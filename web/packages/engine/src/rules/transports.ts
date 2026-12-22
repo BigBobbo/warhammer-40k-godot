@@ -46,6 +46,18 @@
 //   transport_space_per_model (SWArmyRules11e, :336), transport_space
 //   (OrkAbilities11e, :344), on_unit_disembarked (CustodesDetachments, :312).
 //
+// Godot rule gaps copied as-is (plan §10.3; none is in
+// tools/ai_lab/rules_audit_11e.json, found while porting):
+//   T1 can_embark checks capacity_keywords / excluded_keywords on the unit
+//      handed in only, not on the CHARACTERs attached to it (19.03: the
+//      attached unit has all their keywords), so e.g. a JUMP PACK leader can
+//      board with an INFANTRY bodyguard. Capacity does count their models.
+//   T2 embark / disembark range is measured to the transport's FIRST model
+//      only (models[0]); right for every single-model transport in the data.
+//   T3 disembark_unit still writes the pre-11e cannot_move / cannot_charge
+//      pair from transport.flags.moved; the 11e mode effects come on top from
+//      DisembarkMove.after_moving_effects (MovementPhase applies both).
+//
 // Differences from Godot that cannot matter for valid states (documented, not
 // reproduced): Godot raises a script error (and the function aborts) on a
 // transport without `transport_data.embarked_units`/`capacity`, a unit without
