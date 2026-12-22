@@ -4,7 +4,7 @@
 
 import type { Change } from '../../core/diff.ts';
 import { truthy } from '../../core/queries.ts';
-import { gdFormat, str } from '../../compat/format.ts';
+import { str, strVector2 } from '../../compat/format.ts';
 import { dist, vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
 import { baseRadiusPx, makeShape } from '../../geometry/bases.ts';
@@ -182,9 +182,9 @@ export class IngressMove extends BaseMoveType {
   }
 }
 
-/** str(Vector2) as Godot 4.4 prints it: "(x, y)". */
+/** str(Vector2) as Godot 4.4 prints it: "(230.0, 1200.0)". */
 function vecStr(v: V): string {
-  return gdFormat('(%s, %s)', [v.x, v.y]);
+  return strVector2(v);
 }
 
 function whollyWithinSetupDistance(pos: V, model: Dict, w: number, h: number, edge: number): boolean {

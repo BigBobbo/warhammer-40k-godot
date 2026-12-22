@@ -20,7 +20,15 @@
     "./rules-modifiers": "./src/rules/index-modifiers.ts",
     "./rules": "./src/rules/index.ts",
     "./weapons": "./src/weapons/index.ts",
-    "./missions": "./src/missions/index.ts"
+    "./missions": "./src/missions/index.ts",
+    "./rules/movetypes": "./src/rules/movetypes/index.ts",
+    "./rules/movement": "./src/rules/movement.ts",
+    "./rules/charge": "./src/rules/charge.ts",
+    "./rules/fight": "./src/rules/fight.ts",
+    "./rules/fight-sequencer": "./src/rules/fight-sequencer.ts",
+    "./rules/reactive-move": "./src/rules/reactive-move.ts",
+    "./rules/battleshock": "./src/rules/battleshock.ts",
+    "./rules/coherency": "./src/rules/coherency.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
