@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild the web apps' 45 official 11th-edition terrain layouts from the Games Workshop Event Companion PDF.
 
-The web apps (/calc/ and /terrain/) read server/public/calc/terrain-11e.mjs, which server/tools/gen-calc-terrain.mjs
+The web apps (/calc/ and /terrain/) read web/packages/data/src/terrain-11e.mjs (@w40k/data/terrain-11e), which server/tools/gen-calc-terrain.mjs
 generates from the Godot game's 40k/terrain_layouts (the 40kdc dataset). The audit (audit-layouts-vs-pdf.py,
 docs/TERRAIN_LAYOUT_PDF_AUDIT.md) found every one of those 45 layouts off the official cards. This tool measures the
 cards again and writes the corrected geometry for the WEB APPS ONLY, as a committed, reviewable file

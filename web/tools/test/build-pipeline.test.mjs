@@ -4,11 +4,12 @@
 // --outDir — the release fixture).
 //
 // The fixture app lives under web/.build/ (so @w40k/version resolves through web/node_modules) and is shaped like
-// the calc: a [calc] log, the 40kdc attribution, a data module (own chunk), a module worker, a lazy import, a
-// manifest with share_target and a 192 px icon.
+// the calc: a [calc] log, the 40kdc attribution, a data module (own chunk), the 40kdc bundle's shape (40kdc/40kdc-data.mjs
+// and its load-raw.browser.mjs naming RAW_DATA JSON chunks with new URL(…, import.meta.url), listed in a _meta.json of
+// its own), a module worker, a lazy import, a manifest with share_target and a 192 px icon.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, cpSync, readdirSync, unlinkSync, appendFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, cpSync, readdirSync, unlinkSync, appendFileSync, renameSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -17,10 +18,11 @@ import { PNG } from 'pngjs';
 import { build } from 'vite';
 import { checkDist, parseShell, crawlApp } from '../check-dist.mjs';
 import { changelogHead } from '../vite/version-plugin.mjs';
+import { APPS } from '../vite/apps.mjs';
 
 const WEB = fileURLToPath(new URL('../../', import.meta.url));
 const HEAD = changelogHead();
-let tmp, appsRoot, dist;
+let tmp, appsRoot, dist, meta40kdc;
 const quiet = () => {};
 
 function fixtureApp(root) {
@@ -40,13 +42,21 @@ function fixtureApp(root) {
   writeFileSync(join(app, 'src', 'app.css'), 'body { background: #121211; }\n');
   writeFileSync(join(app, 'src', 'app.mjs'), `import { APP_VERSION } from '@w40k/version';
 import { TERRAIN } from './terrain-11e.mjs';
-console.log('[calc] boot', APP_VERSION, TERRAIN.length);
+import { DC } from './40kdc/40kdc-data.mjs';
+console.log('[calc] boot', APP_VERSION, TERRAIN.length, DC.length);
 document.getElementById('boot').innerHTML = 'Powered by <a href="https://40kdc.alpacasoft.dev" target="_blank" rel="noopener">40kdc-data</a>';
 const w = new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
 w.postMessage(1);
 export const lazy = () => import('./lazy.mjs');
 `);
   writeFileSync(join(app, 'src', 'terrain-11e.mjs'), 'export const TERRAIN = [{ id: "ruin", w: 6, h: 4 }, { id: "crater", w: 3, h: 3 }];\n');
+  // the 40kdc bundle's shape (packages/data/src/40kdc): the module, its browser loader, two RAW_DATA chunks (over
+  // Vite's 4 KiB inline limit, so each is emitted as assets/<name>-<hash>.json like the real ones)
+  mkdirSync(join(app, 'src', '40kdc', 'chunks'), { recursive: true });
+  writeFileSync(join(app, 'src', '40kdc', '40kdc-data.mjs'), "import { CHUNKS } from './load-raw.browser.mjs';\nexport const DC = CHUNKS.map(([n, u]) => n + ' ' + u);\n");
+  writeFileSync(join(app, 'src', '40kdc', 'load-raw.browser.mjs'), "export const CHUNKS = [\n  ['units', new URL('./chunks/units.json', import.meta.url)],\n  ['misc', new URL('./chunks/misc.json', import.meta.url)],\n];\n");
+  for (const n of ['units', 'misc']) writeFileSync(join(app, 'src', '40kdc', 'chunks', `${n}.json`), JSON.stringify({ [n]: Array.from({ length: 400 }, (_, i) => `${n}-${i}`) }));
+  writeFileSync(join(root, '_meta.json'), JSON.stringify({ chunks: [{ name: 'units' }, { name: 'misc' }] }));
   writeFileSync(join(app, 'src', 'worker.mjs'), 'self.onmessage = (e) => self.postMessage(e.data + 1);\n');
   writeFileSync(join(app, 'src', 'lazy.mjs'), 'export const LAZY = 42;\n');
   writeFileSync(join(app, 'public', 'manifest.webmanifest'), JSON.stringify({
@@ -71,6 +81,7 @@ before(async () => {
   mkdirSync(join(WEB, '.build'), { recursive: true });
   tmp = mkdtempSync(join(WEB, '.build', 'tools-test-'));
   appsRoot = join(tmp, 'apps');
+  meta40kdc = join(tmp, '_meta.json');
   const app = fixtureApp(tmp);
   dist = join(tmp, 'dist');
   // build-all.mjs's way: the config file, with build.outDir overridden inline
@@ -107,7 +118,7 @@ test('chunks: the data module gets a stable data-* chunk, the worker one ES work
 });
 
 test('check-dist passes on the fixture build', () => {
-  const { problems } = checkDist({ dist, apps: ['calc'], appsRoot, log: quiet });
+  const { problems } = checkDist({ dist, apps: ['calc'], appsRoot, meta40kdc, log: quiet });
   assert.deepEqual(problems, []);
 });
 
@@ -122,9 +133,9 @@ test('A2 + A6: the CLI --outDir release build (W40K_VERSION_OVERRIDE) lands in d
   assert.ok(readFileSync(join(dist, 'calc', 'sw.js'), 'utf8').includes(`const CACHE = 'w40k-calc-${HEAD}';`), 'the normal build is untouched');
   const stable = (d) => assetsOf(d).filter(f => /^data-.*\.js$/.test(f)).sort();
   assert.deepEqual(stable(next), stable(join(dist, 'calc')));
-  assert.deepEqual(checkDist({ dist: join(tmp, 'dist-next'), apps: ['calc'], appsRoot, version: '9.9.9', log: quiet }).problems, []);
+  assert.deepEqual(checkDist({ dist: join(tmp, 'dist-next'), apps: ['calc'], appsRoot, meta40kdc, version: '9.9.9', log: quiet }).problems, []);
   // and dist-next is NOT release HEAD: check-dist with the default version fails on it
-  assert.ok(checkDist({ dist: join(tmp, 'dist-next'), apps: ['calc'], appsRoot, log: quiet }).problems.length > 0);
+  assert.ok(checkDist({ dist: join(tmp, 'dist-next'), apps: ['calc'], appsRoot, meta40kdc, log: quiet }).problems.length > 0);
 });
 
 // ---- check-dist catches what it is there for (each on a fresh copy of the fixture build) -----------------
@@ -132,7 +143,7 @@ function broken(mutate) {
   const d = mkdtempSync(join(tmp, 'broken-'));
   cpSync(dist, d, { recursive: true });
   mutate(join(d, 'calc'), d);
-  return checkDist({ dist: d, apps: ['calc'], appsRoot, log: quiet }).problems.join('\n');
+  return checkDist({ dist: d, apps: ['calc'], appsRoot, meta40kdc, log: quiet }).problems.join('\n');
 }
 const lazyChunk = (c) => assetsOf(c).find(f => /^lazy-.*\.js$/.test(f));
 const appChunk = (c) => assetsOf(c).find(f => /^app-.*\.js$/.test(f));
@@ -177,10 +188,57 @@ test('check-dist: global rules (sw.js at /, legacy module URL, over 15 MiB, lost
   assert.match(broken((c) => { const a = assetsOf(c).find(f => f.startsWith('worker-')); cpSync(join(c, 'assets', a), join(c, 'assets', 'worker-zzzzzzzz.js')); }), /exactly one assets\/worker/);
 });
 
+// (S10, final audit) the 40kdc data checks run whenever the app is marked data40kdc in apps.mjs (the calc is), so
+// they cannot pass by finding nothing: the old check only ran when a data-40kdc-data chunk and _meta.json existed.
+test('the fixture ships the 40kdc shape: a data-40kdc-data chunk and one assets/<name>-<hash>.json per _meta.json chunk', () => {
+  const assets = assetsOf(join(dist, 'calc'));
+  assert.equal(assets.filter(f => /^data-40kdc-data-[\w-]+\.js$/.test(f)).length, 1, assets.join(' '));
+  for (const n of ['units', 'misc']) assert.equal(assets.filter(f => new RegExp(`^${n}-[\\w-]{8,}\\.json$`).test(f)).length, 1, `${n}: ${assets.join(' ')}`);
+  const out = [];
+  assert.deepEqual(checkDist({ dist, apps: ['calc'], appsRoot, meta40kdc, log: (m) => out.push(m) }).problems, []);
+  assert.ok(out.some(l => /calc: 40kdc RAW_DATA ships as 2 JSON chunks/.test(l)), out.join('\n'));
+});
+
+// every built file whose name or content names `from` gets `to` instead: a build whose chunk group has another name
+function renameEverywhere(d, from, to) {
+  const walk = (p) => readdirSync(p, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(p, e.name)) : [join(p, e.name)]);
+  for (const f of walk(d)) {
+    if (/\.(js|html|css|json|webmanifest)$/.test(f)) { const t = readFileSync(f, 'utf8'); if (t.includes(from)) writeFileSync(f, t.replaceAll(from, to)); }
+    const b = f.slice(f.lastIndexOf('/') + 1);
+    if (b.startsWith(from)) renameSync(f, join(dirname(f), to + b.slice(from.length)));
+  }
+}
+
+test('check-dist: the 40kdc chunk group renamed (references rewritten, so the crawl and SHELL still hold) fails', () => {
+  const p = broken((c) => renameEverywhere(c, 'data-40kdc-data-', 'data-40kdc-renamed-'));
+  // the only problem: nothing else notices, which is how the old check passed vacuously
+  assert.equal(p, 'calc: bundles the 40kdc data (data40kdc in tools/vite/apps.mjs) but has no assets/data-40kdc-data-*.js chunk (chunk group renamed in tools/vite/app-preset.mjs, or the data no longer bundled?)');
+});
+
+test('check-dist: a RAW_DATA JSON chunk renamed or missing fails', () => {
+  assert.match(broken((c) => renameEverywhere(c, 'units-', 'unitz-')), /40kdc RAW_DATA chunk units: 0 assets\/units-<hash>\.json files/);
+  assert.match(broken((c) => { for (const f of assetsOf(c).filter(n => /^misc-.*\.json$/.test(n))) unlinkSync(join(c, 'assets', f)); }), /40kdc RAW_DATA chunk misc: 0 assets/);
+});
+
+test('check-dist: a missing _meta.json fails for an app that ships the 40kdc data', () => {
+  const p = checkDist({ dist, apps: ['calc'], appsRoot, meta40kdc: join(tmp, 'no-such', '_meta.json'), log: quiet }).problems.join('\n');
+  assert.match(p, /calc: bundles the 40kdc data but .*_meta\.json is missing/);
+});
+
+test('check-dist: an app not marked data40kdc that ships the chunk fails (apps.mjs stays the truth)', () => {
+  const p = checkDist({ dist, apps: ['calc'], appsRoot, meta40kdc, dc40kApps: [], log: quiet }).problems.join('\n');
+  assert.match(p, /calc: \.\/assets\/data-40kdc-data-[\w-]+\.js ships the 40kdc data, but the app is not marked data40kdc/);
+});
+
+test('apps.mjs: the builder and the calc bundle the 40kdc data, Terrain Setup does not', () => {
+  assert.deepEqual(APPS.filter(a => a.data40kdc).map(a => a.id), ['builder', 'calc']);
+  assert.deepEqual(APPS.filter(a => a.data40kdc === false).map(a => a.id), ['terrain']);
+});
+
 test('check-dist: an empty dist (no apps yet) passes; a missing app build fails', () => {
   const empty = mkdtempSync(join(tmp, 'empty-'));
-  assert.deepEqual(checkDist({ dist: empty, apps: [], appsRoot, log: quiet }).problems, []);
-  assert.match(checkDist({ dist: empty, apps: ['calc'], appsRoot, log: quiet }).problems.join('\n'), /index\.html missing/);
+  assert.deepEqual(checkDist({ dist: empty, apps: [], appsRoot, meta40kdc, log: quiet }).problems, []);
+  assert.match(checkDist({ dist: empty, apps: ['calc'], appsRoot, meta40kdc, log: quiet }).problems.join('\n'), /index\.html missing/);
 });
 
 test('crawlApp follows HTML, static and dynamic imports, Vite preload deps, new URL and CSS', () => {
@@ -201,5 +259,5 @@ test('the kill switch build: PWA_KILLSWITCH=calc writes killswitch-sw.js at sw.j
   assert.ok(sw.includes('w40k-killswitch') && sw.includes(`const REPLACES = 'w40k-calc-${HEAD}';`));
   assert.ok(sw.includes("k.startsWith('w40k-calc-')") && sw.includes('registration.unregister()') && sw.includes('.navigate('));
   assert.ok(!sw.includes('w40k-terrain-'));
-  assert.deepEqual(checkDist({ dist: join(tmp, 'dist-kill'), apps: ['calc'], appsRoot, log: quiet }).problems, []);
+  assert.deepEqual(checkDist({ dist: join(tmp, 'dist-kill'), apps: ['calc'], appsRoot, meta40kdc, log: quiet }).problems, []);
 });

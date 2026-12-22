@@ -1,13 +1,14 @@
-// Combat Calc "Ask for a plan": the request the Board builds (public/calc/advise.mjs).
+// Combat Calc "Ask for a plan": the request the Board builds (web/apps/calc/src/advise.mjs; public/calc/ before
+// Phase 0 S7), checked against the server side that answers it (server/calc-advise.js), so it stays in server/tests.
 // Run: node --test server/tests/calc-advisepayload.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 
-const P = await import(new URL('../public/calc/advise.mjs', import.meta.url).href);
-const N = await import(new URL('../public/calc/nextturn.mjs', import.meta.url).href);
-const B = await import(new URL('../public/calc/board.mjs', import.meta.url).href);
+const P = await import(new URL('../../web/apps/calc/src/advise.mjs', import.meta.url).href);
+const N = await import(new URL('../../web/apps/calc/src/nextturn.mjs', import.meta.url).href);
+const B = await import(new URL('../../web/packages/geometry/src/board.mjs', import.meta.url).href);
 
 const dep = B.DEPLOYMENTS.hammer_anvil;
 const OBJS = [{ id: 'hA', cls: 'home', side: 'A', label: 'Your home', x: 22, y: 6, host: [] }, { id: 'c', cls: 'central', side: null, label: 'Centre', x: 22, y: 30, host: [] }, { id: 'hB', cls: 'home', side: 'B', label: 'Their home', x: 22, y: 54, host: [] }];

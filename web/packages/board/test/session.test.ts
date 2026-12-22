@@ -10,6 +10,7 @@ import { B, engineTables } from './support/cf-g01.ts';
 const MOVEMENT = 7;
 const K = firstActionInPhase(B, MOVEMENT);
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 const strip = (a: { [k: string]: any }) => {
   const c = { ...a };
   delete c._replay_diffs;
@@ -45,6 +46,7 @@ test('drag-move: a legal whole-unit move goes through the engine; an illegal one
   const before = s.hash;
   assert.equal(before, s.entryHash);
   const unit = 'U_PROSECUTORS_A';
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   const pos0 = s.state.units[unit].models.map((m: any) => [m.position.x, m.position.y]);
 
   const far = s.trial(unitMoveActions(s.state, unit, 0, 2000, true));
@@ -56,6 +58,7 @@ test('drag-move: a legal whole-unit move goes through the engine; an illegal one
   const v = s.dispatchAll(unitMoveActions(s.state, unit, dx, dy, true));
   assert.ok(v.valid, v.reason);
   assert.notEqual(s.hash, before);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   const pos1 = s.state.units[unit].models.map((m: any) => [m.position.x, m.position.y]);
   pos1.forEach((p: number[], i: number) => {
     assert.ok(Math.abs(p[0] - (pos0[i][0] + dx)) < 0.01 && Math.abs(p[1] - (pos0[i][1] + dy)) < 0.01, `model ${i} moved by the drag`);
