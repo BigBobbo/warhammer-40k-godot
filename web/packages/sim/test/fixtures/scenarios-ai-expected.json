@@ -9,6 +9,11 @@
   "at": 1,
   "cause": "the AI plays on into a phase the AI driver cannot act in yet (get_available_actions for SHOOTING: Y4 (ShootingPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)))"
  },
+ "shooting_phase_summary_table": {
+  "outcome": "unsupported",
+  "at": 9,
+  "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase member 'awaiting_reactive_stratagem' has no engine equivalent (phase 8))"
+ },
  "vehicle_collision_toggle": {
   "outcome": "unsupported",
   "at": 4,

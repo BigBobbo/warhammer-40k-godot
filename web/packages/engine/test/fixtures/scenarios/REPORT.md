@@ -32,17 +32,16 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 6, 7, 9): 419 run
 
-- pass: 387
-- fail: 14
+- pass: 390
+- fail: 10
 - blocked (UnportedRuleError of another item): 0
-- unsupported (reached a Godot member / call with no engine equivalent): 18
+- unsupported (reached a Godot member / call with no engine equivalent): 19
 - harness error: 0
 
 ### fail
 
 | scenario | step | detail |
 |---|---|---|
-| infantry_enters_ruin_wall | 14 expect_action_result | last_result[success]: expected false, got true |
 | iss074_aircraft_reserve_cycle_11e | 18 expect_action_result | last_result[success]: expected true, got false |
 | reinforcement_no_overlap | 18 expect_action_result | last_result[success]: expected true, got false |
 | sm11e_ab_a_movement_cards | 4 execute_script | script error: invalid access to property or key 'window_id' |
@@ -53,9 +52,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | sm11e_ab_c_combat_embarkation | 10 execute_script | script error: invalid access to property or key 'window_id' |
 | sm11e_ab_c_command_cards | 5 execute_script | script error: invalid access to property or key 'window_id' |
 | sm11e_ab_c_movement_cards | 4 execute_script | script error: invalid access to property or key 'window_id' |
-| sw11e_ab_command_cards | 5 execute_script | script error: invalid access to property or key 'window_id' |
-| sw11e_ab_movement_cards | 4 execute_script | script error: invalid access to property or key 'window_id' |
-| sw11e_ab_slayers_oath | 4 execute_script | script error: invalid access to property or key 'window_id' |
 
 ### unsupported
 
@@ -69,6 +65,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | iss065_at_half_battleshock_11e | 8 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
 | iss067_scout_only_reserve_no_skip | 4 execute_script | GameState.get_scout_units_for_player() has no engine equivalent here |
 | iss067_scout_reserve_skippable_handoff | 11 execute_script | phase._should_complete_phase() has no engine equivalent |
+| iss067_scout_reserves_11e | 6 execute_script | get_available_actions for phase 4 is not ported |
 | iss068_infiltrators_8in_11e | 11 execute_script | phase._validate_infiltrators_position() has no engine equivalent |
 | iss069_lone_operative_range_11e | 6 execute_script | RulesEngine.get_lone_operative_range() (rules queries are checked by the engine's own tests) |
 | ork11e_no_stale_boot_stratagems | 4 execute_script | StratagemManager.stratagems |

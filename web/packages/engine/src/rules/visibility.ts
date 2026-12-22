@@ -18,12 +18,15 @@
 // formatted Vector2 can make two nearly equal positions share an entry; that
 // cache collision is not reproduced).
 
+import { isTrackedState, stateEpoch } from '../core/epoch.ts';
 import { distSq, isZero } from '../compat/f32.ts';
 import type { V } from '../compat/f32.ts';
 import { gdFormat, str } from '../compat/format.ts';
-import { buildPairContext, buildPairContextPx, lineOfSight11e, lineOfSight11ePx, losShape, samplePointsPx } from '../geometry/los.ts';
-import { buildAreaGroupMap, categoryOf, obscuredByDense11e, piecesModelWithin, prepPieces } from '../geometry/terrain.ts';
-import type { PxPiece, TerrainPiece } from '../geometry/terrain.ts';
+import { buildPairContext, buildPairContextPx, lineClear11ePx, lineOfSight11e, losShape, samplePointsPx } from '../geometry/los.ts';
+import { buildAreaGroupMap, categoryOf, modelTerrainKey, modelTerrainPx, obscuredByDense11e, piecesModelWithin, prepPieces } from '../geometry/terrain.ts';
+import type { ModelTerrainPx, PxPiece, TerrainPiece } from '../geometry/terrain.ts';
+import type { GeomModel } from '../geometry/bases.ts';
+import type { PairContext11e } from '../geometry/los.ts';
 import { pxToInches } from '../geometry/bases.ts';
 import { toPx } from '../compat/f32.ts';
 import { modelDistancePxState } from './state-geometry.ts';
@@ -101,6 +104,44 @@ function prepared(board: Dict, memo: TargetingMemo): PreparedTerrain {
   return hit;
 }
 
+/** Per prepared terrain: model footprint by modelTerrainKey (position + base size; capped). */
+const modelTerrainMemo = new WeakMap<PreparedTerrain, Map<string, ModelTerrainPx | null>>();
+
+/** modelTerrainPx over the prepared pieces, memoised per terrain on the model's position and base. */
+function modelTerrain(m: GeomModel, pt: PreparedTerrain): ModelTerrainPx | null {
+  const key = modelTerrainKey(m);
+  if (key === null) return null;
+  let table = modelTerrainMemo.get(pt);
+  if (table === undefined) {
+    table = new Map();
+    modelTerrainMemo.set(pt, table);
+  }
+  let hit = table.get(key);
+  if (hit === undefined) {
+    hit = modelTerrainPx(m, pt.px);
+    if (table.size < 100000) table.set(key, hit);
+  }
+  return hit;
+}
+
+/** buildPairContextPx(shooter, target, pt.px, pt.groupMap) from the two models' cached footprints. */
+function pairContextOf(shooter: GeomModel, target: GeomModel, pt: PreparedTerrain): PairContext11e {
+  const excludeGroups = new Set<string>();
+  const excludeFeatureIds = new Set<string>();
+  for (const m of [shooter, target]) {
+    const t = modelTerrain(m, pt);
+    if (t === null) continue;
+    for (const p of t.overlap) excludeGroups.add(pt.groupMap.get(p.id) ?? 'id:' + p.id);
+    for (const id of t.centerIn) excludeFeatureIds.add(id);
+  }
+  return {
+    groupMap: pt.groupMap,
+    excludeGroups,
+    excludeFeatureIds,
+    groundLevel: Number(shooter.elevation_inches ?? 0.0) < 3.0 && Number(target.elevation_inches ?? 0.0) < 3.0,
+  };
+}
+
 /**
  * The terrain array the rules read: board.terrain_features, or, when the board
  * has none (a full game state keeps it under state.board), what Godot's
@@ -138,7 +179,7 @@ export function enhancedHasLos(shooterModel: Dict, targetModel: Dict, pt: Prepar
   const sg = geomModel(shooterModel);
   const tg = geomModel(targetModel);
   const sp = samplePointsPx(losShape(sg), sPos, sg.rotation ?? 0.0, losShape(tg), tPos, tg.rotation ?? 0.0);
-  const ctx = buildPairContextPx(sg, tg, pt.px, pt.groupMap);
+  const ctx = pairContextOf(sg, tg, pt); // = buildPairContextPx(sg, tg, pt.px, pt.groupMap)
   let x0 = Math.min(sPos.x, tPos.x);
   let y0 = Math.min(sPos.y, tPos.y);
   let x1 = Math.max(sPos.x, tPos.x);
@@ -156,9 +197,9 @@ export function enhancedHasLos(shooterModel: Dict, targetModel: Dict, pt: Prepar
     if (b[0] > x1 + BOX_SLACK_PX || b[2] < x0 - BOX_SLACK_PX || b[1] > y1 + BOX_SLACK_PX || b[3] < y0 - BOX_SLACK_PX) continue;
     near.push(pt.px[i]);
   }
-  if (lineOfSight11ePx(sPos, tPos, near, ctx).hasLos) return true;
+  if (lineClear11ePx(sPos, tPos, near, ctx)) return true;
   for (const a of sp.shooter) {
-    for (const b of sp.target) if (lineOfSight11ePx(a, b, near, ctx).hasLos) return true;
+    for (const b of sp.target) if (lineClear11ePx(a, b, near, ctx)) return true;
   }
   return false;
 }
@@ -194,10 +235,12 @@ export function isModelHidden(model: Dict, unit: Dict, board: Dict, deps: Visibi
   const curIdx = vInt(get(meta, 'battle_round', 1)) * 2 + (vInt(get(meta, 'active_player', 0)) === 1 ? 0 : 1);
   const lastShotIdx = vInt(get(flags, 'last_shot_idx', -100));
   if (curIdx - lastShotIdx < 2) return false;
-  const features = terrainOf(board, deps.memo);
-  const within = piecesModelWithin(geomModel(model), features);
+  const pt = prepared(board, deps.memo);
+  const features = pt.pieces;
+  // = piecesModelWithin(geomModel(model), features), from the cached footprint
+  const within = (modelTerrain(geomModel(model), pt)?.overlap ?? []).map((p) => p.src);
   if (within.length === 0) return false;
-  const groupMap = buildAreaGroupMap(features);
+  const groupMap = pt.groupMap; // buildAreaGroupMap(features), built once per terrain array
   const groups = new Set<string>();
   for (const p of within) groups.add(groupMap.get(String(p.id ?? '')) ?? '');
   for (const p of features) {
@@ -241,8 +284,18 @@ export function detectionRangeInchesFor(model: Dict, unit: Dict, observerModel: 
 /** TerrainManager.hidden_model_visible_to: a hidden model is visible only within the detection range. */
 export function hiddenModelVisibleTo(model: Dict, unit: Dict, observerModel: Dict, board: Dict, deps: VisibilityDeps): boolean {
   if (!isModelHidden(model, unit, board, deps)) return true;
+  // detectionRangeInchesFor with the Gone to Ground (dense terrain between) test only when its
+  // answer matters: the range is one of two values (with / without the -3"), so a distance
+  // within the smaller or beyond the larger decides alone. Same arithmetic as detectionRangeInchesFor.
+  const d = modelDistancePxState(observerModel, model);
+  const base = detectionRangeBaseInches(unit);
+  const bonus = hookSum(deps.env, 'detection_range_bonus', unit);
+  const far = Math.max(base + bonus, DETECTION_RANGE_FLOOR_INCHES) * 40;
+  if (d > far) return false;
+  const near = Math.max(base - GONE_TO_GROUND_PENALTY_INCHES + bonus, DETECTION_RANGE_FLOOR_INCHES) * 40;
+  if (d <= near) return true;
   const detPx = detectionRangeInchesFor(model, unit, observerModel, board, deps) * 40;
-  return modelDistancePxState(observerModel, model) <= detPx;
+  return d <= detPx;
 }
 
 // ── model LoS ────────────────────────────────────────────────────────────
@@ -359,7 +412,95 @@ export interface VisibilityVerdict {
  * (0, 0)) within `rangeIn` of an alive target model (not at (0, 0)); Indirect
  * Fire needs range only; otherwise the hidden gate and base-aware LoS.
  */
+/**
+ * Non-Indirect checkTargetVisibilityCore, per (board, state epoch, terrain array, codex
+ * context, actor unit dict, target unit dict), for TRACKED states only (core/epoch.ts:
+ * states the pipeline runs on, whose every write bumps the epoch; any state change, a new
+ * terrain array or a replaced unit dict starts afresh).
+ *
+ * The verdict is "some alive, positioned (actor, target) model pair at distance <= range
+ * whose target model is not hidden from the actor model and that has LoS". The range is
+ * the only input that varies between weapons and the per-pair tests (hidden, LoS) log
+ * nothing, so the scan keeps the positioned pairs sorted by distance and evaluates the
+ * tests lazily in that order, only as far as a query's range reaches: visible at r <=> the
+ * nearest pair that passes both tests is at distance <= r. Same answer as the loop in
+ * model order (which returns at its first passing pair within range), fewer tests.
+ */
+interface PairScan {
+  /** Positioned alive pairs with a comparable distance, nearest first. */
+  pairs: Array<{ am: Dict; tm: Dict; d: number }>;
+  /** pairs[0 .. next) were tested and failed. */
+  next: number;
+  /** Distance of the nearest pair that passed, if found. */
+  found: number | null;
+}
+interface VisibilityEpochMemo {
+  epoch: number;
+  terrain: unknown[] | null;
+  byCtx: Map<unknown, WeakMap<Dict, WeakMap<Dict, PairScan>>>;
+}
+const visibilityEpochMemo = new WeakMap<object, VisibilityEpochMemo>();
+
+function pairScanFor(board: Dict, actor: Dict, target: Dict, deps: VisibilityDeps): PairScan | null {
+  if (!isTrackedState(board)) return null;
+  const epoch = stateEpoch(board);
+  const terrain = rawTerrain(board);
+  let m = visibilityEpochMemo.get(board);
+  if (m === undefined || m.epoch !== epoch || m.terrain !== terrain) {
+    m = { epoch, terrain, byCtx: new Map() };
+    visibilityEpochMemo.set(board, m);
+  }
+  const ctxKey = deps.env?.ctx ?? null;
+  let byActor = m.byCtx.get(ctxKey);
+  if (byActor === undefined) {
+    byActor = new WeakMap();
+    m.byCtx.set(ctxKey, byActor);
+  }
+  let byTarget = byActor.get(actor);
+  if (byTarget === undefined) {
+    byTarget = new WeakMap();
+    byActor.set(actor, byTarget);
+  }
+  let scan = byTarget.get(target);
+  if (scan === undefined) {
+    const pairs: PairScan['pairs'] = [];
+    for (const am of get(actor, 'models', []) as Dict[]) {
+      if (!truthy(get(am, 'alive', true))) continue;
+      if (isZero(modelPosPx(am))) continue;
+      for (const tm of get(target, 'models', []) as Dict[]) {
+        if (!truthy(get(tm, 'alive', true))) continue;
+        if (isZero(modelPosPx(tm))) continue;
+        const d = modelDistancePxState(am, tm);
+        if (!Number.isNaN(d)) pairs.push({ am, tm, d }); // NaN is never <= a range
+      }
+    }
+    pairs.sort((x, y) => x.d - y.d);
+    scan = { pairs, next: 0, found: null };
+    byTarget.set(target, scan);
+  }
+  return scan;
+}
+
+function scanVisible(scan: PairScan, rangePx: number, target: Dict, board: Dict, deps: VisibilityDeps): boolean {
+  if (scan.found !== null) return scan.found <= rangePx;
+  while (scan.next < scan.pairs.length && scan.pairs[scan.next].d <= rangePx) {
+    const { am, tm, d } = scan.pairs[scan.next];
+    if (hiddenModelVisibleTo(tm, target, am, board, deps) && checkLineOfSight(am, tm, board, deps)) {
+      scan.found = d;
+      return true;
+    }
+    scan.next++;
+  }
+  return false;
+}
+
 export function checkTargetVisibilityCore(actor: Dict, target: Dict, rangeIn: number, isIndirect: boolean, weaponName: unknown, board: Dict, deps: VisibilityDeps): VisibilityVerdict {
+  const scan = isIndirect ? null : pairScanFor(board, actor, target, deps);
+  if (scan !== null) return scanVisible(scan, rangeIn * 40, target, board, deps) ? { visible: true, reason: '' } : { visible: false, reason: 'No valid targets in range and LoS' };
+  return checkTargetVisibilityUncached(actor, target, rangeIn, isIndirect, weaponName, board, deps);
+}
+
+function checkTargetVisibilityUncached(actor: Dict, target: Dict, rangeIn: number, isIndirect: boolean, weaponName: unknown, board: Dict, deps: VisibilityDeps): VisibilityVerdict {
   const rangePx = rangeIn * 40;
   for (const am of get(actor, 'models', []) as Dict[]) {
     if (!truthy(get(am, 'alive', true))) continue;

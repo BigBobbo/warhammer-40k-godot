@@ -47,6 +47,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 PROJECT = os.path.join(REPO, "40k")
 GODOT_BIN = "/root/.cache/godot/Godot_v4.4.1-stable_linux.x86_64"
+# Phase 7: AI_LAB_RUNNER=node uses the Node runner (web/tools/ai-lab/bench-game.ts).
+# Rollouts pass --bench-override, which the Node runner refuses (not ported yet):
+# keep the default (godot) for rollouts until it is.
+AI_LAB_RUNNER = os.environ.get("AI_LAB_RUNNER", "godot")
+NODE_BENCH = os.path.join(REPO, "web", "tools", "ai-lab", "bench-game.ts")
 sys.path.insert(0, HERE)
 from run_lanes import userdata_dir  # noqa: E402
 
@@ -100,7 +105,8 @@ def run_branch(fixture: str, branch: str, seed: int, override_path: str, stop_ro
     out_rel = "%s/%s_%d.json" % (out_dir_rel, branch, seed)
     result_path = os.path.join(ud, out_rel)
     record_path = result_path.replace(".json", ".record.json")
-    cmd = godot_cmd() + ["--headless", "--quiet", "--path", PROJECT, "--", "--ai-benchmark",
+    prefix = ["node", NODE_BENCH] if AI_LAB_RUNNER == "node" else godot_cmd() + ["--headless", "--quiet", "--path", PROJECT, "--"]
+    cmd = prefix + ["--ai-benchmark",
                          "--bench-fixture=%s" % fixture, "--bench-seed=%d" % seed,
                          "--bench-difficulty=3", "--bench-time-scale=6",
                          "--bench-max-seconds=%g" % max_seconds, "--bench-out=%s" % out_rel,

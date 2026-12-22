@@ -17,7 +17,6 @@ import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } f
 import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts';
 import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
 import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
-import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
 import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting/phase.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
@@ -49,6 +48,7 @@ import { scoutReserveUnitsForPlayer, unitHasInfiltrators, unitHasScout, unitMust
 import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
 import { movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
+import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
 import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets } from '../../../src/rules/targeting.ts';
 import type { TargetingDeps } from '../../../src/rules/targeting.ts';
@@ -440,14 +440,15 @@ export class ScenarioRun {
             throw new UnsupportedScript(`get_available_actions for phase ${ph} is not ported`);
           }
           case 'get_unit': return run.state.units[String(a[0])] ?? {};
+          case 'get_eligible_charge_units':
+            if (Number(run.state.meta.phase) !== Phase.CHARGE) throw new UnsupportedScript('get_eligible_charge_units outside the Charge phase');
+            return eligibleChargeUnits(run.ctx, run.state);
         }
         // DeploymentPhase.get_undeployed_unit_names (Y2, src/phases/setup/deployment.ts)
         if (n === 'get_undeployed_unit_names') return deploymentUndeployedUnitNames(run.state, a.length > 0 ? Number(a[0]) : 0);
         // FormationsPhase._get_declared_reserves_points / _count (Y2, src/phases/setup/formations.ts)
         if (Number(run.state.meta.phase) === Phase.FORMATIONS && n === '_get_declared_reserves_points') return declaredReservesPoints(run.ctx, run.state, Number(a[0]));
         if (Number(run.state.meta.phase) === Phase.FORMATIONS && n === '_get_declared_reserves_count') return declaredReservesCount(run.state, Number(a[0]));
-        // ChargePhase.get_eligible_charge_units (Y5, src/phases/charge/phase.ts)
-        if (Number(run.state.meta.phase) === Phase.CHARGE && n === 'get_eligible_charge_units') return eligibleChargeUnits(run.ctx, run.state);
         // ScoringPhase._get_incoherent_human_units (Y1, src/phases/scoring/scoring.ts)
         if (Number(run.state.meta.phase) === Phase.SCORING && n === '_get_incoherent_human_units') return incoherentHumanUnits(run.ctx, run.state);
         // FightPhase queries (src/phases/fight/preview.ts)

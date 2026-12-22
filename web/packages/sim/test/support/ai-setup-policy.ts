@@ -1,14 +1,15 @@
-// TEMPORARY (until AI4's driver lands): the setup-phase AI as a sim Policy,
+// The setup-phase AI (and the Command-phase decider) as a sim Policy,
 // assembled from the ported @w40k/ai pieces the same way
 // packages/ai/test/support/setup-oracle.ts drives them (decide() + the
-// failed-deployment fallback chain). Replace with policyFromDriver(<AI4
-// driver>) when it exists. Phases the AI has not ported throw
-// AiNotPortedError, which ends the play-out with stop "error".
+// failed-deployment fallback chain), with AI4's engine ports and available
+// actions. Whole games are AI4's AiDriver (driver mode); this policy stops
+// with an error at MOVEMENT. Anything the AI has not ported throws
+// AiNotPortedError / UnportedRuleError, which ends the play-out with stop "error".
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
-import { Phase } from '@w40k/engine/state';
+import { Phase, PHASE_NAMES } from '@w40k/engine/state';
 import { deploymentAvailableActions, deploymentPhase, firstTurnAvailableActions, formationsAvailableActions, rollOffAvailableActions } from '@w40k/engine/phases/setup';
 import { fromBundle } from '@w40k/engine/replay';
 import { createAiContext } from '@w40k/ai/context';
@@ -19,6 +20,9 @@ import { loadConfigOverrides } from '@w40k/ai/params';
 import { setAiSeed } from '@w40k/ai/rng';
 import { decide } from '@w40k/ai/decide';
 import { handleFailedDeployment } from '@w40k/ai/driver/deploy-fallback';
+import { availableActions } from '@w40k/ai/driver/available';
+import { enginePorts } from '@w40k/ai/ports/engine';
+import { nodeLoadoutContext } from '@w40k/engine/replay';
 import type { Submit } from '@w40k/ai/driver/deploy-fallback';
 import type { AbilityEffectsTable } from '@w40k/ai/eval/abilities';
 import type { Policy } from '../../src/policy.ts';
@@ -50,19 +54,12 @@ function available(ctx: EngineContext, state: State, phase: number): Obj[] {
     case Phase.ROLL_OFF: return rollOffAvailableActions(state);
     case Phase.DEPLOYMENT: return deploymentAvailableActions(state);
     case Phase.FIRST_TURN_ROLLOFF: return firstTurnAvailableActions(state).map((a) => ({ ...a, player: Number(state.meta.active_player) }));
-    // FIGHT / SCORING: the registered handler's get_available_actions (the AI fight / scoring
-    // deciders need them to propose END_FIGHT / END_SCORING). COMMAND - CHARGE keep [] : with
-    // their actions the AI Command decider reaches SecondaryMissionManager.is_initialized
-    // (NOT-PORTED, AI side) and the Movement / Shooting / Charge deciders make a play-out
-    // run for minutes.
-    case Phase.FIGHT:
-    case Phase.SCORING: {
-      const h = ctx.registry.get(phase) as { availableActions?: (c: EngineContext, s: State) => Obj[] } | undefined;
-      return h?.availableActions ? h.availableActions(ctx, state) : [];
-    }
-    default: return [];
+    // Battle phases: PhaseManager.get_available_actions as AI4's driver answers it (NotPortedError where no phase provides one).
+    default: return availableActions(ctx, state) as Obj[];
   }
 }
+
+const DRIVER_PHASES: ReadonlySet<number> = new Set([Phase.MOVEMENT, Phase.SHOOTING, Phase.CHARGE, Phase.FIGHT, Phase.SCORING]);
 
 /** One seat's setup AI for one play-out. */
 export function aiSetupPolicy(aiSeed: number): Policy {
@@ -75,12 +72,12 @@ export function aiSetupPolicy(aiSeed: number): Policy {
     decide(view) {
       const { ctx, state, player } = view;
       const phase = Number(state.meta.phase);
-      // 11e Rapid Ingress (end of the opponent's Movement phase): the named player's pause is answered
-      // first (declined: this policy places no reinforcements). The driver may ask either seat
-      // (@w40k/sim decidingPlayer asks the named one), so the decline is sent for the named player.
-      const mv = (state.phase_state?.movement ?? {}) as Obj;
-      if (phase === Phase.MOVEMENT && mv._awaiting_rapid_ingress === true) return { type: 'DECLINE_RAPID_INGRESS', player: Number(mv._rapid_ingress_player) } as Action;
-      const c = createAiContext({ mem, data, abilityEffects: effects, engine: ctx, state });
+      // Scope: the setup phases and COMMAND (decide() on the phase's real available actions).
+      // From MOVEMENT on a decision is more than one action (the driver stages model moves,
+      // confirms, answers windows): that is AI4's AiDriver (driver mode), not this policy.
+      if (DRIVER_PHASES.has(phase)) throw new Error(`ai-setup policy: ${PHASE_NAMES[phase] ?? phase} needs the AI driver (driver mode)`);
+      // The engine-backed rules / secondaries ports, as AI4's driver builds its AiContext.
+      const c = createAiContext({ mem, data, abilityEffects: effects, engine: ctx, state, ports: enginePorts(ctx, state, nodeLoadoutContext()) });
       const failed = mem.driver.failedDeployUnitIds;
       const acts = available(ctx, state, phase).filter((a) => !(['DEPLOY_UNIT', 'PLACE_IN_RESERVES'].includes(a.type) && failed.includes(a.unit_id)));
       const decision = decide(c, phase, structuredClone(state), acts, player) as Obj;

@@ -133,19 +133,22 @@ export function payloadRngSeed(action: Action): number {
  */
 export function baseEnter(ctx: EngineContext, state: State, tx: Tx, phase: number): void {
   const env = { ctx, state };
+  // SMDetachmentsB.on_phase_enter (Tactical Insight doctrine sync, BasePhase.gd:90): Godot runs it
+  // after the Custodes / SW / SMDetachmentsA entries (none reads doctrines) and before the SM
+  // modules' entries that may; here before all of them.
+  if (ctx.codex.has('on_phase_enter')) tx.apply('phase_enter', ctx.codex.each('on_phase_enter', env, phase));
   if (ctx.codex.has('phase_start_entries')) {
-    const entries = ctx.codex.concat('phase_start_entries', env, phase) as unknown[];
+    // BasePhase.gd:83-100: each module sees the entries queued so far (no player queued twice).
+    const deferred = state.phase_state?.base?._ev_deferred;
+    const entries = ctx.codex.accumulate('phase_start_entries', env, phase, Array.isArray(deferred) ? deferred : []) as unknown[];
     // Queued as event windows when the phase runs the window framework
     // (src/engine/windows/handler.ts resets phase_state.base before this and
     // flushes after the phase's own entry); otherwise nothing would open them.
     if (entries.length > 0) {
-      const deferred = state.phase_state?.base?._ev_deferred;
       if (!Array.isArray(deferred)) unported('2.8 event windows', 'BasePhase.enter_phase phase_start_entries', `${entries.length} start-of-phase window(s) for phase ${phase} (handler not wrapped by withStratagemWindows)`);
       tx.apply('phase_enter', [{ op: 'set', path: 'phase_state.base._ev_deferred', value: [...deferred, ...entries] }]);
     }
   }
-  // SMDetachmentsB.on_phase_enter (Tactical Insight doctrine sync): diffs.
-  if (ctx.codex.has('on_phase_enter')) tx.apply('phase_enter', ctx.codex.each('on_phase_enter', env, phase));
 }
 
 /** BasePhase.exit_phase (BasePhase.gd:112-123), after the phase's own _on_phase_exit. */
