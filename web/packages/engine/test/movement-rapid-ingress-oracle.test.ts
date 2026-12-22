@@ -20,7 +20,8 @@ import { movementPhase } from '../src/phases/movement/index.ts';
 import { Phase } from '../src/state/schema.ts';
 
 type Dict = { [k: string]: any };
-const DIRS = ['./fixtures/replay/', './fixtures/replay-astartes/'].map((d) => new URL(d, import.meta.url));
+// replay-legacy-2.0: the exporter 2.0.0 recordings R1 re-recorded as 2.1.0 (both corpora are covered).
+const DIRS = ['./fixtures/replay/', './fixtures/replay-astartes/', './fixtures/replay-legacy-2.0/'].map((d) => new URL(d, import.meta.url));
 const files = DIRS.flatMap((d) => readdirSync(fileURLToPath(d)).filter((f) => f.endsWith('.json.gz')).map((f) => new URL(f, d)));
 
 const near = (a: unknown, b: unknown): boolean => {
@@ -70,6 +71,7 @@ test('every unrecorded Rapid Ingress set-up of the recorded games is inferred an
   }
   assert.ok(cases >= 4, `${cases} unrecorded Rapid Ingress set-ups`);
   // The SHOOTING entries Y4 / Z3b saw stop (Space Wolves games; g30's placement recorded per coordinate).
-  for (const k of ['g25@345', 'g26@585', 'g28@240', 'g30@628']) assert.ok(seen.has(k), `${k} covered (${[...seen].join(', ')})`);
+  // 2.0.0 (replay-legacy-2.0) and the same set-ups in R1's 2.1.0 re-recordings (replay-astartes).
+  for (const k of ['g25@345', 'g26@585', 'g28@240', 'g30@628', 'g25@356', 'g26@606', 'g28@251']) assert.ok(seen.has(k), `${k} covered (${[...seen].join(', ')})`);
   console.log(`# rapid-ingress oracle: ${cases} set-ups reproduced: ${[...seen].join(', ')}`);
 });
