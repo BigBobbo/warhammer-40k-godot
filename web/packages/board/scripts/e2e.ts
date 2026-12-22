@@ -525,6 +525,82 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(piled.slice(n1).includes('PILE_IN'), `then the pile-in drag goes through (${piled.slice(n1).join(', ')})`);
   }
 
+  // Phase 5: Custodes U2 — SWEEPING ADVANCE (SweepingAdvanceDialog): at the end of the Fight phase the Shield-Captain on
+  // Dawneagle Jetbike that fought may move; the board drafts the drag, then Confirm sends SWEEPING_ADVANCE {movements}.
+  // Godot save cus11e_c7_fight; setup (not under test): the fight played to its end by the driver below.
+  {
+    await page.goto(`${url}?save=cus11e_c7_fight&phase=10&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const setup = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const s = ui.session;
+      const answered = new WeakSet<object>();
+      const order = ['DECLINE_EPIC_CHALLENGE', 'END_PILE_IN', 'ROLL_DICE', 'CONFIRM_AND_RESOLVE_ATTACKS', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'ASSIGN_ATTACKS_UI', 'SELECT_FIGHTER', 'END_CONSOLIDATION', 'END_FIGHT'];
+      for (let i = 0; i < 120; i++) {
+        const w = F.pendingWindow(s.state);
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        // the Counter-Offensive prompt the fights raise: P2 declines (its DECLINE always validates, so an unanswered prompt would linger)
+        const co = ui.decisions.find((d: any) => d.kind === 'counter_offensive' && !answered.has(d));
+        if (co) { answered.add(co); ui.run({ type: 'DECLINE_COUNTER_OFFENSIVE', player: co.player }); continue; }
+        const av = ui.available().actions;
+        if (av.some((a: any) => a.type === 'SWEEPING_ADVANCE')) return { ok: true, steps: i, prompts: ui.decisions.map((d: any) => d.kind), banner: !!document.querySelector('#panel #decision') };
+        const jet = av.find((a: any) => a.type === 'SELECT_FIGHTER' && /JETBIKE/.test(String(a.unit_id ?? a.actor_unit_id)));
+        const a = jet ?? order.map((t) => av.find((x: any) => x.type === t)).find(Boolean);
+        if (!a) return { ok: false, steps: i, av: av.map((x: any) => x.type) };
+        if (a.type === 'ASSIGN_ATTACKS_UI') {
+          const f = F.fightAttackTargets(s.ctx, s.state, av);
+          if (f.targets.length === 0) { ui.run({ type: 'PILE_IN', unit_id: f.fighter, actor_unit_id: f.fighter, movements: {} }); continue; }
+          const ws = F.meleeWeaponIds(s.ctx, s.state, f.fighter);
+          f.targets.some((t: string) => ws.some((x: any) => ui.run({ type: 'ASSIGN_ATTACKS', unit_id: f.fighter, target_id: t, weapon_id: x.id })));
+          continue;
+        }
+        if (a.type === 'APPLY_MELEE_SAVES') { const pv = F.savesPreview(s.ctx, s.state, 1); ui.run(F.manualSavesAction(pv, pv.batches.map(() => null))); continue; }
+        ui.run(a.type === 'ROLL_DICE' ? a : (F.asDispatchable(a) ?? a));
+      }
+      return { ok: false, steps: 120 };
+    });
+    check(setup.ok === true && (setup.prompts ?? []).length === 0 && setup.banner === false, `setup: the fight played to its end, SWEEPING_ADVANCE offered; the answered Counter-Offensive prompt is closed (${JSON.stringify(setup)})`);
+    const SA = 'U_SC_JETBIKE_A';
+    const panel = page.locator('#escape-move');
+    check((await panel.count()) === 1 && (await panel.getAttribute('data-unit')) === SA && (await panel.getAttribute('data-max')) === '12'
+      && ((await panel.textContent()) ?? '').includes('SWEEPING ADVANCE') && ((await panel.textContent()) ?? '').includes('ONCE PER BATTLE')
+      && (await page.locator('#escape-confirm').textContent()) === 'Confirm Move' && (await page.locator('#escape-decline').count()) === 1
+      && !(await has(`#panel button[data-action-type="SWEEPING_ADVANCE"]`)),
+      'the Sweeping Advance panel (not a bare button): Normal Move up to 12", Confirm Move / Reset / Decline');
+    // a legal 3" move, as the engine validates it
+    const dir = await page.evaluate((u: string) => {
+      const { session } = (window as any).__board;
+      const m = session.state.units[u].models[0].position;
+      for (let a = 0; a < 16; a++) {
+        const dx = Math.round(120 * Math.cos((a * Math.PI) / 8));
+        const dy = Math.round(120 * Math.sin((a * Math.PI) / 8));
+        if (session.validate({ type: 'SWEEPING_ADVANCE', unit_id: u, player: 1, movements: { 0: { x: m.x + dx, y: m.y + dy } } }).valid) return [dx, dy];
+      }
+      return null;
+    }, SA);
+    check(dir !== null, `a legal 3" Sweeping Advance direction (${JSON.stringify(dir)})`);
+    const p0 = await page.evaluate((u: string) => ({ ...(window as any).__board.session.state.units[u].models[0].position }), SA);
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    if (dir) {
+      await drag(SA, dir[0], dir[1]);
+      check((await panel.getAttribute('data-moved')) === '1' && (await panel.getAttribute('data-valid')) === 'true' && (await page.evaluate(() => (window as any).__board.session.history.length)) === n0,
+        'the drag only drafts the move (1 model moved, valid; nothing sent yet)');
+      await page.screenshot({ path: join(out, `board-p5-sweeping-advance${SFX}.png`), fullPage: true });
+      await page.locator('#escape-reset').click();
+      check((await panel.getAttribute('data-moved')) === '0', 'Reset clears the draft');
+      await drag(SA, dir[0], dir[1]);
+      await page.locator('#escape-confirm').click();
+      const done = await page.evaluate((u: string) => {
+        const s = (window as any).__board.session;
+        const h = s.history;
+        const a = h.map((x: any) => x.action).filter((x: any) => x.type === 'SWEEPING_ADVANCE').pop();
+        return { a, pos: { ...s.state.units[u].models[0].position }, offered: (window as any).__board.ui.available().actions.some((x: any) => x.type === 'SWEEPING_ADVANCE'), panel: !!document.querySelector('#escape-move') };
+      }, SA);
+      check(!!done.a && done.a.unit_id === SA && Object.keys(done.a.movements ?? {}).join() === '0' && Math.abs(done.pos.x - p0.x - dir[0]) < 1.5 && Math.abs(done.pos.y - p0.y - dir[1]) < 1.5 && !done.offered && !done.panel,
+        `Confirm Move: SWEEPING_ADVANCE {movements: {0: …}}; the Jetbike moved (${(Math.hypot(dir[0], dir[1]) / 40).toFixed(1)}"); the offer is spent`);
+    }
+  }
+
   // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
   {
     await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);

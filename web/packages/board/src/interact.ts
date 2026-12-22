@@ -99,7 +99,7 @@ export type BoardDraft = { [modelKey: string]: { x: number; y: number } };
  * dispatches on its Confirm.
  */
 export interface BoardMoveSpec {
-  kind: 'pile_in' | 'consolidate' | 'disembark';
+  kind: 'pile_in' | 'consolidate' | 'disembark' | 'sweeping_advance' | 'acrobatic_escape';
   unitId: string;
   player: number;
   maxInches?: number;
@@ -110,7 +110,12 @@ export interface BoardMoveSpec {
 }
 
 /** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
-const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'SWEEPING_ADVANCE', 'DECLINE_SWEEPING_ADVANCE', 'ACROBATIC_ESCAPE', 'DECLINE_ACROBATIC_ESCAPE']);
+/** The fight's escape moves (SweepingAdvanceDialog / Acrobatic Escape): drafted by a drag, sent on Confirm (#escapeHtml). */
+const ESCAPES: { readonly [type: string]: { decline: string; kind: 'sweeping_advance' | 'acrobatic_escape'; title: string } } = {
+  SWEEPING_ADVANCE: { decline: 'DECLINE_SWEEPING_ADVANCE', kind: 'sweeping_advance', title: 'SWEEPING ADVANCE' },
+  ACROBATIC_ESCAPE: { decline: 'DECLINE_ACROBATIC_ESCAPE', kind: 'acrobatic_escape', title: 'ACROBATIC ESCAPE' },
+};
 /** Reserves arrival (MovementPhase, Rapid Ingress): set up by pointer placement like a deployment. */
 const REINFORCE = new Set(['PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
 const IN_RESERVES = 7;
@@ -457,6 +462,7 @@ export class BoardUI {
         return false;
       }
       this.#record(action, (r.result ?? {}) as Dict);
+      this.decisions = this.decisions.filter((d) => !F.answersDecision(d, action));
       return true;
     });
   }
@@ -1070,6 +1076,81 @@ export class BoardUI {
     return v;
   }
 
+  // ------------------------------------------------------------------ Sweeping Advance / Acrobatic Escape (SweepingAdvanceDialog)
+
+  /** The offered escape move (FightPhase SWEEPING_ADVANCE / ACROBATIC_ESCAPE) this seat makes, else null. */
+  #escapeOffer(av: AvailableActions): Dict | null {
+    if (av.phase !== F.Phase.FIGHT) return null;
+    const a = av.actions.find((x) => ESCAPES[String(x.type)] !== undefined);
+    if (!a) return null;
+    const owner = Number(this.state.units?.[String(a.unit_id)]?.owner ?? 0);
+    return !this.session.seat || this.session.seat === owner ? (a as Dict) : null;
+  }
+
+  /** The escape's action for a draft: its models' new positions (model index -> {x, y}); an empty draft is a move of 0". */
+  #escapeAction(offer: Dict, draft: BoardDraft): Dict {
+    const uid = String(offer.unit_id);
+    // the unit's own models only (validateEscapeMove reads a key as a model index of unit_id)
+    const movements = Object.fromEntries(Object.entries(draft).filter(([k]) => /^\d+$/.test(k)));
+    return { type: String(offer.type), unit_id: uid, player: Number(this.state.units?.[uid]?.owner ?? 0), movements };
+  }
+
+  /** SweepingAdvanceDialog._ready: the move starts as a draft on the battlefield (drag the models; Reset; Confirm). */
+  #escapeSpec(offer: Dict): BoardMoveSpec {
+    const uid = String(offer.unit_id);
+    const e = ESCAPES[String(offer.type)];
+    return {
+      kind: e.kind, unitId: uid, player: Number(this.state.units?.[uid]?.owner ?? 0), maxInches: Number(offer.move_distance ?? 0),
+      validate: (d) => {
+        const v = this.session.validate(this.#escapeAction(offer, d));
+        return { valid: v.valid, errors: v.valid ? [] : [v.reason] };
+      },
+      action: (d) => this.#escapeAction(offer, d),
+    };
+  }
+
+  /** Confirm Move / Fall Back (SweepingAdvanceDialog _on_confirm_pressed): the drafted positions. */
+  confirmEscape(): boolean {
+    const m = this.#move;
+    if (!m || !(m.spec.kind === 'sweeping_advance' || m.spec.kind === 'acrobatic_escape')) return false;
+    const a = m.spec.action(m.draft);
+    const ok = this.run(a);
+    if (ok) this.#move = null;
+    this.render();
+    return ok;
+  }
+
+  #escapeHtml(av: AvailableActions): string {
+    const offer = this.#escapeOffer(av);
+    const ours = this.#move && (this.#move.spec.kind === 'sweeping_advance' || this.#move.spec.kind === 'acrobatic_escape');
+    if (!offer) {
+      if (ours) this.#move = null;
+      return '';
+    }
+    const uid = String(offer.unit_id);
+    const e = ESCAPES[String(offer.type)];
+    if (!ours || this.#move!.spec.unitId !== uid) {
+      this.#move = { spec: this.#escapeSpec(offer), draft: {}, live: null };
+      this.selected = uid;
+    }
+    const m = this.#move!;
+    const name = this.#name(uid);
+    const dist = Number(offer.move_distance ?? 0).toFixed(0);
+    const engaged = offer.in_engagement === true;
+    const line = e.kind === 'acrobatic_escape'
+      ? `${esc(name)} may move up to ${dist}" (D6).`
+      : engaged
+        ? `${esc(name)} is within Engagement Range of enemy units. This unit may make a Fall Back move (up to ${dist}").`
+        : `${esc(name)} is not within Engagement Range of any enemy. This unit may make a Normal Move (up to ${dist}").`;
+    const v = m.spec.validate(m.draft);
+    const moved = Object.keys(m.draft).length;
+    const verb = e.kind === 'sweeping_advance' && engaged ? 'Fall Back' : 'Move';
+    return `<div id="escape-move" data-type="${esc(String(offer.type))}" data-unit="${esc(uid)}" data-max="${dist}" data-moved="${moved}" data-valid="${v.valid}"><b>${e.title}: ${esc(name)}</b>${e.kind === 'sweeping_advance' ? ' <small>[ ONCE PER BATTLE ]</small>' : ''}<div>${line}</div>`
+      + `<div class="hint">Drag models on the battlefield to move them${e.kind === 'sweeping_advance' ? (engaged ? ' — must end outside Engagement Range' : ' — cannot move within Engagement Range of enemies') : ''}.</div>`
+      + `<div class="escape-status">${moved ? `${moved} model(s) moved` : 'no model moved yet (Confirm: a move of 0")'}${v.valid ? '' : ` — <span class="bad">${esc(v.errors.join('; '))}</span>`}</div>`
+      + `<button data-ui="escape-confirm" id="escape-confirm"${v.valid ? '' : ' disabled'}>Confirm ${verb}</button> <button data-ui="escape-reset" id="escape-reset"${moved ? '' : ' disabled'}>Reset</button> <button data-ui="escape-decline" id="escape-decline">Decline</button></div>`;
+  }
+
   // ------------------------------------------------------------------ manual wound allocation (AllocationGroupOverlay)
 
   /** Roll the pending save batches ahead (their seed goes with the ALLOCATE_SAVES) and show the pick step. */
@@ -1605,6 +1686,19 @@ export class BoardUI {
     else if (ui === 'box-select') this.armBoxSelect();
     else if (ui === 'manual-saves') this.startManualSaves();
     else if (ui === 'save-pick') this.toggleSavePick(Number(t.dataset.vi), Number(t.dataset.batch ?? 0));
+    else if (ui === 'escape-confirm') this.confirmEscape();
+    else if (ui === 'escape-reset' && this.#move) {
+      this.#move.draft = {};
+      this.#move.live = null;
+      this.render();
+    }
+    else if (ui === 'escape-decline') {
+      const offer = this.#escapeOffer(this.available());
+      if (offer) {
+        this.#move = null;
+        this.run({ type: ESCAPES[String(offer.type)].decline, unit_id: String(offer.unit_id), player: Number(this.state.units?.[String(offer.unit_id)]?.owner ?? 0) });
+      }
+    }
     else if (ui === 'save-reroll') this.rerollSaveDie(Number(t.dataset.die));
     else if (ui === 'save-keep') this.rerollSaveDie(null);
     else if (ui === 'save-confirm') this.confirmManualSaves(false);
@@ -2219,6 +2313,10 @@ export class BoardUI {
       }
     }
 
+    // the fight's Sweeping Advance / Acrobatic Escape (SweepingAdvanceDialog): drag, then Confirm / Reset / Decline
+    const escape = w || !prompts ? '' : this.#escapeHtml(av);
+    if (escape) out.push(escape);
+
     // the defender's saves, allocated by hand (AllocationGroupOverlay) — the seat that owes them
     const manual = w || !prompts ? '' : this.#manualSavesHtml(av);
     if (manual) out.push(manual);
@@ -2229,7 +2327,7 @@ export class BoardUI {
       const chars = F.attachedCharacters(st, this.selected);
       out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
       const kind = this.#dragKind(this.selected);
-      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : 'consolidate'} (validated live by the engine).</div>`);
+      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : 'consolidate'} (validated live by the engine).</div>`);
       // SHOOTING: targets of the active shooter
       if (av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.selected) {
         out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);

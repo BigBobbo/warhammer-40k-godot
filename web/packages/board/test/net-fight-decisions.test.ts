@@ -122,3 +122,13 @@ test('seatActions FIGHT: the active fighter\'s steps go to its owner; a staged r
   const plain = base({ active_fighter_id: 'A', staged_fight_state: { stage: '', assignments: [{ attacker: 'A', target: 'B', weapon: 'w', models: [] }] } });
   assert.ok(!F.seatActions(plain, acts, 2).some((a) => a.type === 'CONTINUE_TO_WOUNDS'));
 });
+
+test('answersDecision: a dispatched answer closes its prompt (DECLINE_COUNTER_OFFENSIVE always validates, so the prompt would otherwise linger)', () => {
+  const d = { kind: 'counter_offensive', player: 2, data: {} };
+  assert.equal(F.answersDecision(d, { type: 'DECLINE_COUNTER_OFFENSIVE', player: 2 }), true);
+  assert.equal(F.answersDecision(d, { type: 'DECLINE_COUNTER_OFFENSIVE', player: 1 }), false, 'another player');
+  assert.equal(F.answersDecision(d, { type: 'END_FIGHT', player: 2 }), false, 'not an answer');
+  const u = { kind: 'fire_overwatch', player: 2, data: { unit_id: 'U_A' } };
+  assert.equal(F.answersDecision(u, { type: 'DECLINE_FIRE_OVERWATCH', player: 2, unit_id: 'U_B' }), false, 'another unit');
+  assert.equal(F.answersDecision(u, { type: 'DECLINE_FIRE_OVERWATCH', player: 2 }), true);
+});

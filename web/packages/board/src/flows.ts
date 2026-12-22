@@ -871,6 +871,19 @@ const ANSWERS: { [kind: string]: string[] } = {
 };
 
 /**
+ * `action` answers decision `d` (one of its answer types, by its player, for its unit when both name one): the prompt
+ * is closed once answered — Godot's dialog closes on its button — even when that answer would still validate (e.g.
+ * DECLINE_COUNTER_OFFENSIVE, whose validation always passes).
+ */
+export function answersDecision(d: Decision, action: Dict): boolean {
+  if (!(ANSWERS[d.kind] ?? []).includes(String(action.type))) return false;
+  if (action.player !== undefined && Number(action.player) !== d.player) return false;
+  const du = d.data?.unit_id;
+  const au = action.unit_id ?? action.actor_unit_id;
+  return du === undefined || au === undefined || String(du) === String(au);
+}
+
+/**
  * Decisions whose answers carry a choice from the event's data (Godot's dialog
  * lists one button per option), built before the generic ones.
  */
