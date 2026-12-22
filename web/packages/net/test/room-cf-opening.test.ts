@@ -13,8 +13,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startPhase } from '@w40k/engine/core';
 import { cloneValue } from '@w40k/engine/core';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { InProcessLink, MemoryRoomStore, Room, stateHashes } from '../src/index.ts';
-import type { RoomRecord } from '../src/index.ts';
+import type { RoomRecord, RoomStore } from '../src/index.ts';
+import { openNodeSqliteStore } from '../src/node-sqlite.ts';
 import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
 
 type Dict = { [key: string]: any };
@@ -31,9 +35,9 @@ test('the opening script: the engine replays cf_g01 through COMMAND and MOVEMENT
   assert.equal(opening.script.length - inferred, r.actionsReplayed);
 });
 
-function newRoom(store = new MemoryRoomStore()): { room: Room; store: MemoryRoomStore } {
+function newRoom(store: RoomStore = new MemoryRoomStore()): { room: Room; store: RoomStore } {
   const state = cloneValue(opening.source.initialState);
-  const room = Room.create({ room: 'cf_g01', ctx: freshContext(opening.source), state, tokens: TOKENS, store, rngSeeds: 'none', localEffect, snapshotEvery: 25, keepResults: 40, config: { bundle: 'cf_g01' } });
+  const room = Room.create({ room: 'cf_g01', ctx: freshContext(opening.source), state, tokens: TOKENS, store, rngSeeds: 'none', localEffect, snapshotEvery: 25, keepResults: 40, config: { bundle: 'cf_g01' }, spectators: {} });
   return { room, store };
 }
 
@@ -108,9 +112,13 @@ function begin(room: Room, ls: { [p: number]: InProcessLink }): GodotCursor {
 test('two clients play the cf_g01 opening through a Room: every hash equals the recording, clients equal the room', () => {
   const { room } = newRoom();
   const ls = links(room);
+  const watcher = new InProcessLink(room, { player: 0, token: '', localEffect, spectator: { id: 'spectator' } });
+  assert.ok(watcher.connect());
   const cur = begin(room, ls);
   play(room, ls, 0, opening.script.length, cur);
   for (const p of [1, 2]) assert.deepEqual(ls[p].client.state, JSON.parse(JSON.stringify(room.state)), `P${p} whole state equals the room's`);
+  assert.deepEqual(watcher.client.state, JSON.parse(JSON.stringify(room.state)), "the spectator's state equals the room's");
+  assert.deepEqual(watcher.client.desyncs, []);
   assert.ok(room.currentSeq >= 90);
 });
 
@@ -188,8 +196,11 @@ test('a corrupted client detects the desync on the next result and resyncs from 
   play(room, ls, 6, 20, cur);
 });
 
-test('server restart: the room is rebuilt from the store (snapshot + stored results) and play continues hash-exact', () => {
-  const { room, store } = newRoom();
+for (const kind of ['memory', 'sqlite'] as const) test(`server restart (${kind} store): the room is rebuilt from the store (snapshot + stored results) and play continues hash-exact`, () => {
+  const dir = kind === 'sqlite' ? mkdtempSync(join(tmpdir(), 'w40k-net-cf-')) : '';
+  try {
+  const file = join(dir, 'rooms.db');
+  const { room, store: first } = newRoom(kind === 'sqlite' ? openNodeSqliteStore(file) : new MemoryRoomStore());
   const ls = links(room);
   const cur = begin(room, ls);
   // Up to the end of the first COMMAND (before any AI window decision of the bundle is consumed).
@@ -199,6 +210,8 @@ test('server restart: the room is rebuilt from the store (snapshot + stored resu
   const seq = room.currentSeq;
   const hashes = stateHashes(room.state);
   // The process dies. A new room comes back from the store with a fresh engine context.
+  if (kind === 'sqlite') (first as ReturnType<typeof openNodeSqliteStore>).close();
+  const store = kind === 'sqlite' ? openNodeSqliteStore(file) : first;
   const room2 = Room.restore(store, 'cf_g01', (rec: RoomRecord) => {
     assert.equal(rec.config.bundle, 'cf_g01');
     return freshContext(opening.source);
@@ -215,6 +228,10 @@ test('server restart: the room is rebuilt from the store (snapshot + stored resu
   assert.ok(ls2[1].connect() && ls2[2].connect());
   assertInSync(room2, ls2, 'after restart');
   play(room2, ls2, cmdEnd + 1, opening.script.length, cur);
+  if (kind === 'sqlite') (store as ReturnType<typeof openNodeSqliteStore>).close();
+  } finally {
+    if (dir !== '') rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('seat checks: wrong token, wrong player claim, out of turn', () => {
