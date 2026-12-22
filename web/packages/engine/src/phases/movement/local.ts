@@ -14,7 +14,6 @@
 // phase is left (index.ts flushDeferred). _deferred_disembark_init likewise
 // holds call_deferred("_initialize_movement_for_disembarked_unit").
 
-import { owned } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -46,12 +45,9 @@ export function mlGet<K extends keyof MovementSection>(state: State, field: K): 
   return (v === undefined ? structuredClone(movementDefaults()[field]) : structuredClone(v)) as MovementSection[K];
 }
 
-/**
- * Write one member (applied now, batch "phase_local"). The fresh copy is handed to the applier as owned
- * (no second copy), except active_moves: putMove / eraseMove change that dict's keys in place later.
- */
+/** Write one member (applied now, batch "phase_local"). */
 export function setMl<K extends keyof MovementSection>(tx: Tx, field: K, value: MovementSection[K]): void {
-  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.${String(field)}`, value: field === 'active_moves' ? structuredClone(value) : owned(structuredClone(value)) } as Change]);
+  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.${String(field)}`, value: structuredClone(value) } as Change]);
 }
 
 // ── active_moves ───────────────────────────────────────────────────────
@@ -72,7 +68,7 @@ export function getMove(state: State, unitId: string): Dict {
 
 /** active_moves[unit_id] = move_data. */
 export function putMove(tx: Tx, unitId: string, moveData: Dict): void {
-  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.active_moves.${unitId}`, value: owned(structuredClone(moveData)) }]);
+  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.active_moves.${unitId}`, value: structuredClone(moveData) }]);
 }
 
 /** active_moves.erase(unit_id). */
