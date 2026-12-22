@@ -1,0 +1,26 @@
+{
+  "name": "@w40k/ai",
+  "private": true,
+  "type": "module",
+  "description": "AI decision maker port (AIDecisionMaker.gd & co): pure functions over a snapshot, injected data, explicit memory, seeded AI noise. No DOM, no timers, no file IO in src/.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./params": "./src/params.ts",
+    "./params/defaults": "./src/params.defaults.ts",
+    "./memory": "./src/memory.ts",
+    "./records": "./src/records.ts",
+    "./rng": "./src/rng.ts",
+    "./data": "./src/data.ts",
+    "./eval/abilities": "./src/eval/abilities.ts",
+    "./eval/damage": "./src/eval/damage.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "gen:params": "node scripts/gen-params-defaults.ts",
+    "gen:data": "node scripts/build-data.ts"
+  },
+  "dependencies": {
+    "@w40k/engine": "*"
+  }
+}

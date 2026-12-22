@@ -1,0 +1,10 @@
+{
+  "//": "Strict typecheck of packages/ai (npm run typecheck -w @w40k/ai). Engine modules reached through @w40k/engine/* are checked too, because the engine ships .ts sources.",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "../../.build/tsc/ai.tsbuildinfo",
+    "types": []
+  },
+  "include": ["types/*.d.ts", "src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+}
