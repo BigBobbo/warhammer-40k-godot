@@ -23,13 +23,13 @@ function hasTokens(u: { [k: string]: any }): boolean {
  * drawn multi-model unit (idempotent: _ensure_loadout_resolved returns at
  * once for a stamped unit). Returns the ids it stamped for the first time.
  */
-export function stampTokenLoadouts(state: State, ctx: LoadoutContext): string[] {
+export function stampTokenLoadouts(state: State, ctx: LoadoutContext, tokenless: ReadonlySet<string> = NONE): string[] {
   const out: string[] = [];
   if (Number(state.meta?.phase) === Phase.SHOOTING) out.push(...stampShootingPanel(state, ctx));
   const units = state.units ?? {};
   for (const id of Object.keys(units)) {
     const u = units[id];
-    if (!hasTokens(u) || (u.models ?? []).length < 2) continue;
+    if (!hasTokens(u) || (u.models ?? []).length < 2 || tokenless.has(id)) continue;
     const before = u._loadout_version;
     // Godot's token draw calls get_special_weapon_model_ids, whose only write is this resolve
     // (the signatures it computes are discarded): resolve directly, bit-identical (AI4).
@@ -37,6 +37,77 @@ export function stampTokenLoadouts(state: State, ctx: LoadoutContext): string[] 
     if (u._loadout_version !== before) out.push(id);
   }
   return out;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * 3. Units that leave a transport have no board token. Godot creates tokens in
+ *    Main._recreate_unit_visuals (a full rebuild); after an AI CONFIRM_DISEMBARK
+ *    only _on_ai_action_taken runs, which updates EXISTING tokens
+ *    (update_unit_visuals: "Tokens not found" for the disembarked models), so
+ *    the unit gets a token only at a later full rebuild (an AI RESET_UNIT_MOVE ->
+ *    MovementController._on_unit_move_reset, a frame-deferred await). Its loadout
+ *    is stamped lazily, by the first read: a token drawn after that rebuild, the
+ *    AI's next movement plan (AIDecisionMaker reads the unit's weapons), or a rule
+ *    the engine runs itself (Firing Deck, shooting panel, ...). The first two
+ *    depend on frame timing and on the AI's plan cache, which a replay of recorded
+ *    actions does not run: the stamp is made where Godot's recording shows it (a
+ *    net write of units.<id>._loadout_version at that hash point), resolved by
+ *    the engine (ensureLoadoutResolved) so the hash still checks the values.
+ *    Observed: g71 (disembark at action 55, stamped at 65), g72 (58 -> the CHARGE
+ *    entry after 93), g70, g73 (test/fixtures/replay-extra).
+ */
+export interface TokenStamper {
+  /** Before each action: the token refresh (stampTokenLoadouts) over units that have tokens. */
+  beforeAction(state: State): string[];
+  /** At each hash point, before comparing: a token-less unit Godot stamped there is stamped. */
+  atHashPoint(state: State, step: { batches?: ReadonlyArray<{ src: string; changes: ReadonlyArray<{ path: string }> }> }): string[];
+  /** Multi-model units off a transport, not stamped yet. */
+  readonly tokenless: ReadonlySet<string>;
+}
+
+const NET_SRCS = new Set(['unrecorded_diffs', 'state_diffs', 'final_state_diffs']);
+
+export function createTokenStamper(ctx: LoadoutContext): TokenStamper {
+  const embarked = new Set<string>();
+  const tokenless = new Set<string>();
+  const track = (state: State): void => {
+    const units = state.units ?? {};
+    for (const id of Object.keys(units)) {
+      const u = units[id];
+      if (u.embarked_in !== null && u.embarked_in !== undefined) {
+        embarked.add(id);
+        continue;
+      }
+      if (embarked.delete(id) && (u.models ?? []).length >= 2 && u._loadout_version === undefined) tokenless.add(id);
+    }
+    for (const id of [...tokenless]) if (units[id] === undefined || units[id]._loadout_version !== undefined) tokenless.delete(id);
+  };
+  return {
+    tokenless,
+    beforeAction(state) {
+      track(state);
+      return stampTokenLoadouts(state, ctx, tokenless);
+    },
+    atHashPoint(state, step) {
+      track(state);
+      const out: string[] = [];
+      if (tokenless.size === 0) return out;
+      for (const b of step.batches ?? []) {
+        if (!NET_SRCS.has(b.src)) continue;
+        for (const c of b.changes) {
+          const m = /^units\.([^.]+)\._loadout_version$/.exec(c.path);
+          if (m === null || !tokenless.has(m[1]!)) continue;
+          const u = (state.units ?? {})[m[1]!];
+          ensureLoadoutResolved(u, ctx);
+          tokenless.delete(m[1]!);
+          out.push(m[1]!);
+        }
+      }
+      return out;
+    },
+  };
 }
 
 const panelCtxs = new WeakMap<LoadoutContext, EngineContext>();
