@@ -15,6 +15,7 @@
     "./phases/setup": "./src/phases/setup/index.ts",
     "./phases/command": "./src/phases/command/index.ts",
     "./replay": "./src/replay/index.ts",
+    "./engine-context": "./src/replay/context.ts",
     "./data": "./src/data/index.ts",
     "./effects": "./src/effects/index.ts",
     "./attack": "./src/attack/index.ts",
@@ -47,6 +48,7 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "replay": "node src/replay/cli.ts",
     "replay:coverage": "node src/replay/coverage.ts",
-    "build:data": "node src/data/build.ts"
+    "build:data": "node src/data/build.ts",
+    "test:browser": "node scripts/browser-context-check.ts"
   }
 }
