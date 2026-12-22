@@ -41,7 +41,7 @@ index c5561a7cc..944884b3f 100644
      } else check(false, `the 👁 Sight tool drew no lines after picking a model of ${tk}`);
      await page.evaluate(() => (document.getElementById('board-sight-chip') as HTMLElement | null)?.click());
 diff --git a/web/packages/board/src/index.ts b/web/packages/board/src/index.ts
-index ba3669027..a138c5b66 100644
+index ba3669027..eb1afc654 100644
 --- a/web/packages/board/src/index.ts
 +++ b/web/packages/board/src/index.ts
 @@ -5,8 +5,8 @@ export { renderBoardSvg, DEFAULT_COLORS, LAYER_SLOTS, n as svgNumber, esc as svg
@@ -50,25 +50,27 @@ index ba3669027..a138c5b66 100644
  export type { CalcLiveTable, CalcTableDeps, CalcTableResult } from './calc.ts';
 -export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, measureLayer, seeLayer, heatLayer, sightLinesLayer, fmtIn, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
 -export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord, LayoutPiece, SightTarget } from './layers.ts';
-+export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, measureLayer, seeLayer, heatLayer, sightLinesLayer, sightShadeLayer, shadeBody, fmtIn, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
++export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, measureLayer, seeLayer, heatLayer, sightLinesLayer, sightShadeLayer, shadeBody, photoLayer, MAP_OVER_PHOTO, fmtIn, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
 +export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord, LayoutPiece, SightTarget, ShadeCanvas } from './layers.ts';
  export type { SvgOptions } from './svg.ts';
  export { stateAtAction, actionCount, actionLabel, PHASE_NAMES } from './bundle.ts';
  export type { BundleLike } from './bundle.ts';
 diff --git a/web/packages/board/src/layers.ts b/web/packages/board/src/layers.ts
-index d6f6ca3eb..1ff5a2cfe 100644
+index d6f6ca3eb..3821a010f 100644
 --- a/web/packages/board/src/layers.ts
 +++ b/web/packages/board/src/layers.ts
-@@ -17,6 +17,8 @@
+@@ -17,6 +17,10 @@
  //                     an Advance its odds, a charge its odds), tinted to the most threatened square
  //   sightLinesLayer   sightLinesSvg: the 👁 Sight tool — from one model, a line to each enemy model it sees
  //                     (solid: all of it, dashed: part), a grey ring on each it does not; the model ringed
 +//   sightShadeLayer   sightShadeSvg: the 👁 Sight tool's shading (where a 32 mm base would be visible to the
 +//                     picked model): one pixel per square as a PNG through a canvas, else a rect per run
++//   photoLayer        the table photo (rectified to the board) under the map; with renderBoardSvg mapOpacity
++//                     (MAP_OVER_PHOTO) the map fades over it as in the calc
  //   seeLayer          seeSvg: the 👁 ring — where a model on a 32 mm base would be visible to the unit
  //   measureLayer      measureSvg: set-up measurements (each terrain area's corner nearest an edge, each objective)
  import { esc } from './svg.ts';
-@@ -297,6 +299,51 @@ export function sightLinesLayer(o: { tk: string; i: number; from: { x: number; y
+@@ -297,6 +301,65 @@ export function sightLinesLayer(o: { tk: string; i: number; from: { x: number; y
    return layer('sight-lines', o.slot ?? 'over-units', out.join(''));
  }
  
@@ -117,11 +119,70 @@ index d6f6ca3eb..1ff5a2cfe 100644
 +  return layer('sight-shade', o.slot ?? 'under-units', `<g id="sight-shade" data-seen="${countCells(o.cells)}" data-fine="${o.fine ? 1 : 0}" data-step="${o.cells.step}" pointer-events="none">${shadeBody(o.cells, o.color, o.canvas)}</g>`);
 +}
 +
++/** The calc's map opacity over the table photo, per photo mode (boardview.mjs MAP_OVER_PHOTO). */
++export const MAP_OVER_PHOTO: { readonly photo: number; readonly both: number; readonly map: number } = { photo: 0, both: 0.45, map: 1 };
++
++/**
++ * The table photo, rectified to the board (the calc's photo.url: a data / blob URL of the warped image),
++ * drawn over the whole battlefield under the map ('under-map'); pair it with renderBoardSvg's
++ * `mapOpacity: MAP_OVER_PHOTO[mode]`. Mode 'map' draws no photo.
++ */
++export function photoLayer(o: { url: string; mode?: 'photo' | 'both' | 'map'; board?: { w: number; h: number }; slot?: BoardLayerSlot }): BoardLayer {
++  const { w, h } = o.board ?? CALC_BOARD;
++  if ((o.mode ?? 'both') === 'map') return layer('photo', o.slot ?? 'under-map', '');
++  return layer('photo', o.slot ?? 'under-map', `<image id="board-photo" href="${esc(o.url)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none"/>`);
++}
++
  /** 👁 What the selected unit can see (the calc's sight.visibleCells grid), shaded in its colour. */
  export function seeLayer(o: { cells: CellGrid; color: string; slot?: BoardLayerSlot }): BoardLayer {
    return layer('see', o.slot ?? 'under-units', `<g id="see-layer" data-seen="${countCells(o.cells)}" fill="${o.color}" fill-opacity="0.22" pointer-events="none">${cellRects(o.cells)}</g>`);
+diff --git a/web/packages/board/src/svg.ts b/web/packages/board/src/svg.ts
+index df09294de..cb7d3985c 100644
+--- a/web/packages/board/src/svg.ts
++++ b/web/packages/board/src/svg.ts
+@@ -15,8 +15,8 @@ import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
+ type Dict = { [key: string]: any };
+ 
+ /** Where a host overlay layer is drawn (between the board's own layers). */
+-export type BoardLayerSlot = 'under-terrain' | 'under-objectives' | 'under-units' | 'over-units' | 'over-labels';
+-export const LAYER_SLOTS: readonly BoardLayerSlot[] = ['under-terrain', 'under-objectives', 'under-units', 'over-units', 'over-labels'];
++export type BoardLayerSlot = 'under-map' | 'under-terrain' | 'under-objectives' | 'under-units' | 'over-units' | 'over-labels';
++export const LAYER_SLOTS: readonly BoardLayerSlot[] = ['under-map', 'under-terrain', 'under-objectives', 'under-units', 'over-units', 'over-labels'];
+ 
+ /**
+  * A host overlay: SVG markup drawn in a slot, inside `<g class="layer" data-layer="id">`.
+@@ -36,6 +36,11 @@ export interface BoardLayer {
+ export interface SvgOptions extends ViewOptions {
+   /** Host overlay layers (none by default: the output is then unchanged). */
+   layers?: readonly BoardLayer[];
++  /**
++   * Opacity of the map (grid, zones, terrain, objectives) over an 'under-map' layer such as a table
++   * photo (the calc's MAP_OVER_PHOTO: 0 photo only, 0.45 both). Default 1: no group, output unchanged.
++   */
++  mapOpacity?: number;
+   /** Unit name labels at each unit's centre. Default true. */
+   labels?: boolean;
+   /** A one-line caption (round / player / phase) in the top-left corner. Default true. */
+@@ -114,6 +119,9 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+   const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
+   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
+   out.push(`<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
++  slot('under-map');
++  const faded = opts.mapOpacity !== undefined && opts.mapOpacity !== 1;
++  if (faded) out.push(`<g class="map" opacity="${n(opts.mapOpacity!)}">`);
+   // 1" grid every 6"
+   out.push('<g class="grid" stroke="#b5ae92" stroke-width="1">');
+   for (let x = 240; x < v.widthPx; x += 240) out.push(`<line x1="${n(x)}" y1="0" x2="${n(x)}" y2="${n(v.heightPx)}"/>`);
+@@ -141,6 +149,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+     out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.markerR)}" fill="${c}" stroke="#2b2b2b" stroke-width="3"/>`);
+   }
+   out.push('</g>');
++  if (faded) out.push('</g>');
+   slot('under-units');
+   out.push('<g class="units">');
+   for (const u of v.units) {
 diff --git a/web/packages/board/test/layers.test.ts b/web/packages/board/test/layers.test.ts
-index dca0b45e9..a58020212 100644
+index dca0b45e9..750df01ea 100644
 --- a/web/packages/board/test/layers.test.ts
 +++ b/web/packages/board/test/layers.test.ts
 @@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
@@ -129,11 +190,11 @@ index dca0b45e9..a58020212 100644
  import { gunzipSync } from 'node:zlib';
  import { parseGodotJson } from '@w40k/engine/state';
 -import { arriveLayer, boardView, calcShapeSvg, fmtIn, heatLayer, measureLayer, seeLayer, sightLinesLayer, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
-+import { arriveLayer, boardView, calcShapeSvg, fmtIn, heatLayer, measureLayer, seeLayer, sightLinesLayer, sightShadeLayer, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
++import { arriveLayer, boardView, calcShapeSvg, fmtIn, heatLayer, measureLayer, seeLayer, sightLinesLayer, sightShadeLayer, photoLayer, MAP_OVER_PHOTO, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
  import type { BundleLike } from '../src/index.ts';
  
  const FIXTURE = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
-@@ -103,3 +103,10 @@ test('sightLinesLayer: a solid line (sees all of it), a dashed line along the cl
+@@ -103,3 +103,22 @@ test('sightLinesLayer: a solid line (sees all of it), a dashed line along the cl
    assert.ok(svg.includes('<circle data-sight="none" cx="30" cy="30" r="1.25" fill="none" stroke="#6b6b6b"'));
    assert.ok(svg.endsWith('<circle cx="10" cy="10" r="1.08" fill="none" stroke="#2a78d6" stroke-width="0.22"/><circle cx="10" cy="10" r="1.48" fill="none" stroke="#fff" stroke-width="0.12"/></g>'));
  });
@@ -143,4 +204,16 @@ index dca0b45e9..a58020212 100644
 +  cells[1] = cells[2] = cells[4] = 1; // column 0 rows 1-2, column 1 row 0
 +  const svg = sightShadeLayer({ cells: { cols: 2, rows: 4, step: 0.125, cells }, color: CALC_COLORS.B, fine: true }).svg as string;
 +  assert.equal(svg, '<g id="sight-shade" data-seen="3" data-fine="1" data-step="0.125" pointer-events="none"><rect x="0" y="0.13" width="0.125" height="0.25" fill="#d95926" fill-opacity="0.22"/><rect x="0.13" y="0" width="0.125" height="0.13" fill="#d95926" fill-opacity="0.22"/></g>');
++});
++
++test('photoLayer + mapOpacity: the photo over the whole battlefield under the map, the map faded over it; without them the board is byte-identical', () => {
++  const state = stateAtAction(B, firstActionInPhase(B, 7));
++  const plain = renderBoardSvg(state);
++  assert.equal(renderBoardSvg(state, { mapOpacity: 1 }), plain, 'opacity 1: unchanged');
++  const svg = renderBoardSvg(state, { layers: [photoLayer({ url: 'data:image/png;base64,AAA', mode: 'both' })], mapOpacity: MAP_OVER_PHOTO.both });
++  assert.ok(svg.includes('<g class="layer" data-layer="photo" pointer-events="none" transform="scale(40)"><image id="board-photo" href="data:image/png;base64,AAA" x="0" y="0" width="44" height="60" preserveAspectRatio="none"/></g>'));
++  const at = (k: string): number => svg.indexOf(k);
++  assert.ok(at('class="battlefield"') < at('data-layer="photo"') && at('data-layer="photo"') < at('<g class="map" opacity="0.45">') && at('<g class="map" opacity="0.45">') < at('class="zones"'), 'battlefield < photo < faded map (grid, zones, terrain, objectives)');
++  assert.ok(at('class="objectives"') < svg.indexOf('</g>', at('class="objectives"') + 1) && at('class="units"') > at('<g class="map"'), 'the units are not faded');
++  assert.equal(photoLayer({ url: 'x', mode: 'map' }).svg, '', "mode 'map': no photo");
 +});

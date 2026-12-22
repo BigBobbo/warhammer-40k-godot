@@ -211,5 +211,11 @@ Sight shade added to the increment (board 46/46, oracle 37/37 identical on b7170
 overlays all have producers now except the table photo (its transform) — the charge leg of a trail
 is unit-tested only.
 
-Z2 applied the increment (without the Sight shade) as 70682847; the shade comes as
-`.llm/patches/board-sight-shade-on-z2-70682847.patch` (+81/-3, applies cleanly there).
+Z2 applied the increment (without the Sight shade) as 70682847; the shade and the photo come as
+`.llm/patches/board-sight-shade-photo-on-z2-70682847.patch` (+120/-5; on 70682847: board 49/49, tsc
+clean): `sightShadeLayer` / `shadeBody`, and `photoLayer` + `MAP_OVER_PHOTO` with a new
+'under-map' slot (just above the battlefield) and renderBoardSvg `mapOpacity` (the map — grid, zones,
+terrain, objectives — in a `<g class="map">` faded over the photo, as the calc's board-map group;
+byte-identical without them). The photo is unit-tested only: its markup is one `<image>` copied from
+boardview.mjs, and a live check needs the calc's photo upload + 4-corner rectification flow.
+Every calc overlay now has a producer.
