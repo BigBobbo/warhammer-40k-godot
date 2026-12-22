@@ -16,7 +16,7 @@ import { registerAstartes } from './astartes/index.ts';
 import { registerSpaceMarines } from './space_marines/index.ts';
 import { registerSpaceWolves } from './space_wolves/index.ts';
 import { registerSwStratagems } from './space_wolves/codex.ts';
-import { ADEPTUS_ASTARTES, UNGATED, factionGated } from './common.ts';
+import { ADEPTUS_ASTARTES, ADEPTUS_CUSTODES, ORKS, UNGATED, factionGated } from './common.ts';
 import type { FactionId } from './common.ts';
 
 type Registration = { name: HookName; impl: (...a: any[]) => any; source: string };
@@ -27,7 +27,7 @@ class Recorder {
   faction: FactionId | null = null;
   register(name: HookName, impl: (...a: any[]) => any, source = ''): this {
     const f = this.faction;
-    this.regs.push({ name, impl: f === null || UNGATED.has(impl) || NEVER_GATED.has(name) ? impl : factionGated(name, f, impl), source });
+    this.regs.push({ name, impl: f === null || UNGATED.has(impl) || NEVER_GATED.has(name) || NEVER_GATED_SOURCES.has(source) ? impl : factionGated(name, f, impl), source });
     return this;
   }
 }
@@ -43,10 +43,42 @@ class Recorder {
 const NEVER_GATED: ReadonlySet<HookName> = new Set(['on_fight_phase_start', 'melee_hit_unit_ids'] as HookName[]);
 
 /**
+ * Implementations (source tags) left ungated in the Orks / Custodes modules, found by
+ * codex-faction-gate-replay.test.ts in games without the faction:
+ *  - OrkAbilities11e.after_unit_shot draws from the shared seed counter in every game;
+ *  - OrkArmyRules11e.war_cry_window_entries runs FactionAbilityManager detection (a
+ *    state write through env.tx) for the non-active player in every game;
+ *  - the others answer a value the call site reads (a result dict, a reroll record, a
+ *    points total, an empty source string) where a skipped call would answer nothing.
+ */
+const NEVER_GATED_SOURCES: ReadonlySet<string> = new Set([
+  'OrkAbilities11e.after_unit_shot',
+  'OrkArmyRules11e.war_cry_window_entries',
+  'OrkAbilities11e.attack_mods',
+  'OrkDetachments11e.strength_bonus',
+  'OrkDetachments11e.ug_on_targets_confirmed',
+  'OrkDetachments11e.reserves_points_value',
+  'OrkDetachments11e.melee_sustained_hits',
+  'CustodesAbilities.advance_reroll_source',
+  'CustodesAbilities.defence_mods_now',
+  'CustodesCodex11e.auto_single_reroll_hit',
+  'CustodesCodex11e.auto_single_reroll_wound',
+  'CustodesCodex11e.auto_single_reroll_damage',
+  'CustodesDetachments.enh',
+  'CustodesDetachments.melee_weapon_grants',
+  'CustodesEnhancements.resolve_superior_creation',
+  'CustodesKatah.melee_hit_effects',
+]);
+
+/**
  * Modules whose every hook implementation is skipped when their faction cannot
  * be in the game (common.ts factionGated; exactness: codex-faction-gate.test.ts).
  */
 export const FACTION_GATED_MODULES: ReadonlyMap<(codex: CodexHooks) => CodexHooks, FactionId> = new Map([
+  [registerOrks, ORKS],
+  [registerOrkStratagems, ORKS],
+  [registerCustodes, ADEPTUS_CUSTODES],
+  [registerCustodesStratagems, ADEPTUS_CUSTODES],
   [registerAstartes, ADEPTUS_ASTARTES],
   [registerSpaceMarines, ADEPTUS_ASTARTES],
   [registerSpaceWolves, ADEPTUS_ASTARTES],

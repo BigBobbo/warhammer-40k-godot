@@ -112,15 +112,53 @@ export function phaseKey(state: Dict): string {
 
 /** CustodesCommon.norm_name: curly apostrophes straightened, stripped, lower case. */
 export function normName(n: string): string {
-  return n.replace(/\u2019/g, "'").replace(/\u2018/g, "'").trim().toLowerCase();
+  // Memoized: a pure string function on the few names a game has (perf: every ability test normalizes).
+  let v = NORM_NAMES.get(n);
+  if (v === undefined) {
+    v = n.replace(/\u2019/g, "'").replace(/\u2018/g, "'").trim().toLowerCase();
+    if (NORM_NAMES.size >= 8192) NORM_NAMES.clear();
+    NORM_NAMES.set(n, v);
+  }
+  return v;
 }
+const NORM_NAMES = new Map<string, string>();
 
 /** Case-insensitive keyword test (to_upper on both sides). */
 export function hasKeyword(u: Dict, keyword: string): boolean {
-  const want = keyword.toUpperCase();
-  for (const kw of dictOr(u?.meta).keywords ?? []) if (gstr(kw).toUpperCase() === want) return true;
-  return false;
+  const kws = dictOr(u?.meta).keywords;
+  if (!Array.isArray(kws)) {
+    const want = keyword.toUpperCase();
+    for (const kw of kws ?? []) if (gstr(kw).toUpperCase() === want) return true;
+    return false;
+  }
+  return upperKeywords(kws).has(upperOf(keyword));
 }
+
+/**
+ * The upper-cased keyword set of a unit's keyword list (perf: hasKeyword runs per unit per query).
+ * Cached per array and re-checked element by element (identity) on every use, so a list edited in
+ * place (a keyword grant on a working copy) is re-read: the answer is always the list's current one.
+ */
+function upperKeywords(kws: unknown[]): Set<string> {
+  const hit = KEYWORD_SETS.get(kws);
+  if (hit !== undefined && hit.items.length === kws.length && hit.items.every((k, i) => k === kws[i])) return hit.set;
+  const set = new Set<string>();
+  for (const kw of kws) set.add(gstr(kw).toUpperCase());
+  KEYWORD_SETS.set(kws, { items: kws.slice(), set });
+  return set;
+}
+const KEYWORD_SETS = new WeakMap<unknown[], { items: unknown[]; set: Set<string> }>();
+
+function upperOf(keyword: string): string {
+  let v = UPPER.get(keyword);
+  if (v === undefined) {
+    v = keyword.toUpperCase();
+    if (UPPER.size >= 4096) UPPER.clear();
+    UPPER.set(keyword, v);
+  }
+  return v;
+}
+const UPPER = new Map<string, string>();
 
 export function hasAnyKeyword(u: Dict, keywords: readonly string[]): boolean {
   return keywords.some((k) => hasKeyword(u, k));
@@ -291,6 +329,8 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
 
 /** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
 function diffsNothing(before: unknown, after: unknown): boolean {
+  // The same value (an untouched sub-dict or primitive): nothing to emit — as jsonEqual says, except NaN / ±Infinity (text "null").
+  if (before === after && (typeof before !== 'number' || Number.isFinite(before))) return true;
   if (isDict(before) && isDict(after)) {
     const kb = Object.keys(before);
     if (kb.length !== Object.keys(after).length) return false;
@@ -435,8 +475,8 @@ export function skippedValue(name: HookName, args: readonly unknown[]): unknown 
 /**
  * Any hook implementation of a faction's module, skipped (skippedValue) when
  * the faction cannot be in the game (factionInGame): registerCodexModules gates
- * every hook of the Space Marines / Space Wolves modules this way (perf: their
- * per-action hooks ran in every game). Exactness: codex-faction-gate.test.ts
+ * every hook of the Orks, Adeptus Custodes and Space Marines / Space Wolves
+ * modules this way (perf: their per-action hooks ran in every game). Exactness: codex-faction-gate.test.ts
  * replays every recorded game without the faction with each skipped call run
  * ungated, and its answer must equal the skipped value under the hook's kind.
  */
@@ -452,8 +492,12 @@ export function factionGated(name: HookName, f: FactionId, impl: (env: HookEnv, 
     return list ? [] : kind === 'fold' ? a[foldArg] : constant;
   };
   UNGATED.set(gated, impl as never);
+  GATED_FACTION.set(gated, f);
   return gated;
 }
+
+/** factionGated's faction for each wrapped implementation (the exactness test). */
+export const GATED_FACTION = new WeakMap<object, FactionId>();
 
 /** `u["flags"]`, created when missing (Godot `if not u.has("flags"): u["flags"] = {}`). */
 export function flagsOf(u: Dict): Dict {

@@ -1,14 +1,15 @@
-// factionGated (codex/common.ts, registerCodexModules): every hook of the
-// Space Marines / Space Wolves modules is skipped when no Adeptus Astartes
-// army or unit can be in the game. Exactness over the recorded corpus:
-//  - games WITHOUT the faction (test/fixtures/replay, replay-extra: Orks,
-//    Custodes, codex-free): every skipped call is also run UNGATED on the same
-//    env, and its answer must be what the skip returns under the hook's kind
-//    (skippedValue: no items / false / true / the folded argument / 0 /
-//    undefined) — and, at the CodexHooks.results sites, what the site reads —
-//    without drawing from the shared seed counter;
-//    the replay itself must end exactly as with the gate probe-free;
-//  - games WITH the faction (replay-astartes): no call is ever skipped.
+// factionGated (codex/common.ts, registerCodexModules): every hook of the Orks,
+// Adeptus Custodes and Space Marines / Space Wolves modules is skipped when its
+// faction cannot be in the game. Exactness over the recorded corpus
+// (test/fixtures/replay, replay-extra, replay-astartes), each game replayed once:
+//  - a faction NOT in the game: every skipped call is also run UNGATED on the
+//    same env, and its answer must be what the skip returns under the hook's
+//    kind (skippedValue: no items / false / true / the folded argument / 0 /
+//    undefined) — and, at the CodexHooks.results sites and the call-site
+//    fallbacks, what the site reads — without drawing from the shared seed
+//    counter or writing through env.tx; the replay itself must end exactly as
+//    without the probe;
+//  - a faction in the game: none of its calls is ever skipped.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -20,11 +21,10 @@ import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { CodexHooks, HOOK_SPECS } from '../src/codex/hooks.ts';
 import type { HookName, HookSpec } from '../src/codex/hooks.ts';
 import { FACTION_GATED_MODULES, registerCodexModules } from '../src/codex/register.ts';
-import { ADEPTUS_ASTARTES, UNGATED, factionInGame, jsonEqual } from '../src/codex/common.ts';
+import { ADEPTUS_ASTARTES, ADEPTUS_CUSTODES, GATED_FACTION, ORKS, UNGATED, factionInGame, jsonEqual } from '../src/codex/common.ts';
+import type { FactionId } from '../src/codex/common.ts';
 
 type Impl = (env: any, ...a: any[]) => unknown;
-/** The other faction gates (forFaction: Orks, Custodes) are proved by codex-faction-gate.test.ts. */
-const OTHER_FACTIONS = /^(Ork|Custodes)/;
 
 /** Hooks read raw through CodexHooks.results (effects/query.ts, movement/advance.ts): what the site makes of an answer. */
 const RESULTS_SITES: Partial<Record<string, (v: unknown) => boolean>> = {
@@ -52,6 +52,14 @@ const SITE_FALLBACKS: Partial<Record<string, (v: unknown, args: readonly unknown
   reroll_damage: (v, a) => jsonEqual(v, a[0]),
   // pipe when = note: an empty note leaves the damage alone, and both sites (allocation-11e.ts:189, overwatch.ts:253) skip it
   allocated_damage: (v) => v === undefined || v === null || ((v as Record<string, unknown>).note ?? '') === '',
+};
+
+/** The `first` hooks above: the script whose implementation is the hook's last (the fallback is exact only for it). */
+const SITE_FALLBACK_LAST: Partial<Record<string, string>> = {
+  fervour_bonus: 'SWAbilities11e',
+  attack_grants: 'SMCodex11e',
+  melee_lance_source: 'SWDetachments11e',
+  reroll_damage: 'SMAbilitiesC',
 };
 
 /** True when `raw` (the ungated answer) combines exactly like the skipped one under hook `name`'s kind. */
@@ -84,50 +92,65 @@ function sameAsSkipped(name: HookName, raw: unknown, args: readonly unknown[]): 
 }
 
 interface Probe {
-  skipped: number;
-  ran: number;
+  /** Per faction keyword: calls skipped (checked ungated) and calls run. */
+  skipped: Map<string, number>;
+  ran: Map<string, number>;
   byHook: Map<string, number>;
   bad: string[];
 }
+const newProbe = (): Probe => ({ skipped: new Map(), ran: new Map(), byHook: new Map(), bad: [] });
+const bump = (m: Map<string, number>, k: string): void => void m.set(k, (m.get(k) ?? 0) + 1);
+/** One entry per (implementation, failure kind), with its first example. */
+const note = (probe: Probe, what: string, example: string): void => {
+  if (!probe.bad.some((b) => b.startsWith(`${what} `))) probe.bad.push(`${what} ${example}`);
+};
 
-/** registerCodexModules on a registry whose faction-gated impls also run ungated (and check) whenever they skip. */
+/** registerCodexModules on a registry whose factionGated impls also run ungated (and check) whenever they skip. */
 function probedCodex(probe: Probe): CodexHooks {
   const codex = new CodexHooks();
   const register = codex.register.bind(codex);
   (codex as any).register = (name: HookName, impl: Impl, source: string) => {
     const ungated = UNGATED.get(impl) as Impl | undefined;
-    if (ungated === undefined || OTHER_FACTIONS.test(source)) return register(name as never, impl as never, source);
+    const faction = GATED_FACTION.get(impl);
+    // forFaction-gated hooks (on_phase_transition, …) are proved by codex-faction-gate.test.ts.
+    if (ungated === undefined || faction === undefined) return register(name as never, impl as never, source);
     const probed: Impl = (env, ...a) => {
       const out = impl(env, ...a);
-      if (factionInGame(env.state, ADEPTUS_ASTARTES)) {
-        probe.ran += 1;
+      if (factionInGame(env.state, faction)) {
+        bump(probe.ran, faction.keyword);
         return out;
       }
-      probe.skipped += 1;
-      probe.byHook.set(name, (probe.byHook.get(name) ?? 0) + 1);
+      bump(probe.skipped, faction.keyword);
+      bump(probe.byHook, `${faction.keyword}:${name}`);
       let raw: unknown;
       // A skipped call must not have drawn from the shared seed counter either (Godot's make_rng):
       // the ungated run's draws are undone so the probed replay stays the gated one.
       const seeds = env.ctx.seeds;
       const counter = seeds.counter;
+      // Nor written through the dispatch's transaction (a hook writing state as a side effect).
+      const tx = env.tx as { batches: unknown[]; events: unknown[] } | undefined;
+      const txMark = tx ? tx.batches.length + tx.events.length : 0;
       try {
         raw = ungated(env, ...a);
+        if (tx && tx.batches.length + tx.events.length !== txMark) note(probe, `${source} ${name}: skipped, ungated writes through env.tx`, String(tx.batches.length + tx.events.length - txMark));
       } catch (e) {
-        if (probe.bad.length < 20) probe.bad.push(`${source} ${name}: ungated throws ${String(e).slice(0, 200)}`);
+        note(probe, `${source} ${name}: ungated throws`, String(e).slice(0, 200));
         return out;
       } finally {
-        if (seeds.counter !== counter && probe.bad.length < 20) probe.bad.push(`${source} ${name}: skipped, ungated draws ${seeds.counter - counter} RNG`);
+        if (seeds.counter !== counter) note(probe, `${source} ${name}: skipped, ungated draws RNG`, String(seeds.counter - counter));
         seeds.counter = counter;
       }
-      if (!sameAsSkipped(name, raw, a) && probe.bad.length < 20) probe.bad.push(`${source} ${name}: skipped, ungated says ${JSON.stringify(raw)?.slice(0, 200)}`);
+      if (!sameAsSkipped(name, raw, a)) note(probe, `${source} ${name}: skipped, ungated says`, JSON.stringify(raw)?.slice(0, 200) ?? 'undefined');
       return out;
     };
     return register(name as never, probed as never, source);
   };
   registerCodexModules(codex);
-  for (const name of Object.keys(SITE_FALLBACKS) as HookName[]) {
-    const last = codex.sources(name).at(-1) ?? '';
-    assert.ok(!OTHER_FACTIONS.test(last), `${name}: the gated implementation is not the last (${codex.sources(name).join(', ')})`);
+  // A call-site fallback is exact only for the hook's LAST implementation (first / pipe: a skipped answer
+  // must not let a later implementation's answer through instead).
+  for (const name of Object.keys(SITE_FALLBACK_LAST) as HookName[]) {
+    const impls = (codex as any).sources(name) as string[];
+    assert.ok(impls.length > 0 && SITE_FALLBACK_LAST[name] !== undefined && impls.at(-1)!.startsWith(SITE_FALLBACK_LAST[name]!), `${name}: the fallback's implementation is not the last (${impls.join(', ')})`);
   }
   return codex;
 }
@@ -139,38 +162,35 @@ function run(dir: URL, file: string, codex?: CodexHooks): ReplayReport {
 
 const summary = (r: ReplayReport) => ({ status: r.status, actions: r.actionsReplayed, phases: r.phaseChangesMatched, stop: r.stop ? `${r.stop.reason}@${r.stop.index}` : null });
 
-test('every Space Marines / Space Wolves module is faction-gated', () => {
-  assert.equal(FACTION_GATED_MODULES.size, 4);
-  for (const f of FACTION_GATED_MODULES.values()) assert.equal(f, ADEPTUS_ASTARTES);
+const FACTIONS: readonly FactionId[] = [ORKS, ADEPTUS_CUSTODES, ADEPTUS_ASTARTES];
+
+test('every Orks / Adeptus Custodes / Space Marines / Space Wolves module is faction-gated', () => {
+  assert.deepEqual([...new Set(FACTION_GATED_MODULES.values())].map((f) => f.keyword).sort(), FACTIONS.map((f) => f.keyword).sort());
+  assert.ok(FACTION_GATED_MODULES.size >= 8);
 });
 
-const DIRS = [new URL('./fixtures/replay/', import.meta.url), new URL('./fixtures/replay-extra/', import.meta.url)];
-const total: Probe = { skipped: 0, ran: 0, byHook: new Map(), bad: [] };
+const DIRS = ['replay', 'replay-extra', 'replay-astartes'].map((d) => new URL(`./fixtures/${d}/`, import.meta.url));
+const total = newProbe();
 for (const dir of DIRS) {
   for (const file of readdirSync(dir).filter((f) => f.endsWith('.json.gz')).sort()) {
-    test(`faction gate exact without Adeptus Astartes: ${file}`, () => {
-      const probe: Probe = { skipped: 0, ran: 0, byHook: new Map(), bad: [] };
+    test(`faction gates exact: ${file}`, () => {
+      const source = toReplaySource(readReplayFile(fileURLToPath(new URL(file, dir))) as { [k: string]: unknown }, file);
+      const absent = FACTIONS.filter((f) => !factionInGame(source.initialState as never, f)).map((f) => f.keyword);
+      const probe = newProbe();
       const r = run(dir, file, probedCodex(probe));
-      total.skipped += probe.skipped;
+      for (const [k, v] of probe.skipped) total.skipped.set(k, (total.skipped.get(k) ?? 0) + v);
       for (const [k, v] of probe.byHook) total.byHook.set(k, (total.byHook.get(k) ?? 0) + v);
       assert.deepEqual(probe.bad, []);
-      assert.equal(probe.ran, 0, `${file}: an Adeptus Astartes game? (gated hooks ran)`);
+      for (const f of FACTIONS) {
+        if (absent.includes(f.keyword)) assert.equal(probe.ran.get(f.keyword) ?? 0, 0, `${file}: ${f.keyword} is not in the game, yet its gated hooks ran`);
+        else assert.equal(probe.skipped.get(f.keyword) ?? 0, 0, `${file}: ${f.keyword} is in the game, yet its gated hooks skipped`);
+      }
       assert.deepEqual(summary(r), summary(run(dir, file)));
     });
   }
 }
 
-test('faction gate: the corpus exercised the skips', () => {
-  console.log(`skipped calls: ${total.skipped} over ${total.byHook.size} hooks: ${[...total.byHook].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(' ')}`);
-  assert.ok(total.skipped > 1000 && total.byHook.size >= 20, `${total.skipped} / ${total.byHook.size}`);
+test('faction gates: the corpus exercised the skips of every faction', () => {
+  console.log(`skipped calls: ${JSON.stringify(Object.fromEntries(total.skipped))} over ${total.byHook.size} hooks: ${[...total.byHook].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+  for (const f of FACTIONS) assert.ok((total.skipped.get(f.keyword) ?? 0) > 1000, `${f.keyword}: ${total.skipped.get(f.keyword) ?? 0}`);
 });
-
-const ASTARTES = new URL('./fixtures/replay-astartes/', import.meta.url);
-for (const file of readdirSync(ASTARTES).filter((f) => f.endsWith('.json.gz')).sort()) {
-  test(`faction gate never skips in an Adeptus Astartes game: ${file}`, () => {
-    const probe: Probe = { skipped: 0, ran: 0, byHook: new Map(), bad: [] };
-    run(ASTARTES, file, probedCodex(probe));
-    assert.equal(probe.skipped, 0, `${file}: skipped ${[...probe.byHook.keys()].join(', ')}`);
-    assert.ok(probe.ran > 0);
-  });
-}
