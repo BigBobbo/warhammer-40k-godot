@@ -16,12 +16,16 @@
 // for each player is not emulated: the Transhuman Strategist checks assert the
 // hook's +1 on top of the fixture's CP.
 //
+// Through the real phases (test/support/sm11e.ts phaseCtx): CommandPhase
+// .get_available_actions (3 doctrine actions + 1 skip) and the Command-phase CP
+// totals with Transhuman Strategist; every charge gate is ChargePhase
+// ._can_unit_charge (phases/charge/queries.ts canUnitCharge), checked to agree
+// with RulesEngine.eligible_to_charge.
+//
 // NOT PORTED (and why):
 //   - GS.set_edition(10) checks: the JS engine is 11e only (plan §10.1).
 //   - FactionAbilityManager 10e Gladius path checks (get_available_doctrines,
 //     select_combat_doctrine at 11e): 10e only.
-//   - CommandPhase.get_available_actions "exactly 3 + 1 skip": asserted on the
-//     command_actions hook (the Command phase's own list is 2.11).
 //   - Game Log lines (GameEventLog, UI): asserted on the result's message text.
 //   - "not counted against the 10e bonus-CP cap": 10e only.
 //   - Command panel (build_command_ui, :363-428): Phase 5 UI.
@@ -30,8 +34,6 @@
 //   - SWAbilities11e.psychic_levels_used (Njal): Space Wolves 3.7; the shared
 //     flag names are asserted instead.
 //   - ArmyListManager.validate_army_construction_11e: army builder, not engine.
-//   - ChargePhase._can_unit_charge: asserted on RulesEngine.eligible_to_charge
-//     (rules/charge.ts), which applies the same advanced / fell-back gates.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,6 +41,8 @@ import { doctrines as AR } from '../src/codex/astartes/index.ts';
 import * as C from '../src/codex/astartes/common.ts';
 import { hasEffectAdvanceAndCharge, hasEffectAdvanceAndShoot, hasEffectFallBackAndCharge, hasEffectFallBackAndShoot } from '../src/effects/query.ts';
 import { eligibleToCharge } from '../src/rules/charge.ts';
+import { canUnitCharge } from '../src/phases/charge/queries.ts';
+import { commandAvailableActions } from '../src/phases/command/index.ts';
 import { availableShootingTypes, getShootingType } from '../src/rules/shootingtypes/index.ts';
 import { engagementDeps } from '../src/rules/targeting-deps.ts';
 import { createTargetingMemo } from '../src/rules/visibility.ts';
@@ -48,7 +52,7 @@ import { unitCapacityCost } from '../src/rules/transports.ts';
 import { UnitStatus } from '../src/state/schema.ts';
 import type { EngineContext } from '../src/engine/context.ts';
 import { targetingDeps } from './support/targeting-deps.ts';
-import { applyDiffs, cp, env, fac, flagsOf, loadFixture, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
+import { applyDiffs, cp, declineWindows, enterPhase, env, fac, flagsOf, loadFixture, phaseCtx, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
 import type { Obj } from './support/sm11e.ts';
 import { HOOK_SPECS } from '../src/codex/hook-sites.generated.ts';
 
@@ -152,8 +156,12 @@ class World {
     for (const m of ms) m.position = { x: Number(m.position.x) + dx, y: Number(m.position.y) + dy };
   }
 
+  /** ChargePhase._can_unit_charge (the phase's own gate), checked against RulesEngine.eligible_to_charge. */
   canCharge(uid: string): boolean {
-    return eligibleToCharge({ ...this.e, eng: engagementDeps({ memo: createTargetingMemo() }) }, uid, this.state);
+    const me = { ...this.e, eng: engagementDeps({ memo: createTargetingMemo() }) };
+    const phaseGate = canUnitCharge(me, this.state.units[uid], Number(this.state.meta.active_player));
+    assert.equal(eligibleToCharge(me, uid, this.state), phaseGate, `${uid}: RulesEngine.eligible_to_charge agrees with ChargePhase._can_unit_charge`);
+    return phaseGate;
   }
 
   shootingTypes(uid: string): string[] {
@@ -205,6 +213,24 @@ test('SM army rules A: gating', () => {
   assert.equal(sel.length, 3, 'exactly 3 doctrine actions');
   assert.equal(acts.filter((a) => a.type === 'SKIP_COMBAT_DOCTRINE').length, 1, '+ 1 skip');
   assert.ok((w.ctx.codex.concat('validate_action', w.e, 2, { type: 'SELECT_COMBAT_DOCTRINE', doctrine_key: 'assault' }) as string[]).length > 0, 'Orks: SELECT_COMBAT_DOCTRINE refused');
+  // The real Command phase: CommandPhase.get_available_actions (no 10e Gladius duplicate).
+  const r = new World('sm11e_m2a_marines_active').state;
+  const pctx = phaseCtx();
+  enterPhase(pctx, r, PHASE_COMMAND);
+  declineWindows(pctx, r);
+  const real = commandAvailableActions(pctx, r);
+  const realSel = real.filter((a) => a.type === 'SELECT_COMBAT_DOCTRINE');
+  for (const a of realSel) assert.equal(a.sw11e, true, `CommandPhase: doctrine action ${a.doctrine_key} is the codex army rule (sw11e marker)`);
+  assert.ok(realSel.length === 3 && real.filter((a) => a.type === 'SKIP_COMBAT_DOCTRINE').length === 1, `CommandPhase.get_available_actions: exactly 3 doctrine actions + 1 skip ${JSON.stringify(real.map((a) => a.type))}`);
+});
+
+test('SM army rules B: Transhuman Strategist through the real Command phase (CP totals)', () => {
+  const s = new World('sm11e_m2a_marines_active').state;
+  assert.deepEqual([cp(s, 1), cp(s, 2)], [6, 6], 'fixture CP before the round-2 start');
+  const pctx = phaseCtx();
+  enterPhase(pctx, s, PHASE_COMMAND);
+  // Godot: 6 + 1 (Command phase) + 1 (Transhuman Strategist) = 8; P2 6 + 1 = 7.
+  assert.deepEqual([cp(s, 1), cp(s, 2)], [8, 7], 'P1 8 CP (core +1, Transhuman Strategist +1), P2 7');
 });
 
 test('SM army rules B: Transhuman Strategist', () => {
