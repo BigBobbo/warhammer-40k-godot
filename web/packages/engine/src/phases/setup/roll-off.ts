@@ -159,6 +159,7 @@ export const rollOffPhase = setupPhaseHandler({
     const l = local<RollOffLocal>(state, ROLL_OFF);
     return Boolean(l._roll_complete && l._choice_made);
   },
+  availableActions: (_ctx, state) => rollOffAvailableActions(state),
 });
 
 /** RollOffPhase.get_available_actions. */
@@ -266,6 +267,7 @@ export const firstTurnRollOffPhase = setupPhaseHandler({
     const l = local<FirstTurnRollOffLocal>(state, FIRST_TURN);
     return Boolean(l._roll_complete && l._confirmed);
   },
+  availableActions: (_ctx, state) => firstTurnAvailableActions(state),
 });
 
 /** FirstTurnRollOffPhase.get_available_actions. */

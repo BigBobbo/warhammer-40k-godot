@@ -47,11 +47,12 @@ import { UNRECORDED_END_ACTIONS } from './registry.ts';
  * unrecordedCompletion when it has one, else UNRECORDED_END_ACTIONS' plain
  * ending action. Null: nothing to infer.
  */
-function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep): Action | null {
+function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep, following?: ReplayStep): Action | null {
   const phase = Number(state.meta.phase);
   const handler = ctx.registry.get(phase);
   if (handler === undefined || phase === next.phase) return null;
-  if (handler.unrecordedCompletion) return handler.unrecordedCompletion(ctx, state, { phase: next.phase, changes: (next.batches ?? []).flatMap((b) => b.changes) });
+  const laterChanges = following !== undefined && following.kind === 'action' ? (following.batches ?? []).flatMap((b) => b.changes) : [];
+  if (handler.unrecordedCompletion) return handler.unrecordedCompletion(ctx, state, { phase: next.phase, changes: (next.batches ?? []).flatMap((b) => b.changes), laterChanges });
   const endType = UNRECORDED_END_ACTIONS[phase];
   return endType === undefined ? null : { type: endType, player: Number(state.meta.active_player) };
 }
@@ -213,6 +214,13 @@ export interface DriveSpec {
    *             or a deferred completion on entry)
    */
   entry: 'start' | 'complete';
+  /**
+   * Exporter 2.1.0, a stretch started AFTER a phase step the caller entered itself (segments.ts
+   * rebuilding the leaving phase's members): steps[start] is the previous phase's recorded
+   * completion (recorded after the entry phase step). Its writes are applied from the recording,
+   * as on an entryFrom 'after' segment entry.
+   */
+  entryCompletionPending?: boolean;
 }
 
 /** What drive() leaves behind for the caller. */
@@ -254,7 +262,7 @@ export function drive(spec: DriveSpec): DriveResult {
   // Expected phase steps are consumed by the phaseChanged observer, in order.
   let cursor = start;
   // Exporter 2.1.0, segment entry 'complete': the leaving phase's recorded completion is still ahead.
-  let entryCompletionPending = false;
+  let entryCompletionPending = spec.entryCompletionPending === true && mode === 'engine' && source.recordsPhaseCompletions === true;
   let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {
@@ -352,14 +360,21 @@ export function drive(spec: DriveSpec): DriveResult {
     const s = steps[j];
     return s !== undefined && s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase === phase;
   };
+  /** Is the next action after the phase step(s) at `cursor` a recorded completion (2.1.0) of a phase other than the current one? */
+  const recordedEarlierCompletionAhead = (): boolean => {
+    let j = cursor;
+    while (j < steps.length && steps[j].kind === 'phase') j++;
+    const s = steps[j];
+    return s !== undefined && s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase !== Number(state.meta.phase);
+  };
   /** The action that completes the current phase before `next`: recorded (2.1.0) or inferred (older bundles). */
-  const completionFor = (next: ReplayStep): { action: Action; recorded: ReplayStep | null } | null => {
+  const completionFor = (next: ReplayStep, following?: ReplayStep): { action: Action; recorded: ReplayStep | null } | null => {
     if (source.recordsPhaseCompletions) {
       if (entryCompletionPending) return null; // a segment entry applies it from the recording
       const r = recordedCompletion();
       return r === null ? null : { action: cloneValue(r.action!), recorded: r };
     }
-    const a = inferUnrecordedCompletion(ctx, state, next);
+    const a = inferUnrecordedCompletion(ctx, state, next, following);
     return a === null ? null : { action: a, recorded: null };
   };
   /**
@@ -390,7 +405,7 @@ export function drive(spec: DriveSpec): DriveResult {
     // phase_completed inside process_action, so action_taken never fired:
     // END_MOVEMENT, ...). The phase handler names that action; dispatch it.
     const from = Number(state.meta.phase);
-    const comp = mode === 'engine' && inferred < 4 && missing !== from ? completionFor(steps[cursor]) : null;
+    const comp = mode === 'engine' && inferred < 4 && missing !== from ? completionFor(steps[cursor], steps[cursor + 1]) : null;
     const unrecorded = comp?.action ?? null;
     if (unrecorded !== null) {
       opts.beforeAction?.(state);
@@ -437,17 +452,46 @@ export function drive(spec: DriveSpec): DriveResult {
       // in-memory state some completions need (a heroic intervention's selection): when the
       // engine refuses it (or has no handler for the leaving phase), the phase completes as for
       // a deferred completion and the recorded action's own writes follow (main loop).
-      const comp = leaving !== undefined ? completionFor(steps[cursor]) : null;
+      const comp = leaving !== undefined ? completionFor(steps[cursor], steps[cursor + 1]) : null;
       const unrecorded = comp?.action ?? null;
       try {
-        if (spec.entry === 'start') entered = startPhase(ctx, state, { observer });
-        else if (unrecorded !== null) {
+        // The rest of the previous recorded action's dispatch after its action_taken hash point
+        // (PhaseHandler.afterRecordedAction): before the unrecorded action that completes the
+        // phase, or — when that action completed the phase itself — after the completion, as
+        // the pipeline runs afterAction after an in-dispatch completion.
+        const prev = cursor > 0 ? steps[cursor - 1] : undefined;
+        const remainder = leaving?.afterRecordedAction && prev?.kind === 'action' && prev.action && Number(prev.phase) === Number(state.meta.phase)
+          ? (): void => leaving.afterRecordedAction!(ctx, state, { action: cloneValue(prev.action!), changes: (prev.batches ?? []).flatMap((b) => b.changes) }, new Tx(state, observer))
+          : null;
+        if (remainder !== null && unrecorded !== null) remainder();
+        if (spec.entry === 'start') {
+          entered = startPhase(ctx, state, { observer });
+          // Exporter 2.1.0, a segment started from Godot's state after the entry step (SegmentOptions
+          // entryFrom 'after'): the action that completed the previous phase is recorded after the
+          // entry phase step(s). It belongs to that phase: its writes are applied from the recording
+          // (main loop), as on a cold 'complete' entry whose completion falls back.
+          if (mode === 'engine' && source.recordsPhaseCompletions === true) entryCompletionPending = recordedEarlierCompletionAhead();
+        } else if (unrecorded !== null) {
           opts.beforeAction?.(state);
           entered = dispatch(ctx, state, unrecorded, { observer });
           if (!entered.success && comp?.recorded != null && entered.failure === 'invalid') {
             undo(state, entered); // validation applies nothing; undo anyway, belt and braces
-            entryCompletionPending = true;
-            entered = completeCurrentPhase(ctx, state, { observer });
+            // A cold entry lacks the leaving phase's in-memory state the recorded completion needs.
+            // The phase's unrecordedCompletion rebuilds it from the recording, as for a 2.0.0
+            // bundle (ChargePhase: the open end-of-phase Heroic Intervention offer, or the pending
+            // HI move): rebuild it (its inferred action is not used) and dispatch the recorded
+            // completion again. Still refused: the members are put back and the fallback below runs.
+            const membersBefore = cloneValue(state.phase_state);
+            if (inferUnrecordedCompletion(ctx, state, steps[cursor], steps[cursor + 1]) !== null) {
+              ctx.logger.info(`replay: cold segment entry, ${from}'s members rebuilt for the recorded ${unrecorded.type}`);
+              entered = dispatch(ctx, state, cloneValue(comp.recorded.action!), { observer });
+            }
+            if (!entered.success) {
+              undo(state, entered);
+              state.phase_state = membersBefore;
+              entryCompletionPending = true;
+              entered = completeCurrentPhase(ctx, state, { observer });
+            }
           } else {
             if (!entered.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} that completed ${from} was refused: ${entered.error ?? entered.failure}`);
             if (comp?.recorded == null) report.inferredActions = (report.inferredActions ?? 0) + 1;
@@ -457,6 +501,7 @@ export function drive(spec: DriveSpec): DriveResult {
           // (no handler for it): its writes follow in the main loop.
           entryCompletionPending = spec.entry === 'complete' && mode === 'engine' && source.recordsPhaseCompletions === true && recordedCompletionAheadFor(Number(state.meta.phase));
           entered = completeCurrentPhase(ctx, state, { observer });
+          if (remainder !== null) remainder();
         }
       } catch (e) {
         // Past `end` the cascade runs unobserved: what it hits there is outside the spec.
@@ -484,7 +529,7 @@ export function drive(spec: DriveSpec): DriveResult {
       // A phase whose ending action Godot never records (it emits phase_completed
       // inside process_action, so action_taken never fires): Godot's next step is
       // the phase change itself. Send that action now, as the AI did.
-      const comp = mode === 'engine' ? completionFor(step) : null;
+      const comp = mode === 'engine' ? completionFor(step, steps[cursor + 1]) : null;
       const endAction = comp?.action ?? null;
       if (endAction !== null) {
         const endType = endAction.type;
