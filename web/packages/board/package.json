@@ -2,12 +2,16 @@
   "name": "@w40k/board",
   "private": true,
   "type": "module",
-  "description": "SVG board renderer (plan Phase 5.1, SVG per spike a): draws an engine State (px, Godot shapes) — deployment zones, terrain, objectives, model bases incl. ovals / rectangles in the engine's own orientation. Pure TS, framework-free; a Vite demo replays a recorded game action by action.",
+  "description": "SVG board renderer (plan Phase 5.1, SVG per spike a): draws an engine State (px, Godot shapes) \u2014 deployment zones, terrain, objectives, model bases incl. ovals / rectangles in the engine's own orientation. Pure TS, framework-free; a Vite demo replays a recorded game action by action.",
   "exports": {
     ".": "./src/index.ts",
     "./view": "./src/view.ts",
     "./svg": "./src/svg.ts",
-    "./bundle": "./src/bundle.ts"
+    "./bundle": "./src/bundle.ts",
+    "./actions": "./src/actions.ts",
+    "./move": "./src/move.ts",
+    "./session": "./src/session.ts",
+    "./interact": "./src/interact.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

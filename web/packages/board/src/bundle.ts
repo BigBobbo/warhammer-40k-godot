@@ -41,6 +41,23 @@ export function stateAtAction(b: BundleLike, n: number): Dict {
   return state;
 }
 
+/**
+ * The state action `k` (1-based) is dispatched from: everything before it,
+ * including the phase events recorded after action k - 1 (a live engine
+ * continues from here; stateAtAction(k - 1) stops before those events).
+ */
+export function stateBeforeAction(b: BundleLike, k: number): Dict {
+  const upto = Math.max(1, Math.min(k, b.actions.length + 1));
+  const state = stateAtAction(b, upto - 1);
+  for (const e of b.phase_events ?? []) if (Number(e.after_action_index) === upto - 2) applyStateChanges(state, (e.state_diffs ?? []) as unknown[]);
+  return state;
+}
+
+/** 1-based index of the first action recorded in `phase` (GameStateData.Phase int), or -1. */
+export function firstActionInPhase(b: BundleLike, phase: number): number {
+  return b.actions.findIndex((a) => Number(a.phase) === phase) + 1 || -1;
+}
+
 /** A short label for action `n` ("#n TYPE — R2 P1 MOVEMENT"). */
 export function actionLabel(b: BundleLike, n: number): string {
   if (n <= 0) return '#0 initial state';
