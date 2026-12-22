@@ -471,6 +471,12 @@ export class BoardUI {
         this.error = v.reason;
         return false;
       }
+      // the dice a drop rolled (CONFIRM_UNIT_MOVE's SHW MOBILE gamble, a charge roll ...) go to the dice panel
+      for (const { action, result } of this.session.lastResults ?? []) {
+        const rows = F.diceRows(result);
+        if (rows.length > 0) this.dice.unshift({ type: String(action.type), log: String(result.log_text ?? ''), rows });
+      }
+      this.dice = this.dice.slice(0, 8);
       return this.session.history.length > before;
     });
     return v;
@@ -1255,13 +1261,52 @@ export class BoardUI {
     this.render();
   }
 
-  /** A BEGIN_* (_on_confirm_mode_pressed / the drag's auto-begin) carries a pending tick: payload.take_to_skies. */
+  /**
+   * A BEGIN_* (_on_confirm_mode_pressed / _on_fall_back_pressed / the drag's auto-begin) carries the pending ticks:
+   * payload.take_to_skies, shw_mobile_gamble (ISS-073) and, on BEGIN_ADVANCE only, turbo_boost (Turbo Boostas).
+   */
   #withSkies(a: Dict): Dict {
     const t = String(a.type);
     if (!['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK'].includes(t)) return a;
     const u = String(a.actor_unit_id ?? a.unit_id ?? '');
-    if (!this.#skies.has(u) || !this.canFly(u)) return a;
-    return { ...a, payload: { ...(a.payload ?? {}), take_to_skies: true } };
+    const extra: Dict = {};
+    if (this.#skies.has(u) && this.canFly(u)) extra.take_to_skies = true;
+    if (this.#shwGamble.has(u) && F.canShwMobileGamble(this.state, u)) extra.shw_mobile_gamble = true;
+    if (t === 'BEGIN_ADVANCE' && this.#turbo.has(u) && F.canTurboBoost(this.state, u)) extra.turbo_boost = true;
+    return Object.keys(extra).length ? { ...a, payload: { ...(a.payload ?? {}), ...extra } } : a;
+  }
+
+  // ------------------------------------------------------------------ SHW MOBILE gamble (24.35) / Turbo Boostas
+
+  /** MovementController shw_gamble_checkbox / turbo_boost_checkbox: ticks that ride the unit's next BEGIN_*. */
+  #shwGamble = new Set<string>();
+  #turbo = new Set<string>();
+
+  /** Not offered once the unit's mode is locked or its move is done (MovementController: eligible and not mode_locked). */
+  #modeOpen(unitId: string): boolean {
+    const md = F.activeMove(this.state, unitId);
+    return !md || (!md.mode_locked && !md.completed);
+  }
+
+  /** The tick is offered while the mode is not locked and a BEGIN_* that would carry it is available. */
+  shwGambleOffered(unitId: string): boolean {
+    return F.canShwMobileGamble(this.state, unitId) && this.#modeOpen(unitId) && this.#unitActions(unitId).some((a) => ['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK'].includes(String(a.type)));
+  }
+
+  turboOffered(unitId: string): boolean {
+    return F.canTurboBoost(this.state, unitId) && this.#modeOpen(unitId) && this.#unitActions(unitId).some((a) => a.type === 'BEGIN_ADVANCE');
+  }
+
+  setShwGamble(unitId: string, on: boolean): void {
+    if (on && this.shwGambleOffered(unitId)) this.#shwGamble.add(unitId);
+    else this.#shwGamble.delete(unitId);
+    this.render();
+  }
+
+  setTurbo(unitId: string, on: boolean): void {
+    if (on && this.turboOffered(unitId)) this.#turbo.add(unitId);
+    else this.#turbo.delete(unitId);
+    this.render();
   }
 
   #trial(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Verdict {
@@ -1517,6 +1562,8 @@ export class BoardUI {
     const st = this.state;
     if (ui === 'undo') this.undo();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
+    else if (ui === 'shw') this.setShwGamble(String(t.dataset.unit), (t as HTMLInputElement).checked);
+    else if (ui === 'turbo') this.setTurbo(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'box-select') this.armBoxSelect();
     else if (ui === 'manual-saves') this.startManualSaves();
     else if (ui === 'save-pick') this.toggleSavePick(Number(t.dataset.vi), Number(t.dataset.batch ?? 0));
@@ -2187,11 +2234,20 @@ export class BoardUI {
           const parts = mp.mode === null
             ? [`not moved — Move ${f1(Number(mp.budget?.move ?? 0))}"${Number(mp.budget?.advance ?? 0) > 0 ? ` (+${f1(Number(mp.budget?.advance))}" advance)` : ''}`]
             : [`${esc(mp.mode)}${mp.mode_locked ? ' (locked)' : ''}`, `cap ${f1(Number(mp.cap_inches ?? 0))}"`, ...(mp.advance_roll > 0 ? [`advance roll ${mp.advance_roll}`] : []), ...(pv.pivot_value > 0 ? [`pivot ${f1(pv.pivot_value)}"${pv.applied ? ' paid' : ''}`] : []), `left ${left}`];
-          out.push(`<div id="move-info" data-unit="${esc(mu)}" data-mode="${esc(mp.mode ?? '')}" data-cap="${mp.cap_inches ?? ''}" data-left="${lefts.length ? f1(Math.min(...lefts)) : ''}" data-skies="${mp.took_to_skies}"><b>Move</b> ${parts.join(' · ')}${mp.took_to_skies ? ' · taking to the skies' : ''}</div>`);
+          const amd = F.activeMove(st, mu);
+          const shwOn = !!amd && !amd.completed && !!amd.shw_mobile;
+          const turboOn = !!amd && !amd.completed && !!amd.turbo_boost;
+          out.push(`<div id="move-info" data-unit="${esc(mu)}" data-mode="${esc(mp.mode ?? '')}" data-cap="${mp.cap_inches ?? ''}" data-left="${lefts.length ? f1(Math.min(...lefts)) : ''}" data-skies="${mp.took_to_skies}" data-shw-mobile="${shwOn}" data-turbo="${turboOn}"><b>Move</b> ${parts.join(' · ')}${mp.took_to_skies ? ' · taking to the skies' : ''}${shwOn ? ' · MOBILE (D6 at move end: 1 = battle-shock)' : ''}${turboOn ? ' · turbo: flat 24", cannot charge' : ''}</div>`);
           // FLY (21.03): the take-to-the-skies toggle while the mode is not locked (MovementController._update_take_to_skies_visibility)
           if (this.canFly(mu) && !mp.mode_locked && !(F.activeMove(st, mu)?.completed)) {
             out.push(`<label id="take-to-skies" data-unit="${esc(mu)}"><input type="checkbox" data-ui="skies" data-unit="${esc(mu)}"${this.takesToSkies(mu) ? ' checked' : ''}> Take to the skies (-2" move) [J]</label>`);
           }
+          // ISS-073 (24.35) SUPER-HEAVY WALKER MOBILE gamble / Turbo Boostas (Speedwaaagh!): shown while a BEGIN_* can
+          // still carry the tick, cleared when hidden (MovementController._update_shw_gamble_visibility / _update_turbo_boost_visibility)
+          if (this.shwGambleOffered(mu)) out.push(`<label id="shw-mobile" data-unit="${esc(mu)}" title="Super-Heavy Walker (24.35): grant all models MOBILE for this move to cross dense terrain. At move end roll a D6 — on a 1 the unit is battle-shocked."><input type="checkbox" data-ui="shw" data-unit="${esc(mu)}"${this.#shwGamble.has(mu) ? ' checked' : ''}> Risk MOBILE (D6: 1 = battle-shock)</label>`);
+          else this.#shwGamble.delete(mu);
+          if (this.turboOffered(mu)) out.push(`<label id="turbo-boost" data-unit="${esc(mu)}" title="Turbo Boostas (Speedwaaagh!): instead of rolling for this Advance, move a flat 24&quot;. Ranged weapons gain ASSAULT until end of turn and the unit cannot declare a charge."><input type="checkbox" data-ui="turbo" data-unit="${esc(mu)}"${this.#turbo.has(mu) ? ' checked' : ''}> Use turbo (Advance: flat 24", no charge)</label>`);
+          else this.#turbo.delete(mu);
           // multi-select (MovementController selected_models): box / Ctrl-click / all; drag a ringed model to move them
           if (this.#dragKind(mu) === 'move') {
             const n = this.groupUnit === mu ? this.group.size : 0;

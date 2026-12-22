@@ -477,6 +477,61 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(last.type === 'SET_TAKE_TO_SKIES' && last.payload?.take_to_skies === false && (await page.locator('#move-info').getAttribute('data-skies')) === 'false' && Number(await page.locator('#move-info').getAttribute('data-cap')) === 12, `unticked during the move: SET_TAKE_TO_SKIES false, cap back to ${await page.locator('#move-info').getAttribute('data-cap')}"`);
   }
 
+  // Phase 5: SUPER-HEAVY WALKER MOBILE gamble (ISS-073, 24.35) — Godot fixture shw_walker_11e, U_STOMPA_TEST (P1)
+  {
+    await page.goto(`${url}?save=shw_walker_11e&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await clickUnit('U_TELEMON_HEAVY_DREADNOUGHT_I');
+    check((await page.locator('#shw-mobile').count()) === 0, 'a WALKER that is not SUPER-HEAVY: no MOBILE gamble toggle');
+    const SU = 'U_STOMPA_TEST';
+    await clickUnit(SU);
+    const box = page.locator(`#shw-mobile input[data-unit="${SU}"]`);
+    check((await box.count()) === 1 && !(await box.isChecked()) && ((await page.locator('#shw-mobile').textContent()) ?? '').includes('Risk MOBILE (D6: 1 = battle-shock)'), 'SUPER-HEAVY WALKER: "Risk MOBILE (D6: 1 = battle-shock)", unticked');
+    await box.click();
+    check(await page.locator(`#shw-mobile input[data-unit="${SU}"]`).isChecked(), 'ticked before the move begins');
+    await press('BEGIN_NORMAL_MOVE', SU);
+    const begun = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+    const info = page.locator('#move-info');
+    check(begun.type === 'BEGIN_NORMAL_MOVE' && begun.payload?.shw_mobile_gamble === true && (await info.getAttribute('data-shw-mobile')) === 'true' && ((await info.textContent()) ?? '').includes('MOBILE'),
+      `BEGIN_NORMAL_MOVE carries shw_mobile_gamble; the move readout says MOBILE`);
+    await page.screenshot({ path: join(out, `board-p5-shw-mobile${SFX}.png`), fullPage: true });
+    // the drop sends STAGE_MODEL_MOVE ... CONFIRM_UNIT_MOVE: a 1" drag in the first legal direction
+    const lastType = (): Promise<string> => page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
+    for (const [dx, dy] of [[0, 40], [0, -40], [40, 0], [-40, 0]]) {
+      if ((await lastType()) === 'CONFIRM_UNIT_MOVE') break;
+      await drag(SU, dx, dy);
+    }
+    const end = await page.evaluate((u: string) => {
+      const s = (window as any).__board.session;
+      const h = s.history;
+      return { type: h[h.length - 1].action.type, shocked: !!s.state.units[u].flags.battle_shocked };
+    }, SU);
+    const gamble = page.locator('#dice tr[data-context="shw_mobile_gamble"] .die');
+    const d6 = (await gamble.count()) === 1 ? Number(await gamble.textContent()) : NaN;
+    check(end.type === 'CONFIRM_UNIT_MOVE' && d6 >= 1 && d6 <= 6 && end.shocked === (d6 === 1), `move end (the drop's CONFIRM_UNIT_MOVE): the MOBILE gamble D6 in the dice panel (${d6}) — battle-shocked: ${end.shocked}`);
+    await page.screenshot({ path: join(out, `board-p5-shw-mobile-roll${SFX}.png`), fullPage: true });
+  }
+  // Phase 5: Turbo Boostas (Speedwaaagh!) — ork11e_orks_active, Warbikers Alpha. Speedwaaagh! is a removed 10e detachment
+  // no 11e list can take, so the setup sets P1's detachment by hand (as Godot's test_ork_detachments_sweep _set_detachment)
+  {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const TU = 'U_WARBIKERS_A';
+    await clickUnit(TU);
+    check((await page.locator('#turbo-boost').count()) === 0, 'War Horde: no turbo toggle');
+    await page.evaluate(() => { const { ui } = (window as any).__board; ui.session.state.factions['1'].detachment = 'Speedwaaagh!'; ui.render(); }); // setup, not under test
+    const box = page.locator(`#turbo-boost input[data-unit="${TU}"]`);
+    check((await box.count()) === 1 && !(await box.isChecked()) && ((await page.locator('#turbo-boost').textContent()) ?? '').includes('Use turbo (Advance: flat 24", no charge)'), 'Speedwaaagh! SPEED FREEKS: "Use turbo (Advance: flat 24", no charge)", unticked');
+    await box.click();
+    await press('BEGIN_ADVANCE', TU);
+    const adv = await page.evaluate(() => { const h = (window as any).__board.session.history; return h.map((x: any) => x.action).filter((a: any) => a.type === 'BEGIN_ADVANCE').pop(); });
+    const info = page.locator('#move-info');
+    check(adv?.payload?.turbo_boost === true && (await info.getAttribute('data-turbo')) === 'true' && Number(await info.getAttribute('data-cap')) === 24,
+      `BEGIN_ADVANCE carries turbo_boost: no roll, cap ${await info.getAttribute('data-cap')}" (flat 24")`);
+    check((await info.getAttribute('data-mode')) === 'ADVANCE' && ((await info.textContent()) ?? '').includes('(locked)') && (await page.locator('#turbo-boost').count()) === 0, 'the Advance is locked: the turbo toggle is gone, the readout says turbo');
+    await page.screenshot({ path: join(out, `board-p5-turbo${SFX}.png`), fullPage: true });
+  }
+
   // Phase 5: the unit's move readout + mode buttons (BEGIN_* / REMAIN_STATIONARY / RESET_UNIT_MOVE)
   {
     await live('live=movement');

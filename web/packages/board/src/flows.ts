@@ -27,6 +27,8 @@ import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
 import { isCommandRerollAvailable } from '@w40k/engine/stratagems';
+import { isSuperHeavyWalker } from '@w40k/engine/rules';
+import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
 import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
 
@@ -286,6 +288,26 @@ export function shootingActionButtons(ctx: EngineContext, state: Dict, shooterId
   const burn = best(query('burnObjectiveOptions'), 'burn_vp');
   if (burn) out.burn = { label: `BURN ${String(burn.objective_id)} (${burn.zone === 'no_mans_land' ? 'NML' : 'Enemy DZ'}, +${Number(burn.burn_vp ?? 0)} VP)`, action: { type: 'BURN_OBJECTIVE', actor_unit_id: shooterId, objective_id: burn.objective_id, burn_vp: burn.burn_vp ?? 0 } };
   return out;
+}
+
+/** MovementController._unit_is_super_heavy_walker (ISS-073, 24.35): the MOBILE gamble toggle's unit, at 11e. */
+export function canShwMobileGamble(state: Dict, unitId: string): boolean {
+  const u = state.units?.[unitId];
+  return !!u && Number(state.meta?.edition ?? 11) >= 11 && isSuperHeavyWalker(u);
+}
+
+/**
+ * MovementController._unit_can_turbo_boost -> FactionAbilityManager.unit_can_turbo_boost (Turbo Boostas, the
+ * Speedwaaagh! detachment rule): a SPEED FREEKS or TRUKK unit, not AIRCRAFT, of a Speedwaaagh! player, at 11e
+ * (the same test as engine phases/movement/advance.ts unitCanTurboBoost, which reads it at BEGIN_ADVANCE).
+ */
+export function canTurboBoost(state: Dict, unitId: string): boolean {
+  const u = state.units?.[unitId];
+  if (!u || Number(state.meta?.edition ?? 11) < 11) return false;
+  const owner = Number(u.owner ?? 0);
+  if (owner <= 0 || !playerHasDetachment(state as never, owner, 'Speedwaaagh!')) return false;
+  const kw = ((u.meta?.keywords ?? []) as unknown[]).map((k) => String(k).toUpperCase());
+  return !kw.includes('AIRCRAFT') && (kw.includes('SPEED FREEKS') || kw.includes('TRUKK'));
 }
 
 /** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
