@@ -67,6 +67,10 @@ export interface PlayoutResult {
   losses: [number, number];
   /** Own models destroyed during the play-out, per side. */
   modelsLost: [number, number];
+  /** meta.points of own units destroyed during the play-out, per side. */
+  pointsLost: [number, number];
+  /** Ids of the units destroyed during the play-out (alive at the root, destroyed at the end). */
+  destroyed: string[];
   /** meta.battle_round at the end. */
   round: number;
   /** Successful dispatches (choice actions included). */
@@ -203,6 +207,7 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
   }
 
   const after = forceCount(state);
+  const afterAlive = new Set(after.alive);
   const losses: [number, number] = [before.units[0] - after.units[0], before.units[1] - after.units[1]];
   const isEnded = ended(state);
   const w = isEnded ? Number(state.meta?.winner ?? 0) : vpLeader(state);
@@ -216,6 +221,8 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
     kills: [losses[1], losses[0]],
     losses,
     modelsLost: [before.models[0] - after.models[0], before.models[1] - after.models[1]],
+    pointsLost: [before.points[0] - after.points[0], before.points[1] - after.points[1]],
+    destroyed: before.alive.filter((id) => !afterAlive.has(id)),
     round: queries.battleRound(state),
     actions,
     rejected,

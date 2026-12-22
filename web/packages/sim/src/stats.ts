@@ -81,6 +81,9 @@ export interface Summary {
   kills: [Dist, Dist];
   losses: [Dist, Dist];
   modelsLost: [Dist, Dist];
+  pointsLost: [Dist, Dist];
+  /** Per unit destroyed at least once: how often (fraction of valid play-outs), by unit id, ids sorted. */
+  unitLoss: Record<string, number>;
   rounds: Dist;
   actions: Dist;
 }
@@ -112,9 +115,19 @@ export function summarize(results: readonly PlayoutResult[]): Summary {
     kills: side((r) => r.kills),
     losses: side((r) => r.losses),
     modelsLost: side((r) => r.modelsLost),
+    pointsLost: side((r) => r.pointsLost),
+    unitLoss: unitLoss(ok),
     rounds: dist(ok.map((r) => r.round)),
     actions: dist(ok.map((r) => r.actions)),
   };
+}
+
+function unitLoss(ok: readonly PlayoutResult[]): Record<string, number> {
+  const counts = new Map<string, number>();
+  for (const r of ok) for (const id of r.destroyed) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const out: Record<string, number> = {};
+  for (const id of [...counts.keys()].sort()) out[id] = (counts.get(id) as number) / ok.length;
+  return out;
 }
 
 /** A summary seen from one side (the player making the choice). */
@@ -129,6 +142,8 @@ export interface SideView {
   vpMargin: Dist;
   kills: Dist;
   losses: Dist;
+  pointsLostFor: Dist;
+  pointsLostAgainst: Dist;
 }
 
 export function sideView(s: Summary, player: 1 | 2): SideView {
@@ -147,6 +162,8 @@ export function sideView(s: Summary, player: 1 | 2): SideView {
     vpMargin,
     kills: s.kills[me],
     losses: s.losses[me],
+    pointsLostFor: s.pointsLost[me],
+    pointsLostAgainst: s.pointsLost[them],
   };
 }
 
@@ -155,13 +172,15 @@ export function score(r: PlayoutResult, player: 1 | 2): number {
   return r.winner === player ? 1 : r.winner === 0 ? 0.5 : 0;
 }
 
-export type PairedMetric = 'score' | 'vpMargin' | 'kills' | 'losses';
+export type PairedMetric = 'score' | 'vpMargin' | 'kills' | 'losses' | 'pointsMargin';
 
 const METRICS: Record<PairedMetric, (r: PlayoutResult, p: 1 | 2) => number> = {
   score,
   vpMargin: (r, p) => (p === 1 ? r.vp[0] - r.vp[1] : r.vp[1] - r.vp[0]),
   kills: (r, p) => r.kills[p - 1],
   losses: (r, p) => r.losses[p - 1],
+  /** Enemy points destroyed minus own points lost. */
+  pointsMargin: (r, p) => (p === 1 ? r.pointsLost[1] - r.pointsLost[0] : r.pointsLost[0] - r.pointsLost[1]),
 };
 
 export interface PairedDiff {

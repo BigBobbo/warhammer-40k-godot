@@ -133,7 +133,7 @@ export async function branch(state: State, choices: readonly Choice[], o: Branch
   const seeds = resolveSeeds(o.seeds ?? { base: 0 }, o.n);
   const all = await execute(state, choices.slice(), o, seeds);
 
-  const metrics: PairedMetric[] = ['score', 'vpMargin', 'kills', 'losses'];
+  const metrics: PairedMetric[] = ['score', 'vpMargin', 'kills', 'losses', 'pointsMargin'];
   const options: OptionReport[] = choices.map((c, i) => {
     const summary = summarize(all[i]);
     const rep: OptionReport = { id: c.id, summary, view: sideView(summary, perspective) };

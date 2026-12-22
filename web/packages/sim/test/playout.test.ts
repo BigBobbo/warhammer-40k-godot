@@ -19,6 +19,13 @@ test('a full mini game runs through the real setup phases and ends through the p
   const expectWinner = r.vp[0] > r.vp[1] ? 1 : r.vp[1] > r.vp[0] ? 2 : 0;
   assert.equal(r.winner, expectWinner, 'winner decided by the engine (VP)');
   assert.deepEqual(r.kills, [r.losses[1], r.losses[0]]);
+  // Mini units are worth 100 / 110 / 120 points; destroyed ids match the unit and point losses.
+  const pts = (id: string) => 100 + 10 * Number(id.split('_')[1]);
+  for (const side of [1, 2]) {
+    const mine = r.destroyed.filter((id) => id.startsWith(`U${side}_`));
+    assert.equal(mine.length, r.losses[side - 1]);
+    assert.equal(mine.reduce((a, id) => a + pts(id), 0), r.pointsLost[side - 1]);
+  }
   assert.equal(r.trace!.filter((t) => t.action.type === 'END_SCORING').length, 10, '5 rounds x 2 players');
   assert.ok(r.trace!.some((t) => Array.isArray(t.dice)), 'shooting dice are traced');
 });

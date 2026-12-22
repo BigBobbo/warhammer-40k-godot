@@ -8,6 +8,10 @@ import type { State } from '@w40k/engine/core';
 export interface ForceCount {
   units: [number, number];
   models: [number, number];
+  /** meta.points of the alive units. */
+  points: [number, number];
+  /** Ids of the alive units (both sides), in units-dict order. */
+  alive: string[];
 }
 
 /** BasePhase._is_unit_destroyed_check: no models, or none alive. */
@@ -19,14 +23,17 @@ export function isUnitDestroyed(unit: { models?: Array<{ alive?: unknown }> } | 
 
 /** Alive units and models per side (reserves and embarked units count: they are not destroyed). */
 export function forceCount(state: State): ForceCount {
-  const out: ForceCount = { units: [0, 0], models: [0, 0] };
-  const units = (state.units ?? {}) as Record<string, { owner?: unknown; models?: Array<{ alive?: unknown }> }>;
+  const out: ForceCount = { units: [0, 0], models: [0, 0], points: [0, 0], alive: [] };
+  const units = (state.units ?? {}) as Record<string, { owner?: unknown; models?: Array<{ alive?: unknown }>; meta?: { points?: unknown } }>;
   for (const id of Object.keys(units)) {
     const u = units[id];
     const owner = Number(u.owner);
     if (owner !== 1 && owner !== 2) continue;
     if (isUnitDestroyed(u)) continue;
     out.units[owner - 1] += 1;
+    out.alive.push(id);
+    const pts = Number(u.meta?.points ?? 0);
+    if (Number.isFinite(pts)) out.points[owner - 1] += pts;
     for (const m of u.models ?? []) if ((m.alive ?? true) !== false) out.models[owner - 1] += 1;
   }
   return out;

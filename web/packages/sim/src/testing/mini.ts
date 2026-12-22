@@ -332,7 +332,7 @@ export function miniState(o: MiniStateOptions = {}): State {
         id,
         owner,
         status: UnitStatus.DEPLOYED,
-        meta: { name: id, display_name: id, keywords: ['INFANTRY'], stats: {} },
+        meta: { name: id, display_name: id, keywords: ['INFANTRY'], stats: {}, points: 100 + 10 * i },
         models: Array.from({ length: models }, (_, m) => ({
           id: `m${m + 1}`,
           wounds,

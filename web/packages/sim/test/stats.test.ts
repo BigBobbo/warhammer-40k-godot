@@ -6,7 +6,7 @@ import type { PlayoutResult } from '../src/run.ts';
 const close = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 
 function res(index: number, p: Partial<PlayoutResult>): PlayoutResult {
-  return { index, seed: 1000 + index, stop: 'game_end', ended: true, winner: 0, vp: [0, 0], kills: [0, 0], losses: [0, 0], modelsLost: [0, 0], round: 6, actions: 10, rejected: 0, ...p };
+  return { index, seed: 1000 + index, stop: 'game_end', ended: true, winner: 0, vp: [0, 0], kills: [0, 0], losses: [0, 0], modelsLost: [0, 0], pointsLost: [0, 0], destroyed: [], round: 6, actions: 10, rejected: 0, ...p };
 }
 
 test('dist: mean, sample sd, quantiles (type 7), CI of the mean', () => {
@@ -83,4 +83,21 @@ test('paired: per-seed differences, better/worse/same, invalid pairs skipped, mi
   const vm2 = paired(base, opt, 2, 'vpMargin');
   close(vm2.diff.mean, (-5 + 0 + 2) / 3);
   assert.throws(() => paired(base, [{ ...opt[0], seed: 1 }], 1, 'score'), /different seeds/);
+});
+
+test('summarize: points lost and per-unit destruction rates (valid play-outs only, ids sorted)', () => {
+  const s = summarize([
+    res(0, { pointsLost: [100, 0], destroyed: ['B', 'A'] }),
+    res(1, { pointsLost: [0, 50], destroyed: ['B'] }),
+    res(2, { stop: 'error', destroyed: ['C'] }),
+    res(3, {}),
+  ]);
+  assert.deepEqual(s.unitLoss, { A: 1 / 3, B: 2 / 3 });
+  assert.deepEqual(Object.keys(s.unitLoss), ['A', 'B']);
+  close(s.pointsLost[0].mean, 100 / 3);
+  const v2 = sideView(s, 2);
+  assert.equal(v2.pointsLostFor, s.pointsLost[1]);
+  assert.equal(v2.pointsLostAgainst, s.pointsLost[0]);
+  const pm = paired([res(0, {}), res(1, {})], [res(0, { pointsLost: [0, 120] }), res(1, { pointsLost: [30, 0] })], 1, 'pointsMargin');
+  close(pm.diff.mean, (120 - 30) / 2);
 });
