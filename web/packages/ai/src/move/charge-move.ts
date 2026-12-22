@@ -39,6 +39,8 @@ interface CmCtx {
   pen_memo: Map<string, number>;
   /** cmStartMin answers per model dict and start position. */
   start_min: Map<Dict, Map<string, number>>;
+  /** cmObstacleDisc per obstacle model dict. */
+  obstacle_discs: Map<Dict, ObstacleDisc>;
 }
 
 interface Candidate { pos?: V; edge_in?: number; kind?: string }
@@ -66,6 +68,18 @@ function cmOverlaps(g: CfGeometry, a: Dict, b: Dict): boolean {
   const rb = modelBoundingRadiusPx(gdInt(bmm(b)), btype(b), bdims(b));
   if (dist(pa, pb) > ra + rb + 1.0) return false;
   return g.modelsOverlap(a, b);
+}
+
+/**
+ * Perf (not in Godot): an obstacle model's position and bounding radius (cmOverlaps' inputs) kept for
+ * one charge move. Obstacles are the models that do not move during it and the AI never writes them,
+ * so the values are the ones cmOverlaps would read; the radius is still computed at its first use.
+ */
+interface ObstacleDisc { p: V | null; r?: number }
+function cmObstacleDisc(ctx: CmCtx, ob: Dict): ObstacleDisc {
+  let d = ctx.obstacle_discs.get(ob);
+  if (d === undefined) ctx.obstacle_discs.set(ob, (d = { p: getModelPosition(ob) }));
+  return d;
 }
 
 /** The largest get_engagement_range_for_positions answer (barricade or edition ER). */
@@ -138,7 +152,18 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
   }
   const startMin = cmStartMin(ctx, model, start);
   if (!closerCenter || endMin >= startMin) return res;
-  for (const ob of ctx.obstacles) if (cmOverlaps(ctx.g, meEnd, ob)) return res;
+  // = cmOverlaps(ctx.g, meEnd, ob) per obstacle, with meEnd's position / bounding radius read once
+  // per candidate and each obstacle's once per charge move (perf, not in Godot; see cmObstacleDisc).
+  const pe = getModelPosition(meEnd);
+  let re: number | undefined;
+  for (const ob of ctx.obstacles) {
+    const od = cmObstacleDisc(ctx, ob);
+    if (pe === null || od.p === null) continue;
+    re ??= modelBoundingRadiusPx(gdInt(bmm(meEnd)), btype(meEnd), bdims(meEnd));
+    od.r ??= modelBoundingRadiusPx(gdInt(bmm(ob)), btype(ob), bdims(ob));
+    if (dist(pe, od.p) > re + od.r + 1.0) continue;
+    if (ctx.g.modelsOverlap(meEnd, ob)) return res;
+  }
   for (const pl of ctx.placed) if (cmOverlaps(ctx.g, meEnd, pl)) return res;
   for (const nt of ctx.non_target_models) if (cmInEr(ctx, meEnd, nt)) return res;
   if (ctx.placed.length > 0) {
@@ -362,6 +387,7 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
     placed: [],
     pen_memo: new Map(),
     start_min: new Map(),
+    obstacle_discs: new Map(),
   };
   for (const uid of Object.keys(units)) {
     if (uid === unitId) continue;
