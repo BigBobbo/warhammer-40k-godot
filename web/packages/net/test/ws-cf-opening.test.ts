@@ -115,7 +115,8 @@ test('real sockets: two players and a spectator play the cf_g01 opening; drops, 
     // P2 opens a second tab (no state): the new socket gets a snapshot, the old one is closed 4002.
     const p2b = seat(2);
     await p2b.connect();
-    assert.equal(p2b.received[0].t, 'snapshot');
+    assert.equal(p2b.received.find((m) => m.t === 'snapshot' || m.t === 'catch_up')?.t, 'snapshot');
+    assert.equal(p2b.client.presence.get(1), true, 'the new tab is told P1 is online');
     await ls[2].until(() => ls[2].closes.length > 1, 5000, 'old P2 socket closed');
     assert.equal(ls[2].closes.at(-1)!.code, CLOSE_REPLACED);
     assert.equal(room.connectedPlayers().join(), '1,2', 'the seat stays connected through the replacement');

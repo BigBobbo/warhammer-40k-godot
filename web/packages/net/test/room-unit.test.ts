@@ -133,4 +133,9 @@ test('system actions skip the seat checks (timeouts); presence and log notes are
   assert.deepEqual(a.client.notes, [{ player: 2, text: 'gg' }]);
   b.kill();
   assert.equal(a.client.presence.get(2), false);
+  // a seat that joins later is told who is already online
+  const late = new InProcessLink(room, { player: 2, token: 'b' });
+  assert.ok(late.connect());
+  assert.equal(late.client.presence.get(1), true);
+  assert.equal(a.client.presence.get(2), true);
 });

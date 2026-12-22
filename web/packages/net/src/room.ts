@@ -252,6 +252,7 @@ export class Room {
     const id = String(hello.id);
     if (!this.watchers.has(id) && this.watchers.size >= this.spectate.max) return this.refuse(sink, 'spectator limit reached');
     this.watchers.set(id, sink);
+    for (const p of this.sinks.keys()) sink({ t: 'presence', player: p, connected: true });
     sink(this.catchUpOrSnapshot(0, hello.lastSeq));
     for (const d of this.decisions) sink({ t: 'waiting', id: d.id, kind: d.kind, player: d.player });
     return true;
@@ -281,6 +282,7 @@ export class Room {
     if (!Object.hasOwn(this.tokens, String(player)) || this.tokens[String(player)] !== hello.token) return this.refuse(sink, `bad seat or token for player ${player}`);
     const wasConnected = this.sinks.has(player);
     this.sinks.set(player, sink);
+    for (const p of this.sinks.keys()) if (p !== player) this.send(player, { t: 'presence', player: p, connected: true });
     this.send(player, this.catchUpOrSnapshot(player, hello.lastSeq));
     for (const d of this.decisions) this.send(player, d.player === player ? { t: 'decision', decision: structuredClone(d) } : { t: 'waiting', id: d.id, kind: d.kind, player: d.player });
     if (!wasConnected) this.broadcast({ t: 'presence', player, connected: true }, player);
