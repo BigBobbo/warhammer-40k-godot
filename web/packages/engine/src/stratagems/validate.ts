@@ -317,11 +317,14 @@ export function canUseStratagem(ctx: EngineContext, state: State, player: number
 
   if (stratagemId === 'fire_overwatch_11e' && targetUnitId !== '') {
     const rules = stratagemRules(ctx);
-    const reason = fireOverwatchShooterReason11e(ctx, state, rules, player, targetUnitId);
+    // StratagemManager.can_use_stratagem: `fo_board = GameState.create_snapshot()` (a deep copy):
+    // the queries' lazy loadout stamping (RulesEngine._ensure_loadout_resolved) stays off the live state.
+    const foBoard = structuredClone(state);
+    const reason = fireOverwatchShooterReason11e(ctx, foBoard, rules, player, targetUnitId);
     if (reason !== '') return no(`FIRE OVERWATCH: ${reason}`);
     const secondary = isDict(context) ? gdStr(get(context, 'secondary_id', '')) : '';
     if (secondary !== '') {
-      const legal = rules.snap_shooting_targets_11e(targetUnitId, state).some((t) => gdStr(t.unit_id) === secondary);
+      const legal = rules.snap_shooting_targets_11e(targetUnitId, foBoard).some((t) => gdStr(t.unit_id) === secondary);
       if (!legal) return no(`FIRE OVERWATCH: ${secondary} is not a legal snap-shooting target for ${targetUnitId} (15.09: one visible enemy unit within 24" that is an eligible target)`);
     }
   }

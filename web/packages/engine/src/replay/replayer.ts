@@ -47,11 +47,12 @@ import { UNRECORDED_END_ACTIONS } from './registry.ts';
  * unrecordedCompletion when it has one, else UNRECORDED_END_ACTIONS' plain
  * ending action. Null: nothing to infer.
  */
-function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep): Action | null {
+function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep, following?: ReplayStep): Action | null {
   const phase = Number(state.meta.phase);
   const handler = ctx.registry.get(phase);
   if (handler === undefined || phase === next.phase) return null;
-  if (handler.unrecordedCompletion) return handler.unrecordedCompletion(ctx, state, { phase: next.phase, changes: (next.batches ?? []).flatMap((b) => b.changes) });
+  const laterChanges = following !== undefined && following.kind === 'action' ? (following.batches ?? []).flatMap((b) => b.changes) : [];
+  if (handler.unrecordedCompletion) return handler.unrecordedCompletion(ctx, state, { phase: next.phase, changes: (next.batches ?? []).flatMap((b) => b.changes), laterChanges });
   const endType = UNRECORDED_END_ACTIONS[phase];
   return endType === undefined ? null : { type: endType, player: Number(state.meta.active_player) };
 }
@@ -322,7 +323,7 @@ export function drive(spec: DriveSpec): DriveResult {
     // phase_completed inside process_action, so action_taken never fired:
     // END_MOVEMENT, ...). The phase handler names that action; dispatch it.
     const from = Number(state.meta.phase);
-    const unrecorded = mode === 'engine' && inferred < 4 && missing !== from ? inferUnrecordedCompletion(ctx, state, steps[cursor]) : null;
+    const unrecorded = mode === 'engine' && inferred < 4 && missing !== from ? inferUnrecordedCompletion(ctx, state, steps[cursor], steps[cursor + 1]) : null;
     if (unrecorded !== null) {
       opts.beforeAction?.(state);
       let res: DispatchResult;
@@ -362,15 +363,27 @@ export function drive(spec: DriveSpec): DriveResult {
       // Entering by completing the phase in meta.phase: when Godot completed it with an
       // action it never recorded (PhaseHandler.unrecordedCompletion), run that action.
       const leaving = spec.entry === 'complete' && mode === 'engine' ? ctx.registry.get(Number(state.meta.phase)) : undefined;
-      const unrecorded = leaving !== undefined ? inferUnrecordedCompletion(ctx, state, steps[cursor]) : null;
+      const unrecorded = leaving !== undefined ? inferUnrecordedCompletion(ctx, state, steps[cursor], steps[cursor + 1]) : null;
       try {
+        // The rest of the previous recorded action's dispatch after its action_taken hash point
+        // (PhaseHandler.afterRecordedAction): before the unrecorded action that completes the
+        // phase, or — when that action completed the phase itself — after the completion, as
+        // the pipeline runs afterAction after an in-dispatch completion.
+        const prev = cursor > 0 ? steps[cursor - 1] : undefined;
+        const remainder = leaving?.afterRecordedAction && prev?.kind === 'action' && prev.action && Number(prev.phase) === Number(state.meta.phase)
+          ? (): void => leaving.afterRecordedAction!(ctx, state, { action: cloneValue(prev.action!), changes: (prev.batches ?? []).flatMap((b) => b.changes) }, new Tx(state, observer))
+          : null;
+        if (remainder !== null && unrecorded !== null) remainder();
         if (spec.entry === 'start') entered = startPhase(ctx, state, { observer });
         else if (unrecorded !== null) {
           opts.beforeAction?.(state);
           entered = dispatch(ctx, state, unrecorded, { observer });
           if (!entered.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} that completed ${from} was refused: ${entered.error ?? entered.failure}`);
           report.inferredActions = (report.inferredActions ?? 0) + 1;
-        } else entered = completeCurrentPhase(ctx, state, { observer });
+        } else {
+          entered = completeCurrentPhase(ctx, state, { observer });
+          if (remainder !== null) remainder();
+        }
       } catch (e) {
         // Past `end` the cascade runs unobserved: what it hits there is outside the spec.
         if (e instanceof UnportedRuleError) return cursor > end ? result : stopAt(steps[cursor], 'unported_rule', e.message);
@@ -397,7 +410,7 @@ export function drive(spec: DriveSpec): DriveResult {
       // A phase whose ending action Godot never records (it emits phase_completed
       // inside process_action, so action_taken never fires): Godot's next step is
       // the phase change itself. Send that action now, as the AI did.
-      const endAction = mode === 'engine' ? inferUnrecordedCompletion(ctx, state, step) : null;
+      const endAction = mode === 'engine' ? inferUnrecordedCompletion(ctx, state, step, steps[cursor + 1]) : null;
       if (endAction !== null) {
         const endType = endAction.type;
         const before = cursor;
