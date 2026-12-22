@@ -35,6 +35,9 @@ import {
   stateTerrainPieces,
 } from '@w40k/engine/missions';
 import type { V } from '@w40k/engine/compat';
+import { chargeTerrainPenalty, isPointInPolygonPx, legacyHeightInches, movementTerrainPenalty, type TerrainPiece } from '@w40k/engine/geometry';
+import { canUseStratagem, getImplementedFactionStratagemsForPlayer, getStratagem, playerCp, findFactionStratagemByName } from '@w40k/engine/stratagems';
+import { createTargetingMemo, detectionRangeBaseInches, isModelHidden } from '@w40k/engine/targeting';
 import type { AiData } from './data.ts';
 import type { AbilityEffectsTable } from './eval/abilities.ts';
 import type { AiLogger, AiMemory, Dict } from './memory.ts';
@@ -117,13 +120,25 @@ export interface RulesPort {
   isTorrentWeapon(weaponId: string, board?: State): boolean;
 }
 
-/** TerrainManager movement/charge/hidden queries — R (movement) and O (hidden / detection). */
+/** TerrainManager movement/charge/hidden queries (positions are Godot px, float32). */
 export interface TerrainPort {
-  calculateMovementTerrainPenalty(from: Vec, to: Vec, keywords: readonly unknown[], unit: Dict): number;
+  /** TerrainManager.calculate_movement_terrain_penalty(from, to, has_fly, unit_keywords) -> inches */
+  calculateMovementTerrainPenalty(from: Vec, to: Vec, hasFly: boolean, keywords: readonly unknown[]): number;
+  /** TerrainManager.calculate_charge_terrain_penalty(from, to, has_fly, unit_keywords) -> inches */
   calculateChargeTerrainPenalty(from: Vec, to: Vec, hasFly: boolean, keywords: readonly unknown[]): number;
+  /** TerrainManager.get_terrain_at_position(pos): the first piece whose polygon contains pos, or null ({}). */
+  getTerrainAtPosition(pos: Vec): TerrainPiece | null;
+  /** TerrainManager.can_unit_move_through_terrain(keywords, piece) */
+  canUnitMoveThroughTerrain(keywords: readonly unknown[], piece: TerrainPiece): boolean;
+  /** TerrainManager.get_height_inches(piece): category only, default tall (6"). */
+  getHeightInches(piece: TerrainPiece): number;
+  /** TerrainManager.terrain_features (the board's pieces). */
+  terrainFeatures(): TerrainPiece[];
   canMoveThrough11e(...args: unknown[]): boolean;
-  isModelHidden(...args: unknown[]): boolean;
-  detectionRangeBaseInches(...args: unknown[]): number;
+  /** TerrainManager.is_model_hidden(model, unit) (13.09, live state). */
+  isModelHidden(model: Dict, unit: Dict): boolean;
+  /** TerrainManager.detection_range_base_inches(unit) */
+  detectionRangeBaseInches(unit: Dict): number;
 }
 
 /** StratagemManager — session S. */
@@ -231,25 +246,42 @@ function stubRules(): RulesPort {
   };
 }
 
-function stubTerrain(): TerrainPort {
+const pxToIn = (v: Vec): { x: number; y: number } => ({ x: v.x / 40, y: v.y / 40 });
+
+/** TerrainManager over the engine's terrain geometry and 13.09 visibility (bit-exact ports). */
+export function engineTerrain(engine: EngineContext, state: State): TerrainPort {
+  const features = () => stateTerrainPieces(state);
   const r = 'R (movement / terrain movement / engagement)' as const;
-  const o = 'O (LoS / targeting / RulesEngine)' as const;
   return {
-    calculateMovementTerrainPenalty: () => notPorted(r, 'TerrainManager.calculate_movement_terrain_penalty'),
-    calculateChargeTerrainPenalty: () => notPorted(r, 'TerrainManager.calculate_charge_terrain_penalty'),
+    calculateMovementTerrainPenalty: (from, to, hasFly, keywords) => movementTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
+    calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => chargeTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
+    getTerrainAtPosition: (pos) => {
+      for (const piece of features()) {
+        const poly = (piece.polygon ?? []).map((p) => ({ x: Math.fround(p.x * 40), y: Math.fround(p.y * 40) }));
+        if (isPointInPolygonPx(pos, poly)) return piece;
+      }
+      return null;
+    },
+    canUnitMoveThroughTerrain: (keywords, piece) => {
+      const cm = (piece.can_move_through ?? {}) as { [k: string]: unknown };
+      return keywords.some((k) => Object.prototype.hasOwnProperty.call(cm, String(k)) && !!cm[String(k)]);
+    },
+    getHeightInches: (piece) => legacyHeightInches(piece),
+    terrainFeatures: () => features(),
     canMoveThrough11e: () => notPorted(r, 'TerrainManager.can_move_through_11e'),
-    isModelHidden: () => notPorted(o, 'TerrainManager.is_model_hidden'),
-    detectionRangeBaseInches: () => notPorted(o, 'TerrainManager.detection_range_base_inches'),
+    isModelHidden: (model, unit) => isModelHidden(model, unit, state, { memo: createTargetingMemo(), env: { ctx: engine, state } }),
+    detectionRangeBaseInches: (unit) => detectionRangeBaseInches(unit),
   };
 }
 
-function stubStratagems(): StratagemPort {
-  const s = 'S (stratagems)' as const;
+/** StratagemManager over the engine's stratagem registry / validation. */
+export function engineStratagems(engine: EngineContext, state: State): StratagemPort {
   return {
-    getPlayerCp: () => notPorted(s, 'StratagemManager.get_player_cp'),
-    canUseStratagem: () => notPorted(s, 'StratagemManager.can_use_stratagem'),
-    getStratagem: () => notPorted(s, 'StratagemManager.get_stratagem'),
-    getImplementedFactionStratagemsForPlayer: () => notPorted(s, 'StratagemManager.get_implemented_faction_stratagems_for_player'),
+    getPlayerCp: (player) => playerCp(state, player),
+    canUseStratagem: (player, stratagemId, unitId = '') => canUseStratagem(engine, state, player, stratagemId, unitId) as unknown as Dict,
+    getStratagem: (stratagemId) => getStratagem(engine, state, stratagemId),
+    getImplementedFactionStratagemsForPlayer: (player) => getImplementedFactionStratagemsForPlayer(engine, state, player),
+    findFactionStratagemByName: (player, name) => findFactionStratagemByName(engine, state, player, name),
   };
 }
 
@@ -299,8 +331,8 @@ export function createAiContext(o: AiContextOptions): AiContext {
     gameState: p.gameState ?? engineGameState(o.engine, o.state),
     missions: p.missions ?? engineMissions(o.engine, o.state),
     rules: p.rules ?? stubRules(),
-    terrain: p.terrain ?? stubTerrain(),
-    stratagems: p.stratagems ?? stubStratagems(),
+    terrain: p.terrain ?? engineTerrain(o.engine, o.state),
+    stratagems: p.stratagems ?? engineStratagems(o.engine, o.state),
     codex: p.codex ?? stubCodex(),
     secondaries: p.secondaries ?? stubSecondaries(),
   };

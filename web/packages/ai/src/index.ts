@@ -30,6 +30,6 @@ export * as deployFallback from './driver/deploy-fallback.ts';
 export type * from './driver/interfaces.ts';
 export { registerPhasePlugin, phasePlugin, registeredPhases } from './phases/registry.ts';
 export { registerAll, PHASE_OWNERS } from './phases/register.ts';
-export { enginePorts, engineRules, engineStratagems } from './ports/engine.ts';
+export { enginePorts, engineRules, stateSecondaries } from './ports/engine.ts';
 export * as reactiveWindow from './reactive/window.ts';
 export { AiWindowDecider } from './reactive/window-decider.ts';

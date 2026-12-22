@@ -35,7 +35,9 @@ import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
 import { fightSelectingPlayer, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
-import { clearMovementIntent, executeAiMovement, executeAiScoutMovement, executePendingAdvanceMove, normalMoveCapRaised, type MovementDriver } from './movement.ts';
+import { afterMovementBegin, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
+import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
+import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
@@ -77,7 +79,7 @@ export interface GameResult {
 /** One queued call_deferred (a reactive submit or a pending-advance move). */
 type Deferred = () => void;
 
-export class AiDriver implements MovementDriver {
+export class AiDriver implements ScoutDriver {
   readonly o: DriverOptions;
   readonly engine: EngineContext;
   readonly state: State;
@@ -129,6 +131,23 @@ export class AiDriver implements MovementDriver {
     this.c.log(`AIPlayer: [P${player} thinking] ${text}`);
   }
 
+  /** AI3's MoveDriverIo over this driver (route_action counts toward the phase action counter, as AIPlayer). */
+  get moveIo(): MoveDriverIo {
+    return {
+      submit: (a) => {
+        this.bumpActions();
+        const r = this.submit(a);
+        return { success: r.success, error: r.error, errors: r.errors, ...(r.result ?? {}) };
+      },
+      snapshot: () => this.snapshot(),
+    };
+  }
+
+  /** MovementPhase.active_moves[unit].move_cap_inches (phase_state.movement). */
+  moveCapOf(unitId: string): number {
+    return Number(this.state.phase_state?.movement?.active_moves?.[unitId]?.move_cap_inches ?? 0.0);
+  }
+
   /** Start play in meta.phase (new game / loaded state): PhaseManager enters it. */
   start(): void {
     this.#handleEvents(startPhase(this.engine, this.state, { observer: this.o.observer }));
@@ -171,17 +190,11 @@ export class AiDriver implements MovementDriver {
     }
   }
 
-  /** _on_unit_move_begun(unit_id, mode): a deferred BEGIN_* resumes once the move exists. */
+  /** _on_unit_move_begun(unit_id, mode): a deferred BEGIN_* resumes (call_deferred) once the move exists. */
   #onUnitMoveBegun(data: Dict): void {
     const unitId = String(get(data, 'unit_id', ''));
-    const pending = this.mem.driver.pendingAdvanceMoves;
-    if (!pending.has(unitId)) return;
-    const p = pending.get(unitId) as Dict;
-    pending.delete(unitId);
-    const player = gdInt(get(p, 'player', 0));
-    const decision = get(p, 'decision', {}) as Dict;
-    this.c.log(`AIPlayer: Advance roll resolved for ${unitId} — executing pending movement`);
-    this.defer(() => executePendingAdvanceMove(this, player, decision, unitId));
+    if (!this.mem.driver.pendingAdvanceMoves.has(unitId)) return;
+    this.defer(() => void onUnitMoveBegun(this.c, unitId, this.moveIo, (u) => this.moveCapOf(u)));
   }
 
   /** call_deferred */
@@ -359,16 +372,7 @@ export class AiDriver implements MovementDriver {
     }
     if (type === 'DEPLOY_UNIT' || type === 'PLACE_REINFORCEMENT') return;
     if ((type === 'BEGIN_NORMAL_MOVE' || type === 'BEGIN_ADVANCE' || type === 'BEGIN_FALL_BACK') && Object.hasOwn(decision, '_ai_model_destinations')) {
-      const r = result.result ?? {};
-      const uid = String(get(decision, 'actor_unit_id', ''));
-      if (get(r, 'awaiting_reroll', false) === true || Object.hasOwn(r, 'stratagem_window_opened')) {
-        this.c.log(`AIPlayer: ${type} for ${uid} paused (${Object.hasOwn(r, 'stratagem_window_opened') ? 'stratagem window' : 'awaiting reroll'}) — deferring movement staging`);
-        d.pendingAdvanceMoves.set(uid, { decision, player });
-      } else if (type === 'BEGIN_NORMAL_MOVE' && normalMoveCapRaised(this, uid)) {
-        executePendingAdvanceMove(this, player, decision, uid);
-      } else {
-        executeAiMovement(this, player, decision);
-      }
+      afterMovementBegin(this.c, player, decision, { success: true, ...(result.result ?? {}) }, this.moveIo, (u) => this.moveCapOf(u));
       return;
     }
     if (type === 'BEGIN_SCOUT_MOVE' && Object.hasOwn(decision, '_ai_scout_destinations')) {
@@ -472,7 +476,7 @@ export class AiDriver implements MovementDriver {
       case 'BEGIN_FALL_BACK': {
         const uid = String(get(decision, 'actor_unit_id', ''));
         if (uid === '') return;
-        clearMovementIntent(this, player, uid);
+        clearMovementIntent(this.c, player, uid);
         d.currentPhaseActions += 1;
         this.submit({ type: 'REMAIN_STATIONARY', actor_unit_id: uid, player, _ai_description: `${name(uid)} remained stationary — movement failed` });
         return;
@@ -487,7 +491,11 @@ export class AiDriver implements MovementDriver {
         this.submit({ type: 'DECLINE_HEROIC_INTERVENTION', player, _ai_description: 'Declined Heroic Intervention (action failed)' });
         return;
       case 'PLACE_REINFORCEMENT':
-        handleFailedReinforcement(this, player, decision);
+        handleFailedReinforcement(this.c, snapshot, player, decision, (a) => {
+          d.currentPhaseActions += 1;
+          const r = this.submit(a);
+          return { success: r.success, error: r.error };
+        });
         return;
       default:
         // SOAK-2: re-evaluate against fresh offers (the loop does).

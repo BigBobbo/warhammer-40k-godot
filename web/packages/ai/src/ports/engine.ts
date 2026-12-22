@@ -7,11 +7,8 @@
 import type { EngineContext, State } from '@w40k/engine/core';
 import { buildSnapAssignments11e, createAttackEnv, type AttackEnv } from '@w40k/engine/attack';
 import { getWeaponProfile, isTorrentWeapon } from '@w40k/engine/weapons';
-import { canUseStratagem, findFactionStratagemByName, getImplementedFactionStratagemsForPlayer, getStratagem, playerCp } from '@w40k/engine/stratagems';
 import { getUnitWeapons, type LoadoutContext } from '@w40k/engine/data';
-import type { RulesPort, SecondaryPort, StratagemPort, TerrainPort } from '../context.ts';
-import { placement } from '@w40k/engine/phases/setup';
-import { chargeTerrainPenalty, movementTerrainPenalty } from '@w40k/engine/geometry';
+import type { RulesPort, SecondaryPort } from '../context.ts';
 import { NotPortedError } from '../context.ts';
 import type { Dict } from '../gd.ts';
 
@@ -34,19 +31,11 @@ export function engineRules(engine: EngineContext, state: State, loadout: Loadou
   };
 }
 
-export function engineStratagems(engine: EngineContext, state: State): StratagemPort {
-  return {
-    getPlayerCp: (player) => playerCp(state, player),
-    canUseStratagem: (player, sid, unitId = '') => canUseStratagem(engine, state, player, sid, unitId) as unknown as Dict,
-    getStratagem: (sid) => getStratagem(engine, state, sid),
-    getImplementedFactionStratagemsForPlayer: (player) => getImplementedFactionStratagemsForPlayer(engine, state, player),
-    findFactionStratagemByName: (player, name) => findFactionStratagemByName(engine, state, player, name),
-  };
-}
 
 /** The engine-backed ports, for createAiContext({ ports }). */
-export function enginePorts(engine: EngineContext, state: State, loadout: LoadoutContext): { rules: RulesPort; stratagems: StratagemPort; secondaries: SecondaryPort; terrain: TerrainPort } {
-  return { rules: engineRules(engine, state, loadout), stratagems: engineStratagems(engine, state), secondaries: stateSecondaries(state), terrain: engineTerrain(engine, state) };
+/** The engine-backed ports this module adds (rules with a loadout, state-backed secondaries); terrain / stratagems are context.ts defaults. */
+export function enginePorts(engine: EngineContext, state: State, loadout: LoadoutContext): { rules: RulesPort; secondaries: SecondaryPort } {
+  return { rules: engineRules(engine, state, loadout), secondaries: stateSecondaries(state) };
 }
 
 /**
@@ -75,18 +64,3 @@ export function stateSecondaries(state: State): SecondaryPort {
   };
 }
 
-/** TerrainManager movement / charge penalties over the engine's terrain kernels (the board's terrain_features). */
-export function engineTerrain(engine: EngineContext, state: State): TerrainPort {
-  let features: ReturnType<typeof placement.terrainFeatures> | null = null;
-  const fs = () => (features ??= placement.terrainFeatures(state));
-  const o = 'O (LoS / targeting / RulesEngine)' as const;
-  const r = 'R (movement / terrain movement / engagement)' as const;
-  return {
-    // AIDecisionMaker's wrapper passes has_fly = false (AIDecisionMaker.gd:121).
-    calculateMovementTerrainPenalty: (from, to, keywords) => movementTerrainPenalty(placement.pxToPoint(from), placement.pxToPoint(to), false, keywords.map(String), fs()),
-    calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => chargeTerrainPenalty(placement.pxToPoint(from), placement.pxToPoint(to), hasFly, keywords.map(String), fs(), engine.edition),
-    canMoveThrough11e: () => { throw new NotPortedError(r, 'TerrainManager.can_move_through_11e'); },
-    isModelHidden: () => { throw new NotPortedError(o, 'TerrainManager.is_model_hidden'); },
-    detectionRangeBaseInches: () => { throw new NotPortedError(o, 'TerrainManager.detection_range_base_inches'); },
-  };
-}

@@ -5,13 +5,14 @@
 // steps / decision records / board-link context on the result.
 //
 // Built-in deciders: FORMATIONS, DEPLOYMENT, REDEPLOYMENT, SCOUT, ROLL_OFF,
-// FIRST_TURN_ROLLOFF. COMMAND..SCORING go through the per-phase plug-in
+// FIRST_TURN_ROLLOFF. COMMAND..SCORING (MOVEMENT = AI3's phases/movement.ts) go through the per-phase plug-in
 // registry (src/phases/registry.ts, src/driver/interfaces.ts); a phase with
 // no registered plug-in throws AiNotPortedError naming its owner.
 
 import { dist, gdFormat, str, vec } from '@w40k/engine/compat';
 import { Phase } from '@w40k/engine/state';
 import type { AiContext } from './context.ts';
+import type { AiMemory } from './memory.ts';
 import { evaluateRules, type RuleContext } from './params.ts';
 import { gdFloat, gdInt, get, has, isEmpty, type Dict } from './gd.ts';
 import { getRoundStrategyModifiers, getArmyStrategyModifiers } from './eval/strategy.ts';
@@ -119,6 +120,67 @@ export function attachMoveWaypoints(c: AiContext, result: Dict): void {
   if (Object.keys(wps).length > 0) result._ai_model_waypoints = wps;
 }
 
+/**
+ * The phase-keyed cache invalidation decide() runs before dispatching
+ * (AIDecisionMaker.gd:3362-3431). Exported because Godot runs it on EVERY
+ * decide() call, including phases whose deciders other sessions port: a
+ * harness that only decides some phases calls this at every phase entry so
+ * the per-phase / per-round caches age exactly as in Godot.
+ */
+export function invalidatePhaseCaches(m: AiMemory, phase: number, snapshot: Dict, player: number): void {
+  const caches = m.caches;
+  const currentRound = get(get(snapshot, 'meta', {}), 'battle_round', get(snapshot, 'battle_round', 1)) as number;
+  if (phase !== Phase.SHOOTING) {
+    if (caches.focusFirePlanBuilt) {
+      caches.focusFirePlanBuilt = false;
+      caches.focusFirePlan.clear();
+    }
+    caches.grenadeEvaluated = false;
+    caches.focusFirePlanLogged = false;
+  }
+  if (phase !== Phase.FIGHT) {
+    if (caches.fightOrderPlanBuilt.size > 0) {
+      caches.fightOrderPlanBuilt.clear();
+      caches.fightOrderPlan.clear();
+    }
+    caches.fightOrderLogged = false;
+    caches.fightAttackRetryCount.clear();
+  }
+  if (phase === Phase.CHARGE) {
+    if (caches.chargeCoordinationRound !== currentRound) {
+      caches.chargeCoordination.clear();
+      caches.chargeCoordinationRound = currentRound;
+    }
+  } else if (caches.chargeCoordination.size > 0) {
+    caches.chargeCoordination.clear();
+  }
+  if (phase !== Phase.MOVEMENT) {
+    caches.movementPlanLogged = false;
+    if (caches.turnMovementPlan.size > 0) caches.turnMovementPlan.clear();
+  }
+  if (caches.phasePlanRound !== currentRound) {
+    caches.phasePlan.clear();
+    caches.phasePlanBuilt.clear();
+    caches.phasePlanRound = currentRound;
+    caches.movementIntents.clear();
+    caches.movementRecordedUnits.clear();
+    caches.turnMovementPlan.clear();
+  }
+  if (player === 1) {
+    if (caches.secondaryAwarenessRoundP1 !== currentRound) {
+      caches.secondaryAwarenessP1 = {};
+      caches.secondaryAwarenessRoundP1 = currentRound;
+    }
+    if (caches.primaryAwarenessRoundP1 !== currentRound) caches.primaryAwarenessP1 = {};
+  } else {
+    if (caches.secondaryAwarenessRoundP2 !== currentRound) {
+      caches.secondaryAwarenessP2 = {};
+      caches.secondaryAwarenessRoundP2 = currentRound;
+    }
+    if (caches.primaryAwarenessRoundP2 !== currentRound) caches.primaryAwarenessP2 = {};
+  }
+}
+
 /** decide(phase, snapshot, available_actions, player) */
 export function decide(c: AiContext, phase: number, snapshot: Dict, available: readonly Dict[], player: number): Dict {
   const m = c.mem;
@@ -177,55 +239,7 @@ export function decide(c: AiContext, phase: number, snapshot: Dict, available: r
   c.log(gdFormat('AIDecisionMaker: Deciding for phase %d, player %d, %d available actions (round=%d, strategy=%s, archetype=%s)', [phase, player, available.length, currentRound, strategy.label, army.label]));
   for (const a of available) c.log(`  Available: ${str(get(a, 'type', '?'))}`);
 
-  if (phase !== Phase.SHOOTING) {
-    if (caches.focusFirePlanBuilt) {
-      caches.focusFirePlanBuilt = false;
-      caches.focusFirePlan.clear();
-    }
-    caches.grenadeEvaluated = false;
-    caches.focusFirePlanLogged = false;
-  }
-  if (phase !== Phase.FIGHT) {
-    if (caches.fightOrderPlanBuilt.size > 0) {
-      caches.fightOrderPlanBuilt.clear();
-      caches.fightOrderPlan.clear();
-    }
-    caches.fightOrderLogged = false;
-    caches.fightAttackRetryCount.clear();
-  }
-  if (phase === Phase.CHARGE) {
-    if (caches.chargeCoordinationRound !== currentRound) {
-      caches.chargeCoordination.clear();
-      caches.chargeCoordinationRound = currentRound;
-    }
-  } else if (caches.chargeCoordination.size > 0) {
-    caches.chargeCoordination.clear();
-  }
-  if (phase !== Phase.MOVEMENT) {
-    caches.movementPlanLogged = false;
-    if (caches.turnMovementPlan.size > 0) caches.turnMovementPlan.clear();
-  }
-  if (caches.phasePlanRound !== currentRound) {
-    caches.phasePlan.clear();
-    caches.phasePlanBuilt.clear();
-    caches.phasePlanRound = currentRound;
-    caches.movementIntents.clear();
-    caches.movementRecordedUnits.clear();
-    caches.turnMovementPlan.clear();
-  }
-  if (player === 1) {
-    if (caches.secondaryAwarenessRoundP1 !== currentRound) {
-      caches.secondaryAwarenessP1 = {};
-      caches.secondaryAwarenessRoundP1 = currentRound;
-    }
-    if (caches.primaryAwarenessRoundP1 !== currentRound) caches.primaryAwarenessP1 = {};
-  } else {
-    if (caches.secondaryAwarenessRoundP2 !== currentRound) {
-      caches.secondaryAwarenessP2 = {};
-      caches.secondaryAwarenessRoundP2 = currentRound;
-    }
-    if (caches.primaryAwarenessRoundP2 !== currentRound) caches.primaryAwarenessP2 = {};
-  }
+  invalidatePhaseCaches(m, phase, snapshot, player);
 
   let result: Dict = {};
   switch (phase) {
