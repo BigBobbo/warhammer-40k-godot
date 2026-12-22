@@ -32,10 +32,10 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 0, 1, 2, 3, 10, 11, 13): 145 run
 
-- pass: 133
+- pass: 137
 - fail: 3
 - blocked (UnportedRuleError of another item): 0
-- unsupported (reached a Godot member / call with no engine equivalent): 9
+- unsupported (reached a Godot member / call with no engine equivalent): 5
 - harness error: 0
 
 ### fail
@@ -51,12 +51,8 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | scenario | step | detail |
 |---|---|---|
 | ai_reserves_half_army_cap | 7 execute_script | phase._get_declared_reserves_points() has no engine equivalent |
-| attached_leader_only_engaged_no_overrun_11e | 2 execute_script | RulesEngine.is_attached_character() (rules queries are checked by the engine's own tests) |
-| consolidate_step_unit_list_clarity | 9 execute_script | phase._begin_consolidation_step_11e() has no engine equivalent |
-| counter_offensive_attached_char_11e | 2 execute_script | RulesEngine.is_attached_character() (rules queries are checked by the engine's own tests) |
 | deployment_cannot_end_with_undeployed_units | 5 execute_script | phase.get_undeployed_unit_names() has no engine equivalent |
 | fight_no_targets_autoend_11e | 16 execute_script | phase.emit_signal() has no engine equivalent |
-| fight_step_snapshot_after_pile_in_11e | 2 execute_script | RulesEngine.is_attached_unit_engaged() (rules queries are checked by the engine's own tests) |
 | ork11e_enh_kaptins_hat | 7 execute_script | get_available_actions for phase 2 is not ported |
 | tier1_visual_polish | 4 execute_script | SettingsService.terrain_debug_labels |
 

@@ -11,6 +11,9 @@
 // UI steps never reach this file: the converter (convert.ts) cuts a scenario
 // at its first state-changing UI step.
 
+import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } from '../../../src/rules/attached.ts';
+import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts';
+import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
 import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
@@ -329,6 +332,14 @@ export class ScenarioRun {
             case 'get_eligible_melee_targets':
             case '_get_eligible_melee_targets': return fightEligibleMeleeTargets(run.ctx, run.state, String(a[0]));
             case 'fight_activation_will_stage': return fightActivationWillStage(run.ctx, run.state);
+            // A scenario's setup privilege (FightPhase._begin_consolidation_step_11e called directly): the members it
+            // sets persist and its in-place writes land, the returned result's changes are not applied (as in Godot).
+            case '_begin_consolidation_step_11e': {
+              const rt = new FightRt(run.ctx, run.state, new Tx(run.state), FIGHT_SPEC);
+              const r = beginConsolidationStep(rt);
+              rt.flush();
+              return r;
+            }
             case '_subphase_string_11e': {
               const seq = ((run.state.phase_state ?? {}) as Dict).fight?.sequencer_11e as Dict | null | undefined;
               return seq && String(seq.step ?? '') === 'fights_first' ? 'FIGHTS_FIRST' : 'REMAINING_COMBATS';
@@ -408,6 +419,12 @@ export class ScenarioRun {
       getMember: (n) => { throw new UnsupportedScript(`RulesEngine.${n}`); },
       callMethod: (n, a) => {
         if (n === 'is_unit_engaged') return isUnitEngaged(String(a[0]), (a[1] ?? run.state) as Dict);
+        // RulesEngine.is_attached_character (:4285) / is_attached_unit_engaged (:18504)
+        if (n === 'is_attached_character') return isAttachedCharacter(String(a[0]), (a[1] ?? run.state) as Dict);
+        if (n === 'is_attached_unit_engaged') {
+          const board = (a[1] ?? run.state) as Dict;
+          return attachedUnitComponentIds(attachedUnitTargetId(String(a[0]), board), board).some((id) => isUnitEngaged(String(id), board));
+        }
         if (n === 'check_units_in_engagement_range') return checkUnitsInEngagementRange(a[0] as Dict, a[1] as Dict, (a[2] ?? run.state) as Dict);
         if (n === 'count_alive_models') return countAliveModels(a[0] as Dict);
         if (n === 'get_surge_move_inches') return surgeMoveInches(a[0] as Dict);
