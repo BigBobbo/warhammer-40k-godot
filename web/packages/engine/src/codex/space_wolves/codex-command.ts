@@ -106,6 +106,8 @@ export function aiDoctrine(env: HookEnv, state: Dict, unitId: string): string {
 export const swCodexCommand: CodexStratagemGroup = {
   name: 'SWCodexCommand',
   ids: [CSV_BIRTH, CSV_GRIMNAR],
+  // Every row Godot implements has its TS rule here (the unported-offer guard: CodexStratagemGroup.ported).
+  ported: [CSV_BIRTH, CSV_GRIMNAR],
   implemented: { [CSV_BIRTH]: true, [CSV_GRIMNAR]: true },
   aiKind: { [CSV_BIRTH]: 'utility', [CSV_GRIMNAR]: 'utility' },
 

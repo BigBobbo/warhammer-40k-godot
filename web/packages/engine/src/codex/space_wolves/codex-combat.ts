@@ -305,6 +305,8 @@ export function onUnitHasAttacked(env: HookEnv, attackerUnitId: string): Change[
 export const swCodexCombat: CodexStratagemGroup = {
   name: 'SWCodexCombat',
   ids: [CSV_HEROIC, CSV_GUIDANCE, CSV_UNBRIDLED, CSV_FANGS, CSV_EYE, CSV_TOTEMS],
+  // Every row Godot implements has its TS rule here (the unported-offer guard: CodexStratagemGroup.ported).
+  ported: [CSV_HEROIC, CSV_GUIDANCE, CSV_UNBRIDLED, CSV_FANGS, CSV_EYE, CSV_TOTEMS],
   implemented: { [CSV_HEROIC]: true, [CSV_GUIDANCE]: true, [CSV_UNBRIDLED]: true, [CSV_FANGS]: true, [CSV_EYE]: true, [CSV_TOTEMS]: true },
   aiKind: { [CSV_HEROIC]: 'defensive', [CSV_GUIDANCE]: 'offensive', [CSV_UNBRIDLED]: 'offensive', [CSV_FANGS]: 'offensive', [CSV_EYE]: 'offensive', [CSV_TOTEMS]: 'defensive' },
 

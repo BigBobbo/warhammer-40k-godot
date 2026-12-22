@@ -217,6 +217,8 @@ export function mobileHelps(state: Dict, unitId: string, destUnitId: string): bo
 export const swCodexMovement: CodexStratagemGroup = {
   name: 'SWCodexMovement',
   ids: [CSV_IMPETUOSITY, CSV_INSTINCTS, CSV_FEROCITY, CSV_STRIKE],
+  // Every row Godot implements has its TS rule here (the unported-offer guard: CodexStratagemGroup.ported).
+  ported: [CSV_IMPETUOSITY, CSV_INSTINCTS, CSV_FEROCITY, CSV_STRIKE],
   implemented: { [CSV_IMPETUOSITY]: true, [CSV_INSTINCTS]: true, [CSV_FEROCITY]: true, [CSV_STRIKE]: true },
   aiKind: { [CSV_IMPETUOSITY]: 'utility', [CSV_INSTINCTS]: 'utility', [CSV_FEROCITY]: 'utility', [CSV_STRIKE]: 'utility' },
 
