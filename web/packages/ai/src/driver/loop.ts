@@ -40,7 +40,7 @@ import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
 import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
 import { installAi } from './install.ts';
-import { guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
+import { assertNoWrites, guardDecider, guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
 export const MAX_ACTIONS_PER_PHASE = 200;
@@ -91,6 +91,18 @@ export interface DriverOptions {
    * write or stale read (test/snapshot-guard.test.ts runs the recorded games with it).
    */
   snapshotMode?: SnapshotMode;
+  /**
+   * Which seats of the GAME are AI (default: `isAi`). Differs from `isAi` (the seats this
+   * driver plays) when each seat runs its own driver (networked AI-vs-AI): the roll-off gate
+   * (AIPlayer: suppressed while any seat is human) asks this.
+   */
+  aiSeats?: (player: number) => boolean;
+  /**
+   * Test mode: every AI decision region (decide(), the reactive handlers and the installed
+   * in-action decider; not the engine's available actions) must leave the live state untouched; the first
+   * changed path throws LiveStateWrite (src/driver/snapshot.ts). Costs a state copy per region.
+   */
+  writeCheck?: boolean;
 }
 
 export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
@@ -129,6 +141,7 @@ export class AiDriver implements ScoutDriver {
     if (o.installDecider !== false) {
       installAi(this.engine, { mem: o.mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, isAi: this.isAi, log: o.log, windowDecider: false });
     }
+    if (o.writeCheck === true && this.engine.decider) guardDecider(this.engine.decider, 'in-action decider', (st: State) => st);
     registerAll();
   }
 
@@ -137,6 +150,18 @@ export class AiDriver implements ScoutDriver {
     this.#c ??= createAiContext({ mem: this.o.mem, data: this.o.data, abilityEffects: this.o.abilityEffects, engine: this.engine, state: this.state,
       log: this.o.log, debug: this.o.debug, ports: { ...enginePorts(this.engine, this.state, this.o.loadout), ...(this.o.ports ?? {}) } });
     return this.#c;
+  }
+
+  /** writeCheck: run an AI decision region and assert it wrote nothing into the live state. */
+  #noWrites<T>(label: string, fn: () => T): T {
+    return this.o.writeCheck === true ? assertNoWrites(this.state, label, fn) : fn();
+  }
+
+  /** An AiContext whose state and engine ports are the given snapshot copy ('clone' decisions). */
+  #snapshotContext(snapshot: Dict): AiContext {
+    const st = snapshot as State;
+    return createAiContext({ mem: this.o.mem, data: this.o.data, abilityEffects: this.o.abilityEffects, engine: this.engine, state: st,
+      log: this.o.log, debug: this.o.debug, ports: { ...enginePorts(this.engine, st, this.o.loadout), ...(this.o.ports ?? {}) } });
   }
 
   get mem(): AiMemory {
@@ -226,7 +251,7 @@ export class AiDriver implements ScoutDriver {
         const h = reactiveHandlerFor(ev.kind, Number(this.state.meta?.phase));
         // Godot's signals pass the player as an argument; most engine events carry it only on the
         // event (data has no `player`), so the handlers read it from data with the event's as default.
-        if (h !== null) h(this, ev.player, { player: ev.player, ...(ev.data as Dict) });
+        if (h !== null) this.#noWrites(`reactive ${String(ev.kind)}`, () => h(this, ev.player, { player: ev.player, ...(ev.data as Dict) }));
       } else if (ev.type === 'phase_signal' && ev.name === 'unit_move_begun') {
         this.#onUnitMoveBegun(ev.data as Dict);
       }
@@ -275,7 +300,7 @@ export class AiDriver implements ScoutDriver {
   /** AIPlayer._evaluate_and_act */
   evaluateAndAct(): StepOutcome {
     if (this.gameOver()) return 'game_over';
-    if (suppressedForRollOff(this.state, this.isAi)) return 'idle';
+    if (suppressedForRollOff(this.state, this.o.aiSeats ?? this.isAi)) return 'idle';
     const active = queries.activePlayer(this.state);
     // AI-01: an AI-owned pending stratagem window nothing answered (seat taken over).
     if (this.#answerAiOwnedPendingWindow()) return 'acted';
@@ -358,6 +383,9 @@ export class AiDriver implements ScoutDriver {
     const d = this.mem.driver;
     const phase = Number(this.state.meta?.phase);
     const snapshot = this.snapshot();
+    // Not write-checked: the engine's get_available_actions stamps lazily resolved loadouts into the
+    // live state as Godot's does (part of Godot's hashed state; an AI-driven replay with a no-write
+    // available-actions diverges at the first SHOOTING action of every recorded game).
     let available = this.available();
     if (d.failedDeployUnitIds.length > 0) {
       available = available.filter((a) => {
@@ -374,7 +402,13 @@ export class AiDriver implements ScoutDriver {
       return 'idle';
     }
     this.c.log(`AIPlayer: Player ${player} deciding in phase ${phase} with ${available.length} available actions`);
-    let decision = decide(this.c, phase, snapshot, available, player);
+    // 'clone': Godot's AI queries its create_snapshot() copy; lazily resolved data (e.g. the
+    // RulesEngine's in-place loadout stamping) must land in that copy, not in the live state
+    // (a networked replica would otherwise diverge from the room). The decision's context and
+    // ports are bound to the snapshot then; 'view' / 'check' read the live state (proven
+    // write-free by the check guard).
+    const dc = (this.o.snapshotMode ?? 'view') === 'clone' ? this.#snapshotContext(snapshot) : this.c;
+    let decision = this.#noWrites(`decide (phase ${phase}, P${player})`, () => decide(dc, phase, snapshot, available, player));
     if (isEmpty(decision)) {
       for (const fa of available) {
         const ft = String(get(fa, 'type', ''));

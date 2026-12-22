@@ -17,7 +17,7 @@ import { setAiSeed } from '../rng.ts';
 import type { Dict } from '../gd.ts';
 import { AiWindowDecider } from '../reactive/window-decider.ts';
 import { AiDriver, type GameResult } from './loop.ts';
-import type { SnapshotMode } from './snapshot.ts';
+import { guardDecider, type SnapshotMode } from './snapshot.ts';
 
 /** Keys Godot adds to an action after the AI hands it over, and AI payloads AIPlayer consumes. */
 const NOT_AI_KEYS = new Set(['timestamp', '_log_text', '_replay_diffs', '_ai_thinking_steps', '_ai_decision_records', '_ai_thinking_context']);
@@ -87,6 +87,8 @@ export interface AiReplayOptions {
   onActionMatched?: (state: State, actionIndex: number) => void;
   /** Driver snapshot mode (src/driver/snapshot.ts); default the driver's ('view'). */
   snapshotMode?: SnapshotMode;
+  /** Test mode: AI decisions (driver + window decider + in-action decider) must not write the live state. */
+  writeCheck?: boolean;
 }
 
 class Stop extends Error {
@@ -105,11 +107,12 @@ export function runAiReplay(bundle: Dict, label: string, o: AiReplayOptions): Ai
   loadConfigOverrides(mem, configLayers(o.data));
   setAiSeed(mem, Number((bundle.seed as Dict).ai_seed) + (o.seedDelta ?? 0));
   engine.windowDecider = new AiWindowDecider({ mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, engine, log: o.log });
+  if (o.writeCheck === true) guardDecider(engine.windowDecider, 'window decider', (_w: never, _o: never, st: State) => st);
   const recorded = (bundle.actions as Dict[]) ?? [];
   const report: AiReplayReport = { label, totalActions: recorded.length, matched: 0, submitted: 0, stop: null, finalHashMatch: null, result: null };
   let next = 0;
   const driver = new AiDriver({
-    engine, state, mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, log: o.log, beforeSubmit: o.beforeSubmit, snapshotMode: o.snapshotMode,
+    engine, state, mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, log: o.log, beforeSubmit: o.beforeSubmit, snapshotMode: o.snapshotMode, writeCheck: o.writeCheck,
     observer: {
       // Godot's bundles hash right after action_taken, before the completion cascade.
       actionTaken: (st, action) => {
