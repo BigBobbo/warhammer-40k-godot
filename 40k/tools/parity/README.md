@@ -531,3 +531,15 @@ and writes `<tag>.prof.json/.time/.meta/.log`. `ai_speed_report.py <out> --prefi
 prints the table and medians, and `--profile=<tag>` parses a `GODOT_PRE="-d --profiling"` run.
 `--bench-time-scale=1000` is the fastest faithful pacing: a full seed-1001 game gave the same
 action digest and final state hash at 3 and at 1000.
+
+## FORMATIONS-start and Firing Deck recordings (rows g70-g77, session R1)
+
+`make_formations_fixture.py IN_predeploy OUT_preformations` resets a predeploy fixture to
+meta.phase 0 and drops meta.formations*, roll_off_* and attacker/defender, so AIBenchmarkRunner
+(which starts at the save's phase) plays FORMATIONS and ROLL_OFF before deployment.
+`build_sm_sw_fixtures.sh` builds `{orks_bw_custodes,custodes_orks_bw}_2000_predeploy`
+(40k/armies/battlewagons.json: three Battlewagons with Firing Deck 11) and their
+`_preformations` variants. Rows g70-g73 (milestone `y5_formations_firing_deck`) play those;
+g74-g77 (`ovc_whatif`) are Orks-vs-Custodes games on the corpus fixtures. All recorded with
+exporter 2.1.0 from a clean a39015a, re-exported IDENTICAL; bundles and MANIFEST in
+`web/packages/engine/test/fixtures/replay-extra/` (see its README).
