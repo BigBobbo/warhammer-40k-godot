@@ -87,3 +87,11 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 - `apply_hit_bits` / `apply_wound_bits` merge `_cus11e_codex()`, `_sw11e_codex()` and `_sm11e_codex()` implementations whose Godot signatures differ (Custodes melee wound bits also take strength / toughness, hit bits take `board`); the hook signature carries `[bits, attacker, target, is_melee, ledger]` only.
 - `allocated_damage` is `first`, but Godot applies Praesidium Shield (CustodesAbilities) and Refuse to Yield (SMAbilitiesB) one after the other (`_resolve_overwatch_assignment`, `_apply_saves_via_allocation_11e`): both can modify one attack.
 - `magna_pick_index` is `sum` (neutral 0); it returns a die index, so a registered implementation must return the index (the call sites read it only when a single-die re-roll source is active, and throw `UnportedRuleError` when none is registered).
+
+## From Phase 4.1 AI shooting (session AI1)
+Copied as-is into `web/packages/ai` (AI heuristics; the Godot decisions the oracle checks depend on them). Codes `AI1-<n>`.
+- **AI1-1** `RulesEngine.get_grenade_eligible_targets` (RulesEngine.gd:17537): docstring says "within 8\" and visible", body compares model CENTRES only (float32 `distance_to` <= 320 px): no LoS, no base sizes, engaged targets kept. Feeds only the AI grenade heuristic (the stratagem validates its own target list). `web/packages/engine/src/rules/grenade-targets.ts`.
+- **AI1-2** `_estimate_unit_ranged_strength` (grenade heuristic) reads `weapon["bs"]` (default "4+"), but weapons carry `ballistic_skill`, so every unit is scored as BS 4+. `src/eval/stratagems.ts`.
+- **AI1-3** `_estimate_unit_shooting_value` (secondary / burn / ritual / terraform trade-off) reads `bs` / `skill` (absent: BS 4) and ignores the model count; only upper-case "D" dice are averaged. `src/phases/shooting-actions.ts`.
+- **AI1-4** `_score_grenade_target` sums `model["wounds"]` (the profile value) as "remaining wounds", not `current_wounds`, so wounded models never raise a grenade target's score. `src/eval/stratagems.ts`.
+- **AI1-5** `_get_player_cp_from_snapshot` / FIRE OVERWATCH gates read `players[p].cp` from the AI snapshot while `decide_window_stratagem` reads `StratagemManager.get_player_cp` (live); same value in every traced call, noted because they could diverge mid-action. Traced, not run apart.

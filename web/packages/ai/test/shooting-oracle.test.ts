@@ -37,7 +37,7 @@ for (const file of traced) {
     assert.deepEqual(vs.filter((c) => c.vsBundle !== '').map((c) => `#${c.seq} a${c.actionIndex}: ${c.vsBundle}`), []);
   });
 
-  test(`shooting phase segments carry the TS memory exactly (plan, grenade flag): ${file}`, () => {
+  test(`shooting phase segments carry the TS memory exactly (plan, grenade flag, AI RNG state): ${file}`, () => {
     const r = runTraceOracle(file, data, { memory: 'segment' });
     assert.equal(r.stopped, null, r.stopped ?? '');
     assert.deepEqual(fmt(r), []);
