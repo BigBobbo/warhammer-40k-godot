@@ -3,11 +3,11 @@
 //   * EXIT ORACLE: every COMMAND segment of the 4 codex-free games, replayed
 //     from Godot's own state at its entry, is exact up to its exit into the
 //     unported MOVEMENT (both hashes + RNG counter at every hash point, no wrong
-//     exit write). The secondary deck is Y1's real port (src/missions/secondary);
-//     two things the engine does not have yet come from the recording
-//     (test/support/recorded-missions.ts): MissionManager's 11e primary half
-//     (item 2.10, not shipped) and the AI's when-drawn answers (Phase 4).
-//   * Without them the entry stops at the first unported call, naming its owner.
+//     exit write). Both mission halves are Y1's real ports (src/missions/secondary,
+//     src/missions/primary, wired as the default CommandMissions port); only the
+//     AI's when-drawn answers (Phase 4) come from the recording
+//     (test/support/recorded-missions.ts `responder`).
+//   * With no ctx.services at all, the segments that need no AI answer are exact.
 //   * Engine-mode full replay goes past COMMAND into MOVEMENT.
 //   * Ports of the Godot tests of the 2.11 row: test_command_phase_start_once,
 //     test_cp_grant_382, test_iss065_at_half_battleshock, unit/test_battle_shock
@@ -54,19 +54,23 @@ for (const file of CF) {
       assert.equal(r.exitPhase, Phase.MOVEMENT);
       assert.equal(r.phaseChangesMatched, 2, 'the COMMAND entry and the exit into MOVEMENT');
     }
-    // The real secondary deck ran: Y1's port drew every card; only the primary half and AI answers were recorded.
-    assert.ok(!rm.calls.includes('draw_missions_to_hand') && !rm.calls.includes('setup_tactical_deck'));
-    assert.ok(rm.calls.includes('on_turn_start_11e') && rm.calls.includes('score_primary_objectives'));
+    // Only the AI's when-drawn answers came from the recording: every 2.10 call (deck, draws, 11e primary) ran the real port.
+    assert.deepEqual(rm.calls.filter((c) => !c.startsWith('respond:')), []);
   });
 }
 
-test('without the 2.10 primary half the COMMAND entry stops there, naming the item', () => {
-  const source = load(CF[0]);
-  const reps = replaySegments(source, Phase.COMMAND, UI);
-  assert.equal(reps.length, 10);
-  for (const r of reps) {
-    assert.equal(r.stop?.reason, 'unported_rule', formatSegment(r));
-    assert.match(r.stop!.detail, /2\.10 secondary \/ primary missions \(session Y1\)\): MissionManager\.on_turn_start_11e/);
+test('with no stand-in at all, every COMMAND segment that needs no AI when-drawn answer is exact (real 2.10 primary + secondary)', () => {
+  for (const file of CF) {
+    const source = load(file);
+    const reps = replaySegments(source, Phase.COMMAND, UI);
+    assert.equal(reps.length, 10);
+    for (const r of reps) {
+      if (r.status === 'exact') continue;
+      // the only thing the engine still lacks here is the Phase 4 AI answer to a when-drawn card
+      assert.equal(r.stop?.reason, 'unported_rule', formatSegment(r));
+      assert.match(r.stop!.detail, /4 AI \(session AI4\)\): AIPlayer\._on_secondary_requires_interaction/, formatSegment(r));
+    }
+    assert.ok(reps.filter((r) => r.status === 'exact').length >= 4, `${file}: ${reps.map(formatSegment).join('\n')}`);
   }
 });
 
@@ -108,7 +112,7 @@ test('engine-mode full replay goes past COMMAND and MOVEMENT into SHOOTING', () 
 
 // ── unit-level set-up ─────────────────────────────────────────────────────
 
-/** MissionManager's 11e primary half is not ported (2.10): these tests do not exercise it. */
+/** These unit tests do not exercise MissionManager's 11e primary half (its own tests: test/primary-*.test.ts). */
 const PRIMARY_NOOP: Partial<CommandMissionsPort> = {
   on_turn_start_11e: () => {},
   score_primary_objectives: () => {},
@@ -412,3 +416,76 @@ test('test_secondary_swap_draw_11e: the 1CP REPLACE_SECONDARY_MISSION and the Ne
   assert.ok(delta >= 1 && getDeckSize(s, 1) === deck2 - delta, 'deck shrinks by the discards');
   assert.ok(s.secondary_missions.player_state['1'].discard.includes(before[0]) && !s.secondary_missions.player_state['1'].deck.includes(before[0]), 'the New Orders card is discarded');
 });
+
+// ── codex games: the Ork Waaagh! through the phase (Z1's src/codex/orks/phases/command.ts) ──
+
+test('every COMMAND segment with a CALL_WAAAGH is exact through the exit into MOVEMENT (Ork codex games)', () => {
+  const files = readdirSync(fileURLToPath(DIR)).filter((f) => /^g\d+_ov/.test(f)).sort();
+  let seen = 0;
+  for (const file of files) {
+    const source = load(file);
+    const reps = replaySegments(source, Phase.COMMAND, recordedMissions(source).options(UI));
+    for (const r of reps) {
+      const steps = source.steps.slice(r.entry.enterStep, (r.exitStep ?? source.steps.length - 1) + 1);
+      if (!steps.some((s) => s.action?.type === 'CALL_WAAAGH')) continue;
+      seen += 1;
+      assert.equal(r.status, 'exact', formatSegment(r));
+    }
+  }
+  assert.ok(seen >= 10, `CALL_WAAAGH segments: ${seen}`);
+});
+
+// ── ctx.services.CommandPhase (CommandPhase statics other modules call) ───
+
+test('engineContextFor binds ctx.services.CommandPhase: effective Leadership and battle-shock immunity', async () => {
+  const { engineContextFor } = await import('../src/replay/engine-context.ts');
+  const { commandPhaseQueries } = await import('../src/codex/custodes/common.ts');
+  const source = load(CF[0]);
+  const ctx = engineContextFor(source);
+  const q = commandPhaseQueries({ ctx, state: source.initialState });
+  assert.equal(q, ctx.services.CommandPhase, 'the Custodes codex reads the injected service');
+  const bg = unit('U_BG', 1, 5, 5, { attachment_data: { attached_characters: ['U_CAP'] } });
+  bg.meta.stats.leadership = 7;
+  const cap = unit('U_CAP', 1, 1, 1, { attached_to: 'U_BG' });
+  cap.meta.stats.leadership = 6;
+  const state = { units: { U_BG: bg, U_CAP: cap } };
+  // Issue #369: the Attached unit uses the highest Ld value (7 vs 6 here), then effect_improve_leadership lowers it.
+  assert.equal(q._get_effective_leadership(state, 'U_BG'), 7);
+  bg.flags.effect_improve_leadership = 1;
+  assert.equal(q._get_effective_leadership(state, 'U_BG'), 6);
+  assert.equal(q._has_battle_shock_immunity(['INFANTRY', 'Fearless'], []), true, 'keyword, case-insensitive');
+  assert.equal(q._has_battle_shock_immunity([], [{ name: 'And They Shall Know No Fear' }]), true, 'ability');
+  assert.equal(q._has_battle_shock_immunity(['INFANTRY'], [{ name: 'Deep Strike' }]), false);
+  // An injected service wins.
+  const mine = { _get_effective_leadership: () => 99, _has_battle_shock_immunity: () => false };
+  assert.equal(engineContextFor(source, { services: { CommandPhase: mine } }).services.CommandPhase, mine);
+});
+
+// ── a segment entered through COMMAND's unrecorded END_COMMAND ────────────
+// Godot's snapshot carries no CommandPhase members. A MOVEMENT segment completes COMMAND with
+// the unrecorded END_COMMAND; with fresh members it re-opened the battle_shock_step_start /
+// command_phase_main windows that Godot had already opened at an earlier recorded
+// BATTLE_SHOCK_TEST (g21 window #84 at action 420), so the scripted decider diverged
+// ("recorded unit_selected_to_move, engine opened command_phase_main"). segments.ts now
+// rebuilds the leaving phase's phase_state first (re-entry from Godot's post-entry state, as a
+// mid-phase load, then its recorded actions; segment report `leavingLocal`).
+
+for (const file of ['g04_ovo_disruption_vs_reconnaissance_2_4004.json.gz', 'g21_cvc_reconnaissance_vs_reconnaissance_1_4021.json.gz']) {
+  test(`MOVEMENT segments complete COMMAND with its rebuilt members, no extra Command window (${file.slice(0, 7)})`, () => {
+    const source = load(file);
+    const reps = replaySegments(source, Phase.MOVEMENT, recordedMissions(source).options(UI));
+    assert.equal(reps.length, 10);
+    for (const r of reps) {
+      assert.ok(r.status === 'exact' || r.status === 'exact_to_exit', formatSegment(r));
+      assert.equal(r.actionsReplayed, r.actions, formatSegment(r));
+      assert.ok(r.leavingLocal === 'rebuilt' || r.leavingLocal === 'unavailable', formatSegment(r));
+    }
+    // Custodes g21 #2: its COMMAND stretch has UNLEASH THE LIONS (Z4, unported) — the only fallback.
+    assert.ok(reps.filter((r) => r.leavingLocal === 'rebuilt').length >= 9);
+    const g21 = file.startsWith('g21');
+    if (g21) {
+      const r4 = reps[4];
+      assert.equal(r4.leavingLocal, 'rebuilt', 'the COMMAND stretch with the recorded BATTLE_SHOCK_TEST that opened command_phase_main');
+    }
+  });
+}

@@ -78,7 +78,11 @@ export function countDestroyedUnitsThisRound(state: Dict): Change[] {
   const key = `_${br}_counted`;
   let counted: unknown[] | null = null;
   const changes: Change[] = [];
-  for (const unitId of Object.keys(snapshot)) {
+  // Godot builds the snapshot by iterating GameState.state.units, so its live
+  // iteration order is the units order; a snapshot read back from canonical
+  // JSON (sorted keys) must still be walked in that order (the counted list is ordered).
+  const order = [...Object.keys(units).filter((id) => Object.hasOwn(snapshot, id)), ...Object.keys(snapshot).filter((id) => !Object.hasOwn(units, id))];
+  for (const unitId of order) {
     const unit = dictOf(get(units, unitId, {}));
     if (Object.keys(unit).length === 0) continue;
     if (hasAliveModel(unit)) continue;

@@ -141,6 +141,38 @@ export function forceBattleShockTest(ctx: EngineContext, state: State, tx: Tx, u
 }
 
 /**
+ * FactionAbilityManager._clear_plant_waaagh_banner_effects(player)
+ * (FactionAbilityManager.gd:635-660): the Plant the Waaagh! Banner flags end
+ * at the start of the owner's next Command phase (Godot erases them in place;
+ * here the removes are returned).
+ */
+export function clearPlantWaaaghBannerEffects(ctx: EngineContext, state: State, player: number): Change[] {
+  const out: Change[] = [];
+  for (const uid of Object.keys(state.units ?? {})) {
+    const u = state.units[uid] as Dict;
+    if (get(u, 'owner', 0) != player) continue;
+    const f = get<Dict>(u, 'flags', {});
+    if (!get(f, 'plant_waaagh_banner_active', false)) continue;
+    const rm = (k: string): void => {
+      if (has(f, k)) out.push({ op: 'remove', path: `units.${uid}.flags.${k}` });
+    };
+    rm('plant_waaagh_banner_active');
+    rm('waaagh_active');
+    rm('effect_advance_and_charge');
+    if (get(f, 'effect_invuln_source', '') === "Da Boss Iz Watchin'") {
+      rm('effect_invuln');
+      rm('effect_invuln_source');
+    }
+    if (get(f, 'effect_oc_source', '') === "Da Boss Iz Watchin'") {
+      rm('effect_oc_override');
+      rm('effect_oc_source');
+    }
+    ctx.logger.info(`FactionAbilityManager: Plant the Waaagh! Banner effects cleared from ${gdStr(get(get(u, 'meta', {}), 'name', uid))} (${uid})`);
+  }
+  return out;
+}
+
+/**
  * FactionAbilityManager.on_command_phase_start(player), 11e path: detect
  * abilities and detachment, the codex War Cry expiry and keyword grants
  * (hooks), and the 10e clears (no-ops unless a 10e effect is present).
@@ -150,12 +182,7 @@ export function onCommandPhaseStart(ctx: EngineContext, state: State, tx: Tx, pl
   detectPlayerDetachment(state, tx, player);
   const env = { ctx, state };
   tx.apply('mid_action', ctx.codex.each('expire_war_cry_if_due', env));
-  for (const uid of Object.keys(state.units ?? {})) {
-    const u = state.units[uid] as Dict;
-    if (get(u, 'owner', 0) != player) continue;
-    const f = get<Dict>(u, 'flags', {});
-    if (get(f, 'plant_waaagh_banner_active', false)) unported('2.8 10e FactionAbilityManager', '_clear_plant_waaagh_banner_effects');
-  }
+  tx.apply('mid_action', clearPlantWaaaghBannerEffects(ctx, state, player));
   if (gdStr(get(get(fam(state), 'active_doctrine', {}), String(player), '')) !== '') unported('2.8 10e FactionAbilityManager', '_clear_doctrine_effects (10e Combat Doctrines)');
   tx.apply('mid_action', ctx.codex.concat('apply_keyword_grants', env, player) as Change[]);
   if (playerHasDetachment(state, player, 'Freebooter Krew')) unported('2.8 10e FactionAbilityManager', 'Freebooter Krew loot objective / Bionik Workshop (10e)');

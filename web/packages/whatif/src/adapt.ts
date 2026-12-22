@@ -1,0 +1,172 @@
+// BranchReport -> the view model of the what-if table (the calc's branch
+// table columns: Path · Win · VP ± · You lose · They lose, the calc's
+// boardview.mjs treeStatsHtml; .llm/whatif-ui-design.md §5). Pure.
+
+import type { State } from '@w40k/engine/core';
+import type { BranchReport, Dist, OptionReport, PairedDiff, PlayoutResult } from '@w40k/sim';
+
+export interface Range {
+  mean: number;
+  p10: number;
+  p50: number;
+  p90: number;
+  min: number;
+  max: number;
+}
+
+/** A paired difference vs the baseline (same seeds). `significant`: the 95% interval excludes 0. */
+export interface Diff {
+  mean: number;
+  lo: number;
+  hi: number;
+  significant: boolean;
+  /** Share of the same games where the option did better / worse. */
+  better: number;
+  worse: number;
+  /** Direction for display: +1 good, -1 bad, 0 not significant. */
+  tone: -1 | 0 | 1;
+}
+
+export interface OptionRow {
+  id: string;
+  label: string;
+  baseline: boolean;
+  n: number;
+  valid: number;
+  errors: number;
+  win: { p: number; lo: number; hi: number };
+  draw: number;
+  loss: number;
+  vpFor: number;
+  vpAgainst: number;
+  margin: Range;
+  /** Own points lost (p10..p90 = "8 games in 10"). */
+  lostMe: Range;
+  /** Enemy points destroyed. */
+  lostThem: Range;
+  unitsLostMe: number;
+  unitsLostThem: number;
+  /** Absent on the baseline. win = score (win 1, draw ½) in percentage points. */
+  diff?: { win: Diff; margin: Diff; lostMe: Diff; lostThem: Diff };
+}
+
+export interface UnitRisk {
+  id: string;
+  name: string;
+  p: number;
+}
+
+export interface WhatIfView {
+  perspective: 1 | 2;
+  baseline: string;
+  rows: OptionRow[];
+  /** Per option: the units most likely destroyed (>= 5%, top 3), per side. */
+  risk: Record<string, { mine: UnitRisk[]; theirs: UnitRisk[] }>;
+  verdict: { text: string; best: string | null; kind: 'better' | 'baseline' | 'close' | 'invalid' };
+  /** Seeds per option and the seed base, for the note. */
+  n: number;
+}
+
+function range(d: Dist): Range {
+  return { mean: d.mean, p10: d.p10, p50: d.p50, p90: d.p90, min: d.min, max: d.max };
+}
+
+function diff(p: PairedDiff, higherIsBetter: boolean, scale = 1): Diff {
+  const lo = p.diff.ci95[0] * scale;
+  const hi = p.diff.ci95[1] * scale;
+  const significant = p.n > 1 && (lo > 0 || hi < 0);
+  const good = higherIsBetter ? lo > 0 : hi < 0;
+  return { mean: p.diff.mean * scale, lo, hi, significant, better: p.better, worse: p.worse, tone: !significant ? 0 : good ? 1 : -1 };
+}
+
+function unitName(root: State, id: string): string {
+  const m = root.units?.[id]?.meta ?? {};
+  return String(m.display_name ?? m.name ?? id);
+}
+
+function risk(root: State, o: OptionReport, me: 1 | 2): { mine: UnitRisk[]; theirs: UnitRisk[] } {
+  const mine: UnitRisk[] = [];
+  const theirs: UnitRisk[] = [];
+  for (const [id, p] of Object.entries(o.summary.unitLoss ?? {})) {
+    if (p < 0.05) continue;
+    const owner = Number(root.units?.[id]?.owner);
+    (owner === me ? mine : theirs).push({ id, name: unitName(root, id), p });
+  }
+  const top = (xs: UnitRisk[]) => xs.sort((a, b) => b.p - a.p || (a.id < b.id ? -1 : 1)).slice(0, 3);
+  return { mine: top(mine), theirs: top(theirs) };
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const signed = (x: number, digits = 1) => `${x >= 0 ? '+' : ''}${x.toFixed(digits)}`;
+
+function verdict(rows: OptionRow[], baseline: OptionRow): WhatIfView['verdict'] {
+  if (rows.some((r) => r.valid === 0)) return { text: 'No verdict: an option has no finished play-out (see the errors).', best: null, kind: 'invalid' };
+  if (rows.some((r) => r.n > 0 && r.errors / r.n > 0.1)) return { text: 'No verdict: more than 10% of the play-outs of an option failed (see the errors).', best: null, kind: 'invalid' };
+  const others = rows.filter((r) => !r.baseline && r.diff);
+  const better = others.filter((r) => r.diff!.margin.tone === 1 || r.diff!.win.tone === 1);
+  if (better.length > 0) {
+    const best = better.reduce((a, b) => (b.diff!.margin.mean > a.diff!.margin.mean ? b : a));
+    const d = best.diff!;
+    return {
+      text: `${best.label} is better than ${baseline.label}: ${signed(d.margin.mean)} VP (95% CI ${signed(d.margin.lo)}…${signed(d.margin.hi)}), ${d.win.mean >= 0 ? 'wins' : 'loses'} ${Math.abs(d.win.mean).toFixed(0)}% ${d.win.mean >= 0 ? 'more' : 'less'} of the same games.`,
+      best: best.id,
+      kind: 'better',
+    };
+  }
+  if (others.length > 0 && others.every((r) => r.diff!.margin.tone === -1 || r.diff!.win.tone === -1)) {
+    return { text: `${baseline.label} is best: every other option does worse in the same games.`, best: baseline.id, kind: 'baseline' };
+  }
+  return { text: 'No clear difference: the options are within the dice.', best: null, kind: 'close' };
+}
+
+export function adaptReport(report: BranchReport, root: State): WhatIfView {
+  const me = report.meta.perspective;
+  const rows: OptionRow[] = report.options.map((o) => {
+    const v = o.view;
+    const row: OptionRow = {
+      id: o.id,
+      label: o.label ?? o.id,
+      baseline: o.id === report.meta.baseline,
+      n: o.summary.n,
+      valid: o.summary.valid,
+      errors: o.summary.n - o.summary.valid,
+      win: { p: v.win.p, lo: v.win.ci95[0], hi: v.win.ci95[1] },
+      draw: v.draw.p,
+      loss: v.loss.p,
+      vpFor: v.vpFor.mean,
+      vpAgainst: v.vpAgainst.mean,
+      margin: range(v.vpMargin),
+      lostMe: range(v.pointsLostFor),
+      lostThem: range(v.pointsLostAgainst),
+      unitsLostMe: v.losses.mean,
+      unitsLostThem: v.kills.mean,
+    };
+    const vb = o.vsBaseline;
+    if (vb) {
+      row.diff = {
+        win: diff(vb.score, true, 100),
+        margin: diff(vb.vpMargin, true),
+        lostMe: diff(vb.pointsLost, false),
+        lostThem: diff(vb.pointsKilled, true),
+      };
+    }
+    return row;
+  });
+  const base = rows.find((r) => r.baseline) ?? rows[0];
+  return {
+    perspective: me,
+    baseline: report.meta.baseline,
+    rows,
+    risk: Object.fromEntries(report.options.map((o) => [o.id, risk(root, o, me)])),
+    verdict: verdict(rows, base),
+    n: report.meta.seeds.length,
+  };
+}
+
+/** VP margin (perspective's side) of every valid play-out of an option, in seed order. */
+export function margins(results: readonly PlayoutResult[] | undefined, me: 1 | 2): number[] {
+  if (!results) return [];
+  return results.filter((r) => r.stop === 'game_end' || r.stop === 'horizon').map((r) => (me === 1 ? r.vp[0] - r.vp[1] : r.vp[1] - r.vp[0]));
+}
+
+export { pct, signed };

@@ -8,11 +8,10 @@
 //
 // The entry: Godot enters MOVEMENT by completing COMMAND. The Command phase
 // (2.11, session Y2) is ported, so the engine runs that completion itself (the
-// unrecorded END_COMMAND, end-of-Command scoring, stratagem expiry); its
-// MissionManager primary half (2.10, session Y1) is not, so these tests wire
-// the diagnostic stand-in test/support/recorded-missions.ts (Godot's recorded
-// manager state, never units or RNG). No entry writes are taken from the
-// recording (assistUnportedEntry is not used).
+// unrecorded END_COMMAND, end-of-Command scoring with the real 11e primary half
+// (2.10, session Y1), stratagem expiry). No entry writes are taken from the
+// recording (assistUnportedEntry is not used); recorded-missions.ts only
+// supplies the Phase 4 AI when-drawn answers.
 //
 // The exit: SHOOTING (2.13) has no handler, so the segment ends `exact_to_exit`;
 // every engine write must equal Godot's and the only Godot writes the engine
@@ -32,7 +31,7 @@ import { recordedMissions } from './support/recorded-missions.ts';
 type Obj = { [key: string]: any };
 
 const DIR = new URL('./fixtures/replay/', import.meta.url);
-const CF = readdirSync(DIR).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
+const CF = readdirSync(fileURLToPath(DIR)).filter((f) => /^cf_.*\.json\.gz$/.test(f)).sort();
 const load = (f: string): ReplaySource => fromBundle(readReplayFile(fileURLToPath(new URL(f, DIR))) as Obj, f);
 const UI: SegmentOptions = { beforeAction: (s) => void applyTokenLoadoutStamping(s) };
 
@@ -69,14 +68,12 @@ for (const file of CF) {
   });
 }
 
-test('without the 2.10 stand-in, every MOVEMENT entry stops in the COMMAND completion, naming item 2.10', () => {
+test('with no stand-in at all (real 2.10 missions, no ctx.services), every MOVEMENT segment is exact up to SHOOTING', () => {
   for (const file of CF) {
-    for (const r of replaySegments(load(file), Phase.MOVEMENT, { ...UI, assistUnportedEntry: true })) {
-      // COMMAND has a handler, so the entry assist does not apply: the engine completes COMMAND itself.
-      assert.equal(r.stop?.reason, 'unported_rule', formatSegment(r));
-      assert.match(r.stop!.detail, /2\.10 secondary \/ primary missions \(session Y1\)\): MissionManager\./, formatSegment(r));
-      assert.equal(r.actionsReplayed, 0);
-    }
+    const reps = replaySegments(load(file), Phase.MOVEMENT, { ...UI, assistUnportedEntry: true });
+    assert.equal(reps.length, 10);
+    // COMMAND has a handler, so the entry assist does not apply: the engine completes COMMAND itself.
+    for (const r of reps) assertExactToExit(r);
   }
 });
 
@@ -88,3 +85,18 @@ test('the unrecorded phase-ending actions and the movement_phase_end AI decision
   assert.ok(used.length > 0, 'the game used FIRE OVERWATCH');
   for (const r of reps) assert.match(r.stop!.detail, /unrecorded (END_MOVEMENT|PLACE_RAPID_INGRESS_REINFORCEMENT|DECLINE_RAPID_INGRESS)/, formatSegment(r));
 });
+
+// g16 SHOOTING#2 / g24 SHOOTING#3: a recorded END_MOVEMENT whose movement_phase_end FIRE OVERWATCH
+// Godot answered after its hash point. The Movement members must be rebuilt (re-entering MOVEMENT
+// from Godot's state after its entry step, with the COMMAND-exit window decisions skipped: they
+// were answered before the members' stretch, by a COMMAND exit startPhase does not run), so the
+// entry resumes the open window instead of sending END_MOVEMENT again.
+for (const [file, seg] of [['g16_ovc_disruption_vs_disruption_3_4016.json.gz', 2], ['g24_ovc_take_and_hold_vs_priority_assets_3_4024.json.gz', 3]] as const) {
+  test(`${file} SHOOTING#${seg}: the Movement members are rebuilt for the entry (movement_phase_end overwatch after a recorded END_MOVEMENT)`, () => {
+    const r = replaySegments(load(file), Phase.SHOOTING, UI)[seg];
+    assert.equal(r.entry.fromPhase, Phase.MOVEMENT, formatSegment(r));
+    assert.equal(r.leavingLocal, 'rebuilt', `${formatSegment(r)}: ${JSON.stringify(r.leavingLocalStop)}`);
+    // Without a SHOOTING handler on this branch the entry stops there, not in MOVEMENT.
+    if (r.stop !== null) assert.equal(r.stop.reason, 'no_handler', formatSegment(r));
+  });
+}

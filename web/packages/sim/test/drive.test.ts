@@ -3,7 +3,7 @@
 // env.dispatch.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { queries } from '@w40k/engine/core';
+import { queries, startPhase } from '@w40k/engine/core';
 import { branch, runPlayout } from '../src/index.ts';
 import type { DriveEnv, Scenario } from '../src/index.ts';
 import { createMiniScenario, miniLegalActions, miniState } from '../src/testing/mini.ts';
@@ -13,6 +13,7 @@ const mini = createMiniScenario();
 
 /** A driver that plays "first legal action", but submits a whole phase's worth of actions per step. */
 function firstLegalDriver(env: DriveEnv): string | void {
+  if (env.startPhase) startPhase(env.ctx, env.state);
   let steps = 0;
   while (!env.stopped()) {
     steps += 1;

@@ -31,6 +31,7 @@ import { evaluateHitRoll, evaluateWoundRoll } from './sequence.ts';
 import type { DiceRng } from '../rules/dice.ts';
 import { applyMortalWounds } from '../damage/mortal-wounds.ts';
 import { unported } from '../phases/unported.ts';
+import { playerHasDetachment } from '../abilities/faction.ts';
 import { log, applyDiffToBoard } from './env.ts';
 import { cloneValue } from '../core/diff.ts';
 import { applyStateChanges } from '../core/index.ts';
@@ -179,11 +180,53 @@ export function getDedGlowyAmmoToughnessPenalty(env: HookEnv, target: Dict, boar
   return 0;
 }
 
-/** unit_has_waaagh_banner_lethal_hits (RulesEngine.gd:6407): ORKS + Waaagh! active first, then the aura scan. */
-export function unitHasWaaaghBannerLethalHits(attacker: Dict, _board: Dict): boolean {
+/** RulesEngine._unit_has_waaagh_banner: the exact ability name "Ghazghkull's Waaagh! Banner (Aura)". */
+function unitHasWaaaghBanner(unit: Dict): boolean {
+  for (const a of (get(metaOf(unit), 'abilities', []) ?? []) as unknown[]) {
+    const n = typeof a === 'string' ? a : isDict(a) ? get(a, 'name', '') : '';
+    if (n === "Ghazghkull's Waaagh! Banner (Aura)") return true;
+  }
+  return false;
+}
+
+/**
+ * unit_has_waaagh_banner_lethal_hits (RulesEngine.gd:6410-6476): an ORKS
+ * attacker with the Waaagh! active, within 12" edge-to-edge of a friendly,
+ * alive, not embarked unit with Ghazghkull's Waaagh! Banner (Aura) (its own
+ * unit always counts), scanning `board.units` in order.
+ */
+export function unitHasWaaaghBannerLethalHits(attacker: Dict, board: Dict, env?: HookEnv): boolean {
   if (!unitHasKeyword(attacker, 'ORKS')) return false;
   if (!isWaaaghActiveForUnit(attacker)) return false;
-  return unported(FAM, 'RulesEngine.unit_has_waaagh_banner_lethal_hits', "Ghazghkull's Waaagh! Banner aura scan (Orks, Phase 3)");
+  const owner = get(attacker, 'owner', 0);
+  const units = get(board, 'units', {}) as Dict;
+  for (const sid of Object.keys(units)) {
+    const src = units[sid] as Dict;
+    if (get(src, 'owner', 0) != owner) continue;
+    if (!((get(src, 'models', []) ?? []) as Dict[]).some((m) => truthy(get(m, 'alive', true)))) continue;
+    const emb = get(src, 'embarked_in', '');
+    if (emb !== null && emb !== '') continue;
+    if (!unitHasWaaaghBanner(src)) continue;
+    const aid = get(attacker, 'id', '');
+    if (aid !== '' && aid === get(src, 'id', '')) {
+      if (env) log(env, `RulesEngine: WAAAGH! BANNER — ${str(aid)} is source unit, LETHAL HITS granted (self-aura)`);
+      return true;
+    }
+    let min = Infinity;
+    for (const sm of (get(src, 'models', []) ?? []) as Dict[]) {
+      if (!truthy(get(sm, 'alive', true)) || get(sm, 'position', null) === null) continue;
+      for (const tm of (get(attacker, 'models', []) ?? []) as Dict[]) {
+        if (!truthy(get(tm, 'alive', true)) || get(tm, 'position', null) === null) continue;
+        const d = modelDistanceInches(sm, tm);
+        if (d < min) min = d;
+      }
+    }
+    if (min <= 12.0) {
+      if (env) log(env, `RulesEngine: WAAAGH! BANNER — attacker within 12" of Ghazghkull/Makari (${min.toFixed(1)}"), LETHAL HITS granted`);
+      return true;
+    }
+  }
+  return false;
 }
 
 // ── FactionAbilityManager static queries ──
@@ -233,19 +276,24 @@ function unitOrAttachedHasEnhancement(unit: Dict, name: string, units: Dict): bo
   return false;
 }
 
-/** FactionAbilityManager.targetin_gizmos_sustained: 0 without the enhancement (reads the live GameState units). */
+/** FactionAbilityManager.targetin_gizmos_sustained (:2292-2303): the 10e Rollin' Deff enhancement, 1 while the Waaagh! is active (reads the live GameState units). */
 export function targetinGizmosSustained(env: HookEnv, actor: Dict): number {
   if (!unitOrAttachedHasEnhancement(actor, "Targetin' Gizmos", get(env.state, 'units', {}) as Dict)) return 0;
-  return unported(FAM, 'FactionAbilityManager.targetin_gizmos_sustained', "Targetin' Gizmos (Orks, Phase 3)");
+  // WP-O5: in a Codex: Orks army whose detachments list it, the codex Targetin' Gizmos applies instead (FactionAbilityManager.gd:2301).
+  if (env.ctx.codex.anyOf('owns_name', ['OrkEnhancements11e'], env, actor, "Targetin' Gizmos")) return 0;
+  return isWaaaghActiveForUnit(actor) ? 1 : 0;
 }
 
-/** FactionAbilityManager.unit_has_more_dakka_waaagh_sustained: needs the player's detachments only for an ORKS INFANTRY/WALKER unit with the Waaagh! active. */
-export function unitHasMoreDakkaWaaaghSustained(unit: Dict): boolean {
+/**
+ * FactionAbilityManager.unit_has_more_dakka_waaagh_sustained (:973-981, not
+ * edition-gated): an ORKS INFANTRY/WALKER unit of a More Dakka! player with
+ * the Waaagh! active (player_has_detachment over the live state).
+ */
+export function unitHasMoreDakkaWaaaghSustained(env: HookEnv, unit: Dict): boolean {
   const owner = gdIntOf(get(unit, 'owner', 0));
-  if (owner <= 0) return false;
+  if (owner <= 0 || !playerHasDetachment(env.state, owner, 'More Dakka!')) return false;
   if (!(unitHasKeyword(unit, 'ORKS') && (unitHasKeyword(unit, 'INFANTRY') || unitHasKeyword(unit, 'WALKER')))) return false;
-  if (!isWaaaghActiveForUnit(unit)) return false;
-  return unported(FAM, 'FactionAbilityManager.unit_has_more_dakka_waaagh_sustained', 'player_has_detachment("More Dakka!") is manager state');
+  return isWaaaghActiveForUnit(unit);
 }
 
 /** get_s_gt_t_wound_penalty: WoundModifier.MINUS_ONE or NONE. */

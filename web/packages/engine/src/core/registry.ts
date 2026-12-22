@@ -80,9 +80,31 @@ export interface PhaseHandler {
    * that action (inferred from the phase state and Godot's recorded writes of
    * the phase step: `step.changes`, the source of an AI decision the action
    * carried, e.g. a set-up's positions; empty when the recording has no
-   * diffs) and dispatches it. Null: none can be inferred.
+   * diffs) and dispatches it. Null: none can be inferred. `laterChanges`: the recorded changes
+   * (replay + unrecorded diffs) of the action step right after the phase change, where Godot's
+   * writes made AFTER the transition inside the completing action land (e.g. ChargePhase's
+   * APPLY_HEROIC_INTERVENTION_MOVE completes the phase before its move diffs are applied).
    */
-  unrecordedCompletion?(ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[] }): Action | null;
+  unrecordedCompletion?(ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[]; laterChanges?: readonly Change[] }): Action | null;
+  /**
+   * A phase's execute_action override that runs AFTER BasePhase.execute_action
+   * returned, i.e. after action_taken and the completion check (Shooting /
+   * Fight: the kill scan on the result's changes, ShootingPhase.gd:280). Called
+   * on the handler that processed the action, even if the action completed the
+   * phase (Godot runs the old instance's code). Not called on failure.
+   */
+  afterAction?(ctx: EngineContext, state: State, action: Action, tx: Tx): void;
+  /**
+   * Godot's call_deferred point: the work the phase queued with call_deferred
+   * during an action (e.g. MissionManager.check_all_objectives(false) after a
+   * move), which Godot runs at the end of the frame — after the action's
+   * recorded hash point. Handlers that have such work also run it at the start
+   * of their next action (so replay stays exact: dispatch never calls this).
+   * A host with frames — the scenario harness, a UI — calls it after each
+   * dispatch through the pipeline's `endOfFrame`. Must be a no-op when nothing
+   * is pending.
+   */
+  endOfFrame?(ctx: EngineContext, state: State, tx: Tx): void;
 }
 
 export class PhaseRegistry {

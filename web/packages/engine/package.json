@@ -14,6 +14,7 @@
     "./phases/state": "./src/phases/state.ts",
     "./phases/setup": "./src/phases/setup/index.ts",
     "./phases/command": "./src/phases/command/index.ts",
+    "./phases/movement": "./src/phases/movement/index.ts",
     "./replay": "./src/replay/index.ts",
     "./data": "./src/data/index.ts",
     "./effects": "./src/effects/index.ts",
@@ -22,6 +23,7 @@
     "./weapons": "./src/weapons/index.ts",
     "./missions": "./src/missions/index.ts",
     "./missions/secondary": "./src/missions/secondary/index.ts",
+    "./missions/primary": "./src/missions/primary/index.ts",
     "./geometry": "./src/geometry/index.ts",
     "./damage": "./src/damage/index.ts",
     "./rules/movetypes": "./src/rules/movetypes/index.ts",
@@ -40,7 +42,8 @@
     "./abilities": "./src/abilities/index.ts",
     "./engine/windows": "./src/engine/windows/index.ts",
     "./rules/grenade-targets": "./src/rules/grenade-targets.ts",
-    "./rules/state-geometry": "./src/rules/state-geometry.ts"
+    "./rules/state-geometry": "./src/rules/state-geometry.ts",
+    "./testing/scenarios": "./test/support/scenarios/index.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
