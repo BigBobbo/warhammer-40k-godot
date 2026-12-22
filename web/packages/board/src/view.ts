@@ -120,7 +120,8 @@ function polygon(v: unknown): Array<{ x: number; y: number }> {
   return out;
 }
 
-function baseView(model: Dict): BaseView {
+/** A model's base as drawn (engine makeShape). */
+export function baseView(model: Dict): BaseView {
   const s = makeShape({
     base_type: model.base_type,
     base_mm: model.base_mm === undefined ? undefined : num(model.base_mm),

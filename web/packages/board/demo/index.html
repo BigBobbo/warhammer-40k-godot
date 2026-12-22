@@ -30,6 +30,10 @@
   #move-result.ok { background: #1d4d2c; } #move-result.bad { background: #5c1d1d; }
   #history { font-size: 12px; max-height: 260px; overflow: auto; }
   button { cursor: pointer; margin: 2px 2px; }
+  #setup-form label { display: block; margin: 4px 0; } #setup-form select, #setup-form input { margin-left: 6px; max-width: 260px; }
+  #saves { margin: 6px 0; } #saves select { max-width: 240px; }
+  #offboard-units button.p1 { border-left: 4px solid #3d7bd9; } #offboard-units button.p2 { border-left: 4px solid #d9483d; }
+  #board svg g.unit.highlight .model > :first-child { stroke: #b14dff; stroke-width: 6; }
   button.on { background: #ffd400; }
   #board svg g.unit.can-act .model > :first-child { stroke: #fff; stroke-width: 4; }
   #board svg g.unit.target .model > :first-child { stroke: #ff2d2d; stroke-width: 6; stroke-dasharray: 10 5; }
@@ -48,9 +52,11 @@
 <div class="wrap">
   <div id="board">loading…</div>
   <div class="side">
-    <div class="hint">@w40k/board demo (plan Phase 5): cf_g01 drawn as SVG from the engine State. <code>?action=N</code> replays the recording; <code>?live=movement</code> plays on with the live engine (click a unit, drag to move, Undo).</div>
+    <div class="hint">@w40k/board demo (plan Phase 5): cf_g01 drawn as SVG from the engine State. <code>?action=N</code> replays the recording; <code>?live=movement</code> plays on with the live engine (click a unit, drag to move, Undo); <a href="?setup">?setup</a> starts a new game.</div>
     <div class="bar" id="replay-controls"><button id="prev">◀</button><input id="action" type="range" min="0" max="0" value="0"><button id="next">▶</button><span id="n"></span></div>
     <div id="label"></div>
+    <div id="setup"></div>
+    <div id="saves"></div>
     <div id="panel"></div>
   </div>
 </div>

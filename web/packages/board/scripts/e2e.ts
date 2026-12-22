@@ -4,7 +4,7 @@
 // screenshot it.
 //   npm run test:e2e -w @w40k/board [-- --out DIR]
 // Output: web/test-results/board/ (git-ignored) unless --out.
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,6 +29,8 @@ const url = server.resolvedUrls.local[0];
 
 interface Loc {
   first(): Loc;
+  setInputFiles(f: string): Promise<void>;
+  selectOption(v: string): Promise<unknown>;
   count(): Promise<number>;
   getAttribute(n: string): Promise<string | null>;
   textContent(): Promise<string | null>;
@@ -43,8 +45,15 @@ interface Mouse {
   down(): Promise<void>;
   up(): Promise<void>;
 }
+interface Download {
+  path(): Promise<string | null>;
+  suggestedFilename(): string;
+}
 interface Page {
   mouse: Mouse;
+  reload(): Promise<unknown>;
+  waitForEvent(e: string, o?: unknown): Promise<Download>;
+  setInputFiles?(sel: string, f: string): Promise<void>;
   keyboard: Keyboard;
   evaluate<T>(f: string | ((a: any) => T), a?: unknown): Promise<T>;
   waitForFunction(f: string | ((a: any) => unknown), a?: unknown, o?: unknown): Promise<unknown>;
@@ -59,6 +68,7 @@ const { chromium } = (await import('playwright')) as unknown as {
 };
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+const ONLY = arg('only', '');
 
 const failures: string[] = [];
 const check = (ok: boolean, what: string): void => {
@@ -67,13 +77,14 @@ const check = (ok: boolean, what: string): void => {
 };
 
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 });
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2, acceptDownloads: true });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
   page.on('console', (m) => {
     if (m.type?.() === 'error') failures.push(`console error: ${m.text()}`);
   });
 
+  if (ONLY !== 'setup') {
   await page.goto(`${url}?action=30`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 30000 });
   check((await page.locator('#board').getAttribute('data-action')) === '30', '?action=30 selects action 30');
@@ -481,6 +492,127 @@ try {
   check(!(await has('#window')), 'window closed after the decision');
   check((await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp))) === cp0 - 1, 'FIRE OVERWATCH used (P2 spent 1 CP)');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the phase moved on to SHOOTING');
+  }
+
+  // ================= Phase 5.4: game setup + save / load =================
+  {
+    const go = async (q: string): Promise<void> => {
+      await page.goto(`${url}?${q}`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    };
+    const hasS = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
+    const pressS = async (type: string): Promise<void> => page.locator(`#panel button[data-action-type="${type}"]`).first().click();
+    const where = async (): Promise<string> => (await page.locator('#where').textContent()) ?? '';
+    await go('setup');
+    check((await page.locator('#p1-army option').count()) >= 10, `army lists from 40k/armies (${await page.locator('#p1-army option').count()})`);
+    check((await page.locator('#p1-disp option').count()) === 5, 'five Force Dispositions');
+    check((await page.locator('#layout option').count()) >= 3, 'terrain layouts for the disposition pairing');
+    await page.screenshot({ path: join(out, 'board-54-setup-form.png'), fullPage: true });
+    await page.locator('#start').click();
+    await page.waitForSelector('body[data-game="1"]', { timeout: 30000 });
+    check((await where()).includes('FORMATIONS'), `game started in FORMATIONS (${await where()})`);
+    check((await page.locator('#board svg circle.objective').count()) === 5, 'objectives placed for the deployment (initialize_mission)');
+    check(await hasS('#offboard-units button'), 'units (off the board) listed with their formation actions');
+
+    // FORMATIONS: P1 confirms; P2 must make Ghazghkull its Warlord first (the engine says so)
+    let warlordRefusal = '';
+    for (let i = 0; i < 6 && (await where()).includes('FORMATIONS'); i++) {
+      await pressS('CONFIRM_FORMATIONS');
+      const err = (await hasS('#error')) ? ((await page.locator('#error').textContent()) ?? '') : '';
+      if (err) {
+        warlordRefusal = err;
+        const unit = await page.evaluate(() => { const { ui, session } = (window as any).__board; const w = ui.available().actions.filter((a: any) => a.type === 'DESIGNATE_WARLORD'); const c = ui.available().actions.find((a: any) => a.type === 'CONFIRM_FORMATIONS'); const ok = w.find((a: any) => session.trial([a, c]).valid); return ok ? String(ok.unit_id) : ''; });
+        await page.locator(`#offboard-units button[data-unit="${unit}"]`).click();
+        await page.locator(`#panel button[data-action-type="DESIGNATE_WARLORD"][data-unit="${unit}"]`).click();
+      }
+    }
+    check(/Warlord/.test(warlordRefusal), `CONFIRM_FORMATIONS refused with the engine reason ("${warlordRefusal.slice(0, 80)}"), fixed via DESIGNATE_WARLORD`);
+    // roll-off for deployment
+    for (let i = 0; i < 6 && (await hasS('#panel button[data-action-type="ROLL_OFF_DEPLOYMENT"]')); i++) await pressS('ROLL_OFF_DEPLOYMENT');
+    check(await hasS('#dice .roll[data-type="ROLL_OFF_DEPLOYMENT"]'), 'deployment roll-off shown');
+    if (await hasS('#panel button[data-action-type="CHOOSE_DEPLOYMENT"]')) await pressS('CHOOSE_DEPLOYMENT');
+    check((await where()).includes('DEPLOYMENT'), `DEPLOYMENT (${await where()})`);
+
+    // deployment by pointer placement (engine-validated), reserves when nothing fits
+    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
+    let deployed = 0, reserved = 0, shotIllegal = false;
+    for (let i = 0; i < 80 && (await where()).includes('DEPLOYMENT'); i++) {
+      const next = await page.evaluate(() => { const { ui } = (window as any).__board; const a = ui.available().actions; const d = a.find((x: any) => x.type === 'DEPLOY_UNIT'); return d ? String(d.unit_id) : ''; });
+      if (!next) {
+        const t = await page.evaluate(() => { const b = document.querySelector('#phase-actions button'); return b ? b.getAttribute('data-action-type') : null; });
+        if (!t) { check(false, 'deployment stuck'); break; }
+        await pressS(t);
+        continue;
+      }
+      await page.locator(`#offboard-units button[data-unit="${next}"]`).click();
+      const spot = await page.evaluate((u: string) => {
+        const { ui, session } = (window as any).__board;
+        const st = session.state;
+        const poly = st.board.deployment_zones.find((z: any) => z.player === st.units[u].owner).poly;
+        const inside = (x: number, y: number) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c; } return c; };
+        ui.startPlacing(u);
+        for (let y = 2; y < 58; y += 1.5) for (let x = 2; x < 42; x += 1.5) if (inside(x, y) && ui.placementVerdict(x * 40, y * 40).valid) return { x: x * 40, y: y * 40 };
+        return null;
+      }, next);
+      if (!spot) {
+        await page.locator('#deploy button[data-action-type="PLACE_IN_RESERVES"]').first().click();
+        reserved++;
+        continue;
+      }
+      if (!shotIllegal) {
+        const bad = await toScreen(880, 1200);
+        await page.mouse.move(bad.x, bad.y, { steps: 4 });
+        await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'false', undefined, { timeout: 10000 });
+        const r = (await page.locator('#board svg g.ghost.placement text.ghost-reason').getAttribute('data-reason')) ?? '';
+        check(r.length > 5, `placement outside the zone: red formation + engine reason ("${r.slice(0, 70)}")`);
+        await page.screenshot({ path: join(out, 'board-54-deploy-illegal.png'), fullPage: true });
+      }
+      const p = await toScreen(spot.x, spot.y);
+      await page.mouse.move(p.x, p.y, { steps: 4 });
+      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      if (!shotIllegal) { await page.screenshot({ path: join(out, 'board-54-deploy-legal.png'), fullPage: true }); shotIllegal = true; }
+      await page.mouse.down();
+      await page.mouse.up();
+      const st = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].status, next);
+      if (st === 2) deployed++;
+      else { check(false, `deploy click did not deploy ${next} (status ${st})`); break; }
+    }
+    check(deployed > 10, `units deployed by placement (${deployed}; ${reserved} to reserves)`);
+    // first-turn roll-off .. COMMAND
+    for (let i = 0; i < 12 && !(await where()).includes('COMMAND'); i++) {
+      const t = await page.evaluate(() => { for (const k of ['ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN', 'END_SCOUT_PHASE', 'END_DEPLOYMENT']) if (document.querySelector(`#panel button[data-action-type="${k}"]`)) return k; const b = document.querySelector('#phase-actions button'); return b ? b.getAttribute('data-action-type') : null; });
+      if (!t) break;
+      await pressS(t);
+    }
+    check((await where()).includes('COMMAND'), `reached the first COMMAND (${await where()})`);
+    check(await hasS('#dice .roll[data-type="ROLL_OFF_FIRST_TURN"]'), 'first-turn roll-off shown');
+    await page.screenshot({ path: join(out, 'board-54-first-command.png'), fullPage: true });
+    const hash = await page.locator('#board').getAttribute('data-hash');
+    const actions = await page.evaluate(() => (window as any).__board.session.history.length);
+
+    // save: download + browser storage
+    const dl = page.waitForEvent('download', { timeout: 15000 });
+    await page.locator('#save-file').click();
+    const d = await dl;
+    const file = (await d.path()) ?? '';
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    check(saved.format === 'w40k-board-save' && String(saved.hash) === hash && saved.history.length === actions, `download: ${d.suggestedFilename()} (${saved.history.length} actions, hash ${saved.hash})`);
+    await page.locator('#save-idb').click();
+    await page.waitForFunction(() => (document.querySelector('#save-status')?.textContent ?? '').includes('saved in the browser'), undefined, { timeout: 10000 });
+    // load from the browser after a reload
+    await go('setup');
+    check((await page.locator('#idb-list option').count()) >= 1, 'the browser keeps the save');
+    await page.locator('#load-idb').click();
+    await page.waitForSelector('body[data-game="1"]', { timeout: 30000 });
+    check((await page.locator('#board').getAttribute('data-hash')) === hash, `loaded from the browser: same state hash (${hash})`);
+    check((await where()).includes('COMMAND'), 'loaded game is at COMMAND');
+    // load the downloaded file
+    await go('setup');
+    await page.locator('#load-file').setInputFiles(file);
+    await page.waitForSelector('body[data-game="1"]', { timeout: 30000 });
+    check((await page.locator('#board').getAttribute('data-hash')) === hash, 'loaded the downloaded file: same state hash');
+    await page.screenshot({ path: join(out, 'board-54-loaded.png'), fullPage: true });
+  }
 } finally {
   await browser.close();
   await server.close();

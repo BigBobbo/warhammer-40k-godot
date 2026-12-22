@@ -12,7 +12,10 @@
     "./move": "./src/move.ts",
     "./session": "./src/session.ts",
     "./interact": "./src/interact.ts",
-    "./flows": "./src/flows.ts"
+    "./flows": "./src/flows.ts",
+    "./setup": "./src/setup.ts",
+    "./storage": "./src/storage.ts",
+    "./scenario": "./src/scenario.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

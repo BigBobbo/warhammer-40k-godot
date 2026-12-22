@@ -25,7 +25,9 @@ import { actionUnit, availableActionsFor, describeAction } from './actions.ts';
 import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
-import { esc, renderBoardSvg } from './svg.ts';
+import { baseShape, esc, renderBoardSvg } from './svg.ts';
+import { baseView, boardView } from './view.ts';
+import { deployAction, deploymentExtras } from './setup.ts';
 
 type Dict = { [key: string]: any };
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -39,12 +41,15 @@ export interface BoardUIOptions {
   caption?: () => string;
   /** Called after every state change (dispatch / undo). */
   onChange?: () => void;
+  /** Board -> host: the selection changed (ui-kit panels follow it). */
+  onSelect?: (unitId: string | null) => void;
 }
 
 type DragKind = 'move' | 'charge' | 'PILE_IN' | 'CONSOLIDATE';
 
 /** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
-const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE']);
+const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT']);
+const DEPLOYMENT = 1;
 
 interface Drag {
   unitId: string;
@@ -81,6 +86,11 @@ export class BoardUI {
   last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null } | null = null;
   /** Last refusal of a button / click (the engine's reason). */
   error = '';
+  /** DEPLOYMENT: the unit being placed (its formation follows the pointer; a click deploys it). */
+  placing = '';
+  /** Extra highlights from the host (e.g. a ui-kit stratagem's targets). */
+  highlights: string[] = [];
+  #placeAt: { x: number; y: number; verdict: Verdict | null } | null = null;
   #drag: Drag | null = null;
   #down: { unitId: string; x: number; y: number } | null = null;
   #raf = 0;
@@ -100,6 +110,64 @@ export class BoardUI {
 
   get session(): BoardSession {
     return this.opts.session;
+  }
+
+  /** Swap the session (new game, loaded save) and reset the UI state. */
+  setSession(session: BoardSession): void {
+    this.opts.session = session;
+    this.selected = '';
+    this.chosen.clear();
+    this.fight = null;
+    this.lastResult = null;
+    this.dice = [];
+    this.last = null;
+    this.error = '';
+    this.placing = '';
+    this.#placeAt = null;
+    this.#steps = [];
+    this.render();
+  }
+
+  /** Host -> board: extra highlights (null / [] clears). */
+  setHighlights(unitIds: readonly string[] | null): void {
+    this.highlights = [...(unitIds ?? [])];
+    this.render();
+  }
+
+  // ------------------------------------------------------------------ deployment
+
+  /** Start placing an undeployed unit (its formation follows the pointer). */
+  startPlacing(unitId: string): void {
+    this.placing = unitId;
+    this.selected = unitId;
+    this.#placeAt = null;
+    this.error = '';
+    this.render();
+  }
+
+  /** The verdict for deploying the placed unit's formation centred at (x, y) board px. */
+  placementVerdict(x: number, y: number): Verdict {
+    return this.placing ? this.session.trial([deployAction(this.state, this.placing, x, y)]) : { valid: false, reason: 'no unit being placed', failedAt: -1 };
+  }
+
+  /** Deploy the placed unit at (x, y) board px (a click on the board; also the e2e path). */
+  placeAt(x: number, y: number): Verdict {
+    const unit = this.placing;
+    if (!unit) return { valid: false, reason: 'no unit being placed', failedAt: -1 };
+    const v = this.placementVerdict(x, y);
+    if (!v.valid) {
+      this.#placeAt = { x, y, verdict: v };
+      this.error = v.reason;
+      this.render();
+      return v;
+    }
+    this.placing = '';
+    this.#placeAt = null;
+    const out = this.runAll([deployAction(this.state, unit, x, y)]);
+    this.last = out.valid ? null : { unitId: unit, dx: 0, dy: 0, verdict: out, dispatched: false };
+    this.selected = '';
+    this.render();
+    return out;
   }
 
   get state(): Dict {
@@ -218,13 +286,16 @@ export class BoardUI {
   }
 
   select(unitId: string): void {
-    if (unitId !== this.selected) {
+    const changed = unitId !== this.selected;
+    if (changed) {
       this.chosen.clear();
       this.last = null;
+      if (this.placing && this.placing !== unitId) this.placing = '';
     }
     this.selected = unitId;
     this.error = '';
     this.render();
+    if (changed) this.opts.onSelect?.(unitId || null);
   }
 
   /** Move `unitId` by (dx, dy) board px as a drop would (also the e2e path). */
@@ -345,6 +416,22 @@ export class BoardUI {
 
   #pointerMove(e: PointerEvent): void {
     const d = this.#drag;
+    if (!d && this.placing) {
+      const p = this.#point(e);
+      if (!p) return;
+      this.#placeAt = { x: p.x, y: p.y, verdict: this.#placeAt?.verdict ?? null };
+      this.#placementGhost();
+      if (!this.#raf) {
+        this.#raf = requestAnimationFrame(() => {
+          this.#raf = 0;
+          const at = this.#placeAt;
+          if (!at || !this.placing) return;
+          at.verdict = this.placementVerdict(at.x, at.y);
+          this.#placementGhost();
+        });
+      }
+      return;
+    }
     if (!d) return;
     const p = this.#point(e);
     if (!p) return;
@@ -384,6 +471,10 @@ export class BoardUI {
       return;
     }
     if (!down) return;
+    if (this.placing && p) {
+      this.placeAt(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
+      return;
+    }
     if (down.unitId === '') {
       this.selected = '';
       this.last = null;
@@ -402,6 +493,13 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
+    else if (ui === 'select') this.select(String(t.dataset.unit));
+    else if (ui === 'place') this.startPlacing(String(t.dataset.unit));
+    else if (ui === 'cancel-place') {
+      this.placing = '';
+      this.#placeAt = null;
+      this.render();
+    }
     else if (ui === 'act') {
       const a = this.#buttons[Number(t.dataset.idx)];
       if (a) this.run(a);
@@ -431,6 +529,8 @@ export class BoardUI {
     const targets = this.#targets();
     board.dataset.targets = targets.join(',');
     this.#mark(targets);
+    if (this.placing && this.#placeAt) this.#placementGhost();
+    board.dataset.placing = this.placing;
     if (this.last && !this.last.dispatched) this.#ghost(this.last.unitId, this.last.dx, this.last.dy, this.last.verdict, this.last.only ?? null);
     this.#panel(targets);
   }
@@ -452,6 +552,7 @@ export class BoardUI {
       for (const c of F.attachedCharacters(this.state, this.selected)) this.#unitGroup(svg, c)?.classList.add('selected');
     }
     for (const t of targets) this.#unitGroup(svg, t)?.classList.add('target');
+    for (const h of this.highlights) this.#unitGroup(svg, h)?.classList.add('highlight');
     for (const c of this.chosen) this.#unitGroup(svg, c)?.classList.add('chosen');
     const fight = this.activeFight();
     if (fight?.target) this.#unitGroup(svg, fight.target)?.classList.add('chosen');
@@ -504,6 +605,36 @@ export class BoardUI {
       text.setAttribute('data-reason', v.reason);
       g.appendChild(text);
     }
+    svg.appendChild(g);
+  }
+
+  /** The placed unit's formation at the pointer: green / red (+ the engine's reason). */
+  #placementGhost(): void {
+    const svg = this.opts.board.querySelector('svg');
+    const at = this.#placeAt;
+    if (!svg || !at || !this.placing) return;
+    svg.querySelector('g.ghost')?.remove();
+    const unit = this.state.units?.[this.placing];
+    if (!unit) return;
+    const v = at.verdict;
+    const st = v === null ? 'pending' : v.valid ? 'legal' : 'illegal';
+    const colour = st === 'illegal' ? '#e01e1e' : st === 'legal' ? '#1ea84a' : '#888';
+    const pos = deployAction(this.state, this.placing, at.x, at.y).model_positions as Array<{ x: number; y: number }>;
+    const parts: string[] = [];
+    (unit.models as Dict[]).forEach((m, i) => {
+      if (m.alive === false || !pos[i]) return;
+      parts.push(`<g class="ghost-model" transform="translate(${pos[i].x} ${pos[i].y})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
+    });
+    if (v && !v.valid) {
+      const reason = v.reason.length > 90 ? `${v.reason.slice(0, 88)}…` : v.reason;
+      parts.push(`<text class="ghost-reason" data-reason="${esc(v.reason)}" x="${at.x}" y="${at.y - 60}" font-family="sans-serif" font-size="26" font-weight="700" fill="#e01e1e" stroke="#fff" stroke-width="5" paint-order="stroke" text-anchor="middle">${esc(reason)}</text>`);
+    }
+    const g = document.createElementNS(SVGNS, 'g');
+    g.setAttribute('class', `ghost placement ${st}`);
+    g.setAttribute('data-unit', this.placing);
+    g.setAttribute('data-valid', v === null ? '' : String(v.valid));
+    g.setAttribute('pointer-events', 'none');
+    g.innerHTML = parts.join('');
     svg.appendChild(g);
   }
 
@@ -567,11 +698,21 @@ export class BoardUI {
         }
         out.push('</div>');
       }
+      // DEPLOYMENT: place the unit (pointer placement) or put it in reserves
+      if (av.phase === DEPLOYMENT && this.#unitActions(this.selected).some((a) => a.type === 'DEPLOY_UNIT')) {
+        const extras = deploymentExtras(s, st, this.selected);
+        out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? `<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
+      }
       // the unit's own actions
       const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
     } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
+
+    // units off the board that can act (FORMATIONS, DEPLOYMENT, reserves): the board cannot be clicked for them
+    const offActors = new Set(av.actions.map(actionUnit).filter((u) => u !== ''));
+    const off = boardView(st).offBoard.filter((o) => offActors.has(o.id));
+    if (off.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${off.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>`).join(' ')}</div>`);
 
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
