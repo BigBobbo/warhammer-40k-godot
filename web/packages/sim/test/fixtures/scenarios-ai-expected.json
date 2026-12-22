@@ -1,14 +1,4 @@
 {
- "370_bgnt_vehicle_shoots_in_engagement": {
-  "outcome": "unsupported",
-  "at": 5,
-  "cause": "the scenario moves on to a phase with no engine handler in this tree (engine: no handler for phase 8): Y4 SHOOTING / Y6 FIGHT / scoring"
- },
- "383_battleshock_can_shoot": {
-  "outcome": "unsupported",
-  "at": 5,
-  "cause": "the scenario moves on to a phase with no engine handler in this tree (engine: no handler for phase 8): Y4 SHOOTING / Y6 FIGHT / scoring"
- },
  "custodian_charge_congested_ovals": {
   "outcome": "blocked",
   "at": 6,
@@ -18,11 +8,6 @@
   "outcome": "blocked",
   "at": 1,
   "cause": "the AI plays on into a phase the AI driver cannot act in yet (get_available_actions for SHOOTING: Y4 (ShootingPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)))"
- },
- "shooting_phase_summary_table": {
-  "outcome": "unsupported",
-  "at": 3,
-  "cause": "the scenario moves on to a phase with no engine handler in this tree (engine: no handler for phase 8): Y4 SHOOTING / Y6 FIGHT / scoring"
  },
  "vehicle_collision_toggle": {
   "outcome": "unsupported",
