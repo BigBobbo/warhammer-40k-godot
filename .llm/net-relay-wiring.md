@@ -12,6 +12,21 @@ takes server/ after S10. The net side (Room, NetClient, SqliteRoomStore, TurnTim
 - The Godot HOST is the authority; the relay never reads game payloads.
 - Identity: `X-Player-ID` header (≥ 8 chars, upserted in `players`), no secrets.
 
+## 1b. Host-authoritative over the legacy relay (DONE, no server change: `src/relay.ts`)
+
+Godot's own model on today's relay: the host's page runs the `Room` and plays seat 1 through an
+`InProcessLink`; `RelayRoomHost` sends `create`, gets the code, and serves seat 2 whose protocol
+frames ride `{type:'relay', data:{w40k_net:1, msg}}`; the guest is `RelayClientLink` (`join` code,
+then `hello` inside relay data). `opponent_disconnected` -> `room.disconnect(2)`. Untagged frames
+(a Godot build on the same code) are logged, dropped and answered with an `error`. Limits of the
+relay itself: one guest per code (no spectators); the host's socket closing deletes the code ->
+`host.reopen()` (new code), the guest `connect(newCode)` with its last seq (catch-up). Test:
+`test/relay-cf-opening.test.ts` against `test/support/legacy-relay.ts` (relay-server.js's WS
+handlers transcribed); `RELAY_URL=ws://… node --test test/relay-cf-opening.test.ts` runs it against
+a real relay-server.js (not run here: server/'s better-sqlite3 is not installed in this checkout).
+Trust: the host is the authority (it holds the seeds and could cheat) — as in Godot; use the
+server-authoritative path below for ranked/untrusted play.
+
 ## 2. Target
 
 The relay runs the authority: one `Room` per game in the server process, both players (and
