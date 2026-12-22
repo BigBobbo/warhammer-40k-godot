@@ -7,9 +7,10 @@
 //
 // Godot reads TerrainManager.terrain_features and the live GameState (battle
 // round, active player) for the hidden gate; here both come from the board
-// (board.terrain_features, board.meta), which is the same data in a game.
-// EnhancedLineOfSight's fallback to the live TerrainManager terrain when the
-// board has none is gone: no terrain on the board = open ground.
+// (rawTerrain, board.meta), which is the same data in a game. A full game
+// state has no top-level terrain_features, so Godot's rules functions reach
+// TerrainManager's copy through their empty-board fallback; here that is
+// state.board.terrain_features (rawTerrain).
 //
 // LoS memo: Godot keys it by a "%s"-formatted string of the model geometry and
 // drops it when the terrain array's identity changes. Here it is a per-context
@@ -26,7 +27,7 @@ import type { TerrainPiece } from '../geometry/terrain.ts';
 import { pxToInches } from '../geometry/bases.ts';
 import { toPx } from '../compat/f32.ts';
 import { modelDistancePxState } from './state-geometry.ts';
-import { boardTerrain, geomModel, modelPosPx, terrainPieceInches } from './targeting-geometry.ts';
+import { geomModel, modelPosPx, terrainPieceInches } from './targeting-geometry.ts';
 import { get, truthy, vInt } from '../effects/variant.ts';
 import type { Dict } from '../effects/variant.ts';
 import type { HookEnv } from '../codex/hooks.ts';
@@ -59,10 +60,23 @@ export const DETECTION_RANGE_FLOOR_INCHES = 9.0;
 
 const NO_TERRAIN: TerrainPiece[] = [];
 
-/** board.terrain_features as geometry pieces (inches), converted once per terrain array. */
+/**
+ * The terrain array the rules read: board.terrain_features, or, when the board
+ * has none (a full game state keeps it under state.board), what Godot's
+ * TerrainManager fallback holds in a game: state.board.terrain_features.
+ */
+export function rawTerrain(board: Dict): unknown[] | null {
+  const top = get(board, 'terrain_features', null);
+  if (Array.isArray(top) && top.length > 0) return top;
+  const nested = get(get(board, 'board', {}), 'terrain_features', null);
+  if (Array.isArray(nested) && nested.length > 0) return nested;
+  return null;
+}
+
+/** The rules' terrain as geometry pieces (inches), converted once per terrain array. */
 export function terrainOf(board: Dict, memo: TargetingMemo): TerrainPiece[] {
-  const raw = get(board, 'terrain_features', null);
-  if (!Array.isArray(raw) || raw.length === 0) return NO_TERRAIN;
+  const raw = rawTerrain(board);
+  if (raw === null) return NO_TERRAIN;
   let hit = memo.terrain.get(raw);
   if (hit === undefined) {
     hit = { pieces: (raw as Dict[]).map(terrainPieceInches) };
@@ -169,13 +183,13 @@ function memoKey(sm: Dict, tm: Dict, sp: V, tp: V): string {
  * path is only reached without models: no caller here.)
  */
 export function checkLineOfSight(shooterModel: Dict, targetModel: Dict, board: Dict, deps: VisibilityDeps): boolean {
-  const raw = get(board, 'terrain_features', null);
+  const raw = rawTerrain(board);
   const features = terrainOf(board, deps.memo);
   const sp = modelPosPx(shooterModel);
   const tp = modelPosPx(targetModel);
   let table: Map<string, boolean> | undefined;
   let key = '';
-  if (raw !== null && typeof raw === 'object') {
+  if (raw !== null) {
     table = deps.memo.los.get(raw);
     if (table === undefined) {
       table = new Map();
@@ -294,4 +308,3 @@ export function pxIn(px: number): number {
   return pxToInches(px);
 }
 
-export { boardTerrain };
