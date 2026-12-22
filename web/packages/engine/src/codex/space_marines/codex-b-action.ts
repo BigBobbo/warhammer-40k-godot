@@ -30,6 +30,7 @@ import { modelGapToObjectiveRangePx } from '../../missions/objectiveRange.ts';
 import { secureObjective } from '../../missions/secured.ts';
 import { missionState } from '../../missions/state.ts';
 import { stateTerrainPieces } from '../../missions/util.ts';
+import { terrainFeatures } from '../../phases/setup/placement.ts';
 import { createAttackEnv } from '../../attack/env.ts';
 import { forceBattleShockTest } from '../../abilities/faction.ts';
 import { commandPhaseQueries, withScratch } from '../custodes/common.ts';
@@ -282,7 +283,7 @@ function centroid(state: Dict, unitId: string): V | null {
 }
 
 /** SMCodexBAction._mobile_helps (:807): dense terrain blocks the straight line and MOBILE lets the unit through. */
-function mobileHelps(state: Dict, unitId: string, destUnitId: string): boolean {
+export function mobileHelps(state: Dict, unitId: string, destUnitId: string): boolean {
   let dest = destUnitId;
   if (dest === '') {
     let best = Infinity;
@@ -299,7 +300,9 @@ function mobileHelps(state: Dict, unitId: string, destUnitId: string): boolean {
   const b = centroid(state, headId(state, dest));
   if (a === null || b === null) return false;
   const kws: string[] = (dictOr(unit(state, unitId).meta).keywords ?? []).map((k: unknown) => gstr(k));
-  const features = stateTerrainPieces(state);
+  // TerrainManager.terrain_features with the traversal fields (height / dense / walls):
+  // missions/util stateTerrainPieces keeps only id/class/polygon (no dense blocker).
+  const features = terrainFeatures(state);
   const ain = { x: a.x / PX_PER_INCH, y: a.y / PX_PER_INCH };
   const bin = { x: b.x / PX_PER_INCH, y: b.y / PX_PER_INCH };
   if (canMoveThrough11e(kws, ain, bin, features).allowed) return false;

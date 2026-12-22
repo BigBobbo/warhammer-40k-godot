@@ -31,7 +31,7 @@ import { codexDispatcherFor } from '../src/codex/dispatcher.ts';
 import { codexDispatchers } from '../src/codex/stratagem-dispatchers.ts';
 import { SM_DISPATCHER, validate as dispatcherValidate } from '../src/codex/space_marines/codex.ts';
 import * as B from '../src/codex/space_marines/codex-b.ts';
-import { smCodexBAction, suppressedActive } from '../src/codex/space_marines/codex-b-action.ts';
+import { mobileHelps, smCodexBAction, suppressedActive } from '../src/codex/space_marines/codex-b-action.ts';
 import { fodRoll, smCodexBCombat } from '../src/codex/space_marines/codex-b-combat.ts';
 import { objectiveSecuredBy, groupDistanceInches } from '../src/codex/astartes/common.ts';
 import { Tx } from '../src/core/tx.ts';
@@ -859,4 +859,38 @@ test('H. ARMOURED IMPACT / ADAMANTINE TERROR / GUNSHIP EXTRACTION', () => {
   stage(ACTIVE);
   phase(PHASE_FIGHT);
   assert.equal(can(1, sid(1, CSV_GUNSHIP), 'U_TERMINATOR_ASSAULT_SQUAD_A', { window_id: 'fight_phase_end' }).can_use, false, 'GUNSHIP EXTRACTION refused at the end of your own Fight phase');
+});
+
+// ---------------------------------------------------------------------------
+// UPSTOPPABLE ADVANCE AI score: SMCodexBAction._mobile_helps (:792) reads
+// TerrainManager.terrain_features (height / dense) — a dense blocker between
+// the unit and its destination that MOBILE passes.
+// ---------------------------------------------------------------------------
+
+test('UPSTOPPABLE ADVANCE: _mobile_helps sees a dense blocker (TerrainManager.can_move_through_11e)', () => {
+  stage(ACTIVE);
+  const uid = 'U_BALLISTUS_DREADNOUGHT_A';
+  const dest = 'U_FLASH_GITZ_A';
+  const centre = (id: string): { x: number; y: number } => {
+    const ms = (unit(id).models as Obj[]).filter((m) => m.alive !== false && m.position);
+    return { x: ms.reduce((a, m) => a + Number(m.position.x), 0) / ms.length, y: ms.reduce((a, m) => a + Number(m.position.y), 0) / ms.length };
+  };
+  const a = centre(uid);
+  const b = centre(dest);
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const ruin = (height: string): Obj => ({
+    id: 'z5_ruin', type: 'ruins', height_category: height, piece_class: 'obstacle',
+    polygon: [{ x: mid.x - 20, y: mid.y - 20 }, { x: mid.x + 20, y: mid.y - 20 }, { x: mid.x + 20, y: mid.y + 20 }, { x: mid.x - 20, y: mid.y + 20 }],
+  });
+  S.board = S.board ?? {};
+  const kws = (unit(uid).meta.keywords ?? []).map((k: unknown) => String(k).toUpperCase());
+  assert.ok(!kws.includes('INFANTRY') && !kws.includes('MOBILE'), `the Ballistus does not already pass dense terrain: ${kws}`);
+  S.board.terrain_features = [];
+  assert.equal(mobileHelps(S, uid, dest), false, 'open ground: MOBILE does not help');
+  S.board.terrain_features = [ruin('tall')];
+  assert.equal(mobileHelps(S, uid, dest), true, 'a tall dense ruin across the line: blocked without MOBILE, passable with it');
+  const score = smCodexBAction.aiScore!(env(ctx, S), getStratagem(ctx, S, sid(1, CSV_UPSTOPPABLE)), 1, uid, 'unit_selected_to_move', { target_unit_ids: [dest] });
+  assert.equal(score, 2.2, 'UPSTOPPABLE ADVANCE AI score 2.2 with the blocker');
+  S.board.terrain_features = [ruin('low')];
+  assert.equal(mobileHelps(S, uid, dest), false, 'a low (1.5") ruin is not a solid blocker');
 });
