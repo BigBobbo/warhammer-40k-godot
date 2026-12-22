@@ -60,7 +60,8 @@ import { getReactiveStratagemsForShooting } from '../../stratagems/offers.ts';
 import { executeGrenade } from '../../stratagems/core/shooting-command.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
 import { base as winBase, consumeWindowDiffs, getPendingStratagemWindow, hasPendingStratagemWindow, openStratagemWindows, setBase, windowCtx } from '../../engine/windows/index.ts';
-import type { WindowCtx, WindowPhaseSpec } from '../../engine/windows/index.ts';
+import type { WindowCtx, WindowEntry, WindowPhaseSpec } from '../../engine/windows/index.ts';
+import { postShotStep } from '../../codex/orks/phases/shooting.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
 import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, saveRng } from '../base.ts';
 import { unported } from '../unported.ts';
@@ -1642,31 +1643,24 @@ export class ShootingPhase {
     const env = { ctx: this.ctx, state: this.state };
     while (L._ork11e_post_shot_queue.length > 0) {
       const shooterId = gdStr(L._ork11e_post_shot_queue.shift());
-      const ug = this.ctx.codex.concat('on_unit_has_shot', env, shooterId as never) as Change[];
-      this.applyNow(ug);
-      merged.push(...ug);
       const shot = this.ork11ePostShotCtx(shooterId);
       const active = this.currentPlayer();
       const other = active === 1 ? 2 : 1;
       this.log(`[StratagemWindow] ${shooterId} has shot — unit_has_shot (P${active}) then enemy_has_shot (P${other}); hit=${gdStr(shot.hit_unit_ids)} wounded=${gdStr(shot.wounded_unit_ids)}`);
-      // CustodesCodex11e / SWCodex11e / SMCodex11e .on_unit_has_attacked, SMAbilitiesB.on_unit_has_shot (codex hooks).
-      this.applyNow(this.ctx.codex.each('on_unit_has_attacked', env, shooterId as never));
-      let after: Change[];
-      if (this.ctx.codex.has('after_unit_shot')) after = this.ctx.codex.concat('after_unit_shot', env, shooterId as never, shot.hit_unit_ids as never) as Change[];
-      else {
+      // Z1's codex post-shot step (orkShootingPhase.postShotStep), Godot's merged-vs-in-place split:
+      // OrkDetachments11e.on_unit_has_shot and OrkAbilities11e.after_unit_shot are merged into the
+      // result (applied after the windows); on_unit_has_attacked / SMAbilitiesB.on_unit_has_shot in place.
+      const step = postShotStep(env, shooterId, shot);
+      if (!this.ctx.codex.has('after_unit_shot')) {
         // GODOT DEFECT (copied, Y4-1): OrkAbilities11e.after_unit_shot runs for EVERY army and draws
         // RulesEngine.make_rng() (the shared test-seed counter) before its Ork checks whenever the
-        // shooter is the active player's. Until the Ork body is registered (Z1), the draw is made here.
-        after = [];
+        // shooter is the active player's. With no Ork body registered, the draw is made here.
         if (gdInt(this.getUnit(shooterId).owner ?? 0) === this.currentPlayer() && Object.keys(this.getUnit(shooterId)).length > 0) this.ctx.seeds.make();
       }
-      this.applyNow(after);
-      merged.push(...after);
+      this.applyNow(step.applyNow);
+      merged.push(...step.merged);
       const w = this.w;
-      const paused = openStratagemWindows(w, [
-        { player: active, window_id: 'unit_has_shot', ctx: { phase: 'shooting', unit_id: shooterId, hit_unit_ids: shot.hit_unit_ids, wounded_unit_ids: shot.wounded_unit_ids, hit_by_weapon: shot.hit_by_weapon ?? {} } },
-        { player: other, window_id: 'enemy_has_shot', ctx: { phase: 'shooting', attacker_unit_id: shooterId, hit_unit_ids: shot.hit_unit_ids, wounded_unit_ids: shot.wounded_unit_ids, targeted_unit_ids: shot.targeted_unit_ids, models_destroyed_unit_ids: shot.models_destroyed_unit_ids, destroyed_unit_ids: shot.destroyed_unit_ids ?? [] } },
-      ], '_ork11e_resume_after_post_shot_windows', { unit_id: shooterId });
+      const paused = openStratagemWindows(w, step.entries as WindowEntry[], '_ork11e_resume_after_post_shot_windows', { unit_id: shooterId });
       merged.push(...consumeWindowDiffs(w));
       if (paused) break;
     }

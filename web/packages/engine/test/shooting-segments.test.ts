@@ -3,15 +3,19 @@
 // extended hash, test-seed RNG counter) of every action checked.
 //
 //   * entryFrom 'after': each segment starts from Godot's own state AFTER the
-//     MOVEMENT -> SHOOTING transition (the engine has no MOVEMENT exit yet,
-//     session Y3) and re-enters SHOOTING on it (its one construction draw,
-//     `var _rng = RulesEngine.make_rng()`, put back): all 40 segments are
-//     exact through every action up to the exit into CHARGE, whose entry is
-//     not ported (session Y5); the exit check finds no wrong write.
-//   * entryFrom 'complete' (the harness default): the entry needs MOVEMENT's
-//     exit (Fire Overwatch at movement_phase_end, StratagemManager expiry...);
-//     the segments whose movement exit wrote nothing the engine lacks are
-//     exact to the exit. This count can only grow as Y3 lands.
+//     MOVEMENT -> SHOOTING transition and re-enters SHOOTING on it (its one
+//     construction draw, `var _rng = RulesEngine.make_rng()`, put back): all
+//     40 segments are exact through every action AND the exit into CHARGE
+//     (session Y5's handler enters it).
+//   * entryFrom 'complete' (the harness default, with the 2.10 recorded-missions
+//     stand-in): the engine itself completes MOVEMENT (session Y3) and enters
+//     SHOOTING. 33 of 40 are exact end to end; the other 7 stop in that
+//     entry, before any SHOOTING action, when it starts from Godot's state
+//     right after the last RECORDED MOVEMENT action: END_MOVEMENT (g01#2/#4,
+//     g02#4/#5: a second END_MOVEMENT is inferred, MOVEMENT does not complete
+//     at that hash point) or USE_RAPID_INGRESS (g01#6, g02#6, g08#6: the
+//     unrecorded set-up is not made). The same transitions are
+//     exact when MOVEMENT is replayed whole (movement-phase-segments.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -21,6 +25,7 @@ import { formatSegment, fromBundle, replaySegments } from '../src/replay/index.t
 import type { ReplaySource, SegmentOptions } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
+import { recordedMissions } from './support/recorded-missions.ts';
 
 type Obj = { [key: string]: any };
 
@@ -33,25 +38,29 @@ test('four codex-free games', () => assert.equal(CF.length, 4));
 
 let completeExact = 0;
 for (const file of CF) {
-  test(`SHOOTING segments of ${file}: every action exact up to the (unported) CHARGE entry`, () => {
+  test(`SHOOTING segments of ${file}: every action exact, through the CHARGE entry`, () => {
     const source = load(file);
     const after = replaySegments(source, Phase.SHOOTING, { ...UI, entryFrom: 'after', entryDraws: 1 });
     assert.equal(after.length, 10);
     for (const r of after) {
-      assert.equal(r.status, 'exact_to_exit', formatSegment(r));
+      assert.equal(r.status, 'exact', formatSegment(r));
       assert.equal(r.actionsReplayed, r.actions, formatSegment(r));
-      assert.deepEqual(r.exitCheck?.wrong ?? [], [], formatSegment(r));
-      assert.equal(r.exitCheck?.missing.length === 0 || r.exitCheck?.toPhase === Phase.CHARGE, true);
+      assert.equal(r.exitPhase, Phase.CHARGE, formatSegment(r));
     }
-    const complete = replaySegments(source, Phase.SHOOTING, UI);
+    const complete = replaySegments(source, Phase.SHOOTING, recordedMissions(source).options(UI));
     for (const r of complete) {
-      if (r.status === 'exact_to_exit' || r.status === 'exact') completeExact++;
-      // Only the MOVEMENT exit (no handler yet) may stop a segment at its entry.
-      if (r.status === 'stopped' && r.stop?.detail?.includes('after entering SHOOTING')) assert.equal(r.actionsReplayed, 0);
+      if (r.status === 'exact') {
+        completeExact++;
+        assert.equal(r.actionsReplayed, r.actions, formatSegment(r));
+        continue;
+      }
+      // Only the MOVEMENT -> SHOOTING transition (session Y3's exit) may stop a segment, before any SHOOTING action.
+      assert.equal(r.actionsReplayed, 0, formatSegment(r));
+      assert.ok(r.stop?.phase === Phase.MOVEMENT || /after entering SHOOTING/.test(r.stop?.detail ?? ''), formatSegment(r));
     }
   });
 }
 
-test('with MOVEMENT completed by the engine, at least 15 of 40 SHOOTING segments are exact to the exit', () => {
-  assert.ok(completeExact >= 15, `${completeExact}`);
+test('with MOVEMENT completed by the engine, 33 of 40 SHOOTING segments are exact end to end', () => {
+  assert.equal(completeExact, 33);
 });

@@ -88,6 +88,19 @@ function executeAction(ctx: EngineContext, state: State, action: Action, tx: Tx)
 function afterAction(ctx: EngineContext, state: State, _action: Action, tx: Tx): void {
   const scan = resultChanges.get(tx) ?? [];
   resultChanges.delete(tx);
+  killScanAndFlush(ctx, state, scan, tx);
+}
+
+/**
+ * PhaseHandler.afterRecordedAction (replay only): a segment entered at a
+ * recorded Shooting action's hash point runs that action's kill scan
+ * (ShootingPhase.execute_action, after action_taken) over its recorded changes.
+ */
+function afterRecordedAction(ctx: EngineContext, state: State, step: { action: Action; changes: readonly Change[] }, tx: Tx): void {
+  killScanAndFlush(ctx, state, step.changes, tx);
+}
+
+function killScanAndFlush(ctx: EngineContext, state: State, scan: readonly unknown[], tx: Tx): void {
   const sp = shootingFor(ctx, state, tx);
   sp.checkKillDiffs(scan);
   // Units destroyed / battle-shocked by Deadly Demise or emergency disembarks open their windows too.
@@ -112,5 +125,6 @@ export const shootingPhase: PhaseHandler = {
   ...windowed,
   process: executeAction,
   afterAction,
+  afterRecordedAction,
   unrecordedCompletion: shootingUnrecordedCompletion,
 };

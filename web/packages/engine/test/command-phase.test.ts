@@ -91,18 +91,19 @@ test('an AI seat that must answer a when-drawn card stops at the Phase 4 respond
   }
 });
 
-test('engine-mode full replay goes past COMMAND and MOVEMENT into SHOOTING', () => {
+test('engine-mode full replay goes past COMMAND, MOVEMENT, SHOOTING and CHARGE into FIGHT', () => {
   for (const file of CF) {
     const source = load(file);
     const rm = recordedMissions(source);
     const r = replay(source, rm.replayOptions(UI));
     // FORMATIONS..SCOUT, the first COMMAND (entry, its actions, the unrecorded END_COMMAND),
-    // the whole first MOVEMENT (2.12, ending with its unrecorded END_MOVEMENT), into SHOOTING (2.13, not registered).
+    // the whole first MOVEMENT (2.12, ending with its unrecorded END_MOVEMENT), the whole first
+    // SHOOTING (2.13) and CHARGE (2.14, ending with its unrecorded END_CHARGE), into FIGHT (not registered).
     assert.equal(r.stop?.reason, 'no_handler', formatReport(r));
-    assert.equal(r.stop?.phase, Phase.SHOOTING, formatReport(r));
-    assert.match(r.stop!.detail, /no handler to enter SHOOTING \(Godot entered it after .*unrecorded END_MOVEMENT\)/);
-    assert.ok(r.phaseChangesMatched >= 6, formatReport(r));
-    assert.ok(r.actionsReplayed >= 90, formatReport(r));
+    assert.equal(r.stop?.phase, Phase.FIGHT, formatReport(r));
+    assert.match(r.stop!.detail, /no handler to enter FIGHT \(Godot entered it after .*unrecorded END_CHARGE\)/);
+    assert.ok(r.phaseChangesMatched >= 8, formatReport(r));
+    assert.ok(r.actionsReplayed >= 97, formatReport(r));
   }
 });
 

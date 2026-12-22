@@ -97,6 +97,8 @@ export interface SegmentReport {
   phaseChangesMatched: number;
   status: SegmentStatus;
   stop: ReplayStop | null;
+  /** Actions the engine sent that Godot never recorded (ReplayReport.inferredActions). */
+  inferredActions?: number;
   /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
   exitCheck?: ExitCheck;
   /** SegmentOptions.assistUnportedEntry applied at this segment's entry (the paths taken: entryAssisted). */
@@ -405,6 +407,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     const res = drive({ source, ctx, mode: 'engine', playback: null, opts: segOpts, report, state, start: e, end, entry: entryKind });
     rep.actionsReplayed = report.actionsReplayed;
     rep.phaseChangesMatched = report.phaseChangesMatched;
+    if (report.inferredActions !== undefined) rep.inferredActions = report.inferredActions;
     rep.stop = report.stop;
     if (report.status === 'complete') continue;
     rep.status = 'stopped';

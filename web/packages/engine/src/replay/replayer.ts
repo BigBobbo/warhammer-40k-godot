@@ -364,6 +364,11 @@ export function drive(spec: DriveSpec): DriveResult {
       const leaving = spec.entry === 'complete' && mode === 'engine' ? ctx.registry.get(Number(state.meta.phase)) : undefined;
       const unrecorded = leaving !== undefined ? inferUnrecordedCompletion(ctx, state, steps[cursor]) : null;
       try {
+        // The rest of the previous recorded action's dispatch after its action_taken hash point (PhaseHandler.afterRecordedAction).
+        const prev = cursor > 0 ? steps[cursor - 1] : undefined;
+        if (leaving?.afterRecordedAction && prev?.kind === 'action' && prev.action && Number(prev.phase) === Number(state.meta.phase)) {
+          leaving.afterRecordedAction(ctx, state, { action: cloneValue(prev.action), changes: (prev.batches ?? []).flatMap((b) => b.changes) }, new Tx(state, observer));
+        }
         if (spec.entry === 'start') entered = startPhase(ctx, state, { observer });
         else if (unrecorded !== null) {
           opts.beforeAction?.(state);
