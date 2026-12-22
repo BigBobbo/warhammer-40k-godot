@@ -55,28 +55,30 @@ export function expiryFor(strat: Dict): string {
   return expires;
 }
 
-function codexResult(r: unknown): UseResult {
+/**
+ * A codex use() / use_rule_offer() answer. The Godot codex modules write
+ * their effects in place (OrkDetachments11e._apply -> PhaseManager
+ * .apply_state_changes, …) and also return them as `diffs` for the action
+ * result; here the returned diffs are applied as that in-place write
+ * ('mid_action') so a follow-up or re-offer reads them, and returned for the
+ * result as before (set ops: idempotent).
+ */
+function codexResult(tx: Tx, r: unknown): UseResult {
   const d = isDict(r) ? r : {};
-  return { ...d, success: !!get(d, 'success', false), diffs: get<Change[]>(d, 'diffs', []) } as UseResult;
-}
-
-function appliedCodexResult(tx: Tx, r: unknown): UseResult {
-  const res = codexResult(r);
+  const res = { ...d, success: !!get(d, 'success', false), diffs: get<Change[]>(d, 'diffs', []) } as UseResult;
   if (res.success && res.diffs.length > 0) tx.apply('mid_action', res.diffs);
   return res;
 }
 
 /** StratagemManager.use_stratagem(player, id, target, context). */
 export function useStratagem(ctx: EngineContext, state: State, tx: Tx, player: number, stratagemIdIn: string, targetUnitId = '', context: Dict = {}): UseResult {
-  const e = env(ctx, state);
+  const e = { ...env(ctx, state), tx };
   // Datasheet-ability cards (Ork / Custodes / SW / SM B / SM C / SM A) — 0 CP, the module's own use().
-  // The codex modules apply their diffs themselves in Godot (gs.apply_state_changes / Common.apply_diffs)
-  // and return them; here the hook returns them and this site applies them once.
-  if (ctx.codex.any('handles_id', e, stratagemIdIn)) return appliedCodexResult(tx, ctx.codex.first('use', e, player, stratagemIdIn, targetUnitId, context));
+  if (ctx.codex.any('handles_id', e, stratagemIdIn)) return codexResult(tx, ctx.codex.first('use', e, player, stratagemIdIn, targetUnitId, context));
   const stratagemId = resolveCoreId(ctx, state, stratagemIdIn);
   // Detachment-rule / enhancement offers (Ork, Custodes, SW, SM B; SM A by prefix) — free.
   if (ctx.codex.any('is_rule_offer_id', e, stratagemId) || stratagemId.startsWith('sm11e_rule_')) {
-    return appliedCodexResult(tx, ctx.codex.first('use_rule_offer', e, player, stratagemId, targetUnitId, context));
+    return codexResult(tx, ctx.codex.first('use_rule_offer', e, player, stratagemId, targetUnitId, context));
   }
   const v = canUseStratagem(ctx, state, player, stratagemId, targetUnitId, context);
   if (!v.can_use) return { success: false, error: v.reason, diffs: [] };

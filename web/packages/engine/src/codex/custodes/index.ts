@@ -90,6 +90,18 @@ function ledgerWriteNow(env: HookEnv, diffs: Change[]): Change[] {
   return diffs;
 }
 
+/**
+ * CustodesDetachments.creeping_dread_units (:819-869): GODOT DEFECT Z3-1 copied — the
+ * Creeping Dread flags are written straight into GameState (gs.apply_state_changes,
+ * :864-867), outside any action result, before the ids are returned; the hook keeps
+ * Godot's shape (ids) and makes the same direct write to the live state.
+ */
+function creepingDreadUnitsNow(env: HookEnv, active: number): string[] {
+  const { ids, diffs } = D.creepingDread(env, active);
+  if (diffs.length > 0) applyChanges(env.state, diffs);
+  return ids;
+}
+
 // --- registration ------------------------------------------------------------------------------
 
 /** Register the Custodes implementations (source tags = the Godot function). */
@@ -145,7 +157,7 @@ export function registerCustodes(codex: CodexHooks): CodexHooks {
   codex.register('blocks_snap_shooting', (env: HookEnv, t: Dict) => E.blocksSnapShooting(env.state, t), 'CustodesDetachments.blocks_snap_shooting');
   codex.register('any_consolidation_mode', (env: HookEnv, uid: string) => uid !== '' && E.anyConsolidationMode(env.state, uid), 'CustodesDetachments.any_consolidation_mode');
   codex.register('apply_keyword_grants', (env: HookEnv, player: number) => D.applyKeywordGrants(env, player), 'CustodesDetachments.apply_keyword_grants');
-  codex.register('creeping_dread_units', (env: HookEnv, active: number) => D.creepingDread(env, active), 'CustodesDetachments.creeping_dread_units');
+  codex.register('creeping_dread_units', (env: HookEnv, active: number) => creepingDreadUnitsNow(env, active), 'CustodesDetachments.creeping_dread_units');
   codex.register('battle_shock_roll_modifier', (env: HookEnv, uid: string) => D.battleShockRollModifier(env.state, uid), 'CustodesDetachments.battle_shock_roll_modifier');
 
   // CustodesEnhancements (reached directly by the engine)

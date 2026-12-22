@@ -110,7 +110,7 @@ function katahWindowOffers(w: WindowCtx, player: number, windowId: string, ctx: 
  * stratagem use (katahOnly) only when a ka'tah card is still usable there.
  */
 function queueKatahReopen(w: WindowCtx, player: number, windowId: string, ctx: Dict, katahOnly: boolean): void {
-  if (!w.ctx.codex.hasOf('window_offers', KATAH_SCRIPTS)) return;
+  if (!w.ctx.codex.sources('window_offers').some((src) => KATAH_SCRIPTS.includes(src.split('.')[0] as 'CustodesKatah'))) return;
   const rctx = clone(ctx);
   if (katahOnly && katahWindowOffers(w, player, windowId, rctx).length === 0) return;
   setBase(w, '_window_queue', [{ player, window_id: windowId, ctx: rctx, katah_only: katahOnly }, ...(base(w.state)._window_queue as WindowEntry[])]);

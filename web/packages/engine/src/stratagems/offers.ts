@@ -94,13 +94,13 @@ export function getWindowOffers(ctx: EngineContext, state: State, player: number
       targets,
     });
   }
-  // Codex detachment-rule / enhancement offers: StratagemManager.gd:1735-1743 PREPENDS
-  // each module's offers in turn (Ork, Custodes, SW, SM A, SM B), so the last
-  // module's come first. The window_offers hook name is shared with the ability
-  // and ka'tah sites: only the *Detachments modules answer here.
+  // Codex detachment-rule / enhancement offers (StratagemManager.gd:1734-1743): each
+  // module's list is PREPENDED in turn (Ork, Custodes, SW, SM A, SM B), so the last
+  // module's offers come first. Only the detachment modules: the window_offers hook
+  // name is shared with the datasheet-ability (get_all_window_offers) and ka'tah sites.
   for (const script of DETACHMENT_OFFER_SCRIPTS) {
-    const ruleOffers = ctx.codex.concatOf('window_offers', [script], e, player, windowId, wctx) as Offer[];
-    if (ruleOffers.length > 0) offers = [...ruleOffers, ...offers];
+    const rule = ctx.codex.concatOf('window_offers', [script], e, player, windowId, wctx) as Offer[];
+    if (rule.length > 0) offers = [...rule, ...offers];
   }
   return offers;
 }
@@ -113,17 +113,17 @@ export function getWindowOffers(ctx: EngineContext, state: State, player: number
  */
 export function getAllWindowOffers(ctx: EngineContext, state: State, player: number, windowId: string, wctxIn: Dict = {}): Offer[] {
   const offers = getWindowOffers(ctx, state, player, windowId, wctxIn);
-  const wctx: Dict = isDict(wctxIn) ? structuredClone(wctxIn) : {};
-  wctx.window_id = windowId;
-  // StratagemManager.gd:1757-1763: Ork, Custodes, SW, SM B, SM C, SM A datasheet abilities.
-  offers.push(...(ctx.codex.concatOf('window_offers', ABILITY_OFFER_SCRIPTS, env(ctx, state), player, windowId, wctx) as Offer[]));
-  return offers;
+  // StratagemManager.gd:1756-1768: the datasheet-ability modules' offers, appended in this order.
+  const wctx: Dict = { ...JSON.parse(JSON.stringify(wctxIn)), window_id: windowId };
+  const abil = ctx.codex.concatOf('window_offers', ABILITY_OFFER_SCRIPTS, env(ctx, state), player, windowId, wctx) as Offer[];
+  if (abil.length > 0) ctx.logger.info(`StratagemManager: get_all_window_offers(P${player}, ${windowId}) + ${abil.length} datasheet ability offer(s)`);
+  return [...offers, ...abil];
 }
 
-/** The Godot modules behind StratagemManager.get_window_offers' rule cards (in call order). */
-export const DETACHMENT_OFFER_SCRIPTS = ['OrkDetachments11e', 'CustodesDetachments', 'SWDetachments11e', 'SMDetachmentsA', 'SMDetachmentsB'] as const;
-/** The Godot modules behind get_all_window_offers' datasheet-ability cards (in call order). */
-export const ABILITY_OFFER_SCRIPTS = ['OrkAbilities11e', 'CustodesAbilities', 'SWAbilities11e', 'SMAbilitiesB', 'SMAbilitiesC', 'SMAbilitiesA'] as const;
+/** The detachment modules get_window_offers asks, in Godot's call order (StratagemManager.gd:1735-1743). */
+const DETACHMENT_OFFER_SCRIPTS: readonly string[] = ['OrkDetachments11e', 'CustodesDetachments', 'SWDetachments11e', 'SMDetachmentsA', 'SMDetachmentsB'];
+/** The datasheet-ability modules get_all_window_offers asks, in Godot's order (StratagemManager.gd:1758-1763). */
+const ABILITY_OFFER_SCRIPTS: readonly string[] = ['OrkAbilities11e', 'CustodesAbilities', 'SWAbilities11e', 'SMAbilitiesB', 'SMAbilitiesC', 'SMAbilitiesA'];
 
 /** StratagemManager.get_available_stratagems_for_trigger(player, trigger, context). */
 export function getAvailableStratagemsForTrigger(ctx: EngineContext, state: State, player: number, trigger: string, context: Dict = {}): Dict[] {
@@ -186,7 +186,7 @@ export function getReactiveStratagemsForShooting(ctx: EngineContext, state: Stat
   swCtx.window_id = 'enemy_targets_unit_shooting';
   const offers = [
     ...getWindowOffers(ctx, state, defender, 'enemy_targets_unit_shooting', wctx),
-    // StratagemManager.gd:4643-4644: SWAbilities11e + SMAbilitiesA only.
+    // StratagemManager.gd:4643-4644: SWAbilities11e + SMAbilitiesA only (the shared window_offers name).
     ...(ctx.codex.concatOf('window_offers', ['SWAbilities11e', 'SMAbilitiesA'], env(ctx, state), defender, 'enemy_targets_unit_shooting', swCtx) as Offer[]),
   ];
   for (const offer of offers) {

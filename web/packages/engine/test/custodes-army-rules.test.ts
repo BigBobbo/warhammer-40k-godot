@@ -589,10 +589,9 @@ test('DET K/L/M. Moritoi OC, Flare Shields, Silent Sisterhood (BATTLELINE, Creep
   s.meta.active_player = 2;
   for (const m of s.units[BOYZ].models) m.position = { x: m.position.x - 60, y: m.position.y + 580 };
   s.units[BOYZ].models[9].alive = false;
-  const cd = env.ctx.codex.first('creeping_dread_units', env, 2) as { ids: string[]; diffs: Change[] };
-  assert.ok(cd.ids.includes(BOYZ), JSON.stringify(cd.ids));
-  apply(cd.diffs);
-  assert.equal(D.battleShockRollModifier(s, BOYZ), -1);
+  const cd = env.ctx.codex.concat('creeping_dread_units', env, 2) as string[];
+  assert.ok(cd.includes(BOYZ), JSON.stringify(cd));
+  assert.equal(D.battleShockRollModifier(s, BOYZ), -1, 'the flag is written into the live state (as Godot, outside the result)');
   apply(env.ctx.codex.each('on_phase_end', env, 6));
   assert.equal(D.battleShockRollModifier(s, BOYZ), 0, 'cleared at the end of the Command phase');
 });

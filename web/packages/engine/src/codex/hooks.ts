@@ -38,6 +38,7 @@ import { HOOK_SPECS } from './hook-sites.generated.ts';
 import type { HookArgs, HookKind, HookKinds, HookResult, HookSpec } from './hook-sites.generated.ts';
 import type { Change } from '../core/diff.ts';
 import type { EngineContext } from '../engine/context.ts';
+import type { Tx } from '../core/tx.ts';
 
 export { HOOK_SPECS };
 export type { Dict, HookArgs, HookKind, HookKinds, HookResult, HookSpec } from './hook-sites.generated.ts';
@@ -51,6 +52,14 @@ export type HooksOfKind<K extends HookKind> = { [N in HookName]: HookKinds[N] ex
 export interface HookEnv {
   readonly ctx: EngineContext;
   readonly state: { [key: string]: any };
+  /**
+   * The dispatch's transaction, when the call site has one: for the few codex
+   * functions that write GameState in place inside a query (e.g.
+   * OrkArmyRules11e.war_cry_available -> FactionAbilityManager
+   * .detect_faction_abilities' cache). Such an implementation applies those
+   * writes as a 'mid_action' batch and throws UnportedRuleError without a tx.
+   */
+  readonly tx?: Tx;
 }
 
 /** One implementation's return value. */
@@ -240,24 +249,10 @@ export class CodexHooks {
   }
 
   /**
-   * `concat` over the implementations from the named Godot scripts only, in
-   * registration (= Godot) order: one hook name reached from several Godot
-   * call sites that each call a different subset of modules (window_offers:
-   * StratagemManager.get_window_offers calls the *Detachments modules,
-   * get_all_window_offers the *Abilities modules, BasePhase._window_offers_for
-   * CustodesKatah). `scripts` match the source tag's first segment.
+   * `first` over the implementations from the named Godot scripts only (a
+   * call site that asks one codex by name, e.g. FightPhase.gd:3128-3138
+   * `_cus11e_codex().fod_roll(...)` once that codex's is_fod_mode matched).
    */
-  concatOf<N extends HooksOfKind<'concat'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
-    const out: unknown[] = [];
-    for (const r of this.#list(name, 'concat')) {
-      if (!scripts.includes(r.source.split('.')[0])) continue;
-      const v = r.impl(env, ...(args as unknown[]));
-      if (Array.isArray(v)) out.push(...v);
-    }
-    return out as HookResult[N];
-  }
-
-  /** `first` over the implementations from the named Godot scripts only (a site that calls one module by name). */
   firstOf<N extends HooksOfKind<'first'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] | undefined {
     const neutral = HOOK_SPECS[name].neutral;
     for (const r of this.#list(name, 'first')) {
@@ -268,9 +263,41 @@ export class CodexHooks {
     return neutralCopy(neutral);
   }
 
-  /** Whether any implementation from the named Godot scripts is registered. */
-  hasOf(name: HookName, scripts: readonly string[]): boolean {
-    return (this.#impls.get(name) ?? []).some((r) => scripts.includes(r.source.split('.')[0]));
+  /** `concat` over the implementations from the named Godot scripts only (a call site that calls one codex's function by name). */
+  concatOf<N extends HooksOfKind<'concat'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
+    const out: unknown[] = [];
+    for (const r of this.#list(name, 'concat')) {
+      if (!scripts.includes(r.source.split('.')[0])) continue;
+      const v = r.impl(env, ...(args as unknown[]));
+      if (Array.isArray(v)) out.push(...v);
+    }
+    return out as HookResult[N];
+  }
+
+  /**
+   * `fold` over the implementations from the named Godot scripts only, in
+   * registration (Godot) order: a site that threads a value through a subset
+   * of the codex functions (RulesEngine.gd:2822-2824 apply_hit_bits: Custodes
+   * then SM; :3328-3330 apply_wound_bits: SW then SM).
+   */
+  foldOf<N extends HooksOfKind<'fold'>>(name: N, scripts: readonly string[], env: HookEnv, ...args: HookArgs[N]): HookResult[N] {
+    const list = this.#list(name, 'fold');
+    const i = HOOK_SPECS[name].foldArg ?? 0;
+    const a = (args as unknown as unknown[]).slice();
+    for (const r of list) if (scripts.includes(r.source.split('.')[0])) a[i] = r.impl(env, ...a);
+    return a[i] as HookResult[N];
+  }
+
+  /**
+   * Every implementation's raw result, in call order, whatever the hook's
+   * kind: for a site that combines the codex answers itself (EffectPrimitives
+   * get_effect_invuln takes the lowest positive invuln over the Ork and
+   * Custodes defence_mods_now, get_effect_minus_damage the maxi of each module).
+   */
+  results<N extends HookName>(name: N, env: HookEnv, ...args: HookArgs[N]): Array<{ source: string; value: unknown }> {
+    const spec = HOOK_SPECS[name] as HookSpec;
+    if (spec === undefined) throw new Error(`unknown codex hook "${String(name)}"`);
+    return (this.#impls.get(name) ?? []).map((r) => ({ source: r.source, value: r.impl(env, ...(args as unknown[])) }));
   }
 
   /** Call any hook by name with its own combination (tools and tests; ported sites use the typed methods). */
