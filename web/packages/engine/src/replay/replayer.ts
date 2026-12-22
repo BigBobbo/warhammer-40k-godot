@@ -257,6 +257,8 @@ export function drive(spec: DriveSpec): DriveResult {
   // Exporter 2.1.0, segment entry 'complete': the leaving phase's recorded completion is still ahead.
   let entryCompletionPending = false;
   let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
+  /** The mismatch as set by the hash-point observer (a call, so control-flow narrowing of `mismatch` does not apply). */
+  const currentMismatch = () => mismatch;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {
       if (mismatch || cursor > end) return;
@@ -535,11 +537,9 @@ export function drive(spec: DriveSpec): DriveResult {
       for (const b of step.batches ?? []) applyStateChanges(state, b.changes);
       if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
       observer.unroutedActionTaken(state);
-      // Read through a call: the observer assigns `mismatch` in a closure, which TS's narrowing
-      // after the checks above does not see.
       const mm = currentMismatch();
       if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
-      continue;
+      continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
     }
     entryCompletionPending = false;
     if (mode === 'engine' && step.phaseCompleting === true) {

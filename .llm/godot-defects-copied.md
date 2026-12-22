@@ -90,6 +90,13 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 
 
 
+## From item 2.12 (Movement phase, session Y3)
+Marked `GODOT DEFECT Y3-<n>` in `web/packages/engine/src/phases/movement/`. Copied as-is (the MOVEMENT segment oracle is exact with them).
+
+- **Y3-1** `if pos:` / `if model_pos:` on a `Vector2` is false for `(0, 0)` (MovementPhase engagement-at-position, `_is_unit_engaged`, `_path_crosses_enemy_bases`, `_path_crosses_monster_vehicle_bases`, the OA-8 phase-start engagement snapshot): a model standing exactly on the board origin is skipped, as if it had no position. `geometry.ts` / `index.ts` (`isZeroV` callers). Traced, not run (no recorded game has a model at (0, 0)).
+- **Y3-2** `_process_undo_last_model_move` (MovementPhase.gd:3229-3238): with staged moves left to undo, the rotation-restore diff it builds is returned only when `if original_pos:` is false; whenever the model has an original position (the normal case) it returns `create_result(true, [])`, so a rotation already written to the game state for that model is not restored by the undo (staged positions / rotations themselves live in `active_moves` until CONFIRM, so the common case has no visible effect). `moves.ts` processUndoLastModelMove. Traced, not run.
+
+
 ## From Phase 4.1 AI shooting (session AI1)
 Copied as-is into `web/packages/ai` (AI heuristics; the Godot decisions the oracle checks depend on them). Codes `AI1-<n>`.
 - **AI1-1** `RulesEngine.get_grenade_eligible_targets` (RulesEngine.gd:17537): docstring says "within 8\" and visible", body compares model CENTRES only (float32 `distance_to` <= 320 px): no LoS, no base sizes, engaged targets kept. Feeds only the AI grenade heuristic (the stratagem validates its own target list). `web/packages/engine/src/rules/grenade-targets.ts`.
@@ -168,6 +175,7 @@ Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/sr
 - **AI3-3** `_generate_strategic_reserves_candidates` round 2: the "not in the opponent's zone" polygon merges every opponent deployment zone into one polygon. `phases/reserves.ts`.
 - **AI3-4** `_finalize_movement_decision`: the intent `dest` can be Vector2.INF for a unit without a positioned model (distance_to then INF); unreachable from the decider today. `eval/turn-plan.ts`.
 - Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
+
 
 ## From item 3.2 stratagems (Codex: Orks stratagems, session Z2)
 Port: `web/packages/engine/src/codex/orks/stratagems/` (the five `ork_codex` group scripts). Oracle: `40k/tools/parity/export_ork_stratagem_goldens.gd` -> `test/ork-stratagem-goldens.test.ts` (every stratagem's targets / validate / AI score / apply + RNG / clear, exact) and the Ork codex rows of S's offer goldens (`test/ork-stratagem-offers.test.ts`).

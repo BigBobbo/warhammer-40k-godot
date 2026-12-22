@@ -202,7 +202,12 @@ export interface SetupPhaseSpec {
 export type SetupPhaseHandler = PhaseHandler & { availableActions(ctx: EngineContext, state: State): Dict[] };
 
 /** A PhaseHandler with BasePhase's enter/exit/validate around the phase's own. */
-export function setupPhaseHandler(spec: SetupPhaseSpec): SetupPhaseHandler {
+/** A game phase built on the same BasePhase wrapper that attaches its own availableActions on its exported handler (Charge, Movement, Scoring). */
+export type GamePhaseSpec = Omit<SetupPhaseSpec, 'availableActions'> & { availableActions?: SetupPhaseSpec['availableActions'] };
+
+export function setupPhaseHandler(spec: SetupPhaseSpec): SetupPhaseHandler;
+export function setupPhaseHandler(spec: GamePhaseSpec): PhaseHandler;
+export function setupPhaseHandler(spec: GamePhaseSpec): PhaseHandler & { availableActions?: SetupPhaseSpec['availableActions'] } {
   return {
     phase: spec.phase,
     actionTypes: new Set(spec.actionTypes),

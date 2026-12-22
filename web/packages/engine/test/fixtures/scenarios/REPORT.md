@@ -36,6 +36,11 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 - fail: 2
 - blocked (UnportedRuleError of another item): 0
 - unsupported (reached a Godot member / call with no engine equivalent): 20
+
+- pass: 388
+- fail: 13
+- blocked (UnportedRuleError of another item): 0
+- unsupported (reached a Godot member / call with no engine equivalent): 18
 - harness error: 0
 
 ### fail
@@ -57,7 +62,6 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | iss065_at_half_battleshock_11e | 8 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
 | iss067_scout_only_reserve_no_skip | 4 execute_script | GameState.get_scout_units_for_player() has no engine equivalent here |
 | iss067_scout_reserve_skippable_handoff | 11 execute_script | phase._should_complete_phase() has no engine equivalent |
-| iss067_scout_reserves_11e | 6 execute_script | get_available_actions for phase 4 is not ported |
 | iss068_infiltrators_8in_11e | 11 execute_script | phase._validate_infiltrators_position() has no engine equivalent |
 | iss069_lone_operative_range_11e | 6 execute_script | RulesEngine.get_lone_operative_range() (rules queries are checked by the engine's own tests) |
 | ork11e_no_stale_boot_stratagems | 4 execute_script | StratagemManager.stratagems |
@@ -69,4 +73,5 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | sm11e_det_stormlance | 8 execute_script | phase.get_unit_movement() has no engine equivalent |
 | terrain_scatter_toggle | 8 execute_script | SettingsService.show_terrain_scatter |
 | waaagh_advance_then_charge | 38 execute_script | phase.get_eligible_charge_units() has no engine equivalent |
+
 
