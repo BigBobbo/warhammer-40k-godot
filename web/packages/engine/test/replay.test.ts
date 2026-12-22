@@ -38,10 +38,18 @@ const BUNDLE_V1 = { ...BUNDLE, version: 1 };
 // hash-exact too, and the replay stops entering SHOOTING (no ported handler yet).
 // With FIGHT (2.15) and SCORING merged too: the diff goldens (no recorded AI window decisions) enter FIGHT and
 // stop in the inferred END_FIGHT at the fight_phase_end stratagem window (an AI decision they do not carry);
-// the bundle (decisions recorded) plays on into battle round 2 and stops at P2's USE_UNLEASH_THE_LIONS
-// (Custodes stratagem, Z4, not merged here).
+// the bundle (decisions recorded) plays on into battle round 2, through P2's USE_UNLEASH_THE_LIONS (Custodes
+// stratagems, Z4) to action 454, and stops entering P1's COMMAND of round 4 on the EXTENDED hash only:
+// mission_manager.control_at_turn_start["1"] holds the same three objectives in another order (engine: board
+// order, obj_home_1, obj_nml_1, obj_center; Godot: obj_center, obj_home_1, obj_nml_1 = the fixture save's
+// alphabetical objective_control_state order). MissionManager._get_controlled_objectives walks
+// objective_control_state in Godot's live dict order, which objectiveControlKeysInGodotOrder (Y1) takes to be
+// the board order; in this game Godot's order is the save's. (Walking the save order instead reaches action
+// 724 here but breaks the codex-free COMMAND segments: Y1 to settle with a Godot probe.) The main hash stays
+// exact: without the extended check the run reaches action 724 (an AI secondary-card answer, AI4).
 const FIGHT_END_WINDOW_STOP = /AIDecisionMaker\.decide_window_stratagem \(set ctx\.windowDecider\) — fight_phase_end for P1 \(in the unrecorded END_FIGHT inferred after action 109 \(SKIP_CHARGE\) \+ unrecorded END_CHARGE\)/;
-const UNLEASH_STOP = /unported rule \(3 Codex: Adeptus Custodes \(Z4\) UNLEASH THE LIONS\): CommandPhase\.validate_action USE_UNLEASH_THE_LIONS/;
+const OBJECTIVE_ORDER_STOP = /^extended hash \(board, managers\) after entering COMMAND/;
+const BEACON_STOP = /unported rule \(4 AI \(session AI4\)\): AIPlayer\._on_secondary_requires_interaction — beacon \(drawer_selects_unit\) drawn by P2/;
 
 test('sources: bundle v1, bundle v2 and diff goldens normalize to the same game (actions, phase changes, hashes)', () => {
   const a = fromBundle(BUNDLE_V1, 'bundle v1');
@@ -82,20 +90,21 @@ test('engine mode: setup phases replay hash-exact through REDEPLOYMENT entry wit
   assert.equal(r.status, 'stopped');
   // DEPLOY_UNIT x22 + PLACE_IN_RESERVES x6 + ROLL_OFF_FIRST_TURN + CONFIRM_FIRST_TURN (actions 0-29),
   // then COMMAND (DECLINE_COMMAND_REROLL) and MOVEMENT (actions 30-99), SHOOTING and CHARGE (actions 100-109),
-  // FIGHT and SCORING of P1's turn, P2's whole turn and round 2 up to action 264 (P2's COMMAND).
-  assert.equal(r.actionsReplayed, 264, formatReport(r));
-  assert.equal(r.phaseChangesMatched, 23);
-  assert.equal(r.stop?.reason, 'unported_rule');
-  assert.equal(r.stop?.actionType, 'USE_UNLEASH_THE_LIONS');
-  assert.match(r.stop!.detail, UNLEASH_STOP);
+  // FIGHT and SCORING of P1's turn, P2's whole turn, round 2 (P2's USE_UNLEASH_THE_LIONS, Z4) and on to action
+  // 454: the extended hash entering P1's COMMAND of round 4 (the objective order, see OBJECTIVE_ORDER_STOP).
+  assert.equal(r.actionsReplayed, 455, formatReport(r));
+  assert.equal(r.phaseChangesMatched, 34);
+  assert.equal(r.stop?.reason, 'hash_mismatch');
+  assert.equal(r.stop?.index, 454);
+  assert.match(r.stop!.detail, OBJECTIVE_ORDER_STOP);
   assert.equal(r.totalActions, 876);
   assert.equal(r.actionTypes.DEPLOY_UNIT, 22);
   // Taking objective control from Godot's recording instead changes nothing: the engine already wrote it.
   const assist = recordedPathAssist(source, ['mission_manager.objective_control_state']);
   const a = replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s), atHashPoint: (s, st) => assist.apply(s, st) });
-  assert.equal(a.actionsReplayed, 264, formatReport(a));
-  assert.equal(a.phaseChangesMatched, 23);
-  assert.match(a.stop!.detail, UNLEASH_STOP);
+  assert.equal(a.actionsReplayed, 455, formatReport(a));
+  assert.equal(a.phaseChangesMatched, 34);
+  assert.match(a.stop!.detail, OBJECTIVE_ORDER_STOP);
   // Without the codex modules the state hash itself differs on REDEPLOYMENT entry (the Waaagh! Effigy flags).
   const bare = replay(gold, { mode: 'engine', ctx: engineContextFor(gold, { codex: new CodexHooks() }), beforeAction: (s) => void applyTokenLoadoutStamping(s) });
   assert.equal(bare.actionsReplayed, 27, formatReport(bare));
@@ -121,17 +130,21 @@ test('engine mode, assisted with the recorded codex writes: every setup action a
     return { a, r: replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s), atHashPoint: (s, st) => a.apply(s, st), checkExtendedHash }) };
   };
   const strict = run(true).r;
-  assert.equal(strict.stop?.reason, 'unported_rule', formatReport(strict));
-  assert.equal(strict.actionsReplayed, 264, formatReport(strict));
-  assert.equal(strict.phaseChangesMatched, 23);
+  // With the extended check: the objective-order stop at action 454 (OBJECTIVE_ORDER_STOP).
+  assert.equal(strict.stop?.reason, 'hash_mismatch', formatReport(strict));
+  assert.equal(strict.actionsReplayed, 455, formatReport(strict));
+  assert.equal(strict.phaseChangesMatched, 34);
+  assert.match(strict.stop!.detail, OBJECTIVE_ORDER_STOP);
   const { a: assist, r } = run(false);
   // actions 0-29 (deployment, ROLL_OFF_FIRST_TURN, CONFIRM_FIRST_TURN); DEPLOYMENT, REDEPLOYMENT,
-  // FIRST_TURN_ROLLOFF (RNG counter 1 checked), SCOUT, then every phase of battle round 1 and round 2 up to
-  // action 264; stops at USE_UNLEASH_THE_LIONS (Custodes stratagem, not ported here).
-  assert.equal(r.actionsReplayed, 264, formatReport(r));
-  assert.equal(r.phaseChangesMatched, 23);
+  // FIRST_TURN_ROLLOFF (RNG counter 1 checked), SCOUT, then every phase of battle rounds 1-4 and round 5 up to
+  // action 724 (USE_UNLEASH_THE_LIONS at 264 included, Z4); stops at P2's REPLACE_SECONDARY_MISSION drawing
+  // BEACON, whose drawer_selects_unit answer is the AI's (AI4's responder, not installed in this context).
+  assert.equal(r.actionsReplayed, 724, formatReport(r));
+  assert.equal(r.phaseChangesMatched, 53);
   assert.equal(r.stop?.reason, 'unported_rule');
-  assert.match(r.stop!.detail, UNLEASH_STOP);
+  assert.equal(r.stop?.actionType, 'REPLACE_SECONDARY_MISSION');
+  assert.match(r.stop!.detail, BEACON_STOP);
   // the only hidden write Godot recorded: OrkAbilities11e.on_phase_transition -> _apply_permanent_states
   // (Waaagh! Effigy); the engine's Ork hook now makes the same write, so applying it changes nothing
   assert.equal(assist.log[0].phase, Phase.REDEPLOYMENT);
@@ -142,7 +155,13 @@ test('engine mode, assisted with the recorded codex writes: every setup action a
   // hash-exact through both, so the engine makes those writes itself and the assist changes nothing there.
   // Through round 2 (FIGHT and SCORING ported) the same holds for the residual at the later SHOOTING / CHARGE
   // entries, the next COMMAND and the SCORING entry: the unassisted run reaches action 264 too.
-  assert.deepEqual(assist.log.map((l) => l.phase), [Phase.REDEPLOYMENT, Phase.COMMAND, Phase.SHOOTING, Phase.CHARGE, Phase.CHARGE, Phase.COMMAND, Phase.SHOOTING, Phase.CHARGE, Phase.SCORING]);
+  assert.deepEqual(assist.log.slice(0, 9).map((l) => l.phase), [Phase.REDEPLOYMENT, Phase.COMMAND, Phase.SHOOTING, Phase.CHARGE, Phase.CHARGE, Phase.COMMAND, Phase.SHOOTING, Phase.CHARGE, Phase.SCORING]);
+  // Rounds 3-5 (to action 724) add the same kinds of residual (the later phase entries); the unassisted
+  // run without the extended check reaches the same stop, so the engine makes those writes itself too.
+  const bare = replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s), checkExtendedHash: false });
+  assert.equal(bare.actionsReplayed, 724, formatReport(bare));
+  assert.equal(bare.phaseChangesMatched, 53);
+  assert.match(bare.stop!.detail, BEACON_STOP);
   assert.deepEqual([...new Set(assist.log[0].ops.map((o) => o.segs[1]))], ['U_STOMPA_A']);
 });
 
@@ -235,7 +254,7 @@ test('CLI prints one progress line per file and a summary', () => {
   const out = execFileSync(process.execPath, [cli, fileURLToPath(fixture('replay-bundle-asym-1001.json.gz')), fileURLToPath(fixture('godot-diff-goldens-asym-1001.json.gz'))], { encoding: 'utf8' });
   const lines = out.trim().split('\n');
   assert.equal(lines.length, 3);
-  assert.match(lines[0], /^replay-bundle-asym-1001\.json\.gz \[engine, w40k-replay-bundle v2\]: 264\/876 actions, 23 phase changes.* USE_UNLEASH_THE_LIONS in COMMAND \(6\): unported_rule: unported rule \(3 Codex: Adeptus Custodes \(Z4\) UNLEASH THE LIONS\)/);
+  assert.match(lines[0], /^replay-bundle-asym-1001\.json\.gz \[engine, w40k-replay-bundle v2\]: 455\/876 actions, 34 phase changes.* at action 454 - in COMMAND \(6\): hash_mismatch: extended hash \(board, managers\) after entering COMMAND/);
   assert.match(lines[1], /^godot-diff-goldens-asym-1001\.json\.gz .*: 110\/876 actions, 9 phase changes.* in FIGHT \(10\): unported_rule: unported rule \(4 AI\): AIDecisionMaker\.decide_window_stratagem .* fight_phase_end for P1/);
   assert.match(lines[2], /2 files: 0 complete, 2 stopped/);
   const json = JSON.parse(execFileSync(process.execPath, [cli, '--mode=recorded', '--json', fileURLToPath(fixture('godot-diff-goldens-asym-1001.json.gz'))], { encoding: 'utf8' }));
