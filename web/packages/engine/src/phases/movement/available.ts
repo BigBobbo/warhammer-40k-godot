@@ -24,7 +24,7 @@ import { unitHasDeepStrike } from '../setup/queries.ts';
 import { mctx, logPhase } from './context.ts';
 import type { MCtx } from './context.ts';
 import { isUnitEngagedMp } from './geometry.ts';
-import { activeMoves } from './local.ts';
+import { activeMoves, ml } from './local.ts';
 import type { Dict } from './local.ts';
 import { moveEnv } from './moves.ts';
 import { lightningDescentReserves, reservesForPlayer } from './index.ts';
@@ -39,6 +39,15 @@ const LABEL_FOR_MT: { [mt: string]: string } = { normal: 'Move', advance: 'Advan
 
 /** MovementPhase.get_available_actions (11e). Read-only: the tx is never written. */
 export function movementAvailableActions(ctx: EngineContext, state: State): Dict[] {
+  // TS-only addition (not in Godot's MovementPhase.get_available_actions, which offers nothing
+  // while _snap_saves is open: Godot's human defender answers the saves_required signal's
+  // WoundAllocationOverlay with APPLY_SAVES). Mirrors ShootingPhase's DEFENDER CONTROL LOCK: while
+  // a FIRE OVERWATCH snap shot waits for the defender's saves, the ONLY offer is that batch's
+  // ALLOCATE_SAVES (engine allocation; End.processSnapAllocateSaves) for the defender.
+  const snap = (ml(state)._snap_saves ?? {}) as Dict;
+  if (Object.keys(snap).length > 0) {
+    return [{ type: 'ALLOCATE_SAVES', player: Math.trunc(Number(snap.defender ?? 0)), payload: {}, description: 'Allocate the FIRE OVERWATCH wounds (05.03)' }];
+  }
   const m: MCtx = mctx(ctx, state, {} as unknown as Tx);
   const actions: Dict[] = [];
   const player = currentPlayer(state);

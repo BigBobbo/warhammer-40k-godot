@@ -48,12 +48,13 @@ import { bigBoomsMortalWounds, bigBoomsOnAssignment } from '../../codex/orks/pha
 import { consumeWindowDiffs, openStratagemWindows } from '../../engine/windows/index.ts';
 import { applySetDiffsToBoard, createResult, unitsWorkBoard } from './phase.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOf = (v: unknown): Dict => (isDict(v) ? v : {});
 const arrOf = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
-const dup = <T>(v: T): T => structuredClone(v);
+const dup = <T>(v: T): T => cloneStructured(v);
 const hasKey = (o: unknown, k: string): boolean => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
 const gdInt = (v: unknown): number => {
   const n = Number(v);
@@ -436,6 +437,14 @@ export function processResolveShooting(sp: ShootingPhase, action: Dict): Process
         if (!hasKey(rs, 'completed_weapons')) rs.completed_weapons = [];
         rs.completed_weapons.push({ weapon_id: wid, target_unit_id: tid, target_unit_name: tm.display_name ?? tm.name ?? tid, wounds: 0, casualties: 0, hits, total_attacks: total, saves_failed: 0, dice_rolls: diceData, hit_data: mh, wound_data: mw });
       }
+      // GODOT DEFECT (fixed here, Y4-14): Godot never sets resolution_state.phase =
+      // "awaiting_confirmation" (the only reader is get_available_actions' "safety net for AI"
+      // offer of COMPLETE_SHOOTING_FOR_UNIT, ShootingPhase.gd:6306), so at this pause nothing but
+      // RESOLVE_SHOOTING (Y4-13) is offered and a driver without Godot's UI re-sends it, re-rolling.
+      // Godot's UI leaves the pause through next_weapon_confirmation_required's dialog, whose
+      // "Complete Shooting" dispatches COMPLETE_SHOOTING_FOR_UNIT (ShootingController.gd:3999):
+      // marking the pause makes the engine offer exactly that. Not hashed (phase_state).
+      rs.phase = 'awaiting_confirmation';
       sp.emit('next_weapon_confirmation_required', { remaining_weapons: [], current_index: 0, last_weapon_result: last });
       return createResult(true, [...hazOnMiss, ...oneShot], 'Single weapon missed - awaiting confirmation', {
         sequential_pause: true,
