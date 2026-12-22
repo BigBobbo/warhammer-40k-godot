@@ -11,12 +11,15 @@
 //   epic_challenge       {unit_id, player}
 //   ability_reroll       {unit_id, player, roll_context}
 //   command_reroll       {unit_id, player, roll_context}
+// The engine may instead put the signal's player only on the event (DecisionRequired.player:
+// the defender / the deciding player); the driver passes data with `player` defaulted to it,
+// and `defending_player` falls back to that.
 // Each handler decides immediately (Godot evaluates inside the signal, on the
 // state at that point) and submits through call_deferred (driver.submitReactive).
 
 import { Phase } from '@w40k/engine/state';
 import type { AiContext } from '../context.ts';
-import { gdFloat, gdInt, get, isEmpty, type Dict } from '../gd.ts';
+import { gdFloat, gdInt, get, has, isEmpty, type Dict } from '../gd.ts';
 import { takeThinkingSteps } from '../records.ts';
 import {
   aiTakeFreeAdvanceReroll,
@@ -55,7 +58,7 @@ function flush(drv: ReactiveDriver, player: number, header: string): void {
 }
 
 const reactiveStratagem: ReactiveHandler = (drv, _p, data) => {
-  const dp = gdInt(get(data, 'defending_player', 0));
+  const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
   let d = evaluateReactiveStratagem(drv.c, dp, get(data, 'available_stratagems', []) as Dict[], get(data, 'target_unit_ids', []) as string[], drv.snapshot());
   flush(drv, dp, 'Defensive stratagem window (being shot at)');
@@ -65,7 +68,7 @@ const reactiveStratagem: ReactiveHandler = (drv, _p, data) => {
 };
 
 const movementFireOverwatch: ReactiveHandler = (drv, _p, data) => {
-  const dp = gdInt(get(data, 'defending_player', 0));
+  const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
   const d = evaluateFireOverwatch(drv.c, dp, get(data, 'eligible_units', []) as Dict[], String(get(data, 'enemy_unit_id', '')), drv.snapshot());
   flush(drv, dp, 'Fire Overwatch window (enemy moved)');
@@ -74,7 +77,7 @@ const movementFireOverwatch: ReactiveHandler = (drv, _p, data) => {
 };
 
 const rapidIngress: ReactiveHandler = (drv, _p, data) => {
-  const dp = gdInt(get(data, 'defending_player', 0));
+  const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
   let d = evaluateRapidIngress(drv.c, dp, get(data, 'eligible_units', []) as Dict[], drv.snapshot());
   flush(drv, dp, 'Rapid Ingress window (end of enemy movement)');
@@ -138,11 +141,14 @@ const abilityReroll: ReactiveHandler = (drv, _p, data) => {
     : { type: 'DECLINE_ABILITY_REROLL', actor_unit_id: uid, player: p, _ai_description: `AI declines ${ability} reroll (charge already sufficient)` });
 };
 
-const commandReroll: ReactiveHandler = (drv, _p, data) => {
-  const p = gdInt(get(data, 'player', 0));
+const commandReroll: ReactiveHandler = (drv, eventPlayer, data) => {
+  // Two engine shapes: COMMAND (Y2) emits {unit_id, player, roll_context}; MOVEMENT (Y3,
+  // advance.ts) emits the roll context flat ({unit_id, roll_type, total, ...}) with the
+  // player on the event. Both carry Godot's command_reroll_opportunity(unit_id, player, roll_context).
+  const p = gdInt(get(data, 'player', eventPlayer));
   if (!drv.isAi(p)) return;
   const uid = String(get(data, 'unit_id', ''));
-  const rc = get(data, 'roll_context', {}) as Dict;
+  const rc = (has(data, 'roll_context') ? get(data, 'roll_context', {}) : data) as Dict;
   const freeName = String(get(rc, 'free_ability_name', ''));
   if (freeName !== '') {
     const take = aiTakeFreeAdvanceReroll(gdInt(get(rc, 'total', 0)));

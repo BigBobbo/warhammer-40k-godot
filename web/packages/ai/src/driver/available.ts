@@ -4,10 +4,12 @@
 //   2. the phase's AI plug-in `available` (src/driver/interfaces.ts),
 //   3. the engine phase handler's own `availableActions(ctx, state)` if the
 //      phase session (Y1-Y6) added one (duck-typed; recommended shape),
-//   4. the setup phases' exported functions,
+//   4. the phase sessions' exported functions (setup, Y2 COMMAND, Y5 CHARGE),
 // else NotPortedError naming the phase owner.
 
 import type { EngineContext, State } from '@w40k/engine/core';
+import { commandAvailableActions } from '@w40k/engine/phases/command';
+import { chargeAvailableActions } from '@w40k/engine/phases/charge';
 import { deploymentAvailableActions, firstTurnAvailableActions, formationsAvailableActions, rollOffAvailableActions } from '@w40k/engine/phases/setup';
 import { Phase, PHASE_NAMES } from '@w40k/engine/state';
 import { NotPortedError } from '../context.ts';
@@ -18,9 +20,10 @@ import { registerAll } from '../phases/register.ts';
 
 const explicit = new Map<number, AvailableActionsFn>();
 
-/** Register (or replace) the available-actions source of one phase. */
-export function registerAvailableActions(phase: number, fn: AvailableActionsFn): void {
-  explicit.set(phase, fn);
+/** Register (or replace) the available-actions source of one phase; null removes the registration. */
+export function registerAvailableActions(phase: number, fn: AvailableActionsFn | null): void {
+  if (fn === null) explicit.delete(phase);
+  else explicit.set(phase, fn);
 }
 
 const SETUP: ReadonlyMap<number, AvailableActionsFn> = new Map<number, AvailableActionsFn>([
@@ -28,6 +31,8 @@ const SETUP: ReadonlyMap<number, AvailableActionsFn> = new Map<number, Available
   [Phase.DEPLOYMENT, (_ctx, state) => deploymentAvailableActions(state)],
   [Phase.ROLL_OFF, (_ctx, state) => rollOffAvailableActions(state)],
   [Phase.FIRST_TURN_ROLLOFF, (_ctx, state) => firstTurnAvailableActions(state).map((a) => ({ ...a, player: Number(state.meta?.active_player ?? 1) }))],
+  [Phase.COMMAND, (ctx, state) => commandAvailableActions(ctx, state)],
+  [Phase.CHARGE, (ctx, state) => chargeAvailableActions(ctx, state)],
 ]);
 
 const OWNERS: ReadonlyMap<number, string> = new Map([

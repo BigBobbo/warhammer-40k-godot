@@ -37,7 +37,7 @@ import {
 import type { V } from '@w40k/engine/compat';
 import { chargeTerrainPenalty, isPointInPolygonPx, legacyHeightInches, movementTerrainPenalty, type TerrainPiece } from '@w40k/engine/geometry';
 import { findFactionStratagemByName } from '@w40k/engine/stratagems';
-import { createTargetingMemo, detectionRangeBaseInches, isModelHidden } from '@w40k/engine/targeting';
+import { createTargetingMemo, detectionRangeBaseInches, isModelHidden, terrainOf } from '@w40k/engine/targeting';
 import type { LoadoutContext } from '@w40k/engine/weapons';
 import { engineHiddenTerrain, engineRules, engineStratagems as engineStratagemsPorts } from './ports/engine-ports.ts';
 import * as secondaryQ from '@w40k/engine/missions/secondary';
@@ -265,7 +265,19 @@ export function engineGameState(engine: EngineContext, state: State): GameStateP
 }
 
 export function engineMissions(engine: EngineContext, state: State): MissionPort {
-  const features = () => stateTerrainPieces(state);
+  // stateTerrainPieces converts every piece (px -> in) on each call; the objective queries ask
+  // it per model. Memoized per terrain array (the board's terrain is never edited in place:
+  // a change replaces state.board.terrain_features), so the pieces are the same values.
+  let memoRaw: unknown = undefined;
+  let memoPieces: ReturnType<typeof stateTerrainPieces> = [];
+  const features = () => {
+    const raw = (state.board as { terrain_features?: unknown } | undefined)?.terrain_features;
+    if (raw === undefined || raw !== memoRaw) {
+      memoRaw = raw;
+      memoPieces = stateTerrainPieces(state);
+    }
+    return memoPieces;
+  };
   return {
     modelInObjectiveRange: (model, objective) => modelInObjectiveRange(model, objective, features()),
     // Not missions.modelGapToObjectiveRangePx: that one returns inches * 40, an ulp off Godot's px on some inputs.
@@ -304,7 +316,10 @@ const pxToIn = (v: Vec): { x: number; y: number } => ({ x: v.x / 40, y: v.y / 40
 
 /** TerrainManager over the engine's terrain geometry and 13.09 visibility (bit-exact ports). */
 export function engineTerrain(engine: EngineContext, state: State): TerrainPort {
-  const features = () => stateTerrainPieces(state);
+  // TerrainManager.terrain_features with every field (category, heights, traits,
+  // can_move_through): the rules' converter, not missions' objective-area one.
+  const memo = createTargetingMemo();
+  const features = () => terrainOf(state, memo);
   const r = 'R (movement / terrain movement / engagement)' as const;
   return {
     calculateMovementTerrainPenalty: (from, to, hasFly, keywords) => movementTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
@@ -323,7 +338,7 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
     getHeightInches: (piece) => legacyHeightInches(piece),
     terrainFeatures: () => features(),
     canMoveThrough11e: () => notPorted(r, 'TerrainManager.can_move_through_11e'),
-    isModelHidden: (model, unit) => isModelHidden(model, unit, state, { memo: createTargetingMemo(), env: { ctx: engine, state } }),
+    isModelHidden: (model, unit) => isModelHidden(model, unit, state, { memo, env: { ctx: engine, state } }),
     detectionRangeBaseInches: (unit) => detectionRangeBaseInches(unit),
   };
 }

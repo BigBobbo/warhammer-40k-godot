@@ -15,6 +15,7 @@ import { gdFloat, gdInt, get, has, isEmpty, truthy, type Dict } from '../gd.ts';
 import { getAliveModels, getTargetInvulnerableSave, parseAverageDamage } from '../eval/damage.ts';
 import { dn } from '../util.ts';
 import { defaultWindowCodexAi, type WindowCodexAi } from './codex-ai.ts';
+import { estimateUnitRangedStrength as threatRangedStrength } from '../eval/threat.ts';
 
 const kwUpper = (unit: Dict): string[] => (get(get(unit, 'meta', {}), 'keywords', []) as unknown[]).map((k) => String(k).toUpperCase());
 
@@ -31,22 +32,9 @@ export function estimateUnitValue(unit: Dict): number {
   return value;
 }
 
-/** _estimate_unit_ranged_strength */
+/** _estimate_unit_ranged_strength — one copy, eval/threat.ts (its context argument is unused). */
 export function estimateUnitRangedStrength(unit: Dict): number {
-  let total = 0.0;
-  const weapons = get(get(unit, 'meta', {}), 'weapons', []) as Dict[];
-  const n = getAliveModels(unit).length;
-  if (n === 0) return 0.0;
-  for (const w of weapons) {
-    if (String(get(w, 'type', '')).toLowerCase() !== 'ranged') continue;
-    const attacks = parseAverageDamage(String(get(w, 'attacks', '1')));
-    const dmg = parseAverageDamage(get(w, 'damage', '1') as string);
-    const bsStr = get(w, 'bs', '4+') as string;
-    const bs = bsStr.includes('+') ? toInt(bsStr.replace('+', '')) : 4;
-    const hit = Math.max(0.0, (7.0 - bs) / 6.0);
-    total += attacks * hit * 0.5 * 0.5 * dmg * n;
-  }
-  return total;
+  return threatRangedStrength(undefined as unknown as AiContext, unit);
 }
 
 /** _score_defensive_effects */

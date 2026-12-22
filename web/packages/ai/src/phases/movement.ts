@@ -6,7 +6,7 @@
 //   _move_order_reason      :7729  moveOrderReason
 // plus the ROLLOUT helpers it calls (_take_rollout_override :402,
 // _objective_pos_by_id :415), evaluate_proactive_faction_stratagems' gate
-// (:26321, src/eval/stratagems.ts)
+// (:26321; the scoring body is another session's — see proactiveFactionStratagems)
 // and _get_alive_models_with_positions (:24462).
 //
 // The per-unit work is in sibling modules: eval/assignment (the battle plan),
@@ -14,8 +14,8 @@
 // phases/reserves, phases/disembark, eval/turn-plan (phase plan + intents).
 
 import { add, dist, gdFormat, gdMin, mulS, normalized, snapped, str, sub, vec, veq, type V } from '@w40k/engine/compat';
-import { evaluateProactiveFactionStratagems } from '../eval/stratagems.ts';
 import type { AiContext } from '../context.ts';
+import { evaluateProactiveFactionStratagems } from '../eval/stratagems.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
@@ -96,7 +96,7 @@ export function objectivePosById(_c: AiContext, snapshot: Dict, objectiveId: str
   return null;
 }
 
-/** evaluate_proactive_faction_stratagems (:26321): the one port in src/eval/stratagems.ts (AI4). */
+/** evaluate_proactive_faction_stratagems (:26321), eval/stratagems.ts. */
 export function proactiveFactionStratagems(c: AiContext, snapshot: Dict, player: number, phaseName: string): Dict {
   return evaluateProactiveFactionStratagems(c, snapshot, player, phaseName);
 }
@@ -813,6 +813,7 @@ export function buildMoveOrder(c: AiContext, snapshot: Dict, engaged: readonly s
 
 /** _move_order_reason */
 export function moveOrderReason(_c: AiContext, a: Dict, b: Dict, snapshot: Dict, _player: number): string {
+  void _player;
   if (a.engaged) return 'it is locked in combat — engaged units are decided first (fall back or stay)';
   const ta = gdInt(a.tier);
   const tb = gdInt(b.tier);
