@@ -1,0 +1,294 @@
+{
+  "note": "Godot 4.4.1 [AIExam] RESULT of each exam, run through 40k/tools/parity/export_ai_decision_trace.gd (the same runs as test/fixtures/godot-ai-trace/exam_*.json.gz); a plain `godot -- --ai-benchmark --exam=...` run of mv01 gave the same assertions.",
+  "results": {
+    "ch01_no_hopeless_charge": {
+      "verdict": "FAIL",
+      "assertions": [
+        {
+          "detail": "got 1, expected <= 0.0",
+          "name": "no charge was declared across a 14 inch gap",
+          "ok": false
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 32,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 49,
+          "round": 1,
+          "player": 2,
+          "phase": 9
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 31
+      }
+    },
+    "ch02_take_the_short_charge": {
+      "verdict": "PASS",
+      "assertions": [
+        {
+          "detail": "got 1, expected >= 1.0",
+          "name": "a charge was declared at 4 inches",
+          "ok": true
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 35,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 46,
+          "round": 1,
+          "player": 2,
+          "phase": 7
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 34
+      }
+    },
+    "dp01_deployment_is_recorded": {
+      "verdict": "PASS",
+      "assertions": [
+        {
+          "detail": "got 11, expected >= 3.0",
+          "name": "player 1 actually placed units on the table",
+          "ok": true
+        },
+        {
+          "detail": "got 22, expected >= 3.0",
+          "name": "every deployment decision is recorded with scored candidates",
+          "ok": true
+        },
+        {
+          "detail": "got 14, expected >= 1.0",
+          "name": "deployment records name the DEPLOY_TERRAIN_* parameters they read",
+          "ok": true
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 41,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 54,
+          "round": 1,
+          "player": 2,
+          "phase": 9
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 40
+      }
+    },
+    "mv01_take_the_free_objective": {
+      "verdict": "FAIL",
+      "assertions": [
+        {
+          "detail": "got 4.21573867797852, expected <= 3.0",
+          "name": "Custodian Guard ends movement within control range of obj_nml_1",
+          "ok": false
+        },
+        {
+          "detail": "got 0, expected >= 1.0",
+          "name": "the move was a recorded decision naming that objective",
+          "ok": false
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 32,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 52,
+          "round": 1,
+          "player": 2,
+          "phase": 7
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 31
+      }
+    },
+    "mv02_hold_what_you_score": {
+      "verdict": "PASS",
+      "assertions": [
+        {
+          "detail": "got 0.27950849533081, expected <= 3.0",
+          "name": "Allarus Custodians are still within control range of obj_center",
+          "ok": true
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 30,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 42,
+          "round": 3,
+          "player": 2,
+          "phase": 7
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 29
+      }
+    },
+    "mv03_prefer_the_reachable_objective": {
+      "verdict": "FAIL",
+      "assertions": [
+        {
+          "detail": "got 6.01932220458984, expected <= 3.0",
+          "name": "Custodian Guard closed on the near objective, not the far one",
+          "ok": false
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 32,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 53,
+          "round": 1,
+          "player": 2,
+          "phase": 7
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 31
+      }
+    },
+    "mv04_every_mover_is_recorded": {
+      "verdict": "FAIL",
+      "assertions": [
+        {
+          "detail": "got 19, expected >= 6.0",
+          "name": "at least 6 movement records carry >= 2 scored candidates",
+          "ok": true
+        },
+        {
+          "detail": "got 93, expected <= 0.0",
+          "name": "every movement candidate's terms sum to its score",
+          "ok": false
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 32,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 56,
+          "round": 1,
+          "player": 2,
+          "phase": 7
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 31
+      }
+    },
+    "sc01_reserves_under_the_cap": {
+      "verdict": "PASS",
+      "assertions": [
+        {
+          "detail": "got 0.0, expected <= 50.0",
+          "name": "reserved points stay within the 11e 50% cap",
+          "ok": true
+        },
+        {
+          "detail": "got 0.0, expected <= 50.0",
+          "name": "reserved units stay within the 11e 50% cap",
+          "ok": true
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 0,
+        "start_seq": null,
+        "last_row": {
+          "seq": 36,
+          "round": 1,
+          "player": 2,
+          "phase": 9
+        },
+        "trace_status": "quit"
+      }
+    },
+    "sec01_secondary_terms_reach_movement": {
+      "verdict": "PASS",
+      "assertions": [
+        {
+          "detail": "got 143, expected >= 1.0",
+          "name": "a movement candidate carries a non-zero secondary term",
+          "ok": true
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 32,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 58,
+          "round": 2,
+          "player": 2,
+          "phase": 7
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 31
+      }
+    },
+    "sec02_command_phase_scores_held_objectives": {
+      "verdict": "PASS",
+      "assertions": [
+        {
+          "detail": "got 5.0, expected >= 1.0",
+          "name": "player 1 scored primary VP for the objective it holds",
+          "ok": true
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 23,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 36,
+          "round": 3,
+          "player": 1,
+          "phase": 9
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 22
+      }
+    },
+    "sh01_finish_the_wounded_target": {
+      "verdict": "PASS",
+      "assertions": [
+        {
+          "detail": "got 1, expected >= 1.0",
+          "name": "a weapon was aimed at the wounded character",
+          "ok": true
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 22,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 24,
+          "round": 1,
+          "player": 1,
+          "phase": 10
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 21
+      }
+    },
+    "sh02_shooting_weighs_alternatives": {
+      "verdict": "PASS",
+      "assertions": [
+        {
+          "detail": "got 3, expected >= 1.0",
+          "name": "at least one shooting record weighed 2+ targets with different scores",
+          "ok": true
+        }
+      ],
+      "godot_stop": {
+        "decides_from_start": 23,
+        "start_seq": 0,
+        "last_row": {
+          "seq": 28,
+          "round": 1,
+          "player": 1,
+          "phase": 10
+        },
+        "trace_status": "quit",
+        "graded_after_decides": 22
+      }
+    }
+  },
+  "note_godot_stop": "godot_stop: where Godot graded. Its exam runner (AIBenchmarkRunner._exam_watch_loop) notices the phase change on a 0.25 s poll and waits 20 frames before grading while the AI keeps playing (time scale 6), so it grades a state past the exam phase; then quit() takes effect at the end of that frame, so the traced run holds one more AI decide call than the graded state. decides_from_start = the AI decide calls from the harness start row (first exam-phase decide row with a snapshot) to the end of the traced run (raw trace); graded_after_decides = decides_from_start - 1 (checked: with it, every exam whose phases the engine plays grades with Godot's verdict and values; with -0 or -2, mv04 and sec01 do not)."
+}

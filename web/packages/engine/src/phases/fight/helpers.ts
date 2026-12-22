@@ -99,12 +99,14 @@ export function resolveFightModel(rt: FightRt, unitId: string, key: unknown): Di
 export function foldedBoard(rt: FightRt, unitId: string, board: Dict): Dict {
   const chars = attachedCharIds(rt, unitId);
   if (chars.length === 0) return board;
-  const folded = structuredClone(board) as Dict;
-  const units = (folded.units ?? {}) as Dict;
-  const b = units[unitId];
-  if (b === undefined || isEmpty(b)) return folded;
-  if (!Array.isArray(b.models)) b.models = [];
-  if (!b.flags || typeof b.flags !== 'object') b.flags = {};
+  // Path copy: the bodyguard entry (models list, flags) and the units map are new; every reader of the
+  // folded board only reads it (afterMovingConditions), so the shared model / unit objects are not written.
+  const units: Dict = { ...((board.units ?? {}) as Dict) };
+  const folded: Dict = { ...board, units };
+  const orig = units[unitId] as Dict | undefined;
+  if (orig === undefined || isEmpty(orig)) return folded;
+  const b: Dict = { ...orig, models: Array.isArray(orig.models) ? [...orig.models] : [], flags: orig.flags && typeof orig.flags === 'object' ? { ...orig.flags } : {} };
+  units[unitId] = b;
   for (const cid of chars) {
     const cu = units[cid];
     if (cu === undefined || isEmpty(cu)) continue;

@@ -39,7 +39,9 @@ test('fromBundle: initial units in the fixture save order (bundle stores them so
   assert.deepEqual(Object.keys(src.initialState.units), order.filter((id) => Object.hasOwn(b.initial_snapshot.units, id)));
   assert.equal(stateHash(src.initialState), src.initialHash);
   const custom = [...sorted].reverse();
-  assert.deepEqual(Object.keys(fromBundle({ ...b, unit_order: custom }, name).initialState.units), custom);
-  // Exporter 2.1.0 shape: {initial, final}.
-  assert.deepEqual(Object.keys(fromBundle({ ...b, unit_order: { initial: custom, final: sorted } }, name).initialState.units), custom);
+  // Exporter 2.1.0 shape {initial, final}: it wins over the fixture table and is exposed as ReplaySource.unitOrder.
+  const rec = fromBundle({ ...b, unit_order: { initial: custom, final: sorted } }, name);
+  assert.deepEqual(Object.keys(rec.initialState.units), custom);
+  assert.deepEqual(rec.unitOrder, { initial: custom, final: sorted });
+  assert.equal(src.unitOrder, undefined, 'a 2.0.0 bundle records none (fixture table used)');
 });

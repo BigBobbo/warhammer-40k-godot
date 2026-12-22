@@ -27,6 +27,36 @@ export interface WhatIfSession {
   report?: BranchReport;
   /** computeStateHash of the root the report was run from (stale check). */
   reportRoot?: number;
+  /** The last luck-vs-decisions run (option ids of the as-played rows). */
+  luck?: { report: BranchReport; reportRoot: number; fresh: string; actual: string };
+}
+
+/** A state loaded from a file (kept so the session survives a reload). */
+export interface LoadedFile {
+  name: string;
+  note: string;
+  state: unknown;
+  /** The state has not entered its phase yet (a calc live table): runs start it. */
+  startPhase?: boolean;
+}
+
+export const ROOT_KEY = 'w40k_whatif_root_v1';
+
+export function saveLoadedFile(storage: StorageLike, f: LoadedFile): void {
+  try {
+    storage.setItem(ROOT_KEY, JSON.stringify(f));
+  } catch {
+    // Quota: the file stays loaded for this page only.
+  }
+}
+
+export function loadLoadedFile(storage: StorageLike): LoadedFile | null {
+  try {
+    const f = JSON.parse(storage.getItem(ROOT_KEY) ?? 'null') as LoadedFile | null;
+    return f && typeof f.name === 'string' && typeof f.state === 'object' ? f : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface StorageLike {
@@ -48,6 +78,7 @@ export function loadSession(storage: StorageLike): WhatIfSession | null {
     const s = JSON.parse(text) as WhatIfSession;
     if (s.format !== 'w40k-whatif/1' || !Array.isArray(s.options) || typeof s.sourceId !== 'string') return null;
     if (s.report) s.report = parseReport(JSON.stringify(s.report)) as BranchReport;
+    if (s.luck) s.luck.report = parseReport(JSON.stringify(s.luck.report)) as BranchReport;
     return s;
   } catch {
     return null;

@@ -607,6 +607,7 @@ function handleEndTurnRedeploy(ctx: EngineContext, state: State, action: Action,
 const base = setupPhaseHandler({
   phase: Phase.SCORING,
   section: SECTION,
+  availableActions: scoringAvailableActions,
   defaults: () => structuredClone(SCORING_DEFAULT) as unknown as Dict,
   actionTypes: SCORING_ACTIONS,
   onEnter: (ctx, state, tx) => onEnter(ctx, state, tx),

@@ -9,6 +9,15 @@ CONSOLIDATE) are missing, and the replayer infers them
 byte-identical to their old MANIFEST sha256, for the inference regression test
 `test/replay-phase-completions.test.ts`. Not scanned by the batch tests.
 
-Also `g30_wvw_disruption_vs_disruption_2_4030.json.gz` (Space Wolves, 2.0.0, byte-identical to its
-pre-2.1.0 replay-astartes copy): its 2.1.0 re-recording is manifest-only, and
-`test/movement-rapid-ingress-oracle.test.ts` needs its per-coordinate Rapid Ingress placement.
+Also the 7 Space Marines / Space Wolves bundles of the first astartes milestone
+(g25-g30, g32: the blobs of commit 606187789, before R1 4ec8e8ee re-recorded
+them with 2.1.0 and left g30 manifest-only). The SM / SW hook, stratagem and
+window goldens were exported against these (snapshot keys / action indices);
+they read them through `oracleBundleUrl` (test/support/bundle-path.ts).
+
+Also here: `g25`, `g26`, `g28`, `g30` (Space Marines / Space Wolves) as recorded by exporter
+2.0.0 for milestone 1 (from 7d8b168 / 2b14ff3; the sha256 they had in
+`replay-astartes/MANIFEST.json` at 6061877). `replay-astartes/` now holds their 2.1.0
+re-recordings; `godot-sw-stratagem-goldens.json.gz` was exported against these copies
+(`sw11e-stratagem-goldens.test.ts`, via `oracleBundleUrl`).
+

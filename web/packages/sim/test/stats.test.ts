@@ -6,7 +6,7 @@ import type { PlayoutResult } from '../src/run.ts';
 const close = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 
 function res(index: number, p: Partial<PlayoutResult>): PlayoutResult {
-  return { index, seed: 1000 + index, stop: 'game_end', ended: true, winner: 0, vp: [0, 0], kills: [0, 0], losses: [0, 0], modelsLost: [0, 0], pointsLost: [0, 0], destroyed: [], round: 6, actions: 10, rejected: 0, ...p };
+  return { index, seed: 1000 + index, stop: 'game_end', ended: true, winner: 0, vp: [0, 0], kills: [0, 0], losses: [0, 0], modelsLost: [0, 0], pointsLost: [0, 0], destroyed: [], round: 6, phase: 11, actions: 10, rejected: 0, ...p };
 }
 
 test('dist: mean, sample sd, quantiles (type 7), CI of the mean', () => {

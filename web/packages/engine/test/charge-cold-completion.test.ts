@@ -25,6 +25,7 @@ import { PORTED_PHASE_HANDLERS, formatSegment, fromBundle, replaySegments } from
 import { segmentContext } from '../src/replay/segments.ts';
 import type { ReplaySource, SegmentOptions } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { oracleBundleUrl } from './support/bundle-path.ts';
 import { stateHashView, extendedStateHashView } from '../src/state/hash.ts';

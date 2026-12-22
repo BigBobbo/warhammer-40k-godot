@@ -21,6 +21,7 @@ import { SeedSource } from '../src/rng/seeds.ts';
 import { PORTED_PHASE_HANDLERS, engineContextFor, formatSegment, fromBundle, replaySegments } from '../src/replay/index.ts';
 import type { ReplaySource, SegmentOptions, SegmentReport } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 import { CHARGE_PHASE_HANDLER } from '../src/phases/charge/index.ts';
 import { oracleBundleUrl } from './support/bundle-path.ts';
 

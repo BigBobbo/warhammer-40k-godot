@@ -120,9 +120,10 @@ test('WeaponOrderDialog: the Wartrike\'s two weapons after CONFIRM_TARGETS; the 
 // ── movement (engine movement handler) ──────────────────────────────────
 
 test('DisembarkDialog on a real recording (g25, R1 SM/SW 2.1.0): the Captain leaves the Repulsor; the board move is judged by the engine', () => {
-  // g25: the Captain is embarked (reactively, inside the opponent's charge) and Godot's AI disembarks it at
+  // g25 (R1's 2.1.0 export, kept here under a ui-kit name so it never collides with the engine corpus copy):
+  // the Captain is embarked (reactively, inside the opponent's charge) and Godot's AI disembarks it at
   // step 767 (CONFIRM_DISEMBARK). Godot's recorded state just before it; the engine's MovementPhase judges.
-  const g25 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.json.gz', import.meta.url)));
+  const g25 = loadSource(fileURLToPath(new URL('./fixtures/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.v2.1.0.json.gz', import.meta.url)));
   const k = g25.steps.findIndex((st) => st.action?.type === 'CONFIRM_DISEMBARK');
   assert.ok(k > 0);
   const rec = g25.steps[k].action as Action & { payload: { positions: Array<{ x: number; y: number }> } };
