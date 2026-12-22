@@ -1,5 +1,5 @@
 // Combat Calc — the arena: a whole game played with dice, each player following a policy (how the app's advice is tested).
-// Run: node --test server/tests/calc-arena.test.mjs
+// Run: node --test web/apps/calc/tests/calc-arena.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

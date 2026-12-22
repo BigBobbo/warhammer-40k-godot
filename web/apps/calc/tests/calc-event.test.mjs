@@ -1,6 +1,6 @@
 // Combat Calc event set-up: splitting pasted lists, and what a round looks
 // like for a pair of Force Dispositions (11th edition).
-// Run: node --test server/tests/calc-event.test.mjs
+// Run: node --test web/apps/calc/tests/calc-event.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

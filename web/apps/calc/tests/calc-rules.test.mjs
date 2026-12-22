@@ -2,7 +2,7 @@
 // modifiers + conditions) on real 11th edition codex wording, and the engine
 // grants they feed (per-weapon mods, [LANCE], [CLEAVE], +[RAPID FIRE]).
 //
-// Run: node --test server/tests/calc-rules.test.mjs
+// Run: node --test web/apps/calc/tests/calc-rules.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -1,5 +1,5 @@
 // Combat Calc — the prediction record (gamelog.mjs): turns kept, the game closed, the calls read against what happened.
-// Run: node --test server/tests/calc-gamelog.test.mjs
+// Run: node --test web/apps/calc/tests/calc-gamelog.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -1,5 +1,5 @@
 // Combat Calc — the coach: what every unit should do this turn, chosen by what it is worth in victory points.
-// Run: node --test server/tests/calc-coach.test.mjs
+// Run: node --test web/apps/calc/tests/calc-coach.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

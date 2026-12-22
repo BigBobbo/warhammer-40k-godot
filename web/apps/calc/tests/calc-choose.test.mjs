@@ -2,7 +2,7 @@
 // Rules: 04.01 (one melee weapon per model; one or more ranged weapons), 04.01.03 (one profile of a weapon;
 // Hunter profiles), 24.07 (close-quarters weapons or the others), 24.11 (Extra Attacks), 10.05 / 10.06.
 //
-// Run: node --test server/tests/calc-choose.test.mjs
+// Run: node --test web/apps/calc/tests/calc-choose.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';

@@ -3,7 +3,7 @@
 // comment beside it (independent oracle), then compared with the Monte Carlo
 // mean within a tolerance.
 //
-// Run: node --test server/tests/calc-engine.test.mjs
+// Run: node --test web/apps/calc/tests/calc-engine.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

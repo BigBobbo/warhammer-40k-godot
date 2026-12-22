@@ -1,5 +1,5 @@
 // The Board's stratagem hint: which stratagem (or which one on each unit) is worth suggesting.
-// Run: node --test server/tests/calc-stratpick.test.mjs
+// Run: node --test web/apps/calc/tests/calc-stratpick.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

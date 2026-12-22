@@ -1,5 +1,5 @@
 // Combat Calc — "Play it out": both players follow the turn cards' suggestions to the end of the game.
-// Run: node --test server/tests/calc-playout.test.mjs
+// Run: node --test web/apps/calc/tests/calc-playout.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

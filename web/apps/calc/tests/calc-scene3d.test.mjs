@@ -1,5 +1,5 @@
 // Combat Calc 3D Board (scene3d.mjs): what the 3D view draws, headless (no WebGL).
-// Run: node --test server/tests/calc-scene3d.test.mjs
+// Run: node --test web/apps/calc/tests/calc-scene3d.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

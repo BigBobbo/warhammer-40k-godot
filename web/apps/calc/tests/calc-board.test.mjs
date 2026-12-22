@@ -1,5 +1,5 @@
 // Combat Calc board planner — geometry and mission / layout lookup.
-// Run: node --test server/tests/calc-board.test.mjs
+// Run: node --test web/apps/calc/tests/calc-board.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

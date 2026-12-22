@@ -5,7 +5,7 @@
 // (fixtures/real-11e-score-stats.json).
 // If a change to forecast.mjs moves the forecast outside these bands, the
 // model no longer describes real games: retune MODEL, do not widen the bands.
-// Run: node --test server/tests/calc-calibration.test.mjs
+// Run: node --test web/apps/calc/tests/calc-calibration.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

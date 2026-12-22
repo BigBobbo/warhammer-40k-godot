@@ -2,7 +2,7 @@
 // event: these are the layouts the importer misread before. The lists here are written for the test (same layouts,
 // not any player's list).
 //
-// Run: node --test server/tests/calc-event-formats.test.mjs
+// Run: node --test web/apps/calc/tests/calc-event-formats.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

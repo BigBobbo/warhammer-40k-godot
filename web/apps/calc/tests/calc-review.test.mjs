@@ -1,5 +1,5 @@
 // Review a game (1.226.0): the game as played as a board plan to branch from, and what each branch is compared with.
-// Run: node --test server/tests/calc-review.test.mjs
+// Run: node --test web/apps/calc/tests/calc-review.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -1,5 +1,5 @@
 // Combat Calc 1.200.0 — 👁 Sight from one model (sight.modelSees), checked against unitSight.
-// Run: node --test server/tests/calc-sight-model.test.mjs
+// Run: node --test web/apps/calc/tests/calc-sight-model.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

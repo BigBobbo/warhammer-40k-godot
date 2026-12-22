@@ -1,5 +1,5 @@
 // Combat Calc 1.204.0 — 👁 Sight, finer: 8 sight points round each base, the clear line found, and the shading
-// worked out to 1/8" at its edge (sight.visibleCellsFine). Run: node --test server/tests/calc-sight-fine.test.mjs
+// worked out to 1/8" at its edge (sight.visibleCellsFine). Run: node --test web/apps/calc/tests/calc-sight-fine.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

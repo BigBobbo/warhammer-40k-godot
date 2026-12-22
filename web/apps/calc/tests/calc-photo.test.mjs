@@ -1,5 +1,5 @@
 // Combat Calc board planner — table-photo perspective maths.
-// Run: node --test server/tests/calc-photo.test.mjs
+// Run: node --test web/apps/calc/tests/calc-photo.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

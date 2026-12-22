@@ -1,5 +1,5 @@
 // Combat Calc — "Their next turn": threats to my units, objectives they can take, the cards they can score.
-// Run: node --test server/tests/calc-nextturn.test.mjs
+// Run: node --test web/apps/calc/tests/calc-nextturn.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

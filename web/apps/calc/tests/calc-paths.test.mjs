@@ -1,6 +1,6 @@
 // Combat Calc — moves round dense terrain (paths.mjs). The route and the play-out are tested in
 // calc-playout.test.mjs; here the geometry on its own.
-// Run: node --test server/tests/calc-paths.test.mjs
+// Run: node --test web/apps/calc/tests/calc-paths.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

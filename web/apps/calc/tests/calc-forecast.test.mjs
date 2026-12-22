@@ -1,5 +1,5 @@
 // Combat Calc mission forecast — 11e primary / secondary scoring, caps, deck.
-// Run: node --test server/tests/calc-forecast.test.mjs
+// Run: node --test web/apps/calc/tests/calc-forecast.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

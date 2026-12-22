@@ -1,5 +1,5 @@
 // Combat Calc backup / restore (pure part) and the server's transfer-code endpoint.
-// Run: node --test server/tests/calc-backup.test.mjs
+// Run: node --test web/apps/calc/tests/calc-backup.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startRelay } from '../../../tools/e2e/harness.mjs';

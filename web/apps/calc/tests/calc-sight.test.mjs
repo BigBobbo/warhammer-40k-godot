@@ -1,5 +1,5 @@
 // Combat Calc board planner — 11e line of sight, cover and next-turn threat.
-// Run: node --test server/tests/calc-sight.test.mjs
+// Run: node --test web/apps/calc/tests/calc-sight.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -1,5 +1,5 @@
 // Combat Calc 1.212.0 — rules on the attacker's own strength: "below starting strength" / "below half-strength",
-// for this unit and for "a friendly X unit" (Might of the Moritoi). Run: node --test server/tests/calc-self-strength.test.mjs
+// for this unit and for "a friendly X unit" (Might of the Moritoi). Run: node --test web/apps/calc/tests/calc-self-strength.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

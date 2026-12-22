@@ -1,5 +1,5 @@
 // Combat Calc mission forecast — board plans measured on the 11e map.
-// Run: node --test server/tests/calc-planeval.test.mjs
+// Run: node --test web/apps/calc/tests/calc-planeval.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

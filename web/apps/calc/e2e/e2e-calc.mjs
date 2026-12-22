@@ -3031,7 +3031,7 @@ Aggressor Squad (95 points)
   // --- saved games (1.108): save the game on the tracker, play another, load the first one back
   if (sec(99)) {
     const { readFileSync } = await import('fs');
-    const CUST = readFileSync('/home/user/warhammer-40k-godot/server/tests/fixtures/gw-custodes-nbhyphen.txt', 'utf8');
+    const CUST = readFileSync(join(here, '..', 'fixtures', 'gw-custodes-nbhyphen.txt'), 'utf8');
     const gctx = await browser.newContext({ ...devices['Pixel 7'] });
     const gp = await gctx.newPage();
     gp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`saved games: ${m.text()}`); });

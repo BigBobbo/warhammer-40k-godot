@@ -1,7 +1,7 @@
 // The abilities as printed (public/calc/abilities-11e.mjs, tools/gen-calc-abilities.mjs) and what the calculator makes
 // of them for real datasheets: who a rule covers (19.04, 22.01), what starts switched on, the printed core abilities.
 //
-// Run: node --test server/tests/calc-printed.test.mjs
+// Run: node --test web/apps/calc/tests/calc-printed.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

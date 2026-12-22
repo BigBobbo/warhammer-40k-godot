@@ -1,6 +1,6 @@
 // The official points (Games Workshop Munitorum Field Manual, calc/mfm-points-data.mjs made by
 // scripts/40kdc/gen_calc_mfm_points.mjs) on the calculator's rules data (calc/adapter.mjs applyMfmPoints).
-// Run: node --test server/tests/calc-mfm-points.test.mjs
+// Run: node --test web/apps/calc/tests/calc-mfm-points.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
