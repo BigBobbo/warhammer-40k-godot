@@ -30,7 +30,7 @@ const data = loadAiData();
 const engine: EngineContext = createContext({ registry: new PhaseRegistry([]) });
 const bundles = new Map<string, Obj>();
 const bundle = (f: string): Obj => {
-  if (!bundles.has(f)) bundles.set(f, readOracleBundle(f)); // the 2.0.0 recording the golden was exported against
+  if (!bundles.has(f)) bundles.set(f, readOracleBundle(f));
   return bundles.get(f)!;
 };
 const stateOf = (f: string, key: string): Obj => structuredClone(key === 'initial' ? bundle(f).initial_snapshot : bundle(f).snapshots[key]);

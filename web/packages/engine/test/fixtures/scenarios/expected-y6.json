@@ -20,11 +20,6 @@
    "at": 10,
    "cause": "Godot parity: fails in Godot too \u2014 40k/tests/scenarios/_known_failures.txt BUG-11 (FormationsPhase's 11e validator ignores the Boyz Bodyguard 'Extra Leader Attachment'); the engine's formations.ts mirrors FormationsPhase.gd:239-249. Owner: Godot bug, not a port defect"
   },
-  "ork11e_enh_kaptins_hat": {
-   "outcome": "unsupported",
-   "at": 7,
-   "cause": "setup (Y2, porting setup availableActions): REDEPLOYMENT has no availableActions on its PhaseHandler yet (the harness picks it up generically once it exists)"
-  },
   "sm11e_ab_a_fight_cards": {
    "outcome": "fail",
    "at": 5,

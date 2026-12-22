@@ -17,15 +17,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { REPLAY_DIR } from './support/setup-oracle.ts';
+import { REPLAY_DIR, oracleBundlePath } from './support/setup-oracle.ts';
+// The AI driver is checked against the recording its Godot run produced in the 2.0.0 export
+// (replay-legacy-2.0/ for the codex-free games R1 re-recorded with exporter 2.1.0): the 2.1.0
+// re-recordings add the phase-completing actions (END_COMMAND ...) as recorded steps, which this
+// driver does not submit yet (it stops at cf_g01 #30 END_COMMAND on them).
 import { loadRecordedMissions, replayOne } from '../scripts/ai-replay.ts';
-import { join } from 'node:path';
 
 const bundles = readdirSync(REPLAY_DIR).filter((f) => f.endsWith('.json.gz')).sort();
 
 for (const file of bundles) {
   test(`AI driver reproduces Godot's game: ${file}`, () => {
-    const r = replayOne(join(REPLAY_DIR, file));
+    const r = replayOne(oracleBundlePath(file));
     const s = r.stop;
     assert.ok(s === null || s.reason === 'not_ported', `${file}: ${s?.reason} at #${s?.index}: ${s?.detail}`);
     // Setup (deployment through the first-turn roll-off) is always reproduced.
@@ -37,8 +40,8 @@ const SHOOTING = 8;
 for (const file of bundles) {
   test(`AI driver + recorded-missions stand-in: ${file}`, async () => {
     await loadRecordedMissions();
-    const base = replayOne(join(REPLAY_DIR, file)).matched;
-    const r = replayOne(join(REPLAY_DIR, file), false, true);
+    const base = replayOne(oracleBundlePath(file)).matched;
+    const r = replayOne(oracleBundlePath(file), false, true);
     const s = r.stop;
     assert.ok(s === null || s.reason === 'not_ported', `${file}: ${s?.reason} at #${s?.index}: ${s?.detail}`);
     assert.ok(r.matched >= base, `${file}: ${r.matched} < ${base} without the stand-in`);

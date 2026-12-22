@@ -105,10 +105,14 @@ export interface SegmentReport {
   actionsReplayed: number;
   /** Phase steps matched (the entry, the exit, and any auto-skipped phase in between). */
   phaseChangesMatched: number;
-  /** Phase-completing actions the replayer inferred (bundles before exporter 2.1.0; 0 when the bundle records them). */
-  inferredActions?: number;
   status: SegmentStatus;
   stop: ReplayStop | null;
+  /**
+   * Actions the engine sent that Godot never recorded (ReplayReport.inferredActions): the
+   * phase-completing actions inferred for bundles before exporter 2.1.0; 0 when the bundle
+   * records them.
+   */
+  inferredActions?: number;
   /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
   exitCheck?: ExitCheck;
   /**
@@ -405,8 +409,8 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       // (the step before it was in that phase). A run can span several phases (SCOUT -> COMMAND
       // auto-completions, then the completing action of COMMAND).
       for (let r = k - 1; r >= 0 && steps[r].kind === 'phase'; r--) {
-        const before = r === 0 ? Number(source.initialState.meta?.phase ?? -1) : steps[r - 1].phase;
-        if (before === steps[k].processedInPhase && exitSteps.has(r)) {
+        const leftPhase = r === 0 ? Number(source.initialState.meta?.phase ?? -1) : steps[r - 1].phase;
+        if (leftPhase === steps[k].processedInPhase && exitSteps.has(r)) {
           afterExit.set(r, cloneValue(godot));
           break;
         }
@@ -471,7 +475,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
         const lEntry: SegmentEntry = { ...lEntry0, aiWindowDecisionCursor: entryDecisionCursor(source, lEntry0, fromPhase, false) };
         const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
         const wrep = newReport(source, 'engine');
-        let warmAtPrev: State['phase_state'] | null = null;
+        let cutLocal: State['phase_state'] | null = null;
         try {
           startPhase(wctx, warm);
           opts.atHashPoint?.(warm, steps[L]);
@@ -480,21 +484,32 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
             wrep.status = 'stopped';
             wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'hash_mismatch', detail: `re-entering ${phaseName(fromPhase)} from Godot's state after its entry: ${counterOk ? 'state hash differs' : `RNG counter ${wctx.seeds.counter}, Godot ${steps[L].rngCounterAfter}`}` };
           } else if (L + 1 <= prevStep) {
-            // The members as they were at the last step's hash point (Godot's state there): what that
-            // action did after action_taken (e.g. Shooting's kill scan, which marks _kill_reported_units)
-            // is re-run by the entry itself (PhaseHandler.afterRecordedAction), so it must not be in them.
-            const atPrev = (s: State, st: ReplayStep): void => {
-              if (st.step === prevStep) warmAtPrev = cloneValue(s.phase_state ?? null);
-              opts.atHashPoint?.(s, st);
+            // The members as they were at prevStep's hash point (action_taken): Godot's snapshot is cut
+            // there too, and the segment entry re-runs the part of that action after its hash point
+            // (afterRecordedAction, e.g. the Shooting kill scan) from Godot's state; taking them after
+            // that part would see its writes twice (a kill already in _kill_reported_units).
+            const atHash = opts.atHashPoint;
+            const warmOpts: ReplayOptions = {
+              beforeAction: opts.beforeAction,
+              checkExtendedHash: opts.checkExtendedHash,
+              atHashPoint: (s: State, st: ReplayStep) => {
+                atHash?.(s, st);
+                if (st.step === prevStep) cutLocal = cloneValue(s.phase_state ?? null);
+              },
             };
-            drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: { beforeAction: opts.beforeAction, atHashPoint: atPrev, checkExtendedHash: opts.checkExtendedHash }, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start' });
+            // Exporter 2.1.0: the action that completed the phase before it is recorded after its
+            // entry step (it belongs to that phase): applied from the recording, as on a 'start' entry.
+            const first = steps[L + 1];
+            const leadingCompletion = source.recordsPhaseCompletions === true && first?.kind === 'action' && first.phaseCompleting === true && first.processedInPhase !== fromPhase;
+            drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: warmOpts, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start', entryCompletionPending: leadingCompletion });
           }
         } catch (err) {
           wrep.status = 'stopped';
           wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'unported_rule', detail: String((err as Error).message ?? err) };
         }
-        if (wrep.status === 'complete' && Number(warm.meta?.phase) === fromPhase && warm.phase_state) {
-          state.phase_state = cloneValue(warmAtPrev ?? warm.phase_state);
+        const local = cutLocal ?? warm.phase_state;
+        if (wrep.status === 'complete' && Number(warm.meta?.phase) === fromPhase && local) {
+          state.phase_state = cloneValue(local);
           rep.leavingLocal = 'rebuilt';
         } else rep.leavingLocalStop = wrep.stop;
       }
@@ -531,7 +546,6 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     const res = drive({ source, ctx, mode: 'engine', playback: null, opts: segOpts, report, state, start: e, end, entry: entryKind });
     rep.actionsReplayed = report.actionsReplayed;
     rep.phaseChangesMatched = report.phaseChangesMatched;
-    if (report.inferredActions !== undefined) rep.inferredActions = report.inferredActions;
     rep.stop = report.stop;
     rep.inferredActions = report.inferredActions ?? 0;
     if (report.status === 'complete') continue;

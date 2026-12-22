@@ -49,15 +49,24 @@ export function readBundle(file: string): Obj {
   return JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(REPLAY_DIR, file)))));
 }
 
+/** The 2.0.0 recordings of the games test/fixtures/replay/ now holds as 2.1.0 re-recordings (engine test/support/bundle-path.ts oracleBundleUrl). */
+const LEGACY_REPLAY_DIR = join(REPLAY_DIR, '..', 'replay-legacy-2.0');
+
 /**
- * The bundle a Godot golden was exported AGAINST (snapshot keys / action indices): the 2.0.0
- * recording in engine test/fixtures/replay-legacy-2.0/ when it exists (exporter 2.1.0
- * re-recordings insert phase-completing actions, which shifts those indices), else readBundle.
- * Same rule as the engine's test/support/bundle-path.ts oracleBundleUrl.
+ * The bundle a Godot oracle was exported AGAINST, for goldens that address a bundle's
+ * snapshots by step index (godot-ai-setup.json.gz): exporter 2.1.0 re-recordings insert
+ * the phase-completing actions, which shifts those indices, so the 2.0.0 recording in
+ * replay-legacy-2.0/ wins when it exists (as the engine's oracleBundleUrl); else readBundle.
  */
 export function readOracleBundle(file: string): Obj {
-  const legacy = join(REPLAY_DIR, '..', 'replay-legacy-2.0', file);
+  const legacy = join(LEGACY_REPLAY_DIR, file);
   return existsSync(legacy) ? JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(legacy)))) : readBundle(file);
+}
+
+/** The path of the bundle readOracleBundle reads (the 2.0.0 recording when replay-legacy-2.0/ has it). */
+export function oracleBundlePath(file: string): string {
+  const legacy = join(LEGACY_REPLAY_DIR, file);
+  return existsSync(legacy) ? legacy : join(REPLAY_DIR, file);
 }
 
 export const SETUP_PHASES: ReadonlySet<number> = new Set([Phase.FORMATIONS, Phase.DEPLOYMENT, Phase.REDEPLOYMENT, Phase.ROLL_OFF, Phase.SCOUT, Phase.FIRST_TURN_ROLLOFF]);

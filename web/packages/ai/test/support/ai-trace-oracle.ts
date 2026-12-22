@@ -33,7 +33,7 @@ import { setAiSeed } from '../../src/rng.ts';
 import { GodotRng } from '@w40k/engine/rng';
 import { decide } from '../../src/decide.ts';
 import { decideWindowStratagem, evaluateFireOverwatch } from '../../src/reactive/window-stratagem.ts';
-import { ABILITY_EFFECTS, loadAiData, readBundle } from './setup-oracle.ts';
+import { ABILITY_EFFECTS, loadAiData, readOracleBundle } from './setup-oracle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- traces are untyped JSON
 type Obj = { [k: string]: any };
@@ -201,7 +201,7 @@ export function runTraceOracle(file: string, data: AiData = loadAiData(), opts: 
   const log = opts.log ?? (() => {});
   // A trace without a replay bundle (an exam run) carries every row's snapshot.
   const exam = name.startsWith('exam_');
-  const b: Obj = exam ? { actions: [], seed: { ai_seed: -1 } } : readBundle(file);
+  const b: Obj = exam ? { actions: [], seed: { ai_seed: -1 } } : readOracleBundle(file); // the 2.0.0 recording the trace was exported against
   const firstSnap = (trace.rows as Obj[]).find((r) => r.snapshot !== undefined)?.snapshot;
   const source: ReplaySource = exam
     ? { label: name, format: 'exam-trace', initialState: firstSnap, steps: [] } as unknown as ReplaySource
