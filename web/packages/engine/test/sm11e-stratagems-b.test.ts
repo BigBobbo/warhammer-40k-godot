@@ -15,10 +15,13 @@
 //     BEGIN_NORMAL_MOVE / reactive moves (MovementPhase, 2.12), the follow-up
 //     execution (strategic reserves placement, HAIL OF VENGEANCE shot): the
 //     window offers and the follow-up dicts are asserted instead;
-//   - SUPPRESSION VOLLEYS / ADAMANTINE TERROR battle-shock rolls:
-//     FactionAbilityManager.force_battle_shock_test needs
-//     CommandPhase._get_effective_leadership / _has_battle_shock_immunity
-//     (2.11): asserted to raise UnportedRuleError naming them;
+//   - SUPPRESSION VOLLEYS / ADAMANTINE TERROR battle-shock rolls read
+//     CommandPhase._get_effective_leadership / _has_battle_shock_immunity as
+//     ctx.services.CommandPhase (2.11, session Y2): without the service they
+//     raise UnportedRuleError naming it; with it the rolls are asserted. Until
+//     Y2's service is merged here the test injects COMMAND_PHASE_STANDIN
+//     (CommandPhase.gd:437 immunity; Ld = meta.stats.leadership through the
+//     codex leadership fold) — TEST SETUP, not the ported Command phase;
 //   - the GameEventLog (UI) line counts: the logger lines are asserted;
 //   - section I (AIDecisionMaker.decide_window_stratagem, AIPlayer): Phase 4.
 
@@ -34,6 +37,7 @@ import { objectiveSecuredBy, groupDistanceInches } from '../src/codex/astartes/c
 import { Tx } from '../src/core/tx.ts';
 import { cloneValue } from '../src/core/diff.ts';
 import { ork11eAbMods } from '../src/attack/faction.ts';
+import { forceBattleShockTest } from '../src/abilities/faction.ts';
 import { createAttackEnv } from '../src/attack/env.ts';
 import { resolveMeleeAttacks } from '../src/attack/melee.ts';
 import { resolveShoot } from '../src/attack/ranged.ts';
@@ -192,6 +196,37 @@ const phaseEnd = (p: number): void => {
   onPhaseEnd(ctx, S, new Tx(S), p);
 };
 const mods = (actor: Obj, target: Obj, melee: boolean, weapon: Obj = {}): Obj => ork11eAbMods({ ctx, state: S }, actor, target, weapon, melee, S);
+/**
+ * TEST SETUP standing in for ctx.services.CommandPhase (Y2's
+ * src/phases/command/services.ts, not merged on this branch yet):
+ * _has_battle_shock_immunity as CommandPhase.gd:437-457, the Leadership as
+ * meta.stats.leadership through the codex leadership fold.
+ */
+const COMMAND_PHASE_STANDIN = {
+  _get_effective_leadership: (state: Obj, unitId: string): number => {
+    const u = state.units?.[unitId] ?? {};
+    return Number(ctx.codex.fold('leadership', env(ctx, state), u, Number(u.meta?.stats?.leadership ?? 7)));
+  },
+  _has_battle_shock_immunity: (keywords: unknown[], abilities: unknown[]): boolean => {
+    const im = (n: string): boolean => n === 'FEARLESS' || n === 'AND THEY SHALL KNOW NO FEAR';
+    return keywords.some((k) => im(String(k).toUpperCase())) || abilities.some((a) => im(String(a !== null && typeof a === 'object' ? ((a as Obj).name ?? '') : a).toUpperCase()));
+  },
+};
+
+/** Run `fn` with ctx.services.CommandPhase injected (and the seed set: RE.set_test_seed). */
+function withCommandPhase<T>(seed: number, fn: () => T): T {
+  const saved = ctx.services;
+  const savedSeeds = ctx.seeds;
+  ctx.services = { ...saved, CommandPhase: COMMAND_PHASE_STANDIN } as typeof saved;
+  ctx.seeds = new SeedSource({ testModeSeed: seed });
+  try {
+    return fn();
+  } finally {
+    ctx.services = saved;
+    ctx.seeds = savedSeeds;
+  }
+}
+
 const logCount = (fragment: string): number => logger.lines.filter((l) => l.includes(fragment)).length;
 
 function translate(uid: string, dxIn: number, dyIn: number): void {
@@ -631,6 +666,46 @@ test('F. PURGATION PUSH / SUPPRESSION VOLLEYS / DOMINATION FIRE (unit_has_shot) 
     (e: unknown) => e instanceof UnportedRuleError && /CommandPhase/.test(String((e as Error).message)),
     'SUPPRESSION VOLLEYS: UnportedRuleError naming the Command phase battle-shock dependency',
   );
+  // r_sv: with the Command phase service.
+  {
+    resetUsage();
+    delete flags('U_FLASH_GITZ_A').battle_shocked;
+    const cpSv = cp(1);
+    const r = withCommandPhase(77, () => use(1, sv, 'U_ERADICATOR_SQUAD_WITH_HEAVY_BOLTERS_A', { window_id: w, unit_id: 'U_ERADICATOR_SQUAD_WITH_HEAVY_BOLTERS_A', hit_unit_ids: ['U_FLASH_GITZ_A'], secondary_id: 'U_FLASH_GITZ_A' }));
+    assert.ok(r.success && cp(1) === cpSv - 1, `USE SUPPRESSION VOLLEYS succeeds, CP -1: ${r.error ?? ''}`);
+    assert.ok(logCount('SUPPRESSION VOLLEYS: ') >= 1 && logCount('battle-shock roll') >= 1, 'Game Log: a battle-shock roll at -1');
+    const line = logger.lines.filter((l) => l.includes('SUPPRESSION VOLLEYS: ') && l.includes('makes a battle-shock roll')).at(-1) ?? '';
+    const m = /makes a battle-shock roll: \[(\d), (\d)\] -1 = (-?\d+) vs Ld (\d+) — (passed|FAILED, battle-shocked)/.exec(line);
+    assert.ok(m !== null, `the roll line: ${line}`);
+    const [d1, d2, total, ld] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+    assert.equal(total, d1 + d2 - 1, '2D6 -1');
+    assert.equal(flags('U_FLASH_GITZ_A').battle_shocked === true, total < ld, 'battle-shocked exactly when the roll fails');
+    // -1 applied: over seeds the failure rate is higher than an unmodified test.
+    let failsMod = 0;
+    let failsPlain = 0;
+    const gitz = unit('U_FLASH_GITZ_A');
+    for (let sd = 500; sd < 560; sd++) {
+      for (const mod of [-1, 0]) {
+        delete flags('U_FLASH_GITZ_A').battle_shocked;
+        const seeds = new SeedSource({ testModeSeed: sd });
+        let g: ReturnType<typeof seeds.make> | null = null;
+        const rng = { randi_range: (a: number, b: number): number => (g ??= seeds.make()).randiRange(a, b) };
+        const fr = forceBattleShockTest(ctx, S, new Tx(S), 'U_FLASH_GITZ_A', COMMAND_PHASE_STANDIN._get_effective_leadership(S, 'U_FLASH_GITZ_A'), rng, mod, 't');
+        if (!fr.passed) mod === -1 ? failsMod++ : failsPlain++;
+      }
+    }
+    delete flags('U_FLASH_GITZ_A').battle_shocked;
+    assert.ok(failsMod >= failsPlain && failsMod > 0, `the -1 makes battle-shock more likely (${failsMod} vs ${failsPlain} fails / 60)`);
+    // Immune (FEARLESS / AND THEY SHALL KNOW NO FEAR, CommandPhase.gd:437): no roll, no change.
+    resetUsage();
+    const kw = gitz.meta.keywords;
+    gitz.meta.keywords = [...(kw ?? []), 'FEARLESS'];
+    const before = cloneValue(S.units['U_FLASH_GITZ_A']);
+    const ri = withCommandPhase(77, () => use(1, sv, 'U_ERADICATOR_SQUAD_WITH_HEAVY_BOLTERS_A', { window_id: w, unit_id: 'U_ERADICATOR_SQUAD_WITH_HEAVY_BOLTERS_A', hit_unit_ids: ['U_FLASH_GITZ_A'], secondary_id: 'U_FLASH_GITZ_A' }));
+    assert.ok(ri.success && logCount('is immune to battle-shock — no roll') >= 1, `immune: SUPPRESSION VOLLEYS still used, no roll: ${ri.error ?? ''}`);
+    assert.deepEqual(S.units['U_FLASH_GITZ_A'], before, 'immune: the unit is unchanged');
+    gitz.meta.keywords = kw;
+  }
   // DOMINATION FIRE.
   stage(ACTIVE);
   phase(PHASE_SHOOTING);
@@ -754,6 +829,18 @@ test('H. ARMOURED IMPACT / ADAMANTINE TERROR / GUNSHIP EXTRACTION', () => {
     (err: unknown) => err instanceof UnportedRuleError && /CommandPhase/.test(String((err as Error).message)),
     'ADAMANTINE TERROR: the battle-shock roll raises UnportedRuleError (Command phase, 2.11)',
   );
+  {
+    resetUsage();
+    delete flags('U_MEGANOBZ_A').battle_shocked;
+    const n = logCount('ADAMANTINE TERROR: ');
+    const r2 = withCommandPhase(77, () => use(1, at, 'U_REDEMPTOR_DREADNOUGHT_A', { window_id: 'fight_phase_start' }));
+    assert.ok(r2.success, `USE ADAMANTINE TERROR succeeds: ${r2.error ?? ''}`);
+    assert.ok(logCount('ADAMANTINE TERROR: ') > n && logCount('Meganobz') >= 1, 'the Meganobz made a battle-shock roll at -1 (Game Log)');
+    const line = logger.lines.filter((l) => l.includes('ADAMANTINE TERROR: ') && l.includes('battle-shock roll')).at(-1) ?? '';
+    const m = /\[(\d), (\d)\] -1 = (-?\d+) vs Ld (\d+)/.exec(line);
+    assert.ok(m !== null, `the roll line: ${line}`);
+    assert.equal(flags('U_MEGANOBZ_A').battle_shocked === true, Number(m[3]) < Number(m[4]), 'battle-shocked exactly when the roll fails');
+  }
   stage(REACTIVE);
   phase(PHASE_FIGHT);
   assert.ok(offerTargets(offers(2, 'fight_phase_start', { phase: 'fight' }), sid(2, CSV_ADAMANTINE)).includes('U_REDEMPTOR_DREADNOUGHT_A'), "ADAMANTINE TERROR also in the opponent's Fight phase");

@@ -30,8 +30,9 @@ import { modelGapToObjectiveRangePx } from '../../missions/objectiveRange.ts';
 import { secureObjective } from '../../missions/secured.ts';
 import { missionState } from '../../missions/state.ts';
 import { stateTerrainPieces } from '../../missions/util.ts';
-import { unported } from '../../phases/unported.ts';
 import { createAttackEnv } from '../../attack/env.ts';
+import { forceBattleShockTest } from '../../abilities/faction.ts';
+import { commandPhaseQueries, withScratch } from '../custodes/common.ts';
 import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import { getEligibleTargets } from '../../rules/targeting.ts';
 import type { HookEnv } from '../hooks.ts';
@@ -66,6 +67,9 @@ import type { SmCodexGroup } from './group-api.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
+const arrOr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/** Godot str() of an int Array. */
+const gdIntArr = (a: readonly number[]): string => `[${a.join(', ')}]`;
 const ITEM = '3.6 Space Marines stratagems';
 
 export const CSV_GUNSHIP = 'gunship-extraction-terminator-storm-force';
@@ -146,12 +150,13 @@ function doctrine(state: Dict, unitId: string, d: string): boolean {
 }
 
 /**
- * SMCodexBAction._shock_immune (:688): CommandPhase._has_battle_shock_immunity
- * (FEARLESS / And They Shall Know No Fear) — the Command phase (checklist 2.11)
- * owns it; not ported yet.
+ * SMCodexBAction._shock_immune (:672): CommandPhase._has_battle_shock_immunity
+ * (FEARLESS / And They Shall Know No Fear) over the unit's meta, through
+ * ctx.services.CommandPhase (2.11).
  */
-function shockImmune(_state: Dict, unitId: string): boolean {
-  return unported(ITEM, 'SMCodexBAction._shock_immune -> CommandPhase._has_battle_shock_immunity (2.11 Command phase)', unitId);
+function shockImmune(env: HookEnv, state: Dict, unitId: string): boolean {
+  const meta = dictOr(unit(state, unitId).meta);
+  return commandPhaseQueries(env)._has_battle_shock_immunity(arrOr(meta.keywords), arrOr(meta.abilities));
 }
 
 /** SMCodexBAction._engaged_enemy_heads (:694). */
@@ -558,19 +563,34 @@ function armouredImpact(env: HookEnv, player: number, head: string, ctx: Dict): 
 }
 
 /**
- * SMCodexBAction._battle_shock_diffs (:567): battle-shock rolls at -1 for each
+ * SMCodexBAction._battle_shock_diffs (:581): battle-shock rolls at -1 for each
  * unit (immune units make no roll) through
- * FactionAbilityManager.force_battle_shock_test, which reads
- * CommandPhase._get_effective_leadership (2.11 Command phase): not ported yet.
+ * FactionAbilityManager.force_battle_shock_test, Leadership from
+ * CommandPhase._get_effective_leadership (ctx.services.CommandPhase, 2.11).
+ * Godot applied each failed roll to GameState before the next unit's test:
+ * the tests run on a scratch copy and the hook returns every applied change.
+ * One RulesEngine.make_rng() per roll, made after the MOB MENTALITY return.
  */
 function battleShockDiffs(env: HookEnv, player: number, unitIds: string[], source: string): Change[] {
-  const diffs: Change[] = [];
-  for (const eid of unitIds) {
-    let line = `${source}: ${groupLabel(env.state, eid)}`;
-    if (shockImmune(env.state, eid)) line += ' is immune to battle-shock — no roll';
-    else unported(ITEM, 'FactionAbilityManager.force_battle_shock_test (CommandPhase._get_effective_leadership, 2.11 Command phase)', `${source} on ${eid}`);
-    log(env, player, line);
-  }
+  const lines: string[] = [];
+  const { diffs } = withScratch(env.state, (s) => {
+    for (const eid of unitIds) {
+      let line = `${source}: ${groupLabel(s.state, eid)}`;
+      if (shockImmune(env, s.state, eid)) line += ' is immune to battle-shock — no roll';
+      else {
+        const ld = commandPhaseQueries(env)._get_effective_leadership(s.state, eid);
+        let g: ReturnType<HookEnv['ctx']['seeds']['make']> | null = null;
+        const rng = { randi_range: (a: number, b: number): number => (g ??= env.ctx.seeds.make()).randiRange(a, b) };
+        const r = forceBattleShockTest(env.ctx, s.state, s.tx, eid, ld, rng, -1, source);
+        const dice = arrOr(r.dice) as number[];
+        if (gbool(r.auto_passed ?? false)) env.ctx.logger.info(`FactionAbilityManager: ${source} — forced Battle-shock test for ${eid} AUTO-PASSED (MOB MENTALITY)`);
+        else env.ctx.logger.info(`FactionAbilityManager: ${source} — forced Battle-shock test for ${eid}: ${dice[0]}+${dice[1]}-1=${gint(r.total ?? 0)} vs Ld ${gint(r.leadership ?? 0)} -> ${gbool(r.passed ?? true) ? 'PASSED' : 'FAILED (battle-shocked)'}${gstr(r.rerolled_by ?? '') !== '' ? ` (re-rolled: ${gstr(r.rerolled_by)})` : ''}`);
+        line += ` makes a battle-shock roll: ${gdIntArr(arrOr(r.dice) as number[])} -1 = ${gint(r.total ?? 0)} vs Ld ${gint(r.leadership ?? 0)} — ${gbool(r.passed ?? true) ? 'passed' : 'FAILED, battle-shocked'}`;
+      }
+      lines.push(line);
+    }
+  });
+  for (const line of lines) log(env, player, line);
   return diffs;
 }
 
@@ -806,7 +826,7 @@ export const smCodexBAction: SmCodexGroup = {
       }
       case CSV_SUPPRESSION: {
         const e = pickHit(state, player, ctx);
-        return e !== '' && !isBattleShocked(unit(state, e)) && !shockImmune(state, e) ? 2.1 : 0.0;
+        return e !== '' && !isBattleShocked(unit(state, e)) && !shockImmune(env, state, e) ? 2.1 : 0.0;
       }
       case CSV_STAND:
         return controlledObjectives(state, uid, player).length > 0 ? 2.3 : 0.0;
@@ -821,7 +841,7 @@ export const smCodexBAction: SmCodexGroup = {
         return g > 0.0 && g <= (doctrine(state, uid, 'tactical') ? 6.0 : 2.0) ? 2.2 : 0.0;
       }
       case CSV_ADAMANTINE:
-        for (const eid of engagedEnemyHeads(state, uid)) if (!isBattleShocked(unit(state, eid)) && !shockImmune(state, eid)) return 2.2;
+        for (const eid of engagedEnemyHeads(state, uid)) if (!isBattleShocked(unit(state, eid)) && !shockImmune(env, state, eid)) return 2.2;
         return 0.0;
       case CSV_UPSTOPPABLE: {
         const targets = ctx?.target_unit_ids;
