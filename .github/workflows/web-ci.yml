@@ -8,8 +8,8 @@
 # deploy-server.yml calls this workflow (workflow_call) and deploys only when it passes.
 #
 # Jobs:
-#   unit (1..4)  node --test shards of the builder, calc and terrain suites, the parser test, and
-#                the web/packages tests. Each suite writes its own TAP file for the guard.
+#   unit (1..4)  node --test shards of the builder, calc, terrain and static suites, the parser
+#                test, and the web/packages tests. Each suite writes its own TAP file for the guard.
 #   build        stub until S5 (kept so the job name is stable for branch protection).
 #   smoke        server/tests/smoke.sh against a local relay: the same script the deploy runs
 #                against production after each deploy, so it cannot rot unnoticed.
@@ -117,6 +117,9 @@ jobs:
           run_suite builder "tests/!(calc-|terrain-|static)*.test.mjs"
           run_suite calc "tests/calc-*.test.mjs" tests/terrain-version.test.mjs
           run_suite terrain "tests/terrain-*.test.mjs"
+          # S2: characterisation of the relay's static serving (one file: shard 1 runs it, the others
+          # report 0 tests, which the guard sums).
+          run_suite static tests/static.test.mjs
           exit $status
 
       # The *.test.mjs globs miss it: a classic-script test run on its own.
