@@ -32,13 +32,13 @@ import { completePhase } from '../../core/phase-machine.ts';
 import { str as gdStr, gdFormat } from '../../compat/format.ts';
 import { Phase, UnitStatus } from '../../state/schema.ts';
 import { attachedUnitTargetId } from '../../rules/attached.ts';
-import { attachedUnitComponentIds, generateWeaponId, getUnitWeapons } from '../../data/loadout/stamping.ts';
+import { attachedUnitComponentIds, getUnitWeapons } from '../../data/loadout/stamping.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
 import { getEligibleTargets } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
 import { validateShoot } from '../../validate/shoot.ts';
-import { isAssaultWeapon, isMonsterOrVehicle, isPistolWeapon, weaponDataHasExtraAttacks } from '../../weapons/keywords.ts';
+import { isAssaultWeapon, isMonsterOrVehicle, isPistolWeapon } from '../../weapons/keywords.ts';
 import { getWeaponProfile } from '../../weapons/catalog.ts';
 import { hasEffectAdvanceAndShoot, hasEffectFallBackAndShoot } from '../../effects/query.ts';
 import { clearAllEffectFlagsChanges } from '../../effects/primitives.ts';
@@ -55,7 +55,7 @@ import { onPhaseEnd as uamOnPhaseEnd, onPhaseStart as uamOnPhaseStart } from '..
 import { onPhaseEnd as stratOnPhaseEnd } from '../../stratagems/effects.ts';
 import { canUseStratagem } from '../../stratagems/validate.ts';
 import { useStratagem } from '../../stratagems/use.ts';
-import { getStratagem, usageCount } from '../../stratagems/registry.ts';
+import { getStratagem } from '../../stratagems/registry.ts';
 import { getReactiveStratagemsForShooting } from '../../stratagems/offers.ts';
 import { executeGrenade } from '../../stratagems/core/shooting-command.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
@@ -66,6 +66,7 @@ import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, save
 import { unported } from '../unported.ts';
 import { defaultLocals, dropLocals, flushLocals, localsFor, resetLocals, SECTION } from './locals.ts';
 import type { Locals } from './locals.ts';
+import * as I from './interactive.ts';
 import { loadoutOf, secondaryMissions, withShootingStratagemRules } from './ports.ts';
 
 export type Dict = { [key: string]: any };
@@ -158,7 +159,7 @@ export class ShootingPhase {
     if (this.txOrNull !== null) return localsFor(this.state, this.txOrNull);
     if (this._roLocals === null) {
       const cur = this.state.phase_state?.[SECTION];
-      this._roLocals = (isDict(cur) ? structuredClone(cur) : defaultLocals()) as Locals;
+      this._roLocals = (isDict(cur) ? { ...defaultLocals(), ...structuredClone(cur) } : defaultLocals()) as Locals;
     }
     return this._roLocals;
   }
@@ -1866,48 +1867,60 @@ export class ShootingPhase {
     });
   }
 
-  // ── not yet ported here (filled in by the interactive-path port) ─────
-  validateAssignTarget(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_assign_target'); }
-  validateConfirmTargets(): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_confirm_targets'); }
-  validateResolveWeaponSequence(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_resolve_weapon_sequence'); }
-  validateCancelWeaponOrder(): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_cancel_weapon_order'); }
-  validateApplySaves(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_apply_saves'); }
-  validateAllocateSaves(_a: Action): Validation { return unported('2.13 shooting', 'ALLOCATE_SAVES'); }
-  validateContinueSequence(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_continue_sequence'); }
-  validateStagedContinue(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_staged_continue'); }
-  validateCompleteShootingForUnit(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_complete_shooting_for_unit'); }
+  /** _is_unit_destroyed (ShootingPhase.gd:4816). */
+  isUnitDestroyed(unitId: string): boolean {
+    const unit = this.getUnit(unitId);
+    if (Object.keys(unit).length === 0) return true;
+    const models = arrOf(unit.models);
+    if (models.length === 0) return true;
+    for (const m of models) if (truthy(m.alive ?? true)) return false;
+    return true;
+  }
+
+  // ── the interactive path (interactive.ts) ───────────────────────────
+  validateAssignTarget(a: Action): Validation { return I.validateAssignTarget(this, a); }
+  validateConfirmTargets(): Validation { return I.validateConfirmTargets(this); }
+  validateResolveWeaponSequence(a: Action): Validation { return I.validateResolveWeaponSequence(this, a); }
+  validateCancelWeaponOrder(): Validation { return I.validateCancelWeaponOrder(this); }
+  validateApplySaves(a: Action): Validation { return I.validateApplySaves(this, a); }
+  validateAllocateSaves(a: Action): Validation { return I.validateAllocateSaves(this, a); }
+  validateContinueSequence(_a: Action): Validation { return I.validateContinueSequence(this); }
+  validateStagedContinue(a: Action): Validation { return I.validateStagedContinue(this, a); }
+  validateCompleteShootingForUnit(a: Action): Validation { return I.validateCompleteShootingForUnit(this, a); }
+  processAssignTarget(a: Action): ProcessResult { return I.processAssignTarget(this, a); }
+  processClearAssignment(a: Action): ProcessResult { return I.processClearAssignment(this, a); }
+  processConfirmTargets(a: Action): ProcessResult { return I.processConfirmTargets(this, a); }
+  continueAfterReactiveStratagems(): ProcessResult { return I.continueAfterReactiveStratagems(this); }
+  processResolveShooting(a: Action): ProcessResult { return I.processResolveShooting(this, a); }
+  processResolveWeaponSequence(a: Action): ProcessResult { return I.processResolveWeaponSequence(this, a); }
+  processCancelWeaponOrder(): ProcessResult { return I.processCancelWeaponOrder(this); }
+  processApplySaves(a: Action): ProcessResult { return I.processApplySaves(this, a); }
+  processAllocateSaves(a: Action): ProcessResult { return I.processAllocateSaves(this, a); }
+  processContinueSequence(a: Action): ProcessResult { return I.processContinueSequence(this, a); }
+  stagedContinueToWounds(): ProcessResult { return I.stagedContinueToWounds(this); }
+  stagedContinueToSaves(): ProcessResult { return I.stagedContinueToSaves(this); }
+  processUseShootingReroll(a: Action): ProcessResult { return I.processUseShootingReroll(this, a); }
+  processFastFinishShooting(): ProcessResult { return I.processFastFinishShooting(this); }
+  processCompleteShootingForUnit(a: Action): ProcessResult { return I.processCompleteShootingForUnit(this, a); }
+  beginAiInteractiveSaves(u: string, s: number, r: Dict, d: Dict[]): ProcessResult { return I.beginAiInteractiveSaves(this, u, s, r, d); }
+
+  // ── not yet ported here (other modules of this folder) ───────────────
   validateUseStratagem(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_use_stratagem'); }
   validateStartAction(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_start_action'); }
   validateBurnObjective(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_burn_objective'); }
   validatePerformRitualAction(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_perform_ritual_action'); }
   validatePerformTerraformAction(_a: Action): Validation { return unported('2.13 shooting', 'ShootingPhase._validate_perform_terraform_action'); }
-  processAssignTarget(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_assign_target'); }
-  processClearAssignment(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_clear_assignment'); }
-  processConfirmTargets(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_confirm_targets'); }
-  continueAfterReactiveStratagems(): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._continue_after_reactive_stratagems'); }
-  processResolveShooting(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_resolve_shooting'); }
-  processResolveWeaponSequence(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_resolve_weapon_sequence'); }
-  processCancelWeaponOrder(): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_cancel_weapon_order'); }
-  processApplySaves(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_apply_saves'); }
-  processAllocateSaves(_a: Action): ProcessResult { return unported('2.13 shooting', 'ALLOCATE_SAVES'); }
-  processContinueSequence(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_continue_sequence'); }
-  stagedContinueToWounds(): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._staged_continue_to_wounds'); }
-  stagedContinueToSaves(): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._staged_continue_to_saves'); }
-  processUseShootingReroll(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_use_shooting_reroll'); }
-  processFastFinishShooting(): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_fast_finish_shooting'); }
-  processCompleteShootingForUnit(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_complete_shooting_for_unit'); }
   processUseStratagem(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_use_stratagem'); }
   processStartAction(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_start_action'); }
   processBurnObjective(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_burn_objective'); }
   processPerformRitualAction(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_perform_ritual_action'); }
   processPerformTerraformAction(_a: Action): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._process_perform_terraform_action'); }
-  beginAiInteractiveSaves(_u: string, _s: number, _r: Dict, _d: Dict[]): ProcessResult { return unported('2.13 shooting', 'ShootingPhase._begin_ai_interactive_saves'); }
   computeFiringDeckPlan(_t: string, _e: string[]): Dict { return unported('2.13 shooting', 'ShootingPhase._compute_firing_deck_plan'); }
   applyFiringDeckLoan(_t: string, _l: unknown[]): void { unported('2.13 shooting', 'ShootingPhase._apply_firing_deck_loan'); }
-  usageMark(): number[] { return [usageCount(this.state, 1), usageCount(this.state, 2)]; }
-  extraAttacksInject(): void {
-    void weaponDataHasExtraAttacks;
-    void generateWeaponId;
+  /** _clear_firing_deck_loan (ShootingPhase.gd:6665). */
+  clearFiringDeckLoan(transportId: string): void {
+    const f = dictOf(this.getUnit(transportId).flags);
+    if (hasKey(f, 'firing_deck_weapons')) unported('2.13 shooting', 'ShootingPhase._clear_firing_deck_loan', transportId);
   }
 }
 

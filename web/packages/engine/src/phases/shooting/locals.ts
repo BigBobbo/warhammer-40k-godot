@@ -30,7 +30,8 @@ export function localsFor(state: State, tx: Tx): Locals {
   let l = working.get(tx);
   if (l === undefined) {
     const cur = state.phase_state?.[SECTION];
-    l = (cur && typeof cur === 'object' ? structuredClone(cur) : defaultLocals()) as Locals;
+    // A section written by an older build (or a hand-made state) lacks newer members: defaults first.
+    l = (cur && typeof cur === 'object' ? { ...defaultLocals(), ...structuredClone(cur) } : defaultLocals()) as Locals;
     working.set(tx, l);
   }
   return l;
