@@ -87,3 +87,8 @@ export function gdLt(a: unknown, b: unknown): boolean {
 export function stableSort<T>(arr: T[], less: (a: T, b: T) => boolean): T[] {
   return arr.sort((a, b) => (less(a, b) ? -1 : less(b, a) ? 1 : 0));
 }
+
+/** `sub in s` / s.contains(sub): Godot's String::find returns -1 for an empty needle, so "" is never contained. */
+export function gdContains(s: string, sub: string): boolean {
+  return sub.length > 0 && s.includes(sub);
+}
