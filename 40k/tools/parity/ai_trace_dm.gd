@@ -14,20 +14,17 @@ static var action_count: int = 0      # PhaseManager.phase_action_taken seen so 
 static var phase_event_count: int = 0 # phase_changed seen so far (set by the exporter)
 static var state_hash_fn: Callable = Callable()
 
-# The AIDecisionMaker statics a decision reads besides its arguments (port
-# inventory ai.md §3). Thinking / record / profiling buffers are left out.
-const MEM_KEYS := [
-	"_focus_fire_plan", "_focus_fire_plan_built", "_focus_fire_plan_logged", "_grenade_evaluated",
-	"_phase_plan", "_phase_plan_built", "_phase_plan_round",
-	"_movement_intents", "_movement_recorded_units", "_turn_movement_plan", "_movement_plan_logged",
-	"_fight_order_plan", "_fight_order_plan_built", "_fight_order_logged", "_fight_attack_retry_count",
-	"_secondary_awareness_p1", "_secondary_awareness_p2", "_secondary_awareness_round_p1", "_secondary_awareness_round_p2",
-	"_primary_awareness_p1", "_primary_awareness_p2", "_primary_awareness_round_p1", "_primary_awareness_round_p2",
-	"_failed_disembark_unit_ids", "_charge_coordination", "_charge_coordination_round",
-	"_fight_coordination", "_fight_coordination_round", "_bodyguards_with_leaders",
-	"_army_archetype_cache", "_army_archetype_detected", "_current_player",
-	"_plan_released_earmarks", "_last_unit_order", "_suggest_focus_unit_id",
-]
+# The exporter cannot assign a script's static vars from outside (GDScript
+# resource), so it calls these.
+static func set_state_hash_fn(c: Callable) -> void:
+	state_hash_fn = c
+
+static func set_counts(actions: int, phase_events: int) -> void:
+	action_count = actions
+	phase_event_count = phase_events
+
+static func get_trace() -> Array:
+	return trace
 
 static func _canon(v):
 	match typeof(v):
@@ -72,9 +69,45 @@ static func _canon(v):
 			return v
 
 static func _mem() -> Dictionary:
+	# The AIDecisionMaker statics a decision reads besides its arguments (port
+	# inventory ai.md §3); thinking / record / profiling buffers are left out.
+	# (GDScript cannot reflect static vars by name, hence the explicit list.)
 	var m := {}
-	for k in MEM_KEYS:
-		m[k] = _canon(AIDecisionMaker.get(k))
+	m["_focus_fire_plan"] = _canon(AIDecisionMaker._focus_fire_plan)
+	m["_focus_fire_plan_built"] = _canon(AIDecisionMaker._focus_fire_plan_built)
+	m["_focus_fire_plan_logged"] = _canon(AIDecisionMaker._focus_fire_plan_logged)
+	m["_grenade_evaluated"] = _canon(AIDecisionMaker._grenade_evaluated)
+	m["_phase_plan"] = _canon(AIDecisionMaker._phase_plan)
+	m["_phase_plan_built"] = _canon(AIDecisionMaker._phase_plan_built)
+	m["_phase_plan_round"] = _canon(AIDecisionMaker._phase_plan_round)
+	m["_movement_intents"] = _canon(AIDecisionMaker._movement_intents)
+	m["_movement_recorded_units"] = _canon(AIDecisionMaker._movement_recorded_units)
+	m["_turn_movement_plan"] = _canon(AIDecisionMaker._turn_movement_plan)
+	m["_movement_plan_logged"] = _canon(AIDecisionMaker._movement_plan_logged)
+	m["_fight_order_plan"] = _canon(AIDecisionMaker._fight_order_plan)
+	m["_fight_order_plan_built"] = _canon(AIDecisionMaker._fight_order_plan_built)
+	m["_fight_order_logged"] = _canon(AIDecisionMaker._fight_order_logged)
+	m["_fight_attack_retry_count"] = _canon(AIDecisionMaker._fight_attack_retry_count)
+	m["_secondary_awareness_p1"] = _canon(AIDecisionMaker._secondary_awareness_p1)
+	m["_secondary_awareness_p2"] = _canon(AIDecisionMaker._secondary_awareness_p2)
+	m["_secondary_awareness_round_p1"] = _canon(AIDecisionMaker._secondary_awareness_round_p1)
+	m["_secondary_awareness_round_p2"] = _canon(AIDecisionMaker._secondary_awareness_round_p2)
+	m["_primary_awareness_p1"] = _canon(AIDecisionMaker._primary_awareness_p1)
+	m["_primary_awareness_p2"] = _canon(AIDecisionMaker._primary_awareness_p2)
+	m["_primary_awareness_round_p1"] = _canon(AIDecisionMaker._primary_awareness_round_p1)
+	m["_primary_awareness_round_p2"] = _canon(AIDecisionMaker._primary_awareness_round_p2)
+	m["_failed_disembark_unit_ids"] = _canon(AIDecisionMaker._failed_disembark_unit_ids)
+	m["_charge_coordination"] = _canon(AIDecisionMaker._charge_coordination)
+	m["_charge_coordination_round"] = _canon(AIDecisionMaker._charge_coordination_round)
+	m["_fight_coordination"] = _canon(AIDecisionMaker._fight_coordination)
+	m["_fight_coordination_round"] = _canon(AIDecisionMaker._fight_coordination_round)
+	m["_bodyguards_with_leaders"] = _canon(AIDecisionMaker._bodyguards_with_leaders)
+	m["_army_archetype_cache"] = _canon(AIDecisionMaker._army_archetype_cache)
+	m["_army_archetype_detected"] = _canon(AIDecisionMaker._army_archetype_detected)
+	m["_current_player"] = _canon(AIDecisionMaker._current_player)
+	m["_plan_released_earmarks"] = _canon(AIDecisionMaker._plan_released_earmarks)
+	m["_last_unit_order"] = _canon(AIDecisionMaker._last_unit_order)
+	m["_suggest_focus_unit_id"] = _canon(AIDecisionMaker._suggest_focus_unit_id)
 	var r: RandomNumberGenerator = AIDecisionMaker._ai_rng
 	# uint64 as decimal strings (JSON numbers lose bits past 2^53).
 	m["_ai_rng"] = null if r == null else {"seed": str(r.seed), "state": str(r.state)}

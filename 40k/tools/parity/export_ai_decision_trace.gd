@@ -35,6 +35,7 @@ var _hooked := false
 var _done := false
 var _t0 := 0
 var _actions := 0
+var _phases := 0
 
 func _initialize() -> void:
 	_t0 = Time.get_ticks_msec()
@@ -78,7 +79,7 @@ func _try_hook() -> void:
 		return
 	pm.phase_action_taken.connect(_on_action)
 	pm.phase_changed.connect(_on_phase)
-	_dm.state_hash_fn = Callable(nm, "compute_state_hash")
+	_dm.set_state_hash_fn(Callable(nm, "compute_state_hash"))
 	for seat in [1, 2]:
 		if not ai.set_seat_decision_maker(seat, DM_PATH):
 			printerr("[AITrace] could not install the recording decision maker")
@@ -89,10 +90,11 @@ func _try_hook() -> void:
 
 func _on_action(_action: Dictionary) -> void:
 	_actions += 1
-	_dm.action_count = _actions
+	_dm.set_counts(_actions, _phases)
 
 func _on_phase(_p) -> void:
-	_dm.phase_event_count += 1
+	_phases += 1
+	_dm.set_counts(_actions, _phases)
 
 func _finish(status: String) -> void:
 	if _done:
@@ -109,7 +111,7 @@ func _finish(status: String) -> void:
 		"bench_args": _bench_args,
 		"actions": _actions,
 		"note": "rows[i]: one call into the seat decision maker, in call order. action_index = recorded actions before the call (the bundle action the decision becomes, when accepted); phase_events_before = phase changes before it; state_hash = NetworkManager.compute_state_hash() at the call; mem_before = AIDecisionMaker statics before the call (dicts with non-String keys as {__dict__, __key_types__}; RNG seed/state as decimal strings). Dicts keep Godot insertion order.",
-		"rows": _dm.trace,
+		"rows": _dm.get_trace(),
 	}
 	var dir := _out.get_base_dir()
 	if dir != "":
@@ -123,7 +125,7 @@ func _finish(status: String) -> void:
 	_json(out, parts)
 	fh.store_string("".join(parts))
 	fh.close()
-	print("[AITrace] %s: %d rows, %d actions, wrote %s in %.0fs" % [status, _dm.trace.size(), _actions, _out, (Time.get_ticks_msec() - _t0) / 1000.0])
+	print("[AITrace] %s: %d rows, %d actions, wrote %s in %.0fs" % [status, _dm.get_trace().size(), _actions, _out, (Time.get_ticks_msec() - _t0) / 1000.0])
 	print("[AITrace] DONE")
 	quit(0)
 
