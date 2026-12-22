@@ -848,11 +848,11 @@ export function modelOc(env: HookEnv, u: Dict, model: Dict, oc: number): number 
 export function terrorTroopsSource(env: HookEnv, u: Dict, model: Dict): string {
   const owner = gint(u.owner, 0);
   const all = units(env.state);
-  for (const rid in all) {
-    if (!Object.hasOwn(all, rid)) continue;
+  // Only the Terror Troops units can apply (has() first: every check here is a pure read; holderIds caches them per state epoch).
+  for (const rid of C.holderIds(env.state, 'smc:terror_troops', (r) => has(env, r, 'terror_troops'))) {
     const r = dictOr(all[rid]);
     const ro = gint(r.owner, 0);
-    if (ro === owner || ro === 0 || !has(env, r, 'terror_troops') || !C.isOnBattlefield(r)) continue;
+    if (ro === owner || ro === 0 || !C.isOnBattlefield(r)) continue;
     if (unitDistanceInches({ models: [model] }, r) <= TERROR_RANGE_IN + 0.001) return rid;
   }
   return '';

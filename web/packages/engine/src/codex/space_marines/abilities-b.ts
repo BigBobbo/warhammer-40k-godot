@@ -18,7 +18,7 @@ import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffs, inPlaceDiffsOn, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
+import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, holderIds, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
 import {
   CHAMELEOLINE_DETECTION_IN,
   F_ACUMEN,
@@ -320,12 +320,11 @@ export function modelOc(env: HookEnv, u: Dict, _model: Dict, oc: number): number
   if (!isDict(u) || noKeys(u) || oc <= 0) return oc;
   const uid = uidOf(u);
   const owner = gint(u.owner, 0);
-  const all = units(env.state);
-  for (const aid in all) {
-    if (!Object.hasOwn(all, aid)) continue;
+  // Only the Adrax units can apply (has() first: every check here is a pure read; holderIds caches them per state epoch).
+  for (const aid of holderIds(env.state, 'smb:lord_of_the_pyroclasts', (a) => has(env, a, 'lord_of_the_pyroclasts'))) {
     const a = unit(env.state, aid);
     const ao = gint(a.owner, 0);
-    if (ao === owner || ao === 0 || !has(env, a, 'lord_of_the_pyroclasts') || !isOnBattlefield(a)) continue;
+    if (ao === owner || ao === 0 || !isOnBattlefield(a)) continue;
     if (groupEngagedWith(env.state, aid, uid)) return Math.max(0, oc - 1);
   }
   return oc;

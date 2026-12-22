@@ -18,6 +18,7 @@
 // Godot's debug prints are kept as logger calls where a HookEnv is at hand.
 
 import { cloneValue } from '../../core/diff.ts';
+import { isTrackedState, stateEpoch } from '../../core/epoch.ts';
 import type { Change } from '../../core/diff.ts';
 import type { LoadoutContext } from '../../data/loadout/stamping.ts';
 import { getUnitWeapons } from '../../data/loadout/stamping.ts';
@@ -305,6 +306,38 @@ export function isSwArmy(state: Dict, player: number): boolean {
 export function cloneSharingStatic(state: Dict): Dict {
   const out: Dict = {};
   for (const k of Object.keys(state)) out[k] = k === 'history' || k === 'board' ? state[k] : cloneValue(state[k]);
+  return out;
+}
+
+type HolderMemo = { epoch: number; units: object; count: number; lists: Map<string, string[]> };
+const HOLDERS = new WeakMap<object, HolderMemo>();
+
+/**
+ * The ids of the units (units key order) for which `has` holds: perf, not in Godot. Cached under
+ * `key` per (tracked state, epoch) (core/epoch.ts), and only while `units` is the same object
+ * with the same number of units, so a unit added or dropped in place (outside the appliers) is
+ * seen. `has` must read only datasheet / wargear / faction data (an ability's "has" test, not its
+ * live conditions): those change only through the appliers. Untracked states: no cache.
+ */
+export function holderIds(state: Dict, key: string, has: (u: Dict) => boolean): string[] {
+  const all = units(state);
+  let count = 0;
+  for (const uid in all) if (Object.hasOwn(all, uid)) count++;
+  const tracked = isTrackedState(state);
+  let memo: HolderMemo | undefined;
+  if (tracked) {
+    const epoch = stateEpoch(state);
+    memo = HOLDERS.get(state);
+    if (memo === undefined || memo.epoch !== epoch || memo.units !== all || memo.count !== count) {
+      memo = { epoch, units: all, count, lists: new Map() };
+      HOLDERS.set(state, memo);
+    }
+    const hit = memo.lists.get(key);
+    if (hit !== undefined) return hit;
+  }
+  const out: string[] = [];
+  for (const uid in all) if (Object.hasOwn(all, uid) && has(dictOr(all[uid]))) out.push(uid);
+  memo?.lists.set(key, out);
   return out;
 }
 
