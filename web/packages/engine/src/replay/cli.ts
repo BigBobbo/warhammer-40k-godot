@@ -2,10 +2,14 @@
 // Replay recorded Godot games through the engine and print a progress line per file.
 //
 //   node web/packages/engine/src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects]
-//        [--assist-residuals=DIFF_GOLDENS] FILE...
+//        [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] FILE...
 // --assist-residuals (engine mode, diagnostics): apply the hidden writes Godot
 // recorded in the diff goldens of the SAME game (codex hooks not ported yet) at
 // their hash points, and print each one (assist.ts). Not a parity result.
+// --assist-recorded=PATH,... (engine mode, bundle v2, diagnostics): at every hash
+// point take those state paths from Godot's recording (e.g.
+// mission_manager.objective_control_state while another item's port is missing)
+// and print where they differed (assist.ts recordedPathAssist). Not a parity result.
 //
 // FILE: a replay bundle (v1 or v2) or a diff-goldens file, plain or .gz.
 // engine mode (default) uses the engine's phase registry (the ported phases;
@@ -25,7 +29,7 @@ import { formatReport, replay } from './replayer.ts';
 import type { ReplayReport } from './replayer.ts';
 import { engineRegistry } from './registry.ts';
 import { applyTokenLoadoutStamping } from './godot-ui-effects.ts';
-import { residualAssist } from './assist.ts';
+import { recordedPathAssist, residualAssist } from './assist.ts';
 
 export function readReplayFile(path: string): unknown {
   let bytes: Buffer = readFileSync(path);
@@ -39,15 +43,17 @@ function main(argv: string[]): number {
   let maxActions = 0;
   let uiEffects = true;
   let assistFile = '';
+  let assistPaths: string[] = [];
   const files: string[] = [];
   for (const a of argv) {
     if (a.startsWith('--mode=')) mode = a.slice(7) as 'engine' | 'recorded';
     else if (a === '--json') json = true;
     else if (a === '--no-ui-effects') uiEffects = false;
     else if (a.startsWith('--assist-residuals=')) assistFile = a.slice('--assist-residuals='.length);
+    else if (a.startsWith('--assist-recorded=')) assistPaths = a.slice('--assist-recorded='.length).split(',').filter((p) => p !== '');
     else if (a.startsWith('--max-actions=')) maxActions = Number(a.slice(14));
     else if (a === '--help' || a === '-h') {
-      process.stdout.write('usage: node src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects] [--assist-residuals=DIFF_GOLDENS] FILE...\n');
+      process.stdout.write('usage: node src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] [--no-ui-effects] [--assist-residuals=DIFF_GOLDENS] [--assist-recorded=PATH,...] FILE...\n');
       return 0;
     } else files.push(a);
   }
@@ -63,7 +69,21 @@ function main(argv: string[]): number {
       const ctx = mode === 'engine' ? engineContextFor(source) : undefined;
       const beforeAction = uiEffects ? (s: { [k: string]: any }) => void applyTokenLoadoutStamping(s) : undefined;
       const assist = assistFile !== '' && mode === 'engine' ? residualAssist(source, toReplaySource(readReplayFile(assistFile) as { [key: string]: unknown }, basename(assistFile))) : null;
-      const r = replay(source, { mode, ctx, maxActions, beforeAction, atHashPoint: assist ? (s, st) => assist.apply(s, st) : undefined });
+      const pathAssist = assistPaths.length > 0 && mode === 'engine' ? recordedPathAssist(source, assistPaths) : null;
+      const atHashPoint =
+        assist || pathAssist
+          ? (s: { [k: string]: any }, st: Parameters<NonNullable<typeof assist>['apply']>[1]) => {
+              assist?.apply(s, st);
+              pathAssist?.apply(s, st);
+            }
+          : undefined;
+      const r = replay(source, { mode, ctx, maxActions, beforeAction, atHashPoint });
+      if (pathAssist && !json) {
+        for (const e of pathAssist.log) {
+          const where = e.kind === 'action' ? `action ${e.actionIndex}` : `phase step ${e.step} (enter ${e.phase})`;
+          process.stdout.write(`  assist: ${where}: took Godot's recorded ${e.paths.join(', ')}\n`);
+        }
+      }
       if (assist && !json) {
         for (const e of assist.log) {
           const where = e.kind === 'action' ? `action ${e.actionIndex}` : `phase step ${e.step} (enter ${e.phase})`;

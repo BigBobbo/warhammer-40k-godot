@@ -17,7 +17,8 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createContext, PhaseRegistry, seatsFromState } from '../src/core/index.ts';
 import { Phase } from '../src/state/schema.ts';
-import { engineContextFor, engineRegistry, formatReport, fromBundle, fromDiffGoldens, machineOwnedNet, recordedContext, replay, residualAssist } from '../src/replay/index.ts';
+import { engineContextFor, engineRegistry, formatReport, fromBundle, fromDiffGoldens, machineOwnedNet, recordedContext, recordedPathAssist, replay, residualAssist } from '../src/replay/index.ts';
+import { CodexHooks } from '../src/codex/index.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 
 type Obj = { [key: string]: any };
@@ -50,20 +51,39 @@ test('sources: bundle v1, bundle v2 and diff goldens normalize to the same game 
   assert.equal(v2.initialExtendedHash, BUNDLE.initial_extended_state_hash);
 });
 
-test('engine mode: setup phases replay deployment hash-exact, then stop at the Ork codex write on REDEPLOYMENT entry', () => {
-  for (const source of [fromBundle(BUNDLE, 'bundle'), fromDiffGoldens(GOLD, 'gold')]) {
-    const ctx = engineContextFor(source);
-    const r = replay(source, { mode: 'engine', ctx, beforeAction: (s) => void applyTokenLoadoutStamping(s) });
-    assert.equal(r.status, 'stopped');
-    // DEPLOY_UNIT x22 + PLACE_IN_RESERVES x6 (actions 0-27), every hash after action_taken matched.
-    assert.equal(r.actionsReplayed, 27, formatReport(r));
-    assert.equal(r.phaseChangesMatched, 1);
-    assert.equal(r.stop?.reason, 'hash_mismatch');
-    assert.equal(r.stop?.phase, Phase.FIRST_TURN_ROLLOFF, 'REDEPLOYMENT auto-completes in the same dispatch');
-    assert.match(r.stop!.detail, /after entering REDEPLOYMENT/);
-    assert.equal(r.totalActions, 876);
-    assert.equal(r.actionTypes.DEPLOY_UNIT, 22);
-  }
+test('engine mode: setup phases replay hash-exact through REDEPLOYMENT entry with the Ork codex hooks (Waaagh! Effigy)', () => {
+  // Diff goldens (GameState hash only): every setup action and phase change up to COMMAND (unported).
+  const gold = fromDiffGoldens(GOLD, 'gold');
+  const g = replay(gold, { mode: 'engine', ctx: engineContextFor(gold), beforeAction: (s) => void applyTokenLoadoutStamping(s) });
+  assert.equal(g.actionsReplayed, 30, formatReport(g));
+  assert.equal(g.phaseChangesMatched, 4);
+  assert.equal(g.stop?.reason, 'no_handler');
+  assert.match(g.stop!.detail, /no handler to enter COMMAND/);
+  // Bundle v2: the state hash matches on REDEPLOYMENT entry; the extended hash does not, because
+  // MissionManager.check_all_objectives (not ported here) writes mission_manager.objective_control_state.
+  const source = fromBundle(BUNDLE, 'bundle');
+  const r = replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s) });
+  assert.equal(r.status, 'stopped');
+  // DEPLOY_UNIT x22 + PLACE_IN_RESERVES x6 (actions 0-27), every hash after action_taken matched.
+  assert.equal(r.actionsReplayed, 27, formatReport(r));
+  assert.equal(r.phaseChangesMatched, 1);
+  assert.equal(r.stop?.reason, 'hash_mismatch');
+  assert.equal(r.stop?.phase, Phase.FIRST_TURN_ROLLOFF, 'REDEPLOYMENT auto-completes in the same dispatch');
+  assert.match(r.stop!.detail, /extended hash \(board, managers\) after entering REDEPLOYMENT/);
+  assert.equal(r.totalActions, 876);
+  assert.equal(r.actionTypes.DEPLOY_UNIT, 22);
+  // With that one mission path taken from Godot's recording, the bundle reaches COMMAND too.
+  const assist = recordedPathAssist(source, ['mission_manager.objective_control_state']);
+  const a = replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s), atHashPoint: (s, st) => assist.apply(s, st) });
+  assert.equal(a.actionsReplayed, 30, formatReport(a));
+  assert.equal(a.phaseChangesMatched, 4);
+  assert.match(a.stop!.detail, /no handler to enter COMMAND/);
+  assert.deepEqual(assist.log.map((e) => [e.phase, e.paths]), [[Phase.REDEPLOYMENT, ['mission_manager.objective_control_state']]]);
+  // Without the codex modules the state hash itself differs on REDEPLOYMENT entry (the Waaagh! Effigy flags).
+  const bare = replay(gold, { mode: 'engine', ctx: engineContextFor(gold, { codex: new CodexHooks() }), beforeAction: (s) => void applyTokenLoadoutStamping(s) });
+  assert.equal(bare.actionsReplayed, 27, formatReport(bare));
+  assert.equal(bare.stop?.reason, 'hash_mismatch');
+  assert.match(bare.stop!.detail, /^after entering REDEPLOYMENT/);
 });
 
 test('engine mode without the token loadout stamping stops at action 1 (Godot UI writes into hashed state)', () => {
@@ -75,9 +95,9 @@ test('engine mode without the token loadout stamping stops at action 1 (Godot UI
 
 test('engine mode, assisted with the recorded codex writes: every setup action and phase change up to COMMAND', () => {
   const source = fromBundle(BUNDLE, 'bundle');
-  // The assist comes from the diff goldens: GameState writes only. The same Ork hook also
-  // writes FactionAbilityManager state, which the bundle-v2 extended hash covers, so with the
-  // extended check on the run stops entering REDEPLOYMENT (pinned below); here it is off.
+  // The assist comes from the diff goldens: GameState writes only. MissionManager also writes
+  // mission_manager.objective_control_state entering REDEPLOYMENT, which the bundle-v2 extended
+  // hash covers, so with the extended check on the run stops there (pinned below); here it is off.
   const run = (checkExtendedHash: boolean) => {
     const a = residualAssist(source, fromDiffGoldens(GOLD, 'gold'));
     return { a, r: replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s), atHashPoint: (s, st) => a.apply(s, st), checkExtendedHash }) };
@@ -92,7 +112,8 @@ test('engine mode, assisted with the recorded codex writes: every setup action a
   assert.equal(r.phaseChangesMatched, 4);
   assert.equal(r.stop?.reason, 'no_handler');
   assert.match(r.stop!.detail, /no handler to enter COMMAND/);
-  // the only hidden write needed: OrkAbilities11e.on_phase_transition -> _apply_permanent_states (Waaagh! Effigy)
+  // the only hidden write Godot recorded: OrkAbilities11e.on_phase_transition -> _apply_permanent_states
+  // (Waaagh! Effigy); the engine's Ork hook now makes the same write, so applying it changes nothing
   assert.equal(assist.log.length, 1);
   assert.equal(assist.log[0].phase, Phase.REDEPLOYMENT);
   assert.deepEqual([...new Set(assist.log[0].ops.map((o) => o.segs[1]))], ['U_STOMPA_A']);
@@ -187,7 +208,8 @@ test('CLI prints one progress line per file and a summary', () => {
   const out = execFileSync(process.execPath, [cli, fileURLToPath(fixture('replay-bundle-asym-1001.json.gz')), fileURLToPath(fixture('godot-diff-goldens-asym-1001.json.gz'))], { encoding: 'utf8' });
   const lines = out.trim().split('\n');
   assert.equal(lines.length, 3);
-  assert.match(lines[0], /^replay-bundle-asym-1001\.json\.gz \[engine, w40k-replay-bundle v2\]: 27\/876 actions.*hash_mismatch: after entering REDEPLOYMENT/);
+  assert.match(lines[0], /^replay-bundle-asym-1001\.json\.gz \[engine, w40k-replay-bundle v2\]: 27\/876 actions.*hash_mismatch: extended hash \(board, managers\) after entering REDEPLOYMENT/);
+  assert.match(lines[1], /^godot-diff-goldens-asym-1001\.json\.gz .*: 30\/876 actions.*no_handler: no handler to enter COMMAND/);
   assert.match(lines[2], /2 files: 0 complete, 2 stopped/);
   const json = JSON.parse(execFileSync(process.execPath, [cli, '--mode=recorded', '--json', fileURLToPath(fixture('godot-diff-goldens-asym-1001.json.gz'))], { encoding: 'utf8' }));
   assert.equal(json[0].status, 'complete');

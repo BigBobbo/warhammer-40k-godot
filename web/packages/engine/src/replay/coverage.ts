@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Engine-mode coverage report: the Phase 2 progress meter.
 //
-//   npm run replay:coverage [-- [--json] FILE...]
+//   npm run replay:coverage [-- [--json] [--assist-recorded=PATH,...] FILE...]
 //
 // Replays recorded Godot games through the engine's REAL phase registry
 // (engine mode: no recorded writes) and prints one row per game: how many
@@ -9,6 +9,9 @@
 // why it stopped. With no FILE it runs the committed corpus:
 // test/fixtures/replay/*.json.gz (the bundle-v2 batch) and
 // test/fixtures/replay-bundle-asym-1001.json.gz.
+// --assist-recorded (diagnostics, not parity): take those state paths from
+// Godot's recording at every hash point (assist.ts recordedPathAssist), to see
+// how far a game gets once another item's known gap is set aside.
 // Exit code: 0 when every file was read (stops are results, not errors), 2 on a bad file.
 
 import { readdirSync } from 'node:fs';
@@ -20,6 +23,7 @@ import type { ReplayReport } from './replayer.ts';
 import { engineContextFor } from './engine-context.ts';
 import { applyTokenLoadoutStamping } from './godot-ui-effects.ts';
 import { toReplaySource } from './source.ts';
+import { recordedPathAssist } from './assist.ts';
 
 const FIXTURES = new URL('../../test/fixtures/', import.meta.url);
 
@@ -36,10 +40,16 @@ export function defaultCoverageFiles(): string[] {
 /** Engine-mode replay of one file, with the same context and defaults as the CLI
  * (test-seed RNG from the bundle; Godot's UI writes into hashed state reproduced,
  * see godot-ui-effects.ts). */
-export function coverageOf(path: string): ReplayReport {
+export function coverageOf(path: string, assistPaths: readonly string[] = []): ReplayReport {
   const source = toReplaySource(readReplayFile(path) as { [key: string]: unknown }, basename(path).replace(/\.json(\.gz)?$/, ''));
   const ctx = engineContextFor(source);
-  return replay(source, { mode: 'engine', ctx, beforeAction: (s: { [k: string]: any }) => void applyTokenLoadoutStamping(s) });
+  const assist = assistPaths.length > 0 ? recordedPathAssist(source, assistPaths) : null;
+  return replay(source, {
+    mode: 'engine',
+    ctx,
+    beforeAction: (s: { [k: string]: any }) => void applyTokenLoadoutStamping(s),
+    atHashPoint: assist ? (s, st) => assist.apply(s, st) : undefined,
+  });
 }
 
 function stopText(r: ReplayReport): string {
@@ -65,11 +75,13 @@ export function formatCoverageTable(reports: ReplayReport[]): string {
 
 function main(argv: string[]): number {
   let json = false;
+  let assistPaths: string[] = [];
   const files: string[] = [];
   for (const a of argv) {
     if (a === '--json') json = true;
+    else if (a.startsWith('--assist-recorded=')) assistPaths = a.slice('--assist-recorded='.length).split(',').filter((p) => p !== '');
     else if (a === '--help' || a === '-h') {
-      process.stdout.write('usage: npm run replay:coverage [-- [--json] FILE...]   (default: the committed replay corpus)\n');
+      process.stdout.write('usage: npm run replay:coverage [-- [--json] [--assist-recorded=PATH,...] FILE...]   (default: the committed replay corpus)\n');
       return 0;
     } else files.push(a);
   }
@@ -77,7 +89,7 @@ function main(argv: string[]): number {
   let code = 0;
   for (const f of files.length > 0 ? files : defaultCoverageFiles()) {
     try {
-      reports.push(coverageOf(f));
+      reports.push(coverageOf(f, assistPaths));
     } catch (e) {
       process.stderr.write(`${f}: ${(e as Error).message}\n`);
       code = 2;
