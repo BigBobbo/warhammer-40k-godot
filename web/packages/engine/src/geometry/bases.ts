@@ -329,11 +329,19 @@ function rectsOverlapSat(c1: V[], c2: V[]): boolean {
   return true;
 }
 
+/** Every size of the shape is > 0 (the bounding-circle early-out below is exact only then: SAT over
+ * zero-width rectangles can report far collinear segments as overlapping). */
+function properShape(s: Shape): boolean {
+  if (s.type === 'circular') return s.radius > 0;
+  if (s.type === 'oval') return s.a > 0 && s.b > 0;
+  return s.length > 0 && s.width > 0;
+}
+
 export function shapesOverlapPx(me: Shape, myPos: V, myRot: number, other: Shape, oPos: V, oRot: number): boolean {
   const reach = shapeBoundRadiusPx(me) + shapeBoundRadiusPx(other) + BOUND_SLACK_PX;
   const ddx = myPos.x - oPos.x;
   const ddy = myPos.y - oPos.y;
-  if (boundable(myPos) && boundable(oPos) && reach <= BOUND_REJECT_LIMIT_PX && ddx * ddx + ddy * ddy > reach * reach) return false;
+  if (boundable(myPos) && boundable(oPos) && reach <= BOUND_REJECT_LIMIT_PX && ddx * ddx + ddy * ddy > reach * reach && properShape(me) && properShape(other)) return false;
   if (me.type === 'circular') {
     if (other.type === 'circular') return dist(myPos, oPos) < me.radius + other.radius;
     if (shapeContainsPx(other, myPos, oPos, oRot)) return true;
