@@ -50,6 +50,7 @@ import type { EngineContext } from '../src/engine/context.ts';
 import { targetingDeps } from './support/targeting-deps.ts';
 import { applyDiffs, cp, env, fac, flagsOf, loadFixture, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
 import type { Obj } from './support/sm11e.ts';
+import { HOOK_SPECS } from '../src/codex/hook-sites.generated.ts';
 
 const PX = 40.0;
 const PHASE_COMMAND = 6;
@@ -712,4 +713,30 @@ test('doctrineExtraSource: with no Mastery implementation the hooks answer neutr
   const w = swWorld();
   assert.equal(w.ctx.codex.sum('doctrine_extra_selections', w.e, 1, 'assault'), 0);
   assert.equal(AR.doctrineExtraSource(w.e, 1, 'assault'), '');
+});
+
+// ---------------------------------------------------------------------------
+// Default registration: the engine's default context (engineContextFor, the
+// replay / sim context) carries the Space Marines + Astartes modules —
+// SWCommon's is_sm_army, the doctrine hooks, Assault Brethren's
+// doctrine_extra_selections (Iron Hands / SW doctrine limits read them).
+// ---------------------------------------------------------------------------
+
+test('default codex registration: CODEX_MODULES and engineContextFor include Space Marines + Astartes', async () => {
+  const { CODEX_MODULES, registerCodexModules } = await import('../src/codex/register.ts');
+  const { registerSpaceMarines } = await import('../src/codex/space_marines/index.ts');
+  const { registerAstartes } = await import('../src/codex/astartes/index.ts');
+  const { engineContextFor } = await import('../src/replay/engine-context.ts');
+  assert.ok(CODEX_MODULES.includes(registerSpaceMarines), 'CODEX_MODULES registers Space Marines');
+  assert.ok(CODEX_MODULES.includes(registerAstartes), 'CODEX_MODULES registers the Astartes base (SWCommon / SWArmyRules11e)');
+  const S = loadFixture('sm11e_m3b_active');
+  const source = { label: 'z5', format: 'test', version: 1, initialState: S, initialHash: 0, steps: [], hasRecordedDiffs: false } as unknown as Parameters<typeof engineContextFor>[0];
+  for (const codex of [registerCodexModules(), engineContextFor(source).codex]) {
+    assert.ok(codex.sources('is_sm_army').some((s) => s.startsWith('SWCommon.')), `is_sm_army from SWCommon (Astartes base): ${codex.sources('is_sm_army')}`);
+    assert.ok(codex.sources('doctrine_extra_selections').some((s) => s.startsWith('SMDetachmentsB.')), `doctrine_extra_selections from SMDetachmentsB: ${codex.sources('doctrine_extra_selections')}`);
+    for (const script of ['SMCodex11e', 'SMAbilitiesA', 'SMAbilitiesB', 'SMAbilitiesC', 'SMDetachmentsA', 'SMDetachmentsB', 'SWArmyRules11e']) {
+      assert.ok(Object.keys(HOOK_SPECS).some((h) => codex.sources(h as never).some((s) => s.startsWith(`${script}.`))), `${script} registers at least one hook`);
+    }
+    assert.equal(codex.any('is_sm_army', { ctx: smCtx(), state: S }, 1), true, 'the SM fixture army is an SM army through the default registry');
+  }
 });
