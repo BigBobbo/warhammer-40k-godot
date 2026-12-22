@@ -1398,7 +1398,7 @@ export class ShootingPhase {
     const allChanges: Change[] = [];
     let total = 0;
     const blocks: Dict[] = [];
-    const work = dup(this.state);
+    const work = unitsWorkBoard(this.state);
     const hook = { ctx: this.ctx, state: this.state };
     for (const sd of saveDataList) {
       const targetUnitId = gdStr(sd.target_unit_id ?? '');
@@ -2203,6 +2203,17 @@ export class ShootingPhase {
 }
 
 /** _apply_set_diffs_to_board (ShootingPhase.gd:3809): units.<id>.models.<i>.<field> sets on a board copy. */
+/**
+ * A scratch board for save allocation: `units` deep-copied, everything else
+ * shared with the live state (terrain, phase logs, managers). The allocation
+ * resolvers read the board and the only writes to it are applySetDiffsToBoard's
+ * units.<id>.models.<i>.<field> sets, so this equals a full copy at a fraction
+ * of the cost.
+ */
+export function unitsWorkBoard(state: Dict): Dict {
+  return { ...state, units: structuredClone(state.units ?? {}) };
+}
+
 export function applySetDiffsToBoard(board: Dict, diffs: readonly Change[]): void {
   for (const d of diffs) {
     if (gdStr(d.op ?? '') !== 'set') continue;

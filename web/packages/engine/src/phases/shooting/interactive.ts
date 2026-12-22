@@ -42,7 +42,7 @@ import { canUseStratagem } from '../../stratagems/validate.ts';
 import { findFactionStratagemByName, usageCount } from '../../stratagems/registry.ts';
 import { loadRng, saveRng } from '../base.ts';
 import { unported } from '../unported.ts';
-import { applySetDiffsToBoard, createResult } from './phase.ts';
+import { applySetDiffsToBoard, createResult, unitsWorkBoard } from './phase.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -996,7 +996,7 @@ export function allocateSavesSummaries(sp: ShootingPhase, action: Action): { ok:
   const count = aiAtomic ? 1 : Math.min(pending.length, batches.length);
   if (count === 0) return { ok: false, errors: ['No pending saves to allocate'], summaries: [] };
   const rng = sp.ctx.seeds.forAction(action);
-  const work = dup(sp.state);
+  const work = unitsWorkBoard(sp.state);
   const out: Dict[] = [];
   for (let i = 0; i < count; i++) {
     const sd = pending[i];
