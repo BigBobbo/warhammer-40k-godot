@@ -9,7 +9,7 @@ import { cloneValue, type EngineContext, type State } from '@w40k/engine/core';
 import { engineContextFor, fromBundle, nodeLoadoutContext } from '@w40k/engine/replay';
 import { isUnitEngaged } from '@w40k/engine/targeting';
 import { UnitStatus } from '@w40k/engine/state';
-import { createAiContext, type AiContext } from '../src/context.ts';
+import { createAiContext, NotPortedError, type AiContext } from '../src/context.ts';
 import { configLayers } from '../src/data.ts';
 import { createAiMemory, type AiMemory } from '../src/memory.ts';
 import { loadConfigOverrides } from '../src/params.ts';
@@ -155,10 +155,8 @@ test('reactive stratagem: Go to Ground scored per target, record + action shape'
   const sw = evaluateReactiveStratagem(r.c, 2, [{ stratagem: { id: 'sw11e_ab_storm_caller', name: 'Storm Caller' }, eligible_units: ['U_STOMPA_A'], window_id: 'x' }], [], r.snap);
   assert.equal(sw.type, 'DECLINE_REACTIVE_STRATAGEM');
   assert.equal(r.steps().at(-1), 'Declining defensive stratagems: best score 0.0 below 1.5 — saving CP');
-  // A Space Marines codex stratagem goes to SMCodex11e.ai_kind / ai_score (the engine's SM_DISPATCHER, wired
-  // in CODEX_STRAT_AI): one in no group scores 0 (CodexDispatcher.aiScore) -> declined.
-  const sm = evaluateReactiveStratagem(r.c, 2, [{ stratagem: { id: 'x', effects: [{ type: 'custom:sm11e' }] }, eligible_units: ['U_STOMPA_A'], window_id: 'x' }], [], r.snap);
-  assert.equal(sm.type, 'DECLINE_REACTIVE_STRATAGEM');
+  // An unported codex marker still stops NotPorted (SM ability cards B/C are window offers, not reactive-dialog rows).
+  assert.throws(() => evaluateReactiveStratagem(r.c, 2, [{ stratagem: { id: 'x', effects: [{ type: 'custom:sm11e' }] }, eligible_units: ['U_STOMPA_A'], window_id: 'x' }], [], r.snap), NotPortedError);
 });
 
 // ---------------------------------------------------------------- rapid ingress
