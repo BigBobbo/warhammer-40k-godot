@@ -4,7 +4,7 @@
 // the output does not depend on the worker count or on timing.
 
 import { defaultChunk, emptyResults, planShards } from './executor.ts';
-import type { Executor, Progress, RunSpec, Shard } from './executor.ts';
+import type { Executor, Progress, RunSpec, RunStats, Shard } from './executor.ts';
 import type { WorkerReply, WorkerRequest } from './protocol.ts';
 import type { PlayoutResult } from './run.ts';
 import { isScenarioRef } from './scenario.ts';
@@ -27,7 +27,10 @@ interface Slot {
   ep: Endpoint;
   loaded: number;
   busy: Shard | null;
+  index: number;
 }
+
+const now = (): number => (globalThis as { performance?: { now(): number } }).performance?.now() ?? Date.now();
 
 export function createPool(opts: PoolOptions): Executor {
   if (!Number.isInteger(opts.size) || opts.size < 1) throw new Error(`pool size must be a positive integer, got ${opts.size}`);
@@ -38,12 +41,13 @@ export function createPool(opts: PoolOptions): Executor {
   let onReply: ((slot: Slot, msg: WorkerReply) => void) | null = null;
   let onFail: ((err: Error) => void) | null = null;
   let closed = false;
+  let lastStats: RunStats | null = null;
 
   const ensure = (): Slot[] => {
     if (slots) return slots;
     slots = [];
     for (let i = 0; i < opts.size; i++) {
-      const slot: Slot = { ep: opts.spawn(i), loaded: 0, busy: null };
+      const slot: Slot = { ep: opts.spawn(i), loaded: 0, busy: null, index: i };
       slot.ep.listen(
         (msg) => onReply?.(slot, msg),
         (err) => onFail?.(err),
@@ -67,8 +71,12 @@ export function createPool(opts: PoolOptions): Executor {
       let next = 0;
       let done = 0;
       let failed = false;
+      const t0 = now();
+      const stats: RunStats = { workers: all.length, shards: shards.length, wall: 0, main: 0, perWorker: all.map(() => ({ shards: 0, compute: 0, wait: 0 })) };
 
       const finish = (err: Error | null): void => {
+        stats.wall = now() - t0;
+        if (!err) lastStats = stats;
         onReply = null;
         onFail = null;
         for (const s of all) {
@@ -96,10 +104,18 @@ export function createPool(opts: PoolOptions): Executor {
           finish(new Error(`worker failed on shard ${msg.shardId}: ${msg.message}`));
           return;
         }
+        const m0 = now();
         for (const r of msg.results) results[msg.option][r.index] = r;
+        const w = stats.perWorker[slot.index];
+        w.shards += 1;
+        if (msg.ms) {
+          w.compute += msg.ms.compute;
+          w.wait += msg.ms.wait;
+        }
         slot.busy = null;
         done += 1;
         progress?.(done, shards.length, results);
+        stats.main += now() - m0;
         if (done === shards.length) finish(null);
         else feed(slot);
       };
@@ -123,6 +139,7 @@ export function createPool(opts: PoolOptions): Executor {
       chain = p.catch(() => {});
       return p;
     },
+    lastRunStats: () => lastStats,
     async close() {
       closed = true;
       await chain;
