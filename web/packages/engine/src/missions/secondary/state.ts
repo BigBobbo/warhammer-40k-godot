@@ -194,8 +194,8 @@ export class SmmWork {
     if (this.rngLive === null) {
       const saved = this.d.rng;
       const primed = this.ctx.memo.get('secondary_missions.rng_at_entry');
-      if (saved !== undefined && isDict(saved)) this.rngLive = loadRng(saved as RngState);
-      else if (primed !== undefined && isDict(primed)) this.rngLive = loadRng(primed as RngState);
+      if (saved !== undefined && isDict(saved)) this.rngLive = loadDeckRng(saved);
+      else if (primed !== undefined && isDict(primed)) this.rngLive = loadDeckRng(primed);
       else if (this.ctx.seeds.testModeSeed !== null) this.rngLive = new GodotRng(this.ctx.seeds.testModeSeed);
       else this.rngLive = this.ctx.seeds.make('secondary_deck');
     }
@@ -255,6 +255,17 @@ export class SmmWork {
     // A second commit diffs against what is now in the state.
     Object.assign(this.before, clone(this.d));
   }
+}
+
+/**
+ * A saved deck stream: the engine's RngState, or what a Godot bundle records
+ * ({seed, state} as str() of Godot's signed int64; default inc).
+ */
+export function loadDeckRng(s: Dict): GodotRng {
+  if (s.inc !== undefined) return loadRng(s as RngState);
+  const rng = new GodotRng(BigInt.asUintN(64, BigInt(String(s.seed))));
+  rng.state = BigInt.asUintN(64, BigInt(String(s.state)));
+  return rng;
 }
 
 /** Run `fn` on a fresh working copy and commit it (one public SMM call). */
