@@ -605,6 +605,41 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-55-kit${SFX}.png`), fullPage: true });
   }
 
+  // ================= ui-kit 'board' prompts drive the board's draft mode (pile in, FIGHT #302) =================
+  {
+    await page.goto(`${url}?live=302&kit`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // the ui-kit raises the pile-in prompt (pendingRequests); pick a unit's board option if it is not active yet
+    await page.waitForSelector('.uk-hud .uk-hud-prompt button', { timeout: 10000 });
+    if ((await page.evaluate(() => (document.querySelector('.uk-board-slot') as HTMLElement).dataset.move ?? '')) === '') {
+      check((await page.locator('.uk-hud .uk-hud-prompt [data-uk-board]').count()) >= 1, 'kit: the ui-kit offers the pile-in board options');
+      await page.locator('.uk-hud .uk-hud-prompt [data-uk-board]').first().click();
+    }
+    const mv = await page.evaluate(() => { const b = document.querySelector('.uk-board-slot') as HTMLElement; return b.dataset.move ?? ''; });
+    check(mv === 'pile_in', `kit: the ui-kit's pile-in prompt put the board in draft mode (${mv})`);
+    const u = await page.evaluate(() => (window as any).__board.ui.selected);
+    const dd = await page.evaluate((unit: string) => {
+      const { session, F } = (window as any).__board;
+      for (const r of [20, 30, 40]) for (let a = 0; a < 24; a++) { const dx = Math.round(r * Math.cos(a * Math.PI / 12)), dy = Math.round(r * Math.sin(a * Math.PI / 12)); if (session.trial([F.fightMoveAction(session.state, 'PILE_IN', unit, dx, dy)]).valid) return [dx, dy]; }
+      return null;
+    }, u);
+    check(dd !== null, `kit: a legal pile-in for ${u} (${JSON.stringify(dd)})`);
+    if (dd) {
+      const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+      const pts = await page.evaluate(([unit, dx, dy]: [string, number, number]) => { const svg = document.querySelector('.uk-board-slot svg') as SVGSVGElement; const m = (window as any).__board.session.state.units[unit].models.find((q: any) => q.alive !== false); const a = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!); const b = new DOMPoint(m.position.x + dx, m.position.y + dy).matrixTransform(svg.getScreenCTM()!); return [a.x, a.y, b.x, b.y]; }, [u, dd[0], dd[1]]);
+      await page.mouse.move(pts[0], pts[1]);
+      await page.mouse.down();
+      await page.mouse.move(pts[2], pts[3], { steps: 8 });
+      await page.mouse.up();
+      check((await page.locator('.uk-board-slot svg g.ghost.draft').getAttribute('data-valid')) === 'true', 'kit: drafted pile-in is green');
+      await page.screenshot({ path: join(out, `board-55-kit-board-prompt${SFX}.png`), fullPage: true });
+      const confirm = page.locator('.uk-hud .uk-hud-prompt [data-uk-submit="board"]').first();
+      check((await confirm.count()) === 1 && (await confirm.getAttribute('disabled')) === null, 'kit: the ui-kit enables Confirm move for the valid draft (hud.setDraft)');
+      await confirm.click();
+      check((await page.evaluate(() => (window as any).__board.session.history.length)) === h0 + 1, 'kit: Confirm dispatched the drafted PILE_IN on the board session');
+    }
+  }
+
   // ================= Phase 5.4: game setup + save / load =================
   {
     const go = async (q: string): Promise<void> => {

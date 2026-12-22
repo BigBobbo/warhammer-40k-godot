@@ -10,6 +10,7 @@ import type { Hud, LogEntry, UiModel } from '@w40k/ui-kit';
 import { availableActionsFor } from '../src/actions.ts';
 import { BoardUI } from '../src/interact.ts';
 import type { BoardSession } from '../src/session.ts';
+import type { BoardMoveSpec } from '../src/interact.ts';
 
 type Dict = { [key: string]: any };
 
@@ -30,10 +31,17 @@ export function mountKit(host: HTMLElement, session: BoardSession, caption: () =
   };
   const hud = mountHud(host, { ctx: s.ctx, state: s.state, viewer: 1, log, available: available as never }, {
     onAction: (a) => {
+      // host-side sentinels (a "no" that dispatches nothing; back to the menu)
+      if (String((a as Dict).type ?? '').startsWith('__UI_')) {
+        hud.prompt(null);
+        return;
+      }
       ui.run(a as Dict);
     },
     onSelectUnit: (u) => ui.select(u ?? ''),
     onHighlight: (ids) => ui.setHighlights(ids),
+    // a 'board' prompt (pile in / consolidate / disembark): the board drafts, the ui-kit confirms
+    onBoardMove: (m) => ui?.beginMove((m ?? null) as BoardMoveSpec | null),
   }, { boardPanel: true, tab: 'controls' });
   const refresh = (): void => {
     syncLog();
@@ -43,7 +51,7 @@ export function mountKit(host: HTMLElement, session: BoardSession, caption: () =
     const req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined) : null);
     hud.prompt(req && req.options.some((o) => s.validate(o.action as Dict).valid) ? req : null);
   };
-  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()) });
+  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d) });
   refresh();
   return {
     ui,
