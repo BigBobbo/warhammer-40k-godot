@@ -12,3 +12,4 @@ export type { CommandPhaseService } from './services.ts';
 import { setOrkDetachmentsDeps } from '../../codex/orks/detachments.ts';
 import { effectiveLeadership } from './queries.ts';
 setOrkDetachmentsDeps({ effectiveLeadership: (env, unitId) => effectiveLeadership(env.ctx, env.state, unitId) });
+export type { SecondaryInteractionResponder } from './missions-port.ts';
