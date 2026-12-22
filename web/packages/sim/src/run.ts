@@ -175,10 +175,11 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
       return true;
     };
 
-    if (opts.startPhase) {
-      seeds.setCursor(cursorOf(state, ENTRY_ORDINAL));
-      startPhase(ctx, state);
-    }
+    // Driver mode: the driver enters the phase itself (env.startPhase), so it sees the entry events.
+    const driverStarts = opts.startPhase === true && scenario.drive !== undefined;
+    if (driverStarts && choice) throw new Error('a choice needs an entered state (startPhase with a choice is not supported in driver mode)');
+    seeds.setCursor(cursorOf(state, ENTRY_ORDINAL));
+    if (opts.startPhase && !driverStarts) startPhase(ctx, state);
 
     if (choice) {
       for (const a of choice.actions) {
@@ -213,6 +214,7 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
           return r;
         },
         stopped: () => stop !== 'game_end' || ended(state),
+        startPhase: driverStarts,
       };
       try {
         if (!overBudget()) {
