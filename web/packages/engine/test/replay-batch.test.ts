@@ -16,8 +16,8 @@ import {
   parseGodotJson,
   computeStateHash,
   computeExtendedStateHash,
-  applyStateChanges,
 } from '../src/state/index.ts';
+import { applyStateChanges } from '../src/core/index.ts';
 
 type Obj = { [key: string]: any };
 
