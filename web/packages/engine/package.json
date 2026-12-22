@@ -13,7 +13,9 @@
     "./codex": "./src/codex/index.ts",
     "./phases/state": "./src/phases/state.ts",
     "./replay": "./src/replay/index.ts",
-    "./data": "./src/data/index.ts"
+    "./data": "./src/data/index.ts",
+    "./rules": "./src/rules/index.ts",
+    "./weapons": "./src/weapons/index.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
