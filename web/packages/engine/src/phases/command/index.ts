@@ -5,3 +5,8 @@ export { getBattleShockQueue, getUntestedBattleShockUnits } from './battle-shock
 export { commandMissionsOf, UNPORTED_COMMAND_MISSIONS, MISSIONS_ITEM } from './missions-port.ts';
 export type { CommandMissionsPort } from './missions-port.ts';
 export * as commandQueries from './queries.ts';
+
+// OrkDetachments11e (Roar of Mork) reads CommandPhase._get_effective_leadership.
+import { setOrkDetachmentsDeps } from '../../codex/orks/detachments.ts';
+import { effectiveLeadership } from './queries.ts';
+setOrkDetachmentsDeps({ effectiveLeadership: (env, unitId) => effectiveLeadership(env.ctx, env.state, unitId) });

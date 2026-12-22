@@ -25,6 +25,16 @@ import type { ReplayOptions, ReplaySource, ReplayStep, SegmentEntry, SegmentOpti
 import { engineContextFor } from '../../src/replay/engine-context.ts';
 import { SeedSource } from '../../src/rng/seeds.ts';
 import { primeSecondaryRng } from '../../src/missions/secondary/recover.ts';
+import { ScriptedWindowDecider } from '../../src/engine/windows/decider.ts';
+import type { RecordedWindowDecision } from '../../src/engine/windows/decider.ts';
+
+/** The AI's recorded stratagem-window decisions from `cursor` on (ScriptedWindowDecider; segments.ts passes no decider). */
+function scriptedDecider(source: ReplaySource, cursor: number | undefined): ScriptedWindowDecider | null {
+  if (source.aiWindowDecisions === undefined) return null;
+  const d = new ScriptedWindowDecider(source.aiWindowDecisions.map((x, i) => ({ seq: i, ...x }) as RecordedWindowDecision));
+  d.next = cursor ?? 0;
+  return d;
+}
 
 type Dict = { [key: string]: any };
 
@@ -131,6 +141,11 @@ export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' 
       return isDict(st) && st.condemn_prompt_pending ? { pending: true } : {};
     },
     get_pending_relic_setup_11e: () => ({}),
+    dismiss_condemn_prompt_11e: (ctx, state, tx) => {
+      calls.push('dismiss_condemn_prompt_11e');
+      copy(state, tx, false);
+      return {};
+    },
   };
   const secondary: Partial<CommandMissionsPort> = {
     is_initialized: (_c, state, p) => !!ps(state, p).initialized,
@@ -175,7 +190,7 @@ export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' 
     replayOptions(base: Pick<ReplayOptions, 'beforeAction' | 'atHashPoint'> = {}): ReplayOptions {
       cursor = 0;
       const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: source.rng.counter }) : new SeedSource();
-      const ctx = engineContextFor(source, { seeds, services: { CommandMissions: port, SecondaryInteractionResponder: responder } });
+      const ctx = engineContextFor(source, { seeds, services: { CommandMissions: port, SecondaryInteractionResponder: responder }, windowDecider: scriptedDecider(source, 0) });
       if (source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, 0, source.rng.testModeSeed);
       return {
         mode: 'engine',
@@ -193,7 +208,7 @@ export function recordedMissions(source: ReplaySource, scope: 'primary' | 'all' 
         ctxFor: (src: ReplaySource, entry: SegmentEntry) => {
           cursor = entry.enterStep;
           const seeds = src.rng ? new SeedSource({ testModeSeed: src.rng.testModeSeed, counter: entry.rngCounter ?? src.rng.counter }) : new SeedSource();
-          const ctx = engineContextFor(src, { seeds, services: { CommandMissions: port, SecondaryInteractionResponder: responder } });
+          const ctx = engineContextFor(src, { seeds, services: { CommandMissions: port, SecondaryInteractionResponder: responder }, windowDecider: scriptedDecider(src, entry.aiWindowDecisionCursor) });
           // As segments.ts defaultCtx: continue Godot's (unsaved) secondary deck stream.
           if (src.rng && src.hasRecordedDiffs) primeSecondaryRng(ctx, src, entry.enterStep, src.rng.testModeSeed);
           return ctx;

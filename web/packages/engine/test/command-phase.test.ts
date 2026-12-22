@@ -410,3 +410,22 @@ test('test_secondary_swap_draw_11e: the 1CP REPLACE_SECONDARY_MISSION and the Ne
   assert.ok(delta >= 1 && getDeckSize(s, 1) === deck2 - delta, 'deck shrinks by the discards');
   assert.ok(s.secondary_missions.player_state['1'].discard.includes(before[0]) && !s.secondary_missions.player_state['1'].deck.includes(before[0]), 'the New Orders card is discarded');
 });
+
+// ── codex games: the Ork Waaagh! through the phase (Z1's src/codex/orks/phases/command.ts) ──
+
+test('every COMMAND segment with a CALL_WAAAGH is exact to the exit (Ork codex games)', () => {
+  const files = readdirSync(fileURLToPath(DIR)).filter((f) => /^g\d+_ov/.test(f)).sort();
+  let seen = 0;
+  for (const file of files) {
+    const source = load(file);
+    const reps = replaySegments(source, Phase.COMMAND, recordedMissions(source).options(UI));
+    for (const r of reps) {
+      const steps = source.steps.slice(r.entry.enterStep, (r.exitStep ?? source.steps.length - 1) + 1);
+      if (!steps.some((s) => s.action?.type === 'CALL_WAAAGH')) continue;
+      seen += 1;
+      assert.equal(r.status, 'exact_to_exit', formatSegment(r));
+      assert.deepEqual(r.exitCheck?.wrong, [], formatSegment(r));
+    }
+  }
+  assert.ok(seen >= 10, `CALL_WAAAGH segments: ${seen}`);
+});
