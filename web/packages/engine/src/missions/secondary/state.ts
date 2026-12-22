@@ -26,6 +26,7 @@
 // are applied through the Tx immediately, where Godot calls apply_state_changes
 // or writes GameState, so later reads see them as Godot's do.
 
+import { cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -141,8 +142,49 @@ export function playerSecondaryState(state: Dict, player: number): PlayerSeconda
   return { ...defaultPlayerState(), ...ps } as PlayerSecondaryState;
 }
 
-const clone = <T>(v: T): T => structuredClone(v);
-const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+// The dump is plain JSON data (the deck RNG is saved as strings): cloneValue copies it exactly,
+// without structuredClone's serialisation (perf: one SmmWork per SMM call, several per action).
+const clone = <T>(v: T): T => cloneValue(v);
+const json = (v: unknown): string | undefined => JSON.stringify(v);
+/** Keys whose per-player entries diffs() writes one by one. */
+const PER_PLAYER = new Set(['player_state', 'active_actions']);
+
+/**
+ * What diffs() compares the working copy against: the JSON of the dump at the
+ * start of the call (or the last commit), per top-level key and, for
+ * player_state / active_actions, per player. Strings, so no deep copy of the
+ * dump is kept (the comparison was JSON equality already).
+ */
+class DumpSnapshot {
+  private readonly keys = new Map<string, string | undefined>();
+  private readonly sub = new Map<string, Map<string, string | undefined>>();
+  constructor(d: Dict) {
+    this.assign(d);
+  }
+  /** Object.assign(before, clone(d)): d's keys replaced (in place) or appended, the others kept. */
+  assign(d: Dict): void {
+    for (const k of Object.keys(d)) {
+      const v = d[k];
+      this.keys.set(k, json(v));
+      if (PER_PLAYER.has(k) && isDict(v)) this.sub.set(k, new Map(Object.keys(v).map((pk) => [pk, json(v[pk])])));
+      else this.sub.delete(k);
+    }
+  }
+  /** JSON.stringify(before[key]) */
+  key(k: string): string | undefined {
+    return this.keys.get(k);
+  }
+  /** JSON.stringify(isDict(before[key]) ? before[key][pk] : undefined) */
+  player(k: string, pk: string): string | undefined {
+    return this.sub.get(k)?.get(pk);
+  }
+  /** JSON.stringify(before) */
+  whole(): string {
+    const parts: string[] = [];
+    for (const [k, v] of this.keys) if (v !== undefined) parts.push(`${JSON.stringify(k)}:${v}`);
+    return `{${parts.join(',')}}`;
+  }
+}
 
 /**
  * The SMM working copy for one call into the manager (see header). `ctx`,
@@ -154,7 +196,7 @@ export class SmmWork {
   readonly tx: Tx;
   /** The mutable working copy of the dump. */
   readonly d: SecondaryMissionsDump;
-  private readonly before: SecondaryMissionsDump;
+  private readonly before: DumpSnapshot;
   private rngLive: GodotRng | null = null;
   private rngTouched = false;
 
@@ -162,8 +204,9 @@ export class SmmWork {
     this.ctx = ctx;
     this.state = state;
     this.tx = tx;
-    this.before = clone(secondaryState(state));
-    this.d = clone(this.before);
+    const now = secondaryState(state);
+    this.before = new DumpSnapshot(now as unknown as Dict);
+    this.d = clone(now);
     for (const pk of Object.keys(this.d.player_state)) this.d.player_state[pk] = { ...defaultPlayerState(), ...this.d.player_state[pk] };
   }
 
@@ -233,17 +276,16 @@ export class SmmWork {
     const out: Change[] = [];
     const stateHasDump = isDict(get(this.state, SM, null));
     if (!stateHasDump) {
-      if (!sameJson(this.before, this.d)) out.push({ op: 'set', path: SM, value: clone(this.d) });
+      if (this.before.whole() !== json(this.d)) out.push({ op: 'set', path: SM, value: clone(this.d) });
       return out;
     }
     const live = dictOf(this.state[SM]);
     for (const key of Object.keys(this.d)) {
       const now = (this.d as Dict)[key];
-      const was = (this.before as Dict)[key];
-      if (sameJson(now, was) && Object.hasOwn(live, key)) continue;
-      if ((key === 'player_state' || key === 'active_actions') && isDict(now) && isDict(live[key])) {
+      if (json(now) === this.before.key(key) && Object.hasOwn(live, key)) continue;
+      if (PER_PLAYER.has(key) && isDict(now) && isDict(live[key])) {
         for (const pk of Object.keys(now)) {
-          if (sameJson(now[pk], isDict(was) ? was[pk] : undefined) && Object.hasOwn(live[key], pk)) continue;
+          if (json(now[pk]) === this.before.player(key, pk) && Object.hasOwn(live[key], pk)) continue;
           out.push({ op: 'set', path: `${SM}.${key}.${pk}`, value: clone(now[pk]) });
         }
         continue;
@@ -258,7 +300,7 @@ export class SmmWork {
     const changes = this.diffs();
     this.tx.apply(source, changes);
     // A second commit diffs against what is now in the state.
-    Object.assign(this.before, clone(this.d));
+    this.before.assign(this.d as unknown as Dict);
   }
 }
 

@@ -16,6 +16,7 @@
 // of the extended hash (state/hash.ts EXTENDED_HASH_TS_ONLY), as
 // objective_contested_state is.
 
+import { cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -39,8 +40,12 @@ export const ACTION_USE_COUNTS_KEY = 'action_use_counts';
 /** The working copy's shape: the dump plus the TS-only use counts. */
 export type MmDump = MissionManagerState & { [ACTION_USE_COUNTS_KEY]?: { [key: string]: number } };
 
-const clone = <T>(v: T): T => structuredClone(v);
+// The dump is plain JSON data: cloneValue copies it exactly, without structuredClone's
+// serialisation (perf: one MmWork per MissionManager call).
+const clone = <T>(v: T): T => cloneValue(v);
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** JSON.stringify of each key of `d`: what diffs() compares against (no deep copy of the dump kept). */
+const jsonByKey = (d: Dict): Map<string, string | undefined> => new Map(Object.keys(d).map((k) => [k, JSON.stringify(d[k])]));
 
 /** MissionManager._blank_primary_state_11e (MissionManager.gd:1643-1683). */
 export function blankPrimaryState11e(): Dict {
@@ -80,7 +85,8 @@ export class MmWork {
   readonly tx: Tx;
   /** The mutable working copy of the dump (load_state defaults for absent keys). */
   d: MmDump;
-  private before: MmDump;
+  /** The dump's JSON per key at the start of the call (or the last commit). */
+  private before: Map<string, string | undefined>;
   /** Keys assigned outright (`x = ...` in Godot): written even when equal to the load default but absent from the state. */
   private readonly touched = new Set<string>();
 
@@ -88,8 +94,8 @@ export class MmWork {
     this.ctx = ctx;
     this.state = state;
     this.tx = tx;
-    this.before = MmWork.read(state);
-    this.d = clone(this.before);
+    this.d = MmWork.read(state);
+    this.before = jsonByKey(this.d as unknown as Dict);
   }
 
   private static read(state: State): MmDump {
@@ -139,9 +145,8 @@ export class MmWork {
     const out: Change[] = [];
     const live = dictOf(get(this.state, MM, {}));
     const d = this.d as unknown as Dict;
-    const b = this.before as unknown as Dict;
     for (const key of Object.keys(d)) {
-      const changed = !sameJson(d[key], b[key]);
+      const changed = JSON.stringify(d[key]) !== this.before.get(key);
       const assignedAbsent = this.touched.has(key) && !Object.hasOwn(live, key);
       if (!changed && !assignedAbsent) continue;
       out.push({ op: 'set', path: `${MM}.${key}`, value: clone(d[key]) });
@@ -152,7 +157,7 @@ export class MmWork {
   /** Apply the dump diffs (the end of the Godot call). Safe to call more than once. */
   commit(source = 'mission_manager'): void {
     this.tx.apply(source, this.diffs());
-    this.before = clone(this.d);
+    this.before = jsonByKey(this.d as unknown as Dict);
     this.touched.clear();
   }
 
@@ -170,7 +175,7 @@ export class MmWork {
     for (const key of Object.keys(now)) {
       if (!sameJson(now[key], d[key])) d[key] = now[key];
     }
-    this.before = clone(this.d);
+    this.before = jsonByKey(d);
   }
 }
 
