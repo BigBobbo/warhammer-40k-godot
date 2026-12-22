@@ -14,9 +14,9 @@
 //     that started the step is held (phase_state.command._bss_deferred_action)
 //     until the window closes (resume `_resume_after_battle_shock_step_window`);
 //   * window diffs consumed by the phase ride its result (re-applied, as Godot).
-// Codex-only actions (Waaagh!, Waaagh! Banner, Loot, Taktiks, Da Kaptin,
-// Psychic Veil, Unleash the Lions: CommandPhase.gd:1483-1888, 2658-2775) are
-// Phase 3: they stop with UnportedRuleError naming their owner. The Space
+// Codex actions: Waaagh! / Waaagh! Banner call Z1's src/codex/orks/phases/command.ts;
+// Loot, Taktiks, Da Kaptin (10e), Psychic Veil, Unleash the Lions
+// (CommandPhase.gd:1707-1888, 2658-2775) stop with UnportedRuleError naming their owner. The Space
 // Marines doctrine / Howling Onslaught actions call their codex hooks.
 
 import type { Change } from '../../core/diff.ts';
@@ -39,6 +39,7 @@ import { consumeWindowDiffs, openStratagemWindows } from '../../engine/windows/q
 import { windowEventsDetect } from '../../engine/windows/events.ts';
 import { baseEnter, baseExit, baseValidate, createResult, currentPlayer, localPath } from '../base.ts';
 import { unported } from '../unported.ts';
+import { orkCommandPhase } from '../../codex/orks/index.ts';
 import {
   applyInsaneBravery,
   handleBattleShockTest,
@@ -90,8 +91,6 @@ export const COMMAND_ACTIONS: readonly string[] = [
 
 /** Codex-only Command actions and their Phase 3 owners (session brief ownership). */
 const CODEX_ACTIONS: { readonly [type: string]: string } = {
-  CALL_WAAAGH: '3 Codex: Orks (Z1) FactionAbilityManager Waaagh!',
-  PLANT_WAAAGH_BANNER: '3 Codex: Orks (Z1) FactionAbilityManager Plant the Waaagh! Banner (10e)',
   SELECT_LOOT_OBJECTIVE: '3 Codex: Orks (Z1) FactionAbilityManager Here Be Loot (10e)',
   ISSUE_TAKTIK: '3 Codex: Orks (Z1) FactionAbilityManager Taktiks (10e)',
   USE_DA_KAPTIN: '3 Codex: Orks (Z1) FactionAbilityManager Da Kaptin (10e)',
@@ -126,7 +125,7 @@ function startBattleShockStep(w: WindowCtx, deferred: Dict): StepStart {
   const queued = L(state)._units_needing_test.filter((u) => !L(state)._units_tested.includes(u));
   const bssCtx: Dict = { phase: 'command', units_needing_test: queued };
   setL(tx, '_bss_deferred_action', structuredClone(deferred));
-  const env = { ctx, state };
+  const env = { ctx, state, tx };
   const entries: WindowEntry[] = [{ player, window_id: 'command_phase_main', ctx: { phase: 'command' } }];
   entries.push(...(ctx.codex.concat('opponent_command_window_entries', env, player) as WindowEntry[]));
   // OrkArmyRules11e.war_cry_available refreshes FactionAbilityManager's ability cache in place (detect_faction_abilities): it writes through env.tx.
@@ -238,7 +237,7 @@ function finishEndCommand(w: WindowCtx, autoChanges: Change[], autoResolved: Dic
   const missions = commandMissionsOf(ctx);
   const player = currentPlayer(state);
   // WP-M2a Redoubtable Machine Spirit (codex): diffs ride the result.
-  autoChanges.push(...(ctx.codex.concat('on_command_phase_end', { ctx, state }, player) as Change[]));
+  autoChanges.push(...(ctx.codex.concat('on_command_phase_end', { ctx, state, tx }, player) as Change[]));
 
   for (const p of [1, 2]) {
     for (const mission of [...missions.get_active_missions(ctx, state, p)]) {
@@ -506,12 +505,39 @@ function processSecondaryInteraction(ctx: EngineContext, state: State, tx: Tx, a
   }
 }
 
+// ── Orks (src/codex/orks/phases/command.ts, Z1) ─────────────────────────
+
+/** CommandPhase._handle_call_waaagh: FactionAbilityManager's in-place writes, then the phase-log entry. */
+function handleCallWaaagh(ctx: EngineContext, state: State, tx: Tx): ProcessResult {
+  const player = currentPlayer(state);
+  const res = orkCommandPhase.handleCallWaaagh({ ctx, state, tx }, player);
+  tx.apply('mid_action', (res.changes ?? []) as Change[]);
+  if (!res.success) return { success: false, error: gdStr(res.error ?? 'Waaagh! failed') };
+  if (gdStr(res.log_message ?? '') !== '') logPhase(ctx, state, gdStr(res.log_message));
+  addActionToPhaseLog(state, tx, { type: 'CALL_WAAAGH', player, turn: battleRoundOf(state) });
+  const out: ProcessResult = { success: true };
+  if (res.message !== undefined) out.message = res.message;
+  return out;
+}
+
+/** CommandPhase._handle_plant_waaagh_banner. */
+function handlePlantWaaaghBanner(ctx: EngineContext, state: State, tx: Tx, action: Action): ProcessResult {
+  const player = currentPlayer(state);
+  const unitId = gdStr(action.unit_id ?? '');
+  const res = orkCommandPhase.activatePlantWaaaghBanner({ ctx, state, tx }, unitId);
+  if (!res.success) return { success: false, error: gdStr(res.error ?? '') };
+  tx.apply('mid_action', (res.changes ?? []) as Change[]);
+  logPhase(ctx, state, gdStr(res.message ?? ''));
+  addActionToPhaseLog(state, tx, { type: 'PLANT_WAAAGH_BANNER', player, unit_id: unitId, unit_name: res.unit_name ?? unitId, turn: battleRoundOf(state) });
+  return { success: true, unit_name: res.unit_name, message: res.message };
+}
+
 // ── Space Marines (codex hooks) ─────────────────────────────────────────
 
 /** CommandPhase._handle_sw11e_doctrine (SELECT / SKIP_COMBAT_DOCTRINE, 11e: every Space Marine army). */
 function handleSw11eDoctrine(ctx: EngineContext, state: State, tx: Tx, action: Action): ProcessResult {
   const player = currentPlayer(state);
-  const env = { ctx, state };
+  const env = { ctx, state, tx };
   const type = gdStr(action.type ?? '');
   const res = dictOf(type === 'SELECT_COMBAT_DOCTRINE' ? ctx.codex.first('select_doctrine_diffs', env, player, gdStr(action.doctrine_key ?? '')) : ctx.codex.first('skip_doctrine_diffs', env, player));
   if (!get(res, 'success', false)) return createResult(false, [], gdStr(get(res, 'error', 'Combat Doctrines: not available')));
@@ -525,9 +551,9 @@ function handleSw11eDoctrine(ctx: EngineContext, state: State, tx: Tx, action: A
 }
 
 /** CommandPhase._handle_sw11e_howling_onslaught. */
-function handleHowlingOnslaught(ctx: EngineContext, state: State): ProcessResult {
+function handleHowlingOnslaught(ctx: EngineContext, state: State, tx: Tx): ProcessResult {
   const player = currentPlayer(state);
-  const res = dictOf(ctx.codex.first('use_howling_onslaught_diffs', { ctx, state }, player));
+  const res = dictOf(ctx.codex.first('use_howling_onslaught_diffs', { ctx, state, tx }, player));
   if (!get(res, 'success', false)) return createResult(false, [], gdStr(get(res, 'error', '')));
   logPhase(ctx, state, `HOWLING ONSLAUGHT: Player ${player} — ${gdStr(get(res, 'message', ''))}`);
   const out = createResult(true, arrOf(get(res, 'diffs', [])) as Change[]);
@@ -581,6 +607,12 @@ export function validateCommand(ctx: EngineContext, state: State, action: Action
     case 'USE_HOWLING_ONSLAUGHT':
       if (!ctx.codex.any('howling_onslaught_available', { ctx, state }, player)) errors.push('Howling Onslaught is not available');
       break;
+    case 'CALL_WAAAGH':
+      errors = orkCommandPhase.validateCallWaaagh({ ctx, state }, player);
+      break;
+    case 'PLANT_WAAAGH_BANNER':
+      errors = orkCommandPhase.validatePlantWaaaghBanner(state, action as Dict);
+      break;
     case 'RESOLVE_MARKED_FOR_DEATH':
     case 'RESOLVE_TEMPTING_TARGET':
     case 'RESOLVE_BEACON_UNIT':
@@ -633,7 +665,11 @@ export function processCommand(ctx: EngineContext, state: State, action: Action,
     case 'SKIP_COMBAT_DOCTRINE':
       return handleSw11eDoctrine(ctx, state, tx, action);
     case 'USE_HOWLING_ONSLAUGHT':
-      return handleHowlingOnslaught(ctx, state);
+      return handleHowlingOnslaught(ctx, state, tx);
+    case 'CALL_WAAAGH':
+      return handleCallWaaagh(ctx, state, tx);
+    case 'PLANT_WAAAGH_BANNER':
+      return handlePlantWaaaghBanner(ctx, state, tx, action);
     default:
       if (Object.prototype.hasOwnProperty.call(CODEX_ACTIONS, type)) unported(CODEX_ACTIONS[type], `CommandPhase.process_action ${type}`);
       return processSecondaryInteraction(ctx, state, tx, action);
