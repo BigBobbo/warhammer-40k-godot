@@ -1,12 +1,39 @@
 # web/ — Godot-to-web migration workspace
 
-Plan: [`.llm/web-migration-plan.md`](../.llm/web-migration-plan.md). This folder is Phase 0: test builds ("spikes") that decide the approach. The live web app is still in `server/`.
+Plan: [`.llm/web-migration-plan.md`](../.llm/web-migration-plan.md). Phase 0 (app move: [`.llm/phase0-workspace-design.md`](../.llm/phase0-workspace-design.md)) brings the Army Builder (`/`), Combat Calc (`/calc/`) and Terrain Setup (`/terrain/`) into `apps/`, built with Vite into `dist/`, which the relay serves. Until each app has moved (terrain → calc → builder), it is still served from `server/public`.
 
 Requirements: Node ≥ 22.18 (runs `.ts` directly via type stripping — use erasable TypeScript only: no `enum`, no parameter properties, no `namespace`; import with explicit `.ts` extensions).
 
 ```bash
-cd web && npm test        # every workspace's tests
+cd web && npm ci
+npm test                  # every workspace's tests (packages, apps)
+npm run lint              # ESLint (tools/**, *.ts) + the import-boundary check (tools/check-boundaries.mjs)
+npm run typecheck         # tsc -b over the projects in tsconfig.json
+npm run test:tools        # tests of the build tooling below
+npm run build             # one Vite build per app into dist/, then check-dist
+npm run test:e2e          # build if stale, then every apps/*/e2e script (tools/run-e2e.mjs)
 ```
+
+## Apps, build and dev workflow (Phase 0)
+
+- **Dev:** run the relay on :9080 (`cd server && npm start`) and `npm run dev:<app>` here (`dev:builder` :5173, `dev:calc` :5174, `dev:terrain` :5175). `/api` is proxied to the relay; no web app uses WebSocket. Dev serves no service worker: `register('./sw.js')` 404s, and the apps already `.catch()` it and warn.
+- **Links between apps and the full PWA need the build:** `cd web && npm run build`, then open the relay on :9080 (from Phase 0 S3 it serves `web/dist` first and `server/public` for what has not moved yet).
+- **Version:** one source, the newest release in `40k/data/version_history.json` (`@w40k/version`). A release edits only the changelog; the bundles and service workers pick it up at build time.
+
+| Path | What |
+|---|---|
+| `tools/vite/app-preset.mjs` | Shared Vite config (`appConfig({ app, base, outSub, sw, devPort, inputs })`): root `apps/<app>/src`, `publicDir` `apps/<app>/public`, output `dist/<outSub>`; no minify, ES worker, `strictExecutionOrder`; data modules and three in stable chunks of their own |
+| `tools/vite/version-plugin.mjs` | Stubs `version_history.json` to `{releases:[{version}]}` in bundles (`W40K_VERSION_OVERRIDE` for the release fixture only) |
+| `tools/vite/sw-plugin.mjs`, `sw-template.js`, `killswitch-sw.js` | Writes `sw.js` per app after the build: today's SW logic, `CACHE = 'w40k-<app>-<version>'`, `SHELL` = every built file; `PWA_KILLSWITCH=<app>` writes the kill switch instead |
+| `tools/build-all.mjs` | `npm run build`: builder → calc → terrain (the apps that exist) into `dist.tmp/`, check-dist, then swapped over `dist/` |
+| `tools/check-dist.mjs` | Post-build checks: SW cache name and SHELL, a crawl from `index.html` (every referenced file exists, is in SHELL, stays in scope), byte-identical public files, manifest, one calc worker, version literal, debug-log strings, 40kdc attribution, 15 MiB limit, no legacy module URLs; size table |
+| `tools/build-release-fixture.mjs` | `npm run build:release-fixture`: the calc as release 9.9.9 into `dist-next/calc` (e2e release test), plus the data-chunk name stability check |
+| `tools/check-boundaries.mjs`, `tools/strangler-facades.json` | Import rules: no relative import out of an app/package, no `/js/` or `/calc/` module URLs, no package → app or app → app imports, no `server/public` outside the listed facades, builder-core only through `@w40k/builder-core/*` |
+| `tools/e2e/ensure-built.mjs`, `build-stamp.mjs` | Rebuild `dist/` when a content hash of its inputs changed (lock file against concurrent builds) |
+| `tools/run-e2e.mjs` | Runs `apps/*/e2e/*.mjs` with fixed ports (`E2E_PORT = 20000 + 10·i`), builder scripts serially, logs in `test-results/e2e/` |
+| `packages/version/` | `@w40k/version`: `APP_VERSION` from the changelog |
+
+## Engine and spikes
 
 | Path | What | Status |
 |---|---|---|
