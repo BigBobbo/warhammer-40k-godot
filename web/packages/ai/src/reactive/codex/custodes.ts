@@ -6,9 +6,11 @@
 // engagement, mission objective range).
 
 import { gdFormat } from '@w40k/engine/compat';
-import { activePlayer, attachedGroupIds, hasKeyword, isMonsterOrVehicle, isOnBattlefield, isBattleShocked, unit, unitDistanceInches, unitName } from '@w40k/engine/codex';
+import { activePlayer, attachedGroupIds, headId as engHeadId, hasKeyword, isMonsterOrVehicle, isOnBattlefield, isBattleShocked, unit, unitDistanceInches, unitName } from '@w40k/engine/codex';
 import { checkUnitsInEngagementRange } from '@w40k/engine/targeting';
 import type { AiContext } from '../../context.ts';
+import { NotPortedError } from '../../context.ts';
+import type { CodexStratAi } from '../codex-ai.ts';
 import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../../gd.ts';
 
 const KATAH_PREFIX = 'cus11e_katah_';
@@ -286,4 +288,96 @@ export function custodesRuleAiDecide(c: AiContext, player: number, _windowId: st
     }
   }
   return enhancementsAiDecide(c, offers);
+}
+
+// ------------------------------------------------------------------ codex stratagem groups + ability cards
+
+
+const OTHER_KIND: { [csv: string]: string } = {
+  'fury-of-the-emperor-lions-of-the-emperor': 'utility', 'unleash-the-lions-lions-of-the-emperor': 'utility', 'gravimetric-grenade-solar-watch': 'defensive',
+  'selfless-service-emissaries-imperatus': 'utility', 'superhuman-focus-guardians-of-the-throne': 'utility', 'superhuman-focus-emperors-chosen': 'utility',
+  'victory-before-death-grav-assault-force': 'utility', 'gilded-champion-auric-champions': 'utility',
+};
+const SHOOTING_KIND: { [csv: string]: string } = {
+  'psy-chaff-volley-null-maiden-vigil': 'offensive', 'purgation-sweep-null-maiden-vigil': 'offensive', 'prime-target-guardians-of-the-throne': 'offensive',
+  'tip-of-the-talon-aquilan-shield': 'offensive', 'advanced-stabilisers-grav-assault-force': 'utility', 'inevitable-annihilation-grav-assault-force': 'offensive',
+  'vigil-unending-lions-of-the-emperor': 'defensive', 'in-auramite-clad-guardians-of-the-throne': 'defensive', 'in-auramite-clad-emperors-chosen': 'defensive',
+};
+const TIP_OF_THE_TALON_RANGE_IN = 9.0;
+
+const nearestOfGroup = (c: AiContext, uid: string): number => nearestEnemyInches(c, groupUnion(c, uid));
+const notPortedGroup = (csv: string): never => {
+  throw new NotPortedError('U (codex / faction & unit abilities)', `CustodesCodex11e group AI for ${csv} (AI4)`);
+};
+
+/** CustodesCodexOther.ai_score */
+function otherScore(c: AiContext, csv: string, tid: string): number {
+  const uid = engHeadId(st(c), tid);
+  switch (csv) {
+    case 'fury-of-the-emperor-lions-of-the-emperor': return 2.5;
+    case 'selfless-service-emissaries-imperatus': return 2.2;
+    case 'superhuman-focus-guardians-of-the-throne':
+    case 'superhuman-focus-emperors-chosen':
+      return nearestOfGroup(c, uid) <= 6.0 ? 2.1 : 0.0;
+    case 'unleash-the-lions-lions-of-the-emperor':
+    case 'gilded-champion-auric-champions':
+      return 0.0;
+    case 'gravimetric-grenade-solar-watch':
+    case 'victory-before-death-grav-assault-force':
+      return notPortedGroup(csv);
+  }
+  return 0.0;
+}
+
+/** CustodesCodexShooting.ai_score */
+function shootingScore(c: AiContext, csv: string, tid: string): number {
+  const uid = engHeadId(st(c), tid);
+  switch (csv) {
+    case 'psy-chaff-volley-null-maiden-vigil': return notPortedGroup(csv);
+    case 'purgation-sweep-null-maiden-vigil': return nearestOfGroup(c, uid) <= 12.0 ? 2.0 : 0.0;
+    case 'prime-target-guardians-of-the-throne': return nearestOfGroup(c, uid) <= 24.0 ? 2.0 : 0.0;
+    case 'tip-of-the-talon-aquilan-shield': return nearestOfGroup(c, uid) <= TIP_OF_THE_TALON_RANGE_IN ? 2.2 : 0.0;
+    case 'advanced-stabilisers-grav-assault-force': return truthy(get(get(unit(st(c), uid), 'flags', {}), 'advanced', false)) ? 2.5 : 0.0;
+    case 'inevitable-annihilation-grav-assault-force': return nearestOfGroup(c, uid) > 18.0 ? 2.0 : 0.0;
+    case 'vigil-unending-lions-of-the-emperor':
+    case 'in-auramite-clad-guardians-of-the-throne':
+    case 'in-auramite-clad-emperors-chosen': {
+      let pts = 0;
+      for (const gid of attachedGroupIds(st(c), uid)) pts += gdInt(get(get(unit(st(c), gid), 'meta', {}), 'points', 0));
+      return Math.min(Math.max(pts / 120.0, 0.0), 4.0);
+    }
+  }
+  return 0.0;
+}
+
+/** CustodesCodex11e.ai_kind / ai_score for the Other and Shooting groups (the Fight / Movement groups stop NotPorted). */
+export const CUSTODES_CODEX_AI: CodexStratAi = {
+  aiKind: (_c, strat) => {
+    const csv = String(get(strat, 'csv_id', ''));
+    if (Object.hasOwn(OTHER_KIND, csv)) return OTHER_KIND[csv];
+    if (Object.hasOwn(SHOOTING_KIND, csv)) return SHOOTING_KIND[csv];
+    return notPortedGroup(csv);
+  },
+  aiScore: (c, strat, _player, tid) => {
+    const csv = String(get(strat, 'csv_id', ''));
+    if (get(strat, 'implemented', true) === false) return 0.0;
+    if (Object.hasOwn(OTHER_KIND, csv)) return otherScore(c, csv, tid);
+    if (Object.hasOwn(SHOOTING_KIND, csv)) return shootingScore(c, csv, tid);
+    return notPortedGroup(csv);
+  },
+};
+
+/** CustodesAbilities.ai_score (CustodesAbilities.gd:1316) for "cus11e_ab_*" offers; null = not a Custodes ability id. */
+export function custodesAbilityScore(c: AiContext, _player: number, sid: string, tid: string): number | null {
+  if (!sid.startsWith('cus11e_ab_')) return null;
+  switch (sid.slice('cus11e_ab_'.length)) {
+    case 'sword_of_the_throne': case 'neutronium_cascade_mine': case 'infernus_firebombs': case 'sanctified_flames':
+      return 3.0;
+    case 'moment_shackle':
+      return gdInt(get(get(st(c), 'meta', {}), 'phase', -1)) === 10 ? (nearestOfGroup(c, tid) <= 6.0 ? 2.5 : 0.0) : 0.0;
+    case 'vengeful_surge':
+      return 2.0;
+    default:
+      return 0.0;
+  }
 }

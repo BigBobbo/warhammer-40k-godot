@@ -13,8 +13,9 @@
 import { NotPortedError } from '../context.ts';
 import type { AiContext } from '../context.ts';
 import { get, type Dict } from '../gd.ts';
-import { custodesRuleAiDecide, katahAiPick } from './codex/custodes.ts';
+import { CUSTODES_CODEX_AI, custodesAbilityScore, custodesRuleAiDecide, katahAiPick } from './codex/custodes.ts';
 import { orkRuleAiDecide } from './codex/orks.ts';
+import { ORK_CODEX_AI } from './codex/orks-shooting.ts';
 
 /** The codex dispatcher a stratagem belongs to (by its marker effect), with its AI API. */
 export interface CodexStratAi {
@@ -87,9 +88,9 @@ export function codexMarker(strat: Dict): string {
 }
 
 /** Ported codex stratagem AIs by marker (filled by the codex AI modules). */
-export const CODEX_STRAT_AI = new Map<string, CodexStratAi>();
+export const CODEX_STRAT_AI = new Map<string, CodexStratAi>([['custom:ork11e', ORK_CODEX_AI], ['custom:custodes11e', CUSTODES_CODEX_AI]]);
 /** Ported ability scorers, tried in order; each returns null when it does not handle the id. */
-export const ABILITY_SCORERS: Array<(c: AiContext, player: number, sid: string, tid: string, windowId: string, ctx: Dict) => number | null> = [];
+export const ABILITY_SCORERS: Array<(c: AiContext, player: number, sid: string, tid: string, windowId: string, ctx: Dict) => number | null> = [custodesAbilityScore];
 /** Ported ka'tah picker (CustodesKatah.ai_pick). */
 export const KATAH_AI: { pick: ((c: AiContext, player: number, windowId: string, offers: readonly Dict[], ctx: Dict) => Dict) | null } = { pick: katahAiPick };
 /** Ported rule deciders by Godot module name (replace the guards). */

@@ -3,9 +3,9 @@
 // ai_window_decisions; 1,606 decisions in 18 games). See
 // test/support/window-oracle.ts for how the state at each window is rebuilt.
 //
-// Gate: no decision may differ from Godot's. Decisions that need a codex AI
-// scorer not ported yet must stop with NotPortedError naming it — only the
-// three listed below are allowed (any new one is a regression).
+// Gate: every recorded decision is reproduced exactly (1,606 / 1,606). A codex
+// AI scorer that is not ported throws NotPortedError naming it; none may
+// appear in these games (KNOWN_NOT_PORTED is empty).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -15,11 +15,7 @@ import { runWindowOracle, type WindowCheck } from './support/window-oracle.ts';
 const data = loadAiData();
 const bundles = readdirSync(REPLAY_DIR).filter((f) => f.endsWith('.json.gz')).sort();
 
-const KNOWN_NOT_PORTED = [
-  /OrkCodex11e\.ai_kind \/ ai_score \(faction_ork_kult_of_speed_dakkastorm\)/,
-  /CustodesCodex11e\.ai_kind \/ ai_score \(faction_ac_lions_of_the_emperor_/,
-  /datasheet ability ai_score \(cus11e_ab_purity_of_execution /,
-];
+const KNOWN_NOT_PORTED: RegExp[] = [];
 
 const all: WindowCheck[] = [];
 for (const file of bundles) {
@@ -35,10 +31,10 @@ for (const file of bundles) {
   });
 }
 
-test('coverage: most recorded window decisions are reproduced (uses included)', () => {
+test('coverage: every recorded window decision is reproduced (uses included)', () => {
   const ok = all.filter((c) => c.ok);
   assert.ok(all.length >= 1600, `only ${all.length} decisions`);
-  assert.ok(ok.length >= 1540, `matched ${ok.length}/${all.length}`);
+  assert.ok(ok.length === all.length, `matched ${ok.length}/${all.length}`);
 });
 
 test('negative control: the AI really decides (a CP-starved FIRE OVERWATCH declines)', async () => {
