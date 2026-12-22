@@ -354,6 +354,8 @@ interface HookSpec {
   returns: string;
   impls: string[];
   sites: string[];
+  /** The Godot function name when it differs from the hook name (SPLITS). */
+  godotName?: string;
 }
 
 function sectionOf(sites: Site[]): string {
@@ -466,6 +468,30 @@ export const INTERNAL_SITES: readonly Site[] = [
   { module: 'scripts/codex/space_marines/SMDetachmentsB.gd', method: 'doctrine_extra_source', file: 'scripts/codex/space_wolves/SWArmyRules11e.gd', line: 407, caller: 'build_command_ui' },
 ];
 
+/**
+ * One Godot function name, two hooks: the listed modules' implementation (and
+ * every call of it) becomes hook `to`, because the engine calls it at a
+ * different place than the other modules' (evidence per entry).
+ */
+export const SPLITS: ReadonlyArray<{ from: string; to: string; modules: readonly string[]; note: string }> = [
+  // MissionManager.gd:670-678 add CustodesDetachments / SMDetachmentsB / SMCodexB oc_bonus inside
+  // `if oc > 0:`; :685 adds SWArmyRules11e.oc_bonus (Curse of the Wulfen) OUTSIDE that gate and only
+  // when effect_oc_override == 0 (the Wulfen print OC 0). missions/oc.ts OC_BONUS_NOTE; session Z5.
+  { from: 'oc_bonus', to: 'oc_bonus_ungated', modules: ['scripts/codex/space_wolves/SWArmyRules11e.gd'], note: 'MissionManager.gd:685 (outside the oc > 0 gate of :667)' },
+];
+
+function applySplits(funcs: CodexFunc[], sites: Site[]): { funcs: CodexFunc[]; sites: Site[] } {
+  const f2 = funcs.map((f) => {
+    const sp = SPLITS.find((x) => x.from === f.name && x.modules.includes(f.module));
+    return sp ? { ...f, name: sp.to } : f;
+  });
+  const s2 = sites.map((s) => {
+    const sp = SPLITS.find((x) => x.from === s.method && s.module.split('|').every((m) => x.modules.includes(m)));
+    return sp ? { ...s, method: sp.to } : s;
+  });
+  return { funcs: f2, sites: s2 };
+}
+
 function applyOverrides(specs: HookSpec[]): HookSpec[] {
   for (const s of specs) {
     const o = OVERRIDES[s.name];
@@ -499,6 +525,7 @@ function buildSpecs(funcs: CodexFunc[], sites: Site[]): HookSpec[] {
   }
   const specs: HookSpec[] = [];
   for (const method of [...byMethod.keys()].sort()) {
+    const split = SPLITS.find((x) => x.to === method);
     const ss = byMethod.get(method)!;
     // modules in the order Godot first calls them (registration order for Phase 3)
     const order: string[] = [];
@@ -585,6 +612,7 @@ function buildSpecs(funcs: CodexFunc[], sites: Site[]): HookSpec[] {
       returns: kind === 'each' ? 'void' : kind === 'fold' ? params[foldArg!]?.type ?? 'unknown' : tsType(ret) !== 'unknown' ? tsType(ret) : jsTypeOf(neutral),
       impls: defs.map((f) => `${f.module}:${f.line}`),
       sites: ss.map((s) => `${s.file}:${s.line} ${s.caller} -> ${s.module.split('|').map(baseName).join('|')}`),
+      ...(split ? { godotName: split.from } : {}),
     });
   }
   return specs;
@@ -649,6 +677,8 @@ function render(specs: HookSpec[], siteCount: number): string {
   out.push('  readonly neutralFrom: string;');
   out.push('  readonly impls: readonly string[];');
   out.push('  readonly sites: readonly string[];');
+  out.push('  /** The Godot function name when it differs from the hook name (gen-codex-hooks SPLITS). */');
+  out.push('  readonly godotName?: string;');
   out.push('}');
   out.push('');
   out.push('export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly kind: HookKinds[K] } } = {');
@@ -664,6 +694,7 @@ function render(specs: HookSpec[], siteCount: number): string {
     out.push(`    sites: [`);
     for (const site of s.sites) out.push(`      ${JSON.stringify(site)},`);
     out.push('    ],');
+    if (s.godotName !== undefined) out.push(`    godotName: ${JSON.stringify(s.godotName)},`);
     out.push('  },');
   }
   out.push('};');
@@ -676,7 +707,8 @@ const engineFiles = ENGINE_DIRS.flatMap(walk).filter((f) => !ENGINE_SKIP.has(f))
 const funcs = codexFiles.flatMap(parseCodexFile);
 const accessors = findAccessors(engineFiles);
 const sites = [...scanEngine(engineFiles, accessors), ...INTERNAL_SITES];
-const specs = applyOverrides(buildSpecs(funcs, sites));
+const split = applySplits(funcs, sites);
+const specs = applyOverrides(buildSpecs(split.funcs, split.sites));
 const used = specs.reduce((n, s) => n + s.sites.length, 0);
 const text = render(specs, used);
 

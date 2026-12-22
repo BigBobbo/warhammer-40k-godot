@@ -6,7 +6,7 @@
 //            from the codex function's guard return (neutralFrom)
 //   impls    the Godot codex functions (file:line) a Phase 3 port registers
 //   sites    the Godot call sites (file:line caller) a Phase 2 port calls the hook from
-// 277 hooks, 682 call sites.
+// 278 hooks, 682 call sites.
 
 import type { V } from '../compat/f32.ts';
 
@@ -187,6 +187,7 @@ export interface HookArgs {
   names_from_faction: [faction: Dict];
   note_ranged_hits: [actor: Dict, weapon_id: string, target_unit_id: string, hits: number];
   oc_bonus: [u: Dict];
+  oc_bonus_ungated: [u: Dict];
   omni_scramblers_denial_retired: [unit: Dict];
   on_action_applied: [phase_name: string];
   on_action_begin: [action_type: string];
@@ -468,6 +469,7 @@ export interface HookResult {
   names_from_faction: unknown[];
   note_ranged_hits: void;
   oc_bonus: number;
+  oc_bonus_ungated: number;
   omni_scramblers_denial_retired: boolean;
   on_action_applied: unknown[];
   on_action_begin: void;
@@ -751,6 +753,7 @@ export interface HookKinds {
   names_from_faction: 'concat';
   note_ranged_hits: 'each';
   oc_bonus: 'sum';
+  oc_bonus_ungated: 'sum';
   omni_scramblers_denial_retired: 'any';
   on_action_applied: 'concat';
   on_action_begin: 'each';
@@ -869,6 +872,8 @@ export interface HookSpec {
   readonly neutralFrom: string;
   readonly impls: readonly string[];
   readonly sites: readonly string[];
+  /** The Godot function name when it differs from the hook name (gen-codex-hooks SPLITS). */
+  readonly godotName?: string;
 }
 
 export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly kind: HookKinds[K] } } = {
@@ -2804,13 +2809,23 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     kind: "sum",
     neutral: 0,
     neutralFrom: "scripts/codex/space_marines/SMDetachmentsB.gd:463 (guard return)",
-    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:461","scripts/codex/space_marines/SMCodexB.gd:232","scripts/codex/space_wolves/SWArmyRules11e.gd:481","scripts/codex/custodes/CustodesDetachments.gd:660"],
+    impls: ["scripts/codex/space_marines/SMDetachmentsB.gd:461","scripts/codex/space_marines/SMCodexB.gd:232","scripts/codex/custodes/CustodesDetachments.gd:660"],
     sites: [
       "autoloads/MissionManager.gd:676 model_oc -> SMDetachmentsB",
       "autoloads/MissionManager.gd:678 model_oc -> SMCodexB",
-      "autoloads/MissionManager.gd:685 model_oc -> SWArmyRules11e",
       "autoloads/MissionManager.gd:701 _custodes_11e_oc_bonus -> CustodesDetachments",
     ],
+  },
+  oc_bonus_ungated: {
+    section: "missions",
+    kind: "sum",
+    neutral: 0,
+    neutralFrom: "scripts/codex/space_wolves/SWArmyRules11e.gd:483 (guard return)",
+    impls: ["scripts/codex/space_wolves/SWArmyRules11e.gd:481"],
+    sites: [
+      "autoloads/MissionManager.gd:685 model_oc -> SWArmyRules11e",
+    ],
+    godotName: "oc_bonus",
   },
   omni_scramblers_denial_retired: {
     section: "state",
