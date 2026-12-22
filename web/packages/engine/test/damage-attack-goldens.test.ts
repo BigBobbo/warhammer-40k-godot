@@ -15,7 +15,8 @@
 // (same values, same order); every dice block of the stage (feel_no_pain, save
 // with allocation_11e events/order, devastating_wounds_11e) deep-equals the
 // record; the variable_damage block's rolls equal damage_roll_log; the target
-// unit's diffs equal output.diffs (same order).
+// unit's diffs equal output.diffs (same order). [HAZARDOUS] checks (boundary: after
+// the attack) are run through resolveHazardousCheck: draws, dice blocks, diffs.
 // Precision visibility (TerrainManager + LoS, injected) is `true`: no golden
 // with a precision weapon has terrain.
 import { test } from 'node:test';
@@ -32,6 +33,7 @@ import { modelDistanceInches } from '../src/rules/transports.ts';
 import { applySavesViaAllocation11e, precisionGroup11e } from '../src/damage/allocation-11e.ts';
 import { getUnitFnpVs, getUnitHalfDamage } from '../src/damage/fnp.ts';
 import { engineAutoPreference } from '../src/damage/casualty-preference.ts';
+import { resolveHazardousCheck } from '../src/damage/hazardous.ts';
 import type { DiceRng } from '../src/rules/dice.ts';
 
 type O = { [k: string]: any };
@@ -103,6 +105,7 @@ function meltaModelsInHalfRange(board: O, actorId: string, b: Batch, profile: O)
 test('11e attack goldens: the save / allocation / damage stage of every batch reproduces Godot', () => {
   let stages = 0;
   let draws = 0;
+  let hazards = 0;
   const failures: string[] = [];
   for (const c of CASES) {
     try {
@@ -127,6 +130,22 @@ test('11e attack goldens: the save / allocation / damage stage of every batch re
           assert.ok(hIdx >= 0, `${c.key}: hit draw`);
           cursor = hIdx + 1 + (d.rerolls?.length ?? 0) + (d.sustained_rolls ?? []).filter((r: O) => r.dice).length;
         }
+        continue;
+      }
+      if (d.context === 'hazardous_check') {
+        // [HAZARDOUS] after the attack: the check (+ its damage block) on the attacker
+        const b = batches[Math.min(Math.max(bi, 0), batches.length - 1)];
+        assert.equal(d.models_checked, b.models.length, `${c.key}: models that fired`);
+        const rec = recording(replayTo(c.seed, calls, cursor));
+        const hz = resolveHazardousCheck(env, actorId, b.weapon, b.models.length, board, rec.rng);
+        assert.deepEqual(rec.calls, calls.slice(cursor, cursor + rec.calls.length), `${c.key}: hazard draws`);
+        cursor += rec.calls.length;
+        draws += rec.calls.length;
+        const want = [d, ...(dice[i + 1]?.context === 'hazardous_damage' ? [dice[i + 1]] : [])];
+        assert.deepEqual(hz.dice, want, `${c.key}: hazard dice`);
+        myDiffs.push(...hz.diffs);
+        targets.add(actorId);
+        hazards++;
         continue;
       }
       if (!isWound(d.context)) continue;
@@ -197,7 +216,8 @@ test('11e attack goldens: the save / allocation / damage stage of every batch re
     }
   }
   assert.deepEqual(failures, [], `${failures.length} of ${CASES.length} cases differ`);
-  console.log(`stages=${stages} draws=${draws}`);
+  console.log(`stages=${stages} hazards=${hazards} draws=${draws}`);
+  assert.equal(hazards, 3, "ranged.hazardous x 3 seeds");
   assert.equal(stages, 447, 'every save stage of the 444 cases');
   assert.ok(draws > 400, `only ${draws} draws`);
 });
