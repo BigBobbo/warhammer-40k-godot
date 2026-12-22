@@ -369,3 +369,22 @@ test('EpicChallengeDialog on g29 (human seats): selecting a CHARACTER to fight r
   }
   assert.ok(found > 0, 'g29 reaches an Epic Challenge');
 });
+
+// ── Tank Shock on a real recording (g39: the Stompa's charge; Godot's AI picks a target) ──
+
+test('TankShockDialog on g39 (human seats): the engine\'s USE_TANK_SHOCK template becomes one option per enemy unit it accepts, Godot\'s target among them; use and decline dispatch', () => {
+  const g39 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g39_ovw_priority_assets_vs_reconnaissance_3_4039.json.gz', import.meta.url)));
+  const hum = engineContextFor(g39, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const caps = new Map<number, State>();
+  replaySegments(g39, Phase.CHARGE, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const k = g39.steps.findIndex((st, i) => st.action?.type === 'USE_TANK_SHOCK' && caps.has(i - 1));
+  assert.ok(k > 0, 'a recorded USE_TANK_SHOCK with the engine state before it');
+  const rec = g39.steps[k].action as Action & { payload: { target_unit_id: string } };
+  const s = caps.get(k - 1)!;
+  const req = pendingRequests(hum, s).find((r) => r.dialog === 'TankShockDialog')!;
+  assert.ok(req, 'Tank Shock prompt');
+  const mine = req.options.find((o) => (o.action.payload as State)?.target_unit_id === rec.payload.target_unit_id);
+  assert.ok(mine, `Godot's target ${rec.payload.target_unit_id} offered (${req.options.map((o) => (o.action.payload as State).target_unit_id)})`);
+  ok(hum, cloneValue(s) as State, mine.action);
+  ok(hum, cloneValue(s) as State, req.decline!.action);
+});

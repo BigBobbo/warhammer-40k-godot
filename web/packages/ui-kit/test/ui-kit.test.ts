@@ -24,7 +24,7 @@ import { mountHud } from '../src/hud.ts';
 import { unitCardView } from '../src/unit-card.ts';
 import { endPhaseRequest } from '../src/endphase.ts';
 import type { Hud } from '../src/hud.ts';
-import { mountPrompt, pendingRequests, promptHtml, requestFromResult } from '../src/prompt.ts';
+import { mountPrompt, pendingRequests, promptHtml, requestFromResult, windowRequest } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { State, UiEvents, UiModel } from '../src/model.ts';
 import { redispatch, scenarios } from './scenarios.ts';
@@ -409,4 +409,22 @@ test('End Phase gate per phase: no question at the roll-offs; the deployment sum
   assert.equal(endPhaseRequest(ctx, { ...fightPile.state, meta: { ...fightPile.state.meta, phase: Phase.ROLL_OFF } }, { type: 'END_X' }), null);
   // The deployment start: Godot's deployment summary.
   assert.equal(endPhaseRequest(ctx, points[0].state, { type: 'END_DEPLOYMENT', player: 1 })?.dialog, 'DeploymentSummaryDialog');
+});
+
+test('window card labels follow StratagemDialog.gd:601-640 (hand-built offers: a pure text rule; ADAPTIVE STRATEGY itself needs Z5\'s SM ports)', () => {
+  const s = cloneValue(scenarios().scenarios[0].state) as State;
+  const uid = Object.keys(s.units)[0];
+  const name = unitCardView(modelFor(scenarios().scenarios[0]), uid).name;
+  const offers = [
+    { stratagem_id: 'adaptive', name: 'ADAPTIVE STRATEGY', cp_cost: 1, targets: [{ unit_id: uid, require_variant: true, variants: [{ id: 'assault', label: 'Assault Doctrine' }, { id: 'tactical', label: '+1CP: Tactical Doctrine', cp_cost: 2 }] }] },
+    { stratagem_id: 'hulking', name: 'HULKING BRUTES', cp_cost: 1, targets: [{ unit_id: uid, variants: [{ id: 'up', label: '+1CP: also gains [LANCE]', cp_cost: 2 }] }] },
+    { stratagem_id: 'rule', name: 'RULE', rule: true, targets: [{ unit_id: uid, require_variant: true, variants: [{ id: 'a', label: 'Option A' }] }] },
+  ];
+  s.phase_state = { ...(s.phase_state ?? {}), base: { ...(s.phase_state?.base ?? {}), _window_pending: { player: 1, window_id: 'w', offers } } };
+  const labels = windowRequest(s)!.options.map((o) => o.label);
+  assert.deepEqual(labels, [
+    'Assault Doctrine (1 CP)', 'Tactical Doctrine (2 CP)',
+    `${name} (1 CP)`, `Upgrade on ${name} (2 CP): also gains [LANCE]`,
+    'Option A',
+  ]);
 });

@@ -22,7 +22,7 @@ import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
 import { shootingRequestFromResult, shootingRequests } from './shooting.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
-import { attackAssignmentRequest, consolidateRequest, pileInRequest, weaponOrderRequest } from './forms.ts';
+import { attackAssignmentRequest, consolidateRequest, engineAccepts as engineAcceptsAction, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
@@ -78,6 +78,12 @@ export function offerCostText(offer: Dict): string {
 
 // ── sources ──────────────────────────────────────────────────────────────
 
+/** StratagemDialog.variant_display_label (StratagemDialog.gd:114): a variant label without a leading "+1CP:" cost prefix. */
+export function variantDisplayLabel(label: string): string {
+  const out = label.replace(/^\s*\+\s*\d+\s*CP\s*:\s*/, '').trim();
+  return out !== '' ? out : label;
+}
+
 /** The open stratagem / event window as a StratagemDialog request (BasePhase._window_pending). */
 export function windowRequest(state: State): DecisionRequest | null {
   const pend = (base(state as never) as Dict)._window_pending as Dict | undefined;
@@ -112,8 +118,23 @@ export function windowRequest(state: State): DecisionRequest | null {
       const base = String(t.label ?? (uid ? unitLabel(state, uid) : name));
       const codex = codexOfferOptions({ state, player, windowId, offer, target: t, group, base, make: mk });
       if (codex !== null) options.push(...codex);
-      else if (variants.length > 0) for (const v of variants) options.push(mk(String(v.id ?? ''), String(v.label ?? v.id ?? '')));
-      else options.push(mk('', base));
+      else {
+        // StratagemDialog.gd:601-640: a plain use unless the target requires a variant; beside a paid
+        // upgrade both buttons name their cost; variant labels as Godot words them.
+        const variantOnly = t.require_variant === true && variants.length > 0;
+        const hasUpgrade = !variantOnly && variants.length > 0;
+        const isKatah = String(offer.kind ?? '') === 'katah';
+        const free = offer.rule === true || offer.is_ability === true;
+        if (!variantOnly) options.push(mk('', hasUpgrade ? `${base} (${Number(offer.cp_cost ?? 1)} CP)` : base));
+        for (const v of variants) {
+          const vid = String(v.id ?? '');
+          if (vid === '') continue;
+          const cost = Number(v.cp_cost ?? offer.cp_cost ?? 1);
+          const text = variantDisplayLabel(String(v.label ?? vid));
+          const label = isKatah ? text : hasUpgrade ? (uid ? `Upgrade on ${base} (${cost} CP): ${text}` : `Upgrade (${cost} CP): ${text}`) : free ? text : `${text} (${cost} CP)`;
+          options.push(mk(vid, label));
+        }
+      }
     }
   }
   const spec = dialogById('StratagemDialog')!;
@@ -155,13 +176,28 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     const cancel = offers.find((a) => a.type === 'CANCEL_FIGHTER_SELECTION');
     if (r !== null) out.push(cancel ? { ...r, decline: { id: 'cancel', label: 'Choose another unit', tone: 'decline', action: { ...cancel, player: r.player } as Action } } : r);
   }
-  for (const { spec, use, decline } of byDialog.values()) {
+  for (const { spec, use, decline: declined } of byDialog.values()) {
+    let decline = declined;
     // Only declines offered (e.g. ShootingPhase's SKIP_UNIT, shared with the fight dialog's table row): no decision to make.
     if (use.length === 0) continue;
     const player = Number(use[0]?.player ?? decline[0]?.player ?? state.meta?.active_player ?? 0);
     let uses: Dict[] = use;
     // Godot's AI completes this template with a unit (AIDecisionMaker._decide_heroic_intervention):
     // the prompt offers each eligible unit (StratagemManager.get_heroic_intervention_eligible_units).
+    // TankShockDialog (ChargeController.gd:5075-5133): the engine offers the template without a target;
+    // the dialog picks the enemy unit — one option per enemy unit the phase's validate accepts.
+    if (spec.id === 'TankShockDialog') {
+      uses = use.flatMap((a) => {
+        if (String(((a.payload ?? {}) as Dict).target_unit_id ?? '') !== '') return [a];
+        const actor = String(a.actor_unit_id ?? '');
+        const owner = Number(state.units?.[actor]?.owner ?? a.player ?? 0);
+        return Object.keys(state.units ?? {})
+          .filter((uid) => Number(state.units[uid]?.owner) !== owner)
+          .map((uid) => ({ ...a, player: owner, payload: { ...((a.payload ?? {}) as Dict), target_unit_id: uid }, description: `Crushing Impact on ${unitLabel(state, uid)}` }))
+          .filter((x) => engineAcceptsAction(ctx, state, x as unknown as Action));
+      });
+      decline = decline.map((d) => ({ ...d, player: Number(state.units?.[String(d.actor_unit_id ?? '')]?.owner ?? d.player ?? 0) }));
+    }
     if (spec.id === 'HeroicInterventionDialog') {
       uses = use.flatMap((a) => (String(a.unit_id ?? '') !== '' ? [a] : heroicInterventionEligibleUnits11e(ctx, state, Number(a.player)).map((e) => ({ ...a, unit_id: String(e.unit_id ?? e.id ?? ''), description: `Counter-charge with ${String(e.unit_name ?? e.name ?? unitLabel(state, String(e.unit_id ?? e.id ?? '')))}` }))));
     }
