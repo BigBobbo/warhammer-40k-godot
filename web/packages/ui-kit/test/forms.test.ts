@@ -206,8 +206,12 @@ test('PileInDialog / ConsolidateDialog: offered before every recorded PILE_IN / 
 test('GameOverDialog: from the final recorded state (meta.game_ended, winner); nothing mid-game', () => {
   const last = points[points.length - 1].state;
   assert.equal(last.meta.game_ended, true);
-  assert.equal(gameOverRequest(last, last.meta.winner)?.title, 'Victory');
-  assert.equal(gameOverRequest(last, 3 - last.meta.winner)?.title, `Player ${last.meta.winner} wins`);
+  // GameOverDialog.gd's banner for the viewer's seat, then its reason / final score / rounds lines (game-over.ts)
+  const won = gameOverRequest(last, last.meta.winner);
+  assert.equal(won?.title, 'VICTORY!');
+  assert.equal(gameOverRequest(last, 3 - last.meta.winner)?.title, 'DEFEAT');
+  assert.match(won?.body ?? '', /^.+ · .+: \d+ VP {2}\(Primary \d+ \+ Secondary \d+\) · .+: \d+ VP {2}\(Primary \d+ \+ Secondary \d+\) · Battle Rounds: \d \/ 5$/);
+  assert.deepEqual(won?.options.map((o) => o.label), ['Return to Menu']);
   assert.equal(gameOverRequest(initial(), 1), null);
   assert.equal(formationsRequest(ctx, initial(), 1), null, 'formations only in the FORMATIONS phase');
 });
