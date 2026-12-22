@@ -34,6 +34,13 @@ import type { EngineContext } from '@w40k/engine/core';
 import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
 import type { GroupDragPreview, MovePreview } from './move-preview.ts';
+import { orks } from '@w40k/engine/codex';
+
+/** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
+const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
+const WAAAGH_TEXT_10E = 'Once per battle. All Ork units gain: Advance and Charge, +1 Strength and +1 Attack (melee), 5+ invulnerable save.';
+/** CommandController._setup_plant_waaagh_banner_subsection. */
+const BANNER_TEXT = 'Once per battle per unit. Grants Waaagh! effects, 4+ invuln, OC 5.';
 
 type Dict = { [key: string]: any };
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1251,6 +1258,7 @@ export class BoardUI {
     }
     this.#groupRings();
     this.#reactiveOverlay();
+    this.#bannerRings();
     if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
@@ -1535,6 +1543,54 @@ export class BoardUI {
     svg.appendChild(g);
   }
 
+  /**
+   * Orks, COMMAND phase (CommandController._setup_waaagh_subsection / _setup_plant_waaagh_banner_subsection):
+   * WAAAGH! (the 11e text, CALL DA WAAAGH! / DA BOSS IS WATCHIN' — WAAAGH AGAIN! / WAAAGH! IS ACTIVE) and
+   * PLANT DA WAAAGH! BANNER (one button per eligible unit; the units are ringed on the board). '' when not an Ork turn.
+   */
+  #orkCommandHtml(av: AvailableActions): string {
+    const st = this.state;
+    if (av.phase !== F.Phase.COMMAND) return '';
+    const player = Number(st.meta?.active_player ?? 0);
+    if (this.session.seat && this.session.seat !== player) return '';
+    const call = av.actions.find((a) => a.type === 'CALL_WAAAGH');
+    const banners = av.actions.filter((a) => a.type === 'PLANT_WAAAGH_BANNER');
+    const active = orks.orkArmyRules.isWaaaghActive(st, player);
+    if (!call && banners.length === 0 && !active) return '';
+    const first = orks.orkArmyRules.isWaaaghAvailable(st, player);
+    const out: string[] = [`<div id="ork-waaagh" data-player="${player}" data-active="${active}" data-available="${!!call}">`];
+    out.push(`<b class="ork-head">WAAAGH!</b><div class="hint" id="waaagh-description">${esc(Number(st.meta?.edition ?? 11) >= 11 ? WAAAGH_TEXT_11E : WAAAGH_TEXT_10E)}</div>`);
+    if (active) out.push('<div id="waaagh-active" class="good"><b>WAAAGH! IS ACTIVE</b></div>');
+    else if (call) {
+      const idx = this.#buttons.push(call) - 1;
+      out.push(first
+        ? `<button data-ui="act" data-idx="${idx}" data-action-type="CALL_WAAAGH" id="call-waaagh" title="${esc(`Declare a Waaagh! — all Ork units gain ${orks.orkArmyRules.waaaghEffectsSummary()}`)}">CALL DA WAAAGH!</button>`
+        : `<button data-ui="act" data-idx="${idx}" data-action-type="CALL_WAAAGH" id="boss-watchin-waaagh" title="Bully Boyz: call a Waaagh! a second time this battle — only Warboss, Nobz and Meganobz units gain the effects">DA BOSS IS WATCHIN' — WAAAGH AGAIN!</button>`);
+    }
+    if (banners.length) {
+      out.push(`<div id="plant-banner"><b class="ork-head">PLANT DA WAAAGH! BANNER</b><div class="hint">${esc(BANNER_TEXT)}</div>`);
+      for (const a of banners) {
+        const uid = String(a.unit_id ?? '');
+        const name = String(st.units?.[uid]?.meta?.name ?? uid);
+        out.push(`<button data-ui="act" data-idx="${this.#buttons.push(a) - 1}" data-action-type="PLANT_WAAAGH_BANNER" data-unit="${esc(uid)}" title="${esc(`Plant the Waaagh! Banner with ${name}`)}">Plant Banner: ${esc(name)}</button> `);
+      }
+      out.push('</div>');
+    }
+    out.push('</div>');
+    return out.join('');
+  }
+
+  /** The units the Ork player can plant the Waaagh! Banner with now: ringed (click one for its panel). */
+  #bannerRings(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg || this.session.phase !== F.Phase.COMMAND) return;
+    const units = this.available().actions.filter((a) => a.type === 'PLANT_WAAAGH_BANNER').map((a) => String(a.unit_id ?? ''));
+    if (units.length === 0) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = `<g class="banner-eligible" data-units="${esc(units.join(','))}" pointer-events="none">${units.map((u) => this.#ringsSvg(F.allGroupKeys(this.state, u), '#33cc33')).join('')}</g>`;
+    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+  }
+
   #button(a: Dict, label?: string): string {
     const idx = this.#buttons.push(a) - 1;
     return `<button data-ui="act" data-idx="${idx}" data-action-type="${esc(String(a.type))}" data-unit="${esc(actionUnit(a))}">${esc(label ?? describeAction(a))}</button>`;
@@ -1724,7 +1780,9 @@ export class BoardUI {
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
     const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
-    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)));
+    const ork = w ? '' : this.#orkCommandHtml(av);
+    if (ork) out.push(ork);
+    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH'));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 
     // dice / results

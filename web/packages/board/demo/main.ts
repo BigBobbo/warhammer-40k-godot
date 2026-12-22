@@ -12,7 +12,7 @@
 //     &kit             inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems,
 //                      missions, log, dice, prompts); the board's controls in its "Controls" tab
 //   ?save=NAME         live engine on a Godot test save (40k/tests/saves/NAME.w40ksave: codex
-//                      fixtures cus11e_* / ork11e_* / sw11e_* / sm11e_*), human seats
+//                      fixtures cus11e_* / ork11e_* / sw11e_* / sm11e_*, *_pretrigger), human seats
 //     &phase=N         ... entered at phase N (the windowed scenarios' transition_to_phase)
 //     &seed=S          ... RNG test seed S (the scenarios' rng_seed; default 1)
 //   ?setup             new game: armies (40k/armies), Force Dispositions, terrain layout, deployment,
@@ -48,7 +48,10 @@ const DATA_URLS: { [file: string]: URL } = {
 
 const ARMY_URLS = import.meta.glob('../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
 // Godot test saves (codex fixtures) for ?save=NAME
-const SAVE_URLS = import.meta.glob('../../../../40k/tests/saves/{cus11e,ork11e,sw11e,sm11e}_*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
+const SAVE_URLS = {
+  ...(import.meta.glob('../../../../40k/tests/saves/{cus11e,ork11e,sw11e,sm11e}_*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  ...(import.meta.glob('../../../../40k/tests/saves/*_pretrigger.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+};
 const ARMY_TABLES_URL = new URL('../../engine/src/data/generated/army-40kdc.json', import.meta.url);
 
 declare const DecompressionStream: { new (format: string): unknown };

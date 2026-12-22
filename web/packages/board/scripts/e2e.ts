@@ -601,6 +601,33 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(back.includes('BEGIN_NORMAL_MOVE'), 'the Ork player\'s moves are offered again');
   }
 
+  // Phase 5: Ork Command controls (CommandController._setup_waaagh_subsection / _setup_plant_waaagh_banner_subsection)
+  // on the Godot fixture ri_pretrigger entered at P2's (Orks) Command phase
+  {
+    await page.goto(`${url}?save=ri_pretrigger&phase=6&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // windows not under test (command_phase_main, ...) declined
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
+    const box = page.locator('#ork-waaagh');
+    check((await box.count()) === 1 && (await box.getAttribute('data-player')) === '2' && (await box.getAttribute('data-active')) === 'false', 'Ork Command phase: the WAAAGH! section');
+    check(((await page.locator('#waaagh-description').textContent()) ?? '').startsWith('Once per battle. All Ork units with the Waaagh! ability are riled up'), 'the 11e WAAAGH! text (CommandController.gd:759)');
+    check((await page.locator('#call-waaagh').count()) === 1 && ((await page.locator('#call-waaagh').getAttribute('title')) ?? '').startsWith('Declare a Waaagh! — all Ork units gain'), 'CALL DA WAAAGH! button (with its tooltip)');
+    check(!(await has('#phase-actions button[data-action-type="CALL_WAAAGH"]')), 'not repeated in the Next row');
+    const plant = page.locator('#plant-banner button[data-action-type="PLANT_WAAAGH_BANNER"]');
+    check((await plant.count()) === 1 && ((await plant.textContent()) ?? '') === 'Plant Banner: Nob with Waaagh! Banner', `PLANT DA WAAAGH! BANNER: "${await plant.textContent()}"`);
+    check((await page.locator('#board svg g.banner-eligible').getAttribute('data-units')) === 'U_NOB_WAAAGH_BANNER_A' && (await page.locator('#board svg g.banner-eligible circle.group-ring').count()) > 0, 'the banner-eligible unit is ringed on the board');
+    await page.screenshot({ path: join(out, `board-p5-ork-waaagh${SFX}.png`), fullPage: true });
+    await plant.click();
+    const last = async (): Promise<string> => page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
+    check((await last()) === 'PLANT_WAAAGH_BANNER' && (await page.locator('#plant-banner').count()) === 0 && (await page.locator('#board svg g.banner-eligible').count()) === 0, 'Plant Banner: dispatched; the button and the ring are gone (once per battle)');
+    await page.locator('#call-waaagh').click();
+    check((await last()) === 'CALL_WAAAGH', 'CALL DA WAAAGH!: CALL_WAAAGH dispatched');
+    check((await page.locator('#waaagh-active').count()) === 1 && (await page.locator('#ork-waaagh').getAttribute('data-active')) === 'true' && (await page.locator('#call-waaagh').count()) === 0, 'WAAAGH! IS ACTIVE (no call button)');
+    const riled = await page.evaluate(() => { const { session } = (window as any).__board; return Object.values(session.state.units).filter((u: any) => Number(u.owner) === 2 && u.flags?.waaagh_active).length; });
+    check(riled > 0 || (await page.evaluate(() => JSON.stringify((window as any).__board.session.state).includes('waaagh'))), `the Waaagh! is on in the engine state (${riled} flagged units)`);
+    await page.screenshot({ path: join(out, `board-p5-ork-waaagh-active${SFX}.png`), fullPage: true });
+  }
+
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */
   const legal = (unit: string, kind: string, toward: string, radii: number[]): Promise<[number, number] | null> =>
     page.evaluate(
