@@ -32,10 +32,10 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 6, 7, 9): 419 run
 
-- pass: 385
+- pass: 388
 - fail: 13
 - blocked (UnportedRuleError of another item): 0
-- unsupported (reached a Godot member / call with no engine equivalent): 21
+- unsupported (reached a Godot member / call with no engine equivalent): 18
 - harness error: 0
 
 ### fail
@@ -63,13 +63,11 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | board_grass_texture_loads | 1 execute_script | SettingsService.board_style |
 | charge_base_contact_enforced | 15 execute_script | phase.get_charge_distance() has no engine equivalent |
 | command_battleshock_ui_renders | 5 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
-| first_turn_p2_no_reserves_turn_one | 17 dispatch_action | engine: no handler for phase 8 |
 | infantry_tall_ruin_traversal | 3 execute_script | phase._position_intersects_terrain() has no engine equivalent |
 | iss047d_crushing_impact_prompt_11e | 6 execute_script | StratagemManager.get_stratagem_enemy_targets() |
 | iss065_at_half_battleshock_11e | 8 execute_script | phase._identify_units_needing_tests() has no engine equivalent |
 | iss067_scout_only_reserve_no_skip | 4 execute_script | GameState.get_scout_units_for_player() has no engine equivalent here |
 | iss067_scout_reserve_skippable_handoff | 11 execute_script | phase._should_complete_phase() has no engine equivalent |
-| iss067_scout_reserves_11e | 6 execute_script | get_available_actions for phase 4 is not ported |
 | iss068_infiltrators_8in_11e | 11 execute_script | phase._validate_infiltrators_position() has no engine equivalent |
 | iss069_lone_operative_range_11e | 6 execute_script | RulesEngine.get_lone_operative_range() (rules queries are checked by the engine's own tests) |
 | ork11e_no_stale_boot_stratagems | 4 execute_script | StratagemManager.stratagems |
@@ -80,5 +78,4 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | sm11e_ab_a_wargear | 10 execute_script | RulesEngine._get_model_effective_invuln() (rules queries are checked by the engine's own tests) |
 | sm11e_det_stormlance | 8 execute_script | phase.get_unit_movement() has no engine equivalent |
 | terrain_scatter_toggle | 8 execute_script | SettingsService.show_terrain_scatter |
-| waaagh_advance_then_charge | 33 dispatch_action | engine: no handler for phase 8 |
 

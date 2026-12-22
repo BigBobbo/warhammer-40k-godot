@@ -15,11 +15,6 @@
    "at": 5,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._identify_units_needing_tests() has no engine equivalent)"
   },
-  "first_turn_p2_no_reserves_turn_one": {
-   "outcome": "unsupported",
-   "at": 17,
-   "cause": "the scenario moves on to a phase with no engine handler in this tree (engine: no handler for phase 8): Y4 SHOOTING / Y6 FIGHT / scoring"
-  },
   "infantry_tall_ruin_traversal": {
    "outcome": "unsupported",
    "at": 3,
@@ -44,11 +39,6 @@
    "outcome": "unsupported",
    "at": 11,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._should_complete_phase() has no engine equivalent)"
-  },
-  "iss067_scout_reserves_11e": {
-   "outcome": "unsupported",
-   "at": 6,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (get_available_actions for phase 4 is not ported)"
   },
   "iss068_infiltrators_8in_11e": {
    "outcome": "unsupported",
@@ -164,11 +154,6 @@
    "outcome": "unsupported",
    "at": 8,
    "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.show_terrain_scatter)"
-  },
-  "waaagh_advance_then_charge": {
-   "outcome": "unsupported",
-   "at": 33,
-   "cause": "the scenario moves on to a phase with no engine handler in this tree (engine: no handler for phase 8): Y4 SHOOTING / Y6 FIGHT / scoring"
   }
  }
 }
