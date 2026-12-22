@@ -12,7 +12,6 @@
 
 import { cloneStructured } from './structured-clone.ts';
 
-import { cloneStructured } from './structured-clone.ts';
 const SHARED_KEYS: ReadonlySet<string> = new Set(['history', 'board']);
 
 export function snapshotSharingStatic<T extends object>(state: T): T {
