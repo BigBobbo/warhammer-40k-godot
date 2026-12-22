@@ -16,6 +16,7 @@
     "./hud": "./src/hud.ts",
     "./forms": "./src/forms.ts",
     "./shooting": "./src/shooting.ts",
+    "./endphase": "./src/endphase.ts",
     "./ui-kit.css": "./src/ui-kit.css"
   },
   "scripts": {

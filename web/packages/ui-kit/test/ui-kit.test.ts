@@ -22,6 +22,7 @@ import * as forms from '../src/forms.ts';
 import * as prompt from '../src/prompt.ts';
 import { mountHud } from '../src/hud.ts';
 import { unitCardView } from '../src/unit-card.ts';
+import { endPhaseRequest } from '../src/endphase.ts';
 import type { Hud } from '../src/hud.ts';
 import { mountPrompt, pendingRequests, promptHtml, requestFromResult } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
@@ -372,4 +373,39 @@ test('hud: desktop vs phone layout, tabs, update() and destroy()', () => {
   assert.ok(phone.hud.el.classList.contains('uk-has-prompt'));
   phone.hud.destroy();
   assert.equal(phone.win.document.querySelector('.uk-hud'), null);
+});
+
+// ── End-Phase gate (Godot Main.gd _phase_action_needs_confirm) ──────────
+
+test('End Phase: the phase bar asks Godot\'s question first; Keep playing closes it, End sends the END action the engine accepts', () => {
+  for (const [id, dialog] of [['command', 'BattleShockConfirmationDialog'], ['secondaries', null], ['shooting', 'ShootingPhaseSummaryDialog']] as const) {
+    const { sc, hud, actions } = mounted(id);
+    const end = hud.panels.phaseBar.el.querySelector('.uk-end') as unknown as HTMLElement | null;
+    assert.ok(end, `${id}: End button (the viewer's turn)`);
+    click(end);
+    const req = hud.panels.prompt.request()!;
+    assert.ok(req, `${id}: a question first`);
+    if (dialog) assert.equal(req.dialog, dialog);
+    else assert.ok(['PhaseEndConfirm', 'BattleShockConfirmationDialog'].includes(req.dialog), req.dialog);
+    assert.equal(actions.length, 0, 'nothing sent yet');
+    // Keep playing: the prompt closes (the HUD handles __UI_CANCEL__), nothing is sent.
+    click(hud.panels.prompt.el.querySelector('.uk-prompt-foot [data-uk-action]'));
+    assert.equal(actions.length, 0);
+    assert.notEqual(hud.panels.prompt.request()?.dialog, req.dialog);
+    // End: the END action goes out; the engine accepts it.
+    click(hud.panels.phaseBar.el.querySelector('.uk-end'));
+    click(hud.panels.prompt.el.querySelector('.uk-prompt-head ~ * [data-uk-action], .uk-opt-row [data-uk-action]'));
+    assert.equal(actions.length, 1, `${id}: END sent`);
+    assert.match(String(actions[0].type), /^END_/);
+    accepted(sc, actions[0], true);
+  }
+});
+
+test('End Phase gate per phase: no question at the roll-offs; the deployment summary at deployment', () => {
+  const { points } = recordedPoints();
+  const fightPile = scenarios().scenarios.find((s) => s.id === 'fight')!;
+  const ctx = scenarios().ctx;
+  assert.equal(endPhaseRequest(ctx, { ...fightPile.state, meta: { ...fightPile.state.meta, phase: Phase.ROLL_OFF } }, { type: 'END_X' }), null);
+  // The deployment start: Godot's deployment summary.
+  assert.equal(endPhaseRequest(ctx, points[0].state, { type: 'END_DEPLOYMENT', player: 1 })?.dialog, 'DeploymentSummaryDialog');
 });

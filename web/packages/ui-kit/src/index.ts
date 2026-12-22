@@ -12,3 +12,4 @@ export type { DecisionRequest, PromptOption } from './prompt.ts';
 export * from './hud.ts';
 export * from './forms.ts';
 export * from './shooting.ts';
+export * from './endphase.ts';
