@@ -37,6 +37,11 @@ report.options[1].vsBaseline.vpMargin;    // paired (per-seed) difference vs the
 | `src/testing/mini.ts` | A synthetic mini game on the real pipeline: the engine's setup handlers + COMMAND…SCORING stand-ins (move to objective/cover, shoot with keyed dice, score, 5 rounds, engine game end) |
 | `scripts/bench.ts` | `npm run bench -w @w40k/sim -- --n 200 --options 3 --workers 0,1,2,4` |
 
+## Policy mode and driver mode
+
+- **Policy mode** (`createPolicies`): the sim asks the actor's `Policy` for one action at a time; a rejected action is undone.
+- **Driver mode** (`drive(env)`): a driver that owns the loop and dispatch, as the AI4 `AiDriver` does (one step can submit a STAGE_MODEL_MOVE…CONFIRM chain, fallbacks, reactive answers). Every action goes through `env.dispatch` (keyed dice, counting, trace; rejections are not undone, as in Godot). At the horizon or the action budget `env.dispatch` throws a `StopSignal` that must propagate out of the driver. Same dice keys as policy mode (`test/drive.test.ts`: identical games).
+
 ## Randomness and common random numbers
 
 Every draw in a play-out derives from the play-out seed and **where in the game** it

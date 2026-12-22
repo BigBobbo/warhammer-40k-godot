@@ -18,7 +18,10 @@ import type { Scenario } from './scenario.ts';
 
 export interface GameScenarioOptions {
   id?: string;
-  createPolicies: Scenario['createPolicies'];
+  /** Pull-style policies, or: */
+  createPolicies?: Scenario['createPolicies'];
+  /** Driver mode: the AI4 AiDriver loop, submitting through env.dispatch (see Scenario.drive). */
+  drive?: Scenario['drive'];
   legalActions?: (ctx: EngineContext, state: State, player: number) => Action[];
   actor?: Scenario['actor'];
   prepare?: Scenario['prepare'];
@@ -33,8 +36,10 @@ export function createGameScenario(o: GameScenarioOptions): Scenario {
       const source = { initialState: state } as unknown as ReplaySource;
       return engineContextFor(source, { ...(o.contextParts?.(state) ?? {}), seeds });
     },
-    createPolicies: o.createPolicies,
   };
+  if (o.createPolicies) sc.createPolicies = o.createPolicies;
+  if (o.drive) sc.drive = o.drive;
+  if (!o.createPolicies && !o.drive) throw new Error('createGameScenario: give createPolicies or drive');
   if (o.legalActions) sc.legalActions = o.legalActions;
   if (o.actor) sc.actor = o.actor;
   if (o.prepare) sc.prepare = o.prepare;

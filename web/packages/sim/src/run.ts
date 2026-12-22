@@ -4,12 +4,14 @@
 // options): the same inputs give the same result, bit for bit, in any thread.
 
 import { dispatch, queries, startPhase, undo } from '@w40k/engine/core';
+import type { DispatchResult } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { computeStateHash } from '@w40k/engine/state';
 import type { GodotRng } from '@w40k/engine/rng';
 import { forceCount, victoryPoints, vpLeader } from './metrics.ts';
 import type { DecisionView, Policy } from './policy.ts';
-import type { Scenario } from './scenario.ts';
+import type { JsonValue } from './json.ts';
+import type { DriveEnv, Scenario } from './scenario.ts';
 import { ENTRY_ORDINAL, KeyedSeedSource, aiSeed, policyRng } from './seeds.ts';
 import type { StreamKey } from './seeds.ts';
 
@@ -86,6 +88,14 @@ function cursorOf(state: State, ordinal: number): number[] {
   return [queries.battleRound(state), queries.activePlayer(state), queries.currentPhase(state), ordinal];
 }
 
+/** Thrown through a driver to stop it at the horizon or the action budget. */
+class StopSignal extends Error {
+  constructor() {
+    super('sim: play-out stopped (horizon or action budget)');
+    this.name = 'StopSignal';
+  }
+}
+
 function slotOf(state: State): string {
   return `${queries.battleRound(state)}|${queries.activePlayer(state)}|${queries.currentPhase(state)}`;
 }
@@ -125,26 +135,25 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
     const ctx = scenario.createContext(seeds, state);
     if (ctx.seeds !== seeds) throw new Error(`scenario ${scenario.id}: createContext must use the given seeds as ctx.seeds`);
     keyTransitions(ctx, seeds);
-    const policies = scenario.createPolicies(policySpec as never, { seed, aiSeed: (p) => aiSeed(seed, p) });
+    if (!scenario.drive && !scenario.createPolicies) throw new Error(`scenario ${scenario.id} has neither createPolicies nor drive`);
+    const policies = scenario.drive ? {} : (scenario.createPolicies as NonNullable<Scenario['createPolicies']>)(policySpec as never, { seed, aiSeed: (p) => aiSeed(seed, p) });
 
     // The dice key of the next dispatch: [round, active player, phase, n-th dispatch at that position].
     const nextKey = (): number[] => cursorOf(state, ordinals.get(slotOf(state)) ?? 0);
-    // Returns true when the action went through.
-    const step = (action: Action, key: number[], player: number, isChoice: boolean, policy: Policy | null): boolean => {
+    // One keyed, counted, traced dispatch (no undo: callers decide).
+    const send = (action: Action, isChoice: boolean): DispatchResult => {
       const round = queries.battleRound(state);
       const phase = queries.currentPhase(state);
       const slot = slotOf(state);
-      seeds.setCursor(key);
+      const player = action.player !== undefined ? Number(action.player) : queries.activePlayer(state);
+      seeds.setCursor(cursorOf(state, ordinals.get(slot) ?? 0));
       const r = dispatch(ctx, state, action);
       if (!r.success) {
-        undo(state, r);
         rejected += 1;
-        policy?.feedback?.(action, { success: false, error: r.error });
-        return false;
+        return r;
       }
       ordinals.set(slot, (ordinals.get(slot) ?? 0) + 1);
       actions += 1;
-      policy?.feedback?.(action, { success: true });
       if (trace) {
         const entry: TraceEntry = { player, phase, round, action: structuredClone(action) };
         if (isChoice) entry.choice = true;
@@ -152,6 +161,17 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
         if (dice !== undefined) entry.dice = structuredClone(dice);
         trace.push(entry);
       }
+      return r;
+    };
+    // Policy mode: a rejected action is undone. Returns true when the action went through.
+    const step = (action: Action, isChoice: boolean, policy: Policy | null): boolean => {
+      const r = send(action, isChoice);
+      if (!r.success) {
+        undo(state, r);
+        policy?.feedback?.(action, { success: false, error: r.error });
+        return false;
+      }
+      policy?.feedback?.(action, { success: true });
       return true;
     };
 
@@ -163,8 +183,7 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
     if (choice) {
       for (const a of choice.actions) {
         const action = structuredClone(a) as Action;
-        const player = action.player !== undefined ? Number(action.player) : queries.activePlayer(state);
-        if (!step(action, nextKey(), player, true, null)) {
+        if (!step(action, true, null)) {
           stop = 'choice_failed';
           error = `choice ${choice.id}: ${String(a.type)} rejected`;
           break;
@@ -172,9 +191,42 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
       }
     }
 
+    if (stop === 'game_end' && scenario.drive) {
+      // Driver mode: the scenario's driver (the AI4 AiDriver) owns dispatch and submits through env.dispatch.
+      const signal = new StopSignal();
+      const overBudget = (): boolean => {
+        if (ended(state)) return false;
+        if (opts.untilRound !== undefined && queries.battleRound(state) > opts.untilRound) { stop = 'horizon'; return true; }
+        if (actions >= maxActions) { stop = 'max_actions'; return true; }
+        return false;
+      };
+      const env: DriveEnv = {
+        ctx,
+        state,
+        seed,
+        policy: policySpec as JsonValue | undefined,
+        aiSeed: (p) => aiSeed(seed, p),
+        dispatch(action) {
+          if (stop !== 'game_end' || overBudget()) throw signal;
+          const r = send(action, false);
+          if (overBudget()) throw signal;
+          return r;
+        },
+        stopped: () => stop !== 'game_end' || ended(state),
+      };
+      try {
+        if (!overBudget()) {
+          const out = scenario.drive(env);
+          if (!ended(state) && stop === 'game_end') { stop = 'stuck'; error = `driver ${scenario.id} returned ${out === undefined ? 'without finishing the game' : `"${out}"`} in phase ${queries.currentPhase(state)}`; }
+        }
+      } catch (e) {
+        if (e !== signal) throw e;
+      }
+    }
+
     let streak = 0;
     let attempt = 0;
-    while (stop === 'game_end' && !ended(state)) {
+    while (!scenario.drive && stop === 'game_end' && !ended(state)) {
       if (opts.untilRound !== undefined && queries.battleRound(state) > opts.untilRound) { stop = 'horizon'; break; }
       if (actions >= maxActions) { stop = 'max_actions'; break; }
       const player = scenario.actor ? scenario.actor(ctx, state) : queries.activePlayer(state);
@@ -194,7 +246,7 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
       };
       const action = policy.decide(view);
       if (action === null) { stop = 'stuck'; error = `player ${player} (${policy.id}) had no action in phase ${queries.currentPhase(state)}`; break; }
-      if (step(action, key, player, false, policy)) { streak = 0; attempt = 0; }
+      if (step(action, false, policy)) { streak = 0; attempt = 0; }
       else {
         streak += 1;
         attempt += 1;

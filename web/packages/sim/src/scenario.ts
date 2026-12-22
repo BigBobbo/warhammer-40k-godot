@@ -4,7 +4,7 @@
 // boundary: workers receive a ScenarioRef (JSON) and rebuild the scenario
 // from a registered factory or a module.
 
-import type { Action, EngineContext, State } from '@w40k/engine/core';
+import type { Action, DispatchResult, EngineContext, State } from '@w40k/engine/core';
 import type { JsonValue } from './json.ts';
 import type { SeatPolicies } from './policy.ts';
 import type { KeyedSeedSource } from './seeds.ts';
@@ -25,14 +25,41 @@ export interface Scenario {
    * play-outs reproducible and options comparable.
    */
   createContext(seeds: KeyedSeedSource, state: State): EngineContext;
-  /** Fresh policies for one play-out (fresh memory). `spec` is the run's policy option, scenario-defined JSON. */
-  createPolicies(spec: JsonValue | undefined, streams: PolicyStreams): SeatPolicies;
+  /** Fresh policies for one play-out (fresh memory). `spec` is the run's policy option, scenario-defined JSON. Required unless `drive` is given. */
+  createPolicies?(spec: JsonValue | undefined, streams: PolicyStreams): SeatPolicies;
+  /**
+   * Driver mode (instead of policies): a driver that owns the game loop and
+   * dispatch, as the AI4 AiDriver does (one step may submit several actions:
+   * move chains, fallbacks, reactive answers). It must submit EVERY action
+   * through env.dispatch (keyed dice, counting, trace, horizon). Return when
+   * the game is over or the driver has nothing to do (e.g. "idle"); the
+   * play-out then ends "game_end", or "stuck" with the returned value in the
+   * error. env.dispatch throws to unwind the driver at the horizon or the
+   * action budget: let it propagate.
+   */
+  drive?(env: DriveEnv): string | void;
   /** Legal actions for `player` (exposed to policies as view.legal()). */
   legalActions?(ctx: EngineContext, state: State, player: number): Action[];
   /** Who must act now. Default: meta.active_player. */
   actor?(ctx: EngineContext, state: State): number;
   /** Prepare the root state once per run before play-outs (e.g. migrate a save). Must be deterministic. */
   prepare?(state: State): State;
+}
+
+/** What a driver-mode scenario gets for one play-out. */
+export interface DriveEnv {
+  readonly ctx: EngineContext;
+  /** The live play-out state (the driver plays on it). */
+  readonly state: State;
+  readonly seed: number;
+  /** The run's policy spec (scenario-defined JSON), e.g. per-seat AI profiles. */
+  readonly policy: JsonValue | undefined;
+  /** A seat's AI noise seed (setAiSeed). */
+  aiSeed(player: number): number;
+  /** The engine dispatch to use for every action (rejections are NOT undone: engine / Godot semantics). */
+  dispatch(action: Action): DispatchResult;
+  /** True once the play-out is over (game end, horizon, budget): a driver loop may check it between steps. */
+  stopped(): boolean;
 }
 
 /** Builds a scenario from JSON options. */

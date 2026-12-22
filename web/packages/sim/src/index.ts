@@ -9,7 +9,7 @@ export { createPool } from './pool.ts';
 export type { Endpoint, PoolOptions } from './pool.ts';
 export type { WorkerRequest, WorkerReply } from './protocol.ts';
 export { registerScenario, resolveScenario, isScenarioRef } from './scenario.ts';
-export type { Scenario, ScenarioRef, ScenarioFactory, PolicyStreams } from './scenario.ts';
+export type { Scenario, ScenarioRef, ScenarioFactory, PolicyStreams, DriveEnv } from './scenario.ts';
 export { randomPolicy, firstLegalPolicy, scriptedPolicy, byPhasePolicy, policyFromDriver } from './policy.ts';
 export type { Policy, SeatPolicies, DecisionView, DispatchFeedback, ActionDriver } from './policy.ts';
 export { seedSet, resolveSeeds, KeyedSeedSource, policyRng, aiSeed, toSeed, ENTRY_ORDINAL } from './seeds.ts';
