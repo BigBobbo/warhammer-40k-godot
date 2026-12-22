@@ -100,9 +100,10 @@ export function godotRootAt(source: ReplaySource, point: GodotPoint, until: 'pha
     point,
     state,
     dice: { testModeSeed: source.rng.testModeSeed, counter },
-    // With recorded entry actions the cursor is the one before them (the phase step already counts
-    // the window decisions those actions made).
-    windowCursor: (entrySteps.length > 0 ? undefined : steps[e].aiWindowDecisionsAt) ?? (e > 0 ? steps[e - 1].aiWindowDecisionsAt : undefined) ?? 0,
+    // The cursor before the entry, as the engine's segments (decisionCursor): the entry's own step
+    // already counts the window decisions the completing action made (recorded or inferred), and
+    // segmentContext skips those of a leaving phase without a handler (entryDecisionCursor).
+    windowCursor: (e > 0 ? steps[e - 1].aiWindowDecisionsAt : 0) ?? 0,
     actions: actionSteps.map((s) => cloneValue(s.action!)),
     actionSteps,
     entrySteps,
