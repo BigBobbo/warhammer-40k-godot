@@ -104,9 +104,14 @@ export function shootingAssignActions(ctx: EngineContext, state: Dict, shooterId
 export function seatActions(state: Dict, actions: readonly Dict[], seat: number | undefined): Dict[] {
   if (seat === undefined || seat === 0) return [...actions];
   const units = state.units ?? {};
+  const active = Number(state.meta?.active_player ?? 0);
   return actions.filter((a) => {
+    // an action that names its player is that player's (END_CONSOLIDATION "End Player 1's consolidation")
+    if (a.player !== undefined && a.player !== null && a.player !== '') return Number(a.player) === seat;
     const u = String(a.actor_unit_id ?? a.unit_id ?? '');
-    return u === '' || units[u] === undefined || Number(units[u].owner) === seat;
+    if (u !== '' && units[u] !== undefined) return Number(units[u].owner) === seat;
+    // phase-level (END_SHOOTING, ...): the active player's
+    return active === 0 || active === seat;
   });
 }
 
@@ -320,6 +325,7 @@ const DECISION_LABELS: { [kind: string]: string } = {
   codex_reactive_move: 'Reactive move?',
   epic_challenge: 'Epic Challenge?',
   counter_offensive: 'Counter-Offensive? (2 CP: fight next)',
+  reactive_stratagem: 'Stratagem against the attack?',
 };
 
 export function decisionLabel(kind: string): string {
@@ -328,7 +334,13 @@ export function decisionLabel(kind: string): string {
 
 /** The decision_required events of a step (not the stratagem windows: the pending-window prompt covers those). */
 export function decisionsFrom(events: readonly Dict[] | undefined): Decision[] {
-  return (events ?? []).filter((e) => e?.type === 'decision_required' && e.kind !== 'stratagem_window').map((e) => ({ kind: String(e.kind), player: Number(e.player ?? 0), data: (e.data ?? {}) as Dict }));
+  const out: Decision[] = [];
+  for (const e of events ?? []) {
+    if (e?.type === 'decision_required' && e.kind !== 'stratagem_window') out.push({ kind: String(e.kind), player: Number(e.player ?? 0), data: (e.data ?? {}) as Dict });
+    // ShootingPhase's reactive_stratagem_opportunity signal (the defender answers while the attack waits): the room's 'reactive_stratagem' decision
+    else if (e?.type === 'phase_signal' && e.name === 'reactive_stratagem_opportunity') out.push({ kind: 'reactive_stratagem', player: Number(e.data?.defending_player ?? 0), data: (e.data ?? {}) as Dict });
+  }
+  return out;
 }
 
 const ANSWERS: { [kind: string]: string[] } = {
@@ -360,6 +372,20 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
       ...rows.map((r) => ({ type: 'USE_COUNTER_OFFENSIVE', unit_id: String(r.unit_id), player: d.player, description: `Counter-Offensive: ${nameOf(r)}` })),
       { type: 'DECLINE_COUNTER_OFFENSIVE', player: d.player, description: 'No Counter-Offensive' },
     ];
+  }
+  if (d.kind === 'reactive_stratagem') {
+    // ShootingController reactive-stratagem prompt: one button per offered stratagem x eligible unit, and decline
+    const player = Number(d.data.defending_player ?? d.player);
+    const out: Dict[] = [];
+    for (const o of (d.data.available_stratagems ?? []) as Dict[]) {
+      const st = (o.stratagem ?? {}) as Dict;
+      for (const u of (o.eligible_units ?? []) as unknown[]) {
+        const uid = typeof u === 'object' && u !== null ? String((u as Dict).unit_id ?? '') : String(u);
+        out.push({ type: 'USE_REACTIVE_STRATAGEM', stratagem_id: String(st.id ?? ''), target_unit_id: uid, player, description: `${String(st.name ?? st.id)} (${Number(st.cp_cost ?? 0)} CP): ${nameOf({ unit_id: uid })}` });
+      }
+    }
+    out.push({ type: 'DECLINE_REACTIVE_STRATAGEM', player, description: 'No stratagem' });
+    return out;
   }
   if (d.kind === 'rapid_ingress' && Array.isArray(d.data.eligible_units)) {
     // Rapid Ingress (end of the opponent's Movement phase): one button per eligible reserve unit, and decline

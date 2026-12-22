@@ -1055,7 +1055,11 @@ export class BoardUI {
     // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
     const room = prompts && s.openDecisions ? s.openDecisions() : [];
     for (const d of room) {
-      const cands = F.decisionAnswers((a) => s.validate(a), av.actions, { kind: d.kind, player: d.player, data: d.data, actingPlayer: d.actingPlayer }, st).filter((a) => d.responses.length === 0 || d.responses.includes(String(a.type)));
+      const dd = { kind: d.kind, player: d.player, data: d.data, actingPlayer: d.actingPlayer };
+      const ok = (a: Dict): boolean => d.responses.length === 0 || d.responses.includes(String(a.type));
+      let cands = F.decisionAnswers((a) => s.validate(a), av.actions, dd, st).filter(ok);
+      // the room routes its decisions and is the judge: when the local copy refuses every answer (a lagging state), offer them anyway
+      if (cands.length === 0) cands = F.decisionAnswers(() => ({ valid: true }), av.actions, dd, st).filter(ok);
       out.push(`<div class="decision room" data-decision-id="${esc(d.id)}" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b> ${cands.map((a) => `<button data-ui="room-decide" data-decision="${esc(d.id)}" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}">${esc(String(a.description ?? a.type))}</button>`).join(' ') || '<span class="na">answer from the prompt panel</span>'}</div>`);
     }
 

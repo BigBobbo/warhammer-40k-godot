@@ -185,6 +185,14 @@ if (params.has('live')) {
   document.body.classList.add('live');
   $('replay-controls').hidden = true;
   $('label').textContent = `Live engine from before ${actionLabel(bundle, k)}${params.has('upto') ? ` (recorded play to #${params.get('upto')})` : ''}${params.has('attach') ? ` · scenario: ${params.get('attach')} attached` : ''}`;
+  // the recording's action #n (1-based) without the exporter's annotations: the e2e plays the other seat's recorded actions with it
+  const recorded = (n: number): { [k: string]: unknown } => {
+    const e = (bundle as { actions: Array<{ [k: string]: unknown }> }).actions[n - 1];
+    const a = { ...((e.action as { [k: string]: unknown }) ?? e) };
+    for (const key of Object.keys(a)) if (key.startsWith('_')) delete a[key];
+    return a;
+  };
+  const anchor = (name: string): number => resolveAnchor(bundle, name);
   const attach = (params.get('attach') ?? '').split(':');
   const session = liveSessionFromBundle(bundle as never, await loadTables(), k, {
     seats: params.get('seats') === 'recorded' ? 'recorded' : 'human',
@@ -205,7 +213,7 @@ if (params.has('live')) {
     // window.__room.play(action) is the other seat acting.
     const seat = Number(params.get('seat')) || 1;
     const room = session;
-    const client = { state: structuredClone(room.state) as { [k: string]: unknown } | null, decisions: new Map(), submit: (a: { [k: string]: unknown }) => void a, decide: (_id: string, a: { [k: string]: unknown }) => void a };
+    const client = { state: structuredClone(room.state) as { [k: string]: unknown } | null, decisions: new Map<string, unknown>(), submit: (a: { [k: string]: unknown }) => void a, decide: (_id: string, a: { [k: string]: unknown }) => void a };
     const net = new NetBoardSession(client as never, await loadTables(), seat);
     let seq = 0;
     let ui: BoardUI | null = null;
@@ -217,19 +225,22 @@ if (params.has('live')) {
         return false;
       }
       client.state = structuredClone(room.state);
+      // the room's open decisions, as @w40k/net opens them: decision_required + the reactive stratagem signal, for the seat that answers
+      for (const d of flows.decisionsFrom(r.events as never)) client.decisions.set(`d${seq + 1}:${d.kind}`, { id: `d${seq + 1}:${d.kind}`, kind: d.kind, player: d.player, actingPlayer: d.player, data: d.data, responses: [] });
       net.received({ t: 'result', seq: ++seq, action, by: Number((room.state.units as { [k: string]: { owner?: number } })?.[String(action.unit_id ?? action.actor_unit_id ?? '')]?.owner ?? seat), events: r.events ?? [] } as never);
       ui?.render();
       return true;
     };
     client.submit = (a) => void setTimeout(() => apply(a), 0);
+    client.decide = (id: string, a: { [k: string]: unknown }) => void setTimeout(() => { if (apply(a)) client.decisions.delete(id); }, 0);
     ui = new BoardUI({ board: $('board'), panel: $('panel'), session: net, caption: () => `seat P${seat} (networked) from #${k}` });
     $('label').textContent += ` · networked seat P${seat}`;
-    (window as unknown as { __board: unknown }).__board = { ui, session: net, unitMoveActions, k, F: flows };
+    (window as unknown as { __board: unknown }).__board = { ui, session: net, unitMoveActions, k, F: flows, recorded, anchor };
     (window as unknown as { __room: unknown }).__room = { room, play: apply, seq: () => seq, offered: () => availableActionsFor(room.ctx, room.state).actions };
   } else {
     // &auto=0: no ShootingController auto-actions (replaying an AI-seated recording's dice: its controller made none)
     const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}`, autoActions: params.get('auto') !== '0' });
-    (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows };
+    (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows, recorded, anchor };
   }
 } else {
   const slider = $<HTMLInputElement>('action');

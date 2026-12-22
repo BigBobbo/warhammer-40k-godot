@@ -41,7 +41,10 @@ test('seatActions: a networked seat is offered its own units only (FIGHT pile-in
   assert.ok(p2.length > 0, `the engine offers P2's pile-in: ${all.map((a) => `${a.type}:${a.unit_id ?? ''}`)}`);
   const mine = F.seatActions(net.state, all, net.seat);
   assert.equal(mine.some((a) => a.type === 'PILE_IN'), false, 'seat 1 is not offered P2 pile-ins');
-  assert.ok(mine.some((a) => a.type === 'END_PILE_IN'), 'phase-level actions stay');
+  // actions naming a player (END_PILE_IN carries the selecting player) go to that seat only
+  assert.ok(mine.every((a) => a.player === undefined || Number(a.player) === 1), `seat 1: only its own: ${mine.map((a) => `${a.type}:${a.player ?? ''}`)}`);
+  const endPile = all.find((a) => a.type === 'END_PILE_IN');
+  if (endPile && endPile.player !== undefined) assert.equal(F.seatActions(net.state, all, Number(endPile.player)).some((a) => a.type === 'END_PILE_IN'), true, 'END_PILE_IN goes to the seat it names');
   assert.deepEqual(F.seatActions(net.state, all, 2).filter((a) => a.type === 'PILE_IN').map((a) => a.unit_id), p2.map((a) => a.unit_id), 'seat 2 gets them');
   assert.equal(F.seatActions(net.state, all, undefined).length, all.length, 'hot-seat: everything');
 });
@@ -74,4 +77,30 @@ test('decisionAnswers: Counter-Offensive = one USE per eligible unit + decline; 
   // the engine's own validation filters: a Counter-Offensive when none is awaited is refused
   const real = F.decisionAnswers((a) => net.validate(a), [], { kind: 'counter_offensive', player: 2, data: { eligible_units: [{ unit_id: 'U_WAZDAKKA_GUTSMEK_A' }] } }, net.state);
   assert.equal(real.some((a) => a.type === 'USE_COUNTER_OFFENSIVE'), false, 'not awaiting Counter-Offensive');
+});
+
+test('reactive stratagem (Smokescreen while P1 shoots P2): a decision for the defender, USE per stratagem x unit + DECLINE; P2 gets no P1 phase buttons', async () => {
+  const { segmentStart } = await import('../src/bundle.ts');
+  // cf_g01 #507: P1's Custodes shoot Wazdakka Gutsmek; with P2 human the attack waits for P2's answer
+  const i = 507;
+  const s = liveSessionFromBundle(B, engineTables(), segmentStart(B, i), { seats: 'human', replayTo: i - 1 } as never);
+  const rec = { ...(B.actions[i - 1].action ?? B.actions[i - 1]) } as Dict;
+  for (const k of Object.keys(rec)) if (k.startsWith('_')) delete rec[k];
+  assert.equal(rec.type, 'SHOOT');
+  assert.ok(s.dispatch(rec).success);
+  assert.equal(s.state.phase_state.shooting.awaiting_reactive_stratagem, true);
+  const d = F.decisionsFrom(s.lastEvents).find((x) => x.kind === 'reactive_stratagem');
+  assert.ok(d, 'the reactive_stratagem_opportunity signal is a decision');
+  assert.equal(d!.player, 2);
+  const ans = F.decisionAnswers((a) => s.validate(a), [], d!, s.state);
+  assert.deepEqual(ans.map((a) => [a.type, a.stratagem_id ?? '', a.target_unit_id ?? '', a.player]), [['USE_REACTIVE_STRATAGEM', 'smokescreen_11e', 'U_WAZDAKKA_GUTSMEK_A', 2], ['DECLINE_REACTIVE_STRATAGEM', '', '', 2]]);
+  assert.match(ans[0].description, /SMOKESCREEN \(1 CP\): Wazdakka/);
+  // P2's seat in P1's shooting phase: none of P1's phase-level actions
+  const p2 = F.seatActions(s.state, availableActionsFor(s.ctx, s.state).actions, 2);
+  assert.equal(p2.some((a) => a.type === 'END_SHOOTING' || a.type === 'RESOLVE_SHOOTING'), false, p2.map((a) => a.type).join());
+  const { description: _d, ...use } = ans[0];
+  const cp = Number(s.state.players['2'].cp);
+  assert.ok(s.dispatch(use).success);
+  assert.equal(s.state.phase_state.shooting.awaiting_reactive_stratagem, false);
+  assert.equal(Number(s.state.players['2'].cp), cp - 1, 'Smokescreen paid');
 });

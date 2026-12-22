@@ -90,6 +90,10 @@ export const ANCHORS: { [name: string]: (b: BundleLike) => number } = {
   charge: (b) => segmentStart(b, findAction(b, (a) => a.type === 'DECLARE_CHARGE')),
   /** cf_g01 R4 P1: the END_MOVEMENT after which P2 takes Rapid Ingress (live from before it; recorded with exporter 2.1.0). */
   'rapid-ingress': (b) => findAction(b, (a) => a.type === 'USE_RAPID_INGRESS') - 1,
+  /** cf_g01 R3: P1's Custodes shoot Wazdakka Gutsmek (with P2 human: SMOKESCREEN offered to P2). The SHOOT's segment start; replay to 'smokescreen-upto'. */
+  smokescreen: (b) => segmentStart(b, ANCHORS['smokescreen-shoot'](b)),
+  'smokescreen-upto': (b) => ANCHORS['smokescreen-shoot'](b) - 1,
+  'smokescreen-shoot': (b) => findAction(b, (a, e) => a.type === 'SHOOT' && Number(e.battle_round) === 3 && Number(e.active_player) === 1 && (a.payload?.assignments ?? []).some((x: Dict) => x.target_unit_id === 'U_WAZDAKKA_GUTSMEK_A')),
   /** The first MOVEMENT with a reserves arrival (cf_g01: R2 P2, three Strategic Reserves units may arrive). */
   reserves: (b) => segmentStart(b, findAction(b, (a) => a.type === 'PLACE_REINFORCEMENT')),
   fight: (b) => segmentStart(b, findAction(b, (a) => a.type === 'PILE_IN')),

@@ -796,6 +796,35 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // ================= reactive stratagem (Y1: SMOKESCREEN while P1 shoots P2's Wazdakka, cf_g01 #507) =================
+  {
+    // hot-seat: the defender's prompt after P1's (recorded) SHOOT
+    await page.goto(`${url}?live=smokescreen&upto=smokescreen-upto&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const b = (window as any).__board; b.ui.run(b.recorded(b.anchor('smokescreen-shoot'))); });
+    const use = page.locator('#panel button[data-action-type="USE_REACTIVE_STRATAGEM"]');
+    check((await use.count()) === 1 && ((await use.first().textContent()) ?? '').includes('SMOKESCREEN'), `hot-seat: P2's SMOKESCREEN prompt (${(await use.first().textContent()) ?? ''})`);
+    check(await has('#panel button[data-action-type="DECLINE_REACTIVE_STRATAGEM"]'), 'hot-seat: and a decline');
+    await page.screenshot({ path: join(out, `board-reactive-hotseat${SFX}.png`), fullPage: true });
+    // networked P2: the room's reactive_stratagem decision; P1's phase buttons are not P2's
+    await page.goto(`${url}?live=smokescreen&upto=smokescreen-upto&seat=2`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const n0 = await page.evaluate(() => (window as any).__room.seq());
+    await page.evaluate(() => { const b = (window as any).__board; (window as any).__room.play(b.recorded(b.anchor('smokescreen-shoot'))); });
+    await page.waitForFunction((k: number) => (window as any).__room.seq() > k, n0, { timeout: 10000 });
+    const room = page.locator('.decision.room[data-kind="reactive_stratagem"]');
+    check((await room.count()) === 1 && (await room.getAttribute('data-player')) === '2', 'networked P2: the room asks P2 (reactive_stratagem)');
+    check((await room.locator('button[data-action-type="USE_REACTIVE_STRATAGEM"]').count()) === 1 && (await room.locator('button[data-action-type="DECLINE_REACTIVE_STRATAGEM"]').count()) === 1, 'networked P2: USE (Smokescreen on Wazdakka) + DECLINE');
+    check(!(await has('#panel button[data-action-type="END_SHOOTING"]')) && !(await has('#panel button[data-action-type="RESOLVE_SHOOTING"]')), 'networked P2: none of P1\'s phase buttons');
+    await page.screenshot({ path: join(out, `board-reactive-net-p2${SFX}.png`), fullPage: true });
+    const cp0 = await page.evaluate(() => Number((window as any).__room.room.state.players['2'].cp));
+    const n1 = await page.evaluate(() => (window as any).__room.seq());
+    await room.locator('button[data-action-type="USE_REACTIVE_STRATAGEM"]').click();
+    await page.waitForFunction((k: number) => (window as any).__room.seq() > k, n1, { timeout: 10000 });
+    const after = await page.evaluate(() => { const r = (window as any).__room.room; return { awaiting: !!r.state.phase_state?.shooting?.awaiting_reactive_stratagem, cp: Number(r.state.players['2'].cp), last: r.history[r.history.length - 1].action.type }; });
+    check(after.last === 'USE_REACTIVE_STRATAGEM' && !after.awaiting && after.cp === cp0 - 1, `the room applied P2's SMOKESCREEN (${JSON.stringify(after)})`);
+  }
+
   // ================= Phase 5.5: host-requested board moves (ui-kit 'board' prompts: beginMove / onDraft) =================
   {
     await page.goto(`${url}?live=fight`);
