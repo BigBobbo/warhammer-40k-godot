@@ -92,3 +92,15 @@ Tree 8.1 = **5aa9676a** (`perf-tree-8.1.sh`, which builds tree 8 first).
 | W = 8 | orks ≈58 s ✓, ironhands ≈133 s | orks ≈36 s ✓, ironhands ≈78 s ✗ |
 | W = 16 | ironhands ≈67 s | ironhands ≈39 s ✓ |
 | Fewer play-outs (n = 100), cheaper policy, adaptive stopping, per-root budget | see `tree-6/lever-map.md` | |
+
+## Registry updates after 8.1 (coordinator, 22:35–23:13)
+
+- **L14 JSON equality: DONE** (Z5 79c5034c9 / 80f53a069; `jsonTextEqual` 0.13%, all codex `diffsNothing`).
+- **C1 clone swaps on `cloneSharingStatic` / `inPlaceDiffsOn` copies: NOT exact.** `cloneValue` keeps Godot class instances, so these are not doable.
+- **L4b → AI2** (charge / fight decision AI, assigned 22:53). Movement-AI items go to AI3, shooting-AI items to AI1. `reactive/window.ts` snap / overwatch deciders (1.0–1.5%) are AI4's.
+- **L4a:** AI3, with Z5 negotiating a disjoint slice.
+- **SM ability-card window offers** (~1.7% ironhands) → **Z5**. **L3 engine-side** `canUseStratagem` / `getWindowOffers` → **AI2**.
+- **L5 availableActions / L16 tail** → **C1** scanning, to claim.
+- **Z5 64a591bfa** (`oc_bonus` cache) and the SM group cache: no gain on tree 8 (Z5, n=7), because L2 removed most OC calls. Exact, so they stay in 8.1.
+- **C1's objective-control patch:** Z5 measured noise on tree 7 + L2 + Z5 (n=11 interleaved: +0.4% median / −1.3% mean ironhands). My 8.1 A/B (n=3) said −7.3% but with a large spread, so treat it as unreliable. C1 re-applied it as a commit (dd630a161 in a3ebeb780); tree 8.2 decides it with a 3×200 A/B.
+- **Tree 8.2 queue:** C1 a3ebeb780 (dd630a161, 9fdf29de5 = Y1 smm-json-equal + windowEvents jsonTextEqual, 67cf49ee5, 80033cefc); Z1 e70f0e9f8; Y4 3e99ecfea (parity); Y3 f58beeef (canonical segments); AI2's L4b commit; AI4 a182dabe3.
