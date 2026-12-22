@@ -36,6 +36,12 @@ export interface PlayoutOptions {
   trace?: boolean;
   /** Include the final state hash (reproducibility checks). */
   hash?: boolean;
+  /**
+   * IN-PROCESS ONLY (a function does not cross a worker boundary): called
+   * after every successful dispatch with the live state (read-only) and the
+   * number of actions so far. The what-if turn picker walks a game with it.
+   */
+  onAction?: (state: State, actions: number) => void;
 }
 
 export type StopReason = 'game_end' | 'horizon' | 'max_actions' | 'stuck' | 'choice_failed' | 'error';
@@ -119,6 +125,16 @@ function keyTransitions(ctx: EngineContext, seeds: KeyedSeedSource): void {
 
 /** Run one play-out. Never throws for game errors: they end the play-out with stop "error". */
 export function runPlayout(scenario: Scenario, root: State, choice: Choice | null, seed: number, index: number, policySpec: unknown, opts: PlayoutOptions = {}): PlayoutResult {
+  return runPlayoutState(scenario, root, choice, seed, index, policySpec, opts).result;
+}
+
+/**
+ * runPlayout that also returns the final state (in-process only: the UI's
+ * turn picker and "play this branch" use it). E.g. the state right after an
+ * option: { maxActions: choice.actions.length } stops before the first policy
+ * action (stop "max_actions"); "choice_failed" means an action was rejected.
+ */
+export function runPlayoutState(scenario: Scenario, root: State, choice: Choice | null, seed: number, index: number, policySpec: unknown, opts: PlayoutOptions = {}): { result: PlayoutResult; state: State } {
   const state = structuredClone(root) as State;
   const before = forceCount(state);
   const maxActions = opts.maxActions ?? 20000;
@@ -154,6 +170,7 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
       }
       ordinals.set(slot, (ordinals.get(slot) ?? 0) + 1);
       actions += 1;
+      opts.onAction?.(state, actions);
       if (trace) {
         const entry: TraceEntry = { player, phase, round, action: structuredClone(action) };
         if (isChoice) entry.choice = true;
@@ -284,5 +301,5 @@ export function runPlayout(scenario: Scenario, root: State, choice: Choice | nul
   if (error !== undefined) result.error = error;
   if (opts.hash) result.hash = computeStateHash(state);
   if (trace) result.trace = trace;
-  return result;
+  return { result, state };
 }

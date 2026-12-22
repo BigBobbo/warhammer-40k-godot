@@ -172,7 +172,7 @@ export function score(r: PlayoutResult, player: 1 | 2): number {
   return r.winner === player ? 1 : r.winner === 0 ? 0.5 : 0;
 }
 
-export type PairedMetric = 'score' | 'vpMargin' | 'kills' | 'losses' | 'pointsMargin';
+export type PairedMetric = 'score' | 'vpMargin' | 'kills' | 'losses' | 'pointsMargin' | 'pointsLost' | 'pointsKilled';
 
 const METRICS: Record<PairedMetric, (r: PlayoutResult, p: 1 | 2) => number> = {
   score,
@@ -181,6 +181,10 @@ const METRICS: Record<PairedMetric, (r: PlayoutResult, p: 1 | 2) => number> = {
   losses: (r, p) => r.losses[p - 1],
   /** Enemy points destroyed minus own points lost. */
   pointsMargin: (r, p) => (p === 1 ? r.pointsLost[1] - r.pointsLost[0] : r.pointsLost[0] - r.pointsLost[1]),
+  /** Own points lost (lower is better). */
+  pointsLost: (r, p) => r.pointsLost[p - 1],
+  /** Enemy points destroyed. */
+  pointsKilled: (r, p) => r.pointsLost[2 - p],
 };
 
 export interface PairedDiff {
@@ -214,7 +218,7 @@ export function paired(baseline: readonly PlayoutResult[], option: readonly Play
     const d = f(r, player) - f(b, player);
     diffs.push(d);
     // "Better" for losses means fewer.
-    const good = metric === 'losses' ? -d : d;
+    const good = metric === 'losses' || metric === 'pointsLost' ? -d : d;
     if (good > 0) better += 1;
     else if (good < 0) worse += 1;
     else same += 1;
