@@ -18,6 +18,7 @@
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
     "replay": "node src/replay/cli.ts",
+    "replay:coverage": "node src/replay/coverage.ts",
     "build:data": "node src/data/build.ts"
   }
 }
