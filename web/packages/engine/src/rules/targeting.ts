@@ -35,6 +35,7 @@
 //            (11e 17.03 forbids engaged non-M/V targets for everyone; the 10e
 //            gate only covers friendly engagement and lets other enemies pass.)
 
+import { withEpochCaches } from '../core/epoch.ts';
 import { gdFormat, str } from '../compat/format.ts';
 import { isZero } from '../compat/f32.ts';
 import { gdRound } from '../compat/math.ts';
@@ -273,7 +274,17 @@ export interface EligibleTargetsOptions {
  * weapon, so weapons_in_range holds that one weapon; the keys are unchanged.
  */
 export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, keysOnly = false, opts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
+  // Perf (not in Godot): a READ-ONLY query, so the epoch caches (weapon profiles, visibility) stay on
+  // inside it even while the pipeline runs (core/epoch.ts withEpochCaches: an epoch bump on entry and
+  // on exit, so nothing cached before or after is shared; the epoch audit checks the region writes
+  // nothing but the lazy loadout stamps). The visibility board too when it is another object (snap
+  // targets: an unengaged copy for targeting, the live board for visibility).
   const visBoard = opts.visibilityBoard ?? board;
+  const run = () => getEligibleTargetsImpl(actorUnitId, board, deps, firstMatchOnly, onlyTargetIds, keysOnly, visBoard);
+  return withEpochCaches(board, () => (visBoard === board ? run() : withEpochCaches(visBoard, run)));
+}
+
+function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly: boolean, onlyTargetIds: readonly string[] | null, keysOnly: boolean, visBoard: Dict): { [targetId: string]: EligibleTarget } {
   const eligible: { [targetId: string]: EligibleTarget } = {};
   const units = unitsOf(board);
   const actor = get(units, actorUnitId, {}) as Dict;
