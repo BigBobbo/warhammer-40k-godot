@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
 import { branch } from '@w40k/sim';
 import { EXIT_FIXTURES, exitRoot } from '../scripts/exit/roots.ts';
-import { createScenario } from '../scripts/exit/scenario.ts';
+import { actor, createScenario, legalActions, windowActions } from '../scripts/exit/scenario.ts';
 import { furthest, pointKey, pointLabel, stopGroups } from '../scripts/exit/report.ts';
 
 const gen = (n: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`./generated/${n}`, import.meta.resolve('@w40k/engine/data'))), 'utf8'));
@@ -34,3 +34,23 @@ for (const name of EXIT_FIXTURES) {
     if (pointKey(f.round, f.phase) > pointKey(want.round, want.phase)) console.log(`  ${name}: reached ${f.label}: raise test/fixtures/exit-ratchet.json`);
   });
 }
+
+test('exit legal policy: a pending stratagem window is answered by its owner (decline or use an offer)', () => {
+  const offers = [
+    { stratagem_id: 'counter_offensive', name: 'Counter-offensive', targets: [{ unit_id: 'U_A' }, { unit_id: 'U_B', require_variant: true, variants: [{ id: 'v1' }, { id: 'v2' }] }] },
+  ];
+  const state = { meta: { phase: 7, active_player: 1, battle_round: 1 }, phase_state: { base: { _window_pending: { player: 2, window_id: 'w_move', offers, ctx: {} } } } } as never;
+  const answers = windowActions(state)!;
+  assert.deepEqual(answers.map((a) => [a.type, a.target_unit_id ?? null, (a.context as { variant_id?: string } | undefined)?.variant_id ?? null]), [
+    ['DECLINE_WINDOW_STRATAGEM', null, null],
+    ['USE_WINDOW_STRATAGEM', 'U_A', null],
+    ['USE_WINDOW_STRATAGEM', 'U_B', 'v1'],
+  ]);
+  assert.ok(answers.every((a) => a.player === 2 && a.window_id === 'w_move'));
+  // The window holds the phase: its answers are the whole legal list, and its owner (not the active player) acts.
+  assert.deepEqual(legalActions({} as never, state), answers);
+  assert.equal(actor({} as never, state), 2);
+  const none = { meta: { phase: 7, active_player: 1, battle_round: 1 }, phase_state: { base: {} } } as never;
+  assert.equal(windowActions(none), null);
+  assert.equal(actor({} as never, none), 1);
+});

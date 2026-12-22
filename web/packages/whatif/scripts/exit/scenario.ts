@@ -2,14 +2,17 @@
 // browser workers through the node-shims of browser/). Two policies:
 //   'legal'  random legal actions from the engine phases' own available-actions
 //            queries, both seats human (windows and interactions are actions too) (a handler's availableActions, else the phase sessions'
-//            exported functions); a phase without one ends the play-out with
-//            "no available-actions source for <PHASE>";
+//            exported functions), and a pending stratagem window's answers
+//            (decided by its owner) while one is open; a phase without a source
+//            ends the play-out with "no available-actions source for <PHASE>";
 //   'ai'     the AI4 AiDriver in driver mode (@w40k/sim/ai-game), once AI4 is
 //            merged; until then the factory throws "AI driver not merged".
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { commandAvailableActions } from '@w40k/engine/phases/command';
 import { chargeAvailableActions } from '@w40k/engine/phases/charge';
 import { deploymentAvailableActions, firstTurnAvailableActions, formationsAvailableActions, rollOffAvailableActions } from '@w40k/engine/phases/setup';
+import { queries } from '@w40k/engine/core';
+import { getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow, validateWindowAction } from '@w40k/engine/engine/windows';
 import { Phase, phaseName } from '@w40k/engine/state';
 import { randomPolicy } from '@w40k/sim';
 import type { Scenario } from '@w40k/sim';
@@ -26,8 +29,42 @@ const EXPORTED: ReadonlyMap<number, Fn> = new Map<number, Fn>([
   [Phase.CHARGE, (c, s) => chargeAvailableActions(c, s)],
 ]);
 
+type Dict = Record<string, unknown>;
+const list = (v: unknown): Dict[] => (Array.isArray(v) ? (v as Dict[]) : []);
+
+/**
+ * A pending stratagem window's answers (the phase holds every other action until it is answered):
+ * decline, or use each offered stratagem on each offered target, taking the first option where the
+ * offer needs a variant or a secondary choice. Kept only when the window framework accepts them.
+ */
+export function windowActions(state: State): Action[] | null {
+  if (!hasPendingStratagemWindow(state)) return null;
+  const pend = getPendingStratagemWindow(state) as Dict;
+  const player = Number(pend.player ?? 0);
+  const window_id = String(pend.window_id ?? '');
+  const out: Action[] = [{ type: 'DECLINE_WINDOW_STRATAGEM', player, window_id }];
+  for (const offer of list(pend.offers)) {
+    for (const t of list(offer.targets)) {
+      const context: Dict = {};
+      const variant = list(t.variants)[0];
+      if (t.require_variant && variant) context.variant_id = variant.id;
+      const secondary = list((t.secondary as Dict | undefined)?.options)[0];
+      if (secondary) context.secondary_id = secondary.id;
+      out.push({ type: 'USE_WINDOW_STRATAGEM', player, window_id, stratagem_id: offer.stratagem_id, target_unit_id: t.unit_id, context });
+    }
+  }
+  return out.filter((a) => validateWindowAction(state as Dict, a).valid);
+}
+
+/** Who acts next: a pending window's decider (possibly the inactive player), else the active player. */
+export function actor(_ctx: EngineContext, state: State): number {
+  return getPendingStratagemWindowDecider(state) || queries.activePlayer(state);
+}
+
 /** The engine's legal actions for the phase (throws when no phase session provides them yet). */
 export function legalActions(ctx: EngineContext, state: State): Action[] {
+  const answers = windowActions(state);
+  if (answers !== null) return answers;
   const phase = Number(state.meta.phase);
   const h = ctx.registry.get(phase) as unknown as { availableActions?: Fn } | undefined;
   if (h === undefined) throw new Error(`no phase handler for ${phaseName(phase) ?? phase}`);
@@ -62,6 +99,7 @@ export async function createScenario(options?: unknown): Promise<Scenario> {
     // (the phases list them), which the random policy picks like any other.
     contextParts: () => ({ seats: { isAi: () => false, networked: false } }),
     legalActions: (ctx, state) => legalActions(ctx, state),
+    actor,
     createPolicies: () => ({ 1: randomPolicy(), 2: randomPolicy() }),
   });
 }
