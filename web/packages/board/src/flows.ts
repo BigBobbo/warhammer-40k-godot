@@ -21,6 +21,8 @@ import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w4
 import { planBulkAssign, previewEnv, shootingAssignValidator } from '@w40k/engine/preview/shooting';
 import { getEligibleTargets } from '@w40k/engine/targeting';
 import { currentPositions } from '@w40k/engine/rules/reactive-move';
+import { getUnitWeapons } from '@w40k/engine/data';
+import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
 
 type Dict = { [key: string]: any };
@@ -215,6 +217,57 @@ export function reactiveGroupUnits(rm: ReactiveMove): string[] {
 /** The active shooter (ShootingPhase.active_shooter_id), '' when none. */
 export function activeShooter(state: Dict): string {
   return String(state.phase_state?.shooting?.active_shooter_id ?? '');
+}
+
+/** One unit of "Shoot All Remaining": every ranged weapon in range at its nearest eligible target. */
+export interface AutoShootEntry {
+  unitId: string;
+  unitName: string;
+  targetId: string;
+  targetName: string;
+  assignments: Array<{ weapon_id: string; target_unit_id: string; model_ids: string[] }>;
+}
+
+/**
+ * ShootingController._build_auto_shoot_plan (T5-UX3): the units the phase offers SELECT_SHOOTER for (can shoot,
+ * not shot, their own actor), minus the active shooter while its assignments are pending; target = the eligible
+ * one with the closest model-to-model distance; one assignment per weapon in range, with every model carrying it.
+ */
+export function autoShootPlan(ctx: EngineContext, state: Dict, actions: readonly Dict[]): AutoShootEntry[] {
+  const sh = state.phase_state?.shooting ?? {};
+  const busy = String(sh.active_shooter_id ?? '') !== '' && (sh.pending_assignments ?? []).length > 0 ? String(sh.active_shooter_id) : '';
+  const ids = [...new Set(actions.filter((a) => a.type === 'SELECT_SHOOTER').map((a) => String(a.actor_unit_id ?? '')))].filter((id) => id !== '' && id !== busy);
+  const env = previewEnv(ctx, state);
+  const loadout = (ctx.data as Dict).loadout;
+  const out: AutoShootEntry[] = [];
+  for (const uid of ids) {
+    const eligible = getEligibleTargets(uid, state as never, env.targeting as never) as Dict;
+    let best = '';
+    let bestD = Infinity;
+    for (const tid of Object.keys(eligible))
+      for (const a of alive(state.units?.[uid]))
+        for (const b of alive(state.units?.[tid])) {
+          const d = modelDistancePxState(a, b);
+          if (d < bestD) {
+            bestD = d;
+            best = tid;
+          }
+        }
+    if (best === '') continue;
+    const byWeapon = new Map<string, string[]>();
+    const uw = getUnitWeapons(uid, state as never, loadout) as { [modelId: string]: string[] };
+    for (const m of Object.keys(uw)) for (const w of uw[m]) {
+      const l = byWeapon.get(w) ?? [];
+      if (!l.includes(m)) l.push(m);
+      byWeapon.set(w, l);
+    }
+    const inRange = (eligible[best]?.weapons_in_range ?? []) as string[];
+    const assignments = [...byWeapon].filter(([w]) => inRange.includes(w)).map(([w, ms]) => ({ weapon_id: w, target_unit_id: best, model_ids: ms }));
+    if (assignments.length === 0) continue;
+    const meta = state.units?.[uid]?.meta ?? {};
+    out.push({ unitId: uid, unitName: String(meta.display_name ?? meta.name ?? uid), targetId: best, targetName: String(eligible[best]?.unit_name ?? best), assignments });
+  }
+  return out;
 }
 
 /** RulesEngine.get_eligible_targets for the shooter: target unit ids. */

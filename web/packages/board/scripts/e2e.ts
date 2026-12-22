@@ -31,6 +31,7 @@ interface Loc {
   first(): Loc;
   isChecked(): Promise<boolean>;
   isDisabled(): Promise<boolean>;
+  evaluateAll<T>(fn: (els: Element[]) => T): Promise<T>;
   setInputFiles(f: string): Promise<void>;
   selectOption(v: string): Promise<unknown>;
   count(): Promise<number>;
@@ -626,6 +627,44 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const riled = await page.evaluate(() => { const { session } = (window as any).__board; return Object.values(session.state.units).filter((u: any) => Number(u.owner) === 2 && u.flags?.waaagh_active).length; });
     check(riled > 0 || (await page.evaluate(() => JSON.stringify((window as any).__board.session.state).includes('waaagh'))), `the Waaagh! is on in the engine state (${riled} flagged units)`);
     await page.screenshot({ path: join(out, `board-p5-ork-waaagh-active${SFX}.png`), fullPage: true });
+  }
+
+  // Phase 5: Shoot All Remaining (ShootingController T5-UX3) — cf_g01 R1 P2 (Orks) Shooting, human seats
+  {
+    await live('live=shooting&auto=0');
+    const btn = page.locator('#shoot-all-remaining');
+    check((await btn.count()) === 1 && ((await btn.getAttribute('title')) ?? '').startsWith('Auto-shoot all remaining eligible units'), 'Shoot All Remaining button (with its tooltip)');
+    await btn.click();
+    const conf = page.locator('#shoot-all-confirm');
+    const items = await conf.locator('li').allTextContents();
+    check((await conf.count()) === 1 && items.length > 0 && items.every((t) => /\(\d+ weapon\(s\)\) → /.test(t)), `confirmation: ${items.join(' | ')}`);
+    await page.screenshot({ path: join(out, `board-p5-shoot-all-confirm${SFX}.png`), fullPage: true });
+    const planned = await conf.locator('li').evaluateAll((els: Element[]) => els.map((e) => e.getAttribute('data-unit')));
+    await page.locator('#shoot-all-go').click();
+    // the defender's saves (the board's save prompt) are answered between the SHOOTs; the queue resumes by itself
+    for (let i = 0; i < 20; i++) {
+      const save = page.locator('#panel button[data-action-type="ALLOCATE_SAVES"]');
+      if ((await save.count()) === 0) break;
+      await save.first().click();
+    }
+    const shot = await page.evaluate(() => { const s = (window as any).__board.session; return { shot: s.state.phase_state.shooting?.units_that_shot ?? [], shoots: s.history.filter((h: any) => h.action.type === 'SHOOT').map((h: any) => h.action.actor_unit_id) }; });
+    check(JSON.stringify(shot.shoots) === JSON.stringify(planned), `one SHOOT per planned unit, in order (${shot.shoots.join(', ')})`);
+    check(planned.every((u: string | null) => shot.shot.includes(u)), `every planned unit has shot (${shot.shot.join(', ')})`);
+    check(((await page.locator('#shoot-all').textContent()) ?? '').includes('Auto-shoot complete') || (await page.locator('#shoot-all').count()) === 0, 'the queue is done');
+    await page.screenshot({ path: join(out, `board-p5-shoot-all-done${SFX}.png`), fullPage: true });
+  }
+
+  // Phase 5: SKIP_CHARGE (ChargeController "Skip Charge") — cf_g01 R1 P1 Charge, a unit's own button
+  {
+    await live('live=charge');
+    const SU = 'U_CUSTODIAN_GUARD_C';
+    await clickUnit(SU);
+    const skip = page.locator(`#actions button[data-action-type="SKIP_CHARGE"][data-unit="${SU}"]`);
+    check((await skip.count()) === 1, 'charge: Skip charge offered for the selected unit');
+    await skip.click();
+    const after = await page.evaluate((u: string) => { const { ui, session } = (window as any).__board; const h = session.history; return { last: h[h.length - 1].action, offered: ui.available().actions.filter((a: any) => a.actor_unit_id === u).map((a: any) => a.type) }; }, SU);
+    check(after.last.type === 'SKIP_CHARGE' && after.last.actor_unit_id === SU, `SKIP_CHARGE dispatched for ${SU}`);
+    check(!after.offered.includes('SKIP_CHARGE') && !after.offered.includes('DECLARE_CHARGE'), `the unit is done charging (offered now: ${after.offered.join(',') || 'nothing'})`);
   }
 
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */

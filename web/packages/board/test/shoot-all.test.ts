@@ -1,0 +1,40 @@
+// "Shoot All Remaining" (ShootingController._build_auto_shoot_plan, T5-UX3): flows.autoShootPlan on cf_g01's
+// first live SHOOTING (P2 Orks, human seats). The button / confirmation / queue clicks are in scripts/e2e.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { availableActionsFor, liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
+import * as F from '../src/flows.ts';
+import { getEligibleTargets } from '@w40k/engine/targeting';
+import { previewEnv } from '@w40k/engine/preview/shooting';
+import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
+import { B, engineTables } from './support/cf-g01.ts';
+
+type Dict = { [key: string]: any };
+
+test('autoShootPlan: each offered shooter, its nearest eligible target, every weapon in range with its bearers', () => {
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting'), { seats: 'human' });
+  const st = s.state;
+  const offered = availableActionsFor(s.ctx, st).actions;
+  const plan = F.autoShootPlan(s.ctx, st, offered);
+  const shooters = offered.filter((a) => a.type === 'SELECT_SHOOTER').map((a) => String(a.actor_unit_id));
+  assert.ok(plan.length > 0 && plan.every((e) => shooters.includes(e.unitId)), JSON.stringify(plan.map((e) => e.unitId)));
+  for (const e of plan) {
+    const eligible = getEligibleTargets(e.unitId, st as never, previewEnv(s.ctx, st).targeting as never) as Dict;
+    assert.ok(Object.hasOwn(eligible, e.targetId), `${e.unitId} -> ${e.targetId} eligible`);
+    const dist = (tid: string): number => Math.min(...(st.units[e.unitId].models as Dict[]).filter((m) => m.alive !== false).flatMap((a) => (st.units[tid].models as Dict[]).filter((m) => m.alive !== false).map((b) => modelDistancePxState(a, b))));
+    for (const other of Object.keys(eligible)) assert.ok(dist(e.targetId) <= dist(other), `${e.targetId} is the nearest (vs ${other})`);
+    const inRange = eligible[e.targetId].weapons_in_range as string[];
+    assert.ok(e.assignments.length > 0 && e.assignments.every((a) => a.target_unit_id === e.targetId && inRange.includes(a.weapon_id) && a.model_ids.length > 0));
+    assert.equal(new Set(e.assignments.map((a) => a.weapon_id)).size, e.assignments.length, 'one assignment per weapon');
+    assert.ok(s.validate({ type: 'SHOOT', actor_unit_id: e.unitId, payload: { assignments: e.assignments } }).valid, `${e.unitId}'s SHOOT is accepted`);
+  }
+});
+
+test('autoShootPlan: a unit that has shot is no longer in the plan', () => {
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting'), { seats: 'human' });
+  const first = F.autoShootPlan(s.ctx, s.state, availableActionsFor(s.ctx, s.state).actions)[0];
+  assert.ok(s.dispatch({ type: 'SHOOT', actor_unit_id: first.unitId, payload: { assignments: first.assignments } }).success);
+  for (let i = 0; i < 6 && availableActionsFor(s.ctx, s.state).actions.some((a) => a.type === 'APPLY_SAVES'); i++) assert.ok(s.dispatch({ type: 'ALLOCATE_SAVES', payload: {} }).success);
+  const after = F.autoShootPlan(s.ctx, s.state, availableActionsFor(s.ctx, s.state).actions);
+  assert.ok(!after.some((e) => e.unitId === first.unitId), JSON.stringify(after.map((e) => e.unitId)));
+});

@@ -234,6 +234,9 @@ export class BoardUI {
     this.groupUnit = '';
     this.groupNote = '';
     this.boxArmed = false;
+    this.#shootQueue = [];
+    this.#shootAllPlan = null;
+    this.#shootAllNote = '';
     this.render();
   }
 
@@ -511,6 +514,75 @@ export class BoardUI {
 
   #autoBusy = false;
 
+  // ------------------------------------------------------------------ Shoot All Remaining (ShootingController T5-UX3)
+
+  /** The plan awaiting the player's confirmation (the "Shoot All Remaining" dialog), or null. */
+  #shootAllPlan: F.AutoShootEntry[] | null = null;
+  /** SHOOT actions still to dispatch (_auto_shoot_queue). */
+  #shootQueue: Dict[] = [];
+  #pumping = false;
+  /** "No remaining units with valid targets." etc. */
+  #shootAllNote = '';
+
+  /** _on_shoot_all_remaining_pressed: the plan, to confirm (or a note when there is none). */
+  shootAllRemaining(): F.AutoShootEntry[] {
+    const plan = F.autoShootPlan(this.session.ctx, this.state, this.available().actions);
+    this.#shootAllPlan = plan.length ? plan : null;
+    this.#shootAllNote = plan.length ? '' : 'No remaining units with valid targets.';
+    this.render();
+    return plan;
+  }
+
+  /** _execute_auto_shoot: queue one SHOOT per unit; they go one at a time, whenever the phase is free (windows, saves answered). */
+  confirmShootAll(): void {
+    const plan = this.#shootAllPlan ?? [];
+    this.#shootAllPlan = null;
+    this.#shootQueue = plan.map((e) => ({ type: 'SHOOT', actor_unit_id: e.unitId, payload: { assignments: e.assignments } }));
+    this.#shootAllNote = plan.length ? `Auto-shooting ${plan.length} remaining unit(s)...` : '';
+    this.render();
+  }
+
+  /** _dispatch_next_auto_shoot: the next SHOOT once no window / follow-up / save waits and the phase offers shooters again. */
+  #pumpShootAll(): void {
+    if (this.#pumping || this.#shootQueue.length === 0 || this.session.pending) return;
+    this.#pumping = true;
+    try {
+      while (this.#shootQueue.length) {
+        const st = this.state;
+        if (this.session.phase !== F.Phase.SHOOTING) {
+          this.#shootQueue = [];
+          break;
+        }
+        if (F.pendingWindow(st) || F.reactivePending(st)) break;
+        const offered = availableActionsFor(this.session.ctx, st).actions;
+        if (!offered.some((a) => a.type === 'SELECT_SHOOTER' || a.type === 'END_SHOOTING')) break;
+        const a = this.#shootQueue.shift()!;
+        const v = this.session.validate(a);
+        if (!v.valid) {
+          console.warn(`[board] Shoot All: ${String(a.actor_unit_id)} skipped — ${v.reason}`);
+          continue;
+        }
+        this.run(a);
+      }
+      if (this.#shootQueue.length === 0 && this.#shootAllNote.startsWith('Auto-shooting')) this.#shootAllNote = 'Auto-shoot complete.';
+    } finally {
+      this.#pumping = false;
+    }
+  }
+
+  /** The Shoot All Remaining button / confirmation / progress (the active player's Shooting phase). */
+  #shootAllHtml(av: AvailableActions): string {
+    if (av.phase !== F.Phase.SHOOTING || F.pendingWindow(this.state) || F.reactivePending(this.state)) return this.#shootQueue.length ? `<div id="shoot-all" data-running="true" data-left="${this.#shootQueue.length}"><button disabled>Auto-shooting...</button> ${this.#shootQueue.length} unit(s) to go</div>` : '';
+    if (this.#shootQueue.length) return `<div id="shoot-all" data-running="true" data-left="${this.#shootQueue.length}"><button disabled>Auto-shooting...</button> ${this.#shootQueue.length} unit(s) to go</div>`;
+    const plan = this.#shootAllPlan;
+    if (plan) {
+      const lines = plan.map((e) => `<li data-unit="${esc(e.unitId)}" data-target="${esc(e.targetId)}">${esc(e.unitName)} (${e.assignments.length} weapon(s)) → ${esc(e.targetName)}</li>`).join('');
+      return `<div id="shoot-all-confirm" data-count="${plan.length}"><b>Shoot All Remaining</b><div>Auto-shoot the following units at their nearest targets?</div><ul>${lines}</ul><div class="hint">All weapons will be assigned to the nearest eligible target.</div><button data-ui="shoot-all-go" id="shoot-all-go">Shoot All</button> <button data-ui="shoot-all-cancel">Cancel</button></div>`;
+    }
+    if (!av.actions.some((a) => a.type === 'SELECT_SHOOTER')) return this.#shootAllNote ? `<div id="shoot-all" class="hint">${esc(this.#shootAllNote)}</div>` : '';
+    return `<div id="shoot-all"><button data-ui="shoot-all" id="shoot-all-remaining" title="Auto-shoot all remaining eligible units at their nearest targets">Shoot All Remaining</button>${this.#shootAllNote ? ` <span class="hint">${esc(this.#shootAllNote)}</span>` : ''}</div>`;
+  }
+
   /** The controller's own actions (ShootingController auto-select / single-weapon auto-start), for the local human seat. */
   #runAutoActions(): void {
     if (this.opts.autoActions === false || this.#autoBusy || this.#drag || this.placing || this.session.pending) return;
@@ -565,6 +637,9 @@ export class BoardUI {
     this.session.undo(this.session.history.length - to);
     this.last = null;
     this.groupNote = '';
+    this.#shootQueue = [];
+    this.#shootAllPlan = null;
+    this.#shootAllNote = '';
     this.lastResult = null;
     this.fight = null;
     this.error = '';
@@ -1188,6 +1263,12 @@ export class BoardUI {
     if (ui === 'undo') this.undo();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'box-select') this.armBoxSelect();
+    else if (ui === 'shoot-all') this.shootAllRemaining();
+    else if (ui === 'shoot-all-go') this.confirmShootAll();
+    else if (ui === 'shoot-all-cancel') {
+      this.#shootAllPlan = null;
+      this.render();
+    }
     else if (ui === 'rm') {
       const rm = this.reactiveMove();
       if (rm) this.run(F.reactiveMoveAction(rm, String(t.dataset.type)));
@@ -1240,6 +1321,7 @@ export class BoardUI {
   render(): void {
     const { board } = this.opts;
     this.#runAutoActions();
+    this.#pumpShootAll();
     this.#av = null;
     board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
     board.dataset.hash = String(this.session.hash);
@@ -1782,6 +1864,8 @@ export class BoardUI {
     const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
     const ork = w ? '' : this.#orkCommandHtml(av);
     if (ork) out.push(ork);
+    const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
+    if (shootAll) out.push(shootAll);
     const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH'));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 
