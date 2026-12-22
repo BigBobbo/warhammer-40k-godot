@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.227.6",
+      "date": "2026-12-22",
+      "summary": "Army Builder and Combat Calc: the rules data loads as separate files",
+      "changes": [
+        "The big 40kdc rules data (units, weapons, abilities, stratagems and the rest) now loads as a set of separate data files instead of being built into the app's code; the data itself is exactly the same, checked when it is generated",
+        "A later update that changes only part of that data downloads only the changed files, and the installed Combat Calc keeps the rest; it still works offline as before"
+      ]
+    },
+    {
       "version": "1.227.5",
       "date": "2026-12-22",
       "summary": "Combat Calc and Terrain Setup: updates download only what changed",

@@ -798,6 +798,7 @@ After a move, run `cd web && npm run build && npm run test:unit && npm run test:
 
 - **Scope and gates:** §6 item 2. The generator regen needs network (`cd scripts/40kdc && npm ci`), so it runs locally and the output is committed; CI only verifies.
 - **Rollback:** revert the generator and data commit.
+- **Done (2026-12-22, release 1.227.6).** `web/tools/data/split-40kdc.mjs`; chunks in `web/packages/data/src/40kdc/chunks/`. The loader is selected by the package's `imports` entry `#40kdc-raw` (conditions `browser`/`default`) rather than an `exports` subpath, so it is not public API. Gates: RAW_DATA `sha256` (canonical `e8983a5c…c53e`, key-ordered `ef2ee0b6…9803`) and `DATASET_VERSION` 1.4.5 equal before and after, checked by the splitter itself and by importing the old and new bundles in Node. Builder (53), calc (599), terrain (78) and parser (99) unit suites pass, and so do the builder e2e (6 scripts), calc e2e fast (962), terrain offline and both upgrade tests. First load, A/B interleaved, Pixel 7, 8 runs each, on a shared machine with load 7–12: calc cold median 1101 vs 1240 ms (0.89x), builder 761 vs 933 ms (0.82x). Calc warm (SW) is about 0.7x with `calc-first-load.mjs`. Embedding the data in JS was slower than fetching JSON and parsing it with `Response.json()`. `check-dist` asserts that the chunks ship and are reached. `test:tools` runs `split-40kdc --check`.
 
 ### S11 (optional tail, each its own commit)
 
