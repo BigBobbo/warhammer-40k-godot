@@ -143,16 +143,17 @@ units 'in', pointer-events none):
 | `detectRingLayer` | the `detect` ring | not offered on the oracle's armies — unit test only |
 | `screenLayer` | `screenSvg` (army 🛡 8" screen) | identical |
 | `arriveLayer` | `arriveSvg` (reserves arrival: defs + layer) | identical, A (25 holes, closed zone) and B |
+| `dangerLayer` (+ `cellRects`) | `dangerSvg` (shooting squares, Advance hatching, charge reach) | identical from B (Orks, 50 charge circles) and A; the geometry computed in the page from the calc's own sight.mjs (shotReachCells over the layout pieces, advanceMax, chargeReach 0.8 / 0.4), as the calc's e2e does — S4b |
 
 `layerModels(view, unitId | player)`: engine models (BoardView px) → layer models (inches, base
 reach), so the game and the what-if draw the same overlays from engine state.
 
 Gates (Z2-merged scratch): `scripts/calc-layers-oracle.ts` drives the real calc (relay server,
 Pixel 7), turns each overlay on, feeds the calc's own geometry (`__calc.board()`) to the producer
-and compares outerHTML element by element: 14/14 identical; a 0.01" rounding perturbation fails 9.
-Board 28/28 (+ layers.test.ts), tsc clean, boundaries unchanged. Browser: the calc's move / charge
+and compares outerHTML element by element: 24/24 identical (14 S4a + 10 danger); a 0.01" rounding
+perturbation fails 9 of the S4a ones. Board 29/29 (+ layers.test.ts), tsc clean, boundaries unchanged. Browser: the calc's move / charge
 rings and 8" screen on the engine board demo via `BoardUI.setLayers` + `layerModels`.
 
-Next overlays (same recipe, one patch each): the movement-ring start outline, danger, measure,
+Next overlays (same recipe): the movement-ring start outline, measure, heat (danger's `heat` kind),
 sight shade / `see`, trails, photo (needs the photo transform as a layer slot or `units`).
 The calc keeps drawing its own until C1 switches boardview.mjs to `renderBoardSvg` (S4 proper).

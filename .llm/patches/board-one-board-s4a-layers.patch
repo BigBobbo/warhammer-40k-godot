@@ -14,10 +14,10 @@ index c83ebd51f..a81f8aaed 100644
      "test": "node --test \"test/**/*.test.ts\"",
 diff --git a/web/packages/board/scripts/calc-layers-oracle.ts b/web/packages/board/scripts/calc-layers-oracle.ts
 new file mode 100644
-index 000000000..e3e1c27c4
+index 000000000..c0d13c837
 --- /dev/null
 +++ b/web/packages/board/scripts/calc-layers-oracle.ts
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,148 @@
 +// One board S4 gate: @w40k/board layer producers (src/layers.ts) draw the Combat Calc's overlays
 +// element for element. Runs the real calc (relay server) in Chromium, turns each overlay on, reads
 +// the calc's own geometry (window.__calc.board()) and compares the calc's DOM with the producer's
@@ -28,7 +28,7 @@ index 000000000..e3e1c27c4
 +import { tmpdir } from 'node:os';
 +import { join, resolve } from 'node:path';
 +import { fileURLToPath } from 'node:url';
-+import { arriveLayer, CALC_COLORS, detectRingLayer, rangeRingsLayer, screenLayer } from '../src/layers.ts';
++import { arriveLayer, CALC_COLORS, dangerLayer, detectRingLayer, rangeRingsLayer, screenLayer } from '../src/layers.ts';
 +import type { LayerModel } from '../src/layers.ts';
 +
 +const here = fileURLToPath(new URL('.', import.meta.url));
@@ -133,6 +133,32 @@ index 000000000..e3e1c27c4
 +    for (const s of ['#arr-hatch', '#arr-any', '#arr-edge', '#arrive-layer']) await report(`arrive ${X} ${s}`, s, ours);
 +    if (X === 'A') await page.locator('#board-svg').screenshot({ path: join(out, 'calc-arrive-A.png') });
 +  }
++  await page.locator('button[data-action="board-arrive"][data-value="off"]').first().tap();
++
++  // 4. danger next turn, from each army: shooting squares (sight.shotReachCells over the layout's pieces,
++  // computed here in the page as the calc's own e2e does) and charge reach (sight.chargeReach, p 0.8 / 0.4)
++  for (const X of ['B', 'A'] as const) {
++    await page.tap(`button[data-action="board-danger"][data-value="${X}"]`);
++    await page.waitForSelector(`#board-svg #danger-layer[data-from="${X}"]`);
++    const geo = await page.evaluate(async (side: string) => {
++      const w = window as any;
++      const S = await w.__calc.mod('sight');
++      const { LAYOUTS } = await w.__calc.mod('terrain-11e');
++      const d = w.__calc.board();
++      const pieces = LAYOUTS.find((l: any) => l.id === d.layout).pieces;
++      const mine = d.units.filter((u: any) => u.tk.startsWith(`${side}:`));
++      const acc = new Array(44 * 60).fill(0), adv = new Array(44 * 60).fill(0);
++      const shooters = mine.filter((u: any) => u.ranges.length);
++      for (const u of shooters) { const v = S.shotReachCells(u, pieces, { move: u.move, range: Math.max(...u.ranges) }); for (let k = 0; k < v.cells.length; k++) if (v.cells[k]) acc[k] = 1; }
++      for (const u of shooters.filter((x: any) => x.assaultRanges?.length)) { const v = S.shotReachCells(u, pieces, { move: u.move + S.advanceMax(u.advance), range: Math.max(...u.assaultRanges) }); for (let k = 0; k < v.cells.length; k++) if (v.cells[k] && !acc[k]) adv[k] = 1; }
++      const charges = mine.map((u: any) => ({ models: u.models.map((m: any) => ({ x: u.x + m.dx, y: u.y + m.dy, fp: m.fp })), likely: S.chargeReach(u.move, 0.8), possible: S.chargeReach(u.move, 0.4) }));
++      return { shoot: shooters.length ? acc : null, adv, charges, units: mine.length };
++    }, X);
++    const grid = (cells: number[] | null) => (cells ? { cols: 44, rows: 60, step: 1, cells } : null);
++    const ours = dangerLayer({ side: X, color: CALC_COLORS[X], shoot: grid(geo.shoot), shootAdvance: grid(geo.adv), charges: geo.charges }).svg as string;
++    for (const s of ['#dz-blur', '#dz-board', '#dz-hatch', '#dz-hatch-adv', '#danger-layer']) await report(`danger from ${X} ${s} (${geo.units} units)`, s, ours);
++    if (X === 'B') await page.locator('#board-svg').screenshot({ path: join(out, 'calc-danger-B.png') });
++  }
 +  check(errs.length === 0, 'no page errors', errs.join(' | '));
 +} finally {
 +  await browser.close();
@@ -141,24 +167,24 @@ index 000000000..e3e1c27c4
 +console.log(fails ? `${fails} FAILED` : 'all identical');
 +process.exit(fails ? 1 : 0);
 diff --git a/web/packages/board/src/index.ts b/web/packages/board/src/index.ts
-index cf570e444..ccc44cf2f 100644
+index cf570e444..eba098712 100644
 --- a/web/packages/board/src/index.ts
 +++ b/web/packages/board/src/index.ts
 @@ -5,6 +5,8 @@ export { renderBoardSvg, DEFAULT_COLORS, LAYER_SLOTS, n as svgNumber, esc as svg
  export type { BoardLayer, BoardLayerSlot } from './svg.ts';
  export { calcBoardView, calcTableToState, longAxisTurn } from './calc.ts';
  export type { CalcLiveTable, CalcTableDeps, CalcTableResult } from './calc.ts';
-+export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
-+export type { LayerModel, ArriveZones } from './layers.ts';
++export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
++export type { LayerModel, ArriveZones, CellGrid } from './layers.ts';
  export type { SvgOptions } from './svg.ts';
  export { stateAtAction, actionCount, actionLabel, PHASE_NAMES } from './bundle.ts';
  export type { BundleLike } from './bundle.ts';
 diff --git a/web/packages/board/src/layers.ts b/web/packages/board/src/layers.ts
 new file mode 100644
-index 000000000..fab45397b
+index 000000000..632e0b988
 --- /dev/null
 +++ b/web/packages/board/src/layers.ts
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,178 @@
 +// One board, S4 (plan .llm/one-board-plan.md): the Combat Calc's board overlays as layer
 +// producers over renderBoardSvg (SvgOptions.layers). Draw-only: each takes geometry in inches
 +// (the calc's coordinates) and returns a BoardLayer whose markup is the calc's own
@@ -171,6 +197,7 @@ index 000000000..fab45397b
 +//   detectRingLayer   the `detect` ring (who can see it: dashed, in the enemy's colour)
 +//   screenLayer       screenSvg: 🛡 8" screen (Deep Strike / Infiltrators keep-out)
 +//   arriveLayer       arriveSvg: where reserves can arrive (edge band, 8" holes, closed zone)
++//   dangerLayer       dangerSvg: where an army can shoot (hatched 1" squares, Advance hatching) and charge next turn
 +import type { BoardLayer, BoardLayerSlot } from './svg.ts';
 +import type { BoardView, ModelView } from './view.ts';
 +import { PX_PER_INCH } from './view.ts';
@@ -255,6 +282,73 @@ index 000000000..fab45397b
 +  return layer('arrive', o.slot ?? 'under-units', svg);
 +}
 +
++/** A square grid over the board (the calc's sight.shotReachCells): cells[i * rows + j] = column i, row j. */
++export interface CellGrid {
++  cols: number;
++  rows: number;
++  step: number;
++  cells: ArrayLike<number>;
++}
++
++/** boardview.mjs cellRects: one rectangle per run of marked squares down a column. */
++export function cellRects(v: CellGrid): string {
++  const out: string[] = [];
++  for (let i = 0; i < v.cols; i++) {
++    let j = 0;
++    while (j < v.rows) {
++      if (!v.cells[i * v.rows + j]) { j++; continue; }
++      let k = j;
++      while (k < v.rows && v.cells[i * v.rows + k]) k++;
++      out.push(`<rect x="${i * v.step}" y="${j * v.step}" width="${v.step}" height="${(k - j) * v.step}"/>`);
++      j = k;
++    }
++  }
++  return out.join('');
++}
++const countCells = (v: CellGrid): number => { let n = 0; for (let k = 0; k < v.cells.length; k++) if (v.cells[k]) n++; return n; };
++
++/**
++ * Danger next turn from one army: `shoot` — the squares it can shoot after a normal move (hatched),
++ * `shootAdvance` — the squares only its Assault weapons reach after an Advance (sparser, the other
++ * way); `charges` — per unit (in board order), its models and charge reach (move + the 2D6 total
++ * made with p >= 0.8 'likely' / 0.4 'possible', the calc's sight.chargeReach; null: no melee).
++ */
++export function dangerLayer(o: {
++  side: string;
++  color: string;
++  shoot?: CellGrid | null;
++  shootAdvance?: CellGrid | null;
++  charges?: ReadonlyArray<{ models: readonly LayerModel[]; likely: number | null; possible: number | null }>;
++  board?: { w: number; h: number };
++  slot?: BoardLayerSlot;
++}): BoardLayer {
++  const { w, h } = o.board ?? CALC_BOARD;
++  const col = o.color;
++  const likely: string[] = [], possible: string[] = [];
++  for (const u of o.charges ?? []) {
++    for (const m of u.models) {
++      const r = reach(m);
++      const cx = f2(m.x), cy = f2(m.y);
++      if (u.possible !== null) possible.push(`<circle cx="${cx}" cy="${cy}" r="${f2(u.possible + r)}"/>`);
++      if (u.likely !== null) likely.push(`<circle cx="${cx}" cy="${cy}" r="${f2(u.likely + r)}"/>`);
++    }
++  }
++  const shoot = o.shoot ?? null, adv = o.shootAdvance ?? null;
++  const advN = adv ? countCells(adv) : 0;
++  const svg = `<defs><filter id="dz-blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="0.5"/></filter>`
++    + `<clipPath id="dz-board"><rect x="0" y="0" width="${w}" height="${h}"/></clipPath>`
++    + `<pattern id="dz-hatch" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.3" height="1.4" fill="${col}"/></pattern>`
++    + `<pattern id="dz-hatch-adv" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.3" height="2" fill="${col}"/></pattern></defs>`
++    + `<g id="danger-layer" data-from="${o.side}" pointer-events="none" clip-path="url(#dz-board)">`
++    + (shoot ? `<g data-dz="shoot" data-cells="${countCells(shoot)}" data-total="${shoot.cells.length}" fill="url(#dz-hatch)" opacity="0.55">${cellRects(shoot)}</g>` : '')
++    + (adv && advN ? `<g data-dz="shoot-advance" data-cells="${advN}" fill="url(#dz-hatch-adv)" opacity="0.45">${cellRects(adv)}</g>` : '')
++    + `<g filter="url(#dz-blur)">`
++    + (possible.length ? `<g data-dz="charge-possible" fill="#c0392b" opacity="0.12">${possible.join('')}</g>` : '')
++    + (likely.length ? `<g data-dz="charge-likely" fill="#c0392b" opacity="0.2">${likely.join('')}</g>` : '')
++    + '</g></g>';
++  return layer('danger', o.slot ?? 'under-units', svg);
++}
++
 +/**
 + * Engine models (a BoardView, board px) as layer models in inches, for the game and the what-if:
 + * the alive models of `unitId`, or of every unit `owner` has when `unitId` is a player number.
@@ -271,10 +365,10 @@ index 000000000..fab45397b
 +}
 diff --git a/web/packages/board/test/layers.test.ts b/web/packages/board/test/layers.test.ts
 new file mode 100644
-index 000000000..2f77403cf
+index 000000000..a256b8ac2
 --- /dev/null
 +++ b/web/packages/board/test/layers.test.ts
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,57 @@
 +// One board S4: the calc's overlays as layer producers (src/layers.ts). The markup itself is gated
 +// against the calc in the browser (scripts/calc-layers-oracle.ts: element-for-element identical);
 +// here: the producers' contracts and engine models -> layer models.
@@ -284,7 +378,7 @@ index 000000000..2f77403cf
 +import { readFileSync } from 'node:fs';
 +import { gunzipSync } from 'node:zlib';
 +import { parseGodotJson } from '@w40k/engine/state';
-+import { arriveLayer, boardView, CALC_COLORS, detectRingLayer, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, resolveAnchor, screenLayer, stateAtAction } from '../src/index.ts';
++import { arriveLayer, boardView, cellRects, dangerLayer, CALC_COLORS, detectRingLayer, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, resolveAnchor, screenLayer, stateAtAction } from '../src/index.ts';
 +import type { BundleLike } from '../src/index.ts';
 +
 +const FIXTURE = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
@@ -319,4 +413,16 @@ index 000000000..2f77403cf
 +  assert.ok(svg.includes(`<g class="layer" data-layer="ring-move" pointer-events="none" transform="scale(${PX_PER_INCH})">`));
 +  assert.ok(svg.includes('<g class="layer" data-layer="screen" pointer-events="none"'));
 +  assert.ok(svg.indexOf('data-layer="ring-move"') < svg.indexOf('class="units"'), 'under the units');
++});
++
++test('dangerLayer / cellRects: runs down a column, Advance hatching only when it adds squares, charge circles possible-then-likely per model', () => {
++  const cells = new Array(3 * 4).fill(0);
++  for (const k of [0, 1, 2, 5, 9, 10]) cells[k] = 1; // column 0 rows 0-2; column 1 row 1; column 2 rows 1-2
++  const g = { cols: 3, rows: 4, step: 1, cells };
++  assert.equal(cellRects(g), '<rect x="0" y="0" width="1" height="3"/><rect x="1" y="1" width="1" height="1"/><rect x="2" y="1" width="1" height="2"/>');
++  const none = { cols: 3, rows: 4, step: 1, cells: new Array(12).fill(0) };
++  const svg = dangerLayer({ side: 'B', color: CALC_COLORS.B, shoot: g, shootAdvance: none, charges: [{ models: [{ x: 5, y: 5, fp: { r: 0.5 } }], likely: 11, possible: 13 }, { models: [{ x: 9, y: 9, fp: { r: 0.5 } }], likely: null, possible: null }] }).svg as string;
++  assert.ok(svg.includes('<g data-dz="shoot" data-cells="6" data-total="12" fill="url(#dz-hatch)" opacity="0.55">'));
++  assert.ok(!svg.includes('data-dz="shoot-advance"'), 'no squares added after an Advance: no Advance hatching');
++  assert.ok(svg.includes('<g data-dz="charge-possible" fill="#c0392b" opacity="0.12"><circle cx="5" cy="5" r="13.5"/></g><g data-dz="charge-likely" fill="#c0392b" opacity="0.2"><circle cx="5" cy="5" r="11.5"/></g>'));
 +});
