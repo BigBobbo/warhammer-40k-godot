@@ -20,7 +20,7 @@ import { getEnemyUnits, getObjectives, getUnitsForPlayer } from '../src/util.ts'
 import { validatePlan } from '../src/plans/validate.ts';
 import { armyUnitsForFile, findPlanMatchFor, listPlans, resolveGameIdentity } from '../src/plans/match.ts';
 import { num, readGolden } from './support/golden.ts';
-import { ABILITY_EFFECTS, loadAiData, readBundle } from './support/setup-oracle.ts';
+import { ABILITY_EFFECTS, loadAiData, readOracleBundle } from './support/setup-oracle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- goldens and bundles are untyped JSON
 type Obj = { [k: string]: any };
@@ -30,7 +30,7 @@ const data = loadAiData();
 const engine: EngineContext = createContext({ registry: new PhaseRegistry([]) });
 const bundles = new Map<string, Obj>();
 const bundle = (f: string): Obj => {
-  if (!bundles.has(f)) bundles.set(f, readBundle(f));
+  if (!bundles.has(f)) bundles.set(f, readOracleBundle(f)); // the 2.0.0 recording the golden was exported against
   return bundles.get(f)!;
 };
 const stateOf = (f: string, key: string): Obj => structuredClone(key === 'initial' ? bundle(f).initial_snapshot : bundle(f).snapshots[key]);

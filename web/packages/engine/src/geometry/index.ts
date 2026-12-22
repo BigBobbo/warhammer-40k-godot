@@ -120,6 +120,7 @@ export {
   withinOfObjective,
   distanceToObjective,
   gapToObjectiveRange,
+  distanceToObjectivePxOf,
   gapToObjectiveRangePx,
 } from './objectives.ts';
 export type { Objective } from './objectives.ts';
