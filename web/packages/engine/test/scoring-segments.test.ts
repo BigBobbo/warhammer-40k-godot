@@ -76,6 +76,16 @@ for (const url of files) {
       const godot = cloneValue(g);
       for (let j = k + 1; j < src.steps.length && src.steps[j].kind === 'action'; j++) {
         const st = src.steps[j];
+        if (st.phaseCompleting === true && st.processedInPhase !== Phase.SCORING) {
+          // Exporter 2.1.0: the action that completed FIGHT inside process_action, recorded after
+          // SCORING's entry (Godot applies its diffs after the transition). Part of the entry
+          // state, not a SCORING action: Godot's writes on both sides, nothing dispatched.
+          for (const b of st.batches ?? []) {
+            applyStateChanges(godot, b.changes);
+            applyStateChanges(eng, b.changes);
+          }
+          continue;
+        }
         for (const b of st.batches ?? []) applyStateChanges(godot, b.changes);
         let seen = false;
         const r = dispatch(ctx, eng, cloneValue(st.action!), {
