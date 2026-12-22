@@ -153,7 +153,27 @@ async function runOne(f: string): Promise<Row> {
   if (card && (bad.act === 'execute_script' || bad.act === 'wait_for_script') && /window_id|get_pending_strata/.test(bad.detail)) {
     return { ...base, ...where, outcome: 'fail', reason: 'codex ability-card / enhancement window offer not registered (no window opens)', owner: card[1] === 'sm' ? 'Z5 (SMAbilities A/B/C window offers)' : 'Z3b (SWAbilities / SWEnhancements window offers)' };
   }
+  const ui = controllerAction(api.getState(), bad.detail);
+  if (ui !== null) return { ...base, ...where, outcome: 'unsupported', reason: `needs the action Godot's ShootingController makes itself: ${ui}`, owner: 'board (Z2): ShootingController auto-actions' };
   return { ...base, ...where, outcome: 'fail', reason: bad.act === 'execute_script' || bad.act === 'wait_for_script' ? 'GDScript expectation differs' : `${bad.act} differs`, owner: conv.status === 'needs_ai' ? `${owner} / AI (AI4)` : owner };
+}
+
+/**
+ * A failure that is a UI controller's own dispatch the harness has no controller for, read off the
+ * engine state at the failing step (evidence, not the scenario's name):
+ *   - ShootingController._refresh_unit_list auto-selects a shooter at phase entry / after each shooter
+ *     (SELECT_SHOOTER, payload.auto_selected): a read of active_shooter_id while the engine has none;
+ *   - ShootingController._on_weapon_order_required answers a one-weapon order itself
+ *     (RESOLVE_WEAPON_SEQUENCE, deferred): the engine still waits in awaiting_weapon_order with one weapon.
+ */
+function controllerAction(state: Record<string, any>, detail: string): string | null {
+  if (Number(state?.meta?.phase) !== 8) return null;
+  const sh = state?.phase_state?.shooting ?? {};
+  if (/active_shooter_id/.test(detail) && String(sh.active_shooter_id ?? '') === '') return 'the phase-entry / next-shooter auto-select (SELECT_SHOOTER auto_selected)';
+  const rs = sh.resolution_state ?? {};
+  const weapons = new Set(((rs.assignments ?? []) as Array<{ weapon_id?: string }>).map((a) => String(a.weapon_id ?? '')));
+  if (rs.phase === 'awaiting_weapon_order' && weapons.size <= 1) return 'the one-weapon RESOLVE_WEAPON_SEQUENCE (no order to choose)';
+  return null;
 }
 
 const all = files(ROOT).filter((f) => !f.startsWith('goldens/') && (only === '' || f.includes(only)));
