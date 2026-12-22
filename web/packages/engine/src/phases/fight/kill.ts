@@ -30,6 +30,7 @@ import { checkAndReportUnitDestroyedTx } from '../../missions/secondary/events.t
 import type { FightRt, Dict } from './runtime.ts';
 import { flagsOf, get, gdInt, isDict, isEmpty, metaName, modelsOf } from './runtime.ts';
 import { groupIds } from './helpers.ts';
+import { coercePos, modelOverlapsAnyWall } from '../setup/placement.ts';
 
 /** OrkCodexFight.FLAG_FOD_* / FOD_PASS, OrkDetachments11e.ARD_AS_NAILS_* (Z1's constants). */
 export { FLAG_FOD_MODE, FLAG_FOD_SOURCE, FLAG_FOD_PENDING, FOD_PASS, ARD_AS_NAILS_PASS, ARD_AS_NAILS_MODE } from '../../codex/orks/phases/fight.ts';
@@ -64,6 +65,8 @@ export function checkKillDiffs(rt: FightRt, changes: readonly unknown[]): KillSc
     fodIntercept: (diffs: Change[]) => fodIntercept(rt, diffs),
     reportSecondary: secondaryReporter(rt),
     phaseName: 'FightPhase',
+    // 18.05 emergency disembark set-up: Measurement.model_overlaps_any_wall (walls + 11e solid-terrain endpoints)
+    transport: { terrainBlocks: (m: Dict, kw: readonly unknown[]) => modelOverlapsAnyWall(rt.ctx, rt.state, m, coercePos(m.position), Number(m.rotation ?? 0), kw) },
   });
   for (const k of Object.keys(reported)) (rt.L._kill_reported_units as Dict)[k] = true;
   for (const line of res.log) rt.log(line);
