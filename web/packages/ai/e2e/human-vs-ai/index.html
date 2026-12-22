@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Human vs AI — AI seat in a Web Worker (AI4 e2e)</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #1f2227; color: #e8e8e8; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px; background: #2a2e35; }
+  header b { font-size: 15px; }
+  .wrap { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px; align-items: flex-start; }
+  #board { flex: 1 1 520px; max-width: 760px; min-width: 280px; }
+  #board svg { width: 100%; height: auto; display: block; border: 1px solid #4a4f58; background: #2d3a2d; }
+  .side { flex: 1 1 300px; min-width: 260px; display: flex; flex-direction: column; gap: 10px; }
+  .card { padding: 10px; border-radius: 6px; background: #2a2e35; }
+  #ai[data-status="thinking"] { outline: 2px solid #e0b341; }
+  #ai[data-status="paused"] { outline: 2px solid #8aa1ff; }
+  #ai[data-status="error"] { outline: 2px solid #ff6b6b; }
+  .spinner { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #e0b341; border-top-color: transparent; animation: spin .8s linear infinite; vertical-align: -1px; margin-right: 6px; }
+  #ai:not([data-status="thinking"]) .spinner { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  button { font: inherit; padding: 8px 12px; margin: 3px 4px 3px 0; border-radius: 5px; border: 1px solid #5a606b; background: #3a404a; color: #eee; min-height: 40px; }
+  button:disabled { opacity: .45; }
+  button.end { background: #2f5537; border-color: #4c8a59; }
+  #actions[data-turn="ai"] { opacity: .6; }
+  #log { font-size: 12px; color: #bbb; max-height: 220px; overflow: auto; white-space: pre-wrap; }
+  .p1 { color: #8db6ff; } .p2 { color: #ff9a92; }
+</style>
+</head>
+<body data-ready="0">
+<header><b>Human (P1) vs AI (P2)</b><span id="phase">loading…</span></header>
+<div class="wrap">
+  <div id="board">loading…</div>
+  <div class="side">
+    <div class="card" id="ai" data-status="starting"><span class="spinner"></span><span id="ai-text">AI starting…</span>
+      <div><button id="pause">Pause AI</button><button id="resume" disabled>Resume AI</button></div></div>
+    <div class="card" id="actions" data-turn="ai"><div id="turn">waiting…</div><div id="buttons"></div><button id="auto">Auto (helper)</button></div>
+    <div class="card" id="log"></div>
+  </div>
+</div>
+<script type="module" src="./page.ts"></script>
+</body>
+</html>
