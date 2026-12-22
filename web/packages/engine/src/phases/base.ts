@@ -7,11 +7,11 @@
 //   * exit: the section is removed — the Node is queue_free'd.
 // BasePhase.execute_action is the core pipeline (core/pipeline.ts).
 //
-// Not ported here (checklist 2.8, stratagem/event windows): the window queue,
-// event windows (unit destroyed / battle-shocked / has attacked), the
-// Custodes start-of-phase window and the T09 "has acted" signal. Codex code
-// that would open a window at phase entry raises UnportedRuleError; with no
-// codex registered nothing opens (the Godot result for a codex-free army).
+// The window queue and event windows (checklist 2.8) are src/engine/windows:
+// a phase wrapped with withStratagemWindows gets them; codex start-of-phase
+// entries are queued there (an unwrapped handler still raises
+// UnportedRuleError for them). Not here: the Custodes start-of-phase rule
+// window and the T09 "has acted" signal.
 
 import type { Change } from '../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, PhaseStepResult, ProcessResult, State, Validation } from '../core/registry.ts';
@@ -135,7 +135,14 @@ export function baseEnter(ctx: EngineContext, state: State, tx: Tx, phase: numbe
   const env = { ctx, state };
   if (ctx.codex.has('phase_start_entries')) {
     const entries = ctx.codex.concat('phase_start_entries', env, phase) as unknown[];
-    if (entries.length > 0) unported('2.8 event windows', 'BasePhase.enter_phase phase_start_entries', `${entries.length} start-of-phase window(s) for phase ${phase}`);
+    // Queued as event windows when the phase runs the window framework
+    // (src/engine/windows/handler.ts resets phase_state.base before this and
+    // flushes after the phase's own entry); otherwise nothing would open them.
+    if (entries.length > 0) {
+      const deferred = state.phase_state?.base?._ev_deferred;
+      if (!Array.isArray(deferred)) unported('2.8 event windows', 'BasePhase.enter_phase phase_start_entries', `${entries.length} start-of-phase window(s) for phase ${phase} (handler not wrapped by withStratagemWindows)`);
+      tx.apply('phase_enter', [{ op: 'set', path: 'phase_state.base._ev_deferred', value: [...deferred, ...entries] }]);
+    }
   }
   // SMDetachmentsB.on_phase_enter (Tactical Insight doctrine sync): diffs.
   if (ctx.codex.has('on_phase_enter')) tx.apply('phase_enter', ctx.codex.each('on_phase_enter', env, phase));
