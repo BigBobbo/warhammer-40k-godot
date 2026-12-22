@@ -20,16 +20,6 @@
    "at": 10,
    "cause": "Godot parity: fails in Godot too \u2014 40k/tests/scenarios/_known_failures.txt BUG-11 (FormationsPhase's 11e validator ignores the Boyz Bodyguard 'Extra Leader Attachment'); the engine's formations.ts mirrors FormationsPhase.gd:239-249. Owner: Godot bug, not a port defect"
   },
-  "sm11e_ab_a_fight_cards": {
-   "outcome": "fail",
-   "at": 5,
-   "cause": "Z5: Space Marines datasheet-ability cards (SMAbilitiesA window offers) not registered on epic-bell yet \u2014 the fight_phase_* window has no ability card, so the snippet reads window_id of {} (same class as the 11 SM/SW card scenarios in 6/7/9)"
-  },
-  "sw11e_enh_howlmaw": {
-   "outcome": "fail",
-   "at": 4,
-   "cause": "Z3b: Space Wolves enhancement HOWLMAW (SWEnhancements11e fight_phase_start window offer) not on epic-bell yet \u2014 no fight_phase_start window opens"
-  },
   "tier1_visual_polish": {
    "outcome": "unsupported",
    "at": 4,
