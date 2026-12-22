@@ -315,7 +315,7 @@ func _make_shoot_action(weapon_id: String, attacker_id: String = "attacker_unit"
 		"payload": {
 			"assignments": [{
 				"attacker": attacker_id,
-				"target": target_id,
+				"target_unit_id": target_id,
 				"weapon_id": weapon_id,
 				"model_ids": ["m1"]
 			}]
@@ -485,7 +485,7 @@ func test_lance_shooting_auto_resolve_charged():
 		var action = _make_shoot_action("lance_ranged")
 		var result = rules_engine.resolve_shoot(action, trial_board)
 		for dice in result.dice:
-			if dice.context == "wound_roll":
+			if dice.context == "to_wound":
 				wounds_charged += dice.get("successes", 0)
 
 	var wounds_uncharged = 0
@@ -494,7 +494,7 @@ func test_lance_shooting_auto_resolve_charged():
 		var action = _make_shoot_action("lance_ranged")
 		var result = rules_engine.resolve_shoot(action, trial_board)
 		for dice in result.dice:
-			if dice.context == "wound_roll":
+			if dice.context == "to_wound":
 				wounds_uncharged += dice.get("successes", 0)
 
 	# Lance ranged: S6 vs T5 = 3+ normally. With +1, wounds on 2+.
