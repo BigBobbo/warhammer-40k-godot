@@ -54,6 +54,7 @@
 
 import { add, dist, divS, dot, f, gdFormat, gdMin, intMod, length, maxf, minf, mulS, normalized, str, sub, truthy as vTruthy, vec, veq, type V } from '@w40k/engine/compat';
 import { canMoveThrough11e, isPointInPolygonPx, segmentIntersectsSegmentPx } from '@w40k/engine/geometry';
+import { isTrackedState, stateEpoch } from '@w40k/engine/core';
 import { geomModel } from '@w40k/engine/missions';
 import { NotPortedError, type AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stripEdges, truthy, type Dict } from '../gd.ts';
@@ -812,16 +813,121 @@ export function moveGateModel(_c: AiContext, unit: Dict, pos: V): Dict {
 /** _path_blocked_by_terrain: legacy polygon rule (every non-passable piece blocks; FLY passes all). */
 export function pathBlockedByTerrain(_c: AiContext, from: V, to: V, unitKeywords: readonly unknown[], terrainFeatures: readonly unknown[]): boolean {
   for (const terrain of terrainFeatures) {
-    if (unitCanPass(terrain, unitKeywords)) continue;
-    const packed = packedFrom(get(terrain, 'polygon', []));
+    if (unitCanPassMemo(terrain, unitKeywords)) continue;
+    const pp = packedPolygonOf(get(terrain, 'polygon', []));
+    const packed = pp.pts;
     if (packed.length < 3) continue;
-    if (isPointInPolygonPx(from, packed)) {
-      if (isPointInPolygonPx(to, packed)) return true;
+    if (pp.pipFrom(from)) {
+      if (pipMayHit(to, pp) && isPointInPolygonPx(to, packed)) return true;
       continue;
     }
-    if (lineIntersectsPolygon(from, to, packed)) return true;
+    // lineIntersectsPolygon(from, to, packed) = some edge hit || to inside. Speed (decision-neutral):
+    // an edge hit needs the segment within (longest edge + 1 px) of the polygon's bbox — Geometry2D's
+    // 1e-5 near-collinear slack can place the hit at most one edge length past an edge's endpoint.
+    if (segmentNearBox(from, to, pp)) {
+      for (let i = 0; i < packed.length; i++) {
+        if (vTruthy(segmentIntersectsSegmentPx(from, to, packed[i], packed[(i + 1) % packed.length]))) return true;
+      }
+    }
+    if (pipMayHit(to, pp) && isPointInPolygonPx(to, packed)) return true;
   }
   return false;
+}
+
+/** packedFrom(polygon) with its bbox and longest edge, cached per polygon object; pipFrom memoizes the last query point. */
+interface PackedPolygon { pts: V[]; minX: number; maxX: number; minY: number; maxY: number; pad: number; pipFrom: (p: V) => boolean }
+const packedPolygonCache = new WeakMap<object, PackedPolygon>();
+function packedPolygonOf(polygon: unknown): PackedPolygon {
+  const keyed = polygon !== null && typeof polygon === 'object';
+  if (keyed) {
+    const hit = packedPolygonCache.get(polygon);
+    if (hit !== undefined) return hit;
+  }
+  const pts = packedFrom(polygon);
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, longest = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    minX = Math.min(minX, a.x); maxX = Math.max(maxX, a.x); minY = Math.min(minY, a.y); maxY = Math.max(maxY, a.y);
+    longest = Math.max(longest, Math.hypot(b.x - a.x, b.y - a.y));
+  }
+  let lastX = NaN, lastY = NaN, last = false;
+  const pp: PackedPolygon = {
+    pts, minX, maxX, minY, maxY, pad: longest + 1.0,
+    pipFrom: (p) => {
+      if (!Object.is(p.x, lastX) || !Object.is(p.y, lastY)) {
+        last = isPointInPolygonPx(p, pts);
+        lastX = p.x;
+        lastY = p.y;
+      }
+      return last;
+    },
+  };
+  if (keyed) packedPolygonCache.set(polygon, pp);
+  return pp;
+}
+
+/** Whether segment from→to's bbox meets the polygon's bbox grown by pp.pad (non-finite input: always true). */
+function segmentNearBox(from: V, to: V, pp: PackedPolygon): boolean {
+  if (!(Number.isFinite(from.x) && Number.isFinite(from.y) && Number.isFinite(to.x) && Number.isFinite(to.y) && Number.isFinite(pp.pad))) return true;
+  if (Math.max(from.x, to.x) < pp.minX - pp.pad || Math.min(from.x, to.x) > pp.maxX + pp.pad) return false;
+  if (Math.max(from.y, to.y) < pp.minY - pp.pad || Math.min(from.y, to.y) > pp.maxY + pp.pad) return false;
+  return true;
+}
+
+/**
+ * False only when Geometry2D.is_point_in_polygon(p, poly) is provably false (speed only).
+ * Godot casts a ray from p to `further` (the bbox max corner pushed out by (max - min) *
+ * (1.221313, 1.512312)) and counts segment_intersects_segment(edge, ray) hits; p is inside
+ * only with a hit. A hit lies on the edge (inside the bbox) and on the ray's line at a ray
+ * parameter in [-1, 2]: in [0, 1] when the ray's ends are on opposite sides of the edge,
+ * at most one ray length past an end when the 1e-5 side slack lets an end through. So when
+ * that extended ray misses the bbox grown by 1 px (float32 errors are ~1e-3 px), no edge can
+ * be hit. Coordinates that are not finite or beyond +-1e5 px: no claim.
+ */
+const PIP_REJECT_LIMIT = 1.0e5;
+function pipMayHit(p: V, pp: PackedPolygon): boolean {
+  const fx = pp.maxX + (pp.maxX - pp.minX) * 1.221313;
+  const fy = pp.maxY + (pp.maxY - pp.minY) * 1.512312;
+  const ok = (v: number): boolean => Number.isFinite(v) && Math.abs(v) <= PIP_REJECT_LIMIT;
+  if (!(ok(p.x) && ok(p.y) && ok(fx) && ok(fy) && ok(pp.minX) && ok(pp.minY))) return true;
+  // Liang-Barsky: the segment p + s (f - p), s in [-1, 2], against the grown bbox.
+  const dx = fx - p.x;
+  const dy = fy - p.y;
+  let s0 = -1.0;
+  let s1 = 2.0;
+  const clip = (q: number, r: number): boolean => {
+    // the part with q * s <= r is kept
+    if (q === 0) return r >= 0;
+    const s = r / q;
+    if (q < 0) {
+      if (s > s1) return false;
+      if (s > s0) s0 = s;
+    } else {
+      if (s < s0) return false;
+      if (s < s1) s1 = s;
+    }
+    return true;
+  };
+  const x0 = pp.minX - 1.0, x1 = pp.maxX + 1.0, y0 = pp.minY - 1.0, y1 = pp.maxY + 1.0;
+  return clip(-dx, p.x - x0) && clip(dx, x1 - p.x) && clip(-dy, p.y - y0) && clip(dy, y1 - p.y) && s0 <= s1;
+}
+
+/** unitCanPass, kept per (terrain dict, keyword array) object pair: neither changes while the AI plans with them. */
+const unitCanPassCache = new WeakMap<object, WeakMap<object, boolean>>();
+function unitCanPassMemo(terrain: unknown, unitKeywords: readonly unknown[]): boolean {
+  if (terrain === null || typeof terrain !== 'object') return unitCanPass(terrain, unitKeywords);
+  let byKw = unitCanPassCache.get(terrain);
+  if (byKw === undefined) {
+    byKw = new WeakMap();
+    unitCanPassCache.set(terrain, byKw);
+  }
+  let v = byKw.get(unitKeywords);
+  if (v === undefined) {
+    v = unitCanPass(terrain, unitKeywords);
+    byKw.set(unitKeywords, v);
+  }
+  return v;
 }
 
 /** _is_position_near_enemy: within engagement range + base radii (edge-to-edge) of an enemy model. */
@@ -830,20 +936,46 @@ export function isPositionNearEnemy(c: AiContext, pos: V, enemies: Dict, ownUnit
   const ownModels = get(ownUnit, 'models', []) as Dict[];
   const ownBaseMm = ownModels.length > 0 ? gdFloat(get(ownModels[0], 'base_mm', 32)) : 32;
   const ownRadiusPx = (ownBaseMm / 2.0) * (PIXELS_PER_INCH / 25.4);
+  const er = engagementRangePx(c);
+  const finite = Number.isFinite(pos.x) && Number.isFinite(pos.y);
+  for (const e of enemyDiscs(c, enemies)) {
+    const minDist = ownRadiusPx + e.r + er;
+    // Speed (decision-neutral): an axis gap of minDist + 1 px or more keeps the float32 distance >= minDist.
+    if (finite && Number.isFinite(minDist) && (Math.abs(pos.x - e.pos.x) >= minDist + 1.0 || Math.abs(pos.y - e.pos.y) >= minDist + 1.0)) continue;
+    if (dist(pos, e.pos) < minDist) return true;
+  }
+  return false;
+}
+
+/**
+ * The alive, placed models of an `enemies` dict as (position, base radius px), in dict order
+ * (the loop above reads exactly these). Kept per dict object only while the context's state is a
+ * TRACKED state at the same epoch (core/epoch.ts: every write to it bumps the epoch); otherwise
+ * rebuilt on every call.
+ */
+interface EnemyDiscs { epoch: number; discs: { pos: V; r: number }[] }
+const enemyDiscCache = new WeakMap<object, EnemyDiscs>();
+function enemyDiscs(c: AiContext, enemies: Dict): { pos: V; r: number }[] {
+  const st = c.gameState.state as unknown;
+  const tracked = isTrackedState(st);
+  const epoch = tracked ? stateEpoch(st) : -1;
+  if (tracked) {
+    const hit = enemyDiscCache.get(enemies);
+    if (hit !== undefined && hit.epoch === epoch) return hit.discs;
+  }
+  const discs: { pos: V; r: number }[] = [];
   for (const enemyId of Object.keys(enemies)) {
     const enemy = enemies[enemyId] as Dict;
     for (const model of get(enemy, 'models', []) as Dict[]) {
       if (!truthy(get(model, 'alive', true))) continue;
       const enemyPos = getModelPosition(model);
       if (enemyPos === null) continue;
-      const d = dist(pos, enemyPos);
       const enemyBaseMm = gdFloat(get(model, 'base_mm', 32));
-      const enemyRadiusPx = (enemyBaseMm / 2.0) * (PIXELS_PER_INCH / 25.4);
-      const minDist = ownRadiusPx + enemyRadiusPx + engagementRangePx(c);
-      if (d < minDist) return true;
+      discs.push({ pos: enemyPos, r: (enemyBaseMm / 2.0) * (PIXELS_PER_INCH / 25.4) });
     }
   }
-  return false;
+  if (tracked) enemyDiscCache.set(enemies, { epoch, discs });
+  return discs;
 }
 
 /** _dest_overlaps_wall: Measurement.model_overlaps_any_wall for a base at dest. */
@@ -866,4 +998,9 @@ export function pathBlockedBySolidTerrainDirect(c: AiContext, fromPos: V | null,
   if (fromPos === null) return false;
   const trav = canMoveThrough11eAdapter(c, unitKeywords, fromPos, toPos, [], { position: fromPos, base_mm: baseMm, base_type: baseType, base_dimensions: baseDimensions });
   return !trav.allowed;
+}
+
+/** Test seam: pipMayHit over a polygon Variant (fuzz test: never false where Godot's PIP is true). */
+export function pipMayHitForTest(p: V, polygon: unknown): boolean {
+  return pipMayHit(p, packedPolygonOf(polygon));
 }
