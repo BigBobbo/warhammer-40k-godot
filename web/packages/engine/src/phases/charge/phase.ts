@@ -599,7 +599,7 @@ function checkCommandRerollOrResolve(r: Run, unitId: string): ProcessResult {
     r.l.reroll_pending_unit_id = unitId;
     const ctxDict = rollContext(r, unitId);
     info(r, `ChargePhase: Command Re-roll available for ${name} — pausing for player decision`);
-    r.tx.emit({ type: 'decision_required', kind: 'command_reroll', player, data: { unit_id: unitId, roll_context: ctxDict } });
+    r.tx.emit({ type: 'decision_required', kind: 'command_reroll', player, data: { unit_id: unitId, player, roll_context: ctxDict } });
     return result(true, [], '', { dice: [{ context: 'charge_roll', unit_id: unitId, unit_name: name, rolls: charge.dice_rolls, total: charge.distance, targets: charge.targets }], awaiting_reroll: true });
   }
   return resolveChargeRoll(r, unitId);

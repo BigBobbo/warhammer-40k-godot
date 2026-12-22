@@ -555,6 +555,10 @@ test('Command Re-roll: offered with CP, costs 1 CP, the re-rolled dice resolve t
   const { ctx, state } = enter(pair(7.5), 3);
   const { roll } = declareAndRoll(ctx, state, ['U_TGT'], 7);
   assert.equal(roll.awaiting_reroll, true);
+  // command_reroll_opportunity(unit_id, player, roll_context), as MOVEMENT / COMMAND emit it.
+  const ev = (roll.events as Dict[]).find((e) => e.type === 'decision_required' && e.kind === 'command_reroll');
+  assert.deepEqual(Object.keys(ev?.data ?? {}).sort(), ['player', 'roll_context', 'unit_id']);
+  assert.ok(ev!.data.unit_id === 'U_CHG' && ev!.data.player === 2 && ev!.player === 2, JSON.stringify(ev));
   const re = act(ctx, state, { type: 'USE_COMMAND_REROLL', actor_unit_id: 'U_CHG', payload: { rng_seed: SEED_BY_TOTAL[9] } });
   assert.ok(re.success);
   assert.equal(state.players['2'].cp, 2);
