@@ -7,12 +7,14 @@ import type { Action, State } from '@w40k/engine/core';
 import { computeStateHash } from '@w40k/engine/state';
 import { branch, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
 import type { BranchReport, Choice, Executor, JsonValue, Scenario, ScenarioRef } from '@w40k/sim';
-import { adaptReport, margins } from './adapt.ts';
+import { adaptReport, luckSummary, margins } from './adapt.ts';
+import { loadRootFile } from './load.ts';
 import { BASELINE, defaultLabel, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
-import { errorsHtml, histogramHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
+import { errorsHtml, esc, histogramHtml, luckHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
 import type { BuilderView, PolicyPreset } from './render.ts';
-import { loadSession, saveSession } from './session.ts';
+import { loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
 import type { RunSettings, StorageLike, WhatIfSession } from './session.ts';
+import { stateSource } from './sources.ts';
 import type { RootSource, TimelinePoint } from './sources.ts';
 
 export interface PolicyOption extends PolicyPreset {
@@ -63,12 +65,17 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
     baseline: BASELINE.id,
     run: { n: o.defaultN ?? 200, seedBase: null, untilRound: null, policy: policies[0].id },
   });
+  const FILE_ID = 'file';
+  let fileSource: RootSource | null = null;
+  const saved = o.storage ? loadLoadedFile(o.storage) : null;
+  if (saved) fileSource = stateSource(FILE_ID, `File: ${saved.name}`, saved.state as State);
+  const sources = (): RootSource[] => (fileSource ? [...o.sources, fileSource] : o.sources);
   let s: WhatIfSession = (o.storage ? loadSession(o.storage) : null) ?? fresh();
-  if (!o.sources.some((x) => x.id === s.sourceId)) s = fresh();
+  if (!sources().some((x) => x.id === s.sourceId)) s = fresh();
 
   let rootCache: { key: string; state: State; hash: number; timeline: TimelinePoint[] } | null = null;
   let builder: (BuilderView & { after: State }) | null = null;
-  let running: { done: number; total: number; started: number; partial: BranchReport | null } | null = null;
+  let running: { kind: 'compare' | 'luck'; done: number; total: number; started: number; partial: BranchReport | null } | null = null;
   let runPromise: Promise<void> = Promise.resolve();
   let executor: Executor | null = null;
   let selected: string | null = null;
@@ -78,7 +85,7 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
   const persist = (): void => {
     if (o.storage) saveSession(o.storage, s);
   };
-  const source = (): RootSource => o.sources.find((x) => x.id === s.sourceId) as RootSource;
+  const source = (): RootSource => sources().find((x) => x.id === s.sourceId) as RootSource;
   const root = (): { state: State; hash: number; timeline: TimelinePoint[] } => {
     const key = `${s.sourceId}@${s.point}`;
     if (rootCache?.key !== key) {
@@ -106,45 +113,79 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
 
   const render = (): void => {
     const r = root();
-    const report = running?.partial ?? s.report;
-    const fresh = report && (running?.partial || s.reportRoot === r.hash);
+    const report = running?.kind === 'compare' ? running.partial : s.report;
+    const fresh = report && (running?.kind === 'compare' || s.reportRoot === r.hash);
     let results = '';
     if (report && fresh) {
       const view = adaptReport(report, r.state);
-      results = statsHtml(view, running ? { done: running.done, total: running.total } : null, selected);
+      results = statsHtml(view, running?.kind === 'compare' ? { done: running.done, total: running.total } : null, selected);
       results += histogramHtml(report.options.map((op) => ({ id: op.id, label: op.label ?? op.id, margins: margins(op.results, report.meta.perspective) })));
       results += errorsHtml(report.options.flatMap((op) => op.summary.errors.map((e) => ({ option: op.label ?? op.id, message: e.message, count: e.count }))));
-      if (!running && lastMs !== null) results += `<div class="tiny muted" id="whatif-time" data-ms="${Math.round(lastMs)}">${report.options.length} options × ${report.meta.seeds.length} play-outs in ${(lastMs / 1000).toFixed(1)} s</div>`;
+      if (!running && lastMs !== null && lastKind === 'compare') results += `<div class="tiny muted" id="whatif-time" data-ms="${Math.round(lastMs)}">${report.options.length} options × ${report.meta.seeds.length} play-outs in ${(lastMs / 1000).toFixed(1)} s</div>`;
     } else if (report) {
       results = '<div class="tiny muted">The last results were for another start; run again.</div>';
     }
+    let luck = '';
+    const luckRun = running?.kind === 'luck' ? running : null;
+    const lr = luckRun ? luckRun.partial : s.luck && s.luck.reportRoot === r.hash ? s.luck.report : null;
+    if (lr) {
+      const ids = luckRun || !s.luck ? luckIds : { fresh: s.luck.fresh, actual: s.luck.actual };
+      const prov = luckRun ? { done: luckRun.done, total: luckRun.total } : null;
+      const sum = luckSummary(lr, ids);
+      luck = luckHtml(sum.text, sum.kind, prov, statsHtml(adaptReport(lr, r.state), prov, null, 'whatif-luck', false));
+    }
     el.innerHTML = `<div class="wi">
-<div class="section"><h2>What if… — start</h2><div class="card">${sourceHtml(o.sources, s.sourceId, r.timeline, s.point, whereOf(r.state))}</div></div>
+<div class="section"><h2>What if… — start</h2><div class="card">${sourceHtml(sources(), s.sourceId, r.timeline, s.point, whereOf(r.state), source().turn !== undefined && s.point !== null, running !== null)}</div></div>
 <div class="section"><h2>Options</h2><div class="card">${optionsHtml(s.options, s.baseline, builder, running !== null)}</div></div>
 <div class="section"><h2>Run</h2><div class="card">${runHtml(s.run, seedBase(), policies, running ? { done: running.done, total: running.total } : null)}
-${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
+${message ? `<div class="warnbox" id="whatif-message">${esc(message)}</div>` : ''}
 <div id="whatif-results">${results}</div></div></div>
+${luck}
 <div id="whatif-trace-host"></div>
 </div>`;
   };
 
-  const run = (): void => {
+  let lastKind: 'compare' | 'luck' = 'compare';
+  let luckIds = { fresh: 'played', actual: 'played-dice' };
+
+  const run = (kind: 'compare' | 'luck' = 'compare'): void => {
     if (running) return;
     const r = root();
     const st: RunSettings = s.run;
+    let choices: Choice[] = s.options;
+    let baseline = s.baseline;
+    if (kind === 'luck') {
+      const src = source();
+      if (!src.turn || s.point === null) return;
+      const t = src.turn(s.point);
+      const taken = new Set(s.options.map((x) => x.id));
+      const id = (want: string): string => {
+        let k = want;
+        for (let i = 2; taken.has(k); i++) k = `${want}${i}`;
+        taken.add(k);
+        return k;
+      };
+      luckIds = { fresh: id('played'), actual: id('played-dice') };
+      choices = [
+        { id: luckIds.fresh, label: `${t.label}, fresh dice`, actions: t.actions },
+        { id: luckIds.actual, label: `${t.label}, its dice`, actions: t.actions, diceSeed: t.diceSeed },
+        ...s.options,
+      ];
+      baseline = luckIds.fresh;
+    }
     executor ??= o.createExecutor();
     const started = now();
-    running = { done: 0, total: 0, started, partial: null };
+    running = { kind, done: 0, total: 0, started, partial: null };
     message = '';
     render();
     const ex = executor;
-    runPromise = branch(r.state, s.options, {
+    runPromise = branch(r.state, choices, {
       scenario: o.scenarioRef,
       policy: (policies.find((p) => p.id === st.policy) ?? policies[0]).spec,
       n: st.n,
       seeds: { base: seedBase() },
       untilRound: st.untilRound ?? undefined,
-      baseline: s.baseline,
+      baseline,
       executor: ex,
       onPartial: (rep, done, total) => {
         if (!running) return;
@@ -155,9 +196,14 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
       },
     }).then(
       (rep) => {
+        if (running === null) return; // cancelled
         lastMs = now() - started;
-        s.report = rep;
-        s.reportRoot = r.hash;
+        lastKind = kind;
+        if (kind === 'luck') s.luck = { report: rep, reportRoot: r.hash, fresh: luckIds.fresh, actual: luckIds.actual };
+        else {
+          s.report = rep;
+          s.reportRoot = r.hash;
+        }
         running = null;
         persist();
         render();
@@ -203,7 +249,7 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
         const k = median[1];
         const pol = (policies.find((p) => p.id === s.run.policy) ?? policies[0]).spec;
         const one = runPlayout(o.scenario, root().state, opt, s.report.meta.seeds[k], k, pol, { trace: true, untilRound: s.run.untilRound ?? undefined });
-        host.innerHTML = `<details class="card" id="whatif-trace" open><summary>Median play-out of “${opt.label ?? opt.id}” (seed ${one.seed}): VP ${one.vp[0]}–${one.vp[1]}, ${one.actions} actions</summary><ol class="tiny">${(one.trace ?? []).map((t) => `<li>R${t.round} P${t.player}: ${String(t.action.type)}${t.choice ? ' (option)' : ''}</li>`).join('')}</ol></details>`;
+        host.innerHTML = `<details class="card" id="whatif-trace" open><summary>Median play-out of “${esc(opt.label ?? opt.id)}” (seed ${one.seed}): VP ${one.vp[0]}–${one.vp[1]}, ${one.actions} actions</summary><ol class="tiny">${(one.trace ?? []).map((t) => `<li>R${t.round} P${t.player}: ${esc(String(t.action.type))}${t.choice ? ' (option)' : ''}</li>`).join('')}</ol></details>`;
       }
     }
   };
@@ -265,7 +311,10 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
         persist();
         break;
       case 'run':
-        run();
+        run('compare');
+        return;
+      case 'luck':
+        run('luck');
         return;
       case 'cancel':
         cancel();
@@ -282,11 +331,40 @@ ${message ? `<div class="warnbox" id="whatif-message">${message}</div>` : ''}
     render();
   };
 
+  const loadFile = async (file: File): Promise<void> => {
+    const res = await loadRootFile(new Uint8Array(await file.arrayBuffer()));
+    if (!res.ok) {
+      message = `Could not load ${file.name}: ${res.error}`;
+      render();
+      return;
+    }
+    fileSource = stateSource(FILE_ID, `File: ${file.name}`, res.state);
+    if (o.storage) saveLoadedFile(o.storage, { name: file.name, note: res.note, state: res.state });
+    s.sourceId = FILE_ID;
+    s.point = null;
+    rootCache = null;
+    builder = null;
+    message = `Loaded ${file.name} (${res.note}).`;
+    try {
+      const l = legalIn(o.scenario, res.state, draftSeed());
+      if (l.actions.length === 0) message += ' This scenario lists no actions in this state.';
+    } catch (e) {
+      message += ` This scenario cannot play it: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    persist();
+    render();
+  };
+
   const onInput = (ev: Event): void => {
     const t = ev.target as HTMLInputElement | HTMLSelectElement;
     const what = t.dataset?.wiInput;
     if (!what) return;
     switch (what) {
+      case 'file': {
+        const file = (t as HTMLInputElement).files?.[0];
+        if (file) void loadFile(file);
+        return;
+      }
       case 'source':
         s.sourceId = t.value;
         s.point = null;

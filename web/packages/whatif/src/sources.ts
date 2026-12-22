@@ -24,6 +24,12 @@ export interface RootSource {
   timeline(): TimelinePoint[];
   /** The root at a timeline index (null: the source's own state). */
   stateAt(index: number | null): State;
+  /**
+   * Recorded games only: the turn played from timeline index `index` (the
+   * actions until the battle round or the active player changes) and the seed
+   * the game was played with (its dice, via Choice.diceSeed).
+   */
+  turn?(index: number): { actions: Action[]; diceSeed: number; label: string };
 }
 
 /** A state as is (a loaded save, a live table, a fixture). */
@@ -53,7 +59,10 @@ export function recordedSource(id: string, label: string, scenario: Scenario, ga
     return state;
   };
   let points: TimelinePoint[] | null = null;
-  return {
+  // round|player before each action (filled by the timeline walk).
+  const turnKeys: string[] = [];
+  const tk = (st: State): string => `${Number(st.meta.battle_round)}|${Number(st.meta.active_player)}`;
+  const src: RootSource = {
     id,
     label,
     timeline() {
@@ -62,6 +71,7 @@ export function recordedSource(id: string, label: string, scenario: Scenario, ga
       let last = '';
       // Walk the game once (onAction), noting where each (round, player, phase) starts.
       const note = (state: State, i: number): void => {
+        turnKeys[i] = tk(state);
         const key = whereOf(state);
         const phase = Number(state.meta.phase);
         if (key !== last && (!keepPhases || keepPhases.has(phase))) pts.push({ index: i, round: Number(state.meta.battle_round), player: Number(state.meta.active_player), phase, label: key });
@@ -74,5 +84,13 @@ export function recordedSource(id: string, label: string, scenario: Scenario, ga
       return points;
     },
     stateAt: (index) => at(index ?? 0),
+    turn(index) {
+      src.timeline();
+      let j = index;
+      while (j < game.actions.length && turnKeys[j] === turnKeys[index]) j++;
+      const [round, player] = (turnKeys[index] ?? '?|?').split('|');
+      return { actions: game.actions.slice(index, j), diceSeed: game.seed, label: `R${round} P${player} as played` };
+    },
   };
+  return src;
 }

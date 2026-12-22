@@ -25,9 +25,19 @@ The flow:
      - a verdict sentence;
      - a histogram of the VP margin;
      - the play-outs that failed (excluded from the figures).
-5. **Play this branch.** Hands over the state right after the option (`onPlayBranch`; by default a JSON download) and lists the option's median play-out.
+5. **Luck vs decisions** (a recorded game's turn, `⚖`). One paired run compares:
+   - the turn as played with **its own dice** (`Choice.diceSeed`: the recording's seed, which reproduces its exact rolls, because dice are keyed by game position);
+   - the same moves with **fresh dice** (the baseline);
+   - the alternatives (the AI's play and your options).
 
-The session is persisted in localStorage: source, turn, options, run settings and the last report.
+   The result says whether this turn's dice were above or below average (paired VP margin) and whether a tested alternative would have done better with the same dice. The verdict is `dice`, `decisions`, `both` or `close`.
+6. **Play this branch.** Hands over the state right after the option (`onPlayBranch`; by default a JSON download) and lists the option's median play-out.
+
+**Load state…** adds a file as a start:
+- a Godot `.w40ksave`, plain or compressed (gzip+base64, decompressed with `DecompressionStream`), through the engine's `loadSave` (migrations v1.0–1.3);
+- or an engine-state JSON, which is what "Play this branch" downloads.
+
+The loaded file is kept in localStorage. The session is persisted in localStorage too: source, turn, options, run settings, and the last compare and luck reports.
 
 | File | What |
 |---|---|
@@ -36,6 +46,7 @@ The session is persisted in localStorage: source, turn, options, run settings an
 | `src/options.ts` | `legalIn`, `stateAfter`, `describeAction`, option ids and labels |
 | `src/sources.ts` | `stateSource`, `recordedSource` (timeline), `recordGame` |
 | `src/render.ts` | HTML templates |
+| `src/load.ts` | `loadRootFile(bytes, gunzip?)`: a `.w40ksave` or a state JSON as a root |
 | `src/session.ts` | Persistence (`w40k_whatif_session_v1`) |
 | `src/whatif.css` | The panel's own styles (the calc supplies its tokens and base classes) |
 | `demo/` | Standalone page on the mini scenario (`npm run dev -w @w40k/whatif`) |
@@ -48,6 +59,6 @@ The session is persisted in localStorage: source, turn, options, run settings an
   - a browser-safe engine context builder (C1). Today `engineContextFor` reads `ctx.data` with `node:fs`;
   - the AI driver (AI4). The integration is validated in Node, see `@w40k/sim` `ai-game`.
 - Not built yet, from the design:
-  - exact luck vs decisions for a reviewed game (§6);
-  - loading `.w40ksave` / calc live-table roots (§2: the adapter from the calc's live table is open question 1);
+  - calc live-table roots (§2, open question 1: an adapter from the calc's board-plan tokens and lists to engine units);
   - a real game-app handoff route (§7, Phase 5).
+- Luck vs decisions works for recorded games played by the sim. For a Godot recording, its turns would need replaying through the engine's recorded replay (Node-only today) to rebuild the root, plus Godot's dice per action (its counter scheme, not position keys).

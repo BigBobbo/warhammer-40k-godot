@@ -44,9 +44,11 @@ interface Loc {
   textContent(): Promise<string | null>;
   fill(v: string): Promise<void>;
   press(k: string): Promise<void>;
+  setInputFiles(f: string): Promise<void>;
   selectOption(v: string | { label?: string; index?: number }): Promise<unknown>;
   waitFor(o?: unknown): Promise<void>;
   locator(s: string): Loc;
+  screenshot(o: unknown): Promise<unknown>;
 }
 interface Page {
   goto(u: string): Promise<unknown>;
@@ -55,6 +57,7 @@ interface Page {
   screenshot(o: unknown): Promise<unknown>;
   waitForEvent(e: string, o?: unknown): Promise<{ path(): Promise<string | null>; suggestedFilename(): string }>;
   waitForSelector(s: string, o?: unknown): Promise<unknown>;
+  waitForFunction(f: string, a?: unknown, o?: unknown): Promise<unknown>;
 }
 const { chromium } = (await import('playwright')) as unknown as {
   chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };
@@ -134,11 +137,35 @@ try {
   check(((await page.locator('#whatif-trace li').count()) ?? 0) > 10, 'median play-out of the option is listed');
   await page.screenshot({ path: join(out, 'whatif-play-branch.png'), fullPage: true });
 
+  // The handed-over state loads back as a start (round trip).
+  if (saved) {
+    await page.locator('#whatif-file').setInputFiles(saved);
+    await page.waitForSelector('#whatif-message');
+    check((await page.locator('#whatif-where').textContent())?.includes('R1 · P1 · SHOOTING') ?? false, 'the downloaded branch state loads back as a start (R1 · P1 · SHOOTING)');
+    check((await page.locator('#whatif-source').textContent())?.includes('File: ') ?? false, 'loaded file listed as a source');
+  }
+  // A real (compressed) Godot save loads through the engine's loadSave; the demo's mini scenario cannot play 40k, and says so.
+  await page.locator('#whatif-file').setInputFiles(resolve(web, '../40k/tests/rollout_cases/r2c06/s7437_r1_p2_movement_2.w40ksave'));
+  await page.waitForFunction("document.querySelector('#whatif-message')?.textContent.includes('s7437')", undefined, { timeout: 20000 });
+  const msg = (await page.locator('#whatif-message').textContent()) ?? '';
+  check(msg.includes('Godot save (compressed)'), `Godot .w40ksave (compressed) loaded: "${msg.slice(0, 160)}"`);
+  check((await page.locator('#whatif-where').textContent())?.includes('R1 · P2 · MOVEMENT') ?? false, 'the save starts at its own turn (R1 · P2 · MOVEMENT)');
+
   await page.locator('#whatif-source').selectOption('mini-rec');
   await page.waitForSelector('#whatif-turn');
   await page.locator('#whatif-turn').selectOption({ label: 'R2 · P2 · MOVEMENT' });
   check((await page.locator('#whatif-where').textContent())?.includes('R2 · P2 · MOVEMENT') ?? false, 'start picked from a recorded game timeline (R2 · P2 · MOVEMENT)');
   check((await page.locator('#whatif-results').textContent())?.includes('another start') ?? false, 'results of another start are flagged stale');
+
+  // Luck vs decisions for that turn: as played (its dice / fresh dice) against the options.
+  await page.locator('#whatif-turn').selectOption({ label: 'R2 · P1 · MOVEMENT' });
+  await page.locator('#whatif-luck-run').click();
+  await page.waitForSelector('#whatif-luck-summary:not([data-kind="provisional"])', { timeout: 120000 });
+  const luckKind = await page.locator('#whatif-luck-summary').getAttribute('data-kind');
+  const luckText = (await page.locator('#whatif-luck-summary').textContent()) ?? '';
+  check(['dice', 'decisions', 'both', 'close'].includes(luckKind ?? '') && luckText.includes('dice this turn'), `luck vs decisions verdict (${luckKind}): ${luckText}`);
+  check((await page.locator('#whatif-luck-stats tbody tr').count()) >= 3, 'luck table: its dice, fresh dice and the alternatives');
+  await page.locator('#whatif-luck').screenshot({ path: join(out, 'whatif-luck.png') });
 } finally {
   await browser.close();
   await server.close();

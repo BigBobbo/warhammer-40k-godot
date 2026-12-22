@@ -25,13 +25,15 @@ function dHtml(d: Diff | undefined, f: (x: number) => string, unit = ''): string
   return `<span class="d ${d.tone > 0 ? 'up' : 'down'}" title="${esc(title)}">${d.mean >= 0 ? '▲' : '▼'}${f(Math.abs(d.mean))}${unit}</span>`;
 }
 
-export function sourceHtml(sources: readonly RootSource[], sourceId: string, timeline: readonly TimelinePoint[], point: number | null, where: string): string {
+export function sourceHtml(sources: readonly RootSource[], sourceId: string, timeline: readonly TimelinePoint[], point: number | null, where: string, canLuck = false, running = false): string {
   const opts = sources.map((s) => `<option value="${esc(s.id)}"${s.id === sourceId ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
   const pts = timeline.length
     ? `<select class="sel" id="whatif-turn" data-wi-input="turn">${timeline.map((p) => `<option value="${p.index}"${p.index === point ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</select>`
     : '';
   return `<div class="row wrap-row wi-src"><select class="sel grow" id="whatif-source" data-wi-input="source">${opts}</select>${pts}</div>
-<div class="tiny muted" id="whatif-where">Start: <b>${esc(where)}</b></div>`;
+<div class="row wrap-row tiny"><span class="grow muted" id="whatif-where">Start: <b>${esc(where)}</b></span>
+<label class="btn ghost small" title="A Godot save (.w40ksave) or an engine state (.json)">Load state… <input type="file" id="whatif-file" data-wi-input="file" accept=".w40ksave,.json,application/json" hidden></label>
+${canLuck ? `<button class="btn ghost small" data-wi="luck" id="whatif-luck-run"${running ? ' disabled' : ''} title="This turn as played, with its own dice and with fresh dice, against your options">⚖ Luck vs decisions</button>` : ''}</div>`;
 }
 
 function actionLines(actions: readonly Action[]): string {
@@ -105,7 +107,7 @@ function rangeSvg(r: OptionRow, lo: number, hi: number): string {
   return `<svg class="wi-range" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="VP margin 8 games in 10: ${n1(r.margin.p10)} to ${n1(r.margin.p90)}, median ${n1(r.margin.p50)}">${zero}<rect class="bar" x="${x(r.margin.p10)}" y="5" width="${Math.max(1, x(r.margin.p90) - x(r.margin.p10))}" height="6" rx="3"/><circle class="dot" cx="${x(r.margin.p50)}" cy="8" r="3.5"/></svg>`;
 }
 
-export function statsHtml(v: WhatIfView, provisional: { done: number; total: number } | null, selected: string | null): string {
+export function statsHtml(v: WhatIfView, provisional: { done: number; total: number } | null, selected: string | null, prefix = 'whatif', withVerdict = true): string {
   const lo = Math.min(...v.rows.map((r) => r.margin.p10), 0);
   const hi = Math.max(...v.rows.map((r) => r.margin.p90), 0);
   const body = v.rows
@@ -123,10 +125,10 @@ export function statsHtml(v: WhatIfView, provisional: { done: number; total: num
   const sel = v.rows.find((r) => r.id === selected) ?? v.rows.find((r) => r.id === v.verdict.best) ?? v.rows[0];
   const rk = v.risk[sel.id];
   const list = (xs: { name: string; p: number }[]) => (xs.length ? xs.map((u) => `${esc(u.name)} ${Math.round(u.p * 100)}%`).join(', ') : 'none likely');
-  return `<table class="dist tm-stats" id="whatif-stats"${provisional ? ' data-provisional="1"' : ''}><thead><tr><th>Option</th><th>Win</th><th>VP ±</th><th>You lose</th><th>They lose</th><th>VP margin, 8 in 10</th></tr></thead><tbody>${body}</tbody></table>
-<div class="tiny" id="whatif-risk"><b>${esc(sel.label)}</b>: you lose ~${n0(sel.lostMe.mean)} pts (8 games in 10: ${n0(sel.lostMe.p10)}–${n0(sel.lostMe.p90)}), they lose ~${n0(sel.lostThem.mean)} pts. Most likely destroyed: <span id="whatif-risk-me">yours ${list(rk.mine)}</span> · <span id="whatif-risk-them">theirs ${list(rk.theirs)}</span></div>
-<div class="${provisional ? 'muted' : ''} wi-verdict" id="whatif-verdict" data-kind="${provisional ? 'provisional' : v.verdict.kind}">${provisional ? `Provisional · ${provisional.done}/${provisional.total} shards` : esc(v.verdict.text)}</div>
-<div class="tiny muted" id="whatif-note">Exact play-outs from this state, player ${v.perspective}'s side, ${v.n} per option, the same dice for every option. Small figures: the difference from the baseline in the same games, shown when it is beyond the dice (95%).</div>`;
+  return `<table class="dist tm-stats" id="${prefix}-stats"${provisional ? ' data-provisional="1"' : ''}><thead><tr><th>Option</th><th>Win</th><th>VP ±</th><th>You lose</th><th>They lose</th><th>VP margin, 8 in 10</th></tr></thead><tbody>${body}</tbody></table>
+<div class="tiny" id="${prefix}-risk"><b>${esc(sel.label)}</b>: you lose ~${n0(sel.lostMe.mean)} pts (8 games in 10: ${n0(sel.lostMe.p10)}–${n0(sel.lostMe.p90)}), they lose ~${n0(sel.lostThem.mean)} pts. Most likely destroyed: <span id="${prefix}-risk-me">yours ${list(rk.mine)}</span> · <span id="${prefix}-risk-them">theirs ${list(rk.theirs)}</span></div>
+${withVerdict ? `<div class="${provisional ? 'muted' : ''} wi-verdict" id="${prefix}-verdict" data-kind="${provisional ? 'provisional' : v.verdict.kind}">${provisional ? `Provisional · ${provisional.done}/${provisional.total} shards` : esc(v.verdict.text)}</div>
+<div class="tiny muted" id="${prefix}-note">Exact play-outs from this state, player ${v.perspective}'s side, ${v.n} per option, the same dice for every option. Small figures: the difference from the baseline in the same games, shown when it is beyond the dice (95%).</div>` : ''}`;
 }
 
 const SERIES = ['#3987e5', '#e5873a', '#2e9e5b', '#a35ee5', '#d03b3b', '#8a8a80'];
@@ -157,4 +159,12 @@ export function histogramHtml(rows: readonly { id: string; label: string; margin
 export function errorsHtml(errors: readonly { option: string; message: string; count: number }[]): string {
   if (errors.length === 0) return '';
   return `<div class="warnbox" id="whatif-errors"><b>Play-outs that did not finish</b> (left out of the figures):<ul>${errors.map((e) => `<li>${esc(e.option)}: ${esc(e.message)} ×${e.count}</li>`).join('')}</ul></div>`;
+}
+
+/** The luck-vs-decisions card: the verdict, then the run's own table (`inner`, statsHtml with prefix 'whatif-luck'). */
+export function luckHtml(text: string, kind: string, provisional: { done: number; total: number } | null, inner: string): string {
+  return `<div class="card wi-luck" id="whatif-luck"><div class="title">⚖ Luck vs decisions — this turn</div>
+<div class="wi-verdict" id="whatif-luck-summary" data-kind="${provisional ? 'provisional' : esc(kind)}">${provisional ? `Provisional · ${provisional.done}/${provisional.total} shards` : esc(text)}</div>
+<div class="tiny muted">“its dice” replays the turn with the dice actually rolled; “fresh dice” replays the same moves with new dice; the other rows are the alternatives, all against the fresh-dice row in the same games.</div>
+${inner}</div>`;
 }
