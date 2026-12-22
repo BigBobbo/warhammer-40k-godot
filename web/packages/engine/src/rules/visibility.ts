@@ -21,9 +21,9 @@
 import { distSq, isZero } from '../compat/f32.ts';
 import type { V } from '../compat/f32.ts';
 import { gdFormat, str } from '../compat/format.ts';
-import { checkVisibility, buildPairContext, lineOfSight11e } from '../geometry/los.ts';
-import { buildAreaGroupMap, categoryOf, obscuredByDense11e, piecesModelWithin } from '../geometry/terrain.ts';
-import type { TerrainPiece } from '../geometry/terrain.ts';
+import { buildPairContext, buildPairContextPx, lineOfSight11e, lineOfSight11ePx, losShape, samplePointsPx } from '../geometry/los.ts';
+import { buildAreaGroupMap, categoryOf, obscuredByDense11e, piecesModelWithin, prepPieces } from '../geometry/terrain.ts';
+import type { PxPiece, TerrainPiece } from '../geometry/terrain.ts';
 import { pxToInches } from '../geometry/bases.ts';
 import { toPx } from '../compat/f32.ts';
 import { modelDistancePxState } from './state-geometry.ts';
@@ -37,8 +37,8 @@ import type { RulesLog } from './engagement.ts';
 export interface TargetingMemo {
   /** terrain array -> (geometry key -> has_los) */
   los: WeakMap<object, Map<string, boolean>>;
-  /** terrain array -> the pieces in inches + area-group map */
-  terrain: WeakMap<object, { pieces: TerrainPiece[] }>;
+  /** terrain array -> the pieces in inches, as px kernels, area groups, px bounding boxes */
+  terrain: WeakMap<object, PreparedTerrain>;
 }
 
 export function createTargetingMemo(): TargetingMemo {
@@ -58,7 +58,48 @@ export const HIDDEN_DETECTION_RANGE_INCHES = 15.0;
 export const GONE_TO_GROUND_PENALTY_INCHES = 3.0;
 export const DETECTION_RANGE_FLOOR_INCHES = 9.0;
 
-const NO_TERRAIN: TerrainPiece[] = [];
+/** One terrain array prepared for the LoS kernels. */
+export interface PreparedTerrain {
+  pieces: TerrainPiece[];
+  px: PxPiece[];
+  groupMap: Map<string, string>;
+  /** per px piece: [minX, minY, maxX, maxY] over its polygon and wall ends (px); null = nothing to hit */
+  boxes: Array<[number, number, number, number] | null>;
+}
+
+const NO_TERRAIN: PreparedTerrain = { pieces: [], px: [], groupMap: new Map(), boxes: [] };
+
+function pieceBox(p: PxPiece): [number, number, number, number] | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const take = (x: number, y: number): void => {
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+  };
+  for (const v of p.poly) take(v.x, v.y);
+  for (const w of p.src.walls ?? []) {
+    take(w.start ? toPx(w.start).x : 0, w.start ? toPx(w.start).y : 0);
+    take(w.end ? toPx(w.end).x : 0, w.end ? toPx(w.end).y : 0);
+  }
+  return x0 === Infinity ? null : [x0, y0, x1, y1];
+}
+
+function prepared(board: Dict, memo: TargetingMemo): PreparedTerrain {
+  const raw = rawTerrain(board);
+  if (raw === null) return NO_TERRAIN;
+  let hit = memo.terrain.get(raw);
+  if (hit === undefined) {
+    const pieces = (raw as Dict[]).map(terrainPieceInches);
+    const px = prepPieces(pieces);
+    hit = { pieces, px, groupMap: buildAreaGroupMap(pieces), boxes: px.map(pieceBox) };
+    memo.terrain.set(raw, hit);
+  }
+  return hit;
+}
 
 /**
  * The terrain array the rules read: board.terrain_features, or, when the board
@@ -75,14 +116,51 @@ export function rawTerrain(board: Dict): unknown[] | null {
 
 /** The rules' terrain as geometry pieces (inches), converted once per terrain array. */
 export function terrainOf(board: Dict, memo: TargetingMemo): TerrainPiece[] {
-  const raw = rawTerrain(board);
-  if (raw === null) return NO_TERRAIN;
-  let hit = memo.terrain.get(raw);
-  if (hit === undefined) {
-    hit = { pieces: (raw as Dict[]).map(terrainPieceInches) };
-    memo.terrain.set(raw, hit);
+  return prepared(board, memo).pieces;
+}
+
+/** Slack (px) around the bounding boxes: far above Godot's segment-intersection epsilon. */
+const BOX_SLACK_PX = 2.0;
+
+/**
+ * EnhancedLineOfSight.check_enhanced_visibility(...).has_los at 11e: the centre
+ * line, then every shooter sample x target sample in generation order; the
+ * first clear line wins. Same kernels as geometry's checkVisibility, without
+ * its debug outputs (attempted lines, the blocker union over every line), and
+ * each pair only tests the pieces whose bounding box meets the box of all its
+ * sample points (every line of the pair lies inside that box, so a piece
+ * outside it can neither be touched by a line nor contain an end point).
+ */
+export function enhancedHasLos(shooterModel: Dict, targetModel: Dict, pt: PreparedTerrain): boolean {
+  const sPos = modelPosPx(shooterModel);
+  const tPos = modelPosPx(targetModel);
+  if (isZero(sPos) || isZero(tPos)) return false;
+  const sg = geomModel(shooterModel);
+  const tg = geomModel(targetModel);
+  const sp = samplePointsPx(losShape(sg), sPos, sg.rotation ?? 0.0, losShape(tg), tPos, tg.rotation ?? 0.0);
+  const ctx = buildPairContextPx(sg, tg, pt.px, pt.groupMap);
+  let x0 = Math.min(sPos.x, tPos.x);
+  let y0 = Math.min(sPos.y, tPos.y);
+  let x1 = Math.max(sPos.x, tPos.x);
+  let y1 = Math.max(sPos.y, tPos.y);
+  for (const v of sp.shooter.concat(sp.target)) {
+    if (v.x < x0) x0 = v.x;
+    if (v.y < y0) y0 = v.y;
+    if (v.x > x1) x1 = v.x;
+    if (v.y > y1) y1 = v.y;
   }
-  return hit.pieces;
+  const near: PxPiece[] = [];
+  for (let i = 0; i < pt.px.length; i++) {
+    const b = pt.boxes[i];
+    if (b === null) continue;
+    if (b[0] > x1 + BOX_SLACK_PX || b[2] < x0 - BOX_SLACK_PX || b[1] > y1 + BOX_SLACK_PX || b[3] < y0 - BOX_SLACK_PX) continue;
+    near.push(pt.px[i]);
+  }
+  if (lineOfSight11ePx(sPos, tPos, near, ctx).hasLos) return true;
+  for (const a of sp.shooter) {
+    for (const b of sp.target) if (lineOfSight11ePx(a, b, near, ctx).hasLos) return true;
+  }
+  return false;
 }
 
 function hookAny(env: HookEnv | undefined, name: 'cannot_be_hidden', unit: Dict): boolean {
@@ -184,7 +262,6 @@ function memoKey(sm: Dict, tm: Dict, sp: V, tp: V): string {
  */
 export function checkLineOfSight(shooterModel: Dict, targetModel: Dict, board: Dict, deps: VisibilityDeps): boolean {
   const raw = rawTerrain(board);
-  const features = terrainOf(board, deps.memo);
   const sp = modelPosPx(shooterModel);
   const tp = modelPosPx(targetModel);
   let table: Map<string, boolean> | undefined;
@@ -199,7 +276,7 @@ export function checkLineOfSight(shooterModel: Dict, targetModel: Dict, board: D
     const hit = table.get(key);
     if (hit !== undefined) return hit;
   }
-  const v = checkVisibility(geomModel(shooterModel), geomModel(targetModel), features).hasLos;
+  const v = enhancedHasLos(shooterModel, targetModel, prepared(board, deps.memo));
   if (table !== undefined && table.size < 200000) table.set(key, v);
   return v;
 }
