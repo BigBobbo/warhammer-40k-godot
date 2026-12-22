@@ -10,20 +10,19 @@
 // ranged / melee resolution A/B). NOT PORTED (and why):
 //   A. EnhancementRules11e bearer restrictions: data layer
 //      (src/data/army/enhancement-rules.ts), not this module.
-//   C. the real DECLARE_CHARGE / CHARGE_ROLL: ChargePhase (2.14, session Y5).
 //   E. MovementPhase.get_available_actions reinforcement listing (2.12, Y3).
 //   J. GameState.get_scout_units_for_player (not ported; unit_has_scout /
 //      get_scout_distance are).
-//   L. the BEGIN_ADVANCE free re-roll dialog (MovementPhase, 2.12, Y3).
 //   V. FactionAbilityManager's redeploy table (get_redeploy_enhancement_name,
 //      get_razgit_eligible_units: unported 2.8 manager): the codex half
 //      (redeploy_enhancement) is checked.
-//   W. CommandPhase._handle_battle_shock_test (2.11, Y2): the forced test
-//      (FactionAbilityManager.force_battle_shock_test, ported) is checked.
 //   X. "edition 10: nothing": the JS engine is 11e only (plan §10.1).
 //   Y. AIDecisionMaker.decide_window_stratagem (Phase 4): this module's
 //      ai_decide is checked. "Game Log line" checks read the module's
 //      debug-log line (GameEventLog is UI, Phase 5).
+// Driven through the real phases (test/support/sm11e.ts phaseCtx): C
+// DECLARE_CHARGE + CHARGE_ROLL (seed 3: 9, not failed), L BEGIN_ADVANCE
+// (Honour of Vigilance free re-roll), W CommandPhase._handle_battle_shock_test.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -48,7 +47,9 @@ import { countModelsInHalfRange } from '../src/rules/targeting.ts';
 import { getAllWindowOffers, getWindowOffers } from '../src/stratagems/offers.ts';
 import { useStratagem } from '../src/stratagems/use.ts';
 import { canUseStratagem, previewCpCost } from '../src/stratagems/validate.ts';
-import { applyDiffs, env, fac, flagsOf, loadFixture, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
+import { act, applyDiffs, declineWindows, enterPhase, env, fac, flagsOf, loadFixture, phaseCtx, recordingLogger, smCtx, unitOf } from './support/sm11e.ts';
+import { handleBattleShockTest } from '../src/phases/command/battle-shock.ts';
+import { SeedSource } from '../src/rng/seeds.ts';
 import { CodexHooks } from '../src/codex/hooks.ts';
 import { CODEX_MODULES, registerCodexModules } from '../src/codex/register.ts';
 import { snapShootingTargets11e } from '../src/attack/overwatch.ts';
@@ -61,6 +62,7 @@ const FIXTURE = 'sm11e_m2b_marines_active';
 const PHASE_COMMAND = 6;
 const PHASE_MOVEMENT = 7;
 const PHASE_SHOOTING = 8;
+const PHASE_CHARGE = 9;
 const PX = 40.0;
 
 const ALL_DETS = ['Terminator Storm Force', 'Assault Brethren', 'Gravis Linebreaker Force', 'Devastator Brethren', 'Gravis Siege Force', 'Tactical Brethren', 'Ironclad Champions', 'Tacticus Firestorm Force'];
@@ -264,6 +266,22 @@ test('C. Death Blow (Terminator Storm Force)', () => {
   s = fresh();
   setDets(s, 1, without('Terminator Storm Force'));
   assert.equal(B.chargeRollBonus(s, unitOf(s, TERMS)), 0, 'without Terminator Storm Force: none');
+  // A real charge roll (seeded): the Terminators charge the Gretchin, +1 applied.
+  s = fresh();
+  const pctx = phaseCtx({ logger });
+  enterPhase(pctx, s, PHASE_CHARGE);
+  declineWindows(pctx, s, 6);
+  const a = act(pctx, s, { type: 'DECLARE_CHARGE', actor_unit_id: TERMS, player: 1, payload: { target_unit_ids: [GRETS] } });
+  assert.ok(a.success, `DECLARE_CHARGE Terminators -> Gretchin: ${a.error ?? JSON.stringify(a.errors ?? '')}`);
+  declineWindows(pctx, s, 6);
+  pctx.seeds = new SeedSource({ testModeSeed: 3 }); // RE.set_test_seed(3)
+  let r = act(pctx, s, { type: 'CHARGE_ROLL', actor_unit_id: TERMS, player: 1 });
+  if (r.result?.awaiting_reroll) r = act(pctx, s, { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: TERMS, player: 1 });
+  const cr: Obj = ((r.result?.dice ?? []) as Obj[])[0] ?? {};
+  const rolls = (cr.rolls ?? [0, 0]) as number[];
+  assert.ok(Number(cr.charge_bonus) === 1 && Number(cr.total) === Number(rolls[0]) + Number(rolls[1]) + 1, `the charge roll total is 2D6 + 1 (Death Blow): ${JSON.stringify(cr)}`);
+  assert.equal(Number(cr.total), 9, `RE.set_test_seed(3): Godot rolls 8, +1 = 9 (${JSON.stringify(rolls)})`);
+  assert.equal(cr.charge_failed, false, `8 + 1 = 9 reaches the Gretchin 9" away (charge not failed): ${JSON.stringify(cr)}`);
 });
 
 test('D. Champion of the First Company', () => {
@@ -419,6 +437,23 @@ test('L. Honour of Vigilance', () => {
   assert.equal(B.freeAdvanceRerollSource(s, unitOf(s, ANCIENT)), 'Honour of Vigilance', 'devastator doctrine active: can re-roll advance rolls');
   assert.equal(ctx.codex.first('free_advance_reroll_source', E(s), unitOf(s, ANCIENT)), 'Honour of Vigilance', '... through the hook (after SMDetachmentsA)');
   assert.equal(B.freeAdvanceRerollSource(s, unitOf(s, INT)), '', 'another unit: no');
+  // A real advance (seeded) offers the free re-roll in the dialog context.
+  let offered = false;
+  for (let seed = 1; seed < 30 && !offered; seed++) {
+    const t = fresh();
+    const pctx = phaseCtx({ logger });
+    fac(t, 1).sw11e_doctrine = 'devastator';
+    enterPhase(pctx, t, PHASE_MOVEMENT);
+    fac(t, 1).sw11e_doctrine = 'devastator';
+    declineWindows(pctx, t, 6);
+    act(pctx, t, { type: 'BEGIN_ADVANCE', actor_unit_id: ANCIENT, player: 1, payload: { rng_seed: seed } });
+    const mvl = t.phase_state?.movement ?? {};
+    if (mvl._awaiting_reroll_decision === true) {
+      offered = String(mvl._reroll_pending_data?.free_ability ?? '') === 'Honour of Vigilance';
+      act(pctx, t, { type: 'DECLINE_COMMAND_REROLL', player: 1 });
+    }
+  }
+  assert.ok(offered, 'BEGIN_ADVANCE: the free re-roll is offered as HONOUR OF VIGILANCE');
 });
 
 test('M. Indomitable Defence (Gravis Siege Force)', () => {
@@ -650,6 +685,20 @@ test('W. Tempered in Battle (Aura)', () => {
   assert.equal(String(r2.rerolled_by ?? ''), '', 'a passed test is not re-rolled');
   s = fresh();
   assert.equal(String(forceBattleShockTest(ctx, s, new Tx(s), TERMS, 13, rng).rerolled_by ?? ''), '', 'outside the aura: no re-roll');
+  // The Command phase battle-shock test (CommandPhase._handle_battle_shock_test, called directly as Godot does): forced dice [1, 1] (fail) are re-rolled.
+  s = fresh();
+  const pctx = phaseCtx({ logger });
+  enterPhase(pctx, s, PHASE_COMMAND);
+  let rerolled = false;
+  for (let seed = 1; seed < 12 && !rerolled; seed++) {
+    const res = handleBattleShockTest(pctx, s, new Tx(s), { type: 'BATTLE_SHOCK_TEST', unit_id: INT, dice_roll: [1, 1], payload: { rng_seed: seed } });
+    rerolled = Number(res.die1 ?? 1) + Number(res.die2 ?? 1) > 2;
+    delete flagsOf(s, INT).battle_shocked;
+  }
+  assert.ok(rerolled, 'Command phase test: the failed [1, 1] is re-rolled (free)');
+  setDets(s, 1, without('Tacticus Firestorm Force'));
+  const res2 = handleBattleShockTest(pctx, s, new Tx(s), { type: 'BATTLE_SHOCK_TEST', unit_id: INT, dice_roll: [1, 1], payload: { rng_seed: 3 } });
+  assert.equal(Number(res2.die1 ?? 0) + Number(res2.die2 ?? 0), 2, `without Tacticus Firestorm Force: [1, 1] stands ${JSON.stringify(res2).slice(0, 200)}`);
 });
 
 test('X. gating (detachment, chapter army)', () => {
