@@ -16,7 +16,8 @@ import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../../gd.ts';
 const KATAH_PREFIX = 'cus11e_katah_';
 const KATAHS = ['conservai', 'calistus', 'salvus', 'dacatarai', 'kaptaris', 'rendax'];
 const MASTER_VARIANT = 'master_of_katahs';
-const NAMES: { [k: string]: string } = { conservai: 'Conservai', calistus: 'Calistus', salvus: 'Salvus', dacatarai: 'Dacatarai', kaptaris: 'Kaptaris', rendax: 'Rendax' };
+// CustodesKatah.KATAHS[id].name (katah_display_name): upper case, as the game log shows it.
+const NAMES: { [k: string]: string } = { conservai: 'CONSERVAI', calistus: 'CALISTUS', salvus: 'SALVUS', dacatarai: 'DACATARAI', kaptaris: 'KAPTARIS', rendax: 'RENDAX' };
 
 const st = (c: AiContext): Dict => c.gameState.state as Dict;
 const isAlive = (u: Dict): boolean => (get(u, 'models', []) as Dict[]).some((m) => truthy(get(m, 'alive', true)));

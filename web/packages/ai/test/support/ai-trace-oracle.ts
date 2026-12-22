@@ -299,6 +299,11 @@ function memoryDrift(mem: AiMemory, before: Obj): string {
     ['_focus_fire_plan_built', mem.caches.focusFirePlanBuilt, probe.caches.focusFirePlanBuilt],
     ['_grenade_evaluated', mem.caches.grenadeEvaluated, probe.caches.grenadeEvaluated],
   ];
+  // The AI noise stream: the TS AI must have drawn exactly what Godot drew (shooting: nothing).
+  const r = before._ai_rng;
+  if (r !== null && mem.rng.gen !== null && mem.rng.gen.state !== BigInt.asUintN(64, BigInt(r.state))) {
+    return `_ai_rng.state: ts ${mem.rng.gen.state} vs godot ${BigInt.asUintN(64, BigInt(r.state))}`;
+  }
   for (const [k, a, b2] of pairs) if (canonical(a) !== canonical(b2)) return `${k}: ts ${canonical(a).slice(0, 300)} vs godot ${canonical(b2).slice(0, 300)}`;
   return '';
 }

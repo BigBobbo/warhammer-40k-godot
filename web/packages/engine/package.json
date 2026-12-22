@@ -39,7 +39,8 @@
     "./stratagems": "./src/stratagems/index.ts",
     "./abilities": "./src/abilities/index.ts",
     "./engine/windows": "./src/engine/windows/index.ts",
-    "./rules/grenade-targets": "./src/rules/grenade-targets.ts"
+    "./rules/grenade-targets": "./src/rules/grenade-targets.ts",
+    "./rules/state-geometry": "./src/rules/state-geometry.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

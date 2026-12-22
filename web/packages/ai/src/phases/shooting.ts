@@ -13,7 +13,7 @@
 
 import { gdFormat, str } from '@w40k/engine/compat';
 import { Phase } from '@w40k/engine/state';
-import type { PhasePlugin } from '../driver/interfaces.ts';
+import type { PhaseFailure, PhasePlugin } from '../driver/interfaces.ts';
 import type { AiContext } from '../context.ts';
 import { getParam } from '../params.ts';
 import { addDecisionRecord, addThinkingStep } from '../records.ts';
@@ -480,5 +480,26 @@ export function buildShootOrder(c: AiContext, snapshot: Dict, shooters: readonly
   return { order: entries, first_reason: reason, focused: false, first_label: 'Shooting first', verb: 'shoot with' };
 }
 
+/**
+ * AIPlayer._execute_next_action failure branch for SHOOT (AIPlayer.gd:2596-2619):
+ * skip the unit so the same activation is not retried, naming the engine's
+ * (deduplicated) errors in the description.
+ */
+export const shootFailed: PhaseFailure = (drv, player, decision, result) => {
+  const uid = str(get(decision, 'actor_unit_id', ''));
+  if (uid === '') return;
+  const name = str(get(get(get(get(drv.state, 'units', {}), uid, {}), 'meta', {}), 'name', uid));
+  drv.c.log(`AIPlayer: Shooting failed for ${uid}, sending SKIP_UNIT`);
+  let reason: string;
+  const errs = result.errors;
+  if (Array.isArray(errs) && errs.length > 0) {
+    const unique: string[] = [];
+    for (const e of errs) if (!unique.includes(e)) unique.push(e);
+    reason = unique.join('; ');
+  } else reason = str(result.error ?? (Array.isArray(errs) ? '[]' : 'Unknown error'));
+  drv.c.mem.driver.currentPhaseActions += 1;
+  drv.submit({ type: 'SKIP_UNIT', actor_unit_id: uid, player, _ai_description: `Skipped ${name} — ${reason}` });
+};
+
 /** The SHOOTING plug-in (src/phases/register.ts, AI1 slot). */
-export const shootingPlugin: PhasePlugin = { phase: Phase.SHOOTING, owner: 'AI1', decide: decideShooting };
+export const shootingPlugin: PhasePlugin = { phase: Phase.SHOOTING, owner: 'AI1', decide: decideShooting, failures: { SHOOT: shootFailed } };
