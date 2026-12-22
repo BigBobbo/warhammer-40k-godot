@@ -438,7 +438,14 @@ export function expireWarCryIfDue(env: HookEnv): Change[] {
       continue;
     }
     const d = deactivateWaaagh(env, state, p);
-    if (hasKey(pd, P_WAR_CRY_UNTIL)) d.push({ op: 'remove', path: `players.${p}.${P_WAR_CRY_UNTIL}` } as Change);
+    // Godot erases the key in place (live.erase). A 'remove' diff cannot carry it: the ported
+    // applier walks `players.<n>` array-first and drops a remove whose path has a numeric
+    // segment (core/diff.ts, Godot's own quirk), so the player dict is set without the key.
+    if (hasKey(pd, P_WAR_CRY_UNTIL)) {
+      const without: Dict = JSON.parse(JSON.stringify(playerDict(applyToCopy(state, d), p)));
+      delete without[P_WAR_CRY_UNTIL];
+      d.push({ op: 'set', path: `players.${p}`, value: without } as Change);
+    }
     out.push(...d);
     // The next player's check reads this one's writes (Godot: in place).
     state = applyToCopy(state, d);

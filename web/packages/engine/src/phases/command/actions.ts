@@ -1,9 +1,9 @@
 // CommandPhase.get_available_actions (CommandPhase.gd:460-725): what the
 // active player may do now (the AI reads it). Non-codex rows are ported; the
 // Space Marines rows come from the codex hook `command_actions`
-// (SWArmyRules11e / SWDetachments11e). The FactionAbilityManager rows (Waaagh!,
-// Da Boss Is Watchin', Waaagh! Banner, Loot, Taktiks, Da Kaptin, Grab and
-// Bash), UNLEASH THE LIONS and Psychic Veil are Phase 3 (Z1 / Z2 / Z4): they
+// (SWArmyRules11e / SWDetachments11e). The FactionAbilityManager rows (Loot,
+// Taktiks, Da Kaptin, Grab and Bash; Waaagh! and the Banner come from Z1's
+// src/codex/orks/phases/command.ts), UNLEASH THE LIONS and Psychic Veil are Phase 3 (Z1 / Z2 / Z4): they
 // are not offered until their bodies are ported.
 
 import type { EngineContext, State } from '../../core/registry.ts';
@@ -13,6 +13,7 @@ import { currentPlayer } from '../base.ts';
 import { L } from './local.ts';
 import { commandMissionsOf } from './missions-port.ts';
 import { unitOf } from './queries.ts';
+import { orkCommandPhase } from '../../codex/orks/index.ts';
 
 type Dict = { [key: string]: any };
 
@@ -67,6 +68,9 @@ export function commandAvailableActions(ctx: EngineContext, state: State): Dict[
       });
     }
   }
+
+  // Waaagh! / Da Boss Is Watchin' / Plant the Waaagh! Banner (Orks, Z1).
+  actions.push(...orkCommandPhase.waaaghCommandActions({ ctx, state }, player));
 
   // Codex: Space Marines (11e) COMBAT DOCTRINES + Howling Onslaught.
   actions.push(...(ctx.codex.concat('command_actions', { ctx, state }, player) as Dict[]));
