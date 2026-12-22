@@ -17,6 +17,7 @@
     "./decide": "./src/decide.ts",
     "./util": "./src/util.ts",
     "./eval/objectives": "./src/eval/objectives.ts",
+    "./eval/missions": "./src/eval/missions.ts",
     "./eval/strategy": "./src/eval/strategy.ts",
     "./plans/validate": "./src/plans/validate.ts",
     "./plans/match": "./src/plans/match.ts",

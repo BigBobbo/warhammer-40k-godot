@@ -132,6 +132,8 @@ export interface StratagemPort {
   canUseStratagem(player: number, stratagemId: string, unitId?: string): Dict;
   getStratagem(stratagemId: string): Dict;
   getImplementedFactionStratagemsForPlayer(player: number): unknown[];
+  /** StratagemManager.find_faction_stratagem_by_name(player, name) -> id or "" */
+  findFactionStratagemByName?(player: number, name: string): string;
 }
 
 /** FactionAbilityManager / UnitAbilityManager / codex modules — session U. */
