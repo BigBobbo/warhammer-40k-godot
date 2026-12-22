@@ -27,6 +27,7 @@ import { stratagemRules } from './deps.ts';
 import { env, get, getUnit, gdInt, isDict, registry } from './registry.ts';
 import type { Dict, State } from './registry.ts';
 import { codexHandles } from './validate.ts';
+import { splitCodexApply } from '../codex/dispatcher.ts';
 
 /** The 10e name-keyed apply handlers (StratagemManager.gd:1960-2205), upper-cased with ’ -> '. */
 export const LEGACY_APPLY_NAMES: readonly string[] = [
@@ -80,7 +81,8 @@ export function applyStratagemEffects(ctx: EngineContext, state: State, stratage
     const r = ctx.codex.first('apply', e, strat, targetUnitId, isDict(context) ? context : {}) as unknown;
     // Godot: a Dictionary result carries {diffs, followup}; an Array is the diffs.
     if (isDict(r)) return { diffs: get<Change[]>(r, 'diffs', []), followup: get<Dict>(r, 'followup', {}) };
-    return { diffs: Array.isArray(r) ? (r as Change[]) : [], followup: {} };
+    // A follow-up travels as a marker element of the concatenated list (codex/dispatcher.ts CODEX_APPLY_FOLLOWUP).
+    return Array.isArray(r) ? splitCodexApply(r) : { diffs: [], followup: {} };
   }
 
   if (gdInt(get(strat, 'edition', 10)) >= 11) {

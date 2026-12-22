@@ -100,3 +100,45 @@ test('visibility memo: tracked state answers = untracked copy (random layouts, t
   }
   assert.ok(visible > n * 0.1 && visible < n * 0.9, `${visible}/${n} visible`);
 });
+
+test('shared model-pair LoS table: tracked state answers = untracked copy across moves and terrain writes', async () => {
+  const { checkLineOfSight } = await import('../src/rules/visibility.ts');
+  const rnd = lcg(4242);
+  let seen = 0;
+  let blocked = 0;
+  for (let g = 0; g < 30; g++) {
+    const b = board(0);
+    b.units.a.models = Array.from({ length: 4 }, (_, i) => ({ ...model(`a${i}`, rnd() * 800, rnd() * 800), rotation: rnd() * 6 }));
+    b.units.t.models = Array.from({ length: 4 }, (_, i) => ({ ...model(`t${i}`, rnd() * 800, rnd() * 800), base_type: i % 2 ? 'oval' : 'circular', base_dimensions: { length: 60, width: 35 }, rotation: rnd() * 6 }));
+    for (let k = 0; k < 3; k++) {
+      const x = 150 + rnd() * 500;
+      const y = 150 + rnd() * 500;
+      b.board.terrain_features.push({ id: `r${k}`, type: 'ruins', height_category: 'tall', traits: rnd() < 0.5 ? ['dense'] : [], polygon: [{ x, y }, { x: x + 90, y }, { x: x + 90, y: y + 120 }, { x, y: y + 120 }], walls: rnd() < 0.5 ? [{ start: { x, y }, end: { x: x + 90, y } }] : [] });
+    }
+    trackState(b);
+    for (let q = 0; q < 60; q++) {
+      const r = rnd();
+      if (r < 0.2) {
+        const i = Math.floor(rnd() * 4);
+        applyChanges(b, [{ op: 'set', path: `units.t.models.${i}.position`, value: { x: rnd() * 800, y: rnd() * 800 } }]);
+      } else if (r < 0.27) {
+        const i = Math.floor(rnd() * 4);
+        applyChanges(b, [{ op: 'set', path: `units.a.models.${i}.rotation`, value: rnd() * 6 }]);
+      } else if (r < 0.32) {
+        const k = Math.floor(rnd() * 3);
+        applyChanges(b, [{ op: 'set', path: `board.terrain_features.${k}.polygon.0.x`, value: 100 + rnd() * 600 }]);
+      } else if (r < 0.35) {
+        const k = Math.floor(rnd() * 3);
+        applyChanges(b, [{ op: 'set', path: `board.terrain_features.${k}.traits`, value: rnd() < 0.5 ? ['dense'] : [] }]);
+      }
+      const sm = b.units.a.models[Math.floor(rnd() * 4)];
+      const tm = b.units.t.models[Math.floor(rnd() * 4)];
+      const copy = structuredClone(b);
+      const want = checkLineOfSight(copy.units.a.models[b.units.a.models.indexOf(sm)], copy.units.t.models[b.units.t.models.indexOf(tm)], copy, deps());
+      assert.equal(checkLineOfSight(sm, tm, b, deps()), want, `layout ${g} query ${q}`);
+      seen++;
+      if (!want) blocked++;
+    }
+  }
+  assert.ok(blocked > seen * 0.05 && blocked < seen * 0.95, `${blocked}/${seen} blocked`);
+});

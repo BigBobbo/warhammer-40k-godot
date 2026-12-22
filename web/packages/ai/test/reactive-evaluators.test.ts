@@ -150,8 +150,13 @@ test('reactive stratagem: Go to Ground scored per target, record + action shape'
   assert.equal(r.steps().at(-1), 'Declining defensive stratagems: best score 3.8 below 4.5 — saving CP');
   evaluateReactiveStratagem(r.c, 2, [], [], r.snap);
   assert.deepEqual(r.steps(), ['No defensive stratagem applies to the targeted units — declining']);
-  // A Space Wolves ability card in the window: its codex scorer is not ported.
-  assert.throws(() => evaluateReactiveStratagem(r.c, 2, [{ stratagem: { id: 'sw11e_ab_storm_caller' }, eligible_units: ['U_STOMPA_A'], window_id: 'x' }], [], r.snap), NotPortedError);
+  // A Space Wolves ability card in the window: SWAbilities11e.ai_score (engine port, AIDecisionMaker.gd:26842)
+  // scores Storm Caller 0.0 (not in its scored list), below the 1.5 threshold -> decline.
+  const sw = evaluateReactiveStratagem(r.c, 2, [{ stratagem: { id: 'sw11e_ab_storm_caller', name: 'Storm Caller' }, eligible_units: ['U_STOMPA_A'], window_id: 'x' }], [], r.snap);
+  assert.equal(sw.type, 'DECLINE_REACTIVE_STRATAGEM');
+  assert.equal(r.steps().at(-1), 'Declining defensive stratagems: best score 0.0 below 1.5 — saving CP');
+  // An unported codex marker still stops NotPorted (SM ability cards B/C are window offers, not reactive-dialog rows).
+  assert.throws(() => evaluateReactiveStratagem(r.c, 2, [{ stratagem: { id: 'x', effects: [{ type: 'custom:sm11e' }] }, eligible_units: ['U_STOMPA_A'], window_id: 'x' }], [], r.snap), NotPortedError);
 });
 
 // ---------------------------------------------------------------- rapid ingress

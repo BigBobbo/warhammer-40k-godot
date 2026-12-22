@@ -83,13 +83,27 @@ export type StreamKey = readonly number[];
  * (testMode true: forAction never writes payload.rng_seed).
  */
 export class KeyedSeedSource extends SeedSource {
-  readonly base: number;
+  #base: number;
   #key: number[] = [0, 0, 0, ENTRY_ORDINAL];
   #draw = 0;
 
   constructor(base: number) {
     super({ testModeSeed: base });
-    this.base = base;
+    this.#base = base;
+  }
+
+  /** The seed the dice streams derive from. */
+  get base(): number {
+    return this.#base;
+  }
+
+  /**
+   * Switch the dice seed (keys unchanged). The runner uses it for an option
+   * whose own actions replay a recorded game's dice (Choice.diceSeed), then
+   * switches back to the play-out seed.
+   */
+  setBase(base: number): void {
+    this.#base = base;
   }
 
   /** Position for the next draws: [round, player, phase, ordinal]. Resets the per-position draw count. */
@@ -104,13 +118,38 @@ export class KeyedSeedSource extends SeedSource {
 
   /** Seed the next generator would get, without consuming it. */
   override peekTestSeed(): number {
-    return toSeed(godotHash([this.base, STREAM_DICE, ...this.#key, this.#draw + 1]));
+    if (this.#godot !== null) return godotHash([this.#godot, BigInt(this.counter + 1)]);
+    return toSeed(godotHash([this.#base, STREAM_DICE, ...this.#key, this.#draw + 1]));
   }
 
-  #nextSeed(): number {
-    this.#draw += 1;
+  #godot: bigint | null = null;
+
+  /**
+   * Godot's test-seed scheme (rng/seeds.ts SeedSource test mode: generator
+   * seed = hash([testModeSeed, ++counter]), one shared counter) until
+   * useKeyed(). With a recorded game's seed and its counter at a point, the
+   * next generators are exactly the ones Godot drew there (a Godot recording's
+   * "its dice"). `counter` then tracks Godot's counter.
+   */
+  useGodotScheme(testModeSeed: number | bigint, counter: number): void {
+    this.#godot = BigInt(testModeSeed);
+    this.counter = counter;
+  }
+
+  /** Back to position-keyed dice (the default). */
+  useKeyed(): void {
+    this.#godot = null;
+  }
+
+  get godotScheme(): boolean {
+    return this.#godot !== null;
+  }
+
+  #nextSeed(): number | bigint {
     this.counter += 1;
-    return toSeed(godotHash([this.base, STREAM_DICE, ...this.#key, this.#draw]));
+    if (this.#godot !== null) return godotHash([this.#godot, BigInt(this.counter)]);
+    this.#draw += 1;
+    return toSeed(godotHash([this.#base, STREAM_DICE, ...this.#key, this.#draw]));
   }
 
   override newRng(seed: number | bigint = -1): GodotRng {

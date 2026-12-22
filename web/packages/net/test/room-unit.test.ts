@@ -1,0 +1,168 @@
+// Room / client / store behaviour on a toy phase (fast; no recorded game).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createContext, PhaseRegistry } from '@w40k/engine/core';
+import type { Action, EngineContext, PhaseHandler, State } from '@w40k/engine/core';
+import { SeedSource } from '@w40k/engine/rng';
+import { InProcessLink, MemoryRoomStore, NetClient, Room, TURN_EXEMPT_ACTIONS, stateHashes, validateSeatAction, wire } from '../src/index.ts';
+import type { ResultMessage } from '../src/index.ts';
+
+const PHASE = 7;
+/** A toy phase: ADD n adds to players.<p>.vp; BOOM throws mid-dispatch after a write; ROLL stores a die from payload.rng_seed. */
+const toy: PhaseHandler = {
+  phase: PHASE,
+  actionTypes: new Set(['ADD', 'BOOM', 'ROLL', 'END_TURN', 'APPLY_SAVES']),
+  validate: (_c, _s, a: Action) => (a.type === 'ADD' && Number(a.n) < 0 ? { valid: false, errors: ['negative'] } : { valid: true }),
+  process: (ctx, state, a: Action, tx) => {
+    const p = String(a.player);
+    if (a.type === 'ADD') return { success: true, changes: [{ op: 'set', path: `players.${p}.vp`, value: Number(state.players[p].vp) + Number(a.n) }] };
+    if (a.type === 'BOOM') {
+      tx.apply('mid_action', [{ op: 'set', path: 'players.1.vp', value: 999 }]);
+      throw new Error('unported rule (test)');
+    }
+    if (a.type === 'ROLL') return { success: true, changes: [{ op: 'set', path: `players.${p}.die`, value: ctx.seeds.forAction(a).randiRange(1, 6) }] };
+    if (a.type === 'END_TURN') return { success: true, changes: [{ op: 'set', path: 'meta.active_player', value: state.meta.active_player === 1 ? 2 : 1 }] };
+    return { success: true, changes: [] };
+  },
+};
+
+function makeRoom(o: { store?: MemoryRoomStore; rngSeeds?: 'stamp' | 'none' } = {}): Room {
+  const ctx: EngineContext = createContext({ registry: new PhaseRegistry([toy]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+  const state: State = { meta: { phase: PHASE, active_player: 1, battle_round: 1 }, players: { '1': { vp: 0 }, '2': { vp: 0 } }, units: {}, factions: {}, board: {}, phase_log: [], history: [] };
+  return Room.create({ room: 'toy', ctx, state, tokens: { '1': 'a', '2': 'b' }, store: o.store, rngSeeds: o.rngSeeds ?? 'stamp', sessionSeed: 42, snapshotEvery: 3, keepResults: 2 });
+}
+
+function pair(room: Room): [InProcessLink, InProcessLink] {
+  const a = new InProcessLink(room, { player: 1, token: 'a' });
+  const b = new InProcessLink(room, { player: 2, token: 'b' });
+  assert.ok(a.connect() && b.connect());
+  return [a, b];
+}
+
+test('validate_action layers 1-3: schema, authority (missing player = the seat), turn, exempt list', () => {
+  const room = makeRoom();
+  const ctx = room.ctx;
+  assert.equal(validateSeatAction(ctx, room.state, {} as never, 1).reason, 'Invalid action schema - missing type');
+  assert.equal(validateSeatAction(ctx, room.state, { type: 'ADD' }, 1).action.player, 1);
+  assert.match(validateSeatAction(ctx, room.state, { type: 'ADD', player: 2 }, 1).reason!, /Player ID mismatch/);
+  assert.equal(validateSeatAction(ctx, room.state, { type: 'ADD', player: 2 }, 2).reason, 'Not your turn');
+  assert.ok(TURN_EXEMPT_ACTIONS.has('APPLY_SAVES'));
+  assert.equal(validateSeatAction(ctx, room.state, { type: 'APPLY_SAVES', player: 2 }, 2).valid, true);
+});
+
+test('results are broadcast to both seats; refusals go to the submitter only; a thrown dispatch rolls back', () => {
+  const room = makeRoom();
+  const [a, b] = pair(room);
+  a.client.submit({ type: 'ADD', n: 3 });
+  assert.equal(room.currentSeq, 1);
+  assert.equal(a.client.state!.players['1'].vp, 3);
+  assert.deepEqual(b.client.hashes(), stateHashes(room.state));
+  a.client.submit({ type: 'ADD', n: -1 }, 'r1');
+  assert.deepEqual(a.client.rejections.at(-1), { actionType: 'ADD', reason: 'negative', ref: 'r1' });
+  assert.equal(b.client.rejections.length, 0);
+  a.client.submit({ type: 'BOOM' });
+  assert.match(a.client.rejections.at(-1)!.reason, /unported rule \(test\)/);
+  assert.equal(room.state.players['1'].vp, 3, 'the mid-dispatch write was rolled back');
+  assert.equal(room.currentSeq, 1);
+});
+
+test("rng stamping: actions get payload.rng_seed from the session seed; 'none' leaves them alone", () => {
+  const room = makeRoom();
+  const [a] = pair(room);
+  a.client.submit({ type: 'ROLL' });
+  const r = room.lastResult();
+  assert.equal(typeof r.action.payload.rng_seed, 'number');
+  const again = makeRoom();
+  const [a2] = pair(again);
+  a2.client.submit({ type: 'ROLL' });
+  assert.equal(again.lastResult().action.payload.rng_seed, r.action.payload.rng_seed, 'same session seed -> same stamped seed');
+  assert.equal(again.state.players['1'].die, room.state.players['1'].die);
+  const none = makeRoom({ rngSeeds: 'none' });
+  const [a3] = pair(none);
+  a3.client.submit({ type: 'ROLL', payload: { rng_seed: 7 } });
+  assert.equal(none.lastResult().action.payload.rng_seed, 7);
+});
+
+test('client: a sequence gap is a desync and triggers a resync; duplicates are ignored', () => {
+  const sent: unknown[] = [];
+  const c = new NetClient({ room: 'toy', player: 2, token: 'b', send: (m) => void sent.push(m) });
+  const room = makeRoom();
+  const [a] = pair(room);
+  c.receive(wire({ t: 'snapshot', v: 1, room: 'toy', player: 2, seq: 0, state: wire(makeRoom().state), hashes: stateHashes(makeRoom().state), reason: 'join' }));
+  a.client.submit({ type: 'ADD', n: 1 });
+  a.client.submit({ type: 'ADD', n: 1 });
+  const [r1, r2] = a.received.filter((m) => m.t === 'result') as ResultMessage[];
+  c.receive(r2);
+  assert.deepEqual(c.desyncs.map((d) => d.kind), ['gap']);
+  assert.deepEqual(sent.at(-1), { t: 'resync', reason: 'result 2 after 0' });
+  const c2 = new NetClient({ room: 'toy', player: 2, token: 'b', send: () => {} });
+  c2.receive(wire({ t: 'snapshot', v: 1, room: 'toy', player: 2, seq: 0, state: wire(makeRoom().state), hashes: stateHashes(makeRoom().state), reason: 'join' }));
+  c2.receive(r1);
+  c2.receive(r1);
+  assert.equal(c2.seq, 1);
+  assert.deepEqual(c2.desyncs, []);
+});
+
+test('store: snapshots every N results, results trimmed; restore = snapshot + later results', () => {
+  const store = new MemoryRoomStore();
+  const room = makeRoom({ store });
+  const [a, b] = pair(room);
+  for (let i = 0; i < 4; i++) a.client.submit({ type: 'ADD', n: 1 });
+  b.client.submit({ type: 'ADD', n: 5, player: 2 });
+  assert.equal(b.client.rejections.at(-1)!.reason, 'Not your turn');
+  a.client.submit({ type: 'END_TURN' });
+  b.client.submit({ type: 'ADD', n: 5 });
+  assert.equal(room.currentSeq, 6);
+  assert.equal(store.latestSnapshot('toy')!.seq, 6, 'snapshot every 3');
+  assert.equal(store.resultsAfter('toy', 0).length, 0, 'trimmed at the snapshot');
+  b.client.submit({ type: 'ADD', n: 1 });
+  b.client.submit({ type: 'END_TURN' });
+  assert.deepEqual(store.resultsAfter('toy', 6).map((e) => e.result.seq), [7, 8]);
+  const back = Room.restore(store, 'toy', () => createContext({ registry: new PhaseRegistry([toy]), seeds: new SeedSource({ freshSeed: () => 1 }) }), { sessionSeed: 42 });
+  assert.equal(back.currentSeq, 8);
+  assert.deepEqual(stateHashes(back.state), stateHashes(room.state));
+  assert.throws(() => store.appendResult('toy', { result: { ...room.lastResult(), seq: 99 }, roomState: {} }), /out of order/);
+});
+
+test('system actions skip the seat checks (timeouts); presence and log notes are broadcast', () => {
+  const room = makeRoom();
+  const [a, b] = pair(room);
+  assert.ok(room.submitSystem({ type: 'END_TURN', player: 1 }).ok);
+  assert.equal(room.lastResult().by, 0);
+  b.client.note('gg');
+  assert.deepEqual(a.client.notes, [{ player: 2, text: 'gg' }]);
+  b.kill();
+  assert.equal(a.client.presence.get(2), false);
+  // a seat that joins later is told who is already online
+  const late = new InProcessLink(room, { player: 2, token: 'b' });
+  assert.ok(late.connect());
+  assert.equal(late.client.presence.get(1), true);
+  assert.equal(a.client.presence.get(2), true);
+});
+
+test('sync hashes leave out the lazily-derived loadout memo fields; Godot-parity hashes keep them; a client that stamped them locally is not a desync', async () => {
+  const { syncHashes, syncView, SYNC_HASH_EXCLUDED } = await import('../src/hash.ts');
+  const base = { meta: { phase: PHASE, active_player: 1 }, players: {}, factions: {}, units: { U: { owner: 1, models: [{ id: 'm1', alive: true }, { id: 'm2', alive: true }] } } };
+  const stamped = structuredClone(base) as any;
+  stamped.units.U._loadout_version = 3;
+  stamped.units.U._loadout_checked = true;
+  stamped.units.U.models[0].ranged_loadout = ['bolt rifle'];
+  stamped.units.U.models[1].melee_loadout = ['close combat weapon'];
+  assert.notEqual(stateHashes(stamped).state, stateHashes(base).state, 'Godot hashes them');
+  assert.deepEqual(syncHashes(stamped), syncHashes(base));
+  assert.deepEqual(syncView(stamped), base);
+  assert.deepEqual(SYNC_HASH_EXCLUDED, { unit: ['_loadout_version', '_loadout_checked'], model: ['ranged_loadout', 'melee_loadout'] });
+  assert.equal(stamped.units.U._loadout_version, 3, 'the projection does not touch the state');
+  const other = structuredClone(base) as any;
+  other.units.U.models[0].alive = false;
+  assert.notDeepEqual(syncHashes(other), syncHashes(base), 'everything else still counts');
+  // a client whose copy carries stamps the room never made: results still check out
+  const room = makeRoom();
+  const [a, b] = pair(room);
+  b.client.state!.units = { U: stamped.units.U };
+  room.state.units = { U: structuredClone(base.units.U) };
+  a.client.state!.units = { U: structuredClone(base.units.U) };
+  a.client.submit({ type: 'ADD', n: 1 });
+  assert.deepEqual(b.client.desyncs, []);
+  assert.deepEqual(a.client.desyncs, []);
+});

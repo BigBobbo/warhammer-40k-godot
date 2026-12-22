@@ -30,3 +30,28 @@ export function trackState(state: object): void {
 export function isTrackedState(state: unknown): state is object {
   return state !== null && typeof state === 'object' && tracked.has(state);
 }
+
+// Terrain versions: bumped by the appliers for any write whose first path segment can hold
+// terrain (`board`, top-level `terrain_features`, or the root itself). Caches of answers that
+// read only terrain and the models named in their key (rules/visibility.ts checkLineOfSight)
+// survive every other write.
+const terrainVersions = new WeakMap<object, number>();
+
+/** The state's terrain version: 0 until a write could have touched its terrain. */
+export function terrainVersion(state: object): number {
+  return terrainVersions.get(state) ?? 0;
+}
+
+/** Called by the appliers with each write's first path segment ('' / undefined: the root). */
+export function noteStateWrite(state: object, firstSegment: unknown): void {
+  if (firstSegment === 'board' || firstSegment === 'terrain_features' || firstSegment === '' || firstSegment === undefined) {
+    terrainVersions.set(state, (terrainVersions.get(state) ?? 0) + 1);
+  }
+}
+
+/** First segment of a dotted diff path (Godot's "a.b.c" / "a[0]" form; '' for the root). */
+export function firstPathSegment(path: string): string {
+  let i = 0;
+  while (i < path.length && path[i] !== '.' && path[i] !== '[') i++;
+  return path.slice(0, i);
+}

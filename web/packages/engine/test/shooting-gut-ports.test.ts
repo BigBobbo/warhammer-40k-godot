@@ -61,6 +61,7 @@ import { Phase } from '../src/state/schema.ts';
 import { shootingFor } from '../src/phases/shooting/phase.ts';
 import type { ShootingPhase } from '../src/phases/shooting/phase.ts';
 import * as I from '../src/phases/shooting/interactive.ts';
+import { availableActions } from '../src/phases/shooting/queries.ts';
 import { createAttackEnv } from '../src/attack/env.ts';
 import type { AttackEnv } from '../src/attack/env.ts';
 import { resolveShootHits, resolveShootUntilWounds, resolveShootWounds } from '../src/attack/ranged.ts';
@@ -170,6 +171,25 @@ describe('test_shooting_sequential_pause.gd', () => {
       }
     }
     await check('no-wounds: reached a sequential_pause within 6 attempts', () => assert.ok(missOk, 'no-wounds: reached a sequential_pause within 6 attempts'));
+  });
+
+  test('GODOT DEFECT Y4-13: after the last weapon paused (sequential_pause, remaining_weapons []) RESOLVE_SHOOTING is still offered and validates', async (t) => {
+    const check = checker(t);
+    let paused = false;
+    for (let attempt = 0; attempt < 12 && !paused; attempt++) {
+      const sp = newPhase(board(12, 2), [assign(1)]);
+      const res = I.resolveNextWeapon(sp);
+      if (res.sequential_pause !== true || arr(res.remaining_weapons).length !== 0) continue;
+      paused = true;
+      // ShootingPhase.get_available_actions offers RESOLVE_SHOOTING while confirmed_assignments is
+      // non-empty, and _validate_resolve_shooting only checks that: both still hold here, so Godot
+      // would re-resolve the whole attack. Copied as-is (an AI driver must take CONTINUE / COMPLETE).
+      const offered = availableActions(sp).map((a) => a.type);
+      await check('confirmed_assignments kept through the pause', () => assert.equal(arr(sp.L.confirmed_assignments).length, 1));
+      await check('RESOLVE_SHOOTING offered', () => assert.ok(offered.includes('RESOLVE_SHOOTING'), JSON.stringify(offered)));
+      await check('RESOLVE_SHOOTING validates', () => assert.equal(sp.validate({ type: 'RESOLVE_SHOOTING', actor_unit_id: 'U_S' }).valid, true));
+    }
+    await check('reached a final-weapon sequential_pause', () => assert.ok(paused));
   });
 
   test('staged progression: hits pause -> wounds pause -> saves', async (t) => {

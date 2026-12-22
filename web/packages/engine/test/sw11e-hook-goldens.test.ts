@@ -151,7 +151,7 @@ for (const fx of GOLD.fixtures as Obj[]) {
 
 for (const bs of (GOLD.bundle_states ?? []) as Obj[]) {
   test(`SW hook goldens on recorded game states: ${bs.bundle} @${bs.snapshot}`, (t) => {
-    const b = readFixture(oracleBundleUrl(String(bs.bundle))!);
+    const b = readFixture(oracleBundleUrl(bs.bundle)!); // the 2.0.0 recording the golden was exported against
     const state: Obj = structuredClone(bs.snapshot === 'final' ? b.final_snapshot : b.snapshots[bs.snapshot]);
     const { bad, rows } = check(state, bs);
     t.diagnostic(`${rows} rows`);

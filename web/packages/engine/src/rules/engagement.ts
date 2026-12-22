@@ -88,23 +88,27 @@ function erModels(unit: Dict): ErModel[] {
  * field it is built from differs (position x / y, rotation, base type / size / dimensions,
  * elevation; compared with Object.is). ErModels never leave this module and are never written.
  */
-interface ErModelMemo { key: unknown[]; em: ErModel }
-const erModelMemo = new WeakMap<object, ErModelMemo>();
-function erModelKey(m: Dict): unknown[] {
-  const p = Object.hasOwn(m, 'position') ? m.position : null;
-  const d = m.base_dimensions;
-  return [
-    p === null || p === undefined, p?.x, p?.y, Object.hasOwn(m, 'rotation'), m.rotation,
-    m.base_type, m.base_mm, d === null || d === undefined, d?.length, d?.width, get(m, 'elevation', 0.0),
-  ];
+interface ErModelMemo {
+  pNull: boolean; px: unknown; py: unknown; hasRot: boolean; rot: unknown;
+  bt: unknown; bmm: unknown; dNull: boolean; dl: unknown; dw: unknown; elev: unknown; em: ErModel;
 }
+const erModelMemo = new WeakMap<object, ErModelMemo>();
 function erModelOf(m: Dict): ErModel {
-  const key = erModelKey(m);
-  const hit = erModelMemo.get(m);
-  if (hit !== undefined && hit.key.length === key.length && hit.key.every((v, i) => Object.is(v, key[i]))) return hit.em;
+  const p = Object.hasOwn(m, 'position') ? m.position : null;
+  const pNull = p === null || p === undefined;
+  const d = m.base_dimensions;
+  const dNull = d === null || d === undefined;
+  const hasRot = Object.hasOwn(m, 'rotation');
+  const elev = get(m, 'elevation', 0.0);
+  const h = erModelMemo.get(m);
+  if (
+    h !== undefined && h.pNull === pNull && Object.is(h.px, p?.x) && Object.is(h.py, p?.y) && h.hasRot === hasRot
+    && Object.is(h.rot, m.rotation) && Object.is(h.bt, m.base_type) && Object.is(h.bmm, m.base_mm) && h.dNull === dNull
+    && Object.is(h.dl, d?.length) && Object.is(h.dw, d?.width) && Object.is(h.elev, elev)
+  ) return h.em;
   const pm = pxModelFromState(m);
-  const em = { pm, ext: baseExtentPx(pm.shape), elev: Number(get(m, 'elevation', 0.0)) };
-  erModelMemo.set(m, { key, em });
+  const em = { pm, ext: baseExtentPx(pm.shape), elev: Number(elev) };
+  erModelMemo.set(m, { pNull, px: p?.x, py: p?.y, hasRot, rot: m.rotation, bt: m.base_type, bmm: m.base_mm, dNull, dl: d?.length, dw: d?.width, elev, em });
   return em;
 }
 
