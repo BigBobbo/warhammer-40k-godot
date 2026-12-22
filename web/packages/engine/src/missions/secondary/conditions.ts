@@ -681,6 +681,11 @@ function rawXY(pos: unknown): { x: number; y: number } {
  * positioned model within edge_inches of a battlefield edge (centre-point
  * test). count / outside_own_territory (the 3 VP row) / opposite_edges (the
  * 5 VP row) / min_edges (legacy).
+ * GODOT DEFECT (suspected, vs the card text in 40k/data/40kdc/missionCards.json
+ * "outflank": "units ... within 6 inches of one or more battlefield edges"):
+ * a unit qualifies only when EVERY alive model's CENTRE is within edge_inches
+ * of an edge; "within" is any part of a base. "Not within your territory"
+ * (isUnitPartlyInRect) is a centre test too.
  */
 export function checkUnitsNearBoardEdges(v: SmmView, player: number, params: Dict): boolean {
   const required = gdIntOf(get(params, 'count', 1));
@@ -755,6 +760,9 @@ export function checkUnitsNearBoardEdges(v: SmmView, player: number, params: Dic
  * SMM._check_unit_outside_own_dz (Beacon 3 VP row): the designated beacon
  * unit (any friendly unit without a designation) has an alive positioned
  * model and none of them inside the player's deployment zone.
+ * GODOT DEFECT (suspected, vs the card text "not within your deployment
+ * zone"): model CENTRES are tested, so a base overhanging the zone edge still
+ * counts as outside; and the unit's status is not read ("on the battlefield").
  */
 export function checkUnitOutsideOwnDz(v: SmmView, player: number, params: Dict, mission: Dict = {}): boolean {
   const exclude = arrOf(get(params, 'exclude', []));
@@ -783,7 +791,11 @@ export function checkUnitOutsideOwnDz(v: SmmView, player: number, params: Dict, 
   return false;
 }
 
-/** SMM._check_unit_outside_own_territory (Beacon 5 VP row): no model of the beacon unit within the player's board half. */
+/**
+ * SMM._check_unit_outside_own_territory (Beacon 5 VP row): no model of the
+ * beacon unit within the player's board half (territory approximated, card
+ * flagged `approximate`). GODOT DEFECT (suspected): model centres, not bases.
+ */
 export function checkUnitOutsideOwnTerritory(v: SmmView, player: number, params: Dict, mission: Dict = {}): boolean {
   const exclude = arrOf(get(params, 'exclude', []));
   const rect = ownTerritoryRect(v.state, player);
