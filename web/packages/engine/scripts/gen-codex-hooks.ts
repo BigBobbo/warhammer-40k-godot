@@ -438,6 +438,10 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
   // RulesEngine.gd:12077-12081 and ChargePhase.gd:2016-2020 consult Custodes and SMAbilitiesC.
   // The kind stays `any`; a site that consults a subset uses CodexHooks.anyOf(name, scripts, ...).
   blocks_charge: { note: 'OVERRIDE note (GODOT DEFECT R5): ChargeMove11e.gd:48 consults CustodesAbilities only; RulesEngine.gd:12077-12081 / ChargePhase.gd:2016-2020 both. Sites keep their own subset (CodexHooks.anyOf)' },
+  // C1-1 (session O finding, checked against Godot by C1): EffectPrimitives.gd:855-859 has_effect_advance_and_shoot
+  // ORs all four implementations (the `any` kind is right there); AssaultShooting.gd:54 _sw11e_assault consults
+  // SWArmyRules11e only. Kind stays `any`; the AssaultShooting site uses CodexHooks.anyOf(name, ['SWArmyRules11e'], ...).
+  ranged_attacks_have_assault: { note: 'OVERRIDE note (GODOT DEFECT C1-1): EffectPrimitives.gd:855-859 ORs all four; AssaultShooting.gd:54 consults SWArmyRules11e only (CodexHooks.anyOf at that site)' },
 };
 
 function applyOverrides(specs: HookSpec[]): HookSpec[] {
