@@ -15,7 +15,8 @@
 //                   (dice: RulesEngine.RNGService.new(seed) -> GodotRng(seed)).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { bundleUrl } from './support/bundle-path.ts';
 import { gunzipSync } from 'node:zlib';
 import { readGolden, plain, compareGolden, GoldenFloat } from './support/godot-golden.ts';
 import type { Golden } from './support/godot-golden.ts';
@@ -110,8 +111,7 @@ class BundleCursor {
   p = 0;
   constructor(file: string) {
     // g02/g06 are manifest-only in fixtures/replay/ and kept in fixtures/replay-extra/ for this oracle.
-    let url = new URL(`./fixtures/${file}`, import.meta.url);
-    if (!existsSync(url)) url = new URL(`./fixtures/replay-extra/${file.split('/').pop()}`, import.meta.url);
+    const url = file.startsWith('replay/') ? bundleUrl(file) ?? new URL(`./fixtures/${file}`, import.meta.url) : new URL(`./fixtures/${file}`, import.meta.url);
     const B = parseGodotJson(gunzipSync(readFileSync(url)).toString('utf8')) as Dict;
     this.state = structuredClone(B.initial_snapshot);
     const events = new Map<number, Dict[]>();

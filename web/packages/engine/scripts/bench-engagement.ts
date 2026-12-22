@@ -6,11 +6,12 @@
 //   node scripts/bench-engagement.ts [bundle.json.gz]
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { parseGodotJson, applyStateChanges } from '../src/state/index.ts';
+import { parseGodotJson } from '../src/state/index.ts';
+import { applyStateChanges } from '../src/core/index.ts';
 import { checkUnitsInEngagementRange, checkUnitsInEngagementRangeReference, createEngagementCache } from '../src/rules/engagement.ts';
 
 type Obj = { [k: string]: any };
-const file = process.argv[2] ?? new URL('../test/fixtures/replay/g02_ovo_disruption_vs_priority_assets_3_4002.json.gz', import.meta.url).pathname;
+const file = process.argv[2] ?? new URL('../test/fixtures/replay-extra/g02_ovo_disruption_vs_priority_assets_3_4002.json.gz', import.meta.url).pathname;
 const B = parseGodotJson(gunzipSync(readFileSync(file)).toString('utf8')) as Obj;
 
 const states: Obj[] = [];
