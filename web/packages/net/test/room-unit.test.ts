@@ -143,6 +143,7 @@ test('system actions skip the seat checks (timeouts); presence and log notes are
 test('sync hashes leave out the lazily-derived loadout memo fields; Godot-parity hashes keep them; a client that stamped them locally is not a desync', async () => {
   const { syncHashes, syncView, SYNC_HASH_EXCLUDED } = await import('../src/hash.ts');
   const base = { meta: { phase: PHASE, active_player: 1 }, players: {}, factions: {}, units: { U: { owner: 1, models: [{ id: 'm1', alive: true }, { id: 'm2', alive: true }] } } };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   const stamped = structuredClone(base) as any;
   stamped.units.U._loadout_version = 3;
   stamped.units.U._loadout_checked = true;
@@ -153,6 +154,7 @@ test('sync hashes leave out the lazily-derived loadout memo fields; Godot-parity
   assert.deepEqual(syncView(stamped), base);
   assert.deepEqual(SYNC_HASH_EXCLUDED, { unit: ['_loadout_version', '_loadout_checked'], model: ['ranged_loadout', 'melee_loadout'] });
   assert.equal(stamped.units.U._loadout_version, 3, 'the projection does not touch the state');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
   const other = structuredClone(base) as any;
   other.units.U.models[0].alive = false;
   assert.notDeepEqual(syncHashes(other), syncHashes(base), 'everything else still counts');

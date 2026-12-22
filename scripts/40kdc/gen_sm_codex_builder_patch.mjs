@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generate server/public/js/lib/sm-codex-11e-data.mjs: the Codex: Space
+// Generate web/packages/data/src/codex/sm-codex-11e-data.mjs: the Codex: Space
 // Marines (11e) POINTS / DETACHMENT / ENHANCEMENT / LEADER overlay the browser
 // army builder applies on top of its vendored 40kdc bundle.
 //
@@ -43,8 +43,8 @@ import { parseCsv, stripHtml, slug, parsePoints, enhancementKey } from './wahape
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = join(here, '..', '..');
 const SNAP = join(REPO, '.llm', 'codex_11e_wahapedia', 'space-marines', 'wahapedia');
-const OUT = join(REPO, 'server', 'public', 'js', 'lib', 'sm-codex-11e-data.mjs');
-const VENDOR = join(REPO, 'server', 'public', 'js', 'vendor', '40kdc-data.mjs');
+const OUT = join(REPO, 'web', 'packages', 'data', 'src', 'codex', 'sm-codex-11e-data.mjs');
+const VENDOR = join(REPO, 'web', 'packages', 'data', 'src', '40kdc', '40kdc-data.mjs');
 
 const PARENT = 'adeptus-astartes';
 const CODEX = 'Codex: Space Marines (11th edition)';

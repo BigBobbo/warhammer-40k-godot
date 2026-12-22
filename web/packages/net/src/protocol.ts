@@ -25,6 +25,7 @@ import type { Decision } from './decisions.ts';
 
 export const PROTOCOL_VERSION = 1;
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 export type Dict = { [key: string]: any };
 
 /** One write batch, in the room's application order (engine Tx batches: diffs, or strict key/index ops). */

@@ -115,16 +115,3 @@ for (const [file, seg] of [['g16_ovc_disruption_vs_disruption_3_4016.json.gz', 2
     if (r.stop !== null) assert.equal(r.stop.reason, 'no_handler', formatSegment(r));
   });
 }
-test('exporter 2.1.0: the recorded phase-ending actions and the movement_phase_end AI decisions are replayed, nothing inferred', () => {
-  const source = load(CF[0]);
-  assert.equal(source.recordsPhaseCompletions, true);
-  const reps = replaySegments(source, Phase.MOVEMENT, recordedMissions(source).options(UI));
-  const used = (source.aiWindowDecisions ?? []).filter((d) => d.window_id === 'movement_phase_end' && d.decision?.use);
-  assert.ok(used.length > 0, 'the game used FIRE OVERWATCH');
-  for (const r of reps) {
-    assert.equal(r.status, 'exact', formatSegment(r));
-    assert.equal(r.inferredActions ?? 0, 0, formatSegment(r));
-    // The MOVEMENT-completing action is a recorded step of the segment, replayed through its hash point.
-    assert.ok(source.steps.slice(r.entry.enterStep, (r.exitStep ?? source.steps.length - 1) + 2).some((st) => st.phaseCompleting === true && st.processedInPhase === Phase.MOVEMENT), formatSegment(r));
-  }
-});

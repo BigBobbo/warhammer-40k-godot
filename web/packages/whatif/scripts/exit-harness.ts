@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { performance } from 'node:perf_hooks';
 import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
+import type { RunStats } from '@w40k/sim';
 import { branch } from '@w40k/sim';
 import { createNodePool } from '@w40k/sim/node';
 import type { CalcLiveTable } from '../src/calc-table.ts';
@@ -65,6 +66,39 @@ const sections: string[] = [];
 const horizonNote = untilRound !== undefined ? `, horizon: after round ${untilRound}` : '';
 const summary: Record<string, unknown> = { n, policy, workers, cores: availableParallelism(), untilRound: untilRound ?? null };
 
+interface Timing {
+  root: string;
+  /** branch() wall time (ms): the pool run + the main thread's report (summaries, paired comparisons). */
+  wall: number;
+  /** The pool run's wall (ms): worker start-up, loads, shards, results back. */
+  pool: number;
+  /** branch() minus the pool run: aggregation on the main thread (ms). */
+  aggregate: number;
+  /** Summed over workers (ms): play-out compute, waiting for the scenario (module import + data), and the rest of each worker's pool wall (idle: start-up, messaging, structured clone, tail imbalance). */
+  compute: number;
+  scenarioLoad: number;
+  idle: number;
+  /** The pool thread placing results (ms). */
+  main: number;
+  workers: number;
+  shards: number;
+}
+const timings: Timing[] = [];
+function timingBreakdown(root: string, wall: number, st: RunStats): Timing {
+  const compute = st.perWorker.reduce((a, w) => a + w.compute, 0);
+  const scenarioLoad = st.perWorker.reduce((a, w) => a + w.wait, 0);
+  return { root, wall, pool: st.wall, aggregate: wall - st.wall, compute, scenarioLoad, idle: st.workers * st.wall - compute - scenarioLoad, main: st.main, workers: st.workers, shards: st.shards };
+}
+function timingMarkdown(ts: readonly Timing[]): string {
+  const pct = (x: number, of: number) => `${((100 * x) / of).toFixed(1)}%`;
+  const lines = ['### Where the wall time went', '', 'Worker time = workers x pool wall, split into play-out compute, scenario load (module import + engine data, first shard per worker) and idle (start-up, messaging, structured clone of root and results, end-of-run imbalance). Aggregation = branch() after the pool (summaries, paired comparisons).', '', '| root | wall s | pool s | aggregation s | worker time s | compute | scenario load | idle | shards |', '|---|---|---|---|---|---|---|---|---|'];
+  for (const t of ts) {
+    const wt = t.workers * t.pool;
+    lines.push(`| ${t.root} | ${(t.wall / 1000).toFixed(2)} | ${(t.pool / 1000).toFixed(2)} | ${(t.aggregate / 1000).toFixed(3)} | ${(wt / 1000).toFixed(1)} | ${(t.compute / 1000).toFixed(1)} s (${pct(t.compute, wt)}) | ${(t.scenarioLoad / 1000).toFixed(2)} s (${pct(t.scenarioLoad, wt)}) | ${(t.idle / 1000).toFixed(2)} s (${pct(t.idle, wt)}) | ${t.shards} |`);
+  }
+  return lines.join('\n') + '\n';
+}
+
 if (runNode) {
   const runs: RootRun[] = [];
   const pool = createNodePool({ size: workers });
@@ -72,13 +106,19 @@ if (runNode) {
     for (const root of roots) {
       const t0 = performance.now();
       const report = await branch(root.state, root.options, { scenario: scenarioRef, n, seeds: { base: 1 }, startPhase: true, executor: pool, maxRejections: MAX_REJECTIONS, untilRound });
-      runs.push({ root: root.id, where: root.where, report, seconds: (performance.now() - t0) / 1000, workers });
+      const seconds = (performance.now() - t0) / 1000;
+      runs.push({ root: root.id, where: root.where, report, seconds, workers });
+      const st = pool.lastRunStats?.();
+      if (st) timings.push(timingBreakdown(root.id, seconds * 1000, st));
     }
   } finally {
     await pool.close();
   }
   sections.push(markdown(runs, `Node, ${workers} worker_threads, policy ${policy}${horizonNote}`));
+  sections.push(timingMarkdown(timings));
+  for (const t of timings) console.log(`timing ${t.root}: ${JSON.stringify(t)}`);
   summary.node = runs.map((r) => ({ root: r.root, seconds: r.seconds, furthest: furthest(r.report.options.flatMap((o) => o.results ?? [])) }));
+  summary.nodeTiming = timings;
 }
 
 if (runBrowser) {
