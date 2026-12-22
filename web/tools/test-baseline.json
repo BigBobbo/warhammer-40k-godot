@@ -54,7 +54,7 @@
       "e2e-terrain.mjs": { "cmd": "cd web && npm run test:e2e:terrain (since S6: web/apps/terrain/e2e, served from web/dist)", "ok": 159, "fail": 0, "note": "all sections. arlive 'phone held still' made load-robust in S0 (>= 10 frames in >= 800 ms, <= 3 s); 3/3 passes with 4 busy loops on 4 cores" }
     },
     "calc": {
-      "e2e-calc.mjs": { "cmd": "cd web && npm run test:e2e:calc:fast (since S7: web/apps/calc/e2e, served from web/dist)", "via": "e2e-calc-parallel.mjs (E2E_SHARDS=4)", "ok": 959, "fail": 0, "shards": { "0/4": 247, "1/4": 254, "2/4": 237, "3/4": 221 }, "note": "956 -> 959 in S7: the main flow checks one builder store with the calc's points (Termagants 55), and the release check (§4.4, now web/dist-next/calc) checks the fixture is 9.9.9 and that the new version is cached whole (SHELL length, was >= 50 files)" },
+      "e2e-calc.mjs": { "cmd": "cd web && npm run test:e2e:calc:fast (since S7: web/apps/calc/e2e, served from web/dist)", "via": "e2e-calc-parallel.mjs (E2E_SHARDS=4)", "ok": 960, "fail": 0, "shards": { "0/4": 248, "1/4": 254, "2/4": 237, "3/4": 221 }, "note": "956 -> 960 in S7: the main flow checks one builder store with the calc's points (Termagants 55) and the [calc] boot-log order (the bundle is built without strictExecutionOrder), and the release check (§4.4, now web/dist-next/calc) checks the fixture is 9.9.9 and that the new version is cached whole (SHELL length, was >= 50 files)" },
       "e2e-calc-3d.mjs": { "cmd": "cd web && npm run test:e2e:calc:3d", "ok": 33, "fail": 0 },
       "e2e-calc-advance.mjs": { "cmd": "cd web && npm run test:e2e:calc:advance", "ok": 32, "fail": 0 },
       "e2e-calc-assume.mjs": { "cmd": "cd web && npm run test:e2e:calc:assume", "ok": 24, "fail": 0 },
@@ -83,6 +83,15 @@
       "warm_ms": [1282, 1228, 1208, 1260, 1497],
       "loadavg": [6.39, 7.84, 9.17],
       "note": "Shared 4-core container with other workers running (load 6-9), no CPU throttle, local relay. An earlier run at similar load gave medians 1845 / 1454 ms, so run-to-run spread is about 20%: compare against a fresh legacy run on the same machine, not only against these numbers."
+    },
+    "calc_first_load_pixel7_s7": {
+      "cmd": "node web/tools/calc-first-load.mjs 5, interleaved 4 x legacy (STATIC_DIRS = git archive of legacy-ref.txt's server/public) and 4 x the build (web/dist), 20 loads each",
+      "date": "2026-12-22",
+      "legacy": { "cold_median_ms": 1023, "warm_median_ms": 947 },
+      "bundled": { "cold_median_ms": 970.5, "warm_median_ms": 917.5 },
+      "ratio": { "cold": 0.95, "warm": 0.97 },
+      "loadavg": [3.2, 8.3],
+      "note": "Phase 0 S7 gate (calc first load within +10%): passes. With rolldown's strictExecutionOrder on, the same interleaved measurement gave cold 1548.5 vs legacy 1341 ms (1.15x; warm 0.87x): every module, the 11 MB 40kdc data one included, was wrapped in a lazy init function. It was turned off (web/tools/vite/app-preset.mjs; the design's fallback); the calc e2e asserts the module order instead."
     }
   },
   "generators_idempotent_at_head": {

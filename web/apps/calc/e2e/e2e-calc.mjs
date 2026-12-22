@@ -148,6 +148,8 @@ try {
   page.on('pageerror', e => consoleErrors.push(String(e)));
   const hintLogs = [];   // the app's own account of the stratagem hints (what it tried, what it found)
   page.on('console', m => { if (/board stratagem hints/.test(m.text())) hintLogs.push(m.text()); });
+  const bootLogs = [];   // the [calc] lines of the first load, in order (the module order check below)
+  page.on('console', m => { if (/^\[calc\] /.test(m.text())) bootLogs.push(m.text()); });
 
   let toScreen, targetValue;
   if (MAIN) {
@@ -165,6 +167,14 @@ try {
     return { termagants: t?.points?.[0]?.cost ?? null, dataset: S.dc.DATASET_VERSION, adapterDataset: A.DATASET_VERSION, again: (await window.__calc.mod('store')) === S };
   });
   check('the calc page has one builder store, with the calc\'s points (Termagants 55, the builder\'s 60)', storeId.termagants === 55 && storeId.again && storeId.dataset === storeId.adapterDataset, JSON.stringify(storeId));
+  // --- the modules run in the order the unbundled app ran them (Phase 0 S7: the bundle is built without rolldown's
+  // strictExecutionOrder, see web/tools/vite/app-preset.mjs): the [calc] boot lines come as they did, the builder data
+  // refreshed (rules data, printed datasheets, MFM points) before the default list is loaded and priced
+  {
+    const want = [/^\[calc\] rules data: /, /^\[calc\] printed datasheets /, /^\[calc\] points: Munitorum Field Manual /, /^\[calc\] attacker slot empty: loaded the default list /, /^\[calc\] army A: /];
+    const got = bootLogs.slice(0, want.length);
+    check('the [calc] boot log is in the unbundled order: data refresh (rules data, printed datasheets, points), then the default list', got.length === want.length && want.every((re, i) => re.test(got[i])), JSON.stringify(bootLogs.slice(0, 7)));
+  }
 
   // --- load both armies through the UI
   await page.fill('textarea[data-side="A"]', SW_LIST);
