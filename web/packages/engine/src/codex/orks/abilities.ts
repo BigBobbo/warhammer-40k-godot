@@ -65,7 +65,7 @@ const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
 /**
  * OrkAbilities11e.fold: lower case, apostrophes and a trailing "(…)" dropped,
  * every other non-alphanumeric run turned into one space (leading runs dropped,
- * trailing runs dropped). GODOT DEFECT (#22, latent): differs from CustodesAbilities.fold
+ * trailing runs dropped). GODOT DEFECT U3 (latent): differs from CustodesAbilities.fold
  * (backticks dropped, `…` -> space here only).
  */
 export function fold(name: string): string {

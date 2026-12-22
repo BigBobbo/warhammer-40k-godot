@@ -13,7 +13,7 @@
 //                       Custodes/SW `roll_dice(n, sides)` (ceil(d6 * sides / 6)).
 //                       Both are one d6 draw per die (rules/dice.ts conventions).
 //
-// GODOT DEFECT (copied as the engine's only possible behaviour, see
+// GODOT DEFECT U1 (not copyable: the engine's only possible behaviour, see
 // .llm/godot-defects-copied.md): every Godot codex dice helper falls back to
 // the unseeded global `randi_range` when RulesEngine.make_rng() is missing
 // (OrkAbilities11e.gd:354-356, CustodesCommon.gd:364, SWCommon.gd:368;
@@ -148,7 +148,7 @@ export function isEmbarked(u: Dict): boolean {
   return e !== null && e !== undefined && gstr(e) !== '';
 }
 
-/** OrkCodexCommon.is_on_battlefield: alive, deployed (not reserves/undeployed), not embarked. GODOT DEFECT (#21, latent): no placed model needed, unlike Custodes/SW. */
+/** OrkCodexCommon.is_on_battlefield: alive, deployed (not reserves/undeployed), not embarked. GODOT DEFECT U2 (latent): no placed model needed, unlike Custodes/SW. */
 export function isOnBattlefield(u: Dict): boolean {
   if (!isDict(u) || Object.keys(u).length === 0 || !isAlive(u)) return false;
   const status = gint(has(u, 'status') ? u.status : UnitStatus.DEPLOYED);
@@ -315,7 +315,7 @@ export function flagsOf(u: Dict): Dict {
 // ---------------------------------------------------------------------------
 
 function needRng(rng: DiceRng | null | undefined, where: string): DiceRng {
-  // GODOT DEFECT (N3): Godot rolls the unseeded global randi_range here. The engine never does.
+  // GODOT DEFECT U1 (N3): Godot rolls the unseeded global randi_range here. The engine never does.
   if (rng === null || rng === undefined) throw new Error(`${where}: no RNG injected (Godot's unseeded randi_range fallback is not reproduced)`);
   return rng;
 }
