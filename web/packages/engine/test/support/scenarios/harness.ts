@@ -236,6 +236,82 @@ export class ScenarioRun {
     }
   }
 
+  /**
+   * phase.get_pending_stratagem_window_decider(): BasePhase's (the pending window's owner) with the
+   * MovementPhase override (MovementPhase.gd:5910: a reactive move / assault disembark / snap-saves
+   * follow-up owns the phase) and the ShootingPhase one (ShootingPhase.gd:5492: the Ork follow-up's player).
+   */
+  phaseDecider(): number {
+    const d = getPendingStratagemWindowDecider(this.state);
+    if (d > 0) return d;
+    const ps = (this.state.phase_state ?? {}) as Dict;
+    const own = (o: unknown, k: string): number => (o && typeof o === 'object' && Object.keys(o).length > 0 ? Math.trunc(Number((o as Dict)[k] ?? 0)) : 0);
+    if (Number(this.state.meta.phase) === Phase.MOVEMENT) {
+      const m = (ps.movement ?? {}) as Dict;
+      return own(m._ork11e_reactive_move, 'player') || own(m._ork11e_assault_disembark, 'player') || own(m._snap_saves, 'defender');
+    }
+    if (Number(this.state.meta.phase) === Phase.SHOOTING) return own(((ps.shooting ?? {}) as Dict)._ork11e_followup, 'player');
+    return 0;
+  }
+
+  /** A mapped step's outcome, checked against the step's own expectation (a known UI script's return value). */
+  private mappedOutcome(s: ScenarioStep, o: StepOutcome, value: unknown): StepOutcome {
+    if (o.status !== 'pass' || !hasExpectation(s)) return o;
+    return compare(s, value, `script[${String(s.act)}]`);
+  }
+
+  /** StratagemDialog Decline (Main._on_window_stratagem_declined, or ShootingController's in the reactive mode). */
+  private declineDialog(s: ScenarioStep): StepOutcome {
+    const reactive = !hasPendingStratagemWindow(this.state) && Number(this.state.meta.phase) === Phase.SHOOTING && (this.state.phase_state as Dict)?.shooting?.awaiting_reactive_stratagem === true;
+    const visible = hasPendingStratagemWindow(this.state) || reactive;
+    // The known scripts' conditions: d.visible and the phase's decider == N / the card is not offered.
+    if (!visible) return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+    if (s.decider !== undefined && this.phaseDecider() !== Number(s.decider)) return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+    if (s.unless_card !== undefined && !reactive) {
+      const offers = (getPendingStratagemWindow(this.state).offers ?? []) as Dict[];
+      if (offers.some((o) => `Card_${validateNodeName(String(o.stratagem_id ?? ''))}` === s.unless_card)) return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+    }
+    if (reactive) return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_REACTIVE_STRATAGEM', player: 3 - Number(this.state.meta.active_player) }, 'reactive StratagemDialog Decline'), s.returns ?? null);
+    const w = getPendingStratagemWindow(this.state);
+    return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_WINDOW_STRATAGEM', player: Number(w.player), window_id: String(w.window_id), dont_offer_again: false }, 'StratagemDialog Decline'), s.returns ?? null);
+  }
+
+  /** FightPanel End Pile-In / End Consolidation (FightController: END_PILE_IN / END_CONSOLIDATION for the step's player). */
+  private endFightStep(which: 'pile_in' | 'consolidation', optional: boolean): StepOutcome {
+    const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
+    const active = Number(this.state.meta.phase) === Phase.FIGHT && L !== undefined && Number(L[`${which}_step_11e`]) === 1;
+    if (!active) return optional ? { status: 'pass' } : { status: 'fail', error: `${which} step panel not shown (the step is not active)` };
+    const player = Number(which === 'pile_in' ? L!.piling_in_player_11e : L!.consolidating_player_11e);
+    return this.windowDispatch({ type: which === 'pile_in' ? 'END_PILE_IN' : 'END_CONSOLIDATION', player }, `End ${which}`);
+  }
+
+  /** CommandRerollDialog Keep Roll (command_reroll_declined): the decline the waiting phase expects (as the scenario helpers' settle()). */
+  private keepRoll(optional: boolean): StepOutcome {
+    const on = (n: string): boolean => {
+      try {
+        return this.phaseProperty(n) === true;
+      } catch (e) {
+        if (e instanceof UnsupportedScript) return false;
+        throw e;
+      }
+    };
+    const active = Number(this.state.meta.active_player);
+    if (on('_awaiting_reroll_decision')) return this.windowDispatch({ type: 'DECLINE_COMMAND_REROLL' }, 'Keep Roll');
+    if (on('awaiting_reroll_decision')) return this.windowDispatch({ type: 'DECLINE_COMMAND_REROLL', player: active }, 'Keep Roll');
+    if (on('awaiting_ability_reroll')) return this.windowDispatch({ type: 'DECLINE_ABILITY_REROLL', player: active }, 'Keep Roll');
+    return optional ? { status: 'pass' } : { status: 'fail', error: 'CommandRerollDialog not shown (no re-roll decision waits)' };
+  }
+
+  /** EpicChallengeDialog Decline (FightController._on_epic_challenge_declined): DECLINE_EPIC_CHALLENGE for the open offer. */
+  private declineEpicChallenge(s: ScenarioStep): StepOutcome {
+    const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
+    const pending = (L?._epic_challenge_pending ?? {}) as Dict;
+    const open = Number(this.state.meta.phase) === Phase.FIGHT && Object.keys(pending).length > 0;
+    const value = (n: boolean): unknown => (s.returns === 'count' ? (n ? 1 : 0) : s.returns === 'word' ? (n ? 'declined' : 'absent') : true);
+    if (!open) return this.mappedOutcome(s, { status: 'pass' }, value(false));
+    return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_EPIC_CHALLENGE', unit_id: String(pending.unit_id), player: Number(pending.player) }, 'Epic Challenge Decline'), value(true));
+  }
+
   /** A Use click whose offer has a secondary pick (StratagemTargetDialog / StratagemChoiceDialog open). */
   private pendingSecondary: { action: Dict; options: string[] } | null = null;
 
@@ -390,21 +466,7 @@ export class ScenarioRun {
         switch (n) {
           case 'has_pending_stratagem_window': return hasPendingStratagemWindow(run.state);
           case 'get_pending_stratagem_window': return hasPendingStratagemWindow(run.state) ? structuredClone(getPendingStratagemWindow(run.state)) : {};
-          case 'get_pending_stratagem_window_decider': {
-            const d = getPendingStratagemWindowDecider(run.state);
-            if (d > 0) return d;
-            const ps = (run.state.phase_state ?? {}) as Dict;
-            const own = (o: unknown, k: string): number => (o && typeof o === 'object' && Object.keys(o).length > 0 ? Math.trunc(Number((o as Dict)[k] ?? 0)) : 0);
-            // MovementPhase.get_pending_stratagem_window_decider (MovementPhase.gd:5910): a reactive move /
-            // assault disembark / snap-saves follow-up owns the phase.
-            if (Number(run.state.meta.phase) === Phase.MOVEMENT) {
-              const m = (ps.movement ?? {}) as Dict;
-              return own(m._ork11e_reactive_move, 'player') || own(m._ork11e_assault_disembark, 'player') || own(m._snap_saves, 'defender');
-            }
-            // ShootingPhase.get_pending_stratagem_window_decider (ShootingPhase.gd:5492): the Ork follow-up's player.
-            if (Number(run.state.meta.phase) === Phase.SHOOTING) return own(((ps.shooting ?? {}) as Dict)._ork11e_followup, 'player');
-            return 0;
-          }
+          case 'get_pending_stratagem_window_decider': return run.phaseDecider();
           case 'execute_action': return run.execute(a[0] as Dict);
           case 'validate_action': {
             const h = run.ctx.registry.get(Number(run.state.meta.phase));
@@ -644,21 +706,26 @@ export class ScenarioRun {
         case 'dispatch_action':
           this.execute(s.action ?? {});
           return { status: 'pass' };
-        case 'decline_pending_window': {
-          // click_if_visible StratagemDialog Decline: Main._on_window_stratagem_declined (the dialog shows only while a window waits).
-          if (!hasPendingStratagemWindow(this.state)) {
-            // The same dialog in the shooting reactive mode: ShootingController._on_reactive_stratagem_declined.
-            if (Number(this.state.meta.phase) === Phase.SHOOTING && (this.state.phase_state as Dict)?.shooting?.awaiting_reactive_stratagem === true) {
-              return this.windowDispatch({ type: 'DECLINE_REACTIVE_STRATAGEM', player: 3 - Number(this.state.meta.active_player) }, 'reactive StratagemDialog Decline');
-            }
-            return { status: 'pass' };
-          }
-          const w = getPendingStratagemWindow(this.state);
-          const r = dispatch(this.ctx, this.state, { type: 'DECLINE_WINDOW_STRATAGEM', player: Number(w.player), window_id: String(w.window_id), dont_offer_again: false });
-          this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
-          this.endOfFrame();
-          return r.success ? { status: 'pass' } : { status: 'fail', error: `StratagemDialog Decline: ${r.error}` };
+        case 'decline_pending_window':
+          return this.declineDialog(s);
+        case 'end_pile_in':
+          return this.endFightStep('pile_in', !!s.optional);
+        case 'end_consolidation':
+          return this.endFightStep('consolidation', !!s.optional);
+        case 'keep_roll':
+          return this.keepRoll(!!s.optional);
+        case 'decline_epic_challenge':
+          return this.declineEpicChallenge(s);
+        case 'select_fighter': {
+          // FightController._on_fight_selection_unit_chosen: SELECT_FIGHTER {unit_id, player: the unit's owner}.
+          const uid = String(s.node ?? '').split('/').pop()!.replace(/^Fight_/, '');
+          const owner = Number(((this.state.units ?? {}) as Dict)[uid]?.owner ?? this.state.meta.active_player);
+          return this.windowDispatch({ type: 'SELECT_FIGHTER', unit_id: uid, player: owner }, `Fight_${uid}`);
         }
+        case 'recreate_unit_visuals':
+          // Main._recreate_unit_visuals: TokenVisual stamps each unit's resolved loadout again.
+          applyTokenLoadoutStamping(this.state, this.ctx.data.loadout as never);
+          return { status: 'pass' };
         case 'use_window_offer':
           return this.useWindowOffer(String(s.node ?? ''), !!s.optional);
         case 'pick_window_secondary':

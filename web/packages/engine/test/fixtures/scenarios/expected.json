@@ -20,6 +20,11 @@
    "at": 12,
    "cause": "engine (phase machine / Custodes): END_SHOOTING advances to CHARGE without the phase_end window — PhaseManager._on_phase_completed -> BasePhase.cus11e_open_phase_end_window (BasePhase.gd:631) is not ported (SUPERHUMAN FOCUS is offered: getWindowOffers(1, phase_end) lists it)"
   },
+  "iss040_movement_11e": {
+   "outcome": "fail",
+   "at": 27,
+   "cause": "engine (movement / wall overlap, NOT root-caused): after BEGIN_ADVANCE + Keep Roll (DECLINE_COMMAND_REROLL), SET_MODEL_DEST U_STRIKE_FORCE_A m1 -> (1677.4, 2029.9) is refused \"Cannot end move overlapping a wall\"; the Godot scenario expects success. Not fixed by Y6 ad045ff8b (terrain polygons). Reached now that the CommandRerollDialog Keep click is mapped (Y2 batch 2)."
+  },
   "iss074_aircraft_reserve_cycle_11e": {
    "outcome": "fail",
    "at": 18,

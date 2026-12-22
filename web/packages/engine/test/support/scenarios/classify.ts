@@ -49,9 +49,48 @@ export const MAPPED_CLICKS: { readonly [node: string]: 'decline_pending_window' 
  *     USE_WINDOW_STRATAGEM for the pending window (a target with a secondary pick waits for it)
  *   StratagemTargetDialog/Content/Pick_<id>, StratagemChoiceDialog/Content/Choice_<id> -> that secondary pick
  */
-export function windowDialogClick(node: string): 'use_window_offer' | 'pick_window_secondary' | null {
+export function windowDialogClick(node: string): string | null {
+  const FIGHT = '/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/';
+  // FightController._on_end_pile_in_button_pressed / the consolidation twin: END_PILE_IN / END_CONSOLIDATION for the step's player.
+  if (node === `${FIGHT}PileInStepPanel/EndPileInButton`) return 'end_pile_in';
+  if (node === `${FIGHT}ConsolidationStepPanel/EndConsolidationButton`) return 'end_consolidation';
+  // CommandRerollDialog Keep Roll (command_reroll_declined): the decline the waiting phase expects.
+  if (node === '/root/CommandRerollDialog/Content/ButtonRow/KeepRollButton') return 'keep_roll';
+  // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.
+  if (node.startsWith(`${FIGHT}FightSelectionPanel/UnitList/Fight_`)) return 'select_fighter';
   if (/^\/root\/StratagemDialog\/Content\/StratScroll\/StratList\/Card_[^/]+\/Buttons\/Use_[^/]+$/.test(node)) return 'use_window_offer';
   if (/^\/root\/Stratagem(Target|Choice)Dialog\/Content\/(Pick|Choice)_[^/]+$/.test(node)) return 'pick_window_secondary';
+  return null;
+}
+
+/**
+ * UI scripts the windowed scenarios repeat verbatim, read in the Godot source, with their engine
+ * meaning (Y2). Matched on the exact text only: any variation stays a UI step.
+ */
+const DECLINE_IF_DECIDER = /^var d = tree\.root\.get_node_or_null\("StratagemDialog"\)\nif d and d\.visible and int\(PhaseManager\.get_current_phase_instance\(\)\.get_pending_stratagem_window_decider\(\)\) == (\d):\n\td\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
+const DECLINE_IF_DECIDER_LOOP = /^for c in tree\.root\.get_children\(\):\n\tif c is Window and c != tree\.root and c\.visible and str\(c\.name\) == "StratagemDialog" and int\(PhaseManager\.get_current_phase_instance\(\)\.get_pending_stratagem_window_decider\(\)\) == (\d):\n\t\tc\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
+const DECLINE_UNLESS_CARD = /^var d = tree\.root\.get_node_or_null\("StratagemDialog"\)\nif d and d\.visible and d\.get_node_or_null\("Content\/StratScroll\/StratList\/(Card_[^"/]+)"\) == null:\n\td\.get_node\("Content\/DeclineButton"\)\.emit_signal\("pressed"\)\nreturn true$/;
+const CLOSE_POPUPS = 'for c in tree.root.get_children():\n\tif c is Window and c != tree.root:\n\t\tc.hide()\n\t\tc.queue_free()\nreturn true';
+const EPIC_DECLINES: { readonly [src: string]: 'count' | 'word' | 'true' } = {
+  'var n = 0\nfor w in tree.root.find_children("*", "AcceptDialog", true, false):\n\tif w.visible and w.get_script() != null and str(w.get_script().resource_path).ends_with("EpicChallengeDialog.gd"):\n\t\tw._on_decline_pressed()\n\t\tn += 1\nreturn n': 'count',
+  'var out = "absent"\nfor n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s == null or not str(s.resource_path).ends_with("EpicChallengeDialog.gd"):\n\t\tcontinue\n\tvar q = [n]\n\twhile not q.is_empty():\n\t\tvar c = q.pop_front()\n\t\tif c is Button and str(c.text) == "Decline":\n\t\t\tc.pressed.emit()\n\t\t\tout = "declined"\n\t\t\tbreak\n\t\tfor ch in c.get_children():\n\t\t\tq.append(ch)\nreturn out': 'word',
+  'var out = "absent"\nfor n in tree.root.get_children():\n\tvar s = n.get_script()\n\tif s == null or not str(s.resource_path).ends_with("EpicChallengeDialog.gd"):\n\t\tcontinue\n\tvar q = [n]\n\twhile not q.is_empty():\n\t\tvar c = q.pop_front()\n\t\tif c is Button and str(c.text) == "Decline":\n\t\t\tc.pressed.emit()\n\t\t\tout = "declined"\n\t\t\tbreak\n\t\tfor ch in c.get_children():\n\t\t\tq.append(ch)\nreturn out != "error"': 'true',
+  'var n := 0\nfor c in tree.root.get_children():\n\tif c.get_script() != null and str(c.get_script().resource_path).ends_with("EpicChallengeDialog.gd") and c.visible:\n\t\tc._on_decline_pressed()\n\t\tn += 1\nreturn true': 'true',
+};
+
+export function knownScript(src: string): { what: string; map: string; args?: { [k: string]: unknown } } | null {
+  const d = DECLINE_IF_DECIDER.exec(src) ?? DECLINE_IF_DECIDER_LOOP.exec(src);
+  // StratagemDialog Decline while the phase's decider is N (Main._on_window_stratagem_declined / the reactive decline).
+  if (d) return { what: `StratagemDialog Decline if the decider is ${d[1]}`, map: 'decline_pending_window', args: { decider: Number(d[1]), returns: true } };
+  const u = DECLINE_UNLESS_CARD.exec(src);
+  if (u) return { what: `StratagemDialog Decline unless ${u[1]} is offered`, map: 'decline_pending_window', args: { unless_card: u[1], returns: true } };
+  // Main._recreate_unit_visuals: the board's tokens are rebuilt and stamp their resolved loadout (TokenVisual).
+  if (/^(main|tree\.current_scene)\._recreate_unit_visuals\(\)$/.test(src.trim())) return { what: 'Main._recreate_unit_visuals (loadout stamping)', map: 'recreate_unit_visuals' };
+  // Hides every popup Window (setup privilege before a screenshot): no game effect.
+  if (src === CLOSE_POPUPS) return { what: 'close every popup window', map: 'noop' };
+  // EpicChallengeDialog._on_decline_pressed -> FightController._on_epic_challenge_declined: DECLINE_EPIC_CHALLENGE.
+  const e = EPIC_DECLINES[src];
+  if (e) return { what: 'EpicChallengeDialog Decline', map: 'decline_epic_challenge', args: { returns: e } };
   return null;
 }
 
@@ -60,10 +99,10 @@ const MUTATOR = /^(_?(select|click|confirm|press|emit|apply|set_|start|begin|end
 
 export type StepClass = 'engine' | 'neutral' | 'ui_read' | 'mapped' | 'cut';
 
-export interface ClassifiedStep { index: number; cls: StepClass; why?: string; map?: string }
+export interface ClassifiedStep { index: number; cls: StepClass; why?: string; map?: string; args?: { [k: string]: unknown } }
 
 export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
-  const r = (cls: StepClass, why?: string, map?: string) => ({ index: -1 as const, cls, why, map });
+  const r = (cls: StepClass, why?: string, map?: string, args?: { [k: string]: unknown }) => ({ index: -1 as const, cls, why, map, args });
   if (NEUTRAL.has(s.act)) return r('neutral');
   if (ENGINE_ACTS.has(s.act)) return r('engine');
   if (UI_READ_ACTS.has(s.act)) return r('ui_read', s.act);
@@ -72,6 +111,10 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
     if (m) return r('mapped', String(s.node), m);
     if (s.act === 'click_node') return r('cut', s.act);
     return r('cut', `click_if_visible ${s.node}`);
+  }
+  if (s.act === 'execute_script') {
+    const known = knownScript(String(s.script ?? ''));
+    if (known) return r('mapped', `known UI script: ${known.what}`, known.map, known.args);
   }
   if (s.act === 'execute_script' || s.act === 'wait_for_script') {
     const multiline = s.act === 'wait_for_script' ? true : !!s.multiline;
@@ -159,7 +202,10 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
       case 'ui_read': dropped.push({ index, act: s.act, why: c.why ?? s.act }); return false;
       case 'mapped':
         if (c.map === 'noop') { dropped.push({ index, act: s.act, why: `${c.why}: no engine effect` }); return false; }
-        steps.push({ act: c.map!, _i: index, node: s.node, ...(s.act === 'click_if_visible' ? { optional: true } : {}) });
+        {
+          const expect = Object.fromEntries(['equals', 'not_equals', 'exists', 'expect_min', 'expect_max'].filter((k) => Object.prototype.hasOwnProperty.call(s, k)).map((k) => [k, s[k]]));
+          steps.push({ act: c.map!, _i: index, node: s.node, ...(s.act === 'click_if_visible' ? { optional: true } : {}), ...(c.args ?? {}), ...expect });
+        }
         return false;
       case 'engine':
         steps.push({ ...s, _i: index });

@@ -28,7 +28,9 @@ import { fakeWindow, inProcessPage } from '../src/inprocess.ts';
 import { GameDriver } from '../src/playwright.ts';
 import type { ScenarioReport } from '../src/playwright.ts';
 import { aiSeats } from './ai-seats.ts';
-import { REPO } from './host-server.ts';
+import { fixtureFile, REPO } from './host-server.ts';
+import { loadSave } from '@w40k/engine/state';
+import { nodeGzipCodec } from '@w40k/engine/state/node';
 
 const arg = (name: string, def: string): string => {
   const i = process.argv.indexOf(`--${name}`);
@@ -58,6 +60,10 @@ interface Row {
   played: number;
   cut: string;
   dropped: number;
+  /** The fixture's two armies ("Orks vs Adeptus Custodes"), '' without a fixture. */
+  armies: string;
+  /** The codex the scenario is about, from its id (Orks / Custodes / Space Marines / Space Wolves / core). */
+  focus: string;
 }
 
 const PHASE_OWNER: { [p: number]: string } = {
@@ -88,10 +94,30 @@ const info = (name: string): FixtureInfo | null => {
   return fixtureInfo.get(name) ?? null;
 };
 
+const fixtureArmies = new Map<string, string>();
+const armiesOf = (name: string): string => {
+  if (!fixtureArmies.has(name)) {
+    const p = fixtureFile(name);
+    const r = p === null ? null : loadSave(readFileSync(p), { codec: nodeGzipCodec });
+    const fa = r && r.ok ? (((r.state as Record<string, unknown>).factions ?? {}) as Record<string, { name?: string }>) : {};
+    fixtureArmies.set(name, r && r.ok ? [1, 2].map((pl) => String(fa[String(pl)]?.name ?? '?')).join(' vs ') : '');
+  }
+  return fixtureArmies.get(name) ?? '';
+};
+/** The codex a scenario is about, from its id (the scenario files are named after the codex work package). */
+function focusOf(id: string): string {
+  const s = id.toLowerCase();
+  if (/(^|_)(ork11e|orks?|waaagh|gretchin|boyz|mek|warboss|ghazghkull|kommando|lootas|battlewagon|krump|da_)(_|$)|^ork/.test(s)) return 'Orks';
+  if (/^cus|custodes|katah|allarus|trajann|blade_champion|shield_captain|caladius|witchseeker/.test(s)) return 'Custodes';
+  if (/^sm11e|space_marine/.test(s)) return 'Space Marines';
+  if (/^sw11e|space_wol/.test(s)) return 'Space Wolves';
+  return 'core rules';
+}
+
 const unportedItem = (t: string): string | null => (/unported rule \(([^)]+)\)/.exec(t) ?? /NOT-PORTED \(([^)]+)\)/.exec(t))?.[1] ?? null;
 
 async function runOne(f: string): Promise<Row> {
-  const base: Row = { file: f, id: f, conversion: '', phase: null, outcome: 'unsupported', verify: '-', reason: '', owner: '', detail: '', steps: 0, played: 0, cut: '', dropped: 0 };
+  const base: Row = { file: f, id: f, conversion: '', phase: null, outcome: 'unsupported', verify: '-', reason: '', owner: '', detail: '', steps: 0, played: 0, cut: '', dropped: 0, armies: '', focus: focusOf(f.split('/').pop()!.replace(/\.json$/, '')) };
   let sc: HarnessScenario;
   try {
     sc = JSON.parse(readFileSync(join(ROOT, f), 'utf8')) as HarnessScenario;
@@ -102,6 +128,7 @@ async function runOne(f: string): Promise<Row> {
   base.id = String(sc.id ?? f);
   base.steps = Array.isArray(sc.steps) ? sc.steps.length : 0;
   if (sc.multiplayer) return { ...base, conversion: 'multiplayer', reason: 'multiplayer peers (host + client)', owner: 'net (Y1)' };
+  base.armies = sc.fixture ? armiesOf(String(sc.fixture)) : '';
   if (!sc.fixture) return { ...base, conversion: 'no fixture', reason: 'no fixture (Main default state / builder flow)', owner: 'app shell (Y1)' };
   const fx = info(String(sc.fixture));
   if (fx === null) return { ...base, conversion: 'fixture missing', reason: 'fixture not in the repo', owner: '-', detail: String(sc.fixture) };
@@ -242,6 +269,20 @@ L.push('');
 L.push(`Conversions: ${[...conversions].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
 L.push('');
 L.push(`Agreement with the engine-side pins (Y3b expected.json: phases 6/7/9 converted or prefix, ${y3Scope.length} scenarios, ${y3Pass.length} pinned pass): **${agree.length}/${y3Scope.length} agree**.${disagree.length ? ` Disagree: ${disagree.map((r) => `${r.id} (pin ${expected.strict[r.id]?.outcome ?? 'pass'}, here ${r.outcome}${r.verify === 'FAIL' ? ', verify FAIL' : ''})`).join('; ')}.` : ''}`);
+L.push('');
+L.push('## By codex focus (Orks and Custodes first)');
+L.push('');
+L.push('Focus = the codex the scenario is about (from its id). "Involves Orks or Custodes" = either army of its fixture. whole = no cut and no dropped UI read; complete = no cut (only UI reads dropped).');
+L.push('');
+L.push('| focus | scenarios | pass | of which complete | of which whole | fail | blocked | unsupported |');
+L.push('|---|---|---|---|---|---|---|---|');
+const focusRow = (label: string, rs: Row[]): string => {
+  const n = (o: Outcome): number => rs.filter((r) => r.outcome === o).length;
+  const pass = rs.filter((r) => r.outcome === 'pass');
+  return `| ${label} | ${rs.length} | ${n('pass')} | ${pass.filter((r) => !r.cut).length} | ${pass.filter((r) => !r.cut && r.dropped === 0).length} | ${n('fail')} | ${n('blocked')} | ${n('unsupported')} |`;
+};
+for (const fo of ['Orks', 'Custodes', 'Space Marines', 'Space Wolves', 'core rules']) L.push(focusRow(fo, rows.filter((r) => r.focus === fo)));
+L.push(focusRow('**involves Orks or Custodes (fixture armies)**', rows.filter((r) => /Orks|Custodes/.test(r.armies))));
 L.push('');
 L.push('## Non-pass by reason class');
 L.push('');
