@@ -70,8 +70,9 @@ export function registerOrkStratagems(codex: CodexHooks): CodexHooks {
   codex.register('handles', (_env, strat) => D.handles(strat), 'OrkCodex11e.handles');
   codex.register('is_implemented', (_env, strat) => D.isImplemented(strat), 'OrkCodex11e.is_implemented');
   codex.register('validate', (env, strat, player, tid, ctx) => (D.handles(strat) ? (D.validate(env, strat, player, tid, ctx ?? {}) as Dict) : undefined), 'OrkCodex11e.validate');
-  // An Array of diffs, or {diffs, followup} (design §3.2): see stratagems/apply.ts.
-  codex.register('apply', (env, strat, tid, ctx) => (D.handles(strat) ? (D.apply(env, strat, tid, ctx ?? {}) as unknown as unknown[]) : []), 'OrkCodex11e.apply');
+  // `first` hook: an Array of diffs, or {diffs, followup} (design §3.2) from the owning
+  // dispatcher; undefined for a row that is not an Ork codex row (never [], which would win).
+  codex.register('apply', (env, strat, tid, ctx) => (D.handles(strat) ? (D.apply(env, strat, tid, ctx ?? {}) as never) : undefined), 'OrkCodex11e.apply');
   codex.register('clear', (env, strat, uid) => (D.handles(strat) ? D.clear(env, strat, uid) : []), 'OrkCodex11e.clear');
   codex.register('eligible_targets', (env, strat, player, windowId, ctx) => (D.handles(strat) ? D.eligibleTargets(env, strat, player, windowId, ctx ?? {}) : []), 'OrkCodex11e.eligible_targets');
   codex.register('cp_cost_for', (_env, strat, ctx) => (D.handles(strat) ? D.cpCostFor(strat, ctx ?? {}) : 0), 'OrkCodex11e.cp_cost_for');

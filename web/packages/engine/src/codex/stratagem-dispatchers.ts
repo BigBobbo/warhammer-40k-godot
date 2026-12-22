@@ -1,8 +1,8 @@
 // The four codex stratagem dispatchers, in StratagemManager's order
 // (_mark_custom_implemented_stratagems: Orks, Custodes, Space Wolves, Space
-// Marines). Orks and Custodes carry their real group tables (transcribed from
-// the group scripts); Space Wolves and Space Marines (checklist 3.5+) are
-// registry-only until their port: one pseudo-group holding Godot's dumped
+// Marines). Orks, Custodes and Space Marines carry their real group tables (transcribed
+// from the group scripts; SM: space_marines/codex.ts SM_DISPATCHER); Space
+// Wolves (checklist 3.7) is registry-only until its port: one pseudo-group holding Godot's dumped
 // registry (stratagems-core.json `codex_registries`, src/data), so handles /
 // is_registered / is_implemented already answer as Godot does.
 
@@ -11,6 +11,7 @@ import { CodexDispatcher } from './dispatcher.ts';
 import type { CodexStratagemGroup } from './dispatcher.ts';
 import { GROUPS as CUSTODES_GROUPS } from './custodes/stratagem-groups.ts';
 import { ORK_CODEX_DISPATCHER } from './orks/stratagems/index.ts';
+import { SM_DISPATCHER } from './space_marines/codex.ts';
 
 /** OrkCodex11e.gd: every group ported (orks/stratagems, checklist 3.2). */
 export const ORK_DISPATCHER = ORK_CODEX_DISPATCHER;
@@ -33,13 +34,14 @@ export function registryDispatcher(key: string, label: string, script: string, r
 
 /**
  * Every codex dispatcher in StratagemManager's order. Without the core data
- * only Orks and Custodes are known (the Astartes registries come from the dump).
+ * only Orks and Custodes are known (the Space Wolves registry comes from the dump;
+ * Space Marines follows it, in Godot's order).
  */
 export function codexDispatchers(core?: Pick<CoreStratagemData, 'codex_registries'>): CodexDispatcher[] {
   const out = [ORK_DISPATCHER, CUSTODES_DISPATCHER];
   if (core !== undefined) {
     out.push(registryDispatcher('space_wolves', 'Space Wolves codex', 'SWCodex11e', core.codex_registries.space_wolves, '3.5 Space Wolves stratagems'));
-    out.push(registryDispatcher('space_marines', 'Codex: Space Marines', 'SMCodex11e', core.codex_registries.space_marines, '3.5 Space Marines stratagems'));
+    out.push(SM_DISPATCHER);
   }
   return out;
 }

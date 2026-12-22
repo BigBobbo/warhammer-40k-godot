@@ -239,17 +239,6 @@ export class CodexHooks {
     return false;
   }
 
-  /**
-   * Every implementation's raw result, in call order, whatever the hook's
-   * combination: for a call site that must see one codex's own return shape
-   * (StratagemManager._apply_stratagem_effects: a codex dispatcher's apply()
-   * returns an Array of diffs OR {diffs, followup}, which `concat` would drop).
-   */
-  results<N extends HookName>(name: N, env: HookEnv, ...args: HookArgs[N]): Array<{ source: string; result: unknown }> {
-    if (!(name in HOOK_SPECS)) throw new Error(`unknown codex hook "${String(name)}"`);
-    return (this.#impls.get(name) ?? []).map((r) => ({ source: r.source, result: r.impl(env, ...(args as unknown[])) }));
-  }
-
   /** Call any hook by name with its own combination (tools and tests; ported sites use the typed methods). */
   call<N extends HookName>(name: N, env: HookEnv, ...args: HookArgs[N]): unknown {
     const kind = HOOK_SPECS[name].kind as HookKind;
