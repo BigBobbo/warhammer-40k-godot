@@ -6,7 +6,9 @@
 //            (decided by its owner) while one is open, and in shooting only
 //            continue/complete at a paused weapon sequence (GODOT DEFECT Y4-13,
 //            see shootingPauseFilter), and use/decline at a Command Re-roll
-//            pause the phase does not list (rerollAnswers); a phase without a source
+//            pause the phase does not list (rerollAnswers), a decline at the
+//            opponent's 11e Rapid Ingress pause (rapidIngressAnswers; the actor is
+//            sim's decidingPlayer); a phase without a source
 //            ends the play-out with "no available-actions source for <PHASE>";
 //   'ai'     the AI4 AiDriver in driver mode (@w40k/sim/ai-game), once AI4 is
 //            merged; until then the factory throws "AI driver not merged".
@@ -15,9 +17,9 @@ import { commandAvailableActions } from '@w40k/engine/phases/command';
 import { chargeAvailableActions } from '@w40k/engine/phases/charge';
 import { deploymentAvailableActions, firstTurnAvailableActions, formationsAvailableActions, rollOffAvailableActions } from '@w40k/engine/phases/setup';
 import { queries } from '@w40k/engine/core';
-import { getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow, validateWindowAction } from '@w40k/engine/engine/windows';
+import { getPendingStratagemWindow, hasPendingStratagemWindow, validateWindowAction } from '@w40k/engine/engine/windows';
 import { Phase, phaseName } from '@w40k/engine/state';
-import { randomPolicy } from '@w40k/sim';
+import { decidingPlayer, randomPolicy } from '@w40k/sim';
 import type { Scenario } from '@w40k/sim';
 import { createGameScenario, loadEngineData } from '@w40k/sim/game';
 import type { EngineData } from '@w40k/engine/engine';
@@ -59,9 +61,9 @@ export function windowActions(state: State): Action[] | null {
   return out.filter((a) => validateWindowAction(state as Dict, a).valid);
 }
 
-/** Who acts next: a pending window's decider (possibly the inactive player), else the active player. */
+/** Who acts next: the sim's decidingPlayer (a pending window's owner, a phase paused on another player's decision, else the active player). */
 export function actor(_ctx: EngineContext, state: State): number {
-  return getPendingStratagemWindowDecider(state) || queries.activePlayer(state);
+  return decidingPlayer(state);
 }
 
 /**
@@ -83,6 +85,16 @@ export function rerollAnswers(state: State): Action[] | null {
   return null;
 }
 
+/**
+ * Movement paused on the opponent's 11e Rapid Ingress (_awaiting_rapid_ingress after END_MOVEMENT;
+ * not in the phase's list, as in Godot): its player declines. null when no such pause.
+ */
+export function rapidIngressAnswers(state: State): Action[] | null {
+  const mv = (state.phase_state as Dict | undefined)?.movement as Dict | undefined;
+  if (mv?._awaiting_rapid_ingress !== true) return null;
+  return [{ type: 'DECLINE_RAPID_INGRESS', player: Number(mv._rapid_ingress_player) }];
+}
+
 const SEQUENCE_PAUSE = ['CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT'];
 
 /**
@@ -101,6 +113,11 @@ export function legalActions(ctx: EngineContext, state: State): Action[] {
   const answers = windowActions(state);
   if (answers !== null) return answers;
   const listed = (): Action[] => phaseActions(ctx, state);
+  const ingress = rapidIngressAnswers(state);
+  if (ingress !== null) {
+    const own = listed().filter((a) => String(a.type).endsWith('_RAPID_INGRESS') || String(a.type).startsWith('PLACE_RAPID_INGRESS'));
+    return own.length > 0 ? own : ingress;
+  }
   const reroll = rerollAnswers(state);
   if (reroll !== null) {
     // Where the phase lists the answers itself (Charge, Command), take its list.
