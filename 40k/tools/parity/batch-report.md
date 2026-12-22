@@ -161,3 +161,15 @@ Codex hits from `check_codex_free.py <bundle> <godot log>`. Committing them move
 g02, g06 and g08 to manifest-only (the "committed" column of the main table
 above predates this; `web/packages/engine/test/fixtures/replay/MANIFEST.json`
 is authoritative).
+
+### Codex-free self-determinism re-exports (`--suffix=.rerun`, recorded from 7231ef1, same game code)
+
+| game | result | detail |
+|---|---|---|
+| cf_g01 | IDENTICAL | 859 actions; final hash 804028924 |
+| cf_g02 | IDENTICAL | 894 actions; final hash 1488142140 |
+| cf_g06 | IDENTICAL | 794 actions; final hash 2946069056 |
+| cf_g08 | IDENTICAL | 845 actions; final hash 4242498383 |
+
+`compare_bundles.py`: every action, state + extended hash, RNG counter, diff,
+phase event, AI window decision and snapshot equal (wall clock excluded).
