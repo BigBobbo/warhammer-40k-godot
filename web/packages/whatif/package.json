@@ -2,7 +2,7 @@
   "name": "@w40k/whatif",
   "private": true,
   "type": "module",
-  "description": "What-if UI (plan §4 Phase 4.3, .llm/whatif-ui-design.md): pick a state and a turn, define options as engine actions, run N play-outs per option with @w40k/sim (Web Worker pool, common random numbers), compare win %/VP/kills/losses with ranges, hand a branch over. Framework-free, the calc's view conventions; mounted by the calc after the app move.",
+  "description": "What-if UI (plan \u00a74 Phase 4.3, .llm/whatif-ui-design.md): pick a state and a turn, define options as engine actions, run N play-outs per option with @w40k/sim (Web Worker pool, common random numbers), compare win %/VP/kills/losses with ranges, hand a branch over. Framework-free, the calc's view conventions; mounted by the calc after the app move.",
   "exports": {
     ".": "./src/index.ts",
     "./adapt": "./src/adapt.ts",
@@ -12,7 +12,10 @@
     "./sources": "./src/sources.ts",
     "./session": "./src/session.ts",
     "./calc-table": "./src/calc-table.ts",
-    "./whatif.css": "./src/whatif.css"
+    "./whatif.css": "./src/whatif.css",
+    "./board": "./src/board.ts",
+    "./bundle": "./src/bundle.ts",
+    "./files": "./src/files.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
