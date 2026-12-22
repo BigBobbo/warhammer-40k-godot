@@ -75,14 +75,12 @@ if (runBrowser) {
     build(c: unknown): Promise<unknown>;
     preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }>;
   };
-  const shims = (m: string) => resolve(here, 'exit', 'browser', 'shims', `${m}.ts`);
-  const alias = { 'node:fs': shims('fs'), 'node:url': shims('url'), 'node:path': shims('path'), 'node:zlib': shims('zlib') };
-  // The engine's generated data, under any ".../generated/<file>" path (where the shimmed readFileSync looks).
+  // The engine's generated data under /engine-data/ (the workers load it with loadEngineData).
   const serveGenerated = {
     name: 'serve-engine-generated',
     configurePreviewServer(server: { middlewares: { use(fn: (req: { url?: string }, res: { setHeader(k: string, v: string): void; end(b: string | Uint8Array): void; statusCode: number }, next: () => void) => void): void } }) {
       server.middlewares.use((req, res, next) => {
-        const m = /\/generated\/([^?]+)$/.exec(req.url ?? '');
+        const m = /^\/engine-data\/([^?]+)$/.exec(req.url ?? '');
         if (!m) return next();
         const file = join(generated, decodeURIComponent(m[1]));
         if (!file.startsWith(generated) || !existsSync(file)) {
@@ -99,7 +97,6 @@ if (runBrowser) {
     root: resolve(here, 'exit', 'browser'),
     logLevel: 'error',
     configFile: false,
-    resolve: { alias },
     plugins: [serveGenerated],
     worker: { format: 'es', plugins: () => [] },
     build: { outDir: join(web, '.build', 'exit-harness'), emptyOutDir: true, target: 'es2022', minify: false },
@@ -121,6 +118,7 @@ if (runBrowser) {
       n,
       workers,
       policy,
+      dataUrl: '/engine-data/',
     });
     sections.push(markdown(runs, `Chromium, ${workers} Web Workers, policy ${policy}`));
     summary.browser = runs.map((r) => ({ root: r.root, seconds: r.seconds, furthest: furthest(r.report.options.flatMap((o) => o.results ?? [])) }));

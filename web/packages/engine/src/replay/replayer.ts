@@ -47,7 +47,7 @@ import { UNRECORDED_END_ACTIONS } from './registry.ts';
  * unrecordedCompletion when it has one, else UNRECORDED_END_ACTIONS' plain
  * ending action. Null: nothing to infer.
  */
-function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep): Action | null {
+export function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep): Action | null {
   const phase = Number(state.meta.phase);
   const handler = ctx.registry.get(phase);
   if (handler === undefined || phase === next.phase) return null;

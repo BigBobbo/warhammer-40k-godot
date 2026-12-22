@@ -1,5 +1,11 @@
 {
   "//": "Phase 4 exit harness ratchet (test/exit.test.ts): the furthest (battle round, phase) a play-out from each calc live-table root reaches with the 'legal' policy. The test fails if a change makes play-outs stop earlier; when it reports a further point, raise these values in the same commit as the phase that got there. Phase ints: COMMAND 6, MOVEMENT 7, SHOOTING 8, CHARGE 9, FIGHT 10, SCORING 11.",
-  "orks-vs-custodes": { "round": 1, "phase": 6 },
-  "ironhands-vs-wolves": { "round": 2, "phase": 6 }
+  "orks-vs-custodes": {
+    "round": 1,
+    "phase": 7
+  },
+  "ironhands-vs-wolves": {
+    "round": 2,
+    "phase": 7
+  }
 }

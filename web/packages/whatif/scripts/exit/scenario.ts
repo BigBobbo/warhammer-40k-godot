@@ -13,7 +13,8 @@ import { deploymentAvailableActions, firstTurnAvailableActions, formationsAvaila
 import { Phase, phaseName } from '@w40k/engine/state';
 import { randomPolicy } from '@w40k/sim';
 import type { Scenario } from '@w40k/sim';
-import { createGameScenario } from '@w40k/sim/game';
+import { createGameScenario, loadEngineData } from '@w40k/sim/game';
+import type { EngineData } from '@w40k/engine/engine';
 
 type Fn = (ctx: EngineContext, state: State) => unknown[];
 const EXPORTED: ReadonlyMap<number, Fn> = new Map<number, Fn>([
@@ -37,6 +38,14 @@ export function legalActions(ctx: EngineContext, state: State): Action[] {
 
 export interface ExitScenarioOptions {
   policy?: 'legal' | 'ai';
+  /** Browser workers: URL serving the engine's generated data files (loadEngineData). Node: read from disk. */
+  dataUrl?: string;
+}
+
+async function engineData(o: ExitScenarioOptions): Promise<EngineData> {
+  if (o.dataUrl) return loadEngineData(o.dataUrl);
+  const spec = '@w40k/sim/game-node'; // Node only: never bundled into a browser worker
+  return ((await import(/* @vite-ignore */ spec)) as { nodeGameData(): EngineData }).nodeGameData();
 }
 
 export async function createScenario(options?: unknown): Promise<Scenario> {
@@ -52,6 +61,7 @@ export async function createScenario(options?: unknown): Promise<Scenario> {
     return mod.createAiGameScenario();
   }
   return createGameScenario({
+    data: await engineData(o),
     id: 'exit-legal',
     contextParts: () => ({ seats: { isAi: () => true, networked: false } }),
     legalActions: (ctx, state) => legalActions(ctx, state),

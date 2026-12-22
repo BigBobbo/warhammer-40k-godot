@@ -8,10 +8,10 @@
 // (test/godot-turn.test.ts). The fresh-dice and alternative options use the
 // sim's keyed dice, so the comparison is the same as for sim recordings.
 
-import { applyStateChanges, applyStrictOps, cloneValue, startPhase } from '@w40k/engine/core';
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { phaseName } from '@w40k/engine/state';
-import { applyTokenLoadoutStamping, completeCurrentPhase, engineContextFor, stateHash } from '@w40k/engine/replay';
+import { applyTokenLoadoutStamping, completeCurrentPhase, inferUnrecordedCompletion, segmentContext, stateHash } from '@w40k/engine/replay';
 import type { ReplaySource, ReplayStep } from '@w40k/engine/replay';
 import type { Choice } from './run.ts';
 import type { Scenario } from './scenario.ts';
@@ -102,7 +102,7 @@ export interface GodotScenarioOptions {
   id?: string;
   createPolicies?: Scenario['createPolicies'];
   drive?: Scenario['drive'];
-  /** Godot's UI token-loadout stamping before every dispatch (as the replayer does). Default true. */
+  /** Godot's UI token-loadout stamping before every dispatch (the full replay's beforeAction). Default false, as segment replay. */
   stampLoadout?: boolean;
 }
 
@@ -114,13 +114,32 @@ export interface GodotScenarioOptions {
 export function godotRecordingScenario(source: ReplaySource, root: GodotRoot, o: GodotScenarioOptions = {}): Scenario {
   const sc: Scenario = {
     id: o.id ?? `godot:${source.label}@${root.point.enterStep}`,
-    createContext: (seeds): EngineContext => engineContextFor(source, { seeds }, { windowDecisionCursor: root.windowCursor }),
+    // The engine's own segment context (window-decision cursor at the entry, the secondary deck's
+    // never-saved RNG primed from the recording), with the sim's seeds.
+    createContext: (seeds): EngineContext =>
+      segmentContext(
+        source,
+        { enterStep: root.point.enterStep, prevStep: root.point.enterStep - 1, fromPhase: Number(root.state.meta?.phase), rngCounter: root.dice.counter, aiWindowDecisionCursor: root.windowCursor },
+        { seeds },
+      ),
+    // Enter the phase as the replayer does: the phase-ending action Godot sent but never recorded
+    // (END_COMMAND, ...: inferUnrecordedCompletion), else the bare completion.
     start(ctx, state, observer) {
-      if (root.point.enterStep === 0) startPhase(ctx, state, observer ? { observer } : {});
-      else completeCurrentPhase(ctx, state, observer ? { observer } : {});
+      const o = observer ? { observer } : {};
+      if (root.point.enterStep === 0) {
+        startPhase(ctx, state, o);
+        return;
+      }
+      const unrecorded = inferUnrecordedCompletion(ctx, state, source.steps[root.point.enterStep]);
+      if (unrecorded === null) {
+        completeCurrentPhase(ctx, state, o);
+        return;
+      }
+      const r = dispatch(ctx, state, unrecorded, o);
+      if (!r.success) throw new Error(`the unrecorded ${unrecorded.type} that entered ${root.point.label} was refused: ${r.error ?? r.failure}`);
     },
   };
-  if (o.stampLoadout ?? true) sc.beforeDispatch = (s) => void applyTokenLoadoutStamping(s);
+  if (o.stampLoadout ?? false) sc.beforeDispatch = (s) => void applyTokenLoadoutStamping(s);
   if (o.createPolicies) sc.createPolicies = o.createPolicies;
   if (o.drive) sc.drive = o.drive;
   if (!o.createPolicies && !o.drive) sc.createPolicies = () => ({});
