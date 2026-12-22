@@ -21,6 +21,7 @@ import { PhaseRegistry } from '../src/core/registry.ts';
 import type { PhaseHandler } from '../src/core/registry.ts';
 import { Tx } from '../src/core/tx.ts';
 import { UnportedRuleError } from '../src/phases/unported.ts';
+import { SeedSource } from '../src/rng/seeds.ts';
 import { UnitStatus } from '../src/state/schema.ts';
 import {
   ScriptedWindowDecider,
@@ -159,7 +160,7 @@ test('an AI seat with no decider stops at the unported AI decision', () => {
   assert.throws(() => dispatch(ctx, game(), { type: 'END_TEST', player: 2 }), (e: unknown) => e instanceof UnportedRuleError && e.item.startsWith('4'));
 });
 
-test('event windows: a destroyed unit raises unit_destroyed (no offers: closed); Deadly Demise stops at its unported resolution', () => {
+test('event windows: a destroyed unit raises unit_destroyed (no offers: closed); Deadly Demise then resolves (BasePhase._resolve_deadly_demise_if_applicable)', () => {
   const ctx = ctxFor(() => false);
   const s = game();
   const r = dispatch(ctx, s, { type: 'KILL', player: 2, unit_id: 'P1_B' });
@@ -167,7 +168,13 @@ test('event windows: a destroyed unit raises unit_destroyed (no offers: closed);
   assert.deepEqual(base(s)._ev_deferred, []);
   assert.deepEqual(base(s)._ev_destroyed_open, {}, 'the window closed (no offers)');
   assert.deepEqual(base(s)._window_pending, {});
-  assert.throws(() => dispatch(ctx, s, { type: 'KILL', player: 2, unit_id: 'P2_DD' }), (e: unknown) => e instanceof UnportedRuleError && e.item.startsWith('2.5'));
+  // RulesEngine.make_rng() in RNG test mode (the Deadly Demise trigger roll).
+  const ddCtx = makeCtx({ registry: new PhaseRegistry([HANDLER]), stratagemRules: RULES, seats: { isAi: () => false, networked: false }, seeds: new SeedSource({ testModeSeed: 7 }) });
+  const before = ddCtx.seeds.counter;
+  const dd = dispatch(ddCtx, s, { type: 'KILL', player: 2, unit_id: 'P2_DD' });
+  assert.ok(dd.success, dd.error);
+  assert.ok(ddCtx.seeds.counter > before, 'the Deadly Demise trigger roll was made (RulesEngine.make_rng)');
+  assert.deepEqual(base(s)._window_pending, {});
 });
 
 test('open_stratagem_window while one is pending: a resume-less (event) window is deferred, a hook window is refused', () => {
