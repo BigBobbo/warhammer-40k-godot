@@ -241,12 +241,12 @@ export function parseAverageDamage(s: string): number {
 }
 
 /** "str(weapon.get(k, d))" with Godot's null -> default fallback used by the estimators. */
-function field(w: Weapon, key: string, dflt: string): string {
+export function field(w: Weapon, key: string, dflt: string): string {
   const v = get(w, key, dflt);
   return v === null ? dflt : typeof v === 'string' ? v : String(v);
 }
 
-function parseAp(apStr: string): number {
+export function parseAp(apStr: string): number {
   if (apStr.startsWith('-')) {
     const n = apStr.slice(1);
     return isValidInt(n) ? toInt(n) : 0;
@@ -254,7 +254,7 @@ function parseAp(apStr: string): number {
   return isValidInt(apStr) ? toInt(apStr) : 0;
 }
 
-const intOr = (s: string, d: number) => (isValidInt(s) ? toInt(s) : d);
+export const intOr = (s: string, d: number): number => (isValidInt(s) ? toInt(s) : d);
 
 const WS = '[\\t\\n\\v\\f\\r ]';
 const RE_RAPID = new RegExp(`rapid${WS}*fire${WS}*(\\d+)`);

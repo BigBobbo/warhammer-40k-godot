@@ -57,7 +57,6 @@ const COHERENCY_ENVELOPE_INCHES = 9.0;
 
 export interface EnemyModelPos { position: V; base_mm: unknown; unit_name?: string }
 
-const statsOf = (unit: Dict): Dict => get(get(unit, 'meta', {}), 'stats', {}) as Dict;
 
 /** _decide_reserves_arrival: the most urgent reserve unit with a legal spot, as PLACE_REINFORCEMENT; {} if none. */
 export function decideReservesArrival(c: AiContext, snapshot: Dict, reinforcementActions: readonly Dict[], player: number): Dict {
@@ -200,7 +199,7 @@ export function decideReservesArrival(c: AiContext, snapshot: Dict, reinforcemen
         } else fullPositions.push(null);
       }
       const rotations: number[] = models.map(() => 0.0);
-      // GODOT DEFECT (kept): `centroid` is positions[0] even when an alternate candidate was used.
+      // GODOT DEFECT AI3-2 (kept): `centroid` is positions[0] even when an alternate candidate was used.
       best = { full_positions: fullPositions, rotations, placement_type: tryType, centroid: positions[0] };
       break;
     }
@@ -369,7 +368,7 @@ export function generateStrategicReservesCandidates(c: AiContext, snapshot: Dict
   let candidates: V[] = [];
   const edgeMarginPx = 3.0 * PIXELS_PER_INCH;
   const stepPx = 4.0 * PIXELS_PER_INCH;
-  // GODOT DEFECT (kept): the opponent zone is collected across ALL zones of the opponent into one polygon.
+  // GODOT DEFECT AI3-3 (kept): the opponent zone is collected across ALL zones of the opponent into one polygon.
   const opponentZone: V[] = battleRound === 2 ? opponentZonePoly(snapshot, 3 - player) : [];
   const tryAdd = (pos: V) => {
     if (isCandidatePositionValid(c, pos, enemyModelPositions, minEnemyDistPx, opponentZone, omniScramblerPositions)) candidates.push(pos);
@@ -617,6 +616,7 @@ export function isValidReinforcementPosition(c: AiContext, pos: V, baseMm: numbe
 
 /** _get_reinforcement_zone_bounds: the board minus BASE_MARGIN_PX for both reserve types. */
 export function getReinforcementZoneBounds(_c: AiContext, _reserveType: string, _player: number, _snapshot: Dict, _battleRound: number): ZoneBounds {
+  void _c; void _reserveType; void _player; void _snapshot; void _battleRound; // Godot's signature; the 11e bounds are the whole board
   return { min_x: BASE_MARGIN_PX, max_x: BOARD_WIDTH_PX - BASE_MARGIN_PX, min_y: BASE_MARGIN_PX, max_y: BOARD_HEIGHT_PX - BASE_MARGIN_PX };
 }
 
