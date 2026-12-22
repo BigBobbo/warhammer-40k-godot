@@ -50,6 +50,15 @@ export interface CodexStratagemGroup {
   readonly implemented: { readonly [csvId: string]: boolean };
   /** Godot's AI_KIND (offensive / defensive / utility). */
   readonly aiKind?: { readonly [csvId: string]: string };
+  /**
+   * The csv_ids whose rules the TS group has ported. When declared, a row Godot implements
+   * (IMPLEMENTED) but this list lacks raises UnportedRuleError at its first use (window offer,
+   * validate, apply, AI score, ...) instead of answering like an unknown row (e.g. a rule switch
+   * falling through to "no targets", which would silently open the window without its offer).
+   * Undeclared: every row of a group with its rule functions counts as ported (a group without
+   * them already raises).
+   */
+  readonly ported?: readonly string[];
   eligibleTargets?(env: HookEnv, strat: Dict, player: number, windowId: string, ctx: Dict): Dict[];
   validate?(env: HookEnv, strat: Dict, player: number, targetUnitId: string, ctx: Dict): CodexValidation;
   apply?(env: HookEnv, strat: Dict, targetUnitId: string, ctx: Dict): CodexApplyResult;
@@ -134,6 +143,10 @@ export class CodexDispatcher {
   #need<K extends keyof CodexStratagemGroup>(g: CodexStratagemGroup, fn: K, strat: Dict): NonNullable<CodexStratagemGroup[K]> {
     const f = g[fn];
     if (typeof f !== 'function') unported(this.item, `${g.name}.${String(fn)}`, `${str(strat?.name ?? '?')} (${str(strat?.csv_id ?? '?')})`);
+    const csv = str(strat?.csv_id ?? '');
+    if (g.ported !== undefined && g.implemented[csv] === true && !g.ported.includes(csv)) {
+      unported(this.item, `${g.name} ${str(strat?.name ?? '?')}`, `${csv}: implemented in Godot's ${this.script} registry, no TS rule yet (${String(fn)})`);
+    }
     return (f as Function).bind(g) as NonNullable<CodexStratagemGroup[K]>;
   }
 

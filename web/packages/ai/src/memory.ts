@@ -142,6 +142,14 @@ export interface AiDriverState {
   lastThinkingPhase: number;
   lastThinkingRound: number;
   allDecisionRecords: Dict[];
+  /** _decision_batches_total: monotonic count of decision batches appended (M1 record). */
+  decisionBatchesTotal: number;
+  /** _decision_records_dropped: batches the ring dropped (oldest first). */
+  decisionRecordsDropped: number;
+  /** _max_decision_record_batches: the ring size (Godot: 500 desktop, 100 web; AIBenchmarkRunner raises it to 100000). */
+  maxDecisionRecordBatches: number;
+  /** _max_action_log_entries: the action-log ring size (Godot: 2000 desktop, 300 web). */
+  maxActionLogEntries: number;
 }
 
 /** M2 AI-layer RNG (:2309). `gen === null` = never created (Godot creates it randomized on first use). */
@@ -251,6 +259,10 @@ function createDriver(): AiDriverState {
     lastThinkingPhase: -1,
     lastThinkingRound: -1,
     allDecisionRecords: [],
+    decisionBatchesTotal: 0,
+    decisionRecordsDropped: 0,
+    maxDecisionRecordBatches: 500,
+    maxActionLogEntries: 2000,
   };
 }
 
@@ -336,6 +348,8 @@ export function configure(m: AiMemory, aiSeats: readonly number[] = [], log: AiL
   d.actionLog = [];
   d.turnHistory = [];
   d.allDecisionRecords = [];
+  d.decisionRecordsDropped = 0;
+  d.decisionBatchesTotal = 0;
   d.turnStartLogIndex = 0;
   d.currentPhaseActions = 0;
   d.failedDeployUnitIds = [];

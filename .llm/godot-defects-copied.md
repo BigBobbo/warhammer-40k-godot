@@ -234,6 +234,17 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
   as Movement / Charge read it). The same read is in `space_marines/codex-b-action.ts`
   `mobileHelps` (UPSTOPPABLE ADVANCE AI): reported to its owner, not changed here.
 
+## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
+Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
+- **Z5-A1** Thunderhawk Assault Gunship mortal wounds (`SMAbilitiesA`): only the bodyguard component gets a dice roller, so attached characters get no Feel No Pain; the overflow to the characters is wounds applied minus the bodyguard's remaining wounds, not the wounds actually left over (`abilities-a-cards.ts`).
+- **Z5-A2** `SMAbilitiesA` records the psychic powers used this phase by slug (`thunderous_force`), `SWCommon` Librarius by power key (`thunderous force`): neither sees the other's "already used this phase"; the per-round psyker-level budget is shared correctly (`abilities-a-core.ts`).
+- **Z5-B1** (not copyable) Telepathic Assault applied its psychic-roll diffs to GameState itself but returned only the mortal-wound diffs; `use()` returns both, same final state (`abilities-b-cards.ts`).
+- **Z5-B2** SPECIAL-ISSUE OPTICS "until this unit has shot": `ShootingPhase._ork11e_run_post_shot_windows` (ShootingPhase.gd:5417-5450) applies the action's changes early, then `SMAbilitiesB.on_unit_has_shot` erases `sm11e_ab_optics_cover` in place (not in the result); BasePhase re-applies the result, so when the card was used in the same action's deferred `unit_selected_to_shoot` window the flag is set again and survives the shot (recorded: g27 action 230). Copied at the Shooting site (the SMAbilitiesB erase is applied in place only, not merged; patch handed to Y4).
+- **Z5-C1** `SMAbilitiesC._aquilon_project` writes flags in place (attacker dict and live unit) from inside the `ork11e_ab_mods` query, outside the diff pipeline. Copied (`abilities-c.ts`).
+- **Z5-C2** `SMAbilitiesC.seeker_active` calls `_model_in_objective_range(m, obj, [])` with no host areas: open-ground distance even for a terrain-hosted objective (`abilities-c.ts`).
+
+Hook-registry corrections (session Z5, not Godot defects; `scripts/gen-codex-hooks.ts`): `apply` is `first` (one owning dispatcher, Array | {diffs, followup}); `fight_move_gate` neutral `{}`; `doctrine_extra_source` neutral `''`; SPLITS give `SWArmyRules11e.oc_bonus` its own `oc_bonus_ungated` (MissionManager.gd:685, outside the OC > 0 gate) and every module's `stratagem_cp_discount` / `record_cp_discount` its own hook (StratagemManager.gd calls each at its own site); INTERNAL_SITES add the codex-internal `doctrine_extra_selections` / `doctrine_extra_source` pair. (`magna_pick_index`: a `first` hook, neutral -1, implemented by CustodesDetachments; the SM single-die re-rolls rely on it for every game since the Custodes module is always registered.)
+
 ## From item 3.7 (Space Wolves non-stratagem codex, session Z3b)
 No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities11e). Notes:
 - `record_cp_discount` / `record_stratagem_override` (Countercharge, Grimnar's Mark) write their flag to GameState themselves inside `use_stratagem`; the TS records return the diffs and `stratagems/use.ts` folds them into the use's diffs (nothing reads them in between).

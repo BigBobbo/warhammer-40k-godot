@@ -219,6 +219,17 @@ function loneOperativeBlocks(actorUnitId: string, targetUnitId: string, target: 
   return { blocked: false, minDist: 0, range: 0 };
 }
 
+export interface EligibleTargetsOptions {
+  /**
+   * The board the per-weapon visibility checks (checkTargetVisibility) read, when `board` is a
+   * derived copy that differs from it only in what visibility never reads. Snap shooting
+   * (attack/overwatch.ts) passes Godot's _snap_board_unengaged copy as `board` (flags.in_engagement
+   * of the shooter's components; the loadout stamps its weapon queries write) and the live state
+   * here, so the visibility scans hit the tracked state's epoch memo (rules/visibility.ts).
+   */
+  visibilityBoard?: Dict;
+}
+
 /**
  * RulesEngine.get_eligible_targets(actor_unit_id, board, first_match_only,
  * only_target_ids): target id -> {weapons_in_range, unit_name,
@@ -227,7 +238,8 @@ function loneOperativeBlocks(actorUnitId: string, targetUnitId: string, target: 
  * e.g. snap shooting): a target's weapon scan stops at its first visible
  * weapon, so weapons_in_range holds that one weapon; the keys are unchanged.
  */
-export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, keysOnly = false): { [targetId: string]: EligibleTarget } {
+export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, keysOnly = false, opts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
+  const visBoard = opts.visibilityBoard ?? board;
   const eligible: { [targetId: string]: EligibleTarget } = {};
   const units = unitsOf(board);
   const actor = get(units, actorUnitId, {}) as Dict;
@@ -279,7 +291,7 @@ export function getEligibleTargets(actorUnitId: string, board: Dict, deps: Targe
             if (!targetInEr) continue;
           } else if (!actorIsMV) continue;
         }
-        if (checkTargetVisibility(actorUnitId, targetUnitId, weaponId, board, deps).visible) {
+        if (checkTargetVisibility(actorUnitId, targetUnitId, weaponId, visBoard, deps).visible) {
           weaponsInRange.push(weaponId);
           if (firstMatchOnly || keysOnly) break;
         }

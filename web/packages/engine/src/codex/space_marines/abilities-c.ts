@@ -25,6 +25,7 @@
 //         and NO host areas (open-ground distance even for a terrain-hosted
 //         objective), unlike every other objective-range test.
 
+import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
 import { modelInObjectiveRange } from '../../missions/objectiveRange.ts';
@@ -194,8 +195,20 @@ export const HONOUR_OF_ULTRAMAR_PASS = 2;
 // Names / membership (SMAbilitiesC.gd:200-387)
 // ===========================================================================
 
+/** fold is pure: memoised per name (perf; the datasheet / ability / wargear names are a small set). */
+const FOLDED = new Map<string, string>();
+
 /** SMAbilitiesC.fold (:203): lower case, apostrophes removed, "(…)" dropped, non-alphanumerics -> one space. */
 export function fold(name: string): string {
+  let hit = FOLDED.get(name);
+  if (hit === undefined) {
+    hit = foldUncached(name);
+    if (FOLDED.size < 20000) FOLDED.set(name, hit);
+  }
+  return hit;
+}
+
+function foldUncached(name: string): string {
   let s = name.trim();
   const p = s.indexOf('(');
   if (p > 0) s = s.slice(0, p);
@@ -1902,7 +1915,7 @@ export function registerSmAbilitiesC(codex: CodexHooks): CodexHooks {
   codex.register('incoming_minus_one_wound', (env, t) => incomingMinusOneWound(env, t), `${S}.incoming_minus_one_wound`);
   codex.register('advance_allows_charge', (env, u) => advanceAllowsCharge(env, u), `${S}.advance_allows_charge`);
   codex.register('ranged_attacks_have_assault', (env, u) => rangedAttacksHaveAssault(env, u), `${S}.ranged_attacks_have_assault`);
-  codex.register('roll_bonus', (env, id) => rollBonus(env, id), `${S}.roll_bonus`);
+  codex.register('sm_ability_c_roll_bonus', (env, id) => rollBonus(env, id), `${S}.roll_bonus`);
   codex.register('charge_reroll_source', (env, u) => chargeRerollSource(env, u), `${S}.charge_reroll_source`);
   codex.register('blocks_charge', (env, u) => blocksCharge(env, u), `${S}.blocks_charge`);
   codex.register('grants_stealth', (env, u) => grantsStealth(env, u), `${S}.grants_stealth`);
@@ -1930,9 +1943,9 @@ export function registerSmAbilitiesC(codex: CodexHooks): CodexHooks {
   codex.register('on_phase_transition', forFaction(ADEPTUS_ASTARTES, (env, o: number, n: number) => onPhaseTransition(env, o, n)), `${S}.on_phase_transition`);
   codex.register('handles_id', (_env, sid) => handlesId(sid), `${S}.handles_id`);
   codex.register('window_offers', (env, p, w, ctx) => windowOffers(env, p, w, ctx), `${S}.window_offers`);
-  codex.register('phase_start_entries', (env, phase) => phaseStartEntries(env, phase), `${S}.phase_start_entries`);
+  codex.register('phase_start_entries', (env, phase, existing) => phaseStartEntries(env, phase, (existing ?? []) as never), `${S}.phase_start_entries`);
   codex.register('can_use', (env, p, sid, tid, ctx) => (handlesId(sid) ? canUse(env, p, sid, tid, ctx) : undefined), `${S}.can_use`);
-  codex.register('use', (env, p, sid, tid, ctx) => (handlesId(sid) ? use(env, p, sid, tid, ctx) : undefined), `${S}.use`);
+  codex.register('use', (env, p, sid, tid, ctx) => (handlesId(sid) ? selfApplied(use(env, p, sid, tid, ctx)) : undefined), `${S}.use`);
   codex.register('display', (_env, slug) => (Object.hasOwn(DISPLAY, slug) ? display(slug) : undefined), `${S}.display`);
   codex.register('formation_candidates', (env, h, slug) => formationCandidates(env, h, slug), `${S}.formation_candidates`);
   codex.register('formation_choices', (env, p) => formationChoices(env, p), `${S}.formation_choices`);
