@@ -156,9 +156,10 @@ export function coreHooksFromCodex(codex: CodexHooks): CoreHooks {
       const r = codex.first('resolve_superior_creation', env) as { diffs?: Change[] } | undefined;
       return Array.isArray(r?.diffs) ? r.diffs : undefined;
     },
-    onPhaseTransition(ctx, state, from, to): Change[] | void {
+    onPhaseTransition(ctx, state, from, to, tx): Change[] | void {
       if (!codex.has('on_phase_transition')) return;
-      return codex.each('on_phase_transition', { ctx, state }, from, to);
+      // Each module's in-place expiry sees the previous module's (PhaseManager.gd:160-174).
+      codex.eachApplied('on_phase_transition', { ctx, state }, (d) => tx.apply('phase_transition', d), from, to);
     },
     onActionApplied(ctx, state, phase): Change[] | void {
       if (!codex.has('on_action_applied')) return;

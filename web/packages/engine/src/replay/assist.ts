@@ -7,7 +7,7 @@
 //
 // Token loadout stamping is excluded (godot-ui-effects.ts reproduces it).
 
-import { applyStrictOps } from '../core/diff.ts';
+import { applyChanges, applyStrictOps, cloneValue } from '../core/diff.ts';
 import type { StrictOp } from '../core/diff.ts';
 import type { State } from '../core/registry.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
@@ -52,6 +52,56 @@ export function residualAssist(target: ReplaySource, goldens: ReplaySource): Ass
       byStep.delete(step.step);
       applyStrictOps(state, ops);
       log.push({ step: step.step, kind: step.kind, actionIndex: step.actionIndex, phase: step.phase, ops });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Recorded-path assist (bundle v2): take named state paths from Godot's
+// recording at every hash point, so a run can be checked past a gap that
+// belongs to another checklist item (e.g. MissionManager.check_all_objectives
+// writing mission_manager.objective_control_state at a phase change) and show
+// whether anything ELSE differs. Godot's state at each hash point is rebuilt
+// by applying the bundle's recorded batches in order. A diagnostic, not parity:
+// every path that had to be copied is logged with the step.
+
+
+export interface RecordedPathAssist {
+  apply(state: State, step: ReplayStep): void;
+  /** Steps where a copied path differed from the engine's value. */
+  log: Array<{ step: number; kind: string; actionIndex?: number; phase: number; paths: string[] }>;
+}
+
+export function recordedPathAssist(source: ReplaySource, paths: readonly string[]): RecordedPathAssist {
+  if (!source.hasRecordedDiffs) throw new Error('assist-recorded: the source has no recorded diffs (bundle v2 needed)');
+  const segs = paths.map((p) => p.split('.').filter((s) => s !== ''));
+  const ref = cloneValue(source.initialState) as State;
+  let next = 0;
+  const log: RecordedPathAssist['log'] = [];
+  return {
+    log,
+    apply(state, step) {
+      while (next <= step.step && next < source.steps.length) {
+        for (const b of source.steps[next].batches ?? []) applyChanges(ref, b.changes);
+        next++;
+      }
+      const changed: string[] = [];
+      segs.forEach((sg, i) => {
+        let a: any = state;
+        let r: any = ref;
+        for (const k of sg.slice(0, -1)) {
+          r = r?.[k];
+          if (a[k] === undefined || a[k] === null || typeof a[k] !== 'object') a[k] = {};
+          a = a[k];
+        }
+        const last = sg[sg.length - 1];
+        const want = r?.[last];
+        if (JSON.stringify(a[last]) === JSON.stringify(want)) return;
+        if (want === undefined) delete a[last];
+        else a[last] = cloneValue(want);
+        changed.push(paths[i]);
+      });
+      if (changed.length > 0) log.push({ step: step.step, kind: step.kind, actionIndex: step.actionIndex, phase: step.phase, paths: changed });
     },
   };
 }

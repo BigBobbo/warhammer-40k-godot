@@ -197,7 +197,7 @@ export interface HookArgs {
   on_fight_phase_start: [];
   on_ingress_move_ended: [unit_id: string, arrival_positions?: unknown[]];
   on_movement_phase_end: [player: number];
-  on_phase_end: [phase: number];
+  on_phase_end: [phase: number | string];
   on_phase_enter: [_phase: number];
   on_phase_exit: [_phase: number];
   on_phase_transition: [old_phase: number, new_phase: number];
@@ -2915,7 +2915,7 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     section: "fight",
     kind: "each",
     neutral: null,
-    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:1202 (void)",
+    neutralFrom: "scripts/codex/custodes/CustodesDetachments.gd:1202 (void); OVERRIDE params: int phase from BasePhase.exit_phase (CustodesDetachments.gd:1202), String phase name from Fight/ShootingPhase._on_phase_exit (OrkDetachments11e.gd:1320)",
     impls: ["scripts/codex/custodes/CustodesDetachments.gd:1202","scripts/codex/orks/OrkDetachments11e.gd:1320"],
     sites: [
       "phases/BasePhase.gd:119 exit_phase -> CustodesDetachments",

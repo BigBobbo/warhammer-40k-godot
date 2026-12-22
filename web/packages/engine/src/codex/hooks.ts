@@ -123,6 +123,19 @@ export class CodexHooks {
     return out;
   }
 
+  /**
+   * void hooks whose Godot implementations each write GameState in place,
+   * one after another (PhaseManager's seven on_phase_transition calls): every
+   * implementation's diffs go to `apply` before the next implementation runs,
+   * so it reads them, as in Godot.
+   */
+  eachApplied<N extends HooksOfKind<'each'>>(name: N, env: HookEnv, apply: (changes: Change[]) => void, ...args: HookArgs[N]): void {
+    for (const r of this.#list(name, 'each')) {
+      const d = r.impl(env, ...(args as unknown[]));
+      if (Array.isArray(d) && d.length > 0) apply(d as Change[]);
+    }
+  }
+
   /** bool hooks: true as soon as one implementation says true. */
   any<N extends HooksOfKind<'any'>>(name: N, env: HookEnv, ...args: HookArgs[N]): boolean {
     for (const r of this.#list(name, 'any')) if (r.impl(env, ...(args as unknown[]))) return true;
