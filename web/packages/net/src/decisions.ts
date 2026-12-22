@@ -121,7 +121,15 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     timeout: decline('DECLINE_EPIC_CHALLENGE'),
   },
   counter_offensive: { responses: fixed('USE_COUNTER_OFFENSIVE', 'DECLINE_COUNTER_OFFENSIVE'), open: flagged('awaiting_counter_offensive'), timeout: decline('DECLINE_COUNTER_OFFENSIVE') },
-  reactive_stratagem: { responses: fixed('USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM'), timeout: decline('DECLINE_REACTIVE_STRATAGEM') },
+  // Shooting: the defender's reactive stratagem (Smokescreen, Go to Ground, ...) after the attacker
+  // picked targets — ShootingPhase reactive_stratagem_opportunity (a phase signal, see asDecisionEvent).
+  reactive_stratagem: {
+    responses: fixed('USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM'),
+    decider: (p, data) => (data.defending_player === undefined ? p : Math.trunc(Number(data.defending_player))),
+    acting: (p, data) => (data.defending_player === undefined ? p : Math.trunc(Number(data.defending_player))),
+    open: flagged('awaiting_reactive_stratagem'),
+    timeout: decline('DECLINE_REACTIVE_STRATAGEM'),
+  },
   coherency_removal: {
     responses: fixed('REMOVE_MODEL_FOR_COHERENCY'),
     open: flagged('_awaiting_coherency_removal'),
@@ -192,7 +200,9 @@ export function kindSpec(kind: string): KindSpec {
  * The engine event as a `decision_required` one, or null. Shooting and the
  * Fire Overwatch snap shot announce saves with the phase signal
  * `saves_required` (decider in data) where the fight phase emits a
- * decision_required of kind `saves`; both open the same decision.
+ * decision_required of kind `saves`; both open the same decision. Shooting's
+ * `reactive_stratagem_opportunity` (defending_player in data) opens a
+ * `reactive_stratagem` decision.
  */
 export function asDecisionEvent(ev: Dict | null | undefined): Dict | null {
   if (ev === null || typeof ev !== 'object') return null;
@@ -200,6 +210,10 @@ export function asDecisionEvent(ev: Dict | null | undefined): Dict | null {
   if (ev.type === 'phase_signal' && ev.name === 'saves_required') {
     const data = (ev.data ?? {}) as Dict;
     return { type: 'decision_required', kind: 'saves', player: Math.trunc(Number(data.decider ?? 0)), data };
+  }
+  if (ev.type === 'phase_signal' && ev.name === 'reactive_stratagem_opportunity') {
+    const data = (ev.data ?? {}) as Dict;
+    return { type: 'decision_required', kind: 'reactive_stratagem', player: Math.trunc(Number(data.defending_player ?? 0)), data };
   }
   return null;
 }

@@ -23,7 +23,10 @@ relay itself: one guest per code (no spectators); the host's socket closing dele
 `host.reopen()` (new code), the guest `connect(newCode)` with its last seq (catch-up). Test:
 `test/relay-cf-opening.test.ts` against `test/support/legacy-relay.ts` (relay-server.js's WS
 handlers transcribed); `RELAY_URL=ws://… node --test test/relay-cf-opening.test.ts` runs it against
-a real relay-server.js (not run here: server/'s better-sqlite3 is not installed in this checkout).
+a real relay-server.js — PASSES (2026-12-22: server/relay-server.js started with NODE_PATH to a scratch
+install of better-sqlite3 + ws, PORT/DB_PATH set; the app e2e `RELAY_URL=… node apps/game/e2e/run.ts`
+also 23/23 against it). The real relay keeps a socket open after its game is gone: a link closes
+its previous socket before rejoining / re-opening.
 Trust: the host is the authority (it holds the seeds and could cheat) — as in Godot; use the
 server-authoritative path below for ranked/untrusted play.
 

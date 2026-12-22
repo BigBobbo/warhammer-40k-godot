@@ -121,17 +121,17 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   gs.state.meta.active_player = 1;
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.objective_control_state[home1] = 1;
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['objective_control_state', home1], 1);
+  mgr.put(['objective_control_state', nml], 1);
   mgr.scorePrimaryObjectives();
   check('R2 command: 3x2 objectives + 2x1 home-held bonus = 8 VP', pvp() === 8, String(pvp()));
   mgr.scorePrimaryEot11e(1);
   check('R2 EOT adds the majority award (total 10)', pvp() === 10, String(pvp()));
   resetVp(mgr);
-  mgr.mm.objective_control_state[home1] = 0;
+  mgr.put(['objective_control_state', home1], 0);
   mgr.scorePrimaryObjectives();
   check('home objective lost: bonus row off (3 VP)', pvp() === 3, String(pvp()));
-  mgr.mm.objective_control_state[home1] = 1;
+  mgr.put(['objective_control_state', home1], 1);
 
   // -- caps: 15/turn and 45 total --
   resetVp(mgr);
@@ -149,8 +149,8 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   gs.state.meta.battle_round = 5;
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.objective_control_state[home1] = 1;
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['objective_control_state', home1], 1);
+  mgr.put(['objective_control_state', nml], 1);
   mgr.scorePrimaryObjectives();
   check('R5 Command phase awards nothing', pvp() === 0, String(pvp()));
   mgr.scorePrimaryEot11e(1);
@@ -160,29 +160,29 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   mgr.initializeDispositions11e('disruption', 'purge_the_foe');
   gs.state.meta.battle_round = 3;
   resetVp(mgr);
-  mgr.mm.kills_per_round['3'] = { '1': 2, '2': 0 };
-  mgr.mm.kills_this_round = { '1': 0, '2': 0 };
+  mgr.put(['kills_per_round', '3'], { '1': 2, '2': 0 });
+  mgr.put(['kills_this_round'], { '1': 0, '2': 0 });
   clearControl(mgr);
   mgr.scorePrimaryEot11e(1);
   check('EOT: 2 VP per destroyed unit x2 = 4 VP', pvp() === 4, String(pvp()));
-  mgr.mm.kills_per_round = {};
+  mgr.put(['kills_per_round'], {});
 
   // -- hold_new: Unstoppable Force --
   mgr.initializeDispositions11e('purge_the_foe', 'take_and_hold');
   gs.state.meta.battle_round = 2;
   gs.state.meta.active_player = 1;
   resetVp(mgr);
-  mgr.mm.kills_this_round = { '1': 0, '2': 0 };
-  mgr.mm.kills_per_round = {};
+  mgr.put(['kills_this_round'], { '1': 0, '2': 0 });
+  mgr.put(['kills_per_round'], {});
   clearControl(mgr);
-  mgr.mm.control_at_turn_start['1'] = [];
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['control_at_turn_start', '1'], []);
+  mgr.put(['objective_control_state', nml], 1);
   mgr.scorePrimaryObjectives();
   check('command: 4 VP per non-home objective x1 = 4 VP', pvp() === 4, String(pvp()));
   mgr.scorePrimaryEot11e(1);
   check('EOT adds 3 VP for the newly captured objective (total 7)', pvp() === 7, String(pvp()));
   resetVp(mgr);
-  mgr.mm.control_at_turn_start['1'] = [nml];
+  mgr.put(['control_at_turn_start', '1'], [nml]);
   mgr.scorePrimaryObjectives();
   mgr.scorePrimaryEot11e(1);
   check('already-held objective: per-objective hold only (4 VP)', pvp() === 4, String(pvp()));
@@ -193,15 +193,15 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   gs.state.meta.active_player = 1;
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.control_at_turn_start['1'] = [];
-  mgr.mm.objective_control_state[home1] = 1;
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['control_at_turn_start', '1'], []);
+  mgr.put(['objective_control_state', home1], 1);
+  mgr.put(['objective_control_state', nml], 1);
   mgr.scorePrimaryObjectives();
   check('command: 3 VP per controlled objective x2 = 6 VP', pvp() === 6, String(pvp()));
   mgr.scorePrimaryEot11e(1);
   check('EOT: 2 VP per objective newly controlled this turn x2 (total 10)', pvp() === 10, String(pvp()));
   resetVp(mgr);
-  mgr.mm.control_at_turn_start['1'] = [home1, nml];
+  mgr.put(['control_at_turn_start', '1'], [home1, nml]);
   mgr.scorePrimaryObjectives();
   mgr.scorePrimaryEot11e(1);
   check('no new captures: command row only (6 VP)', pvp() === 6, String(pvp()));
@@ -211,7 +211,7 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   gs.state.meta.battle_round = 5;
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.objective_control_state[home2] = 1;
+  mgr.put(['objective_control_state', home2], 1);
   mgr.scorePrimaryEog11e();
   check('EOG: 5 VP for holding the enemy home objective', pvp() === 5, String(pvp()));
   mgr.scorePrimaryEog11e();
@@ -220,7 +220,7 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   // -- Outmanoeuvre escalation --
   mgr.initializeDispositions11e('disruption', 'disruption');
   clearControl(mgr);
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['objective_control_state', nml], 1);
   gs.state.meta.battle_round = 1;
   gs.state.meta.active_player = 1;
   resetVp(mgr);
@@ -255,20 +255,20 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   gs.state.meta.battle_round = 2;
   gs.state.meta.active_player = 1;
   resetVp(mgr);
-  mgr.mm.kills_this_round = { '1': 0, '2': 0 };
-  mgr.mm.kills_per_round = {};
+  mgr.put(['kills_this_round'], { '1': 0, '2': 0 });
+  mgr.put(['kills_per_round'], {});
   clearControl(mgr);
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['objective_control_state', nml], 1);
   mgr.scorePrimaryEot11e(1);
   check('Triangulate auto-marks the controlled objective', JSON.stringify(mgr.mm.primary_state_11e['1'].triangulated) === JSON.stringify([nml]), mgr.mm.primary_state_11e['1'].triangulated);
   check('1 triangulated objective scores 3 VP at EOT', pvp() === 3, String(pvp()));
   resetVp(mgr);
-  mgr.mm.primary_state_11e['1'].triangulated = [nml, home1, home2];
+  mgr.put(['primary_state_11e', '1', 'triangulated'], [nml, home1, home2]);
   mgr.scorePrimaryEot11e(1);
   check('3+ triangulated: only the best tier pays (10 VP, not 19)', pvp() === 10, String(pvp()));
   resetVp(mgr);
-  mgr.mm.eog_primary_scored = false;
-  for (const id of Object.keys(mgr.mm.objective_control_state)) mgr.mm.objective_control_state[id] = 1;
+  mgr.put(['eog_primary_scored'], false);
+  for (const id of Object.keys(mgr.mm.objective_control_state)) mgr.put(['objective_control_state', id], 1);
   mgr.scorePrimaryEog11e();
   check('EOG: holding 4+ objectives pays 10 VP', pvp() === 10, String(pvp()));
 
@@ -277,44 +277,41 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   gs.state.meta.battle_round = 3;
   gs.state.meta.active_player = 1;
   resetVp(mgr);
-  mgr.mm.kills_this_round = { '1': 0, '2': 0 };
-  mgr.mm.kills_per_round = {};
+  mgr.put(['kills_this_round'], { '1': 0, '2': 0 });
+  mgr.put(['kills_per_round'], {});
   clearControl(mgr);
-  mgr.mm.primary_state_11e['1'].consecrated = ['obj_a'];
+  mgr.put(['primary_state_11e', '1', 'consecrated'], ['obj_a']);
   mgr.scorePrimaryEot11e(1);
   check('1-2 consecrated objectives pay the 3 VP tier', pvp() === 3, String(pvp()));
   resetVp(mgr);
-  mgr.mm.primary_state_11e['1'].consecrated = ['obj_a', 'obj_b', 'obj_c'];
+  mgr.put(['primary_state_11e', '1', 'consecrated'], ['obj_a', 'obj_b', 'obj_c']);
   mgr.scorePrimaryEot11e(1);
   check('3+ consecrated: only the 6 VP tier pays (not 9)', pvp() === 6, String(pvp()));
 
   // -- Death Trap: trapped_score pays per terrain trapped THIS TURN --
   mgr.initializeDispositions11e('disruption', 'take_and_hold');
-  const st1d = mgr.mm.primary_state_11e['1'];
-  st1d.trapped = ['T_OLD', 'T_NEW'];
-  st1d.trapped_this_turn = ['T_NEW'];
+  mgr.put(['primary_state_11e', '1', 'trapped'], ['T_OLD', 'T_NEW']);
+  mgr.put(['primary_state_11e', '1', 'trapped_this_turn'], ['T_NEW']);
   const dtRule = { type: 'trapped_score', vp_per: 2, objective_bonus: 3 };
   check('only this turn\'s trap pays (2 VP)', Math.trunc(mgr.evaluatePrimaryRule11e(1, dtRule, 2)) === 2, String(mgr.evaluatePrimaryRule11e(1, dtRule, 2)));
-  delete st1d.trapped_this_turn;
+  mgr.unset(['primary_state_11e', '1', 'trapped_this_turn']);
   check('legacy saves without the per-turn key fall back to all traps (4 VP)', Math.trunc(mgr.evaluatePrimaryRule11e(1, dtRule, 2)) === 4, String(mgr.evaluatePrimaryRule11e(1, dtRule, 2)));
 
   // -- Gather Intel: EOG operation-marker awards --
   mgr.initializeDispositions11e('reconnaissance', 'reconnaissance');
-  const st1g = mgr.mm.primary_state_11e['1'];
   const omRule = { type: 'operation_markers_min', min: 3, vp: 5 };
   const ehRule = { type: 'intel_token_on_enemy_home', vp: 5 };
-  st1g.intel_tokens = [nml];
+  mgr.put(['primary_state_11e', '1', 'intel_tokens'], [nml]);
   check('fewer than 3 markers score 0', Math.trunc(mgr.evaluatePrimaryRule11e(1, omRule, 5)) === 0);
   check('no token near the opponent\'s home scores 0', Math.trunc(mgr.evaluatePrimaryRule11e(1, ehRule, 5)) === 0);
-  st1g.intel_tokens = [nml, home1, home2];
+  mgr.put(['primary_state_11e', '1', 'intel_tokens'], [nml, home1, home2]);
   check('3+ markers on the battlefield pay 5 VP at EOG', Math.trunc(mgr.evaluatePrimaryRule11e(1, omRule, 5)) === 5);
   check('a marker at the opponent\'s home objective pays 5 VP at EOG', Math.trunc(mgr.evaluatePrimaryRule11e(1, ehRule, 5)) === 5);
 
   // -- Smoke and Mirrors --
   mgr.initializeDispositions11e('disruption', 'reconnaissance');
-  const st1s = mgr.mm.primary_state_11e['1'];
-  st1s.decoyed_ever = [nml];
-  st1s.decoyed = [];
+  mgr.put(['primary_state_11e', '1', 'decoyed_ever'], [nml]);
+  mgr.put(['primary_state_11e', '1', 'decoyed'], []);
   const smRule = { type: 'decoyed_score', vp_per: 2, enemy_territory_bonus: 2 };
   const smExpected = 2 + (objectiveInEnemyTerritory11e(state, nml, 1) ? 2 : 0);
   check('decoyed_score reads the never-clearing tag (decoyed_ever)', Math.trunc(mgr.evaluatePrimaryRule11e(1, smRule, 2)) === smExpected, `${mgr.evaluatePrimaryRule11e(1, smRule, 2)} vs ${smExpected}`);
@@ -325,9 +322,9 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   gs.state.meta.active_player = 1;
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.objective_control_state[nml] = 1;
+  mgr.put(['objective_control_state', nml], 1);
   const centralId = objectiveIdsByDesignation(state, 'central')[0] as string;
-  mgr.mm.objective_control_state[centralId] = 1;
+  mgr.put(['objective_control_state', centralId], 1);
   mgr.scorePrimaryEot11e(1);
   const sabIds = [nml];
   if (centralId !== nml) sabIds.push(centralId);
@@ -342,7 +339,7 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   mgr.initializeDispositions11e('priority_assets', 'purge_the_foe');
   resetVp(mgr);
   clearControl(mgr);
-  mgr.mm.objective_control_state[centralId] = 1;
+  mgr.put(['objective_control_state', centralId], 1);
   mgr.scorePrimaryEot11e(1);
   const vl1 = pvp();
   mgr.scorePrimaryEot11e(1);

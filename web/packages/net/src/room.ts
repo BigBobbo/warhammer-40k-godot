@@ -34,7 +34,7 @@ import { syncHashes } from './hash.ts';
 import { PROTOCOL_VERSION, wire } from './protocol.ts';
 import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
-import { validateSeatAction } from './validate.ts';
+import { stagedRevealDefender, validateSeatAction } from './validate.ts';
 import { asDecisionEvent, decisionFromEvent, decisionKey, kindSpec, stillOpen } from './decisions.ts';
 import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
 import type { Decision } from './decisions.ts';
@@ -204,6 +204,9 @@ export class Room {
     if (this.decisions.length > 0) return this.decisions[0].player;
     const decider = getPendingStratagemWindowDecider(this.state);
     if (decider > 0) return decider;
+    // an AI seat's staged melee reveal waits on the HUMAN defender (AIPlayer._staged_melee_reveal_defender)
+    const reveal = stagedRevealDefender(this.ctx, this.state);
+    if (reveal > 0) return reveal;
     const h = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { afkPlayer?: (ctx: unknown, state: State) => number } | undefined;
     const hook = h?.afkPlayer?.(this.ctx, this.state) ?? 0;
     if (hook > 0) return hook;

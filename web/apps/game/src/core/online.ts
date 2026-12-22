@@ -8,7 +8,7 @@ import type { EngineContext, State } from '@w40k/engine/core';
 import { InProcessLink, KvRoomStore, RelayClientLink, RelayRoomHost, Room, TurnTimer } from '@w40k/net';
 import type { NetClient, RoomRecord, RoomStore, ServerMessage, SyncKv, WebSocketCtor } from '@w40k/net';
 
-type Dict = { [key: string]: any };
+type Dict = { [key: string]: unknown };
 type Logger = { info(msg: string): void; warn(msg: string): void };
 
 /** How the host rebuilds its engine context (new game and resume). */

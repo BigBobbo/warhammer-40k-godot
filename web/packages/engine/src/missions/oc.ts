@@ -67,25 +67,15 @@ export function modelOc(unit: Dict, model: Dict, ctx: MissionCtx, state: Dict): 
   return Math.max(oc, 0);
 }
 
-const OC_EMPTY: Dict = Object.freeze({}) as Dict;
-const OC_EMPTY_ARR: readonly unknown[] = Object.freeze([]);
-function ocHasOwnKey(d: object): boolean {
-  for (const k in d) if (Object.prototype.hasOwnProperty.call(d, k)) return true;
-  return false;
-}
-
 /** RulesEngine.attached_unit_target_id: the bodyguard heading the Attached unit `unitId` belongs to (itself when none). */
 export function attachedUnitTargetId(unitId: string, units: Dict): string {
-  // Allocation-free reads (perf, not in Godot): the loop is only reached when `units` is a dict
-  // (else `unit` is {} and we returned), where for...in + own filter = Object.keys order; the
-  // frozen OC_EMPTY / OC_EMPTY_ARR defaults replace per-call `{}` / `[]` literals that are only read.
-  const unit = dictOf(get(units, unitId, OC_EMPTY));
-  if (!ocHasOwnKey(unit)) return unitId;
+  const unit = dictOf(get(units, unitId, {}));
+  if (Object.keys(unit).length === 0) return unitId;
   const back = get<unknown>(unit, 'attached_to', null);
-  if (back !== null && back !== undefined && gdStr(back) !== '' && hasAliveModel(get(units, gdStr(back), OC_EMPTY))) return gdStr(back);
-  for (const otherId in units) {
-    if (!Object.prototype.hasOwnProperty.call(units, otherId) || otherId === unitId) continue;
-    const chars = arrOf(get(dictOf(get(dictOf(units[otherId]), 'attachment_data', OC_EMPTY)), 'attached_characters', OC_EMPTY_ARR));
+  if (back !== null && back !== undefined && gdStr(back) !== '' && hasAliveModel(get(units, gdStr(back), {}))) return gdStr(back);
+  for (const otherId of Object.keys(units)) {
+    if (otherId === unitId) continue;
+    const chars = arrOf(get(dictOf(get(dictOf(units[otherId]), 'attachment_data', {})), 'attached_characters', []));
     if (chars.includes(unitId) && hasAliveModel(units[otherId])) return otherId;
   }
   return unitId;
@@ -146,6 +136,23 @@ export function unitOcInRange(
   state: Dict,
   memo?: OcMemo,
 ): number {
+  // Godot's order is: no OC -> 0, battle-shocked -> 0, undeployed / in Reserves -> 0, then the
+  // per-model sum over the models in range. Every early exit gives 0, so the cheap tests run
+  // first and the model OC (codex hooks: queries, no writes) is computed only for a unit with
+  // a model in range — the same value, without the hooks for units nowhere near the marker.
+  const status = get<unknown>(unit, 'status', UnitStatus.UNDEPLOYED);
+  if (status === UnitStatus.UNDEPLOYED) return 0;
+  if (status === UnitStatus.IN_RESERVES) return 0;
+  const objPx = objectivePosPx(objective);
+  const models = arrOf(get(unit, 'models', []));
+  let inRange: number[] | null = null;
+  for (let i = 0; i < models.length; i++) {
+    const model = dictOf(models[i]);
+    if (!isAlive(model)) continue;
+    if (get<unknown>(model, 'position', null) === null) continue;
+    if (modelInRangeOfHosts(model, objPx, hosts)) (inRange ??= []).push(i);
+  }
+  if (inRange === null) return 0;
   const m = memo ? unitOcMemo(unitId, unit, ctx, state, memo) : null;
   const ocValue = m ? m.peak : unitPeakModelOc(unit, ctx, state);
   if (ocValue <= 0) return 0;
@@ -154,20 +161,8 @@ export function unitOcInRange(
     m.shocked ??= groupBattleShocked(unitId, units);
     if (m.shocked) return 0;
   } else if (groupBattleShocked(unitId, units)) return 0;
-  const status = get<unknown>(unit, 'status', UnitStatus.UNDEPLOYED);
-  if (status === UnitStatus.UNDEPLOYED) return 0;
-  if (status === UnitStatus.IN_RESERVES) return 0;
-  const objPx = objectivePosPx(objective);
   let total = 0;
-  const models = arrOf(get(unit, 'models', []));
-  for (let i = 0; i < models.length; i++) {
-    const model = dictOf(models[i]);
-    if (!isAlive(model)) continue;
-    const pos = get<unknown>(model, 'position', null);
-    if (pos === null) continue;
-    const mOc = m ? m.per[i] : modelOc(unit, model, ctx, state);
-    if (modelInRangeOfHosts(model, objPx, hosts)) total += mOc;
-  }
+  for (const i of inRange) total += m ? m.per[i] : modelOc(unit, dictOf(models[i]), ctx, state);
   return total;
 }
 

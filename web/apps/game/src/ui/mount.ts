@@ -11,7 +11,7 @@ import { BoardUI } from '@w40k/board/interact';
 import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
 
-type Dict = { [key: string]: any };
+type Dict = { [key: string]: unknown };
 
 export interface Mounted {
   ui: BoardUI;
@@ -27,6 +27,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   let seat = viewer;
   const log: LogEntry[] = [];
   const available = (ctx: never, state: Dict) => availableActionsFor(ctx, state).actions;
+  // eslint-disable-next-line prefer-const -- the model/handlers closures read `ui` before it is assigned (const would hit the TDZ), as in board/demo/kit.ts
   let ui: BoardUI;
   const model = (): UiModel => ({ ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never });
   const syncLog = (): void => {

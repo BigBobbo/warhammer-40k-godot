@@ -16,7 +16,7 @@ vs AI = a local seat + `src/ui/ai-seat.ts` (AI4's driver over a lockstep replica
 `RelayClientLink`. Rooms are kept in localStorage (`KvRoomStore`): a reload resumes the game.
 
 - `npm test` — core (settings, What's New, lobby, HUD models, online/local games incl. a host reload).
-- `npm run typecheck` — core; `npm run typecheck:app` — UI (needs `@w40k/board`, `@w40k/ui-kit`, `@w40k/ai`).
+- `npm run typecheck` (also part of `tsc -b` at web/) — core, UI, tests, e2e.
 - `node e2e/run.ts` (from `web/`) — production build + Chromium desktop and iPhone 13: menu, settings,
   hot-seat with handoff / resume / surrender, vs AI, host + phone guest over a relay (timer, disconnect
   dialog, reconnect, surrender), PWA manifest / service worker / offline. Screenshots: `web/test-results/game/`.

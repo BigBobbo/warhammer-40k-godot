@@ -19,11 +19,13 @@
     "./ws-client": "./src/ws-client.ts",
     "./decisions": "./src/decisions.ts",
     "./replica": "./src/replica.ts",
-    "./relay": "./src/relay.ts"
+    "./relay": "./src/relay.ts",
+    "./test-support/cf-opening": "./test/support/cf-opening.ts",
+    "./test-support/legacy-relay": "./test/support/legacy-relay.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.e2e.json"
   },
   "dependencies": {
     "@w40k/engine": "*",

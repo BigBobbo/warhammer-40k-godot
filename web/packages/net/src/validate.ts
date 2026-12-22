@@ -51,6 +51,23 @@ function unitOwner(state: State, unitId: string): number {
   return unitId === '' ? -1 : Math.trunc(Number((state.units as Dict | undefined)?.[unitId]?.owner ?? -1));
 }
 
+/**
+ * AIPlayer._staged_melee_reveal_defender: while an AI seat's melee attack waits on its staged
+ * reveal (hits / wounds pending), Godot's AI stands aside for a HUMAN defender, whose dialog
+ * continues it. The defender seat in that case, else 0.
+ */
+export function stagedRevealDefender(ctx: EngineContext, state: State): number {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return 0;
+  const staged = (state.phase_state as Dict | undefined)?.fight?.staged_fight_state as Dict | undefined;
+  if (!staged || !['hits_pending', 'wounds_pending'].includes(String(staged.stage ?? ''))) return 0;
+  const assignments = Array.isArray(staged.assignments) ? (staged.assignments as Dict[]) : [];
+  const a = assignments[Math.trunc(Number(staged.current_index ?? 0))];
+  if (!a) return 0;
+  const attacker = unitOwner(state, String(a.attacker ?? ''));
+  const defender = unitOwner(state, String(a.target ?? ''));
+  return attacker > 0 && defender > 0 && ctx.seats.isAi(attacker) && !ctx.seats.isAi(defender) ? defender : 0;
+}
+
 function activeFighterOwner(state: State): number {
   return unitOwner(state, String((state.phase_state as Dict | undefined)?.fight?.active_fighter_id ?? ''));
 }
@@ -91,7 +108,7 @@ export function validateSeatAction(ctx: EngineContext, state: State, action: Dic
     if (owner > 0 && owner !== claimed && !ctx.seats.isAi(owner)) return { valid: false, reason: `Player ${owner}'s ${UNIT_OWNED_FIGHT_ACTIONS.has(type) ? 'unit' : 'fighter'}`, action: a };
   }
   if (TURN_EXEMPT_ACTIONS.has(type) || o.skipTurn === true) return { valid: true, action: a };
-  if (FIGHT_STAGED_ACTIONS.has(type) && Number(state.meta?.phase) === Phase.FIGHT && claimed === activeFighterOwner(state)) return { valid: true, action: a };
+  if (FIGHT_STAGED_ACTIONS.has(type) && Number(state.meta?.phase) === Phase.FIGHT && (claimed === activeFighterOwner(state) || claimed === stagedRevealDefender(ctx, state))) return { valid: true, action: a };
   const active = Math.trunc(Number(state.meta?.active_player ?? -1));
   if (claimed !== active) {
     const handler = ctx.registry.get(Number(state.meta?.phase)) as (CrossTurnHandler & object) | undefined;

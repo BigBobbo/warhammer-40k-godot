@@ -21,7 +21,7 @@ import { loadAiData, localEffectFor } from './data.ts';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
 
-type Dict = { [key: string]: any };
+type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** What a game needs to run / resume. Stored in the room record's config. */

@@ -15,9 +15,13 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LegacyRelay } from '../../../packages/net/test/support/legacy-relay.ts';
+import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
+import { LegacyRelay } from '@w40k/net/test-support/legacy-relay';
 
-type Page = any;
+/** What the page exposes to tests (main.ts: window.__game = the App), as read inside page.evaluate. */
+interface GameWindow {
+  __game?: { lines?: string[]; play?: { local?: { room?: { lastResult(): { by?: number } | null | undefined; log?: Array<{ by?: number }> } } } };
+}
 const here = fileURLToPath(new URL('.', import.meta.url));
 const app = resolve(here, '..');
 const web = resolve(app, '../..');
@@ -30,7 +34,7 @@ let logPages: Page[] = [];
 const check = (ok: boolean, what: string): void => {
   results.push({ ok, what });
   say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
-  if (!ok) for (const pg of logPages) void pg.evaluate(() => ((window as any).__game?.lines ?? []).slice(-25).join('\n')).then((l: string) => say(`app log:\n${l}`), () => undefined);
+  if (!ok) for (const pg of logPages) void pg.evaluate(() => ((window as unknown as GameWindow).__game?.lines ?? []).slice(-25).join('\n')).then((l: string) => say(`app log:\n${l}`), () => undefined);
 };
 /** The seat's next move through the board: the phase-moving buttons first (confirm / end), then a room decision. */
 async function advance(page: Page): Promise<boolean> {
@@ -56,15 +60,15 @@ const relay = process.env.RELAY_URL ? null : new LegacyRelay();
 const relayUrl = process.env.RELAY_URL ?? `ws://127.0.0.1:${await relay!.start()}`;
 say(`app ${base}/ · relay ${relayUrl}`);
 
-const { chromium, devices } = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<any> }; devices: { [k: string]: any } };
+const { chromium, devices } = await import('playwright');
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const errors: string[] = [];
-async function newPage(name: string, ctxOpts: unknown): Promise<{ ctx: any; page: Page }> {
+async function newPage(name: string, ctxOpts: Parameters<typeof browser.newContext>[0]): Promise<{ ctx: BrowserContext; page: Page }> {
   const ctx = await browser.newContext(ctxOpts);
   const page = await ctx.newPage();
   page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
-  page.on('console', (m: any) => {
+  page.on('console', (m: ConsoleMessage) => {
     if (m.type() === 'error' && !/WebSocket|favicon|ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(m.text())) errors.push(`${name} console: ${m.text()}`);
   });
   return { ctx, page };
@@ -152,9 +156,8 @@ try {
   let aiActed = false;
   for (let i = 0; i < 200 && !aiActed; i++) {
     aiActed = await d.evaluate(() => {
-      const g = (window as any).__game;
-      const st = g?.['play']?.['local']?.room;
-      return st ? (st.lastResult()?.by === 2 || st.log?.some?.((r: any) => r.by === 2)) : false;
+      const st = (window as unknown as GameWindow).__game?.play?.local?.room;
+      return st ? st.lastResult()?.by === 2 || (st.log?.some((r) => r.by === 2) ?? false) : false;
     });
     if (aiActed) break;
     if ((await strip(d, 'waiting')) === '1') await advance(d);
@@ -247,7 +250,7 @@ try {
 } catch (e) {
   check(false, `e2e threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
 } finally {
-  for (const pg of logPages) say(`app log (${pg === logPages[0] ? 'desktop' : 'phone'}):\n${await pg.evaluate(() => ((window as any).__game?.lines ?? []).slice(-30).join('\n')).catch(() => '?')}`);
+  for (const pg of logPages) say(`app log (${pg === logPages[0] ? 'desktop' : 'phone'}):\n${await pg.evaluate(() => ((window as unknown as GameWindow).__game?.lines ?? []).slice(-30).join('\n')).catch(() => '?')}`);
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 5).join(' | ')}` : ''}`);
   await browser.close();
   await srv.close();

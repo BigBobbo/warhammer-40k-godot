@@ -15,11 +15,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import type { Page } from 'playwright';
+import type { State } from '@w40k/engine/core';
 import { fromBundle, stampTokenLoadouts } from '@w40k/engine/engine-context';
 import { computeStateHash } from '@w40k/engine/state';
 import { aiDataFrom } from '@w40k/ai';
 import { firstActionInPhase, stateBeforeAction } from '@w40k/board/bundle';
-import { nodeEngineData } from '../../engine/src/replay/node-data.ts';
+import { nodeEngineData } from '@w40k/engine/replay/node-data';
 import { Room, stateHashes } from '../src/index.ts';
 import { WsRoomHost } from '../src/ws-host.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
@@ -27,7 +29,24 @@ import { lockstepContext } from './ai-game/seat.ts';
 
 declare const process: { argv: string[]; env: { [k: string]: string | undefined }; stdout: { write(s: string): void }; exitCode: number; exit(n: number): never };
 
-type Dict = { [key: string]: any };
+type Dict = { [key: string]: unknown };
+/** A typed view of the untyped JSON game state: what the diagnostics read (also inside page.evaluate). */
+interface StateView {
+  meta: { active_player?: number; phase?: number; battle_round?: number };
+  units?: { [id: string]: { owner?: number; models?: Array<{ alive?: boolean }> } };
+  phase_state?: { fight?: { [key: string]: unknown; active_fighter_id?: string; current_selecting_player?: number; staged_fight_state?: { stage?: string } } };
+}
+/** The AI page's test handle (e2e/ai-game: window.__seat), as read inside page.evaluate. */
+interface SeatWindow {
+  __seat: {
+    ai: { ring: string[]; lastOutcome: unknown; replica: { inFlight: unknown; mismatches: unknown[]; resyncs: number }; driver: { state: StateView; available(): Array<{ type: string }>; isAi(p: number): boolean; o: { aiSeats?(p: number): boolean }; evaluateAndAct(): unknown } };
+    link: { client: { rejections: unknown[] } };
+  };
+}
+/** The human page's test handle (e2e/human-game: window.__human), as read inside page.evaluate. */
+interface HumanWindow {
+  __human: { seat: number; session: { state: StateView }; ui: { select(id: string): void; availableActions?(): unknown }; link: { client: { rejections: unknown[] } } };
+}
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
 const arg = (name: string, def: string): string => {
@@ -55,7 +74,7 @@ const tables = nodeEngineData();
 const aiData = aiDataFrom(JSON.parse(readFileSync(join(web, 'packages/ai/src/data/generated/ai-data.json'), 'utf8')));
 const IN_ACTION = { aiData, seed: 777 };
 const HUMAN = [2];
-const localEffect = (s: any): void => void stampTokenLoadouts(s, tables.loadout);
+const localEffect = (s: State): void => void stampTokenLoadouts(s, tables.loadout);
 const TOKENS = { '1': 'tok-p1', '2': 'tok-p2' };
 const rng0 = { testModeSeed: String(source.rng?.testModeSeed ?? 0), counter: counter0 };
 const dir = mkdtempSync(join(tmpdir(), 'w40k-human-'));
@@ -83,20 +102,7 @@ async function serve(name: string): Promise<string> {
 }
 const aiBase = await serve('ai-game');
 const humanBase = await serve('human-game');
-interface Page {
-  goto(u: string): Promise<unknown>;
-  reload(): Promise<unknown>;
-  click(sel: string, o?: unknown): Promise<void>;
-  evaluate<T>(f: string | ((a: any) => T), a?: unknown): Promise<T>;
-  waitForSelector(s: string, o?: unknown): Promise<unknown>;
-  waitForFunction(f: string | ((a: any) => unknown), a?: unknown, o?: unknown): Promise<unknown>;
-  locator(s: string): { getAttribute(n: string): Promise<string | null> };
-  on(e: string, f: (x: { text(): string; type?(): string }) => void): void;
-  screenshot(o: unknown): Promise<unknown>;
-}
-const { chromium } = (await import('playwright')) as unknown as {
-  chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };
-};
+const { chromium } = await import('playwright');
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const pages: { [seat: number]: Page } = {};
@@ -153,7 +159,7 @@ async function selectOwnUnits(bad: string[] = []): Promise<boolean> {
   return pages[2].evaluate((badTypes: string[]) => {
     // a unit's own offers (its #actions and the fight panel), not the phase buttons shown for every unit
     const offers = (): boolean => [...document.querySelectorAll('#actions button:not([disabled]), #fight-targets button:not([disabled]), #weapons button:not([disabled])')].some((b) => !badTypes.includes((b as HTMLElement).dataset.actionType ?? (b as HTMLElement).dataset.ui ?? '') && !/^(CANCEL_|UNDO|RESET_|UNDECLARE_|DESELECT)/.test((b as HTMLElement).dataset.actionType ?? ''));
-    const h = (window as any).__human;
+    const h = (window as unknown as HumanWindow).__human;
     const st = h.session.state;
     // the engine's active fighter first (its attack panel: targets, then weapons)
     const fid = String(st.phase_state?.fight?.active_fighter_id ?? '');
@@ -161,8 +167,8 @@ async function selectOwnUnits(bad: string[] = []): Promise<boolean> {
       h.ui.select(fid);
       if (offers()) return true;
     }
-    for (const [id, u] of Object.entries(st.units ?? {}) as Array<[string, any]>) {
-      if (Number(u.owner) !== h.seat || !u.models?.some((m: any) => m.alive !== false)) continue;
+    for (const [id, u] of Object.entries(st.units ?? {})) {
+      if (Number(u.owner) !== h.seat || !u.models?.some((m) => m.alive !== false)) continue;
       h.ui.select(id);
       if (offers()) return true;
     }
@@ -196,9 +202,11 @@ try {
       last = { seq, at: Date.now() };
     }
     if (Date.now() - last.at > 45000) {
-      const ring = await pages[1].evaluate(() => JSON.stringify({ ring: (window as any).__seat.ai.ring.slice(-14), last: (window as any).__seat.ai.lastOutcome, inflight: (window as any).__seat.ai.replica.inFlight, mism: (window as any).__seat.ai.replica.mismatches.slice(-3), rej: (window as any).__seat.link.client.rejections.slice(-3) })).catch((e: unknown) => String(e));
+      const ring = await pages[1].evaluate(() => JSON.stringify({ ring: (window as unknown as SeatWindow).__seat.ai.ring.slice(-14), last: (window as unknown as SeatWindow).__seat.ai.lastOutcome, inflight: (window as unknown as SeatWindow).__seat.ai.replica.inFlight, mism: (window as unknown as SeatWindow).__seat.ai.replica.mismatches.slice(-3), rej: (window as unknown as SeatWindow).__seat.link.client.rejections.slice(-3) })).catch((e: unknown) => String(e));
       say(`AI page at stall: ${ring}`);
-      const hp = await pages[2].evaluate(() => JSON.stringify({ net: { ...document.getElementById('net')!.dataset }, buttons: [...document.querySelectorAll('button')].filter((b) => !(b as HTMLButtonElement).disabled && (b as HTMLElement).offsetParent !== null).map((b) => `${(b as HTMLElement).dataset.ui ?? ''}/${(b as HTMLElement).dataset.actionType ?? ''}: ${b.textContent?.trim().slice(0, 40)}`), rej: (window as any).__human.link.client.rejections.slice(-3) })).catch((e: unknown) => String(e));
+      const drv = await pages[1].evaluate(() => { const d = (window as unknown as SeatWindow).__seat.ai.driver; const st = d.state; return JSON.stringify({ avail: d.available().map((a) => a.type), isAi1: d.isAi(1), isAi2: d.isAi(2), aiSeats2: d.o.aiSeats?.(2), active: st.meta.active_player, fighter: st.phase_state?.fight?.active_fighter_id, owner: st.units?.[st.phase_state?.fight?.active_fighter_id ?? '']?.owner, sel: st.phase_state?.fight?.current_selecting_player, stage: st.phase_state?.fight?.staged_fight_state?.stage, outcome: d.evaluateAndAct() }); }).catch((e: unknown) => String(e));
+      say(`AI driver at stall: ${drv}`);
+      const hp = await pages[2].evaluate(() => JSON.stringify({ net: { ...document.getElementById('net')!.dataset }, buttons: [...document.querySelectorAll('button')].filter((b) => !(b as HTMLButtonElement).disabled && (b as HTMLElement).offsetParent !== null).map((b) => `${(b as HTMLElement).dataset.ui ?? ''}/${(b as HTMLElement).dataset.actionType ?? ''}: ${b.textContent?.trim().slice(0, 40)}`), rej: (window as unknown as HumanWindow).__human.link.client.rejections.slice(-3) })).catch((e: unknown) => String(e));
       say(`human page at stall: ${hp}`);
       const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => unknown } | undefined;
       let av: unknown = 'n/a';
@@ -210,6 +218,9 @@ try {
       say(`room decisions: ${JSON.stringify(room.openDecisions()).slice(0, 1500)}; engine offers: ${String(JSON.stringify(av)).slice(0, 1500)}`);
       const tail = (room as unknown as { log: Array<{ seq: number; by: number; action: Dict; result?: Dict }> }).log.slice(-10);
       say(`last results:\n${tail.map((r) => `  #${r.seq} P${r.by} ${JSON.stringify({ ...r.action, _ai_assignment: undefined, _ai_model_destinations: undefined }).slice(0, 260)} -> ${JSON.stringify(r.result ? { message: r.result.message, trigger_counter_offensive: r.result.trigger_counter_offensive, staged: r.result.staged_pause ?? r.result.stage } : null).slice(0, 200)}`).join('\n')}`);
+      say(`shooting locals: ${JSON.stringify(Object.fromEntries(Object.entries((room.state.phase_state?.shooting ?? {}) as Dict).filter(([k, v]) => /awaiting|pending|active_shooter|resolution|reactive/.test(k) && v !== null && v !== '' && v !== false && !(Array.isArray(v) && v.length === 0)))).slice(0, 1500)}`);
+      say(`AI ring tail: ${await pages[1].evaluate(() => JSON.stringify((window as unknown as SeatWindow).__seat.ai.ring.slice(-8))).catch(() => '?')}`);
+      say(`last result data: ${JSON.stringify((room.lastResult() as unknown as { result?: Dict }).result ?? null).slice(0, 800)}`);
       say(`fight locals: ${JSON.stringify(Object.fromEntries(Object.entries((room.state.phase_state?.fight ?? {}) as Dict).filter(([k]) => /awaiting|staged|active_fighter|counter|selecting/.test(k)))).slice(0, 1200)}`);
       failures.push(`stalled at seq ${seq} (phase ${room.state.meta.phase}, R${room.state.meta.battle_round}, active P${room.state.meta.active_player}, waiting on P${room.waitingOn()}, decisions ${JSON.stringify(room.openDecisions().map((d) => [d.kind, d.player]))})`);
       break;
@@ -252,8 +263,8 @@ try {
     if (pick === null) {
       // nothing on screen fits: the engine's first legal action for P2, through the board session (counted)
       const done = await pages[2].evaluate(() => {
-        const h = (window as any).__human;
-        const av = (h.ui as any).availableActions?.() ?? null;
+        const h = (window as unknown as HumanWindow).__human;
+        const av = h.ui.availableActions?.() ?? null;
         void av;
         return false;
       });
@@ -268,7 +279,7 @@ try {
       const dump = await pages[2].evaluate(() => JSON.stringify([...document.querySelectorAll('button, [data-ui]')].filter((b) => (b as HTMLElement).offsetParent !== null).map((b) => `${(b as HTMLElement).closest('[id]')?.id ?? ''}>${(b as HTMLElement).dataset.ui ?? ''}/${(b as HTMLElement).dataset.actionType ?? ''}${(b as HTMLButtonElement).disabled ? '(disabled)' : ''}: ${b.textContent?.trim().slice(0, 50)}`))).catch((e: unknown) => String(e));
       stats.trace.push('DUMP');
       say(`controls when only a cancel fits (seq ${room.currentSeq}): ${dump}`);
-      const flow = await pages[2].evaluate(() => JSON.stringify({ fight: (window as any).__human.session.state.phase_state?.fight ? Object.fromEntries(Object.entries((window as any).__human.session.state.phase_state.fight).filter(([k, v]) => /select|active|pile|stage|pending|awaiting|current/i.test(k) && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0))) : null })).catch((e: unknown) => String(e));
+      const flow = await pages[2].evaluate(() => JSON.stringify({ fight: (window as unknown as HumanWindow).__human.session.state.phase_state?.fight ? Object.fromEntries(Object.entries((window as unknown as HumanWindow).__human.session.state.phase_state?.fight ?? {}).filter(([k, v]) => /select|active|pile|stage|pending|awaiting|current/i.test(k) && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0))) : null })).catch((e: unknown) => String(e));
       say(`fight state: ${flow.slice(0, 1500)}`);
     }
     if (pick.kind === 'fight: attack' && stats.trace.filter((t) => t.includes('fight: attack')).length === 2 && !stats.trace.includes('DUMP2')) {
@@ -292,7 +303,7 @@ try {
     if (Number(await attr(2, 'data-rejections')) > before.rej || room.currentSeq === before.seq) {
       stats.refused += 1;
       bad.types.push(pick.label.split(':')[0]);
-      const rej = await pages[2].evaluate(() => JSON.stringify((window as any).__human.link.client.rejections.at(-1) ?? null)).catch(() => '?');
+      const rej = await pages[2].evaluate(() => JSON.stringify((window as unknown as HumanWindow).__human.link.client.rejections.at(-1) ?? null)).catch(() => '?');
       say(`human click refused/no effect at seq ${before.seq}: ${pick.label} -> ${rej}`);
     }
   }
@@ -309,7 +320,7 @@ try {
     check(desyncs === '0', `page ${s}: 0 desyncs`);
     check(ended === 'true', `page ${s} shows the game over`);
   }
-  const ai = await pages[1].evaluate(() => JSON.stringify({ resyncs: (window as any).__seat.ai.replica.resyncs, mismatches: (window as any).__seat.ai.replica.mismatches.slice(0, 4) }));
+  const ai = await pages[1].evaluate(() => JSON.stringify({ resyncs: (window as unknown as SeatWindow).__seat.ai.replica.resyncs, mismatches: (window as unknown as SeatWindow).__seat.ai.replica.mismatches.slice(0, 4) }));
   say(`AI page replica: ${ai}; room hashes ${JSON.stringify(stateHashes(room.state))}`);
   await new Promise((r) => setTimeout(r, 600));
   await shot('3-final');

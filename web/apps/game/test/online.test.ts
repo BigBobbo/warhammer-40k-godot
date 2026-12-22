@@ -9,8 +9,8 @@ import { cloneValue } from '@w40k/engine/core';
 import { stateHashes } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../src/core/online.ts';
 import type { HostOptions } from '../src/core/online.ts';
-import { freshContext, loadOpening, localEffect } from '../../../packages/net/test/support/cf-opening.ts';
-import { LegacyRelay } from '../../../packages/net/test/support/legacy-relay.ts';
+import { freshContext, loadOpening, localEffect } from '@w40k/net/test-support/cf-opening';
+import { LegacyRelay } from '@w40k/net/test-support/legacy-relay';
 
 const opening = loadOpening();
 
@@ -99,7 +99,7 @@ test('hot-seat on one device (LocalGame): both seats play, the game waits on the
   const s = opening.script;
   for (let i = 0; i < 60; i++) {
     const p = Math.trunc(Number(s[i].action.player ?? g.room.state.meta.active_player));
-    const before = g.room.currentSeq;
+    const before: number = g.room.currentSeq;
     g.client(p).submit(s[i].action);
     assert.equal(g.room.currentSeq, before + 1, `script ${i}: ${JSON.stringify(g.client(p).rejections.at(-1))}`);
     for (const q of [1, 2]) assert.deepEqual(g.client(q).hashes(), stateHashes(g.room.state));

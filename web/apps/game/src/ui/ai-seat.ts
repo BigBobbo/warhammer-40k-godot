@@ -6,6 +6,8 @@ import type { EngineContext, State } from '@w40k/engine/core';
 import { SeedSource } from '@w40k/engine/rng';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import type { AiData } from '@w40k/ai';
+import type { AbilityEffectsTable } from '@w40k/ai/eval/abilities';
+import type { LoadoutContext } from '@w40k/engine/data';
 import { createAiMemory, loadConfigOverrides, configLayers, setAiSeed } from '@w40k/ai';
 import { AiDriver } from '@w40k/ai/driver/loop';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
@@ -13,8 +15,18 @@ import { AiDecider } from '@w40k/ai/reactive/decider';
 import type { NetClient, RngShare, ServerMessage } from '@w40k/net';
 import { Replica } from '@w40k/net';
 
-type Dict = { [key: string]: any };
+type Dict = { [key: string]: unknown };
 export type EngineTables = Parameters<typeof createEngineContext>[0];
+
+/**
+ * The AI's two engine-table inputs: UnitAbilityManager.ABILITY_EFFECTS (generated/abilities-tables.json,
+ * an untyped EngineData entry, typed here as @w40k/sim reads it) and the loadout context.
+ */
+export function aiTableInputs(tables: EngineTables): { abilityEffects: AbilityEffectsTable; loadout: LoadoutContext } {
+  const loadout = tables.loadout;
+  if (loadout === undefined) throw new Error('ai-seat: engine tables without the loadout context (generated/loadout-*.json)');
+  return { abilityEffects: (tables.abilityTables as { ABILITY_EFFECTS: AbilityEffectsTable }).ABILITY_EFFECTS, loadout };
+}
 
 /** AI seats: the engine asks its deciders inside actions (stratagem windows, when-drawn cards, saves). */
 export const AI_SEATS = { isAi: (): boolean => true, networked: false };
@@ -43,8 +55,7 @@ export function lockstepContext(tables: EngineTables, state: State, rng: RngShar
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(ai.aiData));
   setAiSeed(mem, ai.seed);
-  const t = tables as Dict;
-  const deps = { mem, data: ai.aiData, abilityEffects: t.abilityTables.ABILITY_EFFECTS, loadout: t.loadout, engine: ctx };
+  const deps = { mem, data: ai.aiData, ...aiTableInputs(tables), engine: ctx };
   ctx.windowDecider = new AiWindowDecider(deps);
   ctx.decider = new AiDecider(deps);
   return ctx;
@@ -90,14 +101,14 @@ export class AiSeat {
     const mem = createAiMemory();
     loadConfigOverrides(mem, configLayers(o.aiData));
     setAiSeed(mem, o.aiSeed);
-    const tables = o.tables as Dict;
+    const inputs = aiTableInputs(o.tables);
     this.driver = new AiDriver({
       engine: this.replica.ctx,
       state: this.replica.state,
       mem,
       data: o.aiData,
-      abilityEffects: tables.abilityTables.ABILITY_EFFECTS,
-      loadout: tables.loadout,
+      abilityEffects: inputs.abilityEffects,
+      loadout: inputs.loadout,
       isAi: (p) => p === o.seat,
       // every seat of this game is an AI (the other one on the other page): the roll-off gate
       // (AIPlayer._ai_suppressed_for_roll_off) must not stand aside for a "human" opponent
