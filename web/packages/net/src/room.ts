@@ -1,0 +1,503 @@
+// A server-authoritative game room: the Godot host's role (NetworkManager
+// submit_action / _send_action_to_host -> validate_action -> GameManager.
+// apply_action -> _broadcast_result with _state_hash) moved to the server,
+// with BOTH players as clients. Pure and transport-agnostic: connections are
+// sinks (msg => void); no timers or wall clock (the turn timer / AFK policy,
+// src/turn-timer.ts, is driven by the host app's clock through tick()). Not
+// thread-safe by design — one room, one event loop. Seats act; spectators
+// (option `spectators`) only receive.
+//
+// Lifecycle of an action (Room.receive 'action' / submit):
+//   1 layers 1-3 (validate.ts) for the submitting seat — skipped for system
+//     actions (Godot's auto_timeout bypass, :2777);
+//   2 RNG: with rngSeeds 'stamp', a payload.rng_seed is stamped when missing
+//     (Godot ISS-015 embeds one in every submitted action) from the room's
+//     session seed, so the result log replays with the same dice;
+//   3 `localEffect` (the writes every peer's UI makes into game state on its
+//     own, e.g. Godot's TokenVisual loadout stamping) runs on the room state;
+//   4 engine dispatch (layer 4 = the phase's validation, then the action's
+//     whole cascade). A refusal -> `rejected` to the submitter. A thrown
+//     error (an unported rule) -> the state is restored from before step 3
+//     and the submitter gets `rejected` with the error;
+//   5 success -> seq + 1, the result (batches, hashes, events) is stored and
+//     broadcast to every connected seat; every `snapshotEvery` results a full
+//     snapshot is stored and older results are trimmed from the store.
+// Clients must run the same `localEffect` before applying each result
+// (NetClient option): it must be deterministic and idempotent.
+
+import { dispatch, startPhase } from '@w40k/engine/core';
+import type { DispatchResult } from '@w40k/engine/core';
+import type { Action, EngineContext, State } from '@w40k/engine/core';
+import { godotHash } from '@w40k/engine/rng';
+import { applyBatches, diffStates, toWireBatches } from './apply.ts';
+import { stateHashes } from './hash.ts';
+import { PROTOCOL_VERSION, wire } from './protocol.ts';
+import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
+import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
+import { validateSeatAction } from './validate.ts';
+import { decisionFromEvent, decisionKey, stillOpen } from './decisions.ts';
+import type { Decision } from './decisions.ts';
+
+export type Sink = (msg: ServerMessage) => void;
+
+export interface RoomOptions {
+  room: string;
+  /** The engine context the room dispatches with (registry, codex, data, seeds, seats, deciders). */
+  ctx: EngineContext;
+  /** The game state (owned and mutated by the room from now on). */
+  state: State;
+  /** Seat tokens: player -> secret presented in `hello`. */
+  tokens: { [player: string]: string };
+  store?: RoomStore;
+  /** Opaque settings stored with the room record (what the server needs to rebuild ctx). */
+  config?: Dict;
+  /** 'stamp' (default): give every action without payload.rng_seed one from the session seed. 'none': leave actions as sent (test-seed recordings). */
+  rngSeeds?: 'stamp' | 'none';
+  /** Session seed for stamping (Godot game_session_id). */
+  sessionSeed?: number;
+  /** Peer-local writes into game state every peer makes before each action (see header). */
+  localEffect?: (state: State) => void;
+  /** Store a full snapshot every N results (default 50). */
+  snapshotEvery?: number;
+  /** Results kept in memory for catch-up on rejoin (default 200; older rejoins get a snapshot). */
+  keepResults?: number;
+  /**
+   * Spectators (read-only connections: snapshot / catch-up / results / presence /
+   * notes, never actions). Absent = no spectators. `token`: required in `watch`
+   * when set. `max`: connection cap (default 32).
+   */
+  spectators?: { token?: string; max?: number };
+  /** Restore only: the sequence number and private bookkeeping the state corresponds to. */
+  seq?: number;
+  roomState?: Dict;
+}
+
+export interface SubmitOutcome {
+  ok: boolean;
+  seq?: number;
+  reason?: string;
+}
+
+const errText = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+
+export class Room {
+  readonly id: string;
+  readonly ctx: EngineContext;
+  readonly state: State;
+  private seq: number;
+  private readonly tokens: { [player: string]: string };
+  private readonly store: RoomStore | null;
+  private readonly rngSeeds: 'stamp' | 'none';
+  private readonly sessionSeed: number;
+  private stampCounter: number;
+  private readonly localEffect: ((state: State) => void) | null;
+  private readonly snapshotEvery: number;
+  private readonly keepResults: number;
+  private readonly log: ResultMessage[] = [];
+  private readonly sinks = new Map<number, Sink>();
+  private readonly watchers = new Map<string, Sink>();
+  private readonly spectate: { token?: string; max: number } | null;
+  private readonly observers: Array<(r: ResultMessage) => void> = [];
+  private ended: GameOver | null;
+  /** Open decisions, oldest first (see decisions.ts). */
+  private decisions: Decision[];
+  /** Results whose dispatch wrote outside the engine Tx (diagnostics; see step()). */
+  readonly untrackedLog: Array<{ seq: number; actionType: string; paths: string[] }> = [];
+  /** Results applied since the last stored snapshot. */
+  private sinceSnapshot = 0;
+
+  constructor(o: RoomOptions) {
+    this.id = o.room;
+    this.ctx = o.ctx;
+    this.state = o.state;
+    this.tokens = { ...o.tokens };
+    this.store = o.store ?? null;
+    this.rngSeeds = o.rngSeeds ?? 'stamp';
+    this.sessionSeed = o.sessionSeed ?? 0;
+    this.localEffect = o.localEffect ?? null;
+    this.snapshotEvery = Math.max(1, o.snapshotEvery ?? 50);
+    this.keepResults = Math.max(0, o.keepResults ?? 200);
+    this.seq = o.seq ?? 0;
+    this.stampCounter = Number(o.roomState?.stampCounter ?? 0);
+    this.spectate = o.spectators === undefined ? null : { token: o.spectators.token, max: Math.max(0, o.spectators.max ?? 32) };
+    this.ended = (o.roomState?.gameOver as GameOver | undefined) ?? null;
+    this.decisions = Array.isArray(o.roomState?.decisions) ? (structuredClone(o.roomState.decisions) as Decision[]) : [];
+    if (o.roomState?.seeds !== undefined) this.restoreSeeds(o.roomState.seeds as Dict);
+  }
+
+  /** A new room: stores its record and the initial snapshot (seq 0). */
+  static create(o: RoomOptions): Room {
+    const r = new Room(o);
+    if (r.store !== null) {
+      const rec: RoomRecord = { room: r.id, tokens: r.tokens, config: o.config ?? {}, createdSeq: r.seq };
+      r.store.createRoom(rec);
+      r.saveSnapshot();
+    }
+    return r;
+  }
+
+  /**
+   * Rebuild a room after a server restart: the latest stored snapshot, then
+   * every stored result after it re-applied from its batches (not
+   * re-dispatched), with the room bookkeeping of the last one. `ctxFor`
+   * builds the engine context from the room's stored config.
+   */
+  static restore(store: RoomStore, room: string, ctxFor: (rec: RoomRecord) => EngineContext, o: Omit<RoomOptions, 'room' | 'ctx' | 'state' | 'tokens' | 'store' | 'seq' | 'roomState' | 'config'> = {}): Room {
+    const rec = store.loadRoom(room);
+    if (rec === null) throw new Error(`room ${room}: no record`);
+    const snap = store.latestSnapshot(room);
+    if (snap === null) throw new Error(`room ${room}: no snapshot`);
+    const state = snap.state as State;
+    let seq = snap.seq;
+    let roomState = snap.roomState;
+    const later = store.resultsAfter(room, snap.seq);
+    for (const e of later) {
+      if (e.result.seq !== seq + 1) throw new Error(`room ${room}: stored result ${e.result.seq} does not follow ${seq}`);
+      if (o.localEffect) o.localEffect(state);
+      applyBatches(state, e.result.batches);
+      seq = e.result.seq;
+      roomState = e.roomState;
+    }
+    const r = new Room({ ...o, room, ctx: ctxFor(rec), state, tokens: rec.tokens, store, seq, roomState });
+    for (const e of later.slice(-r.keepResults)) r.log.push(e.result);
+    r.sinceSnapshot = later.length;
+    return r;
+  }
+
+  /** The latest result (throws before the first). */
+  lastResult(): ResultMessage {
+    const r = this.log[this.log.length - 1];
+    if (r === undefined) throw new Error(`room ${this.id}: no result yet`);
+    return r;
+  }
+
+  get currentSeq(): number {
+    return this.seq;
+  }
+
+  connectedPlayers(): number[] {
+    return [...this.sinks.keys()].sort();
+  }
+
+  spectatorIds(): string[] {
+    return [...this.watchers.keys()].sort();
+  }
+
+  /** Set when the room ended the game itself (turn timeout); the engine's own game end is in state.meta. */
+  get gameOver(): GameOver | null {
+    return this.ended;
+  }
+
+  /** Decisions waiting for an answer, oldest first. */
+  openDecisions(): Decision[] {
+    return structuredClone(this.decisions);
+  }
+
+  /**
+   * A seat answers an open decision. Only the deciding seat may; the action
+   * must be one of the decision's response types; its `player` is set to the
+   * decision's acting player (which may be the other player's, see
+   * decisions.ts). Then the engine validates and applies it like any action.
+   */
+  decide(seat: number, id: string, action: Dict, ref?: string): SubmitOutcome {
+    const type = String(action?.type ?? '');
+    const d = this.decisions.find((x) => x.id === id);
+    if (d === undefined) return this.reject(seat, type, `no open decision ${id}`, ref);
+    if (d.player !== seat) return this.reject(seat, type, `decision ${id} is Player ${d.player}'s`, ref);
+    if (type === '') return this.reject(seat, type, 'Invalid action schema - missing type', ref);
+    if (d.responses.length > 0 && !d.responses.includes(type)) return this.reject(seat, type, `${type} does not answer ${d.kind} (expected ${d.responses.join(' / ')})`, ref);
+    return this.apply({ ...action, player: d.actingPlayer }, seat, ref);
+  }
+
+  /** The room answers a decision itself (turn timeout): no seat check. */
+  decideSystem(id: string, action: Dict): SubmitOutcome {
+    const d = this.decisions.find((x) => x.id === id);
+    if (d === undefined) return { ok: false, reason: `no open decision ${id}` };
+    return this.apply({ ...action, player: d.actingPlayer }, 0);
+  }
+
+  /** Called after every result is stored and broadcast (room policies: turn timer, metrics). */
+  observe(fn: (r: ResultMessage) => void): void {
+    this.observers.push(fn);
+  }
+
+  /** Send a room notice to every seat and spectator (timer warnings, ...). */
+  notify(msg: Extract<ServerMessage, { t: 'timer' }>): void {
+    this.broadcast(msg);
+  }
+
+  /**
+   * End the game outside the engine (Godot _broadcast_game_over, e.g. two
+   * consecutive turn timeouts): broadcast, stored with the room bookkeeping,
+   * and every later action is refused. Game state is not touched.
+   */
+  endGame(winner: number, reason: string): void {
+    if (this.ended !== null) return;
+    this.ended = { winner, reason };
+    this.ctx.logger.info(`Room ${this.id}: game over — winner ${winner} (${reason})`);
+    if (this.store !== null) this.saveSnapshot();
+    this.broadcast({ t: 'game_over', winner, reason });
+  }
+
+  /**
+   * A spectator connects (read-only). Same catch-up / snapshot rule as a seat.
+   * Returns false (and sends an error) when spectating is off, the token is
+   * wrong, the cap is reached or the id is taken by a live connection.
+   */
+  watch(hello: Extract<ClientMessage, { t: 'watch' }>, sink: Sink): boolean {
+    if (hello.v !== PROTOCOL_VERSION) return this.refuse(sink, `protocol version ${hello.v} (room speaks ${PROTOCOL_VERSION})`);
+    if (hello.room !== this.id) return this.refuse(sink, `unknown room ${hello.room}`);
+    if (this.spectate === null) return this.refuse(sink, 'this room has no spectators');
+    if (this.spectate.token !== undefined && hello.token !== this.spectate.token) return this.refuse(sink, 'bad spectator token');
+    const id = String(hello.id);
+    if (!this.watchers.has(id) && this.watchers.size >= this.spectate.max) return this.refuse(sink, 'spectator limit reached');
+    this.watchers.set(id, sink);
+    for (const p of this.sinks.keys()) sink({ t: 'presence', player: p, connected: true });
+    sink(this.catchUpOrSnapshot(0, hello.lastSeq));
+    for (const d of this.decisions) sink({ t: 'waiting', id: d.id, kind: d.kind, player: d.player });
+    return true;
+  }
+
+  unwatch(id: string): void {
+    this.watchers.delete(id);
+  }
+
+  /** A message from a spectator: only `resync` is honoured; anything that would act is refused. */
+  receiveSpectator(id: string, msg: ClientMessage): void {
+    const sink = this.watchers.get(id);
+    if (sink === undefined) return;
+    if (msg.t === 'resync') sink(this.snapshotMessage(0, 'resync'));
+    else if (msg.t === 'action' || msg.t === 'decide') sink(msg.ref === undefined ? { t: 'rejected', actionType: String(msg.action?.type ?? ''), reason: 'spectators cannot act' } : { t: 'rejected', actionType: String(msg.action?.type ?? ''), reason: 'spectators cannot act', ref: msg.ref });
+  }
+
+  /**
+   * A seat (re)connects. `hello.lastSeq` within the kept log -> catch_up with
+   * the missed results; otherwise (first join, too old, ahead) -> a snapshot.
+   * Returns false (and sends an error) on a bad hello.
+   */
+  connect(hello: Extract<ClientMessage, { t: 'hello' }>, sink: Sink): boolean {
+    const player = Math.trunc(Number(hello.player));
+    if (hello.v !== PROTOCOL_VERSION) return this.refuse(sink, `protocol version ${hello.v} (room speaks ${PROTOCOL_VERSION})`);
+    if (hello.room !== this.id) return this.refuse(sink, `unknown room ${hello.room}`);
+    if (!Object.hasOwn(this.tokens, String(player)) || this.tokens[String(player)] !== hello.token) return this.refuse(sink, `bad seat or token for player ${player}`);
+    const wasConnected = this.sinks.has(player);
+    this.sinks.set(player, sink);
+    for (const p of this.sinks.keys()) if (p !== player) this.send(player, { t: 'presence', player: p, connected: true });
+    this.send(player, this.catchUpOrSnapshot(player, hello.lastSeq));
+    for (const d of this.decisions) this.send(player, d.player === player ? { t: 'decision', decision: structuredClone(d) } : { t: 'waiting', id: d.id, kind: d.kind, player: d.player });
+    if (!wasConnected) this.broadcast({ t: 'presence', player, connected: true }, player);
+    return true;
+  }
+
+  /** `last` within the kept log -> the results after it; otherwise a snapshot. */
+  private catchUpOrSnapshot(player: number, last: number | undefined): ServerMessage {
+    const oldest = this.log.length > 0 ? this.log[0].seq : this.seq + 1;
+    if (typeof last === 'number' && last <= this.seq && last >= oldest - 1) return { t: 'catch_up', fromSeq: last + 1, results: this.log.filter((r) => r.seq > last) };
+    return this.snapshotMessage(player, typeof last === 'number' ? 'rejoin' : 'join');
+  }
+
+  /** A seat's connection dropped (Godot peer_disconnected; the grace period / forfeit is the app's). */
+  disconnect(player: number): void {
+    if (!this.sinks.delete(player)) return;
+    this.broadcast({ t: 'presence', player, connected: false });
+  }
+
+  /** A message from a connected seat. */
+  receive(player: number, msg: ClientMessage): void {
+    if (!this.sinks.has(player)) return;
+    switch (msg.t) {
+      case 'action':
+        this.submit(player, msg.action, msg.ref);
+        return;
+      case 'decide':
+        this.decide(player, String(msg.id), msg.action, msg.ref);
+        return;
+      case 'resync':
+        this.send(player, this.snapshotMessage(player, 'resync'));
+        return;
+      case 'log_note':
+        this.broadcast({ t: 'log_note', player, text: String(msg.text).slice(0, 2000) });
+        return;
+      case 'hello':
+      case 'watch':
+        return; // a second hello on a live connection is ignored
+    }
+  }
+
+  /** Submit an action as `seat` (layers 1-3, then the engine). */
+  submit(seat: number, action: Dict, ref?: string): SubmitOutcome {
+    const v = validateSeatAction(this.ctx, this.state, action, seat);
+    if (!v.valid) return this.reject(seat, String(action?.type ?? ''), v.reason ?? 'invalid', ref);
+    return this.apply(v.action, seat, ref);
+  }
+
+  /**
+   * Start the game: the phase in meta.phase is entered with no phase running
+   * (Godot Main._ready / start_multiplayer_game -> transition_to_phase), as a
+   * system result (action {type: 'START_GAME'}) so clients get its writes.
+   */
+  start(): SubmitOutcome {
+    return this.step({ type: 'START_GAME' }, 0, () => startPhase(this.ctx, this.state));
+  }
+
+  /** An action the room itself takes (timeouts, forfeits): no seat checks (Godot auto_timeout, :2777). */
+  submitSystem(action: Dict): SubmitOutcome {
+    return this.apply({ ...action }, 0);
+  }
+
+  private apply(action: Dict, by: number, ref?: string): SubmitOutcome {
+    if (this.ended !== null) return this.reject(by, String(action?.type ?? ''), `game over (${this.ended.reason})`, ref);
+    if (this.rngSeeds === 'stamp') this.stampSeed(action);
+    return this.step(action, by, () => dispatch(this.ctx, this.state, action as Action), ref);
+  }
+
+  /** One authoritative step: local effect, `run`, then the result (or a rollback and a rejection). */
+  private step(action: Dict, by: number, run: () => DispatchResult, ref?: string): SubmitOutcome {
+    const type = String(action.type ?? '');
+    const before = structuredClone(this.state);
+    const seedsBefore = this.ctx.seeds.snapshot();
+    let res: DispatchResult;
+    let afterEffect: State;
+    try {
+      this.localEffect?.(this.state);
+      afterEffect = structuredClone(this.state);
+      res = run();
+    } catch (e) {
+      this.restoreState(before, seedsBefore);
+      return this.reject(by, type, errText(e), ref);
+    }
+    if (!res.success) {
+      this.restoreState(before, seedsBefore);
+      return this.reject(by, type, res.error ?? String(res.failure ?? 'rejected'), ref);
+    }
+    this.seq += 1;
+    const batches = toWireBatches(res.batches);
+    // Safety net: writes the engine made outside its Tx (in-place memo writes into
+    // game state). Shipped as one explicit batch so clients stay equal; each one is
+    // an engine defect to fix at its source (listed in .llm/net-design.md).
+    const shadow = wire(afterEffect!) as State;
+    applyBatches(shadow, batches);
+    const untracked = diffStates(shadow, wire(this.state));
+    if (untracked.length > 0) {
+      batches.push({ source: 'untracked', changes: untracked });
+      this.untrackedLog.push({ seq: this.seq, actionType: type, paths: untracked.map((c) => c.path) });
+      this.ctx.logger.warn(`Room ${this.id}: ${untracked.length} write(s) outside the engine Tx in ${type} (seq ${this.seq}): ${untracked.slice(0, 5).map((c) => c.path).join(', ')}`);
+    }
+    const result: ResultMessage = {
+      t: 'result',
+      seq: this.seq,
+      action: wire(res.action ?? action),
+      by,
+      batches,
+      hashes: stateHashes(this.state),
+      phase: Number(this.state.meta?.phase ?? -1),
+      events: wire(res.events ?? []),
+    };
+    const changes = this.updateDecisions(result);
+    this.log.push(result);
+    while (this.log.length > this.keepResults) this.log.shift();
+    if (this.store !== null) {
+      const entry: StoredResult = { result, roomState: this.roomState() };
+      this.store.appendResult(this.id, entry);
+      this.sinceSnapshot += 1;
+      if (this.sinceSnapshot >= this.snapshotEvery) this.saveSnapshot();
+    }
+    this.broadcast(result);
+    this.announceDecisions(changes);
+    for (const fn of this.observers) fn(result);
+    return { ok: true, seq: this.seq };
+  }
+
+  /** The room's private bookkeeping (stored with snapshots / results). */
+  roomState(): Dict {
+    const rs: Dict = { stampCounter: this.stampCounter, seeds: this.ctx.seeds.snapshot() };
+    if (this.ended !== null) rs.gameOver = { ...this.ended };
+    if (this.decisions.length > 0) rs.decisions = structuredClone(this.decisions);
+    return rs;
+  }
+
+  /** Close the decisions the result resolved, open the ones its events ask for. */
+  private updateDecisions(r: ResultMessage): { closed: string[]; opened: Decision[] } {
+    const applied = { type: String(r.action?.type ?? ''), by: r.by };
+    const closed: string[] = [];
+    this.decisions = this.decisions.filter((d) => {
+      if (stillOpen(d, this.state, applied)) return true;
+      closed.push(d.id);
+      return false;
+    });
+    const opened: Decision[] = [];
+    let n = 0;
+    for (const ev of r.events as Dict[]) {
+      if (ev?.type !== 'decision_required') continue;
+      const base = decisionFromEvent(ev, r.phase, r.seq);
+      const key = decisionKey(base);
+      if (this.decisions.some((d) => decisionKey(d) === key)) continue;
+      const d: Decision = { id: `d${r.seq}.${++n}`, ...base };
+      if (!stillOpen(d, this.state, null)) continue; // answered inside the same action (an AI seat)
+      this.decisions.push(d);
+      opened.push(d);
+      this.ctx.logger.info(`Room ${this.id}: decision ${d.id} ${d.kind} for P${d.player} (acting P${d.actingPlayer})`);
+    }
+    return { closed, opened };
+  }
+
+  private announceDecisions(c: { closed: string[]; opened: Decision[] }): void {
+    for (const id of c.closed) this.broadcast({ t: 'decision_closed', id });
+    for (const d of c.opened) {
+      this.send(d.player, { t: 'decision', decision: structuredClone(d) });
+      this.broadcast({ t: 'waiting', id: d.id, kind: d.kind, player: d.player }, d.player);
+    }
+  }
+
+  private restoreSeeds(s: Dict): void {
+    // ctx.seeds is the context's SeedSource; only its counter moves during play.
+    if (typeof s.counter === 'number') this.ctx.seeds.counter = s.counter;
+  }
+
+  private restoreState(before: State, seeds: { counter: number }): void {
+    for (const k of Object.keys(this.state)) delete this.state[k];
+    Object.assign(this.state, before);
+    this.ctx.seeds.counter = seeds.counter;
+  }
+
+  /** Godot ISS-015: payload.rng_seed for an action that has none (31-bit, from the session seed). */
+  private stampSeed(action: Dict): void {
+    const p = action.payload;
+    if (p !== null && typeof p === 'object' && !Array.isArray(p) && Object.hasOwn(p, 'rng_seed')) return;
+    this.stampCounter += 1;
+    const seed = godotHash([BigInt(this.sessionSeed), BigInt(this.stampCounter)]) & 0x7fffffff;
+    action.payload = { ...(p !== null && typeof p === 'object' && !Array.isArray(p) ? p : {}), rng_seed: seed };
+  }
+
+  private saveSnapshot(): void {
+    if (this.store === null) return;
+    this.store.saveSnapshot(this.id, { seq: this.seq, state: wire(this.state) as Dict, roomState: this.roomState() });
+    this.store.trimResults(this.id, this.seq);
+    this.sinceSnapshot = 0;
+  }
+
+  private snapshotMessage(player: number, reason: 'join' | 'rejoin' | 'resync' | 'restore'): ServerMessage {
+    const m: Extract<ServerMessage, { t: 'snapshot' }> = { t: 'snapshot', v: PROTOCOL_VERSION, room: this.id, player, seq: this.seq, state: wire(this.state) as Dict, hashes: stateHashes(this.state), reason };
+    if (this.ended !== null) m.gameOver = { ...this.ended };
+    return m;
+  }
+
+  private reject(seat: number, actionType: string, reason: string, ref?: string): SubmitOutcome {
+    if (seat > 0) this.send(seat, ref === undefined ? { t: 'rejected', actionType, reason } : { t: 'rejected', actionType, reason, ref });
+    return { ok: false, reason };
+  }
+
+  private refuse(sink: Sink, reason: string): false {
+    sink({ t: 'error', reason });
+    return false;
+  }
+
+  private send(player: number, msg: ServerMessage): void {
+    this.sinks.get(player)?.(msg);
+  }
+
+  private broadcast(msg: ServerMessage, except?: number): void {
+    for (const [p, sink] of this.sinks) if (p !== except) sink(msg);
+    for (const sink of this.watchers.values()) sink(msg);
+  }
+}
