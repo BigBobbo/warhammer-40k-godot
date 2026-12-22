@@ -137,3 +137,29 @@ for (const fx of GOLD.fixtures as Obj[]) {
     assert.deepEqual(bad.slice(0, 20), [], `${bad.length} dispatcher answers differ`);
   });
 }
+
+// Real mid-game states: every 5th snapshot (and the final one) of the recorded
+// SM / SW games (test/fixtures/replay-astartes, session R1), as the bundle holds them.
+for (const bs of (GOLD.bundle_states ?? []) as Obj[]) {
+  test(`SM hook goldens on recorded game states: ${bs.bundle} @${bs.snapshot}`, () => {
+    const b = readFixture(new URL(`./fixtures/replay-astartes/${bs.bundle}`, import.meta.url));
+    const state: Obj = structuredClone(bs.snapshot === 'final' ? b.final_snapshot : b.snapshots[bs.snapshot]);
+    const registries = new Map<string, CodexHooks>();
+    const queries = new Map<string, string>();
+    for (const q of GOLD.queries as string[][]) queries.set(`${q[0].split('/').pop()!.replace('.gd', '')}.${q[1]}`, q[2]);
+    const bad: string[] = [];
+    for (const [script, func, uid, want] of bs.rows as [string, string, string, unknown][]) {
+      const name = hookFor(script, func);
+      let codex = registries.get(script);
+      if (codex === undefined) {
+        codex = MODULES[script](new CodexHooks());
+        registries.set(script, codex);
+      }
+      const ctx = createContext({ registry: new PhaseRegistry(), data: { ...DATA, loadout: nodeLoadoutContext() }, codex });
+      const arg = queries.get(`${script}.${func}`) === 'unit' ? state.units[uid] : uid;
+      const got = codex.call(name, { ctx, state }, ...([arg] as never));
+      if (!same(got, want)) bad.push(`${script}.${func}(${uid}): TS ${JSON.stringify(got)} != Godot ${JSON.stringify(want)}`);
+    }
+    assert.deepEqual(bad.slice(0, 20), [], `${bad.length} of ${bs.rows.length} rows differ`);
+  });
+}
