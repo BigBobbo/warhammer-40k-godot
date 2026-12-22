@@ -533,6 +533,10 @@ export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
   stratagem_cp_discount: { note: 'OVERRIDE note: per-module sites with different shapes (StratagemManager.gd:1010 OrkAbilities11e(strat_name, target_unit_id) -> int; :1013 SWAbilities11e(player, target); :1024-1028 SM modules); the Ork impl takes (strat_name, target_unit_id), as :1010, and answers undefined when no discount' },
   window_offers: { note: 'OVERRIDE note: one name, three sites: StratagemManager.gd:1734-1743 get_window_offers PREPENDS each detachment module (Ork, Custodes, SW, SM A, SM B); :1756-1768 get_all_window_offers APPENDS the ability modules (Ork, Custodes, SW, SM B, SM C, SM A); CustodesKatah separately. Sites use CodexHooks.concatOf (src/stratagems/offers.ts)' },
   defence_mods_now: { note: 'OVERRIDE note: EffectPrimitives.gd:619-623 / 749-750 / 799-800 read the Ork and Custodes answers field by field (lowest positive invuln, maxi of ap_worsen / damage_minus): src/effects/query.ts combines CodexHooks.results' },
+  // C1-1 (session O finding, checked against Godot by C1): EffectPrimitives.gd:855-859 has_effect_advance_and_shoot
+  // ORs all four implementations (the `any` kind is right there); AssaultShooting.gd:54 _sw11e_assault consults
+  // SWArmyRules11e only. Kind stays `any`; the AssaultShooting site uses CodexHooks.anyOf(name, ['SWArmyRules11e'], ...).
+  ranged_attacks_have_assault: { note: 'OVERRIDE note (GODOT DEFECT C1-1): EffectPrimitives.gd:855-859 ORs all four; AssaultShooting.gd:54 consults SWArmyRules11e only (CodexHooks.anyOf at that site)' },
 };
 
 /**

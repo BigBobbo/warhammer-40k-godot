@@ -38,6 +38,7 @@ import type { WindowCtx, WindowEntry, WindowPhaseSpec } from '../../engine/windo
 import { consumeWindowDiffs, openStratagemWindows } from '../../engine/windows/queue.ts';
 import { windowEventsDetect } from '../../engine/windows/events.ts';
 import { baseEnter, baseExit, baseValidate, createResult, currentPlayer, localPath } from '../base.ts';
+import { handleUseUnleashTheLions, validateUnleashTheLions } from '../../codex/custodes/stratagems/phases/command.ts';
 import { unported } from '../unported.ts';
 import { orkCommandPhase } from '../../codex/orks/index.ts';
 import {
@@ -96,7 +97,6 @@ const CODEX_ACTIONS: { readonly [type: string]: string } = {
   ISSUE_TAKTIK: '3 Codex: Orks (Z1) FactionAbilityManager Taktiks (10e)',
   USE_DA_KAPTIN: '3 Codex: Orks (Z1) FactionAbilityManager Da Kaptin (10e)',
   USE_PSYCHIC_VEIL: '3 UnitAbilityManager Psychic Veil (Inquisitor Draxus)',
-  USE_UNLEASH_THE_LIONS: '3 Codex: Adeptus Custodes (Z4) UNLEASH THE LIONS',
 };
 
 const SPEC: WindowPhaseSpec = {
@@ -608,6 +608,9 @@ export function validateCommand(ctx: EngineContext, state: State, action: Action
     case 'USE_HOWLING_ONSLAUGHT':
       if (!ctx.codex.any('howling_onslaught_available', { ctx, state }, player)) errors.push('Howling Onslaught is not available');
       break;
+    case 'USE_UNLEASH_THE_LIONS':
+      errors = validateUnleashTheLions(state, action as Dict);
+      break;
     case 'CALL_WAAAGH':
       errors = orkCommandPhase.validateCallWaaagh({ ctx, state }, player);
       break;
@@ -671,6 +674,11 @@ export function processCommand(ctx: EngineContext, state: State, action: Action,
       return handleCallWaaagh(ctx, state, tx);
     case 'PLANT_WAAAGH_BANNER':
       return handlePlantWaaaghBanner(ctx, state, tx, action);
+    case 'USE_UNLEASH_THE_LIONS': {
+      // CommandPhase._handle_use_unleash_the_lions (Z4): use_stratagem's writes are applied in place on tx.
+      const r = handleUseUnleashTheLions(ctx, state, tx, currentPlayer(state), action as Dict);
+      return r.success ? createResult(true, r.changes ?? []) : createResult(false, [], r.error ?? '');
+    }
     default:
       if (Object.prototype.hasOwnProperty.call(CODEX_ACTIONS, type)) unported(CODEX_ACTIONS[type], `CommandPhase.process_action ${type}`);
       return processSecondaryInteraction(ctx, state, tx, action);

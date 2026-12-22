@@ -4,7 +4,7 @@
 // boundary: workers receive a ScenarioRef (JSON) and rebuild the scenario
 // from a registered factory or a module.
 
-import type { Action, DispatchResult, EngineContext, State } from '@w40k/engine/core';
+import type { Action, DispatchObserver, DispatchResult, EngineContext, State } from '@w40k/engine/core';
 import type { JsonValue } from './json.ts';
 import type { SeatPolicies } from './policy.ts';
 import type { KeyedSeedSource } from './seeds.ts';
@@ -42,6 +42,15 @@ export interface Scenario {
   legalActions?(ctx: EngineContext, state: State, player: number): Action[];
   /** Who must act now. Default: meta.active_player. */
   actor?(ctx: EngineContext, state: State): number;
+  /**
+   * How a play-out enters the game when opts.startPhase is set (default: core
+   * startPhase, entering meta.phase with no exit step). A root rebuilt just
+   * before a Godot phase change completes the running phase instead
+   * (@w40k/engine/replay completeCurrentPhase), as Godot did.
+   */
+  start?(ctx: EngineContext, state: State, observer?: DispatchObserver): void;
+  /** Called with the live state right before every dispatch (Godot's UI writes, e.g. token-loadout stamping). */
+  beforeDispatch?(state: State): void;
   /** Prepare the root state once per run before play-outs (e.g. migrate a save). Must be deterministic. */
   prepare?(state: State): State;
 }

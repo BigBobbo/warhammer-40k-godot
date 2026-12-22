@@ -45,8 +45,19 @@ export function loadAiData(): AiData {
 const ABILITY_TABLES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'engine', 'src', 'data', 'generated', 'abilities-tables.json');
 export const ABILITY_EFFECTS: AbilityEffectsTable = JSON.parse(readFileSync(ABILITY_TABLES, 'utf8')).ABILITY_EFFECTS;
 
+/**
+ * Where an AI oracle reads recorded game `file`: the 2.0.0 recording in engine
+ * test/fixtures/replay-legacy-2.0/ when it exists, else test/fixtures/replay/. The AI
+ * oracles index Godot's recorded actions; exporter 2.1.0 re-recordings (R1) add the
+ * phase-completing actions. Same rule as the engine's oracleBundleUrl.
+ */
+export function bundlePath(file: string): string {
+  const legacy = join(REPLAY_DIR, '..', 'replay-legacy-2.0', file);
+  return existsSync(legacy) ? legacy : join(REPLAY_DIR, file);
+}
+
 export function readBundle(file: string): Obj {
-  return JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(REPLAY_DIR, file)))));
+  return JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(bundlePath(file)))));
 }
 
 /** The 2.0.0 recordings of the games test/fixtures/replay/ now holds as 2.1.0 re-recordings (engine test/support/bundle-path.ts oracleBundleUrl). */

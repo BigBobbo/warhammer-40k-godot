@@ -129,6 +129,9 @@ function shootingUnrecordedCompletion(ctx: EngineContext, state: State, _step: {
  * (packages/ai driver/available.ts) duck-types `availableActions(ctx, state)`.
  */
 export function shootingAvailableActions(ctx: EngineContext, state: State): Dict[] {
+  // On the caller's (live) state, as Godot's AI calls ShootingPhase.get_available_actions on
+  // GameState: its queries stamp lazily resolved loadouts (_loadout_version / _loadout_checked /
+  // per-model loadouts) into the live units, and Godot's recorded hashes include those writes.
   return queryAvailableActions(shootingFor(ctx, state, null));
 }
 

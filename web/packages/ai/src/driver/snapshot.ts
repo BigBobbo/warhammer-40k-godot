@@ -91,3 +91,46 @@ export function patchStructuredCloneForGuards(): void {
   const orig = globalThis.structuredClone;
   globalThis.structuredClone = ((v: unknown, o?: StructuredSerializeOptions) => orig(unwrap(v), o)) as typeof structuredClone;
 }
+
+// ---------------------------------------------------------------- live-state write check (tests)
+
+export class LiveStateWrite extends Error {
+  constructor(msg: string) {
+    super(msg);
+    this.name = 'LiveStateWrite';
+  }
+}
+
+/** The first path where `b` differs from `a` (JSON values), or '' when equal. */
+export function firstDiff(a: unknown, b: unknown, path = 'state'): string {
+  if (a === b) return '';
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    return Number.isNaN(a) && Number.isNaN(b) ? '' : `${path}: ${JSON.stringify(a)?.slice(0, 80)} -> ${JSON.stringify(b)?.slice(0, 80)}`;
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) return `${path}: array/object changed`;
+  const ka = Object.keys(a as object);
+  const kb = Object.keys(b as object);
+  for (const k of kb) if (!Object.hasOwn(a as object, k)) return `${path}.${k}: added ${JSON.stringify((b as Record<string, unknown>)[k])?.slice(0, 80)}`;
+  for (const k of ka) {
+    if (!Object.hasOwn(b as object, k)) return `${path}.${k}: removed`;
+    const d = firstDiff((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${path}.${k}`);
+    if (d !== '') return d;
+  }
+  return '';
+}
+
+/** Run `fn`; throw LiveStateWrite naming the first changed path if it wrote into `state`. */
+export function assertNoWrites<T>(state: object, label: string, fn: () => T): T {
+  const before = structuredClone(state);
+  const r = fn();
+  const d = firstDiff(before, state);
+  if (d !== '') throw new LiveStateWrite(`${label} wrote the live state — ${d}`);
+  return r;
+}
+
+/** Wrap a decider's decide() (window / in-action) with the write check. */
+export function guardDecider<D extends { decide: (...a: never[]) => unknown }>(d: D, label: string, stateOf: (...a: never[]) => object): D {
+  const inner = d.decide.bind(d) as (...a: never[]) => unknown;
+  (d as { decide: (...a: never[]) => unknown }).decide = (...a: never[]) => assertNoWrites(stateOf(...a), label, () => inner(...a));
+  return d;
+}

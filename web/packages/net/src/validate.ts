@@ -1,0 +1,70 @@
+// NetworkManager.validate_action layers 1-3 (autoloads/NetworkManager.gd:2766-2924):
+//   1 schema      the action has a type
+//   2 authority   the claimed player is the submitting seat (an action without
+//                 `player` is attributed to the seat)
+//   3 turn        the claimed player is the active player — unless the action
+//                 type is exempt (reactive / alternating / roll-off / window
+//                 actions) or the phase vouches for it (allows_cross_turn_action:
+//                 the decider of a pending stratagem window / follow-up)
+// Layer 4 (game rules) is the engine's own phase validation, run by dispatch.
+// The host-only auto_timeout bypass (:2777) is the Room's `system` submit.
+
+import type { Action, EngineContext, State } from '@w40k/engine/core';
+import { allowsCrossTurnAction } from '@w40k/engine/engine/windows';
+import type { Dict } from './protocol.ts';
+
+/** validate_action's exempt_actions (:2784-2877): turn validation skipped, authority still enforced. */
+export const TURN_EXEMPT_ACTIONS: ReadonlySet<string> = new Set([
+  'END_DEPLOYMENT', 'END_PHASE', 'EMBARK_UNITS_DEPLOYMENT', 'PLACE_IN_RESERVES', 'APPLY_SAVES',
+  'CHOOSE_DEPLOYMENT', 'CONFIRM_FIRST_TURN', 'APPLY_MELEE_SAVES',
+  'DECLARE_LEADER_ATTACHMENT', 'DECLARE_TRANSPORT_EMBARKATION', 'DECLARE_RESERVES',
+  'UNDECLARE_LEADER_ATTACHMENT', 'UNDECLARE_TRANSPORT_EMBARKATION', 'UNDECLARE_RESERVES',
+  'SW11E_SPLIT_UNIT', 'CONFIRM_FORMATIONS', 'END_FORMATIONS',
+  'SELECT_FIGHTER', 'SELECT_MELEE_WEAPON', 'PILE_IN', 'ASSIGN_ATTACKS', 'CONFIRM_AND_RESOLVE_ATTACKS',
+  'ROLL_DICE', 'CONSOLIDATE', 'END_CONSOLIDATION', 'END_PILE_IN', 'SKIP_UNIT', 'HEROIC_INTERVENTION',
+  'USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION', 'HEROIC_INTERVENTION_CHARGE_ROLL',
+  'APPLY_HEROIC_INTERVENTION_MOVE', 'ABORT_HEROIC_INTERVENTION_MOVE', 'END_FIGHT',
+  'USE_EPIC_CHALLENGE', 'DECLINE_EPIC_CHALLENGE', 'USE_COUNTER_OFFENSIVE', 'DECLINE_COUNTER_OFFENSIVE',
+  'USE_FIRE_OVERWATCH', 'DECLINE_FIRE_OVERWATCH', 'USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL',
+  'USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM',
+  'ORK11E_REACTIVE_MOVE_STAGE', 'ORK11E_REACTIVE_MOVE_AUTO', 'ORK11E_REACTIVE_MOVE_RESET',
+  'ORK11E_REACTIVE_MOVE_REROLL', 'ORK11E_REACTIVE_MOVE_CONFIRM', 'ORK11E_REACTIVE_MOVE_SKIP',
+  'REMOVE_MODEL_FOR_COHERENCY', 'ACROBATIC_ESCAPE_VANISH', 'DECLINE_ACROBATIC_ESCAPE_VANISH',
+  'END_TURN_REDEPLOY', 'DECLINE_END_TURN_REDEPLOY',
+]);
+
+/**
+ * A phase handler may vouch for an out-of-turn action beyond the window rule
+ * (Godot overrides: MovementPhase.allows_cross_turn_action — Rapid Ingress and
+ * reactive moves, :5930). Optional duck-typed hook on the PhaseHandler.
+ */
+interface CrossTurnHandler {
+  allowsCrossTurnAction?(ctx: EngineContext, state: State, action: Dict): boolean;
+}
+
+export interface SeatValidation {
+  valid: boolean;
+  reason?: string;
+  /** The action with `player` filled in (layer 2). */
+  action: Dict;
+}
+
+/** Layers 1-3 for an action submitted by `seat`. */
+export function validateSeatAction(ctx: EngineContext, state: State, action: Dict, seat: number, o: { skipTurn?: boolean } = {}): SeatValidation {
+  if (action === null || typeof action !== 'object' || Array.isArray(action) || !('type' in action)) {
+    return { valid: false, reason: 'Invalid action schema - missing type', action: {} };
+  }
+  const a: Dict = { ...action };
+  const type = String(a.type ?? '');
+  if (!('player' in a)) a.player = seat;
+  const claimed = Math.trunc(Number(a.player ?? -1));
+  if (claimed !== seat) return { valid: false, reason: `Player ID mismatch (claimed=${claimed}, expected=${seat})`, action: a };
+  if (TURN_EXEMPT_ACTIONS.has(type) || o.skipTurn === true) return { valid: true, action: a };
+  const active = Math.trunc(Number(state.meta?.active_player ?? -1));
+  if (claimed !== active) {
+    const handler = ctx.registry.get(Number(state.meta?.phase)) as (CrossTurnHandler & object) | undefined;
+    const vouched = allowsCrossTurnAction(state, a as Action) || handler?.allowsCrossTurnAction?.(ctx, state, a) === true;
+    if (!vouched) return { valid: false, reason: 'Not your turn', action: a };
+  }
+  return { valid: true, action: a };
+}
