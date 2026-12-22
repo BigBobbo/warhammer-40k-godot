@@ -88,18 +88,32 @@ export function openStratagemWindows(w: WindowCtx, entries: WindowEntry[], resum
 /**
  * BasePhase._window_offers_for: the stratagems and datasheet abilities
  * (StratagemManager.get_all_window_offers) followed by the Custodes ka'tah
- * cards (codex hook; none for a codex-free army).
+ * cards (CustodesKatah.window_offers; none for a codex-free army). The
+ * `window_offers` hook name is shared with the detachment / ability sites:
+ * this site consults CustodesKatah only.
  */
 export function windowOffersFor(w: WindowCtx, player: number, windowId: string, ctx: Dict, katahOnly = false): Dict[] {
   const offers = katahOnly ? [] : getAllWindowOffers(w.ctx, w.state, player, windowId, ctx);
-  if (w.ctx.codex.has('use_katah')) unported('3 Codex: Adeptus Custodes', 'CustodesKatah.window_offers (window_offers hook name shared with the detachment / ability sites)');
+  offers.push(...katahWindowOffers(w, player, windowId, ctx));
   return offers;
 }
 
-/** BasePhase._queue_katah_reopen: only when a ka'tah card is still usable (codex). */
-function queueKatahReopen(w: WindowCtx, _player: number, _windowId: string, _ctx: Dict, _katahOnly: boolean): void {
-  if (!w.ctx.codex.has('use_katah')) return;
-  unported('3 Codex: Adeptus Custodes', 'BasePhase._queue_katah_reopen');
+const KATAH_SCRIPTS = ['CustodesKatah'] as const;
+
+function katahWindowOffers(w: WindowCtx, player: number, windowId: string, ctx: Dict): Dict[] {
+  return w.ctx.codex.concatOf('window_offers', KATAH_SCRIPTS, { ctx: w.ctx, state: w.state }, player, windowId, ctx) as Dict[];
+}
+
+/**
+ * BasePhase._queue_katah_reopen: re-open `windowId` for `player` next (front
+ * of the queue) after a ka'tah use with everything still offered; after a
+ * stratagem use (katahOnly) only when a ka'tah card is still usable there.
+ */
+function queueKatahReopen(w: WindowCtx, player: number, windowId: string, ctx: Dict, katahOnly: boolean): void {
+  if (!w.ctx.codex.sources('window_offers').some((src) => KATAH_SCRIPTS.includes(src.split('.')[0] as 'CustodesKatah'))) return;
+  const rctx = clone(ctx);
+  if (katahOnly && katahWindowOffers(w, player, windowId, rctx).length === 0) return;
+  setBase(w, '_window_queue', [{ player, window_id: windowId, ctx: rctx, katah_only: katahOnly }, ...(base(w.state)._window_queue as WindowEntry[])]);
 }
 
 const isKatahOfferId = (w: WindowCtx, sid: string): boolean => w.ctx.codex.any('is_katah_offer_id', { ctx: w.ctx, state: w.state }, sid);
@@ -229,6 +243,8 @@ export function applyWindowUse(w: WindowCtx, player: number, windowId: string, s
     const k = w.ctx.codex.first('use_katah', { ctx: w.ctx, state: w.state }, player, sid, tid, useCtx) as Dict | undefined;
     if (!isDict(k) || !k.success) return { success: false, error: gdStr(isDict(k) ? (k.error ?? "ka'tah use failed") : "ka'tah use failed"), diffs: [] };
     const name = gdStr(k.stratagem_name ?? sid);
+    // CustodesKatah.use_katah applies its diffs itself (Common.apply_diffs) and returns them.
+    w.tx.apply('mid_action', (k.diffs ?? []) as Change[]);
     setBase(w, '_window_last_result', { used: true, player, window_id: windowId, katah: true, stratagem_id: sid, target_unit_id: tid, stratagem_name: name, diffs: k.diffs ?? [] });
     return { success: true, diffs: (k.diffs ?? []) as Change[], paused: false, followup: {}, stratagem_name: name };
   }
