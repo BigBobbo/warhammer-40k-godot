@@ -1,0 +1,265 @@
+// One board, S4 (plan .llm/one-board-plan.md): the Combat Calc's board overlays as layer
+// producers over renderBoardSvg (SvgOptions.layers). Draw-only: each takes geometry in inches
+// (the calc's coordinates) and returns a BoardLayer whose markup is the calc's own
+// (the calc app's boardview.mjs, same elements, attributes and rounding), wrapped in the
+// layer group with units 'in'. Where the geometry comes from is the host's business: the calc
+// passes its tokens (`__calc.board().units`), the game and the what-if pass engine models
+// (layerModels, from a BoardView in board px).
+//
+//   rangeRingsLayer   boardview.mjs ring loop (`data-ring` groups: move / advance / charge / weapon ranges)
+//   detectRingLayer   the `detect` ring (who can see it: dashed, in the enemy's colour)
+//   screenLayer       screenSvg: 🛡 8" screen (Deep Strike / Infiltrators keep-out)
+//   arriveLayer       arriveSvg: where reserves can arrive (edge band, 8" holes, closed zone)
+//   dangerLayer       dangerSvg: where an army can shoot (hatched 1" squares, Advance hatching) and charge next turn
+//   trailsLayer       trailsSvg: each unit's move this turn (dotted line + inches / Adv / FB) and its charge
+//   startOutlineLayer the selected unit's bases where it started the turn (dashed), with the movement rings
+import type { BoardLayer, BoardLayerSlot } from './svg.ts';
+import type { BoardView, ModelView } from './view.ts';
+import { PX_PER_INCH } from './view.ts';
+
+/** A model base in inches: centre and the calc's footprint (`fp`: r circle, rx/ry oval, hw/hh rectangle). */
+export interface LayerModel {
+  x: number;
+  y: number;
+  fp: { r?: number; rx?: number; ry?: number; hw?: number; hh?: number };
+}
+
+/** The calc's player colours (boardview.mjs C.A / C.B). */
+export const CALC_COLORS: { readonly A: string; readonly B: string } = { A: '#2a78d6', B: '#d95926' };
+/** The calc's board (inches). */
+export const CALC_BOARD = { w: 44, h: 60 } as const;
+
+/** boardview.mjs f2: two decimals, as a JS number prints. */
+const f2 = (n: number): number => Math.round(n * 100) / 100;
+/** The calc's base reach added to a ring's radius: the base's largest half-extent along x. */
+const reach = (m: LayerModel): number => Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0);
+const circles = (models: readonly LayerModel[], r: number, extra = ''): string => models.map((m) => `<circle cx="${f2(m.x)}" cy="${f2(m.y)}" r="${f2(r + reach(m))}"${extra}/>`).join('');
+
+function layer(id: string, slot: BoardLayerSlot, svg: string): BoardLayer {
+  return { id, slot, units: 'in', svg };
+}
+
+/**
+ * Range rings of one unit (the union of per-model circles in one uniform tint): `kind` is the
+ * calc's ring key (move, advance, charge, a weapon range…), `radius` in inches, `from` where they
+ * are measured ('start': the unit's position at the start of the turn, for the movement rings).
+ */
+export function rangeRingsLayer(o: { kind: string; radius: number; models: readonly LayerModel[]; color: string; from?: 'here' | 'start'; slot?: BoardLayerSlot }): BoardLayer {
+  const svg = `<g opacity="0.16" data-ring="${o.kind}" data-r="${o.radius}" data-from="${o.from ?? 'here'}">${circles(o.models, o.radius, ` fill="${o.color}"`)}</g>`;
+  return layer(`ring-${o.kind}`, o.slot ?? 'under-units', svg);
+}
+
+/** The detection ring: only enemy models inside it can see the unit (dashed, in the enemy's colour). */
+export function detectRingLayer(o: { radius: number; models: readonly LayerModel[]; enemyColor: string; slot?: BoardLayerSlot }): BoardLayer {
+  const c = o.enemyColor;
+  const svg = `<g data-ring="detect" data-r="${o.radius}" fill="${c}" fill-opacity="0.05" stroke="${c}" stroke-width="0.12" stroke-dasharray="0.6 0.4">${circles(o.models, o.radius)}</g>`;
+  return layer('ring-detect', o.slot ?? 'under-units', svg);
+}
+
+/**
+ * 🛡 8" screen: everything within `range` (8") of one army's models, where the other army's Deep
+ * Strike (24.09) and Infiltrators (24.20) units cannot be set up. `side`: the calc's 'A' | 'B'.
+ */
+export function screenLayer(o: { side: string; models: readonly LayerModel[]; color: string; range?: number; slot?: BoardLayerSlot }): BoardLayer {
+  const R = o.range ?? 8;
+  const circ = circles(o.models, R);
+  const svg = `<g id="screen-layer" data-screen="${o.side}" data-r="${R}" data-n="${o.models.length}" pointer-events="none">`
+    + `<g opacity="0.14" fill="${o.color}">${circ}</g>`
+    + `<g fill="none" stroke="${o.color}" stroke-width="0.1" stroke-dasharray="0.6 0.4" opacity="0.7">${circ}</g></g>`;
+  return layer('screen', o.slot ?? 'under-units', svg);
+}
+
+/** Where reserves can arrive (the calc's arrivalZones result: 6" edge band, circles blocked within 8" of the enemy). */
+export interface ArriveZones {
+  band: number;
+  round: number;
+  zoneClosed: boolean;
+  blocked: ReadonlyArray<{ x: number; y: number; r: number }>;
+}
+
+/**
+ * Reserves arrival: hatched where any reserve can arrive (wholly within the edge band, 20.04), tinted
+ * anywhere for a Deep Strike unit (24.09), clear within 8" of the enemy and, before round 3, in the
+ * enemy's deployment zone (`zone`, inches).
+ */
+export function arriveLayer(o: { side: string; color: string; zones: ArriveZones; zone?: ReadonlyArray<readonly [number, number] | readonly number[]> | null; deepStrike: boolean; board?: { w: number; h: number }; slot?: BoardLayerSlot }): BoardLayer {
+  const { w, h } = o.board ?? CALC_BOARD;
+  const col = o.color, e = o.zones.band;
+  const holes = o.zones.blocked.map((c) => `<circle cx="${f2(c.x)}" cy="${f2(c.y)}" r="${f2(c.r)}"/>`).join('');
+  const band = `<rect x="0" y="0" width="${w}" height="${e}"/><rect x="0" y="${h - e}" width="${w}" height="${e}"/><rect x="0" y="0" width="${e}" height="${h}"/><rect x="${w - e}" y="0" width="${e}" height="${h}"/>`;
+  const closed = o.zones.zoneClosed && o.zone ? `<polygon points="${o.zone.map((q) => q.join(',')).join(' ')}"/>` : '';
+  const svg = `<defs><pattern id="arr-hatch" width="1.2" height="1.2" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.3" height="1.2" fill="${col}"/></pattern>`
+    + `<mask id="arr-any" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><rect x="0" y="0" width="${w}" height="${h}" fill="#fff"/><g fill="#000">${holes}</g></mask>`
+    + `<mask id="arr-edge" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><rect x="0" y="0" width="${w}" height="${h}" fill="#000"/><g fill="#fff">${band}</g><g fill="#000">${holes}${closed}</g></mask></defs>`
+    + `<g id="arrive-layer" data-for="${o.side}" data-round="${o.zones.round}" data-closed="${o.zones.zoneClosed ? 1 : 0}" data-blocked="${o.zones.blocked.length}" pointer-events="none">`
+    + (o.deepStrike ? `<rect data-arr="deep-strike" x="0" y="0" width="${w}" height="${h}" fill="${col}" opacity="0.13" mask="url(#arr-any)"/>` : '')
+    + `<rect data-arr="edge" x="0" y="0" width="${w}" height="${h}" fill="url(#arr-hatch)" opacity="0.5" mask="url(#arr-edge)"/></g>`;
+  return layer('arrive', o.slot ?? 'under-units', svg);
+}
+
+/** A square grid over the board (the calc's sight.shotReachCells): cells[i * rows + j] = column i, row j. */
+export interface CellGrid {
+  cols: number;
+  rows: number;
+  step: number;
+  cells: ArrayLike<number>;
+}
+
+/** boardview.mjs cellRects: one rectangle per run of marked squares down a column. */
+export function cellRects(v: CellGrid): string {
+  const out: string[] = [];
+  for (let i = 0; i < v.cols; i++) {
+    let j = 0;
+    while (j < v.rows) {
+      if (!v.cells[i * v.rows + j]) { j++; continue; }
+      let k = j;
+      while (k < v.rows && v.cells[i * v.rows + k]) k++;
+      out.push(`<rect x="${i * v.step}" y="${j * v.step}" width="${v.step}" height="${(k - j) * v.step}"/>`);
+      j = k;
+    }
+  }
+  return out.join('');
+}
+const countCells = (v: CellGrid): number => { let n = 0; for (let k = 0; k < v.cells.length; k++) if (v.cells[k]) n++; return n; };
+
+/**
+ * Danger next turn from one army: `shoot` — the squares it can shoot after a normal move (hatched),
+ * `shootAdvance` — the squares only its Assault weapons reach after an Advance (sparser, the other
+ * way); `charges` — per unit (in board order), its models and charge reach (move + the 2D6 total
+ * made with p >= 0.8 'likely' / 0.4 'possible', the calc's sight.chargeReach; null: no melee).
+ */
+export function dangerLayer(o: {
+  side: string;
+  color: string;
+  shoot?: CellGrid | null;
+  shootAdvance?: CellGrid | null;
+  charges?: ReadonlyArray<{ models: readonly LayerModel[]; likely: number | null; possible: number | null }>;
+  board?: { w: number; h: number };
+  slot?: BoardLayerSlot;
+}): BoardLayer {
+  const { w, h } = o.board ?? CALC_BOARD;
+  const col = o.color;
+  const likely: string[] = [], possible: string[] = [];
+  for (const u of o.charges ?? []) {
+    for (const m of u.models) {
+      const r = reach(m);
+      const cx = f2(m.x), cy = f2(m.y);
+      if (u.possible !== null) possible.push(`<circle cx="${cx}" cy="${cy}" r="${f2(u.possible + r)}"/>`);
+      if (u.likely !== null) likely.push(`<circle cx="${cx}" cy="${cy}" r="${f2(u.likely + r)}"/>`);
+    }
+  }
+  const shoot = o.shoot ?? null, adv = o.shootAdvance ?? null;
+  const advN = adv ? countCells(adv) : 0;
+  const svg = `<defs><filter id="dz-blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="0.5"/></filter>`
+    + `<clipPath id="dz-board"><rect x="0" y="0" width="${w}" height="${h}"/></clipPath>`
+    + `<pattern id="dz-hatch" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.3" height="1.4" fill="${col}"/></pattern>`
+    + `<pattern id="dz-hatch-adv" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.3" height="2" fill="${col}"/></pattern></defs>`
+    + `<g id="danger-layer" data-from="${o.side}" pointer-events="none" clip-path="url(#dz-board)">`
+    + (shoot ? `<g data-dz="shoot" data-cells="${countCells(shoot)}" data-total="${shoot.cells.length}" fill="url(#dz-hatch)" opacity="0.55">${cellRects(shoot)}</g>` : '')
+    + (adv && advN ? `<g data-dz="shoot-advance" data-cells="${advN}" fill="url(#dz-hatch-adv)" opacity="0.45">${cellRects(adv)}</g>` : '')
+    + `<g filter="url(#dz-blur)">`
+    + (possible.length ? `<g data-dz="charge-possible" fill="#c0392b" opacity="0.12">${possible.join('')}</g>` : '')
+    + (likely.length ? `<g data-dz="charge-likely" fill="#c0392b" opacity="0.2">${likely.join('')}</g>` : '')
+    + '</g></g>';
+  return layer('danger', o.slot ?? 'under-units', svg);
+}
+
+/** A base footprint as the calc draws it (boardview.mjs shapeSvg): round r, oval rx/ry, else a rectangle hw/hh. */
+export interface CalcFootprint {
+  shape?: string;
+  r?: number;
+  rx?: number;
+  ry?: number;
+  hw?: number;
+  hh?: number;
+  approx?: boolean;
+}
+
+/** boardview.mjs shapeSvg: one base at (x, y), rotated `rot` degrees (a round base never). */
+export function shapeSvg(fp: CalcFootprint, x: number, y: number, fill: string, stroke: string, sw: number, rot = 0): string {
+  if (rot && fp.shape !== 'round') return `<g transform="rotate(${f2(rot)} ${f2(x)} ${f2(y)})">${shapeSvg(fp, x, y, fill, stroke, sw)}</g>`;
+  if (fp.shape === 'round') return `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(fp.r ?? 0)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+  if (fp.shape === 'oval') return `<ellipse cx="${f2(x)}" cy="${f2(y)}" rx="${f2(fp.rx ?? 0)}" ry="${f2(fp.ry ?? 0)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+  const hw = fp.hw ?? 0, hh = fp.hh ?? 0;
+  return `<rect x="${f2(x - hw)}" y="${f2(y - hh)}" width="${f2(hw * 2)}" height="${f2(hh * 2)}" rx="0.3" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" ${fp.approx ? 'stroke-dasharray="0.4 0.25"' : ''}/>`;
+}
+
+/**
+ * Where the selected unit started the turn (the movement rings' origin), once it has moved away: its
+ * bases dashed, in its colour. `at`: the start position; `models`: offsets from it (dx, dy, fp, rot).
+ */
+export function startOutlineLayer(o: { unit: string; at: { x: number; y: number }; models: ReadonlyArray<{ dx: number; dy: number; fp: CalcFootprint; rot?: number }>; color: string; slot?: BoardLayerSlot }): BoardLayer {
+  const body = o.models.map((m) => shapeSvg(m.fp, m.dx, m.dy, 'none', o.color, 0.14, m.rot ?? 0)).join('').replaceAll('stroke-width="0.14"', 'stroke-width="0.14" stroke-dasharray="0.45 0.3"');
+  return layer('start-outline', o.slot ?? 'under-units', `<g data-start="${o.unit}" transform="translate(${f2(o.at.x)},${f2(o.at.y)})" opacity="0.8" pointer-events="none">${body}</g>`);
+}
+
+/** One unit's move this turn (the calc's unitTrails record). */
+export interface TrailRecord {
+  tk: string;
+  side: string;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  dist: number;
+  move: number;
+  how: 'adv' | 'fb' | null;
+  limit: number;
+  over: boolean;
+  advBy: number | null;
+  charge: { from: { x: number; y: number }; to: { x: number; y: number }; dist: number; need: number; over: boolean } | null;
+}
+/** The calc's move kinds (boardview.mjs HOW) and charge colours / maximum (engine.mjs CHARGE_MAX). */
+const HOW = { adv: { short: 'Adv', col: '#d35400' }, fb: { short: 'FB', col: '#7d3c98' } } as const;
+const CHARGE_COL = '#a93226';
+const CHARGE_MAX = 12;
+
+/**
+ * Move trails: per unit a dotted line from where it started the turn, labelled with the inches moved
+ * (Adv / FB in their own colour; red past its Move / Move + Advance), and a charge leg with the roll it
+ * needs. `fontK`: the label scale (the calc's zoom: 1 at the full board). `colors`: side -> colour.
+ */
+export function trailsLayer(o: { trails: readonly TrailRecord[]; fontK?: number; colors?: { [side: string]: string }; slot?: BoardLayerSlot }): BoardLayer {
+  const k = o.fontK ?? 1;
+  const colors: { [side: string]: string } = o.colors ?? CALC_COLORS;
+  if (!o.trails.length) return layer('trails', o.slot ?? 'over-units', '');
+  const out = ['<g id="board-trails" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
+  for (const r of o.trails) {
+    if (r.charge) {
+      const c = r.charge, cc = c.over ? '#e74c3c' : CHARGE_COL;
+      const txt = `⚔ ${c.dist.toFixed(1)}"${c.over ? ` > ${CHARGE_MAX}"` : ` ${c.need}+`}`;
+      const mx = c.from.x + (c.to.x - c.from.x) * 0.35, my = c.from.y + (c.to.y - c.from.y) * 0.35;
+      const fs = 0.85 * k, w = 0.55 * fs * txt.length + 0.9 * k, h = 1.3 * fs;
+      out.push(`<g data-charge-trail="${r.tk}" data-dist="${c.dist.toFixed(2)}" data-need="${c.need}" data-over="${c.over ? 1 : 0}">`
+        + `<line x1="${f2(c.from.x)}" y1="${f2(c.from.y)}" x2="${f2(c.to.x)}" y2="${f2(c.to.y)}" stroke="${cc}" stroke-width="${f2(0.2 * k)}" stroke-dasharray="${f2(0.9 * k)} ${f2(0.25 * k)}" stroke-linecap="round"/>`
+        + `<rect class="lbl" x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * k)}" fill="#ffffff" fill-opacity="0.92" stroke="${cc}" stroke-width="0.08"/>`
+        + `<text x="${f2(mx)}" y="${f2(my)}" font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="${cc}">${txt}</text></g>`);
+      if (r.dist < 0.05) continue;
+    }
+    const col = r.over ? '#c0392b' : r.how ? HOW[r.how].col : (colors[r.side] ?? '#888');
+    const txt = r.how === 'adv' && (r.advBy ?? 0) > 0 ? `Adv ${r.move}"+${r.advBy}"${r.over ? ` > ${r.limit}"` : ''}`
+      : `${r.how ? `${HOW[r.how].short} ` : ''}${r.dist.toFixed(1)}"${r.over ? ` > ${r.limit}"` : ''}`;
+    const mx = (r.from.x + r.to.x) / 2, my = (r.from.y + r.to.y) / 2;
+    const fs = 0.85 * k, w = 0.55 * fs * txt.length + 0.6 * k, h = 1.3 * fs;
+    out.push(`<g data-trail="${r.tk}" data-dist="${r.dist.toFixed(2)}" data-over="${r.over ? 1 : 0}" data-how="${r.how ?? ''}">`
+      + `<circle cx="${f2(r.from.x)}" cy="${f2(r.from.y)}" r="${f2(0.35 * k)}" fill="#ffffff" stroke="${col}" stroke-width="0.12"/>`
+      + `<line x1="${f2(r.from.x)}" y1="${f2(r.from.y)}" x2="${f2(r.to.x)}" y2="${f2(r.to.y)}" stroke="${col}" stroke-width="${f2(0.16 * k)}" stroke-dasharray="${r.how === 'adv' ? `${f2(0.6 * k)} ${f2(0.3 * k)}` : `${f2(0.15 * k)} ${f2(0.35 * k)}`}" stroke-linecap="round"/>`
+      + `<rect class="lbl" x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * k)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="0.08"/>`
+      + `<text x="${f2(mx)}" y="${f2(my)}" font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="${col}">${txt}</text></g>`);
+  }
+  out.push('</g>');
+  return layer('trails', o.slot ?? 'over-units', out.join(''));
+}
+
+/**
+ * Engine models (a BoardView, board px) as layer models in inches, for the game and the what-if:
+ * the alive models of `unitId`, or of every unit `owner` has when `unitId` is a player number.
+ * The footprint's x half-extent is the larger semi-axis (an oval or rectangle at any rotation
+ * reaches at most that far), so a ring never falls short of a base.
+ */
+export function layerModels(view: BoardView, which: string | number): LayerModel[] {
+  const ms: ModelView[] = typeof which === 'number' ? view.units.filter((u) => u.owner === which).flatMap((u) => u.models) : (view.units.find((u) => u.id === which)?.models ?? []);
+  return ms.filter((m) => m.alive).map((m) => {
+    const b = m.base;
+    const fp = b.type === 'circular' ? { r: b.r / PX_PER_INCH } : b.type === 'oval' ? { rx: Math.max(b.rx, b.ry) / PX_PER_INCH, ry: Math.min(b.rx, b.ry) / PX_PER_INCH } : { hw: Math.hypot(b.length, b.width) / 2 / PX_PER_INCH };
+    return { x: m.x / PX_PER_INCH, y: m.y / PX_PER_INCH, fp };
+  });
+}

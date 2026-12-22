@@ -1,7 +1,12 @@
 // @w40k/board — SVG board renderer (plan Phase 5.1). See README.md.
 export { boardView, PX_PER_INCH } from './view.ts';
 export type { BaseView, BoardView, ModelView, ObjectiveView, TerrainView, UnitView, ViewOptions, ZoneView } from './view.ts';
-export { renderBoardSvg, DEFAULT_COLORS, n as svgNumber, esc as svgEscape } from './svg.ts';
+export { renderBoardSvg, DEFAULT_COLORS, LAYER_SLOTS, n as svgNumber, esc as svgEscape } from './svg.ts';
+export type { BoardLayer, BoardLayerSlot } from './svg.ts';
+export { calcBoardView, calcTableToState, longAxisTurn } from './calc.ts';
+export type { CalcLiveTable, CalcTableDeps, CalcTableResult } from './calc.ts';
+export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
+export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord } from './layers.ts';
 export type { SvgOptions } from './svg.ts';
 export { stateAtAction, actionCount, actionLabel, PHASE_NAMES } from './bundle.ts';
 export type { BundleLike } from './bundle.ts';

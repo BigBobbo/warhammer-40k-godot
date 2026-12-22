@@ -85,3 +85,31 @@ test('svg: data hooks + number format', () => {
   assert.match(svg, /data-model="m1"/);
   assert.match(svg, /class="objective" data-objective=/);
 });
+
+test('svg layers (one board, S1): none = the same markup; each slot between the board\'s own layers; units \'in\' wraps markup in inches; layers let pointer events through unless interactive', () => {
+  const state = stateAtAction(B, CASES[1].n());
+  const plain = renderBoardSvg(state);
+  assert.equal(renderBoardSvg(state, { layers: [] }), plain, 'no layers: byte-identical (snapshots unchanged)');
+  const mark = (id: string) => `<circle data-mark="${id}" r="1"/>`;
+  const svg = renderBoardSvg(state, {
+    layers: [
+      { id: 'ruler', slot: 'over-labels', svg: mark('ruler') },
+      { id: 'rings', slot: 'under-units', svg: (v) => `<g data-units="${v.units.length}">${mark('rings')}</g>` },
+      { id: 'sight', slot: 'under-terrain', svg: mark('sight'), units: 'in' },
+      { id: 'zones2', slot: 'under-objectives', svg: mark('zones2') },
+      { id: 'trail', slot: 'over-units', svg: mark('trail'), interactive: true },
+    ],
+  });
+  const at = (needle: string): number => {
+    const i = svg.indexOf(needle);
+    assert.ok(i >= 0, needle);
+    return i;
+  };
+  // battlefield < zones < [under-terrain] < terrain < [under-objectives] < objectives < [under-units] < units < [over-units] < labels < [over-labels] < hud
+  const order = [at('class="zones"'), at('data-layer="sight"'), at('class="terrain"'), at('data-layer="zones2"'), at('class="objectives"'), at('data-layer="rings"'), at('class="units"'), at('data-layer="trail"'), at('class="labels"'), at('data-layer="ruler"'), at('class="hud"')];
+  assert.deepEqual([...order].sort((a, b) => a - b), order, 'slot order');
+  assert.ok(svg.includes('<g class="layer" data-layer="sight" pointer-events="none" transform="scale(40)">'), 'a layer in inches is scaled to board px');
+  assert.ok(svg.includes('<g class="layer" data-layer="ruler" pointer-events="none">'), 'an overlay over the units leaves the tokens clickable');
+  assert.ok(svg.includes('<g class="layer" data-layer="trail">'), 'an interactive layer takes pointer events');
+  assert.ok(svg.includes(`data-units="${boardView(state).units.length}"`), 'a layer function gets the BoardView');
+});

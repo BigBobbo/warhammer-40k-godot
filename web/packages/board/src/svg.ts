@@ -3,16 +3,39 @@
 // elements come in state order, so the output is snapshot-testable.
 //
 // Layers (bottom to top): battlefield, deployment zones, terrain, objective
-// control ranges, objective markers, model bases, unit labels, HUD. Every
+// control ranges, objective markers, model bases, unit labels, HUD; host overlay
+// layers (SvgOptions.layers: rulers, range rings, sight, plan trails, …) go into
+// named slots between them (one board for the calc, the game and the what-if). Every
 // interactive element carries data-* ids (data-unit, data-model, data-objective,
 // data-terrain) for the Phase 5 controllers and the e2e tests.
 
-import { boardView } from './view.ts';
+import { boardView, PX_PER_INCH } from './view.ts';
 import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
 
 type Dict = { [key: string]: any };
 
+/** Where a host overlay layer is drawn (between the board's own layers). */
+export type BoardLayerSlot = 'under-terrain' | 'under-objectives' | 'under-units' | 'over-units' | 'over-labels';
+export const LAYER_SLOTS: readonly BoardLayerSlot[] = ['under-terrain', 'under-objectives', 'under-units', 'over-units', 'over-labels'];
+
+/**
+ * A host overlay: SVG markup drawn in a slot, inside `<g class="layer" data-layer="id">`.
+ * `units`: the layer's coordinates — 'px' (board px, the default) or 'in' (inches, as the calc's
+ * overlays draw them: wrapped in `transform="scale(PX_PER_INCH)"`).
+ * A layer does not take pointer events (`pointer-events="none"`), so a ruler drawn over a unit
+ * leaves its token clickable and draggable; `interactive: true` lets the layer take them.
+ */
+export interface BoardLayer {
+  id: string;
+  slot: BoardLayerSlot;
+  svg: string | ((v: BoardView) => string);
+  units?: 'px' | 'in';
+  interactive?: boolean;
+}
+
 export interface SvgOptions extends ViewOptions {
+  /** Host overlay layers (none by default: the output is then unchanged). */
+  layers?: readonly BoardLayer[];
   /** Unit name labels at each unit's centre. Default true. */
   labels?: boolean;
   /** A one-line caption (round / player / phase) in the top-left corner. Default true. */
@@ -78,6 +101,16 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   const colors = opts.colors ?? DEFAULT_COLORS;
   const col = (p: number) => colors[p] ?? NEUTRAL;
   const out: string[] = [];
+  const layers = opts.layers ?? [];
+  const slot = (where: BoardLayerSlot): void => {
+    for (const l of layers) {
+      if (l.slot !== where) continue;
+      const body = typeof l.svg === 'function' ? l.svg(v) : l.svg;
+      const sc = l.units === 'in' ? ` transform="scale(${n(PX_PER_INCH)})"` : '';
+      const pe = l.interactive === true ? '' : ' pointer-events="none"';
+      out.push(`<g class="layer" data-layer="${esc(l.id)}"${pe}${sc}>${body}</g>`);
+    }
+  };
   const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
   out.push(`<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
@@ -89,6 +122,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   out.push('<g class="zones">');
   for (const z of v.zones) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
   out.push('</g>');
+  slot('under-terrain');
   out.push('<g class="terrain">');
   for (const t of v.terrain) {
     const fill = TERRAIN_FILL[t.type] ?? '#7d7466';
@@ -96,6 +130,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}" fill="${fill}" fill-opacity="${op}" stroke="#3b362d" stroke-width="2"/>`);
   }
   out.push('</g>');
+  slot('under-objectives');
   out.push('<g class="objectives">');
   for (const o of v.objectives) {
     const c = o.controller > 0 ? col(o.controller).fill : '#ffffff';
@@ -106,6 +141,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.markerR)}" fill="${c}" stroke="#2b2b2b" stroke-width="3"/>`);
   }
   out.push('</g>');
+  slot('under-units');
   out.push('<g class="units">');
   for (const u of v.units) {
     out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}">`);
@@ -113,6 +149,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     out.push('</g>');
   }
   out.push('</g>');
+  slot('over-units');
   if (opts.labels !== false) {
     out.push('<g class="labels" font-family="sans-serif" font-size="22" text-anchor="middle" pointer-events="none">');
     for (const u of v.units) {
@@ -121,6 +158,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     }
     out.push('</g>');
   }
+  slot('over-labels');
   if (opts.hud !== false) {
     const phase = PHASES[v.meta.phase] ?? `phase ${v.meta.phase}`;
     const text = `Round ${v.meta.round} · Player ${v.meta.activePlayer} · ${phase}${opts.caption ? ` · ${opts.caption}` : ''}`;

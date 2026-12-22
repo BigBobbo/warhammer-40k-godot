@@ -26,6 +26,7 @@ import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, esc, renderBoardSvg } from './svg.ts';
+import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
 import { scoreHtml, scoreView } from './hud.ts';
@@ -44,6 +45,8 @@ export interface BoardUIOptions {
   session: BoardSession;
   /** Extra HUD caption. */
   caption?: () => string;
+  /** Host overlay layers drawn on every render (renderBoardSvg `layers`); change them with setLayers. */
+  layers?: readonly BoardLayer[];
   /** Called after every state change (dispatch / undo). */
   onChange?: () => void;
   /** Board -> host: the selection changed (ui-kit panels follow it). */
@@ -150,9 +153,11 @@ export class BoardUI {
   /** History lengths before each user step (one Undo = one step). */
   #steps: number[] = [];
   #av: AvailableActions | null = null;
+  #layers: readonly BoardLayer[] = [];
 
   constructor(opts: BoardUIOptions) {
     this.opts = opts;
+    this.#layers = opts.layers ?? [];
     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
@@ -829,12 +834,18 @@ export class BoardUI {
 
   // ------------------------------------------------------------------ drawing
 
+  /** Replace the host overlay layers and redraw (a layer kept in the options would vanish on the next render otherwise). */
+  setLayers(layers: readonly BoardLayer[]): void {
+    this.#layers = layers;
+    this.render();
+  }
+
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
     this.#runAutoActions();
     this.#av = null;
-    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.() });
+    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
     board.dataset.hash = String(this.session.hash);
     board.dataset.phase = String(this.session.phase);
     board.dataset.history = String(this.session.history.length);
