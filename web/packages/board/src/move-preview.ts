@@ -1,0 +1,154 @@
+// Phase 5 movement readouts (MovementController parity, .llm/phase5-feature-matrix.md §4):
+// what the board draws while a unit is dragged in MOVEMENT — the budget-coloured
+// ruler, the over-range clamp, Godot's rejection reason, the remaining move and
+// range circle, the terrain penalty and (one model dragged) the coherency lines.
+// Every number comes from @w40k/engine/preview/movement (session Y3), which calls
+// the functions MovementPhase validates the drop with; this module only picks the
+// inputs (which model is measured, the move state) and draws.
+//
+// The state passed in is the MOVE state: for a unit not moving yet, the state
+// after its BEGIN_NORMAL_MOVE (as MovementController begins the move when a drag
+// starts), so the cap, the spent inches and the rejection are the move's own.
+
+import type { EngineContext } from '@w40k/engine/core';
+import {
+  clampMoveToBudget,
+  coherencyPreview,
+  dragBudgetForUnit,
+  effectiveMoveCap,
+  legCostInches,
+  modelMoveSpent,
+  moveRejection,
+  splitPathByBudget,
+} from '@w40k/engine/preview/movement';
+import type { CoherencyLine, DragRun } from '@w40k/engine/preview/movement';
+import { esc, n } from './svg.ts';
+
+type Dict = { [key: string]: any };
+type P = { x: number; y: number };
+
+export const PX_PER_INCH = 40;
+
+/** The colours MovementController's ruler uses (its CONFIRMED_GREEN / MARGINAL_YELLOW / INVALID_RED slots). */
+export const RUN_COLOURS: { readonly [slot: string]: string } = { CONFIRMED_GREEN: '#1ea84a', MARGINAL_YELLOW: '#e6b800', INVALID_RED: '#e01e1e' };
+
+export interface MovePreviewInput {
+  ctx: EngineContext;
+  /** The move state (see the module comment). */
+  state: Dict;
+  /** The moving unit (bodyguard of an attached group). */
+  unitId: string;
+  /** The measured model: the one grabbed (its own unit: the bodyguard or an attached character). */
+  sourceUnitId: string;
+  modelId: string;
+  /** Where the model was picked up (board px). */
+  from: P;
+  /** The pointer, as a model position (from + drag delta). */
+  cursor: P;
+  /** Clamp the destination to what the model can still reach (MovementController._clamp_move_to_budget). Default true. */
+  clamp?: boolean;
+  /** Only this model is dragged (Shift): the coherency preview applies. */
+  single?: boolean;
+}
+
+export interface MovePreview {
+  unitId: string;
+  sourceUnitId: string;
+  modelId: string;
+  from: P;
+  cursor: P;
+  /** The measured model's destination: the cursor, or the clamped point. */
+  dest: P;
+  clamped: boolean;
+  /** Budget-coloured runs from the pickup to the cursor (green ≤ M, yellow ≤ M + advance, red beyond). */
+  runs: DragRun[];
+  /** The move's cap (inches; after a pivot), null when the unit has no move. */
+  capInches: number | null;
+  /** Spent by the model before this drag (inches). */
+  spentInches: number;
+  /** This drag's cost to `dest` (terrain-aware) and its straight length (inches). */
+  costInches: number;
+  straightInches: number;
+  /** 13.06 terrain + vertical climb on the leg (costInches - straightInches). */
+  terrainPenaltyInches: number;
+  /** Left before this drag (the range circle) and after it, inches. */
+  leftBeforeInches: number | null;
+  leftAfterInches: number | null;
+  /** MovementController._compute_move_rejection at `dest` ('' = legal by the controller's checks). */
+  rejection: string;
+  /** One model dragged: lines to the unit's other models + the 03.03 verdict. */
+  coherency: { lines: CoherencyLine[]; coherent: boolean; status: string } | null;
+}
+
+/** The readouts for one drag position. */
+export function movePreview(i: MovePreviewInput): MovePreview {
+  const { ctx, state, unitId, modelId } = i;
+  const src = i.sourceUnitId !== unitId ? i.sourceUnitId : '';
+  const drag = { pickup: i.from };
+  const cap = effectiveMoveCap(state as never, unitId);
+  const dest = i.clamp === false || cap === null ? i.cursor : clampMoveToBudget(ctx, state as never, unitId, modelId, drag, i.cursor, src);
+  const clamped = Math.hypot(dest.x - i.cursor.x, dest.y - i.cursor.y) > 0.01;
+  const spent = modelMoveSpent(state as never, unitId, modelId, src);
+  const budget = dragBudgetForUnit(ctx, state as never, unitId);
+  const runs = budget === null ? [] : splitPathByBudget([i.from, i.cursor], spent, budget, (a, b) => legCostInches(ctx, state as never, unitId, a, b));
+  const cost = legCostInches(ctx, state as never, unitId, i.from, dest);
+  const straight = Math.hypot(dest.x - i.from.x, dest.y - i.from.y) / PX_PER_INCH;
+  const rejection = cap === null ? '' : moveRejection(ctx, state as never, unitId, modelId, drag, dest, src);
+  const coherency = i.single ? coherencyPreview(state as never, i.sourceUnitId, modelId, dest) : null;
+  return {
+    unitId,
+    sourceUnitId: i.sourceUnitId,
+    modelId,
+    from: i.from,
+    cursor: i.cursor,
+    dest,
+    clamped,
+    runs,
+    capInches: cap,
+    spentInches: spent,
+    costInches: cost,
+    straightInches: straight,
+    terrainPenaltyInches: Math.max(0, cost - straight),
+    leftBeforeInches: cap === null ? null : cap - spent,
+    leftAfterInches: cap === null ? null : cap - spent - cost,
+    rejection,
+    coherency,
+  };
+}
+
+const f1 = (x: number): string => x.toFixed(1);
+
+/** The overlay markup (board px): range circle, ruler runs, coherency lines, readout label. Drawn without pointer events. */
+export function movePreviewSvg(p: MovePreview): string {
+  const out: string[] = [`<g class="move-preview" data-unit="${esc(p.unitId)}" data-model="${esc(p.modelId)}" data-clamped="${p.clamped}" data-cost="${f1(p.costInches)}" data-left="${p.leftAfterInches === null ? '' : f1(p.leftAfterInches)}" data-penalty="${f1(p.terrainPenaltyInches)}" data-rejection="${esc(p.rejection)}" pointer-events="none">`];
+  if (p.leftBeforeInches !== null && p.leftBeforeInches > 0) {
+    out.push(`<circle class="range-circle" data-inches="${f1(p.leftBeforeInches)}" cx="${n(p.from.x)}" cy="${n(p.from.y)}" r="${n(p.leftBeforeInches * PX_PER_INCH)}" fill="#1ea84a" fill-opacity="0.06" stroke="#1ea84a" stroke-opacity="0.7" stroke-width="3" stroke-dasharray="10 8"/>`);
+  }
+  for (const r of p.runs) {
+    out.push(`<line class="ruler-run" data-slot="${r.color_slot}" data-inches="${f1(r.distance_inches)}" x1="${n(r.from.x)}" y1="${n(r.from.y)}" x2="${n(r.to.x)}" y2="${n(r.to.y)}" stroke="${RUN_COLOURS[r.color_slot] ?? '#888'}" stroke-width="6" stroke-linecap="round"/>`);
+  }
+  if (p.coherency) {
+    out.push(`<g class="coherency" data-coherent="${p.coherency.coherent}">`);
+    for (const l of p.coherency.lines) {
+      const c = l.in_coherency ? '#1ea84a' : '#e01e1e';
+      out.push(`<line class="coherency-line" data-model="${esc(l.model_id)}" data-in="${l.in_coherency}" data-inches="${f1(l.distance_inches)}" x1="${n(p.dest.x)}" y1="${n(p.dest.y)}" x2="${n(l.world_pos.x)}" y2="${n(l.world_pos.y)}" stroke="${c}" stroke-width="2" stroke-dasharray="${l.in_coherency ? '0' : '6 4'}" stroke-opacity="0.8"/>`);
+    }
+    out.push('</g>');
+  }
+  const lines: string[] = [];
+  lines.push(p.leftAfterInches === null ? `${f1(p.costInches)}"` : `${f1(p.costInches)}" · ${f1(Math.max(0, p.leftAfterInches))}" left`);
+  if (p.terrainPenaltyInches > 0.05) lines.push(`+${f1(p.terrainPenaltyInches)}" terrain`);
+  if (p.clamped) lines.push('clamped to the move');
+  if (p.coherency) lines.push(p.coherency.status);
+  // below-right of the measured model: the ghost's own engine reason is drawn above it
+  const x = p.dest.x + 30;
+  let y = p.dest.y + 56;
+  out.push(`<g class="move-readout" font-family="sans-serif" font-size="24" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="5">`);
+  for (const t of lines) {
+    const fill = t === 'Out of coherency' ? '#e01e1e' : t.startsWith('+') ? '#8a5a00' : '#1a1a1a';
+    out.push(`<text x="${n(x)}" y="${n(y)}" fill="${fill}">${esc(t)}</text>`);
+    y += 28;
+  }
+  out.push('</g></g>');
+  return out.join('');
+}

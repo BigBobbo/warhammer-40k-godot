@@ -29,6 +29,9 @@ import { baseShape, esc, renderBoardSvg } from './svg.ts';
 import { baseView, boardView } from './view.ts';
 import { deployAction, deploymentExtras, formationPositions } from './setup.ts';
 import { scoreHtml, scoreView } from './hud.ts';
+import type { EngineContext } from '@w40k/engine/core';
+import { movePreview, movePreviewSvg } from './move-preview.ts';
+import type { MovePreview } from './move-preview.ts';
 
 type Dict = { [key: string]: any };
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -93,6 +96,10 @@ interface Drag {
   dy: number;
   moved: boolean;
   verdict: Verdict | null;
+  /** MOVEMENT: the grabbed model (measured for the ruler / clamp / readouts) and the move state it is measured on. */
+  grab?: { src: string; modelId: string; from: { x: number; y: number } } | null;
+  moveState?: { state: Dict; ctx: EngineContext } | null;
+  preview?: MovePreview | null;
 }
 
 interface DiceEntry {
@@ -115,7 +122,7 @@ export class BoardUI {
   /** Recent dice / results, newest first. */
   dice: DiceEntry[] = [];
   /** Last drag outcome. */
-  last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null } | null = null;
+  last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null; preview?: MovePreview | null } | null = null;
   /** Last refusal of a button / click (the engine's reason). */
   error = '';
   /** DEPLOYMENT: the unit being placed (its formation follows the pointer; a click deploys it). */
@@ -140,6 +147,10 @@ export class BoardUI {
     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
+    // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
+    opts.board.ownerDocument?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.#drag) this.cancelDrag();
+    });
     opts.panel.addEventListener('click', (e) => this.#panelClick(e));
     this.render();
   }
@@ -546,6 +557,7 @@ export class BoardUI {
     const mg = (e.target as Element).closest('g.model');
     const only = e.shiftKey && mg ? new Set([`${clicked}/${mg.getAttribute('data-model') ?? ''}`]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null };
+    if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
     this.opts.board.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   }
@@ -593,7 +605,9 @@ export class BoardUI {
     d.dy = p.y - d.y0;
     if (!d.moved && Math.hypot(d.dx, d.dy) < 4) return;
     d.moved = true;
+    this.#measure(d);
     this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only);
+    this.#overlay(d.preview ?? null);
     if (!this.#raf) {
       this.#raf = requestAnimationFrame(() => {
         this.#raf = 0;
@@ -601,6 +615,7 @@ export class BoardUI {
         if (!cur) return;
         cur.verdict = this.#trial(cur.kind, cur.unitId, cur.dx, cur.dy, cur.only);
         this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only);
+        this.#overlay(cur.preview ?? null);
       });
     }
   }
@@ -628,8 +643,13 @@ export class BoardUI {
       if (p) {
         d.dx = p.x - d.x0;
         d.dy = p.y - d.y0;
+        this.#measure(d);
       }
       this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
+      if (this.last && !this.last.dispatched && d.preview) {
+        this.last.preview = d.preview;
+        this.#overlay(d.preview);
+      }
       return;
     }
     if (!down) return;
@@ -704,7 +724,10 @@ export class BoardUI {
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
     board.dataset.placing = this.placing;
-    if (this.last && !this.last.dispatched) this.#ghost(this.last.unitId, this.last.dx, this.last.dy, this.last.verdict, this.last.only ?? null);
+    if (this.last && !this.last.dispatched) {
+      this.#ghost(this.last.unitId, this.last.dx, this.last.dy, this.last.verdict, this.last.only ?? null);
+      this.#overlay(this.last.preview ?? null);
+    }
     this.#panel(targets);
   }
 
@@ -729,6 +752,62 @@ export class BoardUI {
     for (const c of this.chosen) this.#unitGroup(svg, c)?.classList.add('chosen');
     const fight = this.activeFight();
     if (fight?.target) this.#unitGroup(svg, fight.target)?.classList.add('chosen');
+  }
+
+  /** Drop the drag in progress without dispatching (Escape). */
+  cancelDrag(): void {
+    if (!this.#drag) return;
+    this.#drag = null;
+    this.#down = null;
+    if (this.#raf) {
+      cancelAnimationFrame(this.#raf);
+      this.#raf = 0;
+    }
+    this.render();
+  }
+
+  // ------------------------------------------------------------------ MOVEMENT readouts (move-preview.ts)
+
+  /** A MOVEMENT drag starts: the grabbed model and the move state it is measured on (a unit not moving yet: after its BEGIN_NORMAL_MOVE). */
+  #startMovePreview(d: Drag, clicked: string, modelId: string): void {
+    const st = this.state;
+    const src = clicked || d.unitId;
+    const models = ((st.units?.[src]?.models ?? []) as Dict[]).filter((m) => m.alive !== false && m.position);
+    const m = models.find((x) => String(x.id) === modelId) ?? models[0];
+    if (!m) return;
+    d.grab = { src, modelId: String(m.id), from: { x: Number(m.position.x), y: Number(m.position.y) } };
+    if (F.activeMove(st, d.unitId)) d.moveState = { state: st, ctx: this.session.ctx };
+    else {
+      const t = this.session.trialState?.([{ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: d.unitId }]);
+      d.moveState = t && t.verdict.valid ? { state: t.state, ctx: t.ctx } : null;
+    }
+  }
+
+  /** Measure the grabbed model at the pointer; clamps the drag (d.dx / d.dy) to what it can still reach. */
+  #measure(d: Drag): void {
+    if (!d.grab || !d.moveState) return;
+    const g = d.grab;
+    try {
+      d.preview = movePreview({ ctx: d.moveState.ctx, state: d.moveState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: g.from, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null });
+    } catch (err) {
+      d.preview = null;
+      console.warn('[board] move preview failed', err);
+      return;
+    }
+    d.dx = d.preview.dest.x - g.from.x;
+    d.dy = d.preview.dest.y - g.from.y;
+  }
+
+  /** The ruler / range circle / coherency / readout overlay (one at a time). */
+  #overlay(p: MovePreview | null): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    svg.querySelector('g.move-preview')?.remove();
+    if (!p) return;
+    const holder = document.createElementNS(SVGNS, 'g');
+    holder.innerHTML = movePreviewSvg(p);
+    const g = holder.firstElementChild;
+    if (g) svg.appendChild(g);
   }
 
   #ghost(unitId: string, dx: number, dy: number, v: Verdict | null, only: ReadonlySet<string> | null = null): void {

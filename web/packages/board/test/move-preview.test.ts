@@ -1,0 +1,74 @@
+// Phase 5 movement readouts (move-preview.ts over @w40k/engine/preview/movement) on cf_g01's
+// first live MOVEMENT (human seats): the move state of a unit not moving yet is the state after
+// its BEGIN_NORMAL_MOVE (LiveSession.trialState), as the board measures a drag.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
+import type { LiveSession } from '../src/index.ts';
+import { movePreview, movePreviewSvg, PX_PER_INCH } from '../src/move-preview.ts';
+import { B, engineTables } from './support/cf-g01.ts';
+
+type Dict = { [key: string]: any };
+const U = 'U_CUSTODIAN_GUARD_B';
+
+function setup(): { s: LiveSession; ms: { state: Dict; ctx: LiveSession['ctx'] }; m: Dict } {
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), { seats: 'human' });
+  const t = s.trialState([{ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: U }]);
+  assert.ok(t.verdict.valid, t.verdict.reason);
+  const m = (t.state.units[U].models as Dict[]).find((x) => x.alive !== false)!;
+  return { s, ms: { state: t.state, ctx: t.ctx }, m };
+}
+
+test('trialState: the scratch state after BEGIN_NORMAL_MOVE has the move; the session state is untouched', () => {
+  const { s, ms } = setup();
+  assert.ok(ms.state.phase_state.movement?.active_moves?.[U] ?? ms.state.phase_state?.movement, 'active move in the scratch state');
+  assert.equal(s.trial([{ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: U }]).valid, true);
+  assert.notEqual(ms.state, s.state);
+});
+
+test('a short drag: green ruler, cost = straight inches on open ground, left = cap - cost, not clamped', () => {
+  const { ms, m } = setup();
+  const from = { x: Number(m.position.x), y: Number(m.position.y) };
+  // try a few directions for a leg with no terrain penalty
+  let p = null as ReturnType<typeof movePreview> | null;
+  for (let a = 0; a < 16 && (p === null || p.terrainPenaltyInches > 0 || p.rejection !== ''); a++) {
+    const ang = (a * Math.PI) / 8;
+    p = movePreview({ ...ms, unitId: U, sourceUnitId: U, modelId: String(m.id), from, cursor: { x: from.x + 2 * PX_PER_INCH * Math.cos(ang), y: from.y + 2 * PX_PER_INCH * Math.sin(ang) } });
+  }
+  assert.ok(p);
+  assert.ok(p!.capInches !== null && p!.capInches > 2, `cap ${p!.capInches}`);
+  assert.equal(p!.clamped, false);
+  assert.ok(Math.abs(p!.costInches - 2) < 0.01, `cost ${p!.costInches}`);
+  assert.ok(Math.abs(p!.leftAfterInches! - (p!.capInches! - 2)) < 0.01);
+  assert.ok(p!.runs.length >= 1 && p!.runs.every((r) => r.color_slot === 'CONFIRMED_GREEN'), JSON.stringify(p!.runs.map((r) => r.color_slot)));
+  const svg = movePreviewSvg(p!);
+  assert.match(svg, /class="range-circle"/);
+  assert.match(svg, /data-slot="CONFIRMED_GREEN"/);
+  assert.match(svg, /left<\/text>/);
+});
+
+test('an over-range drag is clamped to the move; the ruler shows the red run beyond it', () => {
+  const { ms, m } = setup();
+  const from = { x: Number(m.position.x), y: Number(m.position.y) };
+  const p = movePreview({ ...ms, unitId: U, sourceUnitId: U, modelId: String(m.id), from, cursor: { x: from.x, y: from.y - 30 * PX_PER_INCH } });
+  assert.equal(p.clamped, true);
+  assert.ok(p.costInches <= p.capInches! + 0.05, `cost ${p.costInches} within cap ${p.capInches}`);
+  assert.ok(p.leftAfterInches! >= -0.05 && p.leftAfterInches! < 0.1, `left ${p.leftAfterInches}`);
+  assert.ok(p.runs.some((r) => r.color_slot === 'INVALID_RED'), 'red beyond the budget');
+  assert.match(movePreviewSvg(p), /data-clamped="true"/);
+  // unclamped: Godot's rejection names the cap
+  const q = movePreview({ ...ms, unitId: U, sourceUnitId: U, modelId: String(m.id), from, cursor: p.cursor, clamp: false });
+  assert.match(q.rejection, /^Movement exceeds .*cap/);
+});
+
+test('one model dragged: coherency lines to every other model + the verdict', () => {
+  const { ms, s, m } = setup();
+  const from = { x: Number(m.position.x), y: Number(m.position.y) };
+  const others = (s.state.units[U].models as Dict[]).filter((x) => x.alive !== false).length - 1;
+  const near = movePreview({ ...ms, unitId: U, sourceUnitId: U, modelId: String(m.id), from, cursor: { x: from.x + 4, y: from.y }, single: true });
+  assert.equal(near.coherency?.lines.length, others);
+  assert.equal(near.coherency?.coherent, true);
+  const far = movePreview({ ...ms, unitId: U, sourceUnitId: U, modelId: String(m.id), from, cursor: { x: from.x, y: from.y - 6 * PX_PER_INCH }, single: true, clamp: false });
+  assert.equal(far.coherency?.coherent, false, far.coherency?.status);
+  assert.match(movePreviewSvg(far), /Out of coherency/);
+});

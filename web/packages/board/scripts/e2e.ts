@@ -199,10 +199,69 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-live-legal-moved${SFX}.png`), fullPage: true });
   }
 
-  // an illegal drag: far beyond the movement cap
+  // Phase 5 movement readouts (MovementController parity, @w40k/engine/preview/movement):
+  // an over-range drag is clamped to the move; budget-coloured ruler, range circle, inches left; Escape cancels
   const ILLEGAL = 'U_CUSTODIAN_GUARD_A';
   const hBefore = await page.locator('#board').getAttribute('data-hash');
-  await drag(ILLEGAL, 60, 900, async () => {
+  {
+    const a = await screenOf(ILLEGAL);
+    const b = await screenOf(ILLEGAL, 60, 900);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 12 });
+    await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
+    const mp = page.locator('#board svg g.move-preview');
+    check((await mp.count()) === 1, 'move readouts drawn while dragging');
+    check((await mp.getAttribute('data-clamped')) === 'true', 'over-range drag: the ghost is clamped to the move');
+    check((await page.locator('#board svg g.move-preview line.ruler-run[data-slot="CONFIRMED_GREEN"]').count()) >= 1 && (await page.locator('#board svg g.move-preview line.ruler-run[data-slot="INVALID_RED"]').count()) >= 1, 'ruler: green within the move, red beyond');
+    const ring = Number((await page.locator('#board svg g.move-preview circle.range-circle').getAttribute('data-inches')) ?? 0);
+    check(ring > 0, `range circle: ${ring}" left`);
+    const left = Number((await mp.getAttribute('data-left')) ?? -1);
+    check(left >= 0 && left < 0.2, `clamped: ~0" left (${left})`);
+    check(((await mp.locator('text').allTextContents()).join(' ')).includes('left'), 'readout: inches used · left');
+    const ghostAt = await page.evaluate(() => (document.querySelector('#board svg g.ghost') as SVGGElement).getAttribute('transform'));
+    check(!!ghostAt && !ghostAt.includes('900'), `ghost not at the pointer (${ghostAt})`);
+    await page.screenshot({ path: join(out, `board-p5-move-clamped${SFX}.png`), fullPage: true });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    check((await page.locator('#board svg g.move-preview').count()) === 0 && (await page.locator('#board svg g.ghost').count()) === 0, 'Escape cancels the drag (no ghost, no readouts)');
+    check((await page.locator('#board').getAttribute('data-hash')) === hBefore, 'nothing dispatched by the cancelled drag');
+  }
+
+  // one model (Shift-drag): coherency lines to the unit's other models + the verdict
+  {
+    const m0 = await page.evaluate((u: string) => String((window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false).id), ILLEGAL);
+    const a = await screenOf(ILLEGAL);
+    const b = await screenOf(ILLEGAL, 0, -200);
+    await page.mouse.move(a.x, a.y);
+    await page.keyboard.down('Shift');
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 10 });
+    await page.waitForFunction(() => !!document.querySelector('#board svg g.move-preview'), undefined, { timeout: 10000 });
+    const lines = await page.locator('#board svg g.move-preview g.coherency line.coherency-line').count();
+    const others = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.filter((q: any) => q.alive !== false).length - 1, ILLEGAL);
+    check(lines === others, `coherency: a line to each other model (${lines}/${others}, model ${m0})`);
+    check((await page.locator('#board svg g.move-preview g.coherency').getAttribute('data-coherent')) === 'false' && ((await page.locator('#board svg g.move-preview text').allTextContents()).join(' ')).includes('Out of coherency'), 'coherency: 5" away is out of coherency (red lines + verdict)');
+    await page.screenshot({ path: join(out, `board-p5-move-coherency${SFX}.png`), fullPage: true });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    check((await page.locator('#board').getAttribute('data-hash')) === hBefore, 'cancelled: state unchanged');
+  }
+
+  // an illegal drop inside the move: a delta the engine refuses (overlap / wall / engagement)
+  const bad = await page.evaluate((u: string) => {
+    const { session, unitMoveActions } = (window as any).__board;
+    for (const r of [200, 160, 120, 80])
+      for (let a = 0; a < 24; a++) {
+        const dx = Math.round(r * Math.cos((a * Math.PI) / 12));
+        const dy = Math.round(r * Math.sin((a * Math.PI) / 12));
+        if (!session.trial(unitMoveActions(session.state, u, dx, dy, true)).valid) return [dx, dy];
+      }
+    return null;
+  }, ILLEGAL);
+  check(bad !== null, `an illegal move inside the cap exists for ${ILLEGAL} (${JSON.stringify(bad)})`);
+  await drag(ILLEGAL, bad?.[0] ?? 60, bad?.[1] ?? 900, async () => {
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'false', 'illegal drag: red ghost while dragging');
   });
   check((await page.locator('#move-result').getAttribute('data-valid')) === 'false', 'illegal drop rejected');

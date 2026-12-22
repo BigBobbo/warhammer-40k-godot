@@ -10,7 +10,7 @@ export { availableActionsFor, actionsForUnit, actionUnit, describeAction } from 
 export type { AvailableActions } from './actions.ts';
 export { unitMoveActions } from './move.ts';
 export { LiveSession, liveSessionFromBundle } from './session.ts';
-export type { BoardSession, ContextFactory, DispatchOutcome, EngineTables, HistoryEntry, LiveSessionOptions, Prologue, Verdict } from './session.ts';
+export type { BoardSession, ContextFactory, DispatchOutcome, EngineTables, HistoryEntry, LiveSessionOptions, Prologue, Verdict, TrialState } from './session.ts';
 export * as flows from './flows.ts';
 export * as setup from './setup.ts';
 export type { SaveFile, SessionRecipe, NewGameConfig, SetupTables } from './setup.ts';
@@ -18,3 +18,5 @@ export { NetBoardSession } from './net-session.ts';
 export type { NetClientLike, NetMessage } from './net-session.ts';
 export type { RoomDecision } from './session.ts';
 export type { BoardDraft, BoardMoveSpec } from './interact.ts';
+export { movePreview, movePreviewSvg, RUN_COLOURS } from './move-preview.ts';
+export type { MovePreview, MovePreviewInput } from './move-preview.ts';

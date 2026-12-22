@@ -66,6 +66,13 @@ export interface Verdict {
   failedAt: number;
 }
 
+/** A trial's verdict and the scratch state / context it left (never the session's own). */
+export interface TrialState {
+  verdict: Verdict;
+  state: Dict;
+  ctx: EngineContext;
+}
+
 const clone = <T>(v: T): T => structuredClone(v);
 
 /** What a dispatch reports back: a networked session may only know it was sent (success, no result yet). */
@@ -92,6 +99,8 @@ export interface BoardSession {
   readonly history: readonly HistoryEntry[];
   validate(action: Dict): Verdict;
   trial(actions: Dict[]): Verdict;
+  /** trial(), plus the scratch state and context the actions leave (read-only previews: a move before it is begun). */
+  trialState?(actions: Dict[]): TrialState;
   dispatch(action: Dict): DispatchOutcome;
   /** valid = applied (local) or sent (networked: the state changes when the results arrive). */
   dispatchAll(actions: Dict[]): Verdict;
@@ -191,15 +200,20 @@ export class LiveSession implements BoardSession {
 
   /** Run `actions` on a scratch copy (fresh context at the current RNG counter / decision cursor): would they all go through? */
   trial(actions: Dict[]): Verdict {
+    return this.trialState(actions).verdict;
+  }
+
+  /** trial(), returning the scratch state / context too (what the actions leave, up to the first refused one). */
+  trialState(actions: Dict[]): TrialState {
     const state = clone(this.state);
     const ctx = this.#make({ counter: this.ctx.seeds.counter, cursor: cursorOf(this.ctx), prime: false });
     for (let i = 0; i < actions.length; i++) {
       const v = verdict(ctx, state, actions[i]);
-      if (!v.valid) return { ...v, failedAt: i };
+      if (!v.valid) return { verdict: { ...v, failedAt: i }, state, ctx };
       const r = dispatch(ctx, state as never, actions[i] as never);
-      if (!r.success) return { valid: false, reason: r.error ?? 'failed', failedAt: i };
+      if (!r.success) return { verdict: { valid: false, reason: r.error ?? 'failed', failedAt: i }, state, ctx };
     }
-    return { valid: true, reason: '', failedAt: -1 };
+    return { verdict: { valid: true, reason: '', failedAt: -1 }, state, ctx };
   }
 
   /** Undo the last `n` actions: rebuild from the entry state and the rest of the history. */

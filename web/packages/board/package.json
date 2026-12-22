@@ -16,7 +16,8 @@
     "./setup": "./src/setup.ts",
     "./storage": "./src/storage.ts",
     "./scenario": "./src/scenario.ts",
-    "./net-session": "./src/net-session.ts"
+    "./net-session": "./src/net-session.ts",
+    "./move-preview": "./src/move-preview.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

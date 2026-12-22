@@ -17,7 +17,7 @@ import { createEngineContext } from '@w40k/engine/engine-context';
 import { SeedSource } from '@w40k/engine/rng';
 import { computeStateHash } from '@w40k/engine/state';
 import { engineVerdict } from './session.ts';
-import type { BoardSession, DispatchOutcome, EngineTables, HistoryEntry, RoomDecision, Verdict } from './session.ts';
+import type { BoardSession, DispatchOutcome, EngineTables, HistoryEntry, RoomDecision, TrialState, Verdict } from './session.ts';
 
 type Dict = { [key: string]: any };
 
@@ -103,15 +103,19 @@ export class NetBoardSession implements BoardSession {
 
   /** The actions on a scratch copy (local preview; the room decides). */
   trial(actions: Dict[]): Verdict {
+    return this.trialState(actions).verdict;
+  }
+
+  trialState(actions: Dict[]): TrialState {
     const state = structuredClone(this.state);
     const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: () => false, networked: true }, seeds: new SeedSource() });
     for (let i = 0; i < actions.length; i++) {
       const v = engineVerdict(ctx, state, actions[i]);
-      if (!v.valid) return { ...v, failedAt: i };
+      if (!v.valid) return { verdict: { ...v, failedAt: i }, state, ctx };
       const r = dispatch(ctx, state as never, actions[i] as never);
-      if (!r.success) return { valid: false, reason: r.error ?? 'failed', failedAt: i };
+      if (!r.success) return { verdict: { valid: false, reason: r.error ?? 'failed', failedAt: i }, state, ctx };
     }
-    return { valid: true, reason: '', failedAt: -1 };
+    return { verdict: { valid: true, reason: '', failedAt: -1 }, state, ctx };
   }
 
   dispatch(action: Dict): DispatchOutcome {
