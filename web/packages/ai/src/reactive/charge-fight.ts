@@ -230,6 +230,7 @@ export function areUnitsClose(a: Unit, b: Unit, maxInches: number): boolean {
 }
 
 /** _co_next_pick_waste_reason: needs the live FightSequencer (phase_state.fight.sequencer_11e). */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Godot's signature; the body is not ported (throws)
 function coNextPickWasteReason(_c: AiContext, _player: number, _candidate: string, _board: Dict): string {
   throw new NotPortedError('phases (phase_state)', 'AIDecisionMaker._co_next_pick_waste_reason (FIX_CO_NEXT_PICK: live FightPhase.sequencer_11e queries)');
 }
