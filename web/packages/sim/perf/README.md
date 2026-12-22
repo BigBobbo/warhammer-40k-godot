@@ -6,8 +6,8 @@ perf heads merged in order (`-X ours`), then the hand resolutions (embedded patc
 It ends by checking the tree hash, so everyone's tree is byte-identical.
 
     git worktree add --detach ../perf-tree origin/claude/w40k-sim   # any clean checkout
-    cp ../perf-tree/web/packages/sim/perf/perf-tree-7.sh /tmp/      # the script checks out the base: run a copy
-    cd ../perf-tree && bash /tmp/perf-tree-7.sh                     # -> "perf tree 7 OK: 37487c97…"
+    cp ../perf-tree/web/packages/sim/perf/perf-tree-8.sh /tmp/      # the script checks out the base: run a copy
+    cd ../perf-tree && bash /tmp/perf-tree-8.sh                     # -> "perf tree 8 OK: 69ba6e10…"  (then: cd web && npm install)
 
 Measure there with `web/packages/whatif/scripts/bench-game.ts` (s/game, `--check` hashes)
 and `exit-harness.ts` (3 options x 200, `--root`, `--until-round`). These scripts are
@@ -23,7 +23,8 @@ not part of any package build or test.
 | 5 | f26edf4ebf4f495d1ecfafa2d4e090a439e514d5 | claude/w40k-sim 4f424964 | tree 4 + AI2 79b73e47 + AI3 128cbcad + Y4 d4a5f37d + Y3 594da59a; bit-identical to tree 4 |
 | 6 | 57c9dd65722d4b78aadfe12cabd1f7c7c56df434 | claude/w40k-sim 4f424964 | tree 5 + AI1 d2a85c76 + AI3 90149c86 + AI2 2e83685a + Z5 80a63f37 + Y3 6d61aac7 (one leaving-phase rebuild, Y6 8accde0d folded) + Y6 87f2b955 + AI4 16eeaf29; sim games identical to the first tree-6 build b286ce97 (Y3 a2d26202); **not** bit-identical to tree 5 (Y6 ad045ff8b reads terrain polygons: new baselines) |
 | 7 | 37487c97254795a25d555c81a5cf424f12effd27 | C1 3759df668 (cp3 9e6965f2) | + claude/w40k-sim 30dec74f + the tree-6 heads not in cp3 (-X ours) + Y3 6f6fdd78 + AI1 2c143e836 + Y5 21643b2b + AI2 d3b23ad7 + Z3 9e5a44e55 + Z5 c02938c2; games identical to tree 6 |
-Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (7).
+| 8 | 69ba6e1065795159051d1754a6cd700b27d1e445 | epic-bell cp4 7195771ae | + claude/w40k-sim 404951e1 + Y6 73d486d7 + Y3 6780cf64 + AI1 9242879e1 + Y5 21643b2b + AI2 7619c124 + Z3 9e5a44e5 + Z5 d3619514 + Y1 5d058a3d + Y4 351bab81 + Z4 179995fa + AI3 51ed3f80; games identical to trees 6 / 7 |
+Tree 1 cannot play a full game (no Y1 scoring availableActions); on tree 2 ironhands stops at R3 (SM Shadow Masters ai_decide). Use the newest tree (8).
 
 ## Tree 2 measurements (4 cores, idle; policy ai)
 
@@ -140,3 +141,18 @@ Pool idle (Z5 guided shards): 0.4–0.7% on full games, 2–2.5% after 1 round.
 Gates on tree 7: sim 74/74 (the two stale scenarios-ai pins pass with cp3's version), whatif 28/28, engine `*segments*` + `charge*` 120/120.
 
 Profiles: `tree-7/profile-<root>.md`. Lever map, per-step attribution and what tree 7 bought: `tree-7/lever-map.md`.
+
+## Tree 8 measurements (4 cores = all, idle; policy ai)
+
+**Build:**
+- Base epic-bell checkpoint 4 (7195771ae). cp4 alone plays the tree-5 games: it lacks Y6's terrain-polygon fix ad045ff8b. So Y6 73d486d7 is merged first, and every later step is checked against `tree-7/perf7-*.json`.
+- Hand resolutions are listed in the `perf-tree-8.sh` header.
+
+**Gates:** `tsc -b` clean (after `npm install`, for the new game-test workspace); sim 74/74; whatif 31/31; engine segments / charge / epoch / eligibility / engagement / objective 297/297.
+
+| root | 3x200 full (A/B vs tree 7) | after 1 round | after 2 rounds |
+|---|---|---|---|
+| orks-vs-custodes | **127.7 s** (123.0 / 132.5; tree 7 145.1 / 152.0) | 34.8 s | 75.0 s |
+| ironhands-vs-wolves | **311.0 s** (tree 7 417.0) | 42.0 s | 149.4 s |
+
+Profiles: `tree-8/profile-<root>.md`. Lever map, registry and remaining gap: `tree-8/lever-map.md`.
