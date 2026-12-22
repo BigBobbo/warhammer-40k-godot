@@ -1046,6 +1046,21 @@ export class BoardUI {
     return preview;
   }
 
+  /**
+   * AllocationGroupOverlay step 2 (_on_reroll_die_pressed / _on_keep_rolls_pressed): re-roll failed save die `die`
+   * with the Command Re-roll (1 CP), or keep the rolls (null). The preview is rebuilt from the same seed with the
+   * decision, so the dice shown are the ones ALLOCATE_SAVES {command_reroll: {die_index}} will roll.
+   */
+  rerollSaveDie(die: number | null): F.SavesPreview | null {
+    const ms = this.#manualSaves;
+    if (!ms || !ms.preview.batches.some((b) => b.step === 'reroll')) return null;
+    if (die !== null && !ms.preview.batches[0].failedDice.includes(die)) return null;
+    const preview = F.savesPreview(this.session.ctx, this.state, ms.preview.seed, die);
+    this.#manualSaves = preview ? { preview, picks: preview.batches.map(() => new Set<number>()) } : null;
+    this.render();
+    return preview;
+  }
+
   /** The group of batch `bi` that `vi` can be picked in (a candidate, not locked), '' when none. */
   #pickGroup(bi: number, vi: number): string {
     const b = this.#manualSaves?.preview.batches[bi];
@@ -1094,11 +1109,18 @@ export class BoardUI {
     const ms = this.#manualSaves;
     if (!ms) return '<div id="manual-saves"><button data-ui="manual-saves" id="allocate-manually" title="Roll the saves, then choose which models are removed (AllocationGroupOverlay)">Allocate wounds manually</button></div>';
     const p = ms.preview;
+    const anyReroll = p.batches.some((b) => b.step === 'reroll');
     const anyPick = p.batches.some((b) => b.step === 'pick');
-    const out: string[] = [`<div id="manual-saves" data-step="${anyPick ? 'pick' : 'done'}" data-seed="${p.seed}" data-batches="${p.batches.length}">`];
+    const out: string[] = [`<div id="manual-saves" data-step="${anyReroll ? 'reroll' : anyPick ? 'pick' : 'done'}" data-seed="${p.seed}" data-batches="${p.batches.length}">`];
     p.batches.forEach((b, bi) => {
-      out.push(`<div class="save-batch" data-batch="${bi}" data-step="${esc(b.step)}" data-target="${esc(b.targetId)}"><b>Saves for ${esc(this.#name(b.targetId))}</b> <span class="dice">${b.rolls.map((r) => `<span class="die">${r}</span>`).join('')}</span> — ${b.failed} failed, ${b.casualties} casualt${b.casualties === 1 ? 'y' : 'ies'}`);
-      if (b.step === 'pick') {
+      const dice = b.step === 'reroll'
+        ? b.rolls.map((r, i) => (b.failedDice.includes(i) ? `<button class="die failed" data-ui="save-reroll" data-die="${i}" title="Failed save (rolled ${r}) — click to re-roll (1 CP)">${r}</button>` : `<span class="die passed" title="Passed save (rolled ${r})">${r}</span>`)).join('')
+        : b.rolls.map((r, i) => `<span class="die${b.reroll?.die === i ? ' rerolled' : ''}">${r}</span>`).join('');
+      out.push(`<div class="save-batch" data-batch="${bi}" data-step="${esc(b.step)}" data-target="${esc(b.targetId)}"><b>Saves for ${esc(this.#name(b.targetId))}</b> <span class="dice">${dice}</span>${b.step === 'reroll' ? '' : ` — ${b.failed} failed, ${b.casualties} casualt${b.casualties === 1 ? 'y' : 'ies'}`}`);
+      if (b.reroll) out.push(`<div class="save-reroll-done" data-die="${b.reroll.die}" data-original="${b.reroll.original}" data-new="${b.reroll.new}">Command Re-roll (1 CP): die ${b.reroll.die + 1} ${b.reroll.original} → ${b.reroll.new}</div>`);
+      if (b.step === 'reroll') {
+        out.push('<div class="save-reroll-hint">COMMAND RE-ROLL (1 CP): click a failed save die to re-roll it, or keep the rolls.</div>');
+      } else if (b.step === 'pick') {
         for (const gid of Object.keys(b.required)) {
           const need = b.required[gid] - b.locked[gid].length;
           const got = this.#picked(bi, gid);
@@ -1107,7 +1129,8 @@ export class BoardUI {
       }
       out.push('</div>');
     });
-    out.push(anyPick ? `<button data-ui="save-confirm" id="confirm-removal"${this.#picksComplete() ? '' : ' disabled'}>Confirm removal</button> <button data-ui="save-auto" id="auto-pick">Auto-pick</button>` : '<button data-ui="save-confirm" id="confirm-removal">Apply</button>');
+    if (anyReroll) out.push('<button data-ui="save-keep" id="keep-rolls">Keep Rolls</button>');
+    else out.push(anyPick ? `<button data-ui="save-confirm" id="confirm-removal"${this.#picksComplete() ? '' : ' disabled'}>Confirm removal</button> <button data-ui="save-auto" id="auto-pick">Auto-pick</button>` : '<button data-ui="save-confirm" id="confirm-removal">Apply</button>');
     out.push(' <button data-ui="save-cancel">Cancel</button></div>');
     return out.join('');
   }
@@ -1497,6 +1520,8 @@ export class BoardUI {
     else if (ui === 'box-select') this.armBoxSelect();
     else if (ui === 'manual-saves') this.startManualSaves();
     else if (ui === 'save-pick') this.toggleSavePick(Number(t.dataset.vi), Number(t.dataset.batch ?? 0));
+    else if (ui === 'save-reroll') this.rerollSaveDie(Number(t.dataset.die));
+    else if (ui === 'save-keep') this.rerollSaveDie(null);
     else if (ui === 'save-confirm') this.confirmManualSaves(false);
     else if (ui === 'save-auto') this.confirmManualSaves(true);
     else if (ui === 'save-cancel') {

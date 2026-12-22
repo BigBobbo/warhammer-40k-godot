@@ -23,11 +23,15 @@ function shot() {
 test('savesPreview: the dice ALLOCATE_SAVES {rng_seed} rolls; the picks go in casualty_picks and are the models removed', () => {
   const s = shot();
   assert.equal(F.savesPreview(s.ctx, s.state, 1)?.batches[0].targetId, 'U_GRETCHIN_A');
-  const pv = F.savesPreview(s.ctx, s.state, 1)!;
+  const first = F.savesPreview(s.ctx, s.state, 1)!;
+  assert.equal(first.batches[0].step, 'reroll', 'the defender (3 CP) is offered the Command Re-roll first');
+  const pv = F.savesPreview(s.ctx, s.state, 1, null)!; // Keep Rolls
   const p = pv.batches[0];
   assert.equal(pv.batches.length, 1, 'shooting: the first pending batch');
-  assert.deepEqual(F.savesPreview(s.ctx, s.state, 1)!.batches[0].rolls, p.rolls, 'same seed, same dice');
+  assert.deepEqual(p.rolls, first.batches[0].rolls, 'Keep Rolls: the same dice');
+  assert.deepEqual(F.savesPreview(s.ctx, s.state, 1, null)!.batches[0].rolls, p.rolls, 'same seed, same dice');
   assert.equal(p.step, 'pick');
+  assert.equal(p.reroll, null);
   const gid = Object.keys(p.required)[0];
   const need = p.required[gid] - p.locked[gid].length;
   const free = p.members[gid].filter((v) => p.candidates.includes(v) && !p.locked[gid].includes(v));
@@ -45,7 +49,7 @@ test('savesPreview: the dice ALLOCATE_SAVES {rng_seed} rolls; the picks go in ca
 
 test('savesPreview: a wrong pick count is refused by the engine (the overlay never sends one)', () => {
   const s = shot();
-  const p = F.savesPreview(s.ctx, s.state, 1)!.batches[0];
+  const p = F.savesPreview(s.ctx, s.state, 1, null)!.batches[0];
   const gid = Object.keys(p.required)[0];
   const free = p.members[gid].filter((v) => p.candidates.includes(v) && !p.locked[gid].includes(v));
   const r = s.dispatch({ type: 'ALLOCATE_SAVES', player: p.defender, payload: { rng_seed: 1, casualty_picks: free.slice(0, 1) } });
@@ -83,4 +87,32 @@ test('savesPreview FIGHT: every pending melee batch rolled ahead; ALLOCATE_SAVES
   assert.ok(s.dispatch(a).success);
   const saves = ((s.state.phase_state.fight.dice_log ?? []) as Dict[]).filter((d) => d.context === 'save');
   assert.deepEqual(saves.slice(-pv.batches.length).map((d) => d.rolls_raw), pv.batches.map((b) => b.rolls), 'the phase rolled the previewed dice');
+});
+
+test('savesPreview: Command Re-roll of a failed save die — the previewed re-roll is the one ALLOCATE_SAVES {command_reroll} rolls, and it costs 1 CP', () => {
+  const s = shot();
+  const pv0 = F.savesPreview(s.ctx, s.state, 1)!;
+  const b0 = pv0.batches[0];
+  assert.equal(b0.step, 'reroll');
+  assert.ok(b0.failedDice.length > 0 && b0.failedDice.length === b0.failed, 'every failed die is offered');
+  assert.equal(F.savesPreview(s.ctx, s.state, 1, b0.rolls.findIndex((_r, i) => !b0.failedDice.includes(i))), null, 'a passed die cannot be re-rolled');
+  const die = b0.failedDice[0];
+  const pv = F.savesPreview(s.ctx, s.state, 1, die)!;
+  const b = pv.batches[0];
+  assert.deepEqual(b.reroll && { die: b.reroll.die, original: b.reroll.original }, { die, original: b0.rolls[die] });
+  assert.equal(b.rolls[die], b.reroll!.new);
+  assert.ok(b.step === 'pick' || b.step === 'done');
+  const picks = b.step === 'pick' ? Object.keys(b.required).flatMap((g) => b.members[g].filter((v) => b.candidates.includes(v) && !b.locked[g].includes(v)).slice(0, b.required[g] - b.locked[g].length)) : null;
+  const a = F.manualSavesAction(pv, [picks]);
+  assert.deepEqual((a.payload as Dict).command_reroll, { die_index: die });
+  const def = String(b.defender);
+  const cp0 = Number(s.state.players[def].cp);
+  const alive = (): number => (s.state.units[b.targetId].models as Dict[]).filter((m) => m.alive !== false).length;
+  const alive0 = alive();
+  const r = s.dispatch(a);
+  assert.ok(r.success, r.error);
+  assert.equal(Number(s.state.players[def].cp), cp0 - 1, 'the Command Re-roll costs 1 CP');
+  assert.equal(alive0 - alive(), b.casualties, 'the casualties are the previewed (post re-roll) ones');
+  const save = ((s.state.phase_state.shooting.dice_log ?? []) as Dict[]).filter((d) => /save/.test(String(d.context))).at(-1)!;
+  assert.deepEqual(save.rolls_raw, b.rolls, 'the logged save dice carry the re-rolled die');
 });

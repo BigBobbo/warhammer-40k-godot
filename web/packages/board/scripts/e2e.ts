@@ -31,6 +31,7 @@ const url = server.resolvedUrls.local[0];
 interface Loc {
   first(): Loc;
   last(): Loc;
+  nth(i: number): Loc;
   isChecked(): Promise<boolean>;
   isDisabled(): Promise<boolean>;
   evaluateAll<T>(fn: (els: Element[]) => T): Promise<T>;
@@ -941,6 +942,20 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate(() => { (window as any).__board.ui.nextSavesSeed = 1; });
     await am.click();
     const ms = page.locator('#manual-saves');
+    // AllocationGroupOverlay step 2: the defender (3 CP) is offered the Command Re-roll on a failed save die
+    const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp));
+    const failedDice = ms.locator('button.die.failed[data-ui="save-reroll"]');
+    check((await ms.getAttribute('data-step')) === 'reroll' && (await failedDice.count()) > 0 && (await page.locator('#keep-rolls').count()) === 1 && (await page.locator('#confirm-removal').count()) === 0,
+      `the saves are rolled (${(await ms.locator('.die').allTextContents()).join(' ')}); COMMAND RE-ROLL (1 CP) offered on ${await failedDice.count()} failed dice, Keep Rolls shown`);
+    await page.screenshot({ path: join(out, `board-p5-save-reroll${SFX}.png`), fullPage: true });
+    const rerollDie = Number(await failedDice.first().getAttribute('data-die'));
+    const rerollFrom = Number(await failedDice.first().textContent());
+    await failedDice.first().click();
+    const done = ms.locator('.save-reroll-done');
+    const rerollTo = Number(await done.getAttribute('data-new'));
+    check((await done.count()) === 1 && Number(await done.getAttribute('data-die')) === rerollDie && Number(await done.getAttribute('data-original')) === rerollFrom
+      && Number((await ms.locator('.save-batch .die').nth(rerollDie).textContent())) === rerollTo && (await ms.getAttribute('data-step')) === 'pick',
+      `a click on failed die ${rerollDie + 1} re-rolls it (${rerollFrom} → ${rerollTo}); then the pick step`);
     check((await ms.getAttribute('data-step')) === 'pick' && (await ms.locator('.die').count()) > 0, `the saves are rolled first (${(await ms.locator('.die').allTextContents()).join(' ')}), then the pick step`);
     const grp = ms.locator('.save-group').first();
     const need = Number(await grp.getAttribute('data-need'));
@@ -973,8 +988,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const s = (window as any).__board.session;
       const h = s.history;
       const a = h.slice().reverse().find((x: any) => x.action.type === 'ALLOCATE_SAVES').action;
-      return { payload: a.payload, dead: ms.map((m: any) => s.state.units[m.unitId].models.find((q: any) => String(q.id) === m.modelId).alive === false) };
+      return { payload: a.payload, cp: Number(s.state.players['2'].cp), dead: ms.map((m: any) => s.state.units[m.unitId].models.find((q: any) => String(q.id) === m.modelId).alive === false) };
     }, [...realPicked, sparedModel]);
+    check(after.payload.command_reroll?.die_index === rerollDie && after.cp === cp0 - 1, `ALLOCATE_SAVES carries command_reroll {die_index: ${rerollDie}}; the defender paid 1 CP (${cp0} → ${after.cp})`);
     check(!picked.includes(spared), 'the first candidate is not picked');
     check(after.payload.rng_seed === 1 && JSON.stringify(after.payload.casualty_picks) === JSON.stringify([...picked].sort((a, b) => a - b)), `ALLOCATE_SAVES {rng_seed: 1, casualty_picks: ${JSON.stringify(after.payload.casualty_picks)}}`);
     check(after.dead.slice(0, -1).every(Boolean) && after.dead[after.dead.length - 1] === false, `exactly the picked models are removed (${realPicked.map((m: any) => m.label).join(', ')}); ${sparedModel.label}, not picked, survives`);

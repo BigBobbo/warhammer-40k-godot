@@ -25,7 +25,8 @@ import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
-import { buildAttachedAllocationUnit11e, startAllocation } from '@w40k/engine/damage';
+import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
+import { isCommandRerollAvailable } from '@w40k/engine/stratagems';
 import { GodotRng } from '@w40k/engine/rng';
 import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
 
@@ -294,8 +295,12 @@ export interface SavesBatchPreview {
   rolls: number[];
   failed: number;
   casualties: number;
-  /** 'pick': the defender picks casualties; 'done': nothing to choose */
+  /** 'reroll': Command Re-roll offered on a failed die (shooting); 'pick': the defender picks casualties; 'done': nothing to choose */
   step: string;
+  /** step 'reroll': the failed save dice (indices into rolls) a Command Re-roll may take */
+  failedDice: number[];
+  /** the Command Re-roll taken in this preview (decision `reroll`), else null */
+  reroll: { die: number; original: number; new: number } | null;
   /** group id -> casualties to pick there / its locked (pre-wounded) models / its members (virtual model indices) */
   required: { [gid: string]: number };
   locked: { [gid: string]: number[] };
@@ -312,6 +317,8 @@ export interface SavesPreview {
   phase: number;
   defender: number;
   batches: SavesBatchPreview[];
+  /** the re-roll decision this preview was built with: undefined = not yet made, null = Keep Rolls, n = re-roll die n */
+  rerollDecision?: number | null;
 }
 
 /**
@@ -321,7 +328,7 @@ export interface SavesPreview {
  * one GodotRng(seed) drawn through every pending melee batch in order on the unchanged state (processApplyMeleeSaves).
  * The defender's picks then go in casualty_picks (shooting) / allocations[i].casualty_picks (fight). null: no saves.
  */
-export function savesPreview(ctx: EngineContext, state: Dict, seed: number): SavesPreview | null {
+export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rerollDecision?: number | null): SavesPreview | null {
   const phase = Number(state.meta?.phase);
   const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
   if (!Array.isArray(pending) || pending.length === 0) return null;
@@ -332,8 +339,18 @@ export function savesPreview(ctx: EngineContext, state: Dict, seed: number): Sav
   for (const sd of phase === Phase.SHOOTING ? pending.slice(0, 1) : pending) {
     const targetId = String(sd.target_unit_id ?? '');
     const defender = Number(work.units?.[targetId]?.owner ?? 0);
-    const st = startAllocation(env, sd as never, defender, {}, work, rng, {});
+    // ShootingPhase allocateSavesSummaries offers the save Command Re-roll (AllocationGroupOverlay step 2); the fight does not.
+    const commandRerollAvailable = phase === Phase.SHOOTING && isCommandRerollAvailable(ctx, state as never, defender, targetId).available;
+    const st = startAllocation(env, sd as never, defender, {}, work, rng, { commandRerollAvailable });
     if (!st.session || !st.batch) return null;
+    let batch = st.batch;
+    const failedDice = st.session.step === 'reroll' ? failedRollIndices(batch, st.session.current_rolls) : [];
+    if (st.session.step === 'reroll' && rerollDecision !== undefined) {
+      const r = rerollSave(env, st.session, rerollDecision, work, rng, {});
+      if (!r.batch) return null;
+      batch = r.batch;
+    }
+    const cr = st.session.command_reroll;
     const virt = buildAttachedAllocationUnit11e(env, targetId, work);
     const models: SavesBatchPreview['models'] = {};
     virt.sources.forEach((src, vi) => {
@@ -343,16 +360,20 @@ export function savesPreview(ctx: EngineContext, state: Dict, seed: number): Sav
     });
     const pick = st.session.pick;
     batches.push({
-      targetId, defender, rolls: [...st.session.current_rolls], failed: Number(st.batch.saves_failed ?? 0), casualties: Number(st.batch.casualties ?? 0), step: st.session.step,
+      targetId, defender, rolls: [...st.session.current_rolls], failed: Number(batch.saves_failed ?? 0), casualties: Number(batch.casualties ?? 0), step: st.session.step,
+      failedDice, reroll: cr ? { die: cr.die_index, original: cr.original, new: cr.new } : null,
       required: pick?.required ?? {}, locked: pick?.locked ?? {}, members: pick?.members ?? {}, candidates: pick?.candidates ?? [], models,
     });
   }
-  return { seed, phase, defender: batches[0]?.defender ?? 0, batches };
+  return { seed, phase, defender: batches[0]?.defender ?? 0, batches, ...(rerollDecision !== undefined ? { rerollDecision } : {}) };
 }
 
 /** ALLOCATE_SAVES for a preview: the picks per batch (null / auto = the engine's Auto-pick), with the preview's seed. */
 export function manualSavesAction(p: SavesPreview, picks: ReadonlyArray<readonly number[] | null>): Dict {
-  const one = (i: number): Dict => (p.batches[i]?.step === 'pick' && picks[i] ? { casualty_picks: [...picks[i]!].sort((a, b) => a - b) } : {});
+  const one = (i: number): Dict => ({
+    ...(p.batches[i]?.reroll ? { command_reroll: { die_index: p.batches[i].reroll!.die } } : {}),
+    ...(p.batches[i]?.step === 'pick' && picks[i] ? { casualty_picks: [...picks[i]!].sort((a, b) => a - b) } : {}),
+  });
   if (p.phase === Phase.FIGHT) return { type: 'ALLOCATE_SAVES', player: p.defender, payload: { rng_seed: p.seed, allocations: p.batches.map((_b, i) => one(i)) } };
   return { type: 'ALLOCATE_SAVES', player: p.defender, payload: { rng_seed: p.seed, ...one(0) } };
 }
