@@ -21,7 +21,7 @@ const MISSION = 'a_tempting_target';
 /** A toy phase whose actions raise and answer decisions the way the engine does (flags in state + a decision_required event). */
 const toy: PhaseHandler = {
   phase: Phase.COMMAND,
-  actionTypes: new Set(['OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND']),
+  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND']),
   validate: (_c, state, a: Action) => {
     if (a.type === 'RESOLVE_TEMPTING_TARGET' && state.secondary_missions?.player_state?.[String(a.player)]?.active?.[0]?.pending_interaction !== true) return { valid: false, errors: [`No pending A Tempting Target interaction for player ${String(a.player)}`] };
     return { valid: true };
@@ -40,6 +40,11 @@ const toy: PhaseHandler = {
         return { success: true, changes: [{ op: 'set', path: 'secondary_missions', value: { player_state: { [String(p)]: { active: [{ id: MISSION, pending_interaction: true }] } } } }] };
       case 'RESOLVE_TEMPTING_TARGET':
         return { success: true, changes: [{ op: 'set', path: `secondary_missions.player_state.${p}.active.0.pending_interaction`, value: false }, { op: 'set', path: 'meta.tempting', value: a.objective_id }] };
+      case 'RI_OFFER': // the defender (P2) may bring a unit in from reserves now, in P1's turn
+        tx.emit({ type: 'decision_required', kind: 'rapid_ingress', player: 2, data: { eligible_units: ['U9'] } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.movement', value: { _awaiting_rapid_ingress: true } }] };
+      case 'USE_RAPID_INGRESS':
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.movement._awaiting_rapid_ingress', value: false }, { op: 'set', path: 'meta.ingress', value: p }] };
       case 'ASK': // a kind with no state predicate (closes on its seat's answer or a phase change)
         tx.emit({ type: 'decision_required', kind: 'sweeping_advance', player: 2, data: { unit_id: 'U1' } });
         return { success: true, changes: [] };
@@ -114,6 +119,19 @@ test('A Tempting Target drawn by P1: the opponent (P2) decides, the RESOLVE acti
   assert.equal(room.lastResult().action.player, 1);
   assert.equal(room.lastResult().by, 2);
   assert.deepEqual(room.openDecisions(), [], 'closed: the card is no longer pending');
+});
+
+test('the deciding seat may answer its own decision as a plain action out of turn (Godot allows_cross_turn_action overrides); other actions stay refused', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  b.client.submit({ type: 'USE_RAPID_INGRESS', unit_id: 'U9' });
+  assert.equal(b.client.rejections.at(-1)!.reason, 'Not your turn', 'no open decision: refused');
+  a.client.submit({ type: 'RI_OFFER' });
+  b.client.submit({ type: 'ADD' });
+  assert.equal(b.client.rejections.at(-1)!.reason, 'Not your turn', 'not a response type: refused');
+  b.client.submit({ type: 'USE_RAPID_INGRESS', unit_id: 'U9' });
+  assert.equal(room.state.meta.ingress, 2, JSON.stringify(b.client.rejections.at(-1)) + JSON.stringify(room.openDecisions()));
+  assert.deepEqual(room.openDecisions(), []);
 });
 
 test('a kind without a state predicate closes on its seat\'s answer or a phase change; unrelated actions keep it open', () => {

@@ -117,6 +117,12 @@ export class Replica {
         break;
       case 'catch_up':
         for (const r of msg.results) if (r.seq > this.#seq) this.#onResult(r);
+        // A catch-up follows a reconnect and brings everything the room applied: what we
+        // sent before the drop and is still unconfirmed never reached the room.
+        if (this.sent.length > 0) {
+          this.#mismatch(`${this.sent.length} sent action(s) lost in the reconnect (${this.sent.map((x) => x.type).join(', ')})`);
+          this.sent.length = 0;
+        }
         break;
       case 'snapshot':
         this.sent.length = 0;
@@ -156,17 +162,18 @@ export class Replica {
   #onResult(r: ResultMessage): void {
     if (r.seq <= this.#seq) return;
     this.#seq = r.seq;
-    if (this.#needResync) return; // the resync will take the client's state
     if (this.sent.length > 0) {
       if (r.by !== this.o.seat) {
+        // the room applied someone else's action before ours: our speculation is off
         this.#mismatch(`result ${r.seq} (${String(r.action?.type)} by ${r.by}) arrived while ${this.sent.length} of ours were in flight`);
         return;
       }
       const s = this.sent.shift()!;
       this.confirmed += 1;
-      if (s.type !== String(r.action?.type ?? '') || s.hash !== r.hashes.state) this.#mismatch(`our ${s.type} -> room's ${String(r.action?.type)} at ${r.seq}: hash ${s.hash} vs ${r.hashes.state}`);
+      if (!this.#needResync && (s.type !== String(r.action?.type ?? '') || s.hash !== r.hashes.state)) this.#mismatch(`our ${s.type} -> room's ${String(r.action?.type)} at ${r.seq}: hash ${s.hash} vs ${r.hashes.state}`);
       return;
     }
+    if (this.#needResync) return; // the resync will take the client's state
     // (ours but not dispatched here — sent before a reload or from another tab — is replayed too)
     this.#replaying = true;
     try {

@@ -330,7 +330,11 @@ export class Room {
 
   /** Submit an action as `seat` (layers 1-3, then the engine). */
   submit(seat: number, action: Dict, ref?: string): SubmitOutcome {
-    const v = validateSeatAction(this.ctx, this.state, action, seat);
+    // An answer to the seat's own open decision may come out of turn (Rapid Ingress, overwatch,
+    // heroic intervention, ...: Godot's phase overrides of allows_cross_turn_action).
+    const type = String(action?.type ?? '');
+    const answering = type !== '' && this.decisions.some((d) => d.player === seat && d.actingPlayer === seat && d.responses.includes(type));
+    const v = validateSeatAction(this.ctx, this.state, action, seat, answering ? { skipTurn: true } : undefined);
     if (!v.valid) return this.reject(seat, String(action?.type ?? ''), v.reason ?? 'invalid', ref);
     return this.apply(v.action, seat, ref);
   }
