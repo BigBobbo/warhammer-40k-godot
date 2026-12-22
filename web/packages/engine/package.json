@@ -16,6 +16,7 @@
     "./phases/command": "./src/phases/command/index.ts",
     "./phases/movement": "./src/phases/movement/index.ts",
     "./replay": "./src/replay/index.ts",
+    "./engine-context": "./src/replay/context.ts",
     "./data": "./src/data/index.ts",
     "./effects": "./src/effects/index.ts",
     "./attack": "./src/attack/index.ts",
@@ -30,6 +31,9 @@
     "./rules/movement": "./src/rules/movement.ts",
     "./rules/charge": "./src/rules/charge.ts",
     "./phases/charge": "./src/phases/charge/index.ts",
+    "./phases/scoring": "./src/phases/scoring/index.ts",
+    "./phases/shooting": "./src/phases/shooting/index.ts",
+    "./phases/fight": "./src/phases/fight/index.ts",
     "./preview/charge": "./src/preview/charge.ts",
     "./rules/fight": "./src/rules/fight.ts",
     "./rules/fight-sequencer": "./src/rules/fight-sequencer.ts",
@@ -41,6 +45,7 @@
     "./stratagems": "./src/stratagems/index.ts",
     "./abilities": "./src/abilities/index.ts",
     "./engine/windows": "./src/engine/windows/index.ts",
+    "./preview/shooting": "./src/preview/shooting.ts",
     "./rules/grenade-targets": "./src/rules/grenade-targets.ts",
     "./rules/state-geometry": "./src/rules/state-geometry.ts",
     "./debug": "./src/debug/index.ts",
@@ -52,6 +57,7 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "replay": "node src/replay/cli.ts",
     "replay:coverage": "node src/replay/coverage.ts",
-    "build:data": "node src/data/build.ts"
+    "build:data": "node src/data/build.ts",
+    "test:browser": "node scripts/browser-context-check.ts"
   }
 }

@@ -12,19 +12,27 @@ const NEG_EPS = f(-0.00001);
  * T-junctions and touching endpoints count.
  */
 export function segmentIntersectsSegmentPx(fromA: V, toA: V, fromB: V, toB: V): V | null {
-  const B = sub(toA, fromA);
-  let C = sub(fromB, fromA);
-  let D = sub(toB, fromA);
-  const abLen = dot(B, B);
+  // The float32 operations of sub / dot / divS / add / mulS in the same order, on
+  // scalars (no Vector2 objects): bit-identical to the vector form, without allocating.
+  const bx = f(toA.x - fromA.x);
+  const by = f(toA.y - fromA.y);
+  const cx = f(fromB.x - fromA.x);
+  const cy = f(fromB.y - fromA.y);
+  const dx = f(toB.x - fromA.x);
+  const dy = f(toB.y - fromA.y);
+  const abLen = f(f(bx * bx) + f(by * by));
   if (abLen <= 0) return null;
-  const Bn = divS(B, abLen);
-  C = { x: f(f(C.x * Bn.x) + f(C.y * Bn.y)), y: f(f(C.y * Bn.x) - f(C.x * Bn.y)) };
-  D = { x: f(f(D.x * Bn.x) + f(D.y * Bn.y)), y: f(f(D.y * Bn.x) - f(D.x * Bn.y)) };
-  if ((C.y < NEG_EPS && D.y < NEG_EPS) || (C.y > EPS && D.y > EPS)) return null;
-  if (eqApprox(C.y, D.y)) return null;
-  const abPos = f(D.x + f(f(f(C.x - D.x) * D.y) / f(D.y - C.y)));
+  const bnx = f(bx / abLen);
+  const bny = f(by / abLen);
+  const ncx = f(f(cx * bnx) + f(cy * bny));
+  const ncy = f(f(cy * bnx) - f(cx * bny));
+  const ndx = f(f(dx * bnx) + f(dy * bny));
+  const ndy = f(f(dy * bnx) - f(dx * bny));
+  if ((ncy < NEG_EPS && ndy < NEG_EPS) || (ncy > EPS && ndy > EPS)) return null;
+  if (eqApprox(ncy, ndy)) return null;
+  const abPos = f(ndx + f(f(f(ncx - ndx) * ndy) / f(ndy - ncy)));
   if (abPos < 0 || abPos > 1) return null;
-  return add(fromA, mulS(B, abPos));
+  return { x: f(fromA.x + f(bx * abPos)), y: f(fromA.y + f(by * abPos)) };
 }
 
 const FAR_MUL: V = vec(1.221313, 1.512312);
@@ -33,17 +41,23 @@ const BIG = f(1e20);
 /**
  * Geometry2D.is_point_in_polygon (geometry_2d.h:372-407): ray cast to a far point;
  * a ray hit whose point is_equal_approx the query point counts as inside (on-edge).
+ * The far point is vmax / vmin / add / mulV / sub on scalars (same float32 steps).
  */
 export function isPointInPolygonPx(p: V, poly: readonly V[]): boolean {
   const c = poly.length;
   if (c < 3) return false;
-  let further: V = { x: -BIG, y: -BIG };
-  let opposite: V = { x: BIG, y: BIG };
+  let fx = -BIG;
+  let fy = -BIG;
+  let ox = BIG;
+  let oy = BIG;
   for (let i = 0; i < c; i++) {
-    further = vmax(further, poly[i]);
-    opposite = vmin(opposite, poly[i]);
+    const q = poly[i];
+    fx = fx > q.x ? fx : q.x;
+    fy = fy > q.y ? fy : q.y;
+    ox = ox < q.x ? ox : q.x;
+    oy = oy < q.y ? oy : q.y;
   }
-  further = add(further, mulV(sub(further, opposite), FAR_MUL));
+  const further: V = { x: f(fx + f(f(fx - ox) * FAR_MUL.x)), y: f(fy + f(f(fy - oy) * FAR_MUL.y)) };
   let n = 0;
   for (let i = 0; i < c; i++) {
     const res = segmentIntersectsSegmentPx(poly[i], poly[(i + 1) % c], p, further);

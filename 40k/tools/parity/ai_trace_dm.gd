@@ -137,6 +137,13 @@ static func _strip(d):
 		c.erase(k)
 	return _canon(c)
 
+static var _rng_svc = null
+
+static func _rng_service():
+	if _rng_svc == null:
+		_rng_svc = load("res://autoloads/RulesEngine.gd").RNGService
+	return _rng_svc
+
 static func _row(kind: String, args: Dictionary) -> Dictionary:
 	var gs = Engine.get_main_loop().root.get_node("GameState")
 	var row := {
@@ -148,6 +155,10 @@ static func _row(kind: String, args: Dictionary) -> Dictionary:
 		"battle_round": int(gs.get_battle_round()),
 		"active_player": int(gs.get_active_player()),
 		"state_hash": int(state_hash_fn.call()) if state_hash_fn.is_valid() else 0,
+		# RulesEngine test-seed RNG (RNGService._test_seed_counter / test_mode_seed): a
+		# reader seeds the engine's dice from here to play on from this row.
+		"rng_test_counter": int(_rng_service()._test_seed_counter),
+		"rng_test_mode_seed": int(_rng_service().test_mode_seed),
 		"args": args,
 		"mem_before": _mem(),
 	}

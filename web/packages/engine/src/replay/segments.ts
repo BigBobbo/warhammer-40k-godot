@@ -147,7 +147,7 @@ export interface ExitCheck {
   deferred?: string[];
 }
 
-export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash'> {
+export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash' | 'assistUnportedCompletion'> {
   /**
    * Diagnostics: when the phase being left has NO handler (its exit cannot
    * run), take the hashed paths Godot wrote in the entry transition that the
@@ -349,6 +349,81 @@ export function replaySegments(source: ReplaySource, phase: number, opts: Segmen
   return replayPhaseSegments(source, [phase], opts).get(phase) ?? [];
 }
 
+/**
+ * The leaving phase's members (phase_state), which Godot's snapshot does not carry: re-enter
+ * that phase from Godot's state after its entry step `L` (`afterL`, as Godot does for a save
+ * loaded mid-phase), check that hash point and the RNG counter, then replay its recorded actions
+ * through `prevStep` (the step before the next phase's entry). `phaseState`: the rebuilt
+ * phase_state (a copy), or null with the `stop` that prevented it. Shared by the segment
+ * replay (SegmentReport.leavingLocal) and the sim's Godot roots (@w40k/sim godot.ts).
+ */
+export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevStep: number, afterL: State, opts: SegmentOptions = {}): { phaseState: unknown | null; stop: ReplayStop | null } {
+  const steps = source.steps;
+  const fromPhase = Number(steps[L].phase);
+  const warm = cloneValue(afterL);
+  // startPhase runs only the leaving phase's entry, not the exit before it: the windows Godot
+  // answered in that exit (e.g. command_phase_main as COMMAND ended) are skipped, as for a
+  // segment entered from a phase with no handler (entryDecisionCursor).
+  const lEntry0: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
+  let lEntry: SegmentEntry = { ...lEntry0, aiWindowDecisionCursor: entryDecisionCursor(source, lEntry0, fromPhase, false) };
+  // Exporter 2.1.0: the action that completed the phase before is recorded after this entry
+  // step, but Godot ran it (and its draws, e.g. a Heroic Intervention's charge roll) before the
+  // entry. Its draws are not recorded apart from the entry's, so the entry starts at Godot's
+  // counter after the entry step minus the draws the engine's entry makes (counted on a copy);
+  // the entry hash point then checks what those draws produced (Y6 8accde0d).
+  const first0 = steps[L + 1];
+  const leading0 = source.recordsPhaseCompletions === true && first0?.kind === 'action' && first0.phaseCompleting === true && first0.processedInPhase !== fromPhase;
+  if (leading0 && steps[L].rngCounterAfter !== undefined && lEntry.rngCounter !== undefined) {
+    const probe = (opts.ctxFor ?? segmentContext)(source, lEntry);
+    if (probe.seeds.testMode) {
+      const c0 = probe.seeds.counter;
+      try {
+        startPhase(probe, cloneValue(afterL));
+        lEntry = { ...lEntry, rngCounter: Number(steps[L].rngCounterAfter) - (probe.seeds.counter - c0) };
+      } catch {
+        // an entry the engine cannot run is reported by the real run below
+      }
+    }
+  }
+  const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
+  const wrep = newReport(source, 'engine');
+  let cutLocal: State['phase_state'] | null = null;
+  try {
+    startPhase(wctx, warm);
+    opts.atHashPoint?.(warm, steps[L]);
+    const counterOk = steps[L].rngCounterAfter === undefined || !wctx.seeds.testMode || wctx.seeds.counter === steps[L].rngCounterAfter;
+    if (stateHash(warm) !== steps[L].hashAfter || !counterOk) {
+      wrep.status = 'stopped';
+      wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'hash_mismatch', detail: `re-entering ${phaseName(fromPhase)} from Godot's state after its entry: ${counterOk ? 'state hash differs' : `RNG counter ${wctx.seeds.counter}, Godot ${steps[L].rngCounterAfter}`}` };
+    } else if (L + 1 <= prevStep) {
+      // The members as they were at prevStep's hash point (action_taken): Godot's snapshot is cut
+      // there too, and the segment entry re-runs the part of that action after its hash point
+      // (afterRecordedAction, e.g. the Shooting kill scan) from Godot's state; taking them after
+      // that part would see its writes twice (a kill already in _kill_reported_units).
+      const atHash = opts.atHashPoint;
+      const warmOpts: ReplayOptions = {
+        beforeAction: opts.beforeAction,
+        checkExtendedHash: opts.checkExtendedHash,
+        atHashPoint: (s: State, st: ReplayStep) => {
+          atHash?.(s, st);
+          if (st.step === prevStep) cutLocal = cloneValue(s.phase_state ?? null);
+        },
+      };
+      // Exporter 2.1.0: the action that completed the phase before it is recorded after its
+      // entry step (it belongs to that phase): applied from the recording, as on a 'start' entry.
+      const first = steps[L + 1];
+      const leadingCompletion = source.recordsPhaseCompletions === true && first?.kind === 'action' && first.phaseCompleting === true && first.processedInPhase !== fromPhase;
+      drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: warmOpts, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start', entryCompletionPending: leadingCompletion });
+    }
+  } catch (err) {
+    wrep.status = 'stopped';
+    wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'unported_rule', detail: String((err as Error).message ?? err) };
+  }
+  const local = cutLocal ?? warm.phase_state;
+  if (wrep.status === 'complete' && Number(warm.meta?.phase) === fromPhase && local) return { phaseState: cloneValue(local), stop: null };
+  return { phaseState: null, stop: wrep.stop };
+}
+
 let registryMemo: EngineContext['registry'] | null = null;
 /** The engine registry (only `get` is used: which phases have a handler). */
 function ctx0(): { registry: EngineContext['registry'] } {
@@ -401,7 +476,6 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     }
     if (after && entryAt.has(k) && !before.has(k)) before.set(k, problem === null ? { state: cloneValue(godot), problem: null } : { state: null, problem });
     if (exitSteps.has(k) && problem === null) afterExit.set(k, cloneValue(godot));
-    if (exitSteps.has(k - 1) && steps[k].kind === 'action' && problem === null) afterExitNext.set(k - 1, cloneValue(godot));
     // Exporter 2.1.0: when the phase was left by a recorded phase-completing action, the engine's
     // exit is that dispatch, whose own writes land after the transition: compare the exit with
     // Godot's state after that action (it follows the exit's phase step(s)).
@@ -417,6 +491,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
         }
       }
     }
+    if (exitSteps.has(k - 1) && steps[k].kind === 'action' && problem === null) afterExitNext.set(k - 1, cloneValue(godot));
   }
 
   const out = new Map<number, SegmentReport[]>();
@@ -467,78 +542,18 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       const postL = before.get(L + 1)?.state;
       rep.leavingLocal = 'unavailable';
       if (postL) {
-        const warm = cloneValue(postL);
-        // startPhase runs only the leaving phase's entry, not the exit before it: the windows Godot
-        // answered in that exit (e.g. command_phase_main as COMMAND ended) are skipped, as for a
-        // segment entered from a phase with no handler (entryDecisionCursor).
-        const lEntry0: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
-        let lEntry: SegmentEntry = { ...lEntry0, aiWindowDecisionCursor: entryDecisionCursor(source, lEntry0, fromPhase, false) };
-        // Exporter 2.1.0: the action that completed the phase before is recorded after this entry
-        // step, but Godot ran it (and its draws, e.g. a Heroic Intervention's charge roll) before the
-        // entry. Its draws are not recorded apart from the entry's, so the entry starts at Godot's
-        // counter after the entry step minus the draws the engine's entry makes (counted on a copy);
-        // the entry hash point then checks what those draws produced.
-        const first0 = steps[L + 1];
-        const leading0 = source.recordsPhaseCompletions === true && first0?.kind === 'action' && first0.phaseCompleting === true && first0.processedInPhase !== fromPhase;
-        if (leading0 && steps[L].rngCounterAfter !== undefined && lEntry.rngCounter !== undefined) {
-          const probe = (opts.ctxFor ?? segmentContext)(source, lEntry);
-          if (probe.seeds.testMode) {
-            const c0 = probe.seeds.counter;
-            try {
-              startPhase(probe, cloneValue(postL));
-              const draws = probe.seeds.counter - c0;
-              lEntry = { ...lEntry, rngCounter: Number(steps[L].rngCounterAfter) - draws };
-            } catch {
-              // an entry the engine cannot run is reported by the real run below
-            }
-          }
-        }
-        const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
-        const wrep = newReport(source, 'engine');
-        let cutLocal: State['phase_state'] | null = null;
-        try {
-          startPhase(wctx, warm);
-          opts.atHashPoint?.(warm, steps[L]);
-          const counterOk = steps[L].rngCounterAfter === undefined || !wctx.seeds.testMode || wctx.seeds.counter === steps[L].rngCounterAfter;
-          if (stateHash(warm) !== steps[L].hashAfter || !counterOk) {
-            wrep.status = 'stopped';
-            wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'hash_mismatch', detail: `re-entering ${phaseName(fromPhase)} from Godot's state after its entry: ${counterOk ? 'state hash differs' : `RNG counter ${wctx.seeds.counter}, Godot ${steps[L].rngCounterAfter}`}` };
-          } else if (L + 1 <= prevStep) {
-            // The members as they were at prevStep's hash point (action_taken): Godot's snapshot is cut
-            // there too, and the segment entry re-runs the part of that action after its hash point
-            // (afterRecordedAction, e.g. the Shooting kill scan) from Godot's state; taking them after
-            // that part would see its writes twice (a kill already in _kill_reported_units).
-            const atHash = opts.atHashPoint;
-            const warmOpts: ReplayOptions = {
-              beforeAction: opts.beforeAction,
-              checkExtendedHash: opts.checkExtendedHash,
-              atHashPoint: (s: State, st: ReplayStep) => {
-                atHash?.(s, st);
-                if (st.step === prevStep) cutLocal = cloneValue(s.phase_state ?? null);
-              },
-            };
-            // Exporter 2.1.0: the action that completed the phase before it is recorded after its
-            // entry step (it belongs to that phase): applied from the recording, as on a 'start' entry.
-            const first = steps[L + 1];
-            const leadingCompletion = source.recordsPhaseCompletions === true && first?.kind === 'action' && first.phaseCompleting === true && first.processedInPhase !== fromPhase;
-            drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: warmOpts, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start', entryCompletionPending: leadingCompletion });
-          }
-        } catch (err) {
-          wrep.status = 'stopped';
-          wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'unported_rule', detail: String((err as Error).message ?? err) };
-        }
-        const local = cutLocal ?? warm.phase_state;
-        if (wrep.status === 'complete' && Number(warm.meta?.phase) === fromPhase && local) {
-          state.phase_state = cloneValue(local);
+        const lr = rebuildLeavingPhaseState(source, L, prevStep, postL, opts);
+        if (lr.phaseState !== null) {
+          state.phase_state = lr.phaseState;
           rep.leavingLocal = 'rebuilt';
-        } else rep.leavingLocalStop = wrep.stop;
+        } else rep.leavingLocalStop = lr.stop;
       }
     }
     const ctx = (opts.ctxFor ?? segmentContext)(source, entry);
     const report = newReport(source, 'engine');
     // The first phase of the game is entered with no phase running (startPhase), as replay() does.
     const entryKind = after || prevStep < 0 ? 'start' : 'complete';
-    let segOpts: SegmentOptions = opts;
+    let segOpts: SegmentOptions = opts.assistUnportedEntry ? { ...opts, assistUnportedCompletion: true } : opts;
     if (opts.assistUnportedEntry && entryKind === 'complete' && ctx.registry.get(fromPhase) === undefined) {
       const godotAfterEntry = cloneValue(state);
       applyRecorded(godotAfterEntry, steps[e]);

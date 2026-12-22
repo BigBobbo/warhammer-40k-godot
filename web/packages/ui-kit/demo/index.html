@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>@w40k/ui-kit demo</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #12141a; color: #e6e8ef; font: 13px system-ui, sans-serif; }
+      body { display: flex; flex-direction: column; }
+      #demo-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid #333a4d; }
+      #demo-head select, #demo-head a { font: inherit; color: inherit; background: #232736; border: 1px solid #333a4d; border-radius: 6px; padding: 4px 6px; text-decoration: none; }
+      #demo-status { margin-left: auto; font-size: 12px; color: #9097ab; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #demo-status[data-ok='true'] { color: #4cbb7a; }
+      #demo-status[data-ok='false'] { color: #e0574f; }
+      #app { flex: 1; min-height: 0; }
+      @media (max-width: 760px) { #demo-head { padding: 4px 6px; gap: 4px; } #demo-scenario { max-width: 52vw; } #demo-status { display: none; } }
+      #gallery { display: none; overflow-y: auto; flex: 1; padding: 10px; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+      body.gallery #app { display: none; }
+      body.gallery #gallery { display: grid; }
+      .demo-board { width: 100%; height: 100%; }
+      .demo-board-note { position: absolute; left: 8px; top: 6px; font-size: 11px; color: #9097ab; }
+      .demo-card h4 { margin: 0 0 6px; color: #d9a441; }
+      .demo-dialogs { grid-column: span 2; }
+      @media (max-width: 760px) { .demo-dialogs { grid-column: auto; overflow-x: auto; } }
+    </style>
+  </head>
+  <body>
+    <header id="demo-head">
+      <b>ui-kit</b>
+      <select id="demo-scenario" aria-label="Scenario"></select>
+      <select id="demo-viewer" aria-label="Viewer seat"><option value="1">Seat P1</option><option value="2">Seat P2</option></select>
+      <a id="demo-gallery-link" href="#gallery">Prompt gallery</a>
+      <span id="demo-status" role="status"></span>
+    </header>
+    <div id="app"></div>
+    <section id="gallery" aria-label="Prompt variants"></section>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
