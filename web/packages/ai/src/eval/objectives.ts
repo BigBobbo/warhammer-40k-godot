@@ -491,7 +491,9 @@ export function estimateObjectiveVpValue(c: AiContext, info: { is_home: boolean;
     }
     if (matched) {
       vp += gdFloat(get(hint, 'vp', 0.0));
-      sources.push(`${str(get(hint, 'card', 'secondary'))} pays ${str(get(hint, 'vp', 0))} VP`);
+      // Godot: str(hint.vp). Every producer (_build_secondary_awareness :24168-24265)
+      // stores a float literal, so it prints as a float ("2.0").
+      sources.push(`${str(get(hint, 'card', 'secondary'))} pays ${strFloat(gdFloat(get(hint, 'vp', 0)))} VP`);
     }
   }
   return { vp, sources };

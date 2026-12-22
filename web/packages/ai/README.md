@@ -14,6 +14,22 @@ Plan: `.llm/web-migration-plan.md` §4 Phase 4; inventory: `.llm/port-inventory/
 | `eval/abilities.ts` | AIAbilityAnalyzer.gd | `export_ai_abilities_goldens.gd` (17 armies, 1,620 queries) |
 | `eval/damage.ts` | `_estimate_weapon_damage`, `_estimate_melee_damage` + helpers | `export_ai_damage_goldens.gd` (50,200 estimates) |
 | `f32math.ts` | glibc 2.39 `atan2f` (Vector2.angle) | `scripts/gen-libm-atan2f.py` (libm via ctypes) |
+| `context.ts` | the 24 late-bound autoload getters → injected `AiContext` (Measurement, GameState, MissionManager over engine queries; RulesEngine / TerrainManager / StratagemManager / codex / secondary deck as throwing `NotPortedError` stubs naming the owner: O, R, S, U) | through the tests below |
+| `util.ts`, `eval/strategy.ts` | board / formation / collision helpers (:24370-25839), round strategy, army archetype, tempo | through the tests below |
+| `eval/objectives.ts` | `_evaluate_all_objectives` (8912-9420) + objective helpers (13093-13572) + VP price (22982-23140) | `export_ai_setup_goldens.gd` (objectives) |
+| `plans/{validate,match,consume}.ts` | PlanValidator, PlanManager match, plan consumption (667-1427); shipped plans + `planEnv` (zones, layout ids, plan armies) are generated data | `export_ai_setup_goldens.gd` (plans) + the g09 replay (auto-matched plan) |
+| `phases/{deployment,formations,scout,rolloff}.ts`, `decide.ts` | the setup-phase deciders (4223-6345) and `decide()` for FORMATIONS / DEPLOYMENT / REDEPLOYMENT / SCOUT / ROLL_OFF / FIRST_TURN_ROLLOFF (other phases throw `AiNotPortedError`) | replay bundles (`test/setup-oracle.test.ts`) + `export_ai_setup_goldens.gd` (formations, scout) |
+| `driver/deploy-fallback.ts` | AIPlayer `_handle_failed_deployment` / `_fallback_to_reserves` (3859-4020) | replay bundles |
+
+Setup-phase oracle (`test/setup-oracle.test.ts`): every deployment / reserves / first-turn roll-off action of the 18 committed replay bundles (web/packages/engine/test/fixtures/replay: 4 codex-free, 14 Orks/Custodes) is reproduced bit-exact by `decide()` + the driver's failed-deployment chain on the recorded state, with one AI RNG stream seeded from `seed.ai_seed`. Formations and scout are never reached by those predeploy games, so `export_ai_setup_goldens.gd` drives Godot's real functions on the bundles' states:
+
+```bash
+godot --headless --path 40k -s tools/parity/export_ai_setup_goldens.gd -- \
+    --bundles=$PWD/web/packages/engine/test/fixtures/replay --out=/abs/godot-ai-setup.json
+gzip -9 -n -c /abs/godot-ai-setup.json > web/packages/ai/test/fixtures/godot-ai-setup.json.gz
+```
+
+Not validated yet: formations on Godot's own FormationsPhase action lists (the golden uses synthetic lists built like the phase's), codex parts of formations (Ork reserves-points hook goes through the engine's `reserves_points_value` codex query, a no-op until U), profile rules in `decide()` (no shipped profile or plan fragment exercises them; the rule context reads the charge-terrain penalty, stubbed R).
 
 ```bash
 npm test -w @w40k/ai

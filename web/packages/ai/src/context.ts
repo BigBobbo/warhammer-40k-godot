@@ -20,13 +20,14 @@
 
 import type { EngineContext, State } from '@w40k/engine/core';
 import { setupQueries, placement } from '@w40k/engine/phases/setup';
-import { makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
+import { gapToObjectiveRangePx, makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
 import {
   modelInObjectiveRange,
-  modelGapToObjectiveRangePx,
   modelWithinInchesOfObjective,
   modelOc,
   modelEdgeToPointPx,
+  geomModel,
+  geomObjective,
   objectiveHostAreas11e,
   objectiveIdsByDesignation,
   isObjectiveSecured,
@@ -196,7 +197,8 @@ export function engineMissions(engine: EngineContext, state: State): MissionPort
   const features = () => stateTerrainPieces(state);
   return {
     modelInObjectiveRange: (model, objective) => modelInObjectiveRange(model, objective, features()),
-    modelGapToObjectiveRangePx: (model, objective) => modelGapToObjectiveRangePx(model, objective, features()),
+    // Not missions.modelGapToObjectiveRangePx: that one returns inches * 40, an ulp off Godot's px on some inputs.
+    modelGapToObjectiveRangePx: (model, objective) => gapToObjectiveRangePx(geomModel(model), geomObjective(objective), features(), 11),
     modelWithinInchesOfObjective: (model, objective, inches) => modelWithinInchesOfObjective(model, objective, inches, features()),
     modelOc: (unit, model) => modelOc(unit, model, engine, state),
     objectiveHostAreaPolygons: (objective) => objectiveHostAreas11e(objective, features()).map((a) => a.poly),

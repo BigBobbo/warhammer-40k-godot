@@ -12,7 +12,20 @@
     "./rng": "./src/rng.ts",
     "./data": "./src/data.ts",
     "./eval/abilities": "./src/eval/abilities.ts",
-    "./eval/damage": "./src/eval/damage.ts"
+    "./eval/damage": "./src/eval/damage.ts",
+    "./context": "./src/context.ts",
+    "./decide": "./src/decide.ts",
+    "./util": "./src/util.ts",
+    "./eval/objectives": "./src/eval/objectives.ts",
+    "./eval/strategy": "./src/eval/strategy.ts",
+    "./plans/validate": "./src/plans/validate.ts",
+    "./plans/match": "./src/plans/match.ts",
+    "./plans/consume": "./src/plans/consume.ts",
+    "./phases/deployment": "./src/phases/deployment.ts",
+    "./phases/formations": "./src/phases/formations.ts",
+    "./phases/scout": "./src/phases/scout.ts",
+    "./phases/rolloff": "./src/phases/rolloff.ts",
+    "./driver/deploy-fallback": "./src/driver/deploy-fallback.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
