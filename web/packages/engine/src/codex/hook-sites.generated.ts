@@ -1843,8 +1843,8 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   fight_move_gate: {
     section: "fight",
     kind: "first",
-    neutral: {"valid":false,"errors":["No move is in progress"]},
-    neutralFrom: "scripts/codex/space_marines/SMCodexAMovement.gd:680 (guard return)",
+    neutral: {},
+    neutralFrom: "scripts/codex/space_marines/SMCodexAMovement.gd:680 (guard return); OVERRIDE neutral {}: SMCodexAMovement.gd:689 returns {} when the action is not the move's business; FightPhase.gd:564-566 uses the gate only when non-empty",
     impls: ["scripts/codex/space_marines/SMCodexAMovement.gd:675"],
     sites: [
       "phases/FightPhase.gd:564 validate_action -> SMCodexAMovement",
