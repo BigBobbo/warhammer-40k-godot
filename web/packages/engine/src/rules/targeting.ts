@@ -282,7 +282,7 @@ export interface EligibleTargetsOptions {
    * derived copy that differs from it only in what visibility never reads. Snap shooting
    * (attack/overwatch.ts) passes Godot's _snap_board_unengaged copy as `board` (flags.in_engagement
    * of the shooter's components; the loadout stamps its weapon queries write) and the live state
-   * here, so the visibility scans hit the tracked state's epoch memo (rules/visibility.ts).
+   * here, so the visibility scans hit the tracked state's caches.
    */
   visibilityBoard?: Dict;
 }

@@ -8,7 +8,7 @@
 //   - each datasheet's price steps (models -> pts, for the 1st..Nth copy)
 //   - priced wargear ("per Praesidium Shield 35 pts")
 //   - each detachment's Detachment Points and its enhancements' points
-// Output: server/public/calc/mfm-points-data.mjs, applied by calc/adapter.mjs
+// Output: web/apps/calc/src/data/mfm-points-data.mjs (before Phase 0 S7 server/public/calc/), applied by calc/adapter.mjs
 // applyMfmPoints() when the calculator loads (matched by name). The Army Builder
 // and the game never load it.
 //
@@ -21,7 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..');
-const OUT = join(root, 'server/public/calc/mfm-points-data.mjs');
+const OUT = join(root, 'web/apps/calc/src/data/mfm-points-data.mjs');
 const BASE_URL = 'https://40k-rules.warhammer-community.com/en/';
 const fromDir = process.argv[2] ? resolve(process.argv[2]) : null;
 

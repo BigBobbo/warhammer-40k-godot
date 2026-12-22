@@ -7,6 +7,7 @@
 import { computeExtendedStateHash, computeStateHash, sanitizeForJson } from '@w40k/engine/state';
 import type { StateHashes } from './protocol.ts';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Obj = { [key: string]: any };
 
 export function stateHashes(state: Obj): StateHashes {

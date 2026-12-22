@@ -1,0 +1,68 @@
+// PERF-ATTRIBUTION (temporary, SIM): availableActions calls / ms per game, by phase (and by sub-step for shooting),
+// over N full AI games of a root.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { performance } from 'node:perf_hooks';
+import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
+import { PHASE_NAMES } from '@w40k/engine/state';
+import { runPlayout } from '@w40k/sim';
+import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
+import { engineGeneratedDir } from '@w40k/sim/game-node';
+import { calcTableToState } from '../src/calc-table.ts';
+import { createScenario } from './exit/scenario.ts';
+const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : d; };
+const root = arg('root', 'ironhands-vs-wolves');
+const seeds = arg('seeds', '11,12,13,14').split(',').map(Number);
+const here = fileURLToPath(new URL('.', import.meta.url));
+const gen = (f: string) => JSON.parse(readFileSync(engineGeneratedDir() + f, 'utf8'));
+const deps = { zones: new DeploymentZones(gen('zones-deployment.json')), layouts: new TerrainLayouts(gen('terrain-layouts.json')) };
+const table = JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(here, '..', 'test', 'fixtures', `calc-live-${root}.json.gz`)))));
+const { state } = calcTableToState(table, deps);
+type Stat = { calls: number; ms: number; acts: number; max: number };
+const stats = new Map<string, Stat>();
+const scenario = await createScenario({ policy: 'ai' });
+const wrapped = new WeakSet<object>();
+const base = scenario.createContext.bind(scenario);
+// sub-key: what the deciding state looks like (pending window / awaiting flag) so a phase splits by situation.
+const situation = (st: any): string => {
+  if (getPendingStratagemWindowDecider(st)) return 'window';
+  for (const [sec, v] of Object.entries((st?.phase_state ?? {}) as Record<string, any>)) {
+    if (!v || typeof v !== 'object') continue;
+    for (const [k, x] of Object.entries(v)) if (x === true && /^_?awaiting_/.test(k)) return `${sec}.${k}`;
+  }
+  return 'main';
+};
+scenario.createContext = (s, st) => {
+  const ctx = base(s, st);
+  for (let p = 0; p < 30; p++) {
+    const h = ctx.registry.get(p) as any;
+    if (!h || wrapped.has(h) || typeof h.availableActions !== 'function') continue;
+    wrapped.add(h);
+    const f = h.availableActions;
+    h.availableActions = function (this: unknown, ...a: any[]) {
+      const t0 = performance.now();
+      let r: any;
+      try { r = f.apply(this, a); return r; } finally {
+        const dt = performance.now() - t0;
+        const st = a.find((x) => x && typeof x === 'object' && ('units' in x || 'meta' in x)) ?? a[0];
+        const k = `${PHASE_NAMES[p] ?? p} / ${situation(st)}`;
+        const e = stats.get(k) ?? { calls: 0, ms: 0, acts: 0, max: 0 };
+        e.calls++; e.ms += dt; e.max = Math.max(e.max, dt); e.acts += Array.isArray(r) ? r.length : 0; stats.set(k, e);
+      }
+    };
+  }
+  return ctx;
+};
+runPlayout(scenario, state, null, 1, 0, undefined, { startPhase: true });
+stats.clear();
+let actions = 0; const t0 = performance.now();
+for (const sd of seeds) actions += runPlayout(scenario, state, null, sd, 0, undefined, { startPhase: true }).actions;
+const wall = performance.now() - t0; const g = seeds.length;
+const tot = [...stats.values()].reduce((a, s) => ({ calls: a.calls + s.calls, ms: a.ms + s.ms }), { calls: 0, ms: 0 });
+const out = [`## ${root}: availableActions by phase / situation (${g} games, ${(wall / g / 1000).toFixed(2)} s/game instrumented, ${(actions / g).toFixed(0)} actions/game)`, '',
+  `total: ${(tot.calls / g).toFixed(0)} calls/game, ${(tot.ms / g).toFixed(0)} ms/game = ${((100 * tot.ms) / wall).toFixed(1)}% of wall, ${(tot.ms / tot.calls).toFixed(2)} ms/call`, '',
+  '| phase / situation | calls/game | ms/game | ms/call | max ms | avg #actions | % of availableActions |', '|---|---|---|---|---|---|---|'];
+for (const [k, s] of [...stats].sort((a, b) => b[1].ms - a[1].ms)) out.push(`| ${k} | ${(s.calls / g).toFixed(1)} | ${(s.ms / g).toFixed(0)} | ${(s.ms / s.calls).toFixed(2)} | ${s.max.toFixed(1)} | ${(s.acts / s.calls).toFixed(1)} | ${((100 * s.ms) / tot.ms).toFixed(1)}% |`);
+console.log(out.join('\n'));

@@ -579,7 +579,7 @@ export function drive(spec: DriveSpec): DriveResult {
       observer.unroutedActionTaken(state);
       const mm = currentMismatch();
       if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
-      continue;
+      continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
     }
     entryCompletionPending = false;
     if (mode === 'engine' && step.phaseCompleting === true && opts.assistUnportedCompletion && ctx.registry.get(step.processedInPhase ?? -1) === undefined) {

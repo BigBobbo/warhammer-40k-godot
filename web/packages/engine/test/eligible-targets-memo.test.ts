@@ -12,7 +12,7 @@ import type { ReplaySource, SegmentOptions } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { recordedMissions } from './support/recorded-missions.ts';
-import { applyChanges, bumpStateEpoch, cloneValue, isTrackedState, trackState } from '../src/core/index.ts';
+import { applyChanges, bumpStateEpoch, cloneValue, isTrackedState, trackState, withEpochCaches } from '../src/core/index.ts';
 import type { EngineContext } from '../src/core/registry.ts';
 import { shootingFor } from '../src/phases/shooting/phase.ts';
 import { availableActions } from '../src/phases/shooting/queries.ts';
@@ -71,7 +71,9 @@ test('bit-identical: at every cf SHOOTING hash point the memoised answers and st
       ...UI,
       atHashPoint: (s: Obj) => {
         if (ctx === null || Number(s.meta?.phase) !== Phase.SHOOTING) return;
-        assert.ok(isTrackedState(s), 'the replayed state is tracked (the pipeline ran on it)');
+        // A hash point is inside the pipeline, where caches are off (core/epoch.ts); this read-only
+        // check runs as a declared read-only region (withEpochCaches), where a tracked state answers true.
+        assert.ok(withEpochCaches(s, () => isTrackedState(s)), 'the replayed state is tracked (the pipeline ran on it)');
         // Fresh: an untracked clone (never cached). Memo: a tracked clone, asked twice.
         const fresh = cloneValue(s);
         const memo = cloneValue(s);

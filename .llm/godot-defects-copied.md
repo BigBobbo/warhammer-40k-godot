@@ -110,6 +110,7 @@ Marked `GODOT DEFECT (copied, Y4-<n>)` in `web/packages/engine/src/phases/shooti
 
 
 
+
 ## From item 2.12 (Movement phase, session Y3)
 Marked `GODOT DEFECT Y3-<n>` in `web/packages/engine/src/phases/movement/`. Copied as-is (the MOVEMENT segment oracle is exact with them).
 
@@ -146,6 +147,7 @@ Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/sr
 - **AI3-3** `_generate_strategic_reserves_candidates` round 2: the "not in the opponent's zone" polygon merges every opponent deployment zone into one polygon. `phases/reserves.ts`.
 - **AI3-4** `_finalize_movement_decision`: the intent `dest` can be Vector2.INF for a unit without a positioned model (distance_to then INF); unreachable from the decider today. `eval/turn-plan.ts`.
 - Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
+
 
 
 ## From item 2.13 (Shooting phase, session Y4)
@@ -247,6 +249,7 @@ Codes as in the TS source comments (`GODOT DEFECT Z3-<n>` / notes in `web/packag
 - Site findings (not Godot defects, fixed at the TS sites with the Godot evidence): `window_offers` is one hook name for three Godot sites — `StratagemManager.get_window_offers` (*Detachments modules, each module's offers PREPENDED in turn, StratagemManager.gd:1735-1743), `get_all_window_offers` (+ *Abilities modules, :1757-1763), `BasePhase._window_offers_for` / `_queue_katah_reopen` (CustodesKatah, BasePhase.gd:661-675); the sites now call `CodexHooks.concatOf` with their own modules. `EffectPrimitives.get_effect_invuln / worsen_ap / minus_damage` read `defence_mods_now` from OrkAbilities11e AND CustodesAbilities (best / max, EffectPrimitives.gd:615-627, 745-751, 795-801); `first` stopped at the Ork module — the site now asks each module (`firstOf`). The codex `use` / `use_rule_offer` / `use_katah` bodies apply their own diffs in Godot; the TS sites (`stratagems/use.ts`, `engine/windows/queue.ts`) now apply the returned diffs once.
 
 
+
 ## From item 3.3 (Custodes codex stratagems, session Z4)
 Codes as in the TS source comments (`GODOT DEFECT Z4-<n>`), `web/packages/engine/src/codex/custodes/stratagems/`.
 - **Z4-1** PRIME TARGET's automatic re-roll (`CustodesCodexShooting.take_single_reroll`, used by `CustodesCodex11e.auto_single_reroll_hit/_wound/_damage`) marks the stage spent IN PLACE on the attacker dict and, when that dict is the live unit (`is_same`), on every component of the live Attached unit — no diff, so undo / the network peer / the action's recorded changes miss it. When the attack resolves on a board copy, the spend is lost after the action. Copied (`shooting.ts` `takeSingleReroll`).
@@ -256,6 +259,7 @@ Codes as in the TS source comments (`GODOT DEFECT Z4-<n>`), `web/packages/engine
 ## From the C1 cleanup session (codes `GODOT DEFECT C1-<n>` in the TS source)
 - **C1-1** `AssaultShooting._sw11e_assault` (AssaultShooting.gd:54) consults only `SWArmyRules11e.ranged_attacks_have_assault`, while `EffectPrimitives.has_effect_advance_and_shoot` (:855-859) ORs OrkDetachments11e, SWArmyRules11e, SWAbilities11e and SMAbilitiesC. A unit whose [ASSAULT] comes from Wind Walker (SWAbilities11e) or For the Khan! / Spear of Chogoris (SMAbilitiesC) is not eligible for 10.05 Assault Shooting unless its weapons carry [ASSAULT]. Suspected defect, copied (session O's hook-site finding above, now resolved): the hook kind stays `any`; `src/rules/shootingtypes/assault.ts` `sw11eAssault` uses `CodexHooks.anyOf('ranged_attacks_have_assault', ['SWArmyRules11e'], …)`; OVERRIDES note in `scripts/gen-codex-hooks.ts`; test in `test/codex-framework.test.ts`.
 - **N17 (port-inventory §6) not fixed in Godot: it would invalidate every recording.** Normalising loadouts at load (running `RulesEngine._ensure_loadout_resolved` on every unit when the army is applied / a save is loaded) writes `_loadout_version` / `_loadout_checked` (and narrowed `ranged_loadout` / `melee_loadout`) into `units`, which `NetworkManager.compute_state_hash` covers. The recorded bundles carry no stamps at the initial state (cf_g01: 0/28 units) and gain them lazily (17/28 at snapshot 25, 26/28 final). Run 2026-12-22 in Godot 4.4.1 on cf_g01's `initial_snapshot`: the probe reproduces the recorded `initial_state_hash` 2827520552, and after normalising every unit the hash is 2461094287. So every recorded hash from the initial state on would change and the TS replayer would have to keep `src/replay/godot-ui-effects.ts` for the old bundles anyway. Left for the freeze (plan §10 decision 9: re-export every oracle from one clean Godot commit): fix Godot then, re-record, and delete `godot-ui-effects.ts`.
+
 
 
 
