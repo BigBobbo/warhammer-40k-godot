@@ -629,6 +629,8 @@ export const smCodexACommand: SmCodexGroup = {
   name: "SMCodexACommand",
   ids: ["adaptive-strategy-gladius-task-force", "might-of-the-machine-spirit-ironstorm-spearhead", "storm-and-secure-gauntlet-task-force", "mortis-snares-phobos-shadow-force"],
   implemented: {"adaptive-strategy-gladius-task-force": true, "might-of-the-machine-spirit-ironstorm-spearhead": true, "storm-and-secure-gauntlet-task-force": true, "mortis-snares-phobos-shadow-force": true},
+  // Every row of the group is ported (dispatcher guard: a Godot-implemented row missing here raises).
+  ported: ["adaptive-strategy-gladius-task-force", "might-of-the-machine-spirit-ironstorm-spearhead", "storm-and-secure-gauntlet-task-force", "mortis-snares-phobos-shadow-force"],
   aiKind: {"adaptive-strategy-gladius-task-force": "utility", "might-of-the-machine-spirit-ironstorm-spearhead": "utility", "storm-and-secure-gauntlet-task-force": "utility", "mortis-snares-phobos-shadow-force": "utility"},
 
   eligibleTargets,

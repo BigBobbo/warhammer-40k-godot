@@ -94,6 +94,13 @@ export interface ReplayReport {
 
 export interface ReplayOptions {
   mode?: 'engine' | 'recorded';
+  /**
+   * Exporter 2.1.0 bundles, engine mode: a recorded phase-completing action that ran in a phase
+   * the engine has no handler for is replayed from the recording (Godot's writes), its hash
+   * point checked, instead of stopping. Segment replay sets it with assistUnportedEntry: the
+   * unported previous phase's completing action is part of the assisted entry.
+   */
+  assistUnportedCompletion?: boolean;
   /** Engine mode: the context with the real registry. */
   ctx?: EngineContext;
   /** Stop after this many actions (0 = all). */
@@ -375,7 +382,6 @@ export function drive(spec: DriveSpec): DriveResult {
     mismatch = { step: c.recorded, reason: 'phase_mismatch', detail: `the recorded phase-completing ${c.recorded.action?.type} did not complete ${phaseName(c.recorded.processedInPhase ?? -1)} in the engine` };
     return true;
   };
-  const currentMismatch = (): typeof mismatch => mismatch;
   const playbackProblem = (): boolean => {
     if (playback && playback.problems.length > 0 && !mismatch) {
       mismatch = { step: steps[cursor], reason: 'playback', detail: playback.problems.join('; ') };
@@ -533,7 +539,16 @@ export function drive(spec: DriveSpec): DriveResult {
     if (mode === 'engine' && step.phaseCompleting === true && entryCompletionPending) {
       // The leaving phase's completing action on a segment entry (see the entry above):
       // Godot's writes, then its hash point. It belongs to the phase before the segment.
-      entryCompletionPending = false;
+      if (mode === 'engine' && step.phaseCompleting === true && opts.assistUnportedCompletion && ctx.registry.get(step.processedInPhase ?? -1) === undefined) {
+      // The unported previous phase's completing action: Godot's writes, then its hash point.
+      for (const b of step.batches ?? []) applyStateChanges(state, b.changes);
+      if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
+      observer.unroutedActionTaken(state);
+      const mm = currentMismatch();
+      if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
+      continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
+    }
+    entryCompletionPending = false;
       for (const b of step.batches ?? []) applyStateChanges(state, b.changes);
       if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
       observer.unroutedActionTaken(state);

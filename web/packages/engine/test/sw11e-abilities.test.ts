@@ -896,7 +896,9 @@ test('23. gating: Space Wolves units of a Space Wolves army; phase_start entries
   const e1 = SW.phaseStartEntries(E(), P_CMD);
   assert.ok(e1.length === 1 && e1[0].player === 1, `phase_start entries: P1 ${JSON.stringify(e1)}`);
   assert.deepEqual(SW.phaseStartEntries(E(), P_CMD, e1), [], 'deduplicated against queued ones');
-  assert.deepEqual(ctx.codex.concat('phase_start_entries', E(), P_CMD), e1, 'the hook (BasePhase.enter_phase) gives the same entries');
+  // BasePhase.enter_phase calls the hook with the queued entries (kind accumulate, src/phases/base.ts).
+  assert.deepEqual(ctx.codex.accumulate('phase_start_entries', E(), P_CMD, []), e1, 'the hook (BasePhase.enter_phase) gives the same entries');
+  assert.deepEqual(ctx.codex.accumulate('phase_start_entries', E(), P_CMD, e1), [], '... and none already queued');
 });
 
 // ---------------------------------------------------------------------------- 24. AI

@@ -23,6 +23,7 @@ import type { GodotRng } from '../rng/pcg32.ts';
 import type { DamageResult, SnapTarget, StratagemRng, StratagemRules } from './deps.ts';
 import type { DiceRng } from '../rules/dice.ts';
 import { unported } from '../phases/unported.ts';
+import type { TargetingMemo } from '../rules/visibility.ts';
 
 type Dict = { [key: string]: any };
 
@@ -48,13 +49,14 @@ export function loadoutOf(ctx: EngineContext): LoadoutContext {
  * it as the live state.
  */
 export function liveStratagemRules(ctx: EngineContext): StratagemRules {
-  const attackEnv = (board: Dict) => createAttackEnv(ctx, board, loadoutOf(ctx), { memo: boardTargetingMemo(board) });
+  const attackEnv = (board: Dict, memo?: TargetingMemo) => createAttackEnv(ctx, board, loadoutOf(ctx), { memo: memo ?? boardTargetingMemo(board) });
   const hook = (board: Dict) => ({ ctx, state: board });
   return {
     is_unit_engaged: (unitId: string, board: Dict): boolean => isUnitEngaged(unitId, board),
     check_units_in_engagement_range: (u1: Dict, u2: Dict, board: Dict): boolean => checkUnitsInEngagementRange(u1, u2, board),
     is_target_within_range_inches: (a: Dict, t: Dict, inches: number): boolean => isTargetWithinRangeInches(a, t, inches),
-    snap_shooting_targets_11e: (shooterUnitId: string, board: Dict): SnapTarget[] => snapShootingTargets11e(attackEnv(board), shooterUnitId, board) as SnapTarget[],
+    snap_shooting_targets_11e: (shooterUnitId: string, board: Dict, memo?: TargetingMemo, ptsCache?: Map<string, unknown>): SnapTarget[] =>
+      snapShootingTargets11e(attackEnv(board, memo), shooterUnitId, board, ptsCache as Parameters<typeof snapShootingTargets11e>[3]) as SnapTarget[],
     unit_has_ranged_weapon_11e(unitId: string, board: Dict): boolean {
       // StratagemManager.fire_overwatch_shooter_reason_11e's weapon loop.
       const loadout = loadoutOf(ctx);
