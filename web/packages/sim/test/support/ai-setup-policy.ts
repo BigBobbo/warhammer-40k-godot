@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { Phase } from '@w40k/engine/state';
 import { deploymentAvailableActions, deploymentPhase, firstTurnAvailableActions, formationsAvailableActions, rollOffAvailableActions } from '@w40k/engine/phases/setup';
-import { fromBundle } from '@w40k/engine/replay';
+import { fromBundle, nodeLoadoutContext } from '@w40k/engine/replay';
+import { installAi } from '@w40k/ai/driver/install';
 import { createAiContext } from '@w40k/ai/context';
 import { aiDataFrom, configLayers } from '@w40k/ai/data';
 import type { AiData } from '@w40k/ai/data';
@@ -35,6 +36,19 @@ function aiTables(): { data: AiData; effects: AbilityEffectsTable } {
     effects: JSON.parse(readFileSync(at('@w40k/engine/data', './generated/abilities-tables.json'), 'utf8')).ABILITY_EFFECTS,
   };
   return cached;
+}
+
+/**
+ * AIPlayer's in-action answers on a play-out's context (AI4 installAi): the window
+ * decider, the in-action decider and the Command phase's when-drawn secondary
+ * responder (an AI seat's Beacon / A Tempting Target / Marked for Death card).
+ */
+export function withAiSeats(ctx: EngineContext, aiSeed: number): EngineContext {
+  const { data, effects } = aiTables();
+  const mem = createAiMemory();
+  loadConfigOverrides(mem, configLayers(data));
+  setAiSeed(mem, aiSeed);
+  return installAi(ctx, { mem, data, abilityEffects: effects, loadout: nodeLoadoutContext() });
 }
 
 /** The initial state of a committed Godot replay bundle (engine test fixtures). */
