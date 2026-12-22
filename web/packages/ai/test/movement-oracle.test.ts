@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { REPLAY_DIR, loadAiData } from './support/setup-oracle.ts';
 import { agreement, runMovementOracle, type MoveCheck } from './support/movement-oracle.ts';
 
@@ -65,6 +66,24 @@ test('movement decisions of the Ork codex games: all exact', () => {
   const bad = all.filter((c) => !c.fullOk || c.stagingOk === false).map((c) => `#${c.index} ${c.type} ${c.unit}: ${(c.error ?? c.detail ?? c.stagingDetail).slice(0, 200)}`);
   assert.deepEqual(bad, []);
   assert.ok(a.decisions >= 1000, `decisions ${a.decisions}`);
+});
+
+/** The Space Marine / Space Wolves games (fixtures/replay-astartes): every decision exact, incl. the moves Godot's phase rejected (failed-move fallbacks). */
+const astartes = readdirSync(join(REPLAY_DIR, '..', 'replay-astartes')).filter((f) => f.endsWith('.json.gz')).sort().map((f) => join('..', 'replay-astartes', f));
+
+test('movement decisions of the Space Marine / Space Wolves games: all exact', () => {
+  assert.ok(astartes.length >= 7, `only ${astartes.length} astartes bundles`);
+  const all: MoveCheck[] = [];
+  for (const f of astartes) {
+    const r = runMovementOracle(f, data);
+    assert.equal(r.stopped, null, r.stopped ?? '');
+    all.push(...r.checks);
+  }
+  const a = agreement(all);
+  const bad = all.filter((c) => !c.fullOk || c.stagingOk === false).map((c) => `#${c.index} ${c.type} ${c.unit}: ${(c.error ?? c.detail ?? c.stagingDetail).slice(0, 200)}`);
+  assert.deepEqual(bad, []);
+  assert.ok(a.decisions >= 822, `decisions ${a.decisions}`);
+  assert.ok(all.filter((c) => c.type === 'REMAIN_STATIONARY (movement failed)').length >= 4, 'the rejected-move fallbacks are checked');
 });
 
 test('negative control: an AI that ignores terrain disagrees with Godot', () => {
