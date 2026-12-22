@@ -1,0 +1,169 @@
+{
+ "strict": {
+  "board_grass_texture_loads": {
+   "outcome": "unsupported",
+   "at": 1,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.board_style)"
+  },
+  "charge_base_contact_enforced": {
+   "outcome": "unsupported",
+   "at": 15,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.get_charge_distance() has no engine equivalent)"
+  },
+  "command_battleshock_ui_renders": {
+   "outcome": "unsupported",
+   "at": 5,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._identify_units_needing_tests() has no engine equivalent)"
+  },
+  "infantry_tall_ruin_traversal": {
+   "outcome": "unsupported",
+   "at": 3,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._position_intersects_terrain() has no engine equivalent)"
+  },
+  "iss047d_crushing_impact_prompt_11e": {
+   "outcome": "unsupported",
+   "at": 6,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (StratagemManager.get_stratagem_enemy_targets())"
+  },
+  "iss065_at_half_battleshock_11e": {
+   "outcome": "unsupported",
+   "at": 8,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._identify_units_needing_tests() has no engine equivalent)"
+  },
+  "iss067_scout_only_reserve_no_skip": {
+   "outcome": "unsupported",
+   "at": 4,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (GameState.get_scout_units_for_player() has no engine equivalent here)"
+  },
+  "iss067_scout_reserve_skippable_handoff": {
+   "outcome": "unsupported",
+   "at": 11,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._should_complete_phase() has no engine equivalent)"
+  },
+  "iss067_scout_reserves_11e": {
+   "outcome": "unsupported",
+   "at": 6,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (get_available_actions for phase 4 is not ported)"
+  },
+  "iss068_infiltrators_8in_11e": {
+   "outcome": "unsupported",
+   "at": 11,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._validate_infiltrators_position() has no engine equivalent)"
+  },
+  "iss069_lone_operative_range_11e": {
+   "outcome": "unsupported",
+   "at": 6,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine.get_lone_operative_range() (rules queries are checked by the engine's own tests))"
+  },
+  "iss074_aircraft_reserve_cycle_11e": {
+   "outcome": "fail",
+   "at": 18,
+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): PLACE_IN_RESERVES for the AIRCRAFT is refused by the Deployment phase, \"Exceeds 50% reserves points limit: 915 + 175 > 920 (of 1840 total)\" (the scenario frees only two units); it expects success"
+  },
+  "ork11e_no_stale_boot_stratagems": {
+   "outcome": "unsupported",
+   "at": 4,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (StratagemManager.stratagems)"
+  },
+  "pad_controller_settings": {
+   "outcome": "unsupported",
+   "at": 7,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.set_pad_cursor_sensitivity())"
+  },
+  "reinforcement_no_overlap": {
+   "outcome": "fail",
+   "at": 18,
+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): the Battlewagon set-up at (120,500) is refused \"Model m1 cannot be set up overlapping a wall\" (MovementPhase._validate_place_reinforcement wall check, ported as-is); the scenario expects success"
+  },
+  "reserves_arrival_distances_11e": {
+   "outcome": "unsupported",
+   "at": 4,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (GameConstants.reinforcement_min_enemy_distance_inches() is not supported)"
+  },
+  "reserves_opponent_dz_ban_11e": {
+   "outcome": "unsupported",
+   "at": 3,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (GameState.get_deployment_zone_poly_px() has no engine equivalent here)"
+  },
+  "sm11e_ab_a_drop_pod": {
+   "outcome": "unsupported",
+   "at": 7,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase._cus11e_lightning_descent_reserves() has no engine equivalent)"
+  },
+  "sm11e_ab_a_movement_cards": {
+   "outcome": "fail",
+   "at": 4,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_a_round1_cards": {
+   "outcome": "fail",
+   "at": 6,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_a_wargear": {
+   "outcome": "unsupported",
+   "at": 10,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (RulesEngine._get_model_effective_invuln() (rules queries are checked by the engine's own tests))"
+  },
+  "sm11e_ab_b_command_cards": {
+   "outcome": "fail",
+   "at": 3,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_b_movement_cards": {
+   "outcome": "fail",
+   "at": 3,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_b_teleport_homer": {
+   "outcome": "fail",
+   "at": 3,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_c_combat_embarkation": {
+   "outcome": "fail",
+   "at": 10,
+   "cause": "Z5: the Space Marines ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts); the step reads .window_id of the empty pending window (re-run after Z5 4de360f)"
+  },
+  "sm11e_ab_c_command_cards": {
+   "outcome": "fail",
+   "at": 5,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_ab_c_movement_cards": {
+   "outcome": "fail",
+   "at": 4,
+   "cause": "Z5: the start-of-phase / unit_selected_to_move ability-card window never opens: registerSpaceMarines (src/codex/space_marines) is not in CODEX_MODULES (src/codex/register.ts), so no SM phase_start_entries / window_offers are registered; the step reads .window_id of the empty pending window"
+  },
+  "sm11e_det_stormlance": {
+   "outcome": "unsupported",
+   "at": 8,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.get_unit_movement() has no engine equivalent)"
+  },
+  "sw11e_ab_command_cards": {
+   "outcome": "fail",
+   "at": 5,
+   "cause": "Z3b: the Space Wolves ability-card window never opens: the Space Wolves codex module (registerSpaceWolves, claude/w40k-z3b-space-wolves) is not in CODEX_MODULES on epic-bell yet; the step reads .window_id of the empty pending window"
+  },
+  "sw11e_ab_movement_cards": {
+   "outcome": "fail",
+   "at": 4,
+   "cause": "Z3b: the Space Wolves ability-card window never opens: the Space Wolves codex module (registerSpaceWolves, claude/w40k-z3b-space-wolves) is not in CODEX_MODULES on epic-bell yet; the step reads .window_id of the empty pending window"
+  },
+  "sw11e_ab_slayers_oath": {
+   "outcome": "fail",
+   "at": 4,
+   "cause": "Z3b: the Space Wolves ability-card window never opens: the Space Wolves codex module (registerSpaceWolves, claude/w40k-z3b-space-wolves) is not in CODEX_MODULES on epic-bell yet; the step reads .window_id of the empty pending window"
+  },
+  "terrain_scatter_toggle": {
+   "outcome": "unsupported",
+   "at": 8,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.show_terrain_scatter)"
+  },
+  "waaagh_advance_then_charge": {
+   "outcome": "unsupported",
+   "at": 38,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.get_eligible_charge_units() has no engine equivalent)"
+  }
+ }
+}

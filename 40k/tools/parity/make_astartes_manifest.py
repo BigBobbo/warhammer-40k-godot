@@ -7,8 +7,9 @@ Usage:
   python3 40k/tools/parity/make_astartes_manifest.py --dir=<run_batch out dir> \
       [--budget-mb=12] [--dest=web/packages/engine/test/fixtures/replay-astartes] [--copy]
 
-Selection (same rule as the first batch, test/fixtures/replay/MANIFEST.json):
-best coverage per byte under the budget. A coverage feature is an action type,
+Selection: under the budget, first one bundle per pairing (most new features per
+byte), then bundles on a mission matchup (map) not committed yet, then best
+coverage per byte (as test/fixtures/replay/MANIFEST.json). A coverage feature is an action type,
 a stratagem id used (per army), a phase with an action, a pairing, a mission
 matchup and a deployment. Greedy: first one bundle per pairing (the smallest
 that adds most), then the bundle with the most new features per byte, then
@@ -83,13 +84,17 @@ def main():
         k = max(ks, key=lambda x: (len(info[x]["feat"] - have) / info[x]["bytes"], x))
         if used + info[k]["bytes"] <= budget:
             chosen.append(k); have |= info[k]["feat"]; used += info[k]["bytes"]; left.discard(k)
-    # 2. most new features per byte, then 3. anything that still fits (smallest first)
+    # 2. a matchup (map) not committed yet first, then most new features per byte, then
+    #    3. anything that still fits (smallest first)
+    matchups = {info[k]["row"]["matchup"] for k in chosen}
     while True:
         cands = [k for k in left if used + info[k]["bytes"] <= budget]
         if not cands:
             break
-        k = max(cands, key=lambda x: (len(info[x]["feat"] - have) / info[x]["bytes"], -info[x]["bytes"], x))
+        k = max(cands, key=lambda x: (1 if info[x]["row"]["matchup"] not in matchups else 0,
+                                      len(info[x]["feat"] - have) / info[x]["bytes"], -info[x]["bytes"], x))
         chosen.append(k); have |= info[k]["feat"]; used += info[k]["bytes"]; left.discard(k)
+        matchups.add(info[k]["row"]["matchup"])
     allf = set().union(*(v["feat"] for v in info.values())) if info else set()
     out = {
         "format": "w40k-replay-batch-manifest", "version": 1,

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Online game (net e2e)</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #22252a; color: #eee; }
+  .wrap { display: flex; gap: 16px; padding: 12px; align-items: flex-start; }
+  #board { flex: 0 0 auto; width: 560px; }
+  #board svg { width: 100%; height: auto; display: block; border: 1px solid #555; touch-action: none; }
+  #board svg g.unit { cursor: pointer; }
+  #board svg g.unit.selected .model > :first-child { stroke: #ffd400; stroke-width: 6; }
+  .side { flex: 1 1 auto; min-width: 280px; }
+  #net { padding: 8px; border-radius: 4px; background: #2e333b; margin-bottom: 8px; }
+  #net[data-connected="false"] { background: #5c1d1d; }
+  #net b.seat1 { color: #8db6ff; } #net b.seat2 { color: #ff9a92; }
+  #net code { color: #ffd98a; }
+  ul { padding-left: 18px; margin: 4px 0; }
+  #move-result { margin: 8px 0; padding: 6px 8px; border-radius: 4px; }
+  #move-result.ok { background: #1d4d2c; } #move-result.bad { background: #5c1d1d; }
+  #history { font-size: 12px; max-height: 200px; overflow: auto; }
+  .p1 { color: #8db6ff; } .p2 { color: #ff9a92; } .na { color: #f0b46a; }
+  [data-ui="undo"] { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="board">connecting…</div>
+  <div class="side">
+    <div id="net" data-connected="false">connecting…</div>
+    <div id="panel"></div>
+  </div>
+</div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

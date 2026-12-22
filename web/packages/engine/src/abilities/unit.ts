@@ -53,7 +53,7 @@ const COMMAND = 6, MOVEMENT = 7, SHOOTING = 8, CHARGE = 9, FIGHT = 10, SCORING =
 
 /** ctx.data.abilityTables (src/data/generated/abilities-tables.json). */
 export function abilityTables(ctx: EngineContext): AbilityTablesData {
-  const t = ctx.data.abilityTables as AbilityTablesData | undefined;
+  const t = ctx.data.abilityTables;
   if (t === undefined || t === null) throw new Error('abilities: ctx.data.abilityTables is not loaded');
   return t;
 }

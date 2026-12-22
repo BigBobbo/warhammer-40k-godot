@@ -1,0 +1,263 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 2400" class="w40k-board" data-round="1" data-phase="8" data-active-player="1">
+<rect class="battlefield" x="0" y="0" width="1760" height="2400" fill="#c9c2a6"/>
+<g class="grid" stroke="#b5ae92" stroke-width="1">
+<line x1="240" y1="0" x2="240" y2="2400"/>
+<line x1="480" y1="0" x2="480" y2="2400"/>
+<line x1="720" y1="0" x2="720" y2="2400"/>
+<line x1="960" y1="0" x2="960" y2="2400"/>
+<line x1="1200" y1="0" x2="1200" y2="2400"/>
+<line x1="1440" y1="0" x2="1440" y2="2400"/>
+<line x1="1680" y1="0" x2="1680" y2="2400"/>
+<line x1="0" y1="240" x2="1760" y2="240"/>
+<line x1="0" y1="480" x2="1760" y2="480"/>
+<line x1="0" y1="720" x2="1760" y2="720"/>
+<line x1="0" y1="960" x2="1760" y2="960"/>
+<line x1="0" y1="1200" x2="1760" y2="1200"/>
+<line x1="0" y1="1440" x2="1760" y2="1440"/>
+<line x1="0" y1="1680" x2="1760" y2="1680"/>
+<line x1="0" y1="1920" x2="1760" y2="1920"/>
+<line x1="0" y1="2160" x2="1760" y2="2160"/>
+</g>
+<g class="zones">
+<polygon class="zone" data-player="1" points="1760,0 0,1200 0,0" fill="#3d7bd9" fill-opacity="0.12" stroke="#3d7bd9" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>
+<polygon class="zone" data-player="2" points="0,2400 1760,1200 1760,2400" fill="#d9483d" fill-opacity="0.12" stroke="#d9483d" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>
+</g>
+<g class="terrain">
+<polygon class="terrain-piece" data-terrain="area-large-1" data-type="ruins" points="1560.05,1999.94 1165.76,2236.86 1021.55,1996.86 1415.84,1759.94" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-large-2" data-type="ruins" points="199.95,400.06 594.24,163.14 738.45,403.14 344.16,640.06" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-short-3" data-type="ruins" points="1038.84,2001.92 1080.04,2070.49 1097.18,2060.19 1066.28,2008.76 1152,1957.26 1141.7,1940.12" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-short-4" data-type="ruins" points="721.16,398.08 679.96,329.51 662.82,339.81 693.72,391.24 608,442.74 618.3,459.88" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-ruin-left-5" data-type="ruins" points="1474.93,1874.62 1413.12,1771.76 1190.26,1905.66 1200.56,1922.81 1406.28,1799.2 1457.78,1884.92" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-ruin-left-6" data-type="ruins" points="285.07,525.38 346.88,628.24 569.74,494.34 559.44,477.19 353.72,600.8 302.22,515.08" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-trapezoid-7" data-type="ruins" points="872,898.34 634.31,1112.58 1120.56,1293.59 1179.98,1240.02" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-trapezoid-8" data-type="ruins" points="888,1501.66 1125.69,1287.42 639.44,1106.41 580.02,1159.98" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-tiny-9" data-type="ruins" points="864.39,926.06 804.96,979.63 818.36,994.48 862.92,954.31 903.1,998.88 917.95,985.49" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-tiny-10" data-type="ruins" points="895.61,1473.94 955.04,1420.37 941.64,1405.52 897.08,1445.69 856.9,1401.12 842.05,1414.51" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-ruin-balanced-left-11" data-type="ruins" points="598.29,1162.11 732.19,1310.67 747.05,1297.28 626.54,1163.58 745.38,1056.45 731.99,1041.6" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-ruin-balanced-left-12" data-type="ruins" points="1161.71,1237.89 1027.81,1089.33 1012.95,1102.72 1133.46,1236.42 1014.62,1343.55 1028.01,1358.4" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-large-13" data-type="ruins" points="697.55,1857.06 320.05,2119.92 160.05,1890.14 537.55,1627.28" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-large-14" data-type="ruins" points="1062.45,542.94 1439.95,280.08 1599.95,509.86 1222.45,772.72" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-ruin-balanced-right-15" data-type="ruins" points="533.47,1648.68 369.34,1762.97 380.77,1779.38 528.48,1676.52 619.91,1807.83 636.32,1796.4" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-ruin-balanced-right-16" data-type="ruins" points="1226.53,751.32 1390.66,637.03 1379.23,620.62 1231.52,723.48 1140.09,592.17 1123.68,603.6" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-ruin-right-17" data-type="ruins" points="423.03,2040.4 324.55,2108.97 175.98,1895.6 192.4,1884.17 329.54,2081.13 411.6,2023.98" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-ruin-right-18" data-type="ruins" points="1336.97,359.6 1435.45,291.03 1584.02,504.4 1567.6,515.83 1430.46,318.87 1348.4,376.02" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-medium-19" data-type="ruins" points="948.06,1999.88 708.64,2016.54 697.54,1856.92 936.96,1840.26" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-medium-20" data-type="ruins" points="811.94,400.12 1051.36,383.46 1062.46,543.08 823.04,559.74" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="generator-21" data-type="ruins" points="747.16,1993.81 738.83,1874.1 898.44,1862.99 906.77,1982.7" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="generator-22" data-type="ruins" points="1012.84,406.19 1021.17,525.9 861.56,537.01 853.23,417.3" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-long-line-23" data-type="ruins" points="1600,1600 1200,1600 1200,1500 1600,1500" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-long-line-24" data-type="ruins" points="160,800 560,800 560,900 160,900" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="gantry-25" data-type="ruins" points="1440,1590 1360,1590 1360,1510 1440,1510" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="gantry-26" data-type="ruins" points="320,810 400,810 400,890 320,890" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="barricade-27" data-type="ruins" points="1212.8,1535.56 1352.8,1535.56 1352.8,1575.56 1332.8,1575.56 1332.8,1555.56 1232.8,1555.56 1232.8,1575.56 1212.8,1575.56" fill="#8a8172" fill-opacity="0.5" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="barricade-28" data-type="ruins" points="547.2,864.44 407.2,864.44 407.2,824.44 427.2,824.44 427.2,844.44 527.2,844.44 527.2,824.44 547.2,824.44" fill="#8a8172" fill-opacity="0.5" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="barricade-29" data-type="ruins" points="1447.2,1535.56 1587.2,1535.56 1587.2,1575.56 1567.2,1575.56 1567.2,1555.56 1467.2,1555.56 1467.2,1575.56 1447.2,1575.56" fill="#8a8172" fill-opacity="0.5" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="barricade-30" data-type="ruins" points="312.8,864.44 172.8,864.44 172.8,824.44 192.8,824.44 192.8,844.44 292.8,844.44 292.8,824.44 312.8,824.44" fill="#8a8172" fill-opacity="0.5" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-short-line-31" data-type="ruins" points="1200,1500 1200,1740 1120,1740 1120,1500" fill="#8a8172" fill-opacity="0.5" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-short-line-32" data-type="ruins" points="560,900 560,660 640,660 640,900" fill="#8a8172" fill-opacity="0.5" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="pipe-33" data-type="ruins" points="1180,1510 1180,1730 1140,1730 1140,1510" fill="#8a8172" fill-opacity="0.5" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="pipe-34" data-type="ruins" points="580,890 580,670 620,670 620,890" fill="#8a8172" fill-opacity="0.5" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-short-line-35" data-type="ruins" points="1560,1000 1320,1000 1320,920 1560,920" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-short-line-36" data-type="ruins" points="200,1400 440,1400 440,1480 200,1480" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="catwalk-37" data-type="ruins" points="1580,1000 1300,1000 1300,920 1580,920" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="catwalk-38" data-type="ruins" points="180,1400 460,1400 460,1480 180,1480" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-medium-39" data-type="ruins" points="1400,1000 1400,1240 1240,1240 1240,1000" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="area-medium-40" data-type="ruins" points="360,1400 360,1160 520,1160 520,1400" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-short-41" data-type="ruins" points="1387.33,1014.67 1387.33,1094.67 1367.33,1094.67 1367.33,1034.67 1267.33,1034.67 1267.33,1014.67" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-short-42" data-type="ruins" points="372.67,1385.33 372.67,1305.33 392.67,1305.33 392.67,1365.33 492.67,1365.33 492.67,1385.33" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-short-43" data-type="ruins" points="1252.67,1225.33 1252.67,1145.33 1272.67,1145.33 1272.67,1205.33 1372.67,1205.33 1372.67,1225.33" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+<polygon class="terrain-piece" data-terrain="corner-short-44" data-type="ruins" points="507.33,1174.67 507.33,1254.67 487.33,1254.67 487.33,1194.67 387.33,1194.67 387.33,1174.67" fill="#8a8172" fill-opacity="0.75" stroke="#3b362d" stroke-width="2"/>
+</g>
+<g class="objectives">
+<circle class="objective-range" data-objective="obj_home_1" cx="469.2" cy="401.6" r="151.5" fill="none" stroke="#3d7bd9" stroke-width="2" stroke-dasharray="6 6"/>
+<circle class="objective-range" data-objective="obj_home_2" cx="1290.8" cy="1998.4" r="151.5" fill="none" stroke="#d9483d" stroke-width="2" stroke-dasharray="6 6"/>
+<circle class="objective-range" data-objective="obj_nml_1" cx="1331.2" cy="526.4" r="151.5" fill="none" stroke="#3d7bd9" stroke-width="2" stroke-dasharray="6 6"/>
+<circle class="objective-range" data-objective="obj_nml_2" cx="428.8" cy="1873.6" r="151.5" fill="none" stroke="#ffffff" stroke-width="2" stroke-dasharray="6 6"/>
+<circle class="objective-range" data-objective="obj_center" cx="880" cy="1200" r="151.5" fill="none" stroke="#3d7bd9" stroke-width="2" stroke-dasharray="6 6"/>
+<circle class="objective" data-objective="obj_home_1" data-controller="1" cx="469.2" cy="401.6" r="31.5" fill="#3d7bd9" stroke="#2b2b2b" stroke-width="3"/>
+<circle class="objective" data-objective="obj_home_2" data-controller="2" cx="1290.8" cy="1998.4" r="31.5" fill="#d9483d" stroke="#2b2b2b" stroke-width="3"/>
+<circle class="objective" data-objective="obj_nml_1" data-controller="1" cx="1331.2" cy="526.4" r="31.5" fill="#3d7bd9" stroke="#2b2b2b" stroke-width="3"/>
+<circle class="objective" data-objective="obj_nml_2" data-controller="0" cx="428.8" cy="1873.6" r="31.5" fill="#f2e6b8" stroke="#2b2b2b" stroke-width="3"/>
+<circle class="objective" data-objective="obj_center" data-controller="1" cx="880" cy="1200" r="31.5" fill="#3d7bd9" stroke="#2b2b2b" stroke-width="3"/>
+</g>
+<g class="units">
+<g class="unit" data-unit="U_ALLARUS_CUSTODIANS_A" data-owner="1">
+<g class="model" data-unit="U_ALLARUS_CUSTODIANS_A" data-model="m1" transform="translate(790.31 562.42)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_ALLARUS_CUSTODIANS_A" data-model="m2" transform="translate(863.3 562.42)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_ALLARUS_CUSTODIANS_A" data-model="m3" transform="translate(936.29 562.42)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_ALLARUS_CUSTODIANS_A" data-model="m4" transform="translate(1009.29 562.42)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_ALLARUS_CUSTODIANS_A" data-model="m5" transform="translate(1082.28 562.42)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_BLADE_CHAMPION_A" data-owner="1">
+<g class="model" data-unit="U_BLADE_CHAMPION_A" data-model="m1" transform="translate(327.42 430)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_BLADE_CHAMPION_B" data-owner="1">
+<g class="model" data-unit="U_BLADE_CHAMPION_B" data-model="m1" transform="translate(933.63 469.32)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_BLADE_CHAMPION_C" data-owner="1">
+<g class="model" data-unit="U_BLADE_CHAMPION_C" data-model="m1" transform="translate(1103.9 266.33)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_A" data-owner="1">
+<g class="model" data-unit="U_CUSTODIAN_GUARD_A" data-model="m1" transform="translate(228.43 669.13)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_A" data-model="m2" transform="translate(301.42 669.13)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_A" data-model="m3" transform="translate(374.41 669.13)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_A" data-model="m4" transform="translate(447.4 669.13)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_A" data-model="m5" transform="translate(520.39 669.13)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_B" data-owner="1">
+<g class="model" data-unit="U_CUSTODIAN_GUARD_B" data-model="m1" transform="translate(341.8 1193.47)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_B" data-model="m2" transform="translate(451.26 1193.47)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_B" data-model="m4" transform="translate(597.24 1193.47)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_B" data-model="m5" transform="translate(670.24 1193.47)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_C" data-owner="1">
+<g class="model" data-unit="U_CUSTODIAN_GUARD_C" data-model="m1" transform="translate(457.77 896.83)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_C" data-model="m2" transform="translate(564.7 887.44)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_C" data-model="m3" transform="translate(637.7 887.44)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_C" data-model="m4" transform="translate(710.69 887.44)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_C" data-model="m5" transform="translate(783.68 887.44)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_D" data-owner="1">
+<g class="model" data-unit="U_CUSTODIAN_GUARD_D" data-model="m1" transform="translate(76.01 834.11)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_D" data-model="m2" transform="translate(162.9 834.11)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_D" data-model="m3" transform="translate(235.89 834.11)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_D" data-model="m4" transform="translate(288.09 884.31)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_D" data-model="m5" transform="translate(361.09 884.31)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_E" data-owner="1">
+<g class="model" data-unit="U_CUSTODIAN_GUARD_E" data-model="m1" transform="translate(970.96 396.36)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_E" data-model="m2" transform="translate(1043.95 396.36)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_E" data-model="m3" transform="translate(1116.94 396.36)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_E" data-model="m4" transform="translate(1189.93 396.36)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_E" data-model="m5" transform="translate(1262.93 396.36)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_CUSTODIAN_GUARD_F" data-owner="1">
+<g class="model" data-unit="U_CUSTODIAN_GUARD_F" data-model="m1" transform="translate(36.5 349.66)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_F" data-model="m2" transform="translate(49.58 278.66)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_F" data-model="m3" transform="translate(122.58 278.66)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_F" data-model="m4" transform="translate(195.57 349.66)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_CUSTODIAN_GUARD_F" data-model="m5" transform="translate(268.56 349.66)"><circle r="31.5" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_DEFFKILLA_WARTRIKE_A" data-owner="2">
+<g class="model" data-unit="U_DEFFKILLA_WARTRIKE_A" data-model="m1" transform="translate(538.57 2195.26)"><ellipse rx="74.8" ry="118.11" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="74.8" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_DEFFKILLA_WARTRIKE_B" data-owner="2">
+<g class="model" data-unit="U_DEFFKILLA_WARTRIKE_B" data-model="m1" transform="translate(1219.81 1752.99)"><ellipse rx="74.8" ry="118.11" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="74.8" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_DEFFKOPTAS_A" data-owner="2">
+<g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m1" transform="translate(1396.92 2098.25)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m2" transform="translate(1525.03 2098.25)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m3" transform="translate(1653.14 2098.25)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m4" transform="translate(1687.32 2199.63)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m5" transform="translate(1594.57 1996.88)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_DEFFKOPTAS_A" data-model="m6" transform="translate(1396.92 2226.36)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_GRETCHIN_A" data-owner="2">
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m1" transform="translate(1380.18 1795.47)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m2" transform="translate(1323.79 1853.87)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m3" transform="translate(1442.57 1795.47)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m4" transform="translate(1502.97 1795.47)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m5" transform="translate(1563.36 1795.47)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m6" transform="translate(1263.39 1914.26)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m7" transform="translate(1382.18 1855.87)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m8" transform="translate(1442.57 1855.87)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m9" transform="translate(1502.97 1855.87)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m10" transform="translate(1563.36 1855.87)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_A" data-model="m11" transform="translate(1321.79 1916.26)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_GRETCHIN_B" data-owner="2">
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m1" transform="translate(1212.68 1904.66)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m2" transform="translate(1273.07 1963.05)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m3" transform="translate(1374.76 1945.95)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m4" transform="translate(1452.26 1904.66)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m5" transform="translate(1512.65 1904.66)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m6" transform="translate(1212.68 1965.05)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m7" transform="translate(1314.37 2006.34)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m8" transform="translate(1374.76 2006.34)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m9" transform="translate(1452.26 1965.05)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m10" transform="translate(1512.65 1965.05)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_GRETCHIN_B" data-model="m11" transform="translate(1212.68 2025.45)"><circle r="19.69" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_MEK_A" data-owner="2">
+<g class="model" data-unit="U_MEK_A" data-model="m1" transform="translate(1690.55 1408.23)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_PROSECUTORS_A" data-owner="1">
+<g class="model" data-unit="U_PROSECUTORS_A" data-model="m1" transform="translate(307.25 786.84)"><circle r="25.2" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_PROSECUTORS_A" data-model="m2" transform="translate(367.65 786.84)"><circle r="25.2" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_PROSECUTORS_A" data-model="m3" transform="translate(472.73 836.34)"><circle r="25.2" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+<g class="model" data-unit="U_PROSECUTORS_A" data-model="m4" transform="translate(533.13 836.34)"><circle r="25.2" fill="#3d7bd9" stroke="#16335f" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_STOMPA_A" data-owner="2">
+<g class="model" data-unit="U_STOMPA_A" data-model="m1" transform="translate(832.3 2246.43)"><circle r="141.73" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_STORMBOYZ_A" data-owner="2">
+<g class="model" data-unit="U_STORMBOYZ_A" data-model="m1" transform="translate(683.7 2127.27)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_A" data-model="m2" transform="translate(699.4 2077.76)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_A" data-model="m3" transform="translate(759.8 2077.76)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_A" data-model="m4" transform="translate(820.19 2077.76)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_A" data-model="m5" transform="translate(880.59 2077.76)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_STORMBOYZ_B" data-owner="2">
+<g class="model" data-unit="U_STORMBOYZ_B" data-model="m1" transform="translate(954.53 2125.79)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_B" data-model="m2" transform="translate(1049.13 2208.37)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_B" data-model="m3" transform="translate(1109.53 2208.37)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_B" data-model="m4" transform="translate(1053.13 2266.76)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_B" data-model="m5" transform="translate(1171.92 2208.37)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_STORMBOYZ_C" data-owner="2">
+<g class="model" data-unit="U_STORMBOYZ_C" data-model="m1" transform="translate(1624.62 1806.11)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_C" data-model="m2" transform="translate(1685.02 1806.11)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_C" data-model="m3" transform="translate(1728.31 1847.4)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_C" data-model="m4" transform="translate(1729.8 1747.72)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_C" data-model="m5" transform="translate(1729.8 1914.01)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_STORMBOYZ_D" data-owner="2">
+<g class="model" data-unit="U_STORMBOYZ_D" data-model="m1" transform="translate(1130.96 2030.58)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_D" data-model="m2" transform="translate(1232.64 2071.87)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_D" data-model="m3" transform="translate(1293.04 2071.87)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_D" data-model="m4" transform="translate(1312.14 2147.37)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_STORMBOYZ_D" data-model="m5" transform="translate(1327.19 2199.79)"><circle r="25.2" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_WARBIKERS_A" data-owner="2">
+<g class="model" data-unit="U_WARBIKERS_A" data-model="m1" transform="translate(1555.77 2257.74)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_WARBIKERS_A" data-model="m2" transform="translate(1481.13 2327.32)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_WARBIKERS_A" data-model="m3" transform="translate(1687.32 2319.89)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_WARBIKERS_B" data-owner="2">
+<g class="model" data-unit="U_WARBIKERS_B" data-model="m1" transform="translate(1530.1 1621.42)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_WARBIKERS_B" data-model="m2" transform="translate(1658.21 1621.42)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+<g class="model" data-unit="U_WARBIKERS_B" data-model="m3" transform="translate(1594.57 1722.8)"><ellipse rx="33.07" ry="59.06" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="33.07" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+<g class="unit" data-unit="U_WAZDAKKA_GUTSMEK_A" data-owner="2">
+<g class="model" data-unit="U_WAZDAKKA_GUTSMEK_A" data-model="m1" transform="translate(1088.61 1882.61)"><ellipse rx="72.44" ry="94.49" fill="#d9483d" stroke="#5f1a16" stroke-width="2"/><line x1="0" y1="0" x2="72.44" y2="0" stroke="#5f1a16" stroke-width="2"/></g>
+</g>
+</g>
+<g class="labels" font-family="sans-serif" font-size="22" text-anchor="middle" pointer-events="none">
+<text x="936.29" y="532.42" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_ALLARUS_CUSTODIANS_A">Allarus Custodians</text>
+<text x="327.42" y="400" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_BLADE_CHAMPION_A">Blade Champion Alpha</text>
+<text x="933.63" y="439.32" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_BLADE_CHAMPION_B">Blade Champion Beta</text>
+<text x="1103.9" y="236.33" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_BLADE_CHAMPION_C">Blade Champion Gamma</text>
+<text x="374.41" y="639.13" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_CUSTODIAN_GUARD_A">Custodian Guard Alpha</text>
+<text x="515.14" y="1163.47" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_CUSTODIAN_GUARD_B">Custodian Guard Beta</text>
+<text x="630.91" y="859.32" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_CUSTODIAN_GUARD_C">Custodian Guard Gamma</text>
+<text x="224.8" y="824.19" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_CUSTODIAN_GUARD_D">Custodian Guard Delta</text>
+<text x="1116.94" y="366.36" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_CUSTODIAN_GUARD_E">Custodian Guard Epsilon</text>
+<text x="134.56" y="291.26" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_CUSTODIAN_GUARD_F">Custodian Guard Zeta</text>
+<text x="538.57" y="2165.26" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_DEFFKILLA_WARTRIKE_A">Deffkilla Wartrike Alpha</text>
+<text x="1219.81" y="1722.99" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_DEFFKILLA_WARTRIKE_B">Deffkilla Wartrike Beta</text>
+<text x="1542.32" y="2089.61" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_DEFFKOPTAS_A">Deffkoptas Alpha</text>
+<text x="1426.29" y="1814.52" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_GRETCHIN_A">Gretchin Alpha</text>
+<text x="1354.98" y="1929.66" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_GRETCHIN_B">Gretchin Beta</text>
+<text x="1690.55" y="1378.23" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_MEK_A">Mek</text>
+<text x="420.19" y="781.59" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_PROSECUTORS_A">Prosecutors</text>
+<text x="832.3" y="2216.43" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_STOMPA_A">Stompa</text>
+<text x="768.74" y="2057.66" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_STORMBOYZ_A">Stormboyz Alpha</text>
+<text x="1067.65" y="2173.53" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_STORMBOYZ_B">Stormboyz Beta</text>
+<text x="1699.51" y="1794.27" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_STORMBOYZ_C">Stormboyz Gamma</text>
+<text x="1259.2" y="2074.3" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_STORMBOYZ_D">Stormboyz Delta</text>
+<text x="1574.74" y="2271.65" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_WARBIKERS_A">Warbikers Alpha</text>
+<text x="1594.3" y="1625.22" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_WARBIKERS_B">Warbikers Beta</text>
+<text x="1088.61" y="1852.61" fill="#111" stroke="#fff" stroke-width="4" paint-order="stroke" data-unit="U_WAZDAKKA_GUTSMEK_A">Wazdakka Gutsmek</text>
+</g>
+<text class="hud" x="16" y="40" font-family="sans-serif" font-size="30" fill="#111" stroke="#fff" stroke-width="5" paint-order="stroke">Round 1 · Player 1 · Shooting · #93 END_MOVEMENT — R1 P1 SHOOTING</text>
+</svg>

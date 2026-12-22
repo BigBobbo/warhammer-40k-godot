@@ -9,16 +9,13 @@
 //     (session Y5's handler enters it).
 //   * entryFrom 'complete' (the harness default, with the 2.10 recorded-missions
 //     stand-in): the engine itself completes MOVEMENT (session Y3) and enters
-//     SHOOTING. All 40 are exact end to end, on the exporter 2.1.0 corpus and
-//     on the 2.0.0 recordings (replay-legacy-2.0) alike. Before the segment
-//     replay rebuilt the leaving MOVEMENT phase's members (SegmentReport.
-//     leavingLocal) it was 36 on 2.1.0 / 33 on 2.0.0: the entry started from
-//     Godot's state right after the last RECORDED MOVEMENT action stopped there
-//     at END_MOVEMENT (g01#2; on 2.0.0 also g01#4, g02#4/#5: a second
-//     END_MOVEMENT was inferred) or USE_RAPID_INGRESS (g01#6, g02#6, g08#6: the
-//     unrecorded set-up was not made). On 2.1.0 the rebuilt MOVEMENT stretch
-//     starts with COMMAND's recorded END_COMMAND (recorded after the MOVEMENT
-//     entry step), applied from the recording (drive entryCompletionPending).
+//     SHOOTING. 33 of 40 are exact end to end; the other 7 stop in that
+//     entry, before any SHOOTING action, when it starts from Godot's state
+//     right after the last RECORDED MOVEMENT action: END_MOVEMENT (g01#2/#4,
+//     g02#4/#5: a second END_MOVEMENT is inferred, MOVEMENT does not complete
+//     at that hash point) or USE_RAPID_INGRESS (g01#6, g02#6, g08#6: the
+//     unrecorded set-up is not made). The same transitions are
+//     exact when MOVEMENT is replayed whole (movement-phase-segments.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -68,10 +65,9 @@ for (const file of CF) {
   });
 }
 
-// 36 (2.1.0; 33 on 2.0.0) before the segment replay rebuilt the leaving MOVEMENT
-// phase's members (SegmentReport.leavingLocal): its unrecorded END_MOVEMENT now
-// sees them, so the MOVEMENT -> SHOOTING transition no longer stops any segment.
-test('with MOVEMENT completed by the engine, 40 of 40 SHOOTING segments are exact end to end', () => {
+// Exporter 2.1.0 records the END_MOVEMENT that completed MOVEMENT (2.0.0 bundles left it to an
+// inference, wrong in 7 segments: 33 of 40); with the recorded completion every segment is exact.
+test('with MOVEMENT completed by the engine, all 40 SHOOTING segments are exact end to end', () => {
   assert.equal(completeExact, 40);
 });
 
@@ -93,7 +89,7 @@ test('the registered SHOOTING handler exposes availableActions, and every offere
         assert.deepEqual(offered, availableActions(shootingFor(ctx, st, null)), `${file}: handler = ShootingPhase.get_available_actions`);
         for (const a of offered) {
           const v = h.validate(ctx, st, a as never);
-          assert.equal(v.valid, true, `${file}: offered ${JSON.stringify(a)} does not validate: ${v.errors.join('; ')}`);
+          assert.equal(v.valid, true, `${file}: offered ${JSON.stringify(a)} does not validate: ${(v.errors ?? []).join('; ')}`);
           types.set(String(a.type), (types.get(String(a.type)) ?? 0) + 1);
         }
         points++;

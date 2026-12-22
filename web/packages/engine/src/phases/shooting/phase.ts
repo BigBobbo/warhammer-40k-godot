@@ -74,6 +74,7 @@ import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
 import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, saveRng } from '../base.ts';
 import { unported } from '../unported.ts';
+import { coercePos, modelOverlapsAnyWall } from '../setup/placement.ts';
 import { defaultLocals, dropLocals, flushLocals, localsFor, resetLocals, SECTION } from './locals.ts';
 import type { Locals } from './locals.ts';
 import * as I from './interactive.ts';
@@ -643,6 +644,8 @@ export class ShootingPhase {
       holdDeadlyDemise: (unitId: string) => windowHoldDeadlyDemise(w, unitId),
       reportSecondary,
       phaseName: 'ShootingPhase',
+      // 18.05 emergency disembark set-up: Measurement.model_overlaps_any_wall (walls + 11e solid-terrain endpoints)
+      transport: { terrainBlocks: (m: Dict, kw: readonly unknown[]) => modelOverlapsAnyWall(this.ctx, scratch, m, coercePos(m.position), Number(m.rotation ?? 0), kw) },
     });
     this.applyNow(res.diffs, 'kill_scan');
     for (const line of res.log) this.log(line);
