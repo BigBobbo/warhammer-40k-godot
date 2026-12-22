@@ -328,6 +328,32 @@ func _pokes(variant: String, st: Dictionary) -> Array:
 			abs_now.append(a)
 		out.append({"op": "set", "path": "units.%s.meta.abilities" % uid, "value": abs_now})
 		out.append({"op": "set", "path": "units.%s.meta.enhancements" % uid, "value": [enh[k % enh.size()]]})
+		# Rule state the queries read from flags: ka'tahs readied / active, the
+		# datasheet abilities' markers, move / shock flags.
+		var fl: Dictionary = u.get("flags", {}).duplicate(true)
+		if k % 2 == 0:
+			fl["cus11e_readied"] = true
+		fl[FAM.K.flag_for(KATAH_IDS[k % KATAH_IDS.size()])] = true
+		match k % 5:
+			0:
+				fl[FAM.A.F_DROPSHIP] = true
+			1:
+				fl[FAM.A.F_NO_CHARGE] = true
+			2:
+				fl[FAM.A.F_DETECTED] = {"player": 3 - int(u.get("owner", 1))}
+			3:
+				fl[FAM.A.F_MOMENT_SHACKLE] = "invuln"
+			4:
+				fl[FAM.A.F_MOMENT_SHACKLE] = "attacks"
+		if k % 3 == 0:
+			fl["advanced"] = true
+		elif k % 3 == 1:
+			fl["fell_back"] = true
+		if k % 4 == 2:
+			fl["arrived_from_reserves"] = true
+		if k % 7 == 3:
+			fl["battle_shocked"] = true
+		out.append({"op": "set", "path": "units.%s.flags" % uid, "value": fl})
 		k += 1
 	for p in [1, 2]:
 		var prim: String = DETS[(_sample_ix + (p - 1) * 6) % DETS.size()]
