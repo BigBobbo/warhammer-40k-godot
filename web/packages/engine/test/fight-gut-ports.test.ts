@@ -726,11 +726,36 @@ test('test_epic_challenge (FightPhase): selecting a CHARACTER offers EPIC CHALLE
   assert.equal(r.trigger_epic_challenge, true, 'Epic Challenge offered for a CHARACTER fighter');
   assert.ok(g.last!.events.some((e) => e.type === 'decision_required' && (e as Obj).kind === 'epic_challenge'));
   assert.ok(!V.validateUseEpicChallenge(g.rt(), { unit_id: '', player: 1 }).valid);
+  // the open offer is what get_available_actions presents (engine stand-in for epic_challenge_opportunity)
+  const offered = g.available();
+  assert.deepEqual(offered.map((a) => a.type), ['USE_EPIC_CHALLENGE', 'DECLINE_EPIC_CHALLENGE']);
+  for (const a of offered) assert.ok(g.validate({ ...a, type: String(a.type) }).valid, JSON.stringify(a));
+  assert.equal(offered[0].unit_id, 'U_CH');
+  assert.equal(offered[0].player, 1);
   const u = g.exec({ type: 'USE_EPIC_CHALLENGE', unit_id: 'U_CH', player: 1 });
   assert.ok(u.success, String(u.error));
   assert.equal(g.state.players['1'].cp, 4);
   assert.equal(g.state.units.U_CH.flags.effect_precision_melee, true);
   assert.ok(!isEpicChallengeAvailable(g.ctx, g.state, 1, 'U_CH').available, 'once per phase');
+  assert.ok(!g.available().some((a) => String(a.type).endsWith('EPIC_CHALLENGE')), 'the offer is closed once answered');
+  assert.ok(g.available().some((a) => a.type === 'ASSIGN_ATTACKS_UI'), 'the activation goes on to attack assignment');
+});
+
+test('EPIC CHALLENGE: DECLINE closes the offer and the activation goes on without [PRECISION] or a CP spent', () => {
+  const ch = infantry('U_CH', 1, 400, 400, {}, { keywords: ['INFANTRY', 'CHARACTER'], weapons: [POWER_SWORD] });
+  const g = fightGame({ U_CH: ch, U_EN: infantry('U_EN', 2, 440, 400) }, { activePlayer: 1, battleRound: 2, cp: [5, 5] });
+  for (let i = 0; i < 4 && !g.available().some((a) => a.type === 'SELECT_FIGHTER'); i++) {
+    const end = g.available().find((a) => a.type === 'END_PILE_IN' || a.type === 'PASS_PILE_IN')!;
+    assert.ok(g.exec({ ...end, type: String(end.type), player: Number(end.player ?? 1) }).success);
+  }
+  const sel = g.available().find((a) => a.type === 'SELECT_FIGHTER')!;
+  assert.ok(g.exec({ ...sel, type: 'SELECT_FIGHTER', player: g.fp().current_selecting_player }).trigger_epic_challenge);
+  const decline = g.available().find((a) => a.type === 'DECLINE_EPIC_CHALLENGE')!;
+  assert.ok(g.exec({ ...decline, type: 'DECLINE_EPIC_CHALLENGE' }).success);
+  assert.equal(g.state.players['1'].cp, 5);
+  assert.ok(!g.state.units.U_CH.flags.effect_precision_melee);
+  assert.ok(!g.available().some((a) => String(a.type).endsWith('EPIC_CHALLENGE')));
+  assert.ok(g.available().some((a) => a.type === 'ASSIGN_ATTACKS_UI'));
 });
 
 // ── turn timer hooks (NetworkManager._afk_player_for_current_phase / _auto_end_current_phase, FIGHT) ──

@@ -95,19 +95,34 @@ test('an AI seat that must answer a when-drawn card stops at the Phase 4 respond
   }
 });
 
-test('engine-mode full replay goes past COMMAND, MOVEMENT, SHOOTING and CHARGE into FIGHT', () => {
+test('engine-mode full replay goes past every phase: three codex-free games complete, cf_g08 to the end of round 3', () => {
   for (const file of CF) {
     const source = load(file);
     const rm = recordedMissions(source);
     const r = replay(source, rm.replayOptions(UI));
-    // FORMATIONS..SCOUT, the first COMMAND (entry, its actions, the unrecorded END_COMMAND),
-    // the whole first MOVEMENT (2.12, ending with its unrecorded END_MOVEMENT), the whole first
-    // SHOOTING (2.13) and CHARGE (2.14, ending with its unrecorded END_CHARGE), into FIGHT (not registered).
-    assert.equal(r.stop?.reason, 'no_handler', formatReport(r));
-    assert.equal(r.stop?.phase, Phase.FIGHT, formatReport(r));
-    assert.match(r.stop!.detail, /no handler to enter FIGHT \(Godot entered it after .*unrecorded END_CHARGE\)/);
-    assert.ok(r.phaseChangesMatched >= 8, formatReport(r));
-    assert.ok(r.actionsReplayed >= 97, formatReport(r));
+    // With SHOOTING (2.13), CHARGE (2.14), FIGHT (2.15) and SCORING ported, every phase of every
+    // round has a handler: FORMATIONS..SCOUT, then five battle rounds of COMMAND (unrecorded
+    // END_COMMAND), MOVEMENT (unrecorded END_MOVEMENT), SHOOTING, CHARGE (unrecorded END_CHARGE),
+    // FIGHT and SCORING, every action and phase change hash-exact (both hashes) to the game end.
+    if (!file.startsWith('cf_g08_')) {
+      assert.equal(r.status, 'complete', formatReport(r));
+      assert.equal(r.actionsReplayed, r.totalActions, formatReport(r));
+      assert.equal(r.phaseChangesMatched, 64, formatReport(r));
+      continue;
+    }
+    // cf_g08 (Orks P1 vs Custodes P2) is exact through action 608 (40 phase changes) and stops at
+    // P1's END_SCORING of round 3 on the extended hash: mission_manager.kills_per_round._3_counted
+    // holds the same 7 units in another order. MissionManager.count_destroyed_units_this_round walks
+    // the round snapshot in GameState.state.units order, which is the fixture save's order (all P1
+    // units, then all P2 units); the bundle's state has sorted keys, so src/missions/kills.ts walks
+    // the units alphabetically (PROSECUTORS_A, a Custodes unit, sorts among the Orks). Walking that
+    // round's wiped units in the save's order replays this game to 845/845 too (not ported here:
+    // the engine has no record of Godot's units insertion order).
+    assert.equal(r.stop?.reason, 'hash_mismatch', formatReport(r));
+    assert.equal(r.stop?.actionType, 'END_SCORING', formatReport(r));
+    assert.match(r.stop!.detail, /^extended hash \(board, managers\) after the action \(action_taken\)/);
+    assert.equal(r.actionsReplayed, 609, formatReport(r));
+    assert.equal(r.phaseChangesMatched, 40, formatReport(r));
   }
 });
 

@@ -47,11 +47,12 @@ import { UNRECORDED_END_ACTIONS } from './registry.ts';
  * unrecordedCompletion when it has one, else UNRECORDED_END_ACTIONS' plain
  * ending action. Null: nothing to infer.
  */
-function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep): Action | null {
+function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep, following?: ReplayStep): Action | null {
   const phase = Number(state.meta.phase);
   const handler = ctx.registry.get(phase);
   if (handler === undefined || phase === next.phase) return null;
-  if (handler.unrecordedCompletion) return handler.unrecordedCompletion(ctx, state, { phase: next.phase, changes: (next.batches ?? []).flatMap((b) => b.changes) });
+  const laterChanges = following !== undefined && following.kind === 'action' ? (following.batches ?? []).flatMap((b) => b.changes) : [];
+  if (handler.unrecordedCompletion) return handler.unrecordedCompletion(ctx, state, { phase: next.phase, changes: (next.batches ?? []).flatMap((b) => b.changes), laterChanges });
   const endType = UNRECORDED_END_ACTIONS[phase];
   return endType === undefined ? null : { type: endType, player: Number(state.meta.active_player) };
 }
@@ -352,12 +353,12 @@ export function drive(spec: DriveSpec): DriveResult {
     return s !== undefined && s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase === phase ? s : null;
   };
   /** The action that completes the current phase before `next`: recorded (2.1.0) or inferred (older bundles). */
-  const completionFor = (next: ReplayStep): { action: Action; recorded: ReplayStep | null } | null => {
+  const completionFor = (next: ReplayStep, following?: ReplayStep): { action: Action; recorded: ReplayStep | null } | null => {
     if (source.recordsPhaseCompletions) {
       const r = recordedCompletion();
       return r === null ? null : { action: cloneValue(r.action!), recorded: r };
     }
-    const a = inferUnrecordedCompletion(ctx, state, next);
+    const a = inferUnrecordedCompletion(ctx, state, next, following);
     return a === null ? null : { action: a, recorded: null };
   };
   /**
@@ -387,7 +388,7 @@ export function drive(spec: DriveSpec): DriveResult {
     // phase_completed inside process_action, so action_taken never fired:
     // END_MOVEMENT, ...). The phase handler names that action; dispatch it.
     const from = Number(state.meta.phase);
-    const comp = mode === 'engine' && inferred < 4 && missing !== from ? completionFor(steps[cursor]) : null;
+    const comp = mode === 'engine' && inferred < 4 && missing !== from ? completionFor(steps[cursor], steps[cursor + 1]) : null;
     const unrecorded = comp?.action ?? null;
     if (unrecorded !== null) {
       opts.beforeAction?.(state);
@@ -429,7 +430,7 @@ export function drive(spec: DriveSpec): DriveResult {
       // Entering by completing the phase in meta.phase: when Godot completed it with an
       // action it never recorded (PhaseHandler.unrecordedCompletion), run that action.
       const leaving = spec.entry === 'complete' && mode === 'engine' ? ctx.registry.get(Number(state.meta.phase)) : undefined;
-      const comp = leaving !== undefined ? completionFor(steps[cursor]) : null;
+      const comp = leaving !== undefined ? completionFor(steps[cursor], steps[cursor + 1]) : null;
       const unrecorded = comp?.action ?? null;
       try {
         // The rest of the previous recorded action's dispatch after its action_taken hash point
@@ -477,7 +478,7 @@ export function drive(spec: DriveSpec): DriveResult {
       // A phase whose ending action Godot never records (it emits phase_completed
       // inside process_action, so action_taken never fires): Godot's next step is
       // the phase change itself. Send that action now, as the AI did.
-      const comp = mode === 'engine' ? completionFor(step) : null;
+      const comp = mode === 'engine' ? completionFor(step, steps[cursor + 1]) : null;
       const endAction = comp?.action ?? null;
       if (endAction !== null) {
         const endType = endAction.type;

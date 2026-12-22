@@ -56,6 +56,23 @@ function decision(rt: FightRt, kind: DecisionKind, player: number, data: Dict): 
   rt.tx.emit({ type: 'decision_required', kind, player, data: structuredClone(data) });
 }
 
+/**
+ * Engine-only member (not a FightPhase var; phase_state is outside both hashes): the EPIC CHALLENGE
+ * offer still open. Godot drives the decision through the epic_challenge_opportunity signal
+ * (AIPlayer._on_epic_challenge_opportunity, FightController's dialog) and keeps no state for it;
+ * the engine keeps the offer so get_available_actions can present USE / DECLINE_EPIC_CHALLENGE.
+ */
+export const EPIC_PENDING = '_epic_challenge_pending';
+
+function offerEpicChallenge(rt: FightRt, unitId: string, player: number): void {
+  (rt.L as unknown as Dict)[EPIC_PENDING] = { unit_id: unitId, player };
+  decision(rt, 'epic_challenge', player, { unit_id: unitId });
+}
+
+function closeEpicChallenge(rt: FightRt): void {
+  delete (rt.L as unknown as Dict)[EPIC_PENDING];
+}
+
 /** Run the window framework with the members flushed, then pick up whatever it wrote. */
 function windows<T>(rt: FightRt, f: () => T): T {
   rt.flush();
@@ -326,7 +343,7 @@ function afterSelectedToFightWindows(rt: FightRt, fighterId: string): Result {
   const epic = isEpicChallengeAvailable(rt.ctx, rt.state, rt.L.current_selecting_player, fighterId);
   if (epic.available) {
     rt.log(`EPIC CHALLENGE available for ${fighterId} (CHARACTER unit)`);
-    decision(rt, 'epic_challenge', rt.L.current_selecting_player, { unit_id: fighterId });
+    offerEpicChallenge(rt, fighterId, rt.L.current_selecting_player);
     return createResult(true, [], '', { trigger_epic_challenge: true, epic_challenge_unit_id: fighterId, epic_challenge_player: rt.L.current_selecting_player });
   }
   return proceedToFightMoves(rt, fighterId);
@@ -335,6 +352,7 @@ function afterSelectedToFightWindows(rt: FightRt, fighterId: string): Result {
 /** CANCEL_FIGHTER_SELECTION */
 export function processCancelFighterSelection(rt: FightRt, action: Dict): Result {
   const uid = String(get(action, 'unit_id', rt.L.active_fighter_id));
+  closeEpicChallenge(rt);
   rt.log(`[11e 12.04] Activation of ${metaName(rt.unit(uid), uid)} cancelled before any attacks — back to fighter selection`);
   rt.L.active_fighter_id = '';
   for (const gid of groupIds(rt, uid)) delete rt.L._ork11e_selected_to_fight[gid];
@@ -1033,7 +1051,7 @@ export function processUseCounterOffensive(rt: FightRt, action: Dict): Result {
   const sd = (strat.diffs ?? []) as Change[];
   if (isEpicChallengeAvailable(rt.ctx, rt.state, player, uid).available) {
     rt.log(`EPIC CHALLENGE available for ${uid} (CHARACTER unit)`);
-    decision(rt, 'epic_challenge', player, { unit_id: uid });
+    offerEpicChallenge(rt, uid, player);
     return createResult(true, sd, '', { trigger_epic_challenge: true, epic_challenge_unit_id: uid, epic_challenge_player: player });
   }
   const res = proceedToFightMoves(rt, uid);
@@ -1058,6 +1076,7 @@ export function processDeclineCounterOffensive(rt: FightRt, action: Dict): Resul
 /** USE_EPIC_CHALLENGE: [PRECISION] on the CHARACTER components (19.03). */
 export function processUseEpicChallenge(rt: FightRt, action: Dict): Result {
   const uid = String(get(action, 'unit_id', ''));
+  closeEpicChallenge(rt);
   const player = gdInt(get(action, 'player', rt.L.current_selecting_player));
   const strat = useStratagem(rt.ctx, rt.state, rt.tx, player, 'epic_challenge', uid);
   if (!strat.success) return createResult(false, [], `Failed to use Epic Challenge: ${String(get(strat, 'reason', 'unknown'))}`);
@@ -1075,6 +1094,7 @@ export function processUseEpicChallenge(rt: FightRt, action: Dict): Result {
 /** DECLINE_EPIC_CHALLENGE */
 export function processDeclineEpicChallenge(rt: FightRt, action: Dict): Result {
   const uid = String(get(action, 'unit_id', rt.L.active_fighter_id));
+  closeEpicChallenge(rt);
   rt.log(`Player declined EPIC CHALLENGE for ${metaName(rt.unit(uid), uid)}`);
   return proceedToFightMoves(rt, uid);
 }
