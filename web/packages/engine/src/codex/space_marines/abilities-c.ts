@@ -39,7 +39,7 @@ import { createTargetingMemo, hasLosToTargetUnit } from '../../rules/visibility.
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { applyStateChanges } from '../../core/diff.ts';
 import { getAllWindowOffers } from '../../stratagems/offers.ts';
-import { attachedGroupIds, codexRollDice, gint, groupLabel, groupTargetEntry, gstr, hasAnyKeyword, hasKeyword, headId, inPlaceDiffs, isAlive, unitDistanceInches, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
+import { attachedGroupIds, codexRollDice, gint, groupLabel, groupTargetEntry, gstr, hasAnyKeyword, hasKeyword, headId, inPlaceDiffsOn, isAlive, unitDistanceInches, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
 import * as C from '../astartes/common.ts';
 
@@ -1062,9 +1062,31 @@ export function onUnitHasFought(env: HookEnv, unitId: string): Change[] {
 // EXPIRY / permanent states (SMAbilitiesC.gd:1063-1123)
 // ===========================================================================
 
-/** SMAbilitiesC.on_phase_transition (:1063): in place in Godot; here the net diffs. */
+/**
+ * The units SMAbilitiesC.on_phase_transition can write: the holders of its expiring flags,
+ * and (applyPermanentGrants) every unit without a flags dictionary (it gets {}), the Codex
+ * Adept / Skilled Riders groups and the units still marked with those grants.
+ */
+const TRANSITION_TOUCH = [F_FORGEFATHER, F_OVERLAP, F_COLD, F_BANNER, F_RF, PT_FLAG, F_SHADOWS, F_DOCTRINE_SRC, 'ork11e_fod_source', F_CODEX_ADEPT, F_MOBILE];
+export function phaseTransitionTouch(env: HookEnv): Set<string> {
+  const ids = C.flagHolders(env.state, TRANSITION_TOUCH, true);
+  const us = units(env.state);
+  for (const uid of Object.keys(us)) {
+    const u = dictOr(us[uid]);
+    if (!isAlive(u)) continue;
+    if (has(env, u, 'codex_adept') || has(env, u, 'skilled_riders')) for (const gid of group(env, uid)) ids.add(gid);
+  }
+  return ids;
+}
+
+/** SMAbilitiesC.on_phase_transition (:1063): in place in Godot; here the net diffs (only the touchable units copied). */
 export function onPhaseTransition(env: HookEnv, oldPhase: number, newPhase: number): Change[] {
-  return inPlaceDiffs(env.state, (work) => {
+  return inPlaceDiffsOn(env.state, phaseTransitionTouch(env), phaseTransitionMutator(env, oldPhase, newPhase));
+}
+
+/** The in-place body of SMAbilitiesC.on_phase_transition. */
+export function phaseTransitionMutator(env: HookEnv, oldPhase: number, newPhase: number): (work: Dict) => void {
+  return (work) => {
     const wenv: HookEnv = { ctx: env.ctx, state: work };
     const us = units(work);
     const active = gint(dictOr(work.meta).active_player, 1);
@@ -1099,7 +1121,7 @@ export function onPhaseTransition(env: HookEnv, oldPhase: number, newPhase: numb
     applyPermanentGrants(wenv);
     // Godot str(Array) of Strings
     if (cleared.length > 0) log(env, `phase ${oldPhase} -> ${newPhase} expired [${cleared.map((c) => `"${c}"`).join(', ')}]`);
-  });
+  };
 }
 
 /** SMAbilitiesC._apply_permanent_grants (:1094): Codex Adept (three doctrines), Skilled Riders (Mobile); in place on `env.state`. */

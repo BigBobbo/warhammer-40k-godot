@@ -62,6 +62,7 @@ import {
   isOnBattlefield,
   isSmArmy,
   loadoutOf,
+  flagHolders,
 } from '../astartes/common.ts';
 
 export type { Dict };
@@ -1301,6 +1302,23 @@ function phaseKeyFor(state: Dict, phase: number): string {
 }
 
 /** SMAbilitiesA.on_phase_transition (:1344), in place on `work` (a state whose units are a private copy). */
+/**
+ * The units onPhaseTransitionInPlace can write (perf, not in Godot; ../common.ts inPlaceDiffsOn):
+ * the holders of its expiring flags (PHASE_SCOPED, Blessed, Strategic Acumen + the unit
+ * doctrine, Author of the Codex) and of a Teleport Homer token; and for applyExtraDoctrinesInPlace
+ * every unit without a flags dictionary (it gets {}), every holder of a doctrine-extra list or
+ * of this module's marker (rewritten), and the Codex Adept / Author of the Codex groups.
+ */
+export function phaseTransitionTouch(state: Dict): Set<string> {
+  const ids = flagHolders(state, [...PHASE_SCOPED, F_BLESSED, F_ACUMEN, F_UNIT_DOCTRINE, F_UNIT_DOCTRINE_EXPIRES, F_AUTHOR, F_HOMER, F_DOCTRINE_EXTRA, F_EXTRA_MINE], true);
+  const all = units(state);
+  for (const uid of Object.keys(all)) {
+    const u = dictOr(all[uid]);
+    if ((has(state, u, 'codex_adept') && isAlive(u)) || isDict(dictOr(u.flags)[F_AUTHOR])) for (const gid of group(state, uid)) ids.add(gid);
+  }
+  return ids;
+}
+
 export function onPhaseTransitionInPlace(env: HookEnv | null, work: Dict, oldPhase: number, newPhase: number): void {
   const all = units(work);
   const active = activePlayer(work);

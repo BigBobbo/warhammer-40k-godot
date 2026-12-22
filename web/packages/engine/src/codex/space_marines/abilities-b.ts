@@ -16,9 +16,9 @@ import { secureObjective } from '../../missions/secured.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
-import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffs, inPlaceDiffsOn, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
+import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffsOn, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, holderIds, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
+import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, flagHolders, holderIds, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
 import {
   CHAMELEOLINE_DETECTION_IN,
   F_ACUMEN,
@@ -466,11 +466,29 @@ export function applyListBuild(env: HookEnv | null, unitId: string, u: Dict): vo
 
 const PHASE_SCOPED = [F_SCANNED, F_SHATTERED, F_SIGNUM, F_OPTICS_COVER, F_OPTICS_DET, F_VEIL];
 
-/** SMAbilitiesB.on_phase_transition (:959): in place in Godot; here the net diffs. */
+/**
+ * The units SMAbilitiesB.on_phase_transition can write: the holders of its expiring flags
+ * (PHASE_SCOPED, invulnerable grants — restoreInsv writes only that unit's models —, suppressed,
+ * prescience — that unit's meta.stats —, Strategic Acumen) and of a Teleport Homer token.
+ */
+const TRANSITION_TOUCH = [...PHASE_SCOPED, F_INSV, F_SUPPRESSED, F_PRESCIENCE, F_ACUMEN, F_HOMER];
+export function phaseTransitionTouch(state: Dict): Set<string> {
+  return flagHolders(state, TRANSITION_TOUCH);
+}
+
+/** SMAbilitiesB.on_phase_transition (:959): in place in Godot; here the net diffs (only the touchable units copied). */
 export function onPhaseTransition(env: HookEnv, oldPhase: number, newPhase: number): Change[] {
   const cleared: string[] = [];
+  const diffs = inPlaceDiffsOn(env.state, phaseTransitionTouch(env.state), phaseTransitionMutator(env, oldPhase, newPhase, cleared));
+  if (cleared.length > 0) log(env, `phase ${oldPhase} -> ${newPhase} expired ${gdStrArray(cleared)}`);
+  return diffs;
+}
+
+/** The in-place body of SMAbilitiesB.on_phase_transition (`cleared` collects the expired flags). */
+export function phaseTransitionMutator(env: HookEnv, oldPhase: number, newPhase: number, cleared: string[]): (work: Dict) => void {
   const active = activePlayer(env.state);
-  const diffs = inPlaceDiffs(env.state, (work) => {
+  void oldPhase;
+  return (work) => {
     const all = units(work);
     for (const uid of Object.keys(all)) {
       const u = all[uid];
@@ -519,9 +537,7 @@ export function onPhaseTransition(env: HookEnv, oldPhase: number, newPhase: numb
       }
     }
     checkHomerRemovalInPlace(env, work);
-  });
-  if (cleared.length > 0) log(env, `phase ${oldPhase} -> ${newPhase} expired ${gdStrArray(cleared)}`);
-  return diffs;
+  };
 }
 
 /** SMAbilitiesB._restore_insv (:1030): undo one granted invulnerable save (in place). */

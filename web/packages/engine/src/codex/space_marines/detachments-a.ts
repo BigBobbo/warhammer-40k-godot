@@ -35,7 +35,7 @@ import type { DiceRng } from '../../rules/dice.ts';
 import { stratagemRules } from '../../stratagems/deps.ts';
 import { ledgerHas, ledgerSetDiffs } from '../ledgers.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
-import { PH, activePlayer, attachedGroupIds, battleRound, currentPhase, gbool, gint, gstr, groupLabel, groupTargetEntry, hasKeyword, headId, inPlaceDiffs, isAlive, setFlagDiffs, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
+import { PH, activePlayer, attachedGroupIds, battleRound, currentPhase, gbool, gint, gstr, groupLabel, groupTargetEntry, hasKeyword, headId, inPlaceDiffsOn, isAlive, setFlagDiffs, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
 import {
   DOCTRINES,
@@ -52,6 +52,7 @@ import {
   isSmArmy,
   logInfo,
   nearestEnemyInches,
+  flagHolders,
 } from '../astartes/common.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -536,7 +537,22 @@ export function onPhaseTransition(env: HookEnv, _from: number, _to: number): Cha
 }
 
 export function refreshAdeptOfTheCodexDiffs(env: HookEnv): Change[] {
-  return inPlaceDiffs(env.state, (work) => refreshAdeptOfTheCodexInPlace(env, work));
+  return inPlaceDiffsOn(env.state, adeptOfTheCodexTouch(env.state), (work) => refreshAdeptOfTheCodexInPlace(env, work));
+}
+
+/**
+ * The units refresh_adept_of_the_codex can write: every unit without a flags dictionary (it
+ * gets {}), the units an alive Adept of the Codex bearer covers and the units still marked.
+ */
+export function adeptOfTheCodexTouch(state: Dict): Set<string> {
+  const ids = flagHolders(state, [F_ADEPT], true);
+  const all = units(state);
+  for (const uid of Object.keys(all)) {
+    const u = dictOr(all[uid]);
+    if (!hasEnh(state, u, ADEPT) || !isAlive(u)) continue;
+    for (const gid of attachedGroupIds(state, uid)) ids.add(gid);
+  }
+  return ids;
 }
 
 /** SMDetachmentsA.on_command_phase_end (:604): Redoubtable Machine Spirit heals 1 wound (diffs; Godot applied them). */

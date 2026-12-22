@@ -341,6 +341,30 @@ export function holderIds(state: Dict, key: string, has: (u: Dict) => boolean): 
   return out;
 }
 
+/**
+ * The units whose flags hold any of `keys` (+ with `noFlags`, the units without a flags
+ * dictionary): perf, not in Godot. The touch set of an in-place hook that writes only the
+ * units carrying one of its flags (../common.ts inPlaceDiffsOn).
+ */
+export function flagHolders(state: Dict, keys: readonly string[], noFlags = false, into: Set<string> = new Set()): Set<string> {
+  const all = units(state);
+  for (const uid in all) {
+    if (!Object.hasOwn(all, uid)) continue;
+    const flags = dictOr(all[uid]).flags;
+    if (!isDict(flags)) {
+      if (noFlags) into.add(uid);
+      continue;
+    }
+    for (const k of keys) {
+      if (Object.hasOwn(flags, k)) {
+        into.add(uid);
+        break;
+      }
+    }
+  }
+  return into;
+}
+
 /** `Object.keys(d).length === 0` without allocating the key array (own enumerable string keys, as Object.keys). */
 export function noKeys(d: object): boolean {
   for (const k in d) if (Object.hasOwn(d, k)) return false;
