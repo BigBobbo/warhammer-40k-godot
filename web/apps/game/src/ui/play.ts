@@ -21,8 +21,7 @@ import { loadAiData, localEffectFor } from './data.ts';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
-type Dict = { [key: string]: any };
+type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** What a game needs to run / resume. Stored in the room record's config. */

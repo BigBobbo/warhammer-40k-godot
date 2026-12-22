@@ -11,8 +11,7 @@ import { BoardUI } from '@w40k/board/interact';
 import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
-type Dict = { [key: string]: any };
+type Dict = { [key: string]: unknown };
 
 export interface Mounted {
   ui: BoardUI;
