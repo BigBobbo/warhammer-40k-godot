@@ -90,6 +90,11 @@ test('engine mode: the 2.1.0 twin stops where the 2.0.0 bundle does, with nothin
   assert.equal(n.stop?.reason, o.stop?.reason);
   assert.equal(n.stop?.phase, o.stop?.phase);
   assert.equal(n.phaseChangesMatched, o.phaseChangesMatched);
-  // the same Godot actions, plus the recorded completions the 2.0.0 replay inferred
-  assert.equal(n.actionsReplayed, o.actionsReplayed + (o.inferredActions ?? 0));
+  // The same Godot actions, plus the recorded completions the 2.0.0 replay inferred, except the
+  // last one when the engine stops in its cascade (no handler for the phase it enters): 2.0.0
+  // counts that inference as dispatched, but the 2.1.0 hash point (after the transition) is
+  // never reached.
+  const inferred = o.inferredActions ?? 0;
+  assert.ok(n.actionsReplayed >= o.actionsReplayed + inferred - (n.stop?.reason === 'no_handler' ? 1 : 0), `new ${n.actionsReplayed}, old ${o.actionsReplayed} + ${inferred} inferred`);
+  assert.ok(n.actionsReplayed <= o.actionsReplayed + inferred, `new ${n.actionsReplayed}, old ${o.actionsReplayed} + ${inferred} inferred`);
 });
