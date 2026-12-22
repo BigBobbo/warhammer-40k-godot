@@ -43,21 +43,11 @@ function circleRadiusPxOf(m: Dict): number | null {
   return baseRadiusPx(m.base_mm ?? 32);
 }
 
-/** pxModelFromState(m).pos.x / .y (missing / null position: ZERO). */
-function posX(m: Dict): number {
-  const p = Object.hasOwn(m, 'position') ? m.position : null;
-  return p === null || p === undefined ? 0 : f(Number(p.x ?? 0));
-}
-function posY(m: Dict): number {
-  const p = Object.hasOwn(m, 'position') ? m.position : null;
-  return p === null || p === undefined ? 0 : f(Number(p.y ?? 0));
-}
+// closestEdgePointPx's result (scratch: no object per call). A Float64Array, not two module
+// `let`s: a double stored in a context slot is boxed (one heap number per write).
+const EDGE = new Float64Array(2);
 
-// closestEdgePointPx's result (scratch: no object per call).
-let edgeX = 0;
-let edgeY = 0;
-
-/** closestEdgePointPx({ type: 'circular', radius: r }, from, pos, rot) into edgeX / edgeY. */
+/** closestEdgePointPx({ type: 'circular', radius: r }, from, pos, rot) into EDGE. */
 function circleEdge(fromX: number, fromY: number, posX_: number, posY_: number, r: number): void {
   const dx = f(fromX - posX_);
   const dy = f(fromY - posY_);
@@ -65,8 +55,8 @@ function circleEdge(fromX: number, fromY: number, posX_: number, posY_: number, 
   const t = f(r);
   if (f(Math.sqrt(l2)) === 0) {
     // add(pos, vec(radius, 0))
-    edgeX = f(posX_ + t);
-    edgeY = f(posY_ + 0);
+    EDGE[0] = f(posX_ + t);
+    EDGE[1] = f(posY_ + 0);
     return;
   }
   // add(pos, mulS(normalized(d), radius))
@@ -77,8 +67,8 @@ function circleEdge(fromX: number, fromY: number, posX_: number, posY_: number, 
     nx = f(dx / l);
     ny = f(dy / l);
   }
-  edgeX = f(posX_ + f(nx * t));
-  edgeY = f(posY_ + f(ny * t));
+  EDGE[0] = f(posX_ + f(nx * t));
+  EDGE[1] = f(posY_ + f(ny * t));
 }
 
 /** dist(a, b): length(sub(a, b)). */
@@ -90,23 +80,29 @@ function distXY(ax: number, ay: number, bx: number, by: number): number {
 
 /** modelDistancePxPrepared for two circles (the same iteration, on scalars). */
 function circlesDistancePx(m1: Dict, r1: number, m2: Dict, r2: number): number {
-  const p1x = posX(m1);
-  const p1y = posY(m1);
-  const p2x = posX(m2);
-  const p2y = posY(m2);
+  // pxModelFromState(m).pos (missing / null position: ZERO), read inline (a double returned
+  // from a helper is boxed).
+  const q1 = Object.hasOwn(m1, 'position') ? m1.position : null;
+  const q2 = Object.hasOwn(m2, 'position') ? m2.position : null;
+  const none1 = q1 === null || q1 === undefined;
+  const none2 = q2 === null || q2 === undefined;
+  const p1x = none1 ? 0 : f(Number(q1.x ?? 0));
+  const p1y = none1 ? 0 : f(Number(q1.y ?? 0));
+  const p2x = none2 ? 0 : f(Number(q2.x ?? 0));
+  const p2y = none2 ? 0 : f(Number(q2.y ?? 0));
   circleEdge(p2x, p2y, p1x, p1y, r1);
-  let e1x = edgeX;
-  let e1y = edgeY;
+  let e1x = EDGE[0];
+  let e1y = EDGE[1];
   circleEdge(e1x, e1y, p2x, p2y, r2);
-  let e2x = edgeX;
-  let e2y = edgeY;
+  let e2x = EDGE[0];
+  let e2y = EDGE[1];
   for (let i = 0; i < 4; i++) {
     circleEdge(e2x, e2y, p1x, p1y, r1);
-    const n1x = edgeX;
-    const n1y = edgeY;
+    const n1x = EDGE[0];
+    const n1y = EDGE[1];
     circleEdge(n1x, n1y, p2x, p2y, r2);
-    const n2x = edgeX;
-    const n2y = edgeY;
+    const n2x = EDGE[0];
+    const n2y = EDGE[1];
     if (distXY(n1x, n1y, e1x, e1y) < 0.1 && distXY(n2x, n2y, e2x, e2y) < 0.1) {
       e1x = n1x;
       e1y = n1y;
