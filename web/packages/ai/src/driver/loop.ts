@@ -33,7 +33,7 @@ import { decideWindowStratagem } from '../reactive/window.ts';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
-import { fightSelectingPlayer, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import { fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
@@ -59,7 +59,10 @@ export interface DriverOptions {
   ports?: AiContextOptions['ports'];
   /** Called after every submitted action (accepted or not), in submission order. */
   onSubmit?: (action: Dict, result: SubmitResult) => void;
-  /** Called with the live state right before every submit (replay: Godot's UI token-loadout stamping, @w40k/engine/replay godot-ui-effects). */
+  /**
+   * Godot's UI refresh on the live state (replay: token-loadout stamping, @w40k/engine/replay
+   * godot-ui-effects): run before every evaluate and before every submit (idempotent).
+   */
   beforeSubmit?: (state: State) => void;
   /**
    * The dispatch every submitted action goes through (movement chains, fallbacks, reactive
@@ -237,6 +240,17 @@ export class AiDriver implements ScoutDriver {
     return out;
   }
 
+  /**
+   * Hear the events of an action another component dispatched on this driver's
+   * state (a local game's human seat, a host applying another seat's action):
+   * the same listeners submit() runs, so reactive prompts for this driver's
+   * seats are answered.
+   */
+  observe(r: DispatchResult): void {
+    this.#epoch += 1;
+    this.#handleEvents(r);
+  }
+
   /** PhaseManager.phase_action_taken / phase_changed listeners, then the phase signals the AI listens to. */
   #handleEvents(r: DispatchResult): void {
     for (const ev of r.events) {
@@ -300,19 +314,37 @@ export class AiDriver implements ScoutDriver {
   /** AIPlayer._evaluate_and_act */
   evaluateAndAct(): StepOutcome {
     if (this.gameOver()) return 'game_over';
+    // Godot's UI refresh (token loadout stamping, the Select-Shooter list) runs on the live state
+    // right after each action and on phase entry, so it has stamped before the AI's next evaluate
+    // reads the board (idempotent; also run before every submit).
+    this.o.beforeSubmit?.(this.state);
     if (suppressedForRollOff(this.state, this.o.aiSeats ?? this.isAi)) return 'idle';
     const active = queries.activePlayer(this.state);
     // AI-01: an AI-owned pending stratagem window nothing answered (seat taken over).
     if (this.#answerAiOwnedPendingWindow()) return 'acted';
     let acting = active;
     const fp = fightSelectingPlayer(this.engine, this.state);
-    if (fp > 0 && fp !== active && this.isAi(fp)) acting = fp;
+    if (fp > 0 && fp !== active) {
+      if (this.isAi(fp)) acting = fp;
+      // Per-seat drivers (aiSeats): the selecting / consolidating seat is another AI's driver —
+      // it acts; this one must not answer for the active player meanwhile (Godot's single
+      // AIPlayer never meets this case: it plays both seats).
+      else if (this.o.aiSeats !== undefined && this.o.aiSeats(fp)) return 'idle';
+    }
+    // Human seats (AIPlayer.is_ai_player over the GAME's seats): the AI idles while a human owns
+    // the fight-phase step or owes a defender decision (saves, a reactive window); their UI
+    // resolves it. Never true in AI-vs-AI.
+    const gameAi = this.o.aiSeats ?? this.isAi;
+    if (humanFightTurnPending(this.engine, this.state, gameAi) > 0) return 'idle';
+    if (humanDefenderWindowPending(this.state, gameAi) > 0) return 'idle';
     const rp = pendingReactiveWindowPlayer(this.state);
     if (rp > 0) {
       if (!this.isAi(rp)) return 'idle';
       if (rp !== acting) acting = rp;
     }
     if (!this.isAi(acting)) return 'idle';
+    // a when-drawn secondary interaction waits on a human's choice
+    if (humanSecondaryInteractionPending(this.state, gameAi)) return 'idle';
     if (this.mem.driver.currentPhaseActions >= MAX_ACTIONS_PER_PHASE) {
       this.#maxActionsEscape();
       return 'acted';

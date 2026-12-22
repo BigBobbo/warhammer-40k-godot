@@ -1,0 +1,78 @@
+// PERF-ATTRIBUTION (temporary, SIM): call counts per game of engine entry points, AI deciders,
+// structuredClone and cloneValue (with sampled callers), over N full AI games of a root.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { performance } from 'node:perf_hooks';
+import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
+import { runPlayout } from '@w40k/sim';
+import { engineGeneratedDir } from '@w40k/sim/game-node';
+import { calcTableToState } from '../src/calc-table.ts';
+import { createScenario } from './exit/scenario.ts';
+const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : d; };
+const root = arg('root', 'orks-vs-custodes');
+const seeds = arg('seeds', '11,12,13,14').split(',').map(Number);
+const here = fileURLToPath(new URL('.', import.meta.url));
+const gen = (f: string) => JSON.parse(readFileSync(engineGeneratedDir() + f, 'utf8'));
+const deps = { zones: new DeploymentZones(gen('zones-deployment.json')), layouts: new TerrainLayouts(gen('terrain-layouts.json')) };
+const table = JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(here, '..', 'test', 'fixtures', `calc-live-${root}.json.gz`)))));
+const { state } = calcTableToState(table, deps);
+type Stat = { calls: number; ms: number };
+const stats = new Map<string, Stat>();
+const wrapFn = <F extends (...a: any[]) => any>(name: string, f: F): F => (function (this: unknown, ...a: any[]) {
+  const t0 = performance.now();
+  try { return f.apply(this, a); } finally { const s = stats.get(name) ?? { calls: 0, ms: 0 }; s.calls++; s.ms += performance.now() - t0; stats.set(name, s); }
+}) as F;
+// structuredClone: counts, top-level size, sampled caller
+const sc = { calls: 0, keys: 0, callers: new Map<string, number>(), every: 20 };
+const realSC = globalThis.structuredClone;
+(globalThis as any).structuredClone = (v: unknown, o?: unknown) => {
+  sc.calls++;
+  if (v && typeof v === 'object') sc.keys += Array.isArray(v) ? v.length : Object.keys(v as object).length;
+  if (sc.calls % sc.every === 0) {
+    const line = (new Error().stack ?? '').split('\n')[2]?.trim() ?? '?';
+    const k = line.replace(/^at /, '').replace(/\(file:\/\/.*packages\//, '(').replace(/:\d+\)$/, ')');
+    sc.callers.set(k, (sc.callers.get(k) ?? 0) + sc.every);
+  }
+  return realSC(v as any, o as any);
+};
+const loop = (await import('@w40k/ai/driver/loop')) as any;
+for (const m of ['evaluateAndAct', 'submit']) loop.AiDriver.prototype[m] = wrapFn(`AiDriver.${m}`, loop.AiDriver.prototype[m]);
+const scenario = await createScenario({ policy: 'ai' });
+const wrapped = new WeakSet<object>();
+const base = scenario.createContext.bind(scenario);
+scenario.createContext = (seeds, st) => {
+  const ctx = base(seeds, st);
+  for (let p = 0; p < 30; p++) {
+    const h = ctx.registry.get(p) as any;
+    if (!h || wrapped.has(h)) continue;
+    wrapped.add(h);
+    for (const m of ['availableActions', 'validate', 'process', 'endOfFrame', 'enter', 'exit', 'shouldComplete', 'afterAction']) if (typeof h[m] === 'function') h[m] = wrapFn(`phase.${m}`, h[m]);
+  }
+  for (const k of ['decider', 'windowDecider'] as const) {
+    const d = (ctx as any)[k];
+    if (d && !wrapped.has(d)) { wrapped.add(d); d.decide = wrapFn(`${k}.decide`, d.decide.bind(d)); }
+  }
+  return ctx;
+};
+const pc = (globalThis as any).__perfClone;
+// warm-up game (not counted)
+runPlayout(scenario, state, null, 1, 0, undefined, { startPhase: true });
+stats.clear(); sc.calls = 0; sc.keys = 0; sc.callers.clear(); if (pc) { pc.calls = 0; pc.keys = 0; pc.callers.clear(); }
+let actions = 0; const t0 = performance.now();
+for (const s of seeds) actions += runPlayout(scenario, state, null, s, 0, undefined, { startPhase: true }).actions;
+const wall = performance.now() - t0; const g = seeds.length;
+const out: string[] = [];
+out.push(`## ${root}: ${g} games, ${(wall / g / 1000).toFixed(2)} s/game (instrumented), ${(actions / g).toFixed(0)} actions/game`, '');
+out.push('| entry point | calls/game | calls/action | inclusive ms/game | % of game wall |', '|---|---|---|---|---|');
+for (const [k, s] of [...stats].sort((a, b) => b[1].ms - a[1].ms)) out.push(`| ${k} | ${(s.calls / g).toFixed(0)} | ${(s.calls / actions).toFixed(2)} | ${(s.ms / g).toFixed(0)} | ${((100 * s.ms) / wall).toFixed(1)}% |`);
+const dec = stats.get('AiDriver.evaluateAndAct')?.calls ?? 0; const av = stats.get('phase.availableActions')?.calls ?? 0;
+out.push('', `availableActions per AI decision (evaluateAndAct): ${(av / Math.max(1, dec)).toFixed(2)}`);
+const cl = (name: string, c: { calls: number; keys: number; callers: Map<string, number> }) => {
+  out.push('', `### ${name}: ${(c.calls / g).toFixed(0)} calls/game, ${(c.calls / actions).toFixed(1)} per action, avg top-level size ${(c.keys / Math.max(1, c.calls)).toFixed(1)} keys/items`, '', '| est. calls/game (1-in-20 sample) | caller |', '|---|---|');
+  for (const [k, n] of [...c.callers].sort((a, b) => b[1] - a[1]).slice(0, 30)) out.push(`| ${(n / g).toFixed(0)} | ${k} |`);
+};
+cl('structuredClone', sc);
+if (pc) cl('cloneValue (top-level calls)', pc);
+console.log(out.join('\n'));
