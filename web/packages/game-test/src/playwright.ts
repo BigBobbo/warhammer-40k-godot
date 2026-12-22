@@ -9,7 +9,7 @@
 // any Playwright version and keeps @w40k/game-test free of a playwright import.
 
 import type { Dict, DispatchSummary, LogEntry, LogLevel, PhaseInfo } from './api.ts';
-import { checkCp, checkState, compareValue, offerMatches, PORTABLE_ACTS } from './scenario.ts';
+import { checkCp, checkState, compareValue, godotActionResult, godotValue, MAPPED_CLICKS, offerMatches, PORTABLE_ACTS } from './scenario.ts';
 import type { Scenario, ScenarioStep, StepCheck } from './scenario.ts';
 
 export interface PageLike {
@@ -246,7 +246,7 @@ export class GameDriver {
         r.detail = `${s.act} drives a Godot node / input device: not portable`;
       } else {
         const c = await this.step(s, startCp, o.shotDir, prefix, r, marker);
-        r.status = c.ok ? 'pass' : 'fail';
+        r.status = c.ok ? 'pass' : c.unsupported ? 'unsupported' : 'fail';
         r.detail = c.detail;
       }
       if (r.screenshot) rep.screenshots.push(r.screenshot);
@@ -261,7 +261,7 @@ export class GameDriver {
     return rep;
   }
 
-  private async step(s: ScenarioStep, startCp: Dict, shotDir: string, prefix: string, r: StepResult, marker: number): Promise<StepCheck> {
+  private async step(s: ScenarioStep, startCp: Dict, shotDir: string, prefix: string, r: StepResult, marker: number): Promise<StepCheck & { unsupported?: boolean }> {
     switch (s.act) {
       case 'wait_seconds':
         await this.page.waitForTimeout(Math.min(Number(s.seconds ?? 0) * 1000, 2000));
@@ -296,8 +296,10 @@ export class GameDriver {
       case 'expect_action_result': {
         const last = await this.page.evaluate(() => (globalThis as unknown as GameWindow).__game.lastResult());
         if (last === null) return { ok: false, detail: 'no prior dispatch_action result' };
+        // ScenarioRunner reads paths in the dict execute_action returned (handler fields at the top level).
+        const res = godotActionResult(last as unknown as Dict);
         const path = String(s.path ?? '');
-        const actual = path === '' ? last : path.split('.').reduce<unknown>((cur, k) => (cur !== null && typeof cur === 'object' ? (cur as Dict)[k] : undefined), last);
+        const actual = godotValue(path === '' ? res : path.split('.').reduce<unknown>((cur, k) => (cur !== null && typeof cur === 'object' ? (cur as Dict)[k] : undefined), res));
         const c = compareValue(actual, s);
         return { ok: c.ok, detail: `last_result[${path}]: ${c.detail}${last.success ? '' : ` (${last.error ?? last.failure})`}` };
       }
@@ -307,6 +309,21 @@ export class GameDriver {
         const found = offers.some((x) => offerMatches(x, s.match as Dict));
         const want = !s.absent;
         return { ok: found === want, detail: `${JSON.stringify(s.match)} ${found ? 'offered' : 'not offered'}` };
+      }
+      case 'expect_phase_property': {
+        const v = await this.page.evaluate((n: string) => (globalThis as unknown as GameWindow).__game.phaseProperty(n), String(s.property));
+        if (!v.ok) return { ok: false, unsupported: true, detail: `phase.${String(s.property)}: ${v.error}` };
+        const c = compareValue(godotValue(v.value), s);
+        return { ok: c.ok, detail: `phase.${String(s.property)}: ${c.detail}` };
+      }
+      case 'click_if_visible': {
+        const m = MAPPED_CLICKS[String(s.node ?? '')];
+        if (!m) return { ok: false, unsupported: true, detail: `click_if_visible ${String(s.node)}: no engine meaning mapped` };
+        if (m === 'noop') return { ok: true, detail: `${String(s.node)}: no game-state effect (mapped no-op)` };
+        const w = await this.page.evaluate(() => (globalThis as unknown as GameWindow).__game.pendingWindow());
+        if (w === null) return { ok: true, detail: 'StratagemDialog not shown (no window waiting): click_if_visible does nothing' };
+        const r = await this.dispatch({ type: 'DECLINE_WINDOW_STRATAGEM', player: w.player, window_id: w.window_id, dont_offer_again: false });
+        return { ok: r.success, detail: `StratagemDialog Decline -> DECLINE_WINDOW_STRATAGEM ${w.window_id}: ${r.success ? 'success' : r.error}` };
       }
       case 'select_unit': {
         const ok = await this.select(s.unit_id === null ? null : String(s.unit_id));

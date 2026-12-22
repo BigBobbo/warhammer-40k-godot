@@ -123,12 +123,12 @@
     },
     {
       "act": "expect_action_result",
-      "path": "result.last_weapon_result.saves_failed",
+      "path": "last_weapon_result.saves_failed",
       "equals": 1
     },
     {
       "act": "expect_action_result",
-      "path": "result.last_weapon_result.casualties",
+      "path": "last_weapon_result.casualties",
       "equals": 1
     },
     {

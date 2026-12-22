@@ -6,6 +6,7 @@
 // own session instead.
 
 import { dispatch, runDeferredCompletions, startPhase, transitionToPhase, Tx } from '@w40k/engine/core';
+import { base as windowBase, getPendingStratagemWindow, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import type { Dict, DispatchSummary, GameHost } from './api.ts';
 
@@ -43,6 +44,9 @@ export function summarize(phaseBefore: number, state: State, r: { success: boole
   return out;
 }
 
+/** meta.phase -> its phase_state section (the phase node's members). */
+const PHASE_SECTION: { [p: number]: string } = { 0: 'formations', 2: 'redeploy', 3: 'roll_off', 13: 'first_turn_roll_off', 4: 'scout', 6: 'command', 7: 'movement', 8: 'shooting', 9: 'charge', 10: 'fight', 11: 'scoring' };
+
 export function createEngineHost(ctx: EngineContext, state: State, opts: EngineHostOptions = {}): EngineHost {
   let selected: string | null = null;
   const changed = (): void => opts.onChange?.();
@@ -73,6 +77,23 @@ export function createEngineHost(ctx: EngineContext, state: State, opts: EngineH
       return true;
     },
     selectedUnit: () => selected,
+    phaseProperty(name: string): unknown {
+      // The phase node's member: its phase_state section (the engine keeps Godot's phase members there), else
+      // BasePhase's window members. Same lookup as the engine scenario harness (Y3b phaseProperty), minus its
+      // fight-sequencer host object.
+      const phase = Number(state.meta?.phase);
+      const section = PHASE_SECTION[phase];
+      const ps = (state.phase_state ?? {}) as Dict;
+      if (section && ps[section] && Object.prototype.hasOwnProperty.call(ps[section], name)) return ps[section][name];
+      const b = windowBase(state) as Dict;
+      if (Object.prototype.hasOwnProperty.call(b, name)) return b[name];
+      throw new Error(`phase member '${name}' has no engine equivalent (phase ${phase})`);
+    },
+    pendingWindow() {
+      if (!hasPendingStratagemWindow(state)) return null;
+      const w = getPendingStratagemWindow(state) as Dict;
+      return { player: Number(w.player), window_id: String(w.window_id) };
+    },
     transitionToPhase(phase: number): void {
       // PhaseManager.transition_to_phase(n) with the current phase instance exiting (ScenarioRunner step 5).
       const tx = new Tx(state);

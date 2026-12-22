@@ -54,7 +54,34 @@ export const PORTABLE_ACTS = new Set([
   'select_unit',
   'screenshot',
   'verify_delivery',
+  'expect_phase_property',
+  'click_if_visible',
 ]);
+
+/**
+ * click_if_visible targets with one fixed engine meaning (the dialog button's handler in the Godot source),
+ * the same table as the engine scenario harness (Y3b classify.ts MAPPED_CLICKS):
+ *   StratagemDialog Decline -> Main._on_window_stratagem_declined: DECLINE_WINDOW_STRATAGEM for the waiting window
+ *   SecondaryMissionReviewDialog Done -> only clears the phase's newly-drawn list (UI bookkeeping): no-op
+ *   FireOverwatchDialog Decline: the 10e per-move offer, never shown at 11e: no-op
+ * Any other click_if_visible target is unsupported.
+ */
+export const MAPPED_CLICKS: { readonly [node: string]: 'decline_pending_window' | 'noop' } = {
+  '/root/StratagemDialog/Content/DeclineButton': 'decline_pending_window',
+  '/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton': 'noop',
+  '/root/FireOverwatchDialog/Content/Buttons/DeclineButton': 'noop',
+};
+
+/** ScenarioRunner._walk_path: a missing segment is null (GDScript has no undefined). */
+export const godotValue = (v: unknown): unknown => (v === undefined ? null : v);
+
+/** The dict a Godot phase's execute_action returns (_last_action_result): the handler's result fields, success, error(s). */
+export function godotActionResult(last: Dict): Dict {
+  const out: Dict = { ...((last.result as Dict) ?? {}), success: last.success };
+  if (last.error !== undefined) out.error = last.error;
+  if (last.errors !== undefined) out.errors = last.errors;
+  return out;
+}
 
 /** A deterministic fresh-seed source for scenarios without rng_seed (Godot randomize()s; any value is legal). */
 function freshSeedSource(): () => number {
@@ -181,14 +208,14 @@ export function compareValue(actual: unknown, step: Dict): StepCheck {
 
 /** expect_state over a state copy. */
 export function checkState(state: Dict, step: Dict): StepCheck {
-  const c = compareValue(readPath(state, String(step.path)), step);
+  const c = compareValue(godotValue(readPath(state, String(step.path))), step);
   return { ok: c.ok, detail: `${String(step.path)}: ${c.detail}` };
 }
 
 /** expect_cp: players.<player>.cp, or its delta from the CP at the start of the scenario (delta_from_start). */
 export function checkCp(state: Dict, startCp: Dict, step: Dict): StepCheck {
   const pid = String(Math.trunc(Number(step.player)));
-  const cp = readPath(state, `players.${pid}.cp`);
+  const cp = godotValue(readPath(state, `players.${pid}.cp`));
   if ('delta_from_start' in step) {
     const delta = Number(cp) - Number(startCp[pid]);
     return { ok: delta === Number(step.delta_from_start), detail: `players.${pid}.cp delta ${delta} == ${String(step.delta_from_start)}` };

@@ -50,6 +50,10 @@ export interface GameHost {
   transitionToPhase?(phase: number): void;
   /** Named screen regions (board, hud, unit card, ...) for clipped screenshots, in CSS px. */
   regions?(): { [name: string]: { x: number; y: number; width: number; height: number } };
+  /** A phase-instance member (Godot expect_phase_property): throws when the host has no equivalent. */
+  phaseProperty?(name: string): unknown;
+  /** The stratagem / event window waiting for a decision (StratagemDialog shown), or null. */
+  pendingWindow?(): { player: number; window_id: string } | null;
   /** Work still queued by the host (animations, deferred renders, AI turns): the API is idle when this is false and two frames passed. */
   busy?(): boolean;
 }
@@ -89,6 +93,10 @@ export interface GameTestApi {
   selectUnit(unitId: string | null): boolean;
   selectedUnit(): string | null;
   transitionToPhase(phase: number): void;
+  /** A phase-instance member (expect_phase_property); { ok: false } when the host has no equivalent. */
+  phaseProperty(name: string): { ok: true; value: unknown } | { ok: false; error: string };
+  /** The window waiting for a decision (StratagemDialog visible), or null. */
+  pendingWindow(): { player: number; window_id: string } | null;
   /** Resolves when the host is not busy and two animation frames have passed since (the page has painted). */
   waitForIdle(timeoutMs?: number): Promise<{ idle: boolean; waitedMs: number }>;
   /** Log lines since the marker seq (exclusive), optionally filtered by level. */
@@ -216,6 +224,15 @@ export function installGameTestApi(host: GameHost, win: WindowLike = globalThis 
       if (!host.transitionToPhase) throw new Error(`host ${host.id} has no transitionToPhase`);
       host.transitionToPhase(p);
     },
+    phaseProperty: (name) => {
+      if (!host.phaseProperty) return { ok: false, error: `host ${host.id} has no phaseProperty` };
+      try {
+        return { ok: true, value: copy(host.phaseProperty(name)) ?? null };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    },
+    pendingWindow: () => (host.pendingWindow ? copy(host.pendingWindow()) : null),
     waitForIdle: async (timeoutMs = 10_000) => {
       const start = Date.now();
       for (;;) {

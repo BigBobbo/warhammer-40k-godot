@@ -91,6 +91,8 @@ Run them:
 - `npm run test:e2e -w @w40k/game-test` runs Chromium on desktop (1440×900) and phone (Pixel 7). Screenshots and `report.json` go to `web/test-results/game-test/<viewport>/<id>/`.
 - `npm test -w @w40k/game-test` runs the same scenarios through the same `GameDriver` with an in-process page (no browser), plus the API unit tests.
 
+`node web/packages/game-test/scripts/run-all.ts` runs every Godot scenario through the runner in-process (no browser). It writes `.llm/scenario-runner-report.md`: pass / fail / blocked / unsupported, each with a reason class and an owner.
+
 ## Moving to the game app or the board
 
 The API is host-agnostic. When `web/apps/game` or `@w40k/board`'s BoardUI becomes the browser game, it installs `__game` over its own session (one `installGameTestApi` call). The same `scripts/e2e.ts` scenarios then run unchanged against it: `npm run test:e2e -w @w40k/game-test -- --url <page>` (the page must install `__game` and load `?scenario=<id>`). The host stays for engine-level runs only.

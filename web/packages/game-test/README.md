@@ -17,4 +17,6 @@ Commands:
 - `npm run test:e2e -w @w40k/game-test` runs every scenario in Chromium on desktop and phone (Pixel 7). Output goes to `web/test-results/game-test/`.
 - `node packages/game-test/scripts/host-server.ts` builds and serves the page for a manual look.
 
+- `node packages/game-test/scripts/run-all.ts` runs every `40k/tests/scenarios` file through the same runner in-process and writes `.llm/scenario-runner-report.md` (pass / fail / blocked / unsupported, each with a reason class and an owner).
+
 The command-by-command map from the Godot MCP bridge is in `.llm/mcp-to-playwright.md`.

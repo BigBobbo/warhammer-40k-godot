@@ -13,11 +13,11 @@ import { loadSave, sanitizeForJson } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 import { installGameTestApi, readPath } from '../src/api.ts';
 import type { Dict, GameHost, GameTestApi } from '../src/api.ts';
-import { startScenarioGame, compareValue, checkCp, offerMatches, same, PORTABLE_ACTS } from '../src/scenario.ts';
+import { compareValue, checkCp, offerMatches, same, PORTABLE_ACTS } from '../src/scenario.ts';
 import type { Scenario } from '../src/scenario.ts';
 import { diffStates, GameDriver } from '../src/playwright.ts';
-import type { PageLike } from '../src/playwright.ts';
 import { engineData } from './support/node-data.ts';
+import { fakeWindow, inProcessGame, inProcessPage } from '../src/inprocess.ts';
 
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const SCENARIOS = fileURLToPath(new URL('../scenarios/', import.meta.url));
@@ -34,38 +34,12 @@ function fixture(name: string): Dict {
   throw new Error(`fixture ${name}`);
 }
 
-/** A window stand-in: console, listeners, rAF. */
-function fakeWindow(): Dict {
-  const listeners: { [t: string]: Array<(e: unknown) => void> } = {};
-  return {
-    console: { error: () => {}, warn: () => {}, log: () => {}, info: () => {}, debug: () => {} },
-    addEventListener: (t: string, f: (e: unknown) => void) => ((listeners[t] ??= []).push(f)),
-    fire: (t: string, e: unknown) => (listeners[t] ?? []).forEach((f) => f(e)),
-    requestAnimationFrame: (cb: () => void) => setTimeout(cb, 0),
-  };
-}
-
-/** The scenario's game in Node with window.__game on globalThis (what the engine game page does). */
+/** The scenario's game in Node with window.__game on globalThis (what the test host does). */
 function game(sc: Scenario): { api: GameTestApi; win: Dict } {
-  const win = fakeWindow();
-  const host = startScenarioGame(fixture(String(sc.fixture)) as never, sc, engineData());
-  const api = installGameTestApi(host, win as never);
-  (globalThis as unknown as { __game: GameTestApi }).__game = api;
-  return { api, win };
+  return inProcessGame(fixture(String(sc.fixture)) as never, sc, engineData());
 }
 
-/** page.evaluate in-process: the callback runs against globalThis.__game, as it does in the page. */
-function fakePage(): PageLike & { shots: string[] } {
-  const shots: string[] = [];
-  return {
-    shots,
-    evaluate: async <R, A>(fn: (a: A) => R | Promise<R>, arg?: A) => JSON.parse(JSON.stringify((await fn(arg as A)) ?? null)) as R,
-    waitForFunction: async () => true,
-    screenshot: async (o: { path?: string }) => void shots.push(String(o.path)),
-    on: () => undefined,
-    waitForTimeout: async () => {},
-  };
-}
+const fakePage = inProcessPage;
 
 const scenarios: Scenario[] = readdirSync(SCENARIOS).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(readFileSync(join(SCENARIOS, f), 'utf8')) as Scenario);
 
@@ -190,4 +164,26 @@ test("set-up reloads a save's terrain from board.terrain_layout (GameState.load_
   assert.ok(want.length > 0);
   assert.deepEqual(board.terrain_features, want, 'the layout file, not the saved features');
   assert.deepEqual(board.terrain, want, 'TerrainManager mirrors it into board.terrain');
+});
+
+test('mapped Godot-node steps: expect_phase_property reads the phase node member; click_if_visible only for the 3 mapped dialogs; null for a missing path', async () => {
+  const sc = scenarios.find((s) => s.id === 'movement_lock_mode')!;
+  game(sc);
+  const d = new GameDriver(fakePage());
+  const r = await d.runScenario({ ...sc, steps: [
+    ...sc.steps.slice(0, 7),
+    { act: 'expect_phase_property', property: 'active_moves', exists: true },
+    { act: 'expect_phase_property', property: 'no_such_member_xyz', equals: 1 },
+  ] }, { shotDir: '/x' });
+  assert.equal(r.steps[7].status, 'pass', r.steps[7].detail);
+  assert.equal(r.steps[8].status, 'unsupported', 'a member with no engine equivalent is unsupported, never a pass');
+  game(sc);
+  const c = await d.runScenario({ ...sc, steps: [
+    { act: 'click_if_visible', node: '/root/StratagemDialog/Content/DeclineButton' },
+    { act: 'click_if_visible', node: '/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton' },
+    { act: 'expect_state', path: 'units.U_BLADE_CHAMPION_A.flags.no_such_flag', equals: null },
+    { act: 'click_if_visible', node: '/root/Main/SomeOtherDialog/OkButton' },
+  ] }, { shotDir: '/x' });
+  assert.deepEqual(c.steps.map((s) => s.status), ['pass', 'pass', 'pass', 'unsupported']);
+  assert.match(c.steps[0].detail, /no window waiting/);
 });
