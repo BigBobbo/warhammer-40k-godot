@@ -1,23 +1,34 @@
-// Every Godot scenario (40k/tests/scenarios/**/*.json) through the scenario
-// runner (GameDriver.runScenario) on the in-process page: the real engine,
-// ScenarioRunner.gd's set-up, the same step code the Playwright e2e runs.
-// Classifies each run and writes the table to .llm/scenario-runner-report.md
-// (and a JSON next to it with every non-pass's step and detail).
+// Every Godot scenario (40k/tests/scenarios/**/*.json, goldens excluded)
+// through window.__game and GameDriver.runScenario, in-process, on the engine
+// scenario harness (Y3b, @w40k/engine/testing/scenarios), reused, not copied:
+//   - convertScenario classifies each Godot step (engine / neutral / UI read /
+//     mapped click / cut) and keeps the steps up to the first state-changing UI step;
+//   - a ScenarioRun owns the game (ScenarioRunner set-up, end-of-frame work, Main's
+//     Skip-Overwatch policy) and plays every engine-level step, its GDScript
+//     interpreter included, through __game.scenarioStep (src/harness-host.ts);
+//   - AIPlayer seats (needs_ai) are played by AI4's driver (scripts/ai-seats.ts);
+//   - the driver adds the browser-level gate: verify_delivery (no engine error
+//     line, no page error) after the steps.
+// Two levels per scenario: the converted steps' outcome (the harness's
+// semantics: the Y3/Y6 engine-side pins must agree) and the whole scenario's
+// coverage (steps after a UI cut, UI reads dropped). Writes
+// .llm/scenario-runner-report.md (+ a JSON in web/test-results/game-test/).
 //
-//   node scripts/run-all.ts [--only <substring>] [--json PATH] [--md PATH]
+//   node scripts/run-all.ts [--only <substring>] [--md PATH] [--json PATH]
 
-import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { loadSave } from '@w40k/engine/state';
-import { nodeGzipCodec } from '@w40k/engine/state/node';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { convertScenario, readFixtureInfo, ScenarioRun, SCENARIO_FIXTURES_DIR } from '@w40k/engine/testing/scenarios';
+import type { ConvertedScenario, FixtureInfo, Scenario as HarnessScenario } from '@w40k/engine/testing/scenarios';
+import { UnportedRuleError } from '@w40k/engine/phases/setup';
+import { installGameTestApi } from '../src/api.ts';
+import type { GameTestApi } from '../src/api.ts';
+import { harnessHost } from '../src/harness-host.ts';
+import { fakeWindow, inProcessPage } from '../src/inprocess.ts';
 import { GameDriver } from '../src/playwright.ts';
 import type { ScenarioReport } from '../src/playwright.ts';
-import { inProcessGame, inProcessPage } from '../src/inprocess.ts';
-import type { Scenario } from '../src/scenario.ts';
-import { engineData } from '../test/support/node-data.ts';
-import { fixtureFile, REPO } from './host-server.ts';
-import { classify } from './classify.ts';
-import type { Outcome } from './classify.ts';
+import { aiSeats } from './ai-seats.ts';
+import { REPO } from './host-server.ts';
 
 const arg = (name: string, def: string): string => {
   const i = process.argv.indexOf(`--${name}`);
@@ -28,12 +39,38 @@ const ROOT = resolve(REPO, '40k/tests/scenarios');
 const mdPath = resolve(arg('md', join(REPO, '.llm', 'scenario-runner-report.md')));
 const jsonPath = resolve(arg('json', join(REPO, 'web', 'test-results', 'game-test', 'scenario-runner-report.json')));
 
+type Outcome = 'pass' | 'fail' | 'blocked' | 'unsupported';
+interface Row {
+  file: string;
+  id: string;
+  /** convertScenario's status (converted / prefix / needs_ai / ui_only / out_of_scope), or why it was not converted. */
+  conversion: string;
+  phase: number | null;
+  /** The converted steps' outcome. */
+  outcome: Outcome;
+  /** The browser-level gate after the steps. */
+  verify: 'PASS' | 'FAIL' | '-';
+  reason: string;
+  owner: string;
+  detail: string;
+  /** Godot steps / steps played; the first state-changing UI step (cut); UI reads dropped. */
+  steps: number;
+  played: number;
+  cut: string;
+  dropped: number;
+}
+
+const PHASE_OWNER: { [p: number]: string } = {
+  0: 'setup (Y2)', 1: 'setup (Y2)', 2: 'setup (Y2)', 3: 'setup (Y2)', 4: 'setup (Y2)', 13: 'setup (Y2)',
+  6: 'command (Y2)', 7: 'movement (Y3)', 8: 'shooting (Y4)', 9: 'charge (Y5)', 10: 'fight (Y6)', 11: 'scoring (Y1)',
+};
+
 function files(dir: string, rel = ''): string[] {
   const out: string[] = [];
   for (const e of readdirSync(join(dir, rel)).sort()) {
     const p = rel === '' ? e : `${rel}/${e}`;
     if (e.endsWith('.json')) out.push(p);
-    else if (!e.includes('.') && existsSync(join(dir, p))) {
+    else if (!e.includes('.')) {
       try {
         out.push(...files(dir, p));
       } catch {
@@ -44,89 +81,142 @@ function files(dir: string, rel = ''): string[] {
   return out;
 }
 
-const all = files(ROOT).filter((f) => !f.startsWith('goldens/') && (only === '' || f.includes(only)));
-const results: Outcome[] = [];
 const knownFailures = new Set(readFileSync(join(ROOT, '_known_failures.txt'), 'utf8').split('\n').map((l) => l.split('#')[0].trim()).filter((l) => l !== ''));
-const t0 = Date.now();
-for (const f of all) {
-  let sc: Scenario;
+const fixtureInfo = new Map<string, FixtureInfo | null>();
+const info = (name: string): FixtureInfo | null => {
+  if (!fixtureInfo.has(name)) fixtureInfo.set(name, readFixtureInfo(name));
+  return fixtureInfo.get(name) ?? null;
+};
+
+const unportedItem = (t: string): string | null => (/unported rule \(([^)]+)\)/.exec(t) ?? /NOT-PORTED \(([^)]+)\)/.exec(t))?.[1] ?? null;
+
+async function runOne(f: string): Promise<Row> {
+  const base: Row = { file: f, id: f, conversion: '', phase: null, outcome: 'unsupported', verify: '-', reason: '', owner: '', detail: '', steps: 0, played: 0, cut: '', dropped: 0 };
+  let sc: HarnessScenario;
   try {
-    sc = JSON.parse(readFileSync(join(ROOT, f), 'utf8')) as Scenario;
+    sc = JSON.parse(readFileSync(join(ROOT, f), 'utf8')) as HarnessScenario;
   } catch (e) {
-    results.push({ file: f, id: f, outcome: 'unsupported', reason: 'not a scenario (JSON parse)', owner: '-', step: -1, act: '', detail: String((e as Error).message) });
-    continue;
+    return { ...base, conversion: 'not a scenario', reason: 'not a scenario (JSON)', owner: '-', detail: (e as Error).message };
   }
-  if (!Array.isArray(sc.steps) && !(sc as { multiplayer?: boolean }).multiplayer) {
-    results.push({ file: f, id: String(sc.id ?? f), outcome: 'unsupported', reason: 'not a scenario (no steps)', owner: '-', step: -1, act: '', detail: '' });
-    continue;
+  if (sc === null || typeof sc !== 'object' || Array.isArray(sc) || (!Array.isArray(sc.steps) && !sc.multiplayer)) return { ...base, conversion: 'not a scenario', reason: 'not a scenario (no steps)', owner: '-' };
+  base.id = String(sc.id ?? f);
+  base.steps = Array.isArray(sc.steps) ? sc.steps.length : 0;
+  if (sc.multiplayer) return { ...base, conversion: 'multiplayer', reason: 'multiplayer peers (host + client)', owner: 'net (Y1)' };
+  if (!sc.fixture) return { ...base, conversion: 'no fixture', reason: 'no fixture (Main default state / builder flow)', owner: 'app shell (Y1)' };
+  const fx = info(String(sc.fixture));
+  if (fx === null) return { ...base, conversion: 'fixture missing', reason: 'fixture not in the repo', owner: '-', detail: String(sc.fixture) };
+  const conv: ConvertedScenario = convertScenario(sc, f.split('/').pop() as string, fx);
+  base.conversion = conv.status;
+  base.phase = conv.phase;
+  base.cut = conv.cut ? `${conv.cut.index} ${conv.cut.act}` : '';
+  base.dropped = conv.dropped.length;
+  const owner = PHASE_OWNER[conv.phase ?? -1] ?? 'saved phase (fixture)';
+  if (conv.status === 'ui_only' || conv.status === 'out_of_scope') {
+    return { ...base, outcome: 'unsupported', reason: conv.status === 'ui_only' ? `UI only before any engine assert (cut: ${conv.cut?.why ?? '-'})` : `out of scope: ${conv.reason ?? ''}`, owner: 'board / app (Z2, Y1) + Playwright locators' };
   }
-  let rep: ScenarioReport | null = null;
-  let aiSeats = false;
-  let setupError: string | null = null;
-  if ((sc as { multiplayer?: boolean }).multiplayer) setupError = 'multiplayer';
-  else if (!sc.fixture) setupError = 'no fixture';
-  else {
-    const fx = fixtureFile(String(sc.fixture));
-    if (fx === null) setupError = `fixture not found: ${sc.fixture}`;
-    else {
-      try {
-        const loaded = loadSave(readFileSync(fx), { codec: nodeGzipCodec });
-        if (!loaded.ok) setupError = `fixture load failed: ${loaded.error}`;
-        else {
-          const gc = ((loaded.state as { meta?: { game_config?: { player1_type?: string; player2_type?: string } } }).meta?.game_config ?? {});
-          aiSeats = !sc.disable_ai && (gc.player1_type === 'AI' || gc.player2_type === 'AI');
-          inProcessGame(loaded.state as never, sc, engineData());
-          rep = await new GameDriver(inProcessPage()).runScenario(sc, { shotDir: '/dev/null', viewport: 'in-process' });
-        }
-      } catch (e) {
-        setupError = `set-up threw: ${(e as Error).name}: ${(e as Error).message}`;
-      }
-    }
+  // The harness's game: AI seats (needs_ai) played by AI4's driver.
+  let run: ScenarioRun;
+  try {
+    const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 0;
+    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null);
+  } catch (e) {
+    if (e instanceof UnportedRuleError) return { ...base, outcome: 'blocked', reason: 'UnportedRuleError at set-up', owner: e.item, detail: e.message };
+    return { ...base, outcome: 'fail', reason: 'set-up error', owner, detail: (e as Error).message };
   }
-  results.push(classify(f, sc, rep, setupError, { knownFailures, aiSeats }));
+  const win = fakeWindow();
+  const api: GameTestApi = installGameTestApi(harnessHost(run), win as never);
+  (globalThis as unknown as { __game: GameTestApi }).__game = api;
+  run.ctx.logger = { debug: () => {}, info: () => {}, warn: (m: string) => api.log('warning', m, 'engine'), error: (m: string) => api.log('error', m, 'engine') } as never;
+  let rep: ScenarioReport;
+  try {
+    rep = await new GameDriver(inProcessPage()).runScenario({ ...sc, id: conv.id, steps: conv.steps } as never, { shotDir: '/dev/null', viewport: 'in-process' });
+  } catch (e) {
+    const item = unportedItem((e as Error).message);
+    return { ...base, outcome: item ? 'blocked' : 'fail', reason: item ? 'UnportedRuleError' : 'driver threw', owner: item ?? owner, detail: `${(e as Error).name}: ${(e as Error).message}` };
+  }
+  const bad = rep.steps.find((s) => s.status !== 'pass');
+  base.played = rep.steps.filter((s) => s.status === 'pass').length;
+  base.verify = rep.verify?.verdict ?? '-';
+  if (!bad) {
+    if (rep.verify?.verdict === 'PASS') return { ...base, outcome: 'pass' };
+    const errs = (rep.verify?.errors ?? []).map((e) => e.text).join(' | ');
+    const item = unportedItem(errs);
+    return { ...base, outcome: item ? 'blocked' : 'fail', reason: item ? 'UnportedRuleError (logged)' : 'engine error line (verify_delivery)', owner: item ?? owner, detail: errs.slice(0, 300) };
+  }
+  const where = { detail: `step ${String((conv.steps[bad.index] as { _i?: number })?._i ?? bad.index)} ${bad.act}: ${bad.detail}` };
+  if (bad.status === 'blocked') return { ...base, ...where, outcome: 'blocked', reason: 'UnportedRuleError', owner: unportedItem(bad.detail) ?? (/^\[([^\]]+)\]/.exec(bad.detail)?.[1] ?? 'unported') };
+  if (bad.status === 'unsupported') return { ...base, ...where, outcome: 'unsupported', reason: bad.act === 'execute_script' || bad.act === 'wait_for_script' ? 'GDScript reaches something the engine has no equivalent of' : `step ${bad.act} has no engine equivalent`, owner: 'harness (Y3b) / UI' };
+  if (knownFailures.has(base.id)) return { ...base, ...where, outcome: 'fail', reason: 'fails in Godot too (_known_failures.txt)', owner: 'Godot (parity)' };
+  // The SM / SW datasheet ability-card and enhancement windows (opted in by the scenario) never open, so the
+  // snippet reads window_id of {}: the codex window offers are not registered here (Y6's triage of the same class).
+  const card = /^(sm|sw)11e_(ab|enh)_/.exec(base.id);
+  if (card && (bad.act === 'execute_script' || bad.act === 'wait_for_script') && /window_id|get_pending_strata/.test(bad.detail)) {
+    return { ...base, ...where, outcome: 'fail', reason: 'codex ability-card / enhancement window offer not registered (no window opens)', owner: card[1] === 'sm' ? 'Z5 (SMAbilities A/B/C window offers)' : 'Z3b (SWAbilities / SWEnhancements window offers)' };
+  }
+  return { ...base, ...where, outcome: 'fail', reason: bad.act === 'execute_script' || bad.act === 'wait_for_script' ? 'GDScript expectation differs' : `${bad.act} differs`, owner: conv.status === 'needs_ai' ? `${owner} / AI (AI4)` : owner };
 }
+
+const all = files(ROOT).filter((f) => !f.startsWith('goldens/') && (only === '' || f.includes(only)));
+const t0 = Date.now();
+const rows: Row[] = [];
+for (const f of all) rows.push(await runOne(f));
 const secs = (Date.now() - t0) / 1000;
 
-// ── the report ──
-const count = (o: string): number => results.filter((r) => r.outcome === o).length;
-const byReason = new Map<string, Outcome[]>();
-for (const r of results) if (r.outcome !== 'pass') byReason.set(`${r.outcome}|${r.reason}|${r.owner}`, [...(byReason.get(`${r.outcome}|${r.reason}|${r.owner}`) ?? []), r]);
-const lines: string[] = [];
-lines.push('# Godot scenarios through the browser scenario runner');
-lines.push('');
-lines.push('Generated by `node web/packages/game-test/scripts/run-all.ts`. Every `40k/tests/scenarios/**/*.json` (goldens excluded) runs through `GameDriver.runScenario` on the in-process page. That means the real engine, ScenarioRunner.gd\'s set-up, and the same step code the Playwright e2e runs.');
-lines.push('');
-lines.push('Outcomes:');
-lines.push('- **pass**: every step passed and verify_delivery passed.');
-lines.push('- **fail**: an assertion did not hold, or an engine error line was logged.');
-lines.push('- **unsupported**: a step has no browser meaning; it is never counted as a pass.');
-lines.push('- **blocked**: the engine threw UnportedRuleError (another item\'s rule).');
-lines.push('');
-lines.push(`Total ${results.length}: **${count('pass')} pass**, ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported (${secs.toFixed(0)} s).`);
-lines.push('');
-lines.push('## What unlocks the rest');
-lines.push('');
-lines.push('A run stops at its first unsupported step, so one unmappable step makes the whole scenario unsupported:');
-lines.push('- **GDScript snippets** (`execute_script` / `wait_for_script`): the largest class. The engine scenario harness already has a GDScript subset interpreter with engine globals (Y3b, `@w40k/engine/testing/scenarios`, arriving on epic-bell with C1). Once it lands, `__game` runs the snippets that only touch GameState / PhaseManager / RulesEngine / StratagemManager. Snippets that read Godot UI nodes stay unsupported.');
-lines.push('- **Godot UI node clicks and asserts** (`click_node`, `click_if_visible`, `expect_node_*`, `click_unit`, input devices): each needs an equivalent in the real board / app (Z2, Y1). The board then plays them through Playwright locators. Only clicks with one fixed engine meaning are mapped today: the 3 dialogs in `MAPPED_CLICKS` and `expect_phase_property`.');
-lines.push('- **No fixture**: the scenario starts from Main\'s default state or the builder flow, which belongs to the app shell (Y1).');
-lines.push('- **AIPlayer seats**: the host plays no AI. AI4\'s driver in the host, or the board with AI seats, covers them.');
-lines.push('');
-lines.push('## Non-pass by reason class');
-lines.push('');
-lines.push('| outcome | reason class | owner | count | scenarios (first 6) |');
-lines.push('|---|---|---|---|---|');
+// ── agreement with the engine-side pins (Y3b: phases 6, 7, 9; non-pass pinned in expected.json) ──
+const expected = JSON.parse(readFileSync(join(SCENARIO_FIXTURES_DIR, 'expected.json'), 'utf8')) as { strict: Record<string, { outcome: string }> };
+const y3Scope = rows.filter((r) => (r.conversion === 'converted' || r.conversion === 'prefix') && [6, 7, 9].includes(r.phase ?? -1) && r.file.startsWith('sp/'));
+const y3Pass = y3Scope.filter((r) => !Object.prototype.hasOwnProperty.call(expected.strict, r.id));
+const agree = y3Scope.filter((r) => (expected.strict[r.id]?.outcome ?? 'pass') === (r.outcome === 'pass' && r.verify !== 'FAIL' ? 'pass' : r.outcome));
+const disagree = y3Scope.filter((r) => !agree.includes(r));
+
+const count = (o: Outcome): number => rows.filter((r) => r.outcome === o).length;
+const byReason = new Map<string, Row[]>();
+for (const r of rows) if (r.outcome !== 'pass') byReason.set(`${r.outcome}|${r.reason}|${r.owner}`, [...(byReason.get(`${r.outcome}|${r.reason}|${r.owner}`) ?? []), r]);
+const conversions = new Map<string, number>();
+for (const r of rows) conversions.set(r.conversion, (conversions.get(r.conversion) ?? 0) + 1);
+const full = rows.filter((r) => r.outcome === 'pass' && r.cut === '' && r.dropped === 0).length;
+
+const L: string[] = [];
+L.push('# Godot scenarios through the browser scenario runner');
+L.push('');
+L.push('Generated by `node web/packages/game-test/scripts/run-all.ts`. Every `40k/tests/scenarios/**/*.json` (goldens excluded) runs through `window.__game` and `GameDriver.runScenario` on the in-process page. The run reuses the engine scenario harness (Y3b, `@w40k/engine/testing/scenarios`):');
+L.push('- `convertScenario` keeps each scenario\'s engine steps up to the first state-changing UI step;');
+L.push('- a `ScenarioRun` plays them through `__game.scenarioStep`, including its GDScript interpreter;');
+L.push('- AIPlayer seats are played by AI4\'s driver;');
+L.push('- the driver adds the browser-level verify_delivery gate (no engine error line, no page error).');
+L.push('');
+L.push('**Outcome** is the outcome of the steps that were played:');
+L.push('- **pass**: every converted step passed and verify_delivery passed.');
+L.push('- **fail**: an expectation differs, or an error line was logged.');
+L.push('- **blocked**: UnportedRuleError (another item\'s rule).');
+L.push('- **unsupported**: a step reaches something with no engine equivalent, or the scenario has nothing to play.');
+L.push('');
+L.push('**Coverage** is how much of the Godot scenario was played. `cut` is the first state-changing UI step (nothing after it is played). `dropped` counts the UI-only reads that were skipped. A pass with a cut is a pass of its engine prefix, not of the whole windowed scenario.');
+L.push('');
+L.push(`Total ${rows.length}: **${count('pass')} pass** (${full} of them the whole scenario, no cut and no dropped UI read), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported. ${secs.toFixed(0)} s.`);
+L.push('');
+L.push(`Conversions: ${[...conversions].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
+L.push('');
+L.push(`Agreement with the engine-side pins (Y3b expected.json: phases 6/7/9 converted or prefix, ${y3Scope.length} scenarios, ${y3Pass.length} pinned pass): **${agree.length}/${y3Scope.length} agree**.${disagree.length ? ` Disagree: ${disagree.map((r) => `${r.id} (pin ${expected.strict[r.id]?.outcome ?? 'pass'}, here ${r.outcome}${r.verify === 'FAIL' ? ', verify FAIL' : ''})`).join('; ')}.` : ''}`);
+L.push('');
+L.push('## Non-pass by reason class');
+L.push('');
+L.push('| outcome | reason class | owner | count | scenarios (first 6) |');
+L.push('|---|---|---|---|---|');
 for (const [k, rs] of [...byReason].sort((a, b) => b[1].length - a[1].length)) {
-  const [o, reason, owner] = k.split('|');
-  lines.push(`| ${o} | ${reason} | ${owner} | ${rs.length} | ${rs.slice(0, 6).map((r) => r.id).join(', ')} |`);
+  const [o, reason, own] = k.split('|');
+  L.push(`| ${o} | ${reason.replace(/\|/g, '\\|')} | ${own} | ${rs.length} | ${rs.slice(0, 6).map((r) => r.id).join(', ')} |`);
 }
-lines.push('');
-lines.push('## Every scenario');
-lines.push('');
-lines.push('| scenario | outcome | reason class | owner | first non-pass step |');
-lines.push('|---|---|---|---|---|');
-for (const r of results) lines.push(`| ${r.file} | ${r.outcome} | ${r.outcome === 'pass' ? '' : r.reason} | ${r.outcome === 'pass' ? '' : r.owner} | ${r.outcome === 'pass' ? '' : `${r.step} ${r.act}: ${r.detail.replace(/\|/g, '\\|').replace(/\n/g, ' ').slice(0, 160)}`} |`);
-writeFileSync(mdPath, lines.join('\n') + '\n');
-writeFileSync(jsonPath, JSON.stringify({ total: results.length, pass: count('pass'), fail: count('fail'), blocked: count('blocked'), unsupported: count('unsupported'), results }, null, 1) + '\n');
-process.stdout.write(`${results.length} scenarios: ${count('pass')} pass, ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported (${secs.toFixed(0)} s)\n${mdPath}\n`);
+L.push('');
+L.push('## Every scenario');
+L.push('');
+L.push('| scenario | conversion | outcome | verify | steps played / Godot | cut | dropped UI reads | reason | owner | first non-pass |');
+L.push('|---|---|---|---|---|---|---|---|---|---|');
+const esc = (s: string): string => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+for (const r of rows) L.push(`| ${r.file} | ${r.conversion} | ${r.outcome} | ${r.verify} | ${r.played}/${r.steps} | ${esc(r.cut)} | ${r.dropped || ''} | ${r.outcome === 'pass' ? '' : esc(r.reason)} | ${r.outcome === 'pass' ? '' : r.owner} | ${r.outcome === 'pass' ? '' : esc(r.detail).slice(0, 160)} |`);
+writeFileSync(mdPath, L.join('\n') + '\n');
+if (!existsSync(dirname(jsonPath))) mkdirSync(dirname(jsonPath), { recursive: true });
+writeFileSync(jsonPath, JSON.stringify({ total: rows.length, pass: count('pass'), fail: count('fail'), blocked: count('blocked'), unsupported: count('unsupported'), agreeWithPins: `${agree.length}/${y3Scope.length}`, rows }, null, 1) + '\n');
+process.stdout.write(`${rows.length} scenarios: ${count('pass')} pass (${full} whole), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported (${secs.toFixed(0)} s); pins agree ${agree.length}/${y3Scope.length}\n${mdPath}\n`);
 for (const [k, rs] of [...byReason].sort((a, b) => b[1].length - a[1].length).slice(0, 25)) process.stdout.write(`  ${String(rs.length).padStart(4)}  ${k}\n`);
+if (disagree.length) process.stdout.write(`DISAGREE: ${disagree.map((r) => `${r.id}=${r.outcome}/${r.verify}`).join(', ')}\n`);

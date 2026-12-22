@@ -54,8 +54,22 @@ export interface GameHost {
   phaseProperty?(name: string): unknown;
   /** The stratagem / event window waiting for a decision (StratagemDialog shown), or null. */
   pendingWindow?(): { player: number; window_id: string } | null;
+  /**
+   * A whole Godot scenario step played by the host's own scenario engine (the engine scenario harness,
+   * Y3b: its GDScript interpreter, end-of-frame work, AI seats on waits). The driver hands it every
+   * step that is not browser-level (screenshot, verify_delivery, select_unit, offers).
+   */
+  scenarioStep?(step: Dict): ScenarioStepOutcome;
   /** Work still queued by the host (animations, deferred renders, AI turns): the API is idle when this is false and two frames passed. */
   busy?(): boolean;
+}
+
+/** One scenario step's outcome (the engine harness's StepOutcome, plus blocked = UnportedRuleError). */
+export interface ScenarioStepOutcome {
+  status: 'pass' | 'fail' | 'unsupported' | 'blocked';
+  error?: string;
+  /** For blocked: the UnportedRuleError item (the owner). */
+  blockedBy?: string;
 }
 
 export type LogLevel = 'error' | 'warning' | 'info' | 'debug';
@@ -97,6 +111,10 @@ export interface GameTestApi {
   phaseProperty(name: string): { ok: true; value: unknown } | { ok: false; error: string };
   /** The window waiting for a decision (StratagemDialog visible), or null. */
   pendingWindow(): { player: number; window_id: string } | null;
+  /** The host plays whole scenario steps itself (GameHost.scenarioStep). */
+  hasScenarioSteps(): boolean;
+  /** One scenario step through the host's scenario engine ({status: 'unsupported'} when it has none). */
+  scenarioStep(step: Dict): ScenarioStepOutcome;
   /** Resolves when the host is not busy and two animation frames have passed since (the page has painted). */
   waitForIdle(timeoutMs?: number): Promise<{ idle: boolean; waitedMs: number }>;
   /** Log lines since the marker seq (exclusive), optionally filtered by level. */
@@ -233,6 +251,17 @@ export function installGameTestApi(host: GameHost, win: WindowLike = globalThis 
       }
     },
     pendingWindow: () => (host.pendingWindow ? copy(host.pendingWindow()) : null),
+    hasScenarioSteps: () => typeof host.scenarioStep === 'function',
+    scenarioStep: (step) => {
+      if (!host.scenarioStep) return { status: 'unsupported', error: `host ${host.id} plays no scenario steps` };
+      try {
+        return copy(host.scenarioStep(copy(step)));
+      } catch (e) {
+        const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+        push('error', 'engine', `scenario step ${String(step?.act)} threw: ${msg}`);
+        return { status: 'fail', error: msg };
+      }
+    },
     waitForIdle: async (timeoutMs = 10_000) => {
       const start = Date.now();
       for (;;) {

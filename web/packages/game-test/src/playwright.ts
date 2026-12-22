@@ -94,10 +94,13 @@ export interface VerifyReport {
   errors: LogEntry[];
 }
 
+/** Steps the driver always plays itself (browser-level), even when the host plays scenario steps. */
+export const BROWSER_ACTS = new Set(['screenshot', 'verify_delivery', 'select_unit', 'expect_offered', 'dispatch_offered']);
+
 export interface StepResult {
   index: number;
   act: string;
-  status: 'pass' | 'fail' | 'unsupported';
+  status: 'pass' | 'fail' | 'unsupported' | 'blocked';
   detail: string;
   screenshot?: string;
 }
@@ -105,7 +108,7 @@ export interface StepResult {
 export interface ScenarioReport {
   id: string;
   viewport: string;
-  status: 'pass' | 'fail' | 'unsupported';
+  status: 'pass' | 'fail' | 'unsupported' | 'blocked';
   steps: StepResult[];
   verify: VerifyReport | null;
   screenshots: string[];
@@ -238,10 +241,18 @@ export class GameDriver {
     const startCp: Dict = {};
     for (const p of Object.keys(startState.players ?? {})) startCp[p] = startState.players[p].cp ?? 0;
     const marker = await this.mark(`scenario ${scenario.id} start`);
+    const hostSteps = await this.page.evaluate(() => (globalThis as unknown as GameWindow).__game.hasScenarioSteps());
     for (let i = 0; i < scenario.steps.length; i++) {
       const s: ScenarioStep = scenario.steps[i];
       const r: StepResult = { index: i, act: s.act, status: 'pass', detail: '' };
-      if (!PORTABLE_ACTS.has(s.act)) {
+      const delegate = hostSteps && !BROWSER_ACTS.has(s.act);
+      if (delegate) {
+        // The host's own scenario engine plays the step (Y3b's harness: same semantics as its engine-side run).
+        const o = await this.page.evaluate((st: Dict) => (globalThis as unknown as GameWindow).__game.scenarioStep(st), s as Dict);
+        r.status = o.status === 'blocked' ? 'blocked' : o.status;
+        r.detail = o.status === 'pass' ? `${s.act} (host scenario engine)` : `${o.blockedBy ? `[${o.blockedBy}] ` : ''}${o.error ?? o.status}`;
+        await this.idle();
+      } else if (!PORTABLE_ACTS.has(s.act)) {
         r.status = 'unsupported';
         r.detail = `${s.act} drives a Godot node / input device: not portable`;
       } else {

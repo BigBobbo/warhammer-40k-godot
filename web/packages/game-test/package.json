@@ -9,7 +9,9 @@
     "./engine-host": "./src/engine-host.ts",
     "./browser": "./src/browser.ts",
     "./scenario": "./src/scenario.ts",
-    "./playwright": "./src/playwright.ts"
+    "./playwright": "./src/playwright.ts",
+    "./harness-host": "./src/harness-host.ts",
+    "./inprocess": "./src/inprocess.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
@@ -18,5 +20,8 @@
   },
   "dependencies": {
     "@w40k/engine": "*"
+  },
+  "devDependencies": {
+    "@w40k/ai": "*"
   }
 }
