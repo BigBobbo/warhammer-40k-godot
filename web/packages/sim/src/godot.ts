@@ -8,7 +8,7 @@
 // (test/godot-turn.test.ts). The fresh-dice and alternative options use the
 // sim's keyed dice, so the comparison is the same as for sim recordings.
 
-import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase } from '@w40k/engine/core';
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase, undo } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { phaseName } from '@w40k/engine/state';
 import { applyTokenLoadoutStamping, completeCurrentPhase, inferUnrecordedCompletion, segmentContext, stateHash } from '@w40k/engine/replay';
@@ -49,6 +49,19 @@ export interface GodotRoot {
   actions: Action[];
   /** Their steps (hashAfter: Godot's hash at action_taken). */
   actionSteps: ReplayStep[];
+  /**
+   * Exporter 2.1.0 (records_phase_completions): the recorded action(s) that completed the phase
+   * before and so entered this one. Godot records them after the entry's phase step(s), but they
+   * ran in the earlier phase: the scenario's start dispatches them (they are not actions of this
+   * phase). Empty for older recordings (the entering action is inferred).
+   */
+  entrySteps: ReplayStep[];
+}
+
+/** The phase a recorded action ran in: exporter 2.1.0 records a phase-completing action after the phase step(s) it caused. */
+function ranInPhase(step: ReplayStep): number {
+  const s = step as ReplayStep & { phaseCompleting?: boolean; processedInPhase?: number };
+  return s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase !== undefined ? s.processedInPhase : s.phase;
 }
 
 function applyRecorded(state: State, step: ReplayStep): number {
@@ -74,18 +87,25 @@ export function godotRootAt(source: ReplaySource, point: GodotPoint, until: 'pha
   const counter = e === 0 ? source.rng.counter : steps[e - 1].rngCounterAfter;
   if (counter === undefined) throw new Error(`${source.label}: no RNG counter recorded before step ${e}`);
   const actionSteps: ReplayStep[] = [];
+  const entrySteps: ReplayStep[] = [];
   for (let k = e + 1; k < steps.length; k++) {
     const st = steps[k];
     if (st.kind === 'phase' && (until === 'phase' || st.phase === point.phase || (until === 'turn' && st.phase === 6 /* COMMAND */))) break;
-    if (st.kind === 'action' && st.action) actionSteps.push(st);
+    if (st.kind !== 'action' || !st.action) continue;
+    // The completing action of the phase this entry left (recorded after the entry): part of the entry.
+    if (actionSteps.length === 0 && ranInPhase(st) !== st.phase && ranInPhase(st) !== point.phase) entrySteps.push(st);
+    else actionSteps.push(st);
   }
   return {
     point,
     state,
     dice: { testModeSeed: source.rng.testModeSeed, counter },
-    windowCursor: steps[e].aiWindowDecisionsAt ?? (e > 0 ? steps[e - 1].aiWindowDecisionsAt : undefined) ?? 0,
+    // With recorded entry actions the cursor is the one before them (the phase step already counts
+    // the window decisions those actions made).
+    windowCursor: (entrySteps.length > 0 ? undefined : steps[e].aiWindowDecisionsAt) ?? (e > 0 ? steps[e - 1].aiWindowDecisionsAt : undefined) ?? 0,
     actions: actionSteps.map((s) => cloneValue(s.action!)),
     actionSteps,
+    entrySteps,
   };
 }
 
@@ -122,12 +142,29 @@ export function godotRecordingScenario(source: ReplaySource, root: GodotRoot, o:
         { enterStep: root.point.enterStep, prevStep: root.point.enterStep - 1, fromPhase: Number(root.state.meta?.phase), rngCounter: root.dice.counter, aiWindowDecisionCursor: root.windowCursor },
         { seeds },
       ),
-    // Enter the phase as the replayer does: the phase-ending action Godot sent but never recorded
-    // (END_COMMAND, ...: inferUnrecordedCompletion), else the bare completion.
+    // Enter the phase as the replayer does: the recorded phase-completing action(s) (exporter
+    // 2.1.0), else the phase-ending action Godot sent but never recorded (END_COMMAND, ...:
+    // inferUnrecordedCompletion), else the bare completion.
     start(ctx, state, observer) {
       const o = observer ? { observer } : {};
       if (root.point.enterStep === 0) {
         startPhase(ctx, state, o);
+        return;
+      }
+      if (root.entrySteps.length > 0) {
+        for (const st of root.entrySteps) {
+          const r = dispatch(ctx, state, cloneValue(st.action!), o);
+          if (r.success) continue;
+          // As the replayer's segment entry: a cold rebuild lacks the leaving phase's in-memory
+          // state some completions need (an open Rapid Ingress decision, a heroic intervention's
+          // selection). When the engine refuses the recorded completion as invalid, the phase
+          // completes and the action's recorded writes follow.
+          if (r.failure !== 'invalid') throw new Error(`the recorded ${String(st.action!.type)} that entered ${root.point.label} was refused: ${r.error ?? r.failure}`);
+          undo(state, r);
+          if (Number(state.meta.phase) === ranInPhase(st)) completeCurrentPhase(ctx, state, o);
+          const dropped = applyRecorded(state, st);
+          if (dropped > 0) throw new Error(`${source.label}: the recorded ${String(st.action!.type)} that entered ${root.point.label}: ${dropped} recorded change(s) did not apply`);
+        }
         return;
       }
       const unrecorded = inferUnrecordedCompletion(ctx, state, source.steps[root.point.enterStep]);
