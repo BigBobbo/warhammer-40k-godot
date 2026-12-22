@@ -32,13 +32,8 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 6, 7, 9): 419 run
 
-- pass: 397
+- pass: 399
 - fail: 2
-- blocked (UnportedRuleError of another item): 0
-- unsupported (reached a Godot member / call with no engine equivalent): 20
-
-- pass: 388
-- fail: 13
 - blocked (UnportedRuleError of another item): 0
 - unsupported (reached a Godot member / call with no engine equivalent): 18
 - harness error: 0
@@ -72,6 +67,4 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 | sm11e_ab_a_wargear | 10 execute_script | RulesEngine._get_model_effective_invuln() (rules queries are checked by the engine's own tests) |
 | sm11e_det_stormlance | 8 execute_script | phase.get_unit_movement() has no engine equivalent |
 | terrain_scatter_toggle | 8 execute_script | SettingsService.show_terrain_scatter |
-| waaagh_advance_then_charge | 38 execute_script | phase.get_eligible_charge_units() has no engine equivalent |
-
 
