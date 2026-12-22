@@ -44,9 +44,9 @@ deployment zones / layouts from the engine tables). The what-if's calc live-tabl
 
 | # | Step | Owner | Gate |
 |---|---|---|---|
-| S1 | `renderBoardSvg` layers + scale option (no visual change) | Z2 | board SVG snapshots byte-equal; `npm test -w @w40k/board` |
-| S2 | `calcTableToState` → `@w40k/board/calc` (whatif re-exports) | Z4 | whatif `board-files` + calc fixtures; whatif e2e 34/34 |
-| S3 | `calcBoardView` adapter (calc tokens + layout → BoardView) | C1 + Z2 | per layout: zones / terrain / objective geometry equal to today's `boardview.mjs` SVG ×40; `npm run test:calc` |
+| S1 | `renderBoardSvg` layers + scale option (no visual change) | Z4 (lead), Z2 review | board SVG snapshots byte-equal; `npm test -w @w40k/board` — **done as a patch** (below) |
+| S2 | `calcTableToState` → `@w40k/board/calc` + `calcBoardView` (whatif re-exports) | Z4 (lead), Z2 / C1 review | whatif `board-files` + calc fixtures; whatif e2e 34/34 — **done as a patch** (below) |
+| S3 | calc board → `calcBoardView` (its live table, the adapter from S2) and the geometry gate | C1 + Z2 | per layout: zones / terrain / objective geometry equal to today's `boardview.mjs` SVG ×40; `npm run test:calc` |
 | S4 | calc board draws via `renderBoardSvg`; overlays ported one by one as layers (rings, measure, sight, danger, arrive, screen, trails, photo) | C1 | `test:calc` + `test:e2e:calc` per overlay, desktop + phone screenshots |
 | S5 | `BoardUI` pan / zoom + `PlannerSession`; calc planner drags through `BoardUI` | Z2 (+C1) | board e2e (desktop + phone), calc e2e drag flows |
 | S6 | calc live game + what-if tab on `LiveSession` / `BoardUI`; play-branch hand-over | C1 + Z4 | e2e: calc → what-if → play branch → calc live game |
@@ -92,4 +92,33 @@ git merge origin/claude/epic-bell-3vao45      # with Z2
 git apply .llm/patches/whatif-board-swap.patch
 cd web && npm install && npx tsc -p packages/whatif/tsconfig.json --noEmit \
   && (cd packages/whatif && node --test "test/**/*.test.ts" && node scripts/e2e.ts && node scripts/e2e-ai.ts --n 20)
+```
+
+## S1 + S2 (Z4, 2026-12-22): done, waiting for wave 8 like the what-if swap
+
+`.llm/patches/board-one-board-s1-s2.patch` (against Z2's `384f3fd`, web/packages/board):
+
+- **S1** `renderBoardSvg(…, { layers })`: `BoardLayer { id, slot, svg: string | (view) => string,
+  scale? }`, slots `under-terrain | under-objectives | under-units | over-units | over-labels`
+  (`LAYER_SLOTS`), each drawn as `<g class="layer" data-layer=…>`, `scale: 40` for markup in
+  inches. No layers = byte-identical markup (the cf_g01 snapshots unchanged).
+- **S2** `@w40k/board/calc`: `calcTableToState`, `longAxisTurn` and the types moved from
+  whatif's calc-table.ts (which keeps `calcTableSource` and re-exports the rest: C1's calc engine
+  scenario and every whatif importer unchanged); new `calcBoardView(table, deps)` → `{ view,
+  state, warnings }`: the table's engine state as a BoardView, with the objectives the engine's
+  MissionManager places when the phase starts (`buildObjectives` on a copy; the state and its
+  hash — the what-if's seeds — unchanged).
+- Board's setup test: the driver skips `SKIP_SCOUT_MOVE` (Y3's ScoutPhase list).
+
+Validated on the Z2-merged scratch (Z2 384f3fd + the what-if swap): board 26/26 (+ layers test:
+no layers byte-identical, slot order, scale, layer function gets the view), whatif 26/26 (+
+calcBoardView on both calc fixtures: same state hash as the what-if's calc start, zones / terrain /
+units = the engine path, objectives = the ones the engine places on entering the phase),
+whatif e2e 34/34, board / whatif / ui-kit typecheck clean.
+
+Land after wave 8 (Z2 on epic-bell):
+```
+git merge origin/claude/epic-bell-3vao45
+git apply .llm/patches/board-one-board-s1-s2.patch      # web/packages/board (Z2 review)
+git apply .llm/patches/whatif-board-swap.patch          # web/packages/whatif
 ```
