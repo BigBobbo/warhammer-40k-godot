@@ -4,7 +4,7 @@
 //   unit_ranged_assault_11e            Orks: riled up / Dakka! Dakka! Dakka! / Adrenaline Junkies (WP-O34)
 //   grants(unit, "advance_and_shoot")  Custodes ADVANCED STABILISERS
 //   may_select_advanced_unit_to_shoot  Custodes: selectable before the stratagem flag exists
-//   ranged_attacks_have_assault        Space Marines DEVASTATOR DOCTRINE (SWArmyRules11e, WP-S2)
+//   ranged_attacks_have_assault        Space Marines DEVASTATOR DOCTRINE (SWArmyRules11e only, WP-S2; GODOT DEFECT C1-1)
 
 import type { Dict } from '../../effects/variant.ts';
 import type { HookEnv } from '../../codex/hooks.ts';
@@ -21,8 +21,16 @@ export function cus11eAllAssault(unit: Dict, selecting: boolean, env: HookEnv | 
   return selecting && codexAny(env, 'may_select_advanced_unit_to_shoot', unit);
 }
 
+/**
+ * AssaultShooting._sw11e_assault (AssaultShooting.gd:54): SWArmyRules11e only.
+ * GODOT DEFECT C1-1 (copied): the merged hook also carries OrkDetachments11e,
+ * SWAbilities11e (Wind Walker) and SMAbilitiesC (For the Khan! / Spear of
+ * Chogoris), which EffectPrimitives.has_effect_advance_and_shoot ORs but this
+ * site does not, so those [ASSAULT] grants do not make a unit eligible here.
+ */
 export function sw11eAssault(unit: Dict, env: HookEnv | undefined): boolean {
-  return codexAny(env, 'ranged_attacks_have_assault', unit);
+  if (env === undefined) return false;
+  return env.ctx.codex.anyOf('ranged_attacks_have_assault', ['SWArmyRules11e'], env, unit);
 }
 
 export const AssaultShooting: ShootingType = {

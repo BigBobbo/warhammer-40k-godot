@@ -39,6 +39,8 @@ import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDri
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
 import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
+import { installAi } from './install.ts';
+import { guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
 export const MAX_ACTIONS_PER_PHASE = 200;
@@ -70,6 +72,20 @@ export interface DriverOptions {
   observer?: DispatchObserver;
   /** Safety bound on evaluateAndAct iterations of runGame (default 100000). */
   maxSteps?: number;
+  /**
+   * Install the AI's in-action Decider (src/reactive/decider.ts, e.g. the
+   * SecondaryMissionManager when-drawn interaction that drawMissionsToHand asks
+   * inside the draw) as engine.decider when the engine has none, and a Command-phase
+   * SecondaryInteractionResponder backed by it when none is set. Default true;
+   * false leaves both untouched.
+   */
+  installDecider?: boolean;
+  /**
+   * GameState.create_snapshot() (src/driver/snapshot.ts): 'view' (default) hands deciders the
+   * live state, 'clone' a structuredClone as Godot does, 'check' a guard view that throws on any
+   * write or stale read (test/snapshot-guard.test.ts runs the recorded games with it).
+   */
+  snapshotMode?: SnapshotMode;
 }
 
 export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
@@ -101,6 +117,13 @@ export class AiDriver implements ScoutDriver {
     this.engine = o.engine;
     this.state = o.state;
     this.isAi = o.isAi ?? ((p) => this.engine.seats.isAi(p));
+    // AIPlayer._on_secondary_requires_interaction & co.: Godot's AI answers these inside the
+    // action; the engine asks ctx.decider (one per engine context, sharing this driver's memory).
+    // The in-action decider + the Command phase's pending-card responder (src/driver/install.ts),
+    // where the context has none; the window decider is the host's (replay: scripted or AiWindowDecider).
+    if (o.installDecider !== false) {
+      installAi(this.engine, { mem: o.mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, isAi: this.isAi, log: o.log, windowDecider: false });
+    }
     registerAll();
   }
 
@@ -115,8 +138,15 @@ export class AiDriver implements ScoutDriver {
     return this.o.mem;
   }
 
+  /** Bumped whenever the live state may change (every dispatch, phase start): snapshot staleness. */
+  #epoch = 0;
+
   snapshot(): Dict {
-    return structuredClone(this.state) as Dict;
+    const mode = this.o.snapshotMode ?? 'view';
+    if (mode === 'view') return this.state as Dict;
+    if (mode === 'clone') return structuredClone(this.state) as Dict;
+    patchStructuredCloneForGuards();
+    return guardedView(this.state, () => this.#epoch, this.#epoch) as Dict;
   }
 
   available(): Dict[] {
@@ -158,6 +188,7 @@ export class AiDriver implements ScoutDriver {
 
   /** Start play in meta.phase (new game / loaded state): PhaseManager enters it. */
   start(): void {
+    this.#epoch += 1;
     this.#handleEvents(startPhase(this.engine, this.state, { observer: this.o.observer }));
   }
 
@@ -167,6 +198,8 @@ export class AiDriver implements ScoutDriver {
     this.o.beforeSubmit?.(this.state);
     const r = this.o.dispatch !== undefined ? this.o.dispatch(act) : dispatch(this.engine, this.state, act, { observer: this.o.observer });
     this.submitted += 1;
+    // The state may have changed unless the action was refused before the phase processed it.
+    if (r.success || !(r.failure === 'invalid' || r.failure === 'no_handler' || r.failure === 'unported_action')) this.#epoch += 1;
     const out: SubmitResult = { success: r.success, error: r.error, errors: r.errors, result: (r.result ?? {}) as Dict, dispatch: r };
     if (r.success) this.accepted += 1;
     this.o.onSubmit?.(action, out);
@@ -186,7 +219,9 @@ export class AiDriver implements ScoutDriver {
         onPhaseChangedResets(this.mem);
       } else if (ev.type === 'decision_required') {
         const h = reactiveHandlerFor(ev.kind, Number(this.state.meta?.phase));
-        if (h !== null) h(this, ev.player, ev.data as Dict);
+        // Godot's signals pass the player as an argument; most engine events carry it only on the
+        // event (data has no `player`), so the handlers read it from data with the event's as default.
+        if (h !== null) h(this, ev.player, { player: ev.player, ...(ev.data as Dict) });
       } else if (ev.type === 'phase_signal' && ev.name === 'unit_move_begun') {
         this.#onUnitMoveBegun(ev.data as Dict);
       }

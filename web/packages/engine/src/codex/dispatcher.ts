@@ -215,6 +215,31 @@ export class CodexDispatcher {
 }
 
 /**
+ * The `apply` hook concatenates diffs; a dispatcher whose apply returned
+ * {diffs, followup} (design §3.2) passes the follow-up as ONE marker element
+ * {[CODEX_APPLY_FOLLOWUP]: followup} after its diffs (codexApplyAsList), and
+ * the stratagem layer splits it back out (splitCodexApply).
+ */
+export const CODEX_APPLY_FOLLOWUP = '__codex_apply_followup';
+
+/** A dispatcher apply() result as the `apply` hook's list. */
+export function codexApplyAsList(r: CodexApplyResult): unknown[] {
+  if (Array.isArray(r)) return r;
+  return [...(r.diffs ?? []), { [CODEX_APPLY_FOLLOWUP]: r.followup ?? {} }];
+}
+
+/** The `apply` hook's list back as {diffs, followup} (the last follow-up marker wins; {} when none). */
+export function splitCodexApply(list: readonly unknown[]): { diffs: Change[]; followup: Dict } {
+  const diffs: Change[] = [];
+  let followup: Dict = {};
+  for (const x of list) {
+    if (x !== null && typeof x === 'object' && !Array.isArray(x) && Object.hasOwn(x, CODEX_APPLY_FOLLOWUP)) followup = (x as Dict)[CODEX_APPLY_FOLLOWUP] as Dict;
+    else diffs.push(x as Change);
+  }
+  return { diffs, followup };
+}
+
+/**
  * StratagemManager's codex lookup: the first dispatcher whose marker the row
  * carries (Godot's order: Orks, Custodes, Space Wolves, Space Marines), or null
  * for a core / legacy row.
