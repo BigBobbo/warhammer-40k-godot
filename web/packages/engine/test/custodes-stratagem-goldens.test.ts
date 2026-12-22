@@ -126,7 +126,7 @@ function checkSample(sample: Obj, base: Obj, strats: Obj[], reasons: string[], s
     // ai
     for (const a of rec.ai) {
       assert.equal(D.aiKind(strats[a.s]), a.kind);
-      const sc = D.aiScore(env, strats[a.s], p, a.t, ctxs[a.ctx].w, cloneValue(ctxs[a.ctx].ctx));
+      const sc = a.ctx < 0 ? D.aiScore(env, strats[a.s], p, a.t, '', {}) : D.aiScore(env, strats[a.s], p, a.t, ctxs[a.ctx].w, cloneValue(ctxs[a.ctx].ctx));
       assert.ok(Math.abs(sc - Number(a.score)) < 1e-12, `${where} P${p} ai ${strats[a.s].csv_id} ${a.t}: ${sc} vs ${a.score}`);
       t.ai++;
     }
@@ -267,6 +267,10 @@ test('Custodes stratagem goldens: coverage', { skip: golden === null ? 'golden n
   const applied = new Set<number>();
   for (const sm of g.samples as Obj[]) for (const pk of Object.keys(sm.players)) for (const ap of sm.players[pk].applies) applied.add(ap.s);
   const missing = strats.filter((_s, i) => !applied.has(i)).map((s) => s.csv_id);
+  // The AI's panel-stratagem scores (UNLEASH THE LIONS, GILDED CHAMPION, HONOURED INTERRED) are recorded for every own unit.
+  const panelAi = new Set<number>();
+  for (const sm of g.samples as Obj[]) for (const pk of Object.keys(sm.players)) for (const a of sm.players[pk].ai) if (a.ctx < 0) panelAi.add(a.s);
+  assert.deepEqual([...panelAi].map((i) => strats[i].csv_id).sort(), ['gilded-champion-auric-champions', 'honoured-interred-might-of-the-moritoi', 'unleash-the-lions-lions-of-the-emperor']);
   // INDOMITABLE GUARDIANS needs a live Fight phase ("eligible to fight"): not reachable by the exporter.
   assert.deepEqual(missing, ['indomitable-guardians-shadowkeepers'], `never applied: ${missing.join(', ')}`);
 });
