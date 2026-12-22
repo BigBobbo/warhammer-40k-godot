@@ -45,6 +45,8 @@ interface KindSpec {
   acting?: (eventPlayer: number, data: Dict) => number;
   /** Still open? (undefined: no state predicate — see header). */
   open?: (state: Dict, d: Decision) => boolean;
+  /** With `open`: also closed by the deciding seat's answer (a prompt the state keeps describing after it was answered). */
+  closesOnAnswer?: boolean;
   /** A key that identifies the same decision re-emitted (dedupe). */
   key?: (data: Dict) => string;
   /** The timeout answer (null: none). */
@@ -143,6 +145,7 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
   // Fight sequence prompts (engine fight/flow.ts): closed by the fight locals as well as by an answer.
   fight_selection: {
     responses: () => [],
+    closesOnAnswer: true,
     open: (state, d) => {
       const f = ((state.phase_state ?? {}) as Dict).fight as Dict | undefined;
       const sel = (f?._pending_fight_selection_data ?? {}) as Dict;
@@ -151,6 +154,7 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
   },
   attack_assignment: {
     responses: () => [],
+    closesOnAnswer: true,
     open: (state, d) => Number(state.meta?.phase) === d.phase && String((((state.phase_state ?? {}) as Dict).fight as Dict | undefined)?.active_fighter_id ?? '') === String(d.data.unit_id ?? '') && String(d.data.unit_id ?? '') !== '',
     key: (data) => String(data.unit_id ?? ''),
   },
@@ -229,7 +233,11 @@ export function decisionKey(d: Pick<Decision, 'kind' | 'actingPlayer' | 'data'>)
  */
 export function stillOpen(d: Decision, state: Dict, applied: { type: string; by: number } | null): boolean {
   const spec = kindSpec(d.kind);
-  if (spec.open) return spec.open(state, d);
+  if (spec.open) {
+    if (!spec.open(state, d)) return false;
+    if (spec.closesOnAnswer && applied !== null && applied.by === d.player && (d.responses.length === 0 || d.responses.includes(applied.type))) return false;
+    return true;
+  }
   if (Number(state.meta?.phase) !== d.phase) return false;
   if (applied === null) return true;
   if (d.responses.length > 0) return !d.responses.includes(applied.type);

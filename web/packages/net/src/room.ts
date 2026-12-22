@@ -361,7 +361,8 @@ export class Room {
     // An answer to the seat's own open decision may come out of turn (Rapid Ingress, overwatch,
     // heroic intervention, ...: Godot's phase overrides of allows_cross_turn_action).
     const type = String(action?.type ?? '');
-    const answering = type !== '' && this.decisions.some((d) => d.player === seat && d.actingPlayer === seat && d.responses.includes(type));
+    // (a kind with no fixed response types is answered by any action of its seat: the fight prompts)
+    const answering = type !== '' && this.decisions.some((d) => d.player === seat && d.actingPlayer === seat && (d.responses.length === 0 || d.responses.includes(type)));
     // ... and only that seat may answer it: the attacker may not roll the defender's saves, nor
     // the drawer pick the objective its opponent chooses (Godot: the dialog opens on the decider's screen).
     const owned = type === '' || answering ? undefined : this.decisions.find((d) => d.player !== seat && d.responses.includes(type));

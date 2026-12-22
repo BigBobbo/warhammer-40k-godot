@@ -21,7 +21,7 @@ const MISSION = 'a_tempting_target';
 /** A toy phase whose actions raise and answer decisions the way the engine does (flags in state + a decision_required event). */
 const toy: PhaseHandler = {
   phase: Phase.COMMAND,
-  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON']),
+  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON', 'FIGHTER_UP']),
   validate: (_c, state, a: Action) => {
     if (a.type === 'RESOLVE_TEMPTING_TARGET' && state.secondary_missions?.player_state?.[String(a.player)]?.active?.[0]?.pending_interaction !== true) return { valid: false, errors: [`No pending A Tempting Target interaction for player ${String(a.player)}`] };
     return { valid: true };
@@ -60,6 +60,9 @@ const toy: PhaseHandler = {
         return { success: true, changes: [{ op: 'set', path: 'phase_state.fight', value: { awaiting_counter_offensive: true } }] };
       case 'FIGHT_ON': // the engine moves on and drops the offer without an answer
         return { success: true, changes: [{ op: 'set', path: 'phase_state.fight.awaiting_counter_offensive', value: false }] };
+      case 'FIGHTER_UP': // P2's unit is the active fighter: assign its attacks (fight prompt, no fixed response type)
+        tx.emit({ type: 'decision_required', kind: 'attack_assignment', player: 2, data: { unit_id: 'U2', targets: { U1: {} } } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.fight', value: { active_fighter_id: 'U2' } }] };
       case 'ASK': // a kind with no state predicate (closes on its seat's answer or a phase change)
         tx.emit({ type: 'decision_required', kind: 'sweeping_advance', player: 2, data: { unit_id: 'U1' } });
         return { success: true, changes: [] };
@@ -222,6 +225,20 @@ test('an offer the engine drops (its phase flag cleared) closes the decision: th
   assert.deepEqual(room.openDecisions(), []);
   assert.equal(room.waitingOn(), 1);
   assert.equal(b.client.decisions.size, 0, 'P2 told it closed');
+});
+
+test('a fight prompt closes on its seat\'s answer although the fight locals still describe it; that answer may come out of turn', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  a.client.submit({ type: 'FIGHTER_UP' });
+  assert.deepEqual(room.openDecisions().map((d) => [d.kind, d.player]), [['attack_assignment', 2]]);
+  assert.equal(room.waitingOn(), 2);
+  b.client.submit({ type: 'ANSWER' }); // P2 acts in P1's turn: its own prompt
+  assert.deepEqual(b.client.rejections, []);
+  assert.equal(room.state.meta.answered, 2);
+  assert.equal(room.state.phase_state.fight.active_fighter_id, 'U2', 'still the active fighter');
+  assert.deepEqual(room.openDecisions(), [], 'answered: closed');
+  assert.equal(room.waitingOn(), 1);
 });
 
 test('concede: a seat surrenders over the protocol, the other seat wins; spectators cannot; later actions are refused', () => {
