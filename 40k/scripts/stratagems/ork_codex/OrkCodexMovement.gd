@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## OrkCodexMovement — Codex: Orks (11e) stratagems of the MOVEMENT group:
 ## Movement-phase stratagems (own-turn move windows, opponent-Movement reactive moves and the two panel stratagems).
@@ -1098,7 +1099,7 @@ static func _revive_position(group: Array, uid: String, idx: int, placed: Array)
 			for k in range(24):
 				var ang := TAU * float(k) / 24.0
 				ring.append(c + Vector2(cos(ang), sin(ang)) * dist)
-		ring.sort_custom(func(a, b): return a.distance_squared_to(ref) < b.distance_squared_to(ref))
+		StableSort.sort(ring, func(a, b): return a.distance_squared_to(ref) < b.distance_squared_to(ref))
 		candidates.append_array(ring)
 	var AttackSeq = load("res://scripts/rules/AttackSequence.gd")
 	for cand in candidates:

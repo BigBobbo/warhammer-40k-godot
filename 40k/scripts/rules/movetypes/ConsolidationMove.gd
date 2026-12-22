@@ -245,7 +245,11 @@ func objective_candidates_scored(unit_id: String, board: Dictionary) -> Array:
 			best = minf(best, _model_distance_to_objective_px(m, obj))
 		if best < INF:
 			scored.append({"id": str(obj.get("id", "")), "distance_px": best})
-	scored.sort_custom(func(a, b): return a.distance_px < b.distance_px)
+	# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
+	scored.sort_custom(func(a, b):
+		if a.distance_px != b.distance_px:
+			return a.distance_px < b.distance_px
+		return str(a.id) < str(b.id))
 	return scored
 
 

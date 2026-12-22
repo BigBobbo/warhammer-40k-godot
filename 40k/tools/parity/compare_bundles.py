@@ -11,7 +11,11 @@ sides' context, or "IDENTICAL". Exit 0 = identical, 1 = diverged.
 
 Wall-clock fields are ignored and nothing else: `action.timestamp` and
 `stratagem_manager.usage_history[].timestamp` (both outside the hashed view;
-see README "Determinism").
+see README "Determinism"), also where the latter appears inside v2 diffs.
+
+Version 2 bundles also compare: extended state hashes, unrecorded_diffs per
+action, state_diffs per phase event, final_state_diffs and every AI window
+decision.
 """
 import gzip
 import json
@@ -28,6 +32,29 @@ def load(path):
 
 def strip_action(a):
     return {k: v for k, v in a.items() if k not in WALL_CLOCK_ACTION_KEYS}
+
+
+def _drop_ts(v):
+    if isinstance(v, dict):
+        return {k: _drop_ts(x) for k, x in v.items() if k != "timestamp"}
+    if isinstance(v, list):
+        return [_drop_ts(x) for x in v]
+    return v
+
+
+def strip_diffs(diffs):
+    """v2 diffs without the stratagem usage wall clock."""
+    out = []
+    for d in diffs or []:
+        p = d.get("path", "")
+        if p.startswith("stratagem_manager") and "usage_history" in p or p == "stratagem_manager":
+            if p.endswith(".timestamp"):
+                continue
+            d = dict(d)
+            if "value" in d:
+                d["value"] = _drop_ts(d["value"])
+        out.append(d)
+    return out
 
 
 def first_dict_diff(a, b, path=""):
@@ -58,6 +85,9 @@ def compare(A, B):
     if A["initial_state_hash"] != B["initial_state_hash"]:
         out["first_divergence"] = {"where": "initial_state_hash", "a": A["initial_state_hash"], "b": B["initial_state_hash"]}
         return out
+    if A.get("initial_extended_state_hash") != B.get("initial_extended_state_hash"):
+        out["first_divergence"] = {"where": "initial_extended_state_hash"}
+        return out
     if A["seed"].get("initial_rng_test_counter") != B["seed"].get("initial_rng_test_counter"):
         out["first_divergence"] = {"where": "initial_rng_test_counter"}
         return out
@@ -74,16 +104,26 @@ def compare(A, B):
                                        "type_a": ea["action"].get("type"), "type_b": eb["action"].get("type"),
                                        "round": ea["battle_round"], "phase": ea["phase"]}
             return out
-        for fld in ("rng_test_counter_before", "rng_test_counter_after", "state_hash_after"):
-            if ea[fld] != eb[fld]:
-                out["first_divergence"] = {"where": "action %d %s" % (i, fld), "a": ea[fld], "b": eb[fld],
+        for fld in ("rng_test_counter_before", "rng_test_counter_after", "state_hash_after",
+                    "extended_state_hash_after", "ai_window_decisions_before"):
+            if ea.get(fld) != eb.get(fld):
+                out["first_divergence"] = {"where": "action %d %s" % (i, fld), "a": ea.get(fld), "b": eb.get(fld),
                                            "type": ea["action"].get("type"), "round": ea["battle_round"], "phase": ea["phase"]}
                 return out
+        d = first_dict_diff(strip_diffs(ea.get("unrecorded_diffs")), strip_diffs(eb.get("unrecorded_diffs")), "unrecorded_diffs")
+        if d:
+            out["first_divergence"] = {"where": "action %d unrecorded_diffs" % i, "path": d[0], "a": d[1], "b": d[2],
+                                       "type": ea["action"].get("type")}
+            return out
     if len(A["actions"]) != len(B["actions"]):
         out["first_divergence"] = {"where": "action count", "a": len(A["actions"]), "b": len(B["actions"])}
         return out
+    def pe(e):
+        e = dict(e)
+        e["state_diffs"] = strip_diffs(e.get("state_diffs"))
+        return e
     for i in range(min(len(A["phase_events"]), len(B["phase_events"]))):
-        if A["phase_events"][i] != B["phase_events"][i]:
+        if pe(A["phase_events"][i]) != pe(B["phase_events"][i]):
             out["first_divergence"] = {"where": "phase_event %d" % i, "a": A["phase_events"][i], "b": B["phase_events"][i]}
             return out
     if len(A["phase_events"]) != len(B["phase_events"]):
@@ -91,6 +131,21 @@ def compare(A, B):
         return out
     if A["final_state_hash"] != B["final_state_hash"]:
         out["first_divergence"] = {"where": "final_state_hash", "a": A["final_state_hash"], "b": B["final_state_hash"]}
+        return out
+    if A.get("final_extended_state_hash") != B.get("final_extended_state_hash"):
+        out["first_divergence"] = {"where": "final_extended_state_hash", "a": A.get("final_extended_state_hash"), "b": B.get("final_extended_state_hash")}
+        return out
+    if strip_diffs(A.get("final_state_diffs")) != strip_diffs(B.get("final_state_diffs")):
+        out["first_divergence"] = {"where": "final_state_diffs"}
+        return out
+    wa, wb = A.get("ai_window_decisions", []), B.get("ai_window_decisions", [])
+    for i in range(min(len(wa), len(wb))):
+        d = first_dict_diff(wa[i], wb[i], "ai_window_decisions[%d]" % i)
+        if d:
+            out["first_divergence"] = {"where": "ai window decision %d" % i, "path": d[0], "a": d[1], "b": d[2]}
+            return out
+    if len(wa) != len(wb):
+        out["first_divergence"] = {"where": "ai window decision count", "a": len(wa), "b": len(wb)}
         return out
     # Snapshots (they include manager dumps outside the hash): wall-clock only may differ.
     for k in sorted(set(A["snapshots"]) | set(B["snapshots"]), key=int):

@@ -1,5 +1,6 @@
 class_name AIDecisionMaker
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 # AIDecisionMaker - Pure decision logic for the AI player
 # No scene tree access, no signals. Takes data in, returns action dictionaries out.
@@ -1437,7 +1438,7 @@ static func evaluate_rules(player: int, context: Dictionary) -> void:
 	var rules = profile.get("rules", [])
 	# Sort by priority
 	var sorted_rules = rules.duplicate()
-	sorted_rules.sort_custom(func(a, b): return a.get("priority", 99) < b.get("priority", 99))
+	StableSort.sort(sorted_rules, func(a, b): return a.get("priority", 99) < b.get("priority", 99))
 	for rule in sorted_rules:
 		if not rule.get("enabled", true):
 			continue
@@ -2364,7 +2365,7 @@ static func _record_choice(decision_type: String, unit_id: String, unit_name: St
 	if scored.is_empty():
 		return
 	var ranked := scored.duplicate()
-	ranked.sort_custom(func(a, b): return float(a.get("score", 0.0)) > float(b.get("score", 0.0)))
+	StableSort.sort(ranked, func(a, b): return float(a.get("score", 0.0)) > float(b.get("score", 0.0)))
 	var top: Array = []
 	var chosen := -1
 	for i in range(ranked.size()):
@@ -2495,7 +2496,7 @@ static func _narrate_decision_record(decision_type: String, unit_name: String,
 	for i in range(candidates.size()):
 		if i != chosen_index:
 			rejected.append(candidates[i])
-	rejected.sort_custom(func(a, b): return float(a.get("score", 0.0)) > float(b.get("score", 0.0)))
+	StableSort.sort(rejected, func(a, b): return float(a.get("score", 0.0)) > float(b.get("score", 0.0)))
 	for i in range(min(3, rejected.size())):
 		var r = rejected[i]
 		_add_thinking_step("  ✗ rejected: %s (score %.1f)" % [
@@ -3820,7 +3821,7 @@ static func _build_phase_plan(snapshot: Dictionary, player: int) -> Dictionary:
 			})
 
 	# Sort by ranged strength descending (most dangerous first)
-	dangerous_shooters.sort_custom(func(a, b): return a.ranged_strength > b.ranged_strength)
+	StableSort.sort(dangerous_shooters, func(a, b): return a.ranged_strength > b.ranged_strength)
 
 	for ds in dangerous_shooters:
 		plan.lock_targets.append(ds.unit_id)
@@ -4618,7 +4619,7 @@ static func _evaluate_transport_embarkation(snapshot: Dictionary, transport_acti
 			continue
 
 		# Sort by score descending
-		scored_candidates.sort_custom(func(a, b): return a.score > b.score)
+		StableSort.sort(scored_candidates, func(a, b): return a.score > b.score)
 
 		# Greedily select units that fit in remaining capacity
 		var selected_unit_ids = []
@@ -4898,7 +4899,7 @@ static func _evaluate_reserves_declarations(snapshot: Dictionary, reserves_actio
 		return {}
 
 	# Sort by score descending — pick the single best candidate
-	scored_candidates.sort_custom(func(a, b): return a.score > b.score)
+	StableSort.sort(scored_candidates, func(a, b): return a.score > b.score)
 
 	# Only declare if the best candidate has a meaningful score
 	# (threshold ensures we don't put marginal units in reserves)
@@ -5800,7 +5801,7 @@ static func _find_terrain_aware_position(
 		return baseline_pos
 
 	# Sort by score descending and pick the best
-	candidates.sort_custom(func(a, b): return a.score > b.score)
+	StableSort.sort(candidates, func(a, b): return a.score > b.score)
 	var best = candidates[0]
 
 	# Only use terrain position if it's meaningfully better than baseline
@@ -7091,7 +7092,7 @@ static func _select_movement_action(snapshot: Dictionary, available_actions: Arr
 		# game log tells the WHOLE story of the turn up front, not just the
 		# unit currently acting. Sorted by assignment score (most important first).
 		var plan_uids = assignments.keys()
-		plan_uids.sort_custom(func(a, b):
+		StableSort.sort(plan_uids, func(a, b):
 			return assignments[a].get("score", 0.0) > assignments[b].get("score", 0.0))
 		var plan_lines_logged = 0
 		for plan_uid in plan_uids:
@@ -7141,7 +7142,7 @@ static func _select_movement_action(snapshot: Dictionary, available_actions: Arr
 	# Disembarked units move first to clear space around the transport.
 	# Transport VEHICLEs move last when surrounding units have cleared.
 	# Within each tier, front units (closest to enemy) move first.
-	assigned_units.sort_custom(func(a, b):
+	StableSort.sort(assigned_units, func(a, b):
 		var unit_a = snapshot.get("units", {}).get(a, {})
 		var unit_b = snapshot.get("units", {}).get(b, {})
 		# Tier priority: disembarked=0, normal=1, transport_vehicle=2
@@ -7790,7 +7791,7 @@ static func _decide_reserves_arrival(snapshot: Dictionary, reinforcement_actions
 		})
 
 	# Sort by score (highest first)
-	scored_units.sort_custom(func(a, b): return a.score > b.score)
+	StableSort.sort(scored_units, func(a, b): return a.score > b.score)
 
 	# Try to deploy the highest-priority unit
 	for candidate in scored_units:
@@ -7836,7 +7837,7 @@ static func _decide_reserves_arrival(snapshot: Dictionary, reinforcement_actions
 				print("AIDecisionMaker: [RESERVES]   %s (%s) — no valid placement found" % [unit_name, try_type])
 				continue
 			if ro_arrive_pos != Vector2.INF:
-				positions.sort_custom(func(pa, pb): return pa.distance_to(ro_arrive_pos) < pb.distance_to(ro_arrive_pos))
+				StableSort.sort(positions, func(pa, pb): return pa.distance_to(ro_arrive_pos) < pb.distance_to(ro_arrive_pos))
 				print("AIDecisionMaker: [ROLLOUT] %s arrives as close as allowed to %s" % [unit_name, str(ro_arrive.get("objective", ""))])
 
 			# Generate model formation around the chosen centroid
@@ -8260,7 +8261,7 @@ static func _score_and_sort_reinforcement_candidates(candidates: Array, objectiv
 
 		scored.append({"pos": pos, "score": score})
 
-	scored.sort_custom(func(a, b): return a.score > b.score)
+	StableSort.sort(scored, func(a, b): return a.score > b.score)
 
 	var result = []
 	for s in scored:
@@ -9405,7 +9406,7 @@ static func _evaluate_all_objectives(
 	# line for the turn-intent card (the announced movement plan card leads
 	# with it, instead of it only appearing in the first acting unit's card).
 	if not vp_stake_notes.is_empty():
-		vp_stake_notes.sort_custom(func(a, b): return a.vp > b.vp)
+		StableSort.sort(vp_stake_notes, func(a, b): return a.vp > b.vp)
 		var stake_parts: Array = []
 		for n in range(min(3, vp_stake_notes.size())):
 			var note = vp_stake_notes[n]
@@ -9519,7 +9520,7 @@ static func _keeper_release_check(snapshot: Dictionary, hold: Dictionary, ev: Di
 				"move": float(units.get(f_uid, {}).get("meta", {}).get("stats", {}).get("move", 6))})
 	if backups.is_empty():
 		return {"kept": "no other unit can stand on it within one move"}
-	backups.sort_custom(func(a, b): return float(a.points) < float(b.points))
+	StableSort.sort(backups, func(a, b): return float(a.points) < float(b.points))
 	# The enemy's next turn: this battle round if we take the first turn of
 	# each round, else the next one.
 	var first := int(snapshot.get("meta", {}).get("first_turn_player", 1))
@@ -10657,7 +10658,7 @@ static func _assign_units_to_objectives(
 				candidates[-1]["obj_gap_in"] = oar_gap_in  # OBJ-AREA-REACH: _capture_arrival's gap
 
 	# Sort by score (highest first)
-	candidates.sort_custom(func(a, b): return a.score > b.score)
+	StableSort.sort(candidates, func(a, b): return a.score > b.score)
 
 	# Greedy assignment: assign the best (unit, objective) pair, then reduce OC need
 	var assigned_unit_ids = {}  # Track which units are already assigned
@@ -11551,7 +11552,7 @@ static func _assign_units_to_objectives(
 		unassigned_units.append({"unit_id": unit_id, "unit": unit, "centroid": centroid})
 
 	# Sort: screening candidates first (cheap units), then by distance to backfield
-	unassigned_units.sort_custom(func(a, b):
+	StableSort.sort(unassigned_units, func(a, b):
 		var a_screen = _is_screening_candidate(a.unit)
 		var b_screen = _is_screening_candidate(b.unit)
 		if a_screen != b_screen:
@@ -15084,7 +15085,7 @@ static func _calculate_denial_positions(
 			sample_x += step
 
 	# Sort by priority (highest first)
-	denial_positions.sort_custom(func(a, b): return a.priority > b.priority)
+	StableSort.sort(denial_positions, func(a, b): return a.priority > b.priority)
 	return denial_positions
 
 static func _compute_screen_position(
@@ -15238,7 +15239,7 @@ static func _calculate_corridor_blocking_positions(
 			})
 
 	# Sort by priority (highest first) and cap the number of positions
-	blocking_positions.sort_custom(func(a, b): return a.priority > b.priority)
+	StableSort.sort(blocking_positions, func(a, b): return a.priority > b.priority)
 	if blocking_positions.size() > get_param_int("CORRIDOR_BLOCK_MAX_POSITIONS", CORRIDOR_BLOCK_MAX_POSITIONS):
 		blocking_positions.resize(get_param_int("CORRIDOR_BLOCK_MAX_POSITIONS", CORRIDOR_BLOCK_MAX_POSITIONS))
 	return blocking_positions
@@ -15526,7 +15527,7 @@ static func _try_move_with_collision_check(
 	# back models need those spots.
 	var sorted_models = alive_models.duplicate()
 	var move_dir = move_vector.normalized()
-	sorted_models.sort_custom(func(a, b):
+	StableSort.sort(sorted_models, func(a, b):
 		var pa = _get_model_position(a)
 		var pb = _get_model_position(b)
 		if pa == Vector2.INF: return false
@@ -15814,7 +15815,7 @@ static func _try_formation_move(
 	# and models farther away get placed at the edges of the formation
 	var move_dir = move_vector.normalized()
 	var sorted_models = alive_models.duplicate()
-	sorted_models.sort_custom(func(a, b):
+	StableSort.sort(sorted_models, func(a, b):
 		var pos_a = _get_model_position(a)
 		var pos_b = _get_model_position(b)
 		if pos_a == Vector2.INF:
@@ -16344,7 +16345,7 @@ static func _resolve_movement_collision(
 	# the nearest obstacles so the log states the cause, not just "boxed in".
 	var _blockers: Array = []
 	var _obs_sorted := obstacles.duplicate()
-	_obs_sorted.sort_custom(func(a, b):
+	StableSort.sort(_obs_sorted, func(a, b):
 		return a.position.distance_to(dest) < b.position.distance_to(dest))
 	for _bi in range(mini(3, _obs_sorted.size())):
 		var _ob = _obs_sorted[_bi]
@@ -17027,7 +17028,7 @@ static func _capture_shooting_alternatives(weapon_entry: Dictionary, chosen_enem
 		})
 	if scored.is_empty():
 		return
-	scored.sort_custom(func(a, b): return float(a["score"]) > float(b["score"]))
+	StableSort.sort(scored, func(a, b): return float(a["score"]) > float(b["score"]))
 	var top: Array = []
 	var chosen_index := -1
 	for i in range(scored.size()):
@@ -17367,7 +17368,7 @@ static func _build_focus_fire_plan(snapshot: Dictionary, shooter_unit_ids: Array
 
 	# T7-22: Log macro-level target priority ranking
 	var ranked_targets = enemies.keys()
-	ranked_targets.sort_custom(func(a, b): return target_values.get(a, 0) > target_values.get(b, 0))
+	StableSort.sort(ranked_targets, func(a, b): return target_values.get(a, 0) > target_values.get(b, 0))
 	print("AIDecisionMaker: T7-22 Macro target priority ranking:")
 	for enemy_id in ranked_targets:
 		var enemy = enemies[enemy_id]
@@ -18211,7 +18212,7 @@ static func _build_unit_assignments_fallback(unit: Dictionary, ranged_weapons: A
 		if best_target_id != "" and best_score > 0:
 			# A1: keep the top-K scored targets with the winner's index, so the
 			# record shows what this weapon rejected and why.
-			fb_scored.sort_custom(func(a, b): return float(a["score"]) > float(b["score"]))
+			StableSort.sort(fb_scored, func(a, b): return float(a["score"]) > float(b["score"]))
 			var fb_top: Array = []
 			var fb_chosen := -1
 			for i in range(fb_scored.size()):
@@ -18464,7 +18465,7 @@ static func _build_charge_order(snapshot: Dictionary, available_actions: Array, 
 	if listed.is_empty():
 		return {}
 	var ranked: Array = listed.duplicate()
-	ranked.sort_custom(func(x, y):
+	StableSort.sort(ranked, func(x, y):
 		return float(unit_best.get(x, {}).get("score", -INF)) > float(unit_best.get(y, {}).get("score", -INF)))
 	var top_score := float(unit_best.get(ranked[0], {}).get("score", -INF))
 	var will_charge := top_score >= threshold
@@ -19045,7 +19046,7 @@ static func _evaluate_multi_target_charge(
 
 	# Sort targets by distance (closest first) for efficient pruning
 	var sorted_targets = scored_targets.duplicate()
-	sorted_targets.sort_custom(func(a, b): return a.dist < b.dist)
+	StableSort.sort(sorted_targets, func(a, b): return a.dist < b.dist)
 
 	# Cap at first 5 closest targets to limit combinatorial explosion
 	if sorted_targets.size() > 5:
@@ -19140,7 +19141,7 @@ static func _score_multi_target_combo(
 		var hits_back = _estimate_melee_damage(t_unit, charger, snapshot) * dmg_w if not t_unit.is_empty() else 0.0
 		reach.append({"need": maxi(ceili(float(t.get("need", _charge_roll_needed(t.dist)))), 2), "value": value_if,
 			"extra": maxf(extra_share * value_if - hits_back, 0.0), "t": t})
-	reach.sort_custom(func(a, b): return a.need < b.need)
+	StableSort.sort(reach, func(a, b): return a.need < b.need)
 
 	# FIX_CHARGE_REROLL_ODDS (CH-05/AR-03): with a free charge re-roll the
 	# first roll is kept only when it reaches the NEAREST declared target (raw
@@ -19835,7 +19836,7 @@ static func _select_post_roll_charge_targets(snapshot: Dictionary, unit_id: Stri
 		})
 	if scored.is_empty():
 		return declared_ids
-	scored.sort_custom(func(x, y): return x.score > y.score)
+	StableSort.sort(scored, func(x, y): return x.score > y.score)
 
 	var kept: Array = []
 	for tid in declared_ids:
@@ -19933,7 +19934,7 @@ static func _compute_charge_move(snapshot: Dictionary, unit_id: String, rolled_d
 		for te in ctx.target_models:
 			best_edge = min(best_edge, _cm_edge_in(ctx.meas, model, te.model))
 		model_distances.append({"model": model, "id": model.get("id", ""), "pos": mpos, "dist": best_edge})
-	model_distances.sort_custom(func(a, b): return a.dist < b.dist)
+	StableSort.sort(model_distances, func(a, b): return a.dist < b.dist)
 
 	var covered = {}
 	for tid in target_ids:
@@ -20212,7 +20213,7 @@ static func _cm_choose_endpoint(ctx: Dictionary, model: Dictionary, start_pos: V
 			"pr": 0 if not covered.get(te.unit_id, false) else 1,
 			"d2": start_pos.distance_squared_to(_get_model_position(te.model)),
 		})
-	te_order.sort_custom(func(a, b): return a.pr < b.pr if a.pr != b.pr else a.d2 < b.d2)
+	StableSort.sort(te_order, func(a, b): return a.pr < b.pr if a.pr != b.pr else a.d2 < b.d2)
 
 	# (a) 1" band — tight gaps first (base contact); 0.98/0.995 mirror the
 	# validator's own "close to exactly 1.0" alternative endpoint so a
@@ -20268,7 +20269,7 @@ static func _cm_choose_endpoint(ctx: Dictionary, model: Dictionary, start_pos: V
 				"model": pl, "unit_id": "",
 				"d2": start_pos.distance_squared_to(_get_model_position(pl)),
 			})
-		friend_order.sort_custom(func(a, b): return a.d2 < b.d2)
+		StableSort.sort(friend_order, func(a, b): return a.d2 < b.d2)
 		if friend_order.size() > 3:
 			friend_order.resize(3)
 		var tuck = _cm_best_candidate(ctx, model, start_pos, friend_order, [0.3, 0.9, 1.5], INF)
@@ -20342,7 +20343,7 @@ static func _cm_repair_close_obligation(ctx: Dictionary, per_model_paths: Dictio
 					"model": te.model, "unit_id": te.unit_id, "pr": 0,
 					"d2": sp.distance_squared_to(_get_model_position(te.model)),
 				})
-			te_order.sort_custom(func(a, b): return a.d2 < b.d2)
+			StableSort.sort(te_order, func(a, b): return a.d2 < b.d2)
 			# Accept up to 1.045" — the validator's "already close" band is
 			# close_inches + 0.05, so anything under it clears the obligation.
 			var band = _cm_best_candidate(sub_ctx, md.model, sp, te_order, [0.1, 0.4, 0.7, 0.98, 0.995], 1.045)
@@ -21075,7 +21076,7 @@ static func _build_fight_order_plan(snapshot: Dictionary, player: int) -> Array:
 		print("AIDecisionMaker: T7-46 fight order score — %s: %.2f" % [unit_name, score])
 
 	# Sort by descending score (highest priority first)
-	scored_fighters.sort_custom(func(a, b): return a.score > b.score)
+	StableSort.sort(scored_fighters, func(a, b): return a.score > b.score)
 
 	# Extract sorted unit_ids
 	var sorted_ids = []
@@ -21569,7 +21570,7 @@ static func _compute_pile_in_movements(snapshot: Dictionary, unit_id: String, un
 			_dn(unit, unit_id), ",".join(aim_old), ",".join(aim_new)])
 
 	# Sort: models closest to enemies first (they get priority placement)
-	model_entries.sort_custom(func(a, b): return a.closest_enemy_dist_px < b.closest_enemy_dist_px)
+	StableSort.sort(model_entries, func(a, b): return a.closest_enemy_dist_px < b.closest_enemy_dist_px)
 
 	for entry in model_entries:
 		var mid = entry.id
@@ -22180,7 +22181,7 @@ static func _compute_consolidate_movements_engagement(snapshot: Dictionary, unit
 
 	# Sort: models closest to enemies first (they get priority for base contact),
 	# but tag-capable models get higher priority
-	model_entries.sort_custom(func(a, b):
+	StableSort.sort(model_entries, func(a, b):
 		# Tag-capable models go first
 		if a.can_tag_new and not b.can_tag_new:
 			return true
@@ -22426,7 +22427,7 @@ static func _compute_consolidate_movements_objective(snapshot: Dictionary, unit_
 		})
 
 	# Sort: models closest to objective first (they get priority placement near objective)
-	model_entries.sort_custom(func(a, b): return a.dist_to_obj < b.dist_to_obj)
+	StableSort.sort(model_entries, func(a, b): return a.dist_to_obj < b.dist_to_obj)
 
 	for entry in model_entries:
 		var mid = entry.id
@@ -28243,7 +28244,7 @@ static func evaluate_rapid_ingress(defending_player: int, eligible_units: Array,
 			"name": unit_name
 		})
 
-	scored_units.sort_custom(func(a, b): return a.score > b.score)
+	StableSort.sort(scored_units, func(a, b): return a.score > b.score)
 
 	# Threshold: only use Rapid Ingress if the benefit justifies the CP cost
 	var MIN_SCORE = 3.0

@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## OrkCodexFight — Codex: Orks (11e) stratagems of the FIGHT group.
 ##
@@ -735,7 +736,7 @@ static func _keep_it_runnin_transports(player: int, unit_id: String) -> Array:
 		var far := _group_farthest_inches(unit_id, tid)
 		if far <= KIR_RANGE_INCHES + 0.001:
 			found.append({"id": tid, "d": Common.unit_distance_inches(unit_id, tid)})
-	found.sort_custom(func(a, b): return float(a.d) < float(b.d))
+	StableSort.sort(found, func(a, b): return float(a.d) < float(b.d))
 	return found.map(func(e): return e.id)
 
 

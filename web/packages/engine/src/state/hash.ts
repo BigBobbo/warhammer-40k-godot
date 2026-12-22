@@ -3,6 +3,7 @@
 
 import { hashString } from '../rng/index.ts';
 import { canonicalizeNumbers, godotStringify } from './canonical.ts';
+import { GodotFloat } from './canonical.ts';
 import type { CanonicalValue } from './canonical.ts';
 
 /** Godot String.hash(): djb2 over UTF-32 code points, uint32. */
@@ -36,4 +37,48 @@ export function canonicalStateJson(state: Obj): string {
 /** NetworkManager.compute_state_hash() of `state`, as a uint32. */
 export function computeStateHash(state: Obj): number {
   return godotStringHash(canonicalStateJson(state));
+}
+
+// ------------------------------------------------------------ extended hash
+
+/**
+ * Snapshot keys the second ("extended") hash covers: everything a gameplay
+ * snapshot carries outside compute_state_hash's view, except `unit_visuals`
+ * (view state) and the emptied `history` / `phase_log`. Mirrors EXT_HASH_KEYS in
+ * 40k/tools/parity/export_replay_bundle.gd (bundle format 2, `extended_hash_spec`).
+ */
+export const EXTENDED_HASH_KEYS: readonly string[] = [
+  'board',
+  'mission_manager',
+  'secondary_missions',
+  'stratagem_manager',
+  'faction_ability_manager',
+  'unit_ability_manager',
+];
+
+function stripTimestamps(v: CanonicalValue): CanonicalValue {
+  if (Array.isArray(v)) return v.map(stripTimestamps);
+  if (v !== null && typeof v === 'object' && !(v instanceof GodotFloat)) {
+    const o = v as Obj;
+    const out: Obj = {};
+    for (const k of Object.keys(o)) if (k !== 'timestamp') out[k] = stripTimestamps(o[k]);
+    return out;
+  }
+  return v;
+}
+
+/** {k: snapshot[k] for k in EXTENDED_HASH_KEYS}, wall-clock `timestamp` keys under stratagem_manager.usage_history removed. */
+export function extendedStateHashView(snapshot: Obj): Obj {
+  const view: Obj = {};
+  for (const k of EXTENDED_HASH_KEYS) if (k in snapshot) view[k] = snapshot[k];
+  const sm = view.stratagem_manager;
+  if (sm !== null && typeof sm === 'object' && !Array.isArray(sm) && 'usage_history' in (sm as Obj)) {
+    view.stratagem_manager = { ...(sm as Obj), usage_history: stripTimestamps((sm as Obj).usage_history) };
+  }
+  return view;
+}
+
+/** The bundle's `extended_state_hash` (board + manager dumps) of a snapshot, as a uint32. */
+export function computeExtendedStateHash(snapshot: Obj): number {
+  return godotStringHash(godotStringify(canonicalizeNumbers(extendedStateHashView(snapshot))));
 }

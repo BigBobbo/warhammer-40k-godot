@@ -2,7 +2,8 @@
 // from a Godot replay bundle's snapshots, bit for bit.
 // Fixture: test/fixtures/replay-bundle-asym-1001.json.gz, written by
 //   godot --headless --path 40k -s tools/parity/export_replay_bundle.gd -- --ai-benchmark ...
-// (see 40k/tools/parity/README.md for the exact command and how it was trimmed).
+// (see 40k/tools/parity/README.md for the exact command). Bundle format 2: the bundle also
+// carries the diffs, so a diff-only replay must reproduce both hashes after every action.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,6 +11,8 @@ import { gunzipSync } from 'node:zlib';
 import {
   parseGodotJson,
   computeStateHash,
+  computeExtendedStateHash,
+  applyStateChanges,
   canonicalStateJson,
   godotJsonFloat,
   printfFixed,
@@ -25,7 +28,8 @@ const B = parseGodotJson(gunzipSync(readFileSync(FIXTURE)).toString('utf8')) as 
 
 test('fixture is a Godot replay bundle', () => {
   assert.equal(B.format, 'w40k-replay-bundle');
-  assert.equal(B.version, 1);
+  assert.equal(B.version, 2);
+  assert.match(B.git_commit, /^[0-9a-f]{40}$/, `exported from a clean tree: ${B.git_commit}`);
   assert.match(B.godot_version, /^4\.4/);
   assert.ok(B.actions.length > 100, `only ${B.actions.length} actions`);
   B.actions.forEach((e: Obj, i: number) => {
@@ -49,6 +53,26 @@ test('every sampled snapshot hash matches Godot state_hash_after', () => {
 
 test('final_snapshot hash matches Godot', () => {
   assert.equal(computeStateHash(B.final_snapshot), B.final_state_hash);
+  assert.equal(computeExtendedStateHash(B.final_snapshot), B.final_extended_state_hash);
+});
+
+test('diff-only replay reproduces state_hash_after and extended_state_hash_after on every action', () => {
+  const s = structuredClone(B.initial_snapshot) as Obj;
+  const byAfter = new Map<number, Obj[]>();
+  for (const ev of B.phase_events as Obj[]) byAfter.set(ev.after_action_index, [...(byAfter.get(ev.after_action_index) ?? []), ev]);
+  const events = (k: number) => {
+    for (const ev of byAfter.get(k) ?? []) {
+      assert.equal(applyStateChanges(s, ev.state_diffs), 0);
+      assert.equal(computeStateHash(s), ev.state_hash, `phase event after action ${k}`);
+    }
+  };
+  events(-1);
+  for (const e of B.actions as Obj[]) {
+    assert.equal(applyStateChanges(s, e.action._replay_diffs ?? []) + applyStateChanges(s, e.unrecorded_diffs), 0, `action ${e.index}: a diff was dropped`);
+    assert.equal(computeStateHash(s), e.state_hash_after, `action ${e.index} (${e.action.type})`);
+    assert.equal(computeExtendedStateHash(s), e.extended_state_hash_after, `extended, action ${e.index} (${e.action.type})`);
+    events(e.index);
+  }
 });
 
 test('hash is sensitive to state (moving one model changes it)', () => {

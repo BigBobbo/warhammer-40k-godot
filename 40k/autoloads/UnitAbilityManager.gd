@@ -3755,7 +3755,7 @@ func get_battle_shock_bonus(_unit_id: String) -> int:
 # ShootingPhase calls this on target selection if actor has a supa-kannon
 # weapon and Big Booms ability; struck unit ids are queued and D3 MW per unit
 # is applied after attacks against the chosen target finish resolving.
-func roll_big_booms_concussive_wave(actor_unit_id: String, target_unit_id: String, rng_seed: int = -1) -> Array:
+func roll_big_booms_concussive_wave(actor_unit_id: String, target_unit_id: String, rng = null) -> Array:
 	var units = GameState.state.get("units", {})
 	var actor = units.get(actor_unit_id, {})
 	if actor.is_empty():
@@ -3821,15 +3821,21 @@ func roll_big_booms_concussive_wave(actor_unit_id: String, target_unit_id: Strin
 		if dist <= 3.0:
 			candidates.append(uid)
 
-	var rng := RandomNumberGenerator.new()
-	if rng_seed >= 0:
-		rng.seed = rng_seed
-	else:
-		rng.randomize()
+	# Parity oracle fix (web-migration plan §10 decision 2b): Big Booms used a raw
+	# RandomNumberGenerator with randomize(), so its rolls were never seeded and a
+	# replay could not reproduce them. Callers now pass the RNGService of the
+	# action (RulesEngine.rng_for_action); an int is still accepted as an explicit
+	# seed, and with neither the sanctioned non-action factory is used.
+	var dice = rng
+	if dice == null or (dice is int and int(dice) < 0):
+		dice = RulesEngine.make_rng("big_booms")
+		print("UnitAbilityManager: Big Booms rolled without an action RNG — using RulesEngine.make_rng")
+	elif dice is int:
+		dice = RulesEngine.RNGService.new(int(dice))
 
 	var results: Array = []
 	for uid in candidates:
-		var roll = rng.randi_range(1, 6)
+		var roll = dice.randi_range(1, 6)
 		var struck = roll >= 5
 		results.append({
 			"unit_id": uid,

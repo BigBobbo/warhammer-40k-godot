@@ -148,7 +148,10 @@ static func group_order_for(groups: Array, preferred: Array) -> Array:
 				best = pos
 		rank[g.id] = best
 	var by_rank := func(a, b) -> bool:
-		return int(rank[a]) < int(rank[b])
+		# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
+		if int(rank[a]) != int(rank[b]):
+			return int(rank[a]) < int(rank[b])
+		return str(a) < str(b)
 	var wounded_nc: Array = []
 	var nc: Array = []
 	var wounded_c: Array = []

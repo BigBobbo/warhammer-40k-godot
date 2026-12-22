@@ -180,6 +180,26 @@ func _ai_dm(player: int):
 	var ai = get_node_or_null("/root/AIPlayer")
 	return ai._dm(player) if ai != null and ai.has_method("_dm") else AIDecisionMaker
 
+## Parity oracle (web-migration plan §10 decision 2c): every synchronous AI
+## stratagem-window decision goes through here and is announced on
+## PhaseManager.ai_window_decision, so the replay-bundle exporter can record it
+## (no action is submitted for these decisions — only their diffs land in the
+## action that opened the window). No behaviour change: same decider, same args.
+func _ai_decide_window(player: int, window_id: String, offers: Array, ctx: Dictionary) -> Dictionary:
+	var decision: Dictionary = _ai_dm(player).decide_window_stratagem(player, window_id, offers, ctx)
+	var pm = get_node_or_null("/root/PhaseManager")
+	if pm != null and pm.has_signal("ai_window_decision"):
+		pm.emit_signal("ai_window_decision", {
+			"player": player,
+			"window_id": window_id,
+			"phase_type": int(phase_type),
+			"offers": offers.duplicate(true),
+			"ctx": ctx.duplicate(true),
+			"decision": decision.duplicate(true),
+		})
+	DebugLogger.info("[StratagemWindow] AI P%d window decision for %s: %s" % [player, window_id, str(decision.get("stratagem_id", "decline")) if decision.get("use", false) else "decline"])
+	return decision
+
 func execute_action(action: Dictionary) -> Dictionary:
 	DebugLogger.info(str("[BasePhase] Executing action: ", action.get("type", "UNKNOWN")))
 	DebugLogger.info(str("[BasePhase] For unit: ", action.get("unit_id", "N/A")))
@@ -692,7 +712,7 @@ func _process_window_queue() -> bool:
 			_window_event_closed(window_id, ctx, false)
 			continue
 		if _is_ai_window_decider(player):
-			var decision: Dictionary = _ai_dm(player).decide_window_stratagem(player, window_id, offers, ctx)
+			var decision: Dictionary = _ai_decide_window(player, window_id, offers, ctx)
 			# Codex: Adeptus Custodes ka'tah abilities (CustodesKatah.gd) leave the
 			# window open: apply each one the AI picks, then let it decide again
 			# on what is still offered (another readied unit, the stratagems).
@@ -708,7 +728,7 @@ func _process_window_queue() -> bool:
 				_window_sync_diffs.append_array(k_res.get("diffs", []))
 				DebugLogger.info("[StratagemWindow] AI P%d used ka'tah %s on %s in %s" % [player, decision.get("stratagem_id", ""), decision.get("target_unit_id", ""), window_id])
 				offers = _window_offers_for(player, window_id, ctx, katah_only)
-				decision = {"use": false} if offers.is_empty() else _ai_dm(player).decide_window_stratagem(player, window_id, offers, ctx)
+				decision = {"use": false} if offers.is_empty() else _ai_decide_window(player, window_id, offers, ctx)
 			if offers.is_empty():
 				emit_signal("stratagem_window_closed", player, window_id, true)
 				_window_event_closed(window_id, ctx, true)

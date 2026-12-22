@@ -1,17 +1,23 @@
-// STAGED: move to web/packages/engine/test/replay-batch.test.ts together with the re-recorded
-// bundles in web/packages/engine/test/fixtures/replay/ (needs >= 10). Kept here so the
-// engine suite stays green while the batch is re-recorded after the Godot oracle fixes.
 // Parity: every committed bundle of the Godot AI-vs-AI replay batch is re-hashed by the
 // web engine's state hash (initial snapshot, every sampled snapshot, final snapshot), and
-// its test-mode RNG counter is checked for continuity.
+// its test-mode RNG counter is checked for continuity. Bundle format 2 adds a diff-only
+// replay: from the initial snapshot, every action's `_replay_diffs` + `unrecorded_diffs`
+// and every phase event's `state_diffs` are applied with GameState.apply_state_changes
+// semantics, and both hashes (state + extended) must match Godot after every step.
 // Fixtures: test/fixtures/replay/<id>.json.gz, written by 40k/tools/parity/run_batch.sh
 // (matrix: 40k/tools/parity/batch-matrix.json; coverage: 40k/tools/parity/batch-report.md).
 // File names are <gNN>_<pairing>_<layout>_<seed>.json.gz; the test checks the bundle agrees.
+// Bundles not committed (size budget) are listed with sha256 in fixtures/replay/MANIFEST.json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { parseGodotJson, computeStateHash } from '../src/state/index.ts';
+import {
+  parseGodotJson,
+  computeStateHash,
+  computeExtendedStateHash,
+  applyStateChanges,
+} from '../src/state/index.ts';
 
 type Obj = { [key: string]: any };
 
@@ -37,7 +43,7 @@ for (const file of FILES) {
     await t.test('is the game its file name says', () => {
       const [, pairing, layout, seed] = NAME.exec(file)!;
       assert.equal(B.format, 'w40k-replay-bundle');
-      assert.equal(B.version, 1);
+      assert.equal(B.version, 2);
       assert.ok(B.status === 'completed' || B.status === 'stopped', `status ${B.status}: ${B.note}`);
       assert.equal(B.seed.bench_seed, Number(seed));
       assert.equal(B.mission.terrain_layout, layout);
@@ -45,6 +51,14 @@ for (const file of FILES) {
       assert.equal(B.armies['1'].faction.name, ARMY[pairing[0]]);
       assert.equal(B.armies['2'].faction.name, ARMY[pairing[2]]);
       assert.equal(B.initial_snapshot.board.terrain_layout, layout);
+    });
+
+    await t.test('was exported from a clean Godot tree', () => {
+      assert.match(B.git_commit, /^[0-9a-f]{40}$/, `git_commit ${B.git_commit}`);
+      assert.equal(B.dirty_allowed, false);
+      assert.match(B.exporter_version, /^2\./);
+      assert.deepEqual(B.controllers, { '1': 'ai', '2': 'ai' });
+      assert.deepEqual(B.stats.diff_selfcheck_failures, []);
     });
 
     await t.test('action stream is well formed', () => {
@@ -76,6 +90,66 @@ for (const file of FILES) {
 
     await t.test('final_snapshot hash matches Godot', () => {
       assert.equal(computeStateHash(B.final_snapshot), B.final_state_hash);
+    });
+
+    await t.test('diff-only replay reproduces both hashes after every action and phase event', () => {
+      const s = structuredClone(B.initial_snapshot) as Obj;
+      assert.equal(computeExtendedStateHash(s), B.initial_extended_state_hash, 'initial extended hash');
+      const events = new Map<number, Obj[]>();
+      for (const ev of B.phase_events as Obj[]) {
+        const k = ev.after_action_index as number;
+        if (!events.has(k)) events.set(k, []);
+        events.get(k)!.push(ev);
+      }
+      let dropped = 0;
+      const applyEvents = (k: number) => {
+        for (const ev of events.get(k) ?? []) {
+          dropped += applyStateChanges(s, ev.state_diffs);
+          assert.equal(computeStateHash(s), ev.state_hash, `state hash at the phase event after action ${k}`);
+          assert.equal(computeExtendedStateHash(s), ev.extended_state_hash, `extended hash at the phase event after action ${k}`);
+        }
+      };
+      applyEvents(-1);
+      for (const e of B.actions as Obj[]) {
+        assert.ok(Array.isArray(e.action._replay_diffs ?? []), `action ${e.index} _replay_diffs`);
+        dropped += applyStateChanges(s, e.action._replay_diffs ?? []);
+        dropped += applyStateChanges(s, e.unrecorded_diffs);
+        assert.equal(computeStateHash(s), e.state_hash_after, `state hash after action ${e.index} (${e.action.type})`);
+        assert.equal(computeExtendedStateHash(s), e.extended_state_hash_after, `extended hash after action ${e.index} (${e.action.type})`);
+        applyEvents(e.index);
+      }
+      applyStateChanges(s, B.final_state_diffs);
+      assert.equal(computeStateHash(s), B.final_state_hash, 'final state hash');
+      assert.equal(computeExtendedStateHash(s), B.final_extended_state_hash, 'final extended hash');
+      assert.equal(dropped, 0, 'no diff was dropped');
+    });
+
+    await t.test('every snapshot has the extended hash Godot recorded', () => {
+      for (const i of Object.keys(B.snapshots).map(Number)) {
+        assert.equal(computeExtendedStateHash(B.snapshots[String(i)]), B.actions[i].extended_state_hash_after, `snapshot ${i}`);
+      }
+      assert.equal(computeExtendedStateHash(B.final_snapshot), B.final_extended_state_hash);
+    });
+
+    await t.test('AI window decisions are recorded in order', () => {
+      const W = B.ai_window_decisions as Obj[];
+      assert.equal(W.length, B.stats.ai_window_decisions);
+      let prevAction = 0;
+      let prevEvents = 0;
+      W.forEach((w: Obj, i: number) => {
+        assert.equal(w.seq, i);
+        assert.ok(w.player === 1 || w.player === 2, `decision ${i} player`);
+        assert.equal(typeof w.window_id, 'string');
+        assert.ok(Array.isArray(w.offers) && w.offers.length > 0, `decision ${i} has offers`);
+        assert.equal(typeof w.decision.use, 'boolean');
+        if (w.decision.use) {
+          assert.ok(w.offers.some((o: Obj) => o.stratagem_id === w.decision.stratagem_id), `decision ${i} picks an offered stratagem`);
+        }
+        assert.ok(w.next_action_index >= prevAction && w.phase_events_before >= prevEvents, `decision ${i} out of order`);
+        prevAction = w.next_action_index;
+        prevEvents = w.phase_events_before;
+      });
+      for (const e of B.actions as Obj[]) assert.ok(e.ai_window_decisions_before <= W.length);
     });
 
     await t.test('test-mode RNG counter is continuous', () => {

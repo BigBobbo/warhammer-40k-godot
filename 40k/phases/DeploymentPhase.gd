@@ -1,5 +1,6 @@
 extends BasePhase
 class_name DeploymentPhase
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 const OvalBase = preload("res://scripts/bases/OvalBase.gd")
 const BasePhase = preload("res://phases/BasePhase.gd")
@@ -1642,8 +1643,8 @@ func get_deployment_summary() -> Dictionary:
 					})
 
 	# Sort by name for consistent display
-	player1_units.sort_custom(func(a, b): return a.unit_name < b.unit_name)
-	player2_units.sort_custom(func(a, b): return a.unit_name < b.unit_name)
+	StableSort.sort(player1_units, func(a, b): return a.unit_name < b.unit_name)
+	StableSort.sort(player2_units, func(a, b): return a.unit_name < b.unit_name)
 
 	return {
 		"player1_units": player1_units,

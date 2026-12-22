@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## OrkCodexOther — Codex: Orks (11e) stratagems of the OTHER group:
 ## Command / Charge / any-phase stratagems.
@@ -360,7 +361,7 @@ static func _mob_mentality_options(target_id: String, player: int, needing: Arra
 		var p := _fail_probability(ld, 0)
 		scored.append({"id": sid, "p": p,
 			"label": "%s — Ld %d, %s" % [Common.unit_name(sid), ld, "battle-shocked, must test" if shocked else "must test"]})
-	scored.sort_custom(func(a, b): return a.p > b.p)
+	StableSort.sort(scored, func(a, b): return a.p > b.p)
 	var out: Array = []
 	for s in scored:
 		out.append({"id": s.id, "label": s.label})
@@ -645,7 +646,7 @@ static func _flyin_headbutt_options(wreck_id: String, player: int) -> Array:
 			continue
 		scored.append({"id": eid, "value": _flyin_headbutt_value(eid),
 			"label": "%s (%.1f\")" % [Common.unit_name(eid), d]})
-	scored.sort_custom(func(a, b): return a.value > b.value)
+	StableSort.sort(scored, func(a, b): return a.value > b.value)
 	var out: Array = []
 	for s in scored:
 		out.append({"id": s.id, "label": s.label})

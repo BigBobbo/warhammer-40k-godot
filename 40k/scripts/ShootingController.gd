@@ -6242,8 +6242,11 @@ func _commit_move_assignment(weapon_id: String, new_target_id: String, moved_ids
 # Distances are edge-to-edge inches to the nearest target model.
 func _pick_closest_n(model_ids: Array, distances: Dictionary, n: int) -> Array:
 	var sorted := model_ids.duplicate()
+	# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
 	sorted.sort_custom(func(a, b):
-		return distances.get(a, INF) < distances.get(b, INF)
+		if distances.get(a, INF) != distances.get(b, INF):
+			return distances.get(a, INF) < distances.get(b, INF)
+		return str(a) < str(b)
 	)
 	if n >= sorted.size():
 		return sorted

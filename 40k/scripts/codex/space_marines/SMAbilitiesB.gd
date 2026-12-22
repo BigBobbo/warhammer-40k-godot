@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## SMAbilitiesB — Codex: Space Marines (11e), DATASHEET and WARGEAR abilities
 ## of the generic Space Marine datasheets of package M4b (WP-M4b):
@@ -372,7 +373,7 @@ static func _is_mv(unit_id: String) -> bool:
 
 static func _sorted_by_distance(from_id: String, ids: Array) -> Array:
 	var arr := ids.duplicate()
-	arr.sort_custom(func(a, b): return _dist(from_id, str(a)) < _dist(from_id, str(b)))
+	StableSort.sort(arr, func(a, b): return _dist(from_id, str(a)) < _dist(from_id, str(b)))
 	return arr
 
 static func _unit_options(ids: Array, prompt: String) -> Dictionary:
@@ -1488,7 +1489,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				var cands := _enemies_in_range(hid, player, HAYWIRE_RANGE_IN)
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return int(Common.group_has_keyword(str(a), "VEHICLE")) > int(Common.group_has_keyword(str(b), "VEHICLE")))
+				StableSort.sort(cands, func(a, b): return int(Common.group_has_keyword(str(a), "VEHICLE")) > int(Common.group_has_keyword(str(b), "VEHICLE")))
 				out.append(_entry(head_id(hid), {"holder": hid,
 					"secondary": _unit_options(cands, "Haywire Mine: select one visible enemy unit within 6\" (2D3 mortal wounds vs a VEHICLE)")}))
 		"divinator_class_auspexes":
@@ -1562,7 +1563,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				cands.append(h)
 			if cands.is_empty():
 				return out
-			cands.sort_custom(func(a, b): return Common.group_points(str(a)) > Common.group_points(str(b)))
+			StableSort.sort(cands, func(a, b): return Common.group_points(str(a)) > Common.group_points(str(b)))
 			out.append(_entry(head_id(sh), {"holder": hid3, "label": Common.group_label(hid3),
 				"secondary": _unit_options(cands, "%s: select one enemy unit hit by those attacks" % display(slug) if slug == "shattered_defences" \
 					else "Suppression Fire: select one enemy unit hit by the Twin Macro-accelerator Cannon — it is suppressed")}))

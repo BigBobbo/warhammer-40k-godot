@@ -697,7 +697,13 @@ func _describe_coherency_offenders(coh: Dictionary, units: Dictionary) -> Array:
 					nearest = d
 		details.append({"unit_id": oid, "model_id": mid, "nearest_inches": nearest})
 
-	details.sort_custom(func(a, b): return a.nearest_inches > b.nearest_inches)
+	# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
+	details.sort_custom(func(a, b):
+		if a.nearest_inches != b.nearest_inches:
+			return a.nearest_inches > b.nearest_inches
+		if str(a.unit_id) != str(b.unit_id):
+			return str(a.unit_id) < str(b.unit_id)
+		return str(a.model_id) < str(b.model_id))
 	return details
 
 func _is_human_player_11e(player: int) -> bool:

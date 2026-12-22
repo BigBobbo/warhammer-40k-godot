@@ -1540,7 +1540,11 @@ static func snap_shooting_targets_11e(shooter_unit_id: String, board: Dictionary
 			continue
 		var meta: Dictionary = target.get("meta", {})
 		out.append({"unit_id": tid, "label": str(meta.get("display_name", meta.get("name", tid))), "distance_inches": float(near.get(tid, INF))})
-	out.sort_custom(func(a, c): return float(a.distance_inches) < float(c.distance_inches))
+	# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
+	out.sort_custom(func(a, c):
+		if float(a.distance_inches) != float(c.distance_inches):
+			return float(a.distance_inches) < float(c.distance_inches)
+		return str(a.unit_id) < str(c.unit_id))
 	return out
 
 ## Codex: Adeptus Custodes (11e) rules that make a unit an illegal SNAP-shooting
@@ -6659,10 +6663,14 @@ static func unit_sight_line(actor_unit_id: String, target_unit_id: String, board
 			var target_pos = _get_model_position(target_model)
 			if not target_pos:
 				continue
-			pairs.append([actor_pos.distance_squared_to(target_pos), actor_model, target_model, actor_pos, target_pos])
+			pairs.append([actor_pos.distance_squared_to(target_pos), actor_model, target_model, actor_pos, target_pos, pairs.size()])
 	if pairs.is_empty():
 		return out
-	pairs.sort_custom(func(a, b): return a[0] < b[0])
+	# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable). Ties keep build order (index [5]).
+	pairs.sort_custom(func(a, b):
+		if a[0] != b[0]:
+			return a[0] < b[0]
+		return int(a[5]) < int(b[5]))
 
 	var tm_hidden = Engine.get_main_loop().root.get_node_or_null("TerrainManager") if GameConstants.edition >= 11 else null
 	var budget: int = pairs.size() if max_pairs <= 0 else mini(max_pairs, pairs.size())
@@ -8013,7 +8021,11 @@ static func _resolve_type_loadout(unit: Dictionary, weapon_type_filter: String, 
 	# fills the rest. Falls back if a gun can't be placed within model_profiles.
 	if total == model_count:
 		var ordered = distinct.duplicate()
-		ordered.sort_custom(func(a, b): return int(counts[a]) < int(counts[b]))
+		# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
+		ordered.sort_custom(func(a, b):
+			if int(counts[a]) != int(counts[b]):
+				return int(counts[a]) < int(counts[b])
+			return str(a) < str(b))
 		var assigned := {}   # model index -> gun name
 		var used := {}       # model index -> true
 		# Which weapons each model's composition ROLE can ever hold (its default
