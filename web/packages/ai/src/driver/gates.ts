@@ -172,3 +172,28 @@ export function humanSecondaryInteractionPending(state: State, isAi: (p: number)
   }
   return false;
 }
+
+/**
+ * The seat the game waits on now, given the game's AI seats: a pending stratagem
+ * window's decider, a when-drawn card's responder, a HUMAN owning the Fight
+ * phase's step (their fighter, their selection, their half of Pile In /
+ * Consolidate) or a HUMAN defender's window / save allocation / staged reveal
+ * (AIPlayer._evaluate_and_act's gates, in its order), a Charge reactive
+ * window's owner, the Fight phase's selecting player, else the active player.
+ * A UI lets a human act only when this is them.
+ */
+export function decisionOwner(engine: EngineContext, state: State, isAi: (p: number) => boolean): number {
+  const window = pendingWindowDecider(state);
+  if (window > 0) return window;
+  const interaction = pendingInteractions(state as Dict)[0];
+  if (interaction !== undefined) return interaction.responder;
+  const fight = humanFightTurnPending(engine, state, isAi);
+  if (fight > 0) return fight;
+  const defender = humanDefenderWindowPending(state, isAi);
+  if (defender > 0) return defender;
+  const reactive = pendingReactiveWindowPlayer(state);
+  if (reactive > 0) return reactive;
+  const selecting = fightSelectingPlayer(engine, state);
+  if (selecting > 0) return selecting;
+  return Number(state.meta?.active_player ?? 0);
+}

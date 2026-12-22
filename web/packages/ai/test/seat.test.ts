@@ -14,7 +14,7 @@ import type { ReplaySource } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { AiDriver } from '../src/driver/loop.ts';
 import { availableActions } from '../src/driver/available.ts';
-import { AiSeatHost, AiSeatWorker, LocalGame, seededAiMemory } from '../src/seat/index.ts';
+import { AiSeatHost, AiSeatWorker, LocalGame, humanPrompts, seededAiMemory } from '../src/seat/index.ts';
 import type { HostMessage, RngShare, SeatEnv, SeatInfo, WorkerMessage } from '../src/seat/index.ts';
 import { ABILITY_EFFECTS, loadAiData, readBundle } from './support/setup-oracle.ts';
 
@@ -141,8 +141,16 @@ test('human vs AI: the AI seat plays, the human acts when the game awaits them; 
     () => w.inflight.n > 0,
     () => {
       if (humanError !== null) return;
+      // the game waits on the AI (an AI seat errored or stands aside): nothing for the human
+      if (game.waitingOn() !== 1) return;
       const before = game.seq;
       try {
+        // a prompt only the human gets (their saves, a when-drawn card they answer): the dialog's first choice
+        const card = humanPrompts(game.ctx, game.state, 1);
+        if (card.length > 0) {
+          if (game.submit(card[0].action, 'human').success) humanActions += 1;
+          return;
+        }
         human.step();
         // Human-only prompts an AI seat never gets (AI saves resolve inline): the save dialog's
         // Done = ALLOCATE_SAVES with the default allocation; anything else: click the first
@@ -186,6 +194,6 @@ test('human vs AI: the AI seat plays, the human acts when the game awaits them; 
   // naming its owner, nothing else may.
   const errs = [host.info.error, humanError].filter((e) => e !== null);
   if (game.state.meta?.game_ended !== true) assert.ok(errs.length > 0 && errs.every((e) => UNPORTED.test(String(e))), `stopped only by an unported rule (${where}): ${errs.join(' / ')}`);
-  // every battle phase ported: at least a whole battle round, both players' turns
-  if (FULL_GAMES) assert.ok(game.state.meta?.game_ended === true || Number(game.state.meta?.battle_round ?? 0) >= 2, `a full battle round (${where}): ${errs.join(' / ')}`);
+  // every battle phase ported: the whole game, to its end
+  if (FULL_GAMES) assert.equal(game.state.meta?.game_ended, true, `the game ends (${where}): ${errs.join(' / ')}`);
 });
