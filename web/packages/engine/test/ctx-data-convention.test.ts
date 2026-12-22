@@ -40,7 +40,7 @@ test('no module outside src/data reads src/data/generated, except replay/node-da
 
 test('nodeEngineData: every EngineDataTables key, built once; engineContextFor passes it as ctx.data', () => {
   const d = nodeEngineData();
-  for (const k of ['leaderPairings', 'terrainLayouts', 'deploymentZones', 'stratagems', 'abilityTables', 'loadout'] as const) assert.ok(d[k] !== undefined && d[k] !== null, k);
+  for (const k of ['leaderPairings', 'terrainLayouts', 'deploymentZones', 'stratagems', 'abilityTables', 'missionCards', 'loadout'] as const) assert.ok(d[k] !== undefined && d[k] !== null, k);
   assert.equal(nodeEngineData(), d, 'cached per process');
   const ctx = engineContextFor({ initialState: { meta: {}, players: {}, units: {} } } as never);
   assert.equal(ctx.data.stratagems, d.stratagems);

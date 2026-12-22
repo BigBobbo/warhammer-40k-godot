@@ -32,6 +32,7 @@ import { SeedSource } from '../rng/seeds.ts';
 import type { LeaderPairings, LeaderPairingsData } from '../data/leaders/pairings.ts';
 import type { TerrainLayouts } from '../data/terrain/layouts.ts';
 import type { DeploymentZones } from '../data/zones/deployment-zones.ts';
+import type { MissionCardsData } from '../data/missions/missions.ts';
 import type { AbilityTablesData } from '../data/abilities/tables.ts';
 import type { LoadoutContext } from '../data/loadout/index.ts';
 import type { StratagemTables } from '../stratagems/registry.ts';
@@ -89,6 +90,13 @@ export interface EngineDataTables {
    * be set up without layout objectives (throws then if absent).
    */
   readonly deploymentZones?: DeploymentZones;
+  /**
+   * PrimaryMissionData11e + SecondaryMissionData (+ MissionData) post-load dump
+   * (src/data/generated/missions-cards.json, MissionCardsData). Read by
+   * src/missions/{secondary,primary} through secondaryCards / primaryCards
+   * (throws when absent: Godot always has the tables).
+   */
+  readonly missionCards?: MissionCardsData;
   /**
    * FactionStratagemLoader + StratagemManager core registry
    * (generated/stratagems-faction.json, stratagems-core.json). Read by
