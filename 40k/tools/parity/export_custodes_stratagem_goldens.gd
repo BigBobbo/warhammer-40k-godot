@@ -359,6 +359,9 @@ func _player(p: int, loaded: Dictionary, pokes: Array, saved: Dictionary) -> Dic
 		if not str(stp.csv_id) in PANEL:
 			continue
 		for t in own:
+			# The AI's proactive faction-stratagem scorer asks every panel stratagem (no window).
+			ai.append({"s": si, "ctx": -1, "t": t, "kind": CX.ai_kind(stp), "score": CX.ai_score(stp, p, t, "", {})})
+		for t in own:
 			if int(napplied.get(si, 0)) >= MAX_APPLIES_PER_STRAT:
 				break
 			if not bool(CX.validate(stp, p, t, {}).get("ok", false)):
