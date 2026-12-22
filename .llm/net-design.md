@@ -60,6 +60,13 @@ extended, the engine's TS-only keys excluded) instead of one.
   consecutive count (option `resetCountOn: 'any-action'` keeps it); its warning loop
   re-announces larger thresholds.
 
+- Transport: `src/ws-host.ts` (`WsRoomHost`, Node `ws` server: first frame hello/watch,
+  close 4001 bad hello / 4002 replaced / 4003 unknown room, `dropSeat` for network failures;
+  out of the index) and `src/ws-client.ts` (`WsClientLink`: a NetClient over the standard
+  WebSocket API — browser or Node 22 global; `connect`/`reconnect`/`close`/`until`).
+- SQLite drivers: node:sqlite (tests) and better-sqlite3 (server/'s; `node scripts/check-sqlite-driver.ts
+  <path to better-sqlite3>` runs the same contract — passed with 11.x, no API drift).
+
 ## Tests
 
 - `room-cf-opening.test.ts` (cf_g01 codex-free opening, ~40 s): two in-process clients play
@@ -74,12 +81,16 @@ extended, the engine's TS-only keys excluded) instead of one.
   deployment auto-reserves and timeout length).
 - cf_g01 test also: a spectator equals the room at the end; the restart test runs on both stores
   (SQLite: file closed and reopened).
+- `ws-cf-opening.test.ts`: real sockets on a random port — two players + a spectator play the
+  cf_g01 opening hash-exact; the waiting player's socket is dropped (no handshake) and the active
+  player closes theirs mid-turn, both reconnect with catch-up; a second tab replaces a seat (4002);
+  bad token (4001) and unknown room refused.
 - `room-unit.test.ts`: toy phase — rejection restores state + seeds, seed stamping, duplicate /
   gap handling, store snapshot/trim/restore.
 
 ## Not done
 
-- Transport: relay / WebSocket wiring (server/ is S10's area) — plan in `.llm/net-relay-wiring.md`; `InProcessLink` shows the shape (JSON wire).
+- Relay wiring in server/ (S10's area; the ws adapter is ready) — plan in `.llm/net-relay-wiring.md`; `InProcessLink` shows the shape (JSON wire).
 - Optimistic client prediction (clients wait for the server result).
 - drag_preview; hidden-information redaction (see relay plan §7).
 - Cross-turn actions decided by a handler (Godot `allows_cross_turn_action`, e.g. reactive

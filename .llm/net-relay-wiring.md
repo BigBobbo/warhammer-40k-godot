@@ -104,6 +104,11 @@ then a dynamic `import()` from CJS. A production image either copies `web/packag
 
 ## 8. Test plan for the wiring
 
+Done inside the package (no server/): `WsRoomHost` + `WsClientLink` over real sockets
+(`test/ws-cf-opening.test.ts`), better-sqlite3 contract (`scripts/check-sqlite-driver.ts`). The
+relay mounts `WsRoomHost`'s connection handling on its existing upgrade handler (path `/net/v1`)
+through `host.handleConnection(ws)` (public; no change to the adapter needed).
+
 - Socket e2e: start the relay on a random port, two `ws` NetClients + one spectator replay the
   cf_g01 opening (the same script as `room-cf-opening.test.ts`), every hash = recording.
 - Restart: kill the server process mid-game, start it again on the same DB file, clients
