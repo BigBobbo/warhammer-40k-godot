@@ -15,3 +15,8 @@ Also here: `g25`, `g26`, `g28`, `g30` (Space Marines / Space Wolves) as recorded
 re-recordings; `godot-sw-stratagem-goldens.json.gz` was exported against these copies
 (`sw11e-stratagem-goldens.test.ts`, via `oracleBundleUrl`).
 
+
+Also `g27`, `g29`, `g32` (Space Marines), restored from 2b14ff3's lineage (the sha256 they had in
+`replay-astartes/MANIFEST.json` before R1's 2.1.0 re-recording, af48383e^1): `godot-sm11e-hook-goldens`
+and `godot-sw11e-hook-goldens` address their snapshots by index (`sm11e-hook-goldens.test.ts`,
+`sw11e-hook-goldens.test.ts`, via `oracleBundleUrl`). Session Y5.
