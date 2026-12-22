@@ -23,6 +23,8 @@ import { getEligibleTargets } from '@w40k/engine/targeting';
 import { currentPositions } from '@w40k/engine/rules/reactive-move';
 import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
+import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
+import { engagementRangeInches } from '@w40k/engine/geometry';
 import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -443,6 +445,100 @@ export function chargeMoveActions(state: Dict, unitId: string, dx: number, dy: n
     { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } },
     { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId },
   ];
+}
+
+/** ChargeController.SNAP_ANGLE_SWEEP_DEG: approach-direction offsets tried in order (most direct first). */
+export const SNAP_ANGLE_SWEEP_DEG = [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90, -90, 105, -105, 120, -120, 135, -135, 150, -150, 165, -165, 180];
+const SNAP_GAPS_INCHES = [0, 0.25, 0.5, 0.9];
+/** Measurement.base_radius_px (the circle of base_mm). */
+const baseRadiusPx = (m: Dict): number => (Number(m.base_mm ?? 32) / 2) * (40 / 25.4);
+
+export interface SnapResult {
+  /** APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE for the models placed (null: none could move) */
+  actions: Dict[] | null;
+  /** models placed in (or within 0.9" of) base contact / moved as close as they could / left where they are */
+  contact: string[];
+  closest: string[];
+  unplaced: string[];
+}
+
+/**
+ * ChargeController._on_auto_path_charge ("Snap to Contact", T-092): every model of the charging unit (and its
+ * attached characters) goes to the nearest declared target in base-to-base contact — else a 0.25 / 0.5 / 0.9"
+ * gap — sweeping the approach angle when the straight spot is taken; a spot must pass the engine's per-model
+ * drop check (preview chargeModelDrop: distance, overlap, terrain, direction, board) with the models placed so
+ * far, and not end in engagement range of a non-target enemy. No spot: as close as the charge allows
+ * (_find_closest_charge_position, straight at the nearest target). The phase judges the whole move on dispatch.
+ */
+export function snapToContact(ctx: EngineContext, state: Dict, unitId: string): SnapResult {
+  const out: SnapResult = { actions: null, contact: [], closest: [], unplaced: [] };
+  const unit = state.units?.[unitId];
+  if (!unit) return out;
+  const pend = pendingCharge(state as never, unitId);
+  const targets = (((pend.targets ?? []) as string[]).length ? pend.targets : pend.selectable_targets ?? []) as string[];
+  if (targets.length === 0) return out;
+  const work = structuredClone(state);
+  const owner = Number(unit.owner);
+  const er = engagementRangeInches(Number(state.meta?.edition ?? 11) as never) * 40;
+  const tps: Array<{ x: number; y: number; r: number }> = [];
+  for (const t of targets) for (const m of alive(state.units?.[t])) tps.push({ x: Number(m.position.x), y: Number(m.position.y), r: baseRadiusPx(m) });
+  const others: Array<{ x: number; y: number; r: number }> = [];
+  for (const [id, u] of Object.entries((state.units ?? {}) as Dict)) {
+    if (Number(u.owner) === owner || targets.includes(id)) continue;
+    for (const m of alive(u)) others.push({ x: Number(m.position.x), y: Number(m.position.y), r: baseRadiusPx(m) });
+  }
+  if (tps.length === 0) return out;
+  const nearOther = (p: { x: number; y: number }, r: number): boolean => others.some((o) => Math.hypot(o.x - p.x, o.y - p.y) - o.r - r <= er);
+  const maxPx = Number(pend.distance ?? 0) * 40;
+  const paths: Dict = {};
+  const rows: Array<{ key: string; src: string; idx: number }> = [];
+  for (const id of [unitId, ...attachedCharacters(state, unitId)]) ((state.units?.[id]?.models ?? []) as Dict[]).forEach((m, idx) => {
+    if (m && m.alive !== false && m.position) rows.push({ key: id === unitId ? String(m.id) : `${id}:${String(m.id)}`, src: id, idx });
+  });
+  const ok = (key: string, from: { x: number; y: number }, to: { x: number; y: number }): boolean => chargeModelDrop(ctx, work as never, unitId, key, [from, to], targets).ok;
+  for (const row of rows) {
+    const m = work.units[row.src].models[row.idx];
+    const from = { x: Number(m.position.x), y: Number(m.position.y) };
+    const r = baseRadiusPx(m);
+    const sorted = [...tps].sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y));
+    let at: { x: number; y: number } | null = null;
+    search: for (const gap of SNAP_GAPS_INCHES)
+      for (const t of sorted) {
+        let dx = t.x - from.x;
+        let dy = t.y - from.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1) [dx, dy] = [1, 0];
+        else [dx, dy] = [dx / len, dy / len];
+        const d = t.r + r + gap * 40;
+        for (const deg of SNAP_ANGLE_SWEEP_DEG) {
+          const a = (deg * Math.PI) / 180;
+          const c = { x: t.x - (dx * Math.cos(a) - dy * Math.sin(a)) * d, y: t.y - (dx * Math.sin(a) + dy * Math.cos(a)) * d };
+          if (Math.hypot(c.x - from.x, c.y - from.y) > maxPx + 0.5) continue;
+          if (nearOther(c, r) || !ok(row.key, from, c)) continue;
+          at = c;
+          break search;
+        }
+      }
+    if (at) out.contact.push(row.key);
+    else {
+      // as close as the charge allows, straight at the nearest target model
+      const t = sorted[0];
+      const len = Math.hypot(t.x - from.x, t.y - from.y);
+      const reach = Math.min(maxPx, Math.max(0, len - t.r - r));
+      for (let f = 1; f > 0.04 && !at; f -= 0.05) {
+        const c = { x: from.x + ((t.x - from.x) / len) * reach * f, y: from.y + ((t.y - from.y) / len) * reach * f };
+        if (!nearOther(c, r) && ok(row.key, from, c)) at = c;
+      }
+      if (at) out.closest.push(row.key);
+      else out.unplaced.push(row.key);
+    }
+    if (at) {
+      paths[row.key] = [[from.x, from.y], [Math.round(at.x * 100) / 100, Math.round(at.y * 100) / 100]];
+      m.position = { ...m.position, x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
+    }
+  }
+  if (Object.keys(paths).length) out.actions = [{ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } }, { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId }];
+  return out;
 }
 
 // ------------------------------------------------------------------ FIGHT

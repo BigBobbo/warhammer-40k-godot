@@ -853,6 +853,33 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(r.last.type === 'PERFORM_SECONDARY_ACTION' && r.last.payload?.mission_id === 'plunder' && r.shot.includes(PU), `PERFORM_SECONDARY_ACTION (${JSON.stringify(r.last.payload)}): the unit gave up shooting`);
   }
 
+  // Phase 5: Snap to Contact (ChargeController T-092) — cf_g01 R1 P1 charge, Custodian Guard Gamma into Wazdakka Gutsmek
+  {
+    await live('live=charge');
+    const SU = 'U_CUSTODIAN_GUARD_C';
+    await clickUnit(SU);
+    await clickUnit('U_WAZDAKKA_GUTSMEK_A');
+    await clickUnit('U_STORMBOYZ_C');
+    await page.locator('#declare-charge').click();
+    await press('CHARGE_ROLL', SU);
+    if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
+    const sb = page.locator('#snap-to-contact');
+    check((await sb.count()) === 1 && ((await sb.getAttribute('title')) ?? '').startsWith('Move all remaining models into base-to-base contact'), 'charge move awaited: Snap to Contact button');
+    const before = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.map((m: any) => ({ ...m.position })), SU);
+    await sb.click();
+    const after = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { types: h.slice(-2).map((x: any) => x.action.type), ps: s.state.units[u].models.map((m: any) => ({ ...m.position })), charged: s.state.units[u].flags?.charged_this_turn }; }, SU);
+    check(JSON.stringify(after.types) === '["APPLY_CHARGE_MOVE","COMPLETE_UNIT_CHARGE"]' && after.charged === true, `snapped: ${after.types.join(' + ')} accepted (charged_this_turn)`);
+    check(after.ps.some((p: any, i: number) => Math.hypot(p.x - before[i].x, p.y - before[i].y) > 1), 'the models moved');
+    const contact = await page.evaluate((u: string) => {
+      const st = (window as any).__board.session.state;
+      const r = (m: any) => (Number(m.base_mm ?? 32) / 2) * (40 / 25.4);
+      const t = st.units.U_WAZDAKKA_GUTSMEK_A.models.filter((m: any) => m.alive !== false);
+      return st.units[u].models.filter((m: any) => t.some((x: any) => Math.hypot(x.position.x - m.position.x, x.position.y - m.position.y) - r(x) - r(m) <= 0.9 * 40 + 1)).length;
+    }, SU);
+    check(contact >= 1 && ((await page.locator('#charge-note').textContent()) ?? '').startsWith('Snapped '), `${contact} model(s) in base contact (≤ 0.9"): "${await page.locator('#charge-note').textContent()}"`);
+    await page.screenshot({ path: join(out, `board-p5-snap-contact${SFX}.png`), fullPage: true });
+  }
+
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */
   const legal = (unit: string, kind: string, toward: string, radii: number[]): Promise<[number, number] | null> =>
     page.evaluate(

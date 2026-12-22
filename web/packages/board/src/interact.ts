@@ -187,6 +187,8 @@ export class BoardUI {
   #weaponFor = '';
   /** SHOOTING: the weapon tree's last note ("... is already aimed at ...", "... can't fire on ..."). */
   shootNote: { text: string; tone: string } | null = null;
+  /** CHARGE: the last Snap to Contact's note, '' when none. */
+  chargeNote = '';
   /** The last group drop's note ("Placed 3 of 5 models — ..."), '' when none. */
   groupNote = '';
   #box: { x0: number; y0: number; x1: number; y1: number } | null = null;
@@ -1014,6 +1016,20 @@ export class BoardUI {
     if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
   }
 
+  /** ChargeController._on_auto_path_charge (Snap to Contact): the unit's models to the nearest declared target, in one step. */
+  snapToContact(unitId: string): Verdict {
+    const r = F.snapToContact(this.session.ctx, this.state, unitId);
+    if (!r.actions) {
+      this.chargeNote = 'No model can move toward the charge targets';
+      this.render();
+      return { valid: false, reason: this.chargeNote, failedAt: -1 };
+    }
+    const v = this.runAll(r.actions);
+    this.chargeNote = v.valid ? `Snapped ${r.contact.length} model(s) into contact${r.closest.length ? `, ${r.closest.length} as close as possible` : ''}${r.unplaced.length ? `, ${r.unplaced.length} could not move` : ''}` : '';
+    this.render();
+    return v;
+  }
+
   /** Back-compat (5.2): a MOVEMENT drag. */
   moveUnit(unitId: string, dx: number, dy: number): Verdict {
     return this.dragUnit(unitId, dx, dy);
@@ -1355,6 +1371,7 @@ export class BoardUI {
     if (ui === 'undo') this.undo();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'box-select') this.armBoxSelect();
+    else if (ui === 'snap-contact') this.snapToContact(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
     else if (ui === 'weapon') {
       const w = String(t.dataset.weapon);
       this.selectedWeapon = this.selectedWeapon === w ? '' : w;
@@ -1957,6 +1974,8 @@ export class BoardUI {
         out.push(this.#weaponTreeHtml(this.selected, targets, pend));
         out.push(this.#shootingActionsHtml(this.selected));
       }
+      // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
+      if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? '<button data-ui="snap-contact" id="snap-to-contact" title="Move all remaining models into base-to-base contact with the nearest charge target">Snap to Contact</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {
         out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none in range</span>'}`);
