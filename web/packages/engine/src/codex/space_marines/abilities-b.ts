@@ -16,7 +16,7 @@ import { secureObjective } from '../../missions/secured.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
-import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffs, isAlive, playerCp, unit, unitName, units } from '../common.ts';
+import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffs, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, isOnBattlefield, isSmArmy, objectiveLabel, pos } from '../astartes/common.ts';
 import {
@@ -630,7 +630,7 @@ export function registerSmAbilitiesB(codex: CodexHooks): CodexHooks {
   codex.register('model_oc', (env, u, m, oc) => modelOc(env, u, m, oc), `${S}.model_oc`);
   codex.register('move_keeps_action_eligibility', (env, u) => moveKeepsActionEligibility(env, u), `${S}.move_keeps_action_eligibility`);
   codex.register('on_movement_phase_end', (env, player) => onMovementPhaseEnd(env, player), `${S}.on_movement_phase_end`);
-  codex.register('on_phase_transition', (env, o, n) => onPhaseTransition(env, o, n), `${S}.on_phase_transition`);
+  codex.register('on_phase_transition', forFaction(ADEPTUS_ASTARTES, (env, o: number, n: number) => onPhaseTransition(env, o, n)), `${S}.on_phase_transition`);
   codex.register('on_rapid_ingress_setup', (env, uid, positions) => onRapidIngressSetup(env, uid, positions), `${S}.on_rapid_ingress_setup`);
   codex.register('on_unit_has_shot', (env, uid) => onUnitHasShot(env, uid), `${S}.on_unit_has_shot`);
   codex.register('phase_start_entries', (env, ph) => phaseStartEntries(env, ph), `${S}.phase_start_entries`);
