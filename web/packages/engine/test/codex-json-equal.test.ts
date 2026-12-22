@@ -85,12 +85,12 @@ test('inPlaceDiffs (copy on access) gives the eager deep-copy diffs (seeded rand
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
     return seed % n;
   };
-  for (let round = 0; round < 3000; round++) {
+  for (let round = 0; round < 6000; round++) {
     const units: Record<string, any> = {};
     for (let i = 0; i < 6; i++) units[`U${i}`] = { owner: 1 + (i % 2), flags: { a: i, keep: [i, { x: i }] }, models: [{ alive: true, current_wounds: 2 }, { alive: i % 3 !== 0 }] };
     const state = { meta: { phase: 8 }, units };
     const snapshot = JSON.stringify(state);
-    const ops: number[] = Array.from({ length: 1 + rand(5) }, () => rand(9));
+    const ops: number[] = Array.from({ length: 1 + rand(6) }, () => rand(16));
     const pick = Array.from({ length: ops.length }, () => `U${rand(7)}`);
     const hook = (w: Record<string, any>): void => {
       ops.forEach((op, i) => {
@@ -105,7 +105,14 @@ test('inPlaceDiffs (copy on access) gives the eager deep-copy diffs (seeded rand
           case 5: for (const k of Object.keys(w.units)) if (w.units[k].owner === 2) w.units[k].flags.seen = true; break;
           case 6: void Object.values(w.units).length; break;
           case 7: if (u) u.flags = { ...u.flags }; break;
-          default: if (u) u.flags.keep = [1, { x: 1 }]; break;
+          case 8: if (u) u.flags.keep = [1, { x: 1 }]; break;
+          case 9: if (u?.flags?.keep) u.flags.keep.push({ y: 2 }); break;
+          case 10: if (u?.flags?.keep?.[1]) u.flags.keep[1].x = 42; break;
+          case 11: if (u && w.units.U0) u.flags.alias = w.units.U0.flags; break;
+          case 12: if (u?.models) u.models.splice(0, 1); break;
+          case 13: if (u) w.units[`${uid}_c`] = cloneValue(u); break;
+          case 14: if (u) { const f = u.flags; u.flags = {}; f.after = 1; } break;
+          default: if (u?.models) u.models.sort((a: any, b: any) => (a.alive === b.alive ? 0 : a.alive ? 1 : -1)); break;
         }
       });
     };

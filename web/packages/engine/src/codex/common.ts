@@ -25,6 +25,7 @@
 // returns the net writes as diffs, so a hook can return them (hooks.ts) with
 // the same final state.
 
+import type { HookEnv } from './hooks.ts';
 import { cloneValue } from '../core/diff.ts';
 import type { Change } from '../core/diff.ts';
 import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
@@ -317,14 +318,23 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
   if ((pa !== Object.prototype && pa !== null) || (pb !== Object.prototype && pb !== null)) return JSON.stringify(a) === JSON.stringify(b);
   const x = a as Record<string, unknown>;
   const y = b as Record<string, unknown>;
-  const kx = Object.keys(x).filter((k) => x[k] !== undefined && typeof x[k] !== 'function');
-  const ky = Object.keys(y).filter((k) => y[k] !== undefined && typeof y[k] !== 'function');
-  if (kx.length !== ky.length) return false;
-  for (let i = 0; i < kx.length; i++) {
-    if (kx[i] !== ky[i]) return false;
-    if (!jsonEqual(x[kx[i]], y[ky[i]])) return false;
+  // The serialised keys, in order, without allocating filtered lists: JSON drops undefined / function / symbol values.
+  const kx = Object.keys(x);
+  const ky = Object.keys(y);
+  let i = 0;
+  let j = 0;
+  for (;;) {
+    while (i < kx.length && jsonSkips(x[kx[i]])) i++;
+    while (j < ky.length && jsonSkips(y[ky[j]])) j++;
+    if (i >= kx.length || j >= ky.length) return i >= kx.length && j >= ky.length;
+    if (kx[i] !== ky[j] || !jsonEqual(x[kx[i]], y[ky[j]])) return false;
+    i++;
+    j++;
   }
-  return true;
+}
+
+function jsonSkips(v: unknown): boolean {
+  return v === undefined || typeof v === 'function' || typeof v === 'symbol';
 }
 
 /**
@@ -334,49 +344,61 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
  */
 export function inPlaceDiffs(state: Dict, mutate: (work: Dict) => void): Change[] {
   const before = units(state);
-  const work: Dict = { ...state, units: lazyUnitsCopy(before) };
+  const work: Dict = { ...state, units: cloneValue(before) };
   mutate(work);
   const out: Change[] = [];
-  const wu = work.units as Dict;
-  for (const uid of Object.keys(before)) if (!has(wu, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
-  for (const uid of Object.keys(wu)) {
-    if (!has(before, uid)) {
-      out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(wu[uid]) } as Change);
-      continue;
-    }
-    const d = Object.getOwnPropertyDescriptor(wu, uid);
-    // Never read: still the original unit, untouched (a deep copy of it would diff to nothing).
-    if (d !== undefined && d.get !== undefined) continue;
-    diffValues(before[uid], d?.value, `units.${uid}`, out);
+  for (const uid of Object.keys(before)) if (!has(work.units, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
+  for (const uid of Object.keys(work.units)) {
+    if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(work.units[uid]) } as Change);
+    else diffValues(before[uid], work.units[uid], `units.${uid}`, out);
   }
   return out;
 }
 
-/**
- * The working copy of `units` for inPlaceDiffs, copied on access (perf: a hook
- * touches a few units, the deep copy of all of them dominated). Same keys in
- * the same order; each unit is an accessor until first read or written, then
- * a plain data property holding a deep copy (or the written value). Deletes
- * and new keys behave as on a plain dict.
- */
-function lazyUnitsCopy(before: Dict): Dict {
-  const copy: Dict = {};
-  for (const uid of Object.keys(before)) {
-    Object.defineProperty(copy, uid, {
-      configurable: true,
-      enumerable: true,
-      get(): unknown {
-        const v = cloneValue(before[uid]);
-        Object.defineProperty(copy, uid, { value: v, writable: true, enumerable: true, configurable: true });
-        return v;
-      },
-      set(v: unknown): void {
-        Object.defineProperty(copy, uid, { value: v, writable: true, enumerable: true, configurable: true });
-      },
-    });
-  }
-  return copy;
+/** A faction for forFaction: its faction keyword and its army names (state.factions.<p>.name). */
+export interface FactionId {
+  keyword: string;
+  names: readonly string[];
 }
+
+/**
+ * True when the faction has a unit in the game (any status, destroyed
+ * included): a unit with its keyword, or a unit of a player whose army is that
+ * faction (units without the faction keyword, e.g. Anathema Psykana in a
+ * Custodes army, act through its abilities too).
+ */
+export function factionInGame(state: Dict, f: FactionId): boolean {
+  const factions = dictOr(state.factions);
+  const armyOf = (p: number): boolean => f.names.includes(gstr(dictOr(factions[String(p)]).name ?? ''));
+  if (armyOf(1) || armyOf(2)) {
+    const all = units(state);
+    for (const uid of Object.keys(all)) if (armyOf(gint(dictOr(all[uid]).owner, 0))) return true;
+  }
+  const all = units(state);
+  for (const uid of Object.keys(all)) if (hasKeyword(dictOr(all[uid]), f.keyword)) return true;
+  return false;
+}
+
+export const ORKS: FactionId = { keyword: 'ORKS', names: ['Orks'] };
+export const ADEPTUS_CUSTODES: FactionId = { keyword: 'ADEPTUS CUSTODES', names: ['Adeptus Custodes'] };
+export const ADEPTUS_ASTARTES: FactionId = { keyword: 'ADEPTUS ASTARTES', names: ['Space Marines', 'Space Wolves'] };
+
+/**
+ * A codex module's phase-transition hook that only expires / re-asserts its
+ * own state (its prefixed flags, its datasheets' abilities and enhancements):
+ * with no unit of the faction in the game nothing of it can exist, so the hook
+ * is skipped (no diffs) instead of copying and diffing every unit (perf).
+ * Exactness is tested hook by hook (codex-faction-gate.test.ts: the hook run
+ * ungated on every test board and phase pair gives no diffs where skipped).
+ */
+export function forFaction<A extends unknown[]>(f: FactionId, hook: (env: HookEnv, ...a: A) => Change[]): (env: HookEnv, ...a: A) => Change[] {
+  const gated = (env: HookEnv, ...a: A): Change[] => (factionInGame(env.state, f) ? hook(env, ...a) : []);
+  UNGATED.set(gated, hook as never);
+  return gated;
+}
+
+/** forFaction's hook without the gate (the exactness test). */
+export const UNGATED = new WeakMap<object, (env: HookEnv, ...a: never[]) => Change[]>();
 
 /** `u["flags"]`, created when missing (Godot `if not u.has("flags"): u["flags"] = {}`). */
 export function flagsOf(u: Dict): Dict {
