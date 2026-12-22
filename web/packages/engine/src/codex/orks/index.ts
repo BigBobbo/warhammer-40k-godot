@@ -16,6 +16,7 @@ import { detachmentsOf, registerOrkEnhancements } from './enhancements.ts';
 
 import { canUsePsychic, recordPsychicUse, registerOrkArmyRules, reportPsychicBlock, useWarCry, warCryOffers } from './army-rules.ts';
 import { registerOrkDetachments, setOrkDetachmentsDeps } from './detachments.ts';
+import { registerOrkAbilities, registerOrkAbilitiesPhaseTransition } from './abilities-register.ts';
 import { onTargetsConfirmed as enhOnTargetsConfirmed, psykerLevel as enhPsykerLevel } from './enhancements.ts';
 
 export { onPhaseEnd as orkOnPhaseEnd, reservesPointsValue } from './detachments.ts';
@@ -61,9 +62,10 @@ export function transportGrantsAssaultDisembark(transport: Dict): boolean {
 
 /** Register the Ork implementations (source tags = the Godot function). */
 export function registerOrks(codex: CodexHooks): CodexHooks {
-  codex.register('on_phase_transition', (env, oldPhase, newPhase) => inPlaceDiffs(env.state, (w) => onPhaseTransitionInPlace(w, oldPhase, newPhase)), 'OrkAbilities11e.on_phase_transition');
   codex.register('transport_space', (env, unitId, alive) => transportSpace(env.state, unitId, alive), 'OrkAbilities11e.transport_space');
   codex.register('transport_grants_assault_disembark', (_env, t) => transportGrantsAssaultDisembark(t), 'OrkCodexMovement.transport_grants_assault_disembark');
+  registerOrkAbilitiesPhaseTransition(codex);
+  registerOrkAbilities(codex);
   registerOrkEnhancements(codex);
   registerOrkDetachments(codex);
   registerOrkArmyRules(codex);
