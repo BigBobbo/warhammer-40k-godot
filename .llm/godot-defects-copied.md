@@ -88,6 +88,14 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 - `allocated_damage` is `first`, but Godot applies Praesidium Shield (CustodesAbilities) and Refuse to Yield (SMAbilitiesB) one after the other (`_resolve_overwatch_assignment`, `_apply_saves_via_allocation_11e`): both can modify one attack.
 - `magna_pick_index` is `sum` (neutral 0); it returns a die index, so a registered implementation must return the index (the call sites read it only when a single-die re-roll source is active, and throw `UnportedRuleError` when none is registered).
 
+## From item 2.12 (Movement phase, session Y3)
+Marked `GODOT DEFECT Y3-<n>` in `web/packages/engine/src/phases/movement/`. Copied as-is (the MOVEMENT segment oracle is exact with them).
+
+- **Y3-1** `if pos:` / `if model_pos:` on a `Vector2` is false for `(0, 0)` (MovementPhase engagement-at-position, `_is_unit_engaged`, `_path_crosses_enemy_bases`, `_path_crosses_monster_vehicle_bases`, the OA-8 phase-start engagement snapshot): a model standing exactly on the board origin is skipped, as if it had no position. `geometry.ts` / `index.ts` (`isZeroV` callers). Traced, not run (no recorded game has a model at (0, 0)).
+- **Y3-2** `_process_undo_last_model_move` (MovementPhase.gd:3229-3238): with staged moves left to undo, the rotation-restore diff it builds is returned only when `if original_pos:` is false; whenever the model has an original position (the normal case) it returns `create_result(true, [])`, so a rotation already written to the game state for that model is not restored by the undo (staged positions / rotations themselves live in `active_moves` until CONFIRM, so the common case has no visible effect). `moves.ts` processUndoLastModelMove. Traced, not run.
+- **Y3-3** `get_available_actions` (MovementPhase.gd:7943-7965) offers `CONFIRM_UNIT_MOVE` (and RESET) for every active move whose unit is not `flags.moved`, without the checks `_validate_confirm_unit_move` (:1003-1040) makes: a staged move with broken coherency, or a Fall Back whose models end in engagement range, is offered and then refused. A policy that picks offers at random (SIM legal policy) can pick it repeatedly; `RESET_UNIT_MOVE` is always offered beside it. `available.ts`; run in `movement-phase-gut-ports.test.ts` (GODOT DEFECT Y3-3).
+
+
 ## From Phase 4.1 AI shooting (session AI1)
 Copied as-is into `web/packages/ai` (AI heuristics; the Godot decisions the oracle checks depend on them). Codes `AI1-<n>`.
 - **AI1-1** `RulesEngine.get_grenade_eligible_targets` (RulesEngine.gd:17537): docstring says "within 8\" and visible", body compares model CENTRES only (float32 `distance_to` <= 320 px): no LoS, no base sizes, engaged targets kept. Feeds only the AI grenade heuristic (the stratagem validates its own target list). `web/packages/engine/src/rules/grenade-targets.ts`.
@@ -100,6 +108,7 @@ Copied as-is into `web/packages/ai` (AI heuristics; the Godot decisions the orac
 - AI2-1 `evaluate_epic_challenge` (AIDecisionMaker.gd:26771) looks the engaging enemy's id up with `enemies[eid] == enemy`, but `enemy` is the `{enemy_id, enemy_unit}` entry `_get_engaging_enemy_units` returns, never a unit dict: no attached character is ever found and the AI never uses EPIC CHALLENGE (only the "no CP" thinking step can fire). `src/reactive/charge-fight.ts`.
 - AI2-F1 `_compute_sweeping_advance_action` Normal Move reads objective positions from top-level `x`/`y`, so every objective reads (0, 0) and the move heads for the board corner. `src/phases/fight.ts`.
 - AI2-F2 consolidation wrap angles: the "far side" angle (approach + PI, measured from the enemy) is the near side. `src/move/consolidate.ts`.
+- AI2-2 `AIDecisionMaker.reset_caches()` (run on game load) does not clear `_fight_order_scores` / `_target_value_terms` / `_last_unit_order`: a second game in the same Godot process starts with the previous game's fight-order scores and unit-order card (decision records / UI only, no decision reads them). Seen in the AI2 goldens exporter (all bundles in one process). The TS memory is per game (not copied); `test/support/cf-decision-oracle.ts` carry mode seeds them from the golden.
 
 ## From item 4.1 (AI command / scoring / reactive + driver, session AI4)
 Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/src/`.
@@ -212,11 +221,6 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
 - **Y6-5** `FightPhase.get_available_actions` offers END_FIGHT whenever the Fight step is over (FightPhase.gd:4609), including while an Engaging Consolidation's forced fights (12.08) are pending, which `_validate_end_fight` refuses (:5310): an offered action that cannot be taken. Copied (`actions.ts`); the availableActions test in `test/replay-fight-segments.test.ts` counts it (cf_g01 step 918).
 - Not a FIGHT defect, but it shapes FIGHT entry: an AI Heroic Intervention (unrecorded `USE_HEROIC_INTERVENTION` / `APPLY_HEROIC_INTERVENTION_MOVE`) completes CHARGE inside its own processing; its CP / stratagem usage / 2D6 seed land before the FIGHT entry hash and its move / flags after. Replayed by Y5c's CHARGE unrecordedCompletion (laterChanges); the FIGHT oracle no longer needs an assist.
 - X6 (swing-back flags written without diffs) is reproduced through `resolveMeleeAttacks`; no separate copy here.
-## From item 3.7 (Space Wolves non-stratagem codex, session Z3b)
-No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities11e). Notes:
-- `record_cp_discount` / `record_stratagem_override` (Countercharge, Grimnar's Mark) write their flag to GameState themselves inside `use_stratagem`; the TS records return the diffs and `stratagems/use.ts` folds them into the use's diffs (nothing reads them in between).
-- Site finding (fixed at the TS site with the Godot evidence): MovementPhase._resolve_advance_roll calls each advance-roll-bonus module at its own site with its own dice-log type and phase line — Auric Eagle / Encircling Jaws / Fuel-mixa Grot (MovementPhase.gd:1503-1527); the TS site summed the `advance_roll_bonus` hook under one `advance_roll_bonus` dice-log entry. `phases/movement/advance.ts` now walks `codex.results` in Godot order with the Godot labels.
-- Exporter finding: `SWCommon.group_in_objective_range` -> `MissionManager.model_in_objective_range` reads the live `TerrainManager.terrain_features` (terrain-hosted objectives), not the state; a parity exporter that only sets `GameState.state` to a recorded snapshot must also load its terrain / mission state (`export_sw11e_hook_goldens.gd` `_setup`, as `export_ai_setup_goldens.gd`).
 
 ## From item 3.8 (Space Wolves codex stratagems, session Y5b)
 
@@ -229,3 +233,20 @@ No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities1
   dense piece look non-solid, so the score was always 0. Fixed for SW (`terrainFeatures`,
   as Movement / Charge read it). The same read is in `space_marines/codex-b-action.ts`
   `mobileHelps` (UPSTOPPABLE ADVANCE AI): reported to its owner, not changed here.
+
+## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
+Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
+- **Z5-A1** Thunderhawk Assault Gunship mortal wounds (`SMAbilitiesA`): only the bodyguard component gets a dice roller, so attached characters get no Feel No Pain; the overflow to the characters is wounds applied minus the bodyguard's remaining wounds, not the wounds actually left over (`abilities-a-cards.ts`).
+- **Z5-A2** `SMAbilitiesA` records the psychic powers used this phase by slug (`thunderous_force`), `SWCommon` Librarius by power key (`thunderous force`): neither sees the other's "already used this phase"; the per-round psyker-level budget is shared correctly (`abilities-a-core.ts`).
+- **Z5-B1** (not copyable) Telepathic Assault applied its psychic-roll diffs to GameState itself but returned only the mortal-wound diffs; `use()` returns both, same final state (`abilities-b-cards.ts`).
+- **Z5-B2** SPECIAL-ISSUE OPTICS "until this unit has shot": `ShootingPhase._ork11e_run_post_shot_windows` (ShootingPhase.gd:5417-5450) applies the action's changes early, then `SMAbilitiesB.on_unit_has_shot` erases `sm11e_ab_optics_cover` in place (not in the result); BasePhase re-applies the result, so when the card was used in the same action's deferred `unit_selected_to_shoot` window the flag is set again and survives the shot (recorded: g27 action 230). Copied at the Shooting site (the SMAbilitiesB erase is applied in place only, not merged; patch handed to Y4).
+- **Z5-C1** `SMAbilitiesC._aquilon_project` writes flags in place (attacker dict and live unit) from inside the `ork11e_ab_mods` query, outside the diff pipeline. Copied (`abilities-c.ts`).
+- **Z5-C2** `SMAbilitiesC.seeker_active` calls `_model_in_objective_range(m, obj, [])` with no host areas: open-ground distance even for a terrain-hosted objective (`abilities-c.ts`).
+
+Hook-registry corrections (session Z5, not Godot defects; `scripts/gen-codex-hooks.ts`): `apply` is `first` (one owning dispatcher, Array | {diffs, followup}); `fight_move_gate` neutral `{}`; `doctrine_extra_source` neutral `''`; SPLITS give `SWArmyRules11e.oc_bonus` its own `oc_bonus_ungated` (MissionManager.gd:685, outside the OC > 0 gate) and every module's `stratagem_cp_discount` / `record_cp_discount` its own hook (StratagemManager.gd calls each at its own site); INTERNAL_SITES add the codex-internal `doctrine_extra_selections` / `doctrine_extra_source` pair. (`magna_pick_index`: a `first` hook, neutral -1, implemented by CustodesDetachments; the SM single-die re-rolls rely on it for every game since the Custodes module is always registered.)
+
+## From item 3.7 (Space Wolves non-stratagem codex, session Z3b)
+No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities11e). Notes:
+- `record_cp_discount` / `record_stratagem_override` (Countercharge, Grimnar's Mark) write their flag to GameState themselves inside `use_stratagem`; the TS records return the diffs and `stratagems/use.ts` folds them into the use's diffs (nothing reads them in between).
+- Site finding (fixed at the TS site with the Godot evidence): MovementPhase._resolve_advance_roll calls each advance-roll-bonus module at its own site with its own dice-log type and phase line — Auric Eagle / Encircling Jaws / Fuel-mixa Grot (MovementPhase.gd:1503-1527); the TS site summed the `advance_roll_bonus` hook under one `advance_roll_bonus` dice-log entry. `phases/movement/advance.ts` now walks `codex.results` in Godot order with the Godot labels.
+- Exporter finding: `SWCommon.group_in_objective_range` -> `MissionManager.model_in_objective_range` reads the live `TerrainManager.terrain_features` (terrain-hosted objectives), not the state; a parity exporter that only sets `GameState.state` to a recorded snapshot must also load its terrain / mission state (`export_sw11e_hook_goldens.gd` `_setup`, as `export_ai_setup_goldens.gd`).

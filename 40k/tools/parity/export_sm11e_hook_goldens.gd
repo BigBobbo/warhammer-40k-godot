@@ -10,8 +10,13 @@ extends SceneTree
 # same fixtures with the TS serializer, registers only the answering module
 # and calls the hook.
 #
+# With --bundles=<abs dir>, also every 5th snapshot (and the final one) of each
+# recorded replay bundle in that directory (the SM / SW games of session R1:
+# real mid-game states), unary rows only.
+#
 # Usage (refuses a dirty 40k/ unless --allow-dirty):
 #   godot --headless --path 40k -s tools/parity/export_sm11e_hook_goldens.gd -- \
+#       --bundles=$PWD/web/packages/engine/test/fixtures/replay-astartes \
 #       --out=$PWD/web/packages/engine/test/fixtures/godot-sm11e-hook-goldens.json
 #   gzip -9 -n -f web/packages/engine/test/fixtures/godot-sm11e-hook-goldens.json
 #
@@ -84,6 +89,7 @@ const QUERIES := [
 
 var _out_path := ""
 var _allow_dirty := false
+var _bundles_dir := ""
 var _frames := 0
 var _done := false
 
@@ -94,6 +100,8 @@ func _initialize() -> void:
 			_out_path = s.split("=", true, 1)[1]
 		elif s == "--allow-dirty":
 			_allow_dirty = true
+		elif s.begins_with("--bundles="):
+			_bundles_dir = s.split("=", true, 1)[1]
 	if _out_path == "":
 		_out_path = "user://parity/godot-sm11e-hook-goldens.json"
 
@@ -148,12 +156,7 @@ func _run() -> int:
 		var units: Dictionary = gs.state.get("units", {})
 		var ids: Array = units.keys()
 		ids.sort()
-		var rows: Array = []
-		for q in QUERIES:
-			var sc = scripts[q[0]]
-			for uid in ids:
-				var arg = units[uid] if str(q[2]) == "unit" else str(uid)
-				rows.append([str(q[0]).get_file().get_basename(), str(q[1]), str(uid), sc.call(str(q[1]), arg)])
+		var rows: Array = _query_rows(gs, scripts)
 		var players := {}
 		for p in [1, 2]:
 			players[str(p)] = {"is_sm_army": SWC.is_sm_army(p), "is_sw_army": SWC.is_sw_army(p)}
@@ -165,6 +168,7 @@ func _run() -> int:
 		var strats: Array = _strat_rows(ids)
 		out.fixtures.append({"fixture": fx, "players": players, "units": per_unit, "rows": rows, "strats": strats})
 		print("[SM11eHookGoldens] %s: %d units, %d rows, %d stratagem rows" % [fx, ids.size(), rows.size(), strats.size()])
+	out["bundle_states"] = _bundle_rows(gs, scripts) if _bundles_dir != "" else []
 	if not Lib.write_text(_out_path, Lib.to_json(out)):
 		return 2
 	print("[SM11eHookGoldens] wrote %s" % _out_path)
@@ -193,4 +197,50 @@ func _strat_rows(ids: Array) -> Array:
 						vals[str(uid)] = SMC.validate(st, p, str(uid), {"window_id": str(w)})
 				out.append({"player": p, "csv_id": str(st.get("csv_id", "")), "window": str(w), "implemented": SMC.is_implemented(st),
 					"cp_cost": SMC.cp_cost_for(st, {}), "targets": SMC.eligible_targets(st, p, str(w), {}), "validate": vals})
+	return out
+
+## Every QUERY on every unit of the live GameState.
+func _query_rows(gs, scripts: Dictionary) -> Array:
+	var units: Dictionary = gs.state.get("units", {})
+	var ids: Array = units.keys()
+	ids.sort()
+	var rows: Array = []
+	for q in QUERIES:
+		var sc = scripts[q[0]]
+		for uid in ids:
+			var arg = units[uid] if str(q[2]) == "unit" else str(uid)
+			rows.append([str(q[0]).get_file().get_basename(), str(q[1]), str(uid), sc.call(str(q[1]), arg)])
+	return rows
+
+## Unary rows on sampled snapshots of each recorded bundle (state set as the bundle holds it).
+func _bundle_rows(gs, scripts: Dictionary) -> Array:
+	var out: Array = []
+	var files: Array = []
+	var dir := DirAccess.open(_bundles_dir)
+	if dir == null:
+		push_error("[SM11eHookGoldens] no bundle dir %s" % _bundles_dir)
+		return out
+	for f in dir.get_files():
+		if f.ends_with(".json.gz"):
+			files.append(f)
+	files.sort()
+	var saved: Dictionary = gs.state.duplicate(true)
+	for f in files:
+		var bytes := FileAccess.get_file_as_bytes(_bundles_dir.path_join(f))
+		var b = JSON.parse_string(bytes.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
+		if typeof(b) != TYPE_DICTIONARY:
+			push_error("[SM11eHookGoldens] %s does not parse" % f)
+			continue
+		var keys: Array = b.get("snapshots", {}).keys()
+		keys.sort_custom(func(x, y): return int(x) < int(y))
+		var picks: Array = []
+		for i in range(0, keys.size(), 5):
+			picks.append([str(keys[i]), b.snapshots[keys[i]]])
+		picks.append(["final", b.final_snapshot])
+		for pk in picks:
+			gs.state = (pk[1] as Dictionary).duplicate(true)
+			var rows := _query_rows(gs, scripts)
+			out.append({"bundle": f, "snapshot": pk[0], "rows": rows})
+			print("[SM11eHookGoldens] %s @%s: %d rows" % [f, pk[0], rows.size()])
+	gs.state = saved
 	return out

@@ -18,8 +18,9 @@
 //    AI's debug logging is kept, routed through these sinks; a bulk sim passes
 //    no-ops).
 
-import type { EngineContext, State } from '@w40k/engine/core';
+import { isTrackedState, stateEpoch, type EngineContext, type State } from '@w40k/engine/core';
 import { setupQueries, placement } from '@w40k/engine/phases/setup';
+import { modelOverlapsAnyWallMemo } from '@w40k/engine/rules/wall-overlap';
 import { gapToObjectiveRangePx, makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
 import {
   modelInObjectiveRange,
@@ -242,10 +243,52 @@ export interface AiContext {
 
 const noLog: AiLogger = () => {};
 
+/**
+ * MissionManager.model_oc(unit, model) (missions/oc.ts), memoised while the answer cannot change:
+ * only for a TRACKED state (core/epoch.ts: every write goes through the diff appliers, which bump
+ * its epoch) at the same epoch, and only for the state's own unit dict and one of its own model
+ * dicts (the driver's snapshot views hand those out). A clone, a hypothetical dict or `{}` is asked
+ * afresh every time. model_oc reads the unit / model dicts, their flags and the state (codex hooks):
+ * all unchanged within one epoch.
+ */
+function modelOcMemo(engine: EngineContext, state: State): (unit: Dict, model: Dict) => number {
+  let epoch = -1;
+  let owned: WeakMap<object, object> | null = null; // model -> its unit (the state's own dicts)
+  let cache = new WeakMap<object, number>();
+  return (unit, model) => {
+    if (!isTrackedState(state) || model === null || typeof model !== 'object' || unit === null || typeof unit !== 'object') return modelOc(unit, model, engine, state);
+    const e = stateEpoch(state);
+    if (e !== epoch) {
+      epoch = e;
+      owned = null;
+      cache = new WeakMap();
+    }
+    if (owned === null) {
+      owned = new WeakMap();
+      const units = (state as Dict).units as Dict;
+      if (units !== null && typeof units === 'object') {
+        for (const uid of Object.keys(units)) {
+          const u = units[uid] as Dict | null;
+          const ms: unknown = u !== null && typeof u === 'object' ? u.models : null;
+          if (u === null || !Array.isArray(ms)) continue;
+          for (const m of ms as unknown[]) if (m !== null && typeof m === 'object') owned.set(m, u);
+        }
+      }
+    }
+    if (owned.get(model) !== unit) return modelOc(unit, model, engine, state);
+    const hit = cache.get(model);
+    if (hit !== undefined) return hit;
+    const oc = modelOc(unit, model, engine, state);
+    cache.set(model, oc);
+    return oc;
+  };
+}
+
 /** Measurement over the engine's setup-placement and geometry kernels (bit-exact ports). */
 export function engineMeasurement(engine: EngineContext, state: State): MeasurementPort {
   return {
-    modelOverlapsAnyWall: (model, pos, rotation, keywords) => placement.modelOverlapsAnyWall(engine, state, model, pos, rotation, keywords),
+    // = placement.modelOverlapsAnyWall, the terrain conversion reused per (tracked state, epoch).
+    modelOverlapsAnyWall: (model, pos, rotation, keywords) => modelOverlapsAnyWallMemo(engine, state, model, pos, rotation, keywords),
     shapeWhollyInPolygon: (center, model, rotation, poly) => placement.shapeWhollyInPolygon(center, model, rotation, poly),
     modelOutsideBoard: (pos, model) => placement.modelOutsideBoard(pos, model),
     shapesOverlap: (posA, modelA, rotA, posB, modelB, rotB) =>
@@ -265,13 +308,25 @@ export function engineGameState(engine: EngineContext, state: State): GameStateP
 }
 
 export function engineMissions(engine: EngineContext, state: State): MissionPort {
-  const features = () => stateTerrainPieces(state);
+  // stateTerrainPieces converts every piece (px -> in) on each call; the objective queries ask
+  // it per model. Memoized per terrain array (the board's terrain is never edited in place:
+  // a change replaces state.board.terrain_features), so the pieces are the same values.
+  let memoRaw: unknown = undefined;
+  let memoPieces: ReturnType<typeof stateTerrainPieces> = [];
+  const features = () => {
+    const raw = (state.board as { terrain_features?: unknown } | undefined)?.terrain_features;
+    if (raw === undefined || raw !== memoRaw) {
+      memoRaw = raw;
+      memoPieces = stateTerrainPieces(state);
+    }
+    return memoPieces;
+  };
   return {
     modelInObjectiveRange: (model, objective) => modelInObjectiveRange(model, objective, features()),
     // Not missions.modelGapToObjectiveRangePx: that one returns inches * 40, an ulp off Godot's px on some inputs.
     modelGapToObjectiveRangePx: (model, objective) => gapToObjectiveRangePx(geomModel(model), geomObjective(objective), features(), 11),
     modelWithinInchesOfObjective: (model, objective, inches) => modelWithinInchesOfObjective(model, objective, inches, features()),
-    modelOc: (unit, model) => modelOc(unit, model, engine, state),
+    modelOc: modelOcMemo(engine, state),
     objectiveHostAreaPolygons: (objective) => objectiveHostAreas11e(objective, features()).map((a) => a.poly),
     modelEdgeToPointPx: (model, point) => modelEdgeToPointPx(model, point),
     isObjectiveSecured: (objId) => isObjectiveSecured(state, objId),

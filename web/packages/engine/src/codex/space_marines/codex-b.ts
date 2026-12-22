@@ -87,6 +87,8 @@ export const smCodexB: SmCodexGroup = {
   name: 'SMCodexB',
   ids: IDS,
   implemented: IMPLEMENTED,
+  // Every row of the group is ported (dispatcher guard: a Godot-implemented row missing here raises).
+  ported: IDS,
   aiKind: { ...GroupCombat.smCodexBCombat.aiKind, ...GroupAction.smCodexBAction.aiKind },
 
   eligibleTargets(env, strat, player, windowId, ctx) {
