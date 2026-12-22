@@ -18,7 +18,7 @@
 
 import { readFileSync } from 'node:fs';
 import { GENERATED_DIR } from '../data/build.ts';
-import { ensureLoadoutResolved, LoadoutResolver } from '../data/loadout/index.ts';
+import { getSpecialWeaponModelIds, LoadoutResolver } from '../data/loadout/index.ts';
 import type { LegacyWeaponTables, LoadoutContext, LoadoutIndex } from '../data/loadout/index.ts';
 import { UnitStatus } from '../state/schema.ts';
 import type { State } from '../core/registry.ts';
@@ -57,10 +57,7 @@ export function applyTokenLoadoutStamping(state: State, ctx: LoadoutContext = no
     const u = units[id];
     if (!hasTokens(u) || (u.models ?? []).length < 2) continue;
     const before = u._loadout_version;
-    // Godot's token refresh calls get_special_weapon_model_ids; its only write is the
-    // _ensure_loadout_resolved at its start (the rest computes ids the refresh discards),
-    // so the resolve alone has the same effect, without the per-model signatures (perf).
-    ensureLoadoutResolved(u, ctx);
+    getSpecialWeaponModelIds(u, ctx);
     if (u._loadout_version !== before) out.push(id);
   }
   return out;
