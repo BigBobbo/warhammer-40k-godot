@@ -3,7 +3,7 @@
 //
 //   node web/packages/engine/src/replay/cli.ts [--mode=engine|recorded] [--json] [--max-actions=N] FILE...
 //
-// FILE: a replay bundle (v1, or v2 when it lands) or a diff-goldens file, plain or .gz.
+// FILE: a replay bundle (v1 or v2) or a diff-goldens file, plain or .gz.
 // engine mode (default) uses the engine's phase registry: today no phase is
 // ported, so every game stops at its first action, by design. recorded mode
 // replays Godot's own writes inside the real core (needs recorded diffs).
