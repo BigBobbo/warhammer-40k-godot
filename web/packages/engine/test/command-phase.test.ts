@@ -412,3 +412,47 @@ test('test_secondary_swap_draw_11e: the 1CP REPLACE_SECONDARY_MISSION and the Ne
   assert.ok(delta >= 1 && getDeckSize(s, 1) === deck2 - delta, 'deck shrinks by the discards');
   assert.ok(s.secondary_missions.player_state['1'].discard.includes(before[0]) && !s.secondary_missions.player_state['1'].deck.includes(before[0]), 'the New Orders card is discarded');
 });
+
+// ── codex games: the Ork Waaagh! through the phase (Z1's src/codex/orks/phases/command.ts) ──
+
+test('every COMMAND segment with a CALL_WAAAGH is exact through the exit into MOVEMENT (Ork codex games)', () => {
+  const files = readdirSync(fileURLToPath(DIR)).filter((f) => /^g\d+_ov/.test(f)).sort();
+  let seen = 0;
+  for (const file of files) {
+    const source = load(file);
+    const reps = replaySegments(source, Phase.COMMAND, recordedMissions(source).options(UI));
+    for (const r of reps) {
+      const steps = source.steps.slice(r.entry.enterStep, (r.exitStep ?? source.steps.length - 1) + 1);
+      if (!steps.some((s) => s.action?.type === 'CALL_WAAAGH')) continue;
+      seen += 1;
+      assert.equal(r.status, 'exact', formatSegment(r));
+    }
+  }
+  assert.ok(seen >= 10, `CALL_WAAAGH segments: ${seen}`);
+});
+
+// ── ctx.services.CommandPhase (CommandPhase statics other modules call) ───
+
+test('engineContextFor binds ctx.services.CommandPhase: effective Leadership and battle-shock immunity', async () => {
+  const { engineContextFor } = await import('../src/replay/engine-context.ts');
+  const { commandPhaseQueries } = await import('../src/codex/custodes/common.ts');
+  const source = load(CF[0]);
+  const ctx = engineContextFor(source);
+  const q = commandPhaseQueries({ ctx, state: source.initialState });
+  assert.equal(q, ctx.services.CommandPhase, 'the Custodes codex reads the injected service');
+  const bg = unit('U_BG', 1, 5, 5, { attachment_data: { attached_characters: ['U_CAP'] } });
+  bg.meta.stats.leadership = 7;
+  const cap = unit('U_CAP', 1, 1, 1, { attached_to: 'U_BG' });
+  cap.meta.stats.leadership = 6;
+  const state = { units: { U_BG: bg, U_CAP: cap } };
+  // Issue #369: the Attached unit uses the highest Ld value (7 vs 6 here), then effect_improve_leadership lowers it.
+  assert.equal(q._get_effective_leadership(state, 'U_BG'), 7);
+  bg.flags.effect_improve_leadership = 1;
+  assert.equal(q._get_effective_leadership(state, 'U_BG'), 6);
+  assert.equal(q._has_battle_shock_immunity(['INFANTRY', 'Fearless'], []), true, 'keyword, case-insensitive');
+  assert.equal(q._has_battle_shock_immunity([], [{ name: 'And They Shall Know No Fear' }]), true, 'ability');
+  assert.equal(q._has_battle_shock_immunity(['INFANTRY'], [{ name: 'Deep Strike' }]), false);
+  // An injected service wins.
+  const mine = { _get_effective_leadership: () => 99, _has_battle_shock_immunity: () => false };
+  assert.equal(engineContextFor(source, { services: { CommandPhase: mine } }).services.CommandPhase, mine);
+});
