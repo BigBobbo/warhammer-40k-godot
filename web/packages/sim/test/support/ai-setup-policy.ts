@@ -75,6 +75,11 @@ export function aiSetupPolicy(aiSeed: number): Policy {
     decide(view) {
       const { ctx, state, player } = view;
       const phase = Number(state.meta.phase);
+      // 11e Rapid Ingress (end of the opponent's Movement phase): the named player's pause is answered
+      // first (declined: this policy places no reinforcements). The driver may ask either seat
+      // (@w40k/sim decidingPlayer asks the named one), so the decline is sent for the named player.
+      const mv = (state.phase_state?.movement ?? {}) as Obj;
+      if (phase === Phase.MOVEMENT && mv._awaiting_rapid_ingress === true) return { type: 'DECLINE_RAPID_INGRESS', player: Number(mv._rapid_ingress_player) } as Action;
       const c = createAiContext({ mem, data, abilityEffects: effects, engine: ctx, state });
       const failed = mem.driver.failedDeployUnitIds;
       const acts = available(ctx, state, phase).filter((a) => !(['DEPLOY_UNIT', 'PLACE_IN_RESERVES'].includes(a.type) && failed.includes(a.unit_id)));
