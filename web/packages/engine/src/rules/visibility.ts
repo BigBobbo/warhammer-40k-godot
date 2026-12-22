@@ -18,7 +18,7 @@
 // formatted Vector2 can make two nearly equal positions share an entry; that
 // cache collision is not reproduced).
 
-import { isTrackedState, stateEpoch } from '../core/epoch.ts';
+import { isTrackedState, stateEpoch, terrainVersion } from '../core/epoch.ts';
 import { distSq, isZero } from '../compat/f32.ts';
 import type { V } from '../compat/f32.ts';
 import { gdFormat, str } from '../compat/format.ts';
@@ -308,6 +308,26 @@ function memoKey(sm: Dict, tm: Dict, sp: V, tp: V): string {
 }
 
 /**
+ * The model-pair LoS table of a TRACKED state (core/epoch.ts), shared by every caller instead of
+ * one per TargetingMemo: a pair's answer is enhancedHasLos, a function of the terrain and the two
+ * models' geometry that memoKey holds (id, px position, base, rotation, elevation; no other model,
+ * flag or codex hook enters it), so it outlives every write except one that may change the
+ * terrain: a new terrain array, or a write under `board` / `terrain_features` / the root
+ * (terrainVersion). Models that moved or turned are new keys.
+ */
+const sharedLos = new WeakMap<object, { raw: unknown[]; version: number; table: Map<string, boolean> }>();
+
+function sharedLosTable(board: Dict, raw: unknown[]): Map<string, boolean> {
+  const version = terrainVersion(board);
+  let e = sharedLos.get(board);
+  if (e === undefined || e.raw !== raw || e.version !== version) {
+    e = { raw, version, table: new Map() };
+    sharedLos.set(board, e);
+  }
+  return e.table;
+}
+
+/**
  * RulesEngine._check_line_of_sight(from, to, board, shooter_model, target_model)
  * with both models given: EnhancedLineOfSight.check_enhanced_visibility (11e
  * base-aware sampling) memoised per terrain array. (The legacy point-to-point
@@ -320,7 +340,7 @@ export function checkLineOfSight(shooterModel: Dict, targetModel: Dict, board: D
   let table: Map<string, boolean> | undefined;
   let key = '';
   if (raw !== null) {
-    table = deps.memo.los.get(raw);
+    table = isTrackedState(board) ? sharedLosTable(board, raw) : deps.memo.los.get(raw);
     if (table === undefined) {
       table = new Map();
       deps.memo.los.set(raw, table);

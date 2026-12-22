@@ -70,6 +70,11 @@ export interface DriverOptions {
   dispatch?: (action: Action) => DispatchResult;
   /** Read-only taps passed to every dispatch (replay oracles hash at observer.actionTaken, Godot's hash point). */
   observer?: DispatchObserver;
+  /**
+   * Called with every decision before AIPlayer strips its hand-offs (thinking steps,
+   * decision records: AIPlayer._all_decision_records in Godot), e.g. for the exam harness.
+   */
+  onDecision?: (player: number, decision: Dict) => void;
   /** Safety bound on evaluateAndAct iterations of runGame (default 100000). */
   maxSteps?: number;
   /**
@@ -450,6 +455,7 @@ export class AiDriver implements ScoutDriver {
     // AIPlayer._execute_next_action (:2349-2380): the decision batch (AI Gameplay Visualizer
     // export / the M1 game record's `decisions`) and the action-log entry, before routing.
     this.#recordDecision(player, phase, snapshot, decision);
+    this.o.onDecision?.(player, structuredClone(decision));
     // AIPlayer consumes the thinking / record payloads; they are not part of the routed action.
     delete decision._ai_thinking_steps;
     delete decision._ai_decision_records;

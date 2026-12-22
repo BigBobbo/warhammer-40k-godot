@@ -24,7 +24,7 @@ declare module 'node:zlib' {
   export function gzipSync(buf: Uint8Array | string, opts?: { level?: number }): Uint8Array;
 }
 declare module 'node:test' {
-  type Fn = (t: { name: string }) => void | Promise<void>;
+  type Fn = (t: { name: string; diagnostic(message: string): void }) => void | Promise<void>;
   export function test(name: string, fn: Fn): Promise<void>;
   export function test(name: string, opts: { timeout?: number; skip?: boolean | string }, fn: Fn): Promise<void>;
   export function describe(name: string, fn: () => void): void;

@@ -17,7 +17,7 @@ import { secureObjective } from '../../missions/secured.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
-import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffs, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
+import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffs, inPlaceDiffsOn, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, isOnBattlefield, isSmArmy, objectiveLabel, pos } from '../astartes/common.ts';
 import {
@@ -416,26 +416,43 @@ export function onMovementPhaseEnd(env: HookEnv, player: number): Change[] {
 /** "Until this unit has shot" (Special-issue Optics) (:885): Godot erased the flags in place. */
 export function onUnitHasShot(env: HookEnv, shooterId: string): Change[] {
   if (shooterId === '') return [];
-  const shooters = new Set(group(env, shooterId));
+  // Perf: only a unit holding an Optics flag can be written (copy + diff only those; none: nothing to do).
+  const touch = opticsHolders(env.state);
+  if (touch.size === 0) return [];
   const cleared: string[] = [];
-  const diffs = inPlaceDiffs(env.state, (work) => {
-    const all = units(work);
-    for (const uid of Object.keys(all)) {
-      const flags = all[uid]?.flags;
-      if (!isDict(flags)) continue;
-      if (shooters.has(uid) && Object.hasOwn(flags, F_OPTICS_COVER)) {
-        delete flags[F_OPTICS_COVER];
-        cleared.push(`${uid}.${F_OPTICS_COVER}`);
-      }
-      const det = flags[F_OPTICS_DET];
-      if (isDict(det) && shooters.has(gstr(det.by ?? ''))) {
-        delete flags[F_OPTICS_DET];
-        cleared.push(`${uid}.${F_OPTICS_DET}`);
-      }
-    }
-  });
+  const diffs = inPlaceDiffsOn(env.state, touch, (work) => onUnitHasShotInPlace(env, shooterId, work, cleared));
   if (cleared.length > 0) log(env, `${shooterId} has shot — expired ${gdStrArray(cleared)}`);
   return diffs;
+}
+
+/** onUnitHasShot's in-place body (on a working copy of the units); `cleared` collects the log entries. */
+export function onUnitHasShotInPlace(env: HookEnv, shooterId: string, work: Dict, cleared: string[]): void {
+  const shooters = new Set(group(env, shooterId));
+  const all = units(work);
+  for (const uid of Object.keys(all)) {
+    const flags = all[uid]?.flags;
+    if (!isDict(flags)) continue;
+    if (shooters.has(uid) && Object.hasOwn(flags, F_OPTICS_COVER)) {
+      delete flags[F_OPTICS_COVER];
+      cleared.push(`${uid}.${F_OPTICS_COVER}`);
+    }
+    const det = flags[F_OPTICS_DET];
+    if (isDict(det) && shooters.has(gstr(det.by ?? ''))) {
+      delete flags[F_OPTICS_DET];
+      cleared.push(`${uid}.${F_OPTICS_DET}`);
+    }
+  }
+}
+
+/** The units holding a Special-issue Optics flag (the only units onUnitHasShot writes). */
+export function opticsHolders(state: Dict): Set<string> {
+  const out = new Set<string>();
+  const all = units(state);
+  for (const uid of Object.keys(all)) {
+    const flags = all[uid]?.flags;
+    if (isDict(flags) && (Object.hasOwn(flags, F_OPTICS_COVER) || Object.hasOwn(flags, F_OPTICS_DET))) out.add(uid);
+  }
+  return out;
 }
 
 /**

@@ -221,9 +221,14 @@ function validateCoherency(rt: FightRt, unitId: string, movements: Dict): string
 
 /** _simulate_fight_board_with_movements */
 function simulateBoard(rt: FightRt, unitId: string, movements: Dict, rotations: Dict): Dict {
-  const sim = structuredClone(rt.state) as Dict;
+  // Path copy (only the moving group's units and models are new objects): the callers read `sim` only
+  // (afterMovingConditions / foldedBoard), so this is the deep clone's result without copying the state.
+  const units: Dict = { ...((rt.state.units ?? {}) as Dict) };
   for (const gid of moveGroupIds(rt, unitId)) {
-    const ms = modelsOf((get(get(sim, 'units', {}), gid, {}) ?? {}) as Dict);
+    const u = units[gid] as Dict | undefined;
+    if (u === undefined || u === null) continue;
+    const ms = modelsOf(u).map((m) => ({ ...m }));
+    units[gid] = { ...u, models: ms };
     for (let i = 0; i < ms.length; i++) {
       const np = payloadForModel(unitId, movements, gid, i, ms[i]);
       if (np !== null && np !== undefined) {
@@ -234,7 +239,7 @@ function simulateBoard(rt: FightRt, unitId: string, movements: Dict, rotations: 
       if (nr !== null && nr !== undefined) ms[i].rotation = Number(nr);
     }
   }
-  return sim;
+  return { ...(rt.state as Dict), units };
 }
 
 /** _fight_pivot_cost_for_model */

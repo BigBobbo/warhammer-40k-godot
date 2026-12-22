@@ -12,13 +12,13 @@
 // exit (Y6) is not ported yet, so the entry hash fails on fight flags / the
 // end_of_phase stratagem expiry, before any SCORING code runs.
 //
-// HARNESS GAP (reported to the coordinator): Godot iterates state.units in the
-// fixture save's order (P1 then P2, split units appended); bundles store sorted
-// keys. The test restores the fixture order (fixtureUnitOrder) — without it 7
-// of the 190 segments differ only in ordered lists (kills_per_round._N_counted).
+// Units order: Godot iterates state.units in the fixture save's order (P1 then
+// P2, split units appended); bundles store sorted keys. fromBundle restores
+// Godot's order (src/replay/source.ts, FIXTURE_UNIT_ORDER / bundle unit_order);
+// without it 7 of the 190 segments differ in ordered lists (kills_per_round._N_counted).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { actionPhase, toReplaySource } from '../src/replay/source.ts';
 import { applyStateChanges, applyStrictOps, cloneValue } from '../src/core/diff.ts';
@@ -30,32 +30,18 @@ import { stateHash, extendedStateHash } from '../src/replay/replayer.ts';
 import { Phase } from '../src/state/schema.ts';
 
 const FIX = new URL('./fixtures/', import.meta.url);
-const REPO = new URL('../../../../', import.meta.url);
-
-function fixtureUnitOrder(fixture: string): string[] {
-  for (const dir of ['40k/tools/parity/fixtures/', '40k/tests/saves/']) {
-    const u = new URL(`${dir}${fixture}.w40ksave`, REPO);
-    if (existsSync(u)) return Object.keys(JSON.parse(gunzipSync(Buffer.from(readFileSync(u, 'utf8'), 'base64')).toString()).units);
-  }
-  throw new Error(`fixture ${fixture} not found`);
-}
-
-function reorderUnits(st: any, order: string[]): void {
-  const out: any = {};
-  for (const k of order) if (Object.hasOwn(st.units, k)) out[k] = st.units[k];
-  for (const k of Object.keys(st.units)) if (!Object.hasOwn(out, k)) out[k] = st.units[k];
-  st.units = out;
-}
 
 const files = [...readdirSync(new URL('replay/', FIX)).filter((f) => f.endsWith('.json.gz')).map((f) => new URL(`replay/${f}`, FIX)), new URL('replay-bundle-asym-1001.json.gz', FIX)];
 
 let total = 0;
+let offeredTotal = 0;
+let recordedOffered = 0;
+let scoringActions = 0;
 for (const url of files) {
   const name = url.pathname.split('/').pop()!;
   test(`SCORING actions reproduce Godot exactly: ${name}`, () => {
     const raw = JSON.parse(gunzipSync(readFileSync(url)).toString());
     const src = toReplaySource(raw, name);
-    const order = fixtureUnitOrder(String(raw.fixture ?? 'asym_2000_predeploy'));
     const g = cloneValue(src.initialState);
     const apply = (k: number): void => {
       for (const b of src.steps[k].batches ?? []) applyStateChanges(g, b.changes);
@@ -68,7 +54,6 @@ for (const url of files) {
       if (!(s.kind === 'phase' && s.phase === Phase.SCORING)) continue;
       segments++;
       const eng: any = cloneValue(g);
-      reorderUnits(eng, order);
       // After END_SCORING the engine goes on into COMMAND (ported, Y2), past the hash point checked here:
       // an AI when-drawn answer there (Phase 4) is out of scope, so a no-op responder leaves it pending.
       const ctx = engineContextFor(src, { seeds: new SeedSource({ testModeSeed: src.rng!.testModeSeed, counter: s.rngCounterAfter }), services: { SecondaryInteractionResponder: () => {} } });
@@ -87,6 +72,20 @@ for (const url of files) {
           continue;
         }
         for (const b of st.batches ?? []) applyStateChanges(godot, b.changes);
+        // The registered handler's availableActions (ScoringPhase.get_available_actions, the AI
+        // driver's duck-type): every action it offers here validates.
+        if (eng.meta.phase === Phase.SCORING) {
+          const h = ctx.registry.get(Phase.SCORING) as unknown as { availableActions: (c: unknown, s: unknown) => any[]; validate: (c: unknown, s: unknown, a: unknown) => { valid: boolean; errors?: string[] } };
+          const offered = h.availableActions(ctx, eng);
+          assert.ok(offered.length > 0, `${name} step ${j}: nothing offered`);
+          for (const a of offered) {
+            const v = h.validate(ctx, eng, a);
+            assert.ok(v.valid, `${name} step ${j}: offered ${a.type} does not validate: ${JSON.stringify(v.errors)}`);
+          }
+          offeredTotal += offered.length;
+          if (offered.some((a) => a.type === st.action!.type)) recordedOffered++;
+          scoringActions++;
+        }
         let seen = false;
         const r = dispatch(ctx, eng, cloneValue(st.action!), {
           observer: {
@@ -109,4 +108,7 @@ for (const url of files) {
 
 test('every recorded game was measured', () => {
   assert.ok(total >= 190, `${total} segments`);
+  console.log(`[scoring-segments] availableActions: ${offeredTotal} offered actions validated over ${scoringActions} SCORING states; recorded action type offered at ${recordedOffered}`);
+  assert.ok(offeredTotal >= scoringActions);
+  assert.equal(recordedOffered, scoringActions, 'the action Godot took is among the offered types at every SCORING state');
 });
