@@ -1,12 +1,21 @@
 // State epochs (engine core): a counter per state object, bumped by the diff appliers
 // (applyChanges / applyStrictOps / applyReverse: every Tx batch, every replayed Godot
-// diff, every undo) whenever they are handed a non-empty batch. Never serialised.
+// diff, every undo) whenever they are handed a non-empty batch, and when the pipeline
+// leaves the state (exitPipeline). Never serialised.
 //
-// Caches of derived rules answers (rules/visibility.ts) are keyed by (state, epoch) and
-// only for TRACKED states: the ones the pipeline (dispatch / startPhase) has run on, whose
-// writes all go through those appliers. Any other object (an AI clone, a test fixture, a
-// board built for one query) is never tracked, so it is never cached: a direct write to
-// it cannot leave a stale answer behind.
+// Caches of derived rules answers (rules/visibility.ts, rules/wall-overlap.ts,
+// weapons/catalog.ts) are keyed by (state, epoch) and only for TRACKED states (the ones the
+// pipeline has run on) while NO pipeline call runs on them. Why that is exact:
+//   * Inside dispatch / startPhase / endOfFrame, handlers write the live state directly in
+//     places (Godot's own direct writes, copied: damage, revives, follow-ups, ...). No cache
+//     is read or filled there (isTrackedState answers false), and leaving the pipeline bumps
+//     the epoch, so nothing cached before it is read after it.
+//   * Outside the pipeline (the AI deciding, hosts between actions), writes go through the
+//     appliers (bump). The direct writes made there are enumerated in core/epoch-audit.ts
+//     (token / loadout stamping: fields no cache reads), and the audit checks the rest at
+//     run time in the tests (ai test/epoch-audit.test.ts).
+//   * Any other object (an AI clone, a test fixture, a board built for one query) is never
+//     tracked, so it is never cached: a direct write to it cannot leave a stale answer behind.
 
 const epochs = new WeakMap<object, number>();
 const tracked = new WeakSet<object>();
@@ -16,8 +25,9 @@ export function stateEpoch(state: object): number {
   return epochs.get(state) ?? 0;
 }
 
-/** Called by the diff appliers: the state has (possibly) changed. */
+/** Called by the diff appliers (and exitPipeline): the state has (possibly) changed. */
 export function bumpStateEpoch(state: object): void {
+  audit?.boundary(state);
   epochs.set(state, (epochs.get(state) ?? 0) + 1);
 }
 
@@ -26,9 +36,48 @@ export function trackState(state: object): void {
   tracked.add(state);
 }
 
-/** Whether derived-answer caches may key on this state's epoch. */
+// Pipeline depth per state: dispatch / startPhase / endOfFrame running on it. Handlers there may
+// write the state directly (Godot's own direct writes, copied: damage, revives, follow-ups, ...),
+// so no cache is read or filled while one runs, and leaving the outermost one bumps the epoch.
+const pipelineDepth = new WeakMap<object, number>();
+
+/** The pipeline starts running on this state (core/pipeline.ts). */
+export function enterPipeline(state: object): void {
+  audit?.boundary(state);
+  pipelineDepth.set(state, (pipelineDepth.get(state) ?? 0) + 1);
+}
+
+/** The pipeline stops running on this state: whatever it wrote directly is a new epoch. */
+export function exitPipeline(state: object): void {
+  const depth = (pipelineDepth.get(state) ?? 1) - 1;
+  if (depth > 0) pipelineDepth.set(state, depth);
+  else pipelineDepth.delete(state);
+  bumpStateEpoch(state);
+}
+
+/** Whether derived-answer caches may key on this state's epoch: tracked, and no pipeline running on it. */
 export function isTrackedState(state: unknown): state is object {
-  return state !== null && typeof state === 'object' && tracked.has(state);
+  if (state === null || typeof state !== 'object' || !tracked.has(state) || pipelineDepth.has(state)) return false;
+  audit?.read(state, epochs.get(state) ?? 0);
+  return true;
+}
+
+/**
+ * Test-only observer (core/epoch-audit.ts): `read` at every cache lookup on a tracked state
+ * (isTrackedState answering true), `boundary` just before the epoch moves on (a bump, a
+ * pipeline entry). null in normal runs: one variable read per call.
+ */
+export interface EpochAuditHooks {
+  read(state: object, epoch: number): void;
+  boundary(state: object): void;
+}
+let audit: EpochAuditHooks | null = null;
+
+/** Install (or, with null, remove) the epoch audit hooks. Returns the previous ones. */
+export function setEpochAuditHooks(hooks: EpochAuditHooks | null): EpochAuditHooks | null {
+  const prev = audit;
+  audit = hooks;
+  return prev;
 }
 
 // Terrain versions: bumped by the appliers for any write whose first path segment can hold
