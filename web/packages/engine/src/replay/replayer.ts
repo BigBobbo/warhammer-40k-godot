@@ -345,6 +345,13 @@ export function drive(spec: DriveSpec): DriveResult {
     if (ctx.registry.get(phase) === undefined) return null;
     return s !== undefined && s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase === phase ? s : null;
   };
+  /** Is the recorded completion of `phase` (exporter 2.1.0) the next action after the phase step(s) at `cursor`? */
+  const recordedCompletionAheadFor = (phase: number): boolean => {
+    let j = cursor;
+    while (j < steps.length && steps[j].kind === 'phase') j++;
+    const s = steps[j];
+    return s !== undefined && s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase === phase;
+  };
   /** The action that completes the current phase before `next`: recorded (2.1.0) or inferred (older bundles). */
   const completionFor = (next: ReplayStep): { action: Action; recorded: ReplayStep | null } | null => {
     if (source.recordsPhaseCompletions) {
@@ -439,15 +446,17 @@ export function drive(spec: DriveSpec): DriveResult {
           entered = dispatch(ctx, state, unrecorded, { observer });
           if (!entered.success && comp?.recorded != null && entered.failure === 'invalid') {
             undo(state, entered); // validation applies nothing; undo anyway, belt and braces
-            entered = completeCurrentPhase(ctx, state, { observer });
             entryCompletionPending = true;
+            entered = completeCurrentPhase(ctx, state, { observer });
           } else {
             if (!entered.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} that completed ${from} was refused: ${entered.error ?? entered.failure}`);
             if (comp?.recorded == null) report.inferredActions = (report.inferredActions ?? 0) + 1;
           }
         } else {
+          // The leaving phase was completed by a recorded action the engine cannot dispatch here
+          // (no handler for it): its writes follow in the main loop.
+          entryCompletionPending = spec.entry === 'complete' && mode === 'engine' && source.recordsPhaseCompletions === true && recordedCompletionAheadFor(Number(state.meta.phase));
           entered = completeCurrentPhase(ctx, state, { observer });
-          entryCompletionPending = spec.entry === 'complete' && mode === 'engine' && source.recordsPhaseCompletions === true;
         }
       } catch (e) {
         // Past `end` the cascade runs unobserved: what it hits there is outside the spec.
