@@ -380,6 +380,42 @@ function baseName(module: string): string {
   return module.split('/').pop()!.replace(/\.gd$/, '');
 }
 
+/**
+ * Corrections the regex reading cannot make, each with its Godot evidence
+ * (task rule: a wrong generated value is fixed here, never by hand in the
+ * generated file). Applied after buildSpecs; `note` is appended to neutralFrom.
+ */
+interface SpecOverride {
+  params?: HookSpec['params'];
+  neutral?: unknown;
+  note: string;
+}
+
+export const OVERRIDES: { readonly [hook: string]: SpecOverride } = {
+  // Two Godot functions share the name with different parameter TYPES, and both
+  // are reached: BasePhase.gd:119 exit_phase calls CustodesDetachments.on_phase_end(int(phase_type))
+  // (CustodesDetachments.gd:1202 `phase: int`), while FightPhase.gd:257 / ShootingPhase.gd:250
+  // _on_phase_exit call OrkDetachments11e.on_phase_end("fight" / "shooting")
+  // (OrkDetachments11e.gd:1320 `phase_name: String`). The first-called signature (int) was
+  // taken; each implementation must ignore the other's argument type (codex/orks, codex/custodes).
+  on_phase_end: {
+    params: [{ name: 'phase', type: 'number | string', optional: false }],
+    note: 'OVERRIDE params: int phase from BasePhase.exit_phase (CustodesDetachments.gd:1202), String phase name from Fight/ShootingPhase._on_phase_exit (OrkDetachments11e.gd:1320)',
+  },
+};
+
+function applyOverrides(specs: HookSpec[]): HookSpec[] {
+  for (const s of specs) {
+    const o = OVERRIDES[s.name];
+    if (o === undefined) continue;
+    if (o.params !== undefined) s.params = o.params;
+    if (Object.prototype.hasOwnProperty.call(o, 'neutral')) s.neutral = o.neutral;
+    s.neutralFrom = `${s.neutralFrom}; ${o.note}`;
+  }
+  for (const name of Object.keys(OVERRIDES)) if (!specs.some((s) => s.name === name)) throw new Error(`override for unknown hook ${name}`);
+  return specs;
+}
+
 function buildSpecs(funcs: CodexFunc[], sites: Site[]): HookSpec[] {
   const byMethod = new Map<string, Site[]>();
   for (const s of sites) {
@@ -569,7 +605,7 @@ const engineFiles = ENGINE_DIRS.flatMap(walk).filter((f) => !ENGINE_SKIP.has(f))
 const funcs = codexFiles.flatMap(parseCodexFile);
 const accessors = findAccessors(engineFiles);
 const sites = scanEngine(engineFiles, accessors);
-const specs = buildSpecs(funcs, sites);
+const specs = applyOverrides(buildSpecs(funcs, sites));
 const used = specs.reduce((n, s) => n + s.sites.length, 0);
 const text = render(specs, used);
 
