@@ -9,5 +9,11 @@
     "./codex/*": "./src/codex/*.mjs",
     "./terrain-11e": "./src/terrain-11e.mjs",
     "./rulesnote": "./src/rulesnote.mjs"
+  },
+  "imports": {
+    "#40kdc-raw": {
+      "browser": "./src/40kdc/load-raw.browser.mjs",
+      "default": "./src/40kdc/load-raw.node.mjs"
+    }
   }
 }

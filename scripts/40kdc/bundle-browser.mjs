@@ -16,6 +16,9 @@
 //     overlay (gen_codex_builder_patch.mjs), a diff of the game's data against
 //     the bundle written in step 1.
 //
+//  1b. web/packages/data/src/40kdc/chunks/*.json + load-raw.{browser,node}.mjs — RAW_DATA split
+//     out of the bundle written in step 1 (web/tools/data/split-40kdc.mjs, Phase 0 S10).
+//
 // Usage: cd scripts/40kdc && npm install && node bundle-browser.mjs
 //
 // All outputs are committed; rerun after bumping the package version or when
@@ -77,6 +80,13 @@ const result = await esbuild.build({
 });
 const vendorBytes = Object.values(result.metafile.outputs)[0]?.bytes ?? 0;
 console.log(`WROTE ${outVendor} (${(vendorBytes / 1024 / 1024).toFixed(2)} MB, v${pkgJson.version})`);
+
+// 1b. Split RAW_DATA out of the bundle into JSON chunks (Phase 0 S10): web/packages/data/src/40kdc/chunks/*.json,
+// loaded through #40kdc-raw (fetch in the browser, fs in Node) with a top-level await. The splitter is
+// deterministic, so this regeneration rewrites the committed files byte for byte; it throws (and leaves the
+// unsplit bundle in place) if RAW_DATA reassembled from the chunks does not hash equal to the embedded one.
+const { split: split40kdc } = await import(pathToFileURL(join(here, '..', '..', 'web', 'tools', 'data', 'split-40kdc.mjs')).href);
+split40kdc({ bundle: outVendor });
 
 // ---------------------------------------------------------------------------
 // 2. Game-name canon table (same extraction generate-armies.mjs uses).
