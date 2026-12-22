@@ -553,6 +553,29 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-53-advance${SFX}.png`), fullPage: true });
   }
 
+  // ---- MOVEMENT: Confirm Movement Mode locks (LOCK_MOVEMENT_MODE accepted): once Command Re-roll is used this
+  // phase, the next advance raises no prompt, so BEGIN_ADVANCE + LOCK_MOVEMENT_MODE go through as one step
+  {
+    await live('live=movement');
+    await clickUnit(ADV);
+    await press('BEGIN_ADVANCE', ADV);
+    check(await has('#decision button[data-action-type="USE_COMMAND_REROLL"]'), 'lock: first advance raises the Command Re-roll prompt');
+    await page.locator('#decision button[data-action-type="USE_COMMAND_REROLL"]').click();
+    const LK = 'U_CUSTODIAN_GUARD_C';
+    await clickUnit(LK);
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    await press('BEGIN_ADVANCE', LK);
+    const lk = await page.evaluate(([u, n]: [string, number]) => { const s = (window as any).__board.session; return { tail: s.history.slice(n).map((x: any) => x.action.type), mv: s.state.phase_state?.movement?.active_moves?.[u] ?? null }; }, [LK, n0] as [string, number]);
+    check(JSON.stringify(lk.tail) === '["BEGIN_ADVANCE","LOCK_MOVEMENT_MODE"]' && lk.mv?.mode_locked === true && lk.mv?.mode === 'ADVANCE', `lock: BEGIN_ADVANCE then LOCK_MOVEMENT_MODE accepted, mode locked (${JSON.stringify(lk.tail)})`);
+    check(!(await has('#decision[data-kind="command_reroll"]')), 'lock: no re-roll prompt (Command Re-roll already used this phase)');
+    const info = page.locator('#move-info');
+    check((await info.getAttribute('data-mode')) === 'ADVANCE' && ((await info.textContent()) ?? '').includes('ADVANCE (locked)'), `move readout: "${((await info.textContent()) ?? '').slice(0, 60)}"`);
+    await page.screenshot({ path: join(out, `board-p5-mode-locked${SFX}.png`), fullPage: true });
+    // one user step: Undo takes back both the lock and the begin
+    await page.locator('#undo').click();
+    check((await page.evaluate(() => (window as any).__board.session.history.length)) === n0, 'Undo takes back BEGIN_ADVANCE + LOCK_MOVEMENT_MODE together');
+  }
+
   // ---- MOVEMENT: fall back (first engaged unit: cf_g01 #323, Wazdakka Gutsmek)
   await live('live=fall-back');
   const FB = 'U_WAZDAKKA_GUTSMEK_A';
