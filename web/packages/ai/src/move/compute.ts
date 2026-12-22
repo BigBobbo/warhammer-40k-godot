@@ -868,7 +868,7 @@ function packedPolygonOf(polygon: unknown): PackedPolygon {
     pts, minX, maxX, minY, maxY, pad: longest + 1.0,
     pipFrom: (p) => {
       if (!Object.is(p.x, lastX) || !Object.is(p.y, lastY)) {
-        last = isPointInPolygonPx(p, pts);
+        last = pipMayHit(p, pp) && isPointInPolygonPx(p, pts);
         lastX = p.x;
         lastY = p.y;
       }
