@@ -36,6 +36,8 @@ import {
 } from '@w40k/engine/missions';
 import type { V } from '@w40k/engine/compat';
 import type { LoadoutContext } from '@w40k/engine/weapons';
+import { getUsedOncePerBattleAbilities } from '@w40k/engine/abilities';
+import { codexHandles } from '@w40k/engine/stratagems';
 import { engineHiddenTerrain, engineRules, engineStratagems } from './ports/engine-ports.ts';
 import type { AiData } from './data.ts';
 import type { AbilityEffectsTable } from './eval/abilities.ts';
@@ -169,7 +171,8 @@ export interface CodexPort {
   waaaghMeleeBonusApplies(unit: Dict): boolean;
   waaaghEffectsSummary(): string;
   unitHasDetachmentChargeReroll(unitId: string): boolean;
-  getUsedOncePerBattleAbilities(): Dict;
+  /** UnitAbilityManager.get_used_once_per_battle_abilities(unit_id): spent abilities, oldest first. */
+  getUsedOncePerBattleAbilities(unitId: string): string[];
   /** FormationsPhase / detachment helpers the formations decider reaches through `load()` (Custodes / SM). */
   formationsHint(kind: string, ...args: unknown[]): unknown;
   /**
@@ -369,6 +372,14 @@ export function createAiContext(o: AiContextOptions): AiContext {
     if (p.terrain === undefined) terrain = engineHiddenTerrain(terrain, er, o.state);
     if (p.stratagems === undefined) stratagems = engineStratagems(o.engine, o.state);
   }
+  // UnitAbilityManager state lives in the engine state (src/abilities/unit.ts).
+  // _codex_for_strat: a row a codex dispatcher owns (engine codexHandles) needs that codex's AI
+  // handler (ai_kind / ai_score: Z sessions), not ported yet; a core row has none.
+  const codex: CodexPort = p.codex ?? {
+    ...stubCodex(),
+    getUsedOncePerBattleAbilities: (unitId) => getUsedOncePerBattleAbilities(o.state, unitId),
+    codexForStrat: (strat) => (codexHandles(o.engine, o.state, strat) ? notPorted('U (codex / faction & unit abilities)', `AIDecisionMaker._codex_for_strat(${String(strat.id ?? '')}): codex ai_kind / ai_score`) : null),
+  };
   return {
     mem: o.mem,
     log: o.log ?? noLog,
@@ -382,7 +393,7 @@ export function createAiContext(o: AiContextOptions): AiContext {
     rules,
     terrain,
     stratagems,
-    codex: p.codex ?? stubCodex(),
+    codex,
     secondaries: p.secondaries ?? stubSecondaries(),
   };
 }

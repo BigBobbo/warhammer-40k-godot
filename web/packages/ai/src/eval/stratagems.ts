@@ -9,8 +9,10 @@ import { gdFormat, str } from '@w40k/engine/compat';
 import { NotPortedError, type AiContext } from '../context.ts';
 import { addThinkingStep, recordChoice } from '../records.ts';
 import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
-import { getEnemyUnits, getUnitsForPlayer } from '../util.ts';
-import { getAliveModels, getTargetWoundsPerModel, parseAverageDamage } from './damage.ts';
+import { PIXELS_PER_INCH, dn, getEnemyUnits, getUnitsForPlayer } from '../util.ts';
+import { dist } from '@w40k/engine/compat';
+import { getMaxWeaponRange } from '../phases/formations.ts';
+import { getAliveModels, getTargetWoundsPerModel, getUnitCentroid, parseAverageDamage } from './damage.ts';
 
 /** _get_player_cp_from_snapshot */
 export function getPlayerCpFromSnapshot(snapshot: Dict, player: number): number {
@@ -97,15 +99,90 @@ function factionStratagemUsable(c: AiContext, player: number, strat: Dict, targe
   return truthy(get(c.stratagems.canUseStratagem(player, str(get(strat, 'id', '')), targetUnitId), 'can_use', false));
 }
 
+/** Phase gate of each named heuristic of _score_faction_stratagem_use whose body is not in the shooting slice (owner session). */
+const OTHER_PHASE_HEURISTICS: ReadonlyMap<string, [string, string]> = new Map([
+  ["'ERE WE GO", ['movement', 'AI3']],
+  ['MOB RULE', ['command', 'AI4']],
+  ["SQUIG FLINGIN'", ['movement', 'AI3']],
+  ['IMPENDING CRUNCH', ['charge', 'AI2']],
+  ['GRAB AND BASH', ['command', 'AI4']],
+  ['AVENGE THE FALLEN', ['fight', 'AI2']],
+  ['UNBRIDLED CARNAGE', ['fight', 'AI2']],
+  ['MULTIPOTENTIALITY', ['movement', 'AI3']],
+  ['VIGILANCE ETERNAL', ['movement', 'AI3']],
+]);
+
 /**
- * _score_faction_stratagem_use: the named per-stratagem heuristics of the
- * shipped detachments (Orks / Custodes / Space Marines, ~340 lines of
- * AIDecisionMaker.gd:26415-26750) plus the codex panel handlers. Codex
- * territory, not reached by the codex-free games (they have no implemented
- * faction stratagems): stops with a named NotPortedError until ported.
+ * _score_faction_stratagem_use(strat_name, strat, snapshot, player, phase_name,
+ * friendly_units, enemy_units, battle_round) -> {unit_id, unit_name, score,
+ * reason, context?} or {}. Ported: the codex S-panel handlers (through
+ * CodexPort.codexForStrat), ARCHEOTECH MUNITIONS (shooting), GILDED CHAMPION
+ * (any phase) and the default. Each other named heuristic only fires in its
+ * own phase (movement / command / charge / fight): there it stops with a
+ * NotPortedError naming the AI session of that phase; elsewhere it is {} as in Godot.
  */
-export function scoreFactionStratagemUse(_c: AiContext, stratName: string, _strat: Dict): Dict {
-  throw new NotPortedError('U (codex / faction & unit abilities)', `AIDecisionMaker._score_faction_stratagem_use (${stratName}) — AI1 shooting slice: faction stratagem heuristics not ported yet`);
+export function scoreFactionStratagemUse(c: AiContext, stratName: string, strat: Dict, snapshot: Dict, player: number, phaseName: string,
+  friendly: Dict, enemies: Dict, battleRound: number): Dict {
+  const panel = c.codex.codexForStrat(strat);
+  if (panel !== null) {
+    let best: Dict = {};
+    for (const uid of Object.keys(friendly)) {
+      const sc = panel.aiScore(strat, player, uid, '', { phase: phaseName });
+      if (sc > gdFloat(get(best, 'score', 0.0)) && factionStratagemUsable(c, player, strat, uid)) {
+        best = { unit_id: uid, unit_name: dn(friendly[uid], uid), score: sc, reason: gdFormat('codex heuristic (%.1f)', [sc]) };
+      }
+    }
+    return best;
+  }
+  const other = OTHER_PHASE_HEURISTICS.get(stratName);
+  if (other !== undefined) {
+    if (phaseName !== other[0]) return {};
+    throw new NotPortedError('U (codex / faction & unit abilities)', `AIDecisionMaker._score_faction_stratagem_use "${stratName}" (${other[0]} phase heuristic, owner ${other[1]})`);
+  }
+  if (stratName === 'ARCHEOTECH MUNITIONS') {
+    if (phaseName !== 'shooting') return {};
+    let best: Dict = {};
+    let bestScore = 0.0;
+    for (const uid of Object.keys(friendly)) {
+      const unit = friendly[uid] as Dict;
+      if (truthy(get(get(unit, 'flags', {}), 'has_shot', false)) || getAliveModels(unit).length === 0) continue;
+      const strength = estimateUnitRangedStrength(unit);
+      if (strength < 4.0) continue;
+      let inRange = false;
+      const ctr = getUnitCentroid(unit);
+      const maxRange = getMaxWeaponRange(unit);
+      if (ctr !== null) {
+        for (const eid of Object.keys(enemies)) {
+          const ep = getUnitCentroid(enemies[eid] as Dict);
+          if (ep !== null && dist(ctr, ep) <= maxRange * PIXELS_PER_INCH) {
+            inRange = true;
+            break;
+          }
+        }
+      }
+      if (!inRange) continue;
+      const sc = 1.0 + strength * 0.25;
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = { unit_id: uid, unit_name: dn(unit, uid), score: sc, reason: gdFormat('Lethal Hits on ranged output %.1f before it shoots', [strength]) };
+      }
+    }
+    return best;
+  }
+  if (stratName === 'GILDED CHAMPION') {
+    if (battleRound >= 5 || isEmpty(enemies)) return {};
+    for (const uid of Object.keys(friendly)) {
+      const unit = friendly[uid] as Dict;
+      if (getAliveModels(unit).length === 0) continue;
+      if (!(get(get(unit, 'meta', {}), 'keywords', []) as unknown[]).includes('CHARACTER')) continue;
+      const spent = c.codex.getUsedOncePerBattleAbilities(uid);
+      if (spent.length === 0) continue;
+      if (!factionStratagemUsable(c, player, strat, uid)) continue;
+      return { unit_id: uid, unit_name: dn(unit, uid), score: battleRound <= 3 ? 2.4 : 2.0, reason: `restores spent '${str(spent[0])}' for one more use` };
+    }
+    return {};
+  }
+  return {};
 }
 
 /** evaluate_proactive_faction_stratagems(snapshot, player, phase_name) -> USE_STRATAGEM action or {}. */
@@ -113,8 +190,9 @@ export function evaluateProactiveFactionStratagems(c: AiContext, snapshot: Dict,
   const m = c.mem;
   const strats = c.stratagems.getImplementedFactionStratagemsForPlayer(player) as Dict[];
   if (strats.length === 0) return {};
-  getUnitsForPlayer(snapshot, player);
-  getEnemyUnits(snapshot, player);
+  const friendly = getUnitsForPlayer(snapshot, player) as Dict;
+  const enemies = getEnemyUnits(snapshot, player) as Dict;
+  const battleRound = gdInt(get(get(snapshot, 'meta', {}), 'battle_round', get(snapshot, 'battle_round', 1)));
   const cp = getPlayerCpFromSnapshot(snapshot, player);
   let best: Dict = {};
   let bestScore = 0.0;
@@ -127,7 +205,7 @@ export function evaluateProactiveFactionStratagems(c: AiContext, snapshot: Dict,
     if (sphase !== 'any' && sphase !== phaseName && !sphase.split('_or_').includes(phaseName)) continue;
     const cost = gdInt(get(strat, 'cp_cost', 1));
     if (cp < cost) continue;
-    const pick = scoreFactionStratagemUse(c, name, strat);
+    const pick = scoreFactionStratagemUse(c, name, strat, snapshot, player, phaseName, friendly, enemies, battleRound);
     if (isEmpty(pick)) continue;
     considered.push(gdFormat('%s on %s: %.1f', [name, get(pick, 'unit_name', '?'), get(pick, 'score', 0.0)]));
     const usable = factionStratagemUsable(c, player, strat, str(get(pick, 'unit_id', '')));
