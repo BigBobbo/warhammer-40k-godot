@@ -19,7 +19,8 @@ import { canMoveThrough11e, movementTerrainPenalty } from '../../geometry/terrai
 import type { TerrainPiece } from '../../geometry/terrain.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { ENGAGEMENT_RANGE_VERTICAL_INCHES } from '../../geometry/measure.ts';
-import { modelDistancePxState } from '../../rules/state-geometry.ts';
+import { modelDistancePxCached, modelDistancePxState, pxModelCache } from '../../rules/state-geometry.ts';
+import type { PxOf } from '../../rules/state-geometry.ts';
 import { ER_INCHES } from '../../rules/engagement.ts';
 import { isSuperHeavyWalker } from '../../rules/unit-abilities.ts';
 import { checkUnitCoherency, geomModel, modelsOverlapPx, prepStateModelPx, preppedModelsOverlapPx, pxToPoint } from '../setup/placement.ts';
@@ -77,8 +78,8 @@ export function modelAt(model: Dict, pos: V): Dict {
 }
 
 /** Measurement.is_in_engagement_range_shape_aware(m1, m2, er) for state models (px). */
-export function inErShapeAware(m1: Dict, m2: Dict, erIn: number): boolean {
-  if (modelDistancePxState(m1, m2) > erIn * 40.0) return false;
+export function inErShapeAware(m1: Dict, m2: Dict, erIn: number, px?: PxOf): boolean {
+  if ((px === undefined ? modelDistancePxState(m1, m2) : modelDistancePxCached(px, m1, m2)) > erIn * 40.0) return false;
   return Math.abs(Number(m1.elevation ?? 0.0) - Number(m2.elevation ?? 0.0)) <= ENGAGEMENT_RANGE_VERTICAL_INCHES;
 }
 
@@ -97,9 +98,10 @@ export function checkPlayer(state: State): number {
 }
 
 /** MovementPhase._is_position_in_engagement_range(unit_id, model_id, pos). */
-export function isPositionInEngagementRange(state: State, unitId: string, modelId: string, pos: V): boolean {
+export function isPositionInEngagementRange(state: State, unitId: string, modelId: string, pos: V, pxIn?: PxOf): boolean {
   const model = getModelInUnit(state, unitId, modelId);
   const atPos = modelAt(model, pos);
+  const px = pxIn ?? pxModelCache();
   const cp = checkPlayer(state);
   const units = state.units ?? {};
   for (const eid of Object.keys(units)) {
@@ -109,7 +111,7 @@ export function isPositionInEngagementRange(state: State, unitId: string, modelI
       if (!alive(em)) continue;
       const ep = modelPos(em);
       if (isZeroV(ep)) continue;
-      if (inErShapeAware(atPos, em, effectiveEr())) return true;
+      if (inErShapeAware(atPos, em, effectiveEr(), px)) return true;
     }
   }
   return false;
@@ -117,10 +119,11 @@ export function isPositionInEngagementRange(state: State, unitId: string, modelI
 
 /** MovementPhase._is_unit_engaged(unit_id). */
 export function isUnitEngagedMp(state: State, unitId: string): boolean {
+  const px = pxModelCache();
   for (const m of (getUnit(state, unitId).models ?? []) as Dict[]) {
     if (!alive(m)) continue;
     const p = modelPos(m);
-    if (!isZeroV(p) && isPositionInEngagementRange(state, unitId, String(m.id ?? ''), p)) return true;
+    if (!isZeroV(p) && isPositionInEngagementRange(state, unitId, String(m.id ?? ''), p, px)) return true;
   }
   return false;
 }

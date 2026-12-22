@@ -35,6 +35,7 @@ import { unported } from '../unported.ts';
 import { logPhase, mctx, result } from './context.ts';
 import type { MCtx } from './context.ts';
 import { alive, effectiveEr, inErShapeAware, isZeroV, modelPos } from './geometry.ts';
+import { pxModelCache } from '../../rules/state-geometry.ts';
 import { ml, movementDefaults, setMl, SECTION } from './local.ts';
 import type { Dict } from './local.ts';
 import * as Mv from './moves.ts';
@@ -91,6 +92,7 @@ const invalid = (...errors: string[]): Validation => ({ valid: false, errors });
 export function computeEngagementSnapshot(state: State): Dict {
   const out: Dict = {};
   const units = (state.units ?? {}) as Dict;
+  const px = pxModelCache();
   for (const uid of Object.keys(units)) {
     const u = units[uid] as Dict;
     if (isUnitDestroyedCheck(u)) continue;
@@ -110,7 +112,7 @@ export function computeEngagementSnapshot(state: State): Dict {
         for (const em of (eu.models ?? []) as Dict[]) {
           if (!alive(em)) continue;
           if (isZeroV(modelPos(em))) continue;
-          if (inErShapeAware(mo, em, effectiveEr())) {
+          if (inErShapeAware(mo, em, effectiveEr(), px)) {
             engaged.push(eid);
             found = true;
             break;

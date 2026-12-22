@@ -44,7 +44,7 @@ import { canMoveThrough11e } from '../geometry/terrain.ts';
 import { geomModel, modelsOverlapPx } from '../phases/setup/placement.ts';
 import { unitSkipsCollision } from '../phases/setup/queries.ts';
 import { attachedCharacterIds } from './attached.ts';
-import { pxModelFromState } from './state-geometry.ts';
+import { pxModelCache, pxModelFromState } from './state-geometry.ts';
 import { UnitStatus } from '../state/schema.ts';
 import { alive, distIn, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, unitsOf, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from './movetypes/common.ts';
 import type { Dict, MoveEnv } from './movetypes/common.ts';
@@ -144,11 +144,12 @@ export function chargeUnitModels(unitId: string, board: Dict): Dict[] {
 export function chargeMinDistanceToTarget(unitId: string, targetId: string, board: Dict): number {
   const target = unitAt(board, targetId);
   let min = Infinity;
+  const px = pxModelCache();
   for (const model of chargeUnitModels(unitId, board)) {
     if (!alive(model)) continue;
     for (const tm of modelsOf(target)) {
       if (!alive(tm)) continue;
-      min = Math.min(min, distIn(model, tm));
+      min = Math.min(min, distIn(model, tm, px));
     }
   }
   return min;

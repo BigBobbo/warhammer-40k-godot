@@ -22,6 +22,7 @@ import { engagementDeps } from '../../rules/targeting-deps.ts';
 import { createTargetingMemo } from '../../rules/visibility.ts';
 import { chargeMinDistanceToTarget, chargeModelPos, chargePathTerrainPenalty, chargeTerrainKeywords, chargeUnitModels, targetWithinChargeRange, unitOnBoard, MOVEMENT_CAP_EPSILON } from '../../rules/charge.ts';
 import { alive, distIn, distPx, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, positioned, unitsOf, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from '../../rules/movetypes/common.ts';
+import { pxModelCache } from '../../rules/state-geometry.ts';
 import type { Dict, MoveEnv } from '../../rules/movetypes/common.ts';
 import { UnitStatus } from '../../state/schema.ts';
 
@@ -51,6 +52,7 @@ function destroyed(unit: Dict): boolean {
 /** ChargePhase._is_unit_in_engagement_range: an alive model within 2" of an alive model of a unit not owned by the CURRENT player. */
 export function unitInEngagementRange(state: State, unit: Dict, currentPlayer: number): boolean {
   const all = unitsOf(state);
+  const px = pxModelCache();
   for (const model of modelsOf(unit)) {
     if (!alive(model)) continue;
     for (const enemyId of Object.keys(all)) {
@@ -58,7 +60,7 @@ export function unitInEngagementRange(state: State, unit: Dict, currentPlayer: n
       if (get(enemy, 'owner', 0) == currentPlayer) continue;
       for (const em of modelsOf(enemy)) {
         if (!alive(em)) continue;
-        if (inEngagementRange(model, em, ENGAGEMENT_RANGE_INCHES)) return true;
+        if (inEngagementRange(model, em, ENGAGEMENT_RANGE_INCHES, px)) return true;
       }
     }
   }
