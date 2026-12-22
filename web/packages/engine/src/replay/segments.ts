@@ -401,7 +401,6 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     }
     if (after && entryAt.has(k) && !before.has(k)) before.set(k, problem === null ? { state: cloneValue(godot), problem: null } : { state: null, problem });
     if (exitSteps.has(k) && problem === null) afterExit.set(k, cloneValue(godot));
-    if (exitSteps.has(k - 1) && steps[k].kind === 'action' && problem === null) afterExitNext.set(k - 1, cloneValue(godot));
     // Exporter 2.1.0: when the phase was left by a recorded phase-completing action, the engine's
     // exit is that dispatch, whose own writes land after the transition: compare the exit with
     // Godot's state after that action (it follows the exit's phase step(s)).
@@ -417,6 +416,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
         }
       }
     }
+    if (exitSteps.has(k - 1) && steps[k].kind === 'action' && problem === null) afterExitNext.set(k - 1, cloneValue(godot));
   }
 
   const out = new Map<number, SegmentReport[]>();

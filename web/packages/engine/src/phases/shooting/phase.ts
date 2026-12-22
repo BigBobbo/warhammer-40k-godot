@@ -37,6 +37,7 @@ import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
 import { getEligibleTargets } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
+import { boardTargetingMemo, memoHasEligibleTargets, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
 import { validateShoot } from '../../validate/shoot.ts';
 import { isAssaultWeapon, isMonsterOrVehicle, isPistolWeapon } from '../../weapons/keywords.ts';
 import { getWeaponProfile } from '../../weapons/catalog.ts';
@@ -74,6 +75,8 @@ import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
 import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, loadRng, saveRng } from '../base.ts';
 import { unported } from '../unported.ts';
+import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
+import { coercePos, modelOverlapsAnyWall } from '../setup/placement.ts';
 import { defaultLocals, dropLocals, flushLocals, localsFor, resetLocals, SECTION } from './locals.ts';
 import type { Locals } from './locals.ts';
 import * as I from './interactive.ts';
@@ -161,6 +164,8 @@ export function createResult(success: boolean, changes: Change[] = [], error = '
 
 export class ShootingPhase {
   readonly ctx: EngineContext;
+  /** The context the phase was built with (before withShootingStratagemRules): the memo key of hasEligibleTargets. */
+  readonly baseCtx: EngineContext;
   readonly state: State;
   /** null: a read-only query (validate, should_complete, available actions) outside a dispatch. */
   readonly txOrNull: Tx | null;
@@ -169,6 +174,7 @@ export class ShootingPhase {
 
   constructor(ctx: EngineContext, state: State, tx: Tx | null) {
     this.ctx = withShootingStratagemRules(ctx, state);
+    this.baseCtx = ctx;
     this.state = state;
     this.txOrNull = tx;
   }
@@ -187,9 +193,15 @@ export class ShootingPhase {
     return this._roLocals;
   }
 
-  /** Write the members back while the phase is current (a completion inside the action already removed them). */
+  /**
+   * Write the members back while the phase is current (a completion inside the action dropped the
+   * working copy: exit -> dropShooting). Also when the state has no phase_state.shooting yet — a
+   * state that entered SHOOTING elsewhere (a recorded Godot state, a save loaded mid-phase): Godot's
+   * Node has its members there, so a pause the action opens (the defender's reactive stratagem
+   * window, saves) must persist for the next dispatch.
+   */
   flush(): void {
-    if (this.txOrNull === null || Number(this.state.meta?.phase) !== PHASE || !hasKey(this.state.phase_state, SECTION)) return;
+    if (this.txOrNull === null || Number(this.state.meta?.phase) !== PHASE) return;
     flushLocals(this.state, this.tx);
   }
 
@@ -199,7 +211,7 @@ export class ShootingPhase {
 
   /** The attack pipeline's context (RulesEngine statics with their injected tables). */
   get env(): AttackEnv {
-    if (this._env === null) this._env = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx));
+    if (this._env === null) this._env = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx), { memo: boardTargetingMemo(this.state) });
     return this._env;
   }
 
@@ -241,6 +253,8 @@ export class ShootingPhase {
 
   /** PhaseManager: Node.new() (field initializers) then enter_phase -> _on_phase_enter. */
   enter(): void {
+    // A fresh line-of-sight memo for this board (rules/targeting-memo-cache.ts).
+    resetBoardTargetingMemo(this.state);
     const l = defaultLocals();
     // var _rng = RulesEngine.make_rng() (ShootingPhase.gd:62): drawn when the Node is created.
     l._rng = saveRng(this.ctx.seeds.make());
@@ -503,7 +517,8 @@ export class ShootingPhase {
 
   /** _has_eligible_targets (ShootingPhase.gd:4920). */
   hasEligibleTargets(unitId: string): boolean {
-    if (Object.keys(this.eligibleTargets(unitId, true)).length > 0) return true;
+    // Memoised per (tracked state, epoch, ctx, unit): rules/targeting-memo-cache.ts.
+    if (memoHasEligibleTargets(this.state, this.baseCtx, unitId, () => Object.keys(this.eligibleTargets(unitId, true)).length > 0)) return true;
     if (this.hasThroatSlittas(unitId) && this.throatSlittasTargets(unitId).length > 0) return true;
     return false;
   }
@@ -685,7 +700,7 @@ export class ShootingPhase {
     // The cascade applies its writes to the state it is given and reads them
     // back (Godot: PhaseManager.apply_state_changes mid-scan): run it on a
     // scratch copy, then apply the same writes, in order, through the tx.
-    const scratch = structuredClone(this.state);
+    const scratch = snapshotSharingStatic(this.state); // history / board shared: the cascade never writes them (core/shared-snapshot.ts, AI2)
     const res = checkKillDiffs({ ctx: this.ctx, state: scratch }, changes, {
       reported: this.L._kill_reported_units as { [id: string]: boolean },
       forgetRevived: true,
@@ -693,6 +708,8 @@ export class ShootingPhase {
       holdDeadlyDemise: (unitId: string) => windowHoldDeadlyDemise(w, unitId),
       reportSecondary,
       phaseName: 'ShootingPhase',
+      // 18.05 emergency disembark set-up: Measurement.model_overlaps_any_wall (walls + 11e solid-terrain endpoints)
+      transport: { terrainBlocks: (m: Dict, kw: readonly unknown[]) => modelOverlapsAnyWall(this.ctx, scratch, m, coercePos(m.position), Number(m.rotation ?? 0), kw) },
     });
     this.applyNow(res.diffs, 'kill_scan');
     for (const line of res.log) this.log(line);
@@ -1450,7 +1467,7 @@ export class ShootingPhase {
     const allChanges: Change[] = [];
     let total = 0;
     const blocks: Dict[] = [];
-    const work = dup(this.state);
+    const work = unitsWorkBoard(this.state);
     const hook = { ctx: this.ctx, state: this.state };
     for (const sd of saveDataList) {
       const targetUnitId = gdStr(sd.target_unit_id ?? '');
@@ -2255,6 +2272,17 @@ export class ShootingPhase {
 }
 
 /** _apply_set_diffs_to_board (ShootingPhase.gd:3809): units.<id>.models.<i>.<field> sets on a board copy. */
+/**
+ * A scratch board for save allocation: `units` deep-copied, everything else
+ * shared with the live state (terrain, phase logs, managers). The allocation
+ * resolvers read the board and the only writes to it are applySetDiffsToBoard's
+ * units.<id>.models.<i>.<field> sets, so this equals a full copy at a fraction
+ * of the cost.
+ */
+export function unitsWorkBoard(state: Dict): Dict {
+  return { ...state, units: structuredClone(state.units ?? {}) };
+}
+
 export function applySetDiffsToBoard(board: Dict, diffs: readonly Change[]): void {
   for (const d of diffs) {
     if (gdStr(d.op ?? '') !== 'set') continue;

@@ -264,6 +264,8 @@ export function drive(spec: DriveSpec): DriveResult {
   // Exporter 2.1.0, segment entry 'complete': the leaving phase's recorded completion is still ahead.
   let entryCompletionPending = spec.entryCompletionPending === true && mode === 'engine' && source.recordsPhaseCompletions === true;
   let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
+  /** The mismatch as set by the hash-point observer (a call, so control-flow narrowing of `mismatch` does not apply). */
+  const currentMismatch = () => mismatch;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {
       if (mismatch || cursor > end) return;
@@ -387,7 +389,6 @@ export function drive(spec: DriveSpec): DriveResult {
     mismatch = { step: c.recorded, reason: 'phase_mismatch', detail: `the recorded phase-completing ${c.recorded.action?.type} did not complete ${phaseName(c.recorded.processedInPhase ?? -1)} in the engine` };
     return true;
   };
-  const currentMismatch = (): typeof mismatch => mismatch;
   const playbackProblem = (): boolean => {
     if (playback && playback.problems.length > 0 && !mismatch) {
       mismatch = { step: steps[cursor], reason: 'playback', detail: playback.problems.join('; ') };
@@ -517,6 +518,15 @@ export function drive(spec: DriveSpec): DriveResult {
     }
   }
 
+  // A 'start' entry after a phase transition (segment entryFrom 'after'): with exporter 2.1.0 the
+  // previous phase's recorded completing action follows the phase step(s), and its writes are in
+  // Godot's state already taken past them: it is applied from the recording, as on a 'complete' entry.
+  if (spec.entry === 'start' && mode === 'engine' && source.recordsPhaseCompletions === true) {
+    let j = cursor;
+    while (j <= end && j < steps.length && steps[j].kind === 'phase') j++;
+    const s = steps[j];
+    if (s !== undefined && j <= end && s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase !== Number(state.meta.phase)) entryCompletionPending = true;
+  }
   while (cursor <= end && cursor < steps.length) {
     const step = steps[cursor];
     if (step.kind === 'tail') {
@@ -560,11 +570,9 @@ export function drive(spec: DriveSpec): DriveResult {
       for (const b of step.batches ?? []) applyStateChanges(state, b.changes);
       if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
       observer.unroutedActionTaken(state);
-      // Read through a call: the observer assigns `mismatch` in a closure, which TS's narrowing
-      // after the checks above does not see.
       const mm = currentMismatch();
       if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
-      continue;
+      continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
     }
     entryCompletionPending = false;
     if (mode === 'engine' && step.phaseCompleting === true) {

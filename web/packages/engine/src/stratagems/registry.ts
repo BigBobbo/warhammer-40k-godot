@@ -33,7 +33,7 @@ export interface StratagemTables {
 
 /** ctx.data.stratagems, required by every function here. */
 export function stratagemTables(ctx: EngineContext): StratagemTables {
-  const t = ctx.data.stratagems as StratagemTables | undefined;
+  const t = ctx.data.stratagems;
   if (t === undefined || t === null) throw new Error('stratagems: ctx.data.stratagems ({faction, core}) is not loaded');
   return t;
 }

@@ -11,6 +11,17 @@
 // UI steps never reach this file: the converter (convert.ts) cuts a scenario
 // at its first state-changing UI step.
 
+import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } from '../../../src/rules/attached.ts';
+import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts';
+import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
+import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
+import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
+import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
+import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
+import { grenadeEligibleUnits } from '../../../src/stratagems/core/shooting-command.ts';
+import { eligibleToFight, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
+import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
+import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage } from '../../../src/phases/fight/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
@@ -87,7 +98,7 @@ export function readFixtureInfo(name: string): { phase: number; aiSeats: number[
 }
 
 /** Section of phase_state a phase keeps its Godot members in. */
-const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.CHARGE]: 'charge' };
+const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.SHOOTING]: 'shooting', [Phase.CHARGE]: 'charge', [Phase.FIGHT]: 'fight' };
 
 /** A deterministic fresh-seed source for scenarios without rng_seed (Godot randomize()s; any value is legal). */
 function freshSeedSource(): () => number {
@@ -238,11 +249,40 @@ export class ScenarioRun {
     const phase = Number(this.state.meta.phase);
     const ps = (this.state.phase_state ?? {}) as Dict;
     const section = PHASE_SECTION[phase];
+    // FightPhase.sequencer_11e (a FightSequencer object in Godot): its fields read live, its queries run the TS reducer.
+    if (phase === Phase.FIGHT && name === 'sequencer_11e') return this.fightSequencer();
     if (section && ps[section] && Object.prototype.hasOwnProperty.call(ps[section], name)) return ps[section][name];
     if (phase === Phase.MOVEMENT && Object.prototype.hasOwnProperty.call(movementDefaults(), name)) return (movementDefaults() as Dict)[name];
+    // FightPhase.PileInStep11e / ConsolidationStep11e (FightPhase.gd:137, :150): the same ints as phase_state.fight.
+    if (phase === Phase.FIGHT && (name === 'PileInStep11e' || name === 'ConsolidationStep11e')) return { NOT_STARTED: 0, ACTIVE: 1, DONE: 2 };
     const b = windowBase(this.state) as Dict;
     if (Object.prototype.hasOwnProperty.call(b, name)) return b[name];
     throw new UnsupportedScript(`phase member '${name}' has no engine equivalent (phase ${phase})`);
+  }
+
+  /** FightPhase.sequencer_11e as a host object over phase_state.fight.sequencer_11e (null when unset). */
+  private fightSequencer(): HostObject | null {
+    const run = this;
+    const L = () => ((run.state.phase_state ?? {}) as Dict).fight as Dict;
+    if (L()?.sequencer_11e == null) return null;
+    const seq = () => L().sequencer_11e as FightSequencerState;
+    return {
+      __host: 'FightSequencer',
+      getMember: (n) => {
+        if (!Object.prototype.hasOwnProperty.call(seq(), n)) throw new UnsupportedScript(`FightSequencer.${n}`);
+        return (seq() as unknown as Dict)[n];
+      },
+      callMethod: (n, a) => {
+        const env = fightMoveEnv(run.ctx, run.state);
+        const board = (a[a.length - 1] ?? run.state) as Dict;
+        switch (n) {
+          case 'eligible_to_fight': return eligibleToFight(env, seq(), String(a[0]), board);
+          case 'peek_selection': return { ...peekSelection(env, seq(), board) };
+          case 'mark_fought': L().sequencer_11e = markFought(seq(), String(a[0]), board); return null;
+        }
+        throw new UnsupportedScript(`FightSequencer.${n}()`);
+      },
+    };
   }
 
   private globals(): Record<string, unknown> {
@@ -273,12 +313,42 @@ export class ScenarioRun {
             const ph = Number(run.state.meta.phase);
             if (ph === Phase.MOVEMENT) return movementAvailableActions(run.ctx, run.state);
             if (ph === Phase.COMMAND) return commandAvailableActions(run.ctx, run.state);
+            if (ph === Phase.FIGHT) return fightAvailableActionsFor(run.ctx, run.state);
+            // Any other handler exposing the AI driver's duck-type (PhaseHandler.availableActions).
+            const ah = run.ctx.registry.get(ph) as { availableActions?: (c: EngineContext, s: State) => unknown } | undefined;
+            if (ah?.availableActions) return ah.availableActions(run.ctx, run.state);
             throw new UnsupportedScript(`get_available_actions for phase ${ph} is not ported`);
           }
           case 'get_unit': return run.state.units[String(a[0])] ?? {};
           case 'get_eligible_charge_units':
             if (Number(run.state.meta.phase) !== Phase.CHARGE) throw new UnsupportedScript('get_eligible_charge_units outside the Charge phase');
             return eligibleChargeUnits(run.ctx, run.state);
+        }
+        // ScoringPhase._get_incoherent_human_units (Y1, src/phases/scoring/scoring.ts)
+        if (Number(run.state.meta.phase) === Phase.SCORING && n === '_get_incoherent_human_units') return incoherentHumanUnits(run.ctx, run.state);
+        // FightPhase queries (src/phases/fight/preview.ts)
+        if (Number(run.state.meta.phase) === Phase.FIGHT) {
+          switch (n) {
+            case 'get_end_fight_status': return fightEndStatus(run.ctx, run.state);
+            case 'get_fight_step_11e': return fightStep(run.state);
+            case 'get_unfought_eligible_units': return fightUnfoughtEligibleUnits(run.ctx, run.state, a.length > 0 ? Number(a[0]) : -1);
+            case 'get_current_fight_state': return currentFightState(run.ctx, run.state);
+            case 'get_eligible_melee_targets':
+            case '_get_eligible_melee_targets': return fightEligibleMeleeTargets(run.ctx, run.state, String(a[0]));
+            case 'fight_activation_will_stage': return fightActivationWillStage(run.ctx, run.state);
+            // A scenario's setup privilege (FightPhase._begin_consolidation_step_11e called directly): the members it
+            // sets persist and its in-place writes land, the returned result's changes are not applied (as in Godot).
+            case '_begin_consolidation_step_11e': {
+              const rt = new FightRt(run.ctx, run.state, new Tx(run.state), FIGHT_SPEC);
+              const r = beginConsolidationStep(rt);
+              rt.flush();
+              return r;
+            }
+            case '_subphase_string_11e': {
+              const seq = ((run.state.phase_state ?? {}) as Dict).fight?.sequencer_11e as Dict | null | undefined;
+              return seq && String(seq.step ?? '') === 'fights_first' ? 'FIGHTS_FIRST' : 'REMAINING_COMBATS';
+            }
+          }
         }
         throw new UnsupportedScript(`phase.${n}() has no engine equivalent`);
       },
@@ -307,6 +377,7 @@ export class ScenarioRun {
           case 'get_bonus_cp_gained_this_round': return (run.state.players as Dict)?.[String(a[0])]?.bonus_cp_gained_this_round ?? 0;
           case 'unit_is_aircraft': return ((run.state.units[String(a[0])]?.meta?.keywords ?? []) as unknown[]).some((k) => String(k).toUpperCase() === 'AIRCRAFT');
           case 'unit_has_scout': return unitHasScout(run.ctx, run.state, String(a[0]));
+          case 'unit_has_deep_strike': return unitHasDeepStrike(run.ctx, run.state, String(a[0]));
           case 'unit_has_infiltrators': return unitHasInfiltrators(run.ctx, run.state, String(a[0]));
           case 'is_at_half_strength_combined': return isAtHalfStrengthCombined(run.state, String(a[0]));
           case 'create_snapshot': return structuredClone(run.state);
@@ -352,6 +423,12 @@ export class ScenarioRun {
       getMember: (n) => { throw new UnsupportedScript(`RulesEngine.${n}`); },
       callMethod: (n, a) => {
         if (n === 'is_unit_engaged') return isUnitEngaged(String(a[0]), (a[1] ?? run.state) as Dict);
+        // RulesEngine.is_attached_character (:4285) / is_attached_unit_engaged (:18504)
+        if (n === 'is_attached_character') return isAttachedCharacter(String(a[0]), (a[1] ?? run.state) as Dict);
+        if (n === 'is_attached_unit_engaged') {
+          const board = (a[1] ?? run.state) as Dict;
+          return attachedUnitComponentIds(attachedUnitTargetId(String(a[0]), board), board).some((id) => isUnitEngaged(String(id), board));
+        }
         if (n === 'check_units_in_engagement_range') return checkUnitsInEngagementRange(a[0] as Dict, a[1] as Dict, (a[2] ?? run.state) as Dict);
         if (n === 'count_alive_models') return countAliveModels(a[0] as Dict);
         if (n === 'get_surge_move_inches') return surgeMoveInches(a[0] as Dict);
@@ -368,11 +445,13 @@ export class ScenarioRun {
       __host: 'SettingsService',
       getMember: (n) => {
         if (n === 'disable_vehicle_collision') return run.ctx.settings.disableVehicleCollision;
+        if (n === 'auto_allocate_wounds') return run.ctx.settings.autoAllocateWounds;
         throw new UnsupportedScript(`SettingsService.${n}`);
       },
       // The rules-relevant settings the engine has (ctx.settings); the rest are presentation.
       setMember: (n, v) => {
         if (n === 'disable_vehicle_collision') { (run.ctx.settings as Dict).disableVehicleCollision = !!v; return; }
+        if (n === 'auto_allocate_wounds') { (run.ctx.settings as Dict).autoAllocateWounds = !!v; return; }
         throw new UnsupportedScript(`SettingsService.${n} = ...`);
       },
       callMethod: (n, a) => {
@@ -399,6 +478,13 @@ export class ScenarioRun {
         }
         if (n === 'get_stratagem') return structuredClone(getStratagem(run.ctx, run.state, String(a[0])));
         if (n === 'can_use_stratagem') return canUseStratagem(run.ctx, run.state, Number(a[0]), String(a[1]), a.length > 2 ? String(a[2]) : '', (a[3] ?? {}) as Dict);
+        // StratagemManager queries ported in src/stratagems (StratagemManager.gd:857, 1603, 1616, 1646, 1734, 3276).
+        if (n === 'find_faction_stratagem_by_name') return findFactionStratagemByName(run.ctx, run.state, Number(a[0]), String(a[1]));
+        if (n === 'get_player_cp') return Number((run.state.players as Dict)?.[String(a[0])]?.cp ?? 0);
+        if (n === 'get_implemented_faction_stratagems_for_player') return structuredClone(getImplementedFactionStratagemsForPlayer(run.ctx, run.state, Number(a[0])));
+        if (n === 'get_window_offers') return structuredClone(getWindowOffers(run.ctx, run.state, Number(a[0]), String(a[1]), (a[2] ?? {}) as Dict));
+        if (n === 'get_all_window_offers') return structuredClone(getAllWindowOffers(run.ctx, run.state, Number(a[0]), String(a[1]), (a[2] ?? {}) as Dict));
+        if (n === 'get_grenade_eligible_units') return structuredClone(grenadeEligibleUnits(run.ctx, run.state, Number(a[0])));
         throw new UnsupportedScript(`StratagemManager.${n}()`);
       },
     };

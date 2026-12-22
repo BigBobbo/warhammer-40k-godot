@@ -11,6 +11,7 @@
 // stratagem_override is one first-applies chain.
 
 import type { EngineContext } from '../engine/context.ts';
+import { stampSafeView } from '../data/loadout/view.ts';
 import { str as gdStr } from '../compat/format.ts';
 import { attachedUnitComponentIds, isAttachedCharacter } from '../rules/attached.ts';
 import { unitMatchesTarget } from '../data/stratagems/index.ts';
@@ -318,8 +319,9 @@ export function canUseStratagem(ctx: EngineContext, state: State, player: number
   if (stratagemId === 'fire_overwatch_11e' && targetUnitId !== '') {
     const rules = stratagemRules(ctx);
     // StratagemManager.can_use_stratagem: `fo_board = GameState.create_snapshot()` (a deep copy):
-    // the queries' lazy loadout stamping (RulesEngine._ensure_loadout_resolved) stays off the live state.
-    const foBoard = structuredClone(state);
+    // the queries' lazy loadout stamping (RulesEngine._ensure_loadout_resolved) stays off the live state
+    // (a stamp-safe view: unstamped units copied, the rest shared — the same result).
+    const foBoard = stampSafeView(state);
     const reason = fireOverwatchShooterReason11e(ctx, foBoard, rules, player, targetUnitId);
     if (reason !== '') return no(`FIRE OVERWATCH: ${reason}`);
     const secondary = isDict(context) ? gdStr(get(context, 'secondary_id', '')) : '';

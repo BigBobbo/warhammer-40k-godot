@@ -63,6 +63,12 @@ export function readOracleBundle(file: string): Obj {
   return existsSync(legacy) ? JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(legacy)))) : readBundle(file);
 }
 
+/** The path of the bundle readOracleBundle reads (the 2.0.0 recording when replay-legacy-2.0/ has it). */
+export function oracleBundlePath(file: string): string {
+  const legacy = join(LEGACY_REPLAY_DIR, file);
+  return existsSync(legacy) ? legacy : join(REPLAY_DIR, file);
+}
+
 export const SETUP_PHASES: ReadonlySet<number> = new Set([Phase.FORMATIONS, Phase.DEPLOYMENT, Phase.REDEPLOYMENT, Phase.ROLL_OFF, Phase.SCOUT, Phase.FIRST_TURN_ROLLOFF]);
 
 /** Keys Godot adds to an action after the AI hands it over (route_action timestamp, the phase's log line). */

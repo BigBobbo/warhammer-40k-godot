@@ -20,6 +20,7 @@ import {
   startPhase,
   stateEpoch,
   trackState,
+  withEpochCaches,
 } from '../src/core/index.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Tx } from '../src/core/index.ts';
 import { checkTargetVisibilityCore, createTargetingMemo } from '../src/rules/visibility.ts';
@@ -158,4 +159,41 @@ test('epoch audit: a direct write outside the pipeline after a cache read is rep
   } finally {
     audit.uninstall();
   }
+});
+
+test('withEpochCaches: a declared read-only region inside the pipeline has the caches on, between two epoch bumps; the audit checks it writes nothing', () => {
+  const s = gameState();
+  trackState(s);
+  assert.equal(vis(s), true, 'cached before the pipeline');
+  const audit = installEpochAudit();
+  const seen: Dict[] = [];
+  try {
+    const ctx = ctxWith({
+      process: (_c: EngineContext, st: State): ProcessResult => {
+        (st as Dict).units.t.models[0].alive = false; // a direct write, as damage.ts makes
+        const e0 = stateEpoch(st);
+        seen.push({
+          region: withEpochCaches(st, () => ({ tracked: isTrackedState(st), bumped: stateEpoch(st) > e0, vis: vis(st), again: vis(st) })),
+          after: { tracked: isTrackedState(st), bumped: stateEpoch(st) > e0 + 1 },
+        });
+        // A region that writes (not read-only): the audit reports it at the exit bump.
+        withEpochCaches(st, () => {
+          vis(st);
+          (st as Dict).units.t.models[0].position.x = 900;
+        });
+        return { success: true, changes: [] };
+      },
+    });
+    dispatch(ctx, s, { type: 'ACT', player: 1 });
+    audit.flush();
+  } finally {
+    audit.uninstall();
+  }
+  assert.deepEqual(seen, [{ region: { tracked: true, bumped: true, vis: false, again: false }, after: { tracked: false, bumped: true } }], 'fresh epoch: the earlier verdict is not reused; caches off again after');
+  assert.equal(audit.failures.length, 1, JSON.stringify(audit.failures));
+  assert.equal(audit.failures[0].path, 'units.t.models[0].position.x');
+  // Outside the pipeline it is just fn().
+  const e = stateEpoch(s);
+  assert.equal(withEpochCaches(s, () => isTrackedState(s)), true);
+  assert.equal(stateEpoch(s), e);
 });

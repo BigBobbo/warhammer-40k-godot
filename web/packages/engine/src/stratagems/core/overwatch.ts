@@ -14,6 +14,7 @@ import { env, get, gdInt, isDict, unitDisplayName } from '../registry.ts';
 import type { Dict, State } from '../registry.ts';
 import { canUseStratagem, fireOverwatchShooterReason11e } from '../validate.ts';
 import { useStratagem } from '../use.ts';
+import { stampSafeView } from '../../data/loadout/view.ts';
 import type { UseResult } from '../use.ts';
 
 /** StratagemManager._attached_unit_display_name: "Bodyguard + Leader, Leader2" (19.01). */
@@ -38,7 +39,8 @@ export const FIRE_OVERWATCH_PROMPT = 'FIRE OVERWATCH: select one visible enemy u
 export function fireOverwatchOfferTargets11e(ctx: EngineContext, live: State, player: number): Dict[] {
   // StratagemManager.get_fire_overwatch_offer_targets_11e: `board = GameState.create_snapshot()` (a deep
   // copy): the queries' lazy loadout stamping (RulesEngine._ensure_loadout_resolved) stays off the live state.
-  const state = structuredClone(live);
+  // A stamp-safe view (unstamped units copied, the rest shared) gives the same result.
+  const state = stampSafeView(live);
   const rules = stratagemRules(ctx);
   const rows: Dict[] = [];
   const units = state.units ?? {};

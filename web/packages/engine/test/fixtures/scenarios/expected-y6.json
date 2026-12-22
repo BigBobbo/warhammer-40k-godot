@@ -1,0 +1,29 @@
+{
+ "strict": {
+  "ai_reserves_half_army_cap": {
+   "outcome": "unsupported",
+   "at": 7,
+   "cause": "setup (Y2 / J): FormationsPhase._get_declared_reserves_points() is a private phase helper with no engine export — the snippet asserts on it directly"
+  },
+  "deployment_cannot_end_with_undeployed_units": {
+   "outcome": "unsupported",
+   "at": 5,
+   "cause": "setup (Y2, asked): DeploymentPhase.get_undeployed_unit_names() (DeploymentPhase.gd:1502) not ported yet"
+  },
+  "fight_no_targets_autoend_11e": {
+   "outcome": "unsupported",
+   "at": 16,
+   "cause": "UI only: the snippet emits a FightPhase signal for FightController (phase.emit_signal) — no engine equivalent by design"
+  },
+  "fullauto_formations_rules": {
+   "outcome": "fail",
+   "at": 10,
+   "cause": "Godot parity: fails in Godot too — 40k/tests/scenarios/_known_failures.txt BUG-11 (FormationsPhase's 11e validator ignores the Boyz Bodyguard 'Extra Leader Attachment'); the engine's formations.ts mirrors FormationsPhase.gd:239-249. Owner: Godot bug, not a port defect"
+  },
+  "tier1_visual_polish": {
+   "outcome": "unsupported",
+   "at": 4,
+   "cause": "UI only: SettingsService.terrain_debug_labels (presentation setting)"
+  }
+ }
+}

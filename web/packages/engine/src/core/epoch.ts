@@ -55,6 +55,28 @@ export function exitPipeline(state: object): void {
   bumpStateEpoch(state);
 }
 
+/**
+ * Run a READ-ONLY query on a tracked state with the caches on, even inside the pipeline (an
+ * observer at a hash point, an offer list built while a handler runs). `fn` must not write the
+ * state, directly or through the appliers; the lazy loadout stamps (core/epoch-audit.ts
+ * AUDIT_UNREAD_KEYS) are the exception, as everywhere. The epoch is bumped on entry (whatever
+ * the pipeline wrote directly so far is a new epoch) and on exit (nothing cached inside is read
+ * after the pipeline writes again). Outside the pipeline this is just fn(). The epoch audit
+ * checks the read-only claim: an epoch opened inside fn is compared at the exit bump.
+ */
+export function withEpochCaches<T>(state: object, fn: () => T): T {
+  const depth = pipelineDepth.get(state);
+  if (depth === undefined || !tracked.has(state)) return fn();
+  pipelineDepth.delete(state);
+  bumpStateEpoch(state);
+  try {
+    return fn();
+  } finally {
+    bumpStateEpoch(state);
+    pipelineDepth.set(state, depth);
+  }
+}
+
 /** Whether derived-answer caches may key on this state's epoch: tracked, and no pipeline running on it. */
 export function isTrackedState(state: unknown): state is object {
   if (state === null || typeof state !== 'object' || !tracked.has(state) || pipelineDepth.has(state)) return false;
