@@ -101,6 +101,7 @@ Copied as-is into `web/packages/ai` (AI heuristics; the Godot decisions the orac
 - AI2-1 `evaluate_epic_challenge` (AIDecisionMaker.gd:26771) looks the engaging enemy's id up with `enemies[eid] == enemy`, but `enemy` is the `{enemy_id, enemy_unit}` entry `_get_engaging_enemy_units` returns, never a unit dict: no attached character is ever found and the AI never uses EPIC CHALLENGE (only the "no CP" thinking step can fire). `src/reactive/charge-fight.ts`.
 - AI2-F1 `_compute_sweeping_advance_action` Normal Move reads objective positions from top-level `x`/`y`, so every objective reads (0, 0) and the move heads for the board corner. `src/phases/fight.ts`.
 - AI2-F2 consolidation wrap angles: the "far side" angle (approach + PI, measured from the enemy) is the near side. `src/move/consolidate.ts`.
+- AI2-2 `AIDecisionMaker.reset_caches()` (run on game load) does not clear `_fight_order_scores` / `_target_value_terms` / `_last_unit_order`: a second game in the same Godot process starts with the previous game's fight-order scores and unit-order card (decision records / UI only, no decision reads them). Seen in the AI2 goldens exporter (all bundles in one process). The TS memory is per game (not copied); `test/support/cf-decision-oracle.ts` carry mode seeds them from the golden.
 
 ## From item 4.1 (AI command / scoring / reactive + driver, session AI4)
 Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/src/`.

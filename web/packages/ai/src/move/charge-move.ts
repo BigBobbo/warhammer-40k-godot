@@ -19,6 +19,7 @@ import { dn, modelBoundingRadiusPx, PIXELS_PER_INCH, BOARD_HEIGHT_PX, BOARD_WIDT
 import { getModelPosition, modelRadiusTowardPx } from '../eval/damage.ts';
 import { ENGAGEMENT_RANGE_INCHES, getAliveModelsWithPositions } from '../eval/melee.ts';
 import { engineCfGeometry, type CfGeometry } from '../eval/cf-geometry.ts';
+import { BARRICADE_ENGAGEMENT_RANGE_INCHES, engagementRangeInches } from '@w40k/engine/geometry';
 
 const BASE_MARGIN_PX: number = AI_CONSTS.BASE_MARGIN_PX.value;
 
@@ -34,6 +35,8 @@ interface CmCtx {
   non_target_models: Dict[];
   obstacles: Dict[];
   placed: Dict[];
+  /** Perf (not in Godot): terrain penalties already computed in this move (fly / keywords are fixed per move). */
+  pen_memo: Map<string, number>;
 }
 
 interface Candidate { pos?: V; edge_in?: number; kind?: string }
@@ -63,15 +66,22 @@ function cmOverlaps(g: CfGeometry, a: Dict, b: Dict): boolean {
   return g.modelsOverlap(a, b);
 }
 
+/** The largest get_engagement_range_for_positions answer (barricade or edition ER). */
+const MAX_ER_INCHES = Math.max(BARRICADE_ENGAGEMENT_RANGE_INCHES, engagementRangeInches(11));
+
 /** _cm_in_er: barricade-aware ER, shape-aware test. */
 function cmInEr(ctx: CmCtx, a: Dict, b: Dict): boolean {
   const pa = getModelPosition(a);
   const pb = getModelPosition(b);
   if (pa === null || pb === null) return false;
-  const erIn = ctx.g.engagementRangeForPositions(pa, pb);
   const ra = modelBoundingRadiusPx(gdInt(bmm(a)), btype(a), bdims(a));
   const rb = modelBoundingRadiusPx(gdInt(bmm(b)), btype(b), bdims(b));
-  if (dist(pa, pb) - ra - rb > erIn * PIXELS_PER_INCH + 2.0) return false;
+  const gap = dist(pa, pb) - ra - rb;
+  // Perf (not in Godot): the cull below is monotone in the ER, so a pair beyond it at the largest ER the
+  // query can return fails it whatever the barricade test says; skip that (costly) test for it.
+  if (gap > MAX_ER_INCHES * PIXELS_PER_INCH + 2.0) return false;
+  const erIn = ctx.g.engagementRangeForPositions(pa, pb);
+  if (gap > erIn * PIXELS_PER_INCH + 2.0) return false;
   return ctx.g.inEngagementRange(a, b, erIn);
 }
 
@@ -82,7 +92,15 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
   const movePx = dist(start, end);
   if (movePx < 1.0) return res;
   const moveIn = movePx / PIXELS_PER_INCH;
-  const pen = c.terrain.calculateChargeTerrainPenalty(start, end, ctx.has_fly, ctx.keywords);
+  // Perf (not in Godot): the terrain penalty is >= 0, so an endpoint the straight-line move alone puts
+  // past the roll fails this check whatever the penalty; skip the (costly) penalty query for it.
+  if (moveIn > ctx.roll_in - 0.005) return res;
+  const penKey = `${start.x},${start.y},${end.x},${end.y}`;
+  let pen = ctx.pen_memo.get(penKey);
+  if (pen === undefined) {
+    pen = c.terrain.calculateChargeTerrainPenalty(start, end, ctx.has_fly, ctx.keywords);
+    ctx.pen_memo.set(penKey, pen);
+  }
   if (moveIn + pen > ctx.roll_in - 0.005) return res;
   const meEnd = withPos(model, end);
   const meStart = withPos(model, start);
@@ -316,6 +334,7 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
     non_target_models: [],
     obstacles: [],
     placed: [],
+    pen_memo: new Map(),
   };
   for (const uid of Object.keys(units)) {
     if (uid === unitId) continue;
