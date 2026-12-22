@@ -50,6 +50,23 @@ test('movement decisions of the Custodes mirror codex games: all exact', () => {
   assert.ok(a.decisions >= 490, `decisions ${a.decisions}`);
 });
 
+/** The codex games with an Ork army (ovo / ovc / cvo: Ork faction stratagems through the engine's registry, incl. OrkCodexMovement.aiScore): every decision exact. */
+const ork = readdirSync(REPLAY_DIR).filter((f) => /_(ovo|ovc|cvo)_/.test(f) && !f.startsWith('cf_') && f.endsWith('.json.gz')).sort();
+
+test('movement decisions of the Ork codex games: all exact', () => {
+  assert.ok(ork.length >= 9, `only ${ork.length} Ork codex bundles`);
+  const all: MoveCheck[] = [];
+  for (const f of ork) {
+    const r = runMovementOracle(f, data);
+    assert.equal(r.stopped, null, r.stopped ?? '');
+    all.push(...r.checks);
+  }
+  const a = agreement(all);
+  const bad = all.filter((c) => !c.fullOk || c.stagingOk === false).map((c) => `#${c.index} ${c.type} ${c.unit}: ${(c.error ?? c.detail ?? c.stagingDetail).slice(0, 200)}`);
+  assert.deepEqual(bad, []);
+  assert.ok(a.decisions >= 1000, `decisions ${a.decisions}`);
+});
+
 test('negative control: an AI that ignores terrain disagrees with Godot', () => {
   const r = runMovementOracle('cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', data, {
     ports: (c) => {

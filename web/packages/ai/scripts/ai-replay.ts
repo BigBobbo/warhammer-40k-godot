@@ -2,6 +2,7 @@
 // driver from Godot's initial state and checks every recorded action + state
 // hash (src/driver/replay-oracle.ts).
 //   node scripts/ai-replay.ts [--json] [--verbose] [--missions] [FILE|PATH ...]   (default: every committed bundle)
+//   --snapshot=view|clone|check: the driver's snapshot mode (src/driver/snapshot.ts).
 //   --missions: recorded-missions stand-in for 2.10's primary half (see replayOne).
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -12,7 +13,9 @@ import type { EngineContext, State } from '@w40k/engine/core';
 import type { ReplaySource, ReplayStep } from '@w40k/engine/replay';
 import { Phase } from '@w40k/engine/state';
 import { aiDataFrom } from '../src/data.ts';
+import type { Dict } from '../src/gd.ts';
 import { registerAvailableActions } from '../src/driver/available.ts';
+import type { SnapshotMode } from '../src/driver/snapshot.ts';
 import { movementAvailableActions } from '../test/support/movement-oracle.ts';
 import { runAiReplay, type AiReplayReport } from '../src/driver/replay-oracle.ts';
 
@@ -63,12 +66,18 @@ function recordedMissionsFn(): (source: ReplaySource) => any {
   return standIn.recordedMissions;
 }
 
-export function replayOne(path: string, verbose = false, missions = false): AiReplayReport {
+export function replayOne(path: string, verbose = false, missions = false, snapshotMode?: SnapshotMode): AiReplayReport {
   const data = aiDataFrom(readJson(join(here, '..', 'src', 'data', 'generated', 'ai-data.json')));
   const abilityEffects = readJson(join(GEN, 'abilities-tables.json')).ABILITY_EFFECTS;
   const tables = engineData();
   let onActionMatched: ((s: State, i: number) => void) | undefined;
-  if (missions) registerAvailableActions(Phase.MOVEMENT, (engine, state) => movementAvailableActions(engine, state));
+  // The phase handler's own availableActions (Y3) wins; AI3's test shim only stands in without it.
+  if (missions) {
+    registerAvailableActions(Phase.MOVEMENT, (engine, state) => {
+      const h = engine.registry.get(Phase.MOVEMENT) as { availableActions?: (c: EngineContext, s: State) => Dict[] } | undefined;
+      return typeof h?.availableActions === 'function' ? h.availableActions(engine, state) : movementAvailableActions(engine, state);
+    });
+  }
   try {
     return replayWith();
   } finally {
@@ -92,6 +101,7 @@ export function replayOne(path: string, verbose = false, missions = false): AiRe
       return ctx;
     },
     onActionMatched: (s, i) => onActionMatched?.(s, i),
+    snapshotMode,
     beforeSubmit: (s) => void applyTokenLoadoutStamping(s),
     log: verbose ? (m) => console.log(m) : undefined,
   });
@@ -103,11 +113,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const json = args.includes('--json');
   const verbose = args.includes('--verbose');
   const missions = args.includes('--missions');
+  const snapArg = args.find((a) => a.startsWith('--snapshot='));
+  const snapshotMode = snapArg === undefined ? undefined : (snapArg.slice('--snapshot='.length) as SnapshotMode);
   if (missions) await loadRecordedMissions();
   const files = bundlePaths(args.filter((a) => !a.startsWith('--')));
   const reports: AiReplayReport[] = [];
   for (const f of files) {
-    const r = replayOne(f, verbose, missions);
+    const r = replayOne(f, verbose, missions, snapshotMode);
     reports.push(r);
     if (!json) {
       const s = r.stop;
