@@ -1,0 +1,11 @@
+{
+  "//": "Strict typecheck of the shell's core (src/core) and its tests: needs only @w40k/engine and @w40k/net. The UI (src/ui, src/main.ts) also needs @w40k/board, @w40k/ui-kit and @w40k/ai: tsconfig.app.json, checked where those packages are present (the integration branch).",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "../../.build/tsc/game.tsbuildinfo",
+    "types": [],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"]
+  },
+  "include": ["../net/types/*.d.ts", "../net/test/support/cf-opening.ts", "../net/test/support/legacy-relay.ts", "src/core/**/*.ts", "test/**/*.ts"]
+}

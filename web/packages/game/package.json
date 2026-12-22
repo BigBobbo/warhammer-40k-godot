@@ -1,0 +1,25 @@
+{
+  "name": "@w40k/game",
+  "private": true,
+  "type": "module",
+  "description": "The game app shell (plan Phase 6/7): main menu with version + What's New, new game (armies, dispositions, terrain, deployment through the engine's initializeMission), settings persistence, online lobby over the existing relay (host-authoritative Room in the host page; codes, invites, resume), disconnect dialog, turn-timer HUD, surrender, hot-seat handoff, PWA manifest + offline service worker, phone layout. Mounts @w40k/board's BoardUI inside @w40k/ui-kit's HUD. Lives under packages/ until the app move lands web/apps/.",
+  "exports": {
+    "./settings": "./src/core/settings.ts",
+    "./whats-new": "./src/core/whats-new.ts",
+    "./lobby": "./src/core/lobby.ts",
+    "./hud": "./src/core/hud.ts",
+    "./online": "./src/core/online.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "typecheck:app": "tsc -p tsconfig.app.json",
+    "dev": "vite -c vite.config.mjs",
+    "build": "vite build -c vite.config.mjs",
+    "test:e2e": "node e2e/run.ts"
+  },
+  "dependencies": {
+    "@w40k/engine": "*",
+    "@w40k/net": "*"
+  }
+}
