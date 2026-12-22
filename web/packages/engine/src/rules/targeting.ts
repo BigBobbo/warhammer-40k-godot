@@ -197,6 +197,40 @@ export function checkTargetVisibility(actorUnitId: string, targetUnitId: string,
   return checkTargetVisibilityCore(actor, target, rangeIn, hasIndirectFire(weaponId, board, deps), get(profile, 'name', weaponId), board, deps);
 }
 
+/**
+ * Per (actor, target) pair inside one getEligibleTargets call: the non-Indirect verdicts
+ * of checkTargetVisibilityCore already computed, by weapon range. That verdict is "some
+ * alive, positioned actor / target model pair within range, the target model not hidden
+ * from it, with LoS": nothing but the distance test depends on the weapon, so it is
+ * monotonic in the range (visible at r => visible at any r' >= r; not visible at r =>
+ * not visible at any r' <= r), and that path logs nothing. Indirect Fire weapons and
+ * non-finite ranges are always run (the Indirect path logs per weapon).
+ */
+interface RangeVerdicts {
+  visibleAt: number;
+  hiddenAt: number;
+}
+
+function visibleWithMemo(actorUnitId: string, targetUnitId: string, weaponId: string, board: Dict, deps: TargetingDeps, memo: RangeVerdicts): boolean {
+  const units = unitsOf(board);
+  const actor = get(units, actorUnitId, {}) as Dict;
+  const target = get(units, targetUnitId, {}) as Dict;
+  const profile = deps.getWeaponProfile(weaponId, board);
+  if (isEmptyDict(actor) || isEmptyDict(target) || isEmptyDict(profile)) return false;
+  const rangeIn = rangeOf(profile, 12, actor, deps.env);
+  const indirect = hasIndirectFire(weaponId, board, deps);
+  if (!indirect && Number.isFinite(rangeIn)) {
+    if (rangeIn >= memo.visibleAt) return true;
+    if (rangeIn <= memo.hiddenAt) return false;
+  }
+  const visible = checkTargetVisibilityCore(actor, target, rangeIn, indirect, get(profile, 'name', weaponId), board, deps).visible;
+  if (!indirect && Number.isFinite(rangeIn)) {
+    if (visible) memo.visibleAt = Math.min(memo.visibleAt, rangeIn);
+    else memo.hiddenAt = Math.max(memo.hiddenAt, rangeIn);
+  }
+  return visible;
+}
+
 // ── eligible targets ─────────────────────────────────────────────────────
 
 export interface EligibleTarget {
@@ -282,6 +316,7 @@ export function getEligibleTargets(actorUnitId: string, board: Dict, deps: Targe
 
     const weaponsInRange: string[] = [];
     const checked = new Set<string>();
+    const rangeMemo: RangeVerdicts = { visibleAt: Infinity, hiddenAt: -Infinity };
     for (const modelId of Object.keys(unitWeapons)) {
       const model = deps.resolveBearerModel(actor, modelId, board);
       if (!truthy(model) || !truthy(get(model, 'alive', true))) continue;
@@ -298,7 +333,7 @@ export function getEligibleTargets(actorUnitId: string, board: Dict, deps: Targe
             if (!targetInEr) continue;
           } else if (!actorIsMV) continue;
         }
-        if (checkTargetVisibility(actorUnitId, targetUnitId, weaponId, visBoard, deps).visible) {
+        if (visibleWithMemo(actorUnitId, targetUnitId, weaponId, visBoard, deps, rangeMemo)) {
           weaponsInRange.push(weaponId);
           if (firstMatchOnly || keysOnly) break;
         }

@@ -1,0 +1,322 @@
+// The non-reactive dialogs and fight-step prompts (src/forms.ts) on cf_g01.
+// Where the engine has the phase (deployment, movement, shooting) the
+// dialog's answer is DISPATCHED and must succeed, the way the player would
+// send it. FIGHT has no engine handler yet: there the requests are built from
+// Godot's recorded state before each recorded fight action, and must offer
+// that action (same unit / weapon / target) — Godot's own choice is in it.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Window } from 'happy-dom';
+import { applyStateChanges, applyStrictOps, cloneValue, dispatch } from '@w40k/engine/core';
+import { fileURLToPath } from 'node:url';
+import type { Action } from '@w40k/engine/core';
+import { engineContextFor, replaySegments } from '@w40k/engine/replay';
+import { Phase, UnitStatus } from '@w40k/engine/state';
+import {
+  attackAssignmentRequest,
+  engineAccepts,
+  characterAttachRequest,
+  consolidateRequest,
+  disembarkPlacementRequest,
+  disembarkRequest,
+  firingDeckRequest,
+  formationsRequest,
+  gameOverRequest,
+  mountSaveLoad,
+  pileInRequest,
+  transportEmbarkRequest,
+} from '../src/forms.ts';
+import { mountPrompt, pendingRequests, requestFromResult } from '../src/prompt.ts';
+import type { State } from '../src/model.ts';
+import { loadSource, recordedPoints } from './fixture.ts';
+
+const source = loadSource();
+const ctx = engineContextFor(source);
+const human = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+const initial = (): State => cloneValue(source.initialState) as State;
+const ok = (c: typeof ctx, s: State, a: Action): State => {
+  const r = dispatch(c, s, a);
+  assert.equal(r.success, true, `${a.type}: ${r.error ?? (r.errors ?? []).join('; ')}`);
+  return s;
+};
+const docHost = (): HTMLElement => {
+  const w = new Window();
+  const h = w.document.createElement('div');
+  w.document.body.appendChild(h);
+  return h as unknown as HTMLElement;
+};
+
+// ── deployment (engine deployment handler) ──────────────────────────────
+
+test('CharacterAttachDialog: the Blade Champions the engine lets join Custodian Guard Alpha; the pick is dispatched', () => {
+  const s = initial();
+  assert.equal(s.meta.phase, Phase.DEPLOYMENT);
+  const req = characterAttachRequest(ctx, s, 'U_CUSTODIAN_GUARD_A')!;
+  assert.equal(req.dialog, 'CharacterAttachDialog');
+  assert.deepEqual(req.options.map((o) => o.id), ['U_BLADE_CHAMPION_A', 'U_BLADE_CHAMPION_B', 'U_BLADE_CHAMPION_C']);
+  assert.equal(characterAttachRequest(ctx, s, 'U_BLADE_CHAMPION_A'), null, 'a CHARACTER takes no bodyguard dialog');
+  // Through the prompt: tick one, confirm -> the engine attaches it.
+  const got: Action[] = [];
+  const p = mountPrompt(docHost(), { ctx, state: s, viewer: 1 }, { onAction: (a) => got.push(a) }, req);
+  (p.el.querySelector('input[value="U_BLADE_CHAMPION_B"]') as unknown as HTMLInputElement).checked = true;
+  (p.el.querySelector('[data-uk-submit="pick"]') as unknown as HTMLElement).click();
+  assert.deepEqual(got, [{ type: 'ATTACH_CHARACTER_DEPLOYMENT', player: 1, bodyguard_id: 'U_CUSTODIAN_GUARD_A', character_ids: ['U_BLADE_CHAMPION_B'] }]);
+  ok(ctx, s, got[0]);
+  assert.equal(s.units.U_BLADE_CHAMPION_B.attached_to, 'U_CUSTODIAN_GUARD_A');
+});
+
+test('TransportEmbarkDialog: the units the engine lets start in the Stompa; a combined pick over capacity is refused before dispatch', () => {
+  const s = initial();
+  s.meta.active_player = 2;
+  const req = transportEmbarkRequest(ctx, s, 'U_STOMPA_A')!;
+  assert.equal(req.dialog, 'TransportEmbarkDialog');
+  assert.ok(req.options.length >= 3, req.options.map((o) => o.id).join());
+  assert.ok(!req.options.some((o) => o.id.startsWith('U_CUSTODIAN')), 'only the owner\'s units');
+  const pick = req.options.slice(0, 2).map((o) => o.id);
+  assert.equal(req.pick!.valid!(pick), true);
+  ok(ctx, s, req.pick!.submit(pick));
+  for (const id of pick) assert.equal(s.units[id].embarked_in, 'U_STOMPA_A');
+  // Every candidate at once exceeds the 22 capacity: the engine refuses it, and so does the prompt.
+  const all = req.options.map((o) => o.id);
+  assert.equal(req.pick!.valid!(all), false);
+  const fresh = initial();
+  fresh.meta.active_player = 2;
+  const got: Action[] = [];
+  const p = mountPrompt(docHost(), { ctx, state: fresh, viewer: 2 }, { onAction: (a) => got.push(a) }, transportEmbarkRequest(ctx, fresh, 'U_STOMPA_A'));
+  for (const b of p.el.querySelectorAll('input[data-uk-pick]')) (b as unknown as HTMLInputElement).checked = true;
+  (p.el.querySelector('[data-uk-submit="pick"]') as unknown as HTMLElement).click();
+  assert.equal(got.length, 0);
+  assert.equal(p.el.getAttribute('data-uk-invalid'), 'true');
+});
+
+// ── shooting (engine shooting handler, human seat) ──────────────────────
+
+test('WeaponOrderDialog: the Wartrike\'s two weapons after CONFIRM_TARGETS; the chosen order resolves through the engine', () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.SHOOTING, { atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  // The first recorded SHOOT with two weapon types (Godot's dialog asks for an order then).
+  const k = source.steps.findIndex((st, i) => st.action?.type === 'SHOOT' && caps.has(i - 1) && new Set(((st.action.payload as State)?.assignments ?? []).map((a: State) => a.weapon_id)).size >= 2);
+  assert.ok(k > 0, 'a two-weapon SHOOT');
+  const s = caps.get(k - 1)!;
+  const shoot = source.steps[k].action as Action & { payload: { assignments: State[] } };
+  assert.equal(shoot.type, 'SHOOT');
+  const who = { player: shoot.player, actor_unit_id: shoot.actor_unit_id };
+  ok(human, s, { type: 'SELECT_SHOOTER', ...who });
+  for (const a of shoot.payload.assignments) ok(human, s, { type: 'ASSIGN_TARGET', ...who, payload: a });
+  const confirm: Action = { type: 'CONFIRM_TARGETS', ...who };
+  const r = dispatch(human, s, confirm);
+  assert.equal(r.success, true);
+  const req = requestFromResult(s, r.action ?? confirm, r.result as State)!;
+  assert.equal(req.dialog, 'WeaponOrderDialog');
+  const order = [...new Set(shoot.payload.assignments.map((a) => String(a.weapon_id)))];
+  assert.ok(order.every((w, i) => (req.body ?? '').includes(`${i + 1}. ${w}`)), `${req.body} lists ${order}`);
+  for (const o of req.options) ok(human, cloneValue(s) as State, o.action);
+  ok(human, cloneValue(s) as State, req.decline!.action);
+  // The Stompa has no Firing Deck: the engine's firing-deck setup offers nothing, so no dialog.
+  assert.equal(firingDeckRequest(human, s, 'U_STOMPA_A'), null);
+});
+
+// ── movement (engine movement handler) ──────────────────────────────────
+
+test('DisembarkDialog on a real recording (g25, R1 SM/SW 2.1.0): the Captain leaves the Repulsor; the board move is judged by the engine', () => {
+  // g25 (R1's 2.1.0 export, kept here under a ui-kit name so it never collides with the engine corpus copy):
+  // the Captain is embarked (reactively, inside the opponent's charge) and Godot's AI disembarks it at
+  // step 767 (CONFIRM_DISEMBARK). Godot's recorded state just before it; the engine's MovementPhase judges.
+  const g25 = loadSource(fileURLToPath(new URL('./fixtures/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.v2.1.0.json.gz', import.meta.url)));
+  const k = g25.steps.findIndex((st) => st.action?.type === 'CONFIRM_DISEMBARK');
+  assert.ok(k > 0);
+  const rec = g25.steps[k].action as Action & { payload: { positions: Array<{ x: number; y: number }> } };
+  const s = cloneValue(g25.initialState) as State;
+  for (let i = 0; i < k; i++) {
+    for (const b of g25.steps[i].batches ?? []) applyStateChanges(s as never, b.changes);
+    if (g25.steps[i].residual?.length) applyStrictOps(s as never, g25.steps[i].residual!);
+  }
+  const c = engineContextFor(g25);
+  const unit = String(rec.actor_unit_id);
+  assert.ok(s.units[unit].embarked_in);
+  // The dialog: DISEMBARK_UNIT is accepted.
+  const ask = disembarkRequest(c, s, unit)!;
+  assert.equal(ask.dialog, 'DisembarkDialog');
+  ok(c, cloneValue(s) as State, ask.options[0].action);
+  // The placement, through the prompt as a host drives it: one board move, active at once.
+  const placement = disembarkPlacementRequest(c, s, unit)!;
+  const sent: Action[] = [];
+  const moves: unknown[] = [];
+  const p = mountPrompt(docHost(), { ctx: c, state: s, viewer: Number(rec.player) }, { onAction: (a) => sent.push(a), onBoardMove: (m) => moves.push(m) }, placement);
+  assert.equal((moves[0] as { kind: string }).kind, 'disembark');
+  const far = p.setDraft({ '0': { x: rec.payload.positions[0].x + 600, y: rec.payload.positions[0].y } })!;
+  assert.equal(far.valid, false);
+  assert.match(far.errors.join(), /wholly within 3"/);
+  const draft = Object.fromEntries(rec.payload.positions.map((pos, i) => [String(i), pos]));
+  assert.equal(p.setDraft(draft)?.valid, true);
+  (p.el.querySelector('[data-uk-submit="board"]') as unknown as HTMLElement).click();
+  assert.equal(sent.length, 1);
+  assert.deepEqual({ type: sent[0].type, actor_unit_id: sent[0].actor_unit_id, payload: sent[0].payload }, { type: rec.type, actor_unit_id: rec.actor_unit_id, payload: rec.payload });
+  const after = ok(c, cloneValue(s) as State, sent[0]);
+  assert.equal(after.units[unit].embarked_in ?? null, null);
+  assert.equal(disembarkRequest(c, after, unit), null, 'not embarked any more: no dialog');
+});
+
+// ── fight from Godot's recorded states (the request offers the recorded action) ──
+
+const { points } = recordedPoints();
+const before = (step: number): State => points[step - 1].state;
+
+test('AttackAssignmentDialog: every recorded ASSIGN_ATTACKS in cf_g01 is one of the dialog\'s rows x targets', () => {
+  let n = 0;
+  source.steps.forEach((st, i) => {
+    const a = st.action;
+    if (a?.type !== 'ASSIGN_ATTACKS') return;
+    const req = attackAssignmentRequest(ctx, before(i), String(a.unit_id));
+    assert.ok(req, `step ${i}: dialog for ${a.unit_id}`);
+    // RulesEngine.get_weapon_profile matches the id with and without the type suffix (the AI records either).
+    const row = req.assign!.rows.find((r) => r.id === a.weapon_id || r.id === `${a.weapon_id}_melee`);
+    assert.ok(row, `step ${i}: weapon ${a.weapon_id} in ${req.assign!.rows.map((r) => r.id)}`);
+    assert.ok(req.assign!.targets.some((t) => t.id === a.target_id), `step ${i}: target ${a.target_id}`);
+    const out = req.assign!.submit({ [row.id]: String(a.target_id) }) as Action[];
+    assert.ok(out.some((x) => x.type === 'ASSIGN_ATTACKS' && x.weapon_id === row.id && x.target_id === a.target_id && x.unit_id === a.unit_id && x.player === a.player));
+    assert.equal(out[out.length - 1].type, 'CONFIRM_AND_RESOLVE_ATTACKS');
+    n++;
+  });
+  assert.equal(n, source.steps.filter((st) => st.action?.type === 'ASSIGN_ATTACKS').length);
+  assert.ok(n > 0);
+});
+
+test('PileInDialog / ConsolidateDialog: offered before every recorded PILE_IN / CONSOLIDATE in cf_g01', () => {
+  const seen = { PILE_IN: 0, CONSOLIDATE: 0 };
+  source.steps.forEach((st, i) => {
+    const a = st.action;
+    if (a?.type !== 'PILE_IN' && a?.type !== 'CONSOLIDATE') return;
+    const req = (a.type === 'PILE_IN' ? pileInRequest : consolidateRequest)(before(i), String(a.unit_id));
+    assert.ok(req, `step ${i}: ${a.type} for ${a.unit_id}`);
+    assert.equal(req.variant, 'board');
+    assert.equal(req.options[0].action.type, a.type);
+    assert.equal(req.options[0].action.unit_id, a.unit_id);
+    seen[a.type as 'PILE_IN' | 'CONSOLIDATE']++;
+  });
+  const count = (t: string): number => source.steps.filter((st) => st.action?.type === t).length;
+  assert.deepEqual(seen, { PILE_IN: count('PILE_IN'), CONSOLIDATE: count('CONSOLIDATE') });
+  assert.ok(seen.PILE_IN > 0 && seen.CONSOLIDATE > 0);
+});
+
+// ── formations / game over / save-load ──────────────────────────────────
+
+test('GameOverDialog: from the final recorded state (meta.game_ended, winner); nothing mid-game', () => {
+  const last = points[points.length - 1].state;
+  assert.equal(last.meta.game_ended, true);
+  assert.equal(gameOverRequest(last, last.meta.winner)?.title, 'Victory');
+  assert.equal(gameOverRequest(last, 3 - last.meta.winner)?.title, `Player ${last.meta.winner} wins`);
+  assert.equal(gameOverRequest(initial(), 1), null);
+  assert.equal(formationsRequest(ctx, initial(), 1), null, 'formations only in the FORMATIONS phase');
+});
+
+test('SaveLoadDialog: host callbacks for save / load / delete; no engine action', () => {
+  const calls: string[] = [];
+  const s = initial();
+  const p = mountSaveLoad(docHost(), { ctx, state: s, viewer: 1 }, { slots: [{ id: 'a', name: 'Before charge', when: '2026-12-22' }], onSave: (n) => calls.push(`save:${n}`), onLoad: (id) => calls.push(`load:${id}`), onDelete: (id) => calls.push(`delete:${id}`) });
+  (p.el.querySelector('[data-uk-load="a"]') as unknown as HTMLElement).click();
+  (p.el.querySelector('[data-uk-delete="a"]') as unknown as HTMLElement).click();
+  const form = p.el.querySelector('form') as unknown as HTMLFormElement;
+  form.dispatchEvent(new (form.ownerDocument.defaultView as unknown as { Event: typeof Event }).Event('submit', { cancelable: true, bubbles: true }));
+  assert.deepEqual(calls, ['load:a', 'delete:a', `save:Round ${s.meta.battle_round ?? ''}`.trim()]);
+  assert.equal(UnitStatus.UNDEPLOYED, s.units.U_STOMPA_A.status, 'state untouched');
+});
+
+// ── fight, through the engine (FightPhase ported: Y6) ────────────────────
+
+test('FIGHT through the engine: the pending prompt at each recorded pile-in / attack / consolidate offers Godot\'s choice, and it dispatches', () => {
+  const caps = new Map<number, State>();
+  const reps = replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  assert.ok(reps.every((r) => r.status === 'exact' || r.status === 'exact_to_exit'), 'cf_g01 FIGHT segments exact');
+  const seen = { PILE_IN: 0, ASSIGN_ATTACKS: 0, CONSOLIDATE: 0 };
+  source.steps.forEach((st, i) => {
+    const a = st.action;
+    if (a === undefined || !(a.type in seen)) return;
+    const s = caps.get(i - 1);
+    if (s === undefined) return;
+    const reqs = pendingRequests(ctx, s);
+    if (a.type === 'ASSIGN_ATTACKS') {
+      const req = reqs.find((r) => r.dialog === 'AttackAssignmentDialog');
+      assert.ok(req, `step ${i}: attack prompt (${reqs.map((r) => r.dialog)})`);
+      const row = req.assign!.rows.find((r) => r.id === a.weapon_id || r.id === `${a.weapon_id}_melee`)!;
+      assert.ok(row, `step ${i}: ${a.weapon_id}`);
+      const seq = req.assign!.submit({ [row.id]: String(a.target_id) }) as Action[];
+      const mine = seq.find((x) => x.weapon_id === row.id)!;
+      const after = ok(ctx, cloneValue(s) as State, mine);
+      ok(ctx, after, seq[seq.length - 1]); // CONFIRM_AND_RESOLVE_ATTACKS
+    } else {
+      const req = reqs.find((r) => r.dialog === (a.type === 'PILE_IN' ? 'PileInDialog' : 'ConsolidateDialog'));
+      assert.ok(req, `step ${i}: ${a.type} prompt (${reqs.map((r) => r.dialog)})`);
+      const mine = req.options.filter((o) => o.action.unit_id === a.unit_id);
+      assert.ok(mine.length > 0, `step ${i}: ${a.unit_id} offered`);
+      if (a.chosen_objective) assert.ok(mine.some((o) => o.action.chosen_objective === a.chosen_objective), `step ${i}: objective ${a.chosen_objective} offered`);
+      // The board supplies the movements (Godot's recorded ones here); the option is the one Godot took
+      // (its objective), else the first the engine accepts with those movements.
+      const opt = mine.find((o) => o.action.chosen_objective === a.chosen_objective) ?? mine.find((o) => engineAccepts(ctx, s, { ...o.action, player: a.player, movements: a.movements })) ?? mine[0];
+      ok(ctx, cloneValue(s) as State, { ...opt.action, player: a.player, movements: a.movements });
+    }
+    seen[a.type as keyof typeof seen]++;
+  });
+  // Every recorded fight move / attack the segment replay reached (all segments are exact: all of them).
+  const count = (t: string): number => source.steps.filter((st, k) => st.action?.type === t && caps.has(k - 1)).length;
+  assert.deepEqual(seen, { PILE_IN: count('PILE_IN'), ASSIGN_ATTACKS: count('ASSIGN_ATTACKS'), CONSOLIDATE: count('CONSOLIDATE') });
+  assert.ok(seen.PILE_IN > 0 && seen.ASSIGN_ATTACKS > 0 && seen.CONSOLIDATE > 0);
+});
+
+// ── the board-move contract (agreed with @w40k/board) ────────────────────
+
+test('board moves: the pile-in prompt hands the board a BoardMove; drafts are judged by the engine; Confirm sends the move', () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const i = source.steps.findIndex((st, k) => st.action?.type === 'PILE_IN' && caps.has(k - 1));
+  const a = source.steps[i].action as Action & { movements: { [k: string]: { x: number; y: number } } };
+  const s = caps.get(i - 1)!;
+  const moves: unknown[] = [];
+  const sent: Action[] = [];
+  const req = pendingRequests(ctx, s).find((r) => r.dialog === 'PileInDialog')!;
+  const only = { ...req, options: req.options.filter((o) => o.action.unit_id === a.unit_id) };
+  const p = mountPrompt(docHost(), { ctx, state: s, viewer: Number(a.player) }, { onAction: (x) => sent.push(x), onBoardMove: (m) => moves.push(m) }, only);
+  // One board move: active at once, handed to the board.
+  assert.equal(moves.length, 1);
+  const move = p.boardMove()!;
+  assert.equal(move.kind, 'pile_in');
+  assert.equal(move.unitId, a.unit_id);
+  const confirm = p.el.querySelector('[data-uk-submit="board"]') as unknown as HTMLElement;
+  assert.ok(confirm.hasAttribute('disabled'));
+  // A model dragged 20" away: the engine refuses it; Confirm stays off and nothing is sent.
+  const [idx, pos] = Object.entries(a.movements)[0];
+  const far = p.setDraft({ [idx]: { x: pos.x + 800, y: pos.y } })!;
+  assert.equal(far.valid, false);
+  assert.ok(far.errors.length > 0);
+  assert.equal(p.el.querySelector('[data-uk-board-status]')?.getAttribute('data-uk-valid'), 'false');
+  assert.ok(confirm.hasAttribute('disabled'));
+  confirm.click();
+  assert.equal(sent.length, 0);
+  // Godot's own movements: legal; Confirm sends the PILE_IN with them, and the engine applies it.
+  assert.equal(p.setDraft(a.movements)?.valid, true);
+  assert.ok(!confirm.hasAttribute('disabled'));
+  confirm.click();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].type, 'PILE_IN');
+  assert.deepEqual(sent[0].movements, a.movements);
+  ok(ctx, cloneValue(s) as State, sent[0]);
+  p.destroy();
+  assert.equal(moves[moves.length - 1], null, 'destroy ends the board move');
+});
+
+test('board moves: an Objective Consolidation option carries its objective into the move', () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const i = source.steps.findIndex((st, k) => st.action?.type === 'CONSOLIDATE' && st.action.chosen_objective && caps.has(k - 1));
+  assert.ok(i > 0, 'a recorded objective consolidation');
+  const a = source.steps[i].action as Action & { movements: State; chosen_objective: string };
+  const s = caps.get(i - 1)!;
+  const req = pendingRequests(ctx, s).find((r) => r.dialog === 'ConsolidateDialog')!;
+  const opt = req.options.find((o) => o.board?.objective === a.chosen_objective && o.action.unit_id === a.unit_id)!;
+  assert.ok(opt, `objective ${a.chosen_objective} offered as a board move`);
+  assert.equal(opt.board!.validate(a.movements).valid, true);
+  const sent = opt.board!.action(a.movements);
+  assert.equal(sent.chosen_objective, a.chosen_objective);
+  ok(ctx, cloneValue(s) as State, { ...sent, player: a.player });
+});

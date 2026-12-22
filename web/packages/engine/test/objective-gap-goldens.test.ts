@@ -28,7 +28,8 @@ test('golden: exported from Godot at edition 11, every bundle, both case kinds',
 const bundles = new Map<string, any>();
 function snapshot(file: string, key: string): Dict {
   if (!bundles.has(file)) {
-    const u = oracleBundleUrl(file); // the 2.0.0 recording the Godot golden was exported against
+    // Snapshot-indexed: the recording the golden was exported against (2.0.0 for the re-recorded cf games).
+    const u = oracleBundleUrl(file);
     if (u === null) throw new Error(`bundle not found: ${file}`);
     bundles.set(file, gz(u));
   }

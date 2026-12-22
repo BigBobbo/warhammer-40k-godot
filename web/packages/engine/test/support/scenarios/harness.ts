@@ -11,6 +11,7 @@
 // UI steps never reach this file: the converter (convert.ts) cuts a scenario
 // at its first state-changing UI step.
 
+import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } from '../../../src/rules/attached.ts';
 import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts';
 import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
@@ -324,6 +325,10 @@ export class ScenarioRun {
             if (Number(run.state.meta.phase) !== Phase.CHARGE) throw new UnsupportedScript('get_eligible_charge_units outside the Charge phase');
             return eligibleChargeUnits(run.ctx, run.state);
         }
+        // DeploymentPhase.get_undeployed_unit_names (Y2, src/phases/setup/deployment.ts)
+        if (n === 'get_undeployed_unit_names') return deploymentUndeployedUnitNames(run.state, a.length > 0 ? Number(a[0]) : 0);
+        // ChargePhase.get_eligible_charge_units (Y5, src/phases/charge/phase.ts)
+        if (Number(run.state.meta.phase) === Phase.CHARGE && n === 'get_eligible_charge_units') return eligibleChargeUnits(run.ctx, run.state);
         // ScoringPhase._get_incoherent_human_units (Y1, src/phases/scoring/scoring.ts)
         if (Number(run.state.meta.phase) === Phase.SCORING && n === '_get_incoherent_human_units') return incoherentHumanUnits(run.ctx, run.state);
         // FightPhase queries (src/phases/fight/preview.ts)

@@ -1,14 +1,4 @@
 {
- "custodian_charge_congested_ovals": {
-  "outcome": "blocked",
-  "at": 6,
-  "cause": "the AI plays on into a phase the AI driver cannot act in yet (get_available_actions for SCORING: Y1 (ScoringPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)))"
- },
- "horde_movement": {
-  "outcome": "blocked",
-  "at": 1,
-  "cause": "the AI plays on into a phase the AI driver cannot act in yet (get_available_actions for SHOOTING: Y4 (ShootingPhase.get_available_actions) (give the PhaseHandler an availableActions(ctx, state)))"
- },
  "vehicle_collision_toggle": {
   "outcome": "unsupported",
   "at": 4,

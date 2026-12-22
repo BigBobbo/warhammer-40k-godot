@@ -2,7 +2,7 @@
 // UI write into hashed state that godot-ui-effects.ts documents: browser-safe
 // (the caller passes the LoadoutContext, e.g. ctx.data.loadout).
 
-import { getSpecialWeaponModelIds } from '../data/loadout/index.ts';
+import { ensureLoadoutResolved } from '../data/loadout/index.ts';
 import type { LoadoutContext } from '../data/loadout/index.ts';
 import { Phase, UnitStatus } from '../state/schema.ts';
 import { createContext, PhaseRegistry } from '../core/registry.ts';
@@ -31,7 +31,9 @@ export function stampTokenLoadouts(state: State, ctx: LoadoutContext): string[] 
     const u = units[id];
     if (!hasTokens(u) || (u.models ?? []).length < 2) continue;
     const before = u._loadout_version;
-    getSpecialWeaponModelIds(u, ctx);
+    // Godot's token draw calls get_special_weapon_model_ids, whose only write is this resolve
+    // (the signatures it computes are discarded): resolve directly, bit-identical (AI4).
+    ensureLoadoutResolved(u, ctx);
     if (u._loadout_version !== before) out.push(id);
   }
   return out;

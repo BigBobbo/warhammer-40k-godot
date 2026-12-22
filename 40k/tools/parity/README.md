@@ -318,6 +318,14 @@ g25–g32, one per pairing).
   `flags.movement_active` that no BEGIN_* set. Godot's erase ignores absent
   keys; the diff-only test allows exactly that pair as a no-op in
   `replay-astartes/` (g29, g32) and still requires every hash.
+- **Recorded (2026-12-22) with exporter 2.1.0** from a08ded1: all 21 completed
+  5 rounds (20,794 actions), each re-exported (`--suffix=.rerun`) and IDENTICAL
+  under `compare_bundles.py`; every one replays hash-exact in recorded mode and
+  through the diff applier. The 14 that also had a 2.0.0 recording (g25–g38)
+  differ from it only by the inserted phase-completing actions
+  (`compare_phase_completions.py`). `replay-astartes/` commits 12 of them
+  (11.84 MB: all 8 pairings, 11 of the 15 matchups); the other 9 are
+  manifest-only with sha256 (21.7 MB in all).
 - Results, per-game table and coverage: `batch-report-sm-sw.md` (summary in
   `batch-report.md`).
 
