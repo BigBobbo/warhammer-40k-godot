@@ -16,6 +16,7 @@
 // Custodes / SM follow-ups whose bodies are Phase 3 (Z1-Z5) raise
 // UnportedRuleError naming their owner.
 
+import { assaultDisembarkGate, processSkipAssaultDisembark, validateSkipAssaultDisembark } from './assault-disembark.ts';
 import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -219,9 +220,9 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
   if (!type.startsWith('DEBUG_')) {
     const rmGate = reactiveMoveGate(state, action);
     if (rmGate !== null && !rmGate.valid) return rmGate;
-    if (rmGate === null && Object.keys(l._ork11e_assault_disembark ?? {}).length > 0) {
-      return unported(Mv.CODEX_ORKS, 'MovementPhase._ork11e_followup_gate (READIED BRAWLERS assault disembark)', type);
-    }
+    // The READIED BRAWLERS half (./assault-disembark.ts).
+    const adGate = rmGate === null ? assaultDisembarkGate(state, action) : null;
+    if (adGate !== null && !adGate.valid) return adGate;
   }
   switch (type) {
     case 'BEGIN_NORMAL_MOVE':
@@ -294,8 +295,7 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
       if (!l._awaiting_scatter) return invalid('Not awaiting Scatter! decision');
       return unported(Mv.CODEX_ORKS, `MovementPhase ${type}`);
     case 'SKIP_ASSAULT_DISEMBARK':
-      if (Object.keys(l._ork11e_assault_disembark ?? {}).length === 0) return invalid('No READIED BRAWLERS assault disembark is in progress');
-      return unported(Mv.CODEX_ORKS, 'MovementPhase._validate_skip_assault_disembark');
+      return validateSkipAssaultDisembark(state, action);
     case 'END_COMMAND':
       return { valid: true };
   }
@@ -370,6 +370,8 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       return Mv.processApplyPivotCost(m, action);
     case 'BEGIN_SURGE_MOVE':
       return Tr.processBeginSurgeMove(m, action);
+    case 'SKIP_ASSAULT_DISEMBARK':
+      return processSkipAssaultDisembark(m, action);
     case 'END_COMMAND':
       return result(true, []);
   }
