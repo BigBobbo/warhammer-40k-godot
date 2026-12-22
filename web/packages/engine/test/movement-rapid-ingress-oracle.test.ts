@@ -20,7 +20,8 @@ import { movementPhase } from '../src/phases/movement/index.ts';
 import { Phase } from '../src/state/schema.ts';
 
 type Dict = { [k: string]: any };
-const DIRS = ['./fixtures/replay/', './fixtures/replay-astartes/'].map((d) => new URL(d, import.meta.url));
+// replay-legacy-2.0: the exporter 2.0.0 recordings R1 re-recorded as 2.1.0 (both corpora are covered).
+const DIRS = ['./fixtures/replay/', './fixtures/replay-astartes/', './fixtures/replay-legacy-2.0/'].map((d) => new URL(d, import.meta.url));
 const files = DIRS.flatMap((d) => readdirSync(fileURLToPath(d)).filter((f) => f.endsWith('.json.gz')).map((f) => new URL(f, d)));
 
 const near = (a: unknown, b: unknown): boolean => {

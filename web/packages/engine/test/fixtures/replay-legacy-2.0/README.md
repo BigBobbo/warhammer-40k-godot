@@ -21,3 +21,9 @@ Also here: `g25`, `g26`, `g28`, `g30` (Space Marines / Space Wolves) as recorded
 re-recordings; `godot-sw-stratagem-goldens.json.gz` was exported against these copies
 (`sw11e-stratagem-goldens.test.ts`, via `oracleBundleUrl`).
 
+
+Also `g27` and `g29` (Space Marines), restored from 6061877 (sha256 as in that
+`replay-astartes/MANIFEST.json`: 617db7f3… / 8c93d947…): `godot-sm11e-hook-goldens.json.gz`
+was exported against the 2.0.0 recordings of g25-g30 / g32 (snapshot indices; `sm11e-hook-goldens.test.ts`
+and `sw11e-hook-goldens.test.ts` read them via `oracleBundleUrl`). g32's 2.1.0 re-recording
+holds the same states at the golden's snapshots, so it is not kept here.

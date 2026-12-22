@@ -272,7 +272,7 @@ export function drive(spec: DriveSpec): DriveResult {
   let entryCompletionPending = spec.entryCompletionPending === true && mode === 'engine' && source.recordsPhaseCompletions === true;
   let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
   /** The mismatch as set by the hash-point observer (a call, so control-flow narrowing of `mismatch` does not apply). */
-  const currentMismatch = () => mismatch;
+  const currentMismatch = (): typeof mismatch => mismatch;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {
       if (mismatch || cursor > end) return;

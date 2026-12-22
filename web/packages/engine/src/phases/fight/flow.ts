@@ -43,6 +43,7 @@ import {
 import { fodIntercept, fodRemove, fodRemoveAll, checkKillDiffs } from './kill.ts';
 import { unported } from '../unported.ts';
 import { stagedFightBegin, processRollDiceInteractive } from './staged.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 export type Result = ProcessResult & Dict;
 
@@ -53,7 +54,7 @@ export function createResult(success: boolean, changes: Change[] = [], error = '
 }
 
 function decision(rt: FightRt, kind: DecisionKind, player: number, data: Dict): void {
-  rt.tx.emit({ type: 'decision_required', kind, player, data: structuredClone(data) });
+  rt.tx.emit({ type: 'decision_required', kind, player, data: cloneStructured(data) });
 }
 
 /**
@@ -117,17 +118,17 @@ export function ork11eResumeAfterFightStart(rt: FightRt): Result {
 
 /** _initialize_fight_sequence */
 export function initializeFightSequence(rt: FightRt): void {
-  rt.log(`Checking ${Object.keys(rt.units()).length} units for combat eligibility`);
+  rt.log(() => `Checking ${Object.keys(rt.units()).length} units for combat eligibility`);
   rt.L.current_selecting_player = other(rt.activePlayer());
   const begun = sequencerBegin(rt.moveEnv, rt.state, rt.activePlayer());
   const ns = nextSelection(rt.moveEnv, begun, rt.state);
   rt.L.sequencer_11e = ns.state;
   if (!ns.selection.done) rt.L.current_selecting_player = ns.selection.player;
-  rt.log(`[11e] FightSequencer: ${ns.selection.step} step, Player ${ns.selection.player} picks from ${gdArr(ns.selection.candidates)}`);
+  rt.log(() => `[11e] FightSequencer: ${ns.selection.step} step, Player ${ns.selection.player} picks from ${gdArr(ns.selection.candidates)}`);
   stampFightEligibility(rt);
   rt.log('=== FIGHT PHASE INITIALIZATION ===');
-  rt.log(`Active Player: ${rt.activePlayer()}`);
-  rt.log(`Selecting Player (starts first): ${rt.L.current_selecting_player}`);
+  rt.log(() => `Active Player: ${rt.activePlayer()}`);
+  rt.log(() => `Selecting Player (starts first): ${rt.L.current_selecting_player}`);
   setEngagementFlags(rt);
   startFightPhaseAfterStartRules(rt);
 }
@@ -137,7 +138,7 @@ export function startFightPhaseAfterStartRules(rt: FightRt): Result {
   if (!rt.L._fight_phase_start_window_opened) {
     rt.L._fight_phase_start_window_opened = true;
     if (windows(rt, () => openStratagemWindowBothPlayers(rt.w, 'fight_phase_start', { phase: 'fight' }, '_resume_after_fight_phase_start_window'))) {
-      rt.log(`[11e 12.01] start of the Fight phase — waiting for Player ${getPendingStratagemWindowDecider(rt.state)}'s fight_phase_start decision`);
+      rt.log(() => `[11e 12.01] start of the Fight phase — waiting for Player ${getPendingStratagemWindowDecider(rt.state)}'s fight_phase_start decision`);
       return createResult(true, consumeWindowDiffs(rt.w));
     }
   }
@@ -157,7 +158,7 @@ export function resumeAfterFightPhaseStartWindow(rt: FightRt): Result {
 function checkForCombats(rt: FightRt): void {
   const c = combatants(rt);
   if (c.length === 0) rt.log('No units in combat, ready to end fight phase');
-  else rt.log(`Found ${c.length} unit(s) in combat`);
+  else rt.log(() => `Found ${c.length} unit(s) in combat`);
 }
 
 /** _combatants_11e: still-eligible first, then already-fought (attached characters folded). */
@@ -208,7 +209,7 @@ function remainingUnits(rt: FightRt): Dict {
 
 /** _fight_group_melee_weapons: the chosen unit's keys plain, attached characters' prefixed "<id>:". Stamps loadouts like Godot. */
 function groupMeleeWeapons(rt: FightRt, unitId: string): Dict {
-  const out: Dict = structuredClone(getUnitMeleeWeapons(unitId, rt.state, rt.loadout));
+  const out: Dict = cloneStructured(getUnitMeleeWeapons(unitId, rt.state, rt.loadout));
   for (const cid of attachedCharIds(rt, unitId)) {
     const cw = getUnitMeleeWeapons(cid, rt.state, rt.loadout);
     for (const k of Object.keys(cw)) out[`${cid}:${k}`] = cw[k];
@@ -247,22 +248,22 @@ function dialogData(rt: FightRt, eligible: Dict): Dict {
 export function buildFightSelectionDialogDataInternal(rt: FightRt): Dict {
   rt.log('=== REQUESTING FIGHT SELECTION ===');
   const eligible = eligibleUnitsForSelection(rt);
-  rt.log(`Eligible Units: ${Object.keys(eligible).length}`);
+  rt.log(() => `Eligible Units: ${Object.keys(eligible).length}`);
   return dialogData(rt, eligible);
 }
 
 /** _build_fight_selection_dialog_data: switches to the opponent when the picker has nothing; {} when the Fight step is over. */
 export function buildFightSelectionDialogData(rt: FightRt): Dict {
   rt.log('=== REQUESTING FIGHT SELECTION ===');
-  rt.log(`Current Subphase: ${subphaseString(rt)}`);
-  rt.log(`Selecting Player: ${rt.L.current_selecting_player}`);
+  rt.log(() => `Current Subphase: ${subphaseString(rt)}`);
+  rt.log(() => `Selecting Player: ${rt.L.current_selecting_player}`);
   let eligible = eligibleUnitsForSelection(rt);
-  rt.log(`Eligible Units: ${Object.keys(eligible).length}`);
+  rt.log(() => `Eligible Units: ${Object.keys(eligible).length}`);
   if (Object.keys(eligible).length === 0) {
-    rt.log(`No eligible units for Player ${rt.L.current_selecting_player}, switching...`);
+    rt.log(() => `No eligible units for Player ${rt.L.current_selecting_player}, switching...`);
     switchSelectingPlayer(rt);
     eligible = eligibleUnitsForSelection(rt);
-    rt.log(`After switch, Player ${rt.L.current_selecting_player} has ${Object.keys(eligible).length} eligible units`);
+    rt.log(() => `After switch, Player ${rt.L.current_selecting_player} has ${Object.keys(eligible).length} eligible units`);
     if (Object.keys(eligible).length === 0) {
       rt.log('Still no eligible units — Fight step complete');
       return {};
@@ -289,7 +290,7 @@ export function switchSelectingPlayer(rt: FightRt): void {
   rt.L.sequencer_11e = ns.state;
   if (!ns.selection.done) {
     rt.L.current_selecting_player = ns.selection.player;
-    rt.log(`[11e] Next: Player ${ns.selection.player} picks in the ${ns.selection.step} step (${gdArr(ns.selection.candidates)})`);
+    rt.log(() => `[11e] Next: Player ${ns.selection.player} picks in the ${ns.selection.step} step (${gdArr(ns.selection.candidates)})`);
   } else {
     rt.L.sequencer_11e = ns.state;
   }
@@ -315,15 +316,15 @@ export function processSelectFighter(rt: FightRt, action: Dict): Result {
   if (seq !== null) {
     const ft = selectToFight(rt.moveEnv, seq, fid, rt.state);
     rt.L.sequencer_11e = ft.state;
-    rt.log(`[11e] ${fid} selected to fight — types: ${gdArr(ft.fight_types)}`);
+    rt.log(() => `[11e] ${fid} selected to fight — types: ${gdArr(ft.fight_types)}`);
     stampFightEligibility(rt);
   }
-  rt.log(`Player ${rt.L.current_selecting_player} selects ${metaName(rt.unit(fid), fid)} to fight`);
+  rt.log(() => `Player ${rt.L.current_selecting_player} selects ${metaName(rt.unit(fid), fid)} to fight`);
   // FactionAbilityManager.process_try_dat_button: the 10e Dread Mob rule; returns at edition 11.
   const fighterOwner = gdInt(get(rt.unit(fid), 'owner', rt.L.current_selecting_player));
   const stfCtx = { phase: 'fight', unit_id: fid };
   if (windows(rt, () => openStratagemWindow(rt.w, fighterOwner, 'unit_selected_to_fight', stfCtx, '_resume_after_selected_to_fight_window'))) {
-    rt.log(`Waiting for Player ${fighterOwner}'s unit_selected_to_fight stratagem decision for ${fid}`);
+    rt.log(() => `Waiting for Player ${fighterOwner}'s unit_selected_to_fight stratagem decision for ${fid}`);
     return createResult(true, consumeWindowDiffs(rt.w));
   }
   const after = afterSelectedToFightWindows(rt, fid);
@@ -342,7 +343,7 @@ function afterSelectedToFightWindows(rt: FightRt, fighterId: string): Result {
   rt.L.active_fighter_id = fighterId;
   const epic = isEpicChallengeAvailable(rt.ctx, rt.state, rt.L.current_selecting_player, fighterId);
   if (epic.available) {
-    rt.log(`EPIC CHALLENGE available for ${fighterId} (CHARACTER unit)`);
+    rt.log(() => `EPIC CHALLENGE available for ${fighterId} (CHARACTER unit)`);
     offerEpicChallenge(rt, fighterId, rt.L.current_selecting_player);
     return createResult(true, [], '', { trigger_epic_challenge: true, epic_challenge_unit_id: fighterId, epic_challenge_player: rt.L.current_selecting_player });
   }
@@ -353,7 +354,7 @@ function afterSelectedToFightWindows(rt: FightRt, fighterId: string): Result {
 export function processCancelFighterSelection(rt: FightRt, action: Dict): Result {
   const uid = String(get(action, 'unit_id', rt.L.active_fighter_id));
   closeEpicChallenge(rt);
-  rt.log(`[11e 12.04] Activation of ${metaName(rt.unit(uid), uid)} cancelled before any attacks — back to fighter selection`);
+  rt.log(() => `[11e 12.04] Activation of ${metaName(rt.unit(uid), uid)} cancelled before any attacks — back to fighter selection`);
   rt.L.active_fighter_id = '';
   for (const gid of groupIds(rt, uid)) delete rt.L._ork11e_selected_to_fight[gid];
   rt.L.selected_weapon_id = '';
@@ -374,7 +375,7 @@ export function processCancelFighterSelection(rt: FightRt, action: Dict): Result
 export function processSelectMeleeWeapon(rt: FightRt, action: Dict): Result {
   rt.L.selected_weapon_id = String(get(action, 'weapon_id', ''));
   eligibleMeleeTargets(rt, String(get(action, 'unit_id', '')));
-  rt.log(`Selected weapon ${rt.L.selected_weapon_id} for ${String(get(action, 'unit_id', ''))}`);
+  rt.log(() => `Selected weapon ${rt.L.selected_weapon_id} for ${String(get(action, 'unit_id', ''))}`);
   return createResult(true, []);
 }
 
@@ -394,13 +395,13 @@ export function proceedToFightMoves(rt: FightRt, unitId: string): Result {
       if (truthy(get(seq.engaged_at_step_start, String(cid), false))) engagedAtStart = true;
     }
     overrun = !engagedNow || !engagedAtStart;
-    rt.log(`[11e 12.05/12.06] ${unitId} fight check — Attached unit engaged now: ${engagedNow}, at step start: ${engagedAtStart}`);
+    rt.log(() => `[11e 12.05/12.06] ${unitId} fight check — Attached unit engaged now: ${engagedNow}, at step start: ${engagedAtStart}`);
   }
   if (truthy(get(flagsOf(rt.unit(unitId)), 'overrun_pile_in_made_this_phase', false))) overrun = false;
   if (overrun) {
     rt.L.overrun_pile_in_unit_11e = unitId;
     writeFlag(rt, unitId, 'selected_for_overrun_fight', true);
-    rt.log(`[11e 12.06] ${unitId} makes an OVERRUN fight — one additional pile-in move`);
+    rt.log(() => `[11e 12.06] ${unitId} makes an OVERRUN fight — one additional pile-in move`);
     decision(rt, 'pile_in', gdInt(get(rt.unit(unitId), 'owner', 0)), { unit_id: unitId, max_distance: 3.0 });
     return createResult(true, [], '', { trigger_pile_in: true, pile_in_unit_id: unitId, pile_in_distance: 3.0 });
   }
@@ -413,7 +414,7 @@ export function requestAttackAssignment(rt: FightRt, unitId: string, result: Res
   if (pending.length > 0) rt.apply(pending);
   const targets = eligibleMeleeTargets(rt, unitId);
   if (Object.keys(targets).length === 0) {
-    rt.log(`[11e] ${unitId} has no enemies within Engagement Range after its fight moves — no attacks possible, activation ends`);
+    rt.log(() => `[11e] ${unitId} has no enemies within Engagement Range after its fight moves — no attacks possible, activation ends`);
     return finishFightActivation(rt, result);
   }
   decision(rt, 'attack_assignment', gdInt(get(rt.unit(unitId), 'owner', 0)), { unit_id: unitId, targets });
@@ -464,7 +465,7 @@ export function beginPileInStep(rt: FightRt): Result {
   rt.L.pile_in_step_11e = STEP_ACTIVE;
   rt.L.pile_in_done_players_11e = {};
   rt.L.piling_in_player_11e = rt.activePlayer();
-  rt.log(`[11e 12.02] PILE IN step begins — Player ${rt.L.piling_in_player_11e} (active) first`);
+  rt.log(() => `[11e 12.02] PILE IN step begins — Player ${rt.L.piling_in_player_11e} (active) first`);
   return advancePileInStep(rt, createResult(true, []));
 }
 
@@ -484,7 +485,7 @@ export function advancePileInStep(rt: FightRt, result: Result): Result {
     }
     if (!rt.L.pile_in_done_players_11e[String(p)]) {
       rt.L.pile_in_done_players_11e[String(p)] = true;
-      rt.log(`[11e 12.02] Player ${p}'s pile-in half complete`);
+      rt.log(() => `[11e 12.02] Player ${p}'s pile-in half complete`);
     }
     const o = other(p);
     if (!rt.L.pile_in_done_players_11e[String(o)]) {
@@ -499,7 +500,7 @@ export function advancePileInStep(rt: FightRt, result: Result): Result {
       seq = snapshotStepStart(rt.moveEnv, seq, rt.state);
       rt.L.sequencer_11e = seq;
       const ids = Object.keys(seq.engaged_at_step_start).filter((k) => seq!.engaged_at_step_start[k]);
-      rt.log(`[11e 12.04] Fight step engagement snapshot (after Pile In): ${gdArr(ids)}`);
+      rt.log(() => `[11e 12.04] Fight step engagement snapshot (after Pile In): ${gdArr(ids)}`);
       stampFightEligibility(rt);
     }
     seq = seqOf(rt);
@@ -536,7 +537,7 @@ export function processPileIn(rt: FightRt, action: Dict): Result {
   const changes = moveChanges(rt, uid, movementsFromAction(action), rotationsFromAction(action), 'PILE_IN');
   rt.L.units_that_piled_in[uid] = true;
   for (const cid of attachedCharIds(rt, uid)) rt.L.units_that_piled_in[cid] = true;
-  rt.log(`Unit ${uid} piled in`);
+  rt.log(() => `Unit ${uid} piled in`);
   if (rt.L.pile_in_step_11e === STEP_ACTIVE) {
     rt.apply(changes);
     stampFightEligibility(rt);
@@ -554,7 +555,7 @@ export function processPileIn(rt: FightRt, action: Dict): Result {
 /** END_PILE_IN */
 export function processEndPileIn(rt: FightRt): Result {
   rt.L.pile_in_done_players_11e[String(rt.L.piling_in_player_11e)] = true;
-  rt.log(`[11e 12.02] Player ${rt.L.piling_in_player_11e} ends their pile-in half`);
+  rt.log(() => `[11e 12.02] Player ${rt.L.piling_in_player_11e} ends their pile-in half`);
   return advancePileInStep(rt, createResult(true, []));
 }
 
@@ -594,32 +595,32 @@ export function processAssignAttacks(rt: FightRt, action: Dict): Result {
   const wid = String(get(action, 'weapon_id', ''));
   const conflict = findOneWeaponRuleConflict(rt, wid, (get(action, 'attacking_models', []) ?? []) as unknown[], uid);
   if (conflict !== '') {
-    rt.log(`REJECTED assignment ${wid} → ${tid}: each model fights with only ONE melee weapon per activation ('${conflict}' already assigned)`);
+    rt.log(() => `REJECTED assignment ${wid} → ${tid}: each model fights with only ONE melee weapon per activation ('${conflict}' already assigned)`);
     rt.ctx.logger.warn(`[FightPhase] One-weapon rule: dropped ${wid} for ${uid} — '${conflict}' already assigned`);
     return createResult(true, []);
   }
-  rt.L.pending_attacks.push({ attacker: uid, target: tid, weapon: wid, models: structuredClone(get(action, 'attacking_models', []) ?? []) });
-  rt.log(`Assigned ${wid} attacks to ${tid}`);
+  rt.L.pending_attacks.push({ attacker: uid, target: tid, weapon: wid, models: cloneStructured(get(action, 'attacking_models', []) ?? []) });
+  rt.log(() => `Assigned ${wid} attacks to ${tid}`);
   return createResult(true, []);
 }
 
 /** CONFIRM_AND_RESOLVE_ATTACKS */
 export function processConfirmAndResolveAttacks(rt: FightRt): Result {
-  rt.L.confirmed_attacks = structuredClone(rt.L.pending_attacks);
-  rt.L._sw11e_fought_assignments = structuredClone(rt.L.confirmed_attacks);
+  rt.L.confirmed_attacks = cloneStructured(rt.L.pending_attacks);
+  rt.L._sw11e_fought_assignments = cloneStructured(rt.L.confirmed_attacks);
   rt.L._sw11e_dice_mark = rt.L.dice_log.length;
   rt.L.pending_attacks = [];
   autoInjectExtraAttacksWeapons(rt);
   autoAssignUnassignedModels(rt);
   // _show_mathhammer_predictions: a log line only (Mathhammer.analytic_forecast); not ported (model/ owns it).
-  rt.log(`Attack assignments confirmed for ${rt.L.active_fighter_id} - ready to roll dice!`);
+  rt.log(() => `Attack assignments confirmed for ${rt.L.active_fighter_id} - ready to roll dice!`);
   const etf = enemyTargetsUnitFightTargets(rt);
   if (etf.length > 0) {
     const fo = gdInt(get(rt.unit(rt.L.active_fighter_id), 'owner', rt.L.current_selecting_player));
     const decider = other(fo);
     const ectx = { phase: 'fight', attacker_unit_id: rt.L.active_fighter_id, target_unit_ids: etf };
     if (windows(rt, () => openStratagemWindow(rt.w, decider, 'enemy_targets_unit_fight', ectx, '_resume_after_enemy_targets_fight_window'))) {
-      rt.log(`Waiting for Player ${decider}'s enemy_targets_unit_fight stratagem decision (${rt.L.active_fighter_id} attacks ${gdArr(etf)})`);
+      rt.log(() => `Waiting for Player ${decider}'s enemy_targets_unit_fight stratagem decision (${rt.L.active_fighter_id} attacks ${gdArr(etf)})`);
       return createResult(true, consumeWindowDiffs(rt.w));
     }
   }
@@ -669,24 +670,24 @@ function autoInjectExtraAttacksForUnit(rt: FightRt, fighterId: string): void {
   if (target === '' && rt.L.confirmed_attacks.length > 0) target = String(get(rt.L.confirmed_attacks[0], 'target', ''));
   if (target !== '') {
     const t2 = reachableMeleeTargetFor(rt, fighterId, target);
-    if (t2 !== target) rt.log(`[19.03] ${fighterId} is not engaged with ${target} — its Extra Attacks swing at ${t2 !== '' ? t2 : 'nothing'}`);
+    if (t2 !== target) rt.log(() => `[19.03] ${fighterId} is not engaged with ${target} — its Extra Attacks swing at ${t2 !== '' ? t2 : 'nothing'}`);
     target = t2;
   }
   for (const w of ea) {
     const name = String(get(w, 'name', 'Unknown'));
     const wid = generateWeaponId(name, String(get(w, 'type', '')));
     if (assigned[wid]) {
-      rt.debug(`[FightPhase] T3-3: Extra Attacks weapon '${name}' already assigned, skipping`);
+      rt.debug(() => `[FightPhase] T3-3: Extra Attacks weapon '${name}' already assigned, skipping`);
       continue;
     }
     if (target === '') {
-      rt.debug(`[FightPhase] T3-3: No target available for Extra Attacks weapon '${name}'`);
+      rt.debug(() => `[FightPhase] T3-3: No target available for Extra Attacks weapon '${name}'`);
       continue;
     }
     rt.L.confirmed_attacks.push({ attacker: fighterId, weapon: wid, target });
-    rt.debug(`[FightPhase] T3-3: Auto-injected Extra Attacks weapon '${name}' → '${target}'`);
+    rt.debug(() => `[FightPhase] T3-3: Auto-injected Extra Attacks weapon '${name}' → '${target}'`);
   }
-  rt.log(`T3-3: Extra Attacks weapons auto-included for ${fighterId}`);
+  rt.log(() => `T3-3: Extra Attacks weapons auto-included for ${fighterId}`);
 }
 
 /**
@@ -741,10 +742,10 @@ function autoAssignForUnit(rt: FightRt, fighterId: string): void {
   if (target === '') return;
   const ct = reachableMeleeTargetFor(rt, fighterId, target);
   if (ct === '') {
-    rt.log(`[19.03] ${fighterId} is in no enemy's Engagement Range — no auto-assigned attacks for it`);
+    rt.log(() => `[19.03] ${fighterId} is in no enemy's Engagement Range — no auto-assigned attacks for it`);
     return;
   }
-  if (ct !== target) rt.log(`[19.03] ${fighterId} is not engaged with ${target} — its models swing at ${ct} instead`);
+  if (ct !== target) rt.log(() => `[19.03] ${fighterId} is not engaged with ${target} — its models swing at ${ct} instead`);
   target = ct;
   if (regular.length === 0) {
     if (fighterId === rt.L.active_fighter_id) return;
@@ -778,7 +779,7 @@ function autoAssignForUnit(rt: FightRt, fighterId: string): void {
   }
   for (const [wid, models] of extra) {
     rt.L.confirmed_attacks.push({ attacker: fighterId, weapon: wid, target, models });
-    rt.log(`Auto-assigned ${wid} for ${models.length} model(s) the unit's weapon pick left out → ${target}`);
+    rt.log(() => `Auto-assigned ${wid} for ${models.length} model(s) the unit's weapon pick left out → ${target}`);
   }
 }
 
@@ -787,7 +788,7 @@ function autoAssignGroupWeaponForUnit(rt: FightRt, fighterId: string, targetId: 
   if (isEmpty(unit)) return;
   const eligible = eligibleMeleeModelIndices(unit, rt.state);
   if (eligible.length === 0) {
-    rt.log(`[19.03] ${fighterId} (part of the Attached unit) has no model eligible to fight — no attacks from it`);
+    rt.log(() => `[19.03] ${fighterId} (part of the Attached unit) has no model eligible to fight — no attacks from it`);
     return;
   }
   const byIndex = meleeByIndex(getUnitMeleeWeapons(fighterId, rt.state, rt.loadout));
@@ -801,7 +802,7 @@ function autoAssignGroupWeaponForUnit(rt: FightRt, fighterId: string, targetId: 
   }
   for (const [wid, models] of byWeapon) {
     rt.L.confirmed_attacks.push({ attacker: fighterId, weapon: wid, target: targetId, models });
-    rt.log(`[19.03] ${metaName(rt.unit(fighterId), fighterId)} fights with the Attached unit: ${wid} for ${models.length} model(s) → ${targetId}`);
+    rt.log(() => `[19.03] ${metaName(rt.unit(fighterId), fighterId)} fights with the Attached unit: ${wid} for ${models.length} model(s) → ${targetId}`);
   }
 }
 
@@ -862,7 +863,7 @@ export function fightActivationWillStage(rt: FightRt): boolean {
 
 /** ROLL_DICE */
 export function processRollDice(rt: FightRt, action: Dict): Result {
-  const meleeAction = { type: 'FIGHT', actor_unit_id: rt.L.active_fighter_id, payload: { assignments: structuredClone(rt.L.confirmed_attacks) } };
+  const meleeAction = { type: 'FIGHT', actor_unit_id: rt.L.active_fighter_id, payload: { assignments: cloneStructured(rt.L.confirmed_attacks) } };
   const defenderHuman = isDefenderHumanPlayer(rt);
   let autoAlloc = rt.ctx.settings.autoAllocateWounds;
   if (rt.ctx.seats.networked) autoAlloc = false;
@@ -878,14 +879,14 @@ function processRollDiceAuto(rt: FightRt, meleeAction: Dict): Result {
   const result = resolveMeleeAttacks(rt.attackEnv, meleeAction, rt.state, rng);
   const diffs = (result.diffs ?? []) as Change[];
   if (diffs.length > 0) {
-    rt.debug(`[FightPhase] RulesEngine returned ${diffs.length} state changes`);
-    for (const d of diffs) rt.debug(`  - ${d.op}: ${d.path} = ${JSON.stringify(d.value)}`);
+    rt.debug(() => `[FightPhase] RulesEngine returned ${diffs.length} state changes`);
+    for (const d of diffs) rt.debug(() => `  - ${d.op}: ${d.path} = ${JSON.stringify(d.value)}`);
   }
   if (!result.success) return createResult(false, [], String(get(result, 'log_text', 'Melee combat failed')));
   for (const db of (result.dice ?? []) as Dict[]) rt.tx.emit({ type: 'dice_rolled', phase: FIGHT, dice: db });
   for (const a of rt.L.confirmed_attacks as Dict[]) rt.tx.emit({ type: 'attacks_resolved', unitId: rt.L.active_fighter_id, targetId: String(get(a, 'target', '')), melee: true, result: { success: true } });
   rt.L.confirmed_attacks = [];
-  rt.log(`Melee combat resolved for ${rt.L.active_fighter_id}`);
+  rt.log(() => `Melee combat resolved for ${rt.L.active_fighter_id}`);
   const final = createResult(true, diffs, '', { log_text: String(get(result, 'log_text', '')) });
   if (Object.prototype.hasOwnProperty.call(result, 'dice')) final.dice = result.dice;
   if (Object.prototype.hasOwnProperty.call(result, 'save_data_list')) final.save_data_list = result.save_data_list;
@@ -953,7 +954,7 @@ export function finishFightActivation(rt: FightRt, final: Result): Result {
     const entries: WindowEntry[] = [...swUhf];
     if (foughtOwner === rt.activePlayer() || sm11eEhf) entries.push({ player: decider, window_id: 'enemy_has_fought', ctx: ehfCtx });
     if (windows(rt, () => openStratagemWindows(rt.w, entries, '_cus11e_resume_after_enemy_has_fought', ehfCtx))) {
-      rt.log(`Waiting for Player ${getPendingStratagemWindowDecider(rt.state)}'s ${gdArr(entries.map((e) => e.window_id))} decision (${uid} has fought)`);
+      rt.log(() => `Waiting for Player ${getPendingStratagemWindowDecider(rt.state)}'s ${gdArr(entries.map((e) => e.window_id))} decision (${uid} has fought)`);
       changes.push(...consumeWindowDiffs(rt.w));
       final.changes = changes;
       return final;
@@ -972,21 +973,23 @@ export function resumeAfterEnemyHasFought(rt: FightRt, ctx: Dict): Result {
   return afterEnemyHasFoughtWindow(rt, String(get(ctx, 'enemy_unit_id', '')), createResult(true, []));
 }
 
+/** The units the Counter-Offensive offer (15.12) lists for `player` (StratagemManager.get_counter_offensive_eligible_units over the live FightSequencer). */
+export function counterOffensiveOfferUnits(rt: FightRt, player: number): Dict[] {
+  const seq = seqOf(rt);
+  const fe = seq !== null ? eligibleUnits(rt.moveEnv, seq, rt.state, player, false) : null;
+  return counterOffensiveEligibleUnits(rt.ctx, rt.state, player, rt.L.units_that_fought, fe);
+}
+
 /** _after_enemy_has_fought_window: the Counter-Offensive offer (15.12), then the next selection. */
 function afterEnemyHasFoughtWindow(rt: FightRt, unitId: string, final: Result): Result {
   const opp = other(gdInt(get(rt.unit(unitId), 'owner', 0)));
   let available = isCounterOffensiveAvailable(rt.ctx, rt.state, opp).available;
   if (opp === rt.activePlayer()) available = false;
-  let coEligible: Dict[] = [];
-  if (available) {
-    const seq = seqOf(rt);
-    const fe = seq !== null ? eligibleUnits(rt.moveEnv, seq, rt.state, opp, false) : null;
-    coEligible = counterOffensiveEligibleUnits(rt.ctx, rt.state, opp, rt.L.units_that_fought, fe);
-  }
+  const coEligible: Dict[] = available ? counterOffensiveOfferUnits(rt, opp) : [];
   if (coEligible.length > 0) {
     rt.L.awaiting_counter_offensive = true;
     rt.L.counter_offensive_player = opp;
-    rt.log(`COUNTER-OFFENSIVE available for Player ${opp} (${coEligible.length} eligible units)`);
+    rt.log(() => `COUNTER-OFFENSIVE available for Player ${opp} (${coEligible.length} eligible units)`);
     decision(rt, 'counter_offensive', opp, { eligible_units: coEligible });
     final.trigger_counter_offensive = true;
     final.counter_offensive_player = opp;
@@ -1022,7 +1025,7 @@ export function processSkipUnit(rt: FightRt, action: Dict): Result {
   }
   changes.push(...concatFrom(rt, 'on_unit_has_fought', 'OrkDetachments11e', uid));
   switchSelectingPlayer(rt);
-  rt.log(`Skipped unit ${uid}`);
+  rt.log(() => `Skipped unit ${uid}`);
   const result = createResult(true, changes);
   const d = buildFightSelectionDialogData(rt);
   if (!isEmpty(d)) return triggerFightSelection(rt, result, d, true);
@@ -1040,17 +1043,17 @@ export function processUseCounterOffensive(rt: FightRt, action: Dict): Result {
   const player = gdInt(get(action, 'player', rt.L.counter_offensive_player));
   const strat = useStratagem(rt.ctx, rt.state, rt.tx, player, 'counter_offensive', uid);
   if (!strat.success) return createResult(false, [], `Failed to use Counter-Offensive: ${String(get(strat, 'error', 'unknown'))}`);
-  rt.log(`Player ${player} uses COUNTER-OFFENSIVE — ${metaName(rt.unit(uid), uid)} fights next!`);
+  rt.log(() => `Player ${player} uses COUNTER-OFFENSIVE — ${metaName(rt.unit(uid), uid)} fights next!`);
   rt.L.awaiting_counter_offensive = false;
   rt.L.counter_offensive_unit_id = uid;
   rt.L.current_selecting_player = player;
   rt.L.active_fighter_id = uid;
   const seq = seqOf(rt);
   if (seq !== null) rt.L.sequencer_11e = markFought(seq, uid, rt.state);
-  rt.log(`Player ${player} selects ${metaName(rt.unit(uid), uid)} to fight (via COUNTER-OFFENSIVE)`);
+  rt.log(() => `Player ${player} selects ${metaName(rt.unit(uid), uid)} to fight (via COUNTER-OFFENSIVE)`);
   const sd = (strat.diffs ?? []) as Change[];
   if (isEpicChallengeAvailable(rt.ctx, rt.state, player, uid).available) {
-    rt.log(`EPIC CHALLENGE available for ${uid} (CHARACTER unit)`);
+    rt.log(() => `EPIC CHALLENGE available for ${uid} (CHARACTER unit)`);
     offerEpicChallenge(rt, uid, player);
     return createResult(true, sd, '', { trigger_epic_challenge: true, epic_challenge_unit_id: uid, epic_challenge_player: player });
   }
@@ -1062,7 +1065,7 @@ export function processUseCounterOffensive(rt: FightRt, action: Dict): Result {
 /** DECLINE_COUNTER_OFFENSIVE */
 export function processDeclineCounterOffensive(rt: FightRt, action: Dict): Result {
   const player = gdInt(get(action, 'player', rt.L.counter_offensive_player));
-  rt.log(`Player ${player} declined COUNTER-OFFENSIVE`);
+  rt.log(() => `Player ${player} declined COUNTER-OFFENSIVE`);
   rt.L.awaiting_counter_offensive = false;
   rt.L.counter_offensive_player = 0;
   switchSelectingPlayer(rt);
@@ -1080,7 +1083,7 @@ export function processUseEpicChallenge(rt: FightRt, action: Dict): Result {
   const player = gdInt(get(action, 'player', rt.L.current_selecting_player));
   const strat = useStratagem(rt.ctx, rt.state, rt.tx, player, 'epic_challenge', uid);
   if (!strat.success) return createResult(false, [], `Failed to use Epic Challenge: ${String(get(strat, 'reason', 'unknown'))}`);
-  rt.log(`Player ${player} uses EPIC CHALLENGE on ${metaName(rt.unit(uid), uid)} — melee attacks gain [PRECISION]`);
+  rt.log(() => `Player ${player} uses EPIC CHALLENGE on ${metaName(rt.unit(uid), uid)} — melee attacks gain [PRECISION]`);
   const pc: Change[] = [];
   for (const cid of groupIds(rt, uid)) if (hasKw(rt.unit(cid), 'CHARACTER')) pc.push({ op: 'set', path: `units.${cid}.flags.${FLAG_PRECISION_MELEE}`, value: true });
   if (pc.length === 0) pc.push({ op: 'set', path: `units.${uid}.flags.${FLAG_PRECISION_MELEE}`, value: true });
@@ -1095,7 +1098,7 @@ export function processUseEpicChallenge(rt: FightRt, action: Dict): Result {
 export function processDeclineEpicChallenge(rt: FightRt, action: Dict): Result {
   const uid = String(get(action, 'unit_id', rt.L.active_fighter_id));
   closeEpicChallenge(rt);
-  rt.log(`Player declined EPIC CHALLENGE for ${metaName(rt.unit(uid), uid)}`);
+  rt.log(() => `Player declined EPIC CHALLENGE for ${metaName(rt.unit(uid), uid)}`);
   return proceedToFightMoves(rt, uid);
 }
 
@@ -1152,7 +1155,7 @@ export function beginConsolidationStep(rt: FightRt): Result {
   if (seq !== null) {
     for (const uid of Object.keys(rt.units())) {
       if (eligibleToFight(rt.moveEnv, seq, uid, rt.state)) {
-        rt.log(`[11e 12.07] ${uid} did not fight (its player passed, p.74)`);
+        rt.log(() => `[11e 12.07] ${uid} did not fight (its player passed, p.74)`);
         seq = markFought(seq, uid);
         rt.L.sequencer_11e = seq;
         passed.push(...fightDoneChanges(rt, uid, false));
@@ -1162,7 +1165,7 @@ export function beginConsolidationStep(rt: FightRt): Result {
   }
   if (passed.length > 0) rt.apply(passed);
   rt.L.consolidating_player_11e = rt.activePlayer();
-  rt.log(`[11e 12.07] CONSOLIDATE step begins — Player ${rt.L.consolidating_player_11e} (active) first`);
+  rt.log(() => `[11e 12.07] CONSOLIDATE step begins — Player ${rt.L.consolidating_player_11e} (active) first`);
   return advanceConsolidationStep(rt, createResult(true, passed));
 }
 
@@ -1181,7 +1184,7 @@ export function advanceConsolidationStep(rt: FightRt, result: Result): Result {
     }
     if (!rt.L.consolidation_done_players_11e[String(p)]) {
       rt.L.consolidation_done_players_11e[String(p)] = true;
-      rt.log(`[11e 12.07] Player ${p}'s consolidation half complete`);
+      rt.log(() => `[11e 12.07] Player ${p}'s consolidation half complete`);
     }
     const o = other(p);
     if (!rt.L.consolidation_done_players_11e[String(o)]) {
@@ -1226,8 +1229,8 @@ export function processConsolidate(rt: FightRt, action: Dict): Result {
   const movements = movementsFromAction(action);
   const chosen = String(get(action, 'chosen_objective', ''));
   const toward = chosen !== '' ? ` toward ${consolidationObjectiveLabel(chosen)}` : '';
-  if (Object.keys(movements).length === 0) rt.log(`[11e 12.07] ${uid} consolidates${toward} — no models moved`);
-  else rt.log(`[11e 12.07] ${uid} consolidates${toward} — ${Object.keys(movements).length} model(s) moved`);
+  if (Object.keys(movements).length === 0) rt.log(() => `[11e 12.07] ${uid} consolidates${toward} — no models moved`);
+  else rt.log(() => `[11e 12.07] ${uid} consolidates${toward} — ${Object.keys(movements).length} model(s) moved`);
   const changes = moveChanges(rt, uid, movements, rotationsFromAction(action), 'CONSOLIDATE');
   rt.L.units_that_consolidated_11e[uid] = true;
   for (const cid of attachedCharIds(rt, uid)) rt.L.units_that_consolidated_11e[cid] = true;
@@ -1240,7 +1243,7 @@ export function processConsolidate(rt: FightRt, action: Dict): Result {
       forcedOwner = gdInt(get(rt.unit(fid), 'owner', 0));
       writeFlag(rt, fid, 'was_eligible_to_fight', true);
     }
-    rt.log(`[11e 12.08] Engaging Consolidation by ${uid} forces ${newly.length} enemy unit(s) to fight: ${gdArr(newly)}`);
+    rt.log(() => `[11e 12.08] Engaging Consolidation by ${uid} forces ${newly.length} enemy unit(s) to fight: ${gdArr(newly)}`);
     rt.L.current_selecting_player = forcedOwner;
     const d = buildFightSelectionDialogDataInternal(rt);
     rt.L._pending_fight_selection_data = d;
@@ -1265,7 +1268,7 @@ function scanNewlyEligibleAfterConsolidation(rt: FightRt, cuid: string, movement
   for (const u of Object.keys(units)) if (truthy(get(flagsOf(units[u]), 'was_eligible_to_fight', false))) already[u] = true;
   const cu = (get(units, cuid, {}) ?? {}) as Dict;
   if (isEmpty(cu)) return newly;
-  const temp = structuredClone(cu) as Dict;
+  const temp = cloneStructured(cu) as Dict;
   const tm = modelsOf(temp);
   for (let i = 0; i < tm.length; i++) {
     const np = payloadForModel(cuid, movements, cuid, i, tm[i]);
@@ -1274,7 +1277,7 @@ function scanNewlyEligibleAfterConsolidation(rt: FightRt, cuid: string, movement
   for (const c of chars) {
     const cms = modelsOf((get(units, c, {}) ?? {}) as Dict);
     for (let i = 0; i < cms.length; i++) {
-      const cm = structuredClone(cms[i]);
+      const cm = cloneStructured(cms[i]);
       const cnp = payloadForModel(cuid, movements, c, i, cm);
       if (cnp !== null && cnp !== undefined) cm.position = posXY(cnp);
       tm.push(cm);
@@ -1313,10 +1316,10 @@ function scanNewlyEligibleAfterConsolidation(rt: FightRt, cuid: string, movement
     }
     if (now) {
       newly.push(id);
-      rt.log(`[11e 12.08] NEW FIGHT ELIGIBLE: ${metaName(u, id)} (player ${gdInt(owner)}) is now in engagement range after consolidation by ${cuid}`);
+      rt.log(() => `[11e 12.08] NEW FIGHT ELIGIBLE: ${metaName(u, id)} (player ${gdInt(owner)}) is now in engagement range after consolidation by ${cuid}`);
     }
   }
-  if (newly.length > 0) rt.log(`[11e 12.08] ${newly.length} unit(s) became newly eligible to fight after consolidation`);
+  if (newly.length > 0) rt.log(() => `[11e 12.08] ${newly.length} unit(s) became newly eligible to fight after consolidation`);
   else rt.log('[11e 12.08] No new units became eligible to fight after consolidation');
   return newly;
 }
@@ -1326,7 +1329,7 @@ const posXY = (p: unknown): Dict => ({ x: Number(get(p, 'x', 0)), y: Number(get(
 /** END_CONSOLIDATION */
 export function processEndConsolidation(rt: FightRt): Result {
   rt.L.consolidation_done_players_11e[String(rt.L.consolidating_player_11e)] = true;
-  rt.log(`[11e 12.07] Player ${rt.L.consolidating_player_11e} ends their consolidation half`);
+  rt.log(() => `[11e 12.07] Player ${rt.L.consolidating_player_11e} ends their consolidation half`);
   return advanceConsolidationStep(rt, createResult(true, []));
 }
 
@@ -1374,7 +1377,7 @@ export function processEndFight(rt: FightRt, action: Dict): Result {
   rt.log('Fight phase ending...');
   if (rt.L.pile_in_step_11e === STEP_ACTIVE) {
     rt.L.pile_in_done_players_11e[String(rt.L.piling_in_player_11e)] = true;
-    rt.log(`[11e 12.02] Player ${rt.L.piling_in_player_11e} ends their pile-in half via END_FIGHT`);
+    rt.log(() => `[11e 12.02] Player ${rt.L.piling_in_player_11e} ends their pile-in half via END_FIGHT`);
     return endFightLog(advancePileInStep(rt, createResult(true, [])), 'Finished Pile In (12.02)');
   }
   if (rt.L.consolidation_step_11e === STEP_NOT_STARTED) {
@@ -1384,7 +1387,7 @@ export function processEndFight(rt: FightRt, action: Dict): Result {
       const passing = gdInt(get(action, 'player', status.selecting_player));
       const ps = passSelection(rt.moveEnv, seq, rt.state, passing);
       rt.L.sequencer_11e = ps.state;
-      rt.log(`[11e p.74] Player ${passing} passes — every eligible unit is more than 5" from all enemy units${ps.done ? ' — the Fight step ends' : ''}`);
+      rt.log(() => `[11e p.74] Player ${passing} passes — every eligible unit is more than 5" from all enemy units${ps.done ? ' — the Fight step ends' : ''}`);
       const text = 'Passed: every eligible unit is more than 5" from all enemy units (p.74)';
       if (!ps.done) return endFightLog(resumeFightStepAfterEnd(rt, createResult(true, [])), text);
       return endFightLog(beginConsolidationStep(rt), text);
@@ -1393,7 +1396,7 @@ export function processEndFight(rt: FightRt, action: Dict): Result {
   }
   if (rt.L.consolidation_step_11e === STEP_ACTIVE) {
     rt.L.consolidation_done_players_11e[String(rt.L.consolidating_player_11e)] = true;
-    rt.log(`[11e 12.07] Player ${rt.L.consolidating_player_11e} ends their consolidation half via END_FIGHT`);
+    rt.log(() => `[11e 12.07] Player ${rt.L.consolidating_player_11e} ends their consolidation half via END_FIGHT`);
     return endFightLog(advanceConsolidationStep(rt, createResult(true, [])), 'Finished Consolidation (12.07)');
   }
   return runEndOfFightTriggers(rt, createResult(true, []));
@@ -1436,7 +1439,7 @@ export function runEndOfFightTriggers(rt: FightRt, result: Result): Result {
   const sa = sweepingAdvanceEligibleUnits(rt);
   if (sa.length > 0 && !rt.L.awaiting_sweeping_advance) {
     rt.L.awaiting_sweeping_advance = true;
-    rt.L.sweeping_advance_pending_units = structuredClone(sa);
+    rt.L.sweeping_advance_pending_units = cloneStructured(sa);
     return offerSweepingAdvance(rt, result, sa[0]);
   }
   const ae = checkAcrobaticEscapeOrComplete(rt, (result.changes ?? []) as Change[]);
@@ -1453,7 +1456,7 @@ export function resumeAfterFightPhaseEndWindow(rt: FightRt): Result {
 // ── Sweeping Advance ────────────────────────────────────────────────────
 
 function offerSweepingAdvance(rt: FightRt, result: Result, first: Dict): Result {
-  rt.log(`SWEEPING ADVANCE: ${first.unit_name} (player ${first.player}) is eligible — offering ability`);
+  rt.log(() => `SWEEPING ADVANCE: ${first.unit_name} (player ${first.player}) is eligible — offering ability`);
   decision(rt, 'sweeping_advance', gdInt(first.player), first);
   result.trigger_sweeping_advance = true;
   result.sweeping_advance_unit_id = first.unit_id;
@@ -1484,14 +1487,14 @@ function sweepingAdvanceEligibleUnits(rt: FightRt): Dict[] {
     const unit = rt.unit(uid);
     if (isEmpty(unit)) continue;
     if (isOncePerBattleUsed(rt.state, uid, 'Sweeping Advance')) {
-      rt.log(`SWEEPING ADVANCE: ${uid} already used this battle — skipping`);
+      rt.log(() => `SWEEPING ADVANCE: ${uid} already used this battle — skipping`);
       continue;
     }
     if (unitDestroyed(unit)) continue;
     const inEng = isUnitInCombat(rt, unit);
     const md = Number(get(get(get(unit, 'meta', {}), 'stats', {}), 'move', 6));
     out.push({ unit_id: uid, unit_name: metaName(unit, uid), player: gdInt(get(unit, 'owner', 0)), in_engagement: inEng, move_distance: md });
-    rt.log(`SWEEPING ADVANCE: ${metaName(unit, uid)} eligible (in_engagement=${inEng}, move=${md}")`);
+    rt.log(() => `SWEEPING ADVANCE: ${metaName(unit, uid)} eligible (in_engagement=${inEng}, move=${md}")`);
   }
   return out;
 }
@@ -1502,7 +1505,7 @@ export function processSweepingAdvance(rt: FightRt, action: Dict): Result {
   const movements = (get(action, 'movements', {}) ?? {}) as Dict;
   const unit = rt.unit(uid);
   const inEng = isUnitInCombat(rt, unit);
-  rt.log(`SWEEPING ADVANCE: ${metaName(unit, uid)} performs ${inEng ? 'Fall Back' : 'Normal Move'}`);
+  rt.log(() => `SWEEPING ADVANCE: ${metaName(unit, uid)} performs ${inEng ? 'Fall Back' : 'Normal Move'}`);
   const changes: Change[] = [];
   for (const k of Object.keys(movements)) {
     const p = posXY(movements[k]);
@@ -1517,7 +1520,7 @@ export function processSweepingAdvance(rt: FightRt, action: Dict): Result {
 /** DECLINE_SWEEPING_ADVANCE */
 export function processDeclineSweepingAdvance(rt: FightRt, action: Dict): Result {
   const uid = String(get(action, 'unit_id', ''));
-  rt.log(`SWEEPING ADVANCE: ${uid !== '' ? metaName(rt.unit(uid), uid) : ''} declined`);
+  rt.log(() => `SWEEPING ADVANCE: ${uid !== '' ? metaName(rt.unit(uid), uid) : ''} declined`);
   rt.L.sweeping_advance_pending_units = (rt.L.sweeping_advance_pending_units as Dict[]).filter((u) => u.unit_id !== uid);
   return afterSweepingAdvance(rt, []);
 }
@@ -1550,9 +1553,9 @@ function checkAcrobaticEscapeOrComplete(rt: FightRt, changes: Change[]): Result 
   const ae = acrobaticEscapeEligibleUnits(rt);
   if (ae.length === 0) return null;
   rt.L.awaiting_acrobatic_escape = true;
-  rt.L.acrobatic_escape_pending_units = structuredClone(ae);
+  rt.L.acrobatic_escape_pending_units = cloneStructured(ae);
   const first = ae[0];
-  rt.log(`ACROBATIC ESCAPE: ${first.unit_name} (player ${first.player}) is eligible — D6 roll = ${first.move_distance}" — offering ability`);
+  rt.log(() => `ACROBATIC ESCAPE: ${first.unit_name} (player ${first.player}) is eligible — D6 roll = ${first.move_distance}" — offering ability`);
   return offerAcrobaticEscape(rt, createResult(true, changes), first);
 }
 
@@ -1574,12 +1577,12 @@ function acrobaticEscapeEligibleUnits(rt: FightRt): Dict[] {
     if (unitDestroyed(unit)) continue;
     if (gdInt(get(unit, 'status', 0)) !== 2) continue; // UnitStatus.DEPLOYED
     if (!isUnitInCombat(rt, unit)) {
-      rt.log(`ACROBATIC ESCAPE: ${metaName(unit, uid)} not in engagement range — skipping`);
+      rt.log(() => `ACROBATIC ESCAPE: ${metaName(unit, uid)} not in engagement range — skipping`);
       continue;
     }
     const d6 = gdInt(rt.makeRng().rollD6(1)[0]);
     out.push({ unit_id: uid, unit_name: metaName(unit, uid), player: gdInt(get(unit, 'owner', 0)), move_distance: d6 });
-    rt.log(`ACROBATIC ESCAPE: ${metaName(unit, uid)} eligible (in engagement, D6 = ${d6}")`);
+    rt.log(() => `ACROBATIC ESCAPE: ${metaName(unit, uid)} eligible (in engagement, D6 = ${d6}")`);
   }
   return out;
 }
@@ -1588,7 +1591,7 @@ function acrobaticEscapeEligibleUnits(rt: FightRt): Dict[] {
 export function processAcrobaticEscape(rt: FightRt, action: Dict): Result {
   const uid = String(get(action, 'unit_id', ''));
   const movements = (get(action, 'movements', {}) ?? {}) as Dict;
-  rt.log(`ACROBATIC ESCAPE: ${metaName(rt.unit(uid), uid)} performs Fall Back move`);
+  rt.log(() => `ACROBATIC ESCAPE: ${metaName(rt.unit(uid), uid)} performs Fall Back move`);
   const changes: Change[] = [];
   for (const k of Object.keys(movements)) changes.push({ op: 'set', path: `units.${uid}.models.${k}.position`, value: posXY(movements[k]) });
   changes.push({ op: 'set', path: `units.${uid}.flags.fell_back`, value: true });
@@ -1599,7 +1602,7 @@ export function processAcrobaticEscape(rt: FightRt, action: Dict): Result {
 /** DECLINE_ACROBATIC_ESCAPE */
 export function processDeclineAcrobaticEscape(rt: FightRt, action: Dict): Result {
   const uid = String(get(action, 'unit_id', ''));
-  rt.log(`ACROBATIC ESCAPE: ${uid !== '' ? metaName(rt.unit(uid), uid) : ''} declined`);
+  rt.log(() => `ACROBATIC ESCAPE: ${uid !== '' ? metaName(rt.unit(uid), uid) : ''} declined`);
   rt.L.acrobatic_escape_pending_units = (rt.L.acrobatic_escape_pending_units as Dict[]).filter((u) => u.unit_id !== uid);
   return afterAcrobaticEscape(rt, []);
 }
