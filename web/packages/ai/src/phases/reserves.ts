@@ -200,7 +200,7 @@ export function decideReservesArrival(c: AiContext, snapshot: Dict, reinforcemen
         } else fullPositions.push(null);
       }
       const rotations: number[] = models.map(() => 0.0);
-      // GODOT DEFECT (kept): `centroid` is positions[0] even when an alternate candidate was used.
+      // GODOT DEFECT AI3-2 (kept): `centroid` is positions[0] even when an alternate candidate was used.
       best = { full_positions: fullPositions, rotations, placement_type: tryType, centroid: positions[0] };
       break;
     }
@@ -369,7 +369,7 @@ export function generateStrategicReservesCandidates(c: AiContext, snapshot: Dict
   let candidates: V[] = [];
   const edgeMarginPx = 3.0 * PIXELS_PER_INCH;
   const stepPx = 4.0 * PIXELS_PER_INCH;
-  // GODOT DEFECT (kept): the opponent zone is collected across ALL zones of the opponent into one polygon.
+  // GODOT DEFECT AI3-3 (kept): the opponent zone is collected across ALL zones of the opponent into one polygon.
   const opponentZone: V[] = battleRound === 2 ? opponentZonePoly(snapshot, 3 - player) : [];
   const tryAdd = (pos: V) => {
     if (isCandidatePositionValid(c, pos, enemyModelPositions, minEnemyDistPx, opponentZone, omniScramblerPositions)) candidates.push(pos);

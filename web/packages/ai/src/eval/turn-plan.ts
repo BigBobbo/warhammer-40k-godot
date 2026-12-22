@@ -272,7 +272,7 @@ export function finalizeMovementDecision(c: AiContext, decision: Dict, snapshot:
     let bestObjDist = Infinity;
     for (let i = 0; i < objectives.length; i++) {
       const objPos = objectives[i];
-      // GODOT DEFECT (latent): dest can be Vector2.INF when the unit has no positioned model;
+      // GODOT DEFECT AI3-4 (latent): dest can be Vector2.INF when the unit has no positioned model;
       // Godot's distance_to then yields INF. The caller never reaches here without a centroid.
       const dDest = dest === null ? Infinity : dist(dest, objPos);
       if (dDest < bestObjDist) {
