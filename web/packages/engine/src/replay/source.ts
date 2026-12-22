@@ -61,6 +61,8 @@ export interface ReplayStep {
   residual?: StrictOp[];
   /** RulesEngine test-seed counter Godot recorded at the step's hash point (bundles; §6 N1). */
   rngCounterAfter?: number;
+  /** Bundle v2: AI window decisions Godot had recorded by the step's hash point (the next one's seq). */
+  aiWindowDecisionsAt?: number;
 }
 
 export interface ReplaySource {
@@ -81,6 +83,8 @@ export interface ReplaySource {
   rng?: { testModeSeed: number; counter: number };
   /** Bundle v2: extended hash of the final snapshot. */
   finalExtendedHash?: number;
+  /** Bundle v2: ai_window_decisions (every synchronous AI stratagem-window decision, in seq order), raw. */
+  aiWindowDecisions?: Obj[];
 }
 
 type Obj = { [key: string]: any };
@@ -118,6 +122,8 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
         hashAfter: Number(e.state_hash),
         rngCounterAfter: e.rng_test_counter === undefined ? undefined : Number(e.rng_test_counter),
         extendedHashAfter: v2 ? num(e.extended_state_hash) : undefined,
+        // Recorded when the event is: decisions taken in the transition are already in.
+        aiWindowDecisionsAt: num(e.ai_window_decisions_before),
         batches: v2 ? [netBatch('state_diffs', e.state_diffs, `${label} phase event after action ${after}`)] : undefined,
       });
     }
@@ -137,6 +143,8 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
       hashAfter: Number(a.state_hash_after),
       rngCounterAfter: a.rng_test_counter_after === undefined ? undefined : Number(a.rng_test_counter_after),
       extendedHashAfter: v2 ? num(a.extended_state_hash_after) : undefined,
+      // A decision taken while action i runs has next_action_index i; one taken after its hash point, i + 1.
+      aiWindowDecisionsAt: Array.isArray(b.ai_window_decisions) ? (b.ai_window_decisions as Obj[]).filter((d) => Number(d.next_action_index) <= i).length : undefined,
       batches: v2
         ? [
             { src: 'replay_diffs', changes: restoreComplexTypes(_replay_diffs ?? []) as Change[] },
@@ -164,6 +172,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     finalHash: b.final_state_hash,
     rng: bundleRng(b),
     finalExtendedHash: v2 ? num(b.final_extended_state_hash) : undefined,
+    aiWindowDecisions: Array.isArray(b.ai_window_decisions) ? (b.ai_window_decisions as Obj[]) : undefined,
   };
 }
 

@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 // Engine-mode coverage report: the Phase 2 progress meter.
 //
-//   npm run replay:coverage [-- [--json] [--assist-recorded=PATH,...] FILE...]
+//   npm run replay:coverage [-- [--json] [--assist-recorded=PATH,...] [--by-phase] FILE...]
+//
+// --by-phase: per-phase SEGMENT replay (segments.ts) instead: a matrix games x
+// phases, each cell "exact/total" segments ("+N~" = N more exact up to an
+// unported next phase), then the first stop of each (game, phase). Every
+// phase is measured from Godot's own state at each entry, so a phase does not
+// wait for the phases before it to be ported.
 //
 // Replays recorded Godot games through the engine's REAL phase registry
 // (engine mode: no recorded writes) and prints one row per game: how many
@@ -24,6 +30,9 @@ import { engineContextFor } from './engine-context.ts';
 import { applyTokenLoadoutStamping } from './godot-ui-effects.ts';
 import { toReplaySource } from './source.ts';
 import { recordedPathAssist } from './assist.ts';
+import { replayPhaseSegments, SEGMENT_PHASE_ORDER } from './segments.ts';
+import type { SegmentReport } from './segments.ts';
+import { phaseName } from '../state/schema.ts';
 
 const FIXTURES = new URL('../../test/fixtures/', import.meta.url);
 
@@ -73,17 +82,82 @@ export function formatCoverageTable(reports: ReplayReport[]): string {
   return [line(head), rule, ...rows.map(line), rule, line(foot)].join('\n');
 }
 
+/** One game's segment results per phase (phases the game never entered are absent). */
+export interface PhaseCoverage {
+  label: string;
+  phases: { [phase: string]: { exact: number; exactToExit: number; total: number; firstStop: string | null } };
+}
+
+/** Segment replay of every phase of one file (same defaults as coverageOf). */
+export function phaseCoverageOf(path: string): { coverage: PhaseCoverage; segments: SegmentReport[] } {
+  const source = toReplaySource(readReplayFile(path) as { [key: string]: unknown }, basename(path).replace(/\.json(\.gz)?$/, ''));
+  const byPhase = replayPhaseSegments(source, SEGMENT_PHASE_ORDER, { beforeAction: (s: { [k: string]: any }) => void applyTokenLoadoutStamping(s) });
+  const coverage: PhaseCoverage = { label: source.label, phases: {} };
+  const segments: SegmentReport[] = [];
+  for (const [p, rs] of byPhase) {
+    if (rs.length === 0) continue;
+    segments.push(...rs);
+    const first = rs.find((r) => r.status !== 'exact' && r.status !== 'exact_to_exit');
+    coverage.phases[phaseName(p) ?? String(p)] = {
+      exact: rs.filter((r) => r.status === 'exact').length,
+      exactToExit: rs.filter((r) => r.status === 'exact_to_exit').length,
+      total: rs.length,
+      firstStop: first ? segmentStopText(first) : null,
+    };
+  }
+  return { coverage, segments };
+}
+
+function segmentStopText(r: SegmentReport): string {
+  const s = r.stop!;
+  const at = s.actionType ? ` at #${s.index} ${s.actionType}` : s.step === r.exitStep ? ' on exit' : s.step === r.entry.enterStep ? ' on entry' : ` at step ${s.step}`;
+  return `#${r.segment} (R${r.battleRound ?? '?'} P${r.activePlayer ?? '?'})${at}: ${s.reason}${s.reason === 'hash_mismatch' || s.reason === 'unported_rule' || s.reason === 'rejected' || s.reason === 'segment_setup' ? ` (${s.detail})` : ''}`;
+}
+
+/** The games x phases matrix, then the first stop per (game, phase). */
+export function formatPhaseMatrix(rows: PhaseCoverage[]): string {
+  const phases = SEGMENT_PHASE_ORDER.map((p) => phaseName(p) ?? String(p)).filter((n) => rows.some((r) => n in r.phases));
+  const cell = (c: PhaseCoverage['phases'][string] | undefined): string => (c === undefined ? '-' : `${c.exact}/${c.total}${c.exactToExit ? `+${c.exactToExit}~` : ''}`);
+  const head = ['game', ...phases];
+  const body = rows.map((r) => [r.label, ...phases.map((p) => cell(r.phases[p]))]);
+  const sum = (p: string, k: 'exact' | 'exactToExit' | 'total'): number => rows.reduce((n, r) => n + (r.phases[p]?.[k] ?? 0), 0);
+  const foot = [`TOTAL (${rows.length} games)`, ...phases.map((p) => `${sum(p, 'exact')}/${sum(p, 'total')}${sum(p, 'exactToExit') ? `+${sum(p, 'exactToExit')}~` : ''}`)];
+  const all = [head, ...body, foot];
+  const width = head.map((_, c) => Math.max(...all.map((row) => row[c].length)));
+  const line = (row: string[]): string => row.map((x, c) => (c === 0 ? x.padEnd(width[c]) : x.padStart(width[c]))).join('  ').trimEnd();
+  const rule = width.map((w) => '-'.repeat(w)).join('  ');
+  const out = [line(head), rule, ...body.map(line), rule, line(foot), '', 'exact/total segments; +N~ = N more exact up to an unported next phase (exit writes checked as far as the engine gets)', '', 'first stop per game and phase:'];
+  for (const r of rows) for (const p of phases) if (r.phases[p]?.firstStop) out.push(`  ${r.label}  ${p}  ${r.phases[p].firstStop}`);
+  return out.join('\n');
+}
+
 function main(argv: string[]): number {
   let json = false;
   let assistPaths: string[] = [];
+  let byPhase = false;
   const files: string[] = [];
   for (const a of argv) {
     if (a === '--json') json = true;
     else if (a.startsWith('--assist-recorded=')) assistPaths = a.slice('--assist-recorded='.length).split(',').filter((p) => p !== '');
+    else if (a === '--by-phase') byPhase = true;
     else if (a === '--help' || a === '-h') {
-      process.stdout.write('usage: npm run replay:coverage [-- [--json] [--assist-recorded=PATH,...] FILE...]   (default: the committed replay corpus)\n');
+      process.stdout.write('usage: npm run replay:coverage [-- [--json] [--assist-recorded=PATH,...] [--by-phase] FILE...]   (default: the committed replay corpus)\n');
       return 0;
     } else files.push(a);
+  }
+  if (byPhase) {
+    const rows: PhaseCoverage[] = [];
+    let code = 0;
+    for (const f of files.length > 0 ? files : defaultCoverageFiles()) {
+      try {
+        rows.push(phaseCoverageOf(f).coverage);
+      } catch (e) {
+        process.stderr.write(`${f}: ${(e as Error).message}\n`);
+        code = 2;
+      }
+    }
+    process.stdout.write((json ? JSON.stringify(rows, null, 2) : formatPhaseMatrix(rows)) + '\n');
+    return code;
   }
   const reports: ReplayReport[] = [];
   let code = 0;

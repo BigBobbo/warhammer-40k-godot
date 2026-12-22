@@ -1,0 +1,345 @@
+// Per-phase SEGMENT replay: measure one phase of a recorded Godot game without
+// first porting every phase before it.
+//
+// A segment of phase P is one stretch where Godot is in P: from the phase step
+// that enters P up to and including the phase step that leaves it (or the end
+// of the game). For each segment:
+//
+//   1. Godot's exact state just before the entry is rebuilt from the initial
+//      snapshot plus every recorded write up to the previous step (the diff-only
+//      replay of test/replay-batch.test.ts: GameState.apply_state_changes
+//      semantics, diff-goldens residual writes last), and checked to hash like
+//      that step on BOTH hashes (state, extended). A source without recorded
+//      diffs (bundle v1) cannot be segmented.
+//   2. A fresh engine context continues exactly where Godot was: test-seed RNG
+//      counter = rngCounterAfter of the previous step; the AI window-decision
+//      cursor (decisions Godot recorded before that hash point) is handed to
+//      `ctxFor` for a recorded-decision decider (none is ported yet).
+//   3. The ENGINE (real registry) enters P the way Godot did: the phase in
+//      meta.phase completes (PhaseManager._on_phase_completed: the outgoing
+//      phase's exit, codex hooks, flag clear, set_phase, P's enter, listeners)
+//      — or startPhase when P is the game's first phase — then every action of
+//      the segment is dispatched, and every hash point (main hash, RNG counter,
+//      extended hash) is checked as replay() does.
+//   4. The exit: the transition into the next phase must hit Godot's hash at
+//      that phase step. When the engine has no handler for the next phase, the
+//      transition stops after meta.phase is set; the writes it made are checked
+//      against Godot's state after the phase step (exitCheck: reproduced /
+//      missing / wrong paths), and the segment is `exact_to_exit` when none of
+//      them is wrong. (Net diffs have no call order, so what is missing cannot
+//      be split between the outgoing exit and the unported enter.)
+//
+// Why entering at phase start is enough (PhaseManager.gd:102-222): Godot
+// creates a NEW phase instance (Node.new + set_script) on every transition and
+// queue_frees the old one, so no phase member state crosses a phase boundary;
+// the engine keeps that state in state.phase_state, which Godot's snapshot does
+// not have, and P's enter() creates it. What does cross the boundary and is NOT
+// in GameState.state: the RulesEngine test-seed counter (set here), the AI
+// window-decision log (cursor passed on), manager state (FactionAbilityManager,
+// board, ...: in the snapshot via the bundle-v2 extended hash) and PhaseManager
+// members (_last_round_started: event only; game_ended: never set mid-game).
+
+import { applyStateChanges, applyStrictOps, cloneValue } from '../core/diff.ts';
+import type { Change } from '../core/diff.ts';
+import type { EngineContext, State } from '../core/registry.ts';
+import { SeedSource } from '../rng/seeds.ts';
+import { sanitizeForJson } from '../state/serializer.ts';
+import { EXTENDED_HASH_KEYS, HASH_META_EXCLUDE, EXTENDED_HASH_TS_ONLY } from '../state/hash.ts';
+import { Phase, phaseName } from '../state/schema.ts';
+import { engineContextFor } from './engine-context.ts';
+import { drive, extendedStateHash, newReport, stateHash } from './replayer.ts';
+import type { ReplayOptions, ReplayStop, StopReason } from './replayer.ts';
+import type { ReplaySource, ReplayStep } from './source.ts';
+
+/** Where a segment starts: Godot's position just before it enters the phase. */
+export interface SegmentEntry {
+  /** steps[] index of the phase step that enters the phase. */
+  enterStep: number;
+  /** steps[] index of the hash point the state was rebuilt to (-1: the initial snapshot). */
+  prevStep: number;
+  /** meta.phase before the entry (the phase that completes). */
+  fromPhase: number;
+  /** Test-seed RNG counter at that point (undefined when the source does not record it). */
+  rngCounter?: number;
+  /** AI window decisions Godot had recorded by then (index of the next one to consume), if recorded. */
+  aiWindowDecisionCursor?: number;
+}
+
+export type SegmentStatus =
+  /** Every hash point from the entry through the exit matched. */
+  | 'exact'
+  /** Every hash point matched up to the exit; the next phase has no handler, and none of the engine's exit writes disagrees with Godot. */
+  | 'exact_to_exit'
+  | 'stopped'
+  /** Godot's state before the entry could not be rebuilt hash-exact from the recorded diffs. */
+  | 'setup_failed';
+
+export interface SegmentReport {
+  label: string;
+  phase: number;
+  phaseName: string;
+  /** 0-based ordinal of this segment among the phase's segments in the game. */
+  segment: number;
+  battleRound?: number;
+  activePlayer?: number;
+  entry: SegmentEntry;
+  /** steps[] index of the phase step that leaves the phase (null: the game ends in it). */
+  exitStep: number | null;
+  /** The phase Godot entered next (null: the game ends in this phase). */
+  exitPhase: number | null;
+  /** Actions Godot took in the segment. */
+  actions: number;
+  /** Actions dispatched with every hash matching. */
+  actionsReplayed: number;
+  /** Phase steps matched (the entry, the exit, and any auto-skipped phase in between). */
+  phaseChangesMatched: number;
+  status: SegmentStatus;
+  stop: ReplayStop | null;
+  /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
+  exitCheck?: ExitCheck;
+}
+
+export interface ExitCheck {
+  toPhase: number;
+  /** Paths Godot wrote in the transition that the engine reproduced (same value). */
+  reproduced: number;
+  /** Paths Godot wrote that the engine did not (the unported enter's writes, or exit writes the engine is missing). */
+  missing: string[];
+  /** Paths the engine wrote whose value differs from Godot's after the transition. Only hashed paths are compared. */
+  wrong: string[];
+}
+
+export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash'> {
+  /**
+   * The context a segment runs with. Default: engineContextFor(source) with a
+   * SeedSource at entry.rngCounter (test-seed recordings). A custom one must do
+   * the same for the RNG counter.
+   */
+  ctxFor?: (source: ReplaySource, entry: SegmentEntry) => EngineContext;
+}
+
+/** Phase steps that enter `phase`, each with the phase step that leaves it (null: none, the game ends there). */
+export function phaseSegments(source: ReplaySource, phase: number): Array<{ enterStep: number; exitStep: number | null }> {
+  const out: Array<{ enterStep: number; exitStep: number | null }> = [];
+  const steps = source.steps;
+  for (let i = 0; i < steps.length; i++) {
+    if (steps[i].kind !== 'phase' || steps[i].phase !== phase) continue;
+    let x = i + 1;
+    while (x < steps.length && steps[x].kind !== 'phase') x++;
+    out.push({ enterStep: i, exitStep: x < steps.length ? x : null });
+  }
+  return out;
+}
+
+/** Apply one step's recorded writes (every batch, residual last). Returns how many changes did not modify the state. */
+function applyRecorded(state: State, step: ReplayStep): number {
+  let dropped = 0;
+  for (const b of step.batches ?? []) dropped += applyStateChanges(state, b.changes);
+  if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
+  return dropped;
+}
+
+/** Paths a step's recorded writes touch (for the exit check). */
+function recordedPaths(step: ReplayStep): string[] {
+  const out: string[] = [];
+  for (const b of step.batches ?? []) for (const c of b.changes) if (typeof c.path === 'string') out.push(c.path);
+  for (const op of step.residual ?? []) out.push(op.segs.join('.'));
+  return out;
+}
+
+function valueAt(state: State, path: string): unknown {
+  let cur: unknown = state;
+  for (const seg of path.split('.')) {
+    if (Array.isArray(cur)) cur = cur[Number(seg)];
+    else if (cur !== null && typeof cur === 'object') cur = Object.prototype.hasOwnProperty.call(cur, seg) ? (cur as { [k: string]: unknown })[seg] : undefined;
+    else return undefined;
+  }
+  return cur;
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a as object);
+  const kb = Object.keys(b as object);
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) if (!Object.prototype.hasOwnProperty.call(b, k) || !sameJson((a as any)[k], (b as any)[k])) return false;
+  return true;
+}
+
+const same = (a: unknown, b: unknown): boolean => sameJson(sanitizeForJson(a), sanitizeForJson(b));
+
+/** Is a path inside what the hashes cover (stateHashView, plus extendedStateHashView when checked)? history / phase_log are not. */
+function hashedPath(path: string, extended: boolean): boolean {
+  const [top, second] = path.split('.');
+  if (top === 'meta') return second === undefined || !HASH_META_EXCLUDE.includes(second);
+  if (extended && EXTENDED_HASH_TS_ONLY[top]?.includes(second)) return false; // TS-only keys are outside both hashes
+  return top === 'units' || top === 'players' || top === 'factions' || (extended && EXTENDED_HASH_KEYS.includes(top));
+}
+
+function exitCheck(engine: State, godot: State, step: ReplayStep, engineChanges: Change[], extended: boolean): ExitCheck {
+  const hashed = (p: unknown): p is string => typeof p === 'string' && hashedPath(p, extended);
+  const written = new Set(engineChanges.map((c) => c.path).filter(hashed));
+  const recorded = [...new Set(recordedPaths(step).filter(hashed))];
+  const missing: string[] = [];
+  let reproduced = 0;
+  for (const p of recorded) {
+    if (same(valueAt(engine, p), valueAt(godot, p))) reproduced++;
+    else if (!written.has(p)) missing.push(p);
+  }
+  const wrong = [...written].filter((p) => !same(valueAt(engine, p), valueAt(godot, p)));
+  return { toPhase: step.phase, reproduced, missing, wrong };
+}
+
+/** Decisions recorded before a step's hash point (see source.ts aiWindowDecisionsAt). */
+function decisionCursor(source: ReplaySource, prevStep: number): number | undefined {
+  if (source.aiWindowDecisions === undefined) return undefined;
+  return prevStep < 0 ? 0 : source.steps[prevStep].aiWindowDecisionsAt;
+}
+
+function defaultCtx(source: ReplaySource, entry: SegmentEntry): EngineContext {
+  const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: entry.rngCounter ?? source.rng.counter }) : new SeedSource();
+  return engineContextFor(source, { seeds });
+}
+
+/**
+ * Replay every segment of `phase` (a GameStateData.Phase int) through the
+ * engine, each from Godot's own state at its entry. One report per segment, in
+ * game order.
+ */
+export function replaySegments(source: ReplaySource, phase: number, opts: SegmentOptions = {}): SegmentReport[] {
+  return replayPhaseSegments(source, [phase], opts).get(phase) ?? [];
+}
+
+/** replaySegments for several phases with ONE pass over the recorded diffs. */
+export function replayPhaseSegments(source: ReplaySource, phases: readonly number[], opts: SegmentOptions = {}): Map<number, SegmentReport[]> {
+  if (!source.hasRecordedDiffs) throw new Error(`${source.label}: segment replay needs recorded diffs (bundle v2 or diff goldens) to rebuild Godot's state`);
+  const steps = source.steps;
+  const wanted = new Set(phases);
+  const plans = phases.flatMap((p) => phaseSegments(source, p).map((s, i) => ({ phase: p, segment: i, ...s })));
+  const entryAt = new Map<number, (typeof plans)[number][]>();
+  for (const p of plans) entryAt.set(p.enterStep, [...(entryAt.get(p.enterStep) ?? []), p]);
+  const exitSteps = new Set(plans.map((p) => p.exitStep).filter((x): x is number => x !== null));
+
+  // One pass: Godot's state before each entry (and after each exit, for the exit check).
+  const before = new Map<number, { state: State | null; problem: string | null }>();
+  const afterExit = new Map<number, State>();
+  const godot = cloneValue(source.initialState);
+  let problem: string | null = null;
+  const check = (where: string, hash: number | undefined, ext: number | undefined): void => {
+    if (problem !== null) return;
+    if (hash !== undefined && stateHash(godot) !== hash) problem = `rebuilt Godot state does not hash like ${where} (expected ${hash}, got ${stateHash(godot)})`;
+    else if ((opts.checkExtendedHash ?? true) && ext !== undefined && extendedStateHash(godot) !== ext) problem = `rebuilt Godot state: extended hash differs at ${where}`;
+  };
+  check('the initial snapshot', source.initialHash, source.initialExtendedHash);
+  // Hashes are checked only where a rebuilt state is used (before an entry, after an exit):
+  // a divergence in between shows up at the next one.
+  const usedAfter = new Set([...entryAt.keys()].map((e) => e - 1).concat([...exitSteps]));
+  for (let k = 0; k < steps.length; k++) {
+    if (entryAt.has(k) && !before.has(k)) before.set(k, problem === null ? { state: cloneValue(godot), problem: null } : { state: null, problem });
+    if (problem === null) {
+      const dropped = applyRecorded(godot, steps[k]);
+      if (dropped > 0) problem = `step ${k}: ${dropped} recorded change(s) did not apply`;
+      if (usedAfter.has(k) && steps[k].kind !== 'tail') check(`step ${k}`, steps[k].hashAfter, steps[k].extendedHashAfter);
+    }
+    if (exitSteps.has(k) && problem === null) afterExit.set(k, cloneValue(godot));
+  }
+
+  const out = new Map<number, SegmentReport[]>();
+  for (const p of phases) out.set(p, []);
+  for (const plan of plans) {
+    if (!wanted.has(plan.phase)) continue;
+    const e = plan.enterStep;
+    const prevStep = e - 1;
+    const pre = before.get(e)!;
+    const fromPhase = prevStep < 0 ? Number(source.initialState.meta?.phase ?? -1) : Number(pre.state?.meta?.phase ?? steps[prevStep].phase);
+    const entry: SegmentEntry = {
+      enterStep: e,
+      prevStep,
+      fromPhase,
+      rngCounter: prevStep < 0 ? source.rng?.counter : steps[prevStep].rngCounterAfter,
+      aiWindowDecisionCursor: decisionCursor(source, prevStep),
+    };
+    const end = plan.exitStep ?? steps.length - 1;
+    const actions = steps.slice(e, end + 1).filter((s) => s.kind === 'action').length;
+    const rep: SegmentReport = {
+      label: source.label,
+      phase: plan.phase,
+      phaseName: phaseName(plan.phase) ?? String(plan.phase),
+      segment: plan.segment,
+      battleRound: steps[e].battleRound,
+      activePlayer: steps[e].activePlayer,
+      entry,
+      exitStep: plan.exitStep,
+      exitPhase: plan.exitStep === null ? null : steps[plan.exitStep].phase,
+      actions,
+      actionsReplayed: 0,
+      phaseChangesMatched: 0,
+      status: 'exact',
+      stop: null,
+    };
+    out.get(plan.phase)!.push(rep);
+    if (pre.state === null) {
+      rep.status = 'setup_failed';
+      rep.stop = { index: -1, step: prevStep, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'segment_setup' as StopReason, detail: pre.problem ?? 'no state' };
+      continue;
+    }
+    const state = pre.state;
+    const ctx = (opts.ctxFor ?? defaultCtx)(source, entry);
+    const report = newReport(source, 'engine');
+    // The first phase of the game is entered with no phase running (startPhase), as replay() does.
+    const entryKind = prevStep < 0 ? 'start' : 'complete';
+    const res = drive({ source, ctx, mode: 'engine', playback: null, opts, report, state, start: e, end, entry: entryKind });
+    rep.actionsReplayed = report.actionsReplayed;
+    rep.phaseChangesMatched = report.phaseChangesMatched;
+    rep.stop = report.stop;
+    if (report.status === 'complete') continue;
+    rep.status = 'stopped';
+    if (report.stop?.reason === 'no_handler' && res.noHandlerAt !== null && res.noHandlerAt.step.step === plan.exitStep) {
+      const godotAfter = afterExit.get(plan.exitStep);
+      if (godotAfter !== undefined) {
+        rep.exitCheck = exitCheck(state, godotAfter, res.noHandlerAt.step, res.noHandlerAt.changes, opts.checkExtendedHash ?? true);
+        if (rep.exitCheck.wrong.length === 0) rep.status = 'exact_to_exit';
+      }
+    }
+  }
+  return out;
+}
+
+/** Phases in game order, for tables (FORMATIONS / ROLL_OFF only appear in games that used them). */
+export const SEGMENT_PHASE_ORDER: readonly number[] = [
+  Phase.FORMATIONS,
+  Phase.ROLL_OFF,
+  Phase.DEPLOYMENT,
+  Phase.REDEPLOYMENT,
+  Phase.FIRST_TURN_ROLLOFF,
+  Phase.SCOUT,
+  Phase.COMMAND,
+  Phase.MOVEMENT,
+  Phase.SHOOTING,
+  Phase.CHARGE,
+  Phase.FIGHT,
+  Phase.SCORING,
+];
+
+/** A phase given by name (MOVEMENT, movement, First_Turn_Rolloff) or int. */
+export function parsePhase(text: string): number {
+  if (/^\d+$/.test(text)) return Number(text);
+  const key = text.trim().toUpperCase().replace(/[\s-]+/g, '_') as keyof typeof Phase;
+  const v = Phase[key];
+  if (v === undefined) throw new Error(`unknown phase ${text} (one of ${Object.keys(Phase).join(', ')})`);
+  return v;
+}
+
+/** One line per segment report. */
+export function formatSegment(r: SegmentReport): string {
+  const exit = r.exitPhase === null ? 'game end' : phaseName(r.exitPhase);
+  const head = `${r.label} ${r.phaseName}#${r.segment} [steps ${r.entry.enterStep}..${r.exitStep ?? 'end'}, R${r.battleRound ?? '?'} P${r.activePlayer ?? '?'}, rng ${r.entry.rngCounter ?? '-'}, -> ${exit}]: ${r.actionsReplayed}/${r.actions} actions, ${r.phaseChangesMatched} phase changes`;
+  const xc = r.exitCheck ? ` (exit writes: ${r.exitCheck.reproduced} reproduced, ${r.exitCheck.missing.length} missing, ${r.exitCheck.wrong.length} wrong${r.exitCheck.wrong.length ? ': ' + r.exitCheck.wrong.slice(0, 5).join(', ') : ''})` : '';
+  if (r.status === 'exact') return `${head} — EXACT`;
+  if (r.status === 'exact_to_exit') return `${head} — EXACT up to the exit: no handler for ${exit}${xc}`;
+  const s = r.stop!;
+  const hashes = s.expectedHash !== undefined ? ` (expected hash ${s.expectedHash}, got ${s.actualHash})` : '';
+  return `${head} — ${r.status.toUpperCase()} at action ${s.index} ${s.actionType ?? '-'} in ${s.phaseName}: ${s.reason}: ${s.detail}${hashes}${xc}`;
+}
