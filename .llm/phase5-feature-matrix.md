@@ -52,7 +52,7 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Feature | Godot surface | Engine actions | Web | e2e | Gap → owner |
 |---|---|---|---|---|---|
 | Formations dialog: leaders, warlord, transports, reserves, confirm | FormationsDeclarationDialog.gd:280-464; Main.gd:10518,10720-10805 | DECLARE_LEADER_ATTACHMENT, DECLARE_TRANSPORT_EMBARKATION, DECLARE_RESERVES, DESIGNATE_WARLORD, CONFIRM_FORMATIONS | kit: forms.ts formationsRequest (phase offers); board: setup flow (DESIGNATE_WARLORD, CONFIRM_FORMATIONS) | D P (board setup flow); kit: — | kit formations dialog test + e2e D/P → **Y5** |
-| **[SW]** Split unit (Old Greymanes / Let Loose the Wolves) | FormationsDeclarationDialog.gd:174,208 | SW11E_SPLIT_UNIT (rows in formationsAvailableActions, Z3b 12fa2cc2) | via phase offers only | — | dialog row + e2e D/P → **Z3b** |
+| **[SW]** Split unit (Old Greymanes / Let Loose the Wolves) | FormationsDeclarationDialog.gd:174,208 | SW11E_SPLIT_UNIT (rows in formationsAvailableActions, Z3b 12fa2cc2) | via phase offers only | — | DONE z3c 93d2c58a: UNIT SPLITS section first (codexFormationOptions) + e2e D/P |
 | **[SM]** Formation grant (Thunderhawk Insertion / Cerebrex) | FormationsDeclarationDialog.gd:229,266 | SM11E_FORMATION_GRANT (Z3b dc98fce7) | via phase offers only | — | → **Z5** (+ Z3b site done) |
 | Deploy-first roll-off + attacker/defender choice; first-turn roll-off | RollOffDialog; Main.gd:10563-10719,12970-12976 | ROLL_OFF_DEPLOYMENT, CHOOSE_DEPLOYMENT, ROLL_OFF_FIRST_TURN, CONFIRM_FIRST_TURN | kit: dialogs.ts; board: setup + dice panel | D P (board roll-off rows) | kit dialog e2e → **Y5** |
 | Deploy: place by click/drag, rotate, undo, outside-zone refusal | DeploymentController.gd:257,1105,841 | DEPLOY_UNIT, COMPOSITE_DEPLOY | board: setup.ts + interact.ts `#deploy` | D P ("placement outside the zone: red", "units deployed by placement") | rotate (Q/E) + touch rotate, undo → **Z2** |
@@ -72,9 +72,9 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Battle-shock roll call + Insane Bravery + Command Re-roll | CommandController.gd:601-1078; Main.gd:13759 | BEGIN_BATTLE_SHOCK_STEP, BATTLE_SHOCK_TEST, USE_STRATAGEM, USE_/DECLINE_COMMAND_REROLL | kit: prompt.ts battle-shock | D P (kit e2e "command") | — |
 | Secondary review, New Orders, replacement | CommandController.gd:516,1658,1725 | REPLACE_SECONDARY_MISSION, USE_NEW_ORDERS | kit: prompt.ts secondaries | D P (kit e2e "secondaries") | USE_NEW_ORDERS button e2e → **Y5** |
 | Mission prompts: Condemn, Relic, Marked for Death, Tempting Target, Beacon, Guards (+ pick-on-board) | CommandController.gd:1826-2800 | RESOLVE_/DISMISS_CONDEMN, RESOLVE_/DISMISS_RELIC_SETUP, RESOLVE_MARKED_FOR_DEATH, RESOLVE_TEMPTING_TARGET, RESOLVE_BEACON_UNIT, RESOLVE_/DISMISS_GUARDS | kit: prompt.ts (Tempting Target, Marked for Death); net: decisions.ts routes them | U (Tempting Target from a real draw) | Condemn / Relic / Beacon / Guards dialogs + board pick + e2e D/P → **Y5** (dialogs), **Z2** (board pick) |
-| **[SM/SW]** Combat Doctrines (select / skip) | CommandController.gd:741; SWArmyRules11e.gd:373-426 | SELECT_COMBAT_DOCTRINE, SKIP_COMBAT_DOCTRINE | only via phase offers buttons | — | doctrine panel + e2e D/P → **Z3b** |
-| **[SW]** Howling Onslaught | SWDetachments11e.gd:277,299 | USE_HOWLING_ONSLAUGHT | only via phase offers buttons | — | → **Z3b** |
-| **[Custodes]** Unleash the Lions | (no Godot UI emitter; S panel special case Main.gd ~16074) | USE_UNLEASH_THE_LIONS (Z4 port) | phase offers (commandAvailableActions) | — | e2e D/P → **Z3b** (with Z4's action) |
+| **[SM/SW]** Combat Doctrines (select / skip) | CommandController.gd:741; SWArmyRules11e.gd:373-426 | SELECT_COMBAT_DOCTRINE, SKIP_COMBAT_DOCTRINE | only via phase offers buttons | — | DONE z3c 93d2c58a: SW11eDoctrinesBox prompt + e2e D/P |
+| **[SW]** Howling Onslaught | SWDetachments11e.gd:277,299 | USE_HOWLING_ONSLAUGHT | only via phase offers buttons | — | DONE z3c 93d2c58a: prompt (no recorded state offers it) |
+| **[Custodes]** Unleash the Lions | (no Godot UI emitter; S panel special case Main.gd ~16074) | USE_UNLEASH_THE_LIONS (Z4 port) | phase offers (commandAvailableActions) | — | prompt DONE z3c (UnleashTheLions choose); offered on 7 recorded states with Z4 (scratch); ui test + e2e land once Z4 is in epic-bell → **Z3b** |
 | **[Orks]** Waaagh!, Da Boss, Plant Banner, Taktiks, Da Kaptin, Loot | CommandController.gd:748-842; CommandPhase.gd:790-794 | CALL_WAAAGH, PLANT_WAAAGH_BANNER, ISSUE_TAKTIK, USE_DA_KAPTIN, SELECT_LOOT_OBJECTIVE | kit: dialogs.ts SELECT_LOOT_OBJECTIVE row | U | → **Z1/Z2-orks** |
 
 ## 4. Movement
@@ -89,7 +89,7 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Reserves arrival / Deep Strike placement | ReservesPanel; DeepStrikePlacementDialog Main.gd:3026,3323 | PLACE_REINFORCEMENT | — | — | reserves tray + placement → **Z2** |
 | Command Re-roll on advance | CommandRerollDialog MovementController.gd:5650 | USE_/DECLINE_COMMAND_REROLL | board: decision_required; kit: prompt.ts | U (board "advance roll asks for a Command Re-roll"), D P (board decision-reroll) | — |
 | Fire Overwatch / Rapid Ingress windows (end of movement) | Main.gd:16355; MovementController.gd:5729,5813 | USE_/DECLINE_WINDOW_STRATAGEM, USE_/DECLINE_RAPID_INGRESS, PLACE_RAPID_INGRESS_REINFORCEMENT | kit: prompt.ts window; board: `#window` | D P (kit e2e "Fire Overwatch used through the window"; board "prompt is for P2") | Rapid Ingress placement on board → **Z2** |
-| **[Custodes]** Ingress unit pick | Main.gd:3109 | CUS11E_SELECT_INGRESS_UNIT | — | — | → **Z3b** |
+| **[Custodes]** Ingress unit pick | Main.gd:3109 | CUS11E_SELECT_INGRESS_UNIT | — | — | DONE z3c 2657d5c9: not a choice — host routing custodesStepRoute(…,'ingress') (Main.gd:3097-3112), tested on g11 |
 | **[Orks]** reactive move panel (Grab It / Goaded / Scarper), Krump and Run, Scatter | Ork11eReactiveMovePanel.gd:76; MovementController.gd:5937,5994 | ORK11E_REACTIVE_MOVE_*, USE_/DECLINE_KRUMP_AND_RUN, USE_/DECLINE_SCATTER | kit: dialogs.ts rows | U | → **Z1/Z2-orks** |
 
 ## 5. Shooting
@@ -108,7 +108,7 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Hotkeys, end shooting + summary | ShootingController.gd:5301-5521; Main.gd:13974 | SKIP_UNIT, END_SHOOTING | kit: phase bar End (ShootingPhase offers test) | U | summary dialog → **Y5** |
 | Defender reactive stratagem while being shot | ShootingController.gd:3682-3765 | USE_/DECLINE_REACTIVE_STRATAGEM | kit: dialogs.ts row; net: decisions | U | e2e D/P → **Y5** |
 | **[SW]** ability cards in shooting windows (enemy_targets_unit_shooting / reactive) | StratagemDialog cards `sw11e_ab_*` | USE_WINDOW_STRATAGEM | kit: prompt.ts window (generic) | — for SW cards | → **Z3b** |
-| **[Custodes]** ka'tah cards in unit_selected_to_shoot | StratagemDialog kind "katah" | USE_WINDOW_STRATAGEM | kit: prompt.ts window (generic) | — | → **Z3b** |
+| **[Custodes]** ka'tah cards in unit_selected_to_shoot | StratagemDialog kind "katah" | USE_WINDOW_STRATAGEM | kit: prompt.ts window (generic) | — | DONE z3c 85d22b5d: SALVUS on g28 + e2e D/P |
 
 ## 6. Charge
 
@@ -131,9 +131,9 @@ Legend — **Web**: `kit:` ui-kit surface (src file), `board:` board/host surfac
 | Pile-in / consolidate (dialogs + drag; objective consolidation) | FightController.gd:2276-3011 | PILE_IN, END_PILE_IN, CONSOLIDATE, END_CONSOLIDATION, SKIP_* | kit: forms.ts pileIn/consolidateRequest → board BoardMove | U, D P (board pile-in, consolidate drag, kit "pile-in prompt → draft → Confirm") | — |
 | Melee saves; End Fight confirmation | FightController.gd:4550; Main.gd:13690 | APPLY_MELEE_SAVES, END_FIGHT | board: flows.ts; kit: confirmRequest | D P (board) | — |
 | Counter-Offensive, Epic Challenge | FightController.gd:2157-2262 | USE_/DECLINE_COUNTER_OFFENSIVE, USE_/DECLINE_EPIC_CHALLENGE | kit: prompt.ts (epic), dialogs.ts; board/net decisions | U | e2e D/P → **Y5** |
-| **[Custodes]** Sweeping Advance | FightController.gd:4599-4661 | SWEEPING_ADVANCE, DECLINE_SWEEPING_ADVANCE | kit: dialogs.ts row | U | prompt e2e D/P → **Z3b** |
-| **[Custodes]** pile-in / consolidation unit routing | FightController.gd:2798,2974,2984 | CUS11E_SELECT_PILE_IN_UNIT, CUS11E_SELECT_CONSOLIDATION_UNIT | — | — | → **Z3b** |
-| **[Custodes]** ka'tah at fight start / unit selected to fight | StratagemDialog kind "katah" | USE_WINDOW_STRATAGEM | kit: prompt.ts window (generic) | — | ka'tah card rendering + e2e D/P → **Z3b** |
+| **[Custodes]** Sweeping Advance | FightController.gd:4599-4661 | SWEEPING_ADVANCE, DECLINE_SWEEPING_ADVANCE | kit: dialogs.ts row | U | OPEN: no recorded SWEEPING_ADVANCE in any bundle → **Z3b** (needs a state) |
+| **[Custodes]** pile-in / consolidation unit routing | FightController.gd:2798,2974,2984 | CUS11E_SELECT_PILE_IN_UNIT, CUS11E_SELECT_CONSOLIDATION_UNIT | — | — | DONE z3c 2657d5c9: custodesStepRoute (FightController.gd:2984-2992; Custodes or SM); no recorded detachment has the stratagem (stub-hook positive case) |
+| **[Custodes]** ka'tah at fight start / unit selected to fight | StratagemDialog kind "katah" | USE_WINDOW_STRATAGEM | kit: prompt.ts window (generic) | — | unit_selected_to_fight DONE z3c 85d22b5d (RENDAX, engine-replayed g28 + e2e D/P); fight_phase_start same core path, no dedicated test |
 | **[SW]** Hammer Blow (unit_has_fought window), Howlmaw (fight_phase_start) | StratagemDialog `sw11e_ab_*` / `sw11e_rule_*` cards | USE_WINDOW_STRATAGEM (secondary unit pick) | kit: prompt.ts window (generic; secondary pick?) | — | secondary-target pick in window prompt + e2e → **Z3b** (prompt) / **Y5** (generic secondary pick) |
 
 ## 8. Scoring, missions, end of turn
