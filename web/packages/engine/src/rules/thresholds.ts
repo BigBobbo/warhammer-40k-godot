@@ -15,9 +15,8 @@
 
 import { gdFormat, str } from '../compat/format.ts';
 import { toInt } from '../compat/strings.ts';
-import { modelDistancePx } from '../geometry/measure.ts';
 import { pxToInches } from '../geometry/bases.ts';
-import type { GeomModel } from '../geometry/bases.ts';
+import { modelDistancePxState } from './state-geometry.ts';
 import type { HookEnv } from '../codex/hooks.ts';
 import { flagsOf, get, isEmpty, truthy, vInt } from '../effects/variant.ts';
 import type { Dict } from '../effects/variant.ts';
@@ -262,7 +261,7 @@ export function getMinDistanceToTarget(actorUnit: Dict, targetUnit: Dict, modelI
     if (!truthy(model) || !truthy(get(model, 'alive', true))) continue;
     for (const tm of get(targetUnit, 'models', []) as Dict[]) {
       if (!truthy(get(tm, 'alive', true))) continue;
-      const inches = pxToInches(modelDistancePx(model as GeomModel, tm as GeomModel));
+      const inches = pxToInches(modelDistancePxState(model, tm));
       minDistance = Math.min(minDistance, inches);
     }
   }

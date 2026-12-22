@@ -13,9 +13,8 @@
 
 import { gdFormat } from '../compat/format.ts';
 import { clampi } from '../compat/math.ts';
-import { modelDistancePx } from '../geometry/measure.ts';
 import { inchesToPx } from '../geometry/bases.ts';
-import type { GeomModel } from '../geometry/bases.ts';
+import { modelDistancePxState } from './state-geometry.ts';
 import { FLAG_IGNORES_COVER } from '../effects/vocabulary.ts';
 import { flagsOf, get, truthy, vInt } from '../effects/variant.ts';
 import type { Dict } from '../effects/variant.ts';
@@ -189,7 +188,7 @@ export function plungingFireApplies(attackerModel: Dict, attackerUnit: Dict, tar
   if (keywordsOf(attackerUnit).includes('TOWERING')) {
     const detPx = inchesToPx(12.0);
     for (const m of get(targetUnit, 'models', []) as Dict[]) {
-      if (truthy(get(m, 'alive', true)) && modelDistancePx(attackerModel as GeomModel, m as GeomModel) <= detPx) return true;
+      if (truthy(get(m, 'alive', true)) && modelDistancePxState(attackerModel, m) <= detPx) return true;
     }
   }
   return false;
