@@ -294,15 +294,17 @@ export interface EligibleTargetsOptions {
  * in_engagement_range, is_bgnt}, in board order. `opts`: EligibleTargetsOptions
  * (or a boolean: keysOnly, for back-compat).
  */
-export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, opts: EligibleTargetsOptions | boolean = {}): { [targetId: string]: EligibleTarget } {
-  const o: EligibleTargetsOptions = typeof opts === 'boolean' ? { keysOnly: opts } : opts;
+export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, opts: EligibleTargetsOptions | boolean = {}, legacyOpts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
+  // The agreed shape is opts: EligibleTargetsOptions; a boolean there means keysOnly, and then the
+  // older 7th-argument options object (keysOnly, opts) is still honoured.
+  const o: EligibleTargetsOptions = typeof opts === 'boolean' ? { ...legacyOpts, keysOnly: opts } : opts;
   const keysOnly = o.keysOnly === true;
-  const visBoard = o.visibilityBoard ?? board;
   // Perf (not in Godot): a READ-ONLY query, so the epoch caches (weapon profiles, visibility) stay on
   // inside it even while the pipeline runs (core/epoch.ts withEpochCaches: an epoch bump on entry and
   // on exit, so nothing cached before or after is shared; the epoch audit checks the region writes
   // nothing but the lazy loadout stamps). The visibility board too when it is another object (snap
   // targets: an unengaged copy for targeting, the live board for visibility).
+  const visBoard = o.visibilityBoard ?? board;
   const run = () => getEligibleTargetsImpl(actorUnitId, board, deps, firstMatchOnly, onlyTargetIds, keysOnly, visBoard);
   return withEpochCaches(board, () => (visBoard === board ? run() : withEpochCaches(visBoard, run)));
 }

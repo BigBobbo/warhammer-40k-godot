@@ -13,6 +13,7 @@
 
 import type { WindowDecider, WindowDecision, WindowRequest } from '../context.ts';
 import type { State } from '../../core/registry.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 export interface RecordedWindowDecision {
   seq: number;
@@ -100,6 +101,6 @@ export class ScriptedWindowDecider implements WindowDecider {
         if (this.strict) throw new WindowDecisionDivergence(`${where}: the engine's offers differ from the recorded ones. engine offers: ${offerList(offers)} | recorded offers: ${offerList(recorded)}`);
       }
     }
-    return structuredClone(rec.decision);
+    return cloneStructured(rec.decision);
   }
 }
