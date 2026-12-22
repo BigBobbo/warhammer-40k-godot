@@ -10,7 +10,7 @@ import { replaySegments, parsePhase, formatSegment } from '../src/replay/segment
 import { applyStateChanges, applyStrictOps, cloneValue } from '../src/core/diff.ts';
 import { sanitizeForJson } from '../src/state/serializer.ts';
 import type { ReplayStep } from '../src/replay/source.ts';
-import { fightSegmentOptions } from '../test/support/fight-segments.ts';
+import { segmentContext } from '../src/replay/segments.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 const EXT = process.argv.includes('--ext');
 
@@ -45,10 +45,10 @@ function diff(a: any, b: any, path: string, out: string[]): void {
   out.push(`${path}: engine=${JSON.stringify(a)?.slice(0, 200)} godot=${JSON.stringify(b)?.slice(0, 200)}`);
 }
 let reported = false;
-// same options as test/replay-fight-segments.test.ts (UI loadout stamping + Heroic Intervention assist)
+// same options as test/replay-fight-segments.test.ts (UI loadout stamping, default segment context)
 const optsFor = () => {
-  const o = fightSegmentOptions(src, EXT);
-  return { o, beforeAction: (s: any) => { applyTokenLoadoutStamping(s); o.beforeAction!(s); } };
+  const o = { checkExtendedHash: EXT, ctxFor: segmentContext, atHashPoint: (_s: any, _st: any) => {} };
+  return { o, beforeAction: (s: any) => { applyTokenLoadoutStamping(s); } };
 };
 const o1 = optsFor();
 const reps = replaySegments(src, phase, {
