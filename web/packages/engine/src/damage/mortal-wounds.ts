@@ -32,6 +32,12 @@ export interface MortalApplyResult {
 }
 
 /**
+ * GODOT DEFECT (D-DMG-1, .llm/godot-defects-copied.md): the pool allocation
+ * (_find_allocation_target_model) takes any wounded model first, then the
+ * lowest index — a CHARACTER model can take mortal wounds before the other
+ * models, against 06.02 (apply_mortal_wounds_to_unit gets this right). Used
+ * by Deadly Demise, emergency-disembark hazards and stratagem mortal wounds.
+ *
  * RulesEngine.apply_mortal_wounds: FNP vs mortal wounds (only when an rng is
  * given — Godot skips FNP for a null rng), then pool damage with the
  * defender's auto casualty preference. `env.state` must be the board.

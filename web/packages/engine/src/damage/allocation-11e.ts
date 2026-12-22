@@ -379,6 +379,8 @@ export function resolveAllocationBatch11e(env: HookEnv, saveData: SaveData, orde
   const isPsychic = truthy(get(saveData, 'is_psychic', false));
   const fnpValue = getUnitFnpVs(liveUnit, isPsychic, false, env);
 
+  // GODOT DEFECT (D-DMG-2): the melta budget is proportional over wounds_to_save only;
+  // the auto-resolve path (RulesEngine.gd:5642) budgets over every wound incl. devastating crits.
   const meltaValue = gdIntOf(get(saveData, 'melta_bonus', 0));
   let meltaWounds = 0;
   if (meltaValue > 0) {
