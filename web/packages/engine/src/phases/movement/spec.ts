@@ -49,7 +49,7 @@ export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
         cus11eFollowupShoot(fromWindow(w), player, followup);
         return false;
     }
-    w.ctx.logger.error(`[StratagemWindow] unsupported followup '${gdStr(followup.type ?? '?')}' from window ${windowId} (P${player}) in phase ${Phase.MOVEMENT} — no executor; effect skipped`);
+    w.ctx.logger.error(() => `[StratagemWindow] unsupported followup '${gdStr(followup.type ?? '?')}' from window ${windowId} (P${player}) in phase ${Phase.MOVEMENT} — no executor; effect skipped`);
     return false;
   },
 };

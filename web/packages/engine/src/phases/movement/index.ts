@@ -137,7 +137,7 @@ function canMoveAnything(m: MCtx): boolean {
   if (round >= 2 || ld.length > 0) {
     const reserves = round >= 2 ? reservesForPlayer(m.state, player) : ld;
     if (reserves.length > 0) {
-      logPhase(m, `No deployed units can move, but ${reserves.length} reserve units available for reinforcement`);
+      logPhase(m, () => `No deployed units can move, but ${reserves.length} reserve units available for reinforcement`);
       return true;
     }
   }
@@ -166,7 +166,7 @@ function onEnter(ctx: EngineContext, state: State, tx: Tx) {
   logPhase(m, 'Entering Movement Phase');
   setMl(tx, '_engagement_at_phase_start', computeEngagementSnapshot(state));
   const n = Object.keys(ml(state)._engagement_at_phase_start).length;
-  if (n > 0) ctx.logger.info(`MovementPhase: OA-8 engagement snapshot — ${n} units in engagement at phase start`);
+  if (n > 0) ctx.logger.info(() => `MovementPhase: OA-8 engagement snapshot — ${n} units in engagement at phase start`);
   onMovementPhaseStart(ctx, state, tx);
   clearScatterTurnTracking(state, tx);
   if (!canMoveAnything(m)) {
@@ -174,7 +174,7 @@ function onEnter(ctx: EngineContext, state: State, tx: Tx) {
     return { complete: 'now' as const };
   }
   if (openStratagemWindowBothPlayers(m.w, 'movement_phase_start', { phase: 'movement' }, '_resume_after_movement_phase_start')) {
-    logPhase(m, `Waiting for Player ${getPendingStratagemWindowDecider(state)}'s movement_phase_start stratagem decision`);
+    logPhase(m, () => `Waiting for Player ${getPendingStratagemWindowDecider(state)}'s movement_phase_start stratagem decision`);
   }
   return undefined;
 }
@@ -346,7 +346,7 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       const sid = gdStr(action.stratagem_id ?? '');
       const r = useStratagem(ctx, state, tx, currentPlayer(state), sid, gdStr(action.target_unit_id ?? ''));
       if (!r.success) return result(false, [], gdStr(r.error ?? 'Stratagem use failed'));
-      ctx.logger.info(`MovementPhase: Stratagem ${gdStr(r.stratagem_name ?? sid)} used (target=${gdStr(action.target_unit_id ?? '')})`);
+      ctx.logger.info(() => `MovementPhase: Stratagem ${gdStr(r.stratagem_name ?? sid)} used (target=${gdStr(action.target_unit_id ?? '')})`);
       // StratagemManager.use_stratagem applied its diffs; Godot's result re-applies them (idempotent).
       return result(true, r.diffs);
     }

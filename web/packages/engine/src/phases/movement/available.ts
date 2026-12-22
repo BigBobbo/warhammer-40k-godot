@@ -44,7 +44,7 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
   const player = currentPlayer(state);
   const units = unitsForPlayer(state, player);
   const round = Number(state.meta?.battle_round ?? 1);
-  ctx.logger.info(`MovementPhase: get_available_actions — battle_round=${round}, current_player=${player}`);
+  ctx.logger.info(() => `MovementPhase: get_available_actions — battle_round=${round}, current_player=${player}`);
 
   // Lightning Descent (Custodes) / Impulsive Recon (Orks): first-round ingress via codex hooks.
   const ld: string[] = round < 2 ? lightningDescentReserves(m, player) : [];
@@ -53,7 +53,7 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
   }
   if (round >= 2 || ld.length > 0) {
     const reserves = round >= 2 ? reservesForPlayer(state, player) : ld;
-    ctx.logger.info(`MovementPhase: Found ${reserves.length} reserve units for player ${player}: ${JSON.stringify(reserves)}`);
+    ctx.logger.info(() => `MovementPhase: Found ${reserves.length} reserve units for player ${player}: ${JSON.stringify(reserves)}`);
     for (const rid of reserves) {
       const ru = getUnit(state, rid);
       const att = ru.attached_to ?? '';
@@ -75,11 +75,11 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
     }
   }
 
-  ctx.logger.info(`MovementPhase: get_available_actions — checking ${units.length} units for player ${player}`);
+  ctx.logger.info(() => `MovementPhase: get_available_actions — checking ${units.length} units for player ${player}`);
   for (const [id, u] of units) {
     const embarkedUnits = ((u.transport_data ?? {}).embarked_units ?? []) as unknown[];
     if (present(u.embarked_in) || embarkedUnits.length > 0) {
-      ctx.logger.info(`MovementPhase:   TRANSPORT-RELATED: ${nameOf(u, id)} (id=${id}) status=${Number(u.status ?? -1)} embarked_in=${gdStr(u.embarked_in ?? null)} embarked_units=${JSON.stringify(embarkedUnits)}`);
+      ctx.logger.info(() => `MovementPhase:   TRANSPORT-RELATED: ${nameOf(u, id)} (id=${id}) status=${Number(u.status ?? -1)} embarked_in=${gdStr(u.embarked_in ?? null)} embarked_units=${JSON.stringify(embarkedUnits)}`);
     }
   }
 
@@ -92,15 +92,15 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
       const tid = gdStr(u.embarked_in);
       const t = getUnit(state, tid);
       const tName = nameOf(t, tid);
-      ctx.logger.info(`MovementPhase: Found embarked unit ${name} (id=${id}) in transport ${tName} (id=${tid})`);
+      ctx.logger.info(() => `MovementPhase: Found embarked unit ${name} (id=${id}) in transport ${tName} (id=${tid})`);
       const can = canDisembark({ ctx, state }, id);
-      ctx.logger.info(`MovementPhase: can_disembark result for ${name}: ${JSON.stringify(can)}`);
+      ctx.logger.info(() => `MovementPhase: can_disembark result for ${name}: ${JSON.stringify(can)}`);
       if (can.valid) {
         actions.push({ type: 'DISEMBARK_UNIT', actor_unit_id: id, description: `Disembark ${name} from ${tName}` });
-        ctx.logger.info(`MovementPhase: Added DISEMBARK_UNIT action for ${name}`);
+        ctx.logger.info(() => `MovementPhase: Added DISEMBARK_UNIT action for ${name}`);
       } else {
         actions.push({ type: 'DISEMBARK_BLOCKED', actor_unit_id: id, description: `${name} (Embarked in ${tName} — ${gdStr(can.reason ?? 'cannot disembark')})` });
-        ctx.logger.info(`MovementPhase: Disembark not valid for ${name} — reason: ${gdStr(can.reason ?? 'unknown')} (still adding to list as blocked)`);
+        ctx.logger.info(() => `MovementPhase: Disembark not valid for ${name} — reason: ${gdStr(can.reason ?? 'unknown')} (still adding to list as blocked)`);
       }
       continue;
     }
@@ -131,11 +131,11 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
 
   let incomplete = false;
   logPhase(m, '[get_available_actions] Checking if END_MOVEMENT should be available...');
-  logPhase(m, `[get_available_actions] Active moves (local): ${JSON.stringify(Object.keys(am))}`);
+  logPhase(m, () => `[get_available_actions] Active moves (local): ${JSON.stringify(Object.keys(am))}`);
   for (const id of Object.keys(am)) {
     const u = getUnit(state, id);
     const moved = !!(u.flags ?? {}).moved;
-    logPhase(m, `[get_available_actions]   Unit ${id} (${nameOf(u, id)}): flags.moved = ${moved}`);
+    logPhase(m, () => `[get_available_actions]   Unit ${id} (${nameOf(u, id)}): flags.moved = ${moved}`);
     if (!moved) {
       incomplete = true;
       logPhase(m, '[get_available_actions]   → This unit has incomplete moves!');
@@ -146,7 +146,7 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
     for (const [id, u] of units) {
       if ((u.flags ?? {}).movement_active && !(u.flags ?? {}).moved) {
         incomplete = true;
-        logPhase(m, `[get_available_actions]   → GameState flags show ${id} (${nameOf(u, id)}) has active movement!`);
+        logPhase(m, () => `[get_available_actions]   → GameState flags show ${id} (${nameOf(u, id)}) has active movement!`);
         break;
       }
     }
@@ -182,7 +182,7 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
       const uid = gdStr(a.actor_unit_id ?? '');
       if (!availCache.has(uid)) {
         availCache.set(uid, availableMoveTypes(menv, uid, state));
-        ctx.logger.info(`MovementPhase: [11e] MoveTypes.available_for(${uid}) -> ${JSON.stringify(availCache.get(uid))}`);
+        ctx.logger.info(() => `MovementPhase: [11e] MoveTypes.available_for(${uid}) -> ${JSON.stringify(availCache.get(uid))}`);
       }
       if (!availCache.get(uid)!.includes(BASIC_MAP[t])) continue;
       offered.add(`${uid}:${BASIC_MAP[t]}`);
@@ -205,7 +205,7 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
     for (const mt of mts) {
       if (offered.has(`${uid}:${mt}`)) continue;
       filtered.push({ type: TYPE_FOR_MT[mt], actor_unit_id: uid, description: `${LABEL_FOR_MT[mt]} ${uName}` });
-      ctx.logger.info(`MovementPhase: [11e] top-up offering ${TYPE_FOR_MT[mt]} for ${uid}`);
+      ctx.logger.info(() => `MovementPhase: [11e] top-up offering ${TYPE_FOR_MT[mt]} for ${uid}`);
     }
   }
   return filtered;
