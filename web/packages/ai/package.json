@@ -27,6 +27,13 @@
     "./phases/scout": "./src/phases/scout.ts",
     "./phases/rolloff": "./src/phases/rolloff.ts",
     "./driver/deploy-fallback": "./src/driver/deploy-fallback.ts",
+    "./phases/shooting": "./src/phases/shooting.ts",
+    "./phases/shooting-actions": "./src/phases/shooting-actions.ts",
+    "./eval/shooting": "./src/eval/shooting.ts",
+    "./eval/stratagems": "./src/eval/stratagems.ts",
+    "./reactive/window-stratagem": "./src/reactive/window-stratagem.ts",
+    "./ports/engine-ports": "./src/ports/engine-ports.ts",
+    "./rollout": "./src/rollout.ts",
     "./driver/interfaces": "./src/driver/interfaces.ts",
     "./phases/registry": "./src/phases/registry.ts",
     "./phases/register": "./src/phases/register.ts",
@@ -48,7 +55,8 @@
     "gen:params": "node scripts/gen-params-defaults.ts",
     "gen:data": "node scripts/build-data.ts",
     "ai-replay": "node scripts/ai-replay.ts",
-    "bench:games": "node scripts/bench-games.ts"
+    "bench:games": "node scripts/bench-games.ts",
+    "slim:trace": "node scripts/slim-ai-trace.ts"
   },
   "dependencies": {
     "@w40k/engine": "*"

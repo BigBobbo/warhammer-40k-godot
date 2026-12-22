@@ -16,6 +16,7 @@ import { scoringPlugin } from './scoring.ts';
 import { decideMovement } from './movement.ts';
 
 // --- AI1 (shooting) import slot
+import { shootingPlugin } from './shooting.ts';
 
 // --- AI2 (charge, fight) import slot
 
@@ -32,6 +33,7 @@ export function registerAll(): void {
   registerPhasePlugin({ phase: Phase.MOVEMENT, owner: 'AI3', decide: decideMovement });
 
   // --- AI1 (shooting) call slot
+  registerPhasePlugin(shootingPlugin);
 
   // --- AI2 (charge, fight) call slot
 }

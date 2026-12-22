@@ -6,8 +6,10 @@
 // _get_player_cp_from_snapshot (:28401), _estimate_unit_remaining_wounds (:12425).
 // Called by the command decider here and by the shooting / charge / fight
 // deciders (phase_name "shooting" | "charge" | "fight" | "movement").
+// GRENADE / EXPLOSIVES (evaluate_grenade_usage :25847, _score_grenade_target)
+// are AI1's port (shooting slice), kept here after the AI1 merge.
 
-import { dist, gdFormat, isValidFloat, isValidInt, toFloat, toInt, type V } from '@w40k/engine/compat';
+import { dist, gdFormat, str, isValidFloat, isValidInt, toFloat, toInt, type V } from '@w40k/engine/compat';
 import type { AiContext } from '../context.ts';
 import { NotPortedError } from '../context.ts';
 import { addThinkingStep, recordChoice } from '../records.ts';
@@ -19,6 +21,9 @@ import { getParam } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
 import { PIXELS_PER_INCH, dn, getEnemyUnits, getObjectives, getUnitsForPlayer, isMeleeFocusedUnit } from '../util.ts';
 import { estimateUnitRangedStrength } from '../reactive/window.ts';
+import { getTargetWoundsPerModel } from './damage.ts';
+
+export { estimateUnitRangedStrength };
 import { getNearestEnemyForCharge } from '../decide.ts';
 import { defaultWindowCodexAi } from '../reactive/codex-ai.ts';
 
@@ -425,6 +430,62 @@ export function evaluateProactiveFactionStratagems(c: AiContext, snapshot: Dict,
     addThinkingStep(c.mem, gdFormat('Holding faction stratagems this phase: best %.1f < %.1f threshold (CP: %d)', [bestScore, threshold, cp]));
   }
   return {};
+}
+
+/** _score_grenade_target: mortal wounds (avg 3 from 6D6 at 4+) vs remaining wounds, 1W / elite / CHARACTER bonuses. */
+export function scoreGrenadeTarget(target: Dict): number {
+  const alive = getAliveModels(target);
+  if (alive.length === 0) return 0.0;
+  let wpm = getTargetWoundsPerModel(target);
+  const avgMw = 3.0;
+  if (wpm <= 0) wpm = 1;
+  let remaining = 0.0;
+  for (const m of alive) remaining += gdFloat(get(m, 'wounds', wpm));
+  let score = (avgMw / Math.max(remaining, 1.0)) * 5.0;
+  if (wpm === 1) score += 1.0;
+  if (alive.length <= 3 && wpm >= 3) score += 1.0;
+  for (const kw of get(get(target, 'meta', {}), 'keywords', []) as unknown[]) {
+    if (str(kw).toUpperCase() === 'CHARACTER') {
+      score += 1.5;
+      break;
+    }
+  }
+  return score;
+}
+
+/** evaluate_grenade_usage(snapshot, player) -> {should_use, grenade_unit_id, target_unit_id, description}. */
+export function evaluateGrenadeUsage(c: AiContext, snapshot: Dict, player: number): Dict {
+  const eligible = c.stratagems.getGrenadeEligibleUnits(player);
+  if (eligible.length === 0) return { should_use: false };
+  let best = 0.0;
+  let bestUnit = '', bestTarget = '', bestUnitName = '', bestTargetName = '';
+  for (const entry of eligible) {
+    const uid = str(entry.unit_id);
+    const unit = get(get(snapshot, 'units', {}), uid, {}) as Dict;
+    if (isEmpty(unit)) continue;
+    const strength = estimateUnitRangedStrength(unit);
+    const targets = c.rules.getGrenadeEligibleTargets(uid, snapshot);
+    if (targets.length === 0) continue;
+    for (const ti of targets) {
+      const tid = str(ti.unit_id);
+      const target = get(get(snapshot, 'units', {}), tid, {}) as Dict;
+      if (isEmpty(target)) continue;
+      let score = scoreGrenadeTarget(target);
+      if (strength > 4.0) score *= 0.3;
+      else if (strength > 2.0) score *= 0.7;
+      if (score > best) {
+        best = score;
+        bestUnit = uid;
+        bestTarget = tid;
+        bestUnitName = str(get(entry, 'unit_name', uid));
+        bestTargetName = str(get(ti, 'unit_name', tid));
+      }
+    }
+  }
+  if (best >= 2.0 && bestUnit !== '' && bestTarget !== '') {
+    return { should_use: true, grenade_unit_id: bestUnit, target_unit_id: bestTarget, description: `${bestUnitName} throws GRENADE at ${bestTargetName}` };
+  }
+  return { should_use: false };
 }
 
 export type { V };
