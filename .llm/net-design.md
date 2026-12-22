@@ -67,6 +67,27 @@ extended, the engine's TS-only keys excluded) instead of one.
 - SQLite drivers: node:sqlite (tests) and better-sqlite3 (server/'s; `node scripts/check-sqlite-driver.ts
   <path to better-sqlite3>` runs the same contract — passed with 11.x, no API drift).
 
+- Human mid-action decisions (`src/decisions.ts`): every engine `decision_required` event
+  (stratagem window, command / ability re-roll, overwatch, rapid ingress, secondary when-drawn
+  choice, scoring prompts, ...) becomes a room DECISION `{id, kind, player (decides),
+  actingPlayer (the action's player), data, responses}` sent to the deciding seat (`decision`),
+  `waiting` to the other seat and spectators, `decision_closed` when the state says it is resolved
+  (per-kind predicate: pending window id, `_awaiting_*` flags, pending_interaction; kinds without
+  one close on a response / the seat's answer / a phase change). Answer: `decide {id, action}` —
+  only the deciding seat, only a response type; the room sets `action.player` = actingPlayer
+  (A Tempting Target / Marked for Death: the OPPONENT decides the DRAWER's RESOLVE_* action — the
+  plain seat checks could not route that). Re-sent after (re)join, kept in the room bookkeeping
+  across restore. Turn timer: the deciding seat is the one waited on; timeout = the kind's decline
+  (Godot declines only windows). Real engine: cf_g01 with P2 human — the end-of-movement FIRE
+  OVERWATCH window is answered over the protocol with Godot's choice and lands on the AI-decided
+  state + extended hash (history order only differs).
+- Presence on join: a joining seat / spectator is told which seats are already online.
+- Browser e2e (`e2e/`, needs `@w40k/board`): two Chromium pages, BoardUI over `NetBoardSession`
+  (adapter: previews on a local engine context, drops sent to the room, state = NetClient's,
+  room refusals shown as the move result, no undo online); P1 drags on page 1 → page 2 shows it,
+  hashes equal; page 2 out-of-turn move refused; page 2 drops mid-turn, P1 moves, page 2
+  reconnects → catch-up → equal. Run in a workspace with `@w40k/board` (see `e2e/README.md`).
+
 ## Tests
 
 - `room-cf-opening.test.ts` (cf_g01 codex-free opening, ~40 s): two in-process clients play
@@ -85,6 +106,8 @@ extended, the engine's TS-only keys excluded) instead of one.
   cf_g01 opening hash-exact; the waiting player's socket is dropped (no handshake) and the active
   player closes theirs mid-turn, both reconnect with catch-up; a second tab replaces a seat (4002);
   bad token (4001) and unknown room refused.
+- `room-decisions.test.ts`: routing, decide checks (seat, response type, spectators), Tempting
+  Target (opponent decides), predicate-less kinds, rejoin + restore, timer; real cf_g01 overwatch.
 - `room-unit.test.ts`: toy phase — rejection restores state + seeds, seed stamping, duplicate /
   gap handling, store snapshot/trim/restore.
 
