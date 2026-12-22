@@ -5,7 +5,8 @@
 //            exported functions), and a pending stratagem window's answers
 //            (decided by its owner) while one is open, and in shooting only
 //            continue/complete at a paused weapon sequence (GODOT DEFECT Y4-13,
-//            see shootingPauseFilter); a phase without a source
+//            see shootingPauseFilter), and use/decline at a Command Re-roll
+//            pause the phase does not list (rerollAnswers); a phase without a source
 //            ends the play-out with "no available-actions source for <PHASE>";
 //   'ai'     the AI4 AiDriver in driver mode (@w40k/sim/ai-game), once AI4 is
 //            merged; until then the factory throws "AI driver not merged".
@@ -63,6 +64,25 @@ export function actor(_ctx: EngineContext, state: State): number {
   return getPendingStratagemWindowDecider(state) || queries.activePlayer(state);
 }
 
+/**
+ * A pending Command Re-roll pause that the phase does not list (Godot parity: MovementPhase's
+ * BEGIN_ADVANCE re-roll is only a decision_required event, kind command_reroll, as Godot's
+ * command_reroll_opportunity signal): use or decline it, as the active player. Read from the
+ * phase's section (_awaiting_reroll_decision / _reroll_pending_unit_id); null when none waits.
+ */
+export function rerollAnswers(state: State): Action[] | null {
+  for (const sec of Object.values((state.phase_state ?? {}) as Dict)) {
+    if (sec === null || typeof sec !== 'object' || (sec as Dict)._awaiting_reroll_decision !== true) continue;
+    const actor_unit_id = String((sec as Dict)._reroll_pending_unit_id ?? '');
+    const player = queries.activePlayer(state);
+    return [
+      { type: 'USE_COMMAND_REROLL', actor_unit_id, player },
+      { type: 'DECLINE_COMMAND_REROLL', actor_unit_id, player },
+    ];
+  }
+  return null;
+}
+
 const SEQUENCE_PAUSE = ['CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT'];
 
 /**
@@ -80,6 +100,13 @@ export function shootingPauseFilter(actions: Action[]): Action[] {
 export function legalActions(ctx: EngineContext, state: State): Action[] {
   const answers = windowActions(state);
   if (answers !== null) return answers;
+  const listed = (): Action[] => phaseActions(ctx, state);
+  const reroll = rerollAnswers(state);
+  if (reroll !== null) {
+    // Where the phase lists the answers itself (Charge, Command), take its list.
+    const own = listed().filter((a) => String(a.type).endsWith('_COMMAND_REROLL'));
+    return own.length > 0 ? own : reroll;
+  }
   if (Number(state.meta.phase) === Phase.SHOOTING) return shootingPauseFilter(phaseActions(ctx, state));
   return phaseActions(ctx, state);
 }
