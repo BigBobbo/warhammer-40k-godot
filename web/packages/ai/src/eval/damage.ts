@@ -338,11 +338,26 @@ export function lineIntersectsPolygon(from: V, to: V, poly: readonly V[]): boole
   return isPointInPolygonPx(to, poly as V[]);
 }
 
+/**
+ * Perf (not in Godot): terrain polygons converted once per piece. A polygon is a pure
+ * function of its piece dict, which nothing writes while the AI evaluates cover, and each
+ * piece is still converted at its first use (same order, same errors as Godot's per-call
+ * conversion). Shared arrays are only read (isPointInPolygonPx / lineIntersectsPolygon).
+ */
+let polyMemo: Map<object, V[]> | null = null;
+
+function polygonPxMemo(piece: unknown, memo: Map<object, V[]>): V[] {
+  if (piece === null || typeof piece !== 'object') return polygonPx(piece);
+  let r = memo.get(piece);
+  if (r === undefined) memo.set(piece, (r = polygonPx(piece)));
+  return r;
+}
+
 /** _check_position_has_terrain_cover */
-export function checkPositionHasTerrainCover(target: V, shooter: V, features: readonly unknown[]): boolean {
+export function checkPositionHasTerrainCover(target: V, shooter: V, features: readonly unknown[], polys: Map<object, V[]> | null = null): boolean {
   for (const piece of features) {
     const type = get(piece, 'type', '');
-    const poly = polygonPx(piece);
+    const poly = polys === null ? polygonPx(piece) : polygonPxMemo(piece, polys);
     if (poly.length < 3) continue;
     if (COVER_WITHIN_AND_BEHIND.includes(type)) {
       if (isPointInPolygonPx(target, poly)) return true;
@@ -368,11 +383,14 @@ let coverMemo: Map<object, Map<object, Map<object, boolean>>> | null = null;
 /** Run one AI decision with targetHasBenefitOfCover answers shared across its calls. */
 export function withCoverMemo<T>(fn: () => T): T {
   const prev = coverMemo;
+  const prevPoly = polyMemo;
   coverMemo = new Map();
+  polyMemo = new Map();
   try {
     return fn();
   } finally {
     coverMemo = prev;
+    polyMemo = prevPoly;
   }
 }
 
@@ -398,12 +416,13 @@ function targetHasBenefitOfCoverUncached(target: Unit, shooter: Unit, snapshot: 
   const centroid = getUnitCentroid(shooter);
   if (centroid === null) return false;
   let covered = 0, total = 0;
+  const polys = polyMemo ?? new Map<object, V[]>();
   for (const m of get(target, 'models', []) as Dict[]) {
     if (!truthy(get(m, 'alive', true))) continue;
     total++;
     const p = getModelPosition(m) ?? INF_V;
     if (p.x === 0 && p.y === 0) continue;
-    if (checkPositionHasTerrainCover(p, centroid, features)) covered++;
+    if (checkPositionHasTerrainCover(p, centroid, features, polys)) covered++;
   }
   if (total === 0) return false;
   return covered > total / 2.0;
