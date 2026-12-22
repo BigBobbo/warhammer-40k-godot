@@ -7,6 +7,8 @@
 //     &upto=N          ... then play the recorded actions K..N-1 through the engine (undoable)
 //     &attach=C:B      scenario: attach character C to bodyguard B first (cf_g01 has none)
 //     &seats=recorded  AI seats answer windows with the recorded decisions instead
+//     &kit             inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems,
+//                      missions, log, dice, prompts); the board's controls in its "Controls" tab
 //   ?setup             new game: armies (40k/armies), Force Dispositions, terrain layout, deployment,
 //                      seed -> FORMATIONS ... first COMMAND on the live engine; save / load (JSON file,
 //                      browser storage)
@@ -15,6 +17,8 @@ import { parseGodotJson } from '@w40k/engine/state';
 import { actionCount, actionLabel, boardView, firstActionInPhase, flows, liveSessionFromBundle, renderBoardSvg, stateAtAction, unitMoveActions } from '../src/index.ts';
 import type { BundleLike } from '../src/index.ts';
 import { BoardUI } from '../src/interact.ts';
+import { mountKit } from './kit.ts';
+import '@w40k/ui-kit/ui-kit.css';
 import { attachForScenario } from '../src/scenario.ts';
 import { loadGame, newGameSession, saveGame, setupOptions } from '../src/setup.ts';
 import type { SaveFile, SetupTables } from '../src/setup.ts';
@@ -185,8 +189,17 @@ if (params.has('live')) {
     replayTo: params.has('upto') ? Number(params.get('upto')) : undefined,
     editEntry: attach.length === 2 ? (st) => attachForScenario(st, attach[0], attach[1]) : undefined,
   });
-  const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}` });
-  (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows };
+  if (params.has('kit')) {
+    const host = document.createElement('div');
+    host.id = 'kit';
+    document.body.appendChild(host);
+    (document.querySelector('.wrap') as HTMLElement).hidden = true;
+    const kit = mountKit(host, session, () => `live from #${k}`);
+    (window as unknown as { __board: unknown }).__board = { ui: kit.ui, hud: kit.hud, session, unitMoveActions, k, F: flows };
+  } else {
+    const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}` });
+    (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows };
+  }
 } else {
   const slider = $<HTMLInputElement>('action');
   slider.max = String(N);

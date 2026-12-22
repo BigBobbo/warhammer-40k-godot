@@ -46,6 +46,12 @@ export interface BoardUIOptions {
   onSelect?: (unitId: string | null) => void;
   /** Show the score / VP HUD at the top of the panel (default true). */
   hud?: boolean;
+  /**
+   * Show the board's own prompts: stratagem window, decision_required, result
+   * follow-ups (default true). false when the host shows them elsewhere
+   * (@w40k/ui-kit's prompt panel: windowRequest / requestFromEvent / requestFromResult).
+   */
+  prompts?: boolean;
 }
 
 type DragKind = 'move' | 'charge' | 'PILE_IN' | 'CONSOLIDATE';
@@ -80,8 +86,9 @@ export class BoardUI {
   chosen = new Set<string>();
   /** FIGHT: the selected fighter's attack targets (SELECT_FIGHTER result) and the one picked. */
   fight: { fighter: string; targets: string[]; target: string } | null = null;
-  /** Last dispatch result + its actor (follow-ups). */
+  /** Last dispatch result + its actor (follow-ups) and the action that produced it. */
   lastResult: Dict | null = null;
+  lastAction: Dict | null = null;
   lastActor = '';
   /** Recent dice / results, newest first. */
   dice: DiceEntry[] = [];
@@ -240,6 +247,7 @@ export class BoardUI {
 
   #record(action: Dict, result: Dict): void {
     this.lastResult = result;
+    this.lastAction = action;
     this.lastActor = actionUnit(action) || String(action.unit_id ?? '') || F.activeShooter(this.state) || this.lastActor;
     const rows = F.diceRows(result);
     const log = String(result.log_text ?? action._log_text ?? '');
@@ -672,8 +680,9 @@ export class BoardUI {
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
 
     // stratagem window prompt
+    const prompts = this.opts.prompts !== false;
     const w = F.pendingWindow(st);
-    if (w) {
+    if (w && prompts) {
       out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"><b>Stratagem window — Player ${w.player}</b> <small>${esc(w.windowId)}</small>`);
       for (const o of w.offers) {
         out.push(`<div class="offer" data-stratagem="${esc(o.stratagemId)}"><b>${esc(o.name)}</b> (${o.cp} CP) <div class="hint">${esc(o.text)}</div>`);
@@ -685,7 +694,7 @@ export class BoardUI {
 
     // decision_required prompts (command / ability re-rolls, overwatch, heroic intervention, saves, ...)
     const decided = new Set<string>();
-    if (!w) {
+    if (!w && prompts) {
       const open = this.decisions.map((d) => ({ d, answers: F.decisionAnswers((a) => s.validate(a), av.actions, d) })).filter((x) => x.answers.length > 0);
       this.decisions = open.map((x) => x.d);
       for (const { d, answers } of open) {
@@ -741,7 +750,7 @@ export class BoardUI {
 
     // phase-level actions + what the last result asks for
     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
-    const follow = w ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
+    const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
     const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 

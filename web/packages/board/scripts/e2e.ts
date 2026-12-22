@@ -50,6 +50,7 @@ interface Download {
   suggestedFilename(): string;
 }
 interface Page {
+  locator(s: string, o?: { hasText?: string }): Loc;
   mouse: Mouse;
   reload(): Promise<unknown>;
   waitForEvent(e: string, o?: unknown): Promise<Download>;
@@ -520,6 +521,42 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   check(!(await has('#window')), 'window closed after the decision');
   check((await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp))) === cp0 - 1, 'FIRE OVERWATCH used (P2 spent 1 CP)');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'the phase moved on to SHOOTING');
+  }
+
+  // ================= Phase 5.5: the board inside @w40k/ui-kit's HUD =================
+  {
+    await page.goto(`${url}?live=movement&kit`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const hasK = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
+    check(await hasK('.uk-hud .uk-board-slot svg.w40k-board'), 'kit: the board draws into hud.boardSlot');
+    check(await hasK('.uk-hud [data-uk-tabpane="controls"] #where'), "kit: the board's controls sit in the Controls tab");
+    check(!(await hasK('.uk-hud #hud')), "kit: the board's own HUD is off (ui-kit's phase bar / missions instead)");
+    // board -> panels: a click on a unit shows it on the ui-kit unit card
+    const UNIT = 'U_CUSTODIAN_GUARD_B';
+    const pt = await page.evaluate((u: string) => { document.querySelector('.uk-board-slot')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('.uk-board-slot svg') as SVGSVGElement; const m = (window as any).__board.session.state.units[u].models[0]; const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, UNIT);
+    await page.mouse.move(pt.x, pt.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    check((await page.evaluate(() => (window as any).__board.ui.selected)) === UNIT, 'kit: board click selects the unit');
+    await page.evaluate(() => (window as any).__board.hud.tab('unit'));
+    const card = (await page.locator('.uk-hud [data-uk-tabpane="unit"]').textContent()) ?? '';
+    check(/Custodian Guard/.test(card), 'kit: the ui-kit unit card follows the board selection');
+    // a ui-kit panel action runs on the board session: advance -> decision_required -> ui-kit prompt -> answer
+    await page.evaluate(() => (window as any).__board.hud.tab('controls'));
+    await page.locator('.uk-hud [data-uk-tabpane="controls"] button[data-action-type="BEGIN_ADVANCE"][data-unit="U_CUSTODIAN_GUARD_B"]').click();
+    await page.waitForSelector('.uk-hud .uk-hud-prompt button', { timeout: 10000 });
+    const ptxt = (await page.locator('.uk-hud .uk-hud-prompt').textContent()) ?? '';
+    check(/Re-roll/i.test(ptxt), `kit: decision_required (command re-roll) shown by the ui-kit prompt ("${ptxt.replace(/\s+/g, ' ').slice(0, 60)}")`);
+    await page.screenshot({ path: join(out, `board-55-kit-prompt${SFX}.png`), fullPage: true });
+    const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    await page.locator('.uk-hud .uk-hud-prompt button', { hasText: 'Keep' }).first().click();
+    const h1 = await page.evaluate(() => (window as any).__board.session.history.length);
+    check(h1 === h0 + 1, 'kit: the prompt answer ran on the board session (history +1)');
+    check((await page.locator('.uk-hud .uk-hud-prompt button').count()) === 0, 'kit: prompt closed');
+    // panels -> board: highlights
+    await page.evaluate(() => (window as any).__board.ui.setHighlights(['U_STOMPA_A']));
+    check((await page.locator('.uk-board-slot g.unit.highlight[data-unit="U_STOMPA_A"]').count()) === 1, 'kit: onHighlight -> board highlight');
+    await page.screenshot({ path: join(out, `board-55-kit${SFX}.png`), fullPage: true });
   }
 
   // ================= Phase 5.4: game setup + save / load =================

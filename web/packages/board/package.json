@@ -25,5 +25,8 @@
   },
   "dependencies": {
     "@w40k/engine": "*"
+  },
+  "devDependencies": {
+    "@w40k/ui-kit": "*"
   }
 }
