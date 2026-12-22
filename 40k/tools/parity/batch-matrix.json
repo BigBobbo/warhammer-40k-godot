@@ -1,7 +1,7 @@
 {
  "format": "w40k-parity-batch-matrix",
  "version": 1,
- "description": "Replay-bundle batch for the web engine parity oracle (.llm/web-migration-plan.md section 3). 24 full AI-vs-AI games: 4 army pairings x 6 seeds, all 15 official 11e mission matchup maps (9 of them twice, on another variant), each of the 6 deployment types 4 times overall and once per pairing. Run with 40k/tools/parity/run_batch.sh. Plus 4 codex_free rows (one per pairing, same seed/map/dispositions as their codex_twin) on the codex-free fixtures, for the Phase 2 full-game oracle (plan section 10 decision 5). Session R1 (2026-12-22) adds 21 Space Marines / Space Wolves rows g25-g45 (8 pairings: SM vs SW both seats, SM vs Orks, SW vs Custodes, Orks vs SW, Custodes vs SM, SM mirror, SW mirror; fixtures *_2000_predeploy in 40k/tools/parity/fixtures/ built by build_sm_sw_fixtures.sh), one on each of the 21 layout variants the first 28 games did not use, so the 49 games cover all 45 layouts (15 matchups x 3 variants) and the SM/SW games alone cover all 15 matchups. milestone sm_sw_1 = the first 8 (one per pairing). g46-g49 (milestone jetbike_sweeping_advance): the Adeptus Custodes list 40k/armies/adeptus_custodes.json (Guardians of the Throne, with the Shield-Captain on Dawneagle Jetbike, the only Sweeping Advance unit) vs Orks / Space Wolves, recorded for the Sweeping Advance oracle (Z3). g50-g65 (milestone ai1_smsw): 2 more games per SM/SW pairing with fresh seeds 5050-5065, for the AI parity measurement (AI1); manifest-only.",
+ "description": "Replay-bundle batch for the web engine parity oracle (.llm/web-migration-plan.md section 3). 24 full AI-vs-AI games: 4 army pairings x 6 seeds, all 15 official 11e mission matchup maps (9 of them twice, on another variant), each of the 6 deployment types 4 times overall and once per pairing. Run with 40k/tools/parity/run_batch.sh. Plus 4 codex_free rows (one per pairing, same seed/map/dispositions as their codex_twin) on the codex-free fixtures, for the Phase 2 full-game oracle (plan section 10 decision 5). Session R1 (2026-12-22) adds 21 Space Marines / Space Wolves rows g25-g45 (8 pairings: SM vs SW both seats, SM vs Orks, SW vs Custodes, Orks vs SW, Custodes vs SM, SM mirror, SW mirror; fixtures *_2000_predeploy in 40k/tools/parity/fixtures/ built by build_sm_sw_fixtures.sh), one on each of the 21 layout variants the first 28 games did not use, so the 49 games cover all 45 layouts (15 matchups x 3 variants) and the SM/SW games alone cover all 15 matchups. milestone sm_sw_1 = the first 8 (one per pairing). g46-g49 and g66-g69 (milestone jetbike_sweeping_advance): the Adeptus Custodes list 40k/armies/adeptus_custodes.json (Guardians of the Throne, with the Shield-Captain on Dawneagle Jetbike, the only Sweeping Advance unit) vs Orks / Space Wolves, recorded for the Sweeping Advance oracle (Z3). g50-g65 (milestone ai1_smsw): 2 more games per SM/SW pairing with fresh seeds 5050-5065, for the AI parity measurement (AI1); manifest-only.",
  "common_bench_args": [
   "--bench-11e",
   "--bench-time-scale=3",
@@ -1173,6 +1173,74 @@
     "disruption"
    ],
    "milestone": "ai1_smsw"
+  },
+  {
+   "id": "g66_cvo_take_and_hold_mirror_2_4066",
+   "pairing": "custodes_gott_vs_orks",
+   "fixture": "custodes_gott_orks_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4066,
+   "layout": "take_and_hold_mirror_2",
+   "matchup": "take-and-hold-vs-take-and-hold",
+   "variant": 2,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "take_and_hold",
+    "take_and_hold"
+   ],
+   "milestone": "jetbike_sweeping_advance"
+  },
+  {
+   "id": "g67_cvo_disruption_vs_disruption_3_4067",
+   "pairing": "custodes_gott_vs_orks",
+   "fixture": "custodes_gott_orks_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4067,
+   "layout": "disruption_vs_disruption_3",
+   "matchup": "disruption-vs-disruption",
+   "variant": 3,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "disruption",
+    "disruption"
+   ],
+   "milestone": "jetbike_sweeping_advance"
+  },
+  {
+   "id": "g68_cvo_purge_the_foe_vs_purge_the_foe_3_4068",
+   "pairing": "custodes_gott_vs_orks",
+   "fixture": "custodes_gott_orks_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 4068,
+   "layout": "purge_the_foe_vs_purge_the_foe_3",
+   "matchup": "purge-the-foe-vs-purge-the-foe",
+   "variant": 3,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "purge_the_foe",
+    "purge_the_foe"
+   ],
+   "milestone": "jetbike_sweeping_advance"
+  },
+  {
+   "id": "g69_cvw_take_and_hold_vs_purge_the_foe_2_4069",
+   "pairing": "custodes_gott_vs_sw",
+   "fixture": "custodes_gott_sw_2000_predeploy",
+   "p1_army": "custodes",
+   "p2_army": "space_wolves",
+   "seed": 4069,
+   "layout": "take_and_hold_vs_purge_the_foe_2",
+   "matchup": "take-and-hold-vs-purge-the-foe",
+   "variant": 2,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "purge_the_foe",
+    "take_and_hold"
+   ],
+   "milestone": "jetbike_sweeping_advance"
   }
  ],
  "rerun_for_determinism_sm_sw": "every g25-g45 row is re-exported with --suffix=.rerun and compared with compare_bundles.py"
