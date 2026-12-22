@@ -135,3 +135,31 @@ test('isPointInPolygonPx (scalar) = the Vector2 port (fuzz)', () => {
   assert.equal(isPointInPolygonPx(fv(1, 1), [fv(0, 0), fv(2, 0)]), refPointInPolygon(fv(1, 1), [fv(0, 0), fv(2, 0)]));
   assert.ok(inside > n * 0.1 && inside < n * 0.9, `${inside}/${n} inside`);
 });
+
+test('segmentIntersectsSegmentPx (scalar) = the Vector2 port near segment ends (gaps ~1 px, near-parallel, band edge)', () => {
+  const rnd = lcg(31337);
+  let misses = 0;
+  for (let i = 0; i < 300000; i++) {
+    const a = fv(rnd() * 2640, rnd() * 2640);
+    const len = [0.5, 5, 50, 500, 3000][Math.floor(rnd() * 5)];
+    const ang = rnd() * Math.PI * 2;
+    const ux = Math.cos(ang);
+    const uy = Math.sin(ang);
+    const b = fv(a.x + ux * len, a.y + uy * len);
+    // B starts just past A's end (gap 0.5 .. 3 px along the line), slightly off the line,
+    // and runs nearly parallel (or anywhere).
+    const gap = 0.5 + rnd() * 2.5;
+    const off = (rnd() - 0.5) * [0, 1e-4, 0.01, 0.1, 1, 10][Math.floor(rnd() * 6)];
+    const c = fv(b.x + ux * gap - uy * off, b.y + uy * gap + ux * off);
+    const tw = (rnd() - 0.5) * [0, 1e-5, 1e-3, 0.1, 3][Math.floor(rnd() * 5)];
+    const blen = [0.5, 5, 50, 500][Math.floor(rnd() * 4)];
+    const d = rnd() < 0.8 ? fv(c.x + (ux - uy * tw) * blen, c.y + (uy + ux * tw) * blen) : fv(rnd() * 2640, rnd() * 2640);
+    for (const [p, q, r, s] of [[a, b, c, d], [c, d, a, b], [b, a, d, c], [a, b, d, c]] as V[][]) {
+      const want = refSegment(p, q, r, s);
+      const got = segmentIntersectsSegmentPx(p, q, r, s);
+      assert.ok(sameV(got, want), `${JSON.stringify([p, q, r, s])}: ${JSON.stringify(got)} vs ${JSON.stringify(want)}`);
+      if (want === null) misses++;
+    }
+  }
+  assert.ok(misses > 0);
+});
