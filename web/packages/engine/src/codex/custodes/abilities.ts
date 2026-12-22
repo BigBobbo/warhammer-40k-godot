@@ -580,6 +580,34 @@ export function transitionTouchable(state: Dict): Set<string> {
   return out;
 }
 
+/**
+ * The units onPhaseTransitionInPlace writes in the transition oldPhase -> newPhase (exact; perf: the copy
+ * + diff of each transition is limited to them): the holders of a phase-scoped flag; leaving FIGHT, the
+ * holders of the fight-eligible stamp; entering COMMAND, the holders of an end-of-turn flag or of
+ * Infernus Firebombs; entering FIGHT, the group head of each Sweeping Advance holder (the stamp's
+ * target). Exactness: custodes-transition-touchable.test.ts (full-copy diffs on every Godot test board,
+ * every transition, flags planted).
+ */
+export function transitionTouchSet(state: Dict, oldPhase: number, newPhase: number): Set<string> {
+  const out = new Set<string>();
+  const all = units(state);
+  const flagKeys = [...PHASE_SCOPED, ...(oldPhase === PH.FIGHT ? [F_FIGHT_ELIGIBLE] : []), ...(newPhase === PH.COMMAND ? [...END_OF_TURN, F_FIREBOMBED] : [])];
+  for (const uid of Object.keys(all)) {
+    const u = dictOr(all[uid]);
+    const flags = u.flags;
+    if (isDict(flags)) {
+      for (const k of flagKeys) {
+        if (Object.prototype.hasOwnProperty.call(flags, k)) {
+          out.add(uid);
+          break;
+        }
+      }
+    }
+    if (newPhase === PH.FIGHT && has(u, 'sweeping_advance')) out.add(headId(state, uid));
+  }
+  return out;
+}
+
 /** In place on `work` (state with a private copy of units): flag expiry + Sweeping Advance eligibility at Fight entry. */
 export function onPhaseTransitionInPlace(env: HookEnv | null, work: Dict, oldPhase: number, newPhase: number): void {
   const all = units(work);

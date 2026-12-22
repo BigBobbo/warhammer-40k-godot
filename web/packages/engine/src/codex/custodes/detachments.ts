@@ -102,13 +102,34 @@ export function detachmentOf(state: Dict, player: number, board?: Dict): string 
   return detKey(gstr(dictOr(factions[String(player)]).detachment ?? ''));
 }
 
-/** Every detachment `player` selected (normalised keys, primary first). */
-export function detachmentsOf(state: Dict, player: number, board?: Dict): string[] {
-  if (player <= 0) return [];
-  return playerDetachmentKeys(player, dictOr(bos(state, board).factions));
+/**
+ * player_detachment_keys, read-only, memoised per faction dictionary (perf: the OC / attack-modifier
+ * hooks ask it per model). Its only inputs are the faction's `detachment` and `detachments`; an entry is
+ * reused while both are the same values (`===`, item by item for the list, plain strings only), so an
+ * in-place change of either recomputes. Anything else (no faction dictionary, non-string items) goes
+ * to playerDetachmentKeys every time.
+ */
+const DET_KEYS = new WeakMap<object, { det: unknown; list: unknown; items: readonly unknown[]; keys: readonly string[] }>();
+function detKeysView(player: number, factions: Dict): readonly string[] {
+  const f = factions[String(player)];
+  if (!isDict(f)) return playerDetachmentKeys(player, factions);
+  const det = f.detachment, list = f.detachments;
+  const m = DET_KEYS.get(f);
+  if (m !== undefined && m.det === det && m.list === list && (list === undefined || (Array.isArray(list) && list.length === m.items.length && list.every((x, i) => x === m.items[i])))) return m.keys;
+  const keys = playerDetachmentKeys(player, factions);
+  const plain = (typeof det === 'string' || det === undefined) && (list === undefined || (Array.isArray(list) && list.every((x) => typeof x === 'string')));
+  if (plain) DET_KEYS.set(f, { det, list, items: Array.isArray(list) ? list.slice() : [], keys });
+  else DET_KEYS.delete(f);
+  return keys;
 }
 
-export const hasDet = (state: Dict, player: number, det: string, board?: Dict): boolean => detachmentsOf(state, player, board).includes(det);
+/** Every detachment `player` selected (normalised keys, primary first). A fresh array. */
+export function detachmentsOf(state: Dict, player: number, board?: Dict): string[] {
+  if (player <= 0) return [];
+  return detKeysView(player, dictOr(bos(state, board).factions)).slice();
+}
+
+export const hasDet = (state: Dict, player: number, det: string, board?: Dict): boolean => player > 0 && detKeysView(player, dictOr(bos(state, board).factions)).includes(det);
 
 export function unitHasDet(state: Dict, u: Dict, det: string, board?: Dict): boolean {
   if (!isDict(u) || Object.keys(u).length === 0) return false;
