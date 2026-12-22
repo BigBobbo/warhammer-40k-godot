@@ -20,6 +20,11 @@ Plan: `.llm/web-migration-plan.md` §4 Phase 4; inventory: `.llm/port-inventory/
 | `plans/{validate,match,consume}.ts` | PlanValidator, PlanManager match, plan consumption (667-1427); shipped plans + `planEnv` (zones, layout ids, plan armies) are generated data | `export_ai_setup_goldens.gd` (plans) + the g09 replay (auto-matched plan) |
 | `phases/{deployment,formations,scout,rolloff}.ts`, `decide.ts` | the setup-phase deciders (4223-6345) and `decide()` for FORMATIONS / DEPLOYMENT / REDEPLOYMENT / SCOUT / ROLL_OFF / FIRST_TURN_ROLLOFF (other phases throw `AiNotPortedError`) | replay bundles (`test/setup-oracle.test.ts`) + `export_ai_setup_goldens.gd` (formations, scout) |
 | `driver/deploy-fallback.ts` | AIPlayer `_handle_failed_deployment` / `_fallback_to_reserves` (3859-4020) | replay bundles |
+| `phases/shooting.ts`, `phases/shooting-actions.ts` | `_decide_shooting` (16443-16915) with `_emit_shooting_records`, `_build_shoot_order`; secondary / burn / ritual / terraform actions (23843-24069) | Godot AI decision traces (`test/shooting-oracle.test.ts`) |
+| `eval/shooting.ts` | focus-fire plan (17086), target value (17705), marginal value (17956), greedy fallback + `_score_shooting_target` (18159, 25399), AIR-2 sanitiser + targeting wrappers (316-490), A1 alternatives, Hidden F002/F003 (28560-28700) | same |
+| `eval/stratagems.ts` | `evaluate_grenade_usage` (25847), `evaluate_proactive_faction_stratagems` (26321; the named faction heuristics `_score_faction_stratagem_use` stop with NotPortedError U) | same |
+| `reactive/window-stratagem.ts` | `decide_window_stratagem` (26922; codex picks through `CodexPort` window hooks), FIRE OVERWATCH 11e (27237-27310), `evaluate_fire_overwatch` (27312), defensive scorers | same |
+| `ports/engine-ports.ts` | RulesEngine / StratagemManager / 13.09 Hidden queries over the engine (`createAiContext({loadout})`) | through the tests above |
 
 Setup-phase oracle (`test/setup-oracle.test.ts`): every deployment / reserves / first-turn roll-off action of the 18 committed replay bundles (web/packages/engine/test/fixtures/replay: 4 codex-free, 14 Orks/Custodes) is reproduced bit-exact by `decide()` + the driver's failed-deployment chain on the recorded state, with one AI RNG stream seeded from `seed.ai_seed`. Formations and scout are never reached by those predeploy games, so `export_ai_setup_goldens.gd` drives Godot's real functions on the bundles' states:
 
@@ -27,6 +32,15 @@ Setup-phase oracle (`test/setup-oracle.test.ts`): every deployment / reserves / 
 godot --headless --path 40k -s tools/parity/export_ai_setup_goldens.gd -- \
     --bundles=$PWD/web/packages/engine/test/fixtures/replay --out=/abs/godot-ai-setup.json
 gzip -9 -n -c /abs/godot-ai-setup.json > web/packages/ai/test/fixtures/godot-ai-setup.json.gz
+```
+
+Shooting-phase oracle (`test/shooting-oracle.test.ts`, session AI1): `40k/tools/parity/export_ai_decision_trace.gd` re-plays a bundle's game with a recording seat decision maker (`ai_trace_dm.gd`, which delegates every call to AIDecisionMaker unchanged; the re-played games end with the bundles' action counts) and writes every call into the decision maker: its inputs (phase, player, `available_actions` / window offers / ctx), Godot's answer, the AI memory before the call and — when the state is not the bundle's last recorded point (phase-enter writes, windows opened mid-transition) — the snapshot. `scripts/slim-ai-trace.ts` keeps the SHOOTING decide rows and the window / reactive rows (`test/fixtures/godot-ai-trace/`). The harness (`test/support/ai-trace-oracle.ts`) rebuilds the state by a diff-only replay of the bundle (hash-checked at every step), restores Godot's memory (per call, or per phase segment carrying the TS memory) and compares the TS decision with Godot's answer and with the bundle's recorded action. 2026-12-22: 235 / 235 calls bit-exact over the 4 codex-free games (SHOOT 129, SKIP_UNIT 18, END_SHOOTING 40, USE_GRENADE_STRATAGEM 7, PERFORM_SECONDARY_ACTION 7, FIRE OVERWATCH windows 16 used / 18 declined), both memory modes; exams sh02 and aspirational sh01 (the two of the 13 AI exams that run the shooting phase) 5 / 5 decide rows, exam assertions hold on the TS records.
+
+```bash
+export PATH="$HOME/bin:$PATH"; cd 40k   # clean tree; codex-free fixtures copied to user://saves (tools/parity/run_batch.sh does it)
+godot --headless --path . -s tools/parity/export_ai_decision_trace.gd -- <the bundle's --ai-benchmark --bench-* flags> --trace-out=/abs/g.trace.json
+godot --headless --path . -s tools/parity/export_ai_decision_trace.gd -- --ai-benchmark --exam=res://tests/exams/sh02_shooting_weighs_alternatives.json --exam-out=test_results/exams/sh02.json --trace-snapshot-always --trace-out=/abs/exam_sh02_shooting_weighs_alternatives.trace.json
+cd ../web/packages/ai && node scripts/slim-ai-trace.ts /abs/g.trace.json test/fixtures/godot-ai-trace/<bundle id>.json.gz
 ```
 
 Not validated yet: formations on Godot's own FormationsPhase action lists (the golden uses synthetic lists built like the phase's), codex parts of formations (Ork reserves-points hook goes through the engine's `reserves_points_value` codex query, a no-op until U), profile rules in `decide()` (no shipped profile or plan fragment exercises them; the rule context reads the charge-terrain penalty, stubbed R).

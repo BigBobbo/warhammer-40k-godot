@@ -5,7 +5,7 @@
 // steps / decision records / board-link context on the result.
 //
 // Ported deciders so far: FORMATIONS, DEPLOYMENT, REDEPLOYMENT, SCOUT,
-// ROLL_OFF, FIRST_TURN_ROLLOFF. Any other phase throws AiNotPortedError (the
+// ROLL_OFF, FIRST_TURN_ROLLOFF, SHOOTING (session AI1). Any other phase throws AiNotPortedError (the
 // next slices in ai.md §6's port order).
 
 import { dist, gdFormat, str, vec } from '@w40k/engine/compat';
@@ -20,6 +20,7 @@ import { decideDeployment, decideRedeployment } from './phases/deployment.ts';
 import { decideFirstTurnRollOff, decideRollOff } from './phases/rolloff.ts';
 import { decideScout } from './phases/scout.ts';
 import { decideFormations } from './phases/formations.ts';
+import { decideShooting } from './phases/shooting.ts';
 import { PIXELS_PER_INCH, getEnemyUnits, getObjectives, isMeleeFocusedUnit } from './util.ts';
 
 /** A phase whose AI decider is not ported yet (ai.md §6 port order). */
@@ -241,7 +242,7 @@ export function decide(c: AiContext, phase: number, snapshot: Dict, available: r
     case Phase.FIRST_TURN_ROLLOFF: result = decideFirstTurnRollOff(available); break;
     case Phase.COMMAND: throw new AiNotPortedError(phase, '_decide_command');
     case Phase.MOVEMENT: throw new AiNotPortedError(phase, '_decide_movement');
-    case Phase.SHOOTING: throw new AiNotPortedError(phase, '_decide_shooting');
+    case Phase.SHOOTING: result = decideShooting(c, snapshot, available, player); break;
     case Phase.CHARGE: throw new AiNotPortedError(phase, '_decide_charge');
     case Phase.FIGHT: throw new AiNotPortedError(phase, '_decide_fight');
     case Phase.SCORING: throw new AiNotPortedError(phase, '_decide_scoring');
