@@ -20,10 +20,10 @@ import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, NOT_DIALOGS, dialogById, dialogForAction } from '../src/dialogs.ts';
 import { mountHud } from '../src/hud.ts';
 import type { Hud } from '../src/hud.ts';
-import { mountPrompt, pendingRequests, promptHtml } from '../src/prompt.ts';
+import { mountPrompt, pendingRequests, promptHtml, requestFromResult } from '../src/prompt.ts';
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { UiEvents, UiModel } from '../src/model.ts';
-import { scenarios } from './scenarios.ts';
+import { redispatch, scenarios } from './scenarios.ts';
 import type { Scenario } from './scenarios.ts';
 
 const SNAP_DIR = fileURLToPath(new URL('./__snapshots__/', import.meta.url));
@@ -154,6 +154,33 @@ test('charge_hi: the Heroic Intervention template becomes one option per eligibl
   assert.equal(actions[actions.length - 1].type, 'DECLINE_HEROIC_INTERVENTION');
   for (const a of actions) accepted(sc, a);
   snapshot('charge_hi.prompt', hud.panels.prompt.el.innerHTML);
+});
+
+test('requestFromResult: the CHARGE_ROLL result (awaiting_reroll) raises the re-roll prompt with its dice; both answers are accepted', () => {
+  const { state, result, action, ctx } = redispatch(306);
+  assert.equal(result.success, true);
+  assert.equal(action.type, 'CHARGE_ROLL');
+  const req = requestFromResult(state, result.action ?? action, result.result as never);
+  assert.ok(req);
+  assert.equal(req.dialog, 'CommandRerollDialog');
+  assert.deepEqual(req.dice?.[0].rolls.map((r) => r.value), [4, 2]);
+  for (const a of [req.options[0].action, req.decline!.action]) {
+    const r = dispatch(ctx, cloneValue(state), a);
+    assert.equal(r.success, true, `${a.type}: ${r.error ?? ''}`);
+  }
+  assert.equal(requestFromResult(state, { type: 'X' }, { success: true }), null);
+});
+
+test('requestFromResult: epic challenge and sequential pause results (Godot FightPhase / ShootingPhase payloads)', () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'fight')!;
+  const epic = requestFromResult(sc.state, { type: 'SELECT_FIGHTER', player: 1 }, { trigger_epic_challenge: true, epic_challenge_unit_id: 'U_CUSTODIAN_GUARD_B', epic_challenge_player: 1 })!;
+  assert.deepEqual([epic.options[0].action, epic.decline!.action], [
+    { type: 'USE_EPIC_CHALLENGE', unit_id: 'U_CUSTODIAN_GUARD_B', player: 1 },
+    { type: 'DECLINE_EPIC_CHALLENGE', unit_id: 'U_CUSTODIAN_GUARD_B', player: 1 },
+  ]);
+  const seq = requestFromResult(sc.state, { type: 'SHOOT', player: 1, actor_unit_id: 'U_PROSECUTORS_A' }, { sequential_pause: true, remaining_weapons: [{}], dice: [{ context: 'to_hit', rolls: [6, 2, 3], threshold: 3, successes: 2 }] })!;
+  assert.deepEqual(seq.options.map((o) => o.action.type), ['CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT']);
+  assert.equal(seq.dice?.[0].rolls.length, 3);
 });
 
 test('a prompt for the other seat shows a waiting line and no answers', () => {

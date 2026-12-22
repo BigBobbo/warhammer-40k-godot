@@ -46,8 +46,8 @@ export interface UiEvents {
   /** A card / strip / log click: the host forwards it to the board (selection + camera). */
   onSelectUnit?(unitId: string | null): void;
   onHover?(unitId: string | null): void;
-  /** Units the board should highlight (e.g. a stratagem's eligible targets); [] clears. */
-  onHighlight?(unitIds: readonly string[]): void;
+  /** Units the board should highlight (e.g. a stratagem's eligible targets); null clears (BoardUI.setHighlights). */
+  onHighlight?(unitIds: readonly string[] | null): void;
 }
 
 export interface Panel {
@@ -125,11 +125,11 @@ export function mountPanel<V>(
     const u = target(e, 'data-uk-unit');
     if (u !== null) events.onHover?.(u.getAttribute('data-uk-unit') || null);
     const h = target(e, 'data-uk-highlight');
-    if (h !== null) events.onHighlight?.(highlight[h.getAttribute('data-uk-highlight') ?? ''] ?? []);
+    if (h !== null) events.onHighlight?.(highlight[h.getAttribute('data-uk-highlight') ?? ''] ?? null);
   };
   const onOut = (e: Event): void => {
     if (target(e, 'data-uk-unit') !== null) events.onHover?.(null);
-    if (target(e, 'data-uk-highlight') !== null) events.onHighlight?.([]);
+    if (target(e, 'data-uk-highlight') !== null) events.onHighlight?.(null);
   };
   el.addEventListener('click', onClick);
   el.addEventListener('mouseover', onOver);

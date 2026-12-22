@@ -15,13 +15,15 @@ import { mountSecondaries } from './secondaries.ts';
 import { mountStratagems } from './stratagems.ts';
 import { mountUnitCard } from './unit-card.ts';
 
-export const HUD_TABS = ['unit', 'army', 'stratagems', 'missions', 'log', 'dice'] as const;
+export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice'] as const;
 export type HudTab = (typeof HUD_TABS)[number];
 
 export interface Hud {
   readonly el: HTMLElement;
   /** Where the host mounts the board canvas. */
   readonly boardSlot: HTMLElement;
+  /** With opts.boardPanel: where the host mounts the board's own control panel (BoardUI opts.panel), the "Controls" tab. */
+  readonly boardPanelSlot: HTMLElement | null;
   readonly panels: {
     phaseBar: Panel;
     army: Panel;
@@ -39,9 +41,9 @@ export interface Hud {
   destroy(): void;
 }
 
-const TAB_LABELS: { [k in HudTab]: string } = { unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice' };
+const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; tab?: HudTab } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -50,7 +52,8 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
 <aside class="uk-hud-left" data-uk-tabpane="army"></aside>
 <main class="uk-hud-board"></main>
 <aside class="uk-hud-side">
-  <nav class="uk-tabs" role="tablist">${HUD_TABS.map((t) => `<button type="button" role="tab" class="uk-tab" data-uk-hud-tab="${t}">${TAB_LABELS[t]}</button>`).join('')}</nav>
+  <nav class="uk-tabs" role="tablist">${HUD_TABS.filter((t) => t !== 'controls' || opts.boardPanel).map((t) => `<button type="button" role="tab" class="uk-tab" data-uk-hud-tab="${t}">${TAB_LABELS[t]}</button>`).join('')}</nav>
+  ${opts.boardPanel ? '<div class="uk-hud-pane uk-hud-controls" data-uk-tabpane="controls"></div>' : ''}
   <div class="uk-hud-pane" data-uk-tabpane="unit"></div>
   <div class="uk-hud-pane uk-hud-army-sheet" data-uk-tabpane="army"></div>
   <div class="uk-hud-pane" data-uk-tabpane="stratagems"></div>
@@ -100,6 +103,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   const hud: Hud = {
     el: root,
     boardSlot,
+    boardPanelSlot: opts.boardPanel ? q('.uk-hud-controls') : null,
     panels,
     update(m) {
       current = m;

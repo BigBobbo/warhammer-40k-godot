@@ -11,7 +11,7 @@
 // open for the player to answer.
 
 import { cloneValue, dispatch } from '@w40k/engine/core';
-import type { EngineContext } from '@w40k/engine/core';
+import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor, replaySegments } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
@@ -32,9 +32,24 @@ export interface Scenario {
 
 const DICE_ACTIONS = new Set(['CHARGE_ROLL', 'USE_COMMAND_REROLL', 'USE_ABILITY_REROLL', 'BATTLE_SHOCK_TEST']);
 
-let cache: { source: ReplaySource; ctx: EngineContext; scenarios: Scenario[] } | null = null;
+let cache: { source: ReplaySource; ctx: EngineContext; scenarios: Scenario[]; before: Map<number, State> } | null = null;
 
-export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenarios: Scenario[] } {
+/**
+ * Re-dispatch the recorded action at `step` from the engine state before it,
+ * with the recording's RNG counter: the state after, the DispatchResult, and
+ * the context used (the dice are Godot's).
+ */
+export function redispatch(step: number): { state: State; result: ReturnType<typeof dispatch>; action: Action; ctx: EngineContext } {
+  const { source, before } = scenarios() as typeof cache & {};
+  const s = before.get(step - 1);
+  const next = source.steps[step];
+  if (s === undefined || !next?.action) throw new Error(`no engine state before cf_g01 step ${step}`);
+  const ctx = engineContextFor(source, { seeds: new SeedSource({ testModeSeed: source.rng?.testModeSeed, counter: source.steps[step - 1].rngCounterAfter ?? 0 }) });
+  const state = cloneValue(s) as State;
+  return { state, result: dispatch(ctx, state, next.action), action: next.action, ctx };
+}
+
+export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenarios: Scenario[]; before: Map<number, State> } {
   if (cache !== null) return cache;
   const source = loadSource();
   const { points } = recordedPoints();
@@ -90,6 +105,6 @@ export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenari
     if (fight === undefined) throw new Error('no FIGHT step after 321');
     list.push(mk('fight', 'Round 2 Fight — after the charges (recorded state)', fight.step, cloneValue(fight.state) as State, 'U_CUSTODIAN_GUARD_B'));
   }
-  cache = { source, ctx, scenarios: list };
+  cache = { source, ctx, scenarios: list, before: caps };
   return cache;
 }

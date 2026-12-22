@@ -151,7 +151,7 @@
 .uk-tab { font: inherit; font-size: 12px; color: var(--uk-muted); background: var(--uk-panel); border: 1px solid var(--uk-line); border-radius: 6px 6px 0 0; padding: 5px 9px; cursor: pointer; }
 .uk-tab[aria-selected='true'] { color: var(--uk-text); border-color: var(--uk-accent); }
 /* Desktop: unit card, stratagems and missions stacked; log / dice behind the tab bar. */
-.uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='unit'], .uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='army'],
+.uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='controls'], .uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='unit'], .uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='army'],
 .uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='stratagems'], .uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='missions'] { display: none; }
 .uk-hud:not(.uk-phone) .uk-hud-side .uk-tabs { order: 10; }
 .uk-hud:not(.uk-phone) .uk-hud-logs { order: 11; display: none; }
@@ -164,6 +164,7 @@
 .uk-hud.uk-phone .uk-hud-left { display: none; }
 .uk-hud.uk-phone .uk-hud-pane { display: none; }
 .uk-hud.uk-phone .uk-hud-side { gap: 0; }
+.uk-hud.uk-phone[data-uk-tab-active='controls'] [data-uk-tabpane='controls'],
 .uk-hud.uk-phone[data-uk-tab-active='unit'] [data-uk-tabpane='unit'].uk-hud-pane,
 .uk-hud.uk-phone[data-uk-tab-active='army'] [data-uk-tabpane='army'].uk-hud-pane,
 .uk-hud.uk-phone[data-uk-tab-active='stratagems'] [data-uk-tabpane='stratagems'],

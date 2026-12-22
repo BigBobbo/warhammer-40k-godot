@@ -204,6 +204,59 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...phaseRequests(ctx, state, available)];
 }
 
+/**
+ * Prompts a dispatch RESULT asks for that the phase's available actions do
+ * not list (the phases Godot drives from the result: board flows.ts
+ * resultFollowUps). `result` is DispatchResult.result (the handler's own
+ * result) and `action` the action just dispatched.
+ *   awaiting_reroll       -> CommandRerollDialog: USE / DECLINE_COMMAND_REROLL {actor_unit_id}
+ *   trigger_epic_challenge -> EpicChallengeDialog (FightPhase: epic_challenge_unit_id / _player): USE / DECLINE_EPIC_CHALLENGE {unit_id}
+ *   sequential_pause      -> NextWeaponDialog (ShootingPhase: remaining_weapons, last_weapon_result): CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT
+ */
+export function requestFromResult(state: State, action: Action, result: Dict | undefined): DecisionRequest | null {
+  if (!isDict(result)) return null;
+  const player = Number(action.player ?? state.meta?.active_player ?? 0);
+  const dice = Array.isArray(result.dice) ? (result.dice as Dict[]).map((d) => diceBlockView(state, d)) : undefined;
+  const unitOf = (): string => String(action.actor_unit_id ?? action.unit_id ?? (Array.isArray(result.dice) ? (result.dice[0] as Dict)?.unit_id : '') ?? '');
+  if (result.awaiting_reroll === true) {
+    const uid = unitOf();
+    return {
+      key: `result:reroll:${uid}`,
+      dialog: 'CommandRerollDialog',
+      variant: 'dice',
+      player,
+      title: 'Command Re-roll',
+      body: `Re-roll ${unitLabel(state, uid)}'s dice for 1 CP?`,
+      options: [{ id: 'use', label: 'Use Command Re-roll (1 CP)', tone: 'primary', highlight: uid ? [uid] : [], action: { type: 'USE_COMMAND_REROLL', player, actor_unit_id: uid } }],
+      decline: { id: 'decline', label: 'Keep the roll', tone: 'decline', action: { type: 'DECLINE_COMMAND_REROLL', player, actor_unit_id: uid } },
+      dice,
+    };
+  }
+  if (result.trigger_epic_challenge === true) {
+    const uid = String(result.epic_challenge_unit_id ?? unitOf());
+    const p = Number(result.epic_challenge_player ?? player);
+    return {
+      key: `result:epic:${uid}`,
+      dialog: 'EpicChallengeDialog',
+      variant: 'choose',
+      player: p,
+      title: 'Epic Challenge',
+      body: `${unitLabel(state, uid)}: use EPIC CHALLENGE (1 CP) — its melee attacks gain [PRECISION]?`,
+      options: [{ id: 'use', label: 'Use Epic Challenge', tone: 'primary', highlight: [uid], action: { type: 'USE_EPIC_CHALLENGE', unit_id: uid, player: p } }],
+      decline: { id: 'decline', label: 'Decline', tone: 'decline', action: { type: 'DECLINE_EPIC_CHALLENGE', unit_id: uid, player: p } },
+    };
+  }
+  if (result.sequential_pause === true) {
+    const uid = unitOf();
+    const remaining = Array.isArray(result.remaining_weapons) ? result.remaining_weapons.length : 0;
+    const options: PromptOption[] = [];
+    if (remaining > 0) options.push({ id: 'continue', label: `Next weapon (${remaining} left)`, tone: 'primary', action: { type: 'CONTINUE_SEQUENCE', player, actor_unit_id: uid } });
+    options.push({ id: 'complete', label: 'Complete shooting', tone: remaining > 0 ? 'decline' : 'primary', action: { type: 'COMPLETE_SHOOTING_FOR_UNIT', player, actor_unit_id: uid } });
+    return { key: `result:sequence:${uid}`, dialog: 'NextWeaponDialog', variant: 'dice', player, title: 'Weapon resolved', body: unitLabel(state, uid), options, dice };
+  }
+  return null;
+}
+
 /** A host-side confirmation (the confirm dialogs): `action` is sent on yes, nothing on no. */
 export function confirmRequest(dialogId: string, player: number, action: Action, body = ''): DecisionRequest {
   const spec = dialogById(dialogId);
