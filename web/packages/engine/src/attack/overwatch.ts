@@ -419,7 +419,7 @@ export function snapShootingTargets11e(env: AttackEnv, shooterUnitId: string, bo
   for (const cid of components) {
     // Visibility on the board itself (b differs only in flags.in_engagement, which visibility never
     // reads, and in the copy's loadout stamps): the scans share the tracked state's epoch memo.
-    for (const tid of Object.keys(getEligibleTargets(cid, b, env.targeting, false, [...near.keys()], { visibilityBoard: board }))) if (!candidates.includes(tid)) candidates.push(tid);
+    for (const tid of Object.keys(getEligibleTargets(cid, b, env.targeting, false, [...near.keys()], true, { visibilityBoard: board }))) if (!candidates.includes(tid)) candidates.push(tid);
   }
   for (const tid of candidates) {
     const target = get(units, tid, {}) as Dict;

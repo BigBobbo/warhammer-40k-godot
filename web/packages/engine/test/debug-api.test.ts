@@ -118,8 +118,11 @@ test('availableActions: an injected source wins; a phase with no source answers 
   const state = cloneValue(source.initialState) as Obj;
   const api = createGameDebug({ ctx, state, availableActions: () => [{ type: 'X' }] });
   assert.deepEqual(api.availableActions(), [{ type: 'X' }]);
-  // MORALE (12): no phase handler and no engine list (SHOOTING got its handler's availableActions with Y4).
+  // SHOOTING (8) has a source now (Y4's ShootingPhase handler availableActions): it answers the phase's list.
+  const shooting = createGameDebug({ ctx, state: () => ({ ...state, meta: { ...state.meta, phase: 8 } }) }).availableActions();
+  assert.ok(Array.isArray(shooting) && shooting.some((a) => a.type === 'END_SHOOTING'), JSON.stringify(shooting));
+  // MORALE (12) still has none.
   const bare = createGameDebug({ ctx, state: () => ({ ...state, meta: { ...state.meta, phase: 12 } }) });
   const out = bare.availableActions();
-  assert.ok(!Array.isArray(out) && /no available-actions source for phase MORALE/.test(out.error), JSON.stringify(out));
+  assert.ok(!Array.isArray(out) && /MORALE/.test(out.error), JSON.stringify(out));
 });

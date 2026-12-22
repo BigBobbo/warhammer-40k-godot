@@ -31,6 +31,7 @@ import { attachedUnitComponentIds, attachedUnitTargetId } from '../../rules/atta
 import { getShootingType } from '../../rules/shootingtypes/index.ts';
 import { loadoutOf } from '../../stratagems/live-rules.ts';
 import { currentPlayer, getUnit, isEmpty, unitsForPlayer, isUnitDestroyedCheck } from '../base.ts';
+import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { unported } from '../unported.ts';
 import { result, logPhase } from './context.ts';
 import type { MCtx } from './context.ts';
@@ -330,6 +331,8 @@ export function snapFinish(m: MCtx): Change[] {
   const allDiffs = [...((st.diffs ?? []) as Change[]), ...out];
   const shooterId = gdStr(st.shooter_id ?? '');
   const targetId = gdStr(st.target_id ?? '');
+  // Through the recorder: every line also rides the result to the network client's Game Log.
+  logOverwatchResults(m, dice, allDiffs, (st.components ?? []) as string[]);
   const summary = snapShootingSummary(gdStr(st.source ?? 'FIRE OVERWATCH'), gdStr(st.shooter_name ?? ''), gdStr(st.target_name ?? ''), dice, allDiffs, targetId, (st.components ?? []) as string[]);
   logPhase(m, summary);
   const log = mlGet(m.state, 'dice_log');
@@ -348,6 +351,51 @@ export function snapFinish(m: MCtx): Change[] {
   }
   m.tx.emit({ type: 'phase_signal', name: 'overwatch_result', data: { shooter_unit_id: shooterId, target_unit_id: targetId } });
   return out;
+}
+
+/** MovementPhase._log_overwatch_results_to_game_log (through _SnapLogRecorder -> _snap_game_log). */
+function logOverwatchResults(m: MCtx, dice: readonly Dict[], diffs: readonly Change[], ownUnitIds: readonly string[]): void {
+  let hits = 0;
+  let wounds = 0;
+  let failedSaves = 0;
+  for (const e of dice) {
+    const c = gdStr(e.context ?? '');
+    const weapon = gdStr(e.weapon_name ?? '');
+    const rolls = ((e.rolls_raw ?? []) as unknown[]).map((r) => gdStr(r)).join(', ');
+    const threshold = e.threshold ?? '';
+    const successes = gdInt(e.successes ?? 0);
+    if (c === 'overwatch_to_hit' || c === 'to_hit') {
+      hits += successes;
+      snapGameLog(m, `  ${weapon} - Hit rolls: [${rolls}] vs ${gdStr(threshold)} (${successes} hit${successes === 1 ? '' : 's'})`);
+    } else if (c === 'to_wound') {
+      wounds += successes;
+      snapGameLog(m, `  ${weapon} - Wound rolls: [${rolls}] vs ${gdStr(threshold)} (${successes} wound${successes === 1 ? '' : 's'})`);
+    } else if (c === 'save' || c === 'save_roll') {
+      const fails = gdInt(e.fails ?? e.failed ?? 0);
+      const sv = gdStr(threshold) !== '' ? gdStr(threshold) : e.sv ?? '';
+      failedSaves += fails;
+      snapGameLog(m, `  Save roll: [${rolls}] vs ${gdStr(sv)} (${fails > 0 ? 'failed!' : 'saved'})`);
+    }
+  }
+  for (let hi = 0; hi < dice.length; hi++) {
+    if (gdStr(dice[hi].context ?? '') === 'hazardous_check') {
+      const line = hazardGameLogLine(dice.slice(hi, hi + 2));
+      if (line !== '') snapGameLog(m, '  ' + line);
+    }
+  }
+  let casualties = 0;
+  for (const d of diffs) {
+    const path = gdStr(d.path ?? '');
+    if (path.endsWith('.alive') && (d as Dict).value === false) {
+      if (ownUnitIds.length > 0 && path.startsWith('units.') && ownUnitIds.includes(path.split('.')[1] ?? '')) continue;
+      casualties += 1;
+    }
+  }
+  if (casualties > 0) snapGameLog(m, `  >>> ${casualties} model${casualties === 1 ? '' : 's'} destroyed! <<<`);
+  else if (failedSaves > 0) snapGameLog(m, `  Result: ${failedSaves} failed save${failedSaves === 1 ? '' : 's'} — damage dealt, no models destroyed`);
+  else if (wounds > 0) snapGameLog(m, '  Result: All wounds saved - no casualties');
+  else if (hits > 0) snapGameLog(m, '  Result: Hits failed to wound');
+  else snapGameLog(m, '  Result: No hits (only unmodified 6s hit)');
 }
 
 /** MovementPhase._snap_shooting_summary. */

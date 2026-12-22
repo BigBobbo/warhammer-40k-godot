@@ -25,6 +25,7 @@
 // returns the net writes as diffs, so a hook can return them (hooks.ts) with
 // the same final state.
 
+import type { HookEnv } from './hooks.ts';
 import { cloneValue } from '../core/diff.ts';
 import type { Change } from '../core/diff.ts';
 import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
@@ -279,11 +280,75 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
     for (const k of Object.keys(before)) if (!has(after, k)) out.push({ op: 'remove', path: `${path}.${k}` } as Change);
     for (const k of Object.keys(after)) {
       if (!has(before, k)) out.push({ op: 'set', path: `${path}.${k}`, value: cloneValue(after[k]) } as Change);
-      else diffValues(before[k], after[k], `${path}.${k}`, out);
+      else if (!diffsNothing(before[k], after[k])) diffValues(before[k], after[k], `${path}.${k}`, out);
     }
     return;
   }
-  if (JSON.stringify(before) !== JSON.stringify(after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
+  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
+}
+
+/** diffValues(before, after, …) would emit no change (the same walk, without building paths; perf). */
+function diffsNothing(before: unknown, after: unknown): boolean {
+  if (isDict(before) && isDict(after)) {
+    const kb = Object.keys(before);
+    if (kb.length !== Object.keys(after).length) return false;
+    for (const k of kb) if (!has(after, k) || !diffsNothing(before[k], after[k])) return false;
+    return true;
+  }
+  return jsonEqual(before, after);
+}
+
+/**
+ * `JSON.stringify(a) === JSON.stringify(b)` without building the strings
+ * (perf: the in-place hooks diff every unit). Plain JSON data takes the
+ * structural walk — key ORDER counts, as in the serialised text; anything
+ * else (undefined, non-finite numbers, non-plain objects) falls back to the
+ * text comparison, so the answer is always the JSON one.
+ */
+export function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b && (typeof a !== 'number' || Number.isFinite(a))) return true;
+  const ta = typeof a;
+  if (ta !== typeof b) return JSON.stringify(a) === JSON.stringify(b);
+  if (ta === 'string' || ta === 'boolean') return false;
+  if (ta === 'number') {
+    if (Number.isFinite(a as number) && Number.isFinite(b as number)) return false;
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  if (a === null || b === null || ta !== 'object') return JSON.stringify(a) === JSON.stringify(b);
+  // A toJSON method replaces the value in the text (the string path).
+  if (typeof (a as Dict).toJSON === 'function' || typeof (b as Dict).toJSON === 'function') return JSON.stringify(a) === JSON.stringify(b);
+  const aArr = Array.isArray(a);
+  if (aArr !== Array.isArray(b)) return false;
+  if (aArr) {
+    const x = a as unknown[];
+    const y = b as unknown[];
+    if (x.length !== y.length) return false;
+    // JSON writes undefined / function / symbol array elements as null.
+    for (let i = 0; i < x.length; i++) if (!jsonEqual(jsonSkips(x[i]) ? null : x[i], jsonSkips(y[i]) ? null : y[i])) return false;
+    return true;
+  }
+  const pa = Object.getPrototypeOf(a);
+  const pb = Object.getPrototypeOf(b);
+  if ((pa !== Object.prototype && pa !== null) || (pb !== Object.prototype && pb !== null)) return JSON.stringify(a) === JSON.stringify(b);
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  // The serialised keys, in order, without allocating filtered lists: JSON drops undefined / function / symbol values.
+  const kx = Object.keys(x);
+  const ky = Object.keys(y);
+  let i = 0;
+  let j = 0;
+  for (;;) {
+    while (i < kx.length && jsonSkips(x[kx[i]])) i++;
+    while (j < ky.length && jsonSkips(y[ky[j]])) j++;
+    if (i >= kx.length || j >= ky.length) return i >= kx.length && j >= ky.length;
+    if (kx[i] !== ky[j] || !jsonEqual(x[kx[i]], y[ky[j]])) return false;
+    i++;
+    j++;
+  }
+}
+
+function jsonSkips(v: unknown): boolean {
+  return v === undefined || typeof v === 'function' || typeof v === 'symbol';
 }
 
 /**
@@ -299,10 +364,56 @@ export function inPlaceDiffs(state: Dict, mutate: (work: Dict) => void): Change[
   for (const uid of Object.keys(before)) if (!has(work.units, uid)) out.push({ op: 'remove', path: `units.${uid}` } as Change);
   for (const uid of Object.keys(work.units)) {
     if (!has(before, uid)) out.push({ op: 'set', path: `units.${uid}`, value: cloneValue(work.units[uid]) } as Change);
-    else diffValues(before[uid], work.units[uid], `units.${uid}`, out);
+    else if (!diffsNothing(before[uid], work.units[uid])) diffValues(before[uid], work.units[uid], `units.${uid}`, out);
   }
   return out;
 }
+
+/** A faction for forFaction: its faction keyword and its army names (state.factions.<p>.name). */
+export interface FactionId {
+  keyword: string;
+  names: readonly string[];
+}
+
+/**
+ * True when the faction has a unit in the game (any status, destroyed
+ * included): a unit with its keyword, or a unit of a player whose army is that
+ * faction (units without the faction keyword, e.g. Anathema Psykana in a
+ * Custodes army, act through its abilities too).
+ */
+export function factionInGame(state: Dict, f: FactionId): boolean {
+  const factions = dictOr(state.factions);
+  const armyOf = (p: number): boolean => f.names.includes(gstr(dictOr(factions[String(p)]).name ?? ''));
+  if (armyOf(1) || armyOf(2)) {
+    const all = units(state);
+    for (const uid of Object.keys(all)) if (armyOf(gint(dictOr(all[uid]).owner, 0))) return true;
+  }
+  const all = units(state);
+  for (const uid of Object.keys(all)) if (hasKeyword(dictOr(all[uid]), f.keyword)) return true;
+  return false;
+}
+
+export const ORKS: FactionId = { keyword: 'ORKS', names: ['Orks'] };
+export const ADEPTUS_CUSTODES: FactionId = { keyword: 'ADEPTUS CUSTODES', names: ['Adeptus Custodes'] };
+export const ADEPTUS_ASTARTES: FactionId = { keyword: 'ADEPTUS ASTARTES', names: ['Space Marines', 'Space Wolves'] };
+export const SPACE_WOLVES: FactionId = { keyword: 'SPACE WOLVES', names: ['Space Wolves'] };
+
+/**
+ * A codex module's phase-transition hook that only expires / re-asserts its
+ * own state (its prefixed flags, its datasheets' abilities and enhancements):
+ * with no unit of the faction in the game nothing of it can exist, so the hook
+ * is skipped (no diffs) instead of copying and diffing every unit (perf).
+ * Exactness is tested hook by hook (codex-faction-gate.test.ts: the hook run
+ * ungated on every test board and phase pair gives no diffs where skipped).
+ */
+export function forFaction<A extends unknown[]>(f: FactionId, hook: (env: HookEnv, ...a: A) => Change[]): (env: HookEnv, ...a: A) => Change[] {
+  const gated = (env: HookEnv, ...a: A): Change[] => (factionInGame(env.state, f) ? hook(env, ...a) : []);
+  UNGATED.set(gated, hook as never);
+  return gated;
+}
+
+/** forFaction's hook without the gate (the exactness test). */
+export const UNGATED = new WeakMap<object, (env: HookEnv, ...a: never[]) => Change[]>();
 
 /** `u["flags"]`, created when missing (Godot `if not u.has("flags"): u["flags"] = {}`). */
 export function flagsOf(u: Dict): Dict {

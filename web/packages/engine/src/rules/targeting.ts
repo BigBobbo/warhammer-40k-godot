@@ -234,8 +234,11 @@ export interface EligibleTargetsOptions {
  * RulesEngine.get_eligible_targets(actor_unit_id, board, first_match_only,
  * only_target_ids): target id -> {weapons_in_range, unit_name,
  * in_engagement_range, is_bgnt}, in board order.
+ * keysOnly (TS-only, for callers that read only which targets are eligible,
+ * e.g. snap shooting): a target's weapon scan stops at its first visible
+ * weapon, so weapons_in_range holds that one weapon; the keys are unchanged.
  */
-export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, opts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
+export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, keysOnly = false, opts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
   const visBoard = opts.visibilityBoard ?? board;
   const eligible: { [targetId: string]: EligibleTarget } = {};
   const units = unitsOf(board);
@@ -290,10 +293,10 @@ export function getEligibleTargets(actorUnitId: string, board: Dict, deps: Targe
         }
         if (checkTargetVisibility(actorUnitId, targetUnitId, weaponId, visBoard, deps).visible) {
           weaponsInRange.push(weaponId);
-          if (firstMatchOnly) break;
+          if (firstMatchOnly || keysOnly) break;
         }
       }
-      if (firstMatchOnly && weaponsInRange.length > 0) break;
+      if ((firstMatchOnly || keysOnly) && weaponsInRange.length > 0) break;
     }
     if (weaponsInRange.length > 0) {
       eligible[targetUnitId] = {
