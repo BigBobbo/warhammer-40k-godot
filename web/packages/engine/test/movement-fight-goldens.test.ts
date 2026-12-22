@@ -20,7 +20,11 @@ import { bundleUrl } from './support/bundle-path.ts';
 import { gunzipSync } from 'node:zlib';
 import { readGolden, plain, compareGolden, GoldenFloat } from './support/godot-golden.ts';
 import type { Golden } from './support/godot-golden.ts';
-import { godotEngagementDeps } from './support/engagement-deps.ts';
+import { engagementDeps } from '../src/rules/targeting-deps.ts';
+import { createTargetingMemo } from '../src/rules/visibility.ts';
+
+// O's real EngagementDeps (src/rules/targeting-deps.ts), codex-free visibility.
+const godotEngagementDeps = engagementDeps({ memo: createTargetingMemo() });
 import { parseGodotJson, restoreComplexTypes } from '../src/state/index.ts';
 import { applyStateChanges } from '../src/core/index.ts';
 import { CodexHooks } from '../src/codex/hooks.ts';
