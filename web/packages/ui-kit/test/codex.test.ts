@@ -264,7 +264,9 @@ test("cus_sweeping_advance (g68, engine FIGHT state at Godot's hash point): Swee
   const { source, human, scenario: sc, assisted } = sweepingAdvanceScenario();
   assert.equal(stateHash(sc.state as never), source.steps[sc.step].hashAfter, 'the engine state equals Godot\'s at the offer point');
   assert.equal(String(source.steps[sc.step].action?.type), 'CONSOLIDATE', 'after the Jetbike consolidated (action 521)');
-  assert.ok(assisted.length >= 1 && assisted.every((m) => /cus11e_katah_/.test(m)), 'the ASSIST only applied recorded ka\'tah decisions');
+  // Since epic-bell cp3 the engine's ka'tah offers match Godot's here, so the assist may apply nothing;
+  // when it does apply something, it is only recorded ka'tah decisions (the hash check above holds either way).
+  assert.ok(assisted.every((m) => /cus11e_katah_/.test(m)), 'the ASSIST only applied recorded ka\'tah decisions');
   const reqs = pendingRequests(human, sc.state);
   assert.deepEqual(reqs.map((r) => r.dialog), ['SweepingAdvanceDialog'], 'one prompt, not the core table\'s generic one');
   const req = reqs[0];
