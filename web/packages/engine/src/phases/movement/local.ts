@@ -47,9 +47,15 @@ export function mlGet<K extends keyof MovementSection>(state: State, field: K): 
   return (v === undefined ? cloneStructured(movementDefaults()[field]) : cloneStructured(v)) as MovementSection[K];
 }
 
-/** Write one member (applied now, batch "phase_local"): one copy, handed to the applier as owned (core/diff.ts). */
+/**
+ * Write one member (applied now, batch "phase_local"). The stored copy is built once and
+ * handed to the applier as owned (perf M3, C1): what structuredClone + the applier's
+ * cloneValue stored before. active_moves keeps the applier's own copy (AI3's M3 rule:
+ * putMove / eraseMove write below it).
+ */
 export function setMl<K extends keyof MovementSection>(tx: Tx, field: K, value: MovementSection[K]): void {
-  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.${String(field)}`, value: owned(cloneForState(value)) } as Change]);
+  const v = field === 'active_moves' ? cloneStructured(value) : owned(cloneForState(value));
+  tx.apply('phase_local', [{ op: 'set', path: `phase_state.${SECTION}.${String(field)}`, value: v } as Change]);
 }
 
 // ── active_moves ───────────────────────────────────────────────────────
