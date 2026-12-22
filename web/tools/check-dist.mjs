@@ -30,8 +30,11 @@
 //   - dist/sw.js does not exist (no service worker at '/'); dist/js/parser.js is byte-identical (builder public).
 //   - the '[calc] ' and '[builder] ' debug-log strings are present (CLAUDE.md: never drop debug logs).
 //   - "Powered by 40kdc-data" is in the builder index.html and the calc bundle.
-//   - (S10) an app with a data-40kdc-data chunk ships the 40kdc RAW_DATA as the JSON chunks listed in
-//     packages/data/src/40kdc/chunks/_meta.json, each once and reached from index.html, and that chunk is under 4 MiB.
+//   - (S10) an app that bundles the 40kdc data (data40kdc in tools/vite/apps.mjs: builder, calc) has an
+//     assets/data-40kdc-data-*.js chunk under 4 MiB and ships the RAW_DATA as the JSON chunks listed in
+//     packages/data/src/40kdc/chunks/_meta.json, each once and reached from index.html. A missing or renamed chunk,
+//     or a missing _meta.json, fails (the check never passes by finding nothing to check); an app without the flag
+//     that has the chunk fails too.
 //   - (A5) no non-.map file is over 15 MiB.
 //   - no '/js/vendor/…' or '/calc/<module>.mjs' URL literal in any bundle (those URLs disappear with the moves).
 // A size table goes to stdout and, in CI, to $GITHUB_STEP_SUMMARY.
@@ -155,7 +158,10 @@ function pngSize(file) {
 const fmt = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(2)} MiB` : `${(n / 1024).toFixed(1)} KiB`;
 
 // ---- main ----------------------------------------------------------------------------------------------------
-export function checkDist({ dist = join(WEB, 'dist'), version = changelogHead(), apps, writePrecache = false, appsRoot = join(WEB, 'apps'), log = console.log } = {}) {
+// dc40kApps: the apps whose build must ship the 40kdc data (default: data40kdc in apps.mjs); meta40kdc: the
+// _meta.json listing its RAW_DATA chunks (default: the real one). The build-tool tests pass their fixture's.
+export function checkDist({ dist = join(WEB, 'dist'), version = changelogHead(), apps, writePrecache = false, appsRoot = join(WEB, 'apps'), log = console.log,
+  dc40kApps = APPS.filter(a => a.data40kdc).map(a => a.id), meta40kdc = META_40KDC } = {}) {
   const problems = [];
   const fail = (msg) => { problems.push(msg); log(`CHECK-DIST FAIL ${msg}`); };
   const ok = (msg) => log(`check-dist ok: ${msg}`);
@@ -239,9 +245,16 @@ export function checkDist({ dist = join(WEB, 'dist'), version = changelogHead(),
 
     // (S10) an app that ships the 40kdc bundle ships its RAW_DATA as the JSON chunks of _meta.json: each emitted once
     // as assets/<name>-<hash>.json and reached from index.html (so it is in SHELL); the bundle's chunk embeds none.
+    // Whether the app must ship it comes from apps.mjs, not from what the build happened to emit: a renamed chunk
+    // group or a lost _meta.json fails here instead of skipping the check.
     const dc40k = js.filter(([f]) => /^\.\/assets\/data-40kdc-data-[^/]+\.js$/.test(f));
-    if (dc40k.length && existsSync(META_40KDC)) {
-      const names = JSON.parse(readFileSync(META_40KDC, 'utf8')).chunks.map(c => c.name);
+    const wants40kdc = dc40kApps.includes(id);
+    if (!wants40kdc && dc40k.length) fail(`${id}: ${dc40k.map(([f]) => f).join(', ')} ships the 40kdc data, but the app is not marked data40kdc in tools/vite/apps.mjs`);
+    if (wants40kdc && !dc40k.length) fail(`${id}: bundles the 40kdc data (data40kdc in tools/vite/apps.mjs) but has no assets/data-40kdc-data-*.js chunk (chunk group renamed in tools/vite/app-preset.mjs, or the data no longer bundled?)`);
+    if (wants40kdc && !existsSync(meta40kdc)) fail(`${id}: bundles the 40kdc data but ${relative(WEB, meta40kdc)} is missing (run node tools/data/split-40kdc.mjs): the RAW_DATA chunks cannot be checked`);
+    if (wants40kdc && dc40k.length && existsSync(meta40kdc)) {
+      const names = JSON.parse(readFileSync(meta40kdc, 'utf8')).chunks.map(c => c.name);
+      if (!names.length) fail(`${id}: ${relative(WEB, meta40kdc)} lists no RAW_DATA chunks`);
       const bad = [];
       for (const n of names) {
         const hits = appFiles.filter(f => f.startsWith(`./assets/${n}-`) && /^[\w-]{8,}\.json$/.test(f.slice(`./assets/${n}-`.length)));
