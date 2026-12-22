@@ -69,7 +69,7 @@ const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
  * trailing runs dropped). GODOT DEFECT U3 (latent): differs from CustodesAbilities.fold
  * (backticks dropped, `…` -> space here only).
  */
-export function fold(name: string): string {
+function foldUncached(name: string): string {
   let s = String(name).trim();
   const p = s.indexOf('(');
   if (p > 0) s = s.slice(0, p);
@@ -85,6 +85,19 @@ export function fold(name: string): string {
     } else pendingSpace = true;
   }
   return out;
+}
+
+const FOLD_MEMO = new Map<string, string>();
+/** fold, memoized (a pure string function on the few names a game has; perf: the ability tests fold on every query). */
+export function fold(name: string): string {
+  const key = String(name);
+  let v = FOLD_MEMO.get(key);
+  if (v === undefined) {
+    v = foldUncached(name);
+    if (FOLD_MEMO.size >= 8192) FOLD_MEMO.clear();
+    FOLD_MEMO.set(key, v);
+  }
+  return v;
 }
 
 export function abilityName(ab: unknown): string {

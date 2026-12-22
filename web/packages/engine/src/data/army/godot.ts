@@ -78,7 +78,7 @@ export function deepCopy<T>(v: T): T {
  * strip, drop a "(...)" suffix (when "(" is not first), lower case, apostrophes
  * removed, every non [a-z0-9] a space, spaces collapsed, stripped.
  */
-export function foldSm(name: string): string {
+function foldSmUncached(name: string): string {
   let s = stripEdges(name);
   const p = s.indexOf('(');
   if (p > 0) s = s.slice(0, p);
@@ -90,6 +90,19 @@ export function foldSm(name: string): string {
   }
   while (out.includes('  ')) out = out.replaceAll('  ', ' ');
   return stripEdges(out);
+}
+
+const FOLDSM_MEMO = new Map<string, string>();
+/** foldSm, memoized (a pure string function on the few names a game has; perf: the ability tests fold on every query). */
+export function foldSm(name: string): string {
+  const key = name;
+  let v = FOLDSM_MEMO.get(key);
+  if (v === undefined) {
+    v = foldSmUncached(name);
+    if (FOLDSM_MEMO.size >= 8192) FOLDSM_MEMO.clear();
+    FOLDSM_MEMO.set(key, v);
+  }
+  return v;
 }
 
 /** OrkAbilities11e.gd:210 fold: like foldSm, also drops "`", "…" -> space, no stripEdges at the end. */
