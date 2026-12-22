@@ -62,7 +62,7 @@ import { executeGrenade } from '../../stratagems/core/shooting-command.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
 import { base as winBase, consumeWindowDiffs, finishWindowFollowup, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow, openStratagemWindows, setBase, windowCtx, windowEventsDetect } from '../../engine/windows/index.ts';
 import type { WindowCtx, WindowEntry, WindowPhaseSpec } from '../../engine/windows/index.ts';
-import { forcedShootAssignments, postShotStep, startReactiveMove } from '../../codex/orks/phases/shooting.ts';
+import { forcedShootAssignments, postShotStep, resolveThroatSlittas as resolveThroatSlittasOrk, startReactiveMove, throatSlittasTargets as throatSlittasTargetsOrk } from '../../codex/orks/phases/shooting.ts';
 import type { ForcedShootHost } from '../../codex/orks/phases/shooting.ts';
 import { moveEnv as orkMoveEnvFor } from '../../codex/orks/stratagems/deps.ts';
 import { currentPositions, positionDiffs, solveReactiveMove, validateReactiveMove } from '../../rules/reactive-move.ts';
@@ -73,7 +73,7 @@ import type { V } from '../../compat/f32.ts';
 import { engagementRangeInches } from '../../geometry/measure.ts';
 import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
-import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, saveRng } from '../base.ts';
+import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, loadRng, saveRng } from '../base.ts';
 import { unported } from '../unported.ts';
 import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { coercePos, modelOverlapsAnyWall } from '../setup/placement.ts';
@@ -524,7 +524,57 @@ export class ShootingPhase {
 
   /** _get_throat_slittas_targets (Ork one-off, ShootingPhase.gd:6906). */
   throatSlittasTargets(unitId: string): Dict[] {
-    return unported(CODEX + ' Orks', 'ShootingPhase._get_throat_slittas_targets (Throat Slittas)', unitId);
+    return throatSlittasTargetsOrk(this.state, unitId);
+  }
+
+  /**
+   * _resolve_throat_slittas (ShootingPhase.gd:6967) on the phase's persistent
+   * _rng (`_rng.rng.randi_range`), then the shared tail of
+   * _process_use_throat_slittas / the AI atomic SHOOT (has_shot, units_that_shot,
+   * shooter state cleared).
+   */
+  resolveThroatSlittasFor(unitId: string): { changes: Change[]; result: Dict } {
+    const L = this.L;
+    // A Node made outside enter_phase has no saved _rng yet: make one as its field initializer would.
+    const rng = L._rng === null ? this.ctx.seeds.make() : loadRng(L._rng);
+    const r = resolveThroatSlittasOrk(this.state, unitId, rng);
+    L._rng = saveRng(rng);
+    for (const l of r.log) this.log(l);
+    this.emit('throat_slittas_result', { unit_id: unitId, results: { unit_id: unitId, unit_name: r.unit_name, total_mortal_wounds: r.total_mortal_wounds, total_casualties: r.total_casualties, per_target: r.per_target } });
+    const changes: Change[] = [...r.diffs, { op: 'set', path: `units.${unitId}.flags.has_shot`, value: true }];
+    L.units_that_shot.push(unitId);
+    L.active_shooter_id = '';
+    L.confirmed_assignments = [];
+    L.resolution_state = {};
+    L.pending_save_data = [];
+    return { changes, result: r as unknown as Dict };
+  }
+
+  /** _validate_use_throat_slittas / _validate_decline_throat_slittas (ShootingPhase.gd:6828, 6837). */
+  validateThroatSlittasDecision(action: Action): Validation {
+    const unitId = gdStr(action.actor_unit_id ?? '');
+    if (unitId === '') return { valid: false, errors: ['Missing actor_unit_id'] };
+    if (this.L.throat_slittas_pending_unit === '' || this.L.throat_slittas_pending_unit !== unitId) return { valid: false, errors: ['No Throat Slittas pending for this unit'] };
+    return { valid: true, errors: [] };
+  }
+
+  /** _process_use_throat_slittas (ShootingPhase.gd:6846). */
+  processUseThroatSlittas(action: Action): ProcessResult {
+    const unitId = gdStr(action.actor_unit_id ?? '');
+    this.debug(`║ P1-12: THROAT SLITTAS — ACTIVATED ${unitId}`);
+    this.L.throat_slittas_pending_unit = '';
+    const { changes, result } = this.resolveThroatSlittasFor(unitId);
+    this.emit('shooting_resolved', { shooter_id: unitId, target_unit_id: '', casualties: gdInt(result.total_casualties ?? 0) });
+    this.log(`Throat Slittas: ${gdStr(dictOf(this.getUnit(unitId).meta).name ?? unitId)} dealt ${gdInt(result.total_mortal_wounds ?? 0)} mortal wound(s) — unit cannot shoot`);
+    return createResult(true, changes, 'Throat Slittas resolved');
+  }
+
+  /** _process_decline_throat_slittas (ShootingPhase.gd:6887): re-select, skipping the check. */
+  processDeclineThroatSlittas(action: Action): ProcessResult {
+    const unitId = gdStr(action.actor_unit_id ?? '');
+    this.debug(`║ P1-12: THROAT SLITTAS — DECLINED ${unitId}`);
+    this.L.throat_slittas_pending_unit = '';
+    return this.processSelectShooter({ type: 'SELECT_SHOOTER', actor_unit_id: unitId, payload: { skip_throat_slittas_check: true } });
   }
 
   // ── 19.01 attached shooters (ShootingPhase.gd:994-1101) ───────────────
@@ -712,7 +762,7 @@ export class ShootingPhase {
       case 'USE_STRATAGEM': return this.validateUseStratagem(action);
       case 'USE_THROAT_SLITTAS':
       case 'DECLINE_THROAT_SLITTAS':
-        return L.throat_slittas_pending_unit === '' ? { valid: false, errors: ['No Throat Slittas decision pending'] } : { valid: true, errors: [] };
+        return this.validateThroatSlittasDecision(action);
       case 'PERFORM_SECONDARY_ACTION': return this.validatePerformSecondaryAction(action);
       case 'START_ACTION': return this.validateStartAction(action);
       case 'BURN_OBJECTIVE': return this.validateBurnObjective(action);
@@ -720,7 +770,7 @@ export class ShootingPhase {
       case 'PERFORM_TERRAFORM_ACTION': return this.validatePerformTerraformAction(action);
       case 'USE_SWIFT_AS_THE_EAGLE':
       case 'DECLINE_SWIFT_AS_THE_EAGLE':
-        return L.awaiting_swift_as_eagle ? { valid: true, errors: [] } : { valid: false, errors: ['Not awaiting Swift as the Eagle decision'] };
+        return I.validateSwiftAsTheEagle(this);
       case 'END_MOVEMENT': return { valid: true };
       // The FiringDeckDialog's choice as an action (unreachable in Godot: the plan is always 'auto').
       case 'FIRING_DECK_SELECT': return FD.validateFiringDeckSelect(this, action);
@@ -859,17 +909,15 @@ export class ShootingPhase {
       case 'DECLINE_REACTIVE_STRATAGEM': return this.processDeclineReactiveStratagem(action);
       case 'USE_GRENADE_STRATAGEM': return this.processUseGrenadeStratagem(action);
       case 'USE_STRATAGEM': return this.processUseStratagem(action);
-      case 'USE_THROAT_SLITTAS':
-      case 'DECLINE_THROAT_SLITTAS':
-        return unported(CODEX + ' Orks', `ShootingPhase._process_${type.toLowerCase()} (Throat Slittas)`);
+      case 'USE_THROAT_SLITTAS': return this.processUseThroatSlittas(action);
+      case 'DECLINE_THROAT_SLITTAS': return this.processDeclineThroatSlittas(action);
       case 'PERFORM_SECONDARY_ACTION': return this.processPerformSecondaryAction(action);
       case 'START_ACTION': return this.processStartAction(action);
       case 'BURN_OBJECTIVE': return this.processBurnObjective(action);
       case 'PERFORM_RITUAL_ACTION': return this.processPerformRitualAction(action);
       case 'PERFORM_TERRAFORM_ACTION': return this.processPerformTerraformAction(action);
-      case 'USE_SWIFT_AS_THE_EAGLE':
-      case 'DECLINE_SWIFT_AS_THE_EAGLE':
-        return unported(CODEX + ' Custodes / Orks', `ShootingPhase._process_${type.toLowerCase()} (Swift as the Eagle / Go Get 'Em!)`);
+      case 'USE_SWIFT_AS_THE_EAGLE': return I.processUseSwiftAsTheEagle(this);
+      case 'DECLINE_SWIFT_AS_THE_EAGLE': return I.processDeclineSwiftAsTheEagle(this);
       case 'END_MOVEMENT':
         return createResult(true, [], '');
       case 'FIRING_DECK_SELECT':
@@ -949,8 +997,15 @@ export class ShootingPhase {
       }
     }
     if (!truthy(payload.skip_throat_slittas_check ?? false)) {
-      if (this.hasThroatSlittas(unitId) && this.throatSlittasTargets(unitId).length > 0) {
-        return unported(CODEX + ' Orks', 'ShootingPhase._process_select_shooter Throat Slittas prompt', unitId);
+      if (this.hasThroatSlittas(unitId)) {
+        const tsTargets = this.throatSlittasTargets(unitId);
+        if (tsTargets.length > 0) {
+          this.debug(`ShootingPhase: P1-12 Throat Slittas: Unit ${unitId} has enemies within 9" — prompting`);
+          L.throat_slittas_pending_unit = unitId;
+          this.emit('throat_slittas_available', { unit_id: unitId, player: this.currentPlayer(), eligible_targets: tsTargets });
+          this.log(`Throat Slittas available for ${gdStr(dictOf(unit.meta).name ?? unitId)} — awaiting decision`);
+          return createResult(true, [], 'Throat Slittas available', { throat_slittas_available: true, unit_id: unitId, eligible_targets: tsTargets });
+        }
       }
     }
     const eligible = this.eligibleTargets(unitId);
@@ -1140,8 +1195,11 @@ export class ShootingPhase {
     const select = this.processSelectShooter({ type: 'SELECT_SHOOTER', actor_unit_id: unitId, payload: { skip_throat_slittas_check: true, _sts_atomic_action: action } });
     if (!select.success) return select;
     if (truthy(select.stratagem_window_pending ?? false)) return select;
+    // P1-12: the AI always uses Throat Slittas when enemies are within 9" (ShootingPhase.gd:2958).
     if (this.hasThroatSlittas(unitId) && this.throatSlittasTargets(unitId).length > 0) {
-      return unported(CODEX + ' Orks', 'ShootingPhase._process_shoot Throat Slittas auto-resolve', unitId);
+      this.debug(`║ AI SHOOT: P1-12 Throat Slittas — auto-activating for ${unitId}`);
+      const { changes, result } = this.resolveThroatSlittasFor(unitId);
+      return createResult(true, changes, 'Throat Slittas resolved', { throat_slittas: true, mortal_wounds: result.total_mortal_wounds, casualties: result.total_casualties });
     }
     const merged = new Map<string, Dict>();
     for (const assignment of arrOf(payloadOf(action).assignments)) {
@@ -2243,7 +2301,12 @@ export const SHOOTING_WINDOW_SPEC: WindowPhaseSpec = {
   resume: {
     _resume_after_selected_to_shoot_window: (w, rctx, last) => shootingFor(w.ctx, w.state, w.tx).resumeAfterSelectedToShootWindow(rctx, last),
     _ork11e_resume_after_post_shot_windows: (w) => shootingFor(w.ctx, w.state, w.tx).ork11eRunPostShotWindows(createResult(true, [])),
-    _ork11e_resume_after_hop_splat: () => unported(CODEX + ' Orks', 'ShootingPhase._ork11e_resume_after_hop_splat (Hop Splat)'),
+    // _ork11e_resume_after_hop_splat (ShootingPhase.gd:1674): OrkDetachments11e.hop_splat_after_window, then the CONFIRM_TARGETS tail.
+    _ork11e_resume_after_hop_splat: (w, rctx, last) => {
+      const sp = shootingFor(w.ctx, w.state, w.tx);
+      const hs = sp.ctx.codex.concat('hop_splat_after_window', { ctx: sp.ctx, state: sp.state }, rctx, last) as Change[];
+      return sp.mergeFront(hs, I.confirmTargetsTail(sp));
+    },
   },
   executeFollowup: (w, player, windowId, followup) => shootingFor(w.ctx, w.state, w.tx).executeWindowFollowup(w, player, windowId, followup),
   attackingUnitId: (w) => gdStr(shootingFor(w.ctx, w.state, w.tx).L.active_shooter_id ?? ''),

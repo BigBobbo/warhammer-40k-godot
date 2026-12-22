@@ -34,6 +34,8 @@ import { isPistolWeapon, isMonsterOrVehicle } from '../../../weapons/keywords.ts
 import { fromWeapon, hasAbility as registryHas } from '../../../weapons/ability-registry.ts';
 import { gbool, gint, gstr, unitDistanceInches, units } from '../../common.ts';
 import { applyMortalWounds } from '../../../damage/mortal-wounds.ts';
+import { applyDamageToUnitPool } from '../../../damage/damage.ts';
+import { distIn } from '../../../rules/movetypes/common.ts';
 import type { Dict } from '../../common.ts';
 
 /** ShootingPhase._ORK11E_NOT_SHOOTING_ACTIONS: actions that add the unit to units_that_shot without it having shot. */
@@ -472,4 +474,94 @@ export function bigBoomsMortalWounds(env: HookEnv, action: Dict, pending: readon
     }
   }
   return out;
+}
+
+// ── P1-12 Throat Slittas (ShootingPhase.gd:6906-7030) ───────────────────
+
+/** UnitAbilityManager.has_throat_slittas_ability: meta.abilities names "Throat Slittas". */
+export function hasThroatSlittas(state: Dict, unitId: string): boolean {
+  const u = dictOr(units(state)[unitId]);
+  for (const ab of (dictOr(u.meta).abilities ?? []) as unknown[]) {
+    const n = isDict(ab) ? gstr(ab.name ?? '') : typeof ab === 'string' ? ab : '';
+    if (n === 'Throat Slittas') return true;
+  }
+  return false;
+}
+
+/**
+ * _count_models_within_range (ShootingPhase.gd:6940): our alive models within
+ * `rangeInches` (Measurement.model_to_model_distance_inches, edge to edge) of
+ * any alive model of the enemy unit.
+ */
+export function countModelsWithinRange(ourModels: readonly Dict[], enemy: Dict, rangeInches: number): number {
+  let count = 0;
+  for (const ours of ourModels) {
+    if (!gbool(ours.alive ?? true)) continue;
+    for (const theirs of (enemy.models ?? []) as Dict[]) {
+      if (!gbool(theirs.alive ?? true)) continue;
+      if (distIn(ours, theirs) <= rangeInches) {
+        count += 1;
+        break;
+      }
+    }
+  }
+  return count;
+}
+
+/** _get_throat_slittas_targets (ShootingPhase.gd:6906): every enemy unit with a model alive within 9". */
+export function throatSlittasTargets(state: Dict, unitId: string): Dict[] {
+  const all = units(state);
+  const unit = dictOr(all[unitId]);
+  if (Object.keys(unit).length === 0) return [];
+  const owner = gint(unit.owner ?? 0);
+  const ourModels = (unit.models ?? []) as Dict[];
+  const out: Dict[] = [];
+  for (const otherId of Object.keys(all)) {
+    const other = dictOr(all[otherId]);
+    if (gint(other.owner ?? 0) === owner) continue;
+    if (!((other.models ?? []) as Dict[]).some((m) => gbool(m.alive ?? true))) continue;
+    const n = countModelsWithinRange(ourModels, other, 9.0);
+    if (n > 0) out.push({ target_unit_id: otherId, target_name: dictOr(other.meta).name ?? otherId, models_in_range: n });
+  }
+  return out;
+}
+
+/**
+ * _resolve_throat_slittas (ShootingPhase.gd:6967): per target within 9", one
+ * D6 per model in range from the phase's persistent _rng (5+: a mortal
+ * wound), applied with RulesEngine.apply_damage_to_unit_pool against the live
+ * state (each target independently, as Godot's game_state_snapshot is not
+ * updated between targets).
+ */
+export function resolveThroatSlittas(state: Dict, unitId: string, rng: RangeRng): { diffs: Change[]; total_mortal_wounds: number; total_casualties: number; per_target: Dict[]; unit_name: unknown; log: string[] } {
+  const unit = dictOr(units(state)[unitId]);
+  const unitName = dictOr(unit.meta).name ?? unitId;
+  const diffs: Change[] = [];
+  const perTarget: Dict[] = [];
+  const log: string[] = [];
+  let totalMw = 0;
+  let totalCas = 0;
+  for (const t of throatSlittasTargets(state, unitId)) {
+    const tid = gstr(t.target_unit_id);
+    const rolls: number[] = [];
+    let mw = 0;
+    for (let i = 0; i < gint(t.models_in_range); i++) {
+      const roll = rng.randiRange(1, 6);
+      rolls.push(roll);
+      if (roll >= 5) mw += 1;
+    }
+    log.push(`Throat Slittas target ${gstr(t.target_name)}: ${gint(t.models_in_range)} models in range, rolls ${JSON.stringify(rolls)} -> ${mw} mortal wound(s)`);
+    const tr: Dict = { target_unit_id: tid, target_name: t.target_name, models_in_range: t.models_in_range, rolls, mortal_wounds: mw, casualties: 0 };
+    if (mw > 0) {
+      const models = JSON.parse(JSON.stringify(dictOr(units(state)[tid]).models ?? [])) as Dict[];
+      const dr = applyDamageToUnitPool(tid, mw, models, state);
+      diffs.push(...(dr.diffs as Change[]));
+      tr.casualties = dr.casualties;
+      totalCas += dr.casualties;
+    }
+    totalMw += mw;
+    perTarget.push(tr);
+  }
+  log.push(`Throat Slittas (${gstr(unitName)}): ${totalMw} mortal wound(s), ${totalCas} casualt${totalCas === 1 ? 'y' : 'ies'}`);
+  return { diffs, total_mortal_wounds: totalMw, total_casualties: totalCas, per_target: perTarget, unit_name: unitName, log };
 }

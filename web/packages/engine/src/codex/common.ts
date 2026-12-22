@@ -25,7 +25,9 @@
 // returns the net writes as diffs, so a hook can return them (hooks.ts) with
 // the same final state.
 
+import type { HookEnv } from './hooks.ts';
 import { cloneValue } from '../core/diff.ts';
+import { jsonTextEqual } from '../core/json-text-equal.ts';
 import type { Change } from '../core/diff.ts';
 import { attachedUnitTargetId, isAttachedCharacter } from '../rules/attached.ts';
 import { rollDiceCodex } from '../rules/dice.ts';
@@ -283,8 +285,11 @@ export function diffValues(before: unknown, after: unknown, path: string, out: C
     }
     return;
   }
-  if (JSON.stringify(before) !== JSON.stringify(after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
+  if (!jsonEqual(before, after)) out.push({ op: 'set', path, value: cloneValue(after) } as Change);
 }
+
+/** `JSON.stringify(a) === JSON.stringify(b)` without building the strings: core/json-text-equal.ts (AI2's, fuzzed there). */
+export const jsonEqual = jsonTextEqual;
 
 /**
  * Run Godot code that mutates `state.units` in place on a deep copy, and
@@ -303,6 +308,51 @@ export function inPlaceDiffs(state: Dict, mutate: (work: Dict) => void): Change[
   }
   return out;
 }
+
+/** A faction for forFaction: its faction keyword and its army names (state.factions.<p>.name). */
+export interface FactionId {
+  keyword: string;
+  names: readonly string[];
+}
+
+/**
+ * True when the faction has a unit in the game (any status, destroyed
+ * included): a unit with its keyword, or a unit of a player whose army is that
+ * faction (units without the faction keyword, e.g. Anathema Psykana in a
+ * Custodes army, act through its abilities too).
+ */
+export function factionInGame(state: Dict, f: FactionId): boolean {
+  const factions = dictOr(state.factions);
+  const armyOf = (p: number): boolean => f.names.includes(gstr(dictOr(factions[String(p)]).name ?? ''));
+  if (armyOf(1) || armyOf(2)) {
+    const all = units(state);
+    for (const uid of Object.keys(all)) if (armyOf(gint(dictOr(all[uid]).owner, 0))) return true;
+  }
+  const all = units(state);
+  for (const uid of Object.keys(all)) if (hasKeyword(dictOr(all[uid]), f.keyword)) return true;
+  return false;
+}
+
+export const ORKS: FactionId = { keyword: 'ORKS', names: ['Orks'] };
+export const ADEPTUS_CUSTODES: FactionId = { keyword: 'ADEPTUS CUSTODES', names: ['Adeptus Custodes'] };
+export const ADEPTUS_ASTARTES: FactionId = { keyword: 'ADEPTUS ASTARTES', names: ['Space Marines', 'Space Wolves'] };
+
+/**
+ * A codex module's phase-transition hook that only expires / re-asserts its
+ * own state (its prefixed flags, its datasheets' abilities and enhancements):
+ * with no unit of the faction in the game nothing of it can exist, so the hook
+ * is skipped (no diffs) instead of copying and diffing every unit (perf).
+ * Exactness is tested hook by hook (codex-faction-gate.test.ts: the hook run
+ * ungated on every test board and phase pair gives no diffs where skipped).
+ */
+export function forFaction<A extends unknown[]>(f: FactionId, hook: (env: HookEnv, ...a: A) => Change[]): (env: HookEnv, ...a: A) => Change[] {
+  const gated = (env: HookEnv, ...a: A): Change[] => (factionInGame(env.state, f) ? hook(env, ...a) : []);
+  UNGATED.set(gated, hook as never);
+  return gated;
+}
+
+/** forFaction's hook without the gate (the exactness test). */
+export const UNGATED = new WeakMap<object, (env: HookEnv, ...a: never[]) => Change[]>();
 
 /** `u["flags"]`, created when missing (Godot `if not u.has("flags"): u["flags"] = {}`). */
 export function flagsOf(u: Dict): Dict {
