@@ -1,0 +1,20 @@
+40kdc-data 1.4.5 — the RAW_DATA collections in this directory
+==================================================================
+
+These JSON files are the raw authored collections of the @alpaca-software/40kdc-data
+package (v1.4.5), split out of its browser bundle (../40kdc-data.mjs) by
+web/tools/data/split-40kdc.mjs.
+
+Source: https://github.com/wn-mitch/40kdc-data
+
+Licensing (from the package README, "Licensing & attribution"):
+- Code (tools/): MIT + attribution requirement (the package's LICENSE-TOOLS).
+- Embedded enrichment data (data/enrichment/): CC BY 4.0 —
+  attribution: Alpaca Software and the 40kdc community contributors
+  (https://github.com/wn-mitch/40kdc-data).
+- JSON Schemas: CC0.
+
+Public deployment requirement: any publicly accessible application or service that
+ships this package as part of its end-user product must display a visible credit
+containing the text "Powered by 40kdc-data" and a link to https://40kdc.alpacasoft.dev
+in a user-accessible location. The army builder and the Combat Calc show that link.

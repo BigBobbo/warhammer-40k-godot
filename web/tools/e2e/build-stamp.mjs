@@ -6,8 +6,8 @@
 // The stamp (web/.build/stamp) is a sha256 over the contents of everything that can change the build:
 //   web/apps/*/{src,public,vite.config.mjs,package.json}, web/packages/** (minus tests), web/tools/vite/**,
 //   web/tools/{build-all,check-dist,build-release-fixture}.mjs, web/package.json, web/package-lock.json,
-//   40k/data/version_history.json, PWA_KILLSWITCH, and server/public/** while strangler facades exist
-//   (web/tools/strangler-facades.json not empty: the facade packages forward into it).
+//   40k/data/version_history.json and PWA_KILLSWITCH. (From S6 to S8 it also hashed the legacy tree the strangler
+//   facade packages forwarded into; the Army Builder move (S8) made every package real, so there is none.)
 // W40K_VERSION_OVERRIDE is NOT an input: neither output depends on it. web/dist always carries the changelog head
 // (build-all refuses the variable), and the dist-next release fixture always sets 9.9.9 itself. ensureBuilt() ignores
 // it (logs that it did) and removes it from the build's environment, so an e2e run with it set still builds.
@@ -40,12 +40,6 @@ function walk(dir, out, skipDirs = NEVER) {
   }
 }
 
-function facadesActive() {
-  const f = join(WEB, 'tools', 'strangler-facades.json');
-  if (!existsSync(f)) return false;
-  try { return JSON.parse(readFileSync(f, 'utf8')).length > 0; } catch { return true; }
-}
-
 /** The files the stamp covers, sorted. */
 export function stampInputs() {
   const files = [];
@@ -64,7 +58,6 @@ export function stampInputs() {
   walk(join(WEB, 'tools', 'vite'), files);
   for (const f of ['tools/build-all.mjs', 'tools/check-dist.mjs', 'tools/build-release-fixture.mjs', 'tools/strangler-facades.json', 'package.json', 'package-lock.json']) walk(join(WEB, f), files);
   walk(join(REPO_ROOT, '40k', 'data', 'version_history.json'), files);
-  if (facadesActive()) walk(join(REPO_ROOT, 'server', 'public'), files);
   return files.sort();
 }
 
