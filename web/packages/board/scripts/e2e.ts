@@ -651,6 +651,19 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const hasS = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
     const pressS = async (type: string): Promise<void> => page.locator(`#panel button[data-action-type="${type}"]`).first().click();
     const where = async (): Promise<string> => (await page.locator('#where').textContent()) ?? '';
+    // click a unit's token on the board (its first alive model), as a player does
+    const clickS = async (unit: string): Promise<void> => {
+      const p = await page.evaluate((u: string) => {
+        document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+        const svg = document.querySelector('#board svg') as SVGSVGElement;
+        const m = (window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false);
+        const q = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+        return { x: q.x, y: q.y };
+      }, unit);
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.down();
+      await page.mouse.up();
+    };
     await go('setup');
     check((await page.locator('#p1-army option').count()) >= 10, `army lists from 40k/armies (${await page.locator('#p1-army option').count()})`);
     check((await page.locator('#p1-disp option').count()) === 5, 'five Force Dispositions');
@@ -727,12 +740,24 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
     check(deployed > 10, `units deployed by placement (${deployed}; ${reserved} to reserves)`);
     // first-turn roll-off .. COMMAND
-    // (SCOUT offers SKIP_SCOUT_MOVE per Scouts unit before the phase can end)
+    // SCOUT: each Scouts unit's move is a unit action (BEGIN_ / SKIP_SCOUT_MOVE): click a marked unit, skip it
+    let scoutSkips = 0;
     for (let i = 0; i < 30 && !(await where()).includes('COMMAND'); i++) {
       const t = await page.evaluate(() => { for (const k of ['ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN', 'SKIP_SCOUT_MOVE', 'END_SCOUT_PHASE', 'END_DEPLOYMENT']) if (document.querySelector(`#panel button[data-action-type="${k}"]`)) return k; const b = document.querySelector('#phase-actions button'); return b ? b.getAttribute('data-action-type') : null; });
-      if (!t) break;
-      await pressS(t);
+      if (t) {
+        if (t === 'SKIP_SCOUT_MOVE') scoutSkips++;
+        await pressS(t);
+        continue;
+      }
+      const scout = (await where()).includes('SCOUT') ? await page.evaluate(() => document.querySelector('#board svg g.unit.can-act')?.getAttribute('data-unit') ?? null) : null;
+      if (!scout) break;
+      await clickS(scout);
+      if (scoutSkips === 0) {
+        check(await hasS('#panel #actions button[data-action-type="SKIP_SCOUT_MOVE"]') && await hasS('#panel #actions button[data-action-type="BEGIN_SCOUT_MOVE"]'), `SCOUT: the marked unit ${scout} offers its scout move / skip`);
+        await page.screenshot({ path: join(out, `board-54-scout-unit${SFX}.png`), fullPage: true });
+      }
     }
+    check(scoutSkips > 0, `SCOUT: Scouts units declined their moves (${scoutSkips})`);
     check((await where()).includes('COMMAND'), `reached the first COMMAND (${await where()})`);
     check(await hasS('#dice .roll[data-type="ROLL_OFF_FIRST_TURN"]'), 'first-turn roll-off shown');
     await page.screenshot({ path: join(out, `board-54-first-command${SFX}.png`), fullPage: true });
