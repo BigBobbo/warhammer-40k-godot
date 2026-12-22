@@ -48,6 +48,8 @@ interface Loc {
   textContent(): Promise<string | null>;
   isVisible(): Promise<boolean>;
   selectOption(v: string): Promise<unknown>;
+  inputValue(): Promise<string>;
+  evaluateAll<R>(fn: (els: Element[]) => R): Promise<R>;
   waitFor(o?: unknown): Promise<void>;
   locator(s: string): Loc;
 }
@@ -119,7 +121,7 @@ try {
     const sels = page.locator('.uk-hud-prompt select[data-uk-assign]');
     check((await sels.count()) >= 2, `${vp.name} guards: one picker per objective (${await sels.count()})`);
     const before = [await sels.nth(0).inputValue(), await sels.nth(1).inputValue()];
-    const opts = await sels.nth(0).locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter((v) => v !== ''));
+    const opts = await sels.nth(0).locator('option').evaluateAll((os: Element[]) => os.map((o) => (o as HTMLOptionElement).value).filter((v) => v !== ''));
     await sels.nth(0).selectOption(opts[0]);
     await sels.nth(1).selectOption(opts[0]);
     await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click();
