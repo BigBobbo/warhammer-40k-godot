@@ -11,9 +11,10 @@
 import type { HookEnv } from '@w40k/engine/codex';
 import { getMoveType, type MoveEnv } from '@w40k/engine/rules/movetypes';
 import { createTargetingMemo, engagementDeps } from '@w40k/engine/targeting';
-import { getImplementedFactionStratagemsForPlayer, playerFactionStratagemIds } from '@w40k/engine/stratagems';
+import { playerFactionStratagemIds } from '@w40k/engine/stratagems';
+import { evaluateProactiveFactionStratagems } from '../eval/stratagems.ts';
 import type { State } from '@w40k/engine/core';
-import { NotPortedError, type AiContext } from '../context.ts';
+import type { AiContext } from '../context.ts';
 import { get, has, type Dict } from '../gd.ts';
 
 export interface FightPorts {
@@ -70,19 +71,12 @@ export function defaultFightPorts(c: AiContext): FightPorts {
       const moveEnv: MoveEnv = { ...env, eng: engagementDeps({ memo: createTargetingMemo(), env }) };
       return tmpl.beforeMoving(moveEnv, head, board, null, {});
     },
-    evaluateProactiveFactionStratagems: (_snapshot, player, phaseName) => {
-      // evaluate_proactive_faction_stratagems starts with `if strats.is_empty(): return {}`;
-      // a codex-free army has no implemented faction stratagems. The ranking
-      // heuristics (:26341-26400, shared with the command / movement / shooting
-      // deciders) are not ported here.
-      const state = c.gameState.state as State;
-      // No faction stratagem ids at all: the implemented list is empty without
-      // reading the stratagem tables (a codex-free engine context may not load them).
-      if (playerFactionStratagemIds(state, player).length === 0) return {};
-      const strats = getImplementedFactionStratagemsForPlayer(c.engine, state, player);
-      if (strats.length === 0) return {};
-      throw new NotPortedError('U (codex / faction & unit abilities)', `AIDecisionMaker.evaluate_proactive_faction_stratagems (${phaseName}) with ${strats.length} implemented faction stratagem(s)`);
-    },
+    // evaluate_proactive_faction_stratagems (:26321): the one copy, eval/stratagems.ts (AI4).
+    // It starts with `if strats.is_empty(): return {}`; with no faction stratagem ids at all the
+    // implemented list is empty without reading the stratagem tables (a codex-free engine
+    // context may not load them).
+    evaluateProactiveFactionStratagems: (snapshot, player, phaseName) =>
+      playerFactionStratagemIds(c.gameState.state as State, player).length === 0 ? {} : evaluateProactiveFactionStratagems(c, snapshot, player, phaseName),
   };
 }
 

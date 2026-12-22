@@ -199,7 +199,9 @@ export class AiDriver implements ScoutDriver {
         onPhaseChangedResets(this.mem);
       } else if (ev.type === 'decision_required') {
         const h = reactiveHandlerFor(ev.kind, Number(this.state.meta?.phase));
-        if (h !== null) h(this, ev.player, ev.data as Dict);
+        // Godot's signals pass the player as an argument; most engine events carry it only on the
+        // event (data has no `player`), so the handlers read it from data with the event's as default.
+        if (h !== null) h(this, ev.player, { player: ev.player, ...(ev.data as Dict) });
       } else if (ev.type === 'phase_signal' && ev.name === 'unit_move_begun') {
         this.#onUnitMoveBegun(ev.data as Dict);
       }
