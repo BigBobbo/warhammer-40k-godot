@@ -206,7 +206,7 @@ export function bearers(state: Dict, player: number, key: string, onBoard = true
 }
 
 /** SMDetachmentsB._group_distance (:256). */
-function groupDistance(state: Dict, a: Dict, b: Dict): number {
+export function groupDistance(state: Dict, a: Dict, b: Dict): number {
   const am: Dict[] = [];
   for (const gu of groupUnits(state, a)) am.push(...(gu.models ?? []));
   const bm: Dict[] = [];
