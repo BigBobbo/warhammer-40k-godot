@@ -13,5 +13,11 @@ export type WorkerRequest =
   | { t: 'drop'; runId: number };
 
 export type WorkerReply =
-  | { t: 'done'; runId: number; shardId: number; option: number; results: PlayoutResult[] }
+  | { t: 'done'; runId: number; shardId: number; option: number; results: PlayoutResult[]; ms?: ShardTiming }
   | { t: 'fail'; runId: number; shardId: number; message: string };
+
+/** Worker-side timing of one shard (ms): waiting for the run's scenario (first shard: module import + data), and computing the play-outs. */
+export interface ShardTiming {
+  wait: number;
+  compute: number;
+}

@@ -7,6 +7,7 @@ declare module 'node:fs' {
   export function writeFileSync(path: string, data: string | Uint8Array): void;
   export function readdirSync(path: string): string[];
   export function existsSync(path: string): boolean;
+  export function mkdirSync(path: string, opts?: { recursive?: boolean }): void;
 }
 declare module 'node:path' {
   export function join(...parts: string[]): string;
@@ -27,6 +28,7 @@ declare module 'node:zlib' {
 declare module 'node:test' {
   type Fn = (t: { name: string; diagnostic(message: string): void }) => void | Promise<void>;
   export function test(name: string, fn: Fn): Promise<void>;
+  export function test(name: string, opts: { timeout?: number; skip?: boolean | string }, fn: Fn): Promise<void>;
   export function describe(name: string, fn: () => void): void;
   export function it(name: string, fn: Fn): void;
   export default test;
@@ -55,3 +57,4 @@ declare const process: {
 declare module 'node:perf_hooks' {
   export const performance: { now(): number };
 }
+declare function setImmediate(fn: () => void): unknown;

@@ -2,10 +2,11 @@
 // 11e visibility lines, 13.06 movement, terrain penalties, barricades, cover.
 // Spec §4.7. Terrain is passed in as data (no TerrainManager global).
 
-import { isPointInPolygonPx, segmentIntersectsCirclePx, segmentIntersectsSegmentPx } from './godot2d.ts';
+import { isPointInPolygonPx, isPointInPreparedPolygonPx, preparePolygonPx, segmentIntersectsCirclePx, segmentIntersectsSegmentPx, segmentTruthyHitsPolygonEdgePx } from './godot2d.ts';
+import type { PreparedPolygon } from './godot2d.ts';
 import { baseRadiusPx, prepModel, shapeBounds, shapeHitsSegmentPx } from './bases.ts';
-import type { GeomModel } from './bases.ts';
-import { pmOverlapsPolygonPx } from './polygon.ts';
+import type { GeomModel, PxModel } from './bases.ts';
+import { pmHitsPolygonEdgesPx, pmOverlapsPolygonPx } from './polygon.ts';
 import type { GeomLog } from './polygon.ts';
 import { BARRICADE_ENGAGEMENT_RANGE_INCHES, engagementRangeInches } from './measure.ts';
 import type { Edition, Wall } from './measure.ts';
@@ -33,10 +34,105 @@ export interface PxPiece {
   src: TerrainPiece;
   id: string;
   poly: V[];
+  /** Point-in-polygon tests on poly so far (pointInPiecePx): the third one prepares it. */
+  pipUses: number;
+  /** godot2d preparePolygonPx(poly), once prepared (null until then, or for fewer than 3 vertices). */
+  prep: PreparedPolygon | null;
+}
+
+/**
+ * = isPointInPolygonPx(p, piece.poly). A piece tested more than once (the LoS sample lines of a
+ * model pair, the pieces of a stable terrain) answers from its prepared polygon: bit-identical
+ * (godot2d isPointInPreparedPolygonPx); a piece tested once or twice (a one-off conversion) never pays for the preparation.
+ */
+export function pointInPiecePx(p: V, piece: PxPiece): boolean {
+  if (piece.prep !== null) return isPointInPreparedPolygonPx(p, piece.poly, piece.prep);
+  if (piece.pipUses++ < 2) return isPointInPolygonPx(p, piece.poly); // prepared on the third test
+  piece.prep = preparePolygonPx(piece.poly);
+  return isPointInPreparedPolygonPx(p, piece.poly, piece.prep);
+}
+
+/** = pmOverlapsPolygonPx(pm, piece.poly), the centre test on the piece (pointInPiecePx). */
+function pmOverlapsPiecePx(pm: PxModel, piece: PxPiece): boolean {
+  if (piece.poly.length < 3) return false;
+  if (pointInPiecePx(pm.pos, piece)) return true;
+  return pmHitsPolygonEdgesPx(pm, piece.poly);
+}
+
+/** features[i]'s px piece: the registered one for stable terrain, else a fresh polyToPx conversion. */
+function pxPieceAt(features: readonly TerrainPiece[], stable: readonly PxPiece[] | undefined, i: number): PxPiece {
+  if (stable !== undefined) return stable[i];
+  const p = features[i];
+  return { src: p, id: String(p.id ?? ''), poly: polyToPx(p.polygon ?? []), pipUses: 0, prep: null };
 }
 
 export function prepPieces(features: readonly TerrainPiece[]): PxPiece[] {
-  return features.map((p) => ({ src: p, id: String(p.id ?? ''), poly: polyToPx(p.polygon ?? []) }));
+  const stable = stablePx.get(features);
+  if (stable !== undefined) return stable;
+  return features.map((p) => ({ src: p, id: String(p.id ?? ''), poly: polyToPx(p.polygon ?? []), pipUses: 0, prep: null }));
+}
+
+/**
+ * Stable terrain: features arrays (and their px pieces / area-group map) that their owner
+ * promises never to change: rules/visibility.ts registers the terrain it prepared for a
+ * TRACKED state (core/epoch.ts), rebuilt on a new terrain array or terrainVersion. For a
+ * registered array prepPieces / buildAreaGroupMap return the registered conversion, and
+ * per-model piece flags (modelPieceFlags) are kept per (centre, radius). Any other array is
+ * converted per call, as before. The px pieces and the pieces arrays are frozen.
+ */
+const stablePx = new WeakMap<readonly TerrainPiece[], PxPiece[]>();
+const stableGroups = new WeakMap<readonly TerrainPiece[], Map<string, string>>();
+const stablePieces = new WeakSet<readonly PxPiece[]>();
+
+export function registerStableTerrain(features: readonly TerrainPiece[], px: PxPiece[], groupMap: Map<string, string>): void {
+  Object.freeze(features);
+  Object.freeze(px);
+  stablePx.set(features, px);
+  stableGroups.set(features, groupMap);
+  stablePieces.add(px);
+}
+
+interface PieceFlags {
+  /** isPointInPolygonPx(centre, poly) per piece (false for fewer than 3 vertices). */
+  centerIn: boolean[];
+  /** circleOverlapsPolygonPx(centre, radius, poly) per piece. */
+  overlap: boolean[];
+}
+const flagsMemo = new WeakMap<readonly PxPiece[], Map<string, PieceFlags>>();
+
+/**
+ * Per piece: is the centre inside, does the circle overlap. Pure functions of (centre,
+ * radius, polygon): kept per exact (x, y, radius) for stable pieces, computed for others.
+ */
+function modelPieceFlags(c: V, r: number, pieces: readonly PxPiece[]): PieceFlags {
+  let table: Map<string, PieceFlags> | undefined;
+  let key = '';
+  if (stablePieces.has(pieces)) {
+    table = flagsMemo.get(pieces);
+    if (table === undefined) {
+      table = new Map();
+      flagsMemo.set(pieces, table);
+    }
+    key = c.x + '|' + c.y + '|' + r;
+    const hit = table.get(key);
+    if (hit !== undefined) return hit;
+  }
+  const centerIn: boolean[] = [];
+  const overlap: boolean[] = [];
+  for (const p of pieces) {
+    if (p.poly.length < 3) {
+      centerIn.push(false);
+      overlap.push(false);
+      continue;
+    }
+    const inside = pointInPiecePx(c, p);
+    centerIn.push(inside);
+    // = inside || circleOverlapsPolygonPx(c, r, p.poly), whose own first test is this centre test.
+    overlap.push(inside || circleHitsPolygonEdgesPx(c, r, p.poly));
+  }
+  const flags = { centerIn, overlap };
+  if (table !== undefined && table.size < 100000) table.set(key, flags);
+  return flags;
 }
 
 export const CATEGORY_EXPOSED = 'exposed';
@@ -111,6 +207,8 @@ export function isTerrainObscuring(piece: TerrainPiece): boolean {
 
 /** TerrainManager.build_area_group_map: piece id -> area group key ("lg:<link>" | "id:<area>"). */
 export function buildAreaGroupMap(features: readonly TerrainPiece[]): Map<string, string> {
+  const stable = stableGroups.get(features);
+  if (stable !== undefined) return stable;
   const byId = new Map<string, TerrainPiece>();
   for (const p of features) byId.set(String(p.id ?? ''), p);
   const map = new Map<string, string>();
@@ -137,6 +235,11 @@ function groupOf(groupMap: Map<string, string>, pid: string): string {
 export function circleOverlapsPolygonPx(c: V, r: number, poly: readonly V[]): boolean {
   if (poly.length < 3) return false;
   if (isPointInPolygonPx(c, poly)) return true;
+  return circleHitsPolygonEdgesPx(c, r, poly);
+}
+
+/** circleOverlapsPolygonPx's edge part (after the centre test): a vertex within r, or an edge meets the circle. */
+function circleHitsPolygonEdgesPx(c: V, r: number, poly: readonly V[]): boolean {
   for (let i = 0; i < poly.length; i++) {
     const a = poly[i];
     const b = poly[(i + 1) % poly.length];
@@ -166,7 +269,8 @@ export function piecesModelWithinPx(m: GeomModel, pieces: readonly PxPiece[]): P
   const c = modelVecPx(m);
   if (c === null) return [];
   const r = circleRadiusPx(m);
-  return pieces.filter((p) => circleOverlapsPolygonPx(c, r, p.poly));
+  const flags = modelPieceFlags(c, r, pieces);
+  return pieces.filter((_p, i) => flags.overlap[i]);
 }
 
 export function piecesModelWithin(m: GeomModel, features: readonly TerrainPiece[]): TerrainPiece[] {
@@ -192,8 +296,9 @@ export function modelTerrainPx(m: GeomModel, pieces: readonly PxPiece[]): ModelT
   const centerIn: string[] = [];
   for (const p of pieces) {
     if (p.poly.length < 3) continue;
-    const isIn = isPointInPolygonPx(c, p.poly);
-    if (isIn || circleOverlapsPolygonPx(c, r, p.poly)) {
+    const isIn = pointInPiecePx(c, p);
+    // = isIn || circleOverlapsPolygonPx(c, r, p.poly), whose own first test is this centre test.
+    if (isIn || circleHitsPolygonEdgesPx(c, r, p.poly)) {
       overlap.push(p);
       if (isIn) centerIn.push(p.id);
     }
@@ -221,12 +326,13 @@ export function visibilityExclusionsPx(a: GeomModel, b: GeomModel, pieces: reado
     const c = modelVecPx(m);
     if (c === null) continue;
     const r = circleRadiusPx(m);
-    for (const p of pieces) {
+    const flags = modelPieceFlags(c, r, pieces);
+    for (let i = 0; i < pieces.length; i++) {
+      const p = pieces[i];
       if (p.poly.length < 3) continue;
-      const centerIn = isPointInPolygonPx(c, p.poly);
-      if (centerIn || circleOverlapsPolygonPx(c, r, p.poly)) {
+      if (flags.overlap[i]) {
         groups.add(groupOf(groupMap, p.id));
-        if (centerIn) featureIds.add(p.id);
+        if (flags.centerIn[i]) featureIds.add(p.id);
       }
     }
   }
@@ -253,10 +359,8 @@ export function areaAt(point: Point, features: readonly TerrainPiece[]): Terrain
 
 /** TerrainManager.check_line_intersects_terrain: edges only, truthiness test (origin hit missed, §3.1). */
 export function lineCrossesPolygonEdgesPx(from: V, to: V, poly: readonly V[]): boolean {
-  for (let i = 0; i < poly.length; i++) {
-    if (truthy(segmentIntersectsSegmentPx(from, to, poly[i], poly[(i + 1) % poly.length]))) return true;
-  }
-  return false;
+  // = some edge with truthy(segmentIntersectsSegmentPx(from, to, poly[i], poly[(i + 1) % n])), from-to hoisted.
+  return segmentTruthyHitsPolygonEdgePx(from, to, poly);
 }
 
 export function lineIntersectsTerrain(from: Point, to: Point, piece: TerrainPiece): boolean {
@@ -477,11 +581,13 @@ function isEmptyModel(m: GeomModel | null | undefined): boolean {
 }
 
 /** TerrainManager._swept_base_hits_piece: base dragged along from->to at quarter-base spacing. */
-function sweptBaseHitsPiece(m: GeomModel, from: V, to: V, poly: readonly V[]): boolean {
+function sweptBaseHitsPiece(m: GeomModel, from: V, to: V, piece: PxPiece): boolean {
+  const poly = piece.poly;
   if (poly.length < 3) return false;
   const pm = prepModel(m);
   pm.pos = from;
-  if (pmOverlapsPolygonPx(pm, poly)) return false;
+  // pmOverlapsPiecePx = pmOverlapsPolygonPx(pm, poly): the samples test one polygon many times.
+  if (pmOverlapsPiecePx(pm, piece)) return false;
   const b = shapeBounds(pm.shape);
   const margin = maxf(b[2], b[3]) * 0.5;
   let pmin = poly[0];
@@ -500,7 +606,7 @@ function sweptBaseHitsPiece(m: GeomModel, from: V, to: V, poly: readonly V[]): b
   const samples = Math.max(1, gdInt(Math.ceil(dist(from, to) / step)));
   for (let i = 1; i <= samples; i++) {
     pm.pos = lerp(from, to, i / samples);
-    if (pmOverlapsPolygonPx(pm, poly)) return true;
+    if (pmOverlapsPiecePx(pm, piece)) return true;
   }
   return false;
 }
@@ -525,10 +631,12 @@ export function canMoveThrough11e(
   const a = toPx(from);
   const b = toPx(to);
   const blockers: string[] = [];
-  for (const piece of features) {
+  const stable = stablePx.get(features);
+  for (let i = 0; i < features.length; i++) {
+    const piece = features[i];
     if (!isSolidBlocker(piece, limit)) continue;
-    const poly = polyToPx(piece.polygon ?? []);
-    const hit = isEmptyModel(model) ? lineCrossesPolygonEdgesPx(a, b, poly) : sweptBaseHitsPiece(model!, a, b, poly);
+    const pc = pxPieceAt(features, stable, i);
+    const hit = isEmptyModel(model) ? lineCrossesPolygonEdgesPx(a, b, pc.poly) : sweptBaseHitsPiece(model!, a, b, pc);
     if (hit) blockers.push(blockerId(piece));
   }
   return { allowed: blockers.length === 0, blockers };
@@ -547,9 +655,11 @@ export function solidEndpointBlocker11e(
   if (passesDense(kws)) return '';
   const limit = denseHeightLimit(kws);
   const pm = prepModel(model);
-  for (const piece of features) {
+  const stable = stablePx.get(features);
+  for (let i = 0; i < features.length; i++) {
+    const piece = features[i];
     if (!isSolidBlocker(piece, limit)) continue;
-    if (pmOverlapsPolygonPx(pm, polyToPx(piece.polygon ?? []))) return blockerId(piece);
+    if (pmOverlapsPiecePx(pm, pxPieceAt(features, stable, i))) return blockerId(piece);
   }
   return '';
 }
@@ -608,10 +718,12 @@ export function movementTerrainPenalty(
   const a = toPx(from);
   const b = toPx(to);
   let total = 0.0;
-  for (const piece of features) {
-    const poly = polyToPx(piece.polygon ?? []);
-    const startsInside = isPointInPolygonPx(a, poly);
-    const endsInside = isPointInPolygonPx(b, poly);
+  // prepPieces: the same polyToPx(piece.polygon ?? []) per piece, kept for stable terrain.
+  for (const pc of prepPieces(features)) {
+    const piece = pc.src;
+    const poly = pc.poly;
+    const startsInside = pointInPiecePx(a, pc);
+    const endsInside = pointInPiecePx(b, pc);
     const crosses = lineCrossesPolygonEdgesPx(a, b, poly);
     if (!crosses && !startsInside && !endsInside) continue;
     if (log) log(`[TerrainManager] Movement path interacts with ${piece.id ?? 'unknown'}: no height penalty (ground floor)`);
@@ -668,11 +780,13 @@ export function chargeTerrainPenalty(
   const a = toPx(from);
   const b = toPx(to);
   let total = 0.0;
-  for (const piece of features) {
+  // prepPieces: the same polyToPx(piece.polygon ?? []) per piece, kept for stable terrain.
+  for (const pc of prepPieces(features)) {
+    const piece = pc.src;
     const id = piece.id ?? 'unknown';
-    const poly = polyToPx(piece.polygon ?? []);
-    const startsInside = isPointInPolygonPx(a, poly);
-    const endsInside = isPointInPolygonPx(b, poly);
+    const poly = pc.poly;
+    const startsInside = pointInPiecePx(a, pc);
+    const endsInside = pointInPiecePx(b, pc);
     const crosses = lineCrossesPolygonEdgesPx(a, b, poly);
     if (!crosses && !startsInside && !endsInside) continue;
     const traverse = canUnitMoveThroughTerrain(keywords, piece) || passesDenseFeature11e(keywords, piece, edition);

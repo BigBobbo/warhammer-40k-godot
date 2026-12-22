@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { Phase } from '@w40k/engine/state';
 import { playOut, runPlayout } from '../src/index.ts';
 import { createNodeGameScenario } from '../src/game-node.ts';
-import { aiSetupPolicy, bundleInitialState } from './support/ai-setup-policy.ts';
+import { aiSetupPolicy, bundleInitialState, withAiSeats } from './support/ai-setup-policy.ts';
 
 const FILE = 'cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz';
 const root = bundleInitialState(FILE);
@@ -20,6 +20,9 @@ const root = bundleInitialState(FILE);
 const spec = (x: string): string => x;
 const AI4 = await import(spec('@w40k/ai/driver/loop')).then(() => true, () => false);
 const scenario = createNodeGameScenario({ createPolicies: (_spec, streams) => ({ 1: aiSetupPolicy(streams.aiSeed(1)), 2: aiSetupPolicy(streams.aiSeed(2)) }) });
+// both seats are AI: AIPlayer answers their in-action questions (a drawn Beacon card, ...)
+const createContext = scenario.createContext.bind(scenario);
+scenario.createContext = (seeds, state) => withAiSeats(createContext(seeds, state), 777);
 
 test('real game state: setup AI deploys both armies and rolls for the first turn, then enters COMMAND (2.10 missions run), the AI Command decider ends it, and the policy stops at MOVEMENT', () => {
   assert.equal(root.meta.phase, Phase.DEPLOYMENT);
