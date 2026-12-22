@@ -6,7 +6,6 @@
 // "SMAbilitiesB.<godot func>"). See abilities-b-core.ts for the layout.
 
 import { selfApplied } from './group-api.ts';
-import { cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyChanges } from '../../core/diff.ts';
 import { add, dist as vdist, divS, mulS, normalized, sub, vec, ZERO } from '../../compat/f32.ts';
@@ -19,7 +18,7 @@ import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffs, inPlaceDiffsOn, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, isOnBattlefield, isSmArmy, objectiveLabel, pos } from '../astartes/common.ts';
+import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
 import {
   CHAMELEOLINE_DETECTION_IN,
   F_ACUMEN,
@@ -318,10 +317,12 @@ export function hazardRollModifier(env: HookEnv, actor: Dict, weaponName: string
 
 /** Lord of the Pyroclasts (:787): an enemy unit engaged with Adrax has -1 OC. */
 export function modelOc(env: HookEnv, u: Dict, _model: Dict, oc: number): number {
-  if (!isDict(u) || Object.keys(u).length === 0 || oc <= 0) return oc;
+  if (!isDict(u) || noKeys(u) || oc <= 0) return oc;
   const uid = uidOf(u);
   const owner = gint(u.owner, 0);
-  for (const aid of Object.keys(units(env.state))) {
+  const all = units(env.state);
+  for (const aid in all) {
+    if (!Object.hasOwn(all, aid)) continue;
     const a = unit(env.state, aid);
     const ao = gint(a.owner, 0);
     if (ao === owner || ao === 0 || !has(env, a, 'lord_of_the_pyroclasts') || !isOnBattlefield(a)) continue;
@@ -385,7 +386,7 @@ export function veilOfTimeActive(env: HookEnv, unitId: string): boolean {
  */
 export function onMovementPhaseEnd(env: HookEnv, player: number): Change[] {
   const out: Change[] = [];
-  const work = cloneValue(env.state) as Dict;
+  const work = cloneSharingStatic(env.state);
   const cr = checkAllObjectives(work, env.ctx, { phaseEnd: true });
   if (cr.changes.length > 0) {
     applyChanges(work, cr.changes);

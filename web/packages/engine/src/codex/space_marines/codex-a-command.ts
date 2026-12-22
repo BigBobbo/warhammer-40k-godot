@@ -20,6 +20,7 @@
 // in-place writes (clear, MissionManager.secure_objective, the snare's
 // mortal wounds) are returned as diffs. GameEventLog lines are UI (Phase 5).
 
+import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyStateChanges } from '../../core/index.ts';
 import { createAttackEnv } from '../../attack/env.ts';
@@ -423,7 +424,7 @@ export function snareDetect(env: HookEnv, phaseName: string): Change[] {
   const moved = movedUnits(settled, now);
   const out: Change[] = snareBaselineDiffs(s, now, actionType);
   if (moved.length === 0) return out;
-  const work: Dict = structuredClone(s);
+  const work: Dict = snapshotSharingStatic(s); // history / board shared: never written here
   const wenv: HookEnv = { ctx: env.ctx, state: work };
   const applied: Change[] = [];
   const apply = (d: Change[]): void => {

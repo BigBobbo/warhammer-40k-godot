@@ -25,6 +25,7 @@
 //         and NO host areas (open-ground distance even for a terrain-hosted
 //         objective), unlike every other objective-range test.
 
+import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
@@ -239,7 +240,7 @@ export function isM4cSheet(u: Dict): boolean {
 
 /** SMAbilitiesC.is_sm_unit (:238): an ADEPTUS ASTARTES unit of a Space Marine army. */
 export function isSmUnit(env: HookEnv, u: Dict): boolean {
-  if (!isDict(u) || Object.keys(u).length === 0 || !hasKeyword(u, KW_AA)) return false;
+  if (!isDict(u) || C.noKeys(u) || !hasKeyword(u, KW_AA)) return false;
   return C.isSmArmy(env.state, gint(u.owner, 0));
 }
 
@@ -257,7 +258,7 @@ function wargearHas(u: Dict, itemFold: string): boolean {
 /** SMAbilitiesC.has (:258): an M4c datasheet that lists the ability of `slug` (codex rules apply). */
 export function has(env: HookEnv, u: Dict, slug: string): boolean {
   const row = ABILITIES[slug];
-  if (row === undefined || !isDict(u) || Object.keys(u).length === 0) return false;
+  if (row === undefined || !isDict(u) || C.noKeys(u)) return false;
   if (!row[1].includes(sheetOf(u))) return false;
   const want = row[0];
   let found = false;
@@ -833,7 +834,7 @@ export function leadership(env: HookEnv, u: Dict, ld: number): number {
 
 /** SMAbilitiesC.model_oc (:788): Seeker (10), Honour of the Company (+1), Terror Troops (-1). */
 export function modelOc(env: HookEnv, u: Dict, model: Dict, oc: number): number {
-  if (!isDict(u) || Object.keys(u).length === 0) return oc;
+  if (!isDict(u) || C.noKeys(u)) return oc;
   const uid = uidOf(u);
   if (uid === '') return oc;
   let out = oc;
@@ -847,7 +848,8 @@ export function modelOc(env: HookEnv, u: Dict, model: Dict, oc: number): number 
 export function terrorTroopsSource(env: HookEnv, u: Dict, model: Dict): string {
   const owner = gint(u.owner, 0);
   const all = units(env.state);
-  for (const rid of Object.keys(all)) {
+  for (const rid in all) {
+    if (!Object.hasOwn(all, rid)) continue;
     const r = dictOr(all[rid]);
     const ro = gint(r.owner, 0);
     if (ro === owner || ro === 0 || !has(env, r, 'terror_troops') || !C.isOnBattlefield(r)) continue;
@@ -1555,7 +1557,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
   // GameState.apply_state_changes(diffs): the rest of use() reads the state after them.
   let after: HookEnv = env;
   if (diffs.length > 0) {
-    const copy = structuredClone(env.state);
+    const copy = snapshotSharingStatic(env.state); // history / board shared: never written here
     applyStateChanges(copy, diffs);
     after = { ctx: env.ctx, state: copy };
   }
@@ -1590,7 +1592,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
     let pool = 0;
     for (const m of u.models ?? []) if (truthy(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1, 1);
     // GameState.create_snapshot(): a deep copy of the live state.
-    const board = structuredClone(env.state);
+    const board = snapshotSharingStatic(env.state);
     const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? makeRng(env) : null);
     first = false;
     out.diffs.push(...res.diffs);

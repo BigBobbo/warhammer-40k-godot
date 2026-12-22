@@ -8,6 +8,7 @@
 // computes them on a working copy and returns every change in `diffs`
 // (the caller applies them), with the re-offer check made on that copy.
 
+import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { applyStateChanges } from '../../core/index.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
@@ -717,7 +718,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
     if (!vok) return { success: false, error: `${display(slug)} needs an option (${arrOr(ent.variants).map((v) => gstr(dictOr(v).label ?? '')).join(', ')})`, diffs: [] };
   }
   const holder = gstr(ent.holder ?? targetUnitId);
-  const work: Dict = structuredClone(state);
+  const work: Dict = snapshotSharingStatic(state); // history / board shared: never written here
   const workEnv: HookEnv = { ctx: env.ctx, state: work };
   const res = applyAbility(workEnv, slug, player, targetUnitId, holder, secondary, variant, context);
   const diffs: Change[] = [...res.battleUse, ...res.diffs];
@@ -765,7 +766,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
     let pool = 0;
     for (const m of arrOr(u.models) as Dict[]) if (gbool(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1);
     // gs.create_snapshot(): a deep copy of the live state.
-    const res = applyMortalWounds(env, gid, remaining, structuredClone(state), first ? env.ctx.seeds.make() : null);
+    const res = applyMortalWounds(env, gid, remaining, snapshotSharingStatic(state), first ? env.ctx.seeds.make() : null);
     first = false;
     out.diffs.push(...res.diffs);
     out.casualties += gint(res.casualties);

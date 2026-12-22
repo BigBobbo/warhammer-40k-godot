@@ -17,6 +17,7 @@
 //
 // Godot's debug prints are kept as logger calls where a HookEnv is at hand.
 
+import { cloneValue } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { LoadoutContext } from '../../data/loadout/stamping.ts';
 import { getUnitWeapons } from '../../data/loadout/stamping.ts';
@@ -295,6 +296,24 @@ export function isSwArmy(state: Dict, player: number): boolean {
   return false;
 }
 
+/**
+ * cloneValue(state) for scratch work off the live state, sharing `history` and `board` by
+ * reference (perf, not in Godot; as core/shared-snapshot.ts snapshotSharingStatic for
+ * structuredClone): the codex scratch copies never write them, and cloneValue keeps no
+ * aliasing, so cloning key by key equals cloneValue of the whole state.
+ */
+export function cloneSharingStatic(state: Dict): Dict {
+  const out: Dict = {};
+  for (const k of Object.keys(state)) out[k] = k === 'history' || k === 'board' ? state[k] : cloneValue(state[k]);
+  return out;
+}
+
+/** `Object.keys(d).length === 0` without allocating the key array (own enumerable string keys, as Object.keys). */
+export function noKeys(d: object): boolean {
+  for (const k in d) if (Object.hasOwn(d, k)) return false;
+  return true;
+}
+
 export const SM_ARMY_NAMES: readonly string[] = ['space marines', 'adeptus astartes', 'black templars', 'blood angels', 'crimson fists', 'dark angels', 'deathwatch', 'imperial fists', 'iron hands', 'raven guard', 'salamanders', 'space wolves', 'ultramarines', 'white scars'];
 
 /**
@@ -307,7 +326,8 @@ export function isSmArmy(state: Dict, player: number): boolean {
   if (SM_ARMY_NAMES.includes(fname)) return true;
   if (fname !== '') return false;
   const all = units(state);
-  for (const uid of Object.keys(all)) {
+  for (const uid in all) {
+    if (!Object.hasOwn(all, uid)) continue;
     const u = dictOr(all[uid]);
     if (gint(u.owner, 0) === player && hasKeyword(u, 'ADEPTUS ASTARTES')) return true;
   }

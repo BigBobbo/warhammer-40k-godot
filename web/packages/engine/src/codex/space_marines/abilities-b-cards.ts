@@ -24,6 +24,7 @@ import {
   groupHasMeleeWeapons,
   groupPoints,
   groupUnion,
+  cloneSharingStatic,
   isOnBattlefield,
   isSmArmy,
   nearestEnemyInches,
@@ -466,7 +467,7 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
   const res = applyAbility(env, slug, player, targetUnitId, holder, secondary, variant, context);
   const diffs: Change[] = res.diffs;
   // Godot: GameState.apply_state_changes(diffs) here; the re-offer below reads the applied state.
-  const work = cloneValue(env.state) as Dict;
+  const work = cloneSharingStatic(env.state);
   if (diffs.length > 0) applyChanges(work, diffs);
   const we: HookEnv = { ctx: env.ctx, state: work };
   const logText = gstr(res.log ?? '');
@@ -501,7 +502,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
     if (Object.keys(u).length === 0 || !isAlive(u)) continue;
     let pool = 0;
     for (const m of u.models ?? []) if (m.alive ?? true) pool += gint(Object.hasOwn(m, 'current_wounds') ? m.current_wounds : (m.wounds ?? 1), 1);
-    const board = cloneValue(env.state) as Dict;
+    const board = cloneSharingStatic(env.state);
     const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? env.ctx.seeds.make() : null);
     first = false;
     out.diffs.push(...res.diffs);
@@ -583,7 +584,7 @@ function applyAbility(env: HookEnv, slug: string, player: number, uid: string, h
       // Godot applied the psychic diffs to GameState here and returned only the
       // mortal-wound diffs (GODOT DEFECT Z5-B1, not copyable: the engine's hooks
       // cannot apply, so both are returned; the final state is the same).
-      const work = cloneValue(s) as Dict;
+      const work = cloneSharingStatic(s);
       if (pr.diffs.length > 0) applyChanges(work, pr.diffs);
       const we: HookEnv = { ctx: env.ctx, state: work };
       const dice = rollDice(env, 2, 3);

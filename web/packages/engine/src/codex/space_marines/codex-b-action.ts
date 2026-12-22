@@ -19,6 +19,7 @@
 // here; dice come from env.ctx.seeds (RulesEngine.make_rng()); the Game Log
 // line (Common.game_log, UI) is kept only as the logger line.
 
+import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import type { Change } from '../../core/diff.ts';
 import { toInt } from '../../compat/strings.ts';
 import { vec } from '../../compat/f32.ts';
@@ -240,7 +241,7 @@ function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change
     if (Object.keys(u).length === 0 || !isAlive(u)) continue;
     let pool = 0;
     for (const m of u.models ?? []) if (gbool(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1, 1);
-    const board = structuredClone(env.state);
+    const board = snapshotSharingStatic(env.state);
     const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? env.ctx.seeds.make() : null);
     first = false;
     out.diffs.push(...res.diffs);
