@@ -42,7 +42,7 @@ Compared with tree 7 + Y1 L2, from 8-game profiles. Realistic ceilings as before
 | L14 / L13 | JSON equality / formatting | 0.1 / 0.5% | 0.2 / 0.4% | 50 / 70% | mostly done |
 | L16 | engine tail | 17.8% | 10.5% | 15% | phase owners |
 
-**Cumulative from tree 8** (`lever8-calc` in the README):
+**Cumulative from tree 8** (1/(1−Σ share×ceiling) over the table above):
 
 | root | realistic | stretch | needed |
 |---|---|---|---|
