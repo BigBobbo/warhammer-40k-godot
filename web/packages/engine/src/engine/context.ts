@@ -16,6 +16,11 @@
 //   seeds            RulesEngine.RNGService seed factories (rng/seeds.ts, plan §2.3 rule 3)
 //   logger           DebugLogger / print: never required for correctness
 //   decider          AI/player decisions Godot takes inside an action (§6 N16), or null
+//   windowDecider    AI stratagem-window decisions (BasePhase._ai_decide_window -> AIDecisionMaker
+//                    .decide_window_stratagem): scripted from a bundle's ai_window_decisions for
+//                    replay (src/engine/windows/decider.ts), the AI port in Phase 4
+//   stratagemRules   rules queries the stratagem layer needs from items ported elsewhere
+//                    (src/stratagems/deps.ts); missing ones throw UnportedRuleError
 //   memo             per-context caches (LoS, weapon ids, OC; §5.1): never serialised
 //   edition          GameConstants.edition: 11 only (plan §10.1)
 
@@ -28,6 +33,7 @@ import type { LeaderPairings, LeaderPairingsData } from '../data/leaders/pairing
 import type { TerrainLayouts } from '../data/terrain/layouts.ts';
 import type { DeploymentZones } from '../data/zones/deployment-zones.ts';
 import type { RulesServices } from '../phases/services.ts';
+import type { StratagemRules } from '../stratagems/deps.ts';
 
 /** SettingsService values that change rules (port-inventory §1.1, §6 N15). Everything else in SettingsService is UI. */
 export interface EngineSettings {
@@ -113,6 +119,29 @@ export interface Decider {
   decide(state: State, request: DecisionRequest): unknown;
 }
 
+/** The window a WindowDecider answers (BasePhase._ai_decide_window's arguments). */
+export interface WindowRequest {
+  player: number;
+  window_id: string;
+  /** GameStateData.Phase int of the phase that opened the window (BasePhase.phase_type). */
+  phase_type: number;
+  ctx: { [key: string]: unknown };
+}
+
+/** AIDecisionMaker.decide_window_stratagem's answer: {use: false} or {use, stratagem_id, target_unit_id, context?, reason?}. */
+export interface WindowDecision {
+  use: boolean;
+  stratagem_id?: string;
+  target_unit_id?: string;
+  context?: { [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+/** Answers stratagem windows for AI seats (ctx.seats.isAi(player)). */
+export interface WindowDecider {
+  decide(window: WindowRequest, offers: ReadonlyArray<{ [key: string]: unknown }>, state: State): WindowDecision;
+}
+
 export interface EngineContext {
   registry: PhaseRegistry;
   hooks: CoreHooks;
@@ -125,6 +154,10 @@ export interface EngineContext {
   seeds: SeedSource;
   logger: Logger;
   decider: Decider | null;
+  /** AI stratagem-window decisions; null: an AI seat's window throws UnportedRuleError (Phase 4 AI). */
+  windowDecider: WindowDecider | null;
+  /** Rules queries of not-yet-ported items for the stratagem layer (src/stratagems/deps.ts), by Godot name. */
+  stratagemRules: Partial<StratagemRules>;
   memo: Map<string, unknown>;
   /**
    * Not-yet-ported Godot managers the setup phases call (CharacterAttachmentManager,
@@ -195,6 +228,8 @@ export function createContext(parts: ContextParts): EngineContext {
     seeds: parts.seeds ?? new SeedSource(),
     logger: parts.logger ?? SILENT_LOGGER,
     decider: parts.decider ?? null,
+    windowDecider: parts.windowDecider ?? null,
+    stratagemRules: parts.stratagemRules ?? {},
     memo: parts.memo ?? new Map(),
     services: parts.services ?? {},
     edition: 11,
