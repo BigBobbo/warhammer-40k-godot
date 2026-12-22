@@ -51,6 +51,7 @@ import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
 import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
 import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
+import { positionOverlapsOtherModels, toV } from '../../../src/phases/movement/geometry.ts';
 import { missionCoreHooks } from '../../../src/missions/index.ts';
 import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
 import { movementDefaults } from '../../../src/phases/movement/local.ts';
@@ -425,6 +426,11 @@ export class ScenarioRun {
           case 'get_eligible_charge_units':
             if (Number(run.state.meta.phase) !== Phase.CHARGE) throw new UnsupportedScript('get_eligible_charge_units outside the Charge phase');
             return eligibleChargeUnits(run.ctx, run.state);
+        }
+        // MovementPhase._position_overlaps_other_models (Y3, src/phases/movement/geometry.ts)
+        if (Number(run.state.meta.phase) === Phase.MOVEMENT && n === '_position_overlaps_other_models') {
+          const p = (a[2] ?? {}) as Dict;
+          return positionOverlapsOtherModels(run.ctx, run.state, String(a[0]), String(a[1]), toV(p), (a[3] ?? {}) as Dict);
         }
         // DeploymentPhase.get_undeployed_unit_names (Y2, src/phases/setup/deployment.ts)
         if (n === 'get_undeployed_unit_names') return deploymentUndeployedUnitNames(run.state, a.length > 0 ? Number(a[0]) : 0);
