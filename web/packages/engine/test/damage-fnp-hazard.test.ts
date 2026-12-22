@@ -107,3 +107,30 @@ test('hazard_game_log_line', () => {
   assert.equal(hazardGameLogLine([{ context: 'hazardous_check', fail_threshold: 2, rolls: [2], unit_name: 'Mek Gunz', weapon_name: 'Smasha Gun', ones_rolled: 1 },
     { context: 'hazardous_damage', mortal_wounds: 3, wounds_applied: 3, casualties: 0 }]), 'Hazardous: Mek Gunz (Smasha Gun) rolled 2 — failed (1-2): 3 mortal wounds');
 });
+
+// unit/test_devastating_wounds.gd: the _apply_damage_to_unit_pool (mortal-wound spill) asserts and
+// has_devastating_wounds; the 10e apply_save_damage / no-spillover / FNP-distribution asserts are 10e-only.
+import { applyDamageToUnitPool } from '../src/damage/damage.ts';
+import { hasDevastatingWounds } from '../src/weapons/keywords.ts';
+
+const poolUnit = (w: number, n: number): O => ({ meta: { name: 'Test Unit', stats: { toughness: 4, save: 3, wounds: w } }, models: Array.from({ length: n }, (_, i) => ({ id: `m${i}`, alive: true, wounds: w, current_wounds: w, base_mm: 32 })) });
+
+test('devastating wounds: mortal-wound pool spills across models', () => {
+  let u = poolUnit(1, 3);
+  let r = applyDamageToUnitPool('target', 3, u.models, { units: { target: u } });
+  assert.ok(r.casualties === 3 && r.damage_applied === 3);
+  u = poolUnit(2, 3);
+  r = applyDamageToUnitPool('target', 5, u.models, { units: { target: u } });
+  assert.ok(r.casualties === 2 && r.damage_applied === 5);
+  assert.equal(u.models[2].current_wounds, 1);
+  assert.deepEqual(r.diffs.map((d) => [d.path, d.value]), [
+    ['units.target.models.0.current_wounds', 0], ['units.target.models.0.alive', false],
+    ['units.target.models.1.current_wounds', 0], ['units.target.models.1.alive', false],
+    ['units.target.models.2.current_wounds', 1]]);
+  const board = { units: { U: { meta: { weapons: [
+    { name: 'devastating_bolter', type: 'Ranged', special_rules: 'devastating wounds', damage: '1' },
+    { name: 'lethal_bolter', type: 'Ranged', special_rules: 'lethal hits', damage: '1' }] }, models: [] } } };
+  assert.equal(hasDevastatingWounds('devastating_bolter', board), true);
+  assert.equal(hasDevastatingWounds('lethal_bolter', board), false);
+  assert.equal(hasDevastatingWounds('unknown_weapon', board), false);
+});
