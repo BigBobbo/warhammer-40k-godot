@@ -20,7 +20,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { toReplaySource } from '../src/replay/source.ts';
+import { actionPhase, toReplaySource } from '../src/replay/source.ts';
 import { applyStateChanges, applyStrictOps, cloneValue } from '../src/core/diff.ts';
 import { engineContextFor } from '../src/replay/engine-context.ts';
 import { dispatch } from '../src/core/pipeline.ts';
@@ -61,6 +61,16 @@ for (const url of files) {
       const godot = cloneValue(g);
       for (let j = k + 1; j < src.steps.length && src.steps[j].kind === 'action'; j++) {
         const st = src.steps[j];
+        if (actionPhase(st) !== Phase.SCORING) {
+          // Exporter 2.1.0: the action that completed FIGHT inside process_action, recorded after
+          // SCORING's entry (Godot applies its diffs after the transition). Part of the entry
+          // state, not a SCORING action: Godot's writes on both sides, nothing dispatched.
+          for (const b of st.batches ?? []) {
+            applyStateChanges(godot, b.changes);
+            applyStateChanges(eng, b.changes);
+          }
+          continue;
+        }
         for (const b of st.batches ?? []) applyStateChanges(godot, b.changes);
         // The registered handler's availableActions (ScoringPhase.get_available_actions, the AI
         // driver's duck-type): every action it offers here validates.

@@ -1,4 +1,4 @@
-export { fromBundle, fromDiffGoldens, toReplaySource, NET_DIFF_SRCS } from './source.ts';
+export { actionPhase, fromBundle, fromDiffGoldens, toReplaySource, NET_DIFF_SRCS } from './source.ts';
 export type { RecordedBatch, ReplaySource, ReplayStep } from './source.ts';
 export { replay, formatReport, stateHash, extendedStateHash, completeCurrentPhase } from './replayer.ts';
 export type { ReplayOptions, ReplayReport, ReplayStop, StopReason } from './replayer.ts';

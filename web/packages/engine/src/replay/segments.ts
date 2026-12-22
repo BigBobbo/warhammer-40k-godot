@@ -143,7 +143,7 @@ export interface ExitCheck {
   deferred?: string[];
 }
 
-export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash' | 'assistUnportedCompletion'> {
+export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash'> {
   /**
    * Diagnostics: when the phase being left has NO handler (its exit cannot
    * run), take the hashed paths Godot wrote in the entry transition that the
@@ -398,6 +398,21 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     if (after && entryAt.has(k) && !before.has(k)) before.set(k, problem === null ? { state: cloneValue(godot), problem: null } : { state: null, problem });
     if (exitSteps.has(k) && problem === null) afterExit.set(k, cloneValue(godot));
     if (exitSteps.has(k - 1) && steps[k].kind === 'action' && problem === null) afterExitNext.set(k - 1, cloneValue(godot));
+    // Exporter 2.1.0: when the phase was left by a recorded phase-completing action, the engine's
+    // exit is that dispatch, whose own writes land after the transition: compare the exit with
+    // Godot's state after that action (it follows the exit's phase step(s)).
+    if (steps[k].phaseCompleting === true && problem === null) {
+      // Among the phase steps just before it, the one that LEFT the phase the action ran in
+      // (the step before it was in that phase). A run can span several phases (SCOUT -> COMMAND
+      // auto-completions, then the completing action of COMMAND).
+      for (let r = k - 1; r >= 0 && steps[r].kind === 'phase'; r--) {
+        const before = r === 0 ? Number(source.initialState.meta?.phase ?? -1) : steps[r - 1].phase;
+        if (before === steps[k].processedInPhase && exitSteps.has(r)) {
+          afterExit.set(r, cloneValue(godot));
+          break;
+        }
+      }
+    }
   }
 
   const out = new Map<number, SegmentReport[]>();
@@ -476,7 +491,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     const report = newReport(source, 'engine');
     // The first phase of the game is entered with no phase running (startPhase), as replay() does.
     const entryKind = after || prevStep < 0 ? 'start' : 'complete';
-    let segOpts: SegmentOptions = opts.assistUnportedEntry ? { ...opts, assistUnportedCompletion: true } : opts;
+    let segOpts: SegmentOptions = opts;
     if (opts.assistUnportedEntry && entryKind === 'complete' && ctx.registry.get(fromPhase) === undefined) {
       const godotAfterEntry = cloneValue(state);
       applyRecorded(godotAfterEntry, steps[e]);

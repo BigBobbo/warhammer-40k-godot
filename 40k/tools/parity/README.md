@@ -126,6 +126,17 @@ Same format version 2; a reader tells the bundles apart by these top-level keys
 | `unit_order: {initial, final}` | insertion order of `GameState.state.units` (Godot iterates it; the JSON writer sorts keys) |
 | `secondary_rng_in_snapshots: true` | `SecondaryMissionManager._rng` as `secondary_missions.rng = {seed, state}` (decimal strings, int64 as Godot prints them) in `initial_snapshot`, every sampled snapshot and `final_snapshot`. NOT in the hashes, diffs or phase events (the TS extended hash drops it: `EXTENDED_HASH_TS_ONLY`). |
 
+**Web corpus (2026-12-22).** `test/fixtures/replay/cf_*.json.gz` are the 2.1.0
+re-recordings (from a08ded1; each re-exported twice, IDENTICAL; vs 2.0.0 only the
+50 phase-completing actions per game differ). The 2.0.0 recordings moved to
+`test/fixtures/replay-legacy-2.0/` for the inference regression test
+(`replay-phase-completions.test.ts`) and for the Godot oracles that address a
+bundle by snapshot / action index (secondary-deck, stratagem-offer, window,
+targeting, movement-fight goldens: `test/support/bundle-path.ts` `oracleBundleUrl`).
+`fromBundle` takes `secondary_missions.rng` out of the initial state (no diff ever
+updates it, so a rebuilt state would carry a stale deck RNG) and exposes it as
+`initialSecondaryRng`.
+
 `compare_phase_completions.py OLD NEW` checks a 2.1.0 re-recording against a
 2.0.0 bundle of the same game: with the phase-completing actions taken out,
 every other action, hash, RNG counter, phase event and AI window decision must
@@ -307,6 +318,14 @@ g25–g32, one per pairing).
   `flags.movement_active` that no BEGIN_* set. Godot's erase ignores absent
   keys; the diff-only test allows exactly that pair as a no-op in
   `replay-astartes/` (g29, g32) and still requires every hash.
+- **Recorded (2026-12-22) with exporter 2.1.0** from a08ded1: all 21 completed
+  5 rounds (20,794 actions), each re-exported (`--suffix=.rerun`) and IDENTICAL
+  under `compare_bundles.py`; every one replays hash-exact in recorded mode and
+  through the diff applier. The 14 that also had a 2.0.0 recording (g25–g38)
+  differ from it only by the inserted phase-completing actions
+  (`compare_phase_completions.py`). `replay-astartes/` commits 12 of them
+  (11.84 MB: all 8 pairings, 11 of the 15 matchups); the other 9 are
+  manifest-only with sha256 (21.7 MB in all).
 - Results, per-game table and coverage: `batch-report-sm-sw.md` (summary in
   `batch-report.md`).
 
