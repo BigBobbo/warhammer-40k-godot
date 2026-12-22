@@ -22,7 +22,7 @@ import { isContentTracked, isTrackedState, stateEpoch, terrainVersion } from '..
 import { distSq, isZero } from '../compat/f32.ts';
 import type { V } from '../compat/f32.ts';
 import { gdFormat, str } from '../compat/format.ts';
-import { buildPairContext, buildPairContextPx, lineClear11ePx, lineOfSight11e, lineOfSight11ePx, losShape, samplePointsPx } from '../geometry/los.ts';
+import { buildPairContext, buildPairContextPx, lineClear11ePx, lineClear11ePxShared, lineOfSight11e, lineOfSight11ePx, losShape, samplePointsPx } from '../geometry/los.ts';
 import { buildAreaGroupMap, registerStableTerrain, categoryOf, modelTerrainKey, modelTerrainPx, obscuredByDense11e, piecesModelWithin, prepPieces } from '../geometry/terrain.ts';
 import type { ModelTerrainPx, PxPiece, TerrainPiece } from '../geometry/terrain.ts';
 import type { GeomModel } from '../geometry/bases.ts';
@@ -221,8 +221,11 @@ export function enhancedHasLos(shooterModel: Dict, targetModel: Dict, pt: Prepar
     near.push(pt.px[i]);
   }
   if (lineClear11ePx(sPos, tPos, near, ctx)) return true;
+  // The sample lines share their end points: one point-in-piece table per sample point.
+  const tIn = sp.target.map(() => new Uint8Array(near.length));
   for (const a of sp.shooter) {
-    for (const b of sp.target) if (lineClear11ePx(a, b, near, ctx)) return true;
+    const aIn = new Uint8Array(near.length);
+    for (let j = 0; j < sp.target.length; j++) if (lineClear11ePxShared(a, sp.target[j], near, ctx, aIn, tIn[j])) return true;
   }
   return false;
 }
