@@ -57,6 +57,7 @@
 //     s["mode"] = "tactical"
 //     print("PROGRESS_O " + JSON.stringify(mgr.evaluate_mission_progress(1)))
 //     quit(0)
+import { CARD_CTX, MISSION_CARDS } from './support/mission-cards.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -118,7 +119,7 @@ test('secondary scoring at every recorded SCORING entry reproduces Godot (dump +
         const st = structuredClone(s);
         applyStateChanges(s, ev.state_diffs); // s = Godot after the entry
         st.mission_manager.objective_control_state = structuredClone(s.mission_manager.objective_control_state);
-        const w = new SmmWork(createContext({ registry: new PhaseRegistry() }), st, new Tx(st));
+        const w = new SmmWork(createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry() }), st, new Tx(st));
         const cur = Number(st.meta.active_player);
         const ftp = [1, 2].includes(Number(st.meta.first_turn_player)) ? Number(st.meta.first_turn_player) : 1;
         const finalTurn = cur !== ftp && Number(st.meta.battle_round) >= 5; // GameState.is_last_turn_of_round + MAX_BATTLE_ROUNDS
@@ -170,9 +171,9 @@ test('evaluate_mission_progress matches the Godot golden (tactical, fixed, oppon
   kill('U_CHAR_A', [5], ['CHARACTER']);
   gs.units.U_P1 = { id: 'U_P1', owner: 1, status: 2, flags: {}, meta: { name: 'U_P1', keywords: ['INFANTRY'], stats: {} }, models: [{ id: 'm0', alive: true, wounds: 1, base_mm: 32, base_type: 'circular', position: { x: 880, y: 1200 } }] };
   const s = w.d.player_state['1'];
-  const att = createActiveMission(missionById('a_tempting_target'));
+  const att = createActiveMission(missionById(CARD_CTX, 'a_tempting_target'));
   att.pending_interaction = true;
-  s.active = [createActiveMission(missionById('bring_it_down')), createActiveMission(missionById('assassination')), createActiveMission(missionById('display_of_might')), att, createActiveMission(missionById('no_prisoners'))];
+  s.active = [createActiveMission(missionById(CARD_CTX, 'bring_it_down')), createActiveMission(missionById(CARD_CTX, 'assassination')), createActiveMission(missionById(CARD_CTX, 'display_of_might')), att, createActiveMission(missionById(CARD_CTX, 'no_prisoners'))];
   w.commit();
   assert.equal(canon(evaluateMissionProgress(gs, 1)), canon(PROGRESS_TACTICAL));
   gs.secondary_missions.player_state['1'].mode = 'fixed';
@@ -189,10 +190,10 @@ test('Tx forms: score-or-hold keys ride the dump as diffs; resolve awards VP thr
   initializeForGame(w);
   setupTacticalDeck(w, 1);
   setupTacticalDeck(w, 2);
-  w.d.player_state['1'].active = [createActiveMission(missionById('no_prisoners')), createActiveMission(missionById('display_of_might'))];
+  w.d.player_state['1'].active = [createActiveMission(missionById(CARD_CTX, 'no_prisoners')), createActiveMission(missionById(CARD_CTX, 'display_of_might'))];
   w.d.units_destroyed_this_turn.push({ unit_id: 'U_ENEMY', owner: 2 });
   w.commit();
-  const ctx = createContext({ registry: new PhaseRegistry() });
+  const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry() });
   let tx = new Tx(gs);
   const offers = offerSecondaryScoringChoicesTx(ctx, gs, tx, 1);
   assert.deepEqual(offers, [{ mission_id: 'no_prisoners', mission_name: 'No Prisoners', vp: 2 }]);

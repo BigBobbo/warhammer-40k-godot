@@ -4,6 +4,7 @@
 // state.mission_manager) and one long-lived SmmWork (the autoload's members are
 // `w.d`). Tests mutate both directly, as the GDScript tests mutate the
 // autoloads; nothing is committed unless a test asks for it.
+import { MISSION_CARDS } from './mission-cards.ts';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createContext, PhaseRegistry } from '../../src/core/registry.ts';
@@ -42,7 +43,7 @@ export function godotDefaultState(): Obj {
 /** The autoload pair: `gs` (GameState.state) and `w` (SecondaryMissionManager), deck RNG on a fixed test seed. */
 export function autoloads(seed = 1001): { gs: Obj; w: SmmWork; tx: Tx } {
   const gs = godotDefaultState();
-  const ctx = createContext({ registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: seed }) });
+  const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: seed }) });
   const tx = new Tx(gs);
   return { gs, w: new SmmWork(ctx, gs, tx), tx };
 }

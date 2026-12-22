@@ -5,6 +5,7 @@
 // mission_manager dump exactly — the cards, the blank per-player state, and
 // (cf_g02, Locate and Deny vs Extract Relic on a real 11e layout) the five
 // auto-picked relic markers from the distance sort.
+import { MISSION_CARDS } from './support/mission-cards.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -39,7 +40,7 @@ test('initializeDispositions11e reproduces the initial mission_manager primary k
     // start from a manager that never ran the 11e init (the keys it assigns are reset)
     for (const k of KEYS) delete state.mission_manager[k];
     delete state.meta.dispositions_11e;
-    const ctx = createContext({ registry: new PhaseRegistry() });
+    const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry() });
     initializeDispositions11e(ctx, state, new Tx(state), godot.player_dispositions['1'], godot.player_dispositions['2']);
     for (const k of KEYS) assert.deepEqual(state.mission_manager[k], godot[k], `${f} mission_manager.${k}`);
     assert.deepEqual(state.meta.dispositions_11e, snap.meta.dispositions_11e, `${f} meta.dispositions_11e`);

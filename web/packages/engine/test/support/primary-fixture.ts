@@ -5,6 +5,7 @@
 // TerrainManager.terrain_features mirrored into board.terrain_features as
 // GameState.create_snapshot does; MissionManager's dump in state.mission_manager),
 // and a "manager" facade: one call = one Godot call through a fresh Tx.
+import { MISSION_CARDS } from './mission-cards.ts';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createContext } from '../../src/engine/index.ts';
@@ -53,7 +54,7 @@ export class Mgr {
     const push = (m: string): void => {
       logs.push(m);
     };
-    this.ctx = createContext({ registry: new PhaseRegistry(), logger: { debug: push, info: push, warn: push, error: push } });
+    this.ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry(), logger: { debug: push, info: push, warn: push, error: push } });
   }
   get mm(): O {
     return this.state.mission_manager;

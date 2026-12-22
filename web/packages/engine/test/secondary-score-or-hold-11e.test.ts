@@ -10,6 +10,7 @@
 // "HOLD_SECONDARY succeeds", "HOLD_SECONDARY rejected for unknown card",
 // "END_TURN resolve scored only the unheld card", "held card survives
 // END_TURN", "AI scored both cards on entry", "AI gets no pending offers".
+import { CARD_CTX } from './support/mission-cards.ts';
 import { test } from 'node:test';
 import {
   canVoluntarilyDiscard,
@@ -32,7 +33,7 @@ type Obj = { [k: string]: any };
 
 /** _timed_card: Display of Might's timing shape, gated on a kill. */
 function timedCard(cardId: string): Obj {
-  const m: Obj = createActiveMission(missionById('display_of_might'));
+  const m: Obj = createActiveMission(missionById(CARD_CTX, 'display_of_might'));
   m.id = cardId;
   m.name = cardId;
   m.scoring = {

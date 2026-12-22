@@ -16,6 +16,7 @@
 import { applyStateChanges, applyStrictOps, cloneValue } from '../../core/diff.ts';
 import { createContext, PhaseRegistry } from '../../core/registry.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
+import type { EngineData } from '../../engine/context.ts';
 import { Tx } from '../../core/tx.ts';
 import { saveRng } from '../../phases/base.ts';
 import type { RngState } from '../../phases/state-types.ts';
@@ -40,14 +41,15 @@ const timelines = new WeakMap<ReplaySource, Array<RngState | null>>();
 /**
  * For every step index k: the deck RNG as Godot had it just BEFORE steps[k]
  * (index steps.length = after the last step); null where it is unknown.
+ * `data`: the tables the deck ops read (ctx.data.missionCards).
  */
-export function secondaryRngTimeline(source: ReplaySource, deckSeed: number | bigint): Array<RngState | null> {
+export function secondaryRngTimeline(source: ReplaySource, deckSeed: number | bigint, data: EngineData): Array<RngState | null> {
   const cached = timelines.get(source);
   if (cached !== undefined) return cached;
   const out: Array<RngState | null> = [];
   const godot = cloneValue(source.initialState);
   let rng: GodotRng | null = new GodotRng(deckSeed);
-  const ctx: EngineContext = createContext({ registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: deckSeed }) });
+  const ctx: EngineContext = createContext({ registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: deckSeed }), data });
   for (const step of source.steps) {
     out.push(rng === null ? null : saveRng(rng));
     let trial: State | null = null;
@@ -98,7 +100,7 @@ export function secondaryRngTimeline(source: ReplaySource, deckSeed: number | bi
  * the segment's entry step).
  */
 export function primeSecondaryRng(ctx: EngineContext, source: ReplaySource, step: number, deckSeed: number | bigint): void {
-  const t = secondaryRngTimeline(source, deckSeed);
+  const t = secondaryRngTimeline(source, deckSeed, ctx.data);
   const s = t[Math.max(0, Math.min(step, t.length - 1))];
   if (s !== null && s !== undefined) ctx.memo.set(SECONDARY_RNG_MEMO_KEY, s);
 }

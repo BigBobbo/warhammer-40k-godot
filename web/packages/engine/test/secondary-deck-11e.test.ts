@@ -13,6 +13,7 @@
 //   - "all 18 deck cards have 11e instruction text": UI text
 //     (get_mission_instructions), not in the ported card data (data/missions
 //     header: the UI text helpers are not ported).
+import { CARD_CTX } from './support/mission-cards.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as SMM from '../src/missions/secondary/index.ts';
@@ -32,7 +33,7 @@ import {
   onTurnStart,
   setupFixedMissions,
   setupTacticalDeck,
-  SECONDARY_CARDS,
+  secondaryCards,
   TIMING_END_OF_EITHER_TURN,
   TIMING_END_OF_OPPONENT_TURN,
   TIMING_END_OF_YOUR_TURN,
@@ -43,8 +44,8 @@ import { autoloads, Checks } from './support/smm-harness.ts';
 
 type Obj = { [k: string]: any };
 
-const getScoring = (id: string): Obj => SecondaryMissions.getScoring(missionById(id));
-const getWhenDrawn = (id: string): Obj => SecondaryMissions.getWhenDrawn(missionById(id));
+const getScoring = (id: string): Obj => SecondaryMissions.getScoring(missionById(CARD_CTX, id));
+const getWhenDrawn = (id: string): Obj => SecondaryMissions.getWhenDrawn(missionById(CARD_CTX, id));
 
 /** _find_cond: a condition by check id (and optional extra key match). */
 function findCond(scoring: Obj, check: string, extra: Obj = {}): Obj {
@@ -78,19 +79,19 @@ test('test_secondary_deck_11e (95 of 102 checks; see header)', () => {
   check('autoloads present', typeof SMM.scoreSecondaryMissionsForPlayer === 'function' && typeof gs.meta === 'object' && typeof gs.mission_manager === 'object');
 
   // -- deck composition --
-  const deck = SECONDARY_CARDS.getMissionIdsForDeck11e();
+  const deck = secondaryCards(CARD_CTX).getMissionIdsForDeck11e();
   check('11e tactical deck has 18 cards', deck.length === 18, deck);
   for (const nid of ['a_grievous_blow', 'forward_position', 'burden_of_trust', 'centre_ground', 'beacon', 'outflank', 'plunder']) {
-    check(`new card ${nid} present with data`, deck.includes(nid) && Object.keys(missionById(nid)).length > 0);
+    check(`new card ${nid} present with data`, deck.includes(nid) && Object.keys(missionById(CARD_CTX, nid)).length > 0);
   }
   for (const gone of ['area_denial', 'extend_battle_lines', 'storm_hostile_objective', 'cull_the_horde', 'marked_for_death', 'establish_locus', 'deploy_teleport_homer']) {
     check(`retired 10e card ${gone} absent`, !deck.includes(gone));
   }
   for (const exact of ['forward_position', 'centre_ground', 'outflank', 'plunder', 'a_grievous_blow']) {
-    check(`official card ${exact} not flagged approximate`, !(missionById(exact).approximate ?? false));
+    check(`official card ${exact} not flagged approximate`, !(missionById(CARD_CTX, exact).approximate ?? false));
   }
-  check('beacon keeps approximate flag (territory approximation only)', !!(missionById('beacon').approximate ?? false));
-  check('burden_of_trust no longer approximate (real guard selection)', !(missionById('burden_of_trust').approximate ?? false));
+  check('beacon keeps approximate flag (territory approximation only)', !!(missionById(CARD_CTX, 'beacon').approximate ?? false));
+  check('burden_of_trust no longer approximate (real guard selection)', !(missionById(CARD_CTX, 'burden_of_trust').approximate ?? false));
   check('beacon when-drawn requires drawer unit designation', (getWhenDrawn('beacon').condition ?? '') === 'drawer_selects_unit');
 
   // -- official award data pins (11e) --
@@ -227,10 +228,10 @@ test('test_secondary_deck_11e (95 of 102 checks; see header)', () => {
   const horde = Array.from({ length: 13 }, () => 1);
   killEnemyUnit('U_HORDE_A', horde, ['INFANTRY']);
   killEnemyUnit('U_HORDE_B', horde, ['INFANTRY']);
-  const mBid = createActiveMission(missionById('bring_it_down'));
-  const mAsn = createActiveMission(missionById('assassination'));
-  const mAgb = createActiveMission(missionById('a_grievous_blow'));
-  const mNp = createActiveMission(missionById('no_prisoners'));
+  const mBid = createActiveMission(missionById(CARD_CTX, 'bring_it_down'));
+  const mAsn = createActiveMission(missionById(CARD_CTX, 'assassination'));
+  const mAgb = createActiveMission(missionById(CARD_CTX, 'a_grievous_blow'));
+  const mNp = createActiveMission(missionById(CARD_CTX, 'no_prisoners'));
   check('tactical bring_it_down: 2x W12 models -> 10 clamped to 5', evaluateMissionConditions(w, 1, mBid) === 5, evaluateMissionConditions(w, 1, mBid));
   check('tactical assassination: flat 5 when 1+ CHARACTER died', evaluateMissionConditions(w, 1, mAsn) === 5);
   check('tactical a_grievous_blow: 2 hordes -> 10 clamped to 5', evaluateMissionConditions(w, 1, mAgb) === 5);
@@ -291,15 +292,15 @@ test('test_secondary_deck_11e (95 of 102 checks; see header)', () => {
     { id: 'obj_nml_2', zone: 'no_mans_land', position: { x: 1200, y: 900 } },
   ];
   gs.mission_manager.objective_control_state = { obj_home_p1: 1, obj_nml_1: 1, obj_nml_2: 1, obj_home_p2: 2 };
-  const mSnml = createActiveMission(missionById('secure_no_mans_land'));
+  const mSnml = createActiveMission(missionById(CARD_CTX, 'secure_no_mans_land'));
   check('secure_no_mans_land: 2 NML objectives -> 5 VP', evaluateMissionConditions(w, 1, mSnml) === 5);
-  const mBot = createActiveMission(missionById('burden_of_trust'));
+  const mBot = createActiveMission(missionById(CARD_CTX, 'burden_of_trust'));
   check('burden_of_trust: 3 guarded objectives -> 6 clamped to 5', evaluateMissionConditions(w, 1, mBot) === 5, SMM.countGuardedObjectives(w, 1, {}));
   gs.mission_manager.objective_control_state = { obj_home_p1: 1, obj_nml_1: 1 };
   check('burden_of_trust: 2 guarded objectives -> 4 VP', evaluateMissionConditions(w, 1, mBot) === 4);
-  const mDs = createActiveMission(missionById('defend_stronghold'));
+  const mDs = createActiveMission(missionById(CARD_CTX, 'defend_stronghold'));
   check('defend_stronghold: home held + clear DZ -> 3+2=5', evaluateMissionConditions(w, 1, mDs) === 5, evaluateMissionConditions(w, 1, mDs));
-  const mFp = createActiveMission(missionById('forward_position'));
+  const mFp = createActiveMission(missionById(CARD_CTX, 'forward_position'));
   gs.mission_manager.objective_control_state = { obj_home_p2: 1 };
   check('forward_position: opponent home held -> 5 VP', evaluateMissionConditions(w, 1, mFp) === 5);
   gs.mission_manager.objective_control_state = savedControl;
@@ -309,9 +310,9 @@ test('test_secondary_deck_11e (95 of 102 checks; see header)', () => {
   gs.meta.battle_round = 2;
   initializeForGame(w);
   setupTacticalDeck(w, 1);
-  let bidWd = handleWhenDrawn(w, 1, missionById('bring_it_down'));
+  let bidWd = handleWhenDrawn(w, 1, missionById(CARD_CTX, 'bring_it_down'));
   check('bring_it_down replaced when opponent lacks 10+W models', bidWd.action === 'discard_and_draw', bidWd);
-  let agbWd = handleWhenDrawn(w, 1, missionById('a_grievous_blow'));
+  let agbWd = handleWhenDrawn(w, 1, missionById(CARD_CTX, 'a_grievous_blow'));
   check('a_grievous_blow replaced when opponent lacks 13+ model units', agbWd.action === 'discard_and_draw', agbWd);
   gs.units.U_LIVE_TANK = {
     id: 'U_LIVE_TANK',
@@ -327,23 +328,23 @@ test('test_secondary_deck_11e (95 of 102 checks; see header)', () => {
     meta: { name: 'LiveHorde', keywords: ['INFANTRY'], points: 120, stats: {} },
     models: Array.from({ length: 13 }, (_, i) => ({ id: `m${i}`, alive: true, wounds: 1, current_wounds: 1, base_mm: 25, base_type: 'circular', position: { x: 700 + i * 26, y: 700 } })),
   };
-  bidWd = handleWhenDrawn(w, 1, missionById('bring_it_down'));
+  bidWd = handleWhenDrawn(w, 1, missionById(CARD_CTX, 'bring_it_down'));
   check('bring_it_down kept when a 10+W enemy model exists', bidWd.action === 'add_to_active', bidWd);
-  agbWd = handleWhenDrawn(w, 1, missionById('a_grievous_blow'));
+  agbWd = handleWhenDrawn(w, 1, missionById(CARD_CTX, 'a_grievous_blow'));
   check('a_grievous_blow kept when a 13+ model enemy unit exists', agbWd.action === 'add_to_active', agbWd);
-  let plWd = handleWhenDrawn(w, 1, missionById('plunder'));
+  let plWd = handleWhenDrawn(w, 1, missionById(CARD_CTX, 'plunder'));
   check('plunder kept when cleanse is not active', plWd.action === 'add_to_active', plWd);
-  ps(1).active.push(createActiveMission(missionById('cleanse')));
-  plWd = handleWhenDrawn(w, 1, missionById('plunder'));
+  ps(1).active.push(createActiveMission(missionById(CARD_CTX, 'cleanse')));
+  plWd = handleWhenDrawn(w, 1, missionById(CARD_CTX, 'plunder'));
   check('plunder shuffled back while cleanse is active', plWd.action === 'shuffle_back', plWd);
-  let clWd = handleWhenDrawn(w, 1, missionById('cleanse'));
+  let clWd = handleWhenDrawn(w, 1, missionById(CARD_CTX, 'cleanse'));
   check('cleanse kept when plunder is not active', clWd.action === 'add_to_active', clWd);
-  ps(1).active.push(createActiveMission(missionById('plunder')));
-  clWd = handleWhenDrawn(w, 1, missionById('cleanse'));
+  ps(1).active.push(createActiveMission(missionById(CARD_CTX, 'plunder')));
+  clWd = handleWhenDrawn(w, 1, missionById(CARD_CTX, 'cleanse'));
   check('cleanse shuffled back while plunder is active', clWd.action === 'shuffle_back', clWd);
   gs.meta.battle_round = 1;
   for (const redrawId of ['behind_enemy_lines', 'forward_position', 'defend_stronghold']) {
-    const wd = handleWhenDrawn(w, 1, missionById(redrawId));
+    const wd = handleWhenDrawn(w, 1, missionById(CARD_CTX, redrawId));
     check(`${redrawId} shuffled back in round 1`, wd.action === 'shuffle_back', wd);
   }
   gs.meta.battle_round = 2;

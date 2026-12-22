@@ -22,6 +22,7 @@
 // action dict ShootingPhase._process_perform_secondary_action hands to
 // on_action_completed (ShootingPhase.gd:2203-2226) with onActionCompleted, so
 // the scoring checks that follow run on the same input.
+import { CARD_CTX } from './support/mission-cards.ts';
 import { test } from 'node:test';
 import {
   autoAssignGuards,
@@ -261,7 +262,7 @@ test('test_secondary_interactions_11e (40 of 53 checks; see header)', () => {
   setupTacticalDeck(w, 1);
   state1 = ps(1);
   state1.deck = [];
-  state1.active = [createActiveMission(missionById('plunder'))];
+  state1.active = [createActiveMission(missionById(CARD_CTX, 'plunder'))];
   gs.units = {};
   mkUnit('U_RAIDER', 1, V(px(22), px(43)));
   mkUnit('U_STAYHOME', 1, V(px(22), px(5)));
@@ -281,7 +282,7 @@ test('test_secondary_interactions_11e (40 of 53 checks; see header)', () => {
   setupTacticalDeck(w, 1);
   state1 = ps(1);
   state1.deck = [];
-  state1.active = [createActiveMission(missionById('cleanse'))];
+  state1.active = [createActiveMission(missionById(CARD_CTX, 'cleanse'))];
   gs.units = {};
   mkUnit('U_CL_HOME', 1, V(px(22), px(5)));
   mkUnit('U_CL_NML', 1, V(px(10), px(30)));

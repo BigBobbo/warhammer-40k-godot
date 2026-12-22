@@ -17,7 +17,7 @@ import {
   noMansLandObjectives,
   opponentUnitsOnBattlefield,
 } from '../zones.ts';
-import { EFFECT_MANDATORY_SHUFFLE_BACK, EFFECT_SHUFFLE_BACK, SECONDARY_CARDS, missionById } from './cards.ts';
+import { EFFECT_MANDATORY_SHUFFLE_BACK, EFFECT_SHUFFLE_BACK, missionById, secondaryCards } from './cards.ts';
 import { SecondaryMissions } from '../../data/missions/missions.ts';
 import { CARDS_DRAWN_PER_TURN_11E, MAX_ACTIVE_MISSIONS, SmmWork, withSmm } from './state.ts';
 import type { ActiveMission } from './state.ts';
@@ -77,7 +77,7 @@ export function setupTacticalDeck(w: SmmWork, player: number): void {
     w.reseedRng(godotHash([BigInt(Math.trunc(Number(sharedSeed))), BigInt(player), 'secondary_deck']));
     w.log(`deterministic deck RNG for Player ${player} (game_seed ${Math.trunc(Number(sharedSeed))})`);
   }
-  const deckIds = SECONDARY_CARDS.getMissionIdsForDeck11e();
+  const deckIds = secondaryCards(w.ctx).getMissionIdsForDeck11e();
   shuffleArray(w, deckIds);
   st.deck = deckIds;
   st.mode = 'tactical';
@@ -94,17 +94,17 @@ export function setupTacticalDeckTx(ctx: EngineContext, state: State, tx: Tx, pl
 
 /** SMM.setup_fixed_missions (SMM:149-194). */
 export function setupFixedMissions(w: SmmWork, player: number, missionIds: string[]): { success: boolean; error?: string } {
-  const eligible = SECONDARY_CARDS.getFixedEligible11e();
+  const eligible = secondaryCards(w.ctx).getFixedEligible11e();
   for (const mid of missionIds) {
     if (!eligible.includes(String(mid))) return { success: false, error: `${String(mid)} is not fixed-eligible in 11e (choose from ${JSON.stringify(eligible)})` };
   }
   if (missionIds.length !== 2) return { success: false, error: `Must select exactly 2 fixed missions (got ${missionIds.length})` };
-  for (const mid of missionIds) if (Object.keys(missionById(mid)).length === 0) return { success: false, error: `Unknown mission ID: ${mid}` };
+  for (const mid of missionIds) if (Object.keys(missionById(w.ctx, mid)).length === 0) return { success: false, error: `Unknown mission ID: ${mid}` };
   if (missionIds[0] === missionIds[1]) return { success: false, error: 'Cannot select the same mission twice' };
   const st = w.ps(player);
   st.active = [];
   for (const mid of missionIds) {
-    st.active.push(createActiveMission(missionById(mid)));
+    st.active.push(createActiveMission(missionById(w.ctx, mid)));
     w.emit({ type: 'secondary_mission', player, change: 'drawn', missionId: mid });
   }
   st.deck = [];
@@ -201,7 +201,7 @@ function answerInteraction(w: SmmWork, player: number, missionId: string, am: Ac
 /** SMM._deck_is_all_shuffle_back (SMM:281-289). */
 function deckIsAllShuffleBack(w: SmmWork, player: number, deck: readonly string[]): boolean {
   for (const mid of deck) {
-    const md = missionById(mid);
+    const md = missionById(w.ctx, mid);
     if (Object.keys(md).length === 0) return false;
     if (handleWhenDrawn(w, player, md).action !== 'shuffle_back') return false;
   }
@@ -224,7 +224,7 @@ export function drawMissionsToHand(w: SmmWork, player: number, drawCount = 0): A
   let consecutiveShuffleBacks = 0;
   while (remaining > 0 && st.deck.length > 0) {
     const missionId = st.deck.shift() as string;
-    const missionData = missionById(missionId);
+    const missionData = missionById(w.ctx, missionId);
     if (Object.keys(missionData).length === 0) {
       w.ctx.logger.warn(`SecondaryMissionManager: Unknown mission ID in deck: ${missionId}`);
       continue;

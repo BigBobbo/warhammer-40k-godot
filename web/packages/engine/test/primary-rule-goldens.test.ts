@@ -5,6 +5,7 @@
 // prompts (labels included), Condemn eligibility, Booby Trap candidates, the
 // mission-action gates, and the full end-of-turn / end-of-game / turn-start
 // calls with their VP and 11e dump writes.
+import { CARD_CTX, MISSION_CARDS } from './support/mission-cards.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,8 +19,8 @@ import { bundleUrl } from './support/bundle-path.ts';
 type O = { [k: string]: any };
 
 const G = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/godot-primary-rule-goldens.json.gz', import.meta.url))).toString('utf8')) as O;
-const CARDS = P.PRIMARY_CARDS.getAllCards();
-const ctx = createContext({ registry: new PhaseRegistry() });
+const CARDS = P.primaryCards(CARD_CTX).getAllCards();
+const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry() });
 
 /** The exporter's _setup: units in sorted-key order, the snapshot's manager dump, both players on `card`. */
 function caseState(src: O, card: O): O {

@@ -37,7 +37,7 @@ import {
   unitsOf,
 } from './helpers.ts';
 import { scorePrimary11e } from './rules.ts';
-import { blankPrimaryState11e, MmWork, PRIMARY_CARDS, withMm } from './state.ts';
+import { blankPrimaryState11e, MmWork, primaryCards, withMm } from './state.ts';
 
 /** Godot `str(Array)` for log lines. */
 function strArr(a: unknown): string {
@@ -104,16 +104,16 @@ export function initializeDispositions11e(ctx: EngineContext, state: State, tx: 
   withMm(ctx, state, tx, (w) => {
     let p1 = p1Disposition;
     let p2 = p2Disposition;
-    if (!PRIMARY_CARDS.isValidDisposition(p1)) {
+    if (!primaryCards(w.ctx).isValidDisposition(p1)) {
       w.log(`11e unknown disposition '${p1}' for P1, using take_and_hold`);
       p1 = 'take_and_hold';
     }
-    if (!PRIMARY_CARDS.isValidDisposition(p2)) {
+    if (!primaryCards(w.ctx).isValidDisposition(p2)) {
       w.log(`11e unknown disposition '${p2}' for P2, using take_and_hold`);
       p2 = 'take_and_hold';
     }
     w.d.player_dispositions = { '1': p1, '2': p2 };
-    w.d.player_primary_missions = { '1': PRIMARY_CARDS.getCard(p1, p2), '2': PRIMARY_CARDS.getCard(p2, p1) };
+    w.d.player_primary_missions = { '1': primaryCards(w.ctx).getCard(p1, p2), '2': primaryCards(w.ctx).getCard(p2, p1) };
     w.d.primary_vp_this_turn = { '1': 0, '2': 0 };
     w.d.control_at_turn_start = {};
     w.d.eog_primary_scored = false;

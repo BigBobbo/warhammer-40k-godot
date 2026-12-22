@@ -19,6 +19,7 @@
 //    "actions are 11e-only" is listed in NOT_PORTABLE, not asserted.
 //  * PhaseManager._complete_actions_11e on GameState -> completeActions11e on
 //    a state (the fixture's autoload state, as the Godot test uses the live one).
+import { MISSION_CARDS } from './support/mission-cards.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createContext } from '../src/engine/index.ts';
@@ -82,7 +83,7 @@ test('test_iss057_actions_11e (24 of 25 Godot checks; the 10e one is not portabl
   const push = (m: string): void => {
     logs.push(m);
   };
-  const ctx = createContext({ registry: new PhaseRegistry(), logger: { debug: push, info: push, warn: push, error: push } });
+  const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry(), logger: { debug: push, info: push, warn: push, error: push } });
   const reg = new ActionRegistry();
   reg.clearRegistry();
   reg.registerAction({ id: 'deploy_device', name: 'Deploy Device', starts: 'shooting', units: { keywords: ['INFANTRY'] }, use_limit: 'once_per_turn', completes: 'end_of_turn', effect: 'set_up_marker' });
@@ -186,7 +187,7 @@ test('test_iss057_actions_11e (24 of 25 Godot checks; the 10e one is not portabl
 });
 
 test('derived registry: hold_position only when no card registers a mission action; mission actions survive a load (R9)', () => {
-  const ctx = createContext({ registry: new PhaseRegistry() });
+  const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry() });
   const state = initialState();
   // the fixture's cards (TH vs TH: Battlefield Dominance) register nothing -> _ensure_defaults' Hold Position
   assert.deepEqual(definitionsFor(state).map(([id]) => id), ['hold_position']);

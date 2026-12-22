@@ -20,17 +20,15 @@ import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import type { EngineEvent } from '../../engine/events.ts';
-import cardsJson from '../../data/generated/missions-cards.json' with { type: 'json' };
-import { PrimaryMissions } from '../../data/missions/missions.ts';
-import type { MissionCardsData } from '../../data/missions/missions.ts';
+import { primaryCards } from '../secondary/cards.ts';
 import { str } from '../../compat/format.ts';
 import { dictOf, get, isDict } from '../util.ts';
 import type { Dict } from '../util.ts';
 import { MM, missionState } from '../state.ts';
 import type { MissionManagerState } from '../state.ts';
 
-/** PrimaryMissionData11e (static data, preloaded by Godot as a script constant). */
-export const PRIMARY_CARDS = new PrimaryMissions(cardsJson as unknown as MissionCardsData);
+/** PrimaryMissionData11e over ctx.data.missionCards (src/missions/secondary/cards.ts). */
+export { primaryCards };
 
 /** MissionManager.gd:524 etc.: `Measurement.inches_to_px(3.78740157)` (the radius the callers pass; kept for signatures). */
 export const CONTROL_RADIUS_INCHES_11E = 3.78740157;

@@ -7,9 +7,10 @@
 // asserted values. The last Godot check ("10e Take and Hold still scores 5
 // VP/objective") exercises the 10e dispatch, which is not ported (plan §10.1,
 // 11th edition only): it is listed in NOT_PORTABLE below, not asserted.
+import { CARD_CTX } from './support/mission-cards.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PRIMARY_CARDS, objectiveInEnemyTerritory11e } from '../src/missions/primary/index.ts';
+import { primaryCards, objectiveInEnemyTerritory11e } from '../src/missions/primary/index.ts';
 import { objectiveDesignation, objectiveIdsByDesignation } from '../src/missions/objectives.ts';
 import { Mgr, clearControl, findObjByZone, initialState, resetVp } from './support/primary-fixture.ts';
 import { GODOT_LOGS, comparableLogs } from './support/primary-fixture.ts';
@@ -71,26 +72,26 @@ test('test_primary_missions_11e (55 of 56 Godot checks; the 10e one is not porta
   check('autoloads present', mgr !== null && gs !== null);
 
   // -- pairing table --
-  const cards = PRIMARY_CARDS.getAllCards();
+  const cards = primaryCards(CARD_CTX).getAllCards();
   check('25 primary mission cards', cards.length === 25, String(cards.length));
   const ids: O = {};
   let complete = true;
-  for (const own of PRIMARY_CARDS.DISPOSITIONS) {
-    for (const opp of PRIMARY_CARDS.DISPOSITIONS) {
-      const card = PRIMARY_CARDS.getCard(own, opp);
+  for (const own of primaryCards(CARD_CTX).DISPOSITIONS) {
+    for (const opp of primaryCards(CARD_CTX).DISPOSITIONS) {
+      const card = primaryCards(CARD_CTX).getCard(own, opp);
       if (Object.keys(card).length === 0) complete = false;
       else ids[card.id] = true;
     }
   }
   check('all 25 disposition pairings resolve', complete);
   check('all card ids unique', Object.keys(ids).length === 25, String(Object.keys(ids).length));
-  check('TH vs TH is Battlefield Dominance', (PRIMARY_CARDS.getCard('take_and_hold', 'take_and_hold').id ?? '') === 'battlefield_dominance');
-  check('DI vs PF is Delaying Action', (PRIMARY_CARDS.getCard('disruption', 'purge_the_foe').id ?? '') === 'delaying_action');
+  check('TH vs TH is Battlefield Dominance', (primaryCards(CARD_CTX).getCard('take_and_hold', 'take_and_hold').id ?? '') === 'battlefield_dominance');
+  check('DI vs PF is Delaying Action', (primaryCards(CARD_CTX).getCard('disruption', 'purge_the_foe').id ?? '') === 'delaying_action');
 
   // -- official award table pin --
   let tableOk = true;
   for (const cid of Object.keys(EXPECTED_AWARDS)) {
-    const card = PRIMARY_CARDS.getCardById(cid);
+    const card = primaryCards(CARD_CTX).getCardById(cid);
     const sigs = (card.rules ?? []).map(ruleSig);
     if (JSON.stringify(sigs) !== JSON.stringify(EXPECTED_AWARDS[cid])) tableOk = false;
   }
