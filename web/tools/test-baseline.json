@@ -85,7 +85,7 @@
       "note": "Shared 4-core container with other workers running (load 6-9), no CPU throttle, local relay. An earlier run at similar load gave medians 1845 / 1454 ms, so run-to-run spread is about 20%: compare against a fresh legacy run on the same machine, not only against these numbers."
     },
     "calc_first_load_pixel7_s7": {
-      "cmd": "node web/tools/calc-first-load.mjs 5, interleaved 4 x legacy (STATIC_DIRS = git archive of legacy-ref.txt's server/public) and 4 x the build (web/dist), 20 loads each",
+      "cmd": "node web/tools/calc-first-load.mjs 5, interleaved 4 x legacy (STATIC_DIRS = the legacy tree from a git archive of legacy-ref.txt) and 4 x the build (web/dist), 20 loads each",
       "date": "2026-12-22",
       "legacy": { "cold_median_ms": 1023, "warm_median_ms": 947 },
       "bundled": { "cold_median_ms": 970.5, "warm_median_ms": 917.5 },
