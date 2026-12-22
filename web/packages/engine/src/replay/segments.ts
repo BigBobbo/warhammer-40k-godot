@@ -95,6 +95,8 @@ export interface SegmentReport {
   actionsReplayed: number;
   /** Phase steps matched (the entry, the exit, and any auto-skipped phase in between). */
   phaseChangesMatched: number;
+  /** Phase-completing actions the replayer inferred (bundles before exporter 2.1.0; 0 when the bundle records them). */
+  inferredActions?: number;
   status: SegmentStatus;
   stop: ReplayStop | null;
   /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
@@ -115,7 +117,7 @@ export interface ExitCheck {
   wrong: string[];
 }
 
-export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash'> {
+export interface SegmentOptions extends Pick<ReplayOptions, 'beforeAction' | 'atHashPoint' | 'checkExtendedHash' | 'assistUnportedCompletion'> {
   /**
    * Diagnostics: when the phase being left has NO handler (its exit cannot
    * run), take the hashed paths Godot wrote in the entry transition that the
@@ -360,7 +362,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     const report = newReport(source, 'engine');
     // The first phase of the game is entered with no phase running (startPhase), as replay() does.
     const entryKind = prevStep < 0 ? 'start' : 'complete';
-    let segOpts: SegmentOptions = opts;
+    let segOpts: SegmentOptions = opts.assistUnportedEntry ? { ...opts, assistUnportedCompletion: true } : opts;
     if (opts.assistUnportedEntry && entryKind === 'complete' && ctx.registry.get(fromPhase) === undefined) {
       const godotAfterEntry = cloneValue(state);
       applyRecorded(godotAfterEntry, steps[e]);
@@ -368,7 +370,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       const paths = [...new Set(recordedPaths(steps[e]).filter((p) => hashedPath(p, ext)))];
       const inner = opts.atHashPoint;
       segOpts = {
-        ...opts,
+        ...segOpts,
         atHashPoint: (s: State, st: ReplayStep) => {
           if (st.step === e) {
             const taken: string[] = [];
@@ -388,6 +390,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     const res = drive({ source, ctx, mode: 'engine', playback: null, opts: segOpts, report, state, start: e, end, entry: entryKind });
     rep.actionsReplayed = report.actionsReplayed;
     rep.phaseChangesMatched = report.phaseChangesMatched;
+    if (report.inferredActions !== undefined) rep.inferredActions = report.inferredActions;
     rep.stop = report.stop;
     if (report.status === 'complete') continue;
     rep.status = 'stopped';
