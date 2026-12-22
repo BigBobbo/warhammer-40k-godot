@@ -99,7 +99,7 @@ export function initializeSecondariesForGame(ctx: EngineContext, state: State, t
     initializeForGame(w);
     const out: { [player: string]: { success: boolean; error?: string } | null } = { '1': null, '2': null };
     for (const p of [1, 2]) {
-      if (get(config, `player${p}_secondary_mode`, 'tactical') !== 'fixed') continue;
+      if (get<string>(config, `player${p}_secondary_mode`, 'tactical') !== 'fixed') continue;
       const fixed = get<unknown>(config, `player${p}_fixed_missions`, []);
       if (!Array.isArray(fixed) || fixed.length !== 2) continue;
       const r = setupFixedMissions(w, p, fixed.map(String));
