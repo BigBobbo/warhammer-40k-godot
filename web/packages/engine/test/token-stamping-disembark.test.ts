@@ -119,3 +119,28 @@ for (const id of Object.keys(EXPECTED)) {
     assert.equal(r.stop?.reason, EXPECTED[id]!.reason, formatReport(r));
   });
 }
+
+// A segment replay starts from Godot's state mid-game (Z3, g72 SHOOTING#1): a fresh stamper does
+// not know the Burna Boyz left their Battlewagon (action 58) and the token refresh would stamp them
+// ahead of Godot (Godot: the CHARGE entry, step 109). seed(state) on the segment's first state
+// marks them token-less; nothing else on the board is unstamped there.
+test('g72: seed() on a mid-game state (the SHOOTING entry, step 107) keeps the disembarked Burna Boyz token-less', () => {
+  const source = load('g72');
+  const st = clone((source as Obj).initialState) as State;
+  const states = new Map<number, State>();
+  for (const s of source.steps) {
+    if (s.step === 107 || s.step === 109) states.set(s.step, clone(st)); // Godot's state before the step
+    for (const b of s.batches ?? []) applyStateChanges(st, b.changes as never);
+    assert.equal(stateHash(st), s.hashAfter);
+    if (s.step === 109) break;
+  }
+  const atShooting = states.get(107)!;
+  assert.equal((atShooting.units as Obj).U_BURNA_BOYZ_A._loadout_version, undefined, 'unstamped in Godot at the SHOOTING entry');
+  assert.deepEqual(nodeTokenStamper().beforeAction(clone(atShooting)), ['U_BURNA_BOYZ_A'], 'unseeded: stamped ahead of Godot');
+  const seeded = nodeTokenStamper();
+  assert.deepEqual(seeded.seed(atShooting), ['U_BURNA_BOYZ_A']);
+  assert.deepEqual(seeded.beforeAction(clone(atShooting)), [], 'seeded: not stamped by the token refresh');
+  const charge = source.steps[109]!;
+  assert.equal(charge.kind, 'phase');
+  assert.deepEqual(seeded.atHashPoint(clone(states.get(109)!), charge), ['U_BURNA_BOYZ_A'], 'stamped where Godot did: the CHARGE entry');
+});

@@ -63,6 +63,16 @@ export interface TokenStamper {
   beforeAction(state: State): string[];
   /** At each hash point, before comparing: a token-less unit Godot stamped there is stamped. */
   atHashPoint(state: State, step: { batches?: ReadonlyArray<{ src: string; changes: ReadonlyArray<{ path: string }> }> }): string[];
+  /**
+   * Segment callers only (a replay that starts from Godot's state mid-game): mark as
+   * token-less every unit on the board (not embarked, a positioned model, 2+ models) whose
+   * loadout is not stamped. At one of Godot's hash points a unit with a token has been
+   * stamped (the refresh stamps it one hash point after it is set up), so an unstamped one
+   * left a transport before the segment and has no token yet (Z3: g72 SHOOTING#1, step 107,
+   * U_BURNA_BOYZ_A, off its Battlewagon at action 58). A full replay starts before any
+   * stamping and must not seed: there every unit is unstamped until its token is drawn.
+   */
+  seed(state: State): string[];
   /** Multi-model units off a transport, not stamped yet. */
   readonly tokenless: ReadonlySet<string>;
 }
@@ -86,6 +96,21 @@ export function createTokenStamper(ctx: LoadoutContext): TokenStamper {
   };
   return {
     tokenless,
+    seed(state) {
+      const out: string[] = [];
+      const units = state.units ?? {};
+      for (const id of Object.keys(units)) {
+        const u = units[id];
+        if (u.embarked_in !== null && u.embarked_in !== undefined) {
+          embarked.add(id);
+          continue;
+        }
+        if (!hasTokens(u) || (u.models ?? []).length < 2 || u._loadout_version !== undefined || tokenless.has(id)) continue;
+        tokenless.add(id);
+        out.push(id);
+      }
+      return out;
+    },
     beforeAction(state) {
       track(state);
       return stampTokenLoadouts(state, ctx, tokenless);

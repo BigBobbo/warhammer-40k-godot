@@ -48,7 +48,8 @@ export function applyShootingPanelStamping(state: State): string[] {
  * The token stamping of one replay, with Godot's lazy stamping of units off a
  * transport (token-stamping.ts §3): pass `beforeAction` and `atHashPoint` as the
  * replayer's beforeAction and uiEffectsAtHashPoint. One per replay (it tracks
- * which units were embarked).
+ * which units were embarked). A replay that starts from Godot's state mid-game (a segment)
+ * calls `seed(state)` on that state first; a full replay does not.
  */
 export function nodeTokenStamper(ctx: LoadoutContext = nodeLoadoutContext()): TokenStamper {
   return createTokenStamper(ctx);
