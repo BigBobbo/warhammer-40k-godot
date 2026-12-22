@@ -159,7 +159,20 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
   }
 
   // ISS-040 step 2 (11e): the MoveType registry is authoritative for the four basics.
-  const menv = moveEnv(m);
+  // The templates (normal / advance / fall back) each ask RulesEngine.is_unit_engaged for the same
+  // unit on the same, unchanged board: answer it once per unit for this call (perf, exact).
+  const menv0 = moveEnv(m);
+  const engaged = new Map<string, boolean>();
+  const engagedOnce = (id: string, board: Dict): boolean => {
+    if (board !== state) return menv0.eng.isUnitEngaged(id, board);
+    let v = engaged.get(id);
+    if (v === undefined) {
+      v = menv0.eng.isUnitEngaged(id, board);
+      engaged.set(id, v);
+    }
+    return v;
+  };
+  const menv = { ...menv0, eng: { ...menv0.eng, isUnitEngaged: engagedOnce, isUnitUnengaged: (id: string, board: Dict) => !engagedOnce(id, board) } };
   const availCache = new Map<string, string[]>();
   const offered = new Set<string>();
   const filtered: Dict[] = [];
