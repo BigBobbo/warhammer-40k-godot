@@ -32,8 +32,9 @@ import { recordedPoints } from './fixture.ts';
 import { phaseBarView } from '../src/phase-bar.ts';
 import type { Scenario } from './scenarios.ts';
 
-// Snapshots are keyed by the recording they render (its final hash): a re-recorded cf_g01 gets its own set.
-const SNAP_DIR = fileURLToPath(new URL(`./__snapshots__/${scenarios().source.finalHash ?? 'unhashed'}/`, import.meta.url));
+// Snapshots are keyed by the recording they render (final hash + step count: a re-export of the same
+// game, e.g. exporter 2.1.0 recording phase-completing actions, renumbers the log): its own set.
+const SNAP_DIR = fileURLToPath(new URL(`./__snapshots__/${scenarios().source.finalHash ?? 'unhashed'}-${scenarios().source.steps.length}/`, import.meta.url));
 const DIALOG_DIR = fileURLToPath(new URL('../../../../40k/dialogs/', import.meta.url));
 
 function snapshot(name: string, html: string): void {

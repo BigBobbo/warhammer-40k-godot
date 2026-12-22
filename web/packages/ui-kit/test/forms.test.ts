@@ -234,6 +234,9 @@ test('FIGHT through the engine: the pending prompt at each recorded pile-in / at
   source.steps.forEach((st, i) => {
     const a = st.action;
     if (a === undefined || !(a.type in seen)) return;
+    // Exporter 2.1.0 phase-completing actions are recorded after the phase step they caused: the state
+    // before them is not a Fight hash point (the recorded-state test above covers them).
+    if (st.phaseCompleting === true) return;
     const s = caps.get(i - 1);
     if (s === undefined) return;
     const reqs = pendingRequests(ctx, s);
@@ -260,7 +263,7 @@ test('FIGHT through the engine: the pending prompt at each recorded pile-in / at
     seen[a.type as keyof typeof seen]++;
   });
   // Every recorded fight move / attack the segment replay reached (all segments are exact: all of them).
-  const count = (t: string): number => source.steps.filter((st, k) => st.action?.type === t && caps.has(k - 1)).length;
+  const count = (t: string): number => source.steps.filter((st, k) => st.action?.type === t && st.phaseCompleting !== true && caps.has(k - 1)).length;
   assert.deepEqual(seen, { PILE_IN: count('PILE_IN'), ASSIGN_ATTACKS: count('ASSIGN_ATTACKS'), CONSOLIDATE: count('CONSOLIDATE') });
   assert.ok(seen.PILE_IN > 0 && seen.ASSIGN_ATTACKS > 0 && seen.CONSOLIDATE > 0);
 });

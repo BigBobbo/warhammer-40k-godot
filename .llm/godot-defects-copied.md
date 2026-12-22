@@ -188,11 +188,13 @@ Codes as in the TS source comments (`GODOT DEFECT Z1-<letter><n>`: E enhancement
 - Hook-registry findings above (session X) resolved in `scripts/gen-codex-hooks.ts` OVERRIDES with Godot evidence: `anti_threshold` first/neutral 6; `apply_hit_bits` / `apply_wound_bits` SM/SW parameter order with Custodes' extra arguments trailing, and every attack site folds over its own Godot subset (`CodexHooks.foldOf`: ranged hit Custodes+SM, ranged wound SW+SM, melee all three — the single fold over every registered impl would have run Custodes' wound bits on the ranged path and SW's hit bits on the ranged path); `magna_pick_index` first/neutral -1. Also `apply_list_build` gains Ork's `detachment` argument; `validate_army` / `rapid_fire_grant` notes (per-script sites, `maxi` at the site).
 
 ## From item 2.11 (Command phase, session Y2)
-Marked `GODOT DEFECT Y2-<n>` in `web/packages/engine/src/phases/command/`.
+Marked `GODOT DEFECT Y2-<n>` in `web/packages/engine/src/phases/command/` (Y2-4/5: `src/phases/setup/`).
 
 35. **Y2-1** A failed battle-shock test paused for a Command Re-roll decision (`_awaiting_reroll_decision`) does not block other actions: `validate_action` accepts END_COMMAND (and other tests) meanwhile. END_COMMAND's auto-resolve then rolls the paused unit's test AGAIN (it is not in `_units_tested` yet) — a free re-roll — and leaves the pause flags set on a dead phase. The AI always answers the pause first, so no recording reaches it. `src/phases/command/phase.ts` (`validateCommand`).
 36. **Y2-2** `_apply_insane_bravery` appends to `_units_tested` / `_units_auto_passed` without the duplicate check the other paths use, and reports the raw `meta.stats.leadership` instead of the effective Leadership (`_get_effective_leadership`) in its phase-log entry and result. Display only. `src/phases/command/battle-shock.ts`.
 37. **Y2-3** At 11e the Command phase still dispatches USE_NEW_ORDERS (and offers it in `get_available_actions`) through the 10e `new_orders` stratagem, which StratagemManager refuses at 11e ("NEW ORDERS was retired"): the action is dead at 11e; the 11e 1CP swap is REPLACE_SECONDARY_MISSION. Behaviour copied (refused the same way).
+38. **Y2-4** `RedeploymentPhase.get_available_actions` offers BEGIN_REDEPLOY for a Razgit's Magik Map / Encircling Hunter unit (pending without a redeploy ability), but `_validate_begin_redeploy` (:132-134) refuses every unit without one, so for such a unit only SEND_TO_STRATEGIC_RESERVES / SKIP_REDEPLOY are playable (and the Razgit slot-marking in `_process_confirm_redeploy` is unreachable). Copied (`phases/setup/redeployment.ts` `redeploymentAvailableActions`).
+39. **Y2-5** `FormationsPhase.get_available_actions` offers DESIGNATE_WARLORD for every non-Warlord CHARACTER (only Anathema Psykana filtered) even when the army has a Supreme Commander, which `_validate_designate_warlord` (:539-547) then requires as the Warlord and refuses every other one. Copied (`phases/setup/formations.ts` `formationsAvailableActions`).
 
 ## From item 3.3 (Custodes non-stratagem codex, session Z3)
 Codes as in the TS source comments (`GODOT DEFECT Z3-<n>` / notes in `web/packages/engine/src/codex/custodes/`).
@@ -215,3 +217,15 @@ No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities1
 - `record_cp_discount` / `record_stratagem_override` (Countercharge, Grimnar's Mark) write their flag to GameState themselves inside `use_stratagem`; the TS records return the diffs and `stratagems/use.ts` folds them into the use's diffs (nothing reads them in between).
 - Site finding (fixed at the TS site with the Godot evidence): MovementPhase._resolve_advance_roll calls each advance-roll-bonus module at its own site with its own dice-log type and phase line — Auric Eagle / Encircling Jaws / Fuel-mixa Grot (MovementPhase.gd:1503-1527); the TS site summed the `advance_roll_bonus` hook under one `advance_roll_bonus` dice-log entry. `phases/movement/advance.ts` now walks `codex.results` in Godot order with the Godot labels.
 - Exporter finding: `SWCommon.group_in_objective_range` -> `MissionManager.model_in_objective_range` reads the live `TerrainManager.terrain_features` (terrain-hosted objectives), not the state; a parity exporter that only sets `GameState.state` to a recorded snapshot must also load its terrain / mission state (`export_sw11e_hook_goldens.gd` `_setup`, as `export_ai_setup_goldens.gd`).
+
+## From item 3.8 (Space Wolves codex stratagems, session Y5b)
+
+- No Godot defect copied: SWCodex11e / SWCodexCombat / SWCodexMovement / SWCodexCommand
+  match the goldens (`test/sw11e-stratagem-goldens.test.ts`) and the recorded windows
+  of the replay-astartes bundles with no deviation kept on purpose.
+- TS-port note (not a Godot defect): `SWCodexMovement._mobile_helps` (FENRISIAN FEROCITY AI)
+  must read `TerrainManager.terrain_features` with their 13.06 fields; the mission-geometry
+  conversion (`missions/util.ts stateTerrainPieces`: id / class / polygon only) makes every
+  dense piece look non-solid, so the score was always 0. Fixed for SW (`terrainFeatures`,
+  as Movement / Charge read it). The same read is in `space_marines/codex-b-action.ts`
+  `mobileHelps` (UPSTOPPABLE ADVANCE AI): reported to its owner, not changed here.

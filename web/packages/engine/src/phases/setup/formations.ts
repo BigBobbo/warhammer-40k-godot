@@ -603,6 +603,7 @@ export const formationsPhase = setupPhaseHandler({
   validate,
   process,
   shouldComplete: (_ctx, state) => isConfirmed(state, 1) && isConfirmed(state, 2),
+  availableActions: (ctx, state) => formationsAvailableActions(ctx, state),
 });
 
 /** FormationsPhase.get_available_actions (FormationsPhase.gd:1303-1497). */
