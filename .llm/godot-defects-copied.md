@@ -88,8 +88,13 @@ Hook-registry findings (for the codex-hooks owner, not Godot defects):
 - `allocated_damage` is `first`, but Godot applies Praesidium Shield (CustodesAbilities) and Refuse to Yield (SMAbilitiesB) one after the other (`_resolve_overwatch_assignment`, `_apply_saves_via_allocation_11e`): both can modify one attack.
 - `magna_pick_index` is `sum` (neutral 0); it returns a die index, so a registered implementation must return the index (the call sites read it only when a single-die re-roll source is active, and throw `UnportedRuleError` when none is registered).
 
+## From Phase 4.1 AI charge + fight (session AI2; ids as in the TS source, web/packages/ai)
+- AI2-1 `evaluate_epic_challenge` (AIDecisionMaker.gd:26771) looks the engaging enemy's id up with `enemies[eid] == enemy`, but `enemy` is the `{enemy_id, enemy_unit}` entry `_get_engaging_enemy_units` returns, never a unit dict: no attached character is ever found and the AI never uses EPIC CHALLENGE (only the "no CP" thinking step can fire). `src/reactive/charge-fight.ts`.
+- AI2-F1 `_compute_sweeping_advance_action` Normal Move reads objective positions from top-level `x`/`y`, so every objective reads (0, 0) and the move heads for the board corner. `src/phases/fight.ts`.
+- AI2-F2 consolidation wrap angles: the "far side" angle (approach + PI, measured from the enemy) is the near side. `src/move/consolidate.ts`.
+
 ## From item 4.1 (AI command / scoring / reactive + driver, session AI4)
 Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/src/`.
 
 - **AI4-1** `_evaluate_mission_achievability` while-active branch (AIDecisionMaker.gd:23177) counts enemy units with `status >= 3` as "DESTROYED or later", but UnitStatus 3 is MOVED (GameState.gd:17) and destroyed units keep their last status: units that moved / shot count as kills, dead ones never do. Copied in `src/eval/missions.ts`.
-- **AI4-2** `evaluate_epic_challenge` (AIDecisionMaker.gd:26773-26779) compares a unit Dictionary with the `{enemy_id, enemy_unit}` wrappers `_get_engaging_enemy_units` returns; they never compare equal, so the AI never uses EPIC CHALLENGE once the CP check passes. Copied in `src/reactive/evaluators.ts` (pinned by `test/reactive-evaluators.test.ts`).
+- **AI4-2** = AI2-1 (EPIC CHALLENGE never fires); the one copy is AI2's `src/reactive/charge-fight.ts`.

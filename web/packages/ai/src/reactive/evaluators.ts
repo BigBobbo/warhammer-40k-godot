@@ -26,32 +26,31 @@
 // sequencer in phase_state.fight.sequencer_11e); codex ai_score hooks go
 // through the window codex AI (src/reactive/codex-ai.ts).
 
+// evaluate_epic_challenge / fire_overwatch / tank_shock / counter_offensive / heroic_intervention /
+// command_reroll_charge: one copy, AI2's src/reactive/charge-fight.ts (re-exported here).
+export { evaluateEpicChallenge, evaluateFireOverwatch, evaluateTankShock, evaluateCounterOffensive, evaluateHeroicIntervention, evaluateCommandRerollCharge, areUnitsClose, hiTargetForUnit11e, hiEnemyValueMult, hiModeOdds11e } from './charge-fight.ts';
 import { add, clamp, dist, gdFormat, gdMax, gdRound, isValidFloat, isValidInt, maxf, minf, mulS, str, toFloat, vec, type V } from '@w40k/engine/compat';
 import type { HookEnv } from '@w40k/engine/codex';
 import { attachedGroupIds } from '@w40k/engine/codex';
 import { isPointInPolygonPx, engagementRangeInches } from '@w40k/engine/geometry';
 import { UnitStatus } from '@w40k/engine/state';
-import type { FightSequencerState } from '@w40k/engine/phases/state';
-import { eligibleUnits as seqEligibleUnits, selectableUnits as seqSelectableUnits } from '@w40k/engine/rules/fight-sequencer';
 import { CHARGE_WITHIN_TOLERANCE_INCHES } from '@w40k/engine/rules/movetypes';
-import { heroicInterventionEligibleUnits, heroicInterventionEligibleUnits11e, tankShockEligibleTargets } from '@w40k/engine/stratagems';
-import { createTargetingMemo, engagementDeps } from '@w40k/engine/targeting';
 import type { AiContext } from '../context.ts';
 import { NotPortedError } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, stripEdges, truthy, type Dict } from '../gd.ts';
 import { getParam, getParamInt } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
-import { addThinkingStep, recordChoice, tAdd, tMul } from '../records.ts';
-import { getAliveModels, getClosestModelDistanceInches, getModelPosition, getTargetWoundsPerModel, getUnitCentroid, estimateMeleeDamage, parseAverageDamage } from '../eval/damage.ts';
+import { addThinkingStep, recordChoice, tAdd } from '../records.ts';
+import { getAliveModels, getModelPosition, getUnitCentroid, parseAverageDamage } from '../eval/damage.ts';
 import { armyPerModelOcScale, evaluateAllObjectives, unitAliveOc } from '../eval/objectives.ts';
-import { chargeSuccessProbability, estimateUnitRemainingWounds, getEngagingEnemyUnits, getPlayerCpFromSnapshot, getStratagemCpCost } from '../eval/stratagems.ts';
+import { chargeSuccessProbability, getPlayerCpFromSnapshot } from '../eval/stratagems.ts';
 import {
   BOARD_HEIGHT_PX, BOARD_WIDTH_PX, OBJECTIVE_CONTROL_RANGE_PX, PIXELS_PER_INCH, dn, generateFormationPositions, getAllDeployedModelPositions,
   getEnemyUnits, getObjectives, getUnitsForPlayer, modelBoundingRadiusPx, posOf, resolveFormationCollisions, unitHasMeleeWeapons,
   unitHasRangedWeapons, type Obstacle, type ZoneBounds,
 } from '../util.ts';
 import { defaultWindowCodexAi, type WindowCodexAi } from './codex-ai.ts';
-import { estimateUnitValue, scoreDefensiveStratagemTarget } from './window.ts';
+import { scoreDefensiveStratagemTarget } from './window.ts';
 
 const BASE_MARGIN_PX = AI_CONSTS.BASE_MARGIN_PX.value as number;
 const U = 'U (codex / faction & unit abilities)' as const;
@@ -64,100 +63,14 @@ const ARAE_SHRIKE = 'arae-shrike';
 
 const unitsOfSnap = (snapshot: Dict): Dict => get(snapshot, 'units', {}) as Dict;
 const metaOf = (u: unknown): Dict => get(u, 'meta', {}) as Dict;
-const kwsOf = (u: unknown): unknown[] => get(metaOf(u), 'keywords', []) as unknown[];
 const edition = (c: AiContext): number => c.engine.edition;
-const damageCtx = (c: AiContext) => ({ mem: c.mem, abilityEffects: c.abilityEffects });
 const hookEnv = (c: AiContext): HookEnv => ({ ctx: c.engine, state: c.gameState.state });
 
-/** GDScript Variant `==` on two dictionaries / arrays / scalars (Dictionary == is a key-order-free deep compare). */
-function variantEq(a: unknown, b: unknown): boolean {
-  if (typeof a === 'number' && typeof b === 'number') return a === b;
-  if (a === null || b === null || a === undefined || b === undefined) return a === b;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (!variantEq(a[i], b[i])) return false;
-    return true;
-  }
-  if (typeof a === 'object' && typeof b === 'object') {
-    const ka = Object.keys(a as Dict);
-    const kb = Object.keys(b as Dict);
-    if (ka.length !== kb.length) return false;
-    for (const k of ka) {
-      if (!Object.hasOwn(b as Dict, k)) return false;
-      if (!variantEq((a as Dict)[k], (b as Dict)[k])) return false;
-    }
-    return true;
-  }
-  return typeof a === typeof b && a === b;
-}
 
 // =============================================================================
 // EPIC CHALLENGE
 // =============================================================================
 
-/** evaluate_epic_challenge(player, unit_id, snapshot) -> USE_EPIC_CHALLENGE or {} */
-export function evaluateEpicChallenge(c: AiContext, player: number, unitId: string, snapshot: Dict): Dict {
-  const units = unitsOfSnap(snapshot);
-  const unit = get(units, unitId, {}) as Dict;
-  if (isEmpty(unit)) return {};
-  const unitName = dn(unit, unitId);
-  const playerCp = getPlayerCpFromSnapshot(snapshot, player);
-  const cpCost = getStratagemCpCost(c, 'epic_challenge_11e', 1);
-  if (playerCp < cpCost) {
-    addThinkingStep(c.mem, gdFormat('Epic Challenge for %s: no CP (%d) — declining', [unitName, playerCp]));
-    return {};
-  }
-
-  const enemies = getEnemyUnits(snapshot, player);
-  const engaging = getEngagingEnemyUnits(unit, unitId, enemies);
-  let bestCharName = '';
-  let bestValue = 0.0;
-  let bestDmg = 0.0;
-  for (const enemy of engaging) {
-    // GODOT DEFECT (copied): _get_engaging_enemy_units returns {enemy_id, enemy_unit}
-    // wrappers, so this unit-dict == wrapper-dict lookup never matches and every
-    // engaging enemy is skipped (AIDecisionMaker.gd:26773-26779).
-    let enemyId = '';
-    for (const eid of Object.keys(enemies)) {
-      if (variantEq(enemies[eid], enemy)) {
-        enemyId = eid;
-        break;
-      }
-    }
-    if (enemyId === '') continue;
-    const attached = get(get(enemy, 'attachment_data', {}), 'attached_characters', []) as unknown[];
-    for (const charId of attached) {
-      const charUnit = (typeof charId === 'string' ? get(units, charId, {}) : {}) as Dict;
-      if (isEmpty(charUnit) || getAliveModels(charUnit).length === 0) continue;
-      const charName = dn(charUnit, charId);
-      const expectedDmg = estimateMeleeDamage(damageCtx(c), unit, charUnit, snapshot);
-      const charPts = gdFloat(get(metaOf(charUnit), 'points', 0));
-      const charHp = estimateUnitRemainingWounds(charUnit);
-      const value = (expectedDmg / gdMax(1.0, charHp)) * (1.0 + charPts / 100.0);
-      addThinkingStep(c.mem, gdFormat('Epic Challenge check: %s could strike %s directly (~%.1f dmg vs %.0f W, %d pts) — value %.2f', [
-        unitName, charName, expectedDmg, charHp, gdInt(charPts), value]));
-      if (value > bestValue) {
-        bestValue = value;
-        bestCharName = charName;
-        bestDmg = expectedDmg;
-      }
-    }
-  }
-
-  if (bestValue >= 0.8 && bestDmg >= 2.0) {
-    addThinkingStep(c.mem, gdFormat('Using EPIC CHALLENGE: %s targets %s with [PRECISION] melee (value %.2f)', [unitName, bestCharName, bestValue]));
-    return {
-      type: 'USE_EPIC_CHALLENGE',
-      unit_id: unitId,
-      cp_cost: cpCost,
-      _ai_description: gdFormat('AI uses EPIC CHALLENGE — %s strikes at %s directly', [unitName, bestCharName]),
-    };
-  }
-  if (bestValue > 0.0) {
-    addThinkingStep(c.mem, gdFormat('Declining Epic Challenge: best value %.2f below 0.8 (or damage %.1f too low) — not worth %d CP', [bestValue, bestDmg, cpCost]));
-  }
-  return {};
-}
 
 // =============================================================================
 // DEFENSIVE REACTIVE STRATAGEMS
@@ -283,293 +196,19 @@ export function declineFireOverwatch(player: number): Dict {
   return { type: 'DECLINE_FIRE_OVERWATCH', player, _ai_description: 'AI declines Fire Overwatch' };
 }
 
-/** evaluate_fire_overwatch(defending_player, eligible_units, enemy_unit_id, snapshot) */
-export function evaluateFireOverwatch(c: AiContext, defendingPlayer: number, eligibleUnits: readonly unknown[], enemyUnitId: string, snapshot: Dict): Dict {
-  const playerCp = getPlayerCpFromSnapshot(snapshot, defendingPlayer);
-  if (playerCp < 2) {
-    addThinkingStep(c.mem, gdFormat("Declining Fire Overwatch: only %d CP — snap shots (6s only) aren't worth my last CP", [playerCp]));
-    return declineFireOverwatch(defendingPlayer);
-  }
-  const units = unitsOfSnap(snapshot);
-  const enemyUnit = get(units, enemyUnitId, {}) as Dict;
-  if (isEmpty(enemyUnit)) return declineFireOverwatch(defendingPlayer);
-
-  const enemyValue = estimateUnitValue(enemyUnit);
-  let bestUnitId = '';
-  let bestUnitName = '';
-  let bestExpectedHits = 0.0;
-  const owScored: Dict[] = [];
-
-  for (const entry of eligibleUnits) {
-    let unitId = '';
-    let unitName = '';
-    if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
-      unitId = str(get(entry, 'unit_id', ''));
-      unitName = str(get(entry, 'unit_name', unitId));
-    } else if (typeof entry === 'string') {
-      unitId = entry;
-      unitName = entry;
-    }
-    const unit = get(units, unitId, {}) as Dict;
-    if (isEmpty(unit)) continue;
-
-    const totalShots = countUnitRangedShots(unit);
-    const expectedHits = totalShots / 6.0;
-    owScored.push({
-      description: `Overwatch with ${unitName}`, score: expectedHits, key: unitId,
-      eligible: expectedHits >= 0.5 && enemyValue >= 2.0,
-      score_breakdown: { ow_shots: totalShots, ow_expected_hits: expectedHits, ow_target_value: enemyValue },
-    });
-    if (expectedHits > bestExpectedHits) {
-      bestExpectedHits = expectedHits;
-      bestUnitId = unitId;
-      bestUnitName = unitName;
-    }
-  }
-
-  const enemyName = dn(enemyUnit, enemyUnitId);
-  if (owScored.length > 0) {
-    const owUse = bestExpectedHits >= 0.5 && enemyValue >= 2.0 && bestUnitId !== '';
-    owScored.push({ description: 'Decline (needs 0.5+ expected hits on a target worth 2+)', score: 0.5, key: 'decline',
-      score_breakdown: { ow_hits_bar: 0.5, ow_value_bar: 2.0, ow_target_value: enemyValue } });
-    recordChoice(c.mem, 'fire_overwatch', owUse ? bestUnitId : '', `Overwatch at ${enemyName}`, owScored, owUse ? bestUnitId : 'decline', { phase: 'overwatch' });
-  }
-  if (bestExpectedHits >= 0.5 && enemyValue >= 2.0 && bestUnitId !== '') {
-    addThinkingStep(c.mem, gdFormat('Fire Overwatch with %s at %s: %.1f expected hits on snap 6s, target value %.1f — firing', [
-      bestUnitName, enemyName, bestExpectedHits, enemyValue]));
-    return {
-      type: 'USE_FIRE_OVERWATCH',
-      unit_id: bestUnitId,
-      player: defendingPlayer,
-      cp_cost: getStratagemCpCost(c, edition(c) >= 11 ? 'fire_overwatch_11e' : 'fire_overwatch', 1),
-      _ai_description: gdFormat('AI fires overwatch with %s at %s (%.1f expected hits)', [bestUnitName, enemyName, bestExpectedHits]),
-    };
-  }
-
-  if (bestUnitId !== '') {
-    if (bestExpectedHits < 0.5) {
-      addThinkingStep(c.mem, gdFormat('Declining Fire Overwatch at %s: best shooter %s expects only %.1f snap hits — not worth 1 CP', [
-        enemyName, bestUnitName, bestExpectedHits]));
-    } else {
-      addThinkingStep(c.mem, gdFormat('Declining Fire Overwatch at %s: target value %.1f too low to spend CP on', [enemyName, enemyValue]));
-    }
-  }
-  return declineFireOverwatch(defendingPlayer);
-}
 
 // =============================================================================
 // TANK SHOCK / CRUSHING IMPACT
 // =============================================================================
 
-/** evaluate_tank_shock(player, vehicle_unit_id, snapshot) -> USE_TANK_SHOCK / DECLINE_TANK_SHOCK */
-export function evaluateTankShock(c: AiContext, player: number, vehicleUnitId: string, snapshot: Dict): Dict {
-  const playerCp = getPlayerCpFromSnapshot(snapshot, player);
-  if (playerCp < 1) return { type: 'DECLINE_TANK_SHOCK', _ai_description: 'AI declines Tank Shock (no CP)' };
-
-  const units = unitsOfSnap(snapshot);
-  const vehicleUnit = get(units, vehicleUnitId, {}) as Dict;
-  if (isEmpty(vehicleUnit)) return { type: 'DECLINE_TANK_SHOCK', _ai_description: 'AI declines Tank Shock (no vehicle data)' };
-
-  const vehicleName = dn(vehicleUnit, vehicleUnitId);
-  const toughness = gdInt(get(get(metaOf(vehicleUnit), 'stats', {}), 'toughness', 4));
-  const is11e = edition(c) >= 11;
-  const stratLabel = is11e ? 'Crushing Impact' : 'Tank Shock';
-  const diceCount = is11e ? toughness : Math.min(toughness, 6);
-  const expectedMw = minf(diceCount / 3.0, 6.0);
-  const expectedSelfMw = is11e ? diceCount / 6.0 : 0.0;
-
-  // StratagemManager.get_tank_shock_eligible_targets(vehicle_unit_id, snapshot)
-  const eligibleTargets = tankShockEligibleTargets(snapshot, vehicleUnitId);
-  if (eligibleTargets.length === 0) return { type: 'DECLINE_TANK_SHOCK', _ai_description: 'AI declines Tank Shock (no eligible targets)' };
-
-  let bestTargetId = '';
-  let bestTargetName = '';
-  let bestTargetScore = 0.0;
-  for (const targetEntry of eligibleTargets) {
-    const targetUnitId = str(get(targetEntry, 'unit_id', ''));
-    const targetUnit = get(units, targetUnitId, {}) as Dict;
-    if (isEmpty(targetUnit)) continue;
-    const targetName = str(get(targetEntry, 'unit_name', targetUnitId));
-    const woundsPerModel = getTargetWoundsPerModel(targetUnit);
-    const aliveCount = getAliveModels(targetUnit).length;
-    let score = expectedMw - expectedSelfMw * 0.5;
-    if (woundsPerModel <= 2) score *= 1.5;
-    else if (woundsPerModel <= 3) score *= 1.2;
-    if (aliveCount <= 3) score *= 1.3;
-    const targetValue = estimateUnitValue(targetUnit);
-    if (targetValue >= 5.0) score *= 1.2;
-    if (score > bestTargetScore) {
-      bestTargetScore = score;
-      bestTargetId = targetUnitId;
-      bestTargetName = targetName;
-    }
-  }
-
-  if (bestTargetScore >= 1.0 && bestTargetId !== '') {
-    if (playerCp <= 1 && bestTargetScore < 2.0) {
-      addThinkingStep(c.mem, gdFormat('Holding %s: value %.1f is decent but this is my last CP — keeping it for reactions', [stratLabel, bestTargetScore]));
-      return { type: 'DECLINE_TANK_SHOCK', _ai_description: `AI declines ${stratLabel} (saving last CP)` };
-    }
-    if (expectedSelfMw > 0.0) {
-      addThinkingStep(c.mem, gdFormat('%s with %s (T%d, %d dice): ~%.1f MW to %s vs ~%.1f MW to self — worth it', [
-        stratLabel, vehicleName, toughness, diceCount, expectedMw, bestTargetName, expectedSelfMw]));
-    }
-    c.log(gdFormat('AIDecisionMaker: %s — %s (T%d, %dD6) targeting %s (score: %.1f)', [
-      stratLabel, vehicleName, toughness, diceCount, bestTargetName, bestTargetScore]));
-    return {
-      type: 'USE_TANK_SHOCK',
-      actor_unit_id: vehicleUnitId,
-      cp_cost: getStratagemCpCost(c, 'tank_shock', 1),
-      payload: { target_unit_id: bestTargetId },
-      _ai_description: gdFormat('AI uses %s with %s on %s (T%d, %.1f expected MW)', [stratLabel, vehicleName, bestTargetName, toughness, expectedMw]),
-    };
-  }
-
-  addThinkingStep(c.mem, gdFormat('Declining %s with %s: best value %.1f < 1.0 (%.1f MW expected%s)', [
-    stratLabel, vehicleName, bestTargetScore, expectedMw, expectedSelfMw > 0.0 ? gdFormat(', %.1f self-MW risk', [expectedSelfMw]) : '']));
-  return { type: 'DECLINE_TANK_SHOCK', _ai_description: `AI declines ${stratLabel} (low value)` };
-}
 
 // =============================================================================
 // COUNTEROFFENSIVE
 // =============================================================================
 
-/** _are_units_close(unit_a, unit_b, max_inches): any alive model pair within max_inches (centre to centre). */
-export function areUnitsClose(unitA: Dict, unitB: Dict, maxInches: number): boolean {
-  const maxDistPx = maxInches * PIXELS_PER_INCH;
-  for (const ma of get(unitA, 'models', []) as Dict[]) {
-    if (!truthy(get(ma, 'alive', true))) continue;
-    const pa = getModelPosition(ma);
-    if (pa === null) continue;
-    for (const mb of get(unitB, 'models', []) as Dict[]) {
-      if (!truthy(get(mb, 'alive', true))) continue;
-      const pb = getModelPosition(mb);
-      if (pb === null) continue;
-      if (dist(pa, pb) <= maxDistPx) return true;
-    }
-  }
-  return false;
-}
 
-/**
- * _co_live_fight_sequencer(): FightPhase.sequencer_11e of the current phase
- * instance, or null outside the Fight phase. The engine keeps the sequencer in
- * state.phase_state.fight.sequencer_11e (FightSequencerState).
- */
-function coLiveFightSequencer(c: AiContext): FightSequencerState | null {
-  const ps = get(c.gameState.state, 'phase_state', {});
-  if (!has(ps, 'fight')) return null;
-  const seq = get(get(ps, 'fight', {}), 'sequencer_11e', null);
-  return seq === null || seq === undefined ? null : (seq as FightSequencerState);
-}
 
-/** _co_next_pick_waste_reason(player, candidate_id, board): why a COUNTEROFFENSIVE cannot change who fights next ("" = it can). */
-export function coNextPickWasteReason(c: AiContext, player: number, candidateId: string, board: Dict): string {
-  const seq = coLiveFightSequencer(c);
-  if (seq === null) return '';
-  const state = c.gameState.state;
-  const env = { ctx: c.engine, state, eng: engagementDeps({ memo: createTargetingMemo(), env: hookEnv(c) }) };
-  const attacker = player === 1 ? 2 : 1;
-  if (seqSelectableUnits(env, seq, board, attacker, true).length > 0) return '';
-  if (seqSelectableUnits(env, seq, board, attacker, false).length === 0) return 'the enemy has no unit left to fight';
-  const mine = seqEligibleUnits(env, seq, board, player, false);
-  if (mine.length === 1 && str(mine[0]) === candidateId) return 'it is our only unit left to fight and the enemy has no Fights First unit left';
-  return '';
-}
 
-/** evaluate_counter_offensive(player, eligible_units, snapshot) -> USE_COUNTER_OFFENSIVE / DECLINE_COUNTER_OFFENSIVE */
-export function evaluateCounterOffensive(c: AiContext, player: number, eligibleUnits: readonly unknown[], snapshot: Dict): Dict {
-  const playerCp = getPlayerCpFromSnapshot(snapshot, player);
-  const coCp = getStratagemCpCost(c, edition(c) >= 11 ? 'counteroffensive_11e' : 'counter_offensive', 2);
-  if (playerCp < coCp) {
-    addThinkingStep(c.mem, gdFormat('Declining Counteroffensive: costs %d CP, I have %d', [coCp, playerCp]));
-    return { type: 'DECLINE_COUNTER_OFFENSIVE', player, _ai_description: gdFormat('AI declines Counter-Offensive (insufficient CP: %d)', [playerCp]) };
-  }
-  if (eligibleUnits.length === 0) {
-    return { type: 'DECLINE_COUNTER_OFFENSIVE', player, _ai_description: 'AI declines Counter-Offensive (no eligible units)' };
-  }
-
-  const allUnits = unitsOfSnap(snapshot);
-  let bestUnitId = '';
-  let bestUnitName = '';
-  let bestScore = 0.0;
-  for (const entry of eligibleUnits) {
-    const unitId = str(get(entry, 'unit_id', ''));
-    const unitName = str(get(entry, 'unit_name', unitId));
-    const unit = get(allUnits, unitId, {}) as Dict;
-    if (isEmpty(unit)) continue;
-
-    let score = 0.0;
-    const keywords = kwsOf(unit);
-    if (!unitHasMeleeWeapons(unit)) score += 0.5;
-    else score += 2.0;
-    score += estimateUnitValue(unit) * 0.4;
-    for (const kw of keywords) {
-      const k = str(kw).toUpperCase();
-      if (k === 'CHARACTER') score += 2.5;
-      else if (k === 'MONSTER') score += 1.5;
-      else if (k === 'VEHICLE') score += 1.0;
-    }
-
-    const alive = getAliveModels(unit);
-    const aliveCount = alive.length;
-    const woundsPerModel = gdInt(get(get(metaOf(unit), 'stats', {}), 'wounds', 1));
-    if (aliveCount === 1 && woundsPerModel > 1) {
-      const currentWounds = gdFloat(get(alive[0], 'wounds', woundsPerModel));
-      if (currentWounds <= Math.trunc(woundsPerModel / 2)) score += 2.0; // int division
-      else if (currentWounds < woundsPerModel) score += 1.0;
-    }
-    if (aliveCount >= 5) score += 1.0;
-    else if (aliveCount >= 3) score += 0.5;
-
-    let enemyCountInRange = 0;
-    for (const otherId of Object.keys(allUnits)) {
-      const other = allUnits[otherId] as Dict;
-      if (gdInt(get(other, 'owner', 0)) === player) continue;
-      if (areUnitsClose(unit, other, 1.5)) enemyCountInRange += 1;
-    }
-    if (enemyCountInRange >= 2) score += 1.5;
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestUnitId = unitId;
-      bestUnitName = unitName;
-    }
-  }
-
-  // FIX_CO_NEXT_PICK (11e rules audit CO-01)
-  if (bestUnitId !== '' && getParam(c.mem, 'FIX_CO_NEXT_PICK') >= 0.5) {
-    const coWaste = coNextPickWasteReason(c, player, bestUnitId, snapshot);
-    if (coWaste !== '') {
-      if (bestScore !== 0.0) c.log(gdFormat('AIDecisionMaker: [FIX_CO_NEXT_PICK] %s counteroffensive value old=%.2f new=0.00', [bestUnitName, bestScore]));
-      addThinkingStep(c.mem, gdFormat('Declining Counteroffensive (%d CP): %s fights next without it — %s', [coCp, bestUnitName, coWaste]));
-      return { type: 'DECLINE_COUNTER_OFFENSIVE', player, _ai_description: gdFormat('AI declines Counter-Offensive (%s fights next anyway: %s)', [bestUnitName, coWaste]) };
-    }
-  }
-
-  if (bestScore >= 3.0 && bestUnitId !== '') {
-    if (playerCp <= coCp && bestScore < 5.0) {
-      addThinkingStep(c.mem, gdFormat("Counteroffensive on %s scores %.1f — decent, but it's my last %d CP; holding for a bigger moment", [bestUnitName, bestScore, playerCp]));
-      c.log(gdFormat('AIDecisionMaker: Counter-Offensive — declining for %s (score: %.1f, saving CP)', [bestUnitName, bestScore]));
-      return { type: 'DECLINE_COUNTER_OFFENSIVE', player, _ai_description: gdFormat('AI declines Counter-Offensive (saving CP, score: %.1f)', [bestScore]) };
-    }
-    addThinkingStep(c.mem, gdFormat('Using COUNTEROFFENSIVE (%d CP): %s fights next before more of it dies (score %.1f)', [coCp, bestUnitName, bestScore]));
-    c.log(gdFormat('AIDecisionMaker: Counter-Offensive — %s fights next! (score: %.1f)', [bestUnitName, bestScore]));
-    return {
-      type: 'USE_COUNTER_OFFENSIVE',
-      unit_id: bestUnitId,
-      player,
-      cp_cost: coCp,
-      _ai_description: gdFormat('AI uses Counter-Offensive with %s (score: %.1f)', [bestUnitName, bestScore]),
-    };
-  }
-
-  if (bestUnitId !== '') {
-    addThinkingStep(c.mem, gdFormat('Declining Counteroffensive: best candidate %s scores %.1f < 3.0 — not worth %d CP', [bestUnitName, bestScore, coCp]));
-  }
-  c.log(gdFormat('AIDecisionMaker: Counter-Offensive — declining (best score: %.1f below threshold)', [bestScore]));
-  return { type: 'DECLINE_COUNTER_OFFENSIVE', player, _ai_description: gdFormat('AI declines Counter-Offensive (low value, score: %.1f)', [bestScore]) };
-}
 
 // =============================================================================
 // HEROIC INTERVENTION
@@ -586,244 +225,16 @@ export function chargeRollNeeded(c: AiContext, edgeIn: number, terrainPen = 0.0)
   return move;
 }
 
-/** _hi_target_for_unit_11e: LEAP TO DEFEND's closest charged enemy within 12", else INTO THE FRAY's closest within 6"; "" if neither. */
-export function hiTargetForUnit11e(unit: Dict, defendingPlayer: number, snapshot: Dict): string {
-  let bestLeap = '';
-  let bestLeapD = Infinity;
-  let bestFray = '';
-  let bestFrayD = Infinity;
-  const enemies = getEnemyUnits(snapshot, defendingPlayer);
-  for (const eid of Object.keys(enemies)) {
-    const e = enemies[eid];
-    if (getAliveModels(e).length === 0) continue;
-    const d = gdFloat(getClosestModelDistanceInches(unit, e));
-    if (truthy(get(get(e, 'flags', {}), 'charged_this_turn', false)) && d <= 12.0 && d < bestLeapD) {
-      bestLeapD = d;
-      bestLeap = eid;
-    }
-    if (d <= 6.0 && d < bestFrayD) {
-      bestFrayD = d;
-      bestFray = eid;
-    }
-  }
-  return bestLeap !== '' ? bestLeap : bestFray;
-}
 
-/** _hi_enemy_value_mult */
-export function hiEnemyValueMult(enemyValue: number): number {
-  if (enemyValue >= 5.0) return 1.3;
-  else if (enemyValue <= 2.0) return 0.7;
-  return 1.0;
-}
 
 export interface HiModeOdds { mode: string; ev: number; p: number; target_id: string; target_name: string; dist: number }
 
-/** _hi_mode_odds_11e(unit, defending_player, snapshot, base) (FIX_HI_CHARGE_ODDS) */
-export function hiModeOdds11e(c: AiContext, unit: Dict, defendingPlayer: number, snapshot: Dict, base: number): HiModeOdds {
-  let leapId = '';
-  let leapD = Infinity;
-  let frayId = '';
-  let frayD = Infinity;
-  const enemies = getEnemyUnits(snapshot, defendingPlayer);
-  for (const eid of Object.keys(enemies)) {
-    const e = enemies[eid];
-    if (getAliveModels(e).length === 0) continue;
-    const d = gdFloat(getClosestModelDistanceInches(unit, e));
-    if (truthy(get(get(e, 'flags', {}), 'charged_this_turn', false)) && d <= 12.0 && d < leapD) {
-      leapD = d;
-      leapId = eid;
-    }
-    if (d <= 6.0 && d < frayD) {
-      frayD = d;
-      frayId = eid;
-    }
-  }
-  const units = unitsOfSnap(snapshot);
-  let out: HiModeOdds = { mode: '', ev: 0.0, p: 0.0, target_id: '', target_name: 'no enemy in reach', dist: Infinity };
-  if (leapId !== '') {
-    const pLeap = chargeSuccessProbability(chargeRollNeeded(c, leapD));
-    out = { mode: 'leap_to_defend', p: pLeap, target_id: leapId, dist: leapD, target_name: out.target_name,
-      ev: base * hiEnemyValueMult(estimateUnitValue(get(units, leapId, {}) as Dict)) * pLeap };
-  }
-  if (frayId !== '') {
-    const frayNeed = chargeRollNeeded(c, frayD);
-    const pFray = Math.ceil(frayNeed) <= 6 ? chargeSuccessProbability(frayNeed) : 0.0; // roll capped at 6
-    const evFray = base * hiEnemyValueMult(estimateUnitValue(get(units, frayId, {}) as Dict)) * pFray;
-    if (out.mode === '' || evFray > out.ev) out = { mode: 'into_the_fray', p: pFray, target_id: frayId, dist: frayD, ev: evFray, target_name: out.target_name };
-  }
-  // Godot rebuilds the dict without target_name on each mode; it is set below when a target exists.
-  if (out.target_id !== '') out.target_name = dn(get(units, out.target_id, {}), out.target_id);
-  return out;
-}
 
-/** evaluate_heroic_intervention(defending_player, charging_unit_id, snapshot) -> USE_HEROIC_INTERVENTION / DECLINE_HEROIC_INTERVENTION */
-export function evaluateHeroicIntervention(c: AiContext, defendingPlayer: number, chargingUnitId: string, snapshot: Dict): Dict {
-  const playerCp = getPlayerCpFromSnapshot(snapshot, defendingPlayer);
-  const hiCp = getStratagemCpCost(c, edition(c) >= 11 ? 'heroic_intervention_11e' : 'heroic_intervention', 1);
-  if (playerCp < hiCp) {
-    addThinkingStep(c.mem, gdFormat('Declining Heroic Intervention: %d CP available, costs %d', [playerCp, hiCp]));
-    return { type: 'DECLINE_HEROIC_INTERVENTION', player: defendingPlayer, _ai_description: 'AI declines Heroic Intervention (insufficient CP)' };
-  }
-
-  // 11e (15.11): StratagemManager.get_heroic_intervention_eligible_units_11e(player) on the live state;
-  // 10e: get_heroic_intervention_eligible_units(player, charging_unit_id, snapshot).
-  const eligibleUnits: Dict[] = edition(c) >= 11
-    ? heroicInterventionEligibleUnits11e(c.engine, c.gameState.state, defendingPlayer)
-    : heroicInterventionEligibleUnits(c.engine, snapshot, defendingPlayer, chargingUnitId);
-  if (eligibleUnits.length === 0) {
-    return { type: 'DECLINE_HEROIC_INTERVENTION', player: defendingPlayer, _ai_description: 'AI declines Heroic Intervention (no eligible units)' };
-  }
-
-  const units = unitsOfSnap(snapshot);
-  const chargingUnit = get(units, chargingUnitId, {}) as Dict;
-  let chargingValue = estimateUnitValue(chargingUnit);
-
-  let bestUnitId = '';
-  let bestUnitName = '';
-  let bestScore = 0.0;
-  const hiScored: Dict[] = [];
-  const hiOddsFix = edition(c) >= 11 && getParam(c.mem, 'FIX_HI_CHARGE_ODDS') >= 0.5;
-  let bestMode = '';
-
-  for (const entry of eligibleUnits) {
-    const unitId = str(get(entry, 'unit_id', ''));
-    const unitName = str(get(entry, 'unit_name', unitId));
-    const unit = get(units, unitId, {}) as Dict;
-    if (isEmpty(unit)) continue;
-
-    let score = 0.0;
-    const keywords = kwsOf(unit);
-    if (!unitHasMeleeWeapons(unit)) {
-      hiScored.push({ description: `${unitName} counter-charges (not considered: no melee weapons)`, score: 0.0, key: unitId, eligible: false, score_breakdown: {} });
-      continue;
-    }
-    const hiTerms: Dict = {};
-    const unitValue = estimateUnitValue(unit);
-    score += tAdd(hiTerms, 'hi_unit_value', unitValue * 0.5);
-    for (const kw of keywords) {
-      const k = str(kw).toUpperCase();
-      if (k === 'CHARACTER') score += tAdd(hiTerms, 'hi_character', 2.0);
-      else if (k === 'MONSTER') score += tAdd(hiTerms, 'hi_monster', 1.0);
-    }
-    const hiBase = score;
-
-    let hiTargetId = chargingUnitId;
-    if (chargingUnitId === '') {
-      hiTargetId = hiTargetForUnit11e(unit, defendingPlayer, snapshot);
-      chargingValue = hiTargetId !== '' ? estimateUnitValue(get(units, hiTargetId, {}) as Dict) : 0.0;
-    }
-    if (chargingValue >= 5.0) score = tMul(hiTerms, 'hi_enemy_value', score, 1.3);
-    else if (chargingValue <= 2.0) score = tMul(hiTerms, 'hi_enemy_value', score, 0.7);
-    const hiBd: Dict = { ...hiTerms };
-    hiBd.hi_charger_value = chargingValue;
-    const hiTargetName = hiTargetId !== '' ? dn(get(units, hiTargetId, {}), hiTargetId) : 'no enemy in reach';
-    let hiDesc = `${unitName} counter-charges ${hiTargetName}`;
-    let candMode = '';
-    if (hiOddsFix) {
-      const hiOdds = hiModeOdds11e(c, unit, defendingPlayer, snapshot, hiBase);
-      candMode = hiOdds.mode;
-      const hiEv = hiOdds.ev;
-      if (hiEv !== score) c.log(gdFormat('AIDecisionMaker: [FIX_HI_CHARGE_ODDS] %s heroic intervention value old=%.2f new=%.2f', [unitName, score, hiEv]));
-      tAdd(hiBd, 'hi_charge_odds', hiEv - score);
-      hiBd.hi_charge_probability = hiOdds.p;
-      if (candMode !== '') hiDesc = gdFormat('%s counter-charges %s (%s, %.0f%% to reach it)', [unitName, hiOdds.target_name, candMode, hiOdds.p * 100.0]);
-      score = hiEv;
-    }
-    hiScored.push({ description: hiDesc, score, key: unitId, score_breakdown: hiBd });
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestUnitId = unitId;
-      bestUnitName = unitName;
-      bestMode = candMode;
-    }
-  }
-
-  const hiBar = playerCp <= hiCp ? 4.0 : 2.0;
-  if (hiScored.length > 0) {
-    const hiUse = bestUnitId !== '' && bestScore >= 2.0 && !(playerCp <= hiCp && bestScore < 4.0);
-    hiScored.push({ description: 'Decline (save the CP)' + (playerCp <= hiCp ? ' — it would be the last CP' : ''),
-      score: hiBar, key: 'decline', score_breakdown: { use_threshold: hiBar, cp_available: playerCp } });
-    recordChoice(c.mem, 'heroic_intervention', hiUse ? bestUnitId : '', 'Heroic Intervention', hiScored, hiUse ? bestUnitId : 'decline', { phase: 'charge' });
-  }
-
-  if (bestScore >= 2.0 && bestUnitId !== '') {
-    if (playerCp <= hiCp && bestScore < 4.0) {
-      addThinkingStep(c.mem, gdFormat("Holding Heroic Intervention: %s scores %.1f but it's my last CP — keeping it", [bestUnitName, bestScore]));
-      return { type: 'DECLINE_HEROIC_INTERVENTION', player: defendingPlayer, _ai_description: 'AI declines Heroic Intervention (saving CP)' };
-    }
-    const hiAction: Dict = {
-      type: 'USE_HEROIC_INTERVENTION',
-      player: defendingPlayer,
-      unit_id: bestUnitId,
-      cp_cost: hiCp,
-      _ai_description: gdFormat('AI uses Heroic Intervention with %s (score: %.1f)', [bestUnitName, bestScore]),
-    };
-    if (edition(c) >= 11) {
-      const bestUnit = get(units, bestUnitId, {}) as Dict;
-      const enemiesHi = getEnemyUnits(snapshot, defendingPlayer);
-      let chargedClose = false;
-      let anyClose = false;
-      for (const eid of Object.keys(enemiesHi)) {
-        const e = enemiesHi[eid];
-        if (getAliveModels(e).length === 0) continue;
-        const d = getClosestModelDistanceInches(bestUnit, e);
-        if (d <= 6.0) anyClose = true;
-        if (truthy(get(get(e, 'flags', {}), 'charged_this_turn', false)) && d <= 12.0) chargedClose = true;
-      }
-      let hiMode = chargedClose ? 'leap_to_defend' : anyClose ? 'into_the_fray' : 'leap_to_defend';
-      if (hiOddsFix && bestMode !== '' && bestMode !== hiMode) {
-        c.log(`AIDecisionMaker: [FIX_HI_CHARGE_ODDS] ${bestUnitName} heroic intervention mode old=${hiMode} new=${bestMode}`);
-        hiMode = bestMode;
-      }
-      hiAction.mode = hiMode;
-      addThinkingStep(c.mem, gdFormat('Heroic Intervention with %s: mode %s (%s)', [
-        bestUnitName, hiMode, hiMode === 'leap_to_defend' ? 'a charger is within 12"' : 'enemy within 6", roll capped at 6']));
-    } else {
-      addThinkingStep(c.mem, gdFormat('Heroic Intervention: %s counter-charges (score %.1f)', [bestUnitName, bestScore]));
-    }
-    c.log(gdFormat('AIDecisionMaker: Heroic Intervention — %s counter-charges (score: %.1f)', [bestUnitName, bestScore]));
-    return hiAction;
-  }
-
-  if (bestUnitId !== '') {
-    addThinkingStep(c.mem, gdFormat('Declining Heroic Intervention: best counter-charger %s scores %.1f < 2.0', [bestUnitName, bestScore]));
-  }
-  return { type: 'DECLINE_HEROIC_INTERVENTION', player: defendingPlayer, _ai_description: 'AI declines Heroic Intervention (low value)' };
-}
 
 // =============================================================================
 // COMMAND RE-ROLL
 // =============================================================================
 
-/** evaluate_command_reroll_charge(player, rolled_distance, required_distance, snapshot) */
-export function evaluateCommandRerollCharge(c: AiContext, player: number, rolledDistance: number, requiredDistance: number, snapshot: Dict): boolean {
-  if (rolledDistance >= requiredDistance) {
-    addThinkingStep(c.mem, gdFormat('Charge roll %d already reaches the %d" needed — no re-roll', [rolledDistance, requiredDistance]));
-    return false;
-  }
-  const rerollChance = chargeSuccessProbability(requiredDistance) * 100.0;
-  if (requiredDistance > 10) {
-    addThinkingStep(c.mem, gdFormat('Failed charge (%d vs %d") — re-roll only succeeds %.0f%% of the time; keeping the CP', [rolledDistance, requiredDistance, rerollChance]));
-    return false;
-  }
-  const gap = requiredDistance - rolledDistance;
-  if (gap <= 2 && requiredDistance <= 9) {
-    addThinkingStep(c.mem, gdFormat('Command Re-roll on the charge: rolled %d, need %d — %.0f%% to make it on the re-roll', [rolledDistance, requiredDistance, rerollChance]));
-    return true;
-  }
-  if (rolledDistance <= 4 && requiredDistance <= 9) {
-    addThinkingStep(c.mem, gdFormat('Command Re-roll on the charge: %d was a bad roll and %d" is makeable (%.0f%%)', [rolledDistance, requiredDistance, rerollChance]));
-    return true;
-  }
-  const playerCp = getPlayerCpFromSnapshot(snapshot, player);
-  if (playerCp >= 3 && requiredDistance <= 9) {
-    addThinkingStep(c.mem, gdFormat('Command Re-roll on the charge: %d CP banked, %.0f%% odds — taking the shot', [playerCp, rerollChance]));
-    return true;
-  }
-  addThinkingStep(c.mem, gdFormat('Letting the failed charge stand (rolled %d vs %d"): odds %.0f%% and only %d CP left', [rolledDistance, requiredDistance, rerollChance, playerCp]));
-  return false;
-}
 
 /** evaluate_command_reroll_battleshock(player, roll, leadership, snapshot) */
 export function evaluateCommandRerollBattleshock(c: AiContext, _player: number, roll: number, leadership: number, _snapshot: Dict): boolean {
