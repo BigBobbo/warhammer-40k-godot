@@ -135,3 +135,18 @@ test('a Godot-recorded deck RNG ({seed, state} as signed int64 strings) continue
   const r = loadDeckRng(rec);
   for (let i = 0; i < 20; i++) assert.equal(r.randiRange(0, 17), g.randiRange(0, 17));
 });
+
+test('a when-drawn interaction is answered by ctx.decider inside the draw (AIPlayer resolves synchronously)', () => {
+  const state: any = { meta: { battle_round: 2, active_player: 1 }, units: { E1: { owner: 2, status: 2, meta: { keywords: [] }, models: [{ alive: true, position: { x: 100, y: 100 } }] } }, board: { objectives: [] }, players: { '1': {}, '2': {} } };
+  const asked: any[] = [];
+  const ctx = createContext({ registry: new PhaseRegistry(), seeds: new SeedSource({ testModeSeed: 1 }), decider: { decide: (_s: any, req: any) => { asked.push(req); return { kind: 'marked_for_death', alpha_targets: ['E1'], gamma_target: '' }; } } });
+  const w = new SmmWork(ctx, state, new Tx(state));
+  prime(w, 1, ['marked_for_death']);
+  drawMissionsToHand(w, 1, 1);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].kind, 'secondary_interaction');
+  assert.equal(asked[0].data.interaction_type, 'opponent_selects_units');
+  assert.equal(w.ps(1).active[0].pending_interaction, false);
+  assert.deepEqual(w.ps(1).active[0].mission_data.alpha_targets, ['E1']);
+  assert.equal(state.units.E1.flags.marked_for_death, 'alpha');
+});

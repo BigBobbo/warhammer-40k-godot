@@ -21,7 +21,7 @@ import { EFFECT_MANDATORY_SHUFFLE_BACK, EFFECT_SHUFFLE_BACK, SECONDARY_CARDS, mi
 import { SecondaryMissions } from '../../data/missions/missions.ts';
 import { CARDS_DRAWN_PER_TURN_11E, MAX_ACTIVE_MISSIONS, SmmWork, withSmm } from './state.ts';
 import type { ActiveMission } from './state.ts';
-import { autoAssignGuards, beaconEligibleUnits, clearWhenDrawnVisuals } from './interactions.ts';
+import { autoAssignGuards, beaconEligibleUnits, clearWhenDrawnVisuals, resolveBeaconUnit, resolveMarkedForDeath, resolveTemptingTarget } from './interactions.ts';
 
 /** GameState.get_battle_round() */
 export function battleRound(state: Dict): number {
@@ -174,6 +174,30 @@ export function handleWhenDrawn(w: SmmWork, player: number, missionData: Dict): 
   return { action: 'add_to_active' };
 }
 
+/**
+ * The decider's answer to a when-drawn interaction (AIPlayer._on_secondary_requires_interaction,
+ * AIPlayer.gd:3434), applied at once: {kind: 'marked_for_death', alpha_targets, gamma_target},
+ * {kind: 'tempting_target', objective_id}, {kind: 'beacon', unit_id}; {kind: 'none'} (or no
+ * decider) leaves the card pending for a human. `player` is the DRAWER; the decider picks the responder.
+ */
+function answerInteraction(w: SmmWork, player: number, missionId: string, am: ActiveMission): void {
+  const decider = w.ctx.decider;
+  if (decider === null) return;
+  const ans = decider.decide(w.state, { kind: 'secondary_interaction', player, data: { mission_id: missionId, interaction_type: am.interaction_type, details: am.interaction_details } });
+  if (!isDict(ans)) return;
+  switch (String(ans.kind ?? 'none')) {
+    case 'marked_for_death':
+      resolveMarkedForDeath(w, player, Array.isArray(ans.alpha_targets) ? ans.alpha_targets : [], String(ans.gamma_target ?? ''));
+      break;
+    case 'tempting_target':
+      resolveTemptingTarget(w, player, String(ans.objective_id ?? ''));
+      break;
+    case 'beacon':
+      resolveBeaconUnit(w, player, String(ans.unit_id ?? ''));
+      break;
+  }
+}
+
 /** SMM._deck_is_all_shuffle_back (SMM:281-289). */
 function deckIsAllShuffleBack(w: SmmWork, player: number, deck: readonly string[]): boolean {
   for (const mid of deck) {
@@ -233,6 +257,9 @@ export function drawMissionsToHand(w: SmmWork, player: number, drawCount = 0): A
       drawn.push(am);
       w.emit({ type: 'secondary_mission', player, change: 'drawn', missionId });
       w.emit({ type: 'decision_required', kind: 'secondary_interaction', player, data: { mission_id: missionId, interaction_type: am.interaction_type, details: am.interaction_details } });
+      // AIPlayer._on_secondary_requires_interaction is connected to this signal and
+      // resolves AI responders synchronously, before the next card is drawn.
+      answerInteraction(w, player, missionId, am);
       w.log(`Player ${player} drew ${missionData.name} (requires interaction)`);
       remaining -= 1;
       continue;
