@@ -1,0 +1,27 @@
+{
+  "root": "ironhands-vs-wolves",
+  "policy": "ai",
+  "games": [
+    {
+      "seed": 11,
+      "stop": "error",
+      "at": "R3 SHOOTING",
+      "actions": 183,
+      "hash": 1332612565
+    },
+    {
+      "seed": 12,
+      "stop": "error",
+      "at": "R3 SHOOTING",
+      "actions": 188,
+      "hash": 2073838239
+    },
+    {
+      "seed": 13,
+      "stop": "error",
+      "at": "R3 SHOOTING",
+      "actions": 199,
+      "hash": 2125988423
+    }
+  ]
+}

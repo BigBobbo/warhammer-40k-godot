@@ -2,7 +2,7 @@
 // state (plan §2.3 rule 1: Godot's live phase-instance fields are
 // state.phase_state.<section> in the TS engine, same field names). AI4.
 //
-// In AI-vs-AI every "human" gate is false; what matters is WHO acts:
+// In AI-vs-AI every "human" gate is false (the human gates are at the end); what matters is WHO acts:
 //   _get_fight_phase_selecting_player  (pile-in / consolidate halves, the 12.04 sequencer)
 //   _get_pending_reactive_window_player (Charge-phase HI / Fire Overwatch windows)
 
@@ -11,6 +11,8 @@ import { Phase } from '@w40k/engine/state';
 import { hasEligible, peekSelection } from '@w40k/engine/rules/fight-sequencer';
 import { engagementDeps, createTargetingMemo } from '@w40k/engine/targeting';
 import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
+import { phaseSection } from '@w40k/engine/phases/state';
+import { pendingInteractions } from '@w40k/engine/missions/secondary';
 import type { Dict } from '../gd.ts';
 
 /** FightPhase.ConsolidationStep11e / PileInStep11e: ACTIVE = 1. */
@@ -73,4 +75,100 @@ export function suppressedForRollOff(state: State, isAi: (p: number) => boolean)
 /** BasePhase.get_pending_stratagem_window_decider (0 = none): engine windows API. */
 export function pendingWindowDecider(state: State): number {
   return state.phase_state?.base === undefined ? 0 : getPendingStratagemWindowDecider(state);
+}
+
+// ---- human seats (local / online human-vs-AI): the gates AIPlayer._evaluate_and_act
+// idles on while a HUMAN owes a decision the AI must not make for them.
+
+/** The current phase's phase_state section (Godot's current_phase_instance fields). */
+function currentSection(state: State): Dict | null {
+  const name = phaseSection(Number(state.meta?.phase));
+  return name === null ? null : section(state, name);
+}
+
+/** GameState.get_unit(id).owner, or null when there is no such unit. */
+function unitOwner(state: State, id: string): number | null {
+  const u = ((state.units ?? {}) as { [id: string]: { owner?: unknown } | null | undefined })[id];
+  return u === undefined || u === null || Object.keys(u).length === 0 ? null : Number(u.owner ?? 0);
+}
+
+/** AIPlayer._save_data_defender */
+function saveDataDefender(state: State, list: unknown): number {
+  if (!Array.isArray(list)) return 0;
+  for (const sd of list) {
+    const owner = unitOwner(state, String((sd as { target_unit_id?: unknown } | null)?.target_unit_id ?? ''));
+    if (owner !== null) return owner;
+  }
+  return 0;
+}
+
+/** AIPlayer._staged_melee_reveal_defender */
+function stagedMeleeRevealDefender(state: State, ph: Dict): number {
+  const staged = ph.staged_fight_state as Dict | null | undefined;
+  if (staged === null || staged === undefined || typeof staged !== 'object' || Array.isArray(staged)) return 0;
+  if (!['hits_pending', 'wounds_pending'].includes(String(staged.stage ?? ''))) return 0;
+  const assignments = Array.isArray(staged.assignments) ? staged.assignments : [];
+  const idx = Math.trunc(Number(staged.current_index ?? 0));
+  if (idx < 0 || idx >= assignments.length) return 0;
+  return unitOwner(state, String((assignments[idx] as Dict)?.target ?? '')) ?? 0;
+}
+
+/**
+ * AIPlayer._human_defender_window_pending: the HUMAN owner of a pending
+ * stratagem window, shooting/fight reactive window or interactive save
+ * allocation (0 when none, or when its owner is an AI).
+ */
+export function humanDefenderWindowPending(state: State, isAi: (p: number) => boolean): number {
+  const ph = currentSection(state) ?? {};
+  let owner = 0;
+  const decider = pendingWindowDecider(state);
+  if (decider > 0) owner = decider;
+  else if (ph.awaiting_reactive_stratagem === true) owner = Number(state.meta?.active_player) === 1 ? 2 : 1;
+  else if (Array.isArray(ph.pending_save_data) && ph.pending_save_data.length > 0) owner = saveDataDefender(state, ph.pending_save_data);
+  else if (ph.awaiting_melee_saves === true && Array.isArray(ph.pending_melee_save_data) && ph.pending_melee_save_data.length > 0) owner = saveDataDefender(state, ph.pending_melee_save_data);
+  else owner = stagedMeleeRevealDefender(state, ph);
+  return owner > 0 && !isAi(owner) ? owner : 0;
+}
+
+/**
+ * AIPlayer._human_fight_turn_pending: the HUMAN who owns the current Fight-phase
+ * step (their half of Pile In / Consolidate, their fighter mid-activation, their
+ * selection), 0 otherwise.
+ */
+export function humanFightTurnPending(engine: EngineContext, state: State, isAi: (p: number) => boolean): number {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return 0;
+  const fp = section(state, 'fight');
+  if (fp === null) return 0;
+  if (Number(fp.pile_in_step_11e ?? 0) === STEP_ACTIVE) {
+    const pp = Number(fp.piling_in_player_11e ?? 0);
+    return pp > 0 && !isAi(pp) ? pp : 0;
+  }
+  if (Number(fp.consolidation_step_11e ?? 0) === STEP_ACTIVE && !forcedFightsPending(engine, state, fp)) {
+    const cp = Number(fp.consolidating_player_11e ?? 0);
+    return cp > 0 && !isAi(cp) ? cp : 0;
+  }
+  if (fp.sequencer_11e !== null && fp.sequencer_11e !== undefined) {
+    const active = String(fp.active_fighter_id ?? '');
+    if (active !== '') {
+      const owner = unitOwner(state, active) ?? 0;
+      if (owner > 0 && !isAi(owner)) return owner;
+    } else {
+      const sel = peekSelection(moveEnv(engine, state), fp.sequencer_11e as never, state) as unknown as Dict;
+      if (!(sel.done ?? true)) {
+        const sp = Number(sel.player ?? 0);
+        if (sp > 0 && !isAi(sp)) return sp;
+      }
+    }
+  }
+  return 0;
+}
+
+/** AIPlayer._human_secondary_interaction_pending */
+export function humanSecondaryInteractionPending(state: State, isAi: (p: number) => boolean): boolean {
+  for (const p of pendingInteractions(state as Dict)) {
+    if (!isAi(p.responder)) return true;
+    // Marked for Death: after an AI opponent picks alphas, a HUMAN drawer still owes the gamma pick
+    if (p.interaction_type === 'opponent_selects_units' && !isAi(p.player)) return true;
+  }
+  return false;
 }

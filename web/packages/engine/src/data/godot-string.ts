@@ -24,8 +24,22 @@ function mapChars(s: string, f: (c: string) => string): string {
   return out;
 }
 
-export const toLower = (s: string): string => mapChars(s, (c) => c.toLowerCase());
-export const toUpper = (s: string): string => mapChars(s, (c) => c.toUpperCase());
+/** Perf (not in Godot): a bounded memo for a pure string function (cleared when full). */
+function memo(fn: (s: string) => string): (s: string) => string {
+  const m = new Map<string, string>();
+  return (s: string): string => {
+    let r = m.get(s);
+    if (r === undefined) {
+      r = fn(s);
+      if (m.size >= 8192) m.clear();
+      m.set(s, r);
+    }
+    return r;
+  };
+}
+
+export const toLower = memo((s: string): string => mapChars(s, (c) => c.toLowerCase()));
+export const toUpper = memo((s: string): string => mapChars(s, (c) => c.toUpperCase()));
 
 /**
  * The lines FileAccess.get_line() returns while `!eof_reached()` for a file with

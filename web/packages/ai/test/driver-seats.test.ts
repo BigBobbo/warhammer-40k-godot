@@ -42,3 +42,26 @@ test('aiSeats: a per-seat driver acts at a roll-off when every seat of the game 
   // Own seat + aiSeats = every seat: the driver presses its roll-off.
   assert.notEqual(mk(cloneValue(state) as State, { isAi: own, aiSeats: () => true }).evaluateAndAct(), 'idle');
 });
+
+test('aiSeats: during another AI seat\'s consolidation a per-seat driver idles (never acts for the active seat)', async () => {
+  const { fightSelectingPlayer } = await import('../src/driver/gates.ts');
+  const bundle = readBundle('cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz');
+  const source = fromBundle(bundle, 'cf_g01');
+  const data = loadAiData();
+  const loadout = nodeLoadoutContext();
+  const state = cloneValue(source.initialState) as State;
+  // FIGHT, P2 active, P1's 11e consolidation step (no sequencer: no forced fights pending).
+  state.meta.phase = Phase.FIGHT;
+  state.meta.active_player = 2;
+  state.phase_state = { ...(state.phase_state ?? {}), fight: { consolidation_step_11e: 1, consolidating_player_11e: 1 } } as never;
+  const mk = (own: number, aiSeats?: (p: number) => boolean) => {
+    const engine = engineContextFor(source);
+    const mem = createAiMemory();
+    loadConfigOverrides(mem, configLayers(data));
+    return { engine, drv: new AiDriver({ engine, state: cloneValue(state) as State, mem, data, abilityEffects: ABILITY_EFFECTS, loadout, isAi: (p) => p === own, aiSeats }) };
+  };
+  const p2 = mk(2, () => true);
+  assert.equal(fightSelectingPlayer(p2.engine, state), 1);
+  assert.equal(p2.drv.evaluateAndAct(), 'idle');
+  assert.equal(p2.drv.submitted, 0);
+});
