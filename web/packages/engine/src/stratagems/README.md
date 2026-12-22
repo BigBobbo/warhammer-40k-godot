@@ -45,7 +45,7 @@ Resolution owned by unported items throws `UnportedRuleError` (`engine/windows/f
 
 - Several Godot codex functions share one hook name across modules and call sites (`stratagem_cp_discount`, `stratagem_override`, `record_cp_discount`, `window_offers` for detachment rules / datasheet abilities / ka'tah). Each site calls the hook once with that site's arguments; an implementation must answer only for its own module's call (e.g. check its arguments), or the hook must be split.
 - A `custom:<codex>` marker row with no dispatcher registered counts as a codex row (`isCodexMarkerRow`): neutral hooks, never the generic faction-row path.
-- The codex `apply` hook is `concat`: a Godot dispatcher that returns `{diffs, followup}` needs the follow-up returned another way.
+- The codex `apply` hook is `concat`, which would drop a dispatcher's `{diffs, followup}` result: `apply.ts` reads the raw per-codex results instead (`CodexHooks.results`; Ork follow-ups, session Z2).
 
 ## Differences from Godot (on purpose)
 

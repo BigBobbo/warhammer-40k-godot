@@ -321,7 +321,7 @@ function hulkingBrutesScore(env: HookEnv, id: string, ctx: Dict): number {
   let over = 0;
   for (const s of strengths) if (s > t) over += 1;
   if (over === 0) return 0.0;
-  return (1.0 + unitValue(env.state, id) / 100.0) * (over / strengths.length) * 1.5;
+  return (((1.0 + unitValue(env.state, id) / 100.0) * over) / strengths.length) * 1.5;
 }
 
 function speediestFreeksScore(env: HookEnv, id: string, ctx: Dict): number {
