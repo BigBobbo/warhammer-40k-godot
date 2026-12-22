@@ -20,6 +20,11 @@ Plan: `.llm/web-migration-plan.md` §4 Phase 4; inventory: `.llm/port-inventory/
 | `plans/{validate,match,consume}.ts` | PlanValidator, PlanManager match, plan consumption (667-1427); shipped plans + `planEnv` (zones, layout ids, plan armies) are generated data | `export_ai_setup_goldens.gd` (plans) + the g09 replay (auto-matched plan) |
 | `phases/{deployment,formations,scout,rolloff}.ts`, `decide.ts` | the setup-phase deciders (4223-6345) and `decide()` for FORMATIONS / DEPLOYMENT / REDEPLOYMENT / SCOUT / ROLL_OFF / FIRST_TURN_ROLLOFF (other phases throw `AiNotPortedError`) | replay bundles (`test/setup-oracle.test.ts`) + `export_ai_setup_goldens.gd` (formations, scout) |
 | `driver/deploy-fallback.ts` | AIPlayer `_handle_failed_deployment` / `_fallback_to_reserves` (3859-4020) | replay bundles |
+| `phases/charge.ts`, `move/charge-move.ts` (AI2) | CHARGE decider: declare / skip, multi-target sets, coordination, post-roll target selection, charge move placement (`_compute_charge_move`) | `export_ai_charge_fight_goldens.gd` (`test/cf-decision-oracle.test.ts`) + every recorded APPLY_CHARGE_MOVE (`test/charge-move-oracle.test.ts`) |
+| `phases/fight.ts`, `phases/fight-ports.ts`, `move/{pile-in,consolidate,fight-move-common}.ts` (AI2) | FIGHT decider: fighter selection / order plan, melee target + weapon assignment, pile-in, consolidation, sweeping advance, acrobatic escape | same + `test/fight-unit.test.ts` |
+| `phases/fight-auto-assign.ts` (AI2) | FightPhase.gd:2476-2762 auto-assign fill-ins (pure functions the fight phase can call) | `test/fight-auto-assign.test.ts` |
+| `reactive/charge-fight.ts` (AI2) | evaluate_heroic_intervention / tank_shock / counter_offensive / epic_challenge / fire_overwatch / command_reroll_charge | `export_ai_charge_fight_goldens.gd` (reactive calls) |
+| `eval/melee.ts`, `eval/cf-geometry.ts` (AI2) | shared charge / fight helpers; Measurement / TerrainManager queries over engine geometry (`engineTerrainPort`: engineTerrain + Godot's charge penalty) | through the tests above |
 
 Setup-phase oracle (`test/setup-oracle.test.ts`): every deployment / reserves / first-turn roll-off action of the 18 committed replay bundles (web/packages/engine/test/fixtures/replay: 4 codex-free, 14 Orks/Custodes) is reproduced bit-exact by `decide()` + the driver's failed-deployment chain on the recorded state, with one AI RNG stream seeded from `seed.ai_seed`. Formations and scout are never reached by those predeploy games, so `export_ai_setup_goldens.gd` drives Godot's real functions on the bundles' states:
 
@@ -27,6 +32,14 @@ Setup-phase oracle (`test/setup-oracle.test.ts`): every deployment / reserves / 
 godot --headless --path 40k -s tools/parity/export_ai_setup_goldens.gd -- \
     --bundles=$PWD/web/packages/engine/test/fixtures/replay --out=/abs/godot-ai-setup.json
 gzip -9 -n -c /abs/godot-ai-setup.json > web/packages/ai/test/fixtures/godot-ai-setup.json.gz
+```
+
+Charge / fight oracle (`test/cf-decision-oracle.test.ts`): `export_ai_charge_fight_goldens.gd` re-runs every CHARGE / FIGHT stretch of the bundles through Godot's phases and AI and records, per decision, the phase's available actions, the acting player, the AI statics before `decide()`, Godot's decision and AIPlayer's failure routing. Codex-free (4 bundles): 1111/1111 decisions bit-exact, with memory injected or carried (statics equal before every decision). Codex (14 bundles): no decision differs; 4298/4678 match, the rest stop at fight-phase faction stratagems (AI4's `evaluateProactiveFactionStratagems`, not on this branch: 4648/4678 with it) and AIPlayer's ability re-roll (AI4).
+
+```bash
+godot --headless --path 40k -s tools/parity/export_ai_charge_fight_goldens.gd -- \
+    --bundles=$PWD/web/packages/engine/test/fixtures/replay --only=cf_ --out=/abs/cf.json --allow-dirty   # --only=g for the codex bundles
+gzip -9 -n -c /abs/cf.json > web/packages/ai/test/fixtures/godot-ai-charge-fight.json.gz
 ```
 
 Not validated yet: formations on Godot's own FormationsPhase action lists (the golden uses synthetic lists built like the phase's), codex parts of formations (Ork reserves-points hook goes through the engine's `reserves_points_value` codex query, a no-op until U), profile rules in `decide()` (no shipped profile or plan fragment exercises them; the rule context reads the charge-terrain penalty, stubbed R).
