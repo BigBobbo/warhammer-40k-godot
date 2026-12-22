@@ -280,6 +280,7 @@ export function evaluateMissionAchievability(c: AiContext, snapshot: Dict, missi
       if (owner === opponent) {
         const status = intIfFloat(get(u, 'status', 0)) as number;
         // Godot's comment says "DESTROYED or later"; UnitStatus 3 is MOVED (kept as is).
+        // GODOT DEFECT AI4-1: status 3 is MOVED, not destroyed (.llm/godot-defects-copied.md).
         if (status >= 3) {
           enemyDestroyedCount += 1;
         } else {
