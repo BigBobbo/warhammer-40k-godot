@@ -109,10 +109,16 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     open: (state) => flagged('_awaiting_rapid_ingress')(state) || anySection(state, (sec) => typeof sec._rapid_ingress_unit_id === 'string' && sec._rapid_ingress_unit_id !== ''),
     timeout: decline('DECLINE_RAPID_INGRESS'),
   },
-  heroic_intervention: { responses: fixed('USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION'), timeout: decline('DECLINE_HEROIC_INTERVENTION') },
-  tank_shock: { responses: fixed('USE_TANK_SHOCK', 'DECLINE_TANK_SHOCK'), timeout: decline('DECLINE_TANK_SHOCK') },
-  epic_challenge: { responses: fixed('USE_EPIC_CHALLENGE', 'DECLINE_EPIC_CHALLENGE'), timeout: decline('DECLINE_EPIC_CHALLENGE') },
-  counter_offensive: { responses: fixed('USE_COUNTER_OFFENSIVE', 'DECLINE_COUNTER_OFFENSIVE'), timeout: decline('DECLINE_COUNTER_OFFENSIVE') },
+  // The engine keeps these offers in its phase locals; the decision closes with them (an offer the
+  // engine drops without an answer — e.g. the fight sequence moving on — must not keep the room waiting).
+  heroic_intervention: { responses: fixed('USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION'), open: flagged('awaiting_heroic_intervention'), timeout: decline('DECLINE_HEROIC_INTERVENTION') },
+  tank_shock: { responses: fixed('USE_TANK_SHOCK', 'DECLINE_TANK_SHOCK'), open: flagged('awaiting_tank_shock'), timeout: decline('DECLINE_TANK_SHOCK') },
+  epic_challenge: {
+    responses: fixed('USE_EPIC_CHALLENGE', 'DECLINE_EPIC_CHALLENGE'),
+    open: (state) => anySection(state, (sec) => sec._epic_challenge_pending !== null && typeof sec._epic_challenge_pending === 'object' && Object.keys(sec._epic_challenge_pending as Dict).length > 0),
+    timeout: decline('DECLINE_EPIC_CHALLENGE'),
+  },
+  counter_offensive: { responses: fixed('USE_COUNTER_OFFENSIVE', 'DECLINE_COUNTER_OFFENSIVE'), open: flagged('awaiting_counter_offensive'), timeout: decline('DECLINE_COUNTER_OFFENSIVE') },
   reactive_stratagem: { responses: fixed('USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM'), timeout: decline('DECLINE_REACTIVE_STRATAGEM') },
   coherency_removal: {
     responses: fixed('REMOVE_MODEL_FOR_COHERENCY'),
