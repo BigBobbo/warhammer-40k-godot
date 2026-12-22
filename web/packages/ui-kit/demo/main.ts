@@ -10,7 +10,7 @@ import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
-import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
+import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, attackAssignmentRequest, characterAttachRequest, confirmRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 
 interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string }
@@ -194,6 +194,24 @@ const hotkeys = mountHotkeyHelp(document.body);
 $('#demo-shortcuts').onclick = (e) => {
   e.preventDefault();
   hotkeys.toggle();
+};
+
+// Settings (settings.ts): the header link opens it in-game; changes go to the status line (persistence is the host's).
+let settings: { destroy(): void } | null = null;
+$('#demo-settings').onclick = (e) => {
+  e.preventDefault();
+  settings?.destroy();
+  const close = (): void => {
+    settings?.destroy();
+    settings = null;
+  };
+  settings = mountSettings(document.body, { inGame: true }, {
+    onChange: (v, key) => { status.dataset.ok = 'true'; status.textContent = `setting ${String(key)} = ${String(v[key])}`; },
+    onBindingsChange: (_b, ids) => { status.dataset.ok = 'true'; status.textContent = `rebound ${ids.join(', ')}`; },
+    onClose: close,
+    onReturnToMenu: () => { status.textContent = 'Return to Main Menu requested'; },
+    onSaveLoad: () => { status.textContent = 'Save / Load requested'; },
+  });
 };
 
 window.addEventListener('hashchange', route);
