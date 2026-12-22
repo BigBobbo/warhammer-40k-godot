@@ -50,3 +50,13 @@ test('shootingActionButtons: Perform Action (the best secondary-mission action) 
   assert.equal(b.burn, null, 'not a Scorched Earth mission');
   assert.equal(F.shootingActionButtons(s.ctx, s.state, 'U_CUSTODIAN_GUARD_A').perform, null);
 });
+
+test('shootingActionButtons in a Scorched Earth mission: the unported burn query (Godot defect R1-5) offers no button and does not throw', () => {
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'smokescreen'), { seats: 'human' });
+  const st = structuredClone(s.state);
+  st.mission_manager = { ...(st.mission_manager ?? {}), current_mission: { ...(st.mission_manager?.current_mission ?? {}), id: 'scorched_earth' } };
+  const b = F.shootingActionButtons(s.ctx, st, 'U_CUSTODIAN_GUARD_D');
+  assert.equal(b.burn, null, 'no Burn Objective button (Godot never offers BURN_OBJECTIVE either)');
+  assert.ok(b.perform, 'the other options are still there');
+  assert.doesNotMatch(b.blocked, /burnable/, 'the burn query is not reported as a Start Action blocker');
+});

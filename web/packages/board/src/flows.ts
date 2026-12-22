@@ -250,7 +250,7 @@ export interface ShootingActionButtons {
   perform: { action: Dict; label: string } | null;
   /** 11e actions it can start instead of shooting (16.01): START_ACTION each */
   start: Array<{ action: Dict; label: string; description: string }>;
-  /** an engine query that is not ported yet (UnportedRuleError), '' = none */
+  /** the 11e Start Action query is not ported yet (UnportedRuleError: ActionsManager), '' = it answered */
   blocked: string;
   /** Scorched Earth: the best burnable objective: BURN_OBJECTIVE */
   burn: { action: Dict; label: string } | null;
@@ -264,12 +264,15 @@ export function shootingActionButtons(ctx: EngineContext, state: Dict, shooterId
   const out: ShootingActionButtons = { perform: null, start: [], blocked: '', burn: null };
   if (shooterId === '') return out;
   const sp = shootingFor(ctx, structuredClone(state) as never, null) as unknown as { [k: string]: (id: string) => Dict[] };
+  // An unported query (UnportedRuleError) offers nothing — the button is absent, as in Godot where the same calls
+  // fail (Burn Objective: copied Godot defect R1-5, MissionManager lost get_burnable_objectives_for_unit). Only the
+  // Start Action one is reported (`blocked`): Godot offers that action, the web port does not have it yet.
   const query = (name: string): Dict[] => {
     try {
       return sp[name](shooterId) ?? [];
     } catch (err) {
       if ((err as { name?: string }).name !== 'UnportedRuleError') throw err;
-      out.blocked = out.blocked || String((err as Error).message);
+      if (name === 'startable11eActions') out.blocked = String((err as Error).message);
       return [];
     }
   };

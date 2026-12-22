@@ -12,6 +12,7 @@
 //     &kit             inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems,
 //                      missions, log, dice, prompts); the board's controls in its "Controls" tab
 //     &bundle=NAME    another replay fixture (engine/test/fixtures/replay/NAME.json.gz; g03_... = Custodes)
+//     &legacy=1       ... its exporter 2.0.0 copy (replay-legacy-2.0)
 //   ?save=NAME         live engine on a Godot test save (40k/tests/saves/NAME.w40ksave: codex
 //                      fixtures cus11e_* / ork11e_* / sw11e_* / sm11e_*, *_pretrigger), human seats
 //     &phase=N         ... entered at phase N (the windowed scenarios' transition_to_phase)
@@ -35,7 +36,10 @@ import type { LiveSession } from '../src/session.ts';
 
 // &bundle=<name>: another recorded game from the engine's replay fixtures (e.g. g03_cvo_disruption_vs_purge_the_foe_2_4003,
 // a Custodes game: its FIGHT start offers the ka'tah stances); cf_g01 (codex-free) by default.
-const REPLAY_URLS = import.meta.glob('../../engine/test/fixtures/replay/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
+// &legacy=1: the exporter 2.0.0 copy (engine/test/fixtures/replay-legacy-2.0) — action numbers of a scenario written against it.
+const REPLAY_URLS = new URLSearchParams(location.search).has('legacy')
+  ? (import.meta.glob('../../engine/test/fixtures/replay-legacy-2.0/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string })
+  : (import.meta.glob('../../engine/test/fixtures/replay/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string });
 const BUNDLE_NAME = new URLSearchParams(location.search).get('bundle') ?? 'cf_g01_cvo_disruption_vs_disruption_1_4001';
 const BUNDLE_URL = (() => {
   const hit = Object.entries(REPLAY_URLS).find(([path]) => path.endsWith(`/${BUNDLE_NAME}.json.gz`));

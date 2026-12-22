@@ -123,7 +123,8 @@ async function custodes(device: object, SFX: string, PHONE: boolean): Promise<vo
   const CG = 'U_CUSTODIAN_GUARD_A';
   const open = async (): Promise<void> => {
     // live from the first CHARGE action (#388: the prologue re-enters CHARGE), recorded play to END_CHARGE (#408)
-    await page.goto(`${url}?bundle=${G03}&live=388&upto=410`);
+    // the exporter 2.0.0 recording these action numbers were written against (replay/ g03 was re-recorded with 2.1.0)
+    await page.goto(`${url}?bundle=${G03}&legacy=1&live=388&upto=410`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 90000 });
     // Heroic Intervention is offered to the other player: decline it on the board's decision prompt
     await page.locator('#panel button[data-action-type="DECLINE_HEROIC_INTERVENTION"]').first().click();
