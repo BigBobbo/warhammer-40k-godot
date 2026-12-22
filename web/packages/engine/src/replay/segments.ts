@@ -464,6 +464,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       rep.leavingLocal = 'unavailable';
       if (postL) {
         const warm = cloneValue(postL);
+        let lastHashMembers: State['phase_state'] | undefined;
         const lEntry: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
         const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
         const wrep = newReport(source, 'engine');
@@ -475,14 +476,23 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
             wrep.status = 'stopped';
             wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'hash_mismatch', detail: `re-entering ${phaseName(fromPhase)} from Godot's state after its entry: ${counterOk ? 'state hash differs' : `RNG counter ${wctx.seeds.counter}, Godot ${steps[L].rngCounterAfter}`}` };
           } else if (L + 1 <= prevStep) {
-            drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: { beforeAction: opts.beforeAction, atHashPoint: opts.atHashPoint, checkExtendedHash: opts.checkExtendedHash }, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start' });
+            // The members as they were at the stretch's last hash point (after prevStep): Godot's
+            // entry state is taken there, and the entry re-runs the rest of that action's dispatch
+            // (PhaseHandler.afterRecordedAction, e.g. ShootingPhase's kill scan) on it. Members the
+            // engine set after that hash point (_kill_reported_units) would make it skip that work.
+            const inner = opts.atHashPoint;
+            const atHashPoint = (s: State, st: ReplayStep): void => {
+              if (st.step === prevStep) lastHashMembers = cloneValue(s.phase_state);
+              inner?.(s, st);
+            };
+            drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: { beforeAction: opts.beforeAction, atHashPoint, checkExtendedHash: opts.checkExtendedHash }, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start' });
           }
         } catch (err) {
           wrep.status = 'stopped';
           wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'unported_rule', detail: String((err as Error).message ?? err) };
         }
         if (wrep.status === 'complete' && Number(warm.meta?.phase) === fromPhase && warm.phase_state) {
-          state.phase_state = cloneValue(warm.phase_state);
+          state.phase_state = cloneValue(lastHashMembers ?? warm.phase_state);
           rep.leavingLocal = 'rebuilt';
         } else rep.leavingLocalStop = wrep.stop;
       }

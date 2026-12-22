@@ -256,7 +256,15 @@ export function drive(spec: DriveSpec): DriveResult {
   let cursor = start;
   type Mismatch = { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> };
   // Exporter 2.1.0, segment entry 'complete': the leaving phase's recorded completion is still ahead.
-  let entryCompletionPending = false;
+  // Also a 'start' from Godot's state after a phase step (a segment's leaving-phase rebuild): the
+  // first step is then the previous phase's recorded completion, which Godot ran after that phase
+  // step; the engine is already past it, so its recorded writes are applied (main loop).
+  // (SegmentOptions.entryFrom 'after' starts ON the entry phase step: the completion follows it.)
+  let firstAction = start;
+  while (firstAction <= end && firstAction < steps.length && steps[firstAction].kind === 'phase') firstAction++;
+  const startPhaseNow = firstAction > start ? Number(steps[firstAction - 1].phase) : Number(state.meta?.phase);
+  let entryCompletionPending = spec.entry === 'start' && mode === 'engine' && source.recordsPhaseCompletions === true
+    && steps[firstAction]?.kind === 'action' && steps[firstAction].phaseCompleting === true && steps[firstAction].processedInPhase !== startPhaseNow;
   let mismatch: Mismatch | null = null;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {
@@ -453,6 +461,15 @@ export function drive(spec: DriveSpec): DriveResult {
         if (remainder !== null && unrecorded !== null) remainder();
         if (spec.entry === 'start') entered = startPhase(ctx, state, { observer });
         else if (unrecorded !== null) {
+          // Exporter 2.1.0, cold segment entry: the recorded completion (e.g. DECLINE_ /
+          // APPLY_HEROIC_INTERVENTION_MOVE after a recorded END_CHARGE) reads the leaving phase's
+          // members Godot's node had and the snapshot lacks. The handler's unrecordedCompletion
+          // rebuilds them as it does for 2.0.0's inferred completion (its later changes are now the
+          // recorded completion's own); its inferred action is not used, the recorded one is dispatched.
+          if (comp?.recorded != null && leaving?.unrecordedCompletion) {
+            const inferred = leaving.unrecordedCompletion(ctx, state, { phase: steps[cursor].phase, changes: (steps[cursor].batches ?? []).flatMap((b) => b.changes), laterChanges: (comp.recorded.batches ?? []).flatMap((b) => b.changes) });
+            if (inferred !== null && inferred.type !== unrecorded.type) ctx.logger.debug(`replay: cold entry rebuilt ${from}'s members; inferred ${inferred.type}, dispatching the recorded ${unrecorded.type}`);
+          }
           opts.beforeAction?.(state);
           entered = dispatch(ctx, state, unrecorded, { observer });
           if (!entered.success && comp?.recorded != null && entered.failure === 'invalid') {
