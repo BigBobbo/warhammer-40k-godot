@@ -6,8 +6,11 @@
 // The stamp (web/.build/stamp) is a sha256 over the contents of everything that can change the build:
 //   web/apps/*/{src,public,vite.config.mjs,package.json}, web/packages/** (minus tests), web/tools/vite/**,
 //   web/tools/{build-all,check-dist,build-release-fixture}.mjs, web/package.json, web/package-lock.json,
-//   40k/data/version_history.json, W40K_VERSION_OVERRIDE, and server/public/** while strangler facades exist
+//   40k/data/version_history.json, PWA_KILLSWITCH, and server/public/** while strangler facades exist
 //   (web/tools/strangler-facades.json not empty: the facade packages forward into it).
+// W40K_VERSION_OVERRIDE is NOT an input: neither output depends on it. web/dist always carries the changelog head
+// (build-all refuses the variable), and the dist-next release fixture always sets 9.9.9 itself. ensureBuilt() ignores
+// it (logs that it did) and removes it from the build's environment, so an e2e run with it set still builds.
 // **/node_modules, **/test-results and **/screenshots are never read.
 //
 // Races: only entry points call ensureBuilt() (npm e2e scripts, run-e2e.mjs once, the Godot builder stubs);
@@ -67,7 +70,6 @@ export function stampInputs() {
 
 export function computeStamp() {
   const h = createHash('sha256');
-  h.update(`W40K_VERSION_OVERRIDE=${process.env.W40K_VERSION_OVERRIDE || ''}\n`);
   h.update(`PWA_KILLSWITCH=${process.env.PWA_KILLSWITCH || ''}\n`);
   for (const f of stampInputs()) {
     h.update(relative(REPO_ROOT, f).split(sep).join('/') + '\0');
@@ -124,6 +126,11 @@ export function recordStamp({ log = (m) => console.error(m) } = {}) {
  * Returns { built: boolean, stamp }. Throws when the build fails.
  */
 export function ensureBuilt({ log = (m) => console.error(m), force = false } = {}) {
+  const env = { ...process.env };
+  if (env.W40K_VERSION_OVERRIDE) {
+    log(`ensure-built: ignoring W40K_VERSION_OVERRIDE=${env.W40K_VERSION_OVERRIDE} (web/dist always carries the changelog head; the release fixture sets its own version)`);
+    delete env.W40K_VERSION_OVERRIDE;
+  }
   let stamp = computeStamp();
   if (!force && fresh(stamp)) { log(`ensure-built: web/dist is current (stamp ${stamp.slice(0, 12)})`); return { built: false, stamp }; }
   acquireLock(log);
@@ -132,7 +139,7 @@ export function ensureBuilt({ log = (m) => console.error(m), force = false } = {
     if (!force && fresh(stamp)) { log(`ensure-built: web/dist was built meanwhile (stamp ${stamp.slice(0, 12)})`); return { built: false, stamp }; }
     log(`ensure-built: building web/dist (stamp ${stamp.slice(0, 12)})`);
     for (const script of ['tools/build-all.mjs', 'tools/build-release-fixture.mjs']) {
-      const r = spawnSync(process.execPath, [script], { cwd: WEB, stdio: ['ignore', 2, 2] });
+      const r = spawnSync(process.execPath, [script], { cwd: WEB, env, stdio: ['ignore', 2, 2] });
       if (r.status !== 0) throw new Error(`ensure-built: node ${script} exited ${r.status ?? r.signal}`);
     }
     writeFileSync(STAMP, stamp + '\n');
