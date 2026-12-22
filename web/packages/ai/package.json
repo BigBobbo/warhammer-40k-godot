@@ -50,7 +50,9 @@
     "./phases/command": "./src/phases/command.ts",
     "./phases/scoring": "./src/phases/scoring.ts",
     "./reactive/decider": "./src/reactive/decider.ts",
-    "./reactive/secondaries": "./src/reactive/secondaries.ts"
+    "./reactive/secondaries": "./src/reactive/secondaries.ts",
+    "./seat": "./src/seat/index.ts",
+    "./seat/worker": "./src/seat/worker-core.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
