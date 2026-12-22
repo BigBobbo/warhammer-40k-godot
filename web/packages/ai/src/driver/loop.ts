@@ -41,6 +41,7 @@ import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
 import { installAi } from './install.ts';
 import { assertNoWrites, guardDecider, guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
+import { cloneStructured } from '@w40k/engine/core';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
 export const MAX_ACTIONS_PER_PHASE = 200;
@@ -177,7 +178,7 @@ export class AiDriver implements ScoutDriver {
   snapshot(): Dict {
     const mode = this.o.snapshotMode ?? 'view';
     if (mode === 'view') return this.state as Dict;
-    if (mode === 'clone') return structuredClone(this.state) as Dict;
+    if (mode === 'clone') return cloneStructured(this.state) as Dict;
     patchStructuredCloneForGuards();
     return guardedView(this.state, () => this.#epoch, this.#epoch) as Dict;
   }
@@ -227,7 +228,9 @@ export class AiDriver implements ScoutDriver {
 
   /** NetworkIntegration.route_action(action) through the engine pipeline. */
   submit(action: Dict): SubmitResult {
-    const act = structuredClone(action) as Action;
+    // check mode: an action can hold guarded snapshot views of an earlier epoch (deferred submits);
+    // the patched global structuredClone unwraps them, cloneStructured would read through the guard.
+    const act = ((this.o.snapshotMode ?? 'view') === 'check' ? structuredClone(action) : cloneStructured(action)) as Action;
     this.o.beforeSubmit?.(this.state);
     const r = this.o.dispatch !== undefined ? this.o.dispatch(act) : dispatch(this.engine, this.state, act, { observer: this.o.observer });
     this.submitted += 1;
@@ -476,7 +479,7 @@ export class AiDriver implements ScoutDriver {
     // AIPlayer._execute_next_action (:2349-2380): the decision batch (AI Gameplay Visualizer
     // export / the M1 game record's `decisions`) and the action-log entry, before routing.
     this.#recordDecision(player, phase, snapshot, decision);
-    this.o.onDecision?.(player, structuredClone(decision));
+    this.o.onDecision?.(player, cloneStructured(decision));
     // AIPlayer consumes the thinking / record payloads; they are not part of the routed action.
     delete decision._ai_thinking_steps;
     delete decision._ai_decision_records;
