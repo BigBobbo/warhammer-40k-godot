@@ -26,7 +26,7 @@
 // are applied through the Tx immediately, where Godot calls apply_state_changes
 // or writes GameState, so later reads see them as Godot's do.
 
-import { cloneValue } from '../../core/diff.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -142,9 +142,9 @@ export function playerSecondaryState(state: Dict, player: number): PlayerSeconda
   return { ...defaultPlayerState(), ...ps } as PlayerSecondaryState;
 }
 
-// The dump is plain JSON data (the deck RNG is saved as strings): cloneValue copies it exactly,
-// without structuredClone's serialisation (perf: one SmmWork per SMM call, several per action).
-const clone = <T>(v: T): T => cloneValue(v);
+// structuredClone's result without its serialisation (cloneStructured; perf: one SmmWork per
+// SMM call, several per action).
+const clone = <T>(v: T): T => cloneStructured(v);
 const json = (v: unknown): string | undefined => JSON.stringify(v);
 /** Keys whose per-player entries diffs() writes one by one. */
 const PER_PLAYER = new Set(['player_state', 'active_actions']);

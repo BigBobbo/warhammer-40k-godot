@@ -23,11 +23,12 @@ import { windowEventClosed, windowEventsDetect, windowEventsPullDeferred } from 
 import { executeGenericWindowFollowup } from './followups.ts';
 import { base, hasPendingStratagemWindow, setBase } from './state.ts';
 import type { Dict, PendingWindow, WindowCtx, WindowEntry } from './state.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 export const WINDOW_ACTION_TYPES: readonly string[] = ['USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM'];
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
-const clone = <T>(v: T): T => structuredClone(v);
+const clone = <T>(v: T): T => cloneStructured(v);
 
 /** BasePhase._window_error: push_error + log (Godot carries on). */
 export function windowError(w: WindowCtx, msg: string): void {

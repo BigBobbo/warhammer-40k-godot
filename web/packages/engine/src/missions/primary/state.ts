@@ -16,7 +16,7 @@
 // of the extended hash (state/hash.ts EXTENDED_HASH_TS_ONLY), as
 // objective_contested_state is.
 
-import { cloneValue } from '../../core/diff.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -40,9 +40,9 @@ export const ACTION_USE_COUNTS_KEY = 'action_use_counts';
 /** The working copy's shape: the dump plus the TS-only use counts. */
 export type MmDump = MissionManagerState & { [ACTION_USE_COUNTS_KEY]?: { [key: string]: number } };
 
-// The dump is plain JSON data: cloneValue copies it exactly, without structuredClone's
-// serialisation (perf: one MmWork per MissionManager call).
-const clone = <T>(v: T): T => cloneValue(v);
+// structuredClone's result without its serialisation (cloneStructured; perf: one MmWork per
+// MissionManager call).
+const clone = <T>(v: T): T => cloneStructured(v);
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 /** JSON.stringify of each key of `d`: what diffs() compares against (no deep copy of the dump kept). */
 const jsonByKey = (d: Dict): Map<string, string | undefined> => new Map(Object.keys(d).map((k) => [k, JSON.stringify(d[k])]));
