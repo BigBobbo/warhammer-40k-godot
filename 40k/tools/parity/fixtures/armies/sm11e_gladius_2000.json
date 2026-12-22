@@ -1,0 +1,3554 @@
+{
+	"faction": {
+		"name": "Space Marines",
+		"points": 2000,
+		"detachment": "Gladius Task Force",
+		"detachments": [
+			"Gladius Task Force"
+		],
+		"player_name": "",
+		"team_name": "Parity batch: SM Gladius 2000 (make_sm_army_list.py from sm11e_codex_test)",
+		"created_date": "2026-10-23",
+		"schema": 2,
+		"edition": 11,
+		"data_source": "40kdc-data 1.4.5 (11th edition) + Wahapedia 11e codex import 2026-10-16 (Codex: Orks, Codex: Adeptus Custodes) + Wahapedia 11e codex import 2026-10-21 (Codex: Space Marines, Space Wolves)"
+	},
+	"detachments": [
+		{
+			"name": "Gladius Task Force",
+			"dp_cost": 3
+		}
+	],
+	"units": {
+		"U_CAPTAIN_A": {
+			"id": "U_CAPTAIN_A",
+			"squad_id": "U_CAPTAIN_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Captain",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"CAPTAIN",
+					"CHARACTER",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"TACTICUS"
+				],
+				"stats": {
+					"move": 6,
+					"toughness": 5,
+					"save": 3,
+					"wounds": 5,
+					"leadership": 6,
+					"objective_control": 1,
+					"invuln": 4
+				},
+				"points": 90,
+				"is_warlord": true,
+				"enhancements": [
+					"Adept of the Codex"
+				],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Heavy Bolt Pistol",
+						"type": "Ranged",
+						"range": "18",
+						"attacks": "1",
+						"ballistic_skill": "2",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Master-crafted Bolter",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "2",
+						"ballistic_skill": "2",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "2",
+						"special_rules": "rapid fire 1, assault",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 1
+							},
+							{
+								"id": "assault"
+							}
+						]
+					},
+					{
+						"name": "Neo-volkite Pistol",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "2",
+						"strength": "5",
+						"ap": "0",
+						"damage": "2",
+						"special_rules": "close quarters, devastating wounds",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "devastating_wounds"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Standard",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "2",
+						"strength": "7",
+						"ap": "-2",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Supercharge",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "2",
+						"strength": "8",
+						"ap": "-3",
+						"damage": "2",
+						"special_rules": "hazardous, close quarters",
+						"abilities": [
+							{
+								"id": "hazardous"
+							},
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Master-crafted Power Weapon",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "6",
+						"weapon_skill": "2",
+						"strength": "6",
+						"ap": "-2",
+						"damage": "2"
+					},
+					{
+						"name": "Power Fist",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "5",
+						"weapon_skill": "2",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "2"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Leader",
+						"type": "Core",
+						"description": "The unit gains the Leader ability."
+					},
+					{
+						"name": "Transhuman Strategist",
+						"type": "Faction",
+						"description": "At the start of the battle round, if a model with this ability is your WARLORD, gain 1CP."
+					},
+					{
+						"name": "Strategic Acumen",
+						"type": "Datasheet",
+						"description": "In your Command phase, you can use this ability. If you do, select one combat doctrine to be active for this unit until the start of your next Command phase."
+					},
+					{
+						"name": "Finest Hour",
+						"type": "Datasheet",
+						"description": "In the Fight phase, when this unit is selected to fight, you can use this ability. If you do, this model's melee attacks have:\n• +3 A.\n• [Devastating Wounds]."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Captain",
+						"line": 1
+					}
+				],
+				"leader_data": {
+					"can_lead": [
+						"ASSAULT INTERCESSOR SQUAD",
+						"BLADEGUARD VETERAN SQUAD",
+						"COMPANY HEROES",
+						"CRUSADER SQUAD",
+						"DEATHWATCH VETERANS",
+						"DECIMUS KILL TEAM",
+						"DESOLATION SQUAD",
+						"FORTIS KILL TEAM",
+						"HELLBLASTER SQUAD",
+						"INFERNUS SQUAD",
+						"INNER CIRCLE COMPANIONS",
+						"INTERCESSOR SQUAD",
+						"STERNGUARD VETERAN SQUAD",
+						"SWORD BRETHREN SQUAD",
+						"TACTICAL SQUAD",
+						"VICTRIX HONOUR GUARD"
+					]
+				}
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 5,
+					"current_wounds": 5,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_LIEUTENANT_A": {
+			"id": "U_LIEUTENANT_A",
+			"squad_id": "U_LIEUTENANT_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Lieutenant",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"CHARACTER",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"LIEUTENANT",
+					"TACTICUS"
+				],
+				"stats": {
+					"move": 6,
+					"toughness": 5,
+					"save": 3,
+					"wounds": 4,
+					"leadership": 6,
+					"objective_control": 1
+				},
+				"points": 50,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Bolt Pistol",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "2",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Heavy Bolt Pistol",
+						"type": "Ranged",
+						"range": "18",
+						"attacks": "1",
+						"ballistic_skill": "2",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Master-crafted Bolter",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "2",
+						"ballistic_skill": "2",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "2"
+					},
+					{
+						"name": "Neo-volkite Pistol",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "2",
+						"strength": "5",
+						"ap": "0",
+						"damage": "2",
+						"special_rules": "close quarters, devastating wounds",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "devastating_wounds"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Standard",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "2",
+						"strength": "7",
+						"ap": "-2",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Supercharge",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "2",
+						"strength": "8",
+						"ap": "-3",
+						"damage": "2",
+						"special_rules": "close quarters, hazardous",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "hazardous"
+							}
+						]
+					},
+					{
+						"name": "Ceramite Fists",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "5",
+						"weapon_skill": "2",
+						"strength": "5",
+						"ap": "0",
+						"damage": "1"
+					},
+					{
+						"name": "Master-crafted Power Weapon",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "5",
+						"weapon_skill": "2",
+						"strength": "6",
+						"ap": "-2",
+						"damage": "2"
+					},
+					{
+						"name": "Power Fist",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "4",
+						"weapon_skill": "2",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "2"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Support",
+						"type": "Core",
+						"description": "SUPPORT24.34\nMighty heroes fight at the forefront of battle.\nBefore the battle, in the Muster Armies step, for each leader and support unit in your army, you can select one friendly bodyguard unit that unit can lead. That unit will then lead that bodyguard unit for the battle and form an attached unit with it.\nUnless otherwise stated, each bodyguard unit can only have one leader unit and one support unit attached to it."
+					},
+					{
+						"name": "Demi-company Commander",
+						"type": "Datasheet",
+						"description": "When a friendly Captain unit uses its Strategic Acumen ability, you can use this ability. If you do, the selected combat doctrine is active for this unit until the start of your next Command phase."
+					},
+					{
+						"name": "Tactical Precision",
+						"type": "Datasheet",
+						"description": "This unit's attacks have [Lethal Hits: non-MONSTER/VEHICLE]."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Lieutenant",
+						"line": 1
+					}
+				],
+				"leader_data": {
+					"can_lead": [
+						"ASSAULT INTERCESSOR SQUAD",
+						"BLADEGUARD VETERAN SQUAD",
+						"COMPANY HEROES",
+						"CRUSADER SQUAD",
+						"DEATHWATCH VETERANS",
+						"DECIMUS KILL TEAM",
+						"DESOLATION SQUAD",
+						"FORTIS KILL TEAM",
+						"HELLBLASTER SQUAD",
+						"INFERNUS SQUAD",
+						"INNER CIRCLE COMPANIONS",
+						"INTERCESSOR SQUAD",
+						"STERNGUARD VETERAN SQUAD",
+						"SWORD BRETHREN SQUAD",
+						"TACTICAL SQUAD"
+					]
+				}
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 4,
+					"current_wounds": 4,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_CHAPLAIN_A": {
+			"id": "U_CHAPLAIN_A",
+			"squad_id": "U_CHAPLAIN_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Chaplain",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"CHAPLAIN",
+					"CHARACTER",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"TACTICUS"
+				],
+				"stats": {
+					"move": 6,
+					"toughness": 5,
+					"save": 3,
+					"wounds": 4,
+					"leadership": 5,
+					"objective_control": 1,
+					"invuln": 4
+				},
+				"points": 60,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Absolvor Bolt Pistol",
+						"type": "Ranged",
+						"range": "18",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-2",
+						"damage": "2",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Crozius Arcanum",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "5",
+						"weapon_skill": "2",
+						"strength": "6",
+						"ap": "-1",
+						"damage": "2",
+						"special_rules": "cleave 1",
+						"abilities": [
+							{
+								"id": "cleave",
+								"x": 1
+							}
+						]
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Leader",
+						"type": "Core",
+						"description": "The unit gains the Leader ability."
+					},
+					{
+						"name": "Litany of Hate",
+						"type": "Datasheet",
+						"description": "This unit's melee attacks have [Lance]."
+					},
+					{
+						"name": "Spiritual Leader",
+						"type": "Datasheet",
+						"description": "At the start of any phase, you can select one friendly battle-shocked ADEPTUS ASTARTES unit within 6\" of this model. That unit is no longer battle-shocked."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Chaplain",
+						"line": 1
+					}
+				],
+				"leader_data": {
+					"can_lead": [
+						"ASSAULT INTERCESSOR SQUAD",
+						"BLADEGUARD VETERAN SQUAD",
+						"CRUSADER SQUAD",
+						"DEATH COMPANY MARINES",
+						"DEATH COMPANY MARINES WITH BOLT RIFLES",
+						"DEATHWATCH VETERANS",
+						"DECIMUS KILL TEAM",
+						"FORTIS KILL TEAM",
+						"HELLBLASTER SQUAD",
+						"INFERNUS SQUAD",
+						"INNER CIRCLE COMPANIONS",
+						"INTERCESSOR SQUAD",
+						"STERNGUARD VETERAN SQUAD",
+						"SWORD BRETHREN SQUAD",
+						"TACTICAL SQUAD"
+					]
+				}
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 4,
+					"current_wounds": 4,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_LIBRARIAN_A": {
+			"id": "U_LIBRARIAN_A",
+			"squad_id": "U_LIBRARIAN_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Librarian",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"CHARACTER",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"LIBRARIAN",
+					"PSYKER",
+					"TACTICUS"
+				],
+				"stats": {
+					"move": 6,
+					"toughness": 5,
+					"save": 3,
+					"wounds": 4,
+					"leadership": 6,
+					"objective_control": 1
+				},
+				"points": 75,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Bolt Pistol",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Smite – Focused Witchfire",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "D3+3",
+						"ballistic_skill": "3",
+						"strength": "6",
+						"ap": "-2",
+						"damage": "2",
+						"special_rules": "devastating wounds, psychic, hazardous",
+						"abilities": [
+							{
+								"id": "devastating_wounds"
+							},
+							{
+								"id": "psychic"
+							},
+							{
+								"id": "hazardous"
+							}
+						]
+					},
+					{
+						"name": "Smite – Witchfire",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "D6",
+						"ballistic_skill": "3",
+						"strength": "6",
+						"ap": "-1",
+						"damage": "2",
+						"special_rules": "psychic",
+						"abilities": [
+							{
+								"id": "psychic"
+							}
+						]
+					},
+					{
+						"name": "Force Weapon",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "4",
+						"weapon_skill": "3",
+						"strength": "6",
+						"ap": "-2",
+						"damage": "2",
+						"special_rules": "psychic",
+						"abilities": [
+							{
+								"id": "psychic"
+							}
+						]
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Leader",
+						"type": "Core",
+						"description": "The unit gains the Leader ability."
+					},
+					{
+						"name": "Librarius",
+						"type": "Faction",
+						"description": "ADEPTUS ASTARTES PSYKER units with this ability have a psyker level of 1 or higher, specified in that unit's abilities. Each psychic ability has a psychic level of 1 or higher, specified in that ability's name.\nIn a battle round, a friendly ADEPTUS ASTARTES PSYKER unit can use a number of psychic abilities whose total psychic level does not exceed that PSYKER unit's psyker level.\nExample: In a battle round, a psyker level 3 PSYKER unit could use three psychic level 1 abilities, or one psychic level 1 ability and one psychic level 2 ability, or one psychic level 3 ability."
+					},
+					{
+						"name": "Librarian",
+						"type": "Datasheet",
+						"description": "This model has the psychic abilities listed in the Psychic Abilities section."
+					},
+					{
+						"name": "Psychic Hood",
+						"type": "Datasheet",
+						"description": "This unit has Feel No Pain 4+ against psychic attacks."
+					},
+					{
+						"name": "Veil of Time",
+						"type": "Datasheet",
+						"description": "When this unit is selected to make an advance move, if this unit is not battle-shocked, you can make a psychic roll for this unit by rolling one D6. If you do:\n• On a 1, this unit is battle-shocked.\n• This unit can change that advance roll to a 6."
+					},
+					{
+						"name": "Force Dome",
+						"type": "Datasheet",
+						"description": "In your Movement phase, if this unit is not battle-shocked, you can make a psychic roll for this unit by rolling one D6. If you do:\n• On a 1, this unit is battle-shocked.\n• This unit has 4+ InSv until the start of your next turn."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Librarian",
+						"line": 1
+					}
+				],
+				"leader_data": {
+					"can_lead": [
+						"ASSAULT INTERCESSOR SQUAD",
+						"DEATHWATCH VETERANS",
+						"DECIMUS KILL TEAM",
+						"DESOLATION SQUAD",
+						"DEVASTATOR SQUAD",
+						"FORTIS KILL TEAM",
+						"HELLBLASTER SQUAD",
+						"INFERNUS SQUAD",
+						"INNER CIRCLE COMPANIONS",
+						"INTERCESSOR SQUAD",
+						"STERNGUARD VETERAN SQUAD",
+						"TACTICAL SQUAD"
+					]
+				}
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 4,
+					"current_wounds": 4,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_INTERCESSOR_SQUAD_A": {
+			"id": "U_INTERCESSOR_SQUAD_A",
+			"squad_id": "U_INTERCESSOR_SQUAD_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Intercessor Squad",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"BATTLELINE",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"INTERCESSOR SQUAD",
+					"TACTICUS"
+				],
+				"stats": {
+					"move": 6,
+					"toughness": 5,
+					"save": 3,
+					"wounds": 2,
+					"leadership": 6,
+					"objective_control": 2
+				},
+				"points": 85,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Bolt Pistol",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Bolt Rifle – Focused Fire",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "6",
+						"ap": "-1",
+						"damage": "2",
+						"special_rules": "rapid fire 1, heavy",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 1
+							},
+							{
+								"id": "heavy"
+							}
+						]
+					},
+					{
+						"name": "Bolt Rifle – Saturation",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "assault, rapid fire 1",
+						"abilities": [
+							{
+								"id": "assault"
+							},
+							{
+								"id": "rapid_fire",
+								"x": 1
+							}
+						]
+					},
+					{
+						"name": "Grenade Launcher – Frag",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "4",
+						"ballistic_skill": "3",
+						"strength": "4",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "blast",
+						"abilities": [
+							{
+								"id": "blast"
+							}
+						]
+					},
+					{
+						"name": "Grenade Launcher – Krak",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "10",
+						"ap": "-2",
+						"damage": "3",
+						"special_rules": "rapid fire 1",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 1
+							}
+						]
+					},
+					{
+						"name": "Hand Flamer",
+						"type": "Ranged",
+						"range": "9",
+						"attacks": "3",
+						"ballistic_skill": "N/A",
+						"strength": "4",
+						"ap": "0",
+						"damage": "1",
+						"special_rules": "close quarters, torrent",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "torrent"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Standard",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "7",
+						"ap": "-2",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Supercharge",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "8",
+						"ap": "-3",
+						"damage": "2",
+						"special_rules": "close quarters, hazardous",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "hazardous"
+							}
+						]
+					},
+					{
+						"name": "Chainsword",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "5",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1"
+					},
+					{
+						"name": "Knives and Fists",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "0",
+						"damage": "1"
+					},
+					{
+						"name": "Power Fist",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "2"
+					},
+					{
+						"name": "Power Weapon",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "4",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "-2",
+						"damage": "1"
+					},
+					{
+						"name": "Thunder Hammer",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "4",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "3",
+						"special_rules": "devastating wounds",
+						"abilities": [
+							{
+								"id": "devastating_wounds"
+							}
+						]
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Bolter Discipline",
+						"type": "Datasheet",
+						"description": "In your Shooting phase, if any of the following apply, this unit's ranged attacks have +1 to hit rolls:\n• This unit is within range of an objective.\n• The target of that attack is within range of an objective."
+					},
+					{
+						"name": "Tactical Mainstay",
+						"type": "Datasheet",
+						"description": "• Being engaged/battle-shocked does not prevent this unit from being eligible to start an action.\n• When this unit starts an action, that action does not prevent this unit from being eligible to shoot."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Intercessor Sergeant",
+						"line": 1
+					},
+					{
+						"description": "4-9 Intercessor",
+						"line": 2
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m2",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m3",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m4",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m5",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_INTERCESSOR_SQUAD_B": {
+			"id": "U_INTERCESSOR_SQUAD_B",
+			"squad_id": "U_INTERCESSOR_SQUAD_B",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Intercessor Squad",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"BATTLELINE",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"INTERCESSOR SQUAD",
+					"TACTICUS"
+				],
+				"stats": {
+					"move": 6,
+					"toughness": 5,
+					"save": 3,
+					"wounds": 2,
+					"leadership": 6,
+					"objective_control": 2
+				},
+				"points": 85,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Bolt Pistol",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Bolt Rifle – Focused Fire",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "6",
+						"ap": "-1",
+						"damage": "2",
+						"special_rules": "rapid fire 1, heavy",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 1
+							},
+							{
+								"id": "heavy"
+							}
+						]
+					},
+					{
+						"name": "Bolt Rifle – Saturation",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "assault, rapid fire 1",
+						"abilities": [
+							{
+								"id": "assault"
+							},
+							{
+								"id": "rapid_fire",
+								"x": 1
+							}
+						]
+					},
+					{
+						"name": "Grenade Launcher – Frag",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "4",
+						"ballistic_skill": "3",
+						"strength": "4",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "blast",
+						"abilities": [
+							{
+								"id": "blast"
+							}
+						]
+					},
+					{
+						"name": "Grenade Launcher – Krak",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "10",
+						"ap": "-2",
+						"damage": "3",
+						"special_rules": "rapid fire 1",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 1
+							}
+						]
+					},
+					{
+						"name": "Hand Flamer",
+						"type": "Ranged",
+						"range": "9",
+						"attacks": "3",
+						"ballistic_skill": "N/A",
+						"strength": "4",
+						"ap": "0",
+						"damage": "1",
+						"special_rules": "close quarters, torrent",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "torrent"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Standard",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "7",
+						"ap": "-2",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Supercharge",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "8",
+						"ap": "-3",
+						"damage": "2",
+						"special_rules": "close quarters, hazardous",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "hazardous"
+							}
+						]
+					},
+					{
+						"name": "Chainsword",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "5",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1"
+					},
+					{
+						"name": "Knives and Fists",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "0",
+						"damage": "1"
+					},
+					{
+						"name": "Power Fist",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "2"
+					},
+					{
+						"name": "Power Weapon",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "4",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "-2",
+						"damage": "1"
+					},
+					{
+						"name": "Thunder Hammer",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "4",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "3",
+						"special_rules": "devastating wounds",
+						"abilities": [
+							{
+								"id": "devastating_wounds"
+							}
+						]
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Bolter Discipline",
+						"type": "Datasheet",
+						"description": "In your Shooting phase, if any of the following apply, this unit's ranged attacks have +1 to hit rolls:\n• This unit is within range of an objective.\n• The target of that attack is within range of an objective."
+					},
+					{
+						"name": "Tactical Mainstay",
+						"type": "Datasheet",
+						"description": "• Being engaged/battle-shocked does not prevent this unit from being eligible to start an action.\n• When this unit starts an action, that action does not prevent this unit from being eligible to shoot."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Intercessor Sergeant",
+						"line": 1
+					},
+					{
+						"description": "4-9 Intercessor",
+						"line": 2
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m2",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m3",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m4",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m5",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_ASSAULT_INTERCESSOR_SQUAD_A": {
+			"id": "U_ASSAULT_INTERCESSOR_SQUAD_A",
+			"squad_id": "U_ASSAULT_INTERCESSOR_SQUAD_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Assault Intercessor Squad",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"ASSAULT INTERCESSOR SQUAD",
+					"BATTLELINE",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"TACTICUS"
+				],
+				"stats": {
+					"move": 6,
+					"toughness": 5,
+					"save": 3,
+					"wounds": 2,
+					"leadership": 6,
+					"objective_control": 2
+				},
+				"points": 85,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Hand Flamer",
+						"type": "Ranged",
+						"range": "9",
+						"attacks": "3",
+						"ballistic_skill": "N/A",
+						"strength": "4",
+						"ap": "0",
+						"damage": "1",
+						"special_rules": "close quarters, torrent",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "torrent"
+							}
+						]
+					},
+					{
+						"name": "Heavy Bolt Pistol",
+						"type": "Ranged",
+						"range": "18",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Standard",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "7",
+						"ap": "-2",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Supercharge",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "8",
+						"ap": "-3",
+						"damage": "2",
+						"special_rules": "close quarters, hazardous",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "hazardous"
+							}
+						]
+					},
+					{
+						"name": "Chainsword",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "4",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1"
+					},
+					{
+						"name": "Power Fist",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "2"
+					},
+					{
+						"name": "Power Weapon",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "4",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "-2",
+						"damage": "1"
+					},
+					{
+						"name": "Thunder Hammer",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "4",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "3",
+						"special_rules": "devastating wounds",
+						"abilities": [
+							{
+								"id": "devastating_wounds"
+							}
+						]
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Targeted Intercession",
+						"type": "Datasheet",
+						"description": "If this unit made a charge move this turn, this unit's melee attacks have +1 S and AP."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Assault Intercessor Sergeant",
+						"line": 1
+					},
+					{
+						"description": "4-9 Assault Intercessor",
+						"line": 2
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m2",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m3",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m4",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m5",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_ASSAULT_INTERCESSOR_SQUAD_B": {
+			"id": "U_ASSAULT_INTERCESSOR_SQUAD_B",
+			"squad_id": "U_ASSAULT_INTERCESSOR_SQUAD_B",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Assault Intercessor Squad",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"ASSAULT INTERCESSOR SQUAD",
+					"BATTLELINE",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"TACTICUS"
+				],
+				"stats": {
+					"move": 6,
+					"toughness": 5,
+					"save": 3,
+					"wounds": 2,
+					"leadership": 6,
+					"objective_control": 2
+				},
+				"points": 85,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Hand Flamer",
+						"type": "Ranged",
+						"range": "9",
+						"attacks": "3",
+						"ballistic_skill": "N/A",
+						"strength": "4",
+						"ap": "0",
+						"damage": "1",
+						"special_rules": "close quarters, torrent",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "torrent"
+							}
+						]
+					},
+					{
+						"name": "Heavy Bolt Pistol",
+						"type": "Ranged",
+						"range": "18",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Standard",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "7",
+						"ap": "-2",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Supercharge",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "8",
+						"ap": "-3",
+						"damage": "2",
+						"special_rules": "close quarters, hazardous",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "hazardous"
+							}
+						]
+					},
+					{
+						"name": "Chainsword",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "4",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1"
+					},
+					{
+						"name": "Power Fist",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "2"
+					},
+					{
+						"name": "Power Weapon",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "4",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "-2",
+						"damage": "1"
+					},
+					{
+						"name": "Thunder Hammer",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "4",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "3",
+						"special_rules": "devastating wounds",
+						"abilities": [
+							{
+								"id": "devastating_wounds"
+							}
+						]
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Targeted Intercession",
+						"type": "Datasheet",
+						"description": "If this unit made a charge move this turn, this unit's melee attacks have +1 S and AP."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Assault Intercessor Sergeant",
+						"line": 1
+					},
+					{
+						"description": "4-9 Assault Intercessor",
+						"line": 2
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m2",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m3",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m4",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m5",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_HELLBLASTER_SQUAD_A": {
+			"id": "U_HELLBLASTER_SQUAD_A",
+			"squad_id": "U_HELLBLASTER_SQUAD_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Hellblaster Squad",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"EXPLOSIVES",
+					"HELLBLASTER SQUAD",
+					"IMPERIUM",
+					"INFANTRY",
+					"TACTICUS"
+				],
+				"stats": {
+					"move": 6,
+					"toughness": 5,
+					"save": 3,
+					"wounds": 2,
+					"leadership": 6,
+					"objective_control": 1
+				},
+				"points": 115,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Bolt Pistol",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Incinerator – Standard",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "7",
+						"ap": "-2",
+						"damage": "2",
+						"special_rules": "rapid fire 1, assault",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 1
+							},
+							{
+								"id": "assault"
+							}
+						]
+					},
+					{
+						"name": "Plasma Incinerator – Supercharge",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "8",
+						"ap": "-3",
+						"damage": "2",
+						"special_rules": "assault, rapid fire 1, hazardous",
+						"abilities": [
+							{
+								"id": "assault"
+							},
+							{
+								"id": "rapid_fire",
+								"x": 1
+							},
+							{
+								"id": "hazardous"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Standard",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "7",
+						"ap": "-2",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Supercharge",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "8",
+						"ap": "-3",
+						"damage": "2",
+						"special_rules": "close quarters, hazardous",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "hazardous"
+							}
+						]
+					},
+					{
+						"name": "Ceramite Fists",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "0",
+						"damage": "1"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Rites of Thermal Appeasement",
+						"type": "Datasheet",
+						"description": "This unit has +1 to hazard rolls made for its Plasma Incinerator and Plasma Pistol weapons."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Hellblaster Sergeant",
+						"line": 1
+					},
+					{
+						"description": "4-9 Hellblaster",
+						"line": 2
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m2",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m3",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m4",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m5",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_TERMINATOR_SQUAD_A": {
+			"id": "U_TERMINATOR_SQUAD_A",
+			"squad_id": "U_TERMINATOR_SQUAD_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Terminator Squad",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"DEATHWING",
+					"IMPERIUM",
+					"INFANTRY",
+					"TERMINATOR",
+					"TERMINATOR SQUAD"
+				],
+				"stats": {
+					"move": 5,
+					"toughness": 6,
+					"save": 2,
+					"wounds": 3,
+					"leadership": 6,
+					"objective_control": 1,
+					"invuln": 4
+				},
+				"points": 190,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Assault Cannon",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "6",
+						"ballistic_skill": "3",
+						"strength": "6",
+						"ap": "-2",
+						"damage": "1",
+						"special_rules": "sustained hits 1",
+						"abilities": [
+							{
+								"id": "sustained_hits",
+								"x": 1
+							}
+						]
+					},
+					{
+						"name": "Cyclone Missile Launcher – Frag",
+						"type": "Ranged",
+						"range": "36",
+						"attacks": "8",
+						"ballistic_skill": "3",
+						"strength": "4",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "blast",
+						"abilities": [
+							{
+								"id": "blast"
+							}
+						]
+					},
+					{
+						"name": "Cyclone Missile Launcher – Krak",
+						"type": "Ranged",
+						"range": "36",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "10",
+						"ap": "-2",
+						"damage": "D3+3"
+					},
+					{
+						"name": "Heavy Flamer",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "3",
+						"ballistic_skill": "N/A",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "torrent, blast",
+						"abilities": [
+							{
+								"id": "torrent"
+							},
+							{
+								"id": "blast"
+							}
+						]
+					},
+					{
+						"name": "Storm Bolter",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "rapid fire 2",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 2
+							}
+						]
+					},
+					{
+						"name": "Chainfist – Hunter",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "12",
+						"ap": "-2",
+						"damage": "3",
+						"special_rules": "hunter, hunter"
+					},
+					{
+						"name": "Chainfist – Standard",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "2",
+						"weapon_skill": "4",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "2"
+					},
+					{
+						"name": "Power Fist",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "8",
+						"ap": "-2",
+						"damage": "2"
+					},
+					{
+						"name": "Power Weapon",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "5",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "-2",
+						"damage": "1"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Deep Strike",
+						"type": "Core",
+						"description": "The unit has the Deep Strike ability."
+					},
+					{
+						"name": "Teleport Homer",
+						"type": "Datasheet",
+						"description": "At the start of the battle, you can set up one Teleport Homer token for this unit on the battlefield. If you do:\n• When you target this unit with the Rapid Ingress stratagem, you can use that Teleport Homer token. If you do, that use is -1 CP, but when resolving that stratagem, this unit must be set up within 3\" of that Teleport Homer token and not within 8\" of an enemy unit. That Teleport Homer token is then removed from the battlefield.\n• If an enemy unit ends a move within 1\" of that Teleport Homer token, that Teleport Homer token is removed from the battlefield."
+					},
+					{
+						"name": "Fury of the First",
+						"type": "Datasheet",
+						"description": "This unit's attacks that target a unit within 9\" of this unit have +1 AP."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Terminator Sergeant",
+						"line": 1
+					},
+					{
+						"description": "4-9 Terminator",
+						"line": 2
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m2",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m3",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m4",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m5",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_BLADEGUARD_VETERAN_SQUAD_A": {
+			"id": "U_BLADEGUARD_VETERAN_SQUAD_A",
+			"squad_id": "U_BLADEGUARD_VETERAN_SQUAD_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Bladeguard Veteran Squad",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"BLADEGUARD VETERAN SQUAD",
+					"DEATHWING",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"TACTICUS"
+				],
+				"stats": {
+					"move": 6,
+					"toughness": 5,
+					"save": 3,
+					"wounds": 3,
+					"leadership": 6,
+					"objective_control": 1,
+					"invuln": 4
+				},
+				"points": 90,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Heavy Bolt Pistol",
+						"type": "Ranged",
+						"range": "18",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Neo-volkite Pistol",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "0",
+						"damage": "2",
+						"special_rules": "close quarters, devastating wounds",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "devastating_wounds"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Standard",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "7",
+						"ap": "-2",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Pistol – Supercharge",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "8",
+						"ap": "-3",
+						"damage": "2",
+						"special_rules": "hazardous, close quarters",
+						"abilities": [
+							{
+								"id": "hazardous"
+							},
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Master-crafted Power Sword",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "4",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "-2",
+						"damage": "2"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Bladeguard",
+						"type": "Datasheet",
+						"description": "In the Fight phase, when this unit is selected to fight or when an enemy unit targets this unit, you can select one of the following:\n• This unit's melee attacks have +1 to hit rolls.\n• Or: Attacks that target this unit have -1 to hit rolls."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Bladeguard Veteran Sergeant",
+						"line": 1
+					},
+					{
+						"description": "2-5 Bladeguard Veteran",
+						"line": 2
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m2",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m3",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_INFILTRATOR_SQUAD_A": {
+			"id": "U_INFILTRATOR_SQUAD_A",
+			"squad_id": "U_INFILTRATOR_SQUAD_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Infiltrator Squad",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"INFILTRATOR SQUAD",
+					"PHOBOS",
+					"SMOKE"
+				],
+				"stats": {
+					"move": 8,
+					"toughness": 4,
+					"save": 3,
+					"wounds": 2,
+					"leadership": 6,
+					"objective_control": 1
+				},
+				"points": 85,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Bolt Pistol",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Marksman Bolt Carbine",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "rapid fire 1, precision",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 1
+							},
+							{
+								"id": "precision"
+							}
+						]
+					},
+					{
+						"name": "Ceramite Fists",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "0",
+						"damage": "1"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Infiltrators",
+						"type": "Core",
+						"description": "Once per battle, the unit has the Infiltrators ability."
+					},
+					{
+						"name": "Omni-scramblers",
+						"type": "Datasheet",
+						"description": "In your Shooting phase, you can select one visible enemy unit within 18\" of this unit. That unit is detected:\n• While a unit is detected, that unit has +3\" detection range."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Infiltrator Sergeant",
+						"line": 1
+					},
+					{
+						"description": "4-9 Infiltrator",
+						"line": 2
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m2",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m3",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m4",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m5",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 32,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_ELIMINATOR_SQUAD_A": {
+			"id": "U_ELIMINATOR_SQUAD_A",
+			"squad_id": "U_ELIMINATOR_SQUAD_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Eliminator Squad",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"ELIMINATOR SQUAD",
+					"EXPLOSIVES",
+					"IMPERIUM",
+					"INFANTRY",
+					"PHOBOS",
+					"SMOKE"
+				],
+				"stats": {
+					"move": 8,
+					"toughness": 4,
+					"save": 3,
+					"wounds": 2,
+					"leadership": 6,
+					"objective_control": 1
+				},
+				"points": 85,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Bolt Pistol",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "close quarters",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Bolt Sniper Rifle",
+						"type": "Ranged",
+						"range": "36",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "6",
+						"ap": "-2",
+						"damage": "3",
+						"special_rules": "heavy, precision",
+						"abilities": [
+							{
+								"id": "heavy"
+							},
+							{
+								"id": "precision"
+							}
+						]
+					},
+					{
+						"name": "Instigator Bolt Carbine",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "2",
+						"ballistic_skill": "2",
+						"strength": "5",
+						"ap": "-2",
+						"damage": "2",
+						"special_rules": "lethal hits, rapid fire 2, precision",
+						"abilities": [
+							{
+								"id": "lethal_hits"
+							},
+							{
+								"id": "rapid_fire",
+								"x": 2
+							},
+							{
+								"id": "precision"
+							}
+						]
+					},
+					{
+						"name": "Las Fusil",
+						"type": "Ranged",
+						"range": "36",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "10",
+						"ap": "-3",
+						"damage": "D3+3",
+						"special_rules": "heavy",
+						"abilities": [
+							{
+								"id": "heavy"
+							}
+						]
+					},
+					{
+						"name": "Ceramite Fists",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "0",
+						"damage": "1"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Infiltrators",
+						"type": "Core",
+						"description": "Once per battle, the unit has the Infiltrators ability."
+					},
+					{
+						"name": "Stealth",
+						"type": "Core",
+						"description": "The attacking unit gets -1 to Hit rolls."
+					},
+					{
+						"name": "Chameleoline Cloaks",
+						"type": "Datasheet",
+						"description": "This unit has -3\" detection range."
+					},
+					{
+						"name": "Special-issue Optics and Ammunition",
+						"type": "Datasheet",
+						"description": "In your Shooting phase, when this unit is selected to shoot, you can select one of the following:\n• This unit's ranged attacks have [Ignores Cover].\n• Or: Select one enemy unit within 24\" of this unit. That enemy unit has +6\" detection range until this unit has shot."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Eliminator Sergeant",
+						"line": 1
+					},
+					{
+						"description": "2 Eliminator",
+						"line": 2
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m2",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m3",
+					"wounds": 2,
+					"current_wounds": 2,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_REDEMPTOR_DREADNOUGHT_A": {
+			"id": "U_REDEMPTOR_DREADNOUGHT_A",
+			"squad_id": "U_REDEMPTOR_DREADNOUGHT_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Redemptor Dreadnought",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"DEATHWING",
+					"DREADNOUGHT",
+					"IMPERIUM",
+					"REDEMPTOR DREADNOUGHT",
+					"VEHICLE",
+					"WALKER"
+				],
+				"stats": {
+					"move": 8,
+					"toughness": 10,
+					"save": 2,
+					"wounds": 12,
+					"leadership": 6,
+					"objective_control": 4
+				},
+				"points": 170,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Fragstorm Grenade Launchers",
+						"type": "Ranged",
+						"range": "18",
+						"attacks": "6",
+						"ballistic_skill": "3",
+						"strength": "4",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "blast",
+						"abilities": [
+							{
+								"id": "blast"
+							}
+						]
+					},
+					{
+						"name": "Heavy Flamer",
+						"type": "Ranged",
+						"range": "12",
+						"attacks": "3",
+						"ballistic_skill": "N/A",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "blast, torrent",
+						"abilities": [
+							{
+								"id": "blast"
+							},
+							{
+								"id": "torrent"
+							}
+						]
+					},
+					{
+						"name": "Heavy Onslaught Gatling Cannon",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "12",
+						"ballistic_skill": "3",
+						"strength": "6",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "devastating wounds, sustained hits 2",
+						"abilities": [
+							{
+								"id": "devastating_wounds"
+							},
+							{
+								"id": "sustained_hits",
+								"x": 2
+							}
+						]
+					},
+					{
+						"name": "Icarus Rocket Pod",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "3",
+						"ballistic_skill": "3",
+						"strength": "6",
+						"ap": "-1",
+						"damage": "2",
+						"special_rules": "anti-fly 2+",
+						"abilities": [
+							{
+								"id": "anti",
+								"keyword": "FLY",
+								"threshold": 2
+							}
+						]
+					},
+					{
+						"name": "Macro Plasma Incinerator – Standard",
+						"type": "Ranged",
+						"range": "36",
+						"attacks": "D3+3",
+						"ballistic_skill": "3",
+						"strength": "9",
+						"ap": "-3",
+						"damage": "2",
+						"special_rules": "blast",
+						"abilities": [
+							{
+								"id": "blast"
+							}
+						]
+					},
+					{
+						"name": "Macro Plasma Incinerator – Supercharge",
+						"type": "Ranged",
+						"range": "36",
+						"attacks": "D3+3",
+						"ballistic_skill": "3",
+						"strength": "10",
+						"ap": "-4",
+						"damage": "3",
+						"special_rules": "blast, hazardous",
+						"abilities": [
+							{
+								"id": "blast"
+							},
+							{
+								"id": "hazardous"
+							}
+						]
+					},
+					{
+						"name": "Onslaught Gatling Cannon",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "8",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "devastating wounds",
+						"abilities": [
+							{
+								"id": "devastating_wounds"
+							}
+						]
+					},
+					{
+						"name": "Storm Bolters",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "4",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "rapid fire 4",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 4
+							}
+						]
+					},
+					{
+						"name": "Redemptor Fist",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "5",
+						"weapon_skill": "3",
+						"strength": "12",
+						"ap": "-3",
+						"damage": "D3+3"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Damaged: 1-4 Wounds Remaining",
+						"type": "Core",
+						"description": "DAMAGED24.39\nThis ability always takes the form Damaged X. While a model's remaining wounds are equal to or less than X, that model is damaged: while damaged, that model's attacks have -1 to hit rolls."
+					},
+					{
+						"name": "Deadly Demise D3",
+						"type": "Core",
+						"description": "Before this model is removed from play:\n  -> Roll one D6: on a 6+, each enemy unit within 6\" suffers D3 mortal wounds."
+					},
+					{
+						"name": "Duty Eternal",
+						"type": "Datasheet",
+						"description": "Attacks that target this unit with a S greater than this unit's T have -1 to wound rolls."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Redemptor Dreadnought",
+						"line": 1
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 12,
+					"current_wounds": 12,
+					"base_mm": 90,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_BALLISTUS_DREADNOUGHT_A": {
+			"id": "U_BALLISTUS_DREADNOUGHT_A",
+			"squad_id": "U_BALLISTUS_DREADNOUGHT_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Ballistus Dreadnought",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"BALLISTUS DREADNOUGHT",
+					"DEATHWING",
+					"DREADNOUGHT",
+					"IMPERIUM",
+					"VEHICLE",
+					"WALKER"
+				],
+				"stats": {
+					"move": 8,
+					"toughness": 10,
+					"save": 2,
+					"wounds": 12,
+					"leadership": 6,
+					"objective_control": 4
+				},
+				"points": 150,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Ballistus Lascannon",
+						"type": "Ranged",
+						"range": "48",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "12",
+						"ap": "-3",
+						"damage": "D3+3"
+					},
+					{
+						"name": "Ballistus Missile Launcher – Frag",
+						"type": "Ranged",
+						"range": "48",
+						"attacks": "D6+6",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "blast",
+						"abilities": [
+							{
+								"id": "blast"
+							}
+						]
+					},
+					{
+						"name": "Ballistus Missile Launcher – Krak",
+						"type": "Ranged",
+						"range": "48",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "10",
+						"ap": "-2",
+						"damage": "D3+3"
+					},
+					{
+						"name": "Storm Bolters",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "4",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "rapid fire 4",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 4
+							}
+						]
+					},
+					{
+						"name": "Armoured Feet",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "5",
+						"weapon_skill": "3",
+						"strength": "7",
+						"ap": "0",
+						"damage": "1"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Damaged: 1-4 Wounds Remaining",
+						"type": "Core",
+						"description": "DAMAGED24.39\nThis ability always takes the form Damaged X. While a model's remaining wounds are equal to or less than X, that model is damaged: while damaged, that model's attacks have -1 to hit rolls."
+					},
+					{
+						"name": "Deadly Demise D3",
+						"type": "Core",
+						"description": "Before this model is removed from play:\n  -> Roll one D6: on a 6+, each enemy unit within 6\" suffers D3 mortal wounds."
+					},
+					{
+						"name": "Ballistus Strike",
+						"type": "Datasheet",
+						"description": "This unit's ranged attacks that target an enemy unit within 24\" of this unit have [Sustained Hits 1]."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Ballistus Dreadnought",
+						"line": 1
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 12,
+					"current_wounds": 12,
+					"base_mm": 90,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_REPULSOR_A": {
+			"id": "U_REPULSOR_A",
+			"squad_id": "U_REPULSOR_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Repulsor",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"DEATHWING",
+					"FRAME",
+					"IMPERIUM",
+					"REPULSOR",
+					"SMOKE",
+					"TRANSPORT",
+					"VEHICLE"
+				],
+				"stats": {
+					"move": 10,
+					"toughness": 12,
+					"save": 3,
+					"wounds": 16,
+					"leadership": 6,
+					"objective_control": 5
+				},
+				"points": 190,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Defensive Array",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "18",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1"
+					},
+					{
+						"name": "Heavy Onslaught Gatling Cannon",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "12",
+						"ballistic_skill": "3",
+						"strength": "6",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "devastating wounds, sustained hits 2",
+						"abilities": [
+							{
+								"id": "devastating_wounds"
+							},
+							{
+								"id": "sustained_hits",
+								"x": 2
+							}
+						]
+					},
+					{
+						"name": "Hunter-slayer Missile",
+						"type": "Ranged",
+						"range": "48",
+						"attacks": "1",
+						"ballistic_skill": "2",
+						"strength": "14",
+						"ap": "-3",
+						"damage": "D3+3",
+						"special_rules": "indirect fire, one shot",
+						"abilities": [
+							{
+								"id": "indirect_fire"
+							},
+							{
+								"id": "one_shot"
+							}
+						]
+					},
+					{
+						"name": "Las-talon",
+						"type": "Ranged",
+						"range": "36",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "10",
+						"ap": "-3",
+						"damage": "D3+3"
+					},
+					{
+						"name": "Twin Heavy Bolter",
+						"type": "Ranged",
+						"range": "36",
+						"attacks": "3",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "2",
+						"special_rules": "rapid fire 2, sustained hits 1, twin linked",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 2
+							},
+							{
+								"id": "sustained_hits",
+								"x": 1
+							},
+							{
+								"id": "twin_linked"
+							}
+						]
+					},
+					{
+						"name": "Twin Lascannon",
+						"type": "Ranged",
+						"range": "48",
+						"attacks": "1",
+						"ballistic_skill": "3",
+						"strength": "12",
+						"ap": "-3",
+						"damage": "D3+3",
+						"special_rules": "twin linked",
+						"abilities": [
+							{
+								"id": "twin_linked"
+							}
+						]
+					},
+					{
+						"name": "Armoured Hull",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "6",
+						"weapon_skill": "4",
+						"strength": "8",
+						"ap": "0",
+						"damage": "1"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Damaged: 1-6 Wounds Remaining",
+						"type": "Core",
+						"description": "DAMAGED24.39\nThis ability always takes the form Damaged X. While a model's remaining wounds are equal to or less than X, that model is damaged: while damaged, that model's attacks have -1 to hit rolls."
+					},
+					{
+						"name": "Deadly Demise D6",
+						"type": "Core",
+						"description": "Before this model is removed from play:\n  -> Roll one D6: on a 6+, each enemy unit within 6\" suffers D6 mortal wounds."
+					},
+					{
+						"name": "Combat Embarkation",
+						"type": "Datasheet",
+						"description": "In your opponent's Charge phase, when an enemy unit has selected charge targets, you can select one friendly unengaged ADEPTUS ASTARTES unit that was one of those charge targets and is eligible to embark within this TRANSPORT. If every model in that unit is within 3\" of this TRANSPORT, that unit can embark within this TRANSPORT. That enemy unit can then select new charge targets for that charge move."
+					},
+					{
+						"name": "TRANSPORT",
+						"type": "Core",
+						"description": "This model has a transport capacity of 14 SPACE MARINES INFANTRY models. This model cannot transport models that are JUMP PACK models. Each GRAVIS model takes up the space of 2 models. Each TERMINATOR model takes up the space of 2 models."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Repulsor",
+						"line": 1
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 16,
+					"current_wounds": 16,
+					"base_mm": 100,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_GLADIATOR_LANCER_A": {
+			"id": "U_GLADIATOR_LANCER_A",
+			"squad_id": "U_GLADIATOR_LANCER_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Gladiator Lancer",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"FRAME",
+					"GLADIATOR LANCER",
+					"IMPERIUM",
+					"SMOKE",
+					"VEHICLE"
+				],
+				"stats": {
+					"move": 10,
+					"toughness": 10,
+					"save": 3,
+					"wounds": 12,
+					"leadership": 6,
+					"objective_control": 3
+				},
+				"points": 160,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Defensive Array",
+						"type": "Ranged",
+						"range": "24",
+						"attacks": "6",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "1",
+						"special_rules": "rapid fire 6",
+						"abilities": [
+							{
+								"id": "rapid_fire",
+								"x": 6
+							}
+						]
+					},
+					{
+						"name": "Laser Destroyer",
+						"type": "Ranged",
+						"range": "72",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "14",
+						"ap": "-3",
+						"damage": "D6+3",
+						"special_rules": "heavy",
+						"abilities": [
+							{
+								"id": "heavy"
+							}
+						]
+					},
+					{
+						"name": "Armoured Hull",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "4",
+						"strength": "6",
+						"ap": "0",
+						"damage": "1"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Damaged: 1-4 Wounds Remaining",
+						"type": "Core",
+						"description": "DAMAGED24.39\nThis ability always takes the form Damaged X. While a model's remaining wounds are equal to or less than X, that model is damaged: while damaged, that model's attacks have -1 to hit rolls."
+					},
+					{
+						"name": "Deadly Demise D3",
+						"type": "Core",
+						"description": "Before this model is removed from play:\n  -> Roll one D6: on a 6+, each enemy unit within 6\" suffers D3 mortal wounds."
+					},
+					{
+						"name": "Aquilon Optics",
+						"type": "Datasheet",
+						"description": "This unit's ranged attacks that target a MONSTER/VEHICLE unit can:\n• Re-roll one hit roll.\n• Re-roll one wound roll.\n• Re-roll one damage roll."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Gladiator Lancer",
+						"line": 1
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 12,
+					"current_wounds": 12,
+					"base_mm": 100,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		},
+		"U_INCEPTOR_SQUAD_A": {
+			"id": "U_INCEPTOR_SQUAD_A",
+			"squad_id": "U_INCEPTOR_SQUAD_A",
+			"owner": 1,
+			"status": "UNDEPLOYED",
+			"meta": {
+				"name": "Inceptor Squad",
+				"keywords": [
+					"ADEPTUS ASTARTES",
+					"FLY",
+					"GRAVIS",
+					"IMPERIUM",
+					"INCEPTOR SQUAD",
+					"INFANTRY",
+					"JUMP PACK"
+				],
+				"stats": {
+					"move": 10,
+					"toughness": 6,
+					"save": 3,
+					"wounds": 3,
+					"leadership": 6,
+					"objective_control": 1
+				},
+				"points": 130,
+				"is_warlord": false,
+				"enhancements": [],
+				"wargear": [],
+				"weapons": [
+					{
+						"name": "Assault Bolters",
+						"type": "Ranged",
+						"range": "18",
+						"attacks": "3",
+						"ballistic_skill": "3",
+						"strength": "5",
+						"ap": "-1",
+						"damage": "2",
+						"special_rules": "assault, twin linked, sustained hits 2, close quarters",
+						"abilities": [
+							{
+								"id": "assault"
+							},
+							{
+								"id": "twin_linked"
+							},
+							{
+								"id": "sustained_hits",
+								"x": 2
+							},
+							{
+								"id": "close_quarters"
+							}
+						]
+					},
+					{
+						"name": "Plasma Exterminators – Standard",
+						"type": "Ranged",
+						"range": "18",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "7",
+						"ap": "-2",
+						"damage": "2",
+						"special_rules": "assault, close quarters, twin linked",
+						"abilities": [
+							{
+								"id": "assault"
+							},
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "twin_linked"
+							}
+						]
+					},
+					{
+						"name": "Plasma Exterminators – Supercharge",
+						"type": "Ranged",
+						"range": "18",
+						"attacks": "2",
+						"ballistic_skill": "3",
+						"strength": "8",
+						"ap": "-3",
+						"damage": "3",
+						"special_rules": "close quarters, hazardous, assault, twin linked",
+						"abilities": [
+							{
+								"id": "close_quarters"
+							},
+							{
+								"id": "hazardous"
+							},
+							{
+								"id": "assault"
+							},
+							{
+								"id": "twin_linked"
+							}
+						]
+					},
+					{
+						"name": "Ceramite Fists",
+						"type": "Melee",
+						"range": "Melee",
+						"attacks": "3",
+						"weapon_skill": "3",
+						"strength": "5",
+						"ap": "0",
+						"damage": "1"
+					}
+				],
+				"abilities": [
+					{
+						"name": "Combat Doctrines",
+						"type": "Faction",
+						"description": "At the start of your Command phase, you can select one combat doctrine listed below. If you do, that combat doctrine is active for friendly ADEPTUS ASTARTES units with this ability until the start of your next Command phase.\nASSAULT DOCTRINEWhen this unit is selected to make an advance move, that advance move does not prevent this unit from being eligible to declare a charge.\nDEVASTATOR DOCTRINEThis unit's ranged attacks have [ASSAULT].\nTACTICAL DOCTRINEWhen this unit is selected to make a fall-back move, that fall-back move does not prevent this unit from being eligible to shoot and eligible to declare a charge.\nUnless otherwise stated:\n• You can only select each combat doctrine once per battle.\n• Only one combat doctrine can be active for each unit. If a rule makes a combat doctrine active for a unit, any combat doctrine previously active for that unit is no longer active for that unit."
+					},
+					{
+						"name": "Deep Strike",
+						"type": "Core",
+						"description": "The unit has the Deep Strike ability."
+					},
+					{
+						"name": "Meteoric Descent",
+						"type": "Datasheet",
+						"description": "If this unit made an ingress move this turn, this unit's ranged attacks have +1 to hit rolls."
+					},
+					{
+						"name": "Parabolic Jetleap",
+						"type": "Datasheet",
+						"description": "At the end of your opponent's Fight phase, if this unit is unengaged, you can place this unit in strategic reserves."
+					}
+				],
+				"unit_composition": [
+					{
+						"description": "1 Inceptor Sergeant",
+						"line": 1
+					},
+					{
+						"description": "2-5 Inceptor",
+						"line": 2
+					}
+				]
+			},
+			"models": [
+				{
+					"id": "m1",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m2",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				},
+				{
+					"id": "m3",
+					"wounds": 3,
+					"current_wounds": 3,
+					"base_mm": 40,
+					"position": null,
+					"alive": true,
+					"status_effects": []
+				}
+			]
+		}
+	}
+}

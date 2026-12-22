@@ -27,10 +27,17 @@
 // event has no set_phase split, so all of its net diffs are replayed by the new
 // phase's enter(); the outgoing exit() replays nothing.
 //
-// Limits: phases that call GameState.set_active_player themselves (Formations,
-// Scout, Redeployment in Godot) cannot be told apart from TurnManager by the
-// recording; a game that reaches those calls diverges here and the report says
-// where. A diff-goldens step with two set_phase batches (a nested synchronous
+// Phases that call GameState.set_active_player themselves cannot be told apart
+// from TurnManager by a v2 recording (no source per write). For the Scout phase
+// the split is by phase instead: TurnManager writes meta.active_player only when
+// SCOUT completes (_apply_first_turn_player, in the NEXT phase event), never on
+// entering it or during its actions, so every meta.active_player write in a step
+// recorded IN the Scout phase is ScoutPhase's own (ScoutPhase.gd _on_phase_enter
+// "first player has no scouts" switch, _check_phase_completion hand-over) and is
+// replayed (PHASE_OWNED_ACTIVE_PLAYER; first seen in the Space Marines / Space
+// Wolves batch, whose Scouts units move). Limits: Formations and Redeployment
+// also call set_active_player in Godot; no recording reaches those calls yet,
+// and a game that does diverges here and the report says where. A diff-goldens step with two set_phase batches (a nested synchronous
 // completion) is reported as unsupported; in a v2 bundle such a step cannot be
 // detected (no call order) and shows up as a phase_mismatch or hash_mismatch.
 
@@ -55,20 +62,25 @@ function isGameEndBatch(b: RecordedBatch): boolean {
 
 const FLAG_CLEAR_NET = new RegExp(`^units\\.[^.]+\\.flags\\.(${PHASE_SCOPED_UNIT_FLAGS.join('|')})$`);
 
-/** A change in a v2 NET diff list that the core makes itself (stripped, so the core must regenerate it). */
-export function machineOwnedNet(c: Change, inTail: boolean): boolean {
-  if (c.op === 'set' && (c.path === 'meta.phase' || c.path === 'meta.active_player')) return true;
+/** Phases whose own code sets meta.active_player while the core never does during them (see the header). */
+export const PHASE_OWNED_ACTIVE_PLAYER: ReadonlySet<number> = new Set([Phase.SCOUT]);
+
+/** A change in a v2 NET diff list that the core makes itself (stripped, so the core must regenerate it).
+ * `phase`: the phase the step was recorded in (an action's phase, or the phase a phase step entered). */
+export function machineOwnedNet(c: Change, inTail: boolean, phase?: number): boolean {
+  if (c.op === 'set' && c.path === 'meta.phase') return true;
+  if (c.op === 'set' && c.path === 'meta.active_player') return !(phase !== undefined && PHASE_OWNED_ACTIVE_PLAYER.has(phase));
   if (c.op === 'remove' && c.index === undefined && FLAG_CLEAR_NET.test(c.path)) return true;
   return inTail && c.op === 'set' && (c.path === 'meta.game_ended' || c.path === 'meta.winner');
 }
 
 /** Batches the phase code wrote (replayed); the core's own writes are dropped so the core must regenerate them. */
-function phaseOwned(batches: RecordedBatch[], inTail = false): Change[][] {
+function phaseOwned(batches: RecordedBatch[], inTail = false, phase?: number): Change[][] {
   // meta.game_ended/winner is core-owned only in the tail (PhaseManager._handle_game_end);
   // inside an END_SCORING action step it is ScoringPhase's own result.
   return batches
     .filter((b) => !MACHINE_SRCS.has(b.src) && !isFlagClear(b) && !(inTail && isGameEndBatch(b)))
-    .map((b) => (NET_DIFF_SRCS.has(b.src) ? b.changes.filter((c) => !machineOwnedNet(c, inTail)) : b.changes));
+    .map((b) => (NET_DIFF_SRCS.has(b.src) ? b.changes.filter((c) => !machineOwnedNet(c, inTail, phase)) : b.changes));
 }
 
 /** The winner the recording's tail wrote (diff goldens: the game-end batch; v2: the net meta.winner set). */
@@ -109,8 +121,8 @@ export class RecordedPlayback {
     return i < 0 ? { pre: [], post: batches } : { pre: batches.slice(0, i), post: batches.slice(i + 1) };
   }
 
-  #applyAll(tx: Tx, source: string, batches: RecordedBatch[], inTail = false): void {
-    for (const c of phaseOwned(batches, inTail)) tx.apply(source, c);
+  #applyAll(tx: Tx, source: string, batches: RecordedBatch[], inTail = false, phase?: number): void {
+    for (const c of phaseOwned(batches, inTail, phase)) tx.apply(source, c);
   }
 
   /** The outgoing phase's exit(): the next step's writes before set_phase. */
@@ -134,7 +146,7 @@ export class RecordedPlayback {
     if (step.phase !== phase) this.problems.push(`step ${step.step}: entered phase ${phase}, recording entered ${step.phase}`);
     const { pre, post } = this.#split(step);
     if (this.#exitDoneFor !== step.step) this.#applyAll(tx, 'phase_exit', pre);
-    this.#applyAll(tx, 'phase_enter', post);
+    this.#applyAll(tx, 'phase_enter', post, false, step.phase);
     tx.applyStrict('phase_enter', step.residual);
     this.next++;
     // Godot entered the following phase before any further action: the
@@ -151,7 +163,7 @@ export class RecordedPlayback {
       this.problems.push(`action ${actionType} does not match recorded step ${this.next} (${step?.kind} ${step?.action?.type ?? ''})`);
       return false;
     }
-    this.#applyAll(tx, 'mid_action', step.batches ?? []);
+    this.#applyAll(tx, 'mid_action', step.batches ?? [], false, step.phase);
     tx.applyStrict('mid_action', step.residual);
     this.next++;
     return true;
