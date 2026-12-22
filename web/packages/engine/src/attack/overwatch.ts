@@ -469,8 +469,8 @@ export function snapAvgValue(v: unknown): number {
 }
 
 /** _snap_profile_value: expected damage heuristic of one profile vs the target. */
-export function snapProfileValue(env: AttackEnv, weaponId: string, target: Dict, board: Dict): number {
-  const prof = profileOf(env, weaponId, board);
+export function snapProfileValue(env: AttackEnv, weaponId: string, target: Dict, board: Dict, profile?: Dict): number {
+  const prof = profile ?? profileOf(env, weaponId, board);
   const ts = str(get(get(get(target, 'meta', {}), 'stats', {}), 'toughness', 4));
   const t = isValidFloat(ts) ? Number(ts) : 4.0;
   const ss = str(get(prof, 'strength', 4));
@@ -486,8 +486,8 @@ export function snapProfileValue(env: AttackEnv, weaponId: string, target: Dict,
 }
 
 /** _snap_weapon_base_name: the profile name before " – " / " — " / " - ". */
-export function snapWeaponBaseName(env: AttackEnv, weaponId: string, board: Dict): string {
-  const name = str(get(profileOf(env, weaponId, board), 'name', weaponId));
+export function snapWeaponBaseName(env: AttackEnv, weaponId: string, board: Dict, profile?: Dict): string {
+  const name = str(get(profile ?? profileOf(env, weaponId, board), 'name', weaponId));
   for (const sep of [' – ', ' — ', ' - ']) {
     const idx = name.indexOf(sep);
     if (idx > 0) return name.substring(0, idx);
@@ -496,9 +496,9 @@ export function snapWeaponBaseName(env: AttackEnv, weaponId: string, board: Dict
 }
 
 /** _snap_is_close_quarters_weapon ([CLOSE-QUARTERS] or [PISTOL], 24.07 / 24.27). */
-export function snapIsCloseQuartersWeapon(env: AttackEnv, weaponId: string, board: Dict): boolean {
+export function snapIsCloseQuartersWeapon(env: AttackEnv, weaponId: string, board: Dict, profile?: Dict): boolean {
   if (isPistolWeapon(weaponId, board, env.tables)) return true;
-  const abilities = fromWeapon(profileOf(env, weaponId, board));
+  const abilities = fromWeapon(profile ?? profileOf(env, weaponId, board));
   return hasAbility(abilities, 'close_quarters') || hasAbility(abilities, 'pistol');
 }
 
@@ -516,6 +516,16 @@ export function buildSnapAssignments11e(env: AttackEnv, shooterUnitId: string, t
     loRange = getLoneOperativeRange(target);
   }
   const uw = getUnitWeapons(head, b, env.loadout);
+  // Perf (not in Godot): each weapon's profile built once for this call (it was rebuilt by every helper
+  // below, per bearer and per comparison). The profile is only read here, and a rebuild could not
+  // differ: the one write a build can make (D-CAT-3, into the weapon's own empty keywords array) is
+  // made by the first build, and that array is the one every profile of the weapon shares.
+  const profs = new Map<string, Dict>();
+  const pf = (wid: string): Dict => {
+    let p = profs.get(wid);
+    if (p === undefined) profs.set(wid, (p = profileOf(env, wid, b)));
+    return p;
+  };
   const eligibleCache = new Map<string, string[]>();
   const modelsFor = new Map<string, string[]>();
   for (const bearerId of Object.keys(uw)) {
@@ -531,24 +541,24 @@ export function buildSnapAssignments11e(env: AttackEnv, shooterUnitId: string, t
     const bestCq = new Map<string, string>();
     const bestOther = new Map<string, string>();
     for (const wid of uw[bearerId]) {
-      const prof = profileOf(env, wid, b);
+      const prof = pf(wid);
       if (isEmpty(prof) || str(get(prof, 'type', '')).toLowerCase() === 'melee') continue;
       if (!weaponProfileCanTarget(wid, target, b, env.tables)) continue;
       if (isOneShotWeapon(wid, b, env.tables) && hasFiredOneShot(headUnit, bearerId, wid)) continue;
       if (!eligibleCache.has(wid)) eligibleCache.set(wid, getEligibleShooterModels(head, wid, targetUnitId, b, env.targeting).eligible);
       if (!eligibleCache.get(wid)!.includes(bearerId)) continue;
-      const base = snapWeaponBaseName(env, wid, b);
-      const bucket = snapIsCloseQuartersWeapon(env, wid, b) ? bestCq : bestOther;
-      if (!bucket.has(base) || snapProfileValue(env, wid, target, b) > snapProfileValue(env, bucket.get(base)!, target, b)) bucket.set(base, wid);
+      const base = snapWeaponBaseName(env, wid, b, prof);
+      const bucket = snapIsCloseQuartersWeapon(env, wid, b, prof) ? bestCq : bestOther;
+      if (!bucket.has(base) || snapProfileValue(env, wid, target, b, prof) > snapProfileValue(env, bucket.get(base)!, target, b, pf(bucket.get(base)!))) bucket.set(base, wid);
     }
     const bu = resolveBearerUnit(headUnit, bearerId, b);
     let chosen: string[];
     if (isMonsterOrVehicle(!isEmpty(bu) ? bu : headUnit)) chosen = [...bestCq.values(), ...bestOther.values()];
     else {
       let cq = 0.0;
-      for (const w of bestCq.values()) cq += snapProfileValue(env, w, target, b);
+      for (const w of bestCq.values()) cq += snapProfileValue(env, w, target, b, pf(w));
       let other = 0.0;
-      for (const w of bestOther.values()) other += snapProfileValue(env, w, target, b);
+      for (const w of bestOther.values()) other += snapProfileValue(env, w, target, b, pf(w));
       chosen = other >= cq && bestOther.size > 0 ? [...bestOther.values()] : [...bestCq.values()];
     }
     for (const wid of chosen) {
