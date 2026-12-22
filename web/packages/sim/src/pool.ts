@@ -99,7 +99,7 @@ export function createPool(opts: PoolOptions): Executor {
         for (const r of msg.results) results[msg.option][r.index] = r;
         slot.busy = null;
         done += 1;
-        progress?.(done, shards.length);
+        progress?.(done, shards.length, results);
         if (done === shards.length) finish(null);
         else feed(slot);
       };

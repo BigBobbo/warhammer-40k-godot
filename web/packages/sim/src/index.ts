@@ -1,6 +1,6 @@
 // @w40k/sim: seeded play-outs and branch comparison over the engine pipeline.
 export { playOut, branch, REPORT_FORMAT } from './api.ts';
-export type { RunOptions, BranchOptions, PlayOutReport, BranchReport, OptionReport, RunMeta } from './api.ts';
+export type { RunOptions, PlayOutOptions, BranchOptions, PlayOutReport, BranchReport, OptionReport, RunMeta } from './api.ts';
 export { runPlayout, VALID_STOPS } from './run.ts';
 export type { Choice, PlayoutOptions, PlayoutResult, StopReason, TraceEntry } from './run.ts';
 export { inProcessExecutor, planShards, defaultChunk, runShard } from './executor.ts';

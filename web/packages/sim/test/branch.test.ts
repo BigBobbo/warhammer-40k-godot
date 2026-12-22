@@ -103,3 +103,16 @@ test('branch input validation', async () => {
   await assert.rejects(branch(root(), [allTo('cover'), allTo('cover')], { scenario, n: 1 }), /duplicate/);
   await assert.rejects(branch(root(), [allTo('cover')], { scenario, n: 1, baseline: 'nope' }), /baseline/);
 });
+
+test('onPartial: provisional reports while running, every option advancing evenly; the final report is unchanged', async () => {
+  const seen: Array<{ done: number; ns: number[] }> = [];
+  const opts = { scenario, n: 20, seeds: { base: 6 }, policy: 'random' as const };
+  const choices = [allTo('cover'), allTo('objective')];
+  const { inProcessExecutor } = await import('../src/index.ts');
+  const rep = await branch(root(), choices, { ...opts, executor: inProcessExecutor({ chunk: 5 }), onPartial: (r, done) => seen.push({ done, ns: r.options.map((o) => o.summary.n) }) });
+  assert.deepEqual(seen.map((s) => s.ns), [[5, 0], [5, 5], [10, 5], [10, 10], [15, 10], [15, 15], [20, 15]]);
+  assert.deepEqual(rep, await branch(root(), choices, opts));
+  let pp = 0;
+  await playOut(root(), { ...opts, executor: inProcessExecutor({ chunk: 4 }), onPartial: (r) => { pp += 1; assert.ok(r.summary.n < 20); } });
+  assert.equal(pp, 4);
+});

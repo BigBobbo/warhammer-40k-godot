@@ -21,8 +21,11 @@ export interface RunSpec {
   opts: PlayoutOptions;
 }
 
-/** Called after each finished shard. */
-export type Progress = (done: number, total: number) => void;
+/**
+ * Called after each finished shard with the results so far
+ * (results[option][seedIndex], undefined where a play-out has not run yet).
+ */
+export type Progress = (done: number, total: number, results: ReadonlyArray<ReadonlyArray<PlayoutResult | undefined>>) => void;
 
 export interface Executor {
   /** Worker count (1 for in-process). */
@@ -86,7 +89,7 @@ export function inProcessExecutor(opts: { chunk?: number } = {}): Executor {
         const rs = runShard(scenario, { ...spec, state }, sh);
         for (const r of rs) results[sh.option][r.index] = r;
         done += 1;
-        progress?.(done, shards.length);
+        progress?.(done, shards.length, results);
       }
       return results;
     },

@@ -77,33 +77,55 @@ function playoutOpts(o: RunOptions): PlayoutOptions {
   return out;
 }
 
-function metaOf(state: State, o: RunOptions, seeds: number[]): RunMeta {
+function metaOf(state: State, o: RunOptions, seeds: number[], rootHash = computeStateHash(state)): RunMeta {
   const meta: RunMeta = {
     scenario: isScenarioRef(o.scenario) ? o.scenario : { object: o.scenario.id },
     seeds,
     opts: playoutOpts(o),
-    rootHash: computeStateHash(state),
+    rootHash,
   };
   if (o.policy !== undefined) meta.policy = o.policy;
   return meta;
 }
 
-async function execute(state: State, choices: Array<Choice | null>, o: RunOptions, seeds: number[]): Promise<PlayoutResult[][]> {
+/** The results that have run so far, in index order. */
+function ran(rs: ReadonlyArray<PlayoutResult | undefined>): PlayoutResult[] {
+  return rs.filter((r): r is PlayoutResult => r !== undefined);
+}
+
+async function execute(state: State, choices: Array<Choice | null>, o: RunOptions, seeds: number[], partial?: Progress): Promise<PlayoutResult[][]> {
   const executor = o.executor ?? inProcessExecutor();
+  const progress: Progress | undefined =
+    o.progress || partial
+      ? (done, total, results) => {
+          o.progress?.(done, total, results);
+          if (done < total) partial?.(done, total, results);
+        }
+      : undefined;
   try {
-    return await executor.run({ scenario: o.scenario, policy: o.policy, state, choices, seeds, opts: playoutOpts(o) }, o.progress);
+    return await executor.run({ scenario: o.scenario, policy: o.policy, state, choices, seeds, opts: playoutOpts(o) }, progress);
   } finally {
     if (o.executor === undefined) await executor.close();
   }
 }
 
+export interface PlayOutOptions extends RunOptions {
+  /** Provisional report after each shard (results so far; summary.n < n until the end). Not called for the final report. */
+  onPartial?: (report: PlayOutReport, done: number, total: number) => void;
+}
+
 /** Play the state out n times (one per seed) and summarise. */
-export async function playOut(state: State, o: RunOptions): Promise<PlayOutReport> {
+export async function playOut(state: State, o: PlayOutOptions): Promise<PlayOutReport> {
   const seeds = resolveSeeds(o.seeds ?? { base: 0 }, o.n);
-  const [results] = await execute(state, [null], o, seeds);
-  const report: PlayOutReport = { format: REPORT_FORMAT, kind: 'playout', meta: metaOf(state, o, seeds), summary: summarize(results) };
-  if (o.keepResults !== false) report.results = results;
-  return report;
+  const meta = metaOf(state, o, seeds);
+  const build = (results: PlayoutResult[]): PlayOutReport => {
+    const report: PlayOutReport = { format: REPORT_FORMAT, kind: 'playout', meta, summary: summarize(results) };
+    if (o.keepResults !== false) report.results = results;
+    return report;
+  };
+  const onPartial = o.onPartial;
+  const [results] = await execute(state, [null], o, seeds, onPartial ? (d, t, rs) => onPartial(build(ran(rs[0])), d, t) : undefined);
+  return build(results);
 }
 
 export interface BranchOptions extends RunOptions {
@@ -111,6 +133,8 @@ export interface BranchOptions extends RunOptions {
   perspective?: 1 | 2;
   /** Option id the others are compared with (default: the first option). */
   baseline?: string;
+  /** Provisional report after each shard (shards go round-robin over options, so every option advances evenly). */
+  onPartial?: (report: BranchReport, done: number, total: number) => void;
 }
 
 /**
@@ -131,16 +155,20 @@ export async function branch(state: State, choices: readonly Choice[], o: Branch
   const ap = Number(state.meta?.active_player);
   const perspective: 1 | 2 = o.perspective ?? (ap === 2 ? 2 : 1);
   const seeds = resolveSeeds(o.seeds ?? { base: 0 }, o.n);
-  const all = await execute(state, choices.slice(), o, seeds);
-
+  const meta = { ...metaOf(state, o, seeds), perspective, baseline: baselineId };
   const metrics: PairedMetric[] = ['score', 'vpMargin', 'kills', 'losses', 'pointsMargin'];
-  const options: OptionReport[] = choices.map((c, i) => {
-    const summary = summarize(all[i]);
-    const rep: OptionReport = { id: c.id, summary, view: sideView(summary, perspective) };
-    if (c.label !== undefined) rep.label = c.label;
-    if (i !== b) rep.vsBaseline = Object.fromEntries(metrics.map((m) => [m, paired(all[b], all[i], perspective, m)])) as Record<PairedMetric, PairedDiff>;
-    if (o.keepResults !== false) rep.results = all[i];
-    return rep;
-  });
-  return { format: REPORT_FORMAT, kind: 'branch', meta: { ...metaOf(state, o, seeds), perspective, baseline: baselineId }, options };
+  const build = (all: PlayoutResult[][]): BranchReport => {
+    const options: OptionReport[] = choices.map((c, i) => {
+      const summary = summarize(all[i]);
+      const rep: OptionReport = { id: c.id, summary, view: sideView(summary, perspective) };
+      if (c.label !== undefined) rep.label = c.label;
+      if (i !== b) rep.vsBaseline = Object.fromEntries(metrics.map((m) => [m, paired(all[b], all[i], perspective, m)])) as Record<PairedMetric, PairedDiff>;
+      if (o.keepResults !== false) rep.results = all[i];
+      return rep;
+    });
+    return { format: REPORT_FORMAT, kind: 'branch', meta, options };
+  };
+  const onPartial = o.onPartial;
+  const all = await execute(state, choices.slice(), o, seeds, onPartial ? (d, t, rs) => onPartial(build(rs.map(ran)), d, t) : undefined);
+  return build(all);
 }
