@@ -12,6 +12,8 @@
 **/node_modules
 web/dist
 web/dist-next
+web/dist.tmp
+web/dist.old
 web/.build
 **/test-results
 **/screenshots

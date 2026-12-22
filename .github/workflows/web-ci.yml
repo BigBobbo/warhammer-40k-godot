@@ -10,7 +10,8 @@
 # Jobs:
 #   unit (1..4)  node --test shards of the builder, calc, terrain and static suites, the parser
 #                test, and the web/packages tests. Each suite writes its own TAP file for the guard.
-#   build        stub until S5 (kept so the job name is stable for branch protection).
+#   build        web/: lint (ESLint + import boundaries), typecheck, build-tool tests, npm run build
+#                (web/dist + check-dist) and the calc release fixture (web/dist-next); uploads both.
 #   smoke        server/tests/smoke.sh against a local relay: the same script the deploy runs
 #                against production after each deploy, so it cannot rot unnoticed.
 #   docker-smoke the production image (server/Dockerfile, built from the repo root as Fly builds it)
@@ -144,12 +145,62 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: Stub (web/ build arrives in Phase 0 S5)
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # S5: lint (ESLint + the import-boundary check), typecheck, the build-tool tests, then the build:
+      # one Vite build per app into web/dist + check-dist (tools/build-all.mjs), and the calc release
+      # fixture into web/dist-next (9.9.9, plus the chunk-name stability check). Until the apps move
+      # (S6-S8) there is no app to build: dist is empty and check-dist passes vacuously.
+      - name: Install web deps
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: cd web && npm ci
+
+      - name: Lint (ESLint, import boundaries)
+        run: cd web && npm run lint
+
+      - name: Typecheck
+        run: cd web && npm run typecheck
+
+      - name: Build-tool tests
+        run: cd web && npm run test:tools
+
+      - name: Build web/dist
+        run: cd web && npm run build
+
+      - name: Build the release fixture (web/dist-next)
+        run: cd web && npm run build:release-fixture
+
+      # web/.build/stamp: the e2e jobs' ensure-built then sees this web/dist as current.
+      - name: Record the build stamp
+        run: cd web && node tools/e2e/ensure-built.mjs --record
+
+      # One tar keeps the layout exact (an empty dist/ or a missing dist-next/ would otherwise move the
+      # artifact root). Source maps stay in it (A5) and out of the Docker image.
+      - name: Pack web/dist, web/dist-next, web/.build
         run: |
-          echo "Nothing to build yet: the apps are served as-is from server/public."
-          echo "Phase 0 S5 turns this into: cd web && npm ci && npm run lint && npm run typecheck && npm run build && npm run build:release-fixture"
+          cd web
+          mkdir -p dist dist-next .build
+          tar -cf "$RUNNER_TEMP/web-dist.tar" dist dist-next .build
+          tar -tf "$RUNNER_TEMP/web-dist.tar" | head -50
+
+      - name: Upload web/dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/web-dist.tar
+          if-no-files-found: error
+          retention-days: 7
 
   smoke:
     name: smoke (local relay)
@@ -233,6 +284,17 @@ jobs:
         run: |
           (cd server && npm ci)
           (cd web && npm ci)
+
+      # The build job's web/dist (and dist-next, .build/stamp): the e2e entry points (ensure-built) find
+      # it current and do not rebuild. The relay serves it once the apps move (S6 on).
+      - name: Download web/dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/web-dist
+
+      - name: Unpack web/dist
+        run: tar -C web -xf "$RUNNER_TEMP/web-dist/web-dist.tar" && ls -la web/dist web/.build
 
       - name: Playwright version
         id: pw
