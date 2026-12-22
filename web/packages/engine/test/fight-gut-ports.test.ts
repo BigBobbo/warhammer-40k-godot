@@ -248,3 +248,103 @@ test('test_fight_selection_no_dupe_ff_11e: Fights First units are not repeated i
   assert.ok(rem['2'].includes('U_DEFENDER') && rem['2'].includes('U_DEFENDER2'), JSON.stringify(rem));
 });
 
+
+// ── test_consolidate_objective_choice_11e.gd ───────────────────────────
+
+import { consolidationContext, checkConsolidationModelMove, consolidationStepData } from '../src/phases/fight/preview.ts';
+import { beginConsolidationStep } from '../src/phases/fight/flow.ts';
+import { readFileSync } from 'node:fs';
+import { GENERATED_DIR } from '../src/data/build.ts';
+import { TerrainLayouts } from '../src/data/terrain/index.ts';
+import type { TerrainLayoutFiles } from '../src/data/terrain/index.ts';
+import { modelDistanceToObjectivePx } from '../src/missions/objectiveRange.ts';
+import { stateTerrainPieces } from '../src/missions/util.ts';
+import { modelEdgeToPointPx } from '../src/missions/objectiveRange.ts';
+
+test('test_consolidate_objective_choice_11e: the player picks the objective of an Objective Consolidation (12.08)', () => {
+  const objectives = [
+    { id: 'obj_home_1', position: pos(400, 400), radius_mm: 40, zone: 'player1' },
+    { id: 'obj_center', position: pos(600, 400), radius_mm: 40, zone: 'no_mans_land' },
+    { id: 'obj_far', position: pos(1600, 400), radius_mm: 40, zone: 'no_mans_land' },
+  ];
+  const mk = (id: string, owner: number, x: number, y: number, flags: Obj): Obj => ({
+    id, owner, status: 2, flags,
+    meta: { name: id, keywords: ['INFANTRY'], stats: { move: 6, wounds: 1, objective_control: 2 } },
+    models: [{ id: `${id}_0`, alive: true, wounds: 1, current_wounds: 1, base_mm: 32, base_type: 'circular', rotation: 0.0, position: { x, y } }],
+  });
+  const g = fightGame({ U_A: mk('U_A', 1, 520, 400, { was_eligible_to_fight: true }), U_B: mk('U_B', 2, 1600, 1600, {}) }, { objectives });
+  g.exec({ type: 'END_PILE_IN', player: 1 });
+  g.exec({ type: 'END_PILE_IN', player: 2 });
+  g.state.units.U_A.flags.was_eligible_to_fight = true;
+  const tmpl = getMoveType('consolidation') as unknown as { objectiveCandidatesScored: Function; beforeMoving: Function };
+  const env = g.rt().moveEnv;
+  assert.ok(g.state.board.objectives[0].id === 'obj_home_1' && g.state.board.objectives[1].id === 'obj_center');
+  const scored = tmpl.objectiveCandidatesScored.call(tmpl, env, 'U_A', g.state) as Obj[];
+  assert.deepEqual(scored.map((e) => e.id), ['obj_center', 'obj_home_1']);
+  const dC = scored[0].distance_px / 40;
+  const dH = scored[1].distance_px / 40;
+  assert.ok(Math.abs(dC - 0.58) < 0.1 && Math.abs(dH - 1.58) < 0.1, `center=${dC} home=${dH}`);
+  assert.equal(tmpl.beforeMoving.call(tmpl, env, 'U_A', g.state, null, { mode: 'objective' }).objective, 'obj_center');
+  assert.equal(tmpl.beforeMoving.call(tmpl, env, 'U_A', g.state, null, { mode: 'objective', chosen_objective: 'obj_home_1' }).objective, 'obj_home_1');
+  assert.equal(tmpl.beforeMoving.call(tmpl, env, 'U_A', g.state, null, { mode: 'objective', chosen_objective: 'obj_far' }).objective, 'obj_center');
+
+  const cDef = consolidationContext(g.ctx, g.state, 'U_A');
+  assert.equal(cDef.mode, 'objective');
+  assert.equal(cDef.objective, 'obj_center');
+  const opts = cDef.objective_options as Obj[];
+  assert.ok(opts.length === 2 && opts[0].id === 'obj_center' && opts[1].id === 'obj_home_1', JSON.stringify(opts));
+  assert.ok(opts[0].label === 'CENTER' && opts[1].label === 'HOME 1', JSON.stringify(opts));
+  assert.deepEqual(cDef.objective_position, { x: 600, y: 400 });
+  const cHome = consolidationContext(g.ctx, g.state, 'U_A', 'obj_home_1');
+  assert.equal(cHome.objective, 'obj_home_1');
+  assert.deepEqual(cHome.objective_position, { x: 400, y: 400 });
+
+  const towardCenter = pos(640, 400);
+  assert.ok(checkConsolidationModelMove(g.ctx, g.state, 'U_A', '0', towardCenter as { x: number; y: number }, cDef).allowed, 'drag onto CENTER is allowed while CENTER is selected');
+  assert.ok(!checkConsolidationModelMove(g.ctx, g.state, 'U_A', '0', towardCenter as { x: number; y: number }, cHome).allowed, 'the same drag is refused while HOME 1 is selected');
+
+  // fp._begin_consolidation_step_11e() — driven as Godot's test does, on the live members
+  g.live((rt) => beginConsolidationStep(rt));
+  assert.equal(g.fp().consolidation_step_11e, STEP_ACTIVE);
+  assert.equal(g.fp().consolidating_player_11e, 1);
+  const row = (consolidationStepData(g.ctx, g.state, ['U_A']).eligible_units as Obj).U_A;
+  assert.ok(row.mode === 'objective' && row.objective_label === 'CENTER', JSON.stringify(row));
+
+  const move = { type: 'CONSOLIDATE', unit_id: 'U_A', movements: { '0': towardCenter }, player: 1 };
+  assert.ok(V.validateConsolidate(g.rt(), move).valid, 'move onto CENTER is valid by default');
+  assert.ok(!V.validateConsolidate(g.rt(), { ...move, chosen_objective: 'obj_home_1' }).valid, 'the same move is rejected when HOME 1 is selected');
+  const vbad = V.validateConsolidate(g.rt(), { ...move, chosen_objective: 'obj_far' });
+  assert.ok(!vbad.valid && errs(vbad).includes('12.08'), errs(vbad));
+  const r = g.exec({ type: 'CONSOLIDATE', unit_id: 'U_A', movements: { '0': pos(480, 400) }, player: 1, chosen_objective: 'obj_home_1' });
+  assert.ok(r.success, JSON.stringify(r));
+  assert.equal(Number(g.state.units.U_A.models[0].position.x), 480.0);
+
+  // 6: a TERRAIN-HOSTED objective is ranked by its AREA (14.01)
+  const layouts = new TerrainLayouts(JSON.parse(readFileSync(GENERATED_DIR + 'terrain-layouts.json', 'utf8')) as TerrainLayoutFiles);
+  const lay = layouts.load('take_and_hold_mirror_1');
+  const objs: Obj[] = (lay.layout_objectives as Obj[]).map((o) => ({
+    id: String(o.id ?? ''),
+    position: { x: Math.fround(Number(o.position[0]) * 40), y: Math.fround(Number(o.position[1]) * 40) },
+    radius_mm: Math.trunc(Number(o.radius_mm ?? 40)),
+    zone: String(o.zone ?? 'no_mans_land'),
+    source_pieces: [...(o.source_pieces ?? [])],
+  }));
+  objs.push({ id: 'obj_nml_9', position: { x: 9.5 * 40, y: 30.0 * 40 }, radius_mm: 40, zone: 'no_mans_land', source_pieces: [] });
+  g.state.board.objectives = objs;
+  g.state.board.terrain_features = lay.terrain_features;
+  g.state.units = {
+    U_STOMPA: { id: 'U_STOMPA', owner: 1, status: 2, flags: { was_eligible_to_fight: true }, meta: { name: 'Stompa', keywords: ['VEHICLE', 'TITANIC'], stats: { move: 8, wounds: 30 } }, models: [{ id: 'm0', alive: true, wounds: 30, current_wounds: 30, base_mm: 180, base_type: 'circular', rotation: 0.0, position: { x: 14.5 * 40, y: 30.0 * 40 } }] },
+  };
+  const sm = g.state.units.U_STOMPA.models[0];
+  const center = objs.find((o) => o.id === 'obj_center')!;
+  const nml9 = objs.find((o) => o.id === 'obj_nml_9')!;
+  const feats = stateTerrainPieces(g.state);
+  const dRuin = modelDistanceToObjectivePx(sm, center, feats) / 40;
+  const dDot = modelEdgeToPointPx(sm, center.position) / 40;
+  const dNml9 = modelDistanceToObjectivePx(sm, nml9, feats) / 40;
+  assert.ok(dRuin < 0.01 && dDot > 3.0, `area=${dRuin} dot=${dDot}`);
+  assert.ok(dNml9 < dDot, `nml9=${dNml9} dot=${dDot}`);
+  const scoredT = (tmpl.objectiveCandidatesScored.call(tmpl, g.rt().moveEnv, 'U_STOMPA', g.state) as Obj[]).map((e) => e.id);
+  assert.ok(scoredT.length > 0 && scoredT[0] === 'obj_center', JSON.stringify(scoredT));
+  assert.ok(scoredT.includes('obj_nml_9'), JSON.stringify(scoredT));
+});

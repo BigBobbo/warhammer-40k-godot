@@ -1176,7 +1176,7 @@ export function consolidationObjectiveLabel(objId: string): string {
 }
 
 /** _build_consolidation_step_data_11e (mode assessed on the folded board). */
-function buildConsolidationStepData(rt: FightRt, eligible: string[]): Dict {
+export function buildConsolidationStepData(rt: FightRt, eligible: string[]): Dict {
   const units: Dict = {};
   const tmpl = getMoveType('consolidation') as ConsolidationMove | null;
   for (const uid of eligible) {

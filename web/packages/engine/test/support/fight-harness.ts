@@ -41,6 +41,8 @@ export interface FightGame {
   validate(action: Action): { valid: boolean; errors?: string[] };
   /** A throwaway working copy for calling one phase function (`fp._validate_pile_in` …). */
   rt(): FightRt;
+  /** Call phase functions on a live working copy (writes flushed), like a Godot test calling fp._x(). */
+  live<T>(f: (rt: FightRt) => T): T;
   available(): Obj[];
   /** dispatch results kept for assertions on events / batches */
   last: DispatchResult | null;
@@ -103,6 +105,12 @@ export function fightGame(units: Obj, opts: FightGameOptions = {}): FightGame {
       const rt = new FightRt(ctx, state, new Tx(state), SPEC);
       rt.dead = true;
       return rt;
+    },
+    live(f) {
+      const rt = new FightRt(ctx, state, new Tx(state), SPEC);
+      const r = f(rt);
+      rt.flush();
+      return r;
     },
     available: () => fightAvailableActionsFor(ctx, state),
   };

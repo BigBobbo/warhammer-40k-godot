@@ -334,3 +334,4 @@ export function fightAvailableActionsFor(ctx: EngineContext, state: State): Dict
 
 export { FightRt, STEP_ACTIVE };
 export { combatants, endFightStatus, unfoughtEligibleUnits, consolidationObjectiveLabel } from './flow.ts';
+export * from './preview.ts';
