@@ -16,7 +16,6 @@ import * as ML from '../../../rules/modifier-ledger.ts';
 import { rollVariableCharacteristic } from '../../../rules/dice.ts';
 import type { DiceRng } from '../../../rules/dice.ts';
 import { getFactionStratagemsForPlayer } from '../../../stratagems/registry.ts';
-import { codexApplyAsList } from '../../dispatcher.ts';
 import { CUSTODES_DISPATCHER } from '../../stratagem-dispatchers.ts';
 import type { CodexStratagemGroup } from '../../dispatcher.ts';
 import type { CodexHooks, HookEnv } from '../../hooks.ts';
@@ -205,7 +204,8 @@ export function registerCustodesStratagems(codex: CodexHooks): CodexHooks {
   codex.register('is_implemented', (_e, strat) => D.handles(strat) && D.isImplemented(strat), S('is_implemented'));
   codex.register('eligible_targets', (e, strat, player, windowId, ctx) => (D.handles(strat) ? D.eligibleTargets(e, strat, player, windowId, dictOr(ctx)) : []), S('eligible_targets'));
   codex.register('validate', (e, strat, player, target, ctx) => (D.handles(strat) ? (D.validate(e, strat, player, target, dictOr(ctx)) as Dict) : undefined), S('validate'));
-  codex.register('apply', (e, strat, target, ctx) => (D.handles(strat) ? codexApplyAsList(D.apply(e, strat, target, dictOr(ctx))) : []), S('apply'));
+  // `first` (one owning dispatcher): Array | {diffs, followup} for Custodes rows, undefined for the others.
+  codex.register('apply', (e, strat, target, ctx) => (D.handles(strat) ? (D.apply(e, strat, target, dictOr(ctx)) as never) : undefined), S('apply'));
   codex.register('clear', (e, strat, unitId) => (D.handles(strat) ? D.clear(e, strat, unitId) : []), S('clear'));
   codex.register('cp_cost_for', (_e, strat, ctx) => (D.handles(strat) ? D.cpCostFor(strat, dictOr(ctx)) : 0), S('cp_cost_for'));
   codex.register('variant_label', (_e, strat, variantId) => (D.handles(strat) ? D.variantLabel(strat, variantId) : undefined), S('variant_label'));
@@ -234,7 +234,8 @@ export function registerCustodesStratagems(codex: CodexHooks): CodexHooks {
   codex.register('restrict_fight_candidates', (e, player, candidates) => restrictFightCandidates(e, player, candidates), S('restrict_fight_candidates'));
   codex.register('pile_in_inches', (e, unitId) => Fight.pileInInches(e.state, unitId), S('pile_in_inches'));
   codex.register('consolidation_objective_override', (e, unitId) => Fight.consolidationObjectiveOverride(e.state, unitId), S('consolidation_objective_override'));
-  codex.register('fod_roll', (e, unitId, modelIndex) => Fight.fodRoll(e.state, unitId, modelIndex), S('fod_roll'));
+  // FightPhase.gd:3128 asks CustodesCodex11e only when the unit's Fight On Death mode is DUTY UNTO DEATH.
+  codex.register('fod_roll', (e, unitId, modelIndex) => (gstr(dictOr(dictOr(dictOr(e.state.units)[unitId]).flags)[Fight.FLAG_FOD_MODE] ?? '') === Fight.FOD_MODE_DUTY ? Fight.fodRoll(e.state, unitId, modelIndex) : undefined), S('fod_roll'));
   codex.register('is_fod_mode', (_e, mode) => mode === Fight.FOD_MODE_DUTY, S('is_fod_mode'));
   codex.register('may_select_advanced_unit_to_shoot', (e, u) => Shooting.maySelectAdvancedUnitToShoot(e, u), S('may_select_advanced_unit_to_shoot'));
   codex.register('on_unit_has_attacked', (e, attackerId) => Shooting.onUnitHasAttacked(e, attackerId), S('on_unit_has_attacked'));

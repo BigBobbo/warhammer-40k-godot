@@ -28,6 +28,7 @@ import { uamLedgers, uamState } from '../src/abilities/unit.ts';
 import { headId } from '../src/codex/common.ts';
 import { friendlyHeads } from '../src/codex/custodes/stratagems/common.ts';
 import * as Movement from '../src/codex/custodes/stratagems/movement.ts';
+import * as Fight from '../src/codex/custodes/stratagems/fight.ts';
 import { DATA, makeCtx, readFixture, statesAt } from './support/stratagem-goldens.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 import { bundleUrl } from './support/bundle-path.ts';
@@ -200,7 +201,7 @@ function checkHooks(env: HookEnv, s: Obj, h: Obj, label: string, seed: number): 
     const u = h.units[id];
     assert.equal(cx.sum('pile_in_inches', env, id), Number(u.pile_in), `${label} pile in ${id}`);
     assert.equal(cx.any('consolidation_objective_override', env, id), u.consolidation, `${label} consolidation ${id}`);
-    same(cx.first('fod_roll', env, id, 0), u.fod, `${label} fod ${id}`);
+    same(Fight.fodRoll(s, id, 0), u.fod, `${label} fod ${id}`);
     assert.equal(cx.any('may_select_advanced_unit_to_shoot', env, s.units[id]), u.advanced_shoot, `${label} advanced shoot ${id}`);
   }
   const p = Number(s.units[(h.restrict_in as string[])[0] ?? Object.keys(h.units)[0]]?.owner ?? 0);
