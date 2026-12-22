@@ -96,9 +96,9 @@ export function groupBattleShocked(unitId: string, units: Dict): boolean {
 }
 
 /** Per-recompute memo of each unit's per-model OC (MissionManager._oc_memo; a cache, never state). */
-export type OcMemo = Map<string, { peak: number; per: number[] }>;
+export type OcMemo = Map<string, { peak: number; per: number[]; shocked?: boolean }>;
 
-function unitOcMemo(unitId: string, unit: Dict, ctx: MissionCtx, state: Dict, memo: OcMemo): { peak: number; per: number[] } {
+function unitOcMemo(unitId: string, unit: Dict, ctx: MissionCtx, state: Dict, memo: OcMemo): { peak: number; per: number[]; shocked?: boolean } {
   let m = memo.get(unitId);
   if (m === undefined) {
     const models = arrOf(get(unit, 'models', []));
@@ -139,7 +139,11 @@ export function unitOcInRange(
   const m = memo ? unitOcMemo(unitId, unit, ctx, state, memo) : null;
   const ocValue = m ? m.peak : unitPeakModelOc(unit, ctx, state);
   if (ocValue <= 0) return 0;
-  if (groupBattleShocked(unitId, units)) return 0;
+  // Objective-independent (flags of the Attached group): computed once per recompute when memoised.
+  if (m) {
+    m.shocked ??= groupBattleShocked(unitId, units);
+    if (m.shocked) return 0;
+  } else if (groupBattleShocked(unitId, units)) return 0;
   const status = get<unknown>(unit, 'status', UnitStatus.UNDEPLOYED);
   if (status === UnitStatus.UNDEPLOYED) return 0;
   if (status === UnitStatus.IN_RESERVES) return 0;

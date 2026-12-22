@@ -21,7 +21,7 @@ const MISSION = 'a_tempting_target';
 /** A toy phase whose actions raise and answer decisions the way the engine does (flags in state + a decision_required event). */
 const toy: PhaseHandler = {
   phase: Phase.COMMAND,
-  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND']),
+  actionTypes: new Set(['RI_OFFER', 'USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'OPEN_WINDOW', 'USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM', 'DRAW', 'RESOLVE_TEMPTING_TARGET', 'ASK', 'ANSWER', 'ADD', 'NEXT_PHASE', 'END_COMMAND', 'SHOOT', 'ALLOCATE_SAVES', 'CO_OFFER', 'FIGHT_ON', 'FIGHTER_UP']),
   validate: (_c, state, a: Action) => {
     if (a.type === 'RESOLVE_TEMPTING_TARGET' && state.secondary_missions?.player_state?.[String(a.player)]?.active?.[0]?.pending_interaction !== true) return { valid: false, errors: [`No pending A Tempting Target interaction for player ${String(a.player)}`] };
     return { valid: true };
@@ -47,6 +47,22 @@ const toy: PhaseHandler = {
         return { success: true, changes: [{ op: 'set', path: 'phase_state.movement._awaiting_rapid_ingress', value: false }, { op: 'set', path: 'phase_state.movement._rapid_ingress_unit_id', value: String(a.unit_id) }, { op: 'set', path: 'meta.ingress', value: p }] };
       case 'PLACE_RAPID_INGRESS_REINFORCEMENT':
         return { success: true, changes: [{ op: 'set', path: 'phase_state.movement._rapid_ingress_unit_id', value: '' }, { op: 'set', path: 'meta.placed', value: a.unit_id }] };
+      case 'SHOOT': // P1 shoots P2's unit: two save batches; shooting announces them with the phase signal (decider in data)
+        tx.emit({ type: 'phase_signal', name: 'saves_required', data: { save_data_list: [{ target_unit_id: 'U2', batch: 1 }], decider: 2 } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.shooting', value: { pending_save_data: [{ batch: 1 }, { batch: 2 }] } }] };
+      case 'ALLOCATE_SAVES': {
+        const left = (state.phase_state.shooting.pending_save_data as unknown[]).slice(1);
+        if (left.length > 0) tx.emit({ type: 'phase_signal', name: 'saves_required', data: { save_data_list: [{ target_unit_id: 'U2', batch: 2 }], decider: 2 } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.shooting.pending_save_data', value: left }, { op: 'set', path: 'meta.saves_by', value: `${String(state.meta.saves_by ?? '')}P${p}${a.auto_timeout === true ? '(timeout)' : ''};` }] };
+      }
+      case 'CO_OFFER': // the fight sequence offers P2 a Counter-Offensive (flag in the phase locals + decision_required)
+        tx.emit({ type: 'decision_required', kind: 'counter_offensive', player: 2, data: { eligible_units: [{ unit_id: 'U2' }] } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.fight', value: { awaiting_counter_offensive: true } }] };
+      case 'FIGHT_ON': // the engine moves on and drops the offer without an answer
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.fight.awaiting_counter_offensive', value: false }] };
+      case 'FIGHTER_UP': // P2's unit is the active fighter: assign its attacks (fight prompt, no fixed response type)
+        tx.emit({ type: 'decision_required', kind: 'attack_assignment', player: 2, data: { unit_id: 'U2', targets: { U1: {} } } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.fight', value: { active_fighter_id: 'U2' } }] };
       case 'ASK': // a kind with no state predicate (closes on its seat's answer or a phase change)
         tx.emit({ type: 'decision_required', kind: 'sweeping_advance', player: 2, data: { unit_id: 'U1' } });
         return { success: true, changes: [] };
@@ -64,8 +80,8 @@ const toy: PhaseHandler = {
   },
 };
 
-function makeRoom(store?: RoomStore): Room {
-  const ctx = createContext({ registry: new PhaseRegistry([toy]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+function makeRoom(store?: RoomStore, aiSeats: number[] = []): Room {
+  const ctx = createContext({ registry: new PhaseRegistry([toy]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: (p: number) => aiSeats.includes(p), networked: true } });
   const state: State = { meta: { phase: Phase.COMMAND, active_player: 1, battle_round: 1 }, players: { '1': { vp: 0 }, '2': { vp: 0 } }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
   return Room.create({ room: 'toy', ctx, state, tokens: { '1': 'a', '2': 'b' }, store, rngSeeds: 'none', spectators: {} });
 }
@@ -154,6 +170,100 @@ test('a kind without a state predicate closes on its seat\'s answer or a phase c
   assert.equal(room.openDecisions().length, 1);
   a.client.submit({ type: 'NEXT_PHASE' });
   assert.deepEqual(room.openDecisions(), [], 'a phase change closes it');
+});
+
+test('saves: a shooting saves_required phase signal opens P2\'s saves decision (decider from data); it stays open across the attack\'s batches, the room waits on P2, and a timeout rolls them', () => {
+  const room = makeRoom();
+  const { a, b, w } = join(room);
+  a.client.submit({ type: 'SHOOT' });
+  const [d] = room.openDecisions();
+  assert.deepEqual({ kind: d.kind, player: d.player, acting: d.actingPlayer, responses: d.responses }, { kind: 'saves', player: 2, acting: 2, responses: ['ALLOCATE_SAVES', 'APPLY_SAVES', 'APPLY_MELEE_SAVES'] });
+  assert.deepEqual([...b.client.decisions.keys()], [d.id]);
+  assert.deepEqual([...a.client.waiting.keys()], [d.id]);
+  assert.deepEqual([...w.client.waiting.keys()], [d.id]);
+  assert.equal(room.waitingOn(), 2, 'the attacker\'s turn waits on the defender');
+  assert.equal(a.client.waitingOn, 2);
+  // P1 may not roll P2's saves; P2 answers out of turn
+  a.client.submit({ type: 'ALLOCATE_SAVES', payload: {} });
+  assert.equal(room.state.meta.saves_by, undefined);
+  b.client.decide(d.id, { type: 'ALLOCATE_SAVES', payload: {} });
+  assert.deepEqual(b.client.rejections, []);
+  assert.deepEqual(room.openDecisions().map((x) => x.id), [d.id], 'the second batch keeps the same decision (deduped re-emit)');
+  b.client.submit({ type: 'ALLOCATE_SAVES', payload: {} });
+  assert.deepEqual(b.client.rejections, []);
+  assert.equal(room.state.meta.saves_by, 'P2;P2;');
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(room.waitingOn(), 1);
+  assert.equal(b.client.decisions.size + a.client.waiting.size, 0);
+  // the turn timer rolls them for the defender
+  const c = { now: 0 };
+  const t = new TurnTimer(room, { clock: () => c.now, maxConsecutiveTimeouts: 3 }); // two timeouts in a row; Godot's 2 would end the game
+  t.start();
+  a.client.submit({ type: 'SHOOT' });
+  for (let i = 0; i < 2; i++) {
+    assert.equal(t.waitingOn(), 2);
+    c.now = t.deadline;
+    const r = t.tick()!;
+    assert.deepEqual({ player: r.player, outcome: r.outcome, actions: r.actions }, { player: 2, outcome: 'answered_decision', actions: ['ALLOCATE_SAVES'] });
+  }
+  assert.equal(room.state.meta.saves_by, 'P2;P2;P2(timeout);P2(timeout);');
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(t.waitingOn(), 1);
+});
+
+test('an offer the engine drops (its phase flag cleared) closes the decision: the room stops waiting on that seat', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  a.client.submit({ type: 'CO_OFFER' });
+  const [d] = room.openDecisions();
+  assert.deepEqual([d.kind, d.player], ['counter_offensive', 2]);
+  assert.equal(room.waitingOn(), 2);
+  a.client.submit({ type: 'ADD' });
+  assert.match(String(a.client.rejections.at(-1)?.reason), /waiting for P2 \(counter_offensive\)/, 'the game waits on P2: P1 does not act meanwhile');
+  assert.equal(room.openDecisions().length, 1, 'still offered');
+  room.submitSystem({ type: 'FIGHT_ON' }); // the engine drops the offer (here: a room action)
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(room.waitingOn(), 1);
+  assert.equal(b.client.decisions.size, 0, 'P2 told it closed');
+});
+
+test('an AI seat\'s open offer does not hold the other seat (Godot\'s single AIPlayer acts for either AI seat)', () => {
+  const room = makeRoom(undefined, [2]);
+  const { a } = join(room);
+  a.client.submit({ type: 'CO_OFFER' });
+  assert.equal(room.openDecisions().length, 1);
+  a.client.submit({ type: 'ADD' });
+  assert.deepEqual(a.client.rejections, [], 'P1 acts while the AI seat\'s offer is open');
+  a.client.submit({ type: 'ANSWER' });
+  assert.deepEqual(a.client.rejections, []);
+});
+
+test('a fight prompt closes on its seat\'s answer although the fight locals still describe it; that answer may come out of turn', () => {
+  const room = makeRoom();
+  const { a, b } = join(room);
+  a.client.submit({ type: 'FIGHTER_UP' });
+  assert.deepEqual(room.openDecisions().map((d) => [d.kind, d.player]), [['attack_assignment', 2]]);
+  assert.equal(room.waitingOn(), 2);
+  b.client.submit({ type: 'ANSWER' }); // P2 acts in P1's turn: its own prompt
+  assert.deepEqual(b.client.rejections, []);
+  assert.equal(room.state.meta.answered, 2);
+  assert.equal(room.state.phase_state.fight.active_fighter_id, 'U2', 'still the active fighter');
+  assert.deepEqual(room.openDecisions(), [], 'answered: closed');
+  assert.equal(room.waitingOn(), 1);
+});
+
+test('concede: a seat surrenders over the protocol, the other seat wins; spectators cannot; later actions are refused', () => {
+  const room = makeRoom();
+  const { a, b, w } = join(room);
+  w.client.o.send({ t: 'concede' });
+  assert.equal(room.gameOver, null, 'a spectator cannot concede');
+  b.client.concede();
+  assert.deepEqual(room.gameOver, { winner: 1, reason: 'concede' });
+  for (const l of [a, b, w]) assert.deepEqual(l.received.filter((m) => m.t === 'game_over'), [{ t: 'game_over', winner: 1, reason: 'concede' }]);
+  a.client.submit({ type: 'ADD' });
+  assert.match(String(a.client.rejections.at(-1)?.reason), /game over \(concede\)/);
+  a.client.concede();
+  assert.deepEqual(room.gameOver, { winner: 1, reason: 'concede' }, 'once over, stays over');
 });
 
 test('open decisions are re-sent on rejoin (seat: decision, spectator: waiting) and survive a server restart', () => {
@@ -257,5 +367,13 @@ test('cf_g01 with P2 human: the end-of-movement FIRE OVERWATCH window becomes P2
   const { history: ah, ...aRest } = JSON.parse(JSON.stringify(ai.room.state));
   assert.deepEqual(hRest, aRest);
   const entries = (x: Dict[]): string[] => x.flatMap((t) => (t.actions as Dict[]).map((e) => JSON.stringify(e))).sort();
-  assert.deepEqual(entries(hh), [...entries(ah), JSON.stringify({ type: 'END_MOVEMENT', player: 1 })].sort());
+  // the multiset difference: exactly one extra entry, P1's END_MOVEMENT (as recorded: 2.1.0 bundles keep its fields)
+  const extra = [...entries(hh)];
+  for (const e of entries(ah)) {
+    const i = extra.indexOf(e);
+    assert.ok(i >= 0, `AI-decided entry missing from the human-decided history: ${e.slice(0, 200)}`);
+    extra.splice(i, 1);
+  }
+  assert.equal(extra.length, 1, extra.map((e) => e.slice(0, 120)).join(' | '));
+  assert.deepEqual([JSON.parse(extra[0]).type, JSON.parse(extra[0]).player], ['END_MOVEMENT', 1]);
 });

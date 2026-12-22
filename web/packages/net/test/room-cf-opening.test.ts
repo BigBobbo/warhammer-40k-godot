@@ -16,22 +16,33 @@ import { cloneValue } from '@w40k/engine/core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { InProcessLink, MemoryRoomStore, Room, stateHashes } from '../src/index.ts';
+import { InProcessLink, KvRoomStore, MemoryRoomStore, Room, stateHashes } from '../src/index.ts';
 import type { RoomRecord, RoomStore } from '../src/index.ts';
 import { openNodeSqliteStore } from '../src/node-sqlite.ts';
-import { freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
+import { GodotCursor, freshContext, loadOpening, localEffect } from './support/cf-opening.ts';
 
 type Dict = { [key: string]: any };
 
 const opening = loadOpening();
 const TOKENS = { '1': 'tok-p1', '2': 'tok-p2' };
 
-test('the opening script: battle round 1 of cf_g01 as the engine replays it (recorded + inferred phase-ending actions)', () => {
+test('the opening script: battle round 1 of cf_g01 as the engine replays it (recorded actions, phase-ending ones included)', () => {
   const s = opening.script;
   assert.ok(s.length >= 90, `${s.length} actions`);
   assert.ok(s.every((e) => e.round === 1));
+  // exporter 2.1.0 records the phase-completing actions (END_COMMAND, END_MOVEMENT, ...); a 2.0.0 bundle had them inferred
+  const phaseEnding = s.filter((e) => /^END_/.test(String(e.action.type)));
+  assert.ok(phaseEnding.length >= 2, `${phaseEnding.length} phase-ending actions (END_COMMAND, END_MOVEMENT, ...)`);
   const inferred = s.filter((e) => e.step === undefined).length;
-  assert.ok(inferred >= 2, `${inferred} unrecorded phase-ending actions (END_COMMAND, END_MOVEMENT, ...)`);
+  if (opening.source.recordsPhaseCompletions === true) {
+    assert.equal(inferred, 0, 'every action of a 2.1.0 bundle is a recorded step');
+    // the phases that complete inside process_action (Godot never passed these on before 2.1.0); END_SCORING is an ordinary step
+    const completing = phaseEnding.filter((e) => /^END_(COMMAND|MOVEMENT|SHOOTING|CHARGE|FIGHT)$/.test(String(e.action.type)));
+    assert.ok(completing.length >= 5);
+    assert.deepEqual(completing.filter((e) => (opening.source.steps[e.step!] as { phaseCompleting?: boolean }).phaseCompleting !== true).map((e) => `${e.action.type}@${e.step}`), [], 'recorded as phase completions');
+  } else {
+    assert.ok(inferred >= 2, `${inferred} unrecorded phase-ending actions`);
+  }
   // the recorded ones are Godot's actions in order
   const steps = s.filter((e) => e.step !== undefined).map((e) => e.step!);
   assert.deepEqual(steps, [...steps].sort((a, b) => a - b));
@@ -63,22 +74,9 @@ function assertInSync(room: Room, ls: { [p: number]: InProcessLink }, where: str
  * the cursor to its own step; every phase the dispatch entered (phase_changed
  * events) is the next phase step. The hash there must be the room's.
  */
-class GodotCursor {
-  at = -1;
-  advance(e: { step?: number } | null, events: unknown[]): number {
-    if (e !== null && e.step !== undefined) this.at = e.step;
-    for (const ev of events as Array<{ type: string }>) {
-      if (ev.type !== 'phase_changed') continue;
-      this.at += 1;
-      assert.equal(opening.source.steps[this.at].kind, 'phase', `step ${this.at} should be a phase change`);
-    }
-    return this.at;
-  }
-}
-
 function checkGodot(room: Room, cur: GodotCursor, e: { step?: number } | null, last: boolean, where: string): void {
   const res = room.lastResult();
-  const at = cur.advance(e, res.events);
+  const at = cur.advance(e?.step, res.events);
   if (last && opening.lastEntersUnportedPhase) return; // the final dispatch enters an unported phase
   const st = opening.source.steps[at];
   const h = stateHashes(room.state);
@@ -105,7 +103,7 @@ function play(room: Room, ls: { [p: number]: InProcessLink }, from: number, to: 
 function begin(room: Room, ls: { [p: number]: InProcessLink }): GodotCursor {
   assert.ok(ls[1].connect() && ls[2].connect());
   assert.ok(room.start().ok);
-  const cur = new GodotCursor();
+  const cur = new GodotCursor(opening.source);
   checkGodot(room, cur, null, false, 'START_GAME');
   assertInSync(room, ls, 'start');
   return cur;
@@ -122,6 +120,14 @@ test('two clients play the cf_g01 opening through a Room: every hash equals the 
   assert.deepEqual(watcher.client.state, JSON.parse(JSON.stringify(room.state)), "the spectator's state equals the room's");
   assert.deepEqual(watcher.client.desyncs, []);
   assert.ok(room.currentSeq >= 90);
+  // results carry the handler's result data for the UI (Godot's action result: dice, log text, ...), never `changes`
+  const results = ls[2].received.filter((m) => m.t === 'result') as unknown as Array<{ action: { type: string }; result?: { [k: string]: unknown } }>;
+  assert.ok(results.length >= 90);
+  for (const r of results.filter((x) => x.action.type !== 'START_GAME')) {
+    assert.equal(typeof r.result, 'object', `${r.action.type} carries its result`);
+    assert.equal('changes' in r.result!, false);
+  }
+  assert.ok(results.some((r) => Array.isArray(r.result?.dice) && (r.result!.dice as unknown[]).length > 0), 'some result carries dice');
 });
 
 /** First script index where the active player acts alone for a while (P1's COMMAND/MOVEMENT). */
@@ -188,7 +194,7 @@ test('a corrupted client detects the desync on the next result and resyncs from 
   ls[2].client.state!.units[u].owner = 99;
   const e5 = opening.script[5];
   ls[Number(e5.action.player)].client.submit(e5.action);
-  cur.advance(e5, room.lastResult().events);
+  cur.advance(e5.step, room.lastResult().events);
   const kinds = ls[2].client.desyncs.map((d) => d.kind);
   assert.deepEqual(kinds, ['hash']);
   // The client asked for a snapshot and got it: back in sync.
@@ -198,11 +204,26 @@ test('a corrupted client detects the desync on the next result and resyncs from 
   play(room, ls, 6, 20, cur);
 });
 
-for (const kind of ['memory', 'sqlite'] as const) test(`server restart (${kind} store): the room is rebuilt from the store (snapshot + stored results) and play continues hash-exact`, () => {
+/** localStorage's API over a Map (what a host page's KvRoomStore writes to). */
+class MapKv {
+  readonly m = new Map<string, string>();
+  getItem(k: string): string | null {
+    return this.m.get(k) ?? null;
+  }
+  setItem(k: string, v: string): void {
+    this.m.set(k, String(v));
+  }
+  removeItem(k: string): void {
+    this.m.delete(k);
+  }
+}
+
+for (const kind of ['memory', 'sqlite', 'kv'] as const) test(`server restart (${kind} store): the room is rebuilt from the store (snapshot + stored results) and play continues hash-exact`, () => {
   const dir = kind === 'sqlite' ? mkdtempSync(join(tmpdir(), 'w40k-net-cf-')) : '';
   try {
   const file = join(dir, 'rooms.db');
-  const { room, store: first } = newRoom(kind === 'sqlite' ? openNodeSqliteStore(file) : new MemoryRoomStore());
+  const kv = new MapKv();
+  const { room, store: first } = newRoom(kind === 'sqlite' ? openNodeSqliteStore(file) : kind === 'kv' ? new KvRoomStore(kv) : new MemoryRoomStore());
   const ls = links(room);
   const cur = begin(room, ls);
   // Up to the end of the first COMMAND (before any AI window decision of the bundle is consumed).
@@ -213,7 +234,8 @@ for (const kind of ['memory', 'sqlite'] as const) test(`server restart (${kind} 
   const hashes = stateHashes(room.state);
   // The process dies. A new room comes back from the store with a fresh engine context.
   if (kind === 'sqlite') (first as ReturnType<typeof openNodeSqliteStore>).close();
-  const store = kind === 'sqlite' ? openNodeSqliteStore(file) : first;
+  // (kv: the page reloads — a new store object over the same localStorage)
+  const store = kind === 'sqlite' ? openNodeSqliteStore(file) : kind === 'kv' ? new KvRoomStore(kv) : first;
   const room2 = Room.restore(store, 'cf_g01', (rec: RoomRecord) => {
     assert.equal(rec.config.bundle, 'cf_g01');
     return freshContext(opening.source);
