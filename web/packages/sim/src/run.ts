@@ -234,7 +234,7 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
         const action = structuredClone(a) as Action;
         if (!step(action, true, null)) {
           stop = 'choice_failed';
-          error = `choice ${choice.id}: ${String(a.type)} rejected`;
+          error = `choice ${choice.id}: ${String(a.type)} rejected: ${lastRejection}`;
           break;
         }
       }
