@@ -14,11 +14,9 @@
 // its hash point (bundle: in the NEXT step's diffs). The engine reproduces
 // that through PhaseHandler.afterAction (core pipeline, after action_taken).
 //
-// SecondaryMissionManager.check_and_report_unit_destroyed belongs to session
-// Y1 (2.10). It is injected: ctx.services.SecondaryMissionManager.
-// check_and_report_unit_destroyed(ctx, state, unitId) -> Change[]. Without it
-// the ids are returned in the scan result (and the extended hash, which covers
-// secondary_missions, differs from Godot's after a kill).
+// SecondaryMissionManager.check_and_report_unit_destroyed is session Y1's
+// port (src/missions/secondary/events.ts checkAndReportUnitDestroyedTx);
+// ctx.services.SecondaryMissionManager overrides it when injected.
 
 import type { Change } from '../../core/diff.ts';
 import { checkKillDiffs as killScan } from '../../damage/destruction.ts';
@@ -28,6 +26,7 @@ import { base, setBase } from '../../engine/windows/state.ts';
 import { getModelDisplayLabel } from '../../rules/model-stats.ts';
 import { getDeadlyDemiseValue, hasDeadlyDemise, resolveDeadlyDemise } from '../../damage/deadly-demise.ts';
 import { unported } from '../unported.ts';
+import { checkAndReportUnitDestroyedTx } from '../../missions/secondary/events.ts';
 import type { FightRt, Dict } from './runtime.ts';
 import { flagsOf, get, gdInt, isDict, isEmpty, metaName, modelsOf } from './runtime.ts';
 import { groupIds } from './helpers.ts';
@@ -42,12 +41,19 @@ export const ARD_AS_NAILS_MODE = 'ard_as_nails';
 
 type SecondaryReporter = (unitId: string, state: Dict) => Change[];
 
-/** ctx.services.SecondaryMissionManager.check_and_report_unit_destroyed, when injected (Y1, item 2.10). */
-export function secondaryReporter(rt: FightRt): SecondaryReporter | null {
+/**
+ * SecondaryMissionManager.check_and_report_unit_destroyed: an injected
+ * ctx.services.SecondaryMissionManager (returns its diffs) wins; otherwise
+ * session Y1's port (src/missions/secondary, applied through the Tx).
+ */
+export function secondaryReporter(rt: FightRt): SecondaryReporter {
   const smm = (rt.ctx.services as Dict).SecondaryMissionManager;
   const f = smm?.check_and_report_unit_destroyed;
-  if (typeof f !== 'function') return null;
-  return (unitId: string, state: Dict) => (f.call(smm, rt.ctx, state, unitId) ?? []) as Change[];
+  if (typeof f === 'function') return (unitId: string, state: Dict) => (f.call(smm, rt.ctx, state, unitId) ?? []) as Change[];
+  return (unitId: string) => {
+    checkAndReportUnitDestroyedTx(rt.ctx, rt.state, rt.tx, unitId);
+    return [];
+  };
 }
 
 /** FightPhase._check_kill_diffs(changes): the shared cascade, Fight variant. Writes go to the live state. */
@@ -67,7 +73,6 @@ export function checkKillDiffs(rt: FightRt, changes: readonly unknown[]): KillSc
   for (const k of Object.keys(reported)) (rt.L._kill_reported_units as Dict)[k] = true;
   for (const line of res.log) rt.log(line);
   for (const uid of res.destroyed) rt.tx.emit({ type: 'unit_destroyed', unitId: uid, player: gdInt(get(rt.unit(uid), 'owner', 0)), by: null });
-  if (res.secondary_reports.length > 0) rt.debug(`[FightPhase] SecondaryMissionManager.check_and_report_unit_destroyed not injected: ${res.secondary_reports.join(', ')}`);
   return res;
 }
 

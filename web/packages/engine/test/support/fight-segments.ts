@@ -5,8 +5,7 @@
 //     ChargePhase._on_phase_exit is UnitAbilityManager.on_phase_end(CHARGE) and
 //     StratagemManager.on_phase_end(CHARGE) (ChargePhase.gd:163-174). When the
 //     real CHARGE handler is in engineRegistry, it is used instead.
-//   * nothing else: SecondaryMissionManager.check_and_report_unit_destroyed
-//     (Y1, 2.10) is injected through ctx.services when its module exists.
+//   * the Heroic Intervention assist below (logged; CHARGE / AI driver work).
 import { createContext } from '../../src/engine/context.ts';
 import type { EngineContext, PhaseHandler } from '../../src/core/registry.ts';
 import { PhaseRegistry } from '../../src/core/registry.ts';
@@ -18,6 +17,7 @@ import { onPhaseEnd as uamPhaseEnd } from '../../src/abilities/unit.ts';
 import { onPhaseEnd as stratPhaseEnd } from '../../src/stratagems/effects.ts';
 import type { ReplaySource } from '../../src/replay/source.ts';
 import type { SegmentEntry, SegmentOptions } from '../../src/replay/segments.ts';
+import { primeSecondaryRng } from '../../src/missions/secondary/recover.ts';
 
 /** ChargePhase._on_phase_exit only (no actions): lets FIGHT be entered the way Godot entered it. */
 export const CHARGE_EXIT_STUB: PhaseHandler = {
@@ -41,7 +41,10 @@ export function fightRegistry(): PhaseRegistry {
 export function fightSegmentCtx(source: ReplaySource, entry: SegmentEntry): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: entry.rngCounter ?? source.rng.counter }) : new SeedSource();
   const base = engineContextFor(source, { seeds });
-  return createContext({ ...base, registry: fightRegistry() });
+  const ctx = createContext({ ...base, registry: fightRegistry() });
+  // as segments.ts defaultCtx: continue Godot's secondary deck stream (Y1)
+  if (source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, entry.enterStep, source.rng.testModeSeed);
+  return ctx;
 }
 
 // ---------------------------------------------------------------------------
