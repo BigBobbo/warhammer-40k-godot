@@ -12,6 +12,9 @@ export interface Range {
   p90: number;
   min: number;
   max: number;
+  /** Normal-approximation 95% interval of the mean (the sim's Dist.ci95). */
+  lo: number;
+  hi: number;
 }
 
 /** A paired difference vs the baseline (same seeds). `significant`: the 95% interval excludes 0. */
@@ -48,6 +51,19 @@ export interface OptionRow {
   unitsLostThem: number;
   /** Absent on the baseline. win = score (win 1, draw ½) in percentage points. */
   diff?: { win: Diff; margin: Diff; lostMe: Diff; lostThem: Diff };
+  /** This option against the baseline in the same games (VP margin, then wins). */
+  paired: PairedVerdict;
+}
+
+/**
+ * One option's paired verdict vs the baseline: better / worse when the VP margin or the
+ * win score is beyond the dice (95%) and the other does not point the other way;
+ * mixed when they disagree; close when neither is beyond the dice.
+ */
+export interface PairedVerdict {
+  kind: 'baseline' | 'better' | 'worse' | 'mixed' | 'close' | 'none';
+  /** Short text for the table cell, e.g. "+1.6 VP (+0.4…+2.8)". */
+  text: string;
 }
 
 export interface UnitRisk {
@@ -68,7 +84,22 @@ export interface WhatIfView {
 }
 
 function range(d: Dist): Range {
-  return { mean: d.mean, p10: d.p10, p50: d.p50, p90: d.p90, min: d.min, max: d.max };
+  return { mean: d.mean, p10: d.p10, p50: d.p50, p90: d.p90, min: d.min, max: d.max, lo: d.ci95[0], hi: d.ci95[1] };
+}
+
+/** The row's verdict against the baseline (see PairedVerdict). */
+export function pairedVerdict(row: Pick<OptionRow, 'baseline' | 'valid' | 'diff'>): PairedVerdict {
+  if (row.baseline) return { kind: 'baseline', text: 'baseline' };
+  if (row.valid === 0 || !row.diff) return { kind: 'none', text: '—' };
+  const m = row.diff.margin;
+  const w = row.diff.win;
+  const vp = `${signed(m.mean)} VP (${signed(m.lo)}…${signed(m.hi)})`;
+  const up = m.tone === 1 || w.tone === 1;
+  const down = m.tone === -1 || w.tone === -1;
+  if (up && down) return { kind: 'mixed', text: `mixed: ${vp}, ${signed(w.mean, 0)}% wins` };
+  if (up) return { kind: 'better', text: `better: ${vp}` };
+  if (down) return { kind: 'worse', text: `worse: ${vp}` };
+  return { kind: 'close', text: `within the dice: ${vp}` };
 }
 
 function diff(p: PairedDiff, higherIsBetter: boolean, scale = 1): Diff {
@@ -140,6 +171,7 @@ export function adaptReport(report: BranchReport, root: State): WhatIfView {
       lostThem: range(v.pointsLostAgainst),
       unitsLostMe: v.losses.mean,
       unitsLostThem: v.kills.mean,
+      paired: { kind: 'none', text: '—' },
     };
     const vb = o.vsBaseline;
     if (vb) {
@@ -150,6 +182,7 @@ export function adaptReport(report: BranchReport, root: State): WhatIfView {
         lostThem: diff(vb.pointsKilled, true),
       };
     }
+    row.paired = pairedVerdict(row);
     return row;
   });
   const base = rows.find((r) => r.baseline) ?? rows[0];

@@ -4,7 +4,7 @@
 // the play-outs played by AI4's AiDriver (both seats) in Chromium Web Workers
 // (@w40k/sim/ai-game-browser: engine data + AI data fetched by URL).
 //
-//   node scripts/e2e-ai.ts [--n 50] [--workers 4] [--source calc-live-orks-vs-custodes] [--out DIR]
+//   node scripts/e2e-ai.ts [--n 50] [--workers 4] [--horizon full|1|2|3] [--source calc-live-orks-vs-custodes] [--out DIR]
 //
 // Builds 3 options (the AI baseline, "straight to movement", a board move),
 // runs N play-outs per option, and prints: wall time, play-outs/s (and per
@@ -26,6 +26,9 @@ const out = resolve(arg('out', join(web, 'test-results', 'whatif')));
 const N = Number(arg('n', '50'));
 const WORKERS = Number(arg('workers', '4'));
 const SOURCE = arg('source', 'calc-live-orks-vs-custodes');
+// The Horizon select's value: '' = the full game, else the battle round to stop after.
+const HORIZON = arg('horizon', 'full') === 'full' ? '' : String(Number(arg('horizon', 'full')));
+const TAG = HORIZON === '' ? '' : `-r${HORIZON}`;
 mkdirSync(out, { recursive: true });
 
 const { build, preview } = (await import('vite')) as unknown as {
@@ -114,6 +117,10 @@ try {
   });
   await setup(page);
   check((await page.locator('#whatif-options .wi-opt').count()) === 3, '3 options (AI baseline, straight to movement, a board move)');
+  check(((await page.locator('#whatif-options .wi-opt').first().textContent()) ?? '').includes('Let the AI play') && ((await page.locator('#whatif-options .wi-opt').first().textContent()) ?? '').includes('baseline'), '"Let the AI play" is the default baseline');
+  const horizons = await page.evaluate<string[]>(`[...document.querySelectorAll('#whatif-horizon option')].map((o) => o.textContent)`);
+  check(horizons[0] === 'Round 1 (fastest)' && horizons.at(-1) === 'Full game (slowest)', `horizon choices ${JSON.stringify(horizons)}`);
+  await page.locator('#whatif-horizon').selectOption(HORIZON);
   check(((await page.locator('#whatif-demo-note').textContent()) ?? '').includes("AI4"), 'the page runs the AI policy (AI4 driver) in the workers');
   await page.locator('#whatif-n').fill(String(N));
   await page.locator('#whatif-n').press('Tab');
@@ -125,21 +132,27 @@ try {
   const rows = await page.evaluate<Array<{ id: string; valid: string; win: string; margin: string }>>(`[...document.querySelectorAll('#whatif-stats tbody tr')].map((r) => ({ id: r.dataset.option, valid: r.dataset.valid, win: r.dataset.win, margin: r.dataset.margin }))`);
   const stops = await page.evaluate<string[]>(`[...document.querySelectorAll('#whatif-errors li')].map((li) => li.textContent)`);
   const rate = total / (ms / 1000);
-  summary = { n: N, workers: WORKERS, source: SOURCE, seconds: ms / 1000, playouts: total, playoutsPerSecond: rate, perWorker: rate / WORKERS, rows, stops };
-  check(rows.length === 3, `3 x ${N} AI play-outs in ${(ms / 1000).toFixed(1)} s with ${WORKERS} workers: ${rate.toFixed(2)} play-outs/s (${(rate / WORKERS).toFixed(2)} per worker)`);
+  const paired = await page.evaluate<Array<{ kind: string; text: string }>>(`[...document.querySelectorAll('#whatif-stats tbody td.wi-pv')].map((td) => ({ kind: td.dataset.paired, text: td.textContent.trim() }))`);
+  check(paired.length === 3 && paired[0].kind === 'baseline' && paired.slice(1).every((p) => /^(better|worse|mixed|within the dice): [+-]\d+\.\d VP \([+-]\d+\.\d…[+-]\d+\.\d\)/.test(p.text)), `per-option paired verdict vs the baseline: ${JSON.stringify(paired)}`);
+  const vpCells = await page.evaluate<string[]>(`[...document.querySelectorAll('#whatif-stats tbody tr td:nth-child(3)')].map((td) => td.textContent)`);
+  check(vpCells.every((t) => /[+-]\d+\.\d[+-]\d+\.\d…[+-]\d+\.\d/.test(t ?? '')), `per-option VP margin with its 95% CI: ${JSON.stringify(vpCells)}`);
+  const rateLine = (await page.locator('#whatif-rate').textContent()) ?? '';
+  check(/last run \d+\.\d play-outs\/s \((full game|to round \d)\) · this run ≈ \d+ s/.test(rateLine), `speed + estimate under the Run row: "${rateLine}"`);
+  summary = { n: N, workers: WORKERS, horizon: HORIZON === '' ? 'full' : Number(HORIZON), paired, source: SOURCE, seconds: ms / 1000, playouts: total, playoutsPerSecond: rate, perWorker: rate / WORKERS, rows, stops };
+  check(rows.length === 3, `3 x ${N} AI play-outs (horizon ${HORIZON === '' ? 'full game' : `round ${HORIZON}`}) in ${(ms / 1000).toFixed(1)} s with ${WORKERS} workers: ${rate.toFixed(2)} play-outs/s (${(rate / WORKERS).toFixed(2)} per worker)`);
   process.stdout.write(`rows: ${JSON.stringify(rows)}\nstops: ${JSON.stringify(stops)}\n`);
-  await page.screenshot({ path: join(out, 'whatif-ai-compare.png'), fullPage: true });
+  await page.screenshot({ path: join(out, `whatif-ai-compare${TAG}.png`), fullPage: true });
 
   const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true })).newPage();
   await phone.goto(`${url}?scenario=40k&ai&workers=${WORKERS}`);
   await phone.waitForSelector('#whatif-options', { timeout: 60000 });
   await phone.waitForSelector('#whatif-stats', { timeout: 60000 }).catch(() => undefined);
-  await phone.screenshot({ path: join(out, 'whatif-ai-phone.png'), fullPage: true });
+  await phone.screenshot({ path: join(out, `whatif-ai-phone${TAG}.png`), fullPage: true });
 } finally {
   await browser.close();
   await server.close();
 }
-writeFileSync(join(out, 'whatif-ai-summary.json'), JSON.stringify(summary, null, 2));
+writeFileSync(join(out, `whatif-ai-summary${TAG}.json`), JSON.stringify(summary, null, 2));
 process.stdout.write(`screenshots + summary: ${out}\n`);
 if (failures.length) {
   process.stdout.write(`FAILED:\n- ${failures.join('\n- ')}\n`);

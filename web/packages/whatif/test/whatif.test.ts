@@ -4,11 +4,11 @@ import { Phase } from '@w40k/engine/state';
 import { branch, parseReport, serializeReport } from '@w40k/sim';
 import type { Choice } from '@w40k/sim';
 import { createMiniScenario, miniState } from '@w40k/sim/testing/mini';
-import { adaptReport, margins } from '../src/adapt.ts';
+import { adaptReport, margins, pairedVerdict } from '../src/adapt.ts';
 import { BASELINE, defaultLabel, describeAction, legalIn, nextOptionId, stateAfter, whereOf } from '../src/options.ts';
 import { loadSession, saveSession, STORAGE_KEY } from '../src/session.ts';
 import type { WhatIfSession } from '../src/session.ts';
-import { esc, histogramHtml, optionsHtml, statsHtml } from '../src/render.ts';
+import { effectiveHorizon, esc, histogramHtml, optionsHtml, runHtml, statsHtml } from '../src/render.ts';
 import { recordGame, recordedSource, stateSource } from '../src/sources.ts';
 
 const scenario = createMiniScenario();
@@ -73,6 +73,15 @@ test('adapt: report -> table rows, paired differences only when beyond the dice,
   assert.match(html, /class="d up"/);
   assert.match(html, /id="whatif-verdict" data-kind="better"/);
   assert.match(statsHtml(v, { done: 3, total: 10 }, 'open'), /Provisional · 3\/10/);
+  // Per option: the mean VP margin's 95% CI and the paired verdict vs the baseline (same dice).
+  for (const row of v.rows) assert.ok(row.margin.lo <= row.margin.mean && row.margin.mean <= row.margin.hi, `${row.id}: CI holds the mean`);
+  assert.deepEqual(v.rows.map((x) => x.paired.kind), ['baseline', 'better', 'better', v.rows[3].paired.kind]);
+  assert.match(v.rows[1].paired.text, /^better: \+\d\.\d VP \(\+\d\.\d…\+\d\.\d\)$/);
+  assert.equal(v.rows[1].paired.text, v.rows[2].paired.text, 'identical options, identical verdicts (CRN)');
+  assert.match(html, /<th[^>]*>vs baseline<\/th>/);
+  assert.match(html, /data-paired="baseline"><span class="wi-pv-baseline">baseline<\/span>/);
+  assert.match(html, /data-paired="better"><span class="wi-pv-better">better: \+/);
+  assert.equal((html.match(/class="wi-pv"/g) ?? []).length, 4);
   assert.match(histogramHtml(rep.options.map((o) => ({ id: o.id, label: o.label ?? o.id, margins: margins(o.results, 1) }))), /<rect class="hbar"/);
 });
 
@@ -102,4 +111,32 @@ test('render: escapes user text', () => {
   const html = optionsHtml([{ ...BASELINE }, { id: 'x', label: '<img src=x>', actions: [{ type: 'END_MOVEMENT' }] }], 'ai', null, false);
   assert.ok(!html.includes('<img'));
   assert.match(html, /&lt;img src=x&gt;/);
+});
+
+test('paired verdict: better / worse / mixed / within the dice / none, from the paired diffs', () => {
+  const d = (tone: -1 | 0 | 1, mean: number, lo: number, hi: number) => ({ mean, lo, hi, significant: tone !== 0, better: 0, worse: 0, tone });
+  const row = (m: ReturnType<typeof d>, w: ReturnType<typeof d>) => ({ baseline: false, valid: 10, diff: { margin: m, win: w, lostMe: d(0, 0, 0, 0), lostThem: d(0, 0, 0, 0) } });
+  assert.deepEqual(pairedVerdict({ baseline: true, valid: 10, diff: undefined }), { kind: 'baseline', text: 'baseline' });
+  assert.deepEqual(pairedVerdict({ baseline: false, valid: 0, diff: undefined }), { kind: 'none', text: '—' });
+  assert.deepEqual(pairedVerdict(row(d(1, 1.6, 0.4, 2.8), d(0, 2, -1, 5))), { kind: 'better', text: 'better: +1.6 VP (+0.4…+2.8)' });
+  assert.deepEqual(pairedVerdict(row(d(0, 0.3, -0.2, 0.8), d(1, 4, 1, 7))), { kind: 'better', text: 'better: +0.3 VP (-0.2…+0.8)' });
+  assert.deepEqual(pairedVerdict(row(d(-1, -2, -3, -1), d(0, -1, -3, 1))), { kind: 'worse', text: 'worse: -2.0 VP (-3.0…-1.0)' });
+  assert.deepEqual(pairedVerdict(row(d(1, 1, 0.5, 1.5), d(-1, -4, -7, -1))), { kind: 'mixed', text: 'mixed: +1.0 VP (+0.5…+1.5), -4% wins' });
+  assert.deepEqual(pairedVerdict(row(d(0, 0.1, -0.5, 0.7), d(0, 0, -2, 2))), { kind: 'close', text: 'within the dice: +0.1 VP (-0.5…+0.7)' });
+});
+
+test('run row: horizon from the start\'s round (fastest first) to the full game, a stale earlier round means the start\'s, last-run speed + estimate', () => {
+  const st = { n: 200, seedBase: null, untilRound: null, policy: 'ai' };
+  const h = runHtml(st, 7, [{ id: 'ai', label: 'AI' }], null, 5, 3);
+  assert.deepEqual([...h.matchAll(/<option value="(\d*)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]]), [['3', 'Round 3 (fastest)'], ['4', 'Round 4'], ['5', 'Round 5'], ['', 'Full game (slowest)']]);
+  assert.match(h, /<option value="" selected>Full game/);
+  assert.equal(effectiveHorizon(1, 3), 3);
+  assert.equal(effectiveHorizon(4, 3), 4);
+  assert.equal(effectiveHorizon(null, 3), null);
+  assert.match(runHtml({ ...st, untilRound: 1 }, 7, [], null, 5, 3), /<option value="3" selected>Round 3 \(fastest\)/);
+  assert.ok(!h.includes('whatif-rate'));
+  const same = runHtml(st, 7, [], null, 5, 1, { perSecond: 2.18, untilRound: null, options: 3 });
+  assert.match(same, /id="whatif-rate" data-rate="2.180">last run 2.2 play-outs\/s \(full game\) · this run ≈ 275 s</);
+  const other = runHtml({ ...st, untilRound: 1 }, 7, [], null, 5, 1, { perSecond: 2.18, untilRound: null, options: 3 });
+  assert.match(other, /last run 2.2 play-outs\/s \(full game\)<\/span>/, 'no estimate for another horizon');
 });

@@ -76,3 +76,13 @@
 }
 .wi-src .wi-action { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .wi-src .wi-action input.sel { width: 96px; }
+/* Per-option paired verdict vs the baseline (same dice). */
+.wi-pv { font-size: 12px; white-space: nowrap; }
+.wi-pv span { display: inline-block; padding: 1px 6px; border-radius: 9px; }
+.wi-pv-better { background: color-mix(in srgb, var(--good, #2e9e5b) 16%, transparent); color: var(--good, #2e9e5b); }
+.wi-pv-worse { background: color-mix(in srgb, var(--critical, #d03b3b) 14%, transparent); color: var(--critical, #d03b3b); }
+.wi-pv-mixed { background: color-mix(in srgb, #e5873a 16%, transparent); color: #b5651d; }
+.wi-pv-close, .wi-pv-none { color: var(--text-muted); }
+.wi-pv-baseline { color: var(--text-muted); font-style: italic; }
+#whatif-rate { flex-basis: 100%; }
+@media (max-width: 640px) { #whatif-stats { min-width: 720px; } }

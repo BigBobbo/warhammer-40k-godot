@@ -132,8 +132,27 @@ export interface PolicyPreset {
   label: string;
 }
 
-export function runHtml(s: RunSettings, derivedSeed: number, policies: readonly PolicyPreset[], running: { done: number; total: number } | null, maxRound = 5): string {
-  const rounds = ['<option value="">to the end of the game</option>', ...Array.from({ length: maxRound }, (_, i) => `<option value="${i + 1}"${s.untilRound === i + 1 ? ' selected' : ''}>to the end of round ${i + 1}</option>`)].join('');
+/** A horizon before the start's round would stop at once: it means the start's round. */
+export function effectiveHorizon(untilRound: number | null, startRound: number): number | null {
+  return untilRound !== null && untilRound < startRound ? startRound : untilRound;
+}
+
+/**
+ * The Run row. Horizon: the end of a battle round from the start's round on (faster, scored at that
+ * point) or the whole game (slowest, the final VP). `rate`: the last compare run's play-outs per second
+ * and its horizon, to judge the next run's time.
+ */
+export function runHtml(s: RunSettings, derivedSeed: number, policies: readonly PolicyPreset[], running: { done: number; total: number } | null, maxRound = 5, fromRound = 1, rate: { perSecond: number; untilRound: number | null; options: number } | null = null): string {
+  const first = Math.max(1, Math.min(maxRound, Math.floor(fromRound)));
+  const until = effectiveHorizon(s.untilRound, first);
+  const rounds = [
+    ...Array.from({ length: maxRound - first + 1 }, (_, i) => first + i).map((r) => `<option value="${r}"${until === r ? ' selected' : ''}>Round ${r}${r === first ? ' (fastest)' : ''}</option>`),
+    `<option value=""${until === null ? ' selected' : ''}>Full game (slowest)</option>`,
+  ].join('');
+  const horizonName = (u: number | null) => (u === null ? 'full game' : `to round ${u}`);
+  const est = rate && rate.perSecond > 0
+    ? `<span class="tiny muted" id="whatif-rate" data-rate="${rate.perSecond.toFixed(3)}">last run ${rate.perSecond.toFixed(1)} play-outs/s (${horizonName(rate.untilRound)})${rate.untilRound === until ? ` · this run ≈ ${Math.max(1, Math.round((s.n * Math.max(1, rate.options)) / rate.perSecond))} s` : ''}</span>`
+    : '';
   const pol = policies.length > 1 ? `<label class="tiny">Play <select class="sel" data-wi-input="policy" id="whatif-policy">${policies.map((p) => `<option value="${esc(p.id)}"${p.id === s.policy ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label>` : '';
   const prog = running
     ? `<div class="wi-prog" id="whatif-progress" data-done="${running.done}" data-total="${running.total}"><div style="width:${running.total ? (100 * running.done) / running.total : 0}%"></div></div><button class="btn" data-wi="cancel" id="whatif-cancel">Cancel</button>`
@@ -141,9 +160,10 @@ export function runHtml(s: RunSettings, derivedSeed: number, policies: readonly 
   return `<div class="row wrap-row wi-run">
   <label class="tiny">Play-outs per option <input class="sel" type="number" min="10" max="5000" step="10" id="whatif-n" data-wi-input="n" value="${s.n}"></label>
   <label class="tiny">Seeds <input class="sel" type="number" min="0" id="whatif-seed" data-wi-input="seed" value="${s.seedBase ?? derivedSeed}"></label>
-  <label class="tiny">Horizon <select class="sel" id="whatif-horizon" data-wi-input="horizon">${rounds}</select></label>
+  <label class="tiny" title="Play each option to the end of a battle round (faster; VP margin at that point) or to the end of the game (slowest)">Horizon <select class="sel" id="whatif-horizon" data-wi-input="horizon">${rounds}</select></label>
   ${pol}
   ${prog}
+  ${est}
 </div>`;
 }
 
@@ -164,14 +184,15 @@ export function statsHtml(v: WhatIfView, provisional: { done: number; total: num
       if (r.valid === 0) {
         // No finished play-out: no figures (a 0% / +0.0 row would read as a result).
         return `<tr class="${r.baseline ? 'ref' : ''}${r.id === selected ? ' on' : ''} wi-none" data-option="${esc(r.id)}" data-win="" data-margin="" data-valid="0" data-wi="select" data-id="${esc(r.id)}">
-<td title="${esc(r.label)}">${esc(r.label)}${r.errors ? ` <span class="d down" title="play-outs that failed">${r.errors} failed</span>` : ''}</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="wi-rcell tiny muted">no finished play-out</td></tr>`;
+<td title="${esc(r.label)}">${esc(r.label)}${r.errors ? ` <span class="d down" title="play-outs that failed">${r.errors} failed</span>` : ''}</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="wi-pv" data-paired="none">—</td><td class="wi-rcell tiny muted">no finished play-out</td></tr>`;
       }
       return `<tr class="${r.baseline ? 'ref' : ''}${r.id === selected ? ' on' : ''}" data-option="${esc(r.id)}" data-win="${r.win.p.toFixed(4)}" data-margin="${r.margin.mean.toFixed(4)}" data-valid="${r.valid}" data-wi="select" data-id="${esc(r.id)}">
 <td title="${esc(r.label)}">${esc(r.label)}${r.errors ? ` <span class="d down" title="play-outs that failed">${r.errors} failed</span>` : ''}</td>
 <td title="95% CI ${Math.round(r.win.lo * 100)}–${Math.round(r.win.hi * 100)}%; draw ${Math.round(r.draw * 100)}%">${Math.round(r.win.p * 100)}%<span class="d">${Math.round(r.win.lo * 100)}–${Math.round(r.win.hi * 100)}</span>${dHtml(d?.win, (x) => x.toFixed(0), '%')}</td>
-<td title="VP ${n1(r.vpFor)} – ${n1(r.vpAgainst)}; 8 games in 10: ${n1(r.margin.p10)} to ${n1(r.margin.p90)}">${sgn(r.margin.mean)}${dHtml(d?.margin, n1)}</td>
+<td title="VP ${n1(r.vpFor)} – ${n1(r.vpAgainst)}; mean 95% CI ${sgn(r.margin.lo)}…${sgn(r.margin.hi)}; 8 games in 10: ${n1(r.margin.p10)} to ${n1(r.margin.p90)}">${sgn(r.margin.mean)}<span class="d">${sgn(r.margin.lo)}…${sgn(r.margin.hi)}</span>${dHtml(d?.margin, n1)}</td>
 <td title="8 games in 10: ${n0(r.lostMe.p10)}–${n0(r.lostMe.p90)} pts; ${n1(r.unitsLostMe)} units">${n0(r.lostMe.mean)}${dHtml(d?.lostMe, n0)}</td>
 <td title="8 games in 10: ${n0(r.lostThem.p10)}–${n0(r.lostThem.p90)} pts; ${n1(r.unitsLostThem)} units">${n0(r.lostThem.mean)}${dHtml(d?.lostThem, n0)}</td>
+<td class="wi-pv" data-paired="${r.paired.kind}"><span class="wi-pv-${r.paired.kind}">${esc(r.paired.text)}</span></td>
 <td class="wi-rcell">${rangeSvg(r, lo, hi)}</td></tr>`;
     })
     .join('');
@@ -181,7 +202,7 @@ export function statsHtml(v: WhatIfView, provisional: { done: number; total: num
   const riskLine = sel.valid === 0
     ? `<div class="tiny" id="${prefix}-risk"><b>${esc(sel.label)}</b>: no play-out finished, so no losses to show (where they stopped is listed below).</div>`
     : `<div class="tiny" id="${prefix}-risk"><b>${esc(sel.label)}</b>: you lose ~${n0(sel.lostMe.mean)} pts (8 games in 10: ${n0(sel.lostMe.p10)}–${n0(sel.lostMe.p90)}), they lose ~${n0(sel.lostThem.mean)} pts. Most likely destroyed: <span id="${prefix}-risk-me">yours ${list(rk.mine)}</span> · <span id="${prefix}-risk-them">theirs ${list(rk.theirs)}</span></div>`;
-  return `<table class="dist tm-stats" id="${prefix}-stats"${provisional ? ' data-provisional="1"' : ''}><thead><tr><th>Option</th><th>Win</th><th>VP ±</th><th>You lose</th><th>They lose</th><th>VP margin, 8 in 10</th></tr></thead><tbody>${body}</tbody></table>
+  return `<table class="dist tm-stats" id="${prefix}-stats"${provisional ? ' data-provisional="1"' : ''}><thead><tr><th>Option</th><th>Win</th><th>VP ±</th><th>You lose</th><th>They lose</th><th title="The same games (same dice) as the baseline: the VP margin difference and its 95% interval">vs baseline</th><th>VP margin, 8 in 10</th></tr></thead><tbody>${body}</tbody></table>
 ${riskLine}
 ${withVerdict ? `<div class="${provisional ? 'muted' : ''} wi-verdict" id="${prefix}-verdict" data-kind="${provisional ? 'provisional' : v.verdict.kind}">${provisional ? `Provisional · ${provisional.done}/${provisional.total} shards` : esc(v.verdict.text)}</div>
 <div class="tiny muted" id="${prefix}-note">Exact play-outs from this state, player ${v.perspective}'s side, ${v.n} per option, the same dice for every option. Small figures: the difference from the baseline in the same games, shown when it is beyond the dice (95%).</div>` : ''}`;

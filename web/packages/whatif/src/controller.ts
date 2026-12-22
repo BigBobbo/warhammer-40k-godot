@@ -12,7 +12,7 @@ import { loadStartFile } from './files.ts';
 import { isBundleSource } from './bundle.ts';
 import type { CalcTableDeps } from './calc-table.ts';
 import { BASELINE, defaultLabel, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
-import { errorsHtml, esc, histogramHtml, luckHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
+import { effectiveHorizon, errorsHtml, esc, histogramHtml, luckHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
 import type { BuilderView, PolicyPreset } from './render.ts';
 import { loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
 import type { RunSettings, StorageLike, WhatIfSession } from './session.ts';
@@ -86,6 +86,11 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
   let executor: Executor | null = null;
   let selected: string | null = null;
   let lastMs: number | null = null;
+  // The last compare run's speed and horizon (the Run row's time estimate).
+  let lastRate: { perSecond: number; untilRound: number | null } | null = null;
+  // The start's battle round: horizons before it would stop at once (effectiveHorizon).
+  const startRound = (): number => Math.max(1, Number(root().state.meta?.battle_round) || 1);
+  const horizon = (): number | null => effectiveHorizon(s.run.untilRound, startRound());
   let message = '';
 
   const persist = (): void => {
@@ -174,7 +179,7 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
       results = statsHtml(view, running?.kind === 'compare' ? { done: running.done, total: running.total } : null, selected);
       results += histogramHtml(report.options.map((op) => ({ id: op.id, label: op.label ?? op.id, margins: margins(op.results, report.meta.perspective) })));
       results += errorsHtml(report.options.flatMap((op) => op.summary.errors.map((e) => ({ option: op.label ?? op.id, message: e.message, count: e.count }))));
-      if (!running && lastMs !== null && lastKind === 'compare') results += `<div class="tiny muted" id="whatif-time" data-ms="${Math.round(lastMs)}">${report.options.length} options × ${report.meta.seeds.length} play-outs in ${(lastMs / 1000).toFixed(1)} s</div>`;
+      if (!running && lastMs !== null && lastKind === 'compare') results += `<div class="tiny muted" id="whatif-time" data-ms="${Math.round(lastMs)}">${report.options.length} options × ${report.meta.seeds.length} play-outs in ${(lastMs / 1000).toFixed(1)} s (${((report.options.length * report.meta.seeds.length) / (lastMs / 1000)).toFixed(2)} play-outs/s)</div>`;
     } else if (report) {
       results = '<div class="tiny muted">The last results were for another start; run again.</div>';
     }
@@ -190,7 +195,7 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
     el.innerHTML = `<div class="wi">
 <div class="section"><h2>What if… — start</h2><div class="card">${sourceHtml(sources(), s.sourceId, r.timeline, s.point, whereOf(r.state), source().turn !== undefined && s.point !== null, running !== null, (() => { const src = source(); return isBundleSource(src) ? src.actionCount : undefined; })())}</div></div>
 <div class="section"><h2>Options</h2><div class="card">${optionsHtml(s.options, s.baseline, builder, running !== null)}</div></div>
-<div class="section"><h2>Run</h2><div class="card">${runHtml(s.run, seedBase(), policies, running ? { done: running.done, total: running.total } : null)}
+<div class="section"><h2>Run</h2><div class="card">${runHtml(s.run, seedBase(), policies, running ? { done: running.done, total: running.total } : null, 5, startRound(), lastRate ? { ...lastRate, options: s.options.length } : null)}
 ${message ? `<div class="warnbox" id="whatif-message">${esc(message)}</div>` : ''}
 <div id="whatif-results">${results}</div></div></div>
 ${luck}
@@ -238,7 +243,7 @@ ${luck}
       policy: (policies.find((p) => p.id === st.policy) ?? policies[0]).spec,
       n: st.n,
       seeds: { base: seedBase() },
-      untilRound: st.untilRound ?? undefined,
+      untilRound: horizon() ?? undefined,
       baseline,
       executor: ex,
       onPartial: (rep, done, total) => {
@@ -253,6 +258,7 @@ ${luck}
         if (running === null) return; // cancelled
         lastMs = now() - started;
         lastKind = kind;
+        if (kind === 'compare' && lastMs > 0) lastRate = { perSecond: (choices.length * rep.meta.seeds.length) / (lastMs / 1000), untilRound: horizon() };
         if (kind === 'luck') s.luck = { report: rep, reportRoot: r.hash, fresh: luckIds.fresh, actual: luckIds.actual };
         else {
           s.report = rep;
@@ -302,7 +308,7 @@ ${luck}
       if (median) {
         const k = median[1];
         const pol = (policies.find((p) => p.id === s.run.policy) ?? policies[0]).spec;
-        const one = runPlayout(o.scenario, root().state, opt, s.report.meta.seeds[k], k, pol, { trace: true, untilRound: s.run.untilRound ?? undefined, startPhase: source().startPhase });
+        const one = runPlayout(o.scenario, root().state, opt, s.report.meta.seeds[k], k, pol, { trace: true, untilRound: horizon() ?? undefined, startPhase: source().startPhase });
         host.innerHTML = `<details class="card" id="whatif-trace" open><summary>Median play-out of “${esc(opt.label ?? opt.id)}” (seed ${one.seed}): VP ${one.vp[0]}–${one.vp[1]}, ${one.actions} actions</summary><ol class="tiny">${(one.trace ?? []).map((t) => `<li>R${t.round} P${t.player}: ${esc(String(t.action.type))}${t.choice ? ' (option)' : ''}</li>`).join('')}</ol></details>`;
       }
     }
