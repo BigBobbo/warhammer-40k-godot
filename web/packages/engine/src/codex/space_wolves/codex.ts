@@ -50,13 +50,13 @@ export const SW_DISPATCHER = new CodexDispatcher({
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** SWCodex11e.eligible_targets: [] unless implemented (no army gate). */
-export function eligibleTargets(env, strat: Dict, player: number, windowId: string, ctx: Dict): Dict[] {
+export function eligibleTargets(env: HookEnv, strat: Dict, player: number, windowId: string, ctx: Dict): Dict[] {
   if (!SW_DISPATCHER.isImplemented(strat)) return [];
   return SW_DISPATCHER.eligibleTargets(env, strat, player, windowId, ctx);
 }
 
 /** SWCodex11e.validate: {ok, reason}. */
-export function validate(env, strat: Dict, player: number, targetUnitId: string, ctx: Dict): CodexValidation {
+export function validate(env: HookEnv, strat: Dict, player: number, targetUnitId: string, ctx: Dict): CodexValidation {
   const g = SW_DISPATCHER.groupFor(strat);
   if (g === null) return { ok: false, reason: `${gstr(strat?.name ?? '?')} is not registered in the Space Wolves codex dispatcher` };
   if (!SW_DISPATCHER.isImplemented(strat)) return { ok: false, reason: `${gstr(strat?.name ?? '?')} is not yet mechanically implemented` };
@@ -65,7 +65,7 @@ export function validate(env, strat: Dict, player: number, targetUnitId: string,
 }
 
 /** SWCodex11e.apply: diffs, or {diffs, followup}. */
-export function apply(env, strat: Dict, targetUnitId: string, ctx: Dict): CodexApplyResult {
+export function apply(env: HookEnv, strat: Dict, targetUnitId: string, ctx: Dict): CodexApplyResult {
   if (SW_DISPATCHER.groupFor(strat) === null) {
     env.ctx.logger.error(`SWCodex11e: no handler registered for codex stratagem ${gstr(strat?.name ?? '?')} (${gstr(strat?.csv_id ?? '?')}) — effect NOT applied`);
     return [];
@@ -74,7 +74,7 @@ export function apply(env, strat: Dict, targetUnitId: string, ctx: Dict): CodexA
 }
 
 /** SWCodex11e.player_has_window_stratagem (Godot calls it from no site: kept for parity, not registered). */
-export function playerHasWindowStratagem(env, player: number, windowId: string): boolean {
+export function playerHasWindowStratagem(env: HookEnv, player: number, windowId: string): boolean {
   for (const s of getFactionStratagemsForPlayer(env.ctx, env.state, player)) {
     if (!SW_DISPATCHER.handles(s) || !SW_DISPATCHER.isImplemented(s)) continue;
     const windows = (isDict(s.timing) ? s.timing.windows : undefined) ?? [];
@@ -89,7 +89,7 @@ export function playerHasWindowStratagem(env, player: number, windowId: string):
 // ---------------------------------------------------------------------------
 
 /** CHAMPION'S GUIDANCE: melee re-roll hit rolls of 1 (RulesEngine HitModifier bit + ledger). */
-export function applyHitBits(env, bits: number, attacker: Dict, target: Dict, isMelee: boolean, ledger: unknown[]): number {
+export function applyHitBits(env: HookEnv, bits: number, attacker: Dict, target: Dict, isMelee: boolean, ledger: unknown[]): number {
   const src = Combat.hitRerollOnesSource(attacker, isMelee);
   if (src === '') return bits;
   note(ledger, src, KIND_HIT, REROLL_ONES, 'Codex: Space Marines stratagem');
@@ -98,7 +98,7 @@ export function applyHitBits(env, bits: number, attacker: Dict, target: Dict, is
 }
 
 /** CHAMPION'S GUIDANCE (melee wound 1s) and EYE OF THE PACK (wound 1s and 2s). */
-export function applyWoundBits(env, bits: number, attacker: Dict, target: Dict, isMelee: boolean, ledger: unknown[]): number {
+export function applyWoundBits(env: HookEnv, bits: number, attacker: Dict, target: Dict, isMelee: boolean, ledger: unknown[]): number {
   const fx = Combat.woundRerollEffects(attacker, isMelee);
   let out = bits;
   if (fx.ones_twos !== '') {
@@ -127,7 +127,7 @@ export function fnpVsMortal(u: Dict): number {
 }
 
 /** HEROIC RESOLVE ends once the enemy unit it was used against has attacked. Diffs (Godot: in place). */
-export function onUnitHasAttacked(env, attackerUnitId: string): Change[] {
+export function onUnitHasAttacked(env: HookEnv, attackerUnitId: string): Change[] {
   return Combat.onUnitHasAttacked(env, attackerUnitId);
 }
 
