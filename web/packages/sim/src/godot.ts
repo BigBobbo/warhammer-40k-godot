@@ -11,7 +11,7 @@
 import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase, undo } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { phaseName } from '@w40k/engine/state';
-import { applyTokenLoadoutStamping, completeCurrentPhase, inferUnrecordedCompletion, segmentContext, stateHash } from '@w40k/engine/replay';
+import { applyTokenLoadoutStamping, completeCurrentPhase, engineRegistry, inferUnrecordedCompletion, rebuildLeavingPhaseState, segmentContext, stateHash } from '@w40k/engine/replay';
 import type { ReplaySource, ReplayStep } from '@w40k/engine/replay';
 import type { Choice } from './run.ts';
 import type { Scenario } from './scenario.ts';
@@ -71,6 +71,13 @@ function applyRecorded(state: State, step: ReplayStep): number {
   return dropped;
 }
 
+let registryMemo: EngineContext['registry'] | null = null;
+/** The engine's phase registry (only `get`: does the leaving phase have a handler). */
+function leavingRegistry(): EngineContext['registry'] {
+  registryMemo ??= engineRegistry();
+  return registryMemo;
+}
+
 /** Rebuild Godot's state before the phase entry at `point` and collect the recorded actions after it. */
 export function godotRootAt(source: ReplaySource, point: GodotPoint, until: 'phase' | 'turn' = 'turn'): GodotRoot {
   if (!source.hasRecordedDiffs) throw new Error(`${source.label}: needs recorded diffs (bundle v2) to rebuild Godot's state`);
@@ -78,12 +85,26 @@ export function godotRootAt(source: ReplaySource, point: GodotPoint, until: 'pha
   const steps = source.steps;
   const e = point.enterStep;
   const state = cloneValue(source.initialState);
+  // The phase step that entered the phase this entry leaves, and Godot's state right after it.
+  let L = e - 1;
+  while (L >= 0 && steps[L].kind !== 'phase') L--;
+  let afterL: State | null = null;
   for (let k = 0; k < e; k++) {
     const dropped = applyRecorded(state, steps[k]);
     if (dropped > 0) throw new Error(`${source.label}: step ${k}: ${dropped} recorded change(s) did not apply`);
+    if (k === L) afterL = cloneValue(state);
   }
   const expect = e === 0 ? source.initialHash : steps[e - 1].hashAfter;
   if (steps[e - 1]?.kind !== 'tail' && stateHash(state) !== expect) throw new Error(`${source.label}: rebuilt state before step ${e} does not hash like Godot`);
+  // As the engine's segment entry (rebuildLeavingPhaseState): the leaving phase's members
+  // (phase_state) are not in Godot's snapshot; when the engine has that phase, they are rebuilt by
+  // re-entering it from Godot's state after its entry and replaying its recorded actions, so its
+  // completion sees what Godot's node had. Left as Godot's snapshot when that replay stops.
+  const fromPhase = Number(state.meta?.phase);
+  if (e > 0 && L >= 1 && afterL !== null && Number(steps[L].phase) === fromPhase && (state.phase_state === undefined || state.phase_state === null) && leavingRegistry().get(fromPhase) !== undefined) {
+    const lr = rebuildLeavingPhaseState(source, L, e - 1, afterL);
+    if (lr.phaseState !== null) state.phase_state = lr.phaseState as State['phase_state'];
+  }
   const counter = e === 0 ? source.rng.counter : steps[e - 1].rngCounterAfter;
   if (counter === undefined) throw new Error(`${source.label}: no RNG counter recorded before step ${e}`);
   const actionSteps: ReplayStep[] = [];

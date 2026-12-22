@@ -65,8 +65,10 @@ for (const file of CF) {
   });
 }
 
-test('with MOVEMENT completed by the engine, 33 of 40 SHOOTING segments are exact end to end', () => {
-  assert.equal(completeExact, 33);
+// 33 of 40 until the segment entry rebuilt the leaving phase's phase_state (Z5 8b7099050: the
+// MOVEMENT members the unrecorded END_MOVEMENT reads); since then every one is exact end to end.
+test('with MOVEMENT completed by the engine, all 40 SHOOTING segments are exact end to end', () => {
+  assert.equal(completeExact, 40);
 });
 
 test('the registered SHOOTING handler exposes availableActions, and every offered action validates (cf games, every SHOOTING hash point)', () => {
