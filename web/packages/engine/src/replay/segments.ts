@@ -383,9 +383,8 @@ export function replaySegments(source: ReplaySource, phase: number, opts: Segmen
  * that phase from Godot's state after its entry step `L` (`afterL`, as Godot does for a save
  * loaded mid-phase), check that hash point and the RNG counter, then replay its recorded actions
  * through `prevStep` (the step before the next phase's entry). `phaseState`: the rebuilt
- * phase_state (a copy, as it was at prevStep's hash point), or null with the `stop` that
- * prevented it. Shared by the segment replay (SegmentReport.leavingLocal) and the sim's Godot
- * roots (@w40k/sim godot.ts). (One function: Y3 + Z4 0fbf194ff.)
+ * phase_state (a copy), or null with the `stop` that prevented it. Shared by the segment
+ * replay (SegmentReport.leavingLocal) and the sim's Godot roots (@w40k/sim godot.ts).
  */
 export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevStep: number, afterL: State, opts: SegmentOptions = {}): { phaseState: unknown | null; stop: ReplayStop | null } {
   const steps = source.steps;
@@ -393,17 +392,18 @@ export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevSt
   const warm = cloneValue(afterL);
   // startPhase runs only the leaving phase's entry, not the exit before it: the windows Godot
   // answered in that exit (e.g. command_phase_main as COMMAND ended) are skipped, as for a
-  // segment entered from a phase with no handler (entryDecisionCursor).
+  // segment entered from a phase with no handler (entryDecisionCursor; Y3 594da59a).
   const lEntry0: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
   let lEntry: SegmentEntry = { ...lEntry0, aiWindowDecisionCursor: entryDecisionCursor(source, lEntry0, fromPhase, false) };
-  // Exporter 2.1.0 (Y6 8accde0d): the action that completed the phase before is recorded after this
-  // entry step, but Godot ran it (and its draws, e.g. a Heroic Intervention's charge roll) before the
-  // entry. Its draws are not recorded apart from the entry's, so the entry starts at Godot's counter
-  // after the entry step minus the draws the engine's entry makes (counted on a copy, with the same
-  // re-entry as below); the entry hash point then checks what those draws produced.
-  const first0 = steps[L + 1];
-  const leading0 = source.recordsPhaseCompletions === true && first0?.kind === 'action' && first0.phaseCompleting === true && first0.processedInPhase !== fromPhase;
-  if (leading0 && steps[L].rngCounterAfter !== undefined && lEntry.rngCounter !== undefined) {
+  // Exporter 2.1.0: the action that completed the phase before it is recorded after its entry
+  // step (it belongs to that phase): applied from the recording, as on a 'start' entry.
+  const first = steps[L + 1];
+  const leadingCompletion = source.recordsPhaseCompletions === true && first?.kind === 'action' && first.phaseCompleting === true && first.processedInPhase !== fromPhase;
+  // ...but Godot ran it (and its draws, e.g. a Heroic Intervention's charge roll) before the
+  // entry. Its draws are not recorded apart from the entry's, so the entry starts at Godot's
+  // counter after the entry step minus the draws the engine's entry makes (counted on a copy);
+  // the entry hash point then checks what those draws produced (Y6 8accde0d).
+  if (leadingCompletion && steps[L].rngCounterAfter !== undefined && lEntry.rngCounter !== undefined) {
     const probe = (opts.ctxFor ?? segmentContext)(source, lEntry);
     if (probe.seeds.testMode) {
       const c0 = probe.seeds.counter;
@@ -439,10 +439,6 @@ export function rebuildLeavingPhaseState(source: ReplaySource, L: number, prevSt
           if (st.step === prevStep) cutLocal = cloneValue(s.phase_state ?? null);
         },
       };
-      // Exporter 2.1.0: the action that completed the phase before it is recorded after its
-      // entry step (it belongs to that phase): applied from the recording, as on a 'start' entry.
-      const first = steps[L + 1];
-      const leadingCompletion = source.recordsPhaseCompletions === true && first?.kind === 'action' && first.phaseCompleting === true && first.processedInPhase !== fromPhase;
       drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: warmOpts, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start', entryCompletionPending: leadingCompletion });
     }
   } catch (err) {
@@ -574,7 +570,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       if (postL) {
         const lr = rebuildLeavingPhaseState(source, L, prevStep, postL, opts);
         if (lr.phaseState !== null) {
-          state.phase_state = lr.phaseState as State['phase_state'];
+          state.phase_state = lr.phaseState;
           rep.leavingLocal = 'rebuilt';
         } else rep.leavingLocalStop = lr.stop;
       }
