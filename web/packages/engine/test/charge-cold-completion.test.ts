@@ -25,6 +25,7 @@ import { PORTED_PHASE_HANDLERS, formatSegment, fromBundle, replaySegments } from
 import { segmentContext } from '../src/replay/segments.ts';
 import type { ReplaySource, SegmentOptions } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
+import { oracleBundleUrl } from './support/bundle-path.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { stateHashView, extendedStateHashView } from '../src/state/hash.ts';
 import { sanitizeForJson } from '../src/state/serializer.ts';
@@ -32,7 +33,9 @@ import { canonicalizeNumbers } from '../src/state/canonical.ts';
 
 type Obj = { [key: string]: any };
 
-const load = (file: string): ReplaySource => fromBundle(readReplayFile(fileURLToPath(new URL(`./fixtures/replay/${file}`, import.meta.url))) as Obj, file);
+// The 2.0.0 recordings (oracleBundleUrl): this test is about the completions Godot did NOT record;
+// exporter 2.1.0 re-recordings (R1) record them, so there is nothing left to infer there.
+const load = (file: string): ReplaySource => fromBundle(readReplayFile(fileURLToPath(oracleBundleUrl(file)!)) as Obj, file);
 const G01 = load('cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz');
 const G11 = load('g11_cvc_take_and_hold_mirror_2_4011.json.gz');
 
