@@ -32,17 +32,11 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
 
 ## Results (phases 6, 7, 9): 437 run
 
-- pass: 429
+- pass: 430
 - fail: 5
-- blocked (UnportedRuleError of another item): 1
+- blocked (UnportedRuleError of another item): 0
 - unsupported (reached a Godot member / call with no engine equivalent): 2
 - harness error: 0
-
-### blocked, by rule
-
-| count | rule |
-|---|---|
-| 1 | unported rule (2.12 transports (disembark after windows)): MovementPhase._process_disembark_unit_after_windows — U_INTERCESSOR_SQUAD_A |
 
 ### fail
 

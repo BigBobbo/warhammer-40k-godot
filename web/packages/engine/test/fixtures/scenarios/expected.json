@@ -30,11 +30,6 @@
    "at": 18,
    "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): the Battlewagon set-up at (120,500) is refused \"Model m1 cannot be set up overlapping a wall\" (MovementPhase._validate_place_reinforcement wall check, ported as-is); the scenario expects success"
   },
-  "sm11e_aggressive_disembarkation": {
-   "outcome": "blocked",
-   "at": 19,
-   "cause": "blocked: unported rule (2.12 transports (disembark after windows)): MovementPhase._process_disembark_unit_after_windows — U_INTERCESSOR_SQUAD_A"
-  },
   "terrain_scatter_toggle": {
    "outcome": "unsupported",
    "at": 8,
