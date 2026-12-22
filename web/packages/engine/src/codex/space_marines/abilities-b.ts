@@ -18,7 +18,7 @@ import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
 import { activePlayer, gint, gstr, hasKeyword, inPlaceDiffsOn, isAlive, playerCp, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
-import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, detectionMemo, flagHolders, holderIds, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
+import { doctrineActive, engagedEnemyIds, groupEngagedWith, groupInRangeOfAnyObjective, cloneSharingStatic, unitNumberMemo, flagHolders, holderIds, isOnBattlefield, isSmArmy, noKeys, objectiveLabel, pos } from '../astartes/common.ts';
 import {
   CHAMELEOLINE_DETECTION_IN,
   F_ACUMEN,
@@ -672,7 +672,7 @@ export function registerSmAbilitiesB(codex: CodexHooks): CodexHooks {
   codex.register('can_use', (env, player, sid, tid, ctx) => (handlesId(sid) ? canUse(env, player, sid, tid, ctx) : undefined), `${S}.can_use`);
   codex.register('conditional_fnp', (env, u, psy, mortal) => conditionalFnp(env, u, psy, mortal), `${S}.conditional_fnp`);
   // Cached per (tracked state, epoch, unit): asked for every (model, observer) pair of the hidden test (perf).
-  codex.register('detection_range_bonus', (env, u) => detectionMemo(env.state, 'smb:detection', u, () => detectionRangeBonus(env, u)), `${S}.detection_range_bonus`);
+  codex.register('detection_range_bonus', (env, u) => unitNumberMemo(env.state, 'smb:detection', u, () => detectionRangeBonus(env, u)), `${S}.detection_range_bonus`);
   codex.register('handles_id', (_env, sid) => handlesId(sid), `${S}.handles_id`);
   codex.register('hazard_roll_modifier', (env, a, w) => hazardRollModifier(env, a, w), `${S}.hazard_roll_modifier`);
   codex.register('homer_setup_ok', (env, uid, positions, models) => homerSetupOk(env, uid, positions, models ?? []), `${S}.homer_setup_ok`);

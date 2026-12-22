@@ -1951,7 +1951,7 @@ export function registerSmAbilitiesC(codex: CodexHooks): CodexHooks {
   codex.register('blocks_charge', (env, u) => blocksCharge(env, u), `${S}.blocks_charge`);
   codex.register('grants_stealth', (env, u) => grantsStealth(env, u), `${S}.grants_stealth`);
   // Cached per (tracked state, epoch, unit): asked for every (model, observer) pair of the hidden test (perf).
-  codex.register('detection_range_bonus', (env, u) => C.detectionMemo(env.state, 'smc:detection', u, () => detectionRangeBonus(env, u)), `${S}.detection_range_bonus`);
+  codex.register('detection_range_bonus', (env, u) => C.unitNumberMemo(env.state, 'smc:detection', u, () => detectionRangeBonus(env, u)), `${S}.detection_range_bonus`);
   codex.register('moves_through_models', (env, id) => movesThroughModels(env, id), `${S}.moves_through_models`);
   codex.register('ignores_vertical_distance', (env, id) => ignoresVerticalDistance(env, id), `${S}.ignores_vertical_distance`);
   codex.register('grants_deep_strike', (env, u) => grantsDeepStrike(env, u), `${S}.grants_deep_strike`);

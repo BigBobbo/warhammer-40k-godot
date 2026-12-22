@@ -337,8 +337,8 @@ export function unitEpochMemo<T>(state: Dict, key: string, unit: object, compute
   return v;
 }
 
-/** unitEpochMemo for a hook whose unit argument may be missing (a non-object is never cached). */
-export function detectionMemo(state: Dict, key: string, unit: unknown, compute: () => number): number {
+/** unitEpochMemo for a number-valued hook whose unit argument may be missing (a non-object is never cached). */
+export function unitNumberMemo(state: Dict, key: string, unit: unknown, compute: () => number): number {
   return unit !== null && typeof unit === 'object' ? unitEpochMemo(state, key, unit, compute) : compute();
 }
 

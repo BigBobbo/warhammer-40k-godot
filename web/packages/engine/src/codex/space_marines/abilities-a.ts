@@ -10,7 +10,7 @@
 // record_stratagem_override, ...) answer only for SMAbilitiesA's own ids /
 // arguments, and return undefined (a `first` hook's "not mine") otherwise.
 
-import { detectionMemo } from '../astartes/common.ts';
+import { unitNumberMemo } from '../astartes/common.ts';
 import { selfApplied } from './group-api.ts';
 import { ADEPTUS_ASTARTES, forFaction, inPlaceDiffsOn } from '../common.ts';
 import type { Dict } from '../common.ts';
@@ -60,7 +60,7 @@ export function registerSmAbilitiesA(codex: CodexHooks): CodexHooks {
   codex.register('charge_reroll_source', (env, u) => C.chargeRerollSource(env.state, u), `${S}.charge_reroll_source`);
   codex.register('conditional_lone_operative', (env, u) => C.conditionalLoneOperative(env.state, u), `${S}.conditional_lone_operative`);
   // Cached per (tracked state, epoch, unit): asked for every (model, observer) pair of the hidden test (perf).
-  codex.register('detection_range_bonus', (env, u) => detectionMemo(env.state, 'sma:detection', u, () => C.detectionRangeBonus(env.state, u)), `${S}.detection_range_bonus`);
+  codex.register('detection_range_bonus', (env, u) => unitNumberMemo(env.state, 'sma:detection', u, () => C.detectionRangeBonus(env.state, u)), `${S}.detection_range_bonus`);
   codex.register('disembark_setup_errors', (env, unitId, positions) => C.disembarkSetupErrors(env.state, unitId, positions), `${S}.disembark_setup_errors`);
   codex.register('drop_pod_landed', (env, unitId) => C.dropPodLanded(env, unitId), `${S}.drop_pod_landed`);
   codex.register('embark_block_reason', (env, transportId) => C.embarkBlockReason(env.state, transportId), `${S}.embark_block_reason`);

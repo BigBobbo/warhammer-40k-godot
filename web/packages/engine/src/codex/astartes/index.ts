@@ -5,7 +5,7 @@
 // calls them).
 
 import type { CodexHooks } from '../hooks.ts';
-import { isSmArmy } from './common.ts';
+import { isSmArmy, unitNumberMemo } from './common.ts';
 import {
   advanceAllowsCharge,
   commandActions,
@@ -40,7 +40,8 @@ export function registerAstartes(codex: CodexHooks): CodexHooks {
   codex.register('skip_doctrine_diffs', (env, player) => skipDoctrineDiffs(env, player), `${S}.skip_doctrine_diffs`);
   codex.register('on_command_phase_start', (env, player) => onCommandPhaseStart(env, player), `${S}.on_command_phase_start`);
   codex.register('on_battle_round_start', (env, round) => onBattleRoundStart(env, round), `${S}.on_battle_round_start`);
-  codex.register('oc_bonus_ungated', (env, u) => ocBonus(env.state, u), `${S}.oc_bonus`);
+  // Cached per (tracked state, epoch, unit): asked per model by every objective-control recompute (perf).
+  codex.register('oc_bonus_ungated', (env, u) => unitNumberMemo(env.state, 'sw:oc_bonus', u, () => ocBonus(env.state, u)), `${S}.oc_bonus`);
   codex.register('transport_space_per_model', (env, u) => transportSpacePerModel(env.state, u), `${S}.transport_space_per_model`);
   codex.register('validate_army', (_env, armyData) => validateArmy(armyData), `${S}.validate_army`);
   codex.register('live_army_problems', (env, player) => liveArmyProblems(env.state, player), `${S}.live_army_problems`);
