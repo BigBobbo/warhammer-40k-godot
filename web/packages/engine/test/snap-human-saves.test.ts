@@ -119,7 +119,7 @@ test('FIRE OVERWATCH with a human defender: the pause and every APPLY_SAVES batc
   assert.ok(tally.paused > 0 && tally.immediate > 0 && tally.rerolls > 0 && tally.multi > 0, 'every path reached');
 });
 
-function humanSnapPause(): { ctx: ReturnType<typeof createContext>; s: Obj; active: number } {
+function humanSnapPause(): { ctx: ReturnType<typeof createContext>; s: Obj; active: number; endEvents: Obj[] } {
   // cus11e_c5_reactive: the active player's GRETCHIN are snap-shot by the reacting Caladius (an AI
   // seat) at the end of the Movement phase; the active player is human and allocates the wounds.
   const r = loadSave(readFileSync(new URL('tests/saves/cus11e_c5_reactive.w40ksave', REPO_40K)), { codec: nodeGzipCodec }) as Obj;
@@ -146,7 +146,7 @@ function humanSnapPause(): { ctx: ReturnType<typeof createContext>; s: Obj; acti
   assert.ok(end.success, end.error);
   assert.equal(asked, 1, 'the AI used FIRE OVERWATCH');
   assert.equal(Number(s.meta.phase), Phase.MOVEMENT, 'the phase waits for the human defender');
-  return { ctx, s, active };
+  return { ctx, s, active, endEvents: end.events as unknown as Obj[] };
 }
 
 test('a human-seat game allocates FIRE OVERWATCH wounds through dispatch (END_MOVEMENT pauses, APPLY_SAVES per batch, then SHOOTING)', () => {
@@ -211,4 +211,32 @@ test('the human defender can answer each FIRE OVERWATCH save batch with ALLOCATE
   idle.meta.phase = Phase.MOVEMENT;
   assert.ok(startPhase(ctx, idle).success);
   assert.equal(dispatch(ctx, idle, { type: 'ALLOCATE_SAVES', player: active, payload: {} }).success, false);
+});
+
+test('the human defender\'s saves decision is surfaced as in Shooting: saves_required (decider) + pending_save_data, answered by ALLOCATE_SAVES (incl. the room\'s auto-timeout form)', () => {
+  const { ctx, s, active, endEvents } = humanSnapPause();
+  // MovementPhase.saves_required (Godot's signal): the room opens a `saves` decision for the decider from it.
+  const sr = endEvents.filter((e) => e.type === 'phase_signal' && e.name === 'saves_required');
+  assert.equal(sr.length, 1, JSON.stringify(endEvents.map((e) => e.name ?? e.type)));
+  assert.equal(Number(sr[0].data.decider), active, 'the decider is the human defender');
+  assert.equal((sr[0].data.save_data_list as Obj[]).length, 1);
+  let batches = 0;
+  while (Number(s.meta.phase) === Phase.MOVEMENT) {
+    // The decision stays open while a phase_state section holds pending_save_data.
+    assert.equal(((s.phase_state?.movement?.pending_save_data ?? []) as Obj[]).length, 1, 'phase_state.movement.pending_save_data holds the waiting batch');
+    // TS-only: MOVEMENT's availableActions offers only the defender's ALLOCATE_SAVES (mirror of Shooting's lock), and it validates.
+    const offered = (ctx.registry.get(Phase.MOVEMENT) as unknown as { availableActions: (c: unknown, st: Obj) => Obj[] }).availableActions(ctx, cloneValue(s));
+    assert.deepEqual(offered.map((a) => [a.type, a.player]), [['ALLOCATE_SAVES', active]]);
+    assert.equal(ctx.registry.get(Phase.MOVEMENT)!.validate(ctx, s, offered[0] as never).valid, true);
+    // The room's timeout answer: { type: ALLOCATE_SAVES, player, payload: {}, auto_timeout: true }.
+    const r = dispatch(ctx, s, { type: 'ALLOCATE_SAVES', player: active, payload: {}, auto_timeout: true } as never);
+    assert.ok(r.success, r.error);
+    batches++;
+    if (Number(s.meta.phase) === Phase.MOVEMENT) {
+      const next = (r.events as unknown as Obj[]).filter((e) => e.type === 'phase_signal' && e.name === 'saves_required');
+      assert.equal(next.length, 1, 'every further batch re-emits saves_required');
+    }
+    assert.ok(batches <= 8);
+  }
+  assert.equal(Number(s.meta.phase), Phase.SHOOTING);
 });
