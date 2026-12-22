@@ -1,7 +1,7 @@
 // @w40k/sim: seeded play-outs and branch comparison over the engine pipeline.
 export { playOut, branch, REPORT_FORMAT } from './api.ts';
 export type { RunOptions, PlayOutOptions, BranchOptions, PlayOutReport, BranchReport, OptionReport, RunMeta } from './api.ts';
-export { runPlayout, VALID_STOPS } from './run.ts';
+export { runPlayout, runPlayoutState, VALID_STOPS } from './run.ts';
 export type { Choice, PlayoutOptions, PlayoutResult, StopReason, TraceEntry } from './run.ts';
 export { inProcessExecutor, planShards, defaultChunk, runShard } from './executor.ts';
 export type { Executor, RunSpec, Shard, Progress } from './executor.ts';
@@ -21,5 +21,4 @@ export type { ForceCount } from './metrics.ts';
 export { serializeReport, parseReport, stripResults } from './serialize.ts';
 export type { Report } from './serialize.ts';
 export type { JsonValue } from './json.ts';
-export { createGameScenario } from './game.ts';
-export type { GameScenarioOptions } from './game.ts';
+// createGameScenario is at '@w40k/sim/game' (Node-only for now: engineContextFor loads ctx.data with node:fs).
