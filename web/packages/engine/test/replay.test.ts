@@ -75,16 +75,18 @@ test('engine mode without the token loadout stamping stops at action 1 (Godot UI
 
 test('engine mode, assisted with the recorded codex writes: every setup action and phase change up to COMMAND', () => {
   const source = fromBundle(BUNDLE, 'bundle');
-  // The assist comes from the diff goldens: GameState writes only. The same Ork hook also
-  // writes FactionAbilityManager state, which the bundle-v2 extended hash covers, so with the
-  // extended check on the run stops entering REDEPLOYMENT (pinned below); here it is off.
+  // The assist comes from the diff goldens: GameState writes only. That is enough for the
+  // bundle-v2 extended hash too (the Ork hook writes no manager state; the mission
+  // manager's objective control comes from the engine's own phase_completed listener),
+  // so the run is the same with the extended check on and off.
   const run = (checkExtendedHash: boolean) => {
     const a = residualAssist(source, fromDiffGoldens(GOLD, 'gold'));
     return { a, r: replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s), atHashPoint: (s, st) => a.apply(s, st), checkExtendedHash }) };
   };
   const strict = run(true).r;
-  assert.equal(strict.stop?.reason, 'hash_mismatch', formatReport(strict));
-  assert.match(strict.stop!.detail, /extended hash .* after entering REDEPLOYMENT/);
+  assert.equal(strict.stop?.reason, 'no_handler', formatReport(strict));
+  assert.equal(strict.actionsReplayed, 30, formatReport(strict));
+  assert.equal(strict.phaseChangesMatched, 4);
   const { a: assist, r } = run(false);
   // actions 0-29 (deployment, ROLL_OFF_FIRST_TURN, CONFIRM_FIRST_TURN); DEPLOYMENT, REDEPLOYMENT,
   // FIRST_TURN_ROLLOFF (RNG counter 1 checked), SCOUT entries; stops entering COMMAND.

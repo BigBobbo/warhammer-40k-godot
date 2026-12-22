@@ -155,7 +155,9 @@ export function completePhase(ctx: EngineContext, state: State, tx: Tx): void {
 
   commitPhaseLogToHistory(ctx, state, tx);
   tx.emit({ type: 'phase_completed', phase: completed });
+  // phase_completed listeners in Godot's connection order: TurnManager, then MissionManager.
   onPhaseCompleted(ctx, state, tx, completed);
+  tx.apply('phase_completed', ctx.hooks.onPhaseCompleted?.(ctx, state, completed, tx) || null);
   advanceToNextPhase(ctx, state, tx);
 }
 
@@ -173,6 +175,8 @@ export function handleGameEnd(ctx: EngineContext, state: State, tx: Tx): void {
   commitPhaseLogToHistory(ctx, state, tx);
   tx.emit({ type: 'game_ended', winner });
   tx.emit({ type: 'phase_completed', phase: Phase.SCORING });
+  // TurnManager only logs SCORING; MissionManager re-checks objective control.
+  tx.apply('phase_completed', ctx.hooks.onPhaseCompleted?.(ctx, state, Phase.SCORING, tx) || null);
 }
 
 /**
