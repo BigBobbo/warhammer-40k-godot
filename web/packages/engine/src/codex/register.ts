@@ -44,13 +44,14 @@ class Recorder {
 const NEVER_GATED: ReadonlySet<HookName> = new Set(['on_fight_phase_start', 'melee_hit_unit_ids'] as HookName[]);
 
 /**
- * The Orks / Adeptus Custodes hooks that ARE gated (every other hook of those modules runs
- * in every game): the per-query and per-phase hooks that run often in games without the
- * faction, each one skipped at least 100 times — and each skip proven exact — in
- * codex-faction-gate-replay.test.ts (which fails if one falls below that). Some hooks of
- * these modules are shared machinery every faction goes through (see NEVER_GATED_SOURCES);
- * the list keeps the gate to the proven ones. The Space Marines / Space Wolves modules
- * have no list: every hook is gated.
+ * The hooks that ARE gated, per faction (every other hook of a gated module runs in every
+ * game): the per-query and per-phase hooks that run often in games without the faction,
+ * each one skipped at least 100 times — and each skip proven exact — in
+ * codex-faction-gate-replay.test.ts (which fails if one falls below that). Some hooks are
+ * shared machinery every faction goes through, or pass their input through (SMAbilitiesA
+ * filter_assault_disembark returns the units it is handed: gated, a game without Space
+ * Marines would lose every READIED BRAWLERS unit), and a hook the recorded corpus never
+ * calls without its faction cannot be proven: the list keeps the gate to the proven ones.
  */
 export const FACTION_GATE_ALLOW: ReadonlyMap<string, ReadonlySet<HookName>> = new Map([
   [
@@ -64,6 +65,24 @@ export const FACTION_GATE_ALLOW: ReadonlyMap<string, ReadonlySet<HookName>> = ne
       'free_advance_reroll_source', 'incoming_wound_penalty', 'owns_name', 'attack_ap_bonus', 'rapid_fire_grant',
       'hit_plus_one_source', 'hit_reroll_ones_source', 'target_toughness', 'anti_threshold', 'ranged_attacks_have_assault',
       'ard_as_nails_applies',
+    ] as HookName[]),
+  ],
+  [
+    ADEPTUS_ASTARTES.keyword,
+    new Set([
+      'model_oc', 'oc_bonus', 'oc_bonus_ungated', 'window_offers', 'detection_range_bonus', 'conditional_lone_operative',
+      'group_fights_first', 'on_action_applied', 'range_bonus_inches', 'on_action_begin', 'handles_id', 'handles',
+      'ignores_vertical_distance', 'merge_attack_mods', 'phase_start_entries', 'scouts_distance', 'moves_through_models',
+      'stratagem_override', 'move_bonus_inches', 'sm_detachment_cp_discount', 'sm_ability_c_cp_discount',
+      'sm_ability_a_cp_discount', 'snap_shooting_block_reason', 'restrict_fight_candidates', 'incoming_wound_penalty',
+      'damage_minus', 'sw_ability_cp_discount', 'sw_detachment_cp_discount', 'on_unit_has_attacked',
+      'move_keeps_action_eligibility', 'attack_grants', 'on_phase_enter', 'reroll_one_source', 'fight_move_gate',
+      'apply_wound_bits', 'unit_fnp', 'advance_roll_six', 'snap_block_reason', 'fnp_vs_mortal', 'eligible_targets',
+      'charge_reroll_source', 'machine_spirit_available', 'apply_hit_bits', 'free_advance_reroll_source', 'fervour_bonus',
+      'sm_ability_c_roll_bonus', 'sm_ability_a_roll_bonus', 'grants_stealth', 'reroll_source', 'reroll_damage',
+      'allocated_damage', 'fod_rule', 'incoming_minus_one_wound', 'veil_of_time_active', 'advance_roll_bonus', 'fnp_vs',
+      'conditional_fnp', 'modify_ap', 'ap_worsen', 'save_roll_bonus', 'advance_allows_charge', 'is_rule_offer_id',
+      'filter_hit_stack', 'weapon_gets_close_quarters', 'ignores_bs_worsening',
     ] as HookName[]),
   ],
   [
