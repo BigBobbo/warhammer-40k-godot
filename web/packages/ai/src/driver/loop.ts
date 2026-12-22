@@ -86,6 +86,12 @@ export interface DriverOptions {
    * write or stale read (test/snapshot-guard.test.ts runs the recorded games with it).
    */
   snapshotMode?: SnapshotMode;
+  /**
+   * Which seats of the GAME are AI (default: `isAi`). Differs from `isAi` (the seats this
+   * driver plays) when each seat runs its own driver (networked AI-vs-AI): the roll-off gate
+   * (AIPlayer: suppressed while any seat is human) asks this.
+   */
+  aiSeats?: (player: number) => boolean;
 }
 
 export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
@@ -132,6 +138,13 @@ export class AiDriver implements ScoutDriver {
     this.#c ??= createAiContext({ mem: this.o.mem, data: this.o.data, abilityEffects: this.o.abilityEffects, engine: this.engine, state: this.state,
       log: this.o.log, debug: this.o.debug, ports: { ...enginePorts(this.engine, this.state, this.o.loadout), ...(this.o.ports ?? {}) } });
     return this.#c;
+  }
+
+  /** An AiContext whose state and engine ports are the given snapshot copy ('clone' decisions). */
+  #snapshotContext(snapshot: Dict): AiContext {
+    const st = snapshot as State;
+    return createAiContext({ mem: this.o.mem, data: this.o.data, abilityEffects: this.o.abilityEffects, engine: this.engine, state: st,
+      log: this.o.log, debug: this.o.debug, ports: { ...enginePorts(this.engine, st, this.o.loadout), ...(this.o.ports ?? {}) } });
   }
 
   get mem(): AiMemory {
@@ -270,7 +283,7 @@ export class AiDriver implements ScoutDriver {
   /** AIPlayer._evaluate_and_act */
   evaluateAndAct(): StepOutcome {
     if (this.gameOver()) return 'game_over';
-    if (suppressedForRollOff(this.state, this.isAi)) return 'idle';
+    if (suppressedForRollOff(this.state, this.o.aiSeats ?? this.isAi)) return 'idle';
     const active = queries.activePlayer(this.state);
     // AI-01: an AI-owned pending stratagem window nothing answered (seat taken over).
     if (this.#answerAiOwnedPendingWindow()) return 'acted';
@@ -369,7 +382,13 @@ export class AiDriver implements ScoutDriver {
       return 'idle';
     }
     this.c.log(`AIPlayer: Player ${player} deciding in phase ${phase} with ${available.length} available actions`);
-    let decision = decide(this.c, phase, snapshot, available, player);
+    // 'clone': Godot's AI queries its create_snapshot() copy; lazily resolved data (e.g. the
+    // RulesEngine's in-place loadout stamping) must land in that copy, not in the live state
+    // (a networked replica would otherwise diverge from the room). The decision's context and
+    // ports are bound to the snapshot then; 'view' / 'check' read the live state (proven
+    // write-free by the check guard).
+    const dc = (this.o.snapshotMode ?? 'view') === 'clone' ? this.#snapshotContext(snapshot) : this.c;
+    let decision = decide(dc, phase, snapshot, available, player);
     if (isEmpty(decision)) {
       for (const fa of available) {
         const ft = String(get(fa, 'type', ''));
