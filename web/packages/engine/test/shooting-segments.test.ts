@@ -9,10 +9,16 @@
 //     (session Y5's handler enters it).
 //   * entryFrom 'complete' (the harness default, with the 2.10 recorded-missions
 //     stand-in): the engine itself completes MOVEMENT (session Y3) and enters
-//     SHOOTING. All 40 are exact end to end (the 7 entries right after a
-//     RECORDED END_MOVEMENT / USE_RAPID_INGRESS — g01#2/#4/#6, g02#4/#5/#6,
-//     g08#6 — since Y3 47da358 / 03437cd: the MOVEMENT members are rebuilt
-//     for the entry and the unrecorded Rapid Ingress set-up is inferred).
+//     SHOOTING. All 40 are exact end to end, on the exporter 2.1.0 corpus and
+//     on the 2.0.0 recordings (replay-legacy-2.0) alike. Before the segment
+//     replay rebuilt the leaving MOVEMENT phase's members (SegmentReport.
+//     leavingLocal) it was 36 on 2.1.0 / 33 on 2.0.0: the entry started from
+//     Godot's state right after the last RECORDED MOVEMENT action stopped there
+//     at END_MOVEMENT (g01#2; on 2.0.0 also g01#4, g02#4/#5: a second
+//     END_MOVEMENT was inferred) or USE_RAPID_INGRESS (g01#6, g02#6, g08#6: the
+//     unrecorded set-up was not made). On 2.1.0 the rebuilt MOVEMENT stretch
+//     starts with COMMAND's recorded END_COMMAND (recorded after the MOVEMENT
+//     entry step), applied from the recording (drive entryCompletionPending).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -62,7 +68,10 @@ for (const file of CF) {
   });
 }
 
-test('with MOVEMENT completed by the engine, all 40 SHOOTING segments are exact end to end', () => {
+// 36 (2.1.0; 33 on 2.0.0) before the segment replay rebuilt the leaving MOVEMENT
+// phase's members (SegmentReport.leavingLocal): its unrecorded END_MOVEMENT now
+// sees them, so the MOVEMENT -> SHOOTING transition no longer stops any segment.
+test('with MOVEMENT completed by the engine, 40 of 40 SHOOTING segments are exact end to end', () => {
   assert.equal(completeExact, 40);
 });
 

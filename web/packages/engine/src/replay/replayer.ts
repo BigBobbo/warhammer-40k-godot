@@ -26,7 +26,7 @@
 
 import { applyStateChanges, applyStrictOps, cloneValue } from '../core/diff.ts';
 import type { Change } from '../core/diff.ts';
-import { dispatch, startPhase } from '../core/pipeline.ts';
+import { dispatch, startPhase, undo } from '../core/pipeline.ts';
 import type { DispatchOptions } from '../core/pipeline.ts';
 import { completePhase, runDeferredCompletions } from '../core/phase-machine.ts';
 import { Tx } from '../core/tx.ts';
@@ -94,13 +94,6 @@ export interface ReplayReport {
 
 export interface ReplayOptions {
   mode?: 'engine' | 'recorded';
-  /**
-   * Exporter 2.1.0 bundles, engine mode: a recorded phase-completing action that ran in a phase
-   * the engine has no handler for is replayed from the recording (Godot's writes), its hash
-   * point checked, instead of stopping. Segment replay sets it with assistUnportedEntry: the
-   * unported previous phase's completing action is part of the assisted entry.
-   */
-  assistUnportedCompletion?: boolean;
   /** Engine mode: the context with the real registry. */
   ctx?: EngineContext;
   /** Stop after this many actions (0 = all). */
@@ -221,6 +214,13 @@ export interface DriveSpec {
    *             or a deferred completion on entry)
    */
   entry: 'start' | 'complete';
+  /**
+   * Exporter 2.1.0, a stretch started AFTER a phase step the caller entered itself (segments.ts
+   * rebuilding the leaving phase's members): steps[start] is the previous phase's recorded
+   * completion (recorded after the entry phase step). Its writes are applied from the recording,
+   * as on an entryFrom 'after' segment entry.
+   */
+  entryCompletionPending?: boolean;
 }
 
 /** What drive() leaves behind for the caller. */
@@ -261,6 +261,8 @@ export function drive(spec: DriveSpec): DriveResult {
 
   // Expected phase steps are consumed by the phaseChanged observer, in order.
   let cursor = start;
+  // Exporter 2.1.0, segment entry 'complete': the leaving phase's recorded completion is still ahead.
+  let entryCompletionPending = spec.entryCompletionPending === true && mode === 'engine' && source.recordsPhaseCompletions === true;
   let mismatch: { step: ReplayStep | undefined; reason: StopReason; detail: string; extra?: Partial<ReplayStop> } | null = null;
   const observer = {
     phaseChanged: (s: State, phase: number): void => {
@@ -351,9 +353,24 @@ export function drive(spec: DriveSpec): DriveResult {
     if (ctx.registry.get(phase) === undefined) return null;
     return s !== undefined && s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase === phase ? s : null;
   };
+  /** Is the recorded completion of `phase` (exporter 2.1.0) the next action after the phase step(s) at `cursor`? */
+  const recordedCompletionAheadFor = (phase: number): boolean => {
+    let j = cursor;
+    while (j < steps.length && steps[j].kind === 'phase') j++;
+    const s = steps[j];
+    return s !== undefined && s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase === phase;
+  };
+  /** Is the next action after the phase step(s) at `cursor` a recorded completion (2.1.0) of a phase other than the current one? */
+  const recordedEarlierCompletionAhead = (): boolean => {
+    let j = cursor;
+    while (j < steps.length && steps[j].kind === 'phase') j++;
+    const s = steps[j];
+    return s !== undefined && s.kind === 'action' && s.phaseCompleting === true && s.processedInPhase !== Number(state.meta.phase);
+  };
   /** The action that completes the current phase before `next`: recorded (2.1.0) or inferred (older bundles). */
   const completionFor = (next: ReplayStep, following?: ReplayStep): { action: Action; recorded: ReplayStep | null } | null => {
     if (source.recordsPhaseCompletions) {
+      if (entryCompletionPending) return null; // a segment entry applies it from the recording
       const r = recordedCompletion();
       return r === null ? null : { action: cloneValue(r.action!), recorded: r };
     }
@@ -366,10 +383,11 @@ export function drive(spec: DriveSpec): DriveResult {
    * missingPhaseChange (no_handler / phase_mismatch), as for an inferred completion.
    */
   const recordedNotReached = (c: { recorded: ReplayStep | null } | null): boolean => {
-    if (c?.recorded == null || mismatch || cursor !== c.recorded.step || cursor > end) return false;
+    if (c?.recorded == null || entryCompletionPending || mismatch || cursor !== c.recorded.step || cursor > end) return false;
     mismatch = { step: c.recorded, reason: 'phase_mismatch', detail: `the recorded phase-completing ${c.recorded.action?.type} did not complete ${phaseName(c.recorded.processedInPhase ?? -1)} in the engine` };
     return true;
   };
+  const currentMismatch = (): typeof mismatch => mismatch;
   const playbackProblem = (): boolean => {
     if (playback && playback.problems.length > 0 && !mismatch) {
       mismatch = { step: steps[cursor], reason: 'playback', detail: playback.problems.join('; ') };
@@ -429,6 +447,11 @@ export function drive(spec: DriveSpec): DriveResult {
       // Entering by completing the phase in meta.phase: when Godot completed it with an
       // action it never recorded (PhaseHandler.unrecordedCompletion), run that action.
       const leaving = spec.entry === 'complete' && mode === 'engine' ? ctx.registry.get(Number(state.meta.phase)) : undefined;
+      // Exporter 2.1.0, segment entry: the recorded completion is dispatched as 2.0.0's inferred
+      // one was. A segment starts cold from Godot's rebuilt state, without the leaving phase's
+      // in-memory state some completions need (a heroic intervention's selection): when the
+      // engine refuses it (or has no handler for the leaving phase), the phase completes as for
+      // a deferred completion and the recorded action's own writes follow (main loop).
       const comp = leaving !== undefined ? completionFor(steps[cursor], steps[cursor + 1]) : null;
       const unrecorded = comp?.action ?? null;
       try {
@@ -441,13 +464,42 @@ export function drive(spec: DriveSpec): DriveResult {
           ? (): void => leaving.afterRecordedAction!(ctx, state, { action: cloneValue(prev.action!), changes: (prev.batches ?? []).flatMap((b) => b.changes) }, new Tx(state, observer))
           : null;
         if (remainder !== null && unrecorded !== null) remainder();
-        if (spec.entry === 'start') entered = startPhase(ctx, state, { observer });
-        else if (unrecorded !== null) {
+        if (spec.entry === 'start') {
+          entered = startPhase(ctx, state, { observer });
+          // Exporter 2.1.0, a segment started from Godot's state after the entry step (SegmentOptions
+          // entryFrom 'after'): the action that completed the previous phase is recorded after the
+          // entry phase step(s). It belongs to that phase: its writes are applied from the recording
+          // (main loop), as on a cold 'complete' entry whose completion falls back.
+          if (mode === 'engine' && source.recordsPhaseCompletions === true) entryCompletionPending = recordedEarlierCompletionAhead();
+        } else if (unrecorded !== null) {
           opts.beforeAction?.(state);
           entered = dispatch(ctx, state, unrecorded, { observer });
-          if (!entered.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} that completed ${from} was refused: ${entered.error ?? entered.failure}`);
-          if (comp?.recorded == null) report.inferredActions = (report.inferredActions ?? 0) + 1;
+          if (!entered.success && comp?.recorded != null && entered.failure === 'invalid') {
+            undo(state, entered); // validation applies nothing; undo anyway, belt and braces
+            // A cold entry lacks the leaving phase's in-memory state the recorded completion needs.
+            // The phase's unrecordedCompletion rebuilds it from the recording, as for a 2.0.0
+            // bundle (ChargePhase: the open end-of-phase Heroic Intervention offer, or the pending
+            // HI move): rebuild it (its inferred action is not used) and dispatch the recorded
+            // completion again. Still refused: the members are put back and the fallback below runs.
+            const membersBefore = cloneValue(state.phase_state);
+            if (inferUnrecordedCompletion(ctx, state, steps[cursor], steps[cursor + 1]) !== null) {
+              ctx.logger.info(`replay: cold segment entry, ${from}'s members rebuilt for the recorded ${unrecorded.type}`);
+              entered = dispatch(ctx, state, cloneValue(comp.recorded.action!), { observer });
+            }
+            if (!entered.success) {
+              undo(state, entered);
+              state.phase_state = membersBefore;
+              entryCompletionPending = true;
+              entered = completeCurrentPhase(ctx, state, { observer });
+            }
+          } else {
+            if (!entered.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} that completed ${from} was refused: ${entered.error ?? entered.failure}`);
+            if (comp?.recorded == null) report.inferredActions = (report.inferredActions ?? 0) + 1;
+          }
         } else {
+          // The leaving phase was completed by a recorded action the engine cannot dispatch here
+          // (no handler for it): its writes follow in the main loop.
+          entryCompletionPending = spec.entry === 'complete' && mode === 'engine' && source.recordsPhaseCompletions === true && recordedCompletionAheadFor(Number(state.meta.phase));
           entered = completeCurrentPhase(ctx, state, { observer });
           if (remainder !== null) remainder();
         }
@@ -501,14 +553,20 @@ export function drive(spec: DriveSpec): DriveResult {
       return stopAt(step, 'phase_mismatch', `Godot changed phase to ${phaseName(step.phase)} here, the engine did not`);
     }
     if (opts.maxActions && report.actionsReplayed >= opts.maxActions) break;
-    if (mode === 'engine' && step.phaseCompleting === true && opts.assistUnportedCompletion && ctx.registry.get(step.processedInPhase ?? -1) === undefined) {
-      // The unported previous phase's completing action: Godot's writes, then its hash point.
+    if (mode === 'engine' && step.phaseCompleting === true && entryCompletionPending) {
+      // The leaving phase's completing action on a segment entry (see the entry above):
+      // Godot's writes, then its hash point. It belongs to the phase before the segment.
+      entryCompletionPending = false;
       for (const b of step.batches ?? []) applyStateChanges(state, b.changes);
       if (step.residual && step.residual.length > 0) applyStrictOps(state, step.residual);
       observer.unroutedActionTaken(state);
-      if (mismatch) return stopAt(mismatch!.step ?? step, mismatch!.reason, mismatch!.detail, mismatch!.extra);
-      continue; // counted like the assisted entry it belongs to (the segment line says "entry assisted")
+      // Read through a call: the observer assigns `mismatch` in a closure, which TS's narrowing
+      // after the checks above does not see.
+      const mm = currentMismatch();
+      if (mm) return stopAt(mm.step ?? step, mm.reason, mm.detail, mm.extra);
+      continue;
     }
+    entryCompletionPending = false;
     if (mode === 'engine' && step.phaseCompleting === true) {
       // Exporter 2.1.0: this action completed its phase inside process_action, after which Godot
       // had already entered the next phase. Reaching it here means the engine completed that

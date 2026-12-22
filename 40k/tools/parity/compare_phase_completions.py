@@ -14,9 +14,11 @@ OLD with indices remapped:
     its hashes, counter and state_diffs;
   * every AI window decision (next_action_index remapped);
   * initial and final hashes.
-The one difference allowed: `unrecorded_diffs` of the step that follows an
+The differences allowed: `unrecorded_diffs` of the step that follows an
 inserted action in OLD (the next action, or the final diffs) contained the
-inserted action's diffs; those steps are listed, not compared.
+inserted action's diffs (those steps are listed, not compared), and that step's
+`rng_test_counter_before` in OLD is the counter before the inserted action(s)
+(their dice draws fell between the two recorded actions).
 Exit 0 = only the inserted actions differ, 1 = something else differs.
 """
 import json
@@ -45,13 +47,21 @@ def main():
         new_to_old[e["index"]] = k
     if len(keep) != len(old["actions"]):
         problems.append("action counts: old %d, new %d - %d inserted" % (len(old["actions"]), len(new["actions"]), len(ins)))
-    # steps of OLD whose residual absorbed an inserted action's diffs
+    # steps of OLD whose residual absorbed an inserted action's diffs, and the RNG counter
+    # before the first inserted action of the run (OLD's counter_before spans its draws)
     absorbed = set()
+    run_before = {}
     for e in ins:
-        absorbed.add(new_to_old[e["index"]] + 1)  # the next kept action (len(old) = final diffs)
+        nxt = new_to_old[e["index"]] + 1  # the next kept action (len(old) = final diffs)
+        absorbed.add(nxt)
+        run_before.setdefault(nxt, e["rng_test_counter_before"])
     for i, (a, b) in enumerate(zip(old["actions"], keep)):
+        bb = dict(b)
+        if i in run_before:
+            bb["rng_test_counter_before"] = run_before[i]
         for key in ("battle_round", "phase", "active_player", "rng_test_counter_before", "rng_test_counter_after",
                     "state_hash_after", "extended_state_hash_after", "ai_window_decisions_before"):
+            b = bb
             if a.get(key) != b.get(key):
                 problems.append("action %d (%s) %s: old %r new %r" % (i, a["action"].get("type"), key, a.get(key), b.get(key)))
         if _drop_ts(strip_action(a["action"])) != _drop_ts(strip_action(b["action"])):

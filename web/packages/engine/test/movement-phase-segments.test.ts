@@ -73,7 +73,9 @@ test('with no stand-in at all (real 2.10 missions, no ctx.services), every MOVEM
 });
 
 test('the unrecorded phase-ending actions and the movement_phase_end AI decisions are replayed', () => {
-  const source = load(CF[0]);
+  // The exporter 2.0.0 recording (test/fixtures/replay-legacy-2.0/): the phase-ending actions are unrecorded there.
+  const source = fromBundle(readReplayFile(fileURLToPath(new URL(CF[0], new URL('./fixtures/replay-legacy-2.0/', import.meta.url)))) as Obj, CF[0]);
+  assert.equal(source.recordsPhaseCompletions, undefined);
   const reps = replaySegments(source, Phase.MOVEMENT, recordedMissions(source).options(UI));
   // FIRE OVERWATCH (15.08) was used at the end of these movement phases (bundle ai_window_decisions).
   const used = (source.aiWindowDecisions ?? []).filter((d) => d.window_id === 'movement_phase_end' && d.decision?.use);
@@ -82,6 +84,20 @@ test('the unrecorded phase-ending actions and the movement_phase_end AI decision
   for (const r of reps) {
     assert.equal(r.status, 'exact', formatSegment(r));
     assert.ok((r.inferredActions ?? 0) >= 1, formatSegment(r));
+  }
+});
+
+test('exporter 2.1.0: the recorded phase-ending actions and the movement_phase_end AI decisions are replayed, nothing inferred', () => {
+  const source = load(CF[0]);
+  assert.equal(source.recordsPhaseCompletions, true);
+  const reps = replaySegments(source, Phase.MOVEMENT, recordedMissions(source).options(UI));
+  const used = (source.aiWindowDecisions ?? []).filter((d) => d.window_id === 'movement_phase_end' && d.decision?.use);
+  assert.ok(used.length > 0, 'the game used FIRE OVERWATCH');
+  for (const r of reps) {
+    assert.equal(r.status, 'exact', formatSegment(r));
+    assert.equal(r.inferredActions ?? 0, 0, formatSegment(r));
+    // The MOVEMENT-completing action is a recorded step of the segment, replayed through its hash point.
+    assert.ok(source.steps.slice(r.entry.enterStep, (r.exitStep ?? source.steps.length - 1) + 2).some((st) => st.phaseCompleting === true && st.processedInPhase === Phase.MOVEMENT), formatSegment(r));
   }
 });
 
@@ -95,7 +111,6 @@ for (const [file, seg] of [['g16_ovc_disruption_vs_disruption_3_4016.json.gz', 2
     const r = replaySegments(load(file), Phase.SHOOTING, UI)[seg];
     assert.equal(r.entry.fromPhase, Phase.MOVEMENT, formatSegment(r));
     assert.equal(r.leavingLocal, 'rebuilt', `${formatSegment(r)}: ${JSON.stringify(r.leavingLocalStop)}`);
-    // Without a SHOOTING handler on this branch the entry stops there, not in MOVEMENT.
-    if (r.stop !== null) assert.equal(r.stop.reason, 'no_handler', formatSegment(r));
+    assert.equal(r.status, 'exact', formatSegment(r));
   });
 }
