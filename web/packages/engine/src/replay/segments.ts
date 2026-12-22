@@ -98,6 +98,8 @@ export interface SegmentReport {
   stop: ReplayStop | null;
   /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
   exitCheck?: ExitCheck;
+  /** Phase-completing actions Godot could not record, inferred and dispatched (PhaseHandler.unrecordedCompletion). */
+  inferredCompletions: number;
   /** SegmentOptions.assistUnportedEntry applied: the unported outgoing phase's exit was Godot's recorded writes. */
   assistedEntry?: boolean;
 }
@@ -290,6 +292,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       actions,
       actionsReplayed: 0,
       phaseChangesMatched: 0,
+      inferredCompletions: 0,
       status: 'exact',
       stop: null,
     };
@@ -317,6 +320,7 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
     const entryKind = prevStep < 0 ? 'start' : 'complete';
     const res = drive({ source, ctx, mode: 'engine', playback: null, opts, report, state, start: e, end, entry: entryKind });
     rep.actionsReplayed = report.actionsReplayed;
+    rep.inferredCompletions = report.unrecordedActions ?? 0;
     rep.phaseChangesMatched = report.phaseChangesMatched;
     rep.stop = report.stop;
     if (report.status === 'complete') continue;
@@ -360,7 +364,7 @@ export function parsePhase(text: string): number {
 /** One line per segment report. */
 export function formatSegment(r: SegmentReport): string {
   const exit = r.exitPhase === null ? 'game end' : phaseName(r.exitPhase);
-  const head = `${r.label} ${r.phaseName}#${r.segment}${r.assistedEntry ? ' (assisted entry)' : ''} [steps ${r.entry.enterStep}..${r.exitStep ?? 'end'}, R${r.battleRound ?? '?'} P${r.activePlayer ?? '?'}, rng ${r.entry.rngCounter ?? '-'}, -> ${exit}]: ${r.actionsReplayed}/${r.actions} actions, ${r.phaseChangesMatched} phase changes`;
+  const head = `${r.label} ${r.phaseName}#${r.segment}${r.assistedEntry ? ' (assisted entry)' : ''} [steps ${r.entry.enterStep}..${r.exitStep ?? 'end'}, R${r.battleRound ?? '?'} P${r.activePlayer ?? '?'}, rng ${r.entry.rngCounter ?? '-'}, -> ${exit}]: ${r.actionsReplayed}/${r.actions} actions, ${r.phaseChangesMatched} phase changes${r.inferredCompletions ? `, ${r.inferredCompletions} inferred completions` : ''}`;
   const xc = r.exitCheck ? ` (exit writes: ${r.exitCheck.reproduced} reproduced, ${r.exitCheck.missing.length} missing, ${r.exitCheck.wrong.length} wrong${r.exitCheck.wrong.length ? ': ' + r.exitCheck.wrong.slice(0, 5).join(', ') : ''})` : '';
   if (r.status === 'exact') return `${head} — EXACT`;
   if (r.status === 'exact_to_exit') return `${head} — EXACT up to the exit: no handler for ${exit}${xc}`;

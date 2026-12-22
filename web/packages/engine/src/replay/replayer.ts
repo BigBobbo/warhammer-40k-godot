@@ -314,6 +314,8 @@ export function drive(spec: DriveSpec): DriveResult {
         }
         if (!res.success) return stopAt(exp, 'rejected', `unrecorded ${implicit.type} (inferred, ${after}): ${res.error ?? res.failure}`);
         if (playbackProblem() || mismatch) return stopAt(mismatch!.step ?? exp, mismatch!.reason, mismatch!.detail, mismatch!.extra);
+        // A wrong inference fails loudly: it must complete the phase (then the phase-entry hash point is checked).
+        if (Number(state.meta.phase) === current.phase) return stopAt(exp, 'phase_mismatch', `the inferred unrecorded ${implicit.type} (${after}) did not complete ${phaseName(current.phase)}`);
         report.unrecordedActions = (report.unrecordedActions ?? 0) + 1;
         return missingPhaseChange(`${after}, then the unrecorded ${implicit.type}`, res.changes);
       }
@@ -411,7 +413,7 @@ export function completeCurrentPhase(ctx: EngineContext, state: State, opts: Dis
 
 /** One line per report, for the CLI and test diagnostics. */
 export function formatReport(r: ReplayReport): string {
-  const head = `${r.label} [${r.mode}, ${r.format} v${r.version}]: ${r.actionsReplayed}/${r.totalActions} actions, ${r.phaseChangesMatched} phase changes matched`;
+  const head = `${r.label} [${r.mode}, ${r.format} v${r.version}]: ${r.actionsReplayed}/${r.totalActions} actions, ${r.phaseChangesMatched} phase changes matched${r.unrecordedActions ? `, ${r.unrecordedActions} inferred completions` : ''}`;
   if (r.stop === null) return `${head} — COMPLETE`;
   const s = r.stop;
   const hashes = s.expectedHash !== undefined ? ` (expected hash ${s.expectedHash}, got ${s.actualHash})` : '';
