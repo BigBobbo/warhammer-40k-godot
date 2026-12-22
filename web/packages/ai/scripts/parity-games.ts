@@ -8,7 +8,7 @@
 // Godot leaves phase-completing actions out of a bundle, so action counts by type are
 // informational; on a hash mismatch the game is rerun hashing the state after every TS
 // action, and the first divergence is located against the bundle's per-action hashes.
-//   node scripts/parity-games.ts [--json=OUT] [FILE|DIR ...]
+//   node scripts/parity-games.ts [--json=OUT] [FILE ...]   (no FILE: the recorded bundles, as bench-games.ts)
 import { basename } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
