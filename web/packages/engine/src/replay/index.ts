@@ -1,8 +1,8 @@
-export { fromBundle, fromDiffGoldens, toReplaySource, NET_DIFF_SRCS } from './source.ts';
+export { actionPhase, fromBundle, fromDiffGoldens, toReplaySource, NET_DIFF_SRCS } from './source.ts';
 export type { RecordedBatch, ReplaySource, ReplayStep } from './source.ts';
 export { replay, formatReport, stateHash, extendedStateHash, completeCurrentPhase, inferUnrecordedCompletion } from './replayer.ts';
 export type { ReplayOptions, ReplayReport, ReplayStop, StopReason } from './replayer.ts';
-export { recordedContext, RecordedPlayback, machineOwnedNet } from './recorded.ts';
+export { recordedContext, RecordedPlayback, machineOwnedNet, PHASE_OWNED_ACTIVE_PLAYER } from './recorded.ts';
 export { engineRegistry, PORTED_PHASE_HANDLERS } from './registry.ts';
 export { engineContextFor } from './engine-context.ts';
 export { createEngineContext, scriptedWindowDecider, engineDataFromJson, ENGINE_DATA_FILES } from './context.ts';
