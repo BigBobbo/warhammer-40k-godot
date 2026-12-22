@@ -11,7 +11,8 @@
     "./scenario": "./src/scenario.ts",
     "./playwright": "./src/playwright.ts",
     "./harness-host": "./src/harness-host.ts",
-    "./inprocess": "./src/inprocess.ts"
+    "./inprocess": "./src/inprocess.ts",
+    "./room-host": "./src/room-host.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
@@ -22,6 +23,7 @@
     "@w40k/engine": "*"
   },
   "devDependencies": {
-    "@w40k/ai": "*"
+    "@w40k/ai": "*",
+    "@w40k/net": "*"
   }
 }

@@ -93,6 +93,18 @@ Run them:
 
 `node web/packages/game-test/scripts/run-all.ts` runs every Godot scenario through the runner in-process (no browser). It writes `.llm/scenario-runner-report.md`: pass / fail / blocked / unsupported, each with a reason class and an owner.
 
-## Moving to the game app or the board
+## The game app (`web/apps/game`)
 
-The API is host-agnostic. When `web/apps/game` or `@w40k/board`'s BoardUI becomes the browser game, it installs `__game` over its own session (one `installGameTestApi` call). The same `scripts/e2e.ts` scenarios then run unchanged against it: `npm run test:e2e -w @w40k/game-test -- --url <page>` (the page must install `__game` and load `?scenario=<id>`). The host stays for engine-level runs only.
+The app installs `__game` itself: `src/main.ts` calls `installAppTestHost(app)` (`src/ui/test-host.ts`), which puts `@w40k/game-test`'s API over the game the App shows now (`createRoomHost` in `src/room-host.ts`: the hot-seat / vs-AI `LocalGame.room`, or the online host's room).
+
+- Actions go through `Room.submit` as a seat (default: `action.player`, else the seat the room waits on). Reads come from the room's own context and state.
+- The App stays reachable. `__game.app` is the App object. `__game.lines` and `__game.play` are live getters (the app's own e2e reads them). The App is also the API's prototype, so its other members still read through.
+- `?scenario=<id>` loads the fixture save as a new hot-seat game after `App.start()`. The saved phase is entered (START_GAME). Then `transition_to_phase` and ScenarioRunner's katah policy run as room **system results** (`transitionRoomToPhase`, `applyRoomSystemWrites`), so connected clients apply the same writes and the hashes stay equal. Ability-card offers are suppressed unless the scenario opts in, as in `scenarioContext`.
+- `#app[data-ready="true"]` marks the page as ready. `#boot-error` shows a failed boot.
+- Run: `npm run test:e2e -w @w40k/game-test -- --app`. It builds the app with its own Vite config and previews it at `/game/`, with the `/fixtures/` and `/scenarios/` mounts. Output goes to `web/test-results/game-test-app/`.
+- Status: 10/10 (5 scenarios × desktop + Pixel 7). The app's own `e2e/run.ts` still passes 23/23.
+- `test/room-host.test.ts` runs every scenario through a real `@w40k/net` Room in Node, with a connected client that must stay hash-equal with the room.
+
+## The board
+
+`@w40k/board`'s demo can do the same with one `installGameTestApi` call over its session. Then run `--url <page>`; the page must install `__game` and load `?scenario=<id>`. The engine-only host stays for engine-level runs.

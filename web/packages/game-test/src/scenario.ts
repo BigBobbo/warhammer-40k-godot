@@ -136,9 +136,18 @@ export function scenarioContext(state: State, scenario: Scenario, data: EngineDa
 
 /** ScenarioRunner._katah_policy_on_phase_changed: clear flags.cus11e_readied on every COMMAND entry unless "martial_katah": true. */
 function katahPolicy(state: State, scenario: Scenario): void {
-  if (scenario.martial_katah) return;
-  if (Number(state.meta.phase) !== 6) return;
-  for (const u of Object.values(state.units ?? {}) as Dict[]) if (u.flags && Object.prototype.hasOwnProperty.call(u.flags, 'cus11e_readied')) delete u.flags.cus11e_readied;
+  for (const c of katahPolicyDiffs(state, scenario)) delete (state.units[c.path.split('.')[1]] as Dict).flags.cus11e_readied;
+}
+
+/** The katah policy as removal diffs (for a host whose writes must go through a result, e.g. a net Room). */
+export function katahPolicyDiffs(state: State, scenario: Scenario): Array<{ op: 'remove'; path: string }> {
+  if (scenario.martial_katah) return [];
+  if (Number(state.meta.phase) !== 6) return [];
+  const out: Array<{ op: 'remove'; path: string }> = [];
+  for (const [id, u] of Object.entries(state.units ?? {}) as Array<[string, Dict]>) {
+    if (u.flags && Object.prototype.hasOwnProperty.call(u.flags, 'cus11e_readied')) out.push({ op: 'remove', path: `units.${id}.flags.cus11e_readied` });
+  }
+  return out;
 }
 
 /**

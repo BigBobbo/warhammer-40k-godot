@@ -4,9 +4,10 @@
 // scenario step, and verify_delivery at the end of each run (no error lines,
 // no console / page errors). Target: the game-test host (default), or any
 // page given by --url that installs window.__game and loads ?scenario=<id>
-// (the board / web/apps/game once they adopt the adapter).
+// (the board; web/apps/game via --app).
 //
-//   npm run test:e2e -w @w40k/game-test [-- --only <id>] [-- --out DIR] [-- --url http://host/game/]
+//   npm run test:e2e -w @w40k/game-test [-- --only <id>] [-- --out DIR] [-- --url http://host/game/ | -- --app]
+// --app: web/apps/game built and previewed with the fixture / scenario mounts (startAppServer).
 // Output: web/test-results/game-test/<viewport>/<id>/ (git-ignored) + report.json.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,13 +15,13 @@ import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
 import type { PageLike, ScenarioReport } from '../src/playwright.ts';
 import type { Scenario } from '../src/scenario.ts';
-import { SCENARIO_DIR, startHostServer, WEB } from './host-server.ts';
+import { SCENARIO_DIR, startAppServer, startHostServer, WEB } from './host-server.ts';
 
 const arg = (name: string, def: string): string => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : def;
 };
-const out = resolve(arg('out', join(WEB, 'test-results', 'game-test')));
+const out = resolve(arg('out', join(WEB, 'test-results', process.argv.includes('--app') ? 'game-test-app' : 'game-test')));
 const only = arg('only', '');
 mkdirSync(out, { recursive: true });
 
@@ -43,7 +44,8 @@ const VIEWPORTS: { [name: string]: Record<string, unknown> } = {
 };
 
 const external = arg('url', '');
-const server = external !== '' ? { url: external, close: async () => {} } : await startHostServer();
+const target = process.argv.includes('--app') ? 'app' : external !== '' ? 'url' : 'host';
+const server = target === 'url' ? { url: external, close: async () => {} } : target === 'app' ? await startAppServer() : await startHostServer();
 const reports: ScenarioReport[] = [];
 try {
   for (const sc of scenarios) {

@@ -4,7 +4,8 @@
 // /fixtures/<name>.w40ksave (40k/tests/saves, then 40k/saves: the fixtures
 // ScenarioRunner.gd loads) and /scenarios/<id>.json (this package's ported
 // scenarios). Used by scripts/e2e.ts; `node scripts/host-server.ts` serves it
-// for a manual look (prints the URL).
+// for a manual look (prints the URL); `--app` serves the game app instead
+// (startAppServer).
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -78,7 +79,36 @@ export async function startHostServer(): Promise<HostServer> {
   return { url: server.resolvedUrls.local[0], close: () => server.close() };
 }
 
+/**
+ * The game app (web/apps/game) built with its own Vite config and previewed at
+ * /game/ with the same three mounts, so its ?scenario=<id> (src/ui/test-host.ts)
+ * finds the ported scenarios and their fixtures.
+ */
+export async function startAppServer(appDir = resolve(WEB, 'apps/game')): Promise<HostServer> {
+  const { build, preview } = (await import('vite')) as unknown as {
+    build(c: unknown): Promise<unknown>;
+    preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }>;
+  };
+  const plugin = {
+    name: 'game-test-mounts',
+    configurePreviewServer(server: { middlewares: { use(fn: (req: Req, res: Res, next: () => void) => void): void } }) {
+      server.middlewares.use(mount);
+    },
+  };
+  const configFile = join(appDir, 'vite.config.mjs');
+  const outDir = join(WEB, '.build', 'game-test-app');
+  if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
+  const server = await preview({ configFile, logLevel: 'warn', plugins: [plugin], build: { outDir }, preview: { port: 0, strictPort: false, host: '127.0.0.1' } });
+  const u = server.resolvedUrls.local[0];
+  return { url: u.endsWith('/game/') ? u : `${u.replace(/\/$/, '')}/game/`, close: () => server.close() };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const s = await startHostServer();
-  process.stdout.write(`game-test host: ${s.url}?scenario=<id> | ?fixture=<save>&phase=<n>&seed=<n>\n`);
+  if (process.argv.includes('--app')) {
+    const s = await startAppServer();
+    process.stdout.write(`game app (with game-test mounts): ${s.url}?scenario=<id>\n`);
+  } else {
+    const s = await startHostServer();
+    process.stdout.write(`game-test host: ${s.url}?scenario=<id> | ?fixture=<save>&phase=<n>&seed=<n>\n`);
+  }
 }
