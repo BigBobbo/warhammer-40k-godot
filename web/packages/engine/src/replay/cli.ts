@@ -7,7 +7,7 @@
 // recorded in the diff goldens of the SAME game (codex hooks not ported yet) at
 // their hash points, and print each one (assist.ts). Not a parity result.
 //
-// FILE: a replay bundle (v1, or v2 when it lands) or a diff-goldens file, plain or .gz.
+// FILE: a replay bundle (v1 or v2) or a diff-goldens file, plain or .gz.
 // engine mode (default) uses the engine's phase registry (the ported phases;
 // a game stops at the first step that needs an unported one). It also
 // reproduces Godot's UI writes into hashed state between actions

@@ -149,6 +149,16 @@ export function applyChanges(state: Dict, changes: ReadonlyArray<unknown>): Appl
   return res;
 }
 
+/**
+ * Diff-only replay helper: apply a batch (applyChanges) and return how many of
+ * its changes did NOT modify the state: Godot drops (push_error), silent
+ * no-ops (add/remove misses) and the changes an abort skipped. A recorded
+ * Godot game must replay with 0.
+ */
+export function applyStateChanges(state: Dict, changes: ReadonlyArray<unknown>): number {
+  return changes.length - applyChanges(state, changes).applied;
+}
+
 /** _set_state_value. Returns the reverse op, or an error message (dropped). */
 function setValue(state: Dict, path: string, value: unknown): ReverseOp | string {
   const parts = splitPath(path);

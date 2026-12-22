@@ -25,7 +25,7 @@ import { cloneValue } from '../core/diff.ts';
 import { dispatch, startPhase } from '../core/pipeline.ts';
 import type { DispatchResult } from '../core/pipeline.ts';
 import type { EngineContext, State } from '../core/registry.ts';
-import { computeStateHash } from '../state/hash.ts';
+import { computeExtendedStateHash, computeStateHash } from '../state/hash.ts';
 import { sanitizeForJson } from '../state/serializer.ts';
 import { phaseName } from '../state/schema.ts';
 import { recordedContext } from './recorded.ts';
@@ -81,11 +81,29 @@ export interface ReplayOptions {
    * before comparing (assist.ts: Godot's recorded hidden writes).
    */
   atHashPoint?: (state: State, step: ReplayStep) => void;
+  /**
+   * Compare the bundle-v2 extended hash (board + manager dumps) wherever the
+   * source has one. Default true. Turn off only for a diagnostic run whose
+   * atHashPoint assist reproduces GameState writes but not manager writes.
+   */
+  checkExtendedHash?: boolean;
 }
 
 /** NetworkManager.compute_state_hash of an engine state. */
 export function stateHash(state: State): number {
   return computeStateHash(sanitizeForJson(state) as { [key: string]: any });
+}
+
+/** The bundle-v2 extended hash (board, managers) of an engine state. */
+export function extendedStateHash(state: State): number {
+  return computeExtendedStateHash(sanitizeForJson(state) as { [key: string]: any });
+}
+
+/** null when the extended hash matches or the source has none at this point; else [expected, actual]. */
+function extendedMismatch(state: State, expected: number | undefined, check = true): [number, number] | null {
+  if (!check || expected === undefined) return null;
+  const h = extendedStateHash(state);
+  return h === expected ? null : [expected, h];
 }
 
 export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayReport {
@@ -137,6 +155,8 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
 
   const h0 = stateHash(state);
   if (h0 !== source.initialHash) return stopAt(undefined, 'initial_hash_mismatch', 'initial state does not hash like Godot', { expectedHash: source.initialHash, actualHash: h0 });
+  const x0 = extendedMismatch(state, source.initialExtendedHash, opts.checkExtendedHash ?? true);
+  if (x0) return stopAt(undefined, 'initial_hash_mismatch', 'initial state: extended hash (board, managers) differs from Godot', { expectedHash: x0[0], actualHash: x0[1] });
 
   // Godot's test-seed counter at a hash point (engine mode, test-seed recordings only).
   const counterMismatch = (exp: ReplayStep): boolean =>
@@ -167,6 +187,11 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
         mismatch = { step: exp, reason: 'rng_counter_mismatch', detail: `after entering ${phaseName(phase)}: RNG counter ${ctx.seeds.counter}, Godot ${exp.rngCounterAfter}` };
         return;
       }
+      const x = extendedMismatch(s, exp.extendedHashAfter, opts.checkExtendedHash ?? true);
+      if (x) {
+        mismatch = { step: exp, reason: 'hash_mismatch', detail: `extended hash (board, managers) after entering ${phaseName(phase)}`, extra: { expectedHash: x[0], actualHash: x[1] } };
+        return;
+      }
       report.phaseChangesMatched++;
       cursor++;
     },
@@ -181,6 +206,11 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
       }
       if (counterMismatch(exp)) {
         mismatch = { step: exp, reason: 'rng_counter_mismatch', detail: `after the action: RNG counter ${ctx.seeds.counter}, Godot ${exp.rngCounterAfter}` };
+        return;
+      }
+      const x = extendedMismatch(s, exp.extendedHashAfter, opts.checkExtendedHash ?? true);
+      if (x) {
+        mismatch = { step: exp, reason: 'hash_mismatch', detail: 'extended hash (board, managers) after the action (action_taken)', extra: { expectedHash: x[0], actualHash: x[1] } };
         return;
       }
       cursor++;
@@ -254,6 +284,8 @@ export function replay(source: ReplaySource, opts: ReplayOptions = {}): ReplayRe
   if (report.status === 'complete' && source.finalHash !== undefined && !(opts.maxActions && report.actionsReplayed >= opts.maxActions)) {
     const h = stateHash(state);
     if (h !== source.finalHash) return stopAt(undefined, 'hash_mismatch', 'final state (after the end-of-game writes)', { expectedHash: source.finalHash, actualHash: h });
+    const x = extendedMismatch(state, source.finalExtendedHash);
+    if (x) return stopAt(undefined, 'hash_mismatch', 'final state: extended hash (board, managers)', { expectedHash: x[0], actualHash: x[1] });
   }
   return report;
 }

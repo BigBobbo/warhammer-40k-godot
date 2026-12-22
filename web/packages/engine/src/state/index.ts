@@ -16,5 +16,3 @@ export * from './migrations.ts';
 export * from './serializer.ts';
 export { godotStrtod, godotNumberFromLiteral, parseGodotJsonText } from './godot-json.ts';
 export { computeExtendedStateHash, extendedStateHashView, EXTENDED_HASH_KEYS } from './hash.ts';
-export { applyStateChange, applyStateChanges } from './diffs.ts';
-export type { StateChange } from './diffs.ts';
