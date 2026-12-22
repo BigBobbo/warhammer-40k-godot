@@ -364,13 +364,25 @@ export function drive(spec: DriveSpec): DriveResult {
       const leaving = spec.entry === 'complete' && mode === 'engine' ? ctx.registry.get(Number(state.meta.phase)) : undefined;
       const unrecorded = leaving !== undefined ? inferUnrecordedCompletion(ctx, state, steps[cursor]) : null;
       try {
+        // The rest of the previous recorded action's dispatch after its action_taken hash point
+        // (PhaseHandler.afterRecordedAction): before the unrecorded action that completes the
+        // phase, or — when that action completed the phase itself — after the completion, as
+        // the pipeline runs afterAction after an in-dispatch completion.
+        const prev = cursor > 0 ? steps[cursor - 1] : undefined;
+        const remainder = leaving?.afterRecordedAction && prev?.kind === 'action' && prev.action && Number(prev.phase) === Number(state.meta.phase)
+          ? (): void => leaving.afterRecordedAction!(ctx, state, { action: cloneValue(prev.action!), changes: (prev.batches ?? []).flatMap((b) => b.changes) }, new Tx(state, observer))
+          : null;
+        if (remainder !== null && unrecorded !== null) remainder();
         if (spec.entry === 'start') entered = startPhase(ctx, state, { observer });
         else if (unrecorded !== null) {
           opts.beforeAction?.(state);
           entered = dispatch(ctx, state, unrecorded, { observer });
           if (!entered.success) return stopAt(steps[cursor], 'rejected', `the unrecorded ${unrecorded.type} that completed ${from} was refused: ${entered.error ?? entered.failure}`);
           report.inferredActions = (report.inferredActions ?? 0) + 1;
-        } else entered = completeCurrentPhase(ctx, state, { observer });
+        } else {
+          entered = completeCurrentPhase(ctx, state, { observer });
+          if (remainder !== null) remainder();
+        }
       } catch (e) {
         // Past `end` the cascade runs unobserved: what it hits there is outside the spec.
         if (e instanceof UnportedRuleError) return cursor > end ? result : stopAt(steps[cursor], 'unported_rule', e.message);
