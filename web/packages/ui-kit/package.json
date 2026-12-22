@@ -14,6 +14,7 @@
     "./prompt": "./src/prompt.ts",
     "./dialogs": "./src/dialogs.ts",
     "./hud": "./src/hud.ts",
+    "./forms": "./src/forms.ts",
     "./ui-kit.css": "./src/ui-kit.css"
   },
   "scripts": {

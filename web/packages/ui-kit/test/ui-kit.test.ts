@@ -17,7 +17,9 @@ import { getVpSummary } from '@w40k/engine/missions/primary';
 import { getActiveMissions } from '@w40k/engine/missions/secondary';
 import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
 import { Phase, phaseName } from '@w40k/engine/state';
-import { DIALOGS, NOT_DIALOGS, dialogById, dialogForAction } from '../src/dialogs.ts';
+import { DIALOGS, DIALOG_HELPERS, NOT_DIALOGS, SCRIPT_DIALOGS, dialogById, dialogForAction } from '../src/dialogs.ts';
+import * as forms from '../src/forms.ts';
+import * as prompt from '../src/prompt.ts';
 import { mountHud } from '../src/hud.ts';
 import { unitCardView } from '../src/unit-card.ts';
 import type { Hud } from '../src/hud.ts';
@@ -90,6 +92,15 @@ test('DIALOGS maps each of the 33 Godot dialogs (40k/dialogs minus the plan tool
     assert.ok(['confirm', 'choose', 'multi', 'stratagem', 'assign', 'dice', 'board'].includes(d.variant), d.id);
     for (const t of [...d.use, ...d.decline]) assert.ok(dialogForAction(t) !== null, `${t} (${d.id}) resolves to a dialog`);
   }
+});
+
+test('SCRIPT_DIALOGS maps every 40k/scripts/*Dialog.gd (minus the two helpers) to a builder that exists', () => {
+  const dir = fileURLToPath(new URL('../../../../40k/scripts/', import.meta.url));
+  const files = readdirSync(dir).filter((f) => /Dialog\.gd$/.test(f)).map((f) => f.slice(0, -3)).filter((f) => !DIALOG_HELPERS.includes(f)).sort();
+  assert.equal(files.length + DIALOG_HELPERS.length, 12);
+  assert.deepEqual(SCRIPT_DIALOGS.map((d) => d.id).sort(), files);
+  const exported = { ...forms, ...prompt } as { [k: string]: unknown };
+  for (const d of SCRIPT_DIALOGS) if (d.builder !== null) assert.equal(typeof exported[d.builder], 'function', `${d.id}: ${d.builder}`);
 });
 
 // ── prompts from engine state ───────────────────────────────────────────

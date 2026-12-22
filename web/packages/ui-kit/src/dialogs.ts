@@ -78,3 +78,31 @@ export function dialogForAction(type: string): DialogSpec | null {
 }
 
 export const dialogById = (id: string): DialogSpec | null => DIALOGS.find((d) => d.id === id) ?? null;
+
+/**
+ * The other Godot dialogs (40k/scripts/*Dialog.gd; DialogConstants.gd and
+ * DialogUtils.gd are helpers, not dialogs): setup / shooting / host dialogs a
+ * player opens rather than reactive decisions. `builder` is the forms.ts /
+ * prompt.ts function that makes the request; null = not ported, with why.
+ */
+export interface ScriptDialogSpec {
+  id: string;
+  variant: PromptVariant | 'panel';
+  builder: string | null;
+  note: string;
+}
+
+export const SCRIPT_DIALOGS: readonly ScriptDialogSpec[] = [
+  { id: 'CharacterAttachDialog', variant: 'multi', builder: 'characterAttachRequest', note: 'ATTACH_CHARACTER_DEPLOYMENT (COMPOSITE_DEPLOY attach_data)' },
+  { id: 'DeploymentTransportDialog', variant: 'choose', builder: null, note: 'unused in Godot: no script loads it (DeploymentTransportUI does the job)' },
+  { id: 'DisembarkDialog', variant: 'confirm', builder: 'disembarkRequest', note: 'DISEMBARK_UNIT; the board places the models (CONFIRM_DISEMBARK)' },
+  { id: 'FiringDeckDialog', variant: 'multi', builder: 'firingDeckRequest', note: 'FIRING_DECK_SELECT from the engine firing-deck setup' },
+  { id: 'FormationsDeclarationDialog', variant: 'choose', builder: 'formationsRequest', note: 'the FORMATIONS phase offers' },
+  { id: 'GameOverDialog', variant: 'confirm', builder: 'gameOverRequest', note: 'meta.game_ended / winner; host returns to its menu' },
+  { id: 'NextWeaponDialog', variant: 'dice', builder: 'requestFromResult', note: 'sequential_pause: CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT' },
+  { id: 'SaveLoadDialog', variant: 'panel', builder: 'mountSaveLoad', note: 'host storage; no engine action' },
+  { id: 'TransportEmbarkDialog', variant: 'multi', builder: 'transportEmbarkRequest', note: 'EMBARK_UNITS_DEPLOYMENT (COMPOSITE_DEPLOY embark_data)' },
+  { id: 'WeaponOrderDialog', variant: 'choose', builder: 'weaponOrderRequest', note: 'RESOLVE_WEAPON_SEQUENCE / CANCEL_WEAPON_ORDER after weapon_order_required' },
+];
+
+export const DIALOG_HELPERS: readonly string[] = ['DialogConstants', 'DialogUtils'];

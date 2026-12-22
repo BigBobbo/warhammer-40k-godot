@@ -20,6 +20,7 @@ import { pendingInteractions } from '@w40k/engine/missions/secondary';
 import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
+import { weaponOrderRequest } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
 import type { DiceBlockView } from './log.ts';
@@ -51,9 +52,9 @@ export interface DecisionRequest {
   decline?: PromptOption;
   dice?: DiceBlockView[];
   /** multi: pick between min and max of `options`; submit(ids) builds the answer. */
-  pick?: { min: number; max: number; submit(ids: readonly string[]): Action };
+  pick?: { min: number; max: number; submit(ids: readonly string[]): Action; /** the engine accepts this combination (e.g. a shared transport capacity) */ valid?(ids: readonly string[]): boolean };
   /** assign: rows each given one of `targets`; submit(map row -> target) builds the answer. */
-  assign?: { rows: Array<{ id: string; label: string }>; targets: Array<{ id: string; label: string }>; submit(map: { [row: string]: string }): Action };
+  assign?: { rows: Array<{ id: string; label: string }>; targets: Array<{ id: string; label: string }>; /** one action, or the sequence Godot sends (ASSIGN_ATTACKS per weapon, then CONFIRM) */ submit(map: { [row: string]: string }): Action | Action[] };
 }
 
 type AvailableFn = (ctx: EngineContext, state: State) => Dict[];
@@ -215,6 +216,7 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
  */
 export function requestFromResult(state: State, action: Action, result: Dict | undefined): DecisionRequest | null {
   if (!isDict(result)) return null;
+  if (result.weapon_order_required === true) return weaponOrderRequest(state, action, result);
   const player = Number(action.player ?? state.meta?.active_player ?? 0);
   const dice = Array.isArray(result.dice) ? (result.dice as Dict[]).map((d) => diceBlockView(state, d)) : undefined;
   const unitOf = (): string => String(action.actor_unit_id ?? action.unit_id ?? (Array.isArray(result.dice) ? (result.dice[0] as Dict)?.unit_id : '') ?? '');
@@ -346,11 +348,17 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     if (t.getAttribute('data-uk-submit') === 'pick' && current.pick) {
       const ids = [...p.el.querySelectorAll('input[data-uk-pick]')].filter((x) => (x as HTMLInputElement).checked).map((x) => (x as HTMLInputElement).value);
       if (ids.length < current.pick.min || ids.length > current.pick.max) return;
+      if (current.pick.valid && !current.pick.valid(ids)) {
+        p.el.setAttribute('data-uk-invalid', 'true');
+        return;
+      }
+      p.el.removeAttribute('data-uk-invalid');
       events.onAction?.(current.pick.submit(ids));
     } else if (t.getAttribute('data-uk-submit') === 'assign' && current.assign) {
       const map: { [row: string]: string } = {};
       for (const s of p.el.querySelectorAll('select[data-uk-assign]')) map[(s as HTMLSelectElement).getAttribute('data-uk-assign') ?? ''] = (s as HTMLSelectElement).value;
-      events.onAction?.(current.assign.submit(map));
+      const out = current.assign.submit(map);
+      for (const a of Array.isArray(out) ? out : [out]) events.onAction?.(a);
     }
   });
   p.el.hidden = current === null;
