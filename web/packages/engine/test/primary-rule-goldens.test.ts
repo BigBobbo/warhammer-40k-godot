@@ -15,6 +15,7 @@ import { PhaseRegistry } from '../src/core/index.ts';
 import { Tx } from '../src/core/tx.ts';
 import * as P from '../src/missions/primary/index.ts';
 import { bundleUrl } from './support/bundle-path.ts';
+import { withGodotObjectiveOrder } from '../src/replay/source.ts';
 
 type O = { [k: string]: any };
 
@@ -23,8 +24,9 @@ const CARDS = P.primaryCards(CARD_CTX).getAllCards();
 const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry() });
 
 /** The exporter's _setup: units in sorted-key order, the snapshot's manager dump, both players on `card`. */
-function caseState(src: O, card: O): O {
-  const st = structuredClone(src);
+function caseState(src: O, card: O, bundle: O): O {
+  // The snapshot's objective_control_state in Godot's live key order (sorted-key JSON otherwise).
+  const st = withGodotObjectiveOrder(structuredClone(src), bundle) as O;
   const units: O = {};
   for (const k of Object.keys(st.units ?? {}).sort()) units[k] = st.units[k];
   st.units = units;
@@ -69,7 +71,7 @@ for (const game of G.games as O[]) {
       const round = Math.trunc(Number(src.meta?.battle_round ?? 1));
       const active = Math.trunc(Number(src.meta?.active_player ?? 1));
 
-      let st = caseState(src, CARDS[0]);
+      let st = caseState(src, CARDS[0], b);
       for (const p of [1, 2]) {
         const pk = String(p);
         assert.deepEqual(P.condemnEligibleUnits11e(st, p), c.condemn[pk], `${where} condemn P${p}`);
@@ -87,7 +89,7 @@ for (const game of G.games as O[]) {
       const pending: O = {};
       for (const card of CARDS) {
         const cid = String(card.id);
-        st = caseState(src, card);
+        st = caseState(src, card, b);
         const perP = [1, 2].map((p) => (card.rules as O[]).map((rule) => Math.trunc(P.evaluatePrimaryRule11e(P.mmView(st), p, rule, round))));
         assert.deepEqual(perP, c.rules[cid], `${where} rules ${cid}`);
         for (const p of [1, 2]) {
@@ -99,15 +101,15 @@ for (const game of G.games as O[]) {
 
       for (const card of CARDS) {
         const cid = String(card.id);
-        st = caseState(src, card);
+        st = caseState(src, card, b);
         P.scorePrimaryEot11e(ctx, st, new Tx(st), active);
         assert.deepEqual({ vp: vp(st), mm: mmKeys(st) }, c.eot[cid], `${where} eot ${cid}`);
-        st = caseState(src, card);
+        st = caseState(src, card, b);
         st.mission_manager.eog_primary_scored = false;
         P.scorePrimaryEog11e(ctx, st, new Tx(st));
         assert.deepEqual(vp(st), c.eog[cid], `${where} eog ${cid}`);
         if ((G.start_cards as string[]).includes(cid)) {
-          st = caseState(src, card);
+          st = caseState(src, card, b);
           P.onTurnStart11e(ctx, st, new Tx(st), active);
           const sk = mmKeys(st);
           sk.alive_at_turn_start_11e = P.mmView(st).d.alive_at_turn_start_11e;

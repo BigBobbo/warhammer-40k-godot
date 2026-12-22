@@ -104,6 +104,32 @@ function bundleRng(b: Obj): { testModeSeed: number; counter: number } | undefine
 }
 
 /** A "w40k-replay-bundle" (v1, or v2 with recorded diffs). */
+/**
+ * MissionManager.objective_control_state's live key order (Godot iterates it, e.g.
+ * _get_controlled_objectives -> control_at_turn_start). The bundle's snapshot is sorted-key
+ * JSON, so the live order is restored here: a run with --bench-layout re-ran
+ * _setup_objectives_for_deployment after loading the fixture (AIBenchmarkRunner
+ * _apply_bench_layout), which rebuilds the map in board.objectives order; otherwise the map
+ * is the loaded save's, i.e. the snapshot's own key order. The engine then keeps the map's
+ * key order (setupObjectivesChanges inserts in board order; every other write sets one key).
+ */
+export function withGodotObjectiveOrder(state: State, b: Obj): State {
+  const args = Array.isArray(b.bench_args) ? (b.bench_args as unknown[]).map(String) : [];
+  if (!args.some((a) => a.startsWith('--bench-layout'))) return state;
+  const mm = (state as Obj).mission_manager as Obj | undefined;
+  const ocs = mm?.objective_control_state as Obj | undefined;
+  const objectives = ((state as Obj).board as Obj | undefined)?.objectives;
+  if (ocs === undefined || ocs === null || typeof ocs !== 'object' || !Array.isArray(objectives)) return state;
+  const ordered: Obj = {};
+  for (const o of objectives as Obj[]) {
+    const id = String(o?.id ?? '');
+    if (Object.hasOwn(ocs, id) && !Object.hasOwn(ordered, id)) ordered[id] = ocs[id];
+  }
+  for (const k of Object.keys(ocs)) if (!Object.hasOwn(ordered, k)) ordered[k] = ocs[k];
+  mm!.objective_control_state = ordered;
+  return state;
+}
+
 export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
   if (b.format !== 'w40k-replay-bundle') throw new Error(`${label}: not a replay bundle (format ${b.format})`);
   if (b.version !== 1 && b.version !== 2) throw new Error(`${label}: unsupported bundle version ${b.version}`);
@@ -164,7 +190,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     format: b.format,
     version: b.version,
     status: b.status,
-    initialState: restoreComplexTypes(b.initial_snapshot) as State,
+    initialState: withGodotObjectiveOrder(restoreComplexTypes(b.initial_snapshot) as State, b),
     initialHash: Number(b.initial_state_hash),
     initialExtendedHash: v2 ? num(b.initial_extended_state_hash) : undefined,
     steps,
