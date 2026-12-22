@@ -6,7 +6,7 @@
 //            from the codex function's guard return (neutralFrom)
 //   impls    the Godot codex functions (file:line) a Phase 3 port registers
 //   sites    the Godot call sites (file:line caller) a Phase 2 port calls the hook from
-// 286 hooks, 682 call sites.
+// 287 hooks, 682 call sites.
 
 import type { V } from '../compat/f32.ts';
 
@@ -215,7 +215,7 @@ export interface HookArgs {
   owns_army_validation: [army_data: Dict];
   owns_name: [u: Dict, enh_name: string];
   pending_forced_ingress: [player: number];
-  phase_start_entries: [phase: number];
+  phase_start_entries: [phase: number, existing?: unknown[]];
   pile_in_inches: [unit_id: string];
   player_detachments: [player: number, board?: Dict];
   player_has_window_stratagem: [player: number, window_id: string];
@@ -238,7 +238,6 @@ export interface HookArgs {
   resolve_reactive_charge: [player: number, followup: Dict];
   resolve_superior_creation: [rng?: unknown];
   restrict_fight_candidates: [player: number, candidates: unknown[]];
-  roll_bonus: [unit_id: string];
   roll_charge_dice: [];
   salvus_active: [u: Dict];
   salvus_filter_stack: [u: Dict, stack: unknown];
@@ -253,7 +252,9 @@ export interface HookArgs {
   skip_doctrine_diffs: [player: number];
   sm_ability_a_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
   sm_ability_a_record_cp_discount: [player: number, target_unit_id: string];
+  sm_ability_a_roll_bonus: [unit_id: string];
   sm_ability_c_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
+  sm_ability_c_roll_bonus: [unit_id: string];
   sm_detachment_cp_discount: [player: number, stratagem_id: string, target_unit_id: string];
   sm_detachment_record_cp_discount: [disc: Dict];
   smoky_gubbinz_cover: [target_unit: Dict, attacker_model: Dict];
@@ -528,7 +529,6 @@ export interface HookResult {
   resolve_reactive_charge: Dict;
   resolve_superior_creation: Dict;
   restrict_fight_candidates: unknown[];
-  roll_bonus: Dict;
   roll_charge_dice: unknown[];
   salvus_active: boolean;
   salvus_filter_stack: unknown[];
@@ -543,7 +543,9 @@ export interface HookResult {
   skip_doctrine_diffs: Dict;
   sm_ability_a_cp_discount: number;
   sm_ability_a_record_cp_discount: void;
+  sm_ability_a_roll_bonus: Dict;
   sm_ability_c_cp_discount: number;
+  sm_ability_c_roll_bonus: Dict;
   sm_detachment_cp_discount: Dict;
   sm_detachment_record_cp_discount: unknown[];
   smoky_gubbinz_cover: boolean;
@@ -593,7 +595,7 @@ export interface HookResult {
   wound_effects: unknown[];
 }
 
-export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe';
+export type HookKind = 'each' | 'any' | 'all' | 'fold' | 'sum' | 'concat' | 'first' | 'min_positive' | 'pipe' | 'accumulate';
 
 /** How the implementations of each hook combine. */
 export interface HookKinds {
@@ -797,7 +799,7 @@ export interface HookKinds {
   owns_army_validation: 'any';
   owns_name: 'any';
   pending_forced_ingress: 'concat';
-  phase_start_entries: 'concat';
+  phase_start_entries: 'accumulate';
   pile_in_inches: 'sum';
   player_detachments: 'concat';
   player_has_window_stratagem: 'any';
@@ -820,7 +822,6 @@ export interface HookKinds {
   resolve_reactive_charge: 'first';
   resolve_superior_creation: 'first';
   restrict_fight_candidates: 'fold';
-  roll_bonus: 'first';
   roll_charge_dice: 'concat';
   salvus_active: 'any';
   salvus_filter_stack: 'concat';
@@ -835,7 +836,9 @@ export interface HookKinds {
   skip_doctrine_diffs: 'first';
   sm_ability_a_cp_discount: 'sum';
   sm_ability_a_record_cp_discount: 'each';
+  sm_ability_a_roll_bonus: 'first';
   sm_ability_c_cp_discount: 'sum';
+  sm_ability_c_roll_bonus: 'first';
   sm_detachment_cp_discount: 'first';
   sm_detachment_record_cp_discount: 'concat';
   smoky_gubbinz_cover: 'any';
@@ -1872,8 +1875,8 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   fight_move_gate: {
     section: "fight",
     kind: "first",
-    neutral: {"valid":false,"errors":["No move is in progress"]},
-    neutralFrom: "scripts/codex/space_marines/SMCodexAMovement.gd:680 (guard return)",
+    neutral: {},
+    neutralFrom: "scripts/codex/space_marines/SMCodexAMovement.gd:680 (guard return); OVERRIDE neutral {}: SMCodexAMovement.gd:689 returns {} when the action is not the move's business; FightPhase.gd:564-566 uses the gate only when non-empty",
     impls: ["scripts/codex/space_marines/SMCodexAMovement.gd:675"],
     sites: [
       "phases/FightPhase.gd:564 validate_action -> SMCodexAMovement",
@@ -3154,9 +3157,10 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
   },
   phase_start_entries: {
     section: "windows",
-    kind: "concat",
+    kind: "accumulate",
+    foldArg: 1,
     neutral: [],
-    neutralFrom: "scripts/codex/custodes/CustodesAbilities.gd:893 (Array, no constant return: neutral [] ASSUMED)",
+    neutralFrom: "scripts/codex/custodes/CustodesAbilities.gd:893 (Array, no constant return: neutral [] ASSUMED); OVERRIDE kind accumulate(existing): BasePhase.gd:83-100 passes the entries queued so far to each module",
     impls: ["scripts/codex/custodes/CustodesAbilities.gd:893","scripts/codex/space_wolves/SWAbilities11e.gd:1313","scripts/codex/space_marines/SMDetachmentsA.gd:689","scripts/codex/space_marines/SMDetachmentsB.gd:631","scripts/codex/space_marines/SMAbilitiesB.gd:1328","scripts/codex/space_marines/SMAbilitiesC.gd:1213","scripts/codex/space_marines/SMAbilitiesA.gd:1524"],
     sites: [
       "phases/BasePhase.gd:83 enter_phase -> CustodesAbilities",
@@ -3411,19 +3415,6 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
       "scripts/rules/FightSequencer.gd:191 selectable_units -> SMCodex11e",
     ],
   },
-  roll_bonus: {
-    section: "charge",
-    kind: "first",
-    neutral: {"bonus":0,"source":""},
-    neutralFrom: "scripts/codex/space_marines/SMAbilitiesA.gd:795 (guard return)",
-    impls: ["scripts/codex/space_marines/SMAbilitiesC.gd:663","scripts/codex/space_marines/SMAbilitiesA.gd:793"],
-    sites: [
-      "phases/ChargePhase.gd:838 _resolve_charge_roll -> SMAbilitiesC",
-      "phases/ChargePhase.gd:843 _resolve_charge_roll -> SMAbilitiesA",
-      "phases/MovementPhase.gd:1537 _resolve_advance_roll -> SMAbilitiesC",
-      "phases/MovementPhase.gd:1545 _resolve_advance_roll -> SMAbilitiesA",
-    ],
-  },
   roll_charge_dice: {
     section: "charge",
     kind: "concat",
@@ -3589,6 +3580,18 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
     ],
     godotName: "record_cp_discount",
   },
+  sm_ability_a_roll_bonus: {
+    section: "charge",
+    kind: "first",
+    neutral: {"bonus":0,"source":""},
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesA.gd:795 (guard return)",
+    impls: ["scripts/codex/space_marines/SMAbilitiesA.gd:793"],
+    sites: [
+      "phases/ChargePhase.gd:843 _resolve_charge_roll -> SMAbilitiesA",
+      "phases/MovementPhase.gd:1545 _resolve_advance_roll -> SMAbilitiesA",
+    ],
+    godotName: "roll_bonus",
+  },
   sm_ability_c_cp_discount: {
     section: "stratagems",
     kind: "sum",
@@ -3601,6 +3604,18 @@ export const HOOK_SPECS: { readonly [K in keyof HookArgs]: HookSpec & { readonly
       "autoloads/StratagemManager.gd:1408 use_stratagem -> SMAbilitiesC",
     ],
     godotName: "stratagem_cp_discount",
+  },
+  sm_ability_c_roll_bonus: {
+    section: "charge",
+    kind: "first",
+    neutral: {"bonus":0,"source":""},
+    neutralFrom: "scripts/codex/space_marines/SMAbilitiesC.gd:666 (NOT DERIVED: first return \"none\"; the Phase 2 call site supplies the codex-free value); OVERRIDE neutral {bonus: 0, source: \"\"}: SMAbilitiesC.gd:664-666 returns `none`",
+    impls: ["scripts/codex/space_marines/SMAbilitiesC.gd:663"],
+    sites: [
+      "phases/ChargePhase.gd:838 _resolve_charge_roll -> SMAbilitiesC",
+      "phases/MovementPhase.gd:1537 _resolve_advance_roll -> SMAbilitiesC",
+    ],
+    godotName: "roll_bonus",
   },
   sm_detachment_cp_discount: {
     section: "stratagems",

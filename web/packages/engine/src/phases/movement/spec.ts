@@ -12,7 +12,7 @@ import type { Dict } from './local.ts';
 import { resumeAfterEnemyEndedMove, resumeAfterSelectedToMove, resumeAfterUnitEndedNormalMove, CODEX_ORKS } from './moves.ts';
 import { processBeginAdvanceAfterWindows } from './advance.ts';
 import { resolveSnapShootingFollowup, resumeAfterMovementPhaseEnd } from './end.ts';
-import { resumeAfterIngressWindow } from './reserves.ts';
+import { resumeAfterIngressWindow, sm11eResumeAfterDropPodWindow } from './reserves.ts';
 
 export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
   phaseType: Phase.MOVEMENT,
@@ -27,7 +27,7 @@ export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
     _resume_after_movement_phase_start: (): ProcessResult => result(true, []),
     _resume_after_movement_phase_end: (w: WindowCtx): ProcessResult => resumeAfterMovementPhaseEnd(fromWindow(w)),
     _cus11e_resume_after_ingress_window: (w: WindowCtx, rctx: Dict): ProcessResult => resumeAfterIngressWindow(fromWindow(w), rctx),
-    _sm11e_resume_after_drop_pod_window: (): ProcessResult => unported('3 Codex: Space Marines (Z5)', 'MovementPhase._sm11e_resume_after_drop_pod_window'),
+    _sm11e_resume_after_drop_pod_window: (w: WindowCtx, rctx: Dict): ProcessResult => sm11eResumeAfterDropPodWindow(fromWindow(w), rctx),
   },
   /** MovementPhase._execute_window_followup. */
   executeFollowup(w: WindowCtx, player: number, windowId: string, followup: Dict): boolean {

@@ -19,6 +19,8 @@
 //     unrecorded set-up was not made). On 2.1.0 the rebuilt MOVEMENT stretch
 //     starts with COMMAND's recorded END_COMMAND (recorded after the MOVEMENT
 //     entry step), applied from the recording (drive entryCompletionPending).
+//     The rebuild and the inferred unrecorded Rapid Ingress set-up are Y3 47da358 /
+//     03437cd.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -93,7 +95,7 @@ test('the registered SHOOTING handler exposes availableActions, and every offere
         assert.deepEqual(offered, availableActions(shootingFor(ctx, st, null)), `${file}: handler = ShootingPhase.get_available_actions`);
         for (const a of offered) {
           const v = h.validate(ctx, st, a as never);
-          assert.equal(v.valid, true, `${file}: offered ${JSON.stringify(a)} does not validate: ${(v.errors ?? []).join('; ')}`);
+          assert.equal(v.valid, true, `${file}: offered ${JSON.stringify(a)} does not validate: ${v.errors.join('; ')}`);
           types.set(String(a.type), (types.get(String(a.type)) ?? 0) + 1);
         }
         points++;
