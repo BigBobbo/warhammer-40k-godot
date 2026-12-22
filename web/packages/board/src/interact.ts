@@ -31,7 +31,7 @@ import { arrivalPositions, deployAction, deploymentExtras, formationPositions } 
 import { scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
 import { movePreview, movePreviewSvg } from './move-preview.ts';
-import { reinforcementExclusionBubbles, reinforcementPlacementPreview } from '@w40k/engine/preview/movement';
+import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
 import type { MovePreview } from './move-preview.ts';
 
 type Dict = { [key: string]: any };
@@ -1017,6 +1017,21 @@ export class BoardUI {
       if (av.phase === DEPLOYMENT && this.#unitActions(this.selected).some((a) => a.type === 'DEPLOY_UNIT')) {
         const extras = deploymentExtras(s, st, this.selected);
         out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? `<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
+      }
+      // MOVEMENT: the unit's move (MovementController._update_movement_display): mode, cap, advance roll, pivot, inches left per model
+      if (av.phase === F.Phase.MOVEMENT && Number(st.units?.[this.selected]?.status) !== IN_RESERVES) {
+        const mu = F.actingUnit(st, this.selected);
+        const mp = unitMovePreview(s.ctx, st as never, mu);
+        if (mp) {
+          const f1 = (x: number): string => x.toFixed(1);
+          const pv = pivotCostPreview(st as never, mu);
+          const lefts = mp.models.map((m) => m.remaining_inches).filter((x): x is number => x !== null);
+          const left = lefts.length ? (Math.min(...lefts) === Math.max(...lefts) ? `${f1(lefts[0])}"` : `${f1(Math.min(...lefts))}–${f1(Math.max(...lefts))}"`) : '';
+          const parts = mp.mode === null
+            ? [`not moved — Move ${f1(Number(mp.budget?.move ?? 0))}"${Number(mp.budget?.advance ?? 0) > 0 ? ` (+${f1(Number(mp.budget?.advance))}" advance)` : ''}`]
+            : [`${esc(mp.mode)}${mp.mode_locked ? ' (locked)' : ''}`, `cap ${f1(Number(mp.cap_inches ?? 0))}"`, ...(mp.advance_roll > 0 ? [`advance roll ${mp.advance_roll}`] : []), ...(pv.pivot_value > 0 ? [`pivot ${f1(pv.pivot_value)}"${pv.applied ? ' paid' : ''}`] : []), `left ${left}`];
+          out.push(`<div id="move-info" data-unit="${esc(mu)}" data-mode="${esc(mp.mode ?? '')}" data-cap="${mp.cap_inches ?? ''}" data-left="${lefts.length ? f1(Math.min(...lefts)) : ''}"><b>Move</b> ${parts.join(' · ')}</div>`);
+        }
       }
       // MOVEMENT / Rapid Ingress: set the unit up from reserves (pointer placement)
       if (this.#unitActions(this.selected).some((a) => REINFORCE.has(String(a.type)))) {

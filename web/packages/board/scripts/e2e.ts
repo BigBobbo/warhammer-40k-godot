@@ -293,6 +293,26 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator(unit ? `#panel button[data-action-type="${type}"][data-unit="${unit}"]` : `#panel button[data-action-type="${type}"]`).first().click();
   };
   const has = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
+  // Phase 5: the unit's move readout + mode buttons (BEGIN_* / REMAIN_STATIONARY / RESET_UNIT_MOVE)
+  {
+    await live('live=movement');
+    const MU = 'U_CUSTODIAN_GUARD_E';
+    const hm = await page.locator('#board').getAttribute('data-hash');
+    await clickUnit(MU);
+    check((await page.locator('#move-info').getAttribute('data-mode')) === '' && ((await page.locator('#move-info').textContent()) ?? '').includes('not moved'), 'move readout: not moved, Move shown');
+    check(await has(`#actions button[data-action-type="REMAIN_STATIONARY"][data-unit="${MU}"]`), 'REMAIN_STATIONARY offered as a unit button');
+    await press('BEGIN_NORMAL_MOVE', MU);
+    check((await page.locator('#move-info').getAttribute('data-mode')) === 'NORMAL' && Number(await page.locator('#move-info').getAttribute('data-cap')) > 0, `move readout after BEGIN_NORMAL_MOVE: NORMAL, cap ${await page.locator('#move-info').getAttribute('data-cap')}"`);
+    check(Number(await page.locator('#move-info').getAttribute('data-left')) === Number(await page.locator('#move-info').getAttribute('data-cap')), 'nothing spent yet: left = cap');
+    await page.screenshot({ path: join(out, `board-p5-move-info${SFX}.png`), fullPage: true });
+    check(await has(`#actions button[data-action-type="RESET_UNIT_MOVE"][data-unit="${MU}"]`), 'RESET_UNIT_MOVE offered once the move began');
+    await press('RESET_UNIT_MOVE', MU);
+    check((await page.locator('#move-info').getAttribute('data-mode')) === '', 'reset: the move is gone (not moved)');
+    await press('REMAIN_STATIONARY', MU);
+    const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
+    check(last === 'REMAIN_STATIONARY' && (await page.locator('#board').getAttribute('data-hash')) !== hm, `REMAIN_STATIONARY dispatched (${last})`);
+  }
+
   /** In-page search of a legal drag (same trial the ghost uses). kind: move | fall | charge | pile */
   const legal = (unit: string, kind: string, toward: string, radii: number[]): Promise<[number, number] | null> =>
     page.evaluate(
