@@ -50,7 +50,9 @@ function drive(s: LiveSession): string[] {
   for (let i = 0; i < 120 && s.phase !== 6; i++) {
     const av = availableActionsFor(s.ctx, s.state).actions;
     const dep = av.find((a) => a.type === 'DEPLOY_UNIT');
-    let act: Dict | undefined = dep ? deployOrReserve(s, String(dep.unit_id)) : av.find((a) => /CONFIRM|ROLL|CHOOSE|END_/.test(a.type));
+    // SCOUT (phase 4) lists BEGIN_/SKIP_SCOUT_MOVE per eligible unit (the Custodes list's
+    // Witchseeker Squads have Scouts 7"); the driver declines each one.
+    let act: Dict | undefined = dep ? deployOrReserve(s, String(dep.unit_id)) : av.find((a) => /CONFIRM|ROLL|CHOOSE|END_|SKIP_SCOUT_MOVE/.test(a.type));
     if (act?.type === 'CONFIRM_FORMATIONS' && !s.trial([act]).valid) act = av.filter((a) => a.type === 'DESIGNATE_WARLORD').find((w) => s.trial([w, act!]).valid) ?? act;
     assert.ok(act, `stuck in phase ${s.phase}: ${av.map((a) => a.type).join()}`);
     const { description: _d, ...clean } = act!;
@@ -79,7 +81,7 @@ test('new game -> FORMATIONS -> roll-off -> deployment (engine-validated) -> fir
   // an illegal deployment: outside the zone
   const seen = drive(s);
   assert.equal(s.phase, 6, 'reached the first COMMAND');
-  for (const t of ['CONFIRM_FORMATIONS', 'ROLL_OFF_DEPLOYMENT', 'CHOOSE_DEPLOYMENT', 'DEPLOY_UNIT', 'ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN']) assert.ok(seen.includes(t), `${t} in ${seen.join()}`);
+  for (const t of ['CONFIRM_FORMATIONS', 'ROLL_OFF_DEPLOYMENT', 'CHOOSE_DEPLOYMENT', 'DEPLOY_UNIT', 'SKIP_SCOUT_MOVE', 'ROLL_OFF_FIRST_TURN', 'CONFIRM_FIRST_TURN']) assert.ok(seen.includes(t), `${t} in ${seen.join()}`);
   assert.ok(Object.values(s.state.units).every((u: any) => [2, 7].includes(u.status)), 'deployed or in reserves');
 
   const save = JSON.parse(JSON.stringify(S.saveGame(s, 'test')));
