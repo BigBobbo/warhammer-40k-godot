@@ -2,6 +2,55 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.227.6",
+      "date": "2026-12-22",
+      "summary": "Army Builder and Combat Calc: the rules data loads as separate files",
+      "changes": [
+        "The big 40kdc rules data (units, weapons, abilities, stratagems and the rest) now loads as a set of separate data files instead of being built into the app's code; the data itself is exactly the same, checked when it is generated",
+        "A later update that changes only part of that data downloads only the changed files, and the installed Combat Calc keeps the rest; it still works offline as before"
+      ]
+    },
+    {
+      "version": "1.227.5",
+      "date": "2026-12-22",
+      "summary": "Combat Calc and Terrain Setup: updates download only what changed",
+      "changes": [
+        "When the installed Combat Calc or Terrain Setup takes a new version, it keeps the parts it already has that did not change (such as the big rules data) and downloads only the changed files, so updates are much smaller and quicker on a phone",
+        "Nothing else changes: the new version still takes over as a whole (it reloads by itself, or shows the \"new version\" bar if you were using it), and it still works offline afterwards"
+      ]
+    },
+    {
+      "version": "1.227.4",
+      "date": "2026-12-22",
+      "summary": "Army Builder: faster loading; same app",
+      "changes": [
+        "The Army Builder is now built into a few files instead of loading each of its source files separately; building, importing, exporting and saving lists to the cloud work exactly as before",
+        "The big rules data (the 40kdc dataset and the codex updates) is kept in files of its own that your browser keeps, so later visits and updates that change only the app download far less",
+        "If a page left open across an update needs a file the new version replaced, it reloads once by itself (your draft list is kept) instead of failing"
+      ]
+    },
+    {
+      "version": "1.227.3",
+      "date": "2026-12-22",
+      "summary": "Combat Calc: faster updates; same app",
+      "changes": [
+        "The Combat Calc is now built into a few dozen files instead of loading each of its source files separately; the lists, the odds, the Board, Play, saved games and the 3D and AR views work exactly as before",
+        "The big rules data (the 40kdc dataset, abilities, stratagems, terrain layouts) is kept in files of its own, so a later update that changes only the app's code downloads far less",
+        "An installed Combat Calc (home screen app) takes this version over as usual: it reloads by itself, or shows \"A new version of the app is ready.\" if you were using it; your lists, plans, saved games and photos stay, and it still works offline afterwards",
+        "If a page left open across an update needs a file the new version replaced (the 3D board, AR), it now offers to reload instead of failing"
+      ]
+    },
+    {
+      "version": "1.227.2",
+      "date": "2026-12-22",
+      "summary": "Terrain Setup: faster updates; same app",
+      "changes": [
+        "Terrain Setup is now built into a handful of files instead of loading each of its source files separately; the layouts, the map, the measurements, Print and AR work exactly as before",
+        "An installed Terrain Setup (home screen app) takes this version over as usual: it reloads by itself, or shows \"A new version of Terrain Setup is ready.\" if you were using it, and still works offline afterwards",
+        "If a page left open across an update needs a file the new version replaced (AR), it now offers to reload instead of failing"
+      ]
+    },
+    {
       "version": "1.227.1",
       "date": "2026-12-21",
       "summary": "Army Builder and Combat Calc: the Wardens of Ultramar carry their printed weapons instead of every weapon on every model",

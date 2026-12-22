@@ -9,7 +9,13 @@
 //
 // Build transforms are off for the first release of each app (D13): target esnext, no minify, no modulepreload
 // polyfill, ES worker. Code runs as written and the [calc]/[builder] debug logs keep their names.
-// strictExecutionOrder keeps module side effects (store.js → adapter.mjs) in source order across chunks.
+// strictExecutionOrder is off (Phase 0 S7; the design's §2.2 fallback "if strictExecutionOrder misbehaves, drop it and
+// rely on the log-order assertion"): with it every module is wrapped in a lazy init function, the 11 MB 40kdc data
+// module included, and the calc's cold first load was 15-17% slower than the unbundled release on the same machine
+// (interleaved runs, median of 20 each; 0.85x without it). Rolldown's default order already runs module side effects
+// in import order, and the boot log is the legacy one line for line without it (with it, two async lines swapped).
+// The order the calc depends on (store.js, then the calc's data refresh in adapter.mjs) is asserted by
+// web/apps/calc/e2e/e2e-calc.mjs: the [calc] boot-log order and one builder store with the calc's points (Termagants 55).
 // The big data modules and three each get a chunk of their own with a stable name (codeSplitting.groups), so a
 // code-only release does not change their file names (D11; check-dist's stability check).
 import { fileURLToPath } from 'node:url';
@@ -21,9 +27,16 @@ export const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 export const DATA = /(40kdc-data|codex-11e-datasheets|sm-codex-11e-data|orks-codex-11e-data|custodes-codex-11e-data|abilities-11e|stratagems-11e|terrain-11e|mfm-points-data|errata-data|primary-cards-data)\.mjs$/;
 export const THREE = /three-calc[\\/]index\.mjs$|three-calc\.mjs$/;
 
-/** The rolldown codeSplitting groups: one chunk per big data module, one for three. */
+// (Phase 0 S10) The 40kdc bundle loads its RAW_DATA from JSON chunks through #40kdc-raw (load-raw.browser.mjs, a
+// top-level await). This group pins the loader into the bundle's own chunk. Rolldown 1.5.1 puts it there anyway (a
+// build without the group gives the same chunk hash), but if a later version moved it into the entry chunk, the data
+// chunk would import back from a chunk that imports it: a chunk cycle across a top-level await.
+export const RAW40KDC = /[\\/]40kdc[\\/]load-raw\.browser\.mjs$/;
+
+/** The rolldown codeSplitting groups: one chunk per big data module (the 40kdc one with its JSON loader), one for three. */
 export const chunkGroups = () => [
   { name: (id) => 'data-' + id.match(DATA)[1], debugName: 'data', test: DATA, priority: 30 },
+  { name: 'data-40kdc-data', debugName: 'data', test: RAW40KDC, priority: 30 },
   { name: 'three', debugName: 'three', test: THREE, priority: 20 },
 ];
 
@@ -44,7 +57,7 @@ export function appConfig({ app, base, outSub, sw, devPort, inputs, appDir }) {
       rolldownOptions: {                          // Vite 8.4.5 / rolldown 1.5.1 option names (checked in the installed typings;
         input: inputs && Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, resolve(root, v)])),
         output: {                                 //   manualChunks/advancedChunks are deprecated aliases there)
-          strictExecutionOrder: true,             // store.js → adapter.mjs side effects run in source order across chunks
+          strictExecutionOrder: false,            // see the header: off for load time; order asserted by the calc e2e
           codeSplitting: { groups: chunkGroups() },
         },
       },

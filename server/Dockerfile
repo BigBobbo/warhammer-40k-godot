@@ -16,9 +16,6 @@ ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 WORKDIR /repo
 COPY web/ web/
 COPY 40k/data/version_history.json 40k/data/version_history.json
-# Facade targets only (web/ packages re-export server/public files until each app moves).
-# Delete at S8.
-COPY server/public/ server/public/
 # --if-present + mkdir -p dist (A7): until Phase 0 S5 web/ has no "build" script, and
 # COPY --from=web of a missing dist fails the image build. Source maps stay out of the image (A5).
 RUN cd web && npm ci && npm run build --if-present && mkdir -p dist && find dist -name '*.map' -delete
@@ -38,11 +35,11 @@ FROM node:22-alpine
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY server/relay-server.js server/calc-advise.js server/package.json ./
-# Delete at S8.
-COPY server/public/ ./public/
+# Every web app (the Army Builder at /, the Combat Calc at /calc/, Terrain Setup at /terrain/) is in the
+# web/ build since Phase 0 S8; the legacy server/public tree is gone.
 COPY --from=web /repo/web/dist ./dist
-# Ordered static roots, first match wins (relay STATIC_DIRS, Phase 0 S3). -> /app/dist at S8.
-ENV STATIC_DIRS=/app/dist:/app/public
+# Static roots (relay STATIC_DIRS, Phase 0 S3): the build alone since S8.
+ENV STATIC_DIRS=/app/dist
 RUN mkdir -p /data
 EXPOSE 9080
 CMD ["node", "relay-server.js"]

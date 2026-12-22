@@ -22,17 +22,32 @@ name: Windowed Scenario Suite
 # the manual dispatch can opt fieldless scenarios into legacy 10e.
 
 on:
+  # web/ (Phase 0 S8): the builder_e2e scenarios drive the Army Builder, which is built from web/ (its app,
+  # the builder-core and data packages it bundles, and the build/e2e tooling). Narrowed to those paths so an
+  # engine or spike commit does not start the Godot suite (design §10 "Not resolved" 3).
   push:
     branches: [ '**' ]
     paths:
       - '40k/**'
       - 'server/**'
+      - 'web/apps/builder/**'
+      - 'web/packages/builder-core/**'
+      - 'web/packages/data/**'
+      - 'web/tools/**'
+      - 'web/package.json'
+      - 'web/package-lock.json'
       - '.github/workflows/scenarios.yml'
   pull_request:
     branches: [ main, develop ]
     paths:
       - '40k/**'
       - 'server/**'
+      - 'web/apps/builder/**'
+      - 'web/packages/builder-core/**'
+      - 'web/packages/data/**'
+      - 'web/tools/**'
+      - 'web/package.json'
+      - 'web/package-lock.json'
   schedule:
     - cron: '17 5 * * *'   # nightly full windowed sweep
   workflow_dispatch:
@@ -297,12 +312,22 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: server/package-lock.json
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
 
-      - name: Install relay server deps + Playwright Chromium
+      # Phase 0 S8 (A25): the Army Builder lives in web/apps/builder and the relay serves it from web/dist
+      # only, so web/ is installed and built here (the scenarios' server/tests/e2e-*.mjs entry points are
+      # stubs that check the build is current and run web/apps/builder/e2e/<script>). Playwright is a
+      # devDependency of web/ (server/ dropped its own), so the browser is installed from web/.
+      - name: Install relay server deps, build web/, Playwright Chromium
         run: |
-          cd server
+          (cd server && npm ci)
+          cd web
           npm ci
+          npm run build
+          # the build stamp: the stubs' ensure-built then finds web/dist current and does not rebuild per scenario
+          node tools/e2e/ensure-built.mjs --record
           npx playwright install --with-deps chromium
 
       - name: Run scenarios touched by this change
@@ -420,12 +445,22 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: server/package-lock.json
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
 
-      - name: Install relay server deps + Playwright Chromium
+      # Phase 0 S8 (A25): the Army Builder lives in web/apps/builder and the relay serves it from web/dist
+      # only, so web/ is installed and built here (the scenarios' server/tests/e2e-*.mjs entry points are
+      # stubs that check the build is current and run web/apps/builder/e2e/<script>). Playwright is a
+      # devDependency of web/ (server/ dropped its own), so the browser is installed from web/.
+      - name: Install relay server deps, build web/, Playwright Chromium
         run: |
-          cd server
+          (cd server && npm ci)
+          cd web
           npm ci
+          npm run build
+          # the build stamp: the stubs' ensure-built then finds web/dist current and does not rebuild per scenario
+          node tools/e2e/ensure-built.mjs --record
           npx playwright install --with-deps chromium
 
       - name: Run windowed scenarios

@@ -10,9 +10,9 @@
 // with care.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SERVER_DIR } from './harness.mjs';
+import { REPO_ROOT } from './harness.mjs';
 
-const fixture = (name) => readFileSync(join(SERVER_DIR, 'tests', 'fixtures', name), 'utf8');
+const fixture = (name) => readFileSync(join(REPO_ROOT, 'web', 'apps', 'calc', 'fixtures', name), 'utf8');
 
 const PHONE = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, colorScheme: 'dark' };
 const TABLET = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, hasTouch: true, colorScheme: 'dark' };

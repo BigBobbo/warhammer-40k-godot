@@ -6,7 +6,6 @@
 !server/calc-advise.js
 !server/package.json
 !server/package-lock.json
-!server/public/**
 !web/**
 !40k/data/version_history.json
 **/node_modules
