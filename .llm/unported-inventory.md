@@ -12,7 +12,7 @@
 - `ai-replay.ts` with and without `--missions`;
 - **AI1's exams: 16/26 pass.**
 
-**Stub sites:** 134 (was 149), of which 4 are generic throwers. Of the 130 stubs, 113 are 11e and 17 are 10e-only. 15 sites were removed: the Ork shooting one-offs, `model_overlaps_any_wall`, the AI Waaagh! queries and the SW command pick.
+**Stub sites:** 134 (was 149); 132 after 116370537, of which 4 are generic throwers. Of the 130 stubs, 113 are 11e and 17 are 10e-only. 15 sites were removed: the Ork shooting one-offs, `model_overlaps_any_wall`, the AI Waaagh! queries and the SW command pick.
 
 ### Sorted by hits
 
@@ -54,9 +54,18 @@
   - Godot goldens: `tools/parity/export_transport_terrain_goldens.gd`, 96 cases on the 11e default layout. All match; the terrain decides 14 placements.
   - Test: `transport-terrain-goldens.test.ts`.
 
+**SWIFT AS THE EAGLE / GO GET 'EM! post-shooting prompt (Custodes + Orks): ported by Z1 116370537.**
+- Ported: `_check_swift_as_the_eagle` on the phase `_rng` (best of two D6 for GO GET 'EM! with `unit_counts_as_10`) and USE / DECLINE validation and processing.
+- Godot goldens: the `swift` section, 24 cases, all matching.
+- At 11e this prompt is unreachable in Godot:
+  - the Custodes rows are window stratagems and not implemented;
+  - their codex `validate` needs a target, but the check calls `can_use_stratagem` with no window and no target;
+  - GO GET 'EM! has no 11e row.
+- So the golden records "never offered" for the shipped data, and drives USE / DECLINE from a forced pending prompt.
+
 **Still stubs (0 hits):**
 - Movement (Z4 owns the executor; Z4 uses the Z1 helpers): READIED BRAWLERS, `ORK11E_REACTIVE_MOVE_*`, the reactive tail, Krump and Run / Scatter.
-- SWIFT AS THE EAGLE / GO GET 'EM! post-shooting move prompt: `interactive.ts:1387`, `phase.ts:914`. A Custodes + Orks legacy prompt; not in the Z1 list.
+
 - GRAB AND BASH validation: `command/phase.ts:285` (Z2).
 - The Z1 guard stubs fire only when a dependency or context is not injected.
 
@@ -139,8 +148,6 @@
 | 0 | `engine/src/attack/faction.ts:609` | CustodesDetachments.magna_pick_index | 11e | 3 codex |  |
 | 0 | `engine/src/phases/command/phase.ts:629` | CommandPhase.validate_action ${type} | 11e | 3 codex (Command-phase codex actions) |  |
 | 0 | `engine/src/phases/command/phase.ts:683` | CommandPhase.process_action ${type} | 11e | 3 codex (Command-phase codex actions) |  |
-| 0 | `engine/src/phases/shooting/interactive.ts:1387` | ShootingPhase._check_swift_as_the_eagle ${stratName} (legacy post-shooting move prompt) | 11e | 3 codex Custodes / Orks |  |
-| 0 | `engine/src/phases/shooting/phase.ts:914` |  Custodes / Orks | 11e | 3 codex Custodes/Orks (Y4 site) |  |
 | 0 | `engine/src/codex/dispatcher.ts:136` | ${g.name}.${String(fn)} | 11e | 3 codex dispatcher (per codex) |  |
 | 0 | `engine/src/codex/orks/abilities-helpers.ts:405` | OrkAbilities11e._madcap_effect | 11e | 3.2 Orks (Z1) |  |
 | 0 | `engine/src/codex/orks/army-rules.ts:80` | OrkArmyRules11e (in-place FactionAbilityManager write) | 11e | 3.2 Orks (Z1) |  |

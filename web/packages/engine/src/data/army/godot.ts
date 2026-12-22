@@ -115,8 +115,16 @@ export function foldOrk(name: string): string {
 
 /** The enh_key / det_key / norm shared by the codex modules: curly quotes folded, stripped, lower case. */
 export function detKey(name: string): string {
-  return toLower(stripEdges(name.replaceAll('\u2019', "'").replaceAll('\u2018', "'")));
+  // Pure string -> string; memoized (perf: the codex detachment queries fold the same few names on every call).
+  let k = DET_KEYS.get(name);
+  if (k === undefined) {
+    k = toLower(stripEdges(name.replaceAll('\u2019', "'").replaceAll('\u2018', "'")));
+    if (DET_KEYS.size >= 4096) DET_KEYS.clear();
+    DET_KEYS.set(name, k);
+  }
+  return k;
 }
+const DET_KEYS = new Map<string, string>();
 
 /** enh_key (CustodesEnhancements.gd:202 and twins): detKey minus "(one per army)" / "(upgrade)". */
 export function enhKey(name: string): string {
