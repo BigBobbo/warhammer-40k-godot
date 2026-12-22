@@ -144,6 +144,15 @@ function dispatchRun(ctx: EngineContext, state: State, action: Action, opts: Dis
  * host with frames calls this (the scenario harness after every step).
  */
 export function endOfFrame(ctx: EngineContext, state: State, opts: DispatchOptions = {}): DispatchResult {
+  enterPipeline(state);
+  try {
+    return endOfFrameRun(ctx, state, opts);
+  } finally {
+    exitPipeline(state);
+  }
+}
+
+function endOfFrameRun(ctx: EngineContext, state: State, opts: DispatchOptions = {}): DispatchResult {
   const tx = new Tx(state, opts.observer);
   const phase = Number(state.meta.phase);
   ctx.registry.get(phase)?.endOfFrame?.(ctx, state, tx);
