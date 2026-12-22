@@ -12,7 +12,7 @@ import type { EngineContext } from '../context.ts';
 import type { Action, ProcessResult, State } from '../../core/registry.ts';
 import { BASE_DEFAULT } from '../../phases/state.generated.ts';
 import type { BasePhaseLocal } from '../../phases/state.generated.ts';
-import { cloneStructured } from '../../core/structured-clone.ts';
+import { cloneForState } from '../../core/structured-clone.ts';
 
 export type Dict = { [key: string]: any };
 
@@ -91,12 +91,12 @@ export function base(state: State): BasePhaseLocal {
 
 /** Write one BasePhase member (a diff, applied now). */
 export function setBase<K extends keyof BasePhaseLocal>(w: WindowCtx, field: K, value: BasePhaseLocal[K]): void {
-  w.tx.apply('window', [{ op: 'set', path: `${BASE}.${String(field)}`, value: owned(cloneStructured(value)) }]);
+  w.tx.apply('window', [{ op: 'set', path: `${BASE}.${String(field)}`, value: owned(cloneForState(value)) }]);
 }
 
 /** Fresh BasePhase members for a phase being entered (a new Godot Node). */
 export function resetBaseDiffs(): Change[] {
-  return [{ op: 'set', path: BASE, value: owned(cloneStructured(BASE_DEFAULT)) }];
+  return [{ op: 'set', path: BASE, value: owned(cloneForState(BASE_DEFAULT)) }];
 }
 
 export const queue = (s: State): WindowEntry[] => base(s)._window_queue as WindowEntry[];

@@ -16,7 +16,7 @@
 // of the extended hash (state/hash.ts EXTENDED_HASH_TS_ONLY), as
 // objective_contested_state is.
 
-import { cloneStructured } from '../../core/structured-clone.ts';
+import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';
 import { owned } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
@@ -150,7 +150,7 @@ export class MmWork {
       const changed = JSON.stringify(d[key]) !== this.before.get(key);
       const assignedAbsent = this.touched.has(key) && !Object.hasOwn(live, key);
       if (!changed && !assignedAbsent) continue;
-      out.push({ op: 'set', path: `${MM}.${key}`, value: owned(clone(d[key])) });
+      out.push({ op: 'set', path: `${MM}.${key}`, value: owned(cloneForState(d[key])) });
     }
     return out;
   }

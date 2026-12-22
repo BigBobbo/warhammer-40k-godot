@@ -71,7 +71,7 @@ export function openStratagemWindows(w: WindowCtx, entries: WindowEntry[], resum
   const b = base(w.state);
   if (hasPendingStratagemWindow(w.state) || b._window_followup_pending) {
     if (resumeMethod === '') {
-      setBase(w, '_ev_deferred', [...b._ev_deferred, ...clone(entries)]);
+      setBase(w, '_ev_deferred', [...b._ev_deferred, ...entries]); // setBase copies
       return false;
     }
     windowError(w, `open_stratagem_windows(${JSON.stringify(entries.map((e) => e.window_id))}) while window ${gdStr(b._window_pending?.window_id ?? 'followup')} is still pending — not opened`);
@@ -80,9 +80,9 @@ export function openStratagemWindows(w: WindowCtx, entries: WindowEntry[], resum
   // TutorialManager.active / meta.tutorial: scripted lessons open no windows.
   if (w.state.meta?.tutorial) return false;
   if (resumeMethod !== '' && w.run.evDepth > 0) windowEventsDetect(w);
-  setBase(w, '_window_queue', [...(base(w.state)._window_queue as WindowEntry[]), ...clone(entries)]);
+  setBase(w, '_window_queue', [...(base(w.state)._window_queue as WindowEntry[]), ...entries]); // setBase copies
   setBase(w, '_window_resume_method', resumeMethod);
-  setBase(w, '_window_resume_ctx', clone(resumeCtx));
+  setBase(w, '_window_resume_ctx', resumeCtx); // setBase copies
   return processWindowQueue(w);
 }
 
@@ -188,7 +188,7 @@ export function processWindowQueue(w: WindowCtx): boolean {
           windowEventClosed(w, windowId, ctx, true);
           queueKatahReopen(w, player, windowId, ctx, true);
           if (res.paused) return true;
-          if (res.reopen_window) setBase(w, '_window_queue', [clone(entry), ...(base(w.state)._window_queue as WindowEntry[])]);
+          if (res.reopen_window) setBase(w, '_window_queue', [entry, ...(base(w.state)._window_queue as WindowEntry[])]); // setBase copies
           windowEventsDetect(w);
           windowEventsPullDeferred(w);
           continue;

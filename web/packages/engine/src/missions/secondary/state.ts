@@ -26,7 +26,7 @@
 // are applied through the Tx immediately, where Godot calls apply_state_changes
 // or writes GameState, so later reads see them as Godot's do.
 
-import { cloneStructured } from '../../core/structured-clone.ts';
+import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';
 import { owned } from '../../core/diff.ts';
 import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
@@ -277,7 +277,7 @@ export class SmmWork {
     const out: Change[] = [];
     const stateHasDump = isDict(get(this.state, SM, null));
     if (!stateHasDump) {
-      if (this.before.whole() !== json(this.d)) out.push({ op: 'set', path: SM, value: owned(clone(this.d)) });
+      if (this.before.whole() !== json(this.d)) out.push({ op: 'set', path: SM, value: owned(cloneForState(this.d)) });
       return out;
     }
     const live = dictOf(this.state[SM]);
@@ -287,11 +287,11 @@ export class SmmWork {
       if (PER_PLAYER.has(key) && isDict(now) && isDict(live[key])) {
         for (const pk of Object.keys(now)) {
           if (json(now[pk]) === this.before.player(key, pk) && Object.hasOwn(live[key], pk)) continue;
-          out.push({ op: 'set', path: `${SM}.${key}.${pk}`, value: owned(clone(now[pk])) });
+          out.push({ op: 'set', path: `${SM}.${key}.${pk}`, value: owned(cloneForState(now[pk])) });
         }
         continue;
       }
-      out.push({ op: 'set', path: `${SM}.${key}`, value: owned(clone(now)) });
+      out.push({ op: 'set', path: `${SM}.${key}`, value: owned(cloneForState(now)) });
     }
     return out;
   }

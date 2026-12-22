@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cloneStructured } from '../src/core/structured-clone.ts';
+import { cloneForState, cloneStructured } from '../src/core/structured-clone.ts';
+import { cloneValue } from '../src/core/diff.ts';
 import { GodotPackedVector2Array, GodotVector2 } from '../src/state/schema.ts';
 
 /** Same shape as structuredClone's output: deepStrictEqual (prototypes, -0, undefined) plus key order and sharing. */
@@ -89,6 +90,33 @@ test('functions and symbols throw as structuredClone does', () => {
   }
 });
 
+/** cloneForState(v) is cloneValue(structuredClone(v)): values, key order, prototypes and (no) sharing. */
+function assertSameStateClone(v: unknown, label: string): void {
+  const want = cloneValue(structuredClone(v));
+  const got = cloneForState(v);
+  assert.deepStrictEqual(got, want, label);
+  assert.equal(JSON.stringify(order(got)), JSON.stringify(order(want)), `${label}: key order`);
+  assert.deepEqual(sharing(got), sharing(want), `${label}: shared references`);
+}
+
+test('cloneForState = cloneValue(structuredClone(v)): plain data, class instances, sparse arrays, shared refs', () => {
+  const shared = { s: [1] };
+  const nullProto = Object.assign(Object.create(null), { b: 1, a: { c: 2 } });
+  const cases: [string, unknown][] = [
+    ['nested', { player: 1, ctx: { ids: ['U_1'], t: { d: 6.5 } }, none: [], u: undefined, big: 5n }],
+    ['shared ctx (two window entries)', [{ player: 1, ctx: shared }, { player: 2, ctx: shared }]],
+    ['Godot vector', { p: new GodotVector2(1, 2), arr: [new GodotVector2(3, 4)] }],
+    ['packed array', { pa: new GodotPackedVector2Array([1, 2, 3, 4]) }],
+    ['Map / Date', { m: new Map([[1, 'a']]), d: new Date(0) }],
+    ['sparse / extra keys', { a: [1, , 3], b: Object.assign([1], { tag: 'x' }) }], // eslint-disable-line no-sparse-arrays
+    ['null prototype', nullProto],
+    ['__proto__ key', JSON.parse('{"__proto__": {"x": 1}, "y": 2}')],
+    ['integer-like keys', { b: 1, 2: 'two', a: 3, 1: 'one' }],
+  ];
+  for (const [label, v] of cases) assertSameStateClone(v, label);
+  assert.throws(() => cloneForState({ f: () => 1 }), (e: Error) => e.name === 'DataCloneError');
+});
+
 test('random engine-shaped values (seeded): same as structuredClone', () => {
   let seed = 12345;
   const rnd = (): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
@@ -124,6 +152,7 @@ test('random engine-shaped values (seeded): same as structuredClone', () => {
     pool.length = 0;
     const v = gen(0);
     assertSameClone(v, `random #${i}`);
+    assertSameStateClone(v, `random #${i} (cloneForState)`);
     fast++;
   }
   assert.equal(fast, 3000);

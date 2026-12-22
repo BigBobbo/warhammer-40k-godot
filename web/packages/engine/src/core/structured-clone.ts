@@ -22,6 +22,8 @@
 // Not detectable from JavaScript: a Proxy (structuredClone throws on one).
 // Engine state holds none.
 
+import { cloneValue } from './diff.ts';
+
 type Dict = { [key: string]: unknown };
 
 const BAIL: unique symbol = Symbol('cloneStructured.bail');
@@ -86,4 +88,53 @@ export function cloneStructured<T>(value: T): T {
   }
   const out = copy(value, new Seen());
   return out === BAIL ? structuredClone(value) : (out as T);
+}
+
+// ------------------------------------------------------------------ cloneForState
+
+/**
+ * cloneValue(structuredClone(value)) in one pass: what a structuredClone'd value
+ * becomes once an applier stores it (core/diff.ts setValue copies with
+ * cloneValue). Plain dicts (to Object.prototype dicts, Object.keys order,
+ * '__proto__' kept as an own key) and arrays are copied as trees: an object
+ * reached twice is copied twice, as cloneValue does. Any other sub-value (a class
+ * instance, a sparse array or one with extra keys) is cloneValue(structuredClone(sub)):
+ * per sub-value, since cloneValue drops the sharing structuredClone kept. A
+ * function or symbol throws DataCloneError as structuredClone does.
+ * Pair it with owned() (core/diff.ts) to store the result without a second copy.
+ */
+export function cloneForState<T>(value: T): T {
+  return tree(value) as T;
+}
+
+function tree(v: unknown): unknown {
+  if (v === null) return v;
+  const t = typeof v;
+  if (t !== 'object') return t === 'function' || t === 'symbol' ? structuredClone(v) : v;
+  const o = v as object;
+  if (Array.isArray(o)) {
+    if (Object.getPrototypeOf(o) === Array.prototype) {
+      const n = o.length;
+      let dense = true;
+      for (let i = 0; i < n; i++) if (!Object.hasOwn(o, i)) { dense = false; break; }
+      if (dense && Object.keys(o).length === n) {
+        const out: unknown[] = new Array(n);
+        for (let i = 0; i < n; i++) out[i] = tree(o[i]);
+        return out;
+      }
+    }
+    return cloneValue(structuredClone(o));
+  }
+  const proto = Object.getPrototypeOf(o);
+  if (proto !== Object.prototype && proto !== null) return cloneValue(structuredClone(o));
+  const src = o as Dict;
+  const out: Dict = {};
+  const keys = Object.keys(src);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const c = tree(src[k]);
+    if (k === '__proto__') Object.defineProperty(out, k, { value: c, writable: true, enumerable: true, configurable: true });
+    else out[k] = c;
+  }
+  return out;
 }
