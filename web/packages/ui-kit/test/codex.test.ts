@@ -216,3 +216,27 @@ test('custodesStepRoute: ingress routes once per unit (MovementPhase._cus11e_ing
   assert.equal((r.result as Dict | undefined)?.cus11e_ingress_unit_ready, uid);
   assert.equal(custodesStepRoute(ctx, st, 'ingress', uid), null, 'asked once per unit');
 });
+
+for (const [id, card, window, title] of [
+  ['cus_calistus', 'CALISTUS', 'unit_selected_to_move', /Unit Selected To Move/],
+  ['cus_salvus', 'SALVUS', 'unit_selected_to_shoot', /Unit Selected To Shoot/],
+  ['cus_rendax', 'RENDAX', 'unit_selected_to_fight', /Unit Selected To Fight/],
+] as const) {
+  test(`${id}: the ${card} ka'tah card in ${window} is costed KA'TAH; use and decline are accepted`, () => {
+    const sc = scenario(id);
+    const { el, req, actions } = mounted(sc);
+    assert.equal(req.dialog, 'StratagemDialog');
+    assert.match(req.title, title);
+    assert.equal(sc.state.phase_state.base._window_pending.window_id, window);
+    const cards = req.options.filter((o) => String(o.action.stratagem_id) === `cus11e_katah_${card.toLowerCase()}`);
+    assert.ok(cards.length >= 1 && cards.every((o) => o.group === `${card} · KA'TAH`));
+    assert.match(el.textContent ?? '', new RegExp(`${card} · KA'TAH`));
+    const btns = buttons(el);
+    btns[req.options.indexOf(cards[0])].click();
+    btns[btns.length - 1].click();
+    assert.deepEqual(actions.map((a) => a.type), ['USE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM']);
+    const after = accepted(sc, actions[0]);
+    assert.equal(after.units[String(actions[0].target_unit_id)].flags?.cus11e_katah_last, card.toLowerCase(), 'the stance is recorded on the unit');
+    accepted(sc, actions[1]);
+  });
+}

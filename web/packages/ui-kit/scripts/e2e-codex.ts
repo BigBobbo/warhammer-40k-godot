@@ -2,7 +2,8 @@
 // with Vite (the g28 Space Wolves vs Adeptus Custodes scenarios of
 // test/codex-scenarios.ts, written by scripts/make-demo-states.ts), then in
 // headless Chromium at a desktop and a phone viewport, for each scenario:
-//   1. the HUD mounts with the codex prompt (dialog, headings, buttons as Godot shows them);
+//   1. the HUD mounts with the codex prompt (doctrines, High King, Conservai, Calistus / Salvus /
+//      Rendax ka'tah, unit splits) (dialog, headings, buttons as Godot shows them);
 //   2. clicking an answer dispatches it through the engine in the page (status ok);
 //   3. the prompt that follows reflects the new state (block closed, split section gone);
 //   4. no page errors; a screenshot before and after each answer.
@@ -134,7 +135,19 @@ try {
     check(st.ok === 'true' && /USE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} Conservai used (${st.text})`);
     await shot('cus_conservai-answered');
 
-    // 4. Declare Battle Formations: UNIT SPLITS (SPACE WOLVES) first (FormationsDeclarationDialog.gd:102-108).
+    // 4. Ka'tah cards when a Custodes unit is selected to move / shoot / fight (StratagemDialog kind "katah").
+    for (const [id, card, win] of [['cus_calistus', 'CALISTUS', 'Unit Selected To Move'], ['cus_salvus', 'SALVUS', 'Unit Selected To Shoot'], ['cus_rendax', 'RENDAX', 'Unit Selected To Fight']]) {
+      p = await open(id);
+      check(p.dialog === 'StratagemDialog' && p.text.includes(win), `${vp.name} ${id}: ${win} window (${p.dialog})`);
+      check(p.text.includes(`${card} · KA'TAH`), `${vp.name} ${id}: ${card} costed KA'TAH`);
+      await shot(id);
+      await page.locator('.uk-hud-prompt [data-uk-action]').first().click();
+      st = await status();
+      check(st.ok === 'true' && /USE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} ${card} used (${st.text})`);
+      await shot(`${id}-answered`);
+    }
+
+    // 5. Declare Battle Formations: UNIT SPLITS (SPACE WOLVES) first (FormationsDeclarationDialog.gd:102-108).
     p = await open('sw_formations');
     check(p.dialog === 'FormationsDeclarationDialog', `${vp.name} sw_formations: prompt ${p.dialog}`);
     check(/UNIT SPLITS \(SPACE WOLVES\)/.test(p.text), `${vp.name} sw_formations: the split section`);
