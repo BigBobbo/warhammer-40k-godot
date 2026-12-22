@@ -227,7 +227,8 @@ if (params.has('live')) {
     (window as unknown as { __board: unknown }).__board = { ui, session: net, unitMoveActions, k, F: flows };
     (window as unknown as { __room: unknown }).__room = { room, play: apply, seq: () => seq, offered: () => availableActionsFor(room.ctx, room.state).actions };
   } else {
-    const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}` });
+    // &auto=0: no ShootingController auto-actions (replaying an AI-seated recording's dice: its controller made none)
+    const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}`, autoActions: params.get('auto') !== '0' });
     (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows };
   }
 } else {

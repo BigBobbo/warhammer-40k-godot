@@ -16,6 +16,8 @@
 import type { EngineContext } from '@w40k/engine/engine';
 import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
+import { shootingFor } from '@w40k/engine/phases/shooting';
+import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { planBulkAssign, previewEnv, shootingAssignValidator } from '@w40k/engine/preview/shooting';
 import { getEligibleTargets } from '@w40k/engine/targeting';
 import { generateWeaponId, getUnitMeleeWeapons } from '@w40k/engine/weapons';
@@ -106,6 +108,44 @@ export function seatActions(state: Dict, actions: readonly Dict[], seat: number 
     const u = String(a.actor_unit_id ?? a.unit_id ?? '');
     return u === '' || units[u] === undefined || Number(units[u].owner) === seat;
   });
+}
+
+/**
+ * The action Godot's ShootingController sends by itself for the local human seat (null: none now).
+ * Board behaviour, not a rule: the phase accepts these from any client, Godot's controller makes them.
+ *  - _activate_resolution_dock / _dock_auto_start_single_weapon: confirmed targets awaiting a weapon
+ *    order with ONE weapon type -> RESOLVE_WEAPON_SEQUENCE {weapon_order: the assignments, fast_roll: false}.
+ *  - _refresh_unit_list's auto-select (phase entry, and after each action): no active shooter, no
+ *    pending stratagem window / follow-up decider -> SELECT_SHOOTER {payload: {auto_selected: true}}
+ *    for the first row of the shooter list (the player's units in order, attached CHARACTERs in their
+ *    bodyguard's row) that has not shot, can shoot and has an eligible target.
+ * `isHuman(player)`: the controller acts for a human active player only (networked: the local seat).
+ * Reads a copy of the state (the eligibility queries stamp loadouts, as Godot's list refresh does).
+ */
+export function shootingAutoAction(ctx: EngineContext, state: Dict, isHuman: (player: number) => boolean, opts: { autoSelect?: boolean } = {}): Dict | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return null;
+  const st = structuredClone(state);
+  const sp = shootingFor(ctx, st as never, null);
+  const player = sp.currentPlayer();
+  if (!isHuman(player)) return null;
+  const rs = (sp.L.resolution_state ?? {}) as Dict;
+  if (String(rs.phase ?? '') === 'awaiting_weapon_order') {
+    const order = (Array.isArray(rs.assignments) ? rs.assignments : []) as Dict[];
+    const kinds = new Set(order.map((a) => String(a.weapon_id ?? '')));
+    return kinds.size === 1 ? { type: 'RESOLVE_WEAPON_SEQUENCE', payload: { weapon_order: structuredClone(order), fast_roll: false } } : null;
+  }
+  if (opts.autoSelect === false) return null;
+  if (String(sp.L.active_shooter_id ?? '') !== '') return null;
+  if (hasPendingStratagemWindow(st as never) || getPendingStratagemWindowDecider(st as never) > 0) return null;
+  const shot = (sp.L.units_that_shot ?? []) as string[];
+  for (const [id, unit] of sp.unitsForPlayer(player)) {
+    if (sp.shootingActorFor(id) !== id) continue;
+    if (!sp.canUnitShoot(unit)) continue;
+    if (shot.includes(id)) continue;
+    if (!sp.hasEligibleTargets(id)) continue;
+    return { type: 'SELECT_SHOOTER', actor_unit_id: id, payload: { auto_selected: true } };
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ CHARGE

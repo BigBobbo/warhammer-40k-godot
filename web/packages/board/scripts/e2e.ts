@@ -441,8 +441,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   check((await alive(TGT)) <= aliveBefore, `results applied to ${TGT}`);
   await page.screenshot({ path: join(out, `board-53-shoot-208${SFX}.png`), fullPage: true });
 
-  // casualties removed: #279, Allarus Custodians -> Gretchin (Godot: 7 slain; same dice here)
-  await live('live=shooting-kill');
+  // casualties removed: #279, Allarus Custodians -> Gretchin (Godot: 7 slain; same dice here). The
+  // recording's seats were AI: their ShootingController made no auto-selection, so none here (&auto=0).
+  await live('live=shooting-kill&auto=0');
   await clickUnit('U_ALLARUS_CUSTODIANS_A');
   await press('SELECT_SHOOTER', 'U_ALLARUS_CUSTODIANS_A');
   const g0 = await alive('U_GRETCHIN_A');
@@ -454,7 +455,44 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await press('COMPLETE_SHOOTING_FOR_UNIT');
   const g1 = await alive('U_GRETCHIN_A');
   check(g0 === 11 && g1 === 4, `casualties applied: Gretchin ${g0} -> ${g1} (7 slain, as Godot recorded)`);
+
   check((await page.locator('#board svg g.unit[data-unit="U_GRETCHIN_A"] g.model').count()) === g1, 'dead models removed from the board');
+  // ---- Godot ShootingController auto-actions (flows.shootingAutoAction; Y2's 3 unsupported scenarios)
+  {
+    await live('live=shooting-entry');
+    const first = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; const a = h.length ? h[h.length - 1].action : null; return { a, active: String(s.state.phase_state?.shooting?.active_shooter_id ?? '') }; });
+    check(first.a?.type === 'SELECT_SHOOTER' && first.a?.payload?.auto_selected === true && first.active === String(first.a?.actor_unit_id), `phase entry: the first shooter is auto-selected (${first.a?.actor_unit_id}, payload.auto_selected)`);
+    check((await page.locator('#sel').getAttribute('data-unit')) === first.active && Number(await page.locator('#shoot-targets').getAttribute('data-count')) > 0, 'the auto-selected shooter is selected on the board with its targets');
+    await page.screenshot({ path: join(out, `board-p5-shoot-autoselect${SFX}.png`), fullPage: true });
+    // a shooter whose confirmed targets use ONE weapon type: the rolls start without an order to pick
+    const one = await page.evaluate(() => {
+      const { session, F } = (window as any).__board;
+      const units = Object.keys(session.state.units).filter((u) => session.validate({ type: 'SELECT_SHOOTER', actor_unit_id: u }).valid);
+      for (const u of units) {
+        const t1 = session.trialState([{ type: 'SELECT_SHOOTER', actor_unit_id: u }]);
+        const tgt = F.shootingTargets(t1.ctx, t1.state, u)[0];
+        if (!tgt) continue;
+        const assign = F.shootingAssignActions(t1.ctx, t1.state, u, tgt);
+        if (!assign.length) continue;
+        const t2 = session.trialState([{ type: 'SELECT_SHOOTER', actor_unit_id: u }, ...assign, { type: 'CONFIRM_TARGETS', actor_unit_id: u }]);
+        const rs = t2.state.phase_state?.shooting?.resolution_state ?? {};
+        if (t2.verdict.valid && rs.phase === 'awaiting_weapon_order' && new Set(rs.assignments.map((a: any) => a.weapon_id)).size === 1) return { u, tgt };
+      }
+      return null;
+    });
+    check(one !== null, `a one-weapon shooter (${JSON.stringify(one)})`);
+    if (one) {
+      await clickUnit(one.u);
+      if (await has(`#panel button[data-action-type="SELECT_SHOOTER"][data-unit="${one.u}"]`)) await press('SELECT_SHOOTER', one.u);
+      await clickUnit(one.tgt);
+      check(await has('#assignments li'), 'one-weapon shooter: weapons assigned');
+      await press('CONFIRM_TARGETS');
+      const tail = await page.evaluate(() => (window as any).__board.session.history.slice(-2).map((h: any) => ({ type: h.action.type, payload: h.action.payload ?? null })));
+      check(tail[0]?.type === 'CONFIRM_TARGETS' && tail[1]?.type === 'RESOLVE_WEAPON_SEQUENCE' && tail[1]?.payload?.fast_roll === false, `CONFIRM_TARGETS then the controller's own RESOLVE_WEAPON_SEQUENCE (${JSON.stringify(tail.map((t: any) => t.type))})`);
+      check(!(await has('#panel button[data-action-type="RESOLVE_WEAPON_SEQUENCE"]')), 'no weapon order to pick');
+      await page.screenshot({ path: join(out, `board-p5-shoot-single-weapon${SFX}.png`), fullPage: true });
+    }
+  }
   await page.screenshot({ path: join(out, `board-53-shoot-resolved${SFX}.png`), fullPage: true });
 
   // ---- CHARGE (#286): declare (click targets) -> roll -> re-roll -> illegal / legal charge drag

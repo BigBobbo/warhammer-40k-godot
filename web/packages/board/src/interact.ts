@@ -58,6 +58,11 @@ export interface BoardUIOptions {
    * (@w40k/ui-kit's prompt panel: windowRequest / requestFromEvent / requestFromResult).
    */
   prompts?: boolean;
+  /**
+   * The actions Godot's ShootingController makes by itself for the local human seat (default true):
+   * the auto-selected next shooter, the one-weapon RESOLVE_WEAPON_SEQUENCE (flows.shootingAutoAction).
+   */
+  autoActions?: boolean;
 }
 
 type DragKind = 'move' | 'charge' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
@@ -407,6 +412,34 @@ export class BoardUI {
     return ok;
   }
 
+  #autoBusy = false;
+
+  /** The controller's own actions (ShootingController auto-select / single-weapon auto-start), for the local human seat. */
+  #runAutoActions(): void {
+    if (this.opts.autoActions === false || this.#autoBusy || this.#drag || this.placing || this.session.pending) return;
+    const s = this.session;
+    const isHuman = (p: number): boolean => (s.seat ? p === s.seat : !(s.ctx.seats?.isAi?.(p) ?? false));
+    this.#autoBusy = true;
+    try {
+      for (let i = 0; i < 4; i++) {
+        const a = F.shootingAutoAction(s.ctx, this.state, isHuman);
+        if (!a || !s.validate(a).valid) return;
+        const r = s.dispatch(a);
+        if (!r.success) return;
+        this.#record(a, (r.result ?? {}) as Dict);
+        this.#av = null;
+        if (r.events) {
+          const fresh = F.decisionsFrom(r.events as Dict[]);
+          if (fresh.length) this.decisions = [...fresh, ...this.decisions];
+        }
+        if (String(a.type) === 'SELECT_SHOOTER') this.selected = String(a.actor_unit_id);
+        if (s.pending) return;
+      }
+    } finally {
+      this.#autoBusy = false;
+    }
+  }
+
   #record(action: Dict, result: Dict): void {
     this.lastResult = result;
     this.lastAction = action;
@@ -747,6 +780,7 @@ export class BoardUI {
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
+    this.#runAutoActions();
     this.#av = null;
     board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.() });
     board.dataset.hash = String(this.session.hash);
