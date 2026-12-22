@@ -194,21 +194,22 @@ export interface SetupPhaseSpec {
   validate(ctx: EngineContext, state: State, action: Action): Validation;
   process(ctx: EngineContext, state: State, action: Action, tx: Tx): ProcessResult;
   shouldComplete?(ctx: EngineContext, state: State): boolean;
-  /** The phase's get_available_actions (Godot parity; the AI driver / board duck-type `handler.availableActions`). */
-  availableActions(ctx: EngineContext, state: State): Dict[];
+  /**
+   * The phase's get_available_actions (Godot parity; the AI driver / board duck-type `handler.availableActions`).
+   * Optional: the main-turn phases built on this builder (MOVEMENT, CHARGE, SCORING) set theirs on the
+   * exported object after withStratagemWindows (the wrapper does not forward extra fields).
+   */
+  availableActions?(ctx: EngineContext, state: State): Dict[];
 }
 
 /** A setup PhaseHandler: carries the phase's get_available_actions. */
 export type SetupPhaseHandler = PhaseHandler & { availableActions(ctx: EngineContext, state: State): Dict[] };
 
 /** A PhaseHandler with BasePhase's enter/exit/validate around the phase's own. */
-/** A game phase built on the same BasePhase wrapper that attaches its own availableActions on its exported handler (Charge, Movement, Scoring). */
-export type GamePhaseSpec = Omit<SetupPhaseSpec, 'availableActions'> & { availableActions?: SetupPhaseSpec['availableActions'] };
-
-export function setupPhaseHandler(spec: SetupPhaseSpec): SetupPhaseHandler;
-export function setupPhaseHandler(spec: GamePhaseSpec): PhaseHandler;
-export function setupPhaseHandler(spec: GamePhaseSpec): PhaseHandler & { availableActions?: SetupPhaseSpec['availableActions'] } {
-  return {
+export function setupPhaseHandler(spec: SetupPhaseSpec & { availableActions(ctx: EngineContext, state: State): Dict[] }): SetupPhaseHandler;
+export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler;
+export function setupPhaseHandler(spec: SetupPhaseSpec): PhaseHandler {
+  const handler: PhaseHandler & { availableActions?: SetupPhaseSpec['availableActions'] } = {
     phase: spec.phase,
     actionTypes: new Set(spec.actionTypes),
     enter(ctx, state, tx) {
@@ -226,8 +227,10 @@ export function setupPhaseHandler(spec: GamePhaseSpec): PhaseHandler & { availab
     },
     process: spec.process,
     shouldComplete: spec.shouldComplete,
-    availableActions: spec.availableActions,
   };
+  // Only when the spec has one: an own `availableActions: undefined` would change the duck-type.
+  if (spec.availableActions) handler.availableActions = spec.availableActions;
+  return handler;
 }
 
 /** A handler-local `emit_signal("phase_completed")` inside process_action: complete now (nested), like Godot. */

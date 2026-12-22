@@ -105,10 +105,14 @@ export interface SegmentReport {
   actionsReplayed: number;
   /** Phase steps matched (the entry, the exit, and any auto-skipped phase in between). */
   phaseChangesMatched: number;
-  /** Phase-completing actions the replayer inferred (bundles before exporter 2.1.0; 0 when the bundle records them). */
-  inferredActions?: number;
   status: SegmentStatus;
   stop: ReplayStop | null;
+  /**
+   * Actions the engine sent that Godot never recorded (ReplayReport.inferredActions): the
+   * phase-completing actions inferred for bundles before exporter 2.1.0; 0 when the bundle
+   * records them.
+   */
+  inferredActions?: number;
   /** When the next phase has no handler: the engine's exit writes against Godot's state after the exit step. */
   exitCheck?: ExitCheck;
   /**
@@ -405,8 +409,8 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       // (the step before it was in that phase). A run can span several phases (SCOUT -> COMMAND
       // auto-completions, then the completing action of COMMAND).
       for (let r = k - 1; r >= 0 && steps[r].kind === 'phase'; r--) {
-        const before = r === 0 ? Number(source.initialState.meta?.phase ?? -1) : steps[r - 1].phase;
-        if (before === steps[k].processedInPhase && exitSteps.has(r)) {
+        const leftPhase = r === 0 ? Number(source.initialState.meta?.phase ?? -1) : steps[r - 1].phase;
+        if (leftPhase === steps[k].processedInPhase && exitSteps.has(r)) {
           afterExit.set(r, cloneValue(godot));
           break;
         }
@@ -493,7 +497,11 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
                 if (st.step === prevStep) cutLocal = cloneValue(s.phase_state ?? null);
               },
             };
-            drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: warmOpts, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start' });
+            // Exporter 2.1.0: the action that completed the phase before it is recorded after its
+            // entry step (it belongs to that phase): applied from the recording, as on a 'start' entry.
+            const first = steps[L + 1];
+            const leadingCompletion = source.recordsPhaseCompletions === true && first?.kind === 'action' && first.phaseCompleting === true && first.processedInPhase !== fromPhase;
+            drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: warmOpts, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start', entryCompletionPending: leadingCompletion });
           }
         } catch (err) {
           wrep.status = 'stopped';

@@ -9,11 +9,16 @@
 //     (session Y5's handler enters it).
 //   * entryFrom 'complete' (the harness default, with the 2.10 recorded-missions
 //     stand-in): the engine itself completes MOVEMENT (session Y3) and enters
-//     SHOOTING. 36 of 40 are exact end to end (exporter 2.1.0 bundles record
-//     the phase-completing END_MOVEMENT). The other 4 stop at that entry,
-//     before any SHOOTING action, in the end of MOVEMENT (session Y3): cf_g01#2
-//     and the round-4 Rapid Ingress set-ups (cf_g01#6, cf_g02#6, cf_g08#6).
-//     Y3 reports 40 of 40 with its 47da358 (not merged here yet).
+//     SHOOTING. All 40 are exact end to end, on the exporter 2.1.0 corpus and
+//     on the 2.0.0 recordings (replay-legacy-2.0) alike. Before the segment
+//     replay rebuilt the leaving MOVEMENT phase's members (SegmentReport.
+//     leavingLocal) it was 36 on 2.1.0 / 33 on 2.0.0: the entry started from
+//     Godot's state right after the last RECORDED MOVEMENT action stopped there
+//     at END_MOVEMENT (g01#2; on 2.0.0 also g01#4, g02#4/#5: a second
+//     END_MOVEMENT was inferred) or USE_RAPID_INGRESS (g01#6, g02#6, g08#6: the
+//     unrecorded set-up was not made). On 2.1.0 the rebuilt MOVEMENT stretch
+//     starts with COMMAND's recorded END_COMMAND (recorded after the MOVEMENT
+//     entry step), applied from the recording (drive entryCompletionPending).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -63,9 +68,9 @@ for (const file of CF) {
   });
 }
 
-// 33 before the segment replay rebuilt the leaving MOVEMENT phase's members
-// (SegmentReport.leavingLocal): its unrecorded END_MOVEMENT now sees them, so
-// the MOVEMENT -> SHOOTING transition no longer stops any segment.
+// 36 (2.1.0; 33 on 2.0.0) before the segment replay rebuilt the leaving MOVEMENT
+// phase's members (SegmentReport.leavingLocal): its unrecorded END_MOVEMENT now
+// sees them, so the MOVEMENT -> SHOOTING transition no longer stops any segment.
 test('with MOVEMENT completed by the engine, 40 of 40 SHOOTING segments are exact end to end', () => {
   assert.equal(completeExact, 40);
 });

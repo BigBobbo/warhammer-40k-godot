@@ -33,10 +33,12 @@ import { canonicalizeNumbers } from '../src/state/canonical.ts';
 
 type Obj = { [key: string]: any };
 
-// The 2.0.0 recordings (oracleBundleUrl): this test is about the completions Godot did NOT record;
-// exporter 2.1.0 re-recordings (R1) record them, so there is nothing left to infer there.
-const load = (file: string): ReplaySource => fromBundle(readReplayFile(fileURLToPath(oracleBundleUrl(file)!)) as Obj, file);
-const G01 = load('cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz');
+const load = (file: string, dir = 'replay'): ReplaySource => fromBundle(readReplayFile(fileURLToPath(new URL(`./fixtures/${dir}/${file}`, import.meta.url))) as Obj, file);
+// The exporter 2.0.0 recording (test/fixtures/replay-legacy-2.0/, byte-identical to the bundle
+// these segments were pinned on): the completions this file is about are unrecorded there.
+// test/fixtures/replay/ now holds the 2.1.0 re-recording, which records them (phaseCompleting):
+// nothing is inferred there (test/replay-phase-completions.test.ts).
+const G01 = load('cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', 'replay-legacy-2.0');
 const G11 = load('g11_cvc_take_and_hold_mirror_2_4011.json.gz');
 
 // FightPhase builds one RNGService on entry; nothing else of its entry is reproduced here.
