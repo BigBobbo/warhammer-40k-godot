@@ -31,6 +31,7 @@ const PHASE_PLAN_RANGED_STRENGTH_DANGEROUS = AI_CONSTS.PHASE_PLAN_RANGED_STRENGT
 
 /** _engagement_range_px: GameConstants.engagement_range_inches() * 40 (11e: 2"). */
 export function engagementRangePx(_c: AiContext): number {
+  void _c;
   return engagementRangeInches(11) * PIXELS_PER_INCH;
 }
 

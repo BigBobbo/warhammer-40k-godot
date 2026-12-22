@@ -813,6 +813,7 @@ export function buildMoveOrder(c: AiContext, snapshot: Dict, engaged: readonly s
 
 /** _move_order_reason */
 export function moveOrderReason(_c: AiContext, a: Dict, b: Dict, snapshot: Dict, _player: number): string {
+  void _player;
   if (a.engaged) return 'it is locked in combat — engaged units are decided first (fall back or stay)';
   const ta = gdInt(a.tier);
   const tb = gdInt(b.tier);

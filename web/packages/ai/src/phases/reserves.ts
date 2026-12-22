@@ -57,7 +57,6 @@ const COHERENCY_ENVELOPE_INCHES = 9.0;
 
 export interface EnemyModelPos { position: V; base_mm: unknown; unit_name?: string }
 
-const statsOf = (unit: Dict): Dict => get(get(unit, 'meta', {}), 'stats', {}) as Dict;
 
 /** _decide_reserves_arrival: the most urgent reserve unit with a legal spot, as PLACE_REINFORCEMENT; {} if none. */
 export function decideReservesArrival(c: AiContext, snapshot: Dict, reinforcementActions: readonly Dict[], player: number): Dict {
@@ -617,6 +616,7 @@ export function isValidReinforcementPosition(c: AiContext, pos: V, baseMm: numbe
 
 /** _get_reinforcement_zone_bounds: the board minus BASE_MARGIN_PX for both reserve types. */
 export function getReinforcementZoneBounds(_c: AiContext, _reserveType: string, _player: number, _snapshot: Dict, _battleRound: number): ZoneBounds {
+  void _c; void _reserveType; void _player; void _snapshot; void _battleRound; // Godot's signature; the 11e bounds are the whole board
   return { min_x: BASE_MARGIN_PX, max_x: BOARD_WIDTH_PX - BASE_MARGIN_PX, min_y: BASE_MARGIN_PX, max_y: BOARD_HEIGHT_PX - BASE_MARGIN_PX };
 }
 
