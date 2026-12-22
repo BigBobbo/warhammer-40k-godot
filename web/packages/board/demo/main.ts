@@ -11,6 +11,7 @@
 //     &seats=recorded  AI seats answer windows with the recorded decisions instead
 //     &kit             inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems,
 //                      missions, log, dice, prompts); the board's controls in its "Controls" tab
+//     &bundle=NAME    another replay fixture (engine/test/fixtures/replay/NAME.json.gz; g03_... = Custodes)
 //   ?save=NAME         live engine on a Godot test save (40k/tests/saves/NAME.w40ksave: codex
 //                      fixtures cus11e_* / ork11e_* / sw11e_* / sm11e_*, *_pretrigger), human seats
 //     &phase=N         ... entered at phase N (the windowed scenarios' transition_to_phase)
@@ -32,7 +33,15 @@ import type { SaveFile, SetupTables } from '../src/setup.ts';
 import { downloadSave, idbList, idbLoad, idbSave, readSaveFile } from '../src/storage.ts';
 import type { LiveSession } from '../src/session.ts';
 
-const BUNDLE_URL = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
+// &bundle=<name>: another recorded game from the engine's replay fixtures (e.g. g03_cvo_disruption_vs_purge_the_foe_2_4003,
+// a Custodes game: its FIGHT start offers the ka'tah stances); cf_g01 (codex-free) by default.
+const REPLAY_URLS = import.meta.glob('../../engine/test/fixtures/replay/*.json.gz', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
+const BUNDLE_NAME = new URLSearchParams(location.search).get('bundle') ?? 'cf_g01_cvo_disruption_vs_disruption_1_4001';
+const BUNDLE_URL = (() => {
+  const hit = Object.entries(REPLAY_URLS).find(([path]) => path.endsWith(`/${BUNDLE_NAME}.json.gz`));
+  if (!hit) throw new Error(`?bundle=${BUNDLE_NAME}: no such replay fixture (${Object.keys(REPLAY_URLS).length} known)`);
+  return new URL(hit[1], location.href);
+})();
 // ctx.data tables (ENGINE_DATA_FILES), as Vite assets.
 const DATA_URLS: { [file: string]: URL } = {
   'leaders-pairings.json': new URL('../../engine/src/data/generated/leaders-pairings.json', import.meta.url),

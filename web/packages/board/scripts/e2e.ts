@@ -41,6 +41,7 @@ interface Loc {
   click(): Promise<void>;
   locator(s: string, o?: { hasText?: string }): Loc;
   allTextContents(): Promise<string[]>;
+  evaluateAll<T>(f: (els: any[]) => T): Promise<T>;
 }
 interface Keyboard {
   down(k: string): Promise<void>;
@@ -59,6 +60,7 @@ interface Download {
 interface Page {
   locator(s: string, o?: { hasText?: string }): Loc;
   mouse: Mouse;
+  touchscreen: { tap(x: number, y: number): Promise<void> };
   reload(): Promise<unknown>;
   waitForEvent(e: string, o?: unknown): Promise<Download>;
   setInputFiles?(sel: string, f: string): Promise<void>;
@@ -72,7 +74,7 @@ interface Page {
   waitForSelector(s: string, o?: unknown): Promise<unknown>;
 }
 const { chromium } = (await import('playwright')) as unknown as {
-  chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };
+  chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page>; close(): Promise<void> }>; close(): Promise<void> }> };
 };
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
@@ -88,12 +90,105 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
-  if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
+  if (ONLY !== 'custodes') {
+    if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
+  }
+  // --only=custodes runs just this; otherwise after the main suites
+  if (!ONLY || ONLY === 'custodes') {
+    if (which !== 'phone') { process.stdout.write('--- custodes desktop\n'); await custodes(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- custodes phone (390x844)\n'); await custodes(phone, '-phone', true); }
+  }
 } finally {
   await browser.close();
   await server.close();
 }
+/**
+ * Phase 5, Custodes controls on the board (g03, a Custodes game): the FIGHT phase opens with the ka'tah
+ * window (fight_phase_start, P1: DACATARAI / KAPTARIS for Custodian Guard Alpha). The unit is highlighted;
+ * a tap on it narrows the prompt to its cards (two stances), a stance button answers; the stance is
+ * recorded on the unit (engine flag) and the window closes. Then the same window again, answered by
+ * declining.
+ */
+async function custodes(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  page.on('console', (m) => {
+    if (m.type?.() === 'error') failures.push(`console error: ${m.text()}`);
+  });
+  const has = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
+  const G03 = 'g03_cvo_disruption_vs_purge_the_foe_2_4003';
+  const CG = 'U_CUSTODIAN_GUARD_A';
+  const open = async (): Promise<void> => {
+    // live from the first CHARGE action (#388: the prologue re-enters CHARGE), recorded play to END_CHARGE (#408)
+    await page.goto(`${url}?bundle=${G03}&live=388&upto=410`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 90000 });
+    // Heroic Intervention is offered to the other player: decline it on the board's decision prompt
+    await page.locator('#panel button[data-action-type="DECLINE_HEROIC_INTERVENTION"]').first().click();
+    await page.waitForSelector('#window[data-window="fight_phase_start"]', { timeout: 10000 });
+  };
+  const screenOf = (unit: string): Promise<{ x: number; y: number }> =>
+    page.evaluate((u: string) => {
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const svg = document.querySelector('#board svg') as SVGSVGElement;
+      const m = (window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false);
+      const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    }, unit);
+  const tap = async (unit: string): Promise<void> => {
+    const p = await screenOf(unit);
+    if (PHONE) await page.touchscreen.tap(p.x, p.y);
+    else {
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.down();
+      await page.mouse.up();
+    }
+  };
+
+  await open();
+  check(((await page.locator('#where').textContent()) ?? '').includes('FIGHT'), `g03: FIGHT phase (${((await page.locator('#where').textContent()) ?? '').trim().slice(0, 40)})`);
+  check((await page.locator('#window').getAttribute('data-player')) === '1', "ka'tah window for the Custodes player (P1)");
+  const stances = await page.locator('#window button[data-ui="use-window"]').evaluateAll((bs: HTMLElement[]) => bs.map((b: HTMLElement) => `${(b as HTMLElement).dataset.stratagem}:${(b as HTMLElement).dataset.target}`));
+  check(stances.includes(`cus11e_katah_dacatarai:${CG}`) && stances.includes(`cus11e_katah_kaptaris:${CG}`), `both stances offered for ${CG} (${stances.join(', ')})`);
+  check((await page.locator(`#board svg g.unit.window-target[data-unit="${CG}"]`).count()) === 1, `${CG} highlighted as a window target on the board`);
+  check(await has('#window .hint'), 'the prompt says a highlighted unit can be tapped');
+  await page.screenshot({ path: join(out, `board-p5-custodes-katah-window${SFX}.png`), fullPage: true });
+
+  // tap the unit on the board: two options -> the prompt narrows to its cards, the unit is selected
+  await tap(CG);
+  await page.waitForSelector(`#window[data-pick="${CG}"]`, { timeout: 10000 });
+  check(true, `tap on ${CG} narrowed the prompt to its cards`);
+  check((await page.evaluate(() => (window as any).__board.ui.selected)) === CG, `${CG} selected`);
+  check(await has('#window #window-pick #window-all'), "an 'All cards' way back");
+  const narrowed = await page.locator('#window button[data-ui="use-window"]').evaluateAll((bs: HTMLElement[]) => bs.map((b: HTMLElement) => b.dataset.target));
+  check(narrowed.length >= 2 && narrowed.every((t: string | undefined) => t === CG), `only ${CG}'s stances listed (${narrowed.length})`);
+  await page.screenshot({ path: join(out, `board-p5-custodes-katah-narrowed${SFX}.png`), fullPage: true });
+  await page.locator('#window #window-all').click();
+  check(!(await has('#window[data-pick]')), "'All cards' clears the narrowing");
+  await tap(CG);
+  await page.waitForSelector(`#window[data-pick="${CG}"]`, { timeout: 10000 });
+
+  // pick DACATARAI
+  const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+  await page.locator(`#window .offer[data-stratagem="cus11e_katah_dacatarai"] button[data-ui="use-window"][data-target="${CG}"]`).click();
+  await page.waitForFunction((n: number) => (window as any).__board.session.history.length > n, n0, { timeout: 10000 });
+  const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action; });
+  check(last.type === 'USE_WINDOW_STRATAGEM' && last.stratagem_id === 'cus11e_katah_dacatarai' && last.target_unit_id === CG, `USE_WINDOW_STRATAGEM dacatarai on ${CG} dispatched (${JSON.stringify(last).slice(0, 140)})`);
+  const katah = await page.evaluate((u: string) => { const f = (window as any).__board.session.state.units[u].flags ?? {}; return Object.entries(f).filter(([k]) => /katah/i.test(k)).map(([k, v]) => `${k}=${String(v)}`).join(' '); }, CG);
+  check(/dacatarai/i.test(katah), `${CG} fights in DACATARAI stance (${katah})`);
+  check(!(await has('#window[data-window="fight_phase_start"]')) || (await page.locator('#window button[data-ui="use-window"]').count()) < stances.length, 'the ka\'tah window closed (or moved on)');
+  await page.screenshot({ path: join(out, `board-p5-custodes-katah-chosen${SFX}.png`), fullPage: true });
+
+  // the same window again, declined: it closes with nothing used
+  await open();
+  const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp));
+  await page.locator('#decline-window').click();
+  check(!(await has('#window[data-window="fight_phase_start"]')), "declined: the ka'tah window closed");
+  check((await page.evaluate(() => Number((window as any).__board.session.state.players['1'].cp))) === cp0, 'declined: no CP spent');
+  await ctx.close();
+}
+
 async function suite(device: object, SFX: string, PHONE: boolean): Promise<void> {
   const ctx = await browser.newContext({ ...device, acceptDownloads: true });
   const page = await ctx.newPage();

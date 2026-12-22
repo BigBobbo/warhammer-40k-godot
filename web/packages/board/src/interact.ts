@@ -26,6 +26,8 @@ import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
+import { windowRequest } from '@w40k/ui-kit';
+import type { PromptOption } from '@w40k/ui-kit';
 import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
@@ -55,6 +57,13 @@ export interface BoardUIOptions {
   session: BoardSession;
   /** Extra HUD caption. */
   caption?: () => string;
+  /**
+   * A tap on a unit while a stratagem window waits answers it (default true): its only option for that unit at
+   * once, else the panel narrows to the unit's cards (Custodes ka'tah stances at fight start, ability cards).
+   */
+  windowTaps?: boolean;
+  /** Board -> host: the window was narrowed to a unit (kit: the ui-kit prompt follows it). */
+  onWindowPick?: (unitId: string) => void;
   /** Host overlay layers drawn on every render (renderBoardSvg `layers`); change them with setLayers. */
   layers?: readonly BoardLayer[];
   /** Called after every state change (dispatch / undo). */
@@ -156,6 +165,9 @@ export class BoardUI {
   placing = '';
   /** Extra highlights from the host (e.g. a ui-kit stratagem's targets). */
   highlights: string[] = [];
+  /** A stratagem window answered on the board: the unit whose cards the panel is narrowed to ('' = all). */
+  windowPick = '';
+  #windowKey = '';
   /** decision_required prompts raised by the last steps, while the engine still accepts an answer. */
   decisions: F.Decision[] = [];
   #placeAt: { x: number; y: number; verdict: Verdict | null } | null = null;
@@ -662,6 +674,8 @@ export class BoardUI {
   clickUnit(clicked: string): void {
     const st = this.state;
     const phase = this.session.phase;
+    // a stratagem / ka'tah / ability window waits: a tap on one of its units answers it (windowTap)
+    if (this.windowTap(clicked)) return;
     // SHOOTING: an eligible target of the active shooter -> quick-assign
     const shooter = F.activeShooter(st);
     if (phase === F.Phase.SHOOTING && shooter && clicked !== shooter && this.#targets().includes(clicked)) {
@@ -694,6 +708,67 @@ export class BoardUI {
       return;
     }
     this.select(F.actingUnit(st, clicked));
+  }
+
+  /**
+   * The open stratagem window's options as @w40k/ui-kit builds them for its StratagemDialog (windowRequest:
+   * per card and target, with the variant / secondary choice in the action's context — Custodes ka'tah
+   * cards, Master of Ka'tahs, Sword of the Throne's mark, …), or null when no window waits. Narrowed to
+   * `windowPick` when set.
+   */
+  windowOptions(): { key: string; player: number; title: string; options: PromptOption[]; all: PromptOption[]; decline: Dict | null } | null {
+    const req = windowRequest(this.state as never);
+    if (!req) {
+      this.#windowKey = '';
+      this.windowPick = '';
+      return null;
+    }
+    if (req.key !== this.#windowKey) {
+      this.#windowKey = req.key;
+      this.windowPick = '';
+    }
+    const pick = this.windowPick;
+    const options = pick ? req.options.filter((o) => targetOf(o) === pick) : req.options;
+    return { key: req.key, player: req.player, title: req.title, options, all: req.options, decline: (req.decline?.action ?? null) as Dict | null };
+  }
+
+  /** Units the open window lets the player tap: its targets, and once narrowed to a target its secondary picks (units). */
+  windowTapTargets(): string[] {
+    const w = this.windowOptions();
+    if (!w) return [];
+    const out = new Set<string>();
+    for (const o of w.all) if (targetOf(o)) out.add(targetOf(o));
+    if (this.windowPick) for (const o of w.options) if (secondaryOf(o) && this.state.units?.[secondaryOf(o)]) out.add(secondaryOf(o));
+    return [...out];
+  }
+
+  /**
+   * A tap on `clicked` while a stratagem window waits (true = handled). Narrowed to a target: a tap on one of
+   * its secondary units picks that option. Otherwise: the unit's options — one answers at once, several
+   * (DACATARAI / KAPTARIS on one unit, or a card with a choice to make) narrow the panel to that unit.
+   */
+  windowTap(clicked: string): boolean {
+    if (this.opts.windowTaps === false) return false;
+    const w = this.windowOptions();
+    if (!w) return false;
+    const ids = [clicked, F.actingUnit(this.state, clicked)];
+    if (this.windowPick) {
+      const m = w.options.filter((o) => ids.includes(secondaryOf(o)));
+      if (m.length === 1) {
+        this.run(m[0].action as Dict);
+        return true;
+      }
+    }
+    const mine = w.all.filter((o) => ids.includes(targetOf(o)));
+    if (mine.length === 0) return false;
+    if (mine.length === 1) {
+      this.run(mine[0].action as Dict);
+      return true;
+    }
+    this.windowPick = targetOf(mine[0]);
+    this.select(F.actingUnit(this.state, this.windowPick));
+    this.opts.onWindowPick?.(this.windowPick);
+    return true;
   }
 
   select(unitId: string): void {
@@ -1334,7 +1409,11 @@ export class BoardUI {
     else if (ui === 'use-window' || ui === 'decline-window') {
       const w = F.pendingWindow(st);
       if (!w) return;
-      this.run(ui === 'decline-window' ? F.declineWindowAction(w) : F.useWindowAction(w, String(t.dataset.stratagem), String(t.dataset.target)));
+      if (ui === 'use-window' && t.dataset.idx !== undefined) this.run(this.#buttons[Number(t.dataset.idx)]);
+      else this.run(ui === 'decline-window' ? F.declineWindowAction(w) : F.useWindowAction(w, String(t.dataset.stratagem), String(t.dataset.target)));
+    } else if (ui === 'window-all') {
+      this.windowPick = '';
+      this.render();
     }
   }
 
@@ -1399,6 +1478,7 @@ export class BoardUI {
     }
     for (const t of targets) this.#unitGroup(svg, t)?.classList.add('target');
     for (const h of this.highlights) this.#unitGroup(svg, h)?.classList.add('highlight');
+    if (this.opts.windowTaps !== false) for (const h of this.windowTapTargets()) this.#unitGroup(svg, h)?.classList.add('window-target');
     for (const c of this.chosen) this.#unitGroup(svg, c)?.classList.add('chosen');
     const fight = this.activeFight();
     if (fight?.target) this.#unitGroup(svg, fight.target)?.classList.add('chosen');
@@ -1778,14 +1858,26 @@ export class BoardUI {
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
 
-    // stratagem window prompt
+    // stratagem window prompt: ui-kit's StratagemDialog options (variants and secondary picks in the action), grouped per card
     const prompts = this.opts.prompts !== false;
     const w = F.pendingWindow(st);
-    if (w && prompts) {
-      out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"><b>Stratagem window — Player ${w.player}</b> <small>${esc(w.windowId)}</small>`);
-      for (const o of w.offers) {
-        out.push(`<div class="offer" data-stratagem="${esc(o.stratagemId)}"><b>${esc(o.name)}</b> (${o.cp} CP) <div class="hint">${esc(o.text)}</div>`);
-        for (const t of o.targets) out.push(`<button data-ui="use-window" data-stratagem="${esc(o.stratagemId)}" data-target="${esc(t)}">Use on ${esc(this.#name(t))}</button>`);
+    const wo = w ? this.windowOptions() : null;
+    if (w && prompts && wo) {
+      out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"${this.windowPick ? ` data-pick="${esc(this.windowPick)}"` : ''}><b>${esc(wo.title)}</b> <small>${esc(w.windowId)}</small>`);
+      if (this.windowPick) out.push(`<div class="hint" id="window-pick">For ${esc(this.#name(this.windowPick))} — <button data-ui="window-all" id="window-all">All cards</button></div>`);
+      else if (this.opts.windowTaps !== false && wo.all.some((o) => targetOf(o))) out.push('<div class="hint">Tap a highlighted unit on the board, or choose below.</div>');
+      const bySid = new Map<string, PromptOption[]>();
+      for (const o of wo.options) {
+        const sid = String((o.action as Dict).stratagem_id ?? '');
+        bySid.set(sid, [...(bySid.get(sid) ?? []), o]);
+      }
+      for (const [sid, opts] of bySid) {
+        const offer = w.offers.find((x) => x.stratagemId === sid);
+        out.push(`<div class="offer" data-stratagem="${esc(sid)}"><b>${esc(offer?.name ?? opts[0].group ?? sid)}</b> (${offer?.cp ?? 0} CP) <div class="hint">${esc(offer?.text ?? '')}</div>`);
+        for (const o of opts) {
+          const a = o.action as Dict;
+          out.push(`<button data-ui="use-window" data-idx="${this.#buttons.push(a) - 1}" data-stratagem="${esc(sid)}" data-target="${esc(String(a.target_unit_id ?? ''))}"${a.context?.variant_id ? ` data-variant="${esc(String(a.context.variant_id))}"` : ''}${a.context?.secondary_id ? ` data-secondary="${esc(String(a.context.secondary_id))}"` : ''}>${esc(o.label)}</button>`);
+        }
         out.push('</div>');
       }
       out.push(`<button data-ui="decline-window" id="decline-window">Decline</button></div>`);
@@ -1986,4 +2078,14 @@ function stripUi(a: Dict): Dict {
 
 function cssEsc(s: string): string {
   return s.replace(/["\\]/g, '\\$&');
+}
+
+/** A window option's card target (its action's target_unit_id). */
+function targetOf(o: PromptOption): string {
+  return String((o.action as Dict | undefined)?.target_unit_id ?? '');
+}
+
+/** A window option's secondary choice (context.secondary_id: a unit, an objective, …). */
+function secondaryOf(o: PromptOption): string {
+  return String((o.action as Dict | undefined)?.context?.secondary_id ?? '');
 }
