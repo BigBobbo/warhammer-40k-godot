@@ -11,6 +11,7 @@ import type { Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
 import { mountPrompt } from './prompt.ts';
 import type { DecisionRequest } from './prompt.ts';
+import type { BoardDraft } from './forms.ts';
 import { mountSecondaries } from './secondaries.ts';
 import { mountStratagems } from './stratagems.ts';
 import { mountUnitCard } from './unit-card.ts';
@@ -32,12 +33,14 @@ export interface Hud {
     secondaries: Panel;
     log: Panel;
     dice: Panel;
-    prompt: Panel & { request(): DecisionRequest | null };
+    prompt: ReturnType<typeof mountPrompt>;
   };
   update(model: UiModel): void;
   /** Show a specific request (host-raised confirmations); null returns to the state's own pending requests. */
   prompt(req: DecisionRequest | null | undefined): void;
   tab(name: HudTab): void;
+  /** The board's current draft for the active board move (null resets); returns the engine's verdict. */
+  setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null;
   destroy(): void;
 }
 
@@ -116,6 +119,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, events, req ?? undefined);
       root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
     },
+    setDraft: (d) => panels.prompt.setDraft(d),
     tab(name) {
       root.setAttribute('data-uk-tab-active', name);
       for (const b of root.querySelectorAll('[data-uk-hud-tab]')) b.setAttribute('aria-selected', String(b.getAttribute('data-uk-hud-tab') === name));

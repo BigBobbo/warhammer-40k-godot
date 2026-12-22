@@ -158,6 +158,7 @@
 .uk-hud-left { grid-area: left; overflow-y: auto; min-height: 0; }
 .uk-hud-board { grid-area: board; position: relative; min-height: 0; border-radius: var(--uk-radius); overflow: hidden; background: #0d0f14; border: 1px solid var(--uk-line); }
 .uk-board-slot { position: absolute; inset: 0; }
+.uk-board-slot > svg, .uk-board-slot > canvas { display: block; width: 100%; height: 100%; }
 .uk-hud-side { grid-area: side; display: flex; flex-direction: column; gap: var(--uk-gap); overflow-y: auto; min-height: 0; }
 .uk-hud-prompt { position: absolute; left: calc(220px + 2 * var(--uk-gap)); right: calc(340px + 2 * var(--uk-gap)); bottom: calc(2 * var(--uk-gap)); display: flex; justify-content: center; pointer-events: none; z-index: 5; }
 .uk-hud-prompt > .uk-panel { pointer-events: auto; width: min(560px, 100%); max-height: 60vh; overflow-y: auto; }
@@ -176,6 +177,7 @@
 /* Phone: board on top, a bottom sheet with one pane per tab. */
 .uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 46%); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'side'; }
 .uk-hud.uk-phone .uk-hud-left { display: none; }
+.uk-hud.uk-phone .uk-hud-board { min-height: 240px; }
 .uk-hud.uk-phone .uk-hud-pane { display: none; }
 .uk-hud.uk-phone .uk-hud-side { gap: 0; overflow: hidden; }
 .uk-hud.uk-phone .uk-hud-side .uk-tabs { flex-wrap: nowrap; overflow-x: auto; flex: none; scrollbar-width: none; }
@@ -194,3 +196,9 @@
 .uk-hud.uk-phone .uk-hud-prompt { left: 4px; right: 4px; bottom: 4px; }
 .uk-hud.uk-phone .uk-hud-prompt > .uk-panel { width: 100%; max-height: 55vh; }
 .uk-hud.uk-phone .uk-btn { min-height: 40px; }
+
+/* board moves (pile in / consolidate / disembark) */
+.uk-board-move { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.uk-board-status[data-uk-valid='true'] { color: var(--uk-good); }
+.uk-board-status[data-uk-valid='false'] { color: var(--uk-bad); }
+.uk-btn.uk-active { outline: 2px solid var(--uk-accent); }

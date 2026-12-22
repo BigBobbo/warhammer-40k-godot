@@ -17,6 +17,7 @@ import type { ReplaySource } from '@w40k/engine/replay';
 import { SeedSource } from '@w40k/engine/rng';
 import { Phase } from '@w40k/engine/state';
 import { logEntryFromDispatch } from '../src/log.ts';
+import { pendingRequests, windowRequest } from '../src/prompt.ts';
 import type { LogEntry, State } from '../src/model.ts';
 import { loadSource, recordedPoints } from './fixture.ts';
 
@@ -89,21 +90,55 @@ export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenari
     if (s === undefined) throw new Error(`no engine state captured at cf_g01 step ${step}`);
     return cloneValue(s) as State;
   };
-  list.push(mk('command', 'Round 2 Command — battle-shock tests and the secondary card review', 238, need(238), null));
+  list.push(mk('deployment', 'Deployment — Player 1 to deploy (recorded start)', 0, cloneValue(source.initialState) as State, 'U_CUSTODIAN_GUARD_A', 1));
+  // Scenarios are FOUND by what the engine offers, not pinned to step numbers: a
+  // re-recording of cf_g01 (exporter 2.1.0, R1) moves every step.
+  const sorted = [...caps.keys()].sort((a, b) => a - b);
+  const pending = (k: number): string[] => pendingRequests(ctx, caps.get(k)!).map((r) => r.dialog);
+  const first = (what: string, ok: (k: number) => boolean): number => {
+    const k = sorted.find(ok);
+    if (k === undefined) throw new Error(`cf_g01: no engine state with ${what}`);
+    return k;
+  };
+  const inPhase = (k: number, ph: number): boolean => Number(caps.get(k)!.meta?.phase) === ph;
   {
-    const s = need(218);
-    const human = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
-    const r = dispatch(human, s, { type: 'END_MOVEMENT', player: s.meta.active_player });
-    if (!r.success) throw new Error(`END_MOVEMENT at 218: ${r.error}`);
-    const pend = (s.phase_state?.base?._window_pending ?? {}) as { player?: number };
-    list.push(mk('movement_window', 'End of Movement — Fire Overwatch window (human seat)', 218, s, null, Number(pend.player ?? 1)));
+    const k = first('a battle-shock test pending', (x) => inPhase(x, Phase.COMMAND) && pending(x).includes('BattleShockSequenceDialog'));
+    list.push(mk('command', 'Command — battle-shock tests', k, need(k), null));
+    const r = first('a secondary card review pending', (x) => inPhase(x, Phase.COMMAND) && pending(x).includes('SecondaryMissionReviewDialog'));
+    list.push(mk('secondaries', 'Command — the secondary card review', r, need(r), null));
   }
-  list.push(mk('charge_reroll', 'Charge roll — Command Re-roll decision', 306, need(306), 'U_CUSTODIAN_GUARD_C'));
-  list.push(mk('charge_hi', 'End of Charge — Heroic Intervention offer', 319, need(319), null, 2));
   {
-    const fight = points.find((p) => p.step > 321 && Number(p.state.meta?.phase) === Phase.FIGHT && p.stepInfo.kind === 'action');
-    if (fight === undefined) throw new Error('no FIGHT step after 321');
-    list.push(mk('fight', 'Round 2 Fight — after the charges (recorded state)', fight.step, cloneValue(fight.state) as State, 'U_CUSTODIAN_GUARD_B'));
+    // The end of a Movement phase where END_MOVEMENT for a HUMAN seat leaves a window with 2+ targets open.
+    const human = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    let found: [number, State] | null = null;
+    for (const k of sorted) {
+      if (!inPhase(k, Phase.MOVEMENT) || source.steps[k + 1]?.kind !== 'phase') continue;
+      const st = need(k);
+      if (!dispatch(human, st, { type: 'END_MOVEMENT', player: st.meta.active_player }).success) continue;
+      const w = windowRequest(st);
+      if (w !== null && w.options.length >= 2) {
+        found = [k, st];
+        break;
+      }
+    }
+    if (found === null) throw new Error('cf_g01: no movement_phase_end window with 2+ targets');
+    const pend = (found[1].phase_state?.base?._window_pending ?? {}) as { player?: number };
+    list.push(mk('movement_window', 'End of Movement — stratagem window (human seat)', found[0], found[1], null, Number(pend.player ?? 1)));
+  }
+  {
+    // A recorded CHARGE_ROLL the AI answered with a Command Re-roll decision: the state after the roll.
+    const k = first('a charge roll awaiting a re-roll decision', (x) => source.steps[x]?.action?.type === 'CHARGE_ROLL' && /COMMAND_REROLL$/.test(String(source.steps[x + 1]?.action?.type)) && pending(x).includes('CommandRerollDialog'));
+    list.push(mk('charge_reroll', 'Charge roll — Command Re-roll decision', k, need(k), String(source.steps[k].action?.actor_unit_id ?? '') || null));
+  }
+  {
+    const k = first('a Heroic Intervention offer with 2+ units', (x) => inPhase(x, Phase.CHARGE) && (pendingRequests(ctx, caps.get(x)!).find((r) => r.dialog === 'HeroicInterventionDialog')?.options.length ?? 0) >= 2);
+    const hi = pendingRequests(ctx, caps.get(k)!).find((r) => r.dialog === 'HeroicInterventionDialog')!;
+    list.push(mk('charge_hi', 'End of Charge — Heroic Intervention offer', k, need(k), null, hi.player));
+    // Godot's recorded state at the first fight attack after it, the attacking unit selected.
+    const at = points.find((p) => p.step > k && p.stepInfo.action?.type === 'ASSIGN_ATTACKS');
+    if (at === undefined) throw new Error('cf_g01: no ASSIGN_ATTACKS after the charge');
+    const fight = points[at.step - 1];
+    list.push(mk('fight', 'Fight — before an attack (recorded state)', fight.step, cloneValue(fight.state) as State, String(at.stepInfo.action?.unit_id ?? '') || null));
   }
   cache = { source, ctx, scenarios: list, before: caps };
   return cache;
