@@ -295,7 +295,9 @@ Marked `GODOT DEFECT Y6-<n>` in `web/packages/engine/src/phases/fight/`. Each is
   at `ShootingPhase._get_burn_objective_options` (ShootingPhase.gd:2338), reached from
   get_available_actions for every unit that can shoot, so the action is never offered. It was
   added in 5085ea6ed (P2-82) and is no longer in MissionManager.gd. No Burn Objective oracle is
-  possible until Godot has it back.
+  possible until Godot has it back. Blocks the board's Burn Objective e2e (Z2): no recorded game
+  can carry a BURN_OBJECTIVE. Coordinator decision: no Godot fix during Phase 4 (Godot frozen;
+  copy defects now, fix after Phase 4).
 
 ## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
 Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
