@@ -98,3 +98,11 @@ Marked `GODOT DEFECT AI4-<n>` (or described in a comment) in `web/packages/ai/sr
 
 - **AI4-1** `_evaluate_mission_achievability` while-active branch (AIDecisionMaker.gd:23177) counts enemy units with `status >= 3` as "DESTROYED or later", but UnitStatus 3 is MOVED (GameState.gd:17) and destroyed units keep their last status: units that moved / shot count as kills, dead ones never do. Copied in `src/eval/missions.ts`.
 - **AI4-2** = AI2-1 (EPIC CHALLENGE never fires); the one copy is AI2's `src/reactive/charge-fight.ts`.
+
+## From Phase 4.1 movement AI (session AI3)
+Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/src`.
+- **AI3-1** `evaluate_rapid_ingress`: when the first candidate's formation is invalid, the alternate candidates are validated with the unit's own `reserve_type`, not the placement type being tried (P2-80 Deep Strike from Strategic Reserves). `phases/movement-reactive.ts`. Traced, not run (no recorded game reaches the alternate path).
+- **AI3-2** `_decide_reserves_arrival` / `evaluate_rapid_ingress`: the logged / recorded `centroid` (`spot_in`) is candidate 0 even when an alternate placement was used. Log and decision record only. `phases/reserves.ts`, `phases/movement-reactive.ts`.
+- **AI3-3** `_generate_strategic_reserves_candidates` round 2: the "not in the opponent's zone" polygon merges every opponent deployment zone into one polygon. `phases/reserves.ts`.
+- **AI3-4** `_finalize_movement_decision`: the intent `dest` can be Vector2.INF for a unit without a positioned model (distance_to then INF); unreachable from the decider today. `eval/turn-plan.ts`.
+- Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.

@@ -35,7 +35,7 @@ import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
 import { fightSelectingPlayer, pendingReactiveWindowPlayer, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
-import { afterMovementBegin, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
+import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
 import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
@@ -150,9 +150,10 @@ export class AiDriver implements ScoutDriver {
     };
   }
 
-  /** MovementPhase.active_moves[unit].move_cap_inches (phase_state.movement). */
+  /** The begun move's cap: units[u].flags.move_cap_inches (where Godot writes it), else phase_state.movement.active_moves. */
   moveCapOf(unitId: string): number {
-    return Number(this.state.phase_state?.movement?.active_moves?.[unitId]?.move_cap_inches ?? 0.0);
+    const f = this.state.units?.[unitId]?.flags?.move_cap_inches;
+    return Number(f ?? this.state.phase_state?.movement?.active_moves?.[unitId]?.move_cap_inches ?? 0.0);
   }
 
   /** Start play in meta.phase (new game / loaded state): PhaseManager enters it. */
@@ -182,12 +183,7 @@ export class AiDriver implements ScoutDriver {
         this.mem.driver.ai01Answer = {};
       } else if (ev.type === 'phase_changed') {
         // _on_phase_changed
-        const d = this.mem.driver;
-        d.currentPhaseActions = 0;
-        d.failedDeployUnitIds.length = 0;
-        d.failedReinforcementUnitIds.length = 0;
-        d.failedTransportIds.length = 0;
-        this.mem.caches.failedDisembarkUnitIds.length = 0;
+        onPhaseChangedResets(this.mem);
       } else if (ev.type === 'decision_required') {
         const h = reactiveHandlerFor(ev.kind, Number(this.state.meta?.phase));
         if (h !== null) h(this, ev.player, ev.data as Dict);
@@ -378,6 +374,12 @@ export class AiDriver implements ScoutDriver {
       if (tid !== '' && !d.failedTransportIds.includes(tid)) d.failedTransportIds.push(tid);
     }
     if (type === 'DEPLOY_UNIT' || type === 'PLACE_REINFORCEMENT') return;
+    // The phase plug-in's own follow-up (e.g. AI3's movement staging) wins; built-ins are the fallback.
+    const fu = phasePlugin(Number(result.dispatch?.phase ?? this.state.meta?.phase))?.followUps?.[type];
+    if (fu !== undefined) {
+      fu(this, player, decision, result);
+      return;
+    }
     if ((type === 'BEGIN_NORMAL_MOVE' || type === 'BEGIN_ADVANCE' || type === 'BEGIN_FALL_BACK') && Object.hasOwn(decision, '_ai_model_destinations')) {
       afterMovementBegin(this.c, player, decision, { success: true, ...(result.result ?? {}) }, this.moveIo, (u) => this.moveCapOf(u));
       return;
@@ -386,8 +388,6 @@ export class AiDriver implements ScoutDriver {
       executeAiScoutMovement(this, player, decision);
       return;
     }
-    const fu = phasePlugin(Number(result.dispatch?.phase ?? this.state.meta?.phase))?.followUps?.[type];
-    if (fu !== undefined) fu(this, player, decision, result);
   }
 
   /** The failure branch of _execute_next_action (AIPlayer.gd:2422-2643). */
