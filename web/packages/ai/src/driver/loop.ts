@@ -39,7 +39,7 @@ import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDri
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
 import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
-import { AiDecider } from '../reactive/decider.ts';
+import { installAi } from './install.ts';
 import { guardedView, patchStructuredCloneForGuards, type SnapshotMode } from './snapshot.ts';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
@@ -75,8 +75,9 @@ export interface DriverOptions {
   /**
    * Install the AI's in-action Decider (src/reactive/decider.ts, e.g. the
    * SecondaryMissionManager when-drawn interaction that drawMissionsToHand asks
-   * inside the draw) as engine.decider when the engine has none. Default true;
-   * false leaves engine.decider untouched.
+   * inside the draw) as engine.decider when the engine has none, and a Command-phase
+   * SecondaryInteractionResponder backed by it when none is set. Default true;
+   * false leaves both untouched.
    */
   installDecider?: boolean;
   /**
@@ -118,8 +119,10 @@ export class AiDriver implements ScoutDriver {
     this.isAi = o.isAi ?? ((p) => this.engine.seats.isAi(p));
     // AIPlayer._on_secondary_requires_interaction & co.: Godot's AI answers these inside the
     // action; the engine asks ctx.decider (one per engine context, sharing this driver's memory).
-    if (o.installDecider !== false && (this.engine.decider === null || this.engine.decider === undefined)) {
-      this.engine.decider = new AiDecider({ mem: o.mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, engine: this.engine, isAi: this.isAi, log: o.log });
+    // The in-action decider + the Command phase's pending-card responder (src/driver/install.ts),
+    // where the context has none; the window decider is the host's (replay: scripted or AiWindowDecider).
+    if (o.installDecider !== false) {
+      installAi(this.engine, { mem: o.mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, isAi: this.isAi, log: o.log, windowDecider: false });
     }
     registerAll();
   }

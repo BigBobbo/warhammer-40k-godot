@@ -13,6 +13,8 @@ import { resumeAfterEnemyEndedMove, resumeAfterSelectedToMove, resumeAfterUnitEn
 import { processBeginAdvanceAfterWindows } from './advance.ts';
 import { resolveSnapShootingFollowup, resumeAfterMovementPhaseEnd } from './end.ts';
 import { resumeAfterIngressWindow, sm11eResumeAfterDropPodWindow } from './reserves.ts';
+import { cus11eFollowupReactiveCharge, cus11eFollowupShoot } from './custodes.ts';
+import { beginReactiveNormalMove } from './reactive-normal.ts';
 
 export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
   phaseType: Phase.MOVEMENT,
@@ -35,13 +37,16 @@ export const MOVEMENT_WINDOW_SPEC: WindowPhaseSpec = {
       case 'snap_shooting':
         return resolveSnapShootingFollowup(fromWindow(w), player, followup);
       case 'reactive_normal_move':
-        return unported(CODEX_ORKS, 'MovementPhase._ork11e_begin_reactive_normal_move', `${windowId} P${player}`);
+        return beginReactiveNormalMove(fromWindow(w), player, followup);
       case 'assault_disembark':
         return unported(CODEX_ORKS, 'MovementPhase._ork11e_begin_assault_disembark', `${windowId} P${player}`);
+      // Codex: Adeptus Custodes (CustodesCodex11e.gd) — resolved at once (./custodes.ts, Z4).
       case 'cus11e_reactive_charge':
-        return unported('3 Codex: Adeptus Custodes (Z3/Z4)', 'MovementPhase._cus11e_followup_reactive_charge', `${windowId} P${player}`);
+        cus11eFollowupReactiveCharge(fromWindow(w), player, followup);
+        return false;
       case 'cus11e_shoot':
-        return unported('3 Codex: Adeptus Custodes (Z3/Z4)', 'MovementPhase._cus11e_followup_shoot', `${windowId} P${player}`);
+        cus11eFollowupShoot(fromWindow(w), player, followup);
+        return false;
     }
     w.ctx.logger.error(`[StratagemWindow] unsupported followup '${gdStr(followup.type ?? '?')}' from window ${windowId} (P${player}) in phase ${Phase.MOVEMENT} — no executor; effect skipped`);
     return false;

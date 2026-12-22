@@ -38,17 +38,25 @@ declare module 'node:url' {
 declare module 'node:fs' {
   export function readFileSync(path: string): Uint8Array;
   export function readFileSync(path: string, enc: 'utf8'): string;
-  export function writeFileSync(path: string, data: string): void;
+  export function writeFileSync(path: string, data: string | Uint8Array): void;
   export function existsSync(path: string): boolean;
   export function mkdirSync(path: string, opts?: { recursive?: boolean }): void;
 }
 declare module 'node:zlib' {
   export function gunzipSync(buf: Uint8Array): Uint8Array;
+  export function gzipSync(buf: Uint8Array | string): Uint8Array;
+}
+declare module 'node:http' {
+  interface Req { url?: string }
+  interface Res { writeHead(code: number, headers?: Record<string, string>): void; end(body?: string | Uint8Array): void }
+  interface Server { listen(port: number, host: string, cb: () => void): void; address(): unknown; close(): void }
+  export function createServer(handler: (req: Req, res: Res) => void): Server;
 }
 declare module 'node:path' {
   export function join(...parts: string[]): string;
   export function dirname(p: string): string;
   export function resolve(...parts: string[]): string;
+  export function extname(p: string): string;
 }
 declare module 'node:test' {
   type Fn = (t: { name: string }) => void | Promise<void>;
