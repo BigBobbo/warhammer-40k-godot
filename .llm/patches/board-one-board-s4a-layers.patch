@@ -1,0 +1,322 @@
+diff --git a/web/packages/board/package.json b/web/packages/board/package.json
+index c83ebd51f..a81f8aaed 100644
+--- a/web/packages/board/package.json
++++ b/web/packages/board/package.json
+@@ -17,7 +17,8 @@
+     "./storage": "./src/storage.ts",
+     "./scenario": "./src/scenario.ts",
+     "./net-session": "./src/net-session.ts",
+-    "./calc": "./src/calc.ts"
++    "./calc": "./src/calc.ts",
++    "./layers": "./src/layers.ts"
+   },
+   "scripts": {
+     "test": "node --test \"test/**/*.test.ts\"",
+diff --git a/web/packages/board/scripts/calc-layers-oracle.ts b/web/packages/board/scripts/calc-layers-oracle.ts
+new file mode 100644
+index 000000000..e3e1c27c4
+--- /dev/null
++++ b/web/packages/board/scripts/calc-layers-oracle.ts
+@@ -0,0 +1,122 @@
++// One board S4 gate: @w40k/board layer producers (src/layers.ts) draw the Combat Calc's overlays
++// element for element. Runs the real calc (relay server) in Chromium, turns each overlay on, reads
++// the calc's own geometry (window.__calc.board()) and compares the calc's DOM with the producer's
++// markup parsed by the same browser (outerHTML, element by element).
++//
++// Run: node packages/board/scripts/calc-layers-oracle.ts [--out dir]   (needs server/node_modules)
++import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join, resolve } from 'node:path';
++import { fileURLToPath } from 'node:url';
++import { arriveLayer, CALC_COLORS, detectRingLayer, rangeRingsLayer, screenLayer } from '../src/layers.ts';
++import type { LayerModel } from '../src/layers.ts';
++
++const here = fileURLToPath(new URL('.', import.meta.url));
++const repo = resolve(here, '../../../..');
++const i = process.argv.indexOf('--out');
++const out = i > 0 ? resolve(process.argv[i + 1]) : join(repo, 'web', 'test-results', 'board-calc-layers');
++mkdirSync(out, { recursive: true });
++// eslint-disable-next-line @typescript-eslint/no-explicit-any
++const { startRelay, launchOptions } = (await import(join(repo, 'web/tools/e2e/harness.mjs'))) as any;
++// eslint-disable-next-line @typescript-eslint/no-explicit-any
++const { chromium, devices } = (await import('playwright')) as any;
++
++let fails = 0;
++const check = (ok: boolean, what: string, detail = ''): void => {
++  console.log(`${ok ? '  ok  ' : '  FAIL'} ${what}${ok || !detail ? '' : ` — ${detail}`}`);
++  if (!ok) fails++;
++};
++const fx = (n: string): string => readFileSync(join(repo, 'server/tests/fixtures', n), 'utf8');
++
++const server = await startRelay({ dbPath: join(mkdtempSync(join(tmpdir(), 'w40k-layers-')), 'e2e.db') });
++const browser = await chromium.launch(launchOptions());
++try {
++  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
++  const page = await ctx.newPage();
++  const errs: string[] = [];
++  page.on('pageerror', (e: unknown) => errs.push(String(e)));
++  await page.goto(`${server.base}/calc/`);
++  await page.waitForSelector('textarea[data-side="A"]', { timeout: 30000 });
++  await page.fill('textarea[data-side="A"]', fx('gw-custodes-nbhyphen.txt'));
++  await page.tap('button[data-action="parse"][data-side="A"]');
++  await page.fill('textarea[data-side="B"]', fx('gw-orks-1000.txt'));
++  await page.tap('button[data-action="parse"][data-side="B"]');
++  await page.tap('button[data-action="view"][data-value="board"]');
++  await page.waitForSelector('#board-svg');
++  for (let k = 0; k < 3; k++) await page.locator('button[data-action="board-place"][data-side="B"]').first().tap();
++  await page.locator('button[data-action="board-place"][data-side="A"]').first().tap();
++  await page.locator('button[data-action="board-place"][data-side="A"]').first().tap();
++
++  /** The calc's units on the board: models in absolute inches. */
++  // eslint-disable-next-line @typescript-eslint/no-explicit-any
++  const board = async (): Promise<any> => page.evaluate(() => (window as any).__calc.board());
++  // eslint-disable-next-line @typescript-eslint/no-explicit-any
++  const abs = (u: any): LayerModel[] => u.models.map((m: any) => ({ x: u.x + m.dx, y: u.y + m.dy, fp: m.fp }));
++  /** outerHTML of the calc's elements matching `sel` vs the same selector over `ours` parsed in the page. */
++  const same = async (sel: string, ours: string): Promise<{ ok: boolean; calc: string[]; mine: string[] }> =>
++    page.evaluate(([s, m]: [string, string]) => {
++      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
++      svg.innerHTML = m;
++      const calc = [...document.querySelectorAll(`#board-svg ${s}`)].map((e) => e.outerHTML);
++      const mine = [...svg.querySelectorAll(s)].map((e) => e.outerHTML);
++      return { ok: calc.length > 0 && JSON.stringify(calc) === JSON.stringify(mine), calc, mine };
++    }, [sel, ours]);
++  const report = async (what: string, sel: string, ours: string): Promise<void> => {
++    const r = await same(sel, ours);
++    const n = (r.calc.join('').match(/<circle/g) ?? []).length;
++    check(r.ok, `${what}: ${r.calc.length} element(s) identical (${n} circles, ${r.calc.join('').length} chars)`, `calc ${r.calc[0]?.slice(0, 300)}\n        mine ${r.mine[0]?.slice(0, 300)}`);
++  };
++
++  // 1. the selected unit's rings (move from where it stands on Deploy, 🛡 8", detect when offered)
++  const st0 = await board();
++  check(!!st0.sel, 'a unit is selected', JSON.stringify(st0.sel));
++  const dock = page.locator('#board-dock');
++  for (const k of ['move', 'screen', 'charge', 'detect']) {
++    const b = dock.locator(`button[data-action="board-ring"][data-k="${k}"]`);
++    if (await b.count()) await b.first().tap();
++  }
++  const st = await board();
++  const sel = st.units.find((u: { tk: string }) => u.tk === st.sel);
++  const rings: Array<{ k: string; r: number; from?: string }> = await page.$$eval('#board-svg [data-ring]', (els: Element[]) => els.map((e) => ({ k: (e as HTMLElement).dataset.ring!, r: Number((e as HTMLElement).dataset.r), from: (e as HTMLElement).dataset.from })));
++  check(rings.length >= 2, `rings drawn: ${rings.map((r) => r.k).join(', ')}`);
++  const side = String(st.sel).split(':')[0] as 'A' | 'B';
++  for (const r of rings) {
++    if (r.k === 'detect') {
++      const ours = detectRingLayer({ radius: r.r, models: abs(sel), enemyColor: CALC_COLORS[side === 'A' ? 'B' : 'A'] }).svg as string;
++      await report('detect ring', '[data-ring="detect"]', ours);
++      continue;
++    }
++    if (r.from === 'start') { check(true, `${r.k} ring measured from the turn start: skipped (Deploy step only here)`); continue; }
++    const ours = rangeRingsLayer({ kind: r.k, radius: r.r, models: abs(sel), color: CALC_COLORS[side], from: 'here' }).svg as string;
++    await report(`${r.k} ring`, `[data-ring="${r.k}"]`, ours);
++  }
++
++  // 2. the army-wide 8" screen (A)
++  await page.tap('#board-screen-bar button[data-action="board-screen"][data-value="A"]');
++  await page.waitForSelector('#board-svg #screen-layer');
++  {
++    const b = await board();
++    const models = b.units.filter((u: { tk: string }) => u.tk.startsWith('A:')).flatMap(abs);
++    await report('8" screen (A)', '#screen-layer', screenLayer({ side: 'A', models, color: CALC_COLORS.A }).svg as string);
++  }
++  await page.tap('#board-screen-bar button[data-action="board-screen"][data-value="off"]');
++
++  // 3. reserves arrival, for each side (the calc's arrivalZones geometry as input)
++  for (const X of ['A', 'B'] as const) {
++    const btn = page.locator(`button[data-action="board-arrive"][data-value="${X}"]`);
++    if (!(await btn.count())) { check(false, `arrive ${X}: no "Reserves can arrive" control on this layout`); continue; }
++    await btn.first().tap();
++    await page.waitForSelector(`#board-svg #arrive-layer[data-for="${X}"]`);
++    const b = await board();
++    const ds = (await page.locator('#arrive-layer [data-arr="deep-strike"]').count()) > 0; // dsAny: the army's Deep Strike flags (input)
++    const ours = arriveLayer({ side: X, color: CALC_COLORS[X], zones: b.arrive.zones, zone: b.arrive.zone, deepStrike: ds }).svg as string;
++    for (const s of ['#arr-hatch', '#arr-any', '#arr-edge', '#arrive-layer']) await report(`arrive ${X} ${s}`, s, ours);
++    if (X === 'A') await page.locator('#board-svg').screenshot({ path: join(out, 'calc-arrive-A.png') });
++  }
++  check(errs.length === 0, 'no page errors', errs.join(' | '));
++} finally {
++  await browser.close();
++  await server.close?.();
++}
++console.log(fails ? `${fails} FAILED` : 'all identical');
++process.exit(fails ? 1 : 0);
+diff --git a/web/packages/board/src/index.ts b/web/packages/board/src/index.ts
+index cf570e444..ccc44cf2f 100644
+--- a/web/packages/board/src/index.ts
++++ b/web/packages/board/src/index.ts
+@@ -5,6 +5,8 @@ export { renderBoardSvg, DEFAULT_COLORS, LAYER_SLOTS, n as svgNumber, esc as svg
+ export type { BoardLayer, BoardLayerSlot } from './svg.ts';
+ export { calcBoardView, calcTableToState, longAxisTurn } from './calc.ts';
+ export type { CalcLiveTable, CalcTableDeps, CalcTableResult } from './calc.ts';
++export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
++export type { LayerModel, ArriveZones } from './layers.ts';
+ export type { SvgOptions } from './svg.ts';
+ export { stateAtAction, actionCount, actionLabel, PHASE_NAMES } from './bundle.ts';
+ export type { BundleLike } from './bundle.ts';
+diff --git a/web/packages/board/src/layers.ts b/web/packages/board/src/layers.ts
+new file mode 100644
+index 000000000..fab45397b
+--- /dev/null
++++ b/web/packages/board/src/layers.ts
+@@ -0,0 +1,110 @@
++// One board, S4 (plan .llm/one-board-plan.md): the Combat Calc's board overlays as layer
++// producers over renderBoardSvg (SvgOptions.layers). Draw-only: each takes geometry in inches
++// (the calc's coordinates) and returns a BoardLayer whose markup is the calc's own
++// (the calc app's boardview.mjs, same elements, attributes and rounding), wrapped in the
++// layer group with units 'in'. Where the geometry comes from is the host's business: the calc
++// passes its tokens (`__calc.board().units`), the game and the what-if pass engine models
++// (layerModels, from a BoardView in board px).
++//
++//   rangeRingsLayer   boardview.mjs ring loop (`data-ring` groups: move / advance / charge / weapon ranges)
++//   detectRingLayer   the `detect` ring (who can see it: dashed, in the enemy's colour)
++//   screenLayer       screenSvg: 🛡 8" screen (Deep Strike / Infiltrators keep-out)
++//   arriveLayer       arriveSvg: where reserves can arrive (edge band, 8" holes, closed zone)
++import type { BoardLayer, BoardLayerSlot } from './svg.ts';
++import type { BoardView, ModelView } from './view.ts';
++import { PX_PER_INCH } from './view.ts';
++
++/** A model base in inches: centre and the calc's footprint (`fp`: r circle, rx/ry oval, hw/hh rectangle). */
++export interface LayerModel {
++  x: number;
++  y: number;
++  fp: { r?: number; rx?: number; ry?: number; hw?: number; hh?: number };
++}
++
++/** The calc's player colours (boardview.mjs C.A / C.B). */
++export const CALC_COLORS: { readonly A: string; readonly B: string } = { A: '#2a78d6', B: '#d95926' };
++/** The calc's board (inches). */
++export const CALC_BOARD = { w: 44, h: 60 } as const;
++
++/** boardview.mjs f2: two decimals, as a JS number prints. */
++const f2 = (n: number): number => Math.round(n * 100) / 100;
++/** The calc's base reach added to a ring's radius: the base's largest half-extent along x. */
++const reach = (m: LayerModel): number => Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0);
++const circles = (models: readonly LayerModel[], r: number, extra = ''): string => models.map((m) => `<circle cx="${f2(m.x)}" cy="${f2(m.y)}" r="${f2(r + reach(m))}"${extra}/>`).join('');
++
++function layer(id: string, slot: BoardLayerSlot, svg: string): BoardLayer {
++  return { id, slot, units: 'in', svg };
++}
++
++/**
++ * Range rings of one unit (the union of per-model circles in one uniform tint): `kind` is the
++ * calc's ring key (move, advance, charge, a weapon range…), `radius` in inches, `from` where they
++ * are measured ('start': the unit's position at the start of the turn, for the movement rings).
++ */
++export function rangeRingsLayer(o: { kind: string; radius: number; models: readonly LayerModel[]; color: string; from?: 'here' | 'start'; slot?: BoardLayerSlot }): BoardLayer {
++  const svg = `<g opacity="0.16" data-ring="${o.kind}" data-r="${o.radius}" data-from="${o.from ?? 'here'}">${circles(o.models, o.radius, ` fill="${o.color}"`)}</g>`;
++  return layer(`ring-${o.kind}`, o.slot ?? 'under-units', svg);
++}
++
++/** The detection ring: only enemy models inside it can see the unit (dashed, in the enemy's colour). */
++export function detectRingLayer(o: { radius: number; models: readonly LayerModel[]; enemyColor: string; slot?: BoardLayerSlot }): BoardLayer {
++  const c = o.enemyColor;
++  const svg = `<g data-ring="detect" data-r="${o.radius}" fill="${c}" fill-opacity="0.05" stroke="${c}" stroke-width="0.12" stroke-dasharray="0.6 0.4">${circles(o.models, o.radius)}</g>`;
++  return layer('ring-detect', o.slot ?? 'under-units', svg);
++}
++
++/**
++ * 🛡 8" screen: everything within `range` (8") of one army's models, where the other army's Deep
++ * Strike (24.09) and Infiltrators (24.20) units cannot be set up. `side`: the calc's 'A' | 'B'.
++ */
++export function screenLayer(o: { side: string; models: readonly LayerModel[]; color: string; range?: number; slot?: BoardLayerSlot }): BoardLayer {
++  const R = o.range ?? 8;
++  const circ = circles(o.models, R);
++  const svg = `<g id="screen-layer" data-screen="${o.side}" data-r="${R}" data-n="${o.models.length}" pointer-events="none">`
++    + `<g opacity="0.14" fill="${o.color}">${circ}</g>`
++    + `<g fill="none" stroke="${o.color}" stroke-width="0.1" stroke-dasharray="0.6 0.4" opacity="0.7">${circ}</g></g>`;
++  return layer('screen', o.slot ?? 'under-units', svg);
++}
++
++/** Where reserves can arrive (the calc's arrivalZones result: 6" edge band, circles blocked within 8" of the enemy). */
++export interface ArriveZones {
++  band: number;
++  round: number;
++  zoneClosed: boolean;
++  blocked: ReadonlyArray<{ x: number; y: number; r: number }>;
++}
++
++/**
++ * Reserves arrival: hatched where any reserve can arrive (wholly within the edge band, 20.04), tinted
++ * anywhere for a Deep Strike unit (24.09), clear within 8" of the enemy and, before round 3, in the
++ * enemy's deployment zone (`zone`, inches).
++ */
++export function arriveLayer(o: { side: string; color: string; zones: ArriveZones; zone?: ReadonlyArray<readonly [number, number] | readonly number[]> | null; deepStrike: boolean; board?: { w: number; h: number }; slot?: BoardLayerSlot }): BoardLayer {
++  const { w, h } = o.board ?? CALC_BOARD;
++  const col = o.color, e = o.zones.band;
++  const holes = o.zones.blocked.map((c) => `<circle cx="${f2(c.x)}" cy="${f2(c.y)}" r="${f2(c.r)}"/>`).join('');
++  const band = `<rect x="0" y="0" width="${w}" height="${e}"/><rect x="0" y="${h - e}" width="${w}" height="${e}"/><rect x="0" y="0" width="${e}" height="${h}"/><rect x="${w - e}" y="0" width="${e}" height="${h}"/>`;
++  const closed = o.zones.zoneClosed && o.zone ? `<polygon points="${o.zone.map((q) => q.join(',')).join(' ')}"/>` : '';
++  const svg = `<defs><pattern id="arr-hatch" width="1.2" height="1.2" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.3" height="1.2" fill="${col}"/></pattern>`
++    + `<mask id="arr-any" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><rect x="0" y="0" width="${w}" height="${h}" fill="#fff"/><g fill="#000">${holes}</g></mask>`
++    + `<mask id="arr-edge" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><rect x="0" y="0" width="${w}" height="${h}" fill="#000"/><g fill="#fff">${band}</g><g fill="#000">${holes}${closed}</g></mask></defs>`
++    + `<g id="arrive-layer" data-for="${o.side}" data-round="${o.zones.round}" data-closed="${o.zones.zoneClosed ? 1 : 0}" data-blocked="${o.zones.blocked.length}" pointer-events="none">`
++    + (o.deepStrike ? `<rect data-arr="deep-strike" x="0" y="0" width="${w}" height="${h}" fill="${col}" opacity="0.13" mask="url(#arr-any)"/>` : '')
++    + `<rect data-arr="edge" x="0" y="0" width="${w}" height="${h}" fill="url(#arr-hatch)" opacity="0.5" mask="url(#arr-edge)"/></g>`;
++  return layer('arrive', o.slot ?? 'under-units', svg);
++}
++
++/**
++ * Engine models (a BoardView, board px) as layer models in inches, for the game and the what-if:
++ * the alive models of `unitId`, or of every unit `owner` has when `unitId` is a player number.
++ * The footprint's x half-extent is the larger semi-axis (an oval or rectangle at any rotation
++ * reaches at most that far), so a ring never falls short of a base.
++ */
++export function layerModels(view: BoardView, which: string | number): LayerModel[] {
++  const ms: ModelView[] = typeof which === 'number' ? view.units.filter((u) => u.owner === which).flatMap((u) => u.models) : (view.units.find((u) => u.id === which)?.models ?? []);
++  return ms.filter((m) => m.alive).map((m) => {
++    const b = m.base;
++    const fp = b.type === 'circular' ? { r: b.r / PX_PER_INCH } : b.type === 'oval' ? { rx: Math.max(b.rx, b.ry) / PX_PER_INCH, ry: Math.min(b.rx, b.ry) / PX_PER_INCH } : { hw: Math.hypot(b.length, b.width) / 2 / PX_PER_INCH };
++    return { x: m.x / PX_PER_INCH, y: m.y / PX_PER_INCH, fp };
++  });
++}
+diff --git a/web/packages/board/test/layers.test.ts b/web/packages/board/test/layers.test.ts
+new file mode 100644
+index 000000000..2f77403cf
+--- /dev/null
++++ b/web/packages/board/test/layers.test.ts
+@@ -0,0 +1,45 @@
++// One board S4: the calc's overlays as layer producers (src/layers.ts). The markup itself is gated
++// against the calc in the browser (scripts/calc-layers-oracle.ts: element-for-element identical);
++// here: the producers' contracts and engine models -> layer models.
++/* eslint-disable @typescript-eslint/no-explicit-any -- the replay bundle is untyped JSON */
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { gunzipSync } from 'node:zlib';
++import { parseGodotJson } from '@w40k/engine/state';
++import { arriveLayer, boardView, CALC_COLORS, detectRingLayer, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, resolveAnchor, screenLayer, stateAtAction } from '../src/index.ts';
++import type { BundleLike } from '../src/index.ts';
++
++const FIXTURE = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
++const B = parseGodotJson(new TextDecoder().decode(gunzipSync(readFileSync(FIXTURE)))) as BundleLike & { [k: string]: any };
++
++test('layer producers: inches, under the units, calc markup (rounding, base reach, ids)', () => {
++  const ms = [{ x: 10.004, y: 20, fp: { r: 0.63 } }, { x: 11, y: 20.126, fp: { rx: 1.2, ry: 0.7 } }];
++  const ring = rangeRingsLayer({ kind: 'move', radius: 6, models: ms, color: CALC_COLORS.A });
++  assert.deepEqual([ring.id, ring.slot, ring.units], ['ring-move', 'under-units', 'in']);
++  assert.equal(ring.svg, '<g opacity="0.16" data-ring="move" data-r="6" data-from="here"><circle cx="10" cy="20" r="6.63" fill="#2a78d6"/><circle cx="11" cy="20.13" r="7.2" fill="#2a78d6"/></g>');
++  assert.match(detectRingLayer({ radius: 12, models: ms, enemyColor: CALC_COLORS.B }).svg as string, /^<g data-ring="detect" data-r="12" fill="#d95926" fill-opacity="0.05"/);
++  const scr = screenLayer({ side: 'A', models: ms, color: CALC_COLORS.A }).svg as string;
++  assert.match(scr, /^<g id="screen-layer" data-screen="A" data-r="8" data-n="2" pointer-events="none">/);
++  assert.equal((scr.match(/<circle/g) ?? []).length, 4, 'tint + dashed edge, one circle per model each');
++  const arr = arriveLayer({ side: 'B', color: CALC_COLORS.B, zones: { band: 6, round: 2, zoneClosed: true, blocked: [{ x: 5, y: 5, r: 8.5 }] }, zone: [[0, 0], [44, 0], [44, 12]], deepStrike: false }).svg as string;
++  assert.ok(arr.includes('<polygon points="0,0 44,0 44,12"/>'), 'closed deployment zone cut out');
++  assert.ok(!arr.includes('data-arr="deep-strike"'), 'no Deep Strike unit: no tint');
++  assert.ok(arr.includes('<rect x="38" y="0" width="6" height="60"/>'), 'right edge band on the 44x60 board');
++});
++
++test('layerModels: engine models (board px) in inches with the base reach; rings drawn on the engine board scale to board px', () => {
++  const state = stateAtAction(B, resolveAnchor(B, 'first-turn'));
++  const v = boardView(state);
++  const u = v.units.find((x) => x.models.length > 1)!;
++  const lm = layerModels(v, u.id);
++  assert.equal(lm.length, u.models.filter((m) => m.alive).length);
++  assert.ok(Math.abs(lm[0].x * PX_PER_INCH - u.models[0].x) < 1e-9);
++  const b = u.models[0].base;
++  if (b.type === 'circular') assert.equal(lm[0].fp.r, b.r / PX_PER_INCH);
++  assert.equal(layerModels(v, u.owner).length, v.units.filter((x) => x.owner === u.owner).flatMap((x) => x.models).filter((m) => m.alive).length, 'a player number: every unit of that player');
++  const svg = renderBoardSvg(state, { layers: [rangeRingsLayer({ kind: 'move', radius: 6, models: lm, color: CALC_COLORS.A }), screenLayer({ side: 'A', models: layerModels(v, 1), color: CALC_COLORS.A })] });
++  assert.ok(svg.includes(`<g class="layer" data-layer="ring-move" pointer-events="none" transform="scale(${PX_PER_INCH})">`));
++  assert.ok(svg.includes('<g class="layer" data-layer="screen" pointer-events="none"'));
++  assert.ok(svg.indexOf('data-layer="ring-move"') < svg.indexOf('class="units"'), 'under the units');
++});

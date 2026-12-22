@@ -129,3 +129,30 @@ git merge origin/claude/epic-bell-3vao45
 git apply .llm/patches/board-one-board-s1-s2.patch      # web/packages/board (Z2 review)
 git apply .llm/patches/whatif-board-swap.patch          # web/packages/whatif
 ```
+
+## S4a (Z4, 2026-12-22): the calc's overlays as layer producers — first four, as a patch
+
+`.llm/patches/board-one-board-s4a-layers.patch` (applies after `board-one-board-s1-s2.patch`):
+`@w40k/board/layers` — draw-only producers, geometry in inches in, the calc's own markup out
+(same elements, attributes, rounding as boardview.mjs), each a `BoardLayer` (slot under-units,
+units 'in', pointer-events none):
+
+| producer | calc source | oracle |
+|---|---|---|
+| `rangeRingsLayer` | ring loop (`data-ring`: move / advance / charge / 🛡 8" / weapon ranges) | identical (move, screen, charge) |
+| `detectRingLayer` | the `detect` ring | not offered on the oracle's armies — unit test only |
+| `screenLayer` | `screenSvg` (army 🛡 8" screen) | identical |
+| `arriveLayer` | `arriveSvg` (reserves arrival: defs + layer) | identical, A (25 holes, closed zone) and B |
+
+`layerModels(view, unitId | player)`: engine models (BoardView px) → layer models (inches, base
+reach), so the game and the what-if draw the same overlays from engine state.
+
+Gates (Z2-merged scratch): `scripts/calc-layers-oracle.ts` drives the real calc (relay server,
+Pixel 7), turns each overlay on, feeds the calc's own geometry (`__calc.board()`) to the producer
+and compares outerHTML element by element: 14/14 identical; a 0.01" rounding perturbation fails 9.
+Board 28/28 (+ layers.test.ts), tsc clean, boundaries unchanged. Browser: the calc's move / charge
+rings and 8" screen on the engine board demo via `BoardUI.setLayers` + `layerModels`.
+
+Next overlays (same recipe, one patch each): the movement-ring start outline, danger, measure,
+sight shade / `see`, trails, photo (needs the photo transform as a layer slot or `units`).
+The calc keeps drawing its own until C1 switches boardview.mjs to `renderBoardSvg` (S4 proper).
