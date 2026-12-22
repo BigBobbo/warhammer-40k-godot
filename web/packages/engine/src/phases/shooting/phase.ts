@@ -193,9 +193,15 @@ export class ShootingPhase {
     return this._roLocals;
   }
 
-  /** Write the members back while the phase is current (a completion inside the action already removed them). */
+  /**
+   * Write the members back while the phase is current (a completion inside the action dropped the
+   * working copy: exit -> dropShooting). Also when the state has no phase_state.shooting yet — a
+   * state that entered SHOOTING elsewhere (a recorded Godot state, a save loaded mid-phase): Godot's
+   * Node has its members there, so a pause the action opens (the defender's reactive stratagem
+   * window, saves) must persist for the next dispatch.
+   */
   flush(): void {
-    if (this.txOrNull === null || Number(this.state.meta?.phase) !== PHASE || !hasKey(this.state.phase_state, SECTION)) return;
+    if (this.txOrNull === null || Number(this.state.meta?.phase) !== PHASE) return;
     flushLocals(this.state, this.tx);
   }
 
