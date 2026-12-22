@@ -15,8 +15,8 @@ import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
 type Dict = { [key: string]: any };
 
 /** Where a host overlay layer is drawn (between the board's own layers). */
-export type BoardLayerSlot = 'under-terrain' | 'under-objectives' | 'under-units' | 'over-units' | 'over-labels';
-export const LAYER_SLOTS: readonly BoardLayerSlot[] = ['under-terrain', 'under-objectives', 'under-units', 'over-units', 'over-labels'];
+export type BoardLayerSlot = 'under-map' | 'under-terrain' | 'under-objectives' | 'under-units' | 'over-units' | 'over-labels';
+export const LAYER_SLOTS: readonly BoardLayerSlot[] = ['under-map', 'under-terrain', 'under-objectives', 'under-units', 'over-units', 'over-labels'];
 
 /**
  * A host overlay: SVG markup drawn in a slot, inside `<g class="layer" data-layer="id">`.
@@ -36,6 +36,11 @@ export interface BoardLayer {
 export interface SvgOptions extends ViewOptions {
   /** Host overlay layers (none by default: the output is then unchanged). */
   layers?: readonly BoardLayer[];
+  /**
+   * Opacity of the map (grid, zones, terrain, objectives) over an 'under-map' layer such as a table
+   * photo (the calc's MAP_OVER_PHOTO: 0 photo only, 0.45 both). Default 1: no group, output unchanged.
+   */
+  mapOpacity?: number;
   /** Unit name labels at each unit's centre. Default true. */
   labels?: boolean;
   /** A one-line caption (round / player / phase) in the top-left corner. Default true. */
@@ -114,6 +119,9 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
   out.push(`<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
+  slot('under-map');
+  const faded = opts.mapOpacity !== undefined && opts.mapOpacity !== 1;
+  if (faded) out.push(`<g class="map" opacity="${n(opts.mapOpacity!)}">`);
   // 1" grid every 6"
   out.push('<g class="grid" stroke="#b5ae92" stroke-width="1">');
   for (let x = 240; x < v.widthPx; x += 240) out.push(`<line x1="${n(x)}" y1="0" x2="${n(x)}" y2="${n(v.heightPx)}"/>`);
@@ -141,6 +149,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.markerR)}" fill="${c}" stroke="#2b2b2b" stroke-width="3"/>`);
   }
   out.push('</g>');
+  if (faded) out.push('</g>');
   slot('under-units');
   out.push('<g class="units">');
   for (const u of v.units) {

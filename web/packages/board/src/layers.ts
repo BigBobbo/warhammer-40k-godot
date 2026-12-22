@@ -17,6 +17,10 @@
 //                     an Advance its odds, a charge its odds), tinted to the most threatened square
 //   sightLinesLayer   sightLinesSvg: the 👁 Sight tool — from one model, a line to each enemy model it sees
 //                     (solid: all of it, dashed: part), a grey ring on each it does not; the model ringed
+//   sightShadeLayer   sightShadeSvg: the 👁 Sight tool's shading (where a 32 mm base would be visible to the
+//                     picked model): one pixel per square as a PNG through a canvas, else a rect per run
+//   photoLayer        the table photo (rectified to the board) under the map; with renderBoardSvg mapOpacity
+//                     (MAP_OVER_PHOTO) the map fades over it as in the calc
 //   seeLayer          seeSvg: the 👁 ring — where a model on a 32 mm base would be visible to the unit
 //   measureLayer      measureSvg: set-up measurements (each terrain area's corner nearest an edge, each objective)
 import { esc } from './svg.ts';
@@ -295,6 +299,65 @@ export function sightLinesLayer(o: { tk: string; i: number; from: { x: number; y
   out.push(`<circle cx="${f2(o.from.x)}" cy="${f2(o.from.y)}" r="${f2(r + 0.85)}" fill="none" stroke="#fff" stroke-width="0.12"/>`);
   out.push('</g>');
   return layer('sight-lines', o.slot ?? 'over-units', out.join(''));
+}
+
+/** What sightShadeLayer needs of a canvas (an HTMLCanvasElement; none in Node). */
+export interface ShadeCanvas {
+  width: number;
+  height: number;
+  getContext(kind: '2d'): { createImageData(w: number, h: number): { data: Uint8ClampedArray }; putImageData(img: unknown, x: number, y: number): void } | null;
+  toDataURL(type: string): string;
+}
+
+/** boardview.mjs shadeBody: the squares seen as ONE picture (pixelated PNG) with a canvas, else a rect per run down each column. */
+export function shadeBody(c: CellGrid, hex: string, canvas?: () => ShadeCanvas | null): string {
+  const W = c.cols * c.step, H = c.rows * c.step;
+  const cv = canvas?.() ?? null;
+  const x2 = cv?.getContext?.('2d') ?? null;
+  if (!cv || !x2) {
+    const out: string[] = [];
+    for (let i = 0; i < c.cols; i++) for (let j = 0; j < c.rows;) {
+      if (!c.cells[i * c.rows + j]) { j++; continue; }
+      let k = j;
+      while (k < c.rows && c.cells[i * c.rows + k]) k++;
+      out.push(`<rect x="${f2(i * c.step)}" y="${f2(j * c.step)}" width="${c.step}" height="${f2((k - j) * c.step)}" fill="${hex}" fill-opacity="0.22"/>`);
+      j = k;
+    }
+    return out.join('');
+  }
+  cv.width = c.cols;
+  cv.height = c.rows;
+  const img = x2.createImageData(c.cols, c.rows), d = img.data;
+  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), bl = parseInt(hex.slice(5, 7), 16), al = Math.round(0.24 * 255);
+  for (let i = 0; i < c.cols; i++) for (let j = 0; j < c.rows; j++) if (c.cells[i * c.rows + j]) {
+    const o = (j * c.cols + i) * 4;
+    d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = al;
+  }
+  x2.putImageData(img, 0, 0);
+  return `<image data-sight-img="${c.cols}x${c.rows}" href="${cv.toDataURL('image/png')}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" style="image-rendering:pixelated"/>`;
+}
+
+/**
+ * The 👁 Sight tool's shading (under the bases): where a model on a 32 mm base would be visible to the
+ * picked model — the calc's sight.visibleCells (1") or, once worked out, visibleCellsFine (`fine`,
+ * 1/8" at the edges). `canvas`: makes the PNG picture (a browser's document.createElement('canvas')).
+ */
+export function sightShadeLayer(o: { cells: CellGrid; color: string; fine: boolean; canvas?: () => ShadeCanvas | null; slot?: BoardLayerSlot }): BoardLayer {
+  return layer('sight-shade', o.slot ?? 'under-units', `<g id="sight-shade" data-seen="${countCells(o.cells)}" data-fine="${o.fine ? 1 : 0}" data-step="${o.cells.step}" pointer-events="none">${shadeBody(o.cells, o.color, o.canvas)}</g>`);
+}
+
+/** The calc's map opacity over the table photo, per photo mode (boardview.mjs MAP_OVER_PHOTO). */
+export const MAP_OVER_PHOTO: { readonly photo: number; readonly both: number; readonly map: number } = { photo: 0, both: 0.45, map: 1 };
+
+/**
+ * The table photo, rectified to the board (the calc's photo.url: a data / blob URL of the warped image),
+ * drawn over the whole battlefield under the map ('under-map'); pair it with renderBoardSvg's
+ * `mapOpacity: MAP_OVER_PHOTO[mode]`. Mode 'map' draws no photo.
+ */
+export function photoLayer(o: { url: string; mode?: 'photo' | 'both' | 'map'; board?: { w: number; h: number }; slot?: BoardLayerSlot }): BoardLayer {
+  const { w, h } = o.board ?? CALC_BOARD;
+  if ((o.mode ?? 'both') === 'map') return layer('photo', o.slot ?? 'under-map', '');
+  return layer('photo', o.slot ?? 'under-map', `<image id="board-photo" href="${esc(o.url)}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none"/>`);
 }
 
 /** 👁 What the selected unit can see (the calc's sight.visibleCells grid), shaded in its colour. */

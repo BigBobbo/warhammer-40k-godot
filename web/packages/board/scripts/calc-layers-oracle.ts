@@ -30,6 +30,12 @@ const check = (ok: boolean, what: string, detail = ''): void => {
 const FIX = [join(repo, 'web/apps/calc/fixtures'), join(repo, 'server/tests/fixtures')].find((d) => existsSync(join(d, 'gw-orks-1000.txt')))!;
 const fx = (n: string): string => readFileSync(join(FIX, n), 'utf8');
 
+// The layer producers as one browser script (vite library build, in memory): the shade's PNG is made by
+// the page's own canvas, so the producer runs there and its data URL is compared byte for byte.
+const { build } = (await import('vite')) as any;
+const built = await build({ configFile: false, logLevel: 'warn', build: { write: false, minify: false, lib: { entry: fileURLToPath(new URL('../src/layers.ts', import.meta.url)), formats: ['iife'], name: 'W40kLayers', fileName: 'w40k-layers' } } });
+const LAYERS_JS: string = (Array.isArray(built) ? built[0] : built).output[0].code;
+
 const server = await startRelay({ dbPath: join(mkdtempSync(join(tmpdir(), 'w40k-layers-')), 'e2e.db') });
 const browser = await chromium.launch(launchOptions());
 try {
@@ -260,6 +266,24 @@ try {
         };
       }, pick);
       await report(`👁 Sight lines from ${pick.tk} model ${pick.i + 1} (${geo.targets.filter((x: any) => x.sees.any).length} of ${geo.targets.length} enemy models seen)`, '#sight-layer', sightLinesLayer({ tk: pick.tk, i: pick.i, from: geo.from, targets: geo.targets, color: CALC_COLORS[pick.tk[0] as 'A' | 'B'] }).svg as string);
+      // the shading under it: the 1/8" edge (visibleCellsFine) swapped in a moment after the 1" squares
+      await page.waitForSelector('#board-svg #sight-shade[data-fine="1"]', { timeout: 30000 });
+      const shade = await page.evaluate(async ([pk, js]: [{ tk: string; i: number }, string]) => {
+        const w = window as any;
+        if (!w.W40kLayers) (0, eval)(js);
+        const S = await w.__calc.mod('sight');
+        const { LAYOUTS } = await w.__calc.mod('terrain-11e');
+        const d = w.__calc.board();
+        const u = d.units.find((x: any) => x.tk === pk.tk);
+        const one = { ...u, models: [u.models[pk.i]] };
+        const fine = S.visibleCellsFine(one, LAYOUTS.find((l: any) => l.id === d.layout).pieces, { rim: 8, levels: 3 });
+        const color = pk.tk[0] === 'A' ? '#2a78d6' : '#d95926';
+        const mine = w.W40kLayers.sightShadeLayer({ cells: { cols: fine.cols, rows: fine.rows, step: fine.step, cells: fine.cells }, color, fine: true, canvas: () => document.createElement('canvas') }).svg;
+        const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        host.innerHTML = mine;
+        return { calc: document.querySelector('#board-svg #sight-shade')!.outerHTML, mine: host.querySelector('#sight-shade')!.outerHTML, seen: Array.from(fine.cells as ArrayLike<number>).filter(Boolean).length, step: fine.step };
+      }, [pick, LAYERS_JS] as [{ tk: string; i: number }, string]);
+      check(shade.calc === shade.mine, `👁 Sight shade from ${pick.tk}: ${shade.seen} squares of ${shade.step}" — PNG data URL and attributes identical (${shade.calc.length} chars)`, `calc ${shade.calc.slice(0, 200)}\n        mine ${shade.mine.slice(0, 200)}`);
       await page.locator('#board-svg').screenshot({ path: join(out, `calc-sight-${tk.replace(':', '')}.png`) });
     } else check(false, `the 👁 Sight tool drew no lines after picking a model of ${tk}`);
     await page.evaluate(() => (document.getElementById('board-sight-chip') as HTMLElement | null)?.click());

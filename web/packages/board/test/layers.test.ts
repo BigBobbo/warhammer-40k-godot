@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { parseGodotJson } from '@w40k/engine/state';
-import { arriveLayer, boardView, calcShapeSvg, fmtIn, heatLayer, measureLayer, seeLayer, sightLinesLayer, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
+import { arriveLayer, boardView, calcShapeSvg, fmtIn, heatLayer, measureLayer, seeLayer, sightLinesLayer, sightShadeLayer, photoLayer, MAP_OVER_PHOTO, cellRects, dangerLayer, startOutlineLayer, trailsLayer, CALC_COLORS, detectRingLayer, firstActionInPhase, layerModels, PX_PER_INCH, rangeRingsLayer, renderBoardSvg, screenLayer, stateAtAction } from '../src/index.ts';
 import type { BundleLike } from '../src/index.ts';
 
 const FIXTURE = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
@@ -102,4 +102,23 @@ test('sightLinesLayer: a solid line (sees all of it), a dashed line along the cl
   assert.ok(svg.includes('<line data-sight="part" x1="10.5" y1="10.5" x2="19.5" y2="19.5" stroke="#2a78d6" stroke-width="0.1" stroke-opacity="0.75" stroke-dasharray="0.4 0.3"/>'));
   assert.ok(svg.includes('<circle data-sight="none" cx="30" cy="30" r="1.25" fill="none" stroke="#6b6b6b"'));
   assert.ok(svg.endsWith('<circle cx="10" cy="10" r="1.08" fill="none" stroke="#2a78d6" stroke-width="0.22"/><circle cx="10" cy="10" r="1.48" fill="none" stroke="#fff" stroke-width="0.12"/></g>'));
+});
+
+test('sightShadeLayer: without a canvas a rect per run (1/8" squares), the seen count, fine flag and step on the group', () => {
+  const cells = new Array(2 * 4).fill(0);
+  cells[1] = cells[2] = cells[4] = 1; // column 0 rows 1-2, column 1 row 0
+  const svg = sightShadeLayer({ cells: { cols: 2, rows: 4, step: 0.125, cells }, color: CALC_COLORS.B, fine: true }).svg as string;
+  assert.equal(svg, '<g id="sight-shade" data-seen="3" data-fine="1" data-step="0.125" pointer-events="none"><rect x="0" y="0.13" width="0.125" height="0.25" fill="#d95926" fill-opacity="0.22"/><rect x="0.13" y="0" width="0.125" height="0.13" fill="#d95926" fill-opacity="0.22"/></g>');
+});
+
+test('photoLayer + mapOpacity: the photo over the whole battlefield under the map, the map faded over it; without them the board is byte-identical', () => {
+  const state = stateAtAction(B, firstActionInPhase(B, 7));
+  const plain = renderBoardSvg(state);
+  assert.equal(renderBoardSvg(state, { mapOpacity: 1 }), plain, 'opacity 1: unchanged');
+  const svg = renderBoardSvg(state, { layers: [photoLayer({ url: 'data:image/png;base64,AAA', mode: 'both' })], mapOpacity: MAP_OVER_PHOTO.both });
+  assert.ok(svg.includes('<g class="layer" data-layer="photo" pointer-events="none" transform="scale(40)"><image id="board-photo" href="data:image/png;base64,AAA" x="0" y="0" width="44" height="60" preserveAspectRatio="none"/></g>'));
+  const at = (k: string): number => svg.indexOf(k);
+  assert.ok(at('class="battlefield"') < at('data-layer="photo"') && at('data-layer="photo"') < at('<g class="map" opacity="0.45">') && at('<g class="map" opacity="0.45">') < at('class="zones"'), 'battlefield < photo < faded map (grid, zones, terrain, objectives)');
+  assert.ok(at('class="objectives"') < svg.indexOf('</g>', at('class="objectives"') + 1) && at('class="units"') > at('<g class="map"'), 'the units are not faded');
+  assert.equal(photoLayer({ url: 'x', mode: 'map' }).svg, '', "mode 'map': no photo");
 });
