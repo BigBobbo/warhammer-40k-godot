@@ -16,7 +16,7 @@
 
 import { Phase } from '@w40k/engine/state';
 import type { AiContext } from '../context.ts';
-import { gdFloat, gdInt, get, isEmpty, type Dict } from '../gd.ts';
+import { gdFloat, gdInt, get, has, isEmpty, type Dict } from '../gd.ts';
 import { takeThinkingSteps } from '../records.ts';
 import {
   aiTakeFreeAdvanceReroll,
@@ -138,11 +138,14 @@ const abilityReroll: ReactiveHandler = (drv, _p, data) => {
     : { type: 'DECLINE_ABILITY_REROLL', actor_unit_id: uid, player: p, _ai_description: `AI declines ${ability} reroll (charge already sufficient)` });
 };
 
-const commandReroll: ReactiveHandler = (drv, _p, data) => {
-  const p = gdInt(get(data, 'player', 0));
+const commandReroll: ReactiveHandler = (drv, eventPlayer, data) => {
+  // Two engine shapes: COMMAND (Y2) emits {unit_id, player, roll_context}; MOVEMENT (Y3,
+  // advance.ts) emits the roll context flat ({unit_id, roll_type, total, ...}) with the
+  // player on the event. Both carry Godot's command_reroll_opportunity(unit_id, player, roll_context).
+  const p = gdInt(get(data, 'player', eventPlayer));
   if (!drv.isAi(p)) return;
   const uid = String(get(data, 'unit_id', ''));
-  const rc = get(data, 'roll_context', {}) as Dict;
+  const rc = (has(data, 'roll_context') ? get(data, 'roll_context', {}) : data) as Dict;
   const freeName = String(get(rc, 'free_ability_name', ''));
   if (freeName !== '') {
     const take = aiTakeFreeAdvanceReroll(gdInt(get(rc, 'total', 0)));

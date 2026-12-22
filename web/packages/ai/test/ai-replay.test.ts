@@ -10,9 +10,10 @@
 //
 // With the engine's recorded-missions stand-in for 2.10's primary half
 // (--missions, engine/test/support/recorded-missions.ts) the driver also plays
-// battle round 1's COMMAND phase (Y2): the codex-free games get through it and
-// stop at MOVEMENT (no MovementPhase.get_available_actions yet, Y3); the codex
-// games stop inside COMMAND on codex rules their owners have not ported.
+// battle round 1's COMMAND (Y2) and MOVEMENT (Y3; available actions from AI3's
+// test shim until Y3's get_available_actions lands) phases: the codex-free games
+// reproduce both exactly and stop at SHOOTING (no engine Shooting phase yet, Y4);
+// the codex games stop inside COMMAND on codex rules their owners have not ported.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -32,7 +33,7 @@ for (const file of bundles) {
   });
 }
 
-const MOVEMENT = 7;
+const SHOOTING = 8;
 for (const file of bundles) {
   test(`AI driver + recorded-missions stand-in: ${file}`, async () => {
     await loadRecordedMissions();
@@ -41,6 +42,6 @@ for (const file of bundles) {
     const s = r.stop;
     assert.ok(s === null || s.reason === 'not_ported', `${file}: ${s?.reason} at #${s?.index}: ${s?.detail}`);
     assert.ok(r.matched >= base, `${file}: ${r.matched} < ${base} without the stand-in`);
-    if (file.startsWith('cf_')) assert.ok(s === null || s.phase >= MOVEMENT, `${file}: codex-free game stopped in phase ${s?.phase}: ${s?.detail}`);
+    if (file.startsWith('cf_')) assert.ok(s === null || s.phase >= SHOOTING, `${file}: codex-free game stopped in phase ${s?.phase}: ${s?.detail}`);
   });
 }

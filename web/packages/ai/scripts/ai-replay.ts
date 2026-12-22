@@ -10,7 +10,10 @@ import { gunzipSync } from 'node:zlib';
 import { applyTokenLoadoutStamping, engineContextFor, nodeLoadoutContext } from '@w40k/engine/replay';
 import type { EngineContext, State } from '@w40k/engine/core';
 import type { ReplaySource, ReplayStep } from '@w40k/engine/replay';
+import { Phase } from '@w40k/engine/state';
 import { aiDataFrom } from '../src/data.ts';
+import { registerAvailableActions } from '../src/driver/available.ts';
+import { movementAvailableActions } from '../test/support/movement-oracle.ts';
 import { runAiReplay, type AiReplayReport } from '../src/driver/replay-oracle.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,6 +45,9 @@ export function bundlePaths(args: string[]): string[] {
  * secondary half is Y1's real port) until Y1's primary half is wired. The stand-in
  * copies Godot's recorded mission-manager state at the hash point being worked towards,
  * and answers when-drawn secondary interactions with Godot's recorded AI choice.
+ * Also (diagnostic) MOVEMENT's available actions from AI3's test shim over engine
+ * query APIs (test/support/movement-oracle.ts movementAvailableActions) until Y3's
+ * MovementPhase.get_available_actions lands; registered for this run only.
  */
 // Diagnostic stand-in, test support of the engine package (not shipped, not in this
 // package's tsconfig program): loaded lazily, only with --missions.
@@ -62,6 +68,13 @@ export function replayOne(path: string, verbose = false, missions = false): AiRe
   const abilityEffects = readJson(join(GEN, 'abilities-tables.json')).ABILITY_EFFECTS;
   const tables = engineData();
   let onActionMatched: ((s: State, i: number) => void) | undefined;
+  if (missions) registerAvailableActions(Phase.MOVEMENT, (engine, state) => movementAvailableActions(engine, state));
+  try {
+    return replayWith();
+  } finally {
+    if (missions) registerAvailableActions(Phase.MOVEMENT, null);
+  }
+  function replayWith(): AiReplayReport {
   return runAiReplay(loadBundle(path), basename(path), {
     data, abilityEffects, loadout: nodeLoadoutContext(),
     engineFor: (source) => {
@@ -82,6 +95,7 @@ export function replayOne(path: string, verbose = false, missions = false): AiRe
     beforeSubmit: (s) => void applyTokenLoadoutStamping(s),
     log: verbose ? (m) => console.log(m) : undefined,
   });
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

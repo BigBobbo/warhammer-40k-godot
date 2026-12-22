@@ -20,9 +20,10 @@ import { registerAll } from '../phases/register.ts';
 
 const explicit = new Map<number, AvailableActionsFn>();
 
-/** Register (or replace) the available-actions source of one phase. */
-export function registerAvailableActions(phase: number, fn: AvailableActionsFn): void {
-  explicit.set(phase, fn);
+/** Register (or replace) the available-actions source of one phase; null removes the registration. */
+export function registerAvailableActions(phase: number, fn: AvailableActionsFn | null): void {
+  if (fn === null) explicit.delete(phase);
+  else explicit.set(phase, fn);
 }
 
 const SETUP: ReadonlyMap<number, AvailableActionsFn> = new Map<number, AvailableActionsFn>([
