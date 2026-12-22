@@ -8,6 +8,12 @@ on:
     # What reaches the image, now or once Phase 0 moves the apps into web/ (S4a builds web/ in
     # the Dockerfile). The changelog is here because a release bumps the apps' version through
     # it. Narrowed from web/** (A20) so engine and spike commits do not redeploy production.
+    # Every file the image build reads must be covered (web/tools/test/deploy-paths.test.mjs
+    # checks it against the build's inputs). Phase 0 final audit, from an strace of the Dockerfile's
+    # web stage (npm ci + npm run build in a copy of the .dockerignore'd context): npm ci reads every
+    # workspace's package.json (engine, ai and the spikes too: a mismatch with the lockfile fails
+    # it); the build runs build-all.mjs and check-dist.mjs and reads tsconfig.json, its base and the
+    # tsconfigs it references. tools/data/ generates the 40kdc RAW_DATA chunks the apps ship.
     paths:
       - 'server/**'
       - 'web/apps/**'
@@ -16,9 +22,17 @@ on:
       - 'web/packages/builder-core/**'
       - 'web/packages/three-calc/**'
       - 'web/packages/version/**'
+      - 'web/packages/*/package.json'
+      - 'web/packages/*/tsconfig.json'
+      - 'web/spikes/*/package.json'
       - 'web/tools/vite/**'
+      - 'web/tools/build-all.mjs'
+      - 'web/tools/check-dist.mjs'
+      - 'web/tools/data/**'
       - 'web/package.json'
       - 'web/package-lock.json'
+      - 'web/tsconfig.json'
+      - 'web/tsconfig.base.json'
       - '40k/data/version_history.json'
       - '.dockerignore'
       - '.github/workflows/deploy-server.yml'

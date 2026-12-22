@@ -5,15 +5,15 @@
 
 import { DeploymentZones, LeaderPairings, LoadoutResolver, TerrainLayouts } from '@w40k/engine/data';
 import type { EngineData } from '@w40k/engine/engine';
-import abilities from '../../engine/src/data/generated/abilities-tables.json';
-import leaders from '../../engine/src/data/generated/leaders-pairings.json';
-import loadoutIndex from '../../engine/src/data/generated/loadout-index.json';
-import legacy from '../../engine/src/data/generated/loadout-legacy-weapons.json';
-import missionCards from '../../engine/src/data/generated/missions-cards.json';
-import stratCore from '../../engine/src/data/generated/stratagems-core.json';
-import stratFaction from '../../engine/src/data/generated/stratagems-faction.json';
-import terrain from '../../engine/src/data/generated/terrain-layouts.json';
-import zones from '../../engine/src/data/generated/zones-deployment.json';
+import abilities from '@w40k/engine/data/generated/abilities-tables.json';
+import leaders from '@w40k/engine/data/generated/leaders-pairings.json';
+import loadoutIndex from '@w40k/engine/data/generated/loadout-index.json';
+import legacy from '@w40k/engine/data/generated/loadout-legacy-weapons.json';
+import missionCards from '@w40k/engine/data/generated/missions-cards.json';
+import stratCore from '@w40k/engine/data/generated/stratagems-core.json';
+import stratFaction from '@w40k/engine/data/generated/stratagems-faction.json';
+import terrain from '@w40k/engine/data/generated/terrain-layouts.json';
+import zones from '@w40k/engine/data/generated/zones-deployment.json';
 
 let cached: EngineData | null = null;
 

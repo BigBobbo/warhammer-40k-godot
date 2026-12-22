@@ -17,14 +17,14 @@ import { AiDriver } from '@w40k/ai/driver/loop';
 import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { aiDataFrom, configLayers } from '@w40k/ai/data';
 import { createAiMemory } from '@w40k/ai/memory';
+import type { AbilityEffectsTable } from '@w40k/ai/eval/abilities';
 import { loadConfigOverrides } from '@w40k/ai/params';
 import { setAiSeed } from '@w40k/ai/rng';
 import type { EngineContext, State } from '@w40k/engine/core';
 import { nodeLoadoutContext } from '@w40k/engine/replay';
 import type { ScenarioAi, ScenarioAiFactory } from '@w40k/engine/testing/scenarios';
 
-type AbilityEffects = ConstructorParameters<typeof AiWindowDecider>[0]['abilityEffects'];
-let cache: { data: ReturnType<typeof aiDataFrom>; abilityEffects: AbilityEffects } | null = null;
+let cache: { data: ReturnType<typeof aiDataFrom>; abilityEffects: AbilityEffectsTable } | null = null;
 
 function tables(): NonNullable<typeof cache> {
   if (cache === null) {
@@ -32,7 +32,7 @@ function tables(): NonNullable<typeof cache> {
     const engineData = dirname(fileURLToPath(import.meta.resolve('@w40k/engine/data')));
     cache = {
       data: aiDataFrom(JSON.parse(readFileSync(join(aiDir, 'data', 'generated', 'ai-data.json'), 'utf8'))),
-      abilityEffects: (JSON.parse(readFileSync(join(engineData, 'generated', 'abilities-tables.json'), 'utf8')) as { ABILITY_EFFECTS: AbilityEffects }).ABILITY_EFFECTS,
+      abilityEffects: (JSON.parse(readFileSync(join(engineData, 'generated', 'abilities-tables.json'), 'utf8')) as { ABILITY_EFFECTS: AbilityEffectsTable }).ABILITY_EFFECTS,
     };
   }
   return cache;

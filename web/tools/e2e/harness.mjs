@@ -1,13 +1,14 @@
 // Shared e2e harness: where things are, which browser to use, and a relay server to test against.
 //
-// Phase 0 S2 (.llm/phase0-workspace-design.md §3.2, A17). Every hand-written Playwright script under
-// server/tests (and server/tools/save-to-calc.mjs) starts its relay through startRelay() here, so the
-// later steps change one file, not 25, when the apps move into web/.
+// Phase 0 S2 (.llm/phase0-workspace-design.md §3.2, A17). Every hand-written Playwright script (since
+// Phase 0 S8 all of them under web/apps/<app>/e2e, plus web/apps/calc/tools/save-to-calc.mjs) starts its
+// relay through startRelay() here, so the app moves changed one file, not 25.
 //
 // IMPORTANT (A17): this file imports only `node:` builtins. The 4 builder scripts that the Godot
-// windowed scenarios run (40k/tests/run_scenarios.sh -> `node <script>`) import it, and Godot CI
-// installs only server/node_modules. A `playwright` (or any other package) import here would not
-// resolve there. The scripts keep importing `playwright` themselves.
+// windowed scenarios run (40k/tests/run_scenarios.sh -> `node server/tests/<script>`, compatibility stubs
+// that build web/dist and run web/apps/builder/e2e/<script>) import it. Keep it builtins-only: library code
+// that every e2e entry point loads must not depend on what a CI job happened to install. The scripts
+// keep importing `playwright` themselves (from web/node_modules since S8).
 //
 // Environment:
 //   E2E_BASE       use a server that is already running (e.g. http://localhost:9080) instead of
@@ -31,15 +32,15 @@ export const REPO_ROOT = resolve(here, '..', '..', '..');
 export const SERVER_DIR = join(REPO_ROOT, 'server');
 /** The relay every e2e script tests against. */
 export const RELAY_JS = join(SERVER_DIR, 'relay-server.js');
-/** The unbundled apps as the relay serves them today (deleted at S8). */
-export const LEGACY_PUBLIC = join(SERVER_DIR, 'public');
-/** The Vite build output (from S5; not served before S3's STATIC_DIRS). */
+/** The Vite build output the relay serves (its only default static root since Phase 0 S8). */
 export const DIST = join(REPO_ROOT, 'web', 'dist');
 /**
- * Default screenshot folder while the e2e scripts still live in server/tests (gitignored there).
- * The app moves (S6-S8) switch this to web/test-results/.
+ * Default screenshot folder of the e2e scripts (web/apps/<app>/e2e; gitignored: web/.gitignore
+ * test-results/). shotDir()'s default; the scripts also pass it explicitly as its fallback:
+ * shotDir('TERRAIN_SHOTS', { fallback: WEB_SHOT_DIR }). (Before Phase 0 S8 the default was
+ * server/tests/screenshots, for the scripts that lived there.)
  */
-export const DEFAULT_SHOT_DIR = join(SERVER_DIR, 'tests', 'screenshots');
+export const WEB_SHOT_DIR = join(REPO_ROOT, 'web', 'test-results', 'screenshots');
 
 const PREINSTALLED = '/opt/pw-browsers/chromium';
 /** Chromium binary to launch, or undefined for Playwright's default. */
@@ -52,10 +53,12 @@ export function launchOptions(extra = {}) {
 
 /**
  * The screenshot folder (created): the first of `envNames` that is set, then E2E_SHOT_DIR, then
- * DEFAULT_SHOT_DIR. E.g. shotDir('CALC_SHOTS').
+ * the fallback (an optional last argument { fallback: dir }; default WEB_SHOT_DIR).
+ * E.g. shotDir('CALC_SHOTS'), shotDir('TERRAIN_SHOTS', { fallback: WEB_SHOT_DIR }).
  */
 export function shotDir(...envNames) {
-  const dir = [...envNames, 'E2E_SHOT_DIR'].map(n => process.env[n]).find(Boolean) || DEFAULT_SHOT_DIR;
+  const opts = typeof envNames.at(-1) === 'object' ? envNames.pop() : {};
+  const dir = [...envNames, 'E2E_SHOT_DIR'].map(n => process.env[n]).find(Boolean) || opts.fallback || WEB_SHOT_DIR;
   mkdirSync(dir, { recursive: true });
   return dir;
 }

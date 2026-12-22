@@ -13,6 +13,7 @@ import { engineContextFor, fromBundle, replay } from '@w40k/engine/replay';
 import type { ReplayReport, ReplaySource } from '@w40k/engine/replay';
 import { applyTokenLoadoutStamping } from '@w40k/engine/replay';
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
 // The 2.0.0 recording the opening script indexes (R1's exporter-2.1.0 re-recording adds the phase-completing actions).

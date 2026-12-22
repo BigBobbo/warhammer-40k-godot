@@ -21,7 +21,8 @@
     "./browser-worker": "./src/browser-worker.ts",
     "./worker-core": "./src/worker-core.ts",
     "./testing/mini": "./src/testing/mini.ts",
-    "./testing/mini-scenario": "./src/testing/mini-scenario.ts"
+    "./testing/mini-scenario": "./src/testing/mini-scenario.ts",
+    "./actor": "./src/actor.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
