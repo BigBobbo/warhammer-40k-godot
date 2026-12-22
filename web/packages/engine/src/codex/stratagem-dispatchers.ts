@@ -10,17 +10,10 @@ import type { CodexRegistry, CoreStratagemData } from '../data/stratagems/loader
 import { CodexDispatcher } from './dispatcher.ts';
 import type { CodexStratagemGroup } from './dispatcher.ts';
 import { GROUPS as CUSTODES_GROUPS } from './custodes/stratagem-groups.ts';
-import { GROUPS as ORK_GROUPS } from './orks/stratagem-groups.ts';
+import { ORK_CODEX_DISPATCHER } from './orks/stratagems/index.ts';
 
-/** OrkCodex11e.gd. */
-export const ORK_DISPATCHER = new CodexDispatcher({
-  key: 'ork',
-  label: 'Ork codex',
-  script: 'OrkCodex11e',
-  marker: 'custom:ork11e',
-  groups: ORK_GROUPS,
-  item: '3.2 Ork stratagems',
-});
+/** OrkCodex11e.gd: every group ported (orks/stratagems, checklist 3.2). */
+export const ORK_DISPATCHER = ORK_CODEX_DISPATCHER;
 
 /** CustodesCodex11e.gd. */
 export const CUSTODES_DISPATCHER = new CodexDispatcher({

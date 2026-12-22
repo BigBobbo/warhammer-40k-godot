@@ -77,10 +77,13 @@ export function applyStratagemEffects(ctx: EngineContext, state: State, stratage
   const e = env(ctx, state);
   let followup: Dict = {};
   if (codexHandles(ctx, state, strat)) {
-    const r = ctx.codex.concat('apply', e, strat, targetUnitId, isDict(context) ? context : {}) as unknown;
-    // Godot: a Dictionary result carries {diffs, followup}; an Array is the diffs.
-    if (isDict(r)) return { diffs: get<Change[]>(r, 'diffs', []), followup: get<Dict>(r, 'followup', {}) };
-    return { diffs: Array.isArray(r) ? (r as Change[]) : [], followup: {} };
+    // Godot calls the one dispatcher whose marker the row carries: a Dictionary
+    // result carries {diffs, followup}; an Array is the diffs. The other codices'
+    // implementations answer [] for a row that is not theirs. Raw results, not
+    // `concat` (which would drop the Dictionary and its follow-up).
+    const rs = ctx.codex.results('apply', e, strat, targetUnitId, isDict(context) ? context : {});
+    for (const { result: r } of rs) if (isDict(r)) return { diffs: get<Change[]>(r, 'diffs', []), followup: get<Dict>(r, 'followup', {}) };
+    return { diffs: rs.flatMap(({ result: r }) => (Array.isArray(r) ? (r as Change[]) : [])), followup: {} };
   }
 
   if (gdInt(get(strat, 'edition', 10)) >= 11) {
