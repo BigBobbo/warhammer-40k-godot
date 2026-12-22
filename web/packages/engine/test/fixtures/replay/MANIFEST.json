@@ -1,7 +1,7 @@
 {
  "format": "w40k-replay-batch-manifest",
  "version": 1,
- "description": "Every bundle of the replay batch (40k/tools/parity/batch-matrix.json), incl. the 4 codex-free (cf_) games. committed=true files are in this directory; the others are generated artefacts (parity-oracles D4): regenerate with the command below from the listed Godot commit, then check sha256. The codex-free games were recorded from 90691d7, whose game code is identical to b6275de.",
+ "description": "Every bundle of the replay batch (40k/tools/parity/batch-matrix.json), incl. the 4 codex-free (cf_) games. committed=true files are in this directory; the others are generated artefacts (parity-oracles D4): regenerate with the command below from the listed Godot commit, then check sha256. The codex-free games were recorded from 90691d7, whose game code is identical to b6275de. The 4 codex-free (cf_) bundles are the exporter 2.1.0 re-recordings (records_phase_completions, recorded from a08ded1; game code identical); their 2.0.0 recordings are in ../replay-legacy-2.0/ (legacy_2_0 per entry).",
  "regenerate": "export PATH=\"$HOME/bin:$PATH\"; git checkout <git_commit>; godot --headless --path 40k --import; bash 40k/tools/parity/run_batch.sh --jobs=2 --only=<id> --out=<dir>  (bundle: <dir>/<id>.json.gz, written with gzip -9 -n)",
  "coverage_features_committed": 137,
  "coverage_features_all": 137,
@@ -11,10 +11,10 @@
    "file": "cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz",
    "id": "cf_g01_cvo_disruption_vs_disruption_1_4001",
    "committed": true,
-   "bytes": 636487,
-   "sha256": "4a8fc86019b4971a4953fc51176124e3799f57577907ae07fe28c3bd233d5aa9",
-   "git_commit": "90691d7a6c3dfe1a376764f9029d79cb724af8eb",
-   "actions": 859,
+   "bytes": 670807,
+   "sha256": "69e2f7fb8b3050c5ef664acc46323362da91046e96464fd95cb395114f16aab6",
+   "git_commit": "a08ded18b8c5a381b5667ede9e39222211962d94",
+   "actions": 909,
    "bench_args": [
     "--ai-benchmark",
     "--bench-fixture=codexfree_asym_2000_predeploy",
@@ -25,16 +25,24 @@
     "--bench-dispositions=disruption,disruption",
     "--bench-layout=disruption_vs_disruption_1",
     "--bench-out=parity/batch_results/cf_g01_cvo_disruption_vs_disruption_1_4001.result.json"
-   ]
+   ],
+   "exporter_version": "2.1.0",
+   "records_phase_completions": true,
+   "legacy_2_0": {
+    "file": "../replay-legacy-2.0/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz",
+    "sha256": "4a8fc86019b4971a4953fc51176124e3799f57577907ae07fe28c3bd233d5aa9",
+    "git_commit": "90691d7a6c3dfe1a376764f9029d79cb724af8eb",
+    "actions": 859
+   }
   },
   {
    "file": "cf_g02_ovo_disruption_vs_priority_assets_3_4002.json.gz",
    "id": "cf_g02_ovo_disruption_vs_priority_assets_3_4002",
    "committed": true,
-   "bytes": 658915,
-   "sha256": "7e9fd7a6ae29f58779e2493cdf01b64f0aaf09a0892eb041c05bce30d16031fd",
-   "git_commit": "90691d7a6c3dfe1a376764f9029d79cb724af8eb",
-   "actions": 894,
+   "bytes": 694295,
+   "sha256": "9d790d13f8fe705938f1591986fcfb5bf6174d940c2e6d534b4c8c5d31ec2804",
+   "git_commit": "a08ded18b8c5a381b5667ede9e39222211962d94",
+   "actions": 944,
    "bench_args": [
     "--ai-benchmark",
     "--bench-fixture=codexfree_mirror_orks_2000_predeploy",
@@ -45,16 +53,24 @@
     "--bench-dispositions=disruption,priority_assets",
     "--bench-layout=disruption_vs_priority_assets_3",
     "--bench-out=parity/batch_results/cf_g02_ovo_disruption_vs_priority_assets_3_4002.result.json"
-   ]
+   ],
+   "exporter_version": "2.1.0",
+   "records_phase_completions": true,
+   "legacy_2_0": {
+    "file": "../replay-legacy-2.0/cf_g02_ovo_disruption_vs_priority_assets_3_4002.json.gz",
+    "sha256": "7e9fd7a6ae29f58779e2493cdf01b64f0aaf09a0892eb041c05bce30d16031fd",
+    "git_commit": "90691d7a6c3dfe1a376764f9029d79cb724af8eb",
+    "actions": 894
+   }
   },
   {
    "file": "cf_g06_cvc_priority_assets_vs_reconnaissance_1_4006.json.gz",
    "id": "cf_g06_cvc_priority_assets_vs_reconnaissance_1_4006",
    "committed": true,
-   "bytes": 470398,
-   "sha256": "b268d7fbb0ea0b43af3799883d0d5e2752ddd7db26258a76fe54a812739da3d9",
-   "git_commit": "90691d7a6c3dfe1a376764f9029d79cb724af8eb",
-   "actions": 794,
+   "bytes": 497255,
+   "sha256": "b41c3c75798a0d03809f89bf773fecf7356e2887ed76ddf85c892bec5c7ac933",
+   "git_commit": "a08ded18b8c5a381b5667ede9e39222211962d94",
+   "actions": 844,
    "bench_args": [
     "--ai-benchmark",
     "--bench-fixture=codexfree_mirror_custodes_2000_predeploy",
@@ -65,16 +81,24 @@
     "--bench-dispositions=priority_assets,reconnaissance",
     "--bench-layout=priority_assets_vs_reconnaissance_1",
     "--bench-out=parity/batch_results/cf_g06_cvc_priority_assets_vs_reconnaissance_1_4006.result.json"
-   ]
+   ],
+   "exporter_version": "2.1.0",
+   "records_phase_completions": true,
+   "legacy_2_0": {
+    "file": "../replay-legacy-2.0/cf_g06_cvc_priority_assets_vs_reconnaissance_1_4006.json.gz",
+    "sha256": "b268d7fbb0ea0b43af3799883d0d5e2752ddd7db26258a76fe54a812739da3d9",
+    "git_commit": "90691d7a6c3dfe1a376764f9029d79cb724af8eb",
+    "actions": 794
+   }
   },
   {
    "file": "cf_g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008.json.gz",
    "id": "cf_g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008",
    "committed": true,
-   "bytes": 634032,
-   "sha256": "e2b5461ae4efe8fd2306deb481508d49f311064342f890afa712c3dfcd6d96e0",
-   "git_commit": "90691d7a6c3dfe1a376764f9029d79cb724af8eb",
-   "actions": 845,
+   "bytes": 669750,
+   "sha256": "10ea4b260e2e875582b489ae81eb99d24e3b558d1aabf21f82cc879e39a65105",
+   "git_commit": "a08ded18b8c5a381b5667ede9e39222211962d94",
+   "actions": 895,
    "bench_args": [
     "--ai-benchmark",
     "--bench-fixture=codexfree_asym_orks_custodes_2000_predeploy",
@@ -85,7 +109,15 @@
     "--bench-dispositions=purge_the_foe,purge_the_foe",
     "--bench-layout=purge_the_foe_vs_purge_the_foe_1",
     "--bench-out=parity/batch_results/cf_g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008.result.json"
-   ]
+   ],
+   "exporter_version": "2.1.0",
+   "records_phase_completions": true,
+   "legacy_2_0": {
+    "file": "../replay-legacy-2.0/cf_g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008.json.gz",
+    "sha256": "e2b5461ae4efe8fd2306deb481508d49f311064342f890afa712c3dfcd6d96e0",
+    "git_commit": "90691d7a6c3dfe1a376764f9029d79cb724af8eb",
+    "actions": 845
+   }
   },
   {
    "file": "g01_cvo_disruption_vs_disruption_1_4001.json.gz",
