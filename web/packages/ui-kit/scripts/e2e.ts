@@ -1,0 +1,181 @@
+// ui-kit e2e: build the demo with Vite (cf_g01 states from
+// scripts/make-demo-states.ts), then in headless Chromium at a desktop and a
+// phone viewport:
+//   1. each scenario mounts the HUD with its prompt; the prompt's dialog is the expected one;
+//   2. answering prompts dispatches through the engine in the page (status ok)
+//      and result-driven prompts follow (CHARGE_ROLL re-roll -> charge continues);
+//   3. army strip click selects the unit (unit card shows it); datasheet opens;
+//   4. phone: bottom-sheet tabs switch panes;
+//   5. the prompt gallery renders one card per variant and the 33-dialog table;
+//   6. no page errors; screenshots of each step.
+//
+//   npm run test:e2e -w @w40k/ui-kit [-- --out DIR]
+// Output: web/test-results/ui-kit/ (git-ignored) unless --out.
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const web = resolve(here, '../../..');
+const arg = (name: string, def: string): string => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : def;
+};
+const out = resolve(arg('out', join(web, 'test-results', 'ui-kit')));
+mkdirSync(out, { recursive: true });
+
+execFileSync(process.execPath, [join(here, 'make-demo-states.ts')], { stdio: 'inherit' });
+
+const { build, preview } = (await import('vite')) as unknown as {
+  build(c: unknown): Promise<unknown>;
+  preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }>;
+};
+const demo = resolve(here, '../demo');
+const config = { configFile: join(demo, 'vite.config.ts'), root: demo, logLevel: 'warn', build: { outDir: join(web, '.build', 'ui-kit-demo'), emptyOutDir: true } };
+await build(config);
+const server = await preview({ ...config, preview: { port: 0, strictPort: false } });
+const url = server.resolvedUrls.local[0];
+
+interface Loc {
+  click(o?: unknown): Promise<void>;
+  count(): Promise<number>;
+  nth(i: number): Loc;
+  first(): Loc;
+  last(): Loc;
+  getAttribute(n: string): Promise<string | null>;
+  textContent(): Promise<string | null>;
+  isVisible(): Promise<boolean>;
+  selectOption(v: string): Promise<unknown>;
+  waitFor(o?: unknown): Promise<void>;
+  locator(s: string): Loc;
+}
+interface Page {
+  goto(u: string): Promise<unknown>;
+  locator(s: string): Loc;
+  on(e: string, f: (x: { message?: string; text?(): string; type?(): string }) => void): void;
+  screenshot(o: unknown): Promise<unknown>;
+  waitForFunction(f: string, a?: unknown, o?: unknown): Promise<unknown>;
+  waitForTimeout(ms: number): Promise<void>;
+}
+const { chromium } = (await import('playwright')) as unknown as {
+  chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };
+};
+const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+
+const failures: string[] = [];
+const check = (ok: boolean, what: string): void => {
+  process.stdout.write(`${ok ? 'PASS' : 'FAIL'} ${what}\n`);
+  if (!ok) failures.push(what);
+};
+
+const VIEWPORTS = [
+  { name: 'desktop', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
+  { name: 'phone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+];
+const EXPECT: { [id: string]: string | null } = {
+  command: 'BattleShockSequenceDialog',
+  movement_window: 'StratagemDialog',
+  charge_reroll: 'CommandRerollDialog',
+  charge_hi: 'HeroicInterventionDialog',
+  fight: null,
+};
+
+try {
+  for (const vp of VIEWPORTS) {
+    const context = await browser.newContext(vp);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e.message ?? e)));
+    page.on('console', (m) => {
+      if (m.type?.() === 'error') errors.push(m.text?.() ?? '');
+    });
+    const shot = (n: string): Promise<unknown> => page.screenshot({ path: join(out, `${vp.name}-${n}.png`), fullPage: false });
+    const status = async (): Promise<{ ok: string | null; text: string }> => ({ ok: await page.locator('#demo-status').getAttribute('data-ok'), text: (await page.locator('#demo-status').textContent()) ?? '' });
+
+    for (const [id, dialog] of Object.entries(EXPECT)) {
+      await page.goto(`${url}#${id}`);
+      await page.waitForFunction('window.__ukReady === true');
+      await page.locator(`.uk-hud[data-scenario="${id}"]`).waitFor();
+      const prompt = page.locator('.uk-hud-prompt .uk-prompt');
+      const got = (await prompt.count()) > 0 ? await prompt.first().getAttribute('data-uk-dialog') : null;
+      check(got === dialog, `${vp.name} ${id}: prompt ${got} (want ${dialog})`);
+      if (vp.name === 'phone' && id === 'fight') await page.locator('[data-uk-hud-tab="unit"]').click();
+      await shot(id);
+    }
+
+    // charge_reroll: decline the re-roll in the page -> engine accepts, the prompt goes away.
+    await page.goto(`${url}#charge_reroll`);
+    await page.waitForFunction('window.__ukReady === true');
+    await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').click();
+    let st = await status();
+    check(st.ok === 'true' && /DECLINE_COMMAND_REROLL: ok/.test(st.text), `${vp.name} decline re-roll dispatched (${st.text})`);
+    check((await page.locator('.uk-hud-prompt .uk-prompt').count()) === 0, `${vp.name} prompt closed after the answer`);
+    await shot('charge_reroll-answered');
+
+    // movement_window: use FIRE OVERWATCH on the first target in the page.
+    await page.goto(`${url}#movement_window`);
+    await page.waitForFunction('window.__ukReady === true');
+    await page.locator('.uk-hud-prompt [data-uk-action]').first().click();
+    st = await status();
+    check(st.ok === 'true' && /USE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} Fire Overwatch used through the window (${st.text})`);
+    await shot('movement_window-answered');
+
+    // charge_hi: answer heroic intervention with the first unit.
+    await page.goto(`${url}#charge_hi`);
+    await page.waitForFunction('window.__ukReady === true');
+    await page.locator('.uk-hud-prompt [data-uk-action]').first().click();
+    st = await status();
+    check(st.ok === 'true' && /USE_HEROIC_INTERVENTION: ok/.test(st.text), `${vp.name} heroic intervention used (${st.text})`);
+    await shot('charge_hi-answered');
+
+    // fight: army strip selects a unit; the unit card shows it; datasheet opens.
+    await page.goto(`${url}#fight`);
+    await page.waitForFunction('window.__ukReady === true');
+    if (vp.name === 'phone') await page.locator('[data-uk-hud-tab="army"]').click();
+    const unit = page.locator('.uk-strip-unit[data-uk-unit="U_WAZDAKKA_GUTSMEK_A"]');
+    await unit.click();
+    if (vp.name === 'phone') check((await page.locator('.uk-hud').getAttribute('data-uk-tab-active')) === 'unit', 'phone: selecting a unit switches to the Unit tab');
+    check(/Wazdakka/.test((await page.locator('.uk-unit-card').first().textContent()) ?? ''), `${vp.name} unit card shows the selected unit`);
+    await page.locator('.uk-unit-card [data-uk-toggle="uk-open"]').click();
+    check((await page.locator('.uk-unit-card .uk-datasheet').count()) === 1, `${vp.name} datasheet opens`);
+    await shot('fight-datasheet');
+
+    // command: stratagem list (phone: tab), then the log / dice tabs.
+    await page.goto(`${url}#command`);
+    await page.waitForFunction('window.__ukReady === true');
+    if (vp.name === 'phone') {
+      await page.locator('[data-uk-hud-tab="stratagems"]').click();
+      check(await page.locator('.uk-strat-list').first().isVisible(), 'phone: Stratagems tab shows the list');
+      await shot('command-stratagems');
+      await page.locator('[data-uk-hud-tab="missions"]').click();
+      await shot('command-missions');
+    }
+    await page.locator('[data-uk-hud-tab="dice"]').click();
+    check(await page.locator('.uk-dice-log').first().isVisible(), `${vp.name} dice tab shows the dice log`);
+    await shot('command-dice');
+
+    // gallery
+    await page.goto(`${url}#gallery`);
+    await page.waitForFunction('window.__ukReady === true');
+    const variants = new Set<string>();
+    const cards = page.locator('.demo-card');
+    for (let i = 0; i < (await cards.count()); i++) variants.add((await cards.nth(i).getAttribute('data-variant')) ?? '');
+    check(['stratagem', 'dice', 'choose', 'confirm', 'multi', 'assign', 'board'].every((v) => variants.has(v)), `${vp.name} gallery covers the 7 variants (${[...variants].join(',')})`);
+    check((await page.locator('.demo-dialogs tbody tr').count()) === 33, `${vp.name} gallery lists 33 dialogs`);
+    await shot('gallery');
+
+    check(errors.length === 0, `${vp.name} no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}
+process.stdout.write(`screenshots: ${out}\n`);
+if (failures.length) {
+  process.stdout.write(`${failures.length} failure(s)\n`);
+  process.exit(1);
+}
+process.stdout.write('ui-kit e2e: all checks passed\n');

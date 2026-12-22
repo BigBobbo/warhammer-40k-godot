@@ -36,7 +36,7 @@ const BUNDLE_V1 = { ...BUNDLE, version: 1 };
 // The COMMAND entry runs the real 2.10 missions (Y1) and hits Godot's hash point; with the Ork codex
 // (item 3.2) merged, the unrecorded END_COMMAND and the whole first MOVEMENT phase (actions 30-99) replay
 // hash-exact too, and the replay stops entering SHOOTING (no ported handler yet).
-const COMMAND_ENTRY_STOP = /no handler to enter SHOOTING \(Godot entered it after action 99 \(CONFIRM_UNIT_MOVE\) \+ unrecorded END_MOVEMENT\)/;
+const FIGHT_ENTRY_STOP = /no handler to enter FIGHT \(Godot entered it after action 109 \(SKIP_CHARGE\) \+ unrecorded END_CHARGE\)/;
 
 test('sources: bundle v1, bundle v2 and diff goldens normalize to the same game (actions, phase changes, hashes)', () => {
   const a = fromBundle(BUNDLE_V1, 'bundle v1');
@@ -60,13 +60,14 @@ test('sources: bundle v1, bundle v2 and diff goldens normalize to the same game 
 
 test('engine mode: setup phases replay hash-exact through REDEPLOYMENT entry with the Ork codex hooks (Waaagh! Effigy)', () => {
   // Diff goldens (GameState hash only): every setup action and phase change through the COMMAND (2.11) entry (real 2.10 missions),
-  // then COMMAND and the first MOVEMENT phase (Ork codex, item 3.2), up to the SHOOTING entry.
+  // then COMMAND and the first MOVEMENT phase (Ork codex, item 3.2), SHOOTING (2.13, unrecorded END_SHOOTING)
+  // and CHARGE (unrecorded END_CHARGE), up to the FIGHT entry.
   const gold = fromDiffGoldens(GOLD, 'gold');
   const g = replay(gold, { mode: 'engine', ctx: engineContextFor(gold), beforeAction: (s) => void applyTokenLoadoutStamping(s) });
-  assert.equal(g.actionsReplayed, 100, formatReport(g));
-  assert.equal(g.phaseChangesMatched, 6);
+  assert.equal(g.actionsReplayed, 110, formatReport(g));
+  assert.equal(g.phaseChangesMatched, 8);
   assert.equal(g.stop?.reason, 'no_handler');
-  assert.match(g.stop!.detail, COMMAND_ENTRY_STOP);
+  assert.match(g.stop!.detail, FIGHT_ENTRY_STOP);
   // Bundle v2 (both hashes): the codex modules (Waaagh! Effigy) and the mission core's
   // phase_completed listener (objective control) make every hidden write Godot made, so the
   // bundle enters COMMAND (real 2.10 missions) with the main hash, RNG counter and extended hash exact.
@@ -74,19 +75,19 @@ test('engine mode: setup phases replay hash-exact through REDEPLOYMENT entry wit
   const r = replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s) });
   assert.equal(r.status, 'stopped');
   // DEPLOY_UNIT x22 + PLACE_IN_RESERVES x6 + ROLL_OFF_FIRST_TURN + CONFIRM_FIRST_TURN (actions 0-29),
-  // then COMMAND (DECLINE_COMMAND_REROLL) and MOVEMENT (actions 30-99).
-  assert.equal(r.actionsReplayed, 100, formatReport(r));
-  assert.equal(r.phaseChangesMatched, 6);
+  // then COMMAND (DECLINE_COMMAND_REROLL) and MOVEMENT (actions 30-99), SHOOTING and CHARGE (actions 100-109).
+  assert.equal(r.actionsReplayed, 110, formatReport(r));
+  assert.equal(r.phaseChangesMatched, 8);
   assert.equal(r.stop?.reason, 'no_handler');
-  assert.match(r.stop!.detail, COMMAND_ENTRY_STOP);
+  assert.match(r.stop!.detail, FIGHT_ENTRY_STOP);
   assert.equal(r.totalActions, 876);
   assert.equal(r.actionTypes.DEPLOY_UNIT, 22);
   // Taking objective control from Godot's recording instead changes nothing: the engine already wrote it.
   const assist = recordedPathAssist(source, ['mission_manager.objective_control_state']);
   const a = replay(source, { mode: 'engine', ctx: engineContextFor(source), beforeAction: (s) => void applyTokenLoadoutStamping(s), atHashPoint: (s, st) => assist.apply(s, st) });
-  assert.equal(a.actionsReplayed, 100, formatReport(a));
-  assert.equal(a.phaseChangesMatched, 6);
-  assert.match(a.stop!.detail, COMMAND_ENTRY_STOP);
+  assert.equal(a.actionsReplayed, 110, formatReport(a));
+  assert.equal(a.phaseChangesMatched, 8);
+  assert.match(a.stop!.detail, FIGHT_ENTRY_STOP);
   // Without the codex modules the state hash itself differs on REDEPLOYMENT entry (the Waaagh! Effigy flags).
   const bare = replay(gold, { mode: 'engine', ctx: engineContextFor(gold, { codex: new CodexHooks() }), beforeAction: (s) => void applyTokenLoadoutStamping(s) });
   assert.equal(bare.actionsReplayed, 27, formatReport(bare));
@@ -113,22 +114,25 @@ test('engine mode, assisted with the recorded codex writes: every setup action a
   };
   const strict = run(true).r;
   assert.equal(strict.stop?.reason, 'no_handler', formatReport(strict));
-  assert.equal(strict.actionsReplayed, 100, formatReport(strict));
-  assert.equal(strict.phaseChangesMatched, 6);
+  assert.equal(strict.actionsReplayed, 110, formatReport(strict));
+  assert.equal(strict.phaseChangesMatched, 8);
   const { a: assist, r } = run(false);
   // actions 0-29 (deployment, ROLL_OFF_FIRST_TURN, CONFIRM_FIRST_TURN); DEPLOYMENT, REDEPLOYMENT,
-  // FIRST_TURN_ROLLOFF (RNG counter 1 checked), SCOUT, COMMAND and MOVEMENT entries, the MOVEMENT actions 30-99;
-  // stops entering SHOOTING (no ported handler).
-  assert.equal(r.actionsReplayed, 100, formatReport(r));
-  assert.equal(r.phaseChangesMatched, 6);
+  // FIRST_TURN_ROLLOFF (RNG counter 1 checked), SCOUT, COMMAND, MOVEMENT, SHOOTING and CHARGE entries, the actions 30-109;
+  // stops entering FIGHT (no ported handler).
+  assert.equal(r.actionsReplayed, 110, formatReport(r));
+  assert.equal(r.phaseChangesMatched, 8);
   assert.equal(r.stop?.reason, 'no_handler');
-  assert.match(r.stop!.detail, COMMAND_ENTRY_STOP);
+  assert.match(r.stop!.detail, FIGHT_ENTRY_STOP);
   // the only hidden write Godot recorded: OrkAbilities11e.on_phase_transition -> _apply_permanent_states
   // (Waaagh! Effigy); the engine's Ork hook now makes the same write, so applying it changes nothing
   assert.equal(assist.log[0].phase, Phase.REDEPLOYMENT);
   // Reaching the COMMAND hash point now (real 2.10 missions), the assist also supplies the Ork battleline
   // grant (OrkArmyRules11e, item 3.2) written in COMMAND; nothing else.
-  assert.ok(assist.log.slice(1).every((l) => l.phase === Phase.COMMAND), JSON.stringify(assist.log.map((l) => l.phase)));
+  // Past COMMAND (SHOOTING 2.13 and CHARGE ported), the goldens' residual also holds Godot's SHOOTING entry
+  // in_engagement refresh and the CHARGE entry clearing Advance-and-Shoot; the unassisted run above is
+  // hash-exact through both, so the engine makes those writes itself and the assist changes nothing there.
+  assert.deepEqual(assist.log.map((l) => l.phase), [Phase.REDEPLOYMENT, Phase.COMMAND, Phase.SHOOTING, Phase.CHARGE]);
   assert.deepEqual([...new Set(assist.log[0].ops.map((o) => o.segs[1]))], ['U_STOMPA_A']);
 });
 
@@ -225,8 +229,8 @@ test('CLI prints one progress line per file and a summary', () => {
   const out = execFileSync(process.execPath, [cli, fileURLToPath(fixture('replay-bundle-asym-1001.json.gz')), fileURLToPath(fixture('godot-diff-goldens-asym-1001.json.gz'))], { encoding: 'utf8' });
   const lines = out.trim().split('\n');
   assert.equal(lines.length, 3);
-  assert.match(lines[0], /^replay-bundle-asym-1001\.json\.gz \[engine, w40k-replay-bundle v2\]: 100\/876 actions, 6 phase changes.* in SHOOTING \(8\): no_handler: no handler to enter SHOOTING/);
-  assert.match(lines[1], /^godot-diff-goldens-asym-1001\.json\.gz .*: 100\/876 actions, 6 phase changes.* in SHOOTING \(8\): no_handler: no handler to enter SHOOTING/);
+  assert.match(lines[0], /^replay-bundle-asym-1001\.json\.gz \[engine, w40k-replay-bundle v2\]: 110\/876 actions, 8 phase changes.* in FIGHT \(10\): no_handler: no handler to enter FIGHT/);
+  assert.match(lines[1], /^godot-diff-goldens-asym-1001\.json\.gz .*: 110\/876 actions, 8 phase changes.* in FIGHT \(10\): no_handler: no handler to enter FIGHT/);
   assert.match(lines[2], /2 files: 0 complete, 2 stopped/);
   const json = JSON.parse(execFileSync(process.execPath, [cli, '--mode=recorded', '--json', fileURLToPath(fixture('godot-diff-goldens-asym-1001.json.gz'))], { encoding: 'utf8' }));
   assert.equal(json[0].status, 'complete');

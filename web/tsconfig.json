@@ -6,6 +6,7 @@
     { "path": "./packages/ai" },
     { "path": "./packages/sim" },
     { "path": "./packages/whatif" },
-    { "path": "./packages/board" }
+    { "path": "./packages/board" },
+    { "path": "./packages/ui-kit" }
   ]
 }

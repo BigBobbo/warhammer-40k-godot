@@ -1,0 +1,331 @@
+// @w40k/ui-kit on cf_g01 engine states (test/scenarios.ts), rendered into a
+// happy-dom document. Each panel's markup is pinned by an HTML snapshot
+// (test/__snapshots__/<scenario>.<panel>.html; UPDATE_SNAPSHOTS=1 rewrites
+// them), and the behaviour is checked against the engine: every action a
+// prompt / panel hands to onAction is dispatched on a copy of the state and
+// must succeed.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Window } from 'happy-dom';
+import { cloneValue, dispatch } from '@w40k/engine/core';
+import type { Action } from '@w40k/engine/core';
+import { engineContextFor } from '@w40k/engine/replay';
+import { getVpSummary } from '@w40k/engine/missions/primary';
+import { getActiveMissions } from '@w40k/engine/missions/secondary';
+import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
+import { Phase, phaseName } from '@w40k/engine/state';
+import { DIALOGS, NOT_DIALOGS, dialogById, dialogForAction } from '../src/dialogs.ts';
+import { mountHud } from '../src/hud.ts';
+import { unitCardView } from '../src/unit-card.ts';
+import type { Hud } from '../src/hud.ts';
+import { mountPrompt, pendingRequests, promptHtml, requestFromResult } from '../src/prompt.ts';
+import type { DecisionRequest } from '../src/prompt.ts';
+import type { UiEvents, UiModel } from '../src/model.ts';
+import { redispatch, scenarios } from './scenarios.ts';
+import { recordedPoints } from './fixture.ts';
+import { phaseBarView } from '../src/phase-bar.ts';
+import type { Scenario } from './scenarios.ts';
+
+const SNAP_DIR = fileURLToPath(new URL('./__snapshots__/', import.meta.url));
+const DIALOG_DIR = fileURLToPath(new URL('../../../../40k/dialogs/', import.meta.url));
+
+function snapshot(name: string, html: string): void {
+  const file = `${SNAP_DIR}${name}.html`;
+  const pretty = html.replace(/></g, '>\n<').trim() + '\n';
+  if (process.env.UPDATE_SNAPSHOTS === '1' || !existsSync(file)) {
+    mkdirSync(SNAP_DIR, { recursive: true });
+    writeFileSync(file, pretty);
+    return;
+  }
+  assert.equal(pretty, readFileSync(file, 'utf8'), `snapshot ${name} differs (UPDATE_SNAPSHOTS=1 to accept)`);
+}
+
+function documentOf(width = 1440, height = 900): { win: Window; host: HTMLElement } {
+  const win = new Window({ width, height });
+  const host = win.document.createElement('div');
+  win.document.body.appendChild(host);
+  return { win, host: host as unknown as HTMLElement };
+}
+
+function modelFor(sc: Scenario): UiModel {
+  const { ctx } = scenarios();
+  return { ctx, state: sc.state, viewer: sc.viewer, log: sc.log, selectedUnitId: sc.selectedUnitId };
+}
+
+function mounted(id: string, width = 1440): { sc: Scenario; hud: Hud; actions: Action[]; selected: Array<string | null>; win: Window } {
+  const sc = scenarios().scenarios.find((s) => s.id === id)!;
+  const { win, host } = documentOf(width);
+  const actions: Action[] = [];
+  const selected: Array<string | null> = [];
+  const events: UiEvents = { onAction: (a) => actions.push(a), onSelectUnit: (u) => selected.push(u) };
+  const hud = mountHud(host, modelFor(sc), events);
+  return { sc, hud, actions, selected, win };
+}
+
+const click = (el: Element | null): void => {
+  assert.ok(el, 'element to click');
+  (el as unknown as HTMLElement).click();
+};
+
+/** The engine accepts the action on a copy of the state. */
+function accepted(sc: Scenario, a: Action, human = false): void {
+  const { source } = scenarios();
+  const ctx = human ? engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } }) : engineContextFor(source);
+  const r = dispatch(ctx, cloneValue(sc.state), a);
+  assert.equal(r.success, true, `${a.type} rejected: ${r.error ?? (r.errors ?? []).join('; ')}`);
+}
+
+// ── dialogs table ────────────────────────────────────────────────────────
+
+test('DIALOGS maps each of the 33 Godot dialogs (40k/dialogs minus the plan tools) to one variant', () => {
+  const files = readdirSync(DIALOG_DIR).filter((f) => f.endsWith('.gd')).map((f) => f.slice(0, -3));
+  const expected = files.filter((f) => !NOT_DIALOGS.includes(f)).sort();
+  assert.equal(expected.length, 33);
+  assert.deepEqual(DIALOGS.map((d) => d.id).sort(), expected);
+  assert.equal(new Set(DIALOGS.map((d) => d.id)).size, 33);
+  for (const d of DIALOGS) {
+    assert.ok(['confirm', 'choose', 'multi', 'stratagem', 'assign', 'dice', 'board'].includes(d.variant), d.id);
+    for (const t of [...d.use, ...d.decline]) assert.ok(dialogForAction(t) !== null, `${t} (${d.id}) resolves to a dialog`);
+  }
+});
+
+// ── prompts from engine state ───────────────────────────────────────────
+
+test('command: the battle-shock prompt offers the queued test and INSANE BRAVERY; both are accepted by the engine', () => {
+  const { sc, hud, actions } = mounted('command');
+  const req = hud.panels.prompt.request();
+  assert.equal(req?.dialog, 'BattleShockSequenceDialog');
+  assert.equal(req?.variant, 'dice');
+  const buttons = hud.panels.prompt.el.querySelectorAll('[data-uk-action]');
+  assert.equal(buttons.length, 2);
+  for (const b of buttons) click(b);
+  assert.deepEqual(actions.map((a) => a.type), ['BATTLE_SHOCK_TEST', 'USE_STRATAGEM']);
+  for (const a of actions) accepted(sc, a);
+  snapshot('command.prompt', hud.panels.prompt.el.innerHTML);
+  // The secondary card review is the second pending request.
+  const reqs = pendingRequests(scenarios().ctx, sc.state);
+  assert.deepEqual(reqs.map((r) => r.dialog), ['BattleShockSequenceDialog', 'SecondaryMissionReviewDialog']);
+  for (const o of reqs[1].options) accepted(sc, o.action);
+});
+
+test('movement_window: the open Fire Overwatch window renders one option per target, and use / decline are accepted', () => {
+  const { sc, hud, actions } = mounted('movement_window');
+  const req = hud.panels.prompt.request()!;
+  assert.equal(req.dialog, 'StratagemDialog');
+  assert.equal(req.variant, 'stratagem');
+  const pend = sc.state.phase_state.base._window_pending;
+  const targets = pend.offers.reduce((n: number, o: { targets: unknown[] }) => n + o.targets.length, 0);
+  assert.equal(req.options.length, targets);
+  assert.ok(targets >= 2);
+  const btns = [...hud.panels.prompt.el.querySelectorAll('[data-uk-action]')];
+  assert.equal(btns.length, targets + 1, 'one button per target + decline');
+  click(btns[0]);
+  click(btns[btns.length - 1]);
+  assert.equal(actions[0].type, 'USE_WINDOW_STRATAGEM');
+  assert.equal(actions[0].stratagem_id, 'fire_overwatch_11e');
+  assert.equal(actions[1].type, 'DECLINE_WINDOW_STRATAGEM');
+  for (const a of actions) accepted(sc, a, true);
+  assert.match(hud.panels.prompt.el.textContent ?? '', /FIRE OVERWATCH · 1 CP/);
+  snapshot('movement_window.prompt', hud.panels.prompt.el.innerHTML);
+});
+
+test('charge_reroll: the Command Re-roll prompt shows the 2D6 Godot rolled and its answers are accepted', () => {
+  const { sc, hud, actions } = mounted('charge_reroll');
+  const req = hud.panels.prompt.request()!;
+  assert.equal(req.dialog, 'CommandRerollDialog');
+  assert.deepEqual(req.dice?.[0].rolls.map((r) => r.value), [4, 2]);
+  assert.deepEqual([...hud.panels.prompt.el.querySelectorAll('.uk-die')].map((d) => d.textContent), ['4', '2']);
+  for (const b of hud.panels.prompt.el.querySelectorAll('[data-uk-action]')) click(b);
+  assert.deepEqual(actions.map((a) => a.type), ['USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL']);
+  for (const a of actions) accepted(sc, a);
+  snapshot('charge_reroll.prompt', hud.panels.prompt.el.innerHTML);
+});
+
+test('charge_hi: the Heroic Intervention template becomes one option per eligible unit, each accepted', () => {
+  const { sc, hud, actions } = mounted('charge_hi');
+  const req = hud.panels.prompt.request()!;
+  assert.equal(req.dialog, 'HeroicInterventionDialog');
+  const eligible = heroicInterventionEligibleUnits11e(scenarios().ctx, sc.state, 2);
+  assert.equal(req.options.length, eligible.length);
+  assert.ok(eligible.length >= 2);
+  for (const b of hud.panels.prompt.el.querySelectorAll('[data-uk-action]')) click(b);
+  assert.equal(actions.length, eligible.length + 1);
+  assert.deepEqual(actions.slice(0, -1).map((a) => a.unit_id), eligible.map((e) => e.unit_id));
+  assert.equal(actions[actions.length - 1].type, 'DECLINE_HEROIC_INTERVENTION');
+  for (const a of actions) accepted(sc, a);
+  snapshot('charge_hi.prompt', hud.panels.prompt.el.innerHTML);
+});
+
+test('requestFromResult: the CHARGE_ROLL result (awaiting_reroll) raises the re-roll prompt with its dice; both answers are accepted', () => {
+  const { state, result, action, ctx } = redispatch(306);
+  assert.equal(result.success, true);
+  assert.equal(action.type, 'CHARGE_ROLL');
+  const req = requestFromResult(state, result.action ?? action, result.result as never);
+  assert.ok(req);
+  assert.equal(req.dialog, 'CommandRerollDialog');
+  assert.deepEqual(req.dice?.[0].rolls.map((r) => r.value), [4, 2]);
+  for (const a of [req.options[0].action, req.decline!.action]) {
+    const r = dispatch(ctx, cloneValue(state), a);
+    assert.equal(r.success, true, `${a.type}: ${r.error ?? ''}`);
+  }
+  assert.equal(requestFromResult(state, { type: 'X' }, { success: true }), null);
+});
+
+test('requestFromResult: epic challenge and sequential pause results (Godot FightPhase / ShootingPhase payloads)', () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'fight')!;
+  const epic = requestFromResult(sc.state, { type: 'SELECT_FIGHTER', player: 1 }, { trigger_epic_challenge: true, epic_challenge_unit_id: 'U_CUSTODIAN_GUARD_B', epic_challenge_player: 1 })!;
+  assert.deepEqual([epic.options[0].action, epic.decline!.action], [
+    { type: 'USE_EPIC_CHALLENGE', unit_id: 'U_CUSTODIAN_GUARD_B', player: 1 },
+    { type: 'DECLINE_EPIC_CHALLENGE', unit_id: 'U_CUSTODIAN_GUARD_B', player: 1 },
+  ]);
+  const seq = requestFromResult(sc.state, { type: 'SHOOT', player: 1, actor_unit_id: 'U_PROSECUTORS_A' }, { sequential_pause: true, remaining_weapons: [{}], dice: [{ context: 'to_hit', rolls: [6, 2, 3], threshold: 3, successes: 2 }] })!;
+  assert.deepEqual(seq.options.map((o) => o.action.type), ['CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT']);
+  assert.equal(seq.dice?.[0].rolls.length, 3);
+});
+
+test('a prompt for the other seat shows a waiting line and no answers', () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'charge_hi')!;
+  const req = pendingRequests(scenarios().ctx, sc.state)[0];
+  const r = promptHtml(req, 1);
+  assert.equal(r.actions.length, 0);
+  assert.match(r.html, /Waiting for Player 2/);
+});
+
+test('multi and assign variants build their answer from the picks (component behaviour, request built by hand)', () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'fight')!;
+  const { host } = documentOf();
+  const got: Action[] = [];
+  const ids = Object.keys(sc.state.units).filter((u) => sc.state.units[u].owner === 2).slice(0, 3);
+  const multi: DecisionRequest = {
+    key: 'k',
+    dialog: 'MarkedForDeathDialog',
+    variant: 'multi',
+    player: 1,
+    title: 'Marked for Death',
+    options: ids.map((id) => ({ id, label: id, action: { type: 'X' } })),
+    pick: { min: 2, max: 2, submit: (picked) => ({ type: 'RESOLVE_MARKED_FOR_DEATH', player: 2, alpha_targets: picked.slice(0, 1), gamma_target: picked[1] }) },
+  };
+  const p = mountPrompt(host, modelFor(sc), { onAction: (a) => got.push(a) }, multi);
+  const boxes = [...p.el.querySelectorAll('input[data-uk-pick]')] as unknown as HTMLInputElement[];
+  boxes[0].checked = true;
+  click(p.el.querySelector('[data-uk-submit="pick"]'));
+  assert.equal(got.length, 0, 'below min: nothing sent');
+  boxes[2].checked = true;
+  click(p.el.querySelector('[data-uk-submit="pick"]'));
+  assert.deepEqual(got[0], { type: 'RESOLVE_MARKED_FOR_DEATH', player: 2, alpha_targets: [ids[0]], gamma_target: ids[2] });
+  p.destroy();
+  assert.equal(host.children.length, 0);
+});
+
+test('requests are classified by the dialog table', () => {
+  assert.equal(dialogForAction('USE_COMMAND_REROLL')?.id, 'CommandRerollDialog');
+  assert.equal(dialogForAction('DECLINE_HEROIC_INTERVENTION')?.id, 'HeroicInterventionDialog');
+  assert.equal(dialogById('StratagemDialog')?.variant, 'stratagem');
+  assert.equal(dialogForAction('DECLARE_CHARGE'), null, 'board actions raise no prompt');
+});
+
+// ── panels ──────────────────────────────────────────────────────────────
+
+test('unit card: stats, wounds and weapons of the selected unit; the datasheet toggle expands it', () => {
+  const { sc, hud } = mounted('fight');
+  const el = hud.panels.unit.el;
+  const unit = sc.state.units[sc.selectedUnitId!];
+  assert.match(el.textContent ?? '', new RegExp(unit.meta.name));
+  assert.equal(el.querySelector('.uk-datasheet'), null);
+  click(el.querySelector('[data-uk-toggle="uk-open"]'));
+  assert.ok(el.querySelector('.uk-datasheet'), 'datasheet open');
+  for (const w of unit.meta.weapons ?? []) assert.match(el.textContent ?? '', new RegExp(String(w.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  snapshot('fight.unit', el.innerHTML);
+});
+
+test('unit card: melee carriers from get_unit_melee_weapons; rendering never writes to the state', () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'fight')!;
+  const before = JSON.stringify(sc.state);
+  const v = unitCardView(modelFor(sc), 'U_WAZDAKKA_GUTSMEK_A');
+  const melee = v.weapons.filter((w) => w.type === 'Melee');
+  assert.ok(melee.length >= 2);
+  for (const w of melee) assert.equal(w.carriers, 1, w.name);
+  for (const w of v.weapons.filter((x) => x.type === 'Ranged')) assert.equal(w.carriers, 1, w.name);
+  assert.equal(JSON.stringify(sc.state), before, 'state unchanged by the loadout queries');
+});
+
+test('phase bar + army strip: current phase, CP / VP per player, strip click selects the unit', () => {
+  const { sc, hud, selected } = mounted('charge_reroll');
+  const bar = hud.panels.phaseBar.el;
+  assert.equal(bar.querySelector('.uk-step.uk-current')?.textContent?.toUpperCase(), phaseName(sc.state.meta.phase));
+  for (const p of ['1', '2']) assert.match(bar.querySelector(`[data-uk-player="${p}"]`)?.textContent ?? '', new RegExp(`${sc.state.players[p].cp} CP`));
+  const vp = getVpSummary(sc.state);
+  assert.ok(vp);
+  click(hud.panels.army.el.querySelector('[data-uk-unit="U_WAZDAKKA_GUTSMEK_A"]'));
+  assert.deepEqual(selected, ['U_WAZDAKKA_GUTSMEK_A']);
+  snapshot('charge_reroll.phase-bar', bar.innerHTML);
+  snapshot('charge_reroll.army', hud.panels.army.el.innerHTML);
+});
+
+test('phase bar: the End button comes from the phase\'s own offers (ShootingPhase handler availableActions on a recorded state)', () => {
+  const { points } = recordedPoints();
+  const p = points.find((x) => Number(x.state.meta?.phase) === Phase.SHOOTING && x.stepInfo.kind === 'action')!;
+  const v = phaseBarView({ ctx: scenarios().ctx, state: p.state, viewer: Number(p.state.meta.active_player) });
+  assert.equal(v.endAction?.type, 'END_SHOOTING');
+});
+
+test('stratagems: the viewer\'s list with CP, usable ones emit USE_STRATAGEM', () => {
+  const { sc, hud, actions } = mounted('command');
+  const el = hud.panels.stratagems.el;
+  assert.match(el.textContent ?? '', new RegExp(`${sc.state.players[String(sc.viewer)].cp} CP`));
+  assert.ok(el.querySelectorAll('li').length > 3);
+  const usable = [...el.querySelectorAll('[data-uk-action]')].filter((b) => !b.hasAttribute('disabled'));
+  assert.ok(usable.length >= 1, 'some stratagem usable');
+  for (const b of usable) click(b);
+  assert.equal(actions.length, usable.length);
+  assert.ok(actions.every((a) => a.type === 'USE_STRATAGEM'));
+  snapshot('command.stratagems', el.innerHTML);
+});
+
+test('secondaries: each player\'s active cards and VP', () => {
+  const { sc, hud } = mounted('command');
+  const el = hud.panels.secondaries.el;
+  for (const p of [1, 2]) {
+    const active = getActiveMissions(sc.state, p);
+    assert.ok(active.length >= 1, `P${p} has active cards`);
+    for (const m of active) assert.ok(el.querySelector(`[data-uk-player="${p}"] [data-uk-mission="${m.id}"]`), `P${p} ${m.id}`);
+    const vps = getVpSummary(sc.state);
+    const line = p === 1 ? vps.player1 : vps.player2;
+    assert.equal(el.querySelector(`[data-uk-player="${p}"] .uk-vp`)?.textContent, `${Number(line.total)} VP`);
+  }
+  snapshot('command.secondaries', el.innerHTML);
+});
+
+test('game log + dice log: the recording\'s actions with the re-dispatched dice', () => {
+  const { sc, hud } = mounted('charge_reroll');
+  hud.tab('dice');
+  const log = hud.panels.log.el;
+  assert.ok(log.querySelectorAll('li').length > 10);
+  assert.match(log.textContent ?? '', /Charge roll for Custodian Guard Gamma/);
+  const dice = hud.panels.dice.el;
+  const last = sc.log.filter((e) => e.dice).slice(-1)[0];
+  assert.equal(last.type, 'CHARGE_ROLL');
+  assert.match(dice.textContent ?? '', /Custodian Guard/);
+  snapshot('charge_reroll.dice', dice.innerHTML);
+});
+
+test('hud: desktop vs phone layout, tabs, update() and destroy()', () => {
+  const desk = mounted('fight', 1440);
+  assert.ok(!desk.hud.el.classList.contains('uk-phone'));
+  assert.equal(desk.hud.panels.army.el.parentElement?.className, 'uk-hud-left');
+  const phone = mounted('fight', 390);
+  assert.ok(phone.hud.el.classList.contains('uk-phone'));
+  assert.ok(phone.hud.panels.army.el.parentElement?.classList.contains('uk-hud-army-sheet'));
+  click(phone.hud.el.querySelector('[data-uk-hud-tab="stratagems"]'));
+  assert.equal(phone.hud.el.getAttribute('data-uk-tab-active'), 'stratagems');
+  // update to another state re-renders every panel (and raises its prompt).
+  const next = scenarios().scenarios.find((s) => s.id === 'charge_hi')!;
+  phone.hud.update(modelFor(next));
+  assert.equal(phone.hud.panels.prompt.request()?.dialog, 'HeroicInterventionDialog');
+  assert.ok(phone.hud.el.classList.contains('uk-has-prompt'));
+  phone.hud.destroy();
+  assert.equal(phone.win.document.querySelector('.uk-hud'), null);
+});
