@@ -39,6 +39,7 @@ import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDri
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
 import { clearMovementIntent } from '../eval/turn-plan.ts';
 import { reactiveHandlerFor } from './reactive.ts';
+import { AiDecider } from '../reactive/decider.ts';
 
 /** AIPlayer.MAX_ACTIONS_PER_PHASE */
 export const MAX_ACTIONS_PER_PHASE = 200;
@@ -70,6 +71,13 @@ export interface DriverOptions {
   observer?: DispatchObserver;
   /** Safety bound on evaluateAndAct iterations of runGame (default 100000). */
   maxSteps?: number;
+  /**
+   * Install the AI's in-action Decider (src/reactive/decider.ts, e.g. the
+   * SecondaryMissionManager when-drawn interaction that drawMissionsToHand asks
+   * inside the draw) as engine.decider when the engine has none. Default true;
+   * false leaves engine.decider untouched.
+   */
+  installDecider?: boolean;
 }
 
 export type StepOutcome = 'acted' | 'deferred' | 'idle' | 'game_over';
@@ -101,6 +109,11 @@ export class AiDriver implements ScoutDriver {
     this.engine = o.engine;
     this.state = o.state;
     this.isAi = o.isAi ?? ((p) => this.engine.seats.isAi(p));
+    // AIPlayer._on_secondary_requires_interaction & co.: Godot's AI answers these inside the
+    // action; the engine asks ctx.decider (one per engine context, sharing this driver's memory).
+    if (o.installDecider !== false && (this.engine.decider === null || this.engine.decider === undefined)) {
+      this.engine.decider = new AiDecider({ mem: o.mem, data: o.data, abilityEffects: o.abilityEffects, loadout: o.loadout, engine: this.engine, isAi: this.isAi, log: o.log });
+    }
     registerAll();
   }
 
