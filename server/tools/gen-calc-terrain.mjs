@@ -22,7 +22,7 @@ import { fileURLToPath } from 'url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(here, '..', '..', '40k');
-const OUT = join(here, '..', 'public', 'calc', 'terrain-11e.mjs');
+const OUT = join(here, '..', '..', 'web', 'packages', 'data', 'src', 'terrain-11e.mjs');   // @w40k/data/terrain-11e (Phase 0 S7)
 const rd = (p) => JSON.parse(readFileSync(p, 'utf8'));
 const arr = (x) => (Array.isArray(x) ? x : Object.values(x)[0]);
 const r2 = (v) => Math.round(v * 100) / 100;

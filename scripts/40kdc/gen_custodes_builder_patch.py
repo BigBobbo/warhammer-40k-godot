@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Generate server/public/js/lib/custodes-codex-11e-data.mjs (WP-C46).
+"""Generate web/packages/data/src/codex/custodes-codex-11e-data.mjs (WP-C46).
 
 The browser army builder runs on the vendored @alpaca-software/40kdc-data
-bundle (server/public/js/vendor/40kdc-data.mjs), which predates Codex:
+bundle (web/packages/data/src/40kdc/40kdc-data.mjs), which predates Codex:
 Adeptus Custodes (11th edition): it lists the pre-codex detachments (Shield
 Host, Talons of the Emperor, ...) and none of the 13 codex detachments or
 their 29 enhancements. The game's own dataset (40k/data/40kdc/*.json, from
 the Wahapedia 11e codex import) has them. This script copies the codex
 detachment + enhancement records from the game's dataset into a small ES
-module that server/public/js/lib/data-patches.mjs injects at load time, the
+module that web/packages/builder-core/src/data-patches.mjs injects at load time, the
 same way the Speedwaaagh! enhancements are patched in — the minified vendor
 bundle and the game's data are left untouched.
 
@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "40k" / "data" / "40kdc"
-OUT = ROOT / "server" / "public" / "js" / "lib" / "custodes-codex-11e-data.mjs"
+OUT = ROOT / "web" / "packages" / "data" / "src" / "codex" / "custodes-codex-11e-data.mjs"
 
 DET_FIELDS = ["id", "name", "faction_id", "detachment_rule_id", "enhancement_ids", "stratagem_ids",
               "game_version", "detachment_points", "force_dispositions", "tags"]

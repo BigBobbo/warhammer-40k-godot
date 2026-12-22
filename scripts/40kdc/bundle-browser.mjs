@@ -1,19 +1,23 @@
 #!/usr/bin/env node
 // Build the browser artifacts for the army builder web app:
 //
-//  1. server/public/js/vendor/40kdc-data.js — the @alpaca-software/40kdc-data
+//  1. web/packages/data/src/40kdc/40kdc-data.mjs (@w40k/data/40kdc; before Phase 0 S8
+//     the builder's js/vendor/40kdc-data.mjs) — the @alpaca-software/40kdc-data
 //     package (dataset + roster/loadout/import engine) bundled as a single
 //     minified ES module, plus the package's RAW_DATA (the raw authored
 //     collections, needed for faction-scoped weapon resolution — the public
 //     Dataset API dedups shared ids first-wins).
 //
-//  2. server/public/js/lib/canon.mjs — the game-name canonicalization table
+//  2. web/packages/data/src/canon.mjs (@w40k/data/canon) — the game-name canonicalization table
 //     extracted from the game's .gd dispatch tables (exact-name ability /
 //     enhancement dispatch), so the browser emits the game's spellings.
 //
-//  3. server/public/js/lib/codex-11e-datasheets.mjs — the codex datasheet
+//  3. web/packages/data/src/codex/codex-11e-datasheets.mjs — the codex datasheet
 //     overlay (gen_codex_builder_patch.mjs), a diff of the game's data against
 //     the bundle written in step 1.
+//
+//  1b. web/packages/data/src/40kdc/chunks/*.json + load-raw.{browser,node}.mjs — RAW_DATA split
+//     out of the bundle written in step 1 (web/tools/data/split-40kdc.mjs, Phase 0 S10).
 //
 // Usage: cd scripts/40kdc && npm install && node bundle-browser.mjs
 //
@@ -34,8 +38,9 @@ const pkgJson = JSON.parse(readFileSync(
   join(dirname(pkgEntry), '..', 'package.json'), 'utf8'));
 const rawBundlePath = join(dirname(pkgEntry), 'data', 'bundle.generated.js');
 
-const outVendor = join(here, '..', '..', 'server', 'public', 'js', 'vendor', '40kdc-data.mjs');
-const outCanon = join(here, '..', '..', 'server', 'public', 'js', 'lib', 'canon.mjs');
+const DATA_SRC = join(here, '..', '..', 'web', 'packages', 'data', 'src');
+const outVendor = join(DATA_SRC, '40kdc', '40kdc-data.mjs');
+const outCanon = join(DATA_SRC, 'canon.mjs');
 
 // ---------------------------------------------------------------------------
 // 1. Vendor bundle
@@ -76,6 +81,13 @@ const result = await esbuild.build({
 const vendorBytes = Object.values(result.metafile.outputs)[0]?.bytes ?? 0;
 console.log(`WROTE ${outVendor} (${(vendorBytes / 1024 / 1024).toFixed(2)} MB, v${pkgJson.version})`);
 
+// 1b. Split RAW_DATA out of the bundle into JSON chunks (Phase 0 S10): web/packages/data/src/40kdc/chunks/*.json,
+// loaded through #40kdc-raw (fetch in the browser, fs in Node) with a top-level await. The splitter is
+// deterministic, so this regeneration rewrites the committed files byte for byte; it throws (and leaves the
+// unsplit bundle in place) if RAW_DATA reassembled from the chunks does not hash equal to the embedded one.
+const { split: split40kdc } = await import(pathToFileURL(join(here, '..', '..', 'web', 'tools', 'data', 'split-40kdc.mjs')).href);
+split40kdc({ bundle: outVendor });
+
 // ---------------------------------------------------------------------------
 // 2. Game-name canon table (same extraction generate-armies.mjs uses).
 const { buildCanonEntries } = await import(pathToFileURL(join(here, 'lib.mjs')).href);
@@ -90,7 +102,7 @@ writeFileSync(outCanon, canonSrc);
 console.log(`WROTE ${outCanon} (${entries.length} entries)`);
 
 // ---------------------------------------------------------------------------
-// 3. Codex datasheet overlay (server/public/js/lib/codex-11e-datasheets.mjs):
+// 3. Codex datasheet overlay (web/packages/data/src/codex/codex-11e-datasheets.mjs):
 // the records the game's 40k/data/40kdc has differently from the bundle just
 // written (Wahapedia codex import, local patches). It is a diff against THIS
 // bundle, so refresh it whenever the bundle changes (WP-W3).

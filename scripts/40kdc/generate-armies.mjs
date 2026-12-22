@@ -8,7 +8,7 @@
 // extracted 11e data in 40k/data/40kdc/.
 //
 // The conversion primitives (weapon/ability/statline conversion, model array
-// building, name canonicalization) live in server/public/js/lib/gameformat.mjs
+// building, name canonicalization) live in web/packages/builder-core/src/gameformat.mjs
 // and are shared with the browser army builder — change them there.
 //
 // Usage: node generate-armies.mjs [file.json ...]   (default: all in 40k/armies)
@@ -22,7 +22,7 @@ import {
   createConverter, normalizeQuotes, weaponBaseName,
   FACTION_IDS, UNIT_ALIASES, WEAPON_ALIASES_SRC, ALLIED_FACTIONS, DEFAULT_DATA_SOURCE,
   bareEnhancementName, compositionCounts,
-} from '../../server/public/js/lib/gameformat.mjs';
+} from '../../web/packages/builder-core/src/gameformat.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Stamped into every regenerated file's faction block. Shared with the
