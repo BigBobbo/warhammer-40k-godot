@@ -20,6 +20,7 @@
 //     src/data/army/listbuild/sm-detachments-a.ts (the army loader calls it);
 //     the hook delegates to it.
 
+import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
 import { playerDetachmentKeys, playerDetachments } from '../../data/army/army-detachments.ts';
 import { applyListBuild as listBuildA } from '../../data/army/listbuild/sm-detachments-a.ts';
@@ -34,7 +35,7 @@ import type { DiceRng } from '../../rules/dice.ts';
 import { stratagemRules } from '../../stratagems/deps.ts';
 import { ledgerHas, ledgerSetDiffs } from '../ledgers.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
-import { PH, activePlayer, attachedGroupIds, battleRound, currentPhase, gbool, gint, gstr, groupLabel, groupTargetEntry, hasKeyword, headId, inPlaceDiffs, isAlive, setFlagDiffs, unit, unitName, units } from '../common.ts';
+import { PH, activePlayer, attachedGroupIds, battleRound, currentPhase, gbool, gint, gstr, groupLabel, groupTargetEntry, hasKeyword, headId, inPlaceDiffs, isAlive, setFlagDiffs, unit, unitName, units, ADEPTUS_ASTARTES, forFaction } from '../common.ts';
 import type { Dict } from '../common.ts';
 import {
   DOCTRINES,
@@ -1063,12 +1064,12 @@ export function registerSmDetachmentsA(codex: CodexHooks): CodexHooks {
   codex.register('snap_block_reason', (env, t) => snapBlockReason(env.state, t), `${S}.snap_block_reason`);
   codex.register('scouts_distance', (env, u) => scoutsDistance(env.state, u), `${S}.scouts_distance`);
   codex.register('detection_range_bonus', (env, u) => detectionRangeBonus(env.state, u), `${S}.detection_range_bonus`);
-  codex.register('on_phase_transition', (env, from, to) => onPhaseTransition(env, from, to), `${S}.on_phase_transition`);
+  codex.register('on_phase_transition', forFaction(ADEPTUS_ASTARTES, (env, from: number, to: number) => onPhaseTransition(env, from, to)), `${S}.on_phase_transition`);
   codex.register('on_command_phase_end', (env, player) => onCommandPhaseEnd(env, player), `${S}.on_command_phase_end`);
   codex.register('on_movement_phase_end', (env, player) => onMovementPhaseEnd(env, player), `${S}.on_movement_phase_end`);
   codex.register('window_offers', (env, player, windowId, ctx) => windowOffers(env, player, windowId, ctx), `${S}.window_offers`);
-  codex.register('phase_start_entries', (env, phase) => phaseStartEntries(env, phase), `${S}.phase_start_entries`);
+  codex.register('phase_start_entries', (env, phase, existing) => phaseStartEntries(env, phase, (existing ?? []) as never), `${S}.phase_start_entries`);
   // StratagemManager.gd:1347: every remaining sm11e_rule_ id comes here (Narthecis is SMDetachmentsB's, called first).
-  codex.register('use_rule_offer', (env, player, sid, target, ctx) => (sid.startsWith(RULE_PREFIX) ? useRuleOffer(env, player, sid, target, ctx) : undefined), `${S}.use_rule_offer`);
+  codex.register('use_rule_offer', (env, player, sid, target, ctx) => (sid.startsWith(RULE_PREFIX) ? selfApplied(useRuleOffer(env, player, sid, target, ctx)) : undefined), `${S}.use_rule_offer`);
   return codex;
 }

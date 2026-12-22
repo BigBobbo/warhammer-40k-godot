@@ -29,3 +29,16 @@ export interface SmCodexGroup extends CodexStratagemGroup {
   disembarkWithin?(env: HookEnv, unitId: string): boolean;
   restrictFightCandidates?(env: HookEnv, player: number, candidates: unknown[]): unknown[];
 }
+
+/**
+ * Mark a successful datasheet-ability use() / detachment use_rule_offer()
+ * result as applied by the module: Godot's SMAbilitiesA/B/C.use and
+ * SMDetachmentsA/B.use_rule_offer write their diffs to GameState themselves
+ * (e.g. SMAbilitiesC.gd:1584-1586) before returning them, so a later offer in
+ * the same window reads them. StratagemManager's TS port (stratagems/use.ts)
+ * applies a self_applied result through the action's Tx at once.
+ */
+export function selfApplied<T>(r: T): T {
+  if (r !== null && typeof r === 'object' && (r as Dict).success === true) (r as Dict).self_applied = true;
+  return r;
+}
