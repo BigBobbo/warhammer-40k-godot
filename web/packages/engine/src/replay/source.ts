@@ -116,17 +116,16 @@ export function orderUnits(units: Obj, order: readonly string[]): Obj {
   return out;
 }
 
-/** A recorded `unit_order` (exporter 2.1.0: `{initial: [...], final: [...]}`; a bare list = initial), or undefined. */
-function recordedInitialUnitOrder(b: Obj): readonly string[] | undefined {
+/** Exporter 2.1.0 `unit_order: {initial, final}` (GameState.state.units keys in Godot's insertion order), or undefined (older bundles). The one reader. */
+export function recordedUnitOrder(b: Obj): { initial: string[]; final: string[] } | undefined {
   const u = b.unit_order;
-  if (Array.isArray(u)) return u;
-  if (u !== null && typeof u === 'object' && Array.isArray(u.initial)) return u.initial;
-  return undefined;
+  if (u === null || typeof u !== 'object' || !Array.isArray(u.initial)) return undefined;
+  return { initial: (u.initial as unknown[]).map(String), final: ((u.final ?? []) as unknown[]).map(String) };
 }
 
-/** The initial state with units in Godot's insertion order: the bundle's recorded `unit_order.initial` (exporter 2.1.0), else the fixture save's (FIXTURE_UNIT_ORDER). */
+/** The initial state with units in Godot's insertion order: the recorded `unit_order.initial` (exporter 2.1.0), else the fixture save's (FIXTURE_UNIT_ORDER). */
 function withGodotUnitOrder(state: State, b: Obj): State {
-  const order: readonly string[] | undefined = recordedInitialUnitOrder(b) ?? (typeof b.fixture === 'string' ? FIXTURE_UNIT_ORDER[b.fixture] : undefined);
+  const order: readonly string[] | undefined = recordedUnitOrder(b)?.initial ?? (typeof b.fixture === 'string' ? FIXTURE_UNIT_ORDER[b.fixture] : undefined);
   if (order === undefined || state.units === null || typeof state.units !== 'object') return state;
   return { ...state, units: orderUnits(state.units, order) };
 }
@@ -217,9 +216,7 @@ export function fromBundle(b: Obj, label = 'bundle'): ReplaySource {
     finalExtendedHash: v2 ? num(b.final_extended_state_hash) : undefined,
     aiWindowDecisions: Array.isArray(b.ai_window_decisions) ? (b.ai_window_decisions as Obj[]) : undefined,
     ...(b.records_phase_completions === true ? { recordsPhaseCompletions: true } : {}),
-    ...(b.unit_order && Array.isArray(b.unit_order.initial)
-      ? { unitOrder: { initial: (b.unit_order.initial as unknown[]).map(String), final: ((b.unit_order.final ?? []) as unknown[]).map(String) } }
-      : {}),
+    ...(recordedUnitOrder(b) !== undefined ? { unitOrder: recordedUnitOrder(b) } : {}),
   };
 }
 
