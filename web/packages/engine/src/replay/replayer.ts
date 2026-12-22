@@ -47,7 +47,7 @@ import { UNRECORDED_END_ACTIONS } from './registry.ts';
  * unrecordedCompletion when it has one, else UNRECORDED_END_ACTIONS' plain
  * ending action. Null: nothing to infer.
  */
-function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep): Action | null {
+export function inferUnrecordedCompletion(ctx: EngineContext, state: State, next: ReplayStep): Action | null {
   const phase = Number(state.meta.phase);
   const handler = ctx.registry.get(phase);
   if (handler === undefined || phase === next.phase) return null;
@@ -440,6 +440,15 @@ export function drive(spec: DriveSpec): DriveResult {
       const comp = leaving !== undefined ? completionFor(steps[cursor]) : null;
       const unrecorded = comp?.action ?? null;
       try {
+        // The rest of the previous recorded action's dispatch after its action_taken hash point
+        // (PhaseHandler.afterRecordedAction): before the unrecorded action that completes the
+        // phase, or — when that action completed the phase itself — after the completion, as
+        // the pipeline runs afterAction after an in-dispatch completion.
+        const prev = cursor > 0 ? steps[cursor - 1] : undefined;
+        const remainder = leaving?.afterRecordedAction && prev?.kind === 'action' && prev.action && Number(prev.phase) === Number(state.meta.phase)
+          ? (): void => leaving.afterRecordedAction!(ctx, state, { action: cloneValue(prev.action!), changes: (prev.batches ?? []).flatMap((b) => b.changes) }, new Tx(state, observer))
+          : null;
+        if (remainder !== null && unrecorded !== null) remainder();
         if (spec.entry === 'start') entered = startPhase(ctx, state, { observer });
         else if (unrecorded !== null) {
           opts.beforeAction?.(state);
@@ -457,6 +466,7 @@ export function drive(spec: DriveSpec): DriveResult {
           // (no handler for it): its writes follow in the main loop.
           entryCompletionPending = spec.entry === 'complete' && mode === 'engine' && source.recordsPhaseCompletions === true && recordedCompletionAheadFor(Number(state.meta.phase));
           entered = completeCurrentPhase(ctx, state, { observer });
+          if (remainder !== null) remainder();
         }
       } catch (e) {
         // Past `end` the cascade runs unobserved: what it hits there is outside the spec.

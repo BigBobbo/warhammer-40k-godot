@@ -1,0 +1,64 @@
+// Phase 4 exit harness, in-process and small: from each calc live-table root,
+// 3 options x 4 play-outs; the furthest (round, phase) reached must not fall
+// behind test/fixtures/exit-ratchet.json. It tightens as phases land (raise
+// the ratchet when this test reports a further point). The full run (3 x 200,
+// worker_threads + Chromium, throughput) is scripts/exit-harness.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
+import { branch } from '@w40k/sim';
+import { EXIT_FIXTURES, exitRoot } from '../scripts/exit/roots.ts';
+import { actor, createScenario, legalActions, shootingPauseFilter, windowActions } from '../scripts/exit/scenario.ts';
+import { furthest, pointKey, pointLabel, stopGroups } from '../scripts/exit/report.ts';
+
+const gen = (n: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`./generated/${n}`, import.meta.resolve('@w40k/engine/data'))), 'utf8'));
+const deps = { zones: new DeploymentZones(gen('zones-deployment.json')), layouts: new TerrainLayouts(gen('terrain-layouts.json')) };
+const ratchet = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/exit-ratchet.json', import.meta.url)), 'utf8')) as Record<string, { round: number; phase: number }>;
+
+for (const name of EXIT_FIXTURES) {
+  test(`exit harness ${name}: 3 options x 4 play-outs reach at least ${pointLabel(ratchet[name].round, ratchet[name].phase)}`, async () => {
+    const scenario = await createScenario({ policy: 'legal' });
+    const table = JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(fileURLToPath(new URL(`./fixtures/calc-live-${name}.json.gz`, import.meta.url))))));
+    const root = exitRoot(name, table, deps, scenario);
+    assert.equal(root.options.length, 3);
+    const rep = await branch(root.state, root.options, { scenario, n: 4, seeds: { base: 1 }, startPhase: true });
+    const all = rep.options.flatMap((o) => o.results ?? []);
+    assert.equal(all.length, 12);
+    const f = furthest(all);
+    const want = ratchet[name];
+    for (const g of stopGroups(all)) console.log(`  ${name}: ${g.count} x ${g.stop} at ${g.at}: ${g.reason}`);
+    assert.ok(pointKey(f.round, f.phase) >= pointKey(want.round, want.phase), `${name}: play-outs now stop at ${f.label}, before the ratchet ${pointLabel(want.round, want.phase)}`);
+    if (pointKey(f.round, f.phase) > pointKey(want.round, want.phase)) console.log(`  ${name}: reached ${f.label}: raise test/fixtures/exit-ratchet.json`);
+  });
+}
+
+test('exit legal policy: a pending stratagem window is answered by its owner (decline or use an offer)', () => {
+  const offers = [
+    { stratagem_id: 'counter_offensive', name: 'Counter-offensive', targets: [{ unit_id: 'U_A' }, { unit_id: 'U_B', require_variant: true, variants: [{ id: 'v1' }, { id: 'v2' }] }] },
+  ];
+  const state = { meta: { phase: 7, active_player: 1, battle_round: 1 }, phase_state: { base: { _window_pending: { player: 2, window_id: 'w_move', offers, ctx: {} } } } } as never;
+  const answers = windowActions(state)!;
+  assert.deepEqual(answers.map((a) => [a.type, a.target_unit_id ?? null, (a.context as { variant_id?: string } | undefined)?.variant_id ?? null]), [
+    ['DECLINE_WINDOW_STRATAGEM', null, null],
+    ['USE_WINDOW_STRATAGEM', 'U_A', null],
+    ['USE_WINDOW_STRATAGEM', 'U_B', 'v1'],
+  ]);
+  assert.ok(answers.every((a) => a.player === 2 && a.window_id === 'w_move'));
+  // The window holds the phase: its answers are the whole legal list, and its owner (not the active player) acts.
+  assert.deepEqual(legalActions({} as never, state), answers);
+  assert.equal(actor({} as never, state), 2);
+  const none = { meta: { phase: 7, active_player: 1, battle_round: 1 }, phase_state: { base: {} } } as never;
+  assert.equal(windowActions(none), null);
+  assert.equal(actor({} as never, none), 1);
+});
+
+test('exit legal policy: a paused weapon sequence offers only continue/complete (GODOT DEFECT Y4-13: never RESOLVE_SHOOTING again)', () => {
+  const t = (...types: string[]) => types.map((type) => ({ type }));
+  const types = (as: { type: unknown }[]) => as.map((a) => a.type);
+  assert.deepEqual(types(shootingPauseFilter(t('RESOLVE_SHOOTING', 'COMPLETE_SHOOTING_FOR_UNIT', 'SELECT_SHOOTER', 'END_SHOOTING'))), ['COMPLETE_SHOOTING_FOR_UNIT']);
+  assert.deepEqual(types(shootingPauseFilter(t('RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE'))), ['CONTINUE_SEQUENCE']);
+  assert.deepEqual(types(shootingPauseFilter(t('RESOLVE_SHOOTING', 'SKIP_UNIT'))), ['RESOLVE_SHOOTING', 'SKIP_UNIT']);
+});
