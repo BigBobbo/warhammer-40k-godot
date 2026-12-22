@@ -1,13 +1,13 @@
 diff --git a/web/packages/board/package.json b/web/packages/board/package.json
-index 606e17c23..a81f8aaed 100644
+index 125f66848..ee1230048 100644
 --- a/web/packages/board/package.json
 +++ b/web/packages/board/package.json
-@@ -16,7 +16,9 @@
-     "./setup": "./src/setup.ts",
+@@ -17,7 +17,9 @@
      "./storage": "./src/storage.ts",
      "./scenario": "./src/scenario.ts",
--    "./net-session": "./src/net-session.ts"
-+    "./net-session": "./src/net-session.ts",
+     "./net-session": "./src/net-session.ts",
+-    "./move-preview": "./src/move-preview.ts"
++    "./move-preview": "./src/move-preview.ts",
 +    "./calc": "./src/calc.ts",
 +    "./layers": "./src/layers.ts"
    },
@@ -15,18 +15,18 @@ index 606e17c23..a81f8aaed 100644
      "test": "node --test \"test/**/*.test.ts\"",
 diff --git a/web/packages/board/scripts/calc-layers-oracle.ts b/web/packages/board/scripts/calc-layers-oracle.ts
 new file mode 100644
-index 000000000..ed02456bf
+index 000000000..2bd6bfe2f
 --- /dev/null
 +++ b/web/packages/board/scripts/calc-layers-oracle.ts
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,179 @@
 +/* eslint-disable @typescript-eslint/no-explicit-any -- the calc page's untyped debug globals (window.__calc) and module objects */
 +// One board S4 gate: @w40k/board layer producers (src/layers.ts) draw the Combat Calc's overlays
 +// element for element. Runs the real calc (relay server) in Chromium, turns each overlay on, reads
 +// the calc's own geometry (window.__calc.board()) and compares the calc's DOM with the producer's
 +// markup parsed by the same browser (outerHTML, element by element).
 +//
-+// Run: node packages/board/scripts/calc-layers-oracle.ts [--out dir]   (after node tools/e2e/ensure-built.mjs; needs server/node_modules)
-+import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
++// Run: node packages/board/scripts/calc-layers-oracle.ts [--out dir]   (after the app move: node tools/e2e/ensure-built.mjs first; needs server/node_modules)
++import { existsSync, mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
 +import { tmpdir } from 'node:os';
 +import { join, resolve } from 'node:path';
 +import { fileURLToPath } from 'node:url';
@@ -47,7 +47,9 @@ index 000000000..ed02456bf
 +  console.log(`${ok ? '  ok  ' : '  FAIL'} ${what}${ok || !detail ? '' : ` — ${detail}`}`);
 +  if (!ok) fails++;
 +};
-+const fx = (n: string): string => readFileSync(join(repo, 'web/apps/calc/fixtures', n), 'utf8');
++// The calc's list fixtures: web/apps/calc/fixtures after the Phase 0 app move, server/tests/fixtures before it.
++const FIX = [join(repo, 'web/apps/calc/fixtures'), join(repo, 'server/tests/fixtures')].find((d) => existsSync(join(d, 'gw-orks-1000.txt')))!;
++const fx = (n: string): string => readFileSync(join(FIX, n), 'utf8');
 +
 +const server = await startRelay({ dbPath: join(mkdtempSync(join(tmpdir(), 'w40k-layers-')), 'e2e.db') });
 +const browser = await chromium.launch(launchOptions());
@@ -482,7 +484,7 @@ index 000000000..09dda6d88
 +  return { view: boardView(drawn, opts), state: r.state, warnings: r.warnings };
 +}
 diff --git a/web/packages/board/src/index.ts b/web/packages/board/src/index.ts
-index 2ab8c4b2d..87dfd9f24 100644
+index 10e8c476a..28a43b132 100644
 --- a/web/packages/board/src/index.ts
 +++ b/web/packages/board/src/index.ts
 @@ -1,7 +1,12 @@
@@ -500,7 +502,7 @@ index 2ab8c4b2d..87dfd9f24 100644
  export { stateAtAction, actionCount, actionLabel, PHASE_NAMES } from './bundle.ts';
  export type { BundleLike } from './bundle.ts';
 diff --git a/web/packages/board/src/interact.ts b/web/packages/board/src/interact.ts
-index d65e6a3a8..0453741ff 100644
+index 601aaf10d..c723e1207 100644
 --- a/web/packages/board/src/interact.ts
 +++ b/web/packages/board/src/interact.ts
 @@ -26,6 +26,7 @@ import type { AvailableActions } from './actions.ts';
@@ -509,9 +511,9 @@ index d65e6a3a8..0453741ff 100644
  import { baseShape, esc, renderBoardSvg } from './svg.ts';
 +import type { BoardLayer } from './svg.ts';
  import { baseView, boardView } from './view.ts';
- import { deployAction, deploymentExtras, formationPositions } from './setup.ts';
+ import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
  import { scoreHtml, scoreView } from './hud.ts';
-@@ -41,6 +42,8 @@ export interface BoardUIOptions {
+@@ -44,6 +45,8 @@ export interface BoardUIOptions {
    session: BoardSession;
    /** Extra HUD caption. */
    caption?: () => string;
@@ -520,7 +522,7 @@ index d65e6a3a8..0453741ff 100644
    /** Called after every state change (dispatch / undo). */
    onChange?: () => void;
    /** Board -> host: the selection changed (ui-kit panels follow it). */
-@@ -135,9 +138,11 @@ export class BoardUI {
+@@ -150,9 +153,11 @@ export class BoardUI {
    /** History lengths before each user step (one Undo = one step). */
    #steps: number[] = [];
    #av: AvailableActions | null = null;
@@ -532,7 +534,7 @@ index d65e6a3a8..0453741ff 100644
      opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
      opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
      opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
-@@ -689,11 +694,17 @@ export class BoardUI {
+@@ -829,12 +834,18 @@ export class BoardUI {
  
    // ------------------------------------------------------------------ drawing
  
@@ -545,6 +547,7 @@ index d65e6a3a8..0453741ff 100644
    /** Redraw board + panel from the session state. */
    render(): void {
      const { board } = this.opts;
+     this.#runAutoActions();
      this.#av = null;
 -    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.() });
 +    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
@@ -823,10 +826,10 @@ index 000000000..23b0240ba
 +  });
 +}
 diff --git a/web/packages/board/src/svg.ts b/web/packages/board/src/svg.ts
-index 570aecf3d..5082420c6 100644
+index 8ef825907..df09294de 100644
 --- a/web/packages/board/src/svg.ts
 +++ b/web/packages/board/src/svg.ts
-@@ -3,17 +3,40 @@
+@@ -3,16 +3,39 @@
  // elements come in state order, so the output is snapshot-testable.
  //
  // Layers (bottom to top): battlefield, deployment zones, terrain, objective
@@ -841,7 +844,6 @@ index 570aecf3d..5082420c6 100644
 +import { boardView, PX_PER_INCH } from './view.ts';
  import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
  
- // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
  type Dict = { [key: string]: any };
  
 +/** Where a host overlay layer is drawn (between the board's own layers). */
@@ -869,7 +871,7 @@ index 570aecf3d..5082420c6 100644
    /** Unit name labels at each unit's centre. Default true. */
    labels?: boolean;
    /** A one-line caption (round / player / phase) in the top-left corner. Default true. */
-@@ -79,6 +102,16 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -78,6 +101,16 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
    const colors = opts.colors ?? DEFAULT_COLORS;
    const col = (p: number) => colors[p] ?? NEUTRAL;
    const out: string[] = [];
@@ -886,7 +888,7 @@ index 570aecf3d..5082420c6 100644
    const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
    out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
    out.push(`<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
-@@ -90,6 +123,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -89,6 +122,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
    out.push('<g class="zones">');
    for (const z of v.zones) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
    out.push('</g>');
@@ -894,7 +896,7 @@ index 570aecf3d..5082420c6 100644
    out.push('<g class="terrain">');
    for (const t of v.terrain) {
      const fill = TERRAIN_FILL[t.type] ?? '#7d7466';
-@@ -97,6 +131,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -96,6 +130,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
      out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}" fill="${fill}" fill-opacity="${op}" stroke="#3b362d" stroke-width="2"/>`);
    }
    out.push('</g>');
@@ -902,7 +904,7 @@ index 570aecf3d..5082420c6 100644
    out.push('<g class="objectives">');
    for (const o of v.objectives) {
      const c = o.controller > 0 ? col(o.controller).fill : '#ffffff';
-@@ -107,6 +142,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -106,6 +141,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
      out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.markerR)}" fill="${c}" stroke="#2b2b2b" stroke-width="3"/>`);
    }
    out.push('</g>');
@@ -910,7 +912,7 @@ index 570aecf3d..5082420c6 100644
    out.push('<g class="units">');
    for (const u of v.units) {
      out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}">`);
-@@ -114,6 +150,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -113,6 +149,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
      out.push('</g>');
    }
    out.push('</g>');
@@ -918,7 +920,7 @@ index 570aecf3d..5082420c6 100644
    if (opts.labels !== false) {
      out.push('<g class="labels" font-family="sans-serif" font-size="22" text-anchor="middle" pointer-events="none">');
      for (const u of v.units) {
-@@ -122,6 +159,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+@@ -121,6 +158,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
      }
      out.push('</g>');
    }
@@ -927,10 +929,10 @@ index 570aecf3d..5082420c6 100644
      const phase = PHASES[v.meta.phase] ?? `phase ${v.meta.phase}`;
      const text = `Round ${v.meta.round} · Player ${v.meta.activePlayer} · ${phase}${opts.caption ? ` · ${opts.caption}` : ''}`;
 diff --git a/web/packages/board/test/board.test.ts b/web/packages/board/test/board.test.ts
-index a397ec7ad..f23ebeb7c 100644
+index d7059efc6..1ae6201af 100644
 --- a/web/packages/board/test/board.test.ts
 +++ b/web/packages/board/test/board.test.ts
-@@ -89,3 +89,31 @@ test('svg: data hooks + number format', () => {
+@@ -85,3 +85,31 @@ test('svg: data hooks + number format', () => {
    assert.match(svg, /data-model="m1"/);
    assert.match(svg, /class="objective" data-objective=/);
  });

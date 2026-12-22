@@ -126,7 +126,7 @@ whatif e2e 34/34, board / whatif / ui-kit typecheck clean. setLayers in the brow
 Land after wave 8 (Z2 on epic-bell):
 ```
 git merge origin/claude/epic-bell-3vao45
-git apply .llm/patches/board-one-board-s1-s4.patch      # web/packages/board (S1 + S2 + S4)
+# web/packages/board: Z2 applies board-one-board-s1-s4-on-z2-c662eb50.patch on its branch (owner)
 git apply .llm/patches/whatif-board-swap.patch          # web/packages/whatif
 ```
 
@@ -177,3 +177,14 @@ Gates on the rebased scratch: tsc -b clean, eslint (board, whatif) clean, bounda
 whatif 30/30, whatif e2e 34/34, calc oracle 27/27 identical (24 + trails + start outline + their
 count check) against the moved calc. Still to port: measure, heat, sight / see, photo, charge-leg
 trail in the oracle (the producer has it; unit-tested).
+
+### Board patch goes to Z2 (coordinator, 2026-12-22)
+
+The board package is Z2's and Z2's branch has a newer board than epic-bell, so the board part is
+not landed here: `.llm/patches/board-one-board-s1-s4-on-z2-c662eb50.patch` is rebased onto
+`claude/w40k-z2-ork-stratagems` c662eb50 (one conflict: board package.json exports, union with
+Z2's `./move-preview`) for Z2 to apply as owner; it rides the train with Z2. On Z2's tree: board
+42/42, tsc clean, no new eslint / boundary findings (the existing ones are Z2's branch's, before
+epic-bell's lint pass), calc oracle 28/28 identical (calc still in server/public there: the oracle
+finds the fixtures before or after the app move), BoardUI setLayers browser check 8/8.
+`whatif-board-swap.patch` stays here until Z2's board is on epic-bell, then lands on this branch.
