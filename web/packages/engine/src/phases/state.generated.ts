@@ -35,7 +35,7 @@ export interface BasePhaseLocal {
   _ev_action_attacker: string;
   /** phases/BasePhase.gd:59 unit_id -> attacker whose attacks destroyed it earlier (removal deferred, e.g. Fight On Death); consumed by the next detection */
   _ev_destroyed_by: Dict;
-  /** phases/BasePhase.gd:609 */
+  /** phases/BasePhase.gd:629 */
   _cus11e_phase_end_done: boolean;
 }
 
@@ -216,113 +216,113 @@ export const COMMAND_DEFAULT: CommandLocal = {
 
 /** phases/MovementPhase.gd (54 fields). */
 export interface MovementLocal {
-  /** phases/MovementPhase.gd:58 */
+  /** phases/MovementPhase.gd:59 */
   active_moves: Dict;
-  /** phases/MovementPhase.gd:62 */
+  /** phases/MovementPhase.gd:63 */
   _pending_combat_disembark: Dict;
-  /** phases/MovementPhase.gd:64 unit_id -> move_data */
+  /** phases/MovementPhase.gd:65 unit_id -> move_data */
   _pending_take_to_skies: Dict;
-  /** phases/MovementPhase.gd:66 unit_id -> bool */
+  /** phases/MovementPhase.gd:67 unit_id -> bool */
   _pending_shw_mobile: { [unit_id: string]: boolean };
-  /** phases/MovementPhase.gd:68 unit_id -> bool */
+  /** phases/MovementPhase.gd:69 unit_id -> bool */
   _pending_turbo_boost: { [unit_id: string]: boolean };
-  /** phases/MovementPhase.gd:69 */
-  dice_log: unknown[];
   /** phases/MovementPhase.gd:70 */
-  _awaiting_reroll_decision: boolean;
+  dice_log: unknown[];
   /** phases/MovementPhase.gd:71 */
+  _awaiting_reroll_decision: boolean;
+  /** phases/MovementPhase.gd:72 */
   _reroll_pending_unit_id: string;
-  /** phases/MovementPhase.gd:72 Stores original roll info */
+  /** phases/MovementPhase.gd:73 Stores original roll info */
   _reroll_pending_data: Dict;
-  /** phases/MovementPhase.gd:73 */
+  /** phases/MovementPhase.gd:74 */
   _awaiting_overwatch_decision: boolean;
-  /** phases/MovementPhase.gd:74 The unit that just moved (potential target) */
+  /** phases/MovementPhase.gd:75 The unit that just moved (potential target) */
   _overwatch_moved_unit_id: string;
-  /** phases/MovementPhase.gd:77 */
+  /** phases/MovementPhase.gd:78 */
   _awaiting_fire_overwatch: boolean;
-  /** phases/MovementPhase.gd:78 Defending player being offered Overwatch */
+  /** phases/MovementPhase.gd:79 Defending player being offered Overwatch */
   _fire_overwatch_player: number;
-  /** phases/MovementPhase.gd:79 The enemy unit that triggered the opportunity */
+  /** phases/MovementPhase.gd:80 The enemy unit that triggered the opportunity */
   _fire_overwatch_enemy_unit_id: string;
-  /** phases/MovementPhase.gd:80 Units eligible for Overwatch */
+  /** phases/MovementPhase.gd:81 Units eligible for Overwatch */
   _fire_overwatch_eligible_units: unknown[];
-  /** phases/MovementPhase.gd:83 */
+  /** phases/MovementPhase.gd:84 */
   _awaiting_rapid_ingress: boolean;
-  /** phases/MovementPhase.gd:84 Non-active player being offered Rapid Ingress */
+  /** phases/MovementPhase.gd:85 Non-active player being offered Rapid Ingress */
   _rapid_ingress_player: number;
-  /** phases/MovementPhase.gd:85 Reserve units eligible for Rapid Ingress */
+  /** phases/MovementPhase.gd:86 Reserve units eligible for Rapid Ingress */
   _rapid_ingress_eligible_units: unknown[];
-  /** phases/MovementPhase.gd:86 The unit chosen for Rapid Ingress placement */
+  /** phases/MovementPhase.gd:87 The unit chosen for Rapid Ingress placement */
   _rapid_ingress_unit_id: string;
-  /** phases/MovementPhase.gd:90 */
+  /** phases/MovementPhase.gd:91 */
   _rapid_ingress_pending_phase_complete: boolean;
-  /** phases/MovementPhase.gd:96 */
+  /** phases/MovementPhase.gd:97 */
   _snap_after_shooting_units: unknown[];
-  /** phases/MovementPhase.gd:99 */
+  /** phases/MovementPhase.gd:100 */
   _snap_saves: Dict;
-  /** phases/MovementPhase.gd:102 */
+  /** phases/MovementPhase.gd:103 */
   pending_save_data: unknown[];
-  /** phases/MovementPhase.gd:107 unit_id -> true (units that have Normal-moved this phase) */
+  /** phases/MovementPhase.gd:108 unit_id -> true (units that have Normal-moved this phase) */
   _normal_moves_this_phase: { [unit_id: string]: true };
-  /** phases/MovementPhase.gd:112 unit_id -> true (units that have surged this phase) */
+  /** phases/MovementPhase.gd:113 unit_id -> true (units that have surged this phase) */
   _surge_moves_this_phase: { [unit_id: string]: true };
-  /** phases/MovementPhase.gd:117 */
+  /** phases/MovementPhase.gd:118 */
   _awaiting_krump_and_run: boolean;
-  /** phases/MovementPhase.gd:118 Non-active player offered the stratagem */
+  /** phases/MovementPhase.gd:119 Non-active player offered the stratagem */
   _krump_and_run_player: number;
-  /** phases/MovementPhase.gd:119 Eligible ORKS units freed by fall back */
+  /** phases/MovementPhase.gd:120 Eligible ORKS units freed by fall back */
   _krump_and_run_eligible_units: unknown[];
-  /** phases/MovementPhase.gd:120 The enemy unit that fell back */
+  /** phases/MovementPhase.gd:121 The enemy unit that fell back */
   _krump_and_run_fell_back_unit_id: string;
-  /** phases/MovementPhase.gd:121 The unit chosen for reactive move */
+  /** phases/MovementPhase.gd:122 The unit chosen for reactive move */
   _krump_and_run_unit_id: string;
-  /** phases/MovementPhase.gd:122 Defer K&R check until overwatch resolves */
+  /** phases/MovementPhase.gd:123 Defer K&R check until overwatch resolves */
   _krump_and_run_pending_after_overwatch: boolean;
-  /** phases/MovementPhase.gd:123 Fell-back unit ID for deferred check */
+  /** phases/MovementPhase.gd:124 Fell-back unit ID for deferred check */
   _krump_and_run_pending_fell_back_id: string;
-  /** phases/MovementPhase.gd:124 Resolved stratagem id (Krump and Run / On to da Next) */
+  /** phases/MovementPhase.gd:125 Resolved stratagem id (Krump and Run / On to da Next) */
   _krump_and_run_strat_id: string;
-  /** phases/MovementPhase.gd:125 Display name for logs/dialog */
+  /** phases/MovementPhase.gd:126 Display name for logs/dialog */
   _krump_and_run_strat_name: string;
-  /** phases/MovementPhase.gd:126 unit_id -> [enemy_unit_ids] at phase start */
+  /** phases/MovementPhase.gd:127 unit_id -> [enemy_unit_ids] at phase start */
   _engagement_at_phase_start: { [unit_id: string]: unknown[] };
-  /** phases/MovementPhase.gd:127 Override player for engagement checks during reactive moves */
+  /** phases/MovementPhase.gd:128 Override player for engagement checks during reactive moves */
   _reactive_move_owner: number;
-  /** phases/MovementPhase.gd:130 "unit_id:move_type" -> true: selected-to-move windows already opened this phase */
+  /** phases/MovementPhase.gd:131 "unit_id:move_type" -> true: selected-to-move windows already opened this phase */
   _ork11e_stm_opened: { [unit_id_move_type: string]: true };
-  /** phases/MovementPhase.gd:131 {unit_id, move_type}: an active-player move ended, enemy_ended_move not yet opened */
+  /** phases/MovementPhase.gd:132 {unit_id, move_type}: an active-player move ended, enemy_ended_move not yet opened */
   _ork11e_eem_pending: Dict;
-  /** phases/MovementPhase.gd:132 {player, unit_id, max_inches, source}: a HUMAN reactive normal move in progress */
+  /** phases/MovementPhase.gd:133 {player, unit_id, max_inches, source}: a HUMAN reactive normal move in progress */
   _ork11e_reactive_move: Dict;
-  /** phases/MovementPhase.gd:133 an AI reactive normal move is being resolved synchronously */
+  /** phases/MovementPhase.gd:134 an AI reactive normal move is being resolved synchronously */
   _ork11e_auto_moving: boolean;
-  /** phases/MovementPhase.gd:134 {player, transport_id, remaining}: READIED BRAWLERS follow-up in progress */
+  /** phases/MovementPhase.gd:135 {player, transport_id, remaining}: READIED BRAWLERS follow-up in progress */
   _ork11e_assault_disembark: Dict;
-  /** phases/MovementPhase.gd:135 */
+  /** phases/MovementPhase.gd:136 */
   _ork11e_phase_end_windows_done: boolean;
-  /** phases/MovementPhase.gd:136 the ended move's diffs while its CONFIRM is still being processed (see _post_move_prompts) */
+  /** phases/MovementPhase.gd:137 the ended move's diffs while its CONFIRM is still being processed (see _post_move_prompts) */
   _ork11e_pending_move_changes: unknown[];
-  /** phases/MovementPhase.gd:140 */
+  /** phases/MovementPhase.gd:141 */
   _awaiting_scatter: boolean;
-  /** phases/MovementPhase.gd:141 Defending player offered Scatter! */
+  /** phases/MovementPhase.gd:142 Defending player offered Scatter! */
   _scatter_player: number;
-  /** phases/MovementPhase.gd:142 Eligible units with Scatter! ability */
+  /** phases/MovementPhase.gd:143 Eligible units with Scatter! ability */
   _scatter_eligible_units: unknown[];
-  /** phases/MovementPhase.gd:143 The enemy unit that triggered the opportunity */
+  /** phases/MovementPhase.gd:144 The enemy unit that triggered the opportunity */
   _scatter_trigger_unit_id: string;
-  /** phases/MovementPhase.gd:144 The unit chosen for reactive move */
+  /** phases/MovementPhase.gd:145 The unit chosen for reactive move */
   _scatter_unit_id: string;
-  /** phases/MovementPhase.gd:145 Defer Scatter! check until overwatch resolves */
+  /** phases/MovementPhase.gd:146 Defer Scatter! check until overwatch resolves */
   _scatter_pending_after_overwatch: boolean;
-  /** phases/MovementPhase.gd:146 Trigger unit ID for deferred check */
+  /** phases/MovementPhase.gd:147 Trigger unit ID for deferred check */
   _scatter_pending_trigger_id: string;
-  /** phases/MovementPhase.gd:147 Pending changes to propagate after Scatter! */
+  /** phases/MovementPhase.gd:148 Pending changes to propagate after Scatter! */
   _scatter_pending_changes: unknown[];
-  /** phases/MovementPhase.gd:148 Pending dice to propagate after Scatter! */
+  /** phases/MovementPhase.gd:149 Pending dice to propagate after Scatter! */
   _scatter_pending_dice: unknown[];
-  /** phases/MovementPhase.gd:4149 unit_id -> true: its window was opened this phase */
+  /** phases/MovementPhase.gd:4150 unit_id -> true: its window was opened this phase */
   _cus11e_ingress_asked: { [unit_id: string]: true };
-  /** phases/MovementPhase.gd:4150 PLACE_REINFORCEMENT held behind the window */
+  /** phases/MovementPhase.gd:4151 PLACE_REINFORCEMENT held behind the window */
   _cus11e_held_ingress_action: Dict;
 }
 
@@ -385,75 +385,75 @@ export const MOVEMENT_DEFAULT: MovementLocal = {
 
 /** phases/ShootingPhase.gd (35 fields). */
 export interface ShootingLocal {
-  /** phases/ShootingPhase.gd:33 */
+  /** phases/ShootingPhase.gd:34 */
   active_shooter_id: string;
-  /** phases/ShootingPhase.gd:36 */
+  /** phases/ShootingPhase.gd:37 */
   active_shooting_type: string;
-  /** phases/ShootingPhase.gd:37 Weapon assignments before confirmation */
+  /** phases/ShootingPhase.gd:38 Weapon assignments before confirmation */
   pending_assignments: unknown[];
-  /** phases/ShootingPhase.gd:38 Assignments ready to resolve */
+  /** phases/ShootingPhase.gd:39 Assignments ready to resolve */
   confirmed_assignments: unknown[];
-  /** phases/ShootingPhase.gd:39 State for step-by-step resolution */
+  /** phases/ShootingPhase.gd:40 State for step-by-step resolution */
   resolution_state: Dict;
-  /** phases/ShootingPhase.gd:47 */
-  _wo_declared_assignments: unknown[];
   /** phases/ShootingPhase.gd:48 */
-  _wo_usage_mark: unknown[];
+  _wo_declared_assignments: unknown[];
   /** phases/ShootingPhase.gd:49 */
-  _wo_lock_reason: string;
+  _wo_usage_mark: unknown[];
   /** phases/ShootingPhase.gd:50 */
+  _wo_lock_reason: string;
+  /** phases/ShootingPhase.gd:51 */
   dice_log: unknown[];
-  /** phases/ShootingPhase.gd:51 Track which units have completed shooting */
+  /** phases/ShootingPhase.gd:52 Track which units have completed shooting */
   units_that_shot: unknown[];
-  /** phases/ShootingPhase.gd:52 T5-UX9: Per-weapon shot summaries persisted across all units in this phase */
+  /** phases/ShootingPhase.gd:53 T5-UX9: Per-weapon shot summaries persisted across all units in this phase */
   phase_shooting_log: unknown[];
-  /** phases/ShootingPhase.gd:55 Save data awaiting resolution */
+  /** phases/ShootingPhase.gd:56 Save data awaiting resolution */
   pending_save_data: unknown[];
-  /** phases/ShootingPhase.gd:56 HAZARDOUS (T2-3): Weapons needing post-save hazardous check */
+  /** phases/ShootingPhase.gd:57 HAZARDOUS (T2-3): Weapons needing post-save hazardous check */
   pending_hazardous_weapons: unknown[];
-  /** phases/ShootingPhase.gd:57 ONE SHOT (T4-2): Diffs to mark one-shot weapons as fired */
+  /** phases/ShootingPhase.gd:58 ONE SHOT (T4-2): Diffs to mark one-shot weapons as fired */
   pending_one_shot_diffs: unknown[];
-  /** phases/ShootingPhase.gd:58 True when waiting for defender stratagem decision */
+  /** phases/ShootingPhase.gd:59 True when waiting for defender stratagem decision */
   awaiting_reactive_stratagem: boolean;
-  /** phases/ShootingPhase.gd:59 P1-12: Unit awaiting Throat Slittas decision */
+  /** phases/ShootingPhase.gd:60 P1-12: Unit awaiting Throat Slittas decision */
   throat_slittas_pending_unit: string;
-  /** phases/ShootingPhase.gd:60 P1-11: Track which enemy units were hit { target_unit_id: hit_count } (post-shot "hit by those attacks") */
+  /** phases/ShootingPhase.gd:61 P1-11: Track which enemy units were hit { target_unit_id: hit_count } (post-shot "hit by those attacks") */
   _targets_hit_by_shooter: Dict;
-  /** phases/ShootingPhase.gd:61 RulesEngine.make_rng() field initializer: persists across actions (Throat Slittas, Swift as the Eagle) (P1-11: RNG for battle-shock tests (issue #329: routes through test_mode_seed)) */
+  /** phases/ShootingPhase.gd:62 RulesEngine.make_rng() field initializer: persists across actions (Throat Slittas, Swift as the Eagle) (P1-11: RNG for battle-shock tests (issue #329: routes through test_mode_seed)) */
   _rng: RngState | null;
-  /** phases/ShootingPhase.gd:64 entries: {target_unit_id: String, struck_unit_ids: Array, rolls: Array} */
+  /** phases/ShootingPhase.gd:65 entries: {target_unit_id: String, struck_unit_ids: Array, rolls: Array} */
   _big_booms_pending: unknown[];
-  /** phases/ShootingPhase.gd:65 */
-  swift_as_eagle_pending_unit: string;
   /** phases/ShootingPhase.gd:66 */
-  swift_as_eagle_move_inches: number;
+  swift_as_eagle_pending_unit: string;
   /** phases/ShootingPhase.gd:67 */
+  swift_as_eagle_move_inches: number;
+  /** phases/ShootingPhase.gd:68 */
   awaiting_swift_as_eagle: boolean;
-  /** phases/ShootingPhase.gd:70 */
+  /** phases/ShootingPhase.gd:71 */
   swift_as_eagle_pending_strat: string;
-  /** phases/ShootingPhase.gd:77 */
+  /** phases/ShootingPhase.gd:78 */
   _sts_window_handled_unit: string;
-  /** phases/ShootingPhase.gd:84 */
+  /** phases/ShootingPhase.gd:85 */
   _sts_window_deferred_unit: string;
-  /** phases/ShootingPhase.gd:88 */
+  /** phases/ShootingPhase.gd:89 */
   _sts_window_used_unit: string;
-  /** phases/ShootingPhase.gd:94 */
+  /** phases/ShootingPhase.gd:95 */
   _sts_held_actions: unknown[];
-  /** phases/ShootingPhase.gd:97 */
+  /** phases/ShootingPhase.gd:98 */
   _sts_carry_diffs: unknown[];
-  /** phases/ShootingPhase.gd:103 */
+  /** phases/ShootingPhase.gd:104 */
   _kill_reported_units: Dict;
-  /** phases/ShootingPhase.gd:5319 enemy unit_id -> wounds left when the shooter was selected */
+  /** phases/ShootingPhase.gd:5323 enemy unit_id -> wounds left when the shooter was selected */
   _ork11e_pre_shot_wounds: Dict;
-  /** phases/ShootingPhase.gd:5321 */
+  /** phases/ShootingPhase.gd:5325 */
   _sm11e_pre_shot_alive: Dict;
-  /** phases/ShootingPhase.gd:5322 dice_log index when the shooter was selected */
+  /** phases/ShootingPhase.gd:5326 dice_log index when the shooter was selected */
   _ork11e_shot_dice_start: number;
-  /** phases/ShootingPhase.gd:5323 target_unit_id -> hits (staged path, after re-rolls) */
+  /** phases/ShootingPhase.gd:5327 target_unit_id -> hits (staged path, after re-rolls) */
   _ork11e_shot_hits: Dict;
-  /** phases/ShootingPhase.gd:5324 shooters whose post-shot windows are still to open */
+  /** phases/ShootingPhase.gd:5328 shooters whose post-shot windows are still to open */
   _ork11e_post_shot_queue: unknown[];
-  /** phases/ShootingPhase.gd:5325 human reactive move in progress (see _ork11e_start_reactive_move) */
+  /** phases/ShootingPhase.gd:5329 human reactive move in progress (see _ork11e_start_reactive_move) */
   _ork11e_followup: Dict;
 }
 
@@ -497,67 +497,67 @@ export const SHOOTING_DEFAULT: ShootingLocal = {
 
 /** phases/ChargePhase.gd (31 fields). */
 export interface ChargeLocal {
-  /** phases/ChargePhase.gd:40 unit_id -> charge_data */
+  /** phases/ChargePhase.gd:41 unit_id -> charge_data */
   active_charges: Dict;
-  /** phases/ChargePhase.gd:41 unit_id -> charge data; Godot's wall-clock declared_at key becomes a declaration counter (units awaiting resolution) */
+  /** phases/ChargePhase.gd:42 unit_id -> charge data; Godot's wall-clock declared_at key becomes a declaration counter (units awaiting resolution) */
   pending_charges: Dict;
-  /** phases/ChargePhase.gd:42 */
+  /** phases/ChargePhase.gd:43 */
   dice_log: unknown[];
-  /** phases/ChargePhase.gd:43 Track which units have completed charges */
+  /** phases/ChargePhase.gd:44 Track which units have completed charges */
   units_that_charged: unknown[];
-  /** phases/ChargePhase.gd:44 unit id of the unit actively charging (Track which unit is actively charging) */
+  /** phases/ChargePhase.gd:45 unit id of the unit actively charging (Track which unit is actively charging) */
   current_charging_unit: string | null;
-  /** phases/ChargePhase.gd:45 Units that finished charging this phase */
+  /** phases/ChargePhase.gd:46 Units that finished charging this phase */
   completed_charges: unknown[];
-  /** phases/ChargePhase.gd:46 Structured failure records for UI tooltips */
+  /** phases/ChargePhase.gd:47 Structured failure records for UI tooltips */
   failed_charge_attempts: unknown[];
-  /** phases/ChargePhase.gd:47 True when waiting for Command Re-roll response */
+  /** phases/ChargePhase.gd:48 True when waiting for Command Re-roll response */
   awaiting_reroll_decision: boolean;
-  /** phases/ChargePhase.gd:48 Unit awaiting reroll decision */
+  /** phases/ChargePhase.gd:49 Unit awaiting reroll decision */
   reroll_pending_unit_id: string;
-  /** phases/ChargePhase.gd:49 True when waiting for ability reroll response (e.g. Swift Onslaught) */
+  /** phases/ChargePhase.gd:50 True when waiting for ability reroll response (e.g. Swift Onslaught) */
   awaiting_ability_reroll: boolean;
-  /** phases/ChargePhase.gd:50 Unit awaiting ability reroll decision */
+  /** phases/ChargePhase.gd:51 Unit awaiting ability reroll decision */
   ability_reroll_unit_id: string;
-  /** phases/ChargePhase.gd:51 True if ability reroll was used for current charge (prevents Command Re-roll) */
+  /** phases/ChargePhase.gd:52 True if ability reroll was used for current charge (prevents Command Re-roll) */
   ability_reroll_used: boolean;
-  /** phases/ChargePhase.gd:53 True when waiting for Fire Overwatch response (remote) */
+  /** phases/ChargePhase.gd:54 True when waiting for Fire Overwatch response (remote) */
   awaiting_overwatch_decision: boolean;
-  /** phases/ChargePhase.gd:54 The unit that declared the charge (overwatch target, remote) */
+  /** phases/ChargePhase.gd:55 The unit that declared the charge (overwatch target, remote) */
   overwatch_charging_unit_id: string;
-  /** phases/ChargePhase.gd:55 True when waiting for Fire Overwatch (local T3-11) */
+  /** phases/ChargePhase.gd:56 True when waiting for Fire Overwatch (local T3-11) */
   awaiting_fire_overwatch: boolean;
-  /** phases/ChargePhase.gd:56 Defending player being offered Overwatch */
+  /** phases/ChargePhase.gd:57 Defending player being offered Overwatch */
   fire_overwatch_player: number;
-  /** phases/ChargePhase.gd:57 The enemy unit that triggered the opportunity */
+  /** phases/ChargePhase.gd:58 The enemy unit that triggered the opportunity */
   fire_overwatch_enemy_unit_id: string;
-  /** phases/ChargePhase.gd:58 Units eligible for Overwatch */
+  /** phases/ChargePhase.gd:59 Units eligible for Overwatch */
   fire_overwatch_eligible_units: unknown[];
-  /** phases/ChargePhase.gd:61 True when waiting for Heroic Intervention response */
+  /** phases/ChargePhase.gd:62 True when waiting for Heroic Intervention response */
   awaiting_heroic_intervention: boolean;
-  /** phases/ChargePhase.gd:62 Defending player being offered HI */
+  /** phases/ChargePhase.gd:63 Defending player being offered HI */
   heroic_intervention_player: number;
-  /** phases/ChargePhase.gd:63 The enemy unit that just charged (10e window; "" at the 11e end-of-phase window) */
+  /** phases/ChargePhase.gd:64 The enemy unit that just charged (10e window; "" at the 11e end-of-phase window) */
   heroic_intervention_charging_unit_id: string;
-  /** phases/ChargePhase.gd:64 Unit selected for HI (set on USE) */
+  /** phases/ChargePhase.gd:65 Unit selected for HI (set on USE) */
   heroic_intervention_unit_id: string;
-  /** phases/ChargePhase.gd:65 Pending charge data for HI unit */
+  /** phases/ChargePhase.gd:66 Pending charge data for HI unit */
   heroic_intervention_pending_charge: Dict;
-  /** phases/ChargePhase.gd:68 the end-of-phase window has been offered */
+  /** phases/ChargePhase.gd:69 the end-of-phase window has been offered */
   _hi_end_phase_offered: boolean;
-  /** phases/ChargePhase.gd:69 END_CHARGE arrived; complete the phase after HI resolves */
+  /** phases/ChargePhase.gd:70 END_CHARGE arrived; complete the phase after HI resolves */
   _hi_pending_phase_complete: boolean;
-  /** phases/ChargePhase.gd:72 True when waiting for Tank Shock response */
+  /** phases/ChargePhase.gd:73 True when waiting for Tank Shock response */
   awaiting_tank_shock: boolean;
-  /** phases/ChargePhase.gd:73 The VEHICLE unit that just charged */
+  /** phases/ChargePhase.gd:74 The VEHICLE unit that just charged */
   tank_shock_vehicle_unit_id: string;
-  /** phases/ChargePhase.gd:74 Charge move changes to return after Tank Shock resolves */
+  /** phases/ChargePhase.gd:75 Charge move changes to return after Tank Shock resolves */
   tank_shock_pending_changes: unknown[];
-  /** phases/ChargePhase.gd:582 */
+  /** phases/ChargePhase.gd:583 */
   _sm11e_ce_opened: Dict;
-  /** phases/ChargePhase.gd:1888 charge_phase_end opened this phase */
+  /** phases/ChargePhase.gd:1889 charge_phase_end opened this phase */
   _cus11e_charge_end_done: boolean;
-  /** phases/ChargePhase.gd:1889 a SELFLESS SERVICE charge holds the window follow-up */
+  /** phases/ChargePhase.gd:1890 a SELFLESS SERVICE charge holds the window follow-up */
   _cus11e_selfless_pending: boolean;
 }
 
@@ -834,13 +834,13 @@ export const PHASE_LOCAL_EXCLUDED: { readonly [site: string]: string } = {
   "phases/BasePhase.gd:60 _ev_depth": "per-action scratch: execute_action nesting depth",
   "phases/BasePhase.gd:68 game_state_snapshot": "a property that reads the live GameState (state itself)",
   "phases/BasePhase.gd:73 phase_type": "the phase enum = state.meta.phase",
-  "phases/BasePhase.gd:328 _t09_acted_units": "derivable from unit flags at check time (phases.md §3)",
-  "phases/DeploymentPhase.gd:10 deployment_controller": "UI node (the deployment controller), view state",
-  "phases/ShootingPhase.gd:116 _eligible_targets_cache": "memo cache -> per-context memo Map (port-inventory §5.1)",
-  "phases/ShootingPhase.gd:121 _has_targets_cache": "memo cache -> per-context memo Map (port-inventory §5.1)",
-  "phases/ShootingPhase.gd:122 _eligible_targets_cache_snapshot": "memo cache key -> per-context memo Map (port-inventory §5.1)",
-  "phases/ShootingPhase.gd:129 _eligibility_cache_fingerprint": "Godot hash() cache key (§6 N20): dropped",
-  "phases/ShootingPhase.gd:4795 _save_broadcast_counter": "static network message counter: transport concern (Phase 6)",
+  "phases/BasePhase.gd:348 _t09_acted_units": "derivable from unit flags at check time (phases.md §3)",
+  "phases/DeploymentPhase.gd:11 deployment_controller": "UI node (the deployment controller), view state",
+  "phases/ShootingPhase.gd:117 _eligible_targets_cache": "memo cache -> per-context memo Map (port-inventory §5.1)",
+  "phases/ShootingPhase.gd:122 _has_targets_cache": "memo cache -> per-context memo Map (port-inventory §5.1)",
+  "phases/ShootingPhase.gd:123 _eligible_targets_cache_snapshot": "memo cache key -> per-context memo Map (port-inventory §5.1)",
+  "phases/ShootingPhase.gd:130 _eligibility_cache_fingerprint": "Godot hash() cache key (§6 N20): dropped",
+  "phases/ShootingPhase.gd:4799 _save_broadcast_counter": "static network message counter: transport concern (Phase 6)",
 };
 
 export const PHASE_LOCAL_FIELD_COUNT = 227;
