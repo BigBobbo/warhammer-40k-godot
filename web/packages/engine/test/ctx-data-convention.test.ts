@@ -13,9 +13,7 @@ import { engineContextFor } from '../src/replay/engine-context.ts';
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const ALLOWED = new Set(['replay/node-data.ts']);
 // Known stragglers, each with its owner: move to ctx.data.<table>, then delete the entry.
-const KNOWN_STRAGGLERS = new Map([
-  ['missions/secondary/cards.ts', 'Y1 (2.10): SECONDARY_CARDS imports generated/missions-cards.json statically; target ctx.data.missionCards'],
-]);
+const KNOWN_STRAGGLERS = new Map<string, string>([]);
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {

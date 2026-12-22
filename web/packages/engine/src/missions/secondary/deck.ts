@@ -17,11 +17,11 @@ import {
   noMansLandObjectives,
   opponentUnitsOnBattlefield,
 } from '../zones.ts';
-import { EFFECT_MANDATORY_SHUFFLE_BACK, EFFECT_SHUFFLE_BACK, SECONDARY_CARDS, missionById } from './cards.ts';
+import { EFFECT_MANDATORY_SHUFFLE_BACK, EFFECT_SHUFFLE_BACK, missionById, secondaryCards } from './cards.ts';
 import { SecondaryMissions } from '../../data/missions/missions.ts';
 import { CARDS_DRAWN_PER_TURN_11E, MAX_ACTIVE_MISSIONS, SmmWork, withSmm } from './state.ts';
 import type { ActiveMission } from './state.ts';
-import { autoAssignGuards, beaconEligibleUnits, clearWhenDrawnVisuals } from './interactions.ts';
+import { autoAssignGuards, beaconEligibleUnits, clearWhenDrawnVisuals, resolveBeaconUnit, resolveMarkedForDeath, resolveTemptingTarget } from './interactions.ts';
 
 /** GameState.get_battle_round() */
 export function battleRound(state: Dict): number {
@@ -77,7 +77,7 @@ export function setupTacticalDeck(w: SmmWork, player: number): void {
     w.reseedRng(godotHash([BigInt(Math.trunc(Number(sharedSeed))), BigInt(player), 'secondary_deck']));
     w.log(`deterministic deck RNG for Player ${player} (game_seed ${Math.trunc(Number(sharedSeed))})`);
   }
-  const deckIds = SECONDARY_CARDS.getMissionIdsForDeck11e();
+  const deckIds = secondaryCards(w.ctx).getMissionIdsForDeck11e();
   shuffleArray(w, deckIds);
   st.deck = deckIds;
   st.mode = 'tactical';
@@ -94,17 +94,17 @@ export function setupTacticalDeckTx(ctx: EngineContext, state: State, tx: Tx, pl
 
 /** SMM.setup_fixed_missions (SMM:149-194). */
 export function setupFixedMissions(w: SmmWork, player: number, missionIds: string[]): { success: boolean; error?: string } {
-  const eligible = SECONDARY_CARDS.getFixedEligible11e();
+  const eligible = secondaryCards(w.ctx).getFixedEligible11e();
   for (const mid of missionIds) {
     if (!eligible.includes(String(mid))) return { success: false, error: `${String(mid)} is not fixed-eligible in 11e (choose from ${JSON.stringify(eligible)})` };
   }
   if (missionIds.length !== 2) return { success: false, error: `Must select exactly 2 fixed missions (got ${missionIds.length})` };
-  for (const mid of missionIds) if (Object.keys(missionById(mid)).length === 0) return { success: false, error: `Unknown mission ID: ${mid}` };
+  for (const mid of missionIds) if (Object.keys(missionById(w.ctx, mid)).length === 0) return { success: false, error: `Unknown mission ID: ${mid}` };
   if (missionIds[0] === missionIds[1]) return { success: false, error: 'Cannot select the same mission twice' };
   const st = w.ps(player);
   st.active = [];
   for (const mid of missionIds) {
-    st.active.push(createActiveMission(missionById(mid)));
+    st.active.push(createActiveMission(missionById(w.ctx, mid)));
     w.emit({ type: 'secondary_mission', player, change: 'drawn', missionId: mid });
   }
   st.deck = [];
@@ -174,10 +174,34 @@ export function handleWhenDrawn(w: SmmWork, player: number, missionData: Dict): 
   return { action: 'add_to_active' };
 }
 
+/**
+ * The decider's answer to a when-drawn interaction (AIPlayer._on_secondary_requires_interaction,
+ * AIPlayer.gd:3434), applied at once: {kind: 'marked_for_death', alpha_targets, gamma_target},
+ * {kind: 'tempting_target', objective_id}, {kind: 'beacon', unit_id}; {kind: 'none'} (or no
+ * decider) leaves the card pending for a human. `player` is the DRAWER; the decider picks the responder.
+ */
+function answerInteraction(w: SmmWork, player: number, missionId: string, am: ActiveMission): void {
+  const decider = w.ctx.decider;
+  if (decider === null) return;
+  const ans = decider.decide(w.state, { kind: 'secondary_interaction', player, data: { mission_id: missionId, interaction_type: am.interaction_type, details: am.interaction_details } });
+  if (!isDict(ans)) return;
+  switch (String(ans.kind ?? 'none')) {
+    case 'marked_for_death':
+      resolveMarkedForDeath(w, player, Array.isArray(ans.alpha_targets) ? ans.alpha_targets : [], String(ans.gamma_target ?? ''));
+      break;
+    case 'tempting_target':
+      resolveTemptingTarget(w, player, String(ans.objective_id ?? ''));
+      break;
+    case 'beacon':
+      resolveBeaconUnit(w, player, String(ans.unit_id ?? ''));
+      break;
+  }
+}
+
 /** SMM._deck_is_all_shuffle_back (SMM:281-289). */
 function deckIsAllShuffleBack(w: SmmWork, player: number, deck: readonly string[]): boolean {
   for (const mid of deck) {
-    const md = missionById(mid);
+    const md = missionById(w.ctx, mid);
     if (Object.keys(md).length === 0) return false;
     if (handleWhenDrawn(w, player, md).action !== 'shuffle_back') return false;
   }
@@ -200,7 +224,7 @@ export function drawMissionsToHand(w: SmmWork, player: number, drawCount = 0): A
   let consecutiveShuffleBacks = 0;
   while (remaining > 0 && st.deck.length > 0) {
     const missionId = st.deck.shift() as string;
-    const missionData = missionById(missionId);
+    const missionData = missionById(w.ctx, missionId);
     if (Object.keys(missionData).length === 0) {
       w.ctx.logger.warn(`SecondaryMissionManager: Unknown mission ID in deck: ${missionId}`);
       continue;
@@ -233,6 +257,9 @@ export function drawMissionsToHand(w: SmmWork, player: number, drawCount = 0): A
       drawn.push(am);
       w.emit({ type: 'secondary_mission', player, change: 'drawn', missionId });
       w.emit({ type: 'decision_required', kind: 'secondary_interaction', player, data: { mission_id: missionId, interaction_type: am.interaction_type, details: am.interaction_details } });
+      // AIPlayer._on_secondary_requires_interaction is connected to this signal and
+      // resolves AI responders synchronously, before the next card is drawn.
+      answerInteraction(w, player, missionId, am);
       w.log(`Player ${player} drew ${missionData.name} (requires interaction)`);
       remaining -= 1;
       continue;

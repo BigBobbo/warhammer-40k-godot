@@ -102,9 +102,17 @@ export function orderUnits(units: Obj, order: readonly string[]): Obj {
   return out;
 }
 
-/** The initial state with units in Godot's insertion order: bundle `unit_order` if recorded, else the fixture save's (FIXTURE_UNIT_ORDER). */
+/** A recorded `unit_order` (exporter 2.1.0: `{initial: [...], final: [...]}`; a bare list = initial), or undefined. */
+function recordedInitialUnitOrder(b: Obj): readonly string[] | undefined {
+  const u = b.unit_order;
+  if (Array.isArray(u)) return u;
+  if (u !== null && typeof u === 'object' && Array.isArray(u.initial)) return u.initial;
+  return undefined;
+}
+
+/** The initial state with units in Godot's insertion order: the bundle's recorded `unit_order.initial` (exporter 2.1.0), else the fixture save's (FIXTURE_UNIT_ORDER). */
 function withGodotUnitOrder(state: State, b: Obj): State {
-  const order: readonly string[] | undefined = Array.isArray(b.unit_order) ? b.unit_order : typeof b.fixture === 'string' ? FIXTURE_UNIT_ORDER[b.fixture] : undefined;
+  const order: readonly string[] | undefined = recordedInitialUnitOrder(b) ?? (typeof b.fixture === 'string' ? FIXTURE_UNIT_ORDER[b.fixture] : undefined);
   if (order === undefined || state.units === null || typeof state.units !== 'object') return state;
   return { ...state, units: orderUnits(state.units, order) };
 }

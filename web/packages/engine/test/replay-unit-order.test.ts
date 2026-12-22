@@ -40,4 +40,6 @@ test('fromBundle: initial units in the fixture save order (bundle stores them so
   assert.equal(stateHash(src.initialState), src.initialHash);
   const custom = [...sorted].reverse();
   assert.deepEqual(Object.keys(fromBundle({ ...b, unit_order: custom }, name).initialState.units), custom);
+  // Exporter 2.1.0 shape: {initial, final}.
+  assert.deepEqual(Object.keys(fromBundle({ ...b, unit_order: { initial: custom, final: sorted } }, name).initialState.units), custom);
 });
