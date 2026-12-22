@@ -16,7 +16,7 @@ import { engineContextFor } from '@w40k/engine/replay';
 import { getVpSummary } from '@w40k/engine/missions/primary';
 import { getActiveMissions } from '@w40k/engine/missions/secondary';
 import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
-import { phaseName } from '@w40k/engine/state';
+import { Phase, phaseName } from '@w40k/engine/state';
 import { DIALOGS, NOT_DIALOGS, dialogById, dialogForAction } from '../src/dialogs.ts';
 import { mountHud } from '../src/hud.ts';
 import { unitCardView } from '../src/unit-card.ts';
@@ -25,6 +25,8 @@ import { mountPrompt, pendingRequests, promptHtml, requestFromResult } from '../
 import type { DecisionRequest } from '../src/prompt.ts';
 import type { UiEvents, UiModel } from '../src/model.ts';
 import { redispatch, scenarios } from './scenarios.ts';
+import { recordedPoints } from './fixture.ts';
+import { phaseBarView } from '../src/phase-bar.ts';
 import type { Scenario } from './scenarios.ts';
 
 const SNAP_DIR = fileURLToPath(new URL('./__snapshots__/', import.meta.url));
@@ -261,6 +263,13 @@ test('phase bar + army strip: current phase, CP / VP per player, strip click sel
   assert.deepEqual(selected, ['U_WAZDAKKA_GUTSMEK_A']);
   snapshot('charge_reroll.phase-bar', bar.innerHTML);
   snapshot('charge_reroll.army', hud.panels.army.el.innerHTML);
+});
+
+test('phase bar: the End button comes from the phase\'s own offers (ShootingPhase handler availableActions on a recorded state)', () => {
+  const { points } = recordedPoints();
+  const p = points.find((x) => Number(x.state.meta?.phase) === Phase.SHOOTING && x.stepInfo.kind === 'action')!;
+  const v = phaseBarView({ ctx: scenarios().ctx, state: p.state, viewer: Number(p.state.meta.active_player) });
+  assert.equal(v.endAction?.type, 'END_SHOOTING');
 });
 
 test('stratagems: the viewer\'s list with CP, usable ones emit USE_STRATAGEM', () => {

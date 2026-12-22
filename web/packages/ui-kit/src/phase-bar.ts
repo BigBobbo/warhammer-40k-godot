@@ -28,8 +28,8 @@ const titleCase = (s: string): string => s.toLowerCase().replace(/_/g, ' ').repl
 /**
  * The engine's own offers for the current phase (Godot PhaseManager.get_available_actions
  * -> <Phase>.get_available_actions): the exported per-phase functions, looked up by phase.
- * A host can pass its own (ctx.available, e.g. a sim driver's table). [] for phases
- * with no ported offers yet.
+ * A host can pass its own (model.available, e.g. a sim driver's table); else the
+ * phase handler's availableActions. [] for phases with no ported offers yet.
  */
 export const PHASE_AVAILABLE_ACTIONS: { readonly [phase: number]: (ctx: EngineContext, state: State) => Dict[] } = {
   [Phase.FORMATIONS]: formationsAvailableActions,
@@ -41,7 +41,9 @@ export const PHASE_AVAILABLE_ACTIONS: { readonly [phase: number]: (ctx: EngineCo
 };
 
 export function phaseActions(ctx: EngineContext, state: State, available?: (ctx: EngineContext, state: State) => Dict[]): Dict[] {
-  const fn = available ?? PHASE_AVAILABLE_ACTIONS[Number(state.meta?.phase)];
+  // Then the handler's own availableActions (the convention the AI driver duck-types, e.g. ShootingPhase).
+  const own = (ctx.registry?.get(Number(state.meta?.phase)) as { availableActions?: (c: EngineContext, s: State) => Dict[] } | undefined)?.availableActions;
+  const fn = available ?? PHASE_AVAILABLE_ACTIONS[Number(state.meta?.phase)] ?? (typeof own === 'function' ? own : undefined);
   if (fn === undefined) return [];
   try {
     return fn(ctx, state);
