@@ -61,12 +61,13 @@ test('hook manifest: every codex hook, every call site cites a Godot line that c
       const m = /^(\S+):(\d+) (\w*) -> (\S+)$/.exec(site);
       assert.ok(m, `bad site "${site}"`);
       const line = godotLine(m[1], Number(m[2]));
-      assert.ok(new RegExp(`\\b${name}\\b`).test(line), `${name}: ${m[1]}:${m[2]} does not mention it: ${line.trim()}`);
+      const godot = spec.godotName ?? name; // a SPLITS hook keeps its Godot function name
+      assert.ok(new RegExp(`\\b${godot}\\b`).test(line), `${name}: ${m[1]}:${m[2]} does not mention ${godot}: ${line.trim()}`);
       sites++;
     }
     for (const impl of spec.impls) {
       const m = /^(\S+):(\d+)$/.exec(impl)!;
-      assert.match(godotLine(m[1], Number(m[2])), new RegExp(`func\\s+${name}\\s*\\(`), `${name} impl ${impl}`);
+      assert.match(godotLine(m[1], Number(m[2])), new RegExp(`func\\s+${spec.godotName ?? name}\\s*\\(`), `${name} impl ${impl}`);
     }
   }
   assert.ok(sites >= 650, `${sites} sites`);

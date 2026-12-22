@@ -5,7 +5,7 @@
 // steps / decision records / board-link context on the result.
 //
 // Built-in deciders: FORMATIONS, DEPLOYMENT, REDEPLOYMENT, SCOUT, ROLL_OFF,
-// FIRST_TURN_ROLLOFF. COMMAND..SCORING (MOVEMENT = AI3's phases/movement.ts) go through the per-phase plug-in
+// FIRST_TURN_ROLLOFF. COMMAND..SCORING (MOVEMENT: phases/movement.ts, AI3) go through the per-phase plug-in
 // registry (src/phases/registry.ts, src/driver/interfaces.ts); a phase with
 // no registered plug-in throws AiNotPortedError naming its owner.
 

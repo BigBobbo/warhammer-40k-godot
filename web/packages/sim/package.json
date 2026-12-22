@@ -1,0 +1,33 @@
+{
+  "name": "@w40k/sim",
+  "private": true,
+  "type": "module",
+  "description": "What-if simulator (plan §4 Phase 4.2): seeded play-outs and branch comparison with common random numbers over the engine pipeline; in-process, worker_threads (Node) and Web Worker (browser) executors with deterministic sharding. No DOM access outside src/browser*.ts, no timers, no wall clock in results.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./seeds": "./src/seeds.ts",
+    "./policy": "./src/policy.ts",
+    "./scenario": "./src/scenario.ts",
+    "./stats": "./src/stats.ts",
+    "./serialize": "./src/serialize.ts",
+    "./game": "./src/game.ts",
+    "./node": "./src/node.ts",
+    "./browser": "./src/browser.ts",
+    "./browser-worker": "./src/browser-worker.ts",
+    "./worker-core": "./src/worker-core.ts",
+    "./testing/mini": "./src/testing/mini.ts",
+    "./testing/mini-scenario": "./src/testing/mini-scenario.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "bench": "node scripts/bench.ts",
+    "test:browser": "node scripts/browser-check.ts"
+  },
+  "dependencies": {
+    "@w40k/engine": "*"
+  },
+  "devDependencies": {
+    "@w40k/ai": "*"
+  }
+}
