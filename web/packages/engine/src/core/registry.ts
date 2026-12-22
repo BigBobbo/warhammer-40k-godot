@@ -83,6 +83,21 @@ export interface PhaseHandler {
    * diffs) and dispatches it. Null: none can be inferred.
    */
   unrecordedCompletion?(ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[] }): Action | null;
+  /**
+   * A phase's execute_action override that runs AFTER BasePhase.execute_action
+   * returned, i.e. after action_taken and the completion check (Shooting /
+   * Fight: the kill scan on the result's changes, ShootingPhase.gd:280). Called
+   * on the handler that processed the action, even if the action completed the
+   * phase (Godot runs the old instance's code). Not called on failure.
+   */
+  afterAction?(ctx: EngineContext, state: State, action: Action, tx: Tx): void;
+  /**
+   * Replay only (segment entry at a recorded action's hash point): the part of
+   * that action's dispatch that ran AFTER its action_taken hash point
+   * (afterAction), re-run from Godot's state there. `step` is the recorded
+   * action and its recorded changes (Shooting: the kill scan over them).
+   */
+  afterRecordedAction?(ctx: EngineContext, state: State, step: { action: Action; changes: readonly Change[] }, tx: Tx): void;
 }
 
 export class PhaseRegistry {
