@@ -44,7 +44,8 @@
     "./rules/grenade-targets": "./src/rules/grenade-targets.ts",
     "./rules/state-geometry": "./src/rules/state-geometry.ts",
     "./debug": "./src/debug/index.ts",
-    "./testing/scenarios": "./test/support/scenarios/index.ts"
+    "./testing/scenarios": "./test/support/scenarios/index.ts",
+    "./preview/shooting": "./src/preview/shooting.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

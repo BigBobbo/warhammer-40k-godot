@@ -9,7 +9,7 @@ import { engineContextFor, fromBundle, type ReplaySource, type ReplayStep } from
 import { createAiContext, type AiContext } from '../../src/context.ts';
 import type { AiData } from '../../src/data.ts';
 import type { AiMemory } from '../../src/memory.ts';
-import { ABILITY_EFFECTS, readBundle } from './setup-oracle.ts';
+import { ABILITY_EFFECTS, readOracleBundle } from './setup-oracle.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- bundles are untyped JSON
 export type Obj = { [k: string]: any };
@@ -29,7 +29,8 @@ export interface Visit {
  * `after` (optional) sees each action again with the state right after its own batches (before any following phase event).
  */
 export function walkBundle(file: string, visit: (v: Visit) => boolean | void, after?: (v: Visit) => void): { bundle: Obj; source: ReplaySource; engine: EngineContext } {
-  const bundle = readBundle(file);
+  // The bundle the goldens were exported against (2.0.0 recordings: decision indices are theirs).
+  const bundle = readOracleBundle(file);
   const source = fromBundle(bundle, file);
   const engine = engineContextFor(source);
   const state: State = cloneValue(source.initialState);

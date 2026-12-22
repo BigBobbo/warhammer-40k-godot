@@ -36,7 +36,10 @@ export const FIRE_OVERWATCH_PROMPT = 'FIRE OVERWATCH: select one visible enemy u
  * unit that may be targeted and has at least one legal snap target (nearest
  * first), with the target pick as its secondary.
  */
-export function fireOverwatchOfferTargets11e(ctx: EngineContext, state: State, player: number): Dict[] {
+export function fireOverwatchOfferTargets11e(ctx: EngineContext, live: State, player: number): Dict[] {
+  // StratagemManager.get_fire_overwatch_offer_targets_11e: `board = GameState.create_snapshot()` (a deep
+  // copy): the queries' lazy loadout stamping (RulesEngine._ensure_loadout_resolved) stays off the live state.
+  const state = structuredClone(live);
   const rules = stratagemRules(ctx);
   const rows: Dict[] = [];
   const units = state.units ?? {};

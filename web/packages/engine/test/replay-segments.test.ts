@@ -19,7 +19,8 @@ import { Phase } from '../src/state/schema.ts';
 import { PhaseRegistry, createContext, seatsFromState } from '../src/core/index.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { SETUP_PHASE_HANDLERS } from '../src/phases/setup/index.ts';
-import { engineRegistry, formatSegment, fromBundle, phaseSegments, replayPhaseSegments, replaySegments, SEGMENT_PHASE_ORDER } from '../src/replay/index.ts';
+import { engineRegistry, formatSegment, fromBundle, phaseSegments, PORTED_PHASE_HANDLERS, replayPhaseSegments, replaySegments, SEGMENT_PHASE_ORDER } from '../src/replay/index.ts';
+import { segmentContext } from '../src/replay/segments.ts';
 import type { ReplaySource, ReplayStep, SegmentOptions, SegmentReport } from '../src/replay/index.ts';
 import { readReplayFile } from '../src/replay/cli.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
@@ -132,14 +133,17 @@ test('the entry continues Godot: RNG counter and AI window-decision cursor of th
 test('an unported phase stops with no_handler at its first segment', () => {
   const source = load(CF[0]);
   const reg = engineRegistry();
+  // With SHOOTING (2.13) and FIGHT (2.15) merged every phase of the recording has a ported handler.
   const unported = SEGMENT_PHASE_ORDER.filter((p) => reg.get(p) === undefined && phaseSegments(source, p).length > 0);
-  assert.ok(unported.length > 0, 'some phase is still unported');
-  for (const p of unported) {
-    const [first] = replaySegments(source, p, UI);
-    assert.equal(first.status, 'stopped', formatSegment(first));
-    assert.equal(first.stop?.reason, 'no_handler', formatSegment(first));
-    assert.equal(first.actionsReplayed, 0);
-  }
+  assert.deepEqual(unported, [], 'every phase with segments is ported');
+  // The no_handler stop itself: a registry without FIGHT stops the first FIGHT segment on entry, nothing replayed.
+  const withoutFight: SegmentOptions['ctxFor'] = (src, entry) =>
+    segmentContext(src, entry, { registry: new PhaseRegistry(PORTED_PHASE_HANDLERS.filter((h) => h.phase !== Phase.FIGHT)) });
+  const [first] = replaySegments(source, Phase.FIGHT, { ...UI, ctxFor: withoutFight });
+  assert.equal(first.status, 'stopped', formatSegment(first));
+  assert.equal(first.stop?.reason, 'no_handler', formatSegment(first));
+  assert.match(first.stop!.detail, /no handler to enter FIGHT/, formatSegment(first));
+  assert.equal(first.actionsReplayed, 0);
   // Deterministic: a registry without SCOUT stops the SCOUT segment on entry, and FIRST_TURN_ROLLOFF on its exit.
   const ctxFor: SegmentOptions['ctxFor'] = (src, entry) =>
     createContext({
