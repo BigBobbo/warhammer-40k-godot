@@ -316,8 +316,12 @@ const inner: PhaseHandler = {
     }
   },
   shouldComplete: () => false,
-  // The AI ends the phase with END_FIGHT (AIDecisionMaker fight fallback); the one that completes it is unrecorded.
-  impliedCompletingAction: () => ({ type: 'END_FIGHT' }),
+  /**
+   * Replay (Godot oracle gap): the action that completes FIGHT is never recorded.
+   * The AI ends every step with END_FIGHT (END_CONSOLIDATION is the same step end
+   * while consolidating), so the completing action is END_FIGHT.
+   */
+  unrecordedCompletion: () => ({ type: 'END_FIGHT' }),
 };
 
 /** The Fight phase handler (FightPhase + BasePhase windows). */

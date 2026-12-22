@@ -11,13 +11,17 @@ import type { EngineContext } from '../core/registry.ts';
 import { missionCoreHooks } from '../missions/hooks.ts';
 import { SeedSource } from '../rng/seeds.ts';
 import { engineRegistry } from './registry.ts';
-import { nodeEngineData } from './node-data.ts';
+import { engineDataTables } from './engine-data.ts';
+import { liveStratagemRules } from '../stratagems/live-rules.ts';
+import { nodeLoadoutContext } from './godot-ui-effects.ts';
 import type { ReplaySource } from './source.ts';
 
 export function engineContextFor(source: ReplaySource, parts: Partial<Parameters<typeof createContext>[0]> = {}): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: source.rng.counter }) : new SeedSource();
-  const { hooks, ...rest } = parts;
-  // Stratagem / ability tables and the loadout resolver (Node replay: src/data/generated).
-  const data = { ...nodeEngineData(), ...(rest.data ?? {}) };
-  return createContext({ registry: engineRegistry(), seats: seatsFromState(source.initialState), seeds, codex: registerCodexModules(), hooks: { ...missionCoreHooks(), ...(hooks ?? {}) }, ...rest, data });
+  const { hooks, data, stratagemRules, ...rest } = parts;
+  // Item 2.14: the stratagem / ability tables and the rules queries the stratagem layer can get from ported modules;
+  // item 2.15: the loadout resolver the attack pipeline reads (ctx.data.loadout).
+  const ctx = createContext({ registry: engineRegistry(), seats: seatsFromState(source.initialState), seeds, codex: registerCodexModules(), hooks: { ...missionCoreHooks(), ...(hooks ?? {}) }, data: { ...engineDataTables(), loadout: nodeLoadoutContext(), ...(data ?? {}) }, ...rest });
+  ctx.stratagemRules = { ...liveStratagemRules(ctx), ...(stratagemRules ?? {}) };
+  return ctx;
 }

@@ -81,13 +81,14 @@ export interface PhaseHandler {
    */
   afterAction?(ctx: EngineContext, state: State, tx: Tx): void;
   /**
-   * Replay only: the action Godot's driver sent to END this phase when a
-   * recording shows the next phase change with no recorded action before it.
-   * Godot never records an action that completes its own phase (PhaseManager
-   * disconnects action_taken on exit), e.g. the AI's final END_FIGHT. null:
-   * nothing to send.
+   * Replay only (Godot oracle gap): an action that completed the phase inside
+   * process_action is never recorded — PhaseManager disconnects the outgoing
+   * phase's action_taken before BasePhase emits it — so a bundle shows the
+   * phase change after the PREVIOUS action. The replayer asks the handler for
+   * that action (inferred from the phase state and Godot's recorded writes of
+   * the phase step) and dispatches it. Null: none can be inferred.
    */
-  impliedCompletingAction?(ctx: EngineContext, state: State): Action | null;
+  unrecordedCompletion?(ctx: EngineContext, state: State, step: { phase: number; changes: readonly Change[] }): Action | null;
 }
 
 export class PhaseRegistry {
