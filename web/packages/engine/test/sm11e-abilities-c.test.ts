@@ -13,16 +13,17 @@
 // attack/, …) or, where the Godot caller is phase / UI / AI code that is not
 // ported, through the codex hook that caller uses (noted per check).
 //
+// Through the ported phases: CommandPhase._get_effective_leadership (Vulkan,
+// ctx.services.CommandPhase), ChargePhase._can_unit_charge (Purgation Run
+// lock), ChargeMove11e._targets_within (Combat Embarkation),
+// MovementPhase._o6_moves_through_models (Grapnel Launchers).
 // NOT PORTED (owner, reason):
 //   section 1 (per-model weapons): the data layer's loadout resolver /
 //     listbuild sm-abilities-c (no SMAbilitiesC.gd logic involved).
 //   section 0 "ABILITY_EFFECTS row … implemented" (UnitAbilityManager table, 2.8).
 //   ShootingPhase._ork11e_post_shot_ctx (2.13), FormationsPhase
 //     SM11E_FORMATION_GRANT validate/process + AI confirm (2.9 phase code: the
-//     formation_* hooks are asserted), ChargePhase._can_unit_charge (2.14),
-//     MovementPhase._o6_moves_through_models (2.12: the hook is asserted),
-//     CommandPhase._get_effective_leadership (2.11: the `leadership` hook is
-//     asserted), MoveTypes charge _targets_within (2.14), FactionAbilityManager
+//     formation_* hooks are asserted), FactionAbilityManager
 //     redeploy (2.8: the redeploy_entry hook is asserted),
 //     AIDecisionMaker.decide_window_stratagem (Phase 4: the offers' ai_variant /
 //     ai_score are asserted), TerrainManager.detection_range_inches_for (the
@@ -34,6 +35,10 @@
 //     itself; the TS stratagems/use.ts codex branch returns them unapplied, so
 //     these tests apply `r.diffs` after use.
 
+import { commandPhaseService } from '../src/phases/command/services.ts';
+import { canUnitCharge } from '../src/phases/charge/queries.ts';
+import { o6MovesThroughModels } from '../src/phases/movement/geometry.ts';
+import { chargeTargetsWithin } from '../src/rules/movetypes/charge-move.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -537,8 +542,10 @@ test('7. Seeker of the Unfound', () => {
   assert.equal(getUnitFnp(U('U_VULKAN_HE_STAN_A'), env()), 4, 'within range: FNP 4+');
   const ld = (): number => ctx.codex.fold('leadership', env(), U('U_VULKAN_HE_STAN_A'), Number(U('U_VULKAN_HE_STAN_A').meta.stats.leadership)) as number;
   assert.equal(ld(), 5, 'within range: Ld 5+ (the CommandPhase leadership hook)');
+  const cpLd = (): number => commandPhaseService(ctx)._get_effective_leadership(S, 'U_VULKAN_HE_STAN_A');
+  assert.equal(cpLd(), 5, 'within range: CommandPhase._get_effective_leadership 5+');
   place('U_VULKAN_HE_STAN_A', 2, 2);
-  assert.ok(modelOc(U('U_VULKAN_HE_STAN_A'), U('U_VULKAN_HE_STAN_A').models[0], ctx, S) === oc0 && getUnitFnp(U('U_VULKAN_HE_STAN_A'), env()) === 6 && ld() === 6, 'out of range: printed OC, FNP 6+, Ld 6+');
+  assert.ok(modelOc(U('U_VULKAN_HE_STAN_A'), U('U_VULKAN_HE_STAN_A').models[0], ctx, S) === oc0 && getUnitFnp(U('U_VULKAN_HE_STAN_A'), env()) === 6 && ld() === 6 && cpLd() === 6, 'out of range: printed OC, FNP 6+, Ld 6+ (CommandPhase._get_effective_leadership)');
 });
 
 // ---------------------------------------------------------------------------
@@ -654,6 +661,7 @@ test('12. Purgation Run', () => {
   assert.ok(fu.type === 'reactive_normal_move' && fu.max_inches >= 1 && fu.max_inches <= 6, `follow-up D6" normal move: ${JSON.stringify(fu)}`);
   assert.ok(C.blocksCharge(env(), U('U_LAND_SPEEDER_A')), 'then not eligible to declare a charge');
   phase(P_CHG);
+  assert.ok(!canUnitCharge(moveEnv(), U('U_LAND_SPEEDER_A'), Number(S.meta.active_player)), 'ChargePhase refuses the charge (hard lock)');
   assert.ok(!eligibleToCharge(moveEnv(), 'U_LAND_SPEEDER_A', S), 'RulesEngine refuses the charge (hard lock)');
   S.meta.battle_round = 3;
   assert.ok(!C.blocksCharge(env(), U('U_LAND_SPEEDER_A')), 'lock ends with the turn');
@@ -808,6 +816,7 @@ test('19. Combat Embarkation', () => {
   phase(P_CHG, 2);
   assert.ok(use(1, 'combat_embarkation', 'U_REPULSOR_A', 'enemy_declares_charge', c, 'U_INTERCESSOR_SQUAD_A').success, 'used');
   assert.ok(U('U_INTERCESSOR_SQUAD_A').embarked_in === 'U_REPULSOR_A' && U('U_INTERCESSOR_SQUAD_A').models[0].position === null && U('U_REPULSOR_A').transport_data.embarked_units.includes('U_INTERCESSOR_SQUAD_A'), 'embarked (off the battlefield)');
+  assert.ok(!chargeTargetsWithin('U_BOYZ_B', S, 12.0).includes('U_INTERCESSOR_SQUAD_A'), 'the charger can no longer select it as a target (ChargeMove11e._targets_within)');
 });
 
 // ---------------------------------------------------------------------------
@@ -855,6 +864,7 @@ test('20. Terror Troops, Fearsome Assault, Grapnel Launchers, Grav-chutes', () =
   assert.ok(unitHasDeepStrike(ctx, S, 'U_REIVER_SQUAD_A'), 'Grav-chutes: Deep Strike');
   assert.ok(C.movesThroughModels(env(), 'U_REIVER_SQUAD_A') && C.ignoresVerticalDistance(env(), 'U_REIVER_SQUAD_A'), 'Grapnel Launchers');
   assert.ok(ctx.codex.any('moves_through_models', env(), 'U_REIVER_SQUAD_A'), 'the MovementPhase hook reads it');
+  assert.ok(o6MovesThroughModels(ctx, S, 'U_REIVER_SQUAD_A', { mode: 'NORMAL' }), 'MovementPhase._o6_moves_through_models reads it (move through models)');
 });
 
 // ---------------------------------------------------------------------------
