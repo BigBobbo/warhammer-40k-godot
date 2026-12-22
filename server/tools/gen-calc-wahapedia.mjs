@@ -1,5 +1,5 @@
 // Check every datasheet's Wahapedia 11e link (📜 Rules crib sheet) against the live site and write the
-// exceptions to public/calc/wahapedia-data.mjs.
+// exceptions to web/apps/calc/src/data/wahapedia-data.mjs (Combat Calc; before Phase 0 S7 public/calc/wahapedia-data.mjs).
 //
 // Run: cd server && npm run gen:calc-wahapedia      (needs network access to wahapedia.ru; uses curl)
 //
@@ -13,15 +13,22 @@
 //   3. else null: the crib sheet links to the faction's page instead. These are mostly Boarding Actions / Kill
 //      Team named squads ("'Ardmob Boyz"): the plain datasheet ("Boyz") has other rules, so it is not linked.
 import { execFileSync } from 'child_process';
-import { writeFileSync } from 'fs';
+import { writeFileSync, existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const PUB = join(here, '..', 'public');
-const OUT = join(PUB, 'calc', 'wahapedia-data.mjs');
-const { dc: DC } = await import(join(PUB, 'js', 'builder', 'store.js'));
-const { wahapediaFactionSlug, wahapediaUnitSlug, WAHAPEDIA_BASE } = await import(join(PUB, 'calc', 'wahapedia.mjs'));
+const WEB = join(here, '..', '..', 'web');
+const CALC = join(WEB, 'apps', 'calc', 'src');
+const OUT = join(CALC, 'data', 'wahapedia-data.mjs');
+// The builder store (web/packages/builder-core since Phase 0 S8) and the calc's modules import the shared packages
+// by name (@w40k/*), which resolve through web/node_modules.
+if (!existsSync(join(WEB, 'node_modules', '@w40k', 'data'))) {
+  console.error('gen-calc-wahapedia: web/node_modules/@w40k is missing: run `cd web && npm ci` first (the builder store lives in web/packages/builder-core since Phase 0 S8)');
+  process.exit(1);
+}
+const { dc: DC } = await import(join(WEB, 'packages', 'builder-core', 'src', 'store.js'));
+const { wahapediaFactionSlug, wahapediaUnitSlug, WAHAPEDIA_BASE } = await import(join(CALC, 'wahapedia.mjs'));
 
 const curl = (url, out = '/dev/null') => {
   for (let i = 0; i < 4; i++) {

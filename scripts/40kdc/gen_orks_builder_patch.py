@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Generate server/public/js/lib/orks-codex-11e-data.mjs (WP-O5).
+"""Generate web/packages/data/src/codex/orks-codex-11e-data.mjs (WP-O5).
 
 The browser army builder runs on the vendored @alpaca-software/40kdc-data
-bundle (server/public/js/vendor/40kdc-data.mjs), which predates Codex: Orks
+bundle (web/packages/data/src/40kdc/40kdc-data.mjs), which predates Codex: Orks
 (11th edition): its Ork detachments are the pre-codex provisional ones (Kult
 of Speed with Wazblasta / Fasta Than Yooz, Taktikal Brigade with Skwad Leader
 / Mek Kaptin / Mork's Kunnin', ...) and 7 of the 15 codex detachments (Brute
@@ -10,7 +10,7 @@ Bosses, Flyboyz, Madcap Meks, Runt Swarm, Shoota Boyz, Wreckas, Wurrband) are
 missing. The game's own dataset (40k/data/40kdc/*.json, refreshed from the
 Wahapedia 11e codex snapshot by wahapedia-import.mjs overlay mode) has all 15
 and their 38 enhancements. This script copies those records into a small ES
-module that server/public/js/lib/data-patches.mjs upserts at load time — the
+module that web/packages/builder-core/src/data-patches.mjs upserts at load time — the
 minified vendor bundle and the game's data are left untouched.
 
 Usage (repo root):  python3 scripts/40kdc/gen_orks_builder_patch.py
@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "40k" / "data" / "40kdc"
-OUT = ROOT / "server" / "public" / "js" / "lib" / "orks-codex-11e-data.mjs"
+OUT = ROOT / "web" / "packages" / "data" / "src" / "codex" / "orks-codex-11e-data.mjs"
 
 DET_FIELDS = ["id", "name", "faction_id", "detachment_rule_id", "enhancement_ids", "stratagem_ids",
               "game_version", "detachment_points", "force_dispositions", "tags"]
