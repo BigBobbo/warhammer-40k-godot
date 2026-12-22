@@ -113,9 +113,9 @@ const ORIGIN: [number, number] = [700.0, 1200.0];
 const pair = (edge: number): Dict => ({ U_CHG: unit('U_CHG', 2, [ORIGIN]), U_TGT: unit('U_TGT', 1, [[ORIGIN[0] + gapPx(edge), ORIGIN[1]]]) });
 const edgeIn = (state: State, a: string, b: string): number => distIn(state.units[a].models[0], state.units[b].models[0]);
 
-function declareAndRoll(ctx: EngineContext, state: State, targets: string[], total: number): { declare: Dict; roll: Dict } {
-  const declare = act(ctx, state, { type: 'DECLARE_CHARGE', actor_unit_id: 'U_CHG', payload: { target_unit_ids: targets } });
-  const roll = declare.success ? act(ctx, state, { type: 'CHARGE_ROLL', actor_unit_id: 'U_CHG', payload: { rng_seed: SEED_BY_TOTAL[total] } }) : {};
+function declareAndRoll(ctx: EngineContext, state: State, targets: string[], total: number, unitId = 'U_CHG'): { declare: Dict; roll: Dict } {
+  const declare = act(ctx, state, { type: 'DECLARE_CHARGE', actor_unit_id: unitId, payload: { target_unit_ids: targets } });
+  const roll = declare.success ? act(ctx, state, { type: 'CHARGE_ROLL', actor_unit_id: unitId, payload: { rng_seed: SEED_BY_TOTAL[total] } }) : {};
   return { declare, roll };
 }
 
@@ -493,4 +493,110 @@ test('tank_shock (11e: CRUSHING IMPACT validation, D-STRAT-2 recording)', () => 
   assert.equal(r.mortal_wounds, (r.dice_rolls as number[]).filter((d) => d >= 5).length, 'mortal wounds = 5+ rolls');
   for (const d of r.dice_rolls as number[]) assert.ok(d >= 1 && d <= 6);
   assert.ok(!('effect_tank_shock' in state.units.U_VEHICLE_A.flags), 'no persistent flag');
+});
+
+// ───────────────────────────── flows the recorded games do not reach ──
+
+test('Heroic Intervention move: APPLY moves the unit, charged but no Fights First, then the phase completes', () => {
+  // P1 charged U_EN this turn; P2's U_HI is 3" away. END_CHARGE opens the window.
+  const hi: [number, number] = [700.0, 600.0];
+  const units: Dict = { U_HI: unit('U_HI', 2, [hi]), U_EN: unit('U_EN', 1, [[hi[0] + gapPx(3.0), hi[1]]]) };
+  units.U_EN.flags.charged_this_turn = true;
+  const { ctx, state } = enter(units, 3, 1);
+  assert.ok(act(ctx, state, { type: 'END_CHARGE' }).trigger_heroic_intervention);
+  const use = act(ctx, state, { type: 'USE_HEROIC_INTERVENTION', unit_id: 'U_HI', player: 2, mode: 'leap_to_defend', payload: { rng_seed: SEED_BY_TOTAL[6] } });
+  assert.equal(use.heroic_intervention_roll_success, true, JSON.stringify(use));
+  assert.equal(state.players['2'].cp, 2, 'HEROIC INTERVENTION costs 1 CP');
+  const moves = chargeAvailableActions(ctx, state).map((a) => a.type);
+  assert.deepEqual(moves, ['APPLY_HEROIC_INTERVENTION_MOVE', 'ABORT_HEROIC_INTERVENTION_MOVE']);
+  const end: [number, number] = [hi[0] + 2.95 * PX, hi[1]];
+  const mv = dispatch(ctx, state, { type: 'APPLY_HEROIC_INTERVENTION_MOVE', actor_unit_id: 'U_HI', player: 2, payload: { per_model_paths: { m1: [hi, end] } } });
+  assert.ok(mv.success, JSON.stringify(mv.error));
+  assert.ok(Math.abs(edgeIn(state, 'U_HI', 'U_EN') - 0.05) < 0.01);
+  assert.equal(state.units.U_HI.flags.charged_this_turn, true);
+  assert.equal(state.units.U_HI.flags.heroic_intervention, true);
+  assert.equal(state.units.U_HI.flags.fights_first, undefined, 'Heroic Intervention does not grant Fights First');
+  assert.equal(state.meta.phase, Phase.FIGHT, 'the end-of-phase window resolved: the phase completed');
+});
+
+test('Heroic Intervention: an invalid move fails the intervention and completes the phase', () => {
+  const hi: [number, number] = [700.0, 600.0];
+  const units: Dict = { U_HI: unit('U_HI', 2, [hi]), U_EN: unit('U_EN', 1, [[hi[0] + gapPx(3.0), hi[1]]]) };
+  units.U_EN.flags.charged_this_turn = true;
+  const { ctx, state } = enter(units, 3, 1);
+  act(ctx, state, { type: 'END_CHARGE' });
+  act(ctx, state, { type: 'USE_HEROIC_INTERVENTION', unit_id: 'U_HI', player: 2, mode: 'leap_to_defend', payload: { rng_seed: SEED_BY_TOTAL[6] } });
+  // Moving away from the target: rejected by validation; the ABORT stands the intervention down.
+  const away = dispatch(ctx, state, { type: 'APPLY_HEROIC_INTERVENTION_MOVE', actor_unit_id: 'U_HI', player: 2, payload: { per_model_paths: { m1: [hi, [hi[0] - 40, hi[1]]] } } });
+  assert.equal(away.success, false);
+  const abort = dispatch(ctx, state, { type: 'ABORT_HEROIC_INTERVENTION_MOVE', actor_unit_id: 'U_HI', player: 2 });
+  assert.ok(abort.success);
+  assert.equal(state.meta.phase, Phase.FIGHT);
+  assert.deepEqual(state.units.U_HI.models[0].position, { x: hi[0], y: hi[1] }, 'the unit did not move');
+});
+
+test('ability re-roll (effect_reroll_charge): offered first, then no Command Re-roll (a dice is re-rolled once)', () => {
+  const u = pair(7.5);
+  u.U_CHG.flags.effect_reroll_charge = true;
+  const { ctx, state } = enter(u, 3);
+  const { roll } = declareAndRoll(ctx, state, ['U_TGT'], 7);
+  assert.equal(roll.awaiting_ability_reroll, true);
+  assert.deepEqual(chargeAvailableActions(ctx, state).map((a) => a.type), ['USE_ABILITY_REROLL', 'DECLINE_ABILITY_REROLL']);
+  assert.equal(CHARGE_PHASE_HANDLER.validate(ctx, state, { type: 'CHARGE_ROLL', actor_unit_id: 'U_CHG' }).valid, false, 'no rolling while the decision is pending');
+  const re = act(ctx, state, { type: 'USE_ABILITY_REROLL', actor_unit_id: 'U_CHG', payload: { rng_seed: SEED_BY_TOTAL[8] } });
+  assert.ok(re.success);
+  assert.equal(re.dice[0].total, 8);
+  assert.equal(re.charge_failed, false, '8 reaches the 7.5" target');
+  assert.equal(chargeLocal(state).awaiting_reroll_decision, false, 'no Command Re-roll after an ability re-roll');
+  assert.equal(state.players['2'].cp, 3);
+});
+
+test('Command Re-roll: offered with CP, costs 1 CP, the re-rolled dice resolve the charge', () => {
+  const { ctx, state } = enter(pair(7.5), 3);
+  const { roll } = declareAndRoll(ctx, state, ['U_TGT'], 7);
+  assert.equal(roll.awaiting_reroll, true);
+  const re = act(ctx, state, { type: 'USE_COMMAND_REROLL', actor_unit_id: 'U_CHG', payload: { rng_seed: SEED_BY_TOTAL[9] } });
+  assert.ok(re.success);
+  assert.equal(state.players['2'].cp, 2);
+  assert.equal(re.dice[0].total, 9);
+  assert.equal(re.dice[0].command_reroll, true);
+  assert.equal(re.charge_failed, false);
+});
+
+test('CRUSHING IMPACT (tank shock) is offered after a VEHICLE charge move and resolves', () => {
+  const v: [number, number] = [700.0, 600.0];
+  const units: Dict = { U_VEH: unit('U_VEH', 2, [v], ['VEHICLE'], 12), U_TGT: unit('U_TGT', 1, [[v[0] + gapPx(5.0), v[1]]]) };
+  units.U_VEH.meta.stats.toughness = 9;
+  const { ctx, state } = enter(units, 3);
+  ctx.seeds = new SeedSource({ testModeSeed: 5 });
+  declareAndRoll(ctx, state, [], 6, 'U_VEH');
+  assert.ok(act(ctx, state, { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: 'U_VEH' }).success);
+  const mv = act(ctx, state, { type: 'APPLY_CHARGE_MOVE', actor_unit_id: 'U_VEH', payload: { target_unit_ids: ['U_TGT'], per_model_paths: { m1: [v, [v[0] + 4.95 * PX, v[1]]] } } });
+  assert.ok(mv.success, JSON.stringify(mv.errors ?? mv.error));
+  assert.equal(mv.awaiting_tank_shock, true, JSON.stringify(mv));
+  assert.deepEqual(chargeAvailableActions(ctx, state).map((a) => a.type), ['USE_TANK_SHOCK', 'DECLINE_TANK_SHOCK']);
+  const ts = act(ctx, state, { type: 'USE_TANK_SHOCK', actor_unit_id: 'U_VEH', payload: { target_unit_id: 'U_TGT' } });
+  assert.ok(ts.success);
+  assert.equal(chargeLocal(state).awaiting_tank_shock, false);
+  assert.ok(state.players['2'].cp < 3, 'CP paid');
+});
+
+// ───────────────────────────── preview/charge (the ChargeController copies, as engine queries) ──
+
+test('preview: chargeTargetsFromMoves / chargeModelDrop / chargeRequirement', async () => {
+  const { chargeModelDrop, chargeRequirement, chargeTargetsFromMoves } = await import('../src/preview/charge.ts');
+  const { ctx, state } = enter(leaderFrontUnits());
+  assert.ok(Math.abs(chargeRequirement(state, 'U_CHG', ['U_TGT']) - 6.5) < 0.01, '11e: the raw distance from the whole Attached unit');
+  declareAndRoll(ctx, state, [], 7);
+  const l0 = posOf(state, 'U_LDR');
+  const b0 = posOf(state, 'U_CHG');
+  const paths = { m1: [b0, [b0[0] + 6.45 * PX, b0[1]]], 'U_LDR:m1': [l0, [l0[0] + 6.45 * PX, l0[1]]] };
+  assert.deepEqual(chargeTargetsFromMoves(state, 'U_CHG', paths), ['U_TGT']);
+  assert.deepEqual(chargeTargetsFromMoves(state, 'U_CHG', { m1: [b0, [b0[0] + 40, b0[1]]] }), [], 'not engaged: no target');
+  const okDrop = chargeModelDrop(ctx, state, 'U_CHG', 'U_LDR:m1', [{ x: l0[0], y: l0[1] }, { x: l0[0] + 6.45 * PX, y: l0[1] }], ['U_TGT']);
+  assert.ok(okDrop.ok, JSON.stringify(okDrop.errors));
+  const tooFar = chargeModelDrop(ctx, state, 'U_CHG', 'm1', [{ x: b0[0], y: b0[1] }, { x: b0[0] + 7.5 * PX, y: b0[1] + 2 * PX }], ['U_TGT']);
+  assert.ok(!tooFar.ok && tooFar.errors.some((e) => e.category === 'DISTANCE'), JSON.stringify(tooFar.errors));
+  const back = chargeModelDrop(ctx, state, 'U_CHG', 'm1', [{ x: b0[0], y: b0[1] }, { x: b0[0] - 2 * PX, y: b0[1] }], ['U_TGT']);
+  assert.ok(!back.ok && back.errors.some((e) => e.category === 'DIRECTION'), JSON.stringify(back.errors));
 });

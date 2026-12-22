@@ -1,0 +1,386 @@
+// The Ork code inside ShootingPhase.gd (checklist 3.2 "Ork code in phases":
+// Shooting ~0.5k), for the Shooting phase port (2.13) to call at its Godot
+// sites. ShootingPhase's `_ork11e_*` names cover two kinds of code:
+//
+//   * the GENERIC 11e post-shot / follow-up window plumbing every codex uses
+//     (queueing shooters, opening unit_has_shot / enemy_has_shot through the
+//     BasePhase window queue, the human reactive-move state machine and its
+//     ORK11E_REACTIVE_MOVE_* actions, event attribution of a forced shot):
+//     that is phase flow and stays in the phase port, which keeps Godot's
+//     phase_state.shooting field names (_ork11e_post_shot_queue, _ork11e_followup, …);
+//   * the rule computations, here, as pure functions over the state and the
+//     phase's own fields:
+//       _ORK11E_NOT_SHOOTING_ACTIONS, _ork11e_unit_wounds    ShootingPhase.gd:5319-5336
+//       _ork11e_begin_shot_tracking (as phase diffs)          :5338-5348
+//       _ork11e_note_hits                                     :5350-5352
+//       _ork11e_post_shot_ctx                                 :5357-5397
+//       _ork11e_queue_post_shot (which shooters to queue)     :5399-5409
+//       the post-shot step per shooter (hooks on_unit_has_shot, after_unit_shot,
+//         the on_unit_has_attacked/on_unit_has_shot ends, the two window entries)  :5440-5466
+//       _ork11e_surge_needed_inches, the AI reactive move     :5511-5572
+//       GUN-CRAZY SHOW-OFFS weapon choice (_ork11e_weapon_base_name … _ork11e_forced_shoot_assignments)  :5686-5780
+//   The Ork-specific CONFIRM_TARGETS step (Unpredictable Genius / Hop Splat,
+//   :1660-1680) is two codex hooks (ug_on_targets_confirmed, hop_splat_window_entry /
+//   hop_splat_after_window) the phase calls in that order.
+
+import type { Change } from '../../../core/diff.ts';
+import type { HookEnv } from '../../hooks.ts';
+import type { DiceRng } from '../../../rules/dice.ts';
+import { currentPositions, modelToUnitInches, positionDiffs, solveReactiveMove, surgeTarget, splitKey } from '../../../rules/reactive-move.ts';
+import type { Positions, ReactiveOpts } from '../../../rules/reactive-move.ts';
+import type { MoveEnv } from '../../../rules/movetypes/common.ts';
+import { getWeaponProfile } from '../../../weapons/catalog.ts';
+import { isPistolWeapon, isMonsterOrVehicle } from '../../../weapons/keywords.ts';
+import { fromWeapon, hasAbility as registryHas } from '../../../weapons/ability-registry.ts';
+import { gbool, gint, gstr, units } from '../../common.ts';
+import type { Dict } from '../../common.ts';
+
+/** ShootingPhase._ORK11E_NOT_SHOOTING_ACTIONS: actions that add the unit to units_that_shot without it having shot. */
+export const NOT_SHOOTING_ACTIONS: readonly string[] = Object.freeze([
+  'SKIP_UNIT',
+  'PERFORM_SECONDARY_ACTION',
+  'START_ACTION',
+  'BURN_OBJECTIVE',
+  'PERFORM_RITUAL_ACTION',
+  'PERFORM_TERRAFORM_ACTION',
+  'USE_THROAT_SLITTAS',
+  'USE_GRENADE_STRATAGEM',
+  'END_SHOOTING',
+]);
+
+const SHOOTING = 'phase_state.shooting';
+const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
+const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
+const aliveCount = (u: Dict): number => (u.models ?? []).filter((m: Dict) => gbool(dictOr(m).alive ?? true)).length;
+
+/** ShootingPhase._ork11e_unit_wounds: wounds left over the alive models. */
+export function unitWounds(u: Dict): number {
+  let total = 0;
+  for (const m of u.models ?? []) if (gbool(dictOr(m).alive ?? true)) total += gint(m.current_wounds ?? m.wounds ?? 1, 1);
+  return total;
+}
+
+/**
+ * ShootingPhase._ork11e_begin_shot_tracking(shooter_id) as phase_state.shooting
+ * writes: the dice-log start index, cleared hits, every enemy unit's wounds
+ * left (_ork11e_pre_shot_wounds) and alive models (_sm11e_pre_shot_alive).
+ */
+export function beginShotTrackingDiffs(state: Dict, shooterId: string, diceLogSize: number): Change[] {
+  const all = units(state);
+  const owner = gint(dictOr(all[shooterId]).owner ?? dictOr(state.meta).active_player, 0);
+  const wounds: Dict = {};
+  const alive: Dict = {};
+  for (const uid of Object.keys(all)) {
+    if (gint(all[uid].owner, 0) === owner) continue;
+    wounds[uid] = unitWounds(all[uid]);
+    alive[uid] = aliveCount(all[uid]);
+  }
+  return [
+    { op: 'set', path: `${SHOOTING}._ork11e_shot_dice_start`, value: diceLogSize } as Change,
+    { op: 'set', path: `${SHOOTING}._ork11e_shot_hits`, value: {} } as Change,
+    { op: 'set', path: `${SHOOTING}._ork11e_pre_shot_wounds`, value: wounds } as Change,
+    { op: 'set', path: `${SHOOTING}._sm11e_pre_shot_alive`, value: alive } as Change,
+  ];
+}
+
+/** ShootingPhase._ork11e_note_hits(target_unit_id, hits) as a phase_state write ([] when nothing to note). */
+export function noteHitsDiffs(shotHits: Dict, targetUnitId: string, hits: number): Change[] {
+  if (targetUnitId === '' || hits <= 0) return [];
+  return [{ op: 'set', path: `${SHOOTING}._ork11e_shot_hits.${targetUnitId}`, value: gint(shotHits[targetUnitId] ?? 0, 0) + hits } as Change];
+}
+
+export interface ShotTracking {
+  _ork11e_shot_dice_start: number;
+  _ork11e_shot_hits: Dict;
+  _ork11e_pre_shot_wounds: Dict;
+  _sm11e_pre_shot_alive: Dict;
+}
+
+/**
+ * ShootingPhase._ork11e_post_shot_ctx(shooter_id): hit / wounded / targeted
+ * units, hits per weapon, units that lost a model. Key order follows Godot's
+ * Dictionary insertion order.
+ */
+export function postShotCtx(state: Dict, diceLog: readonly unknown[], tr: ShotTracking): Dict {
+  const all = units(state);
+  const start = Math.min(tr._ork11e_shot_dice_start, diceLog.length);
+  const hit = new Map<string, true>();
+  for (let i = start; i < diceLog.length; i++) {
+    const db = diceLog[i];
+    if (!isDict(db)) continue;
+    const c = gstr(db.context ?? '');
+    if ((c === 'to_hit' || c === 'hit_roll' || c === 'auto_hit') && gint(db.successes ?? 0, 0) > 0) {
+      const tid = gstr(db.target_unit_id ?? '');
+      if (tid !== '') hit.set(tid, true);
+    }
+  }
+  for (const tid of Object.keys(dictOr(tr._ork11e_shot_hits))) hit.set(tid, true);
+  const wounded: string[] = [];
+  for (const uid of Object.keys(dictOr(tr._ork11e_pre_shot_wounds))) {
+    const u = dictOr(all[uid]);
+    if (Object.keys(u).length > 0 && unitWounds(u) < gint(tr._ork11e_pre_shot_wounds[uid], 0)) wounded.push(uid);
+  }
+  const targeted = new Map(hit);
+  const hitByWeapon: Dict = {};
+  for (let j = start; j < diceLog.length; j++) {
+    const tb = diceLog[j];
+    if (!isDict(tb) || gstr(tb.target_unit_id ?? '') === '') continue;
+    targeted.set(gstr(tb.target_unit_id), true);
+    if (gstr(tb.weapon_id ?? '') !== '' && gint(tb.successes ?? 0, 0) > 0) {
+      const hw: string[] = hitByWeapon[gstr(tb.weapon_id)] ?? [];
+      if (!hw.includes(gstr(tb.target_unit_id))) hw.push(gstr(tb.target_unit_id));
+      hitByWeapon[gstr(tb.weapon_id)] = hw;
+    }
+  }
+  const destroyed: string[] = [];
+  for (const duid of Object.keys(dictOr(tr._sm11e_pre_shot_alive))) {
+    const du = dictOr(all[duid]);
+    if (Object.keys(du).length > 0 && aliveCount(du) < gint(tr._sm11e_pre_shot_alive[duid], 0)) destroyed.push(duid);
+  }
+  return {
+    hit_unit_ids: [...hit.keys()],
+    wounded_unit_ids: wounded,
+    targeted_unit_ids: [...targeted.keys()],
+    hit_by_weapon: hitByWeapon,
+    models_destroyed_unit_ids: destroyed,
+    destroyed_unit_ids: destroyed,
+  };
+}
+
+/**
+ * ShootingPhase._ork11e_queue_post_shot(a_type, shot_before, result): the
+ * shooters (units_that_shot[shot_before..], the active player's, not queued
+ * yet) to append to _ork11e_post_shot_queue.
+ */
+export function shootersToQueue(state: Dict, actionType: string, shotBefore: number, result: Dict, unitsThatShot: readonly unknown[], queue: readonly unknown[]): string[] {
+  if (NOT_SHOOTING_ACTIONS.includes(actionType) || gbool(result.throat_slittas ?? false)) return [];
+  if (unitsThatShot.length <= shotBefore) return [];
+  const active = gint(dictOr(state.meta).active_player, 1);
+  const out: string[] = [];
+  for (let i = shotBefore; i < unitsThatShot.length; i++) {
+    const sid = gstr(unitsThatShot[i]);
+    if (gint(dictOr(units(state)[sid]).owner, 0) === active && !queue.includes(sid) && !out.includes(sid)) out.push(sid);
+  }
+  return out;
+}
+
+/**
+ * The codex part of one queued shooter's post-shot step
+ * (_ork11e_run_post_shot_windows :5440-5466), in Godot's order. Godot merges
+ * some writes into the action result (applied after the windows) and makes
+ * others in place (seen by the windows' offers):
+ *   merged   OrkDetachments11e.on_unit_has_shot (Try Dat Button! / Unpredictable Genius ends)
+ *   applyNow CustodesCodex11e / SWCodex11e / SMCodex11e.on_unit_has_attacked, SMAbilitiesB.on_unit_has_shot
+ *   merged   OrkAbilities11e.after_unit_shot (Rokkit Barrage, Squig Barrage, Bust 'Em, Madcap Artillery)
+ * `shot` is postShotCtx, computed before any of these (Godot: :5447, after
+ * on_unit_has_shot's diffs were merged, not applied). The phase applies
+ * `applyNow` at once, appends `merged` to the result, then opens `entries`.
+ */
+export function postShotStep(env: HookEnv, shooterId: string, shot: Dict): { merged: Change[]; applyNow: Change[]; entries: Dict[] } {
+  const { ctx, state } = env;
+  const merged: Change[] = [];
+  const applyNow: Change[] = [];
+  merged.push(...(ctx.codex.concatOf('on_unit_has_shot', ['OrkDetachments11e'], env, shooterId) as Change[]));
+  applyNow.push(...ctx.codex.each('on_unit_has_attacked', env, shooterId));
+  applyNow.push(...(ctx.codex.concatOf('on_unit_has_shot', ['SMAbilitiesB'], env, shooterId) as Change[]));
+  merged.push(...(ctx.codex.concat('after_unit_shot', env, shooterId, shot.hit_unit_ids ?? []) as Change[]));
+  return { merged, applyNow, entries: postShotEntries(state, shooterId, shot) };
+}
+
+/** The unit_has_shot (active) / enemy_has_shot (opponent) window entries for one shooter. */
+export function postShotEntries(state: Dict, shooterId: string, shot: Dict): Dict[] {
+  const active = gint(dictOr(state.meta).active_player, 1);
+  const other = active === 1 ? 2 : 1;
+  return [
+    {
+      player: active,
+      window_id: 'unit_has_shot',
+      ctx: { phase: 'shooting', unit_id: shooterId, hit_unit_ids: shot.hit_unit_ids, wounded_unit_ids: shot.wounded_unit_ids, hit_by_weapon: shot.hit_by_weapon ?? {} },
+    },
+    {
+      player: other,
+      window_id: 'enemy_has_shot',
+      ctx: {
+        phase: 'shooting',
+        attacker_unit_id: shooterId,
+        hit_unit_ids: shot.hit_unit_ids,
+        wounded_unit_ids: shot.wounded_unit_ids,
+        targeted_unit_ids: shot.targeted_unit_ids,
+        models_destroyed_unit_ids: shot.models_destroyed_unit_ids,
+        destroyed_unit_ids: shot.destroyed_unit_ids ?? [],
+      },
+    },
+  ];
+}
+
+// --- reactive moves (GRAB IT / GOADED INTO ACTION / Vengeful Surge) -----------
+
+/** ShootingPhase._ork11e_surge_needed_inches: inches a surging unit needs to end engaged. */
+export function surgeNeededInches(state: Dict, fu: Dict, engagementRangeInches: number): number {
+  let best = Infinity;
+  for (const key of Object.keys(dictOr(fu.origin))) {
+    const [uid, idx] = splitKey(key);
+    const m = dictOr((dictOr(units(state)[uid]).models ?? [])[idx]);
+    best = Math.min(best, modelToUnitInches(m, gstr(fu.surge_target ?? ''), state));
+  }
+  return Math.max(0.0, best - engagementRangeInches);
+}
+
+/**
+ * ShootingPhase._ork11e_start_reactive_move(player, kind, followup): the
+ * follow-up record, and for an AI decider the whole move (surge roll, the AI
+ * re-roll of a short surge, ReactiveMove11e.solve, the position diffs). A
+ * human's move returns `pending` (the phase stores it as _ork11e_followup and
+ * runs the ORK11E_REACTIVE_MOVE_* actions). `rng` is RulesEngine.make_rng()
+ * per roll (_ork11e_roll_d6).
+ */
+export function startReactiveMove(
+  env: HookEnv & { readonly moveEnv: MoveEnv },
+  player: number,
+  kind: string,
+  followup: Dict,
+  isAi: boolean,
+  makeRng: () => DiceRng,
+  engagementRangeInches: number,
+): { pending: Dict | null; diffs: Change[]; log: string[] } {
+  const state = env.state;
+  const unitId = gstr(followup.unit_id ?? '');
+  const name = (id: string): string => gstr(dictOr(dictOr(units(state)[id]).meta).name ?? id);
+  const fu: Dict = {
+    player,
+    kind,
+    unit_id: unitId,
+    source: gstr(followup.source ?? 'Stratagem'),
+    origin: currentPositions(unitId, state),
+    max_inches: Number(followup.max_inches ?? 0.0),
+    end_condition: gstr(followup.end_condition ?? ''),
+    surge_target: '',
+    roll: 0,
+    reroll_allowed: gbool(followup.reroll_allowed ?? false),
+    rerolled: false,
+    reference: {},
+  };
+  const log: string[] = [];
+  const opts = (): Dict => ({ end_condition: fu.end_condition, surge_target: fu.surge_target, reference: fu.reference });
+  if (kind === 'surge') {
+    fu.surge_target = surgeTarget(unitId, state);
+    fu.roll = makeRng().rollD6(1)[0];
+    fu.max_inches = fu.roll + gint(followup.roll_bonus ?? 0, 0);
+    log.push(`${fu.source}: ${name(unitId)} rolls D6 = ${fu.roll} — surge move of up to ${Math.trunc(fu.max_inches)}" toward ${fu.surge_target !== '' ? name(fu.surge_target) : '(no enemy unit)'}`);
+    if (fu.surge_target === '') {
+      log.push(`${fu.source}: no surge target on the battlefield — no move`);
+      return { pending: null, diffs: [], log };
+    }
+  }
+  if (isAi) {
+    if (kind === 'surge' && fu.reroll_allowed && fu.roll < surgeNeededInches(state, fu, engagementRangeInches)) {
+      fu.roll = makeRng().rollD6(1)[0];
+      fu.max_inches = fu.roll;
+      fu.rerolled = true;
+      log.push(`${fu.source}: ${name(unitId)} is riled up — re-rolled the D6: ${fu.roll}`);
+    }
+    const proposed = solveReactiveMove(env.moveEnv, kind, unitId, fu.origin as Positions, fu.max_inches, opts() as unknown as ReactiveOpts, state);
+    if (Object.keys(proposed).length === 0) {
+      log.push(`${fu.source}: ${name(unitId)} — no legal placement found, the unit does not move`);
+      return { pending: null, diffs: [], log };
+    }
+    log.push(`${fu.source}: ${name(unitId)} made a ${kind === 'surge' ? 'surge' : 'normal'} move (up to ${Math.round(fu.max_inches)}")`);
+    return { pending: null, diffs: positionDiffs(proposed), log };
+  }
+  if (kind === 'surge') fu.reference = solveReactiveMove(env.moveEnv, 'surge', unitId, fu.origin as Positions, fu.max_inches, { surge_target: fu.surge_target } as unknown as ReactiveOpts, state);
+  log.push(`${fu.source}: waiting for Player ${player} to make ${name(unitId)}'s ${kind} move (up to ${Math.round(fu.max_inches)}")`);
+  return { pending: fu, diffs: [], log };
+}
+
+// --- GUN-CRAZY SHOW-OFFS: the weapons of the forced normal shooting ----------
+
+/** _ork11e_weapon_base_name: the profile name before " – " / " — " / " - ". */
+export function weaponBaseName(weaponId: string, board: Dict): string {
+  const wname = gstr(dictOr(getWeaponProfile(weaponId, board)).name ?? weaponId);
+  for (const sep of [' – ', ' — ', ' - ']) {
+    const idx = wname.indexOf(sep);
+    if (idx > 0) return wname.slice(0, idx);
+  }
+  return wname;
+}
+
+const isValidFloat = (s: string): boolean => /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s);
+
+/** _ork11e_avg_value: the mean of "D6+1", "2D3", "3" … */
+export function avgValue(v: unknown): number {
+  let s = gstr(v).toUpperCase().replace(/ /g, '');
+  if (isValidFloat(s)) return parseFloat(s);
+  let plus = 0.0;
+  if (s.includes('+')) {
+    const p = s.split('+');
+    s = p[0];
+    plus = isValidFloat(p[1]) ? parseFloat(p[1]) : 0.0;
+  }
+  const d = s.indexOf('D');
+  if (d < 0) return plus;
+  const n = d === 0 ? 1.0 : isValidFloat(s.slice(0, d)) ? parseFloat(s.slice(0, d)) : 1.0;
+  const faces = isValidFloat(s.slice(d + 1)) ? parseFloat(s.slice(d + 1)) : 6.0;
+  return (n * (faces + 1.0)) / 2.0 + plus;
+}
+
+/** _ork11e_profile_value: rough expected damage of one model's weapon against the target (profile pick only). */
+export function profileValue(weaponId: string, targetId: string, board: Dict): number {
+  const prof = dictOr(getWeaponProfile(weaponId, board));
+  const t = parseFloat(gstr(dictOr(dictOr(dictOr(dictOr(board.units)[targetId]).meta).stats).toughness ?? 4));
+  const sStr = gstr(prof.strength ?? 4);
+  const s = isValidFloat(sStr) ? parseFloat(sStr) : 4.0;
+  let pWound = 3.0 / 6.0;
+  if (s >= 2.0 * t) pWound = 5.0 / 6.0;
+  else if (s > t) pWound = 4.0 / 6.0;
+  else if (s * 2.0 <= t) pWound = 1.0 / 6.0;
+  else if (s < t) pWound = 2.0 / 6.0;
+  const apStr = gstr(prof.ap ?? 0);
+  const ap = isValidFloat(apStr) ? Math.abs(parseFloat(apStr)) : 0.0;
+  return avgValue(prof.attacks_raw ?? prof.attacks ?? 1) * pWound * avgValue(prof.damage_raw ?? prof.damage ?? 1) * (1.0 + 0.15 * ap);
+}
+
+/** _ork11e_is_close_quarters_weapon: [PISTOL] or [CLOSE-QUARTERS]. */
+export function isCloseQuartersWeapon(weaponId: string, board: Dict): boolean {
+  if (isPistolWeapon(weaponId, board)) return true;
+  const abilities = fromWeapon(dictOr(getWeaponProfile(weaponId, board)));
+  return registryHas(abilities, 'close_quarters') || registryHas(abilities, 'pistol');
+}
+
+/** The phase's RulesEngine.get_eligible_targets / get_unit_weapons (injected: targeting deps and loadout context are the phase's). */
+export interface ForcedShootHost {
+  weaponsInRange(unitId: string, targetId: string, board: Dict): string[];
+  unitWeapons(unitId: string, board: Dict): { [modelId: string]: string[] };
+}
+
+/** _ork11e_forced_shoot_assignments(unit_id, target_id, board). */
+export function forcedShootAssignments(host: ForcedShootHost, unitId: string, targetId: string, board: Dict): Dict[] {
+  const inRange = host.weaponsInRange(unitId, targetId, board);
+  if (inRange.length === 0) return [];
+  const unitWeapons = host.unitWeapons(unitId, board);
+  const shooterIsMv = isMonsterOrVehicle(dictOr(dictOr(board.units)[unitId]));
+  const modelsFor = new Map<string, string[]>();
+  for (const modelId of Object.keys(unitWeapons)) {
+    const bestCq = new Map<string, string>();
+    const bestOther = new Map<string, string>();
+    for (const wid of unitWeapons[modelId]) {
+      if (!inRange.includes(wid)) continue;
+      const base = weaponBaseName(wid, board);
+      const bucket = isCloseQuartersWeapon(wid, board) ? bestCq : bestOther;
+      if (!bucket.has(base) || profileValue(wid, targetId, board) > profileValue(bucket.get(base)!, targetId, board)) bucket.set(base, wid);
+    }
+    let chosen: string[];
+    if (shooterIsMv) chosen = [...bestCq.values(), ...bestOther.values()];
+    else {
+      let cq = 0.0;
+      for (const w of bestCq.values()) cq += profileValue(w, targetId, board);
+      let other = 0.0;
+      for (const w of bestOther.values()) other += profileValue(w, targetId, board);
+      chosen = other >= cq && bestOther.size > 0 ? [...bestOther.values()] : [...bestCq.values()];
+    }
+    for (const c of chosen) {
+      if (!modelsFor.has(c)) modelsFor.set(c, []);
+      modelsFor.get(c)!.push(modelId);
+    }
+  }
+  return [...modelsFor].map(([wid, ids]) => ({ weapon_id: wid, target_unit_id: targetId, model_ids: ids }));
+}

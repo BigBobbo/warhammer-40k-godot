@@ -14,13 +14,14 @@
 //     part of the Combat Embarkation dedupe key, ChargePhase.gd:600) is the
 //     declaration counter phase_state.charge._declaration_seq. The failure
 //     records' `timestamp` takes the same counter (no wall clock in the engine).
-//   * MissionManager.call_deferred("check_all_objectives", false) after a charge
-//     move (ChargePhase.gd:1498) runs at the start of the next action the phase
+//   * GODOT DEFECT Y5-3 (copied): MissionManager.call_deferred("check_all_objectives",
+//     false) after a charge move (ChargePhase.gd:1498) runs at the start of the next action the phase
 //     processes (Godot: the next idle frame, i.e. after the move's hash point and
 //     before the next action), flag phase_state.charge._deferred_objective_check.
-//   * _validate_apply_charge_move writes the 11e post-roll target selection into
-//     pending_charges during VALIDATION (ChargePhase.gd:457); here validation is
-//     read-only and process re-applies the same selection first.
+//   * GODOT DEFECT Y5-1 (not copied): _validate_apply_charge_move writes the 11e
+//     post-roll target selection into pending_charges during VALIDATION
+//     (ChargePhase.gd:457); here validation is read-only and process re-applies
+//     the same selection first.
 //   * Signals -> engine events (dice_rolled, charge_resolved, decision_required,
 //     phase_signal); GameEventLog lines -> logger.info.
 //   * Window diffs of synchronous (AI) decisions are applied once, when the use
@@ -349,6 +350,7 @@ function validateApplyChargeMove(ctx: EngineContext, state: State, action: Actio
   if (isEmpty(paths)) return bad('Missing per_model_paths');
   if (unitId === l.heroic_intervention_unit_id && !isEmpty(l.heroic_intervention_pending_charge)) return validateApplyHeroicInterventionMove(ctx, state, action);
   if (!hasOwn(l.pending_charges, unitId)) return bad('No charge roll made for unit');
+  // GODOT DEFECT Y5-2 (copied): no check of a pending Command / ability re-roll decision.
   const charge = clone(l.pending_charges[unitId]);
   if (!hasOwn(charge, 'distance')) return bad('No charge distance available');
   const sel = selectionFor(charge, payload);

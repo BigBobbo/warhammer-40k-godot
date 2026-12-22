@@ -1,95 +1,52 @@
-// Diagnostic: replay one phase segment and, at the first hash point that
-// differs, print the paths where the engine state and Godot's rebuilt state
-// differ (both hash views). Usage:
-//   node scripts/diag-segment.ts PHASE BUNDLE [segmentIndex] [--all]
-import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
-import { parseGodotJson } from '../src/state/index.ts';
+// Diagnostic: replay the segments of one phase of a bundle and, at the first
+// stop of segment N, diff the engine state against Godot's recorded state over
+// stateHashView / extendedStateHashView (as scripts/diag-diverge.ts does for a
+// full replay).
+//   node scripts/diag-segment.ts BUNDLE PHASE SEGMENT [--assist-entry]
+import { basename } from 'node:path';
+import { readReplayFile } from '../src/replay/cli.ts';
 import { toReplaySource } from '../src/replay/source.ts';
 import { replaySegments, parsePhase, formatSegment } from '../src/replay/segments.ts';
-import { applyStateChanges, applyStrictOps, cloneValue } from '../src/core/diff.ts';
-import { sanitizeForJson } from '../src/state/serializer.ts';
-import type { ReplayStep } from '../src/replay/source.ts';
-import { fightSegmentOptions } from '../test/support/fight-segments.ts';
 import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
-const EXT = process.argv.includes('--ext');
+import { applyChanges, cloneValue } from '../src/core/diff.ts';
+import { stateHashView, extendedStateHashView } from '../src/state/hash.ts';
+import { sanitizeForJson } from '../src/state/serializer.ts';
+import { canonicalizeNumbers } from '../src/state/canonical.ts';
 
-const [phaseArg, file, segArg] = process.argv.slice(2).filter((a) => a !== '--ext');
-const phase = parsePhase(phaseArg);
-const src = toReplaySource(parseGodotJson(gunzipSync(readFileSync(file)).toString('utf8')) as any, file.split('/').pop()!);
-const wantSeg = segArg !== undefined && segArg !== '--all' ? Number(segArg) : -1;
-
-const godotAt = new Map<number, any>();
-{
-  const g = cloneValue(src.initialState);
-  for (let k = 0; k < src.steps.length; k++) {
-    const s = src.steps[k] as ReplayStep;
-    for (const b of s.batches ?? []) applyStateChanges(g, b.changes);
-    if (s.residual && s.residual.length) applyStrictOps(g, s.residual);
-    godotAt.set(k, null);
-    (godotAt as any).last = g;
-    godotAt.set(k, JSON.parse(JSON.stringify(sanitizeForJson(g))));
-  }
-}
-function diff(a: any, b: any, path: string, out: string[]): void {
-  if (out.length > 60) return;
-  if (JSON.stringify(a) === JSON.stringify(b)) return;
-  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
-    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) diff(a[k], b[k], path ? `${path}.${k}` : k, out);
-    return;
-  }
-  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
-    for (let i = 0; i < a.length; i++) diff(a[i], b[i], `${path}.${i}`, out);
-    return;
-  }
-  out.push(`${path}: engine=${JSON.stringify(a)?.slice(0, 200)} godot=${JSON.stringify(b)?.slice(0, 200)}`);
-}
-let reported = false;
-// same options as test/replay-fight-segments.test.ts (UI loadout stamping + Heroic Intervention assist)
-const optsFor = () => {
-  const o = fightSegmentOptions(src, EXT);
-  return { o, beforeAction: (s: any) => { applyTokenLoadoutStamping(s); o.beforeAction!(s); } };
-};
-const o1 = optsFor();
-const reps = replaySegments(src, phase, {
-  ...o1.o,
-  beforeAction: o1.beforeAction,
-  atHashPoint: (s, exp) => {
-    o1.o.atHashPoint!(s, exp);
-    if (reported) return;
-    const g = godotAt.get(exp.step);
-    const e = JSON.parse(JSON.stringify(sanitizeForJson(s)));
-    const out: string[] = [];
-    for (const k of ['units', 'players', 'factions', 'meta', 'board', 'mission_manager', 'secondary_missions', 'stratagem_manager', 'faction_ability_manager', 'unit_ability_manager']) diff(e[k], g[k], k, out);
-    const filtered = out.filter((l) => !l.startsWith('meta.created_at') && !l.startsWith('meta.game_id') && !l.startsWith('meta.version'));
-    if (filtered.length > 0 && (wantSeg < 0 || true)) {
-      (globalThis as any).__last = { step: exp.step, kind: exp.kind, type: exp.action?.type, diffs: filtered };
-    }
-  },
+type O = { [k: string]: any };
+const [file, phaseText, segText] = process.argv.slice(2);
+const assistUnportedEntry = process.argv.includes('--assist-entry');
+const source = toReplaySource(readReplayFile(file) as O, basename(file));
+const want = Number(segText);
+const snaps: O[] = [];
+const reps = replaySegments(source, parsePhase(phaseText), {
+  beforeAction: (s) => void applyTokenLoadoutStamping(s),
+  atHashPoint: (s, st) => { snaps[st.step] = cloneValue(s); },
+  assistUnportedEntry,
 });
-for (const r of reps) {
-  if (wantSeg >= 0 && r.segment !== wantSeg) continue;
-  console.log(formatSegment(r));
+const r = reps[want];
+console.log(formatSegment(r));
+if (!r.stop || r.stop.step < 0) process.exit(0);
+const stepIdx = r.stop.step;
+const godot = cloneValue(source.initialState);
+for (let i = 0; i <= stepIdx; i++) for (const b of source.steps[i].batches ?? []) applyChanges(godot, b.changes);
+const eng = snaps[stepIdx];
+if (!eng) { console.log('no engine snapshot at step', stepIdx); process.exit(0); }
+const norm = (v: unknown): unknown => JSON.parse(JSON.stringify(canonicalizeNumbers(sanitizeForJson(v) as O)));
+function diff(a: unknown, b: unknown, path: string, out: string[]): void {
+  if (out.length > 60) return;
+  if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)) {
+    const keys = new Set([...Object.keys(a as O), ...Object.keys(b as O)]);
+    for (const k of keys) diff((a as O)[k], (b as O)[k], path ? `${path}.${k}` : k, out);
+    return;
+  }
+  if (JSON.stringify(a) !== JSON.stringify(b)) out.push(`${path}: engine=${JSON.stringify(a)?.slice(0, 300)} godot=${JSON.stringify(b)?.slice(0, 300)}`);
 }
-const target = reps.find((r) => (wantSeg < 0 ? r.status === 'stopped' : r.segment === wantSeg));
-if (target) {
-  // re-run that one segment alone to capture its first divergence
-  let first: any = null;
-  const o2 = optsFor();
-  replaySegments(src, phase, {
-    ...o2.o,
-    beforeAction: o2.beforeAction,
-    atHashPoint: (s, exp) => {
-      o2.o.atHashPoint!(s, exp);
-      if (first) return;
-      if (exp.step < target.entry.enterStep || (target.exitStep !== null && exp.step > target.exitStep)) return;
-      const g = godotAt.get(exp.step);
-      const e = JSON.parse(JSON.stringify(sanitizeForJson(s)));
-      const out: string[] = [];
-      for (const k of EXT ? ['units', 'players', 'factions', 'meta', 'board', 'mission_manager', 'secondary_missions', 'stratagem_manager', 'faction_ability_manager', 'unit_ability_manager'] : ['units', 'players', 'factions', 'meta']) diff(e[k], g[k], k, out);
-      const f = out.filter((l) => !/^meta\.(created_at|game_id|version)/.test(l) && !l.startsWith('mission_manager.objective_contested_state'));
-      if (f.length > 0) first = { step: exp.step, kind: exp.kind, type: exp.action?.type, diffs: f };
-    },
-  });
-  console.log(JSON.stringify(first, null, 1));
+for (const [name, view] of [['state', stateHashView], ['extended', extendedStateHashView]] as const) {
+  const out: string[] = [];
+  diff(norm(view(sanitizeForJson(eng) as O)), norm(view(sanitizeForJson(godot) as O)), '', out);
+  console.log(`--- ${name}: ${out.length} differences`);
+  for (const l of out) console.log('  ' + l);
 }
+console.log("action:", JSON.stringify(source.steps[stepIdx].action ?? null).slice(0, 400));
+for (const b of source.steps[stepIdx].batches ?? []) console.log('godot', b.src, JSON.stringify(b.changes).slice(0, 1500));
