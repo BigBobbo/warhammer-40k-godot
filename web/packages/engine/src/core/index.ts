@@ -40,5 +40,5 @@ export {
   PHASE_SCOPED_UNIT_FLAGS,
 } from './phase-machine.ts';
 export { orderedTurnEndingHooks, runTurnEndingHooks } from './hooks.ts';
-export { dispatch, startPhase, undo } from './pipeline.ts';
+export { dispatch, endOfFrame, startPhase, undo } from './pipeline.ts';
 export type { DispatchResult, DispatchFailure, DispatchObserver, DispatchOptions } from './pipeline.ts';

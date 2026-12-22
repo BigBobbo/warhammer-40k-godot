@@ -466,9 +466,14 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
       rep.leavingLocal = 'unavailable';
       if (postL) {
         const warm = cloneValue(postL);
-        const lEntry: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
+        // startPhase runs only the leaving phase's entry, not the exit before it: the windows Godot
+        // answered in that exit (e.g. command_phase_main as COMMAND ended) are skipped, as for a
+        // segment entered from a phase with no handler (entryDecisionCursor).
+        const lEntry0: SegmentEntry = { enterStep: L, prevStep: L - 1, fromPhase: Number(steps[L - 1]?.phase ?? -1), rngCounter: steps[L - 1]?.rngCounterAfter, aiWindowDecisionCursor: decisionCursor(source, L - 1) };
+        const lEntry: SegmentEntry = { ...lEntry0, aiWindowDecisionCursor: entryDecisionCursor(source, lEntry0, fromPhase, false) };
         const wctx = (opts.ctxFor ?? segmentContext)(source, lEntry);
         const wrep = newReport(source, 'engine');
+        let warmAtPrev: State['phase_state'] | null = null;
         try {
           startPhase(wctx, warm);
           opts.atHashPoint?.(warm, steps[L]);
@@ -477,14 +482,21 @@ export function replayPhaseSegments(source: ReplaySource, phases: readonly numbe
             wrep.status = 'stopped';
             wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'hash_mismatch', detail: `re-entering ${phaseName(fromPhase)} from Godot's state after its entry: ${counterOk ? 'state hash differs' : `RNG counter ${wctx.seeds.counter}, Godot ${steps[L].rngCounterAfter}`}` };
           } else if (L + 1 <= prevStep) {
-            drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: { beforeAction: opts.beforeAction, atHashPoint: opts.atHashPoint, checkExtendedHash: opts.checkExtendedHash }, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start' });
+            // The members as they were at the last step's hash point (Godot's state there): what that
+            // action did after action_taken (e.g. Shooting's kill scan, which marks _kill_reported_units)
+            // is re-run by the entry itself (PhaseHandler.afterRecordedAction), so it must not be in them.
+            const atPrev = (s: State, st: ReplayStep): void => {
+              if (st.step === prevStep) warmAtPrev = cloneValue(s.phase_state ?? null);
+              opts.atHashPoint?.(s, st);
+            };
+            drive({ source, ctx: wctx, mode: 'engine', playback: null, opts: { beforeAction: opts.beforeAction, atHashPoint: atPrev, checkExtendedHash: opts.checkExtendedHash }, report: wrep, state: warm, start: L + 1, end: prevStep, entry: 'start' });
           }
         } catch (err) {
           wrep.status = 'stopped';
           wrep.stop = { index: -1, step: L, actionType: null, phase: fromPhase, phaseName: phaseName(fromPhase) ?? String(fromPhase), reason: 'unported_rule', detail: String((err as Error).message ?? err) };
         }
         if (wrep.status === 'complete' && Number(warm.meta?.phase) === fromPhase && warm.phase_state) {
-          state.phase_state = cloneValue(warm.phase_state);
+          state.phase_state = cloneValue(warmAtPrev ?? warm.phase_state);
           rep.leavingLocal = 'rebuilt';
         } else rep.leavingLocalStop = wrep.stop;
       }
