@@ -6,7 +6,8 @@ perf heads merged in order (`-X ours`), then the hand resolutions (embedded patc
 It ends by checking the tree hash, so everyone's tree is byte-identical.
 
     git worktree add --detach ../perf-tree origin/claude/w40k-sim   # any clean checkout
-    cd ../perf-tree && bash web/packages/sim/perf/perf-tree-1.sh   # -> "perf tree 1 OK: e787ba26…"
+    cp ../perf-tree/web/packages/sim/perf/perf-tree-1.sh /tmp/      # the script checks out the base: run a copy
+    cd ../perf-tree && bash /tmp/perf-tree-1.sh                     # -> "perf tree 1 OK: e787ba26…"
 
 Measure there with `web/packages/whatif/scripts/bench-game.ts` (s/game, `--check` hashes)
 and `exit-harness.ts` (3 options x 200, `--root`, `--until-round`). These scripts are
