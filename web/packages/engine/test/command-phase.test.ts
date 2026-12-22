@@ -110,18 +110,20 @@ test('engine-mode full replay goes past every phase: three codex-free games comp
       assert.equal(r.phaseChangesMatched, 64, formatReport(r));
       continue;
     }
-    // cf_g08 (Orks P1 vs Custodes P2) is exact through action 608 (40 phase changes) and stops at
+    // cf_g08 (Orks P1 vs Custodes P2) is exact through action 638 (40 phase changes; action 608 in
+    // the exporter 2.0.0 recording, which lacked the 30 phase-completing actions before it) and stops at
     // P1's END_SCORING of round 3 on the extended hash: mission_manager.kills_per_round._3_counted
     // holds the same 7 units in another order. MissionManager.count_destroyed_units_this_round walks
     // the round snapshot in GameState.state.units order, which is the fixture save's order (all P1
     // units, then all P2 units); the bundle's state has sorted keys, so src/missions/kills.ts walks
     // the units alphabetically (PROSECUTORS_A, a Custodes unit, sorts among the Orks). Walking that
-    // round's wiped units in the save's order replays this game to 845/845 too (not ported here:
+    // round's wiped units in the save's order replays this game to the end too (not ported here:
     // the engine has no record of Godot's units insertion order).
     assert.equal(r.stop?.reason, 'hash_mismatch', formatReport(r));
     assert.equal(r.stop?.actionType, 'END_SCORING', formatReport(r));
     assert.match(r.stop!.detail, /^extended hash \(board, managers\) after the action \(action_taken\)/);
-    assert.equal(r.actionsReplayed, 609, formatReport(r));
+    assert.equal(r.actionsReplayed, 639, formatReport(r));
+    assert.equal(source.steps.filter((x) => x.kind === 'action' && (x.actionIndex ?? 0) < 639 && x.phaseCompleting === true).length, 30, 'the 2.0.0 stop (609) + its 30 recorded completions');
     assert.equal(r.phaseChangesMatched, 40, formatReport(r));
   }
 });

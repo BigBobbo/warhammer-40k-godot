@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { applyStateChanges } from '../../src/core/index.ts';
 import { parseGodotJson } from '../../src/state/index.ts';
-import { bundleUrl } from './bundle-path.ts';
+import { oracleBundleUrl } from './bundle-path.ts';
 import { createContext } from '../../src/engine/context.ts';
 import type { ContextParts, EngineContext } from '../../src/engine/context.ts';
 import { PhaseRegistry } from '../../src/core/registry.ts';
@@ -34,7 +34,7 @@ export function readFixture(url: URL): Obj {
 
 /** The first existing fixture among the candidate directories. */
 export function findFixture(file: string): URL | null {
-  const u = bundleUrl(file);
+  const u = oracleBundleUrl(file); // the bundle the goldens were exported against
   if (u !== null) return u;
   const top = new URL(`../fixtures/${file}`, import.meta.url);
   return existsSync(top) ? top : null;
