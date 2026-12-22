@@ -22,11 +22,26 @@
 // <app>/sw.js (as a real release changes them together). --new DIR publishes that tree instead as
 // release 1 (release 2 is then DIR with its version bumped the same way).
 //
+// ONCE THE APP HAS MOVED into web/apps/<app> (terrain from S6, calc from S7) the test is the real one
+// (design §7 S6d, A28): runMovedUpgrade() below. The legacy set is the last unbundled release (default:
+// `git archive` of web/tools/legacy-ref.txt's server/public, or --legacy DIR); the next release is the
+// generated build (default web/dist, built first if stale; or --new DIR, a web/dist-shaped tree). It runs
+// the takeover twice, each in a fresh browser (a fresh install):
+//   update      the page is in use (a key was pressed); reg.update() finds the new build: the page keeps
+//               the old version and shows #update-banner; Reload opens the new one;
+//   navigation  (A28) a plain reload, as real users get updates: the reload's update check installs the
+//               new build, and the untouched page reloads itself into it.
+// Each time: the old w40k-<app>-<old> cache is deleted, another app's cache (seeded before) is kept, the
+// new w40k-<app>-<new> cache holds every file of the new SHELL; then offline, a reload opens the new
+// version from the cache (terrain: and its AR module loads from it too). No page errors.
+//
 // Output: one "ok"/"FAIL" line per check; exit 1 on any failure.
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LEGACY_PUBLIC, launchOptions, startRelay } from '../harness.mjs';
+import { execFileSync } from 'node:child_process';
+import { DIST, LEGACY_PUBLIC, REPO_ROOT, launchOptions, startRelay } from '../harness.mjs';
+import { ensureBuilt } from '../build-stamp.mjs';
 import { loadPlaywright } from '../playwright.mjs';
 
 export const APPS = {
@@ -39,8 +54,23 @@ export const APPS = {
     ready: (page) => page.waitForFunction(() => window.__terrain?.S, null, { timeout: 60000 }),
     shownVersion: (page) => page.evaluate(() => window.__terrain?.version ?? null),
     banner: 'A new version of Terrain Setup is ready.',
+    // (the moved-app test opens a set-up, so AR is one tap away)
+    hash: '#/take-and-hold/disruption/B',
+    // offline, after the upgrade: AR's module (a lazy chunk, with three) comes from the cache too. This browser has
+    // no WebXR: a module that loaded says exactly that; one that did not load would say why not.
+    offline: async (page) => {
+      await page.waitForSelector('#map-svg', { timeout: 15000 });
+      await page.tap('#tb-ar');
+      await page.waitForSelector('dialog#sheet[open]', { timeout: 10000 });
+      const r = await page.evaluate(() => ({ kind: document.getElementById('sheet').dataset.kind, text: document.getElementById('sheet').textContent }));
+      await page.tap('#sheet-ok');
+      return { ok: r.kind === 'ar-unsupported' && !/Failed to fetch|import/i.test(r.text), label: 'its AR module loads from the cache too', detail: JSON.stringify(r) };
+    },
   },
 };
+
+/** Whether the app has moved into web/apps/<app> (its build is the next release). */
+export const moved = (app) => existsSync(join(REPO_ROOT, 'web', 'apps', app, 'vite.config.mjs'));
 
 function parseArgs(argv) {
   const o = {};
@@ -83,6 +113,7 @@ export async function runUpgrade(app, argv = process.argv.slice(2)) {
   const cfg = APPS[app];
   if (!cfg) throw new Error(`unknown app ${app}`);
   const args = parseArgs(argv);
+  if (moved(app)) return runMovedUpgrade(app, cfg, args);
   const legacy = args.legacy ?? LEGACY_PUBLIC;
   if (!existsSync(join(legacy, app, 'sw.js'))) throw new Error(`${legacy} has no ${app}/sw.js (not a server/public tree)`);
   const oldV = versionOf(legacy, app);
@@ -166,6 +197,149 @@ export async function runUpgrade(app, argv = process.argv.slice(2)) {
 
     check('no page errors', errors.length === 0, errors.join(' | '));
     await ctx.close();
+  } catch (e) {
+    failures++;
+    console.error('upgrade test error', e);
+  } finally {
+    await browser.close();
+    server.kill();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log(failures ? `\n${app} upgrade: ${failures} check(s) FAILED` : `\n${app} upgrade: all checks passed`);
+  return failures;
+}
+
+// ---- the app has moved: the last unbundled release -> the generated build ------------------------------------
+
+/** The legacy release's server/public, extracted from git (web/tools/legacy-ref.txt) into dir. */
+function legacyFromRef(dir) {
+  const ref = readFileSync(join(REPO_ROOT, 'web', 'tools', 'legacy-ref.txt'), 'utf8').trim();
+  mkdirSync(dir, { recursive: true });
+  const tar = join(dir, 'legacy.tar');
+  execFileSync('git', ['-C', REPO_ROOT, 'archive', '--format=tar', '-o', tar, ref, 'server/public']);
+  execFileSync('tar', ['-xf', tar, '-C', dir]);
+  rmSync(tar);
+  return { root: join(dir, 'server', 'public'), ref };
+}
+
+/** The version a generated sw.js names: const CACHE = 'w40k-<app>-<version>'; */
+const builtVersionOf = (root, app) => {
+  const m = new RegExp(`const CACHE = 'w40k-${app}-([^']+)';`).exec(readFileSync(join(root, app, 'sw.js'), 'utf8'));
+  if (!m) throw new Error(`${join(root, app, 'sw.js')} names no w40k-${app}-<version> cache`);
+  return m[1];
+};
+
+async function runMovedUpgrade(app, cfg, args) {
+  let failures = 0;
+  const check = (label, cond, detail = '') => {
+    if (cond) console.log(`  ok   ${label}`);
+    else { failures++; console.error(`  FAIL ${label}${detail ? ' — ' + detail : ''}`); }
+  };
+  // A hang must not hold the e2e lock forever: give up after 10 minutes (two installs, each up to 60 s per wait).
+  setTimeout(() => { console.error(`FAIL ${app} upgrade: no result after 600 s; stopping`); process.exit(1); }, 600000).unref();
+  const tmp = mkdtempSync(join(tmpdir(), `w40k-upgrade-${app}-`));
+  let legacy = args.legacy, legacyFrom = args.legacy;
+  if (!legacy) {
+    const l = legacyFromRef(join(tmp, 'legacy'));
+    legacy = l.root;
+    legacyFrom = `legacy-ref ${l.ref.slice(0, 12)}`;
+  }
+  if (!existsSync(join(legacy, app, 'sw.js'))) throw new Error(`${legacy} has no ${app}/sw.js (not a server/public tree of an unbundled release)`);
+  let next = args.next;
+  if (!next) { ensureBuilt(); next = DIST; }
+  if (!existsSync(join(next, app, 'sw.js'))) throw new Error(`${next} has no ${app}/sw.js (not a web/dist tree; run npm run build)`);
+  const oldV = versionOf(legacy, app);
+  const newV = builtVersionOf(next, app);
+  const other = app === 'calc' ? 'terrain' : 'calc';
+  const otherCache = `w40k-${other}-x`;
+  const oldShell = shellOf(readFileSync(join(legacy, app, 'sw.js'), 'utf8'));
+  const newShell = shellOf(readFileSync(join(next, app, 'sw.js'), 'utf8'));
+
+  const over = join(tmp, 'served');
+  const empty = join(tmp, 'empty');
+  mkdirSync(empty, { recursive: true });
+  const { chromium, devices } = await loadPlaywright();
+  // Only the published set is served: the override dir (read on every request) over an empty static root.
+  const server = await startRelay({ dbPath: join(tmp, 'u.db'), env: { STATIC_OVERRIDE_DIR: over, STATIC_DIRS: empty }, external: false });
+  console.log(`${app} upgrade: the last unbundled release ${oldV} (${legacyFrom}) -> the build ${newV} (${next}); relay ${server.base}`);
+  check(`the build ships a new version (${oldV} -> ${newV}): its cache name differs from the legacy one (§4.2)`, oldV !== newV);
+  const browser = await chromium.launch(launchOptions());
+  const errors = [];
+  try {
+    for (const mode of ['update', 'navigation']) {
+      console.log(`${mode === 'update' ? 'a page in use, reg.update()' : 'a plain reload (A28)'}:`);
+      publish(over, legacy, app, oldV, oldV);
+      const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+      const page = await ctx.newPage();
+      page.on('pageerror', (e) => errors.push(`${mode}: ${e}`));
+      page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`${mode}: ${m.text()}`); });
+      const cacheKeys = () => page.evaluate((p) => caches.keys().then(k => k.filter(n => n.startsWith(p)).sort()), `w40k-${app}-`);
+      const missingIn = (name, shell) => page.evaluate(async ([name, shell]) => {
+        if (!(await caches.has(name))) return ['(no such cache)'];
+        const c = await caches.open(name), out = [];
+        for (const u of shell) if (!(await c.match(new URL(u, location.href).href))) out.push(u);
+        return out;
+      }, [name, shell]);
+      const shown = async (v) => {
+        for (let i = 0; i < 300; i++) {
+          try { if ((await cfg.shownVersion(page)) === v) return true; } catch { /* navigating */ }
+          await page.waitForTimeout(100);
+        }
+        return false;
+      };
+
+      // the installed user: the legacy release, its service worker in control, its cache full
+      await page.goto(`${server.base}/${app}/${cfg.hash ?? ''}`);
+      await cfg.ready(page);
+      await page.waitForFunction(() => navigator.serviceWorker.getRegistration().then(r => !!r?.active), null, { timeout: 60000, polling: 250 });
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
+      // the installed user opens the app again: this page starts under the service worker (the app only offers or
+      // makes a takeover on a page that had a controller when it loaded)
+      await page.reload();
+      await cfg.ready(page);
+      check(`${mode}: the legacy release ${oldV} runs, its service worker in control from the start`, (await cfg.shownVersion(page)) === oldV
+        && await page.evaluate(() => !!navigator.serviceWorker.controller), String(await cfg.shownVersion(page)));
+      const oldMissing = await missingIn(`w40k-${app}-${oldV}`, oldShell);
+      check(`${mode}: w40k-${app}-${oldV} holds every file of its SHELL (${oldShell.length})`, oldMissing.length === 0, `missing: ${oldMissing.join(' ')}`);
+      // another app on this origin has an installed cache too: the upgrade must not touch it
+      await page.evaluate((n) => caches.open(n).then(c => c.put(`/${n}-seed`, new Response('seed'))), otherCache);
+
+      // the build is deployed
+      publish(over, next, app, newV, newV);
+      if (mode === 'update') {
+        await page.keyboard.press('Shift');
+        await page.evaluate(() => navigator.serviceWorker.getRegistration().then(r => r.update()));
+        const bar = await page.waitForSelector('#update-banner', { timeout: 60000 }).then(() => true, () => false);
+        const text = bar ? await page.textContent('#update-banner') : 'no banner';
+        check(`${mode}: the new service worker takes over the page in use: it keeps ${oldV} and shows "${cfg.banner}"`,
+          bar && text.includes(cfg.banner) && (await cfg.shownVersion(page)) === oldV, `${text} / shown ${await cfg.shownVersion(page)}`);
+        if (bar) await page.tap('#update-reload');
+        check(`${mode}: Reload on the banner opens ${newV}`, await shown(newV), String(await cfg.shownVersion(page).catch(() => null)));
+      } else {
+        await page.reload();
+        check(`${mode}: the reload's update check installs ${newV} and the untouched page reloads itself into it`, await shown(newV), String(await cfg.shownVersion(page).catch(() => null)));
+      }
+      await cfg.ready(page);
+      check(`${mode}: the legacy cache is gone; only w40k-${app}-${newV} is left`, JSON.stringify(await cacheKeys()) === JSON.stringify([`w40k-${app}-${newV}`]), (await cacheKeys()).join());
+      check(`${mode}: the other app's cache (${otherCache}) is untouched`, await page.evaluate((n) => caches.has(n), otherCache));
+      const newMissing = await missingIn(`w40k-${app}-${newV}`, newShell);
+      check(`${mode}: w40k-${app}-${newV} holds every file of the build's SHELL (${newShell.length})`, newMissing.length === 0, `missing: ${newMissing.join(' ')}`);
+      const ctl = await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null);
+      check(`${mode}: the build's service worker (/${app}/sw.js) controls the page`, !!ctl && new URL(ctl).pathname === `/${app}/sw.js`, String(ctl));
+
+      // offline: the new version from the cache
+      await ctx.setOffline(true);
+      await page.reload();
+      await cfg.ready(page);
+      check(`${mode}: offline, a reload opens ${newV} from the cache`, (await cfg.shownVersion(page)) === newV, String(await cfg.shownVersion(page)));
+      if (cfg.offline) {
+        const r = await cfg.offline(page);
+        check(`${mode}: offline, ${r.label}`, r.ok, r.detail);
+      }
+      await ctx.setOffline(false);
+      await ctx.close();
+    }
+    check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {
     failures++;
     console.error('upgrade test error', e);
