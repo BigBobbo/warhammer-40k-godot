@@ -11,6 +11,9 @@
 //   epic_challenge       {unit_id, player}
 //   ability_reroll       {unit_id, player, roll_context}
 //   command_reroll       {unit_id, player, roll_context}
+// The engine may instead put the signal's player only on the event (DecisionRequired.player:
+// the defender / the deciding player); the driver passes data with `player` defaulted to it,
+// and `defending_player` falls back to that.
 // Each handler decides immediately (Godot evaluates inside the signal, on the
 // state at that point) and submits through call_deferred (driver.submitReactive).
 
@@ -55,7 +58,7 @@ function flush(drv: ReactiveDriver, player: number, header: string): void {
 }
 
 const reactiveStratagem: ReactiveHandler = (drv, _p, data) => {
-  const dp = gdInt(get(data, 'defending_player', 0));
+  const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
   let d = evaluateReactiveStratagem(drv.c, dp, get(data, 'available_stratagems', []) as Dict[], get(data, 'target_unit_ids', []) as string[], drv.snapshot());
   flush(drv, dp, 'Defensive stratagem window (being shot at)');
@@ -65,7 +68,7 @@ const reactiveStratagem: ReactiveHandler = (drv, _p, data) => {
 };
 
 const movementFireOverwatch: ReactiveHandler = (drv, _p, data) => {
-  const dp = gdInt(get(data, 'defending_player', 0));
+  const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
   const d = evaluateFireOverwatch(drv.c, dp, get(data, 'eligible_units', []) as Dict[], String(get(data, 'enemy_unit_id', '')), drv.snapshot());
   flush(drv, dp, 'Fire Overwatch window (enemy moved)');
@@ -74,7 +77,7 @@ const movementFireOverwatch: ReactiveHandler = (drv, _p, data) => {
 };
 
 const rapidIngress: ReactiveHandler = (drv, _p, data) => {
-  const dp = gdInt(get(data, 'defending_player', 0));
+  const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
   let d = evaluateRapidIngress(drv.c, dp, get(data, 'eligible_units', []) as Dict[], drv.snapshot());
   flush(drv, dp, 'Rapid Ingress window (end of enemy movement)');

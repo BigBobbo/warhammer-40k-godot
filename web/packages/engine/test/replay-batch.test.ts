@@ -4,12 +4,15 @@
 // replay: from the initial snapshot, every action's `_replay_diffs` + `unrecorded_diffs`
 // and every phase event's `state_diffs` are applied with GameState.apply_state_changes
 // semantics, and both hashes (state + extended) must match Godot after every step.
-// Fixtures: test/fixtures/replay/<id>.json.gz, written by 40k/tools/parity/run_batch.sh
+// Fixtures: test/fixtures/replay/<id>.json.gz (Custodes / Orks, g01-g24 + cf_) and
+// test/fixtures/replay-astartes/<id>.json.gz (Space Marines / Space Wolves, g25-g45),
+// written by 40k/tools/parity/run_batch.sh
 // (matrix: 40k/tools/parity/batch-matrix.json; coverage: 40k/tools/parity/batch-report.md).
 // File names are <gNN>_<pairing>_<layout>_<seed>.json.gz; the test checks the bundle agrees.
-// Bundles not committed (size budget) are listed with sha256 in fixtures/replay/MANIFEST.json.
+// Bundles not committed (size budget) are listed with sha256 in each directory's MANIFEST.json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import {
@@ -17,18 +20,22 @@ import {
   computeStateHash,
   computeExtendedStateHash,
 } from '../src/state/index.ts';
-import { applyStateChanges } from '../src/core/index.ts';
+import { applyChanges, applyStateChanges } from '../src/core/index.ts';
 
 type Obj = { [key: string]: any };
 
 const DIR = new URL('./fixtures/replay/', import.meta.url);
-const FILES = readdirSync(DIR).filter((f) => f.endsWith('.json.gz')).sort();
+const ASTARTES = new URL('./fixtures/replay-astartes/', import.meta.url);
+const gz = (dir: URL): string[] => readdirSync(dir).filter((f) => f.endsWith('.json.gz')).sort();
+const FILES = gz(DIR);
+const ASTARTES_FILES = gz(ASTARTES);
 // cf_ = the codex-free twin of a game (batch-matrix codex_free rows; factions are named "<name> (codex-free)").
-const NAME = /^(cf_)?g\d\d_(cvo|ovc|ovo|cvc)_(.+)_(\d+)\.json\.gz$/;
-const ARMY: { [k: string]: string } = { c: 'Adeptus Custodes', o: 'Orks' };
+// Pairing code <P1>v<P2>: c Custodes, o Orks, m Space Marines, w Space Wolves.
+const NAME = /^(cf_)?g\d\d_([cmow]v[cmow])_(.+)_(\d+)\.json\.gz$/;
+const ARMY: { [k: string]: string } = { c: 'Adeptus Custodes', o: 'Orks', m: 'Space Marines', w: 'Space Wolves' };
 
-function load(file: string): Obj {
-  return parseGodotJson(gunzipSync(readFileSync(new URL(file, DIR))).toString('utf8')) as Obj;
+function load(file: string, dir: URL = DIR): Obj {
+  return parseGodotJson(gunzipSync(readFileSync(new URL(file, dir))).toString('utf8')) as Obj;
 }
 
 test('the replay batch has bundles', () => {
@@ -36,9 +43,28 @@ test('the replay batch has bundles', () => {
   for (const f of FILES) assert.match(f, NAME);
 });
 
-for (const file of FILES) {
+test('the Space Marines / Space Wolves batch has bundles, each in its MANIFEST with that sha256', () => {
+  assert.ok(ASTARTES_FILES.length >= 7, `only ${ASTARTES_FILES.length} bundles in test/fixtures/replay-astartes/`);
+  const M = JSON.parse(readFileSync(new URL('MANIFEST.json', ASTARTES), 'utf8')) as Obj;
+  const byFile = new Map<string, Obj>((M.bundles as Obj[]).map((b) => [b.file as string, b]));
+  for (const f of ASTARTES_FILES) {
+    const [, cf, pairing] = NAME.exec(f) ?? [];
+    assert.ok(pairing && !cf, `${f}: name`);
+    assert.ok(pairing.includes('m') || pairing.includes('w'), `${f}: no Space Marines / Space Wolves army`);
+    const e = byFile.get(f);
+    assert.ok(e, `${f} is not in replay-astartes/MANIFEST.json`);
+    assert.equal(e.committed, true, `${f} committed`);
+    assert.equal(createHash('sha256').update(readFileSync(new URL(f, ASTARTES))).digest('hex'), e.sha256, `${f} sha256`);
+  }
+  for (const e of M.bundles as Obj[]) {
+    if (e.committed) assert.ok(ASTARTES_FILES.includes(e.file), `${e.file} is committed in the manifest but missing`);
+    assert.match(e.sha256, /^[0-9a-f]{64}$/);
+  }
+});
+
+for (const [file, dir] of [...FILES.map((f) => [f, DIR] as const), ...ASTARTES_FILES.map((f) => [f, ASTARTES] as const)]) {
   test(`replay batch ${file}`, async (t) => {
-    const B = load(file);
+    const B = load(file, dir);
     const n = B.actions.length as number;
 
     await t.test('is the game its file name says', () => {
@@ -104,9 +130,32 @@ for (const file of FILES) {
         events.get(k)!.push(ev);
       }
       let dropped = 0;
+      // replay/ (Custodes / Orks): every recorded change must modify the state.
+      // replay-astartes/: the same, except one Godot no-op the C/O games never reach:
+      // MovementPhase._process_confirm_unit_move always emits `remove flags.move_cap_inches`
+      // and `remove flags.movement_active` for the unit it confirms; the AI reactive move
+      // (MovementPhase._ork11e_auto_reactive_move, inside the opponent's CONFIRM_UNIT_MOVE)
+      // calls it for a move no BEGIN_* started, so it erases absent keys, which
+      // Dictionary.erase ignores in Godot too. Only that exact pair may miss; any
+      // other miss, and any drop (push_error), still fails. Every hash is still checked.
+      const godotNoop = (c: Obj): boolean => c.op === 'remove' && /^units\.[^.]+\.flags\.(move_cap_inches|movement_active)$/.test(String(c.path));
+      const noops: string[] = [];
+      const applyStateChangesFor = (st: Obj, changes: Obj[], where: string): number => {
+        if (dir === DIR) return applyStateChanges(st, changes);
+        let n = 0;
+        for (const c of changes ?? []) {
+          const r = applyChanges(st, [c]);
+          if (r.issues.length > 0) n += 1;
+          else if (r.applied !== 1) {
+            noops.push(`${where}: ${JSON.stringify(c)}`);
+            if (!godotNoop(c)) n += 1;
+          }
+        }
+        return n;
+      };
       const applyEvents = (k: number) => {
         for (const ev of events.get(k) ?? []) {
-          dropped += applyStateChanges(s, ev.state_diffs);
+          dropped += applyStateChangesFor(s, ev.state_diffs, `phase event after ${k}`);
           assert.equal(computeStateHash(s), ev.state_hash, `state hash at the phase event after action ${k}`);
           assert.equal(computeExtendedStateHash(s), ev.extended_state_hash, `extended hash at the phase event after action ${k}`);
         }
@@ -114,8 +163,8 @@ for (const file of FILES) {
       applyEvents(-1);
       for (const e of B.actions as Obj[]) {
         assert.ok(Array.isArray(e.action._replay_diffs ?? []), `action ${e.index} _replay_diffs`);
-        dropped += applyStateChanges(s, e.action._replay_diffs ?? []);
-        dropped += applyStateChanges(s, e.unrecorded_diffs);
+        dropped += applyStateChangesFor(s, e.action._replay_diffs ?? [], `action ${e.index} ${e.action.type} _replay_diffs`);
+        dropped += applyStateChangesFor(s, e.unrecorded_diffs, `action ${e.index} unrecorded_diffs`);
         assert.equal(computeStateHash(s), e.state_hash_after, `state hash after action ${e.index} (${e.action.type})`);
         assert.equal(computeExtendedStateHash(s), e.extended_state_hash_after, `extended hash after action ${e.index} (${e.action.type})`);
         applyEvents(e.index);
@@ -123,6 +172,7 @@ for (const file of FILES) {
       applyStateChanges(s, B.final_state_diffs);
       assert.equal(computeStateHash(s), B.final_state_hash, 'final state hash');
       assert.equal(computeExtendedStateHash(s), B.final_extended_state_hash, 'final extended hash');
+      if (noops.length > 0) t.diagnostic(`Godot no-op removes (reactive move inside CONFIRM_UNIT_MOVE): ${noops.join('; ')}`);
       assert.equal(dropped, 0, 'no diff was dropped');
     });
 

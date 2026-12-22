@@ -15,6 +15,7 @@ import { gunzipSync } from 'node:zlib';
 import {
   CodexDispatcher,
   CodexHooks,
+  HOOK_SPECS,
   CUSTODES_COMMON,
   CUSTODES_DISPATCHER,
   ORK_COMMON,
@@ -217,9 +218,15 @@ test('codex ledgers live in phase_state.codex and are written by diffs', () => {
 
 test('registerCodexModules registers in Godot order per hook', () => {
   const codex = registerCodexModules(new CodexHooks());
-  assert.deepEqual(codex.sources('on_phase_transition'), ['OrkAbilities11e.on_phase_transition', 'CustodesAbilities.on_phase_transition']);
+  // PhaseManager.gd:159-170 order (HOOK_SPECS.on_phase_transition.impls): every module that registers it, in Godot's order (checked below).
+  for (const src of ['OrkAbilities11e.on_phase_transition', 'CustodesAbilities.on_phase_transition', 'SWAbilities11e.on_phase_transition', 'SMDetachmentsA.on_phase_transition', 'SMAbilitiesB.on_phase_transition', 'SMAbilitiesC.on_phase_transition', 'SMAbilitiesA.on_phase_transition']) assert.ok(codex.sources('on_phase_transition').includes(src), `on_phase_transition: ${src} registered`);
+  for (const name of ['on_phase_transition', 'oc_bonus', 'advance_allows_charge', 'window_offers', 'apply_list_build'] as const) {
+    const godot = (HOOK_SPECS[name].impls as readonly string[]).map((i) => i.split(':')[0].split('/').pop()!.replace('.gd', ''));
+    const got = codex.sources(name).map((x) => x.split('.')[0]);
+    assert.deepEqual(got, godot.filter((g) => got.includes(g)), `${name}: registered in Godot's call order`);
+  }
   assert.deepEqual(codex.sources('on_phase_end'), ['CustodesDetachments.on_phase_end', 'OrkDetachments11e.on_phase_end']);
-  assert.deepEqual(codex.sources('warlord_block_reason'), ['CustodesKatah.warlord_block_reason']);
+  assert.deepEqual(codex.sources('warlord_block_reason'), ['CustodesKatah.warlord_block_reason', 'SWAbilities11e.warlord_block_reason']);
 });
 
 // ---------------------------------------------------------------- Orks: setup-phase hooks

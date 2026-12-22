@@ -11,6 +11,8 @@ import type { HookName } from './hooks.ts';
 import { registerCustodes } from './custodes/index.ts';
 import { registerOrks } from './orks/index.ts';
 import { registerAstartes } from './astartes/index.ts';
+import { registerSpaceMarines } from './space_marines/index.ts';
+import { registerSpaceWolves } from './space_wolves/index.ts';
 
 type Registration = { name: HookName; impl: (...a: any[]) => any; source: string };
 
@@ -37,7 +39,7 @@ function godotOrder(name: HookName, source: string): number {
 }
 
 /** The module register functions, in no particular order. */
-export const CODEX_MODULES: ReadonlyArray<(codex: CodexHooks) => CodexHooks> = [registerOrks, registerCustodes, registerAstartes];
+export const CODEX_MODULES: ReadonlyArray<(codex: CodexHooks) => CodexHooks> = [registerOrks, registerCustodes, registerAstartes, registerSpaceMarines, registerSpaceWolves];
 
 /** Register every ported codex module on `codex` (default: a new registry), in Godot's per-hook call order. */
 export function registerCodexModules(codex: CodexHooks = new CodexHooks(), modules = CODEX_MODULES): CodexHooks {
