@@ -55,7 +55,7 @@ export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenari
   const source = loadSource();
   const { points } = recordedPoints();
   const caps = new Map<number, State>();
-  for (const ph of [Phase.COMMAND, Phase.MOVEMENT, Phase.CHARGE]) {
+  for (const ph of [Phase.COMMAND, Phase.MOVEMENT, Phase.SHOOTING, Phase.CHARGE]) {
     replaySegments(source, ph, { assistUnportedEntry: true, atHashPoint: (s, step) => caps.set(step.step, cloneValue(s) as State) });
   }
   // Dice: the recorded dice actions, re-dispatched from the engine state before them at the recorded RNG counter.
@@ -124,6 +124,23 @@ export function scenarios(): { source: ReplaySource; ctx: EngineContext; scenari
     if (found === null) throw new Error('cf_g01: no movement_phase_end window with 2+ targets');
     const pend = (found[1].phase_state?.base?._window_pending ?? {}) as { player?: number };
     list.push(mk('movement_window', 'End of Movement — stratagem window (human seat)', found[0], found[1], null, Number(pend.player ?? 1)));
+  }
+  {
+    // A human shooter with two weapon types after CONFIRM_TARGETS (the weapon-order prompt; then the
+    // resolution dock): the first such recorded SHOOT, replayed as the player would (Godot's assignments).
+    const human = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    const k = first('a two-weapon SHOOT', (x) => {
+      const a = source.steps[x + 1]?.action;
+      return a?.type === 'SHOOT' && new Set(((a.payload as State)?.assignments ?? []).map((y: State) => y.weapon_id)).size >= 2;
+    });
+    const st = need(k);
+    const shoot = source.steps[k + 1].action as Action & { payload: { assignments: State[] } };
+    const who = { player: shoot.player, actor_unit_id: shoot.actor_unit_id };
+    for (const a of [{ type: 'SELECT_SHOOTER', ...who }, ...shoot.payload.assignments.map((x) => ({ type: 'ASSIGN_TARGET', ...who, payload: x })), { type: 'CONFIRM_TARGETS', ...who }] as Action[]) {
+      const r = dispatch(human, st, a);
+      if (!r.success) throw new Error(`shooting scenario: ${a.type}: ${r.error}`);
+    }
+    list.push(mk('shooting', 'Shooting — weapon order, then the resolution dock (human seat)', k, st, String(shoot.actor_unit_id), Number(shoot.player)));
   }
   {
     // A recorded CHARGE_ROLL the AI answered with a Command Re-roll decision: the state after the roll.

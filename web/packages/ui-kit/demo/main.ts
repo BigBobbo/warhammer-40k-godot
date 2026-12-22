@@ -83,7 +83,7 @@ function onAction(a: Action): void {
   const entry: LogEntry = { seq: ++seq, round: Number(state.meta?.battle_round ?? 0), phase: r.phase, player: Number(a.player ?? 0), type: String(a.type), text: String((r.result as State | undefined)?.log_text ?? r.action?._log_text ?? a.type), dice: (r.result as State | undefined)?.dice };
   model = { ...model, state, log: [...(model.log ?? []), entry] };
   hud?.update(model);
-  hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined));
+  hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined, ctx));
   if (hud) hud.boardSlot.innerHTML = boardPlot(model.state);
 }
 

@@ -1,0 +1,121 @@
+// The shooting resolution dock end to end on cf_g01, human seats: from the
+// engine state before a recorded SHOOT, a player's shooting is driven ONLY by
+// ui-kit (shooter pick, prompts from results / state) plus the target
+// assignments the board would send (Godot's recorded ones). Every step is
+// dispatched; the shooter must end up having shot.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cloneValue, dispatch } from '@w40k/engine/core';
+import type { Action } from '@w40k/engine/core';
+import { engineContextFor, replaySegments } from '@w40k/engine/replay';
+import { Phase } from '@w40k/engine/state';
+import { pendingRequests, requestFromResult } from '../src/prompt.ts';
+import type { DecisionRequest } from '../src/prompt.ts';
+import { selectShooterAction, shootingAutoAction, shootingRequests } from '../src/shooting.ts';
+import type { State } from '../src/model.ts';
+import { loadSource } from './fixture.ts';
+
+const source = loadSource();
+const human = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+const caps = new Map<number, State>();
+replaySegments(source, Phase.SHOOTING, { atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+
+const shoots = (pred: (weapons: number) => boolean): number =>
+  source.steps.findIndex((st, i) => st.action?.type === 'SHOOT' && caps.has(i - 1) && pred(new Set(((st.action.payload as State)?.assignments ?? []).map((a: State) => a.weapon_id)).size));
+
+interface Run {
+  dialogs: string[];
+  rerolled: boolean;
+  state: State;
+}
+
+/** Drive one shooter through the prompts; `pick` chooses the option per prompt. */
+function drive(k: number, pick: (req: DecisionRequest) => Action): Run {
+  const s = cloneValue(caps.get(k - 1)!) as State;
+  const shoot = source.steps[k].action as Action & { payload: { assignments: State[] } };
+  const shooter = String(shoot.actor_unit_id);
+  const send = (a: Action): State => {
+    const r = dispatch(human, s, a);
+    assert.equal(r.success, true, `${a.type}: ${r.error ?? (r.errors ?? []).join('; ')}`);
+    return (r.result ?? {}) as State;
+  };
+  const sel = selectShooterAction(human, s, shooter)!;
+  assert.ok(sel, 'SELECT_SHOOTER accepted');
+  send(sel);
+  for (const a of shoot.payload.assignments) send({ type: 'ASSIGN_TARGET', player: shoot.player, actor_unit_id: shooter, payload: a }); // the board
+  let last: { action: Action; result: State } = { action: { type: 'CONFIRM_TARGETS', player: shoot.player, actor_unit_id: shooter }, result: {} };
+  last.result = send(last.action);
+  const run: Run = { dialogs: [], rerolled: false, state: s };
+  for (let guard = 0; guard < 60; guard++) {
+    const auto = shootingAutoAction(human, s, last);
+    let a: Action | null = auto;
+    if (a === null) {
+      const req = requestFromResult(s, last.action, last.result, human) ?? shootingRequests(human, s)[0] ?? pendingRequests(human, s).find((r) => r.dialog !== 'StratagemDialog') ?? null;
+      if (req === null) break;
+      run.dialogs.push(req.dialog);
+      a = pick(req);
+      if (a.type === 'USE_SHOOTING_REROLL') run.rerolled = true;
+    } else run.dialogs.push(`auto:${a.type}`);
+    last = { action: a, result: send(a) };
+    if ((s.phase_state?.shooting?.units_that_shot ?? []).includes(shooter) && shootingRequests(human, s).length === 0) break;
+  }
+  assert.ok((s.phase_state?.shooting?.units_that_shot ?? []).includes(shooter), `${shooter} has shot (${run.dialogs.join(' → ')})`);
+  if (process.env.UK_SHOW) process.stdout.write(`# ${shooter}: ${run.dialogs.join(' → ')}\n`);
+  return run;
+}
+
+test('two weapon types: weapon order → staged hits (Command Re-roll when offered) → wounds → saves → next weapon → complete, all through ui-kit prompts', () => {
+  const k = shoots((n) => n >= 2);
+  assert.ok(k > 0);
+  let rerollOffered = false;
+  const run = drive(k, (req) => {
+    if (req.options.some((o) => o.action.type === 'USE_SHOOTING_REROLL')) rerollOffered = true;
+    const rr = req.options.find((o) => o.action.type === 'USE_SHOOTING_REROLL');
+    if (rr && !run0.used) {
+      run0.used = true;
+      return rr.action;
+    }
+    const step = req.options.find((o) => o.id === 'step');
+    return (step ?? req.options[0]).action;
+  });
+  assert.equal(run.dialogs[0], 'WeaponOrderDialog');
+  assert.ok(run.dialogs.includes('ShootingResolutionDock'), run.dialogs.join(' → '));
+  assert.ok(run.dialogs.includes('NextWeaponDialog') || run.dialogs.includes('WoundAllocation'), run.dialogs.join(' → '));
+  // P2 has CP: the engine's staged pause offers the Command Re-roll; one die is re-rolled through the dock.
+  assert.equal(rerollOffered, true);
+  assert.equal(run.rerolled, true);
+});
+const run0 = { used: false };
+
+test('one weapon type: Godot\'s auto RESOLVE_WEAPON_SEQUENCE (no order to choose), then the dock', () => {
+  const k = shoots((n) => n === 1);
+  assert.ok(k > 0);
+  const run = drive(k, (req) => req.options[0].action);
+  assert.equal(run.dialogs[0], 'auto:RESOLVE_WEAPON_SEQUENCE');
+  assert.ok(!run.dialogs.includes('WeaponOrderDialog'));
+});
+
+test('the defender\'s saves prompt belongs to the target\'s owner and the engine allocates', () => {
+  const k = shoots((n) => n >= 1);
+  let savesFor: number | null = null;
+  let target: string | null = null;
+  drive(k, (req) => {
+    if (req.dialog === 'WoundAllocation') {
+      savesFor = req.player;
+      target = String(req.options[0].highlight?.[0] ?? '');
+    }
+    return (req.options.find((o) => o.id === 'fast') ?? req.options[0]).action;
+  });
+  if (savesFor !== null) assert.equal(savesFor, source.initialState.units[target!].owner);
+});
+
+test('auto shooter pick: with no shooter selected, the first unit the phase offers (payload.auto_selected)', () => {
+  const k = shoots((n) => n >= 1);
+  const s = cloneValue(caps.get(k - 1)!) as State;
+  const a = shootingAutoAction(human, s)!;
+  assert.equal(a.type, 'SELECT_SHOOTER');
+  assert.deepEqual(a.payload, { auto_selected: true });
+  assert.equal(dispatch(human, s, a).success, true);
+  assert.equal(shootingAutoAction(human, s), null, 'a shooter is selected: nothing automatic');
+});

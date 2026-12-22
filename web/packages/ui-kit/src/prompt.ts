@@ -20,6 +20,7 @@ import { pendingInteractions } from '@w40k/engine/missions/secondary';
 import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
+import { shootingRequestFromResult, shootingRequests } from './shooting.ts';
 import { attackAssignmentRequest, consolidateRequest, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
@@ -224,7 +225,7 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
 /** Every decision the state waits on, the open window first. */
 export function pendingRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
   const w = windowRequest(state);
-  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...phaseRequests(ctx, state, available)];
+  return [...(w ? [w] : []), ...interactionRequests(ctx, state), ...shootingRequests(ctx, state), ...phaseRequests(ctx, state, available)];
 }
 
 /**
@@ -236,8 +237,13 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
  *   trigger_epic_challenge -> EpicChallengeDialog (FightPhase: epic_challenge_unit_id / _player): USE / DECLINE_EPIC_CHALLENGE {unit_id}
  *   sequential_pause      -> NextWeaponDialog (ShootingPhase: remaining_weapons, last_weapon_result): CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT
  */
-export function requestFromResult(state: State, action: Action, result: Dict | undefined): DecisionRequest | null {
+export function requestFromResult(state: State, action: Action, result: Dict | undefined, ctx?: EngineContext): DecisionRequest | null {
   if (!isDict(result)) return null;
+  // Shooting's own pauses (staged hits / wounds with the engine's re-roll gate, next weapon, saves).
+  if (ctx !== undefined) {
+    const shot = shootingRequestFromResult(ctx, state, result);
+    if (shot !== null) return shot;
+  }
   if (result.weapon_order_required === true) return weaponOrderRequest(state, action, result);
   const player = Number(action.player ?? state.meta?.active_player ?? 0);
   const dice = Array.isArray(result.dice) ? (result.dice as Dict[]).map((d) => diceBlockView(state, d)) : undefined;

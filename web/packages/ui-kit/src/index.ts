@@ -11,3 +11,4 @@ export { windowRequest, phaseRequests, interactionRequests, pendingRequests, con
 export type { DecisionRequest, PromptOption } from './prompt.ts';
 export * from './hud.ts';
 export * from './forms.ts';
+export * from './shooting.ts';
