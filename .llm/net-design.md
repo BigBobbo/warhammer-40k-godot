@@ -1,0 +1,69 @@
+# @w40k/net — multiplayer core (Phase 6, session Y1b)
+
+Package: `web/packages/net` (pure TS, no I/O). Tests: `npm test -w @w40k/net`
+(node:test), typecheck `tsc -p packages/net` (referenced from `web/tsconfig.json`).
+
+## Godot → TS mapping
+
+| Godot (40k/autoloads) | @w40k/net |
+|---|---|
+| `NetworkManager.submit_action` stamps `payload.rng_seed` if missing (ISS-015) | `Room` `rngSeeds: 'stamp'` → `godotHash([sessionSeed, ++counter]) & 0x7fffffff`, only when `action.rng_seed` absent |
+| host `validate_action` layers 1 schema / 2 authority / 3 turn (exempt list + `phase.allows_cross_turn_action`) | `validate.ts validateSeatAction` (same TURN_EXEMPT_ACTIONS list, same reason strings: `Player ID mismatch`, `Not your turn`); layer 4 = phase `validate` inside the engine dispatch |
+| `GameManager.apply_action` + `_broadcast_result` (diffs + `_state_hash`) | `Room.step` → `ResultMessage {seq, action, by, batches, hashes{state, extended}, phase, events}` |
+| client `apply_result` + `compute_state_hash` compare → `desync_detected` | `NetClient.applyResult`: apply batches, compare both hashes, on mismatch record desync + send `resync` |
+| `initial_state` / `loaded_state` on join | `snapshot {reason: join|rejoin|resync|restore}` |
+| peer_disconnected grace period | `Room.disconnect` + `presence`; seat stays, rejoin by token |
+| `action_rejected`, `log_note` | `rejected`, `log_note` |
+
+Differences (deliberate): server-authoritative (no host peer); messages carry a
+monotonic `seq` so a rejoining client gets `catch_up` (missed results) instead of a
+full snapshot when its `lastSeq` is still in the kept log; two hashes (state +
+extended, the engine's TS-only keys excluded) instead of one.
+
+## Room lifecycle
+
+- `Room.create(opts)` stores the room record + snapshot seq 0; `start()` runs
+  `startPhase` as a system result (`START_GAME`).
+- `connect(hello, sink)`: version / room / token checks → `catch_up` or `snapshot`, presence broadcast.
+- `submit(seat, action)` → seat validation → `step`: clone, `localEffect`, dispatch; on
+  throw or failure, state and seed counter are restored and the client gets `rejected`.
+- Store: every result appended (with `roomState` = stamp counter + `ctx.seeds` snapshot);
+  snapshot every `snapshotEvery` (50) results, results up to it trimmed.
+- `Room.restore(store, room, ctxFor)` = latest snapshot + reapply the later results' batches
+  (no re-dispatch, so no RNG/decider dependence) + seed counters restored.
+
+## Things a caller must know
+
+- `localEffect`: peer-local UI writes into hashed state (Godot's token loadout stamping,
+  `applyTokenLoadoutStamping`) must run on the server AND every client before each action;
+  both take a `localEffect` option. Without it hashes diverge from the recording.
+- Untracked-write safety net: after dispatch the Room recomputes
+  `beforeState + localEffect + batches` and diffs it against the real state; any difference is
+  sent as an extra batch `source: 'untracked'` and logged (`logger.warn`, `room.untrackedLog`).
+  **Engine defect found**: during END_MOVEMENT a rules query (special-weapon model ids)
+  writes `units.*._loadout_version` / `_loadout_checked` memo fields in place, outside the Tx.
+  The cf_g01 test pins that this is the ONLY untracked write; fix belongs to the loadout /
+  targeting owner, then the safety net should stay silent.
+- Persistence: `RoomStore` interface + `MemoryRoomStore` (JSON copies). SQLite adapter = same
+  interface, later.
+
+## Tests
+
+- `room-cf-opening.test.ts` (cf_g01 codex-free opening, ~40 s): two in-process clients play
+  every action the engine dispatches when replaying the recording (recorded + inferred
+  END_COMMAND/END_MOVEMENT); after each Godot step the room's state+extended hash equals the
+  recording's, both clients equal the room; kill/rejoin (catch_up and snapshot paths), rejoin
+  older than the kept log, corrupted client → desync → resync, server restart via
+  `Room.restore` mid-game then continue to the end, seat checks, untracked-write pin.
+- `room-unit.test.ts`: toy phase — rejection restores state + seeds, seed stamping, duplicate /
+  gap handling, store snapshot/trim/restore.
+
+## Not done
+
+- Transport: relay / WebSocket wiring (server/ is S10's area) — `InProcessLink` shows the shape (JSON wire).
+- Optimistic client prediction (clients wait for the server result).
+- Turn timers / AFK, spectators, drag_preview.
+- Cross-turn actions decided by a handler (Godot `allows_cross_turn_action`, e.g. reactive
+  moves): honoured via `allowsCrossTurnAction` + optional duck-typed handler hook; no codex
+  coverage beyond cf_g01 tested.
+- SQLite adapter; snapshot cost is a full `structuredClone` per action (fine for now).
