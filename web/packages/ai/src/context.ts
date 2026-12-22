@@ -148,7 +148,12 @@ export interface CodexPort {
 export interface SecondaryPort {
   getActiveMissions(player: number): unknown[];
   getDeckSize(player: number): number;
-  isInitialized(): boolean;
+  /** SecondaryMissionManager.is_initialized(player) (Godot takes the player; the arg is optional for old callers). */
+  isInitialized(player?: number): boolean;
+  /** SecondaryMissionManager.is_fixed_mode(player) */
+  isFixedMode?(player: number): boolean;
+  /** SecondaryMissionManager.get_pending_secondary_scores(player): [{mission_id, mission_name, vp, held}] */
+  getPendingSecondaryScores?(player: number): Dict[];
 }
 
 export interface AiContext {
