@@ -97,3 +97,12 @@ test('kill switch: deletes only its own app caches, unregisters, reloads the pag
   assert.deepEqual(s.log, ['claim', 'unregister', `navigate ${ORIGIN}/calc/`]);
   assert.equal(s.handlers.fetch, undefined);
 });
+
+test('kill switch: registered again by the page it reloaded (no cache of its app left): unregisters, no reload loop', async () => {
+  const s = fakeScope(ORIGIN + '/terrain/sw.js');
+  s.run(renderKillswitch({ app: 'terrain', version: '2.0.0' }));
+  await s.ctx.caches.open('w40k-calc-2.0.0');
+  await fire(s.handlers.activate);
+  assert.deepEqual([...s.store.keys()], ['w40k-calc-2.0.0']);
+  assert.deepEqual(s.log, ['unregister']);
+});
