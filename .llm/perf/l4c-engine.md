@@ -1,5 +1,11 @@
 # L4c engine side (AI4 for Y3): movement stage / confirm
 
+**For Y3: apply `l4c-engine-y3-cfe46b41-cp4.patch`.** Base: claude/w40k-y3-movement cfe46b41 merged with epic-bell cp4 7195771ae. cp4 brings AI1's stable-terrain geometry, which the patch needs.
+- Hunks: the same changes as below, minus local.ts (Y3 already has the C1 swaps).
+- The validate wrapper (afterDeferredDisembark) is kept. A copied state is untracked, so the memo converts per call there, exactly as before.
+- `bench-game --check` against baselines saved on that unpatched base (seeds 11-13): identical on both roots, normal and `W40K_OWNED_FREEZE=1`. The memo tests pass (6/6).
+- The tree-7 variant below is what SIM measured.
+
 Patch: `l4c-engine-tree7.patch`. Base: perf tree 7 (37487c97) plus Y1 5d058a3d1, which is SIM's "tree 7 + L2". Build it with claude/w40k-sim `perf/perf-tree-7.sh`, then `git merge 5d058a3d1`; for the oc.ts conflict, take Y1's side.
 Apply from the repo root: `git apply .llm/perf/l4c-engine-tree7.patch`. It touches only engine files, plus two engine tests (one extended, one new).
 It does not apply to claude/w40k-ai4-driver itself: that branch lacks the tree-7 perf heads (AI1's stable-terrain geometry, Y3's terrainFeaturesMemo call sites).
