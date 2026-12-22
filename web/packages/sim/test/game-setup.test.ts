@@ -35,7 +35,7 @@ test('real game state: setup AI deploys both armies and rolls for the first turn
   assert.equal(last.action.type, 'END_CHARGE');
   assert.ok(types.includes('END_SHOOTING'), types.join(' '));
   assert.equal(r.stop, 'stuck');
-  assert.match(r.error!, /rejected actions in a row \(last undefined\)/);
+  assert.match(r.error!, /rejected actions in a row \(last undefined[:)]/);
   assert.equal(r.losses[0] + r.losses[1], 0);
   // Reproducible: same seed, same play-out.
   assert.deepEqual(runPlayout(scenario, root, null, 4001, 0, undefined, { startPhase: true, trace: true, hash: true }), r);
