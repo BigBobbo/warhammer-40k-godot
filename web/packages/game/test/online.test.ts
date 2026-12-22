@@ -94,6 +94,8 @@ test('hot-seat on one device (LocalGame): both seats play, the game waits on the
   const seen: { [p: number]: number } = { 1: 0, 2: 0 };
   const opts = { roomId: 'local-1', kv, ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2], onMessage: (p: number) => void (seen[p] += 1) };
   let g = LocalGame.create(opts, cloneValue(opening.source.initialState), { bundle: 'cf_g01' });
+  assert.equal(g.room.currentSeq, 0, 'not started before begin()');
+  g.begin();
   const s = opening.script;
   for (let i = 0; i < 60; i++) {
     const p = Math.trunc(Number(s[i].action.player ?? g.room.state.meta.active_player));
@@ -107,6 +109,7 @@ test('hot-seat on one device (LocalGame): both seats play, the game waits on the
   const hash = stateHashes(g.room.state);
   g.close();
   g = LocalGame.resume(opts)!;
+  g.begin();
   assert.deepEqual(stateHashes(g.room.state), hash, 'resumed from localStorage');
   assert.deepEqual(g.client(2).hashes(), hash);
   assert.equal(g.room.lastResult().rng !== undefined, true, 'results share the seed source (an AI seat replays them)');

@@ -172,24 +172,43 @@ export class LocalGame {
 
   static readonly ROOM_OPTS = { rngSeeds: 'none' as const, shareRng: true, snapshotEvery: 25, keepResults: 400 };
 
+  /** A new game (not connected yet: attach AI seats to its clients, then begin()). */
   static create(o: LocalOptions, state: State, config: Dict): LocalGame {
     const room = Room.create({ room: o.roomId, ctx: o.ctxFor(config), state, tokens: { '1': 'local-1', '2': 'local-2' }, store: new KvRoomStore(o.kv), config, localEffect: o.localEffect, ...LocalGame.ROOM_OPTS });
     const g = new LocalGame(o, room);
-    for (const p of [1, 2]) if (!g.links[p].connect()) throw new Error(`seat ${p} refused`);
-    const st = room.start();
-    if (!st.ok) throw new Error(`the game did not start: ${JSON.stringify(st)}`);
+    g.fresh = true;
     o.logger?.info(`LocalGame ${o.roomId}: created (humans: ${o.humanSeats.join(', ')})`);
     return g;
   }
 
+  /** The game stored before a reload (null: none); not connected yet (see create). */
   static resume(o: LocalOptions): LocalGame | null {
     const store = new KvRoomStore(o.kv);
     if (store.loadRoom(o.roomId) === null) return null;
     const room = Room.restore(store, o.roomId, (rec: RoomRecord) => o.ctxFor(rec.config), { localEffect: o.localEffect, ...LocalGame.ROOM_OPTS });
-    const g = new LocalGame(o, room);
-    for (const p of [1, 2]) if (!g.links[p].connect()) throw new Error(`seat ${p} refused`);
     o.logger?.info(`LocalGame ${o.roomId}: resumed at seq ${room.currentSeq}`);
-    return g;
+    return new LocalGame(o, room);
+  }
+
+  private fresh = false;
+
+  /** Connect both seats (each gets its snapshot): an AI seat's replica is built after this. */
+  connect(): void {
+    for (const p of [1, 2]) if (!this.links[p].connected && !this.links[p].connect()) throw new Error(`seat ${p} refused`);
+  }
+
+  /** A new game: START_GAME (nothing for a resumed one). */
+  startIfNew(): void {
+    if (!this.fresh) return;
+    this.fresh = false;
+    const st = this.room.start();
+    if (!st.ok) throw new Error(`the game did not start: ${JSON.stringify(st)}`);
+  }
+
+  /** connect() then startIfNew(). */
+  begin(): void {
+    this.connect();
+    this.startIfNew();
   }
 
   client(seat: number): NetClient {

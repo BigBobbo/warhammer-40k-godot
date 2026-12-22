@@ -1,0 +1,258 @@
+// The game app end to end in Chromium, desktop and phone (Playwright), against the
+// production build (vite build + preview at /game/) and a relay (the legacy relay
+// protocol, net/test/support/legacy-relay.ts; RELAY_URL=ws://… for a real relay-server.js):
+//   1 main menu: version badge = version_history.json head, What's New, "Got it" persists
+//   2 settings persist (relay URL, turn timer) across a reload
+//   3 hot-seat game: board + HUD mounted, handoff cover between seats, a reload resumes
+//     it from the Resume list at the same result, surrender -> confirm -> game over
+//   4 vs AI: the AI seat plays in the page (results by P2 arrive)
+//   5 online: desktop hosts (code + invite link), a PHONE joins from the invite link; the
+//     turn timer HUD counts; the phone closes -> the host gets the disconnect dialog with the
+//     60 s grace; the phone resumes from its menu -> the dialog closes; the phone
+//     surrenders -> both show the game over
+//   6 PWA: manifest + service worker; offline reload of the menu works
+// Screenshots: web/test-results/game/*.png.
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { LegacyRelay } from '../../net/test/support/legacy-relay.ts';
+
+type Page = any;
+const here = fileURLToPath(new URL('.', import.meta.url));
+const app = resolve(here, '..');
+const web = resolve(app, '../..');
+const out = join(web, 'test-results', 'game');
+mkdirSync(out, { recursive: true });
+const t0 = Date.now();
+const say = (s: string): void => void process.stdout.write(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}\n`);
+const results: Array<{ ok: boolean; what: string }> = [];
+let logPages: Page[] = [];
+const check = (ok: boolean, what: string): void => {
+  results.push({ ok, what });
+  say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
+  if (!ok) for (const pg of logPages) void pg.evaluate(() => ((window as any).__game?.lines ?? []).slice(-25).join('\n')).then((l: string) => say(`app log:\n${l}`), () => undefined);
+};
+/** The seat's next move through the board: the phase-moving buttons first (confirm / end), then a room decision. */
+async function advance(page: Page): Promise<boolean> {
+  for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', '#phase-actions button[data-action-type^="END_"]:not([disabled])', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])']) {
+    const b = page.locator(sel).first();
+    if (await b.count()) {
+      await b.click({ timeout: 3000 }).catch(() => undefined);
+      return true;
+    }
+  }
+  return false;
+}
+const history = JSON.parse(readFileSync(join(web, '..', '40k', 'data', 'version_history.json'), 'utf8')) as { releases: Array<{ version: string }> };
+const VERSION = history.releases[0].version;
+
+const { build, preview } = (await import('vite')) as unknown as { build(c: unknown): Promise<unknown>; preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }> };
+const outDir = join(web, '.build', 'game-e2e');
+const configFile = join(app, 'vite.config.mjs');
+if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
+const srv = await preview({ configFile, logLevel: 'warn', build: { outDir }, preview: { port: 0, host: '127.0.0.1', strictPort: false } });
+const base = srv.resolvedUrls.local[0].replace(/\/$/, '') + (srv.resolvedUrls.local[0].endsWith('/game/') ? '' : '/game');
+const relay = process.env.RELAY_URL ? null : new LegacyRelay();
+const relayUrl = process.env.RELAY_URL ?? `ws://127.0.0.1:${await relay!.start()}`;
+say(`app ${base}/ · relay ${relayUrl}`);
+
+const { chromium, devices } = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<any> }; devices: { [k: string]: any } };
+const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+const errors: string[] = [];
+async function newPage(name: string, ctxOpts: unknown): Promise<{ ctx: any; page: Page }> {
+  const ctx = await browser.newContext(ctxOpts);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
+  page.on('console', (m: any) => {
+    if (m.type() === 'error' && !/WebSocket|favicon|ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(m.text())) errors.push(`${name} console: ${m.text()}`);
+  });
+  return { ctx, page };
+}
+const shot = (page: Page, name: string): Promise<unknown> => page.screenshot({ path: join(out, `${name}.png`) });
+const ready = (page: Page): Promise<unknown> => page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+const strip = async (page: Page, k: string): Promise<string> => (await page.locator('#net-strip').getAttribute(`data-${k}`)) ?? '';
+
+try {
+  // ── desktop: menu, settings ────────────────────────────────────────────
+  const desk = await newPage('desktop', { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const d = desk.page;
+  logPages = [d];
+  await d.goto(`${base}/`);
+  await ready(d);
+  const badge = await d.locator('#version').textContent();
+  check(String(badge).startsWith(`v${VERSION}`), `menu shows the version from version_history.json (${badge})`);
+  check(await d.locator('#whats-new.unseen .release').count() >= 1, "first run: What's New shows the newest release");
+  await shot(d, 'desktop-1-menu');
+  await d.click('#btn-seen');
+  await d.reload();
+  await ready(d);
+  check(await d.locator('#whats-new.unseen').count() === 0, "\"Got it\" is remembered across a reload");
+
+  await d.click('#btn-settings');
+  await d.fill('#set-relay', relayUrl);
+  await d.fill('#set-timer', '90');
+  await d.click('#btn-save-settings');
+  await d.reload();
+  await ready(d);
+  await d.click('#btn-settings');
+  check((await d.inputValue('#set-relay')) === relayUrl && (await d.inputValue('#set-timer')) === '90', 'settings persist across a reload');
+  await shot(d, 'desktop-2-settings');
+  await d.click('#btn-back');
+
+  // ── hot-seat ───────────────────────────────────────────────────────────
+  await d.click('#btn-new');
+  await d.waitForSelector('#btn-start', { timeout: 60000 });
+  await d.selectOption('#mode', 'hotseat');
+  await d.click('#btn-start');
+  await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  check(true, 'hot-seat game started: board mounted inside the HUD');
+  await d.waitForFunction(() => Number(document.getElementById('net-strip')?.dataset.seq) >= 1, null, { timeout: 30000 });
+  // play the seat on screen through its board buttons until the game waits on the other seat (handoff)
+  let handoff = false;
+  for (let i = 0; i < 60 && !handoff; i++) {
+    if (await d.locator('#handoff').count()) {
+      handoff = true;
+      break;
+    }
+    await advance(d);
+    await d.waitForTimeout(200);
+  }
+  check(handoff, 'hot-seat: the board is covered when the other player is to move');
+  if (handoff) {
+    await shot(d, 'desktop-3-hotseat-handoff');
+    const who = await d.locator('#handoff button').textContent();
+    await d.click('#handoff button');
+    check((await strip(d, 'seat')) !== '' && !(await d.locator('#handoff').count()), `handoff taken (${who})`);
+  }
+  await shot(d, 'desktop-4-hotseat-board');
+  const seqBefore = await strip(d, 'seq');
+  await d.reload();
+  await ready(d);
+  await d.click('#resume button[data-resume]');
+  await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await d.waitForFunction((s: string) => document.getElementById('net-strip')?.dataset.seq === s, seqBefore, { timeout: 20000 }).catch(() => undefined);
+  check((await strip(d, 'seq')) === seqBefore, `a reload resumes the hot-seat game from the Resume list at result #${seqBefore}`);
+  if (await d.locator('#handoff button').count()) await d.click('#handoff button');
+  await d.click('#btn-surrender');
+  check(await d.locator('#surrender-dialog').count() === 1, 'surrender asks for confirmation');
+  await shot(d, 'desktop-5-surrender-confirm');
+  await d.click('#surrender-dialog button[data-act="surrender-yes"]');
+  await d.waitForSelector('#game-over', { timeout: 10000 });
+  check(/Player 1 wins[\s\S]*by surrender/.test(String(await d.locator('#game-over').textContent())), `surrender ends the game (game over dialog: ${String(await d.locator('#game-over').textContent()).trim()})`);
+  await d.click('#game-over button[data-act="menu"]');
+
+  // ── vs AI ──────────────────────────────────────────────────────────────
+  await d.click('#btn-new');
+  await d.waitForSelector('#btn-start', { timeout: 60000 });
+  await d.selectOption('#mode', 'vs_ai');
+  await d.click('#btn-start');
+  await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  // the human plays seat 1 through its buttons; the AI answers as seat 2 in the page
+  let aiActed = false;
+  for (let i = 0; i < 200 && !aiActed; i++) {
+    aiActed = await d.evaluate(() => {
+      const g = (window as any).__game;
+      const st = g?.['play']?.['local']?.room;
+      return st ? (st.lastResult()?.by === 2 || st.log?.some?.((r: any) => r.by === 2)) : false;
+    });
+    if (aiActed) break;
+    if ((await strip(d, 'waiting')) === '1') await advance(d);
+    await d.waitForTimeout(250);
+  }
+  check(aiActed, 'vs AI: the AI seat (P2) acts in the page');
+  await shot(d, 'desktop-6-vs-ai');
+  await d.click('#btn-menu');
+
+  // ── online: desktop hosts, a phone joins ───────────────────────────────
+  await d.click('#btn-new');
+  await d.waitForSelector('#btn-start', { timeout: 60000 });
+  await d.selectOption('#mode', 'host');
+  await d.click('#btn-start');
+  await d.waitForSelector('#lobby-code', { timeout: 30000 });
+  const code = String(await d.locator('#lobby-code').textContent());
+  const invite = await d.inputValue('#invite-link');
+  check(/^[A-Z2-9]{3}-[A-Z2-9]{3}$/.test(code) && invite.includes('#join='), `host shows the relay code ${code} and an invite link`);
+  await shot(d, 'desktop-7-host-lobby');
+
+  const phone = await newPage('phone', { ...devices['iPhone 13'] });
+  const p = phone.page;
+  logPages = [d, p];
+  await p.goto(`${base}/`);
+  await ready(p);
+  await p.click('#btn-settings');
+  await p.fill('#set-relay', relayUrl);
+  await p.click('#btn-save-settings');
+  await p.goto(invite.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
+  await ready(p);
+  await p.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  check((await strip(p, 'mode')) === 'join' && (await strip(p, 'seat')) === '2', 'the phone joined from the invite link as P2');
+  await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
+  check(await d.locator('#lobby-panel').count() === 0 && /P2 online/.test(String(await d.locator('#presence').textContent())), 'the host sees P2 online (lobby panel closed)');
+  await d.waitForSelector('#timer:not([hidden])', { timeout: 15000 }).catch(() => undefined);
+  const timerText = String(await d.locator('#timer').textContent());
+  check(/\d:\d\d/.test(timerText), `turn timer HUD counts on the host (${timerText})`);
+  await p.waitForFunction(() => document.getElementById('net-strip')?.dataset.seq === document.getElementById('net-strip')?.dataset.seq, null);
+  check((await strip(p, 'seq')) === (await strip(d, 'seq')) && (await strip(p, 'desyncs')) === '0', `phone and host at the same result (#${await strip(d, 'seq')}), no desync`);
+  await shot(p, 'phone-1-joined');
+  await shot(d, 'desktop-8-host-playing');
+
+  // the phone goes away: the host gets the P2-41 disconnect dialog
+  await phone.ctx.close();
+  await d.waitForSelector('#disconnect-dialog', { timeout: 15000 });
+  check(/Player 2 has disconnected/.test(String(await d.locator('#disconnect-dialog').textContent())) && Number(await d.locator('#disconnect-dialog .countdown').getAttribute('data-seconds')) > 50, 'host: disconnect dialog with the 60 s reconnection grace');
+  await shot(d, 'desktop-9-disconnect');
+  // the phone comes back from its menu's Resume list (same browser storage: a new page of the same context is gone,
+  // so the phone reopens the invite, which resumes the stored seat)
+  const phone2 = await newPage('phone2', { ...devices['iPhone 13'] });
+  const p2 = phone2.page;
+  await p2.goto(`${base}/`);
+  await ready(p2);
+  await p2.click('#btn-settings');
+  await p2.fill('#set-relay', relayUrl);
+  await p2.click('#btn-save-settings');
+  await p2.goto(invite.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
+  await ready(p2);
+  await p2.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await d.waitForFunction(() => !document.getElementById('disconnect-dialog'), null, { timeout: 15000 }).catch(() => undefined);
+  check(await d.locator('#disconnect-dialog').count() === 0, 'the dialog closes when P2 reconnects');
+  // the phone surrenders
+  await p2.click('#btn-surrender');
+  await p2.click('#surrender-dialog button[data-act="surrender-yes"]');
+  await p2.waitForSelector('#game-over', { timeout: 15000 });
+  await d.waitForSelector('#game-over', { timeout: 15000 });
+  check(/Defeat/.test(String(await p2.locator('#game-over').textContent())) && /Victory/.test(String(await d.locator('#game-over').textContent())), 'surrender over the relay: Defeat on the phone, Victory on the host');
+  await shot(p2, 'phone-2-game-over');
+  await shot(d, 'desktop-10-game-over');
+  await p2.click('#game-over button[data-act="menu"]');
+  await shot(p2, 'phone-3-menu');
+
+  // ── PWA: manifest, service worker, offline ─────────────────────────────
+  await d.click('#game-over button[data-act="menu"]');
+  const man = await d.evaluate(async () => (await fetch('./manifest.webmanifest')).json());
+  check(man.display === 'standalone' && man.icons?.length >= 2, 'web app manifest (standalone, icons)');
+  await d.reload();
+  await ready(d);
+  await d.waitForFunction(async () => (await navigator.serviceWorker?.getRegistration())?.active !== undefined, null, { timeout: 30000 }).catch(() => undefined);
+  await d.reload();
+  await ready(d);
+  const controlled = await d.evaluate(() => navigator.serviceWorker.controller !== null);
+  check(controlled, 'the service worker controls the page');
+  await desk.ctx.setOffline(true);
+  await d.reload();
+  await ready(d).catch(() => undefined);
+  check(String(await d.locator('#version').textContent().catch(() => '')).startsWith(`v${VERSION}`), 'offline: the menu loads from the service worker cache');
+  await shot(d, 'desktop-11-offline-menu');
+  await desk.ctx.setOffline(false);
+} catch (e) {
+  check(false, `e2e threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+} finally {
+  for (const pg of logPages) say(`app log (${pg === logPages[0] ? 'desktop' : 'phone'}):\n${await pg.evaluate(() => ((window as any).__game?.lines ?? []).slice(-30).join('\n')).catch(() => '?')}`);
+  check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 5).join(' | ')}` : ''}`);
+  await browser.close();
+  await srv.close();
+  await relay?.close();
+  const failed = results.filter((r) => !r.ok);
+  say(`${results.length - failed.length}/${results.length} passed; screenshots in ${out}`);
+  process.exit(failed.length === 0 ? 0 : 1);
+}
