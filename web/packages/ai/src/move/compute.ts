@@ -68,6 +68,7 @@ import { getDeployedModelsExcludingUnit } from '../phases/scout.ts';
 import { clampMoveForWeaponRange } from '../eval/shoot-range.ts';
 import { findSaferPosition } from '../eval/threat.ts';
 import { getMonsterVehicleModels, tryFormationMove, tryMoveWithCollisionCheck, type OriginalPositions } from './collision.ts';
+import { pipMayHit, piecesForMoveThrough } from './terrain-prefilter.ts';
 
 const BASE_MARGIN_PX = AI_CONSTS.BASE_MARGIN_PX.value as number;
 const MOVE_TERRAIN_GATE_SWEEP_SHARE = AI_CONSTS.MOVE_TERRAIN_GATE_SWEEP_SHARE.value as number;
@@ -145,8 +146,19 @@ function destPoint(p: unknown): V | null {
  * position, or {} for the centre line.
  */
 export function canMoveThrough11eAdapter(c: AiContext, keywords: readonly unknown[], from: V, to: V, extraKeywords: readonly unknown[] = [], model: Dict = {}): { allowed: boolean; blockers: string[] } {
+  // Speed (decision-neutral): only the pieces the engine could count as blockers (move/terrain-prefilter.ts).
+  const pieces = piecesForMoveThrough(c.terrain.terrainFeatures(), from, to, isEmpty(model) ? 0 : baseExtentPx(model));
   return canMoveThrough11e(keywords.map(String), { x: from.x / PIXELS_PER_INCH, y: from.y / PIXELS_PER_INCH }, { x: to.x / PIXELS_PER_INCH, y: to.y / PIXELS_PER_INCH },
-    c.terrain.terrainFeatures(), extraKeywords.map(String), isEmpty(model) ? null : geomModel(model), 11);
+    pieces, extraKeywords.map(String), isEmpty(model) ? null : geomModel(model), 11);
+}
+
+/** The largest dimension of a model's base in px (>= twice the engine shape's half extent); Infinity if not a number. */
+function baseExtentPx(model: Dict): number {
+  const bm = Number(get(model, 'base_mm', 32));
+  const dims = get(model, 'base_dimensions', {}) as Dict;
+  const mm = Math.max(Math.abs(bm), Math.abs(Number(get(dims, 'length', bm))), Math.abs(Number(get(dims, 'width', bm * 0.6))));
+  const px = mm * (PIXELS_PER_INCH / 25.4);
+  return Number.isFinite(px) ? px : Infinity;
 }
 
 function profInc(c: AiContext, key: string): void {
@@ -856,7 +868,7 @@ function packedPolygonOf(polygon: unknown): PackedPolygon {
     pts, minX, maxX, minY, maxY, pad: longest + 1.0,
     pipFrom: (p) => {
       if (!Object.is(p.x, lastX) || !Object.is(p.y, lastY)) {
-        last = isPointInPolygonPx(p, pts);
+        last = pipMayHit(p, pp) && isPointInPolygonPx(p, pts);
         lastX = p.x;
         lastY = p.y;
       }
@@ -873,44 +885,6 @@ function segmentNearBox(from: V, to: V, pp: PackedPolygon): boolean {
   if (Math.max(from.x, to.x) < pp.minX - pp.pad || Math.min(from.x, to.x) > pp.maxX + pp.pad) return false;
   if (Math.max(from.y, to.y) < pp.minY - pp.pad || Math.min(from.y, to.y) > pp.maxY + pp.pad) return false;
   return true;
-}
-
-/**
- * False only when Geometry2D.is_point_in_polygon(p, poly) is provably false (speed only).
- * Godot casts a ray from p to `further` (the bbox max corner pushed out by (max - min) *
- * (1.221313, 1.512312)) and counts segment_intersects_segment(edge, ray) hits; p is inside
- * only with a hit. A hit lies on the edge (inside the bbox) and on the ray's line at a ray
- * parameter in [-1, 2]: in [0, 1] when the ray's ends are on opposite sides of the edge,
- * at most one ray length past an end when the 1e-5 side slack lets an end through. So when
- * that extended ray misses the bbox grown by 1 px (float32 errors are ~1e-3 px), no edge can
- * be hit. Coordinates that are not finite or beyond +-1e5 px: no claim.
- */
-const PIP_REJECT_LIMIT = 1.0e5;
-function pipMayHit(p: V, pp: PackedPolygon): boolean {
-  const fx = pp.maxX + (pp.maxX - pp.minX) * 1.221313;
-  const fy = pp.maxY + (pp.maxY - pp.minY) * 1.512312;
-  const ok = (v: number): boolean => Number.isFinite(v) && Math.abs(v) <= PIP_REJECT_LIMIT;
-  if (!(ok(p.x) && ok(p.y) && ok(fx) && ok(fy) && ok(pp.minX) && ok(pp.minY))) return true;
-  // Liang-Barsky: the segment p + s (f - p), s in [-1, 2], against the grown bbox.
-  const dx = fx - p.x;
-  const dy = fy - p.y;
-  let s0 = -1.0;
-  let s1 = 2.0;
-  const clip = (q: number, r: number): boolean => {
-    // the part with q * s <= r is kept
-    if (q === 0) return r >= 0;
-    const s = r / q;
-    if (q < 0) {
-      if (s > s1) return false;
-      if (s > s0) s0 = s;
-    } else {
-      if (s < s0) return false;
-      if (s < s1) s1 = s;
-    }
-    return true;
-  };
-  const x0 = pp.minX - 1.0, x1 = pp.maxX + 1.0, y0 = pp.minY - 1.0, y1 = pp.maxY + 1.0;
-  return clip(-dx, p.x - x0) && clip(dx, x1 - p.x) && clip(-dy, p.y - y0) && clip(dy, y1 - p.y) && s0 <= s1;
 }
 
 /** unitCanPass, kept per (terrain dict, keyword array) object pair: neither changes while the AI plans with them. */

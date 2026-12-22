@@ -29,6 +29,7 @@ import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { completePhase } from '../../core/phase-machine.ts';
+import { stampAbsorbingCopy, unitNeedsLoadoutStamp } from '../../data/loadout/view.ts';
 import { str as gdStr, gdFormat } from '../../compat/format.ts';
 import { Phase, UnitStatus } from '../../state/schema.ts';
 import { attachedUnitTargetId } from '../../rules/attached.ts';
@@ -37,7 +38,7 @@ import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
 import { getEligibleTargets } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
-import { boardTargetingMemo, memoHasEligibleTargets, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
+import { boardTargetingMemo, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
 import { validateShoot } from '../../validate/shoot.ts';
 import { isAssaultWeapon, isMonsterOrVehicle, isPistolWeapon } from '../../weapons/keywords.ts';
 import { getWeaponProfile } from '../../weapons/catalog.ts';
@@ -84,6 +85,7 @@ import * as A11e from './actions-11e.ts';
 import * as FD from './firing-deck.ts';
 import { processUseStratagem as pUS, validateUseStratagem as vUS } from './stratagem.ts';
 import { loadoutOf, secondaryMissions, withShootingStratagemRules } from './ports.ts';
+import { cloneStructured } from '../../core/structured-clone.ts';
 
 export type Dict = { [key: string]: any };
 
@@ -93,7 +95,7 @@ const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' &&
 const dictOf = (v: unknown): Dict => (isDict(v) ? v : {});
 const arrOf = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
-const dup = <T>(v: T): T => structuredClone(v);
+const dup = <T>(v: T): T => cloneStructured(v);
 const hasKey = (o: unknown, k: string): boolean => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
 const gdInt = (v: unknown): number => {
   const n = Number(v);
@@ -188,7 +190,7 @@ export class ShootingPhase {
     if (this.txOrNull !== null) return localsFor(this.state, this.txOrNull);
     if (this._roLocals === null) {
       const cur = this.state.phase_state?.[SECTION];
-      this._roLocals = (isDict(cur) ? { ...defaultLocals(), ...structuredClone(cur) } : defaultLocals()) as Locals;
+      this._roLocals = (isDict(cur) ? { ...defaultLocals(), ...cloneStructured(cur) } : defaultLocals()) as Locals;
     }
     return this._roLocals;
   }
@@ -517,8 +519,9 @@ export class ShootingPhase {
 
   /** _has_eligible_targets (ShootingPhase.gd:4920). */
   hasEligibleTargets(unitId: string): boolean {
-    // Memoised per (tracked state, epoch, ctx, unit): rules/targeting-memo-cache.ts.
-    if (memoHasEligibleTargets(this.state, this.baseCtx, unitId, () => Object.keys(this.eligibleTargets(unitId, true)).length > 0)) return true;
+    // Not memoised (rules/targeting-memo-cache.ts memoHasEligibleTargets): every get_available_actions
+    // of a played game follows a write (a fresh epoch), so the memo never hit (perf tree 6: 0 of 1959).
+    if (Object.keys(this.eligibleTargets(unitId, true)).length > 0) return true;
     if (this.hasThroatSlittas(unitId) && this.throatSlittasTargets(unitId).length > 0) return true;
     return false;
   }
@@ -1498,6 +1501,9 @@ export class ShootingPhase {
       if (cas > 0 && targetUnitId !== '') {
         // CharacterAttachmentManager.check_bodyguard_destroyed reads the LIVE state (the batch is not applied yet).
         const r = checkBodyguardDestroyed(hook, targetUnitId);
+        // The work board must keep reading the units as they were (a copy): copy the units it
+        // still shares before the live state changes.
+        if (r.diffs.length > 0) detachWorkBoard(work);
         this.applyNow(r.diffs);
       }
       for (const blk of normalizeAllocation11eDice(batch as unknown as Dict, { target_unit_name: sd.target_unit_name ?? '', weapon_name: sd.weapon_name ?? '' })) {
@@ -1952,7 +1958,7 @@ export class ShootingPhase {
     const unitName = this.unitDisplayName(unitId);
     const targetName = this.unitDisplayName(targetId);
     // GameState.create_snapshot(): a deep copy (lazy loadout stamping stays off the live state).
-    const board = structuredClone(this.state) as Dict;
+    const board = cloneStructured(this.state) as Dict;
     const loadout = loadoutOf(this.ctx);
     const host: ForcedShootHost = {
       weaponsInRange: (uid, tid, b) => (dictOf(dictOf(getEligibleTargets(uid, b, this.targeting))[tid]).weapons_in_range ?? []) as string[],
@@ -2271,24 +2277,48 @@ export class ShootingPhase {
   clearFiringDeckLoan(transportId: string): void { FD.clearFiringDeckLoan(this, transportId); }
 }
 
-/** _apply_set_diffs_to_board (ShootingPhase.gd:3809): units.<id>.models.<i>.<field> sets on a board copy. */
 /**
- * A scratch board for save allocation: `units` deep-copied, everything else
- * shared with the live state (terrain, phase logs, managers). The allocation
- * resolvers read the board and the only writes to it are applySetDiffsToBoard's
- * units.<id>.models.<i>.<field> sets, so this equals a full copy at a fraction
- * of the cost.
+ * A scratch board for save allocation: reads exactly like a copy of the live state whose `units`
+ * are deep-copied, everything else shared (terrain, phase logs, managers). The allocation
+ * resolvers read the board, and only two kinds of write reach it: applySetDiffsToBoard's
+ * units.<id>.models.<i>.<field> sets, and the lazy loadout stamps of the rules queries they run
+ * (RulesEngine._ensure_loadout_resolved). So (perf, copy-on-write at unit level) the units a
+ * query would stamp are deep-copied here (data/loadout/view.ts unitNeedsLoadoutStamp), the rest
+ * are shared until applySetDiffsToBoard first writes one (it then copies that unit). The live
+ * state is never written; the results equal a full units copy.
  */
+const WORK_UNITS_SOURCE = new WeakMap<object, Dict>();
+
 export function unitsWorkBoard(state: Dict): Dict {
-  return { ...state, units: structuredClone(state.units ?? {}) };
+  const units = dictOf(state.units);
+  const copy: Dict = { ...units };
+  for (const id of Object.keys(units)) if (unitNeedsLoadoutStamp(units[id])) copy[id] = stampAbsorbingCopy(units[id]);
+  const work: Dict = { ...state, units: copy };
+  WORK_UNITS_SOURCE.set(work, units);
+  return work;
 }
 
+/** Copy every unit `work` (a unitsWorkBoard) still shares with the live state: before the live state changes. */
+export function detachWorkBoard(work: Dict): void {
+  const source = WORK_UNITS_SOURCE.get(work);
+  if (source === undefined) return;
+  const units = dictOf(work.units);
+  // Every unit still shares nested data with the live state (stamp-absorbing copies share it too).
+  for (const id of Object.keys(units)) units[id] = cloneStructured(units[id]);
+  WORK_UNITS_SOURCE.delete(work);
+}
+
+/** _apply_set_diffs_to_board (ShootingPhase.gd:3809): units.<id>.models.<i>.<field> sets on a board copy. */
 export function applySetDiffsToBoard(board: Dict, diffs: readonly Change[]): void {
+  const source = WORK_UNITS_SOURCE.get(board);
   for (const d of diffs) {
     if (gdStr(d.op ?? '') !== 'set') continue;
     const parts = gdStr(d.path ?? '').split('.');
     if (parts.length !== 5 || parts[0] !== 'units' || parts[2] !== 'models') continue;
-    const models = arrOf(dictOf(dictOf(board.units)[parts[1]]).models);
+    const units = dictOf(board.units);
+    // A unit still shared with the live state: copy it before its first write.
+    if (source !== undefined && Object.prototype.hasOwnProperty.call(units, parts[1]) && units[parts[1]] === source[parts[1]]) units[parts[1]] = stampAbsorbingCopy(source[parts[1]]);
+    const models = arrOf(dictOf(units[parts[1]]).models);
     const mi = gdInt(parts[3]);
     if (mi >= 0 && mi < models.length) models[mi][parts[4]] = d.value;
   }

@@ -19,7 +19,8 @@ import { canMoveThrough11e, isStableTerrain, movementTerrainPenalty } from '../.
 import type { TerrainPiece } from '../../geometry/terrain.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { ENGAGEMENT_RANGE_VERTICAL_INCHES } from '../../geometry/measure.ts';
-import { modelDistancePxState } from '../../rules/state-geometry.ts';
+import { modelDistancePxCached, modelDistancePxState, pxModelCache } from '../../rules/state-geometry.ts';
+import type { PxOf } from '../../rules/state-geometry.ts';
 import { ER_INCHES } from '../../rules/engagement.ts';
 import { isSuperHeavyWalker } from '../../rules/unit-abilities.ts';
 import { checkUnitCoherency, geomModel, modelsOverlapPx, prepStateModelPx, preppedModelsOverlapPx, pxToPoint } from '../setup/placement.ts';
@@ -77,8 +78,8 @@ export function modelAt(model: Dict, pos: V): Dict {
 }
 
 /** Measurement.is_in_engagement_range_shape_aware(m1, m2, er) for state models (px). */
-export function inErShapeAware(m1: Dict, m2: Dict, erIn: number): boolean {
-  if (modelDistancePxState(m1, m2) > erIn * 40.0) return false;
+export function inErShapeAware(m1: Dict, m2: Dict, erIn: number, px?: PxOf): boolean {
+  if ((px === undefined ? modelDistancePxState(m1, m2) : modelDistancePxCached(px, m1, m2)) > erIn * 40.0) return false;
   return Math.abs(Number(m1.elevation ?? 0.0) - Number(m2.elevation ?? 0.0)) <= ENGAGEMENT_RANGE_VERTICAL_INCHES;
 }
 
@@ -97,9 +98,10 @@ export function checkPlayer(state: State): number {
 }
 
 /** MovementPhase._is_position_in_engagement_range(unit_id, model_id, pos). */
-export function isPositionInEngagementRange(state: State, unitId: string, modelId: string, pos: V): boolean {
+export function isPositionInEngagementRange(state: State, unitId: string, modelId: string, pos: V, pxIn?: PxOf): boolean {
   const model = getModelInUnit(state, unitId, modelId);
   const atPos = modelAt(model, pos);
+  const px = pxIn ?? pxModelCache();
   const cp = checkPlayer(state);
   const units = state.units ?? {};
   for (const eid of Object.keys(units)) {
@@ -109,7 +111,7 @@ export function isPositionInEngagementRange(state: State, unitId: string, modelI
       if (!alive(em)) continue;
       const ep = modelPos(em);
       if (isZeroV(ep)) continue;
-      if (inErShapeAware(atPos, em, effectiveEr())) return true;
+      if (inErShapeAware(atPos, em, effectiveEr(), px)) return true;
     }
   }
   return false;
@@ -117,10 +119,11 @@ export function isPositionInEngagementRange(state: State, unitId: string, modelI
 
 /** MovementPhase._is_unit_engaged(unit_id). */
 export function isUnitEngagedMp(state: State, unitId: string): boolean {
+  const px = pxModelCache();
   for (const m of (getUnit(state, unitId).models ?? []) as Dict[]) {
     if (!alive(m)) continue;
     const p = modelPos(m);
-    if (!isZeroV(p) && isPositionInEngagementRange(state, unitId, String(m.id ?? ''), p)) return true;
+    if (!isZeroV(p) && isPositionInEngagementRange(state, unitId, String(m.id ?? ''), p, px)) return true;
   }
   return false;
 }
@@ -456,12 +459,39 @@ export function isTouchingWithinTolerance(a: Dict, b: Dict): boolean {
 }
 
 /** MovementPhase._position_overlaps_other_models (staged destinations of every live move count). */
+/**
+ * Perf (not in Godot; from AI3): the staged destination per (source unit, model id) that
+ * positionOverlapsOtherModels' per-model search finds, built once per call at its first use:
+ * owners in key order; within an owner only the first matching staged move counts (the search
+ * breaks there); an owner whose match has a null dest lets the search go on to the next owner.
+ * Nested maps, so distinct id pairs can never share a key.
+ */
+function stagedDestinations(moves: Dict): Map<string, Map<string, unknown>> {
+  const staged = new Map<string, Map<string, unknown>>();
+  for (const owner of Object.keys(moves)) {
+    const seen = new Map<string, Set<string>>();
+    for (const sm of (moves[owner].staged_moves ?? []) as Dict[]) {
+      const mid = String(sm.model_id ?? '');
+      const src = String(sm.model_source_unit_id ?? owner);
+      let seenSrc = seen.get(src);
+      if (seenSrc === undefined) seen.set(src, (seenSrc = new Set()));
+      if (seenSrc.has(mid)) continue;
+      seenSrc.add(mid);
+      let byModel = staged.get(src);
+      if (byModel === undefined) staged.set(src, (byModel = new Map()));
+      if (!byModel.has(mid) || byModel.get(mid) === null) byModel.set(mid, sm.dest);
+    }
+  }
+  return staged;
+}
+
 export function positionOverlapsOtherModels(ctx: EngineContext, state: State, unitId: string, modelId: string, pos: V, modelData: Dict = {}): boolean {
   const base = Object.keys(modelData).length > 0 ? modelData : getModelInUnit(state, unitId, modelId);
   const check = modelAt(base, pos);
   if (unitSkipsCollision(ctx, state, unitId)) return false;
   const units = state.units ?? {};
   const moves = activeMoves(state);
+  let staged: Map<string, Map<string, unknown>> | null = null;
   for (const cid of Object.keys(units)) {
     if (unitSkipsCollision(ctx, state, cid)) continue;
     const models = (units[cid].models ?? []) as Dict[];
@@ -470,16 +500,9 @@ export function positionOverlapsOtherModels(ctx: EngineContext, state: State, un
       const omId = String(om.id ?? `m${i + 1}`);
       if (cid === unitId && omId === modelId) continue;
       if (!alive(om)) continue;
-      let other: unknown = null;
-      for (const owner of Object.keys(moves)) {
-        for (const sm of (moves[owner].staged_moves ?? []) as Dict[]) {
-          if (String(sm.model_id ?? '') !== omId) continue;
-          if (String(sm.model_source_unit_id ?? owner) !== cid) continue;
-          other = sm.dest;
-          break;
-        }
-        if (other !== null) break;
-      }
+      staged ??= stagedDestinations(moves);
+      const byModel = staged.get(cid);
+      let other: unknown = byModel !== undefined && byModel.has(omId) ? byModel.get(omId) : null;
       if (other === null) other = posDict(modelPos(om));
       const otherCheck = { ...om, position: other };
       if (modelsOverlapPx(check, otherCheck)) {
