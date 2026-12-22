@@ -96,13 +96,22 @@ type Dict = { [key: string]: unknown };
 export function cloneValue<T>(value: T): T {
   if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map(cloneValue) as T;
-  if (value instanceof GodotVector2 || value instanceof GodotVector3) return value;
-  if (value instanceof GodotPackedVector2Array) return new GodotPackedVector2Array(value.data.slice()) as T;
-  if (isDict(value)) {
+  // Plain dicts first (perf: the common case; no class instance has these prototypes).
+  const proto = Object.getPrototypeOf(value);
+  if (proto === Object.prototype || proto === null) {
+    const src = value as Dict;
     const out: Dict = {};
-    for (const k of Object.keys(value)) setOwn(out, k, cloneValue(value[k]));
+    const keys = Object.keys(src);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const v = cloneValue(src[k]);
+      if (k === '__proto__') setOwn(out, k, v);
+      else out[k] = v;
+    }
     return out as T;
   }
+  if (value instanceof GodotVector2 || value instanceof GodotVector3) return value;
+  if (value instanceof GodotPackedVector2Array) return new GodotPackedVector2Array(value.data.slice()) as T;
   return value;
 }
 
