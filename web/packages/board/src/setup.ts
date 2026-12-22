@@ -10,10 +10,9 @@ import { Tx } from '@w40k/engine/core';
 import type { EngineContext } from '@w40k/engine/engine';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import type { engineDataFromJson } from '@w40k/engine/engine-context';
-import { BaseMissions, PrimaryMissions, loadArmyListDetailed } from '@w40k/engine/data';
+import { PrimaryMissions, loadArmyListDetailed } from '@w40k/engine/data';
 import type { ArmyDataTables } from '@w40k/engine/data';
-import { setupObjectivesChanges } from '@w40k/engine/missions';
-import { initializeDispositions11e } from '@w40k/engine/missions/primary';
+import { newGameMissionHooks } from '@w40k/engine/missions';
 import { newGameState } from '@w40k/engine/phases/setup';
 import { SeedSource } from '@w40k/engine/rng';
 import { applyStateChanges } from '@w40k/engine/core';
@@ -69,26 +68,6 @@ export interface NewGame {
   problems: string[];
 }
 
-/**
- * MissionManager.initialize_mission(mission_id) composed from ported engine
- * pieces (NOT a port: the engine has no initialize_mission yet — owner: missions,
- * session Y1). current_mission (+ scoring_rules), the objectives for the
- * deployment, meta.mission_type, then initialize_dispositions_11e from
- * meta.game_config. The other resets it does are the mission state defaults.
- */
-export function initializeMissionStopgap(ctx: EngineContext, state: Dict, missionId: string): void {
-  const base = new BaseMissions(ctx.data.missionCards as never);
-  const id = Object.prototype.hasOwnProperty.call(base.d.missions, missionId) ? missionId : 'take_and_hold';
-  const mission = structuredClone(base.getMission(id));
-  if (!Object.prototype.hasOwnProperty.call(mission, 'scoring_rules')) mission.scoring_rules = structuredClone(mission.scoring ?? {});
-  state.mission_manager = state.mission_manager ?? {};
-  state.mission_manager.current_mission = mission;
-  applyStateChanges(state, setupObjectivesChanges(state, ctx as never).changes as never);
-  state.meta.mission_type = id;
-  const cfg = state.meta.game_config ?? {};
-  initializeDispositions11e(ctx, state as never, new Tx(state as never), String(cfg.player1_disposition ?? 'take_and_hold'), String(cfg.player2_disposition ?? 'take_and_hold'));
-}
-
 /** MainMenu._initialize_game_with_config with the board's picks (both seats HUMAN). */
 export function buildNewGame(tables: SetupTables, cfg: NewGameConfig): NewGame {
   const problems: string[] = [];
@@ -110,7 +89,9 @@ export function buildNewGame(tables: SetupTables, cfg: NewGameConfig): NewGame {
     terrain: cfg.terrain,
     mission: cfg.mission ?? 'take_and_hold',
   };
-  let missionCtx: EngineContext | null = null;
+  // MissionManager.initialize_mission (+ dispositions) in newGameState's slot, then the
+  // secondaries after the armies (MainMenu P2-85): the engine's own port (missions/init.ts).
+  const hooks = newGameMissionHooks(createEngineContext(tables, { initialState: { meta: { game_config: gameConfig } } }));
   const state = newGameState({
     gameId: cfg.gameId ?? `board-${cfg.seed}`,
     createdAt: cfg.createdAt ?? 0,
@@ -120,11 +101,12 @@ export function buildNewGame(tables: SetupTables, cfg: NewGameConfig): NewGame {
     zones: tables.deploymentZones as never,
     layouts: tables.terrainLayouts as never,
     armies: { 1: armies[1], 2: armies[2] },
-    initMission: (s) => {
-      missionCtx ??= createEngineContext(tables, { initialState: s });
-      initializeMissionStopgap(missionCtx, s, gameConfig.mission);
-    },
+    initMission: hooks.initMission,
   });
+  hooks.afterArmies(state);
+  // MainMenu after the armies: game_config stored again, and the game marked as started from the menu.
+  state.meta.game_config = structuredClone(gameConfig);
+  state.meta.from_menu = true;
   return { state, problems };
 }
 
