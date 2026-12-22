@@ -105,7 +105,7 @@ func _run() -> int:
 		"edition": 11,
 		"mm_keys": MM_KEYS,
 		"start_cards": START_CARDS,
-		"notes": "Case state = the snapshot with units in sorted-key order, TerrainManager.terrain_features = _restore_terrain_types(board.terrain_features), MissionManager.load_state(snapshot.mission_manager), then player_primary_missions = {1: card, 2: card} (and a blank _primary_state_11e for a player the dump lacks).",
+		"notes": "Case state = the snapshot with units in sorted-key order, objective_control_state in board.objectives order (as a continuous game holds it), TerrainManager.terrain_features = _restore_terrain_types(board.terrain_features), MissionManager.load_state(snapshot.mission_manager), then player_primary_missions = {1: card, 2: card} (and a blank _primary_state_11e for a player the dump lacks).",
 		"games": games,
 		"stats": {"games": games.size(), "elapsed_ms": Time.get_ticks_msec() - t0},
 	}
@@ -138,6 +138,19 @@ func _setup(src: Dictionary, feats: Array, card: Dictionary) -> void:
 	tm.terrain_features = feats.duplicate(true)
 	var dump = st.get("mission_manager", {})
 	mm.load_state((dump if dump is Dictionary else {}).duplicate(true))
+	# Hold objective_control_state as a continuous game does: filled in
+	# board.objectives order (_setup_objectives_for_deployment), not in the
+	# bundle's sorted-key order — first-match loops (_get_controlled_objectives)
+	# depend on it.
+	var ocs_live := {}
+	for obj in st.get("board", {}).get("objectives", []):
+		var oid = str(obj.get("id", ""))
+		if mm.objective_control_state.has(oid):
+			ocs_live[oid] = mm.objective_control_state[oid]
+	for oid in mm.objective_control_state:
+		if not ocs_live.has(oid):
+			ocs_live[oid] = mm.objective_control_state[oid]
+	mm.objective_control_state = ocs_live
 	mm.player_primary_missions = {"1": card.duplicate(true), "2": card.duplicate(true)}
 	for pk in ["1", "2"]:
 		if not mm._primary_state_11e.has(pk):

@@ -9,7 +9,7 @@ import type { Tx } from '../../core/tx.ts';
 import { str } from '../../compat/format.ts';
 import { arrOf, dictOf, get } from '../util.ts';
 import type { Dict } from '../util.ts';
-import { missionState } from '../state.ts';
+import { missionState, objectiveControlKeysInGodotOrder } from '../state.ts';
 import { withMm } from './state.ts';
 
 function playerData(state: State, pk: string): Dict {
@@ -67,7 +67,7 @@ export function getObjectiveControlSummary(state: State): ObjectiveControlSummar
   const summary: ObjectiveControlSummary = { objectives: {}, player1_controlled: 0, player2_controlled: 0, contested: 0 };
   const removed = arrOf(ms.removed_objectives);
   const burned = arrOf(ms.burned_objectives_arr);
-  for (const objId of Object.keys(ms.objective_control_state)) {
+  for (const objId of objectiveControlKeysInGodotOrder(state, ms.objective_control_state)) {
     if (removed.includes(objId) || burned.includes(objId)) continue;
     const controller = ms.objective_control_state[objId];
     summary.objectives[objId] = controller;

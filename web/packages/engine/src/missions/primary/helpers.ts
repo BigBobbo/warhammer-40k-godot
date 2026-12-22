@@ -19,7 +19,7 @@ import type { State } from '../../core/registry.ts';
 import { killsThisTurn11e } from '../kills.ts';
 import { objectiveById, objectiveIdsByDesignation, stateObjectives } from '../objectives.ts';
 import { modelDistanceToObjectivePx, modelInRangeOfHosts, objectiveHostAreas11e, objectivePosPx } from '../objectiveRange.ts';
-import { missionState } from '../state.ts';
+import { missionState, objectiveControlKeysInGodotOrder } from '../state.ts';
 import { arrOf, dictOf, gdIntOf, get, isAlive, isDict, polygonPx, posPx, stateTerrainPieces } from '../util.ts';
 import type { Dict } from '../util.ts';
 import { deploymentZonePolygonPx, isUnitWhollyInZone } from '../zones.ts';
@@ -70,7 +70,7 @@ export function inArr(arr: unknown, v: unknown): boolean {
 export function controlledObjectives(v: MmRead, player: number): string[] {
   const out: string[] = [];
   const ocs = dictOf(v.d.objective_control_state);
-  for (const objId of Object.keys(ocs)) {
+  for (const objId of objectiveControlKeysInGodotOrder(v.state, ocs)) {
     if (inArr(v.d.removed_objectives, objId) || inArr(v.d.burned_objectives_arr, objId)) continue;
     if (eqInt(ocs[objId], player)) out.push(objId);
   }
