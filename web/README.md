@@ -69,7 +69,7 @@ Modules read static data (datasheets / leader pairings, terrain layouts, deploym
 - Modules never import `src/data/generated/*.json`, never read files, never keep a module-level table. A function that takes a table as an argument (weapons `WeaponTables`, `createAttackEnv(ctx, state, loadout)`) is fed from `ctx.data` by its caller.
 - Absent table: the reader behaves as Godot does without the file (documented at the reader), or throws naming `ctx.data.<table>`; it never guesses.
 - Hosts build `ctx.data` once: Node (replay CLI, coverage, segments, tests) via `nodeEngineData()` (`src/replay/node-data.ts`, the one run-time reader of `src/data/generated`; `engineContextFor` passes it); a browser host builds the same object from imported JSON. Game state never lives in `ctx.data`.
-- Read today: `leaderPairings` (rules/attachments), `terrainLayouts` / `deploymentZones` (missions), `stratagems` (stratagems), `abilityTables` (abilities), `loadout` (replay token stamping). Constants Godot hard-codes (e.g. `MAX_PRIMARY_VP_11E`) stay constants, checked against the data by tests.
+- Read today: `leaderPairings` (rules/attachments), `terrainLayouts` / `deploymentZones` (missions), `stratagems` (stratagems), `abilityTables` (abilities), `loadout` (replay token stamping). Constants Godot hard-codes (e.g. `MAX_PRIMARY_VP_11E`) stay constants, checked against the data by tests. Known straggler (owner Y1): `src/missions/secondary/cards.ts` imports `missions-cards.json` statically; it should become `ctx.data.missionCards` (listed in `test/ctx-data-convention.test.ts`, which fails on any new one).
 
 ## Regenerating the Godot reference values
 

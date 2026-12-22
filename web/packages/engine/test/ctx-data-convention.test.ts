@@ -12,6 +12,10 @@ import { engineContextFor } from '../src/replay/engine-context.ts';
 
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const ALLOWED = new Set(['replay/node-data.ts']);
+// Known stragglers, each with its owner: move to ctx.data.<table>, then delete the entry.
+const KNOWN_STRAGGLERS = new Map([
+  ['missions/secondary/cards.ts', 'Y1 (2.10): SECONDARY_CARDS imports generated/missions-cards.json statically; target ctx.data.missionCards'],
+]);
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
@@ -26,11 +30,12 @@ test('no module outside src/data reads src/data/generated, except replay/node-da
   const offenders: string[] = [];
   for (const f of walk(SRC)) {
     const rel = f.slice(SRC.length).replaceAll('\\', '/');
-    if (rel.startsWith('data/') || ALLOWED.has(rel)) continue;
+    if (rel.startsWith('data/') || ALLOWED.has(rel) || KNOWN_STRAGGLERS.has(rel)) continue;
     const code = readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');
     if (/\bGENERATED_DIR\b/.test(code) || /from\s+'[^']*generated\/[^']*\.json'/.test(code)) offenders.push(rel);
   }
   assert.deepEqual(offenders, []);
+  for (const rel of KNOWN_STRAGGLERS.keys()) assert.ok(walk(SRC).some((f) => f.endsWith(rel)), `stale KNOWN_STRAGGLERS entry: ${rel}`);
 });
 
 test('nodeEngineData: every EngineDataTables key, built once; engineContextFor passes it as ctx.data', () => {
