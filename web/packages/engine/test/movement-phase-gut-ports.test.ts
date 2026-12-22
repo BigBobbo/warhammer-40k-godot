@@ -630,3 +630,41 @@ test('every action MovementPhase.get_available_actions offers validates (Godot s
   }
   assert.ok(states > 300 && checked > 1000, `${states} states, ${checked} offered actions validated`);
 });
+
+// ─────────────────────── segment replay: the unrecorded rapid-ingress placement ──
+
+test('unrecordedCompletion: the rapid-ingress placement when the members were not rebuilt (usage history + recorded DEPLOYED, per-coordinate positions)', () => {
+  const ctx = makeCtx();
+  const unitX = (id: string): Dict => ({ id, owner: 1, status: UnitStatus.IN_RESERVES, reserve_type: 'strategic_reserves', flags: {}, meta: { name: id, keywords: ['INFANTRY'], stats: { move: 6 } },
+    models: [{ id: 'm0', alive: true, base_mm: 32, position: null }, { id: 'm1', alive: true, base_mm: 32, position: null }] });
+  const s = baseState({ U_RI: unitX('U_RI'), U_OTHER: unitX('U_OTHER') }, { battle_round: 3, turn_number: 1, active_player: 2 }) as Dict;
+  s.stratagem_manager = { usage_history: { '1': [{ stratagem_id: 'rapid_ingress_11e', player: 1, target_unit_id: 'U_RI', turn: 3, phase: Phase.MOVEMENT, active_player: 2 }], '2': [] } };
+  s.phase_state = { movement: {} };
+  // Godot's next (phase) step: the placement written per coordinate (g30#5), plus the status.
+  const recorded = [
+    { op: 'set', path: 'units.U_RI.status', value: UnitStatus.DEPLOYED },
+    { op: 'set', path: 'units.U_RI.models.0.position.x', value: 1612.95 },
+    { op: 'set', path: 'units.U_RI.models.0.position.y', value: 280 },
+    { op: 'set', path: 'units.U_RI.models.1.position', value: { x: 1660, y: 280 } },
+    { op: 'set', path: 'units.U_RI.models.1.rotation', value: 1.5 },
+  ];
+  const a = movementPhase.unrecordedCompletion!(ctx, s as State, { phase: Phase.SHOOTING, changes: recorded as never }) as Dict;
+  assert.equal(a.type, 'PLACE_RAPID_INGRESS_REINFORCEMENT');
+  assert.equal(a.unit_id, 'U_RI');
+  assert.equal(a.player, 1);
+  assert.deepEqual(a.model_positions, [{ x: 1612.95, y: 280 }, { x: 1660, y: 280 }]);
+  assert.deepEqual(a.model_rotations, [null, 1.5]);
+  assert.equal(s.phase_state.movement._rapid_ingress_unit_id, 'U_RI', 'the members the placement validation reads are rebuilt');
+  assert.equal(s.phase_state.movement._rapid_ingress_player, 1);
+
+  // No rapid_ingress usage for the deployed unit (e.g. a different arrival): no inference, the plain END_MOVEMENT.
+  const s2 = structuredClone(s);
+  s2.phase_state = { movement: {} };
+  s2.stratagem_manager.usage_history['1'][0].target_unit_id = 'U_OTHER';
+  assert.equal((movementPhase.unrecordedCompletion!(ctx, s2 as State, { phase: Phase.SHOOTING, changes: recorded as never }) as Dict).type, 'END_MOVEMENT');
+  // A usage of an earlier battle round does not count.
+  const s3 = structuredClone(s);
+  s3.phase_state = { movement: {} };
+  s3.stratagem_manager.usage_history['1'][0].turn = 2;
+  assert.equal((movementPhase.unrecordedCompletion!(ctx, s3 as State, { phase: Phase.SHOOTING, changes: recorded as never }) as Dict).type, 'END_MOVEMENT');
+});

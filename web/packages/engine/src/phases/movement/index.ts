@@ -400,28 +400,80 @@ export const movementPhase: PhaseHandler & { availableActions(ctx: EngineContext
     const recorded = step.changes;
     const l = ml(state);
     if (l._awaiting_rapid_ingress) return { type: 'DECLINE_RAPID_INGRESS', player: Number(l._rapid_ingress_player) };
-    const ri = gdStr(l._rapid_ingress_unit_id ?? '');
+    let ri = gdStr(l._rapid_ingress_unit_id ?? '');
+    if (ri === '') ri = restoreRapidIngressMembers(state, recorded);
     if (ri !== '' && recorded.some((c) => c.path === `units.${ri}.status` && Number((c as Dict).value) === UnitStatus.DEPLOYED)) {
       // AIPlayer._execute_rapid_ingress_sequence step 2: the set-up the AI chose (its positions are Godot's writes).
-      const n = ((state.units?.[ri]?.models ?? []) as unknown[]).length;
-      const positions: unknown[] = new Array(n).fill(null);
-      const rotations: unknown[] = new Array(n).fill(null);
-      let rotated = false;
-      for (const c of recorded) {
-        const mm = /^units\.([^.]+)\.models\.(\d+)\.(position|rotation)$/.exec(String(c.path ?? ''));
-        if (mm === null || mm[1] !== ri || c.op !== 'set') continue;
-        if (mm[3] === 'position') positions[Number(mm[2])] = (c as Dict).value;
-        else {
-          rotations[Number(mm[2])] = (c as Dict).value;
-          rotated = true;
-        }
-      }
+      const { positions, rotations } = recordedPlacement(state, ri, recorded);
       const placed = positions.some((p) => p !== null);
-      return { type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', player: Number(l._rapid_ingress_player), unit_id: ri, model_positions: placed ? positions : [], ...(rotated ? { model_rotations: rotations } : {}) };
+      return { type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', player: Number(ml(state)._rapid_ingress_player), unit_id: ri, model_positions: placed ? positions : [], ...(rotations !== null ? { model_rotations: rotations } : {}) };
     }
     return { type: 'END_MOVEMENT', player: currentPlayer(state) };
   },
 };
+
+
+/**
+ * Segment replay only: the MovementPhase members USE_RAPID_INGRESS set
+ * (_rapid_ingress_unit_id, _rapid_ingress_player; _awaiting_rapid_ingress
+ * cleared), rebuilt from Godot's state when the phase's own stretch could not
+ * be replayed to rebuild them (SegmentReport.leavingLocal 'unavailable'). The
+ * evidence is all Godot's: a stratagem usage of this battle round is
+ * rapid_ingress_11e on a unit still in reserves, and the next step's recorded
+ * writes set that unit DEPLOYED. Returns the unit id, '' when there is none.
+ * (phase_state is not in the hashed views: the write only gives the inferred
+ * placement the members its validation reads.)
+ */
+function restoreRapidIngressMembers(state: State, recorded: readonly Change[]): string {
+  const deployed = new Set<string>();
+  for (const c of recorded) {
+    const mm = /^units\.([^.]+)\.status$/.exec(String(c.path ?? ''));
+    if (mm !== null && c.op === 'set' && Number((c as Dict).value) === UnitStatus.DEPLOYED && Number(state.units?.[mm[1]]?.status) === UnitStatus.IN_RESERVES) deployed.add(mm[1]);
+  }
+  if (deployed.size === 0) return '';
+  const history = ((state as Dict).stratagem_manager?.usage_history ?? {}) as Dict;
+  // StratagemManager usage records carry "turn": the battle round.
+  const turn = Number(state.meta?.battle_round ?? 0);
+  for (const p of Object.keys(history)) {
+    const recs = (history[p] ?? []) as Dict[];
+    for (let i = recs.length - 1; i >= 0; i--) {
+      const r = recs[i];
+      if (!/rapid_ingress/.test(gdStr(r.stratagem_id ?? '')) || Number(r.phase) !== Phase.MOVEMENT || Number(r.turn ?? turn) !== turn) continue;
+      const uid = gdStr(r.target_unit_id ?? '');
+      if (!deployed.has(uid)) continue;
+      const ps = (state.phase_state ??= {}) as Dict;
+      ps.movement = { ...movementDefaults(), ...(ps.movement ?? {}), _rapid_ingress_unit_id: uid, _rapid_ingress_player: Number(r.player ?? p), _awaiting_rapid_ingress: false, _rapid_ingress_eligible_units: [] };
+      return uid;
+    }
+  }
+  return '';
+}
+
+/**
+ * The model positions / rotations Godot wrote for the arriving unit: whole
+ * Vector2 sets (units.<id>.models.N.position) or per-coordinate ones
+ * (...position.x / ...position.y). Unplaced models stay null; rotations null
+ * when none was written.
+ */
+function recordedPlacement(state: State, unitId: string, recorded: readonly Change[]): { positions: Array<Dict | null>; rotations: unknown[] | null } {
+  const n = ((state.units?.[unitId]?.models ?? []) as unknown[]).length;
+  const positions: Array<Dict | null> = new Array(n).fill(null);
+  const rotations: unknown[] = new Array(n).fill(null);
+  let rotated = false;
+  for (const c of recorded) {
+    const mm = /^units\.([^.]+)\.models\.(\d+)\.(position|rotation)(?:\.([xy]))?$/.exec(String(c.path ?? ''));
+    if (mm === null || mm[1] !== unitId || c.op !== 'set') continue;
+    const i = Number(mm[2]);
+    const v = (c as Dict).value;
+    if (mm[3] === 'rotation') {
+      if (mm[4] === undefined) { rotations[i] = v; rotated = true; }
+      continue;
+    }
+    if (mm[4] === undefined) positions[i] = v === null ? null : { ...(v as Dict) };
+    else positions[i] = { ...(positions[i] ?? { x: 0, y: 0 }), [mm[4]]: v };
+  }
+  return { positions, rotations: rotated ? rotations : null };
+}
 
 export { computeEngagementSnapshot as _computeEngagementSnapshot };
 export { movementAvailableActions };
