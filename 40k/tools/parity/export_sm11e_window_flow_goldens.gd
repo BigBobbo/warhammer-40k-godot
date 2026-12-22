@@ -16,6 +16,7 @@ extends SceneTree
 #            target (the window path decide_window_stratagem reaches, AIDecisionMaker.gd:27019)
 #            — plus, for LAYERED CERAMITE (no window: the S panel), ai_score(strat, p, unit, "",
 #            {"phase": ...}) of every own unit (the S-panel path, AIDecisionMaker.gd:26428).
+#            In the Fight phase, the phase's 11e sequencer too (phase-local, not in the save).
 #   flows    AGGRESSIVE DISEMBARKATION end to end through the Movement phase: DISEMBARK_UNIT opens
 #            unit_selected_to_move (move_type "disembark"); USE (or DECLINE) resumes
 #            MovementPhase._process_disembark_unit_after_windows; CONFIRM_DISEMBARK with a
@@ -279,13 +280,26 @@ func _sample(name: String, phase, player: int, window_id: String, ctx: Dictionar
 		"name": name, "player": player, "window_id": window_id, "ctx": ctx,
 		"pending": {"window_id": str(pend.get("window_id", "")), "player": int(pend.get("player", 0)), "offers": _offers_rec(pend.get("offers", []))},
 		"offers": _offers_rec(SM.get_window_offers(player, window_id, ctx.duplicate(true))) if window_id != "" else [],
-		"rows": rows, "state": snap,
+		"rows": rows, "state": snap, "sequencer_11e": _sequencer(phase),
 	}
 	var n := 0
 	for r in rows:
 		n += r.ai.size() + r.get("panel", []).size()
 	print("[SmWindowFlowGoldens] sample %s: pending '%s' P%d, %d offers, %d scores" % [name, s.pending.window_id, s.pending.player, s.offers.size(), n])
 	return s
+
+## The Fight phase's 11e sequencer (FightSequencer.gd, a RefCounted outside GameState: not in
+## the save). SMCodexAMovement._eligible_to_fight reads it; the TS keeps it in
+## phase_state.fight.sequencer_11e (passed keyed by the player as a string).
+func _sequencer(phase) -> Variant:
+	if phase == null or not ("sequencer_11e" in phase) or phase.sequencer_11e == null:
+		return null
+	var sq = phase.sequencer_11e
+	var passed := {}
+	for k in sq.passed:
+		passed[str(k)] = sq.passed[k]
+	return {"active_player": sq.active_player, "picker": sq.picker, "step": sq.step, "fought": sq.fought.duplicate(true),
+		"engaged_at_step_start": sq.engaged_at_step_start.duplicate(true), "passed": passed}
 
 func _own_units(p: int) -> Array:
 	var out: Array = []
