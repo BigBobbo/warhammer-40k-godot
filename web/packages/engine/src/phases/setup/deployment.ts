@@ -667,9 +667,16 @@ export const deploymentPhase = setupPhaseHandler({
   validate,
   process,
   shouldComplete: (_ctx, state) => allUnitsDeployed(state),
+  availableActions: (_ctx, state) => deploymentAvailableActions(state),
 });
 
-/** DeploymentPhase.get_available_actions (display names as GameState.get_unit_display_name). */
+/**
+ * DeploymentPhase.get_available_actions (display names as GameState.get_unit_display_name).
+ * DEPLOY_UNIT is a template: the caller adds model_positions (and rotations).
+ * PLACE_IN_RESERVES is not offered, as in Godot: reserves are declared in
+ * Formations; DeploymentPhase keeps it in validate/process only as an AI
+ * fallback / auto-timeout safety net (DeploymentPhase.gd:1408-1412).
+ */
 export function deploymentAvailableActions(state: State): Dict[] {
   const out: Dict[] = [];
   const cur = currentPlayer(state);

@@ -2,22 +2,23 @@
 // first-turn roll-off, scout, formations.
 export { rollOffPhase, firstTurnRollOffPhase, rollOffAvailableActions, firstTurnAvailableActions } from './roll-off.ts';
 export { deploymentPhase, deploymentAvailableActions, allUnitsDeployed, deploymentUndeployedUnits, DEPLOYMENT_ACTIONS } from './deployment.ts';
-export { redeploymentPhase, REDEPLOYMENT_ACTIONS } from './redeployment.ts';
-export { scoutPhase, SCOUT_ACTIONS } from './scout.ts';
+export { redeploymentPhase, redeploymentAvailableActions, REDEPLOYMENT_ACTIONS } from './redeployment.ts';
+export { scoutPhase, scoutAvailableActions, SCOUT_ACTIONS } from './scout.ts';
 export { formationsPhase, formationsAvailableActions, FORMATIONS_ACTIONS } from './formations.ts';
 export * as setupQueries from './queries.ts';
 
-import type { PhaseHandler } from '../../core/registry.ts';
+import type { SetupPhaseHandler } from '../base.ts';
 import { firstTurnRollOffPhase, rollOffPhase } from './roll-off.ts';
 import { deploymentPhase } from './deployment.ts';
 import { redeploymentPhase } from './redeployment.ts';
 import { scoutPhase } from './scout.ts';
 import { formationsPhase } from './formations.ts';
 
-export const SETUP_PHASE_HANDLERS: readonly PhaseHandler[] = [formationsPhase, rollOffPhase, deploymentPhase, redeploymentPhase, firstTurnRollOffPhase, scoutPhase];
+export const SETUP_PHASE_HANDLERS: readonly SetupPhaseHandler[] = [formationsPhase, rollOffPhase, deploymentPhase, redeploymentPhase, firstTurnRollOffPhase, scoutPhase];
 export { newGameState, defaultState, LAYOUT_SOURCE, CARD_DATA_VERSION } from './new-game.ts';
 export type { NewGameOptions } from './new-game.ts';
 export { UnportedRuleError } from '../unported.ts';
+export type { SetupPhaseHandler } from '../base.ts';
 export { servicesOf, DEFAULT_SERVICES } from '../services.ts';
 export type { RulesServices, CharacterAttachmentManagerPort, TransportManagerPort, FactionAbilityManagerPort } from '../services.ts';
 // Placement geometry (Measurement wrappers over state px dicts), exported for the AI port (@w40k/ai context.ts).
