@@ -321,7 +321,7 @@ export function resolveMeleeAssignmentHits(env: AttackEnv, assignment: Dict, act
     if (src !== '') lethal = true;
   }
   if (gdIntOf(sustainedData.value) === 0 && F.checkHereBeLootSustainedHits(attacker, target, board)) sustainedData = { value: 1, is_dice: false };
-  if (!lethal && F.unitHasWaaaghBannerLethalHits(attacker, board)) lethal = true;
+  if (!lethal && F.unitHasWaaaghBannerLethalHits(attacker, board, env)) lethal = true;
   if (!lethal && truthy(get(ork6, 'lethal', false))) lethal = true;
   if (gdIntOf(sustainedData.value) === 0 && gdIntOf(get(ork6, 'sustained', 0)) > 0) sustainedData = { value: gdIntOf(get(ork6, 'sustained', 0)), is_dice: false };
 

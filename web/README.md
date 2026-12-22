@@ -28,10 +28,18 @@ npm run test:e2e          # build if stale, then every apps/*/e2e script (tools/
 | `tools/build-all.mjs` | `npm run build`: builder → calc → terrain (the apps that exist) into `dist.tmp/`, check-dist, then swapped over `dist/` |
 | `tools/check-dist.mjs` | Post-build checks: SW cache name and SHELL, a crawl from `index.html` (every referenced file exists, is in SHELL, stays in scope), byte-identical public files, manifest, one calc worker, version literal, debug-log strings, 40kdc attribution, 15 MiB limit, no legacy module URLs; size table |
 | `tools/build-release-fixture.mjs` | `npm run build:release-fixture`: the calc as release 9.9.9 into `dist-next/calc` (e2e release test), plus the data-chunk name stability check |
-| `tools/check-boundaries.mjs`, `tools/strangler-facades.json` | Import rules: no relative import out of an app/package, no `/js/` or `/calc/` module URLs, no package → app or app → app imports, no `server/public` outside the listed facades, builder-core only through `@w40k/builder-core/*` |
-| `tools/e2e/ensure-built.mjs`, `build-stamp.mjs` | Rebuild `dist/` when a content hash of its inputs changed (lock file against concurrent builds) |
+| `tools/check-boundaries.mjs`, `tools/strangler-facades.json` | Import rules: no relative import out of an app/package, no `/js/` or `/calc/` module URLs, no package → app or app → app imports, no `server/public` anywhere under `web/` outside the listed facades and the legacy-release tools in `LEGACY_TREE_FILES`, builder-core only through `@w40k/builder-core/*` |
+| `tools/e2e/ensure-built.mjs`, `build-stamp.mjs` | Rebuild `dist/` when a content hash of its inputs changed (lock file against concurrent builds); `W40K_VERSION_OVERRIDE` is ignored (`dist/` always carries the changelog head) |
 | `tools/run-e2e.mjs` | Runs `apps/*/e2e/*.mjs` with fixed ports (`E2E_PORT = 20000 + 10·i`), builder scripts serially, logs in `test-results/e2e/` |
 | `packages/version/` | `@w40k/version`: `APP_VERSION` from the changelog |
+
+**S5 prototype checks (design §2.2, §7 S5; 2026-12-22, Vite 8.4.5 / rolldown 1.5.1).** Method: a scratch copy of today's `server/public` as the Vite root (so the calc's `../js/…` and `/js/…` imports resolve as they do now), input `calc/index.html`, built with the real `appConfig()` (`sw: false`, base `/`); `calc/version.mjs` replaced by the S7 form `export { APP_VERSION as CALC_VERSION } from '@w40k/version'`; manifest and icons moved to `public/calc/`. The legacy tree and the build were each served from a static server (service workers blocked, `/api/*` 404) and the console was recorded in Chromium until `window.__calc.atkArmy()` returned the default army.
+
+- `strictExecutionOrder` belongs under `rolldownOptions.output` and takes effect there (the app chunk gets 92 module `init_*` wrappers; 0 without it). Boot console with it: the same 9 lines in the same order as legacy (6 `[calc]` lines from "rules data" to "storage persistent", `[board] plans from Claude`, the SW-blocked warning, the `/api` 404), header `v1.227.1`, no page errors. Without it the log is also identical, so today nothing depends on it; it stays as the guard for the store.js → adapter.mjs order.
+- `codeSplitting.groups`: 11 `data-<module>-<hash>.js` chunks (40kdc-data 11.5 MB, codex-11e-datasheets, abilities-11e, stratagems-11e, terrain-11e, sm/orks/custodes codex data, mfm-points, errata, primary-cards) and one `three-<hash>.js`; one ES `worker-<hash>.js`. A code-only change to `app.js` renamed app, calc, backup, boardview and missionview chunks and left every `data-*` and `three` name unchanged (D11).
+- JSON import attributes: `import … with { type: 'json' }` in `@w40k/version` builds under Vite 8; the version plugin's stub reaches the bundle as `releases = [{ "version": "1.227.1" }]` and the 805 KB changelog is not in the output.
+- `index.html`'s `./manifest.webmanifest` and `./icon-192.png` links stay relative and unhashed when the files live in `publicDir`.
+- Build time: 1.1 s for the calc. `tsc -b --force` (version and ai projects): 3.6–4.5 s on 4 cores (2.8 s when first measured, before the ai package grew); budget 60 s.
 
 ## Engine and spikes
 
