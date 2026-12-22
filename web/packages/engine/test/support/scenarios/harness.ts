@@ -37,7 +37,7 @@ import { engineRegistry } from '../../../src/replay/registry.ts';
 import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
 import { liveStratagemRules } from '../../../src/stratagems/live-rules.ts';
 import { canUseStratagem } from '../../../src/stratagems/validate.ts';
-import { getStratagem } from '../../../src/stratagems/registry.ts';
+import { getStratagem, registry as stratagemRegistry } from '../../../src/stratagems/registry.ts';
 import { isLastTurnOfRound } from '../../../src/phases/scoring/scoring.ts';
 import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
 import { loadAllFactionStratagemsDiffs } from '../../../src/stratagems/registry.ts';
@@ -45,6 +45,7 @@ import { applyStateChanges } from '../../../src/core/index.ts';
 import { scoutReserveUnitsForPlayer, unitHasInfiltrators, unitHasScout, unitMustStartInReserves } from '../../../src/phases/setup/queries.ts';
 import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
+import { withCommandPhaseService } from '../../../src/phases/command/services.ts';
 import { movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
 import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
@@ -56,6 +57,7 @@ import { movementDefaults } from '../../../src/phases/movement/local.ts';
 import { Phase } from '../../../src/state/schema.ts';
 import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
 import type { HostObject } from './gdscript.ts';
+import { helperLoader, TREE_HOST } from './helpers.ts';
 
 type Dict = { [k: string]: any };
 
@@ -169,6 +171,8 @@ export class ScenarioRun {
       settings: { offersSuppressed: !optIn },
     });
     this.ctx.stratagemRules = liveStratagemRules(this.ctx);
+    // CommandPhase statics other modules call (forced battle-shock tests): ctx.services.CommandPhase, as createEngineContext binds it.
+    withCommandPhaseService(this.ctx);
     // AIPlayer is configured before Main enters the saved phase (its window answers are synchronous).
     if (aiFactory !== null) this.ai = aiFactory(this.ctx, state);
 
@@ -229,6 +233,89 @@ export class ScenarioRun {
       endOfFrame(this.ctx, this.state);
       if (!r.success) return;
     }
+  }
+
+  /** A Use click whose offer has a secondary pick (StratagemTargetDialog / StratagemChoiceDialog open). */
+  private pendingSecondary: { action: Dict; options: string[] } | null = null;
+
+  /** The window dialog's action (Main._dispatch_window_action), as the Decline mapping dispatches it. */
+  private windowDispatch(action: Dict, what: string): StepOutcome {
+    const r = dispatch(this.ctx, this.state, action as Action);
+    this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+    this.endOfFrame();
+    if (!r.success && (r.failure === 'unported_action' || r.failure === 'no_handler')) throw new UnsupportedScript(`engine: ${r.error}`);
+    return r.success ? { status: 'pass' } : { status: 'fail', error: `${what}: ${r.error}` };
+  }
+
+  /**
+   * StratagemDialog .../Use_<sid>_<uid|none>[_<variant>] (StratagemDialog._create_offer_card names; Main._on_window_stratagem_selected):
+   * USE_WINDOW_STRATAGEM {player, window_id, stratagem_id, target_unit_id, context: {variant_id}} for the pending
+   * window's matching offer; with a secondary pick the dialog opens and the Pick_/Choice_ click sends it.
+   */
+  private useWindowOffer(node: string, optional: boolean): StepOutcome {
+    const missing = (why: string): StepOutcome => (optional ? { status: 'pass' } : { status: 'fail', error: `click_node ${node}: ${why}` });
+    if (!hasPendingStratagemWindow(this.state)) {
+      if (Number(this.state.meta.phase) === Phase.SHOOTING && (this.state.phase_state as Dict)?.shooting?.awaiting_reactive_stratagem === true) return this.useReactiveOffer(node, optional);
+      return missing('no stratagem window is open');
+    }
+    const w = getPendingStratagemWindow(this.state) as Dict;
+    const parts = node.split('/');
+    const card = parts[parts.length - 3];
+    const button = parts[parts.length - 1];
+    for (const o of (w.offers ?? []) as Dict[]) {
+      const sid = String(o.stratagem_id ?? 'unknown');
+      const safe = validateNodeName(sid);
+      if (card !== `Card_${safe}`) continue;
+      for (const t of (o.targets ?? []) as Dict[]) {
+        const uid = String(t.unit_id ?? '');
+        const uidPart = uid !== '' ? uid : 'none';
+        const variants = ((t.variants ?? []) as Dict[]).map((v) => String(v.id ?? '')).filter((v) => v !== '');
+        const variantOnly = !!t.require_variant && variants.length > 0;
+        let variant: string | null = null;
+        if (!variantOnly && button === `Use_${safe}_${uidPart}`) variant = '';
+        else for (const v of variants) if (button === `Use_${safe}_${uidPart}_${validateNodeName(v)}`) variant = v;
+        if (variant === null) continue;
+        const context: Dict = variant !== '' ? { variant_id: variant } : {};
+        const action = { type: 'USE_WINDOW_STRATAGEM', player: Number(w.player), window_id: String(w.window_id), stratagem_id: sid, target_unit_id: uid, context };
+        const sec = t.secondary;
+        const options = sec && typeof sec === 'object' ? ((sec.options ?? []) as Dict[]).map((x) => String(x.id ?? '')) : [];
+        if (options.length > 0) {
+          this.pendingSecondary = { action, options };
+          return { status: 'pass' };
+        }
+        return this.windowDispatch(action, `StratagemDialog ${button}`);
+      }
+    }
+    return missing(`no offer of window ${String(w.window_id)} has that button`);
+  }
+
+  /**
+   * The legacy shooting reactive dialog (StratagemDialog in reactive mode, ShootingPhase awaiting_reactive_stratagem):
+   * Card_<sid>/Buttons/Use_<sid>_<uid>[_<variant>] -> ShootingController._on_reactive_stratagem_selected[_with_context]:
+   * USE_REACTIVE_STRATAGEM {stratagem_id, target_unit_id[, context.variant_id]} as the defending player.
+   */
+  private useReactiveOffer(node: string, optional: boolean): StepOutcome {
+    const parts = node.split('/');
+    const card = parts[parts.length - 3].replace(/^Card_/, '');
+    const button = parts[parts.length - 1];
+    const sid = Object.keys(stratagemRegistry(this.ctx, this.state).stratagems).find((id) => validateNodeName(id) === card);
+    const rest = sid !== undefined && button.startsWith(`Use_${card}_`) ? button.slice(`Use_${card}_`.length) : null;
+    const uid = rest === null ? undefined : Object.keys(this.state.units ?? {}).sort((a, b) => b.length - a.length).find((u) => rest === u || rest.startsWith(`${u}_`));
+    if (sid === undefined || rest === null || uid === undefined) return optional ? { status: 'pass' } : { status: 'fail', error: `click_node ${node}: no reactive offer matches` };
+    const variant = rest.length > uid.length ? rest.slice(uid.length + 1) : '';
+    const action: Dict = { type: 'USE_REACTIVE_STRATAGEM', stratagem_id: sid, target_unit_id: uid, player: 3 - Number(this.state.meta.active_player) };
+    if (variant !== '') action.context = { variant_id: variant };
+    return this.windowDispatch(action, `reactive StratagemDialog ${button}`);
+  }
+
+  /** StratagemTargetDialog Pick_<id> / StratagemChoiceDialog Choice_<id>: the Use click's secondary pick. */
+  private pickWindowSecondary(node: string, optional: boolean): StepOutcome {
+    const p = this.pendingSecondary;
+    const name = node.split('/').pop() ?? '';
+    const id = p?.options.find((o) => name === `Pick_${validateNodeName(o)}` || name === `Choice_${validateNodeName(o)}`);
+    if (!p || id === undefined) return optional ? { status: 'pass' } : { status: 'fail', error: `click_node ${node}: no such pick is open` };
+    this.pendingSecondary = null;
+    return this.windowDispatch({ ...p.action, context: { ...(p.action.context as Dict), secondary_id: id } }, `secondary pick ${name}`);
   }
 
   /** phase.execute_action(action) -> the Godot-shaped result dict. */
@@ -302,7 +389,21 @@ export class ScenarioRun {
         switch (n) {
           case 'has_pending_stratagem_window': return hasPendingStratagemWindow(run.state);
           case 'get_pending_stratagem_window': return hasPendingStratagemWindow(run.state) ? structuredClone(getPendingStratagemWindow(run.state)) : {};
-          case 'get_pending_stratagem_window_decider': return getPendingStratagemWindowDecider(run.state);
+          case 'get_pending_stratagem_window_decider': {
+            const d = getPendingStratagemWindowDecider(run.state);
+            if (d > 0) return d;
+            const ps = (run.state.phase_state ?? {}) as Dict;
+            const own = (o: unknown, k: string): number => (o && typeof o === 'object' && Object.keys(o).length > 0 ? Math.trunc(Number((o as Dict)[k] ?? 0)) : 0);
+            // MovementPhase.get_pending_stratagem_window_decider (MovementPhase.gd:5910): a reactive move /
+            // assault disembark / snap-saves follow-up owns the phase.
+            if (Number(run.state.meta.phase) === Phase.MOVEMENT) {
+              const m = (ps.movement ?? {}) as Dict;
+              return own(m._ork11e_reactive_move, 'player') || own(m._ork11e_assault_disembark, 'player') || own(m._snap_saves, 'defender');
+            }
+            // ShootingPhase.get_pending_stratagem_window_decider (ShootingPhase.gd:5492): the Ork follow-up's player.
+            if (Number(run.state.meta.phase) === Phase.SHOOTING) return own(((ps.shooting ?? {}) as Dict)._ork11e_followup, 'player');
+            return 0;
+          }
           case 'execute_action': return run.execute(a[0] as Dict);
           case 'validate_action': {
             const h = run.ctx.registry.get(Number(run.state.meta.phase));
@@ -510,7 +611,10 @@ export class ScenarioRun {
         return run.execute(action);
       },
     };
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat };
+    // load("res://tests/helpers/<x>_scen.gd"): the ported scenario helpers (helpers.ts); `tree` only for
+    // the `var main = tree.current_scene` header those scripts carry.
+    const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj });
+    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: TREE_HOST };
   }
 
   /** Run one step. */
@@ -537,13 +641,23 @@ export class ScenarioRun {
           return { status: 'pass' };
         case 'decline_pending_window': {
           // click_if_visible StratagemDialog Decline: Main._on_window_stratagem_declined (the dialog shows only while a window waits).
-          if (!hasPendingStratagemWindow(this.state)) return { status: 'pass' };
+          if (!hasPendingStratagemWindow(this.state)) {
+            // The same dialog in the shooting reactive mode: ShootingController._on_reactive_stratagem_declined.
+            if (Number(this.state.meta.phase) === Phase.SHOOTING && (this.state.phase_state as Dict)?.shooting?.awaiting_reactive_stratagem === true) {
+              return this.windowDispatch({ type: 'DECLINE_REACTIVE_STRATAGEM', player: 3 - Number(this.state.meta.active_player) }, 'reactive StratagemDialog Decline');
+            }
+            return { status: 'pass' };
+          }
           const w = getPendingStratagemWindow(this.state);
           const r = dispatch(this.ctx, this.state, { type: 'DECLINE_WINDOW_STRATAGEM', player: Number(w.player), window_id: String(w.window_id), dont_offer_again: false });
           this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
           this.endOfFrame();
           return r.success ? { status: 'pass' } : { status: 'fail', error: `StratagemDialog Decline: ${r.error}` };
         }
+        case 'use_window_offer':
+          return this.useWindowOffer(String(s.node ?? ''), !!s.optional);
+        case 'pick_window_secondary':
+          return this.pickWindowSecondary(String(s.node ?? ''), !!s.optional);
         case 'expect_state':
           return compare(s, walk(this.state, String(s.path ?? '')), `state[${s.path}]`);
         case 'expect_phase':
@@ -579,6 +693,11 @@ export class ScenarioRun {
       throw e;
     }
   }
+}
+
+/** String.validate_node_name (Godot 4): the characters a node name cannot hold become '_'. */
+export function validateNodeName(s: string): string {
+  return s.replace(/[.:@/"%]/g, '_');
 }
 
 export function hasExpectation(s: Dict): boolean {

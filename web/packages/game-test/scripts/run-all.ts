@@ -136,6 +136,19 @@ async function runOne(f: string): Promise<Row> {
   }
   const bad = rep.steps.find((s) => s.status !== 'pass');
   base.played = rep.steps.filter((s) => s.status === 'pass').length;
+  // A script step that reached a Godot member / call with no engine binding at run time, after an
+  // assertion passed, ends the converted prefix like a static cut (as the engine harness's runConverted).
+  if (bad && bad.status === 'unsupported' && (bad.act === 'execute_script' || bad.act === 'wait_for_script') && !String(bad.detail).includes('engine:')) {
+    const before = rep.steps.slice(0, rep.steps.indexOf(bad));
+    const asserted = before.some((s, i) => {
+      const st = conv.steps[i] as Record<string, unknown>;
+      return ['expect_state', 'expect_cp', 'expect_action_result', 'expect_phase', 'expect_phase_property'].includes(String(st?.act)) || ((st?.act === 'execute_script' || st?.act === 'wait_for_script') && ['equals', 'not_equals', 'exists', 'expect_min', 'expect_max'].some((k) => k in st));
+    });
+    if (asserted && rep.verify?.verdict !== 'FAIL') {
+      base.cut = `${String((conv.steps[bad.index] as { _i?: number })?._i ?? bad.index)} ${bad.act} (run time: ${bad.detail.slice(0, 120)})`;
+      return { ...base, outcome: 'pass' };
+    }
+  }
   base.verify = rep.verify?.verdict ?? '-';
   if (!bad) {
     if (rep.verify?.verdict === 'PASS') return { ...base, outcome: 'pass' };
@@ -153,6 +166,12 @@ async function runOne(f: string): Promise<Row> {
   if (card && (bad.act === 'execute_script' || bad.act === 'wait_for_script') && /window_id|get_pending_strata/.test(bad.detail)) {
     return { ...base, ...where, outcome: 'fail', reason: 'codex ability-card / enhancement window offer not registered (no window opens)', owner: card[1] === 'sm' ? 'Z5 (SMAbilities A/B/C window offers)' : 'Z3b (SWAbilities / SWEnhancements window offers)' };
   }
+  // Engine gaps the converted Custodes scenarios reach (evidence: the step's expectation and the engine state).
+  if (/expected phase_end, got/.test(bad.detail)) return { ...base, ...where, outcome: 'fail', reason: 'phase_end window not ported (PhaseManager._on_phase_completed -> BasePhase.cus11e_open_phase_end_window)', owner: 'phase machine / Custodes stratagems (Z4)' };
+  const abOffer = ((api.getState().phase_state?.base?._window_pending?.offers ?? []) as Array<{ stratagem_id?: string }>).some((o) => /^(cus|sm|sw)11e_ab_/.test(String(o.stratagem_id ?? '')));
+  if (abOffer && !['custodes_abilities', 'sw_abilities', 'sm_abilities_a', 'sm_abilities_b', 'sm_abilities_c'].some((k) => sc[k] === true)) {
+    return { ...base, ...where, outcome: 'fail', reason: 'datasheet ability-card offered though the scenario does not opt in (window_offers ignores ctx.settings.offersSuppressed)', owner: 'Custodes abilities (3.3 WP-C7, src/codex/custodes/abilities.ts)' };
+  }
   const ui = controllerAction(api.getState(), bad.detail);
   if (ui !== null) return { ...base, ...where, outcome: 'unsupported', reason: `needs the action Godot's ShootingController makes itself: ${ui}`, owner: 'board (Z2): ShootingController auto-actions' };
   return { ...base, ...where, outcome: 'fail', reason: bad.act === 'execute_script' || bad.act === 'wait_for_script' ? 'GDScript expectation differs' : `${bad.act} differs`, owner: conv.status === 'needs_ai' ? `${owner} / AI (AI4)` : owner };
@@ -166,6 +185,7 @@ async function runOne(f: string): Promise<Row> {
  *   - ShootingController._on_weapon_order_required answers a one-weapon order itself
  *     (RESOLVE_WEAPON_SEQUENCE, deferred): the engine still waits in awaiting_weapon_order with one weapon.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a Godot state dictionary, read loosely
 function controllerAction(state: Record<string, any>, detail: string): string | null {
   if (Number(state?.meta?.phase) !== 8) return null;
   const sh = state?.phase_state?.shooting ?? {};
@@ -214,6 +234,10 @@ L.push('');
 L.push('**Coverage** is how much of the Godot scenario was played. `cut` is the first state-changing UI step (nothing after it is played). `dropped` counts the UI-only reads that were skipped. A pass with a cut is a pass of its engine prefix, not of the whole windowed scenario.');
 L.push('');
 L.push(`Total ${rows.length}: **${count('pass')} pass** (${full} of them the whole scenario, no cut and no dropped UI read), ${count('fail')} fail, ${count('blocked')} blocked, ${count('unsupported')} unsupported. ${secs.toFixed(0)} s.`);
+const noCut = rows.filter((r) => r.outcome === 'pass' && !r.cut).length;
+const runtimeCuts = rows.filter((r) => r.outcome === 'pass' && /run time/.test(r.cut ?? '')).length;
+L.push('');
+L.push(`Complete engine runs: **${noCut} pass with no cut**: every state-changing step was played, and only UI reads were dropped. Of the passes with a cut, ${runtimeCuts} stop at a run-time cut (a script step whose Godot call has no engine binding).`);
 L.push('');
 L.push(`Conversions: ${[...conversions].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
 L.push('');
