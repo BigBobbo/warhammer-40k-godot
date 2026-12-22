@@ -38,14 +38,15 @@ const KNOWN_NOT_PORTED: { [id: string]: RegExp } = {
 
 /**
  * Node runs that reach Godot's grading point but grade differently for a named reason outside
- * the AI (the owner fixes it): the test checks the verdict still differs, so the entry must go
- * once it is fixed.
+ * the AI (a known divergence or a gap its owner fixes): the test checks the verdict still
+ * differs, so the entry must go once it does not.
  */
 const KNOWN_GRADE_DIVERGENCE: { [id: string]: string } = {
-  // The exam's state has no 11e primary missions (mission_manager.player_primary_missions = {}),
-  // so Godot's MissionManager.score_primary_objectives scores the 10e current_mission (5 VP);
-  // the engine's port returns there ("the 10e dispatch is not ported", plan 10.1): Y1.
-  sec02_command_phase_scores_held_objectives: '10e primary scoring (MissionManager.score_primary_objectives, current_mission) not ported in the engine (Y1)',
+  // KNOWN DIVERGENCE, not a defect (plan 10.1, 11e only; Y1 e151af7, godot-defects-copied.md):
+  // the exam's state has no 11e primary missions (mission_manager.player_primary_missions = {}),
+  // so Godot's MissionManager.score_primary_objectives falls back to the 10e current_mission
+  // dispatch and scores 5 VP; the engine scores nothing and logs a warning.
+  sec02_command_phase_scores_held_objectives: '10e primary fallback (MissionManager.score_primary_objectives, current_mission): known divergence, plan 10.1 (11e only)',
 };
 
 for (const path of EXAM_IDS) {
