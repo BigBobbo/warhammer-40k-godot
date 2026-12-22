@@ -10,7 +10,6 @@
 // CharacterAttachmentManager read GameState.state; here the board is passed.
 
 import { str as gdStr } from '../compat/format.ts';
-import { isTrackedState, stateEpoch } from '../core/epoch.ts';
 import { bool, get, isDict } from '../data/loadout/gd.ts';
 import type { Dict } from '../data/loadout/gd.ts';
 import { attachedCharacterIds, attachedUnitComponentIds } from '../data/loadout/index.ts';
@@ -38,51 +37,11 @@ export function attachedUnitTargetId(unitId: string, board: Dict): string {
   if (Object.keys(unit).length === 0) return unitId;
   const back = get<unknown>(unit, 'attached_to', null);
   if (back !== null && back !== undefined && gdStr(back) !== '' && unitHasAliveModel(dictOr(get(units, gdStr(back), {})))) return gdStr(back);
-  // Perf: the forward lists, indexed per tracked state and epoch (same answer as the scan below).
-  const idx = forwardIndex(board, units);
-  if (idx !== null) {
-    for (const otherId of idx.get(unitId) ?? []) {
-      if (otherId !== unitId && unitHasAliveModel(dictOr(units[otherId]))) return otherId;
-    }
-    return unitId;
-  }
   for (const otherId of Object.keys(units)) {
     if (otherId === unitId) continue;
     if (attachedChars(dictOr(units[otherId])).includes(unitId) && unitHasAliveModel(dictOr(units[otherId]))) return otherId;
   }
   return unitId;
-}
-
-/**
- * Perf (not in Godot): character id -> the units whose attachment_data.attached_characters lists
- * it, in the units' key order (the order attachedUnitTargetId's scan visits them). Kept only for
- * TRACKED states (core/epoch.ts: every write goes through the appliers, which bump the epoch) and
- * the units dict it was built from. null (scan instead) for other boards, and when a list is not
- * an array (the scan's `includes` would then not be Array.has).
- */
-const FORWARD_INDEX = new WeakMap<object, { epoch: number; units: Dict; idx: Map<string, string[]> | null }>();
-
-function forwardIndex(board: Dict, units: Dict): Map<string, string[]> | null {
-  if (!isTrackedState(board)) return null;
-  const epoch = stateEpoch(board);
-  const hit = FORWARD_INDEX.get(board);
-  if (hit !== undefined && hit.epoch === epoch && hit.units === units) return hit.idx;
-  let idx: Map<string, string[]> | null = new Map();
-  build: for (const otherId of Object.keys(units)) {
-    const list = attachedChars(dictOr(units[otherId]));
-    if (!Array.isArray(list)) {
-      idx = null;
-      break build;
-    }
-    for (const c of list) {
-      if (typeof c !== 'string') continue;
-      const owners = idx.get(c);
-      if (owners === undefined) idx.set(c, [otherId]);
-      else if (owners[owners.length - 1] !== otherId) owners.push(otherId);
-    }
-  }
-  FORWARD_INDEX.set(board, { epoch, units, idx });
-  return idx;
 }
 
 /** RulesEngine.is_attached_character: a CHARACTER attached to a standing bodyguard. */
