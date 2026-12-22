@@ -57,6 +57,7 @@
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
+    "typecheck:e2e": "tsc -p tsconfig.e2e.json",
     "gen:params": "node scripts/gen-params-defaults.ts",
     "gen:data": "node scripts/build-data.ts",
     "ai-replay": "node scripts/ai-replay.ts",

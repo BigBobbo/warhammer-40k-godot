@@ -1,0 +1,6 @@
+{
+  "//": "The browser e2e (e2e/human-vs-ai.ts + its page and worker): checked apart from the composite ai project, like net/tsconfig.e2e.json (npm run typecheck:e2e -w @w40k/ai).",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "types": [], "lib": ["ES2023", "DOM", "DOM.Iterable"] },
+  "include": ["types/*.d.ts", "e2e/**/*.ts"]
+}
