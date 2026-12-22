@@ -5,12 +5,10 @@
 // autoloads/RulesEngine.gd:4263-4277).
 //
 // Codex OC rules are reached only through ctx.codex hooks (no-op until Phase 3):
-//   oc_bonus  (sum)  MissionManager.gd:670-678, 685, 701 — CustodesDetachments,
+//   oc_bonus  (sum)  MissionManager.gd:670-678, 701 — CustodesDetachments,
 //                    SMDetachmentsB, SMCodexB (inside the "already has OC" gate)
-//                    and SWArmyRules11e (outside it). The generated hook registry
-//                    has ONE `oc_bonus` hook for all four, so this port calls it
-//                    inside the gate; SWArmyRules11e's Curse of the Wulfen must be
-//                    split off when Space Wolves land (Phase 3) — see OC_BONUS_NOTE.
+//   oc_bonus_ungated (sum) MissionManager.gd:685 — SWArmyRules11e Curse of the
+//                    Wulfen, outside the gate (split off by gen-codex-hooks SPLITS).
 //   model_oc  (fold) MissionManager.gd:689-693 — SWAbilities11e, SMAbilitiesB,
 //                    SMAbilitiesC, threaded in that order.
 
@@ -31,7 +29,7 @@ export const FLAG_PLUS_OC = 'effect_plus_oc';
 export const FLAG_OC_OVERRIDE = 'effect_oc_override';
 
 export const OC_BONUS_NOTE =
-  'oc_bonus is one sum hook over 4 Godot implementations; SWArmyRules11e.oc_bonus (MissionManager.gd:685) sits OUTSIDE the oc > 0 gate and only when effect_oc_override == 0. Split it into its own hook before registering Space Wolves.';
+  'SWArmyRules11e.oc_bonus (MissionManager.gd:685) sits OUTSIDE the oc > 0 gate and only when effect_oc_override == 0: it is the oc_bonus_ungated hook (gen-codex-hooks SPLITS).';
 
 /** Everything the mission core needs from the engine context. */
 export type MissionCtx = EngineContext;
@@ -59,9 +57,11 @@ export function modelOc(unit: Dict, model: Dict, ctx: MissionCtx, state: Dict): 
   if (oc > 0) {
     oc += gdIntOf(get(flags, FLAG_PLUS_OC, 0));
     // Custodes Moritoi Ancients, SM Immovable Conquerors, SM FOR THE EMPEROR!
-    // (+ SW Curse of the Wulfen, see OC_BONUS_NOTE).
     oc += gdIntOf(ctx.codex.sum('oc_bonus', env(ctx, state), unit));
   }
+  // SW Curse of the Wulfen (MissionManager.gd:684-685): OUTSIDE the oc > 0 gate,
+  // only without an OC override (the Wulfen print OC 0; the curse gives them OC).
+  if (gdIntOf(get(flags, FLAG_OC_OVERRIDE, 0)) === 0) oc += gdIntOf(ctx.codex.sum('oc_bonus_ungated', env(ctx, state), unit));
   // SW Hunting Hounds, SM Lord of the Pyroclasts, SM Terror Troops / Honour of the Company / Seeker of the Unfound.
   oc = gdIntOf(ctx.codex.fold('model_oc', env(ctx, state), unit, model, oc));
   return Math.max(oc, 0);

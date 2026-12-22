@@ -3,10 +3,11 @@
 // end / turn end), the recorded seats, Godot's test-seed RNG scheme when the
 // recording used it (plan §2.3 rule 3; the counter starts where Godot's did),
 // every ported codex module registered on ctx.codex (Godot calls all its
-// codex modules for every game; each one guards on its own faction), the data
-// tables the phases read (stratagems, ability tables, loadout resolver), the
-// live stratagem rules, and the AI window decisions the bundle recorded
-// (plan §10.2c: ScriptedWindowDecider, from `windowDecisionCursor`).
+// codex modules for every game; each one guards on its own faction), the
+// full ctx.data table set Godot has loaded (node-data.ts; parts.data overrides
+// individual tables), the live stratagem rules, and the AI window decisions
+// the bundle recorded (plan §10.2c: ScriptedWindowDecider, from
+// `windowDecisionCursor`).
 
 import { registerCodexModules } from '../codex/register.ts';
 import { createContext, seatsFromState } from '../core/registry.ts';
@@ -35,13 +36,13 @@ export function scriptedWindowDecider(source: ReplaySource, cursor = 0): Scripte
 
 export function engineContextFor(source: ReplaySource, parts: Partial<Parameters<typeof createContext>[0]> = {}, opts: EngineContextOptions = {}): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: source.rng.counter }) : new SeedSource();
-  const { hooks, ...rest } = parts;
+  const { hooks, data, ...rest } = parts;
   const ctx = createContext({
     registry: engineRegistry(),
     seats: seatsFromState(source.initialState),
     seeds,
     codex: registerCodexModules(),
-    data: nodeEngineData(),
+    data: { ...nodeEngineData(), ...(data ?? {}) },
     windowDecider: scriptedWindowDecider(source, opts.windowDecisionCursor ?? 0),
     hooks: { ...missionCoreHooks(), ...(hooks ?? {}) },
     ...rest,

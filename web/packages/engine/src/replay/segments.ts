@@ -48,6 +48,7 @@ import { EXTENDED_HASH_KEYS, HASH_META_EXCLUDE, EXTENDED_HASH_TS_ONLY } from '..
 import { Phase, phaseName } from '../state/schema.ts';
 import { engineContextFor } from './engine-context.ts';
 import { engineRegistry } from './registry.ts';
+import { primeSecondaryRng } from '../missions/secondary/recover.ts';
 import { drive, extendedStateHash, newReport, stateHash } from './replayer.ts';
 import type { ReplayOptions, ReplayStop, StopReason } from './replayer.ts';
 import type { ReplaySource, ReplayStep } from './source.ts';
@@ -258,7 +259,10 @@ function defaultCtx(source: ReplaySource, entry: SegmentEntry): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: entry.rngCounter ?? source.rng.counter }) : new SeedSource();
   const phase = Number(source.steps[entry.enterStep].phase);
   const leaving = engineRegistry().get(entry.fromPhase) !== undefined;
-  return engineContextFor(source, { seeds }, { windowDecisionCursor: entryDecisionCursor(source, entry, phase, leaving) ?? 0 });
+  const ctx = engineContextFor(source, { seeds }, { windowDecisionCursor: entryDecisionCursor(source, entry, phase, leaving) ?? 0 });
+  // Godot never saves the secondary deck RNG: continue its stream from where the recording had it (bench: deck seed = test seed).
+  if (source.rng && source.hasRecordedDiffs) primeSecondaryRng(ctx, source, entry.enterStep, source.rng.testModeSeed);
+  return ctx;
 }
 
 /**

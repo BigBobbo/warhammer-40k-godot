@@ -24,9 +24,9 @@
 // recorded mode replays Godot's own writes inside the real core (needs recorded diffs).
 // Exit code: 0 when every file was read (stops are results, not errors), 2 on a bad file.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, isAbsolute, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { basename } from 'node:path';
 import { parseGodotJson } from '../state/canonical.ts';
 import { phaseName } from '../state/schema.ts';
 import { engineContextFor } from './engine-context.ts';
@@ -40,6 +40,9 @@ import { formatSegment, parsePhase, replayPhaseSegments } from './segments.ts';
 import type { SegmentReport } from './segments.ts';
 
 export function readReplayFile(path: string): unknown {
+  // `npm run -w` runs from the package dir; resolve relative paths against the caller's cwd (INIT_CWD) first.
+  const init = process.env.INIT_CWD;
+  if (init && !isAbsolute(path) && !existsSync(path) && existsSync(resolve(init, path))) path = resolve(init, path);
   let bytes: Buffer = readFileSync(path);
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = gunzipSync(bytes);
   return parseGodotJson(bytes.toString('utf8'));
