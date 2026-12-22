@@ -28,6 +28,7 @@ import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
 import { cloneValue } from '@w40k/engine/core';
 import { phaseActions } from './phase-bar.ts';
 import { codexFormationOptions } from './codex/index.ts';
+import { gameOverView } from './game-over.ts';
 import type { DecisionRequest, PromptOption } from './prompt.ts';
 import { esc, isDict, mountPanel, unitLabel } from './model.ts';
 import type { Dict, Panel, State, UiEvents, UiModel } from './model.ts';
@@ -265,21 +266,24 @@ export function formationsRequest(ctx: EngineContext, state: State, player: numb
   };
 }
 
-/** GameOverDialog: winner and reason from the state (meta.game_ended / winner); the host's onAction gets {type:'__UI_RETURN_TO_MENU__'}. */
+/**
+ * GameOverDialog: Godot's texts (GameOverDialog.gd via game-over.ts gameOverView): the banner (VICTORY! / DEFEAT for
+ * the viewer's seat, DRAW), the reason line, both final-score lines and the battle-round line, from the state
+ * (meta.game_ended / winner / game_over_reason); the host's onAction gets {type:'__UI_RETURN_TO_MENU__'}.
+ */
 export function gameOverRequest(state: State, viewer: number): DecisionRequest | null {
   const m = (state.meta ?? {}) as Dict;
   // GameManager sets meta.game_ended (and meta.winner: 0 = draw) when the battle ends.
   if (m.game_ended !== true) return null;
-  const winner = Number(m.winner ?? 0);
-  const vp = (p: number): number => Number(state.players?.[String(p)]?.vp ?? 0);
+  const v = gameOverView(state, { localPlayer: viewer, reason: String(m.game_over_reason ?? m.end_reason ?? '') });
   return {
     key: 'game-over',
     dialog: 'GameOverDialog',
     variant: 'confirm',
     player: viewer,
-    title: winner === 0 ? 'Draw' : winner === viewer ? 'Victory' : `Player ${winner} wins`,
-    body: `${String(m.game_over_reason ?? m.end_reason ?? 'Battle over')} — P1 ${vp(1)} VP · P2 ${vp(2)} VP`,
-    options: [{ id: 'menu', label: 'Return to menu', tone: 'primary', action: { type: '__UI_RETURN_TO_MENU__' } }],
+    title: v.banner,
+    body: [v.reason, ...v.finalScore, v.rounds].join(' · '),
+    options: [{ id: 'menu', label: 'Return to Menu', tone: 'primary', action: { type: '__UI_RETURN_TO_MENU__' } }],
   };
 }
 
