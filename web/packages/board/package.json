@@ -11,7 +11,8 @@
     "./actions": "./src/actions.ts",
     "./move": "./src/move.ts",
     "./session": "./src/session.ts",
-    "./interact": "./src/interact.ts"
+    "./interact": "./src/interact.ts",
+    "./flows": "./src/flows.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

@@ -1,13 +1,18 @@
 // Demo. Two modes:
 //   ?action=N          replay viewer: cf_g01 rebuilt from its recorded diffs at action N (slider)
 //   ?live=K|movement   live engine (createEngineContext, browser-safe): continue cf_g01 just
-//                      before action K (or its first MOVEMENT action); click a unit for its
-//                      available actions, drag it to move (validated live), Undo.
+//                      before action K (or its first MOVEMENT action), human seats (stratagem
+//                      windows prompt); click a unit for its available actions, drag to move /
+//                      charge / pile in / consolidate (validated live), Undo.
+//     &upto=N          ... then play the recorded actions K..N-1 through the engine (undoable)
+//     &attach=C:B      scenario: attach character C to bodyguard B first (cf_g01 has none)
+//     &seats=recorded  AI seats answer windows with the recorded decisions instead
 import { engineDataFromJson } from '@w40k/engine/engine-context';
 import { parseGodotJson } from '@w40k/engine/state';
-import { actionCount, actionLabel, boardView, firstActionInPhase, liveSessionFromBundle, renderBoardSvg, stateAtAction, unitMoveActions } from '../src/index.ts';
+import { actionCount, actionLabel, boardView, firstActionInPhase, flows, liveSessionFromBundle, renderBoardSvg, stateAtAction, unitMoveActions } from '../src/index.ts';
 import type { BundleLike } from '../src/index.ts';
 import { BoardUI } from '../src/interact.ts';
+import { attachForScenario } from '../src/scenario.ts';
 
 const BUNDLE_URL = new URL('../../engine/test/fixtures/replay/cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', import.meta.url);
 // ctx.data tables (ENGINE_DATA_FILES), as Vite assets.
@@ -53,10 +58,15 @@ if (params.has('live')) {
   const k = p === 'movement' || p === '' ? firstActionInPhase(bundle, 7) : Math.max(1, Math.min(N, Number(p)));
   document.body.classList.add('live');
   $('replay-controls').hidden = true;
-  $('label').textContent = `Live engine from before ${actionLabel(bundle, k)}`;
-  const session = liveSessionFromBundle(bundle as never, await loadTables(), k);
+  $('label').textContent = `Live engine from before ${actionLabel(bundle, k)}${params.has('upto') ? ` (recorded play to #${params.get('upto')})` : ''}${params.has('attach') ? ` · scenario: ${params.get('attach')} attached` : ''}`;
+  const attach = (params.get('attach') ?? '').split(':');
+  const session = liveSessionFromBundle(bundle as never, await loadTables(), k, {
+    seats: params.get('seats') === 'recorded' ? 'recorded' : 'human',
+    replayTo: params.has('upto') ? Number(params.get('upto')) : undefined,
+    editEntry: attach.length === 2 ? (st) => attachForScenario(st, attach[0], attach[1]) : undefined,
+  });
   const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}` });
-  (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k };
+  (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows };
 } else {
   const slider = $<HTMLInputElement>('action');
   slider.max = String(N);

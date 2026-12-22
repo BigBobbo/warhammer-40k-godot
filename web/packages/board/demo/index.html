@@ -29,7 +29,19 @@
   #move-result { margin: 8px 0; padding: 6px 8px; border-radius: 4px; }
   #move-result.ok { background: #1d4d2c; } #move-result.bad { background: #5c1d1d; }
   #history { font-size: 12px; max-height: 260px; overflow: auto; }
-  button { cursor: pointer; }
+  button { cursor: pointer; margin: 2px 2px; }
+  button.on { background: #ffd400; }
+  #board svg g.unit.can-act .model > :first-child { stroke: #fff; stroke-width: 4; }
+  #board svg g.unit.target .model > :first-child { stroke: #ff2d2d; stroke-width: 6; stroke-dasharray: 10 5; }
+  #board svg g.unit.chosen .model > :first-child { stroke: #ff2d2d; stroke-width: 8; stroke-dasharray: none; }
+  #error { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: #5c1d1d; }
+  .cp { color: #aaa; font-weight: 400; font-size: 13px; margin-left: 8px; }
+  #window { margin: 8px 0; padding: 8px; border: 2px solid #ffd400; border-radius: 6px; background: #3a3420; }
+  #window .offer { margin: 6px 0; }
+  #dice { margin-top: 8px; } #dice .roll { margin: 4px 0; padding: 4px 6px; background: #2c3038; border-radius: 4px; }
+  #dice .rt { font-size: 12px; color: #ddd; } #dice table { font-size: 12px; border-collapse: collapse; } #dice td { padding: 1px 6px; vertical-align: top; }
+  .die { display: inline-block; min-width: 16px; margin: 1px; padding: 0 3px; background: #eee; color: #111; border-radius: 3px; text-align: center; font-weight: 700; }
+  #phase-actions, #actions, #shoot-targets, #charge-targets, #fight-targets { margin: 6px 0; }
 </style>
 </head>
 <body>
