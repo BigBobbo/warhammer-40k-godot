@@ -38,8 +38,8 @@ import type { RulesLog } from './engagement.ts';
 
 /** Per-context caches (never serialised; plan §2.3 rule 5). */
 export interface TargetingMemo {
-  /** terrain array -> (geometry key -> has_los) */
-  los: WeakMap<object, Map<string, boolean>>;
+  /** terrain array -> (shooter geometry key -> target geometry key -> has_los) */
+  los: WeakMap<object, LosTable>;
   /** terrain array -> the pieces in inches, as px kernels, area groups, px bounding boxes */
   terrain: WeakMap<object, PreparedTerrain>;
 }
@@ -416,29 +416,65 @@ export function hiddenModelVisibleTo(model: Dict, unit: Dict, observerModel: Dic
 
 // ── model LoS ────────────────────────────────────────────────────────────
 
-function memoKey(sm: Dict, tm: Dict, sp: V, tp: V): string {
-  return JSON.stringify([
-    get(sm, 'id', ''), sp.x, sp.y, get(sm, 'base_mm', 32), get(sm, 'base_type', ''), get(sm, 'base_dimensions', {}), get(sm, 'rotation', 0.0), get(sm, 'elevation_inches', 0.0),
-    get(tm, 'id', ''), tp.x, tp.y, get(tm, 'base_mm', 32), get(tm, 'base_type', ''), get(tm, 'base_dimensions', {}), get(tm, 'rotation', 0.0), get(tm, 'elevation_inches', 0.0),
-  ]);
+/**
+ * One model's half of the LoS table key: id, px position, base, rotation, elevation (the
+ * geometry enhancedHasLos reads), the 8 values the one 16-element key it replaces held per
+ * model. The table is keyed (shooter half, target half) in two levels, so each half is unique
+ * on its own and a pair's entry is that of the old key.
+ */
+function modelKeyPart(m: Dict, p: V): string {
+  return JSON.stringify([get(m, 'id', ''), p.x, p.y, get(m, 'base_mm', 32), get(m, 'base_type', ''), get(m, 'base_dimensions', {}), get(m, 'rotation', 0.0), get(m, 'elevation_inches', 0.0)]);
 }
+
+/**
+ * Perf (not in Godot): each model's key half, once per model per epoch of a tracked state,
+ * instead of once per pair lookup. Only for the pair scan (`stable`), whose model dicts are the
+ * board's own, read within the epoch the scan was built in (the same assumption PairScan makes:
+ * nothing writes them before the next epoch); a model handed in by any other caller may be a
+ * dict that is edited in place, so its half is built per call, as on untracked states and in the
+ * pipeline outside a withEpochCaches region.
+ */
+const keyPartEpoch = new WeakMap<object, { epoch: number; parts: WeakMap<Dict, string> }>();
+
+function keyPartOf(board: Dict, m: Dict, p: V, stable: boolean): string {
+  if (!stable || !isTrackedState(board)) return modelKeyPart(m, p);
+  const epoch = stateEpoch(board);
+  let e = keyPartEpoch.get(board);
+  if (e === undefined || e.epoch !== epoch) {
+    e = { epoch, parts: new WeakMap() };
+    keyPartEpoch.set(board, e);
+  }
+  let k = e.parts.get(m);
+  if (k === undefined) {
+    k = modelKeyPart(m, p);
+    e.parts.set(m, k);
+  }
+  return k;
+}
+
+/** A LoS table: shooter key half -> target key half -> has_los (`size` pairs, capped). */
+export interface LosTable {
+  size: number;
+  rows: Map<string, Map<string, boolean>>;
+}
+const newLosTable = (): LosTable => ({ size: 0, rows: new Map() });
 
 /**
  * The model-pair LoS table of a state the pipeline runs on (core/epoch.ts isContentTracked, inside
  * the pipeline too), shared by every caller instead of
  * one per TargetingMemo: a pair's answer is enhancedHasLos, a function of the terrain and the two
- * models' geometry that memoKey holds (id, px position, base, rotation, elevation; no other model,
+ * models' geometry that the key halves hold (modelKeyPart: id, px position, base, rotation, elevation; no other model,
  * flag or codex hook enters it), so it outlives every write except one that may change the
  * terrain: a new terrain array, or a write under `board` / `terrain_features` / the root
  * (terrainVersion). Models that moved or turned are new keys.
  */
-const sharedLos = new WeakMap<object, { raw: unknown[]; version: number; table: Map<string, boolean> }>();
+const sharedLos = new WeakMap<object, { raw: unknown[]; version: number; table: LosTable }>();
 
-function sharedLosTable(board: Dict, raw: unknown[]): Map<string, boolean> {
+function sharedLosTable(board: Dict, raw: unknown[]): LosTable {
   const version = terrainVersion(board);
   let e = sharedLos.get(board);
   if (e === undefined || e.raw !== raw || e.version !== version) {
-    e = { raw, version, table: new Map() };
+    e = { raw, version, table: newLosTable() };
     sharedLos.set(board, e);
   }
   return e.table;
@@ -451,24 +487,40 @@ function sharedLosTable(board: Dict, raw: unknown[]): Map<string, boolean> {
  * path is only reached without models: no caller here.)
  */
 export function checkLineOfSight(shooterModel: Dict, targetModel: Dict, board: Dict, deps: VisibilityDeps): boolean {
+  return losLookup(shooterModel, targetModel, board, deps, false);
+}
+
+/** checkLineOfSight; `stable`: the models are the board's own dicts, read in the epoch of a PairScan (keyPartOf). */
+function losLookup(shooterModel: Dict, targetModel: Dict, board: Dict, deps: VisibilityDeps, stable: boolean): boolean {
   const raw = rawTerrain(board);
   const sp = modelPosPx(shooterModel);
   const tp = modelPosPx(targetModel);
-  let table: Map<string, boolean> | undefined;
-  let key = '';
+  let table: LosTable | undefined;
+  let row: Map<string, boolean> | undefined;
+  let tKey = '';
   if (raw !== null) {
     // Content-keyed (terrain + both models' geometry in the key): shared inside the pipeline too.
     table = isContentTracked(board) ? sharedLosTable(board, raw) : deps.memo.los.get(raw);
     if (table === undefined) {
-      table = new Map();
+      table = newLosTable();
       deps.memo.los.set(raw, table);
     }
-    key = memoKey(shooterModel, targetModel, sp, tp);
-    const hit = table.get(key);
-    if (hit !== undefined) return hit;
+    const sKey = keyPartOf(board, shooterModel, sp, stable);
+    tKey = keyPartOf(board, targetModel, tp, stable);
+    row = table.rows.get(sKey);
+    if (row === undefined) {
+      row = new Map();
+      table.rows.set(sKey, row);
+    } else {
+      const hit = row.get(tKey);
+      if (hit !== undefined) return hit;
+    }
   }
   const v = enhancedHasLos(shooterModel, targetModel, prepared(board, deps.memo));
-  if (table !== undefined && table.size < 200000) table.set(key, v);
+  if (table !== undefined && row !== undefined && table.size < 200000) {
+    row.set(tKey, v);
+    table.size++;
+  }
   return v;
 }
 
@@ -571,13 +623,15 @@ interface PairScan {
   next: number;
   /** Distance of the nearest pair that passed, if found. */
   found: number | null;
-  /** The target's hidden inputs (same epoch, same target dict). */
+  /** The target's hidden inputs (same epoch, same context, same target dict: shared across actors). */
   hc: TargetHiddenCache;
 }
 interface VisibilityEpochMemo {
   epoch: number;
   terrain: unknown[] | null;
   byCtx: Map<unknown, WeakMap<Dict, WeakMap<Dict, PairScan>>>;
+  /** The target-side hidden inputs, shared by every actor's scan of that target (they do not depend on the observer). */
+  hiddenByCtx: Map<unknown, WeakMap<Dict, TargetHiddenCache>>;
 }
 const visibilityEpochMemo = new WeakMap<object, VisibilityEpochMemo>();
 
@@ -587,7 +641,7 @@ function pairScanFor(board: Dict, actor: Dict, target: Dict, deps: VisibilityDep
   const terrain = rawTerrain(board);
   let m = visibilityEpochMemo.get(board);
   if (m === undefined || m.epoch !== epoch || m.terrain !== terrain) {
-    m = { epoch, terrain, byCtx: new Map() };
+    m = { epoch, terrain, byCtx: new Map(), hiddenByCtx: new Map() };
     visibilityEpochMemo.set(board, m);
   }
   const ctxKey = deps.env?.ctx ?? null;
@@ -615,7 +669,17 @@ function pairScanFor(board: Dict, actor: Dict, target: Dict, deps: VisibilityDep
       }
     }
     pairs.sort((x, y) => x.d - y.d);
-    scan = { pairs, next: 0, found: null, hc: newHiddenCache() };
+    let hiddenByTarget = m.hiddenByCtx.get(ctxKey);
+    if (hiddenByTarget === undefined) {
+      hiddenByTarget = new WeakMap();
+      m.hiddenByCtx.set(ctxKey, hiddenByTarget);
+    }
+    let hc = hiddenByTarget.get(target);
+    if (hc === undefined) {
+      hc = newHiddenCache();
+      hiddenByTarget.set(target, hc);
+    }
+    scan = { pairs, next: 0, found: null, hc };
     byTarget.set(target, scan);
   }
   return scan;
@@ -625,7 +689,7 @@ function scanVisible(scan: PairScan, rangePx: number, target: Dict, board: Dict,
   if (scan.found !== null) return scan.found <= rangePx;
   while (scan.next < scan.pairs.length && scan.pairs[scan.next].d <= rangePx) {
     const { am, tm, d } = scan.pairs[scan.next];
-    if (hiddenModelVisibleToCached(tm, target, am, board, deps, scan.hc) && checkLineOfSight(am, tm, board, deps)) {
+    if (hiddenModelVisibleToCached(tm, target, am, board, deps, scan.hc) && losLookup(am, tm, board, deps, true)) {
       scan.found = d;
       return true;
     }
